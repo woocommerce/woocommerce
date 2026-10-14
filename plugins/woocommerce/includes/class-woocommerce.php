@@ -453,7 +453,7 @@ final class WooCommerce {
 			$container->get( Automattic\WooCommerce\Internal\Admin\OrderTaxLookupMigrator::class )->register(); // hooks woocommerce_debug_tools (Status > Tools page).
 		}
 
-		$might_need_handling_action_scheduler_task = $is_admin || $is_cli || defined( 'DOING_CRON' );
+		$might_need_handling_action_scheduler_task = $is_admin || $is_cli || wp_doing_cron();
 		if ( $might_need_handling_action_scheduler_task ) {
 			$container->get( Automattic\WooCommerce\Internal\Logging\OrderLogsCleanupHelper::class );
 			$container->get( Automattic\WooCommerce\Internal\VariationGallery\Telemetry::class )->register();
