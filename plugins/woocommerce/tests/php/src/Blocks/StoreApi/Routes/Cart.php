@@ -191,6 +191,45 @@ class Cart extends ControllerTestCase {
 	}
 
 	/**
+	 * @testdox Removing a cart item leaves the pending order in the session holding its stock, since that order can still be paid.
+	 */
+	public function test_remove_cart_item_keeps_the_pending_orders_held_stock() {
+		$product = \WC_Helper_Product::create_simple_product();
+		$product->set_manage_stock( true );
+		$product->set_stock_quantity( 1 );
+		$product->set_backorders( 'no' );
+		$product->save();
+
+		update_option( 'woocommerce_manage_stock', 'yes' );
+		update_option( 'woocommerce_hold_stock_minutes', 60 );
+
+		// A placed order awaiting payment holds the unit, and the session still points at it, as it
+		// does after a payment attempt that did not complete.
+		$order = new \WC_Order();
+		$order->add_product( $product, 1 );
+		$order->set_total( 10 );
+		$order->set_status( \Automattic\WooCommerce\Enums\OrderStatus::PENDING );
+		$order->save();
+		wc_reserve_stock_for_order( $order );
+		wc()->session->set( 'store_api_draft_order', $order->get_id() );
+
+		$this->assertSame( 1, (int) wc_get_held_stock_quantity( wc_get_product( $product->get_id() ) ), 'The pending order must be holding the unit before the item is removed.' );
+
+		// Remove a different line from the cart; the order itself is unchanged.
+		$request = new \WP_REST_Request( 'POST', '/wc/store/v1/cart/remove-item' );
+		$request->set_header( 'Nonce', wp_create_nonce( 'wc_store_api' ) );
+		$request->set_body_params( array( 'key' => $this->keys[1] ) );
+		$response = rest_get_server()->dispatch( $request );
+
+		$this->assertSame( 200, $response->get_status(), (string) wp_json_encode( $response->get_data() ) );
+		$this->assertSame(
+			1,
+			(int) wc_get_held_stock_quantity( wc_get_product( $product->get_id() ) ),
+			'Removing a cart item must not release the hold of a pending order that can still be paid.'
+		);
+	}
+
+	/**
 	 * Test removing a nonexistent cart item. This should return 409 conflict with updated cart data.
 	 */
 	public function test_remove_bad_cart_item() {
