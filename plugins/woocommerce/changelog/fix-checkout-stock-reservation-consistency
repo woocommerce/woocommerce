@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Keep an unpaid order's stock reservation after a failed checkout request, matching the classic checkout.
