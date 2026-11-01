@@ -3457,9 +3457,6 @@ importers:
       knip:
         specifier: ^5.60.2
         version: 5.88.1(@emnapi/core@1.11.0)(@emnapi/runtime@1.11.0)(@types/node@24.12.2)(typescript@5.7.3)
-      lodash:
-        specifier: 4.18.1
-        version: 4.18.1
       mini-css-extract-plugin:
         specifier: catalog:tooling
         version: 2.9.4(cssnano@5.1.12(postcss@8.5.26))(esbuild@0.27.7)(postcss@8.5.26)(webpack-cli@5.1.4)(webpack-dev-server@6.1.0)(webpack@5.112.2)

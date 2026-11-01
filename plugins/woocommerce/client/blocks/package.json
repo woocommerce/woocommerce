@@ -175,7 +175,6 @@
 		"jest-fixed-jsdom": "catalog:tooling",
 		"json2md": "1.12.0",
 		"knip": "^5.60.2",
-		"lodash": "4.18.1",
 		"mini-css-extract-plugin": "catalog:tooling",
 		"msw": "2.10.4",
 		"postcss": "catalog:tooling",
