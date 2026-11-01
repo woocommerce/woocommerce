@@ -3598,9 +3598,6 @@ importers:
       lint-staged:
         specifier: 13.2.0
         version: 13.2.0(enquirer@2.4.1)(supports-color@10.2.2)
-      lodash:
-        specifier: 4.18.1
-        version: 4.18.1
       mini-css-extract-plugin:
         specifier: catalog:tooling
         version: 2.9.4(cssnano@5.1.12(postcss@8.5.26))(esbuild@0.27.7)(postcss@8.5.26)(webpack-cli@5.1.4)(webpack-dev-server@6.1.0)(webpack@5.112.2)

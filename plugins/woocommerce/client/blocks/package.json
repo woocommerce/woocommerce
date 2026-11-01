@@ -183,7 +183,6 @@
 		"json2md": "1.12.0",
 		"knip": "^5.60.2",
 		"lint-staged": "13.2.0",
-		"lodash": "4.18.1",
 		"mini-css-extract-plugin": "catalog:tooling",
 		"msw": "2.10.4",
 		"postcss": "catalog:tooling",
