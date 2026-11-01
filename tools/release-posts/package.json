@@ -24,7 +24,6 @@
 		"@octokit/rest": "^19.0.13",
 		"@woocommerce/monorepo-utils": "workspace:*",
 		"commander": "catalog:tooling",
-		"dotenv": "^15.0.1",
 		"ejs": "^3.1.9",
 		"lodash.shuffle": "^4.2.0",
 		"semver": "^7.5.4",
