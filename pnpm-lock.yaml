@@ -2970,16 +2970,10 @@ importers:
       '@automattic/color-studio':
         specifier: ^4.0.0
         version: 4.0.0
-      '@babel/cli':
-        specifier: catalog:tooling
-        version: 7.25.7(@babel/core@7.29.7(supports-color@10.2.2))
       '@babel/core':
         specifier: catalog:tooling
         version: 7.29.7(supports-color@10.2.2)
       '@babel/preset-env':
-        specifier: catalog:tooling
-        version: 7.25.7(@babel/core@7.29.7(supports-color@10.2.2))(supports-color@10.2.2)
-      '@babel/preset-typescript':
         specifier: catalog:tooling
         version: 7.25.7(@babel/core@7.29.7(supports-color@10.2.2))(supports-color@10.2.2)
       '@babel/runtime':
@@ -3063,30 +3057,18 @@ importers:
       '@wordpress/babel-preset-default':
         specifier: next
         version: 8.55.1-next.v.202609171837.0(supports-color@10.2.2)
-      '@wordpress/block-editor':
-        specifier: catalog:wp-min
-        version: 15.6.9(@date-fns/tz@1.5.0)(@emotion/is-prop-valid@1.4.0)(@types/react-dom@18.3.7(@types/react@18.3.28))(@types/react@18.3.28)(esbuild@0.27.7)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(stylelint@16.26.1(supports-color@10.2.2)(typescript@5.7.3))(supports-color@10.2.2)
       '@wordpress/browserslist-config':
         specifier: catalog:tooling
         version: 6.55.1-next.v.202609171837.0
-      '@wordpress/jest-preset-default':
-        specifier: catalog:tooling
-        version: 14.2.0(@babel/core@7.29.7(supports-color@10.2.2))(jest@30.5.2(@types/node@24.12.2)(babel-plugin-macros@3.1.0)(node-notifier@8.0.2)(supports-color@10.2.2)(ts-node@10.9.2(@swc/core@1.15.24)(@types/node@24.12.2)(typescript@5.7.3)))(supports-color@10.2.2)
       '@wordpress/postcss-plugins-preset':
         specifier: catalog:tooling
         version: 5.56.0(postcss@8.5.26)
-      '@wordpress/postcss-themes':
-        specifier: next
-        version: 6.55.1-next.v.202609171837.0(postcss@8.5.26)
       '@xstate/inspect':
         specifier: 0.8.0
         version: 0.8.0(@types/ws@8.18.1)(ws@8.23.1)(xstate@4.37.1)
       '@xstate/test':
         specifier: 0.5.1
         version: 0.5.1(xstate@4.37.1)
-      autoprefixer:
-        specifier: ^10.4.16
-        version: 10.5.0(postcss@8.5.26)
       await-exec:
         specifier: ^0.1.2
         version: 0.1.2
@@ -3138,9 +3120,6 @@ importers:
       jest-fixed-jsdom:
         specifier: catalog:tooling
         version: 0.0.10(jest-environment-jsdom@30.5.2(supports-color@10.2.2))
-      md5:
-        specifier: ^2.3.0
-        version: 2.3.0
       mini-css-extract-plugin:
         specifier: catalog:tooling
         version: 2.9.4(cssnano@6.1.2(postcss@8.5.26))(esbuild@0.27.7)(postcss@8.5.26)(webpack-cli@5.1.4)(webpack-dev-server@5.2.7)(webpack@5.112.2)
@@ -3150,21 +3129,12 @@ importers:
       moment-timezone:
         specifier: ^0.5.43
         version: 0.5.48
-      node-watch:
-        specifier: ^0.7.4
-        version: 0.7.4
       postcss:
         specifier: catalog:tooling
         version: 8.5.26
       postcss-loader:
         specifier: catalog:tooling
         version: 4.3.0(cssnano@6.1.2(postcss@8.5.26))(esbuild@0.27.7)(postcss@8.5.26)(webpack-cli@5.1.4)(webpack-dev-server@5.2.7)(webpack@5.112.2)
-      prettier:
-        specifier: catalog:tooling
-        version: wp-prettier@3.9.6
-      promptly:
-        specifier: ^3.2.0
-        version: 3.2.0
       prop-types:
         specifier: ^15.8.1
         version: 15.8.1
@@ -3174,12 +3144,6 @@ importers:
       react-refresh:
         specifier: ^0.14.0
         version: 0.14.2
-      readline-sync:
-        specifier: ^1.4.10
-        version: 1.4.10
-      replace:
-        specifier: ^1.2.2
-        version: 1.2.2
       rtlcss:
         specifier: 4.3.x
         version: 4.3.0
@@ -3207,9 +3171,6 @@ importers:
       webpack-cli:
         specifier: catalog:tooling
         version: 5.1.4(cssnano@6.1.2(postcss@8.5.26))(esbuild@0.27.7)(postcss@8.5.26)(webpack-bundle-analyzer@4.9.1)(webpack-dev-server@5.2.7)(webpack@5.112.2)
-      webpack-fix-style-only-entries:
-        specifier: ^0.6.1
-        version: 0.6.1
 
   plugins/woocommerce/client/blocks:
     dependencies:
@@ -16010,10 +15971,6 @@ packages:
     resolution: {integrity: sha512-LN4fydt9TqhZhThkZIVQnF9cwjU3qmUH9h78Mx/K7d3VvfRqqwthLwJEUOEL0QPZ0XQmNN7be5Ggit5+4dq3Bw==}
     engines: {node: '>=0.12.0'}
 
-  node-watch@0.7.4:
-    resolution: {integrity: sha512-RinNxoz4W1cep1b928fuFhvAQ5ag/+1UlMDV7rbyGthBIgsiEouS4kvRayvvboxii4m8eolKOIBo3OjDqbc+uQ==}
-    engines: {node: '>=6'}
-
   nopt@5.0.0:
     resolution: {integrity: sha512-Tbj67rffqceeLpcRXrT7vKAN8CwfPeIBgM7E6iBkmKLV7bEMwpGgYLGv0jACUsECaa/vuxP0IjEont6umdMgtQ==}
     engines: {node: '>=6'}
@@ -17561,10 +17518,6 @@ packages:
   readdirp@5.1.1:
     resolution: {integrity: sha512-Kko+Y5XQ6fM+Ce3dq3m9YGxnacYZYl9cA1wZjaF3Vbry2L3i1qVg8+CAgNPsXRArPMUMCaOR7oa9Nqntc43JKA==}
     engines: {node: '>= 20.19.0'}
-
-  readline-sync@1.4.10:
-    resolution: {integrity: sha512-gNva8/6UAe8QYepIQH/jQ2qn91Qj0B9sYjMBBs3QOB8F2CXcKgLxQaJRP76sWVRQt+QU+8fAkCbCvjjMFu7Ycw==}
-    engines: {node: '>= 0.8.0'}
 
   reakit-system@0.15.2:
     resolution: {integrity: sha512-TvRthEz0DmD0rcJkGamMYx+bATwnGNWJpe/lc8UV2Js8nnPvkaxrHk5fX9cVASFrWbaIyegZHCWUBfxr30bmmA==}
@@ -19521,9 +19474,6 @@ packages:
         optional: true
       webpack-cli:
         optional: true
-
-  webpack-fix-style-only-entries@0.6.1:
-    resolution: {integrity: sha512-wyIhoxS3DD3Fr9JA8hQPA+ZmaWnqPxx12Nv166wcsI/0fbReqyEtiIk2llOFYIg57WVS3XX5cZJxw2ji70R0sA==}
 
   webpack-hot-middleware@2.26.1:
     resolution: {integrity: sha512-khZGfAeJx6I8K9zKohEWWYN6KDlVw2DHownoe+6Vtwj1LP9WFgegXnVMSkZ/dBEBtXFwrkkydsaPFlB7f8wU2A==}
@@ -39418,8 +39368,6 @@ snapshots:
 
   node-stream-zip@1.15.0: {}
 
-  node-watch@0.7.4: {}
-
   nopt@5.0.0:
     dependencies:
       abbrev: 1.1.1
@@ -41398,8 +41346,6 @@ snapshots:
   readdirp@4.1.2: {}
 
   readdirp@5.1.1: {}
-
-  readline-sync@1.4.10: {}
 
   reakit-system@0.15.2(react-dom@18.3.1(react@18.3.1))(react@18.3.1):
     dependencies:
@@ -44465,8 +44411,6 @@ snapshots:
       - postcss
       - supports-color
       - utf-8-validate
-
-  webpack-fix-style-only-entries@0.6.1: {}
 
   webpack-hot-middleware@2.26.1:
     dependencies:
