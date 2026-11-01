@@ -1583,9 +1583,7 @@
 		}
 	},
 	"devDependencies": {
-		"@babel/cli": "catalog:tooling",
 		"@babel/core": "catalog:tooling",
-		"@babel/preset-env": "catalog:tooling",
 		"@faker-js/faker": "^10.6.0",
 		"@playwright/test": "^1.63.0",
 		"@typescript-eslint/eslint-plugin": "^8.63.0",
@@ -1609,7 +1607,6 @@
 		"handlebars": "^4.7.9",
 		"jest": "catalog:tooling",
 		"playwright-ctrf-json-reporter": "0.0.27",
-		"prettier": "catalog:tooling",
 		"rimraf": "catalog:tooling",
 		"typescript": "catalog:tooling",
 		"wp-textdomain": "1.0.1"
