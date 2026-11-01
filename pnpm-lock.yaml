@@ -280,9 +280,6 @@ catalogs:
     jest:
       specifier: 30.5.2
       version: 30.5.2
-    jest-circus:
-      specifier: 30.5.2
-      version: 30.5.2
     jest-environment-jsdom:
       specifier: 30.5.2
       version: 30.5.2
@@ -3325,18 +3322,12 @@ importers:
       '@automattic/color-studio':
         specifier: 4.0.0
         version: 4.0.0
-      '@babel/cli':
-        specifier: catalog:tooling
-        version: 7.25.7(@babel/core@7.29.7(supports-color@10.2.2))
       '@babel/core':
         specifier: catalog:tooling
         version: 7.29.7(supports-color@10.2.2)
       '@babel/plugin-syntax-jsx':
         specifier: catalog:tooling
         version: 7.25.7(@babel/core@7.29.7(supports-color@10.2.2))
-      '@babel/preset-react':
-        specifier: catalog:tooling
-        version: 7.25.7(@babel/core@7.29.7(supports-color@10.2.2))(supports-color@10.2.2)
       '@babel/preset-typescript':
         specifier: catalog:tooling
         version: 7.25.7(@babel/core@7.29.7(supports-color@10.2.2))(supports-color@10.2.2)
@@ -3490,9 +3481,6 @@ importers:
       '@wordpress/patterns':
         specifier: catalog:wp-min
         version: 2.33.9(@date-fns/tz@1.5.0)(@emotion/is-prop-valid@1.4.0)(@types/react-dom@18.3.7(@types/react@18.3.28))(@types/react@18.3.28)(date-fns@4.4.0)(esbuild@0.27.7)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(stylelint@16.26.1(supports-color@10.2.2)(typescript@5.7.3))(supports-color@10.2.2)
-      '@wordpress/postcss-themes':
-        specifier: next
-        version: 6.55.1-next.v.202609171837.0(postcss@8.5.26)
       '@wordpress/preferences':
         specifier: catalog:wp-min
         version: 4.33.5(@emotion/is-prop-valid@1.4.0)(@types/react-dom@18.3.7(@types/react@18.3.28))(@types/react@18.3.28)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(supports-color@10.2.2)
@@ -3547,9 +3535,6 @@ importers:
       deep-freeze:
         specifier: 0.0.1
         version: 0.0.1
-      dotenv:
-        specifier: ^16.3.1
-        version: 16.6.1
       eslint:
         specifier: catalog:tooling
         version: 10.7.0(jiti@2.6.1)(supports-color@10.2.2)
@@ -3574,18 +3559,12 @@ importers:
       globals:
         specifier: ^16.5.0
         version: 16.5.0
-      handlebars:
-        specifier: ^4.7.8
-        version: 4.7.10
       ignore-loader:
         specifier: 0.1.x
         version: 0.1.2
       jest:
         specifier: catalog:tooling
         version: 30.5.2(@types/node@24.12.2)(babel-plugin-macros@3.1.0)(node-notifier@8.0.2)(supports-color@10.2.2)(ts-node@10.9.2(@swc/core@1.15.24)(@types/node@24.12.2)(typescript@5.7.3))
-      jest-circus:
-        specifier: catalog:tooling
-        version: 30.5.2(babel-plugin-macros@3.1.0)(supports-color@10.2.2)
       jest-environment-jsdom:
         specifier: catalog:tooling
         version: 30.5.2(supports-color@10.2.2)
@@ -12876,10 +12855,6 @@ packages:
 
   dotenv@15.0.1:
     resolution: {integrity: sha512-4OnbwRfzR+xQThp7uq1xpUS9fmgZ//njexOtPjPSbK3yHGrSHSJnaJRsXderSSm2elfvVj+Y5awDC0I8Oy8rkA==}
-    engines: {node: '>=12'}
-
-  dotenv@16.6.1:
-    resolution: {integrity: sha512-uBq4egWHTcTt33a72vpSG0z3HnPuIl6NqYcTrKEg2azoEyl2hpW0zqlxysq2pK9HlDIHyHyakeYaYnSAwd8bow==}
     engines: {node: '>=12'}
 
   dotenv@17.4.2:
@@ -35000,8 +34975,6 @@ snapshots:
   dotenv@10.0.0: {}
 
   dotenv@15.0.1: {}
-
-  dotenv@16.6.1: {}
 
   dotenv@17.4.2: {}
 
