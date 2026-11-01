@@ -19,7 +19,6 @@
 		"@tsconfig/node16": "^1.0.4",
 		"@woocommerce/monorepo-utils": "workspace:*",
 		"commander": "catalog:tooling",
-		"dotenv": "^10.0.0",
 		"simple-git": "catalog:tooling"
 	},
 	"devDependencies": {
