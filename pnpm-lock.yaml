@@ -1868,9 +1868,6 @@ importers:
       esbuild:
         specifier: ^0.28.1
         version: 0.28.2
-      glob:
-        specifier: ^10.3.10
-        version: 10.5.0
       json2php:
         specifier: ^0.0.7
         version: 0.0.7
