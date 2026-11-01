@@ -14,7 +14,6 @@
 	"devDependencies": {
 		"@tsconfig/node16": "^1.0.4",
 		"@types/ejs": "^3.1.5",
-		"@types/lodash.shuffle": "^4.2.9",
 		"@types/node": "catalog:types",
 		"@types/semver": "catalog:types",
 		"typescript": "catalog:tooling"
@@ -25,7 +24,6 @@
 		"@woocommerce/monorepo-utils": "workspace:*",
 		"commander": "catalog:tooling",
 		"ejs": "^3.1.9",
-		"lodash.shuffle": "^4.2.0",
 		"semver": "^7.5.4",
 		"ts-node": "^10.9.2"
 	},
