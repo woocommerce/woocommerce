@@ -964,6 +964,14 @@ Display the downloadable products section.
 - **Supports:** align (full, wide), spacing (margin, padding), ~~html~~, ~~multiple~~
 - **Attributes:** heading
 
+## Identification Details - woocommerce/order-confirmation-regulatory-fields
+
+Display the details a country's rules require with an order, such as the CPF/CNPJ in Brazil.
+
+- **Name:** woocommerce/order-confirmation-regulatory-fields
+- **Category:** woocommerce
+- **Supports:** align (full, wide), spacing (margin, padding), ~~html~~, ~~multiple~~
+
 ## Shipping Address - woocommerce/order-confirmation-shipping-address
 
 Display the order confirmation shipping address.
