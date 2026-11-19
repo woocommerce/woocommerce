@@ -110,6 +110,7 @@ export const getExpectedExpressPaymentProps = ( name: string ) => ( {
 			EXPRESS_PAYMENTS: 'wc/checkout/express-payments',
 			ORDER_INFORMATION: 'wc/checkout/order-information',
 			PAYMENTS: 'wc/checkout/payments',
+			REGULATORY_FIELDS: 'wc/checkout/regulatory-fields',
 			SHIPPING_ADDRESS: 'wc/checkout/shipping-address',
 			SHIPPING_METHODS: 'wc/checkout/shipping-methods',
 		},
