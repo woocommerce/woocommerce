@@ -1460,6 +1460,8 @@ p.demo_store,
 	}
 
 	.wc-block-order-confirmation-additional-fields-wrapper
+	.wc-block-components-additional-fields-list,
+	.wc-block-order-confirmation-regulatory-fields
 	.wc-block-components-additional-fields-list {
 		border: 1px solid rgba(0, 0, 0, 0.1);
 		padding: 0;
@@ -1494,6 +1496,12 @@ p.demo_store,
 				border-bottom: 0;
 			}
 		}
+	}
+
+	// The same corners as the order details table and the address boxes around it.
+	.wc-block-order-confirmation-regulatory-fields
+	.wc-block-components-additional-fields-list {
+		border-radius: 5px;
 	}
 
 	.woocommerce-customer-details {
