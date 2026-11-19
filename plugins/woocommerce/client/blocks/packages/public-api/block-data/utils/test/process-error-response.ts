@@ -3,6 +3,7 @@
  */
 import { ApiErrorResponse } from '@woocommerce/types';
 import { createNotice } from '@woocommerce/base-utils';
+import { select } from '@wordpress/data';
 
 /**
  * Internal dependencies
@@ -11,6 +12,7 @@ import {
 	getNoticeContextFromErrorResponse,
 	processErrorResponse,
 } from '../process-error-response';
+import { store as validationStore } from '../../validation';
 
 jest.mock( '@wordpress/notices', () => ( {
 	createNotice: jest.fn(),
@@ -91,6 +93,15 @@ describe( 'processErrorResponse', () => {
 				context: 'wc/checkout/regulatory-fields',
 			}
 		);
+
+		expect(
+			select( validationStore ).getValidationError(
+				'regulatory_br_tax_id'
+			)
+		).toEqual( {
+			message: 'Please enter a valid CPF or CNPJ.',
+			hidden: false,
+		} );
 
 		// The next test counts every notice created so far.
 		( createNotice as jest.Mock ).mockClear();
