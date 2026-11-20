@@ -30,25 +30,50 @@ class OrderEmailsTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should output the label and formatted value below the billing address, for the customer and the merchant.
+	 * @testdox Should output the heading, the label and the formatted value as plain text lines under the addresses, without a box, for the customer and the merchant.
 	 *
-	 * @testWith ["billing", false, false, "<br><strong>CPF/CNPJ</strong>: 529.982.247-25"]
-	 *           ["billing", true, false, "<br><strong>CPF/CNPJ</strong>: 529.982.247-25"]
-	 *           ["billing", false, true, "CPF/CNPJ: 529.982.247-25\n"]
-	 *           ["shipping", false, false, ""]
+	 * @testWith [false, "yes", "<b class=\"address-title\">Identification details</b>"]
+	 *           [true, "yes", "<b class=\"address-title\">Identification details</b>"]
+	 *           [false, "no", "<h2>Identification details</h2>"]
 	 *
-	 * @param string $address_type  Address being shown.
-	 * @param bool   $sent_to_admin Whether the email goes to the merchant.
-	 * @param bool   $plain_text    Whether the email is plain text.
-	 * @param string $expected      Expected output.
+	 * @param bool   $sent_to_admin      Whether the email goes to the merchant.
+	 * @param string $email_improvements Value of the email improvements feature option.
+	 * @param string $expected_heading   Heading markup, which follows the address headings.
 	 */
-	public function test_outputs_value_below_billing_address( string $address_type, bool $sent_to_admin, bool $plain_text, string $expected ): void {
+	public function test_outputs_own_section( bool $sent_to_admin, string $email_improvements, string $expected_heading ): void {
+		update_option( 'woocommerce_feature_email_improvements_enabled', $email_improvements );
 		$order = new WC_Order();
 		$order->update_meta_data( '_wc_regulatory_br_tax_id', '52998224725' );
 
 		ob_start();
-		$this->sut->handle_woocommerce_email_customer_address_section( $address_type, $order, $sent_to_admin, $plain_text );
+		$this->sut->handle_woocommerce_email_customer_details( $order, $sent_to_admin, false );
+		$html = ob_get_clean();
 
-		$this->assertSame( $expected, ob_get_clean() );
+		$this->assertStringContainsString( $expected_heading, $html );
+		$this->assertStringContainsString( '<strong>CPF/CNPJ</strong>: 529.982.247-25', $html );
+		$this->assertStringNotContainsString( 'additional-fields', $html, 'The boxed list style of additional fields should not be used.' );
+	}
+
+	/**
+	 * @testdox Should output the heading and the value as text lines in a plain text email.
+	 */
+	public function test_outputs_plain_text_section(): void {
+		$order = new WC_Order();
+		$order->update_meta_data( '_wc_regulatory_br_tax_id', '52998224725' );
+
+		ob_start();
+		$this->sut->handle_woocommerce_email_customer_details( $order, false, true );
+
+		$this->assertSame( "\nIDENTIFICATION DETAILS\n\nCPF/CNPJ: 529.982.247-25\n", ob_get_clean() );
+	}
+
+	/**
+	 * @testdox Should output nothing, not even the heading, for an order without a value.
+	 */
+	public function test_outputs_nothing_without_value(): void {
+		ob_start();
+		$this->sut->handle_woocommerce_email_customer_details( new WC_Order() );
+
+		$this->assertSame( '', ob_get_clean() );
 	}
 }
