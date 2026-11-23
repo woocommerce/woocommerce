@@ -118,7 +118,6 @@ declare global {
 			'experimental-blocks': boolean;
 			'minified-js': boolean;
 			'store-alerts': boolean;
-			'rest-api-v4': boolean;
 			'order-detail-redesign': boolean;
 		};
 		wp: {
