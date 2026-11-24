@@ -232,6 +232,7 @@ class AbilitiesLoader {
 					$coupon->delete_meta_cache();
 					clean_post_cache( $id );
 				},
+				'query_clauses'        => array( 'meta_query', 'include_ids', 'exclude_ids' ),
 			)
 		);
 		ExtensibleAbilities::register_resource(
