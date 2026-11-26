@@ -309,7 +309,7 @@ checkoutPages.forEach( ( { name, slug } ) => {
 	test(
 		`guest can create an account at checkout on ${ name }`,
 		{ tag: [ tags.PAYMENTS, tags.SERVICES, tags.HPOS ] },
-		async ( { page, product, tax } ) => {
+		async ( { page, product, tax, restApi } ) => {
 			await addProductToCartAndProceedToCheckout(
 				slug,
 				page,
@@ -323,12 +323,33 @@ checkoutPages.forEach( ( { name, slug } ) => {
 				.getByText( 'Direct bank transfer', { exact: true } )
 				.click();
 			await placeOrder( page );
-			await page.goto( 'my-account/' );
+
+			// The order belongs to the new account, but the shopper stays logged out until they set a password from the emailed link.
+			// The summary shows only when the shopper can see the order: classic template or order confirmation blocks.
 			await expect(
 				page
-					.getByLabel( 'Account pages' )
-					.getByRole( 'link', { name: 'Log out' } )
+					.locator(
+						'.woocommerce-order-overview, .wc-block-order-confirmation-summary'
+					)
+					.first()
 			).toBeVisible();
+
+			const pathSegments = new URL( page.url() ).pathname.split( '/' );
+			const orderId =
+				pathSegments[ pathSegments.indexOf( 'order-received' ) + 1 ];
+			const { data: order } = await restApi.get(
+				`${ WC_API_PATH }/orders/${ orderId }`
+			);
+			expect( order.customer_id ).toBeGreaterThan( 0 );
+			const { data: account } = await restApi.get(
+				`${ WC_API_PATH }/customers/${ order.customer_id }`
+			);
+			expect( account.email.toLowerCase() ).toBe(
+				newCustomer.billing.email.toLowerCase()
+			);
+
+			await page.goto( 'my-account/' );
+			await expect( page.locator( '#username' ) ).toBeVisible();
 		}
 	);
 } );
