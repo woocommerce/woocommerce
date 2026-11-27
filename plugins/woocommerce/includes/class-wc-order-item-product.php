@@ -297,7 +297,7 @@ class WC_Order_Item_Product extends WC_Order_Item {
 	 * Record the product's current tax status on the line, so later tax recalculations use the status it was sold with.
 	 * A line without a product is recorded as taxable.
 	 *
-	 * @since 11.4.0
+	 * @since 11.5.0
 	 *
 	 * @param WC_Product|null $product The product the line was created from. Defaults to the line's product, loaded by ID.
 	 * @return void

@@ -61,7 +61,7 @@ class WC_Order_Item_Product_Data_Store extends Abstract_WC_Order_Item_Type_Data_
 	 * A line built by code that sets its props itself records its tax status here, so that every line saved from now
 	 * on has one.
 	 *
-	 * @since 11.4.0
+	 * @since 11.5.0
 	 * @param WC_Order_Item $item Order item object.
 	 * @return void
 	 */
