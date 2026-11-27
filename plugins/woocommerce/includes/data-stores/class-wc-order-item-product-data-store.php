@@ -48,8 +48,11 @@ class WC_Order_Item_Product_Data_Store extends Abstract_WC_Order_Item_Type_Data_
 		);
 		if ( $item instanceof WC_Order_Item_Product ) {
 			$item->set_recorded_tax_status( get_metadata( 'order_item', $id, '_product_tax_status', true ) );
-			if ( '' === $item->get_recorded_tax_status() ) {
-				$item->set_recorded_tax_status( $this->get_tax_status_from_charged_tax( $item ) );
+			// A line saved before statuses were recorded is taxable when it carries tax, whatever its product says now.
+			// Recording it here saves it with the line, so a recalculation that brings its tax to zero does not change
+			// it. A line that carries no tax finds its status from its order, see WC_Order_Item_Product::get_tax_status().
+			if ( '' === $item->get_recorded_tax_status() && $this->carries_tax( $item ) ) {
+				$item->set_recorded_tax_status( ProductTaxStatus::TAXABLE );
 			}
 		}
 		$item->set_object_read( true );
@@ -67,25 +70,24 @@ class WC_Order_Item_Product_Data_Store extends Abstract_WC_Order_Item_Type_Data_
 	 */
 	public function create( &$item ) {
 		if ( $item instanceof WC_Order_Item_Product && '' === $item->get_recorded_tax_status() ) {
-			$item->record_tax_status();
+			if ( $item->meta_exists( '_refunded_item_id' ) ) {
+				// A refund's line copies an order line, and keeps what it carries without reading the product.
+				$item->set_recorded_tax_status( $this->carries_tax( $item ) ? ProductTaxStatus::TAXABLE : ProductTaxStatus::NONE );
+			} else {
+				$item->record_tax_status();
+			}
 		}
 		parent::create( $item );
 	}
 
 	/**
-	 * The tax status of a line that was saved before statuses were recorded, from what the line was charged: taxable
-	 * when it carries a tax amount, none otherwise.
+	 * Whether a line carries tax: at least one tax rate, including a rate of 0% that left the amount at zero.
 	 *
-	 * The product is not read: its status may have changed since the sale, or the product may be gone. The status is
-	 * then saved with the line, so a later recalculation that brings its tax to zero does not change it.
-	 *
-	 * @param WC_Order_Item_Product $item Order item object, with its tax amounts read.
-	 * @return string
+	 * @param WC_Order_Item_Product $item Order item object, with its taxes read.
+	 * @return bool
 	 */
-	private function get_tax_status_from_charged_tax( WC_Order_Item_Product $item ): string {
-		$was_charged_tax = 0.0 !== (float) $item->get_subtotal_tax( 'edit' ) || 0.0 !== (float) $item->get_total_tax( 'edit' );
-
-		return $was_charged_tax ? ProductTaxStatus::TAXABLE : ProductTaxStatus::NONE;
+	private function carries_tax( WC_Order_Item_Product $item ): bool {
+		return array() !== array_filter( $item->get_taxes( 'edit' ) );
 	}
 
 	/**

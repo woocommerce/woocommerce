@@ -45,7 +45,7 @@ class WC_Order_Item_Product extends WC_Order_Item {
 
 	/**
 	 * The tax status of the line: the product's when the line was created or, for a line saved before statuses were
-	 * recorded, the one its charged tax shows. An empty string until it is recorded.
+	 * recorded, the one the tax it carries shows. An empty string until it is recorded.
 	 *
 	 * Not a prop: the data store keeps it in the internal `_product_tax_status` item meta, out of the item's data and meta data.
 	 *
@@ -579,14 +579,56 @@ class WC_Order_Item_Product extends WC_Order_Item {
 	 * @return string
 	 */
 	public function get_tax_status() {
+		if ( '' === $this->recorded_tax_status && $this->get_id() > 0 ) {
+			// A saved line without a status was saved before statuses were recorded, and carried no tax when it was read.
+			$this->recorded_tax_status = $this->get_tax_status_from_what_was_charged();
+		}
 		if ( '' !== $this->recorded_tax_status ) {
 			return $this->recorded_tax_status;
 		}
 
-		// Only a line that is being created gets here, and it follows its product until it is saved. A saved line
-		// never reads the product: it has had a status since the data store read it.
+		// A line that is being created, or an older one whose order is still to be paid, follows its product.
 		$product = $this->get_product();
 		return $product ? $product->get_tax_status() : ProductTaxStatus::TAXABLE;
+	}
+
+	/**
+	 * The tax status of a line that was saved before statuses were recorded, from what the line and its order were
+	 * charged. The product is not read: its status may have changed since the sale, or the product may be gone.
+	 *
+	 * @return string A product tax status, or an empty string while the order is still to be paid: the line then
+	 *                follows its product.
+	 */
+	private function get_tax_status_from_what_was_charged(): string {
+		if ( array() !== array_filter( $this->get_taxes( 'edit' ) ) ) {
+			// The line has been taxed since it was read.
+			return ProductTaxStatus::TAXABLE;
+		}
+
+		$order = $this->get_order();
+		if ( ! $order instanceof WC_Order ) {
+			// A refund's line, or a line whose order is gone, carries no tax and keeps that.
+			return ProductTaxStatus::NONE;
+		}
+		if ( ! $order->is_paid() && ! $order->get_date_paid( 'edit' ) ) {
+			return '';
+		}
+
+		// The order was paid with no tax on the line, and the line keeps that. Shipping that takes its tax class from
+		// the order's lines is only taxed when one of them is taxable or "shipping only": when shipping was charged
+		// tax and no line carries any, the lines were sold as "shipping only", and saying so keeps that tax.
+		foreach ( $order->get_items() as $line ) {
+			if ( $line instanceof WC_Order_Item_Product && array() !== array_filter( $line->get_taxes( 'edit' ) ) ) {
+				return ProductTaxStatus::NONE;
+			}
+		}
+		foreach ( $order->get_shipping_methods() as $shipping ) {
+			if ( array() !== array_filter( $shipping->get_taxes( 'edit' ) ) ) {
+				return ProductTaxStatus::SHIPPING;
+			}
+		}
+
+		return ProductTaxStatus::NONE;
 	}
 
 	/**
