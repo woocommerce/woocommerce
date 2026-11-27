@@ -256,11 +256,11 @@ class CheckoutSchema extends AbstractSchema {
 	 * Session-owned values (payment method, customer note) are read internally
 	 * so the caller doesn't need to forward them.
 	 *
-	 * @param \WC_Cart     $cart     Cart object.
-	 * @param \WC_Customer $customer Customer object (typically `wc()->customer`).
+	 * @param \WC_Cart|null $cart     Cart object, or null to return `__experimentalCart` as null.
+	 * @param \WC_Customer  $customer Customer object (typically `wc()->customer`).
 	 * @return array
 	 */
-	public function get_draft_response( \WC_Cart $cart, \WC_Customer $customer ) {
+	public function get_draft_response( ?\WC_Cart $cart, \WC_Customer $customer ) {
 		// The shopper's session-stored selection survives the next render while its gateway is still available for the cart; see PaymentUtils.
 		$payment_method = PaymentUtils::get_checkout_payment_method();
 
@@ -276,7 +276,7 @@ class CheckoutSchema extends AbstractSchema {
 			'payment_method'     => $payment_method,
 			'payment_result'     => null,
 			'additional_fields'  => (object) $this->get_additional_fields_response( $customer ),
-			'__experimentalCart' => (object) $this->cart_schema->get_item_response( $cart ),
+			'__experimentalCart' => $cart ? (object) $this->cart_schema->get_item_response( $cart ) : null,
 			self::EXTENDING_KEY  => $this->get_extended_data( self::IDENTIFIER ),
 		];
 	}

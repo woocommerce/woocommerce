@@ -261,7 +261,7 @@ class Checkout extends AbstractCartRoute {
 			);
 		}
 
-		return $this->build_draft_route_response( $request );
+		return $this->build_draft_route_response( null );
 	}
 
 	/**
@@ -490,7 +490,7 @@ class Checkout extends AbstractCartRoute {
 		 */
 		do_action( 'woocommerce_store_api_checkout_update_draft', $request );
 
-		return $this->build_draft_route_response( $request );
+		return $this->build_draft_route_response( $this->cart_controller->get_cart_instance() );
 	}
 
 	/**
@@ -516,12 +516,10 @@ class Checkout extends AbstractCartRoute {
 	/**
 	 * Build a checkout response for a session with no order in flight.
 	 *
-	 * @phpstan-param \WP_REST_Request<array<string, mixed>> $request
-	 *
-	 * @param \WP_REST_Request $request Request object.
+	 * @param \WC_Cart|null $cart Cart to return as `__experimentalCart`, or null.
 	 * @return \WP_REST_Response
 	 */
-	private function build_draft_route_response( \WP_REST_Request $request ) {
+	private function build_draft_route_response( ?\WC_Cart $cart ) {
 		/**
 		 * Narrow the parent-declared schema property to the checkout subclass for phpstan.
 		 *
@@ -531,7 +529,7 @@ class Checkout extends AbstractCartRoute {
 
 		return new \WP_REST_Response(
 			$schema->get_draft_response(
-				$this->cart_controller->get_cart_instance(),
+				$cart,
 				wc()->customer
 			)
 		);
