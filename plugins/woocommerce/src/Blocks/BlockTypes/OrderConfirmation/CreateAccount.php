@@ -5,6 +5,7 @@ namespace Automattic\WooCommerce\Blocks\BlockTypes\OrderConfirmation;
 
 use Automattic\WooCommerce\StoreApi\Utilities\OrderController;
 use Automattic\WooCommerce\Admin\Features\Features;
+use Automattic\WooCommerce\Internal\Customers\AccountCreatedConfirmation;
 use Automattic\WooCommerce\Internal\Customers\NewAccounts;
 
 /**
@@ -239,11 +240,7 @@ class CreateAccount extends AbstractOrderConfirmationBlock {
 		$order    = $this->get_order();
 		$customer = $order ? get_userdata( $order->get_customer_id() ) : false;
 
-		return '<div class="wc-block-order-confirmation-create-account-success" id="create-account"><p>' . sprintf(
-			/* translators: %s: customer email address */
-			esc_html__( 'Your account has been created. Check %s for a link to set your password.', 'woocommerce' ),
-			'<strong>' . esc_html( $customer ? $customer->user_email : '' ) . '</strong>'
-		) . '</p></div>';
+		return wc_get_container()->get( AccountCreatedConfirmation::class )->render( $customer ? $customer->user_email : '' );
 	}
 
 	/**

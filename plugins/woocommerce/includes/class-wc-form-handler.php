@@ -10,6 +10,7 @@ use Automattic\WooCommerce\Blocks\Package;
 use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Enums\PaymentGatewayFeature;
 use Automattic\WooCommerce\Enums\ProductType;
+use Automattic\WooCommerce\Internal\Customers\AccountCreatedConfirmation;
 use Automattic\WooCommerce\Internal\Utilities\Users;
 
 defined( 'ABSPATH' ) || exit;
@@ -1775,15 +1776,21 @@ class WC_Form_Handler {
 				$customer       = get_userdata( $new_customer );
 				$customer_email = $customer ? $customer->user_email : '';
 
-				wc_add_notice(
-					sprintf(
-						/* translators: %s: customer email address */
-						__( 'Your account has been created. Check %s for a link to set your password.', 'woocommerce' ),
-						'<strong>' . esc_html( $customer_email ) . '</strong>'
-					)
-				);
+				if ( $redirect === $form_page ) {
+					// Back on the registration page, the confirmation shows above the forms, the same as on the order received page.
+					wc_get_container()->get( AccountCreatedConfirmation::class )->show_after_registration( $customer_email );
+				} else {
+					// The confirmation box only shows on the registration page, so a notice carries the message to the next one.
+					wc_add_notice(
+						sprintf(
+							/* translators: %s: customer email address */
+							__( 'Your account has been created. Check %s for a link to set your password.', 'woocommerce' ),
+							'<strong>' . esc_html( $customer_email ) . '</strong>'
+						)
+					);
+				}
 
-				// The customer is not logged in and may have no session yet, so start one to keep the notice for the next page.
+				// The customer is not logged in and may have no session yet, so start one to keep the message for the next page.
 				if ( WC()->session instanceof WC_Session_Handler && ! WC()->session->has_session() ) {
 					WC()->session->set_customer_session_cookie( true );
 				}
