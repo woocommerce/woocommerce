@@ -538,7 +538,6 @@
 				}
 			},
 			"woocommerce/product-filters": {
-				"css": "--wc-product-filter-block-spacing: 0;",
 				"elements": {
 					"button": {
 						"color": {
