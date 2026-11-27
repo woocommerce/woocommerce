@@ -1,41 +1,16 @@
 /**
  * External dependencies
  */
-import type { CartItem } from '@woocommerce/types';
 import { previewCart } from '@woocommerce/resource-previews';
 
 /**
  * Internal dependencies
  */
-import {
-	calculateLineSaleAmount,
-	calculateSaleAmount,
-} from '../calculate-sale-amount';
+import { calculateLineSaleAmount } from '../calculate-sale-amount';
 
-const pricesFor = ( regularPrice: string, price: string ) =>
-	( {
-		raw_prices: {
-			precision: 6,
-			price,
-			regular_price: regularPrice,
-			sale_price: price,
-		},
-	} ) as unknown as CartItem[ 'prices' ];
-
-describe( 'calculateSaleAmount', () => {
-	it( 'returns the difference between the prices shown', () => {
-		// $1.548 shows as $1.55 and $1.29 as $1.29, so the saving shown is $0.26 (not $0.258 rounded down).
-		expect(
-			calculateSaleAmount( pricesFor( '1548000', '1290000' ), 2 )
-		).toBe( 26 );
-	} );
-
-	it( 'returns 0 when the item is not on sale', () => {
-		expect(
-			calculateSaleAmount( pricesFor( '1995000', '1995000' ), 2 )
-		).toBe( 0 );
-	} );
-} );
+// The prices shown are the raw prices (6 decimals) rounded to the prices' minor unit, as the Store API returns them.
+const shown = ( raw: string, minorUnit: number ) =>
+	String( Math.round( parseInt( raw, 10 ) / 10 ** ( 6 - minorUnit ) ) );
 
 const item = (
 	regular: string,
@@ -48,6 +23,9 @@ const item = (
 	prices: {
 		...previewCart.items[ 0 ].prices,
 		currency_minor_unit: pricesMinorUnit,
+		price: shown( price, pricesMinorUnit ),
+		regular_price: shown( regular, pricesMinorUnit ),
+		sale_price: shown( price, pricesMinorUnit ),
 		raw_prices: {
 			precision: 6,
 			regular_price: regular,
@@ -121,6 +99,17 @@ describe( 'calculateLineSaleAmount', () => {
 				false
 			)
 		).toBe( 0 );
+	} );
+
+	it( 'counts a discount whenever the prices shown differ, however small the exact difference', () => {
+		// £1.236 and £1.234 show as £1.24 and £1.23: 200 cost £246.80 against £247.20 regular, a saving of £0.40.
+		expect(
+			calculateLineSaleAmount(
+				item( '1236000', '1234000', 200, '24680' ),
+				2,
+				false
+			)
+		).toBe( 40 );
 	} );
 
 	it( 'handles a fractional quantity, which some extensions allow', () => {
