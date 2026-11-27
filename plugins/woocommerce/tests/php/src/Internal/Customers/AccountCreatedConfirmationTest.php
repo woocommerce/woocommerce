@@ -4,6 +4,7 @@ declare( strict_types = 1 );
 namespace Automattic\WooCommerce\Tests\Internal\Customers;
 
 use Automattic\WooCommerce\Internal\Customers\AccountCreatedConfirmation;
+use Automattic\WooCommerce\Internal\Customers\NewAccountEmailWarning;
 use Automattic\WooCommerce\Internal\Customers\UnverifiedAccounts;
 use WC_Unit_Test_Case;
 
@@ -41,7 +42,7 @@ class AccountCreatedConfirmationTest extends WC_Unit_Test_Case {
 		// The session object is shared across tests, and registration tests leave the email in it.
 		WC()->session->set( 'account_created_email', null );
 		$this->sut = new AccountCreatedConfirmation();
-		$this->sut->init( wc_get_container()->get( UnverifiedAccounts::class ) );
+		$this->sut->init( wc_get_container()->get( UnverifiedAccounts::class ), new NewAccountEmailWarning() );
 		$this->email            = WC()->mailer()->get_emails()['WC_Email_Customer_New_Account'];
 		$this->original_enabled = $this->email->enabled;
 		$this->email->enabled   = 'yes';
