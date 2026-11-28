@@ -564,14 +564,14 @@ class WC_Admin_Tests_Reports_Coupons extends WC_Unit_Test_Case {
 		);
 		for ( $sync = 1; $sync <= 3; $sync++ ) {
 			$this->assertTrue( CouponsDataStore::sync_order_coupons( $order->get_id() ), "Sync {$sync} should report every coupon as stored." );
-			$this->assertEqualsCanonicalizing( $expected, $this->get_coupon_lookup_rows( $order->get_id() ), "Sync {$sync} should keep a row for each coupon." );
+			$this->assertEquals( $expected, $this->get_coupon_lookup_rows( $order->get_id() ), "Sync {$sync} should keep a row for each coupon." );
 		}
 
 		$order->remove_coupon( 'no_id_three' );
 		$order->save();
 		CouponsDataStore::sync_order_coupons( $order->get_id() );
 
-		$this->assertEqualsCanonicalizing(
+		$this->assertEquals(
 			array(
 				-1                => 5.0,
 				$coupon->get_id() => 2.0,
