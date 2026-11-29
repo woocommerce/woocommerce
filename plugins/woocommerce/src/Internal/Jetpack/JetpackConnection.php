@@ -43,7 +43,7 @@ class JetpackConnection {
 	 * @param string $from         From parameter.
 	 * @param bool   $force        Whether the merchant asked to connect.
 	 *
-	 * @since 11.5.0 Added the `$force` parameter.
+	 * @since 11.4.0 Added the `$force` parameter.
 	 *
 	 * @return array {
 	 *     Authorization data.
