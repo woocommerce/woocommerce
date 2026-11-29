@@ -17,14 +17,16 @@ class CartTokenUtils {
 	/**
 	 * Generate a cart token.
 	 *
-	 * @param string $customer_id The customer ID.
+	 * @since 11.4.0 Added the `$expiration` parameter.
+	 * @param string   $customer_id The customer ID.
+	 * @param int|null $expiration  Unix time the token expires, or null for the default expiration.
 	 * @return string
 	 */
-	public static function get_cart_token( string $customer_id ): string {
+	public static function get_cart_token( string $customer_id, ?int $expiration = null ): string {
 		return JsonWebToken::create(
 			array(
 				'user_id' => $customer_id,
-				'exp'     => self::get_cart_token_expiration(),
+				'exp'     => $expiration ?? self::get_cart_token_expiration(),
 				'iss'     => 'store-api',
 			),
 			self::get_cart_token_secret()

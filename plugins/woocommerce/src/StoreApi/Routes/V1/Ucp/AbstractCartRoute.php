@@ -216,8 +216,8 @@ abstract class AbstractCartRoute extends StoreApiCartRoute {
 	/**
 	 * Bind the session to the cart id in the route path.
 	 *
-	 * The parent picks the Store API session handler from a `Cart-Token` header. UCP
-	 * carries that token in the path, so it is promoted to the header first.
+	 * The parent picks the Store API session handler from a `Cart-Token` header, which a UCP id
+	 * is not. A cart token for the id's session is minted for this request alone, and never sent.
 	 *
 	 * The parent also lowers each line to the stock left before handling the request. No
 	 * human watches a UCP cart and `complete` carries no expected total, so a shortfall is
@@ -237,19 +237,25 @@ abstract class AbstractCartRoute extends StoreApiCartRoute {
 			throw new \RuntimeException( 'The cart is unavailable after its session failed to load.' );
 		}
 
-		$cart_id = $this->validated_cart_id( $request );
+		$session_key = Utils::session_id_payload( $this->validated_cart_id( $request ) );
 
-		if ( '' === $cart_id ) {
-			// Creation starts from a fresh guest session: the id is minted here, never
+		if ( '' === $session_key['user_id'] ) {
+			// Creation starts from a fresh guest session: its key is minted here, never
 			// inherited from a Cart-Token header or from the logged-in user. Without this the
 			// token handler would key an empty session on the user id and overwrite the
 			// shopper's own session row on save.
-			$cart_id = CartTokenUtils::get_cart_token( wc_rand_hash( 't_', 30 ) );
+			$session_key = array(
+				'user_id' => wc_rand_hash( 't_', 30 ),
+				'exp'     => time() + Utils::session_lifetime(),
+			);
 		}
 
-		$request->set_header( 'Cart-Token', $cart_id );
-		// phpcs:ignore WooCommerceStoreApi.StoreApi.CartTokenSource.ServerSuperglobalWrite -- Either the route's own path segment, signature checked in validated_cart_id(), or a token minted just above; promoted to the slot PHP would have filled from a Cart-Token header.
-		$_SERVER['HTTP_CART_TOKEN'] = $cart_id;
+		// Expires with the id, so the session row does too.
+		$cart_token = CartTokenUtils::get_cart_token( $session_key['user_id'], $session_key['exp'] );
+
+		$request->set_header( 'Cart-Token', $cart_token );
+		// phpcs:ignore WooCommerceStoreApi.StoreApi.CartTokenSource.ServerSuperglobalWrite -- A token minted just above for the session the path id names, or a fresh one; put in the slot PHP would have filled from a Cart-Token header.
+		$_SERVER['HTTP_CART_TOKEN'] = $cart_token;
 
 		// The parent promotes the token handler only for a request that carries a token,
 		// which would leave cart creation on the cookie handler. UCP has no cookie to
@@ -260,9 +266,8 @@ abstract class AbstractCartRoute extends StoreApiCartRoute {
 		// load_cart() below keeps it and the filter above never binds: the request would act on
 		// that cookie or guest session instead of the id it named. Drop it unless it already is
 		// the token handler for this id, so a legitimate request keeps its own loaded cart.
-		$session  = WC()->session;
-		$expected = CartTokenUtils::get_cart_token_payload( $cart_id )['user_id'];
-		if ( ! $session instanceof SessionHandler || (string) $session->get_customer_id() !== (string) $expected ) {
+		$session = WC()->session;
+		if ( ! $session instanceof SessionHandler || (string) $session->get_customer_id() !== $session_key['user_id'] ) {
 			$this->discard_preloaded_cart_session();
 		}
 
@@ -328,7 +333,7 @@ abstract class AbstractCartRoute extends StoreApiCartRoute {
 	}
 
 	/**
-	 * The request's cart id when its signature checks out, or '' when it does not.
+	 * The request's cart id when this store signed it and it has not expired, or '' otherwise.
 	 *
 	 * Read from the request every time: the route instance outlives a request, so a
 	 * cached id would bind the next dispatch in the same process to this cart.
@@ -342,7 +347,7 @@ abstract class AbstractCartRoute extends StoreApiCartRoute {
 	protected function validated_cart_id( \WP_REST_Request $request ): string {
 		$cart_id = $this->route_cart_id( $request );
 
-		return CartTokenUtils::validate_cart_token( $cart_id ) ? $cart_id : '';
+		return '' !== Utils::session_id_payload( $cart_id )['user_id'] ? $cart_id : '';
 	}
 
 	/**
@@ -359,7 +364,8 @@ abstract class AbstractCartRoute extends StoreApiCartRoute {
 	 */
 	protected function get_response_by_request_method( \WP_REST_Request $request ) {
 		if ( '' !== $this->route_cart_id( $request ) ) {
-			if ( $this->cart_is_cancelled() ) {
+			// The handler starts a session of its own when the id expires between the two checks.
+			if ( $this->cart_is_cancelled() || $this->bound_session_key() !== Utils::session_id_payload( $this->route_cart_id( $request ) )['user_id'] ) {
 				return $this->ucp_not_found();
 			}
 
@@ -416,12 +422,26 @@ abstract class AbstractCartRoute extends StoreApiCartRoute {
 	/**
 	 * Mint the cart id for the session the request is bound to.
 	 *
-	 * @return string
+	 * @return string '' when the session is not the one this request created.
 	 */
 	protected function current_cart_id(): string {
-		$session = WC()->session;
+		$cart_token = CartTokenUtils::get_cart_token_payload( CartTokenUtils::get_request_cart_token() );
 
-		return $session ? CartTokenUtils::get_cart_token( (string) $session->get_customer_id() ) : '';
+		if ( '' === $this->bound_session_key() || $this->bound_session_key() !== (string) $cart_token['user_id'] ) {
+			return '';
+		}
+
+		// The expiry the session was created with, so the id, its `expires_at` and the session row agree.
+		return Utils::session_id( $this->bound_session_key(), (int) $cart_token['exp'] );
+	}
+
+	/**
+	 * Key of the session the request is bound to.
+	 *
+	 * @return string
+	 */
+	private function bound_session_key(): string {
+		return WC()->session ? (string) WC()->session->get_customer_id() : '';
 	}
 
 	/**
