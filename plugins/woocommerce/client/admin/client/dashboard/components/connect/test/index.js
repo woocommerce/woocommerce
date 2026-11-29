@@ -173,26 +173,43 @@ describe( 'Retry with the onboarding store', () => {
 		await waitFor( () => expect( forcedPaths ).toHaveLength( 2 ) );
 	} );
 
-	it( 'offers Retry when a held-back registration reports no message', async () => {
-		// After a 5xx failure the connection package keeps no message, so the response has an empty error.
-		apiFetch.setFetchHandler( async () => ( {
-			success: false,
-			errors: [ '' ],
-			url: 'https://jetpack.test/authorize?scope',
-		} ) );
-		const { findByRole, queryByRole } = render(
-			<RegistryProvider value={ createTestRegistry() }>
-				<ConnectedConnect redirectUrl="https://store.test/wp-admin/" />
-			</RegistryProvider>
-		);
+	it.each( [
+		[
+			'a held-back registration reports no message',
+			// After a 5xx failure the connection package keeps no message, so the response has an empty error.
+			async () => ( {
+				success: false,
+				errors: [ '' ],
+				url: 'https://jetpack.test/authorize?scope',
+			} ),
+		],
+		[
+			'the request fails outright',
+			async () => {
+				throw {
+					code: 'rest_cookie_invalid_nonce',
+					message: 'Expired.',
+				};
+			},
+		],
+	] )(
+		'offers Retry, not Connect, when %s',
+		async ( _case, fetchHandler ) => {
+			apiFetch.setFetchHandler( fetchHandler );
+			const { findByRole, queryByRole } = render(
+				<RegistryProvider value={ createTestRegistry() }>
+					<ConnectedConnect redirectUrl="https://store.test/wp-admin/" />
+				</RegistryProvider>
+			);
 
-		expect(
-			await findByRole( 'button', { name: 'Retry' } )
-		).toBeInTheDocument();
-		expect(
-			queryByRole( 'button', { name: 'Connect' } )
-		).not.toBeInTheDocument();
-	} );
+			expect(
+				await findByRole( 'button', { name: 'Retry' } )
+			).toBeInTheDocument();
+			expect(
+				queryByRole( 'button', { name: 'Connect' } )
+			).not.toBeInTheDocument();
+		}
+	);
 
 	it( 'reports a failed retry once, though its error replaces the cached one', async () => {
 		apiFetch.setFetchHandler( async ( { path } ) => ( {
@@ -229,6 +246,27 @@ describe( 'Retry with the onboarding store', () => {
 			[ 'error', 'The site could not be registered.' ],
 		] );
 		expect( onError ).toHaveBeenCalledTimes( 1 );
+	} );
+
+	it( 'offers Connect, not an error, while the first request is pending', async () => {
+		let requested = false;
+		apiFetch.setFetchHandler( () => {
+			requested = true;
+			return new Promise( () => {} );
+		} );
+		const { getByRole, queryByRole } = render(
+			<RegistryProvider value={ createTestRegistry() }>
+				<ConnectedConnect redirectUrl="https://store.test/wp-admin/" />
+			</RegistryProvider>
+		);
+
+		await waitFor( () => expect( requested ).toBe( true ) );
+		expect(
+			getByRole( 'button', { name: 'Connect' } )
+		).toBeInTheDocument();
+		expect(
+			queryByRole( 'button', { name: 'Retry' } )
+		).not.toBeInTheDocument();
 	} );
 
 	it( 'keeps Retry busy while a successful retry redirects', async () => {

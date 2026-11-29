@@ -209,7 +209,8 @@ Connect.defaultProps = {
 
 export default compose(
 	withSelect( ( select, props ) => {
-		const { getJetpackAuthUrl, isResolving } = select( onboardingStore );
+		const { getJetpackAuthUrl, isResolving, hasFinishedResolution } =
+			select( onboardingStore );
 
 		const queryArgs = getAuthUrlQuery( props );
 
@@ -218,7 +219,11 @@ export default compose(
 
 		let error;
 
-		if ( ! isResolving && ! jetpackAuthUrlResponse ) {
+		// The resolver keeps no response when the request itself fails.
+		if (
+			hasFinishedResolution( 'getJetpackAuthUrl', [ queryArgs ] ) &&
+			! jetpackAuthUrlResponse
+		) {
 			error = __( 'Error requesting connection URL.', 'woocommerce' );
 		}
 
