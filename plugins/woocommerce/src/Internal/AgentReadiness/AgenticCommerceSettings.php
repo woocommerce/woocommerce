@@ -141,7 +141,6 @@ class AgenticCommerceSettings implements RegisterHooksInterface {
 	 * when the site can't be registered or that URL is not https on WordPress.com.
 	 *
 	 * @since 11.4.0
-	 * @since 11.4.0 Added the `$force` parameter.
 	 *
 	 * @param bool $force Whether the merchant asked to connect. See JetpackConnection::get_authorization_url().
 	 */
