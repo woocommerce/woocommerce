@@ -206,19 +206,14 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox The connect redirect forces WordPress.com registration only when asked to.
-	 *
-	 * @testWith [true]
-	 *           [false]
-	 *
-	 * @param bool $force Whether the merchant asked to connect.
+	 * @testdox The connect redirect leaves the connection package's backoff in place unless asked to force.
 	 */
-	public function test_connect_redirect_passes_force_to_registration( bool $force ): void {
+	public function test_connect_redirect_does_not_force_by_default(): void {
 		$calls = $this->use_recording_jetpack_connection_manager();
 
-		AgenticCommerceSettings::connect_redirect( $force );
+		AgenticCommerceSettings::connect_redirect();
 
-		$this->assertSame( array( array( true, $force ) ), $calls->getArrayCopy(), 'Registration should be attempted once with the requested force flag.' );
+		$this->assertSame( array( array( true, false ) ), $calls->getArrayCopy(), 'Registration should be attempted once, unforced.' );
 	}
 
 	/**

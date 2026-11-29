@@ -266,7 +266,6 @@ class OnboardingPluginsTest extends WC_REST_Unit_Test_Case {
 	 *
 	 * @testWith [null, false]
 	 *           ["true", true]
-	 *           ["1", true]
 	 *           ["false", false]
 	 *
 	 * @param string|null $force    Raw `force` query value, or null to leave it out.

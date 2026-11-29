@@ -202,7 +202,7 @@ class OnboardingProfileTest extends WC_REST_Unit_Test_Case {
 		$this->assertSame(
 			'wpcom' === $expected_source ? 'merchant@wordpress-com.test' : get_option( 'admin_email' ),
 			$response->get_data()['email'],
-			'The prefill should fall back to the site admin email when the WordPress.com email is unavailable.'
+			'The prefill should use the WordPress.com email only when the cached user data has one.'
 		);
 	}
 
