@@ -57,7 +57,8 @@ class WC_REST_WCCOM_Site_Agent_Readiness_Controller extends WC_REST_WCCOM_Site_C
 	}
 
 	/**
-	 * The store's last agent readiness report, as the woocommerce/get-agent-readiness ability returns it.
+	 * The store's last agent readiness report, as the woocommerce/get-agent-readiness ability returns it, without
+	 * the figures taken from the store's orders: the order count and each check's share of sales.
 	 *
 	 * @since  11.5.0
 	 * @param  WP_REST_Request<array<string, mixed>> $request Full details about the request.
@@ -65,10 +66,17 @@ class WC_REST_WCCOM_Site_Agent_Readiness_Controller extends WC_REST_WCCOM_Site_C
 	 */
 	public function handle_report_request( $request ) {
 		unset( $request );
+		$data = ReportAbility::execute( array() );
+		if ( is_array( $data['report'] ?? null ) ) {
+			unset( $data['report']['sales'] );
+			foreach ( (array) ( $data['report']['checks'] ?? array() ) as $index => $check ) {
+				unset( $data['report']['checks'][ $index ]['sales_share'], $data['report']['checks'][ $index ]['ranked_share'] );
+			}
+		}
 		return $this->get_response(
 			array(
 				'success' => true,
-				'data'    => ReportAbility::execute( array() ),
+				'data'    => $data,
 			)
 		);
 	}
