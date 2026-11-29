@@ -411,6 +411,11 @@ jobs:
         # so a retry only re-runs whatever failed. Each retried attempt emits a
         # "::warning::wp-env-start-retry reason=<subsystem>" marker (grep-friendly) so the
         # underlying incident rate stays measurable even when the retry keeps the job green.
+        env:
+          # Node gives each address only 250 ms before trying the next. When downloads.wordpress.org
+          # is slow to accept, Node falls back to its IPv6 address, which runners can't reach,
+          # and the download fails with ETIMEDOUT.
+          NODE_OPTIONS: --network-family-autoselection-attempt-timeout=2000
         run: |
           set -o pipefail
           attempt=1
