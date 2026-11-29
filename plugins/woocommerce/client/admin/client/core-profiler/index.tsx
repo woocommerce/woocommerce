@@ -16,7 +16,7 @@ import {
 } from 'xstate5';
 import { useMachine, useSelector } from '@xstate5/react';
 import { useMemo } from '@wordpress/element';
-import { resolveSelect, dispatch } from '@wordpress/data';
+import { resolveSelect, dispatch, select } from '@wordpress/data';
 import { store as coreStore } from '@wordpress/core-data';
 import { addQueryArgs } from '@wordpress/url';
 import {
@@ -373,12 +373,19 @@ const exitToJetpackAuth = fromPromise( async () => {
 		.coreProfilerCompleted()
 		.catch( logProfilerError );
 	const query = getJetpackAuthUrlQuery();
-	const prefetched =
-		await resolveSelect( onboardingStore ).getJetpackAuthUrl( query );
-	if ( prefetched?.success ) {
-		return prefetched;
+	// Only the plugin step prefetches. Without one, go straight to the forced request, so one click makes one registration attempt.
+	if (
+		select( onboardingStore ).hasStartedResolution( 'getJetpackAuthUrl', [
+			query,
+		] )
+	) {
+		const prefetched =
+			await resolveSelect( onboardingStore ).getJetpackAuthUrl( query );
+		if ( prefetched?.success ) {
+			return prefetched;
+		}
 	}
-	// The merchant clicked through, so retry once with registration forced.
+	// The merchant clicked through, so register with the backoff skipped.
 	return await resolveSelect( onboardingStore ).getJetpackAuthUrl( {
 		...query,
 		force: true,
