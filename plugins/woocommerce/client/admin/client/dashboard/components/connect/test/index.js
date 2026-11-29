@@ -10,25 +10,16 @@ import {
 	RegistryProvider,
 } from '@wordpress/data';
 import { onboardingStore } from '@woocommerce/data';
+import { mockBrowserLocation } from '@woocommerce/internal-js-tests';
 
 /**
  * Internal dependencies
  */
 import ConnectedConnect, { Connect } from '../index.js';
 
-const originalLocation = window.location;
-let reload;
-
-beforeEach( () => {
-	// jsdom cannot navigate, so the tests replace location with a plain object they can read back.
-	reload = jest.fn();
-	delete window.location;
-	window.location = { href: 'https://store.test/wp-admin/', reload };
-} );
-
-afterEach( () => {
-	window.location = originalLocation;
-} );
+// jsdom cannot navigate, so the tests record redirects and reloads instead.
+const setHref = mockBrowserLocation( 'href' );
+const reload = mockBrowserLocation( 'reload' );
 
 describe( 'Rendering', () => {
 	it( 'should render an abort button when the abort handler is provided', async () => {
@@ -68,7 +59,9 @@ describe( 'Retry', () => {
 		fireEvent.click( getByRole( 'button', { name: 'Retry' } ) );
 
 		await waitFor( () =>
-			expect( window.location ).toBe( 'https://jetpack.test/authorize' )
+			expect( setHref ).toHaveBeenCalledWith(
+				'https://jetpack.test/authorize'
+			)
 		);
 		expect( requestJetpackAuthUrl ).toHaveBeenCalledWith( {
 			redirectUrl: 'https://store.test/wp-admin/admin.php?page=wc-admin',
@@ -102,9 +95,7 @@ describe( 'Retry', () => {
 				'The site could not be registered.'
 			)
 		);
-		expect( window.location ).toEqual(
-			expect.objectContaining( { href: 'https://store.test/wp-admin/' } )
-		);
+		expect( setHref ).not.toHaveBeenCalled();
 	} );
 
 	it( 'ignores clicks on Retry while its request is pending', async () => {
@@ -289,7 +280,9 @@ describe( 'Retry with the onboarding store', () => {
 		fireEvent.click( retry );
 
 		await waitFor( () =>
-			expect( window.location ).toBe( 'https://jetpack.test/authorize' )
+			expect( setHref ).toHaveBeenCalledWith(
+				'https://jetpack.test/authorize'
+			)
 		);
 		// The success replaces the cached failure; the page must not offer Connect while it navigates.
 		expect(
