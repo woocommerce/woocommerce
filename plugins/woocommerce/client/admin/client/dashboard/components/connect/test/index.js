@@ -16,6 +16,20 @@ import { onboardingStore } from '@woocommerce/data';
  */
 import ConnectedConnect, { Connect } from '../index.js';
 
+const originalLocation = window.location;
+let reload;
+
+beforeEach( () => {
+	// jsdom cannot navigate, so the tests replace location with a plain object they can read back.
+	reload = jest.fn();
+	delete window.location;
+	window.location = { href: 'https://store.test/wp-admin/', reload };
+} );
+
+afterEach( () => {
+	window.location = originalLocation;
+} );
+
 describe( 'Rendering', () => {
 	it( 'should render an abort button when the abort handler is provided', async () => {
 		const { container } = render(
@@ -34,28 +48,13 @@ describe( 'Rendering', () => {
 } );
 
 describe( 'Retry', () => {
-	const originalLocation = window.location;
-
-	beforeEach( () => {
-		// jsdom cannot navigate, so the test replaces location with a plain object it can read back.
-		delete window.location;
-		window.location = {
-			href: 'https://store.test/wp-admin/',
-			reload: jest.fn(),
-		};
-	} );
-
-	afterEach( () => {
-		window.location = originalLocation;
-	} );
-
 	it( 'requests a forced authorization URL and redirects when it succeeds', async () => {
 		const requestJetpackAuthUrl = jest.fn().mockResolvedValue( {
 			success: true,
 			url: 'https://jetpack.test/authorize',
 		} );
 		const onConnect = jest.fn();
-		const { getByText } = render(
+		const { getByRole } = render(
 			<Connect
 				createNotice={ jest.fn() }
 				error="Held back after an earlier failure."
@@ -66,7 +65,7 @@ describe( 'Retry', () => {
 			/>
 		);
 
-		fireEvent.click( getByText( 'Retry' ) );
+		fireEvent.click( getByRole( 'button', { name: 'Retry' } ) );
 
 		await waitFor( () =>
 			expect( window.location ).toBe( 'https://jetpack.test/authorize' )
@@ -77,7 +76,7 @@ describe( 'Retry', () => {
 			force: true,
 		} );
 		expect( onConnect ).toHaveBeenCalled();
-		expect( window.location.reload ).toBeUndefined();
+		expect( reload ).not.toHaveBeenCalled();
 	} );
 
 	it( 'shows the returned error and stays on the page when the forced request fails', async () => {
@@ -87,7 +86,7 @@ describe( 'Retry', () => {
 			errors: [ 'The site could not be registered.' ],
 			url: 'https://jetpack.test/authorize',
 		} );
-		const { getByText } = render(
+		const { getByRole } = render(
 			<Connect
 				createNotice={ createNotice }
 				error="Held back after an earlier failure."
@@ -95,7 +94,7 @@ describe( 'Retry', () => {
 			/>
 		);
 
-		fireEvent.click( getByText( 'Retry' ) );
+		fireEvent.click( getByRole( 'button', { name: 'Retry' } ) );
 
 		await waitFor( () =>
 			expect( createNotice ).toHaveBeenCalledWith(
@@ -107,9 +106,28 @@ describe( 'Retry', () => {
 			expect.objectContaining( { href: 'https://store.test/wp-admin/' } )
 		);
 	} );
+
+	it( 'ignores clicks on Retry while its request is pending', async () => {
+		const requestJetpackAuthUrl = jest.fn( () => new Promise( () => {} ) );
+		const { getByRole } = render(
+			<Connect
+				createNotice={ jest.fn() }
+				error="Held back after an earlier failure."
+				requestJetpackAuthUrl={ requestJetpackAuthUrl }
+			/>
+		);
+		const retry = getByRole( 'button', { name: 'Retry' } );
+
+		fireEvent.click( retry );
+		fireEvent.click( retry );
+
+		expect( requestJetpackAuthUrl ).toHaveBeenCalledTimes( 1 );
+		// Disabled, but still focusable for keyboard and screen reader users.
+		expect( retry ).toHaveAttribute( 'aria-disabled', 'true' );
+	} );
 } );
 
-const createTestRegistry = () => {
+const createTestRegistry = ( onNotice = () => {} ) => {
 	const registry = createRegistry();
 	registry.register( onboardingStore );
 	// The component sends its notices here; the test only needs the store to exist.
@@ -117,7 +135,10 @@ const createTestRegistry = () => {
 		createReduxStore( 'core/notices', {
 			reducer: ( state = [] ) => state,
 			actions: {
-				createNotice: () => ( { type: 'CREATE_NOTICE' } ),
+				createNotice: ( ...args ) => {
+					onNotice( ...args );
+					return { type: 'CREATE_NOTICE' };
+				},
 			},
 		} )
 	);
@@ -137,12 +158,12 @@ describe( 'Retry with the onboarding store', () => {
 				url: 'https://jetpack.test/authorize',
 			};
 		} );
-		const { findByText } = render(
+		const { findByRole } = render(
 			<RegistryProvider value={ createTestRegistry() }>
 				<ConnectedConnect redirectUrl="https://store.test/wp-admin/" />
 			</RegistryProvider>
 		);
-		const retry = await findByText( 'Retry' );
+		const retry = await findByRole( 'button', { name: 'Retry' } );
 
 		fireEvent.click( retry );
 		await waitFor( () => expect( forcedPaths ).toHaveLength( 1 ) );
@@ -159,13 +180,83 @@ describe( 'Retry with the onboarding store', () => {
 			errors: [ '' ],
 			url: 'https://jetpack.test/authorize?scope',
 		} ) );
-		const { findByText, queryByText } = render(
+		const { findByRole, queryByRole } = render(
 			<RegistryProvider value={ createTestRegistry() }>
 				<ConnectedConnect redirectUrl="https://store.test/wp-admin/" />
 			</RegistryProvider>
 		);
 
-		expect( await findByText( 'Retry' ) ).toBeInTheDocument();
-		expect( queryByText( 'Connect' ) ).not.toBeInTheDocument();
+		expect(
+			await findByRole( 'button', { name: 'Retry' } )
+		).toBeInTheDocument();
+		expect(
+			queryByRole( 'button', { name: 'Connect' } )
+		).not.toBeInTheDocument();
+	} );
+
+	it( 'reports a failed retry once, though its error replaces the cached one', async () => {
+		apiFetch.setFetchHandler( async ( { path } ) => ( {
+			success: false,
+			errors: [
+				path.includes( 'force=true' )
+					? 'The site could not be registered.'
+					: 'Held back after an earlier failure.',
+			],
+			url: 'https://jetpack.test/authorize',
+		} ) );
+		const onNotice = jest.fn();
+		const onError = jest.fn();
+		const { findByRole } = render(
+			<RegistryProvider value={ createTestRegistry( onNotice ) }>
+				<ConnectedConnect
+					onError={ onError }
+					redirectUrl="https://store.test/wp-admin/"
+				/>
+			</RegistryProvider>
+		);
+		const retry = await findByRole( 'button', { name: 'Retry' } );
+		// The failure that rendered Retry is reported on its own.
+		await waitFor( () => expect( onError ).toHaveBeenCalledTimes( 1 ) );
+		onNotice.mockClear();
+		onError.mockClear();
+
+		fireEvent.click( retry );
+
+		await waitFor( () =>
+			expect( retry ).not.toHaveAttribute( 'aria-disabled' )
+		);
+		expect( onNotice.mock.calls ).toEqual( [
+			[ 'error', 'The site could not be registered.' ],
+		] );
+		expect( onError ).toHaveBeenCalledTimes( 1 );
+	} );
+
+	it( 'keeps Retry busy while a successful retry redirects', async () => {
+		apiFetch.setFetchHandler( async ( { path } ) =>
+			path.includes( 'force=true' )
+				? { success: true, url: 'https://jetpack.test/authorize' }
+				: {
+						success: false,
+						errors: [ 'Held back after an earlier failure.' ],
+						url: 'https://jetpack.test/authorize',
+					}
+		);
+		const { findByRole, queryByRole } = render(
+			<RegistryProvider value={ createTestRegistry() }>
+				<ConnectedConnect redirectUrl="https://store.test/wp-admin/" />
+			</RegistryProvider>
+		);
+		const retry = await findByRole( 'button', { name: 'Retry' } );
+
+		fireEvent.click( retry );
+
+		await waitFor( () =>
+			expect( window.location ).toBe( 'https://jetpack.test/authorize' )
+		);
+		// The success replaces the cached failure; the page must not offer Connect while it navigates.
+		expect(
+			queryByRole( 'button', { name: 'Connect' } )
+		).not.toBeInTheDocument();
+		expect( retry ).toHaveAttribute( 'aria-disabled', 'true' );
 	} );
 } );

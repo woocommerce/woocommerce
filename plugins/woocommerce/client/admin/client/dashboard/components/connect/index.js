@@ -69,7 +69,8 @@ export class Connect extends Component {
 	}
 
 	async retryConnection() {
-		const { requestJetpackAuthUrl, onConnect, createNotice } = this.props;
+		const { requestJetpackAuthUrl, onConnect, onError, createNotice } =
+			this.props;
 
 		this.setState( { isRetrying: true } );
 		// Only a click forces registration; the URL fetched on render stays unforced.
@@ -88,6 +89,9 @@ export class Connect extends Component {
 		}
 
 		this.setState( { isRetrying: false } );
+		if ( onError ) {
+			onError();
+		}
 		createNotice(
 			'error',
 			response?.errors?.[ 0 ] ||
@@ -97,12 +101,17 @@ export class Connect extends Component {
 
 	render() {
 		const { error, onSkip, skipText, onAbort, abortText } = this.props;
+		const { isRetrying } = this.state;
 
 		return (
 			<Fragment>
-				{ error ? (
+				{ /* A successful retry clears the error before the page navigates away. */ }
+				{ error || isRetrying ? (
 					<Button
-						isBusy={ this.state.isRetrying }
+						// Each click forces a registration, so a second one must wait for the first.
+						accessibleWhenDisabled
+						disabled={ isRetrying }
+						isBusy={ isRetrying }
 						isPrimary
 						onClick={ this.retryConnection }
 					>
