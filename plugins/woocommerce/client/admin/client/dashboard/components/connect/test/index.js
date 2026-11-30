@@ -10,7 +10,6 @@ import {
 	RegistryProvider,
 } from '@wordpress/data';
 import { onboardingStore } from '@woocommerce/data';
-import { mockBrowserLocation } from '@woocommerce/internal-js-tests';
 import { speak } from '@wordpress/a11y';
 
 /**
@@ -22,9 +21,39 @@ jest.mock( '@wordpress/a11y', () => ( {
 	speak: jest.fn(),
 } ) );
 
-// jsdom cannot navigate, so the tests record redirects and reloads instead.
-const setHref = mockBrowserLocation( 'href' );
-const reload = mockBrowserLocation( 'reload' );
+// jsdom cannot navigate, so the tests record redirects and reloads instead. This branch has no
+// `mockBrowserLocation` helper, so swap `window.location` for a stand-in, as Jest 29's jsdom allows.
+const originalLocation = window.location;
+const setHref = jest.fn();
+const reload = jest.fn();
+
+beforeEach( () => {
+	setHref.mockClear();
+	reload.mockClear();
+	const location = {
+		get href() {
+			return 'https://store.test/wp-admin/';
+		},
+		set href( url ) {
+			setHref( url );
+		},
+		reload,
+	};
+	delete window.location;
+	Object.defineProperty( window, 'location', {
+		configurable: true,
+		get: () => location,
+		set: setHref,
+	} );
+} );
+
+afterEach( () => {
+	Object.defineProperty( window, 'location', {
+		configurable: true,
+		writable: true,
+		value: originalLocation,
+	} );
+} );
 
 const AUTH_URL = 'https://jetpack.test/authorize';
 const HELD_BACK = 'Held back after an earlier failure.';
