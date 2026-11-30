@@ -616,19 +616,44 @@ class WC_Order_Item_Product extends WC_Order_Item {
 
 		// The order was paid with no tax on the line, and the line keeps that. Shipping that takes its tax class from
 		// the order's lines is only taxed when one of them is taxable or "shipping only": when shipping was charged
-		// tax and no line carries any, the lines were sold as "shipping only", and saying so keeps that tax.
+		// tax and no line carries any, lines were sold as "shipping only", and saying so keeps that tax.
 		foreach ( $order->get_items() as $line ) {
 			if ( $line instanceof WC_Order_Item_Product && array() !== array_filter( $line->get_taxes( 'edit' ) ) ) {
 				return ProductTaxStatus::NONE;
 			}
 		}
+		$rate_ids = array();
 		foreach ( $order->get_shipping_methods() as $shipping ) {
-			if ( array() !== array_filter( $shipping->get_taxes( 'edit' ) ) ) {
-				return ProductTaxStatus::SHIPPING;
+			$rate_ids = array_merge( $rate_ids, array_keys( $shipping->get_taxes( 'edit' )['total'] ?? array() ) );
+		}
+		if ( array() === $rate_ids ) {
+			return ProductTaxStatus::NONE;
+		}
+
+		// Shipping took the tax class of those lines only. A line in another class did not make it taxed, and saying
+		// it did could give shipping another class. Rates that are gone do not tell, so every line is kept.
+		$tax_classes = self::get_tax_classes_of_rates( $rate_ids );
+		$is_in_class = array() === $tax_classes || in_array( $this->get_tax_class(), $tax_classes, true );
+
+		return $is_in_class ? ProductTaxStatus::SHIPPING : ProductTaxStatus::NONE;
+	}
+
+	/**
+	 * The tax classes of the given tax rates, leaving out the rates that no longer exist.
+	 *
+	 * @param array<int|string> $rate_ids Tax rate IDs.
+	 * @return string[] Tax class slugs, the standard class as an empty string.
+	 */
+	private static function get_tax_classes_of_rates( array $rate_ids ): array {
+		$tax_classes = array();
+		foreach ( array_unique( $rate_ids ) as $rate_id ) {
+			$rate = WC_Tax::_get_tax_rate( (int) $rate_id );
+			if ( is_array( $rate ) ) {
+				$tax_classes[] = (string) $rate['tax_rate_class'];
 			}
 		}
 
-		return ProductTaxStatus::NONE;
+		return array_unique( $tax_classes );
 	}
 
 	/**
