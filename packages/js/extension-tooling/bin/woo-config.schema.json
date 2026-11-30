@@ -228,7 +228,7 @@
 				"privatePlugins": {
 					"type": "boolean",
 					"default": false,
-					"description": "Runs that can't download private plugins skip specs tagged @integration. A privatePlugins entry with the e2e suite turns this on; set alone, trusted CI runs fail, because E2E no longer gets ORG_DOWNLOADS."
+					"description": "Runs that can't download private plugins skip specs tagged @integration. A privatePlugins entry with the e2e suite turns this on; set alone, trusted CI runs fail, because bin/e2e.sh prepare no longer gets a token."
 				}
 			}
 		},
