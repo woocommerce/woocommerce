@@ -120,6 +120,33 @@ class StockNotificationBlockEmailsTests extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox A guest gets no unsubscribe link in the back-in-stock email, and a link to manage notifications only when registration is on.
+	 * @testWith ["yes", true]
+	 *           ["no", false]
+	 *
+	 * @param string $registration  Value of the My Account registration option.
+	 * @param bool   $expect_manage Whether the email should link to manage notifications.
+	 */
+	public function test_guest_back_in_stock_email_has_no_unsubscribe_link( string $registration, bool $expect_manage ): void {
+		$this->skip_if_unsupported_environment();
+
+		update_option( 'woocommerce_enable_myaccount_registration', $registration );
+		update_option( MyAccountEndpoint::ENDPOINT_OPTION, 'stock-notifications' );
+		new MyAccountEndpoint();
+		WC()->query->init_query_vars();
+
+		$email = new CustomerStockNotificationEmail();
+		$email->prepare_email( $this->create_notification() );
+
+		$content = $email->get_content();
+
+		$this->assertStringNotContainsString( 'To stop receiving these messages,', $content );
+		$this->assertStringNotContainsString( 'email_link_action=unsubscribe', $content );
+		$this->assertSame( $expect_manage, false !== strpos( $content, 'Manage notifications' ) );
+		$this->assertSame( $expect_manage, 1 === preg_match( '/(?<!back-in-)stock-notifications/', $content ) );
+	}
+
+	/**
 	 * Create a pending guest notification for a saved product named Blue Mug.
 	 *
 	 * @return Notification
@@ -157,7 +184,7 @@ class StockNotificationBlockEmailsTests extends \WC_Unit_Test_Case {
 			'back in stock'      => array(
 				CustomerStockNotificationEmail::class,
 				'It\'s back in stock!',
-				array( 'Shop Now', 'email_link_action=unsubscribe', 'To stop receiving these messages,' ),
+				array( 'Shop Now' ),
 			),
 			'confirm sign-up'    => array(
 				CustomerStockNotificationVerifyEmail::class,

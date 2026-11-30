@@ -85,6 +85,13 @@ if ( isset( $verification_link ) ) {
 		$account_link_tag = sprintf( '<a href="%1$s">%2$s</a>', esc_url( $account_link ), esc_html_x( 'click here', 'account management cta for stock notifications for existing customers', 'woocommerce' ) );
 		// translators: %s: "click here" link to the customer's account.
 		echo wp_kses_post( sprintf( __( 'To manage your notifications, %s to log in to your account.', 'woocommerce' ), $account_link_tag ) );
+	} elseif ( isset( $button_link ) ) {
+		// The back-in-stock email ends the sign-up, so guests get no unsubscribe link.
+		if ( $account_link ) {
+			esc_html_e( 'Create an account or log in with this email address to manage your notifications.', 'woocommerce' );
+			echo ' ';
+			printf( '<a href="%1$s">%2$s</a>', esc_url( $account_link ), esc_html__( 'Manage notifications', 'woocommerce' ) );
+		}
 	} else {
 		$unsubscribe_link_tag = sprintf( '<a href="%1$s">%2$s</a>', esc_url( $unsubscribe_link ), esc_html_x( 'click here', 'unsubscribe cta for stock notifications for guests', 'woocommerce' ) );
 		// translators: %s: "click here" unsubscribe link.
