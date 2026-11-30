@@ -172,8 +172,8 @@ class AbilitiesLoader {
 	 * Register the resources that Core's abilities format, so extensions can register fields on them.
 	 *
 	 * The query clauses name what each list ability runs. `include_ids` and `exclude_ids` hold product IDs for
-	 * products, order IDs for orders, and user IDs for customers, not the customer IDs of the `include` input.
-	 * The Analytics customer data store cannot exclude users, so customers take no `exclude_ids`.
+	 * products, order IDs for orders, and user IDs for customers, not the customer IDs of the `include` and
+	 * `exclude` inputs. A customer `exclude_ids` leaves out registered customers only and keeps every guest.
 	 *
 	 * @internal
 	 *
@@ -183,7 +183,7 @@ class AbilitiesLoader {
 		$query_clauses = array(
 			'product'  => array( 'meta_query', 'tax_query', 'include_ids', 'exclude_ids' ),
 			'order'    => array( 'meta_query', 'include_ids', 'exclude_ids' ),
-			'customer' => array( 'include_ids' ),
+			'customer' => array( 'include_ids', 'exclude_ids' ),
 		);
 		foreach ( array( 'product', 'order', 'order_item', 'order_refund', 'product_term', 'product_review', 'customer' ) as $resource_name ) {
 			ExtensibleAbilities::register_resource( $resource_name, isset( $query_clauses[ $resource_name ] ) ? array( 'query_clauses' => $query_clauses[ $resource_name ] ) : array() );
