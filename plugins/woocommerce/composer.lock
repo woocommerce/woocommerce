@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "02b5685a8659668eb5c6f2f5592f65b5",
+    "content-hash": "be14c341ed74b468579c064f6d4ffa2a",
     "packages": [
         {
             "name": "automattic/block-delimiter",
@@ -1217,7 +1217,7 @@
             "dist": {
                 "type": "path",
                 "url": "../../packages/php/blueprint",
-                "reference": "f996d43977196b9670d783b58c167243950876d3"
+                "reference": "06ff21a0122d280b8b46a9f188c4af283e89ce4d"
             },
             "require": {
                 "opis/json-schema": "^2.3"
@@ -5354,11 +5354,11 @@
         },
         {
             "name": "woocommerce/monorepo-plugin",
-            "version": "dev-refactor/64839-admin-blocks-build-packages",
+            "version": "dev-trunk",
             "dist": {
                 "type": "path",
                 "url": "../../packages/php/monorepo-plugin",
-                "reference": "a453d8512de88aa25c97ff84d3acebd3ea7b8a21"
+                "reference": "c2d82d3c13cd2a9c662bfce46f407b676a2f2348"
             },
             "require": {
                 "composer-plugin-api": "^2.0"
