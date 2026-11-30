@@ -575,6 +575,7 @@ class ProductTermsQueryTest extends \WC_Unit_Test_Case {
 	public function test_extension_filters(): void {
 		list( $first, $second, $third ) = self::factory()->term->create_many( 3, array( 'taxonomy' => 'product_tag' ) );
 		add_term_meta( $first, '_test_flag', '1' );
+		add_term_meta( $first, '_test_flag', '2' );
 		add_term_meta( $second, '_test_flag', '1' );
 		update_option( 'woocommerce_feature_extensible_abilities_enabled', 'yes' );
 		$this->enable_extensible_abilities(
