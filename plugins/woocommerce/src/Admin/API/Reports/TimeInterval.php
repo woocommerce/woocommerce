@@ -729,7 +729,7 @@ class TimeInterval {
 	 * Rows outside the window get the offset at the nearest window edge, so callers must limit
 	 * the query to the window.
 	 *
-	 * @since 11.4.0
+	 * @since 11.5.0
 	 *
 	 * @param string $column_sql   Fully qualified UTC datetime column, e.g. `orders.date_created_gmt`.
 	 * @param int    $window_start Unix timestamp. Start of the range the query reads.
@@ -737,7 +737,8 @@ class TimeInterval {
 	 * @return string SQL expression producing a local DATETIME.
 	 */
 	public static function local_datetime_sql( string $column_sql, int $window_start, int $window_end ): string {
-		$transitions = '' === get_option( 'timezone_string' ) ? false : wp_timezone()->getTransitions( $window_start, $window_end );
+		// PHP 7.4 excludes a transition at exactly the end timestamp; reports include their `before` second.
+		$transitions = '' === get_option( 'timezone_string' ) ? false : wp_timezone()->getTransitions( $window_start, $window_end + 1 );
 		if ( ! is_array( $transitions ) || array() === $transitions ) {
 			return "DATE_ADD({$column_sql}, INTERVAL " . (int) wc_timezone_offset() . ' SECOND)';
 		}
