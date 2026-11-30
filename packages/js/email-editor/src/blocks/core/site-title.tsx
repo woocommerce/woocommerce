@@ -20,9 +20,9 @@ import {
 } from '@wordpress/components';
 import { store as coreStore } from '@wordpress/core-data';
 import { select, useSelect } from '@wordpress/data';
+import { renderToString } from '@wordpress/element';
 import { decodeEntities } from '@wordpress/html-entities';
 import { __ } from '@wordpress/i18n';
-import { create, toHTMLString } from '@wordpress/rich-text';
 
 /**
  * Internal dependencies
@@ -44,12 +44,13 @@ type SiteTitleEditProps = BlockEditProps< SiteTitleAttributes >;
 
 type SelectFunction = typeof select;
 
+function getSite( selectFn: SelectFunction ) {
+	return selectFn( coreStore ).getEntityRecord( 'root', '__unstableBase' ) as
+		{ name?: string; home?: string } | undefined;
+}
+
 function getSiteTitle( selectFn: SelectFunction ): string {
-	const site = selectFn( coreStore ).getEntityRecord(
-		'root',
-		'__unstableBase'
-	) as { name?: string } | undefined;
-	return decodeEntities( site?.name ?? '' );
+	return decodeEntities( getSite( selectFn )?.name ?? '' );
 }
 
 function isReadOnly( selectFn: SelectFunction ): boolean {
@@ -202,16 +203,32 @@ const headingTransform = {
 		isLink,
 		linkTarget,
 		...rest
-	}: SiteTitleAttributes & Record< string, unknown > ) =>
-		createBlock( 'core/heading', {
+	}: SiteTitleAttributes & Record< string, unknown > ) => {
+		const title = getSiteTitle( select );
+		const homeUrl = getSite( select )?.home;
+		const opensInNewTab = linkTarget === '_blank';
+		return createBlock( 'core/heading', {
 			...rest,
-			content: toHTMLString( {
-				value: create( { text: getSiteTitle( select ) } ),
-			} ),
+			content: renderToString(
+				isLink && homeUrl ? (
+					<a
+						href={ homeUrl }
+						target={ opensInNewTab ? '_blank' : undefined }
+						rel={
+							opensInNewTab ? 'noreferrer noopener' : undefined
+						}
+					>
+						{ title }
+					</a>
+				) : (
+					title
+				)
+			),
 			// Level 0 renders the site title as a paragraph; the heading falls back to its default level.
 			...( level ? { level } : {} ),
 			textAlign,
-		} ),
+		} );
+	},
 };
 
 function enhanceSiteTitleBlock() {

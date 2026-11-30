@@ -231,7 +231,7 @@ describe( 'Site Title block', () => {
 		).not.toBeInTheDocument();
 	} );
 
-	it( 'transforms to a heading with the site title as text', () => {
+	it( 'transforms to a heading with the site title linked to home', () => {
 		const block = createBlock( 'core/site-title', {
 			level: 3,
 			textAlign: 'center',
@@ -242,11 +242,34 @@ describe( 'Site Title block', () => {
 		const [ heading ] = switchToBlockType( block, 'core/heading' ) ?? [];
 		expect( heading.name ).toBe( 'core/heading' );
 		expect( heading.attributes ).toEqual( {
-			content: 'Ticket &amp; Store',
+			content: '<a href="http://example.com">Ticket &amp; Store</a>',
 			level: 3,
 			textAlign: 'center',
 			style: { spacing: { padding: { top: '10px' } } },
 		} );
+	} );
+
+	it( 'opens the heading link in a new tab when the site title does', () => {
+		const block = createBlock( 'core/site-title', {
+			linkTarget: '_blank',
+		} );
+		const [ heading ] = switchToBlockType( block, 'core/heading' ) ?? [];
+		expect( heading.attributes.content ).toBe(
+			'<a href="http://example.com" target="_blank" rel="noreferrer noopener">Ticket &amp; Store</a>'
+		);
+	} );
+
+	it( 'transforms to plain text when the site title is not a link', () => {
+		const block = createBlock( 'core/site-title', { isLink: false } );
+		const [ heading ] = switchToBlockType( block, 'core/heading' ) ?? [];
+		expect( heading.attributes.content ).toBe( 'Ticket &amp; Store' );
+	} );
+
+	it( 'transforms to plain text when the site has no home URL', () => {
+		mockState.site = { name: 'Ticket &amp; Store', home: '' };
+		const block = createBlock( 'core/site-title' );
+		const [ heading ] = switchToBlockType( block, 'core/heading' ) ?? [];
+		expect( heading.attributes.content ).toBe( 'Ticket &amp; Store' );
 	} );
 
 	it( 'uses the default heading level for a paragraph site title', () => {
