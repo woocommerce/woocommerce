@@ -10,6 +10,7 @@
 use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Enums\ProductTaxStatus;
 use Automattic\WooCommerce\Enums\ProductType;
+use Automattic\WooCommerce\Internal\Tax\TaxRateDataStore;
 use Automattic\WooCommerce\Utilities\ArrayUtil;
 use Automattic\WooCommerce\Utilities\MetaDataUtil;
 use Automattic\WooCommerce\Utilities\NumberUtil;
@@ -541,7 +542,7 @@ class WC_Order_Item_Product extends WC_Order_Item {
 	 * Get tax status.
 	 *
 	 * Returns the status stored when the product was added to the order. Lines saved without one
-	 * follow the product.
+	 * follow the product while the order is unpaid, and are read from their saved taxes once it is paid.
 	 *
 	 * @since 11.5.0 Returns the stored tax status when there is one.
 	 * @return string
@@ -552,8 +553,65 @@ class WC_Order_Item_Product extends WC_Order_Item {
 			return $tax_status;
 		}
 
+		$order = $this->get_order();
+		if ( $order instanceof WC_Order && ( $order->is_paid() || $order->get_date_paid( 'edit' ) ) ) {
+			return $this->get_tax_status_from_paid_order( $order );
+		}
+
 		$product = $this->get_product();
 		return $product ? $product->get_tax_status() : ProductTaxStatus::TAXABLE;
+	}
+
+	/**
+	 * Work out the tax status of a line without a stored one from what the paid order charged.
+	 *
+	 * A line with a tax rate is taxable. A line without one is "Shipping only" when shipping was charged
+	 * a rate in the line's tax class and no product line in that class has a rate, so recalculating keeps
+	 * that shipping tax. Otherwise no tax was charged on the line.
+	 *
+	 * @param WC_Order $order The paid order this line belongs to.
+	 * @return string
+	 */
+	private function get_tax_status_from_paid_order( WC_Order $order ): string {
+		$taxes = $this->get_taxes();
+		if ( ! empty( $taxes['total'] ) ) {
+			return ProductTaxStatus::TAXABLE;
+		}
+
+		$shipping_rate_ids = array();
+		foreach ( $order->get_shipping_methods() as $shipping_item ) {
+			$shipping_taxes    = $shipping_item->get_taxes();
+			$shipping_rate_ids = array_merge( $shipping_rate_ids, array_map( 'absint', array_keys( $shipping_taxes['total'] ?? array() ) ) );
+		}
+		if ( empty( $shipping_rate_ids ) ) {
+			return ProductTaxStatus::NONE;
+		}
+
+		$tax_class               = $this->get_tax_class();
+		$shipping_rate_classes   = wp_list_pluck( wc_get_container()->get( TaxRateDataStore::class )->get_rate_objects_for_ids( $shipping_rate_ids ), 'tax_rate_class' );
+		$shipping_taxed_in_class = false;
+		foreach ( $shipping_rate_ids as $rate_id ) {
+			// A rate deleted since the sale has no known class. Count it as this class, so shipping stays taxed.
+			if ( ! isset( $shipping_rate_classes[ $rate_id ] ) || $tax_class === $shipping_rate_classes[ $rate_id ] ) {
+				$shipping_taxed_in_class = true;
+				break;
+			}
+		}
+		if ( ! $shipping_taxed_in_class ) {
+			return ProductTaxStatus::NONE;
+		}
+
+		foreach ( $order->get_items() as $item ) {
+			if ( ! ( $item instanceof self ) || $tax_class !== $item->get_tax_class() ) {
+				continue;
+			}
+			$item_taxes = $item->get_taxes();
+			if ( ! empty( $item_taxes['total'] ) ) {
+				return ProductTaxStatus::NONE;
+			}
+		}
+
+		return ProductTaxStatus::SHIPPING;
 	}
 
 	/**
