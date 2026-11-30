@@ -5,14 +5,16 @@ import { __, sprintf, getLocaleData } from '@wordpress/i18n';
 
 /**
  * Lowercases a label word by word. A word of two or more characters written
- * entirely in uppercase is treated as an acronym and left as it is.
+ * entirely in uppercase is treated as an acronym and left as it is. Words are
+ * separated by any whitespace, including non-breaking spaces, and the
+ * separators are kept as they are.
  *
  * @param label The label to lowercase.
  * @return The lowercased label, or undefined when there is no label.
  */
 const lowercaseExceptUppercaseWords = ( label: string | undefined ) =>
 	label
-		?.split( ' ' )
+		?.split( /(\s+)/ )
 		.map( ( word ) => {
 			const isUppercaseWord =
 				word.length > 1 &&
@@ -21,7 +23,7 @@ const lowercaseExceptUppercaseWords = ( label: string | undefined ) =>
 
 			return isUppercaseWord ? word : word.toLocaleLowerCase();
 		} )
-		.join( ' ' );
+		.join( '' );
 
 /**
  * Get the field label with the correct casing. Certain locales (e.g. German)

@@ -24,6 +24,11 @@ describe( 'getFieldLabel', () => {
 		expect( getFieldLabel( 'Government ID' ) ).toBe( 'government ID' );
 		expect( getFieldLabel( 'CEP (optional)' ) ).toBe( 'CEP (optional)' );
 	} );
+	it( 'Treats a non-breaking space as a word separator and keeps it', () => {
+		expect( getFieldLabel( 'Government\u00a0ID' ) ).toBe(
+			'government\u00a0ID'
+		);
+	} );
 	it( 'Lowercases a single uppercase letter', () => {
 		expect( getFieldLabel( 'Plan A' ) ).toBe( 'plan a' );
 	} );
