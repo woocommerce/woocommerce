@@ -8,6 +8,7 @@
 declare( strict_types=1 );
 
 use Automattic\WooCommerce\Enums\OrderStatus;
+use Automattic\WooCommerce\Enums\ProductTaxStatus;
 use Automattic\WooCommerce\Internal\CostOfGoodsSold\CogsAwareUnitTestSuiteTrait;
 
 /**
@@ -961,5 +962,161 @@ class WC_Order_Item_Product_Test extends WC_Unit_Test_Case {
 
 		$this->assertSame( $this->product->get_id(), $item->get_product()->get_id(), 'get_product() should resolve to the simple product once variation_id is cleared.' );
 		$this->assertSame( 'blue', $item->get_meta( 'color' ), 'Accepted behavior: the stale "color" attribute meta survives the switch because clearing it blindly could delete a merchant\'s own custom meta. Removing it is tracked in #66733.' );
+	}
+
+	/**
+	 * @testdox A line keeps the tax status it was added with when the product's status changes later.
+	 */
+	public function test_new_line_keeps_tax_status_after_product_changes(): void {
+		$rates   = $this->enable_taxes();
+		$product = $this->create_taxed_product( ProductTaxStatus::TAXABLE, '' );
+		$order   = wc_create_order();
+		$order->add_product( $product, 1 );
+		$order = $this->save_and_reload( $order, OrderStatus::PENDING );
+
+		$product->set_tax_status( ProductTaxStatus::NONE );
+		$product->save();
+		$order->calculate_totals( true );
+
+		$item = $this->get_line_for_product( $order, $product );
+		$this->assertSame( ProductTaxStatus::TAXABLE, $item->get_tax_status(), 'The line should keep the status the product had when it was added.' );
+		$this->assertSame( array( $rates['standard'] => '20' ), $item->get_taxes()['total'], 'The line should still be taxed at the standard rate.' );
+	}
+
+	/**
+	 * @testdox set_product() records the product's tax status, and the data store saves and reads it.
+	 */
+	public function test_set_product_records_tax_status(): void {
+		$product = $this->create_taxed_product( ProductTaxStatus::SHIPPING, '' );
+		$item    = new WC_Order_Item_Product();
+		$item->set_product( $product );
+		$item->save();
+
+		$this->assertSame( ProductTaxStatus::SHIPPING, get_metadata( 'order_item', $item->get_id(), '_tax_status', true ), 'The status should be saved in the _tax_status meta.' );
+
+		$product->set_tax_status( ProductTaxStatus::TAXABLE );
+		$product->save();
+
+		$reloaded = new WC_Order_Item_Product( $item->get_id() );
+		$this->assertSame( ProductTaxStatus::SHIPPING, $reloaded->get_tax_status(), 'The saved status should be read back instead of the product status.' );
+		$this->assertNotContains( '_tax_status', array_map( fn( $meta ) => $meta->key, $reloaded->get_meta_data() ), 'The _tax_status meta should be internal.' );
+	}
+
+	/**
+	 * @testdox A new line keeps its tax status when its product is deleted.
+	 */
+	public function test_new_line_keeps_tax_status_after_product_is_deleted(): void {
+		$this->enable_taxes();
+		$product = $this->create_taxed_product( ProductTaxStatus::NONE, '' );
+		$order   = wc_create_order();
+		$order->add_product( $product, 1 );
+		$order   = $this->save_and_reload( $order, OrderStatus::PENDING );
+		$item_id = $this->get_line_for_product( $order, $product )->get_id();
+
+		$product->delete( true );
+		$order = wc_get_order( $order->get_id() );
+		$order->calculate_totals( true );
+
+		$item = $order->get_item( $item_id );
+		$this->assertSame( ProductTaxStatus::NONE, $item->get_tax_status(), 'The line should keep the status the product had when it was added.' );
+		$this->assertSame( array(), $item->get_taxes()['total'], 'The line should still have no tax.' );
+	}
+
+	/**
+	 * Turn taxes on and add a standard 20%, a reduced 5% and a 0% rate, all applying to shipping.
+	 *
+	 * @return array<string, int> Rate IDs keyed by standard, reduced and zero.
+	 */
+	private function enable_taxes(): array {
+		update_option( 'woocommerce_calc_taxes', 'yes' );
+		update_option( 'woocommerce_tax_based_on', 'base' );
+		update_option( 'woocommerce_shipping_tax_class', 'inherit' );
+		update_option( 'woocommerce_prices_include_tax', 'no' );
+
+		$tax_classes = array(
+			'reduced-rate' => 'Reduced rate',
+			'zero-rate'    => 'Zero rate',
+		);
+		foreach ( $tax_classes as $slug => $name ) {
+			if ( ! in_array( $slug, WC_Tax::get_tax_class_slugs(), true ) ) {
+				WC_Tax::create_tax_class( $name, $slug );
+			}
+		}
+
+		return array(
+			'standard' => WC_Tax::_insert_tax_rate( $this->get_tax_rate_args( '20.0000', '' ) ),
+			'reduced'  => WC_Tax::_insert_tax_rate( $this->get_tax_rate_args( '5.0000', 'reduced-rate' ) ),
+			'zero'     => WC_Tax::_insert_tax_rate( $this->get_tax_rate_args( '0.0000', 'zero-rate' ) ),
+		);
+	}
+
+	/**
+	 * Arguments for a tax rate that applies everywhere and to shipping.
+	 *
+	 * @param string $rate      Rate percent.
+	 * @param string $tax_class Tax class slug.
+	 * @return array
+	 */
+	private function get_tax_rate_args( string $rate, string $tax_class ): array {
+		return array(
+			'tax_rate_country'  => '',
+			'tax_rate_state'    => '',
+			'tax_rate'          => $rate,
+			'tax_rate_name'     => 'Tax',
+			'tax_rate_priority' => '1',
+			'tax_rate_compound' => '0',
+			'tax_rate_shipping' => '1',
+			'tax_rate_order'    => '1',
+			'tax_rate_class'    => $tax_class,
+		);
+	}
+
+	/**
+	 * Create a product priced 100 with the given tax status and class.
+	 *
+	 * @param string $tax_status Tax status.
+	 * @param string $tax_class  Tax class slug.
+	 * @return WC_Product_Simple
+	 */
+	private function create_taxed_product( string $tax_status, string $tax_class ): WC_Product_Simple {
+		return WC_Helper_Product::create_simple_product(
+			true,
+			array(
+				'regular_price' => 100,
+				'tax_status'    => $tax_status,
+				'tax_class'     => $tax_class,
+			)
+		);
+	}
+
+	/**
+	 * Save the order with the given status and read it back from the database.
+	 *
+	 * @param WC_Order $order  Order.
+	 * @param string   $status Order status.
+	 * @return WC_Order
+	 */
+	private function save_and_reload( WC_Order $order, string $status ): WC_Order {
+		$order->set_status( $status );
+		$order->update_taxes();
+		$order->save();
+
+		return wc_get_order( $order->get_id() );
+	}
+
+	/**
+	 * Find the order's line for a product.
+	 *
+	 * @param WC_Order   $order   Order.
+	 * @param WC_Product $product Product.
+	 * @return WC_Order_Item_Product
+	 */
+	private function get_line_for_product( WC_Order $order, WC_Product $product ): WC_Order_Item_Product {
+		foreach ( $order->get_items() as $item ) {
+			if ( $item->get_product_id() === $product->get_id() ) {
+				return $item;
+			}
+		}
+		$this->fail( 'The order has no line for the product.' );
 	}
 }

@@ -54,6 +54,7 @@ class WC_Order_Item_Product extends WC_Order_Item {
 		'variation_id' => 0,
 		'quantity'     => 1,
 		'tax_class'    => '',
+		'tax_status'   => '',
 		'subtotal'     => 0,
 		'subtotal_tax' => 0,
 		'total'        => 0,
@@ -89,6 +90,22 @@ class WC_Order_Item_Product extends WC_Order_Item {
 			$this->error( 'order_item_product_invalid_tax_class', __( 'Invalid tax class', 'woocommerce' ) );
 		}
 		$this->set_prop( 'tax_class', $value );
+	}
+
+	/**
+	 * Set the tax status of this order line.
+	 *
+	 * It is copied from the product when the product is added to the order, so later changes to
+	 * the product do not change how the order is taxed. Any value other than taxable, shipping
+	 * or none is saved as an empty string, which means no tax status is saved for the line.
+	 *
+	 * @since 11.5.0
+	 * @param string $value Tax status: taxable, shipping, none, or an empty string.
+	 * @return void
+	 */
+	public function set_tax_status( $value ) {
+		$valid_statuses = array( ProductTaxStatus::TAXABLE, ProductTaxStatus::SHIPPING, ProductTaxStatus::NONE );
+		$this->set_prop( 'tax_status', in_array( $value, $valid_statuses, true ) ? $value : '' );
 	}
 
 	/**
@@ -280,6 +297,7 @@ class WC_Order_Item_Product extends WC_Order_Item {
 		}
 		$this->set_name( $product->get_name() );
 		$this->set_tax_class( $product->get_tax_class() );
+		$this->set_tax_status( $product->get_tax_status() );
 	}
 
 	/**
@@ -525,9 +543,19 @@ class WC_Order_Item_Product extends WC_Order_Item {
 	/**
 	 * Get tax status.
 	 *
+	 * Returns the tax status saved on this order line: the one the product had when it was added
+	 * to the order. Order lines created before 11.5.0 have none saved, so the product's current
+	 * tax status is returned for them.
+	 *
+	 * @since 11.5.0 Returns the stored tax status when there is one.
 	 * @return string
 	 */
 	public function get_tax_status() {
+		$tax_status = $this->get_prop( 'tax_status', 'edit' );
+		if ( '' !== $tax_status ) {
+			return $tax_status;
+		}
+
 		$product = $this->get_product();
 		return $product ? $product->get_tax_status() : ProductTaxStatus::TAXABLE;
 	}

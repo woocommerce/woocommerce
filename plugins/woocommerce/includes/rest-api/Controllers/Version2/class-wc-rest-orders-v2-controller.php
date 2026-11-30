@@ -283,6 +283,11 @@ class WC_REST_Orders_V2_Controller extends WC_REST_CRUD_Controller {
 		unset( $data['order_id'] );
 		unset( $data['type'] );
 
+		// Product lines don't show their tax status: lines saved before it was stored have an empty value, which is not the status they are taxed by.
+		if ( $item instanceof WC_Order_Item_Product ) {
+			unset( $data['tax_status'] );
+		}
+
 		// Expand meta_data to include user-friendly values.
 		$formatted_meta_data = $item->get_all_formatted_meta_data( null );
 
@@ -946,6 +951,32 @@ class WC_REST_Orders_V2_Controller extends WC_REST_CRUD_Controller {
 		MetaDataUtil::update( $posted['meta_data'] ?? null, $item );
 	}
 
+	/**
+	 * Remove the `_tax_status` entries from the `meta_data` of a posted product line.
+	 *
+	 * `_tax_status` is where an order line keeps its tax status. Without this, a request could
+	 * change the status through `meta_data`, although the API has no field for it.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @param array $posted Product line data from the request.
+	 * @return array The line data, without the `_tax_status` entries in its `meta_data`.
+	 */
+	private function remove_tax_status_meta( array $posted ): array {
+		if ( ! isset( $posted['meta_data'] ) || ! is_array( $posted['meta_data'] ) ) {
+			return $posted;
+		}
+
+		$posted['meta_data'] = array_values(
+			array_filter(
+				$posted['meta_data'],
+				static fn( $meta ) => ! is_array( $meta ) || '_tax_status' !== ( $meta['key'] ?? null )
+			)
+		);
+
+		return $posted;
+	}
+
 	// phpcs:disable Squiz.Commenting.FunctionCommentThrowTag.WrongNumber -- This method also throws WC_REST_Exception indirectly through get_product_id().
 	/**
 	 * Create or update a line item.
@@ -1051,7 +1082,7 @@ class WC_REST_Orders_V2_Controller extends WC_REST_CRUD_Controller {
 		OrderLineMetaValidator::assert_no_serialized_meta_value( (array) ( $posted['meta_data'] ?? array() ) );
 
 		$this->maybe_set_item_props( $item, array( 'name', 'quantity', 'total', 'subtotal', 'tax_class' ), $posted );
-		$this->maybe_set_item_meta_data( $item, $posted );
+		$this->maybe_set_item_meta_data( $item, $this->remove_tax_status_meta( (array) $posted ) );
 
 		return $item;
 	}
