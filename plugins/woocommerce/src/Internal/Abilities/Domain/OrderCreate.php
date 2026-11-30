@@ -246,6 +246,7 @@ class OrderCreate extends ActionableAbility {
 					'quantity' => $quantity,
 					'subtotal' => $total,
 					'total'    => $total,
+					'order'    => $order,
 				)
 			);
 			$item->set_backorder_meta();

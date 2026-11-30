@@ -296,6 +296,31 @@ class OrderCreateTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should pass the order to woocommerce_get_product_from_item while it builds a product line.
+	 */
+	public function test_passes_the_order_to_the_product_from_item_filter(): void {
+		$product = WC_Helper_Product::create_simple_product();
+		$orders  = array();
+		add_filter(
+			'woocommerce_get_product_from_item',
+			static function ( $line_product, $item, $order ) use ( &$orders ) {
+				unset( $item );
+				$orders[] = $order;
+				return $line_product;
+			},
+			10,
+			3
+		);
+
+		$this->execute(
+			array( 'line_items' => array( array( 'product_id' => $product->get_id() ) ) )
+		);
+
+		$this->assertNotEmpty( $orders );
+		$this->assertContainsOnlyInstancesOf( \WC_Order::class, $orders, 'A listener of the filter should get the order, as checkout and the admin give it.' );
+	}
+
+	/**
 	 * @testdox Should create the order with the default tax class on a line whose product reports a tax class that does not exist.
 	 */
 	public function test_creates_the_order_when_a_product_reports_an_unknown_tax_class(): void {
