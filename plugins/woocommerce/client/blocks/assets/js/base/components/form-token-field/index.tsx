@@ -4,7 +4,8 @@
 import { FormTokenField as WPFormTokenField } from 'wc-bundled-wordpress-components';
 import { Portal, PortalContext } from 'wc-bundled-wordpress-ariakit-portal';
 import { useState } from '@wordpress/element';
-import type { ComponentProps, CSSProperties } from 'react';
+import { __ } from '@wordpress/i18n';
+import type { CSSProperties } from 'react';
 import clsx from 'clsx';
 
 /**
@@ -17,9 +18,7 @@ export interface Props {
 	disabled?: boolean;
 	displayTransform?: ( value: string ) => string;
 	label?: string;
-	messages?: NonNullable<
-		ComponentProps< typeof WPFormTokenField >[ 'messages' ]
-	>;
+	messages?: Record< string, string >;
 	multiple?: boolean;
 	onChange: ( value: string[] ) => void;
 	placeholder?: string;
@@ -39,12 +38,20 @@ const FormTokenField = ( {
 		incompleteToken.trim().replace( /\s/g, '-' ),
 	validateInput = ( token: string ) => suggestions.includes( token ),
 	label = '',
+	messages,
 	onChange,
 	...props
 }: Props ) => {
 	const [ tooltipPortal, setTooltipPortal ] = useState< HTMLElement | null >(
 		null
 	);
+	const messagesWithDefaults = messages && {
+		added: __( 'Item added.', 'woocommerce' ),
+		removed: __( 'Item removed.', 'woocommerce' ),
+		remove: __( 'Remove item', 'woocommerce' ),
+		__experimentalInvalid: __( 'Invalid item', 'woocommerce' ),
+		...messages,
+	};
 
 	return (
 		<div
@@ -65,6 +72,9 @@ const FormTokenField = ( {
 					__experimentalValidateInput={ validateInput }
 					saveTransform={ saveTransform }
 					{ ...( multiple ? {} : { maxLength: 1 } ) }
+					{ ...( messagesWithDefaults && {
+						messages: messagesWithDefaults,
+					} ) }
 					suggestions={ suggestions }
 					__nextHasNoMarginBottom
 					__next40pxDefaultSize
