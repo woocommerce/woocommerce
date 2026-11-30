@@ -869,6 +869,41 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should refuse a filter on a resource that takes no filters, and accept one on a resource that does.
+	 */
+	public function test_a_filter_on_a_resource_without_filters_is_refused(): void {
+		$this->setExpectedIncorrectUsage( ExtensibleAbilities::class . '::register_query_filter' );
+		$register_resources = static function () {
+			ExtensibleAbilities::register_resource( 'zone', array( 'takes_filters' => false ) + self::get_ticket_resource_args() );
+			ExtensibleAbilities::register_resource( 'ticket', self::get_ticket_resource_args() );
+		};
+		$register           = static function () {
+			foreach ( array( 'zone', 'ticket' ) as $resource ) {
+				ExtensibleAbilities::register_query_filter(
+					array(
+						'resource'  => $resource,
+						'namespace' => 'test-ext',
+						'filter'    => 'gift',
+						'schema'    => array( 'type' => 'boolean' ),
+						'callback'  => static fn() => array( 'include_ids' => array( 1 ) ),
+					)
+				);
+			}
+		};
+		add_action( 'woocommerce_extensible_abilities_resources_init', $register_resources );
+		add_action( 'woocommerce_extensible_abilities_init', $register );
+		$this->get_ability( 'woocommerce/products-query' )['input_schema'];
+		remove_action( 'woocommerce_extensible_abilities_resources_init', $register_resources );
+		remove_action( 'woocommerce_extensible_abilities_init', $register );
+
+		$input = array( 'filters' => array( 'extensions' => array( 'test-ext' => array( 'gift' => true ) ) ) );
+
+		$this->assertSame( array( 'post__in' => array( 1 ) ), ExtensibleAbilities::get_query_args( 'ticket', $input ) );
+		$this->assertSame( array(), ExtensibleAbilities::get_query_args( 'zone', $input ) );
+		$this->assertArrayNotHasKey( 'properties', ExtensibleAbilities::add_query_filters_schema( array( 'type' => 'object' ), 'zone' ) );
+	}
+
+	/**
 	 * @testdox Should refuse a filter whose namespace or name is only numbers.
 	 */
 	public function test_a_filter_with_a_numeric_slug_is_refused(): void {

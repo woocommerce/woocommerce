@@ -128,6 +128,9 @@ class ExtensibleAbilities {
 	 *                                          returns `get_type()`, its `product_term` the taxonomy, its `coupon` the
 	 *                                          discount type, its `customer` the user role and its `product_review`
 	 *                                          the comment type.
+	 *     @type bool     $takes_filters        Optional. Whether the list ability of the resource applies query filters.
+	 *                                          Pass false when it applies none, so a filter registered on the resource
+	 *                                          is refused. Default true.
 	 * }
 	 */
 	public static function register_resource( string $resource_name, array $args = array() ): void {
@@ -435,6 +438,17 @@ class ExtensibleAbilities {
 					$args['resource']
 				),
 				'11.3.0'
+			);
+			return;
+		}
+		if ( ! ( self::$resources[ $args['resource'] ]['takes_filters'] ?? true ) ) {
+			wc_doing_it_wrong(
+				__METHOD__,
+				sprintf(
+					'The "%s" resource takes no filters, so the filter is not registered.',
+					$args['resource']
+				),
+				'11.5.0'
 			);
 			return;
 		}
