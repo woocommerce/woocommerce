@@ -5214,6 +5214,53 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should return the save error of an ability whose resource is not registered, with the feature off.
+	 */
+	public function test_a_save_error_on_an_unregistered_resource_is_returned(): void {
+		$this->set_feature( false );
+		$product = \WC_Helper_Product::create_simple_product( true, array( 'name' => 'Pen' ) );
+		$ability = new class(
+			'test-ext/ticket-rename',
+			array(
+				'label'               => 'Rename ticket',
+				'description'         => 'Renames a ticket product.',
+				'category'            => 'woocommerce',
+				'output_schema'       => array( 'type' => 'object' ),
+				'permission_callback' => '__return_true',
+			)
+		) extends TestProductRenameAbility {
+			/**
+			 * A resource that is not registered.
+			 *
+			 * @return string
+			 */
+			public function get_resource(): string {
+				return 'ticket';
+			}
+
+			/**
+			 * Refuse the save.
+			 *
+			 * @param \WC_Product $subject Product.
+			 * @return \WP_Error
+			 */
+			protected function save( $subject ) {
+				return new \WP_Error( 'test_save_failed', 'The save failed.' );
+			}
+		};
+
+		$result = $ability->execute_change(
+			array(
+				'id'   => $product->get_id(),
+				'name' => 'Pencil',
+			)
+		);
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'test_save_failed', $result->get_error_code() );
+	}
+
+	/**
 	 * @testdox Should save nothing when change() returns a WP_Error without errors.
 	 */
 	public function test_an_empty_error_from_change_saves_nothing(): void {

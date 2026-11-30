@@ -160,7 +160,8 @@ abstract class ActionableAbility extends Ability {
 
 	/**
 	 * The objects that save() deleted for good, for the syncs. An ability that
-	 * deletes objects collects them in save() and returns them here.
+	 * deletes objects collects them in save() and returns them here. Each object
+	 * belongs to the resource of the ability, which gives its ID.
 	 *
 	 * @since 11.4.0
 	 *
@@ -172,7 +173,8 @@ abstract class ActionableAbility extends Ability {
 
 	/**
 	 * The objects that save() moved to the trash, for the syncs. A trashed
-	 * object can be restored, so a sync keeps what a restore needs.
+	 * object can be restored, so a sync keeps what a restore needs. Each object
+	 * belongs to the resource of the ability, which gives its ID.
 	 *
 	 * @since 11.4.0
 	 *
@@ -380,7 +382,8 @@ abstract class ActionableAbility extends Ability {
 	 * saves filled the caches with rows the rollback removed, so a read in the
 	 * same request would still see them. The `WC_Data` meta cache, the product type cache, the
 	 * product instance cache and the price lookup cache are separate from the post cache.
-	 * A term has its own object cache and meta cache.
+	 * A term has its own object cache and meta cache. An object of a resource that is not
+	 * registered is skipped, so the error of the save is returned and not a lookup exception.
 	 *
 	 * @param array<int, array{0: object, 1: array, 2: string}> $objects The primary object and the secondary objects.
 	 * @param object[]                                          $deleted The objects the call deleted.
@@ -388,6 +391,9 @@ abstract class ActionableAbility extends Ability {
 	private function forget_rolled_back_objects( array $objects, array $deleted = array() ): void {
 		$product_cache = wc_get_container()->get( ProductCache::class );
 		foreach ( array_merge( $objects, array_map( fn( $item ) => array( $item, array(), $this->get_resource() ), $deleted ) ) as list( $object, , $resource_name ) ) {
+			if ( ! ExtensibleAbilities::is_resource_registered( $resource_name ) ) {
+				continue;
+			}
 			$id = ExtensibleAbilities::get_object_id( $object, $resource_name );
 			if ( $id > 0 && $object instanceof \WC_Data ) {
 				$object->delete_meta_cache();
