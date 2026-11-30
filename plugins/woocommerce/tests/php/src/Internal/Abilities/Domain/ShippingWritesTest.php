@@ -7,12 +7,16 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Tests\Internal\Abilities\Domain;
 
+use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
 use Automattic\WooCommerce\Internal\Abilities\AbilitiesLoader;
+use Automattic\WooCommerce\Tests\Internal\Abilities\ExtensibleAbilitiesTestTrait;
 
 /**
  * Tests for the shipping-zone-create, shipping-zone-method-create and shipping-zone-method-update abilities.
  */
 class ShippingWritesTest extends \WC_Unit_Test_Case {
+
+	use ExtensibleAbilitiesTestTrait;
 
 	private const GERMANY = array(
 		array(
@@ -436,6 +440,84 @@ class ShippingWritesTest extends \WC_Unit_Test_Case {
 		$this->assertWPError( $result );
 		$this->assertSame( 'woocommerce_ability_shipping_method_unsupported', $result->get_error_code() );
 		$this->assertFalse( get_option( "woocommerce_test_carrier_{$instance_id}_settings" ), 'Nothing should be written for the extension method.' );
+	}
+
+	/**
+	 * @testdox Should return and write the extension fields of a method.
+	 */
+	public function test_extension_fields_of_a_method(): void {
+		$primed = array();
+		$this->enable_extensible_abilities(
+			static function () use ( &$primed ): void {
+				ExtensibleAbilities::register_prime(
+					array(
+						'resource'  => 'shipping_method',
+						'namespace' => 'test-ext',
+						'callback'  => static function ( array $objects ) use ( &$primed ): void {
+							$primed = array_map( static fn( \WC_Shipping_Method $method ): int => $method->get_instance_id(), $objects );
+						},
+					)
+				);
+				ExtensibleAbilities::register_field(
+					array(
+						'resource'      => 'shipping_method',
+						'namespace'     => 'test-ext',
+						'field'         => 'fee',
+						'object_types'  => array( 'test_carrier' ),
+						'output_schema' => array( 'type' => 'string' ),
+						'input_schema'  => array( 'type' => 'string' ),
+						'get_callback'  => static fn( \WC_Shipping_Method $method ) => get_option( 'test_fee_' . $method->get_instance_id(), '1' ),
+					)
+				);
+				ExtensibleAbilities::register_sync(
+					array(
+						'resource'  => 'shipping_method',
+						'namespace' => 'test-ext',
+						'callback'  => static function ( array $saved, array $context ): void {
+							foreach ( $saved as $method ) {
+								update_option( 'test_fee_' . $method->get_instance_id(), $context['fields'][ $method ]['fee'] );
+							}
+						},
+					)
+				);
+			}
+		);
+		$carrier = new class() extends \WC_Shipping_Flat_Rate {
+			/**
+			 * Give the subclass its own method ID.
+			 *
+			 * @param int $instance_id Instance ID.
+			 */
+			public function __construct( $instance_id = 0 ) {
+				parent::__construct( $instance_id );
+				$this->id = 'test_carrier';
+			}
+		};
+		add_filter(
+			'woocommerce_shipping_methods',
+			static function ( array $methods ) use ( $carrier ): array {
+				$methods['test_carrier'] = $carrier;
+				return $methods;
+			}
+		);
+		$instance_id = ( new \WC_Shipping_Zone( 0 ) )->add_shipping_method( 'test_carrier' );
+		$flat_rate   = ( new \WC_Shipping_Zone( 0 ) )->add_shipping_method( 'flat_rate' );
+
+		$update = $this->run_ability(
+			'woocommerce/shipping-zone-method-update',
+			array(
+				'instance_id' => $instance_id,
+				'extensions'  => array( 'test-ext' => array( 'fee' => '7' ) ),
+			)
+		);
+		$query  = $this->run_ability( 'woocommerce/shipping-zones-query', array( 'include' => array( 0 ) ) );
+
+		$this->assertNotWPError( $update );
+		$this->assertSame( '7', $update['method']['extensions']['test-ext']['fee'] );
+		$this->assertEqualsCanonicalizing( array( $instance_id, $flat_rate ), $primed );
+		$methods = array_column( $query['zones'][0]['methods'], null, 'instance_id' );
+		$this->assertSame( '7', $methods[ $instance_id ]['extensions']['test-ext']['fee'] );
+		$this->assertArrayNotHasKey( 'extensions', $methods[ $flat_rate ], 'A method of another type gets no field.' );
 	}
 
 	/**
