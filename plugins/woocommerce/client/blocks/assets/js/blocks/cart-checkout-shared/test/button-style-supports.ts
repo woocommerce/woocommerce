@@ -30,6 +30,13 @@ describe.each( [ checkoutActions, proceedToCheckout ] )(
 			expect(
 				supports.spacing.__experimentalDefaultControls.padding
 			).toBe( true );
+			expect( supports.spacing.padding ).toEqual( [
+				'horizontal',
+				'vertical',
+			] );
+			expect( supports.shadow ).toEqual( {
+				__experimentalSkipSerialization: true,
+			} );
 		} );
 
 		it( 'does not serialize button styles onto the block wrapper', () => {
@@ -38,6 +45,7 @@ describe.each( [ checkoutActions, proceedToCheckout ] )(
 				supports.typography,
 				supports.__experimentalBorder,
 				supports.spacing,
+				supports.shadow,
 			] ) {
 				expect( feature.__experimentalSkipSerialization ).toBe( true );
 			}

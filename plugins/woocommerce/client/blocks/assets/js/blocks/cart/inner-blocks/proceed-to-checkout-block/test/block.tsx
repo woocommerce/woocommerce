@@ -28,6 +28,7 @@ describe( 'Proceed to checkout block', () => {
 				border: { radius: '12px', width: '2px', style: 'solid' },
 				spacing: { padding: { top: '20px' } },
 				typography: { fontSize: '24px', textAlign: 'right' as const },
+				shadow: 'var:preset|shadow|natural',
 			};
 			const { container } = render(
 				<Block
@@ -52,6 +53,7 @@ describe( 'Proceed to checkout block', () => {
 				paddingTop: '20px',
 				fontSize: '24px',
 				textAlign: 'right',
+				boxShadow: 'var(--wp--preset--shadow--natural)',
 			} );
 			expect( container.firstChild ).not.toHaveAttribute( 'style' );
 		}
