@@ -213,7 +213,7 @@ class OnboardingProfileTest extends WC_REST_Unit_Test_Case {
 	 */
 	public function provider_cached_connected_user_data(): array {
 		return array(
-			// Connection package 9.x caches 'error' after a failed WordPress.com fetch; older copies return it as user data.
+			// The bundled 9.x package returns false for a cached 'error'. Older copies return the string itself, which this case can't reach.
 			'cached fetch failure' => array( 'error', 'admin' ),
 			'no email'             => array( array( 'ID' => 1 ), 'admin' ),
 			'WordPress.com email'  => array( array( 'email' => 'merchant@wordpress-com.test' ), 'wpcom' ),
