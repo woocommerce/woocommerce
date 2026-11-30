@@ -1202,6 +1202,56 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should apply the include_ids and exclude_ids of an extension filter in the $resource_name list ability.
+	 * @dataProvider provide_filtered_list_abilities
+	 *
+	 * @param string   $resource_name Resource the ability lists.
+	 * @param string   $ability       List ability.
+	 * @param string   $list_key      Output key of the list.
+	 * @param callable $create_input  Creates two objects and returns the ability input that lists them.
+	 */
+	public function test_list_abilities_apply_extension_filters( string $resource_name, string $ability, string $list_key, callable $create_input ): void {
+		$target = 0;
+		$this->add_test_action(
+			'woocommerce_extensible_abilities_init',
+			static function () use ( $resource_name, &$target ) {
+				ExtensibleAbilities::register_query_filter(
+					array(
+						'resource'  => $resource_name,
+						'namespace' => 'test-ext',
+						'filter'    => 'only',
+						'schema'    => array( 'type' => 'boolean' ),
+						'callback'  => static function ( bool $only ) use ( &$target ) {
+							return array( $only ? 'include_ids' : 'exclude_ids' => array( $target ) );
+						},
+					)
+				);
+			}
+		);
+
+		$input  = $create_input();
+		$id_key = 'customer' === $resource_name ? 'user_id' : 'id';
+		$ids    = array_column( $this->run_ability( $ability, $input )[ $list_key ], $id_key );
+		$target = $ids[0];
+		$run    = fn( bool $only ) => array_column( $this->run_ability( $ability, $input + array( 'filters' => array( 'extensions' => array( 'test-ext' => array( 'only' => $only ) ) ) ) )[ $list_key ], $id_key );
+
+		$this->assertCount( 2, $ids );
+		$this->assertSame( array( $ids[0] ), $run( true ) );
+		if ( 'customer' !== $resource_name ) {
+			$this->assertSame( array( $ids[1] ), $run( false ) );
+		}
+	}
+
+	/**
+	 * List abilities that apply extension filters, with a fixture factory for each.
+	 *
+	 * @return array<string, array>
+	 */
+	public function provide_filtered_list_abilities(): array {
+		return array_intersect_key( $this->provide_list_abilities(), array_flip( array( 'product', 'customer', 'order_refund' ) ) );
+	}
+
+	/**
 	 * List abilities that prime their objects, with a fixture factory for each.
 	 *
 	 * @return array<string, array>
