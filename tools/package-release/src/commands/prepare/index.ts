@@ -2,7 +2,7 @@
  * External dependencies
  */
 import { Args, Command, Flags, ux } from '@oclif/core';
-import { existsSync, readFileSync, writeFileSync } from 'fs';
+import { existsSync, writeFileSync } from 'fs';
 import { execSync } from 'child_process';
 
 /**
@@ -151,12 +151,6 @@ export default class PackagePrepare extends Command {
 				);
 			}
 
-			const lockFilepath = `${ filepath }/composer.lock`;
-			const originalManifest = readFileSync( jsonFilepath );
-			const originalLockfile =
-				packageType === 'php' && existsSync( lockFilepath )
-					? readFileSync( lockFilepath )
-					: null;
 			// @todo: When the composer.json versioning is "wordpress" as is for plugins, this value needs to be 1.0
 			const version = nextVersion ?? '1.0.0';
 			json.version = version;
@@ -165,33 +159,16 @@ export default class PackagePrepare extends Command {
 				JSON.stringify( json, null, '\t' ) + '\n'
 			);
 
-			try {
-				if ( originalLockfile ) {
-					execSync(
-						'composer update --lock --no-install --no-scripts --no-plugins --no-interaction',
-						{ cwd: filepath, stdio: 'inherit' }
-					);
-				}
-				writeChangelog( name, nextVersion ? undefined : version );
-			} catch ( error ) {
-				for ( const [ path, contents ] of [
-					[ jsonFilepath, originalManifest ],
-					[ lockFilepath, originalLockfile ],
-				] as const ) {
-					if ( contents === null ) {
-						continue;
-					}
-
-					try {
-						writeFileSync( path, contents );
-					} catch ( restoreError ) {
-						this.warn(
-							`Can't restore ${ path }. ${ String( restoreError ) }`
-						);
-					}
-				}
-				throw error;
+			if (
+				packageType === 'php' &&
+				existsSync( `${ filepath }/composer.lock` )
+			) {
+				execSync(
+					'composer update --lock --no-install --no-scripts --no-plugins --no-interaction',
+					{ cwd: filepath, stdio: 'inherit' }
+				);
 			}
+			writeChangelog( name, nextVersion ? undefined : version );
 
 			// if preparing a php package and the package is used in the woocommerce plugin
 			// also update the version in the plugin's composer.json and composer.lock
