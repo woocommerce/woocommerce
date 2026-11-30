@@ -296,6 +296,22 @@ class OrderCreateTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should create the order with the default tax class on a line whose product reports a tax class that does not exist.
+	 */
+	public function test_creates_the_order_when_a_product_reports_an_unknown_tax_class(): void {
+		$product = WC_Helper_Product::create_simple_product();
+		add_filter( 'woocommerce_product_get_tax_class', static fn() => 'no-such-class' );
+
+		$result = $this->execute(
+			array( 'line_items' => array( array( 'product_id' => $product->get_id() ) ) )
+		);
+
+		$line = array_values( wc_get_order( $result['order']['id'] )->get_items() )[0];
+		$this->assertSame( '', $line->get_tax_class(), 'The line should keep the default tax class, as WC_Order::add_product() does.' );
+		$this->assertSame( $product->get_name(), $line->get_name() );
+	}
+
+	/**
 	 * @testdox Should roll back the saved order when its status cannot be set with the feature off.
 	 */
 	public function test_rolls_back_the_order_when_the_status_change_fails(): void {

@@ -225,6 +225,7 @@ class OrderCreate extends ActionableAbility {
 	/**
 	 * Attach the product lines that add_product_line() left for the save, with the values that
 	 * WC_Order::add_product() gives a line. The order save writes them, so each line is stored with the order ID.
+	 * set_props() keeps the default of a value that the line refuses, such as a tax class that does not exist.
 	 *
 	 * @param \WC_Order $order New order.
 	 */
@@ -239,9 +240,9 @@ class OrderCreate extends ActionableAbility {
 			);
 
 			$item = new \WC_Order_Item_Product();
-			$item->set_product( $product );
 			$item->set_props(
 				array(
+					'product'  => $product,
 					'quantity' => $quantity,
 					'subtotal' => $total,
 					'total'    => $total,
