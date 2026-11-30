@@ -795,8 +795,8 @@ class WC_Checkout {
 	}
 
 	/**
-	 * Hashes an item's stored amounts and properties. Names and meta are left out, so renaming an item or adding meta
-	 * to it, as gateways do, doesn't count as a change.
+	 * Hashes an item's stored amounts and properties, and the tax status a product line records. Names and meta are left
+	 * out, so renaming an item or adding meta to it, as gateways do, doesn't count as a change.
 	 *
 	 * @param WC_Order_Item $item The order item.
 	 * @return string
@@ -805,6 +805,10 @@ class WC_Checkout {
 		// Include unsaved changes, so an item can be compared before and after it's saved.
 		$data = array_replace_recursive( $item->get_data(), $item->get_changes() );
 		unset( $data['id'], $data['order_id'], $data['name'], $data['meta_data'] );
+		if ( $item instanceof WC_Order_Item_Product ) {
+			// Kept out of the item's data, and it decides how the line is taxed.
+			$data['recorded_tax_status'] = $item->get_recorded_tax_status();
+		}
 
 		return md5( (string) wp_json_encode( $this->sort_keys_recursively( $data ) ) );
 	}
