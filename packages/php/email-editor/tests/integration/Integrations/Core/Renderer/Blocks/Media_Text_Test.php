@@ -59,13 +59,6 @@ class Media_Text_Test extends \Email_Editor_Integration_Test_Case {
 	private $rendering_context;
 
 	/**
-	 * Files written to the uploads directory by a test.
-	 *
-	 * @var string[]
-	 */
-	private $uploaded_files = array();
-
-	/**
 	 * Set up before each test
 	 */
 	public function setUp(): void {
@@ -244,14 +237,14 @@ class Media_Text_Test extends \Email_Editor_Integration_Test_Case {
 	}
 
 	/**
-	 * An image that already fits its media cell keeps its saved dimensions.
+	 * An image smaller than its media cell fills it, as core's `width: 100%` makes it do on the site.
 	 */
-	public function testItLeavesImageThatFitsUnchanged(): void {
+	public function testItStretchesSmallImageToFillMediaCell(): void {
 		$img = $this->render_and_get_img( $this->get_block_with_image( 200, 100, 50 ) );
 
-		$this->assertSame( '200', $img['width'] );
-		$this->assertSame( '100', $img['height'] );
-		$this->assertSame( 'max-width:100%', $img['style'] );
+		$this->assertSame( '286', $img['width'] );
+		$this->assertSame( '143', $img['height'] );
+		$this->assertStringContainsString( 'max-width:286px;width:100%;height:auto;', $img['style'] );
 	}
 
 	/**
@@ -348,52 +341,6 @@ class Media_Text_Test extends \Email_Editor_Integration_Test_Case {
 	}
 
 	/**
-	 * Core saves the media image without `width`/`height`; WordPress only adds them later from the
-	 * attachment metadata. The cap must use those dimensions, or the 1024px size slips through.
-	 */
-	public function testItCapsCoreMarkupImageUsingAttachmentDimensions(): void {
-		$attachment_id = self::factory()->attachment->create_object(
-			array(
-				'file'           => '2026/11/landscape.jpg',
-				'post_mime_type' => 'image/jpeg',
-			)
-		);
-		$this->assertIsInt( $attachment_id );
-		wp_update_attachment_metadata(
-			$attachment_id,
-			array(
-				'width'  => 1600,
-				'height' => 900,
-				'file'   => '2026/11/landscape.jpg',
-				'sizes'  => array(
-					'large' => array(
-						'file'      => 'landscape-1024x576.jpg',
-						'width'     => 1024,
-						'height'    => 576,
-						'mime-type' => 'image/jpeg',
-					),
-				),
-			)
-		);
-		$large_url = str_replace( 'landscape.jpg', 'landscape-1024x576.jpg', (string) wp_get_attachment_url( $attachment_id ) );
-
-		$parsed_block                       = $this->get_block_with_image( 1, 1, 50 );
-		$parsed_block['attrs']['mediaId']   = $attachment_id;
-		$parsed_block['attrs']['mediaType'] = 'image';
-		$parsed_block['innerHTML']          = sprintf(
-			'<figure class="wp-block-media-text__media"><img src="%s" alt="" class="wp-image-%d size-large"/></figure><div class="wp-block-media-text__content"><p>Media content</p></div>',
-			esc_url( $large_url ),
-			$attachment_id
-		);
-
-		$img = $this->render_and_get_img( $parsed_block );
-
-		$this->assertSame( '286', $img['width'] );
-		$this->assertSame( '161', $img['height'] );
-		$this->assertStringContainsString( 'max-width:286px;', $img['style'] );
-	}
-
-	/**
 	 * Without a computed email width there's nothing to cap against, so the image is left alone.
 	 */
 	public function testItLeavesImageUnchangedWithoutEmailWidth(): void {
@@ -407,11 +354,41 @@ class Media_Text_Test extends \Email_Editor_Integration_Test_Case {
 	}
 
 	/**
-	 * An image inserted from a URL has no attachment to read its size from, so it fills the cell.
+	 * Core saves the media image without `width` and `height`, whether it's from the media library
+	 * or another site, so it fills the cell whatever size the file is. A saved height alone can't be
+	 * scaled, so it's dropped rather than distorting the image in Outlook.
+	 *
+	 * @dataProvider provide_images_without_saved_size
+	 * @param string $img_attrs Attributes of the media image.
 	 */
-	public function testItFillsCellWhenImageSizeIsUnknown(): void {
-		$parsed_block              = $this->get_block_with_image( 1200, 800, 50 );
-		$parsed_block['innerHTML'] = '<figure class="wp-block-media-text__media"><img src="https://example.com/remote-image.jpg" alt="Remote Image" /></figure><div class="wp-block-media-text__content"><p>Media content</p></div>';
+	public function testItFillsCellWhenImageHasNoSavedSize( string $img_attrs ): void {
+		$attachment_id = self::factory()->attachment->create_object(
+			array(
+				'file'           => '2026/11/small.jpg',
+				'post_mime_type' => 'image/jpeg',
+			)
+		);
+		$this->assertIsInt( $attachment_id );
+		wp_update_attachment_metadata(
+			$attachment_id,
+			array(
+				'width'  => 120,
+				'height' => 80,
+				'file'   => '2026/11/small.jpg',
+				'sizes'  => array(),
+			)
+		);
+
+		$parsed_block                     = $this->get_block_with_image( 1, 1, 50 );
+		$parsed_block['attrs']['mediaId'] = $attachment_id;
+		$parsed_block['innerHTML']        = sprintf(
+			'<figure class="wp-block-media-text__media"><img %s alt=""/></figure><div class="wp-block-media-text__content"><p>Media content</p></div>',
+			str_replace(
+				array( '{library_url}', '{id}' ),
+				array( esc_url( (string) wp_get_attachment_url( $attachment_id ) ), (string) $attachment_id ),
+				$img_attrs
+			)
+		);
 
 		$img = $this->render_and_get_img( $parsed_block );
 
@@ -421,52 +398,17 @@ class Media_Text_Test extends \Email_Editor_Integration_Test_Case {
 	}
 
 	/**
-	 * A `w` parameter that fits is written to the width attribute, not stretched to the cell. A host
-	 * that ignores `w` then still can't widen the email in Outlook.
+	 * Media images saved without a width.
+	 *
+	 * @return array<string, array{0: string}>
 	 */
-	public function testItSetsWidthFromSmallWidthQuery(): void {
-		$parsed_block              = $this->get_block_with_image( 1200, 800, 50 );
-		$parsed_block['innerHTML'] = '<figure class="wp-block-media-text__media"><img src="https://example.com/remote-image.jpg?w=150" alt="Remote Image" /></figure><div class="wp-block-media-text__content"><p>Media content</p></div>';
-
-		$img = $this->render_and_get_img( $parsed_block );
-
-		$this->assertSame( '150', $img['width'] );
-		$this->assertSame( '', $img['height'] );
-		$this->assertStringNotContainsString( 'max-width:286px', $img['style'] );
-	}
-
-	/**
-	 * An image URL in the uploads directory with no attachment is measured from the file.
-	 */
-	public function testItReadsSizeOfUploadedFileWithoutAttachment(): void {
-		$large_url = $this->create_uploaded_image( 'media-text-large.png', 1200, 600 );
-		$small_url = $this->create_uploaded_image( 'media-text-small.png', 120, 60 );
-
-		$parsed_block              = $this->get_block_with_image( 1, 1, 50 );
-		$parsed_block['innerHTML'] = sprintf( '<figure class="wp-block-media-text__media"><img src="%s" alt="" /></figure><div class="wp-block-media-text__content"><p>Media content</p></div>', esc_url( $large_url ) );
-		$large_img                 = $this->render_and_get_img( $parsed_block );
-
-		$parsed_block['innerHTML'] = sprintf( '<figure class="wp-block-media-text__media"><img src="%s" alt="" /></figure><div class="wp-block-media-text__content"><p>Media content</p></div>', esc_url( $small_url . '?ver=1' ) );
-		$small_img                 = $this->render_and_get_img( $parsed_block );
-
-		$this->assertSame( '286', $large_img['width'] );
-		$this->assertSame( '143', $large_img['height'] );
-		$this->assertSame( '120', $small_img['width'], 'An uploaded image that fits should keep its natural size, even with a query string.' );
-		$this->assertSame( '60', $small_img['height'] );
-		$this->assertStringNotContainsString( 'max-width:286px', $small_img['style'] );
-	}
-
-	/**
-	 * A height without a width can't be scaled, so it's dropped rather than distorting the image in Outlook.
-	 */
-	public function testItDropsHeightWhenWidthIsUnknown(): void {
-		$parsed_block              = $this->get_block_with_image( 1200, 800, 50 );
-		$parsed_block['innerHTML'] = '<figure class="wp-block-media-text__media"><img src="https://example.com/remote-image.jpg" alt="Remote Image" height="800" /></figure><div class="wp-block-media-text__content"><p>Media content</p></div>';
-
-		$img = $this->render_and_get_img( $parsed_block );
-
-		$this->assertSame( '286', $img['width'] );
-		$this->assertSame( '', $img['height'] );
+	public function provide_images_without_saved_size(): array {
+		return array(
+			'small library image'         => array( 'src="{library_url}" class="wp-image-{id} size-full"' ),
+			'external image'              => array( 'src="https://example.com/remote-image.jpg"' ),
+			'external image with w query' => array( 'src="https://example.com/remote-image.jpg?w=150"' ),
+			'saved height only'           => array( 'src="https://example.com/remote-image.jpg" height="800"' ),
+		);
 	}
 
 	/**
@@ -487,40 +429,6 @@ class Media_Text_Test extends \Email_Editor_Integration_Test_Case {
 			$height
 		);
 		return $parsed_block;
-	}
-
-	/**
-	 * Write a PNG of the given size to the uploads directory, removed again after the test.
-	 *
-	 * @param string $filename File name.
-	 * @param int    $width Width in pixels.
-	 * @param int    $height Height in pixels.
-	 * @return string URL of the file.
-	 */
-	private function create_uploaded_image( string $filename, int $width, int $height ): string {
-		if ( ! function_exists( 'imagecreatetruecolor' ) ) {
-			$this->markTestSkipped( 'GD is needed to create a test image.' );
-		}
-
-		$upload_dir = wp_upload_dir();
-		$path       = trailingslashit( $upload_dir['path'] ) . $filename;
-		$image      = imagecreatetruecolor( max( 1, $width ), max( 1, $height ) );
-		$this->assertNotFalse( $image );
-		imagepng( $image, $path );
-		$this->uploaded_files[] = $path;
-
-		return trailingslashit( $upload_dir['url'] ) . $filename;
-	}
-
-	/**
-	 * Remove the files the test wrote to the uploads directory.
-	 */
-	public function tearDown(): void {
-		foreach ( $this->uploaded_files as $path ) {
-			wp_delete_file( $path );
-		}
-		$this->uploaded_files = array();
-		parent::tearDown();
 	}
 
 	/**

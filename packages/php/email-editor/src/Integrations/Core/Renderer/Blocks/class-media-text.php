@@ -51,7 +51,7 @@ class Media_Text extends Abstract_Block_Renderer {
 			return '';
 		}
 
-		$media_content = $this->constrain_media_image_width( $media_content, $parsed_block, $rendering_context );
+		$media_content = $this->fit_media_image_to_cell( $media_content, $parsed_block, $rendering_context );
 
 		// Build the email-friendly layout.
 		return $this->build_email_layout( $media_content, $text_content, $block_attrs, $block_content, $rendering_context );
@@ -150,18 +150,18 @@ class Media_Text extends Abstract_Block_Renderer {
 	}
 
 	/**
-	 * Cap the media image at the width of the media cell.
+	 * Size the media image to fill the media cell, as core's Media & Text CSS (`width: 100%`) does.
 	 *
-	 * WordPress gives the image its full `width` (often 1024px). Outlook lays the image out at
-	 * that width and ignores `max-width`, and other clients size the table by it, so the email grows
-	 * wider than its layout and Gmail on Android shrinks the whole message to fit the screen.
+	 * The width is written as pixels because Outlook ignores `max-width` and lays the image out at its
+	 * saved width (often 1024px), which makes the email wider than its layout and Gmail on Android
+	 * then shrinks the whole message to fit the screen.
 	 *
 	 * @param string            $media_content Media HTML content.
 	 * @param array             $parsed_block Parsed block.
 	 * @param Rendering_Context $rendering_context Rendering context.
 	 * @return string Media HTML content.
 	 */
-	private function constrain_media_image_width( string $media_content, array $parsed_block, Rendering_Context $rendering_context ): string {
+	private function fit_media_image_to_cell( string $media_content, array $parsed_block, Rendering_Context $rendering_context ): string {
 		if ( ! isset( $parsed_block['email_attrs']['width'] ) ) {
 			return $media_content;
 		}
@@ -179,33 +179,12 @@ class Media_Text extends Abstract_Block_Renderer {
 			return $media_content;
 		}
 
+		// Without both saved dimensions there's no ratio to scale the height by, so drop it.
 		$saved_width  = $html->get_attribute( 'width' );
 		$saved_height = $html->get_attribute( 'height' );
-		$is_looked_up = null === $saved_width && null === $saved_height;
-		if ( $is_looked_up ) {
-			list( $saved_width, $saved_height ) = $this->get_unsaved_image_dimensions( $html, $block_attrs );
-		}
-		if ( is_string( $saved_width ) && is_numeric( $saved_width ) ) {
-			if ( (float) $saved_width <= $max_width ) {
-				if ( ! $is_looked_up ) {
-					return $media_content;
-				}
-				// Outlook reads only the attributes, so write the size found. A host that ignores `w`
-				// then can't serve the image wider than the cell.
-				$html->set_attribute( 'width', $saved_width );
-				if ( is_string( $saved_height ) ) {
-					$html->set_attribute( 'height', $saved_height );
-				}
-				return $html->get_updated_html();
-			}
-			$html->set_attribute( 'width', $saved_width );
-			if ( is_string( $saved_height ) ) {
-				$html->set_attribute( 'height', $saved_height );
-			}
+		if ( is_numeric( $saved_width ) && is_numeric( $saved_height ) ) {
 			Html_Processing_Helper::scale_height_attribute( $html, $max_width );
 		} else {
-			// The size is unknown, as for an image hosted on another site. Fill the cell as the editor
-			// does, and drop the height since there's no width to scale it against.
 			$html->remove_attribute( 'height' );
 		}
 		$html->set_attribute( 'width', (string) $max_width );
@@ -215,63 +194,6 @@ class Media_Text extends Abstract_Block_Renderer {
 		$html->set_attribute( 'style', $style . sprintf( 'max-width:%dpx;width:100%%;height:auto;', $max_width ) );
 
 		return $html->get_updated_html();
-	}
-
-	/**
-	 * Find the size of an image saved without `width` and `height`.
-	 *
-	 * Tries the attachment, then a `w` query parameter, then the file in the uploads directory.
-	 * A `w` parameter gives no height.
-	 *
-	 * @param \WP_HTML_Tag_Processor $html Processor positioned on the image.
-	 * @param array                  $block_attrs Block attributes.
-	 * @return array{0: ?string, 1: ?string} Width and height, or nulls when unknown.
-	 */
-	private function get_unsaved_image_dimensions( \WP_HTML_Tag_Processor $html, array $block_attrs ): array {
-		$dimensions = $this->get_attachment_image_dimensions( $html, $block_attrs );
-		$src        = $html->get_attribute( 'src' );
-		if ( null !== $dimensions[0] || ! is_string( $src ) ) {
-			return $dimensions;
-		}
-
-		$query_width = Html_Processing_Helper::get_width_from_url_query( $src );
-		if ( null !== $query_width ) {
-			return array( (string) $query_width, null );
-		}
-
-		$local_size = Html_Processing_Helper::get_local_image_size( $src );
-
-		return null === $local_size ? array( null, null ) : array( (string) $local_size[0], (string) $local_size[1] );
-	}
-
-	/**
-	 * Get the dimensions of the attachment the image shows.
-	 *
-	 * Core saves the media image without `width` and `height`. `wp_filter_content_tags()` adds them
-	 * from the attachment metadata, but only after this block has rendered, so look them up the same way.
-	 *
-	 * @param \WP_HTML_Tag_Processor $html Processor positioned on the image.
-	 * @param array                  $block_attrs Block attributes.
-	 * @return array{0: ?string, 1: ?string} Width and height, or nulls when unknown.
-	 */
-	private function get_attachment_image_dimensions( \WP_HTML_Tag_Processor $html, array $block_attrs ): array {
-		$src           = $html->get_attribute( 'src' );
-		$class         = $html->get_attribute( 'class' );
-		$attachment_id = is_numeric( $block_attrs['mediaId'] ?? null ) ? (int) $block_attrs['mediaId'] : 0;
-		if ( is_string( $class ) && preg_match( '/\bwp-image-(\d+)\b/', $class, $matches ) ) {
-			$attachment_id = (int) $matches[1];
-		}
-		if ( ! is_string( $src ) || $attachment_id <= 0 ) {
-			return array( null, null );
-		}
-
-		$metadata   = wp_get_attachment_metadata( $attachment_id );
-		$dimensions = is_array( $metadata ) ? wp_image_src_get_dimensions( $src, $metadata, $attachment_id ) : false;
-		if ( ! is_array( $dimensions ) ) {
-			return array( null, null );
-		}
-
-		return array( (string) $dimensions[0], (string) $dimensions[1] );
 	}
 
 	/**
