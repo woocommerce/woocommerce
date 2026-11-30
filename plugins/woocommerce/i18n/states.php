@@ -1562,6 +1562,8 @@ return array(
 		'LAS' => __( 'Lanao del Sur', 'woocommerce' ),
 		'LEY' => __( 'Leyte', 'woocommerce' ),
 		'MAG' => __( 'Maguindanao', 'woocommerce' ),
+		'MGN' => __( 'Maguindanao del Norte', 'woocommerce' ),
+		'MGS' => __( 'Maguindanao del Sur', 'woocommerce' ),
 		'MAD' => __( 'Marinduque', 'woocommerce' ),
 		'MAS' => __( 'Masbate', 'woocommerce' ),
 		'MSC' => __( 'Misamis Occidental', 'woocommerce' ),

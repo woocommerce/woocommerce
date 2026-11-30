@@ -1796,6 +1796,8 @@ export const stateOptions = {
 	'PH:LAS': 'Philippines - Lanao del Sur',
 	'PH:LEY': 'Philippines - Leyte',
 	'PH:MAG': 'Philippines - Maguindanao',
+	'PH:MGN': 'Philippines - Maguindanao del Norte',
+	'PH:MGS': 'Philippines - Maguindanao del Sur',
 	'PH:MAD': 'Philippines - Marinduque',
 	'PH:MAS': 'Philippines - Masbate',
 	'PH:MSC': 'Philippines - Misamis Occidental',
