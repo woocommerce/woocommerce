@@ -23,6 +23,7 @@ class OrderCreateTest extends WC_Unit_Test_Case {
 	public function setUp(): void {
 		parent::setUp();
 
+		$this->isolate_extensible_abilities();
 		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
 	}
 
@@ -522,7 +523,6 @@ class OrderCreateTest extends WC_Unit_Test_Case {
 			$this->enable_extensible_abilities();
 			return;
 		}
-		$this->isolate_extensible_abilities();
 		update_option( 'woocommerce_feature_' . ExtensibleAbilities::FEATURE_ID . '_enabled', 'no' );
 	}
 

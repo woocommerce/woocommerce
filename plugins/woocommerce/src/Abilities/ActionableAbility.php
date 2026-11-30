@@ -208,6 +208,10 @@ abstract class ActionableAbility extends Ability {
 	 * @throws \Throwable When save() throws, after the rollback.
 	 */
 	public function execute_change( $input = null ) {
+		if ( ! ExtensibleAbilities::is_resource_registered( $this->get_resource() ) ) {
+			return $this->unknown_resource_error( $this->get_resource(), 'get_resource' );
+		}
+
 		$input   = is_array( $input ) ? $input : array();
 		$subject = $this->load( $input );
 		if ( is_wp_error( $subject ) ) {
@@ -236,29 +240,8 @@ abstract class ActionableAbility extends Ability {
 		$objects = array( array( $subject, $updates, $this->get_resource() ) );
 		foreach ( (array) $changed as $secondary ) {
 			$resource_name = $secondary[2] ?? $this->get_resource();
-			if ( $enabled && ! ExtensibleAbilities::is_resource_registered( $resource_name ) ) {
-				wc_doing_it_wrong(
-					get_class( $this ) . '::change',
-					sprintf(
-						'The "%s" resource of a secondary object is not registered, so the call is refused. Call ExtensibleAbilities::register_resource() first.',
-						$resource_name
-					),
-					'11.4.0'
-				);
-				return new \WP_Error(
-					'woocommerce_ability_resource_unknown',
-					sprintf(
-						/* translators: 1: resource name, 2: ability name. */
-						__( 'The "%1$s" resource is not registered, so the "%2$s" ability cannot save the change.', 'woocommerce' ),
-						$resource_name,
-						$this->get_name()
-					),
-					array(
-						'status'   => 500,
-						'resource' => $resource_name,
-						'ability'  => $this->get_name(),
-					)
-				);
+			if ( ! ExtensibleAbilities::is_resource_registered( $resource_name ) ) {
+				return $this->unknown_resource_error( $resource_name, 'change' );
 			}
 			$fields = $writes ? $this->prepare_fields( $secondary[1], $resource_name ) : array();
 			if ( is_wp_error( $fields ) ) {
@@ -324,6 +307,39 @@ abstract class ActionableAbility extends Ability {
 	}
 
 	/**
+	 * Refuse a call whose primary or secondary object has a resource that is not registered,
+	 * before anything is saved. Core reads the ID of each object from its resource, also with the feature off.
+	 *
+	 * @param string $resource_name Resource that is not registered.
+	 * @param string $method        Method of the ability that names the resource.
+	 * @return \WP_Error
+	 */
+	private function unknown_resource_error( string $resource_name, string $method ): \WP_Error {
+		wc_doing_it_wrong(
+			get_class( $this ) . '::' . $method,
+			sprintf(
+				'The "%s" resource is not registered, so the call is refused. Call ExtensibleAbilities::register_resource() first.',
+				$resource_name
+			),
+			'11.4.0'
+		);
+		return new \WP_Error(
+			'woocommerce_ability_resource_unknown',
+			sprintf(
+				/* translators: 1: resource name, 2: ability name. */
+				__( 'The "%1$s" resource is not registered, so the "%2$s" ability cannot save the change.', 'woocommerce' ),
+				$resource_name,
+				$this->get_name()
+			),
+			array(
+				'status'   => 500,
+				'resource' => $resource_name,
+				'ability'  => $this->get_name(),
+			)
+		);
+	}
+
+	/**
 	 * Run the syncs of each resource that the call saved or deleted, once,
 	 * after the last save and before the commit. A sync gets the saved objects
 	 * of its own resource. A deleted or trashed object is not in the saved
@@ -371,8 +387,7 @@ abstract class ActionableAbility extends Ability {
 	 * saves filled the caches with rows the rollback removed, so a read in the
 	 * same request would still see them. The `WC_Data` meta cache, the product type cache, the
 	 * product instance cache and the price lookup cache are separate from the post cache.
-	 * A term has its own object cache and meta cache. An object of a resource that is not
-	 * registered is skipped, so the error of the save is returned and not a lookup exception.
+	 * A term has its own object cache and meta cache.
 	 *
 	 * @param array<int, array{0: object, 1: array, 2: string}> $objects The primary object and the secondary objects.
 	 * @param object[]                                          $deleted The objects the call deleted.
@@ -380,9 +395,6 @@ abstract class ActionableAbility extends Ability {
 	private function forget_rolled_back_objects( array $objects, array $deleted = array() ): void {
 		$product_cache = wc_get_container()->get( ProductCache::class );
 		foreach ( array_merge( $objects, array_map( fn( $item ) => array( $item, array(), $this->get_resource() ), $deleted ) ) as list( $object, , $resource_name ) ) {
-			if ( ! ExtensibleAbilities::is_resource_registered( $resource_name ) ) {
-				continue;
-			}
 			$id = ExtensibleAbilities::get_object_id( $object, $resource_name );
 			if ( $id > 0 && $object instanceof \WC_Data ) {
 				$object->delete_meta_cache();

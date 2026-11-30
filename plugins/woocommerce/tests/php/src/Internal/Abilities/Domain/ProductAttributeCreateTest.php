@@ -11,12 +11,15 @@ use Automattic\WooCommerce\Internal\Abilities\Ability;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ProductAttributeCreate;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ProductCreate;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ProductAttributesQuery;
+use Automattic\WooCommerce\Tests\Internal\Abilities\ExtensibleAbilitiesTestTrait;
 use WC_Unit_Test_Case;
 
 /**
  * Tests global attribute creation through the registered ability.
  */
 class ProductAttributeCreateTest extends WC_Unit_Test_Case {
+
+	use ExtensibleAbilitiesTestTrait;
 
 	/**
 	 * The System Under Test.
@@ -54,6 +57,7 @@ class ProductAttributeCreateTest extends WC_Unit_Test_Case {
 	public function setUp(): void {
 		parent::setUp();
 		$this->taxonomies_before = get_taxonomies();
+		$this->isolate_extensible_abilities();
 		update_option( 'woocommerce_feature_extensible_abilities_enabled', 'no' );
 		$this->sut = new Ability( ProductAttributeCreate::get_name(), ProductAttributeCreate::get_registration_args() );
 		wp_set_current_user( self::$administrator_id );

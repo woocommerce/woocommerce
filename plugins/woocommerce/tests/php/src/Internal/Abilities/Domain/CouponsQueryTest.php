@@ -21,6 +21,14 @@ class CouponsQueryTest extends \WC_Unit_Test_Case {
 	use ExtensibleAbilitiesTestTrait;
 
 	/**
+	 * Start each test with Core's resources registered, so the write abilities can read the ID of a coupon.
+	 */
+	public function setUp(): void {
+		parent::setUp();
+		$this->isolate_extensible_abilities();
+	}
+
+	/**
 	 * @testdox Should find scheduled coupons by code with their email restrictions.
 	 */
 	public function test_scheduled_coupon_lookup(): void {
