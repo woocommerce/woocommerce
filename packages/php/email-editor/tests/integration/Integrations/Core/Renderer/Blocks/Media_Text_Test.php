@@ -344,7 +344,7 @@ class Media_Text_Test extends \Email_Editor_Integration_Test_Case {
 		$img = $this->render_and_get_img( $parsed_block );
 
 		$this->assertSame( '286', $img['width'] );
-		$this->assertSame( '', $img['height'] );
+		$this->assertNull( $img['height'] );
 		$this->assertStringContainsString( 'max-width:286px;width:100%;height:auto;', $img['style'] );
 	}
 
@@ -386,7 +386,7 @@ class Media_Text_Test extends \Email_Editor_Integration_Test_Case {
 	 * Render the block and return the media image's width, height and style attributes.
 	 *
 	 * @param array $parsed_block Parsed block.
-	 * @return array{width: string, height: string, style: string}
+	 * @return array{width: string, height: string|true|null, style: string}
 	 */
 	private function render_and_get_img( array $parsed_block ): array {
 		$rendered = $this->media_renderer->render( '', $parsed_block, $this->rendering_context );
@@ -396,7 +396,7 @@ class Media_Text_Test extends \Email_Editor_Integration_Test_Case {
 
 		return array(
 			'width'  => (string) $processor->get_attribute( 'width' ),
-			'height' => (string) $processor->get_attribute( 'height' ),
+			'height' => $processor->get_attribute( 'height' ),
 			'style'  => (string) $processor->get_attribute( 'style' ),
 		);
 	}

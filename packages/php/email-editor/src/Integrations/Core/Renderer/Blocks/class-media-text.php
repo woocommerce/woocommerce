@@ -215,8 +215,8 @@ class Media_Text extends Abstract_Block_Renderer {
 
 		$values = array( $padding['left'] ?? '0px', $padding['right'] ?? '0px' );
 		foreach ( array( 'left', 'right' ) as $side ) {
-			$side_border = $border[ $side ] ?? array();
-			$values[]    = ( is_array( $side_border ) ? $side_border['width'] ?? null : null ) ?? $border['width'] ?? '0px';
+			$side_border = is_array( $border[ $side ] ?? null ) ? $border[ $side ] : array();
+			$values[]    = $side_border['width'] ?? $border['width'] ?? '0px';
 		}
 
 		$variables_map = null;
