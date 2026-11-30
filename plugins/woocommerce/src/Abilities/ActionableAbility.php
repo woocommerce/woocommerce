@@ -53,9 +53,10 @@ defined( 'ABSPATH' ) || exit;
  * imply elsewhere, such as the price range a variable parent derives from its
  * variations, or a row in a table of the extension. They also see the objects the
  * call deleted and the field values the call sent. A refusal there rolls the call
- * back too. Once the change is final, and before prepare_response(), the
- * callbacks that ExtensibleAbilities::register_after_save() adds run. They may
- * send email and make HTTP requests. When a query hits a
+ * back too. Once the change is final, the callbacks that
+ * ExtensibleAbilities::register_after_save() adds run, before prepare_response()
+ * unless a caller's transaction is still open. They may send email and make
+ * HTTP requests. When a query hits a
  * deadlock, a lock wait timeout or a snapshot conflict with a parallel call, the call rolls
  * back and fails with a WP_Error instead of reporting the write. A rollback drops the
  * object caches of the objects the call saved or deleted. It does nothing on a table

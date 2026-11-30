@@ -192,13 +192,15 @@ final class DatabaseTransaction {
 	}
 
 	/**
-	 * Record a start, commit or rollback that wc_transaction_query() sent outside run().
+	 * Record a start, commit or rollback that wc_transaction_query() sent outside run(). A rollback, or a
+	 * commit that failed, drops the queued callbacks.
 	 *
 	 * @param string $type Types: start, commit, rollback.
+	 * @param bool   $sent Whether the statement succeeded.
 	 */
-	public static function track_caller( string $type ): void {
+	public static function track_caller( string $type, bool $sent = true ): void {
 		self::$caller_open = 'commit' !== $type && 'rollback' !== $type;
-		if ( 'rollback' === $type ) {
+		if ( 'rollback' === $type || ! $sent ) {
 			self::$pending = array();
 		}
 		self::run_pending();
@@ -245,17 +247,22 @@ final class DatabaseTransaction {
 
 	/**
 	 * Close the given level and every level that a caller left open inside it. After an error that lost the
-	 * write, roll back instead of committing. A COMMIT can fail too, when Galera finds a certification conflict.
+	 * write, roll back instead of committing. A COMMIT can fail too, when Galera finds a certification conflict
+	 * or the connection drops. A release moves the queued callbacks of the closed levels to the level that
+	 * stays open, so a later rollback of a sibling savepoint keeps them.
 	 *
 	 * @param int  $level  Level to close. 0 is the transaction itself.
 	 * @param bool $commit Whether to keep the changes.
 	 */
 	private static function end( int $level, bool $commit ): void {
+		global $wpdb;
+
 		self::check_last_error();
 		$commit = $commit && ! self::$lost;
 		$level  = max( 0, $level );
 		if ( 0 === $level ) {
 			self::query( $commit ? 'COMMIT' : 'ROLLBACK' );
+			self::$lost = self::$lost || ( $commit && ! empty( $wpdb->last_error ) );
 		} else {
 			// A deadlock already dropped the savepoint, so rolling back to it is expected to fail.
 			self::query( ( $commit ? 'RELEASE SAVEPOINT wc_' : 'ROLLBACK TO SAVEPOINT wc_' ) . $level, self::$lost );
@@ -264,6 +271,10 @@ final class DatabaseTransaction {
 		self::$depth = $level;
 		if ( ! $commit || self::$lost ) {
 			self::$pending = array_values( array_filter( self::$pending, static fn( $item ) => $item[0] <= $level ) );
+			return;
+		}
+		foreach ( self::$pending as $index => $item ) {
+			self::$pending[ $index ][0] = min( $item[0], $level );
 		}
 	}
 

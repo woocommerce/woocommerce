@@ -799,8 +799,9 @@ class ExtensibleAbilities {
 	 * its response. "Save" means the save of the whole call, not of one object.
 	 *
 	 * When the call runs inside a transaction that a caller opened, the callback
-	 * waits until that transaction commits. When the change rolls back, the
-	 * callback does not run.
+	 * waits until that transaction commits. The ability then returns its response
+	 * first, without what the callback changes, and an exception reaches the code
+	 * that commits. When the change rolls back, the callback does not run.
 	 *
 	 * Call it inside the `woocommerce_extensible_abilities_init` action.
 	 * After-save callbacks run only when the `extensible_abilities` feature is on,
