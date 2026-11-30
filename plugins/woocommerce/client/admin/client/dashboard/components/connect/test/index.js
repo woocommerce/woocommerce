@@ -11,11 +11,16 @@ import {
 } from '@wordpress/data';
 import { onboardingStore } from '@woocommerce/data';
 import { mockBrowserLocation } from '@woocommerce/internal-js-tests';
+import { speak } from '@wordpress/a11y';
 
 /**
  * Internal dependencies
  */
 import ConnectedConnect, { Connect } from '../index.js';
+
+jest.mock( '@wordpress/a11y', () => ( {
+	speak: jest.fn(),
+} ) );
 
 // jsdom cannot navigate, so the tests record redirects and reloads instead.
 const setHref = mockBrowserLocation( 'href' );
@@ -116,6 +121,23 @@ describe( 'Retry', () => {
 		// Disabled, but still focusable for keyboard and screen reader users.
 		expect( retry ).toHaveAttribute( 'aria-disabled', 'true' );
 	} );
+
+	it( 'tells screen reader users it is connecting while Retry waits', () => {
+		const { getByRole } = render(
+			<Connect
+				createNotice={ jest.fn() }
+				error="Held back after an earlier failure."
+				requestJetpackAuthUrl={ jest.fn(
+					() => new Promise( () => {} )
+				) }
+			/>
+		);
+
+		fireEvent.click( getByRole( 'button', { name: 'Retry' } ) );
+
+		expect( speak ).toHaveBeenCalledWith( 'Connecting to WordPress.com…' );
+	} );
+
 } );
 
 const createTestRegistry = ( onNotice = () => {} ) => {

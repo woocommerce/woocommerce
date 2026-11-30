@@ -2,6 +2,7 @@
  * External dependencies
  */
 import { __ } from '@wordpress/i18n';
+import { speak } from '@wordpress/a11y';
 import { Button } from '@wordpress/components';
 import { Component, Fragment } from '@wordpress/element';
 import { compose } from '@wordpress/compose';
@@ -73,6 +74,8 @@ export class Connect extends Component {
 			this.props;
 
 		this.setState( { isRetrying: true } );
+		// The busy button is only visual; the wait can take seconds.
+		speak( __( 'Connecting to WordPress.com…', 'woocommerce' ) );
 		// Only a click forces registration; the URL fetched on render stays unforced.
 		const response = await requestJetpackAuthUrl( {
 			...getAuthUrlQuery( this.props ),
