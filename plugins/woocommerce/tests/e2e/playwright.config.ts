@@ -2,6 +2,7 @@
  * External dependencies
  */
 import { defineConfig, devices } from '@playwright/test';
+import { randomUUID } from 'crypto';
 import dotenv from 'dotenv';
 
 /**
@@ -48,7 +49,7 @@ const reporter = [
 		'playwright-ctrf-json-reporter',
 		{
 			outputDir: `${ TESTS_ROOT_PATH }/test-results`,
-			outputFile: `ctrf-report-${ Date.now() }.json`,
+			outputFile: `ctrf-report-${ Date.now() }-${ randomUUID() }.json`,
 			branchName: process.env.GITHUB_REF_NAME || '',
 			commit: process.env.GITHUB_SHA || '',
 			appName: 'woocommerce-core',
