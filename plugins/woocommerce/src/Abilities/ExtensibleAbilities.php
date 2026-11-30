@@ -830,8 +830,8 @@ class ExtensibleAbilities {
 	 *                               returns an array keyed by object ID, with only the objects that have
 	 *                               data. Each object of the list gets its entry, and an object the array
 	 *                               leaves out gets an empty array. Data that the whole list shares goes
-	 *                               in the entry of each object. Core reads the ID with `get_id()`, or
-	 *                               from the `term_id`, `comment_ID` or `ID` property. When the callback
+	 *                               in the entry of each object. Core reads the ID with the
+	 *                               `object_id_callback` of the resource. When the callback
 	 *                               throws, Core logs the error, and the get_callbacks get null. They
 	 *                               also get null when it returns no array, which Core reports with
 	 *                               wc_doing_it_wrong(). Core keeps an entry until the get_callbacks of
@@ -886,7 +886,7 @@ class ExtensibleAbilities {
 				continue;
 			}
 			foreach ( $objects as $subject ) {
-				$id = self::get_object_id( $subject );
+				$id = self::get_object_id( $subject, $resource_name );
 				if ( 0 === $id ) {
 					continue;
 				}
@@ -908,19 +908,6 @@ class ExtensibleAbilities {
 	 */
 	public static function forget_primed(): void {
 		self::$primed = array();
-	}
-
-	/**
-	 * The ID of an object that an ability formats.
-	 *
-	 * @param object $subject Object with a `get_id()` method, or a `term_id`, `comment_ID` or `ID` property.
-	 * @return int The ID, or 0 when the object has none.
-	 */
-	private static function get_object_id( object $subject ): int {
-		if ( method_exists( $subject, 'get_id' ) ) {
-			return (int) $subject->get_id();
-		}
-		return (int) ( $subject->term_id ?? $subject->comment_ID ?? $subject->ID ?? 0 );
 	}
 
 	/**

@@ -1502,6 +1502,44 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should key prime entries by the ID that the resource reads, for objects without get_id().
+	 */
+	public function test_a_prime_entry_uses_the_id_of_the_resource(): void {
+		$this->add_test_action(
+			'woocommerce_extensible_abilities_resources_init',
+			static function () {
+				ExtensibleAbilities::register_resource( 'ticket', self::get_ticket_resource_args() );
+			}
+		);
+		$this->enable_extensible_abilities(
+			static function () {
+				ExtensibleAbilities::register_field(
+					array(
+						'resource'      => 'ticket',
+						'namespace'     => 'test-ext',
+						'field'         => 'entry',
+						'output_schema' => array( 'type' => 'string' ),
+						'get_callback'  => static fn( $ticket, $entry ) => $entry ?? 'loaded',
+					)
+				);
+				ExtensibleAbilities::register_prime(
+					array(
+						'resource'  => 'ticket',
+						'namespace' => 'test-ext',
+						'callback'  => static fn( array $tickets ) => array( $tickets[0]->id => 'primed' ),
+					)
+				);
+			}
+		);
+		$ticket = (object) array( 'id' => 7 );
+
+		ExtensibleAbilities::prime( 'ticket', array( $ticket ) );
+		$read = ExtensibleAbilities::add_fields_to_object( array(), 'ticket', $ticket );
+
+		$this->assertSame( 'primed', $read['extensions']['test-ext']['entry'] );
+	}
+
+	/**
 	 * @testdox Should refuse a second prime callback for the same resource and namespace.
 	 */
 	public function test_a_second_prime_callback_of_a_namespace_is_refused(): void {
