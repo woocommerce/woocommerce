@@ -190,6 +190,13 @@ class AbilitiesLoader {
 			);
 		}
 		ExtensibleAbilities::register_resource(
+			'coupon',
+			array(
+				'object_id_callback'   => $data_id,
+				'object_type_callback' => static fn( \WC_Coupon $coupon ): string => $coupon->get_discount_type(),
+			)
+		);
+		ExtensibleAbilities::register_resource(
 			'customer',
 			array(
 				'object_id_callback'   => $data_id,
