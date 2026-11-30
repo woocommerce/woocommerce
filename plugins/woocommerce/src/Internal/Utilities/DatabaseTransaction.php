@@ -31,6 +31,9 @@ defined( 'ABSPATH' ) || exit;
  * Raw START TRANSACTION, COMMIT or ROLLBACK queries and DDL statements still end the transaction, because
  * MySQL commits before them. The queries after them commit or roll back when run() ends.
  *
+ * after_commit() queues a callback until the outermost transaction commits, and drops it when the level it
+ * was queued in rolls back.
+ *
  * @internal
  * @since 11.4.0
  */
@@ -68,6 +71,20 @@ final class DatabaseTransaction {
 	 * @var bool
 	 */
 	private static $lost = false;
+
+	/**
+	 * Depth that counts as no open transaction. The test bootstrap raises it to the transaction it owns.
+	 *
+	 * @var int
+	 */
+	private static $base = 0;
+
+	/**
+	 * Callbacks that wait for the commit, each with the depth it was queued at.
+	 *
+	 * @var array<int, array{0: int, 1: callable}>
+	 */
+	private static $pending = array();
 
 	/**
 	 * Run the callback in a transaction. Commit when it returns, roll back when it returns a WP_Error or
@@ -130,7 +147,39 @@ final class DatabaseTransaction {
 			);
 		}
 
+		if ( ! is_wp_error( $result ) ) {
+			self::run_pending();
+		}
+
 		return $result;
+	}
+
+	/**
+	 * Run the callback once the outermost transaction commits, or right away when no transaction is open. When
+	 * the level it was queued in rolls back, the callback is dropped. A callback that throws stops the callbacks
+	 * after it, which are dropped too, and the exception reaches the caller that committed.
+	 *
+	 * @param callable $callback Callback to run.
+	 */
+	public static function after_commit( callable $callback ): void {
+		self::$pending[] = array( self::$depth, $callback );
+		self::run_pending();
+	}
+
+	/**
+	 * Run the queued callbacks in order when no transaction is open. The queue is emptied first, so a callback
+	 * that throws leaves nothing behind for a later commit.
+	 */
+	private static function run_pending(): void {
+		if ( self::$depth > self::$base || self::$caller_open ) {
+			return;
+		}
+
+		$pending       = self::$pending;
+		self::$pending = array();
+		foreach ( $pending as list( , $callback ) ) {
+			$callback();
+		}
 	}
 
 	/**
@@ -149,6 +198,10 @@ final class DatabaseTransaction {
 	 */
 	public static function track_caller( string $type ): void {
 		self::$caller_open = 'commit' !== $type && 'rollback' !== $type;
+		if ( 'rollback' === $type ) {
+			self::$pending = array();
+		}
+		self::run_pending();
 	}
 
 	/**
@@ -166,11 +219,17 @@ final class DatabaseTransaction {
 	/**
 	 * Start the transaction, or set a savepoint inside the open one. Other code uses run(). wc_transaction_query()
 	 * calls this method inside an open transaction, and the test bootstrap calls it one time, because the test
-	 * case owns the transaction that every test runs in.
+	 * case owns the transaction that every test runs in. The bootstrap passes true, so queued callbacks run when
+	 * the code under test commits, and not only when that transaction ends.
+	 *
+	 * @param bool $base Whether the level counts as no open transaction.
 	 */
-	public static function start(): void {
+	public static function start( bool $base = false ): void {
 		self::query( 0 === self::$depth ? 'START TRANSACTION' : 'SAVEPOINT wc_' . self::$depth );
 		++self::$depth;
+		if ( $base ) {
+			self::$base = self::$depth;
+		}
 	}
 
 	/**
@@ -181,6 +240,7 @@ final class DatabaseTransaction {
 	 */
 	public static function close_latest( bool $commit ): void {
 		self::end( self::$depth - 1, $commit );
+		self::run_pending();
 	}
 
 	/**
@@ -202,6 +262,9 @@ final class DatabaseTransaction {
 		}
 		self::check_last_error();
 		self::$depth = $level;
+		if ( ! $commit ) {
+			self::$pending = array_values( array_filter( self::$pending, static fn( $item ) => $item[0] <= $level ) );
+		}
 	}
 
 	/**

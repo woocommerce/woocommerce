@@ -44,12 +44,27 @@ class DatabaseTransactionTest extends WC_Unit_Test_Case {
 	private $caller_open;
 
 	/**
+	 * Base depth before the test.
+	 *
+	 * @var int
+	 */
+	private $base;
+
+	/**
+	 * Labels of the after-commit callbacks that ran, in order.
+	 *
+	 * @var string[]
+	 */
+	private $ran = array();
+
+	/**
 	 * Start every test with no owned transaction, and record the transaction statements instead of sending them.
 	 */
 	public function setUp(): void {
 		parent::setUp();
 		$this->depth       = $this->set_depth( 0 );
 		$this->caller_open = $this->set_caller_open( false );
+		$this->base        = $this->set_static( 'base', 0 );
 		add_filter( 'query', array( $this, 'record_statement' ), 1 );
 	}
 
@@ -60,6 +75,8 @@ class DatabaseTransactionTest extends WC_Unit_Test_Case {
 		remove_filter( 'query', array( $this, 'record_statement' ), 1 );
 		$this->set_depth( $this->depth );
 		$this->set_caller_open( $this->caller_open );
+		$this->set_static( 'base', $this->base );
+		$this->set_static( 'pending', array() );
 		parent::tearDown();
 	}
 
@@ -530,6 +547,201 @@ class DatabaseTransactionTest extends WC_Unit_Test_Case {
 		DatabaseTransaction::run( static fn() => null );
 
 		$this->assertSame( array( 'SELECT @@autocommit', 'START TRANSACTION', 'COMMIT' ), $this->statements );
+	}
+
+	/**
+	 * @testdox after_commit() should run the callback right away when no transaction is open.
+	 */
+	public function test_after_commit_runs_right_away_when_no_transaction_is_open(): void {
+		DatabaseTransaction::after_commit( $this->label( 'a' ) );
+
+		$this->assertSame( array( 'a' ), $this->ran );
+	}
+
+	/**
+	 * @testdox after_commit() should wait for the outermost run() to commit.
+	 */
+	public function test_after_commit_waits_for_the_outermost_run(): void {
+		$inside = null;
+		DatabaseTransaction::run(
+			function () use ( &$inside ) {
+				DatabaseTransaction::run(
+					function () {
+						DatabaseTransaction::after_commit( $this->label( 'a' ) );
+						return null;
+					}
+				);
+				$inside = $this->ran;
+				return null;
+			}
+		);
+
+		$this->assertSame( array(), $inside );
+		$this->assertSame( array( 'a' ), $this->ran );
+	}
+
+	/**
+	 * @testdox after_commit() should drop the callbacks of a run() that rolls back.
+	 */
+	public function test_after_commit_drops_callbacks_of_a_rolled_back_run(): void {
+		DatabaseTransaction::run(
+			function () {
+				DatabaseTransaction::after_commit( $this->label( 'a' ) );
+				return new \WP_Error( 'refused', 'Refused.' );
+			}
+		);
+		DatabaseTransaction::run( static fn() => null );
+
+		$this->assertSame( array(), $this->ran );
+	}
+
+	/**
+	 * @testdox after_commit() should drop only the callbacks of a savepoint that rolls back.
+	 */
+	public function test_after_commit_drops_only_the_callbacks_of_a_rolled_back_savepoint(): void {
+		DatabaseTransaction::run(
+			function () {
+				DatabaseTransaction::after_commit( $this->label( 'a' ) );
+				DatabaseTransaction::run(
+					function () {
+						DatabaseTransaction::after_commit( $this->label( 'b' ) );
+						return new \WP_Error( 'refused', 'Refused.' );
+					}
+				);
+				return null;
+			}
+		);
+
+		$this->assertSame( array( 'a' ), $this->ran );
+	}
+
+	/**
+	 * @testdox after_commit() should drop the callbacks of a run() that lost its write.
+	 */
+	public function test_after_commit_drops_callbacks_after_a_lost_write(): void {
+		DatabaseTransaction::run(
+			function () {
+				global $wpdb;
+				DatabaseTransaction::after_commit( $this->label( 'a' ) );
+				$suppress = $wpdb->suppress_errors();
+				$wpdb->query( "SIGNAL SQLSTATE '45000' SET MYSQL_ERRNO = 1213, MESSAGE_TEXT = 'Deadlock'" );
+				$wpdb->suppress_errors( $suppress );
+				return 'done';
+			}
+		);
+		DatabaseTransaction::run( static fn() => null );
+
+		$this->assertSame( array(), $this->ran );
+	}
+
+	/**
+	 * @testdox after_commit() should run the callbacks after the COMMIT of a transaction that wc_transaction_query() started.
+	 */
+	public function test_after_commit_waits_for_a_caller_commit(): void {
+		wc_transaction_query( 'start' );
+		DatabaseTransaction::run(
+			function () {
+				DatabaseTransaction::after_commit( $this->label_after_statement( 'a' ) );
+				return null;
+			}
+		);
+		$before = $this->ran;
+		wc_transaction_query( 'commit' );
+
+		$this->assertSame( array(), $before );
+		$this->assertSame( array( 'a:COMMIT' ), $this->ran );
+	}
+
+	/**
+	 * @testdox after_commit() should drop the callbacks when the caller rolls back its transaction.
+	 */
+	public function test_after_commit_drops_callbacks_on_a_caller_rollback(): void {
+		wc_transaction_query( 'start' );
+		DatabaseTransaction::after_commit( $this->label( 'a' ) );
+		wc_transaction_query( 'rollback' );
+		DatabaseTransaction::run( static fn() => null );
+
+		$this->assertSame( array(), $this->ran );
+	}
+
+	/**
+	 * @testdox after_commit() should run the callbacks after run() restores autocommit.
+	 */
+	public function test_after_commit_runs_after_autocommit_is_restored(): void {
+		DatabaseTransaction::run(
+			function () {
+				DatabaseTransaction::after_commit( $this->label_after_statement( 'a' ) );
+				return null;
+			}
+		);
+
+		$this->assertSame( array( 'a:SET autocommit = 1' ), $this->ran );
+	}
+
+	/**
+	 * @testdox after_commit() should stop at a callback that throws, and drop the callbacks after it.
+	 */
+	public function test_after_commit_stops_at_a_callback_that_throws(): void {
+		$thrown = null;
+		try {
+			DatabaseTransaction::run(
+				function () {
+					DatabaseTransaction::after_commit(
+						static function () {
+							throw new \RuntimeException( 'Failed.' );
+						}
+					);
+					DatabaseTransaction::after_commit( $this->label( 'b' ) );
+					return null;
+				}
+			);
+		} catch ( \RuntimeException $e ) {
+			$thrown = $e;
+		}
+		DatabaseTransaction::run( static fn() => null );
+
+		$this->assertInstanceOf( \RuntimeException::class, $thrown );
+		$this->assertSame( array(), $this->ran );
+		$this->assertSame( array( 'COMMIT', 'SET autocommit = 1' ), array_slice( $this->statements, 3, 2 ) );
+	}
+
+	/**
+	 * Set a static property of DatabaseTransaction.
+	 *
+	 * @param string $name  Property.
+	 * @param mixed  $value New value.
+	 * @return mixed The value before.
+	 */
+	private function set_static( string $name, $value ) {
+		$property = new \ReflectionProperty( DatabaseTransaction::class, $name );
+		$property->setAccessible( true );
+		$before = $property->getValue();
+		$property->setValue( null, $value );
+		return $before;
+	}
+
+	/**
+	 * A callback that adds its label to $ran.
+	 *
+	 * @param string $label Label.
+	 * @return callable
+	 */
+	private function label( string $label ): callable {
+		return function () use ( $label ) {
+			$this->ran[] = $label;
+		};
+	}
+
+	/**
+	 * A callback that adds its label and the last transaction statement sent before it to $ran.
+	 *
+	 * @param string $label Label.
+	 * @return callable
+	 */
+	private function label_after_statement( string $label ): callable {
+		return function () use ( $label ) {
+			$this->ran[] = $label . ':' . end( $this->statements );
+		};
 	}
 
 	/**

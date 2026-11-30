@@ -276,7 +276,7 @@ class WC_Unit_Tests_Bootstrap {
 		// The test case wraps each test in a transaction that it rolls back. Own
 		// that transaction one time, so every transaction in a test becomes a
 		// savepoint inside it, and a rollback in the code under test is real.
-		DatabaseTransaction::start();
+		DatabaseTransaction::start( true );
 	}
 
 	/**

@@ -1421,7 +1421,6 @@ function wc_transaction_query( $type = 'start', $force = false ) {
 			return;
 		}
 
-		DatabaseTransaction::track_caller( $type );
 		switch ( $type ) {
 			case 'commit':
 				$wpdb->query( 'COMMIT' );
@@ -1433,6 +1432,7 @@ function wc_transaction_query( $type = 'start', $force = false ) {
 				$wpdb->query( 'START TRANSACTION' );
 				break;
 		}
+		DatabaseTransaction::track_caller( $type );
 	}
 }
 
