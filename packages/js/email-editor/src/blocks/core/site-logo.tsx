@@ -130,7 +130,7 @@ function ReadOnlySiteLogoEdit( {
 				<PanelBody>
 					<p>
 						{ __(
-							'This shows your site logo. To change it for the whole site, update it in your theme settings. To use a different image in this email only, transform this block into an Image block.',
+							'This shows your site logo. To change it for the whole site, go to Appearance > Editor, or Appearance > Customize > Site Identity in classic themes. To use a different image in this email only, transform this block into an Image block.',
 							__i18n_text_domain__
 						) }
 					</p>

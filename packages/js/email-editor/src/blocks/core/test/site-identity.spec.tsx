@@ -428,7 +428,9 @@ describe( 'Site Logo block', () => {
 	it( 'explains how to change the logo in the inspector', () => {
 		renderEdit( 'core/site-logo', { width: 120 } );
 		expect(
-			screen.getByText( /This shows your site logo\./ )
+			screen.getByText(
+				/go to Appearance > Editor, or Appearance > Customize > Site Identity in classic themes\./
+			)
 		).toBeInTheDocument();
 	} );
 
