@@ -1,6 +1,6 @@
 <?php
 /**
- * Owns the engine's baseline database tables (plan, contract, and cycle tables).
+ * Owns the engine's baseline database tables (plan, contract, cycle and contract history tables).
  * Mirrors the order/HPOS conventions: BIGINT UNSIGNED ids, `*_gmt` datetime
  * columns, JSON columns for policy bundles, no foreign-key constraints. A chain is
  * not a stored table: it is the pair `(contract_id, kind)` on the cycle rows.
@@ -58,13 +58,25 @@ final class SchemaInstaller {
 	 *         dbDelta adds the column and widens `schedule_source` in place, but does not
 	 *         drop the index or rename stored 'primitive' rows (which the due scan skips):
 	 *         pre-freeze, recreate the tables.
+	 * 2.8.0 - contract lock: contracts gain `lock_token`, `locked_until_gmt`, `lock_operation`,
+	 *         a `write_seq` counter bumped by every row write, and a binary-collated
+	 *         `creation_key` with a `creation (extension_slug, creation_key)` UNIQUE index;
+	 *         contracts and cycles drop `claimed_until`. Pre-freeze, recreate the tables.
+	 * 2.9.0 - owner columns compare binary: `extension_slug` on plans, contracts and cycles uses
+	 *         the table charset's `_bin` collation, so every owner match and the `creation`
+	 *         UNIQUE index are exact for case and accents. Pre-freeze, recreate the tables.
+	 * 2.10.0 - new contract_history table: per-contract extension records (type, optional cycle,
+	 *          opaque JSON payload, a binary-collated `creation_key` unique per contract), read
+	 *          newest first through the `contract` index. dbDelta creates it; nothing to recreate.
+	 * 2.11.0 - contract_addresses gain an `email` index for the owner-scoped address email read.
+	 *          dbDelta adds it; nothing to recreate.
 	 *
 	 * Pre-freeze, tables are recreated rather than migrated. dbDelta adds columns but
 	 * does not change an existing column's nullability or drop unused ones, so a dev box
 	 * on an earlier schema must drop and recreate the tables (and clear VERSION_OPTION)
 	 * to pick up such changes - in-place ALTERs and backfills arrive with the freeze.
 	 */
-	private const VERSION = '2.7.0';
+	private const VERSION = '2.11.0';
 
 	/**
 	 * Option key tracking the installed schema version.
@@ -82,6 +94,7 @@ final class SchemaInstaller {
 	public const TABLE_CONTRACT_META      = 'contract_meta';
 	public const TABLE_CYCLES             = 'cycles';
 	public const TABLE_SNAPSHOTS          = 'snapshots';
+	public const TABLE_CONTRACT_HISTORY   = 'contract_history';
 
 	/**
 	 * Resolve a logical identifier to its prefixed table name.
@@ -128,7 +141,7 @@ final class SchemaInstaller {
 		$collate = $wpdb->get_charset_collate();
 		$names   = self::get_table_names( $wpdb->prefix );
 
-		foreach ( self::get_table_definitions( $names, $collate ) as $sql ) {
+		foreach ( self::get_table_definitions( $names, $collate, $wpdb->charset ) as $sql ) {
 			dbDelta( $sql );
 		}
 
@@ -191,6 +204,7 @@ final class SchemaInstaller {
 			self::TABLE_CONTRACT_META      => $prefix . 'wc_subscription_contract_meta',
 			self::TABLE_CYCLES             => $prefix . 'wc_subscription_cycles',
 			self::TABLE_SNAPSHOTS          => $prefix . 'wc_subscription_snapshots',
+			self::TABLE_CONTRACT_HISTORY   => $prefix . 'wc_subscription_contract_history',
 		);
 	}
 
@@ -203,9 +217,10 @@ final class SchemaInstaller {
 	 *
 	 * @param array<string, string> $names   Map of logical => prefixed table names.
 	 * @param string                $collate Charset/collate clause from $wpdb.
+	 * @param string                $charset Table charset from $wpdb, or '' for the server default.
 	 * @return array<int, string>
 	 */
-	private static function get_table_definitions( array $names, string $collate ): array {
+	private static function get_table_definitions( array $names, string $collate, string $charset ): array {
 		$plans              = $names[ self::TABLE_PLANS ];
 		$plan_meta          = $names[ self::TABLE_PLAN_META ];
 		$contracts          = $names[ self::TABLE_CONTRACTS ];
@@ -214,9 +229,17 @@ final class SchemaInstaller {
 		$contract_meta      = $names[ self::TABLE_CONTRACT_META ];
 		$cycles             = $names[ self::TABLE_CYCLES ];
 		$snapshots          = $names[ self::TABLE_SNAPSHOTS ];
+		$contract_history   = $names[ self::TABLE_CONTRACT_HISTORY ];
 
 		// Mirrors the HPOS orders meta table indexes, including its meta_value prefix length.
 		$meta_value_index_length = max( min( absint( apply_filters( 'woocommerce_database_max_index_length', 191 ) ), 767 ) - 8 - 100 - 1, 20 );
+
+		// Owner columns and the creation key compare binary: values differing only in case or
+		// accents are distinct, as in the engine's PHP comparisons. For owners this backs up the
+		// facades, which refuse any slug outside `[a-z0-9_-]{1,64}`. The collation ignores trailing
+		// spaces, so they are refused at the boundary: in owner slugs by the facades, and creation
+		// keys are trimmed by the entity.
+		$binary_collate = '' === $charset ? '' : " COLLATE {$charset}_bin";
 
 		// The three policies are opaque JSON payloads of the owning extension; the engine
 		// checks their shape only. `extension_slug` is the owner (nullable while owner
@@ -229,7 +252,7 @@ final class SchemaInstaller {
   delivery_policy JSON NULL,
   pricing_policy JSON NULL,
   status VARCHAR(20) NOT NULL DEFAULT 'active',
-  extension_slug VARCHAR(64) NULL,
+  extension_slug VARCHAR(64){$binary_collate} NULL,
   date_created_gmt DATETIME NOT NULL,
   date_updated_gmt DATETIME NOT NULL,
   PRIMARY KEY  (id),
@@ -257,6 +280,13 @@ final class SchemaInstaller {
 		// recurring; today the store base currency). `schedule_source` records
 		// who keeps the payment schedule: the engine ('subscriptions_engine', the only
 		// source the due scan dispatches) or a gateway or extension that keeps its own.
+		// `lock_token` / `locked_until_gmt` / `lock_operation` hold the per-contract lock (live
+		// while `locked_until_gmt` is ahead of the DB clock). `write_seq` is bumped by every row
+		// write, so a write that matches the row always changes it (zero rows = not matched).
+		// `creation` makes an extension's optional `creation_key` unique (NULL keys never
+		// collide); 64 + 100 characters stay within the 767-byte key limit of older InnoDB
+		// row formats. The key is opaque, so it compares binary, as the owner does; the entity
+		// trims keys because the collation ignores trailing spaces.
 		$contracts_sql = "CREATE TABLE {$contracts} (
   id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
   status VARCHAR(20) NOT NULL,
@@ -264,13 +294,17 @@ final class SchemaInstaller {
   currency CHAR(3) NULL,
   selling_plan_id BIGINT UNSIGNED NULL,
   origin_order_id BIGINT UNSIGNED NULL,
-  extension_slug VARCHAR(64) NULL,
+  extension_slug VARCHAR(64){$binary_collate} NULL,
   payment_method VARCHAR(100) NULL,
   payment_method_title VARCHAR(200) NULL,
   payment_token_id BIGINT UNSIGNED NULL,
   start_gmt DATETIME NULL,
   next_payment_gmt DATETIME NULL,
-  claimed_until DATETIME NULL,
+  lock_token CHAR(32) NULL,
+  locked_until_gmt DATETIME NULL,
+  lock_operation VARCHAR(64) NULL,
+  write_seq BIGINT UNSIGNED NOT NULL DEFAULT 0,
+  creation_key VARCHAR(100){$binary_collate} NULL,
   plan_snapshot_id BIGINT UNSIGNED NULL,
   items_snapshot_id BIGINT UNSIGNED NULL,
   billing_total DECIMAL(26,8) NOT NULL DEFAULT 0,
@@ -288,7 +322,8 @@ final class SchemaInstaller {
   KEY customer_status (customer_id, status),
   KEY due (next_payment_gmt, status),
   KEY due_owner (extension_slug, next_payment_gmt),
-  KEY origin_order (origin_order_id)
+  KEY origin_order (origin_order_id),
+  UNIQUE KEY creation (extension_slug, creation_key)
 ) {$collate};";
 
 		$contract_items_sql = "CREATE TABLE {$contract_items} (
@@ -307,7 +342,9 @@ final class SchemaInstaller {
 ) {$collate};";
 
 		// One billing + one shipping address per contract: composite PK on
-		// (contract_id, address_type).
+		// (contract_id, address_type). `email` keys the owner-scoped address email read on a
+		// 191-character prefix: 191 utf8mb4 characters (4 bytes each) fit the 767-byte index limit.
+		// Keep the `email` width in step with Api\Contracts::ADDRESS_EMAIL_MAX_LENGTH.
 		$contract_addresses_sql = "CREATE TABLE {$contract_addresses} (
   contract_id BIGINT UNSIGNED NOT NULL,
   address_type VARCHAR(20) NOT NULL,
@@ -322,7 +359,8 @@ final class SchemaInstaller {
   country TEXT NULL,
   email VARCHAR(320) NULL,
   phone VARCHAR(100) NULL,
-  PRIMARY KEY  (contract_id, address_type)
+  PRIMARY KEY  (contract_id, address_type),
+  KEY email (email(191))
 ) {$collate};";
 
 		$contract_meta_sql = "CREATE TABLE {$contract_meta} (
@@ -341,10 +379,7 @@ final class SchemaInstaller {
 		// per-charge idempotency anchor, with `count` nullable so non-counting cycles
 		// (e.g. future trial periods) coexist freely under MySQL's NULL-distinct rule.
 		// `order_id` is non-1:1 (an aggregate order may serve many cycles); `contract_kind`
-		// serves targeted per-chain reads (MAX(count), head). `claimed_until` is the cycle
-		// claim: stamped when a caller appends, claims or transitions a cycle with a claim,
-		// claimable again once it passes; the chain's UNIQUE positions remain the primary
-		// guard against a duplicate cycle.
+		// serves targeted per-chain reads (MAX(count), head).
 		// `retry_at` is reserved (additive) for a later retry/dunning pass - not wired yet.
 		$cycles_sql = "CREATE TABLE {$cycles} (
   id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
@@ -361,8 +396,7 @@ final class SchemaInstaller {
   plan_snapshot_id BIGINT UNSIGNED NULL,
   items_snapshot_id BIGINT UNSIGNED NULL,
   order_id BIGINT UNSIGNED NULL,
-  extension_slug VARCHAR(64) NULL,
-  claimed_until DATETIME NULL,
+  extension_slug VARCHAR(64){$binary_collate} NULL,
   retry_at DATETIME NULL,
   date_created_gmt DATETIME NOT NULL,
   date_updated_gmt DATETIME NOT NULL,
@@ -391,6 +425,26 @@ final class SchemaInstaller {
   KEY parent (parent_id)
 ) {$collate};";
 
+		// The engine's generic per-contract record store, written on the owning extension's command
+		// (history is its first use): an extension `type` slug, an optional cycle of the contract,
+		// an opaque JSON `payload` and insertion order. `contract` serves the newest-first read
+		// (InnoDB appends `id` to it, so `ORDER BY id DESC` needs no filesort). `creation` makes an
+		// optional `creation_key` unique per contract (NULL keys never collide); binary, as the
+		// contract creation key, and trimmed by the entity because the collation ignores trailing
+		// spaces. `type` admits lowercase ASCII only, so it needs no binary collation.
+		$contract_history_sql = "CREATE TABLE {$contract_history} (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  contract_id BIGINT UNSIGNED NOT NULL,
+  cycle_id BIGINT UNSIGNED NULL,
+  type VARCHAR(64) NOT NULL,
+  creation_key VARCHAR(100){$binary_collate} NULL,
+  payload LONGTEXT NULL,
+  date_created_gmt DATETIME NOT NULL,
+  PRIMARY KEY  (id),
+  KEY contract (contract_id),
+  UNIQUE KEY creation (contract_id, creation_key)
+) {$collate};";
+
 		return array(
 			$plans_sql,
 			$plan_meta_sql,
@@ -400,6 +454,7 @@ final class SchemaInstaller {
 			$contract_meta_sql,
 			$cycles_sql,
 			$snapshots_sql,
+			$contract_history_sql,
 		);
 	}
 }

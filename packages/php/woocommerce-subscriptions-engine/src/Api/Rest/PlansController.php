@@ -12,14 +12,16 @@ declare( strict_types=1 );
 namespace Automattic\WooCommerce\SubscriptionsEngine\Api\Rest;
 
 use Automattic\WooCommerce\SubscriptionsEngine\Api\Plans;
-use Automattic\WooCommerce\SubscriptionsEngine\Api\PlanValidationException;
+use Automattic\WooCommerce\SubscriptionsEngine\Api\ValidationException;
 use Automattic\WooCommerce\SubscriptionsEngine\Api\View\PlanView;
 use Automattic\WooCommerce\SubscriptionsEngine\Core\Entity\Plan;
 use Automattic\WooCommerce\SubscriptionsEngine\Core\Entity\PlanStatus;
+use Automattic\WooCommerce\SubscriptionsEngine\Core\Support\ArgumentValidator;
 use Automattic\WooCommerce\SubscriptionsEngine\Core\Support\Coercion;
+use Automattic\WooCommerce\SubscriptionsEngine\Core\Support\InvalidInputException;
+use Automattic\WooCommerce\SubscriptionsEngine\Core\Support\ValidationErrorCode;
 use Automattic\WooCommerce\SubscriptionsEngine\Integration\Storage\PlanRepository;
 use Automattic\WooCommerce\SubscriptionsEngine\Integration\Support\RESTPermissions;
-use InvalidArgumentException;
 use RuntimeException;
 use WP_Error;
 use WP_REST_Controller;
@@ -48,6 +50,17 @@ final class PlansController extends WP_REST_Controller {
 	 * @var array<int, string>
 	 */
 	private const WRITE_FIELDS = array( 'name', 'status', 'billing_policy', 'pricing_policy', 'delivery_policy' );
+
+	/**
+	 * Arg options of a writable schema field: WordPress neither checks nor casts it, so
+	 * the facade (or the `extension_slug` check) reports it with every other refusal.
+	 *
+	 * @var array<string, null>
+	 */
+	private const UNCHECKED_ARG_OPTIONS = array(
+		'validate_callback' => null,
+		'sanitize_callback' => null,
+	);
 
 	/**
 	 * Logger source.
@@ -114,41 +127,42 @@ final class PlansController extends WP_REST_Controller {
 					'permission_callback' => array( $this, 'permissions_check' ),
 					'args'                => array(
 						'extension_slug' => array(
-							'description' => __( 'Extension slug or comma-separated list of slugs for the plan query. Use "any" to query all slugs.', 'woocommerce-subscriptions-engine' ),
+							'description' => __( 'Extension slug or comma-separated list of slugs for the plan query. Use "any" to query all slugs.', 'woocommerce' ),
 							'type'        => 'string',
 							'required'    => true,
 						),
 						'page'           => array(
-							'description' => __( 'Page number for the plan query.', 'woocommerce-subscriptions-engine' ),
+							'description' => __( 'Page number for the plan query.', 'woocommerce' ),
 							'type'        => 'integer',
 							'required'    => false,
 						),
 						'per_page'       => array(
-							'description' => __( 'Number of plans per page for the plan query.', 'woocommerce-subscriptions-engine' ),
+							'description' => __( 'Number of plans per page for the plan query.', 'woocommerce' ),
 							'type'        => 'integer',
 							'required'    => false,
 							'default'     => self::DEFAULT_PER_PAGE,
 						),
 						'search'         => array(
-							'description' => __( 'Search term for the plan query.', 'woocommerce-subscriptions-engine' ),
+							'description' => __( 'Search term for the plan query.', 'woocommerce' ),
 							'type'        => 'string',
 							'required'    => false,
 						),
 						'status'         => array(
-							'description'       => __( 'Status of the plans to query (any registered plan status).', 'woocommerce-subscriptions-engine' ),
+							'description'       => __( 'Status of the plans to query (any registered plan status).', 'woocommerce' ),
 							'type'              => 'string',
 							'required'          => false,
-							'validate_callback' => array( $this, 'validate_status_param' ),
+							// get_items() checks it, so its refusal carries the `errors` map.
+							'sanitize_callback' => null,
 						),
 						'orderby'        => array(
-							'description' => __( 'Order by field for the plan query.', 'woocommerce-subscriptions-engine' ),
+							'description' => __( 'Order by field for the plan query.', 'woocommerce' ),
 							'type'        => 'string',
 							'required'    => false,
 							'enum'        => self::ORDERBY,
 							'default'     => 'id',
 						),
 						'order'          => array(
-							'description' => __( 'Order direction for the plan query.', 'woocommerce-subscriptions-engine' ),
+							'description' => __( 'Order direction for the plan query.', 'woocommerce' ),
 							'type'        => 'string',
 							'required'    => false,
 							'enum'        => array( 'asc', 'desc' ),
@@ -172,7 +186,7 @@ final class PlansController extends WP_REST_Controller {
 			array(
 				'args'   => array(
 					'id' => array(
-						'description' => __( 'Unique identifier for the plan.', 'woocommerce-subscriptions-engine' ),
+						'description' => __( 'Unique identifier for the plan.', 'woocommerce' ),
 						'type'        => 'integer',
 					),
 				),
@@ -202,24 +216,6 @@ final class PlansController extends WP_REST_Controller {
 	}
 
 	/**
-	 * Validate a status param: any registered plan status.
-	 *
-	 * @param mixed $value Param value.
-	 * @return true|WP_Error
-	 */
-	public function validate_status_param( $value ) {
-		if ( is_string( $value ) && PlanStatus::is_registered( $value ) ) {
-			return true;
-		}
-
-		return new WP_Error(
-			'rest_invalid_param',
-			__( 'status must be a registered plan status.', 'woocommerce-subscriptions-engine' ),
-			array( 'status' => 400 )
-		);
-	}
-
-	/**
 	 * Get a paginated plan list.
 	 *
 	 * @param WP_REST_Request $request Request.
@@ -229,6 +225,11 @@ final class PlansController extends WP_REST_Controller {
 		$extension_slugs = $this->get_multiple_extension_slugs( $request );
 		if ( $extension_slugs instanceof WP_Error ) {
 			return $extension_slugs;
+		}
+
+		$status_error = $this->get_status_filter_error( $request->get_param( 'status' ) );
+		if ( null !== $status_error ) {
+			return $status_error;
 		}
 
 		$page     = max( 1, Coercion::coerce_int( $request->get_param( 'page' ), 1 ) );
@@ -246,8 +247,12 @@ final class PlansController extends WP_REST_Controller {
 			}
 		}
 
-		$plans = $this->plan_repository->query( $args );
-		$total = $this->plan_repository->count( $args );
+		try {
+			$plans = $this->plan_repository->query( $args );
+			$total = $this->plan_repository->count( $args );
+		} catch ( RuntimeException $e ) {
+			return $this->read_failed_error( $e );
+		}
 
 		$response = new WP_REST_Response(
 			array_map(
@@ -279,7 +284,11 @@ final class PlansController extends WP_REST_Controller {
 			return $extension_slug;
 		}
 
-		$plan = Plans::get( Coercion::coerce_int( $request->get_param( 'id' ) ) );
+		try {
+			$plan = Plans::get( Coercion::coerce_int( $request->get_param( 'id' ) ) );
+		} catch ( RuntimeException $e ) {
+			return $this->read_failed_error( $e );
+		}
 		if ( null === $plan || $extension_slug !== $plan->get_extension_slug() ) {
 			return $this->not_found_error();
 		}
@@ -304,10 +313,8 @@ final class PlansController extends WP_REST_Controller {
 
 		try {
 			$plan = Plans::create( $args );
-		} catch ( PlanValidationException $e ) {
-			return $this->as_bad_request( $e->get_errors() );
-		} catch ( InvalidArgumentException $e ) {
-			return $this->invalid_error( $e->getMessage() );
+		} catch ( ValidationException $e ) {
+			return $this->get_validation_error( $e );
 		} catch ( RuntimeException $e ) {
 			return $this->write_failed_error( $e, 'woocommerce_subscriptions_engine_plan_create_failed' );
 		}
@@ -337,10 +344,8 @@ final class PlansController extends WP_REST_Controller {
 		try {
 			// A plan of another extension reads as missing: the facade scopes the update to the request's extension slug.
 			$plan = Plans::update( Coercion::coerce_int( $request->get_param( 'id' ) ), $args );
-		} catch ( PlanValidationException $e ) {
-			return $this->as_bad_request( $e->get_errors() );
-		} catch ( InvalidArgumentException $e ) {
-			return $this->invalid_error( $e->getMessage() );
+		} catch ( ValidationException $e ) {
+			return $this->get_validation_error( $e );
 		} catch ( RuntimeException $e ) {
 			return $this->write_failed_error( $e, 'woocommerce_subscriptions_engine_plan_update_failed' );
 		}
@@ -388,7 +393,7 @@ final class PlansController extends WP_REST_Controller {
 	public function get_collection_params(): array {
 		return array(
 			'page'     => array(
-				'description'       => __( 'Current page of the collection.', 'woocommerce-subscriptions-engine' ),
+				'description'       => __( 'Current page of the collection.', 'woocommerce' ),
 				'type'              => 'integer',
 				'default'           => 1,
 				'minimum'           => 1,
@@ -396,7 +401,7 @@ final class PlansController extends WP_REST_Controller {
 				'validate_callback' => 'rest_validate_request_arg',
 			),
 			'per_page' => array(
-				'description'       => __( 'Maximum number of items to be returned in result set.', 'woocommerce-subscriptions-engine' ),
+				'description'       => __( 'Maximum number of items to be returned in result set.', 'woocommerce' ),
 				'type'              => 'integer',
 				'default'           => self::DEFAULT_PER_PAGE,
 				'minimum'           => 1,
@@ -405,24 +410,24 @@ final class PlansController extends WP_REST_Controller {
 				'validate_callback' => 'rest_validate_request_arg',
 			),
 			'search'   => array(
-				'description'       => __( 'Search term.', 'woocommerce-subscriptions-engine' ),
+				'description'       => __( 'Search term.', 'woocommerce' ),
 				'type'              => 'string',
 				'sanitize_callback' => 'sanitize_text_field',
 			),
 			'status'   => array(
-				'description'       => __( 'Limit result set to plans with a registered plan status.', 'woocommerce-subscriptions-engine' ),
+				'description'       => __( 'Limit result set to plans with a registered plan status.', 'woocommerce' ),
 				'type'              => 'string',
-				'validate_callback' => array( $this, 'validate_status_param' ),
+				'sanitize_callback' => null,
 			),
 			'orderby'  => array(
-				'description'       => __( 'Sort collection by object attribute.', 'woocommerce-subscriptions-engine' ),
+				'description'       => __( 'Sort collection by object attribute.', 'woocommerce' ),
 				'type'              => 'string',
 				'default'           => 'id',
 				'enum'              => self::ORDERBY,
 				'sanitize_callback' => 'sanitize_key',
 			),
 			'order'    => array(
-				'description'       => __( 'Order sort attribute ascending or descending.', 'woocommerce-subscriptions-engine' ),
+				'description'       => __( 'Order sort attribute ascending or descending.', 'woocommerce' ),
 				'type'              => 'string',
 				'default'           => 'asc',
 				'enum'              => array( 'asc', 'desc' ),
@@ -448,52 +453,55 @@ final class PlansController extends WP_REST_Controller {
 			'type'       => 'object',
 			'properties' => array(
 				'id'               => array(
-					'description' => __( 'Unique identifier for the plan.', 'woocommerce-subscriptions-engine' ),
+					'description' => __( 'Unique identifier for the plan.', 'woocommerce' ),
 					'type'        => 'integer',
 					'context'     => array( 'view' ),
 					'readonly'    => true,
 				),
 				'extension_slug'   => array(
-					'description' => __( 'Owning extension slug.', 'woocommerce-subscriptions-engine' ),
+					'description' => __( 'Owning extension slug.', 'woocommerce' ),
 					'type'        => array( 'string', 'null' ),
 					'context'     => array( 'view', 'edit' ),
+					'arg_options' => self::UNCHECKED_ARG_OPTIONS,
 				),
 				'status'           => array(
-					'description' => __( 'Plan status (any registered plan status).', 'woocommerce-subscriptions-engine' ),
+					'description' => __( 'Plan status (any registered plan status).', 'woocommerce' ),
 					'type'        => 'string',
 					'context'     => array( 'view', 'edit' ),
-					'arg_options' => array(
-						'validate_callback' => array( $this, 'validate_status_param' ),
-					),
+					'arg_options' => self::UNCHECKED_ARG_OPTIONS,
 				),
 				'name'             => array(
-					'description' => __( 'Display name.', 'woocommerce-subscriptions-engine' ),
+					'description' => __( 'Display name.', 'woocommerce' ),
 					'type'        => 'string',
 					'context'     => array( 'view', 'edit' ),
+					'arg_options' => self::UNCHECKED_ARG_OPTIONS,
 				),
 				'billing_policy'   => array(
-					'description' => __( 'Billing payload of the owning extension.', 'woocommerce-subscriptions-engine' ),
+					'description' => __( 'Billing payload of the owning extension.', 'woocommerce' ),
 					'type'        => array( 'object', 'null' ),
 					'context'     => array( 'view', 'edit' ),
+					'arg_options' => self::UNCHECKED_ARG_OPTIONS,
 				),
 				'pricing_policy'   => array(
-					'description' => __( 'Pricing payload of the owning extension.', 'woocommerce-subscriptions-engine' ),
+					'description' => __( 'Pricing payload of the owning extension.', 'woocommerce' ),
 					'type'        => array( 'object', 'null' ),
 					'context'     => array( 'view', 'edit' ),
+					'arg_options' => self::UNCHECKED_ARG_OPTIONS,
 				),
 				'delivery_policy'  => array(
-					'description' => __( 'Delivery payload of the owning extension.', 'woocommerce-subscriptions-engine' ),
+					'description' => __( 'Delivery payload of the owning extension.', 'woocommerce' ),
 					'type'        => array( 'object', 'null' ),
 					'context'     => array( 'view', 'edit' ),
+					'arg_options' => self::UNCHECKED_ARG_OPTIONS,
 				),
 				'date_created_gmt' => array(
-					'description' => __( 'Creation time (GMT).', 'woocommerce-subscriptions-engine' ),
+					'description' => __( 'Creation time (GMT).', 'woocommerce' ),
 					'type'        => array( 'string', 'null' ),
 					'context'     => array( 'view' ),
 					'readonly'    => true,
 				),
 				'date_updated_gmt' => array(
-					'description' => __( 'Last update time (GMT).', 'woocommerce-subscriptions-engine' ),
+					'description' => __( 'Last update time (GMT).', 'woocommerce' ),
 					'type'        => array( 'string', 'null' ),
 					'context'     => array( 'view' ),
 					'readonly'    => true,
@@ -520,7 +528,7 @@ final class PlansController extends WP_REST_Controller {
 
 	/**
 	 * Collect the present writable params as facade args, passed through as given
-	 * (the name is sanitized); the facade validates them.
+	 * (a string name is sanitized); the facade validates them.
 	 *
 	 * @param WP_REST_Request $request Request.
 	 * @return array<string, mixed>
@@ -529,7 +537,8 @@ final class PlansController extends WP_REST_Controller {
 		$args = array();
 		foreach ( self::WRITE_FIELDS as $field ) {
 			if ( $request->has_param( $field ) ) {
-				$args[ $field ] = 'name' === $field ? $this->get_string_param( $request, 'name' ) : $request->get_param( $field );
+				$value          = $request->get_param( $field );
+				$args[ $field ] = 'name' === $field && is_string( $value ) ? sanitize_text_field( $value ) : $value;
 			}
 		}
 
@@ -537,17 +546,35 @@ final class PlansController extends WP_REST_Controller {
 	}
 
 	/**
-	 * Present a stored policy as a JSON object: an empty payload serializes as `{}`.
+	 * Present a map (a stored policy, error params) as a JSON object: an empty one serializes as `{}`.
 	 *
-	 * @param array<string, mixed>|null $policy Policy payload.
-	 * @return array<string, mixed>|object|null
+	 * @param array<array-key, mixed>|null $map Map.
+	 * @return array<array-key, mixed>|object|null
 	 */
-	private static function as_json_object( ?array $policy ) {
-		if ( array() === $policy ) {
+	private static function as_json_object( ?array $map ) {
+		if ( array() === $map ) {
 			return (object) array();
 		}
 
-		return $policy;
+		return $map;
+	}
+
+	/**
+	 * Error for a failed plan read: logged, then a generic 500 so database details stay out of the response.
+	 *
+	 * @param RuntimeException $e Failure.
+	 */
+	private function read_failed_error( RuntimeException $e ): WP_Error {
+		wc_get_logger()->error(
+			sprintf( 'PlansController: the plan read failed: %s', $e->getMessage() ),
+			array( 'source' => self::LOG_SOURCE )
+		);
+
+		return new WP_Error(
+			'woocommerce_subscriptions_engine_plan_read_failed',
+			__( 'The plan could not be read.', 'woocommerce' ),
+			array( 'status' => 500 )
+		);
 	}
 
 	/**
@@ -563,7 +590,7 @@ final class PlansController extends WP_REST_Controller {
 		if ( $e->getPrevious() instanceof \Throwable ) {
 			return new WP_Error(
 				'woocommerce_subscriptions_engine_plan_validation_failed',
-				__( 'The plan could not be validated.', 'woocommerce-subscriptions-engine' ),
+				__( 'The plan could not be validated.', 'woocommerce' ),
 				array( 'status' => 500 )
 			);
 		}
@@ -575,9 +602,178 @@ final class PlansController extends WP_REST_Controller {
 
 		return new WP_Error(
 			$code,
-			__( 'The plan could not be saved.', 'woocommerce-subscriptions-engine' ),
+			__( 'The plan could not be saved.', 'woocommerce' ),
 			array( 'status' => 500 )
 		);
+	}
+
+	/**
+	 * Report validation errors as WordPress reports invalid request params: errors with a
+	 * `field` become one `rest_invalid_param` error (see {@see self::get_invalid_param_error()});
+	 * errors without one are added to it. With no `field` on any error, the errors return
+	 * as a plain 400.
+	 *
+	 * @param ValidationException $e The facade's refusal.
+	 */
+	private function get_validation_error( ValidationException $e ): WP_Error {
+		$paired = $this->get_paired_errors( $e );
+		if ( array() === $paired['fielded'] ) {
+			return $this->as_bad_request( $paired['fieldless'] );
+		}
+
+		$error = $this->get_invalid_param_error( $paired['fielded'] );
+		$this->merge_fieldless_errors( $error, $paired['fieldless'] );
+
+		return $error;
+	}
+
+	/**
+	 * Pair each error message with its own data, in `WP_Error` order. The engine's errors
+	 * always pair. An extension's error pairs only when every extension message of its code
+	 * carries data; otherwise that code's extension messages are fieldless, so a field never
+	 * lands on the wrong message.
+	 *
+	 * @param ValidationException $e The facade's refusal.
+	 * @return array{fielded: list<array{code: string, message: string, field: string, data: array<mixed>}>, fieldless: WP_Error}
+	 */
+	private function get_paired_errors( ValidationException $e ): array {
+		$errors    = $e->get_errors();
+		$fielded   = array();
+		$fieldless = new WP_Error();
+
+		// The chained Core refusal holds the engine's errors, which come first in their code and always carry data.
+		$engine_counts = array();
+		$refusal       = $e->getPrevious();
+		if ( $refusal instanceof InvalidInputException ) {
+			foreach ( $refusal->get_errors() as $error ) {
+				$engine_counts[ $error->get_error_code() ] = ( $engine_counts[ $error->get_error_code() ] ?? 0 ) + 1;
+			}
+		}
+
+		foreach ( $errors->get_error_codes() as $code ) {
+			$code     = (string) $code;
+			$messages = array_values( $errors->get_error_messages( $code ) );
+			$all_data = array_values( $errors->get_all_error_data( $code ) );
+			// `WP_Error` skips empty data, so when the counts differ the extension's data cannot be placed.
+			$pairs = count( $messages ) === count( $all_data );
+
+			foreach ( $messages as $index => $message ) {
+				$data = ( $pairs || $index < ( $engine_counts[ $code ] ?? 0 ) ) ? $all_data[ $index ] : null;
+				if ( is_array( $data ) && isset( $data['field'] ) && is_string( $data['field'] ) && '' !== $data['field'] ) {
+					$fielded[] = array(
+						'code'    => $code,
+						'message' => $message,
+						'field'   => $data['field'],
+						'data'    => $data,
+					);
+					continue;
+				}
+
+				$fieldless->add( $code, $message, $data );
+			}
+		}
+
+		return array(
+			'fielded'   => $fielded,
+			'fieldless' => $fieldless,
+		);
+	}
+
+	/**
+	 * The `rest_invalid_param` error for fielded errors. Keyed by top-level arg: `params`
+	 * holds the arg's sentences naming their fields, and `details` the arg's first error
+	 * (code, that sentence and its own data). `errors` maps each full dot path to its
+	 * errors' code, field-free message and params.
+	 *
+	 * @param list<array{code: string, message: string, field: string, data: array<mixed>}> $fielded Paired, fielded errors.
+	 */
+	private function get_invalid_param_error( array $fielded ): WP_Error {
+		$params       = array();
+		$details      = array();
+		$field_errors = array();
+		foreach ( $fielded as $error ) {
+			$arg     = $this->get_top_level_arg( $error['field'] );
+			$message = $this->get_field_message( $error['field'], $error['message'] );
+
+			$params[ $arg ][] = $message;
+			if ( ! isset( $details[ $arg ] ) ) {
+				$details[ $arg ] = array(
+					'code'    => $error['code'],
+					'message' => $message,
+					'data'    => $error['data'],
+				);
+				if ( isset( $error['data']['params'] ) && is_array( $error['data']['params'] ) ) {
+					$details[ $arg ]['data']['params'] = self::as_json_object( $error['data']['params'] );
+				}
+			}
+			$field_errors[ $error['field'] ][] = array(
+				'code'    => $error['code'],
+				'message' => $error['message'],
+				'params'  => self::as_json_object( isset( $error['data']['params'] ) && is_array( $error['data']['params'] ) ? $error['data']['params'] : array() ),
+			);
+		}
+
+		return new WP_Error(
+			'rest_invalid_param',
+			/* translators: %s: List of invalid parameters. */
+			sprintf( __( 'Invalid parameter(s): %s' ), implode( ', ', array_keys( $params ) ) ), // phpcs:ignore WordPress.WP.I18n.MissingArgDomain -- WordPress core's own message for invalid request params, in its default domain.
+			array(
+				'status'  => 400,
+				'params'  => array_map(
+					static function ( array $messages ): string {
+						return implode( ' ', $messages );
+					},
+					$params
+				),
+				'details' => $details,
+				'errors'  => $field_errors,
+			)
+		);
+	}
+
+	/**
+	 * Add fieldless errors to the response error, each with a 400 status unless it has
+	 * its own. A `rest_invalid_param` one is added without its data, so it can never
+	 * replace the response's data.
+	 *
+	 * @param WP_Error $error     The `rest_invalid_param` response error.
+	 * @param WP_Error $fieldless Errors without a field.
+	 */
+	private function merge_fieldless_errors( WP_Error $error, WP_Error $fieldless ): void {
+		$fieldless = $this->as_bad_request( $fieldless );
+		foreach ( $fieldless->get_error_codes() as $code ) {
+			foreach ( $fieldless->get_error_messages( $code ) as $message ) {
+				$error->add( $code, $message );
+			}
+			if ( 'rest_invalid_param' === $code ) {
+				continue;
+			}
+			foreach ( $fieldless->get_all_error_data( $code ) as $data ) {
+				$error->add_data( $data, $code );
+			}
+		}
+	}
+
+	/**
+	 * The top-level request arg of a dot path: the path up to its first dot.
+	 *
+	 * @param string $field Field, in dot notation.
+	 */
+	private function get_top_level_arg( string $field ): string {
+		$dot = strpos( $field, '.' );
+
+		return false === $dot ? $field : substr( $field, 0, $dot );
+	}
+
+	/**
+	 * A validation message that names its field, for REST `params` and `details`.
+	 *
+	 * @param string $field   Field, in dot notation.
+	 * @param string $message Translated, field-free message.
+	 */
+	private function get_field_message( string $field, string $message ): string {
+		/* translators: 1: field name, such as billing_policy.interval, 2: validation message. */
+		return sprintf( __( '%1$s: %2$s', 'woocommerce' ), $field, $message );
 	}
 
 	/**
@@ -597,6 +793,30 @@ final class PlansController extends WP_REST_Controller {
 	}
 
 	/**
+	 * The list filter's `status` error, in the validation error shape: null when the
+	 * filter is absent or a registered plan status.
+	 *
+	 * @param mixed $value Param value.
+	 */
+	private function get_status_filter_error( $value ): ?WP_Error {
+		if ( null === $value ) {
+			return null;
+		}
+
+		if ( ! is_string( $value ) ) {
+			$error = new InvalidInputException( ValidationErrorCode::INVALID_TYPE, 'status', 'status must be a string.', array( 'type' => 'string' ) );
+		} elseif ( ! PlanStatus::is_registered( $value ) ) {
+			$error = new InvalidInputException( ValidationErrorCode::NOT_REGISTERED, 'status', 'status must be a registered plan status.', array( 'value' => $value ) );
+		} else {
+			return null;
+		}
+
+		$exception = ValidationException::from_core( $error );
+
+		return $this->get_validation_error( $exception );
+	}
+
+	/**
 	 * Get multiple, valid extension slugs from an incoming request.
 	 *
 	 * @param WP_REST_Request $request Request.
@@ -605,11 +825,11 @@ final class PlansController extends WP_REST_Controller {
 	private function get_multiple_extension_slugs( WP_REST_Request $request ) {
 		$raw = $request->get_param( 'extension_slug' );
 		if ( null === $raw ) {
-			return $this->invalid_error( __( 'extension_slug is required.', 'woocommerce-subscriptions-engine' ) );
+			return $this->get_extension_slug_error( ValidationErrorCode::REQUIRED, 'extension_slug is required.' );
 		}
-		$raw_string = trim( Coercion::coerce_string( $raw ) );
+		$raw_string = Coercion::coerce_string( $raw );
 		if ( '' === $raw_string ) {
-			return $this->invalid_error( __( 'extension_slug is required.', 'woocommerce-subscriptions-engine' ) );
+			return $this->get_extension_slug_error( ValidationErrorCode::REQUIRED, 'extension_slug is required.' );
 		}
 
 		if ( 'any' === $raw_string ) {
@@ -617,10 +837,16 @@ final class PlansController extends WP_REST_Controller {
 		}
 
 		$slugs = array();
-		foreach ( explode( ',', $raw_string ) as $possible_slug ) {
-			$slug = trim( $possible_slug );
-			if ( '' === $slug || 'any' === $slug || ! $this->is_valid_extension_slug( $slug ) ) {
-				return $this->invalid_error( __( 'extension_slug must be "any" or a comma-separated list of extension slugs.', 'woocommerce-subscriptions-engine' ) );
+		// Whitespace next to a comma is list formatting (`a, b`) and is dropped; any other
+		// whitespace stays part of the slug and is refused, as at the facades.
+		foreach ( (array) preg_split( '/\s*,\s*/', $raw_string ) as $slug ) {
+			$slug = (string) $slug;
+			if ( '' === $slug || 'any' === $slug ) {
+				return $this->get_extension_slug_error( ValidationErrorCode::INVALID_VALUE, 'extension_slug must be "any" or a comma-separated list of extension slugs.' );
+			}
+			$slug_error = $this->get_extension_slug_pattern_error( $slug );
+			if ( null !== $slug_error ) {
+				return $slug_error;
 			}
 
 			$slugs[ $slug ] = $slug;
@@ -638,38 +864,48 @@ final class PlansController extends WP_REST_Controller {
 	private function get_single_extension_slug( WP_REST_Request $request ) {
 		$raw = $request->get_param( 'extension_slug' );
 		if ( null === $raw ) {
-			return $this->invalid_error( __( 'extension_slug is required.', 'woocommerce-subscriptions-engine' ) );
+			return $this->get_extension_slug_error( ValidationErrorCode::REQUIRED, 'extension_slug is required.' );
 		}
-		$raw_string = trim( Coercion::coerce_string( $raw ) );
-		if ( '' === $raw_string ) {
-			return $this->invalid_error( __( 'extension_slug is required.', 'woocommerce-subscriptions-engine' ) );
+		if ( ! is_string( $raw ) ) {
+			return $this->get_extension_slug_error( ValidationErrorCode::INVALID_TYPE, 'extension_slug must be a string.', array( 'type' => 'string' ) );
 		}
-
-		if ( 'any' === $raw_string || false !== strpos( $raw_string, ',' ) || ! $this->is_valid_extension_slug( $raw_string ) ) {
-			return $this->invalid_error( __( 'extension_slug must be a concrete extension slug.', 'woocommerce-subscriptions-engine' ) );
+		if ( '' === $raw ) {
+			return $this->get_extension_slug_error( ValidationErrorCode::REQUIRED, 'extension_slug is required.' );
 		}
 
-		return $raw_string;
+		if ( 'any' === $raw || false !== strpos( $raw, ',' ) ) {
+			return $this->get_extension_slug_error( ValidationErrorCode::INVALID_VALUE, 'extension_slug must be a concrete extension slug.' );
+		}
+
+		return $this->get_extension_slug_pattern_error( $raw ) ?? $raw;
 	}
 
 	/**
-	 * Whether a value is a valid extension slug.
+	 * The `extension_slug` param error, in the validation error shape.
+	 *
+	 * @param string               $code    Error code.
+	 * @param string               $message English developer message.
+	 * @param array<string, mixed> $params  Error params.
+	 */
+	private function get_extension_slug_error( string $code, string $message, array $params = array() ): WP_Error {
+		$exception = ValidationException::from_core( new InvalidInputException( $code, 'extension_slug', $message, $params ) );
+
+		return $this->get_validation_error( $exception );
+	}
+
+	/**
+	 * The validation error for a slug that is not a valid extension slug, or null for a valid one.
 	 *
 	 * @param string $slug Possible extension slug.
 	 */
-	private function is_valid_extension_slug( string $slug ): bool {
-		return '' !== $slug && sanitize_key( $slug ) === $slug;
-	}
+	private function get_extension_slug_pattern_error( string $slug ): ?WP_Error {
+		try {
+			ArgumentValidator::validate_extension_slug( 'extension_slug', $slug );
+		} catch ( InvalidInputException $e ) {
+			return $this->get_validation_error( ValidationException::from_core( $e ) );
+		}
 
-	/**
-	 * A sanitized string param.
-	 *
-	 * @param WP_REST_Request $request  Request.
-	 * @param string          $key      Param key.
-	 * @param string          $fallback Fallback.
-	 */
-	private function get_string_param( WP_REST_Request $request, string $key, string $fallback = '' ): string {
-		return sanitize_text_field( Coercion::coerce_string( $request->get_param( $key ), $fallback ) );
+		return null;
 	}
 
 	/**
@@ -678,21 +914,8 @@ final class PlansController extends WP_REST_Controller {
 	private function not_found_error(): WP_Error {
 		return new WP_Error(
 			'woocommerce_subscriptions_engine_plan_not_found',
-			__( 'Plan not found.', 'woocommerce-subscriptions-engine' ),
+			__( 'Plan not found.', 'woocommerce' ),
 			array( 'status' => 404 )
-		);
-	}
-
-	/**
-	 * Invalid request error.
-	 *
-	 * @param string $message Message.
-	 */
-	private function invalid_error( string $message ): WP_Error {
-		return new WP_Error(
-			'woocommerce_subscriptions_engine_invalid_plan',
-			$message,
-			array( 'status' => 400 )
 		);
 	}
 }

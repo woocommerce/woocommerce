@@ -8,13 +8,9 @@ From the repository root, run `pnpm install`, `composer install --working-dir=to
 
 ```bash
 pnpm --filter=@woocommerce/theme-purple validate
-pnpm --filter=@woocommerce/theme-purple lint:php
-pnpm --filter=@woocommerce/theme-purple lint
 pnpm --filter=@woocommerce/theme-purple changelog add
 pnpm --filter=@woocommerce/theme-purple changelog validate
 ```
-
-The package delegates validation and PHP linting to shared tools. Its Composer dependencies and changelog configuration belong to Purple. See the [theme development guide](../README.md) for its local environment and import provenance.
 
 ### Playground environment
 
@@ -24,19 +20,48 @@ The shared theme CLI starts WordPress with the experimental Playground runtime b
 pnpm --filter=@woocommerce/theme-cli wp-env start purple
 ```
 
-The theme shortcut `pnpm --filter=@woocommerce/theme-purple env:start` delegates to the same command. This uses Purple's `.wp-env.json`, mounts Purple, and installs WooCommerce without Docker. Open <http://localhost:8890/wp-admin/> and activate Purple under Appearance > Themes. Use `admin` / `password` if prompted to sign in. Stop it with `pnpm --filter=@woocommerce/theme-purple env:stop`.
+## Releases
 
-Playground uses SQLite and does not support `wp-env run`; use wp-admin for setup. To use Docker explicitly, run `pnpm --filter=@woocommerce/theme-cli wp-env start purple --runtime=docker`. Switching between Docker and Playground prompts to destroy the previous environment. Set `WP_ENV_HOME` to a separate directory when starting and stopping Playground if you want to preserve an existing Docker environment.
+### Update versions and changelog
 
-## Prepare a release
+Create a pull request including these changes (see [#71001](https://github.com/woocommerce/woocommerce/pull/71001) and [#71051](https://github.com/woocommerce/woocommerce/pull/71051) for an example):
 
-1. Choose Purple's next version from its own changes, independently of WooCommerce Core. Keep `package.json` version, the `style.css` Version header, and the `readme.txt` Stable tag aligned.
-2. Compile only Purple's `changelog/` fragments into `CHANGELOG.md`. For example, when preparing version 1.0.4, run:
+* Move changelog entries to `readme.txt` (keep in mind this will make the changelog CI job fail, you can ignore it).
+* Update WC and WP compatibility versions, we follow a L-1 compatibility policy.
+* Update Purple versions to the version you are releasing.
 
-    ```bash
-    pnpm --filter=@woocommerce/theme-purple changelog write --use-version=1.0.4
-    ```
+### Build the ZIP
 
-3. Review and commit the generated history and version updates, preserving the imported release history in `readme.txt`. Run the development checks above.
+After those changes are merged into `trunk`, check out `trunk`, pull, and make sure you don't have staged or uncommitted changes. Then, from the repository root, run:
 
-Packaging, release tags, and publishing automation are deferred in this layer. Development manifests, changelog fragments, and this guide are excluded from installable theme archives.
+```bash
+pnpm --filter=@woocommerce/theme-purple validate
+pnpm --filter=@woocommerce/theme-purple build
+```
+
+A ZIP will be generated in `themes/purple/artifacts/purple.zip`.
+
+Install that ZIP on a test site with the [Theme Check](https://wordpress.org/plugins/theme-check/) plugin active, go to Appearance > Theme Check and verify all checks pass. Install WooCommerce and smoke test a few screens.
+
+### Tag and push
+
+Create a tag for the Purple release and push it:
+
+```bash
+git tag -a purple-x.y.z -m "purple-x.y.z"
+git push origin purple-x.y.z
+```
+
+### GitHub release
+
+Create a [GitHub release](https://github.com/woocommerce/woocommerce/releases) for the tag, leaving "Set as the latest release" unchecked, and upload `purple.zip` to it.
+
+### WordPress.org release
+
+Upload the same ZIP to [WordPress.org](https://wordpress.org/themes/upload/).
+
+After a few minutes, verify the new version is available in the [Purple page in WordPress.org](https://wordpress.org/themes/purple/).
+
+### Communication
+
+Publish a new post with the changelog and some highlights to the [WooCommerce Product Updates](https://woocommerce.com/product-updates/) page.

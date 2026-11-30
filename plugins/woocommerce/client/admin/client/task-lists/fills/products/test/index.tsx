@@ -1,6 +1,7 @@
 /**
  * External dependencies
  */
+import { mockBrowserLocation } from '@woocommerce/internal-js-tests';
 import { render, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { recordEvent } from '@woocommerce/tracks';
@@ -17,17 +18,9 @@ import {
 	productTypes,
 } from '../constants';
 import { getAdminSetting } from '~/utils/admin-settings';
+import { useCreateProductByType } from '../use-create-product-by-type';
 
-// Mock window.location
-const mockLocation = {
-	href: '',
-	assign: jest.fn(),
-};
-
-Object.defineProperty( window, 'location', {
-	value: mockLocation,
-	writable: true,
-} );
+const setHref = mockBrowserLocation( 'href' );
 
 jest.mock( '@wordpress/data', () => ( {
 	...jest.requireActual( '@wordpress/data' ),
@@ -47,9 +40,7 @@ jest.mock( '~/utils/admin-settings', () => ( {
 } ) );
 
 jest.mock( '../use-create-product-by-type', () => ( {
-	useCreateProductByType: jest
-		.fn()
-		.mockReturnValue( { createProductByType: jest.fn() } ),
+	useCreateProductByType: jest.fn(),
 } ) );
 
 global.fetch = jest.fn().mockImplementation( () =>
@@ -67,11 +58,12 @@ const confirmModalText =
 describe( 'Products', () => {
 	beforeEach( () => {
 		jest.clearAllMocks();
+		( useCreateProductByType as jest.Mock ).mockReturnValue( {
+			createProductByType: jest.fn(),
+			requestingType: null,
+		} );
 		// @ts-expect-error -- outdated type definition
 		removeAllFilters( SETUP_TASKLIST_PRODUCTS_AFTER_FILTER );
-
-		// Reset location.href
-		mockLocation.href = '';
 	} );
 
 	it( 'should render default products types when onboardingData.profile.productType is null', () => {
@@ -313,17 +305,41 @@ describe( 'Products', () => {
 	} );
 
 	it( 'should navigate to the marketplace when clicking the WooCommerce Marketplace link', async () => {
-		mockLocation.href = 'test';
-		Object.defineProperty( global.window, 'location', {
-			value: mockLocation,
-		} );
-
 		const { getByText } = render( <Products /> );
 
 		await userEvent.click( getByText( 'the WooCommerce Marketplace' ) );
-		expect( mockLocation.href ).toContain(
-			'admin.php?page=wc-admin&tab=extensions&path=/extensions&category=merchandising'
+		expect( setHref ).toHaveBeenCalledWith(
+			expect.stringContaining(
+				'admin.php?page=wc-admin&tab=extensions&path=/extensions&category=merchandising'
+			)
 		);
+	} );
+
+	it( 'should show one spinner on the requested product type and ignore clicks on the others', async () => {
+		( getAdminSetting as jest.Mock ).mockImplementation( () => ( {
+			profile: { product_types: null },
+		} ) );
+		const createProductByType = jest.fn();
+		( useCreateProductByType as jest.Mock ).mockReturnValue( {
+			createProductByType,
+			requestingType: 'physical',
+		} );
+		const { container, getByRole } = render( <Products /> );
+
+		expect(
+			container.querySelectorAll( '.components-spinner' )
+		).toHaveLength( 1 );
+		expect(
+			getByRole( 'menuitem', { name: /Physical product/ } ).querySelector(
+				'.components-spinner'
+			)
+		).toBeInTheDocument();
+
+		await userEvent.click(
+			getByRole( 'menuitem', { name: /Variable product/ } )
+		);
+		expect( createProductByType ).not.toHaveBeenCalled();
+		expect( recordEvent ).not.toHaveBeenCalled();
 	} );
 
 	describe( 'Printful banner visibility', () => {

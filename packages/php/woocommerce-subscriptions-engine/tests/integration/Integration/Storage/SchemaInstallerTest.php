@@ -34,6 +34,7 @@ class SchemaInstallerTest extends EngineIntegrationTestCase {
 			array( SchemaInstaller::TABLE_CONTRACT_META ),
 			array( SchemaInstaller::TABLE_CYCLES ),
 			array( SchemaInstaller::TABLE_SNAPSHOTS ),
+			array( SchemaInstaller::TABLE_CONTRACT_HISTORY ),
 		);
 	}
 
@@ -291,10 +292,10 @@ class SchemaInstallerTest extends EngineIntegrationTestCase {
 	}
 
 	/**
-	 * @testdox The schema version is 2.7.0 (due dispatch).
+	 * @testdox The schema version is 2.11.0 (contract address email index).
 	 */
-	public function test_schema_version_is_2_7_0(): void {
-		$this->assertSame( '2.7.0', SchemaInstaller::get_version() );
+	public function test_schema_version_is_2_11_0(): void {
+		$this->assertSame( '2.11.0', SchemaInstaller::get_version() );
 	}
 
 	/**
@@ -314,19 +315,100 @@ class SchemaInstallerTest extends EngineIntegrationTestCase {
 	}
 
 	/**
-	 * @testdox Contracts carry a nullable claimed_until column for the due-dispatch claim.
+	 * @testdox Contracts carry nullable lock and creation-key columns and no claimed_until.
 	 */
-	public function test_contracts_claimed_until_is_nullable(): void {
+	public function test_contracts_lock_and_creation_key_columns_are_nullable(): void {
+		global $wpdb;
+
+		$table    = SchemaInstaller::get_table_name( SchemaInstaller::TABLE_CONTRACTS );
+		$expected = array(
+			'lock_token'       => 'char(32)',
+			'locked_until_gmt' => 'datetime',
+			'lock_operation'   => 'varchar(64)',
+			'creation_key'     => 'varchar(100)',
+		);
+
+		foreach ( $expected as $column => $type ) {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			$row = $wpdb->get_row( $wpdb->prepare( "SHOW COLUMNS FROM {$table} LIKE %s", $column ), ARRAY_A );
+
+			$this->assertIsArray( $row, "Expected a contracts.{$column} column." );
+			$this->assertSame( 'YES', $row['Null'] ?? null, "Expected contracts.{$column} to be NULLable." );
+			$this->assertSame( $type, $row['Type'] ?? null );
+		}
+
+		$this->assertFalse( $this->has_column( $table, 'claimed_until' ) );
+	}
+
+	/**
+	 * @testdox Contracts carry a write_seq counter that starts at 0.
+	 */
+	public function test_contracts_write_seq_column(): void {
 		global $wpdb;
 
 		$table = SchemaInstaller::get_table_name( SchemaInstaller::TABLE_CONTRACTS );
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-		$row = $wpdb->get_row( $wpdb->prepare( "SHOW COLUMNS FROM {$table} LIKE %s", 'claimed_until' ), ARRAY_A );
+		$row = $wpdb->get_row( $wpdb->prepare( "SHOW COLUMNS FROM {$table} LIKE %s", 'write_seq' ), ARRAY_A );
 
-		$this->assertIsArray( $row, 'Expected a contracts.claimed_until column.' );
-		$this->assertSame( 'YES', $row['Null'] ?? null, 'Expected contracts.claimed_until to be NULLable.' );
-		$this->assertSame( 'datetime', $row['Type'] ?? null );
+		$this->assertIsArray( $row, 'Expected a contracts.write_seq column.' );
+		$this->assertSame( 'NO', $row['Null'] ?? null );
+		$this->assertSame( '0', $row['Default'] ?? null );
+		$type = $row['Type'] ?? null;
+		$this->assertIsString( $type );
+		$this->assertMatchesRegularExpression( '/^bigint(\(\d+\))? unsigned$/', $type );
+	}
+
+	/**
+	 * @testdox The creation index makes (extension_slug, creation_key) unique.
+	 */
+	public function test_contracts_creation_index_is_unique(): void {
+		$table = SchemaInstaller::get_table_name( SchemaInstaller::TABLE_CONTRACTS );
+
+		$this->assertSame( array( 'extension_slug', 'creation_key' ), $this->index_columns( $table, 'creation' ) );
+		$this->assertTrue( $this->index_is_unique( $table, 'creation' ) );
+	}
+
+	/**
+	 * @testdox The creation key column compares binary, in the table charset.
+	 */
+	public function test_contracts_creation_key_is_binary_collated(): void {
+		global $wpdb;
+
+		$table = SchemaInstaller::get_table_name( SchemaInstaller::TABLE_CONTRACTS );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$row = $wpdb->get_row( $wpdb->prepare( "SHOW FULL COLUMNS FROM {$table} LIKE %s", 'creation_key' ), ARRAY_A );
+
+		$this->assertIsArray( $row );
+		$this->assertSame( $wpdb->charset . '_bin', $row['Collation'] ?? null );
+	}
+
+	/**
+	 * @testdox The owner column of the $logical table compares binary, in the table charset.
+	 * @dataProvider provide_owner_tables
+	 *
+	 * @param string $logical Logical table identifier.
+	 */
+	public function test_owner_column_is_binary_collated( string $logical ): void {
+		global $wpdb;
+
+		$table = SchemaInstaller::get_table_name( $logical );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$row = $wpdb->get_row( $wpdb->prepare( "SHOW FULL COLUMNS FROM {$table} LIKE %s", 'extension_slug' ), ARRAY_A );
+
+		$this->assertIsArray( $row );
+		$this->assertSame( $wpdb->charset . '_bin', $row['Collation'] ?? null );
+	}
+
+	/**
+	 * @return array<string, array{0: string}>
+	 */
+	public function provide_owner_tables(): array {
+		return array(
+			'plans'     => array( SchemaInstaller::TABLE_PLANS ),
+			'contracts' => array( SchemaInstaller::TABLE_CONTRACTS ),
+			'cycles'    => array( SchemaInstaller::TABLE_CYCLES ),
+		);
 	}
 
 	/**
@@ -382,24 +464,25 @@ class SchemaInstallerTest extends EngineIntegrationTestCase {
 			'items_snapshot_id',
 			'order_id',
 			'extension_slug',
-			'claimed_until',
 			'retry_at',
 		);
 
 		foreach ( $columns as $column ) {
 			$this->assertTrue( $this->has_column( $table, $column ), "Expected cycles.{$column} column." );
 		}
+
+		$this->assertFalse( $this->has_column( $table, 'claimed_until' ), 'Cycles carry no claim column.' );
 	}
 
 	/**
-	 * @testdox The cycle dispatcher columns (claimed_until claim, reserved retry_at) are nullable.
+	 * @testdox The reserved cycle retry_at column is nullable.
 	 */
 	public function test_cycles_table_dispatcher_columns_are_nullable(): void {
 		global $wpdb;
 
 		$table = SchemaInstaller::get_table_name( SchemaInstaller::TABLE_CYCLES );
 
-		foreach ( array( 'claimed_until', 'retry_at' ) as $column ) {
+		foreach ( array( 'retry_at' ) as $column ) {
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 			$row = $wpdb->get_row( $wpdb->prepare( "SHOW COLUMNS FROM {$table} LIKE %s", $column ), ARRAY_A );
 
@@ -598,6 +681,70 @@ class SchemaInstallerTest extends EngineIntegrationTestCase {
 			array( 'parent_id' ),
 			$this->index_columns( $table, 'parent' )
 		);
+	}
+
+	/**
+	 * @testdox The contract history table has its columns, with a nullable cycle, key and payload.
+	 */
+	public function test_contract_history_table_columns(): void {
+		global $wpdb;
+
+		$table    = SchemaInstaller::get_table_name( SchemaInstaller::TABLE_CONTRACT_HISTORY );
+		$expected = array(
+			'id'               => 'NO',
+			'contract_id'      => 'NO',
+			'cycle_id'         => 'YES',
+			'type'             => 'NO',
+			'creation_key'     => 'YES',
+			'payload'          => 'YES',
+			'date_created_gmt' => 'NO',
+		);
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$rows    = $wpdb->get_results( "SHOW FULL COLUMNS FROM {$table}", ARRAY_A );
+		$actual  = array();
+		$collate = array();
+		foreach ( is_array( $rows ) ? $rows : array() as $row ) {
+			if ( is_array( $row ) ) {
+				$field             = Coercion::coerce_string( $row['Field'] ?? null );
+				$actual[ $field ]  = Coercion::coerce_string( $row['Null'] ?? null );
+				$collate[ $field ] = $row['Collation'] ?? null;
+			}
+		}
+
+		$this->assertSame( $expected, $actual );
+		$this->assertSame( $wpdb->charset . '_bin', $collate['creation_key'], 'The creation key compares binary.' );
+	}
+
+	/**
+	 * @testdox The contract history table keys reads by contract and makes the creation key unique per contract.
+	 */
+	public function test_contract_history_table_indexes(): void {
+		$table = SchemaInstaller::get_table_name( SchemaInstaller::TABLE_CONTRACT_HISTORY );
+
+		$this->assertEqualsCanonicalizing( array( 'PRIMARY', 'contract', 'creation' ), $this->index_names( $table ) );
+		$this->assertSame( array( 'contract_id' ), $this->index_columns( $table, 'contract' ) );
+		$this->assertFalse( $this->index_is_unique( $table, 'contract' ) );
+		$this->assertSame( array( 'contract_id', 'creation_key' ), $this->index_columns( $table, 'creation' ) );
+		$this->assertTrue( $this->index_is_unique( $table, 'creation' ) );
+	}
+
+	/**
+	 * @testdox The contract addresses table keys the address email read on a 191-character email prefix.
+	 */
+	public function test_contract_addresses_email_index(): void {
+		global $wpdb;
+
+		$table = SchemaInstaller::get_table_name( SchemaInstaller::TABLE_CONTRACT_ADDRESSES );
+
+		$this->assertEqualsCanonicalizing( array( 'PRIMARY', 'email' ), $this->index_names( $table ) );
+		$this->assertSame( array( 'email' ), $this->index_columns( $table, 'email' ) );
+		$this->assertFalse( $this->index_is_unique( $table, 'email' ) );
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$row = $wpdb->get_row( "SHOW INDEX FROM {$table} WHERE Key_name = 'email'", ARRAY_A );
+		$this->assertIsArray( $row );
+		$this->assertSame( 191, Coercion::coerce_int( $row['Sub_part'] ?? null ), 'The index covers a 191-character prefix.' );
 	}
 
 	/**
