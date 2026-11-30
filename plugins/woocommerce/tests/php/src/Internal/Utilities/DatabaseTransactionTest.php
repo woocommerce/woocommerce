@@ -299,12 +299,13 @@ class DatabaseTransactionTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox run() should return a WP_Error, and drop its after-commit callbacks, when its COMMIT fails, from a Galera certification conflict or a lost connection.
+	 * @testdox run() should return a WP_Error, and drop its after-commit callbacks, when its COMMIT fails, from a Galera certification conflict, a lost connection, or a reconnect that sends the COMMIT on a new connection.
 	 *
 	 * @testWith ["Deadlock found when trying to get lock; try restarting transaction"]
 	 *           ["Lost connection to MySQL server during query"]
+	 *           [""]
 	 *
-	 * @param string $error Error of the COMMIT.
+	 * @param string $error Error of the COMMIT. Empty for a reconnect, which reports no error.
 	 */
 	public function test_run_fails_when_the_commit_fails( string $error ): void {
 		global $wpdb;
@@ -317,6 +318,13 @@ class DatabaseTransactionTest extends WC_Unit_Test_Case {
 			 * @var string
 			 */
 			public $last_error = '';
+
+			/**
+			 * Connection handle. A reconnect replaces it.
+			 *
+			 * @var object
+			 */
+			public $dbh;
 
 			/**
 			 * Error that COMMIT reports.
@@ -332,6 +340,7 @@ class DatabaseTransactionTest extends WC_Unit_Test_Case {
 			 */
 			public function __construct( string $commit_error ) {
 				$this->commit_error = $commit_error;
+				$this->dbh          = new \stdClass();
 			}
 
 			/**
@@ -343,6 +352,9 @@ class DatabaseTransactionTest extends WC_Unit_Test_Case {
 			public function query( $query ) {
 				apply_filters( 'query', $query );
 				$this->last_error = 'COMMIT' === $query ? $this->commit_error : '';
+				if ( 'COMMIT' === $query && '' === $this->commit_error ) {
+					$this->dbh = new \stdClass();
+				}
 				return false;
 			}
 

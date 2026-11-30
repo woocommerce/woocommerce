@@ -80,6 +80,14 @@ final class DatabaseTransaction {
 	private static $base = 0;
 
 	/**
+	 * Connection handle that started the transaction. A reconnect in wpdb replaces it, and the server rolls the
+	 * transaction back with the old connection.
+	 *
+	 * @var object|null
+	 */
+	private static $connection = null;
+
+	/**
 	 * Callbacks that wait for the commit, each with the depth it was queued at.
 	 *
 	 * @var array<int, array{0: int, 1: callable}>
@@ -227,6 +235,9 @@ final class DatabaseTransaction {
 	 * @param bool $base Whether the level counts as no open transaction.
 	 */
 	public static function start( bool $base = false ): void {
+		if ( 0 === self::$depth ) {
+			self::$connection = self::connection();
+		}
 		self::query( 0 === self::$depth ? 'START TRANSACTION' : 'SAVEPOINT wc_' . self::$depth );
 		++self::$depth;
 		if ( $base ) {
@@ -248,7 +259,7 @@ final class DatabaseTransaction {
 	/**
 	 * Close the given level and every level that a caller left open inside it. After an error that lost the
 	 * write, roll back instead of committing. A COMMIT can fail too, when Galera finds a certification conflict
-	 * or the connection drops. A release moves the queued callbacks of the closed levels to the level that
+	 * or the connection drops, also when wpdb reconnects and sends the COMMIT on the new connection. A release moves the queued callbacks of the closed levels to the level that
 	 * stays open, so a later rollback of a sibling savepoint keeps them. A lost write drops every queued
 	 * callback, because the database rolled back the whole transaction.
 	 *
@@ -263,7 +274,7 @@ final class DatabaseTransaction {
 		$level  = max( 0, $level );
 		if ( 0 === $level ) {
 			self::query( $commit ? 'COMMIT' : 'ROLLBACK' );
-			self::$lost = self::$lost || ( $commit && ! empty( $wpdb->last_error ) );
+			self::$lost = self::$lost || ( $commit && ( ! empty( $wpdb->last_error ) || self::connection() !== self::$connection ) );
 		} else {
 			// A deadlock already dropped the savepoint, so rolling back to it is expected to fail.
 			self::query( ( $commit ? 'RELEASE SAVEPOINT wc_' : 'ROLLBACK TO SAVEPOINT wc_' ) . $level, self::$lost );
@@ -298,6 +309,17 @@ final class DatabaseTransaction {
 		$errno      = $dbh instanceof \mysqli ? mysqli_errno( $dbh ) : 0; // phpcs:ignore WordPress.DB.RestrictedFunctions.mysql_mysqli_errno -- wpdb does not expose the error number.
 		self::$lost = in_array( $errno, self::LOST_WRITE_ERRNOS, true )
 			|| StringUtil::ends_with( rtrim( (string) $wpdb->last_error ), 'try restarting transaction' );
+	}
+
+	/**
+	 * The connection handle of wpdb.
+	 *
+	 * @return object|null
+	 */
+	private static function connection() {
+		global $wpdb;
+
+		return $wpdb->dbh ?? null;
 	}
 
 	/**
