@@ -28,11 +28,6 @@ class ProductsQuery extends AbstractDomainAbility implements AbilityDefinition {
 	private const PARENT_TYPES_QUERY_VAR = 'woocommerce_ability_parent_types';
 
 	/**
-	 * Clauses that extension filters can return. `include_ids` and `exclude_ids` are product IDs.
-	 */
-	private const EXTENSION_FILTER_CLAUSES = array( 'meta_query', 'tax_query', 'include_ids', 'exclude_ids' );
-
-	/**
 	 * Taxonomies of the term filters, keyed by input property.
 	 */
 	private const TERM_FILTERS = array(
@@ -180,7 +175,7 @@ class ProductsQuery extends AbstractDomainAbility implements AbilityDefinition {
 			$args['s'] = wc_clean( $input['search'] );
 		}
 
-		$extension_args = ExtensibleAbilities::get_query_args( 'product', $input, self::EXTENSION_FILTER_CLAUSES );
+		$extension_args = ExtensibleAbilities::get_query_args( 'product', $input );
 		if ( is_wp_error( $extension_args ) ) {
 			return $extension_args;
 		}
