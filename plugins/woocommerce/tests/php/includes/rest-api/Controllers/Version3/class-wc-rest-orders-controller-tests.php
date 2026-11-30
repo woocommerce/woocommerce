@@ -3226,4 +3226,68 @@ class WC_REST_Orders_Controller_Tests extends WC_REST_Unit_Test_Case {
 		$this->assertSame( array( 'id', 'additional_checkout_fields' ), array_keys( $data ) );
 		$this->assertSame( 'First', $data['additional_checkout_fields']['billing'][0]['value'] );
 	}
+
+	/**
+	 * @testdox Additional checkout fields are left out when the _fields parameter doesn't request them.
+	 *
+	 * @testWith [true]
+	 *           [false]
+	 *
+	 * @param bool $hpos_enabled Whether HPOS is enabled.
+	 */
+	public function test_additional_checkout_fields_are_left_out_when_not_in_fields_param( bool $hpos_enabled ): void {
+		$this->toggle_cot_feature_and_usage( $hpos_enabled );
+		$this->register_additional_checkout_fields();
+		$order = $this->create_order_with_additional_checkout_fields( true );
+
+		$request = new WP_REST_Request( 'GET', '/wc/v3/orders/' . $order->get_id() );
+		$request->set_param( '_fields', 'id' );
+		$response = $this->server->dispatch( $request );
+
+		$this->assertSame( array( 'id' ), array_keys( $response->get_data() ) );
+	}
+
+	/**
+	 * @testdox A saved value is left out once its field is no longer registered.
+	 *
+	 * @testWith [true]
+	 *           [false]
+	 *
+	 * @param bool $hpos_enabled Whether HPOS is enabled.
+	 */
+	public function test_additional_checkout_fields_leave_out_deregistered_fields( bool $hpos_enabled ): void {
+		$this->toggle_cot_feature_and_usage( $hpos_enabled );
+		$this->register_additional_checkout_fields();
+		$order = $this->create_order_with_additional_checkout_fields( true );
+		__internal_woocommerce_blocks_deregister_checkout_field( 'test/rest-notes' );
+
+		$response = $this->server->dispatch( new WP_REST_Request( 'GET', '/wc/v3/orders/' . $order->get_id() ) );
+
+		$fields = $response->get_data()['additional_checkout_fields'];
+		$this->assertSame( array(), $fields['order'], 'A deregistered field should not be listed.' );
+		$this->assertSame( 'test/rest-gift-wrap', $fields['contact'][0]['id'], 'Fields that are still registered should be listed.' );
+	}
+
+	/**
+	 * @testdox A registered field is left out of a group where the order has no value for it.
+	 *
+	 * @testWith [true]
+	 *           [false]
+	 *
+	 * @param bool $hpos_enabled Whether HPOS is enabled.
+	 */
+	public function test_additional_checkout_fields_leave_out_fields_without_value( bool $hpos_enabled ): void {
+		$this->toggle_cot_feature_and_usage( $hpos_enabled );
+		$this->register_additional_checkout_fields();
+		$checkout_fields = Package::container()->get( CheckoutFields::class );
+		$order           = OrderHelper::create_order( $this->user );
+		$checkout_fields->persist_field_for_order( 'test/rest-floor', '1', $order, 'billing', false );
+		$order->save();
+
+		$response = $this->server->dispatch( new WP_REST_Request( 'GET', '/wc/v3/orders/' . $order->get_id() ) );
+
+		$fields = $response->get_data()['additional_checkout_fields'];
+		$this->assertSame( 'test/rest-floor', $fields['billing'][0]['id'], 'The field with a saved billing value should be listed.' );
+		$this->assertSame( array(), $fields['shipping'], 'The same field without a shipping value should not be listed.' );
+	}
 }
