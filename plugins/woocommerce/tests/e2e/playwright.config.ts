@@ -2,6 +2,7 @@
  * External dependencies
  */
 import { defineConfig, devices } from '@playwright/test';
+import { randomUUID } from 'crypto';
 import dotenv from 'dotenv';
 
 /**
@@ -48,7 +49,7 @@ const reporter = [
 		'playwright-ctrf-json-reporter',
 		{
 			outputDir: `${ TESTS_ROOT_PATH }/test-results`,
-			outputFile: `ctrf-report-${ Date.now() }.json`,
+			outputFile: `ctrf-report-${ Date.now() }-${ randomUUID() }.json`,
 			branchName: process.env.GITHUB_REF_NAME || '',
 			commit: process.env.GITHUB_SHA || '',
 			appName: 'woocommerce-core',
@@ -368,6 +369,9 @@ export default defineConfig< { resetDatabaseAfterEachTest: boolean } >( {
 			name: 'blocks-serial',
 			testDir: `${ TESTS_ROOT_PATH }/tests/blocks`,
 			testMatch: blocksSerialSpecs,
+			// Lets `--shard` split a spec file between shards. With one worker,
+			// the tests still run one at a time.
+			fullyParallel: true,
 			dependencies: [ 'blocks setup' ],
 			workers: 1,
 			use: {
@@ -379,6 +383,8 @@ export default defineConfig< { resetDatabaseAfterEachTest: boolean } >( {
 			name: 'blocks-parallel',
 			testDir: `${ TESTS_ROOT_PATH }/tests/blocks`,
 			testIgnore: blocksSerialSpecs,
+			// Lets `--shard` split a spec file between shards.
+			fullyParallel: true,
 			dependencies: [ 'blocks setup' ],
 			use: {
 				...devices[ 'Desktop Chrome' ],
