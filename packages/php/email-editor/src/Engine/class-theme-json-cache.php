@@ -15,6 +15,8 @@ use WP_Theme_JSON_Resolver;
  *
  * Core's WP_Theme_JSON_Resolver, and the Gutenberg plugin's copy of it, keep resolved theme.json data
  * for the whole PHP process and don't reset it on switch_to_blog(), so it can belong to another site.
+ *
+ * @internal
  */
 class Theme_Json_Cache {
 	/**
