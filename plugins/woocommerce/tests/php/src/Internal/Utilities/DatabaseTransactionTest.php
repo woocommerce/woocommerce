@@ -687,6 +687,31 @@ class DatabaseTransactionTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox after_commit() should drop every callback of a caller transaction when a later run() inside it loses its write.
+	 */
+	public function test_after_commit_drops_the_callbacks_of_a_caller_transaction_after_a_lost_write(): void {
+		wc_transaction_query( 'start' );
+		DatabaseTransaction::run(
+			function () {
+				DatabaseTransaction::after_commit( $this->label( 'a' ) );
+				return null;
+			}
+		);
+		DatabaseTransaction::run(
+			static function () {
+				global $wpdb;
+				$suppress = $wpdb->suppress_errors();
+				$wpdb->query( "SIGNAL SQLSTATE '45000' SET MYSQL_ERRNO = 1213, MESSAGE_TEXT = 'Deadlock'" );
+				$wpdb->suppress_errors( $suppress );
+				return 'done';
+			}
+		);
+		wc_transaction_query( 'commit' );
+
+		$this->assertSame( array(), $this->ran );
+	}
+
+	/**
 	 * @testdox after_commit() should drop the callbacks when the COMMIT of a caller transaction fails.
 	 */
 	public function test_after_commit_drops_callbacks_when_a_caller_commit_fails(): void {

@@ -249,7 +249,8 @@ final class DatabaseTransaction {
 	 * Close the given level and every level that a caller left open inside it. After an error that lost the
 	 * write, roll back instead of committing. A COMMIT can fail too, when Galera finds a certification conflict
 	 * or the connection drops. A release moves the queued callbacks of the closed levels to the level that
-	 * stays open, so a later rollback of a sibling savepoint keeps them.
+	 * stays open, so a later rollback of a sibling savepoint keeps them. A lost write drops every queued
+	 * callback, because the database rolled back the whole transaction.
 	 *
 	 * @param int  $level  Level to close. 0 is the transaction itself.
 	 * @param bool $commit Whether to keep the changes.
@@ -269,7 +270,11 @@ final class DatabaseTransaction {
 		}
 		self::check_last_error();
 		self::$depth = $level;
-		if ( ! $commit || self::$lost ) {
+		if ( self::$lost ) {
+			self::$pending = array();
+			return;
+		}
+		if ( ! $commit ) {
 			self::$pending = array_values( array_filter( self::$pending, static fn( $item ) => $item[0] <= $level ) );
 			return;
 		}
