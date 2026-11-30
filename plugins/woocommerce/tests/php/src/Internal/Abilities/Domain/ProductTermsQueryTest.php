@@ -631,6 +631,7 @@ class ProductTermsQueryTest extends \WC_Unit_Test_Case {
 		);
 		$this->assertSame( array( array( $third ), 1 ), $query( array( 'only' => array( $second, $third ) ), array( 'include' => array( $first, $third ) ) ) );
 		$this->assertSame( array( array(), 0 ), $query( array( 'not' => array( $first ) ), array( 'include' => array( $first ) ) ) );
+		$this->assertSame( array( array( $third ), 1 ), $query( array( 'only' => array( $second, $third ) ), array( 'exclude' => array( $second ) ) ), 'The request exclude applies to the include of a filter.' );
 	}
 
 	/**

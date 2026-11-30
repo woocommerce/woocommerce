@@ -130,7 +130,7 @@ class ProductTermsQuery extends AbstractDomainAbility implements AbilityDefiniti
 		}
 		if ( null !== $include ) {
 			// WordPress ignores exclude next to include, and an empty include does not filter.
-			$include         = array_values( array_diff( $include, $excluded ) );
+			$include         = array_values( array_diff( $include, $excluded, isset( $args['include'] ) ? array() : ( $args['exclude'] ?? array() ) ) );
 			$args['include'] = empty( $include ) ? array( 0 ) : $include;
 		}
 		if ( ! empty( $excluded ) ) {
