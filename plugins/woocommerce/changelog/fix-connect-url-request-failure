@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Offer Retry, instead of a broken Connect button, when the WordPress.com connection link can't be loaded in a setup task.
