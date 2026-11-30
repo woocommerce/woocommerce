@@ -14,10 +14,11 @@ import { __, sprintf, getLocaleData } from '@wordpress/i18n';
  */
 export const getFieldLabel = ( label: string | undefined ) => {
 	const localeData = getLocaleData();
+	const isDachLocale = [ 'de', 'de_AT', 'de_CH' ].includes(
+		localeData?.[ '' ]?.lang ?? 'en'
+	);
 	const isUppercaseLabel = !! label && label === label.toLocaleUpperCase();
-	const shouldKeepOriginalCase =
-		isUppercaseLabel ||
-		[ 'de', 'de_AT', 'de_CH' ].includes( localeData?.[ '' ]?.lang ?? 'en' );
+	const shouldKeepOriginalCase = isDachLocale || isUppercaseLabel;
 
 	const fieldLabel = shouldKeepOriginalCase
 		? label
