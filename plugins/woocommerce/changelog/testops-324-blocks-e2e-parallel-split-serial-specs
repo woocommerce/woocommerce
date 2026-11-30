@@ -1,0 +1,4 @@
+Significance: patch
+Type: dev
+Comment: Move 20 Blocks e2e tests from four serial specs to the parallel pool; no production change.
+
