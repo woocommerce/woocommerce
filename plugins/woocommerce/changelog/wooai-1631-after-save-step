@@ -1,0 +1,4 @@
+Significance: minor
+Type: dev
+
+Add an after-save step to extensible abilities, and rename register_sync() to register_during_save().
