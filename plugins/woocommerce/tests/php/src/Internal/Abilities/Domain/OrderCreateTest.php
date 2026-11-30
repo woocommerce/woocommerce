@@ -220,6 +220,81 @@ class OrderCreateTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should fire woocommerce_new_order with the product lines on the order, and woocommerce_new_order_item with the order ID.
+	 */
+	public function test_fires_the_new_order_hooks_with_the_lines_and_the_order_id(): void {
+		$product            = WC_Helper_Product::create_simple_product();
+		$lines_on_new_order = null;
+		$line_order_ids     = array();
+		add_action(
+			'woocommerce_new_order',
+			static function ( $order_id, $order ) use ( &$lines_on_new_order ): void {
+				$lines_on_new_order = count( $order->get_items() );
+			},
+			10,
+			2
+		);
+		add_action(
+			'woocommerce_new_order_item',
+			static function ( $item_id, $item, $order_id ) use ( &$line_order_ids ): void {
+				if ( $item instanceof \WC_Order_Item_Product ) {
+					$line_order_ids[] = $order_id;
+				}
+			},
+			10,
+			3
+		);
+
+		$result = $this->execute(
+			array( 'line_items' => array( array( 'product_id' => $product->get_id() ) ) )
+		);
+
+		$this->assertSame( 1, $lines_on_new_order, 'A listener of the new order should see its product line.' );
+		$this->assertSame( array( $result['order']['id'] ), $line_order_ids, 'A listener of the new line should get the ID of its order.' );
+	}
+
+	/**
+	 * @testdox Should pass the order to woocommerce_get_product_from_item while it builds a product line.
+	 */
+	public function test_passes_the_order_to_the_product_from_item_filter(): void {
+		$product = WC_Helper_Product::create_simple_product();
+		$orders  = array();
+		add_filter(
+			'woocommerce_get_product_from_item',
+			static function ( $line_product, $item, $order ) use ( &$orders ) {
+				unset( $item );
+				$orders[] = $order;
+				return $line_product;
+			},
+			10,
+			3
+		);
+
+		$this->execute(
+			array( 'line_items' => array( array( 'product_id' => $product->get_id() ) ) )
+		);
+
+		$this->assertNotEmpty( $orders );
+		$this->assertContainsOnlyInstancesOf( \WC_Order::class, $orders, 'A listener of the filter should get the order, as checkout and the admin give it.' );
+	}
+
+	/**
+	 * @testdox Should create the order with the default tax class on a line whose product reports a tax class that does not exist.
+	 */
+	public function test_creates_the_order_when_a_product_reports_an_unknown_tax_class(): void {
+		$product = WC_Helper_Product::create_simple_product();
+		add_filter( 'woocommerce_product_get_tax_class', static fn() => 'no-such-class' );
+
+		$result = $this->execute(
+			array( 'line_items' => array( array( 'product_id' => $product->get_id() ) ) )
+		);
+
+		$line = array_values( wc_get_order( $result['order']['id'] )->get_items() )[0];
+		$this->assertSame( '', $line->get_tax_class(), 'The line should keep the default tax class, as WC_Order::add_product() does.' );
+		$this->assertSame( $product->get_name(), $line->get_name() );
+	}
+
+	/**
 	 * @testdox Should roll back the saved order when its status cannot be set with the feature off.
 	 */
 	public function test_rolls_back_the_order_when_the_status_change_fails(): void {
