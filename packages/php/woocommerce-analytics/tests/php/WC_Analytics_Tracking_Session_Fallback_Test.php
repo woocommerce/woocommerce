@@ -38,18 +38,21 @@ class WC_Analytics_Tracking_Session_Fallback_Test extends BaseTestCase {
 	public function tear_down(): void {
 		unset( $_COOKIE['tk_ai'], $_COOKIE['woocommerceanalytics_session'] );
 		remove_all_filters( 'woocommerce_analytics_clickhouse_enabled' );
+		remove_all_filters( 'woocommerce_analytics_experimental_proxy_tracking_enabled' );
 		remove_all_filters( 'jetpack_woocommerce_analytics_event_props' );
 		$this->reset_visitor_cache();
 		parent::tear_down();
 	}
 
 	/**
-	 * Clear the memoized visitor id so each test reads its own cookie.
+	 * Clear the memoized visitor id and IP so each test reads its own request.
 	 */
 	private function reset_visitor_cache(): void {
-		$property = new \ReflectionProperty( WC_Analytics_Tracking::class, 'cached_visitor_id' );
-		$property->setAccessible( true );
-		$property->setValue( null, null );
+		foreach ( array( 'cached_visitor_id', 'cached_ip' ) as $name ) {
+			$property = new \ReflectionProperty( WC_Analytics_Tracking::class, $name );
+			$property->setAccessible( true );
+			$property->setValue( null, null );
+		}
 	}
 
 	/**
@@ -59,6 +62,19 @@ class WC_Analytics_Tracking_Session_Fallback_Test extends BaseTestCase {
 	 */
 	private function set_session_cookie( string $session_id ): void {
 		$_COOKIE['woocommerceanalytics_session'] = rawurlencode( wp_json_encode( array( 'session_id' => $session_id ) ) );
+	}
+
+	/**
+	 * The fallback session id for a visitor.
+	 *
+	 * @param string   $visitor_id Visitor id.
+	 * @param int|null $now        Unix time.
+	 * @return string
+	 */
+	private function fallback( string $visitor_id, ?int $now = null ): string {
+		$method = new \ReflectionMethod( WC_Analytics_Tracking::class, 'get_fallback_session_id' );
+		$method->setAccessible( true );
+		return $method->invoke( null, $visitor_id, $now );
 	}
 
 	/**
@@ -77,7 +93,7 @@ class WC_Analytics_Tracking_Session_Fallback_Test extends BaseTestCase {
 		$props = $this->purchase_properties();
 
 		$this->assertMatchesRegularExpression( self::UUID_V5, $props['session_id'] );
-		$this->assertSame( WC_Analytics_Tracking::get_fallback_session_id( self::VISITOR ), $props['session_id'] );
+		$this->assertSame( $this->fallback( self::VISITOR ), $props['session_id'] );
 	}
 
 	/**
@@ -95,7 +111,7 @@ class WC_Analytics_Tracking_Session_Fallback_Test extends BaseTestCase {
 	public function test_malformed_cookie_session_id_is_replaced(): void {
 		$this->set_session_cookie( 'not-a-uuid' );
 
-		$this->assertSame( WC_Analytics_Tracking::get_fallback_session_id( self::VISITOR ), $this->purchase_properties()['session_id'] );
+		$this->assertSame( $this->fallback( self::VISITOR ), $this->purchase_properties()['session_id'] );
 	}
 
 	/**
@@ -108,12 +124,39 @@ class WC_Analytics_Tracking_Session_Fallback_Test extends BaseTestCase {
 	}
 
 	/**
-	 * Events the client sends through the proxy keep their own session handling.
+	 * Events the client sends through the proxy are left as they were.
 	 */
 	public function test_no_fallback_for_client_supplied_events(): void {
 		$props = WC_Analytics_Tracking::get_properties( 'woocommerceanalytics_page_view', array(), true );
 
 		$this->assertNull( $props['session_id'] );
+	}
+
+	/**
+	 * A cookie-less request with an IP-hash visitor id (proxy tracking) is usually a crawler.
+	 */
+	public function test_no_fallback_without_tk_ai_cookie(): void {
+		unset( $_COOKIE['tk_ai'] );
+		add_filter( 'woocommerce_analytics_experimental_proxy_tracking_enabled', '__return_true' );
+		$server              = $_SERVER;
+		$_SERVER['REMOTE_ADDR']     = '8.8.8.8';
+		$_SERVER['HTTP_USER_AGENT'] = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36';
+
+		try {
+			$props = $this->purchase_properties();
+		} finally {
+			$_SERVER = $server;
+		}
+
+		$this->assertNotEmpty( $props['_ui'], 'Proxy tracking gives the request an IP-hash visitor id.' );
+		$this->assertNull( $props['session_id'] );
+	}
+
+	/**
+	 * Common properties built without an event name are not stamped with one visitor's session.
+	 */
+	public function test_no_fallback_without_event_name(): void {
+		$this->assertNull( WC_Analytics_Tracking::get_properties( '', array() )['session_id'] );
 	}
 
 	/**
@@ -131,7 +174,7 @@ class WC_Analytics_Tracking_Session_Fallback_Test extends BaseTestCase {
 
 		$this->purchase_properties();
 
-		$this->assertSame( WC_Analytics_Tracking::get_fallback_session_id( self::VISITOR ), $seen );
+		$this->assertSame( $this->fallback( self::VISITOR ), $seen );
 	}
 
 	/**
@@ -142,17 +185,17 @@ class WC_Analytics_Tracking_Session_Fallback_Test extends BaseTestCase {
 		$night   = gmmktime( 23, 59, 59, 11, 30, 2026 );
 
 		$this->assertSame(
-			WC_Analytics_Tracking::get_fallback_session_id( self::VISITOR, $morning ),
-			WC_Analytics_Tracking::get_fallback_session_id( self::VISITOR, $night )
+			$this->fallback( self::VISITOR, $morning ),
+			$this->fallback( self::VISITOR, $night )
 		);
 		$this->assertNotSame(
-			WC_Analytics_Tracking::get_fallback_session_id( self::VISITOR, $night ),
-			WC_Analytics_Tracking::get_fallback_session_id( self::VISITOR, $night + 1 ),
+			$this->fallback( self::VISITOR, $night ),
+			$this->fallback( self::VISITOR, $night + 1 ),
 			'A new UTC day starts a new session.'
 		);
 		$this->assertNotSame(
-			WC_Analytics_Tracking::get_fallback_session_id( self::VISITOR, $morning ),
-			WC_Analytics_Tracking::get_fallback_session_id( 'another-visitor', $morning ),
+			$this->fallback( self::VISITOR, $morning ),
+			$this->fallback( 'another-visitor', $morning ),
 			'Another visitor gets another session.'
 		);
 	}

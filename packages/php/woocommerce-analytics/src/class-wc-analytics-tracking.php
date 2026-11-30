@@ -554,12 +554,10 @@ class WC_Analytics_Tracking {
 		$common_properties = self::get_common_properties();
 
 		// ClickHouse ingestion drops an event without a session id, and the client only writes
-		// the session cookie when ClickHouse is on.
-		if ( $event_name && ! $is_client_supplied && Features::is_clickhouse_enabled() && ! self::is_uuid( $common_properties['session_id'] ) ) {
-			$visitor_id = self::get_visitor_id();
-			if ( $visitor_id ) {
-				$common_properties['session_id'] = self::get_fallback_session_id( $visitor_id );
-			}
+		// the session cookie when ClickHouse is on. Only for a browser that ran the client
+		// (`tk_ai`): an IP-hash visitor with no cookies is usually a crawler.
+		if ( $event_name && ! $is_client_supplied && ! empty( $_COOKIE['tk_ai'] ) && Features::is_clickhouse_enabled() && ! self::is_uuid( $common_properties['session_id'] ) ) {
+			$common_properties['session_id'] = self::get_fallback_session_id( self::get_visitor_id() );
 		}
 
 		/**
@@ -627,7 +625,7 @@ class WC_Analytics_Tracking {
 	 * @param int|null $now        Unix time; now by default.
 	 * @return string A UUID v5-shaped id.
 	 */
-	public static function get_fallback_session_id( $visitor_id, $now = null ) {
+	private static function get_fallback_session_id( $visitor_id, $now = null ) {
 		$hash = sha1( 'woocommerce-analytics-session:' . $visitor_id . ':' . gmdate( 'Y-m-d', $now ?? time() ) );
 
 		return sprintf(
