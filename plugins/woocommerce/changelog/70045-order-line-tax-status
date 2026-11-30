@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Keep the tax status a product had when it was ordered, so recalculating an order no longer adds or drops tax after the product changes.
