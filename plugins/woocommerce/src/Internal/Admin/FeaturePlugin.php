@@ -191,6 +191,8 @@ class FeaturePlugin {
 			ReportExporter::init_export_files();
 			// Nothing handles the order import batches now, so stop the recurring one.
 			add_action( 'action_scheduler_ensure_recurring_actions', array( OrdersScheduler::class, 'unschedule_recurring_batch_processor' ) );
+			// Queue it again right away when Analytics is turned back on, instead of waiting for the daily check.
+			add_action( 'update_option_' . Analytics::TOGGLE_OPTION_NAME, array( OrdersScheduler::class, 'handle_analytics_option_change' ), 10, 2 );
 		}
 
 		// Admin note providers.

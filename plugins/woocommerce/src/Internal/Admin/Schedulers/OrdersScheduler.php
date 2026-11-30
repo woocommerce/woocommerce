@@ -587,7 +587,7 @@ AND status NOT IN ( 'wc-auto-draft', 'trash', 'auto-draft' )
 	}
 
 	/**
-	 * Unschedule the recurring batch processor when Analytics is disabled.
+	 * Unschedule the recurring batch processor when Analytics is disabled, and schedule it again when it is enabled.
 	 *
 	 * @internal
 	 * @param mixed $old_value The old value of the option.
@@ -597,6 +597,8 @@ AND status NOT IN ( 'wc-auto-draft', 'trash', 'auto-draft' )
 	public static function handle_analytics_option_change( $old_value, $new_value ): void {
 		if ( 'no' === $new_value ) {
 			self::unschedule_recurring_batch_processor();
+		} elseif ( 'yes' === $new_value && self::is_scheduled_import_enabled() ) {
+			self::schedule_recurring_batch_processor();
 		}
 	}
 

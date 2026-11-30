@@ -194,6 +194,25 @@ class FeaturePluginTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox The recurring order import is scheduled right away when Analytics is turned back on.
+	 */
+	public function test_recurring_order_import_is_scheduled_when_analytics_is_turned_back_on(): void {
+		$batch_hook = OrdersScheduler::get_action( OrdersScheduler::PROCESS_PENDING_ORDERS_BATCH_ACTION );
+
+		$this->assertIsString( $batch_hook, 'The batch import hook should be defined.' );
+
+		update_option( OrdersScheduler::SCHEDULED_IMPORT_OPTION, 'yes' );
+		update_option( Analytics::TOGGLE_OPTION_NAME, 'no' );
+		remove_action( 'update_option_' . Analytics::TOGGLE_OPTION_NAME, array( OrdersScheduler::class, 'handle_analytics_option_change' ) );
+		FeaturePlugin::instance()->includes();
+		as_unschedule_all_actions( $batch_hook, array(), OrdersScheduler::$group );
+
+		update_option( Analytics::TOGGLE_OPTION_NAME, 'yes' );
+
+		$this->assertTrue( as_has_scheduled_action( $batch_hook, array(), OrdersScheduler::$group ), 'Turning Analytics back on should not wait for the daily check.' );
+	}
+
+	/**
 	 * @testdox The recurring order import is unscheduled right away when Analytics is turned off.
 	 */
 	public function test_recurring_order_import_is_unscheduled_when_analytics_is_turned_off(): void {
