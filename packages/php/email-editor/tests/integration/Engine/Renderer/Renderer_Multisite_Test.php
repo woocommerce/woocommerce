@@ -78,6 +78,25 @@ class Renderer_Multisite_Test extends \Email_Editor_Integration_Test_Case {
 	}
 
 	/**
+	 * Test a render on a second visit to the same site leaves none of that site's theme data in core's cache.
+	 *
+	 * On the second visit the controller reuses its cached theme and doesn't schedule the clean-up, so only the renderer does.
+	 */
+	public function testItLeavesNoOtherSiteThemeDataInCoreCacheAfterSecondRenderForSameSite(): void {
+		switch_to_blog( $this->other_site_id );
+		$this->renderEmail();
+		restore_current_blog();
+
+		switch_to_blog( $this->other_site_id );
+		$this->renderEmail();
+		$this->fillCoreUserDataCache();
+		restore_current_blog();
+
+		$user_styles = WP_Theme_JSON_Resolver::get_user_data()->get_raw_data()['styles'] ?? array();
+		$this->assertSame( '#1a2b3c', $user_styles['color']['text'] ?? null, 'The site that switched should get its own site styles back.' );
+	}
+
+	/**
 	 * Test several renders for the same switched site keep core's cache between them.
 	 */
 	public function testItKeepsCoreCacheBetweenRendersForSameSite(): void {
