@@ -2562,6 +2562,30 @@ class WC_Checkout_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Resuming a pending order rebuilds line items whose tax status an extension changed in woocommerce_checkout_create_order.
+	 */
+	public function test_create_order_resume_rebuilds_line_items_whose_tax_status_an_extension_changed(): void {
+		$is_exempt = true;
+		add_action(
+			'woocommerce_checkout_create_order',
+			function ( WC_Order $order ) use ( &$is_exempt ) {
+				foreach ( $is_exempt ? $order->get_items() : array() as $line ) {
+					$line->set_tax_status( ProductTaxStatus::NONE );
+				}
+			}
+		);
+		$order_id  = $this->create_order_with_line_item_and_fee();
+		$before    = $this->get_order_item_ids_by_type( $order_id );
+		$is_exempt = false;
+		$this->assertSame( ProductTaxStatus::NONE, current( wc_get_order( $order_id )->get_items() )->get_data()['tax_status'], 'Precondition: the extension changed the stored status.' );
+
+		$this->resume_order( $order_id );
+
+		$this->assert_items_replaced( $before, $this->get_order_item_ids_by_type( $order_id ), array( 'line_item' ) );
+		$this->assertSame( ProductTaxStatus::TAXABLE, current( wc_get_order( $order_id )->get_items() )->get_data()['tax_status'], 'The new line item should store the product\'s tax status.' );
+	}
+
+	/**
 	 * @testdox Resuming a pending order replaces line items a merchant edited, so they match the cart again.
 	 */
 	public function test_create_order_resume_replaces_line_items_edited_after_checkout(): void {
