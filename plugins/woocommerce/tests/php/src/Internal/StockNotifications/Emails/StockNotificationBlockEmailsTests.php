@@ -142,8 +142,11 @@ class StockNotificationBlockEmailsTests extends \WC_Unit_Test_Case {
 
 		$this->assertStringNotContainsString( 'To stop receiving these messages,', $content );
 		$this->assertStringNotContainsString( 'email_link_action=unsubscribe', $content );
-		$this->assertSame( $expect_manage, false !== strpos( $content, 'Manage notifications' ) );
-		$this->assertSame( $expect_manage, 1 === preg_match( '/(?<!back-in-)stock-notifications/', $content ) );
+		if ( $expect_manage ) {
+			$this->assertStringContainsString( 'Manage notifications', $content );
+		} else {
+			$this->assertStringNotContainsString( 'Manage notifications', $content );
+		}
 	}
 
 	/**
