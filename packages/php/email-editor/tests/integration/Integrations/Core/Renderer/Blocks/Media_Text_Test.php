@@ -259,6 +259,21 @@ class Media_Text_Test extends \Email_Editor_Integration_Test_Case {
 	}
 
 	/**
+	 * A cell too narrow for its 10px padding on each side (120px * 15% = 18px) still caps the image,
+	 * at the cell's full width, so a 1200px image can't widen the email.
+	 */
+	public function testItCapsImageAtCellWidthWhenCellIsNarrowerThanItsPadding(): void {
+		$parsed_block                         = $this->get_block_with_image( 1200, 800, 15 );
+		$parsed_block['email_attrs']['width'] = '120px';
+
+		$img = $this->render_and_get_img( $parsed_block );
+
+		$this->assertSame( '18', $img['width'] );
+		$this->assertSame( '12', $img['height'] );
+		$this->assertStringContainsString( 'max-width:18px;width:100%;height:auto;', $img['style'] );
+	}
+
+	/**
 	 * The block's own padding and border sit on the wrapper table, so they're taken off its 612px
 	 * before the media share: ( 612 - padding and border ) * 50% - 20px.
 	 *

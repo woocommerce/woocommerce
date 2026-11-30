@@ -169,9 +169,11 @@ class Media_Text extends Abstract_Block_Renderer {
 		$block_attrs = $parsed_block['attrs'] ?? array();
 		$email_width = Styles_Helper::parse_value( $parsed_block['email_attrs']['width'] );
 		$block_width = $email_width - $this->get_horizontal_box_width( $block_attrs, $email_width, $rendering_context );
-		$max_width   = (int) floor( $block_width * $this->get_media_width_from_attributes( $block_attrs ) / 100 ) - 2 * self::MEDIA_CELL_PADDING;
+		$cell_width  = (int) floor( $block_width * $this->get_media_width_from_attributes( $block_attrs ) / 100 );
+		$max_width   = $cell_width - 2 * self::MEDIA_CELL_PADDING;
 		if ( $max_width <= 0 ) {
-			return $media_content;
+			// The cell is too narrow for its padding. Cap at its full width so the image still can't widen the email.
+			$max_width = max( 1, $cell_width );
 		}
 
 		$html = new \WP_HTML_Tag_Processor( $media_content );
