@@ -15,7 +15,7 @@ import type { ImporterRowResult } from '../data/types';
  * reads the file in the system code page and breaks non-ASCII text.
  */
 export function downloadCsv( filename: string, content: string ): void {
-	const blob = new Blob( [ '﻿', content ], {
+	const blob = new Blob( [ '\uFEFF', content ], {
 		type: 'text/csv;charset=utf-8',
 	} );
 	const url = URL.createObjectURL( blob );
