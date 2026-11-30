@@ -211,6 +211,65 @@ class FiltererTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox OR counts ignore an extension's selection clause for the same attribute, with or without the lookup table.
+	 *
+	 * @testWith [true]
+	 *           [false]
+	 *
+	 * @param bool $use_lookup Whether to use the attribute lookup table.
+	 */
+	public function test_or_counts_ignore_extension_selection_clause( bool $use_lookup ): void {
+		global $wp_the_query;
+
+		$this->set_use_lookup_table( $use_lookup );
+		$this->create_product_attribute( 'FacetModel', array( 'Alpha', 'Beta', 'Shared' ) );
+		$this->create_simple_product( array( 'FacetModel' => array( 'Alpha', 'Shared' ) ), true );
+		$this->create_simple_product( array( 'FacetModel' => array( 'Alpha' ) ), true );
+		$this->create_simple_product( array( 'FacetModel' => array( 'Beta', 'Shared' ) ), true );
+
+		$terms = wp_list_pluck(
+			get_terms(
+				array(
+					'taxonomy'   => 'pa_facetmodel',
+					'hide_empty' => false,
+				)
+			),
+			'term_id',
+			'name'
+		);
+
+		// Like a slider filter, the extension narrows the products to Shared with include_children false.
+		add_filter(
+			'woocommerce_product_query_tax_query',
+			static function ( $tax_query ) {
+				$tax_query[] = array(
+					'taxonomy'         => 'pa_facetmodel',
+					'field'            => 'slug',
+					'terms'            => array( 'shared' ),
+					'operator'         => 'IN',
+					'include_children' => false,
+				);
+				return $tax_query;
+			}
+		);
+
+		\WC_Query::reset_chosen_attributes();
+		$wp_the_query->query(
+			array(
+				'post_type' => 'product',
+				'taxonomy'  => 'pa_facetmodel',
+				'term'      => 'alpha',
+			)
+		);
+		$this->assertSame( 1, $wp_the_query->found_posts, 'The extension clause narrows the Alpha archive to one product.' );
+
+		$counts = wc_get_container()->get( Filterer::class )->get_filtered_term_product_counts( array_values( $terms ), 'pa_facetmodel', 'or' );
+		$this->assertSame( 2, $counts[ $terms['Alpha'] ], 'Alpha counts both Alpha products, ignoring the extension clause.' );
+		$this->assertSame( 1, $counts[ $terms['Shared'] ], 'Shared stays within the Alpha archive.' );
+		$this->assertSame( 0, $counts[ $terms['Beta'] ] ?? 0, 'Beta stays out of the Alpha archive.' );
+	}
+
+	/**
 	 * Save a product and delete any lookup table data that may have been automatically inserted
 	 * (for the purposes of unit testing we want to insert this data manually)
 	 *
