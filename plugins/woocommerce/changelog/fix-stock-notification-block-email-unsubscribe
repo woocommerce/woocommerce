@@ -1,4 +1,4 @@
 Significance: patch
-Type: fix
+Type: dev
+Comment: Fix the guest footer in the block back-in-stock email; the bug never shipped in a release.
 
-Remove the broken unsubscribe link from block back-in-stock emails sent to guests.
