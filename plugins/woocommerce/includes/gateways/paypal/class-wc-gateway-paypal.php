@@ -418,13 +418,14 @@ class WC_Gateway_Paypal extends WC_Payment_Gateway {
 		// Trigger Transact onboarding when settings are saved. The merchant asked for this, so registration is forced
 		// past the Jetpack connection package's backoff.
 		if ( $saved ) {
-			// The parent read the settings before writing the posted values, and the constructor read the email.
-			// Onboarding checks both, so reload them: otherwise disabling PayPal would onboard, and enabling would not.
+			// The parent read the settings before writing the posted values, and the constructor read the email and test mode.
+			// Onboarding uses all three, so reload them: otherwise disabling PayPal would onboard, and enabling would not.
 			$this->init_settings();
 			if ( ! $this->is_valid_for_use() ) {
 				$this->enabled = 'no';
 			}
-			$this->email = $this->get_option( 'email' );
+			$this->email    = $this->get_option( 'email' );
+			$this->testmode = 'yes' === $this->get_option( 'testmode', 'no' );
 			$this->onboard_with_transact( true );
 		}
 

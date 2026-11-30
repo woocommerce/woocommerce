@@ -337,6 +337,7 @@ class WC_Gateway_Paypal_Test extends \WC_Unit_Test_Case {
 			if ( null !== $posted ) {
 				$gateway->set_post_data( array_merge( array( 'woocommerce_paypal_invoice_prefix' => 'WCB-' ), $posted ) );
 				$this->assertTrue( $gateway->process_admin_options(), 'The changed settings should be saved.' );
+				$this->assertSame( isset( $posted['woocommerce_paypal_testmode'] ), $gateway->testmode, 'Onboarding should use the saved test mode.' );
 			} else {
 				$gateway->maybe_onboard_with_transact();
 			}
@@ -363,8 +364,9 @@ class WC_Gateway_Paypal_Test extends \WC_Unit_Test_Case {
 			'email'   => '',
 		);
 		$save     = array(
-			'woocommerce_paypal_enabled' => '1',
-			'woocommerce_paypal_email'   => 'merchant@example.com',
+			'woocommerce_paypal_enabled'  => '1',
+			'woocommerce_paypal_email'    => 'merchant@example.com',
+			'woocommerce_paypal_testmode' => '1',
 		);
 
 		return array(
