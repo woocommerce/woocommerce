@@ -10,9 +10,14 @@ import type { ImporterRowResult } from '../data/types';
 
 /**
  * Trigger a browser download for a CSV text.
+ *
+ * The file starts with a UTF-8 byte order mark. Without it Excel on Windows
+ * reads the file in the system code page and breaks non-ASCII text.
  */
 export function downloadCsv( filename: string, content: string ): void {
-	const blob = new Blob( [ content ], { type: 'text/csv' } );
+	const blob = new Blob( [ '﻿', content ], {
+		type: 'text/csv;charset=utf-8',
+	} );
 	const url = URL.createObjectURL( blob );
 	const link = document.createElement( 'a' );
 	link.href = url;
