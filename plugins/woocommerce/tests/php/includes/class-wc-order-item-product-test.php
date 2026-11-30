@@ -1483,8 +1483,9 @@ class WC_Order_Item_Product_Test extends WC_Unit_Test_Case {
 		$this->assertGreaterThan( 0.0, $tax_at_sale, 'Precondition: the taxable line was taxed at sale.' );
 		$this->assertSame( $tax_at_sale, (float) $sut->get_total_tax() );
 		foreach ( $sut->get_items() as $line ) {
-			$expected = $line->get_product_id() === $taxable->get_id() ? ProductTaxStatus::TAXABLE : ProductTaxStatus::NONE;
-			$this->assertSame( $expected, $line->get_tax_status() );
+			$was_taxable = $line->get_product_id() === $taxable->get_id();
+			$this->assertSame( $was_taxable ? ProductTaxStatus::TAXABLE : ProductTaxStatus::NONE, $line->get_tax_status() );
+			$this->assertSame( $was_taxable, array() !== $line->get_taxes()['total'], 'The tax stays on the line that was taxed at sale.' );
 		}
 	}
 
@@ -1788,6 +1789,41 @@ class WC_Order_Item_Product_Test extends WC_Unit_Test_Case {
 			$expected = $line->get_product_id() === $sale['shipping_only']->get_id() ? ProductTaxStatus::SHIPPING : ProductTaxStatus::NONE;
 			$this->assertSame( $expected, wc_get_order_item_meta( $line->get_id(), '_product_tax_status' ), 'Only the line in the tax class shipping was charged in is "shipping only".' );
 			$this->assertSame( array(), $line->get_taxes()['total'] );
+		}
+	}
+
+	/**
+	 * @testdox Recalculating a paid order saved before statuses were recorded keeps the shipping tax charged in the tax class of an untaxed line when the taxed line is in another class (#70045).
+	 */
+	public function test_calculate_totals_keeps_the_shipping_tax_charged_in_the_tax_class_of_an_untaxed_line(): void {
+		$this->insert_tax_rate( '', '20.0000', true );
+		$this->insert_tax_rate( 'reduced-rate', '5.0000', true );
+		update_option( 'woocommerce_shipping_tax_class', 'inherit' );
+		$taxed = WC_Helper_Product::create_simple_product();
+		$taxed->set_tax_class( 'reduced-rate' );
+		$taxed->save();
+		$shipping_only = WC_Helper_Product::create_simple_product();
+		$shipping_only->set_tax_status( ProductTaxStatus::SHIPPING );
+		$shipping_only->save();
+
+		$order = new WC_Order();
+		$order->add_product( $taxed, 1 );
+		$order->add_product( $shipping_only, 1 );
+		$this->add_flat_rate_shipping( $order );
+		$order->calculate_totals();
+		$this->save_as_paid_without_recorded_tax_statuses( $order );
+		$cart_tax_at_sale = (float) $order->get_cart_tax();
+		$this->assertSame( 2.0, (float) $order->get_shipping_tax(), 'Precondition: shipping was charged the standard rate, the class of the "shipping only" line.' );
+		$this->assertGreaterThan( 0.0, $cart_tax_at_sale, 'Precondition: the other line was charged the reduced rate.' );
+
+		$sut = wc_get_order( $order->get_id() );
+		$sut->calculate_totals();
+
+		$this->assertSame( 2.0, (float) $sut->get_shipping_tax(), 'Shipping keeps the standard rate it was charged, not the reduced rate of the taxed line.' );
+		$this->assertSame( $cart_tax_at_sale, (float) $sut->get_cart_tax() );
+		foreach ( $sut->get_items() as $line ) {
+			$expected = $line->get_product_id() === $taxed->get_id() ? ProductTaxStatus::TAXABLE : ProductTaxStatus::SHIPPING;
+			$this->assertSame( $expected, wc_get_order_item_meta( $line->get_id(), '_product_tax_status' ) );
 		}
 	}
 

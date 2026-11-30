@@ -615,13 +615,9 @@ class WC_Order_Item_Product extends WC_Order_Item {
 		}
 
 		// The order was paid with no tax on the line, and the line keeps that. Shipping that takes its tax class from
-		// the order's lines is only taxed when one of them is taxable or "shipping only": when shipping was charged
-		// tax and no line carries any, lines were sold as "shipping only", and saying so keeps that tax.
-		foreach ( $order->get_items() as $line ) {
-			if ( $line instanceof WC_Order_Item_Product && array() !== array_filter( $line->get_taxes( 'edit' ) ) ) {
-				return ProductTaxStatus::NONE;
-			}
-		}
+		// the order's lines is taxed in the class of a line that is taxable or "shipping only". So a line in the
+		// class shipping was charged in, when no taxed line is in it, was sold as "shipping only": saying so keeps
+		// that tax, where "not taxable" would give shipping another class or none.
 		$rate_ids = array();
 		foreach ( $order->get_shipping_methods() as $shipping ) {
 			$rate_ids = array_merge( $rate_ids, array_keys( $shipping->get_taxes( 'edit' )['total'] ?? array() ) );
@@ -630,12 +626,21 @@ class WC_Order_Item_Product extends WC_Order_Item {
 			return ProductTaxStatus::NONE;
 		}
 
-		// Shipping took the tax class of those lines only. A line in another class did not make it taxed, and saying
-		// it did could give shipping another class. Rates that are gone do not tell, so every line is kept.
-		$tax_classes = self::get_tax_classes_of_rates( $rate_ids );
-		$is_in_class = array() === $tax_classes || in_array( $this->get_tax_class(), $tax_classes, true );
+		// Rates that are gone do not tell their class: any class is then taken for the one shipping was charged in.
+		$shipping_classes = self::get_tax_classes_of_rates( $rate_ids );
+		$tax_class        = $this->get_tax_class();
+		if ( array() !== $shipping_classes && ! in_array( $tax_class, $shipping_classes, true ) ) {
+			return ProductTaxStatus::NONE;
+		}
+		foreach ( $order->get_items() as $line ) {
+			$is_taxed = $line instanceof WC_Order_Item_Product && array() !== array_filter( $line->get_taxes( 'edit' ) );
+			if ( $is_taxed && $line->get_tax_class() === $tax_class ) {
+				// A taxed line already gives shipping this class.
+				return ProductTaxStatus::NONE;
+			}
+		}
 
-		return $is_in_class ? ProductTaxStatus::SHIPPING : ProductTaxStatus::NONE;
+		return ProductTaxStatus::SHIPPING;
 	}
 
 	/**
