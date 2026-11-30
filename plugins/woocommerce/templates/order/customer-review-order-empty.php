@@ -6,7 +6,7 @@
  *
  * @see https://woocommerce.com/document/template-structure/
  * @package WooCommerce\Templates
- * @version 10.8.0
+ * @version 11.4.0
  *
  * @var WC_Order $order          Order being reviewed.
  * @var int      $reviewed_count Number of items reviewed on this order.
@@ -18,12 +18,14 @@ if ( ! $order instanceof WC_Order ) {
 	return;
 }
 
-$meta_parts = \Automattic\WooCommerce\Internal\OrderReviews\Meta::parts_for_order( $order );
+$meta_line = \Automattic\WooCommerce\Internal\OrderReviews\Meta::line_for_order( $order );
+// Block themes texturize the whole page, but skip address elements, so the email goes in one there.
+$meta_tag = wp_is_block_theme() ? 'address' : 'p';
 ?>
 <div class="woocommerce-review-order woocommerce-review-order--empty">
-	<p class="woocommerce-breadcrumb woocommerce-review-order__meta">
-		<?php echo esc_html( implode( ' · ', $meta_parts ) ); ?>
-	</p>
+	<<?php echo tag_escape( $meta_tag ); ?> class="woocommerce-breadcrumb woocommerce-review-order__meta">
+		<?php echo esc_html( $meta_line ); ?>
+	</<?php echo tag_escape( $meta_tag ); ?>>
 
 	<h1 class="woocommerce-review-order__empty-title">
 		<?php
