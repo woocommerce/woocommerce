@@ -7,6 +7,7 @@ use Automattic\WooCommerce\Admin\Features\Fulfillments\Importer\FulfillmentsCsvI
 use Automattic\WooCommerce\Admin\Features\Fulfillments\Importer\FulfillmentsImporterRestController;
 use Automattic\WooCommerce\Admin\Features\Fulfillments\Importer\ImportSession;
 use Automattic\WooCommerce\Internal\Admin\ImportExport\CSVUploadHelper;
+use Automattic\WooCommerce\Tests\Admin\Features\Fulfillments\Helpers\FulfillmentsHelper;
 use Automattic\WooCommerce\Utilities\OrderUtil;
 use WC_Data_Store;
 use WC_Order;
@@ -109,15 +110,16 @@ class FulfillmentsImporterRestControllerTest extends WC_REST_Unit_Test_Case {
 	}
 
 	/**
-	 * Sign in as admin and register the controller for this test.
+	 * Sign in as admin, turn the fulfillments feature on and register the controller for this test.
 	 *
 	 * The hook snapshot the WP test case restores after every test predates this class, so
 	 * hooks added in setUpBeforeClass() only survive the first test. Registering here keeps
-	 * the namespace filter in place for each test.
+	 * the shipping provider filters and the namespace filter in place for each test.
 	 */
 	public function setUp(): void {
 		parent::setUp();
 		wp_set_current_user( (int) self::$admin_id );
+		FulfillmentsHelper::enable_fulfillments();
 		$this->sut = wc_get_container()->get( FulfillmentsImporterRestController::class );
 		$this->sut->register();
 	}
