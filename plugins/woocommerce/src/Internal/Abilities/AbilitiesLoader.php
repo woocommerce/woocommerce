@@ -268,6 +268,13 @@ class AbilitiesLoader {
 				},
 			)
 		);
+		ExtensibleAbilities::register_resource(
+			'shipping_method',
+			array(
+				'object_id_callback'   => static fn( \WC_Shipping_Method $method ): int => (int) $method->get_instance_id(),
+				'object_type_callback' => static fn( \WC_Shipping_Method $method ): string => (string) $method->id,
+			)
+		);
 	}
 
 	/**
