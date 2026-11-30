@@ -6,16 +6,18 @@ import { __, sprintf, getLocaleData } from '@wordpress/i18n';
 /**
  * Get the field label with the correct casing. Certain locales (e.g. German)
  * require the field label to be in the original casing, while others (e.g. English)
- * require it to be in lowercase.
+ * require it to be in lowercase. Labels written entirely in uppercase, such as
+ * "CEP" or "CPF", keep their casing in every locale.
  *
  * @param label The label to get the casing for.
  * @return The field label with the correct casing.
  */
 export const getFieldLabel = ( label: string | undefined ) => {
 	const localeData = getLocaleData();
-	const shouldKeepOriginalCase = [ 'de', 'de_AT', 'de_CH' ].includes(
-		localeData?.[ '' ]?.lang ?? 'en'
-	);
+	const isUppercaseLabel = !! label && label === label.toLocaleUpperCase();
+	const shouldKeepOriginalCase =
+		isUppercaseLabel ||
+		[ 'de', 'de_AT', 'de_CH' ].includes( localeData?.[ '' ]?.lang ?? 'en' );
 
 	const fieldLabel = shouldKeepOriginalCase
 		? label
@@ -29,7 +31,7 @@ const defaultValidityMessage =
 	( validity: ValidityState ): string | undefined => {
 		const fieldLabel = getFieldLabel( label );
 		let message = sprintf(
-			/* translators: %s field label */
+			/* translators: %s: field label, e.g. "city" or "CEP". The label can be any noun, so use a sentence that does not need to agree with its gender or number, e.g. "Please enter a valid value for %s". */
 			__( 'Please enter a valid %s', 'woocommerce' ),
 			fieldLabel
 		);
