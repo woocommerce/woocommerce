@@ -12,8 +12,6 @@ export function getEntityKind( section: string ): string {
 	return ENTITY_KIND_PREFIX + section;
 }
 
-export const ENTITY_KIND = getEntityKind( 'payments' );
-
 /**
  * A core-data entity config for a settings page, at `/settings/$section/$page`. The kind holds the
  * area's segment and the name is the page's segment and record ID. `meta.section` is the area's label
@@ -35,7 +33,7 @@ export interface SettingsEntityConfig {
 export function getCoreEntities(): SettingsEntityConfig[] {
 	return [
 		{
-			kind: ENTITY_KIND,
+			kind: getEntityKind( 'payments' ),
 			name: 'cheque',
 			baseURL: '/wc/v3/payment_gateways',
 			key: 'id',
