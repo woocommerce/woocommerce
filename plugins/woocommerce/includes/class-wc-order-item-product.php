@@ -100,6 +100,7 @@ class WC_Order_Item_Product extends WC_Order_Item {
 	 *
 	 * @since 11.5.0
 	 * @param string $value Tax status: taxable, shipping, none, or an empty string.
+	 * @return void
 	 */
 	public function set_tax_status( $value ) {
 		$valid_statuses = array( ProductTaxStatus::TAXABLE, ProductTaxStatus::SHIPPING, ProductTaxStatus::NONE );
