@@ -816,10 +816,19 @@ class UcpCheckout extends ControllerTestCase {
 		$created = $this->create_ready_checkout();
 		$path    = '/checkout-sessions/' . $created['id'];
 
-		$this->assertArrayNotHasKey( 'buyer', $this->request( 'GET', $path )->get_data() );
-		$this->assertArrayNotHasKey( 'buyer', $this->request( 'PUT', $path, array() )->get_data() );
-		$this->assertArrayNotHasKey( 'buyer', $this->request( 'PUT', $path, array( 'buyer' => array( 'phone_number' => '' ) ) )->get_data() );
-		$this->assertArrayNotHasKey( 'buyer', $this->request( 'POST', $path . '/complete' )->get_data() );
+		$requests = array(
+			'GET'             => array( 'GET', $path ),
+			'PUT'             => array( 'PUT', $path, array() ),
+			'PUT empty buyer' => array( 'PUT', $path, array( 'buyer' => array( 'phone_number' => '' ) ) ),
+			'complete'        => array( 'POST', $path . '/complete' ),
+		);
+
+		foreach ( $requests as $label => $args ) {
+			$response = $this->request( ...$args );
+
+			$this->assertSame( 200, $response->get_status(), $label );
+			$this->assertArrayNotHasKey( 'buyer', $response->get_data(), $label );
+		}
 	}
 
 	/**
