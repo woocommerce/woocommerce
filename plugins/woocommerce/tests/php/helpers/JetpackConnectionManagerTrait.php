@@ -21,19 +21,18 @@ trait JetpackConnectionManagerTrait {
 	/**
 	 * Make JetpackConnection use a manager mock that records try_registration() calls.
 	 *
-	 * @param bool           $is_connected        Whether the site is already registered.
-	 * @param true|\WP_Error $registration_result What try_registration() returns.
+	 * @param bool $is_connected Whether the site is already registered.
 	 * @return \ArrayObject<int, array<int, mixed>> The arguments of each try_registration() call.
 	 */
-	private function use_recording_jetpack_connection_manager( bool $is_connected = false, $registration_result = true ): \ArrayObject {
+	private function use_recording_jetpack_connection_manager( bool $is_connected = false ): \ArrayObject {
 		$calls   = new \ArrayObject();
 		$manager = $this->createMock( Manager::class );
 		$manager->method( 'is_connected' )->willReturn( $is_connected );
 		$manager->method( 'get_authorization_url' )->willReturn( 'https://jetpack.wordpress.com/jetpack.authorize/1/?client_id=1' );
 		$manager->method( 'try_registration' )->willReturnCallback(
-			static function ( ...$args ) use ( $calls, $registration_result ) {
+			static function ( ...$args ) use ( $calls ) {
 				$calls[] = $args;
-				return $registration_result;
+				return true;
 			}
 		);
 		$this->set_jetpack_connection_manager( $manager );

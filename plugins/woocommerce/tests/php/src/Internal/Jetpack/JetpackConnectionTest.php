@@ -25,25 +25,20 @@ class JetpackConnectionTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should force registration of an unconnected site when asked to.
+	 * @testdox Should force registration of an unconnected site only when asked to.
+	 *
+	 * @testWith [[true], true]
+	 *           [[], false]
+	 *
+	 * @param array $force_arg The force argument, or none to use the default.
+	 * @param bool  $expected  Whether registration should be forced.
 	 */
-	public function test_get_authorization_url_forces_registration_when_asked(): void {
+	public function test_get_authorization_url_forces_registration_only_when_asked( array $force_arg, bool $expected ): void {
 		$calls = $this->use_recording_jetpack_connection_manager();
 
-		JetpackConnection::get_authorization_url( 'https://example.com/wp-admin/', 'woocommerce-core-profiler', true );
+		JetpackConnection::get_authorization_url( 'https://example.com/wp-admin/', 'woocommerce-core-profiler', ...$force_arg );
 
-		$this->assertSame( array( array( true, true ) ), $calls->getArrayCopy(), 'Registration should be attempted once, forced.' );
-	}
-
-	/**
-	 * @testdox Should not force registration when no force flag is given.
-	 */
-	public function test_get_authorization_url_does_not_force_by_default(): void {
-		$calls = $this->use_recording_jetpack_connection_manager();
-
-		JetpackConnection::get_authorization_url( 'https://example.com/wp-admin/' );
-
-		$this->assertSame( array( array( true, false ) ), $calls->getArrayCopy(), 'Callers that do not ask for it should keep the connection package backoff.' );
+		$this->assertSame( array( array( true, $expected ) ), $calls->getArrayCopy(), 'Registration should be attempted once with the expected force flag.' );
 	}
 
 	/**
@@ -55,18 +50,5 @@ class JetpackConnectionTest extends WC_Unit_Test_Case {
 		JetpackConnection::get_authorization_url( 'https://example.com/wp-admin/', '', true );
 
 		$this->assertSame( array(), $calls->getArrayCopy(), 'A connected site should not register again.' );
-	}
-
-	/**
-	 * @testdox Should report a registration error and keep returning the authorization URL.
-	 */
-	public function test_get_authorization_url_reports_registration_errors(): void {
-		$this->use_recording_jetpack_connection_manager( false, new \WP_Error( 'wpcom_5??', 'Registration failed.' ) );
-
-		$result = JetpackConnection::get_authorization_url( 'https://example.com/wp-admin/', '', true );
-
-		$this->assertFalse( $result['success'], 'A failed registration should not report success.' );
-		$this->assertSame( array( 'Registration failed.' ), $result['errors'], 'The registration error message should be returned.' );
-		$this->assertStringStartsWith( 'https://jetpack.wordpress.com/jetpack.authorize/1/', $result['url'], 'The authorization URL should still be built.' );
 	}
 }

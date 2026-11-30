@@ -277,62 +277,58 @@ describe( 'Core Profiler skip flow when REST requests fail', () => {
 		expectLoggedFailure( 'coreProfilerCompleted' );
 	} );
 
-	it( 'reuses the prefetched Jetpack auth URL when it succeeded, without forcing registration', async () => {
-		const actor = createActor(
-			coreProfilerMachineActors.exitToJetpackAuth
-		).start();
+	const prefetchQuery = {
+		redirectUrl: expect.any( String ),
+		from: 'woocommerce-core-profiler',
+	};
+	const forcedQuery = { ...prefetchQuery, force: true };
 
-		await expect( toPromise( actor ) ).resolves.toEqual(
-			mockJetpackAuthResult
-		);
-		// The same arguments as the prefetch, so a prefetch still registering is found and awaited instead of raced.
-		const prefetchQuery = {
-			redirectUrl: expect.any( String ),
-			from: 'woocommerce-core-profiler',
-		};
-		expect( mockHasStartedResolution ).toHaveBeenCalledWith(
-			'getJetpackAuthUrl',
-			[ prefetchQuery ]
-		);
-		expect(
-			mockGetJetpackAuthUrl.mock.calls.map( ( [ q ] ) => q )
-		).toEqual( [ prefetchQuery ] );
-	} );
+	it.each( [
+		{
+			name: 'reuses a successful prefetch without forcing registration',
+			prefetched: true,
+			prefetchFails: false,
+			queries: [ prefetchQuery ],
+		},
+		{
+			name: 'retries with a forced registration once the prefetch failed',
+			prefetched: true,
+			prefetchFails: true,
+			queries: [ prefetchQuery, forcedQuery ],
+		},
+		{
+			// Only the plugin step prefetches; skipping it leaves nothing to await.
+			name: 'forces registration straight away when no prefetch ran',
+			prefetched: false,
+			prefetchFails: false,
+			queries: [ forcedQuery ],
+		},
+	] )(
+		'the exit to Jetpack auth $name',
+		async ( { prefetched, prefetchFails, queries } ) => {
+			mockHasStartedResolution.mockReturnValueOnce( prefetched );
+			if ( prefetchFails ) {
+				mockGetJetpackAuthUrl.mockReturnValueOnce( {
+					success: false,
+					errors: [ 'Held back after an earlier failure.' ],
+					url: 'https://jetpack.test/authorize',
+				} );
+			}
+			const actor = createActor(
+				coreProfilerMachineActors.exitToJetpackAuth
+			).start();
 
-	it( 'retries with a forced registration once the prefetched request failed', async () => {
-		// The unforced request, the one the prefetch makes, fails.
-		mockGetJetpackAuthUrl.mockReturnValueOnce( {
-			success: false,
-			errors: [ 'Held back after an earlier failure.' ],
-			url: 'https://jetpack.test/authorize',
-		} );
-		const actor = createActor(
-			coreProfilerMachineActors.exitToJetpackAuth
-		).start();
-
-		await expect( toPromise( actor ) ).resolves.toEqual(
-			mockJetpackAuthResult
-		);
-		expect(
-			mockGetJetpackAuthUrl.mock.calls.map( ( [ q ] ) => q )
-		).toEqual( [
-			expect.not.objectContaining( { force: true } ),
-			expect.objectContaining( { force: true } ),
-		] );
-	} );
-
-	it( 'forces registration straight away when no prefetch ran', async () => {
-		// Only the plugin step prefetches; skipping it leaves nothing to await.
-		mockHasStartedResolution.mockReturnValueOnce( false );
-		const actor = createActor(
-			coreProfilerMachineActors.exitToJetpackAuth
-		).start();
-
-		await expect( toPromise( actor ) ).resolves.toEqual(
-			mockJetpackAuthResult
-		);
-		expect(
-			mockGetJetpackAuthUrl.mock.calls.map( ( [ q ] ) => q )
-		).toEqual( [ expect.objectContaining( { force: true } ) ] );
-	} );
+			await expect( toPromise( actor ) ).resolves.toEqual(
+				mockJetpackAuthResult
+			);
+			expect(
+				mockGetJetpackAuthUrl.mock.calls.map( ( [ q ] ) => q )
+			).toEqual( queries );
+			// The same arguments as the prefetch, so a prefetch still registering is found and awaited instead of raced.
+			expect( mockHasStartedResolution ).toHaveBeenCalledWith(
+				'getJetpackAuthUrl',
+				[ prefetchQuery ]
+			);
+		}
+	);
 } );
