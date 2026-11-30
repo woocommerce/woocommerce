@@ -304,23 +304,16 @@ class WC_Gateway_Paypal_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Saving PayPal Standard settings forces WordPress.com registration; the onboarding after an update does not.
+	 * @testdox Transact onboarding on a settings save uses the saved values and forces registration; after an update it does not force.
 	 *
-	 * @testWith ["settings save", true]
-	 *           ["update", false]
+	 * @dataProvider provider_transact_onboarding_triggers
 	 *
-	 * @param string $trigger What starts the Transact onboarding.
-	 * @param bool   $forced  Whether registration should be forced.
+	 * @param array      $stored   PayPal Standard settings before the trigger.
+	 * @param array|null $posted   Settings the merchant saves, or null for the onboarding after an update.
+	 * @param array      $expected The arguments of each registration attempt.
 	 */
-	public function test_transact_onboarding_forces_registration_only_on_settings_save( string $trigger, bool $forced ): void {
-		update_option(
-			'woocommerce_paypal_settings',
-			array(
-				'enabled'        => 'yes',
-				'email'          => 'merchant@example.com',
-				'invoice_prefix' => 'WC-',
-			)
-		);
+	public function test_transact_onboarding_registration( array $stored, ?array $posted, array $expected ): void {
+		update_option( 'woocommerce_paypal_settings', array_merge( array( 'invoice_prefix' => 'WC-' ), $stored ) );
 		add_filter( 'woocommerce_paypal_use_orders_v2', '__return_true' );
 		wp_set_current_user( $this->factory->user->create( array( 'role' => 'administrator' ) ) );
 		set_current_screen( 'woocommerce_page_wc-settings' );
@@ -341,14 +334,8 @@ class WC_Gateway_Paypal_Test extends \WC_Unit_Test_Case {
 		$gateway->method( 'get_jetpack_connection_manager' )->willReturn( $manager );
 
 		try {
-			if ( 'settings save' === $trigger ) {
-				$gateway->set_post_data(
-					array(
-						'woocommerce_paypal_enabled' => '1',
-						'woocommerce_paypal_email'   => 'merchant@example.com',
-						'woocommerce_paypal_invoice_prefix' => 'WCB-',
-					)
-				);
+			if ( null !== $posted ) {
+				$gateway->set_post_data( array_merge( array( 'woocommerce_paypal_invoice_prefix' => 'WCB-' ), $posted ) );
 				$this->assertTrue( $gateway->process_admin_options(), 'The changed settings should be saved.' );
 			} else {
 				$gateway->maybe_onboard_with_transact();
@@ -358,6 +345,33 @@ class WC_Gateway_Paypal_Test extends \WC_Unit_Test_Case {
 			wp_set_current_user( 0 );
 		}
 
-		$this->assertSame( array( array( true, $forced ) ), $calls->getArrayCopy(), "The {$trigger} should register once, forced only when the merchant saved." );
+		$this->assertSame( $expected, $calls->getArrayCopy(), 'Registration should be attempted as expected.' );
+	}
+
+	/**
+	 * Triggers of the Transact onboarding and the registration attempts they should make.
+	 *
+	 * @return array<string, array{0: array, 1: array|null, 2: array}>
+	 */
+	public function provider_transact_onboarding_triggers(): array {
+		$enabled  = array(
+			'enabled' => 'yes',
+			'email'   => 'merchant@example.com',
+		);
+		$disabled = array(
+			'enabled' => 'no',
+			'email'   => '',
+		);
+		$save     = array(
+			'woocommerce_paypal_enabled' => '1',
+			'woocommerce_paypal_email'   => 'merchant@example.com',
+		);
+
+		return array(
+			'saving while enabled'           => array( $enabled, $save, array( array( true, true ) ) ),
+			'enabling with a new email'      => array( $disabled, $save, array( array( true, true ) ) ),
+			'disabling'                      => array( $enabled, array( 'woocommerce_paypal_email' => 'merchant@example.com' ), array() ),
+			'the onboarding after an update' => array( $enabled, null, array( array( true, false ) ) ),
+		);
 	}
 }
