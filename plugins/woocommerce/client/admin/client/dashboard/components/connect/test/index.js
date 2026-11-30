@@ -138,6 +138,37 @@ describe( 'Retry', () => {
 		expect( speak ).toHaveBeenCalledWith( 'Connecting to WordPress.com…' );
 	} );
 
+	it.each( [
+		[ 'no response', undefined ],
+		[ 'an empty message', { success: false, errors: [ '' ] } ],
+	] )(
+		'shows a generic error once when the forced request fails with %s',
+		async ( _case, response ) => {
+			const createNotice = jest.fn();
+			const onError = jest.fn();
+			const { getByRole } = render(
+				<Connect
+					createNotice={ createNotice }
+					error="Held back after an earlier failure."
+					onError={ onError }
+					requestJetpackAuthUrl={ jest
+						.fn()
+						.mockResolvedValue( response ) }
+				/>
+			);
+
+			fireEvent.click( getByRole( 'button', { name: 'Retry' } ) );
+
+			await waitFor( () =>
+				expect( createNotice ).toHaveBeenCalledWith(
+					'error',
+					'Error requesting connection URL.'
+				)
+			);
+			expect( onError ).toHaveBeenCalledTimes( 1 );
+			expect( setHref ).not.toHaveBeenCalled();
+		}
+	);
 } );
 
 const createTestRegistry = ( onNotice = () => {} ) => {
