@@ -35,6 +35,11 @@ class TimeIntervalTest extends WC_Unit_Test_Case {
 			$sql
 		);
 
+		// Range ending exactly at the transition: a row at that second still gets the new offset.
+		$sql = TimeInterval::local_datetime_sql( 't.created_gmt', strtotime( '2026-03-28 00:00:00' ), strtotime( '2026-03-29 01:00:00' ) );
+		$this->assertStringContainsString( "WHEN t.created_gmt < '2026-03-29 01:00:00' THEN DATE_ADD(t.created_gmt, INTERVAL 3600 SECOND)", $sql );
+		$this->assertStringContainsString( 'ELSE DATE_ADD(t.created_gmt, INTERVAL 7200 SECOND)', $sql );
+
 		// No transition inside the range: a single shift with the range's offset, not the current one.
 		$sql = TimeInterval::local_datetime_sql( 't.created_gmt', strtotime( '2026-01-01 00:00:00' ), strtotime( '2026-01-31 00:00:00' ) );
 		$this->assertSame( 'DATE_ADD(t.created_gmt, INTERVAL 3600 SECOND)', $sql );
