@@ -1,4 +1,4 @@
 Significance: patch
 Type: fix
 
-Recalculating an order no longer changes the tax of a product line when the product's tax status has changed or the product was deleted since the sale. On an order placed before this change, a line keeps the tax it was charged, and a line that was charged none keeps that once the order is paid.
+Recalculating an order keeps the tax each product line was charged, even after the product's tax status changed or it was deleted.
