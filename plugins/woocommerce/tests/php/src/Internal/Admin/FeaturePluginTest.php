@@ -213,6 +213,24 @@ class FeaturePluginTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Turning Analytics back on does not queue the order import while a legacy filter keeps it disabled.
+	 */
+	public function test_recurring_order_import_is_not_scheduled_when_analytics_is_turned_back_on_but_disabled_by_legacy_filter(): void {
+		$batch_hook = OrdersScheduler::get_action( OrdersScheduler::PROCESS_PENDING_ORDERS_BATCH_ACTION );
+
+		$this->assertIsString( $batch_hook, 'The batch import hook should be defined.' );
+
+		update_option( OrdersScheduler::SCHEDULED_IMPORT_OPTION, 'yes' );
+		update_option( Analytics::TOGGLE_OPTION_NAME, 'no' );
+		add_filter( 'woocommerce_admin_disabled', '__return_true', PHP_INT_MAX );
+		as_unschedule_all_actions( $batch_hook, array(), OrdersScheduler::$group );
+
+		update_option( Analytics::TOGGLE_OPTION_NAME, 'yes' );
+
+		$this->assertFalse( as_has_scheduled_action( $batch_hook, array(), OrdersScheduler::$group ), 'Nothing handles the order import while a legacy filter disables Analytics.' );
+	}
+
+	/**
 	 * Disable Analytics in the legacy feature list.
 	 *
 	 * @param array $features Feature slugs.

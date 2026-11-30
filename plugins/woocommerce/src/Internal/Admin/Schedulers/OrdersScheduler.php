@@ -14,6 +14,7 @@ use Automattic\WooCommerce\Admin\API\Reports\Orders\DataStore as OrderDataStore;
 use Automattic\WooCommerce\Admin\API\Reports\Orders\Stats\DataStore as OrdersStatsDataStore;
 use Automattic\WooCommerce\Admin\API\Reports\Products\DataStore as ProductsDataStore;
 use Automattic\WooCommerce\Admin\API\Reports\Taxes\DataStore as TaxesDataStore;
+use Automattic\WooCommerce\Admin\Features\Features;
 use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Internal\Admin\Analytics;
 use Automattic\WooCommerce\Internal\DataStores\Orders\OrdersTableDataStore;
@@ -597,7 +598,7 @@ AND status NOT IN ( 'wc-auto-draft', 'trash', 'auto-draft' )
 	public static function handle_analytics_option_change( $old_value, $new_value ): void {
 		if ( 'no' === $new_value ) {
 			self::unschedule_recurring_batch_processor();
-		} elseif ( 'yes' === $new_value && self::is_scheduled_import_enabled() ) {
+		} elseif ( 'yes' === $new_value && ! Features::is_analytics_disabled_by_legacy_filters() && self::is_scheduled_import_enabled() ) {
 			self::schedule_recurring_batch_processor();
 		}
 	}
