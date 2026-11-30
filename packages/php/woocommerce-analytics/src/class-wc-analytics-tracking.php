@@ -553,6 +553,15 @@ class WC_Analytics_Tracking {
 	public static function get_properties( $event_name, $event_properties, $is_client_supplied = false ) {
 		$common_properties = self::get_common_properties();
 
+		// ClickHouse ingestion drops an event without a session id, and the client only writes
+		// the session cookie when ClickHouse is on.
+		if ( $event_name && ! $is_client_supplied && Features::is_clickhouse_enabled() && ! self::is_uuid( $common_properties['session_id'] ) ) {
+			$visitor_id = self::get_visitor_id();
+			if ( $visitor_id ) {
+				$common_properties['session_id'] = self::get_fallback_session_id( $visitor_id );
+			}
+		}
+
 		/**
 		 * Allow defining custom event properties in WooCommerce Analytics.
 		 *
@@ -605,6 +614,40 @@ class WC_Analytics_Tracking {
 		}
 
 		return $all_properties;
+	}
+
+	/**
+	 * Session id for a server-side event whose request lost the session cookie, which expires
+	 * 30 minutes after the session starts. Same for a visitor all UTC day, so a visitor's late
+	 * events count as one session. Mirrors Woo Ads' `ServerPixel::fallback_session_id()`.
+	 *
+	 * @since 0.19.2
+	 *
+	 * @param string   $visitor_id The event's visitor id (`_ui`).
+	 * @param int|null $now        Unix time; now by default.
+	 * @return string A UUID v5-shaped id.
+	 */
+	public static function get_fallback_session_id( $visitor_id, $now = null ) {
+		$hash = sha1( 'woocommerce-analytics-session:' . $visitor_id . ':' . gmdate( 'Y-m-d', $now ?? time() ) );
+
+		return sprintf(
+			'%s-%s-5%s-%s-%s',
+			substr( $hash, 0, 8 ),
+			substr( $hash, 8, 4 ),
+			substr( $hash, 13, 3 ),
+			dechex( 0x8 | ( hexdec( $hash[16] ) & 0x3 ) ) . substr( $hash, 17, 3 ),
+			substr( $hash, 20, 12 )
+		);
+	}
+
+	/**
+	 * Whether a value is a UUID string.
+	 *
+	 * @param mixed $value Value to check.
+	 * @return bool
+	 */
+	private static function is_uuid( $value ) {
+		return is_string( $value ) && 1 === preg_match( '/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iD', $value );
 	}
 
 	/**
