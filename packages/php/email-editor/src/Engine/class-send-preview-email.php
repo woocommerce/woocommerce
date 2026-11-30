@@ -36,6 +36,13 @@ class Send_Preview_Email {
 	private Personalizer $personalizer;
 
 	/**
+	 * Email post for the current preview personalization.
+	 *
+	 * @var \WP_Post|null
+	 */
+	private ?\WP_Post $preview_post = null;
+
+	/**
 	 * Send_Preview_Email constructor.
 	 *
 	 * @param Renderer     $renderer renderer instance.
@@ -101,7 +108,14 @@ class Send_Preview_Email {
 
 		$rendered_data = apply_filters( 'woocommerce_email_editor_send_preview_email_rendered_data', $rendered_data, $post );
 
-		return $this->set_personalize_content( $rendered_data['html'], $post );
+		$previous_post      = $this->preview_post;
+		$this->preview_post = $post;
+
+		try {
+			return $this->set_personalize_content( $rendered_data['html'] );
+		} finally {
+			$this->preview_post = $previous_post;
+		}
 	}
 
 	/**
@@ -140,11 +154,10 @@ class Send_Preview_Email {
 	/**
 	 * Personalize the content.
 	 *
-	 * @param string        $content HTML content.
-	 * @param \WP_Post|null $post Email post, if available.
+	 * @param string $content HTML content.
 	 * @return string
 	 */
-	public function set_personalize_content( string $content, ?\WP_Post $post = null ): string {
+	public function set_personalize_content( string $content ): string {
 		$current_user = wp_get_current_user();
 		$subscriber   = ! empty( $current_user->ID ) ? $current_user : null;
 
@@ -152,7 +165,7 @@ class Send_Preview_Email {
 			'recipient_email' => $subscriber ? $subscriber->user_email : null,
 			'is_user_preview' => true,
 		);
-		$personalizer_context = apply_filters( 'woocommerce_email_editor_send_preview_email_personalizer_context', $personalizer_context, $post );
+		$personalizer_context = apply_filters( 'woocommerce_email_editor_send_preview_email_personalizer_context', $personalizer_context, $this->preview_post );
 
 		$this->personalizer->set_context( $personalizer_context );
 		return $this->personalizer->personalize_content( $content );

@@ -180,6 +180,53 @@ class Send_Preview_Email_Test extends \Email_Editor_Integration_Test_Case {
 	}
 
 	/**
+	 * Test compatibility with existing subclass overrides.
+	 */
+	public function testLegacyPersonalizerOverrideRemainsCompatible(): void {
+		$preview = new class( $this->renderer_mock, $this->createMock( Personalizer::class ) ) extends Send_Preview_Email {
+			/**
+			 * Override personalization using the original public signature.
+			 *
+			 * @param string $content HTML content.
+			 * @return string
+			 */
+			public function set_personalize_content( string $content ): string {
+				return 'Overridden: ' . $content;
+			}
+		};
+
+		$post = $this->factory->post->create_and_get();
+
+		$this->assertSame( 'Overridden: test html', $preview->render_html( $post ) );
+	}
+
+	/**
+	 * Test that preview post context does not leak into direct calls.
+	 */
+	public function testPreviewPostContextIsReset(): void {
+		$post           = $this->factory->post->create_and_get();
+		$received_posts = array();
+
+		$filter = function ( $context, $email_post = null ) use ( &$received_posts ) {
+			$received_posts[] = $email_post;
+			return $context;
+		};
+
+		add_filter( 'woocommerce_email_editor_send_preview_email_personalizer_context', $filter, 10, 2 );
+
+		try {
+			$this->send_preview_email->render_html( $post );
+			$this->send_preview_email->set_personalize_content( 'test html' );
+		} finally {
+			remove_filter( 'woocommerce_email_editor_send_preview_email_personalizer_context', $filter );
+		}
+
+		$this->assertCount( 2, $received_posts );
+		$this->assertSame( $post->ID, $received_posts[0]->ID );
+		$this->assertNull( $received_posts[1] );
+	}
+
+	/**
 	 * Test the preview personalizer context filter receives the email post.
 	 */
 	public function testPreviewPersonalizerContextReceivesPost(): void {
