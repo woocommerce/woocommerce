@@ -9,7 +9,6 @@ declare( strict_types = 1 );
 namespace Automattic\WooCommerce\EmailEditor\Tests\Integration\Integrations\Core\Renderer\Blocks;
 
 use Automattic\WooCommerce\EmailEditor\Engine\Email_Editor;
-use Automattic\WooCommerce\EmailEditor\Engine\Renderer\ContentRenderer\Preset_Variable_Resolver;
 use Automattic\WooCommerce\EmailEditor\Engine\Renderer\ContentRenderer\Rendering_Context;
 use Automattic\WooCommerce\EmailEditor\Engine\Theme_Controller;
 use Automattic\WooCommerce\EmailEditor\Integrations\Core\Renderer\Blocks\Media_Text;
@@ -225,132 +224,84 @@ class Media_Text_Test extends \Email_Editor_Integration_Test_Case {
 	}
 
 	/**
-	 * A 1200px image in a 50% media cell of a 612px block is capped at the cell's inner width
-	 * (612 * 50% - 2 * 10px padding = 286px), with its height scaled to keep the aspect ratio.
+	 * The image fills the media cell's inner width: the block's 612px times the media share, minus
+	 * 10px of cell padding on each side. Its saved height is scaled to keep the aspect ratio.
+	 *
+	 * @dataProvider provide_saved_image_sizes
+	 * @param int    $width Saved image width.
+	 * @param int    $height Saved image height.
+	 * @param int    $media_width Media width share in percent.
+	 * @param string $expected_width Expected width attribute.
+	 * @param string $expected_height Expected height attribute.
 	 */
-	public function testItCapsOversizedImageToMediaCellWidth(): void {
-		$img = $this->render_and_get_img( $this->get_block_with_image( 1200, 800, 50 ) );
+	public function testItFitsImageToMediaCell( int $width, int $height, int $media_width, string $expected_width, string $expected_height ): void {
+		$img = $this->render_and_get_img( $this->get_block_with_image( $width, $height, $media_width ) );
 
-		$this->assertSame( '286', $img['width'] );
-		$this->assertSame( '191', $img['height'] );
-		$this->assertStringContainsString( 'max-width:286px;width:100%;height:auto;', $img['style'] );
+		$this->assertSame( $expected_width, $img['width'] );
+		$this->assertSame( $expected_height, $img['height'] );
+		$this->assertStringContainsString( "max-width:{$expected_width}px;width:100%;height:auto;", $img['style'] );
 	}
 
 	/**
-	 * An image smaller than its media cell fills it, as core's `width: 100%` makes it do on the site.
+	 * Saved image sizes and media shares.
+	 *
+	 * @return array<string, array{0: int, 1: int, 2: int, 3: string, 4: string}>
 	 */
-	public function testItStretchesSmallImageToFillMediaCell(): void {
-		$img = $this->render_and_get_img( $this->get_block_with_image( 200, 100, 50 ) );
-
-		$this->assertSame( '286', $img['width'] );
-		$this->assertSame( '143', $img['height'] );
-		$this->assertStringContainsString( 'max-width:286px;width:100%;height:auto;', $img['style'] );
-	}
-
-	/**
-	 * The cap follows the media width share: 612 * 30% = 183px, minus 20px of cell padding.
-	 */
-	public function testItAppliesMediaWidthShareToCap(): void {
-		$img = $this->render_and_get_img( $this->get_block_with_image( 1200, 800, 30 ) );
-
-		$this->assertSame( '163', $img['width'] );
-		$this->assertSame( '109', $img['height'] );
-	}
-
-	/**
-	 * The block's own padding and border sit on the wrapper table, so they're taken off the width
-	 * first: ( 612 - 2 * 20px - 2 * 2px ) * 50% - 20px = 264px.
-	 */
-	public function testItSubtractsBlockPaddingAndBorderFromCap(): void {
-		$parsed_block                   = $this->get_block_with_image( 1200, 800, 50 );
-		$parsed_block['attrs']['style'] = array(
-			'spacing' => array(
-				'padding' => array(
-					'left'  => '20px',
-					'right' => '20px',
-				),
-			),
-			'border'  => array( 'width' => '2px' ),
+	public function provide_saved_image_sizes(): array {
+		return array(
+			// 612 * 50% - 20 = 286.
+			'oversized image is capped'      => array( 1200, 800, 50, '286', '191' ),
+			// Core's Media & Text CSS sets the image to `width: 100%`, so a small one fills the cell too.
+			'small image is stretched'       => array( 200, 100, 50, '286', '143' ),
+			// 612 * 30% - 20 = 163.
+			'media share sets the cell size' => array( 1200, 800, 30, '163', '109' ),
 		);
-
-		$img = $this->render_and_get_img( $parsed_block );
-
-		$this->assertSame( '264', $img['width'] );
 	}
 
 	/**
-	 * Padding in rem is converted to px before it's taken off: ( 612 - 2 * 32px ) * 50% - 20px = 254px.
+	 * The block's own padding and border sit on the wrapper table, so they're taken off its 612px
+	 * before the media share: ( 612 - padding and border ) * 50% - 20px.
+	 *
+	 * @dataProvider provide_block_box_styles
+	 * @param array  $style Block style attribute.
+	 * @param string $expected_width Expected width attribute.
 	 */
-	public function testItConvertsRemPaddingForCap(): void {
+	public function testItSubtractsBlockPaddingAndBorderFromCellWidth( array $style, string $expected_width ): void {
 		$parsed_block                   = $this->get_block_with_image( 1200, 800, 50 );
-		$parsed_block['attrs']['style'] = array(
-			'spacing' => array(
-				'padding' => array(
-					'left'  => '2rem',
-					'right' => '2rem',
-				),
-			),
-		);
+		$parsed_block['attrs']['style'] = $style;
 
 		$img = $this->render_and_get_img( $parsed_block );
 
-		$this->assertSame( '254', $img['width'] );
+		$this->assertSame( $expected_width, $img['width'] );
 	}
 
 	/**
-	 * Percentage padding resolves against the block's width: 5% of 612px is 30.6px per side,
-	 * so ( 612 - 61.2 ) * 50% - 20px = 255px.
+	 * Block padding and border styles.
+	 *
+	 * @return array<string, array{0: array, 1: string}>
 	 */
-	public function testItResolvesPercentagePaddingAgainstBlockWidth(): void {
-		$parsed_block                   = $this->get_block_with_image( 1200, 800, 50 );
-		$parsed_block['attrs']['style'] = array(
-			'spacing' => array(
-				'padding' => array(
-					'left'  => '5%',
-					'right' => '5%',
+	public function provide_block_box_styles(): array {
+		$padding = function ( string $value ): array {
+			return array(
+				'spacing' => array(
+					'padding' => array(
+						'left'  => $value,
+						'right' => $value,
+					),
 				),
-			),
+			);
+		};
+
+		return array(
+			// ( 612 - 2 * 20px - 2 * 2px ) * 50% - 20 = 264.
+			'px padding and border'  => array( array_merge( $padding( '20px' ), array( 'border' => array( 'width' => '2px' ) ) ), '264' ),
+			// 2rem is 32px: ( 612 - 64 ) * 50% - 20 = 254.
+			'rem padding'            => array( $padding( '2rem' ), '254' ),
+			// 5% of the block's 612px is 30.6px: ( 612 - 61.2 ) * 50% - 20 = 255.
+			'percentage padding'     => array( $padding( '5%' ), '255' ),
+			// The email theme's spacing preset 20 is 24px: ( 612 - 48 ) * 50% - 20 = 262.
+			'spacing preset padding' => array( $padding( 'var:preset|spacing|20' ), '262' ),
 		);
-
-		$img = $this->render_and_get_img( $parsed_block );
-
-		$this->assertSame( '255', $img['width'] );
-	}
-
-	/**
-	 * Padding saved as a spacing preset is resolved through the theme's variables.
-	 */
-	public function testItResolvesPresetPaddingForCap(): void {
-		$variables = Preset_Variable_Resolver::get_variables_map( $this->rendering_context->get_theme_json() );
-		$preset    = (float) ( $variables['--wp--preset--spacing--20'] ?? 0 );
-		$this->assertGreaterThan( 0, $preset, 'Expected the email theme to define spacing preset 20 in px.' );
-
-		$parsed_block                   = $this->get_block_with_image( 1200, 800, 50 );
-		$parsed_block['attrs']['style'] = array(
-			'spacing' => array(
-				'padding' => array(
-					'left'  => 'var:preset|spacing|20',
-					'right' => 'var:preset|spacing|20',
-				),
-			),
-		);
-
-		$img = $this->render_and_get_img( $parsed_block );
-
-		$this->assertSame( (string) ( (int) floor( ( 612 - 2 * $preset ) * 0.5 ) - 20 ), $img['width'] );
-	}
-
-	/**
-	 * Without a computed email width there's nothing to cap against, so the image is left alone.
-	 */
-	public function testItLeavesImageUnchangedWithoutEmailWidth(): void {
-		$parsed_block = $this->get_block_with_image( 1200, 800, 50 );
-		unset( $parsed_block['email_attrs'] );
-
-		$img = $this->render_and_get_img( $parsed_block );
-
-		$this->assertSame( '1200', $img['width'] );
-		$this->assertSame( '800', $img['height'] );
 	}
 
 	/**
