@@ -1063,37 +1063,64 @@ class WC_Order_Item_Product_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox A line saved before statuses were recorded that carries no tax is not taxable once its order is $order_status, whatever its product says.
+	 * @testdox A line saved before statuses were recorded that carries no tax gets its status from what its paid order charged, whatever its product says.
+	 * @dataProvider provide_paid_orders_of_a_line_without_recorded_tax_status_or_tax
 	 *
-	 * @testWith ["processing"]
-	 *           ["completed"]
-	 *
-	 * @param string $order_status A paid order status.
+	 * @param callable $pay_order Puts the test order in the paid state of the case; receives the test.
+	 * @param string   $expected  The tax status the line gets.
 	 */
-	public function test_line_without_recorded_tax_status_or_tax_is_not_taxable_once_its_order_is_paid( string $order_status ): void {
+	public function test_line_without_recorded_tax_status_or_tax_gets_its_status_from_its_paid_order( callable $pay_order, string $expected ): void {
 		$item_id = $this->save_line_without_recorded_tax_status( array() );
-		$this->order->set_status( $order_status );
+		$pay_order( $this );
+
+		$item = new WC_Order_Item_Product( $item_id );
+		$this->assertSame( $expected, $item->get_tax_status() );
+
+		$this->product->delete( true );
+		$this->assertSame( $expected, ( new WC_Order_Item_Product( $item_id ) )->get_tax_status(), 'Deleting the product does not change the line.' );
+
+		$item->save();
+		$this->assertSame( $expected, wc_get_order_item_meta( $item_id, '_product_tax_status' ), 'The status found is saved with the line.' );
+	}
+
+	/**
+	 * Data provider for test_line_without_recorded_tax_status_or_tax_gets_its_status_from_its_paid_order.
+	 *
+	 * @return array
+	 */
+	public function provide_paid_orders_of_a_line_without_recorded_tax_status_or_tax(): array {
+		return array(
+			'order with the paid status processing'        => array( static fn( self $test ) => $test->pay_order_by_status_alone( OrderStatus::PROCESSING ), ProductTaxStatus::NONE ),
+			'order with the paid status completed'         => array( static fn( self $test ) => $test->pay_order_by_status_alone( OrderStatus::COMPLETED ), ProductTaxStatus::NONE ),
+			'order refunded after it was paid'             => array( static fn( self $test ) => $test->pay_order_then_set_status( OrderStatus::REFUNDED ), ProductTaxStatus::NONE ),
+			'order cancelled after it was paid'            => array( static fn( self $test ) => $test->pay_order_then_set_status( OrderStatus::CANCELLED ), ProductTaxStatus::NONE ),
+			'only shipping taxed, product now not taxable' => array( static fn( self $test ) => $test->pay_order_that_taxed_only_shipping( ProductTaxStatus::NONE ), ProductTaxStatus::SHIPPING ),
+			'only shipping taxed, product now taxable'     => array( static fn( self $test ) => $test->pay_order_that_taxed_only_shipping( ProductTaxStatus::TAXABLE ), ProductTaxStatus::SHIPPING ),
+			'only a later shipping line taxed'             => array( static fn( self $test ) => $test->pay_order_that_taxed_only_a_later_shipping_line(), ProductTaxStatus::SHIPPING ),
+			'shipping and another line taxed'              => array( static fn( self $test ) => $test->pay_order_that_taxed_shipping_and_another_line(), ProductTaxStatus::NONE ),
+		);
+	}
+
+	/**
+	 * Gives the test order a paid status and no paid date, with a product that is taxable.
+	 *
+	 * @param string $status A paid order status.
+	 */
+	private function pay_order_by_status_alone( string $status ): void {
+		$this->order->set_status( $status );
 		$this->order->set_date_paid( null );
 		$this->order->save();
 
 		$this->assertNull( wc_get_order( $this->order->get_id() )->get_date_paid(), 'Precondition: the order is paid by its status alone.' );
 		$this->assertSame( ProductTaxStatus::TAXABLE, $this->product->get_tax_status(), 'Precondition: the product is taxable.' );
-		$this->assertSame( ProductTaxStatus::NONE, ( new WC_Order_Item_Product( $item_id ) )->get_tax_status(), 'The line was charged no tax, and its product is not read.' );
-
-		$this->product->delete( true );
-		$this->assertSame( ProductTaxStatus::NONE, ( new WC_Order_Item_Product( $item_id ) )->get_tax_status(), 'Deleting the product does not make the line taxable.' );
 	}
 
 	/**
-	 * @testdox A line saved before statuses were recorded that carries no tax stays not taxable when its paid order becomes $later_status.
-	 *
-	 * @testWith ["refunded"]
-	 *           ["cancelled"]
+	 * Pays the test order, then gives it a status that is not a paid one.
 	 *
 	 * @param string $later_status The status the order takes after it was paid.
 	 */
-	public function test_line_without_recorded_tax_status_or_tax_stays_not_taxable_after_its_order_was_paid( string $later_status ): void {
-		$item_id = $this->save_line_without_recorded_tax_status( array() );
+	private function pay_order_then_set_status( string $later_status ): void {
 		$this->order->set_status( OrderStatus::PROCESSING );
 		$this->order->save();
 		$this->order->set_status( $later_status );
@@ -1101,7 +1128,65 @@ class WC_Order_Item_Product_Test extends WC_Unit_Test_Case {
 
 		$this->assertFalse( $this->order->is_paid(), 'Precondition: the order no longer has a paid status.' );
 		$this->assertNotNull( $this->order->get_date_paid(), 'Precondition: the order keeps its paid date.' );
-		$this->assertSame( ProductTaxStatus::NONE, ( new WC_Order_Item_Product( $item_id ) )->get_tax_status() );
+	}
+
+	/**
+	 * Gives the shipping of the test order a tax amount, as on an order whose shipping was taxed.
+	 */
+	private function charge_tax_on_shipping(): void {
+		foreach ( $this->order->get_shipping_methods() as $shipping ) {
+			$shipping->set_taxes( array( 'total' => array( 1 => '1.00' ) ) );
+			$shipping->save();
+		}
+	}
+
+	/**
+	 * Pays the test order with tax on its shipping and on no line.
+	 *
+	 * @param string $product_status The tax status the product has now.
+	 */
+	private function pay_order_that_taxed_only_shipping( string $product_status ): void {
+		$this->charge_tax_on_shipping();
+		$this->order->set_status( OrderStatus::PROCESSING );
+		$this->order->save();
+		$this->product->set_tax_status( $product_status );
+		$this->product->save();
+	}
+
+	/**
+	 * Pays the test order with tax on a second shipping line and on nothing else.
+	 */
+	private function pay_order_that_taxed_only_a_later_shipping_line(): void {
+		$express = new WC_Order_Item_Shipping();
+		$express->set_props(
+			array(
+				'method_title' => 'Express',
+				'method_id'    => 'flat_rate',
+				'total'        => '5',
+			)
+		);
+		$express->set_taxes( array( 'total' => array( 1 => '1.00' ) ) );
+		$this->order->add_item( $express );
+		$this->order->set_status( OrderStatus::PROCESSING );
+		$this->order->save();
+
+		$taxed = array_map( fn( $shipping ) => array() !== $shipping->get_taxes()['total'], array_values( $this->order->get_shipping_methods() ) );
+		$this->assertSame( array( false, true ), $taxed, 'Precondition: the first shipping line was not taxed, the second was.' );
+	}
+
+	/**
+	 * Pays the test order with tax on its shipping and on another line, the one shipping takes its tax class from.
+	 */
+	private function pay_order_that_taxed_shipping_and_another_line(): void {
+		$this->save_line_without_recorded_tax_status(
+			array(
+				'total'    => array( 1 => '2.00' ),
+				'subtotal' => array( 1 => '2.00' ),
+			)
+		);
+		$this->charge_tax_on_shipping();
+		$this->order->set_status( OrderStatus::PROCESSING );
+		$this->order->save();
 	}
 
 	/**
@@ -1135,21 +1220,6 @@ class WC_Order_Item_Product_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox The status found for a line that carries no tax in a paid order is saved with it.
-	 */
-	public function test_status_found_from_a_paid_order_is_saved_with_the_line(): void {
-		$item_id = $this->save_line_without_recorded_tax_status( array() );
-		$this->order->set_status( OrderStatus::PROCESSING );
-		$this->order->save();
-
-		$item = new WC_Order_Item_Product( $item_id );
-		$item->get_tax_status();
-		$item->save();
-
-		$this->assertSame( ProductTaxStatus::NONE, wc_get_order_item_meta( $item_id, '_product_tax_status' ) );
-	}
-
-	/**
 	 * @testdox A line saved before statuses were recorded that is taxed while its order is unpaid stays taxable when the order is paid in the same request.
 	 */
 	public function test_line_taxed_while_its_order_was_unpaid_stays_taxable_once_the_order_is_paid(): void {
@@ -1171,80 +1241,6 @@ class WC_Order_Item_Product_Test extends WC_Unit_Test_Case {
 		$this->product->save();
 
 		$this->assertSame( ProductTaxStatus::TAXABLE, $line->get_tax_status() );
-	}
-
-	/**
-	 * Gives the shipping of the test order a tax amount, as on an order whose shipping was taxed.
-	 */
-	private function charge_tax_on_shipping(): void {
-		foreach ( $this->order->get_shipping_methods() as $shipping ) {
-			$shipping->set_taxes( array( 'total' => array( 1 => '1.00' ) ) );
-			$shipping->save();
-		}
-	}
-
-	/**
-	 * @testdox A line saved before statuses were recorded that carries no tax is "shipping only" when its paid order charged tax on shipping and on no line, whatever its product says.
-	 *
-	 * @testWith ["none"]
-	 *           ["taxable"]
-	 *
-	 * @param string $product_status The product's tax status now.
-	 */
-	public function test_line_without_recorded_tax_status_or_tax_is_shipping_only_when_only_shipping_was_taxed( string $product_status ): void {
-		$item_id = $this->save_line_without_recorded_tax_status( array() );
-		$this->charge_tax_on_shipping();
-		$this->order->set_status( OrderStatus::PROCESSING );
-		$this->order->save();
-		$this->product->set_tax_status( $product_status );
-		$this->product->save();
-
-		$item = new WC_Order_Item_Product( $item_id );
-		$this->assertSame( ProductTaxStatus::SHIPPING, $item->get_tax_status(), 'Shipping is only taxed when a line is taxable or "shipping only", and the line carries no tax.' );
-
-		$item->save();
-		$this->assertSame( ProductTaxStatus::SHIPPING, wc_get_order_item_meta( $item_id, '_product_tax_status' ), 'The status found is saved with the line.' );
-	}
-
-	/**
-	 * @testdox A line saved before statuses were recorded that carries no tax is "shipping only" when only a later shipping line of its paid order was taxed.
-	 */
-	public function test_line_without_recorded_tax_status_or_tax_is_shipping_only_when_a_later_shipping_line_was_taxed(): void {
-		$item_id = $this->save_line_without_recorded_tax_status( array() );
-		$express = new WC_Order_Item_Shipping();
-		$express->set_props(
-			array(
-				'method_title' => 'Express',
-				'method_id'    => 'flat_rate',
-				'total'        => '5',
-			)
-		);
-		$express->set_taxes( array( 'total' => array( 1 => '1.00' ) ) );
-		$this->order->add_item( $express );
-		$this->order->set_status( OrderStatus::PROCESSING );
-		$this->order->save();
-		$taxed = array_map( fn( $shipping ) => array() !== $shipping->get_taxes()['total'], array_values( $this->order->get_shipping_methods() ) );
-		$this->assertSame( array( false, true ), $taxed, 'Precondition: the first shipping line was not taxed, the second was.' );
-
-		$this->assertSame( ProductTaxStatus::SHIPPING, ( new WC_Order_Item_Product( $item_id ) )->get_tax_status() );
-	}
-
-	/**
-	 * @testdox A line saved before statuses were recorded that carries no tax is not taxable when another line of its paid order carries tax, even if shipping was taxed.
-	 */
-	public function test_line_without_recorded_tax_status_or_tax_is_not_taxable_when_another_line_was_taxed(): void {
-		$item_id = $this->save_line_without_recorded_tax_status( array() );
-		$this->save_line_without_recorded_tax_status(
-			array(
-				'total'    => array( 1 => '2.00' ),
-				'subtotal' => array( 1 => '2.00' ),
-			)
-		);
-		$this->charge_tax_on_shipping();
-		$this->order->set_status( OrderStatus::PROCESSING );
-		$this->order->save();
-
-		$this->assertSame( ProductTaxStatus::NONE, ( new WC_Order_Item_Product( $item_id ) )->get_tax_status(), 'The taxed line is the one shipping takes its tax class from.' );
 	}
 
 	/**
