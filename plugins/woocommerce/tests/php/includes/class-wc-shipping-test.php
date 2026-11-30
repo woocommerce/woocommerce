@@ -71,9 +71,7 @@ class WC_Shipping_Test extends WC_Unit_Test_Case {
 			),
 		);
 
-		foreach ( $expected_rates as $rate ) {
-			$this->assertArrayHasKey( $rate, $result['rates'] );
-		}
+		$this->assertEqualsCanonicalizing( $expected_rates, array_keys( $result['rates'] ) );
 	}
 
 	/**
