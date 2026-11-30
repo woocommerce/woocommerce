@@ -7,6 +7,7 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Internal\Abilities\Domain\Traits;
 
+use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
 use Automattic\WooCommerce\Internal\RestApi\Routes\V4\ShippingZoneMethod\ShippingZoneMethodService;
 
 defined( 'ABSPATH' ) || exit;
@@ -69,9 +70,18 @@ trait ShippingZoneAbilityTrait {
 	 * Format a zone for ability output.
 	 *
 	 * @param \WC_Shipping_Zone $zone Zone.
-	 * @return array
+	 * @return array|\WP_Error A WP_Error when an extension field value does not match its schema.
 	 */
-	private static function format_zone_for_response( \WC_Shipping_Zone $zone ): array {
+	private static function format_zone_for_response( \WC_Shipping_Zone $zone ) {
+		$methods = array();
+		foreach ( array_values( $zone->get_shipping_methods() ) as $method ) {
+			$formatted = self::format_method( $method );
+			if ( is_wp_error( $formatted ) ) {
+				return $formatted;
+			}
+			$methods[] = $formatted;
+		}
+
 		return array(
 			'id'        => $zone->get_id(),
 			'name'      => $zone->get_zone_name(),
@@ -85,7 +95,7 @@ trait ShippingZoneAbilityTrait {
 				},
 				array_values( $zone->get_zone_locations() )
 			),
-			'methods'   => array_map( static fn( \WC_Shipping_Method $method ): array => self::format_method( $method ), array_values( $zone->get_shipping_methods() ) ),
+			'methods'   => $methods,
 		);
 	}
 
@@ -94,9 +104,9 @@ trait ShippingZoneAbilityTrait {
 	 * fields Core declares, since extensions can add fields to them through filters.
 	 *
 	 * @param \WC_Shipping_Method $method Method.
-	 * @return array
+	 * @return array|\WP_Error A WP_Error when an extension field value does not match its schema.
 	 */
-	private static function format_method( \WC_Shipping_Method $method ): array {
+	private static function format_method( \WC_Shipping_Method $method ) {
 		$data = array(
 			'instance_id' => (int) $method->get_instance_id(),
 			'method_id'   => (string) $method->id,
@@ -120,7 +130,7 @@ trait ShippingZoneAbilityTrait {
 			$data['settings'] = (object) $settings;
 		}
 
-		return $data;
+		return ExtensibleAbilities::add_fields_to_object( $data, 'shipping_method', $method );
 	}
 
 	/**
@@ -135,18 +145,19 @@ trait ShippingZoneAbilityTrait {
 			return new \WP_Error( 'woocommerce_ability_shipping_method_not_found', __( 'The shipping method was saved but could not be read back.', 'woocommerce' ), array( 'status' => 500 ) );
 		}
 
-		return array( 'method' => self::format_method( $method ) );
+		$data = self::format_method( $method );
+
+		return is_wp_error( $data ) ? $data : array( 'method' => $data );
 	}
 
 	/**
-	 * Write the enabled state, order and settings of a Core method, the way the shipping settings screen saves them.
+	 * Check the changes of a method and convert its settings to the values its settings form posts.
 	 *
-	 * @param \WC_Shipping_Method $method  Method of the zone.
-	 * @param \WC_Shipping_Zone   $zone    Zone of the method.
-	 * @param array               $input   Ability input with optional `enabled`, `order` and `settings`.
-	 * @return null|\WP_Error
+	 * @param \WC_Shipping_Method $method Method.
+	 * @param array               $input  Ability input with optional `enabled`, `order` and `settings`.
+	 * @return array|\WP_Error The changes for write_method_changes().
 	 */
-	private static function write_method_changes( \WC_Shipping_Method $method, \WC_Shipping_Zone $zone, array $input ): ?\WP_Error {
+	private static function prepare_method_changes( \WC_Shipping_Method $method, array $input ) {
 		$data = array_intersect_key( $input, array_flip( array( 'enabled', 'order' ) ) );
 
 		if ( isset( $input['settings'] ) ) {
@@ -158,11 +169,23 @@ trait ShippingZoneAbilityTrait {
 			$data['settings'] = wp_slash( $settings );
 		}
 
-		if ( empty( $data ) ) {
+		return $data;
+	}
+
+	/**
+	 * Write the enabled state, order and settings of a method, the way the shipping settings screen saves them.
+	 *
+	 * @param \WC_Shipping_Method $method  Method of the zone.
+	 * @param \WC_Shipping_Zone   $zone    Zone of the method.
+	 * @param array               $changes Changes from prepare_method_changes().
+	 * @return null|\WP_Error
+	 */
+	private static function write_method_changes( \WC_Shipping_Method $method, \WC_Shipping_Zone $zone, array $changes ): ?\WP_Error {
+		if ( empty( $changes ) ) {
 			return null;
 		}
 
-		$result = wc_get_container()->get( ShippingZoneMethodService::class )->update_shipping_zone_method( $method, $method->get_instance_id(), $data, $zone->get_id() );
+		$result = wc_get_container()->get( ShippingZoneMethodService::class )->update_shipping_zone_method( $method, $method->get_instance_id(), $changes, $zone->get_id() );
 
 		// The service bumps the cache version only when the enabled state or order changes, and not when that fails after the settings were saved.
 		\WC_Cache_Helper::get_transient_version( 'shipping', true );
@@ -345,7 +368,7 @@ trait ShippingZoneAbilityTrait {
 	 * @return array
 	 */
 	private static function get_method_output_schema(): array {
-		return array(
+		$schema = array(
 			'type'                 => 'object',
 			'properties'           => array(
 				'instance_id' => array( 'type' => 'integer' ),
@@ -361,5 +384,7 @@ trait ShippingZoneAbilityTrait {
 			),
 			'additionalProperties' => false,
 		);
+
+		return ExtensibleAbilities::add_fields_schema( $schema, 'shipping_method' );
 	}
 }
