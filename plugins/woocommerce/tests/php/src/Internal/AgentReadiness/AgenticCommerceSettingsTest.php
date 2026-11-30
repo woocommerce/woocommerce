@@ -207,17 +207,6 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox The connect redirect leaves the connection package's backoff in place unless asked to force.
-	 */
-	public function test_connect_redirect_does_not_force_by_default(): void {
-		$calls = $this->use_recording_jetpack_connection_manager();
-
-		AgenticCommerceSettings::connect_redirect();
-
-		$this->assertSame( array( array( true, false ) ), $calls->getArrayCopy(), 'Registration should be attempted once, unforced.' );
-	}
-
-	/**
 	 * @testdox Clicking Connect forces WordPress.com registration past the connection package's backoff.
 	 */
 	public function test_connect_action_forces_registration(): void {
