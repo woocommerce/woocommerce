@@ -10,12 +10,22 @@ import userEvent from '@testing-library/user-event';
 import { getFieldLabel, getValidityMessageForInput } from '../index';
 
 describe( 'getFieldLabel', () => {
-	it( 'Lowercases a label with mixed casing', () => {
-		expect( getFieldLabel( 'ZIP Code' ) ).toBe( 'zip code' );
+	it( 'Lowercases a label without uppercase words', () => {
+		expect( getFieldLabel( 'First name' ) ).toBe( 'first name' );
+		expect( getFieldLabel( 'Town / City' ) ).toBe( 'town / city' );
 	} );
 	it( 'Keeps the casing of a label written entirely in uppercase', () => {
 		expect( getFieldLabel( 'CEP' ) ).toBe( 'CEP' );
 		expect( getFieldLabel( 'CPF / CNPJ' ) ).toBe( 'CPF / CNPJ' );
+	} );
+	it( 'Keeps uppercase words and lowercases the rest of the label', () => {
+		expect( getFieldLabel( 'ZIP Code' ) ).toBe( 'ZIP code' );
+		expect( getFieldLabel( 'VAT Number' ) ).toBe( 'VAT number' );
+		expect( getFieldLabel( 'Government ID' ) ).toBe( 'government ID' );
+		expect( getFieldLabel( 'CEP (optional)' ) ).toBe( 'CEP (optional)' );
+	} );
+	it( 'Lowercases a single uppercase letter', () => {
+		expect( getFieldLabel( 'Plan A' ) ).toBe( 'plan a' );
 	} );
 	it( 'Returns a generic label when there is no label', () => {
 		expect( getFieldLabel( undefined ) ).toBe( 'field' );
