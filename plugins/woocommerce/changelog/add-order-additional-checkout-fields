@@ -1,0 +1,4 @@
+Significance: minor
+Type: add
+
+Add additional checkout fields, with labels and display values, to the orders REST API response.

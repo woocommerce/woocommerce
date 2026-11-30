@@ -1,5 +1,7 @@
 <?php
 
+use Automattic\WooCommerce\Blocks\Domain\Services\CheckoutFields;
+use Automattic\WooCommerce\Blocks\Package;
 use Automattic\WooCommerce\Caches\OrderCache;
 use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Internal\CostOfGoodsSold\CogsAwareUnitTestSuiteTrait;
@@ -70,6 +72,10 @@ class WC_REST_Orders_Controller_Tests extends WC_REST_Unit_Test_Case {
 	public function tearDown(): void {
 		unregister_post_type( 'shop_test' );
 
+		foreach ( array( 'test/rest-floor', 'test/rest-gift-wrap', 'test/rest-notes' ) as $field_id ) {
+			__internal_woocommerce_blocks_deregister_checkout_field( $field_id );
+		}
+
 		$this->toggle_cot_feature_and_usage( $this->cot_state );
 
 		parent::tearDown();
@@ -128,6 +134,7 @@ class WC_REST_Orders_Controller_Tests extends WC_REST_Unit_Test_Case {
 			'is_editable',
 			'needs_payment',
 			'needs_processing',
+			'additional_checkout_fields',
 		);
 
 		if ( $with_cogs_enabled ) {
@@ -3010,5 +3017,213 @@ class WC_REST_Orders_Controller_Tests extends WC_REST_Unit_Test_Case {
 		$this->assertTrue( $order->get_data_store()->get_recorded_coupon_usage_counts( $order ) );
 		$this->assertEquals( 1, ( new WC_Coupon( 'usage-coupon-a' ) )->get_usage_count() );
 		$this->assertEquals( 1, ( new WC_Coupon( 'usage-coupon-b' ) )->get_usage_count() );
+	}
+
+	/**
+	 * Register one additional checkout field of each kind used by the tests.
+	 */
+	private function register_additional_checkout_fields(): void {
+		woocommerce_register_additional_checkout_field(
+			array(
+				'id'       => 'test/rest-floor',
+				'label'    => 'Floor',
+				'location' => 'address',
+				'type'     => 'select',
+				'options'  => array(
+					array(
+						'label' => 'Ground',
+						'value' => 'g',
+					),
+					array(
+						'label' => 'First',
+						'value' => '1',
+					),
+				),
+			)
+		);
+		woocommerce_register_additional_checkout_field(
+			array(
+				'id'       => 'test/rest-gift-wrap',
+				'label'    => 'Gift wrap',
+				'location' => 'contact',
+				'type'     => 'checkbox',
+			)
+		);
+		woocommerce_register_additional_checkout_field(
+			array(
+				'id'       => 'test/rest-notes',
+				'label'    => 'Delivery notes',
+				'location' => 'order',
+				'type'     => 'text',
+			)
+		);
+	}
+
+	/**
+	 * Create an order with values saved for the test additional checkout fields.
+	 *
+	 * @param bool $gift_wrap The value saved for the checkbox field.
+	 * @return WC_Order
+	 */
+	private function create_order_with_additional_checkout_fields( bool $gift_wrap ): WC_Order {
+		$checkout_fields = Package::container()->get( CheckoutFields::class );
+		$order           = OrderHelper::create_order( $this->user );
+		$checkout_fields->persist_field_for_order( 'test/rest-floor', '1', $order, 'billing', false );
+		$checkout_fields->persist_field_for_order( 'test/rest-floor', 'g', $order, 'shipping', false );
+		$checkout_fields->persist_field_for_order( 'test/rest-gift-wrap', $gift_wrap, $order, 'other', false );
+		$checkout_fields->persist_field_for_order( 'test/rest-notes', 'Leave at door', $order, 'other', false );
+		$order->save();
+
+		return $order;
+	}
+
+	/**
+	 * @testdox Additional checkout fields are returned with labels, display values and stored values.
+	 *
+	 * @testWith [true]
+	 *           [false]
+	 *
+	 * @param bool $hpos_enabled Whether HPOS is enabled.
+	 */
+	public function test_order_includes_additional_checkout_fields( bool $hpos_enabled ): void {
+		$this->toggle_cot_feature_and_usage( $hpos_enabled );
+		$this->register_additional_checkout_fields();
+		$order = $this->create_order_with_additional_checkout_fields( true );
+
+		$response = $this->server->dispatch( new WP_REST_Request( 'GET', '/wc/v3/orders/' . $order->get_id() ) );
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame(
+			array(
+				'billing'  => array(
+					array(
+						'id'        => 'test/rest-floor',
+						'label'     => 'Floor',
+						'type'      => 'select',
+						'value'     => 'First',
+						'raw_value' => '1',
+					),
+				),
+				'shipping' => array(
+					array(
+						'id'        => 'test/rest-floor',
+						'label'     => 'Floor',
+						'type'      => 'select',
+						'value'     => 'Ground',
+						'raw_value' => 'g',
+					),
+				),
+				'contact'  => array(
+					array(
+						'id'        => 'test/rest-gift-wrap',
+						'label'     => 'Gift wrap',
+						'type'      => 'checkbox',
+						'value'     => 'Yes',
+						'raw_value' => true,
+					),
+				),
+				'order'    => array(
+					array(
+						'id'        => 'test/rest-notes',
+						'label'     => 'Delivery notes',
+						'type'      => 'text',
+						'value'     => 'Leave at door',
+						'raw_value' => 'Leave at door',
+					),
+				),
+			),
+			$response->get_data()['additional_checkout_fields'],
+			'Each field should have exactly the id, label, type, value and raw_value keys.'
+		);
+	}
+
+	/**
+	 * @testdox An unchecked checkbox field is returned as "No" with a false stored value.
+	 *
+	 * @testWith [true]
+	 *           [false]
+	 *
+	 * @param bool $hpos_enabled Whether HPOS is enabled.
+	 */
+	public function test_order_additional_checkout_fields_unchecked_checkbox( bool $hpos_enabled ): void {
+		$this->toggle_cot_feature_and_usage( $hpos_enabled );
+		$this->register_additional_checkout_fields();
+		$order = $this->create_order_with_additional_checkout_fields( false );
+
+		$response = $this->server->dispatch( new WP_REST_Request( 'GET', '/wc/v3/orders/' . $order->get_id() ) );
+
+		$contact = $response->get_data()['additional_checkout_fields']['contact'];
+		$this->assertSame( 'No', $contact[0]['value'], 'An unchecked checkbox should display as No.' );
+		$this->assertFalse( $contact[0]['raw_value'], 'An unchecked checkbox should have a false stored value.' );
+	}
+
+	/**
+	 * @testdox Additional checkout fields are present with empty groups when the order has no saved values.
+	 *
+	 * @testWith [true]
+	 *           [false]
+	 *
+	 * @param bool $hpos_enabled Whether HPOS is enabled.
+	 */
+	public function test_order_without_additional_checkout_field_values_has_empty_groups( bool $hpos_enabled ): void {
+		$this->toggle_cot_feature_and_usage( $hpos_enabled );
+		$this->register_additional_checkout_fields();
+		$order = OrderHelper::create_order( $this->user );
+
+		$response = $this->server->dispatch( new WP_REST_Request( 'GET', '/wc/v3/orders/' . $order->get_id() ) );
+
+		$this->assertSame(
+			array(
+				'billing'  => array(),
+				'shipping' => array(),
+				'contact'  => array(),
+				'order'    => array(),
+			),
+			$response->get_data()['additional_checkout_fields']
+		);
+	}
+
+	/**
+	 * @testdox Each order in the orders list includes its additional checkout fields.
+	 *
+	 * @testWith [true]
+	 *           [false]
+	 *
+	 * @param bool $hpos_enabled Whether HPOS is enabled.
+	 */
+	public function test_orders_list_includes_additional_checkout_fields( bool $hpos_enabled ): void {
+		$this->toggle_cot_feature_and_usage( $hpos_enabled );
+		$this->register_additional_checkout_fields();
+		$order_with_fields    = $this->create_order_with_additional_checkout_fields( true );
+		$order_without_fields = OrderHelper::create_order( $this->user );
+
+		$response = $this->server->dispatch( new WP_REST_Request( 'GET', '/wc/v3/orders' ) );
+
+		$this->assertSame( 200, $response->get_status() );
+		$fields_by_order_id = array_column( $response->get_data(), 'additional_checkout_fields', 'id' );
+		$this->assertSame( 'Leave at door', $fields_by_order_id[ $order_with_fields->get_id() ]['order'][0]['value'] );
+		$this->assertSame( array(), $fields_by_order_id[ $order_without_fields->get_id() ]['order'] );
+	}
+
+	/**
+	 * @testdox Additional checkout fields can be requested with the _fields parameter.
+	 *
+	 * @testWith [true]
+	 *           [false]
+	 *
+	 * @param bool $hpos_enabled Whether HPOS is enabled.
+	 */
+	public function test_additional_checkout_fields_can_be_requested_with_fields_param( bool $hpos_enabled ): void {
+		$this->toggle_cot_feature_and_usage( $hpos_enabled );
+		$this->register_additional_checkout_fields();
+		$order = $this->create_order_with_additional_checkout_fields( true );
+
+		$request = new WP_REST_Request( 'GET', '/wc/v3/orders/' . $order->get_id() );
+		$request->set_param( '_fields', 'id,additional_checkout_fields' );
+		$response = $this->server->dispatch( $request );
+
+		$data = $response->get_data();
+		$this->assertSame( array( 'id', 'additional_checkout_fields' ), array_keys( $data ) );
+		$this->assertSame( 'First', $data['additional_checkout_fields']['billing'][0]['value'] );
 	}
 }
