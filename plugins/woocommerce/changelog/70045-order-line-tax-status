@@ -1,4 +1,4 @@
 Significance: patch
 Type: fix
 
-Keep the tax status a product had when it was ordered, so recalculating an order no longer adds or drops tax after the product changes.
+Recalculating an order uses the tax status each product line was sold with, even after the product's status changed or it was deleted.
