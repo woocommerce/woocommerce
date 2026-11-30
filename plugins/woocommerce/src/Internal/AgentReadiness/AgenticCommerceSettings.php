@@ -139,11 +139,13 @@ class AgenticCommerceSettings implements RegisterHooksInterface {
 	 * Where Connect to WordPress.com goes: the authorization URL, or back to the Overview with an error
 	 * when the site can't be registered or that URL is not https on WordPress.com.
 	 *
+	 * Only a Connect click reaches this, so registration is forced past the connection package's backoff.
+	 *
 	 * @since 11.4.0
 	 */
 	public static function connect_redirect(): string {
 		self::ensure_jetpack_activation_source();
-		$result    = JetpackConnection::get_authorization_url( add_query_arg( self::CONNECT_RESULT, 'connected', self::url() ), 'woocommerce-core-profiler' );
+		$result    = JetpackConnection::get_authorization_url( add_query_arg( self::CONNECT_RESULT, 'connected', self::url() ), 'woocommerce-core-profiler', true );
 		$candidate = ! empty( $result['success'] ) && is_string( $result['url'] ?? null ) ? $result['url'] : '';
 		$url       = self::wordpress_com_https_url( $candidate );
 		return '' !== $url ? $url : add_query_arg( self::CONNECT_RESULT, 'error', self::url() );
