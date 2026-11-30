@@ -220,56 +220,6 @@ class OrderCreateTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-<<<<<<< HEAD
-	 * @testdox Should return the saved order, not changes that a listener made in memory after the only save, with the feature on.
-	 */
-	public function test_returns_the_saved_order(): void {
-		$this->set_feature( true );
-		$product = WC_Helper_Product::create_simple_product();
-		add_action(
-			'woocommerce_after_order_object_save',
-			static function ( \WC_Order $order ): void {
-				$order->set_billing_email( 'unsaved@example.com' );
-			}
-		);
-
-		$result = $this->execute(
-			array(
-				'billing'    => array( 'email' => 'ana@example.com' ),
-				'line_items' => array( array( 'product_id' => $product->get_id() ) ),
-			)
-		);
-
-		$this->assertSame( 'ana@example.com', $result['order']['billing_email'] );
-		$this->assertArrayHasKey( 'date_modified', $result['order'] );
-		$this->assertCount( 1, $result['order']['line_items'] );
-=======
-	 * @testdox Should create a pending order with the payment method and its title from an enabled gateway.
-	 *
-	 * @dataProvider feature_states
-	 * @param bool $enabled Whether the extensible abilities feature is on.
-	 */
-	public function test_creates_an_order_with_a_payment_method( bool $enabled ): void {
-		$this->set_feature( $enabled );
-		$this->enable_gateway( 'cheque', 'Purchase order' );
-		$product = WC_Helper_Product::create_simple_product();
-
-		$result = $this->execute(
-			array(
-				'payment_method' => 'cheque',
-				'line_items'     => array( array( 'product_id' => $product->get_id() ) ),
-			)
-		);
-
-		$order = wc_get_order( $result['order']['id'] );
-		$this->assertSame( 'cheque', $order->get_payment_method() );
-		$this->assertSame( 'Purchase order', $order->get_payment_method_title() );
-		$this->assertSame( OrderStatus::PENDING, $order->get_status() );
-		$this->assertNull( $order->get_date_paid() );
->>>>>>> 7c66e61d3e (Remove the order stage methods and restore 11.3.1 saving behavior (#71526))
-	}
-
-	/**
 	 * @testdox Should roll back the saved order when its status cannot be set with the feature off.
 	 */
 	public function test_rolls_back_the_order_when_the_status_change_fails(): void {

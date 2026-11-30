@@ -30,21 +30,6 @@ class WC_Order extends WC_Abstract_Order {
 	protected $status_transition = false;
 
 	/**
-<<<<<<< HEAD
-	 * Whether set_status() leaves woocommerce_order_edit_status to the next save(). stage_status() sets it.
-	 *
-	 * @var bool
-	 */
-	private $staging_status = false;
-=======
-	 * Whether set_payment_mode() was called on this object since the last gateway switch was saved.
-	 *
-	 * @var bool
-	 */
-	private $payment_mode_recorded = false;
->>>>>>> 7c66e61d3e (Remove the order stage methods and restore 11.3.1 saving behavior (#71526))
-
-	/**
 	 * Order Data array. This is the core order data exposed in APIs since 3.0.0.
 	 *
 	 * @since 3.0.0

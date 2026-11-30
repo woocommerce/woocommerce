@@ -122,11 +122,7 @@ class OrderCreate extends ActionableAbility {
 	}
 
 	/**
-<<<<<<< HEAD
-	 * Set the customer, addresses and lines in memory, then the status. Every refusal comes back in one error.
-=======
-	 * Set the customer, addresses, payment method and lines in memory. save() sets the status. Every refusal comes back in one error.
->>>>>>> 7c66e61d3e (Remove the order stage methods and restore 11.3.1 saving behavior (#71526))
+	 * Set the customer, addresses and lines in memory. save() sets the status. Every refusal comes back in one error.
 	 *
 	 * @param \WC_Order $subject New order.
 	 * @param array     $input   Ability input.
