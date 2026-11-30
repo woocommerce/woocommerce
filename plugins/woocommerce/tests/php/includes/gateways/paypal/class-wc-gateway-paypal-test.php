@@ -302,4 +302,62 @@ class WC_Gateway_Paypal_Test extends \WC_Unit_Test_Case {
 			),
 		);
 	}
+
+	/**
+	 * @testdox Saving PayPal Standard settings forces WordPress.com registration; the onboarding after an update does not.
+	 *
+	 * @testWith ["settings save", true]
+	 *           ["update", false]
+	 *
+	 * @param string $trigger What starts the Transact onboarding.
+	 * @param bool   $forced  Whether registration should be forced.
+	 */
+	public function test_transact_onboarding_forces_registration_only_on_settings_save( string $trigger, bool $forced ): void {
+		update_option(
+			'woocommerce_paypal_settings',
+			array(
+				'enabled'        => 'yes',
+				'email'          => 'merchant@example.com',
+				'invoice_prefix' => 'WC-',
+			)
+		);
+		add_filter( 'woocommerce_paypal_use_orders_v2', '__return_true' );
+		wp_set_current_user( $this->factory->user->create( array( 'role' => 'administrator' ) ) );
+		set_current_screen( 'woocommerce_page_wc-settings' );
+
+		$calls   = new \ArrayObject();
+		$manager = $this->createMock( \Automattic\Jetpack\Connection\Manager::class );
+		$manager->method( 'is_connected' )->willReturn( false );
+		// A failed registration stops the onboarding before it calls the Transact API.
+		$manager->method( 'try_registration' )->willReturnCallback(
+			static function ( ...$args ) use ( $calls ) {
+				$calls[] = $args;
+				return new \WP_Error( 'registration_failed', 'Registration failed' );
+			}
+		);
+		$gateway = $this->getMockBuilder( WC_Gateway_Paypal::class )
+			->onlyMethods( array( 'get_jetpack_connection_manager' ) )
+			->getMock();
+		$gateway->method( 'get_jetpack_connection_manager' )->willReturn( $manager );
+
+		try {
+			if ( 'settings save' === $trigger ) {
+				$gateway->set_post_data(
+					array(
+						'woocommerce_paypal_enabled' => '1',
+						'woocommerce_paypal_email'   => 'merchant@example.com',
+						'woocommerce_paypal_invoice_prefix' => 'WCB-',
+					)
+				);
+				$this->assertTrue( $gateway->process_admin_options(), 'The changed settings should be saved.' );
+			} else {
+				$gateway->maybe_onboard_with_transact();
+			}
+		} finally {
+			set_current_screen( 'front' );
+			wp_set_current_user( 0 );
+		}
+
+		$this->assertSame( array( array( true, $forced ) ), $calls->getArrayCopy(), "The {$trigger} should register once, forced only when the merchant saved." );
+	}
 }

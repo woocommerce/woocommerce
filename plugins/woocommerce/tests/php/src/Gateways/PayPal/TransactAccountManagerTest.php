@@ -111,6 +111,33 @@ class TransactAccountManagerTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Onboarding passes its force flag to the Jetpack registration.
+	 *
+	 * @testWith [false]
+	 *           [true]
+	 *
+	 * @param bool $force Whether the onboarding is forced.
+	 */
+	public function test_do_onboarding_passes_force_to_registration( bool $force ): void {
+		$calls           = new \ArrayObject();
+		$jetpack_manager = $this->getMockBuilder( 'stdClass' )
+			->addMethods( array( 'is_connected', 'try_registration' ) )
+			->getMock();
+		$jetpack_manager->method( 'is_connected' )->willReturn( false );
+		$jetpack_manager->method( 'try_registration' )->willReturnCallback(
+			static function ( ...$args ) use ( $calls ) {
+				$calls[] = $args;
+				return new \WP_Error( 'registration_failed', 'Registration failed' );
+			}
+		);
+		$this->gateway->method( 'get_jetpack_connection_manager' )->willReturn( $jetpack_manager );
+
+		$this->account_manager->do_onboarding( $force );
+
+		$this->assertSame( array( array( true, $force ) ), $calls->getArrayCopy(), 'Registration should be attempted once, with the force flag passed through.' );
+	}
+
+	/**
 	 * Test do_onboarding when merchant account creation fails.
 	 *
 	 * @return void

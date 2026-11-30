@@ -302,6 +302,17 @@ class WC_Gateway_Paypal extends WC_Payment_Gateway {
 	 * @return void
 	 */
 	public function maybe_onboard_with_transact() {
+		$this->onboard_with_transact( false );
+	}
+
+	/**
+	 * Onboard the merchant with the Transact platform when PayPal Standard is enabled and uses Orders v2.
+	 *
+	 * @param bool $force Whether the merchant asked for it. See TransactAccountManager::do_onboarding().
+	 *
+	 * @return void
+	 */
+	private function onboard_with_transact( bool $force ): void {
 		if ( ! is_admin() || ! current_user_can( 'manage_woocommerce' ) ) {
 			return;
 		}
@@ -330,7 +341,7 @@ class WC_Gateway_Paypal extends WC_Payment_Gateway {
 		}
 
 		$transact_account_manager = new PayPalTransactAccountManager( $this );
-		$transact_account_manager->do_onboarding();
+		$transact_account_manager->do_onboarding( $force );
 	}
 
 	/**
@@ -404,9 +415,10 @@ class WC_Gateway_Paypal extends WC_Payment_Gateway {
 			}
 		}
 
-		// Trigger Transact onboarding when settings are saved.
+		// Trigger Transact onboarding when settings are saved. The merchant asked for this, so registration is forced
+		// past the Jetpack connection package's backoff.
 		if ( $saved ) {
-			$this->maybe_onboard_with_transact();
+			$this->onboard_with_transact( true );
 		}
 
 		return $saved;
