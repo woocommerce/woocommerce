@@ -1351,6 +1351,41 @@ class FulfillmentsImporterRestControllerTest extends WC_REST_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox handle_run reads no order for the edit URLs when orders are stored as posts.
+	 */
+	public function test_run_response_reads_no_order_when_orders_are_posts(): void {
+		global $wpdb;
+		if ( OrderUtil::custom_orders_table_usage_is_enabled() ) {
+			$this->markTestSkipped( 'Test requires CPT to be the authoritative store.' );
+		}
+
+		list( $session, $order_ids ) = $this->make_run_session( 2 );
+		$this->run_chunk( $session->token(), 0 );
+		wp_cache_flush();
+
+		$queries = array();
+		$log     = static function ( $query ) use ( &$queries ) {
+			$queries[] = $query;
+			return $query;
+		};
+		add_filter( 'query', $log );
+		try {
+			$repeated = $this->run_chunk( $session->token(), 0 );
+		} finally {
+			remove_filter( 'query', $log );
+		}
+
+		$this->assertSame( admin_url( 'post.php?post=' . $order_ids[0] ) . '&action=edit', $repeated['rows'][0]['order_edit_url'] );
+		$order_queries = array_filter(
+			$queries,
+			static function ( $query ) use ( $wpdb ) {
+				return false !== strpos( $query, $wpdb->posts ) || false !== strpos( $query, $wpdb->postmeta );
+			}
+		);
+		$this->assertSame( array(), array_values( $order_queries ), 'The repeated chunk is answered without a query on the posts tables' );
+	}
+
+	/**
 	 * @testdox handle_run answers 500 when the completed flag cannot be stored, and the repeated request completes the import.
 	 */
 	public function test_run_completes_on_a_repeated_request_when_the_first_could_not(): void {

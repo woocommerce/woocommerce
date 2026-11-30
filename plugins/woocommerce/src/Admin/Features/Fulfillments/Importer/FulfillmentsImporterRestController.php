@@ -13,6 +13,7 @@ use Automattic\WooCommerce\Internal\Admin\ImportExport\CSVUploadHelper;
 use Automattic\WooCommerce\Internal\RestApiControllerBase;
 use Automattic\WooCommerce\Internal\Utilities\FilesystemUtil;
 use Automattic\WooCommerce\Utilities\OrderUtil;
+use WC_Order_Factory;
 use WP_Error;
 use WP_Http;
 use WP_REST_Request;
@@ -834,17 +835,12 @@ class FulfillmentsImporterRestController extends RestApiControllerBase {
 	 * @return array<string, mixed>
 	 */
 	private function build_run_response( ImportSession $session, array $rows ): array {
-		// The edit URL needs the type of each order. One query loads the orders of the chunk,
-		// which would otherwise be read one by one with HPOS.
-		$order_ids = array_values( array_unique( array_map( 'intval', array_column( $rows, 'order_id' ) ) ) );
-		if ( array() !== $order_ids ) {
-			wc_get_orders(
-				array(
-					'post__in' => $order_ids,
-					'limit'    => count( $order_ids ),
-					'status'   => array_keys( wc_get_order_statuses() ),
-				)
-			);
+		// With HPOS the edit URL needs the type of each order, and the orders would be read one
+		// by one. One call loads the orders of the chunk. The URL of an order stored as a post
+		// is built from its ID alone, so nothing is loaded for it.
+		if ( OrderUtil::custom_orders_table_usage_is_enabled() ) {
+			$order_ids = array_values( array_unique( array_map( 'intval', array_column( $rows, 'order_id' ) ) ) );
+			WC_Order_Factory::get_orders( $order_ids, true );
 		}
 		foreach ( $rows as $index => $row ) {
 			if ( isset( $row['order_id'] ) ) {
