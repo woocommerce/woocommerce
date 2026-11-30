@@ -180,6 +180,30 @@ class Send_Preview_Email_Test extends \Email_Editor_Integration_Test_Case {
 	}
 
 	/**
+	 * Test the preview personalizer context filter receives the email post.
+	 */
+	public function testPreviewPersonalizerContextReceivesPost(): void {
+		$post          = $this->factory->post->create_and_get();
+		$received_post = null;
+
+		$filter = function ( $context, $email_post = null ) use ( &$received_post ) {
+			$received_post = $email_post;
+			return $context;
+		};
+
+		add_filter( 'woocommerce_email_editor_send_preview_email_personalizer_context', $filter, 10, 2 );
+
+		try {
+			$this->send_preview_email->render_html( $post );
+		} finally {
+			remove_filter( 'woocommerce_email_editor_send_preview_email_personalizer_context', $filter );
+		}
+
+		$this->assertInstanceOf( \WP_Post::class, $received_post );
+		$this->assertSame( $post->ID, $received_post->ID );
+	}
+
+	/**
 	 * Test it throws an exception with invalid email
 	 */
 	public function testItThrowsAnExceptionWithInvalidEmail(): void {
