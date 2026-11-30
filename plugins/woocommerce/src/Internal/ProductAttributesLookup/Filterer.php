@@ -163,9 +163,9 @@ class Filterer {
 		$meta_query       = \WC_Query::get_main_meta_query();
 		$use_lookup_table = $this->filtering_via_lookup_table_is_active();
 		if ( 'or' === $query_type ) {
-			// Drop selection clauses for this attribute, so other options keep their counts.
-			// Without the lookup table, WC_Query adds the shopper's selection with include_children false.
-			// Extension filters can add such clauses in either mode. The archive's own term keeps the default true.
+			// Drop the selection clauses for this attribute, so the other options keep their counts.
+			// A selection clause has include_children false. WC_Query adds one when the lookup table is off.
+			// Extensions can add one in both modes. The archive's own term has include_children true, so it stays.
 			foreach ( $tax_query as $key => $query ) {
 				if ( is_array( $query ) && $taxonomy === $query['taxonomy'] && false === ( $query['include_children'] ?? true ) ) {
 					unset( $tax_query[ $key ] );
