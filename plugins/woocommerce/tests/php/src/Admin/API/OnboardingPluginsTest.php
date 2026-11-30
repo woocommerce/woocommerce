@@ -38,10 +38,12 @@ class OnboardingPluginsTest extends WC_REST_Unit_Test_Case {
 	 * Tear down.
 	 */
 	public function tearDown(): void {
-		unset( $GLOBALS['wp_rest_auth_cookie'] );
-		$this->reset_jetpack_connection_manager();
-
-		parent::tearDown();
+		try {
+			unset( $GLOBALS['wp_rest_auth_cookie'] );
+			$this->reset_jetpack_connection_manager();
+		} finally {
+			parent::tearDown();
+		}
 	}
 
 	/**
