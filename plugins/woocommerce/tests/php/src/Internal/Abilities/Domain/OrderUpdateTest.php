@@ -497,6 +497,7 @@ class OrderUpdateTest extends WC_Unit_Test_Case {
 			$this->enable_extensible_abilities();
 			return;
 		}
+		$this->isolate_extensible_abilities();
 		update_option( 'woocommerce_feature_' . ExtensibleAbilities::FEATURE_ID . '_enabled', 'no' );
 	}
 
