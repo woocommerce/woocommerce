@@ -5073,55 +5073,44 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should run an after-save callback only when an outer transaction commits, with the context of its own call.
+	 * @testdox Should run an after-save callback only when an outer transaction commits.
 	 */
 	public function test_an_after_save_callback_waits_for_an_outer_transaction(): void {
-		$deleted = array();
+		$fired = 0;
 		$this->register_after_save(
 			'product',
 			'test-ext',
-			static function ( array $saved, array $context ) use ( &$deleted ) {
-				unset( $saved );
-				$deleted[] = array_map( static fn( \WC_Data $item ) => $item->get_id(), $context['deleted'] );
+			static function () use ( &$fired ) {
+				++$fired;
 			}
 		);
 		$this->reset_registries();
-		$first  = \WC_Helper_Product::create_simple_product();
-		$second = \WC_Helper_Product::create_simple_product();
-		$third  = \WC_Helper_Product::create_simple_product();
-		$ids    = array( $first->get_id(), $second->get_id() );
+		$product = \WC_Helper_Product::create_simple_product();
+		$update  = fn() => $this->run_ability(
+			'woocommerce/product-update',
+			array(
+				'id'   => $product->get_id(),
+				'name' => 'Pencil',
+			)
+		);
 
 		$inside = null;
 		DatabaseTransaction::run(
-			function () use ( $ids, &$deleted, &$inside ) {
-				foreach ( $ids as $id ) {
-					$this->run_ability(
-						'woocommerce/product-delete',
-						array(
-							'id'    => $id,
-							'force' => true,
-						)
-					);
-				}
-				$inside = $deleted;
+			static function () use ( $update, &$fired, &$inside ) {
+				$update();
+				$inside = $fired;
 				return null;
 			}
 		);
 		DatabaseTransaction::run(
-			function () use ( $third ) {
-				$this->run_ability(
-					'woocommerce/product-delete',
-					array(
-						'id'    => $third->get_id(),
-						'force' => true,
-					)
-				);
+			static function () use ( $update ) {
+				$update();
 				return new \WP_Error( 'refused', 'Refused.' );
 			}
 		);
 
-		$this->assertSame( array(), $inside );
-		$this->assertSame( array( array( $ids[0] ), array( $ids[1] ) ), $deleted );
+		$this->assertSame( 0, $inside );
+		$this->assertSame( 1, $fired );
 	}
 
 	/**

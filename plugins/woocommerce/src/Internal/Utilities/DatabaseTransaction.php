@@ -31,8 +31,8 @@ defined( 'ABSPATH' ) || exit;
  * Raw START TRANSACTION, COMMIT or ROLLBACK queries and DDL statements still end the transaction, because
  * MySQL commits before them. The queries after them commit or roll back when run() ends.
  *
- * after_commit() queues a callback until the outermost transaction commits, and drops it when the level it
- * was queued in rolls back.
+ * after_commit() queues a callback until the outermost transaction commits, and drops it when a rollback
+ * comes first.
  *
  * @internal
  * @since 11.4.0
@@ -80,9 +80,9 @@ final class DatabaseTransaction {
 	private static $base = 0;
 
 	/**
-	 * Callbacks that wait for the commit, each with the depth it was queued at.
+	 * Callbacks that wait for the commit.
 	 *
-	 * @var array<int, array{0: int, 1: callable}>
+	 * @var callable[]
 	 */
 	private static $pending = array();
 
@@ -155,14 +155,14 @@ final class DatabaseTransaction {
 	}
 
 	/**
-	 * Run the callback once the outermost transaction commits, or right away when no transaction is open. When
-	 * the level it was queued in rolls back, the callback is dropped. A callback that throws stops the callbacks
+	 * Run the callback once the outermost transaction commits, or right away when no transaction is open. A
+	 * rollback before the commit drops it, also the rollback of a savepoint. A callback that throws stops the callbacks
 	 * after it, which are dropped too, and the exception reaches the caller that committed.
 	 *
 	 * @param callable $callback Callback to run.
 	 */
 	public static function after_commit( callable $callback ): void {
-		self::$pending[] = array( self::$depth, $callback );
+		self::$pending[] = $callback;
 		self::run_pending();
 	}
 
@@ -177,7 +177,7 @@ final class DatabaseTransaction {
 
 		$pending       = self::$pending;
 		self::$pending = array();
-		foreach ( $pending as list( , $callback ) ) {
+		foreach ( $pending as $callback ) {
 			$callback();
 		}
 	}
@@ -262,7 +262,7 @@ final class DatabaseTransaction {
 		self::check_last_error();
 		self::$depth = $level;
 		if ( ! $commit || self::$lost ) {
-			self::$pending = array_values( array_filter( self::$pending, static fn( $item ) => $item[0] <= $level ) );
+			self::$pending = array();
 		}
 	}
 

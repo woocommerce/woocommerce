@@ -603,26 +603,6 @@ class DatabaseTransactionTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox after_commit() should drop only the callbacks of a savepoint that rolls back.
-	 */
-	public function test_after_commit_drops_only_the_callbacks_of_a_rolled_back_savepoint(): void {
-		DatabaseTransaction::run(
-			function () {
-				DatabaseTransaction::after_commit( $this->label( 'a' ) );
-				DatabaseTransaction::run(
-					function () {
-						DatabaseTransaction::after_commit( $this->label( 'b' ) );
-						return new \WP_Error( 'refused', 'Refused.' );
-					}
-				);
-				return null;
-			}
-		);
-
-		$this->assertSame( array( 'a' ), $this->ran );
-	}
-
-	/**
 	 * @testdox after_commit() should drop the callbacks of a run() that lost its write.
 	 */
 	public function test_after_commit_drops_callbacks_after_a_lost_write(): void {
