@@ -1,4 +1,4 @@
 Significance: patch
 Type: dev
-Comment: Let experimental list abilities declare their own extension query filter clauses; behind a feature flag.
+Comment: Let experimental extensible abilities resources declare the query filter clauses they accept; behind a feature flag.
 

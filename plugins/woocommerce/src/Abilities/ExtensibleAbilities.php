@@ -96,11 +96,6 @@ class ExtensibleAbilities {
 	private static array $filters = array();
 
 	/**
-	 * Query clauses that a filter callback can return when the list ability does not name its own.
-	 */
-	private const DEFAULT_QUERY_CLAUSES = array( 'meta_query', 'include_ids', 'exclude_ids' );
-
-	/**
 	 * Type names that the REST schema check knows. It accepts any value for another name.
 	 */
 	private const JSON_TYPES = array( 'array', 'boolean', 'integer', 'null', 'number', 'object', 'string' );
@@ -128,6 +123,9 @@ class ExtensibleAbilities {
 	 *                                          returns `get_type()`, its `product_term` the taxonomy, its `coupon` the
 	 *                                          discount type, its `customer` the user role and its `product_review`
 	 *                                          the comment type.
+	 *     @type string[] $query_clauses        Optional. Clauses that the list ability of the resource runs, such as
+	 *                                          `meta_query`, `tax_query`, `include_ids` and `exclude_ids`. A query
+	 *                                          filter can return only these. Without it, a filter can return any clause.
 	 * }
 	 */
 	public static function register_resource( string $resource_name, array $args = array() ): void {
@@ -144,6 +142,14 @@ class ExtensibleAbilities {
 				wc_doing_it_wrong( __METHOD__, sprintf( 'The "%1$s" resource needs a callable "%2$s" argument.', $resource_name, $callback ), '11.5.0' );
 				return;
 			}
+		}
+
+		if ( isset( $args['query_clauses'] ) ) {
+			if ( ! is_array( $args['query_clauses'] ) || empty( $args['query_clauses'] ) || array_filter( $args['query_clauses'], static fn( $clause ) => ! is_string( $clause ) ) ) {
+				wc_doing_it_wrong( __METHOD__, 'The "query_clauses" argument must be a list of clause names.', '11.5.0' );
+				return;
+			}
+			$args['query_clauses'] = array_values( $args['query_clauses'] );
 		}
 
 		self::$resources[ $resource_name ] = self::$resources[ $resource_name ] ?? $args;
@@ -388,15 +394,15 @@ class ExtensibleAbilities {
 	 *     Filter arguments.
 	 *
 	 *     @type string   $resource  Resource whose list ability applies the filters. The list ability calls
-	 *                               `get_query_args()` and `add_query_filters_schema()`, and documents the
-	 *                               clauses its backend runs and which IDs `include_ids` and `exclude_ids` hold.
+	 *                               `get_query_args()` and `add_query_filters_schema()`. The resource can name
+	 *                               the clauses its list ability runs.
 	 *     @type string   $namespace Slug of the extension that owns the filter, such as `subscriptions`.
 	 *     @type string   $filter    Filter name inside the namespace, such as `subscribable`.
 	 *     @type array    $schema    JSON schema of the value. Its `description` tells agents how to use the filter.
 	 *     @type callable $callback  Receives the value, sanitized with the schema, and returns query clauses,
 	 *                               such as a `meta_query`, `include_ids` or `exclude_ids`. The list ability adds
 	 *                               each one to the query with AND. Return a WP_Error to refuse the value. A clause
-	 *                               that the list ability does not accept, or a value that is not an array of
+	 *                               that the resource does not accept, or a value that is not an array of
 	 *                               clause arrays, fails the call and is logged.
 	 *                               `include_ids` and `exclude_ids` are lists of object IDs. Use them for
 	 *                               data that is not meta, such as order items or a table of the extension:
@@ -513,12 +519,10 @@ class ExtensibleAbilities {
 	 *
 	 * @param string               $resource_name Resource.
 	 * @param array<string, mixed> $input         Ability input.
-	 * @param string[]             $clauses       Clause keys that the backend of the list ability runs, such as
-	 *                                            `meta_query`, `tax_query`, `include_ids` and `exclude_ids`.
-	 *                                            Defaults to `meta_query`, `include_ids` and `exclude_ids`.
 	 * @return array<string, array>|\WP_Error The error of a value that fails its schema, or of a filter that refused its value or failed.
 	 */
-	public static function get_query_args( string $resource_name, array $input, array $clauses = self::DEFAULT_QUERY_CLAUSES ) {
+	public static function get_query_args( string $resource_name, array $input ) {
+		$clauses    = self::$resources[ $resource_name ]['query_clauses'] ?? null;
 		$query_args = array();
 		$include    = null;
 		$exclude    = array();
@@ -550,9 +554,9 @@ class ExtensibleAbilities {
 					self::log_error( sprintf( 'Ability filter "%s.%s" of "%s" must return an array of clause arrays.', $namespace, $filter, $resource_name ) );
 					return self::get_filter_failed_error( $namespace . '.' . $filter );
 				}
-				$refused = array_diff( array_keys( $filter_clauses ), $clauses );
+				$refused = null === $clauses ? array() : array_diff( array_keys( $filter_clauses ), $clauses );
 				if ( ! empty( $refused ) ) {
-					self::log_error( sprintf( 'Ability filter "%s.%s" of "%s" returned the clause "%s". This list ability accepts: %s.', $namespace, $filter, $resource_name, implode( '", "', $refused ), implode( ', ', $clauses ) ) );
+					self::log_error( sprintf( 'Ability filter "%s.%s" of "%s" returned the clause "%s". The resource accepts: %s.', $namespace, $filter, $resource_name, implode( '", "', $refused ), implode( ', ', $clauses ) ) );
 					return self::get_filter_failed_error( $namespace . '.' . $filter );
 				}
 				if ( isset( $filter_clauses['include_ids'] ) ) {

@@ -26,11 +26,6 @@ class OrdersQuery extends AbstractDomainAbility implements AbilityDefinition {
 	private const SEARCH_QUERY_VAR = 'wc_orders_ability_search';
 
 	/**
-	 * Clauses that extension filters can return. `include_ids` and `exclude_ids` are order IDs.
-	 */
-	private const EXTENSION_FILTER_CLAUSES = array( 'meta_query', 'include_ids', 'exclude_ids' );
-
-	/**
 	 * Get the ability name.
 	 *
 	 * @return string
@@ -194,7 +189,7 @@ class OrdersQuery extends AbstractDomainAbility implements AbilityDefinition {
 			$args['date_query'][] = $modified_date_query;
 		}
 
-		$extension_args = ExtensibleAbilities::get_query_args( 'order', $input, self::EXTENSION_FILTER_CLAUSES );
+		$extension_args = ExtensibleAbilities::get_query_args( 'order', $input );
 		if ( is_wp_error( $extension_args ) ) {
 			return $extension_args;
 		}

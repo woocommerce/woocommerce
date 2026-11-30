@@ -173,6 +173,10 @@ class AbilitiesLoader {
 	/**
 	 * Register the resources that Core's abilities format, so extensions can register fields on them.
 	 *
+	 * The query clauses name what each list ability runs. `include_ids` and `exclude_ids` hold product IDs for
+	 * products, order IDs for orders, and user IDs for customers, not the customer IDs of the `include` input.
+	 * The Analytics customer data store cannot exclude users, so customers take no `exclude_ids`.
+	 *
 	 * @internal
 	 *
 	 * @since 11.3.0
@@ -185,6 +189,7 @@ class AbilitiesLoader {
 			array(
 				'object_id_callback'   => $data_id,
 				'object_type_callback' => $data_type,
+				'query_clauses'        => array( 'meta_query', 'tax_query', 'include_ids', 'exclude_ids' ),
 			)
 		);
 		ExtensibleAbilities::register_resource(
@@ -192,6 +197,7 @@ class AbilitiesLoader {
 			array(
 				'object_id_callback'   => $data_id,
 				'object_type_callback' => $data_type,
+				'query_clauses'        => array( 'meta_query', 'include_ids', 'exclude_ids' ),
 			)
 		);
 		ExtensibleAbilities::register_resource(
@@ -220,6 +226,7 @@ class AbilitiesLoader {
 			array(
 				'object_id_callback'   => $data_id,
 				'object_type_callback' => static fn( \WC_Customer $customer ): string => $customer->get_role(),
+				'query_clauses'        => array( 'include_ids' ),
 			)
 		);
 		ExtensibleAbilities::register_resource(
@@ -234,6 +241,7 @@ class AbilitiesLoader {
 			array(
 				'object_id_callback'   => static fn( \WP_Term $term ): int => $term->term_id,
 				'object_type_callback' => static fn( \WP_Term $term ): string => $term->taxonomy,
+				'query_clauses'        => array( 'meta_query', 'include_ids', 'exclude_ids' ),
 			)
 		);
 	}

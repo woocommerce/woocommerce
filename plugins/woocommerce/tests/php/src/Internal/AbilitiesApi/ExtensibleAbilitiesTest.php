@@ -822,8 +822,8 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$this->assertSame( 'The "test-ext.taxed" filter failed. Call again without it, and ask the store owner to check the extensible-abilities log in WooCommerce > Status > Logs.', $taxed->get_data()['message'] );
 		$this->assertSame(
 			array(
-				'Ability filter "test-ext.broken" of "order" returned the clause "post__in". This list ability accepts: meta_query, include_ids, exclude_ids.',
-				'Ability filter "test-ext.taxed" of "order" returned the clause "tax_query". This list ability accepts: meta_query, include_ids, exclude_ids.',
+				'Ability filter "test-ext.broken" of "order" returned the clause "post__in". The resource accepts: meta_query, include_ids, exclude_ids.',
+				'Ability filter "test-ext.taxed" of "order" returned the clause "tax_query". The resource accepts: meta_query, include_ids, exclude_ids.',
 				'Ability filter "test-ext.scalar" of "product" must return an array of clause arrays.',
 			),
 			$logged
@@ -886,47 +886,48 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should accept only the clauses that the list ability names, and return the IDs as include_ids and exclude_ids.
+	 * @testdox Should accept only the clauses that the resource names, any clause when it names none, and return the IDs as include_ids and exclude_ids.
 	 */
-	public function test_the_list_ability_names_the_clauses_it_accepts(): void {
-		$register_resource = static function () {
+	public function test_the_resource_names_the_clauses_it_accepts(): void {
+		$register_resources = static function () {
 			ExtensibleAbilities::register_resource( 'ticket' );
+			ExtensibleAbilities::register_resource( 'id_ticket', array( 'query_clauses' => array( 'include_ids', 'exclude_ids' ) ) );
 		};
-		$register          = static function () {
-			ExtensibleAbilities::register_query_filter(
-				array(
-					'resource'  => 'ticket',
-					'namespace' => 'test-ext',
-					'filter'    => 'tagged',
-					'schema'    => array( 'type' => 'boolean' ),
-					'callback'  => static fn( bool $tagged ) => $tagged
-						? array(
-							'tax_query'   => array( array( 'taxonomy' => 'ticket_tag' ) ), // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_tax_query
-							'include_ids' => array( 3, 5 ),
-						)
-						: array( 'exclude_ids' => array( 7 ) ),
-				)
-			);
+		$register           = static function () {
+			foreach ( array( 'ticket', 'id_ticket' ) as $resource ) {
+				ExtensibleAbilities::register_query_filter(
+					array(
+						'resource'  => $resource,
+						'namespace' => 'test-ext',
+						'filter'    => 'tagged',
+						'schema'    => array( 'type' => 'boolean' ),
+						'callback'  => static fn( bool $tagged ) => $tagged
+							? array(
+								'tax_query'   => array( array( 'taxonomy' => 'ticket_tag' ) ), // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_tax_query
+								'include_ids' => array( 3, 5 ),
+							)
+							: array( 'exclude_ids' => array( 7 ) ),
+					)
+				);
+			}
 		};
-		add_action( 'woocommerce_extensible_abilities_resources_init', $register_resource );
+		add_action( 'woocommerce_extensible_abilities_resources_init', $register_resources );
 		add_action( 'woocommerce_extensible_abilities_init', $register );
 		$this->get_ability( 'woocommerce/products-query' )['input_schema'];
-		remove_action( 'woocommerce_extensible_abilities_resources_init', $register_resource );
+		remove_action( 'woocommerce_extensible_abilities_resources_init', $register_resources );
 		remove_action( 'woocommerce_extensible_abilities_init', $register );
 
-		$input   = static fn( bool $tagged ) => array( 'filters' => array( 'extensions' => array( 'test-ext' => array( 'tagged' => $tagged ) ) ) );
-		$clauses = array( 'tax_query', 'include_ids', 'exclude_ids' );
+		$input = static fn( bool $tagged ) => array( 'filters' => array( 'extensions' => array( 'test-ext' => array( 'tagged' => $tagged ) ) ) );
 
-		$this->assertSame( 'woocommerce_ability_extension_filter_failed', ExtensibleAbilities::get_query_args( 'ticket', $input( true ) )->get_error_code(), 'The default clauses do not include tax_query.' );
 		$this->assertSame(
 			array(
 				'tax_query'   => array( array( array( 'taxonomy' => 'ticket_tag' ) ) ), // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_tax_query
 				'include_ids' => array( 3, 5 ),
 			),
-			ExtensibleAbilities::get_query_args( 'ticket', $input( true ), $clauses )
+			ExtensibleAbilities::get_query_args( 'ticket', $input( true ) )
 		);
-		$this->assertSame( array( 'exclude_ids' => array( 7 ) ), ExtensibleAbilities::get_query_args( 'ticket', $input( false ), $clauses ) );
-		$this->assertSame( 'woocommerce_ability_extension_filter_failed', ExtensibleAbilities::get_query_args( 'ticket', $input( false ), array( 'include_ids' ) )->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_extension_filter_failed', ExtensibleAbilities::get_query_args( 'id_ticket', $input( true ) )->get_error_code(), 'The resource does not name tax_query.' );
+		$this->assertSame( array( 'exclude_ids' => array( 7 ) ), ExtensibleAbilities::get_query_args( 'id_ticket', $input( false ) ) );
 	}
 
 	/**
