@@ -145,8 +145,8 @@ class ProductTermsQuery extends AbstractDomainAbility implements AbilityDefiniti
 		}
 		$count_args = $args;
 		unset( $count_args['number'], $count_args['offset'] );
-		// WordPress count queries skip hierarchy-based hide_empty filtering.
-		$count_args['fields'] = $args['hide_empty'] && is_taxonomy_hierarchical( $args['taxonomy'] ) ? 'ids' : 'count';
+		// WordPress count queries skip hierarchy-based hide_empty filtering, and count a term once per matching meta row.
+		$count_args['fields'] = isset( $args['meta_query'] ) || ( $args['hide_empty'] && is_taxonomy_hierarchical( $args['taxonomy'] ) ) ? 'ids' : 'count';
 		$total                = get_terms( $count_args );
 		if ( is_wp_error( $total ) ) {
 			return $total;
