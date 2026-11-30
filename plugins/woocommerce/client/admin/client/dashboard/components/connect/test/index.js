@@ -169,6 +169,77 @@ describe( 'Retry', () => {
 			expect( setHref ).not.toHaveBeenCalled();
 		}
 	);
+
+	it.each( [
+		[ 'Skip', 'onSkip', 'No thanks' ],
+		[ 'Abort', 'onAbort', 'Abort' ],
+	] )(
+		'does not connect or redirect when the merchant chooses %s while Retry is pending',
+		async ( _choice, handlerProp, buttonName ) => {
+			let resolveRequest;
+			const requestJetpackAuthUrl = jest.fn(
+				() =>
+					new Promise( ( resolve ) => {
+						resolveRequest = resolve;
+					} )
+			);
+			const handler = jest.fn();
+			const onConnect = jest.fn();
+			const { getByRole } = render(
+				<Connect
+					createNotice={ jest.fn() }
+					error="Held back after an earlier failure."
+					onConnect={ onConnect }
+					requestJetpackAuthUrl={ requestJetpackAuthUrl }
+					{ ...{ [ handlerProp ]: handler } }
+				/>
+			);
+			const retry = getByRole( 'button', { name: 'Retry' } );
+
+			fireEvent.click( retry );
+			fireEvent.click( getByRole( 'button', { name: buttonName } ) );
+			resolveRequest( {
+				success: true,
+				url: 'https://jetpack.test/authorize',
+			} );
+
+			await waitFor( () =>
+				expect( retry ).not.toHaveAttribute( 'aria-disabled', 'true' )
+			);
+			expect( handler ).toHaveBeenCalledTimes( 1 );
+			expect( onConnect ).not.toHaveBeenCalled();
+			expect( setHref ).not.toHaveBeenCalled();
+		}
+	);
+
+	it( 'does not redirect when it unmounts while Retry is pending', async () => {
+		let resolveRequest;
+		const onConnect = jest.fn();
+		const { getByRole, unmount } = render(
+			<Connect
+				createNotice={ jest.fn() }
+				error="Held back after an earlier failure."
+				onConnect={ onConnect }
+				requestJetpackAuthUrl={ jest.fn(
+					() =>
+						new Promise( ( resolve ) => {
+							resolveRequest = resolve;
+						} )
+				) }
+			/>
+		);
+
+		fireEvent.click( getByRole( 'button', { name: 'Retry' } ) );
+		unmount();
+		await resolveRequest( {
+			success: true,
+			url: 'https://jetpack.test/authorize',
+		} );
+		await Promise.resolve();
+
+		expect( onConnect ).not.toHaveBeenCalled();
+		expect( setHref ).not.toHaveBeenCalled();
+	} );
 } );
 
 const createTestRegistry = ( onNotice = () => {} ) => {

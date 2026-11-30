@@ -31,9 +31,19 @@ export class Connect extends Component {
 			isRetrying: false,
 		};
 
+		// Counts Retry requests; Skip and Abort bump it so a pending Retry's result is ignored.
+		this.retryRequest = 0;
+		this.isUnmounted = false;
+
 		this.connectJetpack = this.connectJetpack.bind( this );
 		this.retryConnection = this.retryConnection.bind( this );
+		this.skip = this.skip.bind( this );
+		this.abort = this.abort.bind( this );
 		props.setIsPending( false );
+	}
+
+	componentWillUnmount() {
+		this.isUnmounted = true;
 	}
 
 	componentDidUpdate( prevProps ) {
@@ -69,9 +79,20 @@ export class Connect extends Component {
 		this.setState( { isAwaitingRedirect: true } );
 	}
 
+	skip() {
+		this.retryRequest++;
+		this.props.onSkip();
+	}
+
+	abort() {
+		this.retryRequest++;
+		this.props.onAbort();
+	}
+
 	async retryConnection() {
 		const { requestJetpackAuthUrl, onConnect, onError, createNotice } =
 			this.props;
+		const request = ++this.retryRequest;
 
 		this.setState( { isRetrying: true } );
 		// The busy button is only visual; the wait can take seconds.
@@ -81,6 +102,15 @@ export class Connect extends Component {
 			...getAuthUrlQuery( this.props ),
 			force: true,
 		} );
+
+		if ( this.isUnmounted ) {
+			return;
+		}
+		// The merchant chose Skip or Abort while the request was pending: don't connect or redirect.
+		if ( request !== this.retryRequest ) {
+			this.setState( { isRetrying: false } );
+			return;
+		}
 
 		if ( response?.success && response.url ) {
 			if ( onConnect ) {
@@ -130,12 +160,12 @@ export class Connect extends Component {
 					</Button>
 				) }
 				{ onSkip && (
-					<Button onClick={ onSkip }>
+					<Button onClick={ this.skip }>
 						{ skipText || __( 'No thanks', 'woocommerce' ) }
 					</Button>
 				) }
 				{ onAbort && (
-					<Button onClick={ onAbort }>
+					<Button onClick={ this.abort }>
 						{ abortText || __( 'Abort', 'woocommerce' ) }
 					</Button>
 				) }
