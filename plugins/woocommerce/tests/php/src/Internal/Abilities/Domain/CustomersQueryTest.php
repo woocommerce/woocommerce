@@ -462,7 +462,9 @@ class CustomersQueryTest extends \WC_Unit_Test_Case {
 
 		$members = static fn( bool $value ) => $input + array( 'filters' => array( 'extensions' => array( 'test-ext' => array( 'members' => $value ) ) ) );
 		$this->assertSame( array( $registered[1][0] ), array_column( $ability->execute( $members( true ) )['customers'], 'id' ), 'An extension filter narrows include instead of adding to it.' );
-		$this->assertSame( 'woocommerce_ability_extension_filter_failed', $ability->execute( $members( false ) )->get_error_code(), 'A customer filter can only include user IDs.' );
+		$this->assertEqualsCanonicalizing( array( $registered[0][0], $guest ), array_column( $ability->execute( $members( false ) )['customers'], 'id' ), 'An extension filter excludes by user ID and keeps guests.' );
+		$listed = $ability->execute( array( 'filters' => array( 'extensions' => array( 'test-ext' => array( 'members' => false ) ) ) ) );
+		$this->assertNotContains( $registered[1][0], array_column( $listed['customers'], 'id' ), 'An extension filter also excludes when include is not set.' );
 
 		update_option( 'woocommerce_feature_extensible_abilities_enabled', 'no' );
 		$this->assertSame( $baseline, CustomersQuery::execute( $input ) );
