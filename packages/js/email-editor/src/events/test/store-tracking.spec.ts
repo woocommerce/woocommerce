@@ -47,8 +47,10 @@ const SLASH_INSERTER_LIST = `
 		<button type="button" role="option" class="components-autocomplete__result block-editor-autocompleters__block">Heading</button>
 	</div>`;
 
+// Inserter search and the pattern explorer pass the bare name before Gutenberg #86745.
 const PATTERN_META = [
 	[ 'object', { patternName: 'woocommerce/email-footer' } ],
+	[ 'string', 'woocommerce/email-footer' ],
 ];
 
 let blockEditorActions: typeof originalActions;

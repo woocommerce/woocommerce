@@ -55,10 +55,15 @@ const getOpenedInserter = () => {
 	return null;
 };
 
+// Inserter search and the pattern explorer pass the bare pattern name instead of `{ patternName }` before Gutenberg #86745.
+const getPatternName = (
+	meta: string | { patternName?: string } | null | undefined
+) => ( typeof meta === 'string' ? meta : meta?.patternName );
+
 const trackBlockAndPatternInsertion = ( ...args ) => {
 	const source = getOpenedInserter() ?? 'other_inserter';
 	const blockData = args[ 0 ];
-	const meta = args[ 5 ];
+	const patternName = getPatternName( args[ 5 ] );
 
 	// Single block insertion
 	if (
@@ -71,9 +76,9 @@ const trackBlockAndPatternInsertion = ( ...args ) => {
 	}
 
 	// Patter inserted
-	if ( Array.isArray( blockData ) && meta && meta.patternName ) {
+	if ( Array.isArray( blockData ) && patternName ) {
 		recordEvent( `${ source }_library_pattern_selected`, {
-			patternName: meta.patternName,
+			patternName,
 		} );
 	}
 };
@@ -122,13 +127,13 @@ const trackBlockAndPatternReplacement = (
 	blocks: BlockInstance | BlockInstance[],
 	_indexToSelect?: number | null,
 	initialPosition?: number | null,
-	meta?: { patternName?: string }
+	meta?: string | { patternName?: string }
 ) => {
 	const source = getReplacingInserter( clientIds, initialPosition );
 	if ( ! source ) {
 		return;
 	}
-	const patternName = meta?.patternName;
+	const patternName = getPatternName( meta );
 	if ( patternName ) {
 		recordEvent( `${ source }_library_pattern_selected`, {
 			patternName,
