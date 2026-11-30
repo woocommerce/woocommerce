@@ -1,4 +1,4 @@
 Significance: patch
 Type: fix
 
-Keep uppercase field labels such as "CEP" as displayed in Checkout block validation errors.
+Keep uppercase words such as "CEP" or "ZIP" as displayed in Checkout block validation errors.
