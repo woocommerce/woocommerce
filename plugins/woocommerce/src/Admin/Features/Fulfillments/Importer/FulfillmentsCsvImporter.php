@@ -1457,7 +1457,8 @@ class FulfillmentsCsvImporter {
 		$cells = array();
 		foreach ( $record as $value ) {
 			$cell = is_scalar( $value ) ? trim( (string) $value ) : '';
-			if ( '' !== $cell && ! self::is_utf8( $cell ) ) {
+			// wp_is_valid_utf8() ships with WordPress 6.9, which the PHPStan WordPress stubs predate.
+			if ( '' !== $cell && ! wp_is_valid_utf8( $cell ) ) { // @phpstan-ignore function.notFound
 				$converted = $this->convert_windows_1252( $cell );
 				if ( null === $converted ) {
 					$this->conversion_failed = true;
@@ -1483,21 +1484,6 @@ class FulfillmentsCsvImporter {
 	 */
 	private function pad_row( array $cells, int $width ): array {
 		return count( $cells ) < $width ? array_pad( $cells, $width, '' ) : $cells;
-	}
-
-	/**
-	 * Whether a string is well-formed UTF-8.
-	 *
-	 * Both checks reject overlong sequences, surrogate halves and stray high bytes.
-	 *
-	 * @param string $value Bytes to check.
-	 * @return bool
-	 */
-	private static function is_utf8( string $value ): bool {
-		if ( function_exists( 'mb_check_encoding' ) ) {
-			return mb_check_encoding( $value, 'UTF-8' );
-		}
-		return 1 === preg_match( '//u', $value );
 	}
 
 	/**
