@@ -262,7 +262,7 @@ final class DatabaseTransaction {
 		}
 		self::check_last_error();
 		self::$depth = $level;
-		if ( ! $commit ) {
+		if ( ! $commit || self::$lost ) {
 			self::$pending = array_values( array_filter( self::$pending, static fn( $item ) => $item[0] <= $level ) );
 		}
 	}

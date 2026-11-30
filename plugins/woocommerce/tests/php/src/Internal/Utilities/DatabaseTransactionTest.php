@@ -299,7 +299,7 @@ class DatabaseTransactionTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox run() should return a WP_Error when its COMMIT hits a conflict, as Galera reports a certification failure.
+	 * @testdox run() should return a WP_Error, and drop its after-commit callbacks, when its COMMIT hits a conflict, as Galera reports a certification failure.
 	 */
 	public function test_run_fails_when_the_commit_hits_a_deadlock(): void {
 		global $wpdb;
@@ -347,14 +347,21 @@ class DatabaseTransactionTest extends WC_Unit_Test_Case {
 		};
 
 		try {
-			$result = DatabaseTransaction::run( static fn() => 'done' );
+			$result = DatabaseTransaction::run(
+				function () {
+					DatabaseTransaction::after_commit( $this->label( 'a' ) );
+					return 'done';
+				}
+			);
 		} finally {
 			$wpdb = $real; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Restores the real connection.
 		}
+		DatabaseTransaction::after_commit( $this->label( 'b' ) );
 
 		$this->assertWPError( $result );
 		$this->assertSame( 'woocommerce_transaction_rolled_back', $result->get_error_code() );
 		$this->assertSame( array( 'SELECT @@autocommit', 'SET autocommit = 0', 'START TRANSACTION', 'COMMIT', 'SET autocommit = 1' ), $this->statements );
+		$this->assertSame( array( 'b' ), $this->ran, 'A callback queued before a failed COMMIT must never run.' );
 	}
 
 	/**
