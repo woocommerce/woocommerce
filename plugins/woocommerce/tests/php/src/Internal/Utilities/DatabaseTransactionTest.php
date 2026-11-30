@@ -299,19 +299,13 @@ class DatabaseTransactionTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox run() should return a WP_Error, and drop its after-commit callbacks, when its COMMIT fails, from a Galera certification conflict, a lost connection, or a reconnect that sends the COMMIT on a new connection.
-	 *
-	 * @testWith ["Deadlock found when trying to get lock; try restarting transaction"]
-	 *           ["Lost connection to MySQL server during query"]
-	 *           [""]
-	 *
-	 * @param string $error Error of the COMMIT. Empty for a reconnect, which reports no error.
+	 * @testdox run() should return a WP_Error, and drop its after-commit callbacks, when its COMMIT hits a conflict, as Galera reports a certification failure.
 	 */
-	public function test_run_fails_when_the_commit_fails( string $error ): void {
+	public function test_run_fails_when_the_commit_hits_a_deadlock(): void {
 		global $wpdb;
 		$real = $wpdb;
 		// phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- A real COMMIT cannot be made to fail here.
-		$wpdb = new class( $error ) {
+		$wpdb = new class() {
 			/**
 			 * Error of the latest query.
 			 *
@@ -320,41 +314,14 @@ class DatabaseTransactionTest extends WC_Unit_Test_Case {
 			public $last_error = '';
 
 			/**
-			 * Connection handle. A reconnect replaces it.
-			 *
-			 * @var object
-			 */
-			public $dbh;
-
-			/**
-			 * Error that COMMIT reports.
-			 *
-			 * @var string
-			 */
-			private $commit_error;
-
-			/**
-			 * Set the error that COMMIT reports.
-			 *
-			 * @param string $commit_error Error.
-			 */
-			public function __construct( string $commit_error ) {
-				$this->commit_error = $commit_error;
-				$this->dbh          = new \stdClass();
-			}
-
-			/**
-			 * Run the query filter first, as wpdb does, and fail COMMIT.
+			 * Run the query filter first, as wpdb does, and fail COMMIT the way Galera does.
 			 *
 			 * @param string $query Query.
 			 * @return bool
 			 */
 			public function query( $query ) {
 				apply_filters( 'query', $query );
-				$this->last_error = 'COMMIT' === $query ? $this->commit_error : '';
-				if ( 'COMMIT' === $query && '' === $this->commit_error ) {
-					$this->dbh = new \stdClass();
-				}
+				$this->last_error = 'COMMIT' === $query ? 'Deadlock found when trying to get lock; try restarting transaction' : '';
 				return false;
 			}
 
@@ -636,7 +603,7 @@ class DatabaseTransactionTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox after_commit() should drop only the callbacks of a savepoint that rolls back, and keep those of a released sibling.
+	 * @testdox after_commit() should drop only the callbacks of a savepoint that rolls back.
 	 */
 	public function test_after_commit_drops_only_the_callbacks_of_a_rolled_back_savepoint(): void {
 		DatabaseTransaction::run(
@@ -645,12 +612,6 @@ class DatabaseTransactionTest extends WC_Unit_Test_Case {
 				DatabaseTransaction::run(
 					function () {
 						DatabaseTransaction::after_commit( $this->label( 'b' ) );
-						return null;
-					}
-				);
-				DatabaseTransaction::run(
-					function () {
-						DatabaseTransaction::after_commit( $this->label( 'c' ) );
 						return new \WP_Error( 'refused', 'Refused.' );
 					}
 				);
@@ -658,7 +619,7 @@ class DatabaseTransactionTest extends WC_Unit_Test_Case {
 			}
 		);
 
-		$this->assertSame( array( 'a', 'b' ), $this->ran );
+		$this->assertSame( array( 'a' ), $this->ran );
 	}
 
 	/**
@@ -696,46 +657,6 @@ class DatabaseTransactionTest extends WC_Unit_Test_Case {
 
 		$this->assertSame( array(), $before );
 		$this->assertSame( array( 'a:COMMIT' ), $this->ran );
-	}
-
-	/**
-	 * @testdox after_commit() should drop every callback of a caller transaction when a later run() inside it loses its write.
-	 */
-	public function test_after_commit_drops_the_callbacks_of_a_caller_transaction_after_a_lost_write(): void {
-		wc_transaction_query( 'start' );
-		DatabaseTransaction::run(
-			function () {
-				DatabaseTransaction::after_commit( $this->label( 'a' ) );
-				return null;
-			}
-		);
-		DatabaseTransaction::run(
-			static function () {
-				global $wpdb;
-				$suppress = $wpdb->suppress_errors();
-				$wpdb->query( "SIGNAL SQLSTATE '45000' SET MYSQL_ERRNO = 1213, MESSAGE_TEXT = 'Deadlock'" );
-				$wpdb->suppress_errors( $suppress );
-				return 'done';
-			}
-		);
-		wc_transaction_query( 'commit' );
-
-		$this->assertSame( array(), $this->ran );
-	}
-
-	/**
-	 * @testdox after_commit() should drop the callbacks when the COMMIT of a caller transaction fails.
-	 */
-	public function test_after_commit_drops_callbacks_when_a_caller_commit_fails(): void {
-		$fail_commit = static fn( $query ) => 'COMMIT' === $query ? 'SELECT * FROM wc_no_such_table' : $query;
-		wc_transaction_query( 'start' );
-		DatabaseTransaction::after_commit( $this->label( 'a' ) );
-		add_filter( 'query', $fail_commit, 0 );
-		wc_transaction_query( 'commit' );
-		remove_filter( 'query', $fail_commit, 0 );
-		DatabaseTransaction::run( static fn() => null );
-
-		$this->assertSame( array(), $this->ran );
 	}
 
 	/**

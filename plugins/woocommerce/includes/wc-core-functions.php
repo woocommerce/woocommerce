@@ -1421,10 +1421,9 @@ function wc_transaction_query( $type = 'start', $force = false ) {
 			return;
 		}
 
-		$sent = true;
 		switch ( $type ) {
 			case 'commit':
-				$sent = false !== $wpdb->query( 'COMMIT' );
+				$wpdb->query( 'COMMIT' );
 				break;
 			case 'rollback':
 				$wpdb->query( 'ROLLBACK' );
@@ -1433,7 +1432,7 @@ function wc_transaction_query( $type = 'start', $force = false ) {
 				$wpdb->query( 'START TRANSACTION' );
 				break;
 		}
-		DatabaseTransaction::track_caller( $type, $sent );
+		DatabaseTransaction::track_caller( $type );
 	}
 }
 
