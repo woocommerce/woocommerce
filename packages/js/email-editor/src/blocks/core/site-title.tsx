@@ -27,6 +27,7 @@ import { __ } from '@wordpress/i18n';
 /**
  * Internal dependencies
  */
+import { registerBlockVariationForEmail } from '../../config-tools';
 import { updateBlockSettings } from '../../config-tools/block-config';
 import { storeName } from '../../store';
 
@@ -246,6 +247,18 @@ function enhanceSiteTitleBlock() {
 				to: [ ...( settings.transforms?.to ?? [] ), headingTransform ],
 			},
 		} as typeof current;
+	} );
+	// The inspector shows the description of the active variation instead of core's, which says that edits apply everywhere.
+	registerBlockVariationForEmail( 'core/site-title', {
+		name: 'read-only-site-title',
+		title: getBlockType( 'core/site-title' )?.title ?? '',
+		description: __(
+			'Displays the name of this site.',
+			__i18n_text_domain__
+		),
+		isActive: () => isReadOnly( select ),
+		// An empty scope keeps the variation out of the inserter and the block switcher.
+		scope: [],
 	} );
 }
 

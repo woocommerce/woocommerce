@@ -9,8 +9,10 @@ import {
 	createBlock,
 	switchToBlockType,
 	getPossibleBlockTransformations,
+	store as blocksStore,
 } from '@wordpress/blocks';
 import type { BlockInstance } from '@wordpress/blocks';
+import { select } from '@wordpress/data';
 /**
  * Internal dependencies
  */
@@ -115,6 +117,20 @@ function possibleTransformNames( block: BlockInstance ) {
 	);
 }
 
+// The inspector shows the description of the active block variation, if there is one.
+function inspectorDescription( block: BlockInstance ) {
+	return select( blocksStore ).getActiveBlockVariation(
+		block.name,
+		block.attributes
+	)?.description;
+}
+
+function variationNamesIn( blockName: string, scope: string ) {
+	return (
+		select( blocksStore ).getBlockVariations( blockName, scope ) ?? []
+	).map( ( variation: { name: string } ) => variation.name );
+}
+
 beforeEach( () => {
 	mockState.editorSettings = { readOnlySiteIdentityBlocks: true };
 	mockState.site = {
@@ -159,6 +175,7 @@ describe( 'Site Title block', () => {
 
 	afterEach( () => {
 		restoreAllModifiedBlockSettings();
+		resetBlockVariations();
 		unregisterBlockType( 'core/site-title' );
 		unregisterBlockType( 'core/heading' );
 	} );
@@ -179,6 +196,25 @@ describe( 'Site Title block', () => {
 		expect( screen.queryByText( 'core edit' ) ).not.toBeInTheDocument();
 		expect( heading.querySelector( '[contenteditable]' ) ).toBeNull();
 	} );
+
+	it( 'describes the block without saying that edits apply everywhere', () => {
+		const block = createBlock( 'core/site-title' );
+		expect( inspectorDescription( block ) ).toBe(
+			'Displays the name of this site.'
+		);
+
+		mockState.editorSettings = {};
+		expect( inspectorDescription( block ) ).toBeUndefined();
+	} );
+
+	it.each( [ 'inserter', 'transform' ] )(
+		'keeps the description variation out of the %s',
+		( scope ) => {
+			expect(
+				variationNamesIn( 'core/site-title', scope )
+			).not.toContain( 'read-only-site-title' );
+		}
+	);
 
 	it( 'explains how to change the title in the inspector', () => {
 		renderEdit( 'core/site-title', { level: 2 } );
@@ -369,6 +405,25 @@ describe( 'Site Logo block', () => {
 			screen.queryByText( 'Use as Site Icon' )
 		).not.toBeInTheDocument();
 	} );
+
+	it( 'describes the block without saying that edits apply everywhere', () => {
+		const block = createBlock( 'core/site-logo' );
+		expect( inspectorDescription( block ) ).toBe(
+			'Display an image to represent this site.'
+		);
+
+		mockState.editorSettings = {};
+		expect( inspectorDescription( block ) ).toBeUndefined();
+	} );
+
+	it.each( [ 'inserter', 'transform' ] )(
+		'keeps the description variation out of the %s',
+		( scope ) => {
+			expect( variationNamesIn( 'core/site-logo', scope ) ).not.toContain(
+				'read-only-site-logo'
+			);
+		}
+	);
 
 	it( 'explains how to change the logo in the inspector', () => {
 		renderEdit( 'core/site-logo', { width: 120 } );

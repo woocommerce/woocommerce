@@ -7,7 +7,7 @@ import {
 	store as blockEditorStore,
 	useBlockProps,
 } from '@wordpress/block-editor';
-import { createBlock } from '@wordpress/blocks';
+import { createBlock, getBlockType } from '@wordpress/blocks';
 import type { BlockConfiguration, BlockEditProps } from '@wordpress/blocks';
 import {
 	PanelBody,
@@ -302,6 +302,18 @@ function addReadOnlyMode() {
 				to: [ ...( settings.transforms?.to ?? [] ), imageTransform ],
 			},
 		} as typeof current;
+	} );
+	// The inspector shows the description of the active variation instead of core's, which says that edits apply everywhere.
+	registerBlockVariationForEmail( 'core/site-logo', {
+		name: 'read-only-site-logo',
+		title: getBlockType( 'core/site-logo' )?.title ?? '',
+		description: __(
+			'Display an image to represent this site.',
+			__i18n_text_domain__
+		),
+		isActive: () => isReadOnly( select ),
+		// An empty scope keeps the variation out of the inserter and the block switcher.
+		scope: [],
 	} );
 }
 
