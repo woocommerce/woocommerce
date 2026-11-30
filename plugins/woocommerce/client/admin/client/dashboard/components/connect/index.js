@@ -235,9 +235,9 @@ Connect.propTypes = {
 	requestJetpackAuthUrl: PropTypes.func.isRequired,
 };
 
+// No `from` default: withSelect sees only the caller's props, so a default here would make Retry ask for a different flow than Connect.
 Connect.defaultProps = {
 	setIsPending: () => {},
-	from: 'woocommerce-services',
 };
 
 export default compose(

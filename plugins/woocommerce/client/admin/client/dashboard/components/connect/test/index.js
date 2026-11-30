@@ -243,6 +243,8 @@ describe( 'Retry with the onboarding store', () => {
 
 		fireEvent.click( retry );
 		await waitFor( () => expect( forcedPaths ).toHaveLength( 1 ) );
+		// The caller passed no `from`, so Retry asks for the same flow the request on render did.
+		expect( forcedPaths[ 0 ] ).not.toContain( 'from=' );
 		await waitFor( () => expect( retry ).not.toHaveClass( 'is-busy' ) );
 		fireEvent.click( retry );
 
