@@ -527,8 +527,7 @@ class WC_Shipping_Test extends WC_Unit_Test_Case {
 			}
 		};
 
-		// Some extensions (e.g. Printful) mutate their own `id` per rate instead of using
-		// a rate ID suffix, so the rate's method_id never matches a registered method.
+		// Some extensions (e.g. Printful) mutate their own `id` per rate instead of using a rate ID suffix, so the rate's method_id never matches a registered method.
 		$mismatched_id_method = new class() extends WC_Shipping_Method {
 			public $id = 'mismatched_shipping';
 			public function get_rates_for_package( $package ) {
