@@ -16,6 +16,7 @@ use Automattic\WooCommerce\Internal\Abilities\AbilitiesLoader;
 use Automattic\WooCommerce\Internal\DataStores\Orders\DataSynchronizer;
 use Automattic\WooCommerce\RestApi\UnitTests\Helpers\OrderHelper;
 use Automattic\WooCommerce\RestApi\UnitTests\HPOSToggleTrait;
+use Automattic\WooCommerce\Tests\Internal\Abilities\ExtensibleAbilitiesTestTrait;
 use Automattic\WooCommerce\Utilities\OrderUtil;
 
 /**
@@ -23,6 +24,7 @@ use Automattic\WooCommerce\Utilities\OrderUtil;
  */
 class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 
+	use ExtensibleAbilitiesTestTrait;
 	use HPOSToggleTrait;
 
 	private const CODE_SCHEMA = array(
@@ -4891,10 +4893,15 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should refuse the call and save nothing when a secondary object names a resource that is not registered.
+	 * @testdox Should refuse the call and save nothing when a secondary object names a resource that is not registered, with the feature on or off.
+	 * @testWith [true]
+	 *           [false]
+	 *
+	 * @param bool $enabled Whether the feature is on.
 	 */
-	public function test_a_secondary_object_with_an_unregistered_resource_is_refused(): void {
+	public function test_a_secondary_object_with_an_unregistered_resource_is_refused( bool $enabled ): void {
 		$this->setExpectedIncorrectUsage( TestProductWithItemAbility::class . '::change' );
+		$this->set_feature( $enabled );
 		$this->register_product_with_item_ability();
 		TestProductWithItemAbility::$item_resource = 'refund';
 		$product                                   = \WC_Helper_Product::create_simple_product( true, array( 'name' => 'Pen' ) );
@@ -5214,9 +5221,9 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should return the save error of an ability whose resource is not registered, with the feature off.
+	 * @testdox Should refuse the call and save nothing when the resource of the ability is not registered, with the feature off.
 	 */
-	public function test_a_save_error_on_an_unregistered_resource_is_returned(): void {
+	public function test_an_ability_with_an_unregistered_resource_is_refused(): void {
 		$this->set_feature( false );
 		$product = \WC_Helper_Product::create_simple_product( true, array( 'name' => 'Pen' ) );
 		$ability = new class(
@@ -5238,16 +5245,8 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 				return 'ticket';
 			}
 
-			/**
-			 * Refuse the save.
-			 *
-			 * @param \WC_Product $subject Product.
-			 * @return \WP_Error
-			 */
-			protected function save( $subject ) {
-				return new \WP_Error( 'test_save_failed', 'The save failed.' );
-			}
 		};
+		$this->setExpectedIncorrectUsage( get_class( $ability ) . '::get_resource' );
 
 		$result = $ability->execute_change(
 			array(
@@ -5257,13 +5256,16 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		);
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'test_save_failed', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_resource_unknown', $result->get_error_code() );
+		$this->assertSame( 'ticket', $result->get_error_data()['resource'] );
+		$this->assertSame( 'Pen', wc_get_product( $product->get_id() )->get_name() );
 	}
 
 	/**
 	 * @testdox Should save nothing when change() returns a WP_Error without errors.
 	 */
 	public function test_an_empty_error_from_change_saves_nothing(): void {
+		$this->isolate_extensible_abilities();
 		$product = \WC_Helper_Product::create_simple_product( true, array( 'name' => 'Pen' ) );
 		$ability = new class(
 			'test-ext/product-rename',
