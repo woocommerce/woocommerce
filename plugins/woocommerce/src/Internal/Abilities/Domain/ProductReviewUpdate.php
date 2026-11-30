@@ -7,8 +7,9 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Internal\Abilities\Domain;
 
-use Automattic\WooCommerce\Abilities\AbilityDefinition;
+use Automattic\WooCommerce\Abilities\ActionableAbility;
 use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
+use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\DomainAbilityHelpers;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\ProductReviewAbilityTrait;
 
 defined( 'ABSPATH' ) || exit;
@@ -16,19 +17,34 @@ defined( 'ABSPATH' ) || exit;
 /**
  * Moderates a product review or a direct reply to one. Asking for the status it already has changes nothing.
  */
-class ProductReviewUpdate extends AbstractDomainAbility implements AbilityDefinition {
+class ProductReviewUpdate extends ActionableAbility {
 
+	use DomainAbilityHelpers;
 	use ProductReviewAbilityTrait;
 
+	/** Ability name. */
+	public const ABILITY_NAME = 'woocommerce/product-review-update';
+
 	/**
-	 * Get the ability name.
+	 * Status the review had when it was loaded.
 	 *
-	 * @since 11.4.0
-	 * @return string
+	 * @var string
 	 */
-	public static function get_name(): string {
-		return 'woocommerce/product-review-update';
-	}
+	private string $previous_status = '';
+
+	/**
+	 * Status that the call asks for.
+	 *
+	 * @var string
+	 */
+	private string $new_status = '';
+
+	/**
+	 * Whether the subject is a reply to a review.
+	 *
+	 * @var bool
+	 */
+	private bool $is_reply = false;
 
 	/**
 	 * Get the ability registration arguments.
@@ -41,9 +57,8 @@ class ProductReviewUpdate extends AbstractDomainAbility implements AbilityDefini
 			'label'               => __( 'Update product review', 'woocommerce' ),
 			'description'         => __( 'Moderate a product review, or a reply to one: approve it, hold it for moderation (shown as Pending in wp-admin), mark it as spam or move it to the trash. Moderate for spam, abuse or off-topic content, never to hide negative reviews. Requesting the status a review already has changes nothing and returns changed false. Reviewer identity is withheld.', 'woocommerce' ),
 			'category'            => 'woocommerce',
-			'input_schema'        => self::get_input_schema(),
-			'output_schema'       => self::get_output_schema(),
-			'execute_callback'    => array( __CLASS__, 'execute' ),
+			'input_schema'        => self::build_input_schema(),
+			'output_schema'       => self::build_output_schema(),
 			'permission_callback' => array( __CLASS__, 'can_edit_review' ),
 			'meta'                => array(
 				'show_in_rest' => true,
@@ -84,22 +99,42 @@ class ProductReviewUpdate extends AbstractDomainAbility implements AbilityDefini
 	}
 
 	/**
-	 * Change the moderation status of a review.
+	 * Resource being changed.
 	 *
-	 * @since 11.4.0
-	 * @param array $input Ability input.
-	 * @return array|\WP_Error
+	 * @return string
 	 */
-	public static function execute( array $input ) {
-		$reply  = self::get_review_reply( $input['id'] );
-		$review = $reply ?? self::get_review_from_input( $input );
+	public function get_resource(): string {
+		return 'product_review';
+	}
+
+	/**
+	 * Load the review, or the reply to a review, that the input names.
+	 *
+	 * @param array $input Ability input.
+	 * @return \WP_Comment|\WP_Error
+	 */
+	protected function load( array $input ) {
+		$reply          = self::get_review_reply( $input['id'] );
+		$review         = $reply ?? self::get_review_from_input( $input );
+		$this->is_reply = null !== $reply;
 		if ( is_wp_error( $review ) ) {
 			return $review;
 		}
 
-		$previous = self::get_review_status( $review );
-		$status   = $input['status'];
+		$this->new_status      = $input['status'];
+		$this->previous_status = self::get_review_status( $review );
+		return $review;
+	}
 
+	/**
+	 * Check that the status can change, and set it on the review in memory, so validators see it.
+	 *
+	 * @param \WP_Comment $subject Review.
+	 * @param array       $input   Ability input.
+	 * @return null|\WP_Error
+	 */
+	protected function change( $subject, array $input ) {
+		$previous = $this->previous_status;
 		if ( ! array_key_exists( $previous, self::get_review_statuses() ) ) {
 			return new \WP_Error(
 				'woocommerce_ability_product_review_status_locked',
@@ -111,57 +146,11 @@ class ProductReviewUpdate extends AbstractDomainAbility implements AbilityDefini
 			);
 		}
 
-		$changed = $previous !== $status;
-		if ( $changed ) {
-			$error = self::change_status( $review, $status );
-			if ( null !== $error ) {
-				return $error;
-			}
+		if ( $previous === $this->new_status ) {
+			return null;
 		}
 
-		$saved = get_comment( (int) $review->comment_ID );
-		if ( ! $saved instanceof \WP_Comment ) {
-			return new \WP_Error(
-				'woocommerce_ability_product_review_status_failed',
-				$changed
-					? __( 'The review status was changed, but the review could not be read back.', 'woocommerce' )
-					: __( 'The review could not be read back.', 'woocommerce' ),
-				array( 'status' => 500 )
-			);
-		}
-
-		if ( null !== $reply ) {
-			return array(
-				'changed'         => $changed,
-				'previous_status' => $previous,
-				'reply'           => self::format_reply( $saved ),
-			);
-		}
-
-		$formatted = self::format_review( $saved, true, true );
-		if ( is_wp_error( $formatted ) ) {
-			return $changed ? ExtensibleAbilities::saved_write_error( $formatted, 'product_review', (int) $saved->comment_ID ) : $formatted;
-		}
-
-		return array(
-			'changed'         => $changed,
-			'previous_status' => $previous,
-			'review'          => $formatted,
-		);
-	}
-
-	/**
-	 * Move a review to a new status. A review leaves the trash or spam through WordPress's untrash and unspam
-	 * first, so the trash metadata is cleared and spam filters such as Akismet learn from the correction.
-	 *
-	 * @param \WP_Comment $review Review.
-	 * @param string      $status Target status.
-	 * @return \WP_Error|null
-	 */
-	private static function change_status( \WP_Comment $review, string $status ): ?\WP_Error {
-		$review_id = (int) $review->comment_ID;
-
-		if ( 'trash' === $status ) {
+		if ( 'trash' === $this->new_status ) {
 			/**
 			 * Filters whether a review can go to the trash. When it cannot, the REST API deletes it permanently instead, which this ability never does.
 			 *
@@ -170,7 +159,7 @@ class ProductReviewUpdate extends AbstractDomainAbility implements AbilityDefini
 			 * @param bool        $supports_trash Whether reviews can be trashed.
 			 * @param \WP_Comment $review         Review, or reply to a review, to trash.
 			 */
-			$trashable = (bool) apply_filters( 'woocommerce_rest_product_review_trashable', ( EMPTY_TRASH_DAYS > 0 ), $review );
+			$trashable = (bool) apply_filters( 'woocommerce_rest_product_review_trashable', ( EMPTY_TRASH_DAYS > 0 ), $subject );
 
 			// wp_trash_comment() deletes permanently when trash is off, whatever the filter says.
 			if ( ! $trashable || EMPTY_TRASH_DAYS <= 0 ) {
@@ -182,17 +171,35 @@ class ProductReviewUpdate extends AbstractDomainAbility implements AbilityDefini
 			}
 		}
 
-		$ok       = true;
-		$previous = self::get_review_status( $review );
-		$current  = $previous;
+		$subject->comment_approved = self::get_review_statuses()[ $this->new_status ];
+		return null;
+	}
+
+	/**
+	 * Move the review to its new status, then give the object its stored values, so syncs get the stored state.
+	 * A review leaves the trash or spam through WordPress's untrash and unspam first, so the trash metadata is
+	 * cleared and spam filters such as Akismet learn from the correction.
+	 *
+	 * @param \WP_Comment $subject Review.
+	 * @return null|\WP_Error
+	 */
+	protected function save( $subject ) {
+		if ( $this->previous_status === $this->new_status ) {
+			return null;
+		}
+
+		$review_id = (int) $subject->comment_ID;
+		$status    = $this->new_status;
+		$ok        = true;
+		$current   = $this->previous_status;
 		if ( 'trash' === $current ) {
 			$ok      = wp_untrash_comment( $review_id );
-			$current = self::get_current_status( $review_id, $current );
+			$current = self::get_stored_status( $review_id, $current );
 		}
 		// Trashing a spam review keeps it spam on untrash; only a move to another status unspams it.
 		if ( $ok && 'spam' === $current && ! in_array( $status, array( 'spam', 'trash' ), true ) ) {
 			$ok      = wp_unspam_comment( $review_id );
-			$current = self::get_current_status( $review_id, $current );
+			$current = self::get_stored_status( $review_id, $current );
 		}
 
 		if ( $ok && $current !== $status ) {
@@ -208,21 +215,50 @@ class ProductReviewUpdate extends AbstractDomainAbility implements AbilityDefini
 			}
 		}
 
-		if ( true === $ok ) {
-			return null;
+		if ( true !== $ok ) {
+			return new \WP_Error(
+				'woocommerce_ability_product_review_status_failed',
+				is_wp_error( $ok ) ? $ok->get_error_message() : __( 'Failed to update the review status.', 'woocommerce' ),
+				array( 'status' => 500 )
+			);
 		}
 
-		$data = array( 'status' => 500 );
-		// Leaving trash or spam can succeed before the final move fails; retrying the same request finishes the move.
-		if ( $current !== $previous ) {
-			$data['current_status'] = $current;
+		$stored = get_comment( $review_id );
+		if ( ! $stored instanceof \WP_Comment ) {
+			return new \WP_Error(
+				'woocommerce_ability_product_review_status_failed',
+				__( 'The review could not be read back.', 'woocommerce' ),
+				array( 'status' => 500 )
+			);
 		}
+		foreach ( get_object_vars( $stored ) as $field => $value ) {
+			$subject->$field = $value;
+		}
+		return null;
+	}
 
-		return new \WP_Error(
-			'woocommerce_ability_product_review_status_failed',
-			is_wp_error( $ok ) ? $ok->get_error_message() : __( 'Failed to update the review status.', 'woocommerce' ),
-			$data
+	/**
+	 * Return the saved review or reply.
+	 *
+	 * @param \WP_Comment $subject Saved review.
+	 * @return array|\WP_Error
+	 */
+	protected function prepare_response( $subject ) {
+		$output = array(
+			'changed'         => $this->previous_status !== $this->new_status,
+			'previous_status' => $this->previous_status,
 		);
+		if ( $this->is_reply ) {
+			$output['reply'] = self::format_reply( $subject );
+			return $output;
+		}
+
+		$review = self::format_review( $subject, true, true );
+		if ( is_wp_error( $review ) ) {
+			return $review;
+		}
+		$output['review'] = $review;
+		return $output;
 	}
 
 	/**
@@ -232,7 +268,7 @@ class ProductReviewUpdate extends AbstractDomainAbility implements AbilityDefini
 	 * @param string $fallback  Status to report when the review cannot be read.
 	 * @return string
 	 */
-	private static function get_current_status( int $review_id, string $fallback ): string {
+	private static function get_stored_status( int $review_id, string $fallback ): string {
 		$review = get_comment( $review_id );
 
 		return $review instanceof \WP_Comment ? self::get_review_status( $review ) : $fallback;
@@ -243,7 +279,7 @@ class ProductReviewUpdate extends AbstractDomainAbility implements AbilityDefini
 	 *
 	 * @return array
 	 */
-	private static function get_input_schema(): array {
+	private static function build_input_schema(): array {
 		return array(
 			'type'                 => 'object',
 			'properties'           => array(
@@ -268,7 +304,7 @@ class ProductReviewUpdate extends AbstractDomainAbility implements AbilityDefini
 	 *
 	 * @return array
 	 */
-	private static function get_output_schema(): array {
+	private static function build_output_schema(): array {
 		return array(
 			'type'       => 'object',
 			'properties' => array(

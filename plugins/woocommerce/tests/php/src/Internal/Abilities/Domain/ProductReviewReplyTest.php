@@ -7,12 +7,16 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Tests\Internal\Abilities\Domain;
 
+use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ProductReviewReply;
+use Automattic\WooCommerce\Tests\Internal\Abilities\ExtensibleAbilitiesTestTrait;
 
 /**
  * Tests review replies through the Abilities API.
  */
 class ProductReviewReplyTest extends \WC_Unit_Test_Case {
+
+	use ExtensibleAbilitiesTestTrait;
 
 	/**
 	 * The System Under Test.
@@ -66,8 +70,9 @@ class ProductReviewReplyTest extends \WC_Unit_Test_Case {
 	 */
 	public function setUp(): void {
 		parent::setUp();
+		$this->isolate_extensible_abilities();
 		wp_set_current_user( self::$shop_manager_id );
-		$this->sut        = new \WP_Ability( ProductReviewReply::get_name(), ProductReviewReply::get_registration_args() );
+		$this->sut        = new ProductReviewReply( ProductReviewReply::ABILITY_NAME, ProductReviewReply::get_registration_args() );
 		$this->product_id = self::$shared_product_id;
 	}
 
@@ -147,7 +152,7 @@ class ProductReviewReplyTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should not leave a top-level comment behind when the review is moderated during the reply.
+	 * @testdox Should keep no reply when the review is moderated during the reply.
 	 */
 	public function test_review_moderated_during_reply(): void {
 		$review = $this->review();
@@ -178,51 +183,65 @@ class ProductReviewReplyTest extends \WC_Unit_Test_Case {
 					'count'   => true,
 				)
 			),
-			'The orphaned reply should be removed.'
+			'The reply should be rolled back.'
 		);
 	}
 
 	/**
-	 * @testdox Should report the stray comment as saved when it cannot be removed.
+	 * @testdox Should write a sent extension field of the reply in a sync, and save no reply when a validator or a sync refuses.
 	 */
-	public function test_stray_comment_that_cannot_be_removed(): void {
-		global $wpdb;
-
+	public function test_writes_extension_fields(): void {
 		$review = $this->review();
-		add_filter(
-			'preprocess_comment',
-			function ( $commentdata ) use ( $review ) {
-				wp_trash_comment( $review );
-				return $commentdata;
+		$this->enable_extensible_abilities(
+			static function () {
+				ExtensibleAbilities::register_validator(
+					array(
+						'resource'  => 'product_review',
+						'namespace' => 'test-ext',
+						'callback'  => static fn( \WP_Comment $reply, array $context ) => 'refused' === ( $context['fields'][ $reply ]['label'] ?? null ) ? new \WP_Error( 'refused', 'Refused.' ) : null,
+					)
+				);
+				ExtensibleAbilities::register_field(
+					array(
+						'resource'     => 'product_review',
+						'namespace'    => 'test-ext',
+						'field'        => 'label',
+						'input_schema' => array( 'type' => 'string' ),
+					)
+				);
+				ExtensibleAbilities::register_sync(
+					array(
+						'resource'  => 'product_review',
+						'namespace' => 'test-ext',
+						'callback'  => static function ( array $saved, array $context ) {
+							foreach ( $saved as $reply ) {
+								$label = $context['fields'][ $reply ]['label'] ?? null;
+								if ( 'fail' === $label ) {
+									return new \WP_Error( 'sync_failed', 'The sync failed.' );
+								}
+								update_comment_meta( $reply->comment_ID, '_test_label', $label );
+							}
+							return null;
+						},
+					)
+				);
 			}
 		);
-		add_filter(
-			'query',
-			function ( $query ) use ( $wpdb ) {
-				return 0 === strpos( $query, "DELETE FROM `{$wpdb->comments}`" ) ? "DELETE FROM `{$wpdb->comments}` WHERE 1 = 0" : $query;
-			}
+		$ability = new ProductReviewReply( ProductReviewReply::ABILITY_NAME, ProductReviewReply::get_registration_args() );
+		$reply   = static fn( string $label ) => array(
+			'id'         => $review,
+			'content'    => 'Thanks ' . $label,
+			'extensions' => array( 'test-ext' => array( 'label' => $label ) ),
 		);
 
-		$result = $this->sut->execute(
-			array(
-				'id'      => $review,
-				'content' => 'Thanks!',
-			)
-		);
+		$saved   = $ability->execute( $reply( 'kept' ) );
+		$refused = $ability->execute( $reply( 'refused' ) );
+		$failed  = $ability->execute( $reply( 'fail' ) );
 
-		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_product_review_reply_failed', $result->get_error_code() );
-		$data = $result->get_error_data();
-		$this->assertSame( 500, $data['status'] );
-		$this->assertTrue( $data['saved'] );
-		$stray = get_comment( $data['id'] );
-		$this->assertInstanceOf( \WP_Comment::class, $stray, 'The stray comment should still exist.' );
-		$this->assertNotSame( $review, $data['id'], 'The error should name the reply, not the review.' );
-		$this->assertSame( 'Thanks!', $stray->comment_content );
-		$this->assertSame( get_current_user_id(), (int) $stray->user_id );
-		$this->assertSame( $this->product_id, (int) $stray->comment_post_ID );
-		$this->assertSame( '0', $stray->comment_parent, 'WordPress made the reply a top-level comment.' );
-		$this->assertStringContainsString( (string) $data['id'], $result->get_error_message(), 'MCP clients only see the message.' );
+		$this->assertSame( 'kept', get_comment_meta( $saved['id'], '_test_label', true ) );
+		$this->assertSame( 'test-ext:refused', $refused->get_error_code() );
+		$this->assertSame( 'sync_failed', $failed->get_error_code() );
+		$this->assertCount( 1, get_comments( array( 'parent' => $review ) ), 'Only the first reply is stored.' );
 	}
 
 	/**

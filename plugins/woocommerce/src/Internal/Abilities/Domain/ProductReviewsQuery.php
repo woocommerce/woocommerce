@@ -148,7 +148,7 @@ class ProductReviewsQuery extends AbstractDomainAbility implements AbilityDefini
 	 * @return array<string, mixed>
 	 */
 	private static function get_input_schema(): array {
-		return array(
+		$schema = array(
 			'type'                 => 'object',
 			'properties'           => array(
 				'product_ids' => array(
@@ -208,6 +208,8 @@ class ProductReviewsQuery extends AbstractDomainAbility implements AbilityDefini
 			'default'              => array(),
 			'additionalProperties' => false,
 		);
+
+		return ExtensibleAbilities::add_query_filters_schema( $schema, 'product_review' );
 	}
 
 	/**
@@ -238,16 +240,32 @@ class ProductReviewsQuery extends AbstractDomainAbility implements AbilityDefini
 			$filters['max_rating'] = $input['max_rating'] ?? 5;
 		}
 
-		$filters['include'] = $input['include'] ?? array();
-		$page               = $input['page'] ?? 1;
-		$per_page           = $input['per_page'] ?? self::DEFAULT_LIMIT;
-		$matches            = self::query_reviews( $filters, $page, $per_page );
-		$total              = (int) $matches->found_comments;
-		$reviews            = array();
-		$with_product       = count( $product_ids ) !== 1;
-		$with_status        = 'all' === $status;
-		$store_reply_counts = self::get_store_reply_counts( wp_list_pluck( $matches->comments, 'comment_ID' ) );
-		$comments           = array_filter(
+		$extension_args = ExtensibleAbilities::get_query_args( 'product_review', $input );
+		if ( is_wp_error( $extension_args ) ) {
+			return $extension_args;
+		}
+		$include  = $input['include'] ?? null;
+		$excluded = $extension_args['exclude_ids'] ?? array();
+		if ( isset( $extension_args['include_ids'] ) ) {
+			$include = null === $include ? $extension_args['include_ids'] : array_intersect( $include, $extension_args['include_ids'] );
+		}
+		if ( null !== $include ) {
+			// An empty comment__in does not filter.
+			$include = array_values( array_diff( $include, $excluded ) );
+			$include = empty( $include ) ? array( 0 ) : $include;
+		}
+		$filters['include']    = $include ?? array();
+		$filters['exclude']    = $excluded;
+		$filters['meta_query'] = $extension_args['meta_query'] ?? array(); // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- The filters of extensions read comment meta.
+		$page                  = $input['page'] ?? 1;
+		$per_page              = $input['per_page'] ?? self::DEFAULT_LIMIT;
+		$matches               = self::query_reviews( $filters, $page, $per_page );
+		$total                 = (int) $matches->found_comments;
+		$reviews               = array();
+		$with_product          = count( $product_ids ) !== 1;
+		$with_status           = 'all' === $status;
+		$store_reply_counts    = self::get_store_reply_counts( wp_list_pluck( $matches->comments, 'comment_ID' ) );
+		$comments              = array_filter(
 			array_map( 'get_comment', $matches->comments ),
 			// Skip reviews the caller cannot read, as the REST API does.
 			fn( $comment ) => $comment instanceof \WP_Comment && self::check_review_permission( 'read', (int) $comment->comment_ID )
@@ -309,6 +327,7 @@ class ProductReviewsQuery extends AbstractDomainAbility implements AbilityDefini
 			'post_type'                 => 'product',
 			'post__in'                  => $filters['product_ids'],
 			'comment__in'               => $filters['include'],
+			'comment__not_in'           => $filters['exclude'],
 			'type__in'                  => array( 'review', 'comment' ),
 			'parent'                    => 0,
 			'status'                    => 'all' === $filters['status'] ? 'any' : ( 'approved' === $filters['status'] ? 'approve' : $filters['status'] ),
@@ -323,16 +342,17 @@ class ProductReviewsQuery extends AbstractDomainAbility implements AbilityDefini
 			// The text-only search is added through SQL, so include it in the cache key.
 			'cache_domain'              => 'woocommerce-product-reviews-' . md5( $filters['search'] ),
 		);
+		$args['meta_query'] = $filters['meta_query']; // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- WordPress stores review ratings and the fields of extensions in comment metadata.
 		if ( isset( $filters['min_rating'] ) ) {
-			// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- WordPress stores review ratings in comment metadata.
-			$args['meta_query'] = array(
-				array(
-					'key'     => 'rating',
-					'value'   => array( $filters['min_rating'], $filters['max_rating'] ),
-					'compare' => 'BETWEEN',
-					'type'    => 'NUMERIC',
-				),
+			$args['meta_query'][] = array(
+				'key'     => 'rating',
+				'value'   => array( $filters['min_rating'], $filters['max_rating'] ),
+				'compare' => 'BETWEEN',
+				'type'    => 'NUMERIC',
 			);
+		}
+		if ( empty( $args['meta_query'] ) ) {
+			unset( $args['meta_query'] );
 		}
 
 		$query  = new \WP_Comment_Query();
