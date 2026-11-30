@@ -361,6 +361,15 @@ body {
 	}
 }
 
+/*
+ * WP doesn't support defining the cell border color.
+ * See: https://github.com/WordPress/gutenberg/issues/50850
+ */
+.wp-block-table td,
+.wp-block-table th {
+	border-color: var(--wp--preset--color--theme-6);
+}
+
 /* ==========================================================================
    WooCommerce — Cart
    ========================================================================== */
