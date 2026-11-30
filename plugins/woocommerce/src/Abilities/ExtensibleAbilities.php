@@ -817,8 +817,10 @@ class ExtensibleAbilities {
 	 *                               during-save callback, which register_during_save() describes. Core ignores
 	 *                               the return value, so it cannot refuse the change. It may save, send email
 	 *                               and make HTTP requests. A write commits on its own, as on a normal save.
-	 *                               When it throws, the after-save callbacks after it do not run, and the
-	 *                               exception reaches the caller. The change stays saved.
+	 *                               When it throws, the after-save callbacks after it do not run, also those
+	 *                               of other calls that wait for the same commit. The exception reaches the
+	 *                               caller, and the change stays saved. Through the Abilities API, the client
+	 *                               gets an `ability_callback_exception` error with the exception message.
 	 * }
 	 */
 	public static function register_after_save( array $args ): void {
