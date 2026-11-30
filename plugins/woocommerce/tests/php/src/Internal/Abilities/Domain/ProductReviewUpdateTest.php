@@ -7,12 +7,16 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Tests\Internal\Abilities\Domain;
 
+use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ProductReviewUpdate;
+use Automattic\WooCommerce\Tests\Internal\Abilities\ExtensibleAbilitiesTestTrait;
 
 /**
  * Tests review moderation through the Abilities API.
  */
 class ProductReviewUpdateTest extends \WC_Unit_Test_Case {
+
+	use ExtensibleAbilitiesTestTrait;
 
 	/**
 	 * The System Under Test.
@@ -66,8 +70,9 @@ class ProductReviewUpdateTest extends \WC_Unit_Test_Case {
 	 */
 	public function setUp(): void {
 		parent::setUp();
+		$this->isolate_extensible_abilities();
 		wp_set_current_user( self::$shop_manager_id );
-		$this->sut        = new \WP_Ability( ProductReviewUpdate::get_name(), ProductReviewUpdate::get_registration_args() );
+		$this->sut        = new ProductReviewUpdate( ProductReviewUpdate::ABILITY_NAME, ProductReviewUpdate::get_registration_args() );
 		$this->product_id = self::$shared_product_id;
 	}
 
@@ -432,5 +437,71 @@ class ProductReviewUpdateTest extends \WC_Unit_Test_Case {
 		$this->assertSame( 'Lovely item', $result['review']['review'] );
 		$this->assertStringNotContainsString( 'Private Reviewer', wp_json_encode( $result ) );
 		$this->assertStringNotContainsString( 'private@example.test', wp_json_encode( $result ) );
+	}
+
+	/**
+	 * @testdox Should write a sent extension field in a sync, and roll back the status and the cache when a validator or a sync refuses.
+	 */
+	public function test_writes_extension_fields(): void {
+		$id = $this->review( 'approved' );
+		$this->enable_extensible_abilities(
+			static function () {
+				ExtensibleAbilities::register_field(
+					array(
+						'resource'      => 'product_review',
+						'namespace'     => 'test-ext',
+						'field'         => 'label',
+						'output_schema' => array( 'type' => 'string' ),
+						'input_schema'  => array( 'type' => 'string' ),
+						'get_callback'  => static function ( \WP_Comment $review ) {
+							$label = get_comment_meta( $review->comment_ID, '_test_label', true );
+							return '' === $label ? null : $label;
+						},
+					)
+				);
+				ExtensibleAbilities::register_validator(
+					array(
+						'resource'  => 'product_review',
+						'namespace' => 'test-ext',
+						'callback'  => static fn( \WP_Comment $review, array $context ) => 'refused' === ( $context['fields'][ $review ]['label'] ?? null ) ? new \WP_Error( 'refused', 'Refused.' ) : null,
+					)
+				);
+				ExtensibleAbilities::register_sync(
+					array(
+						'resource'  => 'product_review',
+						'namespace' => 'test-ext',
+						'callback'  => static function ( array $saved, array $context ) {
+							foreach ( $saved as $review ) {
+								$label = $context['fields'][ $review ]['label'] ?? null;
+								if ( 'fail' === $label ) {
+									return new \WP_Error( 'sync_failed', 'The sync failed.' );
+								}
+								update_comment_meta( $review->comment_ID, '_test_label', $label );
+							}
+							return null;
+						},
+					)
+				);
+			}
+		);
+		$ability = new ProductReviewUpdate( ProductReviewUpdate::ABILITY_NAME, ProductReviewUpdate::get_registration_args() );
+		$call    = fn( string $status, string $label ) => $ability->execute(
+			array(
+				'id'         => $id,
+				'status'     => $status,
+				'extensions' => array( 'test-ext' => array( 'label' => $label ) ),
+			)
+		);
+
+		$saved   = $call( 'hold', 'kept' );
+		$refused = $call( 'spam', 'refused' );
+		$failed  = $call( 'trash', 'fail' );
+
+		$this->assertSame( 'kept', $saved['review']['extensions']['test-ext']['label'] );
+		$this->assertSame( 'kept', get_comment_meta( $id, '_test_label', true ) );
+		$this->assertSame( 'test-ext:refused', $refused->get_error_code() );
+		$this->assertSame( 'sync_failed', $failed->get_error_code() );
+		$this->assertSame( '0', get_comment( $id )->comment_approved, 'The refused calls changed no status, also in the cache.' );
+		$this->assertSame( 'kept', get_comment_meta( $id, '_test_label', true ) );
 	}
 }
