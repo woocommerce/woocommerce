@@ -199,20 +199,14 @@ class OrderCreate extends ActionableAbility {
 	 * @return null|\WP_Error
 	 */
 	public function save( $subject ) {
-		$added = $this->add_queued_products( $subject );
+		$this->attach_queued_products( $subject );
 		$saved = parent::save( $subject );
 		if ( is_wp_error( $saved ) ) {
-			foreach ( $added as $item ) {
-				$item->delete();
-			}
 			return $saved;
 		}
 
 		$recalculated = $this->recalculate_saved_order( $subject );
 		if ( is_wp_error( $recalculated ) ) {
-			foreach ( $added as $item ) {
-				$item->delete();
-			}
 			return $recalculated;
 		}
 
@@ -226,6 +220,36 @@ class OrderCreate extends ActionableAbility {
 			__( 'The order was not created, because its status could not be set.', 'woocommerce' ),
 			array( 'status' => 500 )
 		);
+	}
+
+	/**
+	 * Attach the product lines that add_product_line() left for the save, with the values that
+	 * WC_Order::add_product() gives a line. The order save writes them, so each line is stored with the order ID.
+	 *
+	 * @param \WC_Order $order New order.
+	 */
+	private function attach_queued_products( \WC_Order $order ): void {
+		foreach ( $this->products_to_add as list( $product, $quantity ) ) {
+			$total = wc_get_price_excluding_tax(
+				$product,
+				array(
+					'qty'   => $quantity,
+					'order' => $order,
+				)
+			);
+
+			$item = new \WC_Order_Item_Product();
+			$item->set_product( $product );
+			$item->set_props(
+				array(
+					'quantity' => $quantity,
+					'subtotal' => $total,
+					'total'    => $total,
+				)
+			);
+			$item->set_backorder_meta();
+			$order->add_item( $item );
+		}
 	}
 
 	/**
