@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Site Editor: Fix Products by Attribute template not falling back to custom Product Catalog templates from the theme
