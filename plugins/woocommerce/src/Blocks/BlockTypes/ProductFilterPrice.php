@@ -23,8 +23,9 @@ final class ProductFilterPrice extends AbstractBlock {
 	 */
 	protected $block_name = 'product-filter-price';
 
-	const MIN_PRICE_QUERY_VAR = 'min_price';
-	const MAX_PRICE_QUERY_VAR = 'max_price';
+	const MIN_PRICE_QUERY_VAR  = 'min_price';
+	const MAX_PRICE_QUERY_VAR  = 'max_price';
+	const SLIDER_DISPLAY_STYLE = 'woocommerce/product-filter-price-slider';
 
 	/**
 	 * Initialize this block type.
@@ -156,7 +157,31 @@ final class ProductFilterPrice extends AbstractBlock {
 			)
 		);
 
-		$is_empty            = $min_range === $max_range || ! $max_range;
+		$display_style  = $attributes['displayStyle'] ?? '';
+		$is_range_style = is_string( $display_style ) && '' !== $display_style && self::SLIDER_DISPLAY_STYLE !== $display_style;
+		$range_items    = $is_range_style ? $this->get_price_range_items( $attributes, $block, $filter_params ) : array();
+		$items_context  = array(
+			'items'          => $range_items,
+			'selectionMode'  => 'single',
+			'storeNamespace' => 'woocommerce/product-filters',
+			'groupLabel'     => __( 'Price', 'woocommerce' ),
+		);
+
+		if ( $is_range_style ) {
+			$wrapper_attributes['data-wp-context'] = wp_json_encode(
+				array(
+					'filterType'          => 'price',
+					'minRange'            => $min_range,
+					'maxRange'            => $max_range,
+					/* translators: {{label}} is the price range label, such as "$10 - $25". */
+					'activeLabelTemplate' => __( 'Price: {{label}}', 'woocommerce' ),
+					'items'               => $range_items,
+				),
+				JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP,
+			);
+		}
+
+		$is_empty            = $is_range_style ? empty( $range_items ) : ( $min_range === $max_range || ! $max_range );
 		$product_filters_key = $block->context['productFiltersKey'] ?? '';
 		if ( is_string( $product_filters_key ) && '' !== $product_filters_key ) {
 			$state = wp_interactivity_state( 'woocommerce/product-filters' );
@@ -186,13 +211,141 @@ final class ProductFilterPrice extends AbstractBlock {
 			get_block_wrapper_attributes( $wrapper_attributes ),
 			array_reduce(
 				$block->parsed_block['innerBlocks'],
-				function ( $carry, $parsed_block ) use ( $filter_context ) {
-					$carry .= ( new \WP_Block( $parsed_block, array( 'woocommerce/rangeInput' => $filter_context ) ) )->render();
+				function ( $carry, $parsed_block ) use ( $filter_context, $items_context ) {
+					$carry .= ( new \WP_Block(
+						$parsed_block,
+						array(
+							'woocommerce/rangeInput'      => $filter_context,
+							'woocommerce/selectableItems' => $items_context,
+						)
+					) )->render();
 					return $carry;
 				},
 				''
 			)
 		);
+	}
+
+	/**
+	 * Build the price range options from the block's split points.
+	 *
+	 * Ranges with no products are left out unless they are selected.
+	 *
+	 * @param array    $attributes    Block attributes.
+	 * @param WP_Block $block         Block instance.
+	 * @param array    $filter_params Filter params from the URL.
+	 * @return array Selectable items.
+	 */
+	private function get_price_range_items( array $attributes, WP_Block $block, array $filter_params ): array {
+		$ranges = self::get_price_ranges( $attributes['priceRanges'] ?? array() );
+		if ( empty( $ranges ) || ! isset( $block->context['filterParams'] ) ) {
+			return array();
+		}
+
+		$container   = wc_get_container();
+		$counts      = $container->get( FilterDataProvider::class )->with( $container->get( QueryClauses::class ) )->get_price_range_counts( $this->get_query_vars_without_price( $block ), $ranges );
+		$current     = self::get_price_value( intval( $filter_params[ self::MIN_PRICE_QUERY_VAR ] ?? 0 ), intval( $filter_params[ self::MAX_PRICE_QUERY_VAR ] ?? 0 ) );
+		$show_counts = ! empty( $attributes['showCounts'] );
+		$items       = array();
+
+		foreach ( $ranges as $index => $range ) {
+			$value    = self::get_price_value( $range['min'], $range['max'] );
+			$selected = $value === $current;
+			$count    = $counts[ $index ] ?? 0;
+
+			if ( ! $count && ! $selected ) {
+				continue;
+			}
+
+			$label = self::get_price_range_label( $range['min'], $range['max'] );
+			$item  = array(
+				'id'        => 'price-' . str_replace( '|', '-', $value ),
+				'label'     => $label,
+				'ariaLabel' => $label,
+				'value'     => $value,
+				'selected'  => $selected,
+				'type'      => 'price',
+			);
+
+			if ( $show_counts ) {
+				$item['count'] = $count;
+			}
+
+			$items[] = $item;
+		}
+
+		return $items;
+	}
+
+	/**
+	 * Turn split points such as [10, 25, 50] into ranges: up to 10, 10 to 25, 25 to 50, and from 50.
+	 *
+	 * @param mixed $split_points Split points saved in the block.
+	 * @return array List of ranges with int `min` and `max` keys, where 0 means no limit.
+	 */
+	private static function get_price_ranges( $split_points ): array {
+		$points = array_filter( is_array( $split_points ) ? $split_points : array(), 'is_numeric' );
+		$points = array_values( array_unique( array_filter( array_map( 'intval', $points ), fn( int $point ): bool => $point > 0 ) ) );
+		sort( $points );
+
+		if ( empty( $points ) ) {
+			return array();
+		}
+
+		$ranges = array();
+		$min    = 0;
+		foreach ( $points as $point ) {
+			$ranges[] = array(
+				'min' => $min,
+				'max' => $point,
+			);
+			$min      = $point;
+		}
+		$ranges[] = array(
+			'min' => $min,
+			'max' => 0,
+		);
+
+		return $ranges;
+	}
+
+	/**
+	 * Get the active filter value for a price span, matching prepare_selected_filters().
+	 *
+	 * @param int $min Minimum price, 0 for none.
+	 * @param int $max Maximum price, 0 for none.
+	 * @return string
+	 */
+	private static function get_price_value( int $min, int $max ): string {
+		if ( ! $min && ! $max ) {
+			return '';
+		}
+
+		return ( $min ? $min : '' ) . '|' . ( $max ? $max : '' );
+	}
+
+	/**
+	 * Get the label of a price range, worded like the active filter chip.
+	 *
+	 * @param int $min Minimum price, 0 for none.
+	 * @param int $max Maximum price, 0 for none.
+	 * @return string
+	 */
+	private static function get_price_range_label( int $min, int $max ): string {
+		$format = fn( int $price ): string => html_entity_decode( wp_strip_all_tags( wc_price( $price, array( 'decimals' => 0 ) ) ), ENT_QUOTES | ENT_SUBSTITUTE | ENT_HTML401 );
+
+		if ( ! $min ) {
+			/* translators: %s is the formatted maximum price. */
+			return sprintf( __( 'Up to %s', 'woocommerce' ), $format( $max ) );
+		}
+
+		if ( ! $max ) {
+			/* translators: %s is the formatted minimum price. */
+			return sprintf( __( 'From %s', 'woocommerce' ), $format( $min ) );
+		}
+
+		/* translators: %1$s and %2$s are the formatted minimum and maximum prices respectively. */
+		return sprintf( __( '%1$s - %2$s', 'woocommerce' ), $format( $min ), $format( $max ) );
 	}
 
 	/**
@@ -205,6 +358,22 @@ final class ProductFilterPrice extends AbstractBlock {
 			return array();
 		}
 
+		$container     = wc_get_container();
+		$price_results = $container->get( FilterDataProvider::class )->with( $container->get( QueryClauses::class ) )->get_filtered_price( $this->get_query_vars_without_price( $block ) );
+
+		return array(
+			'min_price' => intval( floor( floatval( $price_results['min_price'] ?? 0 ) ) ),
+			'max_price' => intval( ceil( floatval( $price_results['max_price'] ?? 0 ) ) ),
+		);
+	}
+
+	/**
+	 * Get the block's product query vars without the price filter, so price data covers every price.
+	 *
+	 * @param WP_Block $block Block instance.
+	 * @return array
+	 */
+	private function get_query_vars_without_price( WP_Block $block ): array {
 		$query_vars = ProductCollectionUtils::get_query_vars( $block, 1 );
 
 		unset( $query_vars['min_price'], $query_vars['max_price'] );
@@ -221,12 +390,6 @@ final class ProductFilterPrice extends AbstractBlock {
 			);
 		}
 
-		$container     = wc_get_container();
-		$price_results = $container->get( FilterDataProvider::class )->with( $container->get( QueryClauses::class ) )->get_filtered_price( $query_vars );
-
-		return array(
-			'min_price' => intval( floor( floatval( $price_results['min_price'] ?? 0 ) ) ),
-			'max_price' => intval( ceil( floatval( $price_results['max_price'] ?? 0 ) ) ),
-		);
+		return $query_vars;
 	}
 }

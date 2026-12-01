@@ -11,7 +11,10 @@
 			"background": false,
 			"text": false
 		},
-		"interactivity": true
+		"interactivity": true,
+		"woocommerce": {
+			"innerBlockDisplayStyle": true
+		}
 	},
 	"attributes": {
 		"showInputFields": {

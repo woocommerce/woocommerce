@@ -129,6 +129,64 @@ class FilterData {
 	}
 
 	/**
+	 * Count the current products in each price range.
+	 *
+	 * A product counts in a range when its price span overlaps it, the same
+	 * rule the price filter query uses. A range edge of 0 means no limit.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @param array $query_vars The WP_Query arguments.
+	 * @param array $ranges     List of ranges, each an array with int `min` and `max` keys.
+	 * @return int[] Product counts, in the same order as `$ranges`.
+	 */
+	public function get_price_range_counts( array $query_vars, array $ranges ): array {
+		if ( empty( $ranges ) ) {
+			return array();
+		}
+
+		$query_vars    = $this->get_query_vars_with_default_post_status( $query_vars );
+		$transient_key = $this->get_transient_key( $query_vars, 'price_range', $ranges );
+		$cached_data   = $this->get_cache( $transient_key );
+
+		if ( ! empty( $cached_data ) ) {
+			return $cached_data;
+		}
+
+		$results     = array_fill( 0, count( $ranges ), 0 );
+		$product_ids = $this->get_cached_product_ids( $query_vars );
+
+		if ( $product_ids ) {
+			global $wpdb;
+
+			$columns = array();
+			foreach ( array_values( $ranges ) as $index => $range ) {
+				$conditions = array( '1=1' );
+				if ( ! empty( $range['min'] ) ) {
+					$conditions[] = $wpdb->prepare( 'max_price >= %d', $range['min'] );
+				}
+				if ( ! empty( $range['max'] ) ) {
+					$conditions[] = $wpdb->prepare( 'min_price <= %d', $range['max'] );
+				}
+				$columns[] = sprintf( 'SUM( CASE WHEN %s THEN 1 ELSE 0 END ) AS range_%d', implode( ' AND ', $conditions ), $index );
+			}
+
+			$range_counts_sql = 'SELECT ' . implode( ', ', $columns ) . " FROM {$wpdb->wc_product_meta_lookup} WHERE product_id IN ( {$product_ids} )";
+
+			// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Conditions are prepared above; product IDs come from get_cached_product_ids(), as in get_filtered_price().
+			$row = (array) $wpdb->get_row( $range_counts_sql );
+
+			foreach ( array_keys( $results ) as $index ) {
+				$results[ $index ] = (int) ( $row[ "range_{$index}" ] ?? 0 );
+			}
+		}
+
+		$this->set_cache( $transient_key, $results );
+
+		return $results;
+	}
+
+	/**
 	 * Get stock status counts for the current products.
 	 *
 	 * @param array $query_vars The WP_Query arguments.

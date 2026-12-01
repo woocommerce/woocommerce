@@ -35,7 +35,7 @@
 	}
 }
 
-input[type="checkbox"].wc-block-product-filter-checkbox-list__input {
+:is(input[type="checkbox"], input[type="radio"]).wc-block-product-filter-checkbox-list__input {
 	appearance: none;
 	border-radius: 2px;
 	border: 1px solid
@@ -56,7 +56,7 @@ input[type="checkbox"].wc-block-product-filter-checkbox-list__input {
 	cursor: pointer;
 }
 
-input[type="checkbox"].wc-block-product-filter-checkbox-list__input:focus {
+:is(input[type="checkbox"], input[type="radio"]).wc-block-product-filter-checkbox-list__input:focus {
 	outline-width: 1px;
 	outline-color: var(
 		--wc-product-filter-checkbox-list-option-element-border,
@@ -64,7 +64,7 @@ input[type="checkbox"].wc-block-product-filter-checkbox-list__input:focus {
 	);
 }
 
-input[type="checkbox"].wc-block-product-filter-checkbox-list__input:disabled {
+:is(input[type="checkbox"], input[type="radio"]).wc-block-product-filter-checkbox-list__input:disabled {
 	opacity: 0.5;
 	cursor: not-allowed;
 
@@ -78,6 +78,13 @@ input[type="checkbox"].wc-block-product-filter-checkbox-list__input:disabled {
 	) {
 	opacity: 0.5;
 	cursor: not-allowed;
+}
+
+input[type="radio"].wc-block-product-filter-checkbox-list__input,
+.wc-block-product-filter-checkbox-list__input-wrapper:has(
+		input[type="radio"]
+	)::before {
+	border-radius: 50%;
 }
 
 svg.wc-block-product-filter-checkbox-list__mark {
@@ -95,7 +102,7 @@ svg.wc-block-product-filter-checkbox-list__mark {
 	);
 }
 
-input[type="checkbox"].wc-block-product-filter-checkbox-list__input:checked {
+:is(input[type="checkbox"], input[type="radio"]).wc-block-product-filter-checkbox-list__input:checked {
 	&::before,
 	&::after {
 		content: none;

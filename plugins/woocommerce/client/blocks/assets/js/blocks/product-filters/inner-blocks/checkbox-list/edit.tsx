@@ -55,6 +55,7 @@ const CheckboxListEdit = ( props: EditProps ): JSX.Element => {
 	} = attributes;
 	const selectableItems = context?.[ 'woocommerce/selectableItems' ] ?? {};
 	const isLoading = selectableItems.isLoading ?? false;
+	const isSingle = selectableItems.selectionMode === 'single';
 	const items = Array.isArray( selectableItems.items )
 		? selectableItems.items
 		: [];
@@ -114,16 +115,35 @@ const CheckboxListEdit = ( props: EditProps ): JSX.Element => {
 										<span className="wc-block-product-filter-checkbox-list__input-wrapper">
 											<input
 												name={ `interactive-checkbox-${ index }` }
-												type="checkbox"
+												type={
+													isSingle
+														? 'radio'
+														: 'checkbox'
+												}
 												className="wc-block-product-filter-checkbox-list__input"
 												defaultChecked={
 													!! item.selected
 												}
 											/>
-											<Icon
-												className="wc-block-product-filter-checkbox-list__mark"
-												icon={ checkMark }
-											/>
+											{ isSingle ? (
+												<svg
+													className="wc-block-product-filter-checkbox-list__mark"
+													viewBox="0 0 10 10"
+													xmlns="http://www.w3.org/2000/svg"
+												>
+													<circle
+														cx="5"
+														cy="5"
+														r="3"
+														fill="currentColor"
+													/>
+												</svg>
+											) : (
+												<Icon
+													className="wc-block-product-filter-checkbox-list__mark"
+													icon={ checkMark }
+												/>
+											) }
 										</span>
 										<span className="wc-block-product-filter-checkbox-list__text-wrapper">
 											{ item.visual !== undefined && (

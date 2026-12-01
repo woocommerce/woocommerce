@@ -139,6 +139,51 @@ describe( 'DisplayStyleSwitcher', () => {
 		mockReplaceBlock.mockClear();
 	} );
 
+	it( 'lists styles for every context key, in the order of the keys', () => {
+		mockParentBlock = {
+			clientId: 'parent-client-id',
+			name: 'woocommerce/product-filter-price',
+			innerBlocks: [],
+		};
+		mockBlockTypes = [
+			makeBlockType( {
+				name: 'woocommerce/dropdown',
+				title: 'Dropdown',
+				ancestor: [ 'woocommerce/product-filter-price' ],
+			} ),
+			makeBlockType( {
+				name: 'woocommerce/product-filter-price-slider',
+				title: 'Price Slider',
+				ancestor: [ 'woocommerce/product-filter-price' ],
+				usesContext: [ 'woocommerce/rangeInput' ],
+			} ),
+			makeBlockType( {
+				name: 'woocommerce/wrong-context',
+				title: 'Wrong context',
+				ancestor: [ 'woocommerce/product-filter-price' ],
+				usesContext: [ 'woocommerce/removableItems' ],
+			} ),
+		];
+
+		render(
+			<DisplayStyleSwitcher
+				clientId="parent-client-id"
+				currentStyle="woocommerce/product-filter-price-slider"
+				contextKey={ [
+					'woocommerce/rangeInput',
+					'woocommerce/selectableItems',
+				] }
+				onChange={ jest.fn() }
+			/>
+		);
+
+		expect(
+			screen
+				.getAllByRole( 'button' )
+				.map( ( button ) => button.textContent )
+		).toEqual( [ 'Price Slider', 'Dropdown' ] );
+	} );
+
 	it( 'includes only blocks with display style support, matching ancestor, and matching context', () => {
 		mockBlockTypes = [
 			makeBlockType( {
