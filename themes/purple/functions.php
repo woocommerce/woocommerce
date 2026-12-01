@@ -72,6 +72,10 @@ if ( ! function_exists( 'purple_setup' ) ) :
 	 * @return void
 	 */
 	function purple_setup() {
+
+		// Enqueue editor styles.
+		add_editor_style( 'assets/css/style.css' );
+
 		foreach ( purple_get_woocommerce_stylesheets() as $relative_path ) {
 			add_editor_style( $relative_path );
 		}
@@ -156,28 +160,6 @@ if ( ! function_exists( 'purple_get_woocommerce_stylesheets' ) ) :
 
 endif;
 
-if ( ! function_exists( 'purple_enqueue_parent_style' ) ) :
-	/**
-	 * Enqueue the parent stylesheet for the front end and the editor.
-	 *
-	 * @internal
-	 * @since purple 1.2.0
-	 *
-	 * @return void
-	 */
-	function purple_enqueue_parent_style() {
-		wp_enqueue_style(
-			'purple-style',
-			get_parent_theme_file_uri( 'style.css' ),
-			array(),
-			wp_get_theme( get_template() )->get( 'Version' )
-		);
-	}
-
-endif;
-
-add_action( 'enqueue_block_assets', 'purple_enqueue_parent_style' );
-
 if ( ! function_exists( 'purple_styles' ) ) :
 	/**
 	 * Enqueue styles.
@@ -189,6 +171,15 @@ if ( ! function_exists( 'purple_styles' ) ) :
 	 */
 	function purple_styles() {
 		$theme_version = wp_get_theme( get_template() )->get( 'Version' );
+
+		// Register theme stylesheet. Use the template (parent) directory and
+		// version so the file still resolves when a child theme is active.
+		wp_enqueue_style(
+			'purple-style',
+			get_template_directory_uri() . '/assets/css/style.css',
+			array(),
+			$theme_version
+		);
 
 		foreach ( purple_get_woocommerce_stylesheets() as $version => $relative_path ) {
 			wp_enqueue_style(
