@@ -170,8 +170,6 @@ class WC_Tests_Product_Simple extends WC_Unit_Test_Case {
 
 	/**
 	 * Test add_to_cart_url() always returns product permalink based URL.
-	 *
-	 * @since 9.9.0
 	 */
 	public function test_add_to_cart_url_returns_product_permalink() {
 		$permalink = $this->product->get_permalink();
@@ -182,9 +180,9 @@ class WC_Tests_Product_Simple extends WC_Unit_Test_Case {
 		$this->assertStringContainsString( wp_parse_url( $permalink, PHP_URL_PATH ), $url );
 
 		// URL should NOT contain arbitrary query params from the current request.
-		$original_request_uri = $_SERVER['REQUEST_URI'];
+		$original_request_uri   = $_SERVER['REQUEST_URI']; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput -- Saved only to restore it below.
 		$_SERVER['REQUEST_URI'] = '/shop/?utm_source=google&gclid=123';
-		$url2 = $this->product->add_to_cart_url();
+		$url2                   = $this->product->add_to_cart_url();
 		$_SERVER['REQUEST_URI'] = $original_request_uri;
 		$this->assertStringNotContainsString( 'utm_source', $url2 );
 		$this->assertStringNotContainsString( 'gclid', $url2 );
