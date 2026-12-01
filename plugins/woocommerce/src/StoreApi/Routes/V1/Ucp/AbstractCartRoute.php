@@ -216,9 +216,6 @@ abstract class AbstractCartRoute extends StoreApiCartRoute {
 	/**
 	 * Bind the session to the cart id in the route path.
 	 *
-	 * The parent picks the Store API session handler from a `Cart-Token` header, which a UCP id
-	 * is not. A cart token for the id's session is minted for this request alone, and never sent.
-	 *
 	 * The parent also lowers each line to the stock left before handling the request. No
 	 * human watches a UCP cart and `complete` carries no expected total, so a shortfall is
 	 * left in place for cart validation to report instead of being absorbed.
@@ -237,7 +234,7 @@ abstract class AbstractCartRoute extends StoreApiCartRoute {
 			throw new \RuntimeException( 'The cart is unavailable after its session failed to load.' );
 		}
 
-		$session_key = Utils::session_id_payload( $this->validated_cart_id( $request ) );
+		$session_key = Utils::session_id_payload( $this->route_cart_id( $request ) );
 
 		if ( '' === $session_key['user_id'] ) {
 			// Creation starts from a fresh guest session: its key is minted here, never
