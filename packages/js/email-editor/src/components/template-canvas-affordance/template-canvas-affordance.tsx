@@ -91,10 +91,10 @@ const CANVAS_STYLES = `
 	white-space: nowrap;
 }
 .woocommerce-email-editor-template-area-affordance__button.components-button:hover:not(:disabled) {
-	color: var(--wp-block-synced-color, #7a00df);
+	color: var(--wp-components-color-accent, var(--wp-admin-theme-color, #3858e9));
 }
 .woocommerce-email-editor-template-area-affordance__button.components-button:focus-visible {
-	box-shadow: inset 0 0 0 1.5px var(--wp-block-synced-color, #7a00df);
+	box-shadow: inset 0 0 0 var(--wp-admin-border-width-focus, 2px) var(--wp-components-color-accent, var(--wp-admin-theme-color, #3858e9));
 }
 `;
 
@@ -261,13 +261,13 @@ export function TemplateCanvasAffordance() {
 
 		setPosition( {
 			frame: {
-				height: rect.height + 2,
-				left: rect.left + scrollX - 1,
-				top: rect.top + scrollY - 1,
-				width: rect.width + 2,
+				height: rect.height + 4,
+				left: rect.left + scrollX - 2,
+				top: rect.top + scrollY - 2,
+				width: rect.width + 4,
 			},
 			toolbar: {
-				left: rect.left + scrollX - 1,
+				left: rect.left + scrollX - 2,
 				top: toolbarTop,
 			},
 		} );

@@ -209,7 +209,10 @@ describe( 'TemplateCanvasAffordance', () => {
 		expect( css ).toContain(
 			'border-color: var(--wp-block-synced-color, #7a00df)'
 		);
-		expect( css ).not.toContain( '--wp-admin-theme-color' );
+		// The button reacts like the core toolbar button next to the footer.
+		expect( css ).toContain(
+			':hover:not(:disabled) {\n\tcolor: var(--wp-components-color-accent, var(--wp-admin-theme-color, #3858e9));'
+		);
 	} );
 
 	it( 'uses logical borders for the toolbar divider so it works in RTL', async () => {
@@ -291,7 +294,7 @@ describe( 'TemplateCanvasAffordance', () => {
 			iframe.contentDocument?.querySelector(
 				'.woocommerce-email-editor-template-area-affordance__frame'
 			)
-		).toHaveStyle( { top: '83px' } );
+		).toHaveStyle( { top: '82px' } );
 		expect(
 			iframe.contentDocument?.querySelector(
 				'.woocommerce-email-editor-template-area-affordance'
