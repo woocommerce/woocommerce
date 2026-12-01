@@ -368,6 +368,7 @@ class Post_Content_Test extends \Email_Editor_Integration_Test_Case {
 	 *           [true]
 	 *
 	 * @param bool $a_callback_throws Whether a the_content callback throws during the render.
+	 * @throws \RuntimeException When the render fails for any other reason.
 	 */
 	public function testItRestoresWpautopAndGlobalsAfterRenderingClassicContent( bool $a_callback_throws ): void {
 		remove_filter( 'the_content', 'wpautop' );
@@ -392,7 +393,10 @@ class Post_Content_Test extends \Email_Editor_Integration_Test_Case {
 		try {
 			( new Post_Content() )->render_stateless( array(), '', $block );
 		} catch ( \RuntimeException $e ) {
-			$threw = 'the_content failed' === $e->getMessage();
+			if ( 'the_content failed' !== $e->getMessage() ) {
+				throw $e;
+			}
+			$threw = true;
 		}
 
 		$this->assertSame( $a_callback_throws, $threw );
