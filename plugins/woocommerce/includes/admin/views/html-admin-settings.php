@@ -35,7 +35,9 @@ if ( ! $tab_exists ) {
 	exit;
 }
 
-$hide_nav = 'checkout' === $current_tab && in_array( $current_section, array( 'offline', 'bacs', 'cheque', 'cod' ), true );
+// AI tools > AI shopping renders its header, with the breadcrumb back to AI tools, from settings-embed.
+$hide_nav = ( 'checkout' === $current_tab && in_array( $current_section, array( 'offline', 'bacs', 'cheque', 'cod' ), true ) )
+	|| ( 'agentic-commerce' === $current_tab && 'shopping' === $current_section );
 
 // Move 'Advanced' to the last.
 if ( array_key_exists( 'advanced', $tabs ) ) {
