@@ -143,13 +143,6 @@ class FeaturesController {
 	 * Creates a new instance of the class.
 	 */
 	public function __construct() {
-		if ( did_action( 'before_woocommerce_init' ) ) {
-			$this->maybe_init_feature_definitions();
-		} else {
-			// Initialize before plugins declare compatibility, unless an earlier query already did so.
-			add_action( 'before_woocommerce_init', array( $this, 'maybe_init_feature_definitions' ), -9999, 0 );
-		}
-
 		if ( did_action( 'init' ) ) {
 			// Needed for unit tests, where 'init' will have been fired already at this point.
 			$this->start_listening_for_option_changes();
@@ -280,7 +273,8 @@ class FeaturesController {
 	 * Initialize hardcoded feature definitions if they have not been initialized yet.
 	 *
 	 * @internal
-	 * @since 11.4.0
+	 * @since 11.2.0
+	 * @since 11.5.0 Made public.
 	 */
 	public function maybe_init_feature_definitions(): void {
 		if ( $this->initializing_feature_definitions ) {
@@ -755,10 +749,6 @@ class FeaturesController {
 		}
 
 		foreach ( $legacy_features as $slug => $definition ) {
-			if ( isset( $this->features[ $slug ] ) ) {
-				continue;
-			}
-
 			$this->add_feature_definition( $slug, $definition['name'], $definition );
 		}
 
@@ -794,12 +784,12 @@ class FeaturesController {
 	/**
 	 * Retained for callers that invoke this method directly. It no longer registers features or fires the removed hook.
 	 *
-	 * @deprecated 11.4.0
+	 * @deprecated 11.5.0
 	 * @internal
 	 * @return void
 	 */
 	public function register_additional_features() {
-		wc_deprecated_function( __METHOD__, '11.4.0' );
+		wc_deprecated_function( __METHOD__, '11.5.0' );
 	}
 
 	/**
