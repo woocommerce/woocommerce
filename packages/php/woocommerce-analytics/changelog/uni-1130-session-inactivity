@@ -1,4 +1,4 @@
 Significance: patch
 Type: fixed
 
-End an analytics session after 30 minutes of inactivity, instead of 30 minutes after it started.
+Keep a visit in one analytics session until 30 minutes pass without a page view, so session counts may drop and conversion rates rise.
