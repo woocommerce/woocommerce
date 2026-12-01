@@ -272,12 +272,16 @@ class OrdersQuery extends AbstractDomainAbility implements AbilityDefinition {
 	 * Join matching order IDs before WP_Query counts and pages the orders.
 	 *
 	 * @internal
-	 * @param string    $join  Existing JOIN clauses.
-	 * @param \WP_Query $query WordPress posts query.
+	 * @param string         $join  Existing JOIN clauses.
+	 * @param \WP_Query|null $query WordPress posts query, if supplied.
 	 * @return string
 	 */
-	public static function join_search_matches( $join, $query ) {
+	public static function join_search_matches( $join, $query = null ) {
 		global $wpdb;
+
+		if ( ! $query instanceof \WP_Query ) {
+			return $join;
+		}
 
 		$term = $query->get( self::SEARCH_QUERY_VAR );
 		if ( ! is_string( $term ) || '' === $term ) {

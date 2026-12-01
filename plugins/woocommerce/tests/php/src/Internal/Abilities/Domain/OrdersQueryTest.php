@@ -207,6 +207,13 @@ class OrdersQueryTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox The order search join tolerates callers that omit the posts query.
+	 */
+	public function test_posts_join_without_query(): void {
+		$this->assertSame( 'existing join', apply_filters( 'posts_join', 'existing join' ) );
+	}
+
+	/**
 	 * @testdox Posts storage pages all search matches even when the legacy ID-list filter replaces its results.
 	 */
 	public function test_posts_search_pages_matches_in_the_order_query(): void {
