@@ -179,6 +179,26 @@ class WC_Analytics_Tracking {
 	private static $reserved_property_names = null;
 
 	/**
+	 * Whether record_event() sends events for this request: the shopper consented, is not a bot, and has a stable visitor id.
+	 *
+	 * @since 0.20.0
+	 *
+	 * @return bool
+	 */
+	public static function can_record_events() {
+		if ( ! Consent_Manager::has_analytics_consent() ) {
+			return false;
+		}
+
+		if ( User_Agent_Info::is_bot() ) {
+			return false;
+		}
+
+		// No stable visitor id (e.g. no tk_ai cookie); see get_visitor_id().
+		return ! empty( self::get_visitor_id() );
+	}
+
+	/**
 	 * Record an event in Tracks and ClickHouse (If enabled).
 	 *
 	 * @since 0.18.0 Added the `$is_client_supplied` parameter.
@@ -195,19 +215,8 @@ class WC_Analytics_Tracking {
 	 *                       event name, or if the pixel could not be built or fired.
 	 */
 	public static function record_event( $event_name, $event_properties = array(), $is_client_supplied = false ) {
-		// Check consent before recording any event.
-		if ( ! Consent_Manager::has_analytics_consent() ) {
+		if ( ! self::can_record_events() ) {
 			return true; // Skip recording.
-		}
-
-		// Skip recording if the request is coming from a bot.
-		if ( User_Agent_Info::is_bot() ) {
-			return true;
-		}
-
-		// Skip events that arrive without a stable visitor id (e.g. no tk_ai cookie); see get_visitor_id().
-		if ( empty( self::get_visitor_id() ) ) {
-			return true;
 		}
 
 		if ( $is_client_supplied ) {

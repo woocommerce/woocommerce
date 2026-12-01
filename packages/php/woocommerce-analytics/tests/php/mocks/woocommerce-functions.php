@@ -45,6 +45,51 @@ if ( ! function_exists( 'wc_get_order' ) ) {
 	}
 }
 
+/**
+ * Orders wc_get_orders() returns.
+ *
+ * @var array
+ */
+global $wc_get_orders_mock_return;
+$wc_get_orders_mock_return = array();
+
+/**
+ * Arguments of each wc_get_orders() call, with the posts query the CPT filter would build under `cpt_query`.
+ *
+ * @var array
+ */
+global $wc_get_orders_calls;
+$wc_get_orders_calls = array();
+
+if ( ! function_exists( 'wc_get_orders' ) ) {
+	/**
+	 * Mock wc_get_orders function.
+	 *
+	 * @param array $args Query arguments.
+	 * @return array The mocked orders.
+	 */
+	function wc_get_orders( $args = array() ) {
+		global $wc_get_orders_mock_return, $wc_get_orders_calls;
+		$wc_get_orders_calls[] = array(
+			'args'      => $args,
+			'cpt_query' => apply_filters( 'woocommerce_order_data_store_cpt_get_orders_query', array(), $args, null ),
+		);
+		return $wc_get_orders_mock_return;
+	}
+}
+
+if ( ! function_exists( 'wc_get_product' ) ) {
+	/**
+	 * Mock wc_get_product function: no product.
+	 *
+	 * @param mixed $the_product Product id or object.
+	 * @return null
+	 */
+	function wc_get_product( $the_product = false ) { // phpcs:ignore VariableAnalysis.CodeAnalysis.VariableAnalysis.UnusedVariable
+		return null;
+	}
+}
+
 if ( ! function_exists( 'WC' ) ) {
 	/**
 	 * Mock WC function.

@@ -32,6 +32,66 @@ if ( ! class_exists( 'WC_Order' ) ) {
 		private $coupons = array();
 
 		/**
+		 * Order meta, by key.
+		 *
+		 * @var array
+		 */
+		private $meta = array();
+
+		/**
+		 * Number of save_meta_data() calls.
+		 *
+		 * @var int
+		 */
+		public $meta_saves = 0;
+
+		/**
+		 * Set order ID for testing.
+		 *
+		 * @param int $id Order ID.
+		 */
+		public function set_id( $id ) {
+			$this->id = $id;
+		}
+
+		/**
+		 * Get a meta value.
+		 *
+		 * @param string $key    Meta key.
+		 * @param bool   $single Unused; always single.
+		 * @return mixed
+		 */
+		public function get_meta( $key, $single = true ) { // phpcs:ignore VariableAnalysis.CodeAnalysis.VariableAnalysis.UnusedVariable
+			return $this->meta[ $key ] ?? '';
+		}
+
+		/**
+		 * Set a meta value.
+		 *
+		 * @param string $key   Meta key.
+		 * @param mixed  $value Meta value.
+		 */
+		public function update_meta_data( $key, $value ) {
+			$this->meta[ $key ] = $value;
+		}
+
+		/**
+		 * Delete a meta value.
+		 *
+		 * @param string $key Meta key.
+		 */
+		public function delete_meta_data( $key ) {
+			unset( $this->meta[ $key ] );
+		}
+
+		/**
+		 * Count meta saves.
+		 */
+		public function save_meta_data() {
+			++$this->meta_saves;
+		}
+
+		/**
 		 * Get order ID.
 		 *
 		 * @return int

@@ -1,0 +1,268 @@
+<?php
+/**
+ * Tests for Order_Reference.
+ *
+ * @package automattic/woocommerce-analytics
+ */
+
+namespace Automattic\Woocommerce_Analytics;
+
+use WC_Order;
+use WorDBless\BaseTestCase;
+
+/**
+ * Tests for Order_Reference.
+ */
+class Order_Reference_Test extends BaseTestCase {
+
+	/**
+	 * Reset the wc_get_orders() mock.
+	 */
+	public function set_up(): void {
+		parent::set_up();
+		$this->reset_orders_mock();
+	}
+
+	/**
+	 * Reset the wc_get_orders() mock and the hooks the tests add.
+	 */
+	public function tear_down(): void {
+		$this->reset_orders_mock();
+		remove_filter( 'wp_privacy_personal_data_erasers', array( Order_Reference::class, 'register_eraser' ) );
+		remove_action( 'woocommerce_privacy_before_remove_order_personal_data', array( Order_Reference::class, 'forget' ) );
+		parent::tear_down();
+	}
+
+	/**
+	 * Clear the wc_get_orders() mock state.
+	 */
+	private function reset_orders_mock(): void {
+		global $wc_get_orders_mock_return, $wc_get_orders_calls;
+		$wc_get_orders_mock_return = array();
+		$wc_get_orders_calls       = array();
+	}
+
+	/**
+	 * An order with the given id and meta.
+	 *
+	 * @param int   $id   Order id.
+	 * @param array $meta Meta, by key.
+	 * @return WC_Order
+	 */
+	private function order( int $id, array $meta = array() ): WC_Order {
+		$order = new WC_Order();
+		$order->set_id( $id );
+		foreach ( $meta as $key => $value ) {
+			$order->update_meta_data( $key, $value );
+		}
+		return $order;
+	}
+
+	/**
+	 * The first reference is random, stored as a string and saved once; later calls reuse it.
+	 */
+	public function test_for_order_creates_the_reference_once_and_reuses_it(): void {
+		$order = $this->order( 10 );
+
+		$reference = Order_Reference::for_order( $order );
+
+		$this->assertGreaterThanOrEqual( 1, $reference );
+		$this->assertLessThanOrEqual( Order_Reference::MAX, $reference );
+		$this->assertSame( (string) $reference, $order->get_meta( Order_Reference::META_KEY ) );
+		$this->assertSame( 1, $order->meta_saves );
+
+		$this->assertSame( $reference, Order_Reference::for_order( $order ) );
+		$this->assertSame( 1, $order->meta_saves, 'An existing reference must not be saved again.' );
+	}
+
+	/**
+	 * An order that is not in the database yet keeps the reference in memory only.
+	 */
+	public function test_for_order_does_not_save_an_unsaved_order(): void {
+		$order = $this->order( 0 );
+
+		Order_Reference::for_order( $order );
+
+		$this->assertSame( 0, $order->meta_saves );
+	}
+
+	/**
+	 * Stored values that are not a positive integer within range read as no reference.
+	 *
+	 * @dataProvider invalid_stored_values
+	 *
+	 * @param mixed $value Stored value.
+	 */
+	public function test_get_ignores_invalid_stored_values( $value ): void {
+		$this->assertNull( Order_Reference::get( $this->order( 10, array( Order_Reference::META_KEY => $value ) ) ) );
+	}
+
+	/**
+	 * Invalid stored values.
+	 *
+	 * @return array
+	 */
+	public function invalid_stored_values(): array {
+		return array(
+			'empty'        => array( '' ),
+			'zero'         => array( '0' ),
+			'negative'     => array( '-5' ),
+			'not a number' => array( 'abc' ),
+			'over the max' => array( '9007199254740992' ),
+			'too long'     => array( '12345678901234567890' ),
+			'array'        => array( array( '5' ) ),
+		);
+	}
+
+	/**
+	 * Lookup matches the package's reference and Woo Ads' one, keyed by the reference asked for.
+	 */
+	public function test_find_many_matches_both_meta_keys(): void {
+		global $wc_get_orders_mock_return, $wc_get_orders_calls;
+		$own                       = $this->order( 1, array( Order_Reference::META_KEY => '11' ) );
+		$woo_ads                   = $this->order( 2, array( Order_Reference::WOO_ADS_META_KEY => '22' ) );
+		$wc_get_orders_mock_return = array( $own, $woo_ads );
+
+		$found = Order_Reference::find_many( array( 11, '22', 33, 'not-a-reference', 11 ) );
+
+		$this->assertSame( array( 11 => $own, 22 => $woo_ads ), $found );
+
+		$this->assertCount( 1, $wc_get_orders_calls );
+		$this->assertSame( 3, $wc_get_orders_calls[0]['args']['limit'] );
+		$this->assertSame(
+			array(
+				array(
+					'key'         => array( Order_Reference::META_KEY, Order_Reference::WOO_ADS_META_KEY ),
+					'compare_key' => 'IN',
+					'value'       => array( '11', '22', '33' ),
+					'compare'     => 'IN',
+				),
+			),
+			$wc_get_orders_calls[0]['cpt_query']['meta_query'],
+			'Without HPOS the meta query goes into the posts query.'
+		);
+		$this->assertFalse( has_filter( 'woocommerce_order_data_store_cpt_get_orders_query' ), 'The posts query filter must not outlive the lookup.' );
+	}
+
+	/**
+	 * With HPOS the meta query goes straight into the order query.
+	 *
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 */
+	public function test_find_many_passes_the_meta_query_directly_with_hpos(): void {
+		require_once __DIR__ . '/mocks/class-order-util-hpos.php';
+		global $wc_get_orders_calls;
+
+		Order_Reference::find_many( array( 11 ) );
+
+		$this->assertSame( array( '11' ), $wc_get_orders_calls[0]['args']['meta_query'][0]['value'] );
+		$this->assertArrayNotHasKey( 'meta_query', $wc_get_orders_calls[0]['cpt_query'] );
+	}
+
+	/**
+	 * Nothing valid to look up means no query.
+	 */
+	public function test_find_many_skips_the_query_without_valid_references(): void {
+		global $wc_get_orders_calls;
+
+		$this->assertSame( array(), Order_Reference::find_many( array( 0, '', 'x', -1 ) ) );
+		$this->assertCount( 0, $wc_get_orders_calls );
+	}
+
+	/**
+	 * A single lookup returns the order or null.
+	 */
+	public function test_find_returns_the_order_or_null(): void {
+		global $wc_get_orders_mock_return;
+		$order                     = $this->order( 1, array( Order_Reference::META_KEY => '11' ) );
+		$wc_get_orders_mock_return = array( $order );
+
+		$this->assertSame( $order, Order_Reference::find( 11 ) );
+		$this->assertNull( Order_Reference::find( 99 ) );
+	}
+
+	/**
+	 * Forgetting removes only the package's reference.
+	 */
+	public function test_forget_removes_the_reference(): void {
+		$order = $this->order(
+			1,
+			array(
+				Order_Reference::META_KEY         => '11',
+				Order_Reference::WOO_ADS_META_KEY => '22',
+			)
+		);
+
+		$this->assertTrue( Order_Reference::forget( $order ) );
+		$this->assertSame( '', $order->get_meta( Order_Reference::META_KEY ) );
+		$this->assertSame( '22', $order->get_meta( Order_Reference::WOO_ADS_META_KEY ) );
+		$this->assertFalse( Order_Reference::forget( $order ) );
+		$this->assertFalse( Order_Reference::forget( 'not an order' ) );
+	}
+
+	/**
+	 * Anonymizing an order removes its reference before WooCommerce saves it.
+	 */
+	public function test_order_anonymization_removes_the_reference(): void {
+		Order_Reference::init_hooks();
+		$order = $this->order( 1, array( Order_Reference::META_KEY => '11' ) );
+
+		do_action( 'woocommerce_privacy_before_remove_order_personal_data', $order );
+
+		$this->assertNull( Order_Reference::get( $order ) );
+	}
+
+	/**
+	 * The eraser is registered alongside the others.
+	 */
+	public function test_eraser_is_registered(): void {
+		Order_Reference::init_hooks();
+
+		$erasers = apply_filters( 'wp_privacy_personal_data_erasers', array( 'other' => array() ) );
+
+		$this->assertArrayHasKey( 'other', $erasers );
+		$this->assertSame( array( Order_Reference::class, 'erase' ), $erasers['woocommerce-analytics-order-reference']['callback'] );
+	}
+
+	/**
+	 * The eraser removes and saves the references of the shopper's orders.
+	 */
+	public function test_erase_removes_references_from_the_shoppers_orders(): void {
+		global $wc_get_orders_mock_return, $wc_get_orders_calls;
+		$with                      = $this->order( 1, array( Order_Reference::META_KEY => '11' ) );
+		$without                   = $this->order( 2 );
+		$wc_get_orders_mock_return = array( $with, $without );
+
+		$response = Order_Reference::erase( 'shopper@example.com', 1 );
+
+		$this->assertTrue( $response['items_removed'] );
+		$this->assertFalse( $response['items_retained'] );
+		$this->assertTrue( $response['done'] );
+		$this->assertCount( 1, $response['messages'] );
+		$this->assertNull( Order_Reference::get( $with ) );
+		$this->assertSame( 1, $with->meta_saves );
+		$this->assertSame( 0, $without->meta_saves );
+		$this->assertSame( array( 'shopper@example.com' ), $wc_get_orders_calls[0]['args']['customer'] );
+		$this->assertSame( 1, $wc_get_orders_calls[0]['args']['page'] );
+	}
+
+	/**
+	 * A full page asks WordPress for the next one; nothing found removes nothing.
+	 */
+	public function test_erase_pages_through_orders(): void {
+		global $wc_get_orders_mock_return;
+		$wc_get_orders_mock_return = array_map(
+			function ( $id ) {
+				return $this->order( $id );
+			},
+			range( 1, Order_Reference::ERASER_BATCH_SIZE )
+		);
+
+		$response = Order_Reference::erase( 'shopper@example.com', 2 );
+
+		$this->assertFalse( $response['done'] );
+		$this->assertFalse( $response['items_removed'] );
+		$this->assertSame( array(), $response['messages'] );
+	}
+}
