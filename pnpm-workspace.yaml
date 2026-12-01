@@ -97,7 +97,6 @@ catalogs:
         eslint: ^10.0.0
         jest: 30.5.2
         jest-circus: 30.5.2
-        jest-cli: 30.5.2
         jest-environment-jsdom: 30.5.2
         jest-environment-node: 30.5.2
         jest-fixed-jsdom: ^0.0.10
