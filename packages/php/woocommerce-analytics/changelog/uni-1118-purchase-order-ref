@@ -1,0 +1,4 @@
+Significance: minor
+Type: added
+
+Link purchase events to their order with a random reference only the store can resolve, cleared on personal data erasure.
