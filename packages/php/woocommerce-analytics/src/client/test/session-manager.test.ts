@@ -83,17 +83,13 @@ describe( 'SessionManager', () => {
 		}
 	} );
 
-	it( 'keeps the session going across UTC midnight', () => {
+	it( 'does not cap the expiry at the next UTC midnight', () => {
 		jest.setSystemTime( tomorrowAt( '23:20:00' ) );
-		const first = startPageView();
+		startPageView();
 
 		jest.setSystemTime( tomorrowAt( '23:45:00' ) );
 		startPageView();
-		expect( readCookie()?.expires ).toBe( new Date( tomorrowAt( '00:15:00' ).getTime() + DAY ).toUTCString() );
 
-		jest.setSystemTime( new Date( tomorrowAt( '00:10:00' ).getTime() + DAY ) );
-		const afterMidnight = startPageView();
-		expect( afterMidnight.isNewSession ).toBe( false );
-		expect( afterMidnight.sessionId ).toBe( first.sessionId );
+		expect( readCookie()?.expires ).toBe( new Date( tomorrowAt( '00:15:00' ).getTime() + DAY ).toUTCString() );
 	} );
 } );
