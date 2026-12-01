@@ -465,6 +465,8 @@ final class WooCommerce {
 
 		$container->get( Automattic\WooCommerce\Internal\ProductFilters\MainQueryController::class )->register();
 		$container->get( Automattic\WooCommerce\Internal\ProductFilters\CacheController::class )->register();
+		$container->get( Automattic\WooCommerce\Internal\Webhooks\WebhookTopicNotices::class )->register();
+		$container->get( Automattic\WooCommerce\Internal\Webhooks\WebhookScheduledActionArgs::class )->register();
 
 		$might_need_rest_routes_for_rest_initialization = $is_rest_request || $is_admin; // See explanation about rest_api_init + admin_init coupling above.
 		if ( $might_need_rest_routes_for_rest_initialization ) {
@@ -503,12 +505,6 @@ final class WooCommerce {
 			$container->get( Automattic\WooCommerce\Internal\VariationGallery\Telemetry::class )->register();
 			$container->get( Automattic\WooCommerce\Internal\ProductCustoms\Telemetry::class )->register();
 		}
-
-		$container->get( Automattic\WooCommerce\Internal\ProductFilters\MainQueryController::class )->register();
-		$container->get( Automattic\WooCommerce\Internal\ProductFilters\CacheController::class )->register();
-		$container->get( Automattic\WooCommerce\Internal\Webhooks\WebhookTopicNotices::class )->register();
-		$container->get( Automattic\WooCommerce\Internal\Webhooks\WebhookScheduledActionArgs::class )->register();
-
 
 		// Integration point between legacy reports and orders APIs (the reports caches invalidation focused).
 		\WC_Admin_Reports::register_orders_hook_handlers();
