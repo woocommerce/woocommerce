@@ -92,9 +92,12 @@ jobs:
         name: 'Checkout'
         if: ${{ github.event_name == 'merge_group' }}
 
+      # This step only picks a runner group. If it fails, release-pr stays empty and the
+      # group runs on the shared runners instead of leaving the queue.
       - name: 'Identify release PRs in the merge group'
         id: release-pr
         if: ${{ github.event_name == 'merge_group' }}
+        continue-on-error: true
         uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
         with:
           script: |
@@ -173,10 +176,10 @@ jobs:
     timeout-minutes: 5
     outputs:
       lint-jobs: ${{ steps.project-jobs.outputs.lint-jobs }}
-      test-jobs: ${{ steps.project-jobs.outputs.test-jobs }}
+      test-jobs: ${{ steps.merge-group-jobs.outputs.test-jobs || steps.project-jobs.outputs.test-jobs }}
       report-jobs: ${{ steps.project-jobs.outputs.report-jobs }}
-      shared-plugin-build-needed: ${{ steps.project-jobs.outputs.shared-plugin-build-needed }}
-      shared-plugin-build-has-required-consumers: ${{ steps.project-jobs.outputs.shared-plugin-build-has-required-consumers }}
+      shared-plugin-build-needed: ${{ steps.merge-group-jobs.outputs.shared-plugin-build-needed || steps.project-jobs.outputs.shared-plugin-build-needed }}
+      shared-plugin-build-has-required-consumers: ${{ steps.merge-group-jobs.outputs.shared-plugin-build-has-required-consumers || steps.project-jobs.outputs.shared-plugin-build-has-required-consumers }}
     steps:
       - uses: 'actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0' # v7.0.0
         name: 'Checkout'
@@ -255,6 +258,22 @@ jobs:
 
             const child_process = require( 'node:child_process' );
             child_process.execSync( `pnpm utils ci-jobs ${ prNumberFilter } ${ baseRefFilter } --event ${ githubEvent }` );
+
+      # Merge groups skip performance jobs. The metrics jobs only compare against a base on
+      # push and pull_request runs, and the PR run has already covered them.
+      - name: 'Leave performance jobs out of merge groups'
+        id: 'merge-group-jobs'
+        if: ${{ github.event_name == 'merge_group' }}
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
+        env:
+          TEST_JOBS: ${{ steps.project-jobs.outputs.test-jobs }}
+        with:
+          script: |
+            const jobs = JSON.parse( process.env.TEST_JOBS || '[]' ).filter( ( job ) => job.testType !== 'performance' );
+            core.info( `Running ${ jobs.length } test jobs.` );
+            core.setOutput( 'test-jobs', JSON.stringify( jobs ) );
+            core.setOutput( 'shared-plugin-build-needed', String( jobs.some( ( job ) => job.usesSharedPluginBuild ) ) );
+            core.setOutput( 'shared-plugin-build-has-required-consumers', String( jobs.some( ( job ) => job.usesSharedPluginBuild && ! job.optional ) ) );
 
   project-lint-jobs:
     name: "Lint - ${{ matrix.projectName }} ${{ ( matrix.optional && ' (optional)' ) || '' }}"
