@@ -108,11 +108,11 @@ class Post_Content {
 			if ( false !== $wpautop_priority ) {
 				add_filter( 'the_content', 'wpautop', $wpautop_priority );
 			}
-		}
 
-		// Restore global state.
-		$post     = $backup_post; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
-		$wp_query = $backup_query; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+			// Restore global state.
+			$post     = $backup_post; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+			$wp_query = $backup_query; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+		}
 
 		if ( empty( $post_content ) ) {
 			return '';

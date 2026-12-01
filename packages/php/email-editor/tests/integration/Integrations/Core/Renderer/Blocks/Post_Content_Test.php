@@ -361,14 +361,15 @@ class Post_Content_Test extends \Email_Editor_Integration_Test_Case {
 
 	/**
 	 * Rendering Classic content takes wpautop off the_content for that render only, so it is put back
-	 * at the priority the site gave it, even when another the_content callback throws.
+	 * at the priority the site gave it. It and the global post and query are restored even when another
+	 * the_content callback throws.
 	 *
 	 * @testWith [false]
 	 *           [true]
 	 *
 	 * @param bool $a_callback_throws Whether a the_content callback throws during the render.
 	 */
-	public function testItPutsWpautopBackAtItsPriorityAfterRenderingClassicContent( bool $a_callback_throws ): void {
+	public function testItRestoresWpautopAndGlobalsAfterRenderingClassicContent( bool $a_callback_throws ): void {
 		remove_filter( 'the_content', 'wpautop' );
 		add_filter( 'the_content', 'wpautop', 12 );
 		if ( $a_callback_throws ) {
@@ -382,15 +383,21 @@ class Post_Content_Test extends \Email_Editor_Integration_Test_Case {
 				}
 			);
 		}
-		$post_id = $this->factory->post->create( array( 'post_content' => "First\n\nSecond" ) );
-		$block   = new \WP_Block( array( 'blockName' => 'core/post-content' ), array( 'postId' => $post_id ) );
+		$post_id      = $this->factory->post->create( array( 'post_content' => "First\n\nSecond" ) );
+		$block        = new \WP_Block( array( 'blockName' => 'core/post-content' ), array( 'postId' => $post_id ) );
+		$global_post  = $GLOBALS['post'] ?? null;
+		$global_query = $GLOBALS['wp_query'];
+		$threw        = false;
 
 		try {
 			( new Post_Content() )->render_stateless( array(), '', $block );
 		} catch ( \RuntimeException $e ) {
-			$this->assertSame( 'the_content failed', $e->getMessage() );
+			$threw = 'the_content failed' === $e->getMessage();
 		}
 
+		$this->assertSame( $a_callback_throws, $threw );
 		$this->assertSame( 12, has_filter( 'the_content', 'wpautop' ) );
+		$this->assertSame( $global_post, $GLOBALS['post'] ?? null );
+		$this->assertSame( $global_query, $GLOBALS['wp_query'] );
 	}
 }
