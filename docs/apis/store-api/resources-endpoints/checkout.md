@@ -268,6 +268,8 @@ Send a value for each listed field in the `regulatory_fields` object, keyed by f
 - Values for fields the cart does not list are ignored.
 - A `PUT` keeps the values as typed for the rest of the session, without validating them, so a checkout page can restore them after a reload.
 
+Express payment methods are not supported for orders that need a regulatory field. They place the order without the checkout form, so the value is missing and the order is rejected with the error above. No order is created, and the payment step is never reached. The shopper has to enter the value in the checkout form and pay from there.
+
 ## Payment Data
 
 There are many payment gateways available for merchants to use, and each one will be expecting different `payment_data`. We cannot comprehensively list all expected requests for all payment gateways, and we would recommend reaching out to the authors of the payment gateway plugins you're working with for further information.
