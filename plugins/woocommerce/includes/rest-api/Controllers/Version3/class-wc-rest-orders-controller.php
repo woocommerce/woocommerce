@@ -435,7 +435,7 @@ class WC_REST_Orders_Controller extends WC_REST_Orders_V2_Controller {
 					'readonly'    => true,
 				),
 				'type'      => array(
-					'description' => __( 'Field type.', 'woocommerce' ),
+					'description' => __( 'Field type, such as text, select or checkbox. New types may be added.', 'woocommerce' ),
 					'type'        => 'string',
 					'context'     => array( 'view', 'edit' ),
 					'readonly'    => true,
@@ -447,7 +447,7 @@ class WC_REST_Orders_Controller extends WC_REST_Orders_V2_Controller {
 					'readonly'    => true,
 				),
 				'raw_value' => array(
-					'description' => __( 'Field value as stored.', 'woocommerce' ),
+					'description' => __( 'Field value as stored. Usually a string, or a boolean for checkboxes.', 'woocommerce' ),
 					'type'        => array( 'string', 'boolean' ),
 					'context'     => array( 'view', 'edit' ),
 					'readonly'    => true,
