@@ -361,8 +361,10 @@ abstract class AbstractCartRoute extends StoreApiCartRoute {
 	 */
 	protected function get_response_by_request_method( \WP_REST_Request $request ) {
 		if ( '' !== $this->route_cart_id( $request ) ) {
-			// The handler starts a session of its own when the id expires between the two checks.
-			if ( $this->cart_is_cancelled() || $this->bound_session_key() !== Utils::session_id_payload( $this->route_cart_id( $request ) )['user_id'] ) {
+			$bound_key = $this->bound_session_key();
+
+			// The handler starts a session of its own, or one with no key, when the id expires between the two checks.
+			if ( '' === $bound_key || $this->cart_is_cancelled() || Utils::session_id_payload( $this->route_cart_id( $request ) )['user_id'] !== $bound_key ) {
 				return $this->ucp_not_found();
 			}
 
