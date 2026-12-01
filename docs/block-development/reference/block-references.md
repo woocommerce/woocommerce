@@ -1309,7 +1309,7 @@ Let shoppers filter products by price.
 - **Supports:** interactivity, ~~html~~
 - **Attributes:** displayStyle, priceRanges, showCounts
 
-## Price Slider - woocommerce/product-filter-price-slider
+## Slider - woocommerce/product-filter-price-slider
 
 Let shoppers choose a price range with a slider.
 

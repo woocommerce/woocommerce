@@ -153,7 +153,7 @@ describe( 'DisplayStyleSwitcher', () => {
 			} ),
 			makeBlockType( {
 				name: 'woocommerce/product-filter-price-slider',
-				title: 'Price Slider',
+				title: 'Slider',
 				ancestor: [ 'woocommerce/product-filter-price' ],
 				usesContext: [ 'woocommerce/rangeInput' ],
 			} ),
@@ -181,7 +181,7 @@ describe( 'DisplayStyleSwitcher', () => {
 			screen
 				.getAllByRole( 'button' )
 				.map( ( button ) => button.textContent )
-		).toEqual( [ 'Price Slider', 'Dropdown' ] );
+		).toEqual( [ 'Slider', 'Dropdown' ] );
 	} );
 
 	it( 'includes only blocks with display style support, matching ancestor, and matching context', () => {

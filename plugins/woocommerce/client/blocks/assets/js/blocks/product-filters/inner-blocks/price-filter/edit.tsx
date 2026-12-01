@@ -8,7 +8,10 @@ import {
 } from '@wordpress/block-editor';
 import { useCollectionData } from '@woocommerce/base-context/hooks';
 import { __ } from '@wordpress/i18n';
-import { useMemo } from '@wordpress/element';
+import { useEffect, useMemo, useState } from '@wordpress/element';
+import apiFetch from '@wordpress/api-fetch';
+import { addQueryArgs } from '@wordpress/url';
+import { getCurrency } from '@woocommerce/price-format';
 import type { SelectableItemsContext } from '@woocommerce/types';
 
 /**
@@ -27,7 +30,8 @@ import type { FilterItemFields } from '../../types';
 
 const Edit = ( props: EditProps ) => {
 	const blockProps = useBlockProps();
-	const { priceRanges } = props.attributes;
+	const { priceRanges, showCounts } = props.attributes;
+	const [ counts, setCounts ] = useState< Record< string, number > >( {} );
 
 	const { data, isLoading } = useCollectionData( {
 		queryPrices: true,
@@ -35,6 +39,40 @@ const Edit = ( props: EditProps ) => {
 		isEditor: true,
 	} );
 	const priceData = getPriceFilterData( data );
+
+	// Preview counts: ask the Store API how many products each range has.
+	useEffect( () => {
+		if ( ! showCounts ) {
+			return;
+		}
+		let current = true;
+		const unit = 10 ** getCurrency().minorUnit;
+		Promise.all(
+			getPriceRanges( priceRanges ).map( async ( range ) => {
+				const response = ( await apiFetch( {
+					path: addQueryArgs( '/wc/store/v1/products', {
+						per_page: 1,
+						...( range.min ? { min_price: range.min * unit } : {} ),
+						...( range.max ? { max_price: range.max * unit } : {} ),
+					} ),
+					parse: false,
+				} ) ) as Response;
+				return [
+					`${ range.min || '' }|${ range.max || '' }`,
+					parseInt( response.headers.get( 'X-WP-Total' ) || '0', 10 ),
+				] as const;
+			} )
+		)
+			.then( ( entries ) => {
+				if ( current ) {
+					setCounts( Object.fromEntries( entries ) );
+				}
+			} )
+			.catch( () => {} );
+		return () => {
+			current = false;
+		};
+	}, [ priceRanges, showCounts ] );
 
 	const items = useMemo(
 		() =>
@@ -48,9 +86,12 @@ const Edit = ( props: EditProps ) => {
 					value,
 					selected: index === 0,
 					type: 'price',
+					...( showCounts && value in counts
+						? { count: counts[ value ] }
+						: {} ),
 				};
 			} ),
-		[ priceRanges ]
+		[ priceRanges, showCounts, counts ]
 	);
 
 	return (
