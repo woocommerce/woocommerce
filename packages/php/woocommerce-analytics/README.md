@@ -139,7 +139,7 @@ When WP Consent API is not active, the package defaults to allowing all tracking
 
 ### Order References
 
-Purchase events carry `order_id`, a random reference stored only in the order's `_wc_analytics_order_ref` meta. They also still carry the order number as `oi`. Tools > Erase Personal Data and order anonymization remove the reference while a plugin that loads this package is active, even when the store no longer tracks. `Order_Reference::find()` and `find_many()` resolve references back to orders.
+Purchase events carry `order_id`, a random reference stored only in the order's `_wc_analytics_order_ref` meta. They also still carry the order number as `oi`; the order confirmation view event carries the WooCommerce order ID as `oi` and no `order_id`. Tools > Erase Personal Data and order anonymization remove the reference while a plugin that loads this package is active, even when the store no longer tracks. `Order_Reference::find()` and `find_many()` resolve references back to orders.
 
 ## Tracked Events
 
@@ -203,7 +203,7 @@ Each event includes contextual data such as:
 -   **User Data**: Customer ID (when available and permitted)
 -   **Session Information**: Session ID, engagement metrics
 -   **Page Context**: URL, referrer, breadcrumbs
--   **Store Data**: Order ID, payment method, shipping info
+-   **Store Data**: Order number or ID (`oi`), payment method, shipping info
 -   **Order Reference**: `order_id` on purchase events, a random number saved in the order's `_wc_analytics_order_ref` meta, not the WooCommerce order ID
 
 ## Architecture
