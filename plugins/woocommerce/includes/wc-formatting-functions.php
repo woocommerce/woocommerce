@@ -161,7 +161,7 @@ function wc_get_dimension( $dimension, $to_unit, $from_unit = '' ) {
 		}
 	}
 
-	return ( $dimension < 0 ) ? 0 : $dimension;
+	return ( $dimension < 0 ) ? 0.0 : $dimension;
 }
 
 /**

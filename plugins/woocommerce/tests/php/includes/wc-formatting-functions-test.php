@@ -389,6 +389,9 @@ class WC_Formatting_Functions_Test extends \WC_Unit_Test_Case {
 
 		// A numeric string comes back as a float, even when no conversion happens.
 		$this->assertSame( 10.0, wc_get_dimension( '10', 'cm', 'cm' ) );
+
+		// A negative dimension is clamped to a float zero, not an integer.
+		$this->assertSame( 0.0, wc_get_dimension( -1, 'cm', 'cm' ) );
 		$this->assertSame(
 			wc_get_dimension( 10, 'in', 'cm' ),
 			wc_get_dimension( '10', 'in', 'cm' )
