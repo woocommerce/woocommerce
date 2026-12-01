@@ -7,6 +7,7 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Tests\Internal\Features;
 
+use Automattic\WooCommerce\Internal\Admin\Analytics;
 use Automattic\WooCommerce\Internal\CostOfGoodsSold\CostOfGoodsSoldController;
 use Automattic\WooCommerce\Internal\DataStores\Orders\CustomOrdersTableController;
 use Automattic\WooCommerce\Internal\DataStores\Orders\DataSynchronizer;
@@ -256,6 +257,7 @@ class FeaturesControllerTest extends \WC_Unit_Test_Case {
 		$features = $controller->get_features( true );
 
 		$this->assertSame( 'WooCommerce Analytics', $features['analytics']['name'] );
+		$this->assertSame( Analytics::TOGGLE_OPTION_NAME, $controller->feature_enable_option_name( 'analytics' ) );
 	}
 
 	/**
