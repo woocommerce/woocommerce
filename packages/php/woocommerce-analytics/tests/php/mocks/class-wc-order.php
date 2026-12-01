@@ -46,6 +46,20 @@ if ( ! class_exists( 'WC_Order' ) ) {
 		public $meta_saves = 0;
 
 		/**
+		 * For each save_meta_data() call, whether HPOS's save-after-meta-change was turned off.
+		 *
+		 * @var bool[]
+		 */
+		public $meta_saves_skipping_order_save = array();
+
+		/**
+		 * Number of save() calls.
+		 *
+		 * @var int
+		 */
+		public $saves = 0;
+
+		/**
 		 * Set order ID for testing.
 		 *
 		 * @param int $id Order ID.
@@ -89,6 +103,14 @@ if ( ! class_exists( 'WC_Order' ) ) {
 		 */
 		public function save_meta_data() {
 			++$this->meta_saves;
+			$this->meta_saves_skipping_order_save[] = false !== has_filter( 'woocommerce_orders_table_datastore_should_save_after_meta_change', '__return_false' );
+		}
+
+		/**
+		 * Count full saves.
+		 */
+		public function save() {
+			++$this->saves;
 		}
 
 		/**

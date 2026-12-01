@@ -233,7 +233,7 @@ class Order_Reference {
 
 		foreach ( $orders as $order ) {
 			if ( self::forget( $order ) ) {
-				self::save_meta( $order );
+				self::save_erasure( $order );
 				$response['items_removed'] = true;
 			}
 		}
@@ -243,6 +243,24 @@ class Order_Reference {
 		$response['done'] = count( $orders ) < self::ERASER_BATCH_SIZE;
 
 		return $response;
+	}
+
+	/**
+	 * Save an order whose reference was erased. With posts authoritative and HPOS sync on, only a full
+	 * save syncs a meta deletion to the orders table; saving the meta alone would leave it there.
+	 *
+	 * @param WC_Order $order The order.
+	 */
+	private static function save_erasure( WC_Order $order ) {
+		$posts_sync_to_orders_table = class_exists( OrderUtil::class )
+			&& ! OrderUtil::custom_orders_table_usage_is_enabled()
+			&& 'yes' === get_option( 'woocommerce_custom_orders_table_data_sync_enabled' );
+
+		if ( $posts_sync_to_orders_table ) {
+			$order->save();
+			return;
+		}
+		self::save_meta( $order );
 	}
 
 	/**
