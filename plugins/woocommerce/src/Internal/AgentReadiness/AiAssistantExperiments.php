@@ -6,8 +6,8 @@ namespace Automattic\WooCommerce\Internal\AgentReadiness;
 defined( 'ABSPATH' ) || exit;
 
 /**
- * The "Features for AI assistants" feature: one switch on the Features page for a
- * bundle of experimental ways for AI assistants to read the store.
+ * The "Features for AI assistants" feature: one switch on the Features page for a bundle of experimental
+ * ways for AI assistants to read the store, with a checkbox for each experiment under it.
  *
  * @since 11.5.0
  */
@@ -29,18 +29,85 @@ final class AiAssistantExperiments {
 	public const AI_TRAINING_NOTICES = 'ai_training_notices';
 
 	/**
-	 * The experiments the switch covers, in display order.
+	 * Each experiment's checkbox under the Features page row: its label, and a hint about server load or
+	 * settings it uses, if any.
 	 *
-	 * @return array<string, string> Labels, keyed by experiment slug.
+	 * @return array<string, array{0:string,1:string}> Label and hint, keyed by experiment slug.
 	 */
-	public static function get_experiments(): array {
+	public static function get_checkboxes(): array {
 		return array(
-			'webmcp'                  => __( 'WebMCP on store forms', 'woocommerce' ),
-			'markdown_pages'          => __( 'Markdown versions of pages', 'woocommerce' ),
-			'llms_full_txt'           => __( 'a full-content llms.txt', 'woocommerce' ),
-			'markdown_sitemap'        => __( 'a Markdown sitemap and AI catalog', 'woocommerce' ),
-			self::AI_TRAINING_NOTICES => __( 'AI training notices', 'woocommerce' ),
+			'webmcp'                  => array( __( 'WebMCP on store forms', 'woocommerce' ), '' ),
+			'markdown_pages'          => array( __( 'Markdown versions of pages', 'woocommerce' ), __( 'Can add server load on busy stores.', 'woocommerce' ) ),
+			'llms_full_txt'           => array( __( 'Full-content llms.txt', 'woocommerce' ), __( 'Can be slow to build for large catalogs.', 'woocommerce' ) ),
+			'markdown_sitemap'        => array( __( 'Markdown sitemap and AI catalog', 'woocommerce' ), '' ),
+			self::AI_TRAINING_NOTICES => array(
+				__( 'AI training notices', 'woocommerce' ),
+				sprintf(
+					/* translators: %1$s: opening link tag, %2$s: closing link tag. */
+					__( 'Uses your %1$sAI training choice%2$s.', 'woocommerce' ),
+					'<a href="' . esc_url( admin_url( 'admin.php?page=wc-settings&tab=site-visibility' ) ) . '">',
+					'</a>'
+				),
+			),
 		);
+	}
+
+	/**
+	 * The option that keeps one experiment on, under the main switch. On by default.
+	 *
+	 * @param string $slug Experiment slug.
+	 */
+	public static function option_name( string $slug ): string {
+		return 'woocommerce_feature_' . self::FEATURE_NAME . '_' . $slug;
+	}
+
+	/**
+	 * The checkboxes under the Features page row, one per experiment, shown only while the main switch is on.
+	 * An experiment another plugin already provides is greyed out and unticked, says so instead of showing its
+	 * hint, and isn't saved, so the merchant's choice comes back once the other plugin is gone.
+	 *
+	 * @return array<int, array<string, mixed>>
+	 */
+	public static function get_sub_settings(): array {
+		$checkboxes = self::get_checkboxes();
+		$last       = array_key_last( $checkboxes );
+		$settings   = array();
+		foreach ( $checkboxes as $slug => $checkbox ) {
+			$provided   = static fn(): bool => in_array( $slug, self::get_provided_elsewhere(), true );
+			$settings[] = array(
+				'type'            => 'checkbox',
+				'id'              => self::option_name( $slug ),
+				'desc'            => $checkbox[0],
+				'desc_tip'        => static fn() => $provided() ? __( 'Another plugin already provides this.', 'woocommerce' ) : $checkbox[1],
+				'disabled'        => $provided,
+				'fixed_value'     => static fn() => $provided() ? 'no' : null,
+				// A disabled checkbox isn't posted, so saving would store "no" over the merchant's choice.
+				'is_option'       => static fn(): bool => ! $provided(),
+				'default'         => 'yes',
+				// The Features page calls callable values before rendering, and 'end' is a PHP function, so it's wrapped.
+				'checkboxgroup'   => $last === $slug ? static fn(): string => 'end' : '',
+				'show_if_checked' => 'yes',
+				'autoload'        => false,
+			);
+		}
+		return $settings;
+	}
+
+	/**
+	 * The experiments another plugin already provides, by slug, from the last AI shopping health check.
+	 *
+	 * @return array<int, string>
+	 */
+	public static function get_provided_elsewhere(): array {
+		$report = get_option( AgentReadiness::REPORT_OPTION );
+		$items  = is_array( $report ) && is_array( $report['declared'] ?? null ) ? $report['declared'] : array();
+		$found  = array();
+		foreach ( $items as $item ) {
+			if ( is_array( $item ) && true === ( $item['found'] ?? null ) ) {
+				$found[] = (string) ( $item['id'] ?? '' );
+			}
+		}
+		return array_keys( array_filter( self::get_detected_items(), static fn( array $ids ): bool => array() !== array_intersect( $ids, $found ) ) );
 	}
 
 	/**
@@ -57,72 +124,5 @@ final class AiAssistantExperiments {
 			'markdown_sitemap'        => array( 'sitemap-md' ),
 			self::AI_TRAINING_NOTICES => array( 'ai-txt', 'tdmrep' ),
 		);
-	}
-
-	/**
-	 * The line under the Features page row naming the experiments another plugin already provides, from the
-	 * last AI shopping health check, or an empty string when there are none or there's no check yet. WooCommerce
-	 * doesn't serve these files yet, so any it finds come from somewhere else.
-	 *
-	 * @param array<string, string>|null $experiments Experiments. Defaults to get_experiments().
-	 */
-	public static function get_provided_elsewhere_note( ?array $experiments = null ): string {
-		$report = get_option( AgentReadiness::REPORT_OPTION );
-		$items  = is_array( $report ) && is_array( $report['declared'] ?? null ) ? $report['declared'] : array();
-		$found  = array();
-		foreach ( $items as $item ) {
-			if ( is_array( $item ) && true === ( $item['found'] ?? null ) ) {
-				$found[] = (string) ( $item['id'] ?? '' );
-			}
-		}
-		$provided = array_filter(
-			$experiments ?? self::get_experiments(),
-			static fn( string $label, string $slug ): bool => array() !== array_intersect( self::get_detected_items()[ $slug ] ?? array(), $found ),
-			ARRAY_FILTER_USE_BOTH
-		);
-		if ( array() === $provided ) {
-			return '';
-		}
-		return sprintf(
-			/* translators: %s: list of experiments, for example "a full-content llms.txt and AI training notices". */
-			__( 'Another plugin already provides %s, so WooCommerce won’t add its own.', 'woocommerce' ),
-			self::get_list( $provided )
-		);
-	}
-
-	/**
-	 * The experiments' labels joined into one list, for example "A, B, and C".
-	 *
-	 * @param array<string, string>|null $experiments Experiments. Defaults to get_experiments().
-	 */
-	public static function get_list( ?array $experiments = null ): string {
-		return wp_sprintf( '%l', array_values( $experiments ?? self::get_experiments() ) );
-	}
-
-	/**
-	 * Build the feature description shown next to the checkbox on the Features page.
-	 *
-	 * @param array<string, string>|null $experiments Experiments to list. Defaults to get_experiments().
-	 * @return string Description HTML.
-	 */
-	public static function get_description( ?array $experiments = null ): string {
-		$experiments = $experiments ?? self::get_experiments();
-
-		$description = sprintf(
-			/* translators: %s: list of experiments, for example "WebMCP on store forms, Markdown versions of pages, and AI training notices". */
-			__( 'Turn on newer ways for AI assistants to read your store: %s.', 'woocommerce' ),
-			self::get_list( $experiments )
-		);
-
-		if ( isset( $experiments[ self::AI_TRAINING_NOTICES ] ) ) {
-			$description .= ' ' . sprintf(
-				/* translators: %1$s: opening link tag, %2$s: closing link tag. */
-				__( 'Uses your %1$sAI training choice%2$s.', 'woocommerce' ),
-				'<a href="' . esc_url( admin_url( 'admin.php?page=wc-settings&tab=site-visibility' ) ) . '">',
-				'</a>'
-			);
-		}
-
-		return $description;
 	}
 }

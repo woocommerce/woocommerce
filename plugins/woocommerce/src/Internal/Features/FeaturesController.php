@@ -678,7 +678,7 @@ class FeaturesController {
 			),
 			AiAssistantExperiments::FEATURE_NAME   => array(
 				'name'                         => __( 'Features for AI assistants', 'woocommerce' ),
-				'description'                  => AiAssistantExperiments::get_description(),
+				'description'                  => __( 'Turn on newer ways for AI assistants to read your store.', 'woocommerce' ),
 				'enabled_by_default'           => false,
 				// First among the experimental features, where the AI shopping health page sends merchants.
 				'order'                        => 11,
@@ -686,10 +686,12 @@ class FeaturesController {
 				'is_experimental'              => true,
 				'skip_compatibility_checks'    => true,
 				'default_plugin_compatibility' => FeaturePluginCompatibility::COMPATIBLE,
+				// Each experiment's checkbox shows under the row while the switch is on.
 				'setting'                      => array(
-					// Only once they're on: which experiments another plugin already provides.
-					'desc_tip' => fn() => $this->feature_is_enabled( AiAssistantExperiments::FEATURE_NAME ) ? AiAssistantExperiments::get_provided_elsewhere_note() : '',
+					'checkboxgroup'   => 'start',
+					'show_if_checked' => 'option',
 				),
+				'additional_settings'          => AiAssistantExperiments::get_sub_settings(),
 			),
 			'destroy-empty-sessions'               => array(
 				'name'                         => __( 'Clear Customer Sessions When Empty', 'woocommerce' ),

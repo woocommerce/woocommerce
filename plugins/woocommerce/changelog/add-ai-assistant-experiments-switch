@@ -1,4 +1,4 @@
 Significance: minor
 Type: add
 
-Add a "Features for AI assistants" switch to the experimental features, suggested by a dismissible notice in AI shopping health. It changes nothing yet.
+Add a "Features for AI assistants" switch, with a checkbox for each experiment, to the experimental features, suggested by a notice in AI shopping health. It changes nothing yet.

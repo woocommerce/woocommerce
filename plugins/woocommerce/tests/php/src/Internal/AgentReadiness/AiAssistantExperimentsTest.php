@@ -12,7 +12,7 @@ use Automattic\WooCommerce\Utilities\PluginUtil;
 use WC_Unit_Test_Case;
 
 /**
- * Tests for the Features for AI assistants feature and its Features page row.
+ * Tests for the Features for AI assistants feature, its Features page row and checkboxes, and its AI shopping health notice.
  */
 class AiAssistantExperimentsTest extends WC_Unit_Test_Case {
 
@@ -38,47 +38,6 @@ class AiAssistantExperimentsTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox The description lists every experiment in order and links the AI training choice.
-	 */
-	public function test_description_matches_the_approved_copy(): void {
-		$link = '<a href="' . esc_url( admin_url( 'admin.php?page=wc-settings&tab=site-visibility' ) ) . '">';
-
-		$this->assertSame(
-			'Turn on newer ways for AI assistants to read your store: WebMCP on store forms, Markdown versions of pages, a full-content llms.txt, a Markdown sitemap and AI catalog, and AI training notices. Uses your ' . $link . 'AI training choice</a>.',
-			AiAssistantExperiments::get_description()
-		);
-	}
-
-	/**
-	 * @testdox The AI training sentence is left out when AI training notices are not in the list.
-	 */
-	public function test_description_omits_ai_training_sentence_without_ai_training_notices(): void {
-		$experiments = AiAssistantExperiments::get_experiments();
-		unset( $experiments[ AiAssistantExperiments::AI_TRAINING_NOTICES ] );
-
-		$description = AiAssistantExperiments::get_description( $experiments );
-
-		$this->assertSame(
-			'Turn on newer ways for AI assistants to read your store: WebMCP on store forms, Markdown versions of pages, a full-content llms.txt, and a Markdown sitemap and AI catalog.',
-			$description
-		);
-	}
-
-	/**
-	 * @testdox The description joins two experiments without a comma.
-	 */
-	public function test_description_joins_two_experiments_with_and(): void {
-		$description = AiAssistantExperiments::get_description(
-			array(
-				'first'  => 'First',
-				'second' => 'Second',
-			)
-		);
-
-		$this->assertSame( 'Turn on newer ways for AI assistants to read your store: First and Second.', $description );
-	}
-
-	/**
 	 * @testdox The feature is experimental, off by default, and skips plugin compatibility checks.
 	 */
 	public function test_feature_definition(): void {
@@ -93,7 +52,7 @@ class AiAssistantExperimentsTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox The Features page shows the row only when agent readiness is on.
+	 * @testdox The Features page shows the row only when agent readiness is on, with a short description.
 	 *
 	 * @testWith ["yes", 1]
 	 *           ["no", 0]
@@ -103,28 +62,53 @@ class AiAssistantExperimentsTest extends WC_Unit_Test_Case {
 	 */
 	public function test_row_is_shown_only_when_agent_readiness_is_on( string $agent_readiness, int $expected_rows ): void {
 		update_option( 'woocommerce_feature_agent_readiness_enabled', $agent_readiness );
-		$option_name = $this->sut->feature_enable_option_name( AiAssistantExperiments::FEATURE_NAME );
 
-		$rows = array_values(
-			array_filter(
-				$this->sut->add_feature_settings( array(), 'features' ),
-				static fn( $setting ) => ( $setting['id'] ?? null ) === $option_name
-			)
-		);
+		$rows = $this->rows();
 
-		$this->assertCount( $expected_rows, $rows );
+		$this->assertCount( $expected_rows, array_filter( $rows, static fn( $row ) => 'woocommerce_feature_ai_assistant_experiments_enabled' === $row['id'] ) );
 		if ( $expected_rows ) {
 			$this->assertSame( 'Features for AI assistants', $rows[0]['title'] );
 			$this->assertSame( 'checkbox', $rows[0]['type'] );
 			$this->assertSame( 'no', $rows[0]['default'], 'The row should default to off.' );
-			$this->assertSame( AiAssistantExperiments::get_description(), $rows[0]['desc'] );
+			$this->assertSame( 'Turn on newer ways for AI assistants to read your store.', $rows[0]['desc'] );
 		}
 	}
 
 	/**
-	 * @testdox The Features row names the experiments another plugin already provides, from the last check.
+	 * @testdox Under the row, one checkbox per experiment shows while the switch is on, all ticked by default, with hints for the heavy ones.
 	 */
-	public function test_provided_elsewhere_note_names_found_experiments(): void {
+	public function test_experiment_checkboxes(): void {
+		update_option( 'woocommerce_feature_agent_readiness_enabled', 'yes' );
+		delete_option( AgentReadiness::REPORT_OPTION );
+
+		$rows = $this->rows();
+
+		$this->assertSame( 'start', $rows[0]['checkboxgroup'] );
+		$this->assertSame( 'option', $rows[0]['show_if_checked'] );
+		$this->assertSame(
+			array(
+				array( 'woocommerce_feature_ai_assistant_experiments_webmcp', 'WebMCP on store forms', '', '' ),
+				array( 'woocommerce_feature_ai_assistant_experiments_markdown_pages', 'Markdown versions of pages', 'Can add server load on busy stores.', '' ),
+				array( 'woocommerce_feature_ai_assistant_experiments_llms_full_txt', 'Full-content llms.txt', 'Can be slow to build for large catalogs.', '' ),
+				array( 'woocommerce_feature_ai_assistant_experiments_markdown_sitemap', 'Markdown sitemap and AI catalog', '', '' ),
+				array( 'woocommerce_feature_ai_assistant_experiments_ai_training_notices', 'AI training notices', 'Uses your <a href="' . esc_url( admin_url( 'admin.php?page=wc-settings&tab=site-visibility' ) ) . '">AI training choice</a>.', 'end' ),
+			),
+			array_map( static fn( $row ) => array( $row['id'], $row['desc'], $row['desc_tip'], $row['checkboxgroup'] ), array_slice( $rows, 1 ) )
+		);
+		foreach ( array_slice( $rows, 1 ) as $row ) {
+			$this->assertSame( 'yes', $row['default'] );
+			$this->assertSame( 'yes', $row['show_if_checked'] );
+			$this->assertFalse( $row['disabled'] );
+			$this->assertTrue( $row['is_option'] );
+			$this->assertNull( $row['fixed_value'] );
+		}
+	}
+
+	/**
+	 * @testdox An experiment another plugin already provides is greyed out, unticked and says so, from the last check.
+	 */
+	public function test_experiment_provided_elsewhere_is_disabled(): void {
+		update_option( 'woocommerce_feature_agent_readiness_enabled', 'yes' );
 		$this->store_found(
 			array(
 				'llms-full'  => true,
@@ -134,16 +118,22 @@ class AiAssistantExperimentsTest extends WC_Unit_Test_Case {
 			)
 		);
 
-		$this->assertSame(
-			'Another plugin already provides a full-content llms.txt and AI training notices, so WooCommerce won’t add its own.',
-			AiAssistantExperiments::get_provided_elsewhere_note()
-		);
+		$this->assertSame( array( 'llms_full_txt', 'ai_training_notices' ), AiAssistantExperiments::get_provided_elsewhere() );
+
+		$rows = array_column( array_slice( $this->rows(), 1 ), null, 'id' );
+		$llms = $rows['woocommerce_feature_ai_assistant_experiments_llms_full_txt'];
+		$this->assertTrue( $llms['disabled'] );
+		$this->assertSame( 'no', $llms['fixed_value'] );
+		$this->assertFalse( $llms['is_option'], 'A greyed-out checkbox is not saved, so the stored choice survives.' );
+		$this->assertSame( 'Another plugin already provides this.', $llms['desc_tip'] );
+		$this->assertTrue( $rows['woocommerce_feature_ai_assistant_experiments_ai_training_notices']['disabled'] );
+		$this->assertFalse( $rows['woocommerce_feature_ai_assistant_experiments_markdown_sitemap']['disabled'] );
 	}
 
 	/**
-	 * @testdox There's no note when none of the files are found, the check couldn't read them, or there's no check yet.
+	 * @testdox Nothing is greyed out when the files aren't found, the check couldn't read them, or there's no check yet.
 	 */
-	public function test_provided_elsewhere_note_empty_without_found_files(): void {
+	public function test_nothing_provided_elsewhere_without_found_files(): void {
 		$this->store_found(
 			array(
 				'llms-full' => false,
@@ -151,35 +141,29 @@ class AiAssistantExperimentsTest extends WC_Unit_Test_Case {
 				'agents-md' => true,
 			)
 		);
-		$this->assertSame( '', AiAssistantExperiments::get_provided_elsewhere_note() );
+		$this->assertSame( array(), AiAssistantExperiments::get_provided_elsewhere() );
 
 		delete_option( AgentReadiness::REPORT_OPTION );
-		$this->assertSame( '', AiAssistantExperiments::get_provided_elsewhere_note() );
+		$this->assertSame( array(), AiAssistantExperiments::get_provided_elsewhere() );
 	}
 
 	/**
-	 * @testdox The note shows under the Features row only once the feature is on.
-	 *
-	 * @testWith ["yes", "Another plugin already provides a full-content llms.txt, so WooCommerce won’t add its own."]
-	 *           ["no", ""]
-	 *
-	 * @param string $enabled  Value of the feature option.
-	 * @param string $expected The row's line under its description.
+	 * @testdox Saving the Features page keeps the stored choice of a greyed-out experiment and saves the others.
 	 */
-	public function test_provided_elsewhere_note_only_when_on( string $enabled, string $expected ): void {
+	public function test_saving_keeps_greyed_out_choice(): void {
 		update_option( 'woocommerce_feature_agent_readiness_enabled', 'yes' );
-		update_option( 'woocommerce_feature_ai_assistant_experiments_enabled', $enabled );
+		update_option( 'woocommerce_feature_ai_assistant_experiments_llms_full_txt', 'yes' );
+		update_option( 'woocommerce_feature_ai_assistant_experiments_markdown_pages', 'yes' );
 		$this->store_found( array( 'llms-full' => true ) );
-		$option_name = $this->sut->feature_enable_option_name( AiAssistantExperiments::FEATURE_NAME );
 
-		$rows = array_values(
-			array_filter(
-				$this->sut->add_feature_settings( array(), 'features' ),
-				static fn( $setting ) => ( $setting['id'] ?? null ) === $option_name
-			)
+		// The browser posts nothing for a disabled checkbox, and an unticked one isn't posted either.
+		\WC_Admin_Settings::save_fields(
+			$this->sut->add_feature_settings( array(), 'features' ),
+			array( 'woocommerce_feature_ai_assistant_experiments_enabled' => '1' )
 		);
 
-		$this->assertSame( $expected, $rows[0]['desc_tip'] );
+		$this->assertSame( 'yes', get_option( 'woocommerce_feature_ai_assistant_experiments_llms_full_txt' ) );
+		$this->assertSame( 'no', get_option( 'woocommerce_feature_ai_assistant_experiments_markdown_pages' ) );
 	}
 
 	/**
@@ -251,6 +235,20 @@ class AiAssistantExperimentsTest extends WC_Unit_Test_Case {
 
 		$this->assertArrayNotHasKey( 'experiments', $view['declared'] );
 		$this->assertArrayNotHasKey( 'experiments', $view['overview'] );
+	}
+
+	/**
+	 * The Features page rows for the feature: the switch, then its experiment checkboxes.
+	 *
+	 * @return array<int, array<string, mixed>>
+	 */
+	private function rows(): array {
+		return array_values(
+			array_filter(
+				$this->sut->add_feature_settings( array(), 'features' ),
+				static fn( $setting ) => 0 === strpos( (string) ( $setting['id'] ?? '' ), 'woocommerce_feature_ai_assistant_experiments' )
+			)
+		);
 	}
 
 	/**
