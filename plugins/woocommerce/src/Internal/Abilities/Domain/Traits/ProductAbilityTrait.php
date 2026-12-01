@@ -356,7 +356,12 @@ trait ProductAbilityTrait {
 			'categories'         => self::get_product_id_list_input_schema( __( 'Category IDs, replacing the current ones. Empty means the default category.', 'woocommerce' ) ),
 			'tags'               => self::get_product_id_list_input_schema( __( 'Tag IDs, replacing the current ones.', 'woocommerce' ) ),
 			'brands'             => self::get_product_id_list_input_schema( __( 'Brand IDs, replacing the current ones.', 'woocommerce' ) ),
-			'images'             => self::get_product_id_list_input_schema( __( 'Image attachment IDs, replacing the current ones. The first is the featured image.', 'woocommerce' ) ),
+			'image_id'           => array(
+				'type'        => 'integer',
+				'description' => __( 'Attachment ID of the main image, or 0 for none. With images, the other IDs in images become the gallery.', 'woocommerce' ),
+				'minimum'     => 0,
+			),
+			'images'             => self::get_product_id_list_input_schema( __( 'Image attachment IDs, replacing the current ones. The first is the main image, unless image_id is sent.', 'woocommerce' ) ),
 			'catalog_visibility' => array(
 				'type' => 'string',
 				'enum' => array_keys( wc_get_product_visibility_options() ),
@@ -630,7 +635,7 @@ trait ProductAbilityTrait {
 	 * @return array<int, string>
 	 */
 	private static function get_common_product_mutation_fields(): array {
-		return array( 'name', 'sku', 'global_unique_id', 'description', 'short_description', 'status', 'categories', 'tags', 'brands', 'images', 'catalog_visibility', 'featured' );
+		return array( 'name', 'sku', 'global_unique_id', 'description', 'short_description', 'status', 'categories', 'tags', 'brands', 'image_id', 'images', 'catalog_visibility', 'featured' );
 	}
 
 	/**
@@ -776,7 +781,8 @@ trait ProductAbilityTrait {
 			}
 		}
 
-		foreach ( array( 'images', 'dimensions' ) as $field ) {
+		$prepared_values = array();
+		foreach ( array( 'image_id', 'images', 'dimensions' ) as $field ) {
 			if ( ! in_array( $field, $product_config['fields'], true ) || ! array_key_exists( $field, $input ) ) {
 				continue;
 			}
@@ -787,11 +793,14 @@ trait ProductAbilityTrait {
 				continue;
 			}
 
-			if ( 'images' === $field ) {
-				self::set_product_images( $product, $prepared_value );
-			} else {
-				self::set_product_dimensions( $product, $prepared_value );
-			}
+			$prepared_values[ $field ] = $prepared_value;
+		}
+
+		if ( isset( $prepared_values['images'] ) || isset( $prepared_values['image_id'] ) ) {
+			self::set_product_images( $product, $prepared_values['images'] ?? null, $prepared_values['image_id'] ?? null );
+		}
+		if ( isset( $prepared_values['dimensions'] ) ) {
+			self::set_product_dimensions( $product, $prepared_values['dimensions'] );
 		}
 
 		return $refused->has_errors() ? $refused : null;
@@ -1427,14 +1436,24 @@ trait ProductAbilityTrait {
 	}
 
 	/**
-	 * Set the featured image from the first ID and the gallery from the rest.
+	 * Set the main image and the gallery. Without a main image ID, the first image ID is the main image.
+	 * With one, the other image IDs are the gallery, so `image_id` and `images` as read write back unchanged.
 	 *
-	 * @param \WC_Product     $product   Product object.
-	 * @param array<int, int> $image_ids Attachment IDs.
+	 * @param \WC_Product          $product   Product object.
+	 * @param array<int, int>|null $image_ids Attachment IDs, or null to keep the gallery.
+	 * @param int|null             $main_id   Attachment ID of the main image, 0 for none, or null to take the first image ID.
 	 */
-	private static function set_product_images( \WC_Product $product, array $image_ids ): void {
-		$product->set_image_id( $image_ids[0] ?? '' );
-		$product->set_gallery_image_ids( array_slice( $image_ids, 1 ) );
+	private static function set_product_images( \WC_Product $product, ?array $image_ids, ?int $main_id ): void {
+		if ( null === $main_id ) {
+			$product->set_image_id( $image_ids[0] ?? '' );
+			$product->set_gallery_image_ids( array_slice( $image_ids ?? array(), 1 ) );
+			return;
+		}
+
+		$product->set_image_id( $main_id ? $main_id : '' );
+		if ( null !== $image_ids ) {
+			$product->set_gallery_image_ids( array_values( array_diff( $image_ids, array( $main_id ) ) ) );
+		}
 	}
 
 	/**
@@ -1565,6 +1584,12 @@ trait ProductAbilityTrait {
 
 		if ( 'images' === $field ) {
 			return self::prepare_product_image_ids( $value );
+		}
+
+		if ( 'image_id' === $field ) {
+			$image_ids = self::prepare_product_image_ids( $value ? array( $value ) : array() );
+
+			return is_wp_error( $image_ids ) ? $image_ids : (int) $value;
 		}
 
 		if ( in_array( $field, array( 'date_on_sale_from', 'date_on_sale_to' ), true ) ) {
@@ -1868,6 +1893,8 @@ trait ProductAbilityTrait {
 		$stock_quantity   = $product->get_stock_quantity();
 		$low_stock_amount = $product->get_low_stock_amount();
 		$permalink        = $product->get_permalink();
+		$images           = self::format_product_images_for_response( $product );
+		$main_image_id    = (int) $product->get_image_id();
 
 		$data = array(
 			'id'                 => $product->get_id(),
@@ -1899,7 +1926,8 @@ trait ProductAbilityTrait {
 			'featured'           => (bool) $product->get_featured(),
 			'description'        => $product->get_description(),
 			'short_description'  => $product->get_short_description(),
-			'images'             => self::format_product_images_for_response( $product ),
+			'image_id'           => in_array( $main_image_id, array_column( $images, 'id' ), true ) ? $main_image_id : 0,
+			'images'             => $images,
 			'weight'             => $product->get_weight(),
 			'dimensions'         => array(
 				'length' => $product->get_length(),
@@ -2255,9 +2283,13 @@ trait ProductAbilityTrait {
 				'featured'           => array( 'type' => 'boolean' ),
 				'description'        => array( 'type' => 'string' ),
 				'short_description'  => array( 'type' => 'string' ),
+				'image_id'           => array(
+					'type'        => 'integer',
+					'description' => __( 'Attachment ID of the main image, or 0 when the product has none and images holds only the gallery.', 'woocommerce' ),
+				),
 				'images'             => array(
 					'type'        => 'array',
-					'description' => __( 'Featured image first, then the gallery.', 'woocommerce' ),
+					'description' => __( 'Main image first, when there is one, then the gallery.', 'woocommerce' ),
 					'items'       => array(
 						'type'                 => 'object',
 						'properties'           => array(

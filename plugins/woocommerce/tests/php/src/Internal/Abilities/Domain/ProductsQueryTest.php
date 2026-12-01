@@ -175,6 +175,7 @@ class ProductsQueryTest extends WC_Unit_Test_Case {
 
 		$item = $this->query_single( $product->get_id() );
 
+		$this->assertSame( $featured, $item['image_id'] );
 		$this->assertSame( array( $featured, $gallery ), array_column( $item['images'], 'id' ) );
 		$this->assertSame( 'Featured', $item['images'][0]['name'] );
 		$this->assertSame( 'Front view', $item['images'][0]['alt'] );

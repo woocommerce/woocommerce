@@ -145,6 +145,83 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should keep a gallery-only product without a main image when its image_id and images are written back as read.
+	 */
+	public function test_update_round_trips_gallery_without_main_image(): void {
+		$first   = $this->create_image( 'first.jpg' );
+		$second  = $this->create_image( 'second.jpg' );
+		$product = WC_Helper_Product::create_simple_product();
+		$product->set_gallery_image_ids( array( $first, $second ) );
+		$product->save();
+
+		$read = $this->execute( 'woocommerce/products-query', array( 'id' => $product->get_id() ) )['products'][0];
+
+		$this->assertSame( 0, $read['image_id'] );
+
+		$updated = $this->execute(
+			'woocommerce/product-update',
+			array(
+				'id'       => $product->get_id(),
+				'image_id' => $read['image_id'],
+				'images'   => array_column( $read['images'], 'id' ),
+			)
+		)['product'];
+
+		$stored = wc_get_product( $product->get_id() );
+		$this->assertSame( 0, $updated['image_id'] );
+		$this->assertSame( 0, (int) $stored->get_image_id() );
+		$this->assertSame( array( $first, $second ), array_map( 'intval', $stored->get_gallery_image_ids() ) );
+	}
+
+	/**
+	 * @testdox Should change only the main image when sent image_id without images, and remove it when sent 0.
+	 */
+	public function test_update_sets_main_image_without_touching_gallery(): void {
+		$main    = $this->create_image( 'main.jpg' );
+		$gallery = $this->create_image( 'gallery.jpg' );
+		$product = WC_Helper_Product::create_simple_product();
+		$product->set_gallery_image_ids( array( $gallery ) );
+		$product->save();
+
+		$updated = $this->execute(
+			'woocommerce/product-update',
+			array(
+				'id'       => $product->get_id(),
+				'image_id' => $main,
+			)
+		)['product'];
+
+		$this->assertSame( $main, $updated['image_id'] );
+		$this->assertSame( array( $main, $gallery ), array_column( $updated['images'], 'id' ) );
+
+		$removed = $this->execute(
+			'woocommerce/product-update',
+			array(
+				'id'       => $product->get_id(),
+				'image_id' => 0,
+			)
+		)['product'];
+
+		$this->assertSame( 0, $removed['image_id'] );
+		$this->assertSame( array( $gallery ), array_column( $removed['images'], 'id' ) );
+
+		$document = self::factory()->attachment->create_object(
+			array(
+				'file'           => 'manual.pdf',
+				'post_mime_type' => 'application/pdf',
+			)
+		);
+		$refused  = wp_get_ability( 'woocommerce/product-update' )->execute(
+			array(
+				'id'       => $product->get_id(),
+				'image_id' => $document,
+			)
+		);
+		$this->assertWPError( $refused );
+		$this->assertSame( 'woocommerce_ability_product_image_invalid', $refused->get_error_code() );
+	}
+
+	/**
 	 * @testdox Should change only the dimensions sent and remove a shipping class sent as an empty slug.
 	 */
 	public function test_update_changes_only_sent_dimensions(): void {

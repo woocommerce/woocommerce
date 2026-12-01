@@ -1,0 +1,4 @@
+Significance: minor
+Type: add
+
+Product abilities now report and accept the main image ID, so AI agents can tell a missing main image apart from a gallery.
