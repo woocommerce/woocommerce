@@ -218,10 +218,12 @@ class OrdersQueryTest extends WC_Unit_Test_Case {
 	 */
 	public function test_posts_search_pages_matches_in_the_order_query(): void {
 		$this->use_storage( false );
-		$first  = $this->create_customer_order( 'Zoe', 'Jones', 'zoe@example.com' );
+		$first  = $this->create_customer_order( 'Zoe', 'Jones', 'zoe@example.com', 'Zebra mug' );
 		$second = $this->create_customer_order( 'Zac', 'Smith', 'zac@example.com' );
 		$third  = $this->create_customer_order( 'Zara', 'Shaw', 'zara@example.com' );
-		$args   = array(
+		$this->create_customer_order( 'Jane', 'Doe', 'jane@example.com' );
+
+		$args = array(
 			'search'   => 'z',
 			'per_page' => 2,
 			'orderby'  => 'id',
@@ -238,6 +240,8 @@ class OrdersQueryTest extends WC_Unit_Test_Case {
 
 		$this->assertSame( array( $first, $second ), array_column( $page_one['orders'], 'id' ) );
 		$this->assertSame( array( $third ), array_column( $page_two['orders'], 'id' ) );
+		$this->assertSame( 3, $page_one['total'] );
+		$this->assertSame( 3, $page_two['total'] );
 		$this->assertSame( 2, $page_one['total_pages'] );
 		$this->assertSame( 2, $page_two['total_pages'] );
 	}
