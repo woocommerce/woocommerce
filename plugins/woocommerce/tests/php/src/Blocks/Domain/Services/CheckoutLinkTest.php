@@ -300,23 +300,24 @@ class CheckoutLinkTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * Custom attribute names, the checkout link keys that should select them, and the cart item key they are stored under.
+	 * Custom attribute names, the checkout link keys that should select them, the cart item key they are stored under,
+	 * and the locale to run under.
 	 *
-	 * The German key is null because its slug depends on the site locale ("grose" in en_US, "groesse" in de_DE),
-	 * so the test derives it from the current locale instead of hardcoding it.
+	 * The German slug depends on the site locale ("grose" in en_US, "groesse" in de_DE), so those cases pin the
+	 * locale to de_DE. A null locale leaves the current one untouched.
 	 *
-	 * @return array<string, array{string, string, string|null}>
+	 * @return array<string, array{string, string, string, string|null}>
 	 */
 	public function non_ascii_attribute_provider(): array {
 		return [
-			'Chinese name'          => [ '尺寸', '尺寸', 'attribute_%e5%b0%ba%e5%af%b8' ],
-			'Chinese prefixed name' => [ '尺寸', 'attribute_尺寸', 'attribute_%e5%b0%ba%e5%af%b8' ],
-			'Cyrillic name'         => [ 'Размер', 'Размер', 'attribute_%d1%80%d0%b0%d0%b7%d0%bc%d0%b5%d1%80' ],
-			'German name'           => [ 'Größe', 'Größe', null ],
-			'German prefixed name'  => [ 'Größe', 'attribute_Größe', null ],
-			'Spanish name'          => [ 'Tamaño', 'Tamaño', 'attribute_tamano' ],
-			'Name with a space'     => [ 'Color Name', 'Color Name', 'attribute_color-name' ],
-			'Lowercase ASCII label' => [ 'Color Name', 'color name', 'attribute_color-name' ],
+			'Chinese name'          => [ '尺寸', '尺寸', 'attribute_%e5%b0%ba%e5%af%b8', null ],
+			'Chinese prefixed name' => [ '尺寸', 'attribute_尺寸', 'attribute_%e5%b0%ba%e5%af%b8', null ],
+			'Cyrillic name'         => [ 'Размер', 'Размер', 'attribute_%d1%80%d0%b0%d0%b7%d0%bc%d0%b5%d1%80', null ],
+			'German name'           => [ 'Größe', 'Größe', 'attribute_groesse', 'de_DE' ],
+			'German prefixed name'  => [ 'Größe', 'attribute_Größe', 'attribute_groesse', 'de_DE' ],
+			'Spanish name'          => [ 'Tamaño', 'Tamaño', 'attribute_tamano', null ],
+			'Name with a space'     => [ 'Color Name', 'Color Name', 'attribute_color-name', null ],
+			'Lowercase ASCII label' => [ 'Color Name', 'color name', 'attribute_color-name', null ],
 		];
 	}
 
@@ -326,17 +327,28 @@ class CheckoutLinkTest extends \WC_Unit_Test_Case {
 	 *
 	 * @param string      $attribute_name Custom attribute name.
 	 * @param string      $link_key       Variation key used in the checkout link.
-	 * @param string|null $expected_key   Expected cart item variation key, or null when it depends on the site locale.
+	 * @param string      $expected_key   Expected cart item variation key.
+	 * @param string|null $locale         Locale to run the test under, or null to keep the current one.
 	 */
-	public function test_variation_with_non_ascii_attribute_name_is_added( string $attribute_name, string $link_key, ?string $expected_key ): void {
-		$expected_key = $expected_key ?? wc_variation_attribute_name( $attribute_name );
+	public function test_variation_with_non_ascii_attribute_name_is_added( string $attribute_name, string $link_key, string $expected_key, ?string $locale ): void {
+		$locale_filter = static function () use ( $locale ) {
+			return $locale;
+		};
 
-		list( $product, $variation ) = $this->create_custom_attribute_variation( $attribute_name, 'L' );
+		if ( null !== $locale ) {
+			add_filter( 'locale', $locale_filter );
+		}
 
-		$_GET['products'] = $product->get_id() . ':1:' . $link_key . '=L';
+		try {
+			list( $product, $variation ) = $this->create_custom_attribute_variation( $attribute_name, 'L' );
 
-		$url   = $this->get_checkout_link_service()->get_checkout_link_test();
-		$items = array_values( WC()->cart->get_cart() );
+			$_GET['products'] = $product->get_id() . ':1:' . $link_key . '=L';
+
+			$url   = $this->get_checkout_link_service()->get_checkout_link_test();
+			$items = array_values( WC()->cart->get_cart() );
+		} finally {
+			remove_filter( 'locale', $locale_filter );
+		}
 
 		$this->assertCount( 1, $items, 'The variation should be added to the cart.' );
 		$this->assertSame( $variation->get_id(), $items[0]['variation_id'], 'The matching variation should be added.' );
