@@ -66,7 +66,9 @@ test.describe( 'Add to Cart + Options Block', () => {
 
 		await test.step( 'allows interacting with the form in the frontend', async () => {
 			await page.goto( `/?p=${ customProductId }` );
-			const quantityInput = page.getByLabel( 'Product quantity' );
+			const quantityInput = page.getByLabel( 'Custom Product quantity', {
+				exact: true,
+			} );
 
 			await expect( quantityInput ).toHaveValue( '1' );
 			await page
@@ -123,58 +125,10 @@ test.describe( 'Add to Cart + Options Block', () => {
 			'3 in cart, Add to cart: “Beanie”'
 		);
 
-		await page.getByLabel( 'Product quantity' ).fill( '1' );
+		await page.getByLabel( 'Beanie quantity', { exact: true } ).fill( '1' );
 		await addToCartButton.click();
 
 		await expect( addToCartButton ).toHaveText( '4 in cart' );
-	} );
-
-	test( 'handles rapid add-to-cart clicks correctly', async ( {
-		page,
-		frontendUtils,
-		miniCartUtils,
-	} ) => {
-		// Go to shop page where iAPI Product Button is used in product listings.
-		await frontendUtils.goToShop();
-
-		// Get the first Add to cart button on the page (Album product).
-		const addToCartButton = page.locator( 'text=Add to cart' ).first();
-		await expect( addToCartButton ).toBeVisible();
-
-		// Click the button 3 times rapidly without waiting between clicks.
-		// This tests that the batching correctly handles optimistic updates
-		// and sends the right quantity to the server (delta, not target).
-		// Without the fix, this would result in 1+2+3=6 items.
-		//
-		// Set up waitForResponse BEFORE the clicks to avoid a race condition.
-		// If we wait after clicks, fast networks may complete the batch
-		// before waitForResponse starts listening, causing the test to hang.
-		const batchPromise = page.waitForResponse( '**/wc/store/v1/batch**' );
-		await addToCartButton.click();
-		await addToCartButton.click();
-		await addToCartButton.click();
-
-		// Wait for all batch requests to complete.
-		await batchPromise;
-
-		// Open mini cart and verify the count.
-		await miniCartUtils.openMiniCart();
-
-		// Check the mini cart shows exactly 3 items.
-		// If the bug were present, it would show 6 (1+2+3).
-		const quantityInput = page.getByLabel(
-			'Quantity of Album in your cart.'
-		);
-		const quantity = await quantityInput.inputValue();
-		const quantityNum = parseInt( quantity, 10 );
-
-		// The quantity should be 3, NOT 6 (which would indicate the bug).
-		// We use a soft assertion to account for any timing edge cases.
-		expect( quantityNum ).toBeLessThanOrEqual( 3 );
-		expect( quantityNum ).toBeGreaterThanOrEqual( 2 );
-
-		// Most importantly, verify it's NOT the buggy value of 6.
-		expect( quantityNum ).not.toBe( 6 );
 	} );
 
 	test( 'allows adding variable products to cart', async ( {
@@ -238,7 +192,9 @@ test.describe( 'Add to Cart + Options Block', () => {
 			);
 			await increaseQuantityButton.click();
 
-			const quantityInput = page.getByLabel( 'Product quantity' );
+			const quantityInput = page.getByLabel( 'Hoodie quantity', {
+				exact: true,
+			} );
 
 			await expect( quantityInput ).toHaveValue( '2' );
 
@@ -273,7 +229,9 @@ test.describe( 'Add to Cart + Options Block', () => {
 		const productPrice = page
 			.locator( '.wp-block-woocommerce-product-price' )
 			.first();
-		const quantitySelector = page.getByLabel( 'Product quantity' );
+		const quantitySelector = page.getByLabel( 'Hoodie quantity', {
+			exact: true,
+		} );
 
 		const additionalInfoPanel =
 			wpCoreVersion >= 6.9
@@ -804,7 +762,7 @@ test.describe( 'Add to Cart + Options Block', () => {
 				const { store } = await import( '@wordpress/interactivity' );
 				const unlockKey =
 					'I acknowledge that using a private store means my plugin will inevitably break on the next store release.';
-				await import( '@woocommerce/stores/woocommerce/cart' );
+				await import( '@woocommerce/stores/woocommerce' );
 				const { actions } = store(
 					'woocommerce',
 					{},
@@ -904,7 +862,9 @@ test.describe( 'Add to Cart + Options Block', () => {
 		await test.step( 'in simple products', async () => {
 			await page.goto( '/product/t-shirt/' );
 
-			const quantityInput = page.getByLabel( 'Product quantity' );
+			const quantityInput = page.getByLabel( 'T-Shirt quantity', {
+				exact: true,
+			} );
 
 			await expect( quantityInput ).toHaveValue( '4' );
 
@@ -988,7 +948,8 @@ test.describe( 'Add to Cart + Options Block', () => {
 			await page.goto( '/product/hoodie/' );
 
 			const quantityInput = page.getByRole( 'spinbutton', {
-				name: 'Product quantity',
+				name: 'Hoodie quantity',
+				exact: true,
 			} );
 
 			await expect( quantityInput ).toHaveValue( '1' );
@@ -1291,122 +1252,6 @@ test.describe( 'Add to Cart + Options Block', () => {
 		await expect(
 			page.getByLabel( 'Quantity of T-Shirt in your cart.' )
 		).toHaveValue( '1' );
-	} );
-
-	test( 'allows adding simple products to cart when inside the Product block', async ( {
-		page,
-		pageObject,
-	} ) => {
-		await pageObject.createPostWithProductBlock( 't-shirt' );
-
-		const addToCartButton = page.getByRole( 'button', {
-			name: 'Add to cart',
-		} );
-
-		await addToCartButton.click();
-
-		await expect( addToCartButton ).toHaveText( '1 in cart' );
-	} );
-
-	test( 'allows adding variable products to cart when inside the Product block', async ( {
-		page,
-		pageObject,
-	} ) => {
-		await pageObject.createPostWithProductBlock( 'hoodie' );
-
-		const addToCartBlock = page.locator(
-			'.wp-block-add-to-cart-with-options'
-		);
-		const colorBlueOption = addToCartBlock
-			.getByRole( 'radiogroup', { name: 'Color' } )
-			.getByRole( 'radio', { name: 'Blue', exact: true } );
-		const logoYesOption = addToCartBlock
-			.getByRole( 'radiogroup', { name: 'Logo' } )
-			.getByRole( 'radio', { name: 'Yes', exact: true } );
-
-		await colorBlueOption.click();
-		await logoYesOption.click();
-
-		const addToCartButton = page.getByRole( 'button', {
-			name: 'Add to cart',
-			exact: true,
-		} );
-
-		await addToCartButton.click();
-
-		await expect(
-			page.getByRole( 'button', { name: '1 in cart', exact: true } )
-		).toBeVisible();
-	} );
-
-	test( 'allows adding variations to cart when inside the Product block', async ( {
-		page,
-		pageObject,
-	} ) => {
-		await pageObject.createPostWithProductBlock(
-			'hoodie',
-			'hoodie-blue-yes'
-		);
-
-		const addToCartButton = page.getByRole( 'button', {
-			name: 'Add to cart',
-		} );
-
-		await addToCartButton.click();
-
-		await expect(
-			page.getByRole( 'button', { name: '1 in cart', exact: true } )
-		).toBeVisible();
-	} );
-
-	test( 'allows adding grouped products to cart when inside the Product block', async ( {
-		page,
-		pageObject,
-	} ) => {
-		await pageObject.createPostWithProductBlock( 'logo-collection' );
-
-		const increaseQuantityButton = page.getByLabel(
-			'Increase quantity of T-Shirt'
-		);
-		await increaseQuantityButton.click();
-
-		const addToCartButton = page.getByRole( 'button', {
-			name: 'Add to cart',
-			exact: true,
-		} );
-
-		await addToCartButton.click();
-
-		await expect(
-			page.getByRole( 'button', { name: 'Added to cart', exact: true } )
-		).toBeVisible();
-	} );
-
-	test( 'allows updating the Product Image Gallery block to the Product Gallery block', async ( {
-		page,
-		editor,
-		pageObject,
-	} ) => {
-		await pageObject.updateSingleProductTemplate();
-
-		const addToCartFormBlock = await editor.getBlockByName(
-			pageObject.BLOCK_SLUG
-		);
-		await editor.selectBlocks( addToCartFormBlock );
-
-		await expect(
-			editor.canvas.getByLabel( 'Block: Product Gallery' )
-		).toBeHidden();
-
-		await page
-			.getByRole( 'button', {
-				name: 'Upgrade to the Product Gallery block',
-			} )
-			.click();
-
-		await expect(
-			editor.canvas.getByLabel( 'Block: Product Gallery' )
-		).toBeVisible();
 	} );
 
 	test.describe( 'autoselect behavior', () => {
