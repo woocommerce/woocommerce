@@ -73,7 +73,21 @@ class CouponUpdate extends ActionableAbility {
 	 * @return \WC_Coupon|\WP_Error
 	 */
 	protected function load( array $input ) {
-		return self::get_coupon_from_input( $input );
+		$coupon = self::get_coupon_from_input( $input );
+
+		if ( is_wp_error( $coupon ) ) {
+			return $coupon;
+		}
+
+		if ( empty( array_diff( array_keys( $input ), array( 'id' ) ) ) ) {
+			return new \WP_Error(
+				'woocommerce_ability_coupon_no_fields',
+				__( 'No change was sent. Send at least one coupon field to change, in addition to the id.', 'woocommerce' ),
+				array( 'status' => 400 )
+			);
+		}
+
+		return $coupon;
 	}
 
 	/**

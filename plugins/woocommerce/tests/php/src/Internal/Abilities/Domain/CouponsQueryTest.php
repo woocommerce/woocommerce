@@ -296,6 +296,22 @@ class CouponsQueryTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should refuse an update that sends only the id.
+	 */
+	public function test_update_with_only_id_is_refused(): void {
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$coupon = new \WC_Coupon();
+		$coupon->set_code( 'only-id' );
+		$coupon->save();
+		$class   = \Automattic\WooCommerce\Internal\Abilities\Domain\CouponUpdate::class;
+		$ability = new $class( $class::ABILITY_NAME, $class::get_registration_args() );
+		$result  = $ability->execute( array( 'id' => $coupon->get_id() ) );
+		$this->assertWPError( $result );
+		$this->assertSame( 'woocommerce_ability_coupon_no_fields', $result->get_error_code() );
+		$this->assertSame( 400, $result->get_error_data()['status'] );
+	}
+
+	/**
 	 * @testdox Should reject duplicate draft codes and unscheduled future creation.
 	 * @testWith [{"code":"existing-draft"}, "woocommerce_ability_coupon_code_exists"]
 	 *           [{"code":"new-future","status":"future"}, "ability_invalid_input"]
