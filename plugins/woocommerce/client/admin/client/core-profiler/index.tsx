@@ -16,7 +16,7 @@ import {
 } from 'xstate5';
 import { useMachine, useSelector } from '@xstate5/react';
 import { useMemo } from '@wordpress/element';
-import { resolveSelect, dispatch } from '@wordpress/data';
+import { resolveSelect, dispatch, select } from '@wordpress/data';
 import { store as coreStore } from '@wordpress/core-data';
 import { addQueryArgs } from '@wordpress/url';
 import {
@@ -360,14 +360,35 @@ const exitToWooHome = fromPromise(
 	}
 );
 
+// The prefetch and the exit must ask with the same arguments: the exit then waits for a prefetch that is
+// still registering. Two registrations at once would share one secret, and WordPress.com accepts only the first.
+const getJetpackAuthUrlQuery = () => ( {
+	redirectUrl: getAdminLink( 'admin.php?page=wc-admin' ),
+	from: 'woocommerce-core-profiler',
+} );
+
 const exitToJetpackAuth = fromPromise( async () => {
 	// Coming Soon setup is best effort, as in exitToWooHome.
 	await dispatch( onboardingStore )
 		.coreProfilerCompleted()
 		.catch( logProfilerError );
+	const query = getJetpackAuthUrlQuery();
+	// Only the plugin step prefetches. Without one, go straight to the forced request, so one click makes one registration attempt.
+	if (
+		select( onboardingStore ).hasStartedResolution( 'getJetpackAuthUrl', [
+			query,
+		] )
+	) {
+		const prefetched =
+			await resolveSelect( onboardingStore ).getJetpackAuthUrl( query );
+		if ( prefetched?.success ) {
+			return prefetched;
+		}
+	}
+	// The merchant clicked through, so register with the backoff skipped.
 	return await resolveSelect( onboardingStore ).getJetpackAuthUrl( {
-		redirectUrl: getAdminLink( 'admin.php?page=wc-admin' ),
-		from: 'woocommerce-core-profiler',
+		...query,
+		force: true,
 	} );
 } );
 
@@ -617,10 +638,9 @@ const preFetchJetpackAuthUrl = assign( {
 	jetpackAuthUrlRef: ( { spawn } ) =>
 		spawn(
 			fromPromise( async () =>
-				resolveSelect( onboardingStore ).getJetpackAuthUrl( {
-					redirectUrl: getAdminLink( 'admin.php?page=wc-admin' ),
-					from: 'woocommerce-core-profiler',
-				} )
+				resolveSelect( onboardingStore ).getJetpackAuthUrl(
+					getJetpackAuthUrlQuery()
+				)
 			)
 		),
 } );
@@ -647,9 +667,17 @@ const browserPopstateHandler = fromCallback( ( { sendBack } ) => {
 	const popstateHandler = () => {
 		sendBack( { type: 'EXTERNAL_URL_UPDATE' } );
 	};
+	const pageshowHandler = ( event: PageTransitionEvent ) => {
+		// A cached page can restore a completed loader instead of the step in the URL.
+		if ( event.persisted ) {
+			popstateHandler();
+		}
+	};
 	window.addEventListener( 'popstate', popstateHandler );
+	window.addEventListener( 'pageshow', pageshowHandler );
 	return () => {
 		window.removeEventListener( 'popstate', popstateHandler );
+		window.removeEventListener( 'pageshow', pageshowHandler );
 	};
 } );
 
@@ -1551,15 +1579,17 @@ export const coreProfilerStateMachineDefinition = createMachine( {
 									}: {
 										event: DoneActorEvent< Extension[] >;
 									} ) => {
-										// Skip the plugins page
-										// When there is 0 plugin returned from the server
-										// Or all the plugins are activated already.
+										// Keep explicit navigation to this step available after installation.
+										const { step } = getQuery() as {
+											step?: string;
+										};
 										return (
 											event.output.length === 0 ||
-											event.output.every(
-												( plugin: Extension ) =>
-													plugin.is_activated
-											)
+											( step !== 'plugins' &&
+												event.output.every(
+													( plugin: Extension ) =>
+														plugin.is_activated
+												) )
 										);
 									},
 								},

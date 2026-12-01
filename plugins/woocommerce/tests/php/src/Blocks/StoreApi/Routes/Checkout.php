@@ -190,6 +190,9 @@ class Checkout extends \WP_Test_REST_TestCase {
 	 */
 	protected function tearDown(): void {
 		try {
+			// Resets wc_log_order_step()'s static state between tests.
+			wc_log_order_step( 'Test cleanup', null, true );
+
 			$this->remove_inserted_tax_rates();
 
 			remove_filter( 'woocommerce_set_cookie_enabled', array( $this, 'filter_woocommerce_set_cookie_enabled' ) );
@@ -7070,6 +7073,97 @@ class Checkout extends \WP_Test_REST_TestCase {
 	}
 
 	/**
+	 * Checkout failures and whether the debug log should survive each one.
+	 *
+	 * @return array<string, array{\Throwable, int, string, bool}>
+	 */
+	public function provider_checkout_failures_and_expected_debug_log_outcome(): array {
+		return array(
+			'unexpected server error'                  => array(
+				new \Error( 'Extension raised an engine error while taking payment.' ),
+				500,
+				'woocommerce_rest_unknown_server_error',
+				true,
+			),
+			'ordinary client error (declined payment)' => array(
+				new \Exception( 'Card declined.' ),
+				400,
+				'woocommerce_rest_checkout_process_payment_error',
+				false,
+			),
+		);
+	}
+
+	/**
+	 * @testdox The place-order debug log is kept only for an unexpected server error, not an ordinary client error: $_dataName.
+	 * @dataProvider provider_checkout_failures_and_expected_debug_log_outcome
+	 *
+	 * @param \Throwable $failure         The failure raised while the gateway is taking payment.
+	 * @param int        $expected_status The HTTP status the checkout should fail with.
+	 * @param string     $expected_code   The REST error code the checkout should fail with.
+	 * @param bool       $log_is_kept     Whether the debug log trail should survive this failure.
+	 */
+	public function test_debug_log_kept_only_for_unexpected_server_errors( \Throwable $failure, int $expected_status, string $expected_code, bool $log_is_kept ) {
+		add_action(
+			'woocommerce_rest_checkout_process_payment_with_context',
+			function () use ( $failure ) {
+				throw $failure;
+			},
+			998
+		);
+
+		$response = rest_get_server()->dispatch( $this->build_checkout_post_request() );
+
+		$this->assertSame( $expected_status, $response->get_status(), print_r( $response->get_data(), true ) );
+		$this->assertSame( $expected_code, $response->get_data()['code'] );
+
+		$orders = wc_get_orders(
+			array(
+				'limit'  => -1,
+				'status' => 'any',
+			)
+		);
+		$this->assertCount( 1, $orders, 'Exactly one order should exist.' );
+
+		if ( $log_is_kept ) {
+			$this->assertStringStartsWith( 'place-order-debug-', $orders[0]->get_meta( '_debug_log_source' ), 'The debug log trail must be kept for an unexpected server error, not cleared.' );
+			$this->assertEmpty( $orders[0]->get_meta( '_debug_log_source_pending_deletion' ), 'The debug log must not be scheduled for deletion on an unexpected server error.' );
+		} else {
+			$this->assertEmpty( $orders[0]->get_meta( '_debug_log_source' ), 'The debug log trail must be cleared for an ordinary client error.' );
+			$this->assertStringStartsWith( 'place-order-debug-', $orders[0]->get_meta( '_debug_log_source_pending_deletion' ), 'The debug log must be scheduled for deletion on an ordinary client error.' );
+		}
+	}
+
+	/**
+	 * @testdox The place-order debug log is kept when a gateway reports an error without throwing.
+	 */
+	public function test_debug_log_kept_when_gateway_reports_error_without_throwing() {
+		add_action(
+			'woocommerce_rest_checkout_process_payment_with_context',
+			function ( $context, &$payment_result ) {
+				$payment_result->set_status( 'error' );
+			},
+			998,
+			2
+		);
+
+		$response = rest_get_server()->dispatch( $this->build_checkout_post_request() );
+
+		$this->assertSame( 500, $response->get_status(), print_r( $response->get_data(), true ) );
+
+		$orders = wc_get_orders(
+			array(
+				'limit'  => -1,
+				'status' => 'any',
+			)
+		);
+		$this->assertCount( 1, $orders, 'Exactly one order should exist.' );
+
+		$this->assertStringStartsWith( 'place-order-debug-', $orders[0]->get_meta( '_debug_log_source' ), 'The debug log trail must be kept when a gateway reports an error, not cleared.' );
+		$this->assertEmpty( $orders[0]->get_meta( '_debug_log_source_pending_deletion' ), 'The debug log must not be scheduled for deletion when a gateway reports an error.' );
+	}
+
+	/**
 	 * @testdox An Error raised inside a status transition after the gateway moved the order on is recovered.
 	 */
 	public function test_error_raised_inside_a_status_transition_after_the_gateway_ran_is_recovered() {
@@ -7315,5 +7409,115 @@ class Checkout extends \WP_Test_REST_TestCase {
 		);
 		$this->assertArrayHasKey( 'payment_result', $data );
 		$this->assertSame( 'success', $data['payment_result']['payment_status'], 'Recovery must still report success on the result the response uses.' );
+	}
+
+	/**
+	 * @testdox A legacy gateway that adds an error notice and returns nothing shows that notice to the shopper.
+	 */
+	public function test_legacy_gateway_returning_nothing_shows_its_error_notice() {
+		$this->use_bacs_gateway_returning_nothing( 'The test gateway declined the card.' );
+
+		$response = rest_get_server()->dispatch( $this->build_checkout_post_request() );
+		$data     = $response->get_data();
+
+		$this->assertSame( 400, $response->get_status(), 'Unexpected response: ' . print_r( $data, true ) );
+		$this->assertSame( 'woocommerce_rest_checkout_process_payment_error', $data['code'] );
+		$this->assertSame( 'The test gateway declined the card.', $data['message'] );
+	}
+
+	/**
+	 * @testdox A legacy gateway that returns nothing without a notice ends the checkout as a failed payment.
+	 */
+	public function test_legacy_gateway_returning_nothing_without_a_notice_fails_the_payment() {
+		$this->use_bacs_gateway_returning_nothing( null );
+
+		$response = rest_get_server()->dispatch( $this->build_checkout_post_request() );
+		$data     = $response->get_data();
+
+		$this->assertSame( 400, $response->get_status(), 'Unexpected response: ' . print_r( $data, true ) );
+		$this->assertArrayHasKey( 'payment_result', $data );
+		$this->assertSame( 'failure', $data['payment_result']['payment_status'] );
+	}
+
+	/**
+	 * @testdox A legacy gateway that takes payment and then returns nothing still completes the checkout.
+	 */
+	public function test_legacy_gateway_returning_nothing_after_taking_payment_completes_the_checkout() {
+		$this->use_bacs_gateway_returning_nothing( 'An error the paid shopper should not see later.', true );
+
+		$response = rest_get_server()->dispatch( $this->build_checkout_post_request() );
+		$data     = $response->get_data();
+
+		$this->assertSame( 200, $response->get_status(), 'Unexpected response: ' . print_r( $data, true ) );
+		$this->assertArrayHasKey( 'payment_result', $data );
+		$this->assertSame( 'success', $data['payment_result']['payment_status'] );
+		$this->assertSame( 0, wc_notice_count( 'error' ), 'The gateway notice should not stay queued for a later page.' );
+
+		$notes = wp_list_pluck( wc_get_order_notes( array( 'order_id' => $data['order_id'] ) ), 'content' );
+		$this->assertNotEmpty(
+			array_filter(
+				$notes,
+				function ( $note ) {
+					return false !== strpos( $note, 'The bacs payment method returned no result.' );
+				}
+			),
+			'The order note should name the gateway that returned no result.'
+		);
+	}
+
+	/**
+	 * Replaces BACS with a gateway whose process_payment() returns nothing, as legacy gateways do when they bail out early.
+	 *
+	 * @param string|null $notice           Error notice the gateway adds before returning, or null for none.
+	 * @param bool        $complete_payment Whether the gateway marks the order paid before returning.
+	 */
+	private function use_bacs_gateway_returning_nothing( ?string $notice, bool $complete_payment = false ): void {
+		$gateway = new class( $notice, $complete_payment ) extends WC_Gateway_BACS {
+			/**
+			 * Error notice to add, or null for none.
+			 *
+			 * @var string|null
+			 */
+			private $notice;
+
+			/**
+			 * Whether to mark the order paid before returning.
+			 *
+			 * @var bool
+			 */
+			private $complete_payment;
+
+			/**
+			 * Constructor.
+			 *
+			 * @param string|null $notice           Error notice to add, or null for none.
+			 * @param bool        $complete_payment Whether to mark the order paid before returning.
+			 */
+			public function __construct( ?string $notice, bool $complete_payment ) {
+				parent::__construct();
+				$this->notice           = $notice;
+				$this->complete_payment = $complete_payment;
+			}
+
+			/**
+			 * Marks the order paid and adds the error notice when asked, then returns nothing.
+			 *
+			 * @param int $order_id Order ID.
+			 */
+			public function process_payment( $order_id ) {
+				if ( $this->complete_payment ) {
+					wc_get_order( $order_id )->payment_complete();
+				}
+				if ( null !== $this->notice ) {
+					wc_add_notice( $this->notice, 'error' );
+				}
+			}
+		};
+
+		foreach ( WC()->payment_gateways()->payment_gateways as $key => $existing ) {
+			if ( WC_Gateway_BACS::ID === $existing->id ) {
+				WC()->payment_gateways()->payment_gateways[ $key ] = $gateway;
+			}
+		}
 	}
 }

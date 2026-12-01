@@ -1,4 +1,0 @@
-Significance: minor
-Type: add
-
-Let authorized agents read store settings while excluding passwords and unapproved fields.
