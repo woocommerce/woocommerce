@@ -48,6 +48,8 @@ class OrderSearchQuery {
 	/**
 	 * Prepare the searches for a cleaned order search term.
 	 *
+	 * @internal
+	 *
 	 * @param string $term Cleaned search term.
 	 */
 	public function __construct( $term ) {
@@ -96,6 +98,8 @@ class OrderSearchQuery {
 	/**
 	 * Returns a single-column subquery for use before sorting and pagination.
 	 *
+	 * @internal
+	 *
 	 * @return string
 	 */
 	public function get_subquery() {
@@ -109,6 +113,8 @@ class OrderSearchQuery {
 
 	/**
 	 * Returns the full list for callers of wc_order_search().
+	 *
+	 * @internal
 	 *
 	 * @return int[]
 	 */
