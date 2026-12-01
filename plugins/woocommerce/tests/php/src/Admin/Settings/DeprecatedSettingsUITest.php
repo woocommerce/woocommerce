@@ -4,8 +4,6 @@ declare( strict_types=1 );
 namespace Automattic\WooCommerce\Tests\Admin\Settings;
 
 use Automattic\WooCommerce\Admin\Settings\LegacySettingsPageAdapter;
-use Automattic\WooCommerce\Admin\Settings\SettingsSection;
-use Automattic\WooCommerce\Admin\Settings\SettingsSectionRegistry;
 use Automattic\WooCommerce\Admin\Settings\SettingsUISchema;
 use Automattic\WooCommerce\Internal\Admin\Settings\SettingsUIRequestContext;
 use WC_Unit_Test_Case;
@@ -16,20 +14,11 @@ use WC_Unit_Test_Case;
 class DeprecatedSettingsUITest extends WC_Unit_Test_Case {
 
 	/**
-	 * Load the settings page class and reset the registry.
+	 * Load the settings page class.
 	 */
 	public function setUp(): void {
 		parent::setUp();
 		include_once WC_ABSPATH . 'includes/admin/settings/class-wc-settings-page.php';
-		SettingsSectionRegistry::get_instance()->unregister_all();
-	}
-
-	/**
-	 * Reset the registry.
-	 */
-	public function tearDown(): void {
-		SettingsSectionRegistry::get_instance()->unregister_all();
-		parent::tearDown();
 	}
 
 	/**
@@ -75,37 +64,6 @@ class DeprecatedSettingsUITest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Registering a section adds nothing and reports the call as deprecated.
-	 */
-	public function test_registry_does_not_add_sections(): void {
-		$this->setExpectedDeprecated( 'Automattic\WooCommerce\Admin\Settings\SettingsSectionRegistry::register' );
-		$registry = SettingsSectionRegistry::get_instance();
-
-		$this->assertFalse( $registry->register( $this->get_section() ) );
-		$this->assertNull( $registry->get_registered( 'checkout', 'example_section' ) );
-		$this->assertSame( array(), $registry->get_sections_for_page( 'checkout' ) );
-	}
-
-	/**
-	 * @testdox Sections registered through the deprecated action don't appear on the settings page.
-	 */
-	public function test_registration_action_is_deprecated(): void {
-		$section = $this->get_section();
-		add_action(
-			'woocommerce_settings_sections_registration',
-			static function ( $registry ) use ( $section ) {
-				$registry->register( $section );
-			}
-		);
-		$this->setExpectedDeprecated( 'woocommerce_settings_sections_registration' );
-		$this->setExpectedDeprecated( 'Automattic\WooCommerce\Admin\Settings\SettingsSectionRegistry::register' );
-
-		$sections = $this->get_settings_page()->get_sections();
-
-		$this->assertArrayNotHasKey( 'example_section', $sections );
-	}
-
-	/**
 	 * @testdox Settings pages and old request context callers get the classic renderer.
 	 */
 	public function test_settings_page_uses_classic_renderer(): void {
@@ -132,52 +90,6 @@ class DeprecatedSettingsUITest extends WC_Unit_Test_Case {
 			public function __construct() {
 				$this->id    = 'example';
 				$this->label = 'Example';
-			}
-		};
-	}
-
-	/**
-	 * Get a settings section.
-	 *
-	 * @return SettingsSection
-	 */
-	private function get_section(): SettingsSection {
-		return new class() extends SettingsSection {
-			/**
-			 * Get the parent page id.
-			 *
-			 * @return string
-			 */
-			public function get_parent_page_id(): string {
-				return 'example';
-			}
-
-			/**
-			 * Get the section id.
-			 *
-			 * @return string
-			 */
-			public function get_id(): string {
-				return 'example_section';
-			}
-
-			/**
-			 * Get the section label.
-			 *
-			 * @return string
-			 */
-			public function get_label(): string {
-				return 'Example section';
-			}
-
-			/**
-			 * Get the section settings.
-			 *
-			 * @param \WC_Settings_Page $parent_page Parent settings page.
-			 * @return array
-			 */
-			public function get_settings( \WC_Settings_Page $parent_page ): array {
-				return array();
 			}
 		};
 	}
