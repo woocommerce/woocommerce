@@ -43,7 +43,7 @@ class ExtensibleAbilities {
 	private static array $fields = array();
 
 	/**
-	 * Registered resources, keyed by resource name.
+	 * Registered resources, keyed by resource name. The value is whether the objects of the resource have a `get_type()` method.
 	 *
 	 * @var array<string, bool>
 	 */
@@ -115,10 +115,13 @@ class ExtensibleAbilities {
 	 * Registering the same resource again does nothing.
 	 *
 	 * @since 11.3.0
+	 * @since 11.4.0 Added the `$typed` parameter.
 	 *
 	 * @param string $resource_name Slug of the resource, such as `ticket`.
+	 * @param bool   $typed         Whether the objects of the resource have a `get_type()` method. Only a field
+	 *                              of a typed resource can set `object_types`.
 	 */
-	public static function register_resource( string $resource_name ): void {
+	public static function register_resource( string $resource_name, bool $typed = false ): void {
 		if ( did_action( 'woocommerce_extensible_abilities_resources_init' ) && ! doing_action( 'woocommerce_extensible_abilities_resources_init' ) ) {
 			wc_doing_it_wrong( __METHOD__, 'Register a resource inside the woocommerce_extensible_abilities_resources_init action, before the fields are registered.', '11.3.0' );
 			return;
@@ -128,7 +131,9 @@ class ExtensibleAbilities {
 			return;
 		}
 
-		self::$resources[ $resource_name ] = true;
+		if ( ! isset( self::$resources[ $resource_name ] ) ) {
+			self::$resources[ $resource_name ] = $typed;
+		}
 	}
 
 	/**
@@ -165,8 +170,9 @@ class ExtensibleAbilities {
 	 *                                  WooCommerce also reads, because some clients refuse it.
 	 *     @type string[] $object_types Optional. The object types the field applies to, as `get_type()` of the
 	 *                                  object returns them, such as `simple` and `subscription` for a product or
-	 *                                  `line_item`, `shipping`, `fee` and `coupon` for an order item. The object
-	 *                                  must have a `get_type()` method.
+	 *                                  `line_item`, `shipping`, `fee` and `coupon` for an order item. It is
+	 *                                  refused on a resource that was not registered as typed, such as
+	 *                                  `product_term` and `product_review`, whose objects have no `get_type()`.
 	 *                                  The abilities leave the field out of the other objects, and an ability
 	 *                                  that writes the resource refuses a write to them. Omit it for every type:
 	 *                                  an `order_item` field without it is then read on product, shipping, fee
@@ -282,6 +288,10 @@ class ExtensibleAbilities {
 		}
 		if ( isset( $args['object_types'] ) && ( ! is_array( $args['object_types'] ) || empty( $args['object_types'] ) || array_filter( $args['object_types'], static fn( $type ) => ! is_string( $type ) ) ) ) {
 			wc_doing_it_wrong( __METHOD__, 'The "object_types" argument must be a list of object types.', '11.4.0' );
+			return;
+		}
+		if ( isset( $args['object_types'] ) && ! self::$resources[ $args['resource'] ] ) {
+			wc_doing_it_wrong( __METHOD__, sprintf( 'The "%s" resource has no object types, so a field on it cannot set "object_types".', $args['resource'] ), '11.4.0' );
 			return;
 		}
 		if ( isset( self::$fields[ $args['resource'] ][ $args['namespace'] ][ $args['field'] ] ) ) {

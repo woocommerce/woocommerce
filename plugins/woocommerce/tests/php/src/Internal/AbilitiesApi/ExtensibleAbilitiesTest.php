@@ -5457,6 +5457,49 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	}
 
 	/**
+	 * List abilities of the resources whose objects have no `get_type()` method.
+	 *
+	 * @return array<string, array>
+	 */
+	public function provide_untyped_list_abilities(): array {
+		return array_intersect_key( $this->provide_list_abilities(), array_flip( array( 'product_term', 'product_review' ) ) );
+	}
+
+	/**
+	 * @testdox Should refuse object_types on a field of a resource whose objects have no type, and still list the objects.
+	 * @dataProvider provide_untyped_list_abilities
+	 *
+	 * @param string   $resource_name Resource the ability lists.
+	 * @param string   $ability       List ability.
+	 * @param string   $list_key      Output key of the list.
+	 * @param callable $create_input  Creates two objects and returns the ability input that lists them.
+	 */
+	public function test_object_types_are_refused_on_an_untyped_resource( string $resource_name, string $ability, string $list_key, callable $create_input ): void {
+		$this->setExpectedIncorrectUsage( ExtensibleAbilities::class . '::register_field' );
+		$this->add_test_action(
+			'woocommerce_extensible_abilities_init',
+			static function () use ( $resource_name ) {
+				ExtensibleAbilities::register_field(
+					array(
+						'resource'      => $resource_name,
+						'namespace'     => 'test-ext',
+						'field'         => 'plan',
+						'output_schema' => array( 'type' => 'string' ),
+						'object_types'  => array( 'product_cat' ),
+						'get_callback'  => static fn() => 'monthly',
+					)
+				);
+			}
+		);
+
+		$output = $this->run_ability( $ability, $create_input() );
+
+		$this->assertSame( array(), ExtensibleAbilities::get_fields( $resource_name ) );
+		$this->assertCount( 2, $output[ $list_key ] );
+		$this->assertArrayNotHasKey( 'extensions', $output[ $list_key ][0] );
+	}
+
+	/**
 	 * @testdox Should list in the variation schemas only the fields that can apply to a variation.
 	 */
 	public function test_variation_schemas_list_only_the_fields_that_apply_to_a_variation(): void {
