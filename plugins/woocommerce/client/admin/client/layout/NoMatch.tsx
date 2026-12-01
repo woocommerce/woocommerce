@@ -1,37 +1,24 @@
 /**
  * External dependencies
  */
-import { useState, useEffect, useMemo } from '@wordpress/element';
+import { useState, useEffect } from '@wordpress/element';
 
 /**
  * External dependencies
  */
 import { __ } from '@wordpress/i18n';
-import { Card, CardBody } from '@wordpress/components';
+import { Card } from '@wordpress/ui';
 import { Spinner } from '@woocommerce/components';
 import { Text } from '@woocommerce/experimental';
 import { WooHeaderPageTitle } from '@woocommerce/admin-layout';
 
-/**
- * Internal dependencies
- */
-import { getPages, isPermissionDeniedPath } from './controller';
-import { Page } from './hooks/use-page-classes';
+type NoMatchReason = 'not-found' | 'access-denied';
 
-const NoMatch = ( { path }: { path?: string } ) => {
-	const [ isDelaying, setIsDelaying ] = useState( true );
-
-	// Same check the breadcrumb uses, so the page title and this card never
-	// disagree about why the page couldn't be shown. Pages are read with
-	// getPages() rather than usePages(): useFilterHook shares one listener
-	// namespace per filter, so unmounting this component would also remove
-	// the layout's listener. Recomputing once the delay ends picks up pages
-	// registered in the meantime.
-	const isPermissionDenied = useMemo(
-		() =>
-			! isDelaying &&
-			isPermissionDeniedPath( path, getPages() as Page[] ),
-		[ path, isDelaying ]
+const NoMatch = ( { reason = 'not-found' }: { reason?: NoMatchReason } ) => {
+	// A denied page is already known to exist, so there is nothing to wait
+	// for and the message can show right away.
+	const [ isDelaying, setIsDelaying ] = useState(
+		reason !== 'access-denied'
 	);
 
 	/*
@@ -40,6 +27,10 @@ const NoMatch = ( { path }: { path?: string } ) => {
 	 * on this page.
 	 */
 	useEffect( () => {
+		if ( ! isDelaying ) {
+			return;
+		}
+
 		const timerId = setTimeout( () => {
 			setIsDelaying( false );
 		}, 3000 );
@@ -47,6 +38,8 @@ const NoMatch = ( { path }: { path?: string } ) => {
 		return () => {
 			clearTimeout( timerId );
 		};
+		// Only the initial value matters: the timer runs once per mount.
+		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [] );
 
 	if ( isDelaying ) {
@@ -62,25 +55,32 @@ const NoMatch = ( { path }: { path?: string } ) => {
 		);
 	}
 
+	const message =
+		reason === 'access-denied'
+			? __(
+					'You do not have permission to view this page. Ask a site administrator for help.',
+					'woocommerce'
+			  )
+			: __(
+					'We couldn’t find that page. Check the address for a typo.',
+					'woocommerce'
+			  );
+
 	return (
 		<div className="woocommerce-layout__no-match">
-			<Card>
-				<CardBody>
-					<Text>
-						{ isPermissionDenied
-							? __(
-									'You do not have permission to view this page. Ask a site administrator for help.',
-									'woocommerce'
-							  )
-							: __(
-									'We couldn’t find that page. Check the address for a typo.',
-									'woocommerce'
-							  ) }
-					</Text>
-				</CardBody>
-			</Card>
+			<Card.Root className="woocommerce-layout__no-match-card">
+				<Card.Content>
+					<Text>{ message }</Text>
+				</Card.Content>
+			</Card.Root>
 		</div>
 	);
 };
 
-export { NoMatch };
+/**
+ * Shown in place of a registered page the current user lacks the
+ * capability to view.
+ */
+const AccessDenied = () => <NoMatch reason="access-denied" />;
+
+export { NoMatch, AccessDenied };

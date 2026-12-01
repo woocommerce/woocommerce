@@ -13,9 +13,8 @@ import { PAGES_FILTER } from '../controller';
 import { _Layout as Layout } from '../index';
 import { NoMatch } from '../NoMatch';
 
-// Backs both useSelect's getCurrentUser (used around the app) and the plain
-// select().getCurrentUser() that controller.js's permission check reads
-// directly, so a single mock controls both consistently.
+// Backs useUser(), which _Layout uses to decide which pages the current user
+// can open.
 const mockedGetCurrentUser = jest.fn().mockReturnValue( {
 	is_super_admin: true,
 } );
@@ -24,10 +23,6 @@ jest.mock( '@wordpress/data', () => {
 	const actual = jest.requireActual( '@wordpress/data' );
 	return {
 		...actual,
-		select: jest.fn().mockImplementation( ( store ) => ( {
-			...actual.select( store ),
-			getCurrentUser: ( ...args ) => mockedGetCurrentUser( ...args ),
-		} ) ),
 		useSelect: jest.fn().mockImplementation( ( callback ) => {
 			const selector = {
 				getActivePlugins: jest.fn().mockReturnValue( [] ),
@@ -141,7 +136,7 @@ describe( 'Layout', () => {
 			expect( screen.getByText( message ) ).toBeInTheDocument();
 		} );
 
-		it( 'should show an access denied message when the path matches a real page the user cannot access', () => {
+		it( 'should show an access denied message right away when the path matches a real page the user cannot access', () => {
 			// /setup-wizard is a real, always-registered page requiring the
 			// manage_woocommerce capability - simulate a user without it.
 			mockedGetCurrentUser.mockReturnValue( {
@@ -151,12 +146,8 @@ describe( 'Layout', () => {
 			mockPath( '/setup-wizard' );
 			render( <Layout /> );
 
-			act( () => {
-				jest.runOnlyPendingTimers();
-			} );
-
-			// This is exactly the case that used to be wrong - telling a
-			// user without access to check for a typo instead.
+			// The page is known to exist, so there's no delay to wait out.
+			expect( screen.queryByText( 'spinner' ) ).not.toBeInTheDocument();
 			expect(
 				screen.getByRole( 'heading', { name: 'Access denied' } )
 			).toBeInTheDocument();
@@ -166,6 +157,17 @@ describe( 'Layout', () => {
 				)
 			).toBeInTheDocument();
 			expect( screen.queryByText( message ) ).not.toBeInTheDocument();
+		} );
+
+		it( 'should not deny access to a page while the current user is still loading', () => {
+			mockedGetCurrentUser.mockReturnValue( undefined );
+			mockPath( '/setup-wizard' );
+			render( <Layout /> );
+
+			expect(
+				screen.queryByRole( 'heading', { name: 'Access denied' } )
+			).not.toBeInTheDocument();
+			expect( screen.getByText( 'spinner' ) ).toBeInTheDocument();
 		} );
 
 		it( 'should still show a not found message for an unmatched path even when the user lacks other capabilities', () => {
@@ -233,7 +235,7 @@ describe( 'Layout', () => {
 			const { rerender } = render(
 				<>
 					<Layout />
-					<NoMatch path="/incorrect-path" />
+					<NoMatch />
 				</>
 			);
 

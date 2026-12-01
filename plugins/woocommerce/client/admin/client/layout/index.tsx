@@ -3,6 +3,7 @@
  */
 import { compose } from '@wordpress/compose';
 import { useSelect } from '@wordpress/data';
+import { __ } from '@wordpress/i18n';
 import {
 	unstable_HistoryRouter as HistoryRouter,
 	Route,
@@ -52,6 +53,7 @@ import { Header } from '../header';
 import { Footer } from './footer';
 import { TransientNotices } from './transient-notices';
 import { usePageClasses, Page } from './hooks/use-page-classes';
+import { AccessDenied } from './NoMatch';
 import MarketplaceBanner from '../marketplace/components/banner/banner';
 
 const BaseLayout = ( { page }: { page: Page } ) => {
@@ -187,9 +189,45 @@ const BaseLayout = ( { page }: { page: Page } ) => {
 	);
 };
 
+/**
+ * Stands in for a registered page the current user can't open, so they're
+ * told it's off-limits instead of being sent to the catch-all "not found"
+ * route.
+ *
+ * @param page The page the user lacks the capability to view.
+ */
+const getAccessDeniedPage = ( page: Page ): Page => ( {
+	path: page.path,
+	container: AccessDenied as unknown as Page[ 'container' ],
+	breadcrumbs: [
+		getAdminSetting( 'woocommerceTranslation' ),
+		__( 'Access denied', 'woocommerce' ),
+	],
+	wpOpenMenu: 'toplevel_page_woocommerce',
+} );
+
 export const _Layout = () => {
-	const { currentUserCan } = useUser();
+	const { currentUserCan, user } = useUser();
 	const pages = usePages() as Page[];
+
+	const canOpen = ( page: Page ) =>
+		! page.capability || currentUserCan( page.capability );
+	const openPaths = new Set(
+		pages.filter( canOpen ).map( ( page ) => page.path )
+	);
+	const routes = pages.flatMap( ( page ) => {
+		if ( canOpen( page ) ) {
+			return [ page ];
+		}
+
+		// Skip while the user is still loading, since their capabilities are
+		// unknown, and when another page they can open owns the same path.
+		if ( ! user || openPaths.has( page.path ) ) {
+			return [];
+		}
+
+		return [ getAccessDeniedPage( page ) ];
+	} );
 
 	// get the basename, usually 'wp-admin/' but can be something else if the site installation changed it
 	const path = document.location.pathname;
@@ -199,23 +237,17 @@ export const _Layout = () => {
 		<HistoryRouter history={ getHistory() }>
 			{ /* @ts-expect-error basename is not typed */ }
 			<Routes basename={ basename }>
-				{ pages
-					.filter(
-						( page ) =>
-							! page.capability ||
-							currentUserCan( page.capability )
-					)
-					.map( ( page ) => {
-						return (
-							<Route
-								key={ page.path }
-								path={ page.path || '' }
-								// @ts-expect-error react-router-dom v6 dropped the `exact` prop; kept here for runtime compatibility.
-								exact
-								element={ <BaseLayout page={ page } /> }
-							/>
-						);
-					} ) }
+				{ routes.map( ( page ) => {
+					return (
+						<Route
+							key={ page.path }
+							path={ page.path || '' }
+							// @ts-expect-error react-router-dom v6 dropped the `exact` prop; kept here for runtime compatibility.
+							exact
+							element={ <BaseLayout page={ page } /> }
+						/>
+					);
+				} ) }
 			</Routes>
 		</HistoryRouter>
 	);
