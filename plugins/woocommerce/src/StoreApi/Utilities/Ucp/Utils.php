@@ -54,6 +54,10 @@ class Utils {
 		/**
 		 * Filters how long a UCP cart or checkout id lasts from creation, in seconds.
 		 *
+		 * Keep it at or below the lifetime of the `continue_url` link, which is 48 hours from the response
+		 * that carried it unless `wc_session_expiration` changes it. Above that, a link the buyer was given
+		 * earlier stops opening the cart while the id still works.
+		 *
 		 * @since 11.4.0
 		 *
 		 * @param int $seconds Lifetime. Default six hours, the UCP default for a checkout.
