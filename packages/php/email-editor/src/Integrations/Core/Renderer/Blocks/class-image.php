@@ -41,8 +41,12 @@ class Image extends Abstract_Block_Renderer {
 		$anchor_data_link_href = $parsed_html['anchor_data_link_href'];
 
 		$parsed_block = $this->add_image_size_when_missing( $parsed_block, $image_url );
-		$parsed_block = $this->cap_width_at_available_width( $parsed_block );
-		$image        = $this->add_image_dimensions( $image, $parsed_block );
+		$capped_block = $this->cap_width_at_available_width( $parsed_block );
+		$image        = $this->add_image_dimensions( $image, $capped_block );
+		if ( $capped_block['attrs']['width'] !== $parsed_block['attrs']['width'] ) {
+			$image = $this->scale_style_size( $image, Styles_Helper::parse_value( $parsed_block['attrs']['width'] ), Styles_Helper::parse_value( $capped_block['attrs']['width'] ) );
+		}
+		$parsed_block = $capped_block;
 		$image        = $this->apply_server_crop( $image, $parsed_block );
 
 		$image_with_wrapper = str_replace(
@@ -171,10 +175,10 @@ class Image extends Abstract_Block_Renderer {
 			return $parsed_block;
 		}
 
-		// Whole pixels keep the img width attribute an integer.
-		$max_width = floor( Styles_Helper::parse_value( $parsed_block['email_attrs']['width'] ) );
-		if ( $max_width > 0 && Styles_Helper::parse_value( $block_width ) > $max_width ) {
-			$parsed_block['attrs']['width'] = "{$max_width}px";
+		$max_width = Styles_Helper::parse_value( $parsed_block['email_attrs']['width'] );
+		if ( $max_width >= 1 && Styles_Helper::parse_value( $block_width ) > $max_width ) {
+			// Whole pixels keep the img width attribute an integer.
+			$parsed_block['attrs']['width'] = floor( $max_width ) . 'px';
 		}
 		return $parsed_block;
 	}
@@ -371,13 +375,9 @@ class Image extends Abstract_Block_Renderer {
 			if ( isset( $parsed_block['attrs']['width'] ) ) {
 				$block_width = (string) $parsed_block['attrs']['width'];
 				$width       = Styles_Helper::parse_value( $block_width );
-				$is_percent  = strpos( $block_width, '%' ) !== false;
 				// A percentage can't be scaled against, and a fixed height is the author's choice.
-				if ( ! $has_fixed_height && ! $is_percent ) {
+				if ( ! $has_fixed_height && strpos( $block_width, '%' ) === false ) {
 					Html_Processing_Helper::scale_height_attribute( $html, $width );
-				}
-				if ( ! $is_percent ) {
-					$this->cap_style_size( $html, $styles, $width );
 				}
 				/* @phpstan-ignore-next-line Wrong annotation for parameter in WP. */
 				$html->set_attribute( 'width', esc_attr( $width ) );
@@ -389,33 +389,38 @@ class Image extends Abstract_Block_Renderer {
 	}
 
 	/**
-	 * Shrink the size a resized image saves in its style to the capped width.
+	 * Scale the size a resized image saves in its style down to the capped width.
 	 *
-	 * A fixed height is scaled by the same factor as the width, so the image keeps its shape.
+	 * A fixed pixel height is scaled by the same factor, so the image keeps its shape.
 	 *
-	 * @param \WP_HTML_Tag_Processor $html Processor positioned on the img tag.
-	 * @param array                  $styles The img tag's parsed style declarations.
-	 * @param float                  $width Width in pixels the image is rendered at.
+	 * @param string $block_content Image HTML.
+	 * @param float  $saved_width Width in pixels saved on the block, larger than the capped width.
+	 * @param float  $width Capped width in pixels.
 	 */
-	private function cap_style_size( \WP_HTML_Tag_Processor $html, array $styles, float $width ): void {
-		$style_width = $styles['width'] ?? '';
-		if ( ! is_string( $style_width ) || ! str_ends_with( trim( $style_width ), 'px' ) || Styles_Helper::parse_value( $style_width ) <= $width ) {
-			return;
-		}
-
-		$sizes        = array( 'width' => $width );
-		$style_height = $styles['height'] ?? '';
-		if ( is_string( $style_height ) && str_ends_with( trim( $style_height ), 'px' ) ) {
-			$sizes['height'] = max( 1, (int) round( Styles_Helper::parse_value( $style_height ) * $width / Styles_Helper::parse_value( $style_width ) ) );
-			$html->set_attribute( 'height', (string) $sizes['height'] );
+	private function scale_style_size( string $block_content, float $saved_width, float $width ): string {
+		$html = new \WP_HTML_Tag_Processor( $block_content );
+		if ( ! $html->next_tag( array( 'tag_name' => 'img' ) ) ) {
+			return $block_content;
 		}
 
 		/** @var string $style */ // phpcs:ignore Generic.Commenting.DocComment.MissingShort -- used for phpstan
-		$style = $html->get_attribute( 'style' ) ?? '';
+		$style  = $html->get_attribute( 'style' ) ?? '';
+		$styles = Styles_Helper::parse_styles_to_array( $style );
+		$sizes  = array();
+		foreach ( array( 'width', 'height' ) as $property ) {
+			$value = $styles[ $property ] ?? '';
+			if ( is_string( $value ) && str_ends_with( trim( $value ), 'px' ) ) {
+				$sizes[ $property ] = 'width' === $property ? (int) $width : max( 1, (int) round( Styles_Helper::parse_value( $value ) * $width / $saved_width ) );
+			}
+		}
+		if ( isset( $sizes['height'] ) ) {
+			$html->set_attribute( 'height', (string) $sizes['height'] );
+		}
 		foreach ( $sizes as $property => $value ) {
 			$style = (string) preg_replace( '/(^|;)(\s*)' . $property . '\s*:[^;]*/i', '${1}${2}' . $property . ':' . $value . 'px', $style );
 		}
 		$html->set_attribute( 'style', esc_attr( $style ) );
+		return $html->get_updated_html();
 	}
 
 	/**

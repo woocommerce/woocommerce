@@ -664,9 +664,13 @@ class Image_Test extends \Email_Editor_Integration_Test_Case {
 
 	/**
 	 * Test a fixed height saved in the style of a resized image is scaled with the capped width, so the image keeps its shape.
+	 *
+	 * @dataProvider provide_fixed_height_styles
+	 * @param string      $style Style saved on the image.
+	 * @param string|null $expected_style_width Expected width in the image style.
 	 */
-	public function testItScalesAFixedHeightWithTheCappedWidth(): void {
-		$image_content                        = '<figure class="wp-block-image size-large is-resized"><img src="https://test.com/wp-content/uploads/2023/05/image.jpg" alt="" style="width:500px;height:400px"/></figure>';
+	public function testItScalesAFixedHeightWithTheCappedWidth( string $style, ?string $expected_style_width ): void {
+		$image_content                        = sprintf( '<figure class="wp-block-image size-large is-resized"><img src="https://test.com/wp-content/uploads/2023/05/image.jpg" alt="" style="%s"/></figure>', $style );
 		$parsed_image                         = $this->parsed_image;
 		$parsed_image['attrs']['width']       = '500px';
 		$parsed_image['email_attrs']['width'] = '300px';
@@ -678,8 +682,20 @@ class Image_Test extends \Email_Editor_Integration_Test_Case {
 		$this->assertSame( '300', $this->get_image_attribute( $rendered, 'width' ) );
 		// 400 * ( 300 / 500 ) = 240.
 		$this->assertSame( '240', $this->get_image_attribute( $rendered, 'height' ) );
-		$this->assertSame( '300px', $styles['width'] ?? null );
+		$this->assertSame( $expected_style_width, $styles['width'] ?? null );
 		$this->assertSame( '240px', $styles['height'] ?? null );
+	}
+
+	/**
+	 * Styles of a 500px image with a fixed 400px height.
+	 *
+	 * @return array<string, array{0: string, 1: string|null}>
+	 */
+	public function provide_fixed_height_styles(): array {
+		return array(
+			'width and height in the style' => array( 'width:500px;height:400px', '300px' ),
+			'height only in the style'      => array( 'height:400px', null ),
+		);
 	}
 
 	/**
@@ -692,6 +708,7 @@ class Image_Test extends \Email_Editor_Integration_Test_Case {
 			'wider than the column'          => array( '500px', '300px', '300', '150', '300px' ),
 			'narrower than the column'       => array( '200px', '300px', '200', '100', '200px' ),
 			'wider than a fractional column' => array( '500px', '206.67px', '206', '103', '206px' ),
+			'as wide as a fractional column' => array( '200.5px', '200.5px', '200.5', '100', '200.5px' ),
 		);
 	}
 
