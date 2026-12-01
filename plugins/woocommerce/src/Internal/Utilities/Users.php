@@ -11,6 +11,84 @@ use WP_Error, WP_User;
  */
 class Users {
 	/**
+	 * Whether the administrator-equivalent roles filter is running, to stop callbacks that check user capabilities from recursing.
+	 *
+	 * @var bool
+	 */
+	private static bool $filtering_administrator_equivalent_roles = false;
+
+	/**
+	 * Get the roles that WooCommerce treats as administrators when it protects administrator accounts.
+	 *
+	 * Users with one of these roles can edit, delete and promote administrators and assign the administrator-equivalent
+	 * roles. Other users cannot do any of that to them. The list always includes `administrator`.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @return string[] Role slugs.
+	 */
+	public static function get_administrator_equivalent_roles(): array {
+		$default = array( 'administrator' );
+		if ( self::$filtering_administrator_equivalent_roles ) {
+			return $default;
+		}
+
+		self::$filtering_administrator_equivalent_roles = true;
+		try {
+			/**
+			 * Filters the roles that WooCommerce treats as administrators when it protects administrator accounts.
+			 *
+			 * By default, only administrators can edit, delete or promote administrators, or assign the administrator
+			 * role. Add a role here, such as a copy of the administrator role, to give its users the same rights and the
+			 * same protection: other users cannot edit or delete them, or assign the role. This only affects the user
+			 * management checks in `wc_modify_map_meta_cap()` and `wc_modify_editable_roles()`.
+			 *
+			 * The administrator role is always included. A callback that checks user capabilities while this filter
+			 * runs gets the default list.
+			 *
+			 * @since 11.5.0
+			 *
+			 * @param string[] $roles Role slugs. Default `array( 'administrator' )`.
+			 */
+			$roles = apply_filters( 'woocommerce_administrator_equivalent_roles', $default );
+		} finally {
+			self::$filtering_administrator_equivalent_roles = false;
+		}
+
+		if ( ! is_array( $roles ) ) {
+			return $default;
+		}
+
+		$roles = array_filter(
+			$roles,
+			fn( $role ) => is_string( $role ) && '' !== $role
+		);
+
+		return array_values( array_unique( array_merge( $default, $roles ) ) );
+	}
+
+	/**
+	 * Check whether a user has one of the administrator-equivalent roles.
+	 *
+	 * Built on `wc_user_has_role()`, so it accepts the same input and, with the default list, makes the same check.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @param int|WP_User $user User ID or object.
+	 *
+	 * @return bool
+	 */
+	public static function has_administrator_equivalent_role( $user ): bool {
+		foreach ( self::get_administrator_equivalent_roles() as $role ) {
+			if ( wc_user_has_role( $user, $role ) ) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/**
 	 * Indicates if the user qualifies as site administrator.
 	 *
 	 * In the context of multisite networks, this means that they must have the `manage_sites`

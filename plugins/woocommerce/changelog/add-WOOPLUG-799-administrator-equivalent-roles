@@ -1,0 +1,4 @@
+Significance: minor
+Type: add
+
+Add a filter that lets custom roles, such as a copy of the administrator role, manage administrator accounts.

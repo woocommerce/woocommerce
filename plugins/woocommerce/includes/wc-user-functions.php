@@ -690,6 +690,8 @@ add_filter( 'user_has_cap', 'wc_shop_manager_has_capability', 10, 4 );
 /**
  * Modify the list of editable roles to prevent non-admin adding admin users.
  *
+ * The administrator-equivalent roles (see `Users::get_administrator_equivalent_roles()`) are only assignable by users who have one of them.
+ *
  * @param  array $roles Roles.
  * @return array
  */
@@ -697,8 +699,10 @@ function wc_modify_editable_roles( $roles ) {
 	if ( is_multisite() && is_super_admin() ) {
 		return $roles;
 	}
-	if ( ! wc_current_user_has_role( 'administrator' ) ) {
-		unset( $roles['administrator'] );
+	if ( ! Users::has_administrator_equivalent_role( wp_get_current_user() ) ) {
+		foreach ( Users::get_administrator_equivalent_roles() as $administrator_role ) {
+			unset( $roles[ $administrator_role ] );
+		}
 
 		if ( wc_current_user_has_role( 'shop_manager' ) ) {
 			$shop_manager_editable_roles = apply_filters( 'woocommerce_shop_manager_editable_roles', array( 'customer' ) );
@@ -713,7 +717,8 @@ add_filter( 'editable_roles', 'wc_modify_editable_roles' );
 /**
  * Modify capabilities to prevent non-admin users editing admin users.
  *
- * $args[0] will be the user being edited in this case.
+ * $args[0] will be the user being edited in this case. Users with an administrator-equivalent role
+ * (see `Users::get_administrator_equivalent_roles()`) count as administrators on both sides of the check.
  *
  * @param  array  $caps    Array of caps.
  * @param  string $cap     Name of the cap we are checking.
@@ -732,8 +737,8 @@ function wc_modify_map_meta_cap( $caps, $cap, $user_id, $args ) {
 		case 'delete_user':
 			if ( ! isset( $args[0] ) || $args[0] === $user_id ) {
 				break;
-			} elseif ( ! wc_current_user_has_role( 'administrator' ) ) {
-				if ( wc_user_has_role( $args[0], 'administrator' ) ) {
+			} elseif ( ! Users::has_administrator_equivalent_role( wp_get_current_user() ) ) {
+				if ( Users::has_administrator_equivalent_role( $args[0] ) ) {
 					$caps[] = 'do_not_allow';
 				} elseif ( wc_current_user_has_role( 'shop_manager' ) ) {
 					// Shop managers can only edit customer info.
