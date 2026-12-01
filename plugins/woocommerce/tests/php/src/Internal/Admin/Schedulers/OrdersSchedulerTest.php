@@ -8,6 +8,7 @@ use Automattic\WooCommerce\Admin\API\Reports\Orders\Stats\DataStore as OrdersSta
 use Automattic\WooCommerce\Admin\API\Reports\Taxes\DataStore as TaxesDataStore;
 use Automattic\WooCommerce\Enums\OrderInternalStatus;
 use Automattic\WooCommerce\Enums\OrderStatus;
+use Automattic\WooCommerce\Internal\Admin\Analytics;
 use Automattic\WooCommerce\RestApi\UnitTests\LoggerSpyTrait;
 use Automattic\WooCommerce\Utilities\OrderUtil;
 use WC_Unit_Test_Case;
@@ -27,25 +28,6 @@ class OrdersSchedulerTest extends WC_Unit_Test_Case {
 		parent::setUp();
 
 		update_option( OrdersScheduler::SCHEDULED_IMPORT_OPTION, 'yes' );
-	}
-
-	/**
-	 * Tear down the test environment.
-	 */
-	public function tearDown(): void {
-		parent::tearDown();
-
-		// Clean up options.
-		delete_option( OrdersScheduler::LAST_PROCESSED_ORDER_DATE_OPTION );
-		delete_option( OrdersScheduler::LAST_PROCESSED_ORDER_ID_OPTION );
-		delete_option( OrdersScheduler::SCHEDULED_IMPORT_OPTION );
-		delete_option( OrdersScheduler::LEGACY_IMMEDIATE_IMPORT_OPTION );
-		delete_option( OrdersScheduler::FAILED_ORDER_IMPORTS_OPTION );
-
-		// Clean up any scheduled actions.
-		$this->clear_scheduled_batch_processor();
-
-		delete_option( OrdersScheduler::SCHEDULED_IMPORT_OPTION );
 	}
 
 	/**
@@ -684,6 +666,39 @@ class OrdersSchedulerTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox The recurring order import is unscheduled right away when Analytics is turned off.
+	 */
+	public function test_recurring_order_import_is_unscheduled_when_analytics_is_turned_off(): void {
+		$this->clear_scheduled_batch_processor();
+
+		update_option( Analytics::TOGGLE_OPTION_NAME, 'yes' );
+		OrdersScheduler::init();
+		OrdersScheduler::schedule_recurring_batch_processor();
+		$this->assertTrue( $this->is_batch_processor_scheduled(), 'The batch import should be scheduled while Analytics is on.' );
+
+		update_option( Analytics::TOGGLE_OPTION_NAME, 'no' );
+
+		$this->assertFalse( $this->is_batch_processor_scheduled(), 'Turning Analytics off should not wait for the daily check.' );
+	}
+
+	/**
+	 * @testdox The recurring order import is unscheduled right away when Analytics is turned off for the first time.
+	 */
+	public function test_recurring_order_import_is_unscheduled_when_analytics_is_first_saved_as_off(): void {
+		$this->clear_scheduled_batch_processor();
+
+		// A missing option means Analytics is on, and saving it adds the option instead of updating it.
+		delete_option( Analytics::TOGGLE_OPTION_NAME );
+		OrdersScheduler::init();
+		OrdersScheduler::schedule_recurring_batch_processor();
+		$this->assertTrue( $this->is_batch_processor_scheduled(), 'The batch import should be scheduled while Analytics is on.' );
+
+		update_option( Analytics::TOGGLE_OPTION_NAME, 'no' );
+
+		$this->assertFalse( $this->is_batch_processor_scheduled(), 'Turning Analytics off the first time should not wait for the daily check.' );
+	}
+
+	/**
 	 * @testdox Should identify order with _wcpay_mode test as a test order.
 	 */
 	public function test_is_test_order_with_wcpay_test_mode(): void {
@@ -763,8 +778,6 @@ class OrdersSchedulerTest extends WC_Unit_Test_Case {
 		add_filter( 'woocommerce_analytics_is_test_order', '__return_true' );
 
 		$this->assertTrue( OrdersScheduler::is_test_order( $order ) );
-
-		remove_filter( 'woocommerce_analytics_is_test_order', '__return_true' );
 	}
 
 	/**
@@ -782,8 +795,6 @@ class OrdersSchedulerTest extends WC_Unit_Test_Case {
 		add_filter( 'woocommerce_analytics_is_test_order', '__return_false' );
 
 		$this->assertFalse( OrdersScheduler::is_test_order( $order ) );
-
-		remove_filter( 'woocommerce_analytics_is_test_order', '__return_false' );
 	}
 
 	/**
@@ -834,8 +845,6 @@ class OrdersSchedulerTest extends WC_Unit_Test_Case {
 
 		$this->assertNotNull( $received_order );
 		$this->assertEquals( $order->get_id(), $received_order->get_id() );
-
-		remove_filter( 'woocommerce_analytics_is_test_order', $filter_callback );
 	}
 
 	/**
@@ -1115,32 +1124,28 @@ class OrdersSchedulerTest extends WC_Unit_Test_Case {
 			);
 		};
 
-		try {
-			$order = \WC_Helper_Order::create_order();
-			$order->set_status( 'completed' );
-			$order->save();
-			$order_id = $order->get_id();
-			OrdersScheduler::import( $order_id );
+		$order = \WC_Helper_Order::create_order();
+		$order->set_status( 'completed' );
+		$order->save();
+		$order_id = $order->get_id();
+		OrdersScheduler::import( $order_id );
 
-			// Trash. woocommerce_trash_order fires after the status is persisted, so the
-			// synchronous import records it correctly without any queue run.
-			$order->delete( false );
-			$this->assertSame( 'wc-trash', $read_status( $order_id ), 'Trashing should sync wc-trash synchronously.' );
+		// Trash. woocommerce_trash_order fires after the status is persisted, so the
+		// synchronous import records it correctly without any queue run.
+		$order->delete( false );
+		$this->assertSame( 'wc-trash', $read_status( $order_id ), 'Trashing should sync wc-trash synchronously.' );
 
-			// Restore. Note delete() cleared the in-memory ID, so reload first.
-			$order = wc_get_order( $order_id );
-			$order->get_data_store()->untrash_order( $order );
+		// Restore. Note delete() cleared the in-memory ID, so reload first.
+		$order = wc_get_order( $order_id );
+		$order->get_data_store()->untrash_order( $order );
 
-			// Deliberately no queue run: the import already ran inline, and it must have
-			// seen the restored status rather than the trashed one.
-			$this->assertSame(
-				'wc-completed',
-				$read_status( $order_id ),
-				'Untrashing should sync the restored status, not wc-trash, on the synchronous path.'
-			);
-		} finally {
-			remove_filter( 'woocommerce_analytics_disable_action_scheduling', '__return_true' );
-		}
+		// Deliberately no queue run: the import already ran inline, and it must have
+		// seen the restored status rather than the trashed one.
+		$this->assertSame(
+			'wc-completed',
+			$read_status( $order_id ),
+			'Untrashing should sync the restored status, not wc-trash, on the synchronous path.'
+		);
 	}
 
 	/**
@@ -1207,17 +1212,12 @@ class OrdersSchedulerTest extends WC_Unit_Test_Case {
 		};
 		add_action( 'woocommerce_order_scheduler_after_import_order', $callback );
 
-		try {
-			$order->delete( false );
-			$this->assertSame( 1, $imports, 'Trashing a CPT order should schedule exactly one import.' );
+		$order->delete( false );
+		$this->assertSame( 1, $imports, 'Trashing a CPT order should schedule exactly one import.' );
 
-			$imports = 0;
-			wp_untrash_post( $order_id );
-			$this->assertSame( 1, $imports, 'Restoring a CPT order should schedule exactly one import.' );
-		} finally {
-			remove_filter( 'woocommerce_analytics_disable_action_scheduling', '__return_true' );
-			remove_action( 'woocommerce_order_scheduler_after_import_order', $callback );
-		}
+		$imports = 0;
+		wp_untrash_post( $order_id );
+		$this->assertSame( 1, $imports, 'Restoring a CPT order should schedule exactly one import.' );
 	}
 
 	/**
@@ -1243,25 +1243,21 @@ class OrdersSchedulerTest extends WC_Unit_Test_Case {
 			);
 		};
 
-		try {
-			$order = \WC_Helper_Order::create_order();
-			$order->set_status( 'completed' );
-			$order->save();
-			$order_id = $order->get_id();
-			OrdersScheduler::import( $order_id );
+		$order = \WC_Helper_Order::create_order();
+		$order->set_status( 'completed' );
+		$order->save();
+		$order_id = $order->get_id();
+		OrdersScheduler::import( $order_id );
 
-			$order->delete( false );
-			$this->assertSame( 'wc-trash', $read_status( $order_id ), 'Trashing should sync wc-trash synchronously under CPT.' );
+		$order->delete( false );
+		$this->assertSame( 'wc-trash', $read_status( $order_id ), 'Trashing should sync wc-trash synchronously under CPT.' );
 
-			wp_untrash_post( $order_id );
-			$this->assertSame(
-				'wc-completed',
-				$read_status( $order_id ),
-				'Restoring should sync the restored status under CPT on the synchronous path.'
-			);
-		} finally {
-			remove_filter( 'woocommerce_analytics_disable_action_scheduling', '__return_true' );
-		}
+		wp_untrash_post( $order_id );
+		$this->assertSame(
+			'wc-completed',
+			$read_status( $order_id ),
+			'Restoring should sync the restored status under CPT on the synchronous path.'
+		);
 	}
 
 	/**

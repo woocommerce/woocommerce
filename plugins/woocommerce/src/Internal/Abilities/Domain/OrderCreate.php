@@ -8,7 +8,6 @@ declare( strict_types=1 );
 namespace Automattic\WooCommerce\Internal\Abilities\Domain;
 
 use Automattic\WooCommerce\Abilities\ActionableAbility;
-use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
 use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\DomainAbilityHelpers;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\OrderAbilityTrait;
@@ -39,8 +38,7 @@ class OrderCreate extends ActionableAbility {
 	public const CREATED_VIA = 'ability';
 
 	/**
-	 * Status that the input sent, or the default status. With the feature off, save() applies it once the order
-	 * has an ID.
+	 * Status that the input sent, or the default status. save() applies it once the order has an ID.
 	 *
 	 * @var string
 	 */
@@ -57,7 +55,7 @@ class OrderCreate extends ActionableAbility {
 		return array(
 			'label'               => __( 'Create order', 'woocommerce' ),
 			'description'         => __(
-				'Create an order, as the order screen does, for example for a phone order. Without customer_id, the order is a guest order. Without status, the order gets the default status of the store, which is pending payment unless an extension changes it. A processing, on-hold or completed status reduces the stock of the products and sends the order emails to the store and the customer, so confirm the status before you send it.',
+				'Create an order, as the order screen does, for example for a phone order. Without customer_id, the order is a guest order. payment_method records how the order was paid, for example by bank transfer, and charges nothing. Without status, the order gets the default status of the store, which is pending payment unless an extension changes it. A processing, on-hold or completed status reduces the stock of the products and sends the order emails to the store and the customer, so confirm the status before you send it.',
 				'woocommerce'
 			),
 			'category'            => 'woocommerce',
@@ -100,6 +98,15 @@ class OrderCreate extends ActionableAbility {
 	}
 
 	/**
+	 * The ability writes no extension fields and runs no validators for now, with the feature on or off.
+	 *
+	 * @return bool
+	 */
+	protected function is_extensible(): bool {
+		return false;
+	}
+
+	/**
 	 * Build an order in memory with the store defaults that wc_create_order() sets.
 	 *
 	 * @param array $input Ability input.
@@ -115,12 +122,11 @@ class OrderCreate extends ActionableAbility {
 	}
 
 	/**
-	 * Set the customer, addresses and lines in memory, then the status. Every refusal comes back in one error.
+	 * Set the customer, addresses, payment method and lines in memory. save() sets the status. Every refusal comes back in one error.
 	 *
 	 * @param \WC_Order $subject New order.
 	 * @param array     $input   Ability input.
 	 * @return null|\WP_Error
-	 * @throws \WC_Data_Exception When the order class has not adopted a stage method.
 	 */
 	public function change( $subject, array $input ) {
 		$this->reset_line_changes();
@@ -145,7 +151,7 @@ class OrderCreate extends ActionableAbility {
 		}
 
 		foreach ( array( 'billing', 'shipping' ) as $address_type ) {
-			$error = isset( $input[ $address_type ] ) ? self::set_address( $subject, $address_type, $input[ $address_type ] ) : null;
+			$error = isset( $input[ $address_type ] ) ? self::set_address( $subject, 'order', $address_type, $input[ $address_type ] ) : null;
 			if ( is_wp_error( $error ) ) {
 				$refused->merge_from( $error );
 			}
@@ -153,6 +159,11 @@ class OrderCreate extends ActionableAbility {
 
 		if ( isset( $input['customer_note'] ) ) {
 			$subject->set_customer_note( sanitize_textarea_field( $input['customer_note'] ) );
+		}
+
+		$error = isset( $input['payment_method'] ) ? self::set_payment_method( $subject, $input['payment_method'] ) : null;
+		if ( is_wp_error( $error ) ) {
+			$refused->merge_from( $error );
 		}
 
 		foreach ( $input['shipping_lines'] ?? array() as $line ) {
@@ -177,40 +188,25 @@ class OrderCreate extends ActionableAbility {
 			$this->stage_line_totals( $subject, ! empty( $input['line_items'] ) );
 		}
 
-		// Not a manual change, as in REST and wc_create_order(): a new order has no ID for woocommerce_order_edit_status.
-		if ( ExtensibleAbilities::is_enabled() && $subject->get_status() !== $this->status ) {
-			$subject->stage_status( $this->status );
-		}
-
 		return null;
 	}
 
 	/**
-	 * Save the order. With the feature off, the order saves as pending with its lines, is recalculated with the
-	 * methods that save, and then moves to its status with WC_Order::update_status(), which needs an order ID.
+	 * Save the order. The order saves as pending with its lines, is recalculated with the methods that save,
+	 * and then moves to its status with WC_Order::update_status(), which needs an order ID.
 	 *
 	 * @param \WC_Order $subject New order.
 	 * @return null|\WP_Error
 	 */
 	public function save( $subject ) {
-		if ( ExtensibleAbilities::is_enabled() ) {
-			return parent::save( $subject );
-		}
-
-		$added = $this->add_queued_products( $subject );
+		$this->attach_queued_products( $subject );
 		$saved = parent::save( $subject );
 		if ( is_wp_error( $saved ) ) {
-			foreach ( $added as $item ) {
-				$item->delete();
-			}
 			return $saved;
 		}
 
 		$recalculated = $this->recalculate_saved_order( $subject );
 		if ( is_wp_error( $recalculated ) ) {
-			foreach ( $added as $item ) {
-				$item->delete();
-			}
 			return $recalculated;
 		}
 
@@ -224,6 +220,38 @@ class OrderCreate extends ActionableAbility {
 			__( 'The order was not created, because its status could not be set.', 'woocommerce' ),
 			array( 'status' => 500 )
 		);
+	}
+
+	/**
+	 * Attach the product lines that add_product_line() left for the save, with the values that
+	 * WC_Order::add_product() gives a line. The order save writes them, so each line is stored with the order ID.
+	 * set_props() keeps the default of a value that the line refuses, such as a tax class that does not exist.
+	 *
+	 * @param \WC_Order $order New order.
+	 */
+	private function attach_queued_products( \WC_Order $order ): void {
+		foreach ( $this->products_to_add as list( $product, $quantity ) ) {
+			$total = wc_get_price_excluding_tax(
+				$product,
+				array(
+					'qty'   => $quantity,
+					'order' => $order,
+				)
+			);
+
+			$item = new \WC_Order_Item_Product();
+			$item->set_props(
+				array(
+					'product'  => $product,
+					'quantity' => $quantity,
+					'subtotal' => $total,
+					'total'    => $total,
+					'order'    => $order,
+				)
+			);
+			$item->set_backorder_meta();
+			$order->add_item( $item );
+		}
 	}
 
 	/**
@@ -260,9 +288,10 @@ class OrderCreate extends ActionableAbility {
 					'description' => __( 'Order status slug without the wc- prefix. Defaults to the default status of the store.', 'woocommerce' ),
 					'enum'        => self::get_allowed_order_status_slugs(),
 				),
-				'billing'        => self::get_address_input_schema( array_merge( self::shipping_address_fields(), array( 'email' ) ) ),
-				'shipping'       => self::get_address_input_schema( self::shipping_address_fields() ),
+				'billing'        => self::get_address_input_schema( array_merge( self::get_address_fields(), array( 'email' ) ) ),
+				'shipping'       => self::get_address_input_schema( self::get_address_fields() ),
 				'customer_note'  => array( 'type' => 'string' ),
+				'payment_method' => self::get_payment_method_input_schema(),
 				'line_items'     => array(
 					'type'        => 'array',
 					'description' => __( 'Product lines. A variation uses its own ID as product_id. The price is the current price of the product.', 'woocommerce' ),

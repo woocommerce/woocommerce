@@ -41,12 +41,13 @@ class WC_Product_Simple extends WC_Product {
 	 * @return string
 	 */
 	public function add_to_cart_url() {
-		$url = $this->is_purchasable() && $this->is_in_stock() ? add_query_arg(
-			array(
-				'add-to-cart' => $this->get_id(),
-			),
-			$this->get_permalink()
-		) : $this->get_permalink();
+		$quantity   = $this->is_sold_individually() ? 1 : $this->get_min_purchase_quantity();
+		$query_args = array(
+			'add-to-cart' => $this->get_id(),
+			'quantity'    => $quantity > 1 ? $quantity : false,
+		);
+
+		$url = $this->is_purchasable() && $this->is_in_stock() ? add_query_arg( $query_args, $this->get_permalink() ) : $this->get_permalink();
 		return apply_filters( 'woocommerce_product_add_to_cart_url', $url, $this );
 	}
 
@@ -70,8 +71,16 @@ class WC_Product_Simple extends WC_Product {
 	public function add_to_cart_description() {
 		/* translators: %s: Product title */
 		$text = $this->is_purchasable() && $this->is_in_stock() ? __( 'Add to cart: &ldquo;%s&rdquo;', 'woocommerce' ) : __( 'Read more about &ldquo;%s&rdquo;', 'woocommerce' );
+		$text = sprintf( $text, $this->get_name() );
 
-		return apply_filters( 'woocommerce_product_add_to_cart_description', sprintf( $text, $this->get_name() ), $this );
+		/**
+		 * Filters the add to cart button description used in accessible labels.
+		 *
+		 * @param string            $text The button description.
+		 * @param WC_Product_Simple $product The product object.
+		 * @since 3.3.0
+		 */
+		return apply_filters( 'woocommerce_product_add_to_cart_description', $text, $this );
 	}
 
 	/**

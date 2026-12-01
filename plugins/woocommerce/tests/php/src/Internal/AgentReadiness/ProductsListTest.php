@@ -3,10 +3,10 @@ declare( strict_types = 1 );
 
 namespace Automattic\WooCommerce\Tests\Internal\AgentReadiness;
 
-use Automattic\WooCommerce\Internal\AgentReadiness\AgenticCommerceSettings;
 use Automattic\WooCommerce\Internal\AgentReadiness\AgentReadiness;
 use Automattic\WooCommerce\Internal\AgentReadiness\ProductFailures;
 use Automattic\WooCommerce\Internal\AgentReadiness\ProductsList;
+use Automattic\WooCommerce\Internal\AgentReadiness\ProductScan;
 use WC_Helper_Product;
 use WC_Unit_Test_Case;
 
@@ -35,7 +35,6 @@ class ProductsListTest extends WC_Unit_Test_Case {
 	public function setUp(): void {
 		parent::setUp();
 		StoreOutputChecksTest::block_requests();
-		update_option( 'woocommerce_feature_' . AgenticCommerceSettings::FEATURE_ID . '_enabled', 'yes' );
 		$this->readiness = wc_get_container()->get( AgentReadiness::class );
 		$this->sut       = wc_get_container()->get( ProductsList::class );
 	}
@@ -46,7 +45,6 @@ class ProductsListTest extends WC_Unit_Test_Case {
 	public function tearDown(): void {
 		remove_all_filters( 'pre_http_request' );
 		delete_option( AgentReadiness::REPORT_OPTION );
-		delete_option( 'woocommerce_feature_' . AgenticCommerceSettings::FEATURE_ID . '_enabled' );
 		unset( $_GET[ ProductsList::FILTER_PARAM ] );
 		parent::tearDown();
 	}
@@ -326,6 +324,32 @@ class ProductsListTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox The Products list says when it shows only the products from an AI shopping health link, and links to all products.
+	 */
+	public function test_filter_notice(): void {
+		$notice                    = function (): string {
+			ob_start();
+			$this->sut->filter_notice();
+			return (string) ob_get_clean();
+		};
+		$GLOBALS['current_screen'] = \WP_Screen::get( 'edit-product' ); // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+		try {
+			$this->assertSame( '', $notice(), 'No notice on the usual list' );
+
+			$_GET[ ProductsList::FILTER_PARAM ] = 'missing_images';
+			$html                               = $notice();
+			$this->assertStringContainsString( 'Showing only products from AI shopping health.', $html );
+			$this->assertStringContainsString( 'Show all products</a>', $html );
+			$this->assertStringContainsString( 'href="' . esc_url( admin_url( 'edit.php?post_type=product' ) ) . '"', $html, 'The link drops the filter' );
+
+			$GLOBALS['current_screen'] = \WP_Screen::get( 'edit-post' ); // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+			$this->assertSame( '', $notice(), 'Only on the Products list' );
+		} finally {
+			unset( $GLOBALS['current_screen'], $_GET[ ProductsList::FILTER_PARAM ] );
+		}
+	}
+
+	/**
 	 * @testdox The filter limits the main Products list query, and only there.
 	 */
 	public function test_filter_query(): void {
@@ -354,15 +378,59 @@ class ProductsListTest extends WC_Unit_Test_Case {
 			$other->set( 'post_type', 'product' );
 			$this->sut->apply_filter( $other );
 			$this->assertSame( '', $other->get( 'meta_query' ) );
-
-			update_option( 'woocommerce_feature_' . AgenticCommerceSettings::FEATURE_ID . '_enabled', 'no' );
-			$off = new \WP_Query();
-			$off->set( 'post_type', 'product' );
-			$wp_the_query = $off; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
-			$this->sut->apply_filter( $off );
-			$this->assertSame( '', $off->get( 'meta_query' ), 'The filter stays off with the feature flag' );
 		} finally {
 			// A failed assertion must not leave the next test on an admin products screen.
+			list( $pagenow, $wp_the_query ) = $previous; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+			unset( $GLOBALS['current_screen'], $_GET[ ProductsList::FILTER_PARAM ] );
+		}
+	}
+
+	/**
+	 * @testdox The Available and Hidden filters list the products their counts count: only Hidden is hidden.
+	 */
+	public function test_visibility_filters(): void {
+		global $pagenow, $wp_the_query;
+		$previous = array( $pagenow, $wp_the_query );
+		$ids      = array();
+		foreach ( array( 'visible', 'catalog', 'search', 'hidden' ) as $visibility ) {
+			$product = WC_Helper_Product::create_simple_product();
+			$product->set_catalog_visibility( $visibility );
+			$product->save();
+			$ids[ $visibility ] = $product->get_id();
+		}
+		// phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Only is_admin() reads it here.
+		$GLOBALS['current_screen'] = new class() {
+			/**
+			 * Whether this is an admin screen.
+			 */
+			public function in_admin(): bool {
+				return true;
+			}
+		};
+		$pagenow                   = 'edit.php'; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+		$listed                    = function ( string $filter ) use ( &$wp_the_query ): array {
+			$_GET[ ProductsList::FILTER_PARAM ] = $filter;
+			$query                              = new \WP_Query();
+			$query->set( 'post_type', 'product' );
+			$query->set( 'post_status', 'publish' );
+			$query->set( 'fields', 'ids' );
+			$query->set( 'posts_per_page', -1 );
+			$wp_the_query = $query; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+			$this->sut->apply_filter( $query );
+			$found = array_map( 'intval', $query->get_posts() );
+			sort( $found );
+			return $found;
+		};
+
+		// wp-admin never runs the storefront query hooks, but an earlier test can leave one on; the test case restores hooks afterwards.
+		remove_all_actions( 'pre_get_posts' );
+
+		try {
+			$available = array( $ids['visible'], $ids['catalog'], $ids['search'] );
+			sort( $available );
+			$this->assertSame( $available, $listed( ProductScan::COUNT_AVAILABLE ) );
+			$this->assertSame( array( $ids['hidden'] ), $listed( ProductScan::COUNT_HIDDEN ) );
+		} finally {
 			list( $pagenow, $wp_the_query ) = $previous; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
 			unset( $GLOBALS['current_screen'], $_GET[ ProductsList::FILTER_PARAM ] );
 		}

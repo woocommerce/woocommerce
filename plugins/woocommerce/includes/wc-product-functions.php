@@ -689,7 +689,7 @@ function wc_apply_sale_state_for_product( WC_Product $product, string $mode ): v
 	// not in the tracked props list in handle_updated_props().
 	$data_store = WC_Data_Store::load( 'product' );
 	if ( $data_store->has_callable( 'refresh_product_lookup_table' ) ) {
-		$data_store->refresh_product_lookup_table( $product_id ); // @phpstan-ignore method.notFound (Guarded by has_callable() and called via __call() on the underlying product data store instance.)
+		$data_store->refresh_product_lookup_table( $product_id );
 	}
 
 	wc_delete_product_transients( $product_id );
@@ -1401,14 +1401,22 @@ function wc_get_product_tax_class_options() {
  * @return array
  */
 function wc_get_product_stock_status_options() {
-	return apply_filters(
-		'woocommerce_product_stock_status_options',
-		array(
-			ProductStockStatus::IN_STOCK     => __( 'In stock', 'woocommerce' ),
-			ProductStockStatus::OUT_OF_STOCK => __( 'Out of stock', 'woocommerce' ),
-			ProductStockStatus::ON_BACKORDER => __( 'On backorder', 'woocommerce' ),
-		)
+	$defaults = array(
+		ProductStockStatus::IN_STOCK     => __( 'In stock', 'woocommerce' ),
+		ProductStockStatus::OUT_OF_STOCK => __( 'Out of stock', 'woocommerce' ),
+		ProductStockStatus::ON_BACKORDER => __( 'On backorder', 'woocommerce' ),
 	);
+
+	/**
+	 * Filters the available product stock statuses.
+	 *
+	 * @since 3.6.0
+	 *
+	 * @param array $defaults Stock status labels keyed by status.
+	 */
+	$options = apply_filters( 'woocommerce_product_stock_status_options', $defaults );
+
+	return is_array( $options ) ? $options : $defaults;
 }
 
 /**
