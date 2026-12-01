@@ -7,13 +7,13 @@
  * Author: WooCommerce
  *
  * WP-CLI 3.0 changed two things that break the E2E environment setup. This undoes both, for WP-CLI
- * requests only. On WP-CLI 2.x neither change applies, so this has no effect there, and browser
- * requests are never affected.
+ * requests only. Browser requests are never affected.
  *
  * 1. Memory limit. WP-CLI 2.x set PHP's `memory_limit` to -1 (unlimited); 3.0 doesn't. The
  *    `wordpress:cli` image has no php.ini, so commands get PHP's default 128M and run out of memory
  *    with WooCommerce and the E2E plugins loaded (`wp rewrite structure`, `wp user create`,
  *    `wp option update` and others in tests/e2e/bin/test-env-setup.sh). This sets it back to -1.
+ *    On 2.x it only raises the limit earlier in bootstrap, since 2.x reaches -1 before the command runs.
  *
  * 2. Setup wizard redirect. Since 3.0, `wp plugin` and `wp theme` commands run as a wp-admin
  *    request, so `admin_init` fires. Right after WooCommerce is activated on a fresh install, its
