@@ -1,4 +1,4 @@
 Significance: patch
 Type: fix
 
-Prevent refunds from exceeding the order total due to tax rounding when subtotal rounding is disabled.
+Keep full and partial refunds within the remaining line amounts when tax is rounded per line.
