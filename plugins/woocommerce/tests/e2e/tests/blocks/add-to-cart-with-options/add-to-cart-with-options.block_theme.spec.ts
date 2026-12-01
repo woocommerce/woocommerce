@@ -257,9 +257,6 @@ test.describe( 'Add to Cart + Options Block', () => {
 		const addToCartBlock = page.locator(
 			'.wp-block-add-to-cart-with-options'
 		);
-		const logoNoOption = addToCartBlock
-			.getByRole( 'radiogroup', { name: 'Logo' } )
-			.getByRole( 'radio', { name: 'No', exact: true } );
 		const colorBlueOption = addToCartBlock
 			.getByRole( 'radiogroup', { name: 'Color' } )
 			.getByRole( 'radio', { name: 'Blue', exact: true } );
@@ -269,6 +266,15 @@ test.describe( 'Add to Cart + Options Block', () => {
 		const colorRedOption = addToCartBlock
 			.getByRole( 'radiogroup', { name: 'Color' } )
 			.getByRole( 'radio', { name: 'Red', exact: true } );
+		// Out-of-stock options add the stock status to their accessible name.
+		// "Hoodie - Blue, No" is out of stock, so once one of Blue and No is
+		// selected, the other is named "…, out of stock".
+		const logoNoOutOfStockOption = addToCartBlock
+			.getByRole( 'radiogroup', { name: 'Logo' } )
+			.getByRole( 'radio', { name: 'No, out of stock', exact: true } );
+		const colorBlueOutOfStockOption = addToCartBlock
+			.getByRole( 'radiogroup', { name: 'Color' } )
+			.getByRole( 'radio', { name: 'Blue, out of stock', exact: true } );
 		// We use the Add to Cart + Options class to make sure we don't select
 		// the Add to Cart button from the Related Products block.
 		const addToCartButton = page
@@ -320,8 +326,9 @@ test.describe( 'Add to Cart + Options Block', () => {
 			expect( visibleImage ).toBe( '34' );
 
 			await colorBlueOption.click();
-			await logoNoOption.click();
+			await logoNoOutOfStockOption.click();
 
+			await expect( colorBlueOutOfStockOption ).toBeChecked();
 			await expect( productPrice ).toHaveText( '$45.00' );
 			await expect( page.getByText( 'Out of stock' ) ).toBeVisible();
 			await expect( addToCartButton ).toBeHidden();
@@ -344,7 +351,7 @@ test.describe( 'Add to Cart + Options Block', () => {
 		} );
 
 		await test.step( 'resets blocks rendering variation data when attributes are deselected', async () => {
-			await colorBlueOption.click();
+			await colorBlueOutOfStockOption.click();
 
 			await expect( productPrice ).toHaveText( /\$42.00 – \$45.00.*/ );
 			await expect( page.getByText( '100 in stock' ) ).toBeVisible();
