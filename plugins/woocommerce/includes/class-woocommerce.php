@@ -449,40 +449,12 @@ final class WooCommerce {
 		$container->get( Automattic\WooCommerce\Internal\ProductFilters\CacheController::class )->register();
 
 		$might_need_rest_routes_for_rest_initialization = $is_rest_request || $is_admin; // See explanation about rest_api_init + admin_init coupling above.
-		if ( $might_need_rest_routes_for_rest_initialization ) {
-			// MCP adapter routes.
-			$container->get( Automattic\WooCommerce\Internal\MCP\MCPAdapterProvider::class );
-			// Public REST-routes.
-			$container->get( Automattic\WooCommerce\Internal\ReceiptRendering\ReceiptRenderingRestController::class )->register();
-			$container->get( Automattic\WooCommerce\Internal\Orders\OrderActionsRestController::class )->register();
-			$container->get( Automattic\WooCommerce\Internal\Orders\OrderStatusRestController::class )->register();
-			// Admin routes (settings).
-			$container->get( Automattic\WooCommerce\Internal\Admin\Settings\PaymentsRestController::class )->register();
-			$container->get( Automattic\WooCommerce\Internal\Admin\Settings\PaymentsProviders\WooPayments\WooPaymentsRestController::class )->register();
-			$container->get( Automattic\WooCommerce\Internal\Admin\EmailPreview\EmailPreviewRestController::class )->register();
-			$container->get( Automattic\WooCommerce\Internal\Admin\Emails\EmailListingRestController::class )->register();
-			$container->get( Automattic\WooCommerce\Internal\AgentReadiness\ReadinessRestController::class )->register();
+		if ( $might_need_rest_routes_for_rest_initialization || true ) {
+			$this->init_hooks_rest();
 		}
 
-		if ( $is_admin ) {
-			$container->get( Automattic\WooCommerce\Internal\ProductImage\MatchImageBySKU::class ); // hooks woocommerce_get_settings_products (admin settings page filter).
-			$container->get( Automattic\WooCommerce\Internal\Admin\Marketplace::class ); // hooks admin_menu + admin_enqueue_scripts via init→on_init.
-			$container->get( Automattic\WooCommerce\Internal\Settings\OptionSanitizer::class ); // 6 woocommerce_admin_settings_sanitize_option_* filters, only fire during admin settings save.
-			$container->get( Automattic\WooCommerce\Internal\Admin\EmailImprovements\EmailImprovements::class ); // hooks admin_init.
-			$container->get( Automattic\WooCommerce\Internal\Admin\MenuIcons::class ); // hooks admin_menu.
-			$container->get( Automattic\WooCommerce\Internal\Admin\Screens\Settings\ChequeSettings::class ); // admin settings page.
-			$container->get( Automattic\WooCommerce\Internal\Admin\Screens\Settings\SettingsScreen::class ); // admin settings screen.
-
-			$container->get( Automattic\WooCommerce\Internal\Admin\Settings\PaymentsController::class )->register(); // hooks admin_menu, admin_body_class, woocommerce_admin_shared_settings.
-			$container->get( Automattic\WooCommerce\Internal\Admin\Settings\PaymentsProviders\WooPayments\WooPaymentsController::class )->register(); // hooks admin_init.
-
-			$container->get( Automattic\WooCommerce\Internal\ProductAttributes\VisualAttributeTermAdmin::class )->register(); // TODO: calls wc_get_attribute_taxonomies() (DB query) eagerly on every admin load; defer to admin_init.
-			$container->get( Automattic\WooCommerce\Internal\CostOfGoodsSold\CostOfGoodsSoldController::class )->register(); // hooks woocommerce_debug_tools (Status > Tools page).
-			$container->get( Automattic\WooCommerce\Internal\Admin\OrderTaxLookupMigrator::class )->register(); // hooks woocommerce_debug_tools (Status > Tools page).
-			$container->get( Automattic\WooCommerce\Internal\AgentReadiness\ReadinessCheckPage::class )->register(); // hooks admin_menu.
-			$container->get( Automattic\WooCommerce\Internal\AgentReadiness\AgenticCommerceSettings::class )->register(); // hooks admin settings + admin_body_class.
-			$container->get( Automattic\WooCommerce\Internal\Webhooks\WebhookTopicNotices::class )->register(); // hooks admin_init.
-			$container->get( Automattic\WooCommerce\Internal\Webhooks\WebhookScheduledActionArgs::class )->register(); // hooks action_scheduler_list_table_column_args (AS admin UI).
+		if ( $is_admin || true ) {
+			$this->init_hooks_admin();
 		}
 
 		$might_need_handling_action_scheduler_task = $is_admin || $is_cli || wp_doing_cron();
@@ -497,6 +469,43 @@ final class WooCommerce {
 		// Integration point between legacy reports and orders APIs (the reports caches invalidation focused).
 		\WC_Admin_Reports::register_orders_hook_handlers();
 	}
+
+	private function init_hooks_rest() {
+		$container = wc_get_container();
+
+		// Public REST-routes.
+		$container->get( Automattic\WooCommerce\Internal\ReceiptRendering\ReceiptRenderingRestController::class )->register();
+		$container->get( Automattic\WooCommerce\Internal\Orders\OrderActionsRestController::class )->register();
+		$container->get( Automattic\WooCommerce\Internal\Orders\OrderStatusRestController::class )->register();
+		// Admin routes (settings).
+		$container->get( Automattic\WooCommerce\Internal\Admin\Settings\PaymentsRestController::class )->register();
+		$container->get( Automattic\WooCommerce\Internal\Admin\Settings\PaymentsProviders\WooPayments\WooPaymentsRestController::class )->register();
+		$container->get( Automattic\WooCommerce\Internal\Admin\EmailPreview\EmailPreviewRestController::class )->register();
+		$container->get( Automattic\WooCommerce\Internal\Admin\Emails\EmailListingRestController::class )->register();
+		$container->get( Automattic\WooCommerce\Internal\AgentReadiness\ReadinessRestController::class )->register();
+	}
+
+	private function init_hooks_admin() {
+		$container = wc_get_container();
+
+		$container->get( Automattic\WooCommerce\Internal\ProductImage\MatchImageBySKU::class ); // hooks woocommerce_get_settings_products (admin settings page filter).
+		$container->get( Automattic\WooCommerce\Internal\Admin\Marketplace::class ); // hooks admin_menu + admin_enqueue_scripts via init→on_init.
+		$container->get( Automattic\WooCommerce\Internal\Settings\OptionSanitizer::class ); // 6 woocommerce_admin_settings_sanitize_option_* filters, only fire during admin settings save.
+		$container->get( Automattic\WooCommerce\Internal\Admin\EmailImprovements\EmailImprovements::class ); // hooks admin_init.
+		$container->get( Automattic\WooCommerce\Internal\Admin\MenuIcons::class ); // hooks admin_menu.
+		$container->get( Automattic\WooCommerce\Internal\Admin\Screens\Settings\ChequeSettings::class ); // admin settings page.
+		$container->get( Automattic\WooCommerce\Internal\Admin\Screens\Settings\SettingsScreen::class ); // admin settings screen.
+
+		$container->get( Automattic\WooCommerce\Internal\Admin\Settings\PaymentsController::class )->register(); // hooks admin_menu, admin_body_class, woocommerce_admin_shared_settings.
+		$container->get( Automattic\WooCommerce\Internal\Admin\Settings\PaymentsProviders\WooPayments\WooPaymentsController::class )->register(); // hooks admin_init.
+
+		$container->get( Automattic\WooCommerce\Internal\ProductAttributes\VisualAttributeTermAdmin::class )->register(); // TODO: calls wc_get_attribute_taxonomies() (DB query) eagerly on every admin load; defer to admin_init.
+		$container->get( Automattic\WooCommerce\Internal\CostOfGoodsSold\CostOfGoodsSoldController::class )->register(); // hooks woocommerce_debug_tools (Status > Tools page).
+		$container->get( Automattic\WooCommerce\Internal\Admin\OrderTaxLookupMigrator::class )->register(); // hooks woocommerce_debug_tools (Status > Tools page).
+		$container->get( Automattic\WooCommerce\Internal\AgentReadiness\ReadinessCheckPage::class )->register(); // hooks admin_menu.
+		$container->get( Automattic\WooCommerce\Internal\AgentReadiness\AgenticCommerceSettings::class )->register(); // hooks admin settings + admin_body_class.
+		$container->get( Automattic\WooCommerce\Internal\Webhooks\WebhookTopicNotices::class )->register(); // hooks admin_init.
+		$container->get( Automattic\WooCommerce\Internal\Webhooks\WebhookScheduledActionArgs::class )->register(); // hooks action_scheduler_list_table_column_args (AS admin UI).	}
 
 	/**
 	 * Add woocommerce_inbox_variant for the Remote Inbox Notification.
