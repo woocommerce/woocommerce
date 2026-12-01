@@ -1128,8 +1128,8 @@ class WC_Install {
 	 * @return array
 	 */
 	public static function cron_schedules( $schedules ) {
-		// Translating before `init` would load the text domain too early (WP 6.7+ notice), so fall back to English labels.
-		$translate = did_action( 'init' ) > 0;
+		// Translating before `after_setup_theme` would load the text domain too early (WP 6.7+ notice), so fall back to English labels unless that hook has run (or is running) or the text domain is already loaded.
+		$translate = did_action( 'after_setup_theme' ) || doing_action( 'after_setup_theme' ) || is_textdomain_loaded( 'woocommerce' );
 
 		$schedules['monthly']     = array(
 			'interval' => MONTH_IN_SECONDS,

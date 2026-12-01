@@ -406,27 +406,54 @@ class WC_Install_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Cron schedule labels are not translated before init, but the schedules stay registered.
+	 * @testdox Cron schedule labels are not translated before after_setup_theme and init, but are translated afterwards.
 	 */
 	public function test_cron_schedules_are_not_translated_before_init(): void {
-		global $wp_actions;
+		global $wp_actions, $l10n;
 
 		$translate = fn( $translation ) => 'translated:' . $translation;
 		add_filter( 'gettext', $translate );
 
-		$original_init_count = $wp_actions['init'] ?? null;
-		unset( $wp_actions['init'] );
+		$original_init_count  = $wp_actions['init'] ?? null;
+		$original_setup_count = $wp_actions['after_setup_theme'] ?? null;
+		$original_l10n        = $l10n['woocommerce'] ?? null;
+		unset( $wp_actions['init'], $wp_actions['after_setup_theme'], $l10n['woocommerce'] );
 
 		try {
 			$early = WC_Install::cron_schedules( array() );
+
+			// After `after_setup_theme` but before `init`, translations are safe to load.
+			$wp_actions['after_setup_theme'] = 1; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Simulate the hook having fired.
+
+			$setup = WC_Install::cron_schedules( array() );
+			unset( $wp_actions['after_setup_theme'] );
+
+			// Before both hooks, but with the text domain already loaded, translations are also safe.
+			$l10n['woocommerce'] = new Translations(); // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Simulate a loaded text domain.
+
+			$loaded = WC_Install::cron_schedules( array() );
 		} finally {
 			if ( null !== $original_init_count ) {
 				$wp_actions['init'] = $original_init_count; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Restore the init action count after simulating a pre-init call.
+			}
+			if ( null !== $original_setup_count ) {
+				$wp_actions['after_setup_theme'] = $original_setup_count; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Restore the action count.
+			}
+			if ( null !== $original_l10n ) {
+				$l10n['woocommerce'] = $original_l10n; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Restore the loaded text domain.
+			} else {
+				unset( $l10n['woocommerce'] );
 			}
 		}
 
 		$late = WC_Install::cron_schedules( array() );
 		remove_filter( 'gettext', $translate );
+
+		$this->assertSame( 'translated:Monthly', $setup['monthly']['display'] );
+		$this->assertSame( 'translated:Every 15 Days', $setup['fifteendays']['display'] );
+
+		$this->assertSame( 'translated:Monthly', $loaded['monthly']['display'] );
+		$this->assertSame( 'translated:Every 15 Days', $loaded['fifteendays']['display'] );
 
 		$this->assertSame( 'Monthly', $early['monthly']['display'] );
 		$this->assertSame( 'Every 15 Days', $early['fifteendays']['display'] );
