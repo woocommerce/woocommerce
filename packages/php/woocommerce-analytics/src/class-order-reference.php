@@ -24,7 +24,7 @@ class Order_Reference {
 	const META_KEY = '_wc_analytics_order_ref';
 
 	/**
-	 * Woo Ads overwrites `order_id` with its own reference, so on its stores the events carry this one.
+	 * Woo Ads overwrites `order_id` with its own reference, so on its stores a lookup has to check this key too.
 	 */
 	const WOO_ADS_META_KEY = '_woo_ads_order_ref';
 
@@ -88,78 +88,6 @@ class Order_Reference {
 	 */
 	public static function get( WC_Order $order ) {
 		return self::parse( $order->get_meta( self::META_KEY, true ) );
-	}
-
-	/**
-	 * The order a reference names, if any.
-	 *
-	 * @param int|string $reference The reference.
-	 * @return WC_Order|null
-	 */
-	public static function find( $reference ) {
-		$orders = self::find_many( array( $reference ) );
-
-		return empty( $orders ) ? null : reset( $orders );
-	}
-
-	/**
-	 * The orders a list of references names, keyed by reference. Unknown references are left out.
-	 *
-	 * Also matches Woo Ads' reference, the value its stores send in place of the package's.
-	 *
-	 * @param array $references References.
-	 * @return array<int, WC_Order>
-	 */
-	public static function find_many( array $references ) {
-		$references = array_values( array_unique( array_filter( array_map( array( __CLASS__, 'parse' ), $references ) ) ) );
-		if ( empty( $references ) || ! function_exists( 'wc_get_orders' ) ) {
-			return array();
-		}
-
-		$meta_query = array(
-			'key'         => array( self::META_KEY, self::WOO_ADS_META_KEY ),
-			'compare_key' => 'IN',
-			'value'       => array_map( 'strval', $references ),
-			'compare'     => 'IN',
-		);
-		$args       = array(
-			'limit'  => count( $references ),
-			'type'   => 'shop_order',
-			'status' => 'any',
-		);
-
-		if ( class_exists( OrderUtil::class ) && OrderUtil::custom_orders_table_usage_is_enabled() ) {
-			$args['meta_query'] = array( $meta_query ); // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- Exact values on the indexed meta_key/meta_value pair.
-			$orders             = wc_get_orders( $args );
-		} else {
-			// The posts datastore ignores a `meta_query` argument; it has to go into the WP_Query it builds.
-			$add_meta_query = static function ( $query ) use ( $meta_query ) {
-				$query['meta_query']   = isset( $query['meta_query'] ) && is_array( $query['meta_query'] ) ? $query['meta_query'] : array(); // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query
-				$query['meta_query'][] = $meta_query;
-				return $query;
-			};
-			add_filter( 'woocommerce_order_data_store_cpt_get_orders_query', $add_meta_query );
-			try {
-				$orders = wc_get_orders( $args );
-			} finally {
-				remove_filter( 'woocommerce_order_data_store_cpt_get_orders_query', $add_meta_query );
-			}
-		}
-
-		$found = array();
-		foreach ( is_array( $orders ) ? $orders : array() as $order ) {
-			if ( ! $order instanceof WC_Order ) {
-				continue;
-			}
-			foreach ( array( self::META_KEY, self::WOO_ADS_META_KEY ) as $key ) {
-				$reference = self::parse( $order->get_meta( $key, true ) );
-				if ( null !== $reference && in_array( $reference, $references, true ) ) {
-					$found[ $reference ] = $order;
-				}
-			}
-		}
-
-		return $found;
 	}
 
 	/**

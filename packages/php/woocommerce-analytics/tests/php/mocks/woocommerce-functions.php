@@ -54,7 +54,7 @@ global $wc_get_orders_mock_return;
 $wc_get_orders_mock_return = array();
 
 /**
- * Arguments of each wc_get_orders() call, with the posts query the CPT filter would build under `cpt_query`.
+ * Arguments of each wc_get_orders() call, under `args`.
  *
  * @var array
  */
@@ -70,10 +70,7 @@ if ( ! function_exists( 'wc_get_orders' ) ) {
 	 */
 	function wc_get_orders( $args = array() ) {
 		global $wc_get_orders_mock_return, $wc_get_orders_calls;
-		$wc_get_orders_calls[] = array(
-			'args'      => $args,
-			'cpt_query' => apply_filters( 'woocommerce_order_data_store_cpt_get_orders_query', array(), $args, null ),
-		);
+		$wc_get_orders_calls[] = array( 'args' => $args );
 		return $wc_get_orders_mock_return;
 	}
 }
