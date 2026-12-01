@@ -358,4 +358,19 @@ class Post_Content_Test extends \Email_Editor_Integration_Test_Case {
 
 		$this->assertSame( PHP_INT_MAX, $priority );
 	}
+
+	/**
+	 * Rendering Classic content takes wpautop off the_content for that render only, so it is put back
+	 * at the priority the site gave it.
+	 */
+	public function testItPutsWpautopBackAtItsPriorityAfterRenderingClassicContent(): void {
+		remove_filter( 'the_content', 'wpautop' );
+		add_filter( 'the_content', 'wpautop', 12 );
+		$post_id = $this->factory->post->create( array( 'post_content' => "First\n\nSecond" ) );
+		$block   = new \WP_Block( array( 'blockName' => 'core/post-content' ), array( 'postId' => $post_id ) );
+
+		( new Post_Content() )->render_stateless( array(), '', $block );
+
+		$this->assertSame( 12, has_filter( 'the_content', 'wpautop' ) );
+	}
 }
