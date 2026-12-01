@@ -1101,7 +1101,7 @@ class WC_REST_System_Status_V2_Controller extends WC_REST_Controller {
 
 			if ( false === $post_response_code || is_wp_error( $post_response_code ) ) {
 				$response = wp_safe_remote_post(
-					'https://www.paypal.com/cgi-bin/webscr',
+					'https://ipnpb.paypal.com/cgi-bin/webscr',
 					array(
 						'timeout'     => 10,
 						'user-agent'  => 'WooCommerce/' . WC()->version . '; ' . get_bloginfo( 'url' ),
