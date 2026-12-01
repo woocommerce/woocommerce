@@ -1,6 +1,6 @@
 # Settings UI
 
-These classes powered the Settings UI renderer for classic `wc-settings` pages. The renderer was removed in WooCommerce 11.5.0, and the classes are now deprecated no-ops kept so extensions that reference them don't fail. Don't add features here. They are still called from legacy code (`includes/admin/settings/`) that runs on every settings request, so the rules below still apply until the classes are deleted.
+These classes powered the Settings UI renderer for classic `wc-settings` pages. The renderer was removed in WooCommerce 11.5.0, and the classes are deprecated. `SettingsSectionRegistry` still adds registered sections to the classic pages during the deprecation window; the rest are no-ops kept so extensions that reference them don't fail. Don't add features here. They are still called from legacy code (`includes/admin/settings/`) that runs on every settings request, so the rules below still apply until the classes are deleted.
 
 ## Mid-update fatal guard (required for every change)
 
