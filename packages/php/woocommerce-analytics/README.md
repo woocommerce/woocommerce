@@ -133,13 +133,13 @@ With WP Consent API active, `stats.wp.com/s-*.js`, which sets the `tk_*` referre
 
 Withdrawing statistics consent expires the `tk_*` cookies on the page and drops events not yet sent. A page loaded with statistics consent denied expires any `tk_*` cookies left from an earlier visit.
 
-### Order References
-
-Purchase events carry a random order reference instead of the order's ID, stored only in the order's meta. Tools > Erase Personal Data and order anonymization remove it, whether or not the store tracks at the time. `Order_Reference::find()` and `find_many()` resolve references back to orders.
-
 If an optimization plugin delays the WP Consent API script, for example until the visitor interacts with the page, nothing is tracked until that script loads and reports statistics consent, and a visit where it never loads is not tracked. This applies when a consent plugin sets a consent type through `wp_get_consent_type` or sets it later in the browser through `wp_consent_api_waitfor_consent_hook`. Both are read into the cacheable page, so they must resolve to the same value for every request. A consent plugin that sets `window.wp_consent_type` only in JavaScript, without either filter, is not detected, and tracking starts before the delayed script loads. Without a consent type, tracking also starts before the delayed script loads, unless the shopper's statistics consent cookie stores a deny.
 
 When WP Consent API is not active, the package defaults to allowing all tracking to maintain backward compatibility.
+
+### Order References
+
+Purchase events carry `order_id`, a random reference stored only in the order's `_wc_analytics_order_ref` meta. They also still carry the order number as `oi`. Tools > Erase Personal Data and order anonymization remove the reference while a plugin that loads this package is active, even when the store no longer tracks. `Order_Reference::find()` and `find_many()` resolve references back to orders.
 
 ## Tracked Events
 

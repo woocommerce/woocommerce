@@ -230,6 +230,29 @@ class Order_Reference_Test extends BaseTestCase {
 	}
 
 	/**
+	 * Loaded before WordPress's plugin API, the file queues the hooks for plugins_loaded instead of dropping them.
+	 */
+	public function test_loading_the_package_before_wordpress_queues_the_hooks(): void {
+		$file   = escapeshellarg( realpath( __DIR__ . '/../../src/actions.php' ) );
+		$script = escapeshellarg( 'require ' . $file . '; echo json_encode( $GLOBALS["wp_filter"] );' );
+		$output = shell_exec( escapeshellarg( PHP_BINARY ) . ' -r ' . $script ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.system_calls_shell_exec
+
+		$this->assertSame(
+			array(
+				'plugins_loaded' => array(
+					10 => array(
+						array(
+							'accepted_args' => 0,
+							'function'      => array( Order_Reference::class, 'init_hooks' ),
+						),
+					),
+				),
+			),
+			json_decode( (string) $output, true )
+		);
+	}
+
+	/**
 	 * Subscriptions copies a parent order's meta onto the subscription and its renewals; the reference must stay on the parent.
 	 */
 	public function test_subscriptions_does_not_copy_the_reference(): void {
