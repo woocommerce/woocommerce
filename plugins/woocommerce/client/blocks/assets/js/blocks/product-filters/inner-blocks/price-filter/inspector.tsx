@@ -3,15 +3,28 @@
  */
 import { InspectorControls } from '@wordpress/block-editor';
 import { __, sprintf } from '@wordpress/i18n';
-import { closeSmall, plus } from '@wordpress/icons';
+import { closeSmall, moreVertical, plus } from '@wordpress/icons';
 import { getCurrency } from '@woocommerce/price-format';
 import {
 	DisplayStyleSwitcher,
 	resetDisplayStyleBlock,
 } from '@woocommerce/editor-components/display-style-switcher';
 import {
+	BaseControl,
 	Button,
+	DropdownMenu,
+	FlexBlock,
 	ToggleControl,
+	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis, @wordpress/use-recommended-components -- @wordpress/ui is not bundled for blocks.
+	__experimentalHStack as HStack,
+	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
+	__experimentalItem as Item,
+	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
+	__experimentalItemGroup as ItemGroup,
+	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis, @wordpress/use-recommended-components -- @wordpress/ui is not bundled for blocks.
+	__experimentalText as Text,
+	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis, @wordpress/use-recommended-components -- @wordpress/ui is not bundled for blocks.
+	__experimentalVStack as VStack,
 	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
 	__experimentalNumberControl as NumberControl,
 	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
@@ -67,110 +80,136 @@ const PriceRangesControl = ( {
 	const lastPoint = cleanSplitPoints( priceRanges ).at( -1 ) ?? 0;
 	const { prefix, suffix } = getCurrency();
 
+	const addRange = () =>
+		onChange( [
+			...cleanSplitPoints( priceRanges ),
+			nextSplitPoint( lastPoint ),
+		] );
+
 	return (
-		<div className="wc-block-product-filter-price__ranges">
-			{ priceRanges.map( ( point, index ) => (
-				<div
-					className="wc-block-product-filter-price__range-row"
-					key={ index }
-				>
-					<span className="wc-block-product-filter-price__range-start">
-						{ index === 0
-							? __( 'Up to', 'woocommerce' )
-							: sprintf(
-									/* translators: %s is the formatted price where the range starts. */
-									__( '%s to', 'woocommerce' ),
-									formatWholePrice( priceRanges[ index - 1 ] )
-								) }
-					</span>
-					<NumberControl
-						__next40pxDefaultSize
-						hideLabelFromVision
-						label={ sprintf(
-							/* translators: %d is the range number. */
-							__( 'Range %d ends at', 'woocommerce' ),
-							index + 1
-						) }
-						value={ point }
-						min={ 1 }
-						step={ 1 }
-						spinControls="none"
-						prefix={
-							prefix ? (
-								<InputControlPrefixWrapper>
-									{ prefix.trim() }
-								</InputControlPrefixWrapper>
-							) : undefined
-						}
-						suffix={
-							suffix ? (
-								<InputControlSuffixWrapper>
-									{ suffix.trim() }
-								</InputControlSuffixWrapper>
-							) : undefined
-						}
-						onChange={ ( value: string | undefined ) => {
-							const next = [ ...priceRanges ];
-							next[ index ] = Number( value );
-							onChange( next );
-						} }
-						onBlur={ () =>
-							onChange( cleanSplitPoints( priceRanges ) )
-						}
-					/>
+		<VStack spacing={ 3 } className="wc-block-product-filter-price__ranges">
+			<HStack>
+				<BaseControl.VisualLabel>
+					{ __( 'Price ranges', 'woocommerce' ) }
+				</BaseControl.VisualLabel>
+				<HStack spacing={ 1 } expanded={ false }>
 					<Button
-						icon={ closeSmall }
+						icon={ plus }
 						size="small"
-						label={ sprintf(
-							/* translators: %s is the formatted price where two ranges meet. */
-							__( 'Remove the split at %s', 'woocommerce' ),
-							formatWholePrice( point )
-						) }
-						disabled={ priceRanges.length < 2 }
-						onClick={ () =>
-							onChange(
-								priceRanges.filter( ( _, i ) => i !== index )
-							)
-						}
+						label={ __( 'Add range', 'woocommerce' ) }
+						onClick={ addRange }
 					/>
-				</div>
-			) ) }
-			{ lastPoint > 0 && (
-				<div className="wc-block-product-filter-price__range-row">
-					<span className="wc-block-product-filter-price__range-start">
-						{ sprintf(
-							/* translators: %s is the formatted price where the last range starts. */
-							__( 'From %s', 'woocommerce' ),
-							formatWholePrice( lastPoint )
-						) }
-					</span>
-				</div>
-			) }
-			<div className="wc-block-product-filter-price__range-actions">
-				<Button
-					variant="secondary"
-					size="compact"
-					icon={ plus }
-					onClick={ () =>
-						onChange( [
-							...cleanSplitPoints( priceRanges ),
-							nextSplitPoint( lastPoint ),
-						] )
-					}
-				>
-					{ __( 'Add range', 'woocommerce' ) }
-				</Button>
-				<Button variant="tertiary" size="compact" onClick={ onSuggest }>
-					{ __( 'Suggest from catalog', 'woocommerce' ) }
-				</Button>
-			</div>
-			<p className="wc-block-product-filter-price__range-help">
+					<DropdownMenu
+						icon={ moreVertical }
+						label={ __( 'Price range options', 'woocommerce' ) }
+						toggleProps={ { size: 'small' } }
+						controls={ [
+							{
+								title: __(
+									'Suggest from catalog',
+									'woocommerce'
+								),
+								onClick: onSuggest,
+							},
+						] }
+					/>
+				</HStack>
+			</HStack>
+			<ItemGroup isBordered isSeparated size="small">
+				{ priceRanges.map( ( point, index ) => (
+					<Item key={ index }>
+						<HStack spacing={ 2 }>
+							<FlexBlock>
+								<Text className="wc-block-product-filter-price__range-start">
+									{ index === 0
+										? __( 'Up to', 'woocommerce' )
+										: sprintf(
+												/* translators: %s is the formatted price where the range starts. */
+												__( '%s to', 'woocommerce' ),
+												formatWholePrice(
+													priceRanges[ index - 1 ]
+												)
+											) }
+								</Text>
+							</FlexBlock>
+							<NumberControl
+								className="wc-block-product-filter-price__range-input"
+								size="compact"
+								hideLabelFromVision
+								label={ sprintf(
+									/* translators: %d is the range number. */
+									__( 'Range %d ends at', 'woocommerce' ),
+									index + 1
+								) }
+								value={ point }
+								min={ 1 }
+								step={ 1 }
+								spinControls="none"
+								prefix={
+									prefix ? (
+										<InputControlPrefixWrapper>
+											{ prefix.trim() }
+										</InputControlPrefixWrapper>
+									) : undefined
+								}
+								suffix={
+									suffix ? (
+										<InputControlSuffixWrapper>
+											{ suffix.trim() }
+										</InputControlSuffixWrapper>
+									) : undefined
+								}
+								onChange={ ( value: string | undefined ) => {
+									const next = [ ...priceRanges ];
+									next[ index ] = Number( value );
+									onChange( next );
+								} }
+								onBlur={ () =>
+									onChange( cleanSplitPoints( priceRanges ) )
+								}
+							/>
+							<Button
+								icon={ closeSmall }
+								size="small"
+								label={ sprintf(
+									/* translators: %s is the formatted price where two ranges meet. */
+									__(
+										'Remove the split at %s',
+										'woocommerce'
+									),
+									formatWholePrice( point )
+								) }
+								disabled={ priceRanges.length < 2 }
+								onClick={ () =>
+									onChange(
+										priceRanges.filter(
+											( _, i ) => i !== index
+										)
+									)
+								}
+							/>
+						</HStack>
+					</Item>
+				) ) }
+				{ lastPoint > 0 && (
+					<Item>
+						<Text className="wc-block-product-filter-price__range-start">
+							{ sprintf(
+								/* translators: %s is the formatted price where the last range starts. */
+								__( 'From %s', 'woocommerce' ),
+								formatWholePrice( lastPoint )
+							) }
+						</Text>
+					</Item>
+				) }
+			</ItemGroup>
+			<Text variant="muted" size={ 12 }>
 				{ __(
-					'Each price sets where one range ends and the next starts. Ranges with no products are hidden.',
+					'Each price is where one range ends and the next starts. Ranges with no products are hidden.',
 					'woocommerce'
 				) }
-			</p>
-		</div>
+			</Text>
+		</VStack>
 	);
 };
 

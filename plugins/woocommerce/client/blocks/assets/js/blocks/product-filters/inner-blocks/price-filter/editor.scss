@@ -1,28 +1,11 @@
-.wc-block-product-filter-price__ranges {
-	display: grid;
-	gap: $grid-unit-10;
-}
-
-.wc-block-product-filter-price__range-row {
-	display: grid;
-	grid-template-columns: minmax(0, 1fr) 96px 24px;
-	align-items: center;
-	gap: $grid-unit-10;
-	min-height: $grid-unit-40;
-}
-
 .wc-block-product-filter-price__range-start {
 	font-variant-numeric: tabular-nums;
 }
 
-.wc-block-product-filter-price__range-actions {
-	display: flex;
-	flex-wrap: wrap;
-	gap: $grid-unit-10;
+.wc-block-product-filter-price__range-input {
+	width: 96px;
 }
 
-.wc-block-product-filter-price__range-help {
-	color: $gray-700;
-	font-size: 12px;
-	margin: 0;
+.wc-block-product-filter-price__ranges .components-base-control__label {
+	margin-bottom: 0;
 }
