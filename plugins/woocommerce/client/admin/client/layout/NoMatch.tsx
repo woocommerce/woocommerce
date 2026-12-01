@@ -14,6 +14,17 @@ import { WooHeaderPageTitle } from '@woocommerce/admin-layout';
 
 type NoMatchReason = 'not-found' | 'access-denied';
 
+const Loading = () => (
+	<>
+		<WooHeaderPageTitle>
+			{ __( 'Loading…', 'woocommerce' ) }
+		</WooHeaderPageTitle>
+		<div className="woocommerce-layout__loading">
+			<Spinner />
+		</div>
+	</>
+);
+
 const NoMatch = ( { reason = 'not-found' }: { reason?: NoMatchReason } ) => {
 	// A denied page is already known to exist, so there is nothing to wait
 	// for and the message can show right away.
@@ -43,16 +54,7 @@ const NoMatch = ( { reason = 'not-found' }: { reason?: NoMatchReason } ) => {
 	}, [] );
 
 	if ( isDelaying ) {
-		return (
-			<>
-				<WooHeaderPageTitle>
-					{ __( 'Loading…', 'woocommerce' ) }
-				</WooHeaderPageTitle>
-				<div className="woocommerce-layout__loading">
-					<Spinner />
-				</div>
-			</>
-		);
+		return <Loading />;
 	}
 
 	const message =
@@ -83,4 +85,11 @@ const NoMatch = ( { reason = 'not-found' }: { reason?: NoMatchReason } ) => {
  */
 const AccessDenied = () => <NoMatch reason="access-denied" />;
 
-export { NoMatch, AccessDenied };
+/**
+ * Shown in place of a registered page while the current user is still
+ * loading, so the page waits for their capabilities instead of falling
+ * through to "not found".
+ */
+const CheckingAccess = Loading;
+
+export { NoMatch, AccessDenied, CheckingAccess };

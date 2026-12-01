@@ -159,15 +159,94 @@ describe( 'Layout', () => {
 			expect( screen.queryByText( message ) ).not.toBeInTheDocument();
 		} );
 
-		it( 'should not deny access to a page while the current user is still loading', () => {
+		it( 'should keep a registered page loading until the current user resolves, not fall through to not found', () => {
 			mockedGetCurrentUser.mockReturnValue( undefined );
 			mockPath( '/setup-wizard' );
+			const { rerender } = render( <Layout /> );
+
+			// Well past the catch-all's 3-second delay.
+			act( () => {
+				jest.advanceTimersByTime( 5000 );
+			} );
+
+			expect( screen.getByText( 'spinner' ) ).toBeInTheDocument();
+			expect(
+				screen.queryByRole( 'heading', { name: 'Page not found' } )
+			).not.toBeInTheDocument();
+			expect( screen.queryByText( message ) ).not.toBeInTheDocument();
+
+			// Once the user loads without the capability, they're denied.
+			mockedGetCurrentUser.mockReturnValue( {
+				is_super_admin: false,
+				capabilities: {},
+			} );
+			rerender( <Layout /> );
+
+			expect(
+				screen.getByRole( 'heading', { name: 'Access denied' } )
+			).toBeInTheDocument();
+		} );
+
+		it( 'should let an open page win over a denied page whose pattern differs only by parameter name', () => {
+			const namespace = `woocommerce/woocommerce/test_${ PAGES_FILTER }`;
+			mockedGetCurrentUser.mockReturnValue( {
+				is_super_admin: false,
+				capabilities: {},
+			} );
+			// The denied page is registered first, so it would win a tie.
+			addFilter( PAGES_FILTER, namespace, ( pages ) => [
+				{
+					breadcrumbs: [ 'Denied' ],
+					container: () => <button>Denied page</button>,
+					path: '/test/item/:slug',
+					capability: 'manage_test_items',
+				},
+				{
+					breadcrumbs: [ 'Open' ],
+					container: () => <button>Open page</button>,
+					path: '/test/item/:id',
+				},
+				...pages,
+			] );
+
+			mockPath( '/test/item/42' );
 			render( <Layout /> );
 
 			expect(
+				screen.getByRole( 'button', { name: 'Open page' } )
+			).toBeInTheDocument();
+			expect(
 				screen.queryByRole( 'heading', { name: 'Access denied' } )
 			).not.toBeInTheDocument();
-			expect( screen.getByText( 'spinner' ) ).toBeInTheDocument();
+
+			removeFilter( PAGES_FILTER, namespace );
+		} );
+
+		it( 'should deny a path that only matches pages the user cannot open, rather than report it as not found', () => {
+			const namespace = `woocommerce/woocommerce/test_${ PAGES_FILTER }`;
+			mockedGetCurrentUser.mockReturnValue( {
+				is_super_admin: false,
+				capabilities: {},
+			} );
+			addFilter( PAGES_FILTER, namespace, ( pages ) => [
+				...pages,
+				{
+					breadcrumbs: [ 'Denied' ],
+					container: () => <button>Denied page</button>,
+					path: '/test/secret/:slug',
+					capability: 'manage_test_items',
+				},
+			] );
+
+			mockPath( '/test/secret/42' );
+			render( <Layout /> );
+
+			expect(
+				screen.getByRole( 'heading', { name: 'Access denied' } )
+			).toBeInTheDocument();
+			expect( screen.queryByText( message ) ).not.toBeInTheDocument();
+
+			removeFilter( PAGES_FILTER, namespace );
 		} );
 
 		it( 'should still show a not found message for an unmatched path even when the user lacks other capabilities', () => {

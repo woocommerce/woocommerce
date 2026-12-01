@@ -53,7 +53,7 @@ import { Header } from '../header';
 import { Footer } from './footer';
 import { TransientNotices } from './transient-notices';
 import { usePageClasses, Page } from './hooks/use-page-classes';
-import { AccessDenied } from './NoMatch';
+import { AccessDenied, CheckingAccess } from './NoMatch';
 import MarketplaceBanner from '../marketplace/components/banner/banner';
 
 const BaseLayout = ( { page }: { page: Page } ) => {
@@ -190,21 +190,31 @@ const BaseLayout = ( { page }: { page: Page } ) => {
 };
 
 /**
- * Stands in for a registered page the current user can't open, so they're
- * told it's off-limits instead of being sent to the catch-all "not found"
- * route.
+ * Stands in for a registered page the current user can't open (yet), so they
+ * aren't sent to the catch-all "not found" route.
  *
- * @param page The page the user lacks the capability to view.
+ * @param page      The page the user can't open.
+ * @param container What to show in its place.
+ * @param title     The breadcrumb title.
  */
-const getAccessDeniedPage = ( page: Page ): Page => ( {
+const getStandInPage = (
+	page: Page,
+	container: unknown,
+	title: string
+): Page => ( {
 	path: page.path,
-	container: AccessDenied as unknown as Page[ 'container' ],
-	breadcrumbs: [
-		getAdminSetting( 'woocommerceTranslation' ),
-		__( 'Access denied', 'woocommerce' ),
-	],
+	container: container as unknown as Page[ 'container' ],
+	breadcrumbs: [ getAdminSetting( 'woocommerceTranslation' ), title ],
 	wpOpenMenu: 'toplevel_page_woocommerce',
 } );
+
+/**
+ * Reduces a route pattern to its shape, so patterns that differ only by
+ * parameter names (`/x/:id` and `/x/:slug`) count as the same route.
+ *
+ * @param path The route pattern.
+ */
+const getPatternShape = ( path = '' ) => path.replace( /:[\w-]+/g, ':' );
 
 export const _Layout = () => {
 	const { currentUserCan, user } = useUser();
@@ -212,21 +222,38 @@ export const _Layout = () => {
 
 	const canOpen = ( page: Page ) =>
 		! page.capability || currentUserCan( page.capability );
-	const openPaths = new Set(
-		pages.filter( canOpen ).map( ( page ) => page.path )
+	const openShapes = new Set(
+		pages.filter( canOpen ).map( ( page ) => getPatternShape( page.path ) )
 	);
 	const routes = pages.flatMap( ( page ) => {
 		if ( canOpen( page ) ) {
 			return [ page ];
 		}
 
-		// Skip while the user is still loading, since their capabilities are
-		// unknown, and when another page they can open owns the same path.
-		if ( ! user || openPaths.has( page.path ) ) {
+		// A page the user can open owns this route, so let it match.
+		if ( openShapes.has( getPatternShape( page.path ) ) ) {
 			return [];
 		}
 
-		return [ getAccessDeniedPage( page ) ];
+		// Until the user loads, their capabilities are unknown: wait rather
+		// than deny access or fall through to "not found".
+		if ( ! user ) {
+			return [
+				getStandInPage(
+					page,
+					CheckingAccess,
+					__( 'Loading…', 'woocommerce' )
+				),
+			];
+		}
+
+		return [
+			getStandInPage(
+				page,
+				AccessDenied,
+				__( 'Access denied', 'woocommerce' )
+			),
+		];
 	} );
 
 	// get the basename, usually 'wp-admin/' but can be something else if the site installation changed it
