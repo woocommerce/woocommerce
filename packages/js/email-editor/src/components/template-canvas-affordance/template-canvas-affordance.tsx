@@ -53,7 +53,7 @@ const CANVAS_STYLES = `
 .woocommerce-email-editor-template-area-affordance__frame {
 	appearance: none;
 	background: transparent;
-	border: 1.5px solid transparent;
+	border: var(--wp-admin-border-width-focus, 2px) solid transparent;
 	box-sizing: border-box;
 	cursor: pointer;
 	font: inherit;
@@ -66,7 +66,7 @@ const CANVAS_STYLES = `
 .woocommerce-email-editor-template-area-affordance__frame:hover,
 .woocommerce-email-editor-template-area-affordance__frame:focus-visible,
 .woocommerce-email-editor-template-area-affordance__frame.is-active {
-	border-color: var(--wp-components-color-accent, var(--wp-admin-theme-color, #3858e9));
+	border-color: var(--wp-block-synced-color, #7a00df);
 	outline: none;
 }
 .woocommerce-email-editor-template-area-affordance__label {
@@ -85,16 +85,16 @@ const CANVAS_STYLES = `
 .woocommerce-email-editor-template-area-affordance__button.components-button {
 	border-radius: 0;
 	box-shadow: none;
-	color: var(--wp-components-color-accent, var(--wp-admin-theme-color, #3858e9));
+	color: #1e1e1e;
 	height: 48px;
 	padding: 0 18px;
 	white-space: nowrap;
 }
 .woocommerce-email-editor-template-area-affordance__button.components-button:hover:not(:disabled) {
-	color: var(--wp-components-color-accent, var(--wp-admin-theme-color, #3858e9));
+	color: var(--wp-block-synced-color, #7a00df);
 }
 .woocommerce-email-editor-template-area-affordance__button.components-button:focus-visible {
-	box-shadow: inset 0 0 0 1.5px var(--wp-components-color-accent, var(--wp-admin-theme-color, #3858e9));
+	box-shadow: inset 0 0 0 1.5px var(--wp-block-synced-color, #7a00df);
 }
 `;
 
@@ -465,7 +465,7 @@ export function TemplateCanvasAffordance() {
 						>
 							<span className="woocommerce-email-editor-template-area-affordance__label">
 								<Icon icon={ layout } size={ 24 } />
-								<span>{ __( 'Template', 'woocommerce' ) }</span>
+								<span>{ template?.title }</span>
 							</span>
 							<Button
 								ref={ buttonRef }

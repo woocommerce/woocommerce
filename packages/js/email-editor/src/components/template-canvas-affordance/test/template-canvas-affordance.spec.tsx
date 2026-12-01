@@ -187,7 +187,7 @@ describe( 'TemplateCanvasAffordance', () => {
 		);
 	} );
 
-	it( 'falls back to the admin theme color for the template area outline', async () => {
+	it( 'outlines the template area in the purple used by the template area toolbar', async () => {
 		const iframe = addEditorCanvas();
 		setupUseSelectMock();
 
@@ -206,10 +206,10 @@ describe( 'TemplateCanvasAffordance', () => {
 				'woocommerce-email-editor-template-area-affordance-style'
 			)?.textContent ?? '';
 
-		expect( css ).toContain( 'var(--wp-admin-theme-color, #3858e9)' );
-		expect( css ).not.toContain(
-			'var(--wp-components-color-accent, #3858e9)'
+		expect( css ).toContain(
+			'border-color: var(--wp-block-synced-color, #7a00df)'
 		);
+		expect( css ).not.toContain( '--wp-admin-theme-color' );
 	} );
 
 	it( 'uses logical borders for the toolbar divider so it works in RTL', async () => {
@@ -256,7 +256,9 @@ describe( 'TemplateCanvasAffordance', () => {
 			) as HTMLButtonElement
 		);
 
-		expect( iframe.contentDocument?.body ).toHaveTextContent( 'Template' );
+		expect( iframe.contentDocument?.body ).toHaveTextContent(
+			'Woo email template'
+		);
 		expect( iframe.contentDocument?.body ).toHaveTextContent(
 			'Edit template'
 		);
