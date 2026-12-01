@@ -79,7 +79,7 @@
 }
 
 // Looks unavailable but stays clickable, e.g. an out-of-stock variation.
-.wc-block-product-filter-chips__item.is-disabled:not(:disabled) {
+.wc-block-product-filter-chips__item.looks-disabled {
 	opacity: 0.5;
 }
 

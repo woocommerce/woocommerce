@@ -156,7 +156,7 @@ describe( 'product filter chips interactivity store', () => {
 		expect( mockParentToggle ).not.toHaveBeenCalled();
 	} );
 
-	describe( 'item description', () => {
+	describe( 'item tooltip', () => {
 		const getState = ( item?: Record< string, unknown > ) => {
 			if ( ! mockRegisteredStore ) {
 				throw new Error( 'Chips store was not registered.' );
@@ -173,35 +173,37 @@ describe( 'product filter chips interactivity store', () => {
 			visual: { color: '#0000ff' },
 		};
 
-		it( 'links the description to text chips and uses it as the tooltip', () => {
+		it( 'uses the aria label as the tooltip for text chips that look disabled', () => {
 			const state = getState( {
 				...textItem,
-				description: 'Out of stock',
+				ariaLabel: 'S, out of stock',
+				looksDisabled: true,
 			} );
 
-			expect( state.itemTitle ).toBe( 'Out of stock' );
-			expect( state.descriptionId ).toBe( 'size-s-description' );
+			expect( state.itemTitle ).toBe( 'S, out of stock' );
 		} );
 
-		it( 'adds the description to the swatch label tooltip', () => {
+		it( 'uses the aria label as the tooltip for swatches that look disabled', () => {
 			const state = getState( {
 				...swatchItem,
-				description: 'Out of stock',
+				ariaLabel: 'Blue, out of stock',
+				looksDisabled: true,
 			} );
 
-			expect( state.swatchTitle ).toBe( 'Blue (Out of stock)' );
-			expect( state.descriptionId ).toBe( 'color-blue-description' );
+			expect( state.swatchTitle ).toBe( 'Blue, out of stock' );
 		} );
 
-		it( 'leaves text chips without a tooltip or description by default', () => {
-			const state = getState( textItem );
-
-			expect( state.itemTitle ).toBeUndefined();
-			expect( state.descriptionId ).toBeUndefined();
+		it( 'leaves text chips without a tooltip by default', () => {
+			expect(
+				getState( { ...textItem, ariaLabel: 'S' } ).itemTitle
+			).toBeUndefined();
 		} );
 
-		it( 'keeps the label tooltip on swatches without a description', () => {
-			expect( getState( swatchItem ).swatchTitle ).toBe( 'Blue' );
+		it( 'keeps the label tooltip on swatches by default', () => {
+			expect(
+				getState( { ...swatchItem, ariaLabel: 'Blue (3 products)' } )
+					.swatchTitle
+			).toBe( 'Blue' );
 		} );
 
 		it( 'keeps the label tooltip on swatch items without visual data', () => {
@@ -213,10 +215,9 @@ describe( 'product filter chips interactivity store', () => {
 				...swatchItem,
 				label: { type: 'span' },
 				ariaLabel: 'Blue',
-				description: 'Out of stock',
 			} );
 
-			expect( state.swatchTitle ).toBe( 'Blue (Out of stock)' );
+			expect( state.swatchTitle ).toBe( 'Blue' );
 		} );
 	} );
 

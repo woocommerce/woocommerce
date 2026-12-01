@@ -55,29 +55,21 @@ const { state: productsState } = store< ProductsStore >(
 	{ lock: universalLock }
 );
 
-type AttributeValueCheck = {
-	attributeName: string;
-	attributeValue: string;
-	selectedAttributes: SelectedAttributes[];
-};
-
-/**
- * Get the variations that match an attribute value, given the other
- * attributes the shopper has already selected.
- */
-const getMatchingVariations = ( {
+const isAttributeValueValid = ( {
 	attributeName,
 	attributeValue,
 	selectedAttributes,
-}: AttributeValueCheck ): NonNullable<
-	ProductResponseItem[ 'variations' ]
-> => {
+}: {
+	attributeName: string;
+	attributeValue: string;
+	selectedAttributes: SelectedAttributes[];
+} ) => {
 	if (
 		! attributeName ||
 		! attributeValue ||
 		! Array.isArray( selectedAttributes )
 	) {
-		return [];
+		return false;
 	}
 
 	// If the current attribute is selected, we require one less attribute to
@@ -96,10 +88,12 @@ const getMatchingVariations = ( {
 	const { mainProductInContext: product } = productsState;
 
 	if ( ! product?.variations?.length ) {
-		return [];
+		return false;
 	}
 
-	return product.variations.filter( ( variation ) => {
+	// Check if there is at least one available variation matching the current
+	// selected attributes and the attribute value being checked.
+	return product.variations.some( ( variation ) => {
 		const variationAttrValue = getVariationAttributeValue(
 			variation,
 			attributeName
@@ -151,11 +145,11 @@ const getMatchingVariations = ( {
 	} );
 };
 
-/**
- * Whether at least one variation matches the attribute value.
- */
-const isAttributeValueValid = ( check: AttributeValueCheck ): boolean =>
-	getMatchingVariations( check ).length > 0;
+type AttributeValueCheck = {
+	attributeName: string;
+	attributeValue: string;
+	selectedAttributes: SelectedAttributes[];
+};
 
 /**
  * Whether every variation with this attribute value and the shopper's other
@@ -300,8 +294,8 @@ const { actions, state } = store< VariableProductAddToCartWithOptionsStore >(
 				} = context;
 				const { selectedAttributes } = state;
 				const hideInvalid = disabledAttributesAction === 'hide';
-				const outOfStockDescription =
-					getConfig()?.variationOptionDescriptions?.outOfStock ?? '';
+				const outOfStockLabel: string =
+					getConfig()?.variationOptionLabels?.outOfStock ?? '';
 
 				if ( ! Array.isArray( variationAttributeOptions ) ) {
 					return [];
@@ -321,19 +315,26 @@ const { actions, state } = store< VariableProductAddToCartWithOptionsStore >(
 							attributeNamesMatch( attrObject.attribute, name ) &&
 							attrObject.value === row.value
 					);
+					const ariaLabel = row.ariaLabel || row.label;
 					return {
 						id: row.id,
 						label: row.label,
 						value: row.value,
-						ariaLabel: row.ariaLabel || row.label,
+						// The stock status goes in the accessible name, e.g.
+						// "Small, out of stock". A replacer function keeps "$"
+						// in option names literal.
+						ariaLabel:
+							outOfStock && outOfStockLabel
+								? outOfStockLabel.replace(
+										/%(?:1\$)?s/,
+										() => ariaLabel
+									)
+								: ariaLabel,
 						index,
 						selected,
 						disabled,
 						hidden: hideInvalid && disabled,
 						looksDisabled: outOfStock,
-						description: outOfStock
-							? outOfStockDescription
-							: undefined,
 						...( row.visual !== undefined && {
 							visual: row.visual,
 						} ),

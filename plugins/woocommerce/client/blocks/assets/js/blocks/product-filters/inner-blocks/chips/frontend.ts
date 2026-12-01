@@ -37,7 +37,6 @@ type ChipsStore = {
 		items: ChipsItem[];
 		itemTitle: string | undefined;
 		swatchTitle: string | undefined;
-		descriptionId: string | undefined;
 		swatchHidden: boolean;
 		swatchStyle: string;
 	};
@@ -121,28 +120,24 @@ const { state }: ChipsStore = store< ChipsStore >(
 							index >= normalizedDisplayLimit ),
 				} ) );
 			},
+			// A chip that looks unavailable shows its accessible name, e.g.
+			// "Small, out of stock", as the tooltip.
 			get itemTitle(): string | undefined {
-				return getCurrentItem()?.description || undefined;
+				const item = getCurrentItem();
+				return item?.looksDisabled ? item.ariaLabel : undefined;
 			},
 			get swatchTitle(): string | undefined {
 				const item = getCurrentItem();
 				if ( ! item ) {
 					return undefined;
 				}
+				if ( item.looksDisabled && item.ariaLabel ) {
+					return item.ariaLabel;
+				}
 				// Swatch text is visually hidden, so the tooltip names the option.
-				const label =
-					typeof item.label === 'string'
-						? item.label
-						: item.ariaLabel;
-				return item.description
-					? `${ label } (${ item.description })`
-					: label;
-			},
-			get descriptionId(): string | undefined {
-				const item = getCurrentItem();
-				return item?.description && item.id
-					? `${ item.id }-description`
-					: undefined;
+				return typeof item.label === 'string'
+					? item.label
+					: item.ariaLabel;
 			},
 			get swatchHidden(): boolean {
 				const item = getCurrentItem();

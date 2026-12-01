@@ -132,8 +132,8 @@ describe( 'Add to Cart + Options variation selector store', () => {
 				variableProductMissingAttributes: 'Choose options.',
 				variableProductOutOfStock: 'Variation unavailable.',
 			},
-			variationOptionDescriptions: {
-				outOfStock: 'Out of stock',
+			variationOptionLabels: {
+				outOfStock: '%s, out of stock',
 			},
 		} );
 
@@ -252,12 +252,12 @@ describe( 'Add to Cart + Options variation selector store', () => {
 				disabled: false,
 				hidden: false,
 				looksDisabled: true,
-				description: 'Out of stock',
+				ariaLabel: 'S, out of stock',
 			} );
 			expect( items.m ).toMatchObject( {
 				disabled: false,
 				looksDisabled: false,
-				description: undefined,
+				ariaLabel: 'M',
 			} );
 		} );
 
@@ -271,7 +271,7 @@ describe( 'Add to Cart + Options variation selector store', () => {
 				selected: true,
 				disabled: false,
 				looksDisabled: true,
-				description: 'Out of stock',
+				ariaLabel: 'S, out of stock',
 			} );
 			expect( items.m ).toMatchObject( {
 				disabled: false,
@@ -328,7 +328,7 @@ describe( 'Add to Cart + Options variation selector store', () => {
 			expect( items.l ).toMatchObject( {
 				disabled: true,
 				looksDisabled: false,
-				description: undefined,
+				ariaLabel: 'L',
 			} );
 		} );
 
@@ -361,6 +361,34 @@ describe( 'Add to Cart + Options variation selector store', () => {
 					( item ) => item.value === 's'
 				)
 			).toMatchObject( { disabled: false, looksDisabled: false } );
+		} );
+
+		it( 'builds the out-of-stock aria label from a translated format', () => {
+			mockGetConfig.mockReturnValue( {
+				errorMessages: {},
+				variationOptionLabels: { outOfStock: 'Agotado: %1$s' },
+			} );
+			const items = setUpBlueSmallOutOfStock( [
+				{ attribute: 'attribute_pa_color', value: 'blue' },
+			] );
+
+			expect( items.s.ariaLabel ).toBe( 'Agotado: S' );
+		} );
+
+		it( 'keeps "$" in option names literal in the aria label', () => {
+			setUpBlueSmallOutOfStock( [
+				{ attribute: 'attribute_pa_color', value: 'blue' },
+			] );
+			mockContext = {
+				...mockContext,
+				variationAttributeOptions: [
+					{ id: 'size-s', label: '$& S', value: 's' },
+				],
+			};
+
+			expect(
+				getRegisteredStore().state.selectableItems[ 0 ].ariaLabel
+			).toBe( '$& S, out of stock' );
 		} );
 
 		it( 'lets the shopper select an out-of-stock option', () => {
