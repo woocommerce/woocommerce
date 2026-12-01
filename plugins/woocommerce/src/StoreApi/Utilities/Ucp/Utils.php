@@ -90,7 +90,7 @@ class Utils {
 	 * @return array{user_id: string, exp: int} Both empty unless the id is signed here and has not expired.
 	 */
 	public static function session_id_payload( string $id ): array {
-		$payload = JsonWebToken::validate( $id, self::session_id_secret() ) ? JsonWebToken::get_parts( $id )->payload : null;
+		$payload = JsonWebToken::validate( $id, self::session_id_secret() ) ? ( JsonWebToken::get_parts( $id )->payload ?? null ) : null;
 
 		if ( 'ucp' !== ( $payload->iss ?? '' ) ) {
 			return array(
