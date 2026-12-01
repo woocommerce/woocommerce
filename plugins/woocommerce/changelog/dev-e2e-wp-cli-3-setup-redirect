@@ -1,3 +1,3 @@
 Significance: patch
 Type: dev
-Comment: E2E environment: stop the setup wizard redirect from skipping WP-CLI commands on WP-CLI 3.
+Comment: E2E environment: keep WP-CLI commands working on WP-CLI 3 (memory limit and setup wizard redirect).
