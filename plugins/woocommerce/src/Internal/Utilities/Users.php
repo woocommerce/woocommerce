@@ -11,29 +11,29 @@ use WP_Error, WP_User;
  */
 class Users {
 	/**
-	 * Whether the administrator-equivalent roles filter is running, to stop callbacks that check user capabilities from recursing.
+	 * Whether the user-management administrator roles filter is running, to stop callbacks that check user capabilities from recursing.
 	 *
 	 * @var bool
 	 */
-	private static bool $filtering_administrator_equivalent_roles = false;
+	private static bool $filtering_user_management_administrator_roles = false;
 
 	/**
 	 * Get the roles that WooCommerce treats as administrators when it protects administrator accounts.
 	 *
-	 * Users with one of these roles can edit, delete and promote administrators and assign the administrator-equivalent
-	 * roles. Other users cannot do any of that to them. The list always includes `administrator`.
+	 * Users with one of these roles can edit, delete and promote administrators and assign these roles. Other users
+	 * cannot do any of that to them. The list always includes `administrator`. Only user management is affected.
 	 *
 	 * @since 11.5.0
 	 *
 	 * @return string[] Role slugs.
 	 */
-	public static function get_administrator_equivalent_roles(): array {
+	public static function get_user_management_administrator_roles(): array {
 		$default = array( 'administrator' );
-		if ( self::$filtering_administrator_equivalent_roles ) {
+		if ( self::$filtering_user_management_administrator_roles ) {
 			return $default;
 		}
 
-		self::$filtering_administrator_equivalent_roles = true;
+		self::$filtering_user_management_administrator_roles = true;
 		try {
 			/**
 			 * Filters the roles that WooCommerce treats as administrators when it protects administrator accounts.
@@ -50,9 +50,9 @@ class Users {
 			 *
 			 * @param string[] $roles Role slugs. Default `array( 'administrator' )`.
 			 */
-			$roles = apply_filters( 'woocommerce_administrator_equivalent_roles', $default );
+			$roles = apply_filters( 'woocommerce_user_management_administrator_roles', $default );
 		} finally {
-			self::$filtering_administrator_equivalent_roles = false;
+			self::$filtering_user_management_administrator_roles = false;
 		}
 
 		if ( ! is_array( $roles ) ) {
@@ -68,7 +68,7 @@ class Users {
 	}
 
 	/**
-	 * Check whether a user has one of the administrator-equivalent roles.
+	 * Check whether a user has one of the user-management administrator roles.
 	 *
 	 * Built on `wc_user_has_role()`, so it accepts the same input and, with the default list, makes the same check.
 	 *
@@ -78,8 +78,8 @@ class Users {
 	 *
 	 * @return bool
 	 */
-	public static function has_administrator_equivalent_role( $user ): bool {
-		foreach ( self::get_administrator_equivalent_roles() as $role ) {
+	public static function has_user_management_administrator_role( $user ): bool {
+		foreach ( self::get_user_management_administrator_roles() as $role ) {
 			if ( wc_user_has_role( $user, $role ) ) {
 				return true;
 			}

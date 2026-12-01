@@ -100,11 +100,11 @@ class WC_User_Functions_Admin_Guard_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * List the webmaster role as administrator-equivalent.
+	 * List the webmaster role as a user-management administrator role.
 	 */
 	private function opt_in_webmaster(): void {
 		add_filter(
-			'woocommerce_administrator_equivalent_roles',
+			'woocommerce_user_management_administrator_roles',
 			function ( $roles ) {
 				$roles[] = 'webmaster';
 				return $roles;
@@ -126,7 +126,7 @@ class WC_User_Functions_Admin_Guard_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Once a role is listed, only administrator-equivalent users can manage its users or assign it.
+	 * @testdox Once a role is listed, only users with a user-management administrator role can manage its users or assign it.
 	 */
 	public function test_listed_role_is_protected_like_administrators(): void {
 		$this->assertTrue( $this->actor_can( 'hr_manager', 'webmaster', 'edit_user' ), 'A user manager should edit users with an unlisted role' );
