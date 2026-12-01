@@ -1,4 +1,0 @@
-Significance: patch
-Type: fix
-
-Fix percentage-based Flat Rate shipping fees rounding half-cent amounts down on PHP 8.4+.
