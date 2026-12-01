@@ -505,7 +505,8 @@ final class WooCommerce {
 		$container->get( Automattic\WooCommerce\Internal\AgentReadiness\ReadinessCheckPage::class )->register(); // hooks admin_menu.
 		$container->get( Automattic\WooCommerce\Internal\AgentReadiness\AgenticCommerceSettings::class )->register(); // hooks admin settings + admin_body_class.
 		$container->get( Automattic\WooCommerce\Internal\Webhooks\WebhookTopicNotices::class )->register(); // hooks admin_init.
-		$container->get( Automattic\WooCommerce\Internal\Webhooks\WebhookScheduledActionArgs::class )->register(); // hooks action_scheduler_list_table_column_args (AS admin UI).	}
+		$container->get( Automattic\WooCommerce\Internal\Webhooks\WebhookScheduledActionArgs::class )->register(); // hooks action_scheduler_list_table_column_args (AS admin UI).
+	}
 
 	/**
 	 * Add woocommerce_inbox_variant for the Remote Inbox Notification.
