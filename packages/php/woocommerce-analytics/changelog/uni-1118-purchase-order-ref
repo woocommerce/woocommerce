@@ -1,4 +1,4 @@
 Significance: minor
 Type: added
 
-Link purchase events to their order with a random reference only the store can resolve, cleared on personal data erasure.
+Add a random order reference to purchase events, so the store can match them to orders. It is removed when shopper data is erased.
