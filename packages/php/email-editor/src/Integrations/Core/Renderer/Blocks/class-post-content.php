@@ -101,11 +101,13 @@ class Post_Content {
 			remove_filter( 'the_content', 'wpautop', $wpautop_priority );
 		}
 
-		// Apply the_content filter to process blocks.
-		$post_content = apply_filters( 'the_content', str_replace( ']]>', ']]&gt;', $post_content ) );
-
-		if ( false !== $wpautop_priority ) {
-			add_filter( 'the_content', 'wpautop', $wpautop_priority );
+		try {
+			// Apply the_content filter to process blocks.
+			$post_content = apply_filters( 'the_content', str_replace( ']]>', ']]&gt;', $post_content ) );
+		} finally {
+			if ( false !== $wpautop_priority ) {
+				add_filter( 'the_content', 'wpautop', $wpautop_priority );
+			}
 		}
 
 		// Restore global state.

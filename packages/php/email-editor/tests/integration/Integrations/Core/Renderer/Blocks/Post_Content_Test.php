@@ -361,15 +361,35 @@ class Post_Content_Test extends \Email_Editor_Integration_Test_Case {
 
 	/**
 	 * Rendering Classic content takes wpautop off the_content for that render only, so it is put back
-	 * at the priority the site gave it.
+	 * at the priority the site gave it, even when another the_content callback throws.
+	 *
+	 * @testWith [false]
+	 *           [true]
+	 *
+	 * @param bool $a_callback_throws Whether a the_content callback throws during the render.
 	 */
-	public function testItPutsWpautopBackAtItsPriorityAfterRenderingClassicContent(): void {
+	public function testItPutsWpautopBackAtItsPriorityAfterRenderingClassicContent( bool $a_callback_throws ): void {
 		remove_filter( 'the_content', 'wpautop' );
 		add_filter( 'the_content', 'wpautop', 12 );
+		if ( $a_callback_throws ) {
+			add_filter(
+				'the_content',
+				static function ( string $content ): string {
+					if ( false !== strpos( $content, 'Second' ) ) {
+						throw new \RuntimeException( 'the_content failed' );
+					}
+					return $content;
+				}
+			);
+		}
 		$post_id = $this->factory->post->create( array( 'post_content' => "First\n\nSecond" ) );
 		$block   = new \WP_Block( array( 'blockName' => 'core/post-content' ), array( 'postId' => $post_id ) );
 
-		( new Post_Content() )->render_stateless( array(), '', $block );
+		try {
+			( new Post_Content() )->render_stateless( array(), '', $block );
+		} catch ( \RuntimeException $e ) {
+			$this->assertSame( 'the_content failed', $e->getMessage() );
+		}
 
 		$this->assertSame( 12, has_filter( 'the_content', 'wpautop' ) );
 	}
