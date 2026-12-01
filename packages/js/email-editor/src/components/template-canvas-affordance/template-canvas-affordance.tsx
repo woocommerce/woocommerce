@@ -165,16 +165,15 @@ function getTemplateTarget( canvasDocument: Document ): Element | null {
 	// arbitrary nearby blocks produced visually misleading highlights — see
 	// https://github.com/woocommerce/woocommerce/pull/64703#discussion (manual
 	// QA on the default Woo email template).
-	const templateBlock = canvasDocument.querySelector(
-		'[data-type="core/site-logo"], [data-type="core/site-title"], .wp-block-site-logo, .wp-block-site-title'
-	);
-
 	// A site logo or title inside a template group gets the template area
 	// toolbar instead (see the template-areas component).
-	if (
-		! templateBlock ||
-		templateBlock.closest( '.is-email-template-area' )
-	) {
+	const templateBlock = Array.from(
+		canvasDocument.querySelectorAll(
+			'[data-type="core/site-logo"], [data-type="core/site-title"], .wp-block-site-logo, .wp-block-site-title'
+		)
+	).find( ( block ) => ! block.closest( '.is-email-template-area' ) );
+
+	if ( ! templateBlock ) {
 		return null;
 	}
 

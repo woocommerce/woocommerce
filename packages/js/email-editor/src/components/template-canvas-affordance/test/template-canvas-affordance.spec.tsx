@@ -353,6 +353,24 @@ describe( 'TemplateCanvasAffordance', () => {
 		).not.toBeInTheDocument();
 	} );
 
+	it( 'uses a site title outside the template areas when an earlier one is inside one', async () => {
+		const iframe = addEditorCanvas( {
+			headerContent:
+				'<div class="is-email-template-area"><div class="wp-block-site-logo">Logo</div></div><h1 class="wp-block-site-title">testingbun</h1>',
+		} );
+		setupUseSelectMock();
+
+		render( <TemplateCanvasAffordance /> );
+
+		await waitFor( () => {
+			expect(
+				iframe.contentDocument?.querySelector(
+					'.woocommerce-email-editor-template-area-affordance__frame'
+				)
+			).toBeInTheDocument();
+		} );
+	} );
+
 	it( 'asks before opening the template when edit template is clicked', async () => {
 		const iframe = addEditorCanvas();
 		const { onNavigateToEntityRecord } = setupUseSelectMock();
