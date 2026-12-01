@@ -3206,45 +3206,54 @@ class WC_REST_Orders_Controller_Tests extends WC_REST_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Additional checkout fields can be requested with the _fields parameter.
+	 * Data provider for the _fields parameter test, run with HPOS on and off.
 	 *
-	 * @testWith [true]
-	 *           [false]
-	 *
-	 * @param bool $hpos_enabled Whether HPOS is enabled.
+	 * @return array[] Cases of HPOS enabled, `_fields` value and expected top-level keys.
 	 */
-	public function test_additional_checkout_fields_can_be_requested_with_fields_param( bool $hpos_enabled ): void {
-		$this->toggle_cot_feature_and_usage( $hpos_enabled );
-		$this->register_additional_checkout_fields();
-		$order = $this->create_order_with_additional_checkout_fields( true );
+	public function provide_additional_checkout_fields_param_cases(): array {
+		$fields_params = array(
+			'fields requested'     => array( 'id,additional_checkout_fields', array( 'id', 'additional_checkout_fields' ) ),
+			'fields not requested' => array( 'id', array( 'id' ) ),
+		);
 
-		$request = new WP_REST_Request( 'GET', '/wc/v3/orders/' . $order->get_id() );
-		$request->set_param( '_fields', 'id,additional_checkout_fields' );
-		$response = $this->server->dispatch( $request );
+		$hpos_modes = array(
+			'HPOS on'  => true,
+			'HPOS off' => false,
+		);
 
-		$data = $response->get_data();
-		$this->assertSame( array( 'id', 'additional_checkout_fields' ), array_keys( $data ) );
-		$this->assertSame( 'First', $data['additional_checkout_fields']['billing'][0]['value'] );
+		$cases = array();
+		foreach ( $hpos_modes as $hpos_label => $hpos_enabled ) {
+			foreach ( $fields_params as $fields_label => $fields_param ) {
+				$cases[ "$hpos_label, $fields_label" ] = array_merge( array( $hpos_enabled ), $fields_param );
+			}
+		}
+
+		return $cases;
 	}
 
 	/**
-	 * @testdox Additional checkout fields are left out when the _fields parameter doesn't request them.
+	 * @testdox Additional checkout fields are returned only when the _fields parameter requests them.
 	 *
-	 * @testWith [true]
-	 *           [false]
+	 * @dataProvider provide_additional_checkout_fields_param_cases
 	 *
-	 * @param bool $hpos_enabled Whether HPOS is enabled.
+	 * @param bool     $hpos_enabled  Whether HPOS is enabled.
+	 * @param string   $fields_param  Value of the `_fields` parameter.
+	 * @param string[] $expected_keys Top-level keys the response should have.
 	 */
-	public function test_additional_checkout_fields_are_left_out_when_not_in_fields_param( bool $hpos_enabled ): void {
+	public function test_additional_checkout_fields_follow_fields_param( bool $hpos_enabled, string $fields_param, array $expected_keys ): void {
 		$this->toggle_cot_feature_and_usage( $hpos_enabled );
 		$this->register_additional_checkout_fields();
 		$order = $this->create_order_with_additional_checkout_fields( true );
 
 		$request = new WP_REST_Request( 'GET', '/wc/v3/orders/' . $order->get_id() );
-		$request->set_param( '_fields', 'id' );
+		$request->set_param( '_fields', $fields_param );
 		$response = $this->server->dispatch( $request );
 
-		$this->assertSame( array( 'id' ), array_keys( $response->get_data() ) );
+		$data = $response->get_data();
+		$this->assertSame( $expected_keys, array_keys( $data ) );
+		if ( in_array( 'additional_checkout_fields', $expected_keys, true ) ) {
+			$this->assertSame( 'First', $data['additional_checkout_fields']['billing'][0]['value'] );
+		}
 	}
 
 	/**
