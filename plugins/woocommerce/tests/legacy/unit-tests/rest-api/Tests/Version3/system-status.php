@@ -201,6 +201,33 @@ class WC_Tests_REST_System_Status extends WC_REST_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should report remote post as working after posting the IPN check command to PayPal's ipnpb host.
+	 */
+	public function test_get_system_status_info_environment_remote_post(): void {
+		delete_transient( 'woocommerce_test_remote_post' );
+		$posted_urls = array();
+		add_filter(
+			'pre_http_request',
+			function ( $preempt, $args, $url ) use ( &$posted_urls ) {
+				if ( 'POST' === ( $args['method'] ?? '' ) ) {
+					$posted_urls[] = $url;
+				}
+				return $preempt;
+			},
+			1,
+			3
+		);
+		wp_set_current_user( self::$administrator_user );
+
+		$request = new WP_REST_Request( 'GET', '/wc/v3/system_status' );
+		$request->set_query_params( array( '_fields' => 'environment' ) );
+		$environment = (array) $this->server->dispatch( $request )->get_data()['environment'];
+
+		$this->assertSame( array( 'https://ipnpb.paypal.com/cgi-bin/webscr' ), $posted_urls, 'The remote post check should post once, to the host the PayPal IPN check uses.' );
+		$this->assertTrue( $environment['remote_post_successful'], 'A 2xx response should mark remote post as working.' );
+	}
+
+	/**
 	 * Test to make sure database response is correct.
 	 *
 	 * @since 3.5.0
