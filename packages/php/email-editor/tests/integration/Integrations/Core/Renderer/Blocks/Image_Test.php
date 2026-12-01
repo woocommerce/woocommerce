@@ -11,6 +11,7 @@ namespace Automattic\WooCommerce\EmailEditor\Integrations\Core\Renderer\Blocks;
 use Automattic\WooCommerce\EmailEditor\Engine\Email_Editor;
 use Automattic\WooCommerce\EmailEditor\Engine\Renderer\ContentRenderer\Rendering_Context;
 use Automattic\WooCommerce\EmailEditor\Engine\Theme_Controller;
+use Automattic\WooCommerce\EmailEditor\Integrations\Utils\Styles_Helper;
 
 /**
  * Integration test for Image class
@@ -609,6 +610,70 @@ class Image_Test extends \Email_Editor_Integration_Test_Case {
 
 		$this->assertSame( '400', $this->get_image_attribute( $rendered, 'width' ) );
 		$this->assertSame( '200', $this->get_image_attribute( $rendered, 'height' ) );
+	}
+
+	/**
+	 * Test a width the author resized the image to is capped at the width available to it.
+	 *
+	 * Outlook sizes the image from its width attribute and ignores `max-width`, so an image wider
+	 * than its column would squeeze the next column. Widths that fit are kept.
+	 *
+	 * @dataProvider provide_resized_image_widths
+	 * @param string $block_width Width saved on the block.
+	 * @param string $expected_width Expected width attribute.
+	 * @param string $expected_height Expected height attribute.
+	 * @param string $expected_display_width Expected width of the img style and of the table wrapping the image.
+	 */
+	public function testItCapsAResizedImageAtTheAvailableWidth( string $block_width, string $expected_width, string $expected_height, string $expected_display_width ): void {
+		$image_content                        = sprintf(
+			'<figure class="wp-block-image size-large is-resized"><img src="https://test.com/wp-content/uploads/2023/05/image.jpg" alt="" width="1000" height="500" style="width:%s"/></figure>',
+			$block_width
+		);
+		$parsed_image                         = $this->parsed_image;
+		$parsed_image['attrs']['width']       = $block_width;
+		$parsed_image['email_attrs']['width'] = '300px';
+		$parsed_image['innerHTML']            = $image_content;
+
+		$rendered = $this->image_renderer->render( $image_content, $parsed_image, $this->rendering_context );
+
+		$this->assertSame( $expected_width, $this->get_image_attribute( $rendered, 'width' ) );
+		$this->assertSame( $expected_height, $this->get_image_attribute( $rendered, 'height' ) );
+		$this->assertSame( $expected_display_width, Styles_Helper::parse_styles_to_array( (string) $this->get_image_attribute( $rendered, 'style' ) )['width'] ?? null );
+		$html = new \WP_HTML_Tag_Processor( $rendered );
+		$this->assertTrue( $html->next_tag( array( 'class_name' => 'email-table-with-width' ) ) );
+		$this->assertSame( $expected_display_width, $html->get_attribute( 'width' ) );
+	}
+
+	/**
+	 * Test a fixed height saved in the style of a resized image is scaled with the capped width, so the image keeps its shape.
+	 */
+	public function testItScalesAFixedHeightWithTheCappedWidth(): void {
+		$image_content                        = '<figure class="wp-block-image size-large is-resized"><img src="https://test.com/wp-content/uploads/2023/05/image.jpg" alt="" style="width:500px;height:400px"/></figure>';
+		$parsed_image                         = $this->parsed_image;
+		$parsed_image['attrs']['width']       = '500px';
+		$parsed_image['email_attrs']['width'] = '300px';
+		$parsed_image['innerHTML']            = $image_content;
+
+		$rendered = $this->image_renderer->render( $image_content, $parsed_image, $this->rendering_context );
+		$styles   = Styles_Helper::parse_styles_to_array( (string) $this->get_image_attribute( $rendered, 'style' ) );
+
+		$this->assertSame( '300', $this->get_image_attribute( $rendered, 'width' ) );
+		// 400 * ( 300 / 500 ) = 240.
+		$this->assertSame( '240', $this->get_image_attribute( $rendered, 'height' ) );
+		$this->assertSame( '300px', $styles['width'] ?? null );
+		$this->assertSame( '240px', $styles['height'] ?? null );
+	}
+
+	/**
+	 * Widths saved on an image block rendered into a 300px column.
+	 *
+	 * @return array<string, array{0: string, 1: string, 2: string, 3: string}>
+	 */
+	public function provide_resized_image_widths(): array {
+		return array(
+			'wider than the column'    => array( '500px', '300', '150', '300px' ),
+			'narrower than the column' => array( '200px', '200', '100', '200px' ),
+		);
 	}
 
 	/**

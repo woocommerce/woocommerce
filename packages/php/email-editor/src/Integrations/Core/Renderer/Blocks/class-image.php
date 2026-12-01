@@ -41,6 +41,7 @@ class Image extends Abstract_Block_Renderer {
 		$anchor_data_link_href = $parsed_html['anchor_data_link_href'];
 
 		$parsed_block = $this->add_image_size_when_missing( $parsed_block, $image_url );
+		$parsed_block = $this->cap_width_at_available_width( $parsed_block );
 		$image        = $this->add_image_dimensions( $image, $parsed_block );
 		$image        = $this->apply_server_crop( $image, $parsed_block );
 
@@ -153,6 +154,27 @@ class Image extends Abstract_Block_Renderer {
 		$width = isset( $image_size ) ? min( $image_size, $max_width ) : $max_width;
 
 		$parsed_block['attrs']['width'] = "{$width}px";
+		return $parsed_block;
+	}
+
+	/**
+	 * Cap a pixel width the author set on the block at the width available to the image.
+	 *
+	 * Outlook sizes an image from its width attribute and ignores `max-width`, so a resized image
+	 * wider than its column would push the column split apart. Other units are left unchanged.
+	 *
+	 * @param array $parsed_block Parsed block.
+	 */
+	private function cap_width_at_available_width( array $parsed_block ): array {
+		$block_width = is_scalar( $parsed_block['attrs']['width'] ?? null ) ? trim( (string) $parsed_block['attrs']['width'] ) : '';
+		if ( ! isset( $parsed_block['email_attrs']['width'] ) || ! preg_match( '/^\d+(?:\.\d+)?px$/', $block_width ) ) {
+			return $parsed_block;
+		}
+
+		$max_width = Styles_Helper::parse_value( $parsed_block['email_attrs']['width'] );
+		if ( $max_width > 0 && Styles_Helper::parse_value( $block_width ) > $max_width ) {
+			$parsed_block['attrs']['width'] = "{$max_width}px";
+		}
 		return $parsed_block;
 	}
 
@@ -348,9 +370,13 @@ class Image extends Abstract_Block_Renderer {
 			if ( isset( $parsed_block['attrs']['width'] ) ) {
 				$block_width = (string) $parsed_block['attrs']['width'];
 				$width       = Styles_Helper::parse_value( $block_width );
+				$is_percent  = strpos( $block_width, '%' ) !== false;
 				// A percentage can't be scaled against, and a fixed height is the author's choice.
-				if ( ! $has_fixed_height && strpos( $block_width, '%' ) === false ) {
+				if ( ! $has_fixed_height && ! $is_percent ) {
 					Html_Processing_Helper::scale_height_attribute( $html, $width );
+				}
+				if ( ! $is_percent ) {
+					$this->cap_style_size( $html, $styles, $width );
 				}
 				/* @phpstan-ignore-next-line Wrong annotation for parameter in WP. */
 				$html->set_attribute( 'width', esc_attr( $width ) );
@@ -359,6 +385,36 @@ class Image extends Abstract_Block_Renderer {
 		}
 
 		return $block_content;
+	}
+
+	/**
+	 * Shrink the size a resized image saves in its style to the capped width.
+	 *
+	 * A fixed height is scaled by the same factor as the width, so the image keeps its shape.
+	 *
+	 * @param \WP_HTML_Tag_Processor $html Processor positioned on the img tag.
+	 * @param array                  $styles The img tag's parsed style declarations.
+	 * @param float                  $width Width in pixels the image is rendered at.
+	 */
+	private function cap_style_size( \WP_HTML_Tag_Processor $html, array $styles, float $width ): void {
+		$style_width = $styles['width'] ?? '';
+		if ( ! is_string( $style_width ) || ! str_ends_with( trim( $style_width ), 'px' ) || Styles_Helper::parse_value( $style_width ) <= $width ) {
+			return;
+		}
+
+		$sizes        = array( 'width' => $width );
+		$style_height = $styles['height'] ?? '';
+		if ( is_string( $style_height ) && str_ends_with( trim( $style_height ), 'px' ) ) {
+			$sizes['height'] = max( 1, (int) round( Styles_Helper::parse_value( $style_height ) * $width / Styles_Helper::parse_value( $style_width ) ) );
+			$html->set_attribute( 'height', (string) $sizes['height'] );
+		}
+
+		/** @var string $style */ // phpcs:ignore Generic.Commenting.DocComment.MissingShort -- used for phpstan
+		$style = $html->get_attribute( 'style' ) ?? '';
+		foreach ( $sizes as $property => $value ) {
+			$style = (string) preg_replace( '/(^|;)(\s*)' . $property . '\s*:[^;]*/i', '${1}${2}' . $property . ':' . $value . 'px', $style );
+		}
+		$html->set_attribute( 'style', esc_attr( $style ) );
 	}
 
 	/**

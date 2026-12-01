@@ -764,6 +764,25 @@ class Blocks_Width_Preprocessor_Test extends \Email_Editor_Unit_Test {
 	}
 
 	/**
+	 * Test a block with a pixel width gets no more than its column's width, so an image resized wider than its column can't push the row apart
+	 */
+	public function testItCapsAPixelWidthAtTheColumnWidth(): void {
+		$blocks = $this->get_columns_blocks( array( '50%', '50%' ) );
+
+		$blocks[0]['innerBlocks'][0]['innerBlocks'] = array(
+			array(
+				'blockName'   => 'core/image',
+				'attrs'       => array( 'width' => '500px' ),
+				'innerBlocks' => array(),
+			),
+		);
+
+		$result = $this->preprocessor->preprocess( $blocks, array( 'contentSize' => '600px' ), $this->styles );
+
+		$this->assertSame( '300px', $result[0]['innerBlocks'][0]['innerBlocks'][0]['email_attrs']['width'] );
+	}
+
+	/**
 	 * Test a row with no room left (padding wider than the parent) is left alone instead of shrunk to negative widths
 	 */
 	public function testItDoesNotShrinkColumnsInARowWithNoRoom(): void {

@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Cap images resized wider than their column at the column width, so Columns blocks keep their split in emails.
