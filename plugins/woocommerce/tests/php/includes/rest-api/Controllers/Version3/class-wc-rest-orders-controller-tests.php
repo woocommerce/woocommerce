@@ -3290,4 +3290,27 @@ class WC_REST_Orders_Controller_Tests extends WC_REST_Unit_Test_Case {
 		$this->assertSame( 'test/rest-floor', $fields['billing'][0]['id'], 'The field with a saved billing value should be listed.' );
 		$this->assertSame( array(), $fields['shipping'], 'The same field without a shipping value should not be listed.' );
 	}
+
+	/**
+	 * @testdox A field with a stored value that is not scalar is left out instead of failing the response.
+	 *
+	 * @testWith [true]
+	 *           [false]
+	 *
+	 * @param bool $hpos_enabled Whether HPOS is enabled.
+	 */
+	public function test_additional_checkout_fields_leave_out_non_scalar_values( bool $hpos_enabled ): void {
+		$this->toggle_cot_feature_and_usage( $hpos_enabled );
+		$this->register_additional_checkout_fields();
+		$order = $this->create_order_with_additional_checkout_fields( true );
+		$order->update_meta_data( CheckoutFields::get_group_key( 'billing' ) . 'test/rest-floor', array( '1' ) );
+		$order->save();
+
+		$response = $this->server->dispatch( new WP_REST_Request( 'GET', '/wc/v3/orders/' . $order->get_id() ) );
+
+		$this->assertSame( 200, $response->get_status() );
+		$fields = $response->get_data()['additional_checkout_fields'];
+		$this->assertSame( array(), $fields['billing'], 'A field with an array value should not be listed.' );
+		$this->assertSame( 'Ground', $fields['shipping'][0]['value'], 'Fields with valid values should still be listed.' );
+	}
 }

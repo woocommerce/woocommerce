@@ -620,6 +620,11 @@ class WC_REST_Orders_Controller extends WC_REST_Orders_V2_Controller {
 			$fields = $checkout_fields->get_order_additional_fields_with_values( $order, $location, $group, 'edit' );
 			$items  = array();
 			foreach ( $fields as $key => $field ) {
+				// Field types only format scalar values, so skip anything else stored in the meta.
+				if ( ! is_scalar( $field['value'] ) ) {
+					continue;
+				}
+
 				$display_value = $checkout_fields->format_additional_field_value( $field['value'], $field );
 
 				$items[] = array(
