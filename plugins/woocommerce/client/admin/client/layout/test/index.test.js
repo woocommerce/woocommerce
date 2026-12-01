@@ -16,6 +16,7 @@ import { NoMatch } from '../NoMatch';
 // Backs useUser(), which _Layout uses to decide which pages the current user
 // can open.
 const mockedGetCurrentUser = jest.fn().mockReturnValue( {
+	id: 1,
 	is_super_admin: true,
 } );
 
@@ -88,7 +89,7 @@ describe( 'Layout', () => {
 		);
 		jest.useFakeTimers();
 		jest.clearAllMocks();
-		mockedGetCurrentUser.mockReturnValue( { is_super_admin: true } );
+		mockedGetCurrentUser.mockReturnValue( { id: 1, is_super_admin: true } );
 	} );
 
 	afterEach( () => {
@@ -140,6 +141,7 @@ describe( 'Layout', () => {
 			// /setup-wizard is a real, always-registered page requiring the
 			// manage_woocommerce capability - simulate a user without it.
 			mockedGetCurrentUser.mockReturnValue( {
+				id: 2,
 				is_super_admin: false,
 				capabilities: {},
 			} );
@@ -177,6 +179,7 @@ describe( 'Layout', () => {
 
 			// Once the user loads without the capability, they're denied.
 			mockedGetCurrentUser.mockReturnValue( {
+				id: 2,
 				is_super_admin: false,
 				capabilities: {},
 			} );
@@ -187,9 +190,29 @@ describe( 'Layout', () => {
 			).toBeInTheDocument();
 		} );
 
+		it( 'should keep a registered page loading while the current user is an unresolved empty record', () => {
+			// core-data's current user is `{}` until it resolves.
+			mockedGetCurrentUser.mockReturnValue( {} );
+			mockPath( '/setup-wizard' );
+			render( <Layout /> );
+
+			act( () => {
+				jest.advanceTimersByTime( 5000 );
+			} );
+
+			expect( screen.getByText( 'spinner' ) ).toBeInTheDocument();
+			expect(
+				screen.queryByRole( 'heading', { name: 'Access denied' } )
+			).not.toBeInTheDocument();
+			expect(
+				screen.queryByRole( 'heading', { name: 'Page not found' } )
+			).not.toBeInTheDocument();
+		} );
+
 		it( 'should let an open page win over a denied page whose pattern differs only by parameter name', () => {
 			const namespace = `woocommerce/woocommerce/test_${ PAGES_FILTER }`;
 			mockedGetCurrentUser.mockReturnValue( {
+				id: 2,
 				is_super_admin: false,
 				capabilities: {},
 			} );
@@ -225,6 +248,7 @@ describe( 'Layout', () => {
 		it( 'should deny a path that only matches pages the user cannot open, rather than report it as not found', () => {
 			const namespace = `woocommerce/woocommerce/test_${ PAGES_FILTER }`;
 			mockedGetCurrentUser.mockReturnValue( {
+				id: 2,
 				is_super_admin: false,
 				capabilities: {},
 			} );
@@ -251,6 +275,7 @@ describe( 'Layout', () => {
 
 		it( 'should still show a not found message for an unmatched path even when the user lacks other capabilities', () => {
 			mockedGetCurrentUser.mockReturnValue( {
+				id: 2,
 				is_super_admin: false,
 				capabilities: {},
 			} );

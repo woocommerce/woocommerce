@@ -220,8 +220,12 @@ export const _Layout = () => {
 	const { currentUserCan, user } = useUser();
 	const pages = usePages() as Page[];
 
+	// Before it resolves, core-data's current user is `{}` rather than
+	// undefined, so check for a real user record.
+	const isUserResolved = Boolean( user?.id );
 	const canOpen = ( page: Page ) =>
-		! page.capability || currentUserCan( page.capability );
+		! page.capability ||
+		( isUserResolved && currentUserCan( page.capability ) );
 	const openShapes = new Set(
 		pages.filter( canOpen ).map( ( page ) => getPatternShape( page.path ) )
 	);
@@ -237,7 +241,7 @@ export const _Layout = () => {
 
 		// Until the user loads, their capabilities are unknown: wait rather
 		// than deny access or fall through to "not found".
-		if ( ! user ) {
+		if ( ! isUserResolved ) {
 			return [
 				getStandInPage(
 					page,
