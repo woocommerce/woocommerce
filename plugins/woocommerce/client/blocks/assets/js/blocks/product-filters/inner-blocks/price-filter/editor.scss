@@ -1,6 +1,16 @@
-.wc-block-product-filter-price__range-input {
+// Same height for every row, including the last one, which has no field.
+// Scoped so it wins over the HStack's own styles, which load later.
+.wc-block-product-filter-price__ranges .wc-block-product-filter-price__range-row {
+	min-height: $grid-unit-50;
+}
+
+.wc-block-product-filter-price__range-start {
 	flex: 1;
-	min-width: 0;
+	font-variant-numeric: tabular-nums;
+}
+
+.wc-block-product-filter-price__range-input {
+	flex: 0 0 112px;
 
 	input {
 		text-align: end;

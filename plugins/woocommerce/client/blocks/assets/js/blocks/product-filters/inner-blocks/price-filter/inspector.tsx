@@ -35,7 +35,12 @@ import {
  * Internal dependencies
  */
 import type { EditProps } from './types';
-import { getPriceRanges, nextSplitPoint, suggestSplitPoints } from './utils';
+import {
+	formatWholePrice,
+	getPriceRanges,
+	nextSplitPoint,
+	suggestSplitPoints,
+} from './utils';
 import './editor.scss';
 
 export const SLIDER_DISPLAY_STYLE = 'woocommerce/product-filter-price-slider';
@@ -75,56 +80,8 @@ const PriceRangesControl = ( {
 			nextSplitPoint( lastPoint ),
 		] );
 
-	const setPoint = ( index: number, value: string | undefined ) => {
-		const next = [ ...priceRanges ];
-		next[ index ] = Number( value );
-		onChange( next );
-	};
-
-	// One row per range: a min and a max field, like the Price Range setting
-	// in Product Collection. A row's max and the next row's min are the same
-	// split point, so editing either one moves both.
-	const priceField = (
-		label: string,
-		pointIndex: number | null,
-		placeholder: string
-	) => (
-		<NumberControl
-			__next40pxDefaultSize
-			className="wc-block-product-filter-price__range-input"
-			hideLabelFromVision
-			label={ label }
-			value={ pointIndex === null ? '' : priceRanges[ pointIndex ] }
-			placeholder={ placeholder }
-			disabled={ pointIndex === null }
-			min={ 1 }
-			step={ 1 }
-			spinControls="none"
-			prefix={
-				prefix ? (
-					<InputControlPrefixWrapper>
-						{ prefix.trim() }
-					</InputControlPrefixWrapper>
-				) : undefined
-			}
-			suffix={
-				suffix ? (
-					<InputControlSuffixWrapper>
-						{ suffix.trim() }
-					</InputControlSuffixWrapper>
-				) : undefined
-			}
-			onChange={ ( value: string | undefined ) =>
-				pointIndex !== null && setPoint( pointIndex, value )
-			}
-			onBlur={ () => onChange( cleanSplitPoints( priceRanges ) ) }
-		/>
-	);
-
-	const rowCount = priceRanges.length + 1;
-
 	return (
-		<VStack spacing={ 2 } className="wc-block-product-filter-price__ranges">
+		<VStack spacing={ 3 } className="wc-block-product-filter-price__ranges">
 			<HStack>
 				<Text weight={ 500 }>
 					{ __( 'Price ranges', 'woocommerce' ) }
@@ -152,59 +109,94 @@ const PriceRangesControl = ( {
 					/>
 				</HStack>
 			</HStack>
-			{ Array.from( { length: rowCount }, ( _, row ) => {
-				const isFirst = row === 0;
-				const isLast = row === rowCount - 1;
-				return (
+			<VStack spacing={ 2 }>
+				{ priceRanges.map( ( point, index ) => (
 					<HStack
-						key={ row }
+						key={ index }
 						spacing={ 2 }
 						className="wc-block-product-filter-price__range-row"
 					>
-						{ priceField(
-							sprintf(
+						<Text className="wc-block-product-filter-price__range-start">
+							{ index === 0
+								? __( 'Up to', 'woocommerce' )
+								: sprintf(
+										/* translators: %s is the formatted price where the range starts. */
+										__( '%s to', 'woocommerce' ),
+										formatWholePrice(
+											priceRanges[ index - 1 ]
+										)
+									) }
+						</Text>
+						<NumberControl
+							className="wc-block-product-filter-price__range-input"
+							__next40pxDefaultSize
+							hideLabelFromVision
+							label={ sprintf(
 								/* translators: %d is the range number. */
-								__( 'Range %d minimum price', 'woocommerce' ),
-								row + 1
-							),
-							isFirst ? null : row - 1,
-							__( 'No min', 'woocommerce' )
-						) }
-						<span aria-hidden="true">&ndash;</span>
-						{ priceField(
-							sprintf(
-								/* translators: %d is the range number. */
-								__( 'Range %d maximum price', 'woocommerce' ),
-								row + 1
-							),
-							isLast ? null : row,
-							__( 'No max', 'woocommerce' )
-						) }
+								__( 'Range %d ends at', 'woocommerce' ),
+								index + 1
+							) }
+							value={ point }
+							min={ 1 }
+							step={ 1 }
+							spinControls="none"
+							prefix={
+								prefix ? (
+									<InputControlPrefixWrapper>
+										{ prefix.trim() }
+									</InputControlPrefixWrapper>
+								) : undefined
+							}
+							suffix={
+								suffix ? (
+									<InputControlSuffixWrapper>
+										{ suffix.trim() }
+									</InputControlSuffixWrapper>
+								) : undefined
+							}
+							onChange={ ( value: string | undefined ) => {
+								const next = [ ...priceRanges ];
+								next[ index ] = Number( value );
+								onChange( next );
+							} }
+							onBlur={ () =>
+								onChange( cleanSplitPoints( priceRanges ) )
+							}
+						/>
 						<Button
 							icon={ closeSmall }
 							size="small"
 							label={ sprintf(
-								/* translators: %d is the range number. */
-								__( 'Remove range %d', 'woocommerce' ),
-								row + 1
+								/* translators: %s is the formatted price where two ranges meet. */
+								__( 'Remove the split at %s', 'woocommerce' ),
+								formatWholePrice( point )
 							) }
-							disabled={ rowCount < 3 }
+							disabled={ priceRanges.length < 2 }
 							onClick={ () =>
-								// Merge this range into its neighbor by dropping one of its edges.
 								onChange(
 									priceRanges.filter(
-										( _point, i ) =>
-											i !== ( isLast ? row - 1 : row )
+										( _, i ) => i !== index
 									)
 								)
 							}
 						/>
 					</HStack>
-				);
-			} ) }
+				) ) }
+				{ lastPoint > 0 && (
+					<HStack className="wc-block-product-filter-price__range-row">
+						<Text className="wc-block-product-filter-price__range-start">
+							{ sprintf(
+								/* translators: %s is the formatted price where the last range starts. */
+								__( 'From %s', 'woocommerce' ),
+								formatWholePrice( lastPoint )
+							) }
+						</Text>
+					</HStack>
+				) }
+			</VStack>
 			<Text variant="muted" size={ 12 }>
 				{ __(
-					'Ranges with no products are hidden on the shop.',
+					'Each price is where one range ends and the next starts. Ranges with no products are hidden.',
 					'woocommerce'
 				) }
 			</Text>
