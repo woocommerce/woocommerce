@@ -154,8 +154,14 @@ class ProductAttributesQueryTest extends WC_Unit_Test_Case {
 	 * @testdox Should match the search against the slug without the pa_ prefix, so pa, a_ or _ do not match every attribute.
 	 */
 	public function test_search_ignores_the_taxonomy_prefix(): void {
-		$ids = array();
-		foreach ( array( 'color' => 'Color', 'garment-fit' => 'Fit', 'pattern' => 'Pattern', 'spa_size' => 'Spa Size' ) as $slug => $name ) {
+		$ids        = array();
+		$attributes = array(
+			'color'       => 'Color',
+			'garment-fit' => 'Fit',
+			'pattern'     => 'Pattern',
+			'spa_size'    => 'Spa Size',
+		);
+		foreach ( $attributes as $slug => $name ) {
 			$ids[] = wc_create_attribute(
 				array(
 					'name' => $name,

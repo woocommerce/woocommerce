@@ -154,7 +154,7 @@ class ProductAttributesQuery extends AbstractDomainAbility implements AbilityDef
 					),
 				),
 				'search'              => array(
-					'description' => __( 'Match part of the attribute label or slug, ignoring case.', 'woocommerce' ),
+					'description' => __( 'Match part of the label or unprefixed slug, ignoring case. To search by taxonomy name, start with pa_ and include at least one character of the slug.', 'woocommerce' ),
 					'type'        => 'string',
 				),
 				'terms_per_attribute' => array(
