@@ -787,6 +787,7 @@ class StockNotificationsDataStoreTests extends \WC_Unit_Test_Case {
 	 * Test querying notifications with a last attempt limit.
 	 */
 	public function test_query_notifications_with_last_attempt_limit() {
+		$now          = time();
 		$notification = new Notification();
 		$notification->set_product_id( 1 );
 		$notification->set_user_id( 1 );
@@ -794,29 +795,29 @@ class StockNotificationsDataStoreTests extends \WC_Unit_Test_Case {
 
 		$notifications = $this->data_store->query(
 			array(
-				'last_attempt_limit' => time(),
+				'last_attempt_limit' => $now,
 			)
 		);
 		// First notification is returned because it has no last attempt date.
 		$this->assertCount( 1, $notifications );
 
-		$notification->set_date_last_attempt( time() );
+		$notification->set_date_last_attempt( $now );
 		$notification->save();
 
 		$notifications = $this->data_store->query(
 			array(
-				'last_attempt_limit' => time(),
+				'last_attempt_limit' => $now,
 			)
 		);
 		// Second notification is returned because we need to older than now.
 		$this->assertCount( 0, $notifications );
 
-		$notification->set_date_last_attempt( time() - 1000 );
+		$notification->set_date_last_attempt( $now - 1000 );
 		$notification->save();
 
 		$notifications = $this->data_store->query(
 			array(
-				'last_attempt_limit' => time(),
+				'last_attempt_limit' => $now,
 			)
 		);
 		$this->assertCount( 1, $notifications );
@@ -971,6 +972,40 @@ class StockNotificationsDataStoreTests extends \WC_Unit_Test_Case {
 		$this->assertCount( 1, $notifications );
 		$this->assertInstanceOf( Notification::class, $notifications[0] );
 		$this->assertEquals( 'test@test.com', $notifications[0]->get_user_email() );
+	}
+
+	/**
+	 * @testdox query() returning objects should build them from the fetched rows and load all meta in one query.
+	 */
+	public function test_query_objects_does_not_read_each_notification(): void {
+		global $wpdb;
+
+		$ids = array();
+		for ( $i = 1; $i <= 3; $i++ ) {
+			$notification = new Notification();
+			$notification->set_product_id( 1 );
+			$notification->set_user_email( "test{$i}@test.com" );
+			$notification->add_meta_data( 'test_meta', "value_{$i}" );
+			$notification->save();
+			$ids[] = $notification->get_id();
+		}
+
+		$queries_before = $wpdb->num_queries;
+		$notifications  = $this->data_store->query(
+			array(
+				'product_id' => 1,
+				'return'     => 'objects',
+			)
+		);
+
+		$this->assertSame( 2, $wpdb->num_queries - $queries_before, 'Expected one query for the rows and one for their meta.' );
+		$this->assertCount( 3, $notifications );
+		foreach ( $notifications as $index => $notification ) {
+			$this->assertSame( $ids[ $index ], $notification->get_id() );
+			$this->assertSame( 'value_' . ( $index + 1 ), $notification->get_meta( 'test_meta' ) );
+			$this->assertEquals( ( new Notification( $ids[ $index ] ) )->get_data(), $notification->get_data() );
+			$this->assertEmpty( $notification->get_changes() );
+		}
 	}
 
 	/**
