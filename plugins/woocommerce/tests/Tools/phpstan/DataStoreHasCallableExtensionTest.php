@@ -13,12 +13,6 @@ use PHPStan\Testing\TypeInferenceTestCase;
 
 /**
  * Tests for DataStoreHasCallableExtension.
- *
- * Runs in its own process. Sharing the process with the StagedWriteRule tests makes them fail when this test runs
- * first.
- *
- * @runTestsInSeparateProcesses
- * @preserveGlobalState disabled
  */
 final class DataStoreHasCallableExtensionTest extends TypeInferenceTestCase {
 
