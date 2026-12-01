@@ -61,7 +61,7 @@ class PaymentGatewayUpdate extends AbstractDomainAbility implements AbilityDefin
 				'annotations'  => array(
 					'readonly'    => false,
 					'idempotent'  => true,
-					'destructive' => false,
+					'destructive' => true,
 				),
 			),
 		);
