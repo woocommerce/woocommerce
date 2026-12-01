@@ -24,11 +24,6 @@ class Order_Reference {
 	const META_KEY = '_wc_analytics_order_ref';
 
 	/**
-	 * Woo Ads overwrites `order_id` with its own reference, so on its stores a lookup has to check this key too.
-	 */
-	const WOO_ADS_META_KEY = '_woo_ads_order_ref';
-
-	/**
 	 * Largest reference handed out: 2^53 - 1, so it stays exact through any JSON reader.
 	 */
 	const MAX = 9007199254740991;

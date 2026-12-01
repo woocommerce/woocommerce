@@ -125,20 +125,20 @@ class Order_Reference_Test extends BaseTestCase {
 	}
 
 	/**
-	 * Forgetting removes only the package's reference.
+	 * Forgetting removes only the package's reference, not Woo Ads' own, which Woo Ads erases itself.
 	 */
 	public function test_forget_removes_the_reference(): void {
 		$order = $this->order(
 			1,
 			array(
-				Order_Reference::META_KEY         => '11',
-				Order_Reference::WOO_ADS_META_KEY => '22',
+				Order_Reference::META_KEY => '11',
+				'_woo_ads_order_ref'      => '22',
 			)
 		);
 
 		$this->assertTrue( Order_Reference::forget( $order ) );
 		$this->assertSame( '', $order->get_meta( Order_Reference::META_KEY ) );
-		$this->assertSame( '22', $order->get_meta( Order_Reference::WOO_ADS_META_KEY ) );
+		$this->assertSame( '22', $order->get_meta( '_woo_ads_order_ref' ) );
 		$this->assertFalse( Order_Reference::forget( $order ) );
 		$this->assertFalse( Order_Reference::forget( 'not an order' ) );
 	}
