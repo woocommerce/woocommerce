@@ -12,7 +12,6 @@ use Automattic\Jetpack\Assets;
 use Automattic\Jetpack\Connection\Manager as Jetpack_Connection;
 use Automattic\Woocommerce_Analytics\Consent_Manager;
 use Automattic\Woocommerce_Analytics\My_Account;
-use Automattic\Woocommerce_Analytics\Order_Reference;
 use Automattic\Woocommerce_Analytics\Universal;
 use Automattic\Woocommerce_Analytics\WC_Analytics_Tracking_Proxy;
 
@@ -103,9 +102,6 @@ class Woocommerce_Analytics {
 	 * @return void
 	 */
 	public static function init() {
-		// Before the tracking check: orders keep their reference after a store stops tracking.
-		Order_Reference::init_hooks();
-
 		if ( ! self::should_track_store() || did_action( 'woocommerce_analytics_init' ) ) {
 			return;
 		}

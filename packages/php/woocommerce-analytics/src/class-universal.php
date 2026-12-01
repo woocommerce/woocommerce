@@ -361,15 +361,13 @@ class Universal {
 			$checkout_page_contains_checkout_shortcode = '1';
 		}
 
-		$order_items = $order->get_items();
-
 		// Set before the event props filter runs, so a callback (Woo Ads) can still replace it.
-		$order_reference_props = ! empty( $order_items ) && WC_Analytics_Tracking::can_record_events()
+		$order_reference_props = WC_Analytics_Tracking::can_record_events()
 			? array( 'order_id' => (string) Order_Reference::for_order( $order ) )
 			: array();
 
 		// loop through products in the order and queue a purchase event.
-		foreach ( $order_items as $order_item ) {
+		foreach ( $order->get_items() as $order_item ) {
 			// @phan-suppress-next-line PhanUndeclaredMethod -- Checked before being called. See also https://github.com/phan/phan/issues/1204.
 			$product_id = is_callable( array( $order_item, 'get_product_id' ) ) ? $order_item->get_product_id() : -1;
 

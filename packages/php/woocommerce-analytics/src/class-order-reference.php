@@ -11,8 +11,8 @@ use Automattic\WooCommerce\Utilities\OrderUtil;
 use WC_Order;
 
 /**
- * Names an order on purchase events without its WooCommerce id. Only the order's meta maps the
- * number back to the order, so erasing the meta unlinks the events sent for it.
+ * Names an order on purchase events with a random number instead of its id. Only the order's meta
+ * maps the number back to the order, and erasing the shopper's personal data removes it.
  *
  * @since 0.20.0
  */
@@ -39,11 +39,26 @@ class Order_Reference {
 	const ERASER_BATCH_SIZE = 10;
 
 	/**
-	 * Register the privacy hooks that remove the reference.
+	 * Register the hooks that keep the reference unique to its order and remove it on erasure.
 	 */
 	public static function init_hooks() {
 		add_filter( 'wp_privacy_personal_data_erasers', array( __CLASS__, 'register_eraser' ) );
 		add_action( 'woocommerce_privacy_before_remove_order_personal_data', array( __CLASS__, 'forget' ) );
+		add_filter( 'wc_subscriptions_object_data', array( __CLASS__, 'exclude_from_copy' ) );
+	}
+
+	/**
+	 * Keep WooCommerce Subscriptions from copying the reference onto subscriptions and renewal orders.
+	 *
+	 * @param array $data Meta to copy, keyed by meta key.
+	 * @return array
+	 */
+	public static function exclude_from_copy( $data ) {
+		if ( is_array( $data ) ) {
+			unset( $data[ self::META_KEY ] );
+		}
+
+		return $data;
 	}
 
 	/**
@@ -169,7 +184,7 @@ class Order_Reference {
 	 * @return array
 	 */
 	public static function register_eraser( $erasers ) {
-		if ( ! is_array( $erasers ) ) {
+		if ( ! is_array( $erasers ) || ! function_exists( 'wc_get_orders' ) ) {
 			return $erasers;
 		}
 		$erasers['woocommerce-analytics-order-reference'] = array(

@@ -24,12 +24,10 @@ class Order_Reference_Test extends BaseTestCase {
 	}
 
 	/**
-	 * Reset the wc_get_orders() mock and the hooks the tests add.
+	 * Reset the wc_get_orders() mock.
 	 */
 	public function tear_down(): void {
 		$this->reset_orders_mock();
-		remove_filter( 'wp_privacy_personal_data_erasers', array( Order_Reference::class, 'register_eraser' ) );
-		remove_action( 'woocommerce_privacy_before_remove_order_personal_data', array( Order_Reference::class, 'forget' ) );
 		parent::tear_down();
 	}
 
@@ -214,6 +212,40 @@ class Order_Reference_Test extends BaseTestCase {
 	}
 
 	/**
+	 * Loading the package registers the hooks, since consumers skip init() once a store stops tracking.
+	 */
+	public function test_loading_the_package_registers_the_hooks(): void {
+		$composer = json_decode( (string) file_get_contents( __DIR__ . '/../../composer.json' ), true );
+		$this->assertContains( 'src/actions.php', $composer['autoload']['files'] ?? array() );
+
+		remove_all_filters( 'wp_privacy_personal_data_erasers' );
+		remove_all_actions( 'woocommerce_privacy_before_remove_order_personal_data' );
+		remove_all_filters( 'wc_subscriptions_object_data' );
+
+		require __DIR__ . '/../../src/actions.php';
+
+		$this->assertNotFalse( has_filter( 'wp_privacy_personal_data_erasers', array( Order_Reference::class, 'register_eraser' ) ) );
+		$this->assertNotFalse( has_action( 'woocommerce_privacy_before_remove_order_personal_data', array( Order_Reference::class, 'forget' ) ) );
+		$this->assertNotFalse( has_filter( 'wc_subscriptions_object_data', array( Order_Reference::class, 'exclude_from_copy' ) ) );
+	}
+
+	/**
+	 * Subscriptions copies a parent order's meta onto the subscription and its renewals; the reference must stay on the parent.
+	 */
+	public function test_subscriptions_does_not_copy_the_reference(): void {
+		Order_Reference::init_hooks();
+		$data = array(
+			Order_Reference::META_KEY => '11',
+			'_billing_email'          => 'shopper@example.com',
+		);
+
+		$this->assertSame(
+			array( '_billing_email' => 'shopper@example.com' ),
+			apply_filters( 'wc_subscriptions_object_data', $data, null, null, 'subscription' )
+		);
+	}
+
+	/**
 	 * The eraser is registered alongside the others.
 	 */
 	public function test_eraser_is_registered(): void {
@@ -245,6 +277,25 @@ class Order_Reference_Test extends BaseTestCase {
 		$this->assertSame( 0, $without->meta_saves );
 		$this->assertSame( array( 'shopper@example.com' ), $wc_get_orders_calls[0]['args']['customer'] );
 		$this->assertSame( 1, $wc_get_orders_calls[0]['args']['page'] );
+	}
+
+	/**
+	 * A registered shopper's orders are also found by account, not only by billing email.
+	 */
+	public function test_erase_also_looks_up_orders_by_the_shoppers_account(): void {
+		global $wc_get_orders_calls;
+		$user_id = wp_insert_user(
+			array(
+				'user_login' => 'shopper',
+				'user_email' => 'registered@example.com',
+				'user_pass'  => 'secret',
+			)
+		);
+		$this->assertIsInt( $user_id );
+
+		Order_Reference::erase( 'registered@example.com', 1 );
+
+		$this->assertSame( array( 'registered@example.com', $user_id ), $wc_get_orders_calls[0]['args']['customer'] );
 	}
 
 	/**
