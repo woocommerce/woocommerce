@@ -101,11 +101,17 @@ final class TransactAccountManager {
 	/**
 	 * Onboard the merchant with the Transact platform.
 	 *
+	 * Pass `$force` only when the merchant asked for it. It makes the Jetpack connection package register
+	 * even in offline mode and without waiting after an earlier failed registration.
+	 *
+	 * @param bool $force Whether the merchant asked to set up PayPal.
+	 *
 	 * @return void
 	 *
 	 * @since 10.5.0
+	 * @since 11.4.0 Added the `$force` parameter.
 	 */
-	public function do_onboarding(): void {
+	public function do_onboarding( bool $force = false ): void {
 		// Check that we have a PayPal email. This is required for processing payments --
 		// used as the payee email. Only begin onboarding if this minimum requirement is met.
 		if ( empty( $this->gateway->email ) ) {
@@ -120,7 +126,7 @@ final class TransactAccountManager {
 		}
 
 		if ( ! $jetpack_connection_manager->is_connected() ) {
-			$result = $jetpack_connection_manager->try_registration();
+			$result = $jetpack_connection_manager->try_registration( true, $force );
 			if ( is_wp_error( $result ) ) {
 				\WC_Gateway_Paypal::log( 'Jetpack registration failed: ' . $result->get_error_message(), 'error' );
 				return;

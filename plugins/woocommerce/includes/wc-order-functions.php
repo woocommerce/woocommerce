@@ -990,7 +990,7 @@ function wc_update_total_sales_counts( $order_id ) {
 	}
 
 	$recorded_sales  = $order->get_data_store()->get_recorded_sales( $order );
-	$reflected_order = in_array( $order->get_status(), array( OrderStatus::CANCELLED, OrderStatus::TRASH ), true );
+	$reflected_order = in_array( $order->get_status(), array( OrderStatus::CANCELLED, OrderStatus::FAILED, OrderStatus::TRASH ), true );
 
 	if ( ! $reflected_order && 'woocommerce_before_delete_order' === current_action() ) {
 		$reflected_order = true;
@@ -1029,6 +1029,7 @@ function wc_update_total_sales_counts( $order_id ) {
 add_action( 'woocommerce_order_status_completed', 'wc_update_total_sales_counts' );
 add_action( 'woocommerce_order_status_processing', 'wc_update_total_sales_counts' );
 add_action( 'woocommerce_order_status_on-hold', 'wc_update_total_sales_counts' );
+add_action( 'woocommerce_order_status_failed', 'wc_update_total_sales_counts' );
 add_action( 'woocommerce_order_status_completed_to_cancelled', 'wc_update_total_sales_counts' );
 add_action( 'woocommerce_order_status_processing_to_cancelled', 'wc_update_total_sales_counts' );
 add_action( 'woocommerce_order_status_on-hold_to_cancelled', 'wc_update_total_sales_counts' );
@@ -1288,6 +1289,7 @@ function wc_get_order_note( $data ) {
  * Get order notes.
  *
  * @since  3.2.0
+ * @since  11.5.0 Return an empty array when order_id or post_id is explicitly provided as 0 or empty without order__in/post__in.
  * @param  array $args Query arguments {
  *     Array of query parameters.
  *
@@ -1314,6 +1316,8 @@ function wc_get_order_note( $data ) {
  * @return stdClass[]              Array of stdClass objects with order notes details.
  */
 function wc_get_order_notes( $args ) {
+	$has_null_order_id = is_array( $args ) && array_key_exists( 'order_id', $args ) && null === $args['order_id'];
+
 	$key_mapping = array(
 		'limit'         => 'number',
 		'page'          => 'paged',
@@ -1326,6 +1330,17 @@ function wc_get_order_notes( $args ) {
 		if ( isset( $args[ $query_key ] ) ) {
 			$args[ $db_key ] = $args[ $query_key ];
 			unset( $args[ $query_key ] );
+		}
+	}
+
+	// WP_Comment_Query treats post_id = 0/empty as "no filter" and returns notes across all orders.
+	if ( is_array( $args ) && empty( $args['post__in'] ) ) {
+		if ( array_key_exists( 'post_id', $args ) ) {
+			if ( ! is_numeric( $args['post_id'] ) || (int) $args['post_id'] <= 0 ) {
+				return array();
+			}
+		} elseif ( $has_null_order_id ) {
+			return array();
 		}
 	}
 

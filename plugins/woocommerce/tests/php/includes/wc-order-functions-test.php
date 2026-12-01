@@ -65,7 +65,7 @@ class WC_Order_Functions_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * Test update_total_sales_counts and check total_sales after order reflection.
+	 * @testdox Should update total sales exactly once across order status transitions.
 	 *
 	 * Tests the fix for issue #23796
 	 */
@@ -73,7 +73,7 @@ class WC_Order_Functions_Test extends \WC_Unit_Test_Case {
 
 		$product_id = WC_Helper_Product::create_simple_product()->get_id();
 
-		WC()->cart->add_to_cart( $product_id );
+		WC()->cart->add_to_cart( $product_id, 2 );
 
 		$order_id = WC_Checkout::instance()->create_order(
 			array(
@@ -87,22 +87,48 @@ class WC_Order_Functions_Test extends \WC_Unit_Test_Case {
 		$order = new WC_Order( $order_id );
 
 		$order->update_status( OrderStatus::PROCESSING );
-		$this->assertEquals( 1, wc_get_product( $product_id )->get_total_sales() );
+		$this->assertEquals( 2, wc_get_product( $product_id )->get_total_sales() );
+
+		$order->update_status( OrderStatus::FAILED );
+		$order->update_status( OrderStatus::FAILED );
+		$this->assertEquals( 0, wc_get_product( $product_id )->get_total_sales() );
+
+		$order->update_status( OrderStatus::PROCESSING );
+		$order->update_status( OrderStatus::PROCESSING );
+		$this->assertEquals( 2, wc_get_product( $product_id )->get_total_sales() );
+
+		$order->update_status( OrderStatus::ON_HOLD );
+		$order->update_status( OrderStatus::FAILED );
+		$order->update_status( OrderStatus::FAILED );
+		$this->assertEquals( 0, wc_get_product( $product_id )->get_total_sales() );
+
+		$order->update_status( OrderStatus::ON_HOLD );
+		$order->update_status( OrderStatus::ON_HOLD );
+		$this->assertEquals( 2, wc_get_product( $product_id )->get_total_sales() );
+
+		$order->update_status( OrderStatus::COMPLETED );
+		$order->update_status( OrderStatus::FAILED );
+		$order->update_status( OrderStatus::FAILED );
+		$this->assertEquals( 0, wc_get_product( $product_id )->get_total_sales() );
+
+		$order->update_status( OrderStatus::COMPLETED );
+		$order->update_status( OrderStatus::COMPLETED );
+		$this->assertEquals( 2, wc_get_product( $product_id )->get_total_sales() );
 
 		$order->update_status( OrderStatus::CANCELLED );
 		$this->assertEquals( 0, wc_get_product( $product_id )->get_total_sales() );
 
 		$order->update_status( OrderStatus::PROCESSING );
-		$this->assertEquals( 1, wc_get_product( $product_id )->get_total_sales() );
+		$this->assertEquals( 2, wc_get_product( $product_id )->get_total_sales() );
 
 		$order->update_status( OrderStatus::COMPLETED );
-		$this->assertEquals( 1, wc_get_product( $product_id )->get_total_sales() );
+		$this->assertEquals( 2, wc_get_product( $product_id )->get_total_sales() );
 
 		$order->update_status( OrderStatus::REFUNDED );
-		$this->assertEquals( 1, wc_get_product( $product_id )->get_total_sales() );
+		$this->assertEquals( 2, wc_get_product( $product_id )->get_total_sales() );
 
 		$order->update_status( OrderStatus::PROCESSING );
-		$this->assertEquals( 1, wc_get_product( $product_id )->get_total_sales() );
+		$this->assertEquals( 2, wc_get_product( $product_id )->get_total_sales() );
 
 		// Test trashing the order.
 		$order->delete( false );
@@ -110,7 +136,7 @@ class WC_Order_Functions_Test extends \WC_Unit_Test_Case {
 
 		// To successfully untrash, we need to grab a new instance of the order.
 		wc_get_order( $order_id )->untrash();
-		$this->assertEquals( 1, wc_get_product( $product_id )->get_total_sales() );
+		$this->assertEquals( 2, wc_get_product( $product_id )->get_total_sales() );
 
 		// Test full deletion of the order (again, we need to grab a new instance of the order).
 		wc_get_order( $order_id )->delete( true );
@@ -942,6 +968,74 @@ class WC_Order_Functions_Test extends \WC_Unit_Test_Case {
 				)
 			)[0]->content
 		);
+	}
+
+	/**
+	 * @testdox Should return no order notes when order_id or post_id is empty or non-positive unless order__in or post__in is provided.
+	 *
+	 * @see https://github.com/woocommerce/woocommerce/issues/71100
+	 */
+	public function test_wc_get_order_notes_returns_empty_for_empty_or_invalid_order_id(): void {
+		$order1 = WC_Helper_Order::create_order();
+		$order1->add_order_note( 'Order 1 internal note' );
+		$order1->add_order_note( 'Order 1 customer note', 1 );
+
+		$order2 = WC_Helper_Order::create_order();
+		$order2->add_order_note( 'Order 2 internal note' );
+
+		$invalid_ids = array( 0, '0', '', null, false, -1, 'invalid' );
+		foreach ( $invalid_ids as $invalid_id ) {
+			$this->assertSame(
+				array(),
+				wc_get_order_notes( array( 'order_id' => $invalid_id ) ),
+				sprintf( 'Expected empty array for order_id=%s', var_export( $invalid_id, true ) ) // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_var_export
+			);
+			$this->assertSame(
+				array(),
+				wc_get_order_notes( array( 'post_id' => $invalid_id ) ),
+				sprintf( 'Expected empty array for post_id=%s', var_export( $invalid_id, true ) ) // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_var_export
+			);
+		}
+
+		// Calling without order_id or post_id should continue returning notes across orders.
+		$all_customer_notes = wc_get_order_notes( array( 'type' => 'customer' ) );
+		$this->assertContains( 'Order 1 customer note', wp_list_pluck( $all_customer_notes, 'content' ) );
+
+		// Using order__in / post__in should continue working even without order_id or with default order_id => 0.
+		$order1_notes = wc_get_order_notes( array( 'order__in' => array( $order1->get_id() ) ) );
+		$this->assertContains( 'Order 1 internal note', wp_list_pluck( $order1_notes, 'content' ) );
+		$this->assertNotContains( 'Order 2 internal note', wp_list_pluck( $order1_notes, 'content' ) );
+
+		$order2_notes = wc_get_order_notes(
+			array(
+				'order_id'  => 0,
+				'order__in' => array( $order2->get_id() ),
+			)
+		);
+		$this->assertContains( 'Order 2 internal note', wp_list_pluck( $order2_notes, 'content' ) );
+		$this->assertNotContains( 'Order 1 internal note', wp_list_pluck( $order2_notes, 'content' ) );
+
+		// An empty order__in overrides post__in after mapping, so zero order_id must still return empty.
+		$this->assertSame(
+			array(),
+			wc_get_order_notes(
+				array(
+					'order_id'  => 0,
+					'post__in'  => array( $order1->get_id() ),
+					'order__in' => array(),
+				)
+			)
+		);
+
+		// A null order_id falls back to a valid post_id to match isset()-based mapping precedence.
+		$post_id_fallback_notes = wc_get_order_notes(
+			array(
+				'order_id' => null,
+				'post_id'  => $order1->get_id(),
+			)
+		);
+		$this->assertContains( 'Order 1 internal note', wp_list_pluck( $post_id_fallback_notes, 'content' ) );
+		$this->assertNotContains( 'Order 2 internal note', wp_list_pluck( $post_id_fallback_notes, 'content' ) );
 	}
 
 	/**
