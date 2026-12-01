@@ -66,6 +66,7 @@ if ( ! function_exists( 'purple_setup' ) ) :
 	/**
 	 * Sets up theme defaults and registers support for various WordPress features.
 	 *
+	 * @internal
 	 * @since purple 1.0
 	 *
 	 * @return void
@@ -179,8 +180,9 @@ add_action( 'enqueue_block_assets', 'purple_enqueue_parent_style' );
 
 if ( ! function_exists( 'purple_styles' ) ) :
 	/**
-	 * Enqueue WooCommerce compatibility styles for older versions.
+	 * Enqueue styles.
 	 *
+	 * @internal
 	 * @since purple 1.0
 	 *
 	 * @return void
