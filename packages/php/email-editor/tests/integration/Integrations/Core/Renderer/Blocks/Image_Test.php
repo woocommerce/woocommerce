@@ -620,18 +620,19 @@ class Image_Test extends \Email_Editor_Integration_Test_Case {
 	 *
 	 * @dataProvider provide_resized_image_widths
 	 * @param string $block_width Width saved on the block.
+	 * @param string $available_width Width available to the image.
 	 * @param string $expected_width Expected width attribute.
 	 * @param string $expected_height Expected height attribute.
 	 * @param string $expected_display_width Expected width of the img style and of the table wrapping the image.
 	 */
-	public function testItCapsAResizedImageAtTheAvailableWidth( string $block_width, string $expected_width, string $expected_height, string $expected_display_width ): void {
+	public function testItCapsAResizedImageAtTheAvailableWidth( string $block_width, string $available_width, string $expected_width, string $expected_height, string $expected_display_width ): void {
 		$image_content                        = sprintf(
 			'<figure class="wp-block-image size-large is-resized"><img src="https://test.com/wp-content/uploads/2023/05/image.jpg" alt="" width="1000" height="500" style="width:%s"/></figure>',
 			$block_width
 		);
 		$parsed_image                         = $this->parsed_image;
 		$parsed_image['attrs']['width']       = $block_width;
-		$parsed_image['email_attrs']['width'] = '300px';
+		$parsed_image['email_attrs']['width'] = $available_width;
 		$parsed_image['innerHTML']            = $image_content;
 
 		$rendered = $this->image_renderer->render( $image_content, $parsed_image, $this->rendering_context );
@@ -642,6 +643,23 @@ class Image_Test extends \Email_Editor_Integration_Test_Case {
 		$html = new \WP_HTML_Tag_Processor( $rendered );
 		$this->assertTrue( $html->next_tag( array( 'class_name' => 'email-table-with-width' ) ) );
 		$this->assertSame( $expected_display_width, $html->get_attribute( 'width' ) );
+	}
+
+	/**
+	 * Test a percentage width is left to the column even when its number is larger than the column's pixel width.
+	 */
+	public function testItKeepsAPercentageWidthInANarrowColumn(): void {
+		$image_content                        = '<figure class="wp-block-image size-large is-resized"><img src="https://test.com/wp-content/uploads/2023/05/image.jpg" alt="" style="width:50%"/></figure>';
+		$parsed_image                         = $this->parsed_image;
+		$parsed_image['attrs']['width']       = '50%';
+		$parsed_image['email_attrs']['width'] = '40px';
+		$parsed_image['innerHTML']            = $image_content;
+
+		$rendered = $this->image_renderer->render( $image_content, $parsed_image, $this->rendering_context );
+
+		$html = new \WP_HTML_Tag_Processor( $rendered );
+		$this->assertTrue( $html->next_tag( array( 'class_name' => 'email-table-with-width' ) ) );
+		$this->assertSame( '50%', $html->get_attribute( 'width' ) );
 	}
 
 	/**
@@ -665,14 +683,15 @@ class Image_Test extends \Email_Editor_Integration_Test_Case {
 	}
 
 	/**
-	 * Widths saved on an image block rendered into a 300px column.
+	 * Widths saved on an image block and the width available to it.
 	 *
-	 * @return array<string, array{0: string, 1: string, 2: string, 3: string}>
+	 * @return array<string, array{0: string, 1: string, 2: string, 3: string, 4: string}>
 	 */
 	public function provide_resized_image_widths(): array {
 		return array(
-			'wider than the column'    => array( '500px', '300', '150', '300px' ),
-			'narrower than the column' => array( '200px', '200', '100', '200px' ),
+			'wider than the column'          => array( '500px', '300px', '300', '150', '300px' ),
+			'narrower than the column'       => array( '200px', '300px', '200', '100', '200px' ),
+			'wider than a fractional column' => array( '500px', '206.67px', '206', '103', '206px' ),
 		);
 	}
 

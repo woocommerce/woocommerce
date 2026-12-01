@@ -171,7 +171,8 @@ class Image extends Abstract_Block_Renderer {
 			return $parsed_block;
 		}
 
-		$max_width = Styles_Helper::parse_value( $parsed_block['email_attrs']['width'] );
+		// Whole pixels keep the img width attribute an integer.
+		$max_width = floor( Styles_Helper::parse_value( $parsed_block['email_attrs']['width'] ) );
 		if ( $max_width > 0 && Styles_Helper::parse_value( $block_width ) > $max_width ) {
 			$parsed_block['attrs']['width'] = "{$max_width}px";
 		}
