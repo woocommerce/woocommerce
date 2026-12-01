@@ -7,7 +7,6 @@
 
 namespace Automattic\Woocommerce_Analytics;
 
-use Automattic\WooCommerce\Utilities\OrderUtil;
 use WC_Order;
 
 /**
@@ -57,18 +56,21 @@ class Order_Reference {
 	}
 
 	/**
-	 * The order's reference, created and saved on first use.
+	 * The order's reference, created and saved on first use. Null on 32-bit PHP, which cannot hold MAX as an int.
 	 *
 	 * @param WC_Order $order The order.
-	 * @return int
+	 * @return int|null
 	 */
 	public static function for_order( WC_Order $order ) {
+		if ( PHP_INT_SIZE < 8 ) {
+			return null;
+		}
 		$reference = self::get( $order );
 		if ( null !== $reference ) {
 			return $reference;
 		}
 
-		$reference = random_int( 1, self::MAX );
+		$reference = wp_rand( 1, self::MAX );
 		$order->update_meta_data( self::META_KEY, (string) $reference );
 		self::save_meta( $order );
 
@@ -82,7 +84,7 @@ class Order_Reference {
 	 * @return int|null
 	 */
 	public static function get( WC_Order $order ) {
-		return self::parse( $order->get_meta( self::META_KEY, true ) );
+		return self::parse( $order->get_meta( self::META_KEY, true, 'edit' ) );
 	}
 
 	/**
@@ -92,7 +94,7 @@ class Order_Reference {
 	 * @return bool Whether it had one.
 	 */
 	public static function forget( $order ) {
-		if ( ! $order instanceof WC_Order || null === self::get( $order ) ) {
+		if ( ! $order instanceof WC_Order || ! $order->meta_exists( self::META_KEY ) ) {
 			return false;
 		}
 		$order->delete_meta_data( self::META_KEY );
@@ -150,13 +152,15 @@ class Order_Reference {
 				'limit'    => self::ERASER_BATCH_SIZE,
 				'page'     => max( 1, (int) $page ),
 				'customer' => $customers,
+				'status'   => array_merge( array_keys( wc_get_order_statuses() ), array( 'trash' ) ),
 			)
 		);
 		$orders = is_array( $orders ) ? $orders : array();
 
 		foreach ( $orders as $order ) {
 			if ( self::forget( $order ) ) {
-				self::save_erasure( $order );
+				// A full save bumps the modified date, so HPOS sync and storage switches see the removal.
+				$order->save();
 				$response['items_removed'] = true;
 			}
 		}
@@ -169,24 +173,6 @@ class Order_Reference {
 	}
 
 	/**
-	 * Save an order whose reference was erased. With posts authoritative and HPOS sync on, only a full
-	 * save syncs a meta deletion to the orders table; saving the meta alone would leave it there.
-	 *
-	 * @param WC_Order $order The order.
-	 */
-	private static function save_erasure( WC_Order $order ) {
-		$posts_sync_to_orders_table = class_exists( OrderUtil::class )
-			&& ! OrderUtil::custom_orders_table_usage_is_enabled()
-			&& 'yes' === get_option( 'woocommerce_custom_orders_table_data_sync_enabled' );
-
-		if ( $posts_sync_to_orders_table ) {
-			$order->save();
-			return;
-		}
-		self::save_meta( $order );
-	}
-
-	/**
 	 * Save the order's meta only, so its modified date and update hooks are left alone.
 	 *
 	 * @param WC_Order $order The order.
@@ -195,11 +181,15 @@ class Order_Reference {
 		if ( $order->get_id() <= 0 ) {
 			return;
 		}
-		add_filter( 'woocommerce_orders_table_datastore_should_save_after_meta_change', '__return_false' );
+		// Its own closure, so removing it cannot drop another plugin's identical `__return_false`.
+		$skip_full_save = static function () {
+			return false;
+		};
+		add_filter( 'woocommerce_orders_table_datastore_should_save_after_meta_change', $skip_full_save );
 		try {
 			$order->save_meta_data();
 		} finally {
-			remove_filter( 'woocommerce_orders_table_datastore_should_save_after_meta_change', '__return_false' );
+			remove_filter( 'woocommerce_orders_table_datastore_should_save_after_meta_change', $skip_full_save );
 		}
 	}
 

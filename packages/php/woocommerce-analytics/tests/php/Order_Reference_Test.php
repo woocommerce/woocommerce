@@ -75,6 +75,36 @@ class Order_Reference_Test extends BaseTestCase {
 	}
 
 	/**
+	 * Another plugin's `__return_false` on the same filter is still registered after the save.
+	 */
+	public function test_for_order_keeps_another_plugins_identical_filter_callback(): void {
+		add_filter( 'woocommerce_orders_table_datastore_should_save_after_meta_change', '__return_false' );
+
+		try {
+			Order_Reference::for_order( $this->order( 10 ) );
+
+			$this->assertSame( 10, has_filter( 'woocommerce_orders_table_datastore_should_save_after_meta_change', '__return_false' ) );
+		} finally {
+			remove_filter( 'woocommerce_orders_table_datastore_should_save_after_meta_change', '__return_false' );
+		}
+	}
+
+	/**
+	 * A stored reference is reused even when a view-context filter hides it.
+	 */
+	public function test_for_order_reuses_a_reference_hidden_by_a_view_filter(): void {
+		$order = $this->order( 10, array( Order_Reference::META_KEY => '11' ) );
+		add_filter( 'woocommerce_order_get_' . Order_Reference::META_KEY, '__return_empty_string' );
+
+		try {
+			$this->assertSame( 11, Order_Reference::for_order( $order ) );
+			$this->assertSame( 0, $order->meta_saves );
+		} finally {
+			remove_filter( 'woocommerce_order_get_' . Order_Reference::META_KEY, '__return_empty_string' );
+		}
+	}
+
+	/**
 	 * An order that is not in the database yet keeps the reference in memory only.
 	 */
 	public function test_for_order_does_not_save_an_unsaved_order(): void {
@@ -141,6 +171,24 @@ class Order_Reference_Test extends BaseTestCase {
 		$this->assertSame( '22', $order->get_meta( '_woo_ads_order_ref' ) );
 		$this->assertFalse( Order_Reference::forget( $order ) );
 		$this->assertFalse( Order_Reference::forget( 'not an order' ) );
+	}
+
+	/**
+	 * The stored key is removed even when a view-context filter hides its value, or the value is not a valid reference.
+	 */
+	public function test_forget_removes_the_key_whatever_its_value_reads_as(): void {
+		$filtered = $this->order( 1, array( Order_Reference::META_KEY => '11' ) );
+		$invalid  = $this->order( 2, array( Order_Reference::META_KEY => 'garbage' ) );
+		add_filter( 'woocommerce_order_get_' . Order_Reference::META_KEY, '__return_empty_string' );
+
+		try {
+			$this->assertTrue( Order_Reference::forget( $filtered ) );
+			$this->assertTrue( Order_Reference::forget( $invalid ) );
+		} finally {
+			remove_filter( 'woocommerce_order_get_' . Order_Reference::META_KEY, '__return_empty_string' );
+		}
+		$this->assertFalse( $filtered->meta_exists( Order_Reference::META_KEY ) );
+		$this->assertFalse( $invalid->meta_exists( Order_Reference::META_KEY ) );
 	}
 
 	/**
@@ -215,7 +263,7 @@ class Order_Reference_Test extends BaseTestCase {
 	}
 
 	/**
-	 * The eraser removes and saves the references of the shopper's orders.
+	 * The eraser removes the references of the shopper's orders, trashed ones included, and fully saves each.
 	 */
 	public function test_erase_removes_references_from_the_shoppers_orders(): void {
 		global $wc_get_orders_mock_return, $wc_get_orders_calls;
@@ -230,31 +278,15 @@ class Order_Reference_Test extends BaseTestCase {
 		$this->assertTrue( $response['done'] );
 		$this->assertCount( 1, $response['messages'] );
 		$this->assertNull( Order_Reference::get( $with ) );
-		$this->assertSame( array( true ), $with->meta_saves_skipping_order_save );
-		$this->assertSame( 0, $with->saves );
-		$this->assertSame( 0, $without->meta_saves );
+		$this->assertSame( 1, $with->saves, 'A full save bumps the modified date, so HPOS sync sees the removal.' );
+		$this->assertSame( 0, $with->meta_saves );
+		$this->assertSame( 0, $without->saves );
 		$this->assertSame( array( 'shopper@example.com' ), $wc_get_orders_calls[0]['args']['customer'] );
 		$this->assertSame( 1, $wc_get_orders_calls[0]['args']['page'] );
-	}
-
-	/**
-	 * With posts authoritative and HPOS sync on, only a full save syncs the removal to the orders table.
-	 *
-	 * @runInSeparateProcess
-	 * @preserveGlobalState disabled
-	 */
-	public function test_erase_saves_the_whole_order_when_posts_sync_to_hpos(): void {
-		require_once __DIR__ . '/mocks/class-order-util-posts.php';
-		global $wc_get_orders_mock_return;
-		update_option( 'woocommerce_custom_orders_table_data_sync_enabled', 'yes' );
-		$order                     = $this->order( 1, array( Order_Reference::META_KEY => '11' ) );
-		$wc_get_orders_mock_return = array( $order );
-
-		Order_Reference::erase( 'shopper@example.com', 1 );
-
-		$this->assertNull( Order_Reference::get( $order ) );
-		$this->assertSame( 1, $order->saves );
-		$this->assertSame( 0, $order->meta_saves );
+		$this->assertSame(
+			array_merge( array_keys( wc_get_order_statuses() ), array( 'trash' ) ),
+			$wc_get_orders_calls[0]['args']['status']
+		);
 	}
 
 	/**

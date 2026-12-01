@@ -75,6 +75,25 @@ if ( ! function_exists( 'wc_get_orders' ) ) {
 	}
 }
 
+if ( ! function_exists( 'wc_get_order_statuses' ) ) {
+	/**
+	 * Mock wc_get_order_statuses function: WooCommerce's default statuses, without trash.
+	 *
+	 * @return array
+	 */
+	function wc_get_order_statuses() {
+		return array(
+			'wc-pending'    => 'Pending payment',
+			'wc-processing' => 'Processing',
+			'wc-on-hold'    => 'On hold',
+			'wc-completed'  => 'Completed',
+			'wc-cancelled'  => 'Cancelled',
+			'wc-refunded'   => 'Refunded',
+			'wc-failed'     => 'Failed',
+		);
+	}
+}
+
 if ( ! function_exists( 'wc_get_product' ) ) {
 	/**
 	 * Mock wc_get_product function: no product.

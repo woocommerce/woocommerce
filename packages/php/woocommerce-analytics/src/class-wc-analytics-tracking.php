@@ -62,6 +62,15 @@ class WC_Analytics_Tracking {
 	const RESERVED_IDENTITY_PROPERTIES = array( '_ui', '_ut', '_en', '_ts', 'browser_type' );
 
 	/**
+	 * Event property names only the server sets, such as the order reference on purchase events.
+	 *
+	 * @since 0.20.0
+	 *
+	 * @var string[]
+	 */
+	const SERVER_EVENT_PROPERTIES = array( 'order_id' );
+
+	/**
 	 * Maximum number of events a single client request may record.
 	 *
 	 * Prevents the unauthenticated endpoint from creating unbounded pixel requests.
@@ -640,7 +649,7 @@ class WC_Analytics_Tracking {
 		);
 
 		self::$reserved_property_names = array_values(
-			array_unique( array_merge( $server_owned, self::RESERVED_IDENTITY_PROPERTIES ) )
+			array_unique( array_merge( $server_owned, self::RESERVED_IDENTITY_PROPERTIES, self::SERVER_EVENT_PROPERTIES ) )
 		);
 
 		return self::$reserved_property_names;

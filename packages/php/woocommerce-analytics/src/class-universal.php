@@ -362,9 +362,8 @@ class Universal {
 		}
 
 		// Set before the event props filter runs, so a callback (Woo Ads) can still replace it.
-		$order_reference_props = WC_Analytics_Tracking::can_record_events()
-			? array( 'order_id' => (string) Order_Reference::for_order( $order ) )
-			: array();
+		$order_reference       = WC_Analytics_Tracking::can_record_events() ? Order_Reference::for_order( $order ) : null;
+		$order_reference_props = null === $order_reference ? array() : array( 'order_id' => (string) $order_reference );
 
 		// loop through products in the order and queue a purchase event.
 		foreach ( $order->get_items() as $order_item ) {

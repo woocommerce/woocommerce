@@ -46,7 +46,7 @@ if ( ! class_exists( 'WC_Order' ) ) {
 		public $meta_saves = 0;
 
 		/**
-		 * For each save_meta_data() call, whether HPOS's save-after-meta-change was turned off.
+		 * For each save_meta_data() call, whether HPOS's save-after-meta-change filter returned false.
 		 *
 		 * @var bool[]
 		 */
@@ -69,14 +69,27 @@ if ( ! class_exists( 'WC_Order' ) ) {
 		}
 
 		/**
-		 * Get a meta value.
+		 * Get a meta value, filtered in view context as WC_Data::get_meta() does.
 		 *
-		 * @param string $key    Meta key.
-		 * @param bool   $single Unused; always single.
+		 * @param string $key     Meta key.
+		 * @param bool   $single  Unused; always single.
+		 * @param string $context 'view' or 'edit'.
 		 * @return mixed
 		 */
-		public function get_meta( $key, $single = true ) { // phpcs:ignore VariableAnalysis.CodeAnalysis.VariableAnalysis.UnusedVariable
-			return $this->meta[ $key ] ?? '';
+		public function get_meta( $key, $single = true, $context = 'view' ) { // phpcs:ignore VariableAnalysis.CodeAnalysis.VariableAnalysis.UnusedVariable
+			$value = $this->meta[ $key ] ?? '';
+
+			return 'view' === $context ? apply_filters( 'woocommerce_order_get_' . $key, $value, $this ) : $value;
+		}
+
+		/**
+		 * Whether a meta key is set.
+		 *
+		 * @param string $key Meta key.
+		 * @return bool
+		 */
+		public function meta_exists( $key ) {
+			return array_key_exists( $key, $this->meta );
 		}
 
 		/**
@@ -103,7 +116,7 @@ if ( ! class_exists( 'WC_Order' ) ) {
 		 */
 		public function save_meta_data() {
 			++$this->meta_saves;
-			$this->meta_saves_skipping_order_save[] = false !== has_filter( 'woocommerce_orders_table_datastore_should_save_after_meta_change', '__return_false' );
+			$this->meta_saves_skipping_order_save[] = false === apply_filters( 'woocommerce_orders_table_datastore_should_save_after_meta_change', true );
 		}
 
 		/**
