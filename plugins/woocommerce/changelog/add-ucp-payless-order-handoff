@@ -1,3 +1,0 @@
-Significance: patch
-Type: dev
-Comment: Hand a UCP checkout with nothing to pay to the store with its cart instead of refusing it; unreleased routes.
