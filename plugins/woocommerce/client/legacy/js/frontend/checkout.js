@@ -142,6 +142,7 @@ jQuery( function ( $ ) {
 		updateTimer: false,
 		dirtyInput: false,
 		selectedPaymentMethod: false,
+		keepPaymentMethodRadioVisible: false,
 		xhr: false,
 		$order_review: $( '#order_review' ),
 		$checkout_form: $( 'form.checkout' ),
@@ -247,8 +248,25 @@ jQuery( function ( $ ) {
 				'input[name="payment_method"]'
 			);
 
-			// If there is one method, we can hide the radio input
-			if ( 1 === $payment_methods.length ) {
+			// The server leaves the list without a selection on purpose when a
+			// woocommerce_default_payment_method callback returns nothing.
+			var serverSelectedNone =
+				'no' ===
+				$payment_methods
+					.closest( 'ul.wc_payment_methods' )
+					.attr( 'data-preselected' );
+
+			// The shopper has to select a method themselves, so its radio must be on screen. It then stays
+			// there for as long as the page is open, also after later updates report the method as selected.
+			if ( serverSelectedNone ) {
+				wc_checkout_form.keepPaymentMethodRadioVisible = true;
+			}
+
+			// If there is one method, we can hide the radio input, unless the shopper needs it.
+			if (
+				1 === $payment_methods.length &&
+				! wc_checkout_form.keepPaymentMethodRadioVisible
+			) {
 				$payment_methods.eq( 0 ).hide();
 			}
 
@@ -260,8 +278,11 @@ jQuery( function ( $ ) {
 				);
 			}
 
-			// If there are none selected, select the first.
-			if ( 0 === $payment_methods.filter( ':checked' ).length ) {
+			// If there are none selected, select the first, unless the server selected none.
+			if (
+				0 === $payment_methods.filter( ':checked' ).length &&
+				! serverSelectedNone
+			) {
 				$payment_methods.eq( 0 ).prop( 'checked', true );
 			}
 
@@ -740,6 +761,7 @@ jQuery( function ( $ ) {
 					.toString()
 					.replace( '%%endpoint%%', 'update_order_review' ),
 				data: data,
+				wc_form_encoding: true,
 				success: function ( data ) {
 					// Reload the page if requested
 					if ( data && true === data.reload ) {
@@ -1018,6 +1040,7 @@ jQuery( function ( $ ) {
 					type: 'POST',
 					url: wc_checkout_params.checkout_url,
 					data: $form.serialize(),
+					wc_form_encoding: true,
 					dataType: 'json',
 					success: function ( result ) {
 						// Detach the unload handler that prevents a reload / redirect
@@ -1324,6 +1347,7 @@ jQuery( function ( $ ) {
 					.toString()
 					.replace( '%%endpoint%%', 'apply_coupon' ),
 				data: data,
+				wc_form_encoding: true,
 				success: function ( response ) {
 					$(
 						'.woocommerce-error, .woocommerce-message, .is-error, .is-success, .checkout-inline-error-message'
@@ -1398,6 +1422,7 @@ jQuery( function ( $ ) {
 					.toString()
 					.replace( '%%endpoint%%', 'remove_coupon' ),
 				data: data,
+				wc_form_encoding: true,
 				success: function ( code ) {
 					$(
 						'.woocommerce-error, .woocommerce-message, .is-error, .is-success'
