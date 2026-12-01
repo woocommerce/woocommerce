@@ -287,14 +287,10 @@ class Order_Reference {
 	 * @return int|null
 	 */
 	private static function parse( $value ) {
-		if ( is_int( $value ) ) {
-			return $value > 0 && $value <= self::MAX ? $value : null;
+		if ( is_string( $value ) && ctype_digit( $value ) ) {
+			$value = (int) $value;
 		}
-		if ( ! is_string( $value ) || ! ctype_digit( $value ) || strlen( $value ) > 16 ) {
-			return null;
-		}
-		$reference = (int) $value;
 
-		return $reference > 0 && $reference <= self::MAX ? $reference : null;
+		return is_int( $value ) && $value > 0 && $value <= self::MAX ? $value : null;
 	}
 }

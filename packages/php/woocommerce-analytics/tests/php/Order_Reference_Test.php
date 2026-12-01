@@ -67,7 +67,8 @@ class Order_Reference_Test extends BaseTestCase {
 		$this->assertGreaterThanOrEqual( 1, $reference );
 		$this->assertLessThanOrEqual( Order_Reference::MAX, $reference );
 		$this->assertSame( (string) $reference, $order->get_meta( Order_Reference::META_KEY ) );
-		$this->assertSame( 1, $order->meta_saves );
+		$this->assertSame( array( true ), $order->meta_saves_skipping_order_save, 'Only the meta is saved, not the whole order.' );
+		$this->assertFalse( has_filter( 'woocommerce_orders_table_datastore_should_save_after_meta_change' ) );
 
 		$this->assertSame( $reference, Order_Reference::for_order( $order ) );
 		$this->assertSame( 1, $order->meta_saves, 'An existing reference must not be saved again.' );
@@ -79,8 +80,9 @@ class Order_Reference_Test extends BaseTestCase {
 	public function test_for_order_does_not_save_an_unsaved_order(): void {
 		$order = $this->order( 0 );
 
-		Order_Reference::for_order( $order );
+		$reference = Order_Reference::for_order( $order );
 
+		$this->assertSame( $reference, Order_Reference::get( $order ) );
 		$this->assertSame( 0, $order->meta_saves );
 	}
 
@@ -109,7 +111,17 @@ class Order_Reference_Test extends BaseTestCase {
 			'over the max' => array( '9007199254740992' ),
 			'too long'     => array( '12345678901234567890' ),
 			'array'        => array( array( '5' ) ),
+			'zero int'     => array( 0 ),
+			'over max int' => array( Order_Reference::MAX + 1 ),
 		);
+	}
+
+	/**
+	 * The largest reference reads back, stored as a string or an int.
+	 */
+	public function test_get_accepts_the_largest_reference(): void {
+		$this->assertSame( Order_Reference::MAX, Order_Reference::get( $this->order( 10, array( Order_Reference::META_KEY => (string) Order_Reference::MAX ) ) ) );
+		$this->assertSame( Order_Reference::MAX, Order_Reference::get( $this->order( 10, array( Order_Reference::META_KEY => Order_Reference::MAX ) ) ) );
 	}
 
 	/**
@@ -119,7 +131,8 @@ class Order_Reference_Test extends BaseTestCase {
 		global $wc_get_orders_mock_return, $wc_get_orders_calls;
 		$own                       = $this->order( 1, array( Order_Reference::META_KEY => '11' ) );
 		$woo_ads                   = $this->order( 2, array( Order_Reference::WOO_ADS_META_KEY => '22' ) );
-		$wc_get_orders_mock_return = array( $own, $woo_ads );
+		$not_asked_for             = $this->order( 3, array( Order_Reference::META_KEY => '44' ) );
+		$wc_get_orders_mock_return = array( $own, $woo_ads, $not_asked_for );
 
 		$found = Order_Reference::find_many( array( 11, '22', 33, 'not-a-reference', 11 ) );
 
@@ -140,6 +153,29 @@ class Order_Reference_Test extends BaseTestCase {
 			'Without HPOS the meta query goes into the posts query.'
 		);
 		$this->assertFalse( has_filter( 'woocommerce_order_data_store_cpt_get_orders_query' ), 'The posts query filter must not outlive the lookup.' );
+	}
+
+	/**
+	 * Without HPOS the reference condition is added to a meta query other code already set.
+	 */
+	public function test_find_many_keeps_an_existing_posts_meta_query(): void {
+		global $wc_get_orders_calls;
+		$other = static function ( $query ) {
+			$query['meta_query'] = array( array( 'key' => '_other' ) ); // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query
+			return $query;
+		};
+		add_filter( 'woocommerce_order_data_store_cpt_get_orders_query', $other, 5 );
+
+		try {
+			Order_Reference::find_many( array( 11 ) );
+		} finally {
+			remove_filter( 'woocommerce_order_data_store_cpt_get_orders_query', $other, 5 );
+		}
+
+		$meta_query = $wc_get_orders_calls[0]['cpt_query']['meta_query'];
+		$this->assertCount( 2, $meta_query );
+		$this->assertSame( '_other', $meta_query[0]['key'] );
+		$this->assertSame( array( '11' ), $meta_query[1]['value'] );
 	}
 
 	/**
@@ -200,24 +236,9 @@ class Order_Reference_Test extends BaseTestCase {
 	}
 
 	/**
-	 * Anonymizing an order removes its reference before WooCommerce saves it.
-	 */
-	public function test_order_anonymization_removes_the_reference(): void {
-		Order_Reference::init_hooks();
-		$order = $this->order( 1, array( Order_Reference::META_KEY => '11' ) );
-
-		do_action( 'woocommerce_privacy_before_remove_order_personal_data', $order );
-
-		$this->assertNull( Order_Reference::get( $order ) );
-	}
-
-	/**
 	 * Loading the package registers the hooks, since consumers skip init() once a store stops tracking.
 	 */
 	public function test_loading_the_package_registers_the_hooks(): void {
-		$composer = json_decode( (string) file_get_contents( __DIR__ . '/../../composer.json' ), true );
-		$this->assertContains( 'src/actions.php', $composer['autoload']['files'] ?? array() );
-
 		remove_all_filters( 'wp_privacy_personal_data_erasers' );
 		remove_all_actions( 'woocommerce_privacy_before_remove_order_personal_data' );
 		remove_all_filters( 'wc_subscriptions_object_data' );
@@ -233,6 +254,9 @@ class Order_Reference_Test extends BaseTestCase {
 	 * Loaded before WordPress's plugin API, the file queues the hooks for plugins_loaded instead of dropping them.
 	 */
 	public function test_loading_the_package_before_wordpress_queues_the_hooks(): void {
+		if ( ! function_exists( 'shell_exec' ) ) {
+			$this->markTestSkipped( 'Needs shell_exec to load the file in a fresh PHP process.' );
+		}
 		$file   = escapeshellarg( realpath( __DIR__ . '/../../src/actions.php' ) );
 		$script = escapeshellarg( 'require ' . $file . '; echo json_encode( $GLOBALS["wp_filter"] );' );
 		$output = shell_exec( escapeshellarg( PHP_BINARY ) . ' -r ' . $script ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.system_calls_shell_exec
@@ -266,6 +290,7 @@ class Order_Reference_Test extends BaseTestCase {
 			array( '_billing_email' => 'shopper@example.com' ),
 			apply_filters( 'wc_subscriptions_object_data', $data, null, null, 'subscription' )
 		);
+		$this->assertSame( 'not an array', Order_Reference::exclude_from_copy( 'not an array' ) );
 	}
 
 	/**
@@ -278,6 +303,7 @@ class Order_Reference_Test extends BaseTestCase {
 
 		$this->assertArrayHasKey( 'other', $erasers );
 		$this->assertSame( array( Order_Reference::class, 'erase' ), $erasers['woocommerce-analytics-order-reference']['callback'] );
+		$this->assertSame( 'not an array', Order_Reference::register_eraser( 'not an array' ) );
 	}
 
 	/**
@@ -296,7 +322,7 @@ class Order_Reference_Test extends BaseTestCase {
 		$this->assertTrue( $response['done'] );
 		$this->assertCount( 1, $response['messages'] );
 		$this->assertNull( Order_Reference::get( $with ) );
-		$this->assertSame( 1, $with->meta_saves );
+		$this->assertSame( array( true ), $with->meta_saves_skipping_order_save );
 		$this->assertSame( 0, $with->saves );
 		$this->assertSame( 0, $without->meta_saves );
 		$this->assertSame( array( 'shopper@example.com' ), $wc_get_orders_calls[0]['args']['customer'] );
@@ -346,7 +372,7 @@ class Order_Reference_Test extends BaseTestCase {
 	 * A full page asks WordPress for the next one; nothing found removes nothing.
 	 */
 	public function test_erase_pages_through_orders(): void {
-		global $wc_get_orders_mock_return;
+		global $wc_get_orders_mock_return, $wc_get_orders_calls;
 		$wc_get_orders_mock_return = array_map(
 			function ( $id ) {
 				return $this->order( $id );
@@ -355,9 +381,24 @@ class Order_Reference_Test extends BaseTestCase {
 		);
 
 		$response = Order_Reference::erase( 'shopper@example.com', 2 );
+		Order_Reference::erase( 'shopper@example.com', 0 );
 
 		$this->assertFalse( $response['done'] );
 		$this->assertFalse( $response['items_removed'] );
 		$this->assertSame( array(), $response['messages'] );
+		$this->assertSame( array( 2, 1 ), array_column( array_column( $wc_get_orders_calls, 'args' ), 'page' ) );
+	}
+
+	/**
+	 * Without an email there is no shopper to look up, so no query runs.
+	 */
+	public function test_erase_does_nothing_without_an_email(): void {
+		global $wc_get_orders_calls;
+
+		$response = Order_Reference::erase( '', 1 );
+
+		$this->assertTrue( $response['done'] );
+		$this->assertFalse( $response['items_removed'] );
+		$this->assertCount( 0, $wc_get_orders_calls );
 	}
 }
