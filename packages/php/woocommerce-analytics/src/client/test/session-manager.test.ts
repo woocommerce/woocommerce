@@ -29,7 +29,7 @@ const readCookie = () => new SessionManager().getSessionCookie();
 
 // The cookie jar hides the expiry, so read the one the browser is told.
 const lastWrittenExpiry = ( setCookie: jest.SpiedSetter< string > ) =>
-	String( setCookie.mock.calls.at( -1 )?.[ 0 ] ).match( /expires=([^;]+)/ )?.[ 1 ];
+	String( setCookie.mock.calls[ setCookie.mock.calls.length - 1 ]?.[ 0 ] ).match( /expires=([^;]+)/ )?.[ 1 ];
 
 describe( 'SessionManager', () => {
 	beforeEach( () => {
