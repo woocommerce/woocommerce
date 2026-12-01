@@ -124,7 +124,9 @@ class CouponUpdate extends ActionableAbility {
 	}
 
 	/**
-	 * Check coupon update access.
+	 * Check coupon update access. An ID that is not a coupon passes for users
+	 * who could edit any coupon and read private ones, so they get the
+	 * not-found error instead of a permission error.
 	 *
 	 * @param mixed $input Ability input.
 	 * @return bool
@@ -134,7 +136,15 @@ class CouponUpdate extends ActionableAbility {
 	public static function can_update_coupon( $input = array() ): bool {
 		$coupon_id = self::get_id_from_input( $input );
 
-		return $coupon_id > 0 && wc_rest_check_post_permissions( 'shop_coupon', 'edit', $coupon_id );
+		if ( $coupon_id <= 0 ) {
+			return false;
+		}
+
+		if ( 'shop_coupon' === get_post_type( $coupon_id ) ) {
+			return (bool) wc_rest_check_post_permissions( 'shop_coupon', 'edit', $coupon_id );
+		}
+
+		return wc_rest_check_post_permissions( 'shop_coupon', 'read' ) && wc_rest_check_post_permissions( 'shop_coupon', 'batch' );
 	}
 
 	/**
