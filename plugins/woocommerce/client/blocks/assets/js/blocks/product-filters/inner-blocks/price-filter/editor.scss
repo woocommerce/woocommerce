@@ -1,11 +1,8 @@
-.wc-block-product-filter-price__range-start {
-	font-variant-numeric: tabular-nums;
-}
-
 .wc-block-product-filter-price__range-input {
-	width: 96px;
-}
+	flex: 1;
+	min-width: 0;
 
-.wc-block-product-filter-price__ranges .components-base-control__label {
-	margin-bottom: 0;
+	input {
+		text-align: end;
+	}
 }
