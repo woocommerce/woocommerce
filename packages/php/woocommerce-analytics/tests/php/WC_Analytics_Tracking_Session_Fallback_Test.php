@@ -27,6 +27,7 @@ class WC_Analytics_Tracking_Session_Fallback_Test extends BaseTestCase {
 	public function set_up(): void {
 		parent::set_up();
 		$this->reset_visitor_cache();
+		$this->set_pixel_batch_queue( array() );
 		$_COOKIE['tk_ai'] = self::VISITOR;
 		unset( $_COOKIE['woocommerceanalytics_session'] );
 		add_filter( 'woocommerce_analytics_clickhouse_enabled', '__return_true' );
@@ -41,6 +42,7 @@ class WC_Analytics_Tracking_Session_Fallback_Test extends BaseTestCase {
 		remove_all_filters( 'woocommerce_analytics_experimental_proxy_tracking_enabled' );
 		remove_all_filters( 'jetpack_woocommerce_analytics_event_props' );
 		$this->reset_visitor_cache();
+		$this->set_pixel_batch_queue( array() );
 		parent::tear_down();
 	}
 
@@ -53,6 +55,21 @@ class WC_Analytics_Tracking_Session_Fallback_Test extends BaseTestCase {
 			$property->setAccessible( true );
 			$property->setValue( null, null );
 		}
+	}
+
+	/**
+	 * Read or replace the pixels queued for shutdown delivery.
+	 *
+	 * @param array|null $queue Queue to set; null to only read it.
+	 * @return array
+	 */
+	private function set_pixel_batch_queue( ?array $queue = null ): array {
+		$property = new \ReflectionProperty( WC_Analytics_Tracking::class, 'pixel_batch_queue' );
+		$property->setAccessible( true );
+		if ( null !== $queue ) {
+			$property->setValue( null, $queue );
+		}
+		return $property->getValue();
 	}
 
 	/**
@@ -78,6 +95,17 @@ class WC_Analytics_Tracking_Session_Fallback_Test extends BaseTestCase {
 	}
 
 	/**
+	 * Assert the purchase gets the visitor's fallback, whichever side of UTC midnight it was built.
+	 */
+	private function assertPurchaseGetsFallback(): void {
+		$before = $this->fallback( self::VISITOR );
+		$actual = $this->purchase_properties()['session_id'];
+		$after  = $this->fallback( self::VISITOR );
+
+		$this->assertContains( $actual, array( $before, $after ) );
+	}
+
+	/**
 	 * Properties of a server-fired purchase event.
 	 *
 	 * @return array
@@ -90,10 +118,8 @@ class WC_Analytics_Tracking_Session_Fallback_Test extends BaseTestCase {
 	 * A purchase after the session cookie expired gets the visitor's fallback session id.
 	 */
 	public function test_event_without_session_cookie_gets_fallback_session_id(): void {
-		$props = $this->purchase_properties();
-
-		$this->assertMatchesRegularExpression( self::UUID_V5, $props['session_id'] );
-		$this->assertSame( $this->fallback( self::VISITOR ), $props['session_id'] );
+		$this->assertMatchesRegularExpression( self::UUID_V5, $this->purchase_properties()['session_id'] );
+		$this->assertPurchaseGetsFallback();
 	}
 
 	/**
@@ -111,7 +137,7 @@ class WC_Analytics_Tracking_Session_Fallback_Test extends BaseTestCase {
 	public function test_malformed_cookie_session_id_is_replaced(): void {
 		$this->set_session_cookie( 'not-a-uuid' );
 
-		$this->assertSame( $this->fallback( self::VISITOR ), $this->purchase_properties()['session_id'] );
+		$this->assertPurchaseGetsFallback();
 	}
 
 	/**
@@ -172,9 +198,38 @@ class WC_Analytics_Tracking_Session_Fallback_Test extends BaseTestCase {
 			}
 		);
 
-		$this->purchase_properties();
+		$props = $this->purchase_properties();
 
-		$this->assertSame( $this->fallback( self::VISITOR ), $seen );
+		$this->assertMatchesRegularExpression( self::UUID_V5, $seen );
+		$this->assertSame( $props['session_id'], $seen );
+	}
+
+	/**
+	 * An event a filter opts into ClickHouse on a store with ClickHouse off still gets a session id there.
+	 */
+	public function test_per_event_clickhouse_opt_in_gets_fallback_session_id(): void {
+		remove_all_filters( 'woocommerce_analytics_clickhouse_enabled' );
+		add_filter(
+			'jetpack_woocommerce_analytics_event_props',
+			static function ( $props ) {
+				$props['ch'] = 1;
+				return $props;
+			}
+		);
+
+		WC_Analytics_Tracking::record_event( 'product_purchase' );
+
+		$ch_pixels = array_values(
+			array_filter(
+				$this->set_pixel_batch_queue(),
+				static function ( $url ) {
+					return 0 === strpos( $url, Pixel_Builder::CH_PIXEL_URL );
+				}
+			)
+		);
+		$this->assertCount( 1, $ch_pixels );
+		parse_str( (string) wp_parse_url( $ch_pixels[0], PHP_URL_QUERY ), $query );
+		$this->assertMatchesRegularExpression( self::UUID_V5, $query['session_id'] ?? '' );
 	}
 
 	/**

@@ -233,7 +233,11 @@ class WC_Analytics_Tracking {
 		$ch_error = null;
 		if ( Features::is_clickhouse_enabled() || ( isset( $properties['ch'] ) && 1 === (int) $properties['ch'] ) ) {
 			$properties['ch'] = 1;
-			$ch_result        = self::record_ch_event( $properties );
+			// Covers an event a filter opted into ClickHouse, or whose session id a filter broke.
+			if ( self::needs_fallback_session_id( $properties, $prefixed_event_name, $is_client_supplied ) ) {
+				$properties['session_id'] = self::get_fallback_session_id( self::get_visitor_id() );
+			}
+			$ch_result = self::record_ch_event( $properties );
 			if ( is_wp_error( $ch_result ) ) {
 				$ch_error = $ch_result;
 			}
@@ -556,7 +560,7 @@ class WC_Analytics_Tracking {
 		// ClickHouse ingestion drops an event without a session id, and the client only writes
 		// the session cookie when ClickHouse is on. Only for a browser that ran the client
 		// (`tk_ai`): an IP-hash visitor with no cookies is usually a crawler.
-		if ( $event_name && ! $is_client_supplied && ! empty( $_COOKIE['tk_ai'] ) && Features::is_clickhouse_enabled() && ! self::is_uuid( $common_properties['session_id'] ) ) {
+		if ( self::needs_fallback_session_id( $common_properties, $event_name, $is_client_supplied ) && Features::is_clickhouse_enabled() ) {
 			$common_properties['session_id'] = self::get_fallback_session_id( self::get_visitor_id() );
 		}
 
@@ -636,6 +640,18 @@ class WC_Analytics_Tracking {
 			dechex( 0x8 | ( hexdec( $hash[16] ) & 0x3 ) ) . substr( $hash, 17, 3 ),
 			substr( $hash, 20, 12 )
 		);
+	}
+
+	/**
+	 * Whether a server-side event from a browser that ran the client lacks a valid session id.
+	 *
+	 * @param array  $properties         Event properties.
+	 * @param string $event_name         Event name; empty for the page-embedded common properties.
+	 * @param bool   $is_client_supplied Whether the properties came from an untrusted client.
+	 * @return bool
+	 */
+	private static function needs_fallback_session_id( $properties, $event_name, $is_client_supplied ) {
+		return $event_name && ! $is_client_supplied && ! empty( $_COOKIE['tk_ai'] ) && ! self::is_uuid( $properties['session_id'] ?? null );
 	}
 
 	/**
