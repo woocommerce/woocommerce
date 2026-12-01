@@ -99,11 +99,15 @@ class ProductAttributesQuery extends AbstractDomainAbility implements AbilityDef
 
 		$search = trim( $input['search'] ?? '' );
 		if ( '' !== $search ) {
-			$attributes = array_values(
+			// Searching the taxonomy name would make `pa`, `a_` or `_` match every attribute, so only a
+			// search with more than the `pa_` prefix matches the start of the taxonomy name the output returns.
+			$taxonomy_prefix = strlen( $search ) > 3 && 0 === stripos( $search, 'pa_' ) ? $search : null;
+			$attributes      = array_values(
 				array_filter(
 					$attributes,
 					static fn( $attribute ) => false !== stripos( (string) $attribute->attribute_label, $search )
-						|| false !== stripos( wc_attribute_taxonomy_name( (string) $attribute->attribute_name ), $search )
+						|| false !== stripos( (string) $attribute->attribute_name, $search )
+						|| ( null !== $taxonomy_prefix && 0 === stripos( wc_attribute_taxonomy_name( (string) $attribute->attribute_name ), $taxonomy_prefix ) )
 				)
 			);
 		}

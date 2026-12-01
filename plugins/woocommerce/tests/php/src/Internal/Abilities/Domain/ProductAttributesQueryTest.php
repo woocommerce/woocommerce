@@ -151,6 +151,41 @@ class ProductAttributesQueryTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should match the search against the slug without the pa_ prefix, so pa, a_ or _ do not match every attribute.
+	 */
+	public function test_search_ignores_the_taxonomy_prefix(): void {
+		$ids = array();
+		foreach ( array( 'color' => 'Color', 'garment-fit' => 'Fit', 'pattern' => 'Pattern', 'spa_size' => 'Spa Size' ) as $slug => $name ) {
+			$ids[] = wc_create_attribute(
+				array(
+					'name' => $name,
+					'slug' => $slug,
+				)
+			);
+		}
+		$search = fn( string $search ) => $this->sut->execute(
+			array(
+				'include' => $ids,
+				'search'  => $search,
+			)
+		);
+
+		$expected = array(
+			'pa'     => array( 'Pattern', 'Spa Size' ),
+			'a_'     => array( 'Spa Size' ),
+			'_'      => array( 'Spa Size' ),
+			'pa_'    => array( 'Spa Size' ),
+			'MENT-F' => array( 'Fit' ),
+			'PA_SPA' => array( 'Spa Size' ),
+		);
+		foreach ( $expected as $query => $names ) {
+			$result = $search( $query );
+			$this->assertSame( $names, wp_list_pluck( $result['attributes'], 'name' ), $query );
+			$this->assertSame( count( $names ), $result['total'], $query );
+		}
+	}
+
+	/**
 	 * @testdox Should return the product_term extension fields on each term, as product-terms-query does, and prime the terms of all attributes once.
 	 */
 	public function test_term_extension_fields(): void {
