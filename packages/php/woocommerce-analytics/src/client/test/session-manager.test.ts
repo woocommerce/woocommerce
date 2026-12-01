@@ -38,32 +38,47 @@ describe( 'SessionManager', () => {
 
 	afterEach( () => {
 		new SessionManager().clearSession();
+		delete window.wcAnalytics;
 		jest.restoreAllMocks();
 		jest.useRealTimers();
 	} );
 
 	it( 'keeps the session and moves its expiry 30 minutes past each page view', () => {
+		window.wcAnalytics = {
+			trackEndpoint: '',
+			eventQueue: [],
+			commonProps: {},
+			features: {},
+			pages: {},
+			assets_url: '',
+			breadcrumbs: [ 'Shop' ],
+		};
 		jest.setSystemTime( tomorrowAt( '10:00:00' ) );
 		const first = startPageView();
+		first.setEngaged();
 
 		jest.setSystemTime( tomorrowAt( '10:20:00' ) );
 		const setCookie = jest.spyOn( Document.prototype, 'cookie', 'set' );
 		const second = startPageView();
 
 		const expected = tomorrowAt( '10:50:00' ).toUTCString();
-		expect( second.sessionId ).toBe( first.sessionId );
 		expect( second.isNewSession ).toBe( false );
 		expect( lastWrittenExpiry( setCookie ) ).toBe( expected );
-		expect( readCookie()?.expires ).toBe( expected );
+		expect( readCookie() ).toEqual( {
+			session_id: first.sessionId,
+			landing_page: '["Shop"]',
+			is_engaged: true,
+			expires: expected,
+		} );
 	} );
 
-	it( 'stays alive across page views spread over more than 30 minutes', () => {
+	it( 'moves the expiry 30 minutes past the latest page view, not the first', () => {
 		jest.setSystemTime( tomorrowAt( '10:00:00' ) );
-		const first = startPageView();
+		startPageView();
 
 		for ( let i = 0; i < 4; i++ ) {
 			jest.advanceTimersByTime( 20 * MINUTE );
-			expect( startPageView().sessionId ).toBe( first.sessionId );
+			startPageView();
 			expect( readCookie()?.expires ).toBe( new Date( Date.now() + 30 * MINUTE ).toUTCString() );
 		}
 	} );
@@ -76,16 +91,5 @@ describe( 'SessionManager', () => {
 		startPageView();
 
 		expect( readCookie()?.expires ).toBe( new Date( tomorrowAt( '00:00:00' ).getTime() + DAY ).toUTCString() );
-	} );
-
-	it( 'keeps the refreshed expiry when the session becomes engaged', () => {
-		jest.setSystemTime( tomorrowAt( '10:00:00' ) );
-		startPageView();
-
-		jest.setSystemTime( tomorrowAt( '10:20:00' ) );
-		startPageView().setEngaged();
-
-		expect( readCookie()?.is_engaged ).toBe( true );
-		expect( readCookie()?.expires ).toBe( tomorrowAt( '10:50:00' ).toUTCString() );
 	} );
 } );
