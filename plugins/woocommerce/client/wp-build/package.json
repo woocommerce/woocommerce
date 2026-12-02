@@ -1,0 +1,15 @@
+{
+	"name": "@woocommerce/wp-build-client",
+	"private": true,
+	"description": "Builds WooCommerce admin and blocks scripts with @wordpress/build, one script per package.",
+	"scripts": {
+		"build": "./bin/build.sh",
+		"watch": "node bin/watch.mjs"
+	},
+	"devDependencies": {
+		"@wordpress/build": "catalog:tooling"
+	},
+	"browserslist": [
+		"extends @wordpress/browserslist-config"
+	]
+}

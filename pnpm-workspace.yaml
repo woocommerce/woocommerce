@@ -80,7 +80,7 @@ catalogs:
         '@jest/globals': 30.5.2
         '@oclif/core': ^4.13.5
         '@wordpress/browserslist-config': next
-        '@wordpress/build': 0.24.0
+        '@wordpress/build': 0.28.0
         '@wordpress/env': 12.0.0
         '@wordpress/jest-preset-default': 14.2.0
         '@wordpress/prettier-config': 4.56.0
@@ -137,6 +137,7 @@ packages:
     - 'plugins/woocommerce/client/admin'
     - 'plugins/woocommerce/client/blocks'
     - 'plugins/woocommerce/client/legacy'
+    - 'plugins/woocommerce/client/wp-build'
     - 'tools/monorepo-merge'
     - 'themes/*'
     - 'tools/theme-cli'
@@ -173,6 +174,7 @@ overrides:
 patchedDependencies:
     '@wordpress/edit-site@5.15.0': bin/patches/@wordpress__edit-site@5.15.0.patch
     '@wordpress/e2e-test-utils-playwright@1.33.2': bin/patches/@wordpress__e2e-test-utils-playwright@1.33.2.patch
+    '@wordpress/build@0.28.0': bin/patches/@wordpress__build@0.28.0.patch
 
 # Quality of life tweaks (migrated from .npmrc)
 childConcurrency: 8 # 5 by default

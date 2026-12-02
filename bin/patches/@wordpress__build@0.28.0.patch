@@ -1,0 +1,1062 @@
+diff --git a/lib/build.mjs b/lib/build.mjs
+index 90fc9fd..3ae3697 100755
+--- a/lib/build.mjs
++++ b/lib/build.mjs
+@@ -1,5 +1,8 @@
+ #!/usr/bin/env node
+ import { readFile, writeFile, copyFile, mkdir, unlink } from 'fs/promises';
++import { existsSync } from 'fs';
++import { pathToFileURL } from 'url';
++import { extractStylesPlugin } from './extract-styles.mjs';
+ import path from 'path';
+ import { createRequire as createNodeRequire } from 'node:module';
+ import { parseArgs } from 'node:util';
+@@ -100,6 +103,15 @@ function getAllPackages() {
+ }
+ 
+ const PACKAGES = getAllPackages();
++
++/**
++ * The source files each package's last build read, outside node_modules.
++ * Watch mode uses them for sources outside the package's `src/`, such as the
++ * code that a `getBundleOptions()` project config builds.
++ *
++ * @type {Map<string, Set<string>>}
++ */
++const packageInputs = new Map();
+ const ROOT_PACKAGE_JSON = getPackageInfoFromFile(
+ 	path.join( ROOT_DIR, 'package.json' )
+ );
+@@ -110,6 +122,17 @@ const HANDLE_PREFIX = WP_PLUGIN_CONFIG.handlePrefix || PACKAGE_NAMESPACE;
+ const EXTERNAL_NAMESPACES = WP_PLUGIN_CONFIG.externalNamespaces || {};
+ const PAGES = WP_PLUGIN_CONFIG.pages || [];
+ 
++/*
++ * Optional `wp-build.config.mjs` at the project root. It lets a project bundle
++ * source code it does not publish as packages: `getBundleOptions( packageJson )`
++ * returns resolve aliases, defines, module types, Sass options, how to handle
++ * stylesheets, and extra externals for one package.
++ */
++const PROJECT_CONFIG_PATH = path.join( ROOT_DIR, 'wp-build.config.mjs' );
++const PROJECT_CONFIG = existsSync( PROJECT_CONFIG_PATH )
++	? ( await import( pathToFileURL( PROJECT_CONFIG_PATH ).href ) ).default
++	: {};
++
+ // Capability required to view a generated page when the page config does not
+ // declare one. Pages rendering outside the menu page callback flow must
+ // enforce this themselves.
+@@ -508,8 +531,15 @@ function scriptGlobalPlugin( scriptGlobal, globalMember, exposeDefault ) {
+ 			if ( ! chunk.isEntry ) {
+ 				return '';
+ 			}
+-			const assign = ( value ) =>
+-				`(window.${ scriptGlobal } ||= {}).${ globalMember } = ${ value };`;
++			// `globalMember` may be a path such as `blocks.cart`.
++			const members = globalMember.split( '.' );
++			const last = members.pop();
++			const key = ( member ) => `[${ JSON.stringify( member ) }]`;
++			const target = members.reduce(
++				( object, member ) => `(${ object }${ key( member ) } ||= {})`,
++				`(window.${ scriptGlobal } ||= {})`
++			);
++			const assign = ( value ) => `${ target }${ key( last ) } = ${ value };`;
+ 			// The bundle's function has no `exports` parameter without exports.
+ 			if ( chunk.exports.length === 0 ) {
+ 				return assign( 'undefined' );
+@@ -536,6 +566,12 @@ function scriptGlobalPlugin( scriptGlobal, globalMember, exposeDefault ) {
+  * @param {Object} options     Optional bundling options.
+  * @return {Promise<boolean>} True if the package was bundled, false otherwise.
+  */
++/*
++ * Minified output keeps legal comments only. `@__PURE__` annotations help a
++ * bundler that consumes the file, and nothing bundles these files again.
++ */
++const MINIFIED_COMMENTS = { legal: true, annotation: false, jsdoc: false };
++
+ async function bundlePackage( packageName, options = {} ) {
+ 	const {
+ 		sourceDir = PACKAGES_DIR,
+@@ -554,6 +590,56 @@ async function bundlePackage( packageName, options = {} ) {
+ 
+ 	const builds = [];
+ 
++	const projectOptions =
++		PROJECT_CONFIG.getBundleOptions?.( packageJson, packageDir ) || {};
++	const scriptHandle =
++		packageJson.wpScriptHandle || `${ handlePrefix }-${ packageName }`;
++	const inputs = new Set();
++	packageInputs.set( packageName, inputs );
++	const recordInputsPlugin = {
++		name: 'record-inputs',
++		buildEnd() {
++			for ( const id of this.getModuleIds() ) {
++				if (
++					path.isAbsolute( id ) &&
++					! id.includes( `${ path.sep }node_modules${ path.sep }` )
++				) {
++					inputs.add( id );
++				}
++			}
++		},
++	};
++	const styleHandlingPlugins = ( minify, perChunk = false ) => [
++		recordInputsPlugin,
++		...( projectOptions.plugins || [] ),
++		...stylePlugins( minify, perChunk ),
++	];
++	const stylePlugins = ( minify, perChunk ) =>
++		projectOptions.styles === 'extract'
++			? [
++					extractStylesPlugin( {
++						sassOptions: {
++							...getSassOptions( packageDir ),
++							...projectOptions.sass,
++						},
++						minify,
++						split: projectOptions.splitStyles,
++						postcssPlugins: projectOptions.postcssPlugins,
++						perChunk,
++					} ),
++			  ]
++			: projectOptions.styles === 'ignore'
++			? [
++					{
++						name: 'ignore-styles',
++						load: {
++							filter: { id: /\.(css|scss|sass)$/ },
++							handler: () => ( { code: '', moduleType: 'js' } ),
++						},
++					},
++			  ]
++			: [];
++
+ 	if ( packageJson.wpScript ) {
+ 		const entryPoint = resolveEntryPoint( packageDir, packageJson );
+ 		const outputDir = path.join( BUILD_DIR, 'scripts', packageName );
+@@ -564,12 +650,22 @@ async function bundlePackage( packageName, options = {} ) {
+ 		const matchesNamespace = packageFullName.startsWith(
+ 			`@${ packageNamespace }/`
+ 		);
+-		const shouldExposeGlobal = matchesNamespace && scriptGlobal !== false;
++		// `wpScriptGlobal` (`wc.wcSettings`) overrides the global the package exposes.
++		const [ globalName, ...globalPath ] = (
++			packageJson.wpScriptGlobal || ''
++		).split( '.' );
++		const shouldExposeGlobal =
++			packageJson.wpScriptGlobal !== false &&
++			( !! packageJson.wpScriptGlobal ||
++				( matchesNamespace && scriptGlobal !== false ) );
+ 
+ 		const baseConfig = {
+ 			input: entryPoint,
+-			moduleTypes: LOADER_CONFIG,
++			moduleTypes: { ...LOADER_CONFIG, ...projectOptions.moduleTypes },
+ 			platform: 'browser',
++			resolve: projectOptions.resolve,
++			tsconfig: projectOptions.tsconfig,
++			shimMissingExports: projectOptions.shimMissingExports,
+ 			checks: {
+ 				...BASE_CHECKS,
+ 				// The script global plugin exposes the exports, not `output.name`.
+@@ -602,8 +698,10 @@ async function bundlePackage( packageName, options = {} ) {
+ 			styleRuntimeAliasPlugin(),
+ 			shouldExposeGlobal &&
+ 				scriptGlobalPlugin(
+-					scriptGlobal,
+-					camelCase( packageName ),
++					packageJson.wpScriptGlobal ? globalName : scriptGlobal,
++					packageJson.wpScriptGlobal
++						? globalPath.join( '.' )
++						: camelCase( packageName ),
+ 					!! packageJson.wpScriptDefaultExport
+ 				),
+ 		];
+@@ -613,40 +711,59 @@ async function bundlePackage( packageName, options = {} ) {
+ 				...baseConfig,
+ 				transform: {
+ 					target,
+-					define: getDefine( false ),
++					define: { ...getDefine( false ), ...projectOptions.define },
+ 					jsx: JSX_OPTIONS,
+ 				},
+-				resolve: { conditionNames: defaultConditions },
++				resolve: {
++					...projectOptions.resolve,
++					conditionNames: [
++						...( projectOptions.conditionNames || [] ),
++						...defaultConditions,
++					],
++				},
+ 				plugins: [
+ 					...baseBundlePlugins,
++					...styleHandlingPlugins( true ),
+ 					wordpressExternalsPlugin(
+ 						'index.min',
+ 						'iife',
+ 						packageJson.wpScriptExtraDependencies || [],
+-						true // Generate asset file for minified build
++						true, // Generate asset file for minified build
++						projectOptions.externals
+ 					),
+ 				],
+ 				output: {
+ 					...baseOutput,
+ 					file: path.join( outputDir, 'index.min.js' ),
+ 					minify: true,
++					comments: MINIFIED_COMMENTS,
++					sourcemap: projectOptions.sourcemap ?? true,
+ 				},
+ 			} ),
++			! projectOptions.minifiedOnly &&
+ 			buildWithConcurrency( {
+ 				...baseConfig,
+ 				transform: {
+ 					target,
+-					define: getDefine( true ),
++					define: { ...getDefine( true ), ...projectOptions.define },
+ 					jsx: JSX_OPTIONS,
+ 				},
+-				resolve: { conditionNames: developmentConditions },
++				resolve: {
++					...projectOptions.resolve,
++					conditionNames: [
++						...( projectOptions.conditionNames || [] ),
++						...developmentConditions,
++					],
++				},
+ 				plugins: [
+ 					...baseBundlePlugins,
++					...styleHandlingPlugins( false ),
+ 					wordpressExternalsPlugin(
+ 						'index.min',
+ 						'iife',
+ 						packageJson.wpScriptExtraDependencies || [],
+-						false // Skip asset file for non-minified build
++						false, // Skip asset file for non-minified build
++						projectOptions.externals
+ 					),
+ 				],
+ 				output: {
+@@ -658,7 +775,7 @@ async function bundlePackage( packageName, options = {} ) {
+ 		);
+ 
+ 		builtScripts.push( {
+-			handle: `${ handlePrefix }-${ packageName }`,
++			handle: scriptHandle,
+ 			path: `${ packageName }/index`,
+ 			asset: `${ packageName }/index.min.asset.php`,
+ 		} );
+@@ -677,7 +794,79 @@ async function bundlePackage( packageName, options = {} ) {
+ 				? { '.': packageJson.wpScriptModuleExports }
+ 				: packageJson.wpScriptModuleExports;
+ 
+-		for ( const [ exportName, exportPath ] of Object.entries( exports ) ) {
++		/*
++		 * With code splitting, all exports build in one run. Code they share,
++		 * and code they load with `import()`, become chunks under `chunks/`.
++		 * The browser loads chunks by relative path, so WordPress registers
++		 * only the exports, from the `file` their asset file names. Export
++		 * names may hold slashes (`./app/index`).
++		 */
++		if ( projectOptions.codeSplitting ) {
++			const input = Object.fromEntries(
++				Object.entries( exports ).map( ( [ exportName, exportPath ] ) => [
++					exportName === '.' ? 'index' : exportName.replace( /^\.\//, '' ),
++					path.join( packageDir, exportPath ),
++				] )
++			);
++			for ( const minify of projectOptions.minifiedOnly ? [ true ] : [ true, false ] ) {
++				const suffix = minify ? '.min' : '';
++				builds.push(
++					buildWithConcurrency( {
++						moduleTypes: { ...LOADER_CONFIG, ...projectOptions.moduleTypes },
++						tsconfig: projectOptions.tsconfig,
++						shimMissingExports: projectOptions.shimMissingExports,
++						checks: BASE_CHECKS,
++						input,
++						platform: 'browser',
++						transform: {
++							target,
++							define: { ...getDefine( ! minify ), ...projectOptions.define },
++							jsx: JSX_OPTIONS,
++						},
++						resolve: {
++							...projectOptions.resolve,
++							conditionNames: [
++								...( projectOptions.conditionNames || [] ),
++								...( minify ? defaultConditions : developmentConditions ),
++							],
++						},
++						plugins: [
++							styleRuntimeAliasPlugin(),
++							...styleHandlingPlugins( minify, true ),
++							wordpressExternalsPlugin(
++								null,
++								'esm',
++								[],
++								minify, // Asset files come from the minified build.
++								projectOptions.externals,
++								{ perEntry: true }
++							),
++						],
++						output: {
++							dir: rootBuildModuleDir,
++							// Chunks import entries by URL. A content hash in the name keeps
++							// that URL the one WordPress loads, with no `?ver=`, so an entry
++							// never runs twice. The asset file names the file.
++							entryFileNames: `[name]-[hash]${ suffix }.js`,
++							chunkFileNames: `chunks/[name]-[hash]${ suffix }.js`,
++							codeSplitting: true,
++							sourcemap: projectOptions.sourcemap ?? true,
++							format: 'esm',
++							minify,
++							comments: minify ? MINIFIED_COMMENTS : true,
++						},
++					} )
++				);
++			}
++			for ( const fileName of Object.keys( input ) ) {
++				builtModules.push( {
++					id: `@${ packageNamespace }/${ packageName }/${ fileName }`,
++					path: `${ packageName }/${ fileName }`,
++					asset: `${ packageName }/${ fileName }.min.asset.php`,
++					min_only: !! projectOptions.minifiedOnly,
++				} );
++			}
++		} else for ( const [ exportName, exportPath ] of Object.entries( exports ) ) {
+ 			const fileName =
+ 				exportName === '.'
+ 					? 'index'
+@@ -696,23 +885,30 @@ async function bundlePackage( packageName, options = {} ) {
+ 
+ 			builds.push(
+ 				buildWithConcurrency( {
+-					moduleTypes: LOADER_CONFIG,
++					moduleTypes: { ...LOADER_CONFIG, ...projectOptions.moduleTypes },
++					tsconfig: projectOptions.tsconfig,
++					shimMissingExports: projectOptions.shimMissingExports,
+ 					checks: BASE_CHECKS,
+ 					input: entryPoint,
+ 					platform: 'browser',
+ 					transform: {
+ 						target,
+-						define: getDefine( false ),
++						define: { ...getDefine( false ), ...projectOptions.define },
+ 						jsx: JSX_OPTIONS,
+ 					},
+-					resolve: { conditionNames: defaultConditions },
++					resolve: {
++						...projectOptions.resolve,
++						conditionNames: [ ...( projectOptions.conditionNames || [] ), ...defaultConditions ],
++					},
+ 					plugins: [
+ 						styleRuntimeAliasPlugin(),
++						...styleHandlingPlugins( true ),
+ 						wordpressExternalsPlugin(
+ 							`${ baseFileName }.min`,
+ 							'esm',
+ 							[],
+-							true // Generate asset file for minified build
++							true, // Generate asset file for minified build
++							projectOptions.externals
+ 						),
+ 					],
+ 					output: {
+@@ -721,33 +917,41 @@ async function bundlePackage( packageName, options = {} ) {
+ 							`${ fileName }.min.js`
+ 						),
+ 						codeSplitting: false,
+-						sourcemap: ! isWasmWorker,
++						sourcemap: ! isWasmWorker && ( projectOptions.sourcemap ?? true ),
+ 						format: 'esm',
+ 						minify: true,
++						comments: MINIFIED_COMMENTS,
+ 					},
+ 				} )
+ 			);
+ 
+-			if ( ! isWasmWorker ) {
++			if ( ! isWasmWorker && ! projectOptions.minifiedOnly ) {
+ 				builds.push(
+ 					buildWithConcurrency( {
+-						moduleTypes: LOADER_CONFIG,
++						moduleTypes: { ...LOADER_CONFIG, ...projectOptions.moduleTypes },
++						tsconfig: projectOptions.tsconfig,
++						shimMissingExports: projectOptions.shimMissingExports,
+ 						checks: BASE_CHECKS,
+ 						input: entryPoint,
+ 						platform: 'browser',
+ 						transform: {
+ 							target,
+-							define: getDefine( true ),
++							define: { ...getDefine( true ), ...projectOptions.define },
+ 							jsx: JSX_OPTIONS,
+ 						},
+-						resolve: { conditionNames: developmentConditions },
++						resolve: {
++							...projectOptions.resolve,
++							conditionNames: [ ...( projectOptions.conditionNames || [] ), ...developmentConditions ],
++						},
+ 						plugins: [
+ 							styleRuntimeAliasPlugin(),
++							...styleHandlingPlugins( false ),
+ 							wordpressExternalsPlugin(
+ 								`${ baseFileName }.min`,
+ 								'esm',
+ 								[],
+-								false // Skip asset file for non-minified build
++								false, // Skip asset file for non-minified build
++								projectOptions.externals
+ 							),
+ 						],
+ 						output: {
+@@ -881,7 +1085,7 @@ async function bundlePackage( packageName, options = {} ) {
+ 		);
+ 
+ 		builtStyles.push( {
+-			handle: `${ handlePrefix }-${ packageName }`,
++			handle: scriptHandle,
+ 			path: `${ packageName }/style`,
+ 			dependencies: styleDeps,
+ 		} );
+@@ -2387,13 +2591,24 @@ async function buildAll( baseUrlExpression ) {
+ 	}
+ 
+ 	console.log( '\n📦 Phase 2: Bundling packages...\n' );
++	const failures = [];
+ 	const modules = [];
+ 	const scripts = [];
+ 	const styles = [];
+ 	await Promise.all(
+ 		PACKAGES.map( async ( packageName ) => {
+ 			const startBundleTime = Date.now();
+-			const ret = await bundlePackage( packageName );
++			let ret;
++			try {
++				ret = await bundlePackage( packageName );
++			} catch ( error ) {
++				if ( ! process.env.WP_BUILD_KEEP_GOING ) {
++					throw error;
++				}
++				failures.push( packageName );
++				console.error( `   ✘ ${ packageName }\n${ error.message }` );
++				return;
++			}
+ 			const buildTime = Date.now() - startBundleTime;
+ 			if ( ret ) {
+ 				console.log(
+@@ -2413,6 +2628,10 @@ async function buildAll( baseUrlExpression ) {
+ 		} )
+ 	);
+ 
++	if ( failures.length ) {
++		console.error( `\n${ failures.length } packages failed.` );
++	}
++
+ 	// Normalize PAGES config to support both string and object formats
+ 	const normalizedPages = PAGES.map( ( page ) => {
+ 		if ( typeof page === 'string' ) {
+@@ -2845,6 +3064,44 @@ async function watchMode() {
+ 	watcher.on( 'change', ( filename ) =>
+ 		handleFileChange( filename, 'change' )
+ 	);
++
++	/*
++	 * Sources outside the packages' `src/` folders: watch the files the last
++	 * builds read, and rebuild every package that read the changed file.
++	 */
++	const getInputOwners = () => {
++		const owners = new Map();
++		for ( const [ packageName, files ] of packageInputs ) {
++			for ( const file of files ) {
++				if ( ! isPackageSourceFile( file ) ) {
++					owners.set( file, [
++						...( owners.get( file ) || [] ),
++						packageName,
++					] );
++				}
++			}
++		}
++		return owners;
++	};
++	let inputOwners = getInputOwners();
++	const inputWatcher = chokidar.watch( [ ...inputOwners.keys() ], {
++		persistent: true,
++		ignoreInitial: true,
++		awaitWriteFinish: { stabilityThreshold: 100, pollInterval: 50 },
++	} );
++	inputWatcher.on( 'change', async ( filename ) => {
++		const owners = inputOwners.get( path.resolve( filename ) ) || [];
++		owners.forEach( ( packageName ) => needsRebuild.add( packageName ) );
++		if ( ! owners.length || isRebuilding ) {
++			return;
++		}
++		isRebuilding = true;
++		await processNextRebuild();
++		// Files that the rebuilt packages read for the first time.
++		const known = inputOwners;
++		inputOwners = getInputOwners();
++		inputWatcher.add( [ ...inputOwners.keys() ].filter( ( f ) => ! known.has( f ) ) );
++	} );
+ 	watcher.on( 'add', ( filename ) => handleFileChange( filename, 'add' ) );
+ 	watcher.on( 'unlink', ( filename ) =>
+ 		handleFileChange( filename, 'unlink' )
+diff --git a/lib/extract-styles.mjs b/lib/extract-styles.mjs
+new file mode 100644
+index 0000000..5a73578
+--- /dev/null
++++ b/lib/extract-styles.mjs
+@@ -0,0 +1,224 @@
++/**
++ * External dependencies
++ */
++import path from 'path';
++import { createHash } from 'crypto';
++import postcss from 'postcss';
++import autoprefixer from 'autoprefixer';
++import rtlcss from 'rtlcss';
++import cssnano from 'cssnano';
++
++/**
++ * Internal dependencies
++ */
++import { compileStylesheet } from './sass-compiler.mjs';
++import { dsTokenFallbacks } from './compile-inline-style.mjs';
++import { getBrowserslistQueries } from './browserslist.mjs';
++
++/**
++ * Rolldown plugin that extracts the stylesheets a bundle imports into CSS
++ * files next to it, `style.css` and `style-rtl.css`, instead of injecting
++ * them at runtime. Stylesheets keep the order the bundle runs them in.
++ *
++ * @param {Object}   options             Options.
++ * @param {Object}   options.sassOptions Sass options.
++ * @param {string}   options.fileName    Base name of the CSS files, without extension.
++ * @param {boolean}  options.minify      Whether to minify the CSS.
++ * @param {Function} options.split       Optional. Returns another base name for a stylesheet, or `false` to leave it out.
++ * @param {Array}    options.postcssPlugins Optional. PostCSS plugins to run instead of the default ones.
++ * @param {boolean}  options.perChunk Optional. For code splitting: one CSS file per chunk. An entry's file
++ *                                    is named after the entry (`app/index.css`); other chunks load theirs at runtime.
++ * @return {import('rolldown').Plugin} Rolldown plugin.
++ */
++export function extractStylesPlugin( {
++	sassOptions,
++	fileName = 'style',
++	minify = true,
++	split,
++	postcssPlugins,
++	perChunk = false,
++} ) {
++	const compiled = new Map();
++	const chunkCss = ( chunk ) =>
++		chunk.moduleIds
++			.filter( ( id ) => compiled.has( id ) && split?.( id ) !== false )
++			.map( ( id ) => compiled.get( id ) )
++			.join( '\n' );
++	/*
++	 * Chunks an entry imports statically, dependencies first, so their CSS
++	 * keeps the order the code runs in. `chunks` maps file names to chunks.
++	 */
++	const staticChunks = ( entry, chunks ) => {
++		const order = [];
++		const visit = ( chunk ) => {
++			if ( ! chunk || order.includes( chunk ) ) {
++				return;
++			}
++			order.push( chunk );
++			chunk.imports.forEach( ( file ) => visit( chunks[ file ] ) );
++			order.push( order.splice( order.indexOf( chunk ), 1 )[ 0 ] );
++		};
++		visit( entry );
++		return order;
++	};
++	const loadedWithEntry = ( chunks ) =>
++		new Set(
++			Object.values( chunks )
++				.filter( ( chunk ) => chunk.type === 'chunk' && chunk.isEntry )
++				.flatMap( ( entry ) => staticChunks( entry, chunks ) )
++		);
++	// Named after the content, so a changed stylesheet gets a new URL.
++	const lazyCssName = ( css ) =>
++		'style-' + createHash( 'sha256' ).update( css ).digest( 'hex' ).slice( 0, 12 );
++	const emitCss = async ( context, fileName, css ) => {
++		const ltr = await postcss( [
++			...( minify
++				? [
++						cssnano( {
++							preset: [ 'default', { discardComments: { removeAll: true } } ],
++						} ),
++				  ]
++				: [] ),
++		] ).process( css, { from: undefined } );
++		const rtl = await postcss( [ rtlcss() ] ).process( ltr.css, {
++			from: undefined,
++		} );
++		context.emitFile( { type: 'asset', fileName: `${ fileName }.css`, source: ltr.css } );
++		context.emitFile( { type: 'asset', fileName: `${ fileName }-rtl.css`, source: rtl.css } );
++	};
++	return {
++		name: 'extract-styles',
++		// A stylesheet import always has an effect, whatever the importing
++		// package's `sideEffects` field says.
++		resolveId: {
++			filter: { id: /\.(css|scss|sass)$/ },
++			async handler( source, importer, options ) {
++				const resolved = await this.resolve( source, importer, {
++					...options,
++					skipSelf: true,
++				} );
++				return (
++					resolved && { ...resolved, moduleSideEffects: 'no-treeshake' }
++				);
++			},
++		},
++		load: {
++			filter: { id: /\.(css|scss|sass)$/ },
++			async handler( id ) {
++				// Run PostCSS on each stylesheet, so imports in it resolve
++				// from its own directory.
++				const css = await compileStylesheet( id, sassOptions );
++				const result = await postcss(
++					postcssPlugins || [
++						dsTokenFallbacks,
++						autoprefixer( {
++							grid: true,
++							overrideBrowserslist: getBrowserslistQueries(),
++						} ),
++					]
++				).process( css, { from: id } );
++				compiled.set( id, result.css );
++				// Keep the module so its position in the bundle is known.
++				return {
++					code: '',
++					moduleType: 'js',
++					moduleSideEffects: 'no-treeshake',
++				};
++			},
++		},
++		/*
++		 * A chunk loaded with `import()` loads its stylesheet before its code
++		 * runs, as webpack's CSS chunks did, so a page never shows unstyled.
++		 */
++		renderChunk( code, chunk, _options, meta ) {
++			// An entry's stylesheet holds the CSS of the chunks it imports
++			// statically, so only chunks loaded with `import()` load their own.
++			if ( ! perChunk || loadedWithEntry( meta.chunks ).has( meta.chunks[ chunk.fileName ] ) ) {
++				return null;
++			}
++			const css = chunkCss( chunk );
++			if ( ! css.trim() ) {
++				return null;
++			}
++			const name = lazyCssName( css );
++			const loader = `await new Promise((r)=>{const d=document,u=new URL(\`./${ name }\${d.documentElement.dir==='rtl'?'-rtl':''}.css\`,import.meta.url).href;if(d.querySelector(\`link[href="\${u}"]\`))return r();const l=d.createElement('link');l.rel='stylesheet';l.href=u;l.onload=l.onerror=r;d.head.appendChild(l)});\n`;
++			return { code: loader + code, map: null };
++		},
++		async generateBundle( _options, bundle ) {
++			if ( perChunk ) {
++				const withEntry = loadedWithEntry( bundle );
++				for ( const chunk of Object.values( bundle ) ) {
++					if ( chunk.type !== 'chunk' || ( withEntry.has( chunk ) && ! chunk.isEntry ) ) {
++						continue;
++					}
++					const css = chunk.isEntry
++						? staticChunks( chunk, bundle ).map( chunkCss ).join( '\n' )
++						: chunkCss( chunk );
++					if ( ! css.trim() ) {
++						continue;
++					}
++					const dir = path.dirname( chunk.fileName );
++					await emitCss(
++						this,
++						chunk.isEntry ? chunk.name : `${ dir }/${ lazyCssName( css ) }`,
++						css
++					);
++				}
++				return;
++			}
++			const chunk = Object.values( bundle ).find(
++				( output ) => output.type === 'chunk' && output.isEntry
++			);
++			if ( ! chunk ) {
++				return;
++			}
++			const files = new Map();
++			for ( const id of chunk.moduleIds ) {
++				if ( ! compiled.has( id ) ) {
++					continue;
++				}
++				const target = split ? split( id ) ?? fileName : fileName;
++				if ( target === false ) {
++					continue;
++				}
++				if ( ! files.has( target ) ) {
++					files.set( target, [] );
++				}
++				files.get( target ).push( compiled.get( id ) );
++			}
++			const dir = path.dirname( chunk.fileName );
++			const prefix = dir === '.' ? '' : `${ dir }/`;
++			for ( const [ name, parts ] of files ) {
++				const css = parts.join( '\n' );
++				if ( ! css.trim() ) {
++					continue;
++				}
++				const ltr = await postcss( [
++					...( minify
++						? [
++								cssnano( {
++									preset: [
++										'default',
++										{ discardComments: { removeAll: true } },
++									],
++								} ),
++						  ]
++						: [] ),
++				] ).process( css, { from: undefined } );
++				const rtl = await postcss( [ rtlcss() ] ).process( ltr.css, {
++					from: undefined,
++				} );
++				this.emitFile( {
++					type: 'asset',
++					fileName: `${ prefix }${ name }.css`,
++					source: ltr.css,
++				} );
++				this.emitFile( {
++					type: 'asset',
++					fileName: `${ prefix }${ name }-rtl.css`,
++					source: rtl.css,
++				} );
++			}
++		},
++	};
++}
+diff --git a/lib/sass-compiler.mjs b/lib/sass-compiler.mjs
+index 481e016..b4f98a9 100644
+--- a/lib/sass-compiler.mjs
++++ b/lib/sass-compiler.mjs
+@@ -1,6 +1,59 @@
+ import { readFile } from 'fs/promises';
++import { existsSync, readFileSync } from 'fs';
++import path from 'path';
++import { fileURLToPath, pathToFileURL } from 'url';
+ import { initAsyncCompiler } from 'sass-embedded';
+ 
++/**
++ * Sass importer for package imports, `@scope/package/path` or webpack's
++ * `~package/path`, like sass-loader. It finds the package in the nearest
++ * `node_modules` above the importing file.
++ */
++const tildeImporter = {
++	findFileUrl( url, { containingUrl } ) {
++		if ( ! containingUrl || /^[./]|^[a-z]+:/i.test( url ) ) {
++			return null;
++		}
++		// `node_modules/pkg/file` is relative to a directory that has it.
++		if ( url.startsWith( 'node_modules/' ) ) {
++			let dir = path.dirname( fileURLToPath( containingUrl ) );
++			while ( dir !== path.dirname( dir ) ) {
++				if ( existsSync( path.join( dir, path.dirname( url ) ) ) ) {
++					return pathToFileURL( path.join( dir, url ) );
++				}
++				dir = path.dirname( dir );
++			}
++			return null;
++		}
++		const request = url.replace( /^~/, '' );
++		const parts = request.split( '/' );
++		const packageName = request.startsWith( '@' )
++			? parts.slice( 0, 2 ).join( '/' )
++			: parts[ 0 ];
++		let dir = path.dirname( fileURLToPath( containingUrl ) );
++		while ( dir !== path.dirname( dir ) ) {
++			const packageDir = path.join( dir, 'node_modules', packageName );
++			if ( existsSync( packageDir ) ) {
++				// A bare package name points at its `sass`, `style` or `main` file.
++				if ( request === packageName ) {
++					const json = JSON.parse(
++						readFileSync( path.join( packageDir, 'package.json' ), 'utf8' )
++					);
++					const main = json.sass || json.style || json.main;
++					if ( main ) {
++						return pathToFileURL( path.join( packageDir, main ) );
++					}
++				}
++				return pathToFileURL(
++					path.join( dir, 'node_modules', request )
++				);
++			}
++			dir = path.dirname( dir );
++		}
++		return null;
++	},
++};
++
+ /** @type {Promise<import('sass-embedded').AsyncCompiler> | undefined} */
+ let compilerPromise;
+ 
+@@ -33,8 +86,28 @@ export async function compileStylesheet( filePath, sassOptions ) {
+ 
+ 	compilerPromise ??= initAsyncCompiler();
+ 	const compiler = await compilerPromise;
++	const { additionalData, additionalDataExclude, ...options } = sassOptions;
++	options.importers = [ ...( options.importers || [] ), tildeImporter ];
++	// `additionalData` is Sass code to put before each stylesheet, such as
++	// shared variables and mixins.
++	if (
++		additionalData &&
++		! ( additionalDataExclude && additionalDataExclude.test( filePath ) )
++	) {
++		const source = await readFile( filePath, 'utf8' );
++		const { css } = await compiler.compileStringAsync(
++			additionalData + source,
++			{
++				...options,
++				url: pathToFileURL( filePath ),
++				syntax: filePath.endsWith( '.sass' ) ? 'indented' : 'scss',
++				sourceMap: false,
++			}
++		);
++		return css;
++	}
+ 	const { css } = await compiler.compileAsync( filePath, {
+-		...sassOptions,
++		...options,
+ 		sourceMap: false,
+ 	} );
+ 	return css;
+diff --git a/lib/wordpress-externals-plugin.mjs b/lib/wordpress-externals-plugin.mjs
+index e5ba17c..7a24bbf 100644
+--- a/lib/wordpress-externals-plugin.mjs
++++ b/lib/wordpress-externals-plugin.mjs
+@@ -69,16 +69,29 @@ export function createWordpressExternalsPlugin(
+ 	 * @param {string}        buildFormat       Build format: 'iife' for classic scripts, 'esm' for modules.
+ 	 * @param {Array<string>} extraDependencies Additional dependencies to include in the asset file.
+ 	 * @param {boolean}       generateAssetFile Whether to generate the .asset.php file. Default true.
++	 * @param {Function}      projectExternals  Optional. Maps a request to a global and handle, a module, or `false`.
++	 * @param {Object}        options           Optional. `perEntry`: for code splitting, write one asset file per
++	 *                                          entry (`app/index.min.asset.php`), listing what every chunk the entry
++	 *                                          can load uses, and the entry's hashed `file` name.
+ 	 * @return {import('rolldown').Plugin} Rolldown plugin object.
+ 	 */
+ 	return function wordpressExternalsPlugin(
+ 		assetName = 'index.min',
+ 		buildFormat = 'iife',
+ 		extraDependencies = [],
+-		generateAssetFile = true
++		generateAssetFile = true,
++		projectExternals = undefined,
++		{ perEntry = false } = {}
+ 	) {
+-		const dependencies = new Set();
+-		const moduleDependencies = new Map();
++		/*
++		 * Resolving an import does not mean the bundle keeps it: tree shaking
++		 * may drop the importing code. Record each external's handle here and
++		 * list only the externals the output chunk still imports.
++		 */
++		const handlesBySource = new Map();
++		const resolvedModuleDependencies = new Map();
++		let dependencies = new Set();
++		let moduleDependencies = new Map();
+ 
+ 		/**
+ 		 * Check if a package import is a script module.
+@@ -187,6 +200,10 @@ export function createWordpressExternalsPlugin(
+ 		 * @return {string|undefined} The expression, e.g. `window.wp.blocks`, or undefined for a specifier that is not a script.
+ 		 */
+ 		function getScriptGlobal( specifier ) {
++			const projectExternal = projectExternals?.( specifier );
++			if ( projectExternal ) {
++				return `window.${ projectExternal.global }`;
++			}
+ 			if (
+ 				Object.prototype.hasOwnProperty.call(
+ 					vendorExternals,
+@@ -242,13 +259,43 @@ export function createWordpressExternalsPlugin(
+ 					return null;
+ 				}
+ 
++				/*
++				 * Project externals map a request to a global and a handle,
++				 * for names that do not follow `@namespace/package`, such as
++				 * `@woocommerce/settings` → `wc.wcSettings` / `wc-settings`.
++				 * Returning `false` bundles the request.
++				 */
++				const projectExternal = projectExternals?.( source );
++				if ( projectExternal === false ) {
++					return null;
++				}
++				if ( projectExternal?.module ) {
++					if ( buildFormat === 'esm' ) {
++						// A static import wins over a dynamic one of the same module.
++						if ( extraOptions.kind !== 'dynamic-import' ) {
++							resolvedModuleDependencies.set( source, 'static' );
++						} else if ( ! resolvedModuleDependencies.has( source ) ) {
++							resolvedModuleDependencies.set( source, 'dynamic' );
++						}
++					} else {
++						handlesBySource.set( source, projectExternal.handle );
++					}
++					return { id: source, external: true };
++				}
++				if ( projectExternal ) {
++					if ( projectExternal.handle ) {
++						handlesBySource.set( source, projectExternal.handle );
++					}
++					return resolveScript( source, extraOptions.kind );
++				}
++
+ 				if (
+ 					Object.prototype.hasOwnProperty.call(
+ 						vendorExternals,
+ 						source
+ 					)
+ 				) {
+-					dependencies.add( vendorExternals[ source ].handle );
++					handlesBySource.set( source, vendorExternals[ source ].handle );
+ 
+ 					return resolveScript( source, extraOptions.kind );
+ 				}
+@@ -302,9 +349,9 @@ export function createWordpressExternalsPlugin(
+ 
+ 				if ( isScriptModule ) {
+ 					if ( kind === 'static' ) {
+-						moduleDependencies.set( source, 'static' );
+-					} else if ( ! moduleDependencies.has( source ) ) {
+-						moduleDependencies.set( source, 'dynamic' );
++						resolvedModuleDependencies.set( source, 'static' );
++					} else if ( ! resolvedModuleDependencies.has( source ) ) {
++						resolvedModuleDependencies.set( source, 'dynamic' );
+ 					}
+ 
+ 					return {
+@@ -315,7 +362,7 @@ export function createWordpressExternalsPlugin(
+ 				}
+ 
+ 				if ( isScript ) {
+-					dependencies.add( handle );
++					handlesBySource.set( source, handle );
+ 
+ 					return resolveScript( source, extraOptions.kind );
+ 				}
+@@ -337,7 +384,119 @@ export function createWordpressExternalsPlugin(
+ 				},
+ 			},
+ 
++			generateBundle( _options, bundle ) {
++				if ( perEntry ) {
++					const chunks = new Map(
++						Object.values( bundle )
++							.filter( ( output ) => output.type === 'chunk' )
++							.map( ( output ) => [ output.fileName, output ] )
++					);
++					// Chunks an entry can load: `static` follows imports only.
++					const reach = ( entry, withDynamic ) => {
++						const seen = new Set();
++						const visit = ( chunk ) => {
++							if ( seen.has( chunk ) ) {
++								return;
++							}
++							seen.add( chunk );
++							for ( const file of [
++								...chunk.imports,
++								...( withDynamic ? chunk.dynamicImports : [] ),
++							] ) {
++								if ( chunks.has( file ) ) {
++									visit( chunks.get( file ) );
++								}
++							}
++						};
++						visit( entry );
++						return [ ...seen ];
++					};
++					for ( const entry of chunks.values() ) {
++						if ( ! entry.isEntry || ! generateAssetFile ) {
++							continue;
++						}
++						const all = reach( entry, true );
++						const staticImports = new Set(
++							reach( entry, false ).flatMap( ( chunk ) => chunk.imports )
++						);
++						const used = new Set(
++							all.flatMap( ( chunk ) => [
++								...chunk.imports,
++								...chunk.dynamicImports,
++								...chunk.moduleIds
++									.filter( ( id ) => id.startsWith( GLOBAL_MODULE_PREFIX ) )
++									.map( ( id ) => id.slice( GLOBAL_MODULE_PREFIX.length ) ),
++							] )
++						);
++						const handles = [
++							...new Set( [
++								...[ ...handlesBySource ]
++									.filter( ( [ source ] ) => used.has( source ) )
++									.map( ( [ , handle ] ) => handle ),
++								...extraDependencies,
++							] ),
++						].sort();
++						const modules = [ ...resolvedModuleDependencies.keys() ]
++							.filter( ( source ) => used.has( source ) )
++							.sort()
++							.map(
++								( source ) =>
++									`array('id' => '${ source }', 'import' => '${
++										staticImports.has( source ) ? 'static' : 'dynamic'
++									}')`
++							);
++						const version = createHash( 'sha256' )
++							.update( entry.code )
++							.digest( 'hex' )
++							.slice( 0, 20 );
++						const parts = [
++							`'dependencies' => array(${ handles
++								.map( ( handle ) => `'${ handle }'` )
++								.join( ', ' ) })`,
++							modules.length &&
++								`'module_dependencies' => array(${ modules.join( ', ' ) })`,
++							`'version' => '${ version }'`,
++							`'file' => '${ path.basename( entry.fileName ) }'`,
++						].filter( Boolean );
++						const suffix = entry.fileName.endsWith( '.min.js' ) ? '.min' : '';
++						this.emitFile( {
++							type: 'asset',
++							fileName: `${ entry.name }${ suffix }.asset.php`,
++							source: `<?php return array(${ parts.join( ', ' ) });`,
++						} );
++					}
++					return;
++				}
++				const chunk = Object.values( bundle ).find(
++					( output ) => output.type === 'chunk' && output.isEntry
++				);
++				if ( ! chunk ) {
++					return;
++				}
++				// Externals stay imports; `require()`d ones become global shims.
++				const used = new Set( [
++					...chunk.imports,
++					...chunk.dynamicImports,
++					...chunk.moduleIds
++						.filter( ( id ) => id.startsWith( GLOBAL_MODULE_PREFIX ) )
++						.map( ( id ) => id.slice( GLOBAL_MODULE_PREFIX.length ) ),
++				] );
++				dependencies = new Set(
++					[ ...handlesBySource ]
++						.filter( ( [ source ] ) => used.has( source ) )
++						.map( ( [ , handle ] ) => handle )
++				);
++				moduleDependencies = new Map(
++					[ ...resolvedModuleDependencies ].filter( ( [ source ] ) =>
++						used.has( source )
++					)
++				);
++			},
++
+ 			async writeBundle( outputOptions ) {
++				if ( perEntry ) {
++					return;
++				}
+ 				// Format module dependencies as array of arrays with 'id' and 'import' keys
+ 				const moduleDependenciesArray = Array.from(
+ 					moduleDependencies.entries()

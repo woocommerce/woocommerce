@@ -1,10 +1,7 @@
 /**
  * External dependencies
  */
-import {
-	WC_BLOCKS_BUILD_URL,
-	LOCAL_PICKUP_ENABLED,
-} from '@woocommerce/block-settings';
+import { LOCAL_PICKUP_ENABLED } from '@woocommerce/block-settings';
 import { registerCheckoutBlock } from '@woocommerce/blocks-checkout';
 
 /**
@@ -34,9 +31,6 @@ import CheckoutOrderSummaryCouponFormBlock from './checkout-order-summary-coupon
 import CheckoutOrderSummaryShippingBlock from './checkout-order-summary-shipping/frontend';
 import CheckoutOrderSummaryTaxesBlock from './checkout-order-summary-taxes/frontend';
 
-// Modify webpack publicPath at runtime based on location of WordPress Plugin.
-// eslint-disable-next-line no-undef
-__webpack_public_path__ = WC_BLOCKS_BUILD_URL;
 
 // @todo When forcing all blocks at once, they will append based on the order they are registered. Introduce formal sorting param.
 registerCheckoutBlock( {

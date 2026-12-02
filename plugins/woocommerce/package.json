@@ -12,14 +12,14 @@
 	"scripts": {
 		"build": "pnpm build:project",
 		"build:admin": "pnpm build:project:admin",
-		"build:blocks": "pnpm build:project:blocks",
+		"build:blocks": "pnpm build:project:wp-build",
 		"build:classic-assets": "pnpm build:project:classic-assets",
 		"build:zip": "./bin/build-zip.sh",
 		"build:project": "pnpm --stream '/^build:project:.*$/'",
 		"build:project:admin": "pnpm --filter='@woocommerce/admin-library' build",
-		"build:project:blocks": "pnpm --filter='@woocommerce/block-library' build",
 		"build:project:classic-assets": "pnpm --filter='@woocommerce/classic-assets' build",
 		"build:project:admin-screens": "pnpm --filter='@woocommerce/admin-screens' build",
+		"build:project:wp-build": "pnpm --filter='@woocommerce/wp-build-client' build",
 		"build:project:packages": "XDEBUG_MODE=off composer install --quiet",
 		"build:project:actualize-translation-domains": "node ./bin/package-update-textdomain.js",
 		"changelog": "XDEBUG_MODE=off composer install --quiet && composer exec -- changelogger",
@@ -115,17 +115,17 @@
 		"update-wp-env": "php ./tests/e2e/bin/update-wp-env.php",
 		"watch:build": "pnpm watch:build:project",
 		"watch:build:admin": "pnpm watch:build:project:admin",
-		"watch:build:blocks": "pnpm watch:build:project:blocks",
+		"watch:build:blocks": "pnpm watch:build:project:wp-build",
 		"watch:build:classic-assets": "pnpm watch:build:project:classic-assets",
 		"watch:build:project": "pnpm --stream '/^watch:build:project:.*$/'",
 		"watch:build:project:admin": "pnpm --filter='@woocommerce/admin-library' watch:build",
-		"watch:build:project:blocks": "pnpm --filter='@woocommerce/block-library' watch:build",
 		"watch:build:project:classic-assets": "pnpm --filter='@woocommerce/classic-assets' watch:build",
 		"watch:build:project:admin-screens": "pnpm --filter='@woocommerce/admin-screens' watch:build",
 		"watch:build:project:packages": "node ./bin/watch-packages.mjs",
 		"wp-env": "wp-env",
 		"wp-env:e2e": "wp-env --config .wp-env.e2e.json",
-		"wp-env:test": "wp-env --config \"${WC_TEST_ENV_CONFIG:-.wp-env.test.json}\""
+		"wp-env:test": "wp-env --config \"${WC_TEST_ENV_CONFIG:-.wp-env.test.json}\"",
+		"watch:build:project:wp-build": "pnpm --filter='@woocommerce/wp-build-client' watch"
 	},
 	"lint-staged": {
 		"*.php": [
