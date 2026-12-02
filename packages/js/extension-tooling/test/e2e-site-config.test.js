@@ -49,7 +49,7 @@ test( 'runs the activation check on the generated browser test site', ( context 
 	const { root, pluginPath, defaults, input, output } = site( context );
 	defaults.lifecycleScripts = {
 		afterStart:
-			'woo-extension-tooling check-wp-env-plugins .wp-env.test.json',
+			'woo-extension-tooling check-wp-env-plugins .wp-env.test.json && echo ready',
 		afterReset:
 			'pnpm exec woo-extension-tooling check-wp-env-plugins  .wp-env.test.json',
 		afterClean: 'echo unchanged',
@@ -61,7 +61,7 @@ test( 'runs the activation check on the generated browser test site', ( context 
 	const config = JSON.parse( fs.readFileSync( output, 'utf8' ) );
 	assert.deepEqual( config.lifecycleScripts, {
 		afterStart:
-			'woo-extension-tooling check-wp-env-plugins .wp-env.e2e.json',
+			'woo-extension-tooling check-wp-env-plugins .wp-env.e2e.json && echo ready',
 		afterReset:
 			'pnpm exec woo-extension-tooling check-wp-env-plugins  .wp-env.e2e.json',
 		afterClean: 'echo unchanged',

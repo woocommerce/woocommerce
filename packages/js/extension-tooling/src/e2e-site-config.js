@@ -145,7 +145,7 @@ function writeE2ESiteConfig( {
 	config.mappings[ debugLogMount ] = './tests/_output/e2e-debug.log';
 
 	const testActivationCheck =
-		/^(\s*(?:pnpm\s+exec\s+)?woo-extension-tooling\s+check-wp-env-plugins\s+)\.wp-env\.test\.json(?=\s*$)/;
+		/^(\s*(?:pnpm\s+exec\s+)?woo-extension-tooling\s+check-wp-env-plugins\s+)\.wp-env\.test\.json(?=\s*(?:$|&&|\|\||;))/;
 	for ( const hook of [ 'afterStart', 'afterReset' ] ) {
 		const script = config.lifecycleScripts?.[ hook ];
 		if ( typeof script === 'string' ) {
