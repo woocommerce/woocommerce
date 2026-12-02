@@ -7,12 +7,18 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Tests\Internal\Abilities\Domain;
 
+use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
 use Automattic\WooCommerce\Internal\Abilities\Domain\CouponsQuery;
+use Automattic\WooCommerce\Internal\Abilities\Domain\CouponUpdate;
+use Automattic\WooCommerce\Tests\Internal\Abilities\ExtensibleAbilitiesTestTrait;
 
 /**
  * Tests coupon reads through the ability API.
  */
 class CouponsQueryTest extends \WC_Unit_Test_Case {
+
+	use ExtensibleAbilitiesTestTrait;
+
 	/**
 	 * @testdox Should find scheduled coupons by code with their email restrictions.
 	 */
@@ -309,6 +315,68 @@ class CouponsQueryTest extends \WC_Unit_Test_Case {
 		$this->assertWPError( $result );
 		$this->assertSame( 'woocommerce_ability_coupon_no_fields', $result->get_error_code() );
 		$this->assertSame( 400, $result->get_error_data()['status'] );
+	}
+
+	/**
+	 * @testdox Should require a coupon field or a field inside an extension namespace.
+	 */
+	public function test_update_with_extension_fields(): void {
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		add_action( 'woocommerce_extensible_abilities_resources_init', static fn() => ExtensibleAbilities::register_resource( 'coupon' ) );
+		$this->enable_extensible_abilities(
+			static function () {
+				ExtensibleAbilities::register_field(
+					array(
+						'resource'      => 'coupon',
+						'namespace'     => 'test-ext',
+						'field'         => 'limit',
+						'input_schema'  => array( 'type' => 'integer' ),
+						'output_schema' => array( 'type' => 'integer' ),
+						'get_callback'  => static fn( $coupon ) => (int) $coupon->get_meta( '_test_limit' ),
+						'set_callback'  => static function ( $coupon, $value ) {
+							$coupon->update_meta_data( '_test_limit', $value );
+						},
+					)
+				);
+			}
+		);
+		$coupon = new \WC_Coupon();
+		$coupon->set_code( 'extension-update' );
+		$id      = $coupon->save();
+		$ability = new CouponUpdate( CouponUpdate::ABILITY_NAME, CouponUpdate::get_registration_args() );
+		$saves   = did_action( 'woocommerce_before_coupon_object_save' );
+
+		foreach ( array( array(), array( 'test-ext' => array() ) ) as $extensions ) {
+			$result = $ability->execute(
+				array(
+					'id'         => $id,
+					'extensions' => $extensions,
+				)
+			);
+			$this->assertWPError( $result );
+			$this->assertSame( 'woocommerce_ability_coupon_no_fields', $result->get_error_code() );
+			$this->assertSame( 400, $result->get_error_data()['status'] );
+			$this->assertSame( $saves, did_action( 'woocommerce_before_coupon_object_save' ) );
+		}
+
+		$result = $ability->execute(
+			array(
+				'id'         => $id,
+				'extensions' => array( 'test-ext' => array( 'limit' => 0 ) ),
+			)
+		);
+		$this->assertNotWPError( $result );
+		$this->assertSame( '0', ( new \WC_Coupon( $id ) )->get_meta( '_test_limit' ) );
+
+		$result = $ability->execute(
+			array(
+				'id'         => $id,
+				'extensions' => array(),
+				'amount'     => '2',
+			)
+		);
+		$this->assertNotWPError( $result );
+		$this->assertSame( '2', ( new \WC_Coupon( $id ) )->get_amount() );
 	}
 
 	/**
