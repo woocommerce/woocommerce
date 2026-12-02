@@ -712,6 +712,7 @@
 						"includes/**/*.php",
 						"src/**/*.php",
 						"tests/e2e/bin/**",
+						"tests/e2e/mu-plugins/**",
 						"tests/e2e/tests/api-tests/**",
 						"tests/e2e/*.js",
 						"tests/e2e/*.sh",
@@ -747,6 +748,7 @@
 						"includes/**/*.php",
 						"src/**/*.php",
 						"tests/e2e/bin/**",
+						"tests/e2e/mu-plugins/**",
 						"tests/e2e/tests/api-tests/**",
 						"tests/e2e/*.js",
 						"tests/e2e/*.sh",
@@ -783,6 +785,7 @@
 						"includes/**/*.php",
 						"src/**/*.php",
 						"tests/e2e/bin/**",
+						"tests/e2e/mu-plugins/**",
 						"tests/e2e/tests/api-tests/**",
 						"tests/e2e/*.js",
 						"tests/e2e/*.sh",
@@ -849,6 +852,7 @@
 						"includes/**/*.php",
 						"src/**/*.php",
 						"tests/e2e/bin/**",
+						"tests/e2e/mu-plugins/**",
 						"tests/e2e/tests/api-tests/**",
 						"tests/e2e/*.js",
 						"tests/e2e/*.sh",
@@ -903,6 +907,7 @@
 						"templates/**/*.php",
 						"templates/**/*.html",
 						"tests/metrics/**",
+						"tests/e2e/mu-plugins/**",
 						".wp-env.e2e.json"
 					],
 					"onlyForDependencies": [
@@ -937,6 +942,7 @@
 						"templates/**/*.php",
 						"templates/**/*.html",
 						"tests/metrics/**",
+						"tests/e2e/mu-plugins/**",
 						".wp-env.e2e.json"
 					],
 					"onlyForDependencies": [
@@ -981,6 +987,7 @@
 						"templates/**/*.html",
 						"sample-data/sample_products.xml",
 						"tests/e2e/bin/**",
+						"tests/e2e/mu-plugins/**",
 						"tests/e2e/fixtures/blocks-setup.ts",
 						"tests/e2e/playwright.config.ts",
 						"tests/e2e/content-templates/blocks/**",
@@ -1160,6 +1167,7 @@
 					"changes": [
 						"sample-data/sample_products.xml",
 						"tests/e2e/bin/**",
+						"tests/e2e/mu-plugins/**",
 						"tests/e2e/fixtures/blocks-setup.ts",
 						"tests/e2e/playwright.config.ts",
 						"tests/e2e/content-templates/blocks/**",
@@ -1211,6 +1219,7 @@
 					"changes": [
 						"sample-data/sample_products.xml",
 						"tests/e2e/bin/**",
+						"tests/e2e/mu-plugins/**",
 						"tests/e2e/fixtures/blocks-setup.ts",
 						"tests/e2e/playwright.config.ts",
 						"tests/e2e/content-templates/blocks/**",
