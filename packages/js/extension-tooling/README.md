@@ -145,8 +145,8 @@ Add the compatibility mu-plugin to the mappings in `.wp-env.json` and `.wp-env.t
 		"wp-content/mu-plugins/wp-cli-compatibility.php": "./node_modules/@woocommerce/extension-tooling/bin/wp-cli-compatibility.php"
 	},
 	"lifecycleScripts": {
-		"afterStart": "woo-extension-tooling check-wp-env-plugins .wp-env.test.json",
-		"afterReset": "woo-extension-tooling check-wp-env-plugins .wp-env.test.json"
+		"afterStart": "pnpm exec woo-extension-tooling check-wp-env-plugins .wp-env.test.json",
+		"afterReset": "pnpm exec woo-extension-tooling check-wp-env-plugins .wp-env.test.json"
 	}
 }
 ```
