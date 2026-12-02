@@ -347,6 +347,11 @@ class ShippingAndTaxAbilitiesTest extends \WC_Unit_Test_Case {
 		$this->assertSame( 'woocommerce_ability_tax_rate_class_not_found', $error->get_error_code() );
 		$this->assertSame( 400, $error->get_error_data()['status'] );
 		$this->assertSame( 'There is no tax class reduced-rat. Use one of: standard, reduced-rate, zero-rate.', $error->get_error_message() );
+
+		$blank = $this->run_ability( 'woocommerce/tax-rates-query', array( 'class' => '  ' ) );
+		$this->assertWPError( $blank );
+		$this->assertSame( 'woocommerce_ability_tax_rate_class_not_found', $blank->get_error_code() );
+		$this->assertSame( 'Tax class cannot be blank. Use one of: standard, reduced-rate, zero-rate.', $blank->get_error_message() );
 	}
 
 	/**
