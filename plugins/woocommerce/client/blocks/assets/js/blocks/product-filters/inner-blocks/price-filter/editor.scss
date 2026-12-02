@@ -1,5 +1,5 @@
-// Same height for every row, including the last one, which has no field.
-// Scoped so it wins over the HStack's own styles, which load later.
+// Give every row the same height, including the last row, which has no field.
+// The parent class makes this rule beat the HStack styles, which load later.
 .wc-block-product-filter-price__ranges .wc-block-product-filter-price__range-row {
 	min-height: $grid-unit-50;
 }

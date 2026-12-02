@@ -106,7 +106,7 @@ export function suggestSplitPoints( min: number, max: number ): number[] {
 		return max > 1 ? [ Math.round( ( min + max ) / 2 ) ] : [];
 	}
 
-	// Close to four: drop the cheapest, the narrowest range on a price scale.
+	// With five or fewer points, drop the cheapest one. It makes the narrowest range.
 	if ( candidates.length <= 5 ) {
 		return candidates.slice( -4 );
 	}
@@ -143,15 +143,15 @@ export function formatWholePrice( price: number ): string {
  */
 export function getPriceRangeLabel( { min, max }: PriceRange ): string {
 	if ( ! min ) {
-		/* translators: %s is the formatted maximum price. */
 		return sprintf(
+			/* translators: %s is the formatted maximum price. */
 			__( 'Up to %s', 'woocommerce' ),
 			formatWholePrice( max )
 		);
 	}
 	if ( ! max ) {
-		/* translators: %s is the formatted minimum price. */
 		return sprintf(
+			/* translators: %s is the formatted minimum price. */
 			__( 'From %s', 'woocommerce' ),
 			formatWholePrice( min )
 		);

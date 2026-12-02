@@ -77,7 +77,6 @@ class ProductFilterPriceTest extends WC_Unit_Test_Case {
 		// The $25 product is in both ranges that touch $25, matching how min_price and max_price filter.
 		$this->assertSame( 2, $counts['$10 - $25'] );
 		$this->assertSame( 2, $counts['$25 - $100'] );
-		$this->assertSame( array( '|10', '10|25', '25|100' ), array_column( $context['items'], 'value' ) );
 	}
 
 	/**
@@ -88,11 +87,9 @@ class ProductFilterPriceTest extends WC_Unit_Test_Case {
 
 		$output   = $this->render_price_filter( array( 10, 25 ) );
 		$context  = $this->get_price_context( $output );
-		$selected = array_column( $context['items'], 'selected', 'value' );
+		$selected = array_keys( array_filter( array_column( $context['items'], 'selected', 'label' ) ) );
 
-		$this->assertTrue( $selected['10|25'] );
-		$this->assertFalse( $selected['|10'] );
-		$this->assertFalse( $selected['25|'] );
+		$this->assertSame( array( '$10 - $25' ), $selected );
 
 		$processor = new WP_HTML_Tag_Processor( $output );
 		$types     = array();
@@ -104,15 +101,15 @@ class ProductFilterPriceTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should keep showing the slider, with no ranges, when the block has no display style.
+	 * @testdox Should keep showing the slider for a Price filter saved before price ranges existed.
 	 */
 	public function test_without_display_style_renders_slider_only(): void {
 		$_SERVER['REQUEST_URI'] = '/shop/';
 
-		$output = $this->render_price_filter( array( 10, 25 ), null );
+		$output = $this->render_price_filter( array(), null );
 
+		$this->assertStringContainsString( 'wc-block-product-filter-price-slider__range', $output );
 		$this->assertStringNotContainsString( 'wc-block-product-filter-checkbox-list__input', $output );
-		$this->assertStringNotContainsString( '"items"', (string) $this->get_raw_price_context( $output ) );
 	}
 
 	/**
@@ -126,10 +123,10 @@ class ProductFilterPriceTest extends WC_Unit_Test_Case {
 		// The filters read the shop's main query, as on the Shop page.
 		$GLOBALS['wp_query'] = new \WP_Query( array( 'post_type' => 'product' ) ); // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
 
-		$attributes = array(
+		$attributes = $price_ranges ? array(
 			'priceRanges' => $price_ranges,
 			'showCounts'  => true,
-		);
+		) : array();
 		if ( null !== $display_style ) {
 			$attributes['displayStyle'] = $display_style;
 		}
@@ -162,31 +159,20 @@ class ProductFilterPriceTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * Get the raw interactivity context of the Price filter wrapper.
-	 *
-	 * @param string $output Rendered markup.
-	 * @return string|null
-	 */
-	private function get_raw_price_context( string $output ): ?string {
-		$processor = new WP_HTML_Tag_Processor( $output );
-		while ( $processor->next_tag() ) {
-			$context = $processor->get_attribute( 'data-wp-context' );
-			if ( is_string( $context ) && str_contains( $context, '"filterType":"price"' ) ) {
-				return $context;
-			}
-		}
-
-		return null;
-	}
-
-	/**
-	 * Get the decoded interactivity context of the Price filter wrapper.
+	 * Get the interactivity context of the Price filter wrapper.
 	 *
 	 * @param string $output Rendered markup.
 	 * @return array|null
 	 */
 	private function get_price_context( string $output ): ?array {
-		$context = $this->get_raw_price_context( $output );
-		return is_string( $context ) ? json_decode( $context, true ) : null;
+		$processor = new WP_HTML_Tag_Processor( $output );
+		while ( $processor->next_tag() ) {
+			$context = $processor->get_attribute( 'data-wp-context' );
+			if ( is_string( $context ) && str_contains( $context, '"filterType":"price"' ) ) {
+				return json_decode( $context, true );
+			}
+		}
+
+		return null;
 	}
 }

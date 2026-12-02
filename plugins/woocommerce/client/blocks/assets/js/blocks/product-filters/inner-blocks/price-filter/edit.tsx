@@ -40,7 +40,7 @@ const Edit = ( props: EditProps ) => {
 	} );
 	const priceData = getPriceFilterData( data );
 
-	// Preview counts: ask the Store API how many products each range has.
+	// Ask the Store API how many products each range has, for the preview counts.
 	useEffect( () => {
 		if ( ! showCounts ) {
 			return;

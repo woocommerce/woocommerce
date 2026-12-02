@@ -167,8 +167,11 @@ const PriceRangesControl = ( {
 							icon={ closeSmall }
 							size="small"
 							label={ sprintf(
-								/* translators: %s is the formatted price where two ranges meet. */
-								__( 'Remove the split at %s', 'woocommerce' ),
+								/* translators: %s is the formatted price where the range ends. */
+								__(
+									'Remove the range that ends at %s',
+									'woocommerce'
+								),
 								formatWholePrice( point )
 							) }
 							disabled={ priceRanges.length < 2 }
