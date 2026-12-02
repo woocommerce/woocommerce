@@ -205,4 +205,161 @@ class ValidationTest extends WP_UnitTestCase {
 	public function test_date_limit_schema_registration( array $rules, bool $expected ): void {
 		$this->assertSame( $expected, ! is_wp_error( Validation::is_valid_schema( $rules ) ) );
 	}
+
+	/**
+	 * @testdox The server returns the errorMessage of the rule that failed, as the browser does.
+	 *
+	 * @testWith ["bad", "VAT must be two letters followed by 8 digits."]
+	 *           ["GB12345678", null]
+	 *
+	 * @param string      $value    The submitted value.
+	 * @param string|null $expected The expected error message, or null when the value is valid.
+	 */
+	public function test_error_message_is_returned_for_failing_rule( string $value, ?string $expected ): void {
+		$result = Validation::validate_document_object(
+			$this->document_with_vat( $value ),
+			$this->vat_rules( array( 'errorMessage' => 'VAT must be two letters followed by 8 digits.' ) )
+		);
+
+		if ( null === $expected ) {
+			$this->assertTrue( $result );
+			return;
+		}
+
+		$this->assertWPError( $result );
+		$this->assertSame( $expected, $result->get_error_message() );
+		$this->assertTrue( $result->get_error_data()['has_custom_message'] );
+	}
+
+	/**
+	 * @testdox Keyword-specific errorMessage values, including the "_" fallback, are matched to the failing keyword.
+	 *
+	 * @testWith ["ab", "Too short."]
+	 *           ["abcdef", "Wrong format."]
+	 *
+	 * @param string $value    The submitted value.
+	 * @param string $expected The expected error message.
+	 */
+	public function test_keyword_error_messages_match_failing_keyword( string $value, string $expected ): void {
+		$rules = array(
+			'properties' => array(
+				'vat' => array(
+					'type'         => 'string',
+					'minLength'    => 3,
+					'pattern'      => '^[a-c]+$',
+					'errorMessage' => array(
+						'minLength' => 'Too short.',
+						'_'         => 'Wrong format.',
+					),
+				),
+			),
+		);
+
+		$result = Validation::validate_document_object( $this->document_with_vat( $value ), $rules );
+
+		$this->assertWPError( $result );
+		$this->assertSame( $expected, $result->get_error_message() );
+	}
+
+	/**
+	 * @testdox An errorMessage nested inside a combining keyword is used.
+	 */
+	public function test_error_message_in_nested_subschema_is_used(): void {
+		$rules = array(
+			'properties' => array(
+				'vat' => array(
+					'allOf' => array(
+						array(
+							'pattern'      => '^[A-Z]',
+							'errorMessage' => 'Start with a capital letter.',
+						),
+					),
+				),
+			),
+		);
+
+		$result = Validation::validate_document_object( $this->document_with_vat( 'bad' ), $rules );
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'Start with a capital letter.', $result->get_error_message() );
+	}
+
+	/**
+	 * @testdox Rules without an errorMessage, or with the unsupported $error keyword, keep the generic error.
+	 *
+	 * @testWith [{}]
+	 *           [{"$error": "Opis-only message."}]
+	 *
+	 * @param array $message_rules The message keyword added to the rule, if any.
+	 */
+	public function test_generic_error_without_error_message( array $message_rules ): void {
+		$result = Validation::validate_document_object( $this->document_with_vat( 'bad' ), $this->vat_rules( $message_rules ) );
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'Invalid field.', $result->get_error_message() );
+		$this->assertEmpty( $result->get_error_data() );
+	}
+
+	/**
+	 * @testdox The errorMessage is returned as written, without filling Opis placeholders the browser would show literally.
+	 */
+	public function test_error_message_placeholders_are_not_filled(): void {
+		$result = Validation::validate_document_object(
+			$this->document_with_vat( 'bad' ),
+			$this->vat_rules( array( 'errorMessage' => 'Must match {pattern}.' ) )
+		);
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'Must match {pattern}.', $result->get_error_message() );
+	}
+
+	/**
+	 * @testdox The $error keyword is detected at any depth so its use can be reported.
+	 *
+	 * @testWith [{"type": "string", "$error": "Message."}, true]
+	 *           [{"anyOf": [{"pattern": "^a", "$error": "Message."}]}, true]
+	 *           [{"checkout": {"properties": {"customer_note": {"$error": "Message."}}}}, true]
+	 *           [{"type": "string", "errorMessage": "Message."}, false]
+	 *           [{"properties": {"$error": {"type": "string"}}}, false]
+	 *           [{"enum": [{"$error": "Data, not a rule."}]}, false]
+	 *
+	 * @param array $rules    The rules to check.
+	 * @param bool  $expected Whether $error should be found.
+	 */
+	public function test_uses_opis_error_keyword( array $rules, bool $expected ): void {
+		$this->assertSame( $expected, Validation::uses_opis_error_keyword( $rules ) );
+	}
+
+	/**
+	 * Builds a document object holding a single VAT value.
+	 *
+	 * @param string $value The VAT value.
+	 * @return DocumentObject
+	 */
+	private function document_with_vat( string $value ): DocumentObject {
+		$document_object = $this->createMock( DocumentObject::class );
+		$document_object->method( 'get_data' )->willReturn( array( 'vat' => $value ) );
+
+		return $document_object;
+	}
+
+	/**
+	 * Builds rules requiring the VAT to be two capital letters and eight digits.
+	 *
+	 * @param array $message_rules Message keywords to add to the VAT rule.
+	 * @return array
+	 */
+	private function vat_rules( array $message_rules = array() ): array {
+		return array(
+			'properties' => array(
+				'vat' => array_merge(
+					array(
+						'type'    => 'string',
+						'pattern' => '^[A-Z]{2}[0-9]{8}$',
+					),
+					$message_rules
+				),
+			),
+		);
+	}
 }

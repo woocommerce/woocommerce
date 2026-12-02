@@ -1,0 +1,4 @@
+Significance: patch
+Type: update
+
+Checkout fields: Return the rule's `errorMessage` from the server, matching the browser, and warn when the unsupported `$error` keyword is used.
