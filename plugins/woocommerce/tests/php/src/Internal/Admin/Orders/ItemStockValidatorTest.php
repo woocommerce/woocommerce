@@ -5,7 +5,7 @@ namespace Automattic\WooCommerce\Tests\Internal\Admin\Orders;
 
 use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Enums\ProductStockStatus;
-use Automattic\WooCommerce\Internal\Admin\Orders\CancelledOrderStockValidator;
+use Automattic\WooCommerce\Internal\Admin\Orders\ItemStockValidator;
 use Automattic\WooCommerce\Internal\Admin\Orders\ListTable;
 use WC_Helper_Product;
 use WC_Order;
@@ -15,12 +15,12 @@ use WC_Unit_Test_Case;
 /**
  * Tests for cancelled order completion stock checks.
  */
-class CancelledOrderStockValidatorTest extends WC_Unit_Test_Case {
+class ItemStockValidatorTest extends WC_Unit_Test_Case {
 
 	/**
 	 * The System Under Test.
 	 *
-	 * @var CancelledOrderStockValidator
+	 * @var ItemStockValidator
 	 */
 	private $sut;
 
@@ -37,7 +37,7 @@ class CancelledOrderStockValidatorTest extends WC_Unit_Test_Case {
 	public function setUp(): void {
 		parent::setUp();
 		update_option( 'woocommerce_manage_stock', 'yes' );
-		$this->sut = new CancelledOrderStockValidator();
+		$this->sut = new ItemStockValidator();
 		$errors    = new \ReflectionProperty( \WC_Admin_Meta_Boxes::class, 'meta_box_errors' );
 		$errors->setAccessible( true );
 		$this->previous_errors = $errors->getValue();
@@ -96,7 +96,7 @@ class CancelledOrderStockValidatorTest extends WC_Unit_Test_Case {
 		$order->add_product( $available, 2 );
 		$order->save();
 
-		$errors = $this->sut->get_item_errors( $order );
+		$errors = $this->sut->get_item_stock_errors( $order );
 
 		$this->assertCount( 1, $errors, 'Only the unavailable item should be flagged.' );
 		$this->assertArrayHasKey( $item_id, $errors );
@@ -118,7 +118,7 @@ class CancelledOrderStockValidatorTest extends WC_Unit_Test_Case {
 		$order->add_product( $product, 2 );
 		$order->save();
 
-		$errors = $this->sut->get_item_errors( $order );
+		$errors = $this->sut->get_item_stock_errors( $order );
 
 		$this->assertCount( 2, $errors, 'Both lines draw from the same stock.' );
 		foreach ( $errors as $error ) {
@@ -154,7 +154,7 @@ class CancelledOrderStockValidatorTest extends WC_Unit_Test_Case {
 		$order = $this->create_order( $product, 2 );
 
 		$this->assertTrue( $this->sut->validate_status_change( $order, OrderStatus::COMPLETED ) );
-		$this->assertEmpty( $this->sut->get_item_errors( $order ) );
+		$this->assertEmpty( $this->sut->get_item_stock_errors( $order ) );
 	}
 
 	/**
@@ -167,7 +167,7 @@ class CancelledOrderStockValidatorTest extends WC_Unit_Test_Case {
 		$product->save();
 		$order = $this->create_order( $product );
 
-		$this->assertCount( 1, $this->sut->get_item_errors( $order ) );
+		$this->assertCount( 1, $this->sut->get_item_stock_errors( $order ) );
 	}
 
 	/**
@@ -192,12 +192,12 @@ class CancelledOrderStockValidatorTest extends WC_Unit_Test_Case {
 	 */
 	public function test_cancelled_order_editability(): void {
 		$order = $this->create_order( $this->create_product( 0 ) );
-		$this->assertTrue( $this->sut->allow_cancelled_order_editing( false, $order ) );
-		$this->assertFalse( $this->sut->allow_cancelled_order_editing( false, null ) );
+		$this->assertTrue( $this->sut->filter_order_editability( false, $order ) );
+		$this->assertFalse( $this->sut->filter_order_editability( false, null ) );
 
 		$order->set_status( OrderStatus::COMPLETED );
-		$this->assertFalse( $this->sut->allow_cancelled_order_editing( false, $order ) );
-		$this->assertTrue( $this->sut->allow_cancelled_order_editing( true, $order ) );
+		$this->assertFalse( $this->sut->filter_order_editability( false, $order ) );
+		$this->assertTrue( $this->sut->filter_order_editability( true, $order ) );
 	}
 
 	/**
@@ -251,7 +251,7 @@ class CancelledOrderStockValidatorTest extends WC_Unit_Test_Case {
 		$order->add_product( $second, 2 );
 		$order->save();
 
-		$errors = $this->sut->get_item_errors( $order );
+		$errors = $this->sut->get_item_stock_errors( $order );
 
 		$this->assertCount( 2, $errors, 'Both variations must be checked against their shared parent stock.' );
 		$messages = implode( ' ', $errors );
@@ -272,7 +272,7 @@ class CancelledOrderStockValidatorTest extends WC_Unit_Test_Case {
 		wc_reserve_stock_for_order( $other );
 
 		$order  = $this->create_order( $product, 2 );
-		$errors = $this->sut->get_item_errors( $order );
+		$errors = $this->sut->get_item_stock_errors( $order );
 
 		$this->assertCount( 1, $errors );
 		$this->assertStringContainsString( 'available: 1', current( $errors ) );
@@ -318,7 +318,7 @@ class CancelledOrderStockValidatorTest extends WC_Unit_Test_Case {
 	 */
 	public function test_order_items_warning(): void {
 		$order    = $this->create_order( $this->create_product( 0 ) );
-		$callback = array( $this->sut, 'allow_cancelled_order_editing' );
+		$callback = array( $this->sut, 'filter_order_editability' );
 		add_filter( 'wc_order_is_editable', $callback, 10, 2 );
 
 		ob_start();

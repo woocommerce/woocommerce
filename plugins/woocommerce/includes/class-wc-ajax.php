@@ -16,7 +16,7 @@ use Automattic\WooCommerce\Internal\Orders\CouponsController;
 use Automattic\WooCommerce\Internal\Orders\TaxesController;
 use Automattic\WooCommerce\Internal\Orders\OrderNoteGroup;
 use Automattic\WooCommerce\Internal\Admin\Orders\ItemQuantityLimits;
-use Automattic\WooCommerce\Internal\Admin\Orders\CancelledOrderStockValidator;
+use Automattic\WooCommerce\Internal\Admin\Orders\ItemStockValidator;
 use Automattic\WooCommerce\Internal\Admin\Orders\MetaBoxes\CustomMetaBox;
 use Automattic\WooCommerce\Internal\Products\ProductsOrderingMoveService;
 use Automattic\WooCommerce\Internal\Utilities\Users;
@@ -742,7 +742,7 @@ class WC_AJAX {
 				// Initialize payment gateways in case order has hooked status transition actions.
 				WC()->payment_gateways();
 
-				if ( wc_get_container()->get( CancelledOrderStockValidator::class )->validate_status_change( $order, $status ) ) {
+				if ( wc_get_container()->get( ItemStockValidator::class )->validate_status_change( $order, $status ) ) {
 					$order->update_status( $status, '', true );
 					/**
 					 * This action is documented in includes/class-wc-order.php.

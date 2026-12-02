@@ -1582,7 +1582,7 @@ class ListTable extends WP_List_Table {
 		foreach ( $order_ids as $id ) {
 			$order = wc_get_order( $id );
 
-			if ( ! $order instanceof WC_Order || ! wc_get_container()->get( CancelledOrderStockValidator::class )->validate_status_change( $order, $new_status ) ) {
+			if ( ! $order instanceof WC_Order || ! wc_get_container()->get( ItemStockValidator::class )->validate_status_change( $order, $new_status ) ) {
 				continue;
 			}
 			$order->update_status( $new_status, __( 'Order status changed by bulk edit.', 'woocommerce' ), true );

@@ -7,7 +7,7 @@
  */
 
 use Automattic\WooCommerce\Enums\OrderStatus;
-use Automattic\WooCommerce\Internal\Admin\Orders\CancelledOrderStockValidator;
+use Automattic\WooCommerce\Internal\Admin\Orders\ItemStockValidator;
 use Automattic\WooCommerce\Internal\Admin\Orders\ListTable;
 use Automattic\WooCommerce\Internal\Utilities\OrderItemMetaUtil;
 
@@ -504,7 +504,7 @@ class WC_Admin_List_Table_Orders extends WC_Admin_List_Table {
 
 				foreach ( $ids as $id ) {
 					$order = wc_get_order( $id );
-					if ( ! $order instanceof WC_Order || ! wc_get_container()->get( CancelledOrderStockValidator::class )->validate_status_change( $order, $new_status ) ) {
+					if ( ! $order instanceof WC_Order || ! wc_get_container()->get( ItemStockValidator::class )->validate_status_change( $order, $new_status ) ) {
 						continue;
 					}
 					$order->update_status( $new_status, __( 'Order status changed by bulk edit:', 'woocommerce' ), true );

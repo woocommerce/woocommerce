@@ -12,7 +12,7 @@ use WC_Product;
 /**
  * Checks stock before a merchant completes a cancelled order.
  */
-class CancelledOrderStockValidator {
+class ItemStockValidator {
 
 	/**
 	 * Allow merchants to remove unavailable items without reactivating the order.
@@ -22,7 +22,7 @@ class CancelledOrderStockValidator {
 	 * @param mixed $order    Order being edited.
 	 * @return bool
 	 */
-	public function allow_cancelled_order_editing( $editable, $order ): bool {
+	public function filter_order_editability( $editable, $order ): bool {
 		return (bool) $editable || ( $order instanceof WC_Order && $order->has_status( OrderStatus::CANCELLED ) );
 	}
 
@@ -33,7 +33,7 @@ class CancelledOrderStockValidator {
 	 * @param WC_Order $order Order to check.
 	 * @return array<int, string>
 	 */
-	public function get_item_errors( WC_Order $order ): array {
+	public function get_item_stock_errors( WC_Order $order ): array {
 		if ( ! $order->has_status( OrderStatus::CANCELLED ) || 'yes' !== get_option( 'woocommerce_manage_stock' ) ) {
 			return array();
 		}
@@ -55,11 +55,13 @@ class CancelledOrderStockValidator {
 		$quantities = array();
 		$pending    = array();
 		foreach ( $items as $item_id => $item ) {
+			// Skip items that are not products or have already had stock reduced.
 			if ( ! $item instanceof WC_Order_Item_Product || $item->get_meta( '_reduced_stock', true ) ) {
 				continue;
 			}
 
 			$product = $item->get_product();
+			// Skip items whose product is no longer available.
 			if ( ! $product instanceof WC_Product ) {
 				continue;
 			}
@@ -71,6 +73,8 @@ class CancelledOrderStockValidator {
 			 */
 			$quantity = apply_filters( 'woocommerce_order_item_quantity', $item->get_quantity(), $order, $item );
 			$quantity = is_numeric( $quantity ) ? max( 0.0, (float) $quantity ) : max( 0.0, (float) $item->get_quantity() );
+
+			// Skip items that have no quantity.
 			if ( 0.0 === $quantity ) {
 				continue;
 			}
@@ -129,7 +133,7 @@ class CancelledOrderStockValidator {
 			return true;
 		}
 
-		$errors = $this->get_item_errors( $order );
+		$errors = $this->get_item_stock_errors( $order );
 		if ( empty( $errors ) ) {
 			return true;
 		}
