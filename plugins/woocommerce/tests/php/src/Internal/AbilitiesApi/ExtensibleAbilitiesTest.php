@@ -5500,6 +5500,44 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should keep the type of a Core resource when an extension registers it first with another type.
+	 */
+	public function test_an_early_registration_does_not_change_the_type_of_a_core_resource(): void {
+		$this->setExpectedIncorrectUsage( ExtensibleAbilities::class . '::register_field' );
+		$this->add_test_action(
+			'woocommerce_extensible_abilities_resources_init',
+			static function () {
+				ExtensibleAbilities::register_resource( 'product' );
+				ExtensibleAbilities::register_resource( 'product_term', true );
+			},
+			-1
+		);
+		$this->add_test_action(
+			'woocommerce_extensible_abilities_init',
+			static function () {
+				foreach ( array( 'product', 'product_term' ) as $resource_name ) {
+					ExtensibleAbilities::register_field(
+						array(
+							'resource'      => $resource_name,
+							'namespace'     => 'test-ext',
+							'field'         => 'plan',
+							'output_schema' => array( 'type' => 'string' ),
+							'object_types'  => array( 'simple' ),
+							'get_callback'  => static fn() => 'monthly',
+						)
+					);
+				}
+			}
+		);
+		$product = \WC_Helper_Product::create_simple_product();
+
+		$output = $this->run_ability( 'woocommerce/products-query', array( 'id' => $product->get_id() ) );
+
+		$this->assertSame( 'monthly', $output['products'][0]['extensions']['test-ext']['plan'] );
+		$this->assertSame( array(), ExtensibleAbilities::get_fields( 'product_term' ) );
+	}
+
+	/**
 	 * @testdox Should list in the variation schemas only the fields that can apply to a variation.
 	 */
 	public function test_variation_schemas_list_only_the_fields_that_apply_to_a_variation(): void {

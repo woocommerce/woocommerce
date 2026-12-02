@@ -106,6 +106,20 @@ class ExtensibleAbilities {
 	private const JSON_TYPES = array( 'array', 'boolean', 'integer', 'null', 'number', 'object', 'string' );
 
 	/**
+	 * Whether the objects of each Core resource have a `get_type()` method. It overrides the `$typed` argument of
+	 * `register_resource()`, so an extension that registers a Core resource first does not change its type.
+	 */
+	private const CORE_RESOURCE_TYPES = array(
+		'product'        => true,
+		'order'          => true,
+		'order_item'     => true,
+		'order_refund'   => false,
+		'product_term'   => false,
+		'product_review' => false,
+		'customer'       => false,
+	);
+
+	/**
 	 * Register a resource that abilities format, so extensions can register fields on it.
 	 *
 	 * Call it inside the `woocommerce_extensible_abilities_resources_init` action. A call after that action is refused.
@@ -119,7 +133,8 @@ class ExtensibleAbilities {
 	 *
 	 * @param string $resource_name Slug of the resource, such as `ticket`.
 	 * @param bool   $typed         Whether the objects of the resource have a `get_type()` method. Only a field
-	 *                              of a typed resource can set `object_types`.
+	 *                              of a typed resource can set `object_types`. Core sets it for its own resources.
+	 *                              `product`, `order` and `order_item` are typed.
 	 */
 	public static function register_resource( string $resource_name, bool $typed = false ): void {
 		if ( did_action( 'woocommerce_extensible_abilities_resources_init' ) && ! doing_action( 'woocommerce_extensible_abilities_resources_init' ) ) {
@@ -132,7 +147,7 @@ class ExtensibleAbilities {
 		}
 
 		if ( ! isset( self::$resources[ $resource_name ] ) ) {
-			self::$resources[ $resource_name ] = $typed;
+			self::$resources[ $resource_name ] = self::CORE_RESOURCE_TYPES[ $resource_name ] ?? $typed;
 		}
 	}
 
