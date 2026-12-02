@@ -66,7 +66,8 @@ trait ProductTermWriteTrait {
 			return new \WP_Error( $code, $result->get_error_message(), array( 'status' => 500 ) );
 		}
 
-		$stored = get_term( $result['term_id'], $subject->taxonomy );
+		$subject->term_id = (int) $result['term_id'];
+		$stored           = get_term( $subject->term_id, $subject->taxonomy );
 		if ( ! $stored instanceof \WP_Term ) {
 			return new \WP_Error( $code, __( 'The term was saved but could not be read back.', 'woocommerce' ), array( 'status' => 500 ) );
 		}
