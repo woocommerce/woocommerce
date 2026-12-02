@@ -1014,7 +1014,13 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 					id: 55,
 					type: 'variation',
 					quantity: 1,
-					variation: [ { attribute: 'Color', value } ],
+					variation: [
+						{
+							attribute: 'Color',
+							raw_attribute: 'attribute_color',
+							value,
+						},
+					],
 				} );
 			seedCart( [
 				variationLine( 'R', 'Red' ),
