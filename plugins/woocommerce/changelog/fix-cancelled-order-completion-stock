@@ -1,4 +1,4 @@
 Significance: minor
 Type: fix
 
-Prevent merchants from completing cancelled orders with insufficient stock and identify the items that need attention.
+Prevent admin order status changes from deducting unavailable stock and identify the items that need attention.
