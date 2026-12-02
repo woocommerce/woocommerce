@@ -97,7 +97,6 @@ const wcAdminPackages = [
 	'currency',
 	'customer-effort-score',
 	'date',
-	'experimental-products-app',
 	'experimental',
 	'explat',
 	'navigation',
@@ -193,15 +192,11 @@ const jsConfig = {
 								__dirname,
 								'../../../../pnpm-lock.yaml'
 							),
-							require.resolve(
-								'@woocommerce/dependency-extraction-webpack-plugin'
-							),
-							require.resolve(
-								'@woocommerce/internal-build/style-build'
-							),
+							require.resolve( '@woocommerce/dependency-extraction-webpack-plugin' ),
+							require.resolve( '@woocommerce/internal-build/style-build' ),
 						],
 					},
-			  },
+				},
 	entry: getEntryPoints(),
 	output: {
 		filename: ( data ) => {
@@ -268,9 +263,7 @@ const jsConfig = {
 								isHot &&
 								require.resolve( 'react-refresh/babel' ),
 							isProduction &&
-								require.resolve(
-									'babel-plugin-transform-react-remove-prop-types'
-								),
+								require.resolve( 'babel-plugin-transform-react-remove-prop-types' ),
 						].filter( Boolean ),
 						cacheDirectory: path.resolve(
 							__dirname,
@@ -444,13 +437,6 @@ if ( ! isProduction || WC_ADMIN_PHASE === 'development' ) {
 			allowedHosts: 'auto',
 			host: 'localhost',
 			port: 8887,
-			proxy: {
-				'/assets/client/admin': {
-					pathRewrite: {
-						'^/assets/client/admin': '',
-					},
-				},
-			},
 		};
 	}
 }

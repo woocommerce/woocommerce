@@ -20,6 +20,29 @@ class WC_Admin_API_Keys {
 		add_action( 'admin_init', array( $this, 'actions' ) );
 		add_action( 'woocommerce_settings_page_init', array( $this, 'screen_option' ) );
 		add_filter( 'woocommerce_save_settings_advanced_keys', array( $this, 'allow_save_settings' ) );
+		add_filter( 'woocommerce_json_search_found_customers', array( $this, 'restrict_api_key_user_search' ) );
+	}
+
+	/**
+	 * Hide users the current user can't actually assign a key to from the API Keys "User" field search.
+	 *
+	 * @internal Public only because it is used as a hook callback.
+	 *
+	 * @since 11.5.0
+	 * @param  array $found_customers Map of user ID to display text.
+	 * @return array
+	 */
+	public function restrict_api_key_user_search( $found_customers ) {
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Nonce already verified by the handler.
+		if ( ! is_array( $found_customers ) || ! doing_action( 'wp_ajax_woocommerce_json_search_customers' ) || ! isset( $_GET['context'] ) || 'admin_rest_api_keys' !== $_GET['context'] ) {
+			return $found_customers;
+		}
+
+		return array_filter(
+			$found_customers,
+			static fn( $user_id ) => current_user_can( 'edit_user', $user_id ),
+			ARRAY_FILTER_USE_KEY
+		);
 	}
 
 	/**
@@ -30,7 +53,7 @@ class WC_Admin_API_Keys {
 	 * @return bool
 	 */
 	public function allow_save_settings( $allow ) {
-		if ( ! isset( $_GET['create-key'], $_GET['edit-key'] ) ) { // WPCS: input var okay, CSRF ok.
+		if ( ! isset( $_GET['create-key'], $_GET['edit-key'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only routing; mutation helpers verify nonces and capabilities.
 			return false;
 		}
 
@@ -54,7 +77,7 @@ class WC_Admin_API_Keys {
 		$GLOBALS['hide_save_button'] = true;
 
 		if ( isset( $_GET['create-key'] ) || isset( $_GET['edit-key'] ) ) {
-			$key_id   = isset( $_GET['edit-key'] ) ? absint( $_GET['edit-key'] ) : 0; // WPCS: input var okay, CSRF ok.
+			$key_id   = isset( $_GET['edit-key'] ) ? absint( $_GET['edit-key'] ) : 0; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only routing; mutation helpers verify nonces and capabilities.
 			$key_data = self::get_key_data( $key_id );
 			$user_id  = (int) $key_data['user_id'];
 
@@ -76,7 +99,7 @@ class WC_Admin_API_Keys {
 	public function screen_option() {
 		global $keys_table_list;
 
-		if ( ! isset( $_GET['create-key'] ) && ! isset( $_GET['edit-key'] ) && $this->is_api_keys_settings_page() ) { // WPCS: input var okay, CSRF ok.
+		if ( ! isset( $_GET['create-key'] ) && ! isset( $_GET['edit-key'] ) && $this->is_api_keys_settings_page() ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only routing; mutation helpers verify nonces and capabilities.
 			$keys_table_list = new WC_Admin_API_Keys_Table_List();
 
 			// Add screen option.
@@ -166,12 +189,12 @@ class WC_Admin_API_Keys {
 	public function actions() {
 		if ( $this->is_api_keys_settings_page() ) {
 			// Revoke key.
-			if ( isset( $_REQUEST['revoke-key'] ) ) { // WPCS: input var okay, CSRF ok.
+			if ( isset( $_REQUEST['revoke-key'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only routing; mutation helpers verify nonces and capabilities.
 				$this->revoke_key();
 			}
 
 			// Bulk actions.
-			if ( isset( $_REQUEST['action'] ) && isset( $_REQUEST['key'] ) ) { // WPCS: input var okay, CSRF ok.
+			if ( isset( $_REQUEST['action'] ) && isset( $_REQUEST['key'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only routing; mutation helpers verify nonces and capabilities.
 				$this->bulk_actions();
 			}
 		}
@@ -181,8 +204,8 @@ class WC_Admin_API_Keys {
 	 * Notices.
 	 */
 	public static function notices() {
-		if ( isset( $_GET['revoked'] ) ) { // WPCS: input var okay, CSRF ok.
-			$revoked = absint( $_GET['revoked'] ); // WPCS: input var okay, CSRF ok.
+		if ( isset( $_GET['revoked'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only routing; mutation helpers verify nonces and capabilities.
+			$revoked = absint( $_GET['revoked'] ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only routing; mutation helpers verify nonces and capabilities.
 
 			/* translators: %d: count */
 			WC_Admin_Settings::add_message( sprintf( _n( '%d API key permanently revoked.', '%d API keys permanently revoked.', $revoked, 'woocommerce' ), $revoked ) );
@@ -197,8 +220,8 @@ class WC_Admin_API_Keys {
 
 		check_admin_referer( 'revoke' );
 
-		if ( isset( $_REQUEST['revoke-key'] ) ) { // WPCS: input var okay, CSRF ok.
-			$key_id  = absint( $_REQUEST['revoke-key'] ); // WPCS: input var okay, CSRF ok.
+		if ( isset( $_REQUEST['revoke-key'] ) ) {
+			$key_id  = absint( $_REQUEST['revoke-key'] );
 			$user_id = (int) $wpdb->get_var( $wpdb->prepare( "SELECT user_id FROM {$wpdb->prefix}woocommerce_api_keys WHERE key_id = %d", $key_id ) );
 
 			if ( $key_id && $user_id && ( current_user_can( 'edit_user', $user_id ) || get_current_user_id() === $user_id ) ) {
@@ -222,9 +245,9 @@ class WC_Admin_API_Keys {
 			wp_die( esc_html__( 'You do not have permission to edit API Keys', 'woocommerce' ) );
 		}
 
-		if ( isset( $_REQUEST['action'] ) ) { // WPCS: input var okay, CSRF ok.
-			$action = sanitize_text_field( wp_unslash( $_REQUEST['action'] ) ); // WPCS: input var okay, CSRF ok.
-			$keys   = isset( $_REQUEST['key'] ) ? array_map( 'absint', (array) $_REQUEST['key'] ) : array(); // WPCS: input var okay, CSRF ok.
+		if ( isset( $_REQUEST['action'] ) ) {
+			$action = sanitize_text_field( wp_unslash( $_REQUEST['action'] ) );
+			$keys   = isset( $_REQUEST['key'] ) ? array_map( 'absint', (array) $_REQUEST['key'] ) : array();
 
 			if ( 'revoke' === $action ) {
 				$this->bulk_revoke_key( $keys );

@@ -17,16 +17,6 @@ use Automattic\WooCommerce\Testing\Tools\CodeHacking\Hacks\FunctionsMockerHack;
  */
 class WC_Tests_CRUD_Orders extends WC_Unit_Test_Case {
 	/**
-	 * Tear down the test class.
-	 */
-	public function tearDown(): void {
-		parent::tearDown();
-
-		remove_all_filters( 'wc_get_price_thousand_separator' );
-		remove_all_filters( 'wc_get_price_decimal_separator' );
-	}
-
-	/**
 	 * Test: get_type
 	 */
 	public function test_get_type() {
@@ -695,9 +685,9 @@ class WC_Tests_CRUD_Orders extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * Test: calculate_taxes_is_vat_excempt
+	 * Test: calculate_taxes_is_vat_exempt
 	 */
-	public function test_calculate_taxes_is_vat_excempt() {
+	public function test_calculate_taxes_is_vat_exempt() {
 		update_option( 'woocommerce_calc_taxes', 'yes' );
 		$tax_rate = array(
 			'tax_rate_country'  => '',
@@ -1026,8 +1016,6 @@ class WC_Tests_CRUD_Orders extends WC_Unit_Test_Case {
 			)
 		);
 		$this->assertStringContainsString( 'Payment complete event failed', $note->content );
-
-		remove_action( 'woocommerce_payment_complete', array( $this, 'throwAnException' ) );
 	}
 
 	/**
@@ -1037,7 +1025,7 @@ class WC_Tests_CRUD_Orders extends WC_Unit_Test_Case {
 		$object = new WC_Order();
 		$object->set_total( 100 );
 		$object->set_currency( 'USD' );
-		$this->assertEquals( '<span class="woocommerce-Price-amount amount"><bdi><span class="woocommerce-Price-currencySymbol" translate="no">&#36;</span>100.00</bdi></span>', $object->get_formatted_order_total() );
+		$this->assertEquals( '<span class="woocommerce-Price-amount amount"><bdi><span class="woocommerce-Price-currencySymbol" translate="no" dir="auto">&#36;</span>100.00</bdi></span>', $object->get_formatted_order_total() );
 	}
 
 	/**
@@ -1115,8 +1103,6 @@ class WC_Tests_CRUD_Orders extends WC_Unit_Test_Case {
 			)
 		);
 		$this->assertStringContainsString( 'Update status event failed', $note->content );
-
-		remove_filter( 'woocommerce_payment_complete_order_status', array( $this, 'throwAnException' ) );
 	}
 
 	/**
@@ -2108,8 +2094,6 @@ class WC_Tests_CRUD_Orders extends WC_Unit_Test_Case {
 			)
 		);
 		$this->assertStringContainsString( 'Error saving order', $note->content );
-
-		remove_action( 'woocommerce_before_order_object_save', array( $this, 'throwAnException' ) );
 	}
 
 	/**

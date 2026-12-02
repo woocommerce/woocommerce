@@ -41,7 +41,9 @@ class WC_Analytics_Tracking_Proxy extends \WC_REST_Controller {
 				array(
 					'methods'             => \WP_REST_Server::CREATABLE,
 					'callback'            => array( $this, 'track_events' ),
-					'permission_callback' => '__return_true', // no need to check permissions
+					// Unauthenticated front-end event endpoint. track_events() validates consent
+					// and records events without client-supplied server-owned properties.
+					'permission_callback' => '__return_true',
 					'schema'              => array( $this, 'get_public_item_schema' ),
 				),
 			)
@@ -55,6 +57,16 @@ class WC_Analytics_Tracking_Proxy extends \WC_REST_Controller {
 	 * @return \WP_REST_Response|\WP_Error Response object on success, or WP_Error object on failure.
 	 */
 	public function track_events( $request ) {
+		// Cached pages can still post here after proxy tracking is disabled; return a
+		// visible error instead of losing the event to a 404.
+		if ( ! Features::is_proxy_tracking_enabled() ) {
+			return new \WP_Error(
+				'proxy_tracking_disabled',
+				'Proxy tracking is not enabled on this site.',
+				array( 'status' => 403 )
+			);
+		}
+
 		// Check consent before processing any events
 		if ( ! Consent_Manager::has_analytics_consent() ) {
 			return new \WP_REST_Response(
@@ -67,59 +79,9 @@ class WC_Analytics_Tracking_Proxy extends \WC_REST_Controller {
 			);
 		}
 
-		$events = $request->get_json_params();
+		$response_data = WC_Analytics_Tracking::record_client_events( $request->get_json_params() );
 
-		if ( ! is_array( $events ) || ( isset( $events['event_name'] ) ) ) {
-			// If $events is a single event (associative array), wrap it in an array.
-			$events = array( $events );
-		}
-
-		$results    = array();
-		$has_errors = false;
-
-		foreach ( $events as $index => $event ) {
-			// Validate event structure.
-			if ( empty( $event ) || ! is_array( $event ) ) {
-				$results[ $index ] = array(
-					'success' => false,
-					'error'   => 'Invalid event format',
-				);
-				$has_errors        = true;
-				continue;
-			}
-
-			// Validate event name and properties.
-			$event_name = $event['event_name'] ?? null;
-			$properties = $event['properties'] ?? array();
-			if ( ! $event_name || ! is_array( $properties ) ) {
-				$results[ $index ] = array(
-					'success' => false,
-					'error'   => 'Missing event_name or invalid properties',
-				);
-				$has_errors        = true;
-				continue;
-			}
-
-			$result = WC_Analytics_Tracking::record_event( $event_name, $properties );
-
-			if ( is_wp_error( $result ) ) {
-				$results[ $index ] = array(
-					'success' => false,
-					'error'   => $result->get_error_message(),
-				);
-				$has_errors        = true;
-				continue;
-			}
-
-			$results[ $index ] = array( 'success' => true );
-		}
-
-		$response_data = array(
-			'success' => ! $has_errors,
-			'results' => $results,
-		);
-
-		return new \WP_REST_Response( $response_data, $has_errors ? 207 : 200 );
+		return new \WP_REST_Response( $response_data, $response_data['success'] ? 200 : 207 );
 	}
 
 	/**

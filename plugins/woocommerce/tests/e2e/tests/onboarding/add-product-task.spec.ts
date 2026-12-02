@@ -12,7 +12,6 @@ import {
 import { expect, test } from '../../fixtures/fixtures';
 import { ADMIN_STATE_PATH } from '../../playwright.config';
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 const hide_task_list = async ( restApi: any, task_list_name: string ) => {
 	const {
 		status,
@@ -26,7 +25,6 @@ const hide_task_list = async ( restApi: any, task_list_name: string ) => {
 	return isHidden === true;
 };
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 const show_task_list = async ( restApi: any, task_list_name: string ) => {
 	const {
 		status,
@@ -96,13 +94,28 @@ test.describe( 'Add Product Task', () => {
 
 		// Verify product type options are displayed
 		await expect(
-			page.getByRole( 'menuitem', { name: 'Physical product' } )
+			page.getByRole( 'menuitem', { name: /^Physical product/ } )
 		).toBeVisible();
 		await expect(
-			page.getByRole( 'menuitem', { name: 'Variable product' } )
+			page.getByRole( 'menuitem', { name: /^Variable product/ } )
 		).toBeVisible();
 		await expect(
-			page.getByRole( 'menuitem', { name: 'Grouped product' } )
+			page.getByRole( 'menuitem', { name: /^Grouped product/ } )
+		).toBeVisible();
+		await expect(
+			page.locator( '#toplevel_page_woocommerce' )
+		).toHaveClass( /wp-has-current-submenu/ );
+		await expect( page.locator( '#menu-posts-product' ) ).not.toHaveClass(
+			/wp-has-current-submenu/
+		);
+
+		await page
+			.getByRole( 'menuitem', { name: /^Physical product/ } )
+			.click();
+		await expect(
+			page.locator(
+				'#menu-posts-product .wp-submenu li.current > a[href="post-new.php?post_type=product"]'
+			)
 		).toBeVisible();
 	} );
 
@@ -113,16 +126,32 @@ test.describe( 'Add Product Task', () => {
 		await page.goto( 'wp-admin/edit.php?post_type=product' );
 
 		// Verify redirect to add product task
-		await expect( page ).toHaveURL( /.+task=products/ );
+		await expect( page ).toHaveURL(
+			/.+path=%2Fadd-product.+task=products/
+		);
 		await expect(
-			page.getByRole( 'menuitem', { name: 'Physical product' } )
+			page.getByRole( 'menuitem', { name: /^Physical product/ } )
 		).toBeVisible();
 		await expect(
-			page.getByRole( 'menuitem', { name: 'Variable product' } )
+			page.getByRole( 'menuitem', { name: /^Variable product/ } )
 		).toBeVisible();
 		await expect(
-			page.getByRole( 'menuitem', { name: 'Grouped product' } )
+			page.getByRole( 'menuitem', { name: /^Grouped product/ } )
 		).toBeVisible();
+		await expect( page.locator( '#menu-posts-product' ) ).toHaveClass(
+			/wp-has-current-submenu/
+		);
+		await expect(
+			page.locator(
+				'#menu-posts-product .wp-submenu li.current > a[href="edit.php?post_type=product"]'
+			)
+		).toBeVisible();
+
+		await page.getByTestId( 'header-back-button' ).click();
+		await expect( page ).toHaveURL( /admin\.php\?page=wc-admin$/ );
+		await expect(
+			page.locator( '#toplevel_page_woocommerce' )
+		).toHaveClass( /wp-has-current-submenu/ );
 	} );
 
 	test( 'Products page shows products table when products exist', async ( {
@@ -170,22 +199,26 @@ test.describe( 'Add Product Task', () => {
 		// Hide the task list
 		expect( await hide_task_list( restApi, 'setup' ) ).toBe( true );
 
-		// Navigate to All Products page
-		await page.goto( 'wp-admin/edit.php?post_type=product' );
+		// Later serial specs (e.g. onboarding-wizard) need the setup task list visible, so restore it even if this test fails.
+		try {
+			// Navigate to All Products page
+			await page.goto( 'wp-admin/edit.php?post_type=product' );
 
-		// Verify redirect to add product task
-		await expect( page ).toHaveURL( /.+task=products/ );
-		await expect(
-			page.getByRole( 'menuitem', { name: 'Physical product' } )
-		).toBeVisible();
-		await expect(
-			page.getByRole( 'menuitem', { name: 'Variable product' } )
-		).toBeVisible();
-		await expect(
-			page.getByRole( 'menuitem', { name: 'Grouped product' } )
-		).toBeVisible();
-
-		// Reset task list to visible
-		expect( await show_task_list( restApi, 'setup' ) ).toBe( true );
+			// Verify redirect to add product task
+			await expect( page ).toHaveURL(
+				/.+path=%2Fadd-product.+task=products/
+			);
+			await expect(
+				page.getByRole( 'menuitem', { name: /^Physical product/ } )
+			).toBeVisible();
+			await expect(
+				page.getByRole( 'menuitem', { name: /^Variable product/ } )
+			).toBeVisible();
+			await expect(
+				page.getByRole( 'menuitem', { name: /^Grouped product/ } )
+			).toBeVisible();
+		} finally {
+			expect( await show_task_list( restApi, 'setup' ) ).toBe( true );
+		}
 	} );
 } );

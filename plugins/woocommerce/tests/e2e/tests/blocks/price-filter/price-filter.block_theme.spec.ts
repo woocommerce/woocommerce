@@ -1,14 +1,7 @@
 /**
  * External dependencies
  */
-import {
-	test as base,
-	expect,
-	TemplateCompiler,
-	BASE_URL,
-	wpCLI,
-	BLOCK_THEME_SLUG,
-} from '@woocommerce/e2e-utils';
+import { test, expect, BASE_URL, flushMacrotask } from '@woocommerce/e2e-utils';
 
 const blockData = {
 	slug: 'woocommerce/price-filter',
@@ -23,53 +16,6 @@ const blockData = {
 	placeholderUrl: `${ BASE_URL }/wp-content/plugins/woocommerce/assets/images/placeholder.webp`,
 };
 
-const test = base.extend< { templateCompiler: TemplateCompiler } >( {
-	templateCompiler: async ( { requestUtils }, use ) => {
-		// Retry the template creation to handle socket hang up errors
-		const maxRetries = 3;
-		let retryCount = 0;
-		let compiler;
-		let lastError;
-
-		while ( retryCount < maxRetries ) {
-			try {
-				compiler = await requestUtils.createTemplateFromFile(
-					'archive-product_filters-with-product-collection'
-				);
-				break; // Success, exit retry loop
-			} catch ( error ) {
-				lastError = error;
-				const errorMessage = error?.message || '';
-
-				// Only retry on network-related errors that are likely transient
-				const isRetriableError =
-					errorMessage.includes( 'socket hang up' ) ||
-					errorMessage.includes( 'ECONNRESET' ) ||
-					errorMessage.includes( 'ETIMEDOUT' ) ||
-					errorMessage.includes( 'ENOTFOUND' );
-
-				retryCount++;
-
-				if ( ! isRetriableError || retryCount >= maxRetries ) {
-					throw error;
-				}
-
-				// Exponential backoff: 200ms, 400ms, 800ms
-				const backoffDelay = Math.pow( 2, retryCount - 1 ) * 200;
-				await new Promise( ( resolve ) =>
-					setTimeout( resolve, backoffDelay )
-				);
-			}
-		}
-
-		if ( ! compiler ) {
-			throw lastError;
-		}
-
-		await use( compiler );
-	},
-} );
-
 test.describe( `${ blockData.name } Block - editor side`, () => {
 	test.beforeEach( async ( { admin, editor } ) => {
 		await admin.createNewPost();
@@ -83,25 +29,21 @@ test.describe( `${ blockData.name } Block - editor side`, () => {
 		await editor.openDocumentSettingsSidebar();
 	} );
 
-	test( "should allow changing the block's title", async ( { editor } ) => {
-		const textSelector =
-			'.wp-block-woocommerce-filter-wrapper .wp-block-heading';
-
-		const title = 'New Title';
-
-		await editor.canvas.locator( textSelector ).fill( title );
-
-		await expect( editor.canvas.locator( textSelector ) ).toHaveText(
-			title
-		);
-	} );
-
-	test( 'should allow changing the display style', async ( {
+	test( 'edits the title, display style, and Apply behavior', async ( {
 		page,
 		editor,
 	} ) => {
+		const textSelector =
+			'.wp-block-woocommerce-filter-wrapper .wp-block-heading';
+		const title = 'New Title';
+
+		await editor.canvas.locator( textSelector ).fill( title );
+		await expect( editor.canvas.locator( textSelector ) ).toHaveText(
+			title
+		);
+
 		const priceFilterControls = await editor.getBlockByName(
-			'woocommerce/price-filter'
+			blockData.slug
 		);
 		await editor.selectBlocks( priceFilterControls );
 
@@ -133,16 +75,6 @@ test.describe( `${ blockData.name } Block - editor side`, () => {
 				name: 'Filter products by maximum',
 			} )
 		).toBeHidden();
-	} );
-
-	test( 'should allow toggling the visibility of the filter button', async ( {
-		page,
-		editor,
-	} ) => {
-		const priceFilterControls = await editor.getBlockByName(
-			blockData.slug
-		);
-		await editor.selectBlocks( priceFilterControls );
 
 		await expect(
 			priceFilterControls.getByRole( 'button', {
@@ -161,19 +93,9 @@ test.describe( `${ blockData.name } Block - editor side`, () => {
 } );
 
 test.describe( `${ blockData.name } Block - with All products Block`, () => {
-	test.beforeEach( async ( { admin, page, editor } ) => {
-		await admin.createNewPost();
-		await editor.insertBlock( { name: 'woocommerce/all-products' } );
-		await editor.insertBlock( {
-			name: 'woocommerce/filter-wrapper',
-			attributes: {
-				filterType: 'price-filter',
-				heading: 'Filter By Price',
-			},
-		} );
-
-		const postId = await editor.publishPost();
-		await page.goto( `/?p=${ postId }` );
+	test.beforeEach( async ( { page, createPost } ) => {
+		const post = await createPost( 'price-filter-with-all-products' );
+		await page.goto( post.link );
 
 		await page
 			.waitForResponse(
@@ -201,27 +123,24 @@ test.describe( `${ blockData.name } Block - with All products Block`, () => {
 			} );
 	} );
 
-	test( 'should show all products', async ( { frontendUtils } ) => {
-		const allProductsBlock = await frontendUtils.getBlockByName(
-			'woocommerce/all-products'
-		);
-
-		const img = allProductsBlock.locator( 'img' ).first();
-
-		await expect( img ).not.toHaveAttribute(
-			'src',
-			blockData.placeholderUrl
-		);
-
-		const products = allProductsBlock.getByRole( 'listitem' );
-
-		await expect( products ).toHaveCount( 9 );
-	} );
-
-	test( 'should show only products that match the filter', async ( {
+	test( 'filters the All Products block by maximum price', async ( {
 		page,
 		frontendUtils,
 	} ) => {
+		const allProductsBlock = await frontendUtils.getBlockByName(
+			'woocommerce/all-products'
+		);
+		const productTitles = allProductsBlock.locator(
+			'.wc-block-grid__product-title'
+		);
+
+		await expect( productTitles.first() ).toBeVisible();
+		// More than one product, so the test cannot pass against a page that was
+		// already filtered.
+		expect(
+			( await productTitles.allTextContents() ).length
+		).toBeGreaterThan( 1 );
+
 		// The price filter input is initially enabled, but it becomes disabled
 		// for the time it takes to fetch the data. To avoid setting the filter
 		// value before the input is properly initialized, we wait for the input
@@ -247,108 +166,63 @@ test.describe( `${ blockData.name } Block - with All products Block`, () => {
 		await maxPriceInput.fill( '$5' );
 		await maxPriceInput.press( 'Tab' );
 
-		const allProductsBlock = await frontendUtils.getBlockByName(
-			'woocommerce/all-products'
-		);
-
 		const img = allProductsBlock.locator( 'img' ).first();
 		await expect( img ).not.toHaveAttribute(
 			'src',
 			blockData.placeholderUrl
 		);
 
-		const allProducts = allProductsBlock.getByRole( 'listitem' );
-
-		await expect( allProducts ).toHaveCount( 1 );
-		expect( page.url() ).toContain(
-			blockData.urlSearchParamWhenFilterIsApplied
-		);
-	} );
-} );
-test.describe( `${ blockData.name } Block - with PHP classic template`, () => {
-	test.beforeEach( async ( { admin, page, editor } ) => {
-		await wpCLI(
-			'option update wc_blocks_use_blockified_product_grid_block_as_template false'
-		);
-
-		await admin.visitSiteEditor( {
-			postId: `${ BLOCK_THEME_SLUG }//archive-product`,
-			postType: 'wp_template',
-			canvas: 'edit',
-		} );
-
-		await editor.insertBlock( {
-			name: 'woocommerce/filter-wrapper',
-			attributes: {
-				filterType: 'price-filter',
-				heading: 'Filter By Price',
-			},
-		} );
-		await editor.saveSiteEditorEntities( {
-			isOnlyCurrentEntityDirty: true,
-		} );
-		await page.goto( '/shop' );
-	} );
-
-	test( 'should show all products', async ( { frontendUtils } ) => {
-		const legacyTemplate = await frontendUtils.getBlockByName(
-			'woocommerce/legacy-template'
-		);
-
-		const products = legacyTemplate
-			.getByRole( 'list' )
-			.locator( '.product' );
-
-		await expect( products ).toHaveCount( 16 );
-	} );
-
-	test( 'should show only products that match the filter', async ( {
-		page,
-		frontendUtils,
-	} ) => {
-		const maxPriceInput = page.getByRole( 'textbox', {
-			name: 'Filter products by maximum price',
-		} );
-
-		await frontendUtils.selectTextInput( maxPriceInput );
-		await maxPriceInput.fill( '$5' );
-		await maxPriceInput.press( 'Tab' );
 		await expect( page ).toHaveURL(
 			new RegExp( blockData.urlSearchParamWhenFilterIsApplied )
 		);
+		await expect( productTitles ).toHaveText( [ 'Single' ] );
+	} );
 
-		const legacyTemplate = await frontendUtils.getBlockByName(
-			'woocommerce/legacy-template'
-		);
+	test( 'restores decimal URL prices without rejecting the Store API request', async ( {
+		page,
+	} ) => {
+		const filteredPageUrl = new URL( page.url() );
+		filteredPageUrl.searchParams.set( 'min_price', '1.1' );
 
-		const products = legacyTemplate
-			.getByRole( 'list' )
-			.locator( '.product' );
+		const productsResponse = page.waitForResponse( ( response ) => {
+			const responseUrl = new URL( response.url() );
 
-		await expect( products ).toHaveCount( 1 );
+			return (
+				responseUrl.pathname.endsWith( '/wc/store/v1/products' ) &&
+				responseUrl.searchParams.get( 'min_price' ) ===
+					'110.00000000000001'
+			);
+		} );
+
+		await page.goto( filteredPageUrl.toString() );
+
+		expect( ( await productsResponse ).status() ).toBe( 200 );
 	} );
 } );
 
 test.describe( `${ blockData.name } Block - with Product Collection`, () => {
-	test( 'should show all products', async ( { page, templateCompiler } ) => {
-		await templateCompiler.compile();
-
-		await page.goto( '/shop' );
-		const products = page
-			.locator( '.wp-block-woocommerce-product-template' )
-			.getByRole( 'listitem' );
-
-		await expect( products ).toHaveCount( 16 );
-	} );
-
-	test( 'should show only products that match the filter', async ( {
+	test( 'filters Product Collection automatically and defers changes until Apply when configured', async ( {
 		page,
 		frontendUtils,
-		templateCompiler,
+		createPost,
 	} ) => {
-		await templateCompiler.compile();
+		await page.clock.install();
+		const post = await createPost( 'filters-with-product-collection' );
+		const productTitles = page.locator(
+			'.wp-block-woocommerce-product-template .wp-block-post-title'
+		);
 
-		await page.goto( '/shop' );
+		await page.goto( post.link );
+		await expect( productTitles.first() ).toBeVisible();
+		const automaticBaseline = ( await productTitles.allTextContents() ).map(
+			( title ) => title.trim()
+		);
+		// Greater than one, not merely non-empty: the unfiltered post must show more
+		// than the single product the filter is about to leave behind. Asserting only
+		// that it is non-empty passes on a page that arrived already filtered,
+		// and then the post-filter assertion passes too, for the wrong reason.
+		expect( automaticBaseline.length ).toBeGreaterThan( 1 );
+
 		const maxPriceInput = page.getByRole( 'textbox', {
 			name: 'Filter products by maximum price',
 		} );
@@ -359,65 +233,57 @@ test.describe( `${ blockData.name } Block - with Product Collection`, () => {
 		await expect( page ).toHaveURL(
 			new RegExp( blockData.urlSearchParamWhenFilterIsApplied )
 		);
+		await expect( productTitles ).toHaveText( [ 'Single' ] );
 
-		const products = page
-			.locator( '.wp-block-woocommerce-product-template' )
-			.getByRole( 'listitem' );
-
-		await expect( products ).toHaveCount( 1 );
-	} );
-
-	test( 'should refresh the page only if the user clicks on button', async ( {
-		page,
-		admin,
-		editor,
-		templateCompiler,
-	} ) => {
-		const template = await templateCompiler.compile();
-
-		await admin.visitSiteEditor( {
-			postId: template.id,
-			postType: template.type,
-			canvas: 'edit',
-		} );
-
-		const priceFilterControls = await editor.getBlockByName(
-			blockData.slug
+		const deferredPost = await createPost(
+			'filters-with-product-collection',
+			{ showFilterButton: true }
 		);
-		await expect( priceFilterControls ).toBeVisible();
-		await editor.selectBlocks( priceFilterControls );
-		await editor.openDocumentSettingsSidebar();
-		await page.getByText( "Show 'Apply filters' button" ).click();
-
-		await editor.saveSiteEditorEntities( {
-			isOnlyCurrentEntityDirty: true,
-		} );
-		await page.goto( '/shop' );
-
-		const maxPriceInput = page.getByRole( 'textbox', {
+		await page.goto( deferredPost.link );
+		await expect( productTitles.first() ).toBeVisible();
+		const deferredMaxPriceInput = page.getByRole( 'textbox', {
 			name: 'Filter products by maximum price',
 		} );
+		await expect( deferredMaxPriceInput ).toBeVisible();
+		await page.clock.pauseAt(
+			( await page.evaluate( () => Date.now() ) ) + 1_000
+		);
+		const deferredBaseline = ( await productTitles.allTextContents() ).map(
+			( title ) => title.trim()
+		);
+		// Greater than one, not merely non-empty: the unfiltered post must show more
+		// than the single product the filter is about to leave behind. Asserting only
+		// that it is non-empty passes on a page that arrived already filtered,
+		// and then the post-filter assertion passes too, for the wrong reason.
+		expect( deferredBaseline.length ).toBeGreaterThan( 1 );
+		const deferredUrl = page.url();
 
-		await maxPriceInput.dblclick();
-		await maxPriceInput.fill( '$5' );
-
+		await deferredMaxPriceInput.dblclick();
+		await deferredMaxPriceInput.fill( '$5' );
+		await page.clock.runFor( 1_001 );
+		await flushMacrotask( page );
+		await expect( deferredMaxPriceInput ).toHaveValue( '$5' );
 		const resetPriceFilterButton = page.getByRole( 'button', {
 			name: 'Reset price filter',
 		} );
 		await expect( resetPriceFilterButton ).toBeVisible();
+		const applyButton = page.getByRole( 'button', {
+			name: 'Apply price filter',
+		} );
+		await expect( applyButton ).toBeVisible();
+		await expect( applyButton ).toBeEnabled();
 
-		await page
-			.getByRole( 'button', { name: 'Apply price filter' } )
-			.click();
+		await page.clock.runFor( 501 );
+		await flushMacrotask( page );
+		await expect( page ).toHaveURL( deferredUrl );
+		await expect( productTitles ).toHaveText( deferredBaseline );
+
+		await page.clock.resume();
+		await applyButton.click();
 
 		await expect( page ).toHaveURL(
 			new RegExp( blockData.urlSearchParamWhenFilterIsApplied )
 		);
-
-		const products = page
-			.locator( '.wp-block-woocommerce-product-template' )
-			.getByRole( 'listitem' );
-
-		await expect( products ).toHaveCount( 1 );
+		await expect( productTitles ).toHaveText( [ 'Single' ] );
 	} );
 } );

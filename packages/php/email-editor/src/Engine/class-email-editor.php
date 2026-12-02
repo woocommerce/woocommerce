@@ -23,7 +23,19 @@ use WP_Theme_JSON;
  * See register_post_type for details about EmailPostType args.
  */
 class Email_Editor {
+	/**
+	 * Post meta key for per-email theme styles. Nothing writes this meta; email styles live in User_Theme.
+	 *
+	 * @deprecated 2.21.0
+	 */
 	public const WOOCOMMERCE_EMAIL_META_THEME_TYPE = 'woocommerce_email_theme';
+
+	/**
+	 * Script module providing the JavaScript parts of the email editor's entity actions (WordPress 7.2+).
+	 * Integrations can pass it to wp_register_entity_actions() and add their parts with the
+	 * `woocommerce_email_editor_entity_actions` JavaScript filter.
+	 */
+	public const ENTITY_ACTIONS_SCRIPT_MODULE_ID = '@woocommerce/email-editor/entity-actions';
 
 	/**
 	 * Property for the email API controller.
@@ -105,13 +117,13 @@ class Email_Editor {
 	public function initialize(): void {
 		$this->logger->info( 'Initializing email editor' );
 		do_action( 'woocommerce_email_editor_initialized' );
-		add_filter( 'woocommerce_email_editor_rendering_theme_styles', array( $this, 'extend_email_theme_styles' ), 10, 2 );
 
 		$this->register_block_patterns();
 		$this->register_email_post_types();
 		$this->register_block_templates();
 		$this->register_email_post_sent_status();
 		$this->register_personalization_tags();
+		$this->register_entity_actions_script_module();
 		$is_editor_page = apply_filters( 'woocommerce_is_email_editor_page', false );
 		if ( $is_editor_page ) {
 			$this->extend_email_post_api();
@@ -137,7 +149,7 @@ class Email_Editor {
 			$request_uri = sanitize_text_field( wp_unslash( $_SERVER['REQUEST_URI'] ) );
 		}
 		if ( strstr( $request_uri, 'site-editor.php' ) === false ) {
-			$post_types = array_column( $this->get_post_types(), 'name' );
+			$post_types = array_column( self::get_post_types(), 'name' );
 			$this->templates->initialize( $post_types );
 		}
 	}
@@ -158,10 +170,74 @@ class Email_Editor {
 	 * @return void
 	 */
 	private function register_email_post_types(): void {
-		foreach ( $this->get_post_types() as $post_type ) {
+		foreach ( self::get_post_types() as $post_type ) {
 			register_post_type(
 				$post_type['name'],
 				array_merge( $this->get_default_email_post_args(), $post_type['args'] )
+			);
+		}
+	}
+
+	/**
+	 * From WordPress 7.2 the editor reads post actions from a server-side registry,
+	 * so register the script module of the email editor's actions and the actions themselves there.
+	 *
+	 * @return void
+	 */
+	private function register_entity_actions_script_module(): void {
+		if ( ! function_exists( 'wp_register_entity_actions' ) ) {
+			return;
+		}
+		$version = filemtime( __DIR__ . '/entity-actions.js' );
+		wp_register_script_module(
+			self::ENTITY_ACTIONS_SCRIPT_MODULE_ID,
+			plugins_url( 'entity-actions.js', __FILE__ ),
+			array(),
+			false === $version ? false : (string) $version
+		);
+		add_action( 'wp_entity_actions_api_init', array( $this, 'register_entity_actions' ) );
+	}
+
+	/**
+	 * Replace core's "Trash" action of the email post types that opt in with the email editor's own,
+	 * which can permanently delete the email (see the `woocommerce_email_editor_trash_modal_should_permanently_delete` JS filter).
+	 * The label is replaced by the script module.
+	 *
+	 * @return void
+	 */
+	public function register_entity_actions(): void {
+		if ( ! function_exists( 'wp_register_entity_actions' ) || ! function_exists( 'wp_unregister_entity_actions' ) ) {
+			return;
+		}
+		foreach ( self::get_post_types() as $post_type ) {
+			/**
+			 * Filters whether the email editor's trash action replaces core's "Trash…" for an email post type on WordPress 7.2+.
+			 * Only opt in when the editor's JavaScript comes from a version of the email editor package that provides the action,
+			 * otherwise the post type is left without a trash action.
+			 *
+			 * @param bool   $replace   Whether to replace core's action. Default false.
+			 * @param string $post_type The email post type.
+			 *
+			 * @since 2.20.0
+			 */
+			if ( true !== apply_filters( 'woocommerce_email_editor_replace_trash_action', false, $post_type['name'] ) ) {
+				continue;
+			}
+			wp_unregister_entity_actions( 'postType', $post_type['name'], array( 'move-to-trash' ) );
+			wp_register_entity_actions(
+				'woocommerce',
+				'postType',
+				$post_type['name'],
+				array(
+					array(
+						'id'                => 'trash-email-post',
+						'label'             => __( 'Move to trash', 'woocommerce' ),
+						'supportsBulk'      => true,
+						'hideModalHeader'   => true,
+						'modalFocusOnMount' => 'firstContentElement',
+					),
+				),
+				self::ENTITY_ACTIONS_SCRIPT_MODULE_ID
 			);
 		}
 	}
@@ -182,9 +258,15 @@ class Email_Editor {
 	 * @return array
 	 * @phpstan-return EmailPostType[]
 	 */
-	private function get_post_types(): array {
-		$post_types = array();
-		return apply_filters( 'woocommerce_email_editor_post_types', $post_types );
+	private static function get_post_types(): array {
+		$post_types = apply_filters( 'woocommerce_email_editor_post_types', array() );
+		/**
+		 * Non-array filter results mean no email post types.
+		 *
+		 * @var EmailPostType[] $post_types
+		 */
+		$post_types = is_array( $post_types ) ? $post_types : array();
+		return $post_types;
 	}
 
 	/**
@@ -210,6 +292,7 @@ class Email_Editor {
 			'show_in_rest'           => true, // Important to enable Gutenberg editor.
 			'default_rendering_mode' => 'template-locked',
 			'publicly_queryable'     => true,  // required by the preview in new tab feature.
+			'randomable'             => false, // Keep emails out of the /random/ URL added in WordPress 7.2.
 		);
 	}
 
@@ -240,7 +323,7 @@ class Email_Editor {
 	 * @return void
 	 */
 	public function extend_email_post_api() {
-		$email_post_types = array_column( $this->get_post_types(), 'name' );
+		$email_post_types = array_column( self::get_post_types(), 'name' );
 		register_rest_field(
 			$email_post_types,
 			'email_data',
@@ -270,7 +353,7 @@ class Email_Editor {
 					}
 					$post_id = $request->get_param( 'postId' );
 					if ( is_numeric( $post_id ) && (int) $post_id > 0 ) {
-						return current_user_can( 'edit_post', (int) $post_id );
+						return self::is_email_post_type( get_post_type( (int) $post_id ) ) && current_user_can( 'edit_post', (int) $post_id );
 					}
 
 					/**
@@ -324,11 +407,14 @@ class Email_Editor {
 	/**
 	 * Extends the email theme styles with the email specific styles.
 	 *
+	 * @deprecated 2.21.0 Email styles live in User_Theme, so there is nothing to merge.
+	 *
 	 * @param WP_Theme_JSON $theme Email theme styles.
 	 * @param WP_Post       $post Email post object.
 	 * @return WP_Theme_JSON
 	 */
 	public function extend_email_theme_styles( WP_Theme_JSON $theme, WP_Post $post ): WP_Theme_JSON {
+		_deprecated_function( __METHOD__, '2.21.0' );
 		$email_theme = get_post_meta( $post->ID, self::WOOCOMMERCE_EMAIL_META_THEME_TYPE, true );
 		if ( $email_theme && is_array( $email_theme ) ) {
 			$theme->merge( new WP_Theme_JSON( $email_theme ) );
@@ -355,17 +441,17 @@ class Email_Editor {
 	}
 
 	/**
-	 * Check if the current post type is an email post type.
+	 * Check if the post type is registered for the email editor.
 	 *
-	 * @param string $current_post_type The current post type.
+	 * @param string|false $post_type The post type to check.
 	 * @return bool
 	 */
-	private function current_post_is_email_post_type( $current_post_type ): bool {
-		if ( ! $current_post_type ) {
+	public static function is_email_post_type( $post_type ): bool {
+		if ( ! $post_type ) {
 			return false;
 		}
-		$email_post_types = array_column( $this->get_post_types(), 'name' );
-		return in_array( $current_post_type, $email_post_types, true );
+		$email_post_types = array_column( self::get_post_types(), 'name' );
+		return in_array( $post_type, $email_post_types, true );
 	}
 
 	/**
@@ -381,7 +467,7 @@ class Email_Editor {
 			return $template;
 		}
 
-		if ( ! $this->current_post_is_email_post_type( $post->post_type ) ) {
+		if ( ! self::is_email_post_type( $post->post_type ) ) {
 			return $template;
 		}
 
@@ -413,7 +499,7 @@ class Email_Editor {
 			return $preview_link;
 		}
 
-		if ( ! $this->current_post_is_email_post_type( $post->post_type ) ) {
+		if ( ! self::is_email_post_type( $post->post_type ) ) {
 			return $preview_link;
 		}
 

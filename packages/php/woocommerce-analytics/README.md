@@ -72,13 +72,70 @@ add_filter( 'woocommerce_analytics_clickhouse_enabled', '__return_true' );
 add_filter( 'woocommerce_analytics_experimental_proxy_tracking_enabled', '__return_true' );
 ```
 
+This registers the unauthenticated `POST /wp-json/woocommerce-analytics/v1/track`
+endpoint. Sites that have never enabled proxy tracking do not get it. After it
+has been enabled, the route returns `403 proxy_tracking_disabled` while the
+filter is `false`, so cached pages fail visibly instead of receiving a `404`.
+
+Events arriving through it are untrusted. Server-derived properties replace
+client values; the reserved set is
+`WC_Analytics_Tracking::get_reserved_property_names()`. `_lg`, `_dl`, and
+`_dr` are client values because they describe the page, not the `/track` request.
+
+Input is limited. Long values are truncated with `…`, and the payload budget
+keeps the cheapest properties first. The same value limit applies to
+request-derived values and the session cookie.
+
+| Limit                     | Value |
+| ------------------------- | ----- |
+| Events per request        | 50    |
+| Properties per event      | 50    |
+| Members per array value   | 50    |
+| Characters per value      | 1000  |
+| Characters per name       | 100   |
+| Encoded payload per event | 4096  |
+| Pixel URL bytes           | 8192  |
+
+Invalid event names and oversized pixel URLs return an error. Events beyond the
+batch limit are ignored.
+
+Three options carry this state, because the speed module runs before plugins
+register filters and cannot read them:
+
+-   `woocommerce_analytics_proxy_tracking_ever_enabled` is sticky and decides
+    whether the route is registered at all. Nothing in the package clears it:
+    `Woocommerce_Analytics::reset_proxy_tracking_state()` is the only way, and it
+    has no caller, so a host that wants the endpoint gone has to call it from its
+    own deactivation or uninstall routine once the cached pages have expired.
+-   `woocommerce_analytics_proxy_tracking_enabled` mirrors proxy tracking at each
+    `init` for the speed module (see "Server-Side Optimizations"). Only an explicit
+    `yes` lets it serve; otherwise it falls through to the REST route rather than
+    answering itself, so the `403` always comes from one place.
+-   `woocommerce_analytics_speed_module_event_props` holds the scalar properties
+    that `jetpack_woocommerce_analytics_event_props` callbacks added at the last
+    hourly cron run, for the speed module to replay. It is deleted once proxy
+    tracking is off.
+
+**The filter must resolve to the same value for every request on a site, and must
+be registered before `init` priority 20.** A value that varies by cohort,
+percentage or geo makes cached pages disagree with what `/track` decides, and flips
+the option the speed module reads on alternate runs. A callback added
+after `init` priority 20 is never seen: the route is registered from the option,
+not from the filter, and the option is written there.
+
 ## Privacy & Consent Management
 
 ### WP Consent API Integration
 
 The package integrates with [WP Consent API](https://wordpress.org/plugins/wp-consent-api/) to ensure GDPR and privacy regulation compliance. Tracking only occurs when users have granted consent for statistics collection.
 
-When WP Consent API is not available, the package defaults to allowing all tracking to maintain backward compatibility.
+With WP Consent API active, `stats.wp.com/s-*.js`, which sets the `tk_*` referrer cookies, prints as `type="text/plain"` and only runs after statistics consent. Dequeuing or filtering its `woocommerce-analytics` script handle works as before.
+
+Withdrawing statistics consent expires the `tk_*` cookies on the page and drops events not yet sent. A page loaded with statistics consent denied expires any `tk_*` cookies left from an earlier visit.
+
+If an optimization plugin delays the WP Consent API script, for example until the visitor interacts with the page, nothing is tracked until that script loads and reports statistics consent, and a visit where it never loads is not tracked. This applies when a consent plugin sets a consent type through `wp_get_consent_type` or sets it later in the browser through `wp_consent_api_waitfor_consent_hook`. Both are read into the cacheable page, so they must resolve to the same value for every request. A consent plugin that sets `window.wp_consent_type` only in JavaScript, without either filter, is not detected, and tracking starts before the delayed script loads. Without a consent type, tracking also starts before the delayed script loads, unless the shopper's statistics consent cookie stores a deny.
+
+When WP Consent API is not active, the package defaults to allowing all tracking to maintain backward compatibility.
 
 ## Tracked Events
 
@@ -244,7 +301,21 @@ When proxy tracking is enabled:
 
 **Server-Side Optimizations:**
 
-The package includes an optional MU plugin (`woocommerce-analytics-proxy-speed-module.php`) that significantly improves proxy performance by only loading WooCommerce, WooCommerce Analytics, and Jetpack for proxy requests
+`Proxy_Speed_Module` answers proxy requests before regular plugins finish loading and exits, which significantly reduces their cost. Code on the site turns it on, such as WordPress.com's platform plugin or a VIP `client-mu-plugins` file, by calling `enable()` once a Jetpack autoloader that can find this package has loaded:
+
+```php
+if ( class_exists( \Automattic\Woocommerce_Analytics\Proxy_Speed_Module::class ) ) {
+	\Automattic\Woocommerce_Analytics\Proxy_Speed_Module::enable();
+}
+```
+
+Called from an MU-plugin, it serves on `muplugins_loaded`, when a `wp_consent_cookie_prefix` filter from any MU-plugin is already registered. Called from a plugin's main file, it serves at once, so it also sees that filter from the plugins that load before it, but not from those after. A call after `plugins_loaded` is refused with a `_doing_it_wrong()` notice.
+
+The module serves only while proxy tracking was on at the last `init`, and otherwise leaves the request to the REST route. A request from a shopper whose statistics consent cookie stores a deny is left to the REST route too, which applies the consent check.
+
+Plugin callbacks on `jetpack_woocommerce_analytics_event_props` have not registered when the module serves, so it adds the scalar properties they returned at the last hourly `woocommerce_analytics_record_speed_module_event_props` cron run, which has no user logged in and no cookies. A new or changed callback, or a value it returns, reaches these events after the next run that records, normally within the hour. A run where a callback throws or returns a non-array keeps the last record, and logs why. With `ALTERNATE_WP_CRON`, cron runs inside a visitor's request, so only a run from WP-CLI records. Whatever a callback returns for that run's empty event name is added to every one of these events, so a property meant only for some events, visitors or requests must be left out when the event name is empty. MU-plugin callbacks still run on each event and see its real name.
+
+`woocommerce_analytics_auto_install_proxy_speed_module` is deprecated and has no effect.
 
 ### Debugging
 

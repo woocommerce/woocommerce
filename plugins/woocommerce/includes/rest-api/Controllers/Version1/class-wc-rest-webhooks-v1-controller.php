@@ -252,6 +252,8 @@ class WC_REST_Webhooks_V1_Controller extends WC_REST_Controller {
 
 		if ( empty( $request['offset'] ) ) {
 			$args['offset'] = 1 < $request['page'] ? ( $request['page'] - 1 ) * $args['limit'] : 0;
+		} else {
+			$args['offset'] = $request['offset'];
 		}
 
 		/**
@@ -265,8 +267,13 @@ class WC_REST_Webhooks_V1_Controller extends WC_REST_Controller {
 		$prepared_args['paginate'] = true;
 
 		// Get the webhooks.
-		$webhooks    = array();
-		$data_store  = WC_Data_Store::load( 'webhook' );
+		$webhooks   = array();
+		$data_store = WC_Data_Store::load( 'webhook' );
+		/**
+		 * Paginated results, as paginate is set to true above.
+		 *
+		 * @var stdClass $results
+		 */
 		$results     = $data_store->search_webhooks( $prepared_args );
 		$webhook_ids = $results->webhooks;
 
@@ -277,13 +284,29 @@ class WC_REST_Webhooks_V1_Controller extends WC_REST_Controller {
 
 		$response       = rest_ensure_response( $webhooks );
 		$per_page       = (int) $prepared_args['limit'];
-		$page           = ceil( ( ( (int) $prepared_args['offset'] ) / $per_page ) + 1 );
+		$offset         = (int) $prepared_args['offset'];
+		$page           = ceil( ( $offset / $per_page ) + 1 );
 		$total_webhooks = $results->total;
 		$max_pages      = $results->max_num_pages;
-		$base           = add_query_arg( $request->get_query_params(), rest_url( sprintf( '/%s/%s', $this->namespace, $this->rest_base ) ) );
+		$link_params    = $request->get_query_params();
+		unset( $link_params['offset'], $link_params['page'] );
+		$base = add_query_arg( $link_params, rest_url( sprintf( '/%s/%s', $this->namespace, $this->rest_base ) ) );
 
 		$response->header( 'X-WP-Total', $total_webhooks );
 		$response->header( 'X-WP-TotalPages', $max_pages );
+
+		// An offset that is not a multiple of per_page falls between two pages, so offset requests get offset links.
+		if ( ! empty( $request['offset'] ) ) {
+			$prev_end = min( $offset, $total_webhooks );
+			if ( $prev_end > 0 ) {
+				$response->link_header( 'prev', add_query_arg( 'offset', max( 0, $prev_end - $per_page ), $base ) );
+			}
+			if ( $offset + $per_page < $total_webhooks ) {
+				$response->link_header( 'next', add_query_arg( 'offset', $offset + $per_page, $base ) );
+			}
+
+			return $response;
+		}
 
 		if ( $page > 1 ) {
 			$prev_page = $page - 1;
@@ -406,11 +429,22 @@ class WC_REST_Webhooks_V1_Controller extends WC_REST_Controller {
 
 		// Update delivery URL.
 		if ( ! empty( $request['delivery_url'] ) ) {
-			if ( wc_is_valid_url( $request['delivery_url'] ) ) {
-				$webhook->set_delivery_url( $request['delivery_url'] );
-			} else {
+			if ( ! wc_is_valid_url( $request['delivery_url'] ) ) {
 				return new WP_Error( "woocommerce_rest_{$this->post_type}_invalid_delivery_url", __( 'Webhook delivery URL must be a valid URL starting with http:// or https://.', 'woocommerce' ), array( 'status' => 400 ) );
 			}
+
+			// Clients can send back the filtered URL from the response without editing it.
+			$delivery_url = esc_url_raw( $request['delivery_url'], array( 'http', 'https' ) );
+			if ( esc_url_raw( $webhook->get_delivery_url(), array( 'http', 'https' ) ) !== $delivery_url ) {
+				$webhook->set_delivery_url( $request['delivery_url'] );
+			}
+		}
+
+		// Payloads are built as the author, so whoever changes where they go becomes the author.
+		// Code running without a logged-in user, such as scheduled tasks, keeps the existing author.
+		$editor_id = get_current_user_id();
+		if ( $editor_id && array_key_exists( 'delivery_url', $webhook->get_changes() ) ) {
+			$webhook->set_user_id( $editor_id );
 		}
 
 		// Update secret.
@@ -741,7 +775,7 @@ class WC_REST_Webhooks_V1_Controller extends WC_REST_Controller {
 			'sanitize_callback' => 'wp_parse_id_list',
 		);
 		$params['offset']  = array(
-			'description'       => __( 'Offset the result set by a specific number of items.', 'woocommerce' ),
+			'description'       => __( 'Offset the result set by a specific number of items. Takes precedence over the page parameter.', 'woocommerce' ),
 			'type'              => 'integer',
 			'sanitize_callback' => 'absint',
 			'validate_callback' => 'rest_validate_request_arg',

@@ -3,8 +3,11 @@
  * FeaturesControllerTest class file.
  */
 
+declare( strict_types=1 );
+
 namespace Automattic\WooCommerce\Tests\Internal\Features;
 
+use Automattic\WooCommerce\Internal\Admin\Analytics;
 use Automattic\WooCommerce\Internal\CostOfGoodsSold\CostOfGoodsSoldController;
 use Automattic\WooCommerce\Internal\DataStores\Orders\CustomOrdersTableController;
 use Automattic\WooCommerce\Internal\DataStores\Orders\DataSynchronizer;
@@ -38,13 +41,6 @@ class FeaturesControllerTest extends \WC_Unit_Test_Case {
 
 		$this->set_up_plugins();
 
-		add_action(
-			'woocommerce_register_feature_definitions',
-			array( $this, 'register_dummy_features' ),
-			11,
-			1
-		);
-
 		// phpcs:disable Squiz.Commenting.FunctionComment.Missing
 		$dummy_feature_registerer = new class() {
 			public function add_feature_definition( $features_controller ) {
@@ -56,6 +52,7 @@ class FeaturesControllerTest extends \WC_Unit_Test_Case {
 		$container->replace( CostOfGoodsSoldController::class, $dummy_feature_registerer );
 
 		$this->sut = new FeaturesController();
+		$this->register_dummy_features( $this->sut );
 		$this->sut->init( wc_get_container()->get( LegacyProxy::class ), $this->fake_plugin_util );
 
 		delete_option( 'woocommerce_feature_mature1_enabled' );
@@ -157,15 +154,20 @@ class FeaturesControllerTest extends \WC_Unit_Test_Case {
 	 *
 	 * @param FeaturesController $sut The instance of the FeaturesController class.
 	 * @param array              $features The list of features to repopulate the controller with.
+	 * @param bool               $mark_initialized Whether to mark the built-in definitions as already initialized, so they aren't loaded on the next query.
 	 *
 	 * @return void
 	 */
-	private function reset_features_list( $sut, $features ) {
+	private function reset_features_list( $sut, $features, bool $mark_initialized = true ) {
 		$reflection_class = new \ReflectionClass( $sut );
 
 		$features_property = $reflection_class->getProperty( 'features' );
 		$features_property->setAccessible( true );
 		$features_property->setValue( $sut, array() );
+
+		$initialized_property = $reflection_class->getProperty( 'initialized_feature_definitions' );
+		$initialized_property->setAccessible( true );
+		$initialized_property->setValue( $sut, $mark_initialized );
 
 		$compat_property = $reflection_class->getProperty( 'compatibility_info_by_feature' );
 		$compat_property->setAccessible( true );
@@ -184,16 +186,19 @@ class FeaturesControllerTest extends \WC_Unit_Test_Case {
 	 * Runs after each test.
 	 */
 	public function tearDown(): void {
-		remove_action(
-			'woocommerce_register_feature_definitions',
-			array( $this, 'register_dummy_features' ),
-			11,
-			1
-		);
 		$this->reset_container_replacements();
 		$this->reset_container_resolutions();
 
 		parent::tearDown();
+	}
+
+	/**
+	 * @testdox 'register_additional_features' emits a deprecation notice.
+	 */
+	public function test_register_additional_features_is_deprecated(): void {
+		$this->setExpectedDeprecated( FeaturesController::class . '::register_additional_features' );
+
+		$this->sut->register_additional_features();
 	}
 
 	/**
@@ -224,6 +229,35 @@ class FeaturesControllerTest extends \WC_Unit_Test_Case {
 		);
 
 		$this->assertEquals( $expected, $actual );
+	}
+
+	/**
+	 * @testdox Built-in features load on the first list query even if a custom feature was registered earlier.
+	 */
+	public function test_early_feature_registration_does_not_skip_builtin_definitions(): void {
+		$controller = new FeaturesController();
+		$controller->init( wc_get_container()->get( LegacyProxy::class ), $this->fake_plugin_util );
+		$controller->add_feature_definition( 'early_feature', 'Early feature', array( 'default_plugin_compatibility' => 'compatible' ) );
+
+		$features = $controller->get_features( true );
+
+		$this->assertArrayHasKey( 'early_feature', $features, 'The early registration should remain available.' );
+		$this->assertSame( 'Early feature', $features['early_feature']['name'] );
+		$this->assertArrayHasKey( 'analytics', $features, 'Built-in features should still load on the first query.' );
+	}
+
+	/**
+	 * @testdox The built-in definition wins when a feature with the same slug was registered before initialization.
+	 */
+	public function test_builtin_definition_replaces_early_registration_with_same_slug(): void {
+		$controller = new FeaturesController();
+		$controller->init( wc_get_container()->get( LegacyProxy::class ), $this->fake_plugin_util );
+		$controller->add_feature_definition( 'analytics', 'Not the core analytics', array( 'default_plugin_compatibility' => 'compatible' ) );
+
+		$features = $controller->get_features( true );
+
+		$this->assertSame( 'WooCommerce Analytics', $features['analytics']['name'] );
+		$this->assertSame( Analytics::TOGGLE_OPTION_NAME, $controller->feature_enable_option_name( 'analytics' ) );
 	}
 
 	/**
@@ -283,6 +317,55 @@ class FeaturesControllerTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Feature definition initialization is safe when a translation callback checks a feature, and the notice stays in English.
+	 */
+	public function test_feature_definition_initialization_is_reentrant_safe() {
+		$notice_function = FeaturesController::class . '::maybe_init_feature_definitions';
+		$this->setExpectedIncorrectUsage( $notice_function );
+
+		$this->reset_features_list( $this->sut, array(), false );
+
+		$reentrant_feature_enabled = null;
+		$translation_count         = 0;
+		$notices                   = array();
+
+		$gettext_filter  = function ( $translation, $text, $domain ) use ( &$reentrant_feature_enabled, &$translation_count ) {
+			++$translation_count;
+
+			if ( null === $reentrant_feature_enabled ) {
+				$reentrant_feature_enabled = $this->sut->feature_is_enabled( 'order_withdrawal' );
+			}
+
+			return 'woocommerce' === $domain ? 'Übersetzt: ' . $text : $translation;
+		};
+		$notice_listener = function ( $function_name, $message, $version ) use ( &$notices, $notice_function ) {
+			if ( $notice_function === $function_name ) {
+				$notices[] = array(
+					'message' => $message,
+					'version' => $version,
+				);
+			}
+		};
+
+		add_filter( 'gettext', $gettext_filter, 10, 3 );
+		add_action( 'doing_it_wrong_run', $notice_listener, 10, 3 );
+
+		try {
+			$this->sut->get_features( true, false );
+		} finally {
+			remove_filter( 'gettext', $gettext_filter, 10 );
+			remove_action( 'doing_it_wrong_run', $notice_listener, 10 );
+		}
+
+		$this->assertFalse( $reentrant_feature_enabled );
+		$this->assertGreaterThan( 0, $translation_count );
+		$this->assertCount( 1, $notices );
+		$this->assertStringStartsWith( 'FeaturesController methods that access feature definitions should not be called while feature definitions are being initialized. Use the woocommerce_init action or later.', $notices[0]['message'], 'The reentry notice should be the English message.' );
+		$this->assertSame( '11.3.0', $notices[0]['version'] );
+		$this->assertNotNull( $this->sut->get_feature_definition( 'order_withdrawal' ) );
+	}
+
+	/**
 	 * @testdox 'change_feature_enable' does nothing and returns false for an invalid feature id.
 	 */
 	public function test_change_feature_enable_for_non_existing_feature() {
@@ -322,9 +405,59 @@ class FeaturesControllerTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox 'declare_compatibility' fails when invoked from outside the 'before_woocommerce_init' action.
+	 * @testdox The Block Email Editor setting is visible and persists enablement.
+	 */
+	public function test_block_email_editor_setting_is_visible_and_persists_enablement(): void {
+		$feature_option_name = 'woocommerce_feature_block_email_editor_enabled';
+
+		// `change_feature_enable` reports whether `update_option` wrote anything, so it
+		// returns false when the option already reads `yes`. Start from no option at
+		// all, so the assertion below measures the transition rather than whatever an
+		// earlier test may have committed.
+		delete_option( $feature_option_name );
+
+		$real_sut = new FeaturesController();
+		$real_sut->init( wc_get_container()->get( LegacyProxy::class ), $this->fake_plugin_util );
+
+		$all_settings = $real_sut->add_feature_settings( array(), 'features' );
+		$settings     = array_values(
+			array_filter(
+				$all_settings,
+				function ( $candidate ) use ( $feature_option_name ) {
+					return ( $candidate['id'] ?? null ) === $feature_option_name;
+				}
+			)
+		);
+		$this->assertCount( 1, $settings, 'The Block Email Editor feature should have exactly one settings row.' );
+		$setting = $settings[0];
+
+		$this->assertSame( $feature_option_name, $setting['id'], 'The setting should use the feature enable option.' );
+		$this->assertSame( 'Block Email Editor (alpha)', $setting['title'], 'The setting should use the built-in feature title.' );
+		$this->assertSame( 'checkbox', $setting['type'], 'The setting should render as a checkbox.' );
+		$this->assertSame( 'no', $setting['default'], 'The Block Email Editor feature should be disabled by default.' );
+		$this->assertStringContainsString(
+			'Enable the block-based email editor',
+			$setting['desc'],
+			'The setting should carry the feature description a merchant reads next to the checkbox.'
+		);
+
+		$this->assertTrue( $real_sut->change_feature_enable( 'block_email_editor', true ), 'Enabling the built-in Block Email Editor feature should update its option.' );
+		$this->assertSame( 'yes', get_option( $feature_option_name ), 'Enabling the feature should persist the expected option value.' );
+		$this->assertTrue( $real_sut->feature_is_enabled( 'block_email_editor' ), 'The real feature controller should report the enabled feature as enabled.' );
+	}
+
+	/**
+	 * @testdox 'declare_compatibility' fails when invoked from outside the 'before_woocommerce_init' action, with an English notice.
 	 */
 	public function test_declare_compatibility_outside_before_woocommerce_init_hook() {
+		add_filter(
+			'gettext',
+			function ( $translation, $text, $domain ) {
+				return 'woocommerce' === $domain ? 'Übersetzt: ' . $text : $translation;
+			},
+			10,
+			3
+		);
 		$function = null;
 		$message  = null;
 		$version  = null;
@@ -466,9 +599,17 @@ class FeaturesControllerTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox 'get_compatible_features_for_plugin' fails when invoked before the 'woocommerce_init' hook.
+	 * @testdox 'get_compatible_features_for_plugin' fails when invoked before the 'woocommerce_init' hook, with an English notice.
 	 */
 	public function test_get_compatible_features_for_plugin_before_woocommerce_init_hook() {
+		add_filter(
+			'gettext',
+			function ( $translation, $text, $domain ) {
+				return 'woocommerce' === $domain ? 'Übersetzt: ' . $text : $translation;
+			},
+			10,
+			3
+		);
 		$function = null;
 		$message  = null;
 		$version  = null;
@@ -529,7 +670,6 @@ class FeaturesControllerTest extends \WC_Unit_Test_Case {
 		);
 		$this->assertEquals( $expected, $result );
 
-		// phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment
 		do_action( 'deactivated_plugin', 'the_plugin' );
 		$this->fake_plugin_util->set_active_plugins( array( 'the_plugin_2', 'the_plugin_3', 'the_plugin_4' ) );
 
@@ -546,54 +686,47 @@ class FeaturesControllerTest extends \WC_Unit_Test_Case {
 	 * @testdox 'get_compatible_features_for_plugin' returns proper information for a plugin that has declared compatibility with the passed feature, when only enabled features are requested.
 	 */
 	public function test_get_compatible_enabled_features_for_registered_plugin() {
-		add_action(
-			'woocommerce_register_feature_definitions',
-			function ( $features_controller ) {
-				$features = array(
-					'mature1'       => array(
-						'name'                         => 'Mature feature 1',
-						'description'                  => 'The mature feature number 1',
-						'is_experimental'              => false,
-						'default_plugin_compatibility' => 'compatible',
-					),
-					'mature2'       => array(
-						'name'                         => 'Mature feature 2',
-						'description'                  => 'The mature feature number 2',
-						'is_experimental'              => false,
-						'default_plugin_compatibility' => 'compatible',
-					),
-					'mature3'       => array(
-						'name'                         => 'Mature feature 3',
-						'description'                  => 'The mature feature number 3',
-						'is_experimental'              => false,
-						'default_plugin_compatibility' => 'compatible',
-					),
-					'experimental1' => array(
-						'name'                         => 'Experimental feature 1',
-						'description'                  => 'The experimental feature number 1',
-						'is_experimental'              => true,
-						'default_plugin_compatibility' => 'compatible',
-					),
-					'experimental2' => array(
-						'name'                         => 'Experimental feature 2',
-						'description'                  => 'The experimental feature number 2',
-						'is_experimental'              => true,
-						'default_plugin_compatibility' => 'compatible',
-					),
-					'experimental3' => array(
-						'name'                         => 'Experimental feature 3',
-						'description'                  => 'The experimental feature number 3',
-						'is_experimental'              => true,
-						'default_plugin_compatibility' => 'compatible',
-					),
-				);
-
-				$this->reset_features_list( $features_controller, $features );
-			},
-			20
+		$features = array(
+			'mature1'       => array(
+				'name'                         => 'Mature feature 1',
+				'description'                  => 'The mature feature number 1',
+				'is_experimental'              => false,
+				'default_plugin_compatibility' => 'compatible',
+			),
+			'mature2'       => array(
+				'name'                         => 'Mature feature 2',
+				'description'                  => 'The mature feature number 2',
+				'is_experimental'              => false,
+				'default_plugin_compatibility' => 'compatible',
+			),
+			'mature3'       => array(
+				'name'                         => 'Mature feature 3',
+				'description'                  => 'The mature feature number 3',
+				'is_experimental'              => false,
+				'default_plugin_compatibility' => 'compatible',
+			),
+			'experimental1' => array(
+				'name'                         => 'Experimental feature 1',
+				'description'                  => 'The experimental feature number 1',
+				'is_experimental'              => true,
+				'default_plugin_compatibility' => 'compatible',
+			),
+			'experimental2' => array(
+				'name'                         => 'Experimental feature 2',
+				'description'                  => 'The experimental feature number 2',
+				'is_experimental'              => true,
+				'default_plugin_compatibility' => 'compatible',
+			),
+			'experimental3' => array(
+				'name'                         => 'Experimental feature 3',
+				'description'                  => 'The experimental feature number 3',
+				'is_experimental'              => true,
+				'default_plugin_compatibility' => 'compatible',
+			),
 		);
 
 		$this->sut = new FeaturesController();
+		$this->reset_features_list( $this->sut, $features );
 		$this->sut->init( wc_get_container()->get( LegacyProxy::class ), $this->fake_plugin_util );
 		$this->simulate_inside_before_woocommerce_init_hook();
 
@@ -624,32 +757,25 @@ class FeaturesControllerTest extends \WC_Unit_Test_Case {
 	 * @testdox Deprecated features are included in 'get_compatible_features_for_plugin' results.
 	 */
 	public function test_deprecated_features_included_in_get_compatible_features_for_plugin() {
-		add_action(
-			'woocommerce_register_feature_definitions',
-			function ( $features_controller ) {
-				$features = array(
-					'active_feature'     => array(
-						'name'                         => 'Active feature',
-						'description'                  => 'An active feature',
-						'is_experimental'              => false,
-						'default_plugin_compatibility' => 'compatible',
-					),
-					'deprecated_feature' => array(
-						'name'                         => 'Deprecated feature',
-						'description'                  => 'A deprecated feature',
-						'is_experimental'              => false,
-						'default_plugin_compatibility' => 'compatible',
-						'deprecated_since'             => '10.5.0',
-						'deprecated_value'             => true,
-					),
-				);
-
-				$this->reset_features_list( $features_controller, $features );
-			},
-			20
+		$features = array(
+			'active_feature'     => array(
+				'name'                         => 'Active feature',
+				'description'                  => 'An active feature',
+				'is_experimental'              => false,
+				'default_plugin_compatibility' => 'compatible',
+			),
+			'deprecated_feature' => array(
+				'name'                         => 'Deprecated feature',
+				'description'                  => 'A deprecated feature',
+				'is_experimental'              => false,
+				'default_plugin_compatibility' => 'compatible',
+				'deprecated_since'             => '10.5.0',
+				'deprecated_value'             => true,
+			),
 		);
 
 		$this->sut = new FeaturesController();
+		$this->reset_features_list( $this->sut, $features );
 		$this->sut->init( wc_get_container()->get( LegacyProxy::class ), $this->fake_plugin_util );
 		$this->simulate_inside_before_woocommerce_init_hook();
 
@@ -670,40 +796,33 @@ class FeaturesControllerTest extends \WC_Unit_Test_Case {
 	 * @testdox Deprecated features with deprecated_value=true are included when filtering by enabled features.
 	 */
 	public function test_deprecated_features_with_true_value_included_when_filtering_enabled_features() {
-		add_action(
-			'woocommerce_register_feature_definitions',
-			function ( $features_controller ) {
-				$features = array(
-					'active_feature'              => array(
-						'name'                         => 'Active feature',
-						'description'                  => 'An active feature',
-						'is_experimental'              => false,
-						'default_plugin_compatibility' => 'compatible',
-					),
-					'deprecated_enabled_feature'  => array(
-						'name'                         => 'Deprecated enabled feature',
-						'description'                  => 'A deprecated feature with true value',
-						'is_experimental'              => false,
-						'default_plugin_compatibility' => 'compatible',
-						'deprecated_since'             => '10.5.0',
-						'deprecated_value'             => true,
-					),
-					'deprecated_disabled_feature' => array(
-						'name'                         => 'Deprecated disabled feature',
-						'description'                  => 'A deprecated feature with false value',
-						'is_experimental'              => false,
-						'default_plugin_compatibility' => 'compatible',
-						'deprecated_since'             => '10.5.0',
-						'deprecated_value'             => false,
-					),
-				);
-
-				$this->reset_features_list( $features_controller, $features );
-			},
-			20
+		$features = array(
+			'active_feature'              => array(
+				'name'                         => 'Active feature',
+				'description'                  => 'An active feature',
+				'is_experimental'              => false,
+				'default_plugin_compatibility' => 'compatible',
+			),
+			'deprecated_enabled_feature'  => array(
+				'name'                         => 'Deprecated enabled feature',
+				'description'                  => 'A deprecated feature with true value',
+				'is_experimental'              => false,
+				'default_plugin_compatibility' => 'compatible',
+				'deprecated_since'             => '10.5.0',
+				'deprecated_value'             => true,
+			),
+			'deprecated_disabled_feature' => array(
+				'name'                         => 'Deprecated disabled feature',
+				'description'                  => 'A deprecated feature with false value',
+				'is_experimental'              => false,
+				'default_plugin_compatibility' => 'compatible',
+				'deprecated_since'             => '10.5.0',
+				'deprecated_value'             => false,
+			),
 		);
 
 		$this->sut = new FeaturesController();
+		$this->reset_features_list( $this->sut, $features );
 		$this->sut->init( wc_get_container()->get( LegacyProxy::class ), $this->fake_plugin_util );
 		$this->simulate_inside_before_woocommerce_init_hook();
 
@@ -731,37 +850,29 @@ class FeaturesControllerTest extends \WC_Unit_Test_Case {
 	 * @testdox Deprecated features can be checked in 'get_incompatible_plugins' without triggering deprecation notices.
 	 */
 	public function test_deprecated_features_in_get_incompatible_plugins_without_notices() {
-		add_action(
-			'woocommerce_register_feature_definitions',
-			function ( $features_controller ) {
-				$features = array(
-					'active_feature'              => array(
-						'name'                         => 'Active feature',
-						'description'                  => 'An active feature',
-						'is_experimental'              => false,
-						'default_plugin_compatibility' => 'incompatible',
-					),
-					'deprecated_enabled_feature'  => array(
-						'name'                         => 'Deprecated enabled feature',
-						'description'                  => 'A deprecated feature that is considered enabled',
-						'is_experimental'              => false,
-						'default_plugin_compatibility' => 'incompatible',
-						'deprecated_since'             => '10.5.0',
-						'deprecated_value'             => true,
-					),
-					'deprecated_disabled_feature' => array(
-						'name'                         => 'Deprecated disabled feature',
-						'description'                  => 'A deprecated feature that is considered disabled',
-						'is_experimental'              => false,
-						'default_plugin_compatibility' => 'incompatible',
-						'deprecated_since'             => '10.5.0',
-						'deprecated_value'             => false,
-					),
-				);
-
-				$this->reset_features_list( $features_controller, $features );
-			},
-			20
+		$features = array(
+			'active_feature'              => array(
+				'name'                         => 'Active feature',
+				'description'                  => 'An active feature',
+				'is_experimental'              => false,
+				'default_plugin_compatibility' => 'incompatible',
+			),
+			'deprecated_enabled_feature'  => array(
+				'name'                         => 'Deprecated enabled feature',
+				'description'                  => 'A deprecated feature that is considered enabled',
+				'is_experimental'              => false,
+				'default_plugin_compatibility' => 'incompatible',
+				'deprecated_since'             => '10.5.0',
+				'deprecated_value'             => true,
+			),
+			'deprecated_disabled_feature' => array(
+				'name'                         => 'Deprecated disabled feature',
+				'description'                  => 'A deprecated feature that is considered disabled',
+				'is_experimental'              => false,
+				'default_plugin_compatibility' => 'incompatible',
+				'deprecated_since'             => '10.5.0',
+				'deprecated_value'             => false,
+			),
 		);
 
 		// phpcs:disable Squiz.Commenting
@@ -800,7 +911,9 @@ class FeaturesControllerTest extends \WC_Unit_Test_Case {
 		$proxy_prop->setValue( $fake_plugin_util, wc_get_container()->get( LegacyProxy::class ) );
 
 		$this->sut = new FeaturesController();
+		$this->reset_features_list( $this->sut, $features );
 		$this->sut->init( wc_get_container()->get( LegacyProxy::class ), $fake_plugin_util );
+		wc_get_container()->replace( FeaturesController::class, $this->sut );
 		$this->simulate_inside_before_woocommerce_init_hook();
 
 		$fake_plugin_util->set_active_plugins( array( 'test_plugin' ) );
@@ -984,11 +1097,9 @@ class FeaturesControllerTest extends \WC_Unit_Test_Case {
 		);
 		$this->assertEquals( $expected, $result );
 
-		// phpcs:disable WooCommerce.Commenting.CommentHooks.MissingHookComment
 		do_action( 'deactivated_plugin', 'the_plugin_2' );
 		do_action( 'deactivated_plugin', 'the_plugin_4' );
 		do_action( 'deactivated_plugin', 'the_plugin_6' );
-		// phpcs:enable WooCommerce.Commenting.CommentHooks.MissingHookComment
 
 		$this->fake_plugin_util->set_active_plugins( array( 'the_plugin', 'the_plugin_3', 'the_plugin_5' ) );
 		$result             = $this->sut->get_compatible_plugins_for_feature( 'mature1', $active_only );
@@ -1114,32 +1225,26 @@ class FeaturesControllerTest extends \WC_Unit_Test_Case {
 		);
 		// phpcs:enable Squiz.Commenting, Generic.CodeAnalysis.UnusedFunctionParameter.Found
 
-		add_action(
-			'woocommerce_register_feature_definitions',
-			function ( $features_controller ) {
-				$features = array(
-					'custom_order_tables'  => array(
-						'name'                         => __( 'High-Performance order storage', 'woocommerce' ),
-						'is_experimental'              => true,
-						'enabled_by_default'           => false,
-						'default_plugin_compatibility' => 'compatible',
-					),
-					'cart_checkout_blocks' => array(
-						'name'                         => __( 'Cart & Checkout Blocks', 'woocommerce' ),
-						'description'                  => __( 'Optimize for faster checkout', 'woocommerce' ),
-						'is_experimental'              => false,
-						'disable_ui'                   => true,
-						'default_plugin_compatibility' => 'compatible',
-					),
-				);
-
-				$this->reset_features_list( $features_controller, $features );
-			},
-			20
+		$features = array(
+			'custom_order_tables'  => array(
+				'name'                         => __( 'High-Performance order storage', 'woocommerce' ),
+				'is_experimental'              => true,
+				'enabled_by_default'           => false,
+				'default_plugin_compatibility' => 'compatible',
+			),
+			'cart_checkout_blocks' => array(
+				'name'                         => __( 'Cart & Checkout Blocks', 'woocommerce' ),
+				'description'                  => __( 'Optimize for faster checkout', 'woocommerce' ),
+				'is_experimental'              => false,
+				'disable_ui'                   => true,
+				'default_plugin_compatibility' => 'compatible',
+			),
 		);
 
 		$local_sut = new FeaturesController();
+		$this->reset_features_list( $local_sut, $features );
 		$local_sut->init( wc_get_container()->get( LegacyProxy::class ), $fake_plugin_util );
+		wc_get_container()->replace( FeaturesController::class, $local_sut );
 		$plugins = array( 'compatible_plugin1', 'compatible_plugin2' );
 		$fake_plugin_util->set_active_plugins( $plugins );
 		foreach ( $plugins as $plugin ) {
@@ -1214,33 +1319,27 @@ class FeaturesControllerTest extends \WC_Unit_Test_Case {
 		);
 		// phpcs:enable Squiz.Commenting, Generic.CodeAnalysis.UnusedFunctionParameter.Found
 
-		add_action(
-			'woocommerce_register_feature_definitions',
-			function ( $features_controller ) {
-				$features = array(
-					'custom_order_tables'  => array(
-						'name'                         => __( 'High-Performance order storage', 'woocommerce' ),
-						'is_experimental'              => false,
-						'enabled_by_default'           => false,
-						'option_key'                   => CustomOrdersTableController::CUSTOM_ORDERS_TABLE_USAGE_ENABLED_OPTION,
-						'default_plugin_compatibility' => 'incompatible',
-					),
-					'cart_checkout_blocks' => array(
-						'name'                         => __( 'Cart & Checkout Blocks', 'woocommerce' ),
-						'description'                  => __( 'Optimize for faster checkout', 'woocommerce' ),
-						'is_experimental'              => false,
-						'disable_ui'                   => true,
-						'default_plugin_compatibility' => 'compatible',
-					),
-				);
-
-				$this->reset_features_list( $features_controller, $features );
-			},
-			20
+		$features = array(
+			'custom_order_tables'  => array(
+				'name'                         => __( 'High-Performance order storage', 'woocommerce' ),
+				'is_experimental'              => false,
+				'enabled_by_default'           => false,
+				'option_key'                   => CustomOrdersTableController::CUSTOM_ORDERS_TABLE_USAGE_ENABLED_OPTION,
+				'default_plugin_compatibility' => 'incompatible',
+			),
+			'cart_checkout_blocks' => array(
+				'name'                         => __( 'Cart & Checkout Blocks', 'woocommerce' ),
+				'description'                  => __( 'Optimize for faster checkout', 'woocommerce' ),
+				'is_experimental'              => false,
+				'disable_ui'                   => true,
+				'default_plugin_compatibility' => 'compatible',
+			),
 		);
 
 		$local_sut = new FeaturesController();
+		$this->reset_features_list( $local_sut, $features );
 		$local_sut->init( wc_get_container()->get( LegacyProxy::class ), $fake_plugin_util );
+		wc_get_container()->replace( FeaturesController::class, $local_sut );
 		$local_sut->change_feature_enable( 'custom_order_tables', $hpos_is_enabled );
 		$plugins = array( 'compatible_plugin', 'incompatible_plugin' );
 		$fake_plugin_util->set_active_plugins( $plugins );
@@ -1352,7 +1451,7 @@ class FeaturesControllerTest extends \WC_Unit_Test_Case {
 		$this->simulate_inside_before_woocommerce_init_hook();
 
 		// Goal: Replace $this->sut's ->plugin_util with a mocked version that
-		// doesn't scan the disk, but resolves fake paths for our non-existant plugin.php.
+		// doesn't scan the disk, but resolves fake paths for our non-existent plugin.php.
 		$plugin_util_mock = $this->getMockBuilder( PluginUtil::class )
 			->disableOriginalConstructor()
 			->onlyMethods( array( 'get_wp_plugin_id' ) )
@@ -1396,7 +1495,7 @@ class FeaturesControllerTest extends \WC_Unit_Test_Case {
 		$this->simulate_inside_before_woocommerce_init_hook();
 
 		// Goal: Replace $this->sut's ->plugin_util with a mocked version that
-		// doesn't scan the disk, but resolves fake paths for our non-existant plugin.php.
+		// doesn't scan the disk, but resolves fake paths for our non-existent plugin.php.
 		// Also replace get_woocommerce_aware_plugins to simulate deactivation.
 		$plugin_util_mock = $this->getMockBuilder( PluginUtil::class )
 			->disableOriginalConstructor()
@@ -1455,7 +1554,7 @@ class FeaturesControllerTest extends \WC_Unit_Test_Case {
 
 		// Simulate deactivation: set flag (for mock callback) and trigger action (to unset compatibility).
 		$deactivated = true;
-		do_action( 'deactivated_plugin', 'plugin/plugin.php' ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment
+		do_action( 'deactivated_plugin', 'plugin/plugin.php' );
 
 		// Check after: compatibility unset, so moves to 'uncertain' (still in aware list when ! active_only).
 		$compat_after = $this->sut->get_compatible_plugins_for_feature( 'mature1' );
@@ -1467,8 +1566,6 @@ class FeaturesControllerTest extends \WC_Unit_Test_Case {
 	 * @testdox The point_of_sale feature is always enabled regardless of the stored option value.
 	 */
 	public function test_point_of_sale_feature_is_always_enabled(): void {
-		remove_action( 'woocommerce_register_feature_definitions', array( $this, 'register_dummy_features' ), 11 );
-
 		$sut = new FeaturesController();
 		$sut->init( wc_get_container()->get( LegacyProxy::class ), $this->fake_plugin_util );
 

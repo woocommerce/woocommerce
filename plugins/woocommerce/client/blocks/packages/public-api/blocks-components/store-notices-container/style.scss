@@ -1,6 +1,9 @@
 .wc-block-components-notices {
 	display: block;
 	margin: 1.5em 0;
+	&[hidden] {
+		display: none;
+	}
 	&:first-child {
 		margin-top: 0;
 	}
@@ -45,8 +48,7 @@
 			}
 		}
 	}
-	.wc-block-components-notices__notice
-		+ .wc-block-components-notices__notice {
+	.wc-block-components-notices__notice + .wc-block-components-notices__notice {
 		margin-top: 1em;
 	}
 }

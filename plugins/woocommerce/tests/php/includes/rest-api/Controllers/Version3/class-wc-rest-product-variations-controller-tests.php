@@ -33,6 +33,61 @@ class WC_REST_Product_Variations_Controller_Tests extends WC_Unit_Test_Case {
 	protected $user;
 
 	/**
+	 * ORDER BY clauses of product variation queries, recorded by capture_variation_orderby_clauses().
+	 *
+	 * @var string[]
+	 */
+	private $variation_orderby_clauses = array();
+
+	/**
+	 * @testdox The variation API resolves term names using the registered taxonomy for non-Latin attributes.
+	 * @testWith ["v3", "χρώμα", "κόκκινο"]
+	 *           ["v3", "χρώμα", "ερυθρό"]
+	 *           ["v3", "color", "red"]
+	 *           ["v2", "χρώμα", "κόκκινο"]
+	 *           ["v2", "χρώμα", "ερυθρό"]
+	 *           ["v2", "color", "red"]
+	 * @param string $version REST API version.
+	 * @param string $attribute_name Attribute name.
+	 * @param string $term_slug Term slug, which may differ from the term name.
+	 */
+	public function test_create_variation_with_non_latin_attribute( string $version, string $attribute_name, string $term_slug ): void {
+		if ( 'v2' === $version ) {
+			$controller = new WC_REST_Product_Variations_V2_Controller();
+			$controller->register_routes();
+		}
+
+		$attribute = WC_Helper_Product::create_product_attribute_object( $attribute_name, array( 'Κόκκινο' ) );
+		$term_id   = $attribute->get_options()[0];
+		wp_update_term( $term_id, $attribute->get_name(), array( 'slug' => $term_slug ) );
+		$term = get_term( $term_id, $attribute->get_name() );
+
+		$product = new WC_Product_Variable();
+		$product->set_attributes( array( $attribute ) );
+		$product->save();
+
+		$request = new WP_REST_Request( 'POST', "/wc/{$version}/products/{$product->get_id()}/variations" );
+		$request->set_body_params(
+			array(
+				'regular_price' => '10',
+				'attributes'    => array(
+					array(
+						'id'     => $attribute->get_id(),
+						'option' => 'Κόκκινο',
+					),
+				),
+			)
+		);
+		$response = $this->server->dispatch( $request );
+		$this->assertSame( 201, $response->get_status() );
+		$data      = $response->get_data();
+		$variation = wc_get_product( $data['id'] );
+
+		$this->assertSame( array( sanitize_title( $attribute->get_name() ) => $term->slug ), $variation->get_attributes(), 'The API must save the actual term slug, including custom slugs.' );
+		$this->assertSame( 'Κόκκινο', $data['attributes'][0]['option'], 'The API must return the term name rather than its slug.' );
+	}
+
+	/**
 	 * Runs before each test.
 	 */
 	public function setUp(): void {
@@ -57,7 +112,6 @@ class WC_REST_Product_Variations_Controller_Tests extends WC_Unit_Test_Case {
 		parent::tearDown();
 		$this->clear_rest_server();
 		unset( $this->server, $this->controller );
-		$this->disable_cogs_feature();
 	}
 
 	/**
@@ -463,6 +517,60 @@ class WC_REST_Product_Variations_Controller_Tests extends WC_Unit_Test_Case {
 
 		$this->assertEquals( 1, count( $response_products ) );
 		$this->assertEquals( $response_products[0]['id'], $variation->get_id() );
+	}
+
+	/**
+	 * @testdox The on_sale parameter combines with include and exclude.
+	 */
+	public function test_variations_filter_by_on_sale_with_include_and_exclude(): void {
+		$parent_product    = WC_Helper_Product::create_variation_product();
+		$variation_ids     = $parent_product->get_children();
+		$on_sale_variation = wc_get_product( $variation_ids[0] );
+		$on_sale_variation->set_sale_price( 5 );
+		$on_sale_variation->save();
+
+		$excluded_variation = wc_get_product( $variation_ids[1] );
+		$excluded_variation->set_sale_price( 5 );
+		$excluded_variation->save();
+
+		$regular_variation = wc_get_product( $variation_ids[2] );
+		$included_ids      = array( $on_sale_variation->get_id(), $regular_variation->get_id() );
+
+		delete_transient( 'wc_products_onsale' );
+
+		$cases = array(
+			'on_sale=true with include'  => array(
+				'params'   => array(
+					'on_sale' => true,
+					'include' => $included_ids,
+				),
+				'expected' => array( $on_sale_variation->get_id() ),
+			),
+			'on_sale=false with include' => array(
+				'params'   => array(
+					'on_sale' => false,
+					'include' => $included_ids,
+				),
+				'expected' => array( $regular_variation->get_id() ),
+			),
+			'on_sale=true with exclude'  => array(
+				'params'   => array(
+					'on_sale' => true,
+					'exclude' => array( $excluded_variation->get_id() ),
+				),
+				'expected' => array( $on_sale_variation->get_id() ),
+			),
+		);
+
+		foreach ( $cases as $name => $case ) {
+			$request = new WP_REST_Request( 'GET', '/wc/v3/products/' . $parent_product->get_id() . '/variations' );
+			$request->set_query_params( $case['params'] );
+
+			$response = $this->server->dispatch( $request );
+
+			$this->assertSame( 200, $response->get_status(), $name );
+			$this->assertSame( $case['expected'], wp_list_pluck( $response->get_data(), 'id' ), $name );
+		}
 	}
 
 	/**
@@ -1066,5 +1174,682 @@ class WC_REST_Product_Variations_Controller_Tests extends WC_Unit_Test_Case {
 			);
 		}
 		$this->assertSame( 1, $parent_product_children_deletes, 'Parent variation transients should be deleted once per batch.' );
+	}
+
+	/**
+	 * @testdox Preparing an update for a variation deleted mid-request returns an invalid ID error instead of a fatal error.
+	 *
+	 * @testWith ["WC_REST_Product_Variations_Controller"]
+	 *           ["WC_REST_Product_Variations_V2_Controller"]
+	 *
+	 * @param string $controller_class The variations controller class under test.
+	 */
+	public function test_prepare_object_returns_error_when_variation_deleted( string $controller_class ): void {
+		$parent       = WC_Helper_Product::create_variation_product();
+		$variation_id = (int) $parent->get_children()[0];
+
+		$request = new WP_REST_Request( 'PUT', '/wc/v3/products/' . $parent->get_id() . '/variations/' . $variation_id );
+		$request->set_url_params(
+			array(
+				'product_id' => $parent->get_id(),
+				'id'         => $variation_id,
+			)
+		);
+		$request->set_body_params( array( 'regular_price' => '9.99' ) );
+
+		// Simulate a concurrent deletion between the update_item() guard and preparation.
+		wp_delete_post( $variation_id, true );
+
+		$controller     = new $controller_class();
+		$prepare_method = new ReflectionMethod( $controller, 'prepare_object_for_database' );
+		$prepare_method->setAccessible( true );
+		$result = $prepare_method->invoke( $controller, $request, false );
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'woocommerce_rest_product_variation_invalid_id', $result->get_error_code() );
+		$this->assertSame( 404, $result->get_error_data()['status'] );
+	}
+
+	/**
+	 * @testdox Creating a variation normalizes customs values.
+	 */
+	public function test_create_variation_normalizes_customs_values(): void {
+		$route   = $this->get_customs_variations_route();
+		$request = new WP_REST_Request( 'POST', $route );
+		$request->set_body_params(
+			array(
+				'customs_commodity_code'    => '0901.21.0010',
+				'customs_country_of_origin' => ' br ',
+				'customs_description'       => ' Roasted  coffee ',
+			)
+		);
+
+		$response = $this->server->dispatch( $request );
+
+		$this->assertSame( 201, $response->get_status(), 'Valid customs values should create the variation.' );
+		$data = $response->get_data();
+		$this->assertSame( '0901210010', $data['customs_commodity_code'], 'The commodity code should be stored without punctuation.' );
+		$this->assertSame( 'BR', $data['customs_country_of_origin'], 'The country of origin should be trimmed and uppercased.' );
+		$this->assertSame( 'Roasted coffee', $data['customs_description'], 'The customs description should have its whitespace normalized.' );
+	}
+
+	/**
+	 * @testdox Omitted variation customs fields are preserved while null clears them.
+	 */
+	public function test_update_variation_preserves_and_clears_customs_values(): void {
+		$route  = $this->get_customs_variations_route();
+		$create = new WP_REST_Request( 'POST', $route );
+		$create->set_body_params(
+			array(
+				'customs_commodity_code'    => '090121',
+				'customs_country_of_origin' => 'BR',
+				'customs_description'       => 'Coffee',
+			)
+		);
+		$id = $this->server->dispatch( $create )->get_data()['id'];
+
+		$request = new WP_REST_Request( 'PUT', $route . '/' . $id );
+		$request->set_body_params( array( 'menu_order' => 3 ) );
+		$response = $this->server->dispatch( $request );
+		$this->assertSame( 200, $response->get_status(), 'An update without customs fields should succeed.' );
+		$this->assertSame( '090121', $response->get_data()['customs_commodity_code'], 'Omitted customs fields should be preserved.' );
+
+		$request = new WP_REST_Request( 'PUT', $route . '/' . $id );
+		$request->set_body_params(
+			array(
+				'customs_commodity_code'    => null,
+				'customs_country_of_origin' => null,
+				'customs_description'       => null,
+			)
+		);
+		$response = $this->server->dispatch( $request );
+		$this->assertSame( 200, $response->get_status(), 'Clearing customs fields should succeed.' );
+		foreach ( array( 'customs_commodity_code', 'customs_country_of_origin', 'customs_description' ) as $field ) {
+			$this->assertNull( $response->get_data()[ $field ], "The $field field should be cleared." );
+			$this->assertFalse( metadata_exists( 'post', $id, '_' . $field ), "The $field meta should be deleted." );
+		}
+	}
+
+	/**
+	 * @testdox Invalid variation customs input rejects the request without saving other changes.
+	 * @testWith ["customs_commodity_code", "0901A10010"]
+	 * @param string $field Invalid field.
+	 * @param string $value Invalid value.
+	 */
+	public function test_update_variation_rejects_invalid_customs_values( string $field, string $value ): void {
+		$route  = $this->get_customs_variations_route();
+		$create = new WP_REST_Request( 'POST', $route );
+		$create->set_body_params( array( 'menu_order' => 2 ) );
+		$id = $this->server->dispatch( $create )->get_data()['id'];
+
+		$request = new WP_REST_Request( 'PUT', $route . '/' . $id );
+		$request->set_body_params(
+			array(
+				'menu_order'                => 7,
+				'customs_country_of_origin' => 'BR',
+				$field                      => $value,
+			)
+		);
+		$response = $this->server->dispatch( $request );
+
+		$this->assertSame( 400, $response->get_status(), 'Invalid customs input should return a 400 response.' );
+		$this->assertSame( 'woocommerce_product_invalid_' . $field, $response->get_data()['code'], 'The error code should name the invalid field.' );
+		$this->assertSame( 2, wc_get_product( $id )->get_menu_order(), 'Other variation changes should not be saved.' );
+		$this->assertFalse( metadata_exists( 'post', $id, '_customs_country_of_origin' ), 'Valid customs values in the same request should not be saved.' );
+	}
+
+	/**
+	 * @testdox Variation reads return inherited customs values in view context and stored values in edit context.
+	 */
+	public function test_variation_customs_values_use_request_context(): void {
+		$this->server = $this->create_rest_server_with_routes(
+			array(
+				array( $this->controller, 'register_routes' ),
+				array( new WC_REST_Variations_Controller(), 'register_routes' ),
+			),
+			true
+		);
+
+		$parent = new WC_Product_Variable();
+		$parent->set_customs_commodity_code( '090121' );
+		$parent->save();
+		$child = new WC_Product_Variation();
+		$child->set_parent_id( $parent->get_id() );
+		$child->set_customs_country_of_origin( 'BR' );
+		$child->save();
+
+		$expected = array(
+			'view' => '090121',
+			'edit' => null,
+		);
+		foreach ( $expected as $context => $commodity_code ) {
+			$request = new WP_REST_Request( 'GET', '/wc/v3/products/' . $parent->get_id() . '/variations/' . $child->get_id() );
+			$request->set_param( 'context', $context );
+			$data = $this->server->dispatch( $request )->get_data();
+			$this->assertSame( $commodity_code, $data['customs_commodity_code'], "The $context context should return the expected commodity code." );
+			$this->assertSame( 'BR', $data['customs_country_of_origin'], "The $context context should return the variation's own country of origin." );
+
+			$request = new WP_REST_Request( 'GET', '/wc/v3/variations' );
+			$request->set_param( 'include', array( $child->get_id() ) );
+			$request->set_param( 'context', $context );
+			$data = $this->server->dispatch( $request )->get_data();
+			$this->assertSame( $commodity_code, $data[0]['customs_commodity_code'], "The variations collection in $context context should return the expected commodity code." );
+		}
+	}
+
+	/**
+	 * @testdox Generating variations applies normalized customs default values.
+	 */
+	public function test_generate_variations_with_customs_default_values(): void {
+		$product = $this->create_customs_product_with_variation_attribute();
+
+		$request = new WP_REST_Request( 'POST', '/wc/v3/products/' . $product->get_id() . '/variations/generate' );
+		$request->set_body_params(
+			array(
+				'default_values' => array(
+					'customs_commodity_code'    => '0901.21',
+					'customs_country_of_origin' => 'br',
+				),
+			)
+		);
+		$response = $this->server->dispatch( $request );
+
+		$this->assertSame( 200, $response->get_status(), 'Generating variations should succeed.' );
+		$children = wc_get_product( $product->get_id() )->get_children();
+		$this->assertCount( 2, $children, 'A variation should be generated for each attribute option.' );
+		foreach ( $children as $child_id ) {
+			$child = wc_get_product( $child_id );
+			$this->assertSame( '090121', $child->get_customs_commodity_code( 'edit' ), 'Generated variations should store the normalized commodity code.' );
+			$this->assertSame( 'BR', $child->get_customs_country_of_origin( 'edit' ), 'Generated variations should store the normalized country of origin.' );
+		}
+	}
+
+	/**
+	 * @testdox Generating variations with invalid customs default values returns a 400 error and creates nothing.
+	 */
+	public function test_generate_variations_rejects_invalid_customs_default_values(): void {
+		$product = $this->create_customs_product_with_variation_attribute();
+
+		$request = new WP_REST_Request( 'POST', '/wc/v3/products/' . $product->get_id() . '/variations/generate' );
+		$request->set_body_params(
+			array(
+				'default_values' => array( 'customs_country_of_origin' => 'ZZ' ),
+			)
+		);
+		$response = $this->server->dispatch( $request );
+
+		$this->assertSame( 400, $response->get_status(), 'Invalid customs default values should return a 400 response.' );
+		$this->assertSame( 'woocommerce_product_invalid_customs_country_of_origin', $response->get_data()['code'], 'The error code should name the invalid field.' );
+		$this->assertSame( array(), wc_get_product( $product->get_id() )->get_children(), 'No variations should be generated.' );
+	}
+
+	/**
+	 * @testdox Paging variations that share a menu_order returns each variation exactly once, in the admin list order.
+	 *
+	 * @testWith ["offset"]
+	 *           ["page"]
+	 *
+	 * @param string $pagination_param Either 'offset' or 'page'.
+	 */
+	public function test_variations_paginated_by_menu_order_return_each_variation_once( string $pagination_param ): void {
+		$product       = $this->create_product_with_variations( array_fill( 0, 7, 0 ) );
+		$per_page      = 3;
+		$collected_ids = array();
+
+		// Request one page past the last, which should come back empty.
+		$page_count = (int) ceil( count( $product->get_children() ) / $per_page ) + 1;
+		for ( $page = 1; $page <= $page_count; $page++ ) {
+			$request = new WP_REST_Request( 'GET', '/wc/v3/products/' . $product->get_id() . '/variations' );
+			$request->set_query_params(
+				array(
+					'orderby'         => 'menu_order',
+					'order'           => 'asc',
+					'per_page'        => $per_page,
+					$pagination_param => 'offset' === $pagination_param ? ( $page - 1 ) * $per_page : $page,
+				)
+			);
+			$response = $this->server->dispatch( $request );
+			$this->assertSame( 200, $response->get_status(), "Page {$page} should load." );
+			$collected_ids = array_merge( $collected_ids, wp_list_pluck( $response->get_data(), 'id' ) );
+		}
+
+		// The admin variations list (WC_AJAX::load_variations) breaks menu_order ties by ID DESC.
+		$admin_order_ids = $product->get_children();
+		rsort( $admin_order_ids );
+		$this->assertSame( count( $collected_ids ), count( array_unique( $collected_ids ) ), 'No variation should appear on more than one page.' );
+		$this->assertSame( $admin_order_ids, $collected_ids, 'The pages together should contain every variation, in the admin variations list order.' );
+	}
+
+	/**
+	 * @testdox Sorting by menu_order sorts by menu_order first and breaks ties by ID DESC, like the admin variations list.
+	 */
+	public function test_variations_sorted_by_menu_order_break_ties_within_each_menu_order(): void {
+		$product = $this->create_product_with_variations( array( 1, 0, 1, 0, 2 ) );
+		$ids     = $product->get_children();
+		sort( $ids );
+
+		$request = new WP_REST_Request( 'GET', '/wc/v3/products/' . $product->get_id() . '/variations' );
+		$request->set_query_params(
+			array(
+				'orderby' => 'menu_order',
+				'order'   => 'asc',
+			)
+		);
+		$response = $this->server->dispatch( $request );
+
+		// Variations were created with menu_order 1, 0, 1, 0, 2 in ascending ID order.
+		$expected_ids = array( $ids[3], $ids[1], $ids[2], $ids[0], $ids[4] );
+		$this->assertSame( $expected_ids, wp_list_pluck( $response->get_data(), 'id' ), 'Variations should be grouped by menu_order, newest first within each group.' );
+	}
+
+	/**
+	 * @testdox Non-unique orderby values get an ID tie-breaker; menu_order matches the admin variations list.
+	 *
+	 * @testWith ["menu_order", "asc", "{posts}.menu_order ASC, {posts}.ID DESC"]
+	 *           ["menu_order", "desc", "{posts}.menu_order DESC, {posts}.ID DESC"]
+	 *           ["title", "asc", "{posts}.post_title ASC, {posts}.ID ASC"]
+	 *           ["slug", "asc", "{posts}.post_name ASC, {posts}.ID ASC"]
+	 *           ["date", "asc", "{posts}.post_date ASC, {posts}.ID ASC"]
+	 *           ["id", "asc", "{posts}.ID ASC"]
+	 *
+	 * @param string $orderby  The orderby request param.
+	 * @param string $order    The order request param.
+	 * @param string $expected Expected ORDER BY clause, with the posts table name as {posts}.
+	 */
+	public function test_variations_orderby_adds_id_tie_breaker( string $orderby, string $order, string $expected ): void {
+		global $wpdb;
+
+		$product = $this->create_product_with_variations( array( 0, 0 ) );
+		$this->capture_variation_orderby_clauses();
+
+		$request = new WP_REST_Request( 'GET', '/wc/v3/products/' . $product->get_id() . '/variations' );
+		$request->set_query_params(
+			array(
+				'orderby' => $orderby,
+				'order'   => $order,
+			)
+		);
+		$this->server->dispatch( $request );
+
+		$this->assertSame(
+			array( str_replace( '{posts}', $wpdb->posts, $expected ) ),
+			$this->variation_orderby_clauses,
+			"orderby={$orderby}&order={$order} should produce the expected ORDER BY clause."
+		);
+	}
+
+	/**
+	 * @testdox An array orderby set through the object query filter is left unchanged.
+	 */
+	public function test_variations_orderby_array_from_filter_is_left_unchanged(): void {
+		global $wpdb;
+
+		$product = $this->create_product_with_variations( array( 0, 0 ) );
+		$this->capture_variation_orderby_clauses();
+		add_filter(
+			'woocommerce_rest_product_variation_object_query',
+			function ( $args ) {
+				$args['orderby'] = array( 'menu_order' => 'ASC' );
+				return $args;
+			}
+		);
+
+		$request = new WP_REST_Request( 'GET', '/wc/v3/products/' . $product->get_id() . '/variations' );
+		$request->set_query_params( array( 'orderby' => 'menu_order' ) );
+		$this->server->dispatch( $request );
+
+		$this->assertSame( array( "{$wpdb->posts}.menu_order ASC" ), $this->variation_orderby_clauses, 'A filtered array orderby should not get an ID tie-breaker.' );
+	}
+
+	/**
+	 * Record the ORDER BY clause of each product variation WP_Query in $variation_orderby_clauses.
+	 */
+	private function capture_variation_orderby_clauses(): void {
+		$this->variation_orderby_clauses = array();
+		add_filter(
+			'posts_orderby',
+			function ( $clause, $query ) {
+				if ( 'product_variation' === $query->get( 'post_type' ) ) {
+					$this->variation_orderby_clauses[] = $clause;
+				}
+				return $clause;
+			},
+			10,
+			2
+		);
+	}
+
+	/**
+	 * Create a variable product with one variation per given menu_order, in ascending ID order.
+	 *
+	 * @param int[] $menu_orders The menu_order of each variation.
+	 * @return WC_Product_Variable
+	 */
+	private function create_product_with_variations( array $menu_orders ): WC_Product_Variable {
+		$product = new WC_Product_Variable();
+		$product->save();
+		foreach ( $menu_orders as $menu_order ) {
+			$variation = new WC_Product_Variation();
+			$variation->set_parent_id( $product->get_id() );
+			$variation->set_menu_order( $menu_order );
+			$variation->save();
+		}
+		return new WC_Product_Variable( $product->get_id() );
+	}
+
+	/**
+	 * Create a variable product and return its variations collection route.
+	 *
+	 * @return string
+	 */
+	private function get_customs_variations_route(): string {
+		$parent = new WC_Product_Variable();
+		$parent->save();
+		return '/wc/v3/products/' . $parent->get_id() . '/variations';
+	}
+
+	/**
+	 * Create a variable product with one two-option variation attribute and no variations.
+	 *
+	 * @return WC_Product_Variable
+	 */
+	private function create_customs_product_with_variation_attribute(): WC_Product_Variable {
+		$attribute = new WC_Product_Attribute();
+		$attribute->set_name( 'Size' );
+		$attribute->set_options( array( 'Small', 'Large' ) );
+		$attribute->set_visible( true );
+		$attribute->set_variation( true );
+		$product = new WC_Product_Variable();
+		$product->set_attributes( array( $attribute ) );
+		$product->save();
+		return $product;
+	}
+
+	/**
+	 * @testdox A variation attribute can be set by term ID, so terms that share a name are not mixed up.
+	 */
+	public function test_create_variation_with_attribute_term_id(): void {
+		list( $attribute, $first_term_id, $second_term_id ) = $this->create_attribute_with_duplicate_term_names();
+
+		$product_attribute = new WC_Product_Attribute();
+		$product_attribute->set_id( $attribute['attribute_id'] );
+		$product_attribute->set_name( $attribute['attribute_taxonomy'] );
+		$product_attribute->set_options( array( $first_term_id, $second_term_id ) );
+		$product_attribute->set_variation( true );
+
+		$product = new WC_Product_Variable();
+		$product->set_attributes( array( $product_attribute ) );
+		$product->save();
+
+		$request = new WP_REST_Request( 'POST', '/wc/v3/products/' . $product->get_id() . '/variations' );
+		$request->set_body_params(
+			array(
+				'attributes' => array(
+					array(
+						'id'      => $attribute['attribute_id'],
+						'option'  => 'Green',
+						'term_id' => $second_term_id,
+					),
+				),
+			)
+		);
+		$response = $this->server->dispatch( $request );
+
+		$this->assertSame( 201, $response->get_status() );
+		$variation = wc_get_product( $response->get_data()['id'] );
+		$this->assertSame( 'trousers-green', $variation->get_attributes()[ $attribute['attribute_taxonomy'] ] );
+	}
+
+	/**
+	 * @testdox An unknown variation attribute term ID is rejected instead of saving "Any".
+	 */
+	public function test_create_variation_with_unknown_attribute_term_id_fails(): void {
+		list( $attribute, $first_term_id ) = $this->create_attribute_with_duplicate_term_names();
+
+		$product_attribute = new WC_Product_Attribute();
+		$product_attribute->set_id( $attribute['attribute_id'] );
+		$product_attribute->set_name( $attribute['attribute_taxonomy'] );
+		$product_attribute->set_options( array( $first_term_id ) );
+		$product_attribute->set_variation( true );
+
+		$product = new WC_Product_Variable();
+		$product->set_attributes( array( $product_attribute ) );
+		$product->save();
+
+		$request = new WP_REST_Request( 'POST', '/wc/v3/products/' . $product->get_id() . '/variations' );
+		$request->set_body_params(
+			array(
+				'attributes' => array(
+					array(
+						'id'      => $attribute['attribute_id'],
+						'term_id' => PHP_INT_MAX,
+					),
+				),
+			)
+		);
+		$response = $this->server->dispatch( $request );
+
+		$this->assertSame( 400, $response->get_status() );
+		$this->assertSame( 'woocommerce_rest_invalid_attribute_term_id', $response->get_data()['code'] );
+	}
+
+	/**
+	 * @testdox An invalid variation attribute term ID is rejected and keeps the saved selection.
+	 * @testWith [0]
+	 *           [-1]
+	 *           [1, 0.5]
+	 *
+	 * @param int   $sign   Multiplier applied to a real term ID: 0 posts 0, -1 posts the negated ID.
+	 * @param float $offset Fraction added to the term ID.
+	 */
+	public function test_batch_update_variation_rejects_non_positive_attribute_term_id( int $sign, float $offset = 0 ): void {
+		list( $attribute, $first_term_id, $second_term_id ) = $this->create_attribute_with_duplicate_term_names();
+		$taxonomy = $attribute['attribute_taxonomy'];
+
+		$product_attribute = new WC_Product_Attribute();
+		$product_attribute->set_id( $attribute['attribute_id'] );
+		$product_attribute->set_name( $taxonomy );
+		$product_attribute->set_options( array( $first_term_id, $second_term_id ) );
+		$product_attribute->set_variation( true );
+
+		$product = new WC_Product_Variable();
+		$product->set_attributes( array( $product_attribute ) );
+		$product->save();
+
+		$selected_slug = get_term( $second_term_id )->slug;
+		$variation     = new WC_Product_Variation();
+		$variation->set_parent_id( $product->get_id() );
+		$variation->set_attributes( array( $taxonomy => $selected_slug ) );
+		$variation->save();
+		$attachment_id = $this->factory->post->create(
+			array(
+				'post_type'      => 'attachment',
+				'post_mime_type' => 'image/jpeg',
+			)
+		);
+		update_post_meta( $attachment_id, '_wp_attachment_image_alt', 'Original image text' );
+
+		$request = new WP_REST_Request( 'POST', '/wc/v3/products/' . $product->get_id() . '/variations/batch' );
+		$request->set_body_params(
+			array(
+				'update' => array(
+					array(
+						'id'         => $variation->get_id(),
+						'image'      => array(
+							'id'  => $attachment_id,
+							'alt' => 'Changed by rejected request',
+						),
+						'attributes' => array(
+							array(
+								'id'      => $attribute['attribute_id'],
+								'term_id' => $sign * $first_term_id + $offset,
+							),
+						),
+					),
+				),
+			)
+		);
+		$data = $this->server->dispatch( $request )->get_data();
+
+		$this->assertSame( 'woocommerce_rest_invalid_attribute_term_id', $data['update'][0]['error']['code'] ?? null, 'The term ID should be rejected.' );
+		$this->assertSame( $selected_slug, wc_get_product( $variation->get_id() )->get_attributes()[ $taxonomy ], 'The saved selection should not change.' );
+		$this->assertSame( 'Original image text', get_post_meta( $attachment_id, '_wp_attachment_image_alt', true ), 'Rejected requests must not update attachment metadata.' );
+	}
+
+	/**
+	 * @testdox A variation batch update skips malformed attribute entries while applying valid term selections.
+	 * @testWith [null]
+	 *           [false]
+	 *           [42]
+	 *           ["invalid"]
+	 *
+	 * @param mixed $invalid_attribute Non-array attribute entry.
+	 */
+	public function test_batch_update_variation_skips_non_array_attributes( $invalid_attribute ): void {
+		list( $attribute, $first_term_id, $second_term_id ) = $this->create_attribute_with_duplicate_term_names();
+		$taxonomy          = $attribute['attribute_taxonomy'];
+		$product_attribute = new WC_Product_Attribute();
+		$product_attribute->set_id( $attribute['attribute_id'] );
+		$product_attribute->set_name( $taxonomy );
+		$product_attribute->set_options( array( $first_term_id, $second_term_id ) );
+		$product_attribute->set_variation( true );
+		$product = new WC_Product_Variable();
+		$product->set_attributes( array( $product_attribute ) );
+		$product->save();
+
+		$variation = new WC_Product_Variation();
+		$variation->set_parent_id( $product->get_id() );
+		$variation->set_attributes( array( $taxonomy => get_term( $first_term_id )->slug ) );
+		$variation->save();
+
+		$request = new WP_REST_Request( 'POST', '/wc/v3/products/' . $product->get_id() . '/variations/batch' );
+		$request->set_body_params(
+			array(
+				'update' => array(
+					array(
+						'id'         => $variation->get_id(),
+						'attributes' => array(
+							$invalid_attribute,
+							array(
+								'id'      => $attribute['attribute_id'],
+								'term_id' => $second_term_id,
+							),
+							$invalid_attribute,
+						),
+					),
+				),
+			)
+		);
+		$response = $this->server->dispatch( $request );
+		$data     = $response->get_data();
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( $variation->get_id(), $data['update'][0]['id'] );
+		$this->assertArrayNotHasKey( 'error', $data['update'][0] );
+		$this->assertSame( get_term( $second_term_id )->slug, wc_get_product( $variation->get_id() )->get_attributes()[ $taxonomy ] );
+	}
+
+	/**
+	 * @testdox An array option rejects only its variation batch item without changing saved data or images.
+	 * @testWith [false, false]
+	 *           [true, false]
+	 *           [false, true]
+	 *
+	 * @param bool $use_term_id Whether to include a valid term ID alongside the invalid option.
+	 * @param bool $custom_attribute Whether to use a custom attribute instead of a global attribute.
+	 */
+	public function test_batch_update_variation_rejects_array_option( bool $use_term_id, bool $custom_attribute ): void {
+		if ( $custom_attribute ) {
+			$product          = $this->create_customs_product_with_variation_attribute();
+			$taxonomy         = 'size';
+			$selected_option  = 'Small';
+			$posted_attribute = array( 'name' => 'Size' );
+		} else {
+			list( $attribute, $first_term_id, $second_term_id ) = $this->create_attribute_with_duplicate_term_names();
+			$taxonomy          = $attribute['attribute_taxonomy'];
+			$selected_option   = get_term( $first_term_id )->slug;
+			$product_attribute = new WC_Product_Attribute();
+			$product_attribute->set_id( $attribute['attribute_id'] );
+			$product_attribute->set_name( $taxonomy );
+			$product_attribute->set_options( array( $first_term_id, $second_term_id ) );
+			$product_attribute->set_variation( true );
+			$product = new WC_Product_Variable();
+			$product->set_attributes( array( $product_attribute ) );
+			$product->save();
+			$posted_attribute = array( 'id' => $attribute['attribute_id'] );
+			if ( $use_term_id ) {
+				$posted_attribute['term_id'] = $second_term_id;
+			}
+		}
+		$posted_attribute['option'] = array( 'Invalid option' );
+		$variations                 = array();
+		for ( $index = 0; $index < 3; ++$index ) {
+			$variation = new WC_Product_Variation();
+			$variation->set_parent_id( $product->get_id() );
+			$variation->set_attributes( array( $taxonomy => $selected_option ) );
+			$variation->set_description( 'Original description' );
+			$variation->save();
+			$variations[] = $variation;
+		}
+		$attachment_id = $this->factory->post->create(
+			array(
+				'post_type'      => 'attachment',
+				'post_mime_type' => 'image/jpeg',
+				'meta_input'     => array( '_wp_attached_file' => 'variation.jpg' ),
+			)
+		);
+		update_post_meta( $attachment_id, '_wp_attachment_image_alt', 'Original image text' );
+
+		$request = new WP_REST_Request( 'POST', '/wc/v3/products/' . $product->get_id() . '/variations/batch' );
+		$request->set_body_params(
+			array(
+				'update' => array(
+					array(
+						'id'          => $variations[0]->get_id(),
+						'description' => 'Updated before invalid item',
+					),
+					array(
+						'id'          => $variations[1]->get_id(),
+						'description' => 'Must not be saved',
+						'attributes'  => array( $posted_attribute ),
+						'image'       => array(
+							'id'  => $attachment_id,
+							'alt' => 'Changed by rejected request',
+						),
+					),
+					array(
+						'id'          => $variations[2]->get_id(),
+						'description' => 'Updated after invalid item',
+					),
+				),
+			)
+		);
+		$response = $this->server->dispatch( $request );
+		$data     = $response->get_data();
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertCount( 3, $data['update'] );
+		$this->assertSame( $variations[0]->get_id(), $data['update'][0]['id'] );
+		$this->assertSame( 'woocommerce_rest_invalid_attribute_option', $data['update'][1]['error']['code'] );
+		$this->assertSame( 400, $data['update'][1]['error']['data']['status'] );
+		$this->assertSame( $variations[2]->get_id(), $data['update'][2]['id'] );
+		$this->assertSame( 'Updated before invalid item', wc_get_product( $variations[0]->get_id() )->get_description() );
+		$this->assertSame( 'Original description', wc_get_product( $variations[1]->get_id() )->get_description() );
+		$this->assertSame( $selected_option, wc_get_product( $variations[1]->get_id() )->get_attributes()[ $taxonomy ] );
+		$this->assertSame( 'Original image text', get_post_meta( $attachment_id, '_wp_attachment_image_alt', true ) );
+		$this->assertSame( 'Updated after invalid item', wc_get_product( $variations[2]->get_id() )->get_description() );
+	}
+
+	/**
+	 * Creates a global attribute with two terms that share the name "Green" but have different slugs.
+	 *
+	 * @return array{0: array, 1: int, 2: int} Attribute data, first term ID, second term ID.
+	 */
+	private function create_attribute_with_duplicate_term_names(): array {
+		$attribute = WC_Helper_Product::create_attribute( 'color', array() );
+		$first     = wp_insert_term( 'Green', $attribute['attribute_taxonomy'], array( 'slug' => 'shirts-green' ) );
+		$second    = wp_insert_term( 'Green', $attribute['attribute_taxonomy'], array( 'slug' => 'trousers-green' ) );
+
+		return array( $attribute, $first['term_id'], $second['term_id'] );
 	}
 }

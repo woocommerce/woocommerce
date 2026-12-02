@@ -15,6 +15,7 @@ import { useDispatch, useSelect } from '@wordpress/data';
 import { useEffect, useState, useRef } from '@wordpress/element';
 import { AddressFormType, getSettingWithCoercion } from '@woocommerce/settings';
 import { useCheckoutAddress } from '@woocommerce/base-context';
+import { usePresence } from '@woocommerce/base-hooks';
 
 /**
  * Internal dependencies
@@ -231,10 +232,16 @@ export const AddressAutocomplete = ( {
 				inputElement.setAttribute( 'autocomplete', 'none' );
 			} else {
 				inputElement.removeAttribute( 'data-1p-ignore' );
-				inputElement.setAttribute(
-					'autocomplete',
-					props.autoComplete || ''
-				);
+				// An empty value is not valid autofill grammar; browsers
+				// guess as if the attribute were absent.
+				if ( props.autoComplete ) {
+					inputElement.setAttribute(
+						'autocomplete',
+						props.autoComplete
+					);
+				} else {
+					inputElement.removeAttribute( 'autocomplete' );
+				}
 			}
 
 			const parentElement = inputElement.parentElement;
@@ -315,6 +322,10 @@ export const AddressAutocomplete = ( {
 		};
 	}, [] );
 
+	// Keyboard changes apply immediately, so a list that a key closes does not animate out. Typing sets this back,
+	// because a list that typing opens can close with a click or a blur.
+	const [ isClosedByKey, setIsClosedByKey ] = useState( false );
+
 	const addressChangeHandler = ( value: string ) => {
 		props.onChange( value );
 
@@ -338,6 +349,7 @@ export const AddressAutocomplete = ( {
 		// inputType or :-webkit-autofill.
 		if ( userIsTypingRef.current ) {
 			setSearchValue( value );
+			setIsClosedByKey( false );
 		}
 	};
 
@@ -373,6 +385,7 @@ export const AddressAutocomplete = ( {
 						addressType
 					];
 				if ( provider ) {
+					setIsClosedByKey( true );
 					setIsSettingAddress( true );
 					// Immediately suppress search to prevent any change events from triggering search
 					suppressSearchTimeoutRef.current = setTimeout( () => {
@@ -402,8 +415,12 @@ export const AddressAutocomplete = ( {
 				}
 			}
 		} else if ( event.key === 'Escape' ) {
+			setIsClosedByKey( true );
 			setSuggestions( [] );
 			setSelectedSuggestion( -1 );
+		} else if ( event.key === 'Tab' ) {
+			// Tab moves focus away, and the blur closes the list.
+			setIsClosedByKey( true );
 		}
 	};
 
@@ -441,6 +458,15 @@ export const AddressAutocomplete = ( {
 	const handleBlur = () => {
 		// Use a small delay to allow clicks on suggestions to register
 		setTimeout( () => {
+			// The field blurs and focuses again when the observer above re-adds it, which happens when the first
+			// results arrive. Keep the list open if the field has focus again.
+			const inputElement = inputRef.current?.inputRef?.current;
+			if (
+				inputElement &&
+				inputElement.ownerDocument.activeElement === inputElement
+			) {
+				return;
+			}
 			setSuggestions( [] );
 			setSelectedSuggestion( -1 );
 		}, 200 );
@@ -451,6 +477,12 @@ export const AddressAutocomplete = ( {
 		selectedSuggestion >= 0
 			? `suggestion-item-${ addressType }-${ selectedSuggestion }`
 			: undefined;
+
+	// The list stays mounted while it slides back to the field.
+	const presence = usePresence(
+		searchValue.length >= 3 && suggestions.length > 0 ? suggestions : null,
+		{ animate: ! isClosedByKey }
+	);
 
 	return (
 		<div className="wc-block-components-address-autocomplete-container">
@@ -478,13 +510,15 @@ export const AddressAutocomplete = ( {
 					) : null
 				}
 			/>
-			{ searchValue.length >= 3 && suggestions.length > 0 ? (
+			{ presence.value ? (
 				<Suggestions
 					selectedSuggestion={ selectedSuggestion }
-					suggestions={ suggestions }
+					suggestions={ presence.value }
 					branding={ activeProviderBranding }
 					addressType={ addressType }
 					onSuggestionClick={ handleSuggestionClick }
+					isExiting={ presence.isExiting }
+					containerRef={ presence.ref }
 				/>
 			) : null }
 		</div>
