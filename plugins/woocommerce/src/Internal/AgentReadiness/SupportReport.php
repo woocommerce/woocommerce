@@ -91,11 +91,11 @@ class SupportReport {
 	}
 
 	/**
-	 * File name for the download, like the System Status Report's: AISalesReadiness_<site host>_<date and time>.txt.
+	 * File name for the download, like the System Status Report's: AIShoppingHealth_<site host>_<date and time>.txt.
 	 */
 	public function filename(): string {
 		$host = (string) wp_parse_url( home_url(), PHP_URL_HOST );
-		return sanitize_file_name( 'AISalesReadiness_' . ( '' !== $host ? $host : 'site' ) . '_' . gmdate( 'Y-m-d\TH-i-s' ) . '.txt' );
+		return sanitize_file_name( 'AIShoppingHealth_' . ( '' !== $host ? $host : 'site' ) . '_' . gmdate( 'Y-m-d\TH-i-s' ) . '.txt' );
 	}
 
 	/**
@@ -110,7 +110,7 @@ class SupportReport {
 		$lines   = array_merge(
 			$this->header( $report, $pending ),
 			array( '' ),
-			$this->shopping( $report ),
+			$this->shopping( $report, $live ),
 			array( '' ),
 			$this->store_checks( $report, $live )
 		);
@@ -137,7 +137,7 @@ class SupportReport {
 			$state = null === $report ? 'Not checked yet' : 'Finished';
 		}
 		$lines = array(
-			'### AI sales readiness ###',
+			'### AI shopping health ###',
 			'',
 			'Site: ' . home_url(),
 			'WooCommerce version: ' . (string) Constants::get_constant( 'WC_VERSION' ),
@@ -146,18 +146,25 @@ class SupportReport {
 			'Check status: ' . $state,
 		);
 		if ( null !== $report && ! empty( $report['truncated'] ) ) {
-			$lines[] = sprintf( 'Checked the %s products you changed most recently.', ProductScan::PRODUCT_LIMIT );
+			$count   = (int) ( $report['bestsellers_count'] ?? 0 );
+			$lines[] = $count >= ProductScan::PRODUCT_LIMIT
+				? sprintf( 'Checked %s bestsellers.', ProductScan::PRODUCT_LIMIT )
+				: ( ! empty( $report['bestsellers_first'] )
+					? sprintf( 'Checked %s products: bestsellers first, then the most recently changed.', ProductScan::PRODUCT_LIMIT )
+					: sprintf( 'Checked the %s products you changed most recently.', ProductScan::PRODUCT_LIMIT ) );
 		}
+		$lines[] = 'Daily checks: ' . ( ScheduledScan::daily_enabled() ? 'On' : 'Off' );
 		return $lines;
 	}
 
 	/**
 	 * The UCP switch, store visibility and product visibility.
 	 *
-	 * @param array<string, mixed>|null $report Stored report.
+	 * @param array<string, mixed>|null                                                                                                     $report Stored report.
+	 * @param array<int, array{id:string,ok:bool,blocks:string,level:string,name:string,label:string,why:string,fix:string,fix_url:string}> $live   Store conditions read now.
 	 * @return string[]
 	 */
-	private function shopping( ?array $report ): array {
+	private function shopping( ?array $report, array $live ): array {
 		$statuses = array(
 			UcpSwitch::STATUS_ACTIVE          => 'On',
 			UcpSwitch::STATUS_NEEDS_ATTENTION => 'On, with required steps left',
@@ -170,10 +177,15 @@ class SupportReport {
 		} else {
 			$visibility = 'Live';
 		}
+		// As the page's Needs attention badge: a step shown as Required is left, whether or not it blocks the switch.
+		$status = $this->ucp_switch->status();
+		if ( UcpSwitch::STATUS_ACTIVE === $status && 'check' === $this->readiness_page->shopping_badge( $live )[0] ) {
+			$status = UcpSwitch::STATUS_NEEDS_ATTENTION;
+		}
 		$lines = array(
 			'### AI shopping ###',
 			'',
-			'AI shopping: ' . ( $statuses[ $this->ucp_switch->status() ] ?? '' ),
+			'AI shopping: ' . ( $statuses[ $status ] ?? '' ),
 			'Store visibility: ' . $visibility,
 		);
 		if ( null !== $report ) {
@@ -211,14 +223,16 @@ class SupportReport {
 			$lines[] = 'Not checked yet';
 			return $lines;
 		}
-		$shown = $this->readiness_page->shown_check_ids( $report, $live );
+		$shown    = $this->readiness_page->shown_check_ids( $report, $live );
+		$launched = (bool) ( array_column( $live, 'ok', 'id' )['launched'] ?? true );
+		$was_live = ReadinessCheckPage::checked_while_live( $report );
 		if ( ReadinessCheckPage::none_ran( array_values( array_filter( $scanned, static fn( array $check ): bool => in_array( $check['id'], $shown, true ) ) ) ) ) {
-			$copy    = ReadinessCheckPage::cant_check_copy( (bool) ( array_column( $live, 'ok', 'id' )['launched'] ?? true ) );
+			$copy    = ReadinessCheckPage::cant_check_copy( $launched, $was_live );
 			$lines[] = $copy[0] . '. ' . $copy[1];
 			$lines[] = '';
 		}
 		foreach ( $scanned as $check ) {
-			$line = self::check_line( $check, ReadinessCheckPage::failing_text( $check ) );
+			$line = self::check_line( $check, ReadinessCheckPage::failing_text( $check ), $launched, $was_live );
 			if ( ! in_array( $check['id'], $shown, true ) ) {
 				$line .= ' (not shown on the page)';
 			}
@@ -230,12 +244,19 @@ class SupportReport {
 	/**
 	 * One check: status, name and id, then what was found when it fails, where it was seen and what the store answered.
 	 *
-	 * @param array<string, mixed> $check Store check.
-	 * @param string               $found What was found, shown when it fails.
+	 * A scanned check with no result says Not checked yet, and why, when the page shows it that way.
+	 *
+	 * @param array<string, mixed> $check    Store check.
+	 * @param string               $found    What was found, shown when it fails.
+	 * @param bool                 $launched Whether the store is launched now; a scanned check's status depends on it.
+	 * @param bool|null            $was_live Whether the store was live when it was checked; null for setup steps.
 	 */
-	private static function check_line( array $check, string $found ): string {
+	private static function check_line( array $check, string $found, bool $launched = true, ?bool $was_live = true ): string {
+		$unchecked = null === $check['ok'] && empty( $check['pending'] ) ? ReadinessCheckPage::unchecked_copy( $check, $launched, $was_live ) : array( false, '' );
 		if ( ! empty( $check['pending'] ) ) {
 			$status = 'Not available yet';
+		} elseif ( $unchecked[0] ) {
+			$status = 'Not checked yet. ' . $unchecked[1];
 		} elseif ( null === $check['ok'] ) {
 			$status = 'Couldn’t check';
 		} else {
@@ -290,6 +311,11 @@ class SupportReport {
 			);
 		}
 		$lines[] = '';
+		// With nothing checked, a count of 0 is not a pass; the page says there are no products too.
+		if ( isset( $report['products'] ) && 0 === (int) $report['products'] ) {
+			$lines[] = 'No products to check.';
+			return $lines;
+		}
 		foreach ( is_array( $report['checks'] ?? null ) ? $report['checks'] : array() as $check ) {
 			if ( ! is_array( $check ) || ! isset( $check['id'] ) ) {
 				continue;
@@ -304,7 +330,7 @@ class SupportReport {
 				$line .= ' ' . sprintf( 1 === $count ? '%s product' : '%s products', $count );
 				if ( array() !== $ids ) {
 					_prime_post_caches( $ids, false, false );
-					$named = array_map( static fn( int $id ): string => sprintf( '%d (%s)', $id, wp_strip_all_tags( get_the_title( $id ) ) ), $ids );
+					$named = array_map( static fn( int $id ): string => sprintf( '%d (%s)', $id, ReadinessCheckPage::product_name( $id ) ), $ids );
 					$line .= '. Products: ' . implode( ', ', $named );
 				}
 			}

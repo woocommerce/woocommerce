@@ -70,9 +70,14 @@ const readDbUpdatesFromString = ( fileContent ) => {
 
     const dbUpdates = new Map();
     for ( const m of versionMatch ) {
+        // Strip comments first so a comma inside one (or the comment text itself) isn't mistaken for a callback.
+        const callbacksWithoutComments = m.groups.callbacks
+          .replace( /\/\/.*$/gm, '' )
+          .replace( /\/\*[\s\S]*?\*\//g, '' );
+
         dbUpdates.set(
           m.groups.version,
-          m.groups.callbacks
+          callbacksWithoutComments
             .split( ',' )
             .map( c => c.replace( /['"]/g, '' ) )
             .map( c => c.trim() )
