@@ -1927,9 +1927,9 @@ class WC_Order extends WC_Abstract_Order {
 	 * @return bool
 	 */
 	public function needs_processing() {
+		// Unsaved orders share ID 0, so they must not read or write the cache.
 		$order_id         = $this->get_id();
 		$cache_key        = 'order-needs-processing-' . $order_id;
-		// Unsaved orders share ID 0, so they must not read or write the cache.
 		$needs_processing = $order_id ? wp_cache_get( $cache_key, 'orders' ) : false;
 		if ( false === $needs_processing ) {
 			$needs_processing = 0;
