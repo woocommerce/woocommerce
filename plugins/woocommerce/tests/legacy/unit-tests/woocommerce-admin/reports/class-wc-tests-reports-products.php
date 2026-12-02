@@ -676,6 +676,140 @@ class WC_Admin_Tests_Reports_Products extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * Creates a completed order with a 10% tax on its lines and its shipping.
+	 *
+	 * @param array $lines    Unit price and quantity of each line.
+	 * @param float $shipping Shipping cost before tax.
+	 * @return array The order, its product line items, its shipping item and the tax rate ID.
+	 */
+	private function create_order_with_tax_and_shipping( array $lines, float $shipping ): array {
+		update_option( 'woocommerce_prices_include_tax', 'no' );
+		update_option( 'woocommerce_calc_taxes', 'yes' );
+		$rate_id = WC_Tax::_insert_tax_rate(
+			array(
+				'tax_rate_country'  => '',
+				'tax_rate'          => '10',
+				'tax_rate_name'     => 'tax',
+				'tax_rate_order'    => '0',
+				'tax_rate_shipping' => '1',
+			)
+		);
+
+		$order = new WC_Order();
+		foreach ( $lines as $line ) {
+			$product = new WC_Product_Simple();
+			$product->set_name( 'Test Product' );
+			$product->set_regular_price( $line[0] );
+			$product->save();
+			$order->add_product( $product, $line[1] );
+		}
+		$shipping_item = new WC_Order_Item_Shipping();
+		$shipping_item->set_method_id( 'flat_rate' );
+		$shipping_item->set_total( $shipping );
+		$order->add_item( $shipping_item );
+		$order->set_status( OrderStatus::COMPLETED );
+		$order->calculate_totals( true );
+		$order->save();
+
+		return array( $order, array_values( $order->get_items() ), $shipping_item, $rate_id );
+	}
+
+	/**
+	 * Sets an order to Refunded and returns the sums of its product lookup rows, refunds included.
+	 *
+	 * @param WC_Order $order The order.
+	 * @return array Sums of tax, shipping and shipping tax, keyed by product ID.
+	 */
+	private function refund_order_and_sum_product_rows( WC_Order $order ): array {
+		global $wpdb;
+
+		WC_Helper_Queue::run_all_pending( 'wc-admin-data' );
+		$order = wc_get_order( $order->get_id() );
+		$order->set_status( OrderStatus::REFUNDED );
+		$order->save();
+		WC_Helper_Queue::run_all_pending( 'wc-admin-data' );
+
+		$rows = $wpdb->get_results(
+			$wpdb->prepare(
+				'SELECT lookup.product_id, SUM( lookup.tax_amount ) AS tax, SUM( lookup.shipping_amount ) AS shipping, SUM( lookup.shipping_tax_amount ) AS shipping_tax
+				FROM %i AS lookup
+				INNER JOIN %i AS stats ON stats.order_id = lookup.order_id
+				WHERE stats.order_id = %d OR stats.parent_id = %d
+				GROUP BY lookup.product_id',
+				$wpdb->prefix . 'wc_order_product_lookup',
+				$wpdb->prefix . 'wc_order_stats',
+				$order->get_id(),
+				$order->get_id()
+			),
+			OBJECT_K
+		);
+
+		return array_map( 'get_object_vars', $rows );
+	}
+
+	/**
+	 * @testdox A full refund after a partial refund of one unit takes only the tax and shipping the line has left.
+	 */
+	public function test_full_refund_after_partial_refund_takes_remaining_tax_and_shipping() {
+		WC_Helper_Reports::reset_stats_dbs();
+		list( $order, $items, , $rate_id ) = $this->create_order_with_tax_and_shipping( array( array( 25, 4 ) ), 10 );
+
+		wc_create_refund(
+			array(
+				'amount'     => 27.5,
+				'order_id'   => $order->get_id(),
+				'line_items' => array(
+					$items[0]->get_id() => array(
+						'qty'          => 1,
+						'refund_total' => 25,
+						'refund_tax'   => array( $rate_id => 2.5 ),
+					),
+				),
+			)
+		);
+
+		$sums = $this->refund_order_and_sum_product_rows( $order );
+
+		$product_sums = $sums[ $items[0]->get_product_id() ];
+		$this->assertEqualsWithDelta( 0, $product_sums['tax'], 0.000001, 'The line tax should net to zero.' );
+		$this->assertEqualsWithDelta( 0, $product_sums['shipping'], 0.000001, 'The line shipping should net to zero.' );
+		$this->assertEqualsWithDelta( 0, $product_sums['shipping_tax'], 0.000001, 'The line shipping tax should net to zero.' );
+	}
+
+	/**
+	 * @testdox A full refund after a partial refund with shipping takes only the shipping and shipping tax the order has left.
+	 */
+	public function test_full_refund_after_partial_refund_with_shipping_takes_remaining_shipping() {
+		WC_Helper_Reports::reset_stats_dbs();
+		list( $order, $items, $shipping_item, $rate_id ) = $this->create_order_with_tax_and_shipping( array( array( 25, 4 ), array( 10, 2 ) ), 12 );
+
+		wc_create_refund(
+			array(
+				'amount'     => 34.1,
+				'order_id'   => $order->get_id(),
+				'line_items' => array(
+					$items[0]->get_id()      => array(
+						'qty'          => 1,
+						'refund_total' => 25,
+						'refund_tax'   => array( $rate_id => 2.5 ),
+					),
+					$shipping_item->get_id() => array(
+						'qty'          => 0,
+						'refund_total' => 6,
+						'refund_tax'   => array( $rate_id => 0.6 ),
+					),
+				),
+			)
+		);
+
+		$sums = $this->refund_order_and_sum_product_rows( $order );
+
+		$this->assertEqualsWithDelta( 0, array_sum( array_column( $sums, 'tax' ) ), 0.000001, 'The order tax should net to zero.' );
+		$this->assertEqualsWithDelta( 0, array_sum( array_column( $sums, 'shipping' ) ), 0.000001, 'The order shipping should net to zero.' );
+		$this->assertEqualsWithDelta( 0, array_sum( array_column( $sums, 'shipping_tax' ) ), 0.000001, 'The order shipping tax should net to zero.' );
+	}
+
+	/**
 	 * @testdox Should not throw DivisionByZeroError when syncing a monetary-only refund (qty 0) with float quantities.
 	 *
 	 * Reproduces WOOPLUG-6639. When a store uses decimal/float stock amounts (e.g. WCPOS),
@@ -1405,7 +1539,6 @@ class WC_Admin_Tests_Reports_Products extends WC_Unit_Test_Case {
 	 * The refund type will be full but there will not be refund order line items.
 	 */
 	public function test_sync_order_products_refund_one_product_then_full_refund() {
-		$this->markTestSkipped( 'Mark flaky test for revisit as first assertion occasionally fails with null value.' );
 		global $wpdb;
 
 		WC_Helper_Reports::reset_stats_dbs();
@@ -1523,9 +1656,13 @@ class WC_Admin_Tests_Reports_Products extends WC_Unit_Test_Case {
 		$order_items   = $order->get_items();
 		$order_item_id = end( $order_items )->get_id();
 
-		// Get the last refund order id.
-		$refunds         = $order->get_refunds();
-		$refund_order_id = end( $refunds )->get_id();
+		// get_refunds() sorts newest first, so pick the full refund by its type rather than its position.
+		$refund_order_id = 0;
+		foreach ( wc_get_order( $order->get_id() )->get_refunds() as $refund ) {
+			if ( 'full' === $refund->get_meta( '_refund_type' ) && ! $refund->get_items() ) {
+				$refund_order_id = $refund->get_id();
+			}
+		}
 
 		$result = $wpdb->get_results(
 			$wpdb->prepare(

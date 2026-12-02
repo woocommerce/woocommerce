@@ -588,6 +588,10 @@ class DataStore extends ReportsDataStore implements DataStoreInterface {
 		$parent_order       = null;
 		$prior_refunded_qty = array();
 		$prior_refunded_net = array();
+		$prior_refunded_tax = array();
+
+		// WC_Order::get_total_shipping_tax_refunded() returns 0 through the data store proxy, so sum it here.
+		$shipping_tax_refunded = 0.0;
 
 		// When changing the order status to "Refunded", the refund order's type will be full refund, and the order items will be empty.
 		// We need to get the parent order items, and exclude the items that are already being partially refunded.
@@ -607,6 +611,8 @@ class DataStore extends ReportsDataStore implements DataStoreInterface {
 			// which store the quantity as a whole number.
 			if ( $parent_order instanceof \WC_Order ) {
 				foreach ( $parent_order->get_refunds() as $prior_refund ) {
+					$shipping_tax_refunded += abs( (float) $prior_refund->get_shipping_tax() );
+
 					foreach ( $prior_refund->get_items() as $refunded_item ) {
 						if ( ! $refunded_item instanceof \WC_Order_Item_Product ) {
 							continue;
@@ -614,6 +620,10 @@ class DataStore extends ReportsDataStore implements DataStoreInterface {
 						$refunded_item_id                        = absint( $refunded_item->get_meta( '_refunded_item_id' ) );
 						$prior_refunded_qty[ $refunded_item_id ] = ( $prior_refunded_qty[ $refunded_item_id ] ?? 0 ) + (int) $refunded_item->get_quantity( 'edit' );
 						$prior_refunded_net[ $refunded_item_id ] = ( $prior_refunded_net[ $refunded_item_id ] ?? 0 ) + round( (float) $refunded_item->get_total( 'edit' ), $decimals );
+
+						$refunded_taxes                          = $refunded_item->get_taxes();
+						$refunded_tax                            = array_sum( array_map( 'floatval', $refunded_taxes['total'] ?? array() ) );
+						$prior_refunded_tax[ $refunded_item_id ] = ( $prior_refunded_tax[ $refunded_item_id ] ?? 0 ) + ( $round_tax ? round( $refunded_tax, $decimals ) : $refunded_tax );
 					}
 				}
 			}
@@ -643,34 +653,36 @@ class DataStore extends ReportsDataStore implements DataStoreInterface {
 					continue;
 				}
 
+				$line_qty    = (float) $product_qty;
 				$product_qty = -abs( (int) $product_qty + ( $prior_refunded_qty[ $order_item_id ] ?? 0 ) );
 
-				// Set coupon amount to 0 for full refunds without line items.
-				$coupon_amount = 0;
+				// Coupons stay on the order row. Tax and shipping stay at 0 unless the line has some left below.
+				$coupon_amount       = 0;
+				$tax_amount          = 0;
+				$shipping_amount     = 0;
+				$shipping_tax_amount = 0;
 
 				if ( $parent_order ) {
+					// Shipping still on the order is spread over the units still on it. The helpers below
+					// multiply by the whole line, so scale to the units this line has left.
 					$remaining_refund_items = $parent_order->get_remaining_refund_items();
+					$remaining_line_share   = $line_qty ? abs( $product_qty ) / $line_qty : 0;
 
-					// Calculate the shipping amount to refund from the parent order.
-					$total_shipping_refunded  = $parent_order->get_total_shipping_refunded();
-					$shipping_total           = (float) $parent_order->get_shipping_total();
-					$total_shipping_to_refund = $shipping_total - $total_shipping_refunded;
-
+					$total_shipping_to_refund = (float) $parent_order->get_shipping_total() - $parent_order->get_total_shipping_refunded();
 					if ( $total_shipping_to_refund > 0 ) {
-						$shipping_amount = -abs( $parent_order->get_item_shipping_amount( $order_item, $remaining_refund_items, $total_shipping_to_refund ) );
+						$shipping_amount = -abs( $parent_order->get_item_shipping_amount( $order_item, $remaining_refund_items, $total_shipping_to_refund ) * $remaining_line_share );
 					}
 
-					// Calculate the shipping tax amount to refund from the parent order.
-					$shipping_tax                 = (float) $parent_order->get_shipping_tax();
-					$total_shipping_tax_refunded  = $parent_order->get_total_shipping_tax_refunded();
-					$total_shipping_tax_to_refund = $shipping_tax - $total_shipping_tax_refunded;
-
+					$total_shipping_tax_to_refund = (float) $parent_order->get_shipping_tax() - $shipping_tax_refunded;
 					if ( $total_shipping_tax_to_refund > 0 ) {
-						$shipping_tax_amount = -abs( $parent_order->get_item_shipping_tax_amount( $order_item, $remaining_refund_items, $total_shipping_tax_to_refund ) );
+						$shipping_tax_amount = -abs( $parent_order->get_item_shipping_tax_amount( $order_item, $remaining_refund_items, $total_shipping_tax_to_refund ) * $remaining_line_share );
 					}
 
-					// Calculate cart tax amount of the item from the parent order.
-					$tax_amount = -abs( $parent_order->get_item_cart_tax_amount( $order_item ) );
+					// Tax is per line, so take off what earlier refunds of this line took. max() keeps an
+					// over-refunded line from getting a positive amount here.
+					$line_tax   = $parent_order->get_item_cart_tax_amount( $order_item );
+					$line_tax   = $round_tax ? round( $line_tax, $decimals ) : $line_tax;
+					$tax_amount = -max( 0.0, $line_tax + ( $prior_refunded_tax[ $order_item_id ] ?? 0 ) );
 				}
 			}
 
