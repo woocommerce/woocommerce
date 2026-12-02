@@ -101,6 +101,7 @@ class OrderController {
 		}
 
 		add_filter( 'woocommerce_default_order_status', array( $this, 'default_order_status' ) );
+		add_filter( 'woocommerce_default_order_status_staged', array( $this, 'default_order_status' ) );
 
 		try {
 			$order = new \WC_Order();
@@ -109,6 +110,7 @@ class OrderController {
 			$this->update_order_from_cart( $order );
 		} finally {
 			remove_filter( 'woocommerce_default_order_status', array( $this, 'default_order_status' ) );
+			remove_filter( 'woocommerce_default_order_status_staged', array( $this, 'default_order_status' ) );
 		}
 
 		return $order;

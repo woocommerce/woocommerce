@@ -1371,6 +1371,7 @@ class WC_AJAX {
 						return $location_order->get_id() === $order->get_id() ? $editor_tax_location : $location;
 					};
 					add_filter( 'woocommerce_order_get_tax_location', $use_editor_tax_location, PHP_INT_MAX, 2 );
+					add_filter( 'woocommerce_order_get_tax_location_staged', $use_editor_tax_location, PHP_INT_MAX, 2 );
 				}
 
 				// When prices include tax, the discount is taken from the price with tax, so the new items need their tax first.
@@ -1382,6 +1383,7 @@ class WC_AJAX {
 
 				if ( $use_editor_tax_location ) {
 					remove_filter( 'woocommerce_order_get_tax_location', $use_editor_tax_location, PHP_INT_MAX );
+					remove_filter( 'woocommerce_order_get_tax_location_staged', $use_editor_tax_location, PHP_INT_MAX );
 				}
 			}
 
