@@ -5,6 +5,8 @@ namespace Automattic\WooCommerce\Tests\Internal\RegulatoryFields;
 
 use Automattic\WooCommerce\Internal\RegulatoryFields\OrderAdmin;
 use Automattic\WooCommerce\Internal\RegulatoryFields\RegulatoryFields;
+use Automattic\WooCommerce\RestApi\UnitTests\HPOSToggleTrait;
+use Automattic\WooCommerce\Utilities\OrderUtil;
 use WC_Admin_Meta_Boxes;
 use WC_Order;
 use WC_Unit_Test_Case;
@@ -13,6 +15,7 @@ use WC_Unit_Test_Case;
  * Tests for the OrderAdmin class.
  */
 class OrderAdminTest extends WC_Unit_Test_Case {
+	use HPOSToggleTrait;
 
 	private const META_KEY = '_wc_regulatory_br_tax_id';
 
@@ -24,10 +27,25 @@ class OrderAdminTest extends WC_Unit_Test_Case {
 	private $sut;
 
 	/**
+	 * Whether orders were in the HPOS tables before the test.
+	 *
+	 * @var bool
+	 */
+	private bool $original_hpos_status;
+
+	/**
+	 * Create the HPOS tables before the per-test transactions start.
+	 */
+	public static function wpSetUpBeforeClass(): void {
+		self::setup_cot_tables();
+	}
+
+	/**
 	 * Set up test fixtures.
 	 */
 	public function setUp(): void {
 		parent::setUp();
+		$this->original_hpos_status = OrderUtil::custom_orders_table_usage_is_enabled();
 		require_once WC_ABSPATH . 'includes/admin/wc-meta-box-functions.php';
 		$this->sut = new OrderAdmin();
 		$this->sut->init( new RegulatoryFields() );
@@ -40,6 +58,7 @@ class OrderAdminTest extends WC_Unit_Test_Case {
 		try {
 			WC_Admin_Meta_Boxes::$meta_box_errors = array();
 			unset( $_POST[ self::META_KEY ] );
+			$this->toggle_cot_feature_and_usage( $this->original_hpos_status );
 		} finally {
 			parent::tearDown();
 		}
@@ -81,6 +100,34 @@ class OrderAdminTest extends WC_Unit_Test_Case {
 		$order->set_billing_country( 'US' );
 
 		$this->assertSame( '', $this->render_section( $order ) );
+	}
+
+	/**
+	 * @testdox Should store the submitted value when the order screen fires its save action, with orders in the HPOS tables and in the posts table.
+	 *
+	 * @testWith [true]
+	 *           [false]
+	 *
+	 * @param bool $uses_hpos Whether orders are stored in the HPOS tables.
+	 */
+	public function test_save_action_stores_value_in_both_order_storages( bool $uses_hpos ): void {
+		$this->toggle_cot_feature_and_usage( $uses_hpos );
+		$order_id = $this->create_brazil_order();
+		remove_all_actions( 'woocommerce_process_shop_order_meta' );
+		$this->sut->register();
+		$_POST[ self::META_KEY ] = '529.982.247-25';
+
+		// The HPOS order screen passes the order as the second argument, the posts screen passes the post.
+		do_action( 'woocommerce_process_shop_order_meta', $order_id, $uses_hpos ? wc_get_order( $order_id ) : get_post( $order_id ) ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment -- Documented where the order screens fire it.
+
+		$order_value = wc_get_order( $order_id )->get_meta( self::META_KEY );
+		$post_value  = get_post_meta( $order_id, self::META_KEY, true );
+		// Storage cannot be switched back while an order exists in only one of the two.
+		wc_get_order( $order_id )->delete( true );
+
+		$this->assertSame( '52998224725', $order_value );
+		$this->assertSame( $uses_hpos ? '' : '52998224725', $post_value );
+		$this->assertSame( array(), WC_Admin_Meta_Boxes::$meta_box_errors );
 	}
 
 	/**
