@@ -264,15 +264,15 @@ class Controller extends GenericController implements ExportableInterface {
 		switch ( $orderby ) {
 			case 'stock_quantity':
 				$args['join']    = self::append_product_sorting_table_join( $args['join'] );
-				$args['orderby'] = " wc_product_meta_lookup.stock_quantity {$order}, wc_product_meta_lookup.product_id {$order} ";
+				$args['orderby'] = " wc_product_meta_lookup.stock_quantity {$order}, {$wpdb->posts}.ID {$order} ";
 				break;
 			case 'stock_status':
 				$args['join']    = self::append_product_sorting_table_join( $args['join'] );
-				$args['orderby'] = " wc_product_meta_lookup.stock_status {$order}, wc_product_meta_lookup.stock_quantity {$order}, wc_product_meta_lookup.product_id {$order} ";
+				$args['orderby'] = " wc_product_meta_lookup.stock_status {$order}, wc_product_meta_lookup.stock_quantity {$order}, {$wpdb->posts}.ID {$order} ";
 				break;
 			case 'sku':
 				$args['join']    = self::append_product_sorting_table_join( $args['join'] );
-				$args['orderby'] = " wc_product_meta_lookup.sku {$order}, wc_product_meta_lookup.product_id {$order} ";
+				$args['orderby'] = " wc_product_meta_lookup.sku {$order}, {$wpdb->posts}.ID {$order} ";
 				break;
 		}
 

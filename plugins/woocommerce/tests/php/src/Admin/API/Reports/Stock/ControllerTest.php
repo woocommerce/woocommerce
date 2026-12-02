@@ -77,6 +77,42 @@ class ControllerTest extends WC_REST_Unit_Test_Case {
 	}
 
 	/**
+	 * Products without a lookup row have NULL in every lookup column, so only the post ID can order them.
+	 *
+	 * @testdox Should order products without a lookup row by ID when sorting by $orderby.
+	 * @dataProvider provide_lookup_table_orderby
+	 *
+	 * @param string $orderby Sort column.
+	 */
+	public function test_products_without_lookup_row_are_ordered_by_id( string $orderby ): void {
+		global $wpdb;
+
+		$ids = array();
+		for ( $i = 0; $i < 3; $i++ ) {
+			$ids[] = $this->create_product( ProductStatus::PUBLISH )->get_id();
+		}
+
+		$wpdb->query( "DELETE FROM {$wpdb->wc_product_meta_lookup} WHERE product_id IN (" . implode( ',', $ids ) . ')' ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- IDs are integers from the test fixtures.
+
+		rsort( $ids );
+
+		$this->assertSame( $ids, $this->get_report( $ids, $orderby, 'desc' )['ids'] );
+	}
+
+	/**
+	 * Sort columns that read from the product lookup table.
+	 *
+	 * @return array
+	 */
+	public function provide_lookup_table_orderby(): array {
+		return array(
+			'stock_quantity' => array( 'stock_quantity' ),
+			'stock_status'   => array( 'stock_status' ),
+			'sku'            => array( 'sku' ),
+		);
+	}
+
+	/**
 	 * Create a product with the given status.
 	 *
 	 * @param string $status Product status.
@@ -102,13 +138,16 @@ class ControllerTest extends WC_REST_Unit_Test_Case {
 	/**
 	 * Request the stock report for the given products.
 	 *
-	 * @param int[] $ids Product IDs to report on.
+	 * @param int[]  $ids     Product IDs to report on.
+	 * @param string $orderby Sort column.
+	 * @param string $order   Sort direction.
 	 * @return array Reported product IDs, plus the total the CSV export batches on.
 	 */
-	private function get_report( array $ids ): array {
+	private function get_report( array $ids, string $orderby = 'id', string $order = 'asc' ): array {
 		$request = new WP_REST_Request( 'GET', self::ENDPOINT );
 		$request->set_param( 'include', implode( ',', $ids ) );
-		$request->set_param( 'orderby', 'id' );
+		$request->set_param( 'orderby', $orderby );
+		$request->set_param( 'order', $order );
 
 		$response = $this->server->dispatch( $request );
 		$this->assertSame( 200, $response->get_status() );
