@@ -255,7 +255,6 @@ class Events {
 	 *   - RemoteFreeExtensionsDataSourcePoller
 	 *
 	 *   Skipped when marketplace suggestions are turned off: the readers of these specs use local defaults then.
-	 *   The `'no' ===` check matches those readers, so an unset option still refreshes.
 	 */
 	protected function possibly_refresh_data_source_pollers() {
 		if ( 'no' === get_option( 'woocommerce_show_marketplace_suggestions', 'yes' ) ) {

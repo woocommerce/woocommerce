@@ -130,7 +130,7 @@ class WC_Admin_Marketplace_Promotions {
 
 	/**
 	 * Get active Marketplace promotions from the transient.
-	 * Returns none when marketplace suggestions are off or the `woocommerce_marketplace_suppress_promotions` filter suppresses them.
+	 * Returns none when promotions are suppressed (see `are_promotions_suppressed()`).
 	 *
 	 * @since 9.0
 	 */
@@ -151,9 +151,7 @@ class WC_Admin_Marketplace_Promotions {
 	}
 
 	/**
-	 * Whether promotions should be neither fetched nor shown.
-	 *
-	 * True when the suppression filter says so or when the merchant turned off marketplace suggestions.
+	 * Whether promotions should be neither fetched nor shown: the suppression filter says so, or marketplace suggestions are off.
 	 *
 	 * @return bool
 	 */
@@ -163,9 +161,7 @@ class WC_Admin_Marketplace_Promotions {
 		 *
 		 * @since 8.8
 		 */
-		$suppressed = apply_filters( 'woocommerce_marketplace_suppress_promotions', false );
-
-		return $suppressed || 'no' === get_option( 'woocommerce_show_marketplace_suggestions', 'yes' );
+		return apply_filters( 'woocommerce_marketplace_suppress_promotions', false ) || 'no' === get_option( 'woocommerce_show_marketplace_suggestions', 'yes' );
 	}
 
 	/**
@@ -545,7 +541,7 @@ class WC_Admin_Marketplace_Promotions {
 	 * add a filter to show a bubble on the Extensions item in the
 	 * WooCommerce menu.
 	 *
-	 * Skipped when marketplace suggestions are off or the `woocommerce_marketplace_suppress_promotions` filter suppresses promotions.
+	 * Skipped when promotions are suppressed (see `are_promotions_suppressed()`).
 	 *
 	 * @return void
 	 * @throws Exception  If we are unable to create a DateTime from the date_to_gmt.
