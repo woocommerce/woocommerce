@@ -15,7 +15,6 @@ use Automattic\WooCommerce\Admin\API\Reports\SqlQuery;
 use Automattic\WooCommerce\Admin\API\Reports\Cache as ReportsCache;
 use Automattic\WooCommerce\Admin\API\Reports\Customers\DataStore as CustomersDataStore;
 use Automattic\WooCommerce\Enums\OrderItemType;
-use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Internal\Admin\Schedulers\OrdersScheduler;
 use Automattic\WooCommerce\Utilities\OrderUtil;
 use Automattic\WooCommerce\Admin\API\Reports\StatsDataStoreTrait;
@@ -533,7 +532,7 @@ class DataStore extends ReportsDataStore implements DataStoreInterface {
 	/**
 	 * Update the database with stats data.
 	 *
-	 * @param Order|OrderRefund $order Order or refund to update row for.
+	 * @param WC_Order|WC_Order_Refund $order Order or refund to update row for.
 	 * @return int|bool Returns -1 if order won't be processed, or a boolean indicating processing success.
 	 */
 	public static function update( $order ) {
@@ -601,27 +600,19 @@ class DataStore extends ReportsDataStore implements DataStoreInterface {
 	 * Get the wc_order_stats row for an order or refund, as update() writes it.
 	 *
 	 * Includes the `woocommerce_analytics_update_order_stats_data` filter and the refund adjustments.
-	 * Like update(), it adds the order's customer to the customer lookup table if missing, but it
-	 * leaves the stats rows of the customer's other orders unchanged. Customer fields use the saved order.
+	 * Like update(), it adds the order's customer to the customer lookup table if missing, except for a guest
+	 * order without a billing email, whose `customer_id` stays empty until the order is imported. It leaves
+	 * the stats rows of the customer's other orders unchanged. Customer fields use the saved order. Dates are
+	 * in the site's timezone, as stored.
 	 *
 	 * @since 11.5.0
 	 *
 	 * @param WC_Order|WC_Order_Refund $order Order or refund to build the row for.
-	 * @return array|false Row data keyed by column name, or false when the Analytics import would not store a row for it.
+	 * @return array|false Row data keyed by column name, or false when the Analytics import would not store a row for it or the import exclusion check fails.
 	 */
 	public static function get_order_stats_row_data( $order ) {
-		$date_created = self::get_tracked_order_date_created( $order );
-		if ( ! $date_created || ! in_array( $order->get_type(), array( 'shop_order', 'shop_order_refund' ), true ) ) {
-			return false;
-		}
-
-		// update() writes no row for records the import conditions exclude, nor when that check fails.
-		if ( false !== OrdersScheduler::is_excluded_from_import( (int) $order->get_id() ) ) {
-			return false;
-		}
-
-		// The import skips trashed records Analytics does not hold yet, so that no customer lookup row is left behind.
-		if ( OrderStatus::TRASH === $order->get_status() && ! self::has_stats_row( (int) $order->get_id() ) ) {
+		$date_created = $order instanceof WC_Abstract_Order ? $order->get_date_created() : null;
+		if ( ! $date_created || null !== OrdersScheduler::get_import_skip_reason( $order ) ) {
 			return false;
 		}
 
@@ -710,14 +701,15 @@ class DataStore extends ReportsDataStore implements DataStoreInterface {
 		/**
 		 * Filters order stats data.
 		 *
-		 * @param array                    $data  Data written to order stats lookup table.
+		 * @param array                    $data  Order stats row data. Also filtered when get_order_stats_row_data() builds a row without saving it.
 		 * @param WC_Order|WC_Order_Refund $order Order object. The analytics import passes Overrides\Order or Overrides\OrderRefund.
+		 *                                        On the get_order_stats_row_data() path it may hold unsaved changes.
 		 *
 		 * @since 4.0.0
 		 */
 		$data = apply_filters( 'woocommerce_analytics_update_order_stats_data', $data, $order );
 
-		// update() has never rejected a non-array result, so only the read path does.
+		// The read path returns false rather than a malformed row. update() keeps passing the result through.
 		if ( ! $for_update && ! is_array( $data ) ) {
 			return false;
 		}
@@ -824,21 +816,6 @@ class DataStore extends ReportsDataStore implements DataStoreInterface {
 		}
 
 		return self::get_report_customer_id( $order );
-	}
-
-	/**
-	 * Check whether an order or refund already has a row in the order stats table.
-	 *
-	 * @param int $order_id Order or refund ID.
-	 * @return bool
-	 */
-	private static function has_stats_row( int $order_id ): bool {
-		global $wpdb;
-
-		$table_name = self::get_db_table_name();
-
-		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- The table name is not user input.
-		return (bool) $wpdb->get_var( $wpdb->prepare( "SELECT order_id FROM {$table_name} WHERE order_id = %d LIMIT 1", $order_id ) );
 	}
 
 	/**

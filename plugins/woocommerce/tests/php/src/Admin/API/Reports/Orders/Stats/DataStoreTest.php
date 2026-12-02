@@ -3,6 +3,7 @@ declare( strict_types = 1 );
 
 namespace Automattic\WooCommerce\Tests\Admin\API\Reports\Orders\Stats;
 
+use Automattic\WooCommerce\Admin\API\Reports\Customers\DataStore as CustomersDataStore;
 use Automattic\WooCommerce\Admin\API\Reports\Orders\Stats\DataStore as OrdersStatsDataStore;
 use Automattic\WooCommerce\Caches\OrderCache;
 use Automattic\WooCommerce\Enums\OrderInternalStatus;
@@ -683,6 +684,18 @@ class DataStoreTest extends WC_Unit_Test_Case {
 		$this->assertSame( 4, (int) $order_data['num_items_sold'], 'The row should count the fixture items.' );
 		$this->assertEquals( 50, (float) $order_data['total_sales'], 'The row should carry the fixture total.' );
 		$this->assertEquals( 40, (float) $order_data['net_total'], 'The net total should leave out shipping.' );
+		$this->assertSame(
+			(int) CustomersDataStore::get_customer_id_by_user_id( $order->get_customer_id() ),
+			(int) $order_data['customer_id'],
+			'The row should carry the customer lookup ID of the order\'s customer.'
+		);
+		$this->assertNotEmpty( $order_data['customer_id'], 'The order\'s customer should be in the customer lookup table.' );
+		$this->assertInstanceOf( \WC_Order_Refund::class, $refund, 'wc_create_refund() returns a plain refund, so the parent lookup runs.' );
+		$this->assertSame(
+			(int) $order_data['customer_id'],
+			(int) OrdersStatsDataStore::get_order_stats_row_data( $refund )['customer_id'],
+			'A refund row should carry its parent order\'s customer.'
+		);
 
 		foreach ( array( $order, $refund ) as $object ) {
 			$data = OrdersStatsDataStore::get_order_stats_row_data( $object );
