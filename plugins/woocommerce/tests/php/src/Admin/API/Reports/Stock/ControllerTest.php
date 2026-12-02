@@ -92,7 +92,9 @@ class ControllerTest extends WC_REST_Unit_Test_Case {
 			$ids[] = $this->create_product( ProductStatus::PUBLISH )->get_id();
 		}
 
-		$wpdb->query( "DELETE FROM {$wpdb->wc_product_meta_lookup} WHERE product_id IN (" . implode( ',', $ids ) . ')' ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- IDs are integers from the test fixtures.
+		foreach ( $ids as $id ) {
+			$wpdb->delete( $wpdb->wc_product_meta_lookup, array( 'product_id' => $id ) );
+		}
 
 		rsort( $ids );
 
