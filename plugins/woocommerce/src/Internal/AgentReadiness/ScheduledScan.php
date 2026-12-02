@@ -75,6 +75,12 @@ class ScheduledScan implements RegisterHooksInterface {
 	public const STALLED_AFTER = 10 * MINUTE_IN_SECONDS;
 
 	/**
+	 * How old a report from a scan queued by another WooCommerce page can be when the page is first opened, before it is checked again.
+	 * Long enough for the page load that queued it in the same visit, short enough to redo a scan from onboarding.
+	 */
+	public const RECHECK_AFTER = 10 * MINUTE_IN_SECONDS;
+
+	/**
 	 * How long a daily scan marked running still counts as pending. A process killed mid-scan
 	 * leaves it running until Action Scheduler's cleanup marks it failed (after 5 minutes, on a
 	 * queue run), so this frees Run checks even when that cleanup does not run.
@@ -168,13 +174,20 @@ class ScheduledScan implements RegisterHooksInterface {
 		if ( 'yes' === $state || ( 'auto' === $state && ! $page_opened ) ) {
 			return false;
 		}
-		// The first page open after a scan from another page checks again: that report may be from onboarding.
-		$queue = ( 'auto' === $state || null === $this->agent_readiness->get_cached_report() ) && ! $this->is_pending();
+		// The first page open after a scan from another page checks again unless that scan was in this visit: it may be from onboarding.
+		$report = $this->agent_readiness->get_cached_report();
+		$old    = 'auto' === $state && strtotime( (string) ( $report['generated_at'] ?? '' ) ) < time() - self::RECHECK_AFTER;
+		$queue  = ( null === $report || $old ) && ! $this->is_pending();
+		// Once per state: a scan that gives up without a report must not be queued again on every page read.
+		$new_state = $page_opened || ! $queue ? 'yes' : 'auto';
 		if ( $queue ) {
+			// 'auto' first: run() reads it, and the queue runner can start the scan before this request goes on.
+			if ( 'auto' === $new_state ) {
+				update_option( self::FIRST_SCAN_OPTION, 'auto', true );
+			}
 			$this->queue( ! $page_opened );
 		}
-		// Set after queueing, and once per state: a scan that gives up without a report must not be queued again on every page read.
-		update_option( self::FIRST_SCAN_OPTION, $page_opened || ! $queue ? 'yes' : 'auto', true );
+		update_option( self::FIRST_SCAN_OPTION, $new_state, true );
 		if ( 'auto' === $state && ! $queue ) {
 			$this->sync_daily_run();
 		}
