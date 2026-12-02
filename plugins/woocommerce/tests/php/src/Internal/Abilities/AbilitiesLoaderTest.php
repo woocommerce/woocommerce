@@ -435,7 +435,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 			'woocommerce/payment-gateway-update'      => array(
 				'readonly'    => false,
 				'idempotent'  => true,
-				'destructive' => false,
+				'destructive' => true,
 			),
 			'woocommerce/shipping-zone-create'        => array(
 				'readonly'    => false,

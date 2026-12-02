@@ -1,4 +1,0 @@
-Significance: patch
-Type: fix
-
-Treat a rate-limited or truncated llms.txt read as couldn't check, not missing.
