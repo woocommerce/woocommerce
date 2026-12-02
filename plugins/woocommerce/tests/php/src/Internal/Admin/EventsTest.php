@@ -15,15 +15,14 @@ class EventsTest extends WC_Unit_Test_Case {
 
 	/**
 	 * @testdox The daily refresh only downloads payment gateway and free extension suggestions when marketplace suggestions are on.
-	 * @testWith ["yes", 1, 1]
-	 *           ["no", 0, 0]
-	 *           [null, 1, 1]
+	 * @testWith ["yes", 1]
+	 *           ["no", 0]
+	 *           [null, 1]
 	 *
-	 * @param string|null $setting                Marketplace suggestions setting, or null to leave it unset.
-	 * @param int         $expected_gateway_requests  Expected requests for payment gateway suggestions.
-	 * @param int         $expected_extension_requests Expected requests for free extension suggestions.
+	 * @param string|null $setting           Marketplace suggestions setting, or null to leave it unset.
+	 * @param int         $expected_requests Expected requests for each of the two suggestion lists.
 	 */
-	public function test_data_source_pollers_refresh_respects_marketplace_suggestions_setting( ?string $setting, int $expected_gateway_requests, int $expected_extension_requests ): void {
+	public function test_data_source_pollers_refresh_respects_marketplace_suggestions_setting( ?string $setting, int $expected_requests ): void {
 		delete_option( 'woocommerce_show_marketplace_suggestions' );
 		if ( null !== $setting ) {
 			update_option( 'woocommerce_show_marketplace_suggestions', $setting );
@@ -32,34 +31,26 @@ class EventsTest extends WC_Unit_Test_Case {
 		PaymentGatewaySuggestionsDataSourcePoller::get_instance()->delete_specs_transient();
 		RemoteFreeExtensionsDataSourcePoller::get_instance()->delete_specs_transient();
 
-		$requests = array(
-			'gateways'   => 0,
-			'extensions' => 0,
-		);
-		add_filter(
-			'pre_http_request',
-			static function ( $response, $args, $url ) use ( &$requests ) {
-				unset( $response, $args ); // Avoid parameter not used PHPCS errors.
-				if ( false !== strpos( $url, '/payment-gateway-suggestions/' ) ) {
-					++$requests['gateways'];
-				} elseif ( false !== strpos( $url, '/obw-free-extensions/' ) ) {
-					++$requests['extensions'];
-				}
-
-				return array(
-					'response' => array( 'code' => 200 ),
-					'body'     => '[]',
-				);
-			},
-			10,
-			3
+		$this->http_responder = static fn() => array(
+			'response' => array( 'code' => 200 ),
+			'body'     => '[]',
 		);
 
 		$refresh = new \ReflectionMethod( Events::class, 'possibly_refresh_data_source_pollers' );
 		$refresh->setAccessible( true );
 		$refresh->invoke( Events::instance() );
 
-		$this->assertSame( $expected_gateway_requests, $requests['gateways'], 'Payment gateway suggestions should be downloaded only when marketplace suggestions are on.' );
-		$this->assertSame( $expected_extension_requests, $requests['extensions'], 'Free extension suggestions should be downloaded only when marketplace suggestions are on.' );
+		$this->assertCount( $expected_requests, $this->requests_to( '/payment-gateway-suggestions/' ), 'Payment gateway suggestions should be downloaded only when marketplace suggestions are on.' );
+		$this->assertCount( $expected_requests, $this->requests_to( '/obw-free-extensions/' ), 'Free extension suggestions should be downloaded only when marketplace suggestions are on.' );
+	}
+
+	/**
+	 * Recorded HTTP requests whose URL contains the given path.
+	 *
+	 * @param string $path URL fragment to match.
+	 * @return array
+	 */
+	private function requests_to( string $path ): array {
+		return array_filter( $this->http_requests, static fn( $request ) => str_contains( $request['url'], $path ) );
 	}
 }
