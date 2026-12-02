@@ -1064,8 +1064,9 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 			const actions = await loadCartStore();
 			seedCart( [ makeKeyedLine( { key: 'K', id: 42, quantity: 2 } ) ] );
 
+			// The server sets 3 for the 5 requested, so the line shows its quantity.
 			const outcome = await runAction(
-				actions.updateCartItem( { key: 'K', quantity: 3 } )
+				actions.updateCartItem( { key: 'K', quantity: 5 } )
 			);
 
 			expect( outcome ).toEqual( { success: true } );
