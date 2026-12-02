@@ -8,7 +8,6 @@ declare( strict_types=1 );
 namespace Automattic\WooCommerce\Abilities;
 
 use Automattic\WooCommerce\Internal\Abilities\Ability;
-use Automattic\WooCommerce\Internal\Caches\ProductCache;
 use Automattic\WooCommerce\Internal\Utilities\DatabaseTransaction;
 
 defined( 'ABSPATH' ) || exit;
@@ -321,11 +320,11 @@ abstract class ActionableAbility extends Ability {
 				}
 			);
 		} catch ( \Throwable $e ) {
-			$this->forget_rolled_back_objects( $objects, array_merge( $this->get_deleted_objects(), $this->get_trashed_objects() ) );
+			$this->clean_rolled_back_objects( $objects, array_merge( $this->get_deleted_objects(), $this->get_trashed_objects() ) );
 			throw $e;
 		}
 		if ( is_wp_error( $saved ) ) {
-			$this->forget_rolled_back_objects( $objects, array_merge( $this->get_deleted_objects(), $this->get_trashed_objects() ) );
+			$this->clean_rolled_back_objects( $objects, array_merge( $this->get_deleted_objects(), $this->get_trashed_objects() ) );
 			return $saved;
 		}
 
@@ -416,40 +415,16 @@ abstract class ActionableAbility extends Ability {
 	/**
 	 * Drop the object caches of the objects a rolled back save() touched. The
 	 * saves filled the caches with rows the rollback removed, so a read in the
-	 * same request would still see them. The `WC_Data` meta cache, the product type cache, the
-	 * product instance cache and the price lookup cache are separate from the post cache.
-	 * A term has its own object cache and meta cache.
+	 * same request would still see them.
 	 *
 	 * @param array<int, array{0: object, 1: array, 2: string}> $objects The primary object and the secondary objects.
 	 * @param object[]                                          $deleted The objects the call deleted.
 	 */
-	private function forget_rolled_back_objects( array $objects, array $deleted = array() ): void {
-		$product_cache = wc_get_container()->get( ProductCache::class );
+	private function clean_rolled_back_objects( array $objects, array $deleted = array() ): void {
 		foreach ( array_merge( $objects, array_map( fn( $item ) => array( $item, array(), $this->get_resource() ), $deleted ) ) as list( $object, , $resource_name ) ) {
 			$id = ExtensibleAbilities::get_object_id( $object, $resource_name );
-			if ( $id > 0 && $object instanceof \WC_Data ) {
-				$object->delete_meta_cache();
-			}
-			if ( $id > 0 && $object instanceof \WC_Product ) {
-				clean_post_cache( $id );
-				wp_cache_delete( 'lookup_table', 'object_' . $id );
-				\WC_Cache_Helper::invalidate_cache_group( 'product_' . $id );
-				wc_delete_product_transients( $id );
-				$product_cache->remove( $id );
-				if ( $object->get_parent_id() > 0 ) {
-					clean_post_cache( $object->get_parent_id() );
-					wp_cache_delete( 'lookup_table', 'object_' . $object->get_parent_id() );
-					wc_delete_product_transients( $object->get_parent_id() );
-					$product_cache->remove( $object->get_parent_id() );
-				}
-			} elseif ( $id > 0 && $object instanceof \WC_Abstract_Order ) {
-				wc_get_container()->get( \Automattic\WooCommerce\Caches\OrderCache::class )->remove( $id );
-				clean_post_cache( $id );
-			} elseif ( $id > 0 && $object instanceof \WC_Customer ) {
-				clean_user_cache( $id );
-			} elseif ( $id > 0 && $object instanceof \WP_Term ) {
-				clean_term_cache( $id, $object->taxonomy );
-				wp_cache_delete( $id, 'term_meta' );
+			if ( $id > 0 ) {
+				ExtensibleAbilities::clean_object_cache( $object, $id, $resource_name );
 			}
 		}
 	}
