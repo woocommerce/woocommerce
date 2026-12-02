@@ -34,10 +34,10 @@ defined( 'ABSPATH' ) || exit;
  *
  * Each ability saves its own object in save(). The ID and the type of an object
  * come from the callbacks of its resource, so the resource must be registered
- * with ExtensibleAbilities::register_resource(). An ability for a `WC_Data`
- * object uses WCDataSaveTrait. An ability for a `WP_Term` sets the new values on
- * the term in memory in change(), so the validators see them, and writes them
- * in its own save().
+ * with ExtensibleAbilities::register_resource(). The default save() saves a
+ * `WC_Data` object. An ability for a `WP_Term` sets the new values on the term
+ * in memory in change(), so the validators see them, and writes them in its own
+ * save().
  *
  * The object that load() returns is the primary object. An ability that saves
  * more objects returns them from change(). These are the secondary objects. The field
@@ -114,23 +114,56 @@ abstract class ActionableAbility extends Ability {
 	 */
 	abstract protected function prepare_response( $subject );
 
-	// phpcs:disable Squiz.Commenting.FunctionComment.InvalidNoReturn -- The method is not abstract, so a class without it fails on the call and not on load.
 	/**
-	 * Save the changed object, and any secondary object. Every ability writes
-	 * this method. An ability for a `WC_Data` object uses WCDataSaveTrait. An
-	 * ability for another kind of object, such as a `WP_Term`, writes it with
-	 * the function WordPress has for it.
+	 * Save the changed object, and any secondary object. The default saves a
+	 * `WC_Data` object with save_wc_data(). An ability for another kind of
+	 * object, such as a `WP_Term`, overrides it and writes the object with the
+	 * function WordPress has for it.
 	 *
 	 * @since 11.3.0
 	 *
 	 * @param object $subject Changed object.
 	 * @return null|\WP_Error Null when the object was saved, a WP_Error when it was not.
-	 * @throws \BadMethodCallException When the ability has no save() method.
+	 * @throws \BadMethodCallException When the object is not a `WC_Data` object and the ability does not override save().
 	 */
 	protected function save( $subject ) {
-		throw new \BadMethodCallException( esc_html( static::class . ' has no save() method. Use WCDataSaveTrait for a WC_Data object, or write save() for another kind of object.' ) );
+		if ( $subject instanceof \WC_Data ) {
+			return $this->save_wc_data( $subject );
+		}
+
+		throw new \BadMethodCallException( esc_html( static::class . ' saves a ' . get_class( $subject ) . ', which is not a WC_Data object. Override save() to write it.' ) );
 	}
-	// phpcs:enable Squiz.Commenting.FunctionComment.InvalidNoReturn
+
+	/**
+	 * Save a `WC_Data` object with WC_Data::save(). An order's save() catches a
+	 * failed write, so this reads that error from
+	 * WC_Abstract_Order::get_last_save_error(). When the save fails or leaves
+	 * the object without an ID, it logs the error and returns a WP_Error with a
+	 * fixed message, so the exception text stays out of the response.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @param \WC_Data $subject Changed object.
+	 * @return null|\WP_Error Null when the object was saved, a WP_Error when it was not.
+	 */
+	protected function save_wc_data( \WC_Data $subject ) {
+		try {
+			$subject->save();
+			$error = $subject instanceof \WC_Abstract_Order ? $subject->get_last_save_error() : null;
+		} catch ( \Exception $e ) {
+			$error = $e;
+		}
+
+		if ( null !== $error ) {
+			wc_get_logger()->error(
+				sprintf( 'Ability "%s" failed to save: %s', $this->get_name(), $error->getMessage() ),
+				array( 'source' => 'woocommerce-abilities' )
+			);
+			return self::save_failed();
+		}
+
+		return $subject->get_id() > 0 ? null : self::save_failed();
+	}
 
 	/**
 	 * Whether the ability writes the extension fields of its resource. An
