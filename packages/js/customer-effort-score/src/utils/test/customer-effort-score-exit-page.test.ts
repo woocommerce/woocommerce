@@ -1,12 +1,18 @@
 /**
  * External dependencies
  */
-import { dispatch } from '@wordpress/data';
+import { dispatch, resolveSelect } from '@wordpress/data';
 
 /**
  * Internal dependencies
  */
-import { triggerExitPageCesSurvey } from '../customer-effort-score-exit-page';
+import {
+	addCustomerEffortScoreExitPageListener,
+	getExitPageData,
+	triggerExitPageCesSurvey,
+} from '../customer-effort-score-exit-page';
+
+const mockGetOption = jest.fn().mockResolvedValue( 'yes' );
 
 jest.mock( '@woocommerce/data', () => ( {
 	optionsStore: 'options',
@@ -15,9 +21,7 @@ jest.mock( '@wordpress/data', () => ( {
 	...jest.requireActual( '@wordpress/data' ),
 	useSelect: jest.fn(),
 	dispatch: jest.fn(),
-	resolveSelect: jest.fn().mockReturnValue( {
-		getOption: jest.fn().mockResolvedValue( 'yes' ),
-	} ),
+	resolveSelect: jest.fn( () => ( { getOption: mockGetOption } ) ),
 } ) );
 
 describe( 'triggerExitPageCesSurvey', () => {
@@ -58,5 +62,36 @@ describe( 'triggerExitPageCesSurvey', () => {
 			'customer-effort-score-exit-page'
 		);
 		expect( list ).toEqual( '[]' );
+	} );
+} );
+
+describe( 'addCustomerEffortScoreExitPageListener', () => {
+	const leavePage = async () => {
+		window.dispatchEvent( new Event( 'unload' ) );
+		await new Promise( ( resolve ) => setTimeout( resolve, 0 ) );
+	};
+
+	afterEach( () => {
+		jest.clearAllMocks();
+		delete ( window as { wcTracks?: unknown } ).wcTracks;
+		window.localStorage.clear();
+	} );
+
+	it( 'uses the tracking state printed on the page instead of requesting the option', async () => {
+		( window as { wcTracks?: unknown } ).wcTracks = { isEnabled: true };
+
+		addCustomerEffortScoreExitPageListener( 'printed_state', () => true );
+		await leavePage();
+
+		expect( mockGetOption ).not.toHaveBeenCalled();
+		expect( getExitPageData() ).toContain( 'printed_state' );
+	} );
+
+	it( 'falls back to the tracking option when the page does not print the state', async () => {
+		addCustomerEffortScoreExitPageListener( 'option_state', () => true );
+		await leavePage();
+
+		expect( resolveSelect ).toHaveBeenCalled();
+		expect( getExitPageData() ).toContain( 'option_state' );
 	} );
 } );

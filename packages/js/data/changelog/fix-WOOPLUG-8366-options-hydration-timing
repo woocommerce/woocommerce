@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Hydrate preloaded options in withOptionsHydration before child components render, so those options are no longer requested again.
