@@ -7,6 +7,7 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Abilities;
 
+use Automattic\WooCommerce\Internal\Abilities\AbilitiesLoader;
 use Automattic\WooCommerce\Internal\Abilities\Ability;
 use Automattic\WooCommerce\Internal\Utilities\DatabaseTransaction;
 
@@ -309,6 +310,21 @@ abstract class ActionableAbility extends Ability {
 		}
 
 		$id_before = ExtensibleAbilities::get_object_id( $subject, $this->get_resource() );
+
+		// A status change or a line change can change the stock of products that are not among the objects.
+		// Saving a variable product also writes the stock status of the variations that use its stock.
+		$stock_changed = array();
+		$track_stock   = static function ( $product ) use ( &$stock_changed ): void {
+			if ( ! $product instanceof \WC_Product ) {
+				return;
+			}
+			$ids = array_merge( array( $product->get_id(), $product->get_parent_id() ), $product instanceof \WC_Product_Variable ? $product->get_children() : array() );
+			foreach ( array_filter( array_map( 'intval', $ids ) ) as $id ) {
+				$stock_changed[ $id ] = true;
+			}
+		};
+		add_action( 'woocommerce_product_before_set_stock', $track_stock );
+		add_action( 'woocommerce_variation_before_set_stock', $track_stock );
 		try {
 			$saved = DatabaseTransaction::run(
 				function () use ( $subject, $objects, $sent, $enabled ) {
@@ -320,11 +336,14 @@ abstract class ActionableAbility extends Ability {
 				}
 			);
 		} catch ( \Throwable $e ) {
-			$this->clean_rolled_back_objects( $objects, array_merge( $this->get_deleted_objects(), $this->get_trashed_objects() ) );
+			$this->clean_rolled_back_objects( $objects, array_merge( $this->get_deleted_objects(), $this->get_trashed_objects() ), $stock_changed );
 			throw $e;
+		} finally {
+			remove_action( 'woocommerce_product_before_set_stock', $track_stock );
+			remove_action( 'woocommerce_variation_before_set_stock', $track_stock );
 		}
 		if ( is_wp_error( $saved ) ) {
-			$this->clean_rolled_back_objects( $objects, array_merge( $this->get_deleted_objects(), $this->get_trashed_objects() ) );
+			$this->clean_rolled_back_objects( $objects, array_merge( $this->get_deleted_objects(), $this->get_trashed_objects() ), $stock_changed );
 			return $saved;
 		}
 		$id = max( ExtensibleAbilities::get_object_id( $subject, $this->get_resource() ), $id_before );
@@ -514,26 +533,54 @@ abstract class ActionableAbility extends Ability {
 	 * same request would still see them. A failed cleanup is logged, so the
 	 * other objects are still cleaned and the caller gets the error of the call.
 	 *
-	 * @param array<int, array{0: object, 1: array, 2: string}> $objects The primary object and the secondary objects.
-	 * @param object[]                                          $deleted The objects the call deleted.
+	 * @param array<int, array{0: object, 1: array, 2: string}> $objects       The primary object and the secondary objects.
+	 * @param object[]                                          $deleted       The objects the call deleted.
+	 * @param array<int, true>                                  $stock_changed Product IDs affected by a stock write.
 	 */
-	private function clean_rolled_back_objects( array $objects, array $deleted = array() ): void {
+	private function clean_rolled_back_objects( array $objects, array $deleted, array $stock_changed ): void {
 		foreach ( array_merge( $objects, array_map( fn( $item ) => array( $item, array(), $this->get_resource() ), $deleted ) ) as list( $object, , $resource_name ) ) {
 			try {
 				$id = ExtensibleAbilities::get_object_id( $object, $resource_name );
 				if ( $id > 0 ) {
 					ExtensibleAbilities::clean_object_cache( $object, $id, $resource_name );
+					if ( $stock_changed && 'product' === $resource_name && $object instanceof \WC_Product ) {
+						// The product callback also cleaned the parent's caches, except for its product group.
+						unset( $stock_changed[ $id ] );
+						$parent_id = $object->get_parent_id();
+						if ( isset( $stock_changed[ $parent_id ] ) ) {
+							\WC_Cache_Helper::invalidate_cache_group( 'product_' . $parent_id );
+							unset( $stock_changed[ $parent_id ] );
+						}
+					}
 				}
 			} catch ( \Throwable $e ) {
-				try {
-					wc_get_logger()->error(
-						sprintf( 'The cache cleanup of the "%s" resource failed after a rollback: %s', $resource_name, $e->getMessage() ),
-						array( 'source' => 'extensible-abilities' )
-					);
-				} catch ( \Throwable $logging_error ) {
-					unset( $logging_error );
-				}
+				self::log_cache_cleanup_failure( $resource_name, $e );
 			}
+		}
+		foreach ( $stock_changed as $id => $unused ) {
+			try {
+				\WC_Cache_Helper::invalidate_cache_group( 'product_' . $id );
+				AbilitiesLoader::clean_product_cache_by_id( $id );
+			} catch ( \Throwable $e ) {
+				self::log_cache_cleanup_failure( 'product', $e );
+			}
+		}
+	}
+
+	/**
+	 * Report a failed cleanup while preserving the original rollback error.
+	 *
+	 * @param string     $resource_name Resource whose cleanup failed.
+	 * @param \Throwable $error         Cleanup error.
+	 */
+	private static function log_cache_cleanup_failure( string $resource_name, \Throwable $error ): void {
+		try {
+			wc_get_logger()->error(
+				sprintf( 'The cache cleanup of the "%s" resource failed after a rollback: %s', $resource_name, $error->getMessage() ),
+				array( 'source' => 'extensible-abilities' )
+			);
+		} catch ( \Throwable $logging_error ) {
+			unset( $logging_error );
 		}
 	}
 

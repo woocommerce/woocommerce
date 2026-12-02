@@ -298,13 +298,25 @@ class AbilitiesLoader {
 	public static function clean_product_cache( \WC_Product $product, int $id ): void {
 		$product->delete_meta_cache();
 		\WC_Cache_Helper::invalidate_cache_group( 'product_' . $id );
-		$product_cache = wc_get_container()->get( ProductCache::class );
 		foreach ( array_filter( array( $id, $product->get_parent_id() ) ) as $product_id ) {
-			clean_post_cache( $product_id );
-			wp_cache_delete( 'lookup_table', 'object_' . $product_id );
-			wc_delete_product_transients( $product_id );
-			$product_cache->remove( $product_id );
+			self::clean_product_cache_by_id( $product_id );
 		}
+	}
+
+	/**
+	 * Drop a product's cached post, lookup data, transients and instance.
+	 *
+	 * @internal
+	 *
+	 * @since 11.5.0
+	 *
+	 * @param int $id Product ID.
+	 */
+	public static function clean_product_cache_by_id( int $id ): void {
+		clean_post_cache( $id );
+		wp_cache_delete( 'lookup_table', 'object_' . $id );
+		wc_delete_product_transients( $id );
+		wc_get_container()->get( ProductCache::class )->remove( $id );
 	}
 
 	/**

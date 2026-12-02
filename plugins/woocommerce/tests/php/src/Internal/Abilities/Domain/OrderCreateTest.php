@@ -5,8 +5,10 @@ namespace Automattic\WooCommerce\Tests\Internal\Abilities\Domain;
 
 use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
 use Automattic\WooCommerce\Enums\OrderStatus;
+use Automattic\WooCommerce\Enums\ProductStockStatus;
 use Automattic\WooCommerce\Tests\Internal\Abilities\ExtensibleAbilitiesTestTrait;
 use Automattic\WooCommerce\Internal\Abilities\Domain\OrderCreate;
+use Automattic\WooCommerce\Tests\Internal\AbilitiesApi\TestVariableProduct;
 use WC_Helper_Product;
 use WC_Unit_Test_Case;
 
@@ -362,6 +364,86 @@ class OrderCreateTest extends WC_Unit_Test_Case {
 
 		$this->assertSame( 'woocommerce_order_status_update_failed', $error->get_error_code() );
 		$this->assertEqualsCanonicalizing( $before, $this->get_order_ids() );
+	}
+
+	/**
+	 * @testdox Should not keep the reduced stock of a product in the cache when a lock wait timeout rolls back a processing order.
+	 */
+	public function test_rollback_drops_the_cached_stock_of_the_ordered_product(): void {
+		$this->set_feature( false );
+		$product = WC_Helper_Product::create_simple_product(
+			true,
+			array(
+				'manage_stock'   => true,
+				'stock_quantity' => 10,
+			)
+		);
+		add_action(
+			'woocommerce_reduce_order_stock',
+			static function () use ( $product ): void {
+				global $wpdb;
+				// Read the product, as an email would, so the cache holds the reduced stock.
+				wc_get_product( $product->get_id() )->get_stock_quantity();
+				$wpdb->last_error = 'Lock wait timeout exceeded; try restarting transaction';
+			}
+		);
+
+		$error = $this->execute_error(
+			array(
+				'status'     => OrderStatus::PROCESSING,
+				'line_items' => array( array( 'product_id' => $product->get_id() ) ),
+			)
+		);
+
+		$this->assertSame( 'woocommerce_transaction_rolled_back', $error->get_error_code() );
+		$this->assertSame( 10, wc_get_product( $product->get_id() )->get_stock_quantity() );
+	}
+
+	/**
+	 * @testdox Should not keep the variations that share their parent's stock out of stock in the cache when a rollback restores the last unit.
+	 *
+	 * @testWith [false]
+	 *           [true]
+	 *
+	 * @param bool $custom_type Whether the variable product has an extension-defined type.
+	 */
+	public function test_rollback_drops_the_cached_stock_status_of_variations_that_share_the_parent_stock( bool $custom_type ): void {
+		$this->set_feature( false );
+		if ( $custom_type ) {
+			add_filter( 'woocommerce_data_stores', static fn( $stores ) => $stores + array( 'product-test-variable' => 'WC_Product_Variable_Data_Store_CPT' ) );
+			add_filter( 'woocommerce_product_class', static fn( $classname, $type ) => 'test-variable' === $type ? TestVariableProduct::class : $classname, 10, 2 );
+		}
+		$parent = WC_Helper_Product::create_variation_product( $custom_type ? new TestVariableProduct() : null );
+		$parent->set_manage_stock( true );
+		$parent->set_stock_quantity( 1 );
+		$parent->save();
+		list( $ordered, $sibling ) = $parent->get_children();
+		$read_during_save          = array();
+		add_action(
+			'woocommerce_reduce_order_stock',
+			static function () use ( $ordered, $sibling, &$read_during_save ): void {
+				global $wpdb;
+				// Read the variations, as an email would, so the cache holds their out of stock status.
+				$read_during_save = array(
+					wc_get_product( $ordered )->get_stock_status(),
+					wc_get_product( $sibling )->get_stock_status(),
+				);
+				$wpdb->last_error = 'Lock wait timeout exceeded; try restarting transaction';
+			}
+		);
+
+		$error = $this->execute_error(
+			array(
+				'status'     => OrderStatus::PROCESSING,
+				'line_items' => array( array( 'product_id' => $ordered ) ),
+			)
+		);
+
+		$this->assertSame( 'woocommerce_transaction_rolled_back', $error->get_error_code() );
+		$this->assertSame( array( ProductStockStatus::OUT_OF_STOCK, ProductStockStatus::OUT_OF_STOCK ), $read_during_save, 'The save should have sold the last unit.' );
+		$this->assertSame( ProductStockStatus::IN_STOCK, wc_get_product( $ordered )->get_stock_status() );
+		$this->assertSame( ProductStockStatus::IN_STOCK, wc_get_product( $sibling )->get_stock_status() );
+		$this->assertSame( 1, wc_get_product( $parent->get_id() )->get_stock_quantity() );
 	}
 
 	/**
