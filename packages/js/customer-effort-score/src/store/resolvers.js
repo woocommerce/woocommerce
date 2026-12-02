@@ -1,23 +1,22 @@
 /**
  * External dependencies
  */
-import { controls } from '@wordpress/data';
-import { optionsStore } from '@woocommerce/data';
+import { apiFetch } from '@wordpress/data-controls';
 
 /**
  * Internal dependencies
  */
 import { setCesSurveyQueue } from './actions';
-import { QUEUE_OPTION_NAME } from './constants';
+import { API_NAMESPACE, QUEUE_OPTION_NAME } from './constants';
 
-// Read through the options store so a preloaded queue isn't fetched again. A failed
-// read leaves the queue empty.
 export function* getCesSurveyQueue() {
-	const queue = yield controls.resolveSelect(
-		optionsStore,
-		'getOption',
-		QUEUE_OPTION_NAME
-	);
+	const response = yield apiFetch( {
+		path: `${ API_NAMESPACE }/options?options=${ QUEUE_OPTION_NAME }`,
+	} );
 
-	yield setCesSurveyQueue( Array.isArray( queue ) ? queue : [] );
+	if ( response ) {
+		yield setCesSurveyQueue( response[ QUEUE_OPTION_NAME ] || [] );
+	} else {
+		throw new Error();
+	}
 }

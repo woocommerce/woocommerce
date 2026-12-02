@@ -2,8 +2,8 @@
  * External dependencies
  */
 import { createHigherOrderComponent } from '@wordpress/compose';
-import { useRegistry } from '@wordpress/data';
-import { createElement, useRef } from '@wordpress/element';
+import { useSelect, useDispatch } from '@wordpress/data';
+import { createElement, useEffect } from '@wordpress/element';
 import type { ComponentType } from 'react';
 
 /**
@@ -13,32 +13,35 @@ import { store } from './';
 import { Options } from './types';
 
 export const useOptionsHydration = ( data: Options ) => {
-	const registry = useRegistry();
-	const hasHydrated = useRef( false );
+	const shouldHydrate = useSelect( ( select ) => {
+		const { isResolving, hasFinishedResolution } = select( store );
 
-	// Hydrate during the first render, not in an effect. A child that selects an
-	// option while rendering queues its fetch straight away, and that fetch still
-	// runs if the option is hydrated afterwards.
-	if ( hasHydrated.current || ! data ) {
-		return;
-	}
-	hasHydrated.current = true;
-
-	const { isResolving, hasFinishedResolution } = registry.select( store );
-	const { startResolution, finishResolution, receiveOptions } =
-		registry.dispatch( store );
-
-	Object.keys( data ).forEach( ( name ) => {
-		if (
-			isResolving( 'getOption', [ name ] ) ||
-			hasFinishedResolution( 'getOption', [ name ] )
-		) {
-			return;
+		if ( ! data ) {
+			return {};
 		}
-		void startResolution( 'getOption', [ name ] );
-		void receiveOptions( { [ name ]: data[ name ] } );
-		void finishResolution( 'getOption', [ name ] );
-	} );
+
+		return Object.fromEntries(
+			Object.keys( data ).map( ( name ) => {
+				const hydrate =
+					! isResolving( 'getOption', [ name ] ) &&
+					! hasFinishedResolution( 'getOption', [ name ] );
+				return [ name, hydrate ];
+			} )
+		);
+	}, [] );
+
+	const { startResolution, finishResolution, receiveOptions } =
+		useDispatch( store );
+
+	useEffect( () => {
+		Object.entries( shouldHydrate ).forEach( ( [ name, hydrate ] ) => {
+			if ( hydrate ) {
+				void startResolution( 'getOption', [ name ] );
+				void receiveOptions( { [ name ]: data[ name ] } );
+				void finishResolution( 'getOption', [ name ] );
+			}
+		} );
+	}, [ shouldHydrate ] );
 };
 
 export const withOptionsHydration = ( data: Options ) =>

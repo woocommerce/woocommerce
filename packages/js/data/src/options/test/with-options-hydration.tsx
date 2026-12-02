@@ -1,61 +1,93 @@
 /**
  * External dependencies
  */
-import { act, render, screen } from '@testing-library/react';
-import apiFetch from '@wordpress/api-fetch';
-import { dispatch, useSelect } from '@wordpress/data';
+import { render } from '@testing-library/react';
+import { useDispatch, useSelect } from '@wordpress/data';
 import { createElement } from '@wordpress/element';
 
 /**
  * Internal dependencies
  */
-import { store } from '../';
-import { withOptionsHydration } from '../with-options-hydration';
+import {
+	useOptionsHydration,
+	withOptionsHydration,
+} from '../with-options-hydration';
 
-jest.mock( '@wordpress/api-fetch', () => jest.fn().mockResolvedValue( {} ) );
+jest.mock( '@wordpress/data', () => ( {
+	...jest.requireActual( '@wordpress/data' ),
+	useSelect: jest.fn(),
+	useDispatch: jest.fn(),
+} ) );
 
-const OptionValue = ( { name }: { name: string } ) => {
-	const value = useSelect(
-		( select ) => select( store ).getOption( name ),
-		[ name ]
-	);
+const optionData = {
+	option: 'val',
+	option2: 'val2',
+	option3: 'val3',
+};
+const TestHookComponent = () => {
+	useOptionsHydration( optionData );
 
-	return <span>{ String( value ) }</span>;
+	return <div></div>;
 };
 
-const renderHydrated = ( data: Record< string, unknown >, name: string ) => {
-	const Hydrated = withOptionsHydration( data )( () => (
-		<OptionValue name={ name } />
-	) );
-	render( <Hydrated /> );
-};
-
-// Lets queued resolvers and the options store's debounced batch fetch run.
-const flushFetches = () =>
-	act( () => new Promise( ( resolve ) => setTimeout( resolve, 150 ) ) );
+const TestHigherOrderComponent = withOptionsHydration( optionData )( () => (
+	<div></div>
+) );
 
 describe( 'withOptionsHydration', () => {
+	const isResolvingMock = jest.fn();
+	const hasFinishedMock = jest.fn();
+	const startResolutionMock = jest.fn();
+	const receiveOptionsMock = jest.fn();
+	beforeEach( () => {
+		( useSelect as jest.Mock ).mockImplementation( ( callback ) => {
+			return callback( () => ( {
+				isResolving: isResolvingMock,
+				hasFinishedResolution: hasFinishedMock,
+			} ) );
+		} );
+		( useDispatch as jest.Mock ).mockImplementation( () => ( {
+			startResolution: startResolutionMock,
+			finishResolution: jest.fn(),
+			receiveOptions: receiveOptionsMock,
+		} ) );
+	} );
+
 	afterEach( () => {
 		jest.clearAllMocks();
 	} );
 
-	it( 'gives children the preloaded value on first render without fetching it', async () => {
-		renderHydrated( { preloaded_option: 'preloaded' }, 'preloaded_option' );
+	it.each( [
+		[ 'useOptionsHydration', TestHookComponent ],
+		[ 'withOptionsHydration', TestHigherOrderComponent ],
+	] )(
+		'%s should call receiveOptions and startResolution when options have not been received yet',
+		( name, Comp ) => {
+			isResolvingMock.mockReturnValue( false );
+			hasFinishedMock.mockReturnValue( false );
+			render( <Comp /> );
+			expect( receiveOptionsMock ).toHaveBeenLastCalledWith( {
+				option3: 'val3',
+			} );
+			expect( receiveOptionsMock ).toHaveBeenCalledTimes( 3 );
+			expect( startResolutionMock ).toHaveBeenCalledTimes( 3 );
+		}
+	);
 
-		expect( screen.getByText( 'preloaded' ) ).toBeInTheDocument();
-		await flushFetches();
-		expect( apiFetch ).not.toHaveBeenCalled();
-	} );
-
-	it( 'keeps an option that was already received', async () => {
-		const { startResolution, receiveOptions, finishResolution } =
-			dispatch( store );
-		await startResolution( 'getOption', [ 'received_option' ] );
-		await receiveOptions( { received_option: 'received' } );
-		await finishResolution( 'getOption', [ 'received_option' ] );
-
-		renderHydrated( { received_option: 'preloaded' }, 'received_option' );
-
-		expect( screen.getByText( 'received' ) ).toBeInTheDocument();
-	} );
+	it.each( [
+		[ 'useOptionsHydration', TestHookComponent ],
+		[ 'withOptionsHydration', TestHigherOrderComponent ],
+	] )(
+		'%s should not call receiveOptions and startResolution when options have been received',
+		( name, Comp ) => {
+			isResolvingMock.mockReturnValue( false );
+			hasFinishedMock.mockReturnValue( true );
+			render( <Comp /> );
+			expect( receiveOptionsMock ).not.toHaveBeenLastCalledWith( {
+				option3: 'val3',
+			} );
+			expect( receiveOptionsMock ).toHaveBeenCalledTimes( 0 );
+			expect( startResolutionMock ).toHaveBeenCalledTimes( 0 );
+		}
+	);
 } );
