@@ -13,6 +13,7 @@ use Automattic\WooCommerce\Internal\DataStores\Orders\OrdersTableDataStore;
 use Automattic\WooCommerce\Utilities\OrderUtil;
 use Throwable;
 use WC_Cart;
+use WC_Data;
 use WC_Order;
 
 defined( 'ABSPATH' ) || exit;
@@ -173,7 +174,11 @@ final class PaymentRecovery {
 	 * @return WC_Order|null The order, or null if it no longer exists.
 	 */
 	public static function get_uncached_order( int $order_id ): ?WC_Order {
-		clean_post_cache( $order_id );
+		// Only this order's entries: clean_post_cache() would also reset every cached post query on the site.
+		wp_cache_delete( $order_id, 'posts' );
+		wp_cache_delete( $order_id, 'post_meta' );
+		wp_cache_delete( WC_Data::generate_meta_cache_key( $order_id, 'orders' ), 'orders' );
+		wp_cache_delete( 'order-items-' . $order_id, 'orders' );
 
 		if ( OrderUtil::orders_cache_usage_is_enabled() ) {
 			wc_get_container()->get( OrderCache::class )->remove( $order_id );

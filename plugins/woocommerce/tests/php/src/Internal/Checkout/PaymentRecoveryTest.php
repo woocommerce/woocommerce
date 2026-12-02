@@ -286,4 +286,17 @@ class PaymentRecoveryTest extends WC_Unit_Test_Case {
 		$this->assertTrue( wc_get_order( $order_id )->has_status( OrderStatus::PENDING ), 'Baseline: wc_get_order() returns the copy this request cached.' );
 		$this->assertTrue( PaymentRecovery::get_uncached_order( $order_id )->has_status( OrderStatus::PROCESSING ), 'The uncached read should see the saved status.' );
 	}
+
+	/**
+	 * @testdox get_uncached_order() sees meta another request saved after this one cached the order, such as a gateway's payment reference.
+	 */
+	public function test_get_uncached_order_reads_meta_saved_by_another_request(): void {
+		$order_id = WC_Helper_Order::create_order()->get_id();
+		wc_get_order( $order_id )->get_meta( '_proof_intent_id' );
+
+		WC_Helper_Order::add_meta_behind_cache( $order_id, '_proof_intent_id', 'pi_first_request' );
+
+		$this->assertSame( '', wc_get_order( $order_id )->get_meta( '_proof_intent_id' ), 'Baseline: wc_get_order() returns the meta this request cached.' );
+		$this->assertSame( 'pi_first_request', PaymentRecovery::get_uncached_order( $order_id )->get_meta( '_proof_intent_id' ), 'The uncached read should see the saved meta.' );
+	}
 }

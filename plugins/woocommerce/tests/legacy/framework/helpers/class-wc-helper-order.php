@@ -57,6 +57,29 @@ class WC_Helper_Order {
 	}
 
 	/**
+	 * Add order meta in the database without touching this request's cached copy of the order.
+	 *
+	 * Simulates another request saving meta, such as a gateway's payment reference, while this one holds an earlier copy.
+	 *
+	 * @param int    $order_id   Order ID.
+	 * @param string $meta_key   Meta key.
+	 * @param string $meta_value Meta value.
+	 */
+	public static function add_meta_behind_cache( int $order_id, string $meta_key, string $meta_value ): void {
+		global $wpdb;
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$wpdb->insert(
+			OrderUtil::get_table_for_order_meta(),
+			array(
+				OrderUtil::custom_orders_table_usage_is_enabled() ? 'order_id' : 'post_id' => $order_id,
+				'meta_key'   => $meta_key, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
+				'meta_value' => $meta_value, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value
+			)
+		);
+	}
+
+	/**
 	 * Create a order.
 	 *
 	 * @since   2.4
