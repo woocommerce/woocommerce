@@ -6,6 +6,7 @@
  * External dependencies
  */
 import { CustomerEffortScoreTracksContainer } from '@woocommerce/customer-effort-score';
+import { withOptionsHydration } from '@woocommerce/data';
 import { createRoot } from '@wordpress/element';
 import debugFactory from 'debug';
 
@@ -22,13 +23,13 @@ export const renderCustomerEffortScoreTracks = ( root: HTMLElement ) => {
 		return;
 	}
 
-	// The survey queue is read from the options endpoint, which requires manage_woocommerce.
-	const user = getAdminSetting( 'currentUserData' );
-	if ( ! user?.is_super_admin && ! user?.capabilities?.manage_woocommerce ) {
-		return;
-	}
+	// This root renders separately from the page layout, so it hydrates the preloaded
+	// options (including the survey queue) itself.
+	const HydratedTracksContainer = withOptionsHydration(
+		getAdminSetting( 'preloadOptions', {} )
+	)( CustomerEffortScoreTracksContainer );
 
 	createRoot(
 		root.insertBefore( document.createElement( 'div' ), null )
-	).render( <CustomerEffortScoreTracksContainer /> );
+	).render( <HydratedTracksContainer /> );
 };

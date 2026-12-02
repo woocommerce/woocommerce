@@ -1,4 +1,4 @@
 Significance: patch
 Type: fix
 
-Skip reading the store install date in CustomerEffortScoreModalContainer for users without the manage_woocommerce capability.
+Read the CES tracks queue through the options store so a preloaded queue isn't requested again, and check the page's tracking state for exit surveys instead of requesting the tracking option.

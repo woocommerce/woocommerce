@@ -15,6 +15,7 @@ import store from '../store';
 interface AdminWindow extends Window {
 	pagenow?: string;
 	adminpage?: string;
+	wcTracks?: { isEnabled?: boolean };
 }
 declare let window: AdminWindow;
 
@@ -43,6 +44,11 @@ export const getExitPageData = () => {
  * @return boolean
  */
 const isTrackingAllowed = async () => {
+	// Admin pages print whether tracking is enabled, so prefer that over an options request.
+	if ( typeof window.wcTracks?.isEnabled === 'boolean' ) {
+		return window.wcTracks.isEnabled;
+	}
+
 	const trackingOption = await resolveSelect( optionsStore ).getOption(
 		ALLOW_TRACKING_OPTION_NAME
 	);
