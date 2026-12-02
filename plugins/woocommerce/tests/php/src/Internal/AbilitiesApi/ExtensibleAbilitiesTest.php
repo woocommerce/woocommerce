@@ -9,6 +9,8 @@ namespace Automattic\WooCommerce\Tests\Internal\AbilitiesApi;
 
 use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
 use Automattic\WooCommerce\Abilities\ActionableAbility;
+use Automattic\WooCommerce\Admin\API\Reports\Customers\DataStore as CustomersDataStore;
+use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Enums\ProductStatus;
 use Automattic\WooCommerce\Internal\Abilities\AbilitiesLoader;
 use Automattic\WooCommerce\Internal\DataStores\Orders\DataSynchronizer;
@@ -1017,6 +1019,73 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should return order item fields on shipping, fee and coupon lines, and list a field with object_types only on its kind of line.
+	 */
+	public function test_order_item_fields_are_returned_on_every_kind_of_line(): void {
+		$this->add_test_action(
+			'woocommerce_extensible_abilities_init',
+			static function () {
+				ExtensibleAbilities::register_field(
+					array(
+						'resource'      => 'order_item',
+						'namespace'     => 'test-ext',
+						'field'         => 'fee_reason',
+						'output_schema' => array( 'type' => 'string' ),
+						'object_types'  => array( 'fee' ),
+						'get_callback'  => static fn() => 'packaging',
+					)
+				);
+			}
+		);
+		$order    = \WC_Helper_Order::create_order();
+		$fee      = new \WC_Order_Item_Fee();
+		$shipping = new \WC_Order_Item_Shipping();
+		$coupon   = new \WC_Order_Item_Coupon();
+		$fee->set_props(
+			array(
+				'name'  => 'Packaging',
+				'total' => '2',
+			)
+		);
+		$shipping->set_method_title( 'Courier' );
+		$coupon->set_code( 'save5' );
+		foreach ( array( $fee, $shipping, $coupon ) as $item ) {
+			$order->add_item( $item );
+		}
+		$order->save();
+
+		$listed = $this->run_ability(
+			'woocommerce/orders-query',
+			array(
+				'id'                 => $order->get_id(),
+				'include_line_items' => true,
+				'include_lines'      => true,
+			)
+		)['orders'][0];
+		$schema = $this->get_output_schema( 'woocommerce/orders-query' )['properties']['orders']['items']['properties'];
+
+		$this->assertSame(
+			array(
+				'test-ext' => array(
+					'gift'       => 'item-' . $fee->get_id(),
+					'fee_reason' => 'packaging',
+				),
+			),
+			$listed['fee_lines'][0]['extensions']
+		);
+		$shipping_line = current( wp_list_filter( $listed['shipping_lines'], array( 'id' => $shipping->get_id() ) ) );
+		$this->assertSame( array( 'test-ext' => array( 'gift' => 'item-' . $shipping->get_id() ) ), $shipping_line['extensions'] );
+		$this->assertSame( array( 'test-ext' => array( 'gift' => 'item-' . $coupon->get_id() ) ), $listed['coupon_lines'][0]['extensions'] );
+		$this->assertArrayNotHasKey( 'fee_reason', $listed['line_items'][0]['extensions']['test-ext'] );
+		$this->assertArrayHasKey( 'fee_reason', $schema['fee_lines']['items']['properties']['extensions']['properties']['test-ext']['properties'] );
+		foreach ( array( 'line_items', 'shipping_lines', 'coupon_lines' ) as $key ) {
+			$this->assertArrayNotHasKey( 'fee_reason', $schema[ $key ]['items']['properties']['extensions']['properties']['test-ext']['properties'], $key );
+			$this->assertArrayHasKey( 'gift', $schema[ $key ]['items']['properties']['extensions']['properties']['test-ext']['properties'], $key );
+		}
+		$this->assertArrayNotHasKey( 'extensions', $schema['tax_lines']['items']['properties'], 'Tax lines have no extension fields.' );
+	}
+
+	/**
 	 * @testdox Should call the $resource_name prime callbacks of each extension once with the full list, in registration order.
 	 * @dataProvider provide_list_abilities
 	 *
@@ -1060,11 +1129,13 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 
 		$list = $this->run_ability( $ability, $create_input() )[ $list_key ];
 
-		$ids = array_column( $list, 'id' );
+		// A customer's id is its Analytics customer ID; extensions get the WC_Customer of its user.
+		$id_key = 'customer' === $resource_name ? 'user_id' : 'id';
+		$ids    = array_column( $list, $id_key );
 		$this->assertCount( 2, $ids );
 		$this->assertSame( array( array( 'test-ext', $ids ), array( 'other_ext', $ids ) ), $calls );
 		foreach ( $list as $listed ) {
-			$this->assertSame( 'primed-' . $listed['id'], $listed['extensions']['test-ext']['primed'] );
+			$this->assertSame( 'primed-' . $listed[ $id_key ], $listed['extensions']['test-ext']['primed'] );
 		}
 	}
 
@@ -1090,7 +1161,12 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 				'woocommerce/customers-query',
 				'customers',
 				static function (): array {
-					return array( 'include' => self::factory()->user->create_many( 2, array( 'role' => 'customer' ) ) );
+					$customer_ids = array();
+					foreach ( self::factory()->user->create_many( 2, array( 'role' => 'customer' ) ) as $user_id ) {
+						CustomersDataStore::update_registered_customer( $user_id );
+						$customer_ids[] = (int) CustomersDataStore::get_customer_id_by_user_id( $user_id );
+					}
+					return array( 'include' => $customer_ids );
 				},
 			),
 			'product_term'   => array(
@@ -1120,6 +1196,25 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 						)
 					);
 					return array( 'product_ids' => array( $product ) );
+				},
+			),
+			'order_refund'   => array(
+				'order_refund',
+				'woocommerce/order-refunds-query',
+				'refunds',
+				static function (): array {
+					$order = wc_create_order();
+					$order->set_total( '50' );
+					$order->save();
+					foreach ( array( 5, 7 ) as $amount ) {
+						wc_create_refund(
+							array(
+								'order_id' => $order->get_id(),
+								'amount'   => $amount,
+							)
+						);
+					}
+					return array( 'id' => $order->get_id() );
 				},
 			),
 		);
@@ -1155,15 +1250,32 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should call the order and order item prime callbacks once with every order and every product line.
+	 * @testdox Should call the order and order item prime callbacks once with every order and every product, shipping, fee and coupon line, including a fee a filter adds.
 	 */
 	public function test_prime_callbacks_get_orders_and_line_items(): void {
 		$product = \WC_Helper_Product::create_simple_product();
 		$orders  = array( wc_create_order(), wc_create_order() );
 		foreach ( $orders as $order ) {
 			$order->add_product( $product );
+			$order->add_item( new \WC_Order_Item_Fee() );
+			$order->add_item( new \WC_Order_Item_Shipping() );
+			$order->add_item( new \WC_Order_Item_Coupon() );
+			$order->add_item( new \WC_Order_Item_Tax() );
 			$order->save();
 		}
+		$added_fee = new \WC_Order_Item_Fee();
+		$added_fee->save();
+		$this->add_test_filter(
+			'woocommerce_order_get_items',
+			static function ( $items, $order, $types ) use ( $added_fee, $orders ) {
+				if ( array( 'fee' ) === $types && $order->get_id() === $orders[0]->get_id() ) {
+					$items[ $added_fee->get_id() ] = $added_fee;
+				}
+				return $items;
+			},
+			10,
+			3
+		);
 		$calls = array();
 		foreach ( array( 'order', 'order_item' ) as $resource_name ) {
 			$this->register_prime(
@@ -1180,11 +1292,13 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 			array(
 				'per_page'           => 2,
 				'include_line_items' => true,
+				'include_lines'      => true,
 			)
 		);
 
-		$item_ids = array_merge( ...array_map( static fn( \WC_Order $order ) => array_keys( $order->get_items() ), $orders ) );
-		$this->assertCount( 2, $item_ids );
+		$item_ids   = array_merge( ...array_map( static fn( \WC_Order $order ) => array_keys( $order->get_items( array( 'line_item', 'shipping', 'fee', 'coupon' ) ) ), $orders ) );
+		$item_ids[] = $added_fee->get_id();
+		$this->assertCount( 9, $item_ids );
 		$this->assertCount( 1, $calls['order'] );
 		$this->assertEqualsCanonicalizing( array_map( static fn( \WC_Order $order ) => $order->get_id(), $orders ), $calls['order'][0] );
 		$this->assertCount( 1, $calls['order_item'] );
@@ -1386,9 +1500,183 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 
 		ExtensibleAbilities::register_resource( 'late_resource' );
 
-		$resources = new \ReflectionProperty( ExtensibleAbilities::class, 'resources' );
-		$resources->setAccessible( true );
-		$this->assertSame( array( 'product', 'order', 'order_item', 'product_term', 'product_review', 'customer' ), array_keys( $resources->getValue() ) );
+		$this->assertFalse( ExtensibleAbilities::is_resource_registered( 'late_resource' ) );
+	}
+
+	/**
+	 * @testdox Should list the order emails of extensions in order-send-email, send them in their statuses only, send a store email without a billing email, and refuse an unknown email naming the valid ones.
+	 */
+	public function test_order_send_email_sends_the_order_emails_of_extensions(): void {
+		$this->register_order_emails();
+		$on_hold_order = \WC_Helper_Order::create_order();
+		$on_hold_order->set_status( OrderStatus::ON_HOLD );
+		$on_hold_order->set_billing_email( 'customer@example.com' );
+		$on_hold_order->save();
+		$pending_order = \WC_Helper_Order::create_order();
+		$mails         = array();
+		$capture       = static function ( $short_circuit, $atts ) use ( &$mails ) {
+			$mails[] = $atts;
+			return true;
+		};
+		add_filter( 'pre_wp_mail', $capture, 10, 2 );
+
+		$schema  = $this->get_ability( 'woocommerce/order-send-email' )['input_schema']['properties']['email'];
+		$on_hold = $this->run_ability(
+			'woocommerce/order-send-email',
+			array(
+				'id'    => $on_hold_order->get_id(),
+				'email' => 'test-ext:on-hold',
+			)
+		);
+		$note    = $this->run_ability(
+			'woocommerce/order-send-email',
+			array(
+				'id'    => $pending_order->get_id(),
+				'email' => 'test-ext:note',
+			)
+		);
+		add_filter( 'woocommerce_order_get_billing_email', '__return_empty_string' );
+		$new_order = $this->run_ability(
+			'woocommerce/order-send-email',
+			array(
+				'id'    => $pending_order->get_id(),
+				'email' => 'test-ext:new-order',
+			)
+		);
+		remove_filter( 'woocommerce_order_get_billing_email', '__return_empty_string' );
+		$mismatch = $this->run_ability_response(
+			'woocommerce/order-send-email',
+			array(
+				'id'    => $pending_order->get_id(),
+				'email' => 'test-ext:on-hold',
+			)
+		);
+		$unknown  = wp_get_ability( 'woocommerce/order-send-email' )->execute(
+			array(
+				'id'    => $pending_order->get_id(),
+				'email' => 'test-ext:missing',
+			)
+		);
+		remove_filter( 'pre_wp_mail', $capture );
+
+		$this->assertSame( array( 'invoice', 'processing', 'completed', 'test-ext:on-hold', 'test-ext:note', 'test-ext:new-order' ), $schema['enum'] );
+		$this->assertStringContainsString( 'test-ext:on-hold: Tells the customer that the order is on hold. Statuses: on-hold, failed.', $schema['description'] );
+		$this->assertStringContainsString( 'test-ext:note: Sends a reminder note. Statuses: any.', $schema['description'] );
+		$this->assertSame( 'test-ext:on-hold', $on_hold['email'] );
+		$this->assertSame( 'test-ext:note', $note['email'] );
+		$this->assertSame( 'test-ext:new-order', $new_order['email'] );
+		$this->assertCount( 3, $mails );
+		$this->assertSame( 'customer@example.com', $mails[0]['to'] );
+		$this->assertStringContainsString( 'Pay the second payment.', $mails[1]['message'] );
+		$this->assertSame( get_option( 'admin_email' ), $mails[2]['to'] );
+		$this->assertSame( 'woocommerce_ability_order_email_status_mismatch', $mismatch->get_data()['code'] );
+		$this->assertStringContainsString( 'on-hold, failed', $mismatch->get_data()['message'] );
+		$this->assertSame( 'ability_invalid_input', $unknown->get_error_code() );
+		$this->assertStringContainsString( 'test-ext:on-hold', $unknown->get_error_message() );
+		$this->assertStringContainsString( 'test-ext:note', $unknown->get_error_message() );
+	}
+
+	/**
+	 * @testdox Should point to the logs, not the mail setup, when the trigger callback of an order email throws.
+	 */
+	public function test_order_send_email_reports_a_throwing_trigger_callback(): void {
+		$this->add_test_action(
+			'woocommerce_extensible_abilities_init',
+			static function () {
+				ExtensibleAbilities::register_order_email(
+					array(
+						'namespace'        => 'test-ext',
+						'email'            => 'broken',
+						'email_class'      => 'WC_Email_Customer_Note',
+						'description'      => 'Throws before it sends.',
+						'trigger_callback' => static function () {
+							throw new \RuntimeException( 'Broken template.' );
+						},
+					)
+				);
+			}
+		);
+
+		$result = $this->run_ability_response(
+			'woocommerce/order-send-email',
+			array(
+				'id'    => \WC_Helper_Order::create_order()->get_id(),
+				'email' => 'test-ext:broken',
+			)
+		);
+
+		$this->assertSame( 'woocommerce_ability_order_email_send_failed', $result->get_data()['code'] );
+		$this->assertStringContainsString( 'WooCommerce > Status > Logs', $result->get_data()['message'] );
+	}
+
+	/**
+	 * @testdox Should refuse an order email that is already registered, and keep the first one.
+	 */
+	public function test_an_order_email_registered_twice_is_refused(): void {
+		$this->setExpectedIncorrectUsage( ExtensibleAbilities::class . '::register_order_email' );
+		$this->register_order_emails();
+		$this->add_test_action(
+			'woocommerce_extensible_abilities_init',
+			static function () {
+				ExtensibleAbilities::register_order_email(
+					array(
+						'namespace'   => 'test-ext',
+						'email'       => 'on-hold',
+						'email_class' => 'WC_Email_Customer_Invoice',
+						'description' => 'Another email.',
+					)
+				);
+			}
+		);
+
+		$this->get_ability( 'woocommerce/order-send-email' );
+
+		$this->assertSame( 'WC_Email_Customer_On_Hold_Order', ExtensibleAbilities::get_order_emails()['test-ext:on-hold']['email_class'] );
+	}
+
+	/**
+	 * Register three order emails of an extension: one sent with the default trigger in two statuses,
+	 * one whose trigger takes other arguments, sent in any status, and a store email sent in any status.
+	 */
+	private function register_order_emails(): void {
+		$this->add_test_action(
+			'woocommerce_extensible_abilities_init',
+			static function () {
+				ExtensibleAbilities::register_order_email(
+					array(
+						'namespace'   => 'test-ext',
+						'email'       => 'on-hold',
+						'email_class' => 'WC_Email_Customer_On_Hold_Order',
+						'description' => 'Tells the customer that the order is on hold.',
+						'statuses'    => array( 'wc-on-hold', OrderStatus::FAILED ),
+					)
+				);
+				ExtensibleAbilities::register_order_email(
+					array(
+						'namespace'        => 'test-ext',
+						'email'            => 'note',
+						'email_class'      => 'WC_Email_Customer_Note',
+						'description'      => 'Sends a reminder note.',
+						'trigger_callback' => static function ( \WC_Email $email, \WC_Order $order ) {
+							$email->trigger(
+								array(
+									'order_id'      => $order->get_id(),
+									'customer_note' => 'Pay the second payment.',
+								)
+							);
+						},
+					)
+				);
+				ExtensibleAbilities::register_order_email(
+					array(
+						'namespace'   => 'test-ext',
+						'email'       => 'new-order',
+						'email_class' => 'WC_Email_New_Order',
+						'description' => 'Tells the store about the order.',
+					)
+				);
+			}
+		);
 	}
 
 	/**
@@ -2279,13 +2567,11 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 				'schema'       => array( 'type' => 'string' ),
 			),
 			array( 'set_callback' => '__return_null' ),
-			array( 'input_schema' => array( 'type' => 'string' ) ),
 			array(
 				'set_callback' => 'not_a_function',
 				'input_schema' => array( 'type' => 'string' ),
 			),
 			$read + array( 'set_callback' => '__return_null' ),
-			$read + array( 'input_schema' => array( 'type' => 'string' ) ),
 			$read + array(
 				'input_schema' => array( 'type' => 'string' ),
 				'set_callback' => 'not_a_function',
@@ -2811,6 +3097,109 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should name the saved refund in the error when order-refund-create refunds and a refund field value then fails its schema.
+	 */
+	public function test_a_refund_that_saves_before_a_field_fails_names_the_saved_refund(): void {
+		$this->setExpectedIncorrectUsage( ExtensibleAbilities::class . '::register_field' );
+		$this->register_invalid_field( 'order_refund', array( 'type' => 'integer' ), 'many' );
+		$order = \WC_Helper_Order::create_order();
+		$order->set_status( OrderStatus::PROCESSING );
+		$order->save();
+
+		$result = wp_get_ability( 'woocommerce/order-refund-create' )->execute(
+			array(
+				'id'     => $order->get_id(),
+				'amount' => '5',
+			)
+		);
+
+		$this->assert_field_output_invalid( $result, 'order_refund' );
+		$refunds = wc_get_order( $order->get_id() )->get_refunds();
+		$this->assertCount( 1, $refunds );
+		$this->assertStringContainsString( 'do not send it again', $result->get_error_message() );
+		$this->assertTrue( $result->get_error_data()['saved'] );
+		$this->assertSame( $refunds[0]->get_id(), $result->get_error_data()['id'] );
+		$this->assertFalse( $result->get_error_data()['refunded_payment'] );
+	}
+
+	/**
+	 * @testdox Should name the saved refund and say the gateway refunded it when a refund field callback throws after a gateway refund.
+	 */
+	public function test_a_gateway_refund_whose_field_callback_throws_names_the_saved_refund(): void {
+		$this->setExpectedIncorrectUsage( ExtensibleAbilities::class . '::register_field' );
+		$this->add_test_action(
+			'woocommerce_extensible_abilities_init',
+			static function () {
+				ExtensibleAbilities::register_field(
+					array(
+						'resource'      => 'order_refund',
+						'namespace'     => 'invalid-ext',
+						'field'         => 'bad',
+						'output_schema' => array( 'type' => 'string' ),
+						'get_callback'  => static function () {
+							throw new \RuntimeException( 'Secret failure' );
+						},
+					)
+				);
+			}
+		);
+		$gateway           = new class() extends \WC_Payment_Gateway {
+			/**
+			 * Set the ID and the refund support.
+			 */
+			public function __construct() {
+				$this->id       = 'field_test_gateway';
+				$this->enabled  = 'yes';
+				$this->supports = array( 'products', 'refunds' );
+			}
+
+			/**
+			 * Refund the payment.
+			 *
+			 * @param int        $order_id Order ID.
+			 * @param float|null $amount   Amount.
+			 * @param string     $reason   Reason.
+			 * @return bool
+			 */
+			public function process_refund( $order_id, $amount = null, $reason = '' ) {
+				unset( $order_id, $amount, $reason );
+				return true;
+			}
+		};
+		$gateways          = WC()->payment_gateways();
+		$original_gateways = $gateways->payment_gateways;
+		$gateways->payment_gateways['field_test_gateway'] = $gateway;
+		$order = \WC_Helper_Order::create_order();
+		$order->set_payment_method( 'field_test_gateway' );
+		$order->set_status( OrderStatus::PROCESSING );
+		$order->save();
+
+		try {
+			$result = wp_get_ability( 'woocommerce/order-refund-create' )->execute(
+				array(
+					'id'             => $order->get_id(),
+					'amount'         => '5',
+					'refund_payment' => true,
+				)
+			);
+		} finally {
+			$gateways->payment_gateways = $original_gateways;
+		}
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'woocommerce_ability_extension_failed', $result->get_error_code(), $result->get_error_message() );
+		$this->assertStringNotContainsString( 'Secret failure', $result->get_error_message() );
+		$refunds = wc_get_order( $order->get_id() )->get_refunds();
+		$this->assertCount( 1, $refunds );
+		$this->assertTrue( $refunds[0]->get_refunded_payment() );
+		$this->assertStringContainsString( 'do not send it again', $result->get_error_message() );
+		$this->assertSame( 500, $result->get_error_data()['status'] );
+		$this->assertTrue( $result->get_error_data()['saved'] );
+		$this->assertSame( $refunds[0]->get_id(), $result->get_error_data()['id'] );
+		$this->assertTrue( $result->get_error_data()['refunded_payment'] );
+	}
+
+	/**
 	 * @testdox Should name the saved order in the error when order-update-status saves and an order field value then fails its schema.
 	 */
 	public function test_an_order_status_that_saves_before_a_field_fails_names_the_saved_order(): void {
@@ -3007,11 +3396,9 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should write extension fields in product create and in order status update.
+	 * @testdox Should accept extension fields in product create, and none in the order write abilities.
 	 */
-	public function test_product_create_and_order_status_update_write_fields(): void {
-		$order = \WC_Helper_Order::create_order();
-
+	public function test_product_create_writes_fields_and_order_abilities_do_not(): void {
 		$created = $this->run_ability(
 			'woocommerce/product-create',
 			array(
@@ -3019,20 +3406,52 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 				'extensions' => array( 'test-ext' => array( 'color' => 'blue' ) ),
 			)
 		);
-		$updated = $this->run_ability(
+
+		$this->assertSame( 'blue', wc_get_product( $created['product']['id'] )->get_meta( '_test_color' ) );
+		foreach ( array( 'woocommerce/order-create', 'woocommerce/order-update', 'woocommerce/order-update-status' ) as $name ) {
+			$this->assertArrayNotHasKey( 'extensions', $this->get_ability( $name )['input_schema']['properties'], $name );
+		}
+	}
+
+	/**
+	 * @testdox Should run no order validator and no order sync in order-create, order-update and order-update-status.
+	 */
+	public function test_order_write_abilities_run_no_validators_and_no_syncs(): void {
+		$calls = 0;
+		$count = static function () use ( &$calls ) {
+			++$calls;
+			return null;
+		};
+		$this->register_validator( 'order', 'test-ext', $count );
+		$this->register_sync( 'order', 'test-ext', $count );
+		$this->reset_registries();
+		AbilitiesLoader::init_extensions();
+		$product = \WC_Helper_Product::create_simple_product();
+		$order   = \WC_Helper_Order::create_order();
+
+		$created = $this->run_ability_response(
+			'woocommerce/order-create',
+			array( 'line_items' => array( array( 'product_id' => $product->get_id() ) ) )
+		);
+		$updated = $this->run_ability_response(
+			'woocommerce/order-update',
+			array(
+				'id'       => $order->get_id(),
+				'shipping' => array( 'city' => 'Lisbon' ),
+			)
+		);
+		$status  = $this->run_ability_response(
 			'woocommerce/order-update-status',
 			array(
-				'id'         => $order->get_id(),
-				'status'     => 'on-hold',
-				'extensions' => array( 'test-ext' => array( 'gift_message' => 'Happy birthday' ) ),
+				'id'     => $order->get_id(),
+				'status' => 'on-hold',
 			)
 		);
 
-		$saved = wc_get_order( $order->get_id() );
-		$this->assertSame( 'blue', wc_get_product( $created['product']['id'] )->get_meta( '_test_color' ) );
-		$this->assertSame( 'on-hold', $saved->get_status() );
-		$this->assertSame( 'Happy birthday', $saved->get_meta( '_test_gift_message' ) );
-		$this->assertSame( 'Happy birthday', $updated['order']['extensions']['test-ext']['gift_message'] );
+		$this->assertSame( 200, $created->get_status() );
+		$this->assertSame( 200, $updated->get_status() );
+		$this->assertSame( 200, $status->get_status() );
+		$this->assertSame( 0, $calls );
 	}
 
 	/**
@@ -3381,8 +3800,8 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$this->register_sync(
 			'product',
 			'test-ext',
-			static function ( array $saved, ActionableAbility $ability ) use ( &$calls ) {
-				$calls[] = array( $ability->get_name(), array_map( 'get_class', $saved ), array_map( static fn( \WC_Data $saved_object ) => $saved_object->get_id(), $saved ) );
+			static function ( array $saved, array $context ) use ( &$calls ) {
+				$calls[] = array( $context['ability'], array_map( 'get_class', $saved ), array_map( static fn( \WC_Data $saved_object ) => $saved_object->get_id(), $saved ) );
 				$prices  = array();
 				foreach ( $saved as $object ) {
 					if ( $object instanceof \WC_Product_Variation ) {
@@ -3407,19 +3826,18 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should give a sync the deleted objects and the input of the call.
+	 * @testdox Should give a sync the deleted and the trashed objects of the call.
 	 */
-	public function test_a_sync_gets_the_deleted_objects_and_the_input(): void {
+	public function test_a_sync_gets_the_deleted_and_trashed_objects(): void {
 		$contexts = array();
 		$this->register_sync(
 			'product',
 			'test-ext',
-			static function ( array $saved, ActionableAbility $ability, array $context ) use ( &$contexts ) {
+			static function ( array $saved, array $context ) use ( &$contexts ) {
 				$contexts[] = array(
 					'saved'   => array_map( static fn( \WC_Data $item ) => $item->get_id(), $saved ),
 					'deleted' => array_map( static fn( \WC_Data $item ) => $item->get_id(), $context['deleted'] ),
 					'trashed' => array_map( static fn( \WC_Data $item ) => $item->get_id(), $context['trashed'] ),
-					'input'   => $context['input'],
 				);
 				return null;
 			}
@@ -3456,7 +3874,6 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$this->assertSame( array(), $contexts[0]['deleted'] );
 		$this->assertSame( array( $created['product']['id'] ), $contexts[1]['saved'] );
 		$this->assertSame( array( $created['product']['variation_ids'][1] ), $contexts[1]['deleted'] );
-		$this->assertSame( $input, $contexts[1]['input'] );
 		$this->assertSame( array( $created['product']['id'] ), $contexts[2]['saved'], 'A variation delete saves the parent.' );
 		$this->assertSame( array( $created['product']['variation_ids'][0] ), $contexts[2]['deleted'] );
 		$this->assertSame( array(), $contexts[3]['saved'] );
@@ -3464,6 +3881,148 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$this->assertSame( array( $created['product']['id'] ), $contexts[3]['trashed'], 'A trash reports the parent as trashed.' );
 		$this->assertSame( array( $created['product']['id'] ), $contexts[4]['deleted'], 'A parent delete reports the parent; its variations were deleted before.' );
 		$this->assertSame( array(), $contexts[4]['trashed'] );
+	}
+
+	/**
+	 * Register `test-ext.vendor` on a resource: a writable field with no set_callback, as a field kept outside the object has.
+	 *
+	 * @param string $resource_name Resource.
+	 */
+	private function register_vendor_field( string $resource_name ): void {
+		$this->add_test_action(
+			'woocommerce_extensible_abilities_init',
+			static function () use ( $resource_name ) {
+				ExtensibleAbilities::register_field(
+					array(
+						'resource'     => $resource_name,
+						'namespace'    => 'test-ext',
+						'field'        => 'vendor',
+						'input_schema' => self::nullable( array( 'type' => 'string' ) ),
+					)
+				);
+			}
+		);
+	}
+
+	/**
+	 * @testdox Should give validators and syncs the sent fields of their own namespace for each object, with a sent null.
+	 */
+	public function test_validators_and_syncs_get_the_sent_fields_of_each_object(): void {
+		$seen   = array();
+		$record = static function ( string $step, array $objects, array $context ) use ( &$seen ) {
+			foreach ( $objects as $object ) {
+				$seen[ $step ][ $object->get_sku() ] = $context['fields'][ $object ];
+			}
+			$seen[ $step ]['other'] = $context['fields'][ new \WC_Product() ];
+			return null;
+		};
+		$this->register_validator( 'product', 'test-ext', static fn( \WC_Product $product, array $context ) => $record( 'validator', array( $product ), $context ) );
+		$this->register_sync( 'product', 'test-ext', static fn( array $saved, array $context ) => $record( 'sync', $saved, $context ) );
+		$this->register_vendor_field( 'product' );
+		$this->reset_registries();
+		$input                                = $this->get_shirt_input();
+		$input['sku']                         = 'shirt';
+		$input['extensions']                  = array(
+			'test-ext'  => array(
+				'color'  => 'blue',
+				'vendor' => 'acme',
+			),
+			'other_ext' => array( 'size' => 'small' ),
+		);
+		$input['variations'][0]['extensions'] = array( 'test-ext' => array( 'vendor' => null ) );
+
+		$this->run_ability( 'woocommerce/product-create', $input );
+
+		$expected = array(
+			'shirt'   => array(
+				'color'  => 'blue',
+				'vendor' => 'acme',
+			),
+			'other'   => array(),
+			'shirt-s' => array( 'vendor' => null ),
+			'shirt-m' => array(),
+		);
+		$this->assertEquals( $expected, $seen['validator'] );
+		$this->assertEquals( $expected, $seen['sync'] );
+		$this->assertNull( $seen['validator']['shirt-s']['vendor'] );
+		$this->assertNull( $seen['sync']['shirt-s']['vendor'] );
+	}
+
+	/**
+	 * @testdox Should leave a value that its set_callback refused out of the sent fields.
+	 */
+	public function test_a_refused_value_is_not_in_the_sent_fields(): void {
+		$seen = null;
+		$this->register_validator(
+			'product',
+			'test-ext',
+			static function ( \WC_Product $product, array $context ) use ( &$seen ) {
+				$seen = $context['fields'][ $product ];
+				return null;
+			}
+		);
+		$this->register_vendor_field( 'product' );
+		$this->reset_registries();
+		$product = \WC_Helper_Product::create_simple_product();
+
+		$response = $this->run_ability_response(
+			'woocommerce/product-update',
+			array(
+				'id'         => $product->get_id(),
+				'extensions' => array(
+					'test-ext' => array(
+						'color'  => 'reject',
+						'vendor' => 'acme',
+					),
+				),
+			)
+		);
+
+		$this->assertSame( 400, $response->get_status() );
+		$this->assertSame( array( 'vendor' => 'acme' ), $seen );
+	}
+
+	/**
+	 * @testdox Should give a sync the saved objects of its own resource, and the whole call in the context.
+	 */
+	public function test_a_sync_gets_the_saved_objects_of_its_own_resource(): void {
+		$seen = array();
+		foreach ( array( 'product', 'order_item' ) as $resource_name ) {
+			$this->register_sync(
+				$resource_name,
+				'test-ext',
+				static function ( array $saved, array $context ) use ( &$seen, $resource_name ) {
+					$seen[ $resource_name ] = array(
+						'saved'   => array_map( 'get_class', $saved ),
+						'objects' => array_map( 'get_class', $context['objects'] ),
+						'primary' => get_class( $context['primary'] ),
+						'fields'  => array_map( static fn( \WC_Data $item ) => $context['fields'][ $item ], $context['objects'] ),
+					);
+					return null;
+				}
+			);
+		}
+		$this->register_vendor_field( 'order_item' );
+		$this->register_product_with_item_ability();
+		$this->reset_registries();
+		$product = \WC_Helper_Product::create_simple_product( true, array( 'name' => 'Pen' ) );
+
+		$this->run_ability(
+			'test-ext/product-with-item',
+			array(
+				'id'              => $product->get_id(),
+				'name'            => 'Pencil',
+				'item_extensions' => array( 'test-ext' => array( 'vendor' => 'acme' ) ),
+			)
+		);
+
+		$whole_call = array(
+			'objects' => array( 'WC_Product_Simple', 'WC_Order_Item_Product' ),
+			'primary' => 'WC_Product_Simple',
+			'fields'  => array( array(), array( 'vendor' => 'acme' ) ),
+		);
+		$this->assertSame( array( 'saved' => array( 'WC_Product_Simple' ) ) + $whole_call, $seen['product'] );
+		$this->assertSame( array( 'saved' => array( 'WC_Order_Item_Product' ) ) + $whole_call, $seen['order_item'] );
 	}
 
 	/**
@@ -3501,7 +4060,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$this->register_validator(
 			'product',
 			'test-ext',
-			static function ( \WC_Product $product, ActionableAbility $ability, array $context ) use ( &$seen ) {
+			static function ( \WC_Product $product, array $context ) use ( &$seen ) {
 				if ( $product instanceof \WC_Product_Variation ) {
 					$seen[ $product->get_sku() ] = array_map( static fn( \WC_Product $item ) => $item->get_meta( '_test_color' ), $context['objects'] );
 				}
@@ -3642,7 +4201,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$this->register_validator(
 			'product',
 			'test-ext',
-			static fn( \WC_Product $product, ActionableAbility $ability ) => 'woocommerce/product-delete' === $ability->get_name() && 'keep' === $product->get_sku()
+			static fn( \WC_Product $product, array $context ) => 'woocommerce/product-delete' === $context['ability'] && 'keep' === $product->get_sku()
 				? new \WP_Error( 'test_keep', 'Keep it.' )
 				: null
 		);
@@ -3680,7 +4239,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$this->register_validator(
 			'product',
 			'test-ext',
-			static function ( \WC_Product $product, ActionableAbility $ability, array $context ) use ( &$seen ) {
+			static function ( \WC_Product $product, array $context ) use ( &$seen ) {
 				if ( $product instanceof \WC_Product_Variation ) {
 					$seen[] = array( $product->get_parent_id(), $context['primary']->get_name(), $context['deleting'] );
 				}
@@ -3710,7 +4269,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$this->register_validator(
 			'product',
 			'test-ext',
-			static function ( \WC_Product $product, ActionableAbility $ability, array $context ) use ( &$seen, $kept ) {
+			static function ( \WC_Product $product, array $context ) use ( &$seen, $kept ) {
 				$seen[ $product->get_id() ] = $context['deleting'];
 				return $context['deleting'] && $kept === $product->get_id()
 					? new \WP_Error( 'test_keep', 'Keep it.' )
@@ -3768,8 +4327,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$this->register_validator(
 			'product',
 			'test-ext',
-			static function ( \WC_Product $product, ActionableAbility $ability, array $context ) use ( &$seen, &$refuse ) {
-				unset( $ability );
+			static function ( \WC_Product $product, array $context ) use ( &$seen, &$refuse ) {
 				$seen[ $product->get_id() ] = $context['deleting'];
 				return $refuse && $context['deleting'] ? new \WP_Error( 'test_keep', 'Keep them.' ) : null;
 			}
@@ -3777,7 +4335,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$this->register_sync(
 			'product',
 			'test-ext',
-			static function ( array $saved, ActionableAbility $ability, array $context ) use ( &$deleted ) {
+			static function ( array $saved, array $context ) use ( &$deleted ) {
 				unset( $saved, $ability );
 				$deleted = array_map( static fn( \WC_Data $item ) => $item->get_id(), $context['deleted'] );
 				return null;
@@ -3816,8 +4374,8 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$this->register_validator(
 			'product',
 			'test-ext',
-			static function ( \WC_Product $product, ActionableAbility $ability, array $context ) use ( &$seen, &$refuse, $kept ) {
-				$seen[ $product->get_id() ] = array( $ability->get_name(), $context['deleting'] );
+			static function ( \WC_Product $product, array $context ) use ( &$seen, &$refuse, $kept ) {
+				$seen[ $product->get_id() ] = array( $context['ability'], $context['deleting'] );
 				return $refuse && $kept === $product->get_id()
 					? new \WP_Error( 'test_keep', 'Keep it.' )
 					: null;
@@ -3857,16 +4415,15 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$this->register_validator(
 			'order',
 			'test-ext',
-			static function ( \WC_Order $order, ActionableAbility $ability, array $context ) use ( &$seen, &$refuse ) {
-				$seen[] = array( $order->get_id(), $ability->get_name(), $context['deleting'] );
+			static function ( \WC_Order $order, array $context ) use ( &$seen, &$refuse ) {
+				$seen[] = array( $order->get_id(), $context['ability'], $context['deleting'] );
 				return $refuse ? new \WP_Error( 'test_cancel_first', 'Cancel it first.' ) : null;
 			}
 		);
 		$this->register_sync(
 			'order',
 			'test-ext',
-			static function ( array $saved, ActionableAbility $ability, array $context ) use ( &$synced ) {
-				unset( $ability );
+			static function ( array $saved, array $context ) use ( &$synced ) {
 				$synced[] = array(
 					count( $saved ),
 					array_map( static fn( \WC_Order $order ) => $order->get_id(), $context['trashed'] ),
@@ -3933,8 +4490,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$this->register_validator(
 			'order',
 			'test-ext',
-			static function ( \WC_Abstract_Order $order, ActionableAbility $ability, array $context ) use ( &$seen, &$refuse, $refund_id ) {
-				unset( $ability );
+			static function ( \WC_Abstract_Order $order, array $context ) use ( &$seen, &$refuse, $refund_id ) {
 				$seen[ $order->get_id() ] = $context['deleting'];
 				return $refuse && $refund_id === $order->get_id() ? new \WP_Error( 'test_keep_refund', 'Keep the refund.' ) : null;
 			}
@@ -3942,7 +4498,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$this->register_sync(
 			'order',
 			'test-ext',
-			static function ( array $saved, ActionableAbility $ability, array $context ) use ( &$deleted ) {
+			static function ( array $saved, array $context ) use ( &$deleted ) {
 				unset( $saved, $ability );
 				$deleted = array_map( static fn( \WC_Abstract_Order $order ) => $order->get_id(), $context['deleted'] );
 			}
@@ -3994,8 +4550,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 			$this->register_validator(
 				'order',
 				'test-ext',
-				static function ( \WC_Abstract_Order $order, ActionableAbility $ability, array $context ) use ( &$seen, &$refuse, $grandchild_id ) {
-					unset( $ability );
+				static function ( \WC_Abstract_Order $order, array $context ) use ( &$seen, &$refuse, $grandchild_id ) {
 					$seen[ $order->get_id() ] = $context['deleting'];
 					return $refuse && $grandchild_id === $order->get_id() ? new \WP_Error( 'test_keep_child', 'Keep the refund of the child.' ) : null;
 				}
@@ -4003,7 +4558,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 			$this->register_sync(
 				'order',
 				'test-ext',
-				static function ( array $saved, ActionableAbility $ability, array $context ) use ( &$deleted ) {
+				static function ( array $saved, array $context ) use ( &$deleted ) {
 					unset( $saved, $ability );
 					$deleted = array_map( static fn( \WC_Abstract_Order $order ) => $order->get_id(), $context['deleted'] );
 				}
@@ -4253,6 +4808,44 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should refuse to trash a product or an order that is already in the trash, and run no sync.
+	 */
+	public function test_a_repeat_trash_is_refused_and_runs_no_sync(): void {
+		$synced = array();
+		foreach ( array( 'product', 'order' ) as $resource_name ) {
+			$this->register_sync(
+				$resource_name,
+				'test-ext',
+				static function ( array $saved, array $context ) use ( &$synced, $resource_name ) {
+					unset( $saved );
+					$synced[] = array( $resource_name, array_map( static fn( \WC_Data $item ) => $item->get_id(), $context['trashed'] ) );
+					return null;
+				}
+			);
+		}
+		$product = \WC_Helper_Product::create_simple_product();
+		$order   = OrderHelper::create_order();
+
+		$this->run_ability( 'woocommerce/product-delete', array( 'id' => $product->get_id() ) );
+		$this->run_ability( 'woocommerce/order-delete', array( 'id' => $order->get_id() ) );
+		$product_again = $this->run_ability_response( 'woocommerce/product-delete', array( 'id' => $product->get_id() ) );
+		$order_again   = $this->run_ability_response( 'woocommerce/order-delete', array( 'id' => $order->get_id() ) );
+
+		$this->assertSame( 409, $product_again->get_status() );
+		$this->assertSame( 'woocommerce_ability_product_already_trashed', $product_again->get_data()['code'] );
+		$this->assertSame( 409, $order_again->get_status() );
+		$this->assertSame( 'woocommerce_ability_order_already_trashed', $order_again->get_data()['code'] );
+		$this->assertSame(
+			array(
+				array( 'product', array( $product->get_id() ) ),
+				array( 'order', array( $order->get_id() ) ),
+			),
+			$synced,
+			'Only the first trash of each object should run the syncs.'
+		);
+	}
+
+	/**
 	 * @testdox Should refuse a sync on a resource that is not registered.
 	 */
 	public function test_a_sync_on_an_unregistered_resource_is_refused(): void {
@@ -4341,8 +4934,9 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 						'input_schema'        => array(
 							'type'       => 'object',
 							'properties' => array(
-								'id'   => array( 'type' => 'integer' ),
-								'name' => array( 'type' => 'string' ),
+								'id'              => array( 'type' => 'integer' ),
+								'name'            => array( 'type' => 'string' ),
+								'item_extensions' => array( 'type' => 'object' ),
 							),
 						),
 						'output_schema'       => array( 'type' => 'object' ),
@@ -4468,9 +5062,9 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should call WC_Order::update_status() with the feature off, and refuse an order class that only overrides it with the feature on.
+	 * @testdox Should call WC_Order::update_status() with the feature off and on.
 	 */
-	public function test_the_feature_off_path_calls_update_status(): void {
+	public function test_order_update_status_calls_update_status(): void {
 		$calls        = 0;
 		$order_class  = get_class(
 			new class() extends \WC_Order {
@@ -4512,17 +5106,9 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 				)
 			);
 
-			$calls = $order_class::$calls;
-			if ( $enabled ) {
-				$this->assertSame( 400, $response->get_status() );
-				$this->assertSame( 'woocommerce_data_staging_unsupported', $response->get_data()['code'] );
-				$this->assertSame( 0, $calls );
-				$this->assertSame( 'pending', wc_get_order( $order->get_id() )->get_status() );
-			} else {
-				$this->assertSame( 200, $response->get_status() );
-				$this->assertSame( 1, $calls );
-				$this->assertSame( 'completed', wc_get_order( $order->get_id() )->get_status() );
-			}
+			$this->assertSame( 200, $response->get_status() );
+			$this->assertSame( 1, $order_class::$calls );
+			$this->assertSame( 'completed', wc_get_order( $order->get_id() )->get_status() );
 		}
 	}
 
@@ -4667,6 +5253,53 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	}
 
 	/**
+	 * Change failures with a working or failing logger.
+	 *
+	 * @return array
+	 */
+	public static function provider_change_failures(): array {
+		return array(
+			'exception'      => array( new \RuntimeException( 'Ledger table is locked.' ), false ),
+			'type error'     => array( new \TypeError( 'Invalid ledger type.' ), false ),
+			'logger failure' => array( new \RuntimeException( 'Ledger table is locked.' ), true ),
+		);
+	}
+
+	/**
+	 * @testdox Should return a fixed 500 error for a failed change even if logging fails.
+	 * @dataProvider provider_change_failures
+	 *
+	 * @param \Throwable $failure      Failure from the change step.
+	 * @param bool       $logger_fails Whether the logger throws.
+	 */
+	public function test_a_change_that_throws_returns_a_fixed_error( \Throwable $failure, bool $logger_fails ): void {
+		$this->register_order_status_ability( TestThrowingOrderAbility::class );
+		$ability = wp_get_ability( 'test-ext/order-status' );
+		$this->assertInstanceOf( TestThrowingOrderAbility::class, $ability );
+		$ability->failure = $failure;
+
+		$order  = \WC_Helper_Order::create_order();
+		$logger = $this->getMockBuilder( \WC_Logger_Interface::class )->getMock();
+		$log    = $logger->expects( $this->once() )->method( 'error' )->with(
+			'Ability "test-ext/order-status" failed during change: ' . $failure->getMessage(),
+			array( 'source' => 'woocommerce-abilities' )
+		);
+		if ( $logger_fails ) {
+			$log->willThrowException( new \RuntimeException( 'Logger broke' ) );
+		}
+		add_filter( 'woocommerce_logging_class', static fn() => $logger );
+
+		$response = $this->run_ability_response( 'test-ext/order-status', array( 'id' => $order->get_id() ) );
+
+		$this->assertSame( 500, $response->get_status() );
+		$this->assertSame( 'woocommerce_ability_save_failed', $response->get_data()['code'] );
+		$this->assertSame( 'The change could not be saved.', $response->get_data()['message'] );
+		$data = wp_json_encode( $response->get_data() );
+		$this->assertStringNotContainsString( $failure->getMessage(), $data );
+		$this->assertStringNotContainsString( 'Logger broke', $data );
+	}
+
+	/**
 	 * @testdox Should return a fixed 500 error when the order write fails, though the order's save() catches the exception.
 	 */
 	public function test_a_failed_order_write_returns_a_fixed_error(): void {
@@ -4763,8 +5396,6 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 			$this->assertSame( 2, substr_count( wp_json_encode( $schema ), '"color"' ) );
 			$this->assertArrayNotHasKey( 'oneOf', $schema );
 		}
-		$order = $this->get_ability( 'woocommerce/order-update-status' )['input_schema'];
-		$this->assertSame( array( 'string', 'null' ), array_column( $order['properties']['extensions']['properties']['test-ext']['properties']['gift_message']['anyOf'], 'type' ) );
 		$delete = $this->get_ability( 'woocommerce/product-delete' )['input_schema'];
 		$this->assertArrayNotHasKey( 'extensions', $delete['properties'], 'A delete writes no extension fields.' );
 	}
@@ -5091,7 +5722,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$this->register_sync(
 			'product',
 			'test-ext',
-			static function ( array $saved, ActionableAbility $ability, array $context ) use ( &$deleted, &$refuse ) {
+			static function ( array $saved, array $context ) use ( &$deleted, &$refuse ) {
 				unset( $saved, $ability );
 				$deleted = array_map( static fn( \WC_Data $item ) => $item->get_id(), $context['deleted'] );
 				return $refuse ? new \WP_Error( 'test_refused', 'Refused.' ) : null;
@@ -5645,224 +6276,8 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$this->assertSame( 'woocommerce_invalid_product_type', $refused->get_data()['code'] );
 	}
 
-	/**
-	 * @testdox Should write an order extension field and the shipping address in one save, and save nothing when a validator refuses.
-	 */
-	public function test_order_update_writes_extension_fields_and_runs_validators(): void {
-		$this->add_test_action(
-			'woocommerce_extensible_abilities_init',
-			static function () {
-				ExtensibleAbilities::register_field(
-					array(
-						'resource'      => 'order',
-						'namespace'     => 'test-ext',
-						'field'         => 'priority',
-						'output_schema' => array( 'type' => 'string' ),
-						'input_schema'  => array( 'type' => 'string' ),
-						'get_callback'  => static function ( \WC_Order $order ) {
-							return $order->get_meta( '_test_priority' );
-						},
-						'set_callback'  => static function ( \WC_Order $order, $value ) {
-							$order->update_meta_data( '_test_priority', $value );
-						},
-					)
-				);
-			}
-		);
-		$this->register_validator(
-			'order',
-			'test-ext',
-			static function ( \WC_Order $order ) {
-				return 'Closed' === $order->get_shipping_city() ? new \WP_Error( 'test_refused', 'Refused.' ) : null;
-			}
-		);
-		$this->reset_registries();
-		AbilitiesLoader::init_extensions();
-		$order = \WC_Helper_Order::create_order();
-		$saves = 0;
-		$count = static function () use ( &$saves ) {
-			++$saves;
-		};
-		$this->add_test_action( 'woocommerce_update_order', $count );
 
-		$output  = $this->run_ability(
-			'woocommerce/order-update',
-			array(
-				'id'         => $order->get_id(),
-				'shipping'   => array( 'city' => 'Lisbon' ),
-				'extensions' => array( 'test-ext' => array( 'priority' => 'high' ) ),
-			)
-		);
-		$refused = $this->run_ability_response(
-			'woocommerce/order-update',
-			array(
-				'id'         => $order->get_id(),
-				'shipping'   => array( 'city' => 'Closed' ),
-				'extensions' => array( 'test-ext' => array( 'priority' => 'low' ) ),
-			)
-		);
 
-		wp_cache_flush();
-		$saved = wc_get_order( $order->get_id() );
-		$this->assertSame( 1, $saves );
-		$this->assertSame( 'high', $output['order']['extensions']['test-ext']['priority'] );
-		$this->assertSame( 400, $refused->get_status() );
-		$this->assertSame( 'test-ext:test_refused', $refused->get_data()['code'] );
-		$this->assertSame( 'Lisbon', $saved->get_shipping_city() );
-		$this->assertSame( 'high', $saved->get_meta( '_test_priority' ) );
-	}
-
-	/**
-	 * @testdox Should create an order with an extension field in one save, show validators the sent status, and create nothing when a validator refuses.
-	 */
-	public function test_order_create_writes_extension_fields_and_runs_validators(): void {
-		$this->add_test_action(
-			'woocommerce_extensible_abilities_init',
-			static function () {
-				ExtensibleAbilities::register_field(
-					array(
-						'resource'      => 'order',
-						'namespace'     => 'test-ext',
-						'field'         => 'priority',
-						'output_schema' => array( 'type' => 'string' ),
-						'input_schema'  => array( 'type' => 'string' ),
-						'get_callback'  => static function ( \WC_Order $order ) {
-							return $order->get_meta( '_test_priority' );
-						},
-						'set_callback'  => static function ( \WC_Order $order, $value ) {
-							$order->update_meta_data( '_test_priority', $value );
-						},
-					)
-				);
-			}
-		);
-		$seen = array();
-		$this->register_validator(
-			'order',
-			'test-ext',
-			static function ( \WC_Order $order ) use ( &$seen ) {
-				$seen[] = array( $order->get_status(), count( $order->get_items() ), $order->get_total() );
-				return 'Closed' === $order->get_shipping_city() ? new \WP_Error( 'test_refused', 'Refused.' ) : null;
-			}
-		);
-		$this->reset_registries();
-		AbilitiesLoader::init_extensions();
-		$product = \WC_Helper_Product::create_simple_product( true, array( 'regular_price' => '10' ) );
-		$writes  = array(
-			'woocommerce_new_order'    => 0,
-			'woocommerce_update_order' => 0,
-		);
-		foreach ( array_keys( $writes ) as $hook ) {
-			$this->add_test_action(
-				$hook,
-				static function () use ( &$writes, $hook ) {
-					++$writes[ $hook ];
-				}
-			);
-		}
-		$before = wc_get_orders(
-			array(
-				'limit'  => -1,
-				'return' => 'ids',
-			)
-		);
-
-		$output  = $this->run_ability(
-			'woocommerce/order-create',
-			array(
-				'status'     => 'processing',
-				'shipping'   => array( 'city' => 'Lisbon' ),
-				'line_items' => array( array( 'product_id' => $product->get_id() ) ),
-				'extensions' => array( 'test-ext' => array( 'priority' => 'high' ) ),
-			)
-		);
-		$refused = $this->run_ability_response(
-			'woocommerce/order-create',
-			array(
-				'shipping'   => array( 'city' => 'Closed' ),
-				'line_items' => array( array( 'product_id' => $product->get_id() ) ),
-				'extensions' => array( 'test-ext' => array( 'priority' => 'low' ) ),
-			)
-		);
-
-		wp_cache_flush();
-		$saved = wc_get_order( $output['order']['id'] );
-		$this->assertSame( 1, $writes['woocommerce_new_order'] );
-		$this->assertSame( 0, $writes['woocommerce_update_order'], 'The order should save once, with its lines, totals and status.' );
-		$this->assertSame( array( 'processing', 1, '10.00' ), $seen[0], 'The validator should see the status and totals that the save writes.' );
-		$this->assertSame( 'high', $output['order']['extensions']['test-ext']['priority'] );
-		$this->assertSame( 'high', $saved->get_meta( '_test_priority' ) );
-		$this->assertSame( 400, $refused->get_status() );
-		$this->assertSame( 'test-ext:test_refused', $refused->get_data()['code'] );
-		$this->assertEqualsCanonicalizing(
-			array_merge( $before, array( $saved->get_id() ) ),
-			wc_get_orders(
-				array(
-					'limit'  => -1,
-					'return' => 'ids',
-				)
-			),
-			'The refused call should create no order.'
-		);
-	}
-
-	/**
-	 * @testdox Should show an order validator the saved address fields that Core refuses, and save nothing.
-	 */
-	public function test_an_order_validator_sees_the_saved_values_of_refused_address_fields(): void {
-		$seen = array();
-		$this->register_validator(
-			'order',
-			'test-ext',
-			static function ( \WC_Order $order ) use ( &$seen ) {
-				$seen[] = array( $order->get_shipping_country(), $order->get_shipping_state(), $order->get_shipping_postcode(), $order->get_shipping_city() );
-				return null;
-			}
-		);
-		$this->reset_registries();
-		AbilitiesLoader::init_extensions();
-		$order = \WC_Helper_Order::create_order();
-		$order->set_shipping_country( 'US' );
-		$order->set_shipping_state( 'CA' );
-		$order->set_shipping_postcode( '94110' );
-		$order->set_shipping_city( 'Before' );
-		$order->save();
-
-		$bad_country  = $this->run_ability_response(
-			'woocommerce/order-update',
-			array(
-				'id'       => $order->get_id(),
-				'shipping' => array(
-					'country'  => 'XX',
-					'state'    => 'ZZ',
-					'postcode' => 'nope',
-					'city'     => 'After',
-				),
-			)
-		);
-		$bad_postcode = $this->run_ability_response(
-			'woocommerce/order-update',
-			array(
-				'id'       => $order->get_id(),
-				'shipping' => array(
-					'postcode' => 'not a zip',
-					'city'     => 'After',
-				),
-			)
-		);
-
-		$this->assertSame( 400, $bad_country->get_status() );
-		$this->assertSame( 400, $bad_postcode->get_status() );
-		$this->assertSame(
-			array(
-				array( 'US', 'CA', '94110', 'After' ),
-				array( 'US', 'CA', '94110', 'After' ),
-			),
-			$seen
-		);
-		wp_cache_flush();
-		$this->assertSame( 'Before', wc_get_order( $order->get_id() )->get_shipping_city() );
-	}
 
 	/**
 	 * @testdox Should recalculate with calculate_totals() after the save when the feature is off.
@@ -5889,14 +6304,13 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$order->save();
 
 		$calls  = array();
-		$record = static function ( $and_taxes, $listened, $staged ) use ( &$calls ) {
+		$record = static function ( $and_taxes, $listened ) use ( &$calls ) {
 			$calls[] = array(
-				'staged'   => $staged,
 				'quantity' => array_sum( array_map( static fn( $item ) => $item->get_quantity(), wc_get_order( $listened->get_id() )->get_items() ) ),
 				'tax_ids'  => array_map( static fn( $tax ) => $tax->get_id(), array_values( $listened->get_taxes() ) ),
 			);
 		};
-		add_action( 'woocommerce_order_after_calculate_totals', $record, 10, 3 );
+		add_action( 'woocommerce_order_after_calculate_totals', $record, 10, 2 );
 
 		$result = wp_get_ability( 'woocommerce/order-update' )->execute(
 			array(
@@ -5914,124 +6328,17 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 
 		$this->assertNotWPError( $result );
 		$this->assertCount( 1, $calls );
-		$this->assertFalse( $calls[0]['staged'] );
 		$this->assertSame( 3, $calls[0]['quantity'] );
 		$this->assertGreaterThan( 0, $calls[0]['tax_ids'][0] );
 		$this->assertSame( '33.00', wc_get_order( $order->get_id() )->get_total() );
 	}
 
-	/**
-	 * @testdox Should save no line change and fire no totals action when a validator refuses, and fire it staged once when the change saves.
-	 */
-	public function test_order_update_refusal_saves_no_line_change(): void {
-		$this->register_validator(
-			'order',
-			'test-ext',
-			static function ( \WC_Order $order ) {
-				return count( $order->get_shipping_methods() ) === 0 ? new \WP_Error( 'test_refused', 'Keep one shipping line.' ) : null;
-			}
-		);
-		$this->reset_registries();
-		AbilitiesLoader::init_extensions();
-		$order = \WC_Helper_Order::create_order();
-		$order->set_status( 'pending' );
-		$order->save();
-		$shipping_id = array_key_first( $order->get_shipping_methods() );
-		$total       = $order->get_total();
-		$staged      = array();
-		$record      = static function ( $and_taxes, $order, $is_staged = false ) use ( &$staged ) {
-			$staged[] = $is_staged;
-		};
-		add_action( 'woocommerce_order_after_calculate_totals', $record, 10, 3 );
 
-		$refused = $this->run_ability_response(
-			'woocommerce/order-update',
-			array(
-				'id'           => $order->get_id(),
-				'remove_items' => array( $shipping_id ),
-			)
-		);
-
-		wp_cache_flush();
-		$saved = wc_get_order( $order->get_id() );
-		$this->assertSame( 'test-ext:test_refused', $refused->get_data()['code'] );
-		$this->assertArrayHasKey( $shipping_id, $saved->get_shipping_methods() );
-		$this->assertSame( $total, $saved->get_total() );
-		$this->assertSame( array(), $staged );
-
-		$saves = 0;
-		$count = static function () use ( &$saves ) {
-			++$saves;
-		};
-		add_action( 'woocommerce_update_order', $count );
-
-		$output = $this->run_ability(
-			'woocommerce/order-update',
-			array(
-				'id'             => $order->get_id(),
-				'shipping_lines' => array(
-					array(
-						'id'    => $shipping_id,
-						'total' => '25.00',
-					),
-				),
-			)
-		);
-
-		remove_action( 'woocommerce_update_order', $count );
-		remove_action( 'woocommerce_order_after_calculate_totals', $record, 10 );
-		$this->assertSame( 1, $saves );
-		$this->assertSame( array( true ), $staged );
-		$this->assertSame( '25.00', wc_format_decimal( $output['order']['shipping_lines'][0]['total'], 2 ) );
-	}
 
 	/**
-	 * @testdox Should refuse a line change, and save nothing, when the order class overrides add_product() without its twin.
+	 * @testdox Should add a product line through add_product() of the order class, and save nothing when a later line is refused.
 	 */
-	public function test_order_update_refuses_class_without_stage_twin(): void {
-		$order = \WC_Helper_Order::create_order();
-		$order->set_status( 'pending' );
-		$order->save();
-		$order_class  = get_class(
-			new class() extends \WC_Order {
-				/**
-				 * Add a product with a rule of this class.
-				 *
-				 * @param \WC_Product $product Product.
-				 * @param int         $qty     Quantity.
-				 * @param array       $args    Arguments.
-				 * @return int
-				 */
-				public function add_product( $product, $qty = 1, $args = array() ) { // phpcs:ignore Generic.CodeAnalysis.UselessOverridingMethod.Found -- The test needs an add_product() override without a stage_product_item() twin.
-					return parent::add_product( $product, $qty, $args );
-				}
-			}
-		);
-		$filter_class = static fn() => $order_class;
-		add_filter( 'woocommerce_order_class', $filter_class, 100 );
-		$product      = \WC_Helper_Product::create_simple_product();
-		$count        = count( $order->get_items() );
-
-		$refused = $this->run_ability_response(
-			'woocommerce/order-update',
-			array(
-				'id'         => $order->get_id(),
-				'line_items' => array( array( 'product_id' => $product->get_id() ) ),
-			)
-		);
-
-		remove_filter( 'woocommerce_order_class', $filter_class, 100 );
-		$this->assertSame( 400, $refused->get_status() );
-		$this->assertSame( 'woocommerce_data_staging_unsupported', $refused->get_data()['code'] );
-		$this->assertStringContainsString( 'stage_product_item', $refused->get_data()['message'] );
-		$this->assertCount( $count, ( new \WC_Order( $order->get_id() ) )->get_items() );
-	}
-
-	/**
-	 * @testdox Should add a product line through add_product() of a class without the stage twin when the feature is off, and save nothing when a later line is refused.
-	 */
-	public function test_order_update_falls_back_to_add_product_with_the_feature_off(): void {
-		$this->set_feature( false );
+	public function test_order_update_adds_lines_with_add_product(): void {
 		$order = \WC_Helper_Order::create_order();
 		$order->set_status( 'pending' );
 		$order->save();
@@ -6185,8 +6492,8 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$this->register_validator(
 			'order',
 			'test-ext',
-			static function ( \WC_Order $subject, \WP_Ability $current ) use ( &$ability ) {
-				$ability = $current->get_name();
+			static function ( \WC_Order $subject, array $context ) use ( &$ability ) {
+				$ability = $context['ability'];
 				if ( 'yes' === $subject->get_meta( '_test_locked' ) && 'completed' === $subject->get_status() ) {
 					return new \WP_Error( 'test_locked', 'Use test-ext/order-unlock first.' );
 				}
@@ -6219,275 +6526,11 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$this->assertSame( 'test-ext/order-status', $ability );
 	}
 
-	/**
-	 * @testdox Should stage the status on a plain order, so an order validator sees it, and save nothing or fire no status action when the validator refuses.
-	 */
-	public function test_an_order_validator_sees_the_staged_status(): void {
-		$order = \WC_Helper_Order::create_order();
-		$order->set_status( 'processing' );
-		$order->save();
-		$seen = array();
-		$this->register_validator(
-			'order',
-			'other_ext',
-			static function ( \WC_Order $subject ) use ( &$seen ) {
-				$seen[] = array( $subject->get_status(), $subject->get_meta( '_test_gift_message' ) );
-				if ( 'completed' === $subject->get_status() && 'Hi' === $subject->get_meta( '_test_gift_message' ) ) {
-					return new \WP_Error( 'test_gift_not_sent', 'Send the gift message first.' );
-				}
-				return null;
-			}
-		);
-		$edits   = did_action( 'woocommerce_order_edit_status' );
-		$changes = did_action( 'woocommerce_order_status_changed' );
 
-		$refused = $this->run_ability_response(
-			'woocommerce/order-update-status',
-			array(
-				'id'         => $order->get_id(),
-				'status'     => 'completed',
-				'extensions' => array( 'test-ext' => array( 'gift_message' => 'Hi' ) ),
-			)
-		);
 
-		$saved = wc_get_order( $order->get_id() );
-		$this->assertSame( 400, $refused->get_status() );
-		$this->assertStringEndsWith( 'test_gift_not_sent', $refused->get_data()['code'] );
-		$this->assertSame( 'processing', $saved->get_status() );
-		$this->assertFalse( $saved->meta_exists( '_test_gift_message' ) );
-		$this->assertSame( 0, did_action( 'woocommerce_order_edit_status' ) - $edits );
-		$this->assertSame( 0, did_action( 'woocommerce_order_status_changed' ) - $changes );
 
-		$this->run_ability(
-			'woocommerce/order-update-status',
-			array(
-				'id'         => $order->get_id(),
-				'status'     => 'completed',
-				'extensions' => array( 'test-ext' => array( 'gift_message' => 'Thanks' ) ),
-			)
-		);
 
-		$saved = wc_get_order( $order->get_id() );
-		$this->assertSame( 'completed', $saved->get_status() );
-		$this->assertSame( 'Thanks', $saved->get_meta( '_test_gift_message' ) );
-		$this->assertSame( 1, did_action( 'woocommerce_order_edit_status' ) - $edits );
-		$this->assertSame( 1, did_action( 'woocommerce_order_status_changed' ) - $changes );
-		$this->assertSame( array( array( 'completed', 'Hi' ), array( 'completed', 'Thanks' ) ), $seen );
-	}
 
-	/**
-	 * @testdox Should show the staged status and its completed date to an order validator, and fire woocommerce_order_edit_status before the write.
-	 */
-	public function test_an_order_validator_sees_the_dates_that_the_status_sets(): void {
-		$order = \WC_Helper_Order::create_order();
-		$seen  = array();
-		$this->register_validator(
-			'order',
-			'other_ext',
-			static function ( \WC_Order $data ) use ( &$seen ) {
-				$seen[] = array( $data->get_status(), null !== $data->get_date_completed( 'edit' ) );
-				return null;
-			}
-		);
-		$events   = array();
-		$listener = static function ( $order_id ) use ( &$events ) {
-			$events[] = wc_get_order( $order_id )->get_status();
-		};
-		add_action( 'woocommerce_order_edit_status', $listener );
-
-		$this->run_ability(
-			'woocommerce/order-update-status',
-			array(
-				'id'     => $order->get_id(),
-				'status' => 'completed',
-			)
-		);
-
-		remove_action( 'woocommerce_order_edit_status', $listener );
-		$this->assertSame( array( array( 'completed', true ) ), $seen );
-		$this->assertSame( array( 'pending' ), $events );
-		$this->assertSame( 'completed', wc_get_order( $order->get_id() )->get_status() );
-	}
-
-	/**
-	 * @testdox Should stage the status on an order class that overrides update_status() and stage_status(), with its rule, and refuse a subclass that overrides update_status() again.
-	 */
-	public function test_an_order_class_that_stages_keeps_its_rule(): void {
-		$order_class  = TestStagingOrder::class;
-		$filter_class = static function () use ( &$order_class ) {
-			return $order_class;
-		};
-		add_filter( 'woocommerce_order_class', $filter_class, 100 );
-		$order = \WC_Helper_Order::create_order();
-
-		$refused     = $this->run_ability_response(
-			'woocommerce/order-update-status',
-			array(
-				'id'     => $order->get_id(),
-				'status' => 'on-hold',
-			)
-		);
-		$updated     = $this->run_ability(
-			'woocommerce/order-update-status',
-			array(
-				'id'     => $order->get_id(),
-				'status' => 'processing',
-			)
-		);
-		$order_class = get_class(
-			new class() extends TestStagingOrder {
-				/**
-				 * Mark the order, then change the status.
-				 *
-				 * @param string $new_status    Status to change the order to.
-				 * @param string $note          Optional note.
-				 * @param bool   $manual_update Whether a person made the change.
-				 * @return bool
-				 */
-				public function update_status( $new_status, $note = '', $manual_update = false ) {
-					$this->update_meta_data( '_test_child_rule', 'yes' );
-					return parent::update_status( $new_status, $note, $manual_update );
-				}
-			}
-		);
-		$child       = \WC_Helper_Order::create_order();
-		$again       = $this->run_ability_response(
-			'woocommerce/order-update-status',
-			array(
-				'id'     => $child->get_id(),
-				'status' => 'completed',
-			)
-		);
-
-		remove_filter( 'woocommerce_order_class', $filter_class, 100 );
-		$this->assertSame( 409, $refused->get_status() );
-		$this->assertSame( 'test_on_hold_refused', $refused->get_data()['code'] );
-		$this->assertSame( 'processing', $updated['order']['status'] );
-		$this->assertSame( 400, $again->get_status() );
-		$this->assertSame( 'woocommerce_data_staging_unsupported', $again->get_data()['code'] );
-		$this->assertSame( 'processing', wc_get_order( $order->get_id() )->get_status() );
-		$this->assertSame( 'pending', wc_get_order( $child->get_id() )->get_status() );
-	}
-
-	/**
-	 * @testdox Should stage the status on an order class that overrides stage_status() only.
-	 */
-	public function test_an_order_class_that_overrides_stage_status_only_is_staged(): void {
-		$order_class  = get_class(
-			new class() extends \WC_Order {
-				/**
-				 * Mark the order, then stage the status.
-				 *
-				 * @param string       $new_status    Status to change the order to.
-				 * @param string|false $note          Optional note.
-				 * @param bool         $manual_update Whether a person made the change.
-				 * @return array
-				 */
-				public function stage_status( $new_status, $note = '', $manual_update = false ) {
-					$this->update_meta_data( '_test_staged', 'yes' );
-					return parent::stage_status( $new_status, $note, $manual_update );
-				}
-			}
-		);
-		$filter_class = static function () use ( $order_class ) {
-			return $order_class;
-		};
-		add_filter( 'woocommerce_order_class', $filter_class, 100 );
-		$order = \WC_Helper_Order::create_order();
-
-		$updated = $this->run_ability(
-			'woocommerce/order-update-status',
-			array(
-				'id'     => $order->get_id(),
-				'status' => 'completed',
-			)
-		);
-
-		remove_filter( 'woocommerce_order_class', $filter_class, 100 );
-		$this->assertSame( 'completed', $updated['order']['status'] );
-		$saved = wc_get_order( $order->get_id() );
-		$this->assertSame( 'completed', $saved->get_status() );
-		$this->assertSame( 'yes', $saved->get_meta( '_test_staged' ) );
-	}
-
-	/**
-	 * @testdox Should refuse an order class whose parent overrides update_status() without stage_status(), and name that parent.
-	 */
-	public function test_an_order_class_below_an_unstaged_parent_is_refused(): void {
-		$order_class  = get_class(
-			new class() extends TestUnstagedOrder {
-				/**
-				 * Mark the order, then stage the status.
-				 *
-				 * @param string       $new_status    Status to change the order to.
-				 * @param string|false $note          Optional note.
-				 * @param bool         $manual_update Whether a person made the change.
-				 * @return array
-				 */
-				public function stage_status( $new_status, $note = '', $manual_update = false ) {
-					$this->update_meta_data( '_test_staged', 'yes' );
-					return parent::stage_status( $new_status, $note, $manual_update );
-				}
-			}
-		);
-		$filter_class = static fn() => $order_class;
-		add_filter( 'woocommerce_order_class', $filter_class, 100 );
-		$order        = \WC_Helper_Order::create_order();
-
-		$response = $this->run_ability_response(
-			'woocommerce/order-update-status',
-			array(
-				'id'     => $order->get_id(),
-				'status' => 'completed',
-			)
-		);
-
-		remove_filter( 'woocommerce_order_class', $filter_class, 100 );
-		$this->assertSame( 400, $response->get_status() );
-		$this->assertSame( 'woocommerce_data_staging_unsupported', $response->get_data()['code'] );
-		$this->assertStringContainsString( TestUnstagedOrder::class, $response->get_data()['message'] );
-		$this->assertStringContainsString( 'stage_status()', $response->get_data()['message'] );
-		$this->assertSame( 'pending', wc_get_order( $order->get_id() )->get_status() );
-	}
-
-	/**
-	 * @testdox Should refuse an ability that calls a stage method on an order class that overrides the saving method only, and save nothing.
-	 */
-	public function test_any_ability_that_stages_refuses_an_unadopted_order_class(): void {
-		$order_class  = get_class(
-			new class() extends \WC_Order {
-				/**
-				 * Mark the order, then complete the payment.
-				 *
-				 * @param string $transaction_id Transaction ID.
-				 * @return bool
-				 */
-				public function payment_complete( $transaction_id = '' ) {
-					$this->update_meta_data( '_test_override', 'yes' );
-					return parent::payment_complete( $transaction_id );
-				}
-			}
-		);
-		$filter_class = static fn() => $order_class;
-		add_filter( 'woocommerce_order_class', $filter_class, 100 );
-		$this->register_order_status_ability( TestOrderStageAbility::class );
-		$this->reset_registries();
-		$order = \WC_Helper_Order::create_order();
-
-		$response = $this->run_ability_response(
-			'test-ext/order-status',
-			array(
-				'id'     => $order->get_id(),
-				'status' => 'completed',
-			)
-		);
-
-		remove_filter( 'woocommerce_order_class', $filter_class, 100 );
-		$this->assertSame( 400, $response->get_status() );
-		$this->assertSame( 'woocommerce_data_staging_unsupported', $response->get_data()['code'] );
-		$this->assertStringContainsString( 'stage_payment_complete()', $response->get_data()['message'] );
-		$this->assertSame( 'pending', wc_get_order( $order->get_id() )->get_status() );
-	}
 
 	/**
 	 * @testdox Should run a validator on the changed product, after the field callbacks, and save nothing when it refuses.
@@ -6721,8 +6764,8 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$this->register_validator(
 			'product',
 			'other_ext',
-			static function ( \WC_Product $subject, \WP_Ability $ability ) {
-				return 'test-ext/product-rename' === $ability->get_name()
+			static function ( \WC_Product $subject, array $context ) {
+				return 'test-ext/product-rename' === $context['ability']
 					? new \WP_Error( 'test_rename_refused', 'Rename refused.' )
 					: null;
 			}
@@ -6942,36 +6985,6 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$this->assertArrayNotHasKey( 'additional_data', $data );
 		$this->assertSame( 'Second message.', $data['additional_errors'][0]['message'] );
 		$this->assertArrayNotHasKey( 'additional_data', $data['additional_errors'][0] );
-	}
-
-	/**
-	 * @testdox Should refuse a class outside WC_Data that overrides a saving method without its stage method.
-	 */
-	public function test_refuse_unstaged_override_works_for_a_class_outside_wc_data(): void {
-		$adopted   = new class() extends TestStagedService {
-			/**
-			 * Save an item.
-			 */
-			public function add_item(): void {}
-
-			/**
-			 * Stage an item.
-			 */
-			public function stage_item(): void {}
-		};
-		$unadopted = new class() extends TestStagedService {
-			/**
-			 * Save an item.
-			 */
-			public function add_item(): void {}
-		};
-
-		ExtensibleAbilities::refuse_unstaged_override( new TestStagedService(), 'add_item', 'stage_item' );
-		ExtensibleAbilities::refuse_unstaged_override( $adopted, 'add_item', 'stage_item' );
-
-		$this->expectException( \WC_Data_Exception::class );
-		$this->expectExceptionMessage( 'overrides add_item() and needs to override stage_item() too' );
-		ExtensibleAbilities::refuse_unstaged_override( $unadopted, 'add_item', 'stage_item' );
 	}
 
 	/**
@@ -7310,7 +7323,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	private function reset_registries(): void {
 		global $wp_actions;
 
-		foreach ( array( 'fields', 'validators', 'syncs', 'primes', 'filters' ) as $property ) {
+		foreach ( array( 'fields', 'validators', 'syncs', 'primes', 'filters', 'order_emails' ) as $property ) {
 			$reflection = new \ReflectionProperty( ExtensibleAbilities::class, $property );
 			$reflection->setAccessible( true );
 			$reflection->setValue( null, array() );

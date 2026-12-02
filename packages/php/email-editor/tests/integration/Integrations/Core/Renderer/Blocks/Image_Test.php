@@ -435,6 +435,38 @@ class Image_Test extends \Email_Editor_Integration_Test_Case {
 	}
 
 	/**
+	 * An image in the uploads directory is measured from its file. The query string must be
+	 * removed first, or the file isn't found and a small image is stretched to the column.
+	 */
+	public function testItReadsTheWidthOfAnUploadedImageWhoseUrlHasAQueryString(): void {
+		if ( ! function_exists( 'imagecreatetruecolor' ) ) {
+			$this->markTestSkipped( 'GD is needed to create a test image.' );
+		}
+		$upload_dir = wp_upload_dir();
+		$path       = trailingslashit( $upload_dir['path'] ) . 'image-test-query-string.png';
+		$image      = imagecreatetruecolor( 120, 60 );
+		$this->assertNotFalse( $image );
+		imagepng( $image, $path );
+
+		$image_content = sprintf(
+			'<figure class="wp-block-image size-full"><img src="%s" alt=""/></figure>',
+			esc_url( trailingslashit( $upload_dir['url'] ) . 'image-test-query-string.png?ver=1' )
+		);
+		$parsed_image  = $this->parsed_image;
+		unset( $parsed_image['attrs']['width'], $parsed_image['attrs']['id'] );
+		$parsed_image['email_attrs']['width'] = '600px';
+		$parsed_image['innerHTML']            = $image_content;
+
+		try {
+			$rendered = $this->image_renderer->render( $image_content, $parsed_image, $this->rendering_context );
+		} finally {
+			wp_delete_file( $path );
+		}
+
+		$this->assertSame( '120', $this->get_image_attribute( $rendered, 'width' ) );
+	}
+
+	/**
 	 * Test it ignores invalid URL width parameters
 	 */
 	public function testItIgnoresInvalidUrlWidthParameters(): void {
