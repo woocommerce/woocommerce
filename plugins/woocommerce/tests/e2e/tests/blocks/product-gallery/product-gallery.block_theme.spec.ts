@@ -24,11 +24,9 @@ const test = base.extend< {
 			editor,
 			frontendUtils,
 		} );
-		// eslint-disable-next-line react-hooks/rules-of-hooks -- Playwright fixture callback, not a React hook.
 		await use( pageObject );
 	},
 	beanieTemplate: async ( { createProductTemplate }, use ) => {
-		// eslint-disable-next-line react-hooks/rules-of-hooks -- Playwright fixture callback, not a React hook.
 		await use( await createProductTemplate( 'beanie' ) );
 	},
 } );
