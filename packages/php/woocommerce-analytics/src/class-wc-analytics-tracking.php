@@ -233,8 +233,9 @@ class WC_Analytics_Tracking {
 		$ch_error = null;
 		if ( Features::is_clickhouse_enabled() || ( isset( $properties['ch'] ) && 1 === (int) $properties['ch'] ) ) {
 			$properties['ch'] = 1;
-			// Covers an event a filter opted into ClickHouse, or whose session id a filter broke.
-			if ( self::needs_fallback_session_id( $properties, $prefixed_event_name, $is_client_supplied ) ) {
+			// Ingestion drops an event without a session id. Set after the event-props filter, so a
+			// callback's own valid id wins and the Tracks pixel stays as it was.
+			if ( self::needs_fallback_session_id( $properties, $is_client_supplied ) ) {
 				$properties['session_id'] = self::get_fallback_session_id( self::get_visitor_id() );
 			}
 			$ch_result = self::record_ch_event( $properties );
@@ -557,13 +558,6 @@ class WC_Analytics_Tracking {
 	public static function get_properties( $event_name, $event_properties, $is_client_supplied = false ) {
 		$common_properties = self::get_common_properties();
 
-		// ClickHouse ingestion drops an event without a session id, and the client only writes
-		// the session cookie when ClickHouse is on. Only for a browser that ran the client
-		// (`tk_ai`): an IP-hash visitor with no cookies is usually a crawler.
-		if ( self::needs_fallback_session_id( $common_properties, $event_name, $is_client_supplied ) && Features::is_clickhouse_enabled() ) {
-			$common_properties['session_id'] = self::get_fallback_session_id( self::get_visitor_id() );
-		}
-
 		/**
 		 * Allow defining custom event properties in WooCommerce Analytics.
 		 *
@@ -621,7 +615,7 @@ class WC_Analytics_Tracking {
 	/**
 	 * Session id for a server-side event whose request lost the session cookie, which expires
 	 * 30 minutes after the session starts. Same for a visitor all UTC day, so a visitor's late
-	 * events count as one session. Mirrors Woo Ads' `ServerPixel::fallback_session_id()`.
+	 * events count as one session. Same shape as Woo Ads' `ServerPixel::fallback_session_id()`.
 	 *
 	 * @since 0.19.2
 	 *
@@ -643,15 +637,15 @@ class WC_Analytics_Tracking {
 	}
 
 	/**
-	 * Whether a server-side event from a browser that ran the client lacks a valid session id.
+	 * Whether a server-side event lacks a valid session id. Only for a browser that ran the
+	 * client (`tk_ai`): an IP-hash visitor with no cookies is usually a crawler.
 	 *
-	 * @param array  $properties         Event properties.
-	 * @param string $event_name         Event name; empty for the page-embedded common properties.
-	 * @param bool   $is_client_supplied Whether the properties came from an untrusted client.
+	 * @param array $properties         Event properties.
+	 * @param bool  $is_client_supplied Whether the properties came from an untrusted client.
 	 * @return bool
 	 */
-	private static function needs_fallback_session_id( $properties, $event_name, $is_client_supplied ) {
-		return $event_name && ! $is_client_supplied && ! empty( $_COOKIE['tk_ai'] ) && ! self::is_uuid( $properties['session_id'] ?? null );
+	private static function needs_fallback_session_id( $properties, $is_client_supplied ) {
+		return ! $is_client_supplied && ! empty( $_COOKIE['tk_ai'] ) && ! self::is_uuid( $properties['session_id'] ?? null );
 	}
 
 	/**
