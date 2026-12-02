@@ -1982,7 +1982,7 @@ class WC_Tests_Order_Functions extends WC_Unit_Test_Case {
 	/**
 	 * @testdox wc_order_search() returns every match by default and applies the filtered limit before the results filter.
 	 *
-	 * @since 11.4.0
+	 * @since 11.5.0
 	 */
 	public function test_wc_order_search_limit() {
 		$orders = array(

@@ -1350,7 +1350,7 @@ WHERE
 		 *
 		 * The limit is applied before the search results filter runs, so that filter can still add or remove IDs.
 		 *
-		 * @since 11.4.0
+		 * @since 11.5.0
 		 *
 		 * @param int    $limit Maximum number of order IDs to return. Any negative value means no limit, and 0 returns no results. Default -1.
 		 * @param string $term  Search term.
