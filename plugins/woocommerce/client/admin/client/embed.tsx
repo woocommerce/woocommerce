@@ -11,11 +11,14 @@ initRemoteLogging();
 import './stylesheets/_embed.scss';
 import { renderCustomerEffortScoreTracks } from './shared';
 import { getAdminSetting } from '~/utils/admin-settings';
+import { hydratePreloadedOptions } from '~/utils/hydrate-preloaded-options';
 import { renderEmbeddedLayout } from './embedded-body-layout';
 
 const embeddedRoot = document.getElementById( 'woocommerce-embedded-root' );
 
 if ( embeddedRoot ) {
+	hydratePreloadedOptions();
+
 	const settingsGroup = 'wc_admin';
 	const hydrateUser = getAdminSetting( 'currentUserData' );
 
