@@ -198,11 +198,11 @@ const BaseLayout = ( { page }: { page: Page } ) => {
  */
 const getStandInPage = (
 	page: Page,
-	container: unknown,
+	container: Page[ 'container' ],
 	title: string
 ): Page => ( {
 	path: page.path,
-	container: container as unknown as Page[ 'container' ],
+	container,
 	breadcrumbs: [ getAdminSetting( 'woocommerceTranslation' ), title ],
 	wpOpenMenu: 'toplevel_page_woocommerce',
 } );

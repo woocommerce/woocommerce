@@ -38,10 +38,6 @@ const NoMatch = ( { reason = 'not-found' }: { reason?: NoMatchReason } ) => {
 	 * on this page.
 	 */
 	useEffect( () => {
-		if ( ! isDelaying ) {
-			return;
-		}
-
 		const timerId = setTimeout( () => {
 			setIsDelaying( false );
 		}, 3000 );
@@ -49,8 +45,6 @@ const NoMatch = ( { reason = 'not-found' }: { reason?: NoMatchReason } ) => {
 		return () => {
 			clearTimeout( timerId );
 		};
-		// Only the initial value matters: the timer runs once per mount.
-		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [] );
 
 	if ( isDelaying ) {
