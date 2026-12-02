@@ -1,3 +1,4 @@
+<?php
 /**
 	 * Get Products matching stock criteria.
 	 *
