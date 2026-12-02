@@ -40,6 +40,13 @@ abstract class WC_Data {
 	const CLONE_MODE_CACHE = 'cache';
 
 	/**
+	 * Whether the object holds staged changes that are not saved yet. set_staged() sets it.
+	 *
+	 * @var bool
+	 */
+	protected $staged_mark = false;
+
+	/**
 	 * ID for this object.
 	 *
 	 * @since 3.0.0
@@ -203,6 +210,265 @@ abstract class WC_Data {
 			foreach ( $this->{$set} as $prop => $value ) {
 				if ( $value instanceof DateTime ) {
 					$this->{$set}[ $prop ] = clone $value;
+				}
+			}
+		}
+		$this->staged_mark = false;
+	}
+
+	/**
+	 * Mark the object as staged, or remove the mark. Only the code that stages a change and then saves it sets
+	 * the mark: it marks the object before the first change and removes the mark right before the save.
+	 *
+	 * @internal
+	 * @since 11.5.0
+	 * @param bool $staged Whether the object holds staged changes that are not saved yet.
+	 */
+	public function set_staged( bool $staged ): void {
+		$this->staged_mark = $staged;
+	}
+
+	/**
+	 * The marked object that holds the staged change: this object when it is marked, or null.
+	 *
+	 * @return WC_Data|null
+	 */
+	protected function get_staged_object() {
+		return $this->staged_mark ? $this : null;
+	}
+
+	/**
+	 * Fire an action about this object. On the saving path the action fires as before. On a marked object only its
+	 * staged twin fires: the same name followed by `_staged`, with the same arguments. Before it fires, each plugin
+	 * with a listener on the old name must have a listener on the staged name too.
+	 *
+	 * @param string $hook    Action name.
+	 * @param mixed  ...$args Action arguments.
+	 * @throws WC_Data_Exception When a plugin with a listener on the old name has none on the staged name.
+	 */
+	protected function do_staged_action( string $hook, ...$args ): void {
+		if ( null === $this->get_staged_object() ) {
+			do_action( $hook, ...$args ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment -- Fires a hook that the caller names; the caller documents it.
+			return;
+		}
+		self::refuse_unadapted_owners( $hook );
+		do_action( $hook . '_staged', ...$args ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment -- The staged twin of a hook that the caller documents.
+	}
+
+	/**
+	 * Apply a filter about this object, like do_staged_action(): the old name on the saving path, the staged twin
+	 * on a marked object.
+	 *
+	 * @param string $hook    Filter name.
+	 * @param mixed  $value   Value to filter.
+	 * @param mixed  ...$args Other filter arguments.
+	 * @return mixed
+	 * @throws WC_Data_Exception When a plugin with a listener on the old name has none on the staged name.
+	 */
+	protected function apply_staged_filters( string $hook, $value, ...$args ) {
+		if ( null === $this->get_staged_object() ) {
+			return apply_filters( $hook, $value, ...$args ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment -- Applies a filter that the caller names; the caller documents it.
+		}
+		self::refuse_unadapted_owners( $hook );
+		return apply_filters( $hook . '_staged', $value, ...$args ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment -- The staged twin of a filter that the caller documents.
+	}
+
+	/**
+	 * Refuse a staged change when a plugin, mu-plugin or theme has a listener on the old hook name and no listener on
+	 * its staged twin. The result is kept per hook for the request, until a listener of either name changes.
+	 *
+	 * @param string $hook Old hook name.
+	 * @throws WC_Data_Exception When an owner has not adapted.
+	 */
+	private static function refuse_unadapted_owners( string $hook ): void {
+		global $wp_filter;
+		static $results = array();
+
+		$old = isset( $wp_filter[ $hook ] ) ? $wp_filter[ $hook ]->callbacks : array();
+		if ( empty( $old ) ) {
+			return;
+		}
+		$staged = isset( $wp_filter[ $hook . '_staged' ] ) ? $wp_filter[ $hook . '_staged' ]->callbacks : array();
+		$key    = self::listener_key( $old ) . '|' . self::listener_key( $staged );
+		if ( ! isset( $results[ $hook ] ) || $results[ $hook ][0] !== $key ) {
+			$results[ $hook ] = array( $key, self::unadapted_listeners( $old, $staged ) );
+		}
+		if ( empty( $results[ $hook ][1] ) ) {
+			return;
+		}
+
+		// phpcs:disable WordPress.Security.EscapeOutput.ExceptionNotEscaped -- A plain text message for a client, built from PHP names.
+		throw new WC_Data_Exception(
+			'woocommerce_data_staging_unsupported',
+			sprintf(
+				/* translators: 1: hook name, 2: comma-separated list of PHP callbacks with their plugin, 3: staged hook name. */
+				__( 'This change cannot be staged, because code on the %1$s hook has not adapted to staged changes: %2$s. While the order is staged, %1$s does not fire and %3$s fires instead. Each plugin listed needs a listener on %3$s.', 'woocommerce' ),
+				$hook,
+				implode( ', ', $results[ $hook ][1] ),
+				$hook . '_staged'
+			),
+			400
+		);
+		// phpcs:enable WordPress.Security.EscapeOutput.ExceptionNotEscaped
+	}
+
+	/**
+	 * A key that changes when a listener is added to or removed from a hook.
+	 *
+	 * @param array $callbacks Callbacks of a WP_Hook, by priority.
+	 * @return string
+	 */
+	private static function listener_key( array $callbacks ): string {
+		$key = '';
+		foreach ( $callbacks as $priority => $list ) {
+			$key .= $priority . ':' . implode( ',', array_keys( $list ) ) . ';';
+		}
+		return $key;
+	}
+
+	/**
+	 * Listeners of the old name whose owner has no listener on the staged name.
+	 *
+	 * @param array $old    Callbacks of the old name, by priority.
+	 * @param array $staged Callbacks of the staged name, by priority.
+	 * @return string[] Callback names with their owner.
+	 */
+	private static function unadapted_listeners( array $old, array $staged ): array {
+		$adapted = array();
+		foreach ( $staged as $list ) {
+			foreach ( $list as $callback ) {
+				$adapted[ (string) self::callback_owner( $callback['function'] ) ] = true;
+			}
+		}
+		$missing = array();
+		foreach ( $old as $list ) {
+			foreach ( $list as $callback ) {
+				$owner = self::callback_owner( $callback['function'] );
+				if ( null !== $owner && ! isset( $adapted[ $owner ] ) ) {
+					$missing[] = self::callback_name( $callback['function'] ) . ' (' . $owner . ')';
+				}
+			}
+		}
+		return $missing;
+	}
+
+	/**
+	 * The plugin, mu-plugin or theme folder of a callback's file. For a method it is the class of the object or
+	 * the named class, not the class that declares the method. Webhooks return null: they are not checked, and they
+	 * do not fire on a staged order. PHP functions and classes with no file return 'php'.
+	 *
+	 * @param mixed $callback Hook callback.
+	 * @return string|null
+	 */
+	private static function callback_owner( $callback ) {
+		try {
+			if ( is_string( $callback ) && false !== strpos( $callback, '::' ) ) {
+				$callback = explode( '::', $callback, 2 );
+			}
+			if ( is_array( $callback ) ) {
+				if ( $callback[0] instanceof WC_Webhook ) {
+					return null;
+				}
+				$reflection = new ReflectionClass( $callback[0] );
+			} elseif ( is_object( $callback ) && ! $callback instanceof Closure ) {
+				$reflection = new ReflectionClass( $callback );
+			} else {
+				$reflection = new ReflectionFunction( $callback );
+			}
+		} catch ( ReflectionException $e ) {
+			return 'unknown';
+		}
+		$file = $reflection->getFileName();
+		return false === $file ? 'php' : self::file_owner( $file );
+	}
+
+	/**
+	 * The owner of a PHP file: a plugin folder name, `mu-plugin:<name>`, `theme:<name>`, `WordPress`, or the folder
+	 * of the file. Code run by eval() belongs to the file that ran it. Symlinked plugin folders are mapped back.
+	 *
+	 * @param string $file PHP file path.
+	 * @return string
+	 */
+	private static function file_owner( string $file ): string {
+		global $wp_plugin_paths;
+
+		$file = (string) preg_replace( '/\(\d+\) : eval\(\)\'d code$/', '', wp_normalize_path( $file ) );
+		foreach ( (array) $wp_plugin_paths as $dir => $real_dir ) {
+			if ( 0 === strpos( $file, $real_dir . '/' ) ) {
+				$file = $dir . substr( $file, strlen( $real_dir ) );
+				break;
+			}
+		}
+		$roots = array(
+			''           => WP_PLUGIN_DIR,
+			'mu-plugin:' => WPMU_PLUGIN_DIR,
+			'theme:'     => get_theme_root(),
+		);
+		foreach ( $roots as $prefix => $root ) {
+			$root = wp_normalize_path( $root ) . '/';
+			if ( 0 === strpos( $file, $root ) ) {
+				return $prefix . strtok( substr( $file, strlen( $root ) ), '/' );
+			}
+		}
+		if ( 0 === strpos( $file, wp_normalize_path( ABSPATH . WPINC ) . '/' ) || 0 === strpos( $file, wp_normalize_path( ABSPATH ) . 'wp-admin/' ) ) {
+			return 'WordPress';
+		}
+		return dirname( $file );
+	}
+
+	/**
+	 * Readable name of a hook callback.
+	 *
+	 * @param mixed $callback Hook callback.
+	 * @return string
+	 */
+	private static function callback_name( $callback ): string {
+		if ( is_string( $callback ) ) {
+			return $callback;
+		}
+		if ( is_array( $callback ) && isset( $callback[0], $callback[1] ) ) {
+			return ( is_object( $callback[0] ) ? get_class( $callback[0] ) : (string) $callback[0] ) . '::' . $callback[1];
+		}
+		if ( $callback instanceof Closure ) {
+			$function = new ReflectionFunction( $callback );
+			$file     = wp_normalize_path( (string) $function->getFileName() );
+			$content  = wp_normalize_path( WP_CONTENT_DIR ) . '/';
+			$file     = 0 === strpos( $file, $content ) ? substr( $file, strlen( $content ) ) : wp_basename( $file );
+			return sprintf( 'a closure in %1$s on line %2$d', $file, $function->getStartLine() );
+		}
+
+		return is_object( $callback ) ? get_class( $callback ) . '::__invoke' : '';
+	}
+
+	/**
+	 * Refuse a stage method when the object's class overrides one of the saving methods without overriding its
+	 * stage method too, because staging would skip the rules of that override.
+	 *
+	 * @param array<string, string> $methods Saving method => stage method, for the stage method and the ones it calls.
+	 * @throws WC_Data_Exception When a class has not adopted a stage method.
+	 */
+	protected function refuse_unstaged_overrides( array $methods ): void {
+		foreach ( $methods as $method => $stage_method ) {
+			for ( $class_name = get_class( $this ); $class_name; $class_name = get_parent_class( $class_name ) ) {
+				$declares_method = ( new ReflectionMethod( $class_name, $method ) )->class === $class_name;
+				$declares_stage  = ( new ReflectionMethod( $class_name, $stage_method ) )->class === $class_name;
+				if ( $declares_method && ! $declares_stage ) {
+					// phpcs:disable WordPress.Security.EscapeOutput.ExceptionNotEscaped -- A plain text message for a client, built from PHP names.
+					throw new WC_Data_Exception(
+						'woocommerce_data_staging_unsupported',
+						sprintf(
+							/* translators: 1: PHP class name, 2: method that the class overrides, 3: method that the class needs to override. */
+							__( 'This object does not support this change yet. The class %1$s overrides %2$s() and needs to override %3$s() too.', 'woocommerce' ),
+							$class_name,
+							$method,
+							$stage_method
+						),
+						400
+					);
+					// phpcs:enable WordPress.Security.EscapeOutput.ExceptionNotEscaped
+				}
+				if ( $declares_stage ) {
+					break;
 				}
 			}
 		}
