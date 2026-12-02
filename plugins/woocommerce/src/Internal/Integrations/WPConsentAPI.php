@@ -25,6 +25,14 @@ class WPConsentAPI {
 	public static $consent_category = 'marketing';
 
 	/**
+	 * Whether the site's other "wc_order_attribution_allow_tracking" callbacks allow tracking.
+	 * Consent can enable tracking only when this is true.
+	 *
+	 * @var bool
+	 */
+	private bool $site_allows_tracking = true;
+
+	/**
 	 * Register the consent API.
 	 *
 	 * @return void
@@ -62,8 +70,16 @@ class WPConsentAPI {
 		/**
 		 * Don't put the visitor's consent in the "allowTracking" flag: full-page caches serve the same HTML to
 		 * every visitor. wp-consent-api-integration.js checks consent in the browser and enables tracking.
+		 * Run last, so the value from the site's other callbacks stays a ceiling the browser respects.
 		 */
-		add_filter( 'wc_order_attribution_allow_tracking', '__return_false' );
+		add_filter(
+			'wc_order_attribution_allow_tracking',
+			function ( $allow_tracking ) {
+				$this->site_allows_tracking = wc_string_to_bool( $allow_tracking );
+				return false;
+			},
+			PHP_INT_MAX
+		);
 	}
 
 	/**
@@ -95,11 +111,13 @@ class WPConsentAPI {
 		// Add data for the scripts. `wp_enqueue_script` API does not allow data attributes,
 		// so we need a separate script tag and pollute the global scope.
 		// Print it before order-attribution.js, so its page-load init knows the consent integration decides.
+		// This runs after OrderAttributionController's enqueue applied the allow tracking filter.
 		wp_add_inline_script(
 			'wc-order-attribution',
 			sprintf(
-				'window.wc_order_attribution.params.consentCategory = %s;',
-				wp_json_encode( self::$consent_category, JSON_HEX_TAG | JSON_UNESCAPED_SLASHES )
+				'window.wc_order_attribution.params.consentCategory = %s; window.wc_order_attribution.params.siteAllowsTracking = %s;',
+				wp_json_encode( self::$consent_category, JSON_HEX_TAG | JSON_UNESCAPED_SLASHES ),
+				wp_json_encode( $this->site_allows_tracking )
 			),
 			'before'
 		);

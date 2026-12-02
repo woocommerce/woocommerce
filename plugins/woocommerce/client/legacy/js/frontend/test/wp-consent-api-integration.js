@@ -3,12 +3,25 @@
  */
 
 describe( 'WP Consent API integration', () => {
-	const loadIntegration = ( { consentType, waitForConsentHook, hasConsent } ) => {
+	const loadIntegration = ( {
+		consentType,
+		waitForConsentHook,
+		hasConsent,
+		storedChoice = '',
+		siteAllowsTracking = true,
+		consentApiLoaded = true,
+	} ) => {
 		window.wp_consent_type = consentType;
 		window.waitfor_consent_hook = waitForConsentHook;
-		window.wp_has_consent = jest.fn( () => hasConsent );
+		if ( consentApiLoaded ) {
+			window.wp_has_consent = jest.fn( () => hasConsent );
+			window.consent_api = { cookie_prefix: 'wp_consent' };
+			window.consent_api_get_cookie = jest.fn( ( name ) =>
+				name === 'wp_consent_marketing' ? storedChoice : ''
+			);
+		}
 		window.wc_order_attribution = {
-			params: { consentCategory: 'marketing' },
+			params: { consentCategory: 'marketing', siteAllowsTracking },
 			setOrderTracking: jest.fn(),
 		};
 		jest.isolateModules( () => require( '../wp-consent-api-integration' ) );
@@ -18,6 +31,8 @@ describe( 'WP Consent API integration', () => {
 		delete window.wp_consent_type;
 		delete window.waitfor_consent_hook;
 		delete window.wp_has_consent;
+		delete window.consent_api;
+		delete window.consent_api_get_cookie;
 		delete window.wc_order_attribution;
 	} );
 
@@ -51,6 +66,32 @@ describe( 'WP Consent API integration', () => {
 
 		document.dispatchEvent(
 			new CustomEvent( 'wp_listen_for_consent_change', { detail: { marketing: 'deny' } } )
+		);
+
+		expect( window.wc_order_attribution.setOrderTracking ).toHaveBeenLastCalledWith( false );
+	} );
+
+	test( 'keeps a stored rejection when the consent type is not defined yet', () => {
+		// wp_has_consent() grants every category when no consent type is known.
+		loadIntegration( { consentType: undefined, waitForConsentHook: '', hasConsent: true, storedChoice: 'deny' } );
+
+		expect( window.wc_order_attribution.setOrderTracking ).toHaveBeenCalledWith( false );
+	} );
+
+	test( 'does not throw when wp-consent-api.js is not loaded yet', () => {
+		expect( () =>
+			loadIntegration( { consentType: 'optin', waitForConsentHook: '', consentApiLoaded: false } )
+		).not.toThrow();
+		expect( window.wc_order_attribution.setOrderTracking ).not.toHaveBeenCalled();
+	} );
+
+	test( 'does not track a consenting visitor when the site disables tracking', () => {
+		loadIntegration( { consentType: 'optin', waitForConsentHook: '1', hasConsent: true, siteAllowsTracking: false } );
+
+		expect( window.wc_order_attribution.setOrderTracking ).toHaveBeenCalledWith( false );
+
+		document.dispatchEvent(
+			new CustomEvent( 'wp_listen_for_consent_change', { detail: { marketing: 'allow' } } )
 		);
 
 		expect( window.wc_order_attribution.setOrderTracking ).toHaveBeenLastCalledWith( false );
