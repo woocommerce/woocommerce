@@ -58,19 +58,22 @@ class WC_Admin_Marketplace_Promotions_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox The scheduled promotions update only calls WooCommerce.com when marketplace suggestions are on.
-	 * @testWith ["yes", 1]
-	 *           ["no", 0]
-	 *           [null, 1]
+	 * @testdox The scheduled promotions update only calls WooCommerce.com when marketplace suggestions are on and promotions are not suppressed.
+	 * @testWith ["yes", false, 1]
+	 *           ["no", false, 0]
+	 *           [null, false, 1]
+	 *           ["yes", true, 0]
 	 *
 	 * @param string|null $setting           Marketplace suggestions setting, or null to leave it unset.
+	 * @param bool        $suppressed        Whether the suppression filter returns true.
 	 * @param int         $expected_requests Expected number of requests to the promotions API.
 	 */
-	public function test_update_promotions_respects_marketplace_suggestions_setting( ?string $setting, int $expected_requests ): void {
+	public function test_update_promotions_respects_marketplace_suggestions_setting( ?string $setting, bool $suppressed, int $expected_requests ): void {
 		delete_option( 'woocommerce_show_marketplace_suggestions' );
 		if ( null !== $setting ) {
 			update_option( 'woocommerce_show_marketplace_suggestions', $setting );
 		}
+		add_filter( 'woocommerce_marketplace_suppress_promotions', $suppressed ? '__return_true' : '__return_false' );
 		set_transient( WC_Admin_Marketplace_Promotions::TRANSIENT_NAME, array( array( 'id' => 'stale' ) ) );
 
 		$requests = 0;
@@ -101,15 +104,18 @@ class WC_Admin_Marketplace_Promotions_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Cached promotions and the Extensions menu badge are hidden as soon as marketplace suggestions are turned off.
-	 * @testWith ["yes", true]
-	 *           ["no", false]
+	 * @testdox Cached promotions and the Extensions menu badge are hidden as soon as marketplace suggestions are turned off or promotions are suppressed.
+	 * @testWith ["yes", false, true]
+	 *           ["no", false, false]
+	 *           ["yes", true, false]
 	 *
 	 * @param string $setting        Marketplace suggestions setting.
+	 * @param bool   $suppressed     Whether the suppression filter returns true.
 	 * @param bool   $expect_visible Whether the cached promotions should be shown.
 	 */
-	public function test_cached_promotions_respect_marketplace_suggestions_setting( string $setting, bool $expect_visible ): void {
+	public function test_cached_promotions_respect_marketplace_suggestions_setting( string $setting, bool $suppressed, bool $expect_visible ): void {
 		update_option( 'woocommerce_show_marketplace_suggestions', $setting );
+		add_filter( 'woocommerce_marketplace_suppress_promotions', $suppressed ? '__return_true' : '__return_false' );
 		set_transient(
 			WC_Admin_Marketplace_Promotions::TRANSIENT_NAME,
 			array(
@@ -125,9 +131,8 @@ class WC_Admin_Marketplace_Promotions_Test extends WC_Unit_Test_Case {
 		);
 
 		// init() sets the locale on admin requests; tests never run it.
-		$locale = new ReflectionProperty( WC_Admin_Marketplace_Promotions::class, 'locale' );
-		$locale->setAccessible( true );
-		$locale->setValue( null, 'en_US' );
+		WC_Admin_Marketplace_Promotions::$locale = 'en_US';
+
 		$show_bubble = new ReflectionMethod( WC_Admin_Marketplace_Promotions::class, 'maybe_show_bubble_promotions' );
 		$show_bubble->setAccessible( true );
 		$show_bubble->invoke( null );

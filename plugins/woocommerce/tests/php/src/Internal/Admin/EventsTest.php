@@ -17,13 +17,17 @@ class EventsTest extends WC_Unit_Test_Case {
 	 * @testdox The daily refresh only downloads payment gateway and free extension suggestions when marketplace suggestions are on.
 	 * @testWith ["yes", 1, 1]
 	 *           ["no", 0, 0]
+	 *           [null, 1, 1]
 	 *
-	 * @param string $setting                    Marketplace suggestions setting.
-	 * @param int    $expected_gateway_requests  Expected requests for payment gateway suggestions.
-	 * @param int    $expected_extension_requests Expected requests for free extension suggestions.
+	 * @param string|null $setting                Marketplace suggestions setting, or null to leave it unset.
+	 * @param int         $expected_gateway_requests  Expected requests for payment gateway suggestions.
+	 * @param int         $expected_extension_requests Expected requests for free extension suggestions.
 	 */
-	public function test_data_source_pollers_refresh_respects_marketplace_suggestions_setting( string $setting, int $expected_gateway_requests, int $expected_extension_requests ): void {
-		update_option( 'woocommerce_show_marketplace_suggestions', $setting );
+	public function test_data_source_pollers_refresh_respects_marketplace_suggestions_setting( ?string $setting, int $expected_gateway_requests, int $expected_extension_requests ): void {
+		delete_option( 'woocommerce_show_marketplace_suggestions' );
+		if ( null !== $setting ) {
+			update_option( 'woocommerce_show_marketplace_suggestions', $setting );
+		}
 		update_option( 'woocommerce_task_list_tracked_completed_tasks', array() );
 		PaymentGatewaySuggestionsDataSourcePoller::get_instance()->delete_specs_transient();
 		RemoteFreeExtensionsDataSourcePoller::get_instance()->delete_specs_transient();
@@ -36,9 +40,9 @@ class EventsTest extends WC_Unit_Test_Case {
 			'pre_http_request',
 			static function ( $response, $args, $url ) use ( &$requests ) {
 				unset( $response, $args ); // Avoid parameter not used PHPCS errors.
-				if ( false !== strpos( $url, 'payment-gateway-suggestions/2.0/suggestions.json' ) ) {
+				if ( false !== strpos( $url, '/payment-gateway-suggestions/' ) ) {
 					++$requests['gateways'];
-				} elseif ( false !== strpos( $url, 'obw-free-extensions/4.0/extensions.json' ) ) {
+				} elseif ( false !== strpos( $url, '/obw-free-extensions/' ) ) {
 					++$requests['extensions'];
 				}
 
