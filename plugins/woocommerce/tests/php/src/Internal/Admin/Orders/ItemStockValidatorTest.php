@@ -13,7 +13,7 @@ use WC_Product;
 use WC_Unit_Test_Case;
 
 /**
- * Tests for cancelled order completion stock checks.
+ * Tests for stock checks before admin order status changes.
  */
 class ItemStockValidatorTest extends WC_Unit_Test_Case {
 
@@ -68,18 +68,47 @@ class ItemStockValidatorTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * Create a cancelled order without reducing stock.
+	 * Create an order in a status that does not deduct stock.
 	 *
 	 * @param WC_Product $product  Ordered product.
 	 * @param int        $quantity Ordered quantity.
+	 * @param string     $status   Initial order status.
 	 * @return WC_Order
 	 */
-	private function create_order( WC_Product $product, int $quantity = 1 ): WC_Order {
+	private function create_order( WC_Product $product, int $quantity = 1, string $status = OrderStatus::CANCELLED ): WC_Order {
 		$order = wc_create_order();
 		$order->add_product( $product, $quantity );
-		$order->set_status( OrderStatus::CANCELLED );
+		$order->set_status( $status );
 		$order->save();
 		return $order;
+	}
+
+	/**
+	 * Core statuses that deduct stock.
+	 *
+	 * @return array<string, array{string}>
+	 */
+	public static function stock_deducting_statuses(): array {
+		return array(
+			'on hold'    => array( OrderStatus::ON_HOLD ),
+			'processing' => array( OrderStatus::PROCESSING ),
+			'completed'  => array( OrderStatus::COMPLETED ),
+		);
+	}
+
+	/**
+	 * Transitions from stock-releasing statuses to stock-deducting statuses.
+	 *
+	 * @return array<string, array{string, string}>
+	 */
+	public static function stock_deducting_transitions(): array {
+		$transitions = array();
+		foreach ( array( OrderStatus::PENDING, OrderStatus::FAILED, OrderStatus::CANCELLED ) as $from_status ) {
+			foreach ( self::stock_deducting_statuses() as list( $to_status ) ) {
+				$transitions[ $from_status . ' to ' . $to_status ] = array( $from_status, $to_status );
+			}
+		}
+		return $transitions;
 	}
 
 	/**
@@ -176,7 +205,7 @@ class ItemStockValidatorTest extends WC_Unit_Test_Case {
 	public function test_unaffected_transitions(): void {
 		$product = $this->create_product( 0 );
 		$order   = $this->create_order( $product );
-		$this->assertTrue( $this->sut->validate_status_change( $order, OrderStatus::PROCESSING ) );
+		$this->assertTrue( $this->sut->validate_status_change( $order, OrderStatus::PENDING ) );
 
 		$item = current( $order->get_items() );
 		$item->update_meta_data( '_reduced_stock', 1 );
@@ -188,12 +217,15 @@ class ItemStockValidatorTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Merchants can edit cancelled orders to remove an unavailable item.
+	 * @testdox Merchants can edit cancelled and failed orders to remove an unavailable item.
 	 */
 	public function test_cancelled_order_editability(): void {
 		$order = $this->create_order( $this->create_product( 0 ) );
 		$this->assertTrue( $this->sut->filter_order_editability( false, $order ) );
 		$this->assertFalse( $this->sut->filter_order_editability( false, null ) );
+
+		$order->set_status( OrderStatus::FAILED );
+		$this->assertTrue( $this->sut->filter_order_editability( false, $order ) );
 
 		$order->set_status( OrderStatus::COMPLETED );
 		$this->assertFalse( $this->sut->filter_order_editability( false, $order ) );
@@ -201,12 +233,16 @@ class ItemStockValidatorTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox The order editor preserves cancelled status and all stock when completion is blocked.
+	 * @testdox The order editor preserves the original status and all stock when a stock-deducting transition is blocked.
+	 *
+	 * @dataProvider stock_deducting_transitions
+	 * @param string $from_status Initial status.
+	 * @param string $to_status   Requested status.
 	 */
-	public function test_order_editor_save(): void {
+	public function test_order_editor_save( string $from_status, string $to_status ): void {
 		$unavailable = $this->create_product( 0 );
 		$available   = $this->create_product( 5 );
-		$order       = $this->create_order( $unavailable );
+		$order       = $this->create_order( $unavailable, 1, $from_status );
 		$bad_item_id = array_key_first( $order->get_items() );
 		$order->add_product( $available, 2 );
 		$order->save();
@@ -214,22 +250,26 @@ class ItemStockValidatorTest extends WC_Unit_Test_Case {
 
 		try {
 			$_POST = array(
-				'order_status'    => 'wc-' . OrderStatus::COMPLETED,
+				'order_status'    => 'wc-' . $to_status,
 				'_payment_method' => 'other',
 			);
 			\WC_Meta_Box_Order_Data::save( $order->get_id() );
 
 			$saved = wc_get_order( $order->get_id() );
-			$this->assertSame( OrderStatus::CANCELLED, $saved->get_status(), 'The editor must not persist the requested completed status.' );
+			$this->assertSame( $from_status, $saved->get_status(), 'A rejected transition must preserve the original status.' );
 			$this->assertNull( $saved->get_date_completed(), 'Completion metadata must remain unchanged.' );
+			$this->assertNull( $saved->get_date_paid(), 'A rejected transition must not mark the order paid.' );
 			$this->assertEquals( 5, wc_get_product( $available->get_id() )->get_stock_quantity(), 'A blocked transition must not partially reduce stock.' );
 			$this->assertFalse( $saved->get_data_store()->get_stock_reduced( $saved->get_id() ) );
+			$errors = new \ReflectionProperty( \WC_Admin_Meta_Boxes::class, 'meta_box_errors' );
+			$errors->setAccessible( true );
+			$this->assertStringContainsString( wc_get_order_status_name( $to_status ), implode( ' ', $errors->getValue() ), 'The error must identify the requested status.' );
 
 			$saved->remove_item( $bad_item_id );
 			$saved->save();
 			\WC_Meta_Box_Order_Data::save( $saved->get_id() );
 
-			$this->assertSame( OrderStatus::COMPLETED, wc_get_order( $saved->get_id() )->get_status(), 'Completion should succeed after the unavailable item is removed.' );
+			$this->assertSame( $to_status, wc_get_order( $saved->get_id() )->get_status(), 'The transition should succeed after the unavailable item is removed.' );
 			$this->assertEquals( 3, wc_get_product( $available->get_id() )->get_stock_quantity(), 'The successful retry must reduce stock once.' );
 		} finally {
 			$_POST = $previous_post;
@@ -279,38 +319,46 @@ class ItemStockValidatorTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Bulk completion skips unavailable orders without counting them as updated.
+	 * @testdox Bulk stock-deducting transitions skip unavailable orders without counting them as updated.
+	 *
+	 * @dataProvider stock_deducting_transitions
+	 * @param string $from_status Initial status.
+	 * @param string $to_status   Requested status.
 	 */
-	public function test_bulk_completion_skips_unavailable_orders(): void {
-		$unavailable = $this->create_order( $this->create_product( 0 ) );
-		$available   = $this->create_order( $this->create_product( 5 ) );
+	public function test_bulk_status_changes_skip_unavailable_orders( string $from_status, string $to_status ): void {
+		$unavailable = $this->create_order( $this->create_product( 0 ), 1, $from_status );
+		$available   = $this->create_order( $this->create_product( 5 ), 1, $from_status );
 		$list_table  = new ListTable();
 		$method      = new \ReflectionMethod( $list_table, 'do_bulk_action_mark_orders' );
 		$method->setAccessible( true );
 
-		$changed = $method->invoke( $list_table, array( $unavailable->get_id(), $available->get_id() ), OrderStatus::COMPLETED );
+		$changed = $method->invoke( $list_table, array( $unavailable->get_id(), $available->get_id() ), $to_status );
 
-		$this->assertSame( 1, $changed, 'Only successful completions should be counted.' );
-		$this->assertSame( OrderStatus::CANCELLED, wc_get_order( $unavailable->get_id() )->get_status() );
-		$this->assertSame( OrderStatus::COMPLETED, wc_get_order( $available->get_id() )->get_status() );
+		$this->assertSame( 1, $changed, 'Only successful transitions should be counted.' );
+		$this->assertSame( $from_status, wc_get_order( $unavailable->get_id() )->get_status() );
+		$this->assertSame( $to_status, wc_get_order( $available->get_id() )->get_status() );
 	}
 
 	/**
-	 * @testdox Legacy bulk completion skips unavailable orders and reports only successful changes.
+	 * @testdox Legacy bulk stock-deducting transitions skip unavailable orders and report only successful changes.
+	 *
+	 * @dataProvider stock_deducting_transitions
+	 * @param string $from_status Initial status.
+	 * @param string $to_status   Requested status.
 	 */
-	public function test_legacy_bulk_completion(): void {
-		$unavailable = $this->create_order( $this->create_product( 0 ) );
-		$available   = $this->create_order( $this->create_product( 5 ) );
+	public function test_legacy_bulk_status_changes( string $from_status, string $to_status ): void {
+		$unavailable = $this->create_order( $this->create_product( 0 ), 1, $from_status );
+		$available   = $this->create_order( $this->create_product( 5 ), 1, $from_status );
 		$list_table  = new \WC_Admin_List_Table_Orders();
 		$redirect    = $list_table->handle_bulk_actions(
 			admin_url( 'edit.php?post_type=shop_order' ),
-			'mark_' . OrderStatus::COMPLETED,
+			'mark_' . $to_status,
 			array( $unavailable->get_id(), $available->get_id() )
 		);
 
 		$this->assertStringContainsString( 'changed=1', $redirect );
-		$this->assertSame( OrderStatus::CANCELLED, wc_get_order( $unavailable->get_id() )->get_status() );
-		$this->assertSame( OrderStatus::COMPLETED, wc_get_order( $available->get_id() )->get_status() );
+		$this->assertSame( $from_status, wc_get_order( $unavailable->get_id() )->get_status() );
+		$this->assertSame( $to_status, wc_get_order( $available->get_id() )->get_status() );
 	}
 
 	/**
@@ -336,22 +384,92 @@ class ItemStockValidatorTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Stock sold after cancellation prevents the original order from being completed again.
+	 * @testdox Stock sold after being released prevents the original order from deducting it again.
+	 *
+	 * @dataProvider stock_deducting_transitions
+	 * @param string $from_status Stock-releasing status.
+	 * @param string $to_status   Requested stock-deducting status.
 	 */
-	public function test_stock_sold_after_cancellation(): void {
+	public function test_stock_sold_after_release( string $from_status, string $to_status ): void {
 		$product = $this->create_product( 2 );
 		$order   = wc_create_order();
 		$order->add_product( $product, 2 );
 		$order->update_status( OrderStatus::COMPLETED );
-		$order->update_status( OrderStatus::CANCELLED );
-		$this->assertEquals( 2, wc_get_product( $product->get_id() )->get_stock_quantity(), 'Cancellation must restore stock before the second purchase.' );
+		$order->update_status( $from_status );
+		$this->assertEquals( 2, wc_get_product( $product->get_id() )->get_stock_quantity(), 'The source status must restore stock before the second purchase.' );
 
 		$other = wc_create_order();
 		$other->add_product( wc_get_product( $product->get_id() ), 1 );
 		$other->update_status( OrderStatus::COMPLETED );
 
-		$this->assertFalse( $this->sut->validate_status_change( wc_get_order( $order->get_id() ), OrderStatus::COMPLETED ) );
-		$this->assertSame( OrderStatus::CANCELLED, wc_get_order( $order->get_id() )->get_status() );
-		$this->assertEquals( 1, wc_get_product( $product->get_id() )->get_stock_quantity(), 'The failed completion must leave the remaining stock alone.' );
+		$this->assertFalse( $this->sut->validate_status_change( wc_get_order( $order->get_id() ), $to_status ) );
+		$this->assertSame( $from_status, wc_get_order( $order->get_id() )->get_status() );
+		$this->assertEquals( 1, wc_get_product( $product->get_id() )->get_stock_quantity(), 'The rejected transition must leave the remaining stock alone.' );
+	}
+
+	/**
+	 * @testdox An unchanged status does not trigger a stock check.
+	 *
+	 * @dataProvider stock_deducting_statuses
+	 * @param string $status Current and requested status.
+	 */
+	public function test_unchanged_status( string $status ): void {
+		$order = $this->create_order( $this->create_product( 0 ) );
+		$order->set_status( $status );
+
+		$this->assertTrue( $this->sut->validate_status_change( $order, 'wc-' . $status ) );
+	}
+
+	/**
+	 * @testdox Orders with already-deducted stock do not need available stock for another paid status.
+	 *
+	 * @dataProvider stock_deducting_statuses
+	 * @param string $status Requested status.
+	 */
+	public function test_already_deducted_stock( string $status ): void {
+		$product = $this->create_product( 1 );
+		$order   = wc_create_order();
+		$order->add_product( $product );
+		$order->update_status( OrderStatus::ON_HOLD );
+		$this->assertEquals( 0, wc_get_product( $product->get_id() )->get_stock_quantity() );
+		$this->assertTrue( $order->get_data_store()->get_stock_reduced( $order->get_id() ) );
+
+		$this->assertTrue( $this->sut->validate_status_change( $order, $status ) );
+		$this->assertEmpty( $this->sut->get_item_stock_errors( $order ) );
+
+		$item = current( $order->get_items() );
+		$item->delete_meta_data( '_reduced_stock' );
+		$item->save();
+		$this->assertTrue( $this->sut->validate_status_change( $order, $status ), 'The order-level flag must also prevent unnecessary validation.' );
+	}
+
+	/**
+	 * @testdox A pending order can use its own reservation when moving to a stock-deducting status.
+	 *
+	 * @dataProvider stock_deducting_statuses
+	 * @param string $status Requested status.
+	 */
+	public function test_own_reservation( string $status ): void {
+		$product = $this->create_product( 1 );
+		$order   = $this->create_order( $product, 1, OrderStatus::PENDING );
+		wc_reserve_stock_for_order( $order );
+
+		$this->assertEquals( 1, wc_get_held_stock_quantity( $product ), 'The pending order must reserve the available stock.' );
+		$this->assertTrue( $this->sut->validate_status_change( $order, $status ), 'The order must not compete with its own reservation.' );
+		$order->update_status( $status );
+		$this->assertEquals( 0, wc_get_product( $product->get_id() )->get_stock_quantity() );
+	}
+
+	/**
+	 * @testdox New draft orders are checked before moving to a stock-deducting status.
+	 *
+	 * @dataProvider stock_deducting_statuses
+	 * @param string $status Requested status.
+	 */
+	public function test_draft_order( string $status ): void {
+		$order = $this->create_order( $this->create_product( 0 ), 1, OrderStatus::AUTO_DRAFT );
+
+		$this->assertFalse( $this->sut->validate_status_change( $order, $status ) );
+		$this->assertSame( OrderStatus::AUTO_DRAFT, wc_get_order( $order->get_id() )->get_status() );
 	}
 }

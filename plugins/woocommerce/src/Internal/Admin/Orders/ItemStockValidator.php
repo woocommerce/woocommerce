@@ -5,12 +5,13 @@ namespace Automattic\WooCommerce\Internal\Admin\Orders;
 
 use Automattic\WooCommerce\Enums\OrderStatus;
 use WC_Admin_Meta_Boxes;
+use WC_Data_Store;
 use WC_Order;
 use WC_Order_Item_Product;
 use WC_Product;
 
 /**
- * Checks stock before a merchant completes a cancelled order.
+ * Checks item stock before admin order status changes that deduct stock.
  */
 class ItemStockValidator {
 
@@ -23,7 +24,7 @@ class ItemStockValidator {
 	 * @return bool
 	 */
 	public function filter_order_editability( $editable, $order ): bool {
-		return (bool) $editable || ( $order instanceof WC_Order && $order->has_status( OrderStatus::CANCELLED ) );
+		return (bool) $editable || ( $order instanceof WC_Order && $order->has_status( array( OrderStatus::CANCELLED, OrderStatus::FAILED ) ) );
 	}
 
 	/**
@@ -34,7 +35,7 @@ class ItemStockValidator {
 	 * @return array<int, string>
 	 */
 	public function get_item_stock_errors( WC_Order $order ): array {
-		if ( ! $order->has_status( OrderStatus::CANCELLED ) || 'yes' !== get_option( 'woocommerce_manage_stock' ) ) {
+		if ( 'yes' !== get_option( 'woocommerce_manage_stock' ) || WC_Data_Store::load( 'order' )->get_stock_reduced( $order->get_id() ) ) {
 			return array();
 		}
 
@@ -129,7 +130,8 @@ class ItemStockValidator {
 	 * @return bool Whether the status change may proceed.
 	 */
 	public function validate_status_change( WC_Order $order, string $new_status ): bool {
-		if ( OrderStatus::COMPLETED !== str_replace( 'wc-', '', $new_status ) ) {
+		$new_status = str_replace( 'wc-', '', $new_status );
+		if ( $order->has_status( $new_status ) || ! in_array( $new_status, array( OrderStatus::ON_HOLD, OrderStatus::PROCESSING, OrderStatus::COMPLETED ), true ) ) {
 			return true;
 		}
 
@@ -141,9 +143,10 @@ class ItemStockValidator {
 		WC_Admin_Meta_Boxes::add_error(
 			esc_html(
 				sprintf(
-					/* translators: %s: Order number. */
-					__( 'Order #%s could not be marked as completed.', 'woocommerce' ),
-					$order->get_order_number()
+					/* translators: 1: Order number, 2: Requested order status. */
+					__( 'Order #%1$s could not be changed to “%2$s”.', 'woocommerce' ),
+					$order->get_order_number(),
+					wc_get_order_status_name( $new_status )
 				) . ' ' . implode( ' ', array_unique( $errors ) )
 			)
 		);
