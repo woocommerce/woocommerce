@@ -1,0 +1,4 @@
+Significance: patch
+Type: tweak
+
+Avoid deprecated SQL_CALC_FOUND_ROWS usage in the Most stocked report.
