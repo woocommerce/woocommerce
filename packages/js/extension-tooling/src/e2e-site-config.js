@@ -143,6 +143,19 @@ function writeE2ESiteConfig( {
 	delete developmentMappings?.[ debugLog ];
 	delete developmentMappings?.[ debugLogMount ];
 	config.mappings[ debugLogMount ] = './tests/_output/e2e-debug.log';
+
+	const testActivationCheck =
+		/^(\s*(?:pnpm\s+exec\s+)?woo-extension-tooling\s+check-wp-env-plugins\s+)\.wp-env\.test\.json(?=\s*$)/;
+	for ( const hook of [ 'afterStart', 'afterReset' ] ) {
+		const script = config.lifecycleScripts?.[ hook ];
+		if ( typeof script === 'string' ) {
+			config.lifecycleScripts[ hook ] = script.replace(
+				testActivationCheck,
+				'$1.wp-env.e2e.json'
+			);
+		}
+	}
+
 	fs.writeFileSync(
 		path.join( root, '.wp-env.e2e.json' ),
 		JSON.stringify( config )

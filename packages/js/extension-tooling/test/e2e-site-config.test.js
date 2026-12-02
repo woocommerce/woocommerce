@@ -45,6 +45,29 @@ test( 'mounts the packaged plugin and adds a separate debug log', ( context ) =>
 	);
 } );
 
+test( 'runs the activation check on the generated browser test site', ( context ) => {
+	const { root, pluginPath, defaults, input, output } = site( context );
+	defaults.lifecycleScripts = {
+		afterStart:
+			'woo-extension-tooling check-wp-env-plugins .wp-env.test.json',
+		afterReset:
+			'pnpm exec woo-extension-tooling check-wp-env-plugins  .wp-env.test.json',
+		afterClean: 'echo unchanged',
+	};
+	fs.writeFileSync( input, JSON.stringify( defaults ) );
+
+	writeE2ESiteConfig( { root, pluginPath, env: {} } );
+
+	const config = JSON.parse( fs.readFileSync( output, 'utf8' ) );
+	assert.deepEqual( config.lifecycleScripts, {
+		afterStart:
+			'woo-extension-tooling check-wp-env-plugins .wp-env.e2e.json',
+		afterReset:
+			'pnpm exec woo-extension-tooling check-wp-env-plugins  .wp-env.e2e.json',
+		afterClean: 'echo unchanged',
+	} );
+} );
+
 test( 'sets pinned WordPress, WooCommerce and PHP versions', ( context ) => {
 	const { root, pluginPath, input, defaults, output } = site( context );
 	defaults.env = {
