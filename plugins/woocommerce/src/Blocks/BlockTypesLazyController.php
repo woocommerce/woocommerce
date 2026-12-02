@@ -91,7 +91,10 @@ final class BlockTypesLazyController {
 			$this->get_product_grid_blocks(),
 			$this->get_product_listing_blocks(),
 			$this->get_product_reviews_blocks(),
+			$this->get_cart_and_checkout_blocks(),
+			$this->get_dedicated_pages_blocks(),
 			$this->get_filter_blocks(),
+			$this->get_misc_blocks(),
 		);
 		foreach ( $block_groups as $blocks_group ) {
 			foreach ( $blocks_group as $block_name => $block_class ) {
@@ -338,6 +341,40 @@ final class BlockTypesLazyController {
 	}
 
 	/**
+	 * Side effect free and stateless miscellaneous blocks.
+	 *
+	 * @return array<string,string>
+	 */
+	private function get_misc_blocks(): array {
+		// ProductSearch: excluded — no block.json directory, falls back to register_block_type() without metadata.
+		// FeaturedCategory: excluded — via FeaturedItem: render_block_context, render_block_core/post-title.
+		// FeaturedProduct: excluded — via FeaturedItem: render_block_context, render_block_core/post-title.
+		// CustomerAccount: excluded — hooked_block_types, hooked_block_* (Block Hooks API).
+		// SavedForLater: excluded — block_type_metadata_settings (before parent), hooked_block_*.
+		// Wishlist: excluded — conditional registration behind ShopperListsController feature flag.
+		// AddToWishlistButton: excluded — conditional registration behind ShopperListsController feature flag.
+		$list = array(
+			'breadcrumbs'        => \Automattic\WooCommerce\Blocks\BlockTypes\Breadcrumbs::class,
+			'cart-link'          => \Automattic\WooCommerce\Blocks\BlockTypes\CartLink::class,
+			'classic-shortcode'  => \Automattic\WooCommerce\Blocks\BlockTypes\ClassicShortcode::class,
+			'dropdown'           => \Automattic\WooCommerce\Blocks\BlockTypes\Dropdown::class,
+			'email-content'      => \Automattic\WooCommerce\Blocks\BlockTypes\EmailContent::class,
+			'product-categories' => \Automattic\WooCommerce\Blocks\BlockTypes\ProductCategories::class,
+			'store-notices'      => \Automattic\WooCommerce\Blocks\BlockTypes\StoreNotices::class,
+			'accordion-group'    => \Automattic\WooCommerce\Blocks\BlockTypes\Accordion\AccordionGroup::class,
+			'accordion-item'     => \Automattic\WooCommerce\Blocks\BlockTypes\Accordion\AccordionItem::class,
+			'accordion-panel'    => \Automattic\WooCommerce\Blocks\BlockTypes\Accordion\AccordionPanel::class,
+			'accordion-header'   => \Automattic\WooCommerce\Blocks\BlockTypes\Accordion\AccordionHeader::class,
+		);
+		if ( ! is_admin() ) {
+			// CouponCode overrides enqueue_data() with editor-visible coupon types, hence loads eagerly in admin.
+			$list['coupon-code'] = \Automattic\WooCommerce\Blocks\BlockTypes\CouponCode::class;
+		}
+
+		return $list;
+	}
+
+	/**
 	 * Side effect free and stateless product grid blocks.
 	 *
 	 * @return array<string,string>
@@ -405,6 +442,41 @@ final class BlockTypesLazyController {
 			'product-reviews-pagination-previous' => \Automattic\WooCommerce\Blocks\BlockTypes\Reviews\ProductReviewsPaginationPrevious::class,
 			'product-reviews-pagination-numbers'  => \Automattic\WooCommerce\Blocks\BlockTypes\Reviews\ProductReviewsPaginationNumbers::class,
 			'product-review-template'             => \Automattic\WooCommerce\Blocks\BlockTypes\Reviews\ProductReviewTemplate::class,
+		);
+	}
+
+	/**
+	 * Side effect free and stateless cart and checkout blocks.
+	 *
+	 * @return array<string,string>
+	 */
+	private function get_cart_and_checkout_blocks(): array {
+		// CheckoutExpressPaymentBlock: excluded — save_post → express payment attr sync.
+		// MiniCart: excluded — wp_loaded → patterns, hooked_block_types, render_block_context.
+		$list = array(
+			'mini-cart-contents' => \Automattic\WooCommerce\Blocks\BlockTypes\MiniCartContents::class,
+		);
+		if ( ! is_admin() ) {
+			// PaymentMethodIcons overrides enqueue_data() with available payment methods, hence loads eagerly in admin.
+			$list['payment-method-icons'] = \Automattic\WooCommerce\Blocks\BlockTypes\PaymentMethodIcons::class;
+		}
+
+		return $list;
+	}
+
+	/**
+	 * Side effect free and stateless page-template blocks.
+	 *
+	 * @return array<string,string>
+	 */
+	private function get_dedicated_pages_blocks(): array {
+		// SingleProduct: excluded — render_block_context, render_block_core/post-excerpt, render_block_core/post-title.
+		// Cart: excluded — wp_loaded → patterns, wp → emoji disable.
+		// Checkout: excluded — rest_api_init, wp_loaded → patterns, save_post, cart redirect filter.
+		// ClassicTemplate: excluded — render_block filter, enqueue_block_assets.
+		// ComingSoon: excluded — enqueue_block_assets filter.
+		return array(
+			'page-content-wrapper' => \Automattic\WooCommerce\Blocks\BlockTypes\PageContentWrapper::class,
 		);
 	}
 
