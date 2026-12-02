@@ -91,22 +91,33 @@ class ProductAttributeCreateTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should let an init callback that runs before WooCommerce registers taxonomies add a term to the new attribute.
+	 * @testdox A term added at init priority 4 survives WooCommerce's taxonomy registration at priority 5.
 	 */
-	public function test_new_attribute_takes_terms_before_taxonomies_are_registered(): void {
+	public function test_early_attribute_term_survives_taxonomy_registration(): void {
 		global $wp_actions;
-		$registered_count = $wp_actions['woocommerce_after_register_taxonomy'];
-		unset( $wp_actions['woocommerce_after_register_taxonomy'] );
 
-		try {
-			$result = $this->sut->execute( array( 'name' => 'Early color' ) );
-			$term   = wp_insert_term( 'Red', 'pa_early-color' );
-		} finally {
-			$wp_actions['woocommerce_after_register_taxonomy'] = $registered_count; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Restores the count unset above.
-		}
+		// The test suite has already run init. Replay only the callbacks needed for this test.
+		remove_all_actions( 'init' );
+		unset( $wp_actions['init'], $wp_actions['woocommerce_after_register_taxonomy'] );
+		unregister_taxonomy( 'product_type' );
 
-		$this->assertIsArray( $result );
-		$this->assertNotWPError( $term );
+		$term = null;
+		add_action(
+			'init',
+			function () use ( &$term ) {
+				$this->assertIsArray( $this->sut->execute( array( 'name' => 'Early color' ) ) );
+				$term = wp_insert_term( 'Red', 'pa_early-color' );
+				$this->assertNotWPError( $term );
+			},
+			4
+		);
+		add_action( 'init', array( \WC_Post_Types::class, 'register_taxonomies' ), 5 );
+
+		do_action( 'init' );
+
+		$this->assertSame( 2, did_action( 'registered_taxonomy_pa_early-color' ) );
+		$this->assertTrue( is_object_in_taxonomy( 'product', 'pa_early-color' ) );
+		$this->assertSame( $term['term_id'], get_term_by( 'slug', 'red', 'pa_early-color' )->term_id );
 	}
 
 	/**
