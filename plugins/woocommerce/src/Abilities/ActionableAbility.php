@@ -116,9 +116,12 @@ abstract class ActionableAbility extends Ability {
 
 	/**
 	 * Save the changed object, and any secondary object. The default saves a
-	 * `WC_Data` object with save_wc_data(). An ability for another kind of
-	 * object, such as a `WP_Term`, overrides it and writes the object with the
-	 * function WordPress has for it.
+	 * `WC_Data` object with WC_Data::save(). An order's save() catches a failed
+	 * write, so the default reads that error from
+	 * WC_Abstract_Order::get_last_save_error(). When the save fails or leaves
+	 * the object without an ID, it logs the error and returns a WP_Error with a
+	 * fixed message, so the exception text stays out of the response. An ability
+	 * for another kind of object, such as a `WP_Term`, overrides this method.
 	 *
 	 * @since 11.3.0
 	 *
@@ -127,26 +130,10 @@ abstract class ActionableAbility extends Ability {
 	 * @throws \BadMethodCallException When the object is not a `WC_Data` object and the ability does not override save().
 	 */
 	protected function save( $subject ) {
-		if ( $subject instanceof \WC_Data ) {
-			return $this->save_wc_data( $subject );
+		if ( ! $subject instanceof \WC_Data ) {
+			throw new \BadMethodCallException( esc_html( static::class . ' saves a ' . get_class( $subject ) . ', which is not a WC_Data object. Override save() to write it.' ) );
 		}
 
-		throw new \BadMethodCallException( esc_html( static::class . ' saves a ' . get_class( $subject ) . ', which is not a WC_Data object. Override save() to write it.' ) );
-	}
-
-	/**
-	 * Save a `WC_Data` object with WC_Data::save(). An order's save() catches a
-	 * failed write, so this reads that error from
-	 * WC_Abstract_Order::get_last_save_error(). When the save fails or leaves
-	 * the object without an ID, it logs the error and returns a WP_Error with a
-	 * fixed message, so the exception text stays out of the response.
-	 *
-	 * @since 11.5.0
-	 *
-	 * @param \WC_Data $subject Changed object.
-	 * @return null|\WP_Error Null when the object was saved, a WP_Error when it was not.
-	 */
-	protected function save_wc_data( \WC_Data $subject ) {
 		try {
 			$subject->save();
 			$error = $subject instanceof \WC_Abstract_Order ? $subject->get_last_save_error() : null;

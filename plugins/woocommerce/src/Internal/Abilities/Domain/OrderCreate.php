@@ -200,7 +200,7 @@ class OrderCreate extends ActionableAbility {
 	 */
 	public function save( $subject ) {
 		$this->attach_queued_products( $subject );
-		$saved = $this->save_wc_data( $subject );
+		$saved = parent::save( $subject );
 		if ( is_wp_error( $saved ) ) {
 			return $saved;
 		}
@@ -214,7 +214,7 @@ class OrderCreate extends ActionableAbility {
 			return null;
 		}
 
-		// The error rolls back the pending order that save_wc_data() wrote.
+		// The error rolls back the pending order that parent::save() wrote.
 		return $subject->update_status( $this->status ) ? null : new \WP_Error(
 			'woocommerce_order_status_update_failed',
 			__( 'The order was not created, because its status could not be set.', 'woocommerce' ),

@@ -191,7 +191,7 @@ class OrderUpdate extends ActionableAbility {
 
 		$added = $this->add_queued_products( $subject );
 
-		$saved = $this->save_wc_data( $subject );
+		$saved = parent::save( $subject );
 
 		if ( is_wp_error( $saved ) ) {
 			foreach ( $added as $item ) {
