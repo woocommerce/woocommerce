@@ -80,6 +80,38 @@ class ProductFilterPriceTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should count products by the price shoppers see when the shop shows prices with tax.
+	 */
+	public function test_counts_use_displayed_prices_with_tax(): void {
+		$_SERVER['REQUEST_URI'] = '/shop/';
+		update_option( 'woocommerce_calc_taxes', 'yes' );
+		update_option( 'woocommerce_prices_include_tax', 'no' );
+		update_option( 'woocommerce_tax_display_shop', 'incl' );
+		\WC_Tax::_insert_tax_rate(
+			array(
+				'tax_rate_country'  => '',
+				'tax_rate'          => '20.0000',
+				'tax_rate_name'     => 'VAT',
+				'tax_rate_priority' => 1,
+				'tax_rate_class'    => '',
+			)
+		);
+
+		// With 20% tax, the products show as $6, $24, $30 and $36.
+		$context = $this->get_price_context( $this->render_price_filter( array( 10, 25, 100 ) ) );
+		$counts  = array_column( $context['items'], 'count', 'label' );
+
+		$this->assertSame(
+			array(
+				'Up to $10'  => 1,
+				'$10 - $25'  => 1,
+				'$25 - $100' => 2,
+			),
+			$counts
+		);
+	}
+
+	/**
 	 * @testdox Should select the range that matches the URL's min and max price, and use radio buttons.
 	 */
 	public function test_selects_range_matching_url(): void {

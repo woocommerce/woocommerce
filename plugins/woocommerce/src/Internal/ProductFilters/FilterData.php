@@ -131,8 +131,8 @@ class FilterData {
 	/**
 	 * Count the current products in each price range.
 	 *
-	 * A product counts in a range when its price span overlaps it, the same
-	 * rule the price filter query uses. A range edge of 0 means no limit.
+	 * A product counts in a range when the price filter would show it for that
+	 * range. A range edge of 0 means no limit.
 	 *
 	 * @since 11.5.0
 	 *
@@ -153,32 +153,20 @@ class FilterData {
 			return $cached_data;
 		}
 
-		$results     = array_fill( 0, count( $ranges ), 0 );
-		$product_ids = $this->get_cached_product_ids( $query_vars );
-
-		if ( $product_ids ) {
-			global $wpdb;
-
-			$columns = array();
-			foreach ( array_values( $ranges ) as $index => $range ) {
-				$conditions = array( '1=1' );
-				if ( ! empty( $range['min'] ) ) {
-					$conditions[] = $wpdb->prepare( 'max_price >= %d', $range['min'] );
-				}
-				if ( ! empty( $range['max'] ) ) {
-					$conditions[] = $wpdb->prepare( 'min_price <= %d', $range['max'] );
-				}
-				$columns[] = sprintf( 'SUM( CASE WHEN %s THEN 1 ELSE 0 END ) AS range_%d', implode( ' AND ', $conditions ), $index );
-			}
-
-			$range_counts_sql = 'SELECT ' . implode( ', ', $columns ) . " FROM {$wpdb->wc_product_meta_lookup} WHERE product_id IN ( {$product_ids} )";
-
-			// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Conditions are prepared above; product IDs come from get_cached_product_ids(), as in get_filtered_price().
-			$row = (array) $wpdb->get_row( $range_counts_sql );
-
-			foreach ( array_keys( $results ) as $index ) {
-				$results[ $index ] = (int) ( $row[ "range_{$index}" ] ?? 0 );
-			}
+		$results = array();
+		foreach ( $ranges as $range ) {
+			// Reuse the product query with the range's price params, so counts follow the same rules as the results, taxes included.
+			$range_query_vars = array_merge(
+				$query_vars,
+				array_filter(
+					array(
+						'min_price' => $range['min'],
+						'max_price' => $range['max'],
+					)
+				)
+			);
+			$product_ids      = $this->get_cached_product_ids( $range_query_vars );
+			$results[]        = '' === $product_ids ? 0 : count( explode( ',', $product_ids ) );
 		}
 
 		$this->set_cache( $transient_key, $results );
