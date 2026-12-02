@@ -21,10 +21,12 @@ import { getAdminSetting } from '~/utils/admin-settings';
  * can't read, so those aren't requested either.
  */
 export const hydratePreloadedOptions = () => {
-	const options: Record< string, unknown > = getAdminSetting(
-		'preloadOptions',
-		{}
-	);
+	const preloaded: unknown = getAdminSetting( 'preloadOptions', {} );
+	// A filter can replace the setting; don't let a bad value stop the page rendering.
+	const options =
+		preloaded && typeof preloaded === 'object'
+			? ( preloaded as Record< string, unknown > )
+			: {};
 	const { hasStartedResolution } = select( optionsStore );
 	const { startResolution, receiveOptions, finishResolution } =
 		dispatch( optionsStore );
