@@ -1434,17 +1434,49 @@ class WC_Form_Handler_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox update_cart_action() restores the item and redirects to the requested page without the undo link arguments when there is no referer.
+	 * @testdox update_cart_action() redirects a remove link for an item that is no longer in the cart without flagging a removal.
 	 *
 	 * @covers WC_Form_Handler::update_cart_action()
 	 */
-	public function test_update_cart_action_redirects_after_undo_without_referer(): void {
+	public function test_update_cart_action_redirects_stale_remove_link_without_removed_flag(): void {
+		$this->create_cart_page();
+		$nonce = wp_create_nonce( 'woocommerce-cart' );
+
+		unset( $_SERVER['HTTP_REFERER'], $_REQUEST['_wp_http_referer'] );
+		$_SERVER['REQUEST_URI'] = "/other-cart/?remove_item=unknown&_wpnonce={$nonce}";
+		$_GET                   = array( 'remove_item' => 'unknown' );
+		$_REQUEST               = array(
+			'remove_item' => 'unknown',
+			'_wpnonce'    => $nonce,
+		);
+
+		$redirect = $this->dispatch_update_cart_action_expecting_redirect();
+
+		$this->assertSame( '/other-cart/', $redirect, 'A remove link for an unknown item should redirect to the page without the removed_item flag.' );
+		$this->assertSame( 0, wc_notice_count(), 'No notice should be queued when nothing was removed.' );
+	}
+
+	/**
+	 * @testdox update_cart_action() restores the item and redirects to a clean URL, with or without a referer ("$referer_path", "$expected_path").
+	 *
+	 * @testWith ["", "/other-cart/"]
+	 *           ["/cart/?removed_item=1", "/cart/"]
+	 *
+	 * @covers WC_Form_Handler::update_cart_action()
+	 *
+	 * @param string $referer_path  Referer path, or an empty string for no referer.
+	 * @param string $expected_path Expected redirect path.
+	 */
+	public function test_update_cart_action_redirects_after_undo( string $referer_path, string $expected_path ): void {
 		$this->create_cart_page();
 		$product       = WC_Helper_Product::create_simple_product();
 		$cart_item_key = WC()->cart->add_to_cart( $product->get_id() );
 		WC()->cart->remove_cart_item( $cart_item_key );
 
 		unset( $_SERVER['HTTP_REFERER'], $_REQUEST['_wp_http_referer'] );
+		if ( '' !== $referer_path ) {
+			$_SERVER['HTTP_REFERER'] = home_url( $referer_path );
+		}
 		$query                  = array(
 			'undo_item' => $cart_item_key,
 			'_wpnonce'  => wp_create_nonce( 'woocommerce-cart' ),
@@ -1455,7 +1487,9 @@ class WC_Form_Handler_Test extends WC_Unit_Test_Case {
 
 		$redirect = $this->dispatch_update_cart_action_expecting_redirect();
 
-		$this->assertSame( '/other-cart/', $redirect, 'Undoing a removal without a referer should return to the requested page, not the configured cart page.' );
+		// A referer is absolute, while the requested URI is relative to the host.
+		$expected = '' === $referer_path ? $expected_path : home_url( $expected_path );
+		$this->assertSame( $expected, $redirect, 'Undoing a removal should redirect to a URL without the undo link arguments or the removed_item flag.' );
 		$this->assertNotEmpty( WC()->cart->get_cart_item( $cart_item_key ), 'The item should be back in the cart.' );
 	}
 

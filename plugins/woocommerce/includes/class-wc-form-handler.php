@@ -1056,6 +1056,7 @@ class WC_Form_Handler {
 		} elseif ( ! empty( $_GET['remove_item'] ) && wp_verify_nonce( $nonce_value, 'woocommerce-cart' ) ) {
 			$cart_item_key = sanitize_text_field( wp_unslash( $_GET['remove_item'] ) );
 			$cart_item     = WC()->cart->get_cart_item( $cart_item_key );
+			$redirect_url  = remove_query_arg( array( 'remove_item', 'add-to-cart', 'added-to-cart', 'order_again', '_wpnonce' ), self::get_cart_action_redirect_base() );
 
 			if ( $cart_item ) {
 				$removed = WC()->cart->remove_cart_item( $cart_item_key );
@@ -1088,10 +1089,11 @@ class WC_Form_Handler {
 				}
 
 				wc_add_notice( $removed_notice, apply_filters( 'woocommerce_cart_item_removed_notice_type', 'success' ) );
+				$redirect_url = add_query_arg( 'removed_item', '1', $redirect_url );
 			}
 
 			// Always redirect, so the action URL is never the page that renders (and never the base for links on it).
-			wp_safe_redirect( remove_query_arg( array( 'remove_item', 'add-to-cart', 'added-to-cart', 'order_again', '_wpnonce' ), add_query_arg( 'removed_item', '1', self::get_cart_action_redirect_base() ) ) );
+			wp_safe_redirect( $redirect_url );
 			exit;
 		} elseif ( ! empty( $_GET['undo_item'] ) && isset( $_GET['_wpnonce'] ) && wp_verify_nonce( $nonce_value, 'woocommerce-cart' ) ) {
 
@@ -1100,7 +1102,7 @@ class WC_Form_Handler {
 
 			WC()->cart->restore_cart_item( $cart_item_key );
 
-			wp_safe_redirect( remove_query_arg( array( 'undo_item', '_wpnonce' ), self::get_cart_action_redirect_base() ) );
+			wp_safe_redirect( remove_query_arg( array( 'undo_item', 'removed_item', '_wpnonce' ), self::get_cart_action_redirect_base() ) );
 			exit;
 		} elseif ( ! empty( $_GET['remove_item'] ) || ! empty( $_GET['undo_item'] ) ) {
 			// The nonce is invalid or expired. Other code may use these query args, so only redirect once the request is known to be for the cart page.
