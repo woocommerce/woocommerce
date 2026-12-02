@@ -151,7 +151,7 @@ class ProductAttributesQueryTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should match the search against the slug without the pa_ prefix, so pa, a_ or _ do not match every attribute.
+	 * @testdox Should not match every attribute when the search is part of the pa_ prefix, such as pa, a_ or _.
 	 */
 	public function test_search_ignores_the_taxonomy_prefix(): void {
 		$ids        = array();
@@ -183,6 +183,9 @@ class ProductAttributesQueryTest extends WC_Unit_Test_Case {
 			'pa_'    => array( 'Spa Size' ),
 			'MENT-F' => array( 'Fit' ),
 			'PA_SPA' => array( 'Spa Size' ),
+			'_c'     => array( 'Color' ),
+			'pa_xyz' => array(),
+			'xyz'    => array(),
 		);
 		foreach ( $expected as $query => $names ) {
 			$result = $search( $query );

@@ -99,15 +99,13 @@ class ProductAttributesQuery extends AbstractDomainAbility implements AbilityDef
 
 		$search = trim( $input['search'] ?? '' );
 		if ( '' !== $search ) {
-			// Searching the taxonomy name would make `pa`, `a_` or `_` match every attribute, so only a
-			// search with more than the `pa_` prefix matches the start of the taxonomy name the output returns.
-			$taxonomy_prefix = strlen( $search ) > 3 && 0 === stripos( $search, 'pa_' ) ? $search : null;
-			$attributes      = array_values(
+			// A search that is part of `pa_` would match every taxonomy name, so it only checks the label and stored slug.
+			$attributes = array_values(
 				array_filter(
 					$attributes,
 					static fn( $attribute ) => false !== stripos( (string) $attribute->attribute_label, $search )
 						|| false !== stripos( (string) $attribute->attribute_name, $search )
-						|| ( null !== $taxonomy_prefix && 0 === stripos( wc_attribute_taxonomy_name( (string) $attribute->attribute_name ), $taxonomy_prefix ) )
+						|| ( false === stripos( 'pa_', $search ) && false !== stripos( wc_attribute_taxonomy_name( (string) $attribute->attribute_name ), $search ) )
 				)
 			);
 		}
@@ -154,7 +152,7 @@ class ProductAttributesQuery extends AbstractDomainAbility implements AbilityDef
 					),
 				),
 				'search'              => array(
-					'description' => __( 'Match part of the label or unprefixed slug, ignoring case. To search by taxonomy name, start with pa_ and include at least one character of the slug.', 'woocommerce' ),
+					'description' => __( 'Match part of the attribute label or slug, ignoring case.', 'woocommerce' ),
 					'type'        => 'string',
 				),
 				'terms_per_attribute' => array(
