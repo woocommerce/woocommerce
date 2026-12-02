@@ -1177,7 +1177,7 @@ if ( 0 < $mu_plugins_count ) :
 		<?php endif ?>
 		<tr>
 			<td data-export-label="WooCommerce Support"><?php esc_html_e( 'WooCommerce support', 'woocommerce' ); ?>:</td>
-			<td class="help"><?php echo wc_help_tip( esc_html__( 'Displays whether the current active theme is a block theme or declares WooCommerce support.', 'woocommerce' ) ); ?></td>
+			<td class="help"><?php echo wc_help_tip( esc_html__( 'Displays whether or not the current active theme declares WooCommerce support.', 'woocommerce' ) ); ?></td>
 			<td>
 				<?php
 				if ( isset( $theme['is_block_theme'] ) && $theme['is_block_theme'] ) {

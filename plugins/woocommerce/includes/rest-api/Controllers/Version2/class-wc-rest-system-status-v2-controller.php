@@ -569,7 +569,7 @@ class WC_REST_System_Status_V2_Controller extends WC_REST_Controller {
 							'readonly'    => true,
 						),
 						'has_woocommerce_support' => array(
-							'description' => __( 'Does the theme declare WooCommerce support, or is it a block theme?', 'woocommerce' ),
+							'description' => __( 'Does the theme declare WooCommerce support?', 'woocommerce' ),
 							'type'        => 'boolean',
 							'context'     => array( 'view' ),
 							'readonly'    => true,
