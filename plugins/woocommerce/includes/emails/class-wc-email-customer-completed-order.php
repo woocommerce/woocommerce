@@ -81,15 +81,52 @@ if ( ! class_exists( 'WC_Email_Customer_Completed_Order', false ) ) :
 		}
 
 		/**
+		 * Check whether the current order contains only virtual products.
+		 *
+		 * @return bool
+		 */
+		private function is_virtual_only_order(): bool {
+			if ( ! $this->object instanceof WC_Order ) {
+				return false;
+			}
+
+			$items = $this->object->get_items();
+			if ( empty( $items ) ) {
+				return false;
+			}
+
+			$has_product_item = false;
+			foreach ( $items as $item ) {
+				if ( ! $item instanceof WC_Order_Item_Product ) {
+					continue;
+				}
+				$product = $item->get_product();
+				if ( ! $product instanceof WC_Product ) {
+					return false;
+				}
+				$has_product_item = true;
+				if ( ! $product->is_virtual() ) {
+					return false;
+				}
+			}
+
+			return $has_product_item;
+		}
+
+		/**
 		 * Get email subject.
 		 *
 		 * @since  3.1.0
 		 * @return string
 		 */
 		public function get_default_subject() {
-			return $this->email_improvements_enabled
-				? __( 'Your order from {site_title} is on its way!', 'woocommerce' )
-				: __( 'Your {site_title} order is now complete', 'woocommerce' );
+			if ( $this->email_improvements_enabled ) {
+				return $this->is_virtual_only_order()
+					? __( 'Your order from {site_title} is complete!', 'woocommerce' )
+					: __( 'Your order from {site_title} is on its way!', 'woocommerce' );
+			}
+
+			return __( 'Your {site_title} order is now complete', 'woocommerce' );
 		}
 
 		/**
@@ -99,9 +136,63 @@ if ( ! class_exists( 'WC_Email_Customer_Completed_Order', false ) ) :
 		 * @return string
 		 */
 		public function get_default_heading() {
-			return $this->email_improvements_enabled
-				? __( 'Good things are heading your way!', 'woocommerce' )
-				: __( 'Thanks for shopping with us', 'woocommerce' );
+			if ( $this->email_improvements_enabled ) {
+				return $this->is_virtual_only_order()
+					? __( 'Your order is complete!', 'woocommerce' )
+					: __( 'Good things are heading your way!', 'woocommerce' );
+			}
+
+			return __( 'Thanks for shopping with us', 'woocommerce' );
+		}
+
+		/**
+		 * Get email subject.
+		 *
+		 * Avoids passing a dynamic default to get_option(), which caches non-null
+		 * empty values in $this->settings across orders on the same instance.
+		 *
+		 * @since 11.5.0
+		 * @return string
+		 */
+		public function get_subject() {
+			$subject = $this->get_option_or_transient( 'subject' );
+			if ( ! is_string( $subject ) || '' === $subject ) {
+				$subject = $this->get_default_subject();
+			}
+
+			/**
+			 * This filter is documented in includes/emails/class-wc-email.php.
+			 *
+			 * @since 2.0.0
+			 */
+			$subject = apply_filters( 'woocommerce_email_subject_' . $this->id, $this->format_string( $subject ), $this->object, $this );
+			if ( $this->block_email_editor_enabled ) {
+				$subject = $this->personalizer->personalize_transactional_rich_text_as_plain_text( $subject, $this );
+			}
+			return $subject;
+		}
+
+		/**
+		 * Get email heading.
+		 *
+		 * Avoids passing a dynamic default to get_option(), which caches non-null
+		 * empty values in $this->settings across orders on the same instance.
+		 *
+		 * @since 11.5.0
+		 * @return string
+		 */
+		public function get_heading() {
+			$heading = $this->get_option_or_transient( 'heading' );
+			if ( ! is_string( $heading ) || '' === $heading ) {
+				$heading = $this->get_default_heading();
+			}
+
+			/**
+			 * This filter is documented in includes/emails/class-wc-email.php.
+			 *
+			 * @since 2.0.0
+			 */
+			return apply_filters( 'woocommerce_email_heading_' . $this->id, $this->format_string( $heading ), $this->object, $this );
 		}
 
 		/**
