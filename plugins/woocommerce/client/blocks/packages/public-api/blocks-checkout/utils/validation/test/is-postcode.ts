@@ -138,10 +138,13 @@ describe( 'isPostcode', () => {
 		// Polish postcodes
 		[ true, '00-001', 'PL' ],
 		[ true, '99-440', 'PL' ],
+		[ true, '00950', 'PL' ],
+		[ true, '00001', 'PL' ],
+		[ true, '99440', 'PL' ],
 		[ false, '000-01', 'PL' ],
 		[ false, '994-40', 'PL' ],
-		[ false, '00001', 'PL' ],
-		[ false, '99440', 'PL' ],
+		[ false, '0095', 'PL' ],
+		[ false, '009500', 'PL' ],
 
 		// Puerto Rican postcodes
 		[ true, '00901', 'PR' ],
