@@ -256,11 +256,34 @@ class CheckoutSchema extends AbstractSchema {
 	 * Session-owned values (payment method, customer note) are read internally
 	 * so the caller doesn't need to forward them.
 	 *
-	 * @param \WC_Cart|null $cart     Cart object, or null to return `__experimentalCart` as null.
-	 * @param \WC_Customer  $customer Customer object (typically `wc()->customer`).
+	 * @param \WC_Cart     $cart     Cart object.
+	 * @param \WC_Customer $customer Customer object (typically `wc()->customer`).
 	 * @return array
 	 */
-	public function get_draft_response( ?\WC_Cart $cart, \WC_Customer $customer ) {
+	public function get_draft_response( \WC_Cart $cart, \WC_Customer $customer ) {
+		return $this->build_draft_response( $cart, $customer );
+	}
+
+	/**
+	 * Build a checkout response for a session with no persisted order, with `__experimentalCart` as null.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @param \WC_Customer $customer Customer object (typically `wc()->customer`).
+	 * @return array
+	 */
+	public function get_draft_response_without_cart( \WC_Customer $customer ) {
+		return $this->build_draft_response( null, $customer );
+	}
+
+	/**
+	 * Build the draft response fields.
+	 *
+	 * @param \WC_Cart|null $cart     Cart object, or null to return `__experimentalCart` as null.
+	 * @param \WC_Customer  $customer Customer object.
+	 * @return array
+	 */
+	private function build_draft_response( ?\WC_Cart $cart, \WC_Customer $customer ) {
 		// The shopper's session-stored selection survives the next render while its gateway is still available for the cart; see PaymentUtils.
 		$payment_method = PaymentUtils::get_checkout_payment_method();
 

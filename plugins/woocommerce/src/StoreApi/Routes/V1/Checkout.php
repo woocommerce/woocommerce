@@ -528,10 +528,9 @@ class Checkout extends AbstractCartRoute {
 		$schema = $this->schema;
 
 		return new \WP_REST_Response(
-			$schema->get_draft_response(
-				$cart,
-				wc()->customer
-			)
+			$cart
+				? $schema->get_draft_response( $cart, wc()->customer )
+				: $schema->get_draft_response_without_cart( wc()->customer )
 		);
 	}
 
