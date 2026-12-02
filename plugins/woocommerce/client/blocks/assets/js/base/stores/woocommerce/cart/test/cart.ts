@@ -919,6 +919,117 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 		} );
 	} );
 
+	describe( 'numeric-string amounts to add', () => {
+		/**
+		 * Installs {@link mockBatchFetch} and records, for each batch request,
+		 * the quantity of line `K` the store shows while the request is in
+		 * flight.
+		 *
+		 * @return The captured requests and the recorded quantities.
+		 */
+		function mockBatchFetchRecordingLineK(): {
+			captured: CapturedRequest[];
+			shownWhileSending: unknown[];
+		} {
+			const captured = mockBatchFetch();
+			const batchFetch = global.fetch;
+			const shownWhileSending: unknown[] = [];
+			global.fetch = jest.fn(
+				async ( ...args: Parameters< typeof fetch > ) => {
+					if ( args[ 1 ]?.body ) {
+						shownWhileSending.push(
+							mockState.cart.items.find(
+								( item ) => item.key === 'K'
+							)?.quantity
+						);
+					}
+					return batchFetch( ...args );
+				}
+			) as typeof fetch;
+			return { captured, shownWhileSending };
+		}
+
+		it( 'addCartItem raises the line by the number and posts the number', async () => {
+			const { captured, shownWhileSending } =
+				mockBatchFetchRecordingLineK();
+			const actions = await loadCartStore();
+			seedCart( [ makeKeyedLine( { key: 'K', id: 42, quantity: 1 } ) ] );
+
+			await runAction(
+				actions.addCartItem( {
+					id: 42,
+					quantity: '2' as unknown as number,
+				} )
+			);
+
+			expect( shownWhileSending ).toEqual( [ 3 ] );
+			expect( captured[ 0 ].body.quantity ).toBe( 2 );
+		} );
+
+		it( 'batchAddCartItems raises the line by the number and posts the number', async () => {
+			const { captured, shownWhileSending } =
+				mockBatchFetchRecordingLineK();
+			const actions = await loadCartStore();
+			seedCart( [ makeKeyedLine( { key: 'K', id: 42, quantity: 1 } ) ] );
+
+			await runAction(
+				actions.batchAddCartItems( [
+					{ id: 42, quantity: '2' as unknown as number },
+				] )
+			);
+
+			expect( shownWhileSending ).toEqual( [ 3 ] );
+			expect( captured[ 0 ].body.quantity ).toBe( 2 );
+		} );
+	} );
+
+	describe( 'variation lines', () => {
+		it( 'raises only the line of the variation with the same attributes before the server replies', async () => {
+			const captured = mockBatchFetch();
+			const batchFetch = global.fetch;
+			const shownWhileSending: Record< string, number >[] = [];
+			global.fetch = jest.fn(
+				async ( ...args: Parameters< typeof fetch > ) => {
+					if ( args[ 1 ]?.body ) {
+						shownWhileSending.push(
+							Object.fromEntries(
+								mockState.cart.items.map( ( item ) => [
+									item.key,
+									item.quantity,
+								] )
+							)
+						);
+					}
+					return batchFetch( ...args );
+				}
+			) as typeof fetch;
+			const actions = await loadCartStore();
+			const variationLine = ( key: string, value: string ) =>
+				makeKeyedLine( {
+					key,
+					id: 55,
+					type: 'variation',
+					quantity: 1,
+					variation: [ { attribute: 'Color', value } ],
+				} );
+			seedCart( [
+				variationLine( 'R', 'Red' ),
+				variationLine( 'B', 'Blue' ),
+			] );
+
+			await runAction(
+				actions.addCartItem( {
+					id: 55,
+					quantity: 2,
+					variation: [ { attribute: 'Color', value: 'Blue' } ],
+				} )
+			);
+
+			expect( captured ).toHaveLength( 1 );
+			expect( shownWhileSending ).toEqual( [ { R: 1, B: 3 } ] );
+		} );
+	} );
+
 	describe( 'updateCartItem', () => {
 		it( 'posts the rendered line with the new quantity as the update-item body', async () => {
 			const captured = mockBatchFetch();
