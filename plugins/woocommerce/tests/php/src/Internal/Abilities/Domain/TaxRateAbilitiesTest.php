@@ -444,18 +444,26 @@ class TaxRateAbilitiesTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should refuse a tax class that does not exist, on create and on update.
+	 * @testdox Should explain why an invalid class was refused on create and update.
+	 *
+	 * @testWith ["no-such-class", "There is no tax class no-such-class. Use one of: standard, reduced-rate, zero-rate."]
+	 *           ["", "Tax class cannot be blank. Use one of: standard, reduced-rate, zero-rate."]
+	 *           ["  ", "Tax class cannot be blank. Use one of: standard, reduced-rate, zero-rate."]
+	 *
+	 * @param string $tax_class Class sent to the ability.
+	 * @param string $message   Expected error message.
 	 */
-	public function test_unknown_class_is_refused(): void {
+	public function test_unknown_class_is_refused( string $tax_class, string $message ): void {
 		$create = $this->run_ability(
 			'woocommerce/tax-rate-create',
 			array(
 				'rate'  => '19',
-				'class' => 'no-such-class',
+				'class' => $tax_class,
 			)
 		);
 
 		$this->assertWPError( $create );
+		$this->assertSame( $message, $create->get_error_message() );
 		$this->assertSame( 'woocommerce_ability_tax_rate_class_not_found', $create->get_error_code() );
 		$this->assertSame( 400, $create->get_error_data()['status'] );
 		$this->assertSame( 0, $this->run_ability( 'woocommerce/tax-rates-query' )['total'], 'No rate should be created.' );
@@ -466,11 +474,12 @@ class TaxRateAbilitiesTest extends \WC_Unit_Test_Case {
 			array(
 				'id'    => $rate['id'],
 				'rate'  => '7',
-				'class' => 'no-such-class',
+				'class' => $tax_class,
 			)
 		);
 
 		$this->assertWPError( $update );
+		$this->assertSame( $message, $update->get_error_message() );
 		$this->assertSame( 'woocommerce_ability_tax_rate_class_not_found', $update->get_error_code() );
 		$this->assertSame( '19.0000', $this->run_ability( 'woocommerce/tax-rates-query' )['rates'][0]['rate'], 'The rate should not change.' );
 	}
