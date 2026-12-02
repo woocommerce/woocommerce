@@ -71,14 +71,14 @@ class ProductReviewsQuery extends AbstractDomainAbility implements AbilityDefini
 	}
 
 	/**
-	 * Check review read access.
+	 * Check review read access with the same check as the product reviews REST endpoint.
 	 *
 	 * @since 11.4.0
 	 * @param mixed $input Ability input.
 	 * @return bool
 	 */
 	public static function can_query_reviews( $input = null ): bool {
-		return current_user_can( 'manage_woocommerce' ) || current_user_can( 'moderate_comments' );
+		return (bool) wc_rest_check_product_reviews_permissions( 'read' );
 	}
 
 	/**
