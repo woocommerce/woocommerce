@@ -719,6 +719,10 @@ class ExtensibleAbilities {
 	 *                               their old values. Rules:
 	 *                               1. It only reads. It does not change the object, save, send email or
 	 *                                  make HTTP requests.
+	 *                               2. It sees the object before the save. A listener that changes the object
+	 *                                  during the save, such as one on `woocommerce_before_product_object_save`,
+	 *                                  is outside its check. A register_during_save() callback sees the stored
+	 *                                  object and can still refuse the change.
 	 * }
 	 */
 	public static function register_validator( array $args ): void {
