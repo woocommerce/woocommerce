@@ -23,7 +23,6 @@ jest.mock( '@wordpress/data', () => ( {
 describe( 'useUser() hook', () => {
 	describe( 'currentUserCan', () => {
 		it( 'returns false without throwing while the current user is an unresolved empty record', () => {
-			// core-data's current user is `{}` until it resolves.
 			mockGetCurrentUser.mockReturnValue( {} );
 			const { result } = renderHook( () => useUser() );
 

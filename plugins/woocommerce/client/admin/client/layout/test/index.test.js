@@ -138,8 +138,7 @@ describe( 'Layout', () => {
 		} );
 
 		it( 'should show an access denied message right away when the path matches a real page the user cannot access', () => {
-			// /setup-wizard is a real, always-registered page requiring the
-			// manage_woocommerce capability - simulate a user without it.
+			// /setup-wizard requires manage_woocommerce.
 			mockedGetCurrentUser.mockReturnValue( {
 				id: 2,
 				is_super_admin: false,
@@ -148,7 +147,6 @@ describe( 'Layout', () => {
 			mockPath( '/setup-wizard' );
 			render( <Layout /> );
 
-			// The page is known to exist, so there's no delay to wait out.
 			expect( screen.queryByText( 'spinner' ) ).not.toBeInTheDocument();
 			expect(
 				screen.getByRole( 'heading', { name: 'Access denied' } )
@@ -177,7 +175,6 @@ describe( 'Layout', () => {
 			).not.toBeInTheDocument();
 			expect( screen.queryByText( message ) ).not.toBeInTheDocument();
 
-			// Once the user loads without the capability, they're denied.
 			mockedGetCurrentUser.mockReturnValue( {
 				id: 2,
 				is_super_admin: false,
@@ -191,7 +188,6 @@ describe( 'Layout', () => {
 		} );
 
 		it( 'should keep a registered page loading while the current user is an unresolved empty record', () => {
-			// core-data's current user is `{}` until it resolves.
 			mockedGetCurrentUser.mockReturnValue( {} );
 			mockPath( '/setup-wizard' );
 			render( <Layout /> );
