@@ -1,0 +1,4 @@
+Significance: minor
+Type: performance
+
+Build the admin and blocks scripts with @wordpress/build instead of webpack. Pages load the same or less JavaScript.

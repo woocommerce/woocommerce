@@ -194,6 +194,8 @@ abstract class AbstractBlock {
 
 		if ( wp_script_is( $handle, 'registered' ) ) {
 			$this->add_script_dependencies( $handle, $dependencies );
+		} elseif ( ! $this->build_file_exists( $path ) ) {
+			wp_register_script( $handle, false, $dependencies, WC_VERSION, true );
 		} else {
 			$data     = $this->asset_api->get_script_data( $path );
 			$has_i18n = ! empty( $data['dependencies'] ) && in_array( 'wp-i18n', $data['dependencies'], true );
@@ -220,8 +222,12 @@ abstract class AbstractBlock {
 			(array) $frontend_script['dependencies'],
 			$this->integration_registry->get_all_registered_script_handles()
 		);
-		$data         = $this->asset_api->get_script_data( $path );
-		$has_i18n     = ! empty( $data['dependencies'] ) && in_array( 'wp-i18n', $data['dependencies'], true );
+		if ( ! $this->build_file_exists( $path ) ) {
+			wp_register_script( $handle, false, $dependencies, WC_VERSION, true );
+			return;
+		}
+		$data     = $this->asset_api->get_script_data( $path );
+		$has_i18n = ! empty( $data['dependencies'] ) && in_array( 'wp-i18n', $data['dependencies'], true );
 
 		$this->asset_api->register_script(
 			$handle,
@@ -229,6 +235,17 @@ abstract class AbstractBlock {
 			$dependencies,
 			$has_i18n
 		);
+	}
+
+	/**
+	 * Some block scripts used to be lazy chunks of another script, loaded by their file name.
+	 * The build no longer splits them out, so their code lives in the script that loaded them.
+	 *
+	 * @param string $path Path relative to the plugin.
+	 * @return bool
+	 */
+	private function build_file_exists( $path ) {
+		return file_exists( \Automattic\WooCommerce\Blocks\Package::get_path() . $path );
 	}
 
 	/**
@@ -278,6 +295,10 @@ abstract class AbstractBlock {
 			return;
 		}
 		foreach ( $chunks as $chunk ) {
+			// Without a chunk file, its strings are in the translations of the script that loads it.
+			if ( ! $this->build_file_exists( $this->asset_api->get_block_asset_build_path( $chunk ) ) ) {
+				continue;
+			}
 			$handle = 'wc-blocks-' . $chunk . '-chunk';
 			$this->asset_api->register_script( $handle, $this->asset_api->get_block_asset_build_path( $chunk ), [], true );
 			wp_add_inline_script(

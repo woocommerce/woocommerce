@@ -92,12 +92,13 @@ final class AssetsController {
 		// externalizing it avoids duplicating price formatting helpers across bundles.
 		$this->api->register_script( 'wc-price-format', 'assets/client/blocks/price-format.js', array(), false );
 
-		// Vendor scripts for blocks frontends (not including cart and checkout).
-		$this->api->register_script( 'wc-blocks-frontend-vendors', $this->api->get_block_asset_build_path( 'wc-blocks-frontend-vendors-frontend' ), array(), true );
+		// The build no longer splits blocks vendors into a chunk; each script bundles what it needs.
+		// Keep the handle, without a file, for extensions that list it as a dependency.
+		wp_register_script( 'wc-blocks-frontend-vendors', false, array(), WC_VERSION, true );
 
-		// Cart and checkout frontend scripts.
-		$this->api->register_script( 'wc-cart-checkout-vendors', $this->api->get_block_asset_build_path( 'wc-cart-checkout-vendors-frontend' ), array(), true );
+		// Cart and checkout frontend scripts. The base now holds the vendor code too.
 		$this->api->register_script( 'wc-cart-checkout-base', $this->api->get_block_asset_build_path( 'wc-cart-checkout-base-frontend' ), array(), true );
+		wp_register_script( 'wc-cart-checkout-vendors', false, array( 'wc-cart-checkout-base' ), WC_VERSION, true );
 		$this->api->register_script( 'wc-blocks-checkout', 'assets/client/blocks/blocks-checkout.js' );
 		$this->api->register_script( 'wc-blocks-checkout-events', 'assets/client/blocks/blocks-checkout-events.js' );
 		$this->api->register_script( 'wc-schema-parser', 'assets/client/blocks/wc-schema-parser.js', array(), false );
@@ -126,7 +127,7 @@ final class AssetsController {
 	 */
 	private function register_editor_scripts(): void {
 		if ( ! BlockEditorUnifiedAssets::is_enabled() ) {
-			$this->api->register_script( 'wc-blocks-vendors', $this->api->get_block_asset_build_path( 'wc-blocks-vendors' ), array(), false );
+			wp_register_script( 'wc-blocks-vendors', false, array(), WC_VERSION, false );
 			$this->api->register_script( 'wc-blocks', $this->api->get_block_asset_build_path( 'wc-blocks' ), array( 'wc-blocks-vendors' ), false );
 			return;
 		}

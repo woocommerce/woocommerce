@@ -97,7 +97,13 @@ final class BlockTypesLazyController {
 				if ( isset( $whitelisted[ $block_class ] ) ) {
 					// Backward compatibility: use original handles for the editor scripts and blocks styles.
 					if ( ! $unified_editor_assets && $is_admin ) {
-						$this->asset_api->register_script( 'wc-' . $block_name . '-block', $this->asset_api->get_block_asset_build_path( $block_name ), array( 'wc-blocks' ) );
+						$editor_path = $this->asset_api->get_block_asset_build_path( $block_name );
+						// Blocks that were lazy chunks have no file of their own; their code is in the script that loads them.
+						if ( file_exists( \Automattic\WooCommerce\Blocks\Package::get_path() . $editor_path ) ) {
+							$this->asset_api->register_script( 'wc-' . $block_name . '-block', $editor_path, array( 'wc-blocks' ) );
+						} else {
+							wp_register_script( 'wc-' . $block_name . '-block', false, array( 'wc-blocks' ), WC_VERSION, true );
+						}
 					}
 					$asset_api          = $this->asset_api;
 					$use_custom_handles = static function ( $metadata ) use ( $block_name, $asset_api ) {

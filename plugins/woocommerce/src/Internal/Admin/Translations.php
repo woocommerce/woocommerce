@@ -104,7 +104,7 @@ class Translations {
 
 			// Only combine "app" files (not scripts registered with WP).
 			if (
-				false === strpos( $reference_file, WC_ADMIN_DIST_JS_FOLDER . 'app/index.js' ) &&
+				false === strpos( $reference_file, WC_ADMIN_DIST_JS_FOLDER . 'app/index' ) &&
 				false === strpos( $reference_file, WC_ADMIN_DIST_JS_FOLDER . 'chunks/' )
 			) {
 				continue;
@@ -156,7 +156,7 @@ class Translations {
 
 			// Only combine "app" files (not scripts registered with WP).
 			if (
-				false === strpos( $reference_file, WC_ADMIN_DIST_JS_FOLDER . 'app/index.js' ) &&
+				false === strpos( $reference_file, WC_ADMIN_DIST_JS_FOLDER . 'app/index' ) &&
 				false === strpos( $reference_file, WC_ADMIN_DIST_JS_FOLDER . 'chunks/' )
 			) {
 				continue;
@@ -352,8 +352,8 @@ class Translations {
 	 * @return string New file location for the script being translated.
 	 */
 	public function load_script_translation_file( $file, $handle, $domain ) {
-		// Make sure the main app script is being loaded.
-		if ( WC_ADMIN_APP !== $handle ) {
+		// Make sure the main app script, or its script module, is being loaded.
+		if ( WC_ADMIN_APP !== $handle && '@woocommerce/' . WC_ADMIN_APP !== $handle ) {
 			return $file;
 		}
 

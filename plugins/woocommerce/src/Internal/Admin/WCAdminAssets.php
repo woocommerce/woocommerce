@@ -52,6 +52,7 @@ class WCAdminAssets {
 
 		add_action( 'admin_enqueue_scripts', array( $this, 'inject_wc_settings_dependencies' ), 14 );
 		add_action( 'admin_enqueue_scripts', array( $this, 'enqueue_assets' ), 15 );
+		add_action( 'admin_print_footer_scripts', array( __CLASS__, 'enqueue_script_modules' ), 1 );
 	}
 
 	/**
@@ -362,12 +363,12 @@ class WCAdminAssets {
 
 				$script_dependencies = $this->modify_script_dependencies( $script_assets['dependencies'], $script, $script_path_name );
 
-				wp_register_script(
+				self::register_script_or_module(
 					$script,
-					self::get_url( $script_path_name . '/index', 'js' ),
+					$script_path_name . '/index',
+					$script_assets,
 					$script_dependencies,
-					$script_version,
-					true
+					$script_version
 				);
 
 				if ( in_array( $script, $translated_scripts, true ) ) {
@@ -439,6 +440,67 @@ class WCAdminAssets {
 				self::get_file_version( 'css', $version ),
 			);
 			wp_style_add_data( $handle, 'rtl', 'replace' );
+		}
+	}
+
+	/**
+	 * Script modules that stand in for a classic script handle, keyed by handle.
+	 *
+	 * @var array<string, string>
+	 */
+	private static $module_handles = array();
+
+	/**
+	 * Registers a script. When its asset file marks it as a script module, the code is registered as
+	 * a script module, and the handle stays a classic script without a file. The handle keeps its
+	 * dependencies, inline scripts and localized data, so code that depends on it keeps working.
+	 * Modules run after classic scripts, so the scripts the module uses are on the page first.
+	 *
+	 * @param string $handle       Script handle.
+	 * @param string $file         Path of the script under the admin build folder, without extension.
+	 * @param array  $asset        Asset file data.
+	 * @param array  $dependencies Script dependencies.
+	 * @param string $version      Script version.
+	 */
+	private static function register_script_or_module( string $handle, string $file, array $asset, array $dependencies, $version ): void {
+		if ( 'module' !== ( $asset['type'] ?? '' ) ) {
+			wp_register_script( $handle, self::get_url( $file, 'js' ), $dependencies, $version, true );
+			return;
+		}
+		// phpcs:ignore WordPress.WP.EnqueuedResourceParameters.NotInFooter
+		wp_register_script( $handle, false, $dependencies, $version, true );
+		$module_id = '@woocommerce/' . $handle;
+		// The file name holds a content hash, and chunks import it by that URL, so it has no version query.
+		wp_register_script_module(
+			$module_id,
+			plugins_url( WC_ADMIN_DIST_JS_FOLDER . dirname( $file ) . '/' . $asset['file'], WC_ADMIN_PLUGIN_FILE ),
+			$asset['module_dependencies'] ?? array(),
+			null
+		);
+		// For the app, Translations swaps in the file that combines the strings of every chunk.
+		if ( function_exists( 'wp_set_script_module_translations' ) ) {
+			wp_set_script_module_translations( $module_id, 'woocommerce' );
+		}
+		self::$module_handles[ $handle ] = $module_id;
+
+		if ( WC_ADMIN_APP === $handle ) {
+			// Scripts that depend on the app now run before its module. The app hydrated the current user
+			// before they asked for it, so do that here, where the app's script used to run.
+			wp_add_inline_script(
+				$handle,
+				'( function ( user, data ) { if ( user && ! data.select( "core" ).hasStartedResolution( "getCurrentUser", [] ) ) { const core = data.dispatch( "core" ); core.startResolution( "getCurrentUser", [] ); core.receiveCurrentUser( user ); core.finishResolution( "getCurrentUser", [] ); } } )( window.wcSettings?.admin?.currentUserData, window.wp.data );'
+			);
+		}
+	}
+
+	/**
+	 * Enqueues the script module of each module-backed handle that is on the page, before the import map prints.
+	 */
+	public static function enqueue_script_modules(): void {
+		foreach ( self::$module_handles as $handle => $module_id ) {
+			if ( wp_script_is( $handle, 'enqueued' ) ) {
+				wp_enqueue_script_module( $module_id );
+			}
 		}
 	}
 
@@ -557,13 +619,14 @@ class WCAdminAssets {
 		$script_assets_filename = self::get_script_asset_filename( $script_path_name, $script_name );
 		$script_assets          = require WC_ADMIN_ABSPATH . WC_ADMIN_DIST_JS_FOLDER . $script_path_name . '/' . $script_assets_filename;
 
-		wp_enqueue_script(
+		self::register_script_or_module(
 			'wc-admin-' . $script_name,
-			self::get_url( $script_path_name . '/' . $script_name, 'js' ),
+			$script_path_name . '/' . $script_name,
+			$script_assets,
 			array_merge( array( WC_ADMIN_APP ), $script_assets ['dependencies'], $dependencies ),
-			self::get_file_version( 'js', $script_assets['version'] ),
-			true
+			self::get_file_version( 'js', $script_assets['version'] )
 		);
+		wp_enqueue_script( 'wc-admin-' . $script_name );
 		if ( $need_translation ) {
 			wp_set_script_translations( 'wc-admin-' . $script_name, 'woocommerce' );
 		}
