@@ -11,11 +11,12 @@ namespace Automattic\WooCommerce\SubscriptionsEngine\Tests\Integration\Api;
 
 use DateTimeImmutable;
 use DateTimeZone;
-use DomainException;
 use EngineIntegrationTestCase;
 use InvalidArgumentException;
 use WC_Order;
+use Automattic\WooCommerce\SubscriptionsEngine\Api\ContractLockedException;
 use Automattic\WooCommerce\SubscriptionsEngine\Api\Contracts;
+use Automattic\WooCommerce\SubscriptionsEngine\Api\ValidationException;
 use Automattic\WooCommerce\SubscriptionsEngine\Api\View\ContractView;
 use Automattic\WooCommerce\SubscriptionsEngine\Api\View\CycleView;
 use Automattic\WooCommerce\SubscriptionsEngine\Core\Entity\Contract;
@@ -23,19 +24,40 @@ use Automattic\WooCommerce\SubscriptionsEngine\Core\Entity\ContractStatus;
 use Automattic\WooCommerce\SubscriptionsEngine\Core\Entity\Cycle;
 use Automattic\WooCommerce\SubscriptionsEngine\Core\Entity\CycleStatus;
 use Automattic\WooCommerce\SubscriptionsEngine\Core\Entity\StatusRegistry;
+use Automattic\WooCommerce\SubscriptionsEngine\Core\Support\InvalidInputException;
+use Automattic\WooCommerce\SubscriptionsEngine\Core\Support\ValidationErrorCode;
 use Automattic\WooCommerce\SubscriptionsEngine\Integration\Storage\ContractRepository;
 use Automattic\WooCommerce\SubscriptionsEngine\Integration\Storage\SchemaInstaller;
+use Automattic\WooCommerce\SubscriptionsEngine\Tests\Integration\AssertsValidationErrors;
 
 /**
  * @covers \Automattic\WooCommerce\SubscriptionsEngine\Api\Contracts
  */
 class ContractsTest extends EngineIntegrationTestCase {
 
+	use AssertsValidationErrors;
+
 	private const EXTENSION_SLUG = 'acme-subs';
+
+	/**
+	 * A second connection whose committed rows outlive the test transaction, closed after its
+	 * rollback (a duplicate-key insert left shared locks on those rows until then).
+	 *
+	 * @var array{wpdb: \wpdb, statements: array<int, string>}|null
+	 */
+	private $committed_cleanup = null;
 
 	public function tear_down(): void {
 		StatusRegistry::reset();
 		parent::tear_down();
+
+		if ( null !== $this->committed_cleanup ) {
+			foreach ( $this->committed_cleanup['statements'] as $statement ) {
+				$this->committed_cleanup['wpdb']->query( $statement ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- prepared when queued.
+			}
+			$this->committed_cleanup['wpdb']->close();
+			$this->committed_cleanup = null;
+		}
 	}
 
 	/**
@@ -63,7 +85,7 @@ class ContractsTest extends EngineIntegrationTestCase {
 	}
 
 	public function test_an_extension_slug_only_create_is_an_empty_draft(): void {
-		$created = Contracts::create( array( 'extension_slug' => self::EXTENSION_SLUG ) );
+		$created = $this->create_released( array( 'extension_slug' => self::EXTENSION_SLUG ) );
 		$id      = $created->get_id();
 
 		$view = $this->view( $id );
@@ -81,7 +103,7 @@ class ContractsTest extends EngineIntegrationTestCase {
 	}
 
 	public function test_create_stores_and_returns_every_field(): void {
-		$created = Contracts::create(
+		$created = $this->create_released(
 			array(
 				'extension_slug'       => self::EXTENSION_SLUG,
 				'status'               => ContractStatus::ACTIVE,
@@ -98,7 +120,7 @@ class ContractsTest extends EngineIntegrationTestCase {
 				'last_attempt_gmt'     => '2026-01-03 00:00:00',
 				'trial_end_gmt'        => '2026-01-04 00:00:00',
 				'end_gmt'              => '2027-01-01 00:00:00',
-				'schedule_source'      => Contract::SCHEDULE_SOURCE_GATEWAY,
+				'schedule_source'      => 'my_gateway',
 				'billing_total'        => 20,
 				'discount_total'       => '1.5',
 				'shipping_total'       => 5.25,
@@ -138,7 +160,7 @@ class ContractsTest extends EngineIntegrationTestCase {
 			$this->assertSame( '2026-01-03 00:00:00', $view->get_last_attempt_gmt() );
 			$this->assertSame( '2026-01-04 00:00:00', $view->get_trial_end_gmt() );
 			$this->assertSame( '2027-01-01 00:00:00', $view->get_end_gmt() );
-			$this->assertSame( Contract::SCHEDULE_SOURCE_GATEWAY, $view->get_schedule_source() );
+			$this->assertSame( 'my_gateway', $view->get_schedule_source() );
 			$this->assertSame( '20.00000000', $view->get_billing_total() );
 			$this->assertSame( '1.50000000', $view->get_discount_total() );
 			$this->assertSame( '5.25000000', $view->get_shipping_total() );
@@ -183,7 +205,7 @@ class ContractsTest extends EngineIntegrationTestCase {
 			'shipping' => array_merge( $billing, array( 'city' => 'Porto' ) ),
 		);
 
-		$created = Contracts::create(
+		$created = $this->create_released(
 			array(
 				'extension_slug' => self::EXTENSION_SLUG,
 				'items'          => $items,
@@ -204,7 +226,7 @@ class ContractsTest extends EngineIntegrationTestCase {
 	}
 
 	public function test_datetime_objects_are_stored_as_utc_strings(): void {
-		$id = Contracts::create(
+		$id = $this->create_released(
 			array(
 				'extension_slug'   => self::EXTENSION_SLUG,
 				'start_gmt'        => new DateTimeImmutable( '2026-01-01 02:00:00', new DateTimeZone( 'Europe/Lisbon' ) ),
@@ -229,7 +251,7 @@ class ContractsTest extends EngineIntegrationTestCase {
 			2
 		);
 
-		$id = Contracts::create(
+		$id = $this->create_released(
 			array(
 				'extension_slug' => self::EXTENSION_SLUG,
 				'custmer_id'     => 1,
@@ -244,7 +266,7 @@ class ContractsTest extends EngineIntegrationTestCase {
 	public function test_unknown_item_and_address_keys_are_ignored_with_a_notice(): void {
 		$this->setExpectedIncorrectUsage( Contracts::class );
 
-		$id = Contracts::create(
+		$id = $this->create_released(
 			array(
 				'extension_slug' => self::EXTENSION_SLUG,
 				'items'          => array(
@@ -280,7 +302,7 @@ class ContractsTest extends EngineIntegrationTestCase {
 	public function test_a_missing_or_empty_extension_slug_is_rejected( array $args ): void {
 		$this->expectException( InvalidArgumentException::class );
 
-		Contracts::create( $args );
+		$this->create_released( $args );
 	}
 
 	/**
@@ -296,17 +318,285 @@ class ContractsTest extends EngineIntegrationTestCase {
 
 	public function test_an_entity_invariant_failure_is_reported_as_invalid_input(): void {
 		try {
-			Contracts::create(
+			$this->create_released(
 				array(
 					'extension_slug' => self::EXTENSION_SLUG,
 					'status'         => 'nonsense',
 				)
 			);
-			$this->fail( 'Expected an InvalidArgumentException.' );
-		} catch ( InvalidArgumentException $e ) {
-			$this->assertInstanceOf( DomainException::class, $e->getPrevious() );
-			$this->assertSame( $e->getPrevious()->getMessage(), $e->getMessage() );
+			$this->fail( 'Expected a ValidationException.' );
+		} catch ( ValidationException $e ) {
+			$this->assertInstanceOf( InvalidInputException::class, $e->getPrevious() );
+			$this->assertSame( esc_html( $e->getPrevious()->getMessage() ), $e->getMessage() );
+			$this->assertSame( array( ValidationErrorCode::NOT_REGISTERED ), $e->get_errors()->get_error_codes() );
 		}
+	}
+
+	/**
+	 * @testdox Contract writes report the error code and field.
+	 */
+	public function test_contract_writes_report_the_error_code_and_field(): void {
+		$this->assert_validation_errors(
+			static function (): void {
+				Contracts::create(
+					array(
+						'extension_slug' => self::EXTENSION_SLUG,
+						'currency'       => 'usd',
+					)
+				);
+			},
+			array( array( ValidationErrorCode::INVALID_VALUE, 'currency' ) )
+		);
+		$this->assert_validation_errors(
+			static function (): void {
+				Contracts::create(
+					array(
+						'extension_slug' => self::EXTENSION_SLUG,
+						'billing_total'  => '10',
+					)
+				);
+			},
+			array( array( ValidationErrorCode::REQUIRED, 'currency' ) )
+		);
+		$this->assert_validation_errors(
+			static function (): void {
+				Contracts::create(
+					array(
+						'extension_slug'  => self::EXTENSION_SLUG,
+						'schedule_source' => 'Not a slug',
+					)
+				);
+			},
+			array( array( ValidationErrorCode::INVALID_VALUE, 'schedule_source' ) )
+		);
+
+		$id = $this->contract_with_currency();
+		$this->assert_validation_errors(
+			static function () use ( $id ): void {
+				Contracts::update(
+					$id,
+					array(
+						'extension_slug' => self::EXTENSION_SLUG,
+						'addresses'      => array( 'home' => array( 'first_name' => 'Ada' ) ),
+					)
+				);
+			},
+			array( array( ValidationErrorCode::NOT_IN_ENUM, 'addresses.home' ) )
+		);
+	}
+
+	/**
+	 * @testdox Cycle writes and reads report the error code and field.
+	 */
+	public function test_cycle_writes_report_the_error_code_and_field(): void {
+		$id    = $this->contract_with_currency();
+		$cycle = $this->add_cycle( $id, $this->cycle_args( array( 'status' => CycleStatus::PENDING ) ) );
+
+		$this->assert_validation_errors(
+			function () use ( $id ): void {
+				$this->add_cycle_locked( $id, array( 'currency' => 'USD' ) );
+			},
+			array(
+				array( ValidationErrorCode::REQUIRED, 'starts_at_gmt' ),
+				array( ValidationErrorCode::REQUIRED, 'ends_at_gmt' ),
+			)
+		);
+		$this->assert_validation_errors(
+			function () use ( $cycle ): void {
+				$this->transition_cycle_locked(
+					$cycle->get_id(),
+					array(
+						'from_status' => CycleStatus::PENDING,
+						'to_status'   => 'never-registered',
+					)
+				);
+			},
+			array( array( ValidationErrorCode::NOT_REGISTERED, 'to_status' ) )
+		);
+		$this->assert_validation_errors(
+			static function () use ( $id ): void {
+				Contracts::get_cycles( $id, -1 );
+			},
+			array( array( ValidationErrorCode::OUT_OF_BOUNDS, 'limit' ) )
+		);
+	}
+
+	/**
+	 * @testdox create reports every ill-typed argument at once and writes nothing.
+	 */
+	public function test_create_reports_every_ill_typed_argument(): void {
+		$before = Contracts::count();
+
+		$this->assert_validation_errors(
+			static function (): void {
+				Contracts::create(
+					array(
+						'extension_slug' => self::EXTENSION_SLUG,
+						'currency'       => 'usd',
+						'customer_id'    => 'x',
+						'addresses'      => array( 'home' => array( 'first_name' => 'Ada' ) ),
+					)
+				);
+			},
+			array(
+				array( ValidationErrorCode::INVALID_TYPE, 'customer_id', array( 'type' => 'integer' ) ),
+				array( ValidationErrorCode::INVALID_VALUE, 'currency', array() ),
+				array( ValidationErrorCode::NOT_IN_ENUM, 'addresses.home', array( 'allowed' => array( 'billing', 'shipping' ) ) ),
+			)
+		);
+		$this->assertSame( $before, Contracts::count() );
+	}
+
+	/**
+	 * @testdox create reports every contract refusal at once.
+	 */
+	public function test_create_reports_every_contract_refusal(): void {
+		$this->assert_validation_errors(
+			static function (): void {
+				Contracts::create(
+					array(
+						'extension_slug'  => self::EXTENSION_SLUG,
+						'creation_key'    => str_repeat( 'k', 101 ),
+						'status'          => 'never-registered',
+						'schedule_source' => 'Not a slug',
+						'billing_total'   => '10',
+					)
+				);
+			},
+			array(
+				// The facade error groups messages by code, so both `invalid_value` errors come first.
+				array( ValidationErrorCode::INVALID_VALUE, 'creation_key' ),
+				array( ValidationErrorCode::INVALID_VALUE, 'schedule_source' ),
+				array( ValidationErrorCode::NOT_REGISTERED, 'status' ),
+				array( ValidationErrorCode::REQUIRED, 'currency' ),
+			)
+		);
+	}
+
+	/**
+	 * @testdox update reports every contract refusal at once and writes nothing.
+	 */
+	public function test_update_reports_every_contract_refusal(): void {
+		$id     = $this->contract_with_currency();
+		$before = $this->entity( $id )->to_storage();
+
+		$this->assert_validation_errors(
+			static function () use ( $id ): void {
+				Contracts::update(
+					$id,
+					array(
+						'extension_slug'  => self::EXTENSION_SLUG,
+						'status'          => 'never-registered',
+						'schedule_source' => 'Not a slug',
+					)
+				);
+			},
+			array(
+				array( ValidationErrorCode::NOT_REGISTERED, 'status' ),
+				array( ValidationErrorCode::INVALID_VALUE, 'schedule_source' ),
+			)
+		);
+		$this->assertSame( $before, $this->entity( $id )->to_storage() );
+	}
+
+	/**
+	 * @testdox update checks its arguments before reading, so invalid arguments throw for a missing contract.
+	 */
+	public function test_update_checks_its_arguments_before_reading(): void {
+		$this->assert_validation_errors(
+			static function (): void {
+				Contracts::update(
+					999999,
+					array(
+						'extension_slug' => self::EXTENSION_SLUG,
+						'customer_id'    => 0,
+					)
+				);
+			},
+			array( array( ValidationErrorCode::OUT_OF_BOUNDS, 'customer_id' ) )
+		);
+		$this->assertNull(
+			Contracts::update(
+				999999,
+				array(
+					'extension_slug' => self::EXTENSION_SLUG,
+					'customer_id'    => 5,
+				)
+			)
+		);
+	}
+
+	/**
+	 * @testdox add_cycle reports every refusal at once: ill-typed arguments before the cycle is built.
+	 */
+	public function test_add_cycle_reports_every_refusal(): void {
+		$id = $this->contract_with_currency();
+
+		$this->assert_validation_errors(
+			function () use ( $id ): void {
+				$this->add_cycle_locked( $id, array( 'kind' => '' ) );
+			},
+			array(
+				array( ValidationErrorCode::REQUIRED, 'kind' ),
+				array( ValidationErrorCode::REQUIRED, 'starts_at_gmt' ),
+				array( ValidationErrorCode::REQUIRED, 'ends_at_gmt' ),
+				array( ValidationErrorCode::REQUIRED, 'currency' ),
+			)
+		);
+		$this->assert_validation_errors(
+			function () use ( $id ): void {
+				$this->add_cycle_locked(
+					$id,
+					array(
+						'count'         => 0,
+						'starts_at_gmt' => 'soon',
+						'ends_at_gmt'   => 'later',
+					)
+				);
+			},
+			array(
+				array( ValidationErrorCode::OUT_OF_BOUNDS, 'count' ),
+				array( ValidationErrorCode::INVALID_VALUE, 'starts_at_gmt' ),
+				array( ValidationErrorCode::INVALID_VALUE, 'ends_at_gmt' ),
+			)
+		);
+		$this->assertSame( 0, $this->stored_cycle_count( $id ) );
+	}
+
+	/**
+	 * @testdox transition_cycle and get_cycles report every invalid value at once.
+	 */
+	public function test_cycle_tools_report_every_invalid_value(): void {
+		$id    = $this->contract_with_currency();
+		$cycle = $this->add_cycle( $id, $this->cycle_args( array( 'status' => CycleStatus::PENDING ) ) );
+
+		$this->assert_validation_errors(
+			function () use ( $cycle ): void {
+				$this->transition_cycle_locked(
+					$cycle->get_id(),
+					array(
+						'from_status' => '',
+						'to_status'   => CycleStatus::BILLED,
+						'order_id'    => 'x',
+						'reason'      => 5,
+					)
+				);
+			},
+			array(
+				array( ValidationErrorCode::REQUIRED, 'from_status' ),
+				array( ValidationErrorCode::INVALID_TYPE, 'order_id' ),
+				array( ValidationErrorCode::INVALID_TYPE, 'reason' ),
+			)
+		);
+		$this->assert_validation_errors(
+			static function () use ( $id ): void {
+				Contracts::get_cycles( $id, -1, -2 );
+			},
+			array(
+				array( ValidationErrorCode::OUT_OF_BOUNDS, 'limit', array( 'min' => 0 ) ),
+				array( ValidationErrorCode::OUT_OF_BOUNDS, 'offset', array( 'min' => 0 ) ),
+			)
+		);
 	}
 
 	/**
@@ -318,7 +608,7 @@ class ContractsTest extends EngineIntegrationTestCase {
 		$before = Contracts::count();
 
 		try {
-			Contracts::create( array_merge( array( 'extension_slug' => self::EXTENSION_SLUG ), $fields ) );
+			$this->create_released( array_merge( array( 'extension_slug' => self::EXTENSION_SLUG ), $fields ) );
 			$this->fail( 'Expected an InvalidArgumentException.' );
 		} catch ( InvalidArgumentException $e ) {
 			$this->assertSame( $before, Contracts::count(), 'Nothing is written.' );
@@ -345,7 +635,7 @@ class ContractsTest extends EngineIntegrationTestCase {
 				),
 			),
 			'money without currency' => array( array( 'billing_total' => '10' ) ),
-			'bad schedule source'    => array( array( 'schedule_source' => 'cron' ) ),
+			'bad schedule source'    => array( array( 'schedule_source' => 'Not a slug' ) ),
 			'non-string method'      => array( array( 'payment_method' => 5 ) ),
 			'items not a list'       => array( array( 'items' => array( 'a' => array() ) ) ),
 			'unknown address type'   => array( array( 'addresses' => array( 'home' => array() ) ) ),
@@ -360,7 +650,7 @@ class ContractsTest extends EngineIntegrationTestCase {
 	 * @param array<string, mixed> $fields Invalid fields.
 	 */
 	public function test_a_rejected_update_writes_none_of_its_keys( array $fields ): void {
-		$id = Contracts::create(
+		$id = $this->create_released(
 			array(
 				'extension_slug' => self::EXTENSION_SLUG,
 				'currency'       => 'USD',
@@ -374,6 +664,7 @@ class ContractsTest extends EngineIntegrationTestCase {
 				$id,
 				array_merge(
 					array(
+						'extension_slug' => self::EXTENSION_SLUG,
 						'payment_method' => 'other',
 						'billing_total'  => '25',
 					),
@@ -399,22 +690,37 @@ class ContractsTest extends EngineIntegrationTestCase {
 	}
 
 	public function test_money_without_currency_is_rejected_on_update(): void {
-		$id = Contracts::create( array( 'extension_slug' => self::EXTENSION_SLUG ) )->get_id();
+		$id = $this->create_released( array( 'extension_slug' => self::EXTENSION_SLUG ) )->get_id();
 
 		$this->expectException( InvalidArgumentException::class );
 
-		Contracts::update( $id, array( 'billing_total' => '10' ) );
+		Contracts::update(
+			$id,
+			array(
+				'extension_slug' => self::EXTENSION_SLUG,
+				'billing_total'  => '10',
+			)
+		);
 	}
 
 	public function test_a_null_money_value_resets_to_zero_without_a_currency(): void {
-		$id = Contracts::create( array( 'extension_slug' => self::EXTENSION_SLUG ) )->get_id();
+		$id = $this->create_released( array( 'extension_slug' => self::EXTENSION_SLUG ) )->get_id();
 
-		$this->assertInstanceOf( ContractView::class, Contracts::update( $id, array( 'billing_total' => null ) ) );
+		$this->assertInstanceOf(
+			ContractView::class,
+			Contracts::update(
+				$id,
+				array(
+					'extension_slug' => self::EXTENSION_SLUG,
+					'billing_total'  => null,
+				)
+			)
+		);
 		$this->assertSame( '0.00000000', $this->view( $id )->get_billing_total() );
 	}
 
 	public function test_the_currency_cannot_be_cleared_while_a_total_is_non_zero(): void {
-		$id = Contracts::create(
+		$id = $this->create_released(
 			array(
 				'extension_slug' => self::EXTENSION_SLUG,
 				'currency'       => 'USD',
@@ -422,8 +728,21 @@ class ContractsTest extends EngineIntegrationTestCase {
 			)
 		)->get_id();
 
+		Contracts::update(
+			$id,
+			array(
+				'extension_slug' => self::EXTENSION_SLUG,
+				'billing_total'  => '10',
+			)
+		);
 		try {
-			Contracts::update( $id, array( 'currency' => null ) );
+			Contracts::update(
+				$id,
+				array(
+					'extension_slug' => self::EXTENSION_SLUG,
+					'currency'       => null,
+				)
+			);
 			$this->fail( 'Expected an InvalidArgumentException.' );
 		} catch ( InvalidArgumentException $e ) {
 			$this->assertSame( 'USD', $this->view( $id )->get_currency() );
@@ -435,8 +754,9 @@ class ContractsTest extends EngineIntegrationTestCase {
 			Contracts::update(
 				$id,
 				array(
-					'currency'      => null,
-					'billing_total' => null,
+					'extension_slug' => self::EXTENSION_SLUG,
+					'currency'       => null,
+					'billing_total'  => null,
 				)
 			)
 		);
@@ -447,20 +767,36 @@ class ContractsTest extends EngineIntegrationTestCase {
 		$customer = self::factory()->user->create();
 		$this->assertIsInt( $customer );
 
-		$id = Contracts::create( array( 'extension_slug' => self::EXTENSION_SLUG ) )->get_id();
+		$id = $this->create_released( array( 'extension_slug' => self::EXTENSION_SLUG ) )->get_id();
 
-		$this->assertInstanceOf( ContractView::class, Contracts::update( $id, array( 'customer_id' => $customer ) ) );
 		$this->assertInstanceOf(
 			ContractView::class,
 			Contracts::update(
 				$id,
 				array(
-					'currency'      => 'USD',
-					'billing_total' => '19.99',
+					'extension_slug' => self::EXTENSION_SLUG,
+					'customer_id'    => $customer,
 				)
 			)
 		);
-		$updated = Contracts::update( $id, array( 'status' => ContractStatus::ACTIVE ) );
+		$this->assertInstanceOf(
+			ContractView::class,
+			Contracts::update(
+				$id,
+				array(
+					'extension_slug' => self::EXTENSION_SLUG,
+					'currency'       => 'USD',
+					'billing_total'  => '19.99',
+				)
+			)
+		);
+		$updated = Contracts::update(
+			$id,
+			array(
+				'extension_slug' => self::EXTENSION_SLUG,
+				'status'         => ContractStatus::ACTIVE,
+			)
+		);
 		$this->assertInstanceOf( ContractView::class, $updated );
 		$this->assertEquals( $this->view( $id ), $updated, 'The returned view matches a fresh read.' );
 
@@ -473,7 +809,7 @@ class ContractsTest extends EngineIntegrationTestCase {
 	}
 
 	public function test_update_keeps_unmentioned_payment_fields(): void {
-		$id = Contracts::create(
+		$id = $this->create_released(
 			array(
 				'extension_slug'       => self::EXTENSION_SLUG,
 				'payment_method'       => 'dummy',
@@ -482,7 +818,13 @@ class ContractsTest extends EngineIntegrationTestCase {
 			)
 		)->get_id();
 
-		Contracts::update( $id, array( 'payment_token_id' => 6 ) );
+		Contracts::update(
+			$id,
+			array(
+				'extension_slug'   => self::EXTENSION_SLUG,
+				'payment_token_id' => 6,
+			)
+		);
 
 		$view = $this->view( $id );
 		$this->assertSame( 'dummy', $view->get_payment_method() );
@@ -491,9 +833,9 @@ class ContractsTest extends EngineIntegrationTestCase {
 	}
 
 	public function test_update_with_no_fields_returns_the_view(): void {
-		$id = Contracts::create( array( 'extension_slug' => self::EXTENSION_SLUG ) )->get_id();
+		$id = $this->create_released( array( 'extension_slug' => self::EXTENSION_SLUG ) )->get_id();
 
-		$updated = Contracts::update( $id, array() );
+		$updated = Contracts::update( $id, array( 'extension_slug' => self::EXTENSION_SLUG ) );
 
 		$this->assertInstanceOf( ContractView::class, $updated );
 		$this->assertSame( $id, $updated->get_id() );
@@ -502,7 +844,7 @@ class ContractsTest extends EngineIntegrationTestCase {
 	public function test_update_returns_null_when_the_contract_is_deleted_before_the_write(): void {
 		global $wpdb;
 
-		$id = Contracts::create( array( 'extension_slug' => self::EXTENSION_SLUG ) )->get_id();
+		$id = $this->create_released( array( 'extension_slug' => self::EXTENSION_SLUG ) )->get_id();
 
 		// A concurrent delete lands after the facade read the contract and before its write.
 		$table    = SchemaInstaller::get_table_name( SchemaInstaller::TABLE_CONTRACTS );
@@ -519,7 +861,13 @@ class ContractsTest extends EngineIntegrationTestCase {
 		add_filter( 'query', $race );
 
 		try {
-			$updated = Contracts::update( $id, array( 'payment_method_title' => 'X' ) );
+			$updated = Contracts::update(
+				$id,
+				array(
+					'extension_slug'       => self::EXTENSION_SLUG,
+					'payment_method_title' => 'X',
+				)
+			);
 		} finally {
 			remove_filter( 'query', $race );
 		}
@@ -531,7 +879,7 @@ class ContractsTest extends EngineIntegrationTestCase {
 	public function test_update_does_not_revert_a_concurrent_write_to_other_fields(): void {
 		global $wpdb;
 
-		$id = Contracts::create(
+		$id = $this->create_released(
 			array(
 				'extension_slug'   => self::EXTENSION_SLUG,
 				'status'           => ContractStatus::ACTIVE,
@@ -562,7 +910,13 @@ class ContractsTest extends EngineIntegrationTestCase {
 		add_filter( 'query', $race );
 
 		try {
-			$updated = Contracts::update( $id, array( 'payment_method_title' => 'X' ) );
+			$updated = Contracts::update(
+				$id,
+				array(
+					'extension_slug'       => self::EXTENSION_SLUG,
+					'payment_method_title' => 'X',
+				)
+			);
 		} finally {
 			remove_filter( 'query', $race );
 		}
@@ -578,7 +932,7 @@ class ContractsTest extends EngineIntegrationTestCase {
 	}
 
 	public function test_items_and_addresses_are_replaced_as_a_whole(): void {
-		$id = Contracts::create(
+		$id = $this->create_released(
 			array(
 				'extension_slug' => self::EXTENSION_SLUG,
 				'items'          => array( array( 'item_name' => 'Coffee' ), array( 'item_name' => 'Tea' ) ),
@@ -592,8 +946,9 @@ class ContractsTest extends EngineIntegrationTestCase {
 		$updated = Contracts::update(
 			$id,
 			array(
-				'items'     => array( array( 'item_name' => 'Cocoa' ) ),
-				'addresses' => array( 'billing' => array( 'city' => 'Faro' ) ),
+				'extension_slug' => self::EXTENSION_SLUG,
+				'items'          => array( array( 'item_name' => 'Cocoa' ) ),
+				'addresses'      => array( 'billing' => array( 'city' => 'Faro' ) ),
 			)
 		);
 		$this->assertInstanceOf( ContractView::class, $updated );
@@ -610,6 +965,20 @@ class ContractsTest extends EngineIntegrationTestCase {
 	}
 
 	/**
+	 * The number of stored cycles of a contract, on any chain.
+	 *
+	 * @param int $contract_id Contract id.
+	 */
+	private function stored_cycle_count( int $contract_id ): int {
+		global $wpdb;
+
+		$table = SchemaInstaller::get_table_name( SchemaInstaller::TABLE_CYCLES );
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		return (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$table} WHERE contract_id = %d", $contract_id ) );
+	}
+
+	/**
 	 * Run a contract write while every insert into a child table fails, asserting it throws.
 	 *
 	 * @param string   $child_table Child table constant of SchemaInstaller.
@@ -620,7 +989,7 @@ class ContractsTest extends EngineIntegrationTestCase {
 
 		$table = SchemaInstaller::get_table_name( $child_table );
 		$break = static function ( string $query ) use ( $table ): string {
-			return 0 === strpos( $query, "INSERT INTO `{$table}`" ) ? 'SELECT broken syntax (' : $query;
+			return 1 === preg_match( '/^INSERT INTO `?' . preg_quote( $table, '/' ) . '`?\s/', $query ) ? 'SELECT broken syntax (' : $query;
 		};
 		add_filter( 'query', $break );
 		$suppressed = $wpdb->suppress_errors( true );
@@ -629,7 +998,7 @@ class ContractsTest extends EngineIntegrationTestCase {
 			$write();
 			$this->fail( 'Expected the write to throw instead of returning a view.' );
 		} catch ( \RuntimeException $e ) {
-			$this->assertStringContainsString( 'Failed to insert', $e->getMessage() );
+			$this->assertStringContainsString( 'Failed to', $e->getMessage() );
 		} finally {
 			$wpdb->suppress_errors( $suppressed );
 			remove_filter( 'query', $break );
@@ -650,30 +1019,66 @@ class ContractsTest extends EngineIntegrationTestCase {
 		);
 	}
 
+	/**
+	 * @testdox A failed item insert on update throws and keeps the previous items.
+	 */
 	public function test_update_throws_when_an_item_insert_fails(): void {
-		$id = Contracts::create( array( 'extension_slug' => self::EXTENSION_SLUG ) )->get_id();
+		$view = $this->create_released(
+			array(
+				'extension_slug' => self::EXTENSION_SLUG,
+				'items'          => array( array( 'item_name' => 'Coffee' ) ),
+			)
+		);
+		$id   = $view->get_id();
 
 		$this->assert_write_throws_when_child_inserts_fail(
 			SchemaInstaller::TABLE_CONTRACT_ITEMS,
 			static function () use ( $id ) {
-				return Contracts::update( $id, array( 'items' => array( array( 'item_name' => 'Cocoa' ) ) ) );
+				return Contracts::update(
+					$id,
+					array(
+						'extension_slug' => self::EXTENSION_SLUG,
+						'items'          => array( array( 'item_name' => 'Cocoa' ) ),
+					)
+				);
 			}
 		);
+
+		$this->assertSame( array( 'Coffee' ), array_column( (array) $this->view( $id )->get_items(), 'item_name' ) );
+		$this->assertNull( $this->get_lock_holder( $id )['operation'], 'The internal lock is released.' );
 	}
 
+	/**
+	 * @testdox A failed address write on update throws and keeps the previous address.
+	 */
 	public function test_update_throws_when_an_address_insert_fails(): void {
-		$id = Contracts::create( array( 'extension_slug' => self::EXTENSION_SLUG ) )->get_id();
+		$view = $this->create_released(
+			array(
+				'extension_slug' => self::EXTENSION_SLUG,
+				'addresses'      => array( 'billing' => array( 'city' => 'Lisbon' ) ),
+			)
+		);
+		$id   = $view->get_id();
 
 		$this->assert_write_throws_when_child_inserts_fail(
 			SchemaInstaller::TABLE_CONTRACT_ADDRESSES,
 			static function () use ( $id ) {
-				return Contracts::update( $id, array( 'addresses' => array( 'billing' => array( 'city' => 'Faro' ) ) ) );
+				return Contracts::update(
+					$id,
+					array(
+						'extension_slug' => self::EXTENSION_SLUG,
+						'addresses'      => array( 'billing' => array( 'city' => 'Faro' ) ),
+					)
+				);
 			}
 		);
+
+		$addresses = (array) $this->view( $id )->get_addresses();
+		$this->assertSame( 'Lisbon', $addresses['billing']['city'] ?? null );
 	}
 
 	public function test_null_clears_nullable_fields(): void {
-		$id = Contracts::create(
+		$id = $this->create_released(
 			array(
 				'extension_slug'   => self::EXTENSION_SLUG,
 				'selling_plan_id'  => 3,
@@ -684,6 +1089,7 @@ class ContractsTest extends EngineIntegrationTestCase {
 		Contracts::update(
 			$id,
 			array(
+				'extension_slug'   => self::EXTENSION_SLUG,
 				'selling_plan_id'  => null,
 				'next_payment_gmt' => null,
 			)
@@ -695,11 +1101,19 @@ class ContractsTest extends EngineIntegrationTestCase {
 	}
 
 	public function test_update_on_an_unknown_contract_returns_null(): void {
-		$this->assertNull( Contracts::update( 999999, array( 'status' => ContractStatus::ACTIVE ) ) );
+		$this->assertNull(
+			Contracts::update(
+				999999,
+				array(
+					'extension_slug' => self::EXTENSION_SLUG,
+					'status'         => ContractStatus::ACTIVE,
+				)
+			)
+		);
 	}
 
 	public function test_an_unknown_update_key_is_ignored_with_a_notice(): void {
-		$id = Contracts::create( array( 'extension_slug' => self::EXTENSION_SLUG ) )->get_id();
+		$id = $this->create_released( array( 'extension_slug' => self::EXTENSION_SLUG ) )->get_id();
 		$this->setExpectedIncorrectUsage( Contracts::class . '::update' );
 		$this->setExpectedIncorrectUsage( Contracts::class );
 
@@ -708,6 +1122,7 @@ class ContractsTest extends EngineIntegrationTestCase {
 			Contracts::update(
 				$id,
 				array(
+					'extension_slug' => self::EXTENSION_SLUG,
 					'nonsense'       => 1,
 					'payment_method' => 'dummy',
 					'items'          => array(
@@ -726,21 +1141,382 @@ class ContractsTest extends EngineIntegrationTestCase {
 		$this->assertArrayNotHasKey( 'price', $items[0] );
 	}
 
-	public function test_extension_slug_is_not_an_update_key(): void {
-		$id = Contracts::create( array( 'extension_slug' => self::EXTENSION_SLUG ) )->get_id();
-		$this->setExpectedIncorrectUsage( Contracts::class . '::update' );
+	/**
+	 * @testdox update() writes only a contract of the named extension and never rewrites its extension.
+	 */
+	public function test_update_is_scoped_to_the_owning_extension(): void {
+		$id = $this->create_released( array( 'extension_slug' => self::EXTENSION_SLUG ) )->get_id();
 
-		Contracts::update(
+		$this->assertNull(
+			Contracts::update(
+				$id,
+				array(
+					'extension_slug' => 'other',
+					'customer_id'    => 7,
+				)
+			),
+			'A contract of another extension reads as missing.'
+		);
+		$this->assertSame( self::EXTENSION_SLUG, $this->view( $id )->get_extension_slug(), 'The extension slug is not rewritten.' );
+		$this->assertNull( $this->view( $id )->get_customer_id(), 'Nothing is written.' );
+		$this->assertNull( $this->get_lock_holder( $id )['operation'], 'The foreign contract is not locked.' );
+
+		$updated = Contracts::update(
 			$id,
 			array(
-				'extension_slug' => 'other',
+				'extension_slug' => self::EXTENSION_SLUG,
 				'customer_id'    => 7,
 			)
 		);
-
+		$this->assertNotNull( $updated );
 		$view = $this->view( $id );
 		$this->assertSame( self::EXTENSION_SLUG, $view->get_extension_slug(), 'The extension slug is not rewritten.' );
 		$this->assertSame( 7, $view->get_customer_id() );
+	}
+
+	/**
+	 * @testdox update() requires the expected owner and reports its absence with every other shape error.
+	 */
+	public function test_update_requires_the_owner(): void {
+		$id = $this->contract_with_currency();
+
+		$this->assert_validation_errors(
+			static function () use ( $id ): void {
+				Contracts::update( $id, array( 'currency' => 'usd' ) );
+			},
+			array(
+				array( ValidationErrorCode::REQUIRED, 'extension_slug' ),
+				array( ValidationErrorCode::INVALID_VALUE, 'currency' ),
+			)
+		);
+		$this->assert_validation_errors(
+			static function () use ( $id ): void {
+				Contracts::update( $id, array( 'extension_slug' => 5 ) );
+			},
+			array( array( ValidationErrorCode::INVALID_TYPE, 'extension_slug' ) )
+		);
+	}
+
+	/**
+	 * @testdox A contract of another extension reads as missing to update(): also with no fields, and while another operation holds its lock.
+	 */
+	public function test_a_foreign_contract_reads_as_missing_to_update(): void {
+		$id = $this->contract_with_currency();
+
+		$this->assertNull( Contracts::update( $id, array( 'extension_slug' => 'other' ) ), 'A fieldless update is scoped too.' );
+		$this->assertNotNull( Contracts::update( $id, array( 'extension_slug' => self::EXTENSION_SLUG ) ) );
+
+		$lock = $this->take_lock( $id, 'hold' );
+		try {
+			$this->assertNull(
+				Contracts::update(
+					$id,
+					array(
+						'extension_slug' => 'other',
+						'billing_total'  => '9',
+					)
+				),
+				'No ContractLockedException for a foreign row.'
+			);
+			$this->assertSame( '0.00000000', (string) $this->view( $id )->get_billing_total(), 'Nothing is written.' );
+		} finally {
+			$lock->release();
+		}
+	}
+
+	/**
+	 * @testdox A case variant of the owner slug is refused at the boundary and changes nothing.
+	 */
+	public function test_a_case_variant_owner_slug_is_refused(): void {
+		$id    = $this->contract_with_currency();
+		$upper = strtoupper( self::EXTENSION_SLUG );
+		Contracts::add_meta( $id, self::EXTENSION_SLUG, 'k', 'v' );
+		$before = Contracts::get( $id );
+		$this->assertNotNull( $before );
+
+		$calls = array(
+			'lock'        => static function () use ( $id, $upper ): void {
+				Contracts::lock( $id, $upper, 'hold' );
+			},
+			'update'      => static function () use ( $id, $upper ): void {
+				Contracts::update(
+					$id,
+					array(
+						'extension_slug' => $upper,
+						'billing_total'  => '9',
+					)
+				);
+			},
+			'add_meta'    => static function () use ( $id, $upper ): void {
+				Contracts::add_meta( $id, $upper, 'k', 'theirs' );
+			},
+			'delete_meta' => static function () use ( $id, $upper ): void {
+				Contracts::delete_meta( $id, $upper, 'k' );
+			},
+		);
+		foreach ( $calls as $call ) {
+			$this->assert_validation_errors( $call, array( array( ValidationErrorCode::INVALID_PATTERN, 'extension_slug' ) ) );
+		}
+
+		$after = Contracts::get( $id );
+		$this->assertNotNull( $after );
+		$this->assertSame( $before->get_billing_total(), $after->get_billing_total() );
+		$this->assertSame( 'v', Contracts::get_meta( $id, 'k', true ), 'The case variant deletes nothing.' );
+	}
+
+	/**
+	 * @testdox update() reports argument errors before refusing a lock for another contract.
+	 */
+	public function test_update_reports_argument_errors_before_the_lock(): void {
+		$id    = $this->contract_with_currency();
+		$other = $this->contract_with_currency();
+		$lock  = $this->take_lock( $other, 'hold' );
+		try {
+			$this->assert_validation_errors(
+				static function () use ( $id, $lock ): void {
+					Contracts::update( $id, array( 'currency' => 'usd' ), $lock );
+				},
+				array(
+					array( ValidationErrorCode::REQUIRED, 'extension_slug' ),
+					array( ValidationErrorCode::INVALID_VALUE, 'currency' ),
+				)
+			);
+		} finally {
+			$lock->release();
+		}
+	}
+
+	/**
+	 * @testdox lock() reports an empty owner alone; the label is refused in a second step.
+	 */
+	public function test_lock_reports_the_owner_before_the_label(): void {
+		$id = $this->contract_with_currency();
+
+		$this->assert_validation_errors(
+			static function () use ( $id ): void {
+				Contracts::lock( $id, '', '' );
+			},
+			array( array( ValidationErrorCode::REQUIRED, 'extension_slug' ) )
+		);
+	}
+
+	/**
+	 * @testdox lock() takes only a contract of the named extension and refuses an empty owner.
+	 */
+	public function test_lock_is_scoped_to_the_owning_extension(): void {
+		$id = $this->contract_with_currency();
+
+		$this->assertNull( Contracts::lock( $id, 'other', 'hold' ), 'A contract of another extension reads as missing.' );
+		$this->assertNull( $this->view( $id )->get_lock_state(), 'The foreign contract is not locked.' );
+
+		$this->assert_validation_errors(
+			static function () use ( $id ): void {
+				Contracts::lock( $id, '', 'hold' );
+			},
+			array( array( ValidationErrorCode::REQUIRED, 'extension_slug' ) )
+		);
+
+		$lock = Contracts::lock( $id, self::EXTENSION_SLUG, 'hold' );
+		$this->assertNotNull( $lock );
+		$lock->release();
+	}
+
+	/**
+	 * @testdox Cycle writes require the expected owner, reported with every other shape error.
+	 */
+	public function test_cycle_writes_require_the_owner(): void {
+		$id    = $this->contract_with_currency();
+		$cycle = $this->add_cycle_locked( $id, $this->cycle_args( array( 'status' => CycleStatus::PENDING ) ) );
+		$this->assertInstanceOf( CycleView::class, $cycle );
+		$cycle_id = (int) $cycle->get_id();
+		$lock     = $this->take_lock( $id, 'renew' );
+		try {
+			$this->assert_validation_errors(
+				function () use ( $id, $lock ): void {
+					$args = $this->cycle_args( array( 'currency' => 'usd' ) );
+					unset( $args['extension_slug'] );
+					Contracts::add_cycle( $id, $args, $lock );
+				},
+				array(
+					array( ValidationErrorCode::REQUIRED, 'extension_slug' ),
+					array( ValidationErrorCode::INVALID_VALUE, 'currency' ),
+				)
+			);
+			$this->assert_validation_errors(
+				static function () use ( $cycle_id, $lock ): void {
+					Contracts::transition_cycle(
+						$cycle_id,
+						array(
+							'extension_slug' => 5,
+							'from_status'    => CycleStatus::PENDING,
+							'to_status'      => CycleStatus::BILLED,
+						),
+						$lock
+					);
+				},
+				array( array( ValidationErrorCode::INVALID_TYPE, 'extension_slug' ) )
+			);
+			$this->assert_validation_errors(
+				static function () use ( $cycle_id, $lock ): void {
+					Contracts::transition_cycle(
+						$cycle_id,
+						array(
+							'from_status' => CycleStatus::PENDING,
+							'to_status'   => CycleStatus::BILLED,
+							'order_id'    => -1,
+						),
+						$lock
+					);
+				},
+				array(
+					array( ValidationErrorCode::REQUIRED, 'extension_slug' ),
+					array( ValidationErrorCode::OUT_OF_BOUNDS, 'order_id' ),
+				)
+			);
+			$this->assertSame( 1, $this->stored_cycle_count( $id ), 'No cycle is added.' );
+			$this->assertSame( CycleStatus::PENDING, $this->cycle( $id, $cycle_id )->get_status()->get_value(), 'No cycle is moved.' );
+		} finally {
+			$lock->release();
+		}
+	}
+
+	/**
+	 * @testdox Cycle writes with the owner's lock but another extension's slug add or move no cycle; with the owner's slug they land.
+	 */
+	public function test_cycle_writes_with_another_owner_are_refused(): void {
+		$id    = $this->contract_with_currency();
+		$cycle = $this->add_cycle_locked( $id, $this->cycle_args( array( 'status' => CycleStatus::PENDING ) ) );
+		$this->assertInstanceOf( CycleView::class, $cycle );
+		$cycle_id = (int) $cycle->get_id();
+		$lock     = $this->take_lock( $id, 'renew' );
+		try {
+			$writes = array(
+				'add_cycle'        => function () use ( $id, $lock ): void {
+					Contracts::add_cycle( $id, $this->cycle_args( array( 'extension_slug' => 'other' ) ), $lock );
+				},
+				'transition_cycle' => function () use ( $cycle_id, $lock ): void {
+					Contracts::transition_cycle( $cycle_id, $this->transition( CycleStatus::PENDING, CycleStatus::BILLED, array( 'extension_slug' => 'other' ) ), $lock );
+				},
+			);
+			foreach ( $writes as $method => $write ) {
+				try {
+					$write();
+					$this->fail( "Expected {$method}() to refuse the lock." );
+				} catch ( InvalidArgumentException $e ) {
+					$this->assertNotInstanceOf( ValidationException::class, $e, "{$method}() refuses the lock, not the arguments." );
+					$this->assertStringContainsString( 'another extension', $e->getMessage() );
+				}
+			}
+			$this->assertSame( 1, $this->stored_cycle_count( $id ), 'No cycle is added.' );
+			$this->assertSame( CycleStatus::PENDING, $this->cycle( $id, $cycle_id )->get_status()->get_value(), 'No cycle is moved.' );
+
+			$this->assertInstanceOf( CycleView::class, Contracts::add_cycle( $id, $this->cycle_args(), $lock ) );
+			$this->assertTrue( Contracts::transition_cycle( $cycle_id, $this->transition( CycleStatus::PENDING, CycleStatus::BILLED ), $lock ) );
+		} finally {
+			$lock->release();
+		}
+	}
+
+	/**
+	 * @testdox A write with the owner's lock but another extension's slug is refused before anything is written.
+	 */
+	public function test_a_lock_passed_with_another_owner_is_refused(): void {
+		$id   = $this->contract_with_currency();
+		$lock = $this->take_lock( $id, 'hold' );
+
+		$writes = array(
+			'update'      => static function () use ( $id, $lock ): void {
+				Contracts::update(
+					$id,
+					array(
+						'extension_slug' => 'other',
+						'billing_total'  => '9',
+					),
+					$lock
+				);
+			},
+			'add_meta'    => static function () use ( $id, $lock ): void {
+				Contracts::add_meta( $id, 'other', 'k', 'v', false, $lock );
+			},
+			'update_meta' => static function () use ( $id, $lock ): void {
+				Contracts::update_meta( $id, 'other', 'k', 'v', null, $lock );
+			},
+			'delete_meta' => static function () use ( $id, $lock ): void {
+				Contracts::delete_meta( $id, 'other', 'k', null, $lock );
+			},
+		);
+		try {
+			Contracts::add_meta( $id, self::EXTENSION_SLUG, 'k', 'kept', false, $lock );
+			foreach ( $writes as $method => $write ) {
+				try {
+					$write();
+					$this->fail( "Expected {$method}() to refuse the lock." );
+				} catch ( InvalidArgumentException $e ) {
+					$this->assertNotInstanceOf( ValidationException::class, $e, "{$method}() refuses the lock, not the arguments." );
+					$this->assertStringContainsString( 'another extension', $e->getMessage() );
+				}
+			}
+			$this->assertSame( '0.00000000', (string) $this->view( $id )->get_billing_total() );
+			$this->assertSame( array( 'kept' ), Contracts::get_meta( $id, 'k' ) );
+		} finally {
+			$lock->release();
+		}
+	}
+
+	/**
+	 * @testdox Meta writes check the owner and the key in one pass, reporting both errors at once.
+	 */
+	public function test_meta_writes_report_owner_and_key_errors_together(): void {
+		$id = $this->contract_with_currency();
+
+		foreach ( array( 'add_meta', 'update_meta', 'delete_meta' ) as $method ) {
+			$this->assert_validation_errors(
+				static function () use ( $id, $method ): void {
+					Contracts::{$method}( $id, '', '', 'v' );
+				},
+				array(
+					array( ValidationErrorCode::REQUIRED, 'extension_slug' ),
+					array( ValidationErrorCode::REQUIRED, 'key' ),
+				)
+			);
+		}
+	}
+
+	/**
+	 * @testdox Unlocked meta writes on a contract of another extension write nothing: add and update throw, delete returns false, also while its lock is held.
+	 */
+	public function test_unlocked_meta_writes_on_a_foreign_contract_write_nothing(): void {
+		$id = $this->contract_with_currency();
+		Contracts::add_meta( $id, self::EXTENSION_SLUG, 'k', 'kept' );
+
+		foreach ( array( false, true ) as $locked ) {
+			$lock = $locked ? $this->take_lock( $id, 'hold' ) : null;
+			try {
+				$writes = array(
+					'add_meta'    => static function () use ( $id ): void {
+						Contracts::add_meta( $id, 'other', 'k', 'theirs' );
+					},
+					'update_meta' => static function () use ( $id ): void {
+						Contracts::update_meta( $id, 'other', 'k', 'theirs' );
+					},
+				);
+				foreach ( $writes as $method => $write ) {
+					try {
+						$write();
+						$this->fail( "Expected {$method}() to refuse a foreign contract." );
+					} catch ( InvalidArgumentException $e ) {
+						$this->assertStringContainsString( sprintf( 'has id %d', $id ), $e->getMessage() );
+						$this->assertStringContainsString( 'other', $e->getMessage() );
+					}
+				}
+				$this->assertFalse( Contracts::delete_meta( $id, 'other', 'k' ) );
+				$this->assertSame( array( 'kept' ), Contracts::get_meta( $id, 'k' ) );
+			} finally {
+				if ( null !== $lock ) {
+					$lock->release();
+				}
+			}
+		}
 	}
 
 	public function test_snapshot_keys_are_ignored_with_a_notice(): void {
@@ -755,7 +1531,7 @@ class ContractsTest extends EngineIntegrationTestCase {
 			2
 		);
 
-		$id = Contracts::create(
+		$id = $this->create_released(
 			array(
 				'extension_slug' => self::EXTENSION_SLUG,
 				'plan_snapshot'  => array( 'selling_plan_id' => 3 ),
@@ -774,7 +1550,7 @@ class ContractsTest extends EngineIntegrationTestCase {
 	public function test_a_registered_extension_status_is_accepted(): void {
 		StatusRegistry::register( StatusRegistry::KIND_CONTRACT, 'paused-by-merchant' );
 
-		$id = Contracts::create(
+		$id = $this->create_released(
 			array(
 				'extension_slug' => self::EXTENSION_SLUG,
 				'status'         => 'paused-by-merchant',
@@ -788,7 +1564,7 @@ class ContractsTest extends EngineIntegrationTestCase {
 	 * Create a contract carrying a currency, ready for cycles.
 	 */
 	private function contract_with_currency(): int {
-		return Contracts::create(
+		return $this->create_released(
 			array(
 				'extension_slug' => self::EXTENSION_SLUG,
 				'currency'       => 'USD',
@@ -803,7 +1579,7 @@ class ContractsTest extends EngineIntegrationTestCase {
 	 * @param int $cycle_id    Cycle id.
 	 */
 	private function cycle( int $contract_id, int $cycle_id ): Cycle {
-		foreach ( ( new ContractRepository() )->find_cycle_history( $contract_id ) as $cycle ) {
+		foreach ( ( new ContractRepository() )->find_cycles( $contract_id ) as $cycle ) {
 			if ( $cycle->get_id() === $cycle_id ) {
 				return $cycle;
 			}
@@ -821,10 +1597,11 @@ class ContractsTest extends EngineIntegrationTestCase {
 	private function cycle_args( array $overrides = array() ): array {
 		return array_merge(
 			array(
-				'status'        => CycleStatus::BILLED,
-				'starts_at_gmt' => '2026-01-01 00:00:00',
-				'ends_at_gmt'   => '2026-02-01 00:00:00',
-				'currency'      => 'USD',
+				'extension_slug' => self::EXTENSION_SLUG,
+				'status'         => CycleStatus::BILLED,
+				'starts_at_gmt'  => '2026-01-01 00:00:00',
+				'ends_at_gmt'    => '2026-02-01 00:00:00',
+				'currency'       => 'USD',
 			),
 			$overrides
 		);
@@ -833,7 +1610,7 @@ class ContractsTest extends EngineIntegrationTestCase {
 	public function test_the_first_cycle_takes_the_chain_defaults(): void {
 		$id = $this->contract_with_currency();
 
-		$cycle_id = Contracts::add_cycle( $id, $this->cycle_args( array( 'order_id' => 77 ) ) )->get_id();
+		$cycle_id = $this->add_cycle( $id, $this->cycle_args( array( 'order_id' => 77 ) ) )->get_id();
 		$cycle    = $this->cycle( $id, $cycle_id );
 
 		$this->assertSame( Cycle::KIND_BILLING, $cycle->get_kind() );
@@ -849,9 +1626,9 @@ class ContractsTest extends EngineIntegrationTestCase {
 
 	public function test_the_next_cycle_defaults_to_the_next_position(): void {
 		$id = $this->contract_with_currency();
-		Contracts::add_cycle( $id, $this->cycle_args() );
+		$this->add_cycle( $id, $this->cycle_args() );
 
-		$cycle_id = Contracts::add_cycle(
+		$cycle_id = $this->add_cycle(
 			$id,
 			$this->cycle_args(
 				array(
@@ -872,65 +1649,131 @@ class ContractsTest extends EngineIntegrationTestCase {
 	public function test_a_non_counting_cycle_takes_a_null_count(): void {
 		$id = $this->contract_with_currency();
 
-		$cycle_id = Contracts::add_cycle( $id, $this->cycle_args( array( 'count' => null ) ) )->get_id();
+		$cycle_id = $this->add_cycle( $id, $this->cycle_args( array( 'count' => null ) ) )->get_id();
 
 		$this->assertNull( $this->cycle( $id, $cycle_id )->get_count() );
 	}
 
-	public function test_a_taken_position_is_refused(): void {
+	public function test_a_taken_position_returns_null(): void {
 		$id = $this->contract_with_currency();
-		Contracts::add_cycle( $id, $this->cycle_args() );
+		$this->add_cycle( $id, $this->cycle_args() );
 
-		$this->expectException( DomainException::class );
+		$this->assertNull( $this->add_cycle_locked( $id, $this->cycle_args( array( 'sequence_no' => 1 ) ) ), 'A lost append returns null.' );
+		$this->assertCount( 1, Contracts::get_cycles( $id ), 'Nothing is written.' );
+	}
 
-		Contracts::add_cycle( $id, $this->cycle_args( array( 'sequence_no' => 1 ) ) );
+	public function test_an_over_long_kind_is_refused_and_nothing_is_written(): void {
+		$id   = $this->contract_with_currency();
+		$kind = str_repeat( 'k', 21 );
+
+		try {
+			$this->add_cycle_locked( $id, $this->cycle_args( array( 'kind' => $kind ) ) );
+			$this->fail( 'Expected add_cycle() to refuse a kind longer than its column.' );
+		} catch ( \RuntimeException $e ) {
+			$this->assertStringContainsString( 'longer than the column allows', $e->getMessage() );
+		}
+		$this->assertSame( 0, $this->stored_cycle_count( $id ), 'Nothing is written.' );
 	}
 
 	public function test_a_null_sequence_no_takes_the_next_position(): void {
 		$id = $this->contract_with_currency();
-		Contracts::add_cycle( $id, $this->cycle_args() );
+		$this->add_cycle( $id, $this->cycle_args() );
 
-		$view = Contracts::add_cycle( $id, $this->cycle_args( array( 'sequence_no' => null ) ) );
+		$view = $this->add_cycle( $id, $this->cycle_args( array( 'sequence_no' => null ) ) );
 
 		$this->assertSame( 2, $view->get_sequence_no() );
 	}
 
-	public function test_a_taken_count_is_refused(): void {
+	/**
+	 * @testdox A failed read of the next position throws and appends nothing.
+	 */
+	public function test_a_failed_position_read_throws_and_appends_nothing(): void {
 		$id = $this->contract_with_currency();
-		Contracts::add_cycle( $id, $this->cycle_args( array( 'count' => 1 ) ) );
+		$this->add_cycle( $id, $this->cycle_args() );
 
-		$this->expectException( DomainException::class );
-
-		Contracts::add_cycle( $id, $this->cycle_args( array( 'count' => 1 ) ) );
+		$this->fail_next_query( '/^\s*SELECT COALESCE\( MAX\( sequence_no \)/i' );
+		try {
+			$this->add_cycle_locked( $id, $this->cycle_args() );
+			$this->fail( 'Expected the failed read to throw.' );
+		} catch ( \RuntimeException $e ) {
+			$this->assertNotInstanceOf( ContractLockedException::class, $e, 'A failed read, not a lock conflict.' );
+		}
+		$this->assertCount( 1, Contracts::get_cycles( $id ), 'Nothing is appended.' );
 	}
 
-	public function test_an_explicit_position_is_kept(): void {
-		$id = $this->contract_with_currency();
+	/**
+	 * @testdox A taken position, count or creation key is a lost race by its error number, even when the caller's transaction snapshot cannot see the row that took it.
+	 */
+	public function test_a_taken_slot_is_a_lost_race_inside_a_caller_transaction(): void {
+		$cycles    = SchemaInstaller::get_table_name( SchemaInstaller::TABLE_CYCLES );
+		$contracts = SchemaInstaller::get_table_name( SchemaInstaller::TABLE_CONTRACTS );
+		$id        = $this->contract_with_currency();
+		$this->add_cycle( $id, $this->cycle_args( array( 'count' => 1 ) ) );
 
-		$cycle_id = Contracts::add_cycle(
-			$id,
-			$this->cycle_args(
-				array(
-					'sequence_no' => 5,
-					'count'       => 3,
+		// The test runs in a transaction whose snapshot is already open; a second connection
+		// commits rows that snapshot cannot see, as a concurrent writer would.
+		$credentials = array();
+		foreach ( array( 'DB_USER', 'DB_PASSWORD', 'DB_NAME', 'DB_HOST' ) as $name ) {
+			$value = constant( $name );
+			$this->assertIsString( $value );
+			$credentials[] = $value;
+		}
+		$other = new \wpdb( ...$credentials );
+		$slug  = self::EXTENSION_SLUG;
+
+		// Fixed test values only: the contract id is an int and the rest are literals.
+		$this->committed_cleanup = array(
+			'wpdb'       => $other,
+			'statements' => array(
+				sprintf( 'DELETE FROM `%s` WHERE contract_id = %d AND sequence_no = 2', $cycles, $id ),
+				sprintf( "DELETE FROM `%s` WHERE extension_slug = '%s' AND creation_key = 'order:12'", $contracts, $slug ),
+			),
+		);
+
+		// phpcs:disable WordPress.DB.PreparedSQL.NotPrepared
+		// Rows an aborted earlier run committed would make these inserts fail; tear_down() removes them otherwise.
+		foreach ( $this->committed_cleanup['statements'] as $statement ) {
+			$other->query( $statement );
+		}
+		$other->query( sprintf( "INSERT INTO `%s` ( contract_id, kind, sequence_no, count, status, starts_at_gmt, ends_at_gmt, currency, date_created_gmt, date_updated_gmt ) VALUES ( %d, 'billing', 2, 2, 'billed', '2026-02-01 00:00:00', '2026-03-01 00:00:00', 'USD', UTC_TIMESTAMP(), UTC_TIMESTAMP() )", $cycles, $id ) );
+		$other->query( sprintf( "INSERT INTO `%s` ( status, extension_slug, creation_key, date_created_gmt, date_updated_gmt ) VALUES ( 'draft', '%s', 'order:12', UTC_TIMESTAMP(), UTC_TIMESTAMP() )", $contracts, $slug ) );
+		// phpcs:enable WordPress.DB.PreparedSQL.NotPrepared
+		$this->assertSame( '', $other->last_error );
+
+		$this->assertNull( $this->add_cycle_locked( $id, $this->cycle_args() ), 'The next position, read from the old snapshot, is taken.' );
+		$this->assertNull(
+			$this->add_cycle_locked(
+				$id,
+				$this->cycle_args(
+					array(
+						'sequence_no' => 3,
+						'count'       => 2,
+					)
 				)
-			)
-		)->get_id();
-		$cycle    = $this->cycle( $id, $cycle_id );
-
-		$this->assertSame( 5, $cycle->get_sequence_no() );
-		$this->assertSame( 3, $cycle->get_count() );
+			),
+			'The count is taken.'
+		);
+		$this->assertNull(
+			Contracts::create(
+				array(
+					'extension_slug' => self::EXTENSION_SLUG,
+					'creation_key'   => 'order:12',
+				)
+			),
+			'The creation key is taken.'
+		);
 	}
 
-	public function test_another_kind_starts_its_own_chain(): void {
+	/**
+	 * @testdox A failed insert that is not a duplicate key surfaces as a database error, even when its slot is taken.
+	 */
+	public function test_a_failure_other_than_a_duplicate_key_is_a_database_error(): void {
 		$id = $this->contract_with_currency();
-		Contracts::add_cycle( $id, $this->cycle_args() );
-		Contracts::add_cycle( $id, $this->cycle_args() );
+		$this->add_cycle( $id, $this->cycle_args() );
 
-		$view = Contracts::add_cycle( $id, $this->cycle_args( array( 'kind' => 'shipping' ) ) );
-
-		$this->assertSame( 'shipping', $view->get_kind() );
-		$this->assertSame( 1, $view->get_sequence_no() );
+		$this->fail_next_query( '/^\s*INSERT INTO `\S*subscription_cycles`/' );
+		$this->expectException( \RuntimeException::class );
+		$this->add_cycle_locked( $id, $this->cycle_args( array( 'sequence_no' => 1 ) ) );
 	}
 
 	/**
@@ -942,7 +1785,7 @@ class ContractsTest extends EngineIntegrationTestCase {
 		$id = $this->contract_with_currency();
 
 		try {
-			Contracts::add_cycle( $id, $args );
+			$this->add_cycle( $id, $args );
 			$this->fail( 'Expected an InvalidArgumentException.' );
 		} catch ( InvalidArgumentException $e ) {
 			$this->assertSame( array(), Contracts::get_cycles( $id ), 'No cycle is written.' );
@@ -1003,7 +1846,7 @@ class ContractsTest extends EngineIntegrationTestCase {
 	public function test_add_cycle_defaults_the_status_to_pending(): void {
 		$id = $this->contract_with_currency();
 
-		$cycle = Contracts::add_cycle(
+		$cycle = $this->add_cycle(
 			$id,
 			array(
 				'starts_at_gmt' => '2026-01-01 00:00:00',
@@ -1019,7 +1862,7 @@ class ContractsTest extends EngineIntegrationTestCase {
 		$id = $this->contract_with_currency();
 		$this->setExpectedIncorrectUsage( Contracts::class . '::add_cycle' );
 
-		$cycle_id = Contracts::add_cycle(
+		$cycle_id = $this->add_cycle(
 			$id,
 			$this->cycle_args(
 				array(
@@ -1037,38 +1880,742 @@ class ContractsTest extends EngineIntegrationTestCase {
 
 		$this->expectException( InvalidArgumentException::class );
 
-		Contracts::add_cycle( $id, $this->cycle_args( array( 'currency' => null ) ) );
+		$this->add_cycle( $id, $this->cycle_args( array( 'currency' => null ) ) );
 	}
 
 	public function test_the_cycle_currency_is_the_given_one(): void {
 		$id = $this->contract_with_currency();
 
-		$cycle_id = Contracts::add_cycle( $id, $this->cycle_args( array( 'currency' => 'EUR' ) ) )->get_id();
+		$cycle_id = $this->add_cycle( $id, $this->cycle_args( array( 'currency' => 'EUR' ) ) )->get_id();
 
 		$this->assertSame( 'EUR', $this->cycle( $id, $cycle_id )->get_currency() );
 	}
 
 	public function test_get_cycles_returns_the_appended_cycle_as_a_view(): void {
 		$id      = $this->contract_with_currency();
-		$created = Contracts::add_cycle( $id, $this->cycle_args( array( 'order_id' => 77 ) ) );
+		$created = $this->add_cycle( $id, $this->cycle_args( array( 'order_id' => 77 ) ) );
 
-		$history = Contracts::get_cycles( $id );
+		$cycles = Contracts::get_cycles( $id );
 
-		$this->assertCount( 1, $history );
-		$this->assertEquals( $history[0], $created, 'The returned view matches a fresh read.' );
+		$this->assertCount( 1, $cycles );
+		$this->assertEquals( $cycles[0], $created, 'The returned view matches a fresh read.' );
 		$cycle_id = $created->get_id();
 		$this->assertGreaterThan( 0, $cycle_id );
-		$this->assertInstanceOf( CycleView::class, $history[0] );
-		$this->assertSame( $cycle_id, $history[0]->get_id() );
-		$this->assertSame( CycleStatus::BILLED, $history[0]->get_status() );
-		$this->assertSame( 77, $history[0]->get_order_id() );
+		$this->assertInstanceOf( CycleView::class, $cycles[0] );
+		$this->assertSame( $cycle_id, $cycles[0]->get_id() );
+		$this->assertSame( CycleStatus::BILLED, $cycles[0]->get_status() );
+		$this->assertSame( 77, $cycles[0]->get_order_id() );
+	}
+
+	/**
+	 * @testdox get_cycles refuses a negative limit or offset.
+	 *
+	 * @dataProvider provide_negative_cycle_windows
+	 *
+	 * @param int $limit  Window size.
+	 * @param int $offset Cycles to skip.
+	 */
+	public function test_get_cycles_refuses_a_negative_window( int $limit, int $offset ): void {
+		$this->expectException( InvalidArgumentException::class );
+
+		Contracts::get_cycles( $this->contract_with_currency(), $limit, $offset );
+	}
+
+	/**
+	 * @return array<string, array{0: int, 1: int}>
+	 */
+	public function provide_negative_cycle_windows(): array {
+		return array(
+			'negative limit'  => array( -1, 0 ),
+			'negative offset' => array( 20, -1 ),
+		);
+	}
+
+	/**
+	 * @testdox transition_cycle settles a pending cycle billed with its order, and a lost compare-and-set returns false.
+	 */
+	public function test_transition_cycle_settles_and_loses_a_stale_read(): void {
+		$id    = $this->contract_with_currency();
+		$cycle = $this->add_cycle( $id, $this->cycle_args( array( 'status' => CycleStatus::PENDING ) ) );
+
+		$this->assertTrue( $this->transition_cycle_locked( $cycle->get_id(), $this->transition( CycleStatus::PENDING, CycleStatus::BILLED, array( 'order_id' => 77 ) ) ) );
+		$this->assertFalse( $this->transition_cycle_locked( $cycle->get_id(), $this->transition( CycleStatus::PENDING, CycleStatus::FAILED ) ), 'A caller that read pending loses.' );
+
+		$stored = $this->cycle( $id, $cycle->get_id() );
+		$this->assertSame( CycleStatus::BILLED, $stored->get_status()->get_value() );
+		$this->assertSame( 77, $stored->get_order_id() );
+	}
+
+	/**
+	 * @testdox transition_cycle attaches an order, fails with a reason, keeps an omitted order and clears a null reason.
+	 */
+	public function test_transition_cycle_order_and_reason(): void {
+		$id       = $this->contract_with_currency();
+		$cycle_id = $this->add_cycle( $id, $this->cycle_args( array( 'status' => CycleStatus::PENDING ) ) )->get_id();
+
+		$this->assertTrue( $this->transition_cycle_locked( $cycle_id, $this->transition( CycleStatus::PENDING, CycleStatus::PENDING, array( 'order_id' => 77 ) ) ) );
+		$this->assertSame( 77, $this->cycle( $id, $cycle_id )->get_order_id() );
+
+		$this->assertTrue( $this->transition_cycle_locked( $cycle_id, $this->transition( CycleStatus::PENDING, CycleStatus::FAILED, array( 'reason' => 'payment-failed' ) ) ) );
+		$failed = Contracts::get_cycles( $id, 1 )[0];
+		$this->assertSame( CycleStatus::FAILED, $failed->get_status() );
+		$this->assertSame( 'payment-failed', $failed->get_reason() );
+		$this->assertSame( 77, $failed->get_order_id(), 'An omitted order_id keeps the stored one.' );
+
+		$this->assertTrue( $this->transition_cycle_locked( $cycle_id, $this->transition( CycleStatus::FAILED, CycleStatus::BILLED, array( 'reason' => null ) ) ) );
+		$this->assertNull( Contracts::get_cycles( $id, 1 )[0]->get_reason(), 'A null reason clears it.' );
+	}
+
+	/**
+	 * @testdox transition_cycle rejects an unregistered target status and ignores unknown keys with a notice.
+	 */
+	public function test_transition_cycle_rejects_bad_input(): void {
+		$id    = $this->contract_with_currency();
+		$cycle = $this->add_cycle( $id, $this->cycle_args( array( 'status' => CycleStatus::PENDING ) ) );
+
+		try {
+			$this->transition_cycle_locked( $cycle->get_id(), $this->transition( CycleStatus::PENDING, 'nonsense' ) );
+			$this->fail( 'Expected an InvalidArgumentException.' );
+		} catch ( InvalidArgumentException $e ) {
+			$this->assertSame( CycleStatus::PENDING, Contracts::get_cycles( $id, 1 )[0]->get_status() );
+		}
+
+		$this->setExpectedIncorrectUsage( Contracts::class . '::transition_cycle' );
+		$this->assertTrue( $this->transition_cycle_locked( $cycle->get_id(), $this->transition( CycleStatus::PENDING, CycleStatus::BILLED, array( 'status' => 'x' ) ) ) );
+	}
+
+	/**
+	 * @testdox transition_cycle rejects an invalid argument value and leaves the cycle unchanged.
+	 * @dataProvider provide_invalid_transition_args
+	 *
+	 * @param array<string, mixed> $args Transition args.
+	 */
+	public function test_transition_cycle_rejects_invalid_argument_values( array $args ): void {
+		$id    = $this->contract_with_currency();
+		$cycle = $this->add_cycle( $id, $this->cycle_args( array( 'status' => CycleStatus::PENDING ) ) );
+
+		try {
+			$this->transition_cycle_locked( $cycle->get_id(), $args );
+			$this->fail( 'Expected an InvalidArgumentException.' );
+		} catch ( InvalidArgumentException $e ) {
+			$stored = $this->cycle( $id, $cycle->get_id() );
+			$this->assertSame( CycleStatus::PENDING, $stored->get_status()->get_value() );
+			$this->assertNull( $stored->get_order_id() );
+			$this->assertNull( $stored->get_reason() );
+		}
+	}
+
+	/**
+	 * @return array<string, array{0: array<string, mixed>}>
+	 */
+	public function provide_invalid_transition_args(): array {
+		$valid = array(
+			'from_status' => CycleStatus::PENDING,
+			'to_status'   => CycleStatus::BILLED,
+		);
+
+		return array(
+			'missing from_status'    => array( array( 'to_status' => CycleStatus::BILLED ) ),
+			'missing to_status'      => array( array( 'from_status' => CycleStatus::PENDING ) ),
+			'empty from_status'      => array( array_merge( $valid, array( 'from_status' => '' ) ) ),
+			'non-string from_status' => array( array_merge( $valid, array( 'from_status' => 1 ) ) ),
+			'non-string to_status'   => array( array_merge( $valid, array( 'to_status' => array( 'billed' ) ) ) ),
+			'zero order id'          => array( array_merge( $valid, array( 'order_id' => 0 ) ) ),
+			'negative order id'      => array( array_merge( $valid, array( 'order_id' => -5 ) ) ),
+			'non-string reason'      => array( array_merge( $valid, array( 'reason' => array( 'payment-failed' ) ) ) ),
+			'numeric reason'         => array( array_merge( $valid, array( 'reason' => 42 ) ) ),
+		);
+	}
+
+	/**
+	 * Transition args.
+	 *
+	 * @param string               $from  The status read.
+	 * @param string               $to    The status to write.
+	 * @param array<string, mixed> $extra Further args.
+	 * @return array<string, mixed>
+	 */
+	private function transition( string $from, string $to, array $extra = array() ): array {
+		return array_merge(
+			array(
+				'extension_slug' => self::EXTENSION_SLUG,
+				'from_status'    => $from,
+				'to_status'      => $to,
+			),
+			$extra
+		);
+	}
+
+	/**
+	 * @testdox lock() returns null while another operation holds the lock and for an unknown contract; bad labels are invalid.
+	 */
+	public function test_lock_lost_race_and_validation(): void {
+		$id = $this->contract_with_currency();
+		$this->pin_db_clock( '2035-01-01 00:00:00' );
+		$lock = $this->take_lock( $id, 'hold' );
+		$this->assertSame( $id, $lock->get_contract_id() );
+
+		$this->assertNull( Contracts::lock( $id, self::EXTENSION_SLUG, 'cancel' ), 'A held lock is a lost race.' );
+		$this->assertNull( Contracts::lock( 999999, self::EXTENSION_SLUG, 'hold' ), 'An unknown contract has no lock to take.' );
+
+		$lock_state = $this->view( $id )->get_lock_state();
+		$this->assertNotNull( $lock_state );
+		$this->assertSame( 'hold', $lock_state['operation'] );
+		$this->assertSame( '2035-01-01 00:10:00', $lock_state['locked_until']->format( 'Y-m-d H:i:s' ) );
+
+		foreach ( array( '', str_repeat( 'x', 65 ) ) as $label ) {
+			try {
+				Contracts::lock( $id, self::EXTENSION_SLUG, $label );
+				$this->fail( 'Expected an InvalidArgumentException.' );
+			} catch ( InvalidArgumentException $e ) {
+				$this->assertStringNotContainsString( 'lock_token', $e->getMessage() );
+			}
+		}
+	}
+
+	/**
+	 * @testdox create() returns the new contract and its lock, taken for "create" by default; writes with it land, others are refused until release.
+	 */
+	public function test_create_is_locked_from_birth(): void {
+		$default = Contracts::create( array( 'extension_slug' => self::EXTENSION_SLUG ) );
+		$this->assertNotNull( $default );
+		$this->assertSame( 'create', $default['lock']->get_operation() );
+		$lock_state = $this->view( $default['contract']->get_id() )->get_lock_state();
+		$this->assertNotNull( $lock_state );
+		$this->assertSame( 'create', $lock_state['operation'] );
+		try {
+			Contracts::update(
+				$default['contract']->get_id(),
+				array(
+					'extension_slug' => self::EXTENSION_SLUG,
+					'currency'       => 'USD',
+				)
+			);
+			$this->fail( 'Expected an unlocked write to be refused.' );
+		} catch ( ContractLockedException $e ) {
+			$this->assertSame( 'create', $e->get_operation() );
+		}
+		$default['lock']->release();
+
+		$created = Contracts::create(
+			array(
+				'extension_slug' => self::EXTENSION_SLUG,
+				'currency'       => 'USD',
+				'creation_key'   => 'order:1',
+			),
+			array( 'operation' => 'checkout' )
+		);
+		$this->assertNotNull( $created );
+		$lock = $created['lock'];
+		$id   = $created['contract']->get_id();
+
+		$this->assertSame( $id, $lock->get_contract_id() );
+		$this->assertSame( 'USD', $created['contract']->get_currency() );
+		$this->assertSame( ContractStatus::DRAFT, $this->view( $id )->get_status() );
+		$this->assertInstanceOf( CycleView::class, Contracts::add_cycle( $id, $this->cycle_args(), $lock ) );
+		$this->assertInstanceOf(
+			ContractView::class,
+			Contracts::update(
+				$id,
+				array(
+					'extension_slug' => self::EXTENSION_SLUG,
+					'status'         => ContractStatus::ACTIVE,
+				),
+				$lock
+			)
+		);
+
+		try {
+			Contracts::update(
+				$id,
+				array(
+					'extension_slug' => self::EXTENSION_SLUG,
+					'status'         => ContractStatus::ON_HOLD,
+				)
+			);
+			$this->fail( 'Expected an unlocked write to be refused.' );
+		} catch ( ContractLockedException $e ) {
+			$this->assertSame( 'checkout', $e->get_operation() );
+		}
+
+		$lock->release();
+		$this->assertInstanceOf(
+			ContractView::class,
+			Contracts::update(
+				$id,
+				array(
+					'extension_slug' => self::EXTENSION_SLUG,
+					'status'         => ContractStatus::ON_HOLD,
+				)
+			)
+		);
+	}
+
+	/**
+	 * @testdox A duplicate creation key is a lost race: create() returns null and writes nothing; an invalid key throws.
+	 */
+	public function test_a_duplicate_creation_key_returns_null(): void {
+		global $wpdb;
+
+		$args    = array(
+			'extension_slug' => self::EXTENSION_SLUG,
+			'creation_key'   => 'order:9',
+		);
+		$created = Contracts::create( $args );
+		$this->assertNotNull( $created );
+
+		$this->assertNull( Contracts::create( $args ) );
+		$table = SchemaInstaller::get_table_name( SchemaInstaller::TABLE_CONTRACTS );
+		$this->assertSame( '1', $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$table} WHERE creation_key = %s", 'order:9' ) ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching,WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+
+		$this->expectException( InvalidArgumentException::class );
+		Contracts::create(
+			array(
+				'extension_slug' => self::EXTENSION_SLUG,
+				'creation_key'   => str_repeat( 'k', 101 ),
+			)
+		);
+	}
+
+	/**
+	 * @testdox A creation key differing only in surrounding whitespace is the same key.
+	 */
+	public function test_a_whitespace_padded_creation_key_is_the_same_key(): void {
+		$this->assertNotNull(
+			Contracts::create(
+				array(
+					'extension_slug' => self::EXTENSION_SLUG,
+					'creation_key'   => 'order:1',
+				)
+			)
+		);
+
+		$this->assertNull(
+			Contracts::create(
+				array(
+					'extension_slug' => self::EXTENSION_SLUG,
+					'creation_key'   => 'order:1 ',
+				)
+			)
+		);
+		$this->assertNull(
+			Contracts::create(
+				array(
+					'extension_slug' => self::EXTENSION_SLUG,
+					'creation_key'   => ' order:1',
+				)
+			)
+		);
+	}
+
+	/**
+	 * @testdox Without a creation key every create makes a new contract.
+	 */
+	public function test_keyless_creates_never_collide(): void {
+		$args   = array( 'extension_slug' => self::EXTENSION_SLUG );
+		$first  = Contracts::create( $args );
+		$second = Contracts::create( $args );
+
+		$this->assertNotNull( $first );
+		$this->assertNotNull( $second );
+		$this->assertNotSame( $first['contract']->get_id(), $second['contract']->get_id() );
+	}
+
+	/**
+	 * @testdox An unknown create option is noticed and ignored; an invalid operation label throws.
+	 */
+	public function test_create_options_are_validated(): void {
+		$this->setExpectedIncorrectUsage( Contracts::class . '::create' );
+		$created = Contracts::create( array( 'extension_slug' => self::EXTENSION_SLUG ), array( 'skip_lock' => true ) );
+		$this->assertNotNull( $created );
+		$this->assertSame( 'create', $created['lock']->get_operation() );
+
+		// A non-string label is an invalid argument; a malformed string is refused by the lock.
+		$labels = array(
+			ValidationException::class      => 5,
+			InvalidArgumentException::class => 'Checkout',
+		);
+		foreach ( $labels as $expected => $operation ) {
+			try {
+				Contracts::create( array( 'extension_slug' => self::EXTENSION_SLUG ), array( 'operation' => $operation ) );
+				$this->fail( 'Expected an invalid operation label to throw.' );
+			} catch ( InvalidArgumentException $e ) {
+				$this->assertSame( $expected, get_class( $e ) );
+				$this->assertStringContainsString( 'operation', $e->getMessage() );
+			}
+		}
+	}
+
+	/**
+	 * @testdox A duplicate creation key prints no database error and restores the error suppression setting.
+	 */
+	public function test_a_duplicate_creation_key_is_quiet(): void {
+		global $wpdb;
+
+		$args = array(
+			'extension_slug' => self::EXTENSION_SLUG,
+			'creation_key'   => 'order:10',
+		);
+		$this->assertNotNull( Contracts::create( $args ) );
+
+		$show_errors = $wpdb->show_errors( true );
+		$suppressed  = $wpdb->suppress_errors( false );
+		ob_start();
+		try {
+			$this->assertNull( Contracts::create( $args ) );
+		} finally {
+			$output            = (string) ob_get_clean();
+			$still_suppressing = $wpdb->suppress_errors( $suppressed );
+			$wpdb->show_errors( $show_errors );
+		}
+
+		$this->assertSame( '', $output, 'A duplicate creation key must not print a database error.' );
+		$this->assertFalse( $still_suppressing, 'The previous error suppression setting must be restored.' );
+	}
+
+	/**
+	 * @testdox An unlocked update with items while another lock lives throws, writes nothing and leaves no internal lock.
+	 */
+	public function test_an_unlocked_items_update_conflicts_cleanly(): void {
+		$view = $this->create_released(
+			array(
+				'extension_slug' => self::EXTENSION_SLUG,
+				'items'          => array( array( 'item_name' => 'Coffee' ) ),
+			)
+		);
+		$id   = $view->get_id();
+		$lock = $this->take_lock( $id, 'renewal' );
+
+		try {
+			Contracts::update(
+				$id,
+				array(
+					'extension_slug' => self::EXTENSION_SLUG,
+					'items'          => array( array( 'item_name' => 'Cocoa' ) ),
+				)
+			);
+			$this->fail( 'Expected a conflict.' );
+		} catch ( ContractLockedException $e ) {
+			$this->assertSame( 'renewal', $e->get_operation() );
+		}
+		$this->assertSame( array( 'Coffee' ), array_column( (array) $this->view( $id )->get_items(), 'item_name' ) );
+
+		$lock->release();
+		Contracts::update(
+			$id,
+			array(
+				'extension_slug' => self::EXTENSION_SLUG,
+				'items'          => array( array( 'item_name' => 'Cocoa' ) ),
+			)
+		);
+		$this->assertSame( array( 'Cocoa' ), array_column( (array) $this->view( $id )->get_items(), 'item_name' ) );
+		$this->assertSame( $id, $this->take_lock( $id, 'next' )->get_contract_id(), 'The internal lock was released.' );
+	}
+
+	/**
+	 * @testdox An unlocked update refused by validation releases the internal lock.
+	 */
+	public function test_a_refused_unlocked_update_releases_the_internal_lock(): void {
+		$id = $this->contract_with_currency();
+		Contracts::update(
+			$id,
+			array(
+				'extension_slug' => self::EXTENSION_SLUG,
+				'billing_total'  => '10',
+			)
+		);
+
+		try {
+			Contracts::update(
+				$id,
+				array(
+					'extension_slug' => self::EXTENSION_SLUG,
+					'currency'       => null,
+				)
+			);
+			$this->fail( 'Expected totals without a currency to be refused.' );
+		} catch ( InvalidArgumentException $e ) {
+			$this->assertNull( $this->view( $id )->get_lock_state(), 'The internal lock is released.' );
+		}
+		$this->assertSame( 'USD', $this->view( $id )->get_currency() );
+	}
+
+	/**
+	 * @testdox An unlocked update takes the internal lock before it reads the contract and releases it after the write; it is refused while another operation holds the lock and reads as missing for an unknown contract.
+	 */
+	public function test_an_unlocked_row_update_uses_the_internal_lock(): void {
+		$id = $this->contract_with_currency();
+
+		$statements = array();
+		$record     = static function ( $query ) use ( &$statements ) {
+			$statements[] = (string) $query;
+			return $query;
+		};
+		add_filter( 'query', $record );
+		try {
+			$this->assertInstanceOf(
+				ContractView::class,
+				Contracts::update(
+					$id,
+					array(
+						'extension_slug' => self::EXTENSION_SLUG,
+						'status'         => ContractStatus::ON_HOLD,
+					)
+				)
+			);
+		} finally {
+			remove_filter( 'query', $record );
+		}
+		$acquires = array_keys( (array) preg_grep( "/SET lock_token = '[0-9a-f]{32}'/", $statements ) );
+		$reads    = array_keys( (array) preg_grep( '/^\s*SELECT .* FROM \S*subscription_contracts\b/', $statements ) );
+		$writes   = array_keys( (array) preg_grep( '/SET `write_seq` = `write_seq` \+ 1/', $statements ) );
+		$releases = array_keys( (array) preg_grep( '/SET lock_token = NULL/', $statements ) );
+		$this->assertCount( 1, $acquires, 'The internal lock is taken once.' );
+		$this->assertCount( 1, $releases, 'It is released once.' );
+		$this->assertNotSame( array(), $reads );
+		$this->assertCount( 1, $writes );
+		$this->assertLessThan( $reads[0], $acquires[0], 'The lock is taken before the contract is read.' );
+		$this->assertGreaterThan( $writes[0], $releases[0], 'It is released after the write.' );
+		$this->assertNull( $this->view( $id )->get_lock_state(), 'The internal lock is released.' );
+
+		$this->take_lock( $id, 'renewal' );
+		try {
+			Contracts::update(
+				$id,
+				array(
+					'extension_slug' => self::EXTENSION_SLUG,
+					'status'         => ContractStatus::ACTIVE,
+				)
+			);
+			$this->fail( 'Expected a conflict.' );
+		} catch ( ContractLockedException $e ) {
+			$this->assertSame( 'renewal', $e->get_operation() );
+		}
+		$this->assertSame( ContractStatus::ON_HOLD, $this->view( $id )->get_status() );
+
+		$this->assertNull(
+			Contracts::update(
+				999999,
+				array(
+					'extension_slug' => self::EXTENSION_SLUG,
+					'status'         => ContractStatus::ACTIVE,
+				)
+			)
+		);
+	}
+
+	/**
+	 * @testdox An unlocked items update refused by a live lock reads the holder once to report it.
+	 */
+	public function test_a_refused_internal_lock_reads_the_holder_once(): void {
+		$id = $this->contract_with_currency();
+		$this->take_lock( $id, 'renewal' );
+
+		$statements = array();
+		$record     = static function ( $query ) use ( &$statements ) {
+			$statements[] = $query;
+			return $query;
+		};
+		add_filter( 'query', $record );
+		try {
+			Contracts::update(
+				$id,
+				array(
+					'extension_slug' => self::EXTENSION_SLUG,
+					'items'          => array( array( 'item_name' => 'Cocoa' ) ),
+				)
+			);
+			$this->fail( 'Expected a conflict.' );
+		} catch ( ContractLockedException $e ) {
+			$this->assertSame( 'renewal', $e->get_operation() );
+		} finally {
+			remove_filter( 'query', $record );
+		}
+
+		$holder_reads = preg_grep( '/AS live, lock_operation/', $statements );
+		$this->assertIsArray( $holder_reads );
+		$this->assertCount( 1, $holder_reads, 'The holder is read once.' );
+		$this->assertSame( array(), preg_grep( '/^\s*(INSERT|DELETE)\b|SET lock_token = NULL/i', $statements ), 'Nothing is written or released.' );
+	}
+
+	/**
+	 * @testdox Every write method refuses a lock for another contract.
+	 */
+	public function test_every_write_refuses_another_contracts_lock(): void {
+		$id       = $this->contract_with_currency();
+		$cycle_id = $this->add_cycle( $id, $this->cycle_args( array( 'status' => CycleStatus::PENDING ) ) )->get_id();
+		$lock     = $this->take_lock( $this->contract_with_currency(), 'hold' );
+
+		$writes = array(
+			'update'           => static function () use ( $id, $lock ): void {
+				Contracts::update(
+					$id,
+					array(
+						'extension_slug' => self::EXTENSION_SLUG,
+						'status'         => ContractStatus::ON_HOLD,
+					),
+					$lock
+				);
+			},
+			'add_cycle'        => function () use ( $id, $lock ): void {
+				Contracts::add_cycle( $id, $this->cycle_args(), $lock );
+			},
+			'transition_cycle' => function () use ( $cycle_id, $lock ): void {
+				Contracts::transition_cycle( $cycle_id, $this->transition( CycleStatus::PENDING, CycleStatus::BILLED ), $lock );
+			},
+			'add_meta'         => static function () use ( $id, $lock ): void {
+				Contracts::add_meta( $id, self::EXTENSION_SLUG, 'k', 'v', false, $lock );
+			},
+			'update_meta'      => static function () use ( $id, $lock ): void {
+				Contracts::update_meta( $id, self::EXTENSION_SLUG, 'k', 'v', null, $lock );
+			},
+			'delete_meta'      => static function () use ( $id, $lock ): void {
+				Contracts::delete_meta( $id, self::EXTENSION_SLUG, 'k', null, $lock );
+			},
+		);
+
+		foreach ( $writes as $method => $write ) {
+			// A cycle is addressed by its id, so its refusal names the cycle and the lock's contract.
+			$ids = 'transition_cycle' === $method ? array( $cycle_id, $lock->get_contract_id() ) : array( $lock->get_contract_id(), $id );
+			try {
+				$write();
+				$this->fail( "Expected {$method}() to refuse the lock." );
+			} catch ( InvalidArgumentException $e ) {
+				foreach ( $ids as $named ) {
+					$this->assertStringContainsString( (string) $named, $e->getMessage(), "{$method}() names both ids." );
+				}
+			}
+		}
+		$this->assertSame( CycleStatus::PENDING, $this->cycle( $id, $cycle_id )->get_status()->get_value() );
+		$this->assertSame( array(), Contracts::get_meta( $id ) );
+	}
+
+	/**
+	 * @testdox A failed child insert is reported as a lock conflict when the caller's lock was lost.
+	 */
+	public function test_a_failed_child_insert_under_a_lock_conflict_is_a_lock_conflict(): void {
+		$meta   = '/^\s*INSERT INTO \S*contract_meta .* FROM \S*subscription_contracts c WHERE c\.id = \d+/s';
+		$cycles = '/^\s*INSERT INTO `?\S*subscription_cycles`? .* VALUES /s';
+
+		$id = $this->contract_with_currency();
+		$this->pin_db_clock( '2035-01-01 00:00:00' );
+		$lock = $this->take_lock( $id, 'hold' );
+		$this->pin_db_clock( '2035-01-01 00:10:00' );
+		$this->take_lock( $id, 'cancel' );
+
+		$writes = array(
+			'add_meta'        => static function () use ( $id, $lock ): void {
+				Contracts::add_meta( $id, self::EXTENSION_SLUG, 'k', 'v', false, $lock );
+			},
+			'add_meta unique' => static function () use ( $id, $lock ): void {
+				Contracts::add_meta( $id, self::EXTENSION_SLUG, 'k', 'v', true, $lock );
+			},
+			'add_cycle'       => function () use ( $id, $lock ): void {
+				Contracts::add_cycle( $id, $this->cycle_args(), $lock );
+			},
+		);
+		foreach ( $writes as $name => $write ) {
+			$this->fail_next_query( 'add_cycle' === $name ? $cycles : $meta );
+			try {
+				$write();
+				$this->fail( "Expected {$name} to report the lost lock." );
+			} catch ( ContractLockedException $e ) {
+				$this->assertSame( 'cancel', $e->get_operation(), "{$name} names the new holder." );
+			}
+		}
+	}
+
+	/**
+	 * @testdox A failed child insert with no lock conflict still surfaces the database error.
+	 */
+	public function test_a_failed_child_insert_without_a_lock_conflict_is_a_database_error(): void {
+		$id = $this->contract_with_currency();
+
+		$this->fail_next_query( '/^\s*INSERT INTO \S*contract_meta .* FROM \S*subscription_contracts c WHERE c\.id = \d+/s' );
+		try {
+			Contracts::add_meta( $id, self::EXTENSION_SLUG, 'k', 'v', true );
+			$this->fail( 'Expected the failed insert to throw.' );
+		} catch ( ContractLockedException $e ) {
+			$this->fail( 'The internal lock is still held, so the failure is not a lock conflict.' );
+		} catch ( \RuntimeException $e ) {
+			$this->assertStringContainsString( 'Failed to add contract meta', $e->getMessage() );
+		}
+
+		$this->fail_next_query( '/^\s*INSERT INTO `?\S*subscription_cycles`? .* VALUES /s' );
+		try {
+			$this->add_cycle_locked( $id, $this->cycle_args() );
+			$this->fail( 'Expected the failed insert to throw.' );
+		} catch ( ContractLockedException $e ) {
+			$this->fail( 'The caller still holds its lock, so the failure is not a lock conflict.' );
+		} catch ( \RuntimeException $e ) {
+			$this->assertStringContainsString( 'Failed to insert cycle', $e->getMessage() );
+		}
+	}
+
+	/**
+	 * @testdox find_cycles_by_order returns the cycles of every contract linked to an order, newest first.
+	 */
+	public function test_find_cycles_by_order_spans_contracts_newest_first(): void {
+		$first  = $this->contract_with_currency();
+		$second = $this->contract_with_currency();
+		$older  = $this->add_cycle( $first, $this->cycle_args( array( 'order_id' => 77 ) ) );
+		$newer  = $this->add_cycle( $second, $this->cycle_args( array( 'order_id' => 77 ) ) );
+		$this->add_cycle( $first, $this->cycle_args( array( 'order_id' => 88 ) ) );
+
+		$cycles = Contracts::find_cycles_by_order( 77 );
+
+		$this->assertSame(
+			array( $newer->get_id(), $older->get_id() ),
+			array_map(
+				static function ( CycleView $cycle ): int {
+					return $cycle->get_id();
+				},
+				$cycles
+			)
+		);
+		$this->assertSame( array(), Contracts::find_cycles_by_order( 99 ) );
+	}
+
+	/**
+	 * @testdox get_cycles pages with an offset, newest first.
+	 */
+	public function test_get_cycles_pages_with_an_offset(): void {
+		$id    = $this->contract_with_currency();
+		$one   = $this->add_cycle( $id, $this->cycle_args() );
+		$two   = $this->add_cycle( $id, $this->cycle_args() );
+		$three = $this->add_cycle( $id, $this->cycle_args() );
+
+		$ids = static function ( array $cycles ): array {
+			return array_map(
+				static function ( CycleView $cycle ): int {
+					return $cycle->get_id();
+				},
+				$cycles
+			);
+		};
+
+		$this->assertSame( array( $three->get_id(), $two->get_id() ), $ids( Contracts::get_cycles( $id, 2 ) ) );
+		$this->assertSame( array( $one->get_id() ), $ids( Contracts::get_cycles( $id, 2, 2 ) ) );
+	}
+
+	/**
+	 * Append a cycle through the facade, asserting the append won.
+	 *
+	 * @param int                  $contract_id Contract id.
+	 * @param array<string, mixed> $args        Cycle fields.
+	 */
+	private function add_cycle( int $contract_id, array $args ): CycleView {
+		$view = $this->add_cycle_locked( $contract_id, $args );
+		$this->assertInstanceOf( CycleView::class, $view );
+
+		return $view;
 	}
 
 	public function test_meta_keeps_several_values_under_one_key(): void {
-		$id = Contracts::create( array( 'extension_slug' => self::EXTENSION_SLUG ) )->get_id();
+		$id = $this->create_released( array( 'extension_slug' => self::EXTENSION_SLUG ) )->get_id();
 
-		$this->assertIsInt( Contracts::add_meta( $id, 'note', 'one' ) );
-		$this->assertIsInt( Contracts::add_meta( $id, 'note', array( 'two' ) ) );
+		$this->assertIsInt( Contracts::add_meta( $id, self::EXTENSION_SLUG, 'note', 'one' ) );
+		$this->assertIsInt( Contracts::add_meta( $id, self::EXTENSION_SLUG, 'note', array( 'two' ) ) );
 
 		$this->assertSame( array( 'one', array( 'two' ) ), Contracts::get_meta( $id, 'note' ) );
 		$this->assertSame( 'one', Contracts::get_meta( $id, 'note', true ) );
@@ -1076,49 +2623,49 @@ class ContractsTest extends EngineIntegrationTestCase {
 	}
 
 	public function test_a_unique_meta_add_refuses_an_existing_key(): void {
-		$id = Contracts::create( array( 'extension_slug' => self::EXTENSION_SLUG ) )->get_id();
-		Contracts::add_meta( $id, 'note', 'one' );
+		$id = $this->create_released( array( 'extension_slug' => self::EXTENSION_SLUG ) )->get_id();
+		Contracts::add_meta( $id, self::EXTENSION_SLUG, 'note', 'one' );
 
-		$this->assertNull( Contracts::add_meta( $id, 'note', 'two', true ) );
+		$this->assertNull( Contracts::add_meta( $id, self::EXTENSION_SLUG, 'note', 'two', true ) );
 		$this->assertSame( array( 'one' ), Contracts::get_meta( $id, 'note' ) );
 	}
 
 	public function test_update_meta_with_a_previous_value_and_delete_one_value(): void {
-		$id = Contracts::create( array( 'extension_slug' => self::EXTENSION_SLUG ) )->get_id();
-		Contracts::add_meta( $id, 'note', 'one' );
-		Contracts::add_meta( $id, 'note', 'two' );
+		$id = $this->create_released( array( 'extension_slug' => self::EXTENSION_SLUG ) )->get_id();
+		Contracts::add_meta( $id, self::EXTENSION_SLUG, 'note', 'one' );
+		Contracts::add_meta( $id, self::EXTENSION_SLUG, 'note', 'two' );
 
-		$this->assertTrue( Contracts::update_meta( $id, 'note', 'three', 'two' ) );
+		$this->assertTrue( Contracts::update_meta( $id, self::EXTENSION_SLUG, 'note', 'three', 'two' ) );
 		$this->assertSame( array( 'one', 'three' ), Contracts::get_meta( $id, 'note' ) );
 
-		$this->assertTrue( Contracts::delete_meta( $id, 'note', 'one' ) );
+		$this->assertTrue( Contracts::delete_meta( $id, self::EXTENSION_SLUG, 'note', 'one' ) );
 		$this->assertSame( array( 'three' ), Contracts::get_meta( $id, 'note' ) );
 	}
 
 	public function test_only_null_matches_any_meta_value(): void {
-		$id = Contracts::create( array( 'extension_slug' => self::EXTENSION_SLUG ) )->get_id();
-		Contracts::add_meta( $id, 'note', 'one' );
-		Contracts::add_meta( $id, 'note', '' );
+		$id = $this->create_released( array( 'extension_slug' => self::EXTENSION_SLUG ) )->get_id();
+		Contracts::add_meta( $id, self::EXTENSION_SLUG, 'note', 'one' );
+		Contracts::add_meta( $id, self::EXTENSION_SLUG, 'note', '' );
 
-		$this->assertTrue( Contracts::update_meta( $id, 'note', 'blank', '' ) );
+		$this->assertTrue( Contracts::update_meta( $id, self::EXTENSION_SLUG, 'note', 'blank', '' ) );
 		$this->assertSame( array( 'one', 'blank' ), Contracts::get_meta( $id, 'note' ), 'An empty previous value matches literally.' );
 
-		$this->assertFalse( Contracts::delete_meta( $id, 'note', '' ) );
+		$this->assertFalse( Contracts::delete_meta( $id, self::EXTENSION_SLUG, 'note', '' ) );
 		$this->assertSame( array( 'one', 'blank' ), Contracts::get_meta( $id, 'note' ), 'An empty value deletes only empty values.' );
 
-		$this->assertTrue( Contracts::delete_meta( $id, 'note' ) );
+		$this->assertTrue( Contracts::delete_meta( $id, self::EXTENSION_SLUG, 'note' ) );
 		$this->assertSame( array(), Contracts::get_meta( $id, 'note' ) );
 	}
 
 	public function test_meta_reads_for_an_unknown_contract_are_empty(): void {
-		$this->assertFalse( Contracts::delete_meta( 999999, 'note' ) );
+		$this->assertFalse( Contracts::delete_meta( 999999, self::EXTENSION_SLUG, 'note' ) );
 		$this->assertSame( '', Contracts::get_meta( 999999, 'note', true ) );
 		$this->assertSame( array(), Contracts::get_meta( 999999, 'note' ) );
 	}
 
 	public function test_deleting_a_contract_removes_its_meta(): void {
-		$id = Contracts::create( array( 'extension_slug' => self::EXTENSION_SLUG ) )->get_id();
-		Contracts::add_meta( $id, 'note', 'one' );
+		$id = $this->create_released( array( 'extension_slug' => self::EXTENSION_SLUG ) )->get_id();
+		Contracts::add_meta( $id, self::EXTENSION_SLUG, 'note', 'one' );
 
 		$this->assertTrue( ( new ContractRepository() )->delete( $id ) );
 
@@ -1126,22 +2673,23 @@ class ContractsTest extends EngineIntegrationTestCase {
 	}
 
 	public function test_an_empty_meta_key_is_rejected(): void {
-		$id = Contracts::create( array( 'extension_slug' => self::EXTENSION_SLUG ) )->get_id();
+		$id = $this->create_released( array( 'extension_slug' => self::EXTENSION_SLUG ) )->get_id();
 
 		$this->expectException( InvalidArgumentException::class );
 
-		Contracts::add_meta( $id, '', 'one' );
+		Contracts::add_meta( $id, self::EXTENSION_SLUG, '', 'one' );
 	}
 
 	public function test_meta_survives_a_contract_update(): void {
-		$id = Contracts::create( array( 'extension_slug' => self::EXTENSION_SLUG ) )->get_id();
-		Contracts::add_meta( $id, 'note', 'kept' );
+		$id = $this->create_released( array( 'extension_slug' => self::EXTENSION_SLUG ) )->get_id();
+		Contracts::add_meta( $id, self::EXTENSION_SLUG, 'note', 'kept' );
 
 		Contracts::update(
 			$id,
 			array(
-				'status' => ContractStatus::ACTIVE,
-				'items'  => array( array( 'item_name' => 'Coffee' ) ),
+				'extension_slug' => self::EXTENSION_SLUG,
+				'status'         => ContractStatus::ACTIVE,
+				'items'          => array( array( 'item_name' => 'Coffee' ) ),
 			)
 		);
 
@@ -1195,19 +2743,20 @@ class ContractsTest extends EngineIntegrationTestCase {
 			)
 		);
 
-		return ( new ContractRepository() )->insert( $contract );
+		return $this->insert_released( $contract );
 	}
 
 	/**
 	 * Seed a contract for a customer at a status, returning its id.
 	 *
-	 * @param int    $customer_id Owning customer.
-	 * @param string $status      Contract status.
+	 * @param int    $customer_id    Owning customer.
+	 * @param string $status         Contract status.
+	 * @param string $extension_slug Owning extension.
 	 */
-	private function seed_for_customer( int $customer_id, string $status = ContractStatus::ACTIVE ): int {
+	private function seed_for_customer( int $customer_id, string $status = ContractStatus::ACTIVE, string $extension_slug = 'engine-tests' ): int {
 		$contract = Contract::create(
 			array(
-				'extension_slug'   => 'engine-tests',
+				'extension_slug'   => $extension_slug,
 				'customer_id'      => $customer_id,
 				'status'           => $status,
 				'currency'         => 'USD',
@@ -1218,7 +2767,7 @@ class ContractsTest extends EngineIntegrationTestCase {
 			)
 		);
 
-		return ( new ContractRepository() )->insert( $contract );
+		return $this->insert_released( $contract );
 	}
 
 	/**
@@ -1356,11 +2905,11 @@ class ContractsTest extends EngineIntegrationTestCase {
 		$contract_id = $contract->get_id();
 		$this->assertNotNull( $contract_id );
 
-		$history = Contracts::get_cycles( $contract_id );
-		$this->assertCount( 1, $history );
-		$this->assertInstanceOf( CycleView::class, $history[0] );
-		$this->assertSame( 1, $history[0]->get_count() );
-		$this->assertSame( CycleStatus::BILLED, $history[0]->get_status() );
+		$cycles = Contracts::get_cycles( $contract_id );
+		$this->assertCount( 1, $cycles );
+		$this->assertInstanceOf( CycleView::class, $cycles[0] );
+		$this->assertSame( 1, $cycles[0]->get_count() );
+		$this->assertSame( CycleStatus::BILLED, $cycles[0]->get_status() );
 	}
 
 	/**
@@ -1401,6 +2950,84 @@ class ContractsTest extends EngineIntegrationTestCase {
 	}
 
 	/**
+	 * @testdox list_for_customer filters by the owning extension.
+	 */
+	public function test_list_for_customer_filters_by_extension_slug(): void {
+		$mine    = $this->seed_for_customer( 46 );
+		$foreign = $this->seed_for_customer( 46, ContractStatus::ACTIVE, 'other-extension' );
+
+		$ids = static fn ( array $views ): array => array_map( static fn ( ContractView $c ): int => (int) $c->get_id(), $views );
+
+		$this->assertSame( array( $mine ), $ids( Contracts::list_for_customer( 46, 20, 0, array( 'extension_slug' => 'engine-tests' ) ) ) );
+		$this->assertSame( array( $foreign ), $ids( Contracts::list_for_customer( 46, 20, 0, array( 'extension_slug' => 'other-extension' ) ) ) );
+		$this->assertSame( array( $foreign, $mine ), $ids( Contracts::list_for_customer( 46 ) ), 'Without the key, every extension\'s contracts are listed.' );
+	}
+
+	/**
+	 * @testdox list_for_customer combines the status and owner filters.
+	 */
+	public function test_list_for_customer_combines_the_status_and_extension_slug_filters(): void {
+		$this->seed_for_customer( 49 );
+		$held = $this->seed_for_customer( 49, ContractStatus::ON_HOLD );
+		$this->seed_for_customer( 49, ContractStatus::ON_HOLD, 'other-extension' );
+
+		$views = Contracts::list_for_customer(
+			49,
+			20,
+			0,
+			array(
+				'status'         => ContractStatus::ON_HOLD,
+				'extension_slug' => 'engine-tests',
+			)
+		);
+
+		$this->assertCount( 1, $views );
+		$this->assertSame( $held, $views[0]->get_id() );
+	}
+
+	/**
+	 * @testdox list_for_customer refuses an invalid extension_slug.
+	 * @dataProvider provide_invalid_list_for_customer_slugs
+	 *
+	 * @param mixed  $extension_slug Invalid owner value.
+	 * @param string $code           Expected error code.
+	 */
+	public function test_list_for_customer_rejects_an_invalid_extension_slug( $extension_slug, string $code ): void {
+		$this->assert_validation_errors(
+			static function () use ( $extension_slug ): void {
+				Contracts::list_for_customer( 47, 20, 0, array( 'extension_slug' => $extension_slug ) );
+			},
+			array( array( $code, 'extension_slug' ) )
+		);
+	}
+
+	/**
+	 * @return array<string, array{0: mixed, 1: string}>
+	 */
+	public function provide_invalid_list_for_customer_slugs(): array {
+		return array(
+			'null'         => array( null, ValidationErrorCode::REQUIRED ),
+			'empty string' => array( '', ValidationErrorCode::REQUIRED ),
+			'integer'      => array( 5, ValidationErrorCode::INVALID_TYPE ),
+			'array'        => array( array( 'engine-tests' ), ValidationErrorCode::INVALID_TYPE ),
+			'any'          => array( 'any', ValidationErrorCode::INVALID_VALUE ),
+		);
+	}
+
+	/**
+	 * @testdox list_for_customer ignores an unknown key with a notice.
+	 */
+	public function test_list_for_customer_ignores_an_unknown_key_with_a_notice(): void {
+		$this->setExpectedIncorrectUsage( Contracts::class . '::list_for_customer' );
+		$id = $this->seed_for_customer( 48 );
+
+		$views = Contracts::list_for_customer( 48, 20, 0, array( 'owner' => 'nobody' ) );
+
+		$this->assertCount( 1, $views );
+		$this->assertSame( $id, $views[0]->get_id() );
+	}
+
+	/**
 	 * @testdox get_for_customer returns the contract when the customer owns it.
 	 */
 	public function test_get_for_customer_returns_the_owned_contract(): void {
@@ -1420,5 +3047,90 @@ class ContractsTest extends EngineIntegrationTestCase {
 
 		$this->assertNull( Contracts::get_for_customer( $id, 45 ), 'foreign-owned reads as not found' );
 		$this->assertNull( Contracts::get_for_customer( 987654, 44 ), 'unknown id reads as not found' );
+	}
+
+	/**
+	 * @testdox A facade read throws on a failed query instead of returning an empty value.
+	 * @dataProvider provide_failing_facade_reads
+	 *
+	 * @param string   $pattern The query to fail.
+	 * @param callable $read    Runs the facade read for the contract.
+	 * @param string   $message The expected message prefix, with {contract}, {customer} and {order} placeholders.
+	 */
+	public function test_facade_read_throws_on_a_failed_query( string $pattern, callable $read, string $message ): void {
+		$contract = $this->sign_up_contract( 46 );
+
+		$this->fail_next_query( $pattern );
+
+		$this->expectException( \RuntimeException::class );
+		$this->expectExceptionMessage(
+			strtr(
+				$message,
+				array(
+					'{contract}' => (string) $contract->get_id(),
+					'{customer}' => (string) $contract->get_customer_id(),
+					'{order}'    => (string) $contract->get_origin_order_id(),
+				)
+			)
+		);
+
+		$read( $contract );
+	}
+
+	/**
+	 * @return array<string, array{0: string, 1: callable, 2: string}>
+	 */
+	public function provide_failing_facade_reads(): array {
+		$row_read = '/^\s*SELECT\s+\*,\s*\(\s*lock_token.*WHERE id = \d+\s*$/s';
+
+		return array(
+			'get'                  => array( $row_read, static fn ( Contract $contract ) => Contracts::get( (int) $contract->get_id() ), 'Failed to read contract {contract}:' ),
+			'get_for_customer'     => array( '/WHERE id = \d+ AND customer_id = \d+/', static fn ( Contract $contract ) => Contracts::get_for_customer( (int) $contract->get_id(), 46 ), 'Failed to read contract {contract}:' ),
+			'list'                 => array( '/^\s*SELECT\s+\*,\s*\(\s*lock_token.*LIMIT \d+ OFFSET/s', static fn () => Contracts::list(), 'Failed to read contracts:' ),
+			'count'                => array( '/^\s*SELECT COUNT\(\*\) FROM \S*subscription_contracts WHERE/', static fn () => Contracts::count(), 'Failed to count contracts:' ),
+			'count_by_status'      => array( '/SELECT status, COUNT\(\*\) AS total/', static fn () => Contracts::count_by_status(), 'Failed to count contracts by status:' ),
+			'item_counts'          => array( '/SELECT contract_id, COUNT\(\*\) AS total/', static fn ( Contract $contract ) => Contracts::item_counts( array( (int) $contract->get_id() ) ), 'Failed to count contract items:' ),
+			'list_for_customer'    => array( '/WHERE customer_id = \d+/', static fn () => Contracts::list_for_customer( 46 ), 'Failed to read the contracts of customer {customer}:' ),
+			'find_by_origin_order' => array( '/WHERE origin_order_id = \d+/', static fn ( Contract $contract ) => Contracts::find_by_origin_order( (int) $contract->get_origin_order_id() ), 'Failed to read the contracts of order {order}:' ),
+			'get_cycles'           => array( '/^\s*SELECT \* FROM \S*subscription_cycles WHERE contract_id = \d+ AND kind/', static fn ( Contract $contract ) => Contracts::get_cycles( (int) $contract->get_id() ), 'Failed to read the cycles of contract {contract}:' ),
+			'find_cycles_by_order' => array( '/^\s*SELECT \* FROM \S*subscription_cycles WHERE order_id = \d+/', static fn ( Contract $contract ) => Contracts::find_cycles_by_order( (int) $contract->get_origin_order_id() ), 'Failed to read the cycles of order {order}:' ),
+			'get_meta'             => array( '/^\s*SELECT\s+meta_key,\s*meta_value/i', static fn ( Contract $contract ) => Contracts::get_meta( (int) $contract->get_id(), 'note', true ), 'Failed to read contract meta for contract {contract}:' ),
+			'update'               => array(
+				$row_read,
+				static fn ( Contract $contract ) => Contracts::update(
+					(int) $contract->get_id(),
+					array(
+						'extension_slug' => (string) $contract->get_extension_slug(),
+						'billing_total'  => '29.99',
+					)
+				),
+				'Failed to read contract {contract}:',
+			),
+		);
+	}
+
+	/**
+	 * @testdox update writes nothing when its row read fails.
+	 */
+	public function test_update_writes_nothing_on_a_failed_row_read(): void {
+		$contract    = $this->sign_up_contract( 46 );
+		$contract_id = (int) $contract->get_id();
+
+		$this->fail_next_query( '/^\s*SELECT\s+\*,\s*\(\s*lock_token.*WHERE id = \d+\s*$/s' );
+		$thrown = null;
+		try {
+			Contracts::update(
+				$contract_id,
+				array(
+					'extension_slug' => (string) $contract->get_extension_slug(),
+					'billing_total'  => '29.99',
+				)
+			);
+		} catch ( \RuntimeException $e ) {
+			$thrown = $e;
+		}
+
+		$this->assertInstanceOf( \RuntimeException::class, $thrown, 'The update throws.' );
+		$this->assertSame( '19.99000000', $this->entity( $contract_id )->get_billing_total(), 'The refused update wrote nothing.' );
 	}
 }

@@ -59,6 +59,8 @@ class Marketing {
 
 		// Overwrite submenu default ordering for marketing menu. High priority gives plugins the chance to register their own menu items.
 		add_action( 'admin_menu', array( $this, 'reorder_marketing_submenu' ), 99 );
+
+		add_filter( 'woocommerce_admin_shared_settings', array( $this, 'component_settings' ), 30 );
 	}
 
 	/**
@@ -74,7 +76,7 @@ class Marketing {
 				'manage_woocommerce',
 				'woocommerce-marketing',
 				null,
-				'dashicons-megaphone',
+				wc_get_container()->get( MenuIcons::class )->get_icon( 'woocommerce/megaphone', 'dashicons-megaphone' ),
 				58
 			);
 		}
@@ -215,5 +217,22 @@ class Marketing {
 		$new_menu_order = array_merge( $new_menu_order, $marketing_submenu );
 
 		$submenu['woocommerce-marketing'] = $new_menu_order;  //phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+	}
+
+	/**
+	 * Add settings for marketing feature.
+	 *
+	 * @param array $settings Component settings.
+	 * @return array
+	 */
+	public function component_settings( $settings ) {
+		// Bail early if not on a wc-admin powered page.
+		if ( ! PageController::is_admin_page() ) {
+			return $settings;
+		}
+
+		$settings['marketing']['canInstallPlugins'] = current_user_can( 'install_plugins' );
+
+		return $settings;
 	}
 }

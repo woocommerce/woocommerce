@@ -40,7 +40,8 @@
 			"__experimentalSkipSerialization": true
 		},
 		"spacing": {
-			"margin": true
+			"margin": true,
+			"__experimentalSkipSerialization": true
 		},
 		"email": true
 	},
@@ -55,6 +56,11 @@
 	],
 	"usesContext": [ "query", "queryId", "postId" ],
 	"keywords": [ "WooCommerce" ],
+	"style": [
+		"wc-blocks-style",
+		"file:../product-sale-badge.css"
+	],
+	"viewScript": "file:../product-sale-badge-frontend.js",
 	"textdomain": "woocommerce",
 	"apiVersion": 3,
 	"example": {},
