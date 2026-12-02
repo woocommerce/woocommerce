@@ -2226,10 +2226,9 @@ class WC_REST_Orders_V2_Controller extends WC_REST_CRUD_Controller {
 					'readonly'    => true,
 				),
 				'regulatory_fields'    => array(
-					'description'          => __( 'Values collected at checkout because the rules of the country the order is delivered to require them, keyed by field ID. For example br_tax_id holds a Brazilian CPF or CNPJ, without punctuation.', 'woocommerce' ),
+					'description'          => __( 'Values collected at checkout because the rules of the country the order is delivered to require them, keyed by field ID. For example br_tax_id holds a Brazilian CPF or CNPJ, without punctuation. A value sent in a request is checked before it is stored, and an empty string clears it.', 'woocommerce' ),
 					'type'                 => 'object',
 					'context'              => array( 'view', 'edit' ),
-					'readonly'             => true,
 					'additionalProperties' => array(
 						'type' => 'string',
 					),
