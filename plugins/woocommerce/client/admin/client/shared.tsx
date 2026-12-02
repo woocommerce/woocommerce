@@ -9,11 +9,22 @@ import { CustomerEffortScoreTracksContainer } from '@woocommerce/customer-effort
 import { createRoot } from '@wordpress/element';
 import debugFactory from 'debug';
 
+/**
+ * Internal dependencies
+ */
+import { getAdminSetting } from '~/utils/admin-settings';
+
 const debug = debugFactory( 'wc-admin:client' );
 
 export const renderCustomerEffortScoreTracks = ( root: HTMLElement ) => {
 	if ( ! root ) {
 		debug( 'Customer Effort Score Tracks root not found' );
+		return;
+	}
+
+	// The survey queue is read from the options endpoint, which requires manage_woocommerce.
+	const user = getAdminSetting( 'currentUserData' );
+	if ( ! user?.is_super_admin && ! user?.capabilities?.manage_woocommerce ) {
 		return;
 	}
 

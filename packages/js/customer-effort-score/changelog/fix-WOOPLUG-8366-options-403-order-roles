@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Skip reading the store install date in CustomerEffortScoreModalContainer for users without the manage_woocommerce capability.
