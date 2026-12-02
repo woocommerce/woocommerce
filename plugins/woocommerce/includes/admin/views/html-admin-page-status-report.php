@@ -1177,10 +1177,12 @@ if ( 0 < $mu_plugins_count ) :
 		<?php endif ?>
 		<tr>
 			<td data-export-label="WooCommerce Support"><?php esc_html_e( 'WooCommerce support', 'woocommerce' ); ?>:</td>
-			<td class="help"><?php echo wc_help_tip( esc_html__( 'Displays whether or not the current active theme declares WooCommerce support.', 'woocommerce' ) ); ?></td>
+			<td class="help"><?php echo wc_help_tip( esc_html__( 'Displays whether the current active theme is a block theme or declares WooCommerce support.', 'woocommerce' ) ); ?></td>
 			<td>
 				<?php
-				if ( ! $theme['has_woocommerce_support'] ) {
+				if ( isset( $theme['is_block_theme'] ) && $theme['is_block_theme'] ) {
+					echo '<mark class="yes"><span class="dashicons dashicons-yes"></span> ' . esc_html__( 'Block themes support WooCommerce', 'woocommerce' ) . '</mark>';
+				} elseif ( ! $theme['has_woocommerce_support'] ) {
 					echo '<mark class="error"><span class="dashicons dashicons-warning"></span> ' . esc_html__( 'Not declared', 'woocommerce' ) . '</mark>';
 				} else {
 					echo '<mark class="yes"><span class="dashicons dashicons-yes"></span></mark>';

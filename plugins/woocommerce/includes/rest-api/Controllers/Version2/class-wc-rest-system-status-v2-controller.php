@@ -569,7 +569,7 @@ class WC_REST_System_Status_V2_Controller extends WC_REST_Controller {
 							'readonly'    => true,
 						),
 						'has_woocommerce_support' => array(
-							'description' => __( 'Does the theme declare WooCommerce support?', 'woocommerce' ),
+							'description' => __( 'Does the theme declare WooCommerce support, or is it a block theme?', 'woocommerce' ),
 							'type'        => 'boolean',
 							'context'     => array( 'view' ),
 							'readonly'    => true,
@@ -1514,7 +1514,7 @@ class WC_REST_System_Status_V2_Controller extends WC_REST_Controller {
 				'author_url'              => esc_url_raw( $active_theme->{'Author URI'} ),
 				'is_child_theme'          => is_child_theme(),
 				'is_block_theme'          => wp_is_block_theme(),
-				'has_woocommerce_support' => current_theme_supports( 'woocommerce' ),
+				'has_woocommerce_support' => wc_current_theme_supports_woocommerce_or_fse(),
 				'has_woocommerce_file'    => ( file_exists( get_stylesheet_directory() . '/woocommerce.php' ) || file_exists( get_template_directory() . '/woocommerce.php' ) ),
 				'has_outdated_templates'  => $templates['has_outdated_templates'],
 				'overrides'               => $templates['overrides'],
