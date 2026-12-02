@@ -1,4 +1,3 @@
 Significance: patch
-Type: tweak
-
-Avoid deprecated SQL_CALC_FOUND_ROWS usage in the Most stocked report.
+Type: dev
+Comment: Update Most stocked report count query to use prepared statement and match projected columns.
