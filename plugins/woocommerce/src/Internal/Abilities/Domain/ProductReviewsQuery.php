@@ -247,7 +247,11 @@ class ProductReviewsQuery extends AbstractDomainAbility implements AbilityDefini
 		$with_product       = count( $product_ids ) !== 1;
 		$with_status        = 'all' === $status;
 		$store_reply_counts = self::get_store_reply_counts( wp_list_pluck( $matches->comments, 'comment_ID' ) );
-		$comments           = array_filter( array_map( 'get_comment', $matches->comments ) );
+		$comments           = array_filter(
+			array_map( 'get_comment', $matches->comments ),
+			// Skip reviews the caller cannot read, as the REST API does.
+			fn( $comment ) => $comment instanceof \WP_Comment && self::check_review_permission( 'read', (int) $comment->comment_ID )
+		);
 		ExtensibleAbilities::prime( 'product_review', $comments );
 		foreach ( $comments as $comment ) {
 			$review = self::format_review( $comment, $with_product, $with_status, $store_reply_counts[ (int) $comment->comment_ID ] ?? 0 );

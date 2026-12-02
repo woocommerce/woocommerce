@@ -152,23 +152,26 @@ trait ProductReviewAbilityTrait {
 
 	/**
 	 * Check review access as the REST API does, including its permission filter. The review type is checked on load, so legacy reviews pass.
+	 * Reads need `moderate_comments` and other operations need `edit_products`, matching the REST API.
 	 *
-	 * @param string $context   Permission context, such as `edit` or `create`.
+	 * @param string $context   Permission context: `read`, `edit` or `create`.
 	 * @param int    $review_id Review ID, or zero when no review is involved yet.
 	 * @return bool
 	 */
 	protected static function check_review_permission( string $context, int $review_id ): bool {
+		$permission = 'read' === $context ? current_user_can( 'moderate_comments', $review_id ) : current_user_can( 'edit_products' );
+
 		/**
 		 * Filters whether the current user can act on a product review. Fired with the same arguments as the REST API's review checks.
 		 *
 		 * @since 2.6.0
 		 *
 		 * @param bool   $permission  Whether the user has permission.
-		 * @param string $context     Operation: 'edit' or 'create'.
+		 * @param string $context     Operation: 'read', 'edit' or 'create'.
 		 * @param int    $object_id   Review ID.
 		 * @param string $object_type Always 'product_review'.
 		 */
-		return (bool) apply_filters( 'woocommerce_rest_check_permissions', current_user_can( 'edit_products' ), $context, $review_id, 'product_review' );
+		return (bool) apply_filters( 'woocommerce_rest_check_permissions', $permission, $context, $review_id, 'product_review' );
 	}
 
 	/**
