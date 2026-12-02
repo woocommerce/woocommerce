@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Stop order screens from making failing admin requests for staff roles that can manage orders but not WooCommerce settings.
