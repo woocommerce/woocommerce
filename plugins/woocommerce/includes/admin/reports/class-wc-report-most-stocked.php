@@ -54,7 +54,7 @@ class WC_Report_Most_Stocked extends WC_Report_Stock {
 		);
 
 		$this->max_items = (int) $wpdb->get_var(
-			"SELECT COUNT(*) {$query_from};" // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+			"SELECT COUNT(*) FROM ( SELECT posts.ID {$query_from} ) AS matching_products;" // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
 		);
 	}
 }
