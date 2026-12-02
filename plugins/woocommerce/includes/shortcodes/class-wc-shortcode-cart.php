@@ -31,6 +31,12 @@ class WC_Shortcode_Cart {
 			$address['postcode'] = isset( $_POST['calc_shipping_postcode'] ) ? wc_clean( wp_unslash( $_POST['calc_shipping_postcode'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Missing -- Shipping/cart nonce is verified; address fields are sanitized and validated.
 			$address['city']     = isset( $_POST['calc_shipping_city'] ) ? wc_clean( wp_unslash( $_POST['calc_shipping_city'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Missing -- Shipping/cart nonce is verified; address fields are sanitized and validated.
 
+			/** This filter is documented in templates/cart/shipping-calculator.php */
+			if ( empty( $address['country'] ) && ! apply_filters( 'woocommerce_shipping_calculator_enable_country', true ) ) {
+				$shipping_country   = WC()->customer->get_shipping_country();
+				$address['country'] = $shipping_country ? $shipping_country : WC()->countries->get_base_country();
+			}
+
 			if ( $address['postcode'] ) {
 				$address['postcode'] = wc_format_postcode( $address['postcode'], $address['country'] );
 			}

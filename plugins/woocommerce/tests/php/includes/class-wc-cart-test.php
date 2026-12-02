@@ -3334,4 +3334,30 @@ class WC_Cart_Test extends \WC_Unit_Test_Case {
 
 		$this->assertEquals( $cart->cart_contents[ $first_key ]['line_total'], $packages[0]['contents_cost'] );
 	}
+
+	/**
+	 * @testdox WC_Shortcode_Cart::calculate_shipping() falls back to customer or base country when country field is disabled.
+	 */
+	public function test_shortcode_calculate_shipping_when_country_disabled(): void {
+		WC()->customer->set_shipping_country( 'US' );
+		$_POST['calc_shipping_state']    = 'CA';
+		$_POST['calc_shipping_postcode'] = '94107';
+		$_POST['calc_shipping_city']     = 'San Francisco';
+		unset( $_POST['calc_shipping_country'] );
+
+		add_filter( 'woocommerce_shipping_calculator_enable_country', '__return_false' );
+
+		try {
+			WC_Shortcode_Cart::calculate_shipping();
+
+			$this->assertSame( 'US', WC()->customer->get_shipping_country() );
+			$this->assertSame( 'CA', WC()->customer->get_shipping_state() );
+			$this->assertSame( '94107', WC()->customer->get_shipping_postcode() );
+			$this->assertSame( 'San Francisco', WC()->customer->get_shipping_city() );
+		} finally {
+			remove_filter( 'woocommerce_shipping_calculator_enable_country', '__return_false' );
+			unset( $_POST['calc_shipping_state'], $_POST['calc_shipping_postcode'], $_POST['calc_shipping_city'] );
+			wc_clear_notices();
+		}
+	}
 }
