@@ -46,15 +46,23 @@ class ScheduledScanTest extends ScheduledScanTestCase {
 	}
 
 	/**
-	 * @testdox Opening WooCommerce settings queues the first scan.
+	 * @testdox Opening WooCommerce settings queues the first scan without the daily runs, which start once AI tools or Sales readiness is opened.
 	 */
 	public function test_settings_page_queues_the_first_scan(): void {
 		do_action( 'woocommerce_settings_page_init' );
 
 		$this->assertCount( 1, $this->pending( ScheduledScan::RUN_NOW_HOOK ) );
+		$this->assertSame( ScheduledScan::SETTINGS_STARTED, get_option( ScheduledScan::FIRST_SCAN_OPTION ) );
+
+		$this->sut->run();
+		$this->assertFalse( as_next_scheduled_action( ScheduledScan::DAILY_HOOK, array(), ScheduledScan::GROUP ), 'No daily runs for a store that only opened settings' );
+
+		$this->sut->queue_first();
 		$this->assertSame( 'yes', get_option( ScheduledScan::FIRST_SCAN_OPTION ) );
+		$this->assertIsInt( as_next_scheduled_action( ScheduledScan::DAILY_HOOK, array(), ScheduledScan::GROUP ), 'Opening AI tools or Sales readiness starts them' );
 
 		as_unschedule_all_actions( ScheduledScan::RUN_NOW_HOOK );
+		as_unschedule_all_actions( ScheduledScan::NEXT_HOOK );
 		delete_option( ScheduledScan::FIRST_SCAN_OPTION );
 		$this->sut->handle_settings_page_init();
 		$this->assertTrue( $this->sut->queue_first(), 'The AI tools tab, rendered later in the same request, still counts the scan as queued' );
@@ -104,6 +112,20 @@ class ScheduledScanTest extends ScheduledScanTestCase {
 			remove_filter( 'pre_option_' . AgentReadiness::REPORT_OPTION, $count );
 		}
 		$this->assertSame( 0, $reads );
+	}
+
+	/**
+	 * @testdox On a store already checked, opening WooCommerce settings queues nothing and leaves the daily runs alone.
+	 */
+	public function test_settings_page_on_a_checked_store(): void {
+		wc_get_container()->get( AgentReadiness::class )->refresh_report();
+
+		$this->sut->handle_settings_page_init();
+
+		$this->assertSame( array(), $this->pending( ScheduledScan::RUN_NOW_HOOK ) );
+		$this->assertSame( 'yes', get_option( ScheduledScan::FIRST_SCAN_OPTION ) );
+		$this->sut->run();
+		$this->assertIsInt( as_next_scheduled_action( ScheduledScan::DAILY_HOOK, array(), ScheduledScan::GROUP ) );
 	}
 
 	/**

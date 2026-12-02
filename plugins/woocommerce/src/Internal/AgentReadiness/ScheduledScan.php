@@ -55,8 +55,14 @@ class ScheduledScan implements RegisterHooksInterface {
 
 	/**
 	 * Set, autoloaded, once the first scan was queued, so a first scan that gives up without a report isn't queued again on every page read.
+	 * SETTINGS_STARTED while only WooCommerce settings started it, 'yes' once AI tools or Sales readiness was opened.
 	 */
 	public const FIRST_SCAN_OPTION = 'woocommerce_agent_readiness_first_scan';
+
+	/**
+	 * FIRST_SCAN_OPTION value for a first scan started from WooCommerce settings: it doesn't start the daily runs.
+	 */
+	public const SETTINGS_STARTED = 'settings';
 
 	/**
 	 * Hours of the night, on the store's clock, between which the daily scan is scheduled.
@@ -126,14 +132,24 @@ class ScheduledScan implements RegisterHooksInterface {
 
 	/**
 	 * Queue the first scan when WooCommerce settings are opened, so results are often ready, or under way,
-	 * before AI tools or Sales readiness is opened.
+	 * before AI tools or Sales readiness is opened. The daily runs start only once one of those is opened.
 	 *
 	 * @internal
 	 */
 	public function handle_settings_page_init(): void {
 		// Every settings tab runs this, so a missing or not yet started Action Scheduler must not break them.
-		if ( ActionSchedulerUtil::is_ready() ) {
-			$this->queue_first();
+		if ( false !== get_option( self::FIRST_SCAN_OPTION ) || ! self::daily_enabled() || ! ActionSchedulerUtil::is_ready() || $this->is_pending() ) {
+			return;
+		}
+		if ( null !== $this->agent_readiness->get_cached_report() ) {
+			// Already checked, so its daily runs are already set up.
+			add_option( self::FIRST_SCAN_OPTION, 'yes', '', true );
+			return;
+		}
+		// Saved before queueing, as run() reads it. add_option() leaves a 'yes' from a page opened meanwhile.
+		if ( add_option( self::FIRST_SCAN_OPTION, self::SETTINGS_STARTED, '', true ) ) {
+			$this->queued_first = true;
+			$this->queue();
 		}
 	}
 
@@ -161,7 +177,13 @@ class ScheduledScan implements RegisterHooksInterface {
 	 *              before the caller reads, and this request has already cached the report as missing.
 	 */
 	public function queue_first(): bool {
-		if ( 'yes' === get_option( self::FIRST_SCAN_OPTION ) ) {
+		$state = get_option( self::FIRST_SCAN_OPTION );
+		if ( self::SETTINGS_STARTED === $state ) {
+			// Opened now: start the daily runs the settings scan left out.
+			update_option( self::FIRST_SCAN_OPTION, 'yes', true );
+			$this->sync_daily_run();
+		}
+		if ( false !== $state ) {
 			// The settings page queues it before the AI tools tab renders the view in the same request.
 			return $this->queued_first;
 		}
@@ -262,7 +284,10 @@ class ScheduledScan implements RegisterHooksInterface {
 			return;
 		}
 
-		$this->sync_daily_run();
+		// A first scan started from WooCommerce settings waits for AI tools or Sales readiness to start the daily runs.
+		if ( self::SETTINGS_STARTED !== get_option( self::FIRST_SCAN_OPTION ) ) {
+			$this->sync_daily_run();
+		}
 
 		$this->remote_rules->refresh( array_keys( $this->agent_readiness->get_default_rules() ) );
 		as_unschedule_all_actions( self::NEXT_HOOK );
