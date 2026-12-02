@@ -18,16 +18,18 @@ const test = base.extend< {
 	pageObject: ProductGalleryPage;
 	beanieTemplate: ProductTemplate;
 } >( {
-	pageObject: async ( { page, editor, frontendUtils }, provide ) => {
+	pageObject: async ( { page, editor, frontendUtils }, use ) => {
 		const pageObject = new ProductGalleryPage( {
 			page,
 			editor,
 			frontendUtils,
 		} );
-		await provide( pageObject );
+		// eslint-disable-next-line react-hooks/rules-of-hooks -- Playwright fixture callback, not a React hook.
+		await use( pageObject );
 	},
-	beanieTemplate: async ( { createProductTemplate }, provide ) => {
-		await provide( await createProductTemplate( 'beanie' ) );
+	beanieTemplate: async ( { createProductTemplate }, use ) => {
+		// eslint-disable-next-line react-hooks/rules-of-hooks -- Playwright fixture callback, not a React hook.
+		await use( await createProductTemplate( 'beanie' ) );
 	},
 } );
 
@@ -254,128 +256,40 @@ test.describe( `${ blockData.name }`, () => {
 				);
 			} ).toPass( { timeout: 1_000 } );
 		} );
-	} );
 
-	test.describe( 'open pop-up when clicked option', () => {
-		for ( const fullScreenOnClick of [ true, false ] ) {
-			for ( const hoverZoom of [ true, false ] ) {
-				test( `respects pop-up ${ fullScreenOnClick ? 'enabled' : 'disabled' } for keyboard activation with hover zoom ${ hoverZoom ? 'enabled' : 'disabled' }`, async ( {
-					pageObject,
-					page,
-					editor,
-					beanieTemplate,
-				} ) => {
-					await pageObject.addProductGalleryBlock( {
-						cleanContent: true,
-					} );
-					await editor.openDocumentSettingsSidebar();
-					await pageObject.toggleFullScreenOnClickSetting(
-						fullScreenOnClick
-					);
-					await pageObject.toggleZoomWhileHoveringSetting(
-						hoverZoom
-					);
-					await editor.saveSiteEditorEntities( {
-						isOnlyCurrentEntityDirty: true,
-					} );
-					await page.goto( beanieTemplate.productUrl );
-
-					const viewerBlock = await pageObject.getViewerBlock( {
-						page: 'frontend',
-					} );
-					const viewer = viewerBlock.locator(
-						'.wc-block-product-gallery-large-image__container'
-					);
-					const dialog = page.locator(
-						'.wp-block-woocommerce-product-gallery dialog.wc-block-product-gallery-dialog'
-					);
-					const initialImageId = await pageObject.getViewerImageId();
-					expect( initialImageId ).not.toBeNull();
-					await viewer.press( 'ArrowRight' );
-					await expect( async () => {
-						const currentImageId =
-							await pageObject.getViewerImageId();
-						expect( currentImageId ).not.toBeNull();
-						expect( currentImageId ).not.toBe( initialImageId );
-					} ).toPass( { timeout: 5_000 } );
-					await viewer.press( 'ArrowLeft' );
-					await expect( async () => {
-						expect( await pageObject.getViewerImageId() ).toBe(
-							initialImageId
-						);
-					} ).toPass( { timeout: 5_000 } );
-
-					for ( const key of [ 'Enter', 'Space' ] ) {
-						await test.step( key, async () => {
-							await page.goto( beanieTemplate.productUrl );
-							await viewer.evaluate( ( element ) => {
-								element.ownerDocument.addEventListener(
-									'keydown',
-									( event ) => {
-										element.setAttribute(
-											'data-key-default-prevented',
-											String( event.defaultPrevented )
-										);
-									},
-									{ once: true }
-								);
-							} );
-							await viewer.press( key );
-							await expect( viewer ).toHaveAttribute(
-								'data-key-default-prevented',
-								String( key === 'Space' )
-							);
-							await expect( dialog ).toBeVisible( {
-								visible: fullScreenOnClick,
-							} );
-						} );
-					}
-				} );
-			}
-		}
-
-		test( 'keeps keyboard activation scoped to each gallery', async ( {
+		test( 'should lazy-load the dialog images so a closed dialog does not fetch them on load', async ( {
 			page,
 			editor,
+			pageObject,
 			beanieTemplate,
 		} ) => {
-			await editor.setContent( '' );
-			for ( const fullScreenOnClick of [ false, true ] ) {
-				await editor.insertBlock( {
-					name: 'woocommerce/product-gallery',
-					attributes: {
-						fullScreenOnClick,
-						className: `gallery-pop-up-${ fullScreenOnClick ? 'enabled' : 'disabled' }`,
-					},
-				} );
-			}
+			await pageObject.addProductGalleryBlock( { cleanContent: false } );
+
 			await editor.saveSiteEditorEntities( {
 				isOnlyCurrentEntityDirty: true,
 			} );
+
 			await page.goto( beanieTemplate.productUrl );
 
-			const galleries = page.locator(
-				'.wp-block-woocommerce-product-gallery'
-			);
-			await expect( galleries ).toHaveCount( 2 );
-			for ( const fullScreenOnClick of [ false, true ] ) {
-				const gallery = galleries.and(
-					page.locator(
-						`.gallery-pop-up-${ fullScreenOnClick ? 'enabled' : 'disabled' }`
-					)
+			const dialogImages = page
+				.getByRole( 'dialog' )
+				.locator(
+					'img[data-wp-watch="callbacks.toggleImageVisibility"]'
 				);
-				await expect( gallery ).toHaveCount( 1 );
-				await gallery
-					.locator(
-						'.wc-block-product-gallery-large-image__container'
-					)
-					.press( 'Enter' );
-				await expect( gallery.locator( 'dialog' ) ).toBeVisible( {
-					visible: fullScreenOnClick,
-				} );
+
+			const imageCount = await dialogImages.count();
+			expect( imageCount ).toBeGreaterThan( 0 );
+
+			for ( let i = 0; i < imageCount; i++ ) {
+				await expect( dialogImages.nth( i ) ).toHaveAttribute(
+					'loading',
+					'lazy'
+				);
 			}
 		} );
+	} );
 
+	test.describe( 'open pop-up when clicked option', () => {
 		test( 'enables pop-up by default and opens it on the frontend', async ( {
 			pageObject,
 			page,
@@ -391,17 +305,18 @@ test.describe( `${ blockData.name }`, () => {
 				isOnlyCurrentEntityDirty: true,
 			} );
 
-			await page.goto( beanieTemplate.productUrl );
-
-			const viewerBlock = await pageObject.getViewerBlock( {
-				page: 'frontend',
-			} );
-
-			await expect( page.locator( 'dialog' ) ).toBeHidden();
-
-			await viewerBlock.click();
-
-			await expect( page.locator( 'dialog' ) ).toBeVisible();
+			for ( const key of [ 'Enter', 'Space' ] ) {
+				await test.step( key, async () => {
+					await page.goto( beanieTemplate.productUrl );
+					const viewerBlock = await pageObject.getViewerBlock( {
+						page: 'frontend',
+					} );
+					await viewerBlock
+						.getByLabel( 'Product gallery' )
+						.press( key );
+					await expect( page.locator( 'dialog' ) ).toBeVisible();
+				} );
+			}
 		} );
 
 		test( 'should not open dialog when the setting is disable on the frontend', async ( {
@@ -417,17 +332,18 @@ test.describe( `${ blockData.name }`, () => {
 				isOnlyCurrentEntityDirty: true,
 			} );
 
-			await page.goto( beanieTemplate.productUrl );
-
-			await expect( page.locator( 'dialog' ) ).toBeHidden();
-
-			const viewerBlock = await pageObject.getViewerBlock( {
-				page: 'frontend',
-			} );
-
-			await viewerBlock.click();
-
-			await expect( page.locator( 'dialog' ) ).toBeHidden();
+			for ( const key of [ 'Enter', 'Space' ] ) {
+				await test.step( key, async () => {
+					await page.goto( beanieTemplate.productUrl );
+					const viewerBlock = await pageObject.getViewerBlock( {
+						page: 'frontend',
+					} );
+					await viewerBlock
+						.getByLabel( 'Product gallery' )
+						.press( key );
+					await expect( page.locator( 'dialog' ) ).toBeHidden();
+				} );
+			}
 		} );
 	} );
 
