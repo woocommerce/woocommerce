@@ -91,6 +91,25 @@ class ProductAttributeCreateTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should let an init callback that runs before WooCommerce registers taxonomies add a term to the new attribute.
+	 */
+	public function test_new_attribute_takes_terms_before_taxonomies_are_registered(): void {
+		global $wp_actions;
+		$registered_count = $wp_actions['woocommerce_after_register_taxonomy'];
+		unset( $wp_actions['woocommerce_after_register_taxonomy'] );
+
+		try {
+			$result = $this->sut->execute( array( 'name' => 'Early color' ) );
+			$term   = wp_insert_term( 'Red', 'pa_early-color' );
+		} finally {
+			$wp_actions['woocommerce_after_register_taxonomy'] = $registered_count; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Restores the count unset above.
+		}
+
+		$this->assertIsArray( $result );
+		$this->assertNotWPError( $term );
+	}
+
+	/**
 	 * @testdox Should store the slug, sort order and archives it is given, without a pa_ prefix on the slug.
 	 */
 	public function test_creates_with_given_fields(): void {
