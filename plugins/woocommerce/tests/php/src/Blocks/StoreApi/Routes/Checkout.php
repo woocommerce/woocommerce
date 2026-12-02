@@ -3623,6 +3623,46 @@ class Checkout extends \WP_Test_REST_TestCase {
 	}
 
 	/**
+	 * @testdox Existing order payment returns the order received page, without paying again, when another request paid the order while this one waited.
+	 */
+	public function test_checkout_order_returns_order_received_url_when_order_was_paid_while_waiting(): void {
+		$order = $this->create_pay_for_order_with_shipping_address();
+		wc_get_order( $order->get_id() );
+		\WC_Helper_Order::set_status_behind_cache( $order->get_id(), OrderStatus::PROCESSING );
+
+		$response = $this->dispatch_pay_for_order_request( $order );
+
+		$this->assertSame( 200, $response->get_status(), 'A request that finds the order paid should succeed: ' . print_r( $response->get_data(), true ) );
+		$this->assertSame( 'success', $response->get_data()['payment_result']['payment_status'] );
+		$this->assertSame( $order->get_checkout_order_received_url(), $response->get_data()['payment_result']['redirect_url'], 'The second request should be sent to the first payment\'s order received page.' );
+		$this->assertTrue( OrderController::get_uncached_order( $order->get_id() )->has_status( OrderStatus::PROCESSING ), 'Bank transfer would put the order on hold; the gateway must not run again.' );
+	}
+
+	/**
+	 * @testdox Existing order payment returns 409 and takes no payment while another request holds the order.
+	 */
+	public function test_checkout_order_refuses_order_locked_by_another_request(): void {
+		global $wpdb;
+
+		$order = $this->create_pay_for_order_with_shipping_address();
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$wpdb->insert(
+			$wpdb->options,
+			array(
+				'option_name'  => OrderController::ORDER_LOCK_OPTION_PREFIX . $order->get_id(),
+				'option_value' => number_format( microtime( true ) + 60, 6, '.', '' ),
+				'autoload'     => 'no',
+			)
+		);
+
+		$response = $this->dispatch_pay_for_order_request( $order );
+
+		$this->assertSame( 409, $response->get_status() );
+		$this->assertSame( 'woocommerce_rest_checkout_order_locked', $response->get_data()['code'] );
+		$this->assertTrue( wc_get_order( $order->get_id() )->has_status( OrderStatus::PENDING ), 'A locked order must not be paid.' );
+	}
+
+	/**
 	 * @testdox Existing order payment should reject a shipping address that moves the order to a different destination.
 	 */
 	public function test_checkout_order_rejects_shipping_location_change() {

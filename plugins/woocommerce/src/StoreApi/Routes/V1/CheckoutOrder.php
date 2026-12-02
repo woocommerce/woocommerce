@@ -2,10 +2,12 @@
 namespace Automattic\WooCommerce\StoreApi\Routes\V1;
 
 use Automattic\WooCommerce\Enums\OrderStatus;
+use Automattic\WooCommerce\Internal\Checkout\PaymentRecovery;
 use Automattic\WooCommerce\StoreApi\Payments\PaymentResult;
 use Automattic\WooCommerce\StoreApi\Exceptions\InvalidStockLevelsInCartException;
 use Automattic\WooCommerce\StoreApi\Exceptions\RouteException;
 use Automattic\WooCommerce\StoreApi\Utilities\OrderAuthorizationTrait;
+use Automattic\WooCommerce\StoreApi\Utilities\OrderController;
 use Automattic\WooCommerce\StoreApi\Utilities\CheckoutTrait;
 
 /**
@@ -152,12 +154,31 @@ class CheckoutOrder extends AbstractCartRoute {
 		$order    = wc_get_order( $order_id );
 
 		if ( ! $order instanceof \WC_Order || ! $order->needs_payment() || $order->has_status( OrderStatus::CHECKOUT_DRAFT ) ) {
-			return new \WP_Error(
-				'invalid_order_update_status',
-				__( 'This order cannot be paid for.', 'woocommerce' ),
-				array( 'status' => 400 )
+			return $this->get_unpayable_order_error();
+		}
+
+		// Another request may be paying this order: wait for it, then act on what it left.
+		$this->lock_order_or_throw( $order_id );
+
+		$order = OrderController::get_uncached_order( $order_id );
+
+		if ( $order && PaymentRecovery::order_moved_past_payment( $order ) ) {
+			$payment_result = new PaymentResult( 'success' );
+			$payment_result->set_redirect_url( $order->get_checkout_order_received_url() );
+
+			return $this->prepare_item_for_response(
+				(object) [
+					'order'          => $order,
+					'payment_result' => $payment_result,
+				],
+				$request
 			);
 		}
+
+		if ( ! $order || ! $order->needs_payment() || $order->has_status( OrderStatus::CHECKOUT_DRAFT ) ) {
+			return $this->get_unpayable_order_error();
+		}
+
 		$this->order = $order;
 
 		/**
@@ -225,6 +246,37 @@ class CheckoutOrder extends AbstractCartRoute {
 				'payment_result' => $payment_result,
 			],
 			$request
+		);
+	}
+
+	/**
+	 * Give this request exclusive use of the order, waiting for another request that holds it, and refuse the request otherwise.
+	 *
+	 * @see OrderController::lock_order()
+	 *
+	 * @throws RouteException If another request is still using the order. Returns HTTP 409.
+	 * @param int $order_id Order ID.
+	 */
+	private function lock_order_or_throw( int $order_id ): void {
+		if ( ! OrderController::lock_order( $order_id ) ) {
+			throw new RouteException(
+				'woocommerce_rest_checkout_order_locked',
+				esc_html( OrderController::get_order_lock_error_message() ),
+				409
+			);
+		}
+	}
+
+	/**
+	 * Error returned when the order cannot be paid for.
+	 *
+	 * @return \WP_Error
+	 */
+	private function get_unpayable_order_error(): \WP_Error {
+		return new \WP_Error(
+			'invalid_order_update_status',
+			__( 'This order cannot be paid for.', 'woocommerce' ),
+			array( 'status' => 400 )
 		);
 	}
 

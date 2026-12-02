@@ -4,11 +4,14 @@ namespace Automattic\WooCommerce\StoreApi\Utilities;
 
 use Automattic\WooCommerce\Blocks\Domain\Services\CheckoutFields;
 use Automattic\WooCommerce\Blocks\Package;
+use Automattic\WooCommerce\Caches\OrderCache;
 use Automattic\WooCommerce\Internal\Customers\SearchService as CustomerSearchService;
+use Automattic\WooCommerce\Internal\DataStores\Orders\OrdersTableDataStore;
 use Automattic\WooCommerce\StoreApi\Exceptions\RouteException;
 use Automattic\WooCommerce\Utilities\ArrayUtil;
 use Automattic\WooCommerce\Enums\OrderItemType;
 use Automattic\WooCommerce\Utilities\DiscountsUtil;
+use Automattic\WooCommerce\Utilities\OrderUtil;
 use Exception;
 
 /**
@@ -332,6 +335,33 @@ class OrderController {
 		} finally {
 			$wpdb->suppress_errors( $suppress );
 		}
+	}
+
+	/**
+	 * Read an order from the database again, skipping the copies this request cached.
+	 *
+	 * Call it after lock_order() to see what another request saved while this one waited, since wc_get_order()
+	 * returns this request's cached copy of an order it already read.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @param int $order_id Order ID.
+	 * @return \WC_Order|null The order, or null if it no longer exists.
+	 */
+	public static function get_uncached_order( int $order_id ): ?\WC_Order {
+		clean_post_cache( $order_id );
+
+		if ( OrderUtil::orders_cache_usage_is_enabled() ) {
+			wc_get_container()->get( OrderCache::class )->remove( $order_id );
+		}
+
+		if ( OrderUtil::custom_orders_table_usage_is_enabled() ) {
+			wc_get_container()->get( OrdersTableDataStore::class )->clear_cached_data( array( $order_id ) );
+		}
+
+		$order = wc_get_order( $order_id );
+
+		return $order instanceof \WC_Order ? $order : null;
 	}
 
 	/**

@@ -10,6 +10,7 @@ declare( strict_types = 1 );
 use Automattic\WooCommerce\Blocks\Domain\Services\CheckoutFields;
 use Automattic\WooCommerce\Blocks\Package;
 use Automattic\WooCommerce\Enums\OrderStatus;
+use Automattic\WooCommerce\StoreApi\Utilities\OrderController;
 
 /**
  * WC_Form_Handler tests.
@@ -75,6 +76,7 @@ class WC_Form_Handler_Test extends WC_Unit_Test_Case {
 	 */
 	public function tearDown(): void {
 		$this->reset_cancel_order_handled_flag();
+		$this->release_order_locks();
 
 		$_GET     = $this->original_get;
 		$_POST    = $this->original_post;
@@ -201,6 +203,62 @@ class WC_Form_Handler_Test extends WC_Unit_Test_Case {
 		}
 
 		$this->assertSame( $expect_processed, $processed, 'pay_action() must take on a pending order and leave a draft alone.' );
+	}
+
+	/**
+	 * @testdox pay_action() sends the shopper to the order received page when another request paid the order while this one waited.
+	 *
+	 * @covers WC_Form_Handler::pay_action()
+	 */
+	public function test_pay_action_redirects_to_order_received_when_order_was_paid_while_waiting(): void {
+		$order = $this->create_customer_order_for_pay_action();
+		wc_get_order( $order->get_id() );
+		WC_Helper_Order::set_status_behind_cache( $order->get_id(), OrderStatus::PROCESSING );
+
+		$result = $this->run_pay_action( $order, $order->get_order_key() );
+
+		$this->assertSame( $order->get_checkout_order_received_url(), $result['redirect'], 'The second submission should land on the first payment\'s order received page.' );
+		$this->assertFalse( $result['processed'], 'The order must not reach the payment step again.' );
+	}
+
+	/**
+	 * @testdox pay_action() shows the lock notice and takes no payment while another request holds the order.
+	 *
+	 * @covers WC_Form_Handler::pay_action()
+	 */
+	public function test_pay_action_refuses_order_locked_by_another_request(): void {
+		global $wpdb;
+
+		$order = $this->create_customer_order_for_pay_action();
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$wpdb->insert(
+			$wpdb->options,
+			array(
+				'option_name'  => OrderController::ORDER_LOCK_OPTION_PREFIX . $order->get_id(),
+				'option_value' => number_format( microtime( true ) + 60, 6, '.', '' ),
+				'autoload'     => 'no',
+			)
+		);
+
+		$result = $this->run_pay_action( $order, $order->get_order_key() );
+
+		$this->assertNull( $result['redirect'], 'A locked order should keep the shopper on the order-pay page.' );
+		$this->assertFalse( $result['processed'], 'A locked order must not reach the payment step.' );
+		$this->assertSame( array( OrderController::get_order_lock_error_message() ), wp_list_pluck( wc_get_notices( 'error' ), 'notice' ), 'The shopper should be told another request is processing the order.' );
+	}
+
+	/**
+	 * @testdox pay_action() takes no order lock when the order key is wrong.
+	 *
+	 * @covers WC_Form_Handler::pay_action()
+	 */
+	public function test_pay_action_takes_no_lock_for_wrong_order_key(): void {
+		$order = $this->create_customer_order_for_pay_action();
+
+		$result = $this->run_pay_action( $order, 'wc_order_wrong' );
+
+		$this->assertFalse( $result['processed'], 'A wrong key must not reach the payment step.' );
+		$this->assertFalse( get_option( OrderController::ORDER_LOCK_OPTION_PREFIX . $order->get_id() ), 'A wrong key must not lock the order.' );
 	}
 
 	/**
@@ -1842,6 +1900,83 @@ class WC_Form_Handler_Test extends WC_Unit_Test_Case {
 		}
 
 		$this->fail( 'Expected redirect_after_cancel_order() to redirect after cancel_order() handled the request.' );
+	}
+
+	/**
+	 * Creates a pending order for a logged-in customer, who may pay it without email verification.
+	 *
+	 * @return WC_Order
+	 */
+	private function create_customer_order_for_pay_action(): WC_Order {
+		$customer_id = self::factory()->user->create( array( 'role' => 'customer' ) );
+		wp_set_current_user( $customer_id );
+
+		return WC_Helper_Order::create_order( $customer_id );
+	}
+
+	/**
+	 * Posts the pay form for an order and runs pay_action().
+	 *
+	 * No payment method is posted, so an order that reaches the payment step stops at "Invalid payment method".
+	 *
+	 * @param WC_Order $order     Order to pay.
+	 * @param string   $order_key Order key to post.
+	 * @return array{redirect: string|null, processed: bool} Where pay_action() redirected, and whether it reached the payment step.
+	 */
+	private function run_pay_action( WC_Order $order, string $order_key ): array {
+		global $wp;
+
+		$_GET['key']                       = $order_key;
+		$_POST['woocommerce_pay']          = '1';
+		$_REQUEST['woocommerce-pay-nonce'] = wp_create_nonce( 'woocommerce-pay' );
+		$wp->query_vars['order-pay']       = $order->get_id();
+
+		$processed = false;
+		$on_pay    = function () use ( &$processed ) {
+			$processed = true;
+		};
+		add_action( 'woocommerce_before_pay_action', $on_pay );
+
+		$customer_billing = array(
+			'billing_country'  => WC()->customer->get_billing_country(),
+			'billing_state'    => WC()->customer->get_billing_state(),
+			'billing_postcode' => WC()->customer->get_billing_postcode(),
+			'billing_city'     => WC()->customer->get_billing_city(),
+		);
+		$ob_level         = ob_get_level();
+		$redirect         = null;
+
+		try {
+			WC_Form_Handler::pay_action();
+		} catch ( RuntimeException $e ) {
+			$redirect = $e->getMessage();
+		} finally {
+			remove_action( 'woocommerce_before_pay_action', $on_pay );
+			// pay_action() copies the order's billing location onto the shared customer and leaves its output buffer open.
+			WC()->customer->set_props( $customer_billing );
+			WC()->customer->save();
+			while ( ob_get_level() > $ob_level ) {
+				ob_end_clean();
+			}
+			unset( $wp->query_vars['order-pay'], $_GET['key'], $_POST['woocommerce_pay'], $_REQUEST['woocommerce-pay-nonce'] );
+		}
+
+		return array(
+			'redirect'  => $redirect,
+			'processed' => $processed,
+		);
+	}
+
+	/**
+	 * Releases order locks this test took, which OrderController otherwise keeps in static state until shutdown.
+	 */
+	private function release_order_locks(): void {
+		$callback = new ReflectionProperty( OrderController::class, 'unlock_orders_on_shutdown' );
+		$callback->setAccessible( true );
+		$release = $callback->getValue();
+		if ( $release ) {
+			$release();
+		}
 	}
 
 	/**

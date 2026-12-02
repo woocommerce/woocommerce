@@ -905,6 +905,19 @@ class OrderControllerTests extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox get_uncached_order() sees a status another request saved after this one cached the order.
+	 */
+	public function test_get_uncached_order_reads_status_saved_by_another_request(): void {
+		$order_id = WC_Helper_Order::create_order()->get_id();
+		wc_get_order( $order_id );
+
+		WC_Helper_Order::set_status_behind_cache( $order_id, OrderStatus::PROCESSING );
+
+		$this->assertTrue( wc_get_order( $order_id )->has_status( OrderStatus::PENDING ), 'Baseline: wc_get_order() returns the copy this request cached.' );
+		$this->assertTrue( OrderController::get_uncached_order( $order_id )->has_status( OrderStatus::PROCESSING ), 'The uncached read should see the saved status.' );
+	}
+
+	/**
 	 * @testdox Order locks are re-entrant within a request and released by their owner.
 	 */
 	public function test_order_lock_is_reentrant_and_released(): void {

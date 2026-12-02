@@ -6,6 +6,7 @@
  */
 
 use Automattic\WooCommerce\Enums\OrderStatus;
+use Automattic\WooCommerce\Utilities\OrderUtil;
 
 /**
  * Class WC_Helper_Order.
@@ -32,6 +33,27 @@ class WC_Helper_Order {
 
 		// Delete the order post.
 		$order->delete( true );
+	}
+
+	/**
+	 * Change an order's status in the database without touching this request's cached copy of the order.
+	 *
+	 * Simulates another request saving the order while this one holds a copy it read earlier.
+	 *
+	 * @param int    $order_id Order ID.
+	 * @param string $status   New status, without the "wc-" prefix.
+	 */
+	public static function set_status_behind_cache( int $order_id, string $status ): void {
+		global $wpdb;
+
+		$uses_orders_table = OrderUtil::custom_orders_table_usage_is_enabled();
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$wpdb->update(
+			OrderUtil::get_table_for_orders(),
+			array( $uses_orders_table ? 'status' : 'post_status' => 'wc-' . $status ),
+			array( $uses_orders_table ? 'id' : 'ID' => $order_id )
+		);
 	}
 
 	/**
