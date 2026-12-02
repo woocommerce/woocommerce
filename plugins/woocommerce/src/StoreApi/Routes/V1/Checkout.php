@@ -1324,10 +1324,11 @@ class Checkout extends AbstractCartRoute {
 	/**
 	 * Whether the request is handled by get_route_response(), which matches how get_response_by_request_method() dispatches.
 	 *
-	 * @param \WP_REST_Request<array<string, mixed>> $request Request object.
+	 * @param \WP_REST_Request $request Request object.
+	 * @phpstan-param \WP_REST_Request<array<string, mixed>> $request
 	 * @return bool
 	 */
-	private function is_read_request( \WP_REST_Request $request ): bool { // phpcs:ignore Squiz.Commenting.FunctionComment.IncorrectTypeHint
+	private function is_read_request( \WP_REST_Request $request ): bool {
 		return ! in_array( $request->get_method(), array( 'POST', 'PUT', 'PATCH', 'DELETE' ), true );
 	}
 
