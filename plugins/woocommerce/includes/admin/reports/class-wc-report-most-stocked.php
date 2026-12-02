@@ -24,7 +24,7 @@ class WC_Report_Most_Stocked extends WC_Report_Stock {
 	 * Get Products matching stock criteria.
 	 *
 	 * @param int $current_page Current page number.
-	 * @param int $per_page Number of items to show per page.
+	 * @param int $per_page     Number of items to show per page.
 	 */
 	public function get_items( $current_page, $per_page ) {
 		global $wpdb;
@@ -63,14 +63,17 @@ class WC_Report_Most_Stocked extends WC_Report_Stock {
 			$limit
 		);
 
-		$count_sql = "SELECT COUNT(*) FROM ( SELECT posts.ID as id, posts.post_parent as parent {$query_from} ) AS matching_products;";
+		$count_sql = $wpdb->prepare(
+			"SELECT COUNT(%d) FROM ( SELECT posts.ID as id, posts.post_parent as parent {$query_from} ) AS matching_products;",
+			1
+		);
 		// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 
-		if ( ! $items_sql ) {
+		if ( ! $items_sql || ! $count_sql ) {
 			return;
 		}
 
 		$this->items     = $wpdb->get_results( $items_sql ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
-		$this->max_items = (int) $wpdb->get_var( $count_sql ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
+		$this->max_items = (int) $wpdb->get_var( $count_sql ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
 	}
 }
