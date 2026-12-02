@@ -2,6 +2,10 @@
 
 This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.5.0](https://www.npmjs.com/package/@woocommerce/extension-tooling/v/1.5.0) - 2026-12-02
+
+-   Minor - Keep WooCommerce extension wp-env setup working with WP-CLI 3 and check that required plugins activate. [#71695]
+
 ## [1.4.0](https://www.npmjs.com/package/@woocommerce/extension-tooling/v/1.4.0) - 2026-11-19
 
 -   Minor - Share the PHP debug log marker for browser test sites. [#71141]
