@@ -107,7 +107,21 @@ class ScheduledScanTest extends ScheduledScanTestCase {
 	}
 
 	/**
-	 * @testdox With automatic checks turned off, opening the settings or the page doesn't queue a first scan.
+	 * @testdox Settings pages still open, without queueing, when Action Scheduler isn't loaded.
+	 */
+	public function test_settings_page_without_action_scheduler(): void {
+		$this->register_legacy_proxy_function_mocks(
+			array( 'function_exists' => fn( string $name ) => 0 !== strpos( $name, 'as_' ) && function_exists( $name ) )
+		);
+
+		$this->sut->handle_settings_page_init();
+
+		$this->assertFalse( get_option( ScheduledScan::FIRST_SCAN_OPTION ) );
+		$this->assertSame( array(), $this->pending( ScheduledScan::RUN_NOW_HOOK ) );
+	}
+
+	/**
+	 * @testdox With automatic checks turned off, opening the settings or the page doesn't queue a first scan, and turning them back on does.
 	 */
 	public function test_queue_first_respects_daily_checks_off(): void {
 		update_option( ScheduledScan::DAILY_OPTION, 'no' );
@@ -117,6 +131,8 @@ class ScheduledScanTest extends ScheduledScanTestCase {
 			delete_option( ScheduledScan::DAILY_OPTION );
 		}
 		$this->assertSame( array(), $this->pending( ScheduledScan::RUN_NOW_HOOK ) );
+
+		$this->assertTrue( $this->sut->queue_first(), 'Turned back on before any check, the first scan is still queued' );
 	}
 
 	/**

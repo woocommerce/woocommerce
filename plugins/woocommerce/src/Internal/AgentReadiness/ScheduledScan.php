@@ -131,7 +131,10 @@ class ScheduledScan implements RegisterHooksInterface {
 	 * @internal
 	 */
 	public function handle_settings_page_init(): void {
-		$this->queue_first();
+		// Every settings tab runs this, so a missing or not yet started Action Scheduler must not break them.
+		if ( ActionSchedulerUtil::is_ready() ) {
+			$this->queue_first();
+		}
 	}
 
 	/**
@@ -163,8 +166,12 @@ class ScheduledScan implements RegisterHooksInterface {
 			return $this->queued_first;
 		}
 		// Pending first: this request keeps the report it reads, and view() needs a pending read before it.
-		// A merchant who turned automatic checks off gets checks only on request.
-		$queue              = self::daily_enabled() && ! $this->is_pending() && null === $this->agent_readiness->get_cached_report();
+		// A merchant who turned automatic checks off gets checks only on request. Not marked as done, so turning
+		// them back on before any check still queues the first one.
+		if ( ! self::daily_enabled() ) {
+			return false;
+		}
+		$queue              = ! $this->is_pending() && null === $this->agent_readiness->get_cached_report();
 		$this->queued_first = $queue;
 		if ( $queue ) {
 			$this->queue();
@@ -190,7 +197,7 @@ class ScheduledScan implements RegisterHooksInterface {
 	 * started in the last RUNNING_FOR seconds. The next daily scan, still waiting for its date, doesn't count.
 	 */
 	public function is_pending(): bool {
-		return $this->is_starting() || as_has_scheduled_action( self::NEXT_HOOK, null, self::GROUP );
+		return $this->is_starting() || ActionSchedulerUtil::has_scheduled_action( self::NEXT_HOOK, null, self::GROUP );
 	}
 
 	/**
