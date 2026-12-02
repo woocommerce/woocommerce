@@ -1000,6 +1000,43 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 			expect( mockState.cart.items[ 0 ].quantity ).toBe( 2 );
 		} );
 
+		it( 'resolves each of two updates sent together with its own outcome', async () => {
+			mockBatchFetchFailingProduct( {
+				failForId: 99,
+				status: 409,
+				code: 'woocommerce_rest_cart_invalid_key',
+				message: 'Cart item no longer exists or is invalid.',
+			} );
+			const actions = await loadCartStore();
+			seedCart( [
+				makeKeyedLine( { key: 'A', id: 42, quantity: 1 } ),
+				makeKeyedLine( { key: 'B', id: 99, quantity: 1 } ),
+			] );
+			spyOnShowNoticeError();
+
+			const [ acceptedOutcome, rejectedOutcome ] = await Promise.all( [
+				runAction(
+					actions.updateCartItem( { key: 'A', quantity: 2 } )
+				),
+				runAction(
+					actions.updateCartItem( { key: 'B', quantity: 2 } )
+				),
+			] );
+
+			const batchRequests = (
+				global.fetch as jest.Mock
+			 ).mock.calls.filter( ( [ , init ] ) => init?.body );
+			expect( batchRequests ).toHaveLength( 1 );
+			expect( acceptedOutcome ).toEqual( { success: true } );
+			expect( rejectedOutcome ).toEqual( {
+				success: false,
+				error: {
+					code: 'woocommerce_rest_cart_invalid_key',
+					message: 'Cart item no longer exists or is invalid.',
+				},
+			} );
+		} );
+
 		it( 'rejects without a request or a change to state.cart when no key is given', async () => {
 			const captured = mockBatchFetch();
 			const actions = await loadCartStore();
