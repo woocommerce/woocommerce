@@ -73,7 +73,21 @@ class CouponUpdate extends ActionableAbility {
 	 * @return \WC_Coupon|\WP_Error
 	 */
 	protected function load( array $input ) {
-		return self::get_coupon_from_input( $input );
+		$coupon = self::get_coupon_from_input( $input );
+		if ( is_wp_error( $coupon ) ) {
+			return $coupon;
+		}
+
+		// The permission check may have passed for a missing ID that has since become a coupon.
+		if ( ! wc_rest_check_post_permissions( 'shop_coupon', 'edit', $coupon->get_id() ) ) {
+			return new \WP_Error(
+				'woocommerce_ability_coupon_forbidden',
+				__( 'You are not allowed to edit this coupon.', 'woocommerce' ),
+				array( 'status' => rest_authorization_required_code() )
+			);
+		}
+
+		return $coupon;
 	}
 
 	/**

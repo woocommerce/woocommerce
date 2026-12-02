@@ -1581,6 +1581,45 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should refuse to change a coupon created at an unknown ID after the permission check when the user cannot edit it.
+	 */
+	public function test_coupon_update_refuses_coupon_created_after_permission_check(): void {
+		$coupon_id = (int) self::factory()->post->create() + 1000;
+		wp_set_current_user( $this->create_user_with_caps( array( 'edit_shop_coupons', 'read_private_shop_coupons', 'edit_others_shop_coupons' ) ) );
+		add_filter(
+			'woocommerce_rest_check_permissions',
+			function ( $permission, $context, $object_id, $post_type ) use ( $coupon_id ) {
+				if ( 'batch' === $context && 'shop_coupon' === $post_type && 'shop_coupon' !== get_post_type( $coupon_id ) ) {
+					wp_insert_post(
+						array(
+							'import_id'   => $coupon_id,
+							'post_type'   => 'shop_coupon',
+							'post_status' => 'publish',
+							'post_title'  => 'raced',
+							'post_author' => self::$administrator_id,
+						)
+					);
+				}
+				return $permission;
+			},
+			10,
+			4
+		);
+
+		$result = wp_get_ability( 'woocommerce/coupon-update' )->execute(
+			array(
+				'id'     => $coupon_id,
+				'amount' => '10',
+			)
+		);
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'woocommerce_ability_coupon_forbidden', $result->get_error_code() );
+		$this->assertSame( 'shop_coupon', get_post_type( $coupon_id ), 'The filter should have created the coupon.' );
+		$this->assertSame( 0.0, (float) ( new \WC_Coupon( $coupon_id ) )->get_amount(), 'The coupon should not be changed.' );
+	}
+
+	/**
 	 * @testdox Should refuse permission for an unknown coupon ID to users who cannot edit and read every coupon.
 	 *
 	 * @testWith [["edit_shop_coupons", "read_private_shop_coupons"]]
