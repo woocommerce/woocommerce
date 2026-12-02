@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Analytics: stop taking back tax and shipping twice for a product when an order is marked refunded after a partial refund.
