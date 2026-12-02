@@ -651,6 +651,24 @@ class Image_Test extends \Email_Editor_Integration_Test_Case {
 	}
 
 	/**
+	 * Test making a capped image fluid only replaces its size declarations, even when another value contains a size-like string.
+	 */
+	public function testItKeepsOtherStylesWhenItMakesACappedImageFluid(): void {
+		$image_content                        = '<figure class="wp-block-image size-large is-resized"><img src="https://test.com/wp-content/uploads/2023/05/image.jpg" alt="" style="background-image:url(https://example.test/width:500px.png);width:500px"/></figure>';
+		$parsed_image                         = $this->parsed_image;
+		$parsed_image['attrs']['width']       = '500px';
+		$parsed_image['email_attrs']['width'] = '300px';
+		$parsed_image['innerHTML']            = $image_content;
+
+		$rendered = $this->image_renderer->render( $image_content, $parsed_image, $this->rendering_context );
+		$styles   = Styles_Helper::parse_styles_to_array( (string) $this->get_image_attribute( $rendered, 'style' ) );
+
+		$this->assertSame( 'url(https://example.test/width:500px.png)', $styles['background-image'] ?? null );
+		$this->assertSame( '100%', $styles['width'] ?? null );
+		$this->assertSame( '500px', $styles['max-width'] ?? null );
+	}
+
+	/**
 	 * Test a percentage width is left to the column even when its number is larger than the column's pixel width.
 	 */
 	public function testItKeepsAPercentageWidthInANarrowColumn(): void {

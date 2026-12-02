@@ -410,9 +410,15 @@ class Image extends Abstract_Block_Renderer {
 		$styles       = Styles_Helper::parse_styles_to_array( $style );
 		$style_height = $styles['height'] ?? '';
 		if ( ! is_string( $style_height ) || ! str_ends_with( trim( $style_height ), 'px' ) ) {
-			$style = (string) preg_replace( '/(?<![-\w])(?:max-width|width|height)\s*:[^;]*;?/i', '', $style );
-			$style = rtrim( trim( $style ), ';' );
-			$html->set_attribute( 'style', esc_attr( ( '' !== $style ? $style . ';' : '' ) . 'width:100%;max-width:' . $saved_width . 'px;height:auto;' ) );
+			unset( $styles['width'], $styles['max-width'], $styles['height'] );
+			$styles['width']     = '100%';
+			$styles['max-width'] = $saved_width . 'px';
+			$styles['height']    = 'auto';
+			$fluid_style         = '';
+			foreach ( $styles as $property => $value ) {
+				$fluid_style .= $property . ':' . $value . ';';
+			}
+			$html->set_attribute( 'style', esc_attr( $fluid_style ) );
 			return $html->get_updated_html();
 		}
 
