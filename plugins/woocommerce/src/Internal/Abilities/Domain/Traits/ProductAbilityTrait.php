@@ -358,10 +358,10 @@ trait ProductAbilityTrait {
 			'brands'             => self::get_product_id_list_input_schema( __( 'Brand IDs, replacing the current ones.', 'woocommerce' ) ),
 			'image_id'           => array(
 				'type'        => 'integer',
-				'description' => __( 'Attachment ID of the main image, or 0 for none. With images, the other IDs in images become the gallery.', 'woocommerce' ),
+				'description' => __( 'Attachment ID to set as the main image. Use 0 to clear it. Omit to keep the current main image.', 'woocommerce' ),
 				'minimum'     => 0,
 			),
-			'images'             => self::get_product_id_list_input_schema( __( 'Image attachment IDs, replacing the current ones. The first is the main image, unless image_id is sent.', 'woocommerce' ) ),
+			'images'             => self::get_product_id_list_input_schema( __( 'Image attachment IDs in the desired storefront gallery order. Replaces the visible gallery images. The main image ID may be included. Only image_id sets or clears the main image.', 'woocommerce' ) ),
 			'catalog_visibility' => array(
 				'type' => 'string',
 				'enum' => array_keys( wc_get_product_visibility_options() ),
@@ -1443,31 +1443,37 @@ trait ProductAbilityTrait {
 	}
 
 	/**
-	 * Set the main image and the gallery. Without a main image ID, the first image ID is the main image.
-	 * With one, the other image IDs are the gallery. A main image that was in the gallery stays there while
-	 * it is in the image IDs, and gallery images that products-query leaves out keep their place.
+	 * Set the main image when requested and apply the submitted gallery order.
 	 *
 	 * @param \WC_Product          $product   Product object.
 	 * @param array<int, int>|null $image_ids Attachment IDs, or null to keep the gallery.
-	 * @param int|null             $main_id   Attachment ID of the main image, 0 for none, or null to take the first image ID.
+	 * @param int|null             $main_id   Main image attachment ID, 0 to clear, or null to keep it.
 	 */
 	private static function set_product_images( \WC_Product $product, ?array $image_ids, ?int $main_id ): void {
-		if ( null === $image_ids ) {
+		$current_main = (int) $product->get_image_id();
+		if ( null !== $main_id ) {
 			$product->set_image_id( $main_id ? $main_id : '' );
+		}
+		if ( null === $image_ids ) {
 			return;
 		}
 
-		$main_id         = $main_id ?? ( $image_ids[0] ?? 0 );
+		$selected_main   = $main_id ?? $current_main;
+		$gallery         = array_values( array_diff( $image_ids, array( $selected_main ) ) );
 		$current_gallery = array_map( 'intval', $product->get_gallery_image_ids() );
-		$shown_ids       = array_column( self::format_product_images_for_response( $product ), 'id' );
-		$gallery         = in_array( $main_id, $current_gallery, true ) ? $image_ids : array_values( array_diff( $image_ids, array( $main_id ) ) );
 
-		foreach ( array_diff( $current_gallery, $shown_ids ) as $position => $hidden_id ) {
-			array_splice( $gallery, $position, 0, array( $hidden_id ) );
+		// The response hides unavailable images and shows a shared main/gallery image only once.
+		// Restore their stored positions when the input cannot express them.
+		foreach ( array_diff( $current_gallery, $gallery ) as $position => $id ) {
+			if ( $id === $selected_main && $selected_main !== $current_main ) {
+				continue;
+			}
+			if ( in_array( $id, $image_ids, true ) || ! wp_get_attachment_image_src( $id, 'full' ) ) {
+				array_splice( $gallery, $position, 0, array( $id ) );
+			}
 		}
 
-		$product->set_image_id( $main_id ? $main_id : '' );
-		$product->set_gallery_image_ids( array_values( array_unique( $gallery ) ) );
+		$product->set_gallery_image_ids( $gallery );
 	}
 
 	/**
@@ -2123,7 +2129,7 @@ trait ProductAbilityTrait {
 	}
 
 	/**
-	 * Featured image first, then the gallery. Unlike the REST API, a product without images gets no placeholder.
+	 * Return available product images in storefront display order.
 	 *
 	 * @param \WC_Product $product Product object.
 	 * @return array<int, array{id: int, src: string, name: string, alt: string}>
@@ -2299,11 +2305,11 @@ trait ProductAbilityTrait {
 				'short_description'  => array( 'type' => 'string' ),
 				'image_id'           => array(
 					'type'        => 'integer',
-					'description' => __( 'Attachment ID of the main image, or 0 when the product has none and images holds only the gallery.', 'woocommerce' ),
+					'description' => __( 'Attachment ID of the main image, or 0 if none.', 'woocommerce' ),
 				),
 				'images'             => array(
 					'type'        => 'array',
-					'description' => __( 'Main image first, when there is one, then the gallery.', 'woocommerce' ),
+					'description' => __( 'Available product images in storefront display order. Use image_id to identify the main image.', 'woocommerce' ),
 					'items'       => array(
 						'type'                 => 'object',
 						'properties'           => array(

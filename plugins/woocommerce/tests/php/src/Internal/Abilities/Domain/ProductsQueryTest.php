@@ -163,11 +163,11 @@ class ProductsQueryTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should return the featured image first and then the gallery, without duplicates.
+	 * @testdox Should identify the main image and return each image once in display order.
 	 */
-	public function test_returns_images_in_order(): void {
-		$featured = $this->create_image( 'featured.jpg', 'Featured', 'Front view' );
+	public function test_returns_unique_images_in_display_order(): void {
 		$gallery  = $this->create_image( 'gallery.jpg', 'Gallery', '' );
+		$featured = $this->create_image( 'featured.jpg', 'Featured', 'Front view' );
 		$product  = WC_Helper_Product::create_simple_product();
 		$product->set_image_id( $featured );
 		$product->set_gallery_image_ids( array( $gallery, $featured ) );

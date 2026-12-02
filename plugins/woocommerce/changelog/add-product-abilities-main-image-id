@@ -1,4 +1,4 @@
 Significance: minor
 Type: add
 
-Product abilities now report and accept the main image ID, so AI agents can tell a missing main image apart from a gallery.
+Product abilities use image_id to select or clear the main image. Sending images alone updates the storefront gallery in the supplied order and keeps the current main image.

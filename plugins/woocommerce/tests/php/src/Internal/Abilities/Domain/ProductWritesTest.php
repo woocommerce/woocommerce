@@ -47,8 +47,8 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 		$tag            = wp_insert_term( 'Winter', 'product_tag' )['term_id'];
 		$brand          = wp_insert_term( 'Acme', 'product_brand' )['term_id'];
 		$shipping_class = wp_insert_term( 'Bulky', 'product_shipping_class' )['term_id'];
-		$featured_image = $this->create_image( 'front.jpg' );
-		$gallery_image  = $this->create_image( 'back.jpg' );
+		$front_image    = $this->create_image( 'front.jpg' );
+		$back_image     = $this->create_image( 'back.jpg' );
 
 		$created = $this->execute(
 			'woocommerce/product-create',
@@ -59,7 +59,7 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 				'categories'         => array( $category ),
 				'tags'               => array( $tag ),
 				'brands'             => array( $brand ),
-				'images'             => array( $featured_image, $gallery_image ),
+				'images'             => array( $back_image, $front_image ),
 				'catalog_visibility' => 'search',
 				'featured'           => true,
 				'date_on_sale_from'  => '2030-01-01',
@@ -81,7 +81,8 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 		$this->assertSame( array( $category ), array_column( $product['categories'], 'id' ) );
 		$this->assertSame( array( $tag ), array_column( $product['tags'], 'id' ) );
 		$this->assertSame( array( $brand ), array_column( $product['brands'], 'id' ) );
-		$this->assertSame( array( $featured_image, $gallery_image ), array_column( $product['images'], 'id' ) );
+		$this->assertSame( 0, $product['image_id'] );
+		$this->assertSame( array( $back_image, $front_image ), array_column( $product['images'], 'id' ) );
 		$this->assertSame( 'search', $product['catalog_visibility'] );
 		$this->assertTrue( $product['featured'] );
 		$this->assertSame( '2030-01-01T00:00:00+00:00', $product['date_on_sale_from'] );
@@ -123,12 +124,13 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should remove all images and fall back to the default category when sent empty lists.
+	 * @testdox Should clear the visible gallery, keep the main image and fall back to the default category when sent empty lists.
 	 */
-	public function test_update_with_empty_lists_clears_images_and_categories(): void {
+	public function test_update_with_empty_lists_clears_gallery_and_categories(): void {
 		$product = WC_Helper_Product::create_simple_product();
 		$product->set_category_ids( array( wp_insert_term( 'Old', 'product_cat' )['term_id'] ) );
-		$product->set_image_id( $this->create_image( 'old.jpg' ) );
+		$main = $this->create_image( 'old.jpg' );
+		$product->set_image_id( $main );
 		$product->set_gallery_image_ids( array( $this->create_image( 'older.jpg' ) ) );
 		$product->save();
 
@@ -141,7 +143,8 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 			)
 		)['product'];
 
-		$this->assertSame( array(), $updated['images'] );
+		$this->assertSame( $main, $updated['image_id'] );
+		$this->assertSame( array( $main ), array_column( $updated['images'], 'id' ) );
 		$this->assertSame( array( (int) get_option( 'default_product_cat' ) ), array_column( $updated['categories'], 'id' ) );
 	}
 
@@ -152,7 +155,7 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 		$first   = $this->create_image( 'first.jpg' );
 		$second  = $this->create_image( 'second.jpg' );
 		$product = WC_Helper_Product::create_simple_product();
-		$product->set_gallery_image_ids( array( $first, $second ) );
+		$product->set_gallery_image_ids( array( $second, $first ) );
 		$product->save();
 
 		$read = $this->execute( 'woocommerce/products-query', array( 'id' => $product->get_id() ) )['products'][0];
@@ -171,7 +174,7 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 		$stored = wc_get_product( $product->get_id() );
 		$this->assertSame( 0, $updated['image_id'] );
 		$this->assertSame( 0, (int) $stored->get_image_id() );
-		$this->assertSame( array( $first, $second ), array_map( 'intval', $stored->get_gallery_image_ids() ) );
+		$this->assertSame( array( $second, $first ), array_map( 'intval', $stored->get_gallery_image_ids() ) );
 	}
 
 	/**
@@ -223,13 +226,65 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should reorder the storefront gallery without changing the main image when only images is sent.
+	 */
+	public function test_update_reorders_gallery_with_images_alone(): void {
+		$main    = $this->create_image( 'main.jpg' );
+		$first   = $this->create_image( 'first.jpg' );
+		$second  = $this->create_image( 'second.jpg' );
+		$product = WC_Helper_Product::create_simple_product();
+		$product->set_image_id( $main );
+		$product->set_gallery_image_ids( array( $first, $second ) );
+		$product->save();
+
+		$this->execute(
+			'woocommerce/product-update',
+			array(
+				'id'     => $product->get_id(),
+				'images' => array( $second, $first ),
+			)
+		);
+
+		$read = $this->query_product( $product->get_id() );
+		$this->assertSame( $main, $read['image_id'] );
+		$this->assertSame( array( $main, $second, $first ), array_column( $read['images'], 'id' ) );
+		$this->assertSame( array( $second, $first ), array_map( 'intval', wc_get_product( $product->get_id() )->get_gallery_image_ids() ) );
+	}
+
+	/**
+	 * @testdox Should promote the requested gallery image and keep the old main image when it is included in images.
+	 */
+	public function test_update_promotes_gallery_image_and_keeps_requested_order(): void {
+		$old_main = $this->create_image( 'old-main.jpg' );
+		$gallery  = $this->create_image( 'gallery.jpg' );
+		$new_main = $this->create_image( 'new-main.jpg' );
+		$product  = WC_Helper_Product::create_simple_product();
+		$product->set_image_id( $old_main );
+		$product->set_gallery_image_ids( array( $new_main, $gallery ) );
+		$product->save();
+
+		$updated = $this->execute(
+			'woocommerce/product-update',
+			array(
+				'id'       => $product->get_id(),
+				'images'   => array( $gallery, $old_main, $new_main ),
+				'image_id' => $new_main,
+			)
+		)['product'];
+
+		$this->assertSame( $new_main, $updated['image_id'] );
+		$this->assertSame( array( $new_main, $gallery, $old_main ), array_column( $updated['images'], 'id' ) );
+		$this->assertSame( array( $gallery, $old_main ), array_map( 'intval', wc_get_product( $product->get_id() )->get_gallery_image_ids() ) );
+	}
+
+	/**
 	 * @testdox Should keep a main image that is also in the gallery when the query result is written back, so clearing the main image keeps it in the gallery.
 	 */
 	public function test_update_round_trips_main_image_picked_from_gallery(): void {
 		$first   = $this->create_image( 'first.jpg' );
 		$second  = $this->create_image( 'second.jpg' );
 		$product = WC_Helper_Product::create_simple_product();
-		$product->set_gallery_image_ids( array( $first, $second ) );
+		$product->set_gallery_image_ids( array( $second, $first ) );
 		$product->save();
 
 		$this->execute(
@@ -251,7 +306,7 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 
 		$stored = wc_get_product( $product->get_id() );
 		$this->assertSame( $first, (int) $stored->get_image_id() );
-		$this->assertSame( array( $first, $second ), array_map( 'intval', $stored->get_gallery_image_ids() ) );
+		$this->assertSame( array( $second, $first ), array_map( 'intval', $stored->get_gallery_image_ids() ) );
 
 		$cleared = $this->execute(
 			'woocommerce/product-update',
@@ -261,7 +316,7 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 			)
 		)['product'];
 
-		$this->assertSame( array( $first, $second ), array_column( $cleared['images'], 'id' ) );
+		$this->assertSame( array( $second, $first ), array_column( $cleared['images'], 'id' ) );
 	}
 
 	/**
@@ -375,7 +430,7 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 
 		$hide_source = static fn( $image, $attachment_id ) => $hidden === (int) $attachment_id ? false : $image;
 		add_filter( 'wp_get_attachment_image_src', $hide_source, 10, 2 );
-		$read = $this->execute( 'woocommerce/products-query', array( 'id' => $product->get_id() ) )['products'][0];
+		$read        = $this->execute( 'woocommerce/products-query', array( 'id' => $product->get_id() ) )['products'][0];
 		$this->execute(
 			'woocommerce/product-update',
 			array(
