@@ -3,7 +3,7 @@
  */
 import { __ } from '@wordpress/i18n';
 import { useDispatch, useSelect } from '@wordpress/data';
-import { optionsStore, userStore, type WCUser } from '@woocommerce/data';
+import { optionsStore } from '@woocommerce/data';
 import { createElement } from '@wordpress/element';
 import { recordEvent } from '@woocommerce/tracks';
 
@@ -25,24 +25,15 @@ export const CustomerEffortScoreModalContainer = () => {
 	} = useSelect( ( select ) => {
 		const { getOption, hasFinishedResolution } = select( optionsStore );
 		const { getVisibleCESModalData } = select( store );
-		const user = select( userStore ).getCurrentUser() as WCUser;
 
-		// The options endpoint rejects this option without manage_woocommerce,
-		// so other users get the survey without a store age.
-		const canReadInstallTimestamp =
-			user?.is_super_admin || user?.capabilities?.manage_woocommerce;
-
-		const adminInstallTimestamp = canReadInstallTimestamp
-			? ( getOption( ADMIN_INSTALL_TIMESTAMP_OPTION_NAME ) as number ) ||
-				0
-			: 0;
+		const adminInstallTimestamp =
+			( getOption( ADMIN_INSTALL_TIMESTAMP_OPTION_NAME ) as number ) || 0;
 
 		const resolving =
-			! user ||
-			( canReadInstallTimestamp &&
-				! hasFinishedResolution( 'getOption', [
-					ADMIN_INSTALL_TIMESTAMP_OPTION_NAME,
-				] ) );
+			adminInstallTimestamp === null ||
+			! hasFinishedResolution( 'getOption', [
+				ADMIN_INSTALL_TIMESTAMP_OPTION_NAME,
+			] );
 
 		return {
 			storeAgeInWeeks: getStoreAgeInWeeks( adminInstallTimestamp ),

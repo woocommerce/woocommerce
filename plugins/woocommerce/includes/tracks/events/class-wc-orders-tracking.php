@@ -222,11 +222,6 @@ class WC_Orders_Tracking {
 			return;
 		}
 
-		// The script's exit survey reads woocommerce_allow_tracking, which the options endpoint only serves to these users.
-		if ( ! current_user_can( 'manage_woocommerce' ) ) {
-			return;
-		}
-
 		WCAdminAssets::register_script( 'wp-admin-scripts', 'order-tracking', false );
 	}
 }

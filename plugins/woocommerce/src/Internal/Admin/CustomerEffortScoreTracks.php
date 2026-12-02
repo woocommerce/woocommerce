@@ -85,7 +85,25 @@ class CustomerEffortScoreTracks {
 	 * Constructor. Sets up filters to hook into WooCommerce.
 	 */
 	public function __construct() {
+		add_filter( 'woocommerce_admin_preload_options', array( $this, 'preload_options' ) );
 		$this->enable_survey_enqueing_if_tracking_is_enabled();
+	}
+
+	/**
+	 * Preload the CES Tracks queue so the admin client doesn't request it on every page.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @param array $options Option names to preload.
+	 * @return array
+	 */
+	public function preload_options( $options ) {
+		if ( ! is_array( $options ) ) {
+			return $options;
+		}
+		$options[] = self::CES_TRACKS_QUEUE_OPTION_NAME;
+
+		return $options;
 	}
 
 	/**
