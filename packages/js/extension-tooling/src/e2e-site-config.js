@@ -146,13 +146,21 @@ function writeE2ESiteConfig( {
 
 	const testActivationCheck =
 		/^(\s*(?:pnpm\s+exec\s+)?woo-extension-tooling\s+check-wp-env-plugins\s+)\.wp-env\.test\.json(?=\s*(?:$|&&|\|\||;))/;
+	const pointsAtTestSite =
+		/\bcheck-wp-env-plugins\s+['"]?(?:\.\/)?\.wp-env\.test\.json(?=$|[\s'";&|])/;
 	for ( const hook of [ 'afterStart', 'afterReset' ] ) {
 		const script = config.lifecycleScripts?.[ hook ];
 		if ( typeof script === 'string' ) {
-			config.lifecycleScripts[ hook ] = script.replace(
+			const browserScript = script.replace(
 				testActivationCheck,
 				'$1.wp-env.e2e.json'
 			);
+			if ( pointsAtTestSite.test( browserScript ) ) {
+				throw new Error(
+					`check-wp-env-plugins must be the first command in ${ hook } and use an unquoted .wp-env.test.json argument.`
+				);
+			}
+			config.lifecycleScripts[ hook ] = browserScript;
 		}
 	}
 

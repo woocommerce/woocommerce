@@ -68,6 +68,20 @@ test( 'runs the activation check on the generated browser test site', ( context 
 	} );
 } );
 
+test( 'rejects hooks that would check the PHPUnit site from the browser test site', ( context ) => {
+	const { root, pluginPath, defaults, input } = site( context );
+	defaults.lifecycleScripts = {
+		afterStart:
+			'echo ready && pnpm exec woo-extension-tooling check-wp-env-plugins .wp-env.test.json',
+	};
+	fs.writeFileSync( input, JSON.stringify( defaults ) );
+
+	assert.throws(
+		() => writeE2ESiteConfig( { root, pluginPath, env: {} } ),
+		/check-wp-env-plugins must be the first command in afterStart/
+	);
+} );
+
 test( 'sets pinned WordPress, WooCommerce and PHP versions', ( context ) => {
 	const { root, pluginPath, input, defaults, output } = site( context );
 	defaults.env = {
