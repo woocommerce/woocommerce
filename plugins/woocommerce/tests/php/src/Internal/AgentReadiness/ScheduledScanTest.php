@@ -46,6 +46,22 @@ class ScheduledScanTest extends ScheduledScanTestCase {
 	}
 
 	/**
+	 * @testdox Opening WooCommerce settings queues the first scan.
+	 */
+	public function test_settings_page_queues_the_first_scan(): void {
+		do_action( 'woocommerce_settings_page_init' );
+
+		$this->assertCount( 1, $this->pending( ScheduledScan::RUN_NOW_HOOK ) );
+		$this->assertSame( 'yes', get_option( ScheduledScan::FIRST_SCAN_OPTION ) );
+
+		as_unschedule_all_actions( ScheduledScan::RUN_NOW_HOOK );
+		delete_option( ScheduledScan::FIRST_SCAN_OPTION );
+		$this->sut->handle_settings_page_init();
+		$this->assertTrue( $this->sut->queue_first(), 'The AI tools tab, rendered later in the same request, still counts the scan as queued' );
+		$this->assertCount( 1, $this->pending( ScheduledScan::RUN_NOW_HOOK ) );
+	}
+
+	/**
 	 * @testdox The first scan is queued once on a store never checked, and not again once a report is stored.
 	 */
 	public function test_queue_first_only_before_the_first_report(): void {
@@ -91,6 +107,19 @@ class ScheduledScanTest extends ScheduledScanTestCase {
 	}
 
 	/**
+	 * @testdox With automatic checks turned off, opening the settings or the page doesn't queue a first scan.
+	 */
+	public function test_queue_first_respects_daily_checks_off(): void {
+		update_option( ScheduledScan::DAILY_OPTION, 'no' );
+		try {
+			$this->assertFalse( $this->sut->queue_first() );
+		} finally {
+			delete_option( ScheduledScan::DAILY_OPTION );
+		}
+		$this->assertSame( array(), $this->pending( ScheduledScan::RUN_NOW_HOOK ) );
+	}
+
+	/**
 	 * @testdox A requested scan starts Action Scheduler's async queue runner at once, instead of waiting for WP-Cron.
 	 */
 	public function test_queue_starts_the_queue_runner(): void {
@@ -108,11 +137,12 @@ class ScheduledScanTest extends ScheduledScanTestCase {
 		add_filter( 'pre_http_request', $record, 10, 3 );
 		try {
 			$this->sut->queue();
+			$this->sut->queue();
 		} finally {
 			remove_filter( 'pre_http_request', $record, 10 );
 		}
 
-		$this->assertSame( array( false ), $dispatched, 'One loopback request, which the click does not wait for' );
+		$this->assertSame( array( false ), $dispatched, 'One loopback request, which the click does not wait for, and none for a second click' );
 	}
 
 	/**

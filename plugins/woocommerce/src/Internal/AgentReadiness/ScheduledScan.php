@@ -14,9 +14,9 @@ defined( 'ABSPATH' ) || exit;
  *
  * Each run schedules the next one for the coming night, on the store's clock
  * (next_daily_run()), unless the merchant turned daily checks off (DAILY_OPTION),
- * so nothing is queued until the first scan: opening AI tools or Sales readiness
- * queues it (queue_first()), as do Check your store and the REST API, and no
- * other request pays for a scheduling check. A requested scan starts the queue
+ * so nothing is queued until the first scan: opening WooCommerce settings or
+ * Sales readiness queues it (queue_first()), as do Check your store and the REST
+ * API, and no other request pays for a scheduling check. A requested scan starts the queue
  * runner at once, so it doesn't wait for the next WP-Cron run. The next run is
  * scheduled before the scan, so a scan that fails or times out does not end the chain. Cancelling the scheduled actions
  * under Tools > Scheduled Actions stops the chain until the next manual check.
@@ -95,6 +95,13 @@ class ScheduledScan implements RegisterHooksInterface {
 	private RemoteRules $remote_rules;
 
 	/**
+	 * Whether this request queued the first scan, so a later queue_first() in the same request still reports it.
+	 *
+	 * @var bool
+	 */
+	private bool $queued_first = false;
+
+	/**
 	 * Initialize dependencies.
 	 *
 	 * @internal
@@ -114,6 +121,17 @@ class ScheduledScan implements RegisterHooksInterface {
 		add_action( self::RUN_NOW_HOOK, array( $this, 'run' ) );
 		add_action( self::DAILY_HOOK, array( $this, 'run' ) );
 		add_action( self::NEXT_HOOK, array( $this, 'run_batch' ) );
+		add_action( 'woocommerce_settings_page_init', array( $this, 'handle_settings_page_init' ) );
+	}
+
+	/**
+	 * Queue the first scan when WooCommerce settings are opened, so results are often ready, or under way,
+	 * before AI tools or Sales readiness is opened.
+	 *
+	 * @internal
+	 */
+	public function handle_settings_page_init(): void {
+		$this->queue_first();
 	}
 
 	/**
@@ -125,8 +143,9 @@ class ScheduledScan implements RegisterHooksInterface {
 			// A single action due now rather than an async one, which has no date to tell a stalled scan by.
 			// Unique, so two requests that both found nothing pending still queue one scan.
 			as_schedule_single_action( time(), self::RUN_NOW_HOOK, array(), self::GROUP, true );
+			// Only for a new scan: a waiting one already started the runner, and repeat clicks must not each send a loopback.
+			self::start_queue_runner();
 		}
-		self::start_queue_runner();
 	}
 
 	/**
@@ -140,10 +159,13 @@ class ScheduledScan implements RegisterHooksInterface {
 	 */
 	public function queue_first(): bool {
 		if ( 'yes' === get_option( self::FIRST_SCAN_OPTION ) ) {
-			return false;
+			// The settings page queues it before the AI tools tab renders the view in the same request.
+			return $this->queued_first;
 		}
 		// Pending first: this request keeps the report it reads, and view() needs a pending read before it.
-		$queue = ! $this->is_pending() && null === $this->agent_readiness->get_cached_report();
+		// A merchant who turned automatic checks off gets checks only on request.
+		$queue              = self::daily_enabled() && ! $this->is_pending() && null === $this->agent_readiness->get_cached_report();
+		$this->queued_first = $queue;
 		if ( $queue ) {
 			$this->queue();
 		}
