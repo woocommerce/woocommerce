@@ -90,7 +90,7 @@ class CustomerEffortScoreTracks {
 	}
 
 	/**
-	 * Preload the CES Tracks queue so the admin client doesn't request it on every page.
+	 * Preload the options the CES surveys read, so the admin client doesn't request them on every page.
 	 *
 	 * @since 11.5.0
 	 *
@@ -102,6 +102,8 @@ class CustomerEffortScoreTracks {
 			return $options;
 		}
 		$options[] = self::CES_TRACKS_QUEUE_OPTION_NAME;
+		$options[] = self::SHOWN_FOR_ACTIONS_OPTION_NAME;
+		$options[] = 'woocommerce_allow_tracking';
 
 		return $options;
 	}

@@ -1,4 +1,0 @@
-Significance: patch
-Type: fix
-
-Read the CES tracks queue through the options store so a preloaded queue isn't requested again, and check the page's tracking state for exit surveys instead of requesting the tracking option.
