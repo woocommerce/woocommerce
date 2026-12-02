@@ -75,7 +75,7 @@ class ScheduledScanTest extends ScheduledScanTestCase {
 		try {
 			$this->sut->handle_current_screen();
 			$this->assertCount( 1, $this->pending( ScheduledScan::RUN_NOW_HOOK ) );
-			$this->assertSame( 'yes', get_option( ScheduledScan::FIRST_SCAN_OPTION ) );
+			$this->assertSame( 'auto', get_option( ScheduledScan::FIRST_SCAN_OPTION ) );
 
 			as_unschedule_all_actions( ScheduledScan::RUN_NOW_HOOK );
 			$this->sut->handle_current_screen();
@@ -83,6 +83,89 @@ class ScheduledScanTest extends ScheduledScanTestCase {
 		} finally {
 			unset( $_GET['page'] );
 		}
+	}
+
+	/**
+	 * @testdox A first scan queued by another WooCommerce page doesn't start the daily runs; opening the readiness page does.
+	 */
+	public function test_first_scan_from_another_page_starts_daily_runs_only_once_the_page_is_opened(): void {
+		delete_option( AgentReadiness::REPORT_OPTION );
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$_GET['page'] = 'wc-admin';
+		try {
+			$this->sut->handle_current_screen();
+		} finally {
+			unset( $_GET['page'] );
+		}
+		$this->sut->run();
+		$this->assertSame( array(), $this->pending( ScheduledScan::DAILY_HOOK ), 'Nobody has opened AI shopping health yet' );
+
+		$this->sut->queue_first();
+		$this->assertCount( 1, $this->pending( ScheduledScan::DAILY_HOOK ), 'Opening the page starts the daily runs' );
+		$this->assertSame( 'yes', get_option( ScheduledScan::FIRST_SCAN_OPTION ) );
+	}
+
+	/**
+	 * @testdox The first page open after a finished scan from another page checks the store again, and that check starts the daily runs.
+	 */
+	public function test_page_opened_after_the_first_scan_checks_again(): void {
+		wc_get_container()->get( AgentReadiness::class )->refresh_report();
+		update_option( ScheduledScan::FIRST_SCAN_OPTION, 'auto' );
+
+		$this->assertTrue( $this->sut->queue_first(), 'The report may be from onboarding' );
+		$this->assertFalse( $this->sut->queue_first(), 'Only once' );
+		$this->sut->run();
+		$this->assertCount( 1, $this->pending( ScheduledScan::DAILY_HOOK ) );
+	}
+
+	/**
+	 * @testdox Opening the page while the first scan from another page is still waiting starts the daily runs once.
+	 */
+	public function test_page_opened_during_the_first_scan_starts_one_daily_run(): void {
+		delete_option( AgentReadiness::REPORT_OPTION );
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$_GET['page'] = 'wc-admin';
+		try {
+			$this->sut->handle_current_screen();
+		} finally {
+			unset( $_GET['page'] );
+		}
+		$this->assertFalse( $this->sut->queue_first(), 'The scan is already waiting' );
+		$this->sut->run();
+		$this->assertCount( 1, $this->pending( ScheduledScan::DAILY_HOOK ) );
+	}
+
+	/**
+	 * @testdox A daily run queues the next one, and a requested scan starts the daily runs, even after another page queued the first scan.
+	 */
+	public function test_daily_and_requested_runs_keep_daily_runs_after_another_page(): void {
+		update_option( ScheduledScan::FIRST_SCAN_OPTION, 'auto' );
+		do_action( ScheduledScan::DAILY_HOOK );
+		$this->assertCount( 1, $this->pending( ScheduledScan::DAILY_HOOK ), 'A daily run queues the next one' );
+
+		as_unschedule_all_actions( ScheduledScan::DAILY_HOOK );
+		$this->sut->queue();
+		$this->sut->run();
+		$this->assertCount( 1, $this->pending( ScheduledScan::DAILY_HOOK ), 'A requested scan starts the daily runs' );
+	}
+
+	/**
+	 * @testdox A store checked before this version keeps its daily runs when another WooCommerce page is opened first.
+	 */
+	public function test_checked_store_keeps_daily_runs_after_another_page(): void {
+		wc_get_container()->get( AgentReadiness::class )->refresh_report();
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$_GET['page'] = 'wc-admin';
+		try {
+			$this->sut->handle_current_screen();
+		} finally {
+			unset( $_GET['page'] );
+		}
+		$this->assertSame( array(), $this->pending( ScheduledScan::RUN_NOW_HOOK ) );
+		$this->assertSame( 'yes', get_option( ScheduledScan::FIRST_SCAN_OPTION ) );
+
+		$this->sut->run();
+		$this->assertCount( 1, $this->pending( ScheduledScan::DAILY_HOOK ) );
 	}
 
 	/**

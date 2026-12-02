@@ -81,8 +81,11 @@ class ReadinessCheckPageTest extends WC_Unit_Test_Case {
 
 			/**
 			 * Queues nothing, so the answers stay the test's.
+			 *
+			 * @param bool $page_opened Unused.
 			 */
-			public function queue_first(): bool {
+			public function queue_first( bool $page_opened = true ): bool {
+				unset( $page_opened );
 				return $this->queued;
 			}
 		};

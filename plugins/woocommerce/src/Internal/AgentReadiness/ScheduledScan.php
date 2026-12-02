@@ -55,7 +55,8 @@ class ScheduledScan implements RegisterHooksInterface {
 	public const DAILY_OPTION = 'woocommerce_agent_readiness_daily_scan';
 
 	/**
-	 * Set, autoloaded, once the first scan was asked for, so it is queued at most once and later pages skip the check.
+	 * Set, autoloaded, once the first scan was asked for: 'auto' when a WooCommerce page queued it, 'yes' once AI shopping
+	 * health or the AI tools tab was opened. The first scan is queued at most once per state, and later pages skip the check.
 	 */
 	public const FIRST_SCAN_OPTION = 'woocommerce_agent_readiness_first_scan';
 
@@ -128,14 +129,19 @@ class ScheduledScan implements RegisterHooksInterface {
 	 */
 	public function handle_current_screen(): void {
 		if ( PageController::is_admin_or_embed_page() && current_user_can( 'manage_woocommerce' ) ) {
-			$this->queue_first();
+			$this->queue_first( false );
 		}
 	}
 
 	/**
-	 * Queue a scan unless one is already waiting or running.
+	 * Queue a scan unless one is already waiting or running. A requested scan starts the daily runs.
+	 *
+	 * @param bool $auto Whether another WooCommerce page queued it, so it must not start the daily runs.
 	 */
-	public function queue(): void {
+	public function queue( bool $auto = false ): void {
+		if ( ! $auto && 'auto' === get_option( self::FIRST_SCAN_OPTION ) ) {
+			update_option( self::FIRST_SCAN_OPTION, 'yes', true );
+		}
 		// A scan already testing batches is replaced: the new one starts over with the current catalog.
 		if ( ! $this->is_starting() ) {
 			// A single action due now rather than an async one, which has no date to tell a stalled scan by.
@@ -151,19 +157,27 @@ class ScheduledScan implements RegisterHooksInterface {
 	 *
 	 * @since 11.4.0
 	 *
+	 * A scan queued from another WooCommerce page doesn't start the daily runs; opening the readiness page does.
+	 *
+	 * @param bool $page_opened Whether AI shopping health or the AI tools tab asks, rather than another WooCommerce page.
 	 * @return bool Whether it queued the scan. The caller counts it as pending: the queue runner may finish it
 	 *              before the caller reads, and this request has already cached the report as missing.
 	 */
-	public function queue_first(): bool {
-		if ( 'yes' === get_option( self::FIRST_SCAN_OPTION ) ) {
+	public function queue_first( bool $page_opened = true ): bool {
+		$state = get_option( self::FIRST_SCAN_OPTION );
+		if ( 'yes' === $state || ( 'auto' === $state && ! $page_opened ) ) {
 			return false;
 		}
-		$queue = null === $this->agent_readiness->get_cached_report() && ! $this->is_pending();
+		// The first page open after a scan from another page checks again: that report may be from onboarding.
+		$queue = ( 'auto' === $state || null === $this->agent_readiness->get_cached_report() ) && ! $this->is_pending();
 		if ( $queue ) {
-			$this->queue();
+			$this->queue( ! $page_opened );
 		}
-		// Once only, set after queueing: a scan that gives up without a report must not be queued again on every page read.
-		update_option( self::FIRST_SCAN_OPTION, 'yes', true );
+		// Set after queueing, and once per state: a scan that gives up without a report must not be queued again on every page read.
+		update_option( self::FIRST_SCAN_OPTION, $page_opened || ! $queue ? 'yes' : 'auto', true );
+		if ( 'auto' === $state && ! $queue ) {
+			$this->sync_daily_run();
+		}
 		return $queue;
 	}
 
@@ -247,7 +261,11 @@ class ScheduledScan implements RegisterHooksInterface {
 			return;
 		}
 
-		$this->sync_daily_run();
+		// A first scan queued by another WooCommerce page doesn't start the daily runs before anyone opens the page.
+		// A daily run always queues the next one.
+		if ( self::DAILY_HOOK === current_action() || 'auto' !== get_option( self::FIRST_SCAN_OPTION ) ) {
+			$this->sync_daily_run();
+		}
 
 		$this->remote_rules->refresh( array_keys( $this->agent_readiness->get_default_rules() ) );
 		as_unschedule_all_actions( self::NEXT_HOOK );
