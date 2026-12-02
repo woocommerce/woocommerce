@@ -53,19 +53,14 @@ class WC_Report_Out_Of_Stock extends WC_Report_Stock {
 			)
 		);
 
-		$offset = ( absint( $current_page ) - 1 ) * absint( $per_page );
-
 		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 		$items_sql = $wpdb->prepare(
-			"SELECT posts.ID as id, posts.post_parent as parent {$query_from}
-			ORDER BY posts.post_title DESC
-			LIMIT %d, %d;",
-			$offset,
+			"SELECT posts.ID as id, posts.post_parent as parent {$query_from} ORDER BY posts.post_title DESC LIMIT %d, %d;",
+			( $current_page - 1 ) * $per_page,
 			$per_page
 		);
-
 		$count_sql = $wpdb->prepare(
-			"SELECT COUNT(%d) FROM ( SELECT posts.ID as id, posts.post_parent as parent {$query_from} ) AS out_of_stock_results;",
+			"SELECT COUNT(%d) FROM ( SELECT posts.ID as id, posts.post_parent as parent {$query_from} ) AS out_of_stock_results",
 			1
 		);
 		// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
@@ -75,6 +70,6 @@ class WC_Report_Out_Of_Stock extends WC_Report_Stock {
 		}
 
 		$this->items     = $wpdb->get_results( $items_sql ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
-		$this->max_items = (int) $wpdb->get_var( $count_sql ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+		$this->max_items = $wpdb->get_var( $count_sql ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
 	}
 }
