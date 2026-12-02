@@ -1,4 +1,4 @@
 Significance: patch
 Type: fix
 
-Update shipping options at checkout after the shopper picks an autocompleted address in a different country.
+Update checkout shipping options when a state is picked right after the country, or autocomplete changes the country.
