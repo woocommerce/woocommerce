@@ -41,13 +41,13 @@ class Image extends Abstract_Block_Renderer {
 		$anchor_data_link_href = $parsed_html['anchor_data_link_href'];
 
 		$parsed_block = $this->add_image_size_when_missing( $parsed_block, $image_url );
-		$capped_block = $this->cap_width_at_available_width( $parsed_block );
-		$image        = $this->add_image_dimensions( $image, $capped_block );
-		if ( $capped_block['attrs']['width'] !== $parsed_block['attrs']['width'] ) {
-			$image = $this->scale_style_size( $image, Styles_Helper::parse_value( $parsed_block['attrs']['width'] ), Styles_Helper::parse_value( $capped_block['attrs']['width'] ) );
+		$saved_width  = $parsed_block['attrs']['width'];
+		$parsed_block = $this->cap_width_at_available_width( $parsed_block );
+		$image        = $this->add_image_dimensions( $image, $parsed_block );
+		if ( $parsed_block['attrs']['width'] !== $saved_width ) {
+			$image = $this->scale_style_size( $image, Styles_Helper::parse_value( $saved_width ), Styles_Helper::parse_value( $parsed_block['attrs']['width'] ) );
 		}
-		$parsed_block = $capped_block;
-		$image        = $this->apply_server_crop( $image, $parsed_block );
+		$image = $this->apply_server_crop( $image, $parsed_block );
 
 		$image_with_wrapper = str_replace(
 			array( '{image_content}', '{caption_content}' ),
