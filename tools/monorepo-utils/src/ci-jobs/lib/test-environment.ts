@@ -1,7 +1,7 @@
 /**
  * External dependencies
  */
-import https from 'node:http';
+import https from 'node:https';
 
 /**
  * Internal dependencies
@@ -29,7 +29,7 @@ function getWordPressVersions(): Promise< StableCheckResponse > {
 	return new Promise< StableCheckResponse >( ( resolve, reject ) => {
 		// We're going to use the WordPress.org API to get information about available versions of WordPress.
 		const request = https.get(
-			'http://api.wordpress.org/core/stable-check/1.0/',
+			'https://api.wordpress.org/core/stable-check/1.0/',
 			( response ) => {
 				// Listen for the response data.
 				let responseData = '';
@@ -142,7 +142,7 @@ async function getWordPressOffers(
 ): Promise< any > {
 	return new Promise< any >( ( resolve, reject ) => {
 		const url = new URL(
-			'http://api.wordpress.org/core/version-check/1.7/'
+			'https://api.wordpress.org/core/version-check/1.7/'
 		);
 		const params = new URLSearchParams();
 
@@ -187,7 +187,14 @@ async function getBetaChannelOffer(
 		( offer: any ) => offer.response === 'development'
 	);
 
-	if ( targetOffer ) {
+	const isTrustedDownload =
+		typeof targetOffer?.download === 'string' &&
+		( targetOffer.download.startsWith( 'https://wordpress.org/' ) ||
+			targetOffer.download.startsWith(
+				'https://downloads.wordpress.org/'
+			) );
+
+	if ( isTrustedDownload ) {
 		return {
 			version: targetOffer.version,
 			downloadUrl: targetOffer.download,
