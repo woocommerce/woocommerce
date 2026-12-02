@@ -215,7 +215,7 @@ function makeServerCart( items: CartItem[] ): Cart {
  * server cart instead of echoing the post-optimistic cart.
  *
  * This lets a test reproduce a server response that diverges from the
- * optimistic state — e.g. a keyless add that the server resolves as a brand new
+ * optimistic state — e.g. an add that the server resolves as a brand new
  * standalone line while leaving a matched keyed meta line at its pre-add
  * quantity. Each successful batch response carries `serverCart` as its body, so
  * it becomes the action's `result.data` used for the notice diff.
@@ -665,7 +665,7 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 	} );
 
 	describe( 'addCartItem endpoint selection', () => {
-		it( 'issues add-item (never update-item) for a keyless add that matches a keyed line by product id', async () => {
+		it( 'issues add-item (never update-item) for an add that matches a keyed line by product id', async () => {
 			const captured = mockBatchFetch();
 			const actions = await loadCartStore();
 			seedCart( [ makeKeyedLine( { id: 42, quantity: 3 } ) ] );
@@ -682,7 +682,7 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 			expect( captured[ 0 ].path ).not.toContain( 'update-item' );
 		} );
 
-		it( 'posts the requested delta (not the matched line absolute quantity) for a keyless add against a keyed line', async () => {
+		it( 'posts the requested delta (not the matched line absolute quantity) for an add against a keyed line', async () => {
 			const captured = mockBatchFetch();
 			const actions = await loadCartStore();
 			seedCart( [ makeKeyedLine( { id: 42, quantity: 3 } ) ] );
@@ -698,12 +698,12 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 			expect( captured[ 0 ].body.quantity ).not.toBe( 4 );
 		} );
 
-		it( 'accumulates the running optimistic delta across rapid keyless adds', async () => {
+		it( 'accumulates the running optimistic delta across rapid adds', async () => {
 			const captured = mockBatchFetch();
 			const actions = await loadCartStore();
 			seedCart( [ makeKeyedLine( { id: 42, quantity: 3 } ) ] );
 
-			// Two rapid keyless adds queued before the batch flushes. Each must
+			// Two rapid adds queued before the batch flushes. Each must
 			// post its own delta (1) computed against the running optimistic
 			// quantity, never an absolute quantity off the matched line.
 			await Promise.all( [
@@ -729,7 +729,7 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 			expect( captured[ 1 ].body.quantity ).toBe( 1 );
 		} );
 
-		it( 'never includes the matched line key in the request body for a keyless add', async () => {
+		it( 'never includes the matched line key in the request body for an add', async () => {
 			const captured = mockBatchFetch();
 			const actions = await loadCartStore();
 			seedCart( [
@@ -767,7 +767,7 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 			expect( captured[ 0 ].body.key ).toBe( 'server-key-abc' );
 		} );
 
-		it( 'optimistically bumps a matched keyed line in place on a keyless re-add (no duplicate line)', async () => {
+		it( 'optimistically bumps a matched keyed line in place on a re-add (no duplicate line)', async () => {
 			mockBatchFetch();
 			const actions = await loadCartStore();
 			seedCart( [ makeKeyedLine( { id: 42, quantity: 3 } ) ] );
@@ -783,7 +783,7 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 			expect( mockState.cart.items[ 0 ].quantity ).toBe( 4 );
 		} );
 
-		it( 'optimistically pushes a new line when no line matches a keyless add', async () => {
+		it( 'optimistically pushes a new line when no line matches an add', async () => {
 			mockBatchFetch();
 			const actions = await loadCartStore();
 			seedCart( [ makeKeyedLine( { id: 42, quantity: 3 } ) ] );
@@ -803,7 +803,7 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 			expect( added?.quantity ).toBe( 2 );
 		} );
 
-		it( 'ignores the matched line item_data when deciding the endpoint and body for a keyless add', async () => {
+		it( 'ignores the matched line item_data when deciding the endpoint and body for an add', async () => {
 			const captured = mockBatchFetch();
 
 			// Same product id and quantity, only item_data differs. The
@@ -1455,7 +1455,7 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 	} );
 
 	describe( 'batchAddCartItems endpoint selection', () => {
-		it( 'issues add-item (never update-item) for a keyless batch item that matches a keyed line by product id', async () => {
+		it( 'issues add-item (never update-item) for a batch item that matches a keyed line by product id', async () => {
 			const captured = mockBatchFetch();
 			const actions = await loadCartStore();
 			seedCart( [ makeKeyedLine( { id: 42, quantity: 3 } ) ] );
@@ -1474,7 +1474,7 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 			expect( captured[ 0 ].path ).not.toContain( 'update-item' );
 		} );
 
-		it( 'posts the requested delta (not the matched line absolute quantity) for a keyless batch item against a keyed line', async () => {
+		it( 'posts the requested delta (not the matched line absolute quantity) for a batch item against a keyed line', async () => {
 			const captured = mockBatchFetch();
 			const actions = await loadCartStore();
 			seedCart( [ makeKeyedLine( { id: 42, quantity: 3 } ) ] );
@@ -1492,7 +1492,7 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 			expect( captured[ 0 ].body.quantity ).not.toBe( 4 );
 		} );
 
-		it( 'never includes the matched line key in the request body for a keyless batch item', async () => {
+		it( 'never includes the matched line key in the request body for a batch item', async () => {
 			const captured = mockBatchFetch();
 			const actions = await loadCartStore();
 			seedCart( [
@@ -1539,8 +1539,8 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 			] );
 		} );
 
-		it( 'derives the keyless add-item delta identically to the single-item addCartItem path', async () => {
-			// Same seeded keyed line and same keyless request through both
+		it( 'derives the add-item delta identically to the single-item addCartItem path', async () => {
+			// Same seeded keyed line and same request through both
 			// paths must produce the same endpoint and posted quantity.
 			const singleCaptured = mockBatchFetch();
 			const singleActions = await loadCartStore();
@@ -1575,7 +1575,7 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 			);
 		} );
 
-		it( 'optimistically bumps a matched keyed line in place on a keyless batch re-add (no duplicate line)', async () => {
+		it( 'optimistically bumps a matched keyed line in place on a batch re-add (no duplicate line)', async () => {
 			mockBatchFetch();
 			const actions = await loadCartStore();
 			seedCart( [ makeKeyedLine( { id: 42, quantity: 3 } ) ] );
@@ -1593,7 +1593,7 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 			expect( mockState.cart.items[ 0 ].quantity ).toBe( 4 );
 		} );
 
-		it( 'optimistically pushes a new line when no line matches a keyless batch item', async () => {
+		it( 'optimistically pushes a new line when no line matches a batch item', async () => {
 			mockBatchFetch();
 			const actions = await loadCartStore();
 			seedCart( [ makeKeyedLine( { id: 42, quantity: 3 } ) ] );
@@ -1616,15 +1616,15 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 		} );
 	} );
 
-	describe( 'notice-diff suppression for keyless meta-only adds', () => {
+	describe( 'notice-diff suppression for meta-only adds', () => {
 		// The quantity-changed info notice template the auto-UPDATE branch emits.
 		const QUANTITY_CHANGED = 'was changed to';
 
-		it( 'emits no quantity-changed notice for a keyless add resolved server-side as a new standalone line', async () => {
+		it( 'emits no quantity-changed notice for an add resolved server-side as a new standalone line', async () => {
 			// The product is present only as a single keyed meta line at qty 3.
-			// A keyless add optimistically bumps that line to 4, but the server
+			// An add optimistically bumps that line to 4, but the server
 			// keeps the meta line at 3 and adds a separate standalone line. The
-			// keyless-scoped baseline (3) must be compared against the server
+			// pre-add baseline (3) must be compared against the server
 			// quantity (3) so no spurious "quantity changed" notice fires.
 			mockBatchFetchReturning(
 				makeServerCart( [
@@ -1660,7 +1660,7 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 
 		it( 'emits no quantity-changed notice when only the first of two meta lines for the same product is bumped optimistically', async () => {
 			// The product is present as two distinct keyed meta lines (qty 3 and
-			// qty 2). A keyless add matches and optimistically bumps only the
+			// qty 2). An add matches and optimistically bumps only the
 			// first line (server-key-1) to 4. The server keeps both meta lines at
 			// their pre-add quantities and adds a separate standalone line. The
 			// bumped line's pre-optimistic baseline (3) must be diffed against the
@@ -1706,7 +1706,7 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 
 		it( 'still emits the quantity-changed notice for an updateCartItem change returned at its pre-stepper quantity', async () => {
 			// An update (explicit key + absolute quantity) is never recorded
-			// in the keyless baseline set, so the override does not apply. The
+			// in the suppression set, so the override does not apply. The
 			// server returning the line at its pre-stepper quantity (3) must still
 			// diff against the post-optimistic snapshot (5) and notify.
 			mockBatchFetchReturning(
@@ -1736,7 +1736,7 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 			).toBe( true );
 		} );
 
-		it( 'still emits the quantity-changed notice when a keyless-add-bumped line diverges from its captured baseline', async () => {
+		it( 'still emits the quantity-changed notice when an add-bumped line diverges from its captured baseline', async () => {
 			// A genuine concurrent server change: the matched keyed line is
 			// reported at quantity 7, which differs from its pre-optimistic
 			// baseline of 3. The notice must still fire for that line.
@@ -1771,7 +1771,7 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 			).toBe( true );
 		} );
 
-		it( 'suppresses the notice for a keyless batch add resolved server-side as a new standalone line', async () => {
+		it( 'suppresses the notice for a batch add resolved server-side as a new standalone line', async () => {
 			// Same meta-only scenario through the batch path: the matched keyed
 			// line is bumped optimistically to 4, the server keeps it at 3 and
 			// adds a standalone line. The batch must capture the baseline (3) and
@@ -1810,8 +1810,8 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 			).toBe( false );
 		} );
 
-		it( 'suppresses the quantity-changed notice for a keyless re-add when the server returns the line at pre-add + delta', async () => {
-			// Pre-add: matched line at qty 3. Keyless add delta: +1.
+		it( 'suppresses the quantity-changed notice for a re-add when the server returns the line at pre-add + delta', async () => {
+			// Pre-add: matched line at qty 3. Add delta: +1.
 			// Expected total: 3 + 1 = 4. Server returns the line at 4.
 			// Since serverTotal (4) === expectedTotal (4), the add was exact →
 			// no "quantity changed" notice must fire.
@@ -1849,7 +1849,7 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 			).toBe( false );
 		} );
 
-		it( 'suppresses the quantity-changed notice for a keyless batch re-add when the server total matches pre-add + sum of deltas', async () => {
+		it( 'suppresses the quantity-changed notice for a batch re-add when the server total matches pre-add + sum of deltas', async () => {
 			// Pre-add: matched line at qty 3. Batch deltas: +1 and +1.
 			// A real /batch endpoint compounds server-side: each add-item
 			// sub-request runs sequentially against one WC_Cart session, so the
@@ -1885,7 +1885,7 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 			).toBe( false );
 		} );
 
-		it( 'still emits the quantity-changed notice for a keyless batch re-add when the server total diverges from expected', async () => {
+		it( 'still emits the quantity-changed notice for a batch re-add when the server total diverges from expected', async () => {
 			// Same setup: pre-add qty 3, batch (+1,+1), expectedTotal = 5.
 			// Server returns 6 (a genuine concurrent change or cap artefact).
 			// Since serverTotal (6) !== expectedTotal (5), do not suppress →
@@ -1921,7 +1921,7 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 			).toBe( true );
 		} );
 
-		it( 'suppresses the notice for a keyless add when the client bumps a meta line but the server grows the standalone line', async () => {
+		it( 'suppresses the notice for an add when the client bumps a meta line but the server grows the standalone line', async () => {
 			// Product 42 occupies two lines: a meta-differentiated line ordered
 			// first (server-key-meta, qty 1) and a plain standalone line second
 			// (server-key-standalone, qty 1). findItemInCart matches the meta line
@@ -1974,7 +1974,7 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 			).toBe( false );
 		} );
 
-		it( 'suppresses the notice for a keyless batch add when the client bumps a meta line but the server grows the standalone line, through the batch path', async () => {
+		it( 'suppresses the notice for a batch add when the client bumps a meta line but the server grows the standalone line, through the batch path', async () => {
 			// Same meta-line/standalone-line scenario through the batch path.
 			// Product 42 occupies two
 			// lines: meta first (qty 1) then standalone (qty 1). The batch item
@@ -2022,9 +2022,9 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 			).toBe( false );
 		} );
 
-		it( 'suppresses the quantity-changed notice for a keyless variation re-add when the server returns the line at pre-add + delta', async () => {
+		it( 'suppresses the quantity-changed notice for a variation re-add when the server returns the line at pre-add + delta', async () => {
 			// A variation line (type: variation, id: 42, variation: [Color:Red])
-			// is matched by id+variation. Keyless add delta: +1. Pre-add qty: 2.
+			// is matched by id+variation. Add delta: +1. Pre-add qty: 2.
 			// Expected total: 2+1=3. Server returns the variation line at 3.
 			// Since serverTotal (3) === expectedTotal (3) → suppress.
 			const colorRedVariation = [
@@ -2119,7 +2119,7 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 		const QUANTITY_CHANGED = 'was changed to';
 
 		it( 'routes an HTTP 400 add-item failure to an error notice and never to an auto-update notice', async () => {
-			// A plain keyless re-add the server caps (e.g. out of stock) returns a
+			// A plain re-add the server caps (e.g. out of stock) returns a
 			// non-2xx batch entry. That rejects the mutation, so the action takes
 			// the throw/catch path: the failure must surface as an error notice
 			// via showNoticeError, not as an auto-update "quantity changed" notice

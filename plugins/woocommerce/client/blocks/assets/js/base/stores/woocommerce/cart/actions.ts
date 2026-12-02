@@ -21,7 +21,7 @@ import {
 	type MutationResult,
 } from './mutation-batcher';
 import {
-	computeKeylessAddSuppressKeys,
+	computeAddSuppressKeys,
 	generateErrorNotice,
 	getInfoNoticesFromCartUpdates,
 } from './notices';
@@ -663,7 +663,7 @@ const { actions } = store< Store >(
 						// check whether the server total matches the pre-add total
 						// plus the posted delta. If so, the add was exact and the
 						// pre-existing line keys are suppressed in the notice diff.
-						const suppressKeys = computeKeylessAddSuppressKeys(
+						const suppressKeys = computeAddSuppressKeys(
 							productCaptures,
 							cart
 						);
@@ -847,7 +847,7 @@ const { actions } = store< Store >(
 							// per-product captures. For each product, if the server
 							// total equals preAddTotal + sum of posted deltas, the
 							// add was exact and the pre-existing keys are suppressed.
-							const suppressKeys = computeKeylessAddSuppressKeys(
+							const suppressKeys = computeAddSuppressKeys(
 								[ ...batchProductCaptures.values() ],
 								cart
 							);
