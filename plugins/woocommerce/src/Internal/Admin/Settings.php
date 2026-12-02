@@ -339,10 +339,10 @@ class Settings {
 
 		//phpcs:ignore
 		$preload_options = apply_filters( 'woocommerce_admin_preload_options', array() );
-		if ( ! empty( $preload_options ) ) {
+		if ( is_array( $preload_options ) && ! empty( $preload_options ) ) {
 			// Prime caches to reduce future queries.
 			wp_prime_option_caches( $preload_options );
-			$permissions = self::get_options_endpoint_read_permissions();
+			$permissions = self::get_options_endpoint_read_permissions( $preload_options );
 			foreach ( $preload_options as $option ) {
 				// Preload false for an option the options endpoint won't let this user read, so the client neither gets nor requests it.
 				$can_read                              = $permissions[ $option ] ?? true;
@@ -469,13 +469,18 @@ class Settings {
 	/**
 	 * Get the read permissions the wc-admin options endpoint applies for the current user, keyed by option name.
 	 *
+	 * @param array $option_names The options to check, sent as the request's `options` parameter like a real GET.
 	 * @return array<string, bool> Options the endpoint governs; an option missing here isn't covered by it.
 	 */
-	private static function get_options_endpoint_read_permissions(): array {
+	private static function get_options_endpoint_read_permissions( array $option_names ): array {
+		$request = new \WP_REST_Request( 'GET', '/wc-admin/options' );
+		$request->set_query_params( array( 'options' => implode( ',', $option_names ) ) );
 		// @phpstan-ignore argument.type (Options' docblock names WP_REST_Request without the leading backslash.)
-		$permissions = ( new OptionsController() )->get_option_permissions( new \WP_REST_Request( 'GET', '/wc-admin/options' ) );
+		$permissions = ( new OptionsController() )->get_option_permissions( $request );
+		$permissions = is_array( $permissions ) ? array_map( 'boolval', $permissions ) : array();
 
-		return is_array( $permissions ) ? array_map( 'boolval', $permissions ) : array();
+		// The endpoint denies an option the filtered map leaves out, so a listed option the filter drops stays denied.
+		return $permissions + array_fill_keys( array_keys( OptionsController::get_default_option_permissions() ), false );
 	}
 
 	/**

@@ -25,15 +25,12 @@ export const hydratePreloadedOptions = () => {
 		'preloadOptions',
 		{}
 	);
-	const { isResolving, hasFinishedResolution } = select( optionsStore );
+	const { hasStartedResolution } = select( optionsStore );
 	const { startResolution, receiveOptions, finishResolution } =
 		dispatch( optionsStore );
 
 	Object.entries( options ).forEach( ( [ name, value ] ) => {
-		if (
-			isResolving( 'getOption', [ name ] ) ||
-			hasFinishedResolution( 'getOption', [ name ] )
-		) {
+		if ( hasStartedResolution( 'getOption', [ name ] ) ) {
 			return;
 		}
 		void startResolution( 'getOption', [ name ] );
@@ -42,17 +39,20 @@ export const hydratePreloadedOptions = () => {
 	} );
 
 	// The CES store loads its survey queue itself, not through the options store.
-	const cesStore = select( CES_STORE_KEY );
 	if (
 		! ( QUEUE_OPTION_NAME in options ) ||
-		cesStore.isResolving( 'getCesSurveyQueue', [] ) ||
-		cesStore.hasFinishedResolution( 'getCesSurveyQueue', [] )
+		select( CES_STORE_KEY ).hasStartedResolution( 'getCesSurveyQueue', [] )
 	) {
 		return;
 	}
 	const queue = options[ QUEUE_OPTION_NAME ];
 	const cesActions = dispatch( CES_STORE_KEY );
 	void cesActions.startResolution( 'getCesSurveyQueue', [] );
-	void cesActions.setCesSurveyQueue( Array.isArray( queue ) ? queue : [] );
+	// This runs before render, so drop entries the store can't take rather than throw.
+	void cesActions.setCesSurveyQueue(
+		Array.isArray( queue )
+			? queue.filter( ( item ) => item && typeof item === 'object' )
+			: []
+	);
 	void cesActions.finishResolution( 'getCesSurveyQueue', [] );
 };

@@ -1,10 +1,9 @@
 /**
  * External dependencies
  */
-import { compose } from '@wordpress/compose';
-import { withPluginsHydration, withOptionsHydration } from '@woocommerce/data';
+import { withPluginsHydration } from '@woocommerce/data';
 import '@woocommerce/notices';
-import { identity, isFunction } from 'lodash';
+import { isFunction } from 'lodash';
 import { SlotFillProvider } from '@wordpress/components';
 import { useEffect } from '@wordpress/element';
 import { CustomerEffortScoreModalContainer } from '@woocommerce/customer-effort-score';
@@ -68,15 +67,7 @@ export const _EmbedLayout = () => {
 	);
 };
 
-export const EmbedLayout = compose(
-	getAdminSetting( 'preloadOptions' )
-		? withOptionsHydration( {
-				...getAdminSetting( 'preloadOptions' ),
-			} )
-		: identity,
-	withPluginsHydration( {
-		...getAdminSetting( 'plugins', {} ),
-		jetpackStatus:
-			( dataEndpoints && dataEndpoints.jetpackStatus ) || false,
-	} )
-)( _EmbedLayout ) as React.ComponentType< Record< string, unknown > >;
+export const EmbedLayout = withPluginsHydration( {
+	...getAdminSetting( 'plugins', {} ),
+	jetpackStatus: ( dataEndpoints && dataEndpoints.jetpackStatus ) || false,
+} )( _EmbedLayout ) as React.ComponentType< Record< string, unknown > >;
