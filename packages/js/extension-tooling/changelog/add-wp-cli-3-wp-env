@@ -1,4 +1,0 @@
-Significance: minor
-Type: add
-
-Keep WooCommerce extension wp-env setup working with WP-CLI 3 and check that required plugins activate.
