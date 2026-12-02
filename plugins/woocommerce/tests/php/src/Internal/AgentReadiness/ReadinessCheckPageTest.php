@@ -70,6 +70,12 @@ class ReadinessCheckPageTest extends WC_Unit_Test_Case {
 			public function is_stalled(): bool {
 				return false;
 			}
+
+			/**
+			 * Queues nothing, so the answers stay the test's.
+			 */
+			public function queue_first(): void {
+			}
 		};
 		$scan->answers = $answers;
 		return $scan;

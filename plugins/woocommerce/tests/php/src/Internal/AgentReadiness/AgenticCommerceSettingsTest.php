@@ -2220,7 +2220,7 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox While a scan waits, Run check is disabled and the page says so; once it stalls, the button stays disabled and the page says scheduled actions aren't running.
+	 * @testdox The first visit starts the first check, so the page shows it running; once it stalls, the button stays disabled and the page says scheduled actions aren't running.
 	 */
 	public function test_output_run_pending_and_stalled(): void {
 		delete_option( AgentReadiness::REPORT_OPTION );
@@ -2228,13 +2228,12 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 
 		$view = $this->view();
 		$this->assertSame( 'Not checked yet', $view['last_checked'], 'No check has run' );
-		$this->assertSame( 'Check your store', $view['run']['label'], 'and the page offers to run one' );
-		$this->assertFalse( $view['run']['pending'] );
+		$this->assertTrue( $view['run']['pending'], 'The first visit queued the first check' );
+		$this->assertNotFalse( as_next_scheduled_action( ScheduledScan::RUN_NOW_HOOK, array(), ScheduledScan::GROUP ) );
 		$this->assertFalse( $view['checked'], 'No results before the first scan' );
 		$this->assertSame( array(), $view['sections'] );
 		$this->assertNull( $view['fix_first'] );
 
-		wc_get_container()->get( ScheduledScan::class )->queue();
 		$run = $this->view()['run'];
 		$this->assertSame( 'Checking your store', $run['message'], 'Shown beside a spinner' );
 		$this->assertTrue( $run['pending'] );

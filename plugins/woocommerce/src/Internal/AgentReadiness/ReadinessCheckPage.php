@@ -292,6 +292,7 @@ class ReadinessCheckPage implements RegisterHooksInterface {
 	 */
 	public function view(): array {
 		self::$failing_ids = array();
+		$this->scheduled_scan->queue_first();
 		// Pending on either side of the report read: a scan that finishes during the read must not
 		// pair an old report with pending false, and a scan queued during the read must not be hidden.
 		$pending  = $this->scheduled_scan->is_pending();

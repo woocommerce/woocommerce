@@ -14,10 +14,11 @@ defined( 'ABSPATH' ) || exit;
  *
  * Each run schedules the next one for the coming night, on the store's clock
  * (next_daily_run()), unless the merchant turned daily checks off (DAILY_OPTION),
- * so nothing is queued until a
- * merchant or the REST API asks for the first scan, and no request pays for a
- * scheduling check. The next run is scheduled before the scan, so a scan that
- * fails or times out does not end the chain. Cancelling the scheduled actions
+ * so nothing is queued until the first scan: opening AI tools or Sales readiness
+ * queues it (queue_first()), as do Check your store and the REST API, and no
+ * other request pays for a scheduling check. A requested scan starts the queue
+ * runner at once, so it doesn't wait for the next WP-Cron run. The next run is
+ * scheduled before the scan, so a scan that fails or times out does not end the chain. Cancelling the scheduled actions
  * under Tools > Scheduled Actions stops the chain until the next manual check.
  *
  * A requested scan that has not started 10 minutes after it was due, while no
@@ -120,6 +121,27 @@ class ScheduledScan implements RegisterHooksInterface {
 			// Unique, so two requests that both found nothing pending still queue one scan.
 			as_schedule_single_action( time(), self::RUN_NOW_HOOK, array(), self::GROUP, true );
 		}
+		self::start_queue_runner();
+	}
+
+	/**
+	 * Queue the first scan when the store has never been checked and none is waiting, so the first visit
+	 * shows the check running rather than an empty page.
+	 *
+	 * @since 11.4.0
+	 */
+	public function queue_first(): void {
+		if ( null === $this->agent_readiness->get_cached_report() && ! $this->is_pending() ) {
+			$this->queue();
+		}
+	}
+
+	/**
+	 * Run the queue now instead of on the next WP-Cron run or admin page load, which can be a minute away.
+	 * Action Scheduler's own checks still apply, and if the loopback request fails, WP-Cron runs the scan as before.
+	 */
+	private static function start_queue_runner(): void {
+		( new \ActionScheduler_AsyncRequest_QueueRunner( \ActionScheduler_Store::instance() ) )->maybe_dispatch();
 	}
 
 	/**

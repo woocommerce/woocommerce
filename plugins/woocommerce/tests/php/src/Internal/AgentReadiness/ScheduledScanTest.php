@@ -46,6 +46,47 @@ class ScheduledScanTest extends ScheduledScanTestCase {
 	}
 
 	/**
+	 * @testdox The first scan is queued once on a store never checked, and not again once a report is stored.
+	 */
+	public function test_queue_first_only_before_the_first_report(): void {
+		delete_option( AgentReadiness::REPORT_OPTION );
+
+		$this->sut->queue_first();
+		$this->sut->queue_first();
+		$this->assertCount( 1, $this->pending( ScheduledScan::RUN_NOW_HOOK ), 'One first scan, however often the page is opened' );
+
+		as_unschedule_all_actions( ScheduledScan::RUN_NOW_HOOK );
+		wc_get_container()->get( AgentReadiness::class )->refresh_report();
+		$this->sut->queue_first();
+		$this->assertSame( array(), $this->pending( ScheduledScan::RUN_NOW_HOOK ), 'A checked store waits for the daily run or a manual check' );
+	}
+
+	/**
+	 * @testdox A requested scan starts Action Scheduler's async queue runner at once, instead of waiting for WP-Cron.
+	 */
+	public function test_queue_starts_the_queue_runner(): void {
+		$dispatched = array();
+		$record     = static function ( $preempt, $args, $url ) use ( &$dispatched ) {
+			if ( is_string( $url ) && str_contains( $url, 'as_async_request_queue_runner' ) ) {
+				$dispatched[] = $args['blocking'] ?? null;
+				return array(
+					'response' => array( 'code' => 200 ),
+					'body'     => '',
+				);
+			}
+			return $preempt;
+		};
+		add_filter( 'pre_http_request', $record, 10, 3 );
+		try {
+			$this->sut->queue();
+		} finally {
+			remove_filter( 'pre_http_request', $record, 10 );
+		}
+
+		$this->assertSame( array( false ), $dispatched, 'One loopback request, which the click does not wait for' );
+	}
+
+	/**
 	 * @testdox Two requests that both see no pending scan, as when they run at the same time, still queue one scan.
 	 */
 	public function test_racing_requests_queue_once(): void {

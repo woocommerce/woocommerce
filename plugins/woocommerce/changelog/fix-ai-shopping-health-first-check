@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Start the first AI shopping health check when the page is first opened, and start requested checks right away instead of up to a minute later.
