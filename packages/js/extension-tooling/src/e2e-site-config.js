@@ -144,23 +144,15 @@ function writeE2ESiteConfig( {
 	delete developmentMappings?.[ debugLogMount ];
 	config.mappings[ debugLogMount ] = './tests/_output/e2e-debug.log';
 
-	const testActivationCheck =
-		/^(\s*(?:pnpm\s+exec\s+)?woo-extension-tooling\s+check-wp-env-plugins\s+)\.wp-env\.test\.json(?=\s*(?:$|&&|\|\||;))/;
-	const pointsAtTestSite =
-		/\bcheck-wp-env-plugins\s+['"]?(?:\.\/)?\.wp-env\.test\.json(?=$|[\s'";&|])/;
+	const cliConfigVariable = 'WOO_EXTENSION_TOOLING_WP_ENV_CONFIG';
 	for ( const hook of [ 'afterStart', 'afterReset' ] ) {
 		const script = config.lifecycleScripts?.[ hook ];
-		if ( typeof script === 'string' ) {
-			const browserScript = script.replace(
-				testActivationCheck,
-				'$1.wp-env.e2e.json'
-			);
-			if ( pointsAtTestSite.test( browserScript ) ) {
-				throw new Error(
-					`check-wp-env-plugins must be the first command in ${ hook } and use an unquoted .wp-env.test.json argument.`
-				);
-			}
-			config.lifecycleScripts[ hook ] = browserScript;
+		if (
+			typeof script === 'string' &&
+			script.includes( cliConfigVariable )
+		) {
+			config.lifecycleScripts[ hook ] =
+				`export ${ cliConfigVariable }=.wp-env.e2e.json\n${ script }`;
 		}
 	}
 

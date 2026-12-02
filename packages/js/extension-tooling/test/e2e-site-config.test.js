@@ -1,4 +1,5 @@
 const assert = require( 'node:assert/strict' );
+const { execFileSync } = require( 'node:child_process' );
 const fs = require( 'node:fs' );
 const os = require( 'node:os' );
 const path = require( 'node:path' );
@@ -47,38 +48,46 @@ test( 'mounts the packaged plugin and adds a separate debug log', ( context ) =>
 
 test( 'runs the activation check on the generated browser test site', ( context ) => {
 	const { root, pluginPath, defaults, input, output } = site( context );
+	const argument =
+		'"${WOO_EXTENSION_TOOLING_WP_ENV_CONFIG:-.wp-env.test.json}"';
 	defaults.lifecycleScripts = {
-		afterStart:
-			'woo-extension-tooling check-wp-env-plugins .wp-env.test.json && echo ready',
-		afterReset:
-			'pnpm exec woo-extension-tooling check-wp-env-plugins  .wp-env.test.json',
+		afterStart: `echo ready && printf '%s' ${ argument }`,
+		afterReset: `printf '%s' ${ argument }`,
 		afterClean: 'echo unchanged',
 	};
 	fs.writeFileSync( input, JSON.stringify( defaults ) );
 
 	writeE2ESiteConfig( { root, pluginPath, env: {} } );
 
-	const config = JSON.parse( fs.readFileSync( output, 'utf8' ) );
-	assert.deepEqual( config.lifecycleScripts, {
-		afterStart:
-			'woo-extension-tooling check-wp-env-plugins .wp-env.e2e.json && echo ready',
-		afterReset:
-			'pnpm exec woo-extension-tooling check-wp-env-plugins  .wp-env.e2e.json',
-		afterClean: 'echo unchanged',
-	} );
+	const { lifecycleScripts } = JSON.parse(
+		fs.readFileSync( output, 'utf8' )
+	);
+	const run = ( script ) =>
+		execFileSync( 'sh', [ '-c', script ], { encoding: 'utf8', env: {} } );
+	assert.equal(
+		run( defaults.lifecycleScripts.afterStart ),
+		'ready\n.wp-env.test.json'
+	);
+	assert.equal(
+		run( lifecycleScripts.afterStart ),
+		'ready\n.wp-env.e2e.json'
+	);
+	assert.equal( run( lifecycleScripts.afterReset ), '.wp-env.e2e.json' );
+	assert.equal( lifecycleScripts.afterClean, 'echo unchanged' );
 } );
 
-test( 'rejects hooks that would check the PHPUnit site from the browser test site', ( context ) => {
-	const { root, pluginPath, defaults, input } = site( context );
+test( 'leaves hooks that do not opt into browser config selection unchanged', ( context ) => {
+	const { root, pluginPath, defaults, input, output } = site( context );
 	defaults.lifecycleScripts = {
 		afterStart:
-			'echo ready && pnpm exec woo-extension-tooling check-wp-env-plugins .wp-env.test.json',
+			"echo 'Run woo-extension-tooling check-wp-env-plugins .wp-env.test.json separately'",
 	};
 	fs.writeFileSync( input, JSON.stringify( defaults ) );
 
-	assert.throws(
-		() => writeE2ESiteConfig( { root, pluginPath, env: {} } ),
-		/check-wp-env-plugins must be the first command in afterStart/
+	writeE2ESiteConfig( { root, pluginPath, env: {} } );
+	assert.deepEqual(
+		JSON.parse( fs.readFileSync( output, 'utf8' ) ).lifecycleScripts,
+		defaults.lifecycleScripts
 	);
 } );
 

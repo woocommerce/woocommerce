@@ -145,13 +145,13 @@ Add the compatibility mu-plugin to the mappings in `.wp-env.json` and `.wp-env.t
 		"wp-content/mu-plugins/wp-cli-compatibility.php": "./node_modules/@woocommerce/extension-tooling/bin/wp-cli-compatibility.php"
 	},
 	"lifecycleScripts": {
-		"afterStart": "pnpm exec woo-extension-tooling check-wp-env-plugins .wp-env.test.json",
-		"afterReset": "pnpm exec woo-extension-tooling check-wp-env-plugins .wp-env.test.json"
+		"afterStart": "pnpm exec woo-extension-tooling check-wp-env-plugins \"${WOO_EXTENSION_TOOLING_WP_ENV_CONFIG:-.wp-env.test.json}\"",
+		"afterReset": "pnpm exec woo-extension-tooling check-wp-env-plugins \"${WOO_EXTENSION_TOOLING_WP_ENV_CONFIG:-.wp-env.test.json}\""
 	}
 }
 ```
 
-For single-site setups with WooCommerce, WooCommerce Gateway Dummy and the extension, add the lifecycle scripts above to catch commands that exit successfully without activating a plugin. Use `.wp-env.json` as the argument in the development config. The browser test site generator carries over the mapping and points these two checks at the generated site. Put the activation check first when chaining commands in a hook.
+For single-site setups with WooCommerce, WooCommerce Gateway Dummy and the extension, add the lifecycle scripts above to catch commands that exit successfully without activating a plugin. Pass `.wp-env.json` as the argument in the development config. The browser test site generator carries over the mapping and sets `WOO_EXTENSION_TOOLING_WP_ENV_CONFIG` in the generated hooks so they check `.wp-env.e2e.json`.
 
 If the test config also mounts a repository directory at `wp-content/mu-plugins`, ignore `wp-cli-compatibility.php` in that directory. Docker creates an empty mount target there and loads the package's file in the container.
 
