@@ -1307,26 +1307,6 @@ class Checkout extends AbstractCartRoute {
 	}
 
 	/**
-	 * Give this request exclusive use of an order, or confirm that it still has it, and refuse the request otherwise.
-	 *
-	 * Checkout and other order writers must hold the same lock so an order cannot change between validation and placement.
-	 *
-	 * @see OrderController::lock_order()
-	 *
-	 * @throws RouteException If another request is using the order. Returns HTTP 409 with the cart so the client can refresh.
-	 * @param int $order_id Order ID.
-	 */
-	private function lock_order_or_throw( int $order_id ): void {
-		if ( ! OrderController::lock_order( $order_id ) ) {
-			throw new RouteException(
-				'woocommerce_rest_checkout_order_locked',
-				esc_html( OrderController::get_order_lock_error_message() ),
-				409
-			);
-		}
-	}
-
-	/**
 	 * This validates if the order can be placed regarding settings in WooCommerce > Settings > Accounts & Privacy
 	 * If registration during checkout is disabled, guest checkout is disabled and the user is not logged in, prevent checkout.
 	 *

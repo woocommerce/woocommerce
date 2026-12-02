@@ -7,7 +7,6 @@ use Automattic\WooCommerce\StoreApi\Payments\PaymentResult;
 use Automattic\WooCommerce\StoreApi\Exceptions\InvalidStockLevelsInCartException;
 use Automattic\WooCommerce\StoreApi\Exceptions\RouteException;
 use Automattic\WooCommerce\StoreApi\Utilities\OrderAuthorizationTrait;
-use Automattic\WooCommerce\StoreApi\Utilities\OrderController;
 use Automattic\WooCommerce\StoreApi\Utilities\CheckoutTrait;
 
 /**
@@ -247,24 +246,6 @@ class CheckoutOrder extends AbstractCartRoute {
 			],
 			$request
 		);
-	}
-
-	/**
-	 * Give this request exclusive use of the order, waiting for another request that holds it, and refuse the request otherwise.
-	 *
-	 * @see OrderController::lock_order()
-	 *
-	 * @throws RouteException If another request is still using the order. Returns HTTP 409.
-	 * @param int $order_id Order ID.
-	 */
-	private function lock_order_or_throw( int $order_id ): void {
-		if ( ! OrderController::lock_order( $order_id ) ) {
-			throw new RouteException(
-				'woocommerce_rest_checkout_order_locked',
-				esc_html( OrderController::get_order_lock_error_message() ),
-				409
-			);
-		}
 	}
 
 	/**
