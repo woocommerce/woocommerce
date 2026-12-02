@@ -32,6 +32,7 @@ abstract class ScheduledScanTestCase extends WC_Unit_Test_Case {
 		as_unschedule_all_actions( ScheduledScan::DAILY_HOOK );
 		as_unschedule_all_actions( ScheduledScan::NEXT_HOOK );
 		delete_option( AgentReadiness::SCAN_OPTION );
+		delete_option( ScheduledScan::FIRST_SCAN_OPTION );
 		$this->sut = wc_get_container()->get( ScheduledScan::class );
 	}
 

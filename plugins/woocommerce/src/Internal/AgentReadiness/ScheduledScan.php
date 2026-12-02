@@ -3,6 +3,7 @@ declare( strict_types = 1 );
 
 namespace Automattic\WooCommerce\Internal\AgentReadiness;
 
+use Automattic\WooCommerce\Admin\PageController;
 use Automattic\WooCommerce\Internal\RegisterHooksInterface;
 use Automattic\WooCommerce\Internal\Utilities\ActionSchedulerUtil;
 
@@ -14,9 +15,9 @@ defined( 'ABSPATH' ) || exit;
  *
  * Each run schedules the next one for the coming night, on the store's clock
  * (next_daily_run()), unless the merchant turned daily checks off (DAILY_OPTION),
- * so nothing is queued until the first scan: opening AI tools or Sales readiness
- * queues it (queue_first()), as do Check your store and the REST API, and no
- * other request pays for a scheduling check. A requested scan starts the queue
+ * so nothing is queued until the first scan: the first WooCommerce admin page a
+ * store manager opens queues it (handle_current_screen()), as do AI tools, Sales
+ * readiness (queue_first()), Check your store and the REST API. A requested scan starts the queue
  * runner at once, so it doesn't wait for the next WP-Cron run. The next run is
  * scheduled before the scan, so a scan that fails or times out does not end the chain. Cancelling the scheduled actions
  * under Tools > Scheduled Actions stops the chain until the next manual check.
@@ -52,6 +53,11 @@ class ScheduledScan implements RegisterHooksInterface {
 	 * Option that holds whether the store is checked every day: 'no' when the merchant turned it off.
 	 */
 	public const DAILY_OPTION = 'woocommerce_agent_readiness_daily_scan';
+
+	/**
+	 * Set, autoloaded, once the first scan was asked for, so it is queued at most once and later pages skip the check.
+	 */
+	public const FIRST_SCAN_OPTION = 'woocommerce_agent_readiness_first_scan';
 
 	/**
 	 * Hours of the night, on the store's clock, between which the daily scan is scheduled.
@@ -109,6 +115,21 @@ class ScheduledScan implements RegisterHooksInterface {
 		add_action( self::RUN_NOW_HOOK, array( $this, 'run' ) );
 		add_action( self::DAILY_HOOK, array( $this, 'run' ) );
 		add_action( self::NEXT_HOOK, array( $this, 'run_batch' ) );
+		add_action( 'current_screen', array( $this, 'handle_current_screen' ) );
+	}
+
+	/**
+	 * Queue the first scan the first time a store manager opens any WooCommerce admin page, such as Home
+	 * during onboarding or Orders after an update, so results are ready before AI shopping health is opened.
+	 *
+	 * @since 11.4.0
+	 *
+	 * @internal
+	 */
+	public function handle_current_screen(): void {
+		if ( PageController::is_admin_or_embed_page() && current_user_can( 'manage_woocommerce' ) ) {
+			$this->queue_first();
+		}
 	}
 
 	/**
@@ -134,11 +155,16 @@ class ScheduledScan implements RegisterHooksInterface {
 	 *              before the caller reads, and this request has already cached the report as missing.
 	 */
 	public function queue_first(): bool {
-		if ( null !== $this->agent_readiness->get_cached_report() || $this->is_pending() ) {
+		if ( 'yes' === get_option( self::FIRST_SCAN_OPTION ) ) {
 			return false;
 		}
-		$this->queue();
-		return true;
+		$queue = null === $this->agent_readiness->get_cached_report() && ! $this->is_pending();
+		if ( $queue ) {
+			$this->queue();
+		}
+		// Once only, set after queueing: a scan that gives up without a report must not be queued again on every page read.
+		update_option( self::FIRST_SCAN_OPTION, 'yes', true );
+		return $queue;
 	}
 
 	/**
@@ -146,7 +172,9 @@ class ScheduledScan implements RegisterHooksInterface {
 	 * Action Scheduler's own checks still apply, and if the loopback request fails, WP-Cron runs the scan as before.
 	 */
 	private static function start_queue_runner(): void {
-		( new \ActionScheduler_AsyncRequest_QueueRunner( \ActionScheduler_Store::instance() ) )->maybe_dispatch();
+		if ( class_exists( \ActionScheduler_AsyncRequest_QueueRunner::class ) && class_exists( \ActionScheduler_Store::class ) ) {
+			( new \ActionScheduler_AsyncRequest_QueueRunner( \ActionScheduler_Store::instance() ) )->maybe_dispatch();
+		}
 	}
 
 	/**

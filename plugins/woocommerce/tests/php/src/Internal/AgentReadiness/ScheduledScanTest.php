@@ -56,9 +56,59 @@ class ScheduledScanTest extends ScheduledScanTestCase {
 		$this->assertCount( 1, $this->pending( ScheduledScan::RUN_NOW_HOOK ), 'One first scan, however often the page is opened' );
 
 		as_unschedule_all_actions( ScheduledScan::RUN_NOW_HOOK );
+		$this->sut->queue_first();
+		$this->assertSame( array(), $this->pending( ScheduledScan::RUN_NOW_HOOK ), 'A first scan that gave up without a report is not queued again on every page read' );
+
 		wc_get_container()->get( AgentReadiness::class )->refresh_report();
 		$this->sut->queue_first();
 		$this->assertSame( array(), $this->pending( ScheduledScan::RUN_NOW_HOOK ), 'A checked store waits for the daily run or a manual check' );
+	}
+
+	/**
+	 * @testdox The first WooCommerce admin page a store manager opens queues the first scan, once.
+	 */
+	public function test_first_woocommerce_page_queues_the_first_scan_once(): void {
+		delete_option( AgentReadiness::REPORT_OPTION );
+		delete_option( ScheduledScan::FIRST_SCAN_OPTION );
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$_GET['page'] = 'wc-admin';
+		try {
+			$this->sut->handle_current_screen();
+			$this->assertCount( 1, $this->pending( ScheduledScan::RUN_NOW_HOOK ) );
+			$this->assertSame( 'yes', get_option( ScheduledScan::FIRST_SCAN_OPTION ) );
+
+			as_unschedule_all_actions( ScheduledScan::RUN_NOW_HOOK );
+			$this->sut->handle_current_screen();
+			$this->assertSame( array(), $this->pending( ScheduledScan::RUN_NOW_HOOK ), 'Later pages leave it to the readiness screens and the daily run' );
+		} finally {
+			unset( $_GET['page'] );
+		}
+	}
+
+	/**
+	 * @testdox Pages outside WooCommerce, and users who can't manage WooCommerce, queue nothing.
+	 */
+	public function test_first_scan_waits_for_a_store_manager_on_a_woocommerce_page(): void {
+		delete_option( AgentReadiness::REPORT_OPTION );
+		delete_option( ScheduledScan::FIRST_SCAN_OPTION );
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		set_current_screen( 'edit-post' );
+		try {
+			$this->sut->handle_current_screen();
+		} finally {
+			set_current_screen( 'front' );
+		}
+		$this->assertSame( array(), $this->pending( ScheduledScan::RUN_NOW_HOOK ), 'Not a WooCommerce page' );
+
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'customer' ) ) );
+		$_GET['page'] = 'wc-admin';
+		try {
+			$this->sut->handle_current_screen();
+		} finally {
+			unset( $_GET['page'] );
+		}
+		$this->assertSame( array(), $this->pending( ScheduledScan::RUN_NOW_HOOK ), 'Not a store manager' );
+		$this->assertFalse( get_option( ScheduledScan::FIRST_SCAN_OPTION ), 'and a store manager still gets it later' );
 	}
 
 	/**
