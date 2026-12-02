@@ -197,12 +197,6 @@ const PriceRangesControl = ( {
 					</HStack>
 				) }
 			</VStack>
-			<Text variant="muted" size={ 12 }>
-				{ __(
-					'Each price is where one range ends and the next starts. Ranges with no products are hidden.',
-					'woocommerce'
-				) }
-			</Text>
 		</VStack>
 	);
 };
