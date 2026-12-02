@@ -32,6 +32,11 @@ class ClassicCheckout implements RegisterHooksInterface {
 	private const WRAPPER_CLASS = 'woocommerce-regulatory-fields';
 
 	/**
+	 * Priority on the shipping column's action: after the shipping form and the order notes (10).
+	 */
+	private const RENDER_PRIORITY = 20;
+
+	/**
 	 * The regulatory fields service.
 	 *
 	 * @var RegulatoryFields
@@ -53,7 +58,7 @@ class ClassicCheckout implements RegisterHooksInterface {
 	 * Register hooks and filters.
 	 */
 	public function register(): void {
-		add_action( 'woocommerce_checkout_after_customer_details', array( $this, 'handle_woocommerce_checkout_after_customer_details' ) );
+		add_action( 'woocommerce_checkout_shipping', array( $this, 'handle_woocommerce_checkout_shipping' ), self::RENDER_PRIORITY );
 		add_filter( 'woocommerce_update_order_review_fragments', array( $this, 'handle_woocommerce_update_order_review_fragments' ) );
 		add_filter( 'woocommerce_checkout_posted_data', array( $this, 'handle_woocommerce_checkout_posted_data' ) );
 		add_action( 'woocommerce_after_checkout_validation', array( $this, 'handle_woocommerce_after_checkout_validation' ), 10, 2 );
@@ -61,11 +66,11 @@ class ClassicCheckout implements RegisterHooksInterface {
 	}
 
 	/**
-	 * Output the fields below the billing and shipping forms.
+	 * Output the fields below the shipping form and the order notes, inside the customer details column.
 	 *
 	 * @internal
 	 */
-	public function handle_woocommerce_checkout_after_customer_details(): void {
+	public function handle_woocommerce_checkout_shipping(): void {
 		// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Built from woocommerce_form_field(), which escapes its output.
 		echo $this->get_fields_html( array() );
 	}
@@ -198,11 +203,8 @@ class ClassicCheckout implements RegisterHooksInterface {
 		}
 
 		if ( '' !== $html ) {
-			// The same column markup as the billing and shipping forms, so the inputs get the same width.
-			$html = '<div class="col2-set"><div class="col-1">'
-				. '<h3>' . esc_html__( 'Identification details', 'woocommerce' ) . '</h3>'
-				. '<div class="' . esc_attr( self::WRAPPER_CLASS ) . '__field-wrapper">' . $html . '</div>'
-				. '</div></div>';
+			$html = '<h3>' . esc_html__( 'Identification details', 'woocommerce' ) . '</h3>'
+				. '<div class="' . esc_attr( self::WRAPPER_CLASS ) . '__field-wrapper">' . $html . '</div>';
 		}
 
 		return '<div class="' . esc_attr( self::WRAPPER_CLASS ) . '">' . $html . '</div>';

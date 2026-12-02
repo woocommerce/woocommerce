@@ -48,16 +48,16 @@ class ClassicCheckoutTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should output a titled section with the CPF/CNPJ input, in the same column layout as the address forms, when the cart is billed to Brazil.
+	 * @testdox Should output a titled section with the CPF/CNPJ input when the cart is billed to Brazil.
 	 */
 	public function test_outputs_field_for_brazil(): void {
 		WC()->customer->set_billing_country( 'BR' );
 
 		ob_start();
-		$this->sut->handle_woocommerce_checkout_after_customer_details();
+		$this->sut->handle_woocommerce_checkout_shipping();
 		$html = ob_get_clean();
 
-		$this->assertStringStartsWith( '<div class="woocommerce-regulatory-fields"><div class="col2-set"><div class="col-1"><h3>Identification details</h3>', $html );
+		$this->assertStringContainsString( 'Identification details', $html );
 		$this->assertStringContainsString( 'name="regulatory_br_tax_id"', $html );
 		$this->assertStringContainsString( 'CPF/CNPJ', $html );
 	}
@@ -69,7 +69,7 @@ class ClassicCheckoutTest extends WC_Unit_Test_Case {
 		WC()->customer->set_billing_country( 'US' );
 
 		ob_start();
-		$this->sut->handle_woocommerce_checkout_after_customer_details();
+		$this->sut->handle_woocommerce_checkout_shipping();
 		$html = ob_get_clean();
 
 		$this->assertSame( '<div class="woocommerce-regulatory-fields"></div>', $html );
