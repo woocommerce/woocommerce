@@ -185,7 +185,8 @@ trait CouponAbilityTrait {
 		if ( 'shop_coupon' !== get_post_type( $coupon_id ) ) {
 			return new \WP_Error(
 				'woocommerce_ability_coupon_not_found',
-				__( 'Coupon not found.', 'woocommerce' ),
+				/* translators: %d: coupon ID. */
+				sprintf( __( 'Coupon %d does not exist. Use the woocommerce/coupons-query ability to find the coupon ID.', 'woocommerce' ), $coupon_id ),
 				array( 'status' => 404 )
 			);
 		}
