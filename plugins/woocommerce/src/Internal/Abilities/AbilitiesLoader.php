@@ -180,32 +180,42 @@ class AbilitiesLoader {
 	 * @since 11.3.0
 	 */
 	public static function register_core_resources(): void {
-		$data_id     = static fn( \WC_Data $data ): int => $data->get_id();
-		$data_type   = static fn( $data ): string => $data->get_type();
-		$clean_meta  = static function ( \WC_Data $data ): void {
-			$data->delete_meta_cache();
-		};
-		$clean_order = static function ( \WC_Abstract_Order $order, int $id ): void {
-			$order->delete_meta_cache();
-			wc_get_container()->get( OrderCache::class )->remove( $id );
-			clean_post_cache( $id );
-		};
-		$resources   = array(
-			'product'      => array( __CLASS__, 'clean_product_cache' ),
-			'order'        => $clean_order,
-			'order_item'   => $clean_meta,
-			'order_refund' => $clean_order,
+		$data_id   = static fn( \WC_Data $data ): int => $data->get_id();
+		$data_type = static fn( $data ): string => $data->get_type();
+		ExtensibleAbilities::register_resource(
+			'product',
+			array(
+				'object_id_callback'   => $data_id,
+				'object_type_callback' => $data_type,
+				'clean_cache_callback' => array( __CLASS__, 'clean_product_cache' ),
+			)
 		);
-		foreach ( $resources as $resource_name => $clean_cache ) {
-			ExtensibleAbilities::register_resource(
-				$resource_name,
-				array(
-					'object_id_callback'   => $data_id,
-					'object_type_callback' => $data_type,
-					'clean_cache_callback' => $clean_cache,
-				)
-			);
-		}
+		ExtensibleAbilities::register_resource(
+			'order',
+			array(
+				'object_id_callback'   => $data_id,
+				'object_type_callback' => $data_type,
+				'clean_cache_callback' => array( __CLASS__, 'clean_order_cache' ),
+			)
+		);
+		ExtensibleAbilities::register_resource(
+			'order_item',
+			array(
+				'object_id_callback'   => $data_id,
+				'object_type_callback' => $data_type,
+				'clean_cache_callback' => static function ( \WC_Order_Item $item ): void {
+					$item->delete_meta_cache();
+				},
+			)
+		);
+		ExtensibleAbilities::register_resource(
+			'order_refund',
+			array(
+				'object_id_callback'   => $data_id,
+				'object_type_callback' => $data_type,
+				'clean_cache_callback' => array( __CLASS__, 'clean_order_cache' ),
+			)
+		);
 		ExtensibleAbilities::register_resource(
 			'coupon',
 			array(
@@ -246,6 +256,22 @@ class AbilitiesLoader {
 				},
 			)
 		);
+	}
+
+	/**
+	 * Drop the caches of an order or a refund.
+	 *
+	 * @internal
+	 *
+	 * @since 11.5.0
+	 *
+	 * @param \WC_Abstract_Order $order The order.
+	 * @param int                $id    The ID of the order.
+	 */
+	public static function clean_order_cache( \WC_Abstract_Order $order, int $id ): void {
+		$order->delete_meta_cache();
+		wc_get_container()->get( OrderCache::class )->remove( $id );
+		clean_post_cache( $id );
 	}
 
 	/**
