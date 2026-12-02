@@ -129,11 +129,16 @@ class ScheduledScan implements RegisterHooksInterface {
 	 * shows the check running rather than an empty page.
 	 *
 	 * @since 11.4.0
+	 *
+	 * @return bool Whether it queued the scan. The caller counts it as pending: the queue runner may finish it
+	 *              before the caller reads, and this request has already cached the report as missing.
 	 */
-	public function queue_first(): void {
-		if ( null === $this->agent_readiness->get_cached_report() && ! $this->is_pending() ) {
-			$this->queue();
+	public function queue_first(): bool {
+		if ( null !== $this->agent_readiness->get_cached_report() || $this->is_pending() ) {
+			return false;
 		}
+		$this->queue();
+		return true;
 	}
 
 	/**
