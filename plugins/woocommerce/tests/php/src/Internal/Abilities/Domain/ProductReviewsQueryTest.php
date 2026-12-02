@@ -203,6 +203,21 @@ class ProductReviewsQueryTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should follow the REST product review read check, including the woocommerce_rest_check_permissions filter.
+	 */
+	public function test_permissions_follow_rest_review_check(): void {
+		$deny_reviews = fn( $permission, $context, $object_id, $object_type ) => 'product_review' === $object_type ? false : $permission;
+		add_filter( 'woocommerce_rest_check_permissions', $deny_reviews, 10, 4 );
+		$this->assertFalse( $this->sut->check_permissions() );
+		remove_filter( 'woocommerce_rest_check_permissions', $deny_reviews, 10 );
+
+		$manager = self::factory()->user->create_and_get( array( 'role' => 'subscriber' ) );
+		$manager->add_cap( 'manage_woocommerce' );
+		wp_set_current_user( $manager->ID );
+		$this->assertFalse( $this->sut->check_permissions() );
+	}
+
+	/**
 	 * @testdox Should retain both ends of a large rating ranking and omit unrated products above the cap.
 	 */
 	public function test_large_ranking(): void {
