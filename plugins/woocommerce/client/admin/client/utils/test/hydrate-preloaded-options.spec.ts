@@ -11,7 +11,9 @@ import { STORE_KEY as CES_STORE_KEY } from '@woocommerce/customer-effort-score';
  */
 import { hydratePreloadedOptions } from '../hydrate-preloaded-options';
 
-jest.mock( '@wordpress/api-fetch', () => jest.fn() );
+jest.mock( '@wordpress/api-fetch', () =>
+	jest.fn( () => Promise.resolve( {} ) )
+);
 
 jest.mock( '~/utils/admin-settings', () => ( {
 	getAdminSetting: jest.fn( ( name: string, fallback: unknown ) =>
@@ -21,6 +23,7 @@ jest.mock( '~/utils/admin-settings', () => ( {
 					woocommerce_allow_tracking: false,
 					woocommerce_ces_tracks_queue: [
 						{ action: 'product_update' },
+						null,
 					],
 				}
 			: fallback
@@ -28,7 +31,7 @@ jest.mock( '~/utils/admin-settings', () => ( {
 } ) );
 
 describe( 'hydratePreloadedOptions', () => {
-	it( 'serves preloaded options and the CES queue without requesting them', async () => {
+	it( 'serves preloaded options and the valid CES queue entries without requesting them', async () => {
 		hydratePreloadedOptions();
 
 		const { getOption } = resolveSelect( optionsStore );
@@ -40,7 +43,9 @@ describe( 'hydratePreloadedOptions', () => {
 		);
 		await expect(
 			resolveSelect( CES_STORE_KEY ).getCesSurveyQueue()
-		).resolves.toEqual( [ { action: 'product_update' } ] );
+		).resolves.toEqual( [
+			expect.objectContaining( { action: 'product_update' } ),
+		] );
 		expect( apiFetch ).not.toHaveBeenCalled();
 	} );
 } );

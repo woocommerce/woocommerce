@@ -373,6 +373,25 @@ class SettingsTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox A listed option the endpoint's permissions filter drops is preloaded as false, as the endpoint would deny it.
+	 */
+	public function test_component_settings_preload_false_for_listed_options_the_permissions_filter_drops(): void {
+		$this->setExpectedDeprecated( 'woocommerce_rest_api_option_permissions' );
+		update_option( 'woocommerce_admin_install_timestamp', '1700000000' );
+		$preload = function ( $options ) {
+			return array_merge( $options, array( 'woocommerce_admin_install_timestamp' ) );
+		};
+		add_filter( 'woocommerce_admin_preload_options', $preload );
+		add_filter( 'woocommerce_rest_api_option_permissions', '__return_empty_array' );
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		set_current_screen( 'dashboard' );
+
+		$preloaded = $this->sut->add_component_settings( array() )['preloadOptions'];
+
+		$this->assertFalse( $preloaded['woocommerce_admin_install_timestamp'] );
+	}
+
+	/**
 	 * @testdox Saving an order status list that matches the default deletes the option, so the default filter keeps applying.
 	 */
 	public function test_saving_default_order_statuses_keeps_default_filter_applying(): void {
