@@ -51,10 +51,10 @@ export type AddCartItemError = {
 };
 
 /**
- * The per-call outcome `addCartItem` resolves with, captured at the moment
- * its own request settles (accepted or rejected). A later throw in
- * post-success processing (notices) never downgrades an already-captured
- * success into a failure.
+ * The per-call outcome `addCartItem` and `updateCartItem` resolve with,
+ * captured at the moment their own request settles (accepted or rejected). A
+ * later throw in post-success processing (notices) never downgrades an
+ * already-captured success into a failure.
  */
 export type AddCartItemOutcome =
 	{ success: true } | { success: false; error: AddCartItemError };
@@ -81,13 +81,17 @@ export type Store = {
 	actions: {
 		removeCartItem: ( key: string ) => Promise< void >;
 		/**
-		 * Sets the quantity of the cart line with the given key. Rejects when
-		 * `key` is missing.
+		 * Sets the quantity of the cart line with the given key. Resolves the
+		 * outcome and never rejects on a request failure. Rejects when `key`
+		 * is missing.
 		 */
-		updateCartItem: ( args: {
-			key: string;
-			quantity: number;
-		} ) => Promise< void >;
+		updateCartItem: (
+			args: {
+				key: string;
+				quantity: number;
+			},
+			options?: CartUpdateOptions
+		) => Promise< AddCartItemOutcome >;
 		/**
 		 * Adds `quantity` units (1 when omitted) of a product to the cart.
 		 * Resolves the outcome and never rejects on a request failure.

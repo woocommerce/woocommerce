@@ -73,6 +73,28 @@ function generateError( error: ApiErrorResponse ): Error {
 }
 
 /**
+ * Builds the failure outcome of a rejected cart request.
+ *
+ * @param error The rejection of the request.
+ * @return `{ success: false, error }`, with the rejection's `code` when it has
+ *         one and a non-empty `message`.
+ */
+function getFailureOutcome( error: unknown ): AddCartItemOutcome {
+	return {
+		success: false,
+		error: {
+			...( ( error as ApiErrorResponse )?.code && {
+				code: ( error as ApiErrorResponse ).code,
+			} ),
+			message:
+				( error instanceof Error && error.message ) ||
+				String( error ) ||
+				'Request failed',
+		},
+	};
+}
+
+/**
  * Computes the canonical product token for accumulating per-product totals
  * across a batch.
  *
@@ -404,21 +426,29 @@ const { actions } = store< Store >(
 			 * quantity, or `{ key, quantity }` when no rendered line has that
 			 * key. The rendered quantity changes at once unless the line is sold
 			 * individually. A successful cycle fires the added-to-cart event and
-			 * announces `addedToCartText`. A rejected request shows an error
-			 * notice and the call still resolves.
+			 * announces `addedToCartText`. Never rejects on a request failure:
+			 * an error notice shows and the outcome carries it.
 			 *
-			 * @param  args          The update.
-			 * @param  args.key      The key of the line to update. Required.
-			 * @param  args.quantity The new absolute quantity of the line.
+			 * @param  args                           The update.
+			 * @param  args.key                       The key of the line to update. Required.
+			 * @param  args.quantity                  The new absolute quantity of the line.
+			 * @param  options                        The call options.
+			 * @param  options.showCartUpdatesNotices Whether to show the notices for
+			 *                                        the cart update. Defaults to true.
+			 * @return `{ success: true }` once the update is accepted, or
+			 *         `{ success: false, error }` when it is rejected.
 			 * @throws {Error} When `key` is missing, before any request or change.
 			 */
-			*updateCartItem( {
-				key,
-				quantity,
-			}: {
-				key: string;
-				quantity: number;
-			} ): AsyncAction< void > {
+			*updateCartItem(
+				{
+					key,
+					quantity,
+				}: {
+					key: string;
+					quantity: number;
+				},
+				{ showCartUpdatesNotices = true }: CartUpdateOptions = {}
+			): AsyncAction< AddCartItemOutcome > {
 				if ( ! key ) {
 					throw new Error( 'updateCartItem: a key is required.' );
 				}
@@ -439,6 +469,10 @@ const { actions } = store< Store >(
 
 				// Capture cart state after optimistic updates for notice comparison.
 				let cartAfterOptimistic: typeof state.cart | null = null;
+
+				// As in `addCartItem`, captured as soon as the request settles,
+				// so a later throw while showing notices cannot downgrade it.
+				let outcome: AddCartItemOutcome | undefined;
 
 				try {
 					const result = ( yield sendCartRequest( state, {
@@ -465,8 +499,14 @@ const { actions } = store< Store >(
 						},
 					} ) ) as TypeYield< typeof sendCartRequest >;
 
+					outcome = { success: true };
+
 					const cart = result.data as Cart;
-					if ( cart && cartAfterOptimistic ) {
+					if (
+						showCartUpdatesNotices &&
+						cart &&
+						cartAfterOptimistic
+					) {
 						const infoNotices = getInfoNoticesFromCartUpdates(
 							cartAfterOptimistic,
 							cart
@@ -480,7 +520,10 @@ const { actions } = store< Store >(
 					}
 				} catch ( error ) {
 					void actions.showNoticeError( error as Error );
+					outcome ??= getFailureOutcome( error );
 				}
+
+				return outcome as AddCartItemOutcome;
 			},
 
 			/**
@@ -643,18 +686,7 @@ const { actions } = store< Store >(
 					// Only record a failure outcome if the request-settlement
 					// boundary above did not already capture a success — a throw
 					// after a successful request must not overwrite it.
-					outcome ??= {
-						success: false,
-						error: {
-							...( ( error as ApiErrorResponse )?.code && {
-								code: ( error as ApiErrorResponse ).code,
-							} ),
-							message:
-								( error instanceof Error && error.message ) ||
-								String( error ) ||
-								'Request failed',
-						},
-					};
+					outcome ??= getFailureOutcome( error );
 				}
 
 				return outcome as AddCartItemOutcome;

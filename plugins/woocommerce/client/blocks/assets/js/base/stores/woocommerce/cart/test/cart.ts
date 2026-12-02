@@ -934,22 +934,70 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 			expect( captured[ 0 ].body ).toEqual( { ...line, quantity: 3 } );
 		} );
 
-		it( 'shows an error notice, restores the line and resolves when the request is rejected', async () => {
+		it( 'resolves { success: true } and keeps the server quantity when the Store API accepts the update', async () => {
+			mockBatchFetchReturning(
+				makeServerCart( [
+					makeKeyedLine( { key: 'K', id: 42, quantity: 3 } ),
+				] )
+			);
+			const actions = await loadCartStore();
+			seedCart( [ makeKeyedLine( { key: 'K', id: 42, quantity: 2 } ) ] );
+
+			const outcome = await runAction(
+				actions.updateCartItem( { key: 'K', quantity: 3 } )
+			);
+
+			expect( outcome ).toEqual( { success: true } );
+			expect( mockState.cart.items[ 0 ].quantity ).toBe( 3 );
+		} );
+
+		it( 'resolves { success: false, error } with the server code and message, shows an error notice and restores the line when the Store API rejects the update', async () => {
 			mockBatchFetchFailing( {
 				failForPath: '/wc/store/v1/cart/update-item',
-				status: 400,
+				status: 409,
+				code: 'woocommerce_rest_cart_invalid_key',
+				message: 'Cart item no longer exists or is invalid.',
 			} );
 			const actions = await loadCartStore();
 			seedCart( [ makeKeyedLine( { key: 'K', id: 42, quantity: 2 } ) ] );
 			const errors = spyOnShowNoticeError();
 
-			await expect(
-				runAction( actions.updateCartItem( { key: 'K', quantity: 3 } ) )
-			).resolves.toBeUndefined();
+			const outcome = await runAction(
+				actions.updateCartItem( { key: 'K', quantity: 3 } )
+			);
 
+			expect( outcome ).toEqual( {
+				success: false,
+				error: {
+					code: 'woocommerce_rest_cart_invalid_key',
+					message: 'Cart item no longer exists or is invalid.',
+				},
+			} );
 			expect( errors ).toHaveLength( 1 );
+			expect( errors[ 0 ].message ).toBe(
+				'Cart item no longer exists or is invalid.'
+			);
 			expect( mockState.cart.items[ 0 ].quantity ).toBe( 2 );
 			expect( triggerAddedToCartEvent ).not.toHaveBeenCalled();
+		} );
+
+		it( 'resolves { success: false, error } with a message and no code, shows an error notice and restores the line when the whole request fails', async () => {
+			mockBatchFetchWholeBatchFailure();
+			const actions = await loadCartStore();
+			seedCart( [ makeKeyedLine( { key: 'K', id: 42, quantity: 2 } ) ] );
+			const errors = spyOnShowNoticeError();
+
+			const outcome = await runAction(
+				actions.updateCartItem( { key: 'K', quantity: 3 } )
+			);
+
+			// `toEqual` fails on any defined `code`, so this also proves it is absent.
+			expect( outcome ).toEqual( {
+				success: false,
+				error: { message: expect.stringMatching( /\S/ ) },
+			} );
+			expect( errors ).toHaveLength( 1 );
+			expect( mockState.cart.items[ 0 ].quantity ).toBe( 2 );
 		} );
 
 		it( 'rejects without a request or a change to state.cart when no key is given', async () => {
@@ -977,6 +1025,126 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 				fetchCallsBefore
 			);
 			expect( mockState.cart ).toEqual( cartBefore );
+		} );
+	} );
+
+	describe( 'updateCartItem showCartUpdatesNotices', () => {
+		/**
+		 * Installs a batch response that sets the line to 3 instead of the 5
+		 * requested and reports one `cart.errors` entry, and returns the
+		 * seeded store's actions.
+		 *
+		 * @return The cart store actions.
+		 */
+		async function loadWithCappedUpdate(): Promise< Store[ 'actions' ] > {
+			mockBatchFetchReturning( {
+				items: [ makeKeyedLine( { key: 'K', id: 42, quantity: 3 } ) ],
+				totals: {},
+				errors: [
+					{
+						code: 'woocommerce_rest_cart_coupon_error',
+						message: 'The coupon has expired.',
+					},
+				],
+			} as unknown as Cart );
+			const actions = await loadCartStore();
+			seedCart( [ makeKeyedLine( { key: 'K', id: 42, quantity: 2 } ) ] );
+			return actions;
+		}
+
+		it( 'shows no info or cart.errors notice and leaves the shown notices in place when off', async () => {
+			const actions = await loadWithCappedUpdate();
+			const notices = spyOnUpdateNotices();
+
+			const outcome = await runAction(
+				actions.updateCartItem(
+					{ key: 'K', quantity: 5 },
+					{ showCartUpdatesNotices: false }
+				)
+			);
+
+			expect( outcome ).toEqual( { success: true } );
+			expect( actions.updateNotices ).not.toHaveBeenCalled();
+			expect( notices ).toHaveLength( 0 );
+		} );
+
+		it( 'replaces the shown notices with the quantity-changed and cart.errors notices by default', async () => {
+			const actions = await loadWithCappedUpdate();
+			const notices = spyOnUpdateNotices();
+
+			await runAction(
+				actions.updateCartItem( { key: 'K', quantity: 5 } )
+			);
+
+			expect( actions.updateNotices ).toHaveBeenCalledTimes( 1 );
+			expect( actions.updateNotices ).toHaveBeenCalledWith(
+				expect.any( Array ),
+				true
+			);
+			expect( notices ).toEqual( [
+				expect.objectContaining( {
+					notice: 'The quantity of "Test Product" was changed to 3.',
+					type: 'notice',
+				} ),
+				expect.objectContaining( {
+					notice: 'The coupon has expired.',
+					type: 'error',
+				} ),
+			] );
+		} );
+
+		it( 'still shows the rejection error notice when off', async () => {
+			mockBatchFetchFailing( {
+				failForPath: '/wc/store/v1/cart/update-item',
+				status: 400,
+				message: 'You cannot add that amount to the cart.',
+			} );
+			const actions = await loadCartStore();
+			seedCart( [ makeKeyedLine( { key: 'K', id: 42, quantity: 2 } ) ] );
+			const errors = spyOnShowNoticeError();
+
+			await runAction(
+				actions.updateCartItem(
+					{ key: 'K', quantity: 3 },
+					{ showCartUpdatesNotices: false }
+				)
+			);
+
+			expect( errors ).toHaveLength( 1 );
+			expect( errors[ 0 ].message ).toBe(
+				'You cannot add that amount to the cart.'
+			);
+		} );
+
+		it( 'still fires the added-to-cart event, the sync event and the announcement when off', async () => {
+			( getConfig as jest.Mock ).mockReturnValue( {
+				messages: { addedToCartText: 'Added to your cart.' },
+			} );
+			mockBatchFetch();
+			const actions = await loadCartStore();
+			seedCart( [ makeKeyedLine( { key: 'K', id: 42, quantity: 2 } ) ] );
+			spyOnUpdateNotices();
+			const { events, cleanup } = captureSyncEvents();
+
+			await runAction(
+				actions.updateCartItem(
+					{ key: 'K', quantity: 3 },
+					{ showCartUpdatesNotices: false }
+				)
+			);
+			await flushMicrotasks();
+
+			expect( triggerAddedToCartEvent ).toHaveBeenCalledTimes( 1 );
+			expect( events ).toHaveLength( 1 );
+			expect( events[ 0 ].quantityChanges ).toEqual( {
+				cartItemsPendingQuantity: [ 'K' ],
+			} );
+			expect( speak ).toHaveBeenCalledWith(
+				'Added to your cart.',
+				'polite'
+			);
+
+			cleanup();
 		} );
 	} );
 
