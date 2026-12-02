@@ -58,6 +58,95 @@ class WC_Admin_Marketplace_Promotions_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox The scheduled promotions update only calls WooCommerce.com when marketplace suggestions are on.
+	 * @testWith ["yes", 1]
+	 *           ["no", 0]
+	 *           [null, 1]
+	 *
+	 * @param string|null $setting           Marketplace suggestions setting, or null to leave it unset.
+	 * @param int         $expected_requests Expected number of requests to the promotions API.
+	 */
+	public function test_update_promotions_respects_marketplace_suggestions_setting( ?string $setting, int $expected_requests ): void {
+		delete_option( 'woocommerce_show_marketplace_suggestions' );
+		if ( null !== $setting ) {
+			update_option( 'woocommerce_show_marketplace_suggestions', $setting );
+		}
+		set_transient( WC_Admin_Marketplace_Promotions::TRANSIENT_NAME, array( array( 'id' => 'stale' ) ) );
+
+		$requests = 0;
+		add_filter(
+			'pre_http_request',
+			static function ( $response, $args, $url ) use ( &$requests ) {
+				unset( $response, $args ); // Avoid parameter not used PHPCS errors.
+				if ( 0 === strpos( $url, WC_Admin_Marketplace_Promotions::PROMOTIONS_API_URL ) ) {
+					++$requests;
+				}
+
+				return array(
+					'response' => array( 'code' => 200 ),
+					'body'     => '[]',
+				);
+			},
+			10,
+			3
+		);
+
+		$suppress_filter_runs = did_filter( 'woocommerce_marketplace_suppress_promotions' );
+
+		WC_Admin_Marketplace_Promotions::update_promotions();
+
+		$this->assertSame( $suppress_filter_runs + 1, did_filter( 'woocommerce_marketplace_suppress_promotions' ), 'The suppression filter should still run, whatever the setting.' );
+		$this->assertSame( $expected_requests, $requests, 'Promotions should be requested only when marketplace suggestions are on.' );
+		$this->assertSame( array(), get_transient( WC_Admin_Marketplace_Promotions::TRANSIENT_NAME ), 'Cached promotions should be replaced with an empty list.' );
+	}
+
+	/**
+	 * @testdox Cached promotions and the Extensions menu badge are hidden as soon as marketplace suggestions are turned off.
+	 * @testWith ["yes", true]
+	 *           ["no", false]
+	 *
+	 * @param string $setting        Marketplace suggestions setting.
+	 * @param bool   $expect_visible Whether the cached promotions should be shown.
+	 */
+	public function test_cached_promotions_respect_marketplace_suggestions_setting( string $setting, bool $expect_visible ): void {
+		update_option( 'woocommerce_show_marketplace_suggestions', $setting );
+		set_transient(
+			WC_Admin_Marketplace_Promotions::TRANSIENT_NAME,
+			array(
+				array(
+					'id'            => 'extensions-sale',
+					'date_from_gmt' => '2025-01-01 00:00:00',
+					'date_to_gmt'   => '2099-01-01 00:00:00',
+					'format'        => 'menu_bubble',
+					'menu_item_id'  => 'woocommerce-marketplace',
+					'content'       => array( 'en_US' => 'Sale' ),
+				),
+			)
+		);
+
+		// init() sets the locale on admin requests; tests never run it.
+		$locale = new ReflectionProperty( WC_Admin_Marketplace_Promotions::class, 'locale' );
+		$locale->setAccessible( true );
+		$locale->setValue( null, 'en_US' );
+		$show_bubble = new ReflectionMethod( WC_Admin_Marketplace_Promotions::class, 'maybe_show_bubble_promotions' );
+		$show_bubble->setAccessible( true );
+		$show_bubble->invoke( null );
+		$menu_items = apply_filters(
+			'woocommerce_marketplace_menu_items',
+			array(
+				array(
+					'id'     => 'woocommerce-marketplace',
+					'parent' => 'woocommerce',
+					'title'  => 'Extensions',
+				),
+			)
+		);
+
+		$this->assertCount( $expect_visible ? 1 : 0, WC_Admin_Marketplace_Promotions::get_active_promotions(), 'Active promotions should follow the marketplace suggestions setting.' );
+		$this->assertSame( $expect_visible, str_contains( $menu_items[0]['title'], 'Sale' ), 'The Extensions menu badge should follow the marketplace suggestions setting.' );
+	}
+
+	/**
 	 * Build the "none of these add-on plugins active" exclusion rule.
 	 *
 	 * @param string[] $extra_slugs Extra directory slugs to add to the exclusion list.
