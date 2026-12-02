@@ -9,7 +9,7 @@ import {
 	createRef,
 	Fragment,
 } from '@wordpress/element';
-import { formatDefaultLocale as d3FormatDefaultLocale } from 'd3-format';
+import { formatLocale as d3FormatLocale } from 'd3-format';
 import { isEqual, partial, without } from 'lodash';
 import LineGraphIcon from 'gridicons/dist/line-graph';
 import StatsAltIcon from 'gridicons/dist/stats-alt';
@@ -64,7 +64,7 @@ class Chart extends Component {
 		this.updateDimensions = this.updateDimensions.bind( this );
 		this.getVisibleData = memoize( this.getVisibleData );
 		this.getOrderedKeys = memoize( this.getOrderedKeys );
-		this.setD3DefaultFormat = memoize( this.setD3DefaultFormat, isEqual );
+		this.getNumberFormat = memoize( this.getNumberFormat, isEqual );
 		this.setInterval = this.setInterval.bind( this );
 	}
 
@@ -107,19 +107,19 @@ class Chart extends Component {
 		window.removeEventListener( 'resize', this.updateDimensions );
 	}
 
-	setD3DefaultFormat( currency ) {
+	getNumberFormat( currency ) {
 		const {
 			symbol: currencySymbol,
 			symbolPosition,
 			decimalSeparator: decimal,
 			thousandSeparator: thousands,
 		} = currency;
-		d3FormatDefaultLocale( {
+		return d3FormatLocale( {
 			decimal,
 			thousands,
 			grouping: [ 3 ],
 			currency: getD3CurrencyFormat( currencySymbol, symbolPosition ),
-		} );
+		} ).format;
 	}
 
 	getOrderedKeys( focusedKeys, visibleKeys, selectedIds = [] ) {
@@ -318,7 +318,7 @@ class Chart extends Component {
 			yBelow1Format,
 			yFormat,
 		} = this.props;
-		this.setD3DefaultFormat( currency );
+		const numberFormat = this.getNumberFormat( currency );
 		const selectedIds = filterParam
 			? getIdsFromQuery( query[ filterParam ] )
 			: [];
@@ -352,6 +352,7 @@ class Chart extends Component {
 					interactive={ interactiveLegend }
 					legendDirection={ legendDirection }
 					legendValueFormat={ tooltipValueFormat }
+					numberFormat={ numberFormat }
 					totalLabel={ totalLabel }
 				/>
 			);
@@ -464,6 +465,7 @@ class Chart extends Component {
 								interval={ interval }
 								margin={ margin }
 								mode={ mode }
+								numberFormat={ numberFormat }
 								orderedKeys={ orderedKeys }
 								screenReaderFormat={ screenReaderFormat }
 								tooltipLabelFormat={ tooltipLabelFormat }

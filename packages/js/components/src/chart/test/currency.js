@@ -5,7 +5,7 @@
  * External dependencies
  */
 import { render } from '@testing-library/react';
-import { createElement } from '@wordpress/element';
+import { createElement, Fragment } from '@wordpress/element';
 
 /**
  * Internal dependencies
@@ -69,5 +69,22 @@ describe( 'Chart currency', () => {
 		const labels = getYAxisLabels( container ).join( ' ' );
 		expect( labels ).toContain( '€' );
 		expect( labels ).not.toContain( '$' );
+	} );
+
+	test( 'should keep the currency of each chart separate', () => {
+		const { container } = render(
+			<Fragment>
+				<Chart data={ data } currency={ usd } valueType="currency" />
+				<Chart data={ data } currency={ eur } valueType="currency" />
+			</Fragment>
+		);
+		const [ usdChart, eurChart ] =
+			container.querySelectorAll( '.woocommerce-chart' );
+		const usdLabels = getYAxisLabels( usdChart ).join( ' ' );
+		const eurLabels = getYAxisLabels( eurChart ).join( ' ' );
+		expect( usdLabels ).toContain( '$' );
+		expect( usdLabels ).not.toContain( '€' );
+		expect( eurLabels ).toContain( '€' );
+		expect( eurLabels ).not.toContain( '$' );
 	} );
 } );
