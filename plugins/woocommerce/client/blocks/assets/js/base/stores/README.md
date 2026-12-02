@@ -5,7 +5,7 @@ This folder contains the Interactivity API (iAPI) stores that WooCommerce blocks
 Stores in this folder:
 
 -   [`woocommerce/products`](#woocommerceproducts-store) — server-populated cache of product and variation data in Store API format.
--   [`woocommerce`](#woocommerce-store) — loaded from the `@woocommerce/stores/woocommerce` script module; the product and variation data of `woocommerce/products`, read-only, and cart state and actions (with mutation batching for performance). `addCartItem` and `updateCartItem` resolve with a structured per-call outcome (`AddCartItemOutcome`), and the store's cross-cutting side effects (sync event, legacy event, screen-reader announcement) fire exactly once per batch cycle, not once per request — see below.
+-   [`woocommerce`](#woocommerce-store) — loaded from the `@woocommerce/stores/woocommerce` script module; the product and variation data of `woocommerce/products`, read-only, and cart state and actions (with mutation batching for performance). `addCartItem` and `updateCartItem` resolve with a structured per-call outcome (`CartItemOutcome`), and the store's cross-cutting side effects (sync event, legacy event, screen-reader announcement) fire exactly once per batch cycle, not once per request — see below.
 
 ---
 
@@ -279,10 +279,10 @@ For now the `woocommerce` store reads this data from `woocommerce/products` inst
 
 ### The `addCartItem` and `updateCartItem` outcome contract
 
-`addCartItem` and `updateCartItem` return `Promise< AddCartItemOutcome >`, a structured per-call outcome:
+`addCartItem` and `updateCartItem` return `Promise< CartItemOutcome >`, a structured per-call outcome:
 
 ```ts
-export type AddCartItemError = {
+export type CartItemError = {
 	/** Server error code for a per-item rejection (e.g. `woocommerce_rest_product_out_of_stock`),
 	 *  or the batcher's `unknown_error` fallback. Absent on whole-batch/transport failures. */
 	code?: string;
@@ -290,15 +290,15 @@ export type AddCartItemError = {
 	message: string;
 };
 
-export type AddCartItemOutcome =
+export type CartItemOutcome =
 	| { success: true }
-	| { success: false; error: AddCartItemError };
+	| { success: false; error: CartItemError };
 ```
 
 Both types are exported from the `woocommerce` store's module, `@woocommerce/stores/woocommerce`, and reach consumers through a type-only import:
 
 ```ts
-import type { AddCartItemOutcome } from '@woocommerce/stores/woocommerce';
+import type { CartItemOutcome } from '@woocommerce/stores/woocommerce';
 ```
 
 **Both actions are fire-and-forget.** Neither rejects because of a request or server failure — every request path, whether the Store API accepts or rejects it, resolves with an outcome instead of throwing. `updateCartItem` rejects only when called without a `key`, before sending anything.
@@ -309,7 +309,7 @@ Read the outcome from a consuming generator:
 const outcome = ( yield cartActions.addCartItem( {
 	id,
 	quantity,
-} ) ) as AddCartItemOutcome;
+} ) ) as CartItemOutcome;
 
 if ( ! outcome.success ) {
 	// outcome.error.code   — may be absent (e.g. transport/whole-batch failures)

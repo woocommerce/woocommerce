@@ -28,7 +28,7 @@ import {
 import { isCartItem, lineMatchesProduct } from './utils';
 import type { SelectedAttributes, WooCommerceConfig } from '../types';
 import type {
-	AddCartItemOutcome,
+	CartItemOutcome,
 	AddCartItemPayload,
 	CartUpdateOptions,
 	OptimisticCartItem,
@@ -79,7 +79,7 @@ function generateError( error: ApiErrorResponse ): Error {
  * @return `{ success: false, error }`, with the rejection's `code` when it has
  *         one and a non-empty `message`.
  */
-function getFailureOutcome( error: unknown ): AddCartItemOutcome {
+function getFailureOutcome( error: unknown ): CartItemOutcome {
 	return {
 		success: false,
 		error: {
@@ -448,7 +448,7 @@ const { actions } = store< Store >(
 					quantity: number;
 				},
 				{ showCartUpdatesNotices = true }: CartUpdateOptions = {}
-			): AsyncAction< AddCartItemOutcome > {
+			): AsyncAction< CartItemOutcome > {
 				if ( ! key ) {
 					throw new Error( 'updateCartItem: a key is required.' );
 				}
@@ -472,7 +472,7 @@ const { actions } = store< Store >(
 
 				// As in `addCartItem`, captured as soon as the request settles,
 				// so a later throw while showing notices cannot downgrade it.
-				let outcome: AddCartItemOutcome | undefined;
+				let outcome: CartItemOutcome | undefined;
 
 				try {
 					const result = ( yield sendCartRequest( state, {
@@ -523,7 +523,7 @@ const { actions } = store< Store >(
 					outcome ??= getFailureOutcome( error );
 				}
 
-				return outcome as AddCartItemOutcome;
+				return outcome as CartItemOutcome;
 			},
 
 			/**
@@ -549,7 +549,7 @@ const { actions } = store< Store >(
 			*addCartItem(
 				{ id, quantity, variation }: AddCartItemPayload,
 				{ showCartUpdatesNotices = true }: CartUpdateOptions = {}
-			): AsyncAction< AddCartItemOutcome > {
+			): AsyncAction< CartItemOutcome > {
 				preloadA11y();
 
 				// Find existing item
@@ -610,7 +610,7 @@ const { actions } = store< Store >(
 				// overwritten afterwards. A throw from later post-success
 				// processing (notices) must not downgrade an already-captured
 				// success.
-				let outcome: AddCartItemOutcome | undefined;
+				let outcome: CartItemOutcome | undefined;
 
 				try {
 					const result = ( yield sendCartRequest( state, {
@@ -689,7 +689,7 @@ const { actions } = store< Store >(
 					outcome ??= getFailureOutcome( error );
 				}
 
-				return outcome as AddCartItemOutcome;
+				return outcome as CartItemOutcome;
 			},
 
 			/**

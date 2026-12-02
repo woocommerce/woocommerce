@@ -9,7 +9,7 @@ import { speak } from '@wordpress/a11y';
 /**
  * Internal dependencies
  */
-import type { Store, OptimisticCartItem, AddCartItemOutcome } from '../types';
+import type { Store, OptimisticCartItem, CartItemOutcome } from '../types';
 import { triggerAddedToCartEvent } from '../legacy-events';
 
 type MockStore = { state: Store[ 'state' ]; actions: Store[ 'actions' ] };
@@ -1354,7 +1354,7 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 					id: 42,
 					quantity: 1,
 				} )
-			) ) as AddCartItemOutcome;
+			) ) as CartItemOutcome;
 
 			if ( outcome.success ) {
 				throw new Error(
@@ -2378,7 +2378,7 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 				{ success: true },
 				{ success: true },
 			] );
-			expect( ( outcomes[ 2 ] as AddCartItemOutcome ).success ).toBe(
+			expect( ( outcomes[ 2 ] as CartItemOutcome ).success ).toBe(
 				false
 			);
 			expect( events ).toHaveLength( 1 );

@@ -15,7 +15,7 @@ import type {
 	Store as ShopperListsStore,
 } from '@woocommerce/stores/woocommerce/shopper-lists';
 import type {
-	AddCartItemOutcome,
+	CartItemOutcome,
 	Store as WooCommerce,
 } from '@woocommerce/stores/woocommerce';
 /**
@@ -211,7 +211,7 @@ store< BlockStore >(
 				// Wishlist always adds quantity 1 (no quantity column).
 				pendingKeys[ listItem.key ] = true;
 				try {
-					// `addCartItem` resolves an `AddCartItemOutcome` captured
+					// `addCartItem` resolves an `CartItemOutcome` captured
 					// at the moment its own request settles (accepted or
 					// rejected), so `outcome.success` tells us directly
 					// whether to drop the source entry — no need to read or
@@ -220,7 +220,7 @@ store< BlockStore >(
 						id: listItem.id,
 						quantity: 1,
 						...( isVariation && { variation } ),
-					} ) ) as AddCartItemOutcome;
+					} ) ) as CartItemOutcome;
 
 					if ( ! outcome.success ) {
 						return;

@@ -37,9 +37,9 @@ export type AddCartItemPayload = {
 export type CartUpdateOptions = { showCartUpdatesNotices?: boolean };
 
 /**
- * The failure detail carried by a rejected `AddCartItemOutcome`.
+ * The failure detail carried by a rejected `CartItemOutcome`.
  */
-export type AddCartItemError = {
+export type CartItemError = {
 	/**
 	 * Server error code for a per-item rejection (e.g.
 	 * `woocommerce_rest_product_out_of_stock`), or the batcher's
@@ -56,8 +56,8 @@ export type AddCartItemError = {
  * later throw in post-success processing (notices) never downgrades an
  * already-captured success into a failure.
  */
-export type AddCartItemOutcome =
-	{ success: true } | { success: false; error: AddCartItemError };
+export type CartItemOutcome =
+	{ success: true } | { success: false; error: CartItemError };
 
 export type Store = {
 	state: {
@@ -91,7 +91,7 @@ export type Store = {
 				quantity: number;
 			},
 			options?: CartUpdateOptions
-		) => Promise< AddCartItemOutcome >;
+		) => Promise< CartItemOutcome >;
 		/**
 		 * Adds `quantity` units (1 when omitted) of a product to the cart.
 		 * Resolves the outcome and never rejects on a request failure.
@@ -99,7 +99,7 @@ export type Store = {
 		addCartItem: (
 			args: AddCartItemPayload,
 			options?: CartUpdateOptions
-		) => Promise< AddCartItemOutcome >;
+		) => Promise< CartItemOutcome >;
 		/**
 		 * Adds several products to the cart in one cycle, each by its
 		 * `quantity` (1 when omitted).

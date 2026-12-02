@@ -16,7 +16,7 @@ export type { ProductDataState } from './products';
 export type {
 	OptimisticCartItem,
 	AddCartItemPayload,
-	AddCartItemError,
-	AddCartItemOutcome,
+	CartItemError,
+	CartItemOutcome,
 	Store,
 } from './cart/types';

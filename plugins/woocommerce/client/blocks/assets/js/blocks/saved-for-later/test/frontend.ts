@@ -1,7 +1,7 @@
 /**
  * External dependencies
  */
-import type { AddCartItemOutcome } from '@woocommerce/stores/woocommerce';
+import type { CartItemOutcome } from '@woocommerce/stores/woocommerce';
 import type { RawShopperListItem } from '@woocommerce/stores/woocommerce/shopper-lists';
 
 type BlockActions = {
@@ -18,8 +18,8 @@ let mockContext: {
 	pendingKeys: Record< string, true >;
 };
 
-// Captured cart-store action spy; resolves an `AddCartItemOutcome` per test.
-let mockAddCartItem: jest.Mock< Promise< AddCartItemOutcome > >;
+// Captured cart-store action spy; resolves an `CartItemOutcome` per test.
+let mockAddCartItem: jest.Mock< Promise< CartItemOutcome > >;
 
 // Captured shopper-lists `removeItem` spy and the block store's registered
 // actions, populated when `frontend.ts` calls the mocked `store()`.
