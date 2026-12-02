@@ -555,10 +555,84 @@ class WC_Payment_Gateways_Test extends WC_Unit_Test_Case {
 		$this->assertContains( WC_Gateway_BACS::ID, $gateway_ids, 'Direct bank transfer should not be overwritten.' );
 		$this->assertContains( WC_Gateway_Cheque::ID, $gateway_ids, 'Check payments should not be overwritten.' );
 		$this->assertContains( WC_Gateway_COD::ID, $gateway_ids, 'Cash on delivery should not be overwritten.' );
+		$this->assertSame(
+			array( WC_Gateway_BACS::ID, WC_Gateway_Cheque::ID, WC_Gateway_COD::ID ),
+			array_slice( $gateway_ids, 0, 3 ),
+			'Gateways with the same saved position should follow the option key order.'
+		);
 	}
 
 	/**
-	 * @testdox Should keep every gateway and return when several are saved at the maximum integer position.
+	 * @testdox Should sort gateways by saved position, then by option key order for ties.
+	 */
+	public function test_init_sorts_by_saved_position_then_option_key_order(): void {
+		update_option(
+			'woocommerce_gateway_order',
+			array(
+				WC_Gateway_Cheque::ID => 0,
+				WC_Gateway_BACS::ID   => 0,
+				WC_Gateway_COD::ID    => 1,
+			)
+		);
+
+		$sut = new WC_Payment_Gateways();
+		$ids = wp_list_pluck( $sut->payment_gateways, 'id' );
+		$this->assertSame( array( WC_Gateway_Cheque::ID, WC_Gateway_BACS::ID, WC_Gateway_COD::ID ), array_slice( $ids, 0, 3 ), 'Tied gateways follow the option key order.' );
+
+		update_option(
+			'woocommerce_gateway_order',
+			array(
+				WC_Gateway_BACS::ID   => 2,
+				WC_Gateway_Cheque::ID => 0,
+				WC_Gateway_COD::ID    => 1,
+			)
+		);
+
+		$sut = new WC_Payment_Gateways();
+		$ids = wp_list_pluck( $sut->payment_gateways, 'id' );
+		$this->assertSame( array( WC_Gateway_Cheque::ID, WC_Gateway_COD::ID, WC_Gateway_BACS::ID ), array_slice( $ids, 0, 3 ), 'Distinct positions are respected.' );
+
+		update_option( 'woocommerce_gateway_order', array( WC_Gateway_COD::ID => 999 ) );
+
+		$sut = new WC_Payment_Gateways();
+		$ids = wp_list_pluck( $sut->payment_gateways, 'id' );
+		$this->assertSame( array( WC_Gateway_COD::ID, WC_Gateway_BACS::ID, WC_Gateway_Cheque::ID ), array_slice( $ids, 0, 3 ), 'A saved gateway sorts before an unsaved one at the same position.' );
+	}
+
+	/**
+	 * @testdox Should not duplicate gateways when init is called twice.
+	 */
+	public function test_init_called_twice_does_not_duplicate_gateways(): void {
+		update_option(
+			'woocommerce_gateway_order',
+			array(
+				WC_Gateway_BACS::ID   => 0,
+				WC_Gateway_Cheque::ID => 0,
+			)
+		);
+
+		$sut = new WC_Payment_Gateways();
+		$sut->init();
+		$first = wp_list_pluck( $sut->payment_gateways, 'id' );
+
+		update_option(
+			'woocommerce_gateway_order',
+			array(
+				WC_Gateway_Cheque::ID => 0,
+				WC_Gateway_COD::ID    => 1,
+				WC_Gateway_BACS::ID   => 2,
+			)
+		);
+		$sut->init();
+		$second = wp_list_pluck( $sut->payment_gateways, 'id' );
+
+		$this->assertSame( array( WC_Gateway_Cheque::ID, WC_Gateway_COD::ID, WC_Gateway_BACS::ID ), array_slice( $second, 0, 3 ), 'The second init should apply the new order.' );
+		$this->assertEqualsCanonicalizing( $first, $second, 'The second init should list the same gateways.' );
+		$this->assertSame( count( array_unique( $second ) ), count( $second ), 'No gateway should be listed twice.' );
+	}
+
+	/**
+	 * @testdox Should keep every gateway, in option key order, when several are saved at the maximum integer position.
 	 */
 	public function test_init_keeps_all_gateways_when_saved_at_max_int(): void {
 		update_option(
@@ -585,7 +659,7 @@ class WC_Payment_Gateways_Test extends WC_Unit_Test_Case {
 		$this->assertSame(
 			array( WC_Gateway_BACS::ID, WC_Gateway_Cheque::ID, WC_Gateway_COD::ID ),
 			array_values( array_intersect( $gateway_ids, array( WC_Gateway_BACS::ID, WC_Gateway_Cheque::ID, WC_Gateway_COD::ID ) ) ),
-			'Overflow gateways should come after the gateway holding the maximum position, in load order.'
+			'Gateways tied at the maximum position should follow the option key order.'
 		);
 	}
 
@@ -593,7 +667,7 @@ class WC_Payment_Gateways_Test extends WC_Unit_Test_Case {
 	 * @testdox Should keep a gateway without a saved order when an earlier gateway was saved at the end slot.
 	 */
 	public function test_init_keeps_unordered_gateway_when_end_slot_is_taken(): void {
-		// BACS loads first and takes slot 999, so the unordered gateways loaded after it must not overwrite it.
+		// BACS is saved at 999, the position where unordered gateways start, so none of them may overwrite it.
 		update_option(
 			'woocommerce_gateway_order',
 			array(

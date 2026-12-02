@@ -26,6 +26,8 @@ class WC_Payment_Gateways {
 	/**
 	 * Payment gateway classes.
 	 *
+	 * A sorted list: the keys are sequential (0..n-1) and do not reflect saved positions.
+	 *
 	 * @var WC_Payment_Gateway[]
 	 */
 	public $payment_gateways = array();
@@ -104,12 +106,12 @@ class WC_Payment_Gateways {
 		);
 
 		// Get sort order option.
-		$ordering  = (array) get_option( 'woocommerce_gateway_order' );
-		$order_end = 999;
+		$ordering    = (array) get_option( 'woocommerce_gateway_order' );
+		$key_indexes = array_flip( array_keys( $ordering ) );
+		$order_end   = 999;
 
-		// Start from an empty list so a re-init overwrites, rather than appends to, the previous gateways.
-		$this->payment_gateways = array();
-		$overflow               = array();
+		// Collect gateways with their sort keys, so a re-init overwrites, rather than appends to, the previous gateways.
+		$sortable = array();
 
 		// Load gateways in order.
 		foreach ( $load_gateways as $gateway ) {
@@ -129,39 +131,28 @@ class WC_Payment_Gateways {
 				continue;
 			}
 
-			$position = null;
 			if ( isset( $ordering[ $gateway->id ] ) && is_numeric( $ordering[ $gateway->id ] ) ) {
-				// Use the saved position, moving to the next free one if another gateway has the same number.
-				$position = (int) $ordering[ $gateway->id ];
-				while ( isset( $this->payment_gateways[ $position ] ) && $position < PHP_INT_MAX ) {
-					++$position;
-				}
-				// Keep the gateway aside, to append after sorting, if no free integer position is left.
-				if ( isset( $this->payment_gateways[ $position ] ) ) {
-					$overflow[] = $gateway;
-					continue;
-				}
-			}
-
-			if ( null !== $position ) {
-				// Add in position.
-				$this->payment_gateways[ $position ] = $gateway;
+				$position  = $ordering[ $gateway->id ] + 0;
+				$key_index = $key_indexes[ $gateway->id ];
 			} else {
-				// Add to end of the array, skipping any position already taken.
-				while ( isset( $this->payment_gateways[ $order_end ] ) ) {
-					++$order_end;
-				}
-				$this->payment_gateways[ $order_end ] = $gateway;
+				// Gateways without a saved position go to the end, after any saved gateway at the same position.
+				$position  = $order_end;
+				$key_index = PHP_INT_MAX;
 				++$order_end;
 			}
+
+			$sortable[] = array( $position, $key_index, count( $sortable ), $gateway );
 		}
 
-		ksort( $this->payment_gateways );
+		// Break ties by option key order, as the Payments settings page does when it normalizes the option, then by load order.
+		usort(
+			$sortable,
+			static function ( $a, $b ) {
+				return array( $a[0], $a[1], $a[2] ) <=> array( $b[0], $b[1], $b[2] );
+			}
+		);
 
-		// Gateways that found no free position go last.
-		if ( ! empty( $overflow ) ) {
-			$this->payment_gateways = array_merge( $this->payment_gateways, $overflow );
-		}
+		$this->payment_gateways = array_column( $sortable, 3 );
 
 		add_action( 'wc_payment_gateways_initialized', array( $this, 'on_payment_gateways_initialized' ) );
 		/**
