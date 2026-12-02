@@ -1,0 +1,6 @@
+{
+	"route": {
+		"path": "/settings/$section/$page",
+		"page": "wc-settings-screen"
+	}
+}
