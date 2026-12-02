@@ -218,7 +218,7 @@ class ProductReviewsQueryTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should leave out reviews the woocommerce_rest_check_permissions filter denies, and keep legacy reviews it grants.
+	 * @testdox Should leave reviews the woocommerce_rest_check_permissions filter denies out of results and averages, and keep legacy reviews it grants.
 	 */
 	public function test_individual_review_read_denials(): void {
 		$product = \WC_Helper_Product::create_simple_product()->get_id();
@@ -236,6 +236,14 @@ class ProductReviewsQueryTest extends \WC_Unit_Test_Case {
 		$result = $this->sut->execute();
 
 		$this->assertEqualsCanonicalizing( array( $granted, $legacy ), array_column( $result['reviews'], 'id' ) );
+		$this->assertSame( 4.5, $result['summary']['average_rating'] );
+		$this->assertSame( 4.5, $result['by_product'][0]['average_rating'] );
+
+		$result = $this->sut->execute( array( 'per_page' => 1 ) );
+
+		$this->assertSame( 3, $result['total'] );
+		$this->assertSame( 4.5, $result['summary']['average_rating'] );
+		$this->assertSame( 4.5, $result['by_product'][0]['average_rating'] );
 	}
 
 	/**

@@ -369,6 +369,7 @@ class ProductReviewsQuery extends AbstractDomainAbility implements AbilityDefini
 
 	/**
 	 * Aggregate all reviews in the product/status scope, independently of the page filters.
+	 * Averages leave out ratings the caller cannot read; review counts include every review, as REST totals do.
 	 *
 	 * @param array $scope Product and status scope.
 	 * @param int   $matching_reviews Total matching the page filters.
@@ -389,30 +390,56 @@ class ProductReviewsQuery extends AbstractDomainAbility implements AbilityDefini
 			$where .= ' AND c.comment_post_ID IN ( ' . implode( ', ', array_fill( 0, count( $scope['product_ids'] ), '%d' ) ) . ' )';
 			$params = array_merge( $params, $scope['product_ids'] );
 		}
-		$sql = "SELECT c.comment_post_ID, p.post_title, COUNT(*) AS total,
-			SUM( NULLIF( cm.meta_value + 0, 0 ) ) AS rating_sum, COUNT( NULLIF( cm.meta_value + 0, 0 ) ) AS rated
-			FROM {$wpdb->comments} c
+		$from = "FROM {$wpdb->comments} c
 			INNER JOIN {$wpdb->posts} p ON p.ID = c.comment_post_ID
-			LEFT JOIN {$wpdb->commentmeta} cm ON cm.comment_id = c.comment_ID AND cm.meta_key = 'rating'
-			WHERE {$where} GROUP BY c.comment_post_ID, p.post_title";
+			LEFT JOIN {$wpdb->commentmeta} cm ON cm.comment_id = c.comment_ID AND cm.meta_key = 'rating'";
+		$sql  = "SELECT c.comment_post_ID, p.post_title, COUNT(*) AS total,
+			SUM( NULLIF( cm.meta_value + 0, 0 ) ) AS rating_sum, COUNT( NULLIF( cm.meta_value + 0, 0 ) ) AS rated
+			{$from} WHERE {$where} GROUP BY c.comment_post_ID, p.post_title";
 		if ( $params ) {
 			$sql = $wpdb->prepare( $sql, $params ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Only internal clauses and placeholders are combined above.
 		}
 		// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Filter values are prepared above.
-		$grouped       = $wpdb->get_results( $sql );
+		$grouped = $wpdb->get_results( $sql );
+
+		// Leave ratings the caller cannot read out of the averages. Without a permission filter, each review's read check
+		// is the moderate_comments capability the caller already passed, so the per-review pass is skipped.
+		$denied = array();
+		if ( has_filter( 'woocommerce_rest_check_permissions' ) ) {
+			$sql = "SELECT c.comment_ID, c.comment_post_ID, cm.meta_value + 0 AS rating {$from} WHERE {$where} AND cm.meta_value + 0 <> 0";
+			if ( $params ) {
+				$sql = $wpdb->prepare( $sql, $params ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Only internal clauses and placeholders are combined above.
+			}
+			// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Filter values are prepared above.
+			foreach ( $wpdb->get_results( $sql ) as $row ) {
+				if ( ! self::check_review_permission( 'read', (int) $row->comment_ID ) ) {
+					$product_id = (int) $row->comment_post_ID;
+
+					$denied[ $product_id ] = array(
+						( $denied[ $product_id ][0] ?? 0.0 ) + (float) $row->rating,
+						( $denied[ $product_id ][1] ?? 0 ) + 1,
+					);
+				}
+			}
+		}
+
 		$total_reviews = 0;
 		$rating_sum    = 0.0;
 		$rated_reviews = 0;
 		$by_product    = array();
 		foreach ( $grouped as $row ) {
+			list( $denied_sum, $denied_count ) = $denied[ (int) $row->comment_post_ID ] ?? array( 0.0, 0 );
+
+			$product_sum    = (float) $row->rating_sum - $denied_sum;
+			$product_rated  = (int) $row->rated - $denied_count;
 			$total_reviews += (int) $row->total;
-			$rating_sum    += (float) $row->rating_sum;
-			$rated_reviews += (int) $row->rated;
+			$rating_sum    += $product_sum;
+			$rated_reviews += $product_rated;
 			$by_product[]   = array(
 				'product_id'     => (int) $row->comment_post_ID,
 				'product_name'   => (string) $row->post_title,
 				'review_count'   => (int) $row->total,
-				'average_rating' => $row->rated ? round( (float) $row->rating_sum / (int) $row->rated, 2 ) : 0.0,
+				'average_rating' => $product_rated ? round( $product_sum / $product_rated, 2 ) : 0.0,
 			);
 		}
 		return array(
