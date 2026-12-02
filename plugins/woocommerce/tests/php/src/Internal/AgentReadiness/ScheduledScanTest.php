@@ -59,192 +59,35 @@ class ScheduledScanTest extends ScheduledScanTestCase {
 		$this->sut->queue_first();
 		$this->assertSame( array(), $this->pending( ScheduledScan::RUN_NOW_HOOK ), 'A first scan that gave up without a report is not queued again on every page read' );
 
-		wc_get_container()->get( AgentReadiness::class )->refresh_report();
-		$this->sut->queue_first();
-		$this->assertSame( array(), $this->pending( ScheduledScan::RUN_NOW_HOOK ), 'A checked store waits for the daily run or a manual check' );
-	}
-
-	/**
-	 * @testdox The first WooCommerce admin page a store manager opens queues the first scan, once.
-	 */
-	public function test_first_woocommerce_page_queues_the_first_scan_once(): void {
-		delete_option( AgentReadiness::REPORT_OPTION );
+		// Without the once-only flag, as on a store checked before it existed.
 		delete_option( ScheduledScan::FIRST_SCAN_OPTION );
-		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
-		$_GET['page'] = 'wc-admin';
-		try {
-			$this->sut->handle_current_screen();
-			$this->assertCount( 1, $this->pending( ScheduledScan::RUN_NOW_HOOK ) );
-			$this->assertSame( 'auto', get_option( ScheduledScan::FIRST_SCAN_OPTION ) );
-
-			as_unschedule_all_actions( ScheduledScan::RUN_NOW_HOOK );
-			$this->sut->handle_current_screen();
-			$this->assertSame( array(), $this->pending( ScheduledScan::RUN_NOW_HOOK ), 'Later pages leave it to the readiness screens and the daily run' );
-		} finally {
-			unset( $_GET['page'] );
-		}
-	}
-
-	/**
-	 * @testdox A first scan queued by another WooCommerce page doesn't start the daily runs; opening the readiness page does.
-	 */
-	public function test_first_scan_from_another_page_starts_daily_runs_only_once_the_page_is_opened(): void {
-		delete_option( AgentReadiness::REPORT_OPTION );
-		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
-		$_GET['page'] = 'wc-admin';
-		try {
-			$this->sut->handle_current_screen();
-		} finally {
-			unset( $_GET['page'] );
-		}
-		$this->sut->run();
-		$this->assertSame( array(), $this->pending( ScheduledScan::DAILY_HOOK ), 'Nobody has opened AI shopping health yet' );
-
-		$this->sut->queue_first();
-		$this->assertCount( 1, $this->pending( ScheduledScan::DAILY_HOOK ), 'Opening the page starts the daily runs' );
-		$this->assertSame( 'yes', get_option( ScheduledScan::FIRST_SCAN_OPTION ) );
-	}
-
-	/**
-	 * @testdox Opening AI shopping health before any other WooCommerce page queues the first scan, and it starts the daily runs.
-	 */
-	public function test_page_opened_first_starts_daily_runs(): void {
-		delete_option( AgentReadiness::REPORT_OPTION );
-
-		$this->assertTrue( $this->sut->queue_first() );
-		$this->assertSame( 'yes', get_option( ScheduledScan::FIRST_SCAN_OPTION ) );
-		$this->sut->run();
-		$this->assertCount( 1, $this->pending( ScheduledScan::DAILY_HOOK ) );
-	}
-
-	/**
-	 * @testdox The first page open checks the store again when the report from another page's scan is older than this visit, and that check starts the daily runs.
-	 */
-	public function test_page_opened_after_an_old_first_scan_checks_again(): void {
-		wc_get_container()->get( AgentReadiness::class )->refresh_report();
-		$report                 = get_option( AgentReadiness::REPORT_OPTION );
-		$report['generated_at'] = gmdate( 'c', time() - ScheduledScan::RECHECK_AFTER - HOUR_IN_SECONDS );
-		update_option( AgentReadiness::REPORT_OPTION, $report, false );
-		update_option( ScheduledScan::FIRST_SCAN_OPTION, 'auto' );
-
-		$this->assertTrue( $this->sut->queue_first(), 'The report may be from onboarding' );
-		$this->assertFalse( $this->sut->queue_first(), 'Only once' );
-		$this->sut->run();
-		$this->assertCount( 1, $this->pending( ScheduledScan::DAILY_HOOK ) );
-	}
-
-	/**
-	 * @testdox A first scan from another page is marked as such before it is queued, since the queue runner can run it at once.
-	 */
-	public function test_first_scan_is_marked_before_it_is_queued(): void {
-		delete_option( AgentReadiness::REPORT_OPTION );
-		$state_when_queued = null;
-		$record            = static function () use ( &$state_when_queued ) {
-			$state_when_queued = get_option( ScheduledScan::FIRST_SCAN_OPTION );
-		};
-		add_action( 'action_scheduler_stored_action', $record );
-		try {
-			$this->sut->queue_first( false );
-		} finally {
-			remove_action( 'action_scheduler_stored_action', $record );
-		}
-		$this->assertSame( 'auto', $state_when_queued );
-	}
-
-	/**
-	 * @testdox On a first visit, the page load's scan and the page's own read don't check the store twice, and the daily runs start.
-	 */
-	public function test_first_visit_checks_once_and_starts_daily_runs(): void {
-		delete_option( AgentReadiness::REPORT_OPTION );
-		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
-		$_GET['page'] = 'wc-admin';
-		try {
-			$this->sut->handle_current_screen();
-		} finally {
-			unset( $_GET['page'] );
-		}
-		as_unschedule_all_actions( ScheduledScan::RUN_NOW_HOOK );
-		wc_get_container()->get( AgentReadiness::class )->refresh_report();
-
-		$this->assertFalse( $this->sut->queue_first(), 'The report is seconds old' );
-		$this->assertSame( array(), $this->pending( ScheduledScan::RUN_NOW_HOOK ) );
-		$this->assertCount( 1, $this->pending( ScheduledScan::DAILY_HOOK ) );
-	}
-
-	/**
-	 * @testdox Opening the page while the first scan from another page is still waiting starts the daily runs once.
-	 */
-	public function test_page_opened_during_the_first_scan_starts_one_daily_run(): void {
-		delete_option( AgentReadiness::REPORT_OPTION );
-		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
-		$_GET['page'] = 'wc-admin';
-		try {
-			$this->sut->handle_current_screen();
-		} finally {
-			unset( $_GET['page'] );
-		}
-		$this->assertFalse( $this->sut->queue_first(), 'The scan is already waiting' );
-		$this->sut->run();
-		$this->assertCount( 1, $this->pending( ScheduledScan::DAILY_HOOK ) );
-	}
-
-	/**
-	 * @testdox A daily run queues the next one, and a requested scan starts the daily runs, even after another page queued the first scan.
-	 */
-	public function test_daily_and_requested_runs_keep_daily_runs_after_another_page(): void {
-		update_option( ScheduledScan::FIRST_SCAN_OPTION, 'auto' );
-		do_action( ScheduledScan::DAILY_HOOK );
-		$this->assertCount( 1, $this->pending( ScheduledScan::DAILY_HOOK ), 'A daily run queues the next one' );
-
-		as_unschedule_all_actions( ScheduledScan::DAILY_HOOK );
 		$this->sut->queue();
-		$this->sut->run();
-		$this->assertCount( 1, $this->pending( ScheduledScan::DAILY_HOOK ), 'A requested scan starts the daily runs' );
-	}
+		$this->assertFalse( $this->sut->queue_first(), 'A scan already waiting is not queued twice' );
 
-	/**
-	 * @testdox A store checked before this version keeps its daily runs when another WooCommerce page is opened first.
-	 */
-	public function test_checked_store_keeps_daily_runs_after_another_page(): void {
-		wc_get_container()->get( AgentReadiness::class )->refresh_report();
-		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
-		$_GET['page'] = 'wc-admin';
-		try {
-			$this->sut->handle_current_screen();
-		} finally {
-			unset( $_GET['page'] );
-		}
-		$this->assertSame( array(), $this->pending( ScheduledScan::RUN_NOW_HOOK ) );
-		$this->assertSame( 'yes', get_option( ScheduledScan::FIRST_SCAN_OPTION ) );
-
-		$this->sut->run();
-		$this->assertCount( 1, $this->pending( ScheduledScan::DAILY_HOOK ) );
-	}
-
-	/**
-	 * @testdox Pages outside WooCommerce, and users who can't manage WooCommerce, queue nothing.
-	 */
-	public function test_first_scan_waits_for_a_store_manager_on_a_woocommerce_page(): void {
-		delete_option( AgentReadiness::REPORT_OPTION );
+		as_unschedule_all_actions( ScheduledScan::RUN_NOW_HOOK );
 		delete_option( ScheduledScan::FIRST_SCAN_OPTION );
-		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
-		set_current_screen( 'edit-post' );
-		try {
-			$this->sut->handle_current_screen();
-		} finally {
-			set_current_screen( 'front' );
-		}
-		$this->assertSame( array(), $this->pending( ScheduledScan::RUN_NOW_HOOK ), 'Not a WooCommerce page' );
+		wc_get_container()->get( AgentReadiness::class )->refresh_report();
+		$this->assertFalse( $this->sut->queue_first(), 'A checked store waits for the daily run or a manual check' );
+		$this->assertSame( array(), $this->pending( ScheduledScan::RUN_NOW_HOOK ) );
+	}
 
-		wp_set_current_user( self::factory()->user->create( array( 'role' => 'customer' ) ) );
-		$_GET['page'] = 'wc-admin';
+	/**
+	 * @testdox With a scan running, the first page read doesn't read the report, so the view reads it only after its own pending check.
+	 */
+	public function test_queue_first_checks_pending_before_reading_the_report(): void {
+		$this->sut->queue();
+		$reads = 0;
+		$count = static function ( $pre ) use ( &$reads ) {
+			++$reads;
+			return $pre;
+		};
+		add_filter( 'pre_option_' . AgentReadiness::REPORT_OPTION, $count );
 		try {
-			$this->sut->handle_current_screen();
+			$this->assertFalse( $this->sut->queue_first() );
 		} finally {
-			unset( $_GET['page'] );
+			remove_filter( 'pre_option_' . AgentReadiness::REPORT_OPTION, $count );
 		}
-		$this->assertSame( array(), $this->pending( ScheduledScan::RUN_NOW_HOOK ), 'Not a store manager' );
-		$this->assertFalse( get_option( ScheduledScan::FIRST_SCAN_OPTION ), 'and a store manager still gets it later' );
+		$this->assertSame( 0, $reads );
 	}
 
 	/**

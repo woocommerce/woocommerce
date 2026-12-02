@@ -2224,6 +2224,7 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 	 */
 	public function test_output_run_pending_and_stalled(): void {
 		delete_option( AgentReadiness::REPORT_OPTION );
+		delete_option( ScheduledScan::FIRST_SCAN_OPTION );
 		as_unschedule_all_actions( ScheduledScan::RUN_NOW_HOOK );
 
 		$view = $this->view();
