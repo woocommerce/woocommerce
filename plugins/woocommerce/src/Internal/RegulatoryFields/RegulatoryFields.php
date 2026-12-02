@@ -30,13 +30,6 @@ class RegulatoryFields {
 	public const META_PREFIX = '_wc_regulatory_';
 
 	/**
-	 * Field definitions keyed by country code, then by field ID.
-	 *
-	 * @var array<string, array<string, RegulatoryField>>|null
-	 */
-	private ?array $definitions = null;
-
-	/**
 	 * Get the fields to collect for an order delivered to a country.
 	 *
 	 * @param string $country Country code.
@@ -248,17 +241,16 @@ class RegulatoryFields {
 	}
 
 	/**
-	 * Load the field definitions.
+	 * Load the field definitions, keyed by country code and then by field ID.
+	 *
+	 * The list is read on every call, so its labels are in the locale in use at that moment.
 	 *
 	 * @return array<string, array<string, RegulatoryField>>
 	 */
 	private function get_definitions(): array {
-		if ( null === $this->definitions ) {
-			$definitions       = include WC()->plugin_path() . '/i18n/regulatory-fields.php';
-			$this->definitions = is_array( $definitions ) ? $definitions : array();
-		}
+		$definitions = include WC()->plugin_path() . '/i18n/regulatory-fields.php';
 
-		return $this->definitions;
+		return is_array( $definitions ) ? $definitions : array();
 	}
 
 	/**

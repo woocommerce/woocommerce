@@ -65,6 +65,24 @@ class RegulatoryFieldsTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should return a field's label in the locale in use at that moment, as when an email is sent in another language.
+	 */
+	public function test_label_follows_the_locale_in_use(): void {
+		$label_before_switch = $this->sut->get_all_fields()['br_tax_id']['label'];
+
+		add_filter(
+			'gettext',
+			static fn( $translation, $text ) => 'CPF/CNPJ' === $text ? 'CPF/CNPJ (pt_BR)' : $translation,
+			10,
+			2
+		);
+
+		$this->assertSame( 'CPF/CNPJ', $label_before_switch );
+		$this->assertSame( 'CPF/CNPJ (pt_BR)', $this->sut->get_all_fields()['br_tax_id']['label'] );
+		$this->assertSame( 'CPF/CNPJ (pt_BR)', $this->sut->get_fields_for_country( 'BR' )['br_tax_id']['label'] );
+	}
+
+	/**
 	 * @testdox Should use the shipping country for a cart that ships, whatever the billing country.
 	 *
 	 * @testWith ["BR", "US", "BR"]
