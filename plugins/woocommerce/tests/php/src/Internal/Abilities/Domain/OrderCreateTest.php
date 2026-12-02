@@ -365,6 +365,39 @@ class OrderCreateTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should not keep the reduced stock of a product in the cache when a lock wait timeout rolls back a processing order.
+	 */
+	public function test_rollback_drops_the_cached_stock_of_the_ordered_product(): void {
+		$this->set_feature( false );
+		$product = WC_Helper_Product::create_simple_product(
+			true,
+			array(
+				'manage_stock'   => true,
+				'stock_quantity' => 10,
+			)
+		);
+		add_action(
+			'woocommerce_reduce_order_stock',
+			static function () use ( $product ): void {
+				global $wpdb;
+				// Read the product, as an email would, so the cache holds the reduced stock.
+				wc_get_product( $product->get_id() )->get_stock_quantity();
+				$wpdb->last_error = 'Lock wait timeout exceeded; try restarting transaction';
+			}
+		);
+
+		$error = $this->execute_error(
+			array(
+				'status'     => OrderStatus::PROCESSING,
+				'line_items' => array( array( 'product_id' => $product->get_id() ) ),
+			)
+		);
+
+		$this->assertSame( 'woocommerce_transaction_rolled_back', $error->get_error_code() );
+		$this->assertSame( 10, wc_get_product( $product->get_id() )->get_stock_quantity() );
+	}
+
+	/**
 	 * @testdox Should accept a customer from another site of a multisite network only for a user who can manage network users.
 	 *
 	 * @testWith [false]

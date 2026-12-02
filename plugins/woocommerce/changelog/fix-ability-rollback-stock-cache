@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Show the right stock after an order ability fails and rolls back, instead of the stock the failed change left in the cache.
