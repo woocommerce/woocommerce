@@ -12,6 +12,8 @@ use WC_Order;
 use WC_Product;
 use WC_Unit_Test_Case;
 
+require_once WC_ABSPATH . 'includes/admin/list-tables/class-wc-admin-list-table-orders.php';
+
 /**
  * Tests for stock checks before admin order status changes.
  */
