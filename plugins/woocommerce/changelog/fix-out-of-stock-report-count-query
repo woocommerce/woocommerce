@@ -1,0 +1,3 @@
+Significance: patch
+Type: tweak
+Message: Avoid deprecated SQL_CALC_FOUND_ROWS usage in the Out of stock report.
