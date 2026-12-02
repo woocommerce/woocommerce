@@ -318,7 +318,7 @@ export async function parseTestEnvConfig(
 				)
 			) {
 				throw new Error(
-					`Failed to parse WP version: ${ error.message }.`
+					`Failed to parse WP version: ${ error.message }`
 				);
 			}
 			Logger.warn(
