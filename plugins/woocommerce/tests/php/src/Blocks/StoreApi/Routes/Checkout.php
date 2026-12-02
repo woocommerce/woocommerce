@@ -4914,7 +4914,7 @@ class Checkout extends \WP_Test_REST_TestCase {
 		SessionConcurrencyGuard::capture( WC()->session, array( 'simulated' => 'stale' ) );
 
 		$response = $this->dispatch_store_api_request( 'GET', '/wc/store/v1/checkout' );
-		$this->assertSame( 200, $response->get_status(), print_r( $response->get_data(), true ) ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_print_r
+		$this->assertSame( 200, $response->get_status(), print_r( $response->get_data(), true ) );
 		$this->assertSame( 0, $response->get_data()['order_id'] );
 
 		$response = $this->dispatch_store_api_request(
@@ -4954,7 +4954,7 @@ class Checkout extends \WP_Test_REST_TestCase {
 
 		try {
 			$response = $this->dispatch_store_api_request( 'GET', '/wc/store/v1/checkout' );
-			$this->assertSame( 200, $response->get_status(), print_r( $response->get_data(), true ) ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_print_r
+			$this->assertSame( 200, $response->get_status(), print_r( $response->get_data(), true ) );
 			$this->assertSame( $order->get_id(), $response->get_data()['order_id'], 'Setup: GET should reuse the pending order.' );
 			$this->assertGreaterThan( 0, $saves, 'Setup: GET should update the order when the session is unchanged.' );
 
@@ -4962,7 +4962,7 @@ class Checkout extends \WP_Test_REST_TestCase {
 			SessionConcurrencyGuard::capture( WC()->session, array( 'simulated' => 'stale' ) );
 
 			$response = $this->dispatch_store_api_request( 'GET', '/wc/store/v1/checkout' );
-			$this->assertSame( 200, $response->get_status(), print_r( $response->get_data(), true ) ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_print_r
+			$this->assertSame( 200, $response->get_status(), print_r( $response->get_data(), true ) );
 			$this->assertSame( $order->get_id(), $response->get_data()['order_id'] );
 			$this->assertSame( 0, $saves, 'GET must not overwrite the order with session data another request replaced.' );
 		} finally {
