@@ -847,7 +847,7 @@ class WC_Form_Handler {
 					return;
 				}
 
-				$order = OrderController::get_uncached_order( $order_id );
+				$order = PaymentRecovery::get_uncached_order( $order_id );
 
 				if ( $order && PaymentRecovery::order_moved_past_payment( $order ) ) {
 					wp_safe_redirect( $order->get_checkout_order_received_url() );

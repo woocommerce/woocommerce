@@ -160,7 +160,7 @@ class CheckoutOrder extends AbstractCartRoute {
 		// Another request may be paying this order: wait for it, then act on what it left.
 		$this->lock_order_or_throw( $order_id );
 
-		$order = OrderController::get_uncached_order( $order_id );
+		$order = PaymentRecovery::get_uncached_order( $order_id );
 
 		if ( $order && PaymentRecovery::order_moved_past_payment( $order ) ) {
 			$payment_result = new PaymentResult( 'success' );

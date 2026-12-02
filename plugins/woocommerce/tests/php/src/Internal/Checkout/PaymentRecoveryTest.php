@@ -6,6 +6,7 @@ namespace Automattic\WooCommerce\Tests\Internal\Checkout;
 use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Internal\Checkout\PaymentRecovery;
 use Automattic\WooCommerce\RestApi\UnitTests\LoggerSpyTrait;
+use WC_Helper_Order;
 use WC_Helper_Product;
 use WC_Order;
 use WC_Unit_Test_Case;
@@ -271,5 +272,18 @@ class PaymentRecoveryTest extends WC_Unit_Test_Case {
 		$order->save();
 
 		return $order;
+	}
+
+	/**
+	 * @testdox get_uncached_order() sees a status another request saved after this one cached the order.
+	 */
+	public function test_get_uncached_order_reads_status_saved_by_another_request(): void {
+		$order_id = WC_Helper_Order::create_order()->get_id();
+		wc_get_order( $order_id );
+
+		WC_Helper_Order::set_status_behind_cache( $order_id, OrderStatus::PROCESSING );
+
+		$this->assertTrue( wc_get_order( $order_id )->has_status( OrderStatus::PENDING ), 'Baseline: wc_get_order() returns the copy this request cached.' );
+		$this->assertTrue( PaymentRecovery::get_uncached_order( $order_id )->has_status( OrderStatus::PROCESSING ), 'The uncached read should see the saved status.' );
 	}
 }
