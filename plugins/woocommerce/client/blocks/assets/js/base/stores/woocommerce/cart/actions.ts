@@ -420,14 +420,10 @@ const { actions } = store< Store >(
 			},
 
 			/**
-			 * Sets the quantity of the cart line with the given key.
-			 *
-			 * Posts `update-item` with the rendered line carrying the new
-			 * quantity, or `{ key, quantity }` when no rendered line has that
-			 * key. The rendered quantity changes at once unless the line is sold
-			 * individually. A successful cycle fires the added-to-cart event and
-			 * announces `addedToCartText`. Never rejects on a request failure:
-			 * an error notice shows and the outcome carries it.
+			 * Sets the quantity of the cart line with the given key by posting
+			 * `update-item`. The line shown changes at once unless it is sold
+			 * individually. Never rejects on a request failure: an error notice
+			 * shows and the outcome carries it.
 			 *
 			 * @param  args                           The update.
 			 * @param  args.key                       The key of the line to update. Required.
@@ -527,13 +523,9 @@ const { actions } = store< Store >(
 			},
 
 			/**
-			 * Adds `quantity` units of a product to the cart.
-			 *
-			 * Always posts `add-item` with `{ id, quantity, variation? }`, where
-			 * `quantity` is the amount to add (1 when omitted) whatever line
-			 * already holds the product. The matching rendered line rises by
-			 * that amount at once, so rapid calls compound. A successful cycle
-			 * fires the added-to-cart event and announces `addedToCartText`.
+			 * Adds `quantity` units of a product to the cart by posting `add-item`
+			 * with that amount, whatever line already holds the product. The
+			 * matching line shown rises by it at once, so rapid calls compound.
 			 * Never rejects on a request failure: the outcome carries it.
 			 *
 			 * @param payload                        The product to add.
@@ -883,12 +875,10 @@ const { actions } = store< Store >(
 			},
 
 			/**
-			 * Replaces `state.cart` with a fresh GET of the Store API cart and
-			 * adopts the response's nonce. Skips the request without `restUrl`,
-			 * while a mutation cycle is running, or while another refresh is
-			 * pending. A failed request is retried after 3 s, doubling each time.
-			 * A retry that comes while a cart change is being sent is dropped,
-			 * since that change brings back the server's cart.
+			 * Replaces `state.cart` with the Store API cart and adopts its nonce.
+			 * Skips the request without `restUrl`, while a cart change is being
+			 * sent, or while another refresh is pending. A failed request is
+			 * retried after 3 s, doubling each time, unless a change is being sent.
 			 */
 			*refreshCart(): AsyncAction< void > {
 				// Skip when the server did not provide the interactivity

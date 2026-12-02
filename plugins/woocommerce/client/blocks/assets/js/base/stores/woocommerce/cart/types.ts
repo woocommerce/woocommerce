@@ -109,12 +109,6 @@ export type Store = {
 			options?: CartUpdateOptions
 		) => Promise< void >;
 		// Todo: Check why if I switch to an async function here the types of the store stop working.
-		/**
-		 * Replaces `state.cart` with a fresh GET of the Store API cart. It
-		 * does nothing while a cart change is being sent or another refresh is
-		 * pending, and retries after a delay when the request fails, unless a
-		 * cart change is being sent by then.
-		 */
 		refreshCart: () => Promise< void >;
 		waitForIdle: () => Promise< void >;
 		showNoticeError: ( error: Error | ApiErrorResponse ) => Promise< void >;
