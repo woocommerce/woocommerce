@@ -4166,6 +4166,36 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should drop the cache of a coupon when a sync refuses the change.
+	 */
+	public function test_a_sync_refusal_drops_the_cache_of_the_coupon(): void {
+		$coupon = new \WC_Coupon();
+		$coupon->set_code( 'rollback-code' );
+		$coupon->set_amount( 5 );
+		$coupon->save();
+		$this->add_test_action( 'woocommerce_extensible_abilities_resources_init', static fn() => ExtensibleAbilities::register_resource( 'coupon' ) );
+		$this->register_sync(
+			'coupon',
+			'test-ext',
+			static function ( array $saved ) {
+				( new \WC_Coupon( $saved[0]->get_id() ) )->get_amount();
+				return new \WP_Error( 'test_refused', 'Refused.' );
+			}
+		);
+
+		$response = $this->run_ability_response(
+			'woocommerce/coupon-update',
+			array(
+				'id'     => $coupon->get_id(),
+				'amount' => '20',
+			)
+		);
+
+		$this->assertSame( 400, $response->get_status() );
+		$this->assertSame( 5.0, (float) ( new \WC_Coupon( $coupon->get_id() ) )->get_amount() );
+	}
+
+	/**
 	 * @testdox Should drop the meta cache of a product when a sync refuses the change.
 	 */
 	public function test_a_sync_refusal_drops_the_meta_cache_of_the_product(): void {

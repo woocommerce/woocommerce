@@ -413,6 +413,8 @@ abstract class ActionableAbility extends Ability {
 				clean_post_cache( $id );
 			} elseif ( $id > 0 && $object instanceof \WC_Customer ) {
 				clean_user_cache( $id );
+			} elseif ( $id > 0 && $object instanceof \WC_Coupon ) {
+				clean_post_cache( $id );
 			}
 		}
 	}
