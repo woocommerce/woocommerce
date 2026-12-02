@@ -1437,8 +1437,8 @@ trait ProductAbilityTrait {
 
 	/**
 	 * Set the main image and the gallery. Without a main image ID, the first image ID is the main image.
-	 * With one, the other image IDs are the gallery. When both match what the product returns, nothing changes, so
-	 * a gallery that also holds the main image keeps it.
+	 * With one, the other image IDs are the gallery. When both match what products-query returns for the product,
+	 * including images it skips for a missing full-size source, nothing changes, so a gallery that also holds the main image keeps it.
 	 *
 	 * @param \WC_Product          $product   Product object.
 	 * @param array<int, int>|null $image_ids Attachment IDs, or null to keep the gallery.
@@ -1451,7 +1451,7 @@ trait ProductAbilityTrait {
 			return;
 		}
 
-		if ( (int) $product->get_image_id() === $main_id && self::get_product_image_ids( $product ) === $image_ids ) {
+		if ( (int) $product->get_image_id() === $main_id && array_column( self::format_product_images_for_response( $product ), 'id' ) === $image_ids ) {
 			return;
 		}
 

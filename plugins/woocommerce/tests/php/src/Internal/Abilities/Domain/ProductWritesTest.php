@@ -296,6 +296,38 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should keep a main image that is also in the gallery when its full-size source is unavailable and the query result is written back.
+	 */
+	public function test_update_round_trips_main_image_from_gallery_without_full_size_source(): void {
+		$first   = $this->create_image( 'first.jpg' );
+		$second  = $this->create_image( 'second.jpg' );
+		$product = WC_Helper_Product::create_simple_product();
+		$product->set_image_id( $first );
+		$product->set_gallery_image_ids( array( $first, $second ) );
+		$product->save();
+
+		$hide_first_source = static fn( $image, $attachment_id ) => $first === (int) $attachment_id ? false : $image;
+		add_filter( 'wp_get_attachment_image_src', $hide_first_source, 10, 2 );
+		$read = $this->execute( 'woocommerce/products-query', array( 'id' => $product->get_id() ) )['products'][0];
+		$this->execute(
+			'woocommerce/product-update',
+			array(
+				'id'       => $product->get_id(),
+				'image_id' => $read['image_id'],
+				'images'   => array_column( $read['images'], 'id' ),
+			)
+		);
+		remove_filter( 'wp_get_attachment_image_src', $hide_first_source, 10 );
+
+		$this->assertSame( $first, $read['image_id'] );
+		$this->assertSame( array( $second ), array_column( $read['images'], 'id' ) );
+
+		$stored = wc_get_product( $product->get_id() );
+		$this->assertSame( $first, (int) $stored->get_image_id() );
+		$this->assertSame( array( $first, $second ), array_map( 'intval', $stored->get_gallery_image_ids() ) );
+	}
+
+	/**
 	 * @testdox Should change only the dimensions sent and remove a shipping class sent as an empty slug.
 	 */
 	public function test_update_changes_only_sent_dimensions(): void {
