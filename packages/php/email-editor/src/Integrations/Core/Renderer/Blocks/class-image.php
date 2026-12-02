@@ -389,9 +389,11 @@ class Image extends Abstract_Block_Renderer {
 	}
 
 	/**
-	 * Scale the size a resized image saves in its style down to the capped width.
+	 * Fit the size a resized image saves in its style to the capped width.
 	 *
-	 * A fixed pixel height is scaled by the same factor, so the image keeps its shape.
+	 * Without a fixed height the image becomes fluid up to its saved width, so it fills a stacked column
+	 * on phones while the capped wrapper and width attribute size it on desktop and in Outlook.
+	 * A fixed pixel height is scaled with the width instead, so the image keeps its shape.
 	 *
 	 * @param string $block_content Image HTML.
 	 * @param float  $saved_width Width in pixels saved on the block, larger than the capped width.
@@ -404,17 +406,22 @@ class Image extends Abstract_Block_Renderer {
 		}
 
 		/** @var string $style */ // phpcs:ignore Generic.Commenting.DocComment.MissingShort -- used for phpstan
-		$style  = $html->get_attribute( 'style' ) ?? '';
-		$styles = Styles_Helper::parse_styles_to_array( $style );
-		$sizes  = array();
-		foreach ( array( 'width', 'height' ) as $property ) {
-			$value = $styles[ $property ] ?? '';
-			if ( is_string( $value ) && str_ends_with( trim( $value ), 'px' ) ) {
-				$sizes[ $property ] = 'width' === $property ? (int) $width : max( 1, (int) round( Styles_Helper::parse_value( $value ) * $width / $saved_width ) );
-			}
+		$style        = $html->get_attribute( 'style' ) ?? '';
+		$styles       = Styles_Helper::parse_styles_to_array( $style );
+		$style_height = $styles['height'] ?? '';
+		if ( ! is_string( $style_height ) || ! str_ends_with( trim( $style_height ), 'px' ) ) {
+			$style = (string) preg_replace( '/(?<![-\w])(?:max-width|width|height)\s*:[^;]*;?/i', '', $style );
+			$style = rtrim( trim( $style ), ';' );
+			$html->set_attribute( 'style', esc_attr( ( '' !== $style ? $style . ';' : '' ) . 'width:100%;max-width:' . $saved_width . 'px;height:auto;' ) );
+			return $html->get_updated_html();
 		}
-		if ( isset( $sizes['height'] ) ) {
-			$html->set_attribute( 'height', (string) $sizes['height'] );
+
+		$height = max( 1, (int) round( Styles_Helper::parse_value( $style_height ) * $width / $saved_width ) );
+		$html->set_attribute( 'height', (string) $height );
+		$sizes       = array( 'height' => $height );
+		$style_width = $styles['width'] ?? '';
+		if ( is_string( $style_width ) && str_ends_with( trim( $style_width ), 'px' ) ) {
+			$sizes['width'] = (int) $width;
 		}
 		foreach ( $sizes as $property => $value ) {
 			$style = (string) preg_replace( '/(^|;)(\s*)' . $property . '\s*:[^;]*/i', '${1}${2}' . $property . ':' . $value . 'px', $style );

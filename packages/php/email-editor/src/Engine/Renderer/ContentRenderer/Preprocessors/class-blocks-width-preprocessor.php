@@ -87,7 +87,8 @@ class Blocks_Width_Preprocessor implements Preprocessor {
 			$width_input = $this->normalize_width_input( $block['email_attrs']['column-width'] ?? $block['attrs']['width'] ?? '100%' );
 			$width       = $this->convert_width_to_pixels( $width_input, $layout_width );
 			// A pixel width wider than the space the block sits in, like a resized image in a narrow column, is capped to fit.
-			if ( strpos( $width_input, 'px' ) !== false && $layout_width > 0 ) {
+			// Columns are skipped: shrink_overflowing_columns() already fits them to their row.
+			if ( 'core/column' !== $block['blockName'] && strpos( $width_input, 'px' ) !== false && $layout_width > 0 ) {
 				$width = min( $width, $layout_width );
 			}
 

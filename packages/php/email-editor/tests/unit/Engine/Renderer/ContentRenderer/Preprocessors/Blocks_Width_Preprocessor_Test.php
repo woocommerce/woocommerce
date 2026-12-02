@@ -783,6 +783,31 @@ class Blocks_Width_Preprocessor_Test extends \Email_Editor_Unit_Test {
 	}
 
 	/**
+	 * Test a column that takes root padding keeps the width its row gives it, so an image in a full-width single column fills the email
+	 */
+	public function testItDoesNotCapAColumnThatTakesRootPadding(): void {
+		$blocks = $this->get_columns_blocks( array( null ) );
+
+		$blocks[0]['attrs']['align']                = 'full';
+		$blocks[0]['innerBlocks'][0]['email_attrs'] = array(
+			'root-padding-left'  => '24px',
+			'root-padding-right' => '24px',
+		);
+		$blocks[0]['innerBlocks'][0]['innerBlocks'] = array(
+			array(
+				'blockName'   => 'core/image',
+				'attrs'       => array(),
+				'innerBlocks' => array(),
+			),
+		);
+
+		$column = $this->preprocessor->preprocess( $blocks, array( 'contentSize' => '600px' ), $this->styles )[0]['innerBlocks'][0];
+
+		$this->assertSame( '600px', $column['email_attrs']['width'] );
+		$this->assertSame( '600px', $column['innerBlocks'][0]['email_attrs']['width'] );
+	}
+
+	/**
 	 * Test a row with no room left (padding wider than the parent) is left alone instead of shrunk to negative widths
 	 */
 	public function testItDoesNotShrinkColumnsInARowWithNoRoom(): void {

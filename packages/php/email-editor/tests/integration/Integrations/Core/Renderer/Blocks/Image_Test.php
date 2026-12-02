@@ -616,16 +616,19 @@ class Image_Test extends \Email_Editor_Integration_Test_Case {
 	 * Test a width the author resized the image to is capped at the width available to it.
 	 *
 	 * Outlook sizes the image from its width attribute and ignores `max-width`, so an image wider
-	 * than its column would squeeze the next column. Widths that fit are kept.
+	 * than its column would squeeze the next column. A capped image is fluid up to its saved width in its
+	 * style, so it fills a stacked column on phones. Widths that fit are kept.
 	 *
 	 * @dataProvider provide_resized_image_widths
-	 * @param string $block_width Width saved on the block.
-	 * @param string $available_width Width available to the image.
-	 * @param string $expected_width Expected width attribute.
-	 * @param string $expected_height Expected height attribute.
-	 * @param string $expected_display_width Expected width of the img style and of the table wrapping the image.
+	 * @param string      $block_width Width saved on the block.
+	 * @param string      $available_width Width available to the image.
+	 * @param string      $expected_width Expected width attribute.
+	 * @param string      $expected_height Expected height attribute.
+	 * @param string      $expected_wrapper_width Expected width of the table wrapping the image.
+	 * @param string      $expected_style_width Expected width in the img style.
+	 * @param string|null $expected_style_max_width Expected max-width in the img style.
 	 */
-	public function testItCapsAResizedImageAtTheAvailableWidth( string $block_width, string $available_width, string $expected_width, string $expected_height, string $expected_display_width ): void {
+	public function testItCapsAResizedImageAtTheAvailableWidth( string $block_width, string $available_width, string $expected_width, string $expected_height, string $expected_wrapper_width, string $expected_style_width, ?string $expected_style_max_width ): void {
 		$image_content                        = sprintf(
 			'<figure class="wp-block-image size-large is-resized"><img src="https://test.com/wp-content/uploads/2023/05/image.jpg" alt="" width="1000" height="500" style="width:%s"/></figure>',
 			$block_width
@@ -639,10 +642,12 @@ class Image_Test extends \Email_Editor_Integration_Test_Case {
 
 		$this->assertSame( $expected_width, $this->get_image_attribute( $rendered, 'width' ) );
 		$this->assertSame( $expected_height, $this->get_image_attribute( $rendered, 'height' ) );
-		$this->assertSame( $expected_display_width, Styles_Helper::parse_styles_to_array( (string) $this->get_image_attribute( $rendered, 'style' ) )['width'] ?? null );
+		$styles = Styles_Helper::parse_styles_to_array( (string) $this->get_image_attribute( $rendered, 'style' ) );
+		$this->assertSame( $expected_style_width, $styles['width'] ?? null );
+		$this->assertSame( $expected_style_max_width, $styles['max-width'] ?? null );
 		$html = new \WP_HTML_Tag_Processor( $rendered );
 		$this->assertTrue( $html->next_tag( array( 'class_name' => 'email-table-with-width' ) ) );
-		$this->assertSame( $expected_display_width, $html->get_attribute( 'width' ) );
+		$this->assertSame( $expected_wrapper_width, $html->get_attribute( 'width' ) );
 	}
 
 	/**
@@ -701,14 +706,14 @@ class Image_Test extends \Email_Editor_Integration_Test_Case {
 	/**
 	 * Widths saved on an image block and the width available to it.
 	 *
-	 * @return array<string, array{0: string, 1: string, 2: string, 3: string, 4: string}>
+	 * @return array<string, array{0: string, 1: string, 2: string, 3: string, 4: string, 5: string, 6: string|null}>
 	 */
 	public function provide_resized_image_widths(): array {
 		return array(
-			'wider than the column'          => array( '500px', '300px', '300', '150', '300px' ),
-			'narrower than the column'       => array( '200px', '300px', '200', '100', '200px' ),
-			'wider than a fractional column' => array( '500px', '206.67px', '206', '103', '206px' ),
-			'as wide as a fractional column' => array( '200.5px', '200.5px', '200.5', '100', '200.5px' ),
+			'wider than the column'          => array( '500px', '300px', '300', '150', '300px', '100%', '500px' ),
+			'narrower than the column'       => array( '200px', '300px', '200', '100', '200px', '200px', null ),
+			'wider than a fractional column' => array( '500px', '206.67px', '206', '103', '206px', '100%', '500px' ),
+			'as wide as a fractional column' => array( '200.5px', '200.5px', '200.5', '100', '200.5px', '200.5px', null ),
 		);
 	}
 
