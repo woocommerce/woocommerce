@@ -31,11 +31,18 @@ export function TransientNotices( props ) {
 	} = useSelect( ( select ) => {
 		// NOTE: This uses core/notices2, if this file is copied back upstream
 		// to Gutenberg this needs to be changed back to just core/notices.
+		const user = select( userStore ).getCurrentUser();
+		// The options endpoint rejects this option without manage_woocommerce.
+		const canReadQueue =
+			user?.is_super_admin || user?.capabilities?.manage_woocommerce;
+
 		return {
-			currentUser: select( userStore ).getCurrentUser(),
+			currentUser: user,
 			notices: select( 'core/notices' ).getNotices(),
 			notices2: select( 'core/notices2' ).getNotices(),
-			noticesQueue: select( optionsStore ).getOption( QUEUE_OPTION ),
+			noticesQueue: canReadQueue
+				? select( optionsStore ).getOption( QUEUE_OPTION )
+				: {},
 		};
 	} );
 

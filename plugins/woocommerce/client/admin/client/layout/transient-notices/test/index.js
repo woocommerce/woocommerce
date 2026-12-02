@@ -3,6 +3,7 @@
  */
 import { render } from '@testing-library/react';
 import { useSelect, useDispatch } from '@wordpress/data';
+import { optionsStore, userStore } from '@woocommerce/data';
 
 /**
  * Internal dependencies
@@ -123,4 +124,35 @@ describe( 'TransientNotices', () => {
 			expect.anything()
 		);
 	} );
+
+	it.each( [
+		[ 'without manage_woocommerce', { read: true }, false ],
+		[ 'with manage_woocommerce', { manage_woocommerce: true }, true ],
+	] )(
+		'only reads the queued notices option for users %s',
+		( _, capabilities, shouldRead ) => {
+			const getOption = jest.fn().mockReturnValue( {} );
+			useSelect.mockImplementation( ( mapSelect ) =>
+				mapSelect( ( store ) => {
+					if ( store === userStore ) {
+						return {
+							getCurrentUser: () => ( { id: 1, capabilities } ),
+						};
+					}
+					if ( store === optionsStore ) {
+						return { getOption };
+					}
+					return { getNotices: () => [] };
+				} )
+			);
+
+			render( <TransientNotices /> );
+
+			const readQueue = getOption.mock.calls.some(
+				( [ name ] ) =>
+					name === 'woocommerce_admin_transient_notices_queue'
+			);
+			expect( readQueue ).toBe( shouldRead );
+		}
+	);
 } );
