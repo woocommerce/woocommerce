@@ -48,7 +48,6 @@
 		"env:test:restart": "pnpm wp-env:test destroy --force && pnpm wp-env:test start --update",
 		"env:test:start": "pnpm wp-env:test start --update",
 		"env:test:stop": "pnpm wp-env:test stop",
-		"preinstall": "npx only-allow pnpm",
 		"postinstall": "rimraf -g vendor/woocommerce packages/email-editor packages/blueprint && XDEBUG_MODE=off composer install --quiet",
 		"lint": "pnpm --if-present '/^lint:lang:.*$/'",
 		"lint:changes:branch": "pnpm '/^lint:changes:branch:.*$/'",
