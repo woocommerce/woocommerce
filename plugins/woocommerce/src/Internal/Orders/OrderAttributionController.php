@@ -360,6 +360,14 @@ class OrderAttributionController implements RegisterHooksInterface {
 			'fields' => $this->fields,
 		);
 
+		// Don't print the visitor's consent: full-page caches serve this HTML to every visitor. Disable tracking
+		// here, and let wp-consent-api-integration.js enable it once it reads consent, if the site allows it.
+		if ( $this->consent->is_active() ) {
+			$namespace['params']['allowTracking']      = false;
+			$namespace['params']['siteAllowsTracking'] = 'yes' === $allow_tracking;
+			$namespace['params']['consentCategory']    = WPConsentAPI::$consent_category;
+		}
+
 		wp_localize_script( 'wc-order-attribution', 'wc_order_attribution', $namespace );
 	}
 

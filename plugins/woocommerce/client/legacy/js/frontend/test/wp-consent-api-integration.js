@@ -3,6 +3,9 @@
  */
 
 describe( 'WP Consent API integration', () => {
+	// Listeners the integration adds to `document`, removed after each test so events reach only the current one.
+	let listeners = [];
+
 	const loadIntegration = ( {
 		consentType,
 		waitForConsentHook,
@@ -24,10 +27,15 @@ describe( 'WP Consent API integration', () => {
 			params: { consentCategory: 'marketing', siteAllowsTracking },
 			setOrderTracking: jest.fn(),
 		};
+		const addEventListener = jest.spyOn( document, 'addEventListener' );
 		jest.isolateModules( () => require( '../wp-consent-api-integration' ) );
+		listeners = [ ...addEventListener.mock.calls ];
+		addEventListener.mockRestore();
 	};
 
 	afterEach( () => {
+		listeners.forEach( ( [ type, listener ] ) => document.removeEventListener( type, listener ) );
+		listeners = [];
 		delete window.wp_consent_type;
 		delete window.waitfor_consent_hook;
 		delete window.wp_has_consent;
