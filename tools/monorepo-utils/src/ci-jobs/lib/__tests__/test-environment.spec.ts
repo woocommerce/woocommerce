@@ -1,7 +1,8 @@
 /**
  * External dependencies
  */
-import { IncomingMessage, get } from 'node:http';
+import type { IncomingMessage } from 'node:http';
+import { get } from 'node:https';
 import { Stream } from 'node:stream';
 
 /**
@@ -9,7 +10,7 @@ import { Stream } from 'node:stream';
  */
 import { parseTestEnvConfig } from '../test-environment';
 
-jest.mock( 'node:http' );
+jest.mock( 'node:https' );
 
 function mockWordPressAPI(
 	stableCheckResponse: any,
@@ -19,12 +20,12 @@ function mockWordPressAPI(
 		const getStream = new Stream();
 		callback( getStream as IncomingMessage );
 
-		if ( url === 'http://api.wordpress.org/core/stable-check/1.0/' ) {
+		if ( url === 'https://api.wordpress.org/core/stable-check/1.0/' ) {
 			getStream.emit( 'data', JSON.stringify( stableCheckResponse ) );
 		} else if (
 			url
 				.toString()
-				.includes( 'http://api.wordpress.org/core/version-check/1.7' )
+				.includes( 'https://api.wordpress.org/core/version-check/1.7' )
 		) {
 			getStream.emit( 'data', JSON.stringify( versionCheckResponse ) );
 		} else {
@@ -204,6 +205,64 @@ describe( 'Test Environment', () => {
 
 				expect( envVars ).toEqual( {} );
 			} );
+
+			it( 'should accept a prerelease download from downloads.wordpress.org', async () => {
+				mockWordPressAPI(
+					{
+						'6.2': 'latest',
+					},
+					{
+						offers: [
+							{
+								response: 'development',
+								version: '6.3-beta1',
+								download:
+									'https://downloads.wordpress.org/release/wordpress-6.3-beta1.zip',
+							},
+						],
+					}
+				);
+
+				const envVars = await parseTestEnvConfig( {
+					wpVersion: 'prerelease',
+				} );
+
+				expect( envVars ).toEqual( {
+					WP_ENV_CORE:
+						'https://downloads.wordpress.org/release/wordpress-6.3-beta1.zip',
+					WP_VERSION: '6.3-beta1',
+				} );
+			} );
+
+			it.each( [
+				'https://example.com/wordpress-6.3-beta1.zip',
+				'https://wordpress.org.example.com/wordpress-6.3-beta1.zip',
+				'http://wordpress.org/wordpress-6.3-beta1.zip',
+			] )(
+				'should not create env vars if the prerelease download is %s',
+				async ( download ) => {
+					mockWordPressAPI(
+						{
+							'6.2': 'latest',
+						},
+						{
+							offers: [
+								{
+									response: 'development',
+									version: '6.3-beta1',
+									download,
+								},
+							],
+						}
+					);
+
+					const envVars = await parseTestEnvConfig( {
+						wpVersion: 'prerelease',
+					} );
+
+					expect( envVars ).toEqual( {} );
+				}
+			);
 		} );
 	} );
 } );
