@@ -270,7 +270,7 @@ test.describe( `${ blockData.name }`, () => {
 			await page.goto( beanieTemplate.productUrl );
 
 			const dialogImages = page
-				.getByRole( 'dialog' )
+				.getByRole( 'dialog', { includeHidden: true } )
 				.locator(
 					'img[data-wp-watch="callbacks.toggleImageVisibility"]'
 				);

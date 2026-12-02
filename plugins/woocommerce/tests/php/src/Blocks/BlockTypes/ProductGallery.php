@@ -369,21 +369,19 @@ class ProductGallery extends \WP_UnitTestCase {
 				$processor->get_attribute( 'loading' ),
 				'Each dialog image should be lazy-loaded.'
 			);
-			$this->assertMatchesRegularExpression(
-				'/^[1-9][0-9]*$/',
-				(string) $processor->get_attribute( 'width' ),
+			$this->assertSame(
+				'1600',
+				$processor->get_attribute( 'width' ),
 				'Each dialog image should expose a positive intrinsic width so the browser reserves space.'
 			);
-			$this->assertMatchesRegularExpression(
-				'/^[1-9][0-9]*$/',
-				(string) $processor->get_attribute( 'height' ),
+			$this->assertSame(
+				'1200',
+				$processor->get_attribute( 'height' ),
 				'Each dialog image should expose a positive intrinsic height so the browser reserves space.'
 			);
 		}
 
 		$this->assertGreaterThan( 0, $dialog_count, 'Expected the dialog to render image tags.' );
-
-		$this->cleanup_product_data( $data );
 	}
 
 	/**
