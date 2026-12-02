@@ -569,6 +569,13 @@ trait ProductAbilityTrait {
 		 */
 		$fields = apply_filters( 'woocommerce_ability_product_type_fields', $fields, $product_type );
 
+		// Added after the filter so callbacks written before image_id existed still get it whenever they keep images.
+		$images_position = is_array( $fields ) ? array_search( 'images', array_values( $fields ), true ) : false;
+		if ( false !== $images_position && ! in_array( 'image_id', $fields, true ) ) {
+			$fields = array_values( $fields );
+			array_splice( $fields, (int) $images_position, 0, array( 'image_id' ) );
+		}
+
 		return array(
 			'fields'        => $fields,
 			'product_props' => $product_props,
@@ -635,7 +642,7 @@ trait ProductAbilityTrait {
 	 * @return array<int, string>
 	 */
 	private static function get_common_product_mutation_fields(): array {
-		return array( 'name', 'sku', 'global_unique_id', 'description', 'short_description', 'status', 'categories', 'tags', 'brands', 'image_id', 'images', 'catalog_visibility', 'featured' );
+		return array( 'name', 'sku', 'global_unique_id', 'description', 'short_description', 'status', 'categories', 'tags', 'brands', 'images', 'catalog_visibility', 'featured' );
 	}
 
 	/**
@@ -1437,28 +1444,30 @@ trait ProductAbilityTrait {
 
 	/**
 	 * Set the main image and the gallery. Without a main image ID, the first image ID is the main image.
-	 * With one, the other image IDs are the gallery. When both match what products-query returns for the product,
-	 * including images it skips for a missing full-size source, nothing changes, so a gallery that also holds the main image keeps it.
+	 * With one, the other image IDs are the gallery. A main image that was in the gallery stays there while
+	 * it is in the image IDs, and gallery images that products-query leaves out keep their place.
 	 *
 	 * @param \WC_Product          $product   Product object.
 	 * @param array<int, int>|null $image_ids Attachment IDs, or null to keep the gallery.
 	 * @param int|null             $main_id   Attachment ID of the main image, 0 for none, or null to take the first image ID.
 	 */
 	private static function set_product_images( \WC_Product $product, ?array $image_ids, ?int $main_id ): void {
-		if ( null === $main_id ) {
-			$product->set_image_id( $image_ids[0] ?? '' );
-			$product->set_gallery_image_ids( array_slice( $image_ids ?? array(), 1 ) );
+		if ( null === $image_ids ) {
+			$product->set_image_id( $main_id ? $main_id : '' );
 			return;
 		}
 
-		if ( (int) $product->get_image_id() === $main_id && array_column( self::format_product_images_for_response( $product ), 'id' ) === $image_ids ) {
-			return;
+		$main_id         = $main_id ?? ( $image_ids[0] ?? 0 );
+		$current_gallery = array_map( 'intval', $product->get_gallery_image_ids() );
+		$shown_ids       = array_column( self::format_product_images_for_response( $product ), 'id' );
+		$gallery         = in_array( $main_id, $current_gallery, true ) ? $image_ids : array_values( array_diff( $image_ids, array( $main_id ) ) );
+
+		foreach ( array_diff( $current_gallery, $shown_ids ) as $position => $hidden_id ) {
+			array_splice( $gallery, $position, 0, array( $hidden_id ) );
 		}
 
 		$product->set_image_id( $main_id ? $main_id : '' );
-		if ( null !== $image_ids ) {
-			$product->set_gallery_image_ids( array_values( array_diff( $image_ids, array( $main_id ) ) ) );
-		}
+		$product->set_gallery_image_ids( array_values( array_unique( $gallery ) ) );
 	}
 
 	/**

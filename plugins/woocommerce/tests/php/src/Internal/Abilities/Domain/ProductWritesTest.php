@@ -4,6 +4,7 @@ declare( strict_types = 1 );
 namespace Automattic\WooCommerce\Tests\Internal\Abilities\Domain;
 
 use Automattic\WooCommerce\Enums\ProductTaxStatus;
+use Automattic\WooCommerce\Enums\ProductType;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ProductUpdate;
 use WC_Helper_Product;
 use WC_Unit_Test_Case;
@@ -276,7 +277,7 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 
 		$hide_main_source = static fn( $image, $attachment_id ) => $main === (int) $attachment_id ? false : $image;
 		add_filter( 'wp_get_attachment_image_src', $hide_main_source, 10, 2 );
-		$read = $this->execute( 'woocommerce/products-query', array( 'id' => $product->get_id() ) )['products'][0];
+		$read             = $this->execute( 'woocommerce/products-query', array( 'id' => $product->get_id() ) )['products'][0];
 		remove_filter( 'wp_get_attachment_image_src', $hide_main_source, 10 );
 
 		$this->assertSame( $main, $read['image_id'] );
@@ -308,7 +309,7 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 
 		$hide_first_source = static fn( $image, $attachment_id ) => $first === (int) $attachment_id ? false : $image;
 		add_filter( 'wp_get_attachment_image_src', $hide_first_source, 10, 2 );
-		$read = $this->execute( 'woocommerce/products-query', array( 'id' => $product->get_id() ) )['products'][0];
+		$read              = $this->execute( 'woocommerce/products-query', array( 'id' => $product->get_id() ) )['products'][0];
 		$this->execute(
 			'woocommerce/product-update',
 			array(
@@ -325,6 +326,105 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 		$stored = wc_get_product( $product->get_id() );
 		$this->assertSame( $first, (int) $stored->get_image_id() );
 		$this->assertSame( array( $first, $second ), array_map( 'intval', $stored->get_gallery_image_ids() ) );
+	}
+
+	/**
+	 * @testdox Should keep a main image in the gallery when an image is added, so clearing the main image later keeps it.
+	 */
+	public function test_update_adding_an_image_keeps_main_image_in_gallery(): void {
+		$first   = $this->create_image( 'first.jpg' );
+		$second  = $this->create_image( 'second.jpg' );
+		$added   = $this->create_image( 'added.jpg' );
+		$product = WC_Helper_Product::create_simple_product();
+		$product->set_image_id( $first );
+		$product->set_gallery_image_ids( array( $first, $second ) );
+		$product->save();
+
+		$read = $this->execute( 'woocommerce/products-query', array( 'id' => $product->get_id() ) )['products'][0];
+		$this->execute(
+			'woocommerce/product-update',
+			array(
+				'id'       => $product->get_id(),
+				'image_id' => $read['image_id'],
+				'images'   => array_merge( array_column( $read['images'], 'id' ), array( $added ) ),
+			)
+		);
+		$cleared = $this->execute(
+			'woocommerce/product-update',
+			array(
+				'id'       => $product->get_id(),
+				'image_id' => 0,
+			)
+		)['product'];
+
+		$this->assertSame( array( $first, $second, $added ), array_column( $cleared['images'], 'id' ) );
+	}
+
+	/**
+	 * @testdox Should keep a gallery image whose full-size source is unavailable when an image is added.
+	 */
+	public function test_update_adding_an_image_keeps_gallery_image_without_full_size_source(): void {
+		$main    = $this->create_image( 'main.jpg' );
+		$hidden  = $this->create_image( 'hidden.jpg' );
+		$shown   = $this->create_image( 'shown.jpg' );
+		$added   = $this->create_image( 'added.jpg' );
+		$product = WC_Helper_Product::create_simple_product();
+		$product->set_image_id( $main );
+		$product->set_gallery_image_ids( array( $hidden, $shown ) );
+		$product->save();
+
+		$hide_source = static fn( $image, $attachment_id ) => $hidden === (int) $attachment_id ? false : $image;
+		add_filter( 'wp_get_attachment_image_src', $hide_source, 10, 2 );
+		$read = $this->execute( 'woocommerce/products-query', array( 'id' => $product->get_id() ) )['products'][0];
+		$this->execute(
+			'woocommerce/product-update',
+			array(
+				'id'       => $product->get_id(),
+				'image_id' => $read['image_id'],
+				'images'   => array_merge( array_column( $read['images'], 'id' ), array( $added ) ),
+			)
+		);
+		remove_filter( 'wp_get_attachment_image_src', $hide_source, 10 );
+
+		$this->assertSame( array( $main, $shown ), array_column( $read['images'], 'id' ) );
+
+		$stored = wc_get_product( $product->get_id() );
+		$this->assertSame( $main, (int) $stored->get_image_id() );
+		$this->assertSame( array( $hidden, $shown, $added ), array_map( 'intval', $stored->get_gallery_image_ids() ) );
+	}
+
+	/**
+	 * @testdox Should accept image_id for a product type exactly when its filtered field list takes images.
+	 */
+	public function test_image_id_follows_images_in_the_product_type_fields_filter(): void {
+		$image   = $this->create_image( 'main.jpg' );
+		$product = WC_Helper_Product::create_simple_product();
+		$input   = array(
+			'id'       => $product->get_id(),
+			'image_id' => $image,
+		);
+
+		$own_list = static fn( $fields, $type ) => ProductType::SIMPLE === $type ? array( 'name', 'images' ) : $fields;
+		add_filter( 'woocommerce_ability_product_type_fields', $own_list, 10, 2 );
+		try {
+			$accepted = wp_get_ability( 'woocommerce/product-update' )->execute( $input );
+		} finally {
+			remove_filter( 'woocommerce_ability_product_type_fields', $own_list, 10 );
+		}
+
+		$no_images = static fn( $fields, $type ) => ProductType::SIMPLE === $type ? array_values( array_diff( $fields, array( 'images' ) ) ) : $fields;
+		add_filter( 'woocommerce_ability_product_type_fields', $no_images, 10, 2 );
+		try {
+			$refused = wp_get_ability( 'woocommerce/product-update' )->execute( array_merge( $input, array( 'image_id' => 0 ) ) );
+		} finally {
+			remove_filter( 'woocommerce_ability_product_type_fields', $no_images, 10 );
+		}
+
+		$this->assertNotWPError( $accepted );
+		$this->assertSame( $image, $accepted['product']['image_id'] );
+		$this->assertWPError( $refused );
+		$this->assertSame( 'woocommerce_product_field_unsupported', $refused->get_error_code() );
+		$this->assertSame( $image, (int) wc_get_product( $product->get_id() )->get_image_id() );
 	}
 
 	/**
