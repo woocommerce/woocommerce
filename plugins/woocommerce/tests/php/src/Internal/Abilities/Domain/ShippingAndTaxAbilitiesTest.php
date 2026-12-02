@@ -346,8 +346,17 @@ class ShippingAndTaxAbilitiesTest extends \WC_Unit_Test_Case {
 		$this->assertWPError( $error );
 		$this->assertSame( 'woocommerce_ability_tax_rate_class_not_found', $error->get_error_code() );
 		$this->assertSame( 400, $error->get_error_data()['status'] );
-		$this->assertStringContainsString( 'standard', $error->get_error_message() );
-		$this->assertStringContainsString( 'reduced-rate', $error->get_error_message() );
+		$this->assertSame( 'There is no tax class reduced-rat. Use one of: standard, reduced-rate, zero-rate.', $error->get_error_message() );
+	}
+
+	/**
+	 * @testdox Should reject an explicitly empty tax class during input validation.
+	 */
+	public function test_tax_rates_reject_an_empty_class(): void {
+		$error = $this->run_ability( 'woocommerce/tax-rates-query', array( 'class' => '' ) );
+
+		$this->assertWPError( $error );
+		$this->assertSame( 'ability_invalid_input', $error->get_error_code() );
 	}
 
 	/**
