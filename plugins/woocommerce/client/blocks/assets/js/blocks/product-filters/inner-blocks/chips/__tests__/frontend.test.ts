@@ -190,7 +190,7 @@ describe( 'product filter chips interactivity store', () => {
 				looksDisabled: true,
 			} );
 
-			expect( state.swatchTitle ).toBe( 'Blue, out of stock' );
+			expect( state.itemTitle ).toBe( 'Blue, out of stock' );
 		} );
 
 		it( 'leaves text chips without a tooltip by default', () => {
@@ -202,12 +202,17 @@ describe( 'product filter chips interactivity store', () => {
 		it( 'keeps the label tooltip on swatches by default', () => {
 			expect(
 				getState( { ...swatchItem, ariaLabel: 'Blue (3 products)' } )
-					.swatchTitle
+					.itemTitle
 			).toBe( 'Blue' );
 		} );
 
-		it( 'keeps the label tooltip on swatch items without visual data', () => {
-			expect( getState( textItem ).swatchTitle ).toBe( 'S' );
+		it( 'keeps the label tooltip on swatches without a colour or image', () => {
+			expect(
+				getState( {
+					...swatchItem,
+					visual: { type: 'none', value: '' },
+				} ).itemTitle
+			).toBe( 'Blue' );
 		} );
 
 		it( 'uses the aria label as swatch tooltip when the label is not text', () => {
@@ -217,7 +222,7 @@ describe( 'product filter chips interactivity store', () => {
 				ariaLabel: 'Blue',
 			} );
 
-			expect( state.swatchTitle ).toBe( 'Blue' );
+			expect( state.itemTitle ).toBe( 'Blue' );
 		} );
 	} );
 
