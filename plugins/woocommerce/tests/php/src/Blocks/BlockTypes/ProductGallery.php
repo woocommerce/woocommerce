@@ -325,8 +325,7 @@ class ProductGallery extends \WP_UnitTestCase {
 	}
 
 	/**
-	 * Dialog images should lazy-load and carry intrinsic dimensions so a closed
-	 * dialog downloads nothing on page load and still opens on the selected image.
+	 * @testdox Dialog images use lazy loading and include intrinsic dimensions.
 	 */
 	public function test_product_gallery_dialog_images_lazy_load_with_dimensions(): void {
 		$data = $this->create_product_with_gallery( 3 );
@@ -352,7 +351,7 @@ class ProductGallery extends \WP_UnitTestCase {
 		$dialog_start = strpos( $markup, '<dialog' );
 		$dialog_end   = strpos( $markup, '</dialog>', (int) $dialog_start );
 		$this->assertNotFalse( $dialog_start, 'Expected the gallery to render a dialog.' );
-		$this->assertNotFalse( $dialog_end, 'Expected the dialog to be closed.' );
+		$this->assertNotFalse( $dialog_end, 'Expected the dialog to have a closing tag.' );
 		$dialog_markup = substr( $markup, $dialog_start, $dialog_end - $dialog_start );
 
 		$processor    = new \WP_HTML_Tag_Processor( $dialog_markup );

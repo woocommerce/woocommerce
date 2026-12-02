@@ -255,7 +255,7 @@ test.describe( `${ blockData.name }`, () => {
 			} ).toPass( { timeout: 1_000 } );
 		} );
 
-		test( 'should lazy-load the dialog images so a closed dialog does not fetch them on load', async ( {
+		test( 'should mark closed dialog images for lazy loading', async ( {
 			page,
 			editor,
 			pageObject,
