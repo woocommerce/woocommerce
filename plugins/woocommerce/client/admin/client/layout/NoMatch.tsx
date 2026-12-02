@@ -62,11 +62,11 @@ const NoMatch = ( { reason = 'not-found' }: { reason?: NoMatchReason } ) => {
 			? __(
 					'You do not have permission to view this page. Ask a site administrator for help.',
 					'woocommerce'
-			  )
+				)
 			: __(
 					'We couldn’t find that page. Check the address for a typo.',
 					'woocommerce'
-			  );
+				);
 
 	return (
 		<div className="woocommerce-layout__no-match">
