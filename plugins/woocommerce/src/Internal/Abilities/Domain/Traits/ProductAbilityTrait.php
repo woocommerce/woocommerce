@@ -1437,7 +1437,8 @@ trait ProductAbilityTrait {
 
 	/**
 	 * Set the main image and the gallery. Without a main image ID, the first image ID is the main image.
-	 * With one, the other image IDs are the gallery, so `image_id` and `images` as read write back unchanged.
+	 * With one, the other image IDs are the gallery. When both match what the product returns, nothing changes, so
+	 * a gallery that also holds the main image keeps it.
 	 *
 	 * @param \WC_Product          $product   Product object.
 	 * @param array<int, int>|null $image_ids Attachment IDs, or null to keep the gallery.
@@ -1447,6 +1448,10 @@ trait ProductAbilityTrait {
 		if ( null === $main_id ) {
 			$product->set_image_id( $image_ids[0] ?? '' );
 			$product->set_gallery_image_ids( array_slice( $image_ids ?? array(), 1 ) );
+			return;
+		}
+
+		if ( (int) $product->get_image_id() === $main_id && self::get_product_image_ids( $product ) === $image_ids ) {
 			return;
 		}
 
@@ -1926,7 +1931,7 @@ trait ProductAbilityTrait {
 			'featured'           => (bool) $product->get_featured(),
 			'description'        => $product->get_description(),
 			'short_description'  => $product->get_short_description(),
-			'image_id'           => in_array( $main_image_id, array_column( $images, 'id' ), true ) ? $main_image_id : 0,
+			'image_id'           => $main_image_id && wp_attachment_is_image( $main_image_id ) ? $main_image_id : 0,
 			'images'             => $images,
 			'weight'             => $product->get_weight(),
 			'dimensions'         => array(

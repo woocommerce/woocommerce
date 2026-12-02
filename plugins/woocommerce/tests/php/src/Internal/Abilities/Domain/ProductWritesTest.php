@@ -222,6 +222,80 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should keep a main image that is also in the gallery when the query result is written back, so clearing the main image keeps it in the gallery.
+	 */
+	public function test_update_round_trips_main_image_picked_from_gallery(): void {
+		$first   = $this->create_image( 'first.jpg' );
+		$second  = $this->create_image( 'second.jpg' );
+		$product = WC_Helper_Product::create_simple_product();
+		$product->set_gallery_image_ids( array( $first, $second ) );
+		$product->save();
+
+		$this->execute(
+			'woocommerce/product-update',
+			array(
+				'id'       => $product->get_id(),
+				'image_id' => $first,
+			)
+		);
+		$read = $this->execute( 'woocommerce/products-query', array( 'id' => $product->get_id() ) )['products'][0];
+		$this->execute(
+			'woocommerce/product-update',
+			array(
+				'id'       => $product->get_id(),
+				'image_id' => $read['image_id'],
+				'images'   => array_column( $read['images'], 'id' ),
+			)
+		);
+
+		$stored = wc_get_product( $product->get_id() );
+		$this->assertSame( $first, (int) $stored->get_image_id() );
+		$this->assertSame( array( $first, $second ), array_map( 'intval', $stored->get_gallery_image_ids() ) );
+
+		$cleared = $this->execute(
+			'woocommerce/product-update',
+			array(
+				'id'       => $product->get_id(),
+				'image_id' => 0,
+			)
+		)['product'];
+
+		$this->assertSame( array( $first, $second ), array_column( $cleared['images'], 'id' ) );
+	}
+
+	/**
+	 * @testdox Should keep a main image whose full-size source is unavailable when the query result is written back.
+	 */
+	public function test_update_round_trips_main_image_without_full_size_source(): void {
+		$main    = $this->create_image( 'main.jpg' );
+		$gallery = $this->create_image( 'gallery.jpg' );
+		$product = WC_Helper_Product::create_simple_product();
+		$product->set_image_id( $main );
+		$product->set_gallery_image_ids( array( $gallery ) );
+		$product->save();
+
+		$hide_main_source = static fn( $image, $attachment_id ) => $main === (int) $attachment_id ? false : $image;
+		add_filter( 'wp_get_attachment_image_src', $hide_main_source, 10, 2 );
+		$read = $this->execute( 'woocommerce/products-query', array( 'id' => $product->get_id() ) )['products'][0];
+		remove_filter( 'wp_get_attachment_image_src', $hide_main_source, 10 );
+
+		$this->assertSame( $main, $read['image_id'] );
+
+		$this->execute(
+			'woocommerce/product-update',
+			array(
+				'id'       => $product->get_id(),
+				'image_id' => $read['image_id'],
+				'images'   => array_column( $read['images'], 'id' ),
+			)
+		);
+
+		$stored = wc_get_product( $product->get_id() );
+		$this->assertSame( $main, (int) $stored->get_image_id() );
+		$this->assertSame( array( $gallery ), array_map( 'intval', $stored->get_gallery_image_ids() ) );
+	}
+
+	/**
 	 * @testdox Should change only the dimensions sent and remove a shipping class sent as an empty slug.
 	 */
 	public function test_update_changes_only_sent_dimensions(): void {
