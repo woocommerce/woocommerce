@@ -307,16 +307,53 @@ abstract class ActionableAbility extends Ability {
 			return self::join_refusals( $refused );
 		}
 
+		$late_refusal = null;
+		if ( $enabled && $subject instanceof \WC_Abstract_Order ) {
+			$subject->set_save_check(
+				function ( $order ) use ( $staged, $deleting, $sent, &$late_refusal ) {
+					$late_refusal = new \WP_Error();
+					$order->set_staged( true );
+					try {
+						$this->validate(
+							$order,
+							$this->get_resource(),
+							array(
+								'ability'           => $this->get_name(),
+								'primary'           => $order,
+								'deleting'          => in_array( $order, $deleting, true ),
+								'objects'           => $staged,
+								'objects_to_delete' => $deleting,
+							),
+							$sent,
+							$late_refusal
+						);
+					} finally {
+						$order->set_staged( false );
+					}
+					if ( $late_refusal->has_errors() ) {
+						throw new \WC_Data_Exception( 'woocommerce_ability_changed_before_save', 'A validator refused the order after woocommerce_before_order_object_save changed it.' );
+					}
+				}
+			);
+		}
+
 		try {
 			$saved = DatabaseTransaction::run(
-				function () use ( $subject, $objects, $sent, $enabled ) {
+				function () use ( $subject, $objects, $sent, $enabled, &$late_refusal ) {
 					$saved = $this->save( $subject );
+					if ( null !== $late_refusal && $late_refusal->has_errors() ) {
+						return self::join_refusals( $late_refusal );
+					}
 					return ! is_wp_error( $saved ) && $enabled ? $this->sync( $objects, $sent ) : $saved;
 				}
 			);
 		} catch ( \Throwable $e ) {
 			self::forget_rolled_back_objects( $objects, array_merge( $this->get_deleted_objects(), $this->get_trashed_objects() ) );
 			throw $e;
+		} finally {
+			if ( $subject instanceof \WC_Abstract_Order ) {
+				$subject->set_save_check( null );
+			}
 		}
 		if ( is_wp_error( $saved ) ) {
 			self::forget_rolled_back_objects( $objects, array_merge( $this->get_deleted_objects(), $this->get_trashed_objects() ) );

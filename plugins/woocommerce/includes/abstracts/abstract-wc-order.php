@@ -52,6 +52,13 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	private $last_save_error = null;
 
 	/**
+	 * Check that save() runs after woocommerce_before_order_object_save and before the write. An ability sets it.
+	 *
+	 * @var callable|null
+	 */
+	private $save_check = null;
+
+	/**
 	 * Order Data array. This is the core order data exposed in APIs since 3.0.0.
 	 *
 	 * Notes: cart_tax = cart_tax is the new name for the legacy 'order_tax'
@@ -318,6 +325,10 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			 */
 			do_action( 'woocommerce_before_' . $this->object_type . '_object_save', $this, $this->data_store );
 
+			if ( null !== $this->save_check ) {
+				( $this->save_check )( $this );
+			}
+
 			if ( $this->get_id() ) {
 				$this->data_store->update( $this );
 			} else {
@@ -356,6 +367,17 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		}
 
 		return $this->get_id();
+	}
+
+	/**
+	 * Set or clear the check that save() runs right before the write. The check throws to stop the save.
+	 *
+	 * @internal
+	 * @since 11.5.0
+	 * @param callable|null $check Callback that gets the order, or null.
+	 */
+	public function set_save_check( ?callable $check ): void {
+		$this->save_check = $check;
 	}
 
 	/**

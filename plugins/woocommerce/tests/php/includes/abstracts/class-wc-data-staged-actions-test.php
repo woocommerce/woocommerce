@@ -170,7 +170,12 @@ class WC_Data_Staged_Actions_Test extends WC_Unit_Test_Case {
 						'namespace' => 'spike',
 						'callback'  => static function ( $order ) {
 							// Not allowed for a real validator: it changes the order. It stands in for a stage call of an ability.
-							$order->stage_payment_complete( 'txn-3' );
+							// It stages once: the second validator pass in save() runs it again, and a second call would clear the staged payment.
+							static $staged = array();
+							if ( ! isset( $staged[ spl_object_id( $order ) ] ) ) {
+								$staged[ spl_object_id( $order ) ] = true;
+								$order->stage_payment_complete( 'txn-3' );
+							}
 							return null;
 						},
 					)
@@ -223,6 +228,62 @@ class WC_Data_Staged_Actions_Test extends WC_Unit_Test_Case {
 		$this->assertSame( 'An extension failed while checking this change.', $error->get_error_message() );
 		$this->assertArrayNotHasKey( 'namespace', $error->get_error_data() );
 		$this->assertSame( OrderStatus::PENDING, wc_get_order( $failing->get_id() )->get_status() );
+	}
+
+	/**
+	 * @testdox Second validator pass: a listener on woocommerce_before_order_object_save that changes the order after the validators ran is refused, and nothing is stored.
+	 */
+	public function test_second_pass_refuses_a_change_made_before_the_save(): void {
+		$runs = 0;
+		add_action(
+			'woocommerce_extensible_abilities_init',
+			static function () use ( &$runs ) {
+				ExtensibleAbilities::register_validator(
+					array(
+						'resource'  => 'order',
+						'namespace' => 'spike',
+						'callback'  => static function ( $order ) use ( &$runs ) {
+							++$runs;
+							return 'Changed after validation' === $order->get_customer_note() ? new WP_Error( 'late_change', 'The customer note changed after validation.' ) : null;
+						},
+					)
+				);
+			}
+		);
+		$this->enable_extensible_abilities();
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$order  = $this->create_order( 'existing' );
+		$status = $order->get_status();
+		$late   = static function ( $saving ) {
+			$saving->set_customer_note( 'Changed after validation' );
+		};
+
+		add_action( 'woocommerce_before_order_object_save', $late );
+		$result = wp_get_ability( 'woocommerce/order-update-status' )->execute(
+			array(
+				'id'     => $order->get_id(),
+				'status' => OrderStatus::ON_HOLD,
+			)
+		);
+		remove_action( 'woocommerce_before_order_object_save', $late );
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'spike:late_change', $result->get_error_code() );
+		$this->assertSame( 2, $runs );
+		$stored = wc_get_order( $order->get_id() );
+		$this->assertSame( $status, $stored->get_status() );
+		$this->assertSame( '', $stored->get_customer_note() );
+
+		$runs   = 0;
+		$result = wp_get_ability( 'woocommerce/order-update-status' )->execute(
+			array(
+				'id'     => $order->get_id(),
+				'status' => OrderStatus::ON_HOLD,
+			)
+		);
+		$this->assertNotWPError( $result );
+		$this->assertSame( 2, $runs );
+		$this->assertSame( OrderStatus::ON_HOLD, wc_get_order( $order->get_id() )->get_status() );
 	}
 
 	/**
