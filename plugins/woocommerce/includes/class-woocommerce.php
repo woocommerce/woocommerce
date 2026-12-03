@@ -338,6 +338,10 @@ final class WooCommerce {
 	 * @return void
 	 */
 	private function init_hooks() {
+		$is_admin        = is_admin();
+		$is_cli          = defined( 'WP_CLI' ) && WP_CLI;
+		$is_rest_request = $this->is_rest_api_request();
+
 		register_activation_hook( WC_PLUGIN_FILE, array( 'WC_Install', 'install' ) );
 		register_shutdown_function( array( $this, 'log_errors' ) );
 
@@ -355,7 +359,7 @@ final class WooCommerce {
 		add_action( 'init', array( 'WC_Emails', 'init_transactional_emails' ) );
 		add_action( 'init', array( $this, 'add_image_sizes' ) );
 		add_action( 'init', array( $this, 'load_rest_api' ) );
-		if ( $this->is_request( 'admin' ) || ( $this->is_rest_api_request() && ! $this->is_store_api_request() ) || ( defined( 'WP_CLI' ) && WP_CLI ) ) {
+		if ( $is_admin || $is_cli || ( $is_rest_request && ! $this->is_store_api_request() ) ) {
 			add_action( 'init', array( 'WC_Site_Tracking', 'init' ) );
 		}
 		add_action( 'switch_blog', array( $this, 'wpdb_table_fix' ), 0 );
@@ -463,7 +467,6 @@ final class WooCommerce {
 		$container->get( Automattic\WooCommerce\Internal\Ucp\UcpDiscovery::class )->register();
 		$container->get( Automattic\WooCommerce\Internal\LlmsTxt\LlmsTxt::class )->register();
 		$container->get( Automattic\WooCommerce\Internal\AgentReadiness\ScheduledScan::class )->register();
-		$container->get( Automattic\WooCommerce\Internal\AgentReadiness\ReadinessRestController::class )->register();
 		$container->get( Automattic\WooCommerce\Internal\AgentReadiness\AgenticCommerceSettings::class )->register();
 		$container->get( Automattic\WooCommerce\Internal\AgentReadiness\ReadinessCheckPage::class )->register();
 		$container->get( Automattic\WooCommerce\Internal\AgentReadiness\ProductsList::class )->register();
@@ -473,18 +476,25 @@ final class WooCommerce {
 		$container->get( ProductUtil::class )->register();
 
 		// Classes inheriting from RestApiControllerBase.
-		$container->get( Automattic\WooCommerce\Internal\ReceiptRendering\ReceiptRenderingRestController::class )->register();
-		$container->get( Automattic\WooCommerce\Internal\Orders\OrderActionsRestController::class )->register();
-		$container->get( Automattic\WooCommerce\Internal\Orders\OrderStatusRestController::class )->register();
-		$container->get( Automattic\WooCommerce\Internal\Admin\Settings\PaymentsRestController::class )->register();
-		$container->get( Automattic\WooCommerce\Internal\Admin\Settings\PaymentsProviders\WooPayments\WooPaymentsRestController::class )->register();
-		$container->get( Automattic\WooCommerce\Internal\Admin\EmailPreview\EmailPreviewRestController::class )->register();
-		$container->get( Automattic\WooCommerce\Internal\Admin\Emails\EmailListingRestController::class )->register();
 
 		$container->get( Automattic\WooCommerce\Internal\ProductFilters\MainQueryController::class )->register();
 		$container->get( Automattic\WooCommerce\Internal\ProductFilters\CacheController::class )->register();
 		$container->get( Automattic\WooCommerce\Internal\Webhooks\WebhookTopicNotices::class )->register();
 		$container->get( Automattic\WooCommerce\Internal\Webhooks\WebhookScheduledActionArgs::class )->register();
+
+		$init_hooks_rest_context = $is_rest_request || $is_admin; // See explanation about rest_api_init + admin_init coupling above.
+		if ( $init_hooks_rest_context ) {
+			// Public REST-routes.
+			$container->get( Automattic\WooCommerce\Internal\ReceiptRendering\ReceiptRenderingRestController::class )->register();
+			$container->get( Automattic\WooCommerce\Internal\Orders\OrderActionsRestController::class )->register();
+			$container->get( Automattic\WooCommerce\Internal\Orders\OrderStatusRestController::class )->register();
+			// Admin routes (settings).
+			$container->get( Automattic\WooCommerce\Internal\Admin\Settings\PaymentsRestController::class )->register();
+			$container->get( Automattic\WooCommerce\Internal\Admin\Settings\PaymentsProviders\WooPayments\WooPaymentsRestController::class )->register();
+			$container->get( Automattic\WooCommerce\Internal\Admin\EmailPreview\EmailPreviewRestController::class )->register();
+			$container->get( Automattic\WooCommerce\Internal\Admin\Emails\EmailListingRestController::class )->register();
+			$container->get( Automattic\WooCommerce\Internal\AgentReadiness\ReadinessRestController::class )->register();
+		}
 
 		// Integration point between legacy reports and orders APIs (the reports caches invalidation focused).
 		\WC_Admin_Reports::register_orders_hook_handlers();
