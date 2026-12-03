@@ -6627,9 +6627,9 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 
 
 	/**
-	 * @testdox Should return from order-update what a sync stored without the changed order object.
+	 * @testdox Should return from order-update what a save hook stored without the changed order object.
 	 */
-	public function test_order_update_returns_what_a_sync_stored(): void {
+	public function test_order_update_returns_what_a_save_hook_stored(): void {
 		$this->add_test_action(
 			'woocommerce_extensible_abilities_init',
 			static function () {
@@ -6644,19 +6644,22 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 				);
 			}
 		);
-		$this->register_sync(
-			'order',
-			'test-ext',
-			static function ( array $saved ) {
-				$stored = wc_get_order( $saved[0]->get_id() );
-				$stored->update_meta_data( '_test_priority', 'synced' );
-				$stored->save();
-				return null;
-			}
-		);
 		$this->reset_registries();
 		AbilitiesLoader::init_extensions();
-		$order = \WC_Helper_Order::create_order();
+		$order  = \WC_Helper_Order::create_order();
+		$hooked = false;
+		$this->add_test_action(
+			'woocommerce_update_order',
+			static function ( $order_id ) use ( &$hooked ) {
+				if ( $hooked ) {
+					return;
+				}
+				$hooked = true;
+				$stored = wc_get_order( $order_id );
+				$stored->update_meta_data( '_test_priority', 'hooked' );
+				$stored->save();
+			}
+		);
 
 		$output = $this->run_ability(
 			'woocommerce/order-update',
@@ -6666,7 +6669,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 			)
 		);
 
-		$this->assertSame( 'synced', $output['order']['extensions']['test-ext']['priority'] );
+		$this->assertSame( 'hooked', $output['order']['extensions']['test-ext']['priority'] );
 		$this->assertSame( 'Leave at the door.', wc_get_order( $order->get_id() )->get_customer_note() );
 	}
 
