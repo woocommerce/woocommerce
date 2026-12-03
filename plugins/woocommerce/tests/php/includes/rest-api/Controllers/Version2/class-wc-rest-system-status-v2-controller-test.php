@@ -111,14 +111,9 @@ class WC_REST_System_Status_V2_Controller_Test extends WC_REST_Unit_Test_Case {
 	 * @testdox Should report the latest theme version as an empty string when WordPress.org can't tell it.
 	 */
 	public function test_get_theme_info_reports_an_unknown_latest_theme_version_as_an_empty_string(): void {
-		$lookup_fails = fn() => new WP_Error( 'themes_api_failed', 'An unexpected error occurred.' );
-		add_filter( 'themes_api', $lookup_fails );
+		add_filter( 'themes_api', fn() => new WP_Error( 'themes_api_failed', 'An unexpected error occurred.' ) );
 
-		try {
-			$theme_info = $this->sut->get_theme_info();
-		} finally {
-			remove_filter( 'themes_api', $lookup_fails );
-		}
+		$theme_info = $this->sut->get_theme_info();
 
 		$this->assertSame( '', $theme_info['version_latest'], 'The schema types version_latest as a string' );
 	}

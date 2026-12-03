@@ -1,4 +1,4 @@
 Significance: patch
 Type: fix
 
-REST API: system status `theme.version_latest` is now an empty string, not the number 0, when the latest theme version is unknown, as its schema says.
+REST API: system status `theme.version_latest` and `theme.parent_version_latest` are now an empty string, not the number 0, when the latest theme version is unknown, as the schema says.

@@ -247,7 +247,7 @@ class WC_Admin_Status {
 	 * Get latest version of a theme by slug.
 	 *
 	 * @param  object $theme WP_Theme object.
-	 * @return string Version number if found.
+	 * @return string Version number if found, empty string otherwise.
 	 */
 	public static function get_latest_theme_version( $theme ) {
 		include_once ABSPATH . 'wp-admin/includes/theme.php';
