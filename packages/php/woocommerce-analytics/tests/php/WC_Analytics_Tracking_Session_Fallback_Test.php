@@ -22,8 +22,8 @@ class WC_Analytics_Tracking_Session_Fallback_Test extends BaseTestCase {
 	const UUID_V5 = '/^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/';
 
 	/**
-	 * Start each test with a visitor cookie, no session cookie and ClickHouse on. Over HTTP and after
-	 * PHPUnit's output, the session cookie cannot be written, so events get the daily fallback.
+	 * Start each test with a visitor cookie, no session cookie and ClickHouse on. Over HTTP the session
+	 * cookie cannot be written, so events get the daily fallback.
 	 */
 	public function set_up(): void {
 		parent::set_up();
@@ -38,7 +38,7 @@ class WC_Analytics_Tracking_Session_Fallback_Test extends BaseTestCase {
 	 * Clean up cookies, filters and the cached visitor id.
 	 */
 	public function tear_down(): void {
-		unset( $_COOKIE['tk_ai'], $_COOKIE['woocommerceanalytics_session'], $_SERVER['HTTPS'] );
+		unset( $_COOKIE['tk_ai'], $_COOKIE['woocommerceanalytics_session'] );
 		remove_all_filters( 'woocommerce_analytics_clickhouse_enabled' );
 		remove_all_filters( 'woocommerce_analytics_experimental_proxy_tracking_enabled' );
 		remove_all_filters( 'jetpack_woocommerce_analytics_event_props' );
@@ -290,15 +290,5 @@ class WC_Analytics_Tracking_Session_Fallback_Test extends BaseTestCase {
 			$this->fallback( 'another-visitor', $morning ),
 			'Another visitor gets another session.'
 		);
-	}
-
-	/**
-	 * Over HTTPS but after output has started, the cookie cannot be written, so the event keeps the daily fallback.
-	 */
-	public function test_https_request_after_output_keeps_the_daily_fallback(): void {
-		$_SERVER['HTTPS'] = 'on';
-		$this->assertTrue( headers_sent(), 'PHPUnit has printed its output before this test.' );
-
-		$this->assertPurchaseGetsFallback();
 	}
 }

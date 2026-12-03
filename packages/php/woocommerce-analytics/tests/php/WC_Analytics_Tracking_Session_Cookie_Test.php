@@ -13,7 +13,7 @@ use WorDBless\BaseTestCase;
  * After the session cookie expired, a server-side event starts a session in the cookie, so the
  * next page continues it instead of starting another one.
  *
- * Each test runs in its own process, where no output has been sent yet, so the cookie can be written.
+ * Each test runs in its own process, so the stand-ins for setrawcookie() and headers_sent() take effect.
  *
  * @runTestsInSeparateProcesses
  * @preserveGlobalState disabled
@@ -27,12 +27,14 @@ class WC_Analytics_Tracking_Session_Cookie_Test extends BaseTestCase {
 	const UUID_V5 = '/^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/';
 
 	/**
-	 * Start each test over HTTPS with a visitor cookie, no session cookie and ClickHouse on.
+	 * Start each test over HTTPS, before any output, with a visitor cookie, no session cookie and ClickHouse on.
 	 */
 	public function set_up(): void {
 		parent::set_up();
 		require_once __DIR__ . '/mocks/setrawcookie-function.php';
+		require_once __DIR__ . '/mocks/headers-sent-function.php';
 		$GLOBALS['wc_analytics_sent_cookies'] = array();
+		$GLOBALS['wc_analytics_headers_sent'] = false;
 		$_SERVER['HTTPS']                      = 'on';
 		$_COOKIE['tk_ai']                      = self::VISITOR;
 		add_filter( 'woocommerce_analytics_clickhouse_enabled', '__return_true' );
@@ -243,6 +245,15 @@ class WC_Analytics_Tracking_Session_Cookie_Test extends BaseTestCase {
 	 */
 	public function test_http_request_keeps_the_daily_fallback(): void {
 		unset( $_SERVER['HTTPS'] );
+
+		$this->assertPurchaseKeepsTheDailyFallback();
+	}
+
+	/**
+	 * After output has started the cookie cannot be written, so the event keeps the daily fallback.
+	 */
+	public function test_request_after_output_keeps_the_daily_fallback(): void {
+		$GLOBALS['wc_analytics_headers_sent'] = true;
 
 		$this->assertPurchaseKeepsTheDailyFallback();
 	}
