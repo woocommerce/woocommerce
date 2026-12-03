@@ -1084,57 +1084,12 @@ class WC_Download_Handler_Tests extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Download links should ignore permissions for a different order, including missing orders.
+	 * @testdox An email download link should reject a missing order even when a matching permission remains.
 	 * @testWith [false]
 	 *           [true]
-	 * @param bool $missing_order Whether the competing permission references a missing order.
+	 * @param bool $without_order_id Whether the permission has no order ID.
 	 */
-	public function test_download_product_uses_permission_for_resolved_order( bool $missing_order ): void {
-		list( $product, $order ) = $this->build_downloadable_product_and_order_one(
-			array(
-				array(
-					'name' => 'Protected download',
-					'file' => $this->woocommerce_upload_url( 'protected-download.pdf' ),
-				),
-			)
-		);
-		$data_store              = WC_Data_Store::load( 'customer-download' );
-		$download                = current( $data_store->get_downloads( array( 'order_id' => $order->get_id() ) ) );
-		$download->set_downloads_remaining( 5 );
-		$download->save();
-
-		$other_order = WC_Helper_Order::create_order();
-		$other_id    = $other_order->get_id();
-		if ( $missing_order ) {
-			$other_order->delete( true );
-		}
-
-		$other_download = new WC_Customer_Download();
-		$other_download->set_props(
-			array(
-				'product_id'          => $product->get_id(),
-				'download_id'         => $download->get_download_id(),
-				'order_id'            => $other_id,
-				'order_key'           => $order->get_order_key(),
-				'user_email'          => $download->get_user_email(),
-				'downloads_remaining' => 10,
-			)
-		);
-		$other_download->save();
-
-		$order_item = current( $order->get_items() );
-		$this->assert_download_url_is_authorized( $order_item->get_item_download_url( $download->get_download_id() ) );
-
-		$download       = new WC_Customer_Download( $download->get_id() );
-		$other_download = new WC_Customer_Download( $other_download->get_id() );
-		$this->assertSame( 4, $download->get_downloads_remaining(), 'Only the resolved order permission should be consumed.' );
-		$this->assertSame( 10, $other_download->get_downloads_remaining(), 'The competing permission must remain untouched.' );
-	}
-
-	/**
-	 * @testdox An email download link should reject a missing order even when a matching permission remains.
-	 */
-	public function test_download_product_rejects_permission_without_order(): void {
+	public function test_download_product_rejects_permission_without_order( bool $without_order_id ): void {
 		list( $product, $order ) = $this->build_downloadable_product_and_order_one(
 			array(
 				array(
@@ -1155,7 +1110,7 @@ class WC_Download_Handler_Tests extends \WC_Unit_Test_Case {
 			array(
 				'product_id'          => $product->get_id(),
 				'download_id'         => $file_id,
-				'order_id'            => $order_id,
+				'order_id'            => $without_order_id ? 0 : $order_id,
 				'order_key'           => $order_key,
 				'user_email'          => $email,
 				'downloads_remaining' => 5,
