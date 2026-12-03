@@ -66,13 +66,66 @@ class ScheduledScanTest extends ScheduledScanTestCase {
 	}
 
 	/**
-	 * @testdox A requested scan sends no loopback while Action Scheduler's async runner lock is held, and stays queued for WP-Cron.
+	 * @testdox A scan requested just after an idle admin page still starts the queue runner.
+	 *
+	 * Action Scheduler sets the async runner lock on admin shutdown before it looks for due actions,
+	 * so a page with nothing to run leaves the lock held and sends no loopback.
 	 */
-	public function test_queue_respects_the_async_runner_lock(): void {
+	public function test_queue_starts_after_an_idle_admin_page(): void {
 		$this->log_in_by_cookie();
-		\ActionScheduler::lock()->set( 'async-request-runner' );
+		$screen = get_current_screen();
+		set_current_screen( 'dashboard' );
+		// The same early return as an idle queue: the lock is taken, then allow() declines.
+		add_filter( 'action_scheduler_allow_async_request_runner', '__return_false' );
+		try {
+			$during_page_load = $this->dispatches_while(
+				static function () {
+					\ActionScheduler_QueueRunner::instance()->maybe_dispatch_async_request();
+				},
+				false
+			);
+		} finally {
+			remove_filter( 'action_scheduler_allow_async_request_runner', '__return_false' );
+			set_current_screen( $screen ? $screen->id : 'front' );
+		}
+
+		$this->assertSame( array(), $during_page_load, 'An idle admin page does not start a runner' );
+		$this->assertTrue( \ActionScheduler::lock()->is_locked( 'async-request-runner' ), 'It still leaves the throttle lock set' );
 
 		$dispatched = $this->dispatches_while( array( $this->sut, 'queue' ) );
+
+		$this->assertSame( array( false ), $dispatched, 'The scan starts even though that lock is held' );
+		$this->assertCount( 1, $this->pending( ScheduledScan::RUN_NOW_HOOK ) );
+	}
+
+	/**
+	 * @testdox A requested scan sends no loopback while the queue is already at its batch limit, and stays queued.
+	 */
+	public function test_queue_sends_no_loopback_at_the_batch_limit(): void {
+		$this->log_in_by_cookie();
+		add_filter( 'action_scheduler_queue_runner_concurrent_batches', '__return_zero' );
+		try {
+			$this->assertTrue( \ActionScheduler::runner()->has_maximum_concurrent_batches() );
+			$dispatched = $this->dispatches_while( array( $this->sut, 'queue' ), false );
+		} finally {
+			remove_filter( 'action_scheduler_queue_runner_concurrent_batches', '__return_zero' );
+		}
+
+		$this->assertSame( array(), $dispatched );
+		$this->assertCount( 1, $this->pending( ScheduledScan::RUN_NOW_HOOK ) );
+	}
+
+	/**
+	 * @testdox A requested scan sends no loopback when Action Scheduler's runner filter disallows it.
+	 */
+	public function test_queue_sends_no_loopback_when_the_runner_is_disallowed(): void {
+		$this->log_in_by_cookie();
+		add_filter( 'action_scheduler_allow_async_request_runner', '__return_false', 11 );
+		try {
+			$dispatched = $this->dispatches_while( array( $this->sut, 'queue' ) );
+		} finally {
+			remove_filter( 'action_scheduler_allow_async_request_runner', '__return_false', 11 );
+		}
 
 		$this->assertSame( array(), $dispatched );
 		$this->assertCount( 1, $this->pending( ScheduledScan::RUN_NOW_HOOK ) );
@@ -119,12 +172,13 @@ class ScheduledScanTest extends ScheduledScanTestCase {
 	}
 
 	/**
-	 * Run a callback with Action Scheduler's runner allowed and its lock free, and record the loopback requests it sends.
+	 * Run a callback and record the loopback requests it sends.
 	 *
-	 * @param callable $callback What to run.
+	 * @param callable $callback     What to run.
+	 * @param bool     $allow_runner Whether to let the runner filter allow a loopback. Tests of that filter pass false.
 	 * @return array The blocking argument of each loopback request.
 	 */
-	private function dispatches_while( callable $callback ): array {
+	private function dispatches_while( callable $callback, bool $allow_runner = true ): array {
 		$dispatched = array();
 		$record     = static function ( $preempt, $args, $url ) use ( &$dispatched ) {
 			if ( is_string( $url ) && str_contains( $url, 'as_async_request_queue_runner' ) ) {
@@ -137,12 +191,16 @@ class ScheduledScanTest extends ScheduledScanTestCase {
 			return $preempt;
 		};
 		add_filter( 'pre_http_request', $record, 10, 3 );
-		add_filter( 'action_scheduler_allow_async_request_runner', '__return_true' );
+		if ( $allow_runner ) {
+			add_filter( 'action_scheduler_allow_async_request_runner', '__return_true' );
+		}
 		try {
 			$callback();
 		} finally {
 			remove_filter( 'pre_http_request', $record, 10 );
-			remove_filter( 'action_scheduler_allow_async_request_runner', '__return_true' );
+			if ( $allow_runner ) {
+				remove_filter( 'action_scheduler_allow_async_request_runner', '__return_true' );
+			}
 		}
 		return $dispatched;
 	}

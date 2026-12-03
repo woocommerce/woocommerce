@@ -128,7 +128,9 @@ class ScheduledScan implements RegisterHooksInterface {
 
 	/**
 	 * Run the queue now instead of on the next WP-Cron run or admin page load, which can be a minute away.
-	 * Takes Action Scheduler's async runner lock itself: its maybe_dispatch_async_request() only runs in admin pages, not REST.
+	 * Takes Action Scheduler's async runner lock when it is free: its maybe_dispatch_async_request() only runs in admin pages, not REST,
+	 * and it sets that lock before it looks for due actions, so an idle admin page holds the lock with no runner.
+	 * A queue already at its batch limit is refused by maybe_dispatch(), which also applies the runner filter.
 	 * Only for a user logged in by cookie, as the loopback request's nonce is checked against this request's cookies.
 	 * Otherwise, or if the loopback fails, WP-Cron runs the scan as before.
 	 */
@@ -140,7 +142,8 @@ class ScheduledScan implements RegisterHooksInterface {
 			return;
 		}
 		$lock = \ActionScheduler::lock();
-		if ( $lock->is_locked( 'async-request-runner' ) || ! $lock->set( 'async-request-runner' ) ) {
+		// An idle admin page leaves this lock set. Only a lost race for a free lock bails; a running queue is refused below.
+		if ( ! $lock->is_locked( 'async-request-runner' ) && ! $lock->set( 'async-request-runner' ) ) {
 			return;
 		}
 		$runner = new \ActionScheduler_AsyncRequest_QueueRunner( \ActionScheduler::store() );
