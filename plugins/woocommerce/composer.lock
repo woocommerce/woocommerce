@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "be14c341ed74b468579c064f6d4ffa2a",
+    "content-hash": "ab0445f50363e2958171aa4e02421592",
     "packages": [
         {
             "name": "automattic/block-delimiter",
@@ -1278,11 +1278,11 @@
         },
         {
             "name": "woocommerce/email-editor",
-            "version": "3.0.0",
+            "version": "3.0.0.1",
             "dist": {
                 "type": "path",
                 "url": "../../packages/php/email-editor",
-                "reference": "29f3ccaf17345e39056a1c7564d3c93f1150fc16"
+                "reference": "87285357ec8b010ae3dd283b81e69be81f5d82a6"
             },
             "require": {
                 "php": ">=7.4"
