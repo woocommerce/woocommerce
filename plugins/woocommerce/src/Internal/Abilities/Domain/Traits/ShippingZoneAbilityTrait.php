@@ -259,6 +259,21 @@ trait ShippingZoneAbilityTrait {
 	}
 
 	/**
+	 * Get the error for settings sent for a method that is not a Core method.
+	 *
+	 * @param string $method_id Shipping method ID.
+	 * @return \WP_Error
+	 */
+	private static function get_unsupported_settings_error( string $method_id ): \WP_Error {
+		return new \WP_Error(
+			'woocommerce_ability_shipping_method_settings_unsupported',
+			/* translators: %s: shipping method ID. */
+			sprintf( __( 'The %s method takes no settings here. Only the flat rate, free shipping and local pickup methods take settings. Other methods take the enabled state, the order and extension fields.', 'woocommerce' ), $method_id ),
+			array( 'status' => 400 )
+		);
+	}
+
+	/**
 	 * Get the error for a method that the write abilities do not change.
 	 *
 	 * @param string $method_id Shipping method ID.

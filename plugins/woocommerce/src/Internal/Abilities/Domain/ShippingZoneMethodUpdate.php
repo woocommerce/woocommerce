@@ -129,7 +129,7 @@ class ShippingZoneMethodUpdate extends ActionableAbility {
 	 */
 	protected function change( $subject, array $input ) {
 		if ( isset( $input['settings'] ) && ! self::is_core_method( $subject ) ) {
-			return self::get_unsupported_method_error( $subject->id );
+			return self::get_unsupported_settings_error( $subject->id );
 		}
 
 		$changes = self::prepare_method_changes( $subject, $input );
