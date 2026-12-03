@@ -7,7 +7,9 @@ use Automattic\WooCommerce\Checkout\Helpers\ReserveStockException;
 use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Internal\Orders\OrderAttributionController;
 use Automattic\WooCommerce\StoreApi\Exceptions\RouteException;
+use Automattic\WooCommerce\StoreApi\SessionHandler;
 use Automattic\WooCommerce\StoreApi\Utilities\Ucp\CartMapper;
+use Automattic\WooCommerce\StoreApi\Utilities\Ucp\CheckoutCompletionClaim;
 use Automattic\WooCommerce\StoreApi\Utilities\Ucp\CheckoutMapper;
 use Automattic\WooCommerce\StoreApi\Utilities\Ucp\Utils;
 
@@ -76,6 +78,39 @@ class CheckoutSessionsComplete extends AbstractCheckoutRoute {
 	 * @return \WP_REST_Response
 	 */
 	protected function get_route_post_response( \WP_REST_Request $request ) {
+		$claim = CheckoutCompletionClaim::acquire( $this->route_cart_id( $request ) );
+
+		if ( false === $claim ) {
+			return $this->ucp_error( 'CONFLICT', __( 'This checkout session is already being completed.', 'woocommerce' ), 'recoverable', 409, '$.status' );
+		}
+
+		if ( null === $claim ) {
+			return $this->ucp_error( 'TRANSPORT_ERROR', __( 'The checkout session could not be locked. Please try again.', 'woocommerce' ), 'recoverable', 503 );
+		}
+
+		try {
+			return $this->complete_claimed_checkout( $request );
+		} finally {
+			// Persist the hand-off before another completion can acquire the checkout-scoped claim.
+			if ( WC()->session instanceof SessionHandler ) {
+				WC()->session->save_data();
+			}
+			$claim->release();
+		}
+	}
+
+	/**
+	 * Complete a checkout while its checkout-scoped claim is held.
+	 *
+	 * @param \WP_REST_Request $request Request object.
+	 *
+	 * @phpstan-param \WP_REST_Request<array<string, mixed>> $request
+	 *
+	 * @throws \Throwable When holding stock fails for a reason other than stock, or a hook throws.
+	 *
+	 * @return \WP_REST_Response
+	 */
+	private function complete_claimed_checkout( \WP_REST_Request $request ): \WP_REST_Response {
 		$state = $this->open_checkout( true );
 
 		if ( $state instanceof \WP_REST_Response ) {

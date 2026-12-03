@@ -5,6 +5,8 @@ namespace Automattic\WooCommerce\StoreApi\Routes\V1\Ucp;
 
 use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\StoreApi\Schemas\V1\OrderSchema;
+use Automattic\WooCommerce\StoreApi\Utilities\OrderController;
+use Automattic\WooCommerce\StoreApi\Utilities\SessionConcurrencyGuard;
 use Automattic\WooCommerce\StoreApi\Utilities\Ucp\CheckoutMapper;
 use Automattic\WooCommerce\StoreApi\Utilities\Ucp\Utils;
 
@@ -65,6 +67,32 @@ abstract class AbstractCheckoutRoute extends AbstractCartRoute {
 	 * @return array<string, mixed>|\WP_REST_Response The state, or the 404/409 error response.
 	 */
 	protected function open_checkout( bool $for_update ) {
+		if ( $for_update ) {
+			$stored    = WC()->session ? WC()->session->get( self::CHECKOUT_SESSION_KEY ) : null;
+			$order_ids = array_unique(
+				array_filter(
+					array_map(
+						'absint',
+						array(
+							$this->get_draft_order_id(),
+							is_array( $stored ) ? ( $stored['order_id'] ?? 0 ) : 0,
+						)
+					)
+				)
+			);
+
+			foreach ( $order_ids as $order_id ) {
+				if ( ! OrderController::lock_order( $order_id ) ) {
+					return $this->ucp_error( 'CONFLICT', OrderController::get_order_lock_error_message(), 'recoverable', 409, '$.status' );
+				}
+			}
+
+			// The session was loaded before the order locks were held.
+			if ( WC()->session && SessionConcurrencyGuard::has_changed( WC()->session ) ) {
+				return $this->ucp_error( 'CONFLICT', __( 'This checkout session was changed by another request. Please try again.', 'woocommerce' ), 'recoverable', 409, '$.status' );
+			}
+		}
+
 		$state = $this->checkout_state();
 
 		if ( null === $state ) {

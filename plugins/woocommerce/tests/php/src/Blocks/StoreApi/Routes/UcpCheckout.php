@@ -9,6 +9,7 @@ namespace Automattic\WooCommerce\Tests\Blocks\StoreApi\Routes;
 
 use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\StoreApi\Routes\V1\Ucp\AbstractCheckoutRoute;
+use Automattic\WooCommerce\StoreApi\Utilities\Ucp\CheckoutCompletionClaim;
 use Automattic\WooCommerce\StoreApi\Utilities\Ucp\Utils;
 
 /**
@@ -455,6 +456,28 @@ class UcpCheckout extends ControllerTestCase {
 
 		$this->assertArrayHasKey( 'continue_url', $this->request( 'POST', $path . '/complete' )->get_data() );
 		$this->assertTrue( wc_get_order( $order_id )->has_status( OrderStatus::CANCELLED ), 'The retry cancels the order the failed attempt left payable.' );
+	}
+
+	/**
+	 * @testdox A completion using another idempotency key is refused while the checkout-scoped completion claim is held.
+	 */
+	public function test_complete_refuses_a_concurrent_checkout_claim(): void {
+		$created = $this->create_ready_checkout();
+		$claim   = CheckoutCompletionClaim::acquire( $created['id'] );
+
+		if ( ! $claim instanceof CheckoutCompletionClaim ) {
+			$this->fail( 'The test must own the checkout completion claim.' );
+		}
+
+		try {
+			$response = $this->request( 'POST', '/checkout-sessions/' . $created['id'] . '/complete' );
+
+			$this->assertSame( 409, $response->get_status() );
+			$this->assertSame( 'CONFLICT', $response->get_data()['messages'][0]['code'] );
+			$this->assertSame( 0, (int) WC()->session->get( 'store_api_draft_order' ), 'The refused worker must not create an order.' );
+		} finally {
+			$claim->release();
+		}
 	}
 
 	/**
