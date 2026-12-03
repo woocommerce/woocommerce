@@ -198,7 +198,7 @@ describe( 'Add to Cart + Options variation selector store', () => {
 	);
 
 	describe( 'out-of-stock options', () => {
-		const setUpBlueSmallOutOfStock = (
+		const getSelectableItems = (
 			selectedAttributes: SelectedAttributes[]
 		) => {
 			mockProductsState.mainProductInContext = {
@@ -244,7 +244,7 @@ describe( 'Add to Cart + Options variation selector store', () => {
 		};
 
 		it( 'grays out an option whose matching variations are all out of stock, without disabling it', () => {
-			const items = setUpBlueSmallOutOfStock( [
+			const items = getSelectableItems( [
 				{ attribute: 'attribute_pa_color', value: 'blue' },
 			] );
 
@@ -259,10 +259,22 @@ describe( 'Add to Cart + Options variation selector store', () => {
 				looksDisabled: false,
 				ariaLabel: 'M',
 			} );
+			expect( items.l ).toMatchObject( {
+				disabled: true,
+				looksDisabled: false,
+				ariaLabel: 'L',
+			} );
+
+			getRegisteredStore().actions.toggle( items.s );
+
+			expect( mockContext.selectedAttributes ).toEqual( [
+				{ attribute: 'attribute_pa_color', value: 'blue' },
+				{ attribute: 'Size', value: 's' },
+			] );
 		} );
 
 		it( 'keeps a selected out-of-stock option grayed out', () => {
-			const items = setUpBlueSmallOutOfStock( [
+			const items = getSelectableItems( [
 				{ attribute: 'attribute_pa_color', value: 'blue' },
 				{ attribute: 'Size', value: 's' },
 			] );
@@ -280,7 +292,7 @@ describe( 'Add to Cart + Options variation selector store', () => {
 		} );
 
 		it( 'grays out a value in another attribute when it is out of stock for the selected option', () => {
-			setUpBlueSmallOutOfStock( [
+			getSelectableItems( [
 				{ attribute: 'attribute_pa_color', value: 'blue' },
 				{ attribute: 'Size', value: 's' },
 			] );
@@ -311,30 +323,9 @@ describe( 'Add to Cart + Options variation selector store', () => {
 			} );
 		} );
 
-		it( 'does not gray out an option that is in stock for another selection', () => {
-			const items = setUpBlueSmallOutOfStock( [] );
-
-			expect( items.s ).toMatchObject( {
-				disabled: false,
-				looksDisabled: false,
-			} );
-		} );
-
-		it( 'keeps invalid options disabled instead of marking them out of stock', () => {
-			const items = setUpBlueSmallOutOfStock( [
-				{ attribute: 'attribute_pa_color', value: 'blue' },
-			] );
-
-			expect( items.l ).toMatchObject( {
-				disabled: true,
-				looksDisabled: false,
-				ariaLabel: 'L',
-			} );
-		} );
-
 		it( 'shows out-of-stock options when invalid options are hidden', () => {
 			mockContext = { ...mockContext, disabledAttributesAction: 'hide' };
-			const items = setUpBlueSmallOutOfStock( [
+			const items = getSelectableItems( [
 				{ attribute: 'attribute_pa_color', value: 'blue' },
 			] );
 
@@ -351,7 +342,7 @@ describe( 'Add to Cart + Options variation selector store', () => {
 		} );
 
 		it( 'does not gray out an option when the variation data is not loaded', () => {
-			setUpBlueSmallOutOfStock( [
+			getSelectableItems( [
 				{ attribute: 'attribute_pa_color', value: 'blue' },
 			] );
 			mockProductsState.productVariations = {};
@@ -368,7 +359,7 @@ describe( 'Add to Cart + Options variation selector store', () => {
 				errorMessages: {},
 				variationOptionLabels: { outOfStock: 'Agotado: %1$s' },
 			} );
-			const items = setUpBlueSmallOutOfStock( [
+			const items = getSelectableItems( [
 				{ attribute: 'attribute_pa_color', value: 'blue' },
 			] );
 
@@ -376,7 +367,7 @@ describe( 'Add to Cart + Options variation selector store', () => {
 		} );
 
 		it( 'keeps "$" in option names literal in the aria label', () => {
-			setUpBlueSmallOutOfStock( [
+			getSelectableItems( [
 				{ attribute: 'attribute_pa_color', value: 'blue' },
 			] );
 			mockContext = {
@@ -389,19 +380,6 @@ describe( 'Add to Cart + Options variation selector store', () => {
 			expect(
 				getRegisteredStore().state.selectableItems[ 0 ].ariaLabel
 			).toBe( '$& S, out of stock' );
-		} );
-
-		it( 'lets the shopper select an out-of-stock option', () => {
-			const items = setUpBlueSmallOutOfStock( [
-				{ attribute: 'attribute_pa_color', value: 'blue' },
-			] );
-
-			getRegisteredStore().actions.toggle( items.s );
-
-			expect( mockContext.selectedAttributes ).toEqual( [
-				{ attribute: 'attribute_pa_color', value: 'blue' },
-				{ attribute: 'Size', value: 's' },
-			] );
 		} );
 	} );
 

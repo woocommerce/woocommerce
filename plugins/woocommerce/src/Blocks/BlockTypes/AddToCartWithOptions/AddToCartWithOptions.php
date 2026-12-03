@@ -285,7 +285,6 @@ class AddToCartWithOptions extends AbstractBlock {
 							$product->get_name()
 						),
 					),
-					// Not HTML-escaped: used as an attribute value, and wp_interactivity_config() JSON-encodes it.
 					'variationOptionLabels' => array(
 						/* translators: %s: variation option name, e.g. "Blue" or "Small". */
 						'outOfStock' => __( '%s, out of stock', 'woocommerce' ),
