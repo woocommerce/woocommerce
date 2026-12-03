@@ -4,12 +4,12 @@
 import { render, screen, fireEvent } from '@testing-library/react';
 import React from 'react';
 
+const REVIEW_URL =
+	'https://store.test/wp-admin/admin.php?page=wc-addons&section=helper&wc-helper-review=1&wc-helper-nonce=abc';
+
 jest.mock( '../../../../../../utils/admin-settings', () => ( {
 	ADMIN_URL: 'https://store.test/wp-admin/',
-	getAdminSetting: jest.fn( () => ( {
-		reviewURL:
-			'https://store.test/wp-admin/admin.php?page=wc-addons&section=helper&wc-helper-review=1&wc-helper-nonce=abc',
-	} ) ),
+	getAdminSetting: jest.fn(),
 } ) );
 
 /**
@@ -19,7 +19,11 @@ import { getAdminSetting } from '../../../../../../utils/admin-settings';
 import ActionsDropdownMenu from '../actions-dropdown-menu';
 import { Subscription } from '../../../types';
 
-function openMenu( subscription: Partial< Subscription > ) {
+function openMenu(
+	subscription: Partial< Subscription >,
+	reviewURL = REVIEW_URL
+) {
+	( getAdminSetting as jest.Mock ).mockReturnValue( { reviewURL } );
 	render(
 		<ActionsDropdownMenu
 			subscription={
@@ -39,21 +43,29 @@ describe( 'ActionsDropdownMenu', () => {
 		[
 			'shows the review item when WooCommerce.com allows it',
 			{ can_review: true },
+			REVIEW_URL,
 			true,
 		],
-		[ 'hides the review item without can_review', {}, false ],
+		[ 'hides the review item without can_review', {}, REVIEW_URL, false ],
 		[
 			'hides the review item on rows without a product key',
 			{ can_review: true, product_key: '' },
+			REVIEW_URL,
 			false,
 		],
-	] )( '%s', ( _, subscription, expected ) => {
-		openMenu( subscription );
+		[
+			'hides the review item when the page has no review route',
+			{ can_review: true },
+			'',
+			false,
+		],
+	] )( '%s', ( _, subscription, reviewURL, expected ) => {
+		openMenu( subscription, reviewURL );
 
 		expect(
-			screen.queryByRole( 'menuitem', {
-				name: 'Leave a review',
-			} ) !== null
+			Boolean(
+				screen.queryByRole( 'menuitem', { name: 'Leave a review' } )
+			)
 		).toBe( expected );
 	} );
 
@@ -77,16 +89,5 @@ describe( 'ActionsDropdownMenu', () => {
 			'noopener',
 		] );
 		open.mockRestore();
-	} );
-
-	it( 'hides the review item when the page has no review route', () => {
-		( getAdminSetting as jest.Mock ).mockReturnValueOnce( {} );
-		openMenu( { can_review: true } );
-
-		expect(
-			screen.queryByRole( 'menuitem', {
-				name: 'Leave a review',
-			} )
-		).toBeNull();
 	} );
 } );

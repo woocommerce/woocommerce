@@ -91,15 +91,6 @@ class WC_Helper_Admin {
 			'isConnected'                   => WC_Helper::is_site_connected(),
 			'connectURL'                    => self::get_connection_url(),
 			'reConnectURL'                  => self::get_connection_url( true ),
-			'reviewURL'                     => add_query_arg(
-				array(
-					'page'             => 'wc-addons',
-					'section'          => 'helper',
-					'wc-helper-review' => 1,
-					'wc-helper-nonce'  => wp_create_nonce( 'review' ),
-				),
-				admin_url( 'admin.php' )
-			),
 			'userEmail'                     => $auth_user_email,
 			'userAvatar'                    => get_avatar_url( $auth_user_email, array( 'size' => '48' ) ),
 			'storeCountry'                  => wc_get_base_location()['country'],
@@ -134,6 +125,15 @@ class WC_Helper_Admin {
 				$settings['wccomHelper']['connection_url_notice']        = WC_Woo_Helper_Connection::get_connection_url_notice();
 				$settings['wccomHelper']['has_host_plan_orders']         = WC_Woo_Helper_Connection::has_host_plan_orders();
 				$settings['wccomHelper']['maybe_deleted_connection']     = WC_Woo_Helper_Connection::get_deleted_connection_notice();
+				$settings['wccomHelper']['reviewURL']                    = add_query_arg(
+					array(
+						'page'             => 'wc-addons',
+						'section'          => 'helper',
+						'wc-helper-review' => 1,
+						'wc-helper-nonce'  => wp_create_nonce( 'review' ),
+					),
+					admin_url( 'admin.php' )
+				);
 
 				// The "Connected to <email>" banner on My Subscriptions stays hidden once dismissed.
 				$settings['wccomHelper']['show_connected_account_notice'] = PluginsHelper::should_show_notice( PluginsHelper::DISMISS_CONNECTED_ACCOUNT_NOTICE, false );

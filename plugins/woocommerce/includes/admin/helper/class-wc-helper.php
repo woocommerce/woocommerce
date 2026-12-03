@@ -1606,7 +1606,7 @@ class WC_Helper {
 	 * @return string|WP_Error A WooCommerce.com URL, or an error when there is nowhere safe to redirect to.
 	 */
 	private static function get_subscription_review_url( string $product_key ) {
-		if ( '' === $product_key || ! self::get_subscription( $product_key ) ) {
+		if ( '' === $product_key || ! wp_list_filter( self::get_subscriptions(), array( 'product_key' => $product_key ) ) ) {
 			return new WP_Error(
 				'woocommerce_helper_review_unknown_subscription',
 				__( 'We couldn\'t find a subscription for this product. Refresh My Subscriptions and try again.', 'woocommerce' ),
