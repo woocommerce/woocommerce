@@ -1,5 +1,5 @@
 ---
-sidebar_position: 4.5
+sidebar_position: 2.5
 sidebar_label: 'Payouts and revenue share'
 ---
 

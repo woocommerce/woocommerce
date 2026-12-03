@@ -437,16 +437,23 @@ html[class*='docs-doc-id-getting-started/README'] .markdown-copy-button {
   content: '';
   position: absolute;
   inset: 0;
-  border-radius: inherit;
 }
 
 .woo-docs-homepage__capability-card--linked:hover {
   border-color: var(--woo-home-accent);
 }
 
-.woo-docs-homepage__capability-card--linked:focus-within {
+.woo-docs-homepage__capability-card--linked .hash-link {
+  display: none;
+}
+
+.woo-docs-homepage__capability-card--linked:has(a:focus-visible) {
   outline: 2px solid #873eff;
   outline-offset: 3px;
+}
+
+.woo-docs-homepage__capability-card--linked a:focus-visible {
+  outline: none;
 }
 
 /* Cap width on very large screens (landing page only) */
