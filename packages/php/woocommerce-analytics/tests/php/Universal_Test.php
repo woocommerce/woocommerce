@@ -485,9 +485,11 @@ class Universal_Test extends BaseTestCase {
 	}
 
 	/**
-	 * Registering the tracker's hooks stores the found-from page before the add to cart event reads it, and copies it at checkout.
+	 * Registering the tracker's hooks stores the found-from page before the add to cart event reads it, and copies it at checkout
+	 * without a per-line callback during classic checkout.
 	 */
 	public function test_init_hooks_stores_the_found_from_page_before_the_add_to_cart_event(): void {
+		remove_all_actions( 'woocommerce_checkout_create_order_line_item' );
 		// Cached cart and checkout scans, so registering the hooks does not look the pages up.
 		$transients = array(
 			'jetpack_woocommerce_analytics_cart_checkout_content_sources' => array(
@@ -511,32 +513,61 @@ class Universal_Test extends BaseTestCase {
 		$this->assertIsInt( $remember_priority );
 		$this->assertLessThan( has_action( 'woocommerce_add_to_cart', array( $universal, 'capture_add_to_cart' ) ), $remember_priority );
 
-		$item = new class() {
-			/**
-			 * Line meta.
-			 *
-			 * @var array
-			 */
-			public $meta = array();
+		$line = static function ( $cart_item = null ) {
+			$item = new class() {
+				/**
+				 * Line meta.
+				 *
+				 * @var array
+				 */
+				public $meta = array();
 
-			/**
-			 * Set a meta value.
-			 *
-			 * @param string $key   Key.
-			 * @param mixed  $value Value.
-			 */
-			public function update_meta_data( $key, $value ) {
-				$this->meta[ $key ] = $value;
-			}
+				/**
+				 * Cart item the line was created from, set by WooCommerce on new lines only.
+				 *
+				 * @var array|null
+				 */
+				public $legacy_values;
+
+				/**
+				 * Set a meta value.
+				 *
+				 * @param string $key   Key.
+				 * @param mixed  $value Value.
+				 */
+				public function update_meta_data( $key, $value ) {
+					$this->meta[ $key ] = $value;
+				}
+			};
+			$item->legacy_values = $cart_item;
+			return $item;
 		};
+		$from_cart = array( Found_From::CART_ITEM_KEY => '/shop' );
+
 		$_COOKIE['tk_ai'] = 'test-visitor-id-1234567890ab';
 		try {
-			do_action( 'woocommerce_checkout_create_order_line_item', $item, 'key1', array( Found_From::CART_ITEM_KEY => '/shop' ), new WC_Order() );
+			$this->assertFalse( has_action( 'woocommerce_checkout_create_order_line_item' ), 'No per-line callback, so classic checkout keeps a resumed order\'s items.' );
+
+			$new   = $line( $from_cart );
+			$kept  = $line();
+			$order = new WC_Order();
+			$order->set_items( array( $new, $kept ) );
+			do_action( 'woocommerce_checkout_create_order', $order, array() );
+			$this->assertSame( array( Found_From::META_KEY => '/shop' ), $new->meta, 'Classic checkout copies the value to new lines.' );
+			$this->assertSame( array(), $kept->meta, 'Lines kept from an earlier attempt are left alone.' );
+
+			apply_filters( 'rest_request_before_callbacks', null, array(), new \WP_REST_Request( 'GET', '/wp/v2/posts' ) );
+			$this->assertFalse( has_action( 'woocommerce_checkout_create_order_line_item' ), 'Other REST routes add nothing.' );
+
+			apply_filters( 'rest_request_before_callbacks', null, array(), new \WP_REST_Request( 'POST', '/wc/store/v1/checkout' ) );
+			$store_api_line = $line();
+			do_action( 'woocommerce_checkout_create_order_line_item', $store_api_line, 'key1', $from_cart, new WC_Order() );
+			$this->assertSame( array( Found_From::META_KEY => '/shop' ), $store_api_line->meta, 'Store API checkout copies the value as each line is created.' );
 		} finally {
+			remove_all_actions( 'woocommerce_checkout_create_order_line_item' );
 			unset( $_COOKIE['tk_ai'] );
 			$this->reset_pixel_batch_queue();
 		}
-		$this->assertSame( array( Found_From::META_KEY => '/shop' ), $item->meta, 'Checkout copies the value through the registered hook.' );
 	}
 
 	/**
