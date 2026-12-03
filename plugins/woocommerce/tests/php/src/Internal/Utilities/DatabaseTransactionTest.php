@@ -326,7 +326,7 @@ class DatabaseTransactionTest extends WC_Unit_Test_Case {
 			 *
 			 * @var string
 			 */
-			public $commit_error = '';
+			public $error = '';
 
 			/**
 			 * Error of the latest query.
@@ -343,7 +343,7 @@ class DatabaseTransactionTest extends WC_Unit_Test_Case {
 			 */
 			public function query( $query ) {
 				apply_filters( 'query', $query );
-				$this->last_error = 'COMMIT' === $query ? $this->commit_error : '';
+				$this->last_error = 'COMMIT' === $query ? $this->error : '';
 				return false;
 			}
 
@@ -367,10 +367,10 @@ class DatabaseTransactionTest extends WC_Unit_Test_Case {
 				return false;
 			}
 		};
-		$wpdb->commit_error = $error;
 
 		try {
-			$result = DatabaseTransaction::run(
+			$wpdb->error = $error;
+			$result      = DatabaseTransaction::run(
 				function () {
 					DatabaseTransaction::after_commit( $this->label( 'a' ) );
 					return 'done';
