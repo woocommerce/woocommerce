@@ -1095,6 +1095,21 @@ class WC_Tax_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox resolve_tax_class() keeps two slugs apart that loose comparison treats as equal.
+	 *
+	 * get_tax_class_by() filters with ==, so a lookup for '1e2' returns the '100' class. Each
+	 * result is confirmed against the field that was looked up.
+	 */
+	public function test_resolve_tax_class_separates_numerically_equal_slugs(): void {
+		WC_Tax::create_tax_class( '100', '100' );
+		WC_Tax::create_tax_class( '1e2', '1e2' );
+
+		$this->assertSame( '100', WC_Tax::get_tax_class_by( 'slug', '1e2' )['slug'], 'A loose lookup returns the other class.' );
+		$this->assertSame( '100', WC_Tax::resolve_tax_class( '100' ), 'Each slug should resolve to itself.' );
+		$this->assertSame( '1e2', WC_Tax::resolve_tax_class( '1e2' ), 'The numerically equal slug should resolve to itself too.' );
+	}
+
+	/**
 	 * @testdox resolve_tax_class() returns null for a value no class has.
 	 *
 	 * @testWith ["no-such-class"]
