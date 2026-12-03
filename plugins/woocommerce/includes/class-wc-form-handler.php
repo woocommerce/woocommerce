@@ -849,7 +849,8 @@ class WC_Form_Handler {
 
 				$order = PaymentRecovery::get_uncached_order( $order_id );
 
-				if ( $order && PaymentRecovery::order_moved_past_payment( $order ) ) {
+				// woocommerce_order_needs_payment can keep an order payable in a status order_moved_past_payment() counts as paid.
+				if ( $order && ! $order->needs_payment() && PaymentRecovery::order_moved_past_payment( $order ) ) {
 					wp_safe_redirect( $order->get_checkout_order_received_url() );
 					exit;
 				}

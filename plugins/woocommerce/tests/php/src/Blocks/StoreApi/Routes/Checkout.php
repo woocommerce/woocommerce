@@ -3639,6 +3639,29 @@ class Checkout extends \WP_Test_REST_TestCase {
 	}
 
 	/**
+	 * @testdox Existing order payment pays an order that an extension makes payable through woocommerce_order_needs_payment.
+	 */
+	public function test_checkout_order_pays_order_made_payable_by_needs_payment_filter(): void {
+		$order = $this->create_pay_for_order_with_shipping_address();
+		$order->set_status( OrderStatus::ON_HOLD );
+		$order->save();
+		$order_id = $order->get_id();
+		add_filter(
+			'woocommerce_order_needs_payment',
+			function ( $needs_payment, $filtered_order ) use ( $order_id ) {
+				return $filtered_order->get_id() === $order_id ? true : $needs_payment;
+			},
+			10,
+			2
+		);
+		$payments_before = did_action( 'woocommerce_store_api_checkout_order_processed' );
+
+		$response = $this->dispatch_pay_for_order_request( $order );
+
+		$this->assertGreaterThan( $payments_before, did_action( 'woocommerce_store_api_checkout_order_processed' ), 'The order should reach the payment step: ' . print_r( $response->get_data(), true ) );
+	}
+
+	/**
 	 * @testdox Existing order payment returns 409 and takes no payment while another request holds the order.
 	 */
 	public function test_checkout_order_refuses_order_locked_by_another_request(): void {

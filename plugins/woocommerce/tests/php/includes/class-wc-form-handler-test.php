@@ -222,6 +222,31 @@ class WC_Form_Handler_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox pay_action() pays an order that an extension makes payable through woocommerce_order_needs_payment.
+	 *
+	 * @covers WC_Form_Handler::pay_action()
+	 */
+	public function test_pay_action_pays_order_made_payable_by_needs_payment_filter(): void {
+		$order = $this->create_customer_order_for_pay_action();
+		$order->set_status( OrderStatus::ON_HOLD );
+		$order->save();
+		$order_id = $order->get_id();
+		add_filter(
+			'woocommerce_order_needs_payment',
+			function ( $needs_payment, $filtered_order ) use ( $order_id ) {
+				return $filtered_order->get_id() === $order_id ? true : $needs_payment;
+			},
+			10,
+			2
+		);
+
+		$result = $this->run_pay_action( $order, $order->get_order_key() );
+
+		$this->assertNull( $result['redirect'], 'An order the filter makes payable has not moved past payment.' );
+		$this->assertTrue( $result['processed'], 'The order should reach the payment step.' );
+	}
+
+	/**
 	 * @testdox pay_action() shows the lock notice and takes no payment while another request holds the order.
 	 *
 	 * @covers WC_Form_Handler::pay_action()
