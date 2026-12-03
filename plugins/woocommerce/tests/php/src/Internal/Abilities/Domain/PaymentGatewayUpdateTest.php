@@ -409,6 +409,27 @@ class PaymentGatewayUpdateTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should move a gateway saved above the maximum integer position first, and report the position checkout lists.
+	 */
+	public function test_moves_a_gateway_saved_above_max_int_first(): void {
+		update_option(
+			'woocommerce_gateway_order',
+			array(
+				'bacs'   => 0,
+				'cheque' => 1,
+				'cod'    => 1.0e19,
+			)
+		);
+		self::reload_payment_gateways();
+
+		$result = $this->move_gateway( 'cod', 0 );
+
+		$listed = array_search( 'cod', wp_list_pluck( WC()->payment_gateways()->payment_gateways, 'id' ), true );
+		$this->assertSame( 0, $listed, 'Checkout should list Cash on delivery first.' );
+		$this->assertSame( $listed, $result['payment_gateway']['order'], 'The response should give the position checkout uses.' );
+	}
+
+	/**
 	 * @testdox Should refuse a title that is empty once markup and whitespace are removed, and keep the saved title.
 	 *
 	 * @testWith ["   "]

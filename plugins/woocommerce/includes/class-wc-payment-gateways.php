@@ -141,18 +141,19 @@ class WC_Payment_Gateways {
 				++$order_end;
 			}
 
-			$sortable[] = array( $position, $key_index, count( $sortable ), $gateway );
+			// Keyed by ID, so the last loaded copy of a gateway wins.
+			$sortable[ $gateway->id ] = array( $position, $key_index, $gateway );
 		}
 
-		// Break ties by option key order, as the Payments settings page does when it normalizes the option, then by load order.
+		// Break ties by option key order, as the Payments settings page does when it normalizes the option.
 		usort(
 			$sortable,
 			static function ( $a, $b ) {
-				return array( $a[0], $a[1], $a[2] ) <=> array( $b[0], $b[1], $b[2] );
+				return array( $a[0], $a[1] ) <=> array( $b[0], $b[1] );
 			}
 		);
 
-		$this->payment_gateways = array_column( $sortable, 3 );
+		$this->payment_gateways = array_column( $sortable, 2 );
 
 		add_action( 'wc_payment_gateways_initialized', array( $this, 'on_payment_gateways_initialized' ) );
 		/**

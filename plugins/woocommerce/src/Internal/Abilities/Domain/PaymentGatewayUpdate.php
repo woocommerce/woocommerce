@@ -265,6 +265,7 @@ class PaymentGatewayUpdate extends AbstractDomainAbility implements AbilityDefin
 	 * Mirrors how WC_Payment_Gateways::init() sorts gateways: by their saved
 	 * order, with unordered gateways after them. The loaded gateways keep the
 	 * order they had when they loaded, even after a move in the same request.
+	 * Ties rely on the IDs arriving in init() order.
 	 *
 	 * @param array<int, string> $ids Gateway IDs.
 	 * @return array<int, string>
@@ -275,7 +276,7 @@ class PaymentGatewayUpdate extends AbstractDomainAbility implements AbilityDefin
 		$end       = PHP_INT_MAX - count( $ids );
 
 		foreach ( $ids as $gateway_id ) {
-			$positions[ $gateway_id ] = isset( $saved[ $gateway_id ] ) && is_numeric( $saved[ $gateway_id ] ) ? (int) $saved[ $gateway_id ] : $end++;
+			$positions[ $gateway_id ] = isset( $saved[ $gateway_id ] ) && is_numeric( $saved[ $gateway_id ] ) ? $saved[ $gateway_id ] + 0 : $end++;
 		}
 
 		asort( $positions );

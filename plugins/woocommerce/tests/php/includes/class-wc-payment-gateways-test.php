@@ -693,6 +693,28 @@ class WC_Payment_Gateways_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should list a gateway registered twice only once, keeping the last loaded copy.
+	 */
+	public function test_init_keeps_last_copy_of_gateway_registered_twice(): void {
+		update_option( 'woocommerce_gateway_order', array( WC_Gateway_BACS::ID => 0 ) );
+
+		$first_copy = new WC_Gateway_BACS();
+		$last_copy  = new WC_Gateway_BACS();
+		$register   = static function () use ( $first_copy, $last_copy ) {
+			return array( $first_copy, $last_copy );
+		};
+		add_filter( 'woocommerce_payment_gateways', $register );
+
+		try {
+			$sut = new WC_Payment_Gateways();
+		} finally {
+			remove_filter( 'woocommerce_payment_gateways', $register );
+		}
+
+		$this->assertSame( array( $last_copy ), $sut->payment_gateways, 'Only the last loaded copy should be listed.' );
+	}
+
+	/**
 	 * Enable all payment gateways.
 	 */
 	private function enable_all_gateways() {
