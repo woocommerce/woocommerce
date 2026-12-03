@@ -73,4 +73,48 @@ describe( 'Notices', () => {
 		);
 		expect( link ).toHaveAttribute( 'target', '_blank' );
 	} );
+
+	describe( 'when a new notice appears', () => {
+		const addNotice = ( productKey: string ) =>
+			act( () => {
+				void dispatch( noticeStore ).addNotice(
+					productKey,
+					'Couldn’t open the review form.',
+					NoticeStatus.Error
+				);
+			} );
+
+		beforeEach( () => {
+			jest.spyOn( window, 'scrollBy' ).mockImplementation( () => {} );
+			const { prototype } = window.HTMLElement;
+			jest.spyOn( prototype, 'getBoundingClientRect' ).mockReturnValue( {
+				top: -400,
+				bottom: -300,
+			} as ReturnType< typeof prototype.getBoundingClientRect > );
+		} );
+
+		afterEach( () => {
+			jest.restoreAllMocks();
+			act( () => {
+				void dispatch( noticeStore ).removeNotice( 'review-key' );
+			} );
+		} );
+
+		it( 'scrolls an off-screen notice into view', () => {
+			render( <Notices /> );
+			addNotice( 'review-key' );
+
+			expect( window.scrollBy ).toHaveBeenCalledWith( {
+				top: -416,
+				behavior: 'smooth',
+			} );
+		} );
+
+		it( 'does not scroll for notices already there on first render', () => {
+			addNotice( 'review-key' );
+			render( <Notices /> );
+
+			expect( window.scrollBy ).not.toHaveBeenCalled();
+		} );
+	} );
 } );

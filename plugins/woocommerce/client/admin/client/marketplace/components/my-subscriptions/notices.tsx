@@ -3,7 +3,9 @@
  */
 import { ComponentProps } from 'react';
 import { ExternalLink, Notice } from '@wordpress/components';
+import { useReducedMotion } from '@wordpress/compose';
 import { useSelect } from '@wordpress/data';
+import { useEffect, useRef } from '@wordpress/element';
 
 /**
  * Internal dependencies
@@ -37,11 +39,56 @@ const opensInNewTab = (
 ): action is NoticeAction & { url: string } =>
 	!! action.url && !! action.openInNewTab;
 
+// The admin bar and the sticky marketplace header (the wc-admin header is off on this page) would cover a notice at the top.
+const getFixedHeaderBottom = () =>
+	Math.max(
+		0,
+		...Array.from(
+			document.querySelectorAll(
+				'#wpadminbar, .woocommerce-marketplace__header-container'
+			),
+			( element ) => element.getBoundingClientRect().bottom
+		)
+	);
+
 export default function Notices() {
 	const notices: NoticeType[] = useSelect(
 		( select ) => select( noticeStore ).notices(),
 		[]
 	);
+	const containerRef = useRef< HTMLDivElement >( null );
+	const renderedKeys = useRef< string[] | null >( null );
+	const isReducedMotion = useReducedMotion();
+
+	// Row actions sit far below the notices, so bring a new error into view.
+	useEffect( () => {
+		const keys = notices.map( ( notice ) => notice.productKey );
+		const previousKeys = renderedKeys.current;
+		renderedKeys.current = keys;
+
+		if ( ! previousKeys ) {
+			return;
+		}
+
+		const index = keys.findIndex(
+			( key ) => ! previousKeys.includes( key )
+		);
+		const element = containerRef.current?.children[ index ];
+		if ( ! element ) {
+			return;
+		}
+
+		const headerBottom = getFixedHeaderBottom();
+		const { top, bottom } = element.getBoundingClientRect();
+		if ( top >= headerBottom && bottom <= window.innerHeight ) {
+			return;
+		}
+
+		window.scrollBy( {
+			top: top - headerBottom - 16,
+			behavior: isReducedMotion ? 'auto' : 'smooth',
+		} );
+	}, [ notices, isReducedMotion ] );
 
 	const errorNotices = [];
 	for ( const notice of notices ) {
@@ -76,5 +123,5 @@ export default function Notices() {
 			</Notice>
 		);
 	}
-	return <>{ errorNotices }</>;
+	return <div ref={ containerRef }>{ errorNotices }</div>;
 }
