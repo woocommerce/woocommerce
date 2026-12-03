@@ -100,6 +100,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       commit_count: ${{ steps.count-commits.outputs.commit_count }}
+      changelog_pr_count: ${{ steps.count-changelog-prs.outputs.changelog_pr_count }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
@@ -115,6 +116,53 @@ jobs:
           COMMIT_COUNT=$(git rev-list --count "${CURRENT_BRANCH}" "^${PREVIOUS_BRANCH}")
           echo "Found ${COMMIT_COUNT} commits in the ${{ needs.extract-versions.outputs.current_version }} release"
           echo "commit_count=${COMMIT_COUNT}" >> "$GITHUB_OUTPUT"
+
+      - name: Count unique PRs in the packaged changelog
+        id: count-changelog-prs
+        continue-on-error: true
+        timeout-minutes: 2
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ inputs.version }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          # Manual runs can use X.Y; the stable release tag is X.Y.0.
+          if [[ "$RELEASE_TAG" =~ ^[0-9]+\.[0-9]+$ ]]; then
+            RELEASE_TAG="$RELEASE_TAG.0"
+          fi
+
+          temp_dir=$(mktemp -d)
+          trap 'rm -rf "$temp_dir"' EXIT
+          gh release download "$RELEASE_TAG" --pattern woocommerce.zip --output "$temp_dir/woocommerce.zip"
+          unzip -p "$temp_dir/woocommerce.zip" woocommerce/readme.txt > "$temp_dir/readme.txt"
+
+          # Limit the count to the requested version and deduplicate PR links.
+          if ! pr_count=$(awk -v version="$RELEASE_TAG" '
+            { sub(/\r$/, "") }
+            /^== / && found { exit }
+            $1 == "=" && $NF == "=" {
+              if (found) exit
+              if ($2 == version) found = 1
+              next
+            }
+            found {
+              while (match($0, /https:\/\/github\.com\/woocommerce\/woocommerce\/pull\/[0-9]+/)) {
+                prs[substr($0, RSTART, RLENGTH)] = 1
+                $0 = substr($0, RSTART + RLENGTH)
+              }
+            }
+            END {
+              if (!found) exit 1
+              print length(prs)
+            }
+          ' "$temp_dir/readme.txt"); then
+            echo "::warning::No changelog section found for $RELEASE_TAG in the release package."
+            exit 1
+          fi
+
+          echo "Found $pr_count unique PRs in the $RELEASE_TAG changelog"
+          echo "changelog_pr_count=$pr_count" >> "$GITHUB_OUTPUT"
 
   generate-contributors-list:
     name: Generate contributors list
@@ -334,6 +382,7 @@ jobs:
             :woo: *WooCommerce ${{ needs.extract-versions.outputs.current_version }} Release Summary*
 
             📊 *Statistics:*
+            • PRs in the changelog: ${{ needs.count-commits.outputs.changelog_pr_count || 'Unavailable' }}
             • Commits: ${{ needs.count-commits.outputs.commit_count }}
             • Contributors: ${{ needs.generate-contributors-list.outputs.contributor_count }}
             • <${{ needs.generate-contributors-list.outputs.artifact_url }}|Download Contributors List>
