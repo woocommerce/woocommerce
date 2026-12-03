@@ -95,6 +95,36 @@ class ProductAttributeCreateTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox A term added at init priority 4 survives WooCommerce's taxonomy registration at priority 5.
+	 */
+	public function test_early_attribute_term_survives_taxonomy_registration(): void {
+		global $wp_actions;
+
+		// The test suite has already run init. Replay only the callbacks needed for this test.
+		remove_all_actions( 'init' );
+		unset( $wp_actions['init'], $wp_actions['woocommerce_after_register_taxonomy'] );
+		unregister_taxonomy( 'product_type' );
+
+		$term = null;
+		add_action(
+			'init',
+			function () use ( &$term ) {
+				$this->assertIsArray( $this->sut->execute( array( 'name' => 'Early color' ) ) );
+				$term = wp_insert_term( 'Red', 'pa_early-color' );
+				$this->assertNotWPError( $term );
+			},
+			4
+		);
+		add_action( 'init', array( \WC_Post_Types::class, 'register_taxonomies' ), 5 );
+
+		do_action( 'init' );
+
+		$this->assertSame( 2, did_action( 'registered_taxonomy_pa_early-color' ) );
+		$this->assertTrue( is_object_in_taxonomy( 'product', 'pa_early-color' ) );
+		$this->assertSame( $term['term_id'], get_term_by( 'slug', 'red', 'pa_early-color' )->term_id );
+	}
+
+	/**
 	 * @testdox Should store the slug, sort order and archives it is given, without a pa_ prefix on the slug.
 	 */
 	public function test_creates_with_given_fields(): void {
