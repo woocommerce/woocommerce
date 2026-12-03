@@ -362,7 +362,7 @@ state.productScope.draftCartItem.quantity = 2;
 state.productScope.draftCartItem[ 'wc-gift-demo/message' ] = 'Happy birthday!';
 ```
 
--   The first write to a scope creates its record, `{ draftCartItem: { id, … } }`, at `state.productScopes[ scopeName ]`.
+-   The first write to a scope creates its record, `{ draftCartItem: { id, … } }`, at `state.productScopes[ scopeName ]`, with the `id` of the product the scope reads.
 -   Every element with the same `scopeName`, and `state.findProductScope( { scopeName } )`, reads the write at once.
 -   Writing another `productId` empties the selection and keeps the quantity and the extension props. An emptied selection is kept in the record as `variation: null`.
 -   The object `findProductScope` returns throws on a write.
@@ -395,6 +395,8 @@ The scope reads the seed on the server and in the browser until the shopper writ
 Records are kept in memory, so they survive client-side navigation and are gone after a full page load, which starts from the page's seeds.
 
 When the shopper navigates client-side to a page that seeds a scope name that already has a record, the record keeps every field it holds, and the seed fills the fields it lacks. A quantity the shopper typed stays, and so does a selection the shopper emptied. A form that must start from its server defaults on each page uses a `scopeName` of its own.
+
+The product is one of those fields. The first write to a scope puts the product it reads in the record, also when that product came from `state.template`, and from then on the scope reads the record's product on every page. So a scope that reads the template's product needs a `scopeName` specific to that product, or it keeps showing the first product after the shopper navigates to another product's page.
 
 The store never clears a record: not after an add to the cart, and not on navigation. Each block decides when its draft goes.
 
