@@ -696,7 +696,6 @@ class WC_Analytics_Tracking {
 			&& null === self::$written_session_id
 			&& Features::is_clickhouse_enabled() // The client tracks sessions only then.
 			&& ! empty( $_COOKIE['tk_ai'] )
-			&& self::is_uuid( $properties['session_id'] ?? null )
 			&& ! self::is_uuid( self::get_session_details()['session_id'] ?? null );
 	}
 
@@ -713,16 +712,26 @@ class WC_Analytics_Tracking {
 			return;
 		}
 
-		// Raw, so the client's decodeURIComponent() reads it back: setcookie() encodes spaces as `+`.
-		setrawcookie(
-			self::SESSION_COOKIE,
+		list( $value, $options ) = self::get_session_cookie( $session_id, time() );
+		setrawcookie( self::SESSION_COOKIE, $value, $options );
+	}
+
+	/**
+	 * The session cookie's value and options, written the way the client writes and reads it.
+	 *
+	 * @param string $session_id Session id.
+	 * @param int    $now        Unix time.
+	 * @return array{0: string, 1: array} The URL-encoded JSON value and the setrawcookie() options.
+	 */
+	private static function get_session_cookie( $session_id, $now ) {
+		return array(
 			rawurlencode( (string) wp_json_encode( array( 'session_id' => $session_id ) ) ),
 			array(
-				'expires'  => time() + 30 * MINUTE_IN_SECONDS,
+				'expires'  => $now + 30 * MINUTE_IN_SECONDS,
 				'path'     => '/',
 				'secure'   => true,
 				'samesite' => 'Strict',
-			)
+			),
 		);
 	}
 
