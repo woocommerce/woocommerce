@@ -17,7 +17,7 @@ import {
 	getMerchantEditedBlocks,
 	listSyncEnabledEmails,
 } from './helpers/editor-rewrites';
-import { locks } from '../../../fixtures/fixtures';
+import { locks, tags } from '../../../fixtures/fixtures';
 
 /**
  * The "did the merchant edit this block?" check compares the PHP render of a
@@ -33,7 +33,7 @@ import { locks } from '../../../fixtures/fixtures';
  */
 test.describe(
 	'Update propagation — editor rewrites',
-	{ lock: locks.EMAIL_FEATURE_FLAGS },
+	{ tag: [ tags.GUTENBERG ], lock: locks.EMAIL_FEATURE_FLAGS },
 	() => {
 		test.use( { storageState: ADMIN_STATE_PATH } );
 		const seededPostIds: number[] = [];
