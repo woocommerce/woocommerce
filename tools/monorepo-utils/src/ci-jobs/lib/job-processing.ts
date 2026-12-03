@@ -215,7 +215,7 @@ function createLintJob(
 ): LintJob | null {
 	let triggered = false;
 
-	// When we're forcing changes for all projects we don't need to check
+	// When we're forcing changes for all projects we do not need to check
 	// for any changed files before triggering the job.
 	if ( changes === true ) {
 		triggered = true;
