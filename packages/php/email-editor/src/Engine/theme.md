@@ -20,7 +20,8 @@ In this file we want to document settings and styles that are specific to the em
 
 Settings for single blocks (`settings.blocks`) are in [Integrations/Core/theme.json](../Integrations/Core/theme.json). Do not put them in `Engine/theme.json`. The theme controller can load that file before WordPress registers the blocks, and `WP_Theme_JSON` drops entries for blocks that are not registered.
 
-- **Group, Columns, Column, Quote and Content**: We allow background images. We turn off the color of inner buttons (`color.button`) because it does not reach the email. It stays on in the main settings, because the Styles sidebar uses it.
+- **Group, Columns, Column and Quote**: We allow background images.
+- **Group, Columns, Column, Quote and Content**: We turn off the color of inner buttons (`color.button`) because it does not reach the email. It stays on in the main settings, because the Styles sidebar uses it.
 - **Image**: We turn off "Enlarge on click" (`lightbox.allowEditing`) because emails cannot open a lightbox.
 
 To allow a background image on another block, set `settings.blocks.<block name>.background.backgroundImage` to `true` with the `woocommerce_email_editor_theme_json` filter.

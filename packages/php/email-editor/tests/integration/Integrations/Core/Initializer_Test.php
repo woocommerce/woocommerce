@@ -68,7 +68,7 @@ class Initializer_Test extends \Email_Editor_Integration_Test_Case {
 
 		$this->assertFalse( $settings['background']['backgroundImage'] );
 		$this->assertEqualsCanonicalizing(
-			array( 'core/column', 'core/columns', 'core/group', 'core/post-content', 'core/quote' ),
+			array( 'core/column', 'core/columns', 'core/group', 'core/quote' ),
 			$blocks_with_background_image
 		);
 	}

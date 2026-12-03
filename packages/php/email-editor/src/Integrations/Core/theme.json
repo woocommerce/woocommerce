@@ -33,9 +33,6 @@
 				}
 			},
 			"core/post-content": {
-				"background": {
-					"backgroundImage": true
-				},
 				"color": {
 					"button": false
 				}
