@@ -31,6 +31,11 @@ const storeEntries = ( entries: unknown ) => {
 	document.cookie = `${ FOUND_FROM_COOKIE }=${ encodeURIComponent( JSON.stringify( entries ) ) }; path=/`;
 };
 
+const PRIVATE_PAGES = {
+	segments: [ 'order-received', 'view-order', 'my-account', 'bestellung-erhalten' ],
+	account: '/konto',
+};
+
 const storedPages = () =>
 	storedEntries().map( ( entry ) => ( entry as unknown[] )[ 1 ] );
 
@@ -45,7 +50,7 @@ describe( 'rememberFoundFrom', () => {
 			'https://shop.example/product-category/Computers/?orderby=price'
 		);
 
-		rememberFoundFrom( [ 12 ] );
+		rememberFoundFrom( [ 12 ], PRIVATE_PAGES );
 
 		expect( storedEntries() ).toEqual( [
 			[ [ 12 ], '/product/shirt/', '/product-category/Computers/' ],
@@ -61,28 +66,46 @@ describe( 'rememberFoundFrom', () => {
 		);
 		setReferrer( fixture.referrer );
 
-		rememberFoundFrom( [ fixture.productId ] );
+		rememberFoundFrom( [ fixture.productId ], PRIVATE_PAGES );
 
 		expect( window.location.pathname ).toBe( fixture.productPage );
 		expect( getCookie( fixture.name ) ).toBe( fixture.cookie );
 	} );
 
-	it( 'stores numbers in the previous page as 0, so order numbers stay out of the cookie', () => {
-		setReferrer(
-			'https://shop.example/checkout/order-received/1550/?key=wc_order_x'
-		);
+	it( 'stores numbers in the previous page as 0', () => {
+		setReferrer( 'https://shop.example/blog/2026/12/sale/' );
 
-		rememberFoundFrom( [ 12 ] );
+		rememberFoundFrom( [ 12 ], PRIVATE_PAGES );
 
 		expect( storedEntries() ).toEqual( [
-			[ [ 12 ], '/product/shirt/', '/checkout/order-received/0/' ],
+			[ [ 12 ], '/product/shirt/', '/blog/0/0/sale/' ],
 		] );
 	} );
+
+	it.each( [
+		'https://shop.example/checkout/order-received/1550/?key=wc_order_x',
+		'https://shop.example/checkout/Bestellung-Erhalten/1550/',
+		'https://shop.example/my-account/view-order/1550/',
+		'https://shop.example/konto/edit-address/',
+		'https://shop.example/u/jane@example.com/',
+		'https://shop.example/u/jane%40example.com/',
+	] )(
+		'stores an empty path for an account, order or email page: %s',
+		( referrer ) => {
+			setReferrer( referrer );
+
+			rememberFoundFrom( [ 12 ], PRIVATE_PAGES );
+
+			expect( storedEntries() ).toEqual( [
+				[ [ 12 ], '/product/shirt/', '' ],
+			] );
+		}
+	);
 
 	it( 'treats the www host as the same store', () => {
 		setReferrer( 'https://www.shop.example/shop/' );
 
-		rememberFoundFrom( [ 12 ] );
+		rememberFoundFrom( [ 12 ], PRIVATE_PAGES );
 
 		expect( storedEntries() ).toEqual( [
 			[ [ 12 ], '/product/shirt/', '/shop/' ],
@@ -91,13 +114,13 @@ describe( 'rememberFoundFrom', () => {
 
 	it( 'stores an empty path for another site or no referrer', () => {
 		setReferrer( 'https://search.example/?q=shirt' );
-		rememberFoundFrom( [ 12 ] );
+		rememberFoundFrom( [ 12 ], PRIVATE_PAGES );
 		expect( storedEntries() ).toEqual( [
 			[ [ 12 ], '/product/shirt/', '' ],
 		] );
 
 		setReferrer( '' );
-		rememberFoundFrom( [ 12 ] );
+		rememberFoundFrom( [ 12 ], PRIVATE_PAGES );
 		expect( storedEntries() ).toEqual( [
 			[ [ 12 ], '/product/shirt/', '' ],
 		] );
@@ -105,10 +128,10 @@ describe( 'rememberFoundFrom', () => {
 
 	it( 'keeps the first page when the product page reloads or posts back to itself', () => {
 		setReferrer( 'https://shop.example/shop/' );
-		rememberFoundFrom( [ 12 ] );
+		rememberFoundFrom( [ 12 ], PRIVATE_PAGES );
 
 		setReferrer( 'https://shop.example/product/shirt/' );
-		rememberFoundFrom( [ 12 ] );
+		rememberFoundFrom( [ 12 ], PRIVATE_PAGES );
 
 		expect( storedEntries() ).toEqual( [
 			[ [ 12 ], '/product/shirt/', '/shop/' ],
@@ -119,7 +142,7 @@ describe( 'rememberFoundFrom', () => {
 		const ids = Array.from( { length: 12 }, ( _, i ) => 100 + i );
 		setReferrer( 'https://shop.example/sale/' );
 
-		rememberFoundFrom( ids );
+		rememberFoundFrom( ids, PRIVATE_PAGES );
 
 		expect( storedEntries() ).toEqual( [
 			[ ids, '/product/shirt/', '/sale/' ],
@@ -133,7 +156,7 @@ describe( 'rememberFoundFrom', () => {
 		] );
 		setReferrer( 'https://shop.example/shop/' );
 
-		rememberFoundFrom( [ 12 ] );
+		rememberFoundFrom( [ 12 ], PRIVATE_PAGES );
 
 		expect( storedEntries() ).toEqual( [
 			[ [ 7 ], '/product/hat/', '/sale/' ],
@@ -151,7 +174,7 @@ describe( 'rememberFoundFrom', () => {
 		);
 		setReferrer( 'https://shop.example/shop/' );
 
-		rememberFoundFrom( [ 99 ] );
+		rememberFoundFrom( [ 99 ], PRIVATE_PAGES );
 
 		expect( storedPages() ).toEqual( [
 			...Array.from( { length: 9 }, ( _, i ) => `/product/p${ i + 2 }/` ),
@@ -170,7 +193,7 @@ describe( 'rememberFoundFrom', () => {
 		);
 		setReferrer( 'https://shop.example/shop/' );
 
-		rememberFoundFrom( [ 99 ] );
+		rememberFoundFrom( [ 99 ], PRIVATE_PAGES );
 
 		const pages = storedPages();
 		expect(
@@ -183,7 +206,7 @@ describe( 'rememberFoundFrom', () => {
 	it( 'ignores a malformed cookie and malformed entries', () => {
 		document.cookie = `${ FOUND_FROM_COOKIE }=not-json; path=/`;
 		setReferrer( 'https://shop.example/shop/' );
-		rememberFoundFrom( [ 12 ] );
+		rememberFoundFrom( [ 12 ], PRIVATE_PAGES );
 		expect( storedEntries() ).toEqual( [
 			[ [ 12 ], '/product/shirt/', '/shop/' ],
 		] );
@@ -196,7 +219,7 @@ describe( 'rememberFoundFrom', () => {
 			[ [ 9 ], '/product/x/', '/y/' ],
 			[ [ 10 ], '/product/z/', '/w/', 'a field added later' ],
 		] );
-		rememberFoundFrom( [ 12 ] );
+		rememberFoundFrom( [ 12 ], PRIVATE_PAGES );
 		expect( storedEntries() ).toEqual( [
 			[ [ 9 ], '/product/x/', '/y/' ],
 			[ [ 10 ], '/product/z/', '/w/', 'a field added later' ],
@@ -207,7 +230,7 @@ describe( 'rememberFoundFrom', () => {
 	it( 'writes nothing on pages without products', () => {
 		setReferrer( 'https://shop.example/shop/' );
 
-		rememberFoundFrom( [] );
+		rememberFoundFrom( [], PRIVATE_PAGES );
 
 		expect( getCookie( FOUND_FROM_COOKIE ) ).toBeNull();
 	} );

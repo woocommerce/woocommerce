@@ -80,6 +80,7 @@ class Universal {
 		// Otherwise send only the page-safe properties: this markup is cacheable, so nothing
 		// derived from the current request may go into it.
 		$common_properties = $is_proxy_tracking_enabled ? array() : $this->get_page_common_properties();
+		$product_ids       = $this->get_product_page_product_ids();
 		?>
 		<script type="text/javascript">
 			(function() {
@@ -124,7 +125,8 @@ class Universal {
 				wcAnalytics.breadcrumbs = <?php echo wp_json_encode( $this->get_breadcrumb_titles(), JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP ); ?>;
 
 				// Products this page shows, for the client to remember the page each was found on.
-				wcAnalytics.productIds = <?php echo wp_json_encode( $this->get_product_page_product_ids() ); ?>;
+				wcAnalytics.productIds = <?php echo wp_json_encode( $product_ids ); ?>;
+				wcAnalytics.privatePages = <?php echo wp_json_encode( $product_ids ? Found_From::private_pages() : null, JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP ); ?>;
 
 				// Page context flags.
 				wcAnalytics.pages = {

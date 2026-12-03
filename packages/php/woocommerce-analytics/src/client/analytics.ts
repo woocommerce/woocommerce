@@ -270,8 +270,9 @@ export class Analytics {
 	 * On a product page, remember the page the shopper reached it from, for adds to the cart made there.
 	 */
 	private maybeRememberFoundFrom() {
-		if ( consentManager.hasAnalyticsConsent() ) {
-			rememberFoundFrom( window.wcAnalytics?.productIds ?? [] );
+		const { productIds, privatePages } = window.wcAnalytics ?? {};
+		if ( productIds && privatePages && consentManager.hasAnalyticsConsent() ) {
+			rememberFoundFrom( productIds, privatePages );
 		}
 	}
 

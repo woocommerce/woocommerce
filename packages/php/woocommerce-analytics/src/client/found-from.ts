@@ -20,6 +20,11 @@ export const FOUND_FROM_COOKIE = 'woocommerceanalytics_found_from';
  */
 type FoundFromEntry = [ number[], string, string, ...unknown[] ];
 
+/**
+ * The store's My Account path and account and order endpoint slugs, from Found_From::private_pages().
+ */
+export type PrivatePages = { segments: string[]; account: string };
+
 // Product pages, not products, so a grouped product's children share one entry.
 const MAX_ENTRIES = 10;
 
@@ -67,6 +72,25 @@ function withoutNumbers( path: string ): string {
 }
 
 /**
+ * Whether a path may not be recorded, by the same rules the server applies to page keys.
+ *
+ * @param path         - Path.
+ * @param privatePages - The store's account path and endpoint slugs.
+ */
+function isPrivatePage( path: string, privatePages: PrivatePages ): boolean {
+	const lower = path.toLowerCase().replace( /\/+$/, '' );
+	if ( lower.includes( '@' ) || lower.includes( '%40' ) ) {
+		return true;
+	}
+	if ( lower.split( '/' ).some( ( segment ) => privatePages.segments.includes( segment ) ) ) {
+		return true;
+	}
+	const { account } = privatePages;
+
+	return account !== '' && ( lower === account || lower.startsWith( `${ account }/` ) );
+}
+
+/**
  * The stored entries, oldest first, dropping any that are malformed.
  */
 function readEntries(): FoundFromEntry[] {
@@ -100,9 +124,13 @@ function readEntries(): FoundFromEntry[] {
  * Skipped when the referrer is this page (a reload, or the redirect after adding to the cart), so the
  * page that first led here is kept.
  *
- * @param productIds - The page's product and, for a grouped product, its children.
+ * @param productIds   - The page's product and, for a grouped product, its children.
+ * @param privatePages - Pages stored as an empty path, so they never sit in the cookie.
  */
-export function rememberFoundFrom( productIds: number[] ): void {
+export function rememberFoundFrom(
+	productIds: number[],
+	privatePages: PrivatePages
+): void {
 	if ( productIds.length === 0 ) {
 		return;
 	}
@@ -114,7 +142,11 @@ export function rememberFoundFrom( productIds: number[] ): void {
 	}
 
 	let entries = readEntries().filter( ( [ , page ] ) => page !== here );
-	entries.push( [ productIds, here, withoutNumbers( from ) ] );
+	entries.push( [
+		productIds,
+		here,
+		isPrivatePage( from, privatePages ) ? '' : withoutNumbers( from ),
+	] );
 	entries = entries.slice( -MAX_ENTRIES );
 
 	let value = encodeURIComponent( JSON.stringify( entries ) );

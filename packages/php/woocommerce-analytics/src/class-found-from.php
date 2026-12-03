@@ -232,12 +232,12 @@ class Found_From {
 	}
 
 	/**
-	 * Whether a page key is under the My Account page or an order endpoint, by the store's own slugs as well as the defaults.
+	 * The store's account and order endpoint slugs, defaults included, and its My Account path: pages never recorded.
+	 * The client gets the same rules, so these pages never sit in its cookie either.
 	 *
-	 * @param string $key Page key.
-	 * @return bool
+	 * @return array{segments: string[], account: string}
 	 */
-	private static function is_account_or_order_page( $key ) {
+	public static function private_pages() {
 		$segments = array( 'order-received', 'order-pay', 'view-order', 'my-account' );
 		foreach ( array( 'woocommerce_checkout_order_received_endpoint', 'woocommerce_checkout_pay_endpoint', 'woocommerce_myaccount_view_order_endpoint' ) as $option ) {
 			$slug = get_option( $option );
@@ -245,12 +245,26 @@ class Found_From {
 				$segments[] = self::ascii_lower( rawurlencode( $slug ) );
 			}
 		}
-		if ( preg_match( '~/(' . implode( '|', array_map( static fn( $segment ) => preg_quote( $segment, '~' ), array_unique( $segments ) ) ) . ')(/|$)~', $key ) ) {
+		$account_id = function_exists( 'wc_get_page_id' ) ? (int) wc_get_page_id( 'myaccount' ) : 0;
+
+		return array(
+			'segments' => array_values( array_unique( $segments ) ),
+			'account'  => $account_id > 0 ? self::lower_path( (string) get_permalink( $account_id ) ) : '',
+		);
+	}
+
+	/**
+	 * Whether a page key is under the My Account page or an order endpoint.
+	 *
+	 * @param string $key Page key.
+	 * @return bool
+	 */
+	private static function is_account_or_order_page( $key ) {
+		$private = self::private_pages();
+		if ( array() !== array_intersect( explode( '/', $key ), $private['segments'] ) ) {
 			return true;
 		}
-
-		$account_id = function_exists( 'wc_get_page_id' ) ? (int) wc_get_page_id( 'myaccount' ) : 0;
-		$account    = $account_id > 0 ? self::lower_path( (string) get_permalink( $account_id ) ) : '';
+		$account = $private['account'];
 
 		return '' !== $account && ( $key === $account || 0 === strpos( $key, $account . '/' ) );
 	}

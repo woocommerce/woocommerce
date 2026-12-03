@@ -2,6 +2,8 @@
  * Global type declarations for WooCommerce Analytics
  */
 
+import type { PrivatePages } from '../found-from';
+
 declare global {
 	interface Window {
 		wcAnalytics?: {
@@ -12,6 +14,7 @@ declare global {
 			pages: Record< string, boolean >;
 			breadcrumbs?: string[];
 			productIds?: number[];
+			privatePages?: PrivatePages | null;
 			assets_url: string;
 			consentManaged?: boolean;
 			statisticsConsentCookie?: string;
