@@ -104,7 +104,7 @@ class Video extends Cover {
 			esc_url( $this->get_spacer_url() ),
 			(int) round( $box_height / 32 ),
 			$box_height,
-			esc_attr( (string) round( 3.125 / $aspect_ratio, 4 ) )
+			$this->format_percentage( 3.125 / $aspect_ratio )
 		);
 
 		$fluid_content   = $this->link_play_button( $spacer . $play_icon . $spacer, $link_url, 'display:block;' );
@@ -127,7 +127,7 @@ class Video extends Cover {
 			$box_width,
 			$box_height,
 			esc_url( $poster_url ),
-			esc_attr( (string) round( $box_share * 100, 4 ) ),
+			$this->format_percentage( $box_share * 100 ),
 			esc_attr( $cell_style ),
 			$fluid_content,
 			$outlook_content
@@ -143,6 +143,16 @@ class Video extends Cover {
 	 */
 	private function get_box_share( float $aspect_ratio ): float {
 		return min( 1.0, $aspect_ratio );
+	}
+
+	/**
+	 * Format a CSS percentage value with a "." decimal point whatever the locale, and up to 4 decimals.
+	 *
+	 * @param float $value Percentage.
+	 * @return string Formatted number, without the % sign.
+	 */
+	private function format_percentage( float $value ): string {
+		return rtrim( rtrim( number_format( $value, 4, '.', '' ), '0' ), '.' );
 	}
 
 	/**
