@@ -1198,6 +1198,58 @@ class Embed_Test extends \Email_Editor_Integration_Test_Case {
 	}
 
 	/**
+	 * Test that YouTube maxres checks stop at five per render, and later embeds use hqdefault.jpg without a request.
+	 */
+	public function test_youtube_maxres_checks_stop_at_five_per_render(): void {
+		$request_count   = 0;
+		$filter_callback = function ( $preempt, $args, $url ) use ( &$request_count ) {
+			if ( str_ends_with( $url, '/maxresdefault.jpg' ) ) {
+				++$request_count;
+				return array(
+					'response' => array( 'code' => 200 ),
+					'body'     => '',
+				);
+			}
+			return $preempt;
+		};
+		add_filter( 'pre_http_request', $filter_callback, 10, 3 );
+
+		try {
+			for ( $i = 1; $i <= 6; $i++ ) {
+				$youtube                 = $this->parsed_youtube_embed;
+				$youtube['attrs']['url'] = 'https://www.youtube.com/watch?v=capped' . $i;
+				$youtube['innerHTML']    = '<figure class="wp-block-embed is-type-video is-provider-youtube"><div class="wp-block-embed__wrapper">' . $youtube['attrs']['url'] . '</div></figure>';
+				$rendered                = $this->embed_renderer->render( $youtube['innerHTML'], $youtube, $this->rendering_context );
+			}
+		} finally {
+			remove_filter( 'pre_http_request', $filter_callback, 10 );
+		}
+
+		$this->assertSame( 5, $request_count );
+		$this->assertStringContainsString( 'https://img.youtube.com/vi/capped6/hqdefault.jpg', $rendered );
+		$this->assertFalse( get_transient( 'wc_email_yt_maxres_' . md5( 'https://img.youtube.com/vi/capped6/maxresdefault.jpg' ) ), 'A skipped check is not cached' );
+	}
+
+	/**
+	 * Test that a failed maxres request is retried after an hour, not trusted as "no maxres thumbnail" for a day.
+	 */
+	public function test_failed_youtube_maxres_check_is_cached_for_an_hour(): void {
+		$filter_callback = fn( $preempt, $args, $url ) => str_ends_with( $url, '/maxresdefault.jpg' ) ? new \WP_Error( 'http_request_failed', 'Operation timed out' ) : $preempt;
+		add_filter( 'pre_http_request', $filter_callback, 10, 3 );
+
+		try {
+			$rendered = $this->embed_renderer->render( $this->parsed_youtube_embed['innerHTML'], $this->parsed_youtube_embed, $this->rendering_context );
+		} finally {
+			remove_filter( 'pre_http_request', $filter_callback, 10 );
+		}
+
+		$this->assertStringContainsString( 'https://img.youtube.com/vi/dQw4w9WgXcQ/hqdefault.jpg', $rendered );
+		$expires = get_option( '_transient_timeout_wc_email_yt_maxres_' . md5( 'https://img.youtube.com/vi/dQw4w9WgXcQ/maxresdefault.jpg' ) );
+		$this->assertIsNumeric( $expires );
+		$this->assertEqualsWithDelta( time() + HOUR_IN_SECONDS, (int) $expires, 60 );
+	}
+
+	/**
 	 * Test that YouTube maxres checks don't use up the fetch cap other embeds need for their thumbnails.
 	 */
 	public function test_youtube_maxres_checks_do_not_use_the_oembed_fetch_cap(): void {

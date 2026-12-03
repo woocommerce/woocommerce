@@ -653,8 +653,8 @@ class Embed extends Abstract_Block_Renderer {
 		if ( 'youtube' === $provider ) {
 			$thumbnail = $this->get_youtube_thumbnail( $url );
 			if ( '' !== $thumbnail ) {
-				// Videos are 16:9 and Shorts 9:16. YouTube thumbnails add bars to fit their own shape,
-				// and a box of the video's shape crops them off.
+				// Videos are 16:9, and Shorts are 9:16 (known only from /shorts/ URLs; others are taken as 16:9).
+				// YouTube thumbnails add bars to fit their own shape, and a box of the video's shape crops them off.
 				$is_short = (bool) preg_match( '#youtube\.com/shorts/#i', $url );
 				return array(
 					'url'    => $thumbnail,

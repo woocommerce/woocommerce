@@ -264,8 +264,8 @@ class Video_Test extends \Email_Editor_Integration_Test_Case {
 	 */
 	public static function provide_video_shapes(): array {
 		return array(
-			'unknown ratio falls back to 16:9'            => array( array(), null, null, '100%', '7.0313%', 'width:612px;height:344px' ),
-			'4:3 from the aspectRatio attribute'          => array( array( 'aspectRatio' => '4/3' ), null, null, '100%', '9.375%', 'width:612px;height:459px' ),
+			'unknown ratio falls back to 16:9'            => array( array(), null, null, '100%', '1.7578%', 'width:612px;height:344px' ),
+			'4:3 from the aspectRatio attribute'          => array( array( 'aspectRatio' => '4/3' ), null, null, '100%', '2.3438%', 'width:612px;height:459px' ),
 			'portrait from attachment metadata, narrowed' => array(
 				array(),
 				array(
@@ -274,11 +274,11 @@ class Video_Test extends \Email_Editor_Integration_Test_Case {
 				),
 				null,
 				'56.25%',
-				'22.2222%',
+				'5.5556%',
 				'width:344px;height:612px',
 			),
-			'16:9 in a 300px column'                      => array( array( 'aspectRatio' => 16 / 9 ), null, '300px', '100%', '7.0313%', 'width:300px;height:169px' ),
-			'extremely tall ratio is clamped to 1:2, narrowed' => array( array( 'aspectRatio' => '1:100' ), null, null, '50%', '25%', 'width:306px;height:612px' ),
+			'16:9 in a 300px column'                      => array( array( 'aspectRatio' => 16 / 9 ), null, '300px', '100%', '1.7578%', 'width:300px;height:169px' ),
+			'extremely tall ratio is clamped to 1:2, narrowed' => array( array( 'aspectRatio' => '1:100' ), null, null, '50%', '6.25%', 'width:306px;height:612px' ),
 		);
 	}
 

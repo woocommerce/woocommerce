@@ -75,7 +75,7 @@ class Video extends Cover {
 	/**
 	 * The poster box: the poster as the background of a cell whose height follows the poster's aspect ratio
 	 * at any width, with the play button centered in it. Email clients can't position one element over
-	 * another, so the cell's height comes from two transparent spacer images of a fixed 1:8 shape whose
+	 * another, so the cell's height comes from two transparent spacer images of a fixed 1:32 shape whose
 	 * width is a percentage of the cell. Outlook for Windows ignores CSS backgrounds and percentage
 	 * image widths, so it gets a VML background and a fixed-height cell at the block's width instead.
 	 *
@@ -97,14 +97,14 @@ class Video extends Cover {
 			esc_attr( __( 'Play', 'woocommerce' ) )
 		);
 
-		// A 1:8 spacer at 12.5 / ratio percent of the box width is as tall as the box should be.
-		// The second one keeps the play icon centered between them.
+		// A 1:32 spacer at 3.125 / ratio percent of the box width is as tall as the box should be.
+		// The second one keeps the play icon centered between them. Thin spacers leave the icon room in narrow boxes.
 		$spacer = sprintf(
 			'<img src="%s" width="%d" height="%d" alt="" style="display:inline-block;width:%s%%;height:auto;border:0;vertical-align:middle;" />',
 			esc_url( $this->get_spacer_url() ),
-			(int) round( $box_height / 8 ),
+			(int) round( $box_height / 32 ),
 			$box_height,
-			esc_attr( (string) round( 12.5 / $aspect_ratio, 4 ) )
+			esc_attr( (string) round( 3.125 / $aspect_ratio, 4 ) )
 		);
 
 		$fluid_content   = $this->link_play_button( $spacer . $play_icon . $spacer, $link_url, 'display:block;' );
@@ -292,12 +292,12 @@ class Video extends Cover {
 	}
 
 	/**
-	 * Get the URL for the transparent 1:8 spacer image that sets the poster box height.
+	 * Get the URL for the transparent 1:32 spacer image that sets the poster box height.
 	 *
 	 * @return string Spacer image URL.
 	 */
 	private function get_spacer_url(): string {
-		return plugins_url( '/icons/video/spacer-1x8.png', __FILE__ );
+		return plugins_url( '/icons/video/spacer-1x32.png', __FILE__ );
 	}
 
 	/**
