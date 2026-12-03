@@ -1,0 +1,4 @@
+Significance: patch
+Type: dev
+Comment: Fix a flaky Products analytics refund test that compared a summed float exactly; no production change.
+

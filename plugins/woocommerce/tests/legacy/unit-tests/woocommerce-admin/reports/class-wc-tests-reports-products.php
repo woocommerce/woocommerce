@@ -524,7 +524,8 @@ class WC_Admin_Tests_Reports_Products extends WC_Unit_Test_Case {
 		);
 
 		$this->assertSame( 0, (int) $data->data[0]['items_sold'] );
-		$this->assertEquals( 0.0, $data->data[0]['net_revenue'] );
+		// The rows sum as doubles, so cent amounts can leave a residual like -1.8e-15.
+		$this->assertEqualsWithDelta( 0.0, $data->data[0]['net_revenue'], 0.000001 );
 	}
 
 	/**
