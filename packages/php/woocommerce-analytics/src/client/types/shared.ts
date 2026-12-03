@@ -2,9 +2,9 @@
  * Shared type definitions for WooCommerce Analytics
  */
 
+/** The server writes only `session_id`, so `landing_page` and `expires` are missing then. */
 export interface SessionCookieData {
 	session_id: string;
-	/** Missing when the server wrote the cookie. */
 	landing_page?: string;
 	expires?: string;
 	is_engaged?: boolean;
