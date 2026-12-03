@@ -264,7 +264,7 @@ The package uses a hierarchical approach to identify users for analytics:
 -   Session cookies (`woocommerceanalytics_session`) expire after 30 minutes without a page view, or at midnight UTC (whichever comes first)
 -   Used for tracking user journey within a session (separate from user identification)
 -   Contains session ID, landing page, and engagement status
--   When a server-side event (such as a purchase) fires after the cookie expired, the server writes a cookie with only the session ID, valid for 30 minutes. The next page adopts that ID as a new session: it sets the landing page, sends `session_started` and applies the expiry above
+-   When a server-side event (such as a purchase) fires after the cookie expired, the server writes a cookie with only the session ID, with the same expiry. The next page adopts that ID as a new session: it sets the landing page, sends `session_started` and applies the expiry above
 
 ## Development
 

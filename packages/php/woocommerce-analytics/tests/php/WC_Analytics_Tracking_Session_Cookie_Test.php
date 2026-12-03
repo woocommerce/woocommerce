@@ -128,6 +128,18 @@ class WC_Analytics_Tracking_Session_Cookie_Test extends BaseTestCase {
 	}
 
 	/**
+	 * When a session cookie written at a given time expires.
+	 *
+	 * @param int $now Unix time.
+	 * @return int
+	 */
+	private function cookie_expiry( int $now ): int {
+		$method = new \ReflectionMethod( WC_Analytics_Tracking::class, 'get_session_cookie_expiry' );
+		$method->setAccessible( true );
+		return $method->invoke( null, $now );
+	}
+
+	/**
 	 * Replace the session id an event-props filter returns.
 	 *
 	 * @param string $session_id Session id the filter sets.
@@ -158,8 +170,35 @@ class WC_Analytics_Tracking_Session_Cookie_Test extends BaseTestCase {
 		$this->assertSame( '/', $cookie['options']['path'] );
 		$this->assertTrue( $cookie['options']['secure'] );
 		$this->assertSame( 'Strict', $cookie['options']['samesite'] );
-		$this->assertGreaterThanOrEqual( $sent_from + 30 * MINUTE_IN_SECONDS, $cookie['options']['expires'] );
-		$this->assertLessThanOrEqual( time() + 30 * MINUTE_IN_SECONDS, $cookie['options']['expires'] );
+		$this->assertGreaterThanOrEqual( $this->cookie_expiry( $sent_from ), $cookie['options']['expires'] );
+		$this->assertLessThanOrEqual( $this->cookie_expiry( time() ), $cookie['options']['expires'] );
+	}
+
+	/**
+	 * Like the client's, the cookie lasts 30 minutes but not past midnight UTC, so a session stays within one day.
+	 */
+	public function test_session_cookie_expires_at_midnight_utc_at_the_latest(): void {
+		$this->assertSame( gmmktime( 12, 30, 0, 12, 3, 2026 ), $this->cookie_expiry( gmmktime( 12, 0, 0, 12, 3, 2026 ) ) );
+		$this->assertSame( gmmktime( 0, 0, 0, 12, 4, 2026 ), $this->cookie_expiry( gmmktime( 23, 55, 0, 12, 3, 2026 ) ) );
+	}
+
+	/**
+	 * The ClickHouse filter is read once per event, so the event's session id and the cookie cannot disagree.
+	 */
+	public function test_clickhouse_filter_is_read_once_per_event(): void {
+		$reads = 0;
+		add_filter(
+			'woocommerce_analytics_clickhouse_enabled',
+			static function ( $enabled ) use ( &$reads ) {
+				++$reads;
+				return $enabled;
+			}
+		);
+
+		$purchase = $this->record_purchase();
+
+		$this->assertSame( 1, $reads );
+		$this->assertSame( array( 'session_id' => $purchase ), json_decode( rawurldecode( $this->sent_cookies()[0]['value'] ), true ) );
 	}
 
 	/**
