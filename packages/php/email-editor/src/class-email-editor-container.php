@@ -15,6 +15,7 @@ use Automattic\WooCommerce\EmailEditor\Engine\Email_Editor;
 use Automattic\WooCommerce\EmailEditor\Engine\Patterns\Patterns;
 use Automattic\WooCommerce\EmailEditor\Engine\PersonalizationTags\Personalization_Tags_Registry;
 use Automattic\WooCommerce\EmailEditor\Engine\Personalizer;
+use Automattic\WooCommerce\EmailEditor\Engine\Post_Lock;
 use Automattic\WooCommerce\EmailEditor\Engine\Renderer\ContentRenderer\Content_Renderer;
 use Automattic\WooCommerce\EmailEditor\Engine\Renderer\ContentRenderer\Postprocessors\Highlighting_Postprocessor;
 use Automattic\WooCommerce\EmailEditor\Engine\Renderer\ContentRenderer\Postprocessors\Variables_Postprocessor;
@@ -172,13 +173,20 @@ class Email_Editor_Container {
 			}
 		);
 		$container->set(
+			Post_Lock::class,
+			function () {
+				return new Post_Lock();
+			}
+		);
+		$container->set(
 			Assets_Manager::class,
 			function ( $container ) {
 				return new Assets_Manager(
 					$container->get( Settings_Controller::class ),
 					$container->get( Theme_Controller::class ),
 					$container->get( User_Theme::class ),
-					$container->get( Email_Editor_Logger::class )
+					$container->get( Email_Editor_Logger::class ),
+					$container->get( Post_Lock::class )
 				);
 			}
 		);
