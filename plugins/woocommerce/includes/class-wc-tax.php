@@ -874,6 +874,8 @@ class WC_Tax {
 			return null;
 		}
 
+		// Membership is tested against the slug list rather than get_tax_class_by(), which filters
+		// with wp_list_filter() and so compares loosely.
 		$slugs      = array_flip( self::get_tax_class_slugs() );
 		$value      = (string) $tax_class;
 		$candidates = array( $value, rawurldecode( $value ) );
@@ -887,10 +889,8 @@ class WC_Tax {
 				return 'standard';
 			}
 
-			// get_tax_class_by() matches loosely, so the result is confirmed against the name that
-			// was looked up.
-			$by_name     = self::get_tax_class_by( 'name', $candidate );
-			$owner       = is_array( $by_name ) && $candidate === $by_name['name'] ? $by_name['slug'] : null;
+			$by_name      = self::get_tax_class_by( 'name', $candidate );
+			$owner        = is_array( $by_name ) ? $by_name['slug'] : null;
 			$slug         = sanitize_title( $candidate );
 			$slug_shaped  = 1 === preg_match( '/^\w[\w\s\-]*$/', $candidate );
 			$case_variant = strtolower( $candidate ) === $slug;
