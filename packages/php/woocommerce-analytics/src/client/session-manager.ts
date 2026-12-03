@@ -35,7 +35,10 @@ export default class SessionManager {
 	loadOrCreateSession() {
 		const cookie = this.getSessionCookie();
 
-		if ( cookie && cookie.session_id ) {
+		if ( cookie && cookie.session_id && ! cookie.landing_page ) {
+			// The server wrote it for an event after the session expired: the session starts on this page.
+			this.createNewSession( cookie.session_id );
+		} else if ( cookie && cookie.session_id ) {
 			// A page view is activity: the session ends 30 minutes after the last one, not the first.
 			this.setSessionCookie( { ...cookie, expires: this.getSessionExpirationTime() } );
 			this.sessionId = cookie.session_id;
@@ -49,12 +52,14 @@ export default class SessionManager {
 
 	/**
 	 * Create a new session
+	 *
+	 * @param sessionId - Id for the session; random by default.
 	 */
-	createNewSession() {
+	createNewSession( sessionId: string = this.generateRandomUuid() ) {
 		this.isNewSession = true;
 
 		const sessionData = {
-			session_id: this.generateRandomUuid(),
+			session_id: sessionId,
 			landing_page: JSON.stringify( window.wcAnalytics?.breadcrumbs || [] ),
 			expires: this.getSessionExpirationTime(),
 		};

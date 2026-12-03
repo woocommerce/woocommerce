@@ -4,8 +4,9 @@
 
 export interface SessionCookieData {
 	session_id: string;
-	landing_page: string;
-	expires: string;
+	/** Missing when the server wrote the cookie. */
+	landing_page?: string;
+	expires?: string;
 	is_engaged?: boolean;
 }
 
