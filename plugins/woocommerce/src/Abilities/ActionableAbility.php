@@ -415,16 +415,24 @@ abstract class ActionableAbility extends Ability {
 	/**
 	 * Drop the object caches of the objects a rolled back save() touched. The
 	 * saves filled the caches with rows the rollback removed, so a read in the
-	 * same request would still see them.
+	 * same request would still see them. A failed cleanup is logged, so the
+	 * other objects are still cleaned and the caller gets the error of the call.
 	 *
 	 * @param array<int, array{0: object, 1: array, 2: string}> $objects The primary object and the secondary objects.
 	 * @param object[]                                          $deleted The objects the call deleted.
 	 */
 	private function clean_rolled_back_objects( array $objects, array $deleted = array() ): void {
 		foreach ( array_merge( $objects, array_map( fn( $item ) => array( $item, array(), $this->get_resource() ), $deleted ) ) as list( $object, , $resource_name ) ) {
-			$id = ExtensibleAbilities::get_object_id( $object, $resource_name );
-			if ( $id > 0 ) {
-				ExtensibleAbilities::clean_object_cache( $object, $id, $resource_name );
+			try {
+				$id = ExtensibleAbilities::get_object_id( $object, $resource_name );
+				if ( $id > 0 ) {
+					ExtensibleAbilities::clean_object_cache( $object, $id, $resource_name );
+				}
+			} catch ( \Throwable $e ) {
+				wc_get_logger()->error(
+					sprintf( 'The cache cleanup of the "%s" resource failed after a rollback: %s', $resource_name, $e->getMessage() ),
+					array( 'source' => 'extensible-abilities' )
+				);
 			}
 		}
 	}

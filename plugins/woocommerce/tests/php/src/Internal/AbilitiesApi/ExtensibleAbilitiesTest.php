@@ -4378,6 +4378,57 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should return the sync refusal when the cache cleanup of the resource throws.
+	 */
+	public function test_a_failed_cache_cleanup_keeps_the_sync_refusal(): void {
+		$this->add_test_action(
+			'woocommerce_extensible_abilities_resources_init',
+			static fn() => ExtensibleAbilities::register_resource(
+				'ticket',
+				array(
+					'object_id_callback'   => static fn( \WC_Product $product ): int => $product->get_id(),
+					'object_type_callback' => static fn(): string => 'ticket',
+					'clean_cache_callback' => static function () {
+						throw new \RuntimeException( 'Cache server is down.' );
+					},
+				)
+			)
+		);
+		$this->register_sync( 'ticket', 'test-ext', static fn() => new \WP_Error( 'test_refused', 'Refused.' ) );
+		$this->get_ability( 'woocommerce/products-query' );
+		$product = \WC_Helper_Product::create_simple_product( true, array( 'name' => 'Pen' ) );
+		$ability = new class(
+			'test-ext/ticket-rename',
+			array(
+				'label'               => 'Rename ticket',
+				'description'         => 'Renames a ticket product.',
+				'category'            => 'woocommerce',
+				'output_schema'       => array( 'type' => 'object' ),
+				'permission_callback' => '__return_true',
+			)
+		) extends TestProductRenameAbility {
+			/**
+			 * The resource of the extension.
+			 *
+			 * @return string
+			 */
+			public function get_resource(): string {
+				return 'ticket';
+			}
+		};
+
+		$result = $ability->execute_change(
+			array(
+				'id'   => $product->get_id(),
+				'name' => 'Pencil',
+			)
+		);
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'test_refused', $result->get_error_code() );
+	}
+
+	/**
 	 * @testdox Should let a validator refuse a delete, and then delete nothing.
 	 */
 	public function test_a_validator_can_refuse_a_delete(): void {
