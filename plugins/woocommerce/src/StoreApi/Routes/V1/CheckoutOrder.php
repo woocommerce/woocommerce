@@ -165,6 +165,7 @@ class CheckoutOrder extends AbstractCartRoute {
 		if ( $order && ! $order->needs_payment() && PaymentRecovery::order_moved_past_payment( $order ) ) {
 			$payment_result = new PaymentResult( 'success' );
 			$payment_result->set_redirect_url( $order->get_checkout_order_received_url() );
+			$payment_result->set_payment_details( array( 'redirect' => $payment_result->get_redirect_url() ) );
 
 			return $this->prepare_item_for_response(
 				(object) [

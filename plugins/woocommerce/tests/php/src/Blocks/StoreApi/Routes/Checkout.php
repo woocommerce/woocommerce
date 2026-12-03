@@ -3635,6 +3635,8 @@ class Checkout extends \WP_Test_REST_TestCase {
 		$this->assertSame( 200, $response->get_status(), 'A request that finds the order paid should succeed: ' . print_r( $response->get_data(), true ) );
 		$this->assertSame( 'success', $response->get_data()['payment_result']['payment_status'] );
 		$this->assertSame( $order->get_checkout_order_received_url(), $response->get_data()['payment_result']['redirect_url'], 'The second request should be sent to the first payment\'s order received page.' );
+		$details = wp_list_pluck( $response->get_data()['payment_result']['payment_details'], 'value', 'key' );
+		$this->assertSame( $response->get_data()['payment_result']['redirect_url'], $details['redirect'] ?? null, 'Gateway client code reads the redirect from payment_details too.' );
 		$this->assertTrue( \Automattic\WooCommerce\Internal\Checkout\PaymentRecovery::get_uncached_order( $order->get_id() )->has_status( OrderStatus::PROCESSING ), 'Bank transfer would put the order on hold; the gateway must not run again.' );
 	}
 
