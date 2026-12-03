@@ -365,6 +365,10 @@ test.describe( 'Add to Cart + Options Block', () => {
 			await expect( page.getByText( '100 in stock' ) ).toBeVisible();
 			await expect( page.getByText( 'SKU: woo-hoodie' ) ).toBeVisible();
 			await expect( addToCartButton ).toHaveClass( /\bdisabled\b/ );
+			await expect( addToCartButton ).toHaveAttribute(
+				'aria-disabled',
+				'true'
+			);
 			await expect(
 				additionalInfoPanel.getByText( '1.5 lbs' )
 			).toBeVisible();
@@ -384,6 +388,10 @@ test.describe( 'Add to Cart + Options Block', () => {
 			// Instead, we check directly for the "disabled" class, which grays
 			// out the button.
 			await expect( addToCartButton ).not.toHaveClass( /\bdisabled\b/ );
+			await expect( addToCartButton ).not.toHaveAttribute(
+				'aria-disabled',
+				'true'
+			);
 
 			await addToCartButton.click();
 
