@@ -1101,7 +1101,7 @@ class WC_REST_System_Status_V2_Controller extends WC_REST_Controller {
 
 			if ( false === $post_response_code || is_wp_error( $post_response_code ) ) {
 				$response = wp_safe_remote_post(
-					'https://www.paypal.com/cgi-bin/webscr',
+					'https://ipnpb.paypal.com/cgi-bin/webscr',
 					array(
 						'timeout'     => 10,
 						'user-agent'  => 'WooCommerce/' . WC()->version . '; ' . get_bloginfo( 'url' ),
@@ -1514,7 +1514,7 @@ class WC_REST_System_Status_V2_Controller extends WC_REST_Controller {
 				'author_url'              => esc_url_raw( $active_theme->{'Author URI'} ),
 				'is_child_theme'          => is_child_theme(),
 				'is_block_theme'          => wp_is_block_theme(),
-				'has_woocommerce_support' => current_theme_supports( 'woocommerce' ),
+				'has_woocommerce_support' => wc_current_theme_supports_woocommerce_or_fse(),
 				'has_woocommerce_file'    => ( file_exists( get_stylesheet_directory() . '/woocommerce.php' ) || file_exists( get_template_directory() . '/woocommerce.php' ) ),
 				'has_outdated_templates'  => $templates['has_outdated_templates'],
 				'overrides'               => $templates['overrides'],
