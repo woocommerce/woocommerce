@@ -33,7 +33,7 @@ A link to the portal is at **Products > Payouts History** in the vendor dashboar
 
 ### Supported countries and currencies
 
-See [Tipalti](https://help.tipalti.com/hc/en-us/articles/31314361313815-Payment-methods-coverage-US-ROW) for what countries and payout methods and currencies are available. 
+See [Tipalti](https://help.tipalti.com/hc/en-us/articles/31314361313815-Payment-methods-coverage-US-ROW) for which countries, payout methods and currencies are available.
 
 ### Business name or personal name
 
