@@ -348,7 +348,7 @@ class Universal_Test extends BaseTestCase {
 
 		$reference = $order->get_meta( Order_Reference::META_KEY );
 		$this->assertNotSame( '', $reference );
-		$this->assertSame( array( $reference, $reference ), $seen, 'The filter runs after the reference is set.' );
+		$this->assertSame( array( $reference, $reference ), $seen, 'The filter sees the reference already set.' );
 		$this->assertSame( array( '42', '42' ), array_column( $props, 'order_id' ) );
 	}
 

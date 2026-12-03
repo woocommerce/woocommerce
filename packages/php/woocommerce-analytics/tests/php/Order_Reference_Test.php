@@ -171,7 +171,7 @@ class Order_Reference_Test extends BaseTestCase {
 		$this->assertSame( '', $order->get_meta( Order_Reference::META_KEY ) );
 		$this->assertSame( '22', $order->get_meta( '_woo_ads_order_ref' ) );
 		$order->save();
-		$this->assertGreaterThanOrEqual( $before, $order->saved_date_modified, 'The caller\'s save, such as order anonymization\'s, writes a new modified date for HPOS sync.' );
+		$this->assertGreaterThanOrEqual( $before, $order->saved_date_modified, 'Saving writes a new modified date.' );
 		$this->assertFalse( Order_Reference::forget( $order ) );
 		$this->assertFalse( Order_Reference::forget( 'not an order' ) );
 	}
@@ -286,7 +286,7 @@ class Order_Reference_Test extends BaseTestCase {
 		$this->assertTrue( $response['done'] );
 		$this->assertCount( 1, $response['messages'] );
 		$this->assertNull( Order_Reference::get( $with ) );
-		$this->assertGreaterThanOrEqual( $before, $with->saved_date_modified, 'A new modified date is saved, so HPOS sync sees the removal on any WooCommerce version.' );
+		$this->assertGreaterThanOrEqual( $before, $with->saved_date_modified, 'Erasing saves a new modified date.' );
 		$this->assertSame( 0, $with->meta_saves );
 		$this->assertSame( 0, $without->saves );
 		$this->assertNull( $without->saved_date_modified );
