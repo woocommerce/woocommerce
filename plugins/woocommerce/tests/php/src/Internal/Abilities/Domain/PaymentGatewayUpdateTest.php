@@ -430,6 +430,27 @@ class PaymentGatewayUpdateTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should report the position checkout lists for a gateway saved after the first unordered gateway.
+	 */
+	public function test_reports_the_listed_position_among_unordered_gateways(): void {
+		update_option( 'woocommerce_gateway_order', array( 'bacs' => 1000 ) );
+		self::reload_payment_gateways();
+
+		$result = $this->run_ability(
+			'woocommerce/payment-gateway-update',
+			array(
+				'id'    => 'bacs',
+				'title' => 'Wire transfer',
+			)
+		);
+
+		$this->assertNotWPError( $result );
+		$listed = array_search( 'bacs', wp_list_pluck( WC()->payment_gateways()->payment_gateways, 'id' ), true );
+		$this->assertSame( 1, $listed, 'Checkout should list Direct bank transfer after Check payments.' );
+		$this->assertSame( $listed, $result['payment_gateway']['order'], 'The response should give the position checkout uses.' );
+	}
+
+	/**
 	 * @testdox Should refuse a title that is empty once markup and whitespace are removed, and keep the saved title.
 	 *
 	 * @testWith ["   "]
