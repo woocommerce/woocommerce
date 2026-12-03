@@ -155,7 +155,7 @@ class Order_Reference_Test extends BaseTestCase {
 	}
 
 	/**
-	 * Forgetting removes only the package's reference, not Woo Ads' own, which Woo Ads erases itself.
+	 * Forgetting removes only the package's reference, not Woo Ads' own, and marks the order modified.
 	 */
 	public function test_forget_removes_the_reference(): void {
 		$order = $this->order(
@@ -166,9 +166,12 @@ class Order_Reference_Test extends BaseTestCase {
 			)
 		);
 
+		$before = time();
 		$this->assertTrue( Order_Reference::forget( $order ) );
 		$this->assertSame( '', $order->get_meta( Order_Reference::META_KEY ) );
 		$this->assertSame( '22', $order->get_meta( '_woo_ads_order_ref' ) );
+		$order->save();
+		$this->assertGreaterThanOrEqual( $before, $order->saved_date_modified, 'The caller\'s save, such as order anonymization\'s, writes a new modified date for HPOS sync.' );
 		$this->assertFalse( Order_Reference::forget( $order ) );
 		$this->assertFalse( Order_Reference::forget( 'not an order' ) );
 	}
@@ -227,9 +230,13 @@ class Order_Reference_Test extends BaseTestCase {
 			. ' foreach ( ( $hook instanceof WP_Hook ? $hook->callbacks : $hook ) as $callbacks ) {'
 			. ' foreach ( $callbacks as $callback ) { $hooks[ $name ][] = $callback["function"]; } } }'
 			. ' echo json_encode( $hooks );';
-		$output = shell_exec( escapeshellarg( PHP_BINARY ) . ' -r ' . escapeshellarg( $script ) ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.system_calls_shell_exec
+		$output = (string) shell_exec( escapeshellarg( PHP_BINARY ) . ' -r ' . escapeshellarg( $script ) ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.system_calls_shell_exec
+		$hooks  = json_decode( $output, true );
+		if ( ! is_array( $hooks ) ) {
+			$this->fail( 'Loading the package printed no hook list: ' . $output );
+		}
 
-		return (array) json_decode( (string) $output, true );
+		return $hooks;
 	}
 
 	/**
