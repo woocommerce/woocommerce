@@ -337,6 +337,9 @@ trait OrderAbilityTrait {
 	/**
 	 * Order item types that extensions register with the woocommerce_order_type_to_group filter.
 	 *
+	 * Each type needs its own group. WC_Abstract_Order::get_items() caches items by group, so a type that
+	 * shares a group with another type returns that type's items and not its own, in Core and here alike.
+	 *
 	 * @return string[]
 	 */
 	private static function get_custom_order_item_types(): array {
