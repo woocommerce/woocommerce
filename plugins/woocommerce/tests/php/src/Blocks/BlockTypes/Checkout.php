@@ -198,4 +198,15 @@ class Checkout extends \WC_Unit_Test_Case {
 	public function override_wc_logger() {
 		return $this->mock_logger;
 	}
+
+	/**
+	 * @testdox The Checkout block tells the Interactivity API router to load its page in full.
+	 */
+	public function test_disables_client_side_navigation(): void {
+		wp_interactivity_config( 'core/router', array( 'clientNavigationDisabled' => false ) );
+
+		do_blocks( '<!-- wp:woocommerce/checkout /-->' );
+
+		$this->assertTrue( wp_interactivity_config( 'core/router' )['clientNavigationDisabled'] );
+	}
 }

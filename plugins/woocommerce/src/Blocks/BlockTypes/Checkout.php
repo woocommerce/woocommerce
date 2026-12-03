@@ -405,6 +405,10 @@ class Checkout extends AbstractBlock {
 	protected function enqueue_data( array $attributes = [] ) {
 		parent::enqueue_data( $attributes );
 
+		// This block is not built with the Interactivity API, so the router must load this page, and any page
+		// linked from it, in full.
+		wp_interactivity_config( 'core/router', array( 'clientNavigationDisabled' => true ) );
+
 		$country_data    = CartCheckoutUtils::get_country_data();
 		$address_formats = WC()->countries->get_address_formats();
 

@@ -26,4 +26,15 @@ class Cart extends \WP_UnitTestCase {
 		$this->assertEquals( $test_array_1, CartCheckoutUtilsMock::deep_sort_test( $test_array_1 ), '' );
 		$this->assertEquals( $test_array_2, CartCheckoutUtilsMock::deep_sort_test( $test_array_2 ), '' );
 	}
+
+	/**
+	 * @testdox The Cart block tells the Interactivity API router to load its page in full.
+	 */
+	public function test_disables_client_side_navigation(): void {
+		wp_interactivity_config( 'core/router', array( 'clientNavigationDisabled' => false ) );
+
+		do_blocks( '<!-- wp:woocommerce/cart /-->' );
+
+		$this->assertTrue( wp_interactivity_config( 'core/router' )['clientNavigationDisabled'] );
+	}
 }

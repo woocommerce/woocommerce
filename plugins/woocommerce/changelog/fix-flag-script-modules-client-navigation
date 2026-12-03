@@ -1,4 +1,4 @@
 Significance: patch
 Type: fix
 
-Load WooCommerce block scripts when a page is opened through client-side navigation, so blocks like Add to cart work.
+Make WooCommerce blocks work with client-side navigation: block scripts now load, and Cart and Checkout pages load in full.
