@@ -11,7 +11,7 @@ const COMMENT_MARKER = '<!-- woocommerce-pr-comment -->';
 const BOT_LOGIN = 'github-actions[bot]';
 
 // Section IDs in render order.
-const SECTIONS = [ 'build' ];
+const SECTIONS = [ 'build', 'size' ];
 
 const SECTION_PATTERN =
 	/<!-- pr-comment:section:([a-z-]+) -->\n([\s\S]*?)\n<!-- \/pr-comment:section:\1 -->/g;
@@ -116,10 +116,59 @@ async function writeSection( { github, context, id, body } ) {
 	}
 }
 
+// GitHub rejects a comment over 65,536 characters, and that would block every section.
+const SIZE_TABLE_LIMIT = 20000;
+
+/**
+ * Turns the comment compressed-size-action renders into the size section.
+ *
+ * The size change and total stay visible on one line, so a reader scanning
+ * the PR sees them. Only the table of changed files is folded, and it is
+ * left out when no file changed enough to be listed.
+ *
+ * @param {string} report The report compressed-size-action writes to its check.
+ * @return {string} Section body.
+ */
+const formatSizeSection = ( report ) => {
+	const lines = report
+		.split( '\n' )
+		.filter(
+			( line ) => ! line.includes( 'compressed-size-action</sub>' )
+		);
+	const value = ( label ) =>
+		lines
+			.find( ( line ) => line.startsWith( `**${ label }:**` ) )
+			?.replace( `**${ label }:**`, '' )
+			.trim();
+	const change = value( 'Size Change' ) ?? 'unknown';
+	const total = value( 'Total Size' );
+	const details = lines
+		.filter(
+			( line ) => ! /^\*\*(Size Change|Total Size):\*\*/.test( line )
+		)
+		.join( '\n' )
+		.trim();
+	const summary = `📦 **Bundle size:** ${ change }${
+		total ? `, total ${ total }` : ''
+	}`;
+
+	if ( ! details ) {
+		return summary;
+	}
+
+	const table =
+		details.length > SIZE_TABLE_LIMIT
+			? 'The table is too long for this comment. See the **Compressed Size** check.'
+			: details;
+
+	return `${ summary }\n\n<details>\n<summary>Changed files</summary>\n\n${ table }\n\n</details>`;
+};
+
 module.exports = {
 	COMMENT_MARKER,
 	SECTIONS,
 	parseSections,
 	renderComment,
 	writeSection,
+	formatSizeSection,
 };
