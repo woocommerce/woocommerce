@@ -32,7 +32,7 @@ class WC_Report_Most_Stocked extends WC_Report_Stock {
 		$this->max_items = 0;
 		$this->items     = array();
 
-		$low_stock_amount = max( 0, (int) get_option( 'woocommerce_notify_low_stock_amount', 2 ) );
+		$low_stock_amount = max( 0, (int) get_option( 'woocommerce_notify_low_stock_amount', 0 ) );
 
 		// Get products using criteria.
 		$query_from = apply_filters(
