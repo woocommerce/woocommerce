@@ -1,0 +1,4 @@
+Significance: patch
+Type: performance
+
+Prevent analytics stats requests for very large date ranges from exhausting server memory.
