@@ -29,6 +29,7 @@ import {
 } from './events';
 import { initContentValidationMiddleware } from './middleware/content-validation';
 import { initHacks } from './hacks';
+import { PostLock } from './hacks/post-lock';
 import { initEntityActions } from './entity-actions';
 import {
 	useContentValidation,
@@ -95,6 +96,8 @@ function Editor( {
 
 	return (
 		<StrictMode>
+			{ /* Mounted above the editor's loading state, so leaving the page while it loads still releases the lock. */ }
+			<PostLock />
 			<InnerEditor
 				postId={ postId }
 				postType={ postType }
