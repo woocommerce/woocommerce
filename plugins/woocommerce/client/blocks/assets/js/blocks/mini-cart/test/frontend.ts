@@ -51,7 +51,7 @@ jest.mock(
 
 // Imported for their side effects only; their own store registrations are not
 // part of what this suite exercises.
-jest.mock( '@woocommerce/stores/woocommerce/cart', () => ( {} ) );
+jest.mock( '@woocommerce/stores/woocommerce', () => ( {} ) );
 jest.mock( '@woocommerce/stores/store-notices', () => ( {} ) );
 
 const ITEMS_IN_CART_TEXT_TEMPLATE = '%d items in your cart';
