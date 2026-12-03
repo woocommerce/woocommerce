@@ -473,10 +473,10 @@ class ProductReviewUpdateTest extends \WC_Unit_Test_Case {
 						'callback'  => static function ( array $saved, array $context ) {
 							foreach ( $saved as $review ) {
 								$label = $context['fields'][ $review ]['label'] ?? null;
-								if ( 'fail' === $label ) {
+								update_comment_meta( $review->comment_ID, '_test_label', $label );
+								if ( 'fail' === get_comment_meta( $review->comment_ID, '_test_label', true ) ) {
 									return new \WP_Error( 'sync_failed', 'The sync failed.' );
 								}
-								update_comment_meta( $review->comment_ID, '_test_label', $label );
 							}
 							return null;
 						},
@@ -495,7 +495,7 @@ class ProductReviewUpdateTest extends \WC_Unit_Test_Case {
 
 		$saved   = $call( 'hold', 'kept' );
 		$refused = $call( 'spam', 'refused' );
-		$failed  = $call( 'trash', 'fail' );
+		$failed  = $call( 'spam', 'fail' );
 
 		$this->assertSame( 'kept', $saved['review']['extensions']['test-ext']['label'] );
 		$this->assertSame( 'kept', get_comment_meta( $id, '_test_label', true ) );
