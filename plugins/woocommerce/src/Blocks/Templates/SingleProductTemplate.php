@@ -73,6 +73,18 @@ class SingleProductTemplate extends AbstractTemplate {
 						'variationId' => null,
 					)
 				);
+
+				// The product this template renders, for the `woocommerce` store's
+				// `state.template` and the product scopes that declare no product.
+				wp_interactivity_state(
+					'woocommerce',
+					array(
+						'template' => array(
+							'productId' => $product->get_id(),
+							'variation' => null,
+						),
+					)
+				);
 			}
 		}
 	}

@@ -101,7 +101,8 @@ class ProductsStore {
 	 * registered once regardless of how many products are added.
 	 *
 	 * It also makes the raw data readable from the `woocommerce` store as
-	 * `state.products` and `state.productVariations`, without a copy.
+	 * `state.products` and `state.productVariations`, without a copy, and
+	 * registers that store's `state.productScope`, which resolves from them.
 	 *
 	 * @return void
 	 */
@@ -121,6 +122,8 @@ class ProductsStore {
 				'productVariations' => new ProductDataView( 'productVariations' ),
 			)
 		);
+
+		ProductScopeResolver::register();
 
 		wp_interactivity_state(
 			self::$store_namespace,
