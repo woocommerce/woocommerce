@@ -148,6 +148,21 @@ class ScheduledScanTest extends ScheduledScanTestCase {
 	}
 
 	/**
+	 * @testdox Opening the page queues nothing, and stays open, when Action Scheduler isn't loaded.
+	 */
+	public function test_page_without_action_scheduler_does_not_queue(): void {
+		$this->turn_daily_checks_on();
+		$this->register_legacy_proxy_function_mocks(
+			array( 'function_exists' => fn( string $name ) => 0 !== strpos( $name, 'as_' ) && function_exists( $name ) )
+		);
+
+		$this->assertFalse( $this->sut->queue_first() );
+
+		$this->assertFalse( get_option( ScheduledScan::FIRST_SCAN_OPTION ) );
+		$this->assertSame( array(), $this->pending( ScheduledScan::RUN_NOW_HOOK ) );
+	}
+
+	/**
 	 * @testdox Automatic checks are off until turned on, so opening settings or the page queues nothing and a run schedules no night.
 	 */
 	public function test_daily_checks_are_off_until_turned_on(): void {

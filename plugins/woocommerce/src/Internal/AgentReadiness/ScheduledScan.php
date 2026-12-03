@@ -189,9 +189,9 @@ class ScheduledScan implements RegisterHooksInterface {
 			return $this->queued_first;
 		}
 		// Pending first: this request keeps the report it reads, and view() needs a pending read before it.
-		// A merchant who turned automatic checks off gets checks only on request. Not marked as done, so turning
-		// them back on before any check still queues the first one.
-		if ( ! self::daily_enabled() ) {
+		// Automatic checks are off until turned on. Not marked as done, so turning them on before any check
+		// still queues the first one. A missing Action Scheduler must not take the page down, same as settings.
+		if ( ! self::daily_enabled() || ! ActionSchedulerUtil::is_ready() ) {
 			return false;
 		}
 		$queue              = ! $this->is_pending() && null === $this->agent_readiness->get_cached_report();
