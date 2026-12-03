@@ -65,7 +65,8 @@ export function computeAddSuppressKeys(
 		/** The product id used for matching. */
 		id: number;
 		/** The variation attributes used for matching, if any. */
-		variation?: CartVariationItem[] | SelectedAttributes[] | undefined;
+		variation?:
+			CartVariationItem[] | SelectedAttributes[] | null | undefined;
 		/** Sum of all pre-add quantities across matching lines, captured before the optimistic bump. */
 		preAddTotal: number;
 		/** Sum of all posted deltas for this product in this add cycle. */

@@ -108,7 +108,7 @@ function getFailureOutcome( error: unknown ): CartItemOutcome {
  */
 function productToken(
 	id: number,
-	variation?: CartVariationItem[] | SelectedAttributes[]
+	variation?: CartVariationItem[] | SelectedAttributes[] | null
 ): string {
 	if ( ! variation || variation.length === 0 ) {
 		return String( id );
@@ -346,7 +346,7 @@ const { actions } = store< Store >(
 			}: {
 				id: number;
 				key?: string | undefined;
-				variation?: SelectedAttributes[] | undefined;
+				variation?: SelectedAttributes[] | null | undefined;
 			} ) {
 				return state.cart.items.find( ( cartItem ) => {
 					if ( key ) {
@@ -718,6 +718,7 @@ const { actions } = store< Store >(
 						variation?:
 							| CartVariationItem[]
 							| SelectedAttributes[]
+							| null
 							| undefined;
 						preAddTotal: number;
 						deltaTotal: number;
