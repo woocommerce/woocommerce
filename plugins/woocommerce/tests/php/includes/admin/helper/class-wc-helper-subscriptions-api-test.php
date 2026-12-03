@@ -371,6 +371,8 @@ class WC_Helper_Subscriptions_API_Test extends \WC_Unit_Test_Case {
 	 *           [200, {"url": "https://woocommerce.com:4443/"}]
 	 *           [200, {"url": "http://woocommerce.com/store-review/abc/"}]
 	 *           [200, {"url": "javascript:alert(1)"}]
+	 *           [200, {"url": "https://evil.example\\@woocommerce.com/"}]
+	 *           [200, {"url": "https://user:pass@woocommerce.com/"}]
 	 *
 	 * @param int   $code Response status.
 	 * @param array $body Response body.

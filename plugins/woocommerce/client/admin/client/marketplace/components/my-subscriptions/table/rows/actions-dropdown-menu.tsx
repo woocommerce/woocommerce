@@ -39,27 +39,24 @@ export default function ActionsDropdownMenu( props: {
 
 				removeNotice( subscription.product_key );
 
-				getReviewUrl( subscription )
-					.then( ( url ) => {
+				getReviewUrl( subscription ).then(
+					( url ) => {
 						if ( ! tab ) {
 							window.location.href = url;
-							return;
+						} else if ( ! tab.closed ) {
+							tab.opener = null;
+							tab.location.href = url;
 						}
-						tab.opener = null;
-						tab.location.href = url;
-					} )
-					.catch( ( error: { message?: string } ) => {
+					},
+					( error: { message: string } ) => {
 						tab?.close();
 						addNotice(
 							subscription.product_key,
-							error?.message ||
-								__(
-									"We couldn't open the review form on WooCommerce.com. Try again in a few minutes.",
-									'woocommerce'
-								),
+							error.message,
 							NoticeStatus.Error
 						);
-					} );
+					}
+				);
 			},
 		} );
 	}

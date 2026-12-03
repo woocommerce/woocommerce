@@ -1608,10 +1608,16 @@ class WC_Helper {
 	 * @return bool
 	 */
 	private static function is_woocommerce_com_url( string $url ): bool {
+		// Browsers read a backslash or credentials differently from wp_parse_url(), so the host could differ.
+		if ( str_contains( $url, '\\' ) ) {
+			return false;
+		}
+
 		$base = wp_parse_url( self::get_woocommerce_com_base_url() );
 		$url  = wp_parse_url( $url );
 
 		return isset( $base['scheme'], $base['host'], $url['scheme'], $url['host'] )
+			&& ! isset( $url['user'] ) && ! isset( $url['pass'] )
 			&& strtolower( $url['scheme'] ) === strtolower( $base['scheme'] )
 			&& strtolower( $url['host'] ) === strtolower( $base['host'] )
 			&& ( $url['port'] ?? null ) === ( $base['port'] ?? null );

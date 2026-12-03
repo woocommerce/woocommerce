@@ -25,6 +25,10 @@ const showNotice = ( action: NoticeAction ) =>
 		);
 	} );
 
+// jsdom doesn't implement scrolling.
+const scrollIntoView = jest.fn();
+window.HTMLElement.prototype.scrollIntoView = scrollIntoView;
+
 describe( 'Notices', () => {
 	afterEach( () => {
 		act( () => {
@@ -85,12 +89,7 @@ describe( 'Notices', () => {
 			} );
 
 		beforeEach( () => {
-			jest.spyOn( window, 'scrollBy' ).mockImplementation( () => {} );
-			const { prototype } = window.HTMLElement;
-			jest.spyOn( prototype, 'getBoundingClientRect' ).mockReturnValue( {
-				top: -400,
-				bottom: -300,
-			} as ReturnType< typeof prototype.getBoundingClientRect > );
+			scrollIntoView.mockClear();
 		} );
 
 		afterEach( () => {
@@ -100,21 +99,30 @@ describe( 'Notices', () => {
 			} );
 		} );
 
-		it( 'scrolls an off-screen notice into view', () => {
+		it( 'scrolls a new notice into view', () => {
 			render( <Notices /> );
 			addNotice( 'review-key' );
 
-			expect( window.scrollBy ).toHaveBeenCalledWith( {
-				top: -416,
+			expect( scrollIntoView ).toHaveBeenCalledWith( {
+				block: 'nearest',
 				behavior: 'smooth',
 			} );
+		} );
+
+		it( 'scrolls again when a notice replaces one with the same key', () => {
+			render( <Notices /> );
+			addNotice( 'review-key' );
+			scrollIntoView.mockClear();
+			addNotice( 'review-key' );
+
+			expect( scrollIntoView ).toHaveBeenCalledTimes( 1 );
 		} );
 
 		it( 'does not scroll for notices already there on first render', () => {
 			addNotice( 'review-key' );
 			render( <Notices /> );
 
-			expect( window.scrollBy ).not.toHaveBeenCalled();
+			expect( scrollIntoView ).not.toHaveBeenCalled();
 		} );
 	} );
 } );

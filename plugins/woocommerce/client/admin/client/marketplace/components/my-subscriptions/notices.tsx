@@ -3,7 +3,7 @@
  */
 import { ComponentProps } from 'react';
 import { ExternalLink, Notice } from '@wordpress/components';
-import { useReducedMotion } from '@wordpress/compose';
+import { usePrevious, useReducedMotion } from '@wordpress/compose';
 import { useSelect } from '@wordpress/data';
 import { useEffect, useRef } from '@wordpress/element';
 
@@ -39,56 +39,40 @@ const opensInNewTab = (
 ): action is NoticeAction & { url: string } =>
 	!! action.url && !! action.openInNewTab;
 
-// The admin bar and the sticky marketplace header (the wc-admin header is off on this page) would cover a notice at the top.
-const getFixedHeaderBottom = () =>
-	Math.max(
-		0,
-		...Array.from(
-			document.querySelectorAll(
-				'#wpadminbar, .woocommerce-marketplace__header-container'
-			),
-			( element ) => element.getBoundingClientRect().bottom
-		)
-	);
-
 export default function Notices() {
 	const notices: NoticeType[] = useSelect(
 		( select ) => select( noticeStore ).notices(),
 		[]
 	);
 	const containerRef = useRef< HTMLDivElement >( null );
-	const renderedKeys = useRef< string[] | null >( null );
+	const previousNotices = usePrevious( notices );
 	const isReducedMotion = useReducedMotion();
 
-	// Row actions sit far below the notices, so bring a new error into view.
+	// Row actions sit far below the notices, so bring a new error into view, clear of the sticky marketplace header.
 	useEffect( () => {
-		const keys = notices.map( ( notice ) => notice.productKey );
-		const previousKeys = renderedKeys.current;
-		renderedKeys.current = keys;
-
-		if ( ! previousKeys ) {
+		if ( ! previousNotices ) {
 			return;
 		}
 
-		const index = keys.findIndex(
-			( key ) => ! previousKeys.includes( key )
+		const index = notices.findIndex(
+			( notice ) => ! previousNotices.includes( notice )
 		);
 		const element = containerRef.current?.children[ index ];
-		if ( ! element ) {
+		if ( index === -1 || ! ( element instanceof HTMLElement ) ) {
 			return;
 		}
 
-		const headerBottom = getFixedHeaderBottom();
-		const { top, bottom } = element.getBoundingClientRect();
-		if ( top >= headerBottom && bottom <= window.innerHeight ) {
-			return;
-		}
-
-		window.scrollBy( {
-			top: top - headerBottom - 16,
+		// WordPress already pads scrolling for the admin bar, so only the header's own height is added.
+		const headerHeight =
+			document
+				.querySelector( '.woocommerce-marketplace__header-container' )
+				?.getBoundingClientRect().height ?? 0;
+		element.style.scrollMarginTop = `${ headerHeight + 16 }px`;
+		element.scrollIntoView( {
+			block: 'nearest',
 			behavior: isReducedMotion ? 'auto' : 'smooth',
 		} );
-	}, [ notices, isReducedMotion ] );
+	}, [ notices, previousNotices, isReducedMotion ] );
 
 	const errorNotices = [];
 	for ( const notice of notices ) {
