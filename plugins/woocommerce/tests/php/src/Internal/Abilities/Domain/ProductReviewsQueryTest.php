@@ -589,6 +589,7 @@ class ProductReviewsQueryTest extends \WC_Unit_Test_Case {
 		$other    = $this->review( $product, 5 );
 		update_comment_meta( $featured, '_test_featured', 1 );
 		update_comment_meta( $listed, '_test_featured', 1 );
+		add_comment_meta( $featured, '_test_featured', 2 );
 		$this->enable_extensible_abilities(
 			static function () {
 				ExtensibleAbilities::register_query_filter(
@@ -623,12 +624,19 @@ class ProductReviewsQueryTest extends \WC_Unit_Test_Case {
 		$filters = static fn( array $extensions ) => array( 'filters' => array( 'extensions' => array( 'test-ext' => $extensions ) ) );
 
 		$featured_only      = $ability->execute( $filters( array( 'featured' => true ) ) );
+		$past_last_page     = $ability->execute(
+			$filters( array( 'featured' => true ) ) + array(
+				'page'     => 3,
+				'per_page' => 1,
+			)
+		);
 		$rated_and_featured = $ability->execute( $filters( array( 'featured' => true ) ) + array( 'min_rating' => 3 ) );
 		$skipping           = $ability->execute( $filters( array( 'skipped' => array( $featured ) ) ) );
 		$no_match           = $ability->execute( $filters( array( 'skipped' => array( $featured ) ) ) + array( 'include' => array( $featured ) ) );
 
 		$this->assertEqualsCanonicalizing( array( $featured, $listed ), array_column( $featured_only['reviews'], 'id' ) );
 		$this->assertSame( 2, $featured_only['total'] );
+		$this->assertSame( 2, $past_last_page['total'], 'A review with two matching meta rows counts once on an empty page too.' );
 		$this->assertSame( array( $featured ), array_column( $rated_and_featured['reviews'], 'id' ) );
 		$this->assertEqualsCanonicalizing( array( $listed, $other ), array_column( $skipping['reviews'], 'id' ) );
 		$this->assertSame( array(), $no_match['reviews'] );
