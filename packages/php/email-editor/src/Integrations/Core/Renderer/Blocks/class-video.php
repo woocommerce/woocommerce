@@ -68,7 +68,7 @@ class Video extends Cover {
 		return sprintf(
 			'<table role="presentation" class="email-block-video" border="0" cellpadding="0" cellspacing="0" width="100%%" style="width:100%%;border-collapse:collapse;"><tr><td align="center" style="%s">%s</td></tr></table>',
 			esc_attr( $cell_styles['css'] ),
-			$this->build_poster_box( $poster_url, $link_url, $aspect_ratio, $this->get_block_width( $parsed_block, $rendering_context ) )
+			$this->build_poster_box( $poster_url, $link_url, $aspect_ratio, $this->get_content_width( $parsed_block, $cell_styles['declarations'], $rendering_context ) )
 		);
 	}
 
@@ -77,12 +77,12 @@ class Video extends Cover {
 	 * at any width, with the play button centered in it. Email clients can't position one element over
 	 * another, so the cell's height comes from two transparent spacer images of a fixed 1:32 shape whose
 	 * width is a percentage of the cell. Outlook for Windows ignores CSS backgrounds and percentage
-	 * image widths, so it gets a VML background and a fixed-height cell at the block's width instead.
+	 * image widths, so it gets a VML fill that covers the box the same way, over a fixed-height cell.
 	 *
 	 * @param string $poster_url Poster URL.
 	 * @param string $link_url URL the play button links to, or '' for none.
 	 * @param float  $aspect_ratio Poster aspect ratio (width / height).
-	 * @param int    $block_width Block width in px.
+	 * @param int    $block_width Width in px inside the block's padding and border.
 	 * @return string Poster box HTML.
 	 */
 	private function build_poster_box( string $poster_url, string $link_url, float $aspect_ratio, int $block_width ): string {
@@ -119,7 +119,7 @@ class Video extends Cover {
 		$cell_style     = 'background-image:url("' . $css_poster_url . '");background-size:cover;background-position:center;background-repeat:no-repeat;text-align:center;font-size:0;line-height:0;white-space:nowrap;';
 
 		return sprintf(
-			'<!--[if mso]><v:rect xmlns:v="urn:schemas-microsoft-com:vml" fill="true" stroke="false" style="width:%1$dpx;height:%2$dpx;"><v:fill type="frame" src="%3$s" /><v:textbox inset="0,0,0,0"><![endif]-->'
+			'<!--[if mso]><v:rect xmlns:v="urn:schemas-microsoft-com:vml" fill="true" stroke="false" style="width:%1$dpx;height:%2$dpx;"><v:fill type="frame" aspect="atleast" origin="0.5,0.5" position="0.5,0.5" src="%3$s" /><v:textbox inset="0,0,0,0"><![endif]-->'
 			. '<table role="presentation" border="0" cellpadding="0" cellspacing="0" width="%1$d" style="width:%4$s%%;border-collapse:collapse;margin:0 auto;"><tr>'
 			. '<td align="center" valign="middle" background="%3$s" style="%5$s"><!--[if !mso]><!-->%6$s<!--<![endif]--><!--[if mso]>%7$s<![endif]--></td>'
 			. '</tr></table>'
@@ -167,18 +167,26 @@ class Video extends Cover {
 	}
 
 	/**
-	 * The block's width in px: its width in the email (e.g. narrower in a column), else the layout width.
+	 * The width in px inside the block's padding and border: its width in the email (e.g. narrower in a column),
+	 * which includes them, else the layout width.
 	 *
 	 * @param array             $parsed_block Parsed block.
+	 * @param array             $declarations The block's padding and border CSS declarations.
 	 * @param Rendering_Context $rendering_context Rendering context.
 	 * @return int Width in px.
 	 */
-	private function get_block_width( array $parsed_block, Rendering_Context $rendering_context ): int {
+	private function get_content_width( array $parsed_block, array $declarations, Rendering_Context $rendering_context ): int {
 		$block_width = $parsed_block['email_attrs']['width'] ?? '';
 		if ( ! is_string( $block_width ) || ! preg_match( '/^\d+(?:\.\d+)?px$/', $block_width ) ) {
 			$block_width = $rendering_context->get_layout_width_without_padding();
 		}
-		return max( 1, (int) Styles_Helper::parse_value( $block_width ) );
+
+		$width = Styles_Helper::parse_value( $block_width );
+		foreach ( array( 'left', 'right' ) as $side ) {
+			$width -= Styles_Helper::parse_value( $declarations[ 'padding-' . $side ] ?? 0 );
+			$width -= Styles_Helper::parse_value( $declarations[ 'border-' . $side . '-width' ] ?? $declarations['border-width'] ?? 0 );
+		}
+		return max( 1, (int) $width );
 	}
 
 	/**

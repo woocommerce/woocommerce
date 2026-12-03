@@ -723,7 +723,7 @@ class Embed extends Abstract_Block_Renderer {
 			$maxres_url,
 			array(
 				'timeout'     => 3,
-				'redirection' => 0,
+				'redirection' => 2,
 			)
 		);
 		$exists   = 200 === wp_remote_retrieve_response_code( $response );

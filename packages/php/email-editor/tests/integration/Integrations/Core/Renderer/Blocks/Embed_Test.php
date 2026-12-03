@@ -1198,6 +1198,49 @@ class Embed_Test extends \Email_Editor_Integration_Test_Case {
 	}
 
 	/**
+	 * Test that the box takes the thumbnail's shape when the oEmbed response has no player size, as for a portrait TikTok.
+	 */
+	public function test_oembed_thumbnail_size_sets_the_box_without_a_player_size(): void {
+		$filter_callback = function ( $preempt, $args, $url ) {
+			if ( strpos( $url, 'tiktok.com/oembed' ) !== false ) {
+				return array(
+					'response' => array( 'code' => 200 ),
+					'body'     => wp_json_encode(
+						array(
+							'type'             => 'video',
+							'thumbnail_url'    => self::MOCK_THUMBNAIL_HOST . '/tiktok/portrait.jpg',
+							'thumbnail_width'  => 576,
+							'thumbnail_height' => 1024,
+						)
+					),
+				);
+			}
+			return $preempt;
+		};
+		add_filter( 'pre_http_request', $filter_callback, 10, 3 );
+
+		$url          = 'https://www.tiktok.com/@creator/video/7000000000000000000';
+		$parsed_block = array(
+			'blockName' => 'core/embed',
+			'attrs'     => array(
+				'url'              => $url,
+				'providerNameSlug' => 'tiktok',
+			),
+			'innerHTML' => '<figure class="wp-block-embed is-type-video"><div class="wp-block-embed__wrapper">' . $url . '</div></figure>',
+		);
+
+		try {
+			$rendered = $this->embed_renderer->render( $parsed_block['innerHTML'], $parsed_block, $this->rendering_context );
+		} finally {
+			remove_filter( 'pre_http_request', $filter_callback, 10 );
+		}
+
+		$this->assertStringContainsString( '/tiktok/portrait.jpg', $rendered );
+		// 9:16, narrowed so it is as tall as the 612px layout is wide.
+		$this->assertStringContainsString( 'style="width:344px;height:612px;"', $rendered );
+	}
+
+	/**
 	 * Test that YouTube maxres checks stop at five per render, and later embeds use hqdefault.jpg without a request.
 	 */
 	public function test_youtube_maxres_checks_stop_at_five_per_render(): void {
