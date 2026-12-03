@@ -321,6 +321,22 @@ class Found_From_Test extends BaseTestCase {
 	}
 
 	/**
+	 * An entry from another page that also lists the product, such as a grouped page in another tab, does not hide this page's entry.
+	 */
+	public function test_entry_for_the_page_added_on_wins_over_newer_entries_for_other_pages(): void {
+		$card                    = $this->product( 'card' );
+		$_SERVER['HTTP_REFERER'] = home_url( '/product/card/' );
+		$this->set_cookie(
+			array(
+				array( array( $card ), '/product/card/', '/sale/' ),
+				array( array( $this->product( 'gift-set' ), $card ), '/product/gift-set/', '/shop/' ),
+			)
+		);
+
+		$this->assertSame( '/sale', Found_From::for_add_to_cart( $card ) );
+	}
+
+	/**
 	 * The newest entry for a product wins, and malformed entries are ignored.
 	 */
 	public function test_newest_valid_cookie_entry_wins(): void {

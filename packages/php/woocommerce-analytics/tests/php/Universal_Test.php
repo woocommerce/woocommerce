@@ -510,7 +510,33 @@ class Universal_Test extends BaseTestCase {
 		$remember_priority = has_action( 'woocommerce_add_to_cart', array( Found_From::class, 'remember' ) );
 		$this->assertIsInt( $remember_priority );
 		$this->assertLessThan( has_action( 'woocommerce_add_to_cart', array( $universal, 'capture_add_to_cart' ) ), $remember_priority );
-		$this->assertNotFalse( has_action( 'woocommerce_checkout_create_order_line_item', array( Found_From::class, 'copy_to_order_line' ) ) );
+
+		$item = new class() {
+			/**
+			 * Line meta.
+			 *
+			 * @var array
+			 */
+			public $meta = array();
+
+			/**
+			 * Set a meta value.
+			 *
+			 * @param string $key   Key.
+			 * @param mixed  $value Value.
+			 */
+			public function update_meta_data( $key, $value ) {
+				$this->meta[ $key ] = $value;
+			}
+		};
+		$_COOKIE['tk_ai'] = 'test-visitor-id-1234567890ab';
+		try {
+			do_action( 'woocommerce_checkout_create_order_line_item', $item, 'key1', array( Found_From::CART_ITEM_KEY => '/shop' ), new WC_Order() );
+		} finally {
+			unset( $_COOKIE['tk_ai'] );
+			$this->reset_pixel_batch_queue();
+		}
+		$this->assertSame( array( Found_From::META_KEY => '/shop' ), $item->meta, 'Checkout copies the value through the registered hook.' );
 	}
 
 	/**

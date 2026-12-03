@@ -143,9 +143,9 @@ class Found_From {
 			return '';
 		}
 
-		$entry = self::cookie_entry( (int) $product_id );
-		if ( null !== $entry && self::same_page( $entry[0], $referer ) ) {
-			return self::page_key( $entry[1] );
+		$entry_from = self::cookie_entry( (int) $product_id, $referer );
+		if ( null !== $entry_from ) {
+			return self::page_key( $entry_from );
 		}
 
 		$permalink = get_permalink( $product_id );
@@ -293,12 +293,13 @@ class Found_From {
 	}
 
 	/**
-	 * The newest cookie entry listing a product: `[product page path, found-from path]`, or null.
+	 * The found-from path of the newest cookie entry that lists a product on the page it was added from, or null.
 	 *
-	 * @param int $product_id Product id.
-	 * @return string[]|null
+	 * @param int    $product_id Product id.
+	 * @param string $referer    URL of the page the product was added on.
+	 * @return string|null
 	 */
-	private static function cookie_entry( $product_id ) {
+	private static function cookie_entry( $product_id, $referer ) {
 		if ( ! isset( $_COOKIE[ self::COOKIE ] ) || ! is_string( $_COOKIE[ self::COOKIE ] ) ) {
 			return null;
 		}
@@ -310,8 +311,8 @@ class Found_From {
 
 		// Newest last, so search from the end.
 		foreach ( array_reverse( $entries ) as $entry ) {
-			if ( is_array( $entry ) && 3 === count( $entry ) && is_array( $entry[0] ) && in_array( $product_id, $entry[0], true ) && is_string( $entry[1] ) && is_string( $entry[2] ) ) {
-				return array( $entry[1], $entry[2] );
+			if ( is_array( $entry ) && 3 === count( $entry ) && is_array( $entry[0] ) && in_array( $product_id, $entry[0], true ) && is_string( $entry[1] ) && is_string( $entry[2] ) && self::same_page( $entry[1], $referer ) ) {
+				return $entry[2];
 			}
 		}
 
