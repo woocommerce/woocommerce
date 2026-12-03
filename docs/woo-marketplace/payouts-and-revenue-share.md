@@ -60,7 +60,7 @@ There is no fee to join the Marketplace or list a product.
 
 Woo's commission is the revenue share described in the agreement.
 
-WooCommerce.com accepts payments in multiple currencies, and each are converted to USD at the time of the transaction. This may affect the Product Net Revenue, and therefore your commission. 
+WooCommerce.com accepts payments in multiple currencies, and each is converted to USD at the time of the transaction. This may affect the Product Net Revenue, and therefore your revenue share.
 
 ## Changes to your business details
 
