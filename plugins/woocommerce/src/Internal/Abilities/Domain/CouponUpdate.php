@@ -87,7 +87,21 @@ class CouponUpdate extends ActionableAbility {
 			);
 		}
 
-		return $coupon;
+		if ( array_diff( array_keys( $input ), array( 'id', 'extensions' ) ) ) {
+			return $coupon;
+		}
+
+		foreach ( $input['extensions'] ?? array() as $fields ) {
+			if ( (array) $fields ) {
+				return $coupon;
+			}
+		}
+
+		return new \WP_Error(
+			'woocommerce_ability_coupon_no_fields',
+			__( 'No change was sent. Send at least one coupon field to change, in addition to the id.', 'woocommerce' ),
+			array( 'status' => 400 )
+		);
 	}
 
 	/**

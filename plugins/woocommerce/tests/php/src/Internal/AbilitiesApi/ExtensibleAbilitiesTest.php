@@ -16,6 +16,7 @@ use Automattic\WooCommerce\Internal\Abilities\AbilitiesLoader;
 use Automattic\WooCommerce\Internal\DataStores\Orders\DataSynchronizer;
 use Automattic\WooCommerce\RestApi\UnitTests\Helpers\OrderHelper;
 use Automattic\WooCommerce\RestApi\UnitTests\HPOSToggleTrait;
+use Automattic\WooCommerce\Tests\Internal\Abilities\ExtensibleAbilitiesTestTrait;
 use Automattic\WooCommerce\Utilities\OrderUtil;
 
 /**
@@ -23,6 +24,7 @@ use Automattic\WooCommerce\Utilities\OrderUtil;
  */
 class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 
+	use ExtensibleAbilitiesTestTrait;
 	use HPOSToggleTrait;
 
 	private const CODE_SCHEMA = array(
@@ -852,7 +854,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$this->assertSame( array(), ExtensibleAbilities::get_query_args( 'ticket', $input ) );
 
 		$register_resource = static function () {
-			ExtensibleAbilities::register_resource( 'ticket' );
+			ExtensibleAbilities::register_resource( 'ticket', self::get_ticket_resource_args() );
 		};
 		$register          = static function () use ( $filter ) {
 			ExtensibleAbilities::register_query_filter( $filter );
@@ -1228,7 +1230,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$resources = new \ReflectionProperty( ExtensibleAbilities::class, 'resources' );
 		$resources->setAccessible( true );
 
-		$covered = array_merge( array_keys( $this->provide_list_abilities() ), array( 'order', 'order_item' ) );
+		$covered = array_merge( array_keys( $this->provide_list_abilities() ), array( 'order', 'order_item', 'coupon' ) );
 
 		$this->assertEqualsCanonicalizing( array_keys( $resources->getValue() ), $covered, 'Add the new resource to provide_list_abilities().' );
 	}
@@ -1465,7 +1467,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	 */
 	public function test_register_resource_lets_an_extension_register_fields_on_its_own_resource(): void {
 		$register_resource = static function () {
-			ExtensibleAbilities::register_resource( 'ticket' );
+			ExtensibleAbilities::register_resource( 'ticket', self::get_ticket_resource_args() );
 		};
 		$register_field    = static function () {
 			ExtensibleAbilities::register_field(
@@ -1498,7 +1500,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$this->setExpectedIncorrectUsage( ExtensibleAbilities::class . '::register_resource' );
 		$this->get_output_schema( 'woocommerce/products-query' );
 
-		ExtensibleAbilities::register_resource( 'late_resource' );
+		ExtensibleAbilities::register_resource( 'late_resource', self::get_ticket_resource_args() );
 
 		$this->assertFalse( ExtensibleAbilities::is_resource_registered( 'late_resource' ) );
 	}
@@ -1685,7 +1687,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	public function test_a_resource_name_of_only_digits_is_refused(): void {
 		$this->setExpectedIncorrectUsage( ExtensibleAbilities::class . '::register_resource' );
 
-		ExtensibleAbilities::register_resource( '42' );
+		ExtensibleAbilities::register_resource( '42', self::get_ticket_resource_args() );
 
 		$resources = new \ReflectionProperty( ExtensibleAbilities::class, 'resources' );
 		$resources->setAccessible( true );
@@ -1736,7 +1738,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 			)
 		)['orders'];
 
-		$this->assertSame( 0, did_action( 'woocommerce_extensible_abilities_resources_init' ) );
+		$this->assertTrue( ExtensibleAbilities::is_resource_registered( 'product' ), 'A write reads the ID of an object from its resource, also with the feature off.' );
 		$this->assertSame( 0, did_action( 'woocommerce_extensible_abilities_init' ) );
 		$this->assertArrayNotHasKey( 'filters', $this->get_ability( 'woocommerce/products-query' )['input_schema']['properties'] );
 		$this->assertSame( 400, $this->run_ability_response( 'woocommerce/products-query', array( 'filters' => array( 'extensions' => array( 'test-ext' => array( 'has_code' => true ) ) ) ) )->get_status() );
@@ -2237,6 +2239,48 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 
 		$this->assertSame( 400, $refused->get_status() );
 		$this->assertSame( 'extensions.shared.size is not of type string,null.', $refused->get_data()['message'] );
+	}
+
+	/**
+	 * @testdox Should name the field when an unknown nested key is refused.
+	 */
+	public function test_an_unknown_nested_key_is_refused_with_its_field(): void {
+		add_action(
+			'woocommerce_extensible_abilities_init',
+			static function () {
+				ExtensibleAbilities::register_field(
+					array(
+						'resource'     => 'product',
+						'namespace'    => 'probe',
+						'field'        => 'dims',
+						'input_schema' => array(
+							'type'       => 'object',
+							'properties' => array(
+								'metal' => array(
+									'type'                 => 'object',
+									'properties'           => array( 'iron' => array( 'type' => 'integer' ) ),
+									'additionalProperties' => false,
+								),
+							),
+						),
+						'set_callback' => '__return_null',
+					)
+				);
+			}
+		);
+		$this->reset_registries();
+		$product = \WC_Helper_Product::create_simple_product();
+
+		$refused = $this->run_ability_response(
+			'woocommerce/product-update',
+			array(
+				'id'         => $product->get_id(),
+				'extensions' => array( 'probe' => array( 'dims' => array( 'metal' => array( 'gold' => 1 ) ) ) ),
+			)
+		);
+
+		$this->assertSame( 400, $refused->get_status() );
+		$this->assertSame( 'extensions.probe.dims: gold is not a valid property of Object.', $refused->get_data()['message'] );
 	}
 
 	/**
@@ -4891,10 +4935,15 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should refuse the call and save nothing when a secondary object names a resource that is not registered.
+	 * @testdox Should refuse the call and save nothing when a secondary object names a resource that is not registered, with the feature on or off.
+	 * @testWith [true]
+	 *           [false]
+	 *
+	 * @param bool $enabled Whether the feature is on.
 	 */
-	public function test_a_secondary_object_with_an_unregistered_resource_is_refused(): void {
+	public function test_a_secondary_object_with_an_unregistered_resource_is_refused( bool $enabled ): void {
 		$this->setExpectedIncorrectUsage( TestProductWithItemAbility::class . '::change' );
+		$this->set_feature( $enabled );
 		$this->register_product_with_item_ability();
 		TestProductWithItemAbility::$item_resource = 'refund';
 		$product                                   = \WC_Helper_Product::create_simple_product( true, array( 'name' => 'Pen' ) );
@@ -5214,9 +5263,51 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should refuse the call and save nothing when the resource of the ability is not registered, with the feature off.
+	 */
+	public function test_an_ability_with_an_unregistered_resource_is_refused(): void {
+		$this->set_feature( false );
+		$product = \WC_Helper_Product::create_simple_product( true, array( 'name' => 'Pen' ) );
+		$ability = new class(
+			'test-ext/ticket-rename',
+			array(
+				'label'               => 'Rename ticket',
+				'description'         => 'Renames a ticket product.',
+				'category'            => 'woocommerce',
+				'output_schema'       => array( 'type' => 'object' ),
+				'permission_callback' => '__return_true',
+			)
+		) extends TestProductRenameAbility {
+			/**
+			 * A resource that is not registered.
+			 *
+			 * @return string
+			 */
+			public function get_resource(): string {
+				return 'ticket';
+			}
+
+		};
+		$this->setExpectedIncorrectUsage( get_class( $ability ) . '::get_resource' );
+
+		$result = $ability->execute_change(
+			array(
+				'id'   => $product->get_id(),
+				'name' => 'Pencil',
+			)
+		);
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'woocommerce_ability_resource_unknown', $result->get_error_code() );
+		$this->assertSame( 'ticket', $result->get_error_data()['resource'] );
+		$this->assertSame( 'Pen', wc_get_product( $product->get_id() )->get_name() );
+	}
+
+	/**
 	 * @testdox Should save nothing when change() returns a WP_Error without errors.
 	 */
 	public function test_an_empty_error_from_change_saves_nothing(): void {
+		$this->isolate_extensible_abilities();
 		$product = \WC_Helper_Product::create_simple_product( true, array( 'name' => 'Pen' ) );
 		$ability = new class(
 			'test-ext/product-rename',
@@ -5454,6 +5545,152 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$this->assertSame( 'monthly', $updated['product']['extensions']['test-ext']['plan'] );
 		$this->assertSame( 'yearly', wc_get_product( $simple->get_id() )->get_meta( '_test_plan' ) );
 		$this->assertArrayNotHasKey( 'plan', $read['products'][0]['extensions']['test-ext'] ?? array() );
+	}
+
+	/**
+	 * @testdox Should limit a term field with object_types to the terms of those taxonomies.
+	 */
+	public function test_object_types_limit_a_term_field_to_some_taxonomies(): void {
+		$this->register_typed_field( 'product_term', array( 'product_brand' ) );
+		$list_terms = fn( string $taxonomy ): array => $this->run_ability(
+			'woocommerce/product-terms-query',
+			array(
+				'taxonomy'   => $taxonomy,
+				'include'    => array( self::factory()->term->create( array( 'taxonomy' => $taxonomy ) ) ),
+				'hide_empty' => false,
+			)
+		)['terms'];
+
+		$brands     = $list_terms( 'product_brand' );
+		$categories = $list_terms( 'product_cat' );
+
+		$this->assertSame( 'value', $brands[0]['extensions']['test-ext']['typed'] );
+		$this->assertCount( 1, $categories );
+		$this->assertArrayNotHasKey( 'extensions', $categories[0] );
+	}
+
+	/**
+	 * @testdox Should limit a coupon field with object_types to the coupons of those discount types.
+	 */
+	public function test_object_types_limit_a_coupon_field_to_some_discount_types(): void {
+		$this->register_typed_field( 'coupon', array( 'percent' ) );
+		$this->get_output_schema( 'woocommerce/products-query' );
+		$read = static function ( string $discount_type ) {
+			$coupon = new \WC_Coupon();
+			$coupon->set_discount_type( $discount_type );
+			return ExtensibleAbilities::add_fields_to_object( array(), 'coupon', $coupon );
+		};
+
+		$this->assertSame( array( 'test-ext' => array( 'typed' => 'value' ) ), $read( 'percent' )['extensions'] );
+		$this->assertSame( array(), $read( 'fixed_cart' ) );
+	}
+
+	/**
+	 * @testdox Should compare the object_types of a $resource_name field with the type that the resource gives.
+	 * @dataProvider provide_resources_with_their_object_type
+	 *
+	 * @param string   $resource_name Resource.
+	 * @param string   $ability       List ability.
+	 * @param string   $list_key      Output key of the list.
+	 * @param callable $create_input  Creates two objects and returns the ability input that lists them.
+	 * @param string   $object_type   The type of the created objects.
+	 */
+	public function test_object_types_compare_with_the_type_of_the_resource( string $resource_name, string $ability, string $list_key, callable $create_input, string $object_type ): void {
+		$this->register_typed_field( $resource_name, array( $object_type ) );
+		$this->add_test_action(
+			'woocommerce_extensible_abilities_init',
+			static function () use ( $resource_name ) {
+				ExtensibleAbilities::register_field(
+					array(
+						'resource'      => $resource_name,
+						'namespace'     => 'test-ext',
+						'field'         => 'other',
+						'output_schema' => array( 'type' => 'string' ),
+						'object_types'  => array( 'another-type' ),
+						'get_callback'  => static fn() => 'value',
+					)
+				);
+			}
+		);
+
+		$list = $this->run_ability( $ability, $create_input() )[ $list_key ];
+
+		$this->assertCount( 2, $list );
+		$this->assertSame( array( 'typed' => 'value' ), $list[0]['extensions']['test-ext'] );
+	}
+
+	/**
+	 * The rows of provide_list_abilities() for a customer and a review, with the type of the objects they create:
+	 * the user role and the comment type.
+	 *
+	 * @return array<string, array>
+	 */
+	public function provide_resources_with_their_object_type(): array {
+		$rows = $this->provide_list_abilities();
+		return array(
+			'customer'       => array_merge( $rows['customer'], array( 'customer' ) ),
+			'product_review' => array_merge( $rows['product_review'], array( 'review' ) ),
+		);
+	}
+
+	/**
+	 * @testdox Should refuse a resource that has no callable $missing.
+	 * @testWith ["object_id_callback"]
+	 *           ["object_type_callback"]
+	 *
+	 * @param string $missing The argument the resource does not pass.
+	 */
+	public function test_a_resource_without_both_callbacks_is_refused( string $missing ): void {
+		$this->setExpectedIncorrectUsage( ExtensibleAbilities::class . '::register_resource' );
+
+		ExtensibleAbilities::register_resource( 'ticket', array_diff_key( self::get_ticket_resource_args(), array( $missing => true ) ) );
+
+		$this->assertFalse( ExtensibleAbilities::is_resource_registered( 'ticket' ) );
+	}
+
+	/**
+	 * @testdox Should throw when the ID of an object is read from a resource that is not registered.
+	 */
+	public function test_the_id_of_an_object_of_an_unregistered_resource_throws(): void {
+		$this->expectException( \LogicException::class );
+
+		ExtensibleAbilities::get_object_id( new \stdClass(), 'gadget' );
+	}
+
+	/**
+	 * The callbacks of a test resource whose objects have an `id` and one type.
+	 *
+	 * @return array<string, callable>
+	 */
+	private static function get_ticket_resource_args(): array {
+		return array(
+			'object_id_callback'   => static fn( $ticket ): int => (int) ( $ticket->id ?? 0 ),
+			'object_type_callback' => static fn(): string => 'ticket',
+		);
+	}
+
+	/**
+	 * Register a readable `test-ext.typed` field with object_types.
+	 *
+	 * @param string   $resource_name Resource of the field.
+	 * @param string[] $object_types  Object types the field applies to.
+	 */
+	private function register_typed_field( string $resource_name, array $object_types ): void {
+		$this->add_test_action(
+			'woocommerce_extensible_abilities_init',
+			static function () use ( $resource_name, $object_types ) {
+				ExtensibleAbilities::register_field(
+					array(
+						'resource'      => $resource_name,
+						'namespace'     => 'test-ext',
+						'field'         => 'typed',
+						'output_schema' => array( 'type' => 'string' ),
+						'object_types'  => $object_types,
+						'get_callback'  => static fn() => 'value',
+					)
+				);
+			}
+		);
 	}
 
 	/**
