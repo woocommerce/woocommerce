@@ -262,15 +262,18 @@ class WC_Analytics_Tracking {
 		}
 
 		// Record ClickHouse event, if applicable.
-		$ch_error = null;
-		if ( Features::is_clickhouse_enabled() || ( isset( $properties['ch'] ) && 1 === (int) $properties['ch'] ) ) {
+		$ch_error           = null;
+		$clickhouse_enabled = Features::is_clickhouse_enabled();
+		if ( $clickhouse_enabled || ( isset( $properties['ch'] ) && 1 === (int) $properties['ch'] ) ) {
 			$properties['ch'] = 1;
+			// Decided once, so the session id the event gets is the one the cookie carries.
+			$write_cookie = self::needs_session_cookie( $is_client_supplied, $clickhouse_enabled );
 			// Ingestion drops an event without a session id. Set after the event-props filter, so a
 			// callback's own valid id wins and the Tracks pixel stays as it was.
 			if ( self::needs_fallback_session_id( $properties, $is_client_supplied ) ) {
-				$properties['session_id'] = self::get_server_session_id();
+				$properties['session_id'] = self::get_server_session_id( $write_cookie );
 			}
-			if ( self::needs_session_cookie( $is_client_supplied ) ) {
+			if ( $write_cookie ) {
 				self::write_session_cookie( $properties['session_id'] );
 			}
 			$ch_result = self::record_ch_event( $properties );
@@ -649,7 +652,7 @@ class WC_Analytics_Tracking {
 
 	/**
 	 * Session id for a server-side event without a session when it cannot go into the cookie (see
-	 * can_write_session_cookie()). Same for a visitor all UTC day, so those late events count as one
+	 * needs_session_cookie()). Same for a visitor all UTC day, so those late events count as one
 	 * session. Same shape as Woo Ads' `ServerPixel::fallback_session_id()`.
 	 *
 	 * @since 0.19.2
@@ -666,14 +669,15 @@ class WC_Analytics_Tracking {
 	 * Session id for a server-side event that lacks one. A new id for each visit when it can go into
 	 * the session cookie: the daily fallback would merge a visitor's separate visits that day.
 	 *
+	 * @param bool $write_cookie Whether this event writes the session cookie.
 	 * @return string A UUID v5-shaped id, which tells server-started sessions apart from the client's v4.
 	 */
-	private static function get_server_session_id() {
+	private static function get_server_session_id( $write_cookie ) {
 		if ( null !== self::$written_session_id ) {
 			return self::$written_session_id;
 		}
 
-		if ( self::can_write_session_cookie() ) {
+		if ( $write_cookie ) {
 			return self::format_uuid_v5( sha1( wp_generate_uuid4() ) );
 		}
 
@@ -711,23 +715,17 @@ class WC_Analytics_Tracking {
 
 	/**
 	 * Whether a server-side event's session id should go into the session cookie, so the next page
-	 * continues that session instead of starting another.
+	 * continues that session instead of starting another. Only when the request arrived without a
+	 * valid one, and the browser will keep the cookie and the client will read it.
 	 *
 	 * @param bool $is_client_supplied Whether the properties came from an untrusted client.
+	 * @param bool $clickhouse_enabled Whether ClickHouse is on store-wide; the client tracks sessions only then.
 	 * @return bool
 	 */
-	private static function needs_session_cookie( $is_client_supplied ) {
-		return ! $is_client_supplied && null === self::$written_session_id && self::can_write_session_cookie();
-	}
-
-	/**
-	 * Whether this request can start the session cookie: it arrived without a valid one, and the
-	 * browser will keep the cookie and the client will read it.
-	 *
-	 * @return bool
-	 */
-	private static function can_write_session_cookie() {
-		return Features::is_clickhouse_enabled() // The client tracks sessions only then.
+	private static function needs_session_cookie( $is_client_supplied, $clickhouse_enabled ) {
+		return ! $is_client_supplied
+			&& null === self::$written_session_id
+			&& $clickhouse_enabled
 			&& ! empty( $_COOKIE['tk_ai'] )
 			&& is_ssl() // The cookie is `secure`, like the client's.
 			&& ! headers_sent()
@@ -748,12 +746,24 @@ class WC_Analytics_Tracking {
 			self::SESSION_COOKIE,
 			rawurlencode( (string) wp_json_encode( array( 'session_id' => $session_id ) ) ),
 			array(
-				'expires'  => time() + 30 * MINUTE_IN_SECONDS,
+				'expires'  => self::get_session_cookie_expiry(),
 				'path'     => '/',
 				'secure'   => true,
 				'samesite' => 'Strict',
 			)
 		);
+	}
+
+	/**
+	 * When a session cookie expires: like the client's, after 30 minutes or at midnight UTC, whichever is first.
+	 *
+	 * @param int|null $now Unix time; now by default.
+	 * @return int Unix time.
+	 */
+	private static function get_session_cookie_expiry( $now = null ) {
+		$now = $now ?? time();
+
+		return min( $now + 30 * MINUTE_IN_SECONDS, ( intdiv( $now, DAY_IN_SECONDS ) + 1 ) * DAY_IN_SECONDS );
 	}
 
 	/**
