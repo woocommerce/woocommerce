@@ -34,11 +34,11 @@ defined( 'ABSPATH' ) || exit;
  * Each ability saves its own object in save(). The ID and the type of an object
  * come from the callbacks of its resource, so the resource must be registered
  * with ExtensibleAbilities::register_resource(). The default save() saves a
- * `WC_Data` object. An ability for another object, such as a `WP_Term`, sets its
- * new values on the object in memory in change(), so the validators see them. Its
- * own save() writes the whole object when the input changed it or when
- * has_staged_fields() says a field's `stage_callback` ran on it, so what the
- * callback set is saved in the same write as Core's values.
+ * `WC_Data` object. An ability for another object, such as a `WP_Term` or a
+ * `WP_Comment`, sets its new values on the object in memory in change(), so the
+ * validators see them. Its own save() writes the whole object when the input
+ * changed it or when has_staged_fields() says a field's `stage_callback` ran on
+ * it, so what the callback set is saved in the same write as Core's values.
  *
  * The object that load() returns is the primary object. An ability that saves
  * more objects returns them from change(). These are the secondary objects. The field
