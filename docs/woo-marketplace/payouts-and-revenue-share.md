@@ -64,7 +64,7 @@ WooCommerce.com accepts payments in multiple currencies, and each are converted 
 
 ## Changes to your business details
 
-If you change your business name during the onboarding process, you'll be asked to resign the Partner Agreement in your vendor dashboard. If the business changes to a new legal entity after you start selling, we set up a new accounting profile and payouts move to the new entity. Please contact us in this instance. See [Managing your account](/docs/woo-marketplace/managing-your-account/).
+If you change your business name during the onboarding process, you'll be asked to sign the Marketplace Vendor Agreement again in your vendor dashboard. If the business changes to a new legal entity after you start selling, we set up a new accounting profile and payouts move to the new entity. Please [contact us](https://woocommerce.com/wp-admin/admin.php?page=wcpv-vendor-support) in this instance.
 
 ## Questions about payouts
 
