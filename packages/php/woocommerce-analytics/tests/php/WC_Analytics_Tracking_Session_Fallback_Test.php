@@ -28,6 +28,7 @@ class WC_Analytics_Tracking_Session_Fallback_Test extends BaseTestCase {
 		parent::set_up();
 		$this->reset_visitor_cache();
 		$this->set_pixel_batch_queue( array() );
+		$this->set_written_session_id( null );
 		$_COOKIE['tk_ai'] = self::VISITOR;
 		unset( $_COOKIE['woocommerceanalytics_session'] );
 		add_filter( 'woocommerce_analytics_clickhouse_enabled', '__return_true' );
@@ -43,6 +44,7 @@ class WC_Analytics_Tracking_Session_Fallback_Test extends BaseTestCase {
 		remove_all_filters( 'jetpack_woocommerce_analytics_event_props' );
 		$this->reset_visitor_cache();
 		$this->set_pixel_batch_queue( array() );
+		$this->set_written_session_id( null );
 		parent::tear_down();
 	}
 
@@ -69,6 +71,28 @@ class WC_Analytics_Tracking_Session_Fallback_Test extends BaseTestCase {
 		if ( null !== $queue ) {
 			$property->setValue( null, $queue );
 		}
+		return $property->getValue();
+	}
+
+	/**
+	 * Replace the session id the request wrote to the session cookie.
+	 *
+	 * @param string|null $session_id Session id.
+	 */
+	private function set_written_session_id( ?string $session_id ): void {
+		$property = new \ReflectionProperty( WC_Analytics_Tracking::class, 'written_session_id' );
+		$property->setAccessible( true );
+		$property->setValue( null, $session_id );
+	}
+
+	/**
+	 * The session id the request wrote to the session cookie, or null.
+	 *
+	 * @return string|null
+	 */
+	private function written_session_id(): ?string {
+		$property = new \ReflectionProperty( WC_Analytics_Tracking::class, 'written_session_id' );
+		$property->setAccessible( true );
 		return $property->getValue();
 	}
 
@@ -289,5 +313,125 @@ class WC_Analytics_Tracking_Session_Fallback_Test extends BaseTestCase {
 			$this->fallback( 'another-visitor', $morning ),
 			'Another visitor gets another session.'
 		);
+	}
+	/**
+	 * The next page continues the purchase's session instead of starting another one.
+	 */
+	public function test_event_without_session_cookie_writes_its_session_id_to_the_cookie(): void {
+		$purchase = $this->record_purchase( Pixel_Builder::CH_PIXEL_URL )['session_id'] ?? null;
+
+		$this->assertMatchesRegularExpression( self::UUID_V5, (string) $purchase );
+		$this->assertSame( $purchase, $this->written_session_id() );
+	}
+
+	/**
+	 * An order with several items records several events, and the cookie is written for the first.
+	 */
+	public function test_session_cookie_is_written_once_per_request(): void {
+		$this->set_written_session_id( self::COOKIE_SESSION );
+
+		$this->record_purchase( Pixel_Builder::CH_PIXEL_URL );
+
+		$this->assertSame( self::COOKIE_SESSION, $this->written_session_id() );
+	}
+
+	/**
+	 * A live session belongs to the client, so the server leaves its cookie alone.
+	 */
+	public function test_valid_session_cookie_is_not_written(): void {
+		$this->set_session_cookie( self::COOKIE_SESSION );
+
+		$this->record_purchase( Pixel_Builder::CH_PIXEL_URL );
+
+		$this->assertNull( $this->written_session_id() );
+	}
+
+	/**
+	 * A callback that breaks the event's id does not replace a live session cookie.
+	 */
+	public function test_valid_session_cookie_is_not_written_when_a_filter_breaks_the_id(): void {
+		$this->set_session_cookie( self::COOKIE_SESSION );
+		$this->filter_session_id( 'not-a-uuid' );
+
+		$this->record_purchase( Pixel_Builder::CH_PIXEL_URL );
+
+		$this->assertNull( $this->written_session_id() );
+	}
+
+	/**
+	 * A malformed cookie would carry a broken id onto the next page, so it is replaced.
+	 */
+	public function test_malformed_session_cookie_is_replaced(): void {
+		$this->set_session_cookie( 'not-a-uuid' );
+
+		$purchase = $this->record_purchase( Pixel_Builder::CH_PIXEL_URL )['session_id'] ?? null;
+
+		$this->assertSame( $purchase, $this->written_session_id() );
+	}
+
+	/**
+	 * The cookie carries the id the event was sent with, including one a callback such as Woo Ads set.
+	 */
+	public function test_session_cookie_gets_the_filtered_session_id(): void {
+		$this->filter_session_id( self::COOKIE_SESSION );
+
+		$this->record_purchase( Pixel_Builder::CH_PIXEL_URL );
+
+		$this->assertSame( self::COOKIE_SESSION, $this->written_session_id() );
+	}
+
+	/**
+	 * Without store-wide ClickHouse the client tracks no sessions, so a per-event opt-in writes no cookie.
+	 */
+	public function test_no_session_cookie_for_a_per_event_clickhouse_opt_in(): void {
+		remove_all_filters( 'woocommerce_analytics_clickhouse_enabled' );
+		add_filter(
+			'jetpack_woocommerce_analytics_event_props',
+			static function ( $props ) {
+				$props['ch'] = 1;
+				return $props;
+			}
+		);
+
+		$this->record_purchase( Pixel_Builder::CH_PIXEL_URL );
+
+		$this->assertNull( $this->written_session_id() );
+	}
+
+	/**
+	 * Events the client sends through the proxy write no cookie.
+	 */
+	public function test_no_session_cookie_for_client_supplied_events(): void {
+		$this->filter_session_id( self::COOKIE_SESSION );
+
+		WC_Analytics_Tracking::record_event( 'page_view', array(), true );
+
+		$this->assertNull( $this->written_session_id() );
+	}
+
+	/**
+	 * A cookie-less visitor is usually a crawler, so it gets no session cookie either.
+	 */
+	public function test_no_session_cookie_without_tk_ai_cookie(): void {
+		unset( $_COOKIE['tk_ai'] );
+		$this->filter_session_id( self::COOKIE_SESSION );
+
+		$this->record_purchase( Pixel_Builder::CH_PIXEL_URL );
+
+		$this->assertNull( $this->written_session_id() );
+	}
+
+	/**
+	 * A shopper who denied statistics consent gets no session cookie.
+	 *
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 */
+	public function test_no_session_cookie_without_consent(): void {
+		require_once __DIR__ . '/mocks/wp-has-consent-function.php';
+
+		WC_Analytics_Tracking::record_event( 'product_purchase', array( 'pi' => 1 ) );
+
+		$this->assertNull( $this->written_session_id() );
 	}
 }
