@@ -544,4 +544,318 @@ class WC_REST_Taxes_Controller_Tests extends WC_REST_Unit_Test_Case {
 		WC_Tax::_delete_tax_rate( $tax_rate_id );
 		WC_Tax::delete_tax_class_by( 'slug', $tax_class_slug );
 	}
+
+	/**
+	 * @testdox A tax rate takes its class as the stored slug or as the unencoded class name.
+	 *
+	 * @testWith [true]
+	 *           [false]
+	 *
+	 * @param bool $send_name Send the class name instead of its stored slug.
+	 */
+	public function test_can_create_tax_rate_with_either_form_of_tax_class( bool $send_name ) {
+		wp_set_current_user( $this->user );
+
+		$name = 'Εσόδων';
+		$slug = WC_Tax::create_tax_class( $name )['slug'];
+
+		$response = $this->do_rest_post_request(
+			'taxes',
+			array(
+				'country' => 'GR',
+				'rate'    => '24',
+				'name'    => 'VAT',
+				'class'   => $send_name ? $name : $slug,
+			)
+		);
+
+		$this->assertEquals( 201, $response->get_status(), 'Both forms of the tax class should be accepted.' );
+		$this->assertSame(
+			$slug,
+			WC_Tax::_get_tax_rate( $response->get_data()['id'] )['tax_rate_class'],
+			'The rate should be stored in that class rather than falling back to standard.'
+		);
+	}
+
+	/**
+	 * @testdox A tax rate takes a tax class name with Latin accents, instead of falling back to standard.
+	 */
+	public function test_can_create_tax_rate_with_accented_tax_class_name() {
+		wp_set_current_user( $this->user );
+
+		$slug = WC_Tax::create_tax_class( 'Café' )['slug'];
+		$this->assertSame( 'cafe', $slug, 'An accented Latin name loses its accents in the slug.' );
+
+		$response = $this->do_rest_post_request(
+			'taxes',
+			array(
+				'country' => 'FR',
+				'rate'    => '20',
+				'name'    => 'TVA',
+				'class'   => 'Café',
+			)
+		);
+
+		$this->assertEquals( 201, $response->get_status(), 'An accented class name should be accepted.' );
+		$this->assertSame(
+			'cafe',
+			WC_Tax::_get_tax_rate( $response->get_data()['id'] )['tax_rate_class'],
+			'The rate should land in that class rather than falling back to standard.'
+		);
+	}
+
+	/**
+	 * @testdox A tax rate refuses a tax class the store does not have.
+	 */
+	public function test_cannot_create_tax_rate_with_unknown_tax_class() {
+		wp_set_current_user( $this->user );
+
+		$response = $this->do_rest_post_request(
+			'taxes',
+			array(
+				'country' => 'GR',
+				'rate'    => '24',
+				'name'    => 'VAT',
+				'class'   => 'no-such-class',
+			)
+		);
+
+		$this->assertEquals( 400, $response->get_status(), 'An unknown tax class should be refused.' );
+		$this->assertSame( 'rest_invalid_param', $response->get_data()['code'], 'The refusal should name the invalid parameter.' );
+		$this->assertStringContainsString( 'Use one of:', $response->get_data()['data']['params']['class'], 'The refusal should name the classes the store has.' );
+	}
+
+	/**
+	 * @testdox An array sent as the tax class is refused rather than raising an error.
+	 */
+	public function test_array_sent_as_tax_class_is_refused() {
+		wp_set_current_user( $this->user );
+
+		$response = $this->do_rest_post_request(
+			'taxes',
+			array(
+				'country' => 'GR',
+				'rate'    => '24',
+				'name'    => 'VAT',
+				'class'   => array( 'reduced-rate' ),
+			)
+		);
+
+		$this->assertEquals( 400, $response->get_status(), 'An array does not name a tax class.' );
+	}
+
+	/**
+	 * @testdox A tax class sent as a list in the query string is refused, even when the body sends a valid one.
+	 *
+	 * REST resolves one value to validate, but sanitizes the value from every source it arrived in.
+	 */
+	public function test_tax_class_list_in_the_query_string_is_refused() {
+		wp_set_current_user( $this->user );
+
+		$request = new WP_REST_Request( 'POST', '/wc/v3/taxes' );
+		$request->set_query_params( array( 'class' => array( 'x' ) ) );
+		$request->set_body_params(
+			array(
+				'country' => 'GR',
+				'rate'    => '24',
+				'name'    => 'VAT',
+				'class'   => 'standard',
+			)
+		);
+
+		$response = $this->server->dispatch( $request );
+
+		$this->assertEquals( 400, $response->get_status(), 'A list from any source should be refused rather than raising an error.' );
+	}
+
+	/**
+	 * @testdox A null tax class is taken as absent, so the rate lands in the standard class.
+	 *
+	 * Core casts a null to '' for a string argument, and clients that marshal an unset optional
+	 * field as an explicit null rely on that.
+	 */
+	public function test_null_tax_class_in_the_body_is_taken_as_absent() {
+		wp_set_current_user( $this->user );
+
+		$request = new WP_REST_Request( 'POST', '/wc/v3/taxes' );
+		$request->set_query_params( array( 'class' => 'Reduced rate' ) );
+		$request->add_header( 'content-type', 'application/json' );
+		$request->set_body(
+			wp_json_encode(
+				array(
+					'country' => 'GR',
+					'rate'    => '24',
+					'name'    => 'VAT',
+					'class'   => null,
+				)
+			)
+		);
+
+		$response = $this->server->dispatch( $request );
+
+		$this->assertEquals( 201, $response->get_status(), 'A null should be taken as absent rather than refused.' );
+		$this->assertSame(
+			'',
+			WC_Tax::_get_tax_rate( $response->get_data()['id'] )['tax_rate_class'],
+			'The rate should land in the standard class, as it does without this change.'
+		);
+	}
+
+	/**
+	 * @testdox The published enum lists the stored slugs, and a class name outside it is still accepted.
+	 *
+	 * Dropping the explicit sanitize callback would let WordPress re-validate the argument against
+	 * the schema and enforce the enum again, which would undo support for class names.
+	 */
+	public function test_tax_class_outside_the_published_enum_is_accepted() {
+		wp_set_current_user( $this->user );
+
+		$name = 'Εσόδων';
+		$slug = WC_Tax::create_tax_class( $name )['slug'];
+
+		$schema = $this->server->dispatch( new WP_REST_Request( 'OPTIONS', '/wc/v3/taxes' ) )->get_data();
+		$enum   = $schema['schema']['properties']['class']['enum'];
+
+		$this->assertContains( $slug, $enum, 'The enum should publish the stored slug.' );
+		$this->assertNotContains( $name, $enum, 'The enum should publish slugs only, not class names.' );
+
+		$response = $this->do_rest_post_request(
+			'taxes',
+			array(
+				'country' => 'GR',
+				'rate'    => '24',
+				'name'    => 'VAT',
+				'class'   => $name,
+			)
+		);
+
+		$this->assertEquals( 201, $response->get_status(), 'A class name outside the enum should still be accepted.' );
+		$this->assertSame(
+			$slug,
+			WC_Tax::_get_tax_rate( $response->get_data()['id'] )['tax_rate_class'],
+			'The rate should land in that class.'
+		);
+
+		// The item schema and the collection parameter keep the enum inert by different means.
+		$filter = $this->do_rest_get_request( 'taxes', array( 'class' => $name ) );
+
+		$this->assertEquals( 200, $filter->get_status(), 'The filter should take a class name outside the enum too.' );
+	}
+
+	/**
+	 * @testdox Tax rates can be filtered by a stored slug that sanitize_title() would alter.
+	 *
+	 * The filter used to sanitize the already-resolved slug again, which queried a different class.
+	 */
+	public function test_can_get_taxes_filtering_by_a_slug_sanitize_title_would_alter() {
+		global $wpdb;
+
+		wp_set_current_user( $this->user );
+
+		WC_Tax::create_tax_class( 'Books', 'books.pdf' );
+
+		$rate_id = WC_Tax::_insert_tax_rate(
+			array(
+				'tax_rate_country' => 'GR',
+				'tax_rate'         => '24',
+				'tax_rate_name'    => 'Books',
+			)
+		);
+
+		// WC_Tax normalizes the class on write, so the stored value has to be set directly.
+		$wpdb->update( $wpdb->prefix . 'woocommerce_tax_rates', array( 'tax_rate_class' => 'books.pdf' ), array( 'tax_rate_id' => $rate_id ) );
+		WC_Cache_Helper::invalidate_cache_group( 'taxes' );
+
+		$response = $this->do_rest_get_request( 'taxes', array( 'class' => 'books.pdf' ) );
+
+		$this->assertEquals( 200, $response->get_status(), 'The stored slug should be accepted as a filter.' );
+		$this->assertSame(
+			array( $rate_id ),
+			array_column( array_values( $response->get_data() ), 'id' ),
+			'The rate in that class should come back.'
+		);
+	}
+
+	/**
+	 * @testdox A tax class an extension sets through woocommerce_rest_tax_query is resolved too.
+	 *
+	 * The argument callbacks have already run by then, so the filtered value is resolved where it
+	 * is used rather than trusted.
+	 */
+	public function test_tax_class_replaced_by_a_filter_is_resolved() {
+		wp_set_current_user( $this->user );
+
+		$in_class = WC_Tax::_insert_tax_rate(
+			array(
+				'tax_rate_country' => 'GR',
+				'tax_rate'         => '24',
+				'tax_rate_name'    => 'Reduced',
+				'tax_rate_class'   => 'reduced-rate',
+			)
+		);
+		WC_Tax::_insert_tax_rate(
+			array(
+				'tax_rate_country' => 'GR',
+				'tax_rate'         => '1',
+				'tax_rate_name'    => 'Standard',
+				'tax_rate_class'   => '',
+			)
+		);
+
+		$replace_with_a_name = function ( $args ) {
+			$args['class'] = 'Reduced rate';
+			return $args;
+		};
+
+		add_filter( 'woocommerce_rest_tax_query', $replace_with_a_name );
+
+		try {
+			$response = $this->do_rest_get_request( 'taxes' );
+		} finally {
+			remove_filter( 'woocommerce_rest_tax_query', $replace_with_a_name );
+		}
+
+		$this->assertEquals( 200, $response->get_status(), 'A filtered class name should be accepted.' );
+		$this->assertSame(
+			array( $in_class ),
+			array_column( array_values( $response->get_data() ), 'id' ),
+			'Only the rate in that class should come back.'
+		);
+	}
+
+	/**
+	 * @testdox Tax rates can be filtered by a tax class given as the unencoded class name.
+	 */
+	public function test_can_get_taxes_filtering_by_unencoded_tax_class_name() {
+		wp_set_current_user( $this->user );
+
+		$name = 'Εσόδων';
+		$slug = WC_Tax::create_tax_class( $name )['slug'];
+
+		$in_class = WC_Tax::_insert_tax_rate(
+			array(
+				'tax_rate_country' => 'GR',
+				'tax_rate'         => '24',
+				'tax_rate_name'    => 'In the Greek class',
+				'tax_rate_class'   => $slug,
+			)
+		);
+		WC_Tax::_insert_tax_rate(
+			array(
+				'tax_rate_country' => 'GR',
+				'tax_rate'         => '1',
+				'tax_rate_name'    => 'Standard',
+				'tax_rate_class'   => '',
+			)
+		);
+
+		$response = $this->do_rest_get_request( 'taxes', array( 'class' => $name ) );
+
+		$this->assertEquals( 200, $response->get_status(), 'An unencoded class name should be accepted as a filter.' );
+		$this->assertSame(
+			array( $in_class ),
+			array_column( array_values( $response->get_data() ), 'id' ),
+			'Only the rate in the Greek class should come back.'
+		);
+	}
 }

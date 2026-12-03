@@ -269,7 +269,10 @@ class WC_REST_Taxes_V1_Controller extends WC_REST_Controller {
 		if ( empty( $prepared_args['class'] ) ) {
 			$query = sprintf( $query, '' );
 		} else {
-			$class = 'standard' !== $prepared_args['class'] ? sanitize_title( $prepared_args['class'] ) : '';
+			// The filter above can replace this value, so it is resolved here rather than trusted.
+			// An unresolved value is left as sent, which matches no rates.
+			$resolved = WC_Tax::resolve_tax_class( $prepared_args['class'] ) ?? $prepared_args['class'];
+			$class    = 'standard' !== $resolved ? $resolved : '';
 			array_unshift( $wpdb_prepare_args, $class );
 			$query = sprintf( $query, 'WHERE tax_rate_class = %s' );
 		}
@@ -712,6 +715,10 @@ class WC_REST_Taxes_V1_Controller extends WC_REST_Controller {
 					'default'     => 'standard',
 					'enum'        => array_merge( array( 'standard' ), WC_Tax::get_tax_class_slugs() ),
 					'context'     => array( 'view', 'edit' ),
+					'arg_options' => array(
+						'sanitize_callback' => array( 'WC_Tax', 'sanitize_tax_class_arg' ),
+						'validate_callback' => array( 'WC_Tax', 'validate_tax_class_arg' ),
+					),
 				),
 			),
 		);
@@ -775,9 +782,9 @@ class WC_REST_Taxes_V1_Controller extends WC_REST_Controller {
 		$params['class']    = array(
 			'description'       => __( 'Sort by tax class.', 'woocommerce' ),
 			'enum'              => array_merge( array( 'standard' ), WC_Tax::get_tax_class_slugs() ),
-			'sanitize_callback' => 'sanitize_title',
+			'sanitize_callback' => array( 'WC_Tax', 'sanitize_tax_class_arg' ),
 			'type'              => 'string',
-			'validate_callback' => 'rest_validate_request_arg',
+			'validate_callback' => array( 'WC_Tax', 'validate_tax_class_arg' ),
 		);
 
 		return $params;

@@ -49,14 +49,18 @@ class WC_REST_Tax_Classes_V2_Controller extends WC_REST_Tax_Classes_V1_Controlle
 			)
 		);
 
+		// The slug of a non-Latin class name is percent-encoded, which \w cannot match. The
+		// captured segment is resolved to a stored slug before anything else sees it.
 		register_rest_route(
 			$this->namespace,
-			'/' . $this->rest_base . '/(?P<slug>\w[\w\s\-]*)',
+			'/' . $this->rest_base . '/(?P<slug>[^\/]+)',
 			array(
 				'args' => array(
 					'slug' => array(
-						'description' => __( 'Unique slug for the resource.', 'woocommerce' ),
-						'type'        => 'string',
+						'description'       => __( 'Unique slug for the resource.', 'woocommerce' ),
+						'type'              => 'string',
+						'sanitize_callback' => array( 'WC_Tax', 'sanitize_tax_class_arg' ),
+						'validate_callback' => 'rest_validate_request_arg',
 					),
 				),
 				array(
@@ -88,13 +92,16 @@ class WC_REST_Tax_Classes_V2_Controller extends WC_REST_Tax_Classes_V1_Controlle
 	 * @return array
 	 */
 	public function get_item( $request ) {
-		if ( 'standard' === $request['slug'] ) {
+		$slug = (string) $request['slug'];
+
+		if ( 'standard' === $slug ) {
 			$tax_class = array(
 				'slug' => 'standard',
 				'name' => __( 'Standard rate', 'woocommerce' ),
 			);
 		} else {
-			$tax_class = WC_Tax::get_tax_class_by( 'slug', sanitize_title( $request['slug'] ) );
+			// Already resolved to a stored slug by the argument's sanitize callback.
+			$tax_class = WC_Tax::get_tax_class_by( 'slug', $slug );
 		}
 
 		if ( ! $tax_class ) {
