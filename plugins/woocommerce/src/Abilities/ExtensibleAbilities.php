@@ -823,9 +823,11 @@ class ExtensibleAbilities {
 	 *                               the return value, so it cannot refuse the change. It may save, send email
 	 *                               and make HTTP requests. A write commits on its own, as on a normal save.
 	 *                               When it throws, the after-save callbacks after it do not run, also those
-	 *                               of other calls that wait for the same commit. The exception reaches the
-	 *                               caller, and the change stays saved. Through the Abilities API, the client
-	 *                               gets an `ability_callback_exception` error with the exception message.
+	 *                               of other calls that wait for the same commit. The change stays saved, and
+	 *                               the ability returns a `woocommerce_after_save_failed` error with the
+	 *                               exception message, `saved` set to true and the ID of the object. In a
+	 *                               transaction that wc_transaction_query() started, its commit logs the
+	 *                               exception instead.
 	 * }
 	 */
 	public static function register_after_save( array $args ): void {

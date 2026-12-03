@@ -5114,9 +5114,9 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should let an exception of an after-save callback reach the caller, and keep the change.
+	 * @testdox Should turn an exception of an after-save callback into an error that says the change is saved.
 	 */
-	public function test_an_after_save_exception_reaches_the_caller_and_keeps_the_change(): void {
+	public function test_an_after_save_exception_returns_a_saved_write_error(): void {
 		$this->register_after_save(
 			'product',
 			'test-ext',
@@ -5135,8 +5135,10 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 			)
 		);
 
-		$this->assertSame( 'ability_callback_exception', $response->get_data()['code'] );
+		$this->assertSame( 'woocommerce_after_save_failed', $response->get_data()['code'] );
 		$this->assertStringContainsString( 'Charge failed.', $response->get_data()['message'] );
+		$this->assertTrue( $response->get_data()['data']['saved'] );
+		$this->assertSame( $product->get_id(), $response->get_data()['data']['id'] );
 		$this->assertSame( 'Pencil', wc_get_product( $product->get_id() )->get_name() );
 	}
 

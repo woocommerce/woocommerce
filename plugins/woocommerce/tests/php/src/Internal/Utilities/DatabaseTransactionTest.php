@@ -693,6 +693,21 @@ class DatabaseTransactionTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox wc_transaction_query() should not throw when a callback that waits for its commit throws.
+	 */
+	public function test_a_caller_commit_does_not_throw_from_a_callback(): void {
+		wc_transaction_query( 'start' );
+		DatabaseTransaction::after_commit(
+			static function () {
+				throw new \RuntimeException( 'Failed.' );
+			}
+		);
+		wc_transaction_query( 'commit' );
+
+		$this->assertSame( array( 'START TRANSACTION', 'COMMIT' ), $this->statements );
+	}
+
+	/**
 	 * Set a static property of DatabaseTransaction.
 	 *
 	 * @param string $name  Property.

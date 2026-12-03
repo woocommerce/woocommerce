@@ -333,7 +333,15 @@ abstract class ActionableAbility extends Ability {
 		}
 		if ( $enabled ) {
 			list( $own, $context ) = $this->get_save_context( $objects );
-			DatabaseTransaction::after_commit( fn() => self::after_save( $own, $context, $sent ) );
+			try {
+				DatabaseTransaction::after_commit( fn() => self::after_save( $own, $context, $sent ) );
+			} catch ( \Throwable $e ) {
+				return ExtensibleAbilities::saved_write_error(
+					new \WP_Error( 'woocommerce_after_save_failed', $e->getMessage() ),
+					$this->get_resource(),
+					ExtensibleAbilities::get_object_id( $subject, $this->get_resource() )
+				);
+			}
 		}
 
 		$response = $this->prepare_response( $subject );

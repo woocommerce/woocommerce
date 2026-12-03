@@ -157,7 +157,8 @@ final class DatabaseTransaction {
 	/**
 	 * Run the callback once the outermost transaction commits, or right away when no transaction is open. A
 	 * rollback before the commit drops it, also the rollback of a savepoint. A callback that throws stops the callbacks
-	 * after it, which are dropped too, and the exception reaches the caller that committed.
+	 * after it, which are dropped too, and the exception reaches the caller that committed. A commit through
+	 * wc_transaction_query() logs the exception instead, so that function does not throw after a COMMIT.
 	 *
 	 * @param callable $callback Callback to run.
 	 */
@@ -201,7 +202,14 @@ final class DatabaseTransaction {
 		if ( 'rollback' === $type ) {
 			self::$pending = array();
 		}
-		self::run_pending();
+		try {
+			self::run_pending();
+		} catch ( \Throwable $e ) {
+			wc_get_logger()->error(
+				sprintf( 'An after-commit callback threw after a COMMIT from wc_transaction_query(): %s', $e->getMessage() ),
+				array( 'source' => 'database-transaction' )
+			);
+		}
 	}
 
 	/**
