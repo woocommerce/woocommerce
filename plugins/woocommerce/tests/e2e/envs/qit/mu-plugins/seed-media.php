@@ -49,41 +49,47 @@ add_action(
 			);
 
 			if ( ! empty( $existing ) ) {
-				continue;
-			}
+				$attachment_id = (int) $existing[0];
+				$path          = (string) get_attached_file( $attachment_id );
+			} else {
+				$path = trailingslashit( $uploads['path'] ) . $slug . '.png';
 
-			$filename = $slug . '.png';
-			$path     = trailingslashit( $uploads['path'] ) . $filename;
+				if ( ! file_exists( $path ) ) {
+					$image = imagecreatetruecolor( 64, 64 );
+					imagefill( $image, 0, 0, imagecolorallocate( $image, 200, 200, 200 ) );
+					if ( ! imagepng( $image, $path ) ) {
+						$all_seeded = false;
+						continue;
+					}
+				}
 
-			if ( ! file_exists( $path ) ) {
-				$image = imagecreatetruecolor( 64, 64 );
-				imagefill( $image, 0, 0, imagecolorallocate( $image, 200, 200, 200 ) );
-				if ( ! imagepng( $image, $path ) ) {
+				$attachment_id = wp_insert_attachment(
+					array(
+						'post_mime_type' => 'image/png',
+						'post_title'     => $slug,
+						'post_name'      => $slug,
+						'post_content'   => '',
+						'post_status'    => 'inherit',
+					),
+					$path
+				);
+
+				if ( is_wp_error( $attachment_id ) || 0 === $attachment_id ) {
 					$all_seeded = false;
 					continue;
 				}
 			}
 
-			$attachment_id = wp_insert_attachment(
-				array(
-					'post_mime_type' => 'image/png',
-					'post_title'     => $slug,
-					'post_name'      => $slug,
-					'post_content'   => '',
-					'post_status'    => 'inherit',
-				),
-				$path
-			);
-
-			if ( is_wp_error( $attachment_id ) || 0 === $attachment_id ) {
-				$all_seeded = false;
+			// An attachment left without metadata by an earlier failed request is repaired here.
+			if ( wp_get_attachment_metadata( $attachment_id ) ) {
 				continue;
 			}
 
-			wp_update_attachment_metadata(
-				$attachment_id,
-				wp_generate_attachment_metadata( $attachment_id, $path )
-			);
+			$metadata = wp_generate_attachment_metadata( $attachment_id, $path );
+
+			if ( empty( $metadata ) || ! wp_update_attachment_metadata( $attachment_id, $metadata ) ) {
+				$all_seeded = false;
+			}
 		}
 
 		// Left unmarked after a failure, so the next request retries the missing images.

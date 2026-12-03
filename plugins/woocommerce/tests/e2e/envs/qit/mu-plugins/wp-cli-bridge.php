@@ -214,7 +214,7 @@ function qit_e2e_cli_execute( array $argv ): array {
 	$key = qit_e2e_cli_resolve_blog_prefix( $key );
 
 	if ( 'user meta delete' === $subcommand ) {
-		if ( ! delete_user_meta( $user->ID, $key ) ) {
+		if ( ! delete_user_meta( $user->ID, wp_slash( $key ) ) ) {
 			return qit_e2e_cli_result( '', "Error: Failed to delete custom field.\n", 1 );
 		}
 
@@ -229,7 +229,8 @@ function qit_e2e_cli_execute( array $argv ): array {
 		}
 	}
 
-	if ( update_user_meta( $user->ID, $key, $value ) ) {
+	// WordPress unslashes meta on write, so WP-CLI slashes it first; without this, backslashes are lost.
+	if ( update_user_meta( $user->ID, wp_slash( $key ), wp_slash( $value ) ) ) {
 		return qit_e2e_cli_result( sprintf( "Success: Updated custom field '%s'.\n", $key ) );
 	}
 
