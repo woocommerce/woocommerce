@@ -408,7 +408,7 @@ class ShippingWritesTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should refuse to change a method from an extension, even one that extends a Core method.
+	 * @testdox Should refuse settings for a method from an extension, even one that extends a Core method.
 	 */
 	public function test_refuses_extension_methods(): void {
 		$carrier  = new class() extends \WC_Shipping_Flat_Rate {
@@ -438,7 +438,7 @@ class ShippingWritesTest extends \WC_Unit_Test_Case {
 		);
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_shipping_method_unsupported', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_shipping_method_settings_unsupported', $result->get_error_code() );
 		$this->assertFalse( get_option( "woocommerce_test_carrier_{$instance_id}_settings" ), 'Nothing should be written for the extension method.' );
 	}
 
