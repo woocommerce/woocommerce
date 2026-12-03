@@ -31,24 +31,33 @@ class WC_Analytics_Tracking_Session_Cookie_Test extends BaseTestCase {
 	 */
 	public function set_up(): void {
 		parent::set_up();
-		$_SERVER['HTTPS'] = 'on';
-		$_COOKIE['tk_ai'] = self::VISITOR;
+		require_once __DIR__ . '/mocks/setrawcookie-function.php';
+		$GLOBALS['wc_analytics_sent_cookies'] = array();
+		$_SERVER['HTTPS']                      = 'on';
+		$_COOKIE['tk_ai']                      = self::VISITOR;
 		add_filter( 'woocommerce_analytics_clickhouse_enabled', '__return_true' );
 	}
 
 	/**
-	 * The id of the session the request wrote to the cookie, or null.
+	 * Set the session cookie as WordPress hands it over: URL-decoded by PHP, then slashed.
 	 *
-	 * @return string|null
+	 * @param array $data Cookie data, as the client writes it.
 	 */
-	private function written_session_id(): ?string {
-		$property = new \ReflectionProperty( WC_Analytics_Tracking::class, 'written_session_id' );
-		$property->setAccessible( true );
-		return $property->getValue();
+	private function set_session_cookie( array $data ): void {
+		$_COOKIE['woocommerceanalytics_session'] = wp_slash( wp_json_encode( $data ) );
 	}
 
 	/**
-	 * Start a new request: nothing written yet and no pixels queued.
+	 * The cookies the request sent.
+	 *
+	 * @return array[]
+	 */
+	private function sent_cookies(): array {
+		return $GLOBALS['wc_analytics_sent_cookies'];
+	}
+
+	/**
+	 * Start a new request: no cookie sent yet and no pixels queued.
 	 */
 	private function start_request(): void {
 		foreach ( array( 'written_session_id' => null, 'pixel_batch_queue' => array() ) as $name => $value ) {
@@ -56,6 +65,7 @@ class WC_Analytics_Tracking_Session_Cookie_Test extends BaseTestCase {
 			$property->setAccessible( true );
 			$property->setValue( null, $value );
 		}
+		$GLOBALS['wc_analytics_sent_cookies'] = array();
 	}
 
 	/**
@@ -104,6 +114,18 @@ class WC_Analytics_Tracking_Session_Cookie_Test extends BaseTestCase {
 	}
 
 	/**
+	 * Record a purchase and assert it gets the daily fallback and sends no cookie.
+	 */
+	private function assertPurchaseKeepsTheDailyFallback(): void {
+		$before   = $this->daily_fallback();
+		$purchase = $this->record_purchase();
+
+		// The UTC day can change during the event.
+		$this->assertContains( $purchase, array( $before, $this->daily_fallback() ) );
+		$this->assertSame( array(), $this->sent_cookies() );
+	}
+
+	/**
 	 * Replace the session id an event-props filter returns.
 	 *
 	 * @param string $session_id Session id the filter sets.
@@ -119,24 +141,33 @@ class WC_Analytics_Tracking_Session_Cookie_Test extends BaseTestCase {
 	}
 
 	/**
-	 * The purchase starts a session in the cookie, which the next page continues.
+	 * The purchase starts a session in a cookie the client can read on the next page.
 	 */
 	public function test_event_without_session_cookie_starts_a_session_in_the_cookie(): void {
-		$purchase = $this->record_purchase();
+		$sent_from = time();
+		$purchase  = $this->record_purchase();
 
 		$this->assertMatchesRegularExpression( self::UUID_V5, (string) $purchase );
-		$this->assertSame( $purchase, $this->written_session_id() );
+		$this->assertCount( 1, $this->sent_cookies() );
+		$cookie = $this->sent_cookies()[0];
+		$this->assertSame( 'woocommerceanalytics_session', $cookie['name'] );
+		// The client reads it with decodeURIComponent() and JSON.parse().
+		$this->assertSame( array( 'session_id' => $purchase ), json_decode( rawurldecode( $cookie['value'] ), true ) );
+		$this->assertSame( '/', $cookie['options']['path'] );
+		$this->assertTrue( $cookie['options']['secure'] );
+		$this->assertSame( 'Strict', $cookie['options']['samesite'] );
+		$this->assertGreaterThanOrEqual( $sent_from + 30 * MINUTE_IN_SECONDS, $cookie['options']['expires'] );
+		$this->assertLessThanOrEqual( time() + 30 * MINUTE_IN_SECONDS, $cookie['options']['expires'] );
 	}
 
 	/**
-	 * Each item of an order records an event, and they all share the session.
+	 * Each item of an order records an event: they share the session, and the cookie is sent once.
 	 */
 	public function test_events_in_one_request_share_the_session(): void {
-		$first  = $this->record_purchase();
-		$second = $this->record_purchase();
+		$sessions = array( $this->record_purchase(), $this->record_purchase(), $this->record_purchase() );
 
-		$this->assertSame( $first, $second );
-		$this->assertSame( $first, $this->written_session_id() );
+		$this->assertCount( 1, array_unique( $sessions ) );
+		$this->assertCount( 1, $this->sent_cookies() );
 	}
 
 	/**
@@ -155,22 +186,42 @@ class WC_Analytics_Tracking_Session_Cookie_Test extends BaseTestCase {
 	 * A live session belongs to the client, so the server leaves its cookie alone.
 	 */
 	public function test_valid_session_cookie_is_kept(): void {
-		$_COOKIE['woocommerceanalytics_session'] = rawurlencode( wp_json_encode( array( 'session_id' => self::COOKIE_SESSION ) ) );
+		$this->set_session_cookie(
+			array(
+				'session_id'   => self::COOKIE_SESSION,
+				'landing_page' => '["Shop"]',
+			)
+		);
 
 		$this->assertSame( self::COOKIE_SESSION, $this->record_purchase() );
-		$this->assertNull( $this->written_session_id() );
+		$this->assertSame( array(), $this->sent_cookies() );
+	}
+
+	/**
+	 * A landing page title such as "100%DEAL" must not make a live cookie read as broken.
+	 */
+	public function test_valid_session_cookie_with_a_percent_sign_is_kept(): void {
+		$this->set_session_cookie(
+			array(
+				'session_id'   => self::COOKIE_SESSION,
+				'landing_page' => '["Shop","100%DEAL bundle"]',
+			)
+		);
+
+		$this->assertSame( self::COOKIE_SESSION, $this->record_purchase() );
+		$this->assertSame( array(), $this->sent_cookies() );
 	}
 
 	/**
 	 * A malformed cookie would carry a broken id onto the next page, so it is replaced.
 	 */
 	public function test_malformed_session_cookie_is_replaced(): void {
-		$_COOKIE['woocommerceanalytics_session'] = rawurlencode( wp_json_encode( array( 'session_id' => 'not-a-uuid' ) ) );
+		$this->set_session_cookie( array( 'session_id' => 'not-a-uuid' ) );
 
 		$purchase = $this->record_purchase();
 
 		$this->assertMatchesRegularExpression( self::UUID_V5, (string) $purchase );
-		$this->assertSame( $purchase, $this->written_session_id() );
+		$this->assertCount( 1, $this->sent_cookies() );
 	}
 
 	/**
@@ -180,7 +231,11 @@ class WC_Analytics_Tracking_Session_Cookie_Test extends BaseTestCase {
 		$this->filter_session_id( self::COOKIE_SESSION );
 
 		$this->assertSame( self::COOKIE_SESSION, $this->record_purchase() );
-		$this->assertSame( self::COOKIE_SESSION, $this->written_session_id() );
+		$this->assertCount( 1, $this->sent_cookies() );
+		$this->assertSame(
+			array( 'session_id' => self::COOKIE_SESSION ),
+			json_decode( rawurldecode( $this->sent_cookies()[0]['value'] ), true )
+		);
 	}
 
 	/**
@@ -189,8 +244,7 @@ class WC_Analytics_Tracking_Session_Cookie_Test extends BaseTestCase {
 	public function test_http_request_keeps_the_daily_fallback(): void {
 		unset( $_SERVER['HTTPS'] );
 
-		$this->assertSame( $this->daily_fallback(), $this->record_purchase() );
-		$this->assertNull( $this->written_session_id() );
+		$this->assertPurchaseKeepsTheDailyFallback();
 	}
 
 	/**
@@ -206,19 +260,18 @@ class WC_Analytics_Tracking_Session_Cookie_Test extends BaseTestCase {
 			}
 		);
 
-		$this->assertSame( $this->daily_fallback(), $this->record_purchase() );
-		$this->assertNull( $this->written_session_id() );
+		$this->assertPurchaseKeepsTheDailyFallback();
 	}
 
 	/**
 	 * Events the client sends through the proxy write no cookie, even when the one they carry is malformed.
 	 */
 	public function test_no_session_cookie_for_client_supplied_events(): void {
-		$_COOKIE['woocommerceanalytics_session'] = rawurlencode( wp_json_encode( array( 'session_id' => 'not-a-uuid' ) ) );
+		$this->set_session_cookie( array( 'session_id' => 'not-a-uuid' ) );
 
 		WC_Analytics_Tracking::record_event( 'page_view', array(), true );
 
-		$this->assertNull( $this->written_session_id() );
+		$this->assertSame( array(), $this->sent_cookies() );
 	}
 
 	/**
@@ -233,39 +286,17 @@ class WC_Analytics_Tracking_Session_Cookie_Test extends BaseTestCase {
 		$this->record_purchase();
 
 		$this->assertNotEmpty( $this->queued_ch_pixels(), 'Proxy tracking records the event with an IP-hash visitor id.' );
-		$this->assertNull( $this->written_session_id() );
+		$this->assertSame( array(), $this->sent_cookies() );
 	}
 
 	/**
-	 * A shopper who denied statistics consent gets no session cookie.
+	 * Consent is checked before the cookie is written, so a shopper who denied it gets none.
 	 */
 	public function test_no_session_cookie_without_consent(): void {
 		require_once __DIR__ . '/mocks/wp-has-consent-function.php';
 
 		$this->record_purchase();
 
-		$this->assertNull( $this->written_session_id() );
-	}
-
-	/**
-	 * The client decodes the value with decodeURIComponent() and JSON.parse(); its test reads this same string.
-	 */
-	public function test_session_cookie_is_written_the_way_the_client_reads_it(): void {
-		$method = new \ReflectionMethod( WC_Analytics_Tracking::class, 'get_session_cookie' );
-		$method->setAccessible( true );
-		$now = gmmktime( 10, 0, 0, 12, 3, 2026 );
-
-		$this->assertSame(
-			array(
-				'%7B%22session_id%22%3A%22f27a5984-6585-5a86-aa2e-9e55462c9c77%22%7D',
-				array(
-					'expires'  => $now + 30 * MINUTE_IN_SECONDS,
-					'path'     => '/',
-					'secure'   => true,
-					'samesite' => 'Strict',
-				),
-			),
-			$method->invoke( null, 'f27a5984-6585-5a86-aa2e-9e55462c9c77', $now )
-		);
+		$this->assertSame( array(), $this->sent_cookies() );
 	}
 }
