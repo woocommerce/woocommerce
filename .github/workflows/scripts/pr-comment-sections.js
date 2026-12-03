@@ -11,7 +11,7 @@ const COMMENT_MARKER = '<!-- woocommerce-pr-comment -->';
 const BOT_LOGIN = 'github-actions[bot]';
 
 // Section IDs in render order.
-const SECTIONS = [ 'build', 'size' ];
+const SECTIONS = [ 'build', 'ai-review', 'size' ];
 
 const SECTION_PATTERN =
 	/<!-- pr-comment:section:([a-z-]+) -->\n([\s\S]*?)\n<!-- \/pr-comment:section:\1 -->/g;

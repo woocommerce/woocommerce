@@ -92,3 +92,30 @@ jobs:
               config: .github/automate-team-review-assignment-config.json
               github-token: ${{ secrets.PR_ASSIGN_TOKEN }}
 
+    add-ai-review-section:
+      name: Add the AI review section to the PR comment
+      if: ${{ github.event.pull_request && github.event.action == 'opened' }}
+      runs-on: ubuntu-latest
+      timeout-minutes: 5
+      # Every writer of the PR comment shares this group. The default queue
+      # would cancel a waiting writer once a third arrives, dropping its section.
+      concurrency:
+          group: pr-comment-${{ github.event.pull_request.number }}
+          cancel-in-progress: false
+          queue: max
+      steps:
+        - name: Check out the comment script
+          uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+          with:
+              # Never the pull request head: this job has a write token.
+              ref: ${{ github.sha }}
+              sparse-checkout: .github/workflows/scripts
+              persist-credentials: false
+
+        # Only the label: a comment holding the review command could start a review on every PR.
+        - name: Write the "AI review" section
+          uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
+          with:
+              script: |
+                  const { writeSection } = require('./.github/workflows/scripts/pr-comment-sections');
+                  await writeSection({ github, context, id: 'ai-review', body: '🤖 **AI review:** add the `review-wapuu` label to get one.' });
