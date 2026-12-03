@@ -1,0 +1,4 @@
+Significance: minor
+Type: added
+
+Record the store page each product was found on with cart and purchase events, and remove it when a shopper's data is erased.
