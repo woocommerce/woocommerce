@@ -7,6 +7,7 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Tests\Internal\Abilities\Domain;
 
+use Automattic\Jetpack\Constants;
 use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ProductReviewReply;
 use Automattic\WooCommerce\Tests\Internal\Abilities\ExtensibleAbilitiesTestTrait;
@@ -152,9 +153,14 @@ class ProductReviewReplyTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should keep no reply when the review is moderated during the reply.
+	 * @testdox Should keep no reply when the review is moderated during the reply, with transactions $transactions.
+	 * @testWith [true]
+	 *           [false]
+	 *
+	 * @param bool $transactions Whether WC_USE_TRANSACTIONS is on.
 	 */
-	public function test_review_moderated_during_reply(): void {
+	public function test_review_moderated_during_reply( bool $transactions ): void {
+		Constants::set_constant( 'WC_USE_TRANSACTIONS', $transactions );
 		$review = $this->review();
 		add_filter(
 			'preprocess_comment',
@@ -183,7 +189,7 @@ class ProductReviewReplyTest extends \WC_Unit_Test_Case {
 					'count'   => true,
 				)
 			),
-			'The reply should be rolled back.'
+			'The reply should be removed.'
 		);
 	}
 
