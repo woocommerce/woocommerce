@@ -257,7 +257,8 @@ final class DatabaseTransaction {
 
 	/**
 	 * Close the given level and every level that a caller left open inside it. After an error that lost the
-	 * write, roll back instead of committing. A COMMIT can fail too, when Galera finds a certification conflict.
+	 * write, roll back instead of committing. A COMMIT that fails, for example on a Galera certification conflict,
+	 * counts as a lost write, as in wc_transaction_query().
 	 *
 	 * @param int  $level  Level to close. 0 is the transaction itself.
 	 * @param bool $commit Whether to keep the changes.
@@ -267,7 +268,10 @@ final class DatabaseTransaction {
 		$commit = $commit && ! self::$lost;
 		$level  = max( 0, $level );
 		if ( 0 === $level ) {
-			self::query( $commit ? 'COMMIT' : 'ROLLBACK' );
+			if ( ! self::query( $commit ? 'COMMIT' : 'ROLLBACK' ) && $commit ) {
+				$commit     = false;
+				self::$lost = self::$watching;
+			}
 		} else {
 			// A deadlock already dropped the savepoint, so rolling back to it is expected to fail.
 			self::query( ( $commit ? 'RELEASE SAVEPOINT wc_' : 'ROLLBACK TO SAVEPOINT wc_' ) . $level, self::$lost );
@@ -312,14 +316,16 @@ final class DatabaseTransaction {
 	 *
 	 * @param string $sql   Statement. The only variable part is an integer level.
 	 * @param bool   $quiet Whether to keep an expected failure out of the output.
+	 * @return bool Whether the statement succeeded.
 	 */
-	private static function query( string $sql, bool $quiet = false ): void {
+	private static function query( string $sql, bool $quiet = false ): bool {
 		global $wpdb;
 
 		$suppress = $quiet ? $wpdb->suppress_errors() : null;
-		$wpdb->query( $sql ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- The only variable part is an integer level.
+		$result   = $wpdb->query( $sql ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- The only variable part is an integer level.
 		if ( null !== $suppress ) {
 			$wpdb->suppress_errors( $suppress );
 		}
+		return false !== $result;
 	}
 }
