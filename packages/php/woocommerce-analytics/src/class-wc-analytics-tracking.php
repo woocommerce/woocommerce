@@ -1202,7 +1202,11 @@ class WC_Analytics_Tracking {
 			return array();
 		}
 
-		$decoded = json_decode( rawurldecode( $raw_cookie ), true );
+		// PHP has already URL-decoded the cookie. Decoding it again breaks a landing page title such as "100%DEAL".
+		$decoded = json_decode( $raw_cookie, true );
+		if ( ! is_array( $decoded ) ) {
+			$decoded = json_decode( rawurldecode( $raw_cookie ), true );
+		}
 		return is_array( $decoded ) ? $decoded : array();
 	}
 
