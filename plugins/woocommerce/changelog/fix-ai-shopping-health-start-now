@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Start a requested AI shopping health check right away instead of waiting up to a minute for the next queue run.

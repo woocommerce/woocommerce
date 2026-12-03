@@ -16,7 +16,8 @@ defined( 'ABSPATH' ) || exit;
  * (next_daily_run()), unless the merchant turned daily checks off (DAILY_OPTION),
  * so nothing is queued until a
  * merchant or the REST API asks for the first scan, and no request pays for a
- * scheduling check. The next run is scheduled before the scan, so a scan that
+ * scheduling check. A requested scan starts the queue runner at once, so it
+ * doesn't wait for the next WP-Cron run. The next run is scheduled before the scan, so a scan that
  * fails or times out does not end the chain. Cancelling the scheduled actions
  * under Tools > Scheduled Actions stops the chain until the next manual check.
  *
@@ -119,6 +120,18 @@ class ScheduledScan implements RegisterHooksInterface {
 			// A single action due now rather than an async one, which has no date to tell a stalled scan by.
 			// Unique, so two requests that both found nothing pending still queue one scan.
 			as_schedule_single_action( time(), self::RUN_NOW_HOOK, array(), self::GROUP, true );
+			// Only for a new scan: a waiting one already started the runner, and repeat clicks must not each send a loopback.
+			self::start_queue_runner();
+		}
+	}
+
+	/**
+	 * Run the queue now instead of on the next WP-Cron run or admin page load, which can be a minute away.
+	 * Action Scheduler's own checks still apply, and if the loopback request fails, WP-Cron runs the scan as before.
+	 */
+	private static function start_queue_runner(): void {
+		if ( class_exists( \ActionScheduler_AsyncRequest_QueueRunner::class ) && class_exists( \ActionScheduler_Store::class ) ) {
+			( new \ActionScheduler_AsyncRequest_QueueRunner( \ActionScheduler_Store::instance() ) )->maybe_dispatch();
 		}
 	}
 

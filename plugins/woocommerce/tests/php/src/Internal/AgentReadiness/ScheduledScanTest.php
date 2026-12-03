@@ -46,6 +46,32 @@ class ScheduledScanTest extends ScheduledScanTestCase {
 	}
 
 	/**
+	 * @testdox A requested scan starts Action Scheduler's async queue runner at once, instead of waiting for WP-Cron.
+	 */
+	public function test_queue_starts_the_queue_runner(): void {
+		$dispatched = array();
+		$record     = static function ( $preempt, $args, $url ) use ( &$dispatched ) {
+			if ( is_string( $url ) && str_contains( $url, 'as_async_request_queue_runner' ) ) {
+				$dispatched[] = $args['blocking'] ?? null;
+				return array(
+					'response' => array( 'code' => 200 ),
+					'body'     => '',
+				);
+			}
+			return $preempt;
+		};
+		add_filter( 'pre_http_request', $record, 10, 3 );
+		try {
+			$this->sut->queue();
+			$this->sut->queue();
+		} finally {
+			remove_filter( 'pre_http_request', $record, 10 );
+		}
+
+		$this->assertSame( array( false ), $dispatched, 'One loopback request, which the click does not wait for, and none for a second click' );
+	}
+
+	/**
 	 * @testdox Two requests that both see no pending scan, as when they run at the same time, still queue one scan.
 	 */
 	public function test_racing_requests_queue_once(): void {
