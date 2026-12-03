@@ -383,13 +383,13 @@ abstract class ActionableAbility extends Ability {
 	private function sync( array $objects, array $sent ): ?\WP_Error {
 		$deleted = $this->get_deleted_objects();
 		$trashed = $this->get_trashed_objects();
-		$gone    = array_map( fn( $item ) => get_class( $item ) . ':' . ExtensibleAbilities::get_object_id( $item, $this->get_resource() ), array_merge( $deleted, $trashed ) );
+		$gone    = array_map( fn( $item ) => $this->get_resource() . ':' . get_class( $item ) . ':' . ExtensibleAbilities::get_object_id( $item, $this->get_resource() ), array_merge( $deleted, $trashed ) );
 		$saved   = array();
 		$own     = array();
 		foreach ( $objects as list( $object, , $resource_name ) ) {
 			$own[ $resource_name ] ??= array();
 			$id                      = ExtensibleAbilities::get_object_id( $object, $resource_name );
-			if ( $id > 0 && ! in_array( get_class( $object ) . ':' . $id, $gone, true ) ) {
+			if ( $id > 0 && ! in_array( $resource_name . ':' . get_class( $object ) . ':' . $id, $gone, true ) ) {
 				$saved[]                 = $object;
 				$own[ $resource_name ][] = $object;
 			}

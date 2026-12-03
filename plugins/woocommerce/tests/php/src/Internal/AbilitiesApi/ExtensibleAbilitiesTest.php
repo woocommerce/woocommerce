@@ -4180,6 +4180,110 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should leave a deleted object out of its own sync only, when an object of another resource has the same class and ID.
+	 */
+	public function test_a_deleted_object_leaves_out_only_its_own_resource_in_the_syncs(): void {
+		$this->add_test_action(
+			'woocommerce_extensible_abilities_resources_init',
+			static function () {
+				ExtensibleAbilities::register_resource( 'ticket', self::get_ticket_resource_args() );
+				ExtensibleAbilities::register_resource( 'gadget', self::get_ticket_resource_args() );
+			}
+		);
+		$seen = array();
+		foreach ( array( 'ticket', 'gadget' ) as $resource_name ) {
+			$this->register_sync(
+				$resource_name,
+				'test-ext',
+				static function ( array $saved ) use ( &$seen, $resource_name ) {
+					$seen[ $resource_name ] = array_column( $saved, 'id' );
+					return null;
+				}
+			);
+		}
+		AbilitiesLoader::init_extensions();
+		$ability = new class(
+			'test-ext/ticket-delete',
+			array(
+				'label'               => 'Delete ticket',
+				'description'         => 'Deletes a ticket and saves a gadget with the same ID.',
+				'category'            => 'woocommerce',
+				'output_schema'       => array( 'type' => 'object' ),
+				'permission_callback' => '__return_true',
+			)
+		) extends ActionableAbility {
+			/**
+			 * The ticket resource.
+			 *
+			 * @return string
+			 */
+			public function get_resource(): string {
+				return 'ticket';
+			}
+
+			/**
+			 * Load the ticket.
+			 *
+			 * @param array $input Ability input.
+			 * @return object
+			 */
+			protected function load( array $input ) {
+				return (object) array( 'id' => 7 );
+			}
+
+			/**
+			 * Return a gadget with the ID of the ticket.
+			 *
+			 * @param object $subject Ticket.
+			 * @param array  $input   Ability input.
+			 * @return array
+			 */
+			protected function change( $subject, array $input ) {
+				return array( array( (object) array( 'id' => 7 ), array(), 'gadget' ) );
+			}
+
+			/**
+			 * Save nothing.
+			 *
+			 * @param object $subject Ticket.
+			 * @return null
+			 */
+			protected function save( $subject ) {
+				return null;
+			}
+
+			/**
+			 * The deleted ticket.
+			 *
+			 * @return object[]
+			 */
+			protected function get_deleted_objects(): array {
+				return array( (object) array( 'id' => 7 ) );
+			}
+
+			/**
+			 * An empty response.
+			 *
+			 * @param object $subject Ticket.
+			 * @return array
+			 */
+			protected function prepare_response( $subject ) {
+				return array();
+			}
+		};
+
+		$ability->execute_change( array() );
+
+		$this->assertSame(
+			array(
+				'ticket' => array(),
+				'gadget' => array( 7 ),
+			),
+			$seen
+		);
+	}
+
+	/**
 	 * @testdox Should give a sync the parent that a variation update saves.
 	 */
 	public function test_a_sync_gets_the_parent_of_an_updated_variation(): void {
