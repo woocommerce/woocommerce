@@ -18,3 +18,5 @@ pnpm utils
 During development you can watch for changes via `pnpm start` in this directory, this will
 update the script referenced at the root package.json so you will see immediate changes as you
 re-run the CLI.
+
+Merge queue scratch test 1.
