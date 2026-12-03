@@ -263,7 +263,7 @@ class WC_Admin_Status {
 			)
 		);
 
-		$update_theme_version = 0;
+		$update_theme_version = '';
 
 		// Check .org for updates.
 		if ( is_object( $api ) && ! is_wp_error( $api ) && isset( $api->version ) ) {
