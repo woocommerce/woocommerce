@@ -14,7 +14,7 @@ import SessionManager from '../session-manager';
 
 const SERVER_SESSION = 'f27a5984-6585-5a86-aa2e-9e55462c9c77';
 
-// The value `WC_Analytics_Tracking::get_session_cookie()` returns for SERVER_SESSION; its PHP test pins the same string.
+// The value `WC_Analytics_Tracking::write_session_cookie()` writes for SERVER_SESSION.
 const SERVER_COOKIE_VALUE =
 	'%7B%22session_id%22%3A%22f27a5984-6585-5a86-aa2e-9e55462c9c77%22%7D';
 

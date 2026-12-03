@@ -648,8 +648,8 @@ class WC_Analytics_Tracking {
 	}
 
 	/**
-	 * Session id for a server-side event without a session when it cannot go into the cookie (HTTP,
-	 * headers already sent). Same for a visitor all UTC day, so those late events count as one
+	 * Session id for a server-side event without a session when it cannot go into the cookie (see
+	 * can_write_session_cookie()). Same for a visitor all UTC day, so those late events count as one
 	 * session. Same shape as Woo Ads' `ServerPixel::fallback_session_id()`.
 	 *
 	 * @since 0.19.2
@@ -674,7 +674,7 @@ class WC_Analytics_Tracking {
 		}
 
 		if ( self::can_write_session_cookie() ) {
-			return self::format_uuid_v5( sha1( 'woocommerce-analytics-session:' . self::get_visitor_id() . ':' . wp_generate_uuid4() ) );
+			return self::format_uuid_v5( sha1( wp_generate_uuid4() ) );
 		}
 
 		return self::get_fallback_session_id( self::get_visitor_id() );
@@ -743,26 +743,16 @@ class WC_Analytics_Tracking {
 	private static function write_session_cookie( $session_id ) {
 		self::$written_session_id = $session_id;
 
-		list( $value, $options ) = self::get_session_cookie( $session_id, time() );
-		setrawcookie( self::SESSION_COOKIE, $value, $options );
-	}
-
-	/**
-	 * The session cookie's value and options, written the way the client writes and reads it.
-	 *
-	 * @param string $session_id Session id.
-	 * @param int    $now        Unix time.
-	 * @return array{0: string, 1: array} The URL-encoded JSON value and the setrawcookie() options.
-	 */
-	private static function get_session_cookie( $session_id, $now ) {
-		return array(
+		// Encoded the way the client's `setSessionCookie()` writes it, with the same attributes.
+		setrawcookie(
+			self::SESSION_COOKIE,
 			rawurlencode( (string) wp_json_encode( array( 'session_id' => $session_id ) ) ),
 			array(
-				'expires'  => $now + 30 * MINUTE_IN_SECONDS,
+				'expires'  => time() + 30 * MINUTE_IN_SECONDS,
 				'path'     => '/',
 				'secure'   => true,
 				'samesite' => 'Strict',
-			),
+			)
 		);
 	}
 
