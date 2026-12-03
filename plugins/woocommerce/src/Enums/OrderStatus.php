@@ -7,7 +7,7 @@ namespace Automattic\WooCommerce\Enums;
 /**
  * Enum class for all the order statuses.
  *
- * For a full documentation on the public order statuses, please refer to the following link:
+ * For full documentation on the public order statuses, see:
  * https://woocommerce.com/document/managing-orders/order-statuses/
  */
 final class OrderStatus {
