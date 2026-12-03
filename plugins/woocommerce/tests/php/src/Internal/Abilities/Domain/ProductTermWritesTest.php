@@ -672,7 +672,7 @@ class ProductTermWritesTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should write a sent extension field of a new and of an existing term in a sync, and save nothing when a validator or a sync refuses or the field does not apply to the taxonomy.
+	 * @testdox Should write a sent extension field of a new and of an existing term in a sync.
 	 */
 	public function test_writes_extension_fields(): void {
 		$id = self::factory()->term->create(
@@ -681,6 +681,126 @@ class ProductTermWritesTest extends WC_Unit_Test_Case {
 				'name'     => 'Existing',
 			)
 		);
+		$this->register_label_field();
+
+		$created = $this->create(
+			array(
+				'taxonomy'   => 'product_tag',
+				'name'       => 'Sale',
+				'extensions' => array( 'test-ext' => array( 'label' => 'new' ) ),
+			)
+		);
+		$updated = $this->update(
+			array(
+				'taxonomy'   => 'product_tag',
+				'id'         => $id,
+				'extensions' => array( 'test-ext' => array( 'label' => 'changed' ) ),
+			)
+		);
+
+		$this->assertSame( 'new', $created['term']['extensions']['test-ext']['label'] );
+		$this->assertSame( 'new', get_term_meta( $created['term']['id'], '_test_label', true ) );
+		$this->assertSame( 'changed', $updated['term']['extensions']['test-ext']['label'] );
+		$this->assertSame( 'Existing', $updated['term']['name'] );
+	}
+
+	/**
+	 * @testdox Should save nothing when a validator refuses the term.
+	 */
+	public function test_validator_refusal_saves_nothing(): void {
+		$id = self::factory()->term->create(
+			array(
+				'taxonomy' => 'product_tag',
+				'name'     => 'Existing',
+			)
+		);
+		$this->register_label_field();
+
+		$refused = $this->update(
+			array(
+				'taxonomy'   => 'product_tag',
+				'id'         => $id,
+				'name'       => 'Refused',
+				'extensions' => array( 'test-ext' => array( 'label' => 'lost' ) ),
+			)
+		);
+
+		$this->assertWPError( $refused );
+		$this->assertSame( 'test-ext:refused', $refused->get_error_code() );
+		$this->assertSame( 'Existing', get_term( $id, 'product_tag' )->name );
+		$this->assertSame( '', get_term_meta( $id, '_test_label', true ) );
+	}
+
+	/**
+	 * @testdox Should roll back the new term when a sync fails.
+	 */
+	public function test_sync_failure_rolls_back_the_new_term(): void {
+		$this->register_label_field();
+
+		$rolled_back = $this->create(
+			array(
+				'taxonomy'   => 'product_tag',
+				'name'       => 'Rolled back',
+				'extensions' => array( 'test-ext' => array( 'label' => 'fail' ) ),
+			)
+		);
+
+		$this->assertWPError( $rolled_back );
+		$this->assertSame( 'sync_failed', $rolled_back->get_error_code() );
+		$this->assertFalse( get_term_by( 'name', 'Rolled back', 'product_tag' ) );
+	}
+
+	/**
+	 * @testdox Should refuse a field that does not apply to the taxonomy of the term.
+	 */
+	public function test_field_of_another_taxonomy_is_refused(): void {
+		$this->register_label_field();
+
+		$other_type = $this->create(
+			array(
+				'taxonomy'   => 'product_cat',
+				'name'       => 'Other taxonomy',
+				'extensions' => array( 'test-ext' => array( 'label' => 'new' ) ),
+			)
+		);
+
+		$this->assertWPError( $other_type );
+		$this->assertSame( 'test-ext:woocommerce_ability_field_object_type', $other_type->get_error_code() );
+		$this->assertFalse( get_term_by( 'name', 'Other taxonomy', 'product_cat' ) );
+	}
+
+	/**
+	 * @testdox Should drop the cache of a new term when a created_term hook caches it and then throws.
+	 */
+	public function test_rolled_back_create_drops_the_term_cache(): void {
+		$term_id = 0;
+		add_action(
+			'created_term',
+			static function ( $id ) use ( &$term_id ) {
+				$term_id = (int) $id;
+				get_term( $term_id );
+				throw new \RuntimeException( 'The hook failed.' );
+			}
+		);
+
+		$result = $this->create(
+			array(
+				'taxonomy' => 'product_tag',
+				'name'     => 'Cached',
+			)
+		);
+
+		$this->assertWPError( $result );
+		$this->assertGreaterThan( 0, $term_id );
+		$this->assertFalse( get_term_by( 'name', 'Cached', 'product_tag' ) );
+		$this->assertFalse( wp_cache_get( $term_id, 'terms' ) );
+	}
+
+	/**
+	 * Register a `label` field of `product_tag` terms, a validator that refuses the name "Refused",
+	 * and a sync that saves the label in term meta and fails for the label "fail".
+	 */
+	private function register_label_field(): void {
 		update_option( 'woocommerce_feature_extensible_abilities_enabled', 'yes' );
 		$this->enable_extensible_abilities(
 			static function () {
@@ -725,59 +845,6 @@ class ProductTermWritesTest extends WC_Unit_Test_Case {
 				);
 			}
 		);
-		$extensions = static fn( string $label ) => array( 'test-ext' => array( 'label' => $label ) );
-
-		$created     = $this->create(
-			array(
-				'taxonomy'   => 'product_tag',
-				'name'       => 'Sale',
-				'extensions' => $extensions( 'new' ),
-			)
-		);
-		$updated     = $this->update(
-			array(
-				'taxonomy'   => 'product_tag',
-				'id'         => $id,
-				'extensions' => $extensions( 'changed' ),
-			)
-		);
-		$refused     = $this->update(
-			array(
-				'taxonomy'   => 'product_tag',
-				'id'         => $id,
-				'name'       => 'Refused',
-				'extensions' => $extensions( 'lost' ),
-			)
-		);
-		$rolled_back = $this->create(
-			array(
-				'taxonomy'   => 'product_tag',
-				'name'       => 'Rolled back',
-				'extensions' => $extensions( 'fail' ),
-			)
-		);
-		$other_type  = $this->create(
-			array(
-				'taxonomy'   => 'product_cat',
-				'name'       => 'Other taxonomy',
-				'extensions' => $extensions( 'new' ),
-			)
-		);
-
-		$this->assertSame( 'new', $created['term']['extensions']['test-ext']['label'] );
-		$this->assertSame( 'new', get_term_meta( $created['term']['id'], '_test_label', true ) );
-		$this->assertSame( 'changed', $updated['term']['extensions']['test-ext']['label'] );
-		$this->assertSame( 'Existing', $updated['term']['name'] );
-		$this->assertWPError( $refused );
-		$this->assertSame( 'test-ext:refused', $refused->get_error_code() );
-		$this->assertSame( 'Existing', get_term( $id, 'product_tag' )->name );
-		$this->assertSame( 'changed', get_term_meta( $id, '_test_label', true ) );
-		$this->assertWPError( $rolled_back );
-		$this->assertSame( 'sync_failed', $rolled_back->get_error_code() );
-		$this->assertFalse( get_term_by( 'name', 'Rolled back', 'product_tag' ) );
-		$this->assertWPError( $other_type );
-		$this->assertSame( 'test-ext:woocommerce_ability_field_object_type', $other_type->get_error_code() );
-		$this->assertFalse( get_term_by( 'name', 'Other taxonomy', 'product_cat' ) );
 	}
 
 	/**
