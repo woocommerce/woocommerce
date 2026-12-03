@@ -316,6 +316,39 @@ class WC_Order_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox update_taxes() changes no stored tax line when the order write fails.
+	 */
+	public function test_update_taxes_stores_nothing_when_the_order_write_fails(): void {
+		$rate_id = WC_Tax::_insert_tax_rate(
+			array(
+				'tax_rate_country' => '',
+				'tax_rate'         => '10.0000',
+				'tax_rate_name'    => 'VAT',
+				'tax_rate_order'   => '1',
+			)
+		);
+
+		$fee = new WC_Order_Item_Fee();
+		$fee->set_name( 'Fee' );
+		$fee->set_total( '10' );
+		$fee->set_taxes( array( 'total' => array( $rate_id => '1' ) ) );
+
+		$order = wc_create_order();
+		$order->add_item( $fee );
+		$order->update_taxes();
+		$tax_id = array_key_first( $order->get_taxes() );
+
+		$fee->set_taxes( array( 'total' => array( $rate_id => '5' ) ) );
+		$this->with_failed_writes( array( $order, 'update_taxes' ) );
+
+		$this->assertSame( 1.0, (float) WC_Order_Factory::get_order_item( $tax_id )->get_tax_total(), 'The stored tax line should keep its total' );
+
+		$order->save();
+
+		$this->assertSame( 5.0, (float) WC_Order_Factory::get_order_item( $tax_id )->get_tax_total(), 'The next save should store the new total' );
+	}
+
+	/**
 	 * Run a callback while every order write fails.
 	 *
 	 * @param callable $callback Callback to run.
