@@ -321,14 +321,16 @@ class Universal_Test extends BaseTestCase {
 	}
 
 	/**
-	 * A callback on the event props filter can replace the reference, as Woo Ads does.
+	 * The event props filter sees the reference already set and can replace it, as Woo Ads does.
 	 */
 	public function test_order_process_lets_the_event_props_filter_replace_the_order_reference(): void {
 		$_COOKIE['tk_ai'] = 'test-visitor-id-1234567890ab';
 		$this->reset_pixel_batch_queue();
-		$this->two_item_order();
-		$replace = static function ( $props, $event_name ) {
+		$order   = $this->two_item_order();
+		$seen    = array();
+		$replace = static function ( $props, $event_name ) use ( &$seen ) {
 			if ( 'woocommerceanalytics_product_purchase' === $event_name ) {
+				$seen[]            = $props['order_id'] ?? null;
 				$props['order_id'] = '42';
 			}
 			return $props;
@@ -344,6 +346,9 @@ class Universal_Test extends BaseTestCase {
 			$this->reset_pixel_batch_queue();
 		}
 
+		$reference = $order->get_meta( Order_Reference::META_KEY );
+		$this->assertNotSame( '', $reference );
+		$this->assertSame( array( $reference, $reference ), $seen, 'The filter runs after the reference is set.' );
 		$this->assertSame( array( '42', '42' ), array_column( $props, 'order_id' ) );
 	}
 

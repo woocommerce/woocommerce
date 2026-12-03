@@ -58,6 +58,8 @@ class Order_Reference {
 	/**
 	 * The order's reference, created and saved on first use. Null on 32-bit PHP, which cannot hold MAX as an int.
 	 *
+	 * @internal Not for use outside this package; the contract may change.
+	 *
 	 * @param WC_Order $order The order.
 	 * @return int|null
 	 */
@@ -79,6 +81,8 @@ class Order_Reference {
 
 	/**
 	 * The reference stored on the order, if any.
+	 *
+	 * @internal Not for use outside this package; the contract may change.
 	 *
 	 * @param WC_Order $order The order.
 	 * @return int|null
@@ -159,7 +163,9 @@ class Order_Reference {
 
 		foreach ( $orders as $order ) {
 			if ( self::forget( $order ) ) {
-				// A full save bumps the modified date, so HPOS sync and storage switches see the removal.
+				// HPOS sync and storage switches find changed orders by modified date. Before WooCommerce 11.4,
+				// a meta-only save on posts storage left that date alone, so set it.
+				$order->set_date_modified( time() );
 				$order->save();
 				$response['items_removed'] = true;
 			}

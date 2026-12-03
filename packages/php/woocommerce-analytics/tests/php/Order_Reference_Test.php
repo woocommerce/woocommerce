@@ -195,41 +195,41 @@ class Order_Reference_Test extends BaseTestCase {
 	 * Loading the package registers the hooks, since consumers skip init() once a store stops tracking.
 	 */
 	public function test_loading_the_package_registers_the_hooks(): void {
-		remove_all_filters( 'wp_privacy_personal_data_erasers' );
-		remove_all_actions( 'woocommerce_privacy_before_remove_order_personal_data' );
-		remove_all_filters( 'wc_subscriptions_object_data' );
+		$hooks = $this->hooks_after_loading_the_package( 'require ' . var_export( ABSPATH . WPINC . '/plugin.php', true ) . ';' );
 
-		require __DIR__ . '/../../src/actions.php';
-
-		$this->assertNotFalse( has_filter( 'wp_privacy_personal_data_erasers', array( Order_Reference::class, 'register_eraser' ) ) );
-		$this->assertNotFalse( has_action( 'woocommerce_privacy_before_remove_order_personal_data', array( Order_Reference::class, 'forget' ) ) );
-		$this->assertNotFalse( has_filter( 'wc_subscriptions_object_data', array( Order_Reference::class, 'exclude_from_copy' ) ) );
+		$this->assertContains( array( Order_Reference::class, 'register_eraser' ), $hooks['wp_privacy_personal_data_erasers'] ?? array() );
+		$this->assertContains( array( Order_Reference::class, 'forget' ), $hooks['woocommerce_privacy_before_remove_order_personal_data'] ?? array() );
+		$this->assertContains( array( Order_Reference::class, 'exclude_from_copy' ), $hooks['wc_subscriptions_object_data'] ?? array() );
 	}
 
 	/**
-	 * Loaded before WordPress's plugin API, the file queues the hooks for plugins_loaded instead of dropping them.
+	 * Loaded before WordPress's plugin API, the package queues the hooks for plugins_loaded instead of dropping them.
 	 */
 	public function test_loading_the_package_before_wordpress_queues_the_hooks(): void {
-		if ( ! function_exists( 'shell_exec' ) ) {
-			$this->markTestSkipped( 'Needs shell_exec to load the file in a fresh PHP process.' );
-		}
-		$file   = escapeshellarg( realpath( __DIR__ . '/../../src/actions.php' ) );
-		$script = escapeshellarg( 'require ' . $file . '; echo json_encode( $GLOBALS["wp_filter"] );' );
-		$output = shell_exec( escapeshellarg( PHP_BINARY ) . ' -r ' . $script ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.system_calls_shell_exec
+		$hooks = $this->hooks_after_loading_the_package( '' );
 
-		$this->assertSame(
-			array(
-				'plugins_loaded' => array(
-					10 => array(
-						array(
-							'accepted_args' => 0,
-							'function'      => array( Order_Reference::class, 'init_hooks' ),
-						),
-					),
-				),
-			),
-			json_decode( (string) $output, true )
-		);
+		$this->assertContains( array( Order_Reference::class, 'init_hooks' ), $hooks['plugins_loaded'] ?? array() );
+	}
+
+	/**
+	 * Load the package's Composer autoloader in a fresh PHP process, so the test fails if Composer stops loading `src/actions.php`.
+	 *
+	 * @param string $prelude PHP to run first.
+	 * @return array Callbacks on each hook, by hook name.
+	 */
+	private function hooks_after_loading_the_package( string $prelude ): array {
+		if ( ! function_exists( 'shell_exec' ) ) {
+			$this->markTestSkipped( 'Needs shell_exec to load the package in a fresh PHP process.' );
+		}
+		$autoload = var_export( realpath( __DIR__ . '/../../vendor/autoload.php' ), true );
+		$script   = $prelude . ' require ' . $autoload . '; $hooks = array();'
+			. ' foreach ( $GLOBALS["wp_filter"] as $name => $hook ) {'
+			. ' foreach ( ( $hook instanceof WP_Hook ? $hook->callbacks : $hook ) as $callbacks ) {'
+			. ' foreach ( $callbacks as $callback ) { $hooks[ $name ][] = $callback["function"]; } } }'
+			. ' echo json_encode( $hooks );';
+		$output = shell_exec( escapeshellarg( PHP_BINARY ) . ' -r ' . escapeshellarg( $script ) ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.system_calls_shell_exec
+
+		return (array) json_decode( (string) $output, true );
 	}
 
 	/**
@@ -263,7 +263,7 @@ class Order_Reference_Test extends BaseTestCase {
 	}
 
 	/**
-	 * The eraser removes the references of the shopper's orders, trashed ones included, and fully saves each.
+	 * The eraser removes the references of the shopper's orders, trashed ones included, and saves each with a new modified date.
 	 */
 	public function test_erase_removes_references_from_the_shoppers_orders(): void {
 		global $wc_get_orders_mock_return, $wc_get_orders_calls;
@@ -271,6 +271,7 @@ class Order_Reference_Test extends BaseTestCase {
 		$without                   = $this->order( 2 );
 		$wc_get_orders_mock_return = array( $with, $without );
 
+		$before   = time();
 		$response = Order_Reference::erase( 'shopper@example.com', 1 );
 
 		$this->assertTrue( $response['items_removed'] );
@@ -278,9 +279,10 @@ class Order_Reference_Test extends BaseTestCase {
 		$this->assertTrue( $response['done'] );
 		$this->assertCount( 1, $response['messages'] );
 		$this->assertNull( Order_Reference::get( $with ) );
-		$this->assertSame( 1, $with->saves, 'A full save bumps the modified date, so HPOS sync sees the removal.' );
+		$this->assertGreaterThanOrEqual( $before, $with->saved_date_modified, 'A new modified date is saved, so HPOS sync sees the removal on any WooCommerce version.' );
 		$this->assertSame( 0, $with->meta_saves );
 		$this->assertSame( 0, $without->saves );
+		$this->assertNull( $without->saved_date_modified );
 		$this->assertSame( array( 'shopper@example.com' ), $wc_get_orders_calls[0]['args']['customer'] );
 		$this->assertSame( 1, $wc_get_orders_calls[0]['args']['page'] );
 		$this->assertSame(

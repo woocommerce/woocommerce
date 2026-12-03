@@ -120,10 +120,37 @@ if ( ! class_exists( 'WC_Order' ) ) {
 		}
 
 		/**
-		 * Count full saves.
+		 * Modified date set since the last save, as a timestamp.
+		 *
+		 * @var int|null
+		 */
+		private $pending_date_modified = null;
+
+		/**
+		 * Modified date written by the last save, as a timestamp.
+		 *
+		 * @var int|null
+		 */
+		public $saved_date_modified = null;
+
+		/**
+		 * Set the modified date.
+		 *
+		 * @param int $timestamp Timestamp.
+		 */
+		public function set_date_modified( $timestamp ) {
+			$this->pending_date_modified = (int) $timestamp;
+		}
+
+		/**
+		 * Count full saves and write a pending modified date, as posts storage did before WooCommerce 11.4.
 		 */
 		public function save() {
 			++$this->saves;
+			if ( null !== $this->pending_date_modified ) {
+				$this->saved_date_modified   = $this->pending_date_modified;
+				$this->pending_date_modified = null;
+			}
 		}
 
 		/**
