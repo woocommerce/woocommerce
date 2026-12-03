@@ -73,7 +73,35 @@ class CouponUpdate extends ActionableAbility {
 	 * @return \WC_Coupon|\WP_Error
 	 */
 	protected function load( array $input ) {
-		return self::get_coupon_from_input( $input );
+		$coupon = self::get_coupon_from_input( $input );
+		if ( is_wp_error( $coupon ) ) {
+			return $coupon;
+		}
+
+		// The permission check may have passed for a missing ID that has since become a coupon.
+		if ( ! wc_rest_check_post_permissions( 'shop_coupon', 'edit', $coupon->get_id() ) ) {
+			return new \WP_Error(
+				'woocommerce_ability_coupon_forbidden',
+				__( 'You are not allowed to edit this coupon.', 'woocommerce' ),
+				array( 'status' => rest_authorization_required_code() )
+			);
+		}
+
+		if ( array_diff( array_keys( $input ), array( 'id', 'extensions' ) ) ) {
+			return $coupon;
+		}
+
+		foreach ( $input['extensions'] ?? array() as $fields ) {
+			if ( (array) $fields ) {
+				return $coupon;
+			}
+		}
+
+		return new \WP_Error(
+			'woocommerce_ability_coupon_no_fields',
+			__( 'No change was sent. Send at least one coupon field to change, in addition to the id.', 'woocommerce' ),
+			array( 'status' => 400 )
+		);
 	}
 
 	/**
@@ -124,7 +152,9 @@ class CouponUpdate extends ActionableAbility {
 	}
 
 	/**
-	 * Check coupon update access.
+	 * Check coupon update access. An ID that is not a coupon passes for users
+	 * who could edit any coupon and read private ones, so they get the
+	 * not-found error instead of a permission error.
 	 *
 	 * @param mixed $input Ability input.
 	 * @return bool
@@ -134,7 +164,15 @@ class CouponUpdate extends ActionableAbility {
 	public static function can_update_coupon( $input = array() ): bool {
 		$coupon_id = self::get_id_from_input( $input );
 
-		return $coupon_id > 0 && wc_rest_check_post_permissions( 'shop_coupon', 'edit', $coupon_id );
+		if ( $coupon_id <= 0 ) {
+			return false;
+		}
+
+		if ( 'shop_coupon' === get_post_type( $coupon_id ) ) {
+			return (bool) wc_rest_check_post_permissions( 'shop_coupon', 'edit', $coupon_id );
+		}
+
+		return wc_rest_check_post_permissions( 'shop_coupon', 'read' ) && wc_rest_check_post_permissions( 'shop_coupon', 'batch' );
 	}
 
 	/**
