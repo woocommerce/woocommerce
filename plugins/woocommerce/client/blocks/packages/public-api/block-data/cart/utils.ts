@@ -2,7 +2,7 @@
  * External dependencies
  */
 import { select } from '@wordpress/data';
-import { camelCaseKeys, debounce } from '@woocommerce/base-utils';
+import { camelCaseKeys } from '@woocommerce/base-utils';
 import { isEmail } from '@wordpress/url';
 import {
 	CartBillingAddress,
@@ -135,16 +135,23 @@ export const getIsCustomerDataDirty = () => {
 
 /**
  * Sets a flag in localStorage to indicate whether the customer data has been modified.
+ *
+ * Writes right away, so the flag is current when an extension cart update reads it, and only when the value changes.
  */
-export const setIsCustomerDataDirty = debounce(
-	( isCustomerDataDirty: boolean ) => {
+export const setIsCustomerDataDirty = ( isCustomerDataDirty: boolean ) => {
+	const value = isCustomerDataDirty ? 'true' : 'false';
+
+	if (
+		window.localStorage.getItem(
+			'WOOCOMMERCE_CHECKOUT_IS_CUSTOMER_DATA_DIRTY'
+		) !== value
+	) {
 		window.localStorage.setItem(
 			'WOOCOMMERCE_CHECKOUT_IS_CUSTOMER_DATA_DIRTY',
-			isCustomerDataDirty ? 'true' : 'false'
+			value
 		);
-	},
-	300
-);
+	}
+};
 
 /**
  * Sets whether it should trigger the event to sync with the Interactivity API
