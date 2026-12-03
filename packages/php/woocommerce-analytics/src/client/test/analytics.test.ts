@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it } from '@jest/globals';
  */
 import { Analytics } from '../analytics';
 import { COOKIE_NAME } from '../constants';
+import { FOUND_FROM_COOKIE } from '../found-from';
 import SessionManager from '../session-manager';
 
 const expire = ( name: string ) => {
@@ -33,8 +34,10 @@ describe( 'Analytics consent changes', () => {
 
 	afterEach( () => {
 		delete window.wp_has_consent;
+		delete window.wcAnalytics;
 		expire( 'tk_ai' );
 		expire( COOKIE_NAME );
+		expire( FOUND_FROM_COOKIE );
 	} );
 
 	it( 'sets tk_ai again when statistics consent is granted again on the same page', () => {
@@ -54,5 +57,27 @@ describe( 'Analytics consent changes', () => {
 
 		expect( document.cookie ).toContain( 'tk_ai=' );
 		expect( document.cookie ).not.toContain( `${ COOKIE_NAME }=` );
+	} );
+
+	it( 'remembers the found-from page on a product page only with consent, and again when consent returns', () => {
+		window.wcAnalytics = { productIds: [ 12 ] } as typeof window.wcAnalytics;
+		Object.defineProperty( document, 'referrer', {
+			value: 'https://shop.example.com/shop/',
+			configurable: true,
+		} );
+		hasConsent = false;
+		const analytics = new Analytics( new SessionManager(), {
+			eventQueue: [],
+			commonProps: {},
+			features: {},
+			pages: {},
+		} );
+
+		analytics.init();
+		expect( document.cookie ).not.toContain( `${ FOUND_FROM_COOKIE }=` );
+
+		hasConsent = true;
+		changeConsent( 'allow' );
+		expect( document.cookie ).toContain( `${ FOUND_FROM_COOKIE }=` );
 	} );
 } );

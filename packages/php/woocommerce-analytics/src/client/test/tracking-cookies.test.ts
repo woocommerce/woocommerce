@@ -12,7 +12,15 @@ import { afterEach, describe, expect, it, jest } from '@jest/globals';
  */
 import { clearTrackingCookies } from '../tracking-cookies';
 
-const TRACKING_COOKIE_NAMES = [ 'tk_or', 'tk_lr', 'tk_r3d', 'tk_ai', 'tk_aip', 'tk_qs' ];
+const TRACKING_COOKIE_NAMES = [
+	'tk_or',
+	'tk_lr',
+	'tk_r3d',
+	'tk_ai',
+	'tk_aip',
+	'tk_qs',
+	'woocommerceanalytics_found_from',
+];
 
 const expire = ( name: string, domain = '' ) => {
 	document.cookie = `${ name }=; path=/; ${ domain }expires=Thu, 01 Jan 1970 00:00:00 GMT`;

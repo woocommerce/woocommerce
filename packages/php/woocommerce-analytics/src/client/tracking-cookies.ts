@@ -2,13 +2,18 @@
  * External dependencies
  */
 import debugFactory from 'debug';
+/**
+ * Internal dependencies
+ */
+import { FOUND_FROM_COOKIE } from './found-from';
 
 const debug = debugFactory( 'wc-analytics:tracking-cookies' );
 
 /**
- * Cookies s.js sets for referrer attribution, the anonymous visitor ID and its unsent pixel queue.
+ * Cookies s.js sets for referrer attribution, the anonymous visitor ID and its unsent pixel queue,
+ * and the pages products were found on.
  */
-const TRACKING_COOKIE_NAMES = [ 'tk_or', 'tk_lr', 'tk_r3d', 'tk_ai', 'tk_aip', 'tk_qs' ];
+const TRACKING_COOKIE_NAMES = [ 'tk_or', 'tk_lr', 'tk_r3d', 'tk_ai', 'tk_aip', 'tk_qs', FOUND_FROM_COOKIE ];
 
 /**
  * The current host and each of its parent domains, which is where s.js sets these cookies.

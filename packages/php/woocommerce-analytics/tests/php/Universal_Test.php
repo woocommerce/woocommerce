@@ -348,6 +348,143 @@ class Universal_Test extends BaseTestCase {
 	}
 
 	/**
+	 * Each purchase line carries its own line's found-from page, and lines without one send an empty value.
+	 */
+	public function test_order_process_sends_each_lines_found_from_page(): void {
+		global $wc_get_order_mock_return;
+		$_COOKIE['tk_ai'] = 'test-visitor-id-1234567890ab';
+		$this->reset_pixel_batch_queue();
+		$line = static function ( $product_id, $found_from ) {
+			return new class( $product_id, $found_from ) {
+				/**
+				 * Product id.
+				 *
+				 * @var int
+				 */
+				private $product_id;
+
+				/**
+				 * Line meta.
+				 *
+				 * @var array
+				 */
+				private $meta;
+
+				/**
+				 * Constructor.
+				 *
+				 * @param int         $product_id Product id.
+				 * @param string|null $found_from Stored page key, or null for none.
+				 */
+				public function __construct( $product_id, $found_from ) {
+					$this->product_id = $product_id;
+					$this->meta       = null === $found_from ? array() : array( Found_From::META_KEY => $found_from );
+				}
+
+				/**
+				 * Product id.
+				 *
+				 * @return int
+				 */
+				public function get_product_id() {
+					return $this->product_id;
+				}
+
+				/**
+				 * Quantity.
+				 *
+				 * @return int
+				 */
+				public function get_quantity() {
+					return 1;
+				}
+
+				/**
+				 * Meta value.
+				 *
+				 * @param string $key Key.
+				 * @return mixed
+				 */
+				public function get_meta( $key ) {
+					return $this->meta[ $key ] ?? '';
+				}
+			};
+		};
+		$order = new WC_Order();
+		$order->set_id( 78 );
+		$order->set_items( array( $line( 5, '/product-category/shoes' ), $line( 6, null ) ) );
+		$wc_get_order_mock_return = $order;
+
+		try {
+			( new Universal() )->order_process( 78 );
+			$props = $this->queued_pixel_props();
+		} finally {
+			unset( $_COOKIE['tk_ai'] );
+			$this->reset_pixel_batch_queue();
+		}
+
+		$this->assertSame( array( '/product-category/shoes', '' ), array_column( $props, 'found_from' ) );
+	}
+
+	/**
+	 * Adding to the cart, or raising a quantity on the cart page, sends the page stored on the cart item.
+	 */
+	public function test_add_to_cart_events_send_the_cart_items_found_from_page(): void {
+		global $wc_cart_mock;
+		$_COOKIE['tk_ai'] = 'test-visitor-id-1234567890ab';
+		$this->reset_pixel_batch_queue();
+		$wc_cart_mock                = new class() {
+			/**
+			 * Cart items, by key.
+			 *
+			 * @var array
+			 */
+			public $cart_contents = array();
+
+			/**
+			 * Cart items.
+			 *
+			 * @return array
+			 */
+			public function get_cart() {
+				return $this->cart_contents;
+			}
+
+			/**
+			 * Totals the event properties read, all zero.
+			 *
+			 * @param string $name      Method name.
+			 * @param array  $arguments Arguments.
+			 * @return int
+			 */
+			public function __call( $name, $arguments ) { // phpcs:ignore VariableAnalysis.CodeAnalysis.VariableAnalysis.UnusedVariable
+				return 0;
+			}
+		};
+		$wc_cart_mock->cart_contents = array(
+			'key1' => array(
+				'product_id'               => 5,
+				Found_From::CART_ITEM_KEY => '/shop',
+			),
+			'key2' => array( 'product_id' => 6 ),
+		);
+
+		try {
+			( new Universal() )->capture_add_to_cart( 'key1', 5, 1, 0, array(), array() );
+			( new Universal() )->capture_add_to_cart( 'key2', 6, 1, 0, array(), array() );
+			( new Universal() )->capture_cart_quantity_update( 'key1', 3, 2, $wc_cart_mock );
+			$props = $this->queued_pixel_props();
+		} finally {
+			$wc_cart_mock = null;
+			unset( $_COOKIE['tk_ai'] );
+			$this->reset_pixel_batch_queue();
+		}
+
+		$this->assertSame( array( 'woocommerceanalytics_add_to_cart' ), array_unique( array_column( $props, '_en' ) ) );
+		$this->assertSame( array( '/shop', '', '/shop' ), array_column( $props, 'found_from' ) );
+	}
+
+	/**
 	 * Without a visitor id no event goes out, so the order gets no reference.
 	 */
 	public function test_order_process_writes_no_reference_when_no_event_is_sent(): void {

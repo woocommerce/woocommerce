@@ -137,8 +137,35 @@ class Order_Reference {
 			'messages'       => array(),
 			'done'           => true,
 		);
+
+		$orders = self::orders_to_erase( $email_address, $page );
+		foreach ( $orders as $order ) {
+			if ( self::forget( $order ) ) {
+				// A full save bumps the modified date, so HPOS sync and storage switches see the removal.
+				$order->save();
+				$response['items_removed'] = true;
+			}
+		}
+		if ( $response['items_removed'] ) {
+			$response['messages'][] = __( 'Removed WooCommerce Analytics order references.', 'woocommerce-analytics' );
+		}
+		$response['done'] = count( $orders ) < self::ERASER_BATCH_SIZE;
+
+		return $response;
+	}
+
+	/**
+	 * One page of a shopper's orders, by email and account, in any status including trash, for a privacy eraser.
+	 *
+	 * @since 0.20.0
+	 *
+	 * @param string $email_address The shopper's email address.
+	 * @param int    $page          Page, from 1.
+	 * @return WC_Order[]
+	 */
+	public static function orders_to_erase( $email_address, $page = 1 ) {
 		if ( ! function_exists( 'wc_get_orders' ) || ! is_string( $email_address ) || '' === $email_address ) {
-			return $response;
+			return array();
 		}
 
 		$customers = array( $email_address );
@@ -155,21 +182,8 @@ class Order_Reference {
 				'status'   => array_merge( array_keys( wc_get_order_statuses() ), array( 'trash' ) ),
 			)
 		);
-		$orders = is_array( $orders ) ? $orders : array();
 
-		foreach ( $orders as $order ) {
-			if ( self::forget( $order ) ) {
-				// A full save bumps the modified date, so HPOS sync and storage switches see the removal.
-				$order->save();
-				$response['items_removed'] = true;
-			}
-		}
-		if ( $response['items_removed'] ) {
-			$response['messages'][] = __( 'Removed WooCommerce Analytics order references.', 'woocommerce-analytics' );
-		}
-		$response['done'] = count( $orders ) < self::ERASER_BATCH_SIZE;
-
-		return $response;
+		return is_array( $orders ) ? $orders : array();
 	}
 
 	/**

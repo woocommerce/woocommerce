@@ -36,6 +36,7 @@ class Universal {
 		add_action( 'woocommerce_after_cart_item_quantity_update', array( $this, 'capture_cart_quantity_update' ), 10, 4 );
 		add_action( 'woocommerce_cart_item_removed', array( $this, 'capture_remove_from_cart' ), 10, 2 );
 		add_filter( 'woocommerce_cart_item_remove_link', array( $this, 'remove_from_cart_attributes' ), 10, 2 );
+		Found_From::init_cart_hooks();
 
 		// Checkout.
 		// Send events after checkout template (shortcode).
@@ -122,6 +123,9 @@ class Universal {
 
 				wcAnalytics.breadcrumbs = <?php echo wp_json_encode( $this->get_breadcrumb_titles(), JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP ); ?>;
 
+				// Products this page shows, for the client to remember the page each was found on.
+				wcAnalytics.productIds = <?php echo wp_json_encode( $this->get_product_page_product_ids() ); ?>;
+
 				// Page context flags.
 				wcAnalytics.pages = {
 					isAccountPage: <?php echo is_account_page() ? 'true' : 'false'; ?>,
@@ -179,8 +183,9 @@ class Universal {
 				'add_to_cart',
 				$this->get_cart_checkout_event_properties(
 					array(
-						'pi' => $product_id,
-						'pq' => $quantity,
+						'pi'                 => $product_id,
+						'pq'                 => $quantity,
+						Found_From::PROPERTY => Found_From::from_cart_item( $cart->cart_contents[ $cart_item_key ] ),
 					)
 				)
 			);
@@ -399,6 +404,7 @@ class Universal {
 						'from_checkout'            => $checkout_page_used,
 						'checkout_page_contains_checkout_block' => $checkout_page_contains_checkout_block,
 						'checkout_page_contains_checkout_shortcode' => $checkout_page_contains_checkout_shortcode,
+						Found_From::PROPERTY       => Found_From::from_order_line( $order_item ),
 					) + $order_reference_props
 				)
 			);
@@ -436,15 +442,35 @@ class Universal {
 		if ( $this->lock_add_to_cart_events ) {
 			return;
 		}
+		$cart = WC()->cart;
 		WC_Analytics_Tracking::record_event(
 			'add_to_cart',
 			$this->get_cart_checkout_event_properties(
 				array(
-					'pi' => $product_id,
-					'pq' => $quantity,
+					'pi'                 => $product_id,
+					'pq'                 => $quantity,
+					Found_From::PROPERTY => Found_From::from_cart_item( is_object( $cart ) ? ( $cart->cart_contents[ $cart_item_key ] ?? null ) : null ),
 				)
 			)
 		);
+	}
+
+	/**
+	 * The product on a single product page, plus a grouped product's children, or none on other pages.
+	 *
+	 * @return int[]
+	 */
+	private function get_product_page_product_ids() {
+		if ( ! function_exists( 'is_product' ) || ! is_product() ) {
+			return array();
+		}
+		$product = wc_get_product( get_queried_object_id() );
+		if ( ! $product instanceof WC_Product ) {
+			return array();
+		}
+		$children = $product->is_type( 'grouped' ) ? array_map( 'intval', $product->get_children() ) : array();
+
+		return array_values( array_merge( array( $product->get_id() ), $children ) );
 	}
 
 	/**

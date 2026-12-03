@@ -11,6 +11,7 @@ declare global {
 			features: Record< string, boolean >;
 			pages: Record< string, boolean >;
 			breadcrumbs?: string[];
+			productIds?: number[];
 			assets_url: string;
 			consentManaged?: boolean;
 			statisticsConsentCookie?: string;

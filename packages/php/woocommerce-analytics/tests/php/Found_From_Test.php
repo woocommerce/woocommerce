@@ -1,0 +1,485 @@
+<?php
+/**
+ * Tests for Found_From.
+ *
+ * @package automattic/woocommerce-analytics
+ */
+
+namespace Automattic\Woocommerce_Analytics;
+
+use WC_Order;
+use WorDBless\BaseTestCase;
+
+/**
+ * Tests for Found_From.
+ */
+class Found_From_Test extends BaseTestCase {
+
+	/**
+	 * Product ids by slug, created per test.
+	 *
+	 * @var int[]
+	 */
+	private $products = array();
+
+	/**
+	 * Start each test with no referer, cookies, cart or cached visitor.
+	 */
+	public function set_up(): void {
+		parent::set_up();
+		$this->reset_state();
+		add_filter( 'post_link', array( $this, 'product_permalink' ), 10, 2 );
+	}
+
+	/**
+	 * Leave no state behind.
+	 */
+	public function tear_down(): void {
+		remove_filter( 'post_link', array( $this, 'product_permalink' ), 10 );
+		$this->reset_state();
+		parent::tear_down();
+	}
+
+	/**
+	 * Product permalinks as `/product/<slug>/`.
+	 *
+	 * @param string   $link Permalink.
+	 * @param \WP_Post $post Post.
+	 * @return string
+	 */
+	public function product_permalink( $link, $post ) {
+		return home_url( '/product/' . $post->post_name . '/' );
+	}
+
+	/**
+	 * Clear request, cart and order mock state.
+	 */
+	private function reset_state(): void {
+		global $wc_cart_mock, $wc_get_orders_mock_return, $wc_get_orders_calls;
+		unset( $_SERVER['HTTP_REFERER'], $_COOKIE[ Found_From::COOKIE ], $_COOKIE['tk_ai'] );
+		$wc_cart_mock              = null;
+		$wc_get_orders_mock_return = array();
+		$wc_get_orders_calls       = array();
+
+		$visitor = ( new \ReflectionClass( WC_Analytics_Tracking::class ) )->getProperty( 'cached_visitor_id' );
+		$visitor->setAccessible( true );
+		$visitor->setValue( null, null );
+	}
+
+	/**
+	 * A product post with the given slug.
+	 *
+	 * @param string $slug Slug.
+	 * @return int
+	 */
+	private function product( string $slug ): int {
+		if ( ! isset( $this->products[ $slug ] ) ) {
+			$this->products[ $slug ] = wp_insert_post(
+				array(
+					'post_title'  => $slug,
+					'post_name'   => $slug,
+					'post_status' => 'publish',
+				)
+			);
+		}
+		return $this->products[ $slug ];
+	}
+
+	/**
+	 * Set the found-from cookie as PHP receives it.
+	 *
+	 * @param array $entries `[product id, product page path, found-from path]` entries.
+	 */
+	private function set_cookie( array $entries ): void {
+		$_COOKIE[ Found_From::COOKIE ] = wp_slash( wp_json_encode( $entries ) );
+	}
+
+	/**
+	 * A cart mock holding one item.
+	 *
+	 * @param array $item Cart item.
+	 * @return object
+	 */
+	private function cart_with( array $item ): object {
+		global $wc_cart_mock;
+		$wc_cart_mock                = new \stdClass();
+		$wc_cart_mock->cart_contents = array( 'key1' => $item );
+		return $wc_cart_mock;
+	}
+
+	/**
+	 * An order line item with meta.
+	 *
+	 * @param array $meta Meta, by key.
+	 * @return object
+	 */
+	private function line_item( array $meta = array() ): object {
+		return new class( $meta ) {
+			/**
+			 * Meta, by key.
+			 *
+			 * @var array
+			 */
+			public $meta;
+
+			/**
+			 * Constructor.
+			 *
+			 * @param array $meta Meta.
+			 */
+			public function __construct( array $meta ) {
+				$this->meta = $meta;
+			}
+
+			/**
+			 * Meta value.
+			 *
+			 * @param string $key Key.
+			 * @return mixed
+			 */
+			public function get_meta( $key ) {
+				return $this->meta[ $key ] ?? '';
+			}
+
+			/**
+			 * Whether the key is set.
+			 *
+			 * @param string $key Key.
+			 * @return bool
+			 */
+			public function meta_exists( $key ) {
+				return array_key_exists( $key, $this->meta );
+			}
+
+			/**
+			 * Set a meta value.
+			 *
+			 * @param string $key   Key.
+			 * @param mixed  $value Value.
+			 */
+			public function update_meta_data( $key, $value ) {
+				$this->meta[ $key ] = $value;
+			}
+
+			/**
+			 * Delete a meta value.
+			 *
+			 * @param string $key Key.
+			 */
+			public function delete_meta_data( $key ) {
+				unset( $this->meta[ $key ] );
+			}
+		};
+	}
+
+	/**
+	 * The same inputs as the ClickHouse page key cases (UNI-1120 rules, plus the off-site and `@` cases).
+	 *
+	 * @return array[]
+	 */
+	public function page_key_cases(): array {
+		return array(
+			'nothing'                  => array( '', '' ),
+			'store home, no path'      => array( '{home}', '/' ),
+			'store home'               => array( '{home}/', '/' ),
+			'upper case'               => array( '{home}/Shop/Summer-SALE/', '/shop/summer-sale' ),
+			'query, fragment, page N'  => array( '/Page/3/?x=1#y', '/' ),
+			'category page N'          => array( '/product-category/shoes/page/2/?orderby=price', '/product-category/shoes' ),
+			'search term'              => array( '/search/Foo%20Bar/', '/search' ),
+			'dates'                    => array( '/2024/05/post/', '/0/0/post' ),
+			'numeric slug'             => array( '/product/12345/', '/product/0' ),
+			'adjacent digit segments'  => array( '/12/34/', '/0/0' ),
+			'double slash kept'        => array( '/a//b/', '/a//b' ),
+			'my account under prefix'  => array( '/en/my-account/orders/', '' ),
+			'order pay'                => array( '/checkout/order-pay/4821/', '' ),
+			'order received'           => array( '/checkout/order-received/4821/?key=wc_order_x', '' ),
+			'view order'               => array( '/my-orders/view-order/12/', '' ),
+			'email in path'            => array( '/shop/a@b.com/', '' ),
+			'another host'             => array( 'https://other.example/shop/', '' ),
+			'protocol-relative host'   => array( '//other.example/shop/', '' ),
+			'www of the store host'    => array( '{www}/shop/', '/shop' ),
+			'relative path'            => array( 'shop/', '' ),
+			'long path'                => array( '/' . str_repeat( 'a', 600 ), '/' . str_repeat( 'a', 511 ) ),
+			'not a word boundary'      => array( '/my-accounts/', '/my-accounts' ),
+			'search inside a category' => array( '/category/search/term/', '/category/search' ),
+		);
+	}
+
+	/**
+	 * Page keys follow the ClickHouse page key rules, and are empty for off-site or unrecordable pages.
+	 *
+	 * @dataProvider page_key_cases
+	 *
+	 * @param string $input    URL or path; `{home}` is the store's home URL, `{www}` the same with `www.`.
+	 * @param string $expected Page key.
+	 */
+	public function test_page_key( string $input, string $expected ): void {
+		$home  = untrailingslashit( home_url() );
+		$www   = (string) preg_replace( '~^(https?://)~', '$1www.', $home );
+		$input = str_replace( array( '{home}', '{www}' ), array( $home, $www ), $input );
+
+		$this->assertSame( $expected, Found_From::page_key( $input ) );
+	}
+
+	/**
+	 * Every key it returns is a fixed point, so ClickHouse normalizing it again changes nothing.
+	 */
+	public function test_page_keys_are_stable_when_normalized_again(): void {
+		foreach ( $this->page_key_cases() as list( $input ) ) {
+			$key = Found_From::page_key( str_replace( array( '{home}', '{www}' ), home_url(), $input ) );
+			if ( '' !== $key ) {
+				$this->assertSame( $key, Found_From::page_key( $key ), $input );
+			}
+		}
+	}
+
+	/**
+	 * A quick add on a grid is credited to the grid page.
+	 */
+	public function test_quick_add_credits_the_page_the_button_was_pressed_on(): void {
+		$_SERVER['HTTP_REFERER'] = home_url( '/shop/?orderby=price' );
+
+		$this->assertSame( '/shop', Found_From::for_add_to_cart( $this->product( 'shirt' ) ) );
+	}
+
+	/**
+	 * An add on the product's own page is credited to the page that led there, from the cookie.
+	 */
+	public function test_add_on_the_product_page_credits_the_page_that_led_there(): void {
+		$shirt                   = $this->product( 'shirt' );
+		$_SERVER['HTTP_REFERER'] = home_url( '/product/shirt/' );
+		$this->set_cookie( array( array( $shirt, '/product/shirt/', '/product-category/Computers/' ) ) );
+
+		$this->assertSame( '/product-category/computers', Found_From::for_add_to_cart( $shirt ) );
+	}
+
+	/**
+	 * Without a cookie entry, an add on the product's own page is unknown, never the product page.
+	 */
+	public function test_add_on_the_product_page_without_a_cookie_entry_is_unknown(): void {
+		$shirt                   = $this->product( 'shirt' );
+		$_SERVER['HTTP_REFERER'] = home_url( '/product/shirt/' );
+
+		$this->assertSame( '', Found_From::for_add_to_cart( $shirt ) );
+
+		$this->set_cookie( array( array( $this->product( 'hat' ), '/product/hat/', '/shop/' ) ) );
+		$this->assertSame( '', Found_From::for_add_to_cart( $shirt ), 'Another product\'s entry does not apply.' );
+	}
+
+	/**
+	 * A product reached from off the store has an entry with an empty path, so it stays unknown.
+	 */
+	public function test_add_on_a_product_page_reached_from_off_site_is_unknown(): void {
+		$shirt                   = $this->product( 'shirt' );
+		$_SERVER['HTTP_REFERER'] = home_url( '/product/shirt/' );
+		$this->set_cookie( array( array( $shirt, '/product/shirt/', '' ) ) );
+
+		$this->assertSame( '', Found_From::for_add_to_cart( $shirt ) );
+	}
+
+	/**
+	 * A quick add from Related products on another product's page credits that page, even when the
+	 * added product has an entry from its own page.
+	 */
+	public function test_related_products_quick_add_credits_the_page_it_was_pressed_on(): void {
+		$hat                     = $this->product( 'hat' );
+		$_SERVER['HTTP_REFERER'] = home_url( '/product/shirt/' );
+		$this->set_cookie( array( array( $hat, '/product/hat/', '/shop/' ) ) );
+
+		$this->assertSame( '/product/shirt', Found_From::for_add_to_cart( $hat ) );
+	}
+
+	/**
+	 * A grouped product page records its children, so adding a child there uses the cookie entry.
+	 */
+	public function test_child_added_on_a_grouped_product_page_uses_its_entry(): void {
+		$set   = $this->product( 'gift-set' );
+		$child = $this->product( 'gift-card' );
+		unset( $set );
+		$_SERVER['HTTP_REFERER'] = home_url( '/product/gift-set/' );
+		$this->set_cookie( array( array( $child, '/product/gift-set/', '/shop/' ) ) );
+
+		$this->assertSame( '/shop', Found_From::for_add_to_cart( $child ) );
+	}
+
+	/**
+	 * The newest entry for a product wins, and malformed entries are ignored.
+	 */
+	public function test_newest_valid_cookie_entry_wins(): void {
+		$shirt                   = $this->product( 'shirt' );
+		$_SERVER['HTTP_REFERER'] = home_url( '/product/shirt/' );
+		$this->set_cookie(
+			array(
+				array( $shirt, '/product/shirt/', '/old/' ),
+				array( (string) $shirt, '/product/shirt/', '/string-id/' ),
+				array( $shirt, '/product/shirt/' ),
+				array( $shirt, '/product/shirt/', '/new/' ),
+				'junk',
+			)
+		);
+
+		$this->assertSame( '/new', Found_From::for_add_to_cart( $shirt ) );
+
+		$_COOKIE[ Found_From::COOKIE ] = '{not json';
+		$this->assertSame( '', Found_From::for_add_to_cart( $shirt ) );
+	}
+
+	/**
+	 * Adds with no referer, or from another site (an emailed `?add-to-cart=` link), are unknown.
+	 */
+	public function test_add_without_an_on_site_referer_is_unknown(): void {
+		$shirt = $this->product( 'shirt' );
+		$this->assertSame( '', Found_From::for_add_to_cart( $shirt ) );
+
+		$_SERVER['HTTP_REFERER'] = 'https://mail.example/inbox';
+		$this->assertSame( '', Found_From::for_add_to_cart( $shirt ) );
+	}
+
+	/**
+	 * The first add stores the value; later adds of the same cart item keep it.
+	 */
+	public function test_remember_keeps_the_first_value(): void {
+		$_COOKIE['tk_ai']        = 'test-visitor-id-1234567890ab';
+		$shirt                   = $this->product( 'shirt' );
+		$cart                    = $this->cart_with( array( 'product_id' => $shirt ) );
+		$_SERVER['HTTP_REFERER'] = home_url( '/shop/' );
+
+		Found_From::remember( 'key1', $shirt );
+		$_SERVER['HTTP_REFERER'] = home_url( '/sale/' );
+		Found_From::remember( 'key1', $shirt );
+
+		$this->assertSame( '/shop', $cart->cart_contents['key1'][ Found_From::CART_ITEM_KEY ] );
+		$this->assertSame( '/shop', Found_From::from_cart_item( $cart->cart_contents['key1'] ) );
+	}
+
+	/**
+	 * An empty first value also counts as the first add.
+	 */
+	public function test_remember_keeps_an_empty_first_value(): void {
+		$_COOKIE['tk_ai'] = 'test-visitor-id-1234567890ab';
+		$shirt            = $this->product( 'shirt' );
+		$cart             = $this->cart_with( array( 'product_id' => $shirt ) );
+
+		Found_From::remember( 'key1', $shirt );
+		$_SERVER['HTTP_REFERER'] = home_url( '/shop/' );
+		Found_From::remember( 'key1', $shirt );
+
+		$this->assertSame( '', $cart->cart_contents['key1'][ Found_From::CART_ITEM_KEY ] );
+	}
+
+	/**
+	 * Nothing is stored for a shopper whose events are not recorded, and a missing item is ignored.
+	 */
+	public function test_remember_stores_nothing_when_events_are_not_recorded(): void {
+		$shirt                   = $this->product( 'shirt' );
+		$cart                    = $this->cart_with( array( 'product_id' => $shirt ) );
+		$_SERVER['HTTP_REFERER'] = home_url( '/shop/' );
+
+		Found_From::remember( 'key1', $shirt );
+		Found_From::remember( 'missing', $shirt );
+
+		$this->assertSame( array( 'key1' => array( 'product_id' => $shirt ) ), $cart->cart_contents );
+	}
+
+	/**
+	 * Without consent nothing is stored, even with a visitor id.
+	 *
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 */
+	public function test_remember_stores_nothing_without_consent(): void {
+		require_once __DIR__ . '/mocks/wp-has-consent-function.php';
+		$_COOKIE['tk_ai']        = 'test-visitor-id-1234567890ab';
+		$cart                    = $this->cart_with( array( 'product_id' => 5 ) );
+		$_SERVER['HTTP_REFERER'] = home_url( '/shop/' );
+
+		Found_From::remember( 'key1', 5 );
+
+		$this->assertArrayNotHasKey( Found_From::CART_ITEM_KEY, $cart->cart_contents['key1'] );
+	}
+
+	/**
+	 * The cart item's value goes to the order line; empty values and non-consenting shoppers add nothing.
+	 */
+	public function test_copy_to_order_line(): void {
+		$_COOKIE['tk_ai'] = 'test-visitor-id-1234567890ab';
+		$item             = $this->line_item();
+		$empty            = $this->line_item();
+
+		Found_From::copy_to_order_line( $item, 'key1', array( Found_From::CART_ITEM_KEY => '/shop' ) );
+		Found_From::copy_to_order_line( $empty, 'key2', array( Found_From::CART_ITEM_KEY => '' ) );
+		Found_From::copy_to_order_line( $empty, 'key3', array() );
+		Found_From::copy_to_order_line( $empty, 'key4', array( Found_From::CART_ITEM_KEY => array( '/shop' ) ) );
+
+		$this->assertSame( array( Found_From::META_KEY => '/shop' ), $item->meta );
+		$this->assertSame( '/shop', Found_From::from_order_line( $item ) );
+		$this->assertSame( array(), $empty->meta );
+		$this->assertSame( '', Found_From::from_order_line( $empty ) );
+		$this->assertSame( '', Found_From::from_order_line( new \stdClass() ) );
+
+		unset( $_COOKIE['tk_ai'] );
+		$this->reset_state();
+		$late = $this->line_item();
+		Found_From::copy_to_order_line( $late, 'key1', array( Found_From::CART_ITEM_KEY => '/shop' ) );
+		$this->assertSame( array(), $late->meta, 'No visitor id at checkout: nothing copied.' );
+	}
+
+	/**
+	 * Forgetting removes the value from every line and reports whether any had one.
+	 */
+	public function test_forget_removes_the_value_from_every_line(): void {
+		$order = new WC_Order();
+		$with  = $this->line_item( array( Found_From::META_KEY => '/shop', 'other' => 'kept' ) );
+		$order->set_items( array( $with, $this->line_item() ) );
+
+		$this->assertTrue( Found_From::forget( $order ) );
+		$this->assertSame( array( 'other' => 'kept' ), $with->meta );
+		$this->assertFalse( Found_From::forget( $order ) );
+		$this->assertFalse( Found_From::forget( 'not an order' ) );
+	}
+
+	/**
+	 * The eraser removes the values from the shopper's orders and fully saves only the orders it changed.
+	 */
+	public function test_erase_removes_values_from_the_shoppers_orders(): void {
+		global $wc_get_orders_mock_return;
+		$changed = new WC_Order();
+		$changed->set_items( array( $this->line_item( array( Found_From::META_KEY => '/shop' ) ) ) );
+		$untouched = new WC_Order();
+		$untouched->set_items( array( $this->line_item() ) );
+		$wc_get_orders_mock_return = array( $changed, $untouched );
+
+		$response = Found_From::erase( 'shopper@example.com', 1 );
+
+		$this->assertTrue( $response['items_removed'] );
+		$this->assertTrue( $response['done'] );
+		$this->assertCount( 1, $response['messages'] );
+		$this->assertSame( 1, $changed->saves );
+		$this->assertSame( 0, $untouched->saves );
+		$this->assertSame( array(), Found_From::erase( '', 1 )['messages'] );
+	}
+
+	/**
+	 * The eraser and the retention hook are registered when the package loads.
+	 */
+	public function test_loading_the_package_registers_the_privacy_hooks(): void {
+		remove_all_filters( 'wp_privacy_personal_data_erasers' );
+		remove_all_actions( 'woocommerce_privacy_before_remove_order_personal_data' );
+
+		require __DIR__ . '/../../src/actions.php';
+
+		$erasers = apply_filters( 'wp_privacy_personal_data_erasers', array() );
+		$this->assertSame( array( Found_From::class, 'erase' ), $erasers['woocommerce-analytics-found-from']['callback'] );
+		$this->assertNotFalse( has_action( 'woocommerce_privacy_before_remove_order_personal_data', array( Found_From::class, 'forget' ) ) );
+	}
+
+	/**
+	 * The cart hooks store the value before Universal sends it, and copy it at checkout.
+	 */
+	public function test_cart_hooks_run_before_the_add_to_cart_event(): void {
+		Found_From::init_cart_hooks();
+
+		$this->assertSame( 5, has_action( 'woocommerce_add_to_cart', array( Found_From::class, 'remember' ) ) );
+		$this->assertNotFalse( has_action( 'woocommerce_checkout_create_order_line_item', array( Found_From::class, 'copy_to_order_line' ) ) );
+	}
+}

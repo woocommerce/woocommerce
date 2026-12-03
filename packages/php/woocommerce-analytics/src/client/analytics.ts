@@ -9,6 +9,7 @@ import { sanitizeUrl } from '@automattic/tracks-shared-utils';
 import { ApiClient } from './api-client';
 import { consentManager } from './consent';
 import { EVENT_NAME_REGEX, EVENT_PREFIX } from './constants';
+import { rememberFoundFrom } from './found-from';
 import SessionManager from './session-manager';
 import { getCookie, generateRandomToken } from './utils';
 import type { AnalyticsConfig } from './types/shared';
@@ -85,6 +86,7 @@ export class Analytics {
 		}
 
 		this.maybeSetAnonId();
+		this.maybeRememberFoundFrom();
 		this.processEventQueue();
 		this.initListeners();
 
@@ -254,14 +256,24 @@ export class Analytics {
 			return;
 		}
 
-		// Withdrawing consent expired `tk_ai`, and init does not run again on this page.
+		// Withdrawing consent expired `tk_ai` and the found-from cookie, and init does not run again on this page.
 		this.maybeSetAnonId();
+		this.maybeRememberFoundFrom();
 
 		if ( this.features.sessionTracking && ! this.sessionManager.sessionId ) {
 			// Consent granted - reinitialize session if needed
 			this.sessionManager.init();
 		}
 	};
+
+	/**
+	 * On a product page, remember the page the shopper reached it from, for adds to the cart made there.
+	 */
+	private maybeRememberFoundFrom() {
+		if ( consentManager.hasAnalyticsConsent() ) {
+			rememberFoundFrom( window.wcAnalytics?.productIds ?? [] );
+		}
+	}
 
 	/**
 	 * Set anonymous ID if not already set

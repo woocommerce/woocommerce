@@ -225,6 +225,10 @@ class Order_Reference_Test extends BaseTestCase {
 							'accepted_args' => 0,
 							'function'      => array( Order_Reference::class, 'init_hooks' ),
 						),
+						array(
+							'accepted_args' => 0,
+							'function'      => array( Found_From::class, 'init_privacy_hooks' ),
+						),
 					),
 				),
 			),

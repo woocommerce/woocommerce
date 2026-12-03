@@ -1,0 +1,316 @@
+<?php
+/**
+ * The store page a shopper found a product on, carried from the cart to the order.
+ *
+ * @package automattic/woocommerce-analytics
+ */
+
+namespace Automattic\Woocommerce_Analytics;
+
+use WC_Order;
+
+/**
+ * Remembers on each cart item the page key of the page its product was found on, copies it to the
+ * order line, and removes it when the shopper's personal data is erased.
+ *
+ * @since 0.20.0
+ */
+class Found_From {
+
+	/**
+	 * Event property, and the ClickHouse column it fills.
+	 */
+	const PROPERTY = 'found_from';
+
+	/**
+	 * Cart item key holding the page key.
+	 */
+	const CART_ITEM_KEY = 'wc_analytics_found_from';
+
+	/**
+	 * Order line item meta key holding the page key. Hidden from admin and emails by its underscore.
+	 */
+	const META_KEY = '_wc_analytics_found_from';
+
+	/**
+	 * Cookie the tracker client writes on product pages: a list of `[product id, product page path, found-from path]`.
+	 */
+	const COOKIE = 'woocommerceanalytics_found_from';
+
+	/**
+	 * Longest page key, as ClickHouse cuts it.
+	 */
+	const MAX_KEY_LENGTH = 512;
+
+	/**
+	 * Register the hooks that remove the page key when a shopper's personal data is erased.
+	 */
+	public static function init_privacy_hooks() {
+		add_filter( 'wp_privacy_personal_data_erasers', array( __CLASS__, 'register_eraser' ) );
+		add_action( 'woocommerce_privacy_before_remove_order_personal_data', array( __CLASS__, 'forget' ) );
+	}
+
+	/**
+	 * Register the hooks that record the page key on cart items and order lines.
+	 */
+	public static function init_cart_hooks() {
+		// Before Universal::capture_add_to_cart(), which sends the stored value.
+		add_action( 'woocommerce_add_to_cart', array( __CLASS__, 'remember' ), 5, 2 );
+		add_action( 'woocommerce_checkout_create_order_line_item', array( __CLASS__, 'copy_to_order_line' ), 10, 3 );
+	}
+
+	/**
+	 * Store the page key on a newly added cart item. The first add wins: later adds and quantity changes keep it.
+	 *
+	 * @param string $cart_item_key Cart item key.
+	 * @param int    $product_id    Product id (the parent for variations).
+	 */
+	public static function remember( $cart_item_key, $product_id ) {
+		$cart = function_exists( 'WC' ) ? WC()->cart : null;
+		if ( ! is_object( $cart ) || ! isset( $cart->cart_contents[ $cart_item_key ] ) || ! is_array( $cart->cart_contents[ $cart_item_key ] ) ) {
+			return;
+		}
+		if ( array_key_exists( self::CART_ITEM_KEY, $cart->cart_contents[ $cart_item_key ] ) || ! WC_Analytics_Tracking::can_record_events() ) {
+			return;
+		}
+
+		// Written after the item exists, not through cart item data, which would give the same product a new cart line per page.
+		$cart->cart_contents[ $cart_item_key ][ self::CART_ITEM_KEY ] = self::for_add_to_cart( (int) $product_id );
+	}
+
+	/**
+	 * The page key stored on a cart item, or an empty string.
+	 *
+	 * @param mixed $cart_item Cart item.
+	 * @return string
+	 */
+	public static function from_cart_item( $cart_item ) {
+		$value = is_array( $cart_item ) ? ( $cart_item[ self::CART_ITEM_KEY ] ?? '' ) : '';
+
+		return is_string( $value ) ? $value : '';
+	}
+
+	/**
+	 * Copy the cart item's page key to the order line, while the shopper still consents.
+	 *
+	 * @param \WC_Order_Item_Product $item          Order line item.
+	 * @param string                 $cart_item_key Cart item key.
+	 * @param array                  $values        Cart item.
+	 */
+	public static function copy_to_order_line( $item, $cart_item_key, $values ) {
+		$value = self::from_cart_item( $values );
+		if ( '' === $value || ! is_object( $item ) || ! is_callable( array( $item, 'update_meta_data' ) ) || ! WC_Analytics_Tracking::can_record_events() ) {
+			return;
+		}
+
+		$item->update_meta_data( self::META_KEY, $value );
+	}
+
+	/**
+	 * The page key stored on an order line, or an empty string.
+	 *
+	 * @param mixed $item Order line item.
+	 * @return string
+	 */
+	public static function from_order_line( $item ) {
+		if ( ! is_object( $item ) || ! is_callable( array( $item, 'get_meta' ) ) ) {
+			return '';
+		}
+		$value = $item->get_meta( self::META_KEY, true, 'edit' );
+
+		return is_string( $value ) ? $value : '';
+	}
+
+	/**
+	 * The page key to credit for adding a product to the cart in this request.
+	 *
+	 * On the product's own page it is the page that led there, from the client's cookie, since the add
+	 * request's referer is the product page itself. Anywhere else it is the page the button was pressed on.
+	 *
+	 * @param int $product_id Product id (the parent for variations).
+	 * @return string Page key, or an empty string when unknown, off-site or not recordable.
+	 */
+	public static function for_add_to_cart( $product_id ) {
+		$product_id = (int) $product_id;
+		$pressed_on = self::page_key( (string) wp_get_raw_referer() );
+		if ( '' === $pressed_on ) {
+			return '';
+		}
+
+		$entry = self::cookie_entry( $product_id );
+		if ( null !== $entry && self::page_key( $entry[0] ) === $pressed_on ) {
+			return self::page_key( $entry[1] );
+		}
+
+		$permalink = get_permalink( $product_id );
+		if ( is_string( $permalink ) && self::page_key( $permalink ) === $pressed_on ) {
+			return '';
+		}
+
+		return $pressed_on;
+	}
+
+	/**
+	 * Normalize a URL or path into a page key, with the same rules as the ClickHouse page key.
+	 *
+	 * Lower-case path without query or fragment; a trailing `/page/N/` dropped; all-digit segments become `0`;
+	 * `/search/<anything>` becomes `/search`; trailing slashes dropped (`/` stays); cut at 512 characters.
+	 *
+	 * @param string $url A URL, or a path starting with `/`.
+	 * @return string The page key, or an empty string for no URL, another host, or a page that may not be stored.
+	 */
+	public static function page_key( $url ) {
+		if ( ! is_string( $url ) || '' === $url ) {
+			return '';
+		}
+
+		$parts = wp_parse_url( $url );
+		if ( ! is_array( $parts ) ) {
+			return '';
+		}
+		if ( isset( $parts['host'] ) && self::host_without_www( $parts['host'] ) !== self::host_without_www( (string) wp_parse_url( home_url(), PHP_URL_HOST ) ) ) {
+			return '';
+		}
+		if ( ! isset( $parts['host'] ) && 0 !== strpos( $url, '/' ) ) {
+			return '';
+		}
+
+		$path = self::ascii_lower( (string) ( $parts['path'] ?? '' ) );
+		if ( false !== strpos( $path, '@' ) ) {
+			return '';
+		}
+
+		// Same steps as the ClickHouse expressions; doubling the slashes lets adjacent digit segments both match.
+		$path = (string) preg_replace( '~/page/[0-9]+/?$~', '/', $path );
+		$path = str_replace( '//', '/', (string) preg_replace( '~/[0-9]+/~', '/0/', str_replace( '/', '//', $path . '/' ) ) );
+		$path = (string) preg_replace( '~/search/.*$~', '/search', $path );
+		$path = rtrim( $path, '/' );
+		$key  = '' === $path ? '/' : $path;
+		$key  = function_exists( 'mb_substr' ) ? mb_substr( $key, 0, self::MAX_KEY_LENGTH, 'UTF-8' ) : substr( $key, 0, self::MAX_KEY_LENGTH );
+
+		if ( preg_match( '~/(order-received|order-pay|view-order|my-account)(/|$)~', $key ) ) {
+			return '';
+		}
+
+		return $key;
+	}
+
+	/**
+	 * Drop the page key from every line of the order. The caller saves the order.
+	 *
+	 * @param WC_Order $order The order.
+	 * @return bool Whether any line had one.
+	 */
+	public static function forget( $order ) {
+		if ( ! $order instanceof WC_Order ) {
+			return false;
+		}
+
+		$removed = false;
+		foreach ( $order->get_items() as $item ) {
+			if ( is_object( $item ) && is_callable( array( $item, 'meta_exists' ) ) && $item->meta_exists( self::META_KEY ) ) {
+				$item->delete_meta_data( self::META_KEY );
+				$removed = true;
+			}
+		}
+
+		return $removed;
+	}
+
+	/**
+	 * Add the eraser that removes page keys from a shopper's orders.
+	 *
+	 * @param array $erasers Registered erasers.
+	 * @return array
+	 */
+	public static function register_eraser( $erasers ) {
+		if ( ! is_array( $erasers ) || ! function_exists( 'wc_get_orders' ) ) {
+			return $erasers;
+		}
+		$erasers['woocommerce-analytics-found-from'] = array(
+			'eraser_friendly_name' => __( 'WooCommerce Analytics pages products were found on', 'woocommerce-analytics' ),
+			'callback'             => array( __CLASS__, 'erase' ),
+		);
+
+		return $erasers;
+	}
+
+	/**
+	 * Remove the page keys from one page of a shopper's orders, whether or not the store removes personal data from orders.
+	 *
+	 * @param string $email_address The shopper's email address.
+	 * @param int    $page          Page, from 1.
+	 * @return array Eraser response.
+	 */
+	public static function erase( $email_address, $page = 1 ) {
+		$response = array(
+			'items_removed'  => false,
+			'items_retained' => false,
+			'messages'       => array(),
+			'done'           => true,
+		);
+
+		$orders = Order_Reference::orders_to_erase( $email_address, $page );
+		foreach ( $orders as $order ) {
+			if ( self::forget( $order ) ) {
+				// A full save writes the changed lines and bumps the modified date for HPOS sync.
+				$order->save();
+				$response['items_removed'] = true;
+			}
+		}
+		if ( $response['items_removed'] ) {
+			$response['messages'][] = __( 'Removed the pages WooCommerce Analytics recorded products were found on.', 'woocommerce-analytics' );
+		}
+		$response['done'] = count( $orders ) < Order_Reference::ERASER_BATCH_SIZE;
+
+		return $response;
+	}
+
+	/**
+	 * The cookie entry for a product: `[product page path, found-from path]`, or null.
+	 *
+	 * @param int $product_id Product id.
+	 * @return string[]|null
+	 */
+	private static function cookie_entry( $product_id ) {
+		if ( ! isset( $_COOKIE[ self::COOKIE ] ) || ! is_string( $_COOKIE[ self::COOKIE ] ) ) {
+			return null;
+		}
+		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Decoded JSON; every value is checked below and only used through page_key().
+		$entries = json_decode( wp_unslash( $_COOKIE[ self::COOKIE ] ), true );
+		if ( ! is_array( $entries ) ) {
+			return null;
+		}
+
+		// Newest last, so search from the end.
+		foreach ( array_reverse( $entries ) as $entry ) {
+			if ( is_array( $entry ) && 3 === count( $entry ) && is_int( $entry[0] ) && $entry[0] === $product_id && is_string( $entry[1] ) && is_string( $entry[2] ) ) {
+				return array( $entry[1], $entry[2] );
+			}
+		}
+
+		return null;
+	}
+
+	/**
+	 * A host lower-cased and without a leading `www.`, as ClickHouse's domainWithoutWWW() compares them.
+	 *
+	 * @param string $host Host.
+	 * @return string
+	 */
+	private static function host_without_www( $host ) {
+		$host = self::ascii_lower( $host );
+
+		return 0 === strpos( $host, 'www.' ) ? substr( $host, 4 ) : $host;
+	}
+
+	/**
+	 * Lower-case ASCII letters only, as ClickHouse's lower() does, whatever the PHP locale.
+	 *
+	 * @param string $value Value.
+	 * @return string
+	 */
+	private static function ascii_lower( $value ) {
+		return strtr( $value, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz' );
+	}
+}
