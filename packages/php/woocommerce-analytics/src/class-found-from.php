@@ -115,9 +115,17 @@ class Found_From {
 	 * @return string
 	 */
 	public static function from_cart_item( $cart_item ) {
-		$value = is_array( $cart_item ) ? ( $cart_item[ self::CART_ITEM_KEY ] ?? '' ) : '';
+		return self::stored_page_key( is_array( $cart_item ) ? ( $cart_item[ self::CART_ITEM_KEY ] ?? '' ) : '' );
+	}
 
-		return is_string( $value ) ? $value : '';
+	/**
+	 * A stored value if it is still a page key, or an empty string: anything could have written it.
+	 *
+	 * @param mixed $value Stored value.
+	 * @return string
+	 */
+	private static function stored_page_key( $value ) {
+		return is_string( $value ) && '' !== $value && self::page_key( $value ) === $value ? $value : '';
 	}
 
 	/**
@@ -152,9 +160,7 @@ class Found_From {
 		if ( ! is_object( $item ) || ! is_callable( array( $item, 'get_meta' ) ) ) {
 			return '';
 		}
-		$value = $item->get_meta( self::META_KEY, true, 'edit' );
-
-		return is_string( $value ) ? $value : '';
+		return self::stored_page_key( $item->get_meta( self::META_KEY, true, 'edit' ) );
 	}
 
 	/**

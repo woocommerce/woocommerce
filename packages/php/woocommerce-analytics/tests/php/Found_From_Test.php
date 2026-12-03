@@ -576,6 +576,17 @@ class Found_From_Test extends BaseTestCase {
 	}
 
 	/**
+	 * A stored value that is not a page key, such as one another plugin wrote under the same key, is never sent or copied.
+	 */
+	public function test_stored_values_that_are_not_page_keys_read_as_empty(): void {
+		$not_a_key = 'Jane Doe <jane@example.com>';
+
+		$this->assertSame( '', Found_From::from_cart_item( array( Found_From::CART_ITEM_KEY => $not_a_key ) ) );
+		$this->assertSame( '', Found_From::from_order_line( $this->line_item( array( Found_From::META_KEY => $not_a_key ) ) ) );
+		$this->assertSame( '/product-category/0', Found_From::from_cart_item( array( Found_From::CART_ITEM_KEY => '/product-category/0' ) ) );
+	}
+
+	/**
 	 * A refund that failed to save keeps its value, so the eraser reports the order as retained, not removed.
 	 */
 	public function test_erase_reports_a_refund_that_failed_to_save_as_retained(): void {
