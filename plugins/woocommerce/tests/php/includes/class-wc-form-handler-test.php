@@ -222,6 +222,38 @@ class WC_Form_Handler_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * Statuses another request may leave on the order while pay_action() waits, and whether the waiting request should go on to pay.
+	 *
+	 * @return array<string, array{0: string, 1: bool}>
+	 */
+	public function provider_statuses_left_while_waiting(): array {
+		return array(
+			'first payment failed, so this one pays' => array( OrderStatus::FAILED, true ),
+			'order cancelled, so nothing is paid'    => array( OrderStatus::CANCELLED, false ),
+		);
+	}
+
+	/**
+	 * @testdox pay_action() pays a failed order but not a cancelled one when the status changed while it waited.
+	 *
+	 * @dataProvider provider_statuses_left_while_waiting
+	 * @covers WC_Form_Handler::pay_action()
+	 *
+	 * @param string $status       Status another request saved while this one waited.
+	 * @param bool   $expect_paid  Whether pay_action() should reach the payment step.
+	 */
+	public function test_pay_action_acts_on_status_saved_while_waiting( string $status, bool $expect_paid ): void {
+		$order = $this->create_customer_order_for_pay_action();
+		wc_get_order( $order->get_id() );
+		WC_Helper_Order::set_status_behind_cache( $order->get_id(), $status );
+
+		$result = $this->run_pay_action( $order, $order->get_order_key() );
+
+		$this->assertNull( $result['redirect'], 'Only an order that moved past payment goes to the order received page.' );
+		$this->assertSame( $expect_paid, $result['processed'] );
+	}
+
+	/**
 	 * @testdox pay_action() pays an order that an extension makes payable through woocommerce_order_needs_payment.
 	 *
 	 * @covers WC_Form_Handler::pay_action()

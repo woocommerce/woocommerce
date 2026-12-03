@@ -3641,6 +3641,30 @@ class Checkout extends \WP_Test_REST_TestCase {
 	}
 
 	/**
+	 * @testdox Existing order payment pays a failed order but refuses a cancelled one when the status changed while it waited.
+	 *
+	 * @testWith ["failed", true]
+	 *           ["cancelled", false]
+	 *
+	 * @param string $status      Status another request saved while this one waited.
+	 * @param bool   $expect_paid Whether the request should reach the payment step.
+	 */
+	public function test_checkout_order_acts_on_status_saved_while_waiting( string $status, bool $expect_paid ): void {
+		$order = $this->create_pay_for_order_with_shipping_address();
+		wc_get_order( $order->get_id() );
+		\WC_Helper_Order::set_status_behind_cache( $order->get_id(), $status );
+		$payments_before = did_action( 'woocommerce_store_api_checkout_order_processed' );
+
+		$response = $this->dispatch_pay_for_order_request( $order );
+
+		$this->assertSame( $expect_paid, did_action( 'woocommerce_store_api_checkout_order_processed' ) > $payments_before, 'Payment step reached: ' . print_r( $response->get_data(), true ) );
+		if ( ! $expect_paid ) {
+			$this->assertSame( 400, $response->get_status() );
+			$this->assertSame( 'invalid_order_update_status', $response->get_data()['code'] );
+		}
+	}
+
+	/**
 	 * @testdox Existing order payment pays an order that an extension makes payable through woocommerce_order_needs_payment.
 	 */
 	public function test_checkout_order_pays_order_made_payable_by_needs_payment_filter(): void {
