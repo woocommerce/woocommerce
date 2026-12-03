@@ -705,7 +705,7 @@ class ProductTermWritesTest extends WC_Unit_Test_Case {
 						'callback'  => static fn( \WP_Term $term ) => 'Refused' === $term->name ? new \WP_Error( 'refused', 'This name is refused.' ) : null,
 					)
 				);
-				ExtensibleAbilities::register_sync(
+				ExtensibleAbilities::register_during_save(
 					array(
 						'resource'  => 'product_term',
 						'namespace' => 'test-ext',
