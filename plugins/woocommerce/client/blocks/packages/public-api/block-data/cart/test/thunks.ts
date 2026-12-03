@@ -977,9 +977,10 @@ describe( 'updateCustomerData', () => {
 		} );
 		const dispatch = createMockDispatch();
 
-		await updateCustomerData( { shipping_address: shippingAddress }, false )(
-			{ dispatch, select } as never
-		);
+		await updateCustomerData(
+			{ shipping_address: shippingAddress },
+			false
+		)( { dispatch, select } as never );
 
 		expect( dispatch.receiveCart ).toHaveBeenCalled();
 		expect( mockSetIsCustomerDataDirty ).toHaveBeenCalledWith( false );
