@@ -1561,6 +1561,87 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should return a not-found error naming the ID when coupon-update receives an ID that is not a coupon.
+	 */
+	public function test_coupon_update_returns_not_found_for_id_that_is_not_a_coupon(): void {
+		$product = \WC_Helper_Product::create_simple_product();
+
+		foreach ( array( 999999, $product->get_id() ) as $id ) {
+			$result = wp_get_ability( 'woocommerce/coupon-update' )->execute(
+				array(
+					'id'     => $id,
+					'amount' => '10',
+				)
+			);
+
+			$this->assertWPError( $result, "coupon-update should refuse ID {$id}." );
+			$this->assertSame( 'woocommerce_ability_coupon_not_found', $result->get_error_code(), "coupon-update should name missing coupon {$id}, not refuse permission." );
+			$this->assertStringContainsString( (string) $id, $result->get_error_message() );
+		}
+	}
+
+	/**
+	 * @testdox Should refuse to change a coupon created at an unknown ID after the permission check when the user cannot edit it.
+	 */
+	public function test_coupon_update_refuses_coupon_created_after_permission_check(): void {
+		$coupon_id = (int) self::factory()->post->create() + 1000;
+		wp_set_current_user( $this->create_user_with_caps( array( 'edit_shop_coupons', 'read_private_shop_coupons', 'edit_others_shop_coupons' ) ) );
+		add_filter(
+			'woocommerce_rest_check_permissions',
+			function ( $permission, $context, $object_id, $post_type ) use ( $coupon_id ) {
+				if ( 'batch' === $context && 'shop_coupon' === $post_type && 'shop_coupon' !== get_post_type( $coupon_id ) ) {
+					wp_insert_post(
+						array(
+							'import_id'   => $coupon_id,
+							'post_type'   => 'shop_coupon',
+							'post_status' => 'publish',
+							'post_title'  => 'raced',
+							'post_author' => self::$administrator_id,
+						)
+					);
+				}
+				return $permission;
+			},
+			10,
+			4
+		);
+
+		$result = wp_get_ability( 'woocommerce/coupon-update' )->execute(
+			array(
+				'id'     => $coupon_id,
+				'amount' => '10',
+			)
+		);
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'woocommerce_ability_coupon_forbidden', $result->get_error_code() );
+		$this->assertSame( 'shop_coupon', get_post_type( $coupon_id ), 'The filter should have created the coupon.' );
+		$this->assertSame( 0.0, (float) ( new \WC_Coupon( $coupon_id ) )->get_amount(), 'The coupon should not be changed.' );
+	}
+
+	/**
+	 * @testdox Should refuse permission for an unknown coupon ID to users who cannot edit and read every coupon.
+	 *
+	 * @testWith [["edit_shop_coupons", "read_private_shop_coupons"]]
+	 *           [["edit_shop_coupons", "edit_others_shop_coupons"]]
+	 *
+	 * @param string[] $caps Only capabilities added to a subscriber.
+	 */
+	public function test_coupon_update_refuses_unknown_id_to_users_who_cannot_edit_and_read_every_coupon( array $caps ): void {
+		wp_set_current_user( $this->create_user_with_caps( $caps ) );
+
+		$result = wp_get_ability( 'woocommerce/coupon-update' )->execute(
+			array(
+				'id'     => 999999,
+				'amount' => '10',
+			)
+		);
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'ability_invalid_permissions', $result->get_error_code() );
+	}
+
+	/**
 	 * @testdox Should refuse permission when an order mutation receives the ID of a refund.
 	 */
 	public function test_order_mutations_refuse_id_of_refund(): void {

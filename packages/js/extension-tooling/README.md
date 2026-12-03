@@ -151,7 +151,7 @@ Add the compatibility mu-plugin to the mappings in `.wp-env.json` and `.wp-env.t
 }
 ```
 
-For single-site setups with WooCommerce, WooCommerce Gateway Dummy and the extension, add the lifecycle scripts above to catch commands that exit successfully without activating a plugin. The hooks use a POSIX shell. Pass `.wp-env.json` as the argument in the development config. The browser test site generator carries over the mapping and sets `WOO_EXTENSION_TOOLING_WP_ENV_CONFIG` in the generated hooks so they check `.wp-env.e2e.json`.
+For single-site setups with WooCommerce, WooCommerce Gateway Dummy and the extension, add the lifecycle scripts above to catch commands that exit successfully without activating a plugin. The hooks use a POSIX shell. Pass `.wp-env.json` as the argument in the development config. Use the quoted config argument exactly as shown in `.wp-env.test.json` so the browser test site generator can replace it with `.wp-env.e2e.json` in the generated hooks.
 
 If the test config also mounts a repository directory at `wp-content/mu-plugins`, ignore `wp-cli-compatibility.php` in that directory. Docker creates an empty mount target there and loads the package's file in the container.
 
