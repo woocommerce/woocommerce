@@ -429,10 +429,14 @@ abstract class ActionableAbility extends Ability {
 					ExtensibleAbilities::clean_object_cache( $object, $id, $resource_name );
 				}
 			} catch ( \Throwable $e ) {
-				wc_get_logger()->error(
-					sprintf( 'The cache cleanup of the "%s" resource failed after a rollback: %s', $resource_name, $e->getMessage() ),
-					array( 'source' => 'extensible-abilities' )
-				);
+				try {
+					wc_get_logger()->error(
+						sprintf( 'The cache cleanup of the "%s" resource failed after a rollback: %s', $resource_name, $e->getMessage() ),
+						array( 'source' => 'extensible-abilities' )
+					);
+				} catch ( \Throwable $logging_error ) {
+					unset( $logging_error );
+				}
 			}
 		}
 	}
