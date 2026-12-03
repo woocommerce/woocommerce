@@ -153,14 +153,20 @@ class ProductReviewReplyTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should keep no reply when the review is moderated during the reply, with transactions $transactions.
-	 * @testWith [true]
-	 *           [false]
+	 * @testdox Should keep no reply when the review is moderated during the reply, or report the reply it could not delete, with transactions $transactions.
+	 * @testWith [true, false]
+	 *           [false, false]
+	 *           [false, true]
 	 *
 	 * @param bool $transactions Whether WC_USE_TRANSACTIONS is on.
+	 * @param bool $delete_fails Whether deleting the stray reply fails.
 	 */
-	public function test_review_moderated_during_reply( bool $transactions ): void {
+	public function test_review_moderated_during_reply( bool $transactions, bool $delete_fails ): void {
+		global $wpdb;
 		Constants::set_constant( 'WC_USE_TRANSACTIONS', $transactions );
+		if ( $delete_fails ) {
+			add_filter( 'query', static fn( $query ) => 0 === strpos( $query, "DELETE FROM `{$wpdb->comments}`" ) ? '' : $query );
+		}
 		$review = $this->review();
 		add_filter(
 			'preprocess_comment',
@@ -178,9 +184,10 @@ class ProductReviewReplyTest extends \WC_Unit_Test_Case {
 		);
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_product_review_not_approved', $result->get_error_code() );
+		$this->assertSame( $delete_fails ? 'woocommerce_ability_product_review_reply_failed' : 'woocommerce_ability_product_review_not_approved', $result->get_error_code() );
+		$this->assertSame( $delete_fails, $result->get_error_data()['saved'] ?? false );
 		$this->assertSame(
-			0,
+			$delete_fails ? 1 : 0,
 			(int) get_comments(
 				array(
 					'post_id' => $this->product_id,
@@ -189,7 +196,7 @@ class ProductReviewReplyTest extends \WC_Unit_Test_Case {
 					'count'   => true,
 				)
 			),
-			'The reply should be removed.'
+			'Only a reply that could not be deleted stays.'
 		);
 	}
 
