@@ -31,7 +31,7 @@ class ReadinessCheckPageTest extends WC_Unit_Test_Case {
 		StoreOutputChecksTest::block_requests();
 		delete_option( AgentReadiness::REPORT_OPTION );
 		// Reading the view queues the first check on a store never checked; only the tests about that clear this.
-		update_option( ScheduledScan::FIRST_SCAN_OPTION, 'yes', true );
+		update_option( ScheduledScan::FIRST_SCAN_OPTION, 'yes', false );
 		as_unschedule_all_actions( ScheduledScan::RUN_NOW_HOOK );
 		$this->sut = wc_get_container()->get( ReadinessCheckPage::class );
 	}

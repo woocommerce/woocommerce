@@ -56,7 +56,7 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 		}
 		delete_option( 'woocommerce_feature_ucp_enabled' );
 		// Reading the view queues the first check on a store never checked; only the tests about that clear this.
-		update_option( ScheduledScan::FIRST_SCAN_OPTION, 'yes', true );
+		update_option( ScheduledScan::FIRST_SCAN_OPTION, 'yes', false );
 		$this->sut = wc_get_container()->get( AgenticCommerceSettings::class );
 	}
 

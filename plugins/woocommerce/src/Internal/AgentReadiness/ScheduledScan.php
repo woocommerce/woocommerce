@@ -54,7 +54,7 @@ class ScheduledScan implements RegisterHooksInterface {
 	public const DAILY_OPTION = 'woocommerce_agent_readiness_daily_scan';
 
 	/**
-	 * Set, autoloaded, once a page visit queued the first scan, so a first scan that gives up without a report isn't queued again on every visit.
+	 * Set once a page visit queued the first scan, so a first scan that gives up without a report isn't queued again on every visit.
 	 */
 	public const FIRST_SCAN_OPTION = 'woocommerce_agent_readiness_first_scan';
 
@@ -153,7 +153,7 @@ class ScheduledScan implements RegisterHooksInterface {
 			$this->queue();
 		}
 		// Set even when nothing was queued: a scan that gives up isn't retried on every visit. Check your store still queues one.
-		update_option( self::FIRST_SCAN_OPTION, 'yes', true );
+		update_option( self::FIRST_SCAN_OPTION, 'yes', false );
 		return $queue;
 	}
 
