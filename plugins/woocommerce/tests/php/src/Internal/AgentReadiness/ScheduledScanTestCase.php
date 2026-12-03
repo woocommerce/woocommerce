@@ -34,7 +34,18 @@ abstract class ScheduledScanTestCase extends WC_Unit_Test_Case {
 		delete_option( AgentReadiness::SCAN_OPTION );
 		delete_option( ScheduledScan::FIRST_SCAN_OPTION );
 		delete_option( ScheduledScan::DAILY_OPTION );
+		unset( $GLOBALS['current_tab'] );
 		$this->sut = wc_get_container()->get( ScheduledScan::class );
+	}
+
+	/**
+	 * Open a WooCommerce settings tab the way the settings screen does.
+	 *
+	 * @param string $tab Settings tab id.
+	 */
+	protected function open_settings_tab( string $tab ): void {
+		$GLOBALS['current_tab'] = $tab;
+		do_action( 'woocommerce_settings_page_init' );
 	}
 
 	/**

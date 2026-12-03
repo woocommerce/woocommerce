@@ -15,7 +15,7 @@ defined( 'ABSPATH' ) || exit;
  * Daily checks are off until the merchant turns them on (DAILY_OPTION). Each run
  * then schedules the next one for the coming night, on the store's clock
  * (next_daily_run()). With daily checks on, nothing is queued until the first scan:
- * opening WooCommerce settings or Sales readiness queues it (queue_first()), as do
+ * opening WooCommerce > Settings > AI tools or AI shopping health queues it (queue_first()), as do
  * Check your store and the REST API, and no other request pays for a scheduling
  * check. A requested scan starts the queue
  * runner at once, so it doesn't wait for the next WP-Cron run. The next run is
@@ -56,14 +56,8 @@ class ScheduledScan implements RegisterHooksInterface {
 
 	/**
 	 * Set, autoloaded, once the first scan was queued, so a first scan that gives up without a report isn't queued again on every page read.
-	 * SETTINGS_STARTED while only WooCommerce settings started it, 'yes' once AI tools or Sales readiness was opened.
 	 */
 	public const FIRST_SCAN_OPTION = 'woocommerce_agent_readiness_first_scan';
-
-	/**
-	 * FIRST_SCAN_OPTION value for a first scan started from WooCommerce settings: it doesn't start the daily runs.
-	 */
-	public const SETTINGS_STARTED = 'settings';
 
 	/**
 	 * Hours of the night, on the store's clock, between which the daily scan is scheduled.
@@ -132,26 +126,19 @@ class ScheduledScan implements RegisterHooksInterface {
 	}
 
 	/**
-	 * Queue the first scan when WooCommerce settings are opened, so results are often ready, or under way,
-	 * before AI tools or Sales readiness is opened. The daily runs start only once one of those is opened.
+	 * Queue the first scan when AI tools is opened. Other WooCommerce settings tabs do not.
+	 * AI shopping health queues the same scan from its own page (queue_first()).
 	 *
 	 * @internal
 	 */
 	public function handle_settings_page_init(): void {
-		// Every settings tab runs this, so a missing or not yet started Action Scheduler must not break them.
-		if ( false !== get_option( self::FIRST_SCAN_OPTION ) || ! self::daily_enabled() || ! ActionSchedulerUtil::is_ready() || $this->is_pending() ) {
+		global $current_tab;
+
+		// settings_page_init runs for every settings tab. Only AI tools starts a check.
+		if ( AgenticCommerceSettings::TAB !== $current_tab ) {
 			return;
 		}
-		if ( null !== $this->agent_readiness->get_cached_report() ) {
-			// Already checked, so its daily runs are already set up.
-			add_option( self::FIRST_SCAN_OPTION, 'yes', '', true );
-			return;
-		}
-		// Saved before queueing, as run() reads it. add_option() leaves a 'yes' from a page opened meanwhile.
-		if ( add_option( self::FIRST_SCAN_OPTION, self::SETTINGS_STARTED, '', true ) ) {
-			$this->queued_first = true;
-			$this->queue();
-		}
+		$this->queue_first();
 	}
 
 	/**
@@ -179,13 +166,8 @@ class ScheduledScan implements RegisterHooksInterface {
 	 */
 	public function queue_first(): bool {
 		$state = get_option( self::FIRST_SCAN_OPTION );
-		if ( self::SETTINGS_STARTED === $state ) {
-			// Opened now: start the daily runs the settings scan left out.
-			update_option( self::FIRST_SCAN_OPTION, 'yes', true );
-			$this->sync_daily_run();
-		}
 		if ( false !== $state ) {
-			// The settings page queues it before the AI tools tab renders the view in the same request.
+			// AI tools queues it before the overview renders the view in the same request.
 			return $this->queued_first;
 		}
 		// Pending first: this request keeps the report it reads, and view() needs a pending read before it.
@@ -285,10 +267,7 @@ class ScheduledScan implements RegisterHooksInterface {
 			return;
 		}
 
-		// A first scan started from WooCommerce settings waits for AI tools or Sales readiness to start the daily runs.
-		if ( self::SETTINGS_STARTED !== get_option( self::FIRST_SCAN_OPTION ) ) {
-			$this->sync_daily_run();
-		}
+		$this->sync_daily_run();
 
 		$this->remote_rules->refresh( array_keys( $this->agent_readiness->get_default_rules() ) );
 		as_unschedule_all_actions( self::NEXT_HOOK );

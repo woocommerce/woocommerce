@@ -4,6 +4,7 @@ declare( strict_types = 1 );
 namespace Automattic\WooCommerce\Tests\Internal\AgentReadiness;
 
 use Automattic\WooCommerce\Internal\AgentReadiness\AgentReadiness;
+use Automattic\WooCommerce\Internal\AgentReadiness\AgenticCommerceSettings;
 use Automattic\WooCommerce\Internal\AgentReadiness\ProductFailures;
 use Automattic\WooCommerce\Internal\AgentReadiness\ProductScan;
 use Automattic\WooCommerce\Internal\AgentReadiness\RemoteRules;
@@ -46,28 +47,27 @@ class ScheduledScanTest extends ScheduledScanTestCase {
 	}
 
 	/**
-	 * @testdox Opening WooCommerce settings queues the first scan without the daily runs, which start once AI tools or Sales readiness is opened.
+	 * @testdox Opening AI tools queues the first scan. Another settings tab does not, and opening the page again does not queue a second one.
 	 */
-	public function test_settings_page_queues_the_first_scan(): void {
+	public function test_ai_tools_queues_the_first_scan(): void {
 		$this->turn_daily_checks_on();
-		do_action( 'woocommerce_settings_page_init' );
 
+		$this->open_settings_tab( 'general' );
+		$this->assertSame( array(), $this->pending( ScheduledScan::RUN_NOW_HOOK ) );
+		$this->assertFalse( get_option( ScheduledScan::FIRST_SCAN_OPTION ) );
+
+		$this->open_settings_tab( AgenticCommerceSettings::TAB );
 		$this->assertCount( 1, $this->pending( ScheduledScan::RUN_NOW_HOOK ) );
-		$this->assertSame( ScheduledScan::SETTINGS_STARTED, get_option( ScheduledScan::FIRST_SCAN_OPTION ) );
-
-		$this->sut->run();
-		$this->assertFalse( as_next_scheduled_action( ScheduledScan::DAILY_HOOK, array(), ScheduledScan::GROUP ), 'No daily runs for a store that only opened settings' );
-
-		$this->sut->queue_first();
 		$this->assertSame( 'yes', get_option( ScheduledScan::FIRST_SCAN_OPTION ) );
-		$this->assertIsInt( as_next_scheduled_action( ScheduledScan::DAILY_HOOK, array(), ScheduledScan::GROUP ), 'Opening AI tools or Sales readiness starts them' );
 
 		as_unschedule_all_actions( ScheduledScan::RUN_NOW_HOOK );
-		as_unschedule_all_actions( ScheduledScan::NEXT_HOOK );
 		delete_option( ScheduledScan::FIRST_SCAN_OPTION );
 		$this->sut->handle_settings_page_init();
-		$this->assertTrue( $this->sut->queue_first(), 'The AI tools tab, rendered later in the same request, still counts the scan as queued' );
+		$this->assertTrue( $this->sut->queue_first(), 'The overview, rendered later in the same request, still counts the scan as queued' );
 		$this->assertCount( 1, $this->pending( ScheduledScan::RUN_NOW_HOOK ) );
+
+		$this->sut->run();
+		$this->assertIsInt( as_next_scheduled_action( ScheduledScan::DAILY_HOOK, array(), ScheduledScan::GROUP ), 'Opening AI tools starts the nightly check when daily checks are on' );
 	}
 
 	/**
@@ -118,13 +118,13 @@ class ScheduledScanTest extends ScheduledScanTestCase {
 	}
 
 	/**
-	 * @testdox On a store already checked, opening WooCommerce settings queues nothing and leaves the daily runs alone.
+	 * @testdox On a store already checked, opening AI tools queues nothing and leaves the daily runs alone.
 	 */
-	public function test_settings_page_on_a_checked_store(): void {
+	public function test_ai_tools_on_a_checked_store(): void {
 		$this->turn_daily_checks_on();
 		wc_get_container()->get( AgentReadiness::class )->refresh_report();
 
-		$this->sut->handle_settings_page_init();
+		$this->open_settings_tab( AgenticCommerceSettings::TAB );
 
 		$this->assertSame( array(), $this->pending( ScheduledScan::RUN_NOW_HOOK ) );
 		$this->assertSame( 'yes', get_option( ScheduledScan::FIRST_SCAN_OPTION ) );
@@ -133,15 +133,15 @@ class ScheduledScanTest extends ScheduledScanTestCase {
 	}
 
 	/**
-	 * @testdox Settings pages still open, without queueing, when Action Scheduler isn't loaded.
+	 * @testdox AI tools still opens, without queueing, when Action Scheduler isn't loaded.
 	 */
-	public function test_settings_page_without_action_scheduler(): void {
+	public function test_ai_tools_without_action_scheduler(): void {
 		$this->turn_daily_checks_on();
 		$this->register_legacy_proxy_function_mocks(
 			array( 'function_exists' => fn( string $name ) => 0 !== strpos( $name, 'as_' ) && function_exists( $name ) )
 		);
 
-		$this->sut->handle_settings_page_init();
+		$this->open_settings_tab( AgenticCommerceSettings::TAB );
 
 		$this->assertFalse( get_option( ScheduledScan::FIRST_SCAN_OPTION ) );
 		$this->assertSame( array(), $this->pending( ScheduledScan::RUN_NOW_HOOK ) );
@@ -168,7 +168,7 @@ class ScheduledScanTest extends ScheduledScanTestCase {
 	public function test_daily_checks_are_off_until_turned_on(): void {
 		$this->assertFalse( ScheduledScan::daily_enabled() );
 
-		do_action( 'woocommerce_settings_page_init' );
+		$this->open_settings_tab( AgenticCommerceSettings::TAB );
 		$this->assertFalse( $this->sut->queue_first() );
 		$this->sut->run();
 
