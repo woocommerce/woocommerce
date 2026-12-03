@@ -52,7 +52,7 @@ We remove sales taxes collected from customers before calculating Product Net Re
 
 You are responsible for your own taxes on income from sales on the Woo Marketplace. 
 
-We will ask for tax forms dependent on your location. These forms required, and we will not be able to pay you if they are not complete or have expired.  
+We will ask for tax forms based on your location. These forms are required, and we cannot pay you if they are incomplete or expired.
 
 ## Fees
 
