@@ -1423,7 +1423,10 @@ function wc_transaction_query( $type = 'start', $force = false ) {
 
 		switch ( $type ) {
 			case 'commit':
-				$wpdb->query( 'COMMIT' );
+				// A failed COMMIT counts as a rollback, so the after-commit callbacks never run for a lost write.
+				if ( false === $wpdb->query( 'COMMIT' ) ) {
+					$type = 'rollback';
+				}
 				break;
 			case 'rollback':
 				$wpdb->query( 'ROLLBACK' );

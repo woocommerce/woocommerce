@@ -205,10 +205,15 @@ final class DatabaseTransaction {
 		try {
 			self::run_pending();
 		} catch ( \Throwable $e ) {
-			wc_get_logger()->error(
-				sprintf( 'An after-commit callback threw after a COMMIT from wc_transaction_query(): %s', $e->getMessage() ),
-				array( 'source' => 'database-transaction' )
-			);
+			try {
+				wc_get_logger()->error(
+					sprintf( 'An after-commit callback threw after a COMMIT from wc_transaction_query(): %s', $e->getMessage() ),
+					array( 'source' => 'database-transaction' )
+				);
+			} catch ( \Throwable $logging_error ) {
+				// A logging failure must not make wc_transaction_query() throw after the COMMIT.
+				unset( $logging_error );
+			}
 		}
 	}
 

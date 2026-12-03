@@ -652,6 +652,26 @@ class DatabaseTransactionTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox after_commit() should drop the callbacks when the COMMIT of the caller fails.
+	 */
+	public function test_after_commit_drops_callbacks_on_a_failed_caller_commit(): void {
+		$fail_commit = function ( $query ) {
+			return 'SELECT 1' === $query && 'COMMIT' === end( $this->statements ) ? 'SELECT * FROM wc_no_such_table' : $query;
+		};
+		wc_transaction_query( 'start' );
+		DatabaseTransaction::after_commit( $this->label( 'a' ) );
+		add_filter( 'query', $fail_commit, 2 );
+		try {
+			wc_transaction_query( 'commit' );
+		} finally {
+			remove_filter( 'query', $fail_commit, 2 );
+		}
+		DatabaseTransaction::run( static fn() => null );
+
+		$this->assertSame( array(), $this->ran );
+	}
+
+	/**
 	 * @testdox after_commit() should run the callbacks after run() restores autocommit.
 	 */
 	public function test_after_commit_runs_after_autocommit_is_restored(): void {
@@ -693,16 +713,24 @@ class DatabaseTransactionTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox wc_transaction_query() should not throw when a callback that waits for its commit throws.
+	 * @testdox wc_transaction_query() should not throw when a callback that waits for its commit throws, even when the logger throws too.
 	 */
 	public function test_a_caller_commit_does_not_throw_from_a_callback(): void {
+		$logger = $this->createMock( \WC_Logger_Interface::class );
+		$logger->expects( $this->once() )->method( 'error' )->willThrowException( new \RuntimeException( 'Logger failed.' ) );
+		$logger_filter = static fn() => $logger;
+		add_filter( 'woocommerce_logging_class', $logger_filter );
 		wc_transaction_query( 'start' );
 		DatabaseTransaction::after_commit(
 			static function () {
 				throw new \RuntimeException( 'Failed.' );
 			}
 		);
-		wc_transaction_query( 'commit' );
+		try {
+			wc_transaction_query( 'commit' );
+		} finally {
+			remove_filter( 'woocommerce_logging_class', $logger_filter );
+		}
 
 		$this->assertSame( array( 'START TRANSACTION', 'COMMIT' ), $this->statements );
 	}
