@@ -1,11 +1,17 @@
 /**
  * External dependencies
  */
-import { act, render, screen, fireEvent } from '@testing-library/react';
+import { act, render, screen, fireEvent, within } from '@testing-library/react';
+import { useReducedMotion } from '@wordpress/compose';
 import { dispatch } from '@wordpress/data';
 
 jest.mock( '../../../utils/functions', () => ( {
 	removeNotice: jest.fn(),
+} ) );
+
+jest.mock( '@wordpress/compose', () => ( {
+	...jest.requireActual( '@wordpress/compose' ),
+	useReducedMotion: jest.fn( () => false ),
 } ) );
 
 /**
@@ -79,33 +85,58 @@ describe( 'Notices', () => {
 	} );
 
 	describe( 'when a new notice appears', () => {
-		const addNotice = ( productKey: string ) =>
+		const addNotice = (
+			productKey: string,
+			message = 'Couldn’t open the review form.'
+		) =>
 			act( () => {
 				void dispatch( noticeStore ).addNotice(
 					productKey,
-					'Couldn’t open the review form.',
+					message,
 					NoticeStatus.Error
 				);
 			} );
 
 		beforeEach( () => {
 			scrollIntoView.mockClear();
+			jest.mocked( useReducedMotion ).mockReturnValue( false );
 		} );
 
 		afterEach( () => {
-			jest.restoreAllMocks();
 			act( () => {
+				void dispatch( noticeStore ).removeNotice( 'first-key' );
 				void dispatch( noticeStore ).removeNotice( 'review-key' );
 			} );
 		} );
 
-		it( 'scrolls a new notice into view', () => {
+		it( 'scrolls the new notice into view below the header', () => {
+			const { container } = render( <Notices /> );
+			addNotice( 'first-key', 'Couldn’t update Product Add-Ons.' );
+			scrollIntoView.mockClear();
+			addNotice( 'review-key' );
+
+			const notice = within( container )
+				.getByText( 'Couldn’t open the review form.' )
+				.closest( '.woocommerce-marketplace__notice--error' );
+			expect( scrollIntoView ).toHaveBeenCalledTimes( 1 );
+			expect( scrollIntoView.mock.instances[ 0 ] ).toBe( notice );
+			expect( scrollIntoView ).toHaveBeenCalledWith( {
+				block: 'nearest',
+				behavior: 'smooth',
+			} );
+			expect(
+				scrollIntoView.mock.instances[ 0 ].style.scrollMarginTop
+			).toBe( '16px' );
+		} );
+
+		it( 'jumps instead of scrolling smoothly when reduced motion is preferred', () => {
+			jest.mocked( useReducedMotion ).mockReturnValue( true );
 			render( <Notices /> );
 			addNotice( 'review-key' );
 
 			expect( scrollIntoView ).toHaveBeenCalledWith( {
 				block: 'nearest',
-				behavior: 'smooth',
+				behavior: 'auto',
 			} );
 		} );
 

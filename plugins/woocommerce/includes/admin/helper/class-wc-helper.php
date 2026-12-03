@@ -1566,13 +1566,15 @@ class WC_Helper {
 	 *
 	 * WooCommerce.com decides who can review and returns either its review link or a page explaining why not.
 	 *
+	 * @since 11.5.0
+	 *
 	 * @internal Used by the marketplace subscriptions REST API.
 	 *
 	 * @param string $product_key Subscription product key.
 	 * @return string|WP_Error A WooCommerce.com URL, or an error when there is nowhere safe to send the admin.
 	 */
 	public static function get_subscription_review_url( string $product_key ) {
-		if ( '' === $product_key || ! wp_list_filter( self::get_subscriptions(), array( 'product_key' => $product_key ) ) ) {
+		if ( '' === $product_key || ! in_array( $product_key, array_column( self::get_subscriptions(), 'product_key' ), true ) ) {
 			return new WP_Error(
 				'woocommerce_helper_review_unknown_subscription',
 				__( 'We couldn\'t find a subscription for this product. Refresh My Subscriptions and try again.', 'woocommerce' ),

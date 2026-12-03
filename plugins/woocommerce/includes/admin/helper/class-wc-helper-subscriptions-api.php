@@ -531,6 +531,8 @@ class WC_Helper_Subscriptions_API {
 	/**
 	 * Get the WooCommerce.com link where the store admin can review a subscribed product.
 	 *
+	 * @since 11.5.0
+	 *
 	 * @param WP_REST_Request<array<string, mixed>> $request Request object.
 	 * @return array{url: string}|WP_Error
 	 */

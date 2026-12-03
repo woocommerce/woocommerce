@@ -271,8 +271,10 @@ class WC_Helper_Subscriptions_API_Test extends \WC_Unit_Test_Case {
 
 	/**
 	 * Connect the store, cache one subscription and log in a shop manager, so review requests have something to point at.
+	 *
+	 * @param string $product_key Product key of the cached subscription.
 	 */
-	private function prepare_review_env(): void {
+	private function prepare_review_env( string $product_key = 'review-key' ): void {
 		WC_Helper_Options::update(
 			'auth',
 			array(
@@ -286,7 +288,7 @@ class WC_Helper_Subscriptions_API_Test extends \WC_Unit_Test_Case {
 			array(
 				array(
 					'product_id'  => 123,
-					'product_key' => 'review-key',
+					'product_key' => $product_key,
 					'zip_slug'    => 'review-extension',
 					'connections' => array( 12 ),
 				),
@@ -297,9 +299,9 @@ class WC_Helper_Subscriptions_API_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * Answer every outgoing request with the given status and JSON body, and record the requests.
+	 * Answer every outgoing request with the given status and JSON body, or fail it when the status is 0, and record the requests.
 	 *
-	 * @param int   $code Response status.
+	 * @param int   $code Response status, or 0 for a transport failure.
 	 * @param array $body Response body.
 	 * @return ArrayObject Receives each request's URL and args.
 	 */
@@ -312,6 +314,9 @@ class WC_Helper_Subscriptions_API_Test extends \WC_Unit_Test_Case {
 					'url'  => $url,
 					'args' => $args,
 				);
+				if ( 0 === $code ) {
+					return new WP_Error( 'http_request_failed', 'cURL error 28: Operation timed out' );
+				}
 				return array(
 					'response' => array( 'code' => $code ),
 					'body'     => wp_json_encode( $body ),
@@ -364,7 +369,8 @@ class WC_Helper_Subscriptions_API_Test extends \WC_Unit_Test_Case {
 
 	/**
 	 * @testdox Should answer 502 instead of passing on a link it can't trust.
-	 * @testWith [500, {"url": "https://woocommerce.com/store-review/abc/"}]
+	 * @testWith [0, {}]
+	 *           [500, {"url": "https://woocommerce.com/store-review/abc/"}]
 	 *           [200, {"message": "no url"}]
 	 *           [200, {"url": "https://evil.example/store-review/abc/"}]
 	 *           [200, {"url": "https://woocommerce.com.evil.example/"}]
@@ -389,13 +395,15 @@ class WC_Helper_Subscriptions_API_Test extends \WC_Unit_Test_Case {
 
 	/**
 	 * @testdox Should answer 400 without asking WooCommerce.com about a key this store doesn't have.
-	 * @testWith [""]
-	 *           ["unknown-key"]
+	 * @testWith ["", "review-key"]
+	 *           ["unknown-key", "review-key"]
+	 *           ["1e3", "1000"]
 	 *
 	 * @param string $product_key Product key from the request.
+	 * @param string $stored_key  Product key of the cached subscription.
 	 */
-	public function test_review_url_rejects_unknown_keys( string $product_key ): void {
-		$this->prepare_review_env();
+	public function test_review_url_rejects_unknown_keys( string $product_key, string $stored_key ): void {
+		$this->prepare_review_env( $stored_key );
 		$requests = $this->mock_review_url_response( 200, array( 'url' => 'https://woocommerce.com/' ) );
 
 		$response = $this->request_review_url( $product_key );
