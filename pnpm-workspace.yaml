@@ -178,6 +178,11 @@ overrides:
     'external-editor@3>tmp': ^0.2.6
     # Remove after grunt-contrib-uglify-es is replaced; meow 3 pins trim-newlines 1.
     'meow@3>trim-newlines': ^3.0.1
+    # Remove after @php-wasm/node and @php-wasm/xdebug-bridge stop pinning ws 8.21.0.
+    '@php-wasm/node>ws': ^8.23.1
+    '@php-wasm/xdebug-bridge>ws': ^8.23.1
+    # Remove after webpack-dev-server 5 is gone from the tree; sockjs 0.3 only allows websocket-driver 0.7.
+    'sockjs>websocket-driver': ^0.8.2
 
 patchedDependencies:
     '@wordpress/edit-site@5.15.0': bin/patches/@wordpress__edit-site@5.15.0.patch
