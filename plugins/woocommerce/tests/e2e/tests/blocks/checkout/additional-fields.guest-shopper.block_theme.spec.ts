@@ -121,7 +121,7 @@ test.describe( 'Shopper → Additional Checkout Fields', () => {
 
 			await expect(
 				checkoutPageObject.page.getByText(
-					'Please enter a valid government ID'
+					'Please enter a valid Government ID'
 				)
 			).toBeVisible();
 		} );

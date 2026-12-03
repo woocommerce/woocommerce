@@ -175,8 +175,8 @@ describe( 'compileSchema', () => {
 		);
 
 		expect( result.current.errors ).toEqual( {
-			'ns/good': 'good field must match the pattern ^[0-9]{5}$',
-			'ns/matching': 'matching field is invalid',
+			'ns/good': 'Good field must match the pattern ^[0-9]{5}$',
+			'ns/matching': 'Matching field is invalid',
 		} );
 	} );
 } );
