@@ -1,7 +1,7 @@
 <?php
 /**
  * Plugin Name: Seed Media Library
- * Description: Ensures the image-01/02/03 attachments the Woo Core E2E specs expect exist in the media library.
+ * Description: Ensures the image-01/02/03 attachments the Woo Core E2E and API specs expect exist in the media library.
  *
  * WooCommerce Core imports these during environment provisioning
  * (`tests/e2e/bin/test-env-setup.sh`), and `utils/media.ts` resolves them by

@@ -35,6 +35,7 @@
 	"mu_plugins": [
 		"./envs/qit/mu-plugins/basic-auth.php",
 		"./envs/qit/mu-plugins/test-helper-apis.php",
-		"./envs/qit/mu-plugins/disable-update-checks.php"
+		"./envs/qit/mu-plugins/disable-update-checks.php",
+		"./envs/qit/mu-plugins/seed-media.php"
 	]
 }
