@@ -1,4 +1,4 @@
 Significance: patch
 Type: tweak
 
-Apply the product reviews REST permission checks, including its permissions filter, to the product reviews query ability.
+Apply REST read permissions to the product reviews query ability. Exclude unreadable ratings from averages and rankings while keeping REST pagination totals.
