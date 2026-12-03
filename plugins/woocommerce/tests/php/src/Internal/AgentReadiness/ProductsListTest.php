@@ -205,6 +205,7 @@ class ProductsListTest extends WC_Unit_Test_Case {
 	public function test_removed_variation_updates_parent(): void {
 		// A parent still noted after the shutdown callback was removed, as the test case does between tests.
 		$earlier = WC_Helper_Product::create_variation_product();
+		$this->readiness->refresh_report();
 		wc_get_product( $earlier->get_children()[0] )->delete( true );
 		remove_all_actions( 'shutdown' );
 
@@ -381,6 +382,45 @@ class ProductsListTest extends WC_Unit_Test_Case {
 
 		$this->assertNotContains( 'uncategorised', ProductFailures::for_product( $product->get_id() ) );
 		$this->assertSame( 0, $this->check_count( 'uncategorised' ) );
+	}
+
+	/**
+	 * @testdox Deleting a global attribute term tests the product again: brand falls back to a "brand" attribute.
+	 */
+	public function test_attribute_term_delete_is_rechecked(): void {
+		$attribute = WC_Helper_Product::create_product_attribute_object( 'brand', array( 'Acme' ) );
+		$product   = WC_Helper_Product::create_simple_product();
+		$product->set_attributes( array( $attribute ) );
+		$product->save();
+		$this->readiness->refresh_report();
+		$this->assertNotContains( 'missing_brand', ProductFailures::for_product( $product->get_id() ) );
+
+		// Deleting the term removes it from the product without a save.
+		wp_delete_term( (int) $attribute->get_options()[0], $attribute->get_name() );
+		$this->run_retest();
+
+		$this->assertContains( 'missing_brand', ProductFailures::for_product( $product->get_id() ) );
+		$this->assertSame( 1, $this->check_count( 'missing_brand' ) );
+	}
+
+	/**
+	 * @testdox Deleting a term that more products carry than one request tests again stops at the limit; the rest wait for the daily check.
+	 */
+	public function test_mass_term_delete_is_capped(): void {
+		if ( ! taxonomy_exists( 'product_brand' ) ) {
+			register_taxonomy( 'product_brand', 'product' );
+		}
+		$ids = self::factory()->post->create_many( 101, array( 'post_type' => 'product' ) );
+		foreach ( $ids as $id ) {
+			wp_set_object_terms( (int) $id, 'Acme', 'product_brand' );
+		}
+		$this->readiness->refresh_report();
+		$this->assertSame( 0, $this->check_count( 'missing_brand' ) );
+
+		wp_delete_term( (int) get_term_by( 'name', 'Acme', 'product_brand' )->term_id, 'product_brand' );
+		$this->run_retest();
+
+		$this->assertSame( 100, $this->check_count( 'missing_brand' ), 'RETEST_LIMIT products are current; one waits for the next check' );
 	}
 
 	/**

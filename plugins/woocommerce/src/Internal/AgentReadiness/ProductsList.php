@@ -25,6 +25,12 @@ class ProductsList {
 	 */
 	private const READINESS_META = array( '_wc_gla_brand', '_wc_gla_mpn' );
 
+	/**
+	 * Most products tested again at the end of one request. Deleting a term thousands of
+	 * products carry stays quick; the products past the limit wait for the next daily check,
+	 * as every product did before the term hooks.
+	 */
+	private const RETEST_LIMIT = 100;
 
 	/**
 	 * Readiness service.
@@ -154,12 +160,12 @@ class ProductsList {
 	 * @param \WC_Product $product Product.
 	 */
 	private function retest( \WC_Product $product ): void {
-		if ( ! $this->agent_readiness->has_report() ) {
-			return;
-		}
 		$product_id = $product instanceof \WC_Product_Variation ? $product->get_parent_id() : $product->get_id();
 		// Tested now, so a term change earlier in this save isn't tested again at shutdown.
 		unset( $this->parents_to_retest[ $product_id ] );
+		if ( ! $this->agent_readiness->has_report() ) {
+			return;
+		}
 		$product = $this->reload( $product_id, $product );
 		if ( null === $product ) {
 			ProductFailures::forget( $product_id );
@@ -281,10 +287,18 @@ class ProductsList {
 
 	/**
 	 * Test a product again at the end of the request, once however many changes note it.
+	 * Without a stored report there is nothing to update, so nothing is noted, and past
+	 * RETEST_LIMIT products the rest wait for the next daily check.
 	 *
 	 * @param int $product_id Product id.
 	 */
 	private function retest_at_shutdown( int $product_id ): void {
+		if ( ! $this->agent_readiness->has_report() ) {
+			return;
+		}
+		if ( ! isset( $this->parents_to_retest[ $product_id ] ) && count( $this->parents_to_retest ) >= self::RETEST_LIMIT ) {
+			return;
+		}
 		if ( false === has_action( 'shutdown', array( $this, 'retest_parents' ) ) ) {
 			add_action( 'shutdown', array( $this, 'retest_parents' ) );
 		}
