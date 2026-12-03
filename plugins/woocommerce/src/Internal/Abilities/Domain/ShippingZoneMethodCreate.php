@@ -129,7 +129,7 @@ class ShippingZoneMethodCreate extends ActionableAbility {
 	}
 
 	/**
-	 * Check the settings.
+	 * Check the changes and set them on the new method in memory.
 	 *
 	 * @param \WC_Shipping_Method $subject Method with no instance yet.
 	 * @param array               $input   Ability input.
@@ -146,7 +146,7 @@ class ShippingZoneMethodCreate extends ActionableAbility {
 	}
 
 	/**
-	 * Add the method to the zone and write its settings, then give the object its instance ID, so syncs get it.
+	 * Add the method to the zone and write its settings, then give the object its instance ID, enabled state and order, so syncs get them.
 	 *
 	 * @param \WC_Shipping_Method $subject Method with no instance yet.
 	 * @return null|\WP_Error
@@ -167,7 +167,9 @@ class ShippingZoneMethodCreate extends ActionableAbility {
 			return $error;
 		}
 
-		$subject->instance_id = $instance_id;
+		$subject->instance_id  = $instance_id;
+		$subject->enabled      = $method->enabled;
+		$subject->method_order = $method->method_order;
 		return null;
 	}
 
