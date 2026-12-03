@@ -2748,7 +2748,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		$this->refuse_unstaged_override( 'add_product', 'stage_product_item' );
 
 		if ( $product ) {
-			$order = ArrayUtil::get_value_or_default( $args, 'order' );
+			$order = array_key_exists( 'order', $args ) ? $args['order'] : $this;
 			$total = wc_get_price_excluding_tax(
 				$product,
 				array(
