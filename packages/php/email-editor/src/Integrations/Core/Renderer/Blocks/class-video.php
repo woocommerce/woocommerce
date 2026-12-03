@@ -97,7 +97,8 @@ class Video extends Cover {
 			esc_attr( __( 'Play', 'woocommerce' ) )
 		);
 
-		// Each spacer is 1:8, so two at 12.5 / ratio percent of the box width are as tall as the box should be.
+		// A 1:8 spacer at 12.5 / ratio percent of the box width is as tall as the box should be.
+		// The second one keeps the play icon centered between them.
 		$spacer = sprintf(
 			'<img src="%s" width="%d" height="%d" alt="" style="display:inline-block;width:%s%%;height:auto;border:0;vertical-align:middle;" />',
 			esc_url( $this->get_spacer_url() ),

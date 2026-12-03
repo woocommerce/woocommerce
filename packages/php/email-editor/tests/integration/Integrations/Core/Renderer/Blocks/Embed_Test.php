@@ -464,6 +464,20 @@ class Embed_Test extends \Email_Editor_Integration_Test_Case {
 	}
 
 	/**
+	 * Test that a YouTube Short gets a portrait box, narrowed to the 612px layout width tall,
+	 * so its thumbnail shows the vertical video instead of the bars around it.
+	 */
+	public function test_youtube_short_gets_a_portrait_box(): void {
+		$short                 = $this->parsed_youtube_embed;
+		$short['attrs']['url'] = 'https://www.youtube.com/shorts/dQw4w9WgXcQ';
+		$short['innerHTML']    = '<figure class="wp-block-embed is-type-video is-provider-youtube"><div class="wp-block-embed__wrapper">https://www.youtube.com/shorts/dQw4w9WgXcQ</div></figure>';
+
+		$rendered = $this->embed_renderer->render( $short['innerHTML'], $short, $this->rendering_context );
+
+		$this->assertStringContainsString( 'style="width:344px;height:612px;"', $rendered );
+	}
+
+	/**
 	 * Test that a YouTube embed uses the 1280px maxresdefault.jpg when YouTube has one, and checks for it only once.
 	 */
 	public function test_youtube_embed_uses_maxres_thumbnail_when_available(): void {
