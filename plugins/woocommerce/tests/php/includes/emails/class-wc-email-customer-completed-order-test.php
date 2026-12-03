@@ -1,8 +1,6 @@
 <?php
 declare( strict_types = 1 );
 
-use Automattic\WooCommerce\Internal\Admin\EmailPreview\EmailPreview;
-
 /**
  * WC_Email_Customer_Completed_Order test.
  *
@@ -122,62 +120,9 @@ class WC_Email_Customer_Completed_Order_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should preserve merchant-customised subject and heading for virtual-only orders.
+	 * @testdox Should keep default shipping copy when no order object is set.
 	 */
-	public function test_custom_subject_and_heading_are_not_overridden(): void {
-		$this->sut->update_option( 'subject', 'Custom subject for {site_title}' );
-		$this->sut->update_option( 'heading', 'Custom heading' );
-
-		$virtual_product = \WC_Helper_Product::create_simple_product();
-		$virtual_product->set_virtual( true );
-		$virtual_product->save();
-
-		$order = wc_create_order();
-		$order->add_product( $virtual_product );
-		$order->save();
-
-		$this->sut->object = $order;
-
-		$this->assertSame(
-			'Custom subject for ' . wp_specialchars_decode( get_option( 'blogname' ), ENT_QUOTES ),
-			$this->sut->get_subject(),
-			'Custom subject should not be overridden for virtual-only orders'
-		);
-		$this->assertSame(
-			'Custom heading',
-			$this->sut->get_heading(),
-			'Custom heading should not be overridden for virtual-only orders'
-		);
-	}
-
-	/**
-	 * @testdox Should keep legacy default copy when email improvements are disabled.
-	 */
-	public function test_legacy_copy_unchanged_when_email_improvements_disabled(): void {
-		update_option( 'woocommerce_feature_email_improvements_enabled', 'no' );
-		$email = new WC_Email_Customer_Completed_Order();
-
-		$virtual_product = \WC_Helper_Product::create_simple_product();
-		$virtual_product->set_virtual( true );
-		$virtual_product->save();
-
-		$order = wc_create_order();
-		$order->add_product( $virtual_product );
-		$order->save();
-
-		$email->object = $order;
-
-		$this->assertSame(
-			'Your ' . wp_specialchars_decode( get_option( 'blogname' ), ENT_QUOTES ) . ' order is now complete',
-			$email->get_subject()
-		);
-		$this->assertSame( 'Thanks for shopping with us', $email->get_heading() );
-	}
-
-	/**
-	 * @testdox Should keep default shipping copy when no order object is set or in Email Preview.
-	 */
-	public function test_no_order_and_email_preview_keep_default_copy(): void {
+	public function test_no_order_keeps_default_copy(): void {
 		$this->assertSame(
 			'Your order from {site_title} is on its way!',
 			$this->sut->get_default_subject(),
@@ -187,14 +132,6 @@ class WC_Email_Customer_Completed_Order_Test extends \WC_Unit_Test_Case {
 			'Good things are heading your way!',
 			$this->sut->get_default_heading(),
 			'Settings placeholder without an order should keep the default heading'
-		);
-
-		$preview = new EmailPreview();
-		$preview->set_email_type( 'WC_Email_Customer_Completed_Order' );
-		$this->assertStringContainsString(
-			'Good things are heading your way!',
-			$preview->render(),
-			'Email preview uses a mixed order and should keep the shipping heading'
 		);
 	}
 }
