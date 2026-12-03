@@ -151,7 +151,8 @@ trait ShippingZoneAbilityTrait {
 	}
 
 	/**
-	 * Check the changes of a method and convert its settings to the values its settings form posts.
+	 * Check the changes of a method, convert its settings to the values its settings form posts,
+	 * and set the changes on the method in memory, so validators see them.
 	 *
 	 * @param \WC_Shipping_Method $method Method.
 	 * @param array               $input  Ability input with optional `enabled`, `order` and `settings`.
@@ -167,6 +168,27 @@ trait ShippingZoneAbilityTrait {
 			}
 			// The setting validators unslash, as they expect the slashed form data of the settings screen.
 			$data['settings'] = wp_slash( $settings );
+
+			$method->init_instance_settings();
+			$fields    = $method->get_instance_form_fields();
+			$post_data = array();
+			foreach ( $data['settings'] as $key => $value ) {
+				$post_data[ $method->get_field_key( $key ) ] = $value;
+			}
+			foreach ( array_intersect_key( $data['settings'], $fields ) as $key => $value ) {
+				try {
+					$method->instance_settings[ $key ] = $method->get_field_value( $key, $fields[ $key ], $post_data );
+				} catch ( \Exception $e ) {
+					return new \WP_Error( 'woocommerce_ability_shipping_method_setting_invalid', $e->getMessage(), array( 'status' => 400 ) );
+				}
+			}
+		}
+
+		if ( isset( $data['enabled'] ) ) {
+			$method->enabled = $data['enabled'] ? 'yes' : 'no';
+		}
+		if ( isset( $data['order'] ) ) {
+			$method->method_order = absint( $data['order'] );
 		}
 
 		return $data;

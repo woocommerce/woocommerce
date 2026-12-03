@@ -443,12 +443,14 @@ class ShippingWritesTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should return and write the extension fields of a method.
+	 * @testdox Should return and write the extension fields of a method, and show validators and syncs the changed method.
 	 */
 	public function test_extension_fields_of_a_method(): void {
-		$primed = array();
+		$primed    = array();
+		$validated = array();
+		$synced    = array();
 		$this->enable_extensible_abilities(
-			static function () use ( &$primed ): void {
+			static function () use ( &$primed, &$validated, &$synced ): void {
 				ExtensibleAbilities::register_prime(
 					array(
 						'resource'  => 'shipping_method',
@@ -469,13 +471,25 @@ class ShippingWritesTest extends \WC_Unit_Test_Case {
 						'get_callback'  => static fn( \WC_Shipping_Method $method ) => get_option( 'test_fee_' . $method->get_instance_id(), '1' ),
 					)
 				);
+				ExtensibleAbilities::register_validator(
+					array(
+						'resource'  => 'shipping_method',
+						'namespace' => 'test-ext',
+						'callback'  => static function ( \WC_Shipping_Method $method ) use ( &$validated ): void {
+							$validated[] = array( $method->enabled, (int) $method->method_order, $method->instance_settings['cost'] ?? null );
+						},
+					)
+				);
 				ExtensibleAbilities::register_sync(
 					array(
 						'resource'  => 'shipping_method',
 						'namespace' => 'test-ext',
-						'callback'  => static function ( array $saved, array $context ): void {
+						'callback'  => static function ( array $saved, array $context ) use ( &$synced ): void {
 							foreach ( $saved as $method ) {
-								update_option( 'test_fee_' . $method->get_instance_id(), $context['fields'][ $method ]['fee'] );
+								$synced[] = array( $method->get_instance_id(), $method->enabled, (int) $method->method_order );
+								if ( isset( $context['fields'][ $method ]['fee'] ) ) {
+									update_option( 'test_fee_' . $method->get_instance_id(), $context['fields'][ $method ]['fee'] );
+								}
 							}
 						},
 					)
@@ -507,14 +521,29 @@ class ShippingWritesTest extends \WC_Unit_Test_Case {
 			'woocommerce/shipping-zone-method-update',
 			array(
 				'instance_id' => $instance_id,
+				'enabled'     => false,
+				'order'       => 5,
 				'extensions'  => array( 'test-ext' => array( 'fee' => '7' ) ),
+			)
+		);
+		$create = $this->run_ability(
+			'woocommerce/shipping-zone-method-create',
+			array(
+				'zone_id'   => 0,
+				'method_id' => 'flat_rate',
+				'enabled'   => false,
+				'settings'  => array( 'cost' => '3' ),
 			)
 		);
 		$query  = $this->run_ability( 'woocommerce/shipping-zones-query', array( 'include' => array( 0 ) ) );
 
 		$this->assertNotWPError( $update );
+		$this->assertNotWPError( $create );
+		$this->assertSame( array( 'no', 5 ), array_slice( $validated[0], 0, 2 ), 'The validator should see the new enabled state and order.' );
+		$this->assertSame( array( 'no', '3' ), array( $validated[1][0], $validated[1][2] ), 'The validator should see the new enabled state and settings of a new method.' );
+		$this->assertSame( array( $create['method']['instance_id'], 'no', $create['method']['order'] ), $synced[1], 'The sync should see the saved new method.' );
 		$this->assertSame( '7', $update['method']['extensions']['test-ext']['fee'] );
-		$this->assertEqualsCanonicalizing( array( $instance_id, $flat_rate ), $primed );
+		$this->assertEqualsCanonicalizing( array( $instance_id, $flat_rate, $create['method']['instance_id'] ), $primed );
 		$methods = array_column( $query['zones'][0]['methods'], null, 'instance_id' );
 		$this->assertSame( '7', $methods[ $instance_id ]['extensions']['test-ext']['fee'] );
 		$this->assertArrayNotHasKey( 'extensions', $methods[ $flat_rate ], 'A method of another type gets no field.' );
