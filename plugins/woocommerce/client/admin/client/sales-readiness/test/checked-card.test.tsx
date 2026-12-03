@@ -42,6 +42,31 @@ describe( 'CheckedCard', () => {
 		).toBeNull();
 	} );
 
+	it( 'says how long to wait under the spinner while the first check runs', () => {
+		const note =
+			'Your first check can take a few minutes. You can leave this page, and the results show here when it’s done.';
+		render(
+			<CheckedCard
+				view={ {
+					...firstVisit,
+					run: {
+						...firstVisit.run,
+						pending: true,
+						message: 'Checking your store',
+						note,
+					},
+				} }
+				running={ false }
+				onRun={ jest.fn() }
+				onDownloadError={ jest.fn() }
+			/>
+		);
+		expect( screen.getByRole( 'status' ) ).toHaveTextContent(
+			'Checking your store'
+		);
+		expect( screen.getByText( note ) ).toBeInTheDocument();
+	} );
+
 	it( 'shows a spinner, Checking your store and a turned-off Check again while a check runs', () => {
 		const running = {
 			...firstVisit,

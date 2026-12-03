@@ -55,6 +55,8 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 			grant_super_admin( get_current_user_id() );
 		}
 		delete_option( 'woocommerce_feature_ucp_enabled' );
+		// Reading the view queues the first check on a store never checked; only the tests about that clear this.
+		update_option( ScheduledScan::FIRST_SCAN_OPTION, 'yes', true );
 		$this->sut = wc_get_container()->get( AgenticCommerceSettings::class );
 	}
 
@@ -2249,6 +2251,32 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 		$this->assertStringContainsString( 'tab=action-scheduler', $run['link']['href'] );
 		$this->assertTrue( $run['pending'] );
 		$this->assertTrue( $run['stalled'], 'and the page stops showing a spinner' );
+		as_unschedule_all_actions( ScheduledScan::RUN_NOW_HOOK );
+	}
+
+	/**
+	 * @testdox The first visit to a store never checked starts the check: the page shows it running with a line on how long to wait, and later visits queue nothing more.
+	 */
+	public function test_first_visit_starts_the_first_check(): void {
+		delete_option( AgentReadiness::REPORT_OPTION );
+		delete_option( ScheduledScan::FIRST_SCAN_OPTION );
+		as_unschedule_all_actions( ScheduledScan::RUN_NOW_HOOK );
+
+		$run = $this->view()['run'];
+		$this->assertTrue( $run['pending'], 'The visit queued the first check' );
+		$this->assertSame( 'Checking your store', $run['message'] );
+		$this->assertSame( 'Your first check can take a few minutes. You can leave this page, and the results show here when it’s done.', $run['note'] );
+		$this->assertNotFalse( as_next_scheduled_action( ScheduledScan::RUN_NOW_HOOK, array(), ScheduledScan::GROUP ) );
+
+		as_unschedule_all_actions( ScheduledScan::RUN_NOW_HOOK );
+		$run = $this->view()['run'];
+		$this->assertFalse( $run['pending'], 'A first check that gave up is not queued again on every visit' );
+		$this->assertSame( '', $run['note'] );
+		$this->assertSame( 'Check your store', $run['label'], 'The merchant can still start one' );
+
+		wc_get_container()->get( ScheduledScan::class )->queue();
+		update_option( AgentReadiness::REPORT_OPTION, array( 'store_checks' => array() ), false );
+		$this->assertSame( '', $this->view()['run']['note'], 'A check after the first one has results to show, so no wait line' );
 		as_unschedule_all_actions( ScheduledScan::RUN_NOW_HOOK );
 	}
 

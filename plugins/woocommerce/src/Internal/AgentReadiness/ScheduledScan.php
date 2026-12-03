@@ -54,6 +54,11 @@ class ScheduledScan implements RegisterHooksInterface {
 	public const DAILY_OPTION = 'woocommerce_agent_readiness_daily_scan';
 
 	/**
+	 * Set, autoloaded, once a page visit queued the first scan, so a first scan that gives up without a report isn't queued again on every visit.
+	 */
+	public const FIRST_SCAN_OPTION = 'woocommerce_agent_readiness_first_scan';
+
+	/**
 	 * Hours of the night, on the store's clock, between which the daily scan is scheduled.
 	 */
 	public const NIGHT_FROM = 1;
@@ -124,6 +129,32 @@ class ScheduledScan implements RegisterHooksInterface {
 				self::start_queue_runner();
 			}
 		}
+	}
+
+	/**
+	 * Queue the first scan when a merchant opens AI shopping health or AI tools on a store that was never checked,
+	 * so the page shows the check running instead of asking for a click. Once per store.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @return bool Whether it queued the scan. The caller counts it as pending: the queue runner may finish it
+	 *              before the caller reads, and this request has already cached the report as missing.
+	 */
+	public function queue_first(): bool {
+		if ( false !== get_option( self::FIRST_SCAN_OPTION ) ) {
+			return false;
+		}
+		// A missing Action Scheduler must not take the page down. Not marked as done, so a later visit still queues it.
+		if ( ! ActionSchedulerUtil::is_ready() ) {
+			return false;
+		}
+		$queue = ! $this->is_pending() && null === $this->agent_readiness->get_cached_report();
+		if ( $queue ) {
+			$this->queue();
+		}
+		// Set even when nothing was queued: a scan that gives up isn't retried on every visit. Check your store still queues one.
+		update_option( self::FIRST_SCAN_OPTION, 'yes', true );
+		return $queue;
 	}
 
 	/**

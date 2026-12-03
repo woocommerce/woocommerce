@@ -33,6 +33,48 @@ class ScheduledScanTest extends ScheduledScanTestCase {
 	}
 
 	/**
+	 * Waiting first-scan actions.
+	 *
+	 * @return array<int, int>
+	 */
+	private function waiting_scans(): array {
+		return as_get_scheduled_actions(
+			array(
+				'hook'   => ScheduledScan::RUN_NOW_HOOK,
+				'status' => \ActionScheduler_Store::STATUS_PENDING,
+			),
+			'ids'
+		);
+	}
+
+	/**
+	 * @testdox The first scan is queued once on a store never checked, not again after one gave up, and not on a store already checked or with a scan waiting.
+	 */
+	public function test_queue_first_only_before_the_first_report(): void {
+		delete_option( AgentReadiness::REPORT_OPTION );
+
+		$this->assertTrue( $this->sut->queue_first() );
+		$this->assertFalse( $this->sut->queue_first() );
+		$this->assertCount( 1, $this->waiting_scans(), 'One first scan, however often the page is opened' );
+		$this->assertSame( 'yes', get_option( ScheduledScan::FIRST_SCAN_OPTION ) );
+
+		as_unschedule_all_actions( ScheduledScan::RUN_NOW_HOOK );
+		$this->assertFalse( $this->sut->queue_first() );
+		$this->assertSame( array(), $this->waiting_scans(), 'A first scan that gave up without a report is not queued again on every visit' );
+
+		delete_option( ScheduledScan::FIRST_SCAN_OPTION );
+		$this->sut->queue();
+		$this->assertFalse( $this->sut->queue_first(), 'A scan already waiting is not queued twice' );
+		$this->assertCount( 1, $this->waiting_scans() );
+
+		as_unschedule_all_actions( ScheduledScan::RUN_NOW_HOOK );
+		delete_option( ScheduledScan::FIRST_SCAN_OPTION );
+		update_option( AgentReadiness::REPORT_OPTION, array( 'store_checks' => array() ), false );
+		$this->assertFalse( $this->sut->queue_first(), 'A checked store waits for the daily run or a manual check' );
+		$this->assertSame( array(), $this->waiting_scans() );
+	}
+
+	/**
 	 * @testdox Queueing twice before the scan runs leaves one pending scan.
 	 */
 	public function test_queue_once(): void {
