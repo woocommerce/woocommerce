@@ -440,12 +440,13 @@ class ProductReviewUpdateTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should write a sent extension field in a sync, and roll back the status and the cache when a validator or a sync refuses.
+	 * @testdox Should write a sent extension field in a sync, roll back the status and the cache when a validator or a sync refuses, and report a trash move like a delete.
 	 */
 	public function test_writes_extension_fields(): void {
-		$id = $this->review( 'approved' );
+		$id  = $this->review( 'approved' );
+		$log = array();
 		$this->enable_extensible_abilities(
-			static function () {
+			static function () use ( &$log ) {
 				ExtensibleAbilities::register_field(
 					array(
 						'resource'      => 'product_review',
@@ -463,14 +464,22 @@ class ProductReviewUpdateTest extends \WC_Unit_Test_Case {
 					array(
 						'resource'  => 'product_review',
 						'namespace' => 'test-ext',
-						'callback'  => static fn( \WP_Comment $review, array $context ) => 'refused' === ( $context['fields'][ $review ]['label'] ?? null ) ? new \WP_Error( 'refused', 'Refused.' ) : null,
+						'callback'  => static function ( \WP_Comment $review, array $context ) use ( &$log ) {
+							if ( $context['deleting'] ) {
+								$log[] = 'deleting';
+							}
+							return 'refused' === ( $context['fields'][ $review ]['label'] ?? null ) ? new \WP_Error( 'refused', 'Refused.' ) : null;
+						},
 					)
 				);
 				ExtensibleAbilities::register_sync(
 					array(
 						'resource'  => 'product_review',
 						'namespace' => 'test-ext',
-						'callback'  => static function ( array $saved, array $context ) {
+						'callback'  => static function ( array $saved, array $context ) use ( &$log ) {
+							foreach ( $context['trashed'] as $review ) {
+								$log[] = 'trashed ' . $review->comment_ID;
+							}
 							foreach ( $saved as $review ) {
 								$label = $context['fields'][ $review ]['label'] ?? null;
 								update_comment_meta( $review->comment_ID, '_test_label', $label );
@@ -503,5 +512,16 @@ class ProductReviewUpdateTest extends \WC_Unit_Test_Case {
 		$this->assertSame( 'sync_failed', $failed->get_error_code() );
 		$this->assertSame( '0', get_comment( $id )->comment_approved, 'The refused calls changed no status, also in the cache.' );
 		$this->assertSame( 'kept', get_comment_meta( $id, '_test_label', true ) );
+
+		$mixed   = $call( 'trash', 'kept' );
+		$trashed = $ability->execute(
+			array(
+				'id'     => $id,
+				'status' => 'trash',
+			)
+		);
+		$this->assertSame( 'woocommerce_ability_product_review_trash_with_extensions', $mixed->get_error_code() );
+		$this->assertTrue( $trashed['changed'] );
+		$this->assertSame( array( 'deleting', 'trashed ' . $id ), $log, 'The validator sees the trash move as a delete, and the sync gets the review as trashed, not saved.' );
 	}
 }

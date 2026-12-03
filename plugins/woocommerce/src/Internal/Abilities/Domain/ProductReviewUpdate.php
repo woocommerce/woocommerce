@@ -47,6 +47,20 @@ class ProductReviewUpdate extends ActionableAbility {
 	private bool $is_reply = false;
 
 	/**
+	 * The review when the call moves it to the trash, for the validators.
+	 *
+	 * @var \WP_Comment[]
+	 */
+	private array $trashing = array();
+
+	/**
+	 * The review when the call moved it to the trash, for the syncs.
+	 *
+	 * @var \WP_Comment[]
+	 */
+	private array $trashed = array();
+
+	/**
 	 * Get the ability registration arguments.
 	 *
 	 * @since 11.4.0
@@ -117,6 +131,8 @@ class ProductReviewUpdate extends ActionableAbility {
 		$reply          = self::get_review_reply( $input['id'] );
 		$review         = $reply ?? self::get_review_from_input( $input );
 		$this->is_reply = null !== $reply;
+		$this->trashing = array();
+		$this->trashed  = array();
 		if ( is_wp_error( $review ) ) {
 			return $review;
 		}
@@ -169,6 +185,19 @@ class ProductReviewUpdate extends ActionableAbility {
 					array( 'status' => 501 )
 				);
 			}
+
+			if ( ! empty( array_filter( (array) ( $input['extensions'] ?? array() ) ) ) ) {
+				return new \WP_Error(
+					'woocommerce_ability_product_review_trash_with_extensions',
+					sprintf(
+						/* translators: %s: current review status, such as approved. */
+						__( 'A review cannot get extension fields in the call that moves it to the trash. First call this ability with the extension fields and the status the review has now ("%s"), then call it again with status "trash" and no extensions.', 'woocommerce' ),
+						$previous
+					),
+					array( 'status' => 400 )
+				);
+			}
+			$this->trashing = array( $subject );
 		}
 
 		$subject->comment_approved = self::get_review_statuses()[ $this->new_status ];
@@ -209,6 +238,9 @@ class ProductReviewUpdate extends ActionableAbility {
 					break;
 				case 'trash':
 					$ok = wp_trash_comment( $review_id );
+					if ( true === $ok ) {
+						$this->trashed = array( $subject );
+					}
 					break;
 				default:
 					$ok = wp_set_comment_status( $review_id, 'approved' === $status ? 'approve' : 'hold', true );
@@ -235,6 +267,24 @@ class ProductReviewUpdate extends ActionableAbility {
 			$subject->$field = $value;
 		}
 		return null;
+	}
+
+	/**
+	 * The review that the call moves to the trash.
+	 *
+	 * @return \WP_Comment[]
+	 */
+	protected function get_objects_to_delete(): array {
+		return $this->trashing;
+	}
+
+	/**
+	 * The review that the call moved to the trash.
+	 *
+	 * @return \WP_Comment[]
+	 */
+	protected function get_trashed_objects(): array {
+		return $this->trashed;
 	}
 
 	/**
