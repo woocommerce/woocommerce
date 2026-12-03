@@ -15,6 +15,7 @@ import {
 	readdirSync,
 	readFileSync,
 	rmSync,
+	statSync,
 	writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -75,20 +76,43 @@ const fail = ( message ) => {
 	process.exit( 1 );
 };
 
-const readSpecList = ( file ) =>
-	readFileSync( path.join( QIT_ENV_PATH, file ), 'utf-8' )
-		.split( '\n' )
-		.filter( Boolean );
-
-const listFiles = ( directory ) =>
-	readdirSync( directory, { recursive: true, withFileTypes: true } )
-		.filter( ( entry ) => entry.isFile() )
-		.map( ( entry ) =>
-			path.relative(
-				directory,
-				path.join( entry.parentPath, entry.name )
-			)
-		);
+// Fails on any entry that would make the package differ from what the list says, before anything is copied.
+const readSpecList = ( file ) => {
+	const content = readFileSync( path.join( QIT_ENV_PATH, file ), 'utf-8' );
+	const specs = content.replace( /\n$/, '' ).split( '\n' );
+	const problems = specs.flatMap( ( spec, index ) => {
+		const where = `${ file }:${ index + 1 }`;
+		if ( spec.trim() !== spec || spec.includes( '\r' ) ) {
+			return [ `${ where } has surrounding whitespace or a CR` ];
+		}
+		if ( spec === '' ) {
+			return [ `${ where } is blank` ];
+		}
+		if (
+			! spec.startsWith( 'tests/' ) ||
+			path.posix.normalize( spec ) !== spec
+		) {
+			return [
+				`${ where } is not a normalized path under tests/: ${ spec }`,
+			];
+		}
+		if ( specs.indexOf( spec ) !== index ) {
+			return [ `${ where } repeats ${ spec }` ];
+		}
+		if (
+			! statSync( path.join( E2E_ROOT_PATH, spec ), {
+				throwIfNoEntry: false,
+			} )?.isFile()
+		) {
+			return [ `${ where } is not a file in this branch: ${ spec }` ];
+		}
+		return [];
+	} );
+	if ( problems.length ) {
+		fail( `\n  ${ problems.join( '\n  ' ) }` );
+	}
+	return specs;
+};
 
 const installedVersion = ( dependency ) =>
 	JSON.parse(
@@ -121,38 +145,8 @@ const packE2EUtils = () => {
 	return path.join( destination, tarballs[ 0 ] );
 };
 
-const verifySpecs = ( packagePath, specs ) => {
-	const expected = new Set( specs );
-	const packaged = new Set(
-		listFiles( path.join( packagePath, 'tests' ) ).map(
-			( file ) => `tests/${ file }`
-		)
-	);
-	const missing = specs.filter( ( spec ) => ! packaged.has( spec ) );
-	const extra = [ ...packaged ].filter( ( spec ) => ! expected.has( spec ) );
-	const changed = specs.filter(
-		( spec ) =>
-			packaged.has( spec ) &&
-			! readFileSync( path.join( packagePath, spec ) ).equals(
-				readFileSync( path.join( E2E_ROOT_PATH, spec ) )
-			)
-	);
-
-	const problems = [
-		...missing.map( ( spec ) => `missing ${ spec }` ),
-		...extra.map( ( spec ) => `not in the list ${ spec }` ),
-		...changed.map( ( spec ) => `differs from the branch ${ spec }` ),
-	];
-	if ( problems.length ) {
-		fail(
-			`${ path.basename( packagePath ) }:\n  ${ problems.join( '\n  ' ) }`
-		);
-	}
-};
-
-const buildPackage = ( outputPath, tarball, { name, specList, manifest } ) => {
+const buildPackage = ( outputPath, tarball, { name, manifest }, specs ) => {
 	const packagePath = path.join( outputPath, name );
-	const specs = readSpecList( specList );
 
 	rmSync( packagePath, { recursive: true, force: true } );
 	mkdirSync( packagePath, { recursive: true } );
@@ -206,7 +200,6 @@ const buildPackage = ( outputPath, tarball, { name, specList, manifest } ) => {
 		) + '\n'
 	);
 
-	verifySpecs( packagePath, specs );
 	console.log( `${ name }: ${ specs.length } specs in ${ packagePath }` );
 };
 
@@ -217,8 +210,9 @@ if ( ! outputArgument ) {
 	);
 }
 const outputPath = path.resolve( outputArgument );
+const specLists = PACKAGES.map( ( { specList } ) => readSpecList( specList ) );
 const tarball = packE2EUtils();
-for ( const qitPackage of PACKAGES ) {
-	buildPackage( outputPath, tarball, qitPackage );
-}
+PACKAGES.forEach( ( qitPackage, index ) =>
+	buildPackage( outputPath, tarball, qitPackage, specLists[ index ] )
+);
 rmSync( path.dirname( tarball ), { recursive: true, force: true } );

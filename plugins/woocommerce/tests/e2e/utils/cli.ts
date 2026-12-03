@@ -90,6 +90,8 @@ const runThroughQitBridge = async (
 			).toString( 'base64' ) }`,
 			cookie: '',
 		},
+	} ).catch( ( error: Error ) => {
+		throw fail( error.message );
 	} );
 
 	try {

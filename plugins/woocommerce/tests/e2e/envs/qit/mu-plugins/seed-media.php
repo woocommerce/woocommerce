@@ -35,6 +35,8 @@ add_action(
 			return;
 		}
 
+		$all_seeded = true;
+
 		foreach ( array( 'image-01', 'image-02', 'image-03' ) as $slug ) {
 			$existing = get_posts(
 				array(
@@ -56,7 +58,10 @@ add_action(
 			if ( ! file_exists( $path ) ) {
 				$image = imagecreatetruecolor( 64, 64 );
 				imagefill( $image, 0, 0, imagecolorallocate( $image, 200, 200, 200 ) );
-				imagepng( $image, $path );
+				if ( ! imagepng( $image, $path ) ) {
+					$all_seeded = false;
+					continue;
+				}
 			}
 
 			$attachment_id = wp_insert_attachment(
@@ -71,6 +76,7 @@ add_action(
 			);
 
 			if ( is_wp_error( $attachment_id ) || 0 === $attachment_id ) {
+				$all_seeded = false;
 				continue;
 			}
 
@@ -80,6 +86,9 @@ add_action(
 			);
 		}
 
-		update_option( 'qit_e2e_seeded_media', 'done' );
+		// Left unmarked after a failure, so the next request retries the missing images.
+		if ( $all_seeded ) {
+			update_option( 'qit_e2e_seeded_media', 'done' );
+		}
 	}
 );

@@ -183,7 +183,7 @@ To build both packages from this branch into a directory, from `plugins/woocomme
 node tests/e2e/envs/qit/build-packages.mjs "$(mktemp -d)"
 ```
 
-The build fails if a package's specs differ from its list or from the branch.
+The build fails before copying anything if a list has a blank, repeated or missing entry, or a path outside `tests/`.
 
 ## Writing e2e tests
 

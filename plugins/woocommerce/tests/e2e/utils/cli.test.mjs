@@ -92,6 +92,23 @@ const QIT_ENV = {
 	ADMIN_PASSWORD: 'not the default',
 };
 
+test( 'IS_QIT set to anything but "true" runs through wp-env', async () => {
+	const recorder = createRecorder();
+	const wpCLI = createWpCLI( {
+		...recorder,
+		env: { ...QIT_ENV, IS_QIT: 'false' },
+	} );
+
+	await wpCLI( 'wp core version' );
+
+	assert.deepEqual( recorder.calls, [
+		[
+			'shell',
+			'pnpm exec wp-env --config .wp-env.e2e.json run cli -- wp core version',
+		],
+	] );
+} );
+
 const jsonResponse = ( status, body ) => ( {
 	ok: () => status >= 200 && status < 300,
 	status: () => status,
@@ -160,6 +177,23 @@ test( 'with IS_QIT, a command goes to the e2e-cli bridge as the admin', async ()
 	assert.equal( bridge.contexts[ 0 ].disposed, true );
 } );
 
+test( 'with IS_QIT, a successful command keeps its stderr', async () => {
+	const bridge = createBridge( () =>
+		jsonResponse( 200, {
+			stdout: "Success: Value passed for custom field 'k' is unchanged.\n",
+			stderr: 'Warning: something to know.\n',
+			exit_code: 0,
+		} )
+	);
+
+	const result = await bridge.wpCLI( 'wp user meta update 1 k v' );
+
+	assert.deepEqual( result, {
+		stdout: "Success: Value passed for custom field 'k' is unchanged.\n",
+		stderr: 'Warning: something to know.\n',
+	} );
+} );
+
 test( 'with IS_QIT, an argument array reaches the bridge unchanged', async () => {
 	const bridge = createBridge( () =>
 		jsonResponse( 200, { stdout: '', stderr: '', exit_code: 0 } )
@@ -173,10 +207,12 @@ test( 'with IS_QIT, an argument array reaches the bridge unchanged', async () =>
 		'--format=json',
 	];
 
+	const sent = [ ...args ];
+
 	await bridge.wpCLI( args );
 
 	assert.deepEqual( bridge.posts, [
-		{ url: './wp-json/e2e-cli/run', data: { args } },
+		{ url: './wp-json/e2e-cli/run', data: { args: sent } },
 	] );
 } );
 
@@ -242,4 +278,33 @@ test( 'with IS_QIT, missing site credentials reject before any request', async (
 
 	await assert.rejects( wpCLI( 'wp core version' ), /ADMIN_USER/ );
 	assert.deepEqual( recorder.calls, [] );
+} );
+
+test( 'with IS_QIT, a 200 response that is not the bridge rejects naming the command', async () => {
+	const bridge = createBridge( () => ( {
+		ok: () => true,
+		status: () => 200,
+		text: async () => '<html>Log In</html>',
+	} ) );
+
+	await assert.rejects(
+		bridge.wpCLI( 'wp core version' ),
+		/wp core version.*unexpected bridge response.*Log In/s
+	);
+	assert.equal( bridge.contexts[ 0 ].disposed, true );
+} );
+
+test( 'with IS_QIT, a request context that cannot be created rejects naming the command', async () => {
+	const wpCLI = createWpCLI( {
+		...createRecorder(),
+		env: QIT_ENV,
+		newRequestContext: async () => {
+			throw new Error( 'Invalid URL' );
+		},
+	} );
+
+	await assert.rejects(
+		wpCLI( 'wp core version' ),
+		/wpCLI failed for "wp core version".*Invalid URL/s
+	);
 } );

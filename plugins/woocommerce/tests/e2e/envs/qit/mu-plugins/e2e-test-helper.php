@@ -10,11 +10,13 @@
  * (`utils/features.ts`, `utils/options.ts`), so those are kept identical;
  * without them those helpers are dead code that 404s on first use.
  *
- * One deliberate change from that plugin: every function is prefixed. It
+ * It is kept in step with that plugin by hand. Every function is prefixed: it
  * declares bare `is_allowed()`, `activate_theme()` and friends, which is safe in
  * a fixed environment but not here — QIT loads an arbitrary third-party
  * extension alongside this, mu-plugins load first, and a name collision would
- * fatal the extension under test and be reported as its fault.
+ * fatal the extension under test and be reported as its fault. It also leaves
+ * out parts of that plugin, such as the Back in Stock mail short-circuit and the
+ * test shipping method; port them when a listed spec needs them.
  *
  * Includes the `e2e-options` routes of `test-helper-apis.php`, which only the
  * API package loads.

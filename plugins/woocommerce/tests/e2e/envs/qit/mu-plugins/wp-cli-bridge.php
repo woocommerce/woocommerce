@@ -1,7 +1,7 @@
 <?php
 /**
  * Plugin Name: WP-CLI Bridge
- * Description: Executes the small set of WP-CLI commands the Woo Core E2E specs issue, over REST, so upstream specs run unmodified.
+ * Description: Executes the small set of WP-CLI commands the Woo Core E2E specs issue, over REST, so the same specs run on QIT and on wp-env.
  *
  * WooCommerce Core's suite reaches WP-CLI through `wp-env run cli`. QIT has no
  * wp-env: WP-CLI is only available in `qit-test.json` `phases.globalSetup`, which
@@ -23,10 +23,12 @@
 declare(strict_types=1);
 
 /**
- * Split a command string into argv, honouring single and double quotes.
+ * Split a command string into argv the way the shell under `wp-env run cli` does: single quotes are literal, and a
+ * backslash escapes the next character outside quotes and `"`, `\\`, `$` or a backtick inside double quotes.
  *
  * @param string $command The command string.
  * @return array<int, string>
+ * @throws InvalidArgumentException When a quote is left open.
  */
 function qit_e2e_cli_tokenize( string $command ): array {
 	$tokens  = array();
@@ -38,13 +40,33 @@ function qit_e2e_cli_tokenize( string $command ): array {
 
 	for ( $i = 0; $i < $length; $i++ ) {
 		$char = $command[ $i ];
+		$next = $i + 1 < $length ? $command[ $i + 1 ] : null;
 
-		if ( null !== $quote ) {
-			if ( $char === $quote ) {
+		if ( "'" === $quote ) {
+			if ( "'" === $char ) {
 				$quote = null;
 			} else {
 				$current .= $char;
 			}
+			continue;
+		}
+
+		if ( '"' === $quote ) {
+			if ( '\\' === $char && null !== $next && false !== strpos( '"\\$`', $next ) ) {
+				$current .= $next;
+				++$i;
+			} elseif ( '"' === $char ) {
+				$quote = null;
+			} else {
+				$current .= $char;
+			}
+			continue;
+		}
+
+		if ( '\\' === $char && null !== $next ) {
+			$current .= $next;
+			$started  = true;
+			++$i;
 			continue;
 		}
 
@@ -66,6 +88,11 @@ function qit_e2e_cli_tokenize( string $command ): array {
 		$current .= $char;
 	}
 
+	if ( null !== $quote ) {
+		// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- The message goes into a JSON REST response, not HTML.
+		throw new InvalidArgumentException( sprintf( 'Unterminated %s quote in WP-CLI command: "%s".', $quote, $command ) );
+	}
+
 	if ( '' !== $current || $started ) {
 		$tokens[] = $current;
 	}
@@ -79,8 +106,7 @@ function qit_e2e_cli_tokenize( string $command ): array {
  * Per-screen preferences like `wp_metaboxhidden_<screen>` are blog-prefixed user
  * meta. WooCommerce Core's specs hardcode the `wp_` prefix because wp-env always
  * uses it; QIT does not provision the environment, so the prefix is not
- * guaranteed. Resolving it here keeps the assumption out of the spec, which stays
- * identical to upstream.
+ * guaranteed. Resolving it here keeps the spec the same for both environments.
  *
  * @param string $key The user meta key.
  * @return string The key with the correct blog prefix.
@@ -98,142 +124,120 @@ function qit_e2e_cli_resolve_blog_prefix( string $key ): string {
 }
 
 /**
- * Run one of the supported WP-CLI commands.
+ * Build a bridge result in the shape `wp-env run cli` returns.
  *
- * @param array<int, string> $argv The command's arguments, e.g. `[ 'wp', 'option', 'delete', 'foo' ]`.
+ * @param string $stdout    Standard output.
+ * @param string $stderr    Standard error.
+ * @param int    $exit_code Exit code; non-zero makes `wpCLI()` throw.
  * @return array{stdout:string,stderr:string,exit_code:int}
- * @throws InvalidArgumentException When the command is not one of the supported ones.
+ */
+function qit_e2e_cli_result( string $stdout, string $stderr = '', int $exit_code = 0 ): array {
+	return array(
+		'stdout'    => $stdout,
+		'stderr'    => $stderr,
+		'exit_code' => $exit_code,
+	);
+}
+
+/**
+ * Find a user the way WP-CLI's user fetcher does: by ID, then login, then email.
+ *
+ * @param string $user The user ID, login or email.
+ * @return WP_User|false
+ */
+function qit_e2e_cli_find_user( string $user ) {
+	if ( ctype_digit( $user ) ) {
+		return get_userdata( (int) $user );
+	}
+
+	$found = get_user_by( 'login', $user );
+
+	return $found ? $found : get_user_by( 'email', $user );
+}
+
+/**
+ * Run one of the supported WP-CLI commands, with WP-CLI's arity, flags, messages and exit codes.
+ *
+ * @param array<int, string> $argv The command's arguments, e.g. `[ 'wp', 'user', 'meta', 'delete', '1', 'foo' ]`.
+ * @return array{stdout:string,stderr:string,exit_code:int}
+ * @throws InvalidArgumentException When the command, its arity or one of its flags is not supported.
  */
 function qit_e2e_cli_execute( array $argv ): array {
-	$command = implode( ' ', $argv );
+	$unsupported = new InvalidArgumentException(
+		sprintf(
+			'Unsupported WP-CLI command: "%s". Add it to envs/qit/mu-plugins/wp-cli-bridge.php if a QIT spec needs it.',
+			implode( ' ', $argv )
+		)
+	);
 
-	// Drop the leading `wp` and any global flags the specs pass through
-	// (`--skip-plugins`, `--skip-themes`, `--user=…`); they only matter to a real
-	// WP-CLI bootstrap, which is not what is running here.
 	if ( isset( $argv[0] ) && 'wp' === $argv[0] ) {
 		array_shift( $argv );
 	}
 
-	$format     = null;
-	$positional = array();
+	$json_format = false;
+	$positional  = array();
 
 	foreach ( $argv as $arg ) {
-		if ( 0 === strpos( $arg, '--format=' ) ) {
-			$format = substr( $arg, strlen( '--format=' ) );
-			continue;
-		}
-
-		if ( 0 === strpos( $arg, '--' ) ) {
-			continue;
-		}
-
-		$positional[] = $arg;
-	}
-
-	$command_name = implode( ' ', array_slice( $positional, 0, 3 ) );
-
-	// Handles `wp core version`.
-	if ( 'core version' === $command_name ) {
-		return array(
-			'stdout'    => get_bloginfo( 'version' ) . "\n",
-			'stderr'    => '',
-			'exit_code' => 0,
-		);
-	}
-	$decode = static function ( $value ) use ( $format ) {
-		return 'json' === $format ? json_decode( (string) $value, true ) : $value;
-	};
-
-	// Handles `wp user meta update <user> <key> <value>`.
-	if ( 0 === strpos( $command_name, 'user meta update' ) ) {
-		list( , , , $user, $key, $value ) = array_pad( $positional, 6, null );
-		$key                              = qit_e2e_cli_resolve_blog_prefix( (string) $key );
-		update_user_meta( (int) $user, $key, $decode( $value ) );
-
-		return array(
-			'stdout'    => sprintf( "Success: Updated custom field '%s'.\n", $key ),
-			'stderr'    => '',
-			'exit_code' => 0,
-		);
-	}
-
-	// Handles `wp user meta delete <user> <key>`.
-	if ( 0 === strpos( $command_name, 'user meta delete' ) ) {
-		list( , , , $user, $key ) = array_pad( $positional, 5, null );
-		$key                      = qit_e2e_cli_resolve_blog_prefix( (string) $key );
-		delete_user_meta( (int) $user, $key );
-
-		return array(
-			'stdout'    => sprintf( "Success: Deleted custom field '%s'.\n", $key ),
-			'stderr'    => '',
-			'exit_code' => 0,
-		);
-	}
-
-	// Handles `wp option set <name> <value>`.
-	if ( 0 === strpos( $command_name, 'option set' ) ) {
-		list( , , $name, $value ) = array_pad( $positional, 4, null );
-		update_option( (string) $name, $decode( $value ) );
-
-		return array(
-			'stdout'    => sprintf( "Success: Updated '%s' option.\n", $name ),
-			'stderr'    => '',
-			'exit_code' => 0,
-		);
-	}
-
-	// Handles `wp option delete <name>`.
-	if ( 0 === strpos( $command_name, 'option delete' ) ) {
-		list( , , $name ) = array_pad( $positional, 3, null );
-		delete_option( (string) $name );
-
-		return array(
-			'stdout'    => sprintf( "Success: Deleted '%s' option.\n", $name ),
-			'stderr'    => '',
-			'exit_code' => 0,
-		);
-	}
-
-	// Handles activating and deactivating a plugin, `wp plugin activate|deactivate <plugin>`.
-	if ( 0 === strpos( $command_name, 'plugin activate' ) || 0 === strpos( $command_name, 'plugin deactivate' ) ) {
-		require_once ABSPATH . 'wp-admin/includes/plugin.php';
-
-		list( , $action, $plugin ) = array_pad( $positional, 3, null );
-
-		if ( 'activate' === $action ) {
-			$result = activate_plugin( (string) $plugin );
-
-			if ( is_wp_error( $result ) ) {
-				return array(
-					'stdout'    => '',
-					'stderr'    => sprintf( "Error: %s\n", $result->get_error_message() ),
-					'exit_code' => 1,
-				);
+		if ( '--format=json' === $arg ) {
+			$json_format = true;
+		} elseif ( 0 === strpos( $arg, '--' ) ) {
+			// `--skip-plugins`, `--skip-themes` and `--user=` only shape a real WP-CLI bootstrap, which is not
+			// what runs here; any other flag would change the command's meaning, so it is refused.
+			if ( ! in_array( $arg, array( '--skip-plugins', '--skip-themes' ), true ) && 0 !== strpos( $arg, '--user=' ) ) {
+				throw $unsupported;
 			}
-
-			return array(
-				'stdout'    => sprintf( "Plugin '%s' activated.\nSuccess: Activated 1 of 1 plugins.\n", $plugin ),
-				'stderr'    => '',
-				'exit_code' => 0,
-			);
+		} else {
+			$positional[] = $arg;
 		}
-
-		deactivate_plugins( array( (string) $plugin ) );
-
-		return array(
-			'stdout'    => sprintf( "Plugin '%s' deactivated.\nSuccess: Deactivated 1 of 1 plugins.\n", $plugin ),
-			'stderr'    => '',
-			'exit_code' => 0,
-		);
 	}
 
-	$message = sprintf(
-		'Unsupported WP-CLI command: "%s". Add it to envs/qit/mu-plugins/wp-cli-bridge.php if a QIT spec needs it.',
-		$command
-	);
+	$subcommand = implode( ' ', array_slice( $positional, 0, 3 ) );
 
-	// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- The message goes into a JSON REST response, not HTML.
-	throw new InvalidArgumentException( $message );
+	if ( array( 'core', 'version' ) === $positional && ! $json_format ) {
+		return qit_e2e_cli_result( get_bloginfo( 'version' ) . "\n" );
+	}
+
+	if ( 'user meta update' === $subcommand && 6 === count( $positional ) ) {
+		list( , , , $user_arg, $key, $value ) = $positional;
+	} elseif ( 'user meta delete' === $subcommand && 5 === count( $positional ) && ! $json_format ) {
+		list( , , , $user_arg, $key ) = $positional;
+	} else {
+		throw $unsupported;
+	}
+
+	$user = qit_e2e_cli_find_user( $user_arg );
+
+	if ( ! $user ) {
+		return qit_e2e_cli_result( '', sprintf( "Error: Invalid user ID, email or login: '%s'\n", $user_arg ), 1 );
+	}
+
+	$key = qit_e2e_cli_resolve_blog_prefix( $key );
+
+	if ( 'user meta delete' === $subcommand ) {
+		if ( ! delete_user_meta( $user->ID, $key ) ) {
+			return qit_e2e_cli_result( '', "Error: Failed to delete custom field.\n", 1 );
+		}
+
+		return qit_e2e_cli_result( sprintf( "Success: Deleted custom field '%s'.\n", $key ) );
+	}
+
+	if ( $json_format ) {
+		$value = json_decode( $value, true );
+
+		if ( JSON_ERROR_NONE !== json_last_error() ) {
+			return qit_e2e_cli_result( '', sprintf( "Error: Invalid JSON: %s\n", json_last_error_msg() ), 1 );
+		}
+	}
+
+	if ( update_user_meta( $user->ID, $key, $value ) ) {
+		return qit_e2e_cli_result( sprintf( "Success: Updated custom field '%s'.\n", $key ) );
+	}
+
+	if ( get_user_meta( $user->ID, $key, true ) === $value ) {
+		return qit_e2e_cli_result( sprintf( "Success: Value passed for custom field '%s' is unchanged.\n", $key ) );
+	}
+
+	return qit_e2e_cli_result( '', sprintf( "Error: Failed to update custom field '%s'.\n", $key ), 1 );
 }
 
 add_action(

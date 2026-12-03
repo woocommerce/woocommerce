@@ -49,6 +49,8 @@ const config = {
 	reporter,
 	// A QIT run has one site per package, and several of the listed specs change site-wide settings.
 	workers: 1,
+	// The base config turns traces off on CI for remote sites; a QIT site is always remote, and its failures need them.
+	use: { ...defaultConfig.use, trace: 'retain-on-failure' },
 	projects: [
 		...coreSetupProjects,
 		{
