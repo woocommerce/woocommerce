@@ -175,11 +175,11 @@ class ProductsQueryTest extends WC_Unit_Test_Case {
 
 		$item = $this->query_single( $product->get_id() );
 
-		$this->assertSame( $featured, $item['image_id'] );
-		$this->assertSame( array( $featured, $gallery ), array_column( $item['images'], 'id' ) );
-		$this->assertSame( 'Featured', $item['images'][0]['name'] );
-		$this->assertSame( 'Front view', $item['images'][0]['alt'] );
-		$this->assertStringEndsWith( 'featured.jpg', $item['images'][0]['src'] );
+		$this->assertSame( $featured, $item['featured_image']['id'] );
+		$this->assertSame( array( $gallery, $featured ), array_column( $item['images'], 'id' ) );
+		$this->assertSame( 'Featured', $item['featured_image']['name'] );
+		$this->assertSame( 'Front view', $item['featured_image']['alt'] );
+		$this->assertStringEndsWith( 'featured.jpg', $item['featured_image']['src'] );
 	}
 
 	/**
@@ -193,7 +193,7 @@ class ProductsQueryTest extends WC_Unit_Test_Case {
 
 		$item = $this->query_single( $product->get_id() );
 
-		$this->assertSame( 'Bob\'s mug -- "x"', $item['images'][0]['name'] );
+		$this->assertSame( 'Bob\'s mug -- "x"', $item['featured_image']['name'] );
 	}
 
 	/**

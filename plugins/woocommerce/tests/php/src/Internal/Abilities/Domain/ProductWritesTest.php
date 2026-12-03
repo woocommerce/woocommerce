@@ -81,7 +81,7 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 		$this->assertSame( array( $category ), array_column( $product['categories'], 'id' ) );
 		$this->assertSame( array( $tag ), array_column( $product['tags'], 'id' ) );
 		$this->assertSame( array( $brand ), array_column( $product['brands'], 'id' ) );
-		$this->assertSame( 0, $product['image_id'] );
+		$this->assertArrayNotHasKey( 'featured_image', $product );
 		$this->assertSame( array( $back_image, $front_image ), array_column( $product['images'], 'id' ) );
 		$this->assertSame( 'search', $product['catalog_visibility'] );
 		$this->assertTrue( $product['featured'] );
@@ -143,13 +143,13 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 			)
 		)['product'];
 
-		$this->assertSame( $main, $updated['image_id'] );
-		$this->assertSame( array( $main ), array_column( $updated['images'], 'id' ) );
+		$this->assertSame( $main, $updated['featured_image']['id'] );
+		$this->assertSame( array(), array_column( $updated['images'], 'id' ) );
 		$this->assertSame( array( (int) get_option( 'default_product_cat' ) ), array_column( $updated['categories'], 'id' ) );
 	}
 
 	/**
-	 * @testdox Should keep a gallery-only product without a main image when its image_id and images are written back as read.
+	 * @testdox Should keep a gallery-only product without a main image when its featured_image_id and images are written back as read.
 	 */
 	public function test_update_round_trips_gallery_without_main_image(): void {
 		$first   = $this->create_image( 'first.jpg' );
@@ -160,25 +160,25 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 
 		$read = $this->execute( 'woocommerce/products-query', array( 'id' => $product->get_id() ) )['products'][0];
 
-		$this->assertSame( 0, $read['image_id'] );
+		$this->assertArrayNotHasKey( 'featured_image', $read );
 
 		$updated = $this->execute(
 			'woocommerce/product-update',
 			array(
-				'id'       => $product->get_id(),
-				'image_id' => $read['image_id'],
-				'images'   => array_column( $read['images'], 'id' ),
+				'id'                => $product->get_id(),
+				'featured_image_id' => $read['featured_image']['id'] ?? 0,
+				'images'            => array_column( $read['images'], 'id' ),
 			)
 		)['product'];
 
 		$stored = wc_get_product( $product->get_id() );
-		$this->assertSame( 0, $updated['image_id'] );
+		$this->assertArrayNotHasKey( 'featured_image', $updated );
 		$this->assertSame( 0, (int) $stored->get_image_id() );
 		$this->assertSame( array( $second, $first ), array_map( 'intval', $stored->get_gallery_image_ids() ) );
 	}
 
 	/**
-	 * @testdox Should change only the main image when sent image_id without images, and remove it when sent 0.
+	 * @testdox Should change only the main image when sent featured_image_id without images, and remove it when sent 0.
 	 */
 	public function test_update_sets_main_image_without_touching_gallery(): void {
 		$main    = $this->create_image( 'main.jpg' );
@@ -190,23 +190,23 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 		$updated = $this->execute(
 			'woocommerce/product-update',
 			array(
-				'id'       => $product->get_id(),
-				'image_id' => $main,
+				'id'                => $product->get_id(),
+				'featured_image_id' => $main,
 			)
 		)['product'];
 
-		$this->assertSame( $main, $updated['image_id'] );
-		$this->assertSame( array( $main, $gallery ), array_column( $updated['images'], 'id' ) );
+		$this->assertSame( $main, $updated['featured_image']['id'] );
+		$this->assertSame( array( $gallery ), array_column( $updated['images'], 'id' ) );
 
 		$removed = $this->execute(
 			'woocommerce/product-update',
 			array(
-				'id'       => $product->get_id(),
-				'image_id' => 0,
+				'id'                => $product->get_id(),
+				'featured_image_id' => 0,
 			)
 		)['product'];
 
-		$this->assertSame( 0, $removed['image_id'] );
+		$this->assertArrayNotHasKey( 'featured_image', $removed );
 		$this->assertSame( array( $gallery ), array_column( $removed['images'], 'id' ) );
 
 		$document = self::factory()->attachment->create_object(
@@ -217,8 +217,8 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 		);
 		$refused  = wp_get_ability( 'woocommerce/product-update' )->execute(
 			array(
-				'id'       => $product->get_id(),
-				'image_id' => $document,
+				'id'                => $product->get_id(),
+				'featured_image_id' => $document,
 			)
 		);
 		$this->assertWPError( $refused );
@@ -246,8 +246,8 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 		);
 
 		$read = $this->query_product( $product->get_id() );
-		$this->assertSame( $main, $read['image_id'] );
-		$this->assertSame( array( $main, $second, $first ), array_column( $read['images'], 'id' ) );
+		$this->assertSame( $main, $read['featured_image']['id'] );
+		$this->assertSame( array( $second, $first ), array_column( $read['images'], 'id' ) );
 		$this->assertSame( array( $second, $first ), array_map( 'intval', wc_get_product( $product->get_id() )->get_gallery_image_ids() ) );
 	}
 
@@ -266,15 +266,15 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 		$updated = $this->execute(
 			'woocommerce/product-update',
 			array(
-				'id'       => $product->get_id(),
-				'images'   => array( $gallery, $old_main, $new_main ),
-				'image_id' => $new_main,
+				'id'                => $product->get_id(),
+				'images'            => array( $gallery, $old_main, $new_main ),
+				'featured_image_id' => $new_main,
 			)
 		)['product'];
 
-		$this->assertSame( $new_main, $updated['image_id'] );
-		$this->assertSame( array( $new_main, $gallery, $old_main ), array_column( $updated['images'], 'id' ) );
-		$this->assertSame( array( $gallery, $old_main ), array_map( 'intval', wc_get_product( $product->get_id() )->get_gallery_image_ids() ) );
+		$this->assertSame( $new_main, $updated['featured_image']['id'] );
+		$this->assertSame( array( $gallery, $old_main, $new_main ), array_column( $updated['images'], 'id' ) );
+		$this->assertSame( array( $gallery, $old_main, $new_main ), array_map( 'intval', wc_get_product( $product->get_id() )->get_gallery_image_ids() ) );
 	}
 
 	/**
@@ -290,17 +290,17 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 		$this->execute(
 			'woocommerce/product-update',
 			array(
-				'id'       => $product->get_id(),
-				'image_id' => $first,
+				'id'                => $product->get_id(),
+				'featured_image_id' => $first,
 			)
 		);
 		$read = $this->execute( 'woocommerce/products-query', array( 'id' => $product->get_id() ) )['products'][0];
 		$this->execute(
 			'woocommerce/product-update',
 			array(
-				'id'       => $product->get_id(),
-				'image_id' => $read['image_id'],
-				'images'   => array_column( $read['images'], 'id' ),
+				'id'                => $product->get_id(),
+				'featured_image_id' => $read['featured_image']['id'] ?? 0,
+				'images'            => array_column( $read['images'], 'id' ),
 			)
 		);
 
@@ -311,8 +311,8 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 		$cleared = $this->execute(
 			'woocommerce/product-update',
 			array(
-				'id'       => $product->get_id(),
-				'image_id' => 0,
+				'id'                => $product->get_id(),
+				'featured_image_id' => 0,
 			)
 		)['product'];
 
@@ -335,14 +335,15 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 		$read             = $this->execute( 'woocommerce/products-query', array( 'id' => $product->get_id() ) )['products'][0];
 		remove_filter( 'wp_get_attachment_image_src', $hide_main_source, 10 );
 
-		$this->assertSame( $main, $read['image_id'] );
+		$this->assertSame( $main, $read['featured_image']['id'] );
+		$this->assertArrayNotHasKey( 'src', $read['featured_image'] );
 
 		$this->execute(
 			'woocommerce/product-update',
 			array(
-				'id'       => $product->get_id(),
-				'image_id' => $read['image_id'],
-				'images'   => array_column( $read['images'], 'id' ),
+				'id'                => $product->get_id(),
+				'featured_image_id' => $read['featured_image']['id'] ?? 0,
+				'images'            => array_column( $read['images'], 'id' ),
 			)
 		);
 
@@ -368,15 +369,15 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 		$this->execute(
 			'woocommerce/product-update',
 			array(
-				'id'       => $product->get_id(),
-				'image_id' => $read['image_id'],
-				'images'   => array_column( $read['images'], 'id' ),
+				'id'                => $product->get_id(),
+				'featured_image_id' => $read['featured_image']['id'] ?? 0,
+				'images'            => array_column( $read['images'], 'id' ),
 			)
 		);
 		remove_filter( 'wp_get_attachment_image_src', $hide_first_source, 10 );
 
-		$this->assertSame( $first, $read['image_id'] );
-		$this->assertSame( array( $second ), array_column( $read['images'], 'id' ) );
+		$this->assertSame( $first, $read['featured_image']['id'] );
+		$this->assertSame( array( $first, $second ), array_column( $read['images'], 'id' ) );
 
 		$stored = wc_get_product( $product->get_id() );
 		$this->assertSame( $first, (int) $stored->get_image_id() );
@@ -399,16 +400,16 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 		$this->execute(
 			'woocommerce/product-update',
 			array(
-				'id'       => $product->get_id(),
-				'image_id' => $read['image_id'],
-				'images'   => array_merge( array_column( $read['images'], 'id' ), array( $added ) ),
+				'id'                => $product->get_id(),
+				'featured_image_id' => $read['featured_image']['id'] ?? 0,
+				'images'            => array_merge( array_column( $read['images'], 'id' ), array( $added ) ),
 			)
 		);
 		$cleared = $this->execute(
 			'woocommerce/product-update',
 			array(
-				'id'       => $product->get_id(),
-				'image_id' => 0,
+				'id'                => $product->get_id(),
+				'featured_image_id' => 0,
 			)
 		)['product'];
 
@@ -434,14 +435,14 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 		$this->execute(
 			'woocommerce/product-update',
 			array(
-				'id'       => $product->get_id(),
-				'image_id' => $read['image_id'],
-				'images'   => array_merge( array_column( $read['images'], 'id' ), array( $added ) ),
+				'id'                => $product->get_id(),
+				'featured_image_id' => $read['featured_image']['id'] ?? 0,
+				'images'            => array_merge( array_column( $read['images'], 'id' ), array( $added ) ),
 			)
 		);
 		remove_filter( 'wp_get_attachment_image_src', $hide_source, 10 );
 
-		$this->assertSame( array( $main, $shown ), array_column( $read['images'], 'id' ) );
+		$this->assertSame( array( $hidden, $shown ), array_column( $read['images'], 'id' ) );
 
 		$stored = wc_get_product( $product->get_id() );
 		$this->assertSame( $main, (int) $stored->get_image_id() );
@@ -449,14 +450,14 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should accept image_id for a product type exactly when its filtered field list takes images.
+	 * @testdox Should accept featured_image_id for a product type exactly when its filtered field list takes images.
 	 */
-	public function test_image_id_follows_images_in_the_product_type_fields_filter(): void {
+	public function test_featured_image_id_follows_images_in_the_product_type_fields_filter(): void {
 		$image   = $this->create_image( 'main.jpg' );
 		$product = WC_Helper_Product::create_simple_product();
 		$input   = array(
-			'id'       => $product->get_id(),
-			'image_id' => $image,
+			'id'                => $product->get_id(),
+			'featured_image_id' => $image,
 		);
 
 		$own_list = static fn( $fields, $type ) => ProductType::SIMPLE === $type ? array( 'name', 'images' ) : $fields;
@@ -470,13 +471,13 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 		$no_images = static fn( $fields, $type ) => ProductType::SIMPLE === $type ? array_values( array_diff( $fields, array( 'images' ) ) ) : $fields;
 		add_filter( 'woocommerce_ability_product_type_fields', $no_images, 10, 2 );
 		try {
-			$refused = wp_get_ability( 'woocommerce/product-update' )->execute( array_merge( $input, array( 'image_id' => 0 ) ) );
+			$refused = wp_get_ability( 'woocommerce/product-update' )->execute( array_merge( $input, array( 'featured_image_id' => 0 ) ) );
 		} finally {
 			remove_filter( 'woocommerce_ability_product_type_fields', $no_images, 10 );
 		}
 
 		$this->assertNotWPError( $accepted );
-		$this->assertSame( $image, $accepted['product']['image_id'] );
+		$this->assertSame( $image, $accepted['product']['featured_image']['id'] );
 		$this->assertWPError( $refused );
 		$this->assertSame( 'woocommerce_product_field_unsupported', $refused->get_error_code() );
 		$this->assertSame( $image, (int) wc_get_product( $product->get_id() )->get_image_id() );
