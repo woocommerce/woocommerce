@@ -1,4 +1,4 @@
 Significance: patch
 Type: fix
 
-Keep uppercase words such as "CEP" or "ZIP" as displayed in Checkout block validation errors.
+Show Checkout block field labels as displayed, such as "CEP" or "ZIP Code", in validation errors and select placeholders instead of lowercasing them.
