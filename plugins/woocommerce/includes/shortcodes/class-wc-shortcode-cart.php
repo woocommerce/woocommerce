@@ -37,11 +37,29 @@ class WC_Shortcode_Cart {
 				$address['country'] = $shipping_country ? $shipping_country : WC()->countries->get_base_country();
 			}
 
+			$raw_postcode          = $address['postcode'];
+			$country_before_filter = $address['country'];
+
 			if ( $address['postcode'] ) {
 				$address['postcode'] = wc_format_postcode( $address['postcode'], $address['country'] );
 			}
 
 			$address = apply_filters( 'woocommerce_cart_calculate_shipping_address', $address );
+
+			if ( $address['country'] !== $country_before_filter && $address['postcode'] ) {
+				$postcode_to_format  = ( $raw_postcode && wc_format_postcode( $raw_postcode, $country_before_filter ) === $address['postcode'] ) ? $raw_postcode : $address['postcode'];
+				$address['postcode'] = wc_format_postcode( $postcode_to_format, $address['country'] );
+			}
+
+			if ( $address['country'] && $address['state'] ) {
+				$states = WC()->countries->get_states( $address['country'] );
+				if ( is_array( $states ) && ! isset( $states[ $address['state'] ] ) ) {
+					$state_key = array_search( wc_strtolower( $address['state'] ), array_map( 'wc_strtolower', $states ), true );
+					if ( false !== $state_key ) {
+						$address['state'] = $state_key;
+					}
+				}
+			}
 
 			if ( $address['postcode'] && ! WC_Validation::is_postcode( $address['postcode'], $address['country'] ) ) {
 				throw new Exception( __( 'Please enter a valid postcode / ZIP.', 'woocommerce' ) );
