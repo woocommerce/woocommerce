@@ -460,7 +460,7 @@ class Embed_Test extends \Email_Editor_Integration_Test_Case {
 		$this->assertStringContainsString( 'background-image:url(&quot;https://img.youtube.com/vi/dQw4w9WgXcQ/hqdefault.jpg&quot;)', $rendered );
 		$this->assertStringContainsString( 'background-size:cover', $rendered );
 		// A 16:9 box at the 612px layout width.
-		$this->assertStringContainsString( 'min-height:344px', $rendered );
+		$this->assertStringContainsString( 'style="width:612px;height:344px;"', $rendered );
 	}
 
 	/**
@@ -537,8 +537,8 @@ class Embed_Test extends \Email_Editor_Integration_Test_Case {
 
 		$this->assertStringContainsString( 'maxwidth=1224', $requested_url );
 		$this->assertStringContainsString( '987654321-d_1280x720.jpg', $rendered );
-		// The 4:3 player at the 612px layout width, not the 16:9 thumbnail (344px) or the 390px default.
-		$this->assertStringContainsString( 'min-height:459px', $rendered );
+		// The 4:3 player at the 612px layout width, not the 16:9 thumbnail (344px tall).
+		$this->assertStringContainsString( 'style="width:612px;height:459px;"', $rendered );
 	}
 
 	/**
