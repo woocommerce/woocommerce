@@ -1065,6 +1065,20 @@ class WC_Tax_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox resolve_tax_class() takes a percent-encoded slug whose escapes are in upper case.
+	 *
+	 * rawurlencode() and encodeURIComponent() both emit upper-case escapes, so a client that
+	 * encodes the non-Latin form sends the same octets written differently.
+	 */
+	public function test_resolve_tax_class_takes_upper_case_percent_escapes(): void {
+		$slug = WC_Tax::create_tax_class( 'Εσόδων' )['slug'];
+
+		$this->assertSame( '%ce%b5%cf%83%cf%8c%ce%b4%cf%89%ce%bd', $slug, 'The stored slug uses lower-case escapes.' );
+		$this->assertSame( $slug, WC_Tax::resolve_tax_class( strtoupper( $slug ) ), 'Upper-case escapes name the same class.' );
+		$this->assertSame( $slug, WC_Tax::resolve_tax_class( rawurlencode( 'εσόδων' ) ), 'An encoded lower-case name resolves too.' );
+	}
+
+	/**
 	 * @testdox resolve_tax_class() refuses a malformed identifier that merely sanitizes to a slug.
 	 *
 	 * The widened route reaches the handler for these, so accepting them would let a mistyped or

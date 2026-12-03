@@ -100,7 +100,7 @@ class WC_REST_Tax_Classes_V2_Controller extends WC_REST_Tax_Classes_V1_Controlle
 				'name' => __( 'Standard rate', 'woocommerce' ),
 			);
 		} else {
-			// Already resolved to a stored slug by the argument's sanitize callback.
+			// The argument's sanitize callback resolved this; sanitizing again would rewrite it.
 			$tax_class = WC_Tax::get_tax_class_by( 'slug', $slug );
 		}
 

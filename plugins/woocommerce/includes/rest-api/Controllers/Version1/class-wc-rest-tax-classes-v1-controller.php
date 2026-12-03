@@ -220,8 +220,8 @@ class WC_REST_Tax_Classes_V1_Controller extends WC_REST_Controller {
 			return new WP_Error( 'woocommerce_rest_trash_not_supported', __( 'Taxes do not support trashing.', 'woocommerce' ), array( 'status' => 501 ) );
 		}
 
-		// Already resolved to a stored slug by the argument's sanitize callback. Sanitizing again
-		// would turn a stored slug such as 'a+b' into another class's slug.
+		// The argument's sanitize callback resolved this; sanitizing again would turn a stored slug
+		// such as 'a+b' into another class's slug.
 		$slug      = (string) $request['slug'];
 		$tax_class = WC_Tax::get_tax_class_by( 'slug', $slug );
 		if ( ! $tax_class ) {

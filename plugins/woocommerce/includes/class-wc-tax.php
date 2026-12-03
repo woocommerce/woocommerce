@@ -891,8 +891,9 @@ class WC_Tax {
 			// was looked up.
 			$by_name     = self::get_tax_class_by( 'name', $candidate );
 			$owner       = is_array( $by_name ) && $candidate === $by_name['name'] ? $by_name['slug'] : null;
-			$slug        = sanitize_title( $candidate );
-			$slug_shaped = 1 === preg_match( '/^\w[\w\s\-]*$/', $candidate );
+			$slug         = sanitize_title( $candidate );
+			$slug_shaped  = 1 === preg_match( '/^\w[\w\s\-]*$/', $candidate );
+			$case_variant = strtolower( $candidate ) === $slug;
 
 			// A value that names a class may only answer for that class, so a name whose sanitized
 			// form belongs to a different class resolves to nothing rather than to that one.
@@ -904,9 +905,11 @@ class WC_Tax {
 				continue;
 			}
 
-			// The route pattern this replaced matched these, so a case or space variant of a stored
-			// slug keeps resolving, while punctuation, markup and encoded characters do not.
-			if ( $slug_shaped && isset( $slugs[ $slug ] ) ) {
+			// A case or space variant of a stored slug keeps resolving, because the route pattern
+			// this replaced matched those. The case arm also covers a percent-encoded slug whose
+			// escapes a client wrote in upper case, as rawurlencode() does. Punctuation and markup
+			// do not resolve.
+			if ( ( $slug_shaped || $case_variant ) && isset( $slugs[ $slug ] ) ) {
 				return $slug;
 			}
 		}
