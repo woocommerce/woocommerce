@@ -268,9 +268,9 @@ class WC_Analytics_Tracking {
 			// Ingestion drops an event without a session id. Set after the event-props filter, so a
 			// callback's own valid id wins and the Tracks pixel stays as it was.
 			if ( self::needs_fallback_session_id( $properties, $is_client_supplied ) ) {
-				$properties['session_id'] = self::get_fallback_session_id( self::get_visitor_id() );
+				$properties['session_id'] = self::get_server_session_id();
 			}
-			if ( self::needs_session_cookie( $properties, $is_client_supplied ) ) {
+			if ( self::needs_session_cookie( $is_client_supplied ) ) {
 				self::write_session_cookie( $properties['session_id'] );
 			}
 			$ch_result = self::record_ch_event( $properties );
@@ -659,8 +659,34 @@ class WC_Analytics_Tracking {
 	 * @return string A UUID v5-shaped id.
 	 */
 	private static function get_fallback_session_id( $visitor_id, $now = null ) {
-		$hash = sha1( 'woocommerce-analytics-session:' . $visitor_id . ':' . gmdate( 'Y-m-d', $now ?? time() ) );
+		return self::format_uuid_v5( sha1( 'woocommerce-analytics-session:' . $visitor_id . ':' . gmdate( 'Y-m-d', $now ?? time() ) ) );
+	}
 
+	/**
+	 * Session id for a server-side event that lacks one. A new id for each visit when it can go into
+	 * the session cookie: the daily fallback would merge a visitor's separate visits that day.
+	 *
+	 * @return string A UUID v5-shaped id, which tells server-started sessions apart from the client's v4.
+	 */
+	private static function get_server_session_id() {
+		if ( null !== self::$written_session_id ) {
+			return self::$written_session_id;
+		}
+
+		if ( self::can_write_session_cookie() ) {
+			return self::format_uuid_v5( sha1( 'woocommerce-analytics-session:' . self::get_visitor_id() . ':' . wp_generate_uuid4() ) );
+		}
+
+		return self::get_fallback_session_id( self::get_visitor_id() );
+	}
+
+	/**
+	 * Format a SHA-1 hex digest as a UUID v5.
+	 *
+	 * @param string $hash 40-character hex digest.
+	 * @return string
+	 */
+	private static function format_uuid_v5( $hash ) {
 		return sprintf(
 			'%s-%s-5%s-%s-%s',
 			substr( $hash, 0, 8 ),
@@ -684,18 +710,27 @@ class WC_Analytics_Tracking {
 	}
 
 	/**
-	 * Whether a server-side event's session id should go into the session cookie: the request had no
-	 * valid one, so without it the next page would start another session.
+	 * Whether a server-side event's session id should go into the session cookie, so the next page
+	 * continues that session instead of starting another.
 	 *
-	 * @param array $properties         Event properties, after the fallback.
-	 * @param bool  $is_client_supplied Whether the properties came from an untrusted client.
+	 * @param bool $is_client_supplied Whether the properties came from an untrusted client.
 	 * @return bool
 	 */
-	private static function needs_session_cookie( $properties, $is_client_supplied ) {
-		return ! $is_client_supplied
-			&& null === self::$written_session_id
-			&& Features::is_clickhouse_enabled() // The client tracks sessions only then.
+	private static function needs_session_cookie( $is_client_supplied ) {
+		return ! $is_client_supplied && null === self::$written_session_id && self::can_write_session_cookie();
+	}
+
+	/**
+	 * Whether this request can start the session cookie: it arrived without a valid one, and the
+	 * browser will keep the cookie and the client will read it.
+	 *
+	 * @return bool
+	 */
+	private static function can_write_session_cookie() {
+		return Features::is_clickhouse_enabled() // The client tracks sessions only then.
 			&& ! empty( $_COOKIE['tk_ai'] )
+			&& is_ssl() // The cookie is `secure`, like the client's.
+			&& ! headers_sent()
 			&& ! self::is_uuid( self::get_session_details()['session_id'] ?? null );
 	}
 
@@ -707,10 +742,6 @@ class WC_Analytics_Tracking {
 	 */
 	private static function write_session_cookie( $session_id ) {
 		self::$written_session_id = $session_id;
-
-		if ( headers_sent() ) {
-			return;
-		}
 
 		list( $value, $options ) = self::get_session_cookie( $session_id, time() );
 		setrawcookie( self::SESSION_COOKIE, $value, $options );
