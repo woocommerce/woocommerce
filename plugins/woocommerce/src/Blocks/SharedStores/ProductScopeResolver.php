@@ -62,11 +62,9 @@ final class ProductScopeResolver {
 		$seed       = $state['productScopes'][ $scope_name ]['draftCartItem'] ?? null;
 		$seed       = is_array( $seed ) ? $seed : array();
 
-		// A seed holds a field when its key exists, so a null selection in a seed is an empty selection.
-		$product_id = array_key_exists( 'id', $seed )
-			? $seed['id']
-			: ( $context['productId'] ?? $state['template']['productId'] ?? null );
+		$product_id = $seed['id'] ?? $context['productId'] ?? $state['template']['productId'] ?? null;
 
+		// A seed holds a selection when its key exists: a null one is an empty selection.
 		if ( array_key_exists( 'variation', $seed ) ) {
 			$variation = $seed['variation'];
 		} elseif ( array_key_exists( 'variation', $context ) ) {

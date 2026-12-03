@@ -300,6 +300,24 @@ describe( 'woocommerce store – product scopes', () => {
 			expect( state.productScopes ).toEqual( {} );
 		} );
 
+		it( 'leaves the product out of the record of a scope that has none yet', () => {
+			state.productScope.draftCartItem.quantity = 2;
+
+			expect( state.productScopes ).toEqual( {
+				_default: { draftCartItem: { quantity: 2 } },
+			} );
+
+			// The scope takes the product of the next page's template.
+			mockServerState = { template: { productId: BEANIE } };
+
+			expect( state.productScope.product ).toBe( beanie );
+			expect( { ...state.productScope.draftCartItem } ).toEqual( {
+				id: BEANIE,
+				variation: null,
+				quantity: 2,
+			} );
+		} );
+
 		it( 'writes the record only when the element has no context', () => {
 			mockServerState = { template: { productId: HOODIE } };
 

@@ -581,6 +581,7 @@ class ProductsStore extends \WC_Unit_Test_Case {
 			array(
 				'productScopes' => array(
 					'seeded' => array( 'draftCartItem' => array( 'id' => $simple->get_id() ) ),
+					'no-id'  => array( 'draftCartItem' => array( 'id' => null ) ),
 					'broken' => 'not a record',
 				),
 			)
@@ -595,14 +596,16 @@ class ProductsStore extends \WC_Unit_Test_Case {
 			// A selection that leaves attributes of every "huge" variation unselected matches none.
 			. '<p data-wp-context=\'{ "productId": ' . $variable->get_id() . ', "variation": [ { "attribute": "size", "value": "huge" } ] }\'>' . $bindings . '</p>'
 			. '<p data-wp-context=\'{ "productId": [ 1 ], "variation": "red", "scopeName": "broken", "cartItemKey": 5 }\'>' . $bindings . '</p>'
+			. '<p data-wp-context=\'{ "productId": ' . $simple->get_id() . ', "scopeName": "no-id" }\'>' . $bindings . '</p>'
 			. '</div>'
 		);
 
-		list( , $seeded_scope, $declared_scope, $malformed_scope ) = explode( '<p ', $html );
+		list( , $seeded_scope, $declared_scope, $malformed_scope, $no_id_scope ) = explode( '<p ', $html );
 
 		$this->assertSame( array( (string) $simple->get_id(), $simple->get_name(), 'seeded' ), $this->get_bound_texts( $seeded_scope ), 'A seed\'s product should win over the declared one.' );
 		$this->assertSame( array( (string) $variable->get_id(), $variable->get_name(), '_default' ), $this->get_bound_texts( $declared_scope ), 'An incomplete selection should resolve to the parent product.' );
 		$this->assertSame( array( '', '', 'broken' ), $this->get_bound_texts( $malformed_scope ), 'Malformed input should resolve to no product.' );
+		$this->assertSame( array( (string) $simple->get_id(), $simple->get_name(), 'no-id' ), $this->get_bound_texts( $no_id_scope ), 'A seed without a product should leave the declared one.' );
 	}
 
 	/**
