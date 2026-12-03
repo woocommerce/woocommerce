@@ -1852,8 +1852,7 @@ class WC_Email extends WC_Settings_API {
 	 * @param mixed  $empty_value Value to use when option is empty.
 	 */
 	protected function get_option_or_transient( string $key, $empty_value = null ) {
-		// Avoid passing $empty_value to get_option(), which writes it back to $this->settings and
-		// caches a dynamic default across subsequent emails sent by the same instance.
+		// Don't pass $empty_value to get_option(), which mutates $this->settings[$key] in memory.
 		$option = $this->get_option( $key );
 		if ( ! is_null( $empty_value ) && '' === $option ) {
 			$option = $empty_value;
