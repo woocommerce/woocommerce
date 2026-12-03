@@ -890,8 +890,8 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	 */
 	public function test_the_resource_names_the_clauses_it_accepts(): void {
 		$register_resources = static function () {
-			ExtensibleAbilities::register_resource( 'ticket' );
-			ExtensibleAbilities::register_resource( 'id_ticket', array( 'query_clauses' => array( 'include_ids', 'exclude_ids' ) ) );
+			ExtensibleAbilities::register_resource( 'ticket', self::get_ticket_resource_args() );
+			ExtensibleAbilities::register_resource( 'id_ticket', array( 'query_clauses' => array( 'include_ids', 'exclude_ids' ) ) + self::get_ticket_resource_args() );
 		};
 		$register           = static function () {
 			foreach ( array( 'ticket', 'id_ticket' ) as $resource ) {
