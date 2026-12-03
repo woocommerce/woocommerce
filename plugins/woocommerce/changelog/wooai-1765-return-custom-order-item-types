@@ -1,0 +1,4 @@
+Significance: minor
+Type: add
+
+The experimental order abilities now return order items of types that extensions add, such as gift cards, in custom_lines.

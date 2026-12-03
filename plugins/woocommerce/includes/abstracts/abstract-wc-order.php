@@ -1322,17 +1322,25 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	}
 
 	/**
-	 * Mappings of order item types to groups.
+	 * The order item types of Core, mapped to their groups. Extensions add types with the woocommerce_order_type_to_group filter.
 	 *
-	 * @var array
+	 * @since 11.5.0
+	 * @var array<string, string>
 	 */
-	protected array $item_types_to_group = array(
+	public const CORE_ITEM_TYPES_TO_GROUP = array(
 		'line_item' => 'line_items',
 		'tax'       => 'tax_lines',
 		'shipping'  => 'shipping_lines',
 		'fee'       => 'fee_lines',
 		'coupon'    => 'coupon_lines',
 	);
+
+	/**
+	 * Mappings of order item types to groups.
+	 *
+	 * @var array
+	 */
+	protected array $item_types_to_group = self::CORE_ITEM_TYPES_TO_GROUP;
 
 	/**
 	 * Return an array of items/products within this order.
