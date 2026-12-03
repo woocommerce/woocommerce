@@ -336,14 +336,14 @@ abstract class ActionableAbility extends Ability {
 				}
 			);
 		} catch ( \Throwable $e ) {
-			$this->forget_rolled_back_objects( $objects, array_merge( $this->get_deleted_objects(), $this->get_trashed_objects() ), array_keys( $stock_changed ) );
+			$this->forget_rolled_back_objects( $objects, array_merge( $this->get_deleted_objects(), $this->get_trashed_objects() ), $stock_changed );
 			throw $e;
 		} finally {
 			remove_action( 'woocommerce_product_before_set_stock', $track_stock );
 			remove_action( 'woocommerce_variation_before_set_stock', $track_stock );
 		}
 		if ( is_wp_error( $saved ) ) {
-			$this->forget_rolled_back_objects( $objects, array_merge( $this->get_deleted_objects(), $this->get_trashed_objects() ), array_keys( $stock_changed ) );
+			$this->forget_rolled_back_objects( $objects, array_merge( $this->get_deleted_objects(), $this->get_trashed_objects() ), $stock_changed );
 			return $saved;
 		}
 
@@ -440,7 +440,7 @@ abstract class ActionableAbility extends Ability {
 	 *
 	 * @param array<int, array{0: object, 1: array, 2: string}> $objects     The primary object and the secondary objects.
 	 * @param object[]                                          $deleted     The objects the call deleted.
-	 * @param int[]                                             $product_ids The products whose stock or stock status the call changed.
+	 * @param array<int, bool>                                  $product_ids Product IDs to clear, with true to also invalidate their product cache group.
 	 */
 	private function forget_rolled_back_objects( array $objects, array $deleted = array(), array $product_ids = array() ): void {
 		$product_cache = wc_get_container()->get( ProductCache::class );
@@ -450,16 +450,10 @@ abstract class ActionableAbility extends Ability {
 				$object->delete_meta_cache();
 			}
 			if ( $id > 0 && $object instanceof \WC_Product ) {
-				clean_post_cache( $id );
-				wp_cache_delete( 'lookup_table', 'object_' . $id );
-				\WC_Cache_Helper::invalidate_cache_group( 'product_' . $id );
-				wc_delete_product_transients( $id );
-				$product_cache->remove( $id );
-				if ( $object->get_parent_id() > 0 ) {
-					clean_post_cache( $object->get_parent_id() );
-					wp_cache_delete( 'lookup_table', 'object_' . $object->get_parent_id() );
-					wc_delete_product_transients( $object->get_parent_id() );
-					$product_cache->remove( $object->get_parent_id() );
+				$product_ids[ $id ] = true;
+				$parent_id          = $object->get_parent_id();
+				if ( $parent_id > 0 ) {
+					$product_ids[ $parent_id ] ??= false;
 				}
 			} elseif ( $id > 0 && $object instanceof \WC_Abstract_Order ) {
 				wc_get_container()->get( \Automattic\WooCommerce\Caches\OrderCache::class )->remove( $id );
@@ -471,10 +465,12 @@ abstract class ActionableAbility extends Ability {
 				wp_cache_delete( $id, 'term_meta' );
 			}
 		}
-		foreach ( $product_ids as $id ) {
+		foreach ( $product_ids as $id => $invalidate_group ) {
 			clean_post_cache( $id );
 			wp_cache_delete( 'lookup_table', 'object_' . $id );
-			\WC_Cache_Helper::invalidate_cache_group( 'product_' . $id );
+			if ( $invalidate_group ) {
+				\WC_Cache_Helper::invalidate_cache_group( 'product_' . $id );
+			}
 			wc_delete_product_transients( $id );
 			$product_cache->remove( $id );
 		}
