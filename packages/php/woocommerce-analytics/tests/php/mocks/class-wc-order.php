@@ -60,6 +60,13 @@ if ( ! class_exists( 'WC_Order' ) ) {
 		public $saves = 0;
 
 		/**
+		 * Exception that stops save(), for testing.
+		 *
+		 * @var \Exception|null
+		 */
+		public $save_error = null;
+
+		/**
 		 * Order type.
 		 *
 		 * @var string
@@ -174,6 +181,15 @@ if ( ! class_exists( 'WC_Order' ) ) {
 		 */
 		public function save() {
 			++$this->saves;
+		}
+
+		/**
+		 * The exception set in `$save_error`, as WooCommerce keeps the one that stopped the last save().
+		 *
+		 * @return \Exception|null
+		 */
+		public function get_last_save_error() {
+			return $this->save_error;
 		}
 
 		/**

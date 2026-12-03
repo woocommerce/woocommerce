@@ -16,16 +16,17 @@ export const FOUND_FROM_COOKIE = 'woocommerceanalytics_found_from';
 
 /**
  * `[product ids, product page path, path of the page that led there]`; the last path is empty when off-site or unknown.
+ * Readers keep extra trailing fields, so a field can be added without an older reader dropping the entry.
  */
-type FoundFromEntry = [ number[], string, string ];
+type FoundFromEntry = [ number[], string, string, ...unknown[] ];
 
 // Product pages, not products, so a grouped product's children share one entry.
 const MAX_ENTRIES = 10;
 
-// Leaves room for the store's other cookies under the ~4 KB a browser keeps per cookie.
+// Every store request sends this cookie, and servers commonly reject a Cookie header over ~8 KB.
 const MAX_COOKIE_LENGTH = 3000;
 
-// As long as a guest cart lasts.
+// How long after viewing a product page an add to the cart there is still credited; the cart item keeps it after that.
 const MAX_AGE_SECONDS = 2 * 24 * 60 * 60;
 
 /**
@@ -57,6 +58,15 @@ function referrerPath(): string {
 }
 
 /**
+ * A path with its all-digit segments as `0`, as the server's page key has them, so order numbers never sit in the cookie.
+ *
+ * @param path - Path.
+ */
+function withoutNumbers( path: string ): string {
+	return path.replace( /\/[0-9]+(?=\/|$)/g, '/0' );
+}
+
+/**
  * The stored entries, oldest first, dropping any that are malformed.
  */
 function readEntries(): FoundFromEntry[] {
@@ -73,7 +83,7 @@ function readEntries(): FoundFromEntry[] {
 		return parsed.filter(
 			( entry ): entry is FoundFromEntry =>
 				Array.isArray( entry ) &&
-				entry.length === 3 &&
+				entry.length >= 3 &&
 				Array.isArray( entry[ 0 ] ) &&
 				entry[ 0 ].every( ( id: unknown ) => Number.isInteger( id ) ) &&
 				typeof entry[ 1 ] === 'string' &&
@@ -104,7 +114,7 @@ export function rememberFoundFrom( productIds: number[] ): void {
 	}
 
 	let entries = readEntries().filter( ( [ , page ] ) => page !== here );
-	entries.push( [ productIds, here, from ] );
+	entries.push( [ productIds, here, withoutNumbers( from ) ] );
 	entries = entries.slice( -MAX_ENTRIES );
 
 	let value = encodeURIComponent( JSON.stringify( entries ) );

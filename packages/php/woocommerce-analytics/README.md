@@ -139,7 +139,9 @@ When WP Consent API is not active, the package defaults to allowing all tracking
 
 ### Found-From Pages
 
-With statistics consent, product pages remember in the `woocommerceanalytics_found_from` cookie (two days, last ten product pages) the on-site page the shopper came from. Adding a product to the cart stores the page it was found on with the cart item, using the same page key rules as the WooCommerce Analytics ClickHouse tables, and checkout copies it to the order line as `_wc_analytics_found_from` meta. Nothing is stored for shoppers without consent, or for pages whose path carries an email address or order or account details. Tools > Erase Personal Data and order anonymization remove the meta, refunds included, while a plugin that loads this package is active.
+With statistics consent, product pages remember in the `woocommerceanalytics_found_from` cookie (two days, last ten product pages) the on-site page the shopper came from, with numbers in its path shown as `0`. Adding a product to the cart stores the page it was found on with the cart item, as a page key: the lower-case path without query, fragment, trailing `/page/N/` or trailing slash, with all-digit segments as `0`, `/search/<anything>` as `/search`, and at most 512 characters. Checkout copies it to the order line as `_wc_analytics_found_from` meta. Nothing is stored for shoppers without consent, for paths that carry an email address, or for My Account and order pages, under the store's own page and endpoint slugs. Tools > Erase Personal Data and order anonymization remove the meta, refunds included, while a plugin that loads this package is active.
+
+The page comes from the browser's referrer. A store that sends `Referrer-Policy: origin` or `strict-origin` gives no path, so products are credited to the home page, `/`.
 
 ### Order References
 

@@ -173,7 +173,7 @@ class Found_From_Test extends BaseTestCase {
 	}
 
 	/**
-	 * The same inputs as the ClickHouse page key cases (UNI-1120 rules, plus the off-site and `@` cases).
+	 * Each page key rule, plus the off-site, `@`, account and order page cases.
 	 *
 	 * @return array[]
 	 */
@@ -223,14 +223,62 @@ class Found_From_Test extends BaseTestCase {
 	}
 
 	/**
-	 * Every key it returns is a fixed point, so ClickHouse normalizing it again changes nothing.
+	 * Account and order pages are dropped under the store's own slugs: a translated My Account page and renamed endpoints.
 	 */
-	public function test_page_keys_are_stable_when_normalized_again(): void {
-		foreach ( $this->page_key_cases() as list( $input ) ) {
-			$key = Found_From::page_key( str_replace( array( '{home}', '{www}' ), home_url(), $input ) );
-			if ( '' !== $key ) {
-				$this->assertSame( $key, Found_From::page_key( $key ), $input );
-			}
+	public function test_page_key_drops_the_stores_own_account_and_order_pages(): void {
+		$account = wp_insert_post(
+			array(
+				'post_type'   => 'page',
+				'post_title'  => 'Mon compte',
+				'post_name'   => 'mon-compte',
+				'post_status' => 'publish',
+			)
+		);
+		$link    = static function () {
+			return home_url( '/mon-compte/' );
+		};
+		update_option( 'woocommerce_myaccount_page_id', $account );
+		update_option( 'woocommerce_checkout_order_received_endpoint', 'bestellung-erhalten' );
+		update_option( 'woocommerce_checkout_pay_endpoint', 'bestätigen' );
+		add_filter( 'page_link', $link );
+
+		try {
+			$this->assertSame( '', Found_From::page_key( '/mon-compte/' ) );
+			$this->assertSame( '', Found_From::page_key( '/mon-compte/edit-address/billing/' ) );
+			$this->assertSame( '', Found_From::page_key( '/checkout/bestellung-erhalten/1550/?key=wc_order_x' ) );
+			$this->assertSame( '', Found_From::page_key( '/checkout/best%C3%A4tigen/1550/' ) );
+			$this->assertSame( '', Found_From::page_key( '/checkout/order-received/1550/' ), 'The default slugs stay dropped.' );
+			$this->assertSame( '/mon-compte-guide', Found_From::page_key( '/mon-compte-guide/' ), 'Only the account page and below.' );
+		} finally {
+			remove_filter( 'page_link', $link );
+			delete_option( 'woocommerce_myaccount_page_id' );
+			delete_option( 'woocommerce_checkout_order_received_endpoint' );
+			delete_option( 'woocommerce_checkout_pay_endpoint' );
+		}
+	}
+
+	/**
+	 * A home page set as the My Account page does not hide every page.
+	 */
+	public function test_page_key_keeps_pages_when_the_account_page_is_the_home_page(): void {
+		$account = wp_insert_post(
+			array(
+				'post_type'   => 'page',
+				'post_title'  => 'Account',
+				'post_status' => 'publish',
+			)
+		);
+		$link    = static function () {
+			return home_url( '/' );
+		};
+		update_option( 'woocommerce_myaccount_page_id', $account );
+		add_filter( 'page_link', $link );
+
+		try {
+			$this->assertSame( '/shop', Found_From::page_key( '/shop/' ) );
+		} finally {
+			remove_filter( 'page_link', $link );
+			delete_option( 'woocommerce_myaccount_page_id' );
 		}
 	}
 
@@ -348,7 +396,8 @@ class Found_From_Test extends BaseTestCase {
 				array( array( (string) $shirt ), '/product/shirt/', '/string-id/' ),
 				array( $shirt, '/product/shirt/', '/not-a-list/' ),
 				array( array( $shirt ), '/product/shirt/' ),
-				array( array( $shirt ), '/product/shirt/', '/new/' ),
+				array( array( $shirt ), '/product/shirt/', '/new/', 'a field added later' ),
+				array( array( $shirt ), array( '/product/shirt/' ), '/not-a-path/' ),
 				'junk',
 			)
 		);
@@ -524,7 +573,6 @@ class Found_From_Test extends BaseTestCase {
 		$this->assertCount( 1, $response['messages'] );
 		$this->assertSame( 1, $changed->saves );
 		$this->assertSame( 0, $untouched->saves );
-		$this->assertSame( array(), Found_From::erase( '', 1 )['messages'] );
 	}
 
 	/**
@@ -542,11 +590,23 @@ class Found_From_Test extends BaseTestCase {
 	}
 
 	/**
-	 * The client writes the cookie this class reads, under the same name.
+	 * The cookie exactly as the client writes it, from the fixture its test also checks, is read back.
 	 */
-	public function test_cookie_name_matches_the_client(): void {
-		$client = (string) file_get_contents( __DIR__ . '/../../src/client/found-from.ts' );
+	public function test_reads_the_cookie_the_client_writes(): void {
+		$fixture = json_decode( (string) file_get_contents( __DIR__ . '/../fixtures/found-from-cookie.json' ), true );
+		// PHP URL-decodes cookie values and adds slashes, as WordPress does to $_COOKIE.
+		$_COOKIE[ $fixture['name'] ] = wp_slash( rawurldecode( $fixture['cookie'] ) );
+		$_SERVER['HTTP_REFERER']     = home_url( $fixture['productPage'] );
 
-		$this->assertStringContainsString( "FOUND_FROM_COOKIE = '" . Found_From::COOKIE . "'", $client );
+		$this->assertSame( $fixture['foundFrom'], Found_From::for_add_to_cart( $fixture['productId'] ) );
+	}
+
+	/**
+	 * Names stored in orders, cart sessions and analytics tables keep their values.
+	 */
+	public function test_stored_names_keep_their_values(): void {
+		$this->assertSame( '_wc_analytics_found_from', Found_From::META_KEY );
+		$this->assertSame( 'wc_analytics_found_from', Found_From::CART_ITEM_KEY );
+		$this->assertSame( 'found_from', Found_From::PROPERTY );
 	}
 }

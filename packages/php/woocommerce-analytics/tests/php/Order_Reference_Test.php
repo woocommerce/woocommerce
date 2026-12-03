@@ -294,6 +294,22 @@ class Order_Reference_Test extends BaseTestCase {
 	}
 
 	/**
+	 * An order whose save failed keeps its data, so the eraser reports it as retained, not removed.
+	 */
+	public function test_erase_reports_an_order_that_failed_to_save_as_retained(): void {
+		global $wc_get_orders_mock_return;
+		$failed                    = $this->order( 1, array( Order_Reference::META_KEY => '11' ) );
+		$failed->save_error        = new \Exception( 'A save callback threw.' );
+		$wc_get_orders_mock_return = array( $failed );
+
+		$response = Order_Reference::erase( 'shopper@example.com', 1 );
+
+		$this->assertFalse( $response['items_removed'] );
+		$this->assertTrue( $response['items_retained'] );
+		$this->assertSame( array( 'Could not remove WooCommerce Analytics data from order 123.' ), $response['messages'] );
+	}
+
+	/**
 	 * A registered shopper's orders are also found by account, not only by billing email.
 	 */
 	public function test_erase_also_looks_up_orders_by_the_shoppers_account(): void {

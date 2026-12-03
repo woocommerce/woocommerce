@@ -24,7 +24,7 @@ function getCookieDomains(): string[] {
 }
 
 /**
- * Expire the Tracks cookies on every domain they may have been set on, for when statistics consent is denied.
+ * Expire the Tracks cookies and the found-from cookie on the current host and its parent domains, for when statistics consent is denied.
  */
 export function clearTrackingCookies(): void {
 	// Not `getCookie()`: it returns null when the same name is set both host-only and on a parent domain.

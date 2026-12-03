@@ -433,7 +433,127 @@ class Universal_Test extends BaseTestCase {
 		global $wc_cart_mock;
 		$_COOKIE['tk_ai'] = 'test-visitor-id-1234567890ab';
 		$this->reset_pixel_batch_queue();
-		$wc_cart_mock                = new class() {
+		$wc_cart_mock                = $this->cart_mock();
+		$wc_cart_mock->cart_contents = array(
+			'key1' => array(
+				'product_id'               => 5,
+				Found_From::CART_ITEM_KEY => '/shop',
+			),
+			'key2' => array( 'product_id' => 6 ),
+		);
+
+		try {
+			( new Universal() )->capture_add_to_cart( 'key1', 5, 1, 0, array(), array() );
+			( new Universal() )->capture_add_to_cart( 'key2', 6, 1, 0, array(), array() );
+			( new Universal() )->capture_cart_quantity_update( 'key1', 3, 2, $wc_cart_mock );
+			$props = $this->queued_pixel_props();
+		} finally {
+			$wc_cart_mock = null;
+			unset( $_COOKIE['tk_ai'] );
+			$this->reset_pixel_batch_queue();
+		}
+
+		$this->assertSame( array( 'woocommerceanalytics_add_to_cart' ), array_unique( array_column( $props, '_en' ) ) );
+		$this->assertSame( array( '/shop', '', '/shop' ), array_column( $props, 'found_from' ) );
+	}
+
+	/**
+	 * Through the tracker's own hooks, adding to the cart stores the page and the add to cart event sends it.
+	 */
+	public function test_add_to_cart_action_stores_the_found_from_page_and_sends_it(): void {
+		global $wc_cart_mock;
+		$wc_cart_mock                = $this->cart_mock();
+		$wc_cart_mock->cart_contents = array( 'key1' => array( 'product_id' => 5 ) );
+		$_COOKIE['tk_ai']            = 'test-visitor-id-1234567890ab';
+		$_SERVER['HTTP_REFERER']     = home_url( '/shop/' );
+		$this->reset_pixel_batch_queue();
+
+		try {
+			$this->with_tracker_hooks(
+				static function () {
+					do_action( 'woocommerce_add_to_cart', 'key1', 5, 1, 0, array(), array() );
+				}
+			);
+			$props = $this->queued_pixel_props();
+			$item  = $wc_cart_mock->cart_contents['key1'];
+		} finally {
+			$wc_cart_mock = null;
+			unset( $_COOKIE['tk_ai'], $_SERVER['HTTP_REFERER'] );
+			$this->reset_pixel_batch_queue();
+		}
+
+		$this->assertSame( '/shop', Found_From::from_cart_item( $item ) );
+		$this->assertSame( array( '/shop' ), array_column( $props, 'found_from' ) );
+	}
+
+	/**
+	 * Store API checkout copies the page as each line is created; classic checkout drops that callback and copies it to new lines from the order.
+	 */
+	public function test_checkout_hooks_copy_the_found_from_page_to_new_order_lines(): void {
+		$from_cart              = array( Found_From::CART_ITEM_KEY => '/shop' );
+		$per_line               = $this->order_line();
+		$new                    = $this->order_line( $from_cart );
+		$kept                   = $this->order_line();
+		$per_line_after_classic = null;
+
+		$_COOKIE['tk_ai'] = 'test-visitor-id-1234567890ab';
+		try {
+			$this->with_tracker_hooks(
+				static function () use ( $per_line, $new, $kept, $from_cart, &$per_line_after_classic ) {
+					do_action( 'woocommerce_checkout_create_order_line_item', $per_line, 'key1', $from_cart, new WC_Order() );
+
+					do_action( 'woocommerce_before_checkout_process' );
+					$per_line_after_classic = has_action( 'woocommerce_checkout_create_order_line_item', array( Found_From::class, 'copy_to_order_line' ) );
+
+					$order = new WC_Order();
+					$order->set_items( array( $new, $kept ) );
+					do_action( 'woocommerce_checkout_create_order', $order, array() );
+				}
+			);
+		} finally {
+			unset( $_COOKIE['tk_ai'] );
+		}
+
+		$this->assertSame( array( Found_From::META_KEY => '/shop' ), $per_line->meta );
+		$this->assertFalse( $per_line_after_classic, 'Classic checkout must keep a resumed order\'s items, so no per-line callback stays.' );
+		$this->assertSame( array( Found_From::META_KEY => '/shop' ), $new->meta );
+		$this->assertSame( array(), $kept->meta );
+	}
+
+	/**
+	 * Run a callback with the tracker's hooks registered. BaseTestCase restores the hooks after each test.
+	 *
+	 * @param callable $callback Callback.
+	 */
+	private function with_tracker_hooks( callable $callback ): void {
+		// Cached cart and checkout scans, so registering the hooks does not look the pages up.
+		$transients = array(
+			'jetpack_woocommerce_analytics_cart_checkout_content_sources' => array(
+				'cart_content_source'     => '<!-- wp:woocommerce/cart /-->',
+				'checkout_content_source' => '<!-- wp:woocommerce/checkout /-->',
+			),
+			'jetpack_woocommerce_analytics_additional_blocks_on_cart_page' => array(),
+			'jetpack_woocommerce_analytics_additional_blocks_on_checkout_page' => array(),
+		);
+		foreach ( $transients as $name => $value ) {
+			set_transient( $name, $value );
+		}
+
+		try {
+			( new Universal() )->init_hooks();
+			$callback();
+		} finally {
+			array_map( 'delete_transient', array_keys( $transients ) );
+		}
+	}
+
+	/**
+	 * A cart mock whose totals all read as zero.
+	 *
+	 * @return object
+	 */
+	private function cart_mock(): object {
+		return new class() {
 			/**
 			 * Cart items, by key.
 			 *
@@ -461,109 +581,42 @@ class Universal_Test extends BaseTestCase {
 				return 0;
 			}
 		};
-		$wc_cart_mock->cart_contents = array(
-			'key1' => array(
-				'product_id'               => 5,
-				Found_From::CART_ITEM_KEY => '/shop',
-			),
-			'key2' => array( 'product_id' => 6 ),
-		);
-
-		try {
-			( new Universal() )->capture_add_to_cart( 'key1', 5, 1, 0, array(), array() );
-			( new Universal() )->capture_add_to_cart( 'key2', 6, 1, 0, array(), array() );
-			( new Universal() )->capture_cart_quantity_update( 'key1', 3, 2, $wc_cart_mock );
-			$props = $this->queued_pixel_props();
-		} finally {
-			$wc_cart_mock = null;
-			unset( $_COOKIE['tk_ai'] );
-			$this->reset_pixel_batch_queue();
-		}
-
-		$this->assertSame( array( 'woocommerceanalytics_add_to_cart' ), array_unique( array_column( $props, '_en' ) ) );
-		$this->assertSame( array( '/shop', '', '/shop' ), array_column( $props, 'found_from' ) );
 	}
 
 	/**
-	 * Registering the tracker's hooks stores the found-from page before the add to cart event reads it, and copies it at checkout,
-	 * without a per-line callback during classic checkout.
+	 * An order line that records the meta set on it.
+	 *
+	 * @param array|null $cart_item Cart item WooCommerce created the line from; new lines only.
+	 * @return object
 	 */
-	public function test_init_hooks_stores_the_found_from_page_before_the_add_to_cart_event(): void {
-		// Cached cart and checkout scans, so registering the hooks does not look the pages up.
-		$transients = array(
-			'jetpack_woocommerce_analytics_cart_checkout_content_sources' => array(
-				'cart_content_source'     => '<!-- wp:woocommerce/cart /-->',
-				'checkout_content_source' => '<!-- wp:woocommerce/checkout /-->',
-			),
-			'jetpack_woocommerce_analytics_additional_blocks_on_cart_page' => array(),
-			'jetpack_woocommerce_analytics_additional_blocks_on_checkout_page' => array(),
-		);
-		foreach ( $transients as $name => $value ) {
-			set_transient( $name, $value );
-		}
-		$universal = new Universal();
-		try {
-			$universal->init_hooks();
-		} finally {
-			array_map( 'delete_transient', array_keys( $transients ) );
-		}
+	private function order_line( $cart_item = null ): object {
+		$item                = new class() {
+			/**
+			 * Line meta.
+			 *
+			 * @var array
+			 */
+			public $meta = array();
 
-		$remember_priority = has_action( 'woocommerce_add_to_cart', array( Found_From::class, 'remember' ) );
-		$this->assertIsInt( $remember_priority );
-		$this->assertLessThan( has_action( 'woocommerce_add_to_cart', array( $universal, 'capture_add_to_cart' ) ), $remember_priority );
+			/**
+			 * Cart item the line was created from.
+			 *
+			 * @var array|null
+			 */
+			public $legacy_values;
 
-		$line = static function ( $cart_item = null ) {
-			$item = new class() {
-				/**
-				 * Line meta.
-				 *
-				 * @var array
-				 */
-				public $meta = array();
-
-				/**
-				 * Cart item the line was created from, set by WooCommerce on new lines only.
-				 *
-				 * @var array|null
-				 */
-				public $legacy_values;
-
-				/**
-				 * Set a meta value.
-				 *
-				 * @param string $key   Key.
-				 * @param mixed  $value Value.
-				 */
-				public function update_meta_data( $key, $value ) {
-					$this->meta[ $key ] = $value;
-				}
-			};
-			$item->legacy_values = $cart_item;
-			return $item;
+			/**
+			 * Set a meta value.
+			 *
+			 * @param string $key   Key.
+			 * @param mixed  $value Value.
+			 */
+			public function update_meta_data( $key, $value ) {
+				$this->meta[ $key ] = $value;
+			}
 		};
-		$from_cart = array( Found_From::CART_ITEM_KEY => '/shop' );
-
-		$_COOKIE['tk_ai'] = 'test-visitor-id-1234567890ab';
-		try {
-			$per_line = $line();
-			do_action( 'woocommerce_checkout_create_order_line_item', $per_line, 'key1', $from_cart, new WC_Order() );
-			$this->assertSame( array( Found_From::META_KEY => '/shop' ), $per_line->meta, 'Store API checkout and its page hydration copy the value as each line is created.' );
-
-			do_action( 'woocommerce_before_checkout_process' );
-			$this->assertFalse( has_action( 'woocommerce_checkout_create_order_line_item', array( Found_From::class, 'copy_to_order_line' ) ), 'Classic checkout drops the per-line callback, so it keeps a resumed order\'s items.' );
-
-			$new   = $line( $from_cart );
-			$kept  = $line();
-			$order = new WC_Order();
-			$order->set_items( array( $new, $kept ) );
-			do_action( 'woocommerce_checkout_create_order', $order, array() );
-			$this->assertSame( array( Found_From::META_KEY => '/shop' ), $new->meta, 'Classic checkout copies the value to new lines.' );
-			$this->assertSame( array(), $kept->meta, 'Lines kept from an earlier attempt are left alone.' );
-		} finally {
-			remove_all_actions( 'woocommerce_checkout_create_order_line_item' );
-			unset( $_COOKIE['tk_ai'] );
-			$this->reset_pixel_batch_queue();
-		}
+		$item->legacy_values = $cart_item;
+		return $item;
 	}
 
 	/**

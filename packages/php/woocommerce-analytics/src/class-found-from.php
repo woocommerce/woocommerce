@@ -34,11 +34,12 @@ class Found_From {
 
 	/**
 	 * Cookie the tracker client writes on product pages: a list of `[product ids, product page path, found-from path]`, one per page.
+	 * Readers ignore extra trailing fields, so a field can be added without breaking an older reader.
 	 */
 	const COOKIE = 'woocommerceanalytics_found_from';
 
 	/**
-	 * Longest page key, as ClickHouse cuts it.
+	 * Longest page key. The analytics tables cut page keys at this length, so keys match on both sides.
 	 */
 	const MAX_KEY_LENGTH = 512;
 
@@ -53,9 +54,8 @@ class Found_From {
 	/**
 	 * Register the hooks that record the page key on cart items and order lines.
 	 *
-	 * Classic checkout copies it from the order instead of per line: any callback on the per-line hook makes WooCommerce
-	 * rebuild a resumed order's items instead of keeping their IDs. Every other path, such as Store API checkout and its
-	 * page hydration, creates lines through the per-line hook.
+	 * Classic checkout copies it from the order: since WooCommerce 11.4, any per-line callback makes
+	 * `WC_Checkout::has_order_item_callbacks()` rebuild a resumed order's items. Other checkouts use the per-line hook.
 	 */
 	public static function init_cart_hooks() {
 		// Before Universal::capture_add_to_cart(), which sends the stored value.
@@ -83,8 +83,8 @@ class Found_From {
 		}
 
 		foreach ( $order->get_items() as $item ) {
-			if ( is_object( $item ) && isset( $item->legacy_values ) && is_array( $item->legacy_values ) ) {
-				self::copy_to_order_line( $item, $item->legacy_cart_item_key ?? '', $item->legacy_values, $order );
+			if ( is_object( $item ) ) {
+				self::copy_to_order_line( $item, $item->legacy_cart_item_key ?? '', $item->legacy_values ?? null, $order );
 			}
 		}
 	}
@@ -163,6 +163,8 @@ class Found_From {
 	 * On the product's own page it is the page that led there, from the client's cookie, since the add
 	 * request's referer is the product page itself. Anywhere else it is the page the button was pressed on.
 	 *
+	 * @internal Not for use outside this package; the rules may change.
+	 *
 	 * @param int $product_id Product id (the parent for variations).
 	 * @return string Page key, or an empty string when unknown, off-site or not recordable.
 	 */
@@ -187,10 +189,12 @@ class Found_From {
 	}
 
 	/**
-	 * Normalize a URL or path into a page key, with the same rules as the ClickHouse page key.
+	 * Normalize a URL or path into a page key, with the same rules as the analytics tables' page key.
 	 *
 	 * Lower-case path without query or fragment; a trailing `/page/N/` dropped; all-digit segments become `0`;
 	 * `/search/<anything>` becomes `/search`; trailing slashes dropped (`/` stays); cut at 512 characters.
+	 *
+	 * @internal Not for use outside this package; the rules follow the analytics tables and may change.
 	 *
 	 * @param string $url A URL, or a path starting with `/`.
 	 * @return string The page key, or an empty string for no URL, another host, or a page that may not be stored.
@@ -216,19 +220,39 @@ class Found_From {
 			return '';
 		}
 
-		// Same steps as the ClickHouse expressions; doubling the slashes lets adjacent digit segments both match.
+		// Mirrors the analytics tables' SQL step by step; doubling the slashes lets adjacent digit segments both match.
 		$path = (string) preg_replace( '~/page/[0-9]+/?$~', '/', $path );
 		$path = str_replace( '//', '/', (string) preg_replace( '~/[0-9]+/~', '/0/', str_replace( '/', '//', $path . '/' ) ) );
 		$path = (string) preg_replace( '~/search/.*$~', '/search', $path );
 		$path = rtrim( $path, '/' );
 		$key  = '' === $path ? '/' : $path;
-		$key  = function_exists( 'mb_substr' ) ? mb_substr( $key, 0, self::MAX_KEY_LENGTH, 'UTF-8' ) : substr( $key, 0, self::MAX_KEY_LENGTH );
+		$key  = mb_substr( $key, 0, self::MAX_KEY_LENGTH, 'UTF-8' );
 
-		if ( preg_match( '~/(order-received|order-pay|view-order|my-account)(/|$)~', $key ) ) {
-			return '';
+		return self::is_account_or_order_page( $key ) ? '' : $key;
+	}
+
+	/**
+	 * Whether a page key is under the My Account page or an order endpoint, by the store's own slugs as well as the defaults.
+	 *
+	 * @param string $key Page key.
+	 * @return bool
+	 */
+	private static function is_account_or_order_page( $key ) {
+		$segments = array( 'order-received', 'order-pay', 'view-order', 'my-account' );
+		foreach ( array( 'woocommerce_checkout_order_received_endpoint', 'woocommerce_checkout_pay_endpoint', 'woocommerce_myaccount_view_order_endpoint' ) as $option ) {
+			$slug = get_option( $option );
+			if ( is_string( $slug ) && '' !== $slug ) {
+				$segments[] = self::ascii_lower( rawurlencode( $slug ) );
+			}
+		}
+		if ( preg_match( '~/(' . implode( '|', array_map( static fn( $segment ) => preg_quote( $segment, '~' ), array_unique( $segments ) ) ) . ')(/|$)~', $key ) ) {
+			return true;
 		}
 
-		return $key;
+		$account_id = function_exists( 'wc_get_page_id' ) ? (int) wc_get_page_id( 'myaccount' ) : 0;
+		$account    = $account_id > 0 ? self::lower_path( (string) get_permalink( $account_id ) ) : '';
+
+		return '' !== $account && ( $key === $account || 0 === strpos( $key, $account . '/' ) );
 	}
 
 	/**
@@ -244,8 +268,7 @@ class Found_From {
 		}
 
 		$removed = self::forget_on_lines( $order );
-		$refunds = is_callable( array( $order, 'get_refunds' ) ) ? $order->get_refunds() : array();
-		foreach ( is_array( $refunds ) ? $refunds : array() as $refund ) {
+		foreach ( $order->get_refunds() as $refund ) {
 			if ( is_object( $refund ) && self::forget_on_lines( $refund ) ) {
 				$refund->save();
 				$removed = true;
@@ -299,27 +322,12 @@ class Found_From {
 	 * @return array Eraser response.
 	 */
 	public static function erase( $email_address, $page = 1 ) {
-		$response = array(
-			'items_removed'  => false,
-			'items_retained' => false,
-			'messages'       => array(),
-			'done'           => true,
+		return Order_Reference::erase_from_orders(
+			$email_address,
+			$page,
+			array( __CLASS__, 'forget' ),
+			__( 'Removed the pages WooCommerce Analytics recorded products were found on.', 'woocommerce-analytics' )
 		);
-
-		$orders = Order_Reference::orders_to_erase( $email_address, $page );
-		foreach ( $orders as $order ) {
-			if ( self::forget( $order ) ) {
-				// A full save writes the changed lines and bumps the modified date for HPOS sync.
-				$order->save();
-				$response['items_removed'] = true;
-			}
-		}
-		if ( $response['items_removed'] ) {
-			$response['messages'][] = __( 'Removed the pages WooCommerce Analytics recorded products were found on.', 'woocommerce-analytics' );
-		}
-		$response['done'] = count( $orders ) < Order_Reference::ERASER_BATCH_SIZE;
-
-		return $response;
 	}
 
 	/**
@@ -341,7 +349,7 @@ class Found_From {
 
 		// Newest last, so search from the end.
 		foreach ( array_reverse( $entries ) as $entry ) {
-			if ( is_array( $entry ) && 3 === count( $entry ) && is_array( $entry[0] ) && in_array( $product_id, $entry[0], true ) && is_string( $entry[1] ) && is_string( $entry[2] ) && self::same_page( $entry[1], $referer ) ) {
+			if ( isset( $entry[0], $entry[1], $entry[2] ) && is_array( $entry[0] ) && in_array( $product_id, $entry[0], true ) && is_string( $entry[1] ) && is_string( $entry[2] ) && self::same_page( $entry[1], $referer ) ) {
 				return $entry[2];
 			}
 		}

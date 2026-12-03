@@ -1,0 +1,8 @@
+{
+	"name": "woocommerceanalytics_found_from",
+	"productId": 12,
+	"productPage": "/product/shirt/",
+	"referrer": "https://shop.example/product-category/Computers/?orderby=price",
+	"cookie": "%5B%5B%5B12%5D%2C%22%2Fproduct%2Fshirt%2F%22%2C%22%2Fproduct-category%2FComputers%2F%22%5D%5D",
+	"foundFrom": "/product-category/computers"
+}

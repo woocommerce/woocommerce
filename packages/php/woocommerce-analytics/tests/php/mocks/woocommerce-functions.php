@@ -94,6 +94,19 @@ if ( ! function_exists( 'wc_get_order_statuses' ) ) {
 	}
 }
 
+if ( ! function_exists( 'wc_get_page_id' ) ) {
+	/**
+	 * Mock wc_get_page_id function: the `woocommerce_<page>_page_id` option, or -1.
+	 *
+	 * @param string $page Page name.
+	 * @return int
+	 */
+	function wc_get_page_id( $page ) {
+		$id = (int) get_option( 'woocommerce_' . $page . '_page_id' );
+		return $id > 0 ? $id : -1;
+	}
+}
+
 if ( ! function_exists( 'wc_get_product' ) ) {
 	/**
 	 * Mock wc_get_product function: the `$wc_get_product_mock_return` global, no product by default.

@@ -6,6 +6,8 @@
  * External dependencies
  */
 import { afterEach, describe, expect, it } from '@jest/globals';
+import { readFileSync } from 'fs';
+import { join } from 'path';
 
 /**
  * Internal dependencies
@@ -47,6 +49,33 @@ describe( 'rememberFoundFrom', () => {
 
 		expect( storedEntries() ).toEqual( [
 			[ [ 12 ], '/product/shirt/', '/product-category/Computers/' ],
+		] );
+	} );
+
+	it( 'writes exactly the cookie the server reads, from the fixture its PHP test also reads', () => {
+		const fixture = JSON.parse(
+			readFileSync(
+				join( __dirname, '../../../tests/fixtures/found-from-cookie.json' ),
+				'utf8'
+			)
+		);
+		setReferrer( fixture.referrer );
+
+		rememberFoundFrom( [ fixture.productId ] );
+
+		expect( window.location.pathname ).toBe( fixture.productPage );
+		expect( getCookie( fixture.name ) ).toBe( fixture.cookie );
+	} );
+
+	it( 'stores numbers in the previous page as 0, so order numbers stay out of the cookie', () => {
+		setReferrer(
+			'https://shop.example/checkout/order-received/1550/?key=wc_order_x'
+		);
+
+		rememberFoundFrom( [ 12 ] );
+
+		expect( storedEntries() ).toEqual( [
+			[ [ 12 ], '/product/shirt/', '/checkout/order-received/0/' ],
 		] );
 	} );
 
@@ -165,10 +194,12 @@ describe( 'rememberFoundFrom', () => {
 			[ [ 8 ], '/a/' ],
 			'junk',
 			[ [ 9 ], '/product/x/', '/y/' ],
+			[ [ 10 ], '/product/z/', '/w/', 'a field added later' ],
 		] );
 		rememberFoundFrom( [ 12 ] );
 		expect( storedEntries() ).toEqual( [
 			[ [ 9 ], '/product/x/', '/y/' ],
+			[ [ 10 ], '/product/z/', '/w/', 'a field added later' ],
 			[ [ 12 ], '/product/shirt/', '/shop/' ],
 		] );
 	} );

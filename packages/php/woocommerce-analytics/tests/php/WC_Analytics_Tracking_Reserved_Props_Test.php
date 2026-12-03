@@ -107,7 +107,7 @@ class WC_Analytics_Tracking_Reserved_Props_Test extends BaseTestCase {
 			'browser_type',
 			// SERVER_EVENT_PROPERTIES.
 			'order_id',
-			Found_From::PROPERTY,
+			'found_from',
 		);
 
 		$actual = WC_Analytics_Tracking::get_reserved_property_names();
@@ -285,6 +285,31 @@ class WC_Analytics_Tracking_Reserved_Props_Test extends BaseTestCase {
 
 		$this->reset_pixel_batch_queue();
 		unset( $_COOKIE['tk_ai'] );
+	}
+
+	/**
+	 * A client cannot send its own found-from page; only the server sets it.
+	 */
+	public function test_record_client_event_drops_a_client_found_from_page(): void {
+		$_COOKIE['tk_ai'] = 'test-visitor-id-1234567890ab';
+		$this->reset_pixel_batch_queue();
+
+		try {
+			WC_Analytics_Tracking::record_client_event(
+				'add_to_cart',
+				array(
+					'found_from' => '/forged',
+					'pi'         => 42,
+				)
+			);
+			$props = $this->get_queued_pixel_props();
+		} finally {
+			$this->reset_pixel_batch_queue();
+			unset( $_COOKIE['tk_ai'] );
+		}
+
+		$this->assertArrayNotHasKey( 'found_from', $props );
+		$this->assertSame( '42', $props['pi'] ?? null );
 	}
 
 	/**
