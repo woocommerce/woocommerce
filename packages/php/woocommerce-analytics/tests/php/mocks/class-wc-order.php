@@ -32,6 +32,101 @@ if ( ! class_exists( 'WC_Order' ) ) {
 		private $coupons = array();
 
 		/**
+		 * Order meta, by key.
+		 *
+		 * @var array
+		 */
+		private $meta = array();
+
+		/**
+		 * Number of save_meta_data() calls.
+		 *
+		 * @var int
+		 */
+		public $meta_saves = 0;
+
+		/**
+		 * For each save_meta_data() call, whether HPOS's save-after-meta-change filter returned false.
+		 *
+		 * @var bool[]
+		 */
+		public $meta_saves_skipping_order_save = array();
+
+		/**
+		 * Number of save() calls.
+		 *
+		 * @var int
+		 */
+		public $saves = 0;
+
+		/**
+		 * Set order ID for testing.
+		 *
+		 * @param int $id Order ID.
+		 */
+		public function set_id( $id ) {
+			$this->id = $id;
+		}
+
+		/**
+		 * Get a meta value, filtered in view context as WC_Data::get_meta() does.
+		 *
+		 * @param string $key     Meta key.
+		 * @param bool   $single  Unused; always single.
+		 * @param string $context 'view' or 'edit'.
+		 * @return mixed
+		 */
+		public function get_meta( $key, $single = true, $context = 'view' ) { // phpcs:ignore VariableAnalysis.CodeAnalysis.VariableAnalysis.UnusedVariable
+			$value = $this->meta[ $key ] ?? '';
+
+			return 'view' === $context ? apply_filters( 'woocommerce_order_get_' . $key, $value, $this ) : $value;
+		}
+
+		/**
+		 * Whether a meta key is set.
+		 *
+		 * @param string $key Meta key.
+		 * @return bool
+		 */
+		public function meta_exists( $key ) {
+			return array_key_exists( $key, $this->meta );
+		}
+
+		/**
+		 * Set a meta value.
+		 *
+		 * @param string $key   Meta key.
+		 * @param mixed  $value Meta value.
+		 */
+		public function update_meta_data( $key, $value ) {
+			$this->meta[ $key ] = $value;
+		}
+
+		/**
+		 * Delete a meta value.
+		 *
+		 * @param string $key Meta key.
+		 */
+		public function delete_meta_data( $key ) {
+			unset( $this->meta[ $key ] );
+		}
+
+		/**
+		 * Count meta saves.
+		 */
+		public function save_meta_data() {
+			++$this->meta_saves;
+			$this->meta_saves_skipping_order_save[] = false === apply_filters( 'woocommerce_orders_table_datastore_should_save_after_meta_change', true );
+		}
+
+		/**
+		 * Count full saves.
+		 */
+		public function save() {
+			++$this->saves;
+		}
+
+		/**
 		 * Get order ID.
 		 *
 		 * @return int
@@ -92,6 +187,33 @@ if ( ! class_exists( 'WC_Order' ) ) {
 		 */
 		public function set_items( $items ) {
 			$this->items = $items;
+		}
+
+		/**
+		 * Get customer ID.
+		 *
+		 * @return int
+		 */
+		public function get_customer_id() {
+			return 0;
+		}
+
+		/**
+		 * Get customer note.
+		 *
+		 * @return string
+		 */
+		public function get_customer_note() {
+			return '';
+		}
+
+		/**
+		 * Get shipping method.
+		 *
+		 * @return string
+		 */
+		public function get_shipping_method() {
+			return '';
 		}
 
 		/**

@@ -9,6 +9,7 @@ declare(strict_types = 1);
 namespace Automattic\WooCommerce\EmailEditor\Engine\Renderer\ContentRenderer;
 
 use Automattic\WooCommerce\EmailEditor\Engine\Email_Editor;
+use Automattic\WooCommerce\EmailEditor\Engine\User_Theme;
 use Automattic\WooCommerce\EmailEditor\Integrations\Core\Initializer as Core_Initializer;
 use Automattic\WooCommerce\EmailEditor\Integrations\Core\Renderer\Blocks\Fallback;
 
@@ -79,16 +80,22 @@ class Content_Renderer_Test extends \Email_Editor_Integration_Test_Case {
 			)
 		);
 		$this->assertIsInt( $email_post_id );
-		update_post_meta(
-			$email_post_id,
-			'woocommerce_email_theme',
+		$user_theme_post = $this->di_container->get( User_Theme::class )->get_user_theme_post();
+		wp_update_post(
 			array(
-				'styles' => array(
-					'elements' => array(
-						'caption' => array(
-							'color' => array( 'text' => '#f78da7' ),
+				'ID'           => $user_theme_post->ID,
+				'post_content' => (string) wp_json_encode(
+					array(
+						'version'                     => 3,
+						'isGlobalStylesUserThemeJSON' => true,
+						'styles'                      => array(
+							'elements' => array(
+								'caption' => array(
+									'color' => array( 'text' => '#f78da7' ),
+								),
+							),
 						),
-					),
+					)
 				),
 			)
 		);
@@ -642,6 +649,48 @@ class Content_Renderer_Test extends \Email_Editor_Integration_Test_Case {
 	}
 
 	/**
+	 * A Custom HTML block holding only a `<style>` tag shows nothing, so it must add no wrapper and no gap.
+	 *
+	 * Catches the regression where each such block left an empty wrapper with the block gap (NL-1209):
+	 * three of them opening a post put a blank band above the content. The first visible block gets no
+	 * gap, the next one gets a single gap, and the `<style>` itself still reaches the CSS inliner.
+	 */
+	public function testItLeavesNoWrapperOrGapForHtmlBlocksThatShowNothing(): void {
+		// Custom HTML authors can post unfiltered HTML. Without that capability, kses strips the `<style>` tag.
+		$author_id = $this->factory->user->create( array( 'role' => 'administrator' ) );
+		$this->assertIsInt( $author_id );
+		wp_set_current_user( $author_id );
+		$style_block       = '<!-- wp:html --><style>.elementor-hidden { display: none; }</style><!-- /wp:html -->';
+		$email_post        = $this->create_email_post(
+			$style_block . $style_block . $style_block
+			. '<!-- wp:paragraph --><p>First</p><!-- /wp:paragraph -->'
+			. $style_block
+			. '<!-- wp:paragraph --><p>Second</p><!-- /wp:paragraph -->'
+		);
+		$template          = new \WP_Block_Template();
+		$template->id      = 'template-id';
+		$template->content = '<!-- wp:post-content /-->';
+
+		$html = $this->renderer->render_without_css_inline( $email_post, $template )['html'];
+
+		$wrapper_styles = array();
+		$processor      = new \WP_HTML_Tag_Processor( $html );
+		while ( $processor->next_tag( array( 'class_name' => 'email-block-layout' ) ) ) {
+			$wrapper_styles[] = $processor->get_attribute( 'style' );
+		}
+		// The wrappers are post-content's, then the two paragraphs'.
+		$this->assertSame( array( '', '', 'margin-top:16px;' ), $wrapper_styles, $html );
+
+		$padding_wrappers = 0;
+		$processor        = new \WP_HTML_Tag_Processor( $html );
+		while ( $processor->next_tag( array( 'class_name' => 'email-root-padding' ) ) ) {
+			++$padding_wrappers;
+		}
+		$this->assertSame( 2, $padding_wrappers, 'Only the two paragraphs should get the root padding wrapper. ' . $html );
+		$this->assertSame( 4, substr_count( $html, '.elementor-hidden { display: none; }</style>' ), 'Every <style> should still reach the CSS inliner. ' . $html );
+	}
+
+	/**
 	 * Test preprocess_parsed_blocks treats a group with its own padding wrapping
 	 * post-content as a box (WooCommerce template pattern): the box takes the root
 	 * inset itself and distributes its own padding to the user blocks as container
@@ -1079,5 +1128,115 @@ class Content_Renderer_Test extends \Email_Editor_Integration_Test_Case {
 			return is_string( $attribute ) ? $attribute : null;
 		}
 		return null;
+	}
+
+	/**
+	 * Test bold text gets an explicit weight, so it stays bold when the email's text weight is light.
+	 */
+	public function testItRendersBoldTextWithExplicitWeight(): void {
+		$email_post_id = $this->factory->post->create(
+			array(
+				'post_content' => '<!-- wp:paragraph --><p>Plain <strong>Bold text</strong></p><!-- /wp:paragraph -->',
+			)
+		);
+		$this->assertIsInt( $email_post_id );
+		$email_post = get_post( $email_post_id );
+		$this->assertInstanceOf( \WP_Post::class, $email_post );
+
+		$template          = new \WP_Block_Template();
+		$template->id      = 'template-id';
+		$template->content = '<!-- wp:post-content /-->';
+		$content           = $this->renderer->render( $email_post, $template );
+
+		$this->assertSame( 1, preg_match( '/<strong[^>]*>Bold text<\/strong>/', $content, $strong ) );
+		$this->assertMatchesRegularExpression( '/style="[^"]*font-weight:\s*bold\s*(;|")/', $strong[0] );
+	}
+
+	/**
+	 * Paragraphs in one chunk of HTML (Classic content, a Custom HTML block) are separated by the
+	 * email's block gap, as paragraph blocks are.
+	 *
+	 * @testWith ["<p>First</p>\n<p>Second</p>"]
+	 *           ["<!-- wp:html --><p>First</p><p>Second</p><!-- /wp:html -->"]
+	 *
+	 * @param string $post_content Post content holding two paragraphs that are not paragraph blocks.
+	 */
+	public function testItSpacesParagraphsThatAreNotParagraphBlocks( string $post_content ): void {
+		$paragraphs = $this->render_paragraph_styles( $post_content );
+
+		$this->assertSame( array( 'First', 'Second' ), array_keys( $paragraphs ) );
+		$this->assertStringNotContainsString( 'margin-top', $paragraphs['First'] );
+		$this->assertStringEndsWith( 'margin-top: 16px;', $paragraphs['Second'] );
+	}
+
+	/**
+	 * The gap between paragraphs that are not paragraph blocks follows the email's block gap setting.
+	 * A gap that is not a single length or spacing preset adds no rule, so it can't add other styles to the email.
+	 *
+	 * @testWith ["24px", "display: block; margin: 0; margin-top: 24px;"]
+	 *           ["1.5rem", "display: block; margin: 0; margin-top: 1.5rem;"]
+	 *           [".5rem", "display: block; margin: 0; margin-top: .5rem;"]
+	 *           ["var:preset|spacing|20", "display: block; margin: 0; margin-top: 24px;"]
+	 *           ["16px; font-size: 0", "display: block; margin: 0;"]
+	 *           ["16px } p { display: none", "display: block; margin: 0;"]
+	 *           ["var(--x} p { display:none)", "display: block; margin: 0;"]
+	 *           ["junk", "display: block; margin: 0;"]
+	 *
+	 * @param string $block_gap      Block gap set in the email's theme.json.
+	 * @param string $expected_style Expected style of the second paragraph.
+	 */
+	public function testItSpacesParagraphsThatAreNotParagraphBlocksByTheBlockGap( string $block_gap, string $expected_style ): void {
+		$set_block_gap = static function ( \WP_Theme_JSON $theme ) use ( $block_gap ): \WP_Theme_JSON {
+			$theme->merge(
+				new \WP_Theme_JSON(
+					array(
+						'version' => 3,
+						'styles'  => array( 'spacing' => array( 'blockGap' => $block_gap ) ),
+					)
+				)
+			);
+			return $theme;
+		};
+		add_filter( 'woocommerce_email_editor_theme_json', $set_block_gap );
+
+		$paragraphs = $this->render_paragraph_styles( '<!-- wp:html --><p>First</p><p>Second</p><!-- /wp:html -->' );
+
+		$this->assertSame( $expected_style, $paragraphs['Second'] );
+	}
+
+	/**
+	 * Paragraph blocks already get the block gap on their wrappers, so the paragraphs themselves get no margin.
+	 */
+	public function testItAddsNoMarginToParagraphBlocks(): void {
+		$paragraphs = $this->render_paragraph_styles( '<!-- wp:paragraph --><p>First</p><!-- /wp:paragraph --><!-- wp:paragraph --><p>Second</p><!-- /wp:paragraph -->' );
+
+		$this->assertSame( array( 'First', 'Second' ), array_keys( $paragraphs ) );
+		$this->assertStringNotContainsString( 'margin-top', $paragraphs['First'] );
+		$this->assertStringNotContainsString( 'margin-top', $paragraphs['Second'] );
+	}
+
+	/**
+	 * Renders the post content and returns the style attribute of each paragraph, keyed by its text.
+	 *
+	 * @param string $post_content Post content.
+	 * @return array<string, string>
+	 */
+	private function render_paragraph_styles( string $post_content ): array {
+		$email_post_id = $this->factory->post->create( array( 'post_content' => $post_content ) );
+		$this->assertIsInt( $email_post_id );
+		$email_post = get_post( $email_post_id );
+		$this->assertInstanceOf( \WP_Post::class, $email_post );
+
+		$template          = new \WP_Block_Template();
+		$template->id      = 'template-id';
+		$template->content = '<!-- wp:post-content /-->';
+		$rendered          = $this->renderer->render( $email_post, $template );
+
+		preg_match_all( '/<p[^>]*style="([^"]*)"[^>]*>(\w+)<\/p>/', $rendered, $matches, PREG_SET_ORDER );
+		$styles = array();
+		foreach ( $matches as $match ) {
+			$styles[ $match[2] ] = $match[1];
+		}
+		return $styles;
 	}
 }

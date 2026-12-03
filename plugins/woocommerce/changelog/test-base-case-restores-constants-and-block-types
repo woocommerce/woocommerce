@@ -1,3 +1,0 @@
-Significance: patch
-Type: dev
-Comment: Restore the customer, $_SERVER, Constants overrides and block types in the PHPUnit base test case; no production change.
