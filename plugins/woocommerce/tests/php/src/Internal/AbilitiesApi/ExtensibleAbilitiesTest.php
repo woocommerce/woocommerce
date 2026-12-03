@@ -777,9 +777,17 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should return the error of a filter that refuses its value, or that returns arguments Core does not support.
+	 * @testdox Should return the error of a filter that refuses its value, or log and refuse arguments the list ability does not accept.
 	 */
 	public function test_a_filter_that_refuses_or_fails_returns_an_error(): void {
+		$logged = array();
+		$logger = $this->getMockBuilder( \WC_Logger_Interface::class )->getMock();
+		$logger->method( 'error' )->willReturnCallback(
+			static function ( string $message ) use ( &$logged ) {
+				$logged[] = $message;
+			}
+		);
+		add_filter( 'woocommerce_logging_class', static fn() => $logger );
 		add_action(
 			'woocommerce_extensible_abilities_init',
 			static function () {
@@ -811,6 +819,15 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$this->assertSame( 'woocommerce_ability_extension_filter_failed', $failed->get_data()['code'] );
 		$this->assertSame( 'woocommerce_ability_extension_filter_failed', $taxed->get_data()['code'] );
 		$this->assertSame( 'woocommerce_ability_extension_filter_failed', $scalar->get_data()['code'] );
+		$this->assertSame( 'The "test-ext.taxed" filter failed. Call again without it, and ask the store owner to check the extensible-abilities log in WooCommerce > Status > Logs.', $taxed->get_data()['message'] );
+		$this->assertSame(
+			array(
+				'Ability filter "test-ext.broken" of "order" returned the clause "post__in". The resource accepts: meta_query, include_ids, exclude_ids.',
+				'Ability filter "test-ext.taxed" of "order" returned the clause "tax_query". The resource accepts: meta_query, include_ids, exclude_ids.',
+				'Ability filter "test-ext.scalar" of "product" must return an array of clause arrays.',
+			),
+			$logged
+		);
 	}
 
 	/**
@@ -866,6 +883,51 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		remove_action( 'woocommerce_extensible_abilities_init', $register );
 
 		$this->assertSame( array( 'meta_query' => array( array( array( 'key' => 'gift' ) ) ) ), ExtensibleAbilities::get_query_args( 'ticket', $input ) ); // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query
+	}
+
+	/**
+	 * @testdox Should accept only the clauses that the resource names, any clause when it names none, and return the IDs as include_ids and exclude_ids.
+	 */
+	public function test_the_resource_names_the_clauses_it_accepts(): void {
+		$register_resources = static function () {
+			ExtensibleAbilities::register_resource( 'ticket', self::get_ticket_resource_args() );
+			ExtensibleAbilities::register_resource( 'id_ticket', array( 'query_clauses' => array( 'include_ids', 'exclude_ids' ) ) + self::get_ticket_resource_args() );
+		};
+		$register           = static function () {
+			foreach ( array( 'ticket', 'id_ticket' ) as $resource ) {
+				ExtensibleAbilities::register_query_filter(
+					array(
+						'resource'  => $resource,
+						'namespace' => 'test-ext',
+						'filter'    => 'tagged',
+						'schema'    => array( 'type' => 'boolean' ),
+						'callback'  => static fn( bool $tagged ) => $tagged
+							? array(
+								'tax_query'   => array( array( 'taxonomy' => 'ticket_tag' ) ), // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_tax_query
+								'include_ids' => array( 3, 5 ),
+							)
+							: array( 'exclude_ids' => array( 7 ) ),
+					)
+				);
+			}
+		};
+		add_action( 'woocommerce_extensible_abilities_resources_init', $register_resources );
+		add_action( 'woocommerce_extensible_abilities_init', $register );
+		$this->get_ability( 'woocommerce/products-query' )['input_schema'];
+		remove_action( 'woocommerce_extensible_abilities_resources_init', $register_resources );
+		remove_action( 'woocommerce_extensible_abilities_init', $register );
+
+		$input = static fn( bool $tagged ) => array( 'filters' => array( 'extensions' => array( 'test-ext' => array( 'tagged' => $tagged ) ) ) );
+
+		$this->assertSame(
+			array(
+				'tax_query'   => array( array( array( 'taxonomy' => 'ticket_tag' ) ) ), // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_tax_query
+				'include_ids' => array( 3, 5 ),
+			),
+			ExtensibleAbilities::get_query_args( 'ticket', $input( true ) )
+		);
+		$this->assertSame( 'woocommerce_ability_extension_filter_failed', ExtensibleAbilities::get_query_args( 'id_ticket', $input( true ) )->get_error_code(), 'The resource does not name tax_query.' );
+		$this->assertSame( array( 'exclude_ids' => array( 7 ) ), ExtensibleAbilities::get_query_args( 'id_ticket', $input( false ) ) );
 	}
 
 	/**
@@ -1139,6 +1201,54 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		foreach ( $list as $listed ) {
 			$this->assertSame( 'primed-' . $listed[ $id_key ], $listed['extensions']['test-ext']['primed'] );
 		}
+	}
+
+	/**
+	 * @testdox Should apply the include_ids and exclude_ids of an extension filter in the $resource_name list ability.
+	 * @dataProvider provide_filtered_list_abilities
+	 *
+	 * @param string   $resource_name Resource the ability lists.
+	 * @param string   $ability       List ability.
+	 * @param string   $list_key      Output key of the list.
+	 * @param callable $create_input  Creates two objects and returns the ability input that lists them.
+	 */
+	public function test_list_abilities_apply_extension_filters( string $resource_name, string $ability, string $list_key, callable $create_input ): void {
+		$target = 0;
+		$this->add_test_action(
+			'woocommerce_extensible_abilities_init',
+			static function () use ( $resource_name, &$target ) {
+				ExtensibleAbilities::register_query_filter(
+					array(
+						'resource'  => $resource_name,
+						'namespace' => 'test-ext',
+						'filter'    => 'only',
+						'schema'    => array( 'type' => 'boolean' ),
+						'callback'  => static function ( bool $only ) use ( &$target ) {
+							return array( $only ? 'include_ids' : 'exclude_ids' => array( $target ) );
+						},
+					)
+				);
+			}
+		);
+
+		$input  = $create_input();
+		$id_key = 'customer' === $resource_name ? 'user_id' : 'id';
+		$ids    = array_column( $this->run_ability( $ability, $input )[ $list_key ], $id_key );
+		$target = $ids[0];
+		$run    = fn( bool $only ) => array_column( $this->run_ability( $ability, $input + array( 'filters' => array( 'extensions' => array( 'test-ext' => array( 'only' => $only ) ) ) ) )[ $list_key ], $id_key );
+
+		$this->assertCount( 2, $ids );
+		$this->assertSame( array( $ids[0] ), $run( true ) );
+		$this->assertSame( array( $ids[1] ), $run( false ) );
+	}
+
+	/**
+	 * List abilities that apply extension filters, with a fixture factory for each.
+	 *
+	 * @return array<string, array>
+	 */
+	public function provide_filtered_list_abilities(): array {
+		return array_intersect_key( $this->provide_list_abilities(), array_flip( array( 'product', 'customer', 'order_refund' ) ) );
 	}
 
 	/**
