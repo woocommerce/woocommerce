@@ -576,6 +576,24 @@ class Found_From_Test extends BaseTestCase {
 	}
 
 	/**
+	 * A refund that failed to save keeps its value, so the eraser reports the order as retained, not removed.
+	 */
+	public function test_erase_reports_a_refund_that_failed_to_save_as_retained(): void {
+		global $wc_get_orders_mock_return;
+		$order  = new WC_Order();
+		$refund = new WC_Order();
+		$refund->set_items( array( $this->line_item( array( Found_From::META_KEY => '/shop' ) ) ) );
+		$refund->save_error = new \Exception( 'A save callback threw.' );
+		$order->set_refunds( array( $refund ) );
+		$wc_get_orders_mock_return = array( $order );
+
+		$response = Found_From::erase( 'shopper@example.com', 1 );
+
+		$this->assertFalse( $response['items_removed'] );
+		$this->assertTrue( $response['items_retained'] );
+	}
+
+	/**
 	 * The eraser and the retention hook are registered when the package loads.
 	 */
 	public function test_loading_the_package_registers_the_privacy_hooks(): void {

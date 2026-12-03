@@ -256,26 +256,41 @@ class Found_From {
 	}
 
 	/**
-	 * Drop the page key from every line of the order and of its refunds, which copy their lines' meta.
-	 * Changed refunds are saved here; the caller saves the order.
+	 * Drop the page key from every line of the order and of its refunds. Changed refunds are saved here; the caller saves the order.
 	 *
 	 * @param WC_Order $order The order.
 	 * @return bool Whether any line had one.
 	 */
 	public static function forget( $order ) {
-		if ( ! $order instanceof WC_Order ) {
-			return false;
-		}
-
-		$removed = self::forget_on_lines( $order );
-		foreach ( $order->get_refunds() as $refund ) {
-			if ( is_object( $refund ) && self::forget_on_lines( $refund ) ) {
-				$refund->save();
-				$removed = true;
+		$changed = self::forget_unsaved( $order );
+		foreach ( $changed as $object ) {
+			if ( $object !== $order ) {
+				$object->save();
 			}
 		}
 
-		return $removed;
+		return array() !== $changed;
+	}
+
+	/**
+	 * Drop the page key from the lines of the order and of its refunds, which copy their lines' meta, without saving.
+	 *
+	 * @param WC_Order $order The order.
+	 * @return array The order and refunds that had one.
+	 */
+	private static function forget_unsaved( $order ) {
+		if ( ! $order instanceof WC_Order ) {
+			return array();
+		}
+
+		$changed = self::forget_on_lines( $order ) ? array( $order ) : array();
+		foreach ( $order->get_refunds() as $refund ) {
+			if ( self::forget_on_lines( $refund ) ) {
+				$changed[] = $refund;
+			}
+		}
+
+		return $changed;
 	}
 
 	/**
@@ -325,7 +340,9 @@ class Found_From {
 		return Order_Reference::erase_from_orders(
 			$email_address,
 			$page,
-			array( __CLASS__, 'forget' ),
+			static function ( $order ) {
+				return self::forget_unsaved( $order );
+			},
 			__( 'Removed the pages WooCommerce Analytics recorded products were found on.', 'woocommerce-analytics' )
 		);
 	}
