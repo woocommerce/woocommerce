@@ -79,6 +79,14 @@ class DataStore extends SqlQuery implements DataStoreInterface {
 	protected $cache_timeout = 3600;
 
 	/**
+	 * Maximum number of intervals a metric-sorted stats report may generate.
+	 *
+	 * @since 11.5.0
+	 * @var int
+	 */
+	protected const MAX_STATS_INTERVAL_COUNT = 10000;
+
+	/**
 	 * Cache identifier.
 	 *
 	 * @var string

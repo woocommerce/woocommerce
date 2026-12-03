@@ -95,7 +95,16 @@ trait StatsDataStoreTrait {
 	public function get_noncached_data( $query_args ) {
 		$params                  = $this->get_limit_params( $query_args );
 		$expected_interval_count = TimeInterval::intervals_between( $query_args['after'], $query_args['before'], $query_args['interval'] );
-		$total_pages             = (int) ceil( $expected_interval_count / $params['per_page'] );
+
+		if ( 'date' !== strtolower( (string) $query_args['orderby'] ) && $expected_interval_count > self::MAX_STATS_INTERVAL_COUNT ) {
+			return new \WP_Error(
+				'woocommerce_analytics_report_intervals_exceeded',
+				__( 'The requested date range is too large for the selected interval. Choose a shorter date range or a larger interval.', 'woocommerce' ),
+				array( 'status' => 400 )
+			);
+		}
+
+		$total_pages = (int) ceil( $expected_interval_count / $params['per_page'] );
 
 		// Default, empty data object.
 		$data = (object) array(
