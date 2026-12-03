@@ -476,7 +476,7 @@ class Image extends Abstract_Block_Renderer {
 		 * Takes the same arguments as `woocommerce_email_editor_gallery_cropped_image_url`, so one
 		 * callback can serve both. Return the URL unchanged to keep the uncropped image.
 		 *
-		 * @since 2.21.0
+		 * @since 3.0.0
 		 *
 		 * @param string $image_url    The original image URL.
 		 * @param string $aspect_ratio The block's aspect ratio (e.g. "1", "4/3").
