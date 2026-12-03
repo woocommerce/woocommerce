@@ -49,6 +49,7 @@ class ScheduledScanTest extends ScheduledScanTestCase {
 	 * @testdox Opening WooCommerce settings queues the first scan without the daily runs, which start once AI tools or Sales readiness is opened.
 	 */
 	public function test_settings_page_queues_the_first_scan(): void {
+		$this->turn_daily_checks_on();
 		do_action( 'woocommerce_settings_page_init' );
 
 		$this->assertCount( 1, $this->pending( ScheduledScan::RUN_NOW_HOOK ) );
@@ -73,6 +74,7 @@ class ScheduledScanTest extends ScheduledScanTestCase {
 	 * @testdox The first scan is queued once on a store never checked, and not again once a report is stored.
 	 */
 	public function test_queue_first_only_before_the_first_report(): void {
+		$this->turn_daily_checks_on();
 		delete_option( AgentReadiness::REPORT_OPTION );
 
 		$this->sut->queue_first();
@@ -99,6 +101,7 @@ class ScheduledScanTest extends ScheduledScanTestCase {
 	 * @testdox With a scan running, the first page read doesn't read the report, so the view reads it only after its own pending check.
 	 */
 	public function test_queue_first_checks_pending_before_reading_the_report(): void {
+		$this->turn_daily_checks_on();
 		$this->sut->queue();
 		$reads = 0;
 		$count = static function ( $pre ) use ( &$reads ) {
@@ -118,6 +121,7 @@ class ScheduledScanTest extends ScheduledScanTestCase {
 	 * @testdox On a store already checked, opening WooCommerce settings queues nothing and leaves the daily runs alone.
 	 */
 	public function test_settings_page_on_a_checked_store(): void {
+		$this->turn_daily_checks_on();
 		wc_get_container()->get( AgentReadiness::class )->refresh_report();
 
 		$this->sut->handle_settings_page_init();
@@ -132,6 +136,7 @@ class ScheduledScanTest extends ScheduledScanTestCase {
 	 * @testdox Settings pages still open, without queueing, when Action Scheduler isn't loaded.
 	 */
 	public function test_settings_page_without_action_scheduler(): void {
+		$this->turn_daily_checks_on();
 		$this->register_legacy_proxy_function_mocks(
 			array( 'function_exists' => fn( string $name ) => 0 !== strpos( $name, 'as_' ) && function_exists( $name ) )
 		);
@@ -140,6 +145,21 @@ class ScheduledScanTest extends ScheduledScanTestCase {
 
 		$this->assertFalse( get_option( ScheduledScan::FIRST_SCAN_OPTION ) );
 		$this->assertSame( array(), $this->pending( ScheduledScan::RUN_NOW_HOOK ) );
+	}
+
+	/**
+	 * @testdox Automatic checks are off until turned on, so opening settings or the page queues nothing and a run schedules no night.
+	 */
+	public function test_daily_checks_are_off_until_turned_on(): void {
+		$this->assertFalse( ScheduledScan::daily_enabled() );
+
+		do_action( 'woocommerce_settings_page_init' );
+		$this->assertFalse( $this->sut->queue_first() );
+		$this->sut->run();
+
+		$this->assertSame( array(), $this->pending( ScheduledScan::RUN_NOW_HOOK ) );
+		$this->assertFalse( get_option( ScheduledScan::FIRST_SCAN_OPTION ) );
+		$this->assertFalse( as_next_scheduled_action( ScheduledScan::DAILY_HOOK, array(), ScheduledScan::GROUP ) );
 	}
 
 	/**
@@ -153,8 +173,10 @@ class ScheduledScanTest extends ScheduledScanTestCase {
 			delete_option( ScheduledScan::DAILY_OPTION );
 		}
 		$this->assertSame( array(), $this->pending( ScheduledScan::RUN_NOW_HOOK ) );
+		$this->assertFalse( $this->sut->queue_first(), 'With the setting cleared, checks stay off' );
 
-		$this->assertTrue( $this->sut->queue_first(), 'Turned back on before any check, the first scan is still queued' );
+		$this->turn_daily_checks_on();
+		$this->assertTrue( $this->sut->queue_first(), 'Turned on before any check, the first scan is still queued' );
 	}
 
 	/**
@@ -299,6 +321,7 @@ class ScheduledScanTest extends ScheduledScanTestCase {
 	 * @testdox A run stores the report and leaves exactly one daily run scheduled.
 	 */
 	public function test_run_stores_report_and_schedules_daily_run(): void {
+		$this->turn_daily_checks_on();
 		WC_Helper_Product::create_simple_product();
 
 		$this->sut->run();
@@ -314,6 +337,7 @@ class ScheduledScanTest extends ScheduledScanTestCase {
 	 * @testdox The daily run is scheduled for the store's night slot: within a day, between 1:00 and 5:00 on the store's clock, at the same minute each time.
 	 */
 	public function test_daily_run_is_scheduled_at_night_in_site_time(): void {
+		$this->turn_daily_checks_on();
 		try {
 			update_option( 'timezone_string', 'Pacific/Auckland' );
 
@@ -452,6 +476,7 @@ class ScheduledScanTest extends ScheduledScanTestCase {
 			return new \WP_Error( 'http_request_failed', 'Operation timed out' );
 		};
 		add_filter( 'pre_http_request', $fail );
+		$this->turn_daily_checks_on();
 		WC_Helper_Product::create_simple_product();
 
 		$this->sut->run();
@@ -469,6 +494,7 @@ class ScheduledScanTest extends ScheduledScanTestCase {
 	 * @testdox A scan that throws still leaves the next daily run scheduled.
 	 */
 	public function test_failed_scan_keeps_daily_run(): void {
+		$this->turn_daily_checks_on();
 		add_filter(
 			'woocommerce_agent_readiness_rules',
 			static function () {
@@ -504,6 +530,7 @@ class ScheduledScanTest extends ScheduledScanTestCase {
 	 * @testdox The daily run still scans when the switch is on.
 	 */
 	public function test_daily_run_scans_when_the_switch_is_on(): void {
+		$this->turn_daily_checks_on();
 		WC_Helper_Product::create_simple_product();
 
 		$this->run_daily_hook();
@@ -548,6 +575,7 @@ class ScheduledScanTest extends ScheduledScanTestCase {
 	 * @testdox Turning daily checks on while the first check is running keeps the next run that check already queued.
 	 */
 	public function test_enabling_daily_checks_during_the_first_scan_keeps_its_next_run(): void {
+		$this->turn_daily_checks_on();
 		delete_option( AgentReadiness::REPORT_OPTION );
 		WC_Helper_Product::create_simple_product();
 

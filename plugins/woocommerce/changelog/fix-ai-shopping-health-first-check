@@ -1,4 +1,4 @@
 Significance: patch
 Type: fix
 
-Start the first AI shopping health check when WooCommerce settings or AI shopping health are first opened, and start requested checks right away instead of up to a minute later.
+Start a requested AI shopping health check right away. Automatic daily checks are off until turned on; the first one then runs when WooCommerce settings or AI shopping health is opened.

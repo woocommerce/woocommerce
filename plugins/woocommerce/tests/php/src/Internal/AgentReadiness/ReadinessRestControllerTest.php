@@ -31,6 +31,7 @@ class ReadinessRestControllerTest extends WC_REST_Unit_Test_Case {
 		// Report tests stay offline: store output checks would load the test site's pages.
 		StoreOutputChecksTest::block_requests();
 		delete_option( AgentReadiness::REPORT_OPTION );
+		delete_option( ScheduledScan::DAILY_OPTION );
 		as_unschedule_all_actions( ScheduledScan::RUN_NOW_HOOK );
 		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
 	}
@@ -148,9 +149,9 @@ class ReadinessRestControllerTest extends WC_REST_Unit_Test_Case {
 		$this->assertStringContainsString( 'Site: ' . home_url(), $data['text'] );
 		$this->assertStringContainsString( 'WooCommerce version: ' . WC_VERSION, $data['text'] );
 		$this->assertStringContainsString( 'Last checked: Not checked yet', $data['text'] );
-		$this->assertStringContainsString( "\nDaily checks: On\n", $data['text'], 'Support sees whether the store is checked each day' );
-		update_option( ScheduledScan::DAILY_OPTION, 'no' );
-		$this->assertStringContainsString( "\nDaily checks: Off\n", $this->server->dispatch( new WP_REST_Request( 'GET', '/wc/v3/agent-readiness/support-report' ) )->get_data()['text'] );
+		$this->assertStringContainsString( "\nDaily checks: Off\n", $data['text'], 'Daily checks are off until the merchant turns them on' );
+		update_option( ScheduledScan::DAILY_OPTION, 'yes', false );
+		$this->assertStringContainsString( "\nDaily checks: On\n", $this->server->dispatch( new WP_REST_Request( 'GET', '/wc/v3/agent-readiness/support-report' ) )->get_data()['text'] );
 		delete_option( ScheduledScan::DAILY_OPTION );
 		$this->assertStringContainsString( "AI shopping: Off\nStore visibility: Live", $data['text'] );
 		$this->assertStringContainsString( "### Store checks ###\n\nNot checked yet", $data['text'] );
@@ -414,6 +415,7 @@ class ReadinessRestControllerTest extends WC_REST_Unit_Test_Case {
 			),
 			false
 		);
+		update_option( ScheduledScan::DAILY_OPTION, 'yes', false );
 		$text = $this->server->dispatch( new WP_REST_Request( 'GET', '/wc/v3/agent-readiness/support-report' ) )->get_data()['text'];
 		$this->assertStringContainsString( "### Store checks ###\n\nYour store wasn’t live at the last check. If your store is live now, these checks run at the next daily check. To run them now, select Check again.", $text );
 		$this->assertStringNotContainsString( 'Your hosting setup blocked', $text );

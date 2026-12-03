@@ -12,11 +12,12 @@ defined( 'ABSPATH' ) || exit;
  * Runs the readiness scan in Action Scheduler instead of the page request,
  * and keeps the stored report fresh with one run a day.
  *
- * Each run schedules the next one for the coming night, on the store's clock
- * (next_daily_run()), unless the merchant turned daily checks off (DAILY_OPTION),
- * so nothing is queued until the first scan: opening WooCommerce settings or
- * Sales readiness queues it (queue_first()), as do Check your store and the REST
- * API, and no other request pays for a scheduling check. A requested scan starts the queue
+ * Daily checks are off until the merchant turns them on (DAILY_OPTION). Each run
+ * then schedules the next one for the coming night, on the store's clock
+ * (next_daily_run()). With daily checks on, nothing is queued until the first scan:
+ * opening WooCommerce settings or Sales readiness queues it (queue_first()), as do
+ * Check your store and the REST API, and no other request pays for a scheduling
+ * check. A requested scan starts the queue
  * runner at once, so it doesn't wait for the next WP-Cron run. The next run is
  * scheduled before the scan, so a scan that fails or times out does not end the chain. Cancelling the scheduled actions
  * under Tools > Scheduled Actions stops the chain until the next manual check.
@@ -295,12 +296,12 @@ class ScheduledScan implements RegisterHooksInterface {
 	}
 
 	/**
-	 * Whether the store is checked every day. On unless the merchant turned it off.
+	 * Whether the store is checked every day. Off until the merchant turns it on.
 	 *
 	 * @since 11.4.0
 	 */
 	public static function daily_enabled(): bool {
-		return 'no' !== get_option( self::DAILY_OPTION, 'yes' );
+		return 'yes' === get_option( self::DAILY_OPTION, 'no' );
 	}
 
 	/**
@@ -359,7 +360,7 @@ class ScheduledScan implements RegisterHooksInterface {
 			)
 		);
 
-		return ! is_string( $value ) || 'no' !== $value;
+		return 'yes' === $value;
 	}
 
 	/**

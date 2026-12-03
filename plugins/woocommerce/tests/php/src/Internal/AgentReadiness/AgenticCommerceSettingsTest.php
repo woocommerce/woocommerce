@@ -55,6 +55,7 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 			grant_super_admin( get_current_user_id() );
 		}
 		delete_option( 'woocommerce_feature_ucp_enabled' );
+		delete_option( ScheduledScan::DAILY_OPTION );
 		$this->sut = wc_get_container()->get( AgenticCommerceSettings::class );
 	}
 
@@ -748,6 +749,7 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 			'name'    => 'Robots file allows AI assistants',
 			'fix_url' => '',
 		);
+		update_option( ScheduledScan::DAILY_OPTION, 'yes', false );
 		update_option( AgentReadiness::REPORT_OPTION, array( 'store_checks' => array( $launched( true ), $sitemap, $robots ) ), false );
 		$this->assertSame( 'This check couldn’t run. It runs again each day, or select Check again to run it now.', $this->row( 'Add a sitemap that lists your products' )['text'], 'Titled by what the check looks for, not as if it passed' );
 
@@ -776,6 +778,7 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 		$this->assertTrue( $card['rows'][0]['waiting'], 'Screen readers hear Not checked yet' );
 
 		// Checked while coming soon, then launched: wait for the next check, don't blame hosting.
+		update_option( ScheduledScan::DAILY_OPTION, 'yes', false );
 		update_option( 'woocommerce_coming_soon', 'no' );
 		update_option( AgentReadiness::REPORT_OPTION, array( 'store_checks' => array( $launched( false ), $sitemap, array( 'ok' => null ) + $robots ) ), false );
 		$card = array_column( $this->view()['sections'], null, 'id' )['find'];
@@ -807,6 +810,7 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 			return array( $card['badge']['text'], array_column( $card['rows'], null, 'id' ) );
 		};
 
+		update_option( ScheduledScan::DAILY_OPTION, 'yes', false );
 		update_option( AgentReadiness::REPORT_OPTION, array( 'store_checks' => array( $check( 'launched', false, array( 'group' => 'access' ) ), $check( 'sitemap_lists_products', null ), $check( 'robots_txt', true ) ) ), false );
 		list( $badge, $by_id ) = $rows();
 		$this->assertSame( 'Not checked yet', $badge );
@@ -2223,6 +2227,7 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 	 * @testdox The first visit starts the first check, so the page shows it running; once it stalls, the button stays disabled and the page says scheduled actions aren't running.
 	 */
 	public function test_output_run_pending_and_stalled(): void {
+		update_option( ScheduledScan::DAILY_OPTION, 'yes', false );
 		delete_option( AgentReadiness::REPORT_OPTION );
 		delete_option( ScheduledScan::FIRST_SCAN_OPTION );
 		as_unschedule_all_actions( ScheduledScan::RUN_NOW_HOOK );
