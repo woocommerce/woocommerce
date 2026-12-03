@@ -9,10 +9,13 @@ import { __ } from '@wordpress/i18n';
  * Internal dependencies
  */
 import { Subscription } from '../../types';
+import { ADMIN_URL } from '../../../../../utils/admin-settings';
+import { NoticeStatus } from '../../../../contexts/types';
 import {
-	ADMIN_URL,
-	getAdminSetting,
-} from '../../../../../utils/admin-settings';
+	addNotice,
+	getReviewUrl,
+	removeNotice,
+} from '../../../../utils/functions';
 
 export default function ActionsDropdownMenu( props: {
 	subscription: Subscription;
@@ -26,22 +29,37 @@ export default function ActionsDropdownMenu( props: {
 		},
 	];
 
-	const reviewURL = getAdminSetting( 'wccomHelper', {} ).reviewURL;
-
-	if (
-		props.subscription.can_review &&
-		props.subscription.product_key &&
-		reviewURL
-	) {
+	if ( props.subscription.can_review && props.subscription.product_key ) {
 		controls.unshift( {
 			title: __( 'Leave a review', 'woocommerce' ),
 			onClick: () => {
-				const url = new URL( reviewURL );
-				url.searchParams.set(
-					'wc-helper-product-key',
-					props.subscription.product_key
-				);
-				window.open( url.toString(), '_blank', 'noopener' );
+				const { subscription } = props;
+				// Open the tab within the click so popup blockers allow it, and point it at the link once it arrives.
+				const tab = window.open( '', '_blank' );
+
+				removeNotice( subscription.product_key );
+
+				getReviewUrl( subscription )
+					.then( ( url ) => {
+						if ( ! tab ) {
+							window.location.href = url;
+							return;
+						}
+						tab.opener = null;
+						tab.location.href = url;
+					} )
+					.catch( ( error: { message?: string } ) => {
+						tab?.close();
+						addNotice(
+							subscription.product_key,
+							error?.message ||
+								__(
+									"We couldn't open the review form on WooCommerce.com. Try again in a few minutes.",
+									'woocommerce'
+								),
+							NoticeStatus.Error
+						);
+					} );
 			},
 		} );
 	}

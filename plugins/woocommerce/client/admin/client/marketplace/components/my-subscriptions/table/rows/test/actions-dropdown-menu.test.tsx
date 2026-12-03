@@ -1,29 +1,28 @@
 /**
  * External dependencies
  */
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import React from 'react';
-
-const REVIEW_URL =
-	'https://store.test/wp-admin/admin.php?page=wc-addons&section=helper&wc-helper-review=1&wc-helper-nonce=abc';
 
 jest.mock( '../../../../../../utils/admin-settings', () => ( {
 	ADMIN_URL: 'https://store.test/wp-admin/',
-	getAdminSetting: jest.fn(),
+} ) );
+
+jest.mock( '../../../../../utils/functions', () => ( {
+	addNotice: jest.fn(),
+	getReviewUrl: jest.fn(),
+	removeNotice: jest.fn(),
 } ) );
 
 /**
  * Internal dependencies
  */
-import { getAdminSetting } from '../../../../../../utils/admin-settings';
+import { addNotice, getReviewUrl } from '../../../../../utils/functions';
+import { NoticeStatus } from '../../../../../contexts/types';
 import ActionsDropdownMenu from '../actions-dropdown-menu';
 import { Subscription } from '../../../types';
 
-function openMenu(
-	subscription: Partial< Subscription >,
-	reviewURL = REVIEW_URL
-) {
-	( getAdminSetting as jest.Mock ).mockReturnValue( { reviewURL } );
+function openMenu( subscription: Partial< Subscription > ) {
 	render(
 		<ActionsDropdownMenu
 			subscription={
@@ -38,29 +37,41 @@ function openMenu(
 	fireEvent.click( screen.getByRole( 'button', { name: 'Actions' } ) );
 }
 
+function clickReview() {
+	fireEvent.click(
+		screen.getByRole( 'menuitem', { name: 'Leave a review' } )
+	);
+}
+
 describe( 'ActionsDropdownMenu', () => {
+	let tab: { opener: unknown; location: { href: string }; close: jest.Mock };
+
+	beforeEach( () => {
+		jest.clearAllMocks();
+		tab = { opener: window, location: { href: '' }, close: jest.fn() };
+		jest.spyOn( window, 'open' ).mockReturnValue(
+			tab as unknown as typeof window
+		);
+	} );
+
+	afterEach( () => {
+		jest.restoreAllMocks();
+	} );
+
 	it.each( [
 		[
 			'shows the review item when WooCommerce.com allows it',
 			{ can_review: true },
-			REVIEW_URL,
 			true,
 		],
-		[ 'hides the review item without can_review', {}, REVIEW_URL, false ],
+		[ 'hides the review item without can_review', {}, false ],
 		[
 			'hides the review item on rows without a product key',
 			{ can_review: true, product_key: '' },
-			REVIEW_URL,
 			false,
 		],
-		[
-			'hides the review item when the page has no review route',
-			{ can_review: true },
-			'',
-			false,
-		],
-	] )( '%s', ( _, subscription, reviewURL, expected ) => {
-		openMenu( subscription, reviewURL );
+	] )( '%s', ( _, subscription, expected ) => {
+		openMenu( subscription );
 
 		expect(
 			Boolean(
@@ -69,25 +80,39 @@ describe( 'ActionsDropdownMenu', () => {
 		).toBe( expected );
 	} );
 
-	it( 'opens the review route for the row in a new tab', () => {
-		const open = jest.spyOn( window, 'open' ).mockImplementation();
+	it( 'sends the tab it opened to the review link', async () => {
+		( getReviewUrl as jest.Mock ).mockResolvedValue(
+			'https://woocommerce.com/products/test/'
+		);
 		openMenu( { can_review: true } );
 
-		fireEvent.click(
-			screen.getByRole( 'menuitem', {
-				name: 'Leave a review',
-			} )
-		);
+		clickReview();
 
-		const url = new URL( open.mock.calls[ 0 ][ 0 ] as string );
-		expect( url.searchParams.get( 'wc-helper-review' ) ).toBe( '1' );
-		expect( url.searchParams.get( 'wc-helper-product-key' ) ).toBe(
-			'test-key'
+		expect( window.open ).toHaveBeenCalledWith( '', '_blank' );
+		await waitFor( () =>
+			expect( tab.location.href ).toBe(
+				'https://woocommerce.com/products/test/'
+			)
 		);
-		expect( open.mock.calls[ 0 ].slice( 1 ) ).toEqual( [
-			'_blank',
-			'noopener',
-		] );
-		open.mockRestore();
+		expect( tab.opener ).toBeNull();
+		expect( addNotice ).not.toHaveBeenCalled();
+	} );
+
+	it( 'closes the tab and shows the error when there is no link', async () => {
+		( getReviewUrl as jest.Mock ).mockRejectedValue( {
+			code: 'woocommerce_helper_review_url_failed',
+			message: 'Try again later.',
+		} );
+		openMenu( { can_review: true } );
+
+		clickReview();
+
+		await waitFor( () => expect( tab.close ).toHaveBeenCalled() );
+		expect( addNotice ).toHaveBeenCalledWith(
+			'test-key',
+			'Try again later.',
+			NoticeStatus.Error
+		);
+		expect( tab.location.href ).toBe( '' );
 	} );
 } );
