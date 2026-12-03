@@ -1072,7 +1072,7 @@ class WC_Coupon_Data_Store_CPT extends WC_Data_Store_WP implements WC_Coupon_Dat
 
 		$ids = array();
 		foreach ( $rows as $row ) {
-			if ( wc_is_same_coupon( wc_sanitize_coupon_code( $row->post_title ), $code ) ) {
+			if ( wc_is_same_coupon( $row->post_title, $code ) ) {
 				$ids[] = $row->ID;
 			}
 		}

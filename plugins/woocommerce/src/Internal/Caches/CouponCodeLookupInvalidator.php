@@ -163,7 +163,7 @@ class CouponCodeLookupInvalidator {
 				return true;
 			}
 
-			if ( '' !== $code && ! wc_is_same_coupon( wc_sanitize_coupon_code( $post->post_title ), $code ) ) {
+			if ( '' !== $code && ! wc_is_same_coupon( $post->post_title, $code ) ) {
 				return true;
 			}
 		}
