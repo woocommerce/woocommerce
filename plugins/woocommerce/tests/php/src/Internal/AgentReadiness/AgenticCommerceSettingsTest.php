@@ -1237,6 +1237,76 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Missing barcode numbers rank after every other issue in Fix first when most of their example products have the store name as brand, and still show when nothing else is left.
+	 */
+	public function test_output_fix_first_ranks_own_brand_barcodes_last(): void {
+		$this->make_every_step_pass();
+		$name = get_option( 'blogname' );
+		update_option( 'blogname', 'Hill Roasters' );
+		$ids = array();
+		foreach ( array( 'hill roasters', 'Hill Roasters', 'Acme' ) as $brand ) {
+			$product = WC_Helper_Product::create_simple_product();
+			wp_set_object_terms( $product->get_id(), $brand, 'product_brand' );
+			$ids[] = $product->get_id();
+		}
+		$check  = static fn( string $id, int $count, float $share, string $effect, array $product_ids = array() ): array => array(
+			'id'          => $id,
+			'label'       => $id . ' label',
+			'why'         => $id . ' why.',
+			'fix'         => $id . ' fix.',
+			'channels'    => array(
+				'chatgpt' => array(
+					'field'  => 'field',
+					'effect' => $effect,
+				),
+			),
+			'count'       => $count,
+			'product_ids' => $product_ids,
+			'sales_share' => $share,
+		);
+		$report = static fn( array $gtin_ids, bool $others = true ): array => array(
+			'generated_at' => gmdate( 'c' ),
+			'products'     => 40,
+			'store_checks' => array(),
+			'channels'     => array(),
+			'checks'       => array_merge(
+				array( $check( 'missing_gtin', 30, 0.9, ReadinessRule::EFFECT_GAPS, $gtin_ids ) ),
+				$others ? array(
+					$check( 'missing_images', 1, 0.02, ReadinessRule::EFFECT_NOT_LISTABLE ),
+					$check( 'uncategorised', 2, 0.05, ReadinessRule::EFFECT_GAPS ),
+					$check( 'title_too_long', 1, 0.01, ReadinessRule::EFFECT_GAPS ),
+				) : array()
+			),
+			'sales'        => array(
+				'days'   => 90,
+				'orders' => 30,
+			),
+		);
+		$ranked = fn(): array => array_column( $this->view()['fix_first']['items'], 'id' );
+
+		try {
+			update_option( AgentReadiness::REPORT_OPTION, $report( array( $ids[2] ) ) );
+			$this->assertSame( array( 'missing_images', 'missing_gtin', 'uncategorised' ), $ranked(), 'Another brand: barcodes rank by their share of sales' );
+
+			update_option( AgentReadiness::REPORT_OPTION, $report( array( $ids[0], $ids[2] ) ) );
+			$this->assertSame( array( 'missing_images', 'missing_gtin', 'uncategorised' ), $ranked(), 'Half the examples are the store brand: not most, so the rank stays' );
+
+			update_option( AgentReadiness::REPORT_OPTION, $report( $ids ) );
+			$this->assertSame( array( 'missing_images', 'uncategorised', 'title_too_long' ), $ranked(), 'Most examples are the store brand: barcodes rank after every other issue, here out of the top 3' );
+			$row = array_column( array_column( $this->view()['sections'], null, 'id' )['products']['rows'], null, 'id' )['missing_gtin'] ?? null;
+			$this->assertNotNull( $row, 'The check still reports on its card' );
+			$this->assertSame( ReadinessCopy::GS1_URL, $row['fix_link']['href'], 'Its fix line links GS1' );
+
+			update_option( AgentReadiness::REPORT_OPTION, $report( $ids, false ) );
+			$fix_first = $this->view()['fix_first'];
+			$this->assertSame( array( 'missing_gtin' ), array_column( $fix_first['items'], 'id' ), 'With nothing else to fix, barcodes still show' );
+			$this->assertSame( 'Helps shoppers find products', $fix_first['items'][0]['tier'] );
+		} finally {
+			update_option( 'blogname', $name );
+		}
+	}
+
+	/**
 	 * @testdox Fix first lists the failing required steps, then the top 3 issues: what keeps products off a channel, then what makes them harder to find, each ranked by its share of sales.
 	 */
 	public function test_output_fix_first_ranks_by_sales(): void {
@@ -1752,7 +1822,7 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 		$this->assertNotNull( $view['fix_first'], 'When it last ran, Fix first, then a card per question' );
 		$brand = $this->row( 'Add a brand to ' . $product->get_name() );
 		$this->assertSame( 'ChatGPT only lists products that have a brand. In Google and Copilot, a brand makes products easier to find.', $brand['text'], 'One failing product is named in the title; the text says why a brand matters' );
-		$this->assertSame( '', $brand['fix'], 'Adding a brand needs no fix line' );
+		$this->assertSame( 'If you make your own products, use your store name as the brand.', $brand['fix'], 'One product needs no where-to-find line, only what to use as the brand when the store makes it' );
 		$this->assertStringNotContainsString( 'Required by', $json );
 		$this->assertStringNotContainsString( 'Harder to find on', $json, 'Only channels that can\'t list the product are tagged' );
 		$this->assertSame( 'View product', $brand['link']['text'], 'One product, as in the design' );

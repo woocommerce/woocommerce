@@ -187,6 +187,33 @@ class ReadinessChecksTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox A product's brand is the store's when it matches the store name, ignoring case, extra spaces and entities; several brands, another brand, none, or a store with no name don't match.
+	 */
+	public function test_is_store_brand(): void {
+		$name = get_option( 'blogname' );
+		update_option( 'blogname', 'Hill &amp; Vale  Roasters' );
+		try {
+			$product = WC_Helper_Product::create_simple_product();
+			$this->assertFalse( ProductFields::is_store_brand( $product ), 'No brand' );
+
+			wp_set_object_terms( $product->get_id(), ' hill & vale roasters ', 'product_brand' );
+			$this->assertTrue( ProductFields::is_store_brand( wc_get_product( $product->get_id() ) ), 'Case, spaces and entities differ' );
+
+			wp_set_object_terms( $product->get_id(), array( 'Hill & Vale Roasters', 'Acme' ), 'product_brand' );
+			$this->assertFalse( ProductFields::is_store_brand( wc_get_product( $product->get_id() ) ), 'Several brands' );
+
+			wp_set_object_terms( $product->get_id(), 'Acme', 'product_brand' );
+			$this->assertFalse( ProductFields::is_store_brand( wc_get_product( $product->get_id() ) ), 'Another brand' );
+
+			update_option( 'blogname', '' );
+			wp_set_object_terms( $product->get_id(), array(), 'product_brand' );
+			$this->assertFalse( ProductFields::is_store_brand( wc_get_product( $product->get_id() ) ), 'No store name and no brand' );
+		} finally {
+			update_option( 'blogname', $name );
+		}
+	}
+
+	/**
 	 * @testdox A variable product fails when any published variation lacks its own GTIN; the parent needs none, and virtual or disabled variations are skipped.
 	 */
 	public function test_missing_gtin_per_variation(): void {

@@ -47,7 +47,7 @@ class MissingGtinCheck extends AbstractReadinessCheck {
 	 * What to do about it.
 	 */
 	public function fix(): string {
-		return __( 'Add the GTIN (UPC, EAN or ISBN) from the packaging or supplier to the product, or to each variation of a variable product; never make one up.', 'woocommerce' );
+		return __( 'Add the GTIN (UPC, EAN or ISBN) from the packaging or supplier to the product, or to each variation of a variable product; never make one up. Products the store makes itself don\'t need one; GS1 issues GTINs to stores that want them.', 'woocommerce' );
 	}
 
 	/**

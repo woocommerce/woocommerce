@@ -63,6 +63,17 @@ class ProductFields {
 	}
 
 	/**
+	 * Whether the product's brand is the store's name, as for goods the store makes itself.
+	 * Case, extra spaces and HTML entities don't matter; a product with several brands doesn't match.
+	 *
+	 * @param \WC_Product $product Product, not a variation.
+	 */
+	public static function is_store_brand( \WC_Product $product ): bool {
+		$store = wc_strtolower( self::plain_text( (string) get_bloginfo( 'name' ) ) );
+		return '' !== $store && wc_strtolower( self::plain_text( self::brand( $product ) ) ) === $store;
+	}
+
+	/**
 	 * The brand Google for WooCommerce sends for the product when it has its
 	 * own value set, or ''. Google reads it; other channels don't.
 	 *

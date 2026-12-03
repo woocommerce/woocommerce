@@ -700,7 +700,7 @@ class ReadinessCheckPage implements RegisterHooksInterface {
 		$rows     = array();
 		foreach ( $failing as $check ) {
 			$issue  = self::product_issue( $check, $linked );
-			$rows[] = self::row( (string) ( $check['id'] ?? '' ), 'open', $issue['title'], $issue['why'], $issue['fix'], self::products_link( (int) $check['count'], (string) ( $check['id'] ?? '' ), $linked ) );
+			$rows[] = self::row( (string) ( $check['id'] ?? '' ), 'open', $issue['title'], $issue['why'], $issue['fix'], self::products_link( (int) $check['count'], (string) ( $check['id'] ?? '' ), $linked ), null, null, null, $issue['fix_link'] );
 		}
 		$listed = array();
 		foreach ( $channels as $channel_id => $channel ) {
@@ -924,9 +924,10 @@ class ReadinessCheckPage implements RegisterHooksInterface {
 	 * @param array{0:string,1:string}|null                  $badge   Badge class and text: Required.
 	 * @param array{href:string,text:string}|null            $seen_at The page a conflict was seen on.
 	 * @param array{href:string,text:string,at?:int}|null    $text_link A name in the text to link, such as a tool to test with, and where it starts.
+	 * @param array{href:string,text:string}|null            $fix_link  A name in the fix line to link.
 	 * @return array<string, mixed>
 	 */
-	private static function row( string $id, string $state, string $title, string $text, string $fix = '', ?array $link = null, ?array $badge = null, ?array $seen_at = null, ?array $text_link = null ): array {
+	private static function row( string $id, string $state, string $title, string $text, string $fix = '', ?array $link = null, ?array $badge = null, ?array $seen_at = null, ?array $text_link = null, ?array $fix_link = null ): array {
 		return array(
 			'id'        => $id,
 			'state'     => $state,
@@ -937,17 +938,19 @@ class ReadinessCheckPage implements RegisterHooksInterface {
 			'link'      => $link,
 			'seen_at'   => $seen_at,
 			'text_link' => $text_link,
+			'fix_link'  => $fix_link,
 		);
 	}
 
 	/**
 	 * Fix first: the required steps that fail, then the top FIX_FIRST_ISSUES other issues, ranked by
 	 * what they stop (listing, then findability) and, within that, by the share of sales on the
-	 * products they affect, then by how many products, then in page order.
+	 * products they affect, then by how many products, then in page order. Missing barcode numbers
+	 * on mostly own-brand products rank after everything else.
 	 *
 	 * @param array<int, array{id:string,ok:bool|null,blocks:string,group?:string,level:string,name:string,label?:string,why:string,fix:string,fix_url:string,conflict?:bool,pending?:bool,seen_at?:string}> $checks Store checks shown on the page.
 	 * @param array<string, mixed>                                                                                                                                                                           $report Stored report.
-	 * @return array<int, array{id:string,tier:int,title:string,why:string,link:array{href:string,text:string,sr?:string}|null,share:float|null,store:bool,rank:float,count:int}>
+	 * @return array<int, array{id:string,tier:int,title:string,why:string,link:array{href:string,text:string,sr?:string}|null,share:float|null,store:bool,rank:float,count:int,last:bool}>
 	 */
 	private function fix_first_items( array $checks, array $report ): array {
 		$required = array();
@@ -972,6 +975,7 @@ class ReadinessCheckPage implements RegisterHooksInterface {
 				// A store-wide issue affects every product, so it ranks as all sales.
 				'rank'  => 1.0,
 				'count' => PHP_INT_MAX,
+				'last'  => false,
 			);
 			if ( $is_required ) {
 				$required[] = $item;
@@ -999,12 +1003,26 @@ class ReadinessCheckPage implements RegisterHooksInterface {
 				'store' => false,
 				'rank'  => $rank,
 				'count' => 0.0 < $rank ? $count : $count * max( 1, $apps ),
+				// A store that makes its own goods needs no barcode numbers for them.
+				'last'  => 'missing_gtin' === ( $check['id'] ?? '' ) && self::mostly_store_brand( (array) ( $check['product_ids'] ?? array() ) ),
 			);
 		}
-		// Tier first, then the larger share of sales, then more products, then page order (usort isn't stable before PHP 8).
+		// Own-brand barcodes last, then tier, the larger share of sales, more products, and page order (usort isn't stable before PHP 8).
 		$order = array_flip( array_keys( $issues ) );
-		uksort( $issues, static fn( int $a, int $b ): int => array( $issues[ $a ]['tier'], $issues[ $b ]['rank'], $issues[ $b ]['count'], $order[ $a ] ) <=> array( $issues[ $b ]['tier'], $issues[ $a ]['rank'], $issues[ $a ]['count'], $order[ $b ] ) );
+		uksort( $issues, static fn( int $a, int $b ): int => array( $issues[ $a ]['last'], $issues[ $a ]['tier'], $issues[ $b ]['rank'], $issues[ $b ]['count'], $order[ $a ] ) <=> array( $issues[ $b ]['last'], $issues[ $b ]['tier'], $issues[ $a ]['rank'], $issues[ $a ]['count'], $order[ $b ] ) );
 		return array_merge( $required, array_slice( $issues, 0, self::FIX_FIRST_ISSUES ) );
+	}
+
+	/**
+	 * Whether more than half of a check's example products (the up to 10 the report lists, still failing)
+	 * have the store's name as their brand.
+	 *
+	 * @param array<int, mixed> $product_ids Example product ids.
+	 */
+	private static function mostly_store_brand( array $product_ids ): bool {
+		$products = array_filter( array_map( 'wc_get_product', array_map( 'intval', $product_ids ) ) );
+		$own      = array_filter( $products, array( ProductFields::class, 'is_store_brand' ) );
+		return count( $own ) * 2 > count( $products );
 	}
 
 	/**
@@ -1169,7 +1187,7 @@ class ReadinessCheckPage implements RegisterHooksInterface {
 	 *
 	 * @param array<string, mixed> $check  Failing product check from the report.
 	 * @param bool                 $linked Whether each product's failures are stored, so a few failing products can be named.
-	 * @return array{title:string,why:string,fix:string}
+	 * @return array{title:string,why:string,fix:string,fix_link:array{href:string,text:string}|null}
 	 */
 	private static function product_issue( array $check, bool $linked ): array {
 		$count = (int) ( $check['count'] ?? 0 );
@@ -1178,15 +1196,17 @@ class ReadinessCheckPage implements RegisterHooksInterface {
 		$copy  = ReadinessCopy::product_check( $id, $count, $names );
 		if ( null === $copy ) {
 			return array(
-				'title' => (string) ( $check['label'] ?? '' ),
-				'why'   => (string) ( $check['why'] ?? '' ),
-				'fix'   => (string) ( $check['fix'] ?? '' ),
+				'title'    => (string) ( $check['label'] ?? '' ),
+				'why'      => (string) ( $check['why'] ?? '' ),
+				'fix'      => (string) ( $check['fix'] ?? '' ),
+				'fix_link' => null,
 			);
 		}
 		return array(
-			'title' => $copy['action'],
-			'why'   => $copy['why'],
-			'fix'   => $copy['fix'],
+			'title'    => $copy['action'],
+			'why'      => $copy['why'],
+			'fix'      => $copy['fix'],
+			'fix_link' => $copy['fix_link'],
 		);
 	}
 
