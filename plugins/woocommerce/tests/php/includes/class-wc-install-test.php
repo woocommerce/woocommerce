@@ -500,6 +500,22 @@ class WC_Install_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox New stores get AI shopping on; a value already stored, as on a store that updates, is kept.
+	 */
+	public function test_ai_shopping_is_on_for_new_stores_only(): void {
+		$this->assertSame( 20, has_action( 'woocommerce_newly_installed', array( WC_Install::class, 'enable_ai_shopping_for_newly_installed' ) ), 'It runs on a new install only' );
+		$this->assertFalse( has_action( 'woocommerce_updated', array( WC_Install::class, 'enable_ai_shopping_for_newly_installed' ) ), 'Not when a store updates' );
+
+		delete_option( 'woocommerce_feature_ucp_enabled' );
+		WC_Install::enable_ai_shopping_for_newly_installed();
+		$this->assertSame( 'yes', get_option( 'woocommerce_feature_ucp_enabled' ) );
+
+		update_option( 'woocommerce_feature_ucp_enabled', 'no' );
+		WC_Install::enable_ai_shopping_for_newly_installed();
+		$this->assertSame( 'no', get_option( 'woocommerce_feature_ucp_enabled' ), 'A value set before is kept' );
+	}
+
+	/**
 	 * Ensures that the versions in `WC_Install::$db_update_callbacks` are correct.
 	 */
 	public function test_db_update_callbacks_versions(): void {

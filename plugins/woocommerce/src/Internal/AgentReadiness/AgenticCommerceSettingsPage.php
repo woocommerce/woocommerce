@@ -229,25 +229,24 @@ class AgenticCommerceSettingsPage extends \WC_Settings_Page {
 			),
 			'title'       => __( 'AI shopping', 'woocommerce' ),
 			'description' => __( 'Control how AI assistants shop your store.', 'woocommerce' ),
-			// The switch saves on its own, through wc/v3/agent-readiness/ucp. It can't be turned on while a
-			// required step fails; turning it off always works.
+			// The switch saves on its own, through wc/v3/agent-readiness/ucp, and is never disabled.
 			'ucp'         => array(
-				'enabled'     => $enabled,
-				'blocked'     => ! $enabled && array() !== $failing,
-				'title'       => __( 'Allow AI assistants to shop your store', 'woocommerce' ),
-				'description' => __( 'Your products can be found by AI assistants and added to a shopper’s cart. Orders come through your checkout as usual.', 'woocommerce' ),
-				'learn_more'  => array(
+				'enabled'      => $enabled,
+				'title'        => __( 'Allow AI assistants to shop your store', 'woocommerce' ),
+				'description'  => __( 'Your products can be found by AI assistants and added to a shopper’s cart. Orders come through your checkout as usual.', 'woocommerce' ),
+				'requirements' => self::requirements( $checks, $failing ),
+				'learn_more'   => array(
 					'href' => 'https://woocommerce.com/document/woocommerce-ai/agentic-commerce/',
 					'text' => __( 'Learn how it works', 'woocommerce' ),
 				),
 				// The snackbar after the switch saves, as in the design.
-				'turned_on'   => __( 'AI assistants can now shop your store.', 'woocommerce' ),
-				'turned_off'  => __( 'AI assistants can no longer shop your store.', 'woocommerce' ),
-				'path'        => '/wc/v3/agent-readiness/ucp',
-				// Shown when the switch didn't save, unless the reason is required steps that aren't done.
-				'error_on'    => __( 'AI shopping wasn’t turned on. Reload the page and try again.', 'woocommerce' ),
-				'error_off'   => __( 'AI shopping wasn’t turned off. Reload the page and try again.', 'woocommerce' ),
-				'unsaved'     => __( 'Save your changes to see the updated status.', 'woocommerce' ),
+				'turned_on'    => __( 'AI assistants can now shop your store.', 'woocommerce' ),
+				'turned_off'   => __( 'AI assistants can no longer shop your store.', 'woocommerce' ),
+				'path'         => '/wc/v3/agent-readiness/ucp',
+				// Shown when the switch didn't save.
+				'error_on'     => __( 'AI shopping wasn’t turned on. Reload the page and try again.', 'woocommerce' ),
+				'error_off'    => __( 'AI shopping wasn’t turned off. Reload the page and try again.', 'woocommerce' ),
+				'unsaved'      => __( 'Save your changes to see the updated status.', 'woocommerce' ),
 			),
 			// Agents can't shop a store that isn't live.
 			'coming_soon' => $launched && ! $launched['ok'] ? array(
@@ -276,6 +275,41 @@ class AgenticCommerceSettingsPage extends \WC_Settings_Page {
 				),
 			),
 		);
+	}
+
+	/**
+	 * A warning for each required step that fails, shown under the switch whether AI shopping is on or off,
+	 * with the Setup checklist's link to fix it, or AI shopping health when the step has none. Coming soon
+	 * mode has its own notice in the same card.
+	 *
+	 * @param array<int, array{id:string,ok:bool,blocks:string,level:string,name:string,label:string,why:string,fix:string,fix_url:string}> $checks  Store conditions.
+	 * @param array<int, string>                                                                                                            $failing Failing required check ids.
+	 * @return array<int, array{id:string,text:string,link:array{href:string,text:string}}>
+	 */
+	private static function requirements( array $checks, array $failing ): array {
+		$texts    = array(
+			'https'         => __( 'Needs HTTPS', 'woocommerce' ),
+			'ucp_discovery' => __( 'Needs a working connection URL', 'woocommerce' ),
+		);
+		$warnings = array();
+		foreach ( $checks as $check ) {
+			if ( ! isset( $texts[ $check['id'] ] ) || ! in_array( $check['id'], $failing, true ) ) {
+				continue;
+			}
+			$action     = self::check_action( $check );
+			$warnings[] = array(
+				'id'   => $check['id'],
+				'text' => $texts[ $check['id'] ],
+				'link' => '' !== $action[2] ? array(
+					'href' => $action[2],
+					'text' => self::step_button( $check['id'], $action[3] )[0],
+				) : array(
+					'href' => ReadinessCheckPage::url(),
+					'text' => __( 'View AI shopping health', 'woocommerce' ),
+				),
+			);
+		}
+		return $warnings;
 	}
 
 	/**

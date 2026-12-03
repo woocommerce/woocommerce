@@ -462,7 +462,7 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 		$this->assertSame( 'Shoppers can read how you handle their information before they buy.', $privacy['text'] );
 		$this->assertStringNotContainsString( 'Privacy policy page is selected', $this->shopping_json() );
 		$this->assertNull( $shopping['coming_soon'], 'No coming soon notice on a live store' );
-		$this->assertFalse( $shopping['ucp']['blocked'], 'The switch can be turned on' );
+		$this->assertSame( array(), $shopping['ucp']['requirements'], 'No warning under the switch' );
 
 		$shopping = $this->view()['overview']['shopping'];
 		$this->assertNull( $shopping['badge'], 'With UCP off and nothing required failing, the Overview card has no badge' );
@@ -479,7 +479,7 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 	public function provider_shopping_scenarios(): array {
 		return array(
 			'not set up yet'      => array( 'every_step', null, '#^Let shoppers find and buy your products through AI assistants\.$#', null, 'Set up AI shopping', '#^Your store is ready for AI shopping\. Turn it on to let AI assistants find your products\.$#' ),
-			'steps left'          => array( 'coming_soon', 'yes', '#^AI assistants can\'t shop your store yet\. \d+ steps? left\.$#', 'Needs attention', 'Continue setup', '#^Finish \d+ required steps? to get your store ready for AI shopping\.$#' ),
+			'steps left'          => array( 'coming_soon', 'yes', '#^AI assistants can’t shop your store yet\. \d+ steps? left\.$#', 'Needs attention', 'Continue setup', '#^Finish \d+ required steps? to get your store ready for AI shopping\.$#' ),
 			'optional steps left' => array( 'optional_left', 'yes', '#^AI assistants can shop your store\. 1 step left\.$#', 'Active', 'View settings', '#^Your store is ready for AI shopping\. You have 1 optional step left\.$#' ),
 			'policy page left'    => array( 'policy_left', 'yes', '#^AI assistants can shop your store\. 1 step left\.$#', 'Needs attention', 'Continue setup', '#^Finish 1 required step to get your store ready for AI shopping\.$#' ),
 			'all steps done'      => array( 'every_step', 'yes', '#^AI assistants can shop your store\.$#', 'Active', 'View settings', '#^Your store is ready for AI shopping\.$#' ),
@@ -578,7 +578,7 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 		$this->assertStringEndsWith( '#' . AgenticCommerceSettings::PRIVACY_PAGE_OPTION, $privacy['link']['href'], 'Opens the page on its field' );
 		$this->assertStringStartsWith( 'Finish 1 required step', $shopping['checklist']['summary'] );
 		$this->assertSame( array(), wc_get_container()->get( StoreConditions::class )->failing_required(), 'It doesn\'t block the switch' );
-		$this->assertFalse( $shopping['ucp']['blocked'] );
+		$this->assertSame( array(), $shopping['ucp']['requirements'], 'No warning under the switch' );
 	}
 
 	/**
@@ -592,7 +592,7 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 		$this->assertSame( 'Your store is in coming soon mode, so AI assistants can’t find your products yet.', $shopping['coming_soon']['text'] );
 		$this->assertSame( 'Change site visibility', $shopping['coming_soon']['link']['text'], 'As in the content review' );
 		$this->assertStringContainsString( 'site-visibility', $shopping['coming_soon']['link']['href'] );
-		$this->assertTrue( $shopping['ucp']['blocked'], 'A store that is not live can\'t turn AI shopping on' );
+		$this->assertNotContains( 'launched', array_column( $shopping['ucp']['requirements'], 'id' ), 'The coming soon notice is its warning' );
 		$this->assertSame( 'Change site visibility', $this->step( $shopping, 'launched' )['link']['text'] );
 	}
 
@@ -875,7 +875,7 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 		$page = $this->shopping( true );
 
 		$this->assertTrue( $page['ucp']['enabled'] );
-		$this->assertFalse( $page['ucp']['blocked'], 'It can always be turned off' );
+		$this->assertSame( array( 'https' ), array_column( $page['ucp']['requirements'], 'id' ), 'The switch warns about the required step left' );
 		$this->assertMatchesRegularExpression( '#^Finish \d+ required steps? to get your store ready for AI shopping\.$#', $page['checklist']['summary'] );
 
 		$shopping = $this->view()['overview']['shopping'];
@@ -887,7 +887,7 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 			$shopping['badge'],
 			'The Overview card says so too'
 		);
-		$this->assertMatchesRegularExpression( '#^AI assistants can\'t shop your store yet\. \d+ steps? left\.$#', $shopping['text'] );
+		$this->assertMatchesRegularExpression( '#^AI assistants can’t shop your store yet\. \d+ steps? left\.$#', $shopping['text'] );
 		$this->assertSame( 'Continue setup', $shopping['button']['text'], 'and Continue setup opens AI shopping while a required step is left' );
 		$this->assertStringContainsString( 'section=shopping', $shopping['button']['href'] );
 
@@ -1961,7 +1961,7 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 			$this->assertSame( $copy[0], $step['title'] );
 			$this->assertSame( $copy[1], $step['link']['text'], $copy[0] . ': the button says where it goes, as in the design' );
 		}
-		$this->assertFalse( $shopping['ucp']['blocked'], 'None keeps the switch from being turned on' );
+		$this->assertSame( array(), $shopping['ucp']['requirements'], 'None has a warning under the switch' );
 	}
 
 	/**
@@ -2035,7 +2035,7 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 		$shopping = $this->shopping( $ucp_on );
 		$this->assertStringStartsWith( 'Finish 1 required step to get', $shopping['checklist']['summary'] );
 		$this->assertSame( 'Required', $this->step( $shopping, 'order_emails' )['badge']['text'], 'The Setup checklist marks it Required' );
-		$this->assertFalse( $shopping['ucp']['blocked'] );
+		$this->assertSame( array(), $shopping['ucp']['requirements'] );
 
 		$this->make_every_step_pass();
 		update_option( 'woocommerce_feature_ucp_enabled', $ucp_on ? 'yes' : 'no' );
@@ -2490,15 +2490,71 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox The switch stays disabled until the required checks pass.
+	 * @testdox The switch warns about each required step left, on or off, with where to fix it, and the warnings match the failing checks.
 	 */
-	public function test_switch_disabled_until_required_checks_pass(): void {
-		update_option( 'woocommerce_coming_soon', 'yes' );
-
-		$this->assertTrue( $this->shopping()['ucp']['blocked'] );
-
+	public function test_switch_warns_about_required_steps_left(): void {
 		StoreConditionsTest::make_store_ready();
-		$this->assertFalse( $this->shopping()['ucp']['blocked'] );
+		// pre_option_home, not update_option(): a WP_HOME constant overrides the stored home.
+		remove_all_filters( 'pre_option_home' );
+		add_filter( 'pre_option_home', static fn() => 'http://example.org' );
+		$failing = wc_get_container()->get( StoreConditions::class )->failing_required();
+
+		foreach ( array( false, true ) as $ucp_on ) {
+			$shopping = $this->shopping( $ucp_on );
+			$this->assertArrayNotHasKey( 'blocked', $shopping['ucp'], 'The switch is never disabled' );
+			$this->assertSame( $failing, array_column( $shopping['ucp']['requirements'], 'id' ), 'One warning per failing required step' );
+			$this->assertSame(
+				array(
+					'id'   => 'https',
+					'text' => 'Needs HTTPS',
+					'link' => array(
+						'href' => admin_url( 'site-health.php' ),
+						'text' => 'View Site Health',
+					),
+				),
+				$shopping['ucp']['requirements'][0],
+				'The same link as the Setup checklist step'
+			);
+			$this->assertSame( $this->step( $shopping, 'https' )['link']['href'], $shopping['ucp']['requirements'][0]['link']['href'] );
+		}
+		$this->assertSame( 'Needs attention', wc_get_container()->get( ReadinessCheckPage::class )->shopping_badge( wc_get_container()->get( StoreConditions::class )->all() )[1], 'AI shopping health agrees that a required step is left' );
+
+		remove_all_filters( 'pre_option_home' );
+		add_filter( 'pre_option_home', static fn() => 'https://example.org' );
+		$this->assertSame( array(), $this->shopping( true )['ucp']['requirements'], 'The warning goes once the step is done' );
+	}
+
+	/**
+	 * @testdox A connection URL that doesn't load has a warning linking to AI shopping health when its step has no link.
+	 */
+	public function test_switch_warning_without_a_step_link(): void {
+		$page = new \ReflectionMethod( AgenticCommerceSettingsPage::class, 'requirements' );
+		$page->setAccessible( true );
+		$check = array(
+			'id'      => 'ucp_discovery',
+			'ok'      => false,
+			'blocks'  => 'ucp',
+			'level'   => StoreConditions::LEVEL_REQUIRED,
+			'name'    => 'Use a readable permalink structure',
+			'label'   => 'Fix your connection URL',
+			'why'     => 'Why.',
+			'fix'     => 'Fix.',
+			'fix_url' => '',
+		);
+
+		$this->assertSame(
+			array(
+				array(
+					'id'   => 'ucp_discovery',
+					'text' => 'Needs a working connection URL',
+					'link' => array(
+						'href' => ReadinessCheckPage::url(),
+						'text' => 'View AI shopping health',
+					),
+				),
+			),
+			$page->invoke( null, array( $check ), array( 'ucp_discovery' ) )
+		);
 	}
 
 	/**
@@ -3152,7 +3208,7 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 		$this->assertSame( array(), wc_get_container()->get( StoreConditions::class )->failing_required(), 'It doesn\'t block the switch' );
 		$shopping = $this->shopping( $ucp_on );
 		$this->assertStringNotContainsString( 'required step', $shopping['checklist']['summary'], 'It isn\'t a required step in the Setup checklist' );
-		$this->assertFalse( $shopping['ucp']['blocked'] );
+		$this->assertSame( array(), $shopping['ucp']['requirements'] );
 		$this->assertSame( $ucp_on ? 'Active' : 'Off', wc_get_container()->get( ReadinessCheckPage::class )->shopping_badge( wc_get_container()->get( StoreConditions::class )->all() )[1], 'AI shopping doesn\'t need attention for it' );
 
 		update_option( AgentReadiness::REPORT_OPTION, $this->report_with_listing_issue( $with_sales, array( array( 'ok' => true ) + $wall ) ), false );

@@ -251,21 +251,12 @@ export default function AiShopping( { view }: { view: ShoppingView } ) {
 				window.location.assign(
 					window.location.href.split( '#' )[ 0 ]
 				);
-			} catch ( error ) {
+			} catch {
 				setValues( ( current ) => ( {
 					...current,
 					enabled: ! enable,
 				} ) );
-				// Only the required steps reason helps; offline and server errors get the plain line.
-				const failure = error as { code?: string; message?: string };
-				const fallback = enable ? ucp.error_on : ucp.error_off;
-				say(
-					failure?.code ===
-						'woocommerce_ucp_required_checks_failing' &&
-						failure.message
-						? failure.message
-						: fallback
-				);
+				say( enable ? ucp.error_on : ucp.error_off );
 				setBusy( false );
 			}
 		},
@@ -314,11 +305,32 @@ export default function AiShopping( { view }: { view: ShoppingView } ) {
 						>
 							{ ucp.learn_more.text }
 						</Link>
+						{ /* In the switch's help, so its aria-describedby reads them too. */ }
+						{ ucp.requirements.map( ( requirement ) => (
+							<span
+								key={ requirement.id }
+								className="wc-ai-shopping__requirement"
+							>
+								<strong>{ requirement.text }</strong>{ ' ' }
+								<Link
+									href={ safeHref( requirement.link.href ) }
+									onClick={ () =>
+										trackReadiness( 'link_clicked', {
+											surface: 'shopping',
+											area: 'requirement',
+											check_id: requirement.id,
+										} )
+									}
+								>
+									{ requirement.link.text }
+								</Link>
+							</span>
+						) ) }
 					</>
 				),
 				type: 'boolean',
 				Edit: 'toggle',
-				isDisabled: () => busy || ucp.blocked,
+				isDisabled: () => busy,
 			},
 			{
 				id: 'ucp_message',

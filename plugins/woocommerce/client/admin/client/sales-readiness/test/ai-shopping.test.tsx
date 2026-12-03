@@ -62,7 +62,16 @@ const view = ( fields: Partial< ShoppingView > = {} ): ShoppingView => ( {
 	description: 'Control how AI assistants shop your store.',
 	ucp: {
 		enabled: false,
-		blocked: true,
+		requirements: [
+			{
+				id: 'https',
+				text: 'Needs HTTPS',
+				link: {
+					href: '/wp-admin/site-health.php',
+					text: 'View Site Health',
+				},
+			},
+		],
 		title: 'Allow AI assistants to shop your store',
 		description: 'Your products can be found by AI assistants.',
 		learn_more: {
@@ -204,11 +213,11 @@ describe( 'AiShopping', () => {
 		expect( save() ).toHaveAttribute( 'aria-disabled', 'true' );
 	} );
 
-	it( 'keeps the switch off while required steps are left, and lists them with Required and where to fix them', () => {
-		renderPage( view() );
+	it( 'lets the switch turn on while required steps are left, and lists them with Required and where to fix them', () => {
+		renderPage( view( { ucp: { ...view().ucp, requirements: [] } } ) );
 
 		expect( toggle() ).not.toBeChecked();
-		expect( toggle() ).toBeDisabled();
+		expect( toggle() ).not.toBeDisabled();
 		expect(
 			screen.getByText(
 				'Finish 1 required step to get your store ready for AI shopping.'
@@ -286,7 +295,7 @@ describe( 'AiShopping', () => {
 				ucp: {
 					...view().ucp,
 					enabled: true,
-					blocked: false,
+					requirements: [],
 				},
 				checklist: {
 					...view().checklist,
@@ -428,7 +437,7 @@ describe( 'AiShopping', () => {
 
 	it( 'saves the switch on its own and reloads the page', async () => {
 		mockedFetch.mockResolvedValue( { enabled: true } );
-		renderPage( view( { ucp: { ...view().ucp, blocked: false } } ) );
+		renderPage( view() );
 
 		fireEvent.click( toggle() );
 		await waitFor( () => expect( mockedFetch ).toHaveBeenCalled() );
@@ -453,7 +462,7 @@ describe( 'AiShopping', () => {
 			enabled: true,
 			status: 'needs_attention',
 		} );
-		renderPage( view( { ucp: { ...view().ucp, blocked: false } } ) );
+		renderPage( view() );
 
 		fireEvent.click( toggle() );
 		await waitFor( () => expect( mockedFetch ).toHaveBeenCalled() );
@@ -473,7 +482,7 @@ describe( 'AiShopping', () => {
 			enabled: true,
 			status: 'needs_attention',
 		} );
-		renderPage( view( { ucp: { ...view().ucp, blocked: false } } ) );
+		renderPage( view() );
 		fireEvent.change(
 			screen.getByRole( 'combobox', {
 				name: 'Refund and returns policy',
@@ -515,9 +524,7 @@ describe( 'AiShopping', () => {
 
 	it( 'does not reload over unsaved fields, and says to save them', async () => {
 		mockedFetch.mockResolvedValue( { enabled: false } );
-		renderPage(
-			view( { ucp: { ...view().ucp, enabled: true, blocked: false } } )
-		);
+		renderPage( view( { ucp: { ...view().ucp, enabled: true } } ) );
 		fireEvent.change(
 			screen.getByRole( 'combobox', {
 				name: 'Refund and returns policy',
@@ -540,24 +547,36 @@ describe( 'AiShopping', () => {
 		).toBeInTheDocument();
 	} );
 
-	it( 'puts the switch back and says why when it can’t be turned on', async () => {
-		mockedFetch.mockRejectedValue( {
-			code: 'woocommerce_ucp_required_checks_failing',
-			message: 'Finish the required steps first.',
-			data: { status: 409 },
-		} );
-		renderPage( view( { ucp: { ...view().ucp, blocked: false } } ) );
+	it( 'warns about each required step left, on or off, in the switch’s description, with where to fix it', () => {
+		for ( const enabled of [ false, true ] ) {
+			const { unmount } = renderPage(
+				view( { ucp: { ...view().ucp, enabled } } )
+			);
 
-		fireEvent.click( toggle() );
-		await waitFor( () => expect( mockedFetch ).toHaveBeenCalled() );
-		await screen.findByRole( 'checkbox', { name: /Allow AI assistants/ } );
+			expect( toggle() ).not.toBeDisabled();
+			expect( toggle() ).toHaveAccessibleDescription(
+				/Needs HTTPS View Site Health/
+			);
+			const links = screen.getAllByRole( 'link', {
+				name: 'View Site Health',
+			} );
+			// The warning's link, and the Setup checklist step's.
+			expect( links ).toHaveLength( 2 );
+			expect( links[ 0 ] ).toHaveAttribute(
+				'href',
+				'/wp-admin/site-health.php'
+			);
+			fireEvent.click( links[ 0 ] );
+			expect( mockedTrack ).toHaveBeenCalledWith( 'link_clicked', {
+				surface: 'shopping',
+				area: 'requirement',
+				check_id: 'https',
+			} );
+			unmount();
+		}
 
-		expect( toggle() ).not.toBeChecked();
-		expect( toggle() ).not.toBeDisabled();
-		expect(
-			screen.getByText( 'Finish the required steps first.' )
-		).toBeInTheDocument();
-		expect( assign ).not.toHaveBeenCalled();
+		renderPage( view( { ucp: { ...view().ucp, requirements: [] } } ) );
+		expect( screen.queryByText( 'Needs HTTPS' ) ).toBeNull();
 	} );
 
 	it( 'says which way the switch failed when there is no reason to give, such as when offline', async () => {
@@ -565,7 +584,7 @@ describe( 'AiShopping', () => {
 			code: 'fetch_error',
 			message: 'You are probably offline.',
 		} );
-		renderPage( view( { ucp: { ...view().ucp, blocked: false } } ) );
+		renderPage( view() );
 
 		fireEvent.click( toggle() );
 		await screen.findByText(
@@ -579,9 +598,7 @@ describe( 'AiShopping', () => {
 			code: 'internal_server_error',
 			message: 'There has been a critical error.',
 		} );
-		renderPage(
-			view( { ucp: { ...view().ucp, enabled: true, blocked: false } } )
-		);
+		renderPage( view( { ucp: { ...view().ucp, enabled: true } } ) );
 
 		fireEvent.click( toggle() );
 		await screen.findByText(
@@ -616,6 +633,7 @@ describe( 'AiShopping', () => {
 		mockedTrack.mockClear();
 		renderPage(
 			view( {
+				ucp: { ...view().ucp, requirements: [] },
 				coming_soon: {
 					text: 'Your store is in coming soon mode.',
 					link: {

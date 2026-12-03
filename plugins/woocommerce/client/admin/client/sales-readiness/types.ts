@@ -185,8 +185,8 @@ export interface ShoppingView {
 	description: string;
 	ucp: {
 		enabled: boolean;
-		/** Off, and a required step fails, so it can't be turned on. */
-		blocked: boolean;
+		/** A warning for each required step that fails, on or off, with where to fix it. */
+		requirements: { id: string; text: string; link: ViewLink }[];
 		title: string;
 		description: string;
 		learn_more: ViewLink;
@@ -194,7 +194,7 @@ export interface ShoppingView {
 		turned_on: string;
 		turned_off: string;
 		path: string;
-		/** Said when turning AI shopping on didn't save, unless required steps are the reason. */
+		/** Said when turning AI shopping on didn't save. */
 		error_on: string;
 		/** Said when turning AI shopping off didn't save. */
 		error_off: string;
