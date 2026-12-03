@@ -1184,6 +1184,51 @@ class Embed_Test extends \Email_Editor_Integration_Test_Case {
 	}
 
 	/**
+	 * Test that YouTube maxres checks don't use up the fetch cap other embeds need for their thumbnails.
+	 */
+	public function test_youtube_maxres_checks_do_not_use_the_oembed_fetch_cap(): void {
+		$filter_callback = function ( $preempt, $args, $url ) {
+			if ( strpos( $url, 'vimeo.com/api/oembed' ) !== false ) {
+				return array(
+					'response' => array( 'code' => 200 ),
+					'body'     => wp_json_encode(
+						array(
+							'type'          => 'video',
+							'thumbnail_url' => self::MOCK_THUMBNAIL_HOST . '/video/555.jpg',
+						)
+					),
+				);
+			}
+			return $preempt;
+		};
+		add_filter( 'pre_http_request', $filter_callback, 10, 3 );
+
+		try {
+			for ( $i = 1; $i <= 5; $i++ ) {
+				$youtube                 = $this->parsed_youtube_embed;
+				$youtube['attrs']['url'] = 'https://www.youtube.com/watch?v=video' . $i;
+				$youtube['innerHTML']    = '<figure class="wp-block-embed is-type-video is-provider-youtube"><div class="wp-block-embed__wrapper">' . $youtube['attrs']['url'] . '</div></figure>';
+				$this->embed_renderer->render( $youtube['innerHTML'], $youtube, $this->rendering_context );
+			}
+
+			$url      = 'https://vimeo.com/555';
+			$vimeo    = array(
+				'blockName' => 'core/embed',
+				'attrs'     => array(
+					'url'              => $url,
+					'providerNameSlug' => 'vimeo',
+				),
+				'innerHTML' => '<figure class="wp-block-embed is-type-video"><div class="wp-block-embed__wrapper">' . $url . '</div></figure>',
+			);
+			$rendered = $this->embed_renderer->render( $vimeo['innerHTML'], $vimeo, $this->rendering_context );
+		} finally {
+			remove_filter( 'pre_http_request', $filter_callback, 10 );
+		}
+
+		$this->assertStringContainsString( self::MOCK_THUMBNAIL_HOST . '/video/555.jpg', $rendered, 'The Vimeo embed after five YouTube embeds should still get its thumbnail' );
+	}
+
+	/**
 	 * Helper to mock the embed page HTTP response for example.com URLs.
 	 *
 	 * @param string $embed_page_html HTML for the embed page response.

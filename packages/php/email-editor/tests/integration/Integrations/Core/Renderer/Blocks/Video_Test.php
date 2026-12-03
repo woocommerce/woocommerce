@@ -76,7 +76,7 @@ class Video_Test extends \Email_Editor_Integration_Test_Case {
 	public function testItRendersVideoContentWithPosterAndPlayButton(): void {
 		$rendered = $this->video_renderer->render( '', $this->parsed_video, $this->rendering_context );
 
-		// Should contain cover block elements (since we're reusing cover renderer).
+		// Should contain the video block wrapper.
 		$this->assertStringContainsString( 'email-block-video', $rendered );
 
 		// Should contain the poster image as background.
@@ -111,7 +111,7 @@ class Video_Test extends \Email_Editor_Integration_Test_Case {
 		$rendered = $this->video_renderer->render( '', $this->parsed_video, $this->rendering_context );
 
 		// The title should be used as alt text for the background image.
-		// Note: The cover renderer handles this, so we check for table structure.
+		// Check for the table structure.
 		$this->assertStringContainsString( 'email-block-video', $rendered );
 	}
 
@@ -211,12 +211,12 @@ class Video_Test extends \Email_Editor_Integration_Test_Case {
 	}
 
 	/**
-	 * Test it delegates to cover renderer properly
+	 * Test it shows the poster as a cell background that fits the cell
 	 */
-	public function testItDelegatesToCoverRendererProperly(): void {
+	public function testItShowsPosterAsCellBackground(): void {
 		$rendered = $this->video_renderer->render( '', $this->parsed_video, $this->rendering_context );
 
-		// Should have all the characteristics of a cover block.
+		// The poster covers the cell, whose shape matches the poster's.
 		$this->assertStringContainsString( 'email-block-video', $rendered );
 		$this->assertStringContainsString( 'background-size:cover', $rendered );
 		$this->assertStringContainsString( 'background-position:center', $rendered );

@@ -41,6 +41,19 @@ class Embed extends Abstract_Block_Renderer {
 	private int $embed_fetch_count = 0;
 
 	/**
+	 * Maximum number of YouTube maxres thumbnail checks per email render.
+	 * Kept apart from MAX_EMBED_FETCHES, so a sharper YouTube thumbnail never costs another embed its poster.
+	 */
+	private const MAX_YOUTUBE_MAXRES_CHECKS = 5;
+
+	/**
+	 * Number of YouTube maxres thumbnail checks so far by this instance.
+	 *
+	 * @var int
+	 */
+	private int $youtube_maxres_check_count = 0;
+
+	/**
 	 * Check whether an embed HTTP fetch may be performed and count the attempt.
 	 * Enforces the MAX_EMBED_FETCHES cap shared by embed page fetches and oEmbed thumbnail lookups.
 	 *
@@ -698,10 +711,11 @@ class Embed extends Abstract_Block_Renderer {
 			return '1' === $cached;
 		}
 
-		// Over the per-render fetch cap, use the smaller thumbnail without caching, so a later render can still check.
-		if ( ! $this->may_attempt_embed_fetch() ) {
+		// Over the per-render cap, use the smaller thumbnail without caching, so a later render can still check.
+		if ( $this->youtube_maxres_check_count >= self::MAX_YOUTUBE_MAXRES_CHECKS ) {
 			return false;
 		}
+		++$this->youtube_maxres_check_count;
 
 		$response = wp_safe_remote_head(
 			$maxres_url,
@@ -713,7 +727,13 @@ class Embed extends Abstract_Block_Renderer {
 		$exists   = 200 === wp_remote_retrieve_response_code( $response );
 
 		// A video's maxres thumbnail rarely appears or disappears, so a found one is kept longer.
-		set_transient( $cache_key, $exists ? '1' : '0', $exists ? WEEK_IN_SECONDS : DAY_IN_SECONDS );
+		// A failed request says nothing about the thumbnail, so it is retried sooner.
+		if ( $exists ) {
+			$ttl = WEEK_IN_SECONDS;
+		} else {
+			$ttl = is_wp_error( $response ) ? HOUR_IN_SECONDS : DAY_IN_SECONDS;
+		}
+		set_transient( $cache_key, $exists ? '1' : '0', $ttl );
 		return $exists;
 	}
 
@@ -763,6 +783,7 @@ class Embed extends Abstract_Block_Renderer {
 		// URL is pre-validated by render_video_embed() via url_matches_provider(),
 		// ensuring only the matched provider's domains reach this point (SSRF mitigation).
 		// Without a width, core asks for $content_width or 500px, which is blurry on 2x screens.
+		// Core's default max height is 1000px, which would keep a portrait thumbnail below 2x, so it is raised too.
 		$oembed_args = array();
 		if ( $max_width > 0 ) {
 			$oembed_args = array(
