@@ -56,13 +56,15 @@ trait ProductTermWriteTrait {
 		if ( 0 === $subject->term_id ) {
 			$name = $args['name'] ?? '';
 			unset( $args['name'] );
-			$track = static function ( $term_id, $tt_id, $taxonomy ) use ( $subject, &$track ) {
-				if ( $taxonomy === $subject->taxonomy ) {
+			$marker                             = wp_generate_uuid4();
+			$args['woocommerce_ability_insert'] = $marker;
+			$track                              = static function ( $term_id, $tt_id, $taxonomy, $insert_args ) use ( $subject, $marker, &$track ) {
+				if ( ( $insert_args['woocommerce_ability_insert'] ?? null ) === $marker ) {
 					$subject->term_id = (int) $term_id;
 					remove_action( 'create_term', $track, PHP_INT_MIN );
 				}
 			};
-			add_action( 'create_term', $track, PHP_INT_MIN, 3 );
+			add_action( 'create_term', $track, PHP_INT_MIN, 4 );
 			try {
 				$result = wp_insert_term( wp_slash( $name ), $subject->taxonomy, wp_slash( $args ) );
 			} finally {

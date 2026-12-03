@@ -771,12 +771,32 @@ class ProductTermWritesTest extends WC_Unit_Test_Case {
 
 	/**
 	 * @testdox Should drop the cache of a new term when a created_term hook caches it and then throws.
+	 * @testWith [false]
+	 *           [true]
+	 *
+	 * @param bool $nested_insert Whether a pre_insert_term hook first inserts another term of the same taxonomy.
 	 */
-	public function test_rolled_back_create_drops_the_term_cache(): void {
+	public function test_rolled_back_create_drops_the_term_cache( bool $nested_insert ): void {
+		if ( $nested_insert ) {
+			add_filter(
+				'pre_insert_term',
+				static function ( $term, $taxonomy ) {
+					if ( 'Cached' === $term ) {
+						wp_insert_term( 'Nested', $taxonomy );
+					}
+					return $term;
+				},
+				10,
+				2
+			);
+		}
 		$term_id = 0;
 		add_action(
 			'created_term',
 			static function ( $id ) use ( &$term_id ) {
+				if ( 'Cached' !== get_term( $id )->name ) {
+					return;
+				}
 				$term_id = (int) $id;
 				get_term( $term_id );
 				throw new \RuntimeException( 'The hook failed.' );
