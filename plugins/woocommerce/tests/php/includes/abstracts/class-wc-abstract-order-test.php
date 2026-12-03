@@ -572,9 +572,14 @@ class WC_Abstract_Order_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox 'add_product' passes the order supplied in '$args' to 'wc_get_price_excluding_tax', and uses the obtained price as total and subtotal for the line item.
+	 * @testdox add_product passes its own order by default, preserves explicit order context, and uses the returned price.
+	 * @testWith ["default"]
+	 *           ["override"]
+	 *           ["null"]
+	 *
+	 * @param string $context Whether order context is omitted, overridden, or explicitly null.
 	 */
-	public function test_add_product_passes_order_to_wc_get_price_excluding_tax() {
+	public function test_add_product_passes_order_to_wc_get_price_excluding_tax( string $context ): void {
 		$product_passed_to_get_price = false;
 		$args_passed_to_get_price    = false;
 
@@ -608,11 +613,21 @@ class WC_Abstract_Order_Test extends WC_Unit_Test_Case {
 		$product->save();
 
 		$order = wc_create_order();
+		$args  = array();
 
-		$order->add_product( $product, 1, array( 'order' => $order ) );
+		$expected_order = $order;
+		if ( 'override' === $context ) {
+			$expected_order = wc_create_order();
+			$args['order']  = $expected_order;
+		} elseif ( 'null' === $context ) {
+			$expected_order = null;
+			$args['order']  = null;
+		}
+
+		$order->add_product( $product, 1, $args );
 
 		$this->assertSame( $product, $product_passed_to_get_price );
-		$this->assertSame( $order, $args_passed_to_get_price['order'] );
+		$this->assertSame( $expected_order, $args_passed_to_get_price['order'] );
 		$this->assertEquals( 1234, $order_item->passed_props['total'] );
 		$this->assertEquals( 1234, $order_item->passed_props['subtotal'] );
 	}

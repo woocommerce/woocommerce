@@ -2369,7 +2369,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	 */
 	public function add_product( $product, $qty = 1, $args = array() ) {
 		if ( $product ) {
-			$order = ArrayUtil::get_value_or_default( $args, 'order' );
+			$order = array_key_exists( 'order', $args ) ? $args['order'] : $this;
 			$total = wc_get_price_excluding_tax(
 				$product,
 				array(
