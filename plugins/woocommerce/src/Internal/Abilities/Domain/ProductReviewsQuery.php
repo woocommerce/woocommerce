@@ -361,6 +361,10 @@ class ProductReviewsQuery extends AbstractDomainAbility implements AbilityDefini
 				return $clauses;
 			}
 			global $wpdb;
+			// WordPress does not group a count, so a review with several matching meta rows would count once per row.
+			if ( $current->query_vars['count'] ) {
+				$clauses['fields'] = "COUNT(DISTINCT {$wpdb->comments}.comment_ID)";
+			}
 			// Modern reviews may be unrated; legacy plain comments require a rating.
 			$clauses['where'] .= " AND ( {$wpdb->comments}.comment_type = 'review' OR EXISTS (
 				SELECT 1 FROM {$wpdb->commentmeta} legacy_rating
