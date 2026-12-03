@@ -1674,7 +1674,7 @@ function wc_get_price_excluding_tax( $product, $args = array() ) {
 
 	if ( $product->is_taxable() && wc_prices_include_tax() ) {
 		$order       = ArrayUtil::get_value_or_default( $args, 'order' );
-		$customer_id = $order ? $order->get_customer_id() : 0;
+		$customer_id = is_object( $order ) && method_exists( $order, 'get_customer_id' ) ? $order->get_customer_id() : 0;
 		$tax_rates   = false;
 
 		if ( apply_filters( 'woocommerce_adjust_non_base_location_prices', true ) ) {

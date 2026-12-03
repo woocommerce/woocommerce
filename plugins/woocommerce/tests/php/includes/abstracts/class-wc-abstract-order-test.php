@@ -633,6 +633,55 @@ class WC_Abstract_Order_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox A customerless refund can add a taxable product using its parent order's tax location.
+	 * @testWith [true, 100]
+	 *           [false, 99.173554]
+	 *
+	 * @param bool  $adjust_prices Whether prices adjust to the order's tax location.
+	 * @param float $expected_net Expected line price before tax.
+	 */
+	public function test_add_product_to_customerless_refund( bool $adjust_prices, float $expected_net ): void {
+		update_option( 'woocommerce_calc_taxes', 'yes' );
+		update_option( 'woocommerce_prices_include_tax', 'yes' );
+		update_option( 'woocommerce_tax_round_at_subtotal', 'no' );
+		update_option( 'woocommerce_default_country', 'GB' );
+		update_option( 'woocommerce_tax_based_on', TaxBasedOn::SHIPPING );
+
+		if ( ! $adjust_prices ) {
+			add_filter( 'woocommerce_adjust_non_base_location_prices', '__return_false' );
+		}
+
+		$rates = array(
+			'GB' => 20,
+			'NL' => 21,
+		);
+		foreach ( $rates as $country => $rate ) {
+			WC_Tax::_insert_tax_rate(
+				array(
+					'tax_rate_country'  => $country,
+					'tax_rate'          => $rate,
+					'tax_rate_priority' => 1,
+				)
+			);
+		}
+
+		$product = WC_Helper_Product::create_simple_product( true, array( 'regular_price' => '120' ) );
+		$order   = wc_create_order();
+		$order->set_billing_country( 'NL' );
+		$order->set_shipping_country( 'NL' );
+		$order->save();
+
+		$sut = new WC_Order_Refund();
+		$sut->set_parent_id( $order->get_id() );
+		$sut->save();
+		$item = $sut->get_item( $sut->add_product( $product ) );
+
+		$this->assertInstanceOf( WC_Order_Item_Product::class, $item );
+		$this->assertEqualsWithDelta( $expected_net, (float) $item->get_total(), 0.000001 );
+		$this->assertEqualsWithDelta( $expected_net, (float) $item->get_subtotal(), 0.000001 );
+	}
+
+	/**
 	 * Test get coupon usage count across statuses.
 	 */
 	public function test_apply_coupon_across_status() {
