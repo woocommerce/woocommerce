@@ -5,7 +5,14 @@
 /**
  * External dependencies
  */
-import { afterEach, beforeEach, describe, expect, it } from '@jest/globals';
+import {
+	afterEach,
+	beforeEach,
+	describe,
+	expect,
+	it,
+	jest,
+} from '@jest/globals';
 
 /**
  * Internal dependencies
@@ -97,5 +104,68 @@ describe( 'SessionManager with a cookie the server wrote', () => {
 		const next = startPageView();
 
 		expect( next.isNewSession ).toBe( false );
+	} );
+} );
+
+describe( 'SessionManager when the full cookie is too big for the browser', () => {
+	const cookieProperty = Object.getOwnPropertyDescriptor(
+		window.Document.prototype,
+		'cookie'
+	) as PropertyDescriptor;
+
+	beforeEach( () => {
+		window.wcAnalytics = {
+			trackEndpoint: '',
+			eventQueue: [],
+			commonProps: {},
+			features: {},
+			pages: {},
+			assets_url: '',
+			// Long titles in a non-Latin script, which encode to several bytes a character.
+			breadcrumbs: [
+				'Shop',
+				'商'.repeat( 200 ),
+				'商'.repeat( 200 ),
+				'商'.repeat( 200 ),
+			],
+		};
+		// Like Chromium, drop a cookie whose name and value exceed 4096 bytes. jsdom has no limit.
+		jest.spyOn( document, 'cookie', 'set' ).mockImplementation(
+			( value: string ) => {
+				if ( value.split( ';' )[ 0 ].length <= 4096 ) {
+					cookieProperty.set!.call( document, value );
+				}
+			}
+		);
+	} );
+
+	afterEach( () => {
+		jest.restoreAllMocks();
+		new SessionManager().clearSession();
+		delete window.wcAnalytics;
+	} );
+
+	it( 'still starts the server’s session, without the landing page', () => {
+		writeServerCookie();
+
+		const sessionManager = startPageView();
+
+		expect( sessionManager.sessionId ).toBe( SERVER_SESSION );
+		expect( sessionManager.isNewSession ).toBe( true );
+		expect( sessionManager.getSessionCookie() ).toMatchObject( {
+			session_id: SERVER_SESSION,
+			landing_page: '[]',
+		} );
+		expect( startPageView().isNewSession ).toBe( false );
+	} );
+
+	it( 'still starts a new session, without the landing page', () => {
+		const sessionManager = startPageView();
+
+		expect( sessionManager.sessionId ).toMatch( /^[0-9a-f-]{36}$/ );
+		expect( sessionManager.getSessionCookie() ).toMatchObject( {
+			session_id: sessionManager.sessionId,
+			landing_page: '[]',
+		} );
 	} );
 } );

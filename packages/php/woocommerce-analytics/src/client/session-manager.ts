@@ -64,12 +64,17 @@ export default class SessionManager {
 			expires: this.getSessionExpirationTime(),
 		};
 
-		if ( this.setSessionCookie( sessionData ) ) {
-			// Only set session data if cookie was set successfully
-			this.sessionId = sessionData.session_id;
-			this.landingPage = sessionData.landing_page;
-			this.isEngaged = false;
+		// A long breadcrumb trail can push the cookie past the browser's size limit. Keep the session without it.
+		if ( ! this.setSessionCookie( sessionData ) ) {
+			sessionData.landing_page = '[]';
+			if ( ! this.setSessionCookie( sessionData ) ) {
+				return;
+			}
 		}
+
+		this.sessionId = sessionData.session_id;
+		this.landingPage = sessionData.landing_page;
+		this.isEngaged = false;
 	}
 
 	/**
