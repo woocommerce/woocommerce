@@ -466,6 +466,17 @@ class CustomersQueryTest extends \WC_Unit_Test_Case {
 		$listed = $ability->execute( array( 'filters' => array( 'extensions' => array( 'test-ext' => array( 'members' => false ) ) ) ) );
 		$this->assertNotContains( $registered[1][0], array_column( $listed['customers'], 'id' ), 'An extension filter also excludes when include is not set.' );
 
+		global $wpdb;
+		$break      = static fn( string $query ): string => str_contains( $query, 'WHERE user_id IN' ) ? 'SELECT missing_column FROM ' . $wpdb->users : $query;
+		$suppressed = $wpdb->suppress_errors( true );
+		add_filter( 'query', $break );
+		$failed = $ability->execute( $members( false ) );
+		remove_filter( 'query', $break );
+		$wpdb->suppress_errors( $suppressed );
+		$this->assertWPError( $failed, 'A failed lookup of the excluded users fails the call instead of listing them.' );
+		$this->assertSame( 'woocommerce_ability_extension_filter_failed', $failed->get_error_code() );
+		$this->assertStringStartsWith( 'The "test-ext.members" filter failed.', $failed->get_error_message() );
+
 		update_option( 'woocommerce_feature_extensible_abilities_enabled', 'no' );
 		$this->assertSame( $baseline, CustomersQuery::execute( $input ) );
 		$this->assertSame( $schema, CustomersQuery::get_registration_args()['output_schema'] );

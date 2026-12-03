@@ -633,6 +633,33 @@ class ExtensibleAbilities {
 	}
 
 	/**
+	 * The error of a list ability that could not apply the clauses of the filters in its input, with the
+	 * same code, message and log as a filter that failed.
+	 *
+	 * @internal
+	 *
+	 * @since 11.5.0
+	 *
+	 * @param string $resource_name Resource.
+	 * @param array  $input         Input of the list ability.
+	 * @param string $reason        Cause, for the log.
+	 * @return \WP_Error
+	 */
+	public static function query_clauses_failed_error( string $resource_name, array $input, string $reason ): \WP_Error {
+		$names = array();
+		foreach ( self::$filters[ $resource_name ] ?? array() as $namespace => $filters ) {
+			foreach ( array_keys( $filters ) as $filter ) {
+				if ( array_key_exists( $filter, (array) ( $input['filters']['extensions'][ $namespace ] ?? array() ) ) ) {
+					$names[] = $namespace . '.' . $filter;
+				}
+			}
+		}
+		$filter = implode( '", "', $names );
+		self::log_error( sprintf( 'Ability filter "%s" of "%s" failed: %s', $filter, $resource_name, $reason ) );
+		return self::get_filter_failed_error( $filter );
+	}
+
+	/**
 	 * Register a validator that can refuse a change to an object of a resource.
 	 *
 	 * Call it inside the `woocommerce_extensible_abilities_init` action. Validators

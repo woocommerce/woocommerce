@@ -117,7 +117,11 @@ class CustomersQuery extends AbstractDomainAbility implements AbilityDefinition 
 			$table    = CustomerLookup::get_db_table_name();
 			$user_ids = implode( ',', array_map( 'intval', $extension_args['exclude_ids'] ) );
 			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- The IDs are integers and the table name is Core's.
-			$exclude = array_merge( $exclude, array_map( 'intval', $wpdb->get_col( "SELECT customer_id FROM {$table} WHERE user_id IN ({$user_ids})" ) ) );
+			$customer_ids = $wpdb->get_col( "SELECT customer_id FROM {$table} WHERE user_id IN ({$user_ids})" );
+			if ( '' !== $wpdb->last_error ) {
+				return ExtensibleAbilities::query_clauses_failed_error( 'customer', $input, 'The customer IDs of the excluded users could not be read: ' . $wpdb->last_error );
+			}
+			$exclude = array_merge( $exclude, array_map( 'intval', $customer_ids ) );
 		}
 		$include  = array_values( array_diff( array_unique( $input['include'] ?? array() ), $exclude ) );
 		$page     = $input['page'] ?? 1;
