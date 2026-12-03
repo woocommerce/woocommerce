@@ -146,56 +146,6 @@ if ( ! class_exists( 'WC_Email_Customer_Completed_Order', false ) ) :
 		}
 
 		/**
-		 * Get email subject.
-		 *
-		 * Avoids passing a dynamic default to get_option(), which caches non-null
-		 * empty values in $this->settings across orders on the same instance.
-		 *
-		 * @since 11.5.0
-		 * @return string
-		 */
-		public function get_subject() {
-			$subject = $this->get_option_or_transient( 'subject' );
-			if ( ! is_string( $subject ) || '' === $subject ) {
-				$subject = $this->get_default_subject();
-			}
-
-			/**
-			 * This filter is documented in includes/emails/class-wc-email.php.
-			 *
-			 * @since 2.0.0
-			 */
-			$subject = apply_filters( 'woocommerce_email_subject_' . $this->id, $this->format_string( $subject ), $this->object, $this );
-			if ( $this->block_email_editor_enabled ) {
-				$subject = $this->personalizer->personalize_transactional_rich_text_as_plain_text( $subject, $this );
-			}
-			return $subject;
-		}
-
-		/**
-		 * Get email heading.
-		 *
-		 * Avoids passing a dynamic default to get_option(), which caches non-null
-		 * empty values in $this->settings across orders on the same instance.
-		 *
-		 * @since 11.5.0
-		 * @return string
-		 */
-		public function get_heading() {
-			$heading = $this->get_option_or_transient( 'heading' );
-			if ( ! is_string( $heading ) || '' === $heading ) {
-				$heading = $this->get_default_heading();
-			}
-
-			/**
-			 * This filter is documented in includes/emails/class-wc-email.php.
-			 *
-			 * @since 2.0.0
-			 */
-			return apply_filters( 'woocommerce_email_heading_' . $this->id, $this->format_string( $heading ), $this->object, $this );
-		}
-
-		/**
 		 * Get content html.
 		 *
 		 * @return string
