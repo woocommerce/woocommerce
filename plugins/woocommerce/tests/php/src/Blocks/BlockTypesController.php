@@ -233,6 +233,9 @@ class BlockTypesController extends WC_Unit_Test_Case {
 			add_filter( 'woocommerce_is_checkout', '__return_true' );
 			$content = '<!-- wp:woocommerce/order-confirmation-status /-->';
 		}
+		if ( ! $expected && ( is_cart() || is_checkout() ) ) {
+			$this->markTestSkipped( 'An earlier test defined WOOCOMMERCE_CART or WOOCOMMERCE_CHECKOUT, so every page counts as a cart or checkout page.' );
+		}
 		if ( $full_page ) {
 			wp_enqueue_script_module( '@wordpress/interactivity-router/full-page' );
 		}
