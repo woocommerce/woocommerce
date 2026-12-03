@@ -218,6 +218,49 @@ class WC_Gateway_Paypal_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should log a failed IPN verification request as an error that names the PayPal URL.
+	 */
+	public function test_validate_ipn_logs_transport_error_with_url(): void {
+		include_once WC_ABSPATH . 'includes/gateways/paypal/includes/class-wc-gateway-paypal-ipn-handler.php';
+
+		add_filter(
+			'pre_http_request',
+			function () {
+				return new WP_Error( 'http_request_failed', 'cURL error 7: Failed to connect' );
+			}
+		);
+
+		$logged = array();
+		$logger = $this->createMock( \WC_Logger_Interface::class );
+		$logger->method( 'log' )->willReturnCallback(
+			function ( $level, $message ) use ( &$logged ) {
+				$logged[] = array( $level, $message );
+			}
+		);
+
+		$original_log_enabled           = WC_Gateway_Paypal::$log_enabled;
+		$original_log                   = WC_Gateway_Paypal::$log;
+		$original_post                  = $_POST; // phpcs:ignore WordPress.Security.NonceVerification.Missing -- Saved only to restore it after the test.
+		WC_Gateway_Paypal::$log_enabled = true;
+		WC_Gateway_Paypal::$log         = $logger;
+		$_POST                          = array( 'txn_id' => $this->transaction_id_26960 );
+		try {
+			$is_valid = ( new WC_Gateway_Paypal_IPN_Handler( false ) )->validate_ipn();
+		} finally {
+			WC_Gateway_Paypal::$log_enabled = $original_log_enabled;
+			WC_Gateway_Paypal::$log         = $original_log;
+			$_POST                          = $original_post;
+		}
+
+		$this->assertFalse( $is_valid, 'A failed verification request should not validate the IPN.' );
+		$this->assertContains(
+			array( 'error', 'Error response from https://ipnpb.paypal.com/cgi-bin/webscr: cURL error 7: Failed to connect' ),
+			$logged,
+			'The transport error should be logged at error level with the URL it failed to reach.'
+		);
+	}
+
+	/**
 	 * Test that correct settings are displayed when Orders v2 is enabled.
 	 */
 	public function test_correct_settings_is_displayed_when_orders_v2_is_enabled() {
