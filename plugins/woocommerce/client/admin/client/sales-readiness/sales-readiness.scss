@@ -150,6 +150,11 @@ body:has(.wc-sales-readiness) {
 		margin-block-start: var(--wpds-dimension-gap-md);
 	}
 
+	&__last-checked {
+		display: block;
+		margin-block-start: var(--wpds-dimension-gap-xs);
+	}
+
 	// 16px from the last row's divider to "View all checks" on the Overview.
 	.wc-sales-readiness-list + &__actions {
 		margin-block-start: var(--wpds-dimension-gap-lg);

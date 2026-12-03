@@ -129,7 +129,7 @@ export default function SalesReadinessOverview( {
 						<>
 							<Text
 								variant="body-sm"
-								className="wc-sales-readiness__muted"
+								className="wc-sales-readiness__muted wc-sales-readiness-card__last-checked"
 							>
 								{ view.last_checked }
 							</Text>
