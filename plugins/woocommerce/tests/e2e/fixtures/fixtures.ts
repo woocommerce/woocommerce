@@ -98,6 +98,7 @@ export const tags = {
 	SKIP_ON_EXTERNAL_ENV: '@skip-on-external-env',
 	SKIP_ON_WPCOM: '@skip-on-wpcom',
 	SKIP_ON_PRESSABLE: '@skip-on-pressable',
+	SKIP_ON_QIT: '@skip-on-qit',
 	COULD_BE_LOWER_LEVEL_TEST: '@could-be-lower-level-test',
 	NON_CRITICAL: '@non-critical',
 	TO_BE_REMOVED: '@to-be-removed',
