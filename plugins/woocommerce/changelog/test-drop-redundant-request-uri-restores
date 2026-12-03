@@ -1,3 +1,0 @@
-Significance: patch
-Type: dev
-Comment: Remove per-class REQUEST_URI restores that WC_Unit_Test_Case now does; no production change.
