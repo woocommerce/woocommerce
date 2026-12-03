@@ -68,7 +68,7 @@ class Video extends Cover {
 		return sprintf(
 			'<table role="presentation" class="email-block-video" border="0" cellpadding="0" cellspacing="0" width="100%%" style="width:100%%;border-collapse:collapse;"><tr><td align="center" style="%s">%s</td></tr></table>',
 			esc_attr( $cell_styles['css'] ),
-			$this->build_poster_box( $poster_url, $link_url, $aspect_ratio, $this->get_content_width( $parsed_block, $cell_styles['declarations'], $rendering_context ) )
+			$this->build_poster_box( $poster_url, $link_url, $aspect_ratio, $this->get_content_width( $parsed_block, $rendering_context ) )
 		);
 	}
 
@@ -171,22 +171,17 @@ class Video extends Cover {
 	 * which includes them, else the layout width.
 	 *
 	 * @param array             $parsed_block Parsed block.
-	 * @param array             $declarations The block's padding and border CSS declarations.
 	 * @param Rendering_Context $rendering_context Rendering context.
 	 * @return int Width in px.
 	 */
-	private function get_content_width( array $parsed_block, array $declarations, Rendering_Context $rendering_context ): int {
+	private function get_content_width( array $parsed_block, Rendering_Context $rendering_context ): int {
 		$block_width = $parsed_block['email_attrs']['width'] ?? '';
 		if ( ! is_string( $block_width ) || ! preg_match( '/^\d+(?:\.\d+)?px$/', $block_width ) ) {
 			$block_width = $rendering_context->get_layout_width_without_padding();
 		}
 
 		$width = Styles_Helper::parse_value( $block_width );
-		foreach ( array( 'left', 'right' ) as $side ) {
-			$width -= Styles_Helper::parse_value( $declarations[ 'padding-' . $side ] ?? 0 );
-			$width -= Styles_Helper::parse_value( $declarations[ 'border-' . $side . '-width' ] ?? $declarations['border-width'] ?? 0 );
-		}
-		return max( 1, (int) $width );
+		return max( 1, (int) ( $width - Styles_Helper::get_horizontal_box_width( $parsed_block['attrs'] ?? array(), $width, $rendering_context ) ) );
 	}
 
 	/**

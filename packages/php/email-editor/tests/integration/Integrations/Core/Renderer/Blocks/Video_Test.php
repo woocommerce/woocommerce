@@ -277,12 +277,12 @@ class Video_Test extends \Email_Editor_Integration_Test_Case {
 				'5.5556%',
 				'width:344px;height:612px',
 			),
-			'16:9 inside 20px of side padding'            => array(
+			'16:9 inside preset (24px) and 20px side padding' => array(
 				array(
 					'style' => array(
 						'spacing' => array(
 							'padding' => array(
-								'left'  => '20px',
+								'left'  => 'var:preset|spacing|20',
 								'right' => '20px',
 							),
 						),
@@ -292,7 +292,7 @@ class Video_Test extends \Email_Editor_Integration_Test_Case {
 				null,
 				'100%',
 				'1.7578%',
-				'width:572px;height:322px',
+				'width:568px;height:320px',
 			),
 			'16:9 in a 300px column'                      => array( array( 'aspectRatio' => 16 / 9 ), null, '300px', '100%', '1.7578%', 'width:300px;height:169px' ),
 			'extremely tall ratio is clamped to 1:2, narrowed' => array( array( 'aspectRatio' => '1:100' ), null, null, '50%', '6.25%', 'width:306px;height:612px' ),

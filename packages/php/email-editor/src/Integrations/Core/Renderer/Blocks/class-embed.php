@@ -646,7 +646,8 @@ class Embed extends Abstract_Block_Renderer {
 	 * @param string            $url Video URL.
 	 * @param string            $provider Provider name.
 	 * @param Rendering_Context $rendering_context Rendering context.
-	 * @return array{ url: string, width: int, height: int } Thumbnail URL ('' when unavailable) and video dimensions (0 when unknown).
+	 * @return array{ url: string, width: int, height: int } Thumbnail URL ('' when unavailable), and the video's width and height
+	 *                                                       in px or as ratio terms such as 16 and 9 (0 when unknown).
 	 */
 	private function get_video_thumbnail( string $url, string $provider, Rendering_Context $rendering_context ): array {
 		// YouTube thumbnails follow a predictable URL pattern, so no oEmbed request is needed.
