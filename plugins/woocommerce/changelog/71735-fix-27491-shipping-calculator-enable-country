@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Fix shipping calculator losing postcode, state, and city when `woocommerce_shipping_calculator_enable_country` returns `false`.
