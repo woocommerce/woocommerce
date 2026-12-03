@@ -930,4 +930,40 @@ class DataStoreTest extends WC_Unit_Test_Case {
 		$this->assertSame( $before + 1, $customer_count(), 'The import should add the one customer.' );
 		$this->assertNotEmpty( OrdersStatsDataStore::get_order_stats_row_data( wc_get_order( $order->get_id() ) )['customer_id'], 'After the import, the row should use that customer.' );
 	}
+
+	/**
+	 * @testdox get_order_stats_row_data() takes the customer from the saved order, not from unsaved changes on an Analytics order.
+	 */
+	public function test_get_order_stats_row_data_ignores_unsaved_customer_changes(): void {
+		global $wpdb;
+
+		$order = WC_Helper_Order::create_order( 0 );
+		$order->set_billing_email( '' );
+		$order->save();
+		$wpdb->delete( "{$wpdb->prefix}wc_order_stats", array( 'order_id' => $order->get_id() ) );
+
+		$customer_count = static function () use ( $wpdb ) {
+			return (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$wpdb->prefix}wc_customer_lookup" );
+		};
+
+		$before    = $customer_count();
+		$analytics = new \Automattic\WooCommerce\Admin\Overrides\Order( $order->get_id() );
+		$analytics->set_billing_email( 'unsaved@example.com' );
+		$data = OrdersStatsDataStore::get_order_stats_row_data( $analytics );
+
+		$this->assertIsArray( $data, 'The order should still produce a row.' );
+		$this->assertEmpty( $data['customer_id'], 'The saved guest order has no email, so no customer should be resolved.' );
+		$this->assertSame( $before, $customer_count(), 'No customer should be created from the unsaved email.' );
+	}
+
+	/**
+	 * @testdox get_order_stats_row_data() returns false for an order deleted after the caller loaded it.
+	 */
+	public function test_get_order_stats_row_data_returns_false_for_deleted_order(): void {
+		$order = WC_Helper_Order::create_order();
+		$held  = new \WC_Order( $order->get_id() );
+		$order->delete( true );
+
+		$this->assertFalse( OrdersStatsDataStore::get_order_stats_row_data( $held ), 'A deleted order has no row, and reading it should not throw.' );
+	}
 }

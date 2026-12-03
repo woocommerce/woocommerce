@@ -553,32 +553,7 @@ class DataStore extends ReportsDataStore implements DataStoreInterface {
 			return -1;
 		}
 
-		$data = self::build_order_stats_row( $order, $date_created, true );
-
-		$format = array(
-			'%d',
-			'%d',
-			'%s',
-			'%s',
-			'%s',
-			'%s',
-			'%d',
-			'%f',
-			'%f',
-			'%f',
-			'%f',
-			'%s',
-			'%d',
-			'%d',
-		);
-
-		if ( self::has_payment_method_column() ) {
-			$format[] = '%s';
-		}
-
-		if ( self::stores_fulfillment_status( $order ) ) {
-			$format[] = '%s';
-		}
+		list( $data, $format ) = self::build_order_stats_row( $order, $date_created, self::get_report_customer_id( $order ), true );
 
 		// Update or add the information to the DB.
 		$result = $wpdb->replace( self::get_db_table_name(), $data, $format );
@@ -608,7 +583,8 @@ class DataStore extends ReportsDataStore implements DataStoreInterface {
 	 * @since 11.5.0
 	 *
 	 * @param WC_Order|WC_Order_Refund $order Order or refund to build the row for.
-	 * @return array|false Row data keyed by column name, or false when the Analytics import would not store a row for it or the import exclusion check fails.
+	 * @return array|false Row data keyed by column name, or false when the Analytics import would not store a row for it,
+	 *                     the import exclusion check fails, or the order no longer exists.
 	 */
 	public static function get_order_stats_row_data( $order ) {
 		$date_created = $order instanceof WC_Abstract_Order ? $order->get_date_created() : null;
@@ -616,7 +592,12 @@ class DataStore extends ReportsDataStore implements DataStoreInterface {
 			return false;
 		}
 
-		$data = self::build_order_stats_row( $order, $date_created, false );
+		$saved_order = wc_get_order( $order->get_id() );
+		if ( ! $saved_order instanceof WC_Abstract_Order ) {
+			return false;
+		}
+
+		list( $data ) = self::build_order_stats_row( $order, $date_created, self::get_saved_customer_id( $saved_order ), false );
 
 		return is_array( $data ) ? $data : false;
 	}
@@ -652,13 +633,12 @@ class DataStore extends ReportsDataStore implements DataStoreInterface {
 	 *
 	 * @param WC_Order|WC_Order_Refund $order        Order or refund.
 	 * @param WC_DateTime              $date_created The order's creation date.
+	 * @param int|bool                 $customer_id  The order's customer lookup ID, or false when there is none.
 	 * @param bool                     $for_update   Whether update() will store the row. Only then does it fix up the
 	 *                                               returning-customer flags of the customer's other orders.
-	 * @return mixed Row data, or whatever the filter returned.
+	 * @return array{0: mixed, 1: string[]} The row data, or whatever the filter returned, and the column formats for the unfiltered row.
 	 */
-	private static function build_order_stats_row( $order, WC_DateTime $date_created, bool $for_update ) {
-		$customer_id = $for_update ? self::get_report_customer_id( $order ) : self::get_existing_or_new_customer_id( $order );
-
+	private static function build_order_stats_row( $order, WC_DateTime $date_created, $customer_id, bool $for_update ): array {
 		if ( $for_update && method_exists( $order, 'is_returning_customer' ) ) {
 			$returning_customer = $order->is_returning_customer();
 		} elseif ( $order instanceof WC_Order_Refund ) {
@@ -687,15 +667,19 @@ class DataStore extends ReportsDataStore implements DataStoreInterface {
 			'returning_customer' => $returning_customer,
 		);
 
+		$format = array( '%d', '%d', '%s', '%s', '%s', '%s', '%d', '%f', '%f', '%f', '%f', '%s', '%d', '%d' );
+
 		if ( self::has_payment_method_column() ) {
 			// An order without a gateway is stored as NULL, the same as the backfill leaves it. A refund
 			// carries no payment method of its own; the refund branch below takes the parent's.
 			$data['payment_method'] = $order instanceof WC_Order && $order->get_payment_method() ? $order->get_payment_method() : null;
+			$format[]               = '%s';
 		}
 
 		if ( self::stores_fulfillment_status( $order ) ) {
 			$order_fulfillment_status   = FulfillmentUtils::get_order_fulfillment_status( $order );
 			$data['fulfillment_status'] = ( 'no_fulfillments' !== $order_fulfillment_status ) ? $order_fulfillment_status : null;
+			$format[]                   = '%s';
 		}
 
 		/**
@@ -711,7 +695,7 @@ class DataStore extends ReportsDataStore implements DataStoreInterface {
 
 		// The read path returns false rather than a malformed row. update() keeps passing the result through.
 		if ( ! $for_update && ! is_array( $data ) ) {
-			return false;
+			return array( false, $format );
 		}
 
 		if ( 'shop_order_refund' === $order->get_type() ) {
@@ -767,7 +751,7 @@ class DataStore extends ReportsDataStore implements DataStoreInterface {
 			$data['date_paid']      = $parent_is_order && ! $parent_order->get_date_paid() ? null : $data['date_created'];
 		}
 
-		return $data;
+		return array( $data, $format );
 	}
 
 	/**
@@ -795,27 +779,25 @@ class DataStore extends ReportsDataStore implements DataStoreInterface {
 	}
 
 	/**
-	 * Get the customer lookup ID for the read path, creating the customer only when it can be found again.
+	 * Get the customer lookup ID for the read path from the saved order, creating the customer only when it can be found again.
 	 *
 	 * A guest order without a billing email has nothing to match a new customer on, so each read and the later import
 	 * would each add one. For those, only a customer already linked through the order's stats row is used.
 	 *
-	 * @param WC_Order|WC_Order_Refund $order Order or refund.
+	 * @param WC_Abstract_Order $saved_order The order or refund as saved.
 	 * @return int|bool Customer ID, or false when there is none.
 	 */
-	private static function get_existing_or_new_customer_id( $order ) {
-		if ( $order instanceof WC_Order_Refund ) {
-			$customer_order = wc_get_order( $order->get_parent_id() );
-		} else {
-			// get_or_create_customer_from_order() reloads plain orders, so check the saved data it will use.
-			$customer_order = $order instanceof Order ? $order : wc_get_order( $order->get_id() );
+	private static function get_saved_customer_id( WC_Abstract_Order $saved_order ) {
+		$customer_order = $saved_order instanceof WC_Order_Refund ? wc_get_order( $saved_order->get_parent_id() ) : $saved_order;
+		if ( ! $customer_order instanceof WC_Order ) {
+			return false;
 		}
 
-		if ( $customer_order instanceof WC_Order && ! $customer_order->get_customer_id() && ! $customer_order->get_billing_email( 'edit' ) ) {
+		if ( ! $customer_order->get_customer_id() && ! $customer_order->get_billing_email( 'edit' ) ) {
 			return CustomersDataStore::get_existing_customer_id_from_order( $customer_order );
 		}
 
-		return self::get_report_customer_id( $order );
+		return CustomersDataStore::get_or_create_customer_from_order( $customer_order );
 	}
 
 	/**
