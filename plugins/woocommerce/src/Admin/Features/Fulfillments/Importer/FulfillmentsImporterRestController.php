@@ -588,8 +588,9 @@ class FulfillmentsImporterRestController extends RestApiControllerBase {
 	private function handle_run_locked( WP_REST_Request $request, int $user_id, array $lock ) {
 		// The session is written again as soon as it is loaded, so it cannot expire before this
 		// chunk is recorded, and the progress checked below is the stored one, not an older copy.
+		// A completed session imports nothing more, so it keeps the lifetime it got when it finished.
 		$session = ImportSession::load( $user_id, (string) $request->get_param( 'token' ) );
-		if ( ! $session instanceof ImportSession || ! $session->keep_alive() ) {
+		if ( ! $session instanceof ImportSession || ( ! $session->completed() && ! $session->keep_alive() ) ) {
 			return $this->token_invalid_error();
 		}
 

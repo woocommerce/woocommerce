@@ -1213,9 +1213,11 @@ Each entry of `rows` has `row` (the record number in the file, counting the head
 
 #### Sending a chunk again
 
-A response can be lost after the server imported the chunk. Sending the same `offset` again is safe: the offset of the last recorded chunk is answered with the stored result of that chunk, and nothing is imported or emailed twice. This also works for the last chunk, because a finished session is kept for up to an hour, or until the user's next prepare call. Its staged file is removed when the import finishes. The session is stored in a transient, so it can be gone earlier; when `woocommerce_fulfillments_import_token_invalid` follows a lost response, check the orders before uploading the file again.
+A response can be lost after the server imported the chunk. Sending the same `offset` again is safe: the offset of the last recorded chunk is answered with the stored result of that chunk, and nothing is imported or emailed twice. This also works for the last chunk, because a finished session is kept for up to an hour after the import finishes, or until the user's next prepare call. Its staged file is removed when the import finishes. The session is stored in a transient, so it can be gone earlier; when `woocommerce_fulfillments_import_token_invalid` follows a lost response, check the orders before uploading the file again.
 
 Only one request per user runs at a time. A request that arrives while another one is importing gets `woocommerce_fulfillments_import_chunk_in_progress`; it imported nothing and can be sent again. A prepare call made during that time gets the same error. The lock of a request that never ended (PHP was killed) expires after five minutes. A chunk that is still running at that point can lose its lock to another request: it then answers `woocommerce_fulfillments_import_lock_lost` and its rows may be imported by both.
+
+A chunk can also stop part way, for example when PHP is killed or runs out of time. The rows it reached are written, but the chunk is not recorded, so the same `offset` imports it again. The rows that were already written then come back as `skipped`, and the counts of the run leave them out of `created`, `updated` and `notified`. With `notify_customer` on, the row PHP was saving when it stopped can be written without its email, and the second attempt does not send it. After an interrupted run, check the orders of that chunk and notify those customers yourself when needed.
 
 Error codes specific to this endpoint:
 

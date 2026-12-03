@@ -1306,6 +1306,24 @@ class FulfillmentsImporterRestControllerTest extends WC_REST_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox handle_run does not renew a completed session for a repeated or a refused request.
+	 */
+	public function test_run_does_not_renew_a_completed_session(): void {
+		list( $session, ) = $this->make_run_session( 1 );
+		$this->run_chunk( $session->token(), 0 );
+		$timeout_option = '_transient_timeout_wc_fulfillment_import_' . get_current_user_id() . '_' . $session->token();
+		$expires_soon   = time() + MINUTE_IN_SECONDS;
+		update_option( $timeout_option, $expires_soon );
+
+		$repeated = $this->run_chunk( $session->token(), 0 );
+		$refused  = $this->run_chunk( $session->token(), 1 );
+
+		$this->assertTrue( $repeated['done'], 'The record still answers the repeated last chunk' );
+		$this->assert_run_error( 'woocommerce_fulfillments_import_offset_mismatch', 409, $refused );
+		$this->assertSame( $expires_soon, (int) get_option( $timeout_option ), 'A completed session keeps the lifetime it got when the import finished' );
+	}
+
+	/**
 	 * @testdox handle_run still answers the last chunk when a callback of the completed action throws.
 	 */
 	public function test_run_answers_the_last_chunk_when_a_completed_callback_throws(): void {
