@@ -203,6 +203,14 @@ describe( 'rememberFoundFrom', () => {
 		expect( pages ).not.toContain( `${ longPath }0/` );
 	} );
 
+	it( 'writes nothing when one entry alone is over the cookie size limit', () => {
+		setReferrer( `https://shop.example/${ 'a'.repeat( 3100 ) }/` );
+
+		rememberFoundFrom( [ 12 ], PRIVATE_PAGES );
+
+		expect( getCookie( FOUND_FROM_COOKIE ) ).toBeNull();
+	} );
+
 	it( 'ignores a malformed cookie and malformed entries', () => {
 		document.cookie = `${ FOUND_FROM_COOKIE }=not-json; path=/`;
 		setReferrer( 'https://shop.example/shop/' );

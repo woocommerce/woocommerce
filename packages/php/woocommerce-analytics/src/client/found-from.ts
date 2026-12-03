@@ -16,7 +16,7 @@ export const FOUND_FROM_COOKIE = 'woocommerceanalytics_found_from';
 
 /**
  * `[product ids, product page path, path of the page that led there]`; the last path is empty when off-site or unknown.
- * Readers keep extra trailing fields, so a field can be added without an older reader dropping the entry.
+ * Extra trailing fields are kept when an entry is rewritten, so a field can be added at the end.
  */
 type FoundFromEntry = [ number[], string, string, ...unknown[] ];
 
@@ -51,15 +51,11 @@ function referrerPath(): string {
 		return '';
 	}
 
-	try {
-		const referrer = new URL( document.referrer );
-		return hostWithoutWww( referrer.host ) ===
-			hostWithoutWww( window.location.host )
-			? referrer.pathname
-			: '';
-	} catch {
-		return '';
-	}
+	const referrer = new URL( document.referrer );
+	return hostWithoutWww( referrer.host ) ===
+		hostWithoutWww( window.location.host )
+		? referrer.pathname
+		: '';
 }
 
 /**

@@ -34,7 +34,7 @@ class Found_From {
 
 	/**
 	 * Cookie the tracker client writes on product pages: a list of `[product ids, product page path, found-from path]`, one per page.
-	 * Readers ignore extra trailing fields, so a field can be added without breaking an older reader.
+	 * Only the first three fields are read, so a field can be added at the end.
 	 */
 	const COOKIE = 'woocommerceanalytics_found_from';
 
@@ -223,12 +223,13 @@ class Found_From {
 		}
 
 		// Mirrors the analytics tables' SQL step by step; doubling the slashes lets adjacent digit segments both match.
-		$path = (string) preg_replace( '~/page/[0-9]+/?$~', '/', $path );
-		$path = str_replace( '//', '/', (string) preg_replace( '~/[0-9]+/~', '/0/', str_replace( '/', '//', $path . '/' ) ) );
-		$path = (string) preg_replace( '~/search/.*$~', '/search', $path );
-		$path = rtrim( $path, '/' );
-		$key  = '' === $path ? '/' : $path;
-		$key  = mb_substr( $key, 0, self::MAX_KEY_LENGTH, 'UTF-8' );
+		$path    = (string) preg_replace( '~/page/[0-9]+/?$~', '/', $path );
+		$doubled = str_replace( '/', '//', $path . '/' );
+		$path    = str_replace( '//', '/', (string) preg_replace( '~/[0-9]+/~', '/0/', $doubled ) );
+		$path    = (string) preg_replace( '~/search/.*$~', '/search', $path );
+		$path    = rtrim( $path, '/' );
+		$key     = '' === $path ? '/' : $path;
+		$key     = mb_substr( $key, 0, self::MAX_KEY_LENGTH, 'UTF-8' );
 
 		return self::is_account_or_order_page( $key ) ? '' : $key;
 	}
@@ -382,12 +383,22 @@ class Found_From {
 
 		// Newest last, so search from the end.
 		foreach ( array_reverse( $entries ) as $entry ) {
-			if ( isset( $entry[0], $entry[1], $entry[2] ) && is_array( $entry[0] ) && in_array( $product_id, $entry[0], true ) && is_string( $entry[1] ) && is_string( $entry[2] ) && self::same_page( $entry[1], $referer ) ) {
+			if ( self::is_cookie_entry( $entry ) && in_array( $product_id, $entry[0], true ) && self::same_page( $entry[1], $referer ) ) {
 				return $entry[2];
 			}
 		}
 
 		return null;
+	}
+
+	/**
+	 * Whether a decoded cookie value has the shape the client writes.
+	 *
+	 * @param mixed $entry Decoded entry.
+	 * @return bool
+	 */
+	private static function is_cookie_entry( $entry ) {
+		return isset( $entry[0], $entry[1], $entry[2] ) && is_array( $entry[0] ) && is_string( $entry[1] ) && is_string( $entry[2] );
 	}
 
 	/**

@@ -419,11 +419,12 @@ class Found_From_Test extends BaseTestCase {
 		$this->set_cookie(
 			array(
 				array( array( $shirt ), '/product/shirt/', '/old/' ),
+				array( array( $shirt ), '/product/shirt/', '/new/', 'a field added later' ),
 				array( array( (string) $shirt ), '/product/shirt/', '/string-id/' ),
 				array( $shirt, '/product/shirt/', '/not-a-list/' ),
 				array( array( $shirt ), '/product/shirt/' ),
-				array( array( $shirt ), '/product/shirt/', '/new/', 'a field added later' ),
 				array( array( $shirt ), array( '/product/shirt/' ), '/not-a-path/' ),
+				array( array( $shirt ), '/product/shirt/', array( '/not-a-path/' ) ),
 				'junk',
 			)
 		);
