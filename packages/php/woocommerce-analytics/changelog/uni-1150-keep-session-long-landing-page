@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+Keep tracking the analytics session on pages whose breadcrumb titles are too long to store in the session cookie.
