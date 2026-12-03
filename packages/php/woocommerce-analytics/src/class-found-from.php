@@ -41,7 +41,7 @@ class Found_From {
 	/**
 	 * Longest page key. The analytics tables cut page keys at this length, so keys match on both sides.
 	 */
-	const MAX_KEY_LENGTH = 512;
+	private const MAX_KEY_LENGTH = 512;
 
 	/**
 	 * Register the hooks that remove the page key when a shopper's personal data is erased.
@@ -169,12 +169,10 @@ class Found_From {
 	 * On the product's own page it is the page that led there, from the client's cookie, since the add
 	 * request's referer is the product page itself. Anywhere else it is the page the button was pressed on.
 	 *
-	 * @internal Not for use outside this package; the rules may change.
-	 *
 	 * @param int $product_id Product id (the parent for variations).
 	 * @return string Page key, or an empty string when unknown, off-site or not recordable.
 	 */
-	public static function for_add_to_cart( $product_id ) {
+	private static function for_add_to_cart( $product_id ) {
 		$referer    = (string) wp_get_raw_referer();
 		$pressed_on = self::page_key( $referer );
 		if ( '' === $pressed_on ) {
@@ -200,13 +198,11 @@ class Found_From {
 	 * Lower-case path without query or fragment; a trailing `/page/N/` dropped; all-digit segments become `0`;
 	 * `/search/<anything>` becomes `/search`; trailing slashes dropped (`/` stays); cut at 512 characters.
 	 *
-	 * @internal Not for use outside this package; the rules follow the analytics tables and may change.
-	 *
 	 * @param string $url A URL, or a path starting with `/`.
 	 * @return string The page key, or an empty string for no URL, another host, or a page that may not be stored.
 	 */
-	public static function page_key( $url ) {
-		if ( ! is_string( $url ) || '' === $url ) {
+	private static function page_key( $url ) {
+		if ( '' === $url ) {
 			return '';
 		}
 

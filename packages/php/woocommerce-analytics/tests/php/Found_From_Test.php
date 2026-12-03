@@ -95,6 +95,32 @@ class Found_From_Test extends BaseTestCase {
 	}
 
 	/**
+	 * The page key remember() stores when a recorded shopper adds the product in this request.
+	 *
+	 * @param int $product_id Product id.
+	 * @return string|null
+	 */
+	private function found_from_for_add( int $product_id ) {
+		$_COOKIE['tk_ai'] = 'test-visitor-id-1234567890ab';
+		$cart             = $this->cart_with( array( 'product_id' => $product_id ) );
+		Found_From::remember( 'key1', $product_id );
+
+		return $cart->cart_contents['key1'][ Found_From::CART_ITEM_KEY ] ?? null;
+	}
+
+	/**
+	 * The page key stored for a grid add on the given URL or path.
+	 *
+	 * @param string $url URL or path of the page the button was pressed on.
+	 * @return string|null
+	 */
+	private function page_key( string $url ) {
+		$_SERVER['HTTP_REFERER'] = $url;
+
+		return $this->found_from_for_add( $this->product( 'unrelated' ) );
+	}
+
+	/**
 	 * A cart mock holding one item.
 	 *
 	 * @param array $item Cart item.
@@ -219,7 +245,7 @@ class Found_From_Test extends BaseTestCase {
 		$www   = (string) preg_replace( '~^(https?://)~', '$1www.', $home );
 		$input = str_replace( array( '{home}', '{www}' ), array( $home, $www ), $input );
 
-		$this->assertSame( $expected, Found_From::page_key( $input ) );
+		$this->assertSame( $expected, $this->page_key( $input ) );
 	}
 
 	/**
@@ -243,12 +269,12 @@ class Found_From_Test extends BaseTestCase {
 		add_filter( 'page_link', $link );
 
 		try {
-			$this->assertSame( '', Found_From::page_key( '/mon-compte/' ) );
-			$this->assertSame( '', Found_From::page_key( '/mon-compte/edit-address/billing/' ) );
-			$this->assertSame( '', Found_From::page_key( '/checkout/bestellung-erhalten/1550/?key=wc_order_x' ) );
-			$this->assertSame( '', Found_From::page_key( '/checkout/best%C3%A4tigen/1550/' ) );
-			$this->assertSame( '', Found_From::page_key( '/checkout/order-received/1550/' ), 'The default slugs stay dropped.' );
-			$this->assertSame( '/mon-compte-guide', Found_From::page_key( '/mon-compte-guide/' ), 'Only the account page and below.' );
+			$this->assertSame( '', $this->page_key( '/mon-compte/' ) );
+			$this->assertSame( '', $this->page_key( '/mon-compte/edit-address/billing/' ) );
+			$this->assertSame( '', $this->page_key( '/checkout/bestellung-erhalten/1550/?key=wc_order_x' ) );
+			$this->assertSame( '', $this->page_key( '/checkout/best%C3%A4tigen/1550/' ) );
+			$this->assertSame( '', $this->page_key( '/checkout/order-received/1550/' ), 'The default slugs stay dropped.' );
+			$this->assertSame( '/mon-compte-guide', $this->page_key( '/mon-compte-guide/' ), 'Only the account page and below.' );
 		} finally {
 			remove_filter( 'page_link', $link );
 			delete_option( 'woocommerce_myaccount_page_id' );
@@ -275,7 +301,7 @@ class Found_From_Test extends BaseTestCase {
 		add_filter( 'page_link', $link );
 
 		try {
-			$this->assertSame( '/shop', Found_From::page_key( '/shop/' ) );
+			$this->assertSame( '/shop', $this->page_key( '/shop/' ) );
 		} finally {
 			remove_filter( 'page_link', $link );
 			delete_option( 'woocommerce_myaccount_page_id' );
@@ -288,7 +314,7 @@ class Found_From_Test extends BaseTestCase {
 	public function test_quick_add_credits_the_page_the_button_was_pressed_on(): void {
 		$_SERVER['HTTP_REFERER'] = home_url( '/shop/?orderby=price' );
 
-		$this->assertSame( '/shop', Found_From::for_add_to_cart( $this->product( 'shirt' ) ) );
+		$this->assertSame( '/shop', $this->found_from_for_add( $this->product( 'shirt' ) ) );
 	}
 
 	/**
@@ -299,7 +325,7 @@ class Found_From_Test extends BaseTestCase {
 		$_SERVER['HTTP_REFERER'] = home_url( '/product/shirt/' );
 		$this->set_cookie( array( array( array( $shirt ), '/product/shirt/', '/product-category/Computers/' ) ) );
 
-		$this->assertSame( '/product-category/computers', Found_From::for_add_to_cart( $shirt ) );
+		$this->assertSame( '/product-category/computers', $this->found_from_for_add( $shirt ) );
 	}
 
 	/**
@@ -309,10 +335,10 @@ class Found_From_Test extends BaseTestCase {
 		$shirt                   = $this->product( 'shirt' );
 		$_SERVER['HTTP_REFERER'] = home_url( '/product/shirt/' );
 
-		$this->assertSame( '', Found_From::for_add_to_cart( $shirt ) );
+		$this->assertSame( '', $this->found_from_for_add( $shirt ) );
 
 		$this->set_cookie( array( array( array( $this->product( 'hat' ) ), '/product/hat/', '/shop/' ) ) );
-		$this->assertSame( '', Found_From::for_add_to_cart( $shirt ), 'Another product\'s entry does not apply.' );
+		$this->assertSame( '', $this->found_from_for_add( $shirt ), 'Another product\'s entry does not apply.' );
 	}
 
 	/**
@@ -323,7 +349,7 @@ class Found_From_Test extends BaseTestCase {
 		$_SERVER['HTTP_REFERER'] = home_url( '/product/shirt/' );
 		$this->set_cookie( array( array( array( $shirt ), '/product/shirt/', '' ) ) );
 
-		$this->assertSame( '', Found_From::for_add_to_cart( $shirt ) );
+		$this->assertSame( '', $this->found_from_for_add( $shirt ) );
 	}
 
 	/**
@@ -335,7 +361,7 @@ class Found_From_Test extends BaseTestCase {
 		$_SERVER['HTTP_REFERER'] = home_url( '/product/shirt/' );
 		$this->set_cookie( array( array( array( $hat ), '/product/hat/', '/shop/' ) ) );
 
-		$this->assertSame( '/product/shirt', Found_From::for_add_to_cart( $hat ) );
+		$this->assertSame( '/product/shirt', $this->found_from_for_add( $hat ) );
 	}
 
 	/**
@@ -347,11 +373,11 @@ class Found_From_Test extends BaseTestCase {
 		$second                  = $this->product( '1002' );
 		$_SERVER['HTTP_REFERER'] = home_url( '/product/1001/' );
 
-		$this->assertSame( '/product/0', Found_From::for_add_to_cart( $second ) );
+		$this->assertSame( '/product/0', $this->found_from_for_add( $second ) );
 
 		$this->set_cookie( array( array( array( $second ), '/product/1002/', '/sale/' ) ) );
-		$this->assertSame( '/product/0', Found_From::for_add_to_cart( $second ), 'Another page\'s entry does not apply.' );
-		$this->assertSame( '', Found_From::for_add_to_cart( $first ), 'On its own page without an entry: unknown.' );
+		$this->assertSame( '/product/0', $this->found_from_for_add( $second ), 'Another page\'s entry does not apply.' );
+		$this->assertSame( '', $this->found_from_for_add( $first ), 'On its own page without an entry: unknown.' );
 	}
 
 	/**
@@ -364,7 +390,7 @@ class Found_From_Test extends BaseTestCase {
 		$this->set_cookie( array( array( array_merge( array( $set ), $children ), '/product/gift-set/', '/shop/' ) ) );
 
 		foreach ( $children as $child ) {
-			$this->assertSame( '/shop', Found_From::for_add_to_cart( $child ) );
+			$this->assertSame( '/shop', $this->found_from_for_add( $child ) );
 		}
 	}
 
@@ -381,7 +407,7 @@ class Found_From_Test extends BaseTestCase {
 			)
 		);
 
-		$this->assertSame( '/sale', Found_From::for_add_to_cart( $card ) );
+		$this->assertSame( '/sale', $this->found_from_for_add( $card ) );
 	}
 
 	/**
@@ -402,10 +428,10 @@ class Found_From_Test extends BaseTestCase {
 			)
 		);
 
-		$this->assertSame( '/new', Found_From::for_add_to_cart( $shirt ) );
+		$this->assertSame( '/new', $this->found_from_for_add( $shirt ) );
 
 		$_COOKIE[ Found_From::COOKIE ] = '{not json';
-		$this->assertSame( '', Found_From::for_add_to_cart( $shirt ) );
+		$this->assertSame( '', $this->found_from_for_add( $shirt ) );
 	}
 
 	/**
@@ -413,10 +439,10 @@ class Found_From_Test extends BaseTestCase {
 	 */
 	public function test_add_without_an_on_site_referer_is_unknown(): void {
 		$shirt = $this->product( 'shirt' );
-		$this->assertSame( '', Found_From::for_add_to_cart( $shirt ) );
+		$this->assertSame( '', $this->found_from_for_add( $shirt ) );
 
 		$_SERVER['HTTP_REFERER'] = 'https://mail.example/inbox';
-		$this->assertSame( '', Found_From::for_add_to_cart( $shirt ) );
+		$this->assertSame( '', $this->found_from_for_add( $shirt ) );
 	}
 
 	/**
@@ -627,7 +653,7 @@ class Found_From_Test extends BaseTestCase {
 		$_COOKIE[ $fixture['name'] ] = wp_slash( rawurldecode( $fixture['cookie'] ) );
 		$_SERVER['HTTP_REFERER']     = home_url( $fixture['productPage'] );
 
-		$this->assertSame( $fixture['foundFrom'], Found_From::for_add_to_cart( $fixture['productId'] ) );
+		$this->assertSame( $fixture['foundFrom'], $this->found_from_for_add( $fixture['productId'] ) );
 	}
 
 	/**
