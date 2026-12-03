@@ -46,9 +46,85 @@ class ScheduledScanTest extends ScheduledScanTestCase {
 	}
 
 	/**
-	 * @testdox A requested scan starts Action Scheduler's async queue runner at once, instead of waiting for WP-Cron.
+	 * @testdox A scan requested by a merchant logged in by cookie starts Action Scheduler's async queue runner at once, and a second click sends no loopback.
 	 */
 	public function test_queue_starts_the_queue_runner(): void {
+		global $wp_filter;
+		$this->log_in_by_cookie();
+		$handlers = count( $wp_filter['wp_ajax_as_async_request_queue_runner']->callbacks[10] ?? array() );
+
+		$dispatched = $this->dispatches_while(
+			function () {
+				$this->sut->queue();
+				$this->sut->queue();
+			}
+		);
+
+		$this->assertSame( array( false ), $dispatched, 'One loopback request, which the click does not wait for, and none for a second click' );
+		$this->assertCount( $handlers, $wp_filter['wp_ajax_as_async_request_queue_runner']->callbacks[10] ?? array(), 'Adds no second handler for the loopback request' );
+		$this->assertTrue( \ActionScheduler::lock()->is_locked( 'async-request-runner' ), 'Sets the lock Action Scheduler checks before it starts another runner' );
+	}
+
+	/**
+	 * @testdox A requested scan sends no loopback while Action Scheduler's async runner lock is held, and stays queued for WP-Cron.
+	 */
+	public function test_queue_respects_the_async_runner_lock(): void {
+		$this->log_in_by_cookie();
+		\ActionScheduler::lock()->set( 'async-request-runner' );
+
+		$dispatched = $this->dispatches_while( array( $this->sut, 'queue' ) );
+
+		$this->assertSame( array(), $dispatched );
+		$this->assertCount( 1, $this->pending( ScheduledScan::RUN_NOW_HOOK ) );
+	}
+
+	/**
+	 * @testdox A scan requested without a login cookie, as over an application password, sends no loopback its nonce check would reject.
+	 */
+	public function test_queue_without_login_cookie_sends_no_loopback(): void {
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+
+		$dispatched = $this->dispatches_while( array( $this->sut, 'queue' ) );
+
+		$this->assertSame( array(), $dispatched );
+		$this->assertCount( 1, $this->pending( ScheduledScan::RUN_NOW_HOOK ) );
+	}
+
+	/**
+	 * @testdox A request whose scan Action Scheduler did not queue, as when another request queued the same unique scan first, sends no loopback.
+	 */
+	public function test_queue_sends_no_loopback_when_nothing_was_queued(): void {
+		$this->log_in_by_cookie();
+		$not_queued = static function ( $pre, $timestamp, $hook ) {
+			unset( $timestamp ); // Avoid parameter not used PHPCS errors.
+			return ScheduledScan::RUN_NOW_HOOK === $hook ? 0 : $pre;
+		};
+		add_filter( 'pre_as_schedule_single_action', $not_queued, 10, 3 );
+		try {
+			$dispatched = $this->dispatches_while( array( $this->sut, 'queue' ) );
+		} finally {
+			remove_filter( 'pre_as_schedule_single_action', $not_queued, 10 );
+		}
+
+		$this->assertSame( array(), $dispatched );
+	}
+
+	/**
+	 * Log in an administrator with a logged-in cookie, as in wp-admin.
+	 */
+	private function log_in_by_cookie(): void {
+		$user_id = self::factory()->user->create( array( 'role' => 'administrator' ) );
+		wp_set_current_user( $user_id );
+		$_COOKIE[ LOGGED_IN_COOKIE ] = wp_generate_auth_cookie( $user_id, time() + HOUR_IN_SECONDS, 'logged_in' );
+	}
+
+	/**
+	 * Run a callback with Action Scheduler's runner allowed and its lock free, and record the loopback requests it sends.
+	 *
+	 * @param callable $callback What to run.
+	 * @return array The blocking argument of each loopback request.
+	 */
+	private function dispatches_while( callable $callback ): array {
 		$dispatched = array();
 		$record     = static function ( $preempt, $args, $url ) use ( &$dispatched ) {
 			if ( is_string( $url ) && str_contains( $url, 'as_async_request_queue_runner' ) ) {
@@ -61,14 +137,14 @@ class ScheduledScanTest extends ScheduledScanTestCase {
 			return $preempt;
 		};
 		add_filter( 'pre_http_request', $record, 10, 3 );
+		add_filter( 'action_scheduler_allow_async_request_runner', '__return_true' );
 		try {
-			$this->sut->queue();
-			$this->sut->queue();
+			$callback();
 		} finally {
 			remove_filter( 'pre_http_request', $record, 10 );
+			remove_filter( 'action_scheduler_allow_async_request_runner', '__return_true' );
 		}
-
-		$this->assertSame( array( false ), $dispatched, 'One loopback request, which the click does not wait for, and none for a second click' );
+		return $dispatched;
 	}
 
 	/**

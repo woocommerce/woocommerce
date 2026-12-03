@@ -16,8 +16,8 @@ defined( 'ABSPATH' ) || exit;
  * (next_daily_run()), unless the merchant turned daily checks off (DAILY_OPTION),
  * so nothing is queued until a
  * merchant or the REST API asks for the first scan, and no request pays for a
- * scheduling check. A requested scan starts the queue runner at once, so it
- * doesn't wait for the next WP-Cron run. The next run is scheduled before the scan, so a scan that
+ * scheduling check. A scan requested by a merchant logged in to wp-admin starts the
+ * queue runner at once, so it doesn't wait for the next WP-Cron run. The next run is scheduled before the scan, so a scan that
  * fails or times out does not end the chain. Cancelling the scheduled actions
  * under Tools > Scheduled Actions stops the chain until the next manual check.
  *
@@ -119,20 +119,35 @@ class ScheduledScan implements RegisterHooksInterface {
 		if ( ! $this->is_starting() ) {
 			// A single action due now rather than an async one, which has no date to tell a stalled scan by.
 			// Unique, so two requests that both found nothing pending still queue one scan.
-			as_schedule_single_action( time(), self::RUN_NOW_HOOK, array(), self::GROUP, true );
-			// Only for a new scan: a waiting one already started the runner, and repeat clicks must not each send a loopback.
-			self::start_queue_runner();
+			// Only for a scan this request queued: a waiting one already started the runner, and repeat clicks must not each send a loopback.
+			if ( as_schedule_single_action( time(), self::RUN_NOW_HOOK, array(), self::GROUP, true ) ) {
+				self::start_queue_runner();
+			}
 		}
 	}
 
 	/**
 	 * Run the queue now instead of on the next WP-Cron run or admin page load, which can be a minute away.
-	 * Action Scheduler's own checks still apply, and if the loopback request fails, WP-Cron runs the scan as before.
+	 * Takes Action Scheduler's async runner lock itself: its maybe_dispatch_async_request() only runs in admin pages, not REST.
+	 * Only for a user logged in by cookie, as the loopback request's nonce is checked against this request's cookies.
+	 * Otherwise, or if the loopback fails, WP-Cron runs the scan as before.
 	 */
 	private static function start_queue_runner(): void {
-		if ( class_exists( \ActionScheduler_AsyncRequest_QueueRunner::class ) && class_exists( \ActionScheduler_Store::class ) ) {
-			( new \ActionScheduler_AsyncRequest_QueueRunner( \ActionScheduler_Store::instance() ) )->maybe_dispatch();
+		if ( ! class_exists( \ActionScheduler_AsyncRequest_QueueRunner::class ) || ! class_exists( \ActionScheduler::class ) ) {
+			return;
 		}
+		if ( wp_validate_auth_cookie( '', 'logged_in' ) !== get_current_user_id() ) {
+			return;
+		}
+		$lock = \ActionScheduler::lock();
+		if ( $lock->is_locked( 'async-request-runner' ) || ! $lock->set( 'async-request-runner' ) ) {
+			return;
+		}
+		$runner = new \ActionScheduler_AsyncRequest_QueueRunner( \ActionScheduler::store() );
+		// Its constructor hooks a second handler for the loopback; Action Scheduler's own instance handles it.
+		remove_action( 'wp_ajax_as_async_request_queue_runner', array( $runner, 'maybe_handle' ) );
+		remove_action( 'wp_ajax_nopriv_as_async_request_queue_runner', array( $runner, 'maybe_handle' ) );
+		$runner->maybe_dispatch();
 	}
 
 	/**
