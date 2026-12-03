@@ -56,24 +56,30 @@ class WC_Report_Low_In_Stock extends WC_Report_Stock {
 		);
 
 		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-		$this->items = $wpdb->get_results(
-			$wpdb->prepare(
-				"SELECT posts.ID as id, posts.post_parent as parent {$query_from}
-				ORDER BY posts.post_title DESC
-				LIMIT %d, %d;",
-				( $current_page - 1 ) * $per_page,
-				$per_page
-			)
+
+		$items_sql = $wpdb->prepare(
+			"SELECT posts.ID as id, posts.post_parent as parent {$query_from}
+			ORDER BY posts.post_title DESC
+			LIMIT %d, %d;",
+			( $current_page - 1 ) * $per_page,
+			$per_page
 		);
 
-		$this->max_items = $wpdb->get_var(
-			$wpdb->prepare(
-				"SELECT COUNT(%d) FROM (
-					SELECT posts.ID as id, posts.post_parent as parent {$query_from}
-				) AS low_stock_results",
-				1
-			)
+		$count_sql = $wpdb->prepare(
+			"SELECT COUNT(%d) FROM (
+				SELECT posts.ID as id, posts.post_parent as parent {$query_from}
+			) AS low_stock_results",
+			1
 		);
+
+		if ( ! $items_sql || ! $count_sql ) {
+			return;
+		}
+
+		$this->items = $wpdb->get_results( $items_sql );
+
+		$this->max_items = $wpdb->get_var( $count_sql );
+
 		// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 	}
 }
