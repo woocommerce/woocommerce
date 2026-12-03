@@ -107,7 +107,7 @@ class WC_Analytics_Tracking_Reserved_Props_Test extends BaseTestCase {
 			'browser_type',
 			// SERVER_EVENT_PROPERTIES.
 			'order_id',
-			'found_from',
+			Found_From::PROPERTY,
 		);
 
 		$actual = WC_Analytics_Tracking::get_reserved_property_names();

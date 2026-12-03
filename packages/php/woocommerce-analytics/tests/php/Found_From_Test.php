@@ -88,7 +88,7 @@ class Found_From_Test extends BaseTestCase {
 	/**
 	 * Set the found-from cookie as PHP receives it.
 	 *
-	 * @param array $entries `[product id, product page path, found-from path]` entries.
+	 * @param array $entries `[product ids, product page path, found-from path]` entries.
 	 */
 	private function set_cookie( array $entries ): void {
 		$_COOKIE[ Found_From::COOKIE ] = wp_slash( wp_json_encode( $entries ) );
@@ -195,6 +195,7 @@ class Found_From_Test extends BaseTestCase {
 			'order received'           => array( '/checkout/order-received/4821/?key=wc_order_x', '' ),
 			'view order'               => array( '/my-orders/view-order/12/', '' ),
 			'email in path'            => array( '/shop/a@b.com/', '' ),
+			'encoded email in path'    => array( '/shop/a%40b.com/', '' ),
 			'another host'             => array( 'https://other.example/shop/', '' ),
 			'protocol-relative host'   => array( '//other.example/shop/', '' ),
 			'www of the store host'    => array( '{www}/shop/', '/shop' ),
@@ -248,7 +249,7 @@ class Found_From_Test extends BaseTestCase {
 	public function test_add_on_the_product_page_credits_the_page_that_led_there(): void {
 		$shirt                   = $this->product( 'shirt' );
 		$_SERVER['HTTP_REFERER'] = home_url( '/product/shirt/' );
-		$this->set_cookie( array( array( $shirt, '/product/shirt/', '/product-category/Computers/' ) ) );
+		$this->set_cookie( array( array( array( $shirt ), '/product/shirt/', '/product-category/Computers/' ) ) );
 
 		$this->assertSame( '/product-category/computers', Found_From::for_add_to_cart( $shirt ) );
 	}
@@ -262,7 +263,7 @@ class Found_From_Test extends BaseTestCase {
 
 		$this->assertSame( '', Found_From::for_add_to_cart( $shirt ) );
 
-		$this->set_cookie( array( array( $this->product( 'hat' ), '/product/hat/', '/shop/' ) ) );
+		$this->set_cookie( array( array( array( $this->product( 'hat' ) ), '/product/hat/', '/shop/' ) ) );
 		$this->assertSame( '', Found_From::for_add_to_cart( $shirt ), 'Another product\'s entry does not apply.' );
 	}
 
@@ -272,7 +273,7 @@ class Found_From_Test extends BaseTestCase {
 	public function test_add_on_a_product_page_reached_from_off_site_is_unknown(): void {
 		$shirt                   = $this->product( 'shirt' );
 		$_SERVER['HTTP_REFERER'] = home_url( '/product/shirt/' );
-		$this->set_cookie( array( array( $shirt, '/product/shirt/', '' ) ) );
+		$this->set_cookie( array( array( array( $shirt ), '/product/shirt/', '' ) ) );
 
 		$this->assertSame( '', Found_From::for_add_to_cart( $shirt ) );
 	}
@@ -284,22 +285,39 @@ class Found_From_Test extends BaseTestCase {
 	public function test_related_products_quick_add_credits_the_page_it_was_pressed_on(): void {
 		$hat                     = $this->product( 'hat' );
 		$_SERVER['HTTP_REFERER'] = home_url( '/product/shirt/' );
-		$this->set_cookie( array( array( $hat, '/product/hat/', '/shop/' ) ) );
+		$this->set_cookie( array( array( array( $hat ), '/product/hat/', '/shop/' ) ) );
 
 		$this->assertSame( '/product/shirt', Found_From::for_add_to_cart( $hat ) );
 	}
 
 	/**
-	 * A grouped product page records its children, so adding a child there uses the cookie entry.
+	 * Numeric slugs share a page key, so pages are told apart by their paths: a quick add of one numeric-slug
+	 * product on another's page credits that page.
 	 */
-	public function test_child_added_on_a_grouped_product_page_uses_its_entry(): void {
-		$set   = $this->product( 'gift-set' );
-		$child = $this->product( 'gift-card' );
-		unset( $set );
-		$_SERVER['HTTP_REFERER'] = home_url( '/product/gift-set/' );
-		$this->set_cookie( array( array( $child, '/product/gift-set/', '/shop/' ) ) );
+	public function test_numeric_slug_products_are_different_pages(): void {
+		$first                   = $this->product( '1001' );
+		$second                  = $this->product( '1002' );
+		$_SERVER['HTTP_REFERER'] = home_url( '/product/1001/' );
 
-		$this->assertSame( '/shop', Found_From::for_add_to_cart( $child ) );
+		$this->assertSame( '/product/0', Found_From::for_add_to_cart( $second ) );
+
+		$this->set_cookie( array( array( array( $second ), '/product/1002/', '/sale/' ) ) );
+		$this->assertSame( '/product/0', Found_From::for_add_to_cart( $second ), 'Another page\'s entry does not apply.' );
+		$this->assertSame( '', Found_From::for_add_to_cart( $first ), 'On its own page without an entry: unknown.' );
+	}
+
+	/**
+	 * One entry covers every product a page lists, so children added on a grouped product page use the page's entry.
+	 */
+	public function test_children_added_on_a_grouped_product_page_use_the_pages_entry(): void {
+		$set      = $this->product( 'gift-set' );
+		$children = array_map( array( $this, 'product' ), array( 'card-1', 'card-2', 'card-3' ) );
+		$_SERVER['HTTP_REFERER'] = home_url( '/product/gift-set/' );
+		$this->set_cookie( array( array( array_merge( array( $set ), $children ), '/product/gift-set/', '/shop/' ) ) );
+
+		foreach ( $children as $child ) {
+			$this->assertSame( '/shop', Found_From::for_add_to_cart( $child ) );
+		}
 	}
 
 	/**
@@ -310,10 +328,11 @@ class Found_From_Test extends BaseTestCase {
 		$_SERVER['HTTP_REFERER'] = home_url( '/product/shirt/' );
 		$this->set_cookie(
 			array(
-				array( $shirt, '/product/shirt/', '/old/' ),
-				array( (string) $shirt, '/product/shirt/', '/string-id/' ),
-				array( $shirt, '/product/shirt/' ),
-				array( $shirt, '/product/shirt/', '/new/' ),
+				array( array( $shirt ), '/product/shirt/', '/old/' ),
+				array( array( (string) $shirt ), '/product/shirt/', '/string-id/' ),
+				array( $shirt, '/product/shirt/', '/not-a-list/' ),
+				array( array( $shirt ), '/product/shirt/' ),
+				array( array( $shirt ), '/product/shirt/', '/new/' ),
 				'junk',
 			)
 		);
@@ -403,13 +422,14 @@ class Found_From_Test extends BaseTestCase {
 	 */
 	public function test_copy_to_order_line(): void {
 		$_COOKIE['tk_ai'] = 'test-visitor-id-1234567890ab';
+		$order            = new WC_Order();
 		$item             = $this->line_item();
 		$empty            = $this->line_item();
 
-		Found_From::copy_to_order_line( $item, 'key1', array( Found_From::CART_ITEM_KEY => '/shop' ) );
-		Found_From::copy_to_order_line( $empty, 'key2', array( Found_From::CART_ITEM_KEY => '' ) );
-		Found_From::copy_to_order_line( $empty, 'key3', array() );
-		Found_From::copy_to_order_line( $empty, 'key4', array( Found_From::CART_ITEM_KEY => array( '/shop' ) ) );
+		Found_From::copy_to_order_line( $item, 'key1', array( Found_From::CART_ITEM_KEY => '/shop' ), $order );
+		Found_From::copy_to_order_line( $empty, 'key2', array( Found_From::CART_ITEM_KEY => '' ), $order );
+		Found_From::copy_to_order_line( $empty, 'key3', array(), $order );
+		Found_From::copy_to_order_line( $empty, 'key4', array( Found_From::CART_ITEM_KEY => array( '/shop' ) ), $order );
 
 		$this->assertSame( array( Found_From::META_KEY => '/shop' ), $item->meta );
 		$this->assertSame( '/shop', Found_From::from_order_line( $item ) );
@@ -420,8 +440,23 @@ class Found_From_Test extends BaseTestCase {
 		unset( $_COOKIE['tk_ai'] );
 		$this->reset_state();
 		$late = $this->line_item();
-		Found_From::copy_to_order_line( $late, 'key1', array( Found_From::CART_ITEM_KEY => '/shop' ) );
+		Found_From::copy_to_order_line( $late, 'key1', array( Found_From::CART_ITEM_KEY => '/shop' ), $order );
 		$this->assertSame( array(), $late->meta, 'No visitor id at checkout: nothing copied.' );
+	}
+
+	/**
+	 * Subscriptions are built through the same hook and copy their lines to every renewal, so they get nothing.
+	 */
+	public function test_copy_to_order_line_skips_subscriptions(): void {
+		$_COOKIE['tk_ai'] = 'test-visitor-id-1234567890ab';
+		$subscription     = new WC_Order();
+		$subscription->set_type( 'shop_subscription' );
+		$item = $this->line_item();
+
+		Found_From::copy_to_order_line( $item, 'key1', array( Found_From::CART_ITEM_KEY => '/shop' ), $subscription );
+		Found_From::copy_to_order_line( $item, 'key1', array( Found_From::CART_ITEM_KEY => '/shop' ) );
+
+		$this->assertSame( array(), $item->meta );
 	}
 
 	/**
@@ -436,6 +471,23 @@ class Found_From_Test extends BaseTestCase {
 		$this->assertSame( array( 'other' => 'kept' ), $with->meta );
 		$this->assertFalse( Found_From::forget( $order ) );
 		$this->assertFalse( Found_From::forget( 'not an order' ) );
+	}
+
+	/**
+	 * Refund lines copy their order lines' meta, so forgetting also clears and saves the refunds that had it.
+	 */
+	public function test_forget_also_removes_the_value_from_refunds(): void {
+		$order    = new WC_Order();
+		$refunded = new WC_Order();
+		$refunded->set_items( array( $this->line_item( array( Found_From::META_KEY => '/shop' ) ) ) );
+		$untouched = new WC_Order();
+		$untouched->set_items( array( $this->line_item() ) );
+		$order->set_refunds( array( $refunded, $untouched ) );
+
+		$this->assertTrue( Found_From::forget( $order ) );
+		$this->assertSame( '', Found_From::from_order_line( $refunded->get_items()[0] ) );
+		$this->assertSame( 1, $refunded->saves );
+		$this->assertSame( 0, $untouched->saves );
 	}
 
 	/**
@@ -474,12 +526,11 @@ class Found_From_Test extends BaseTestCase {
 	}
 
 	/**
-	 * The cart hooks store the value before Universal sends it, and copy it at checkout.
+	 * The client writes the cookie this class reads, under the same name.
 	 */
-	public function test_cart_hooks_run_before_the_add_to_cart_event(): void {
-		Found_From::init_cart_hooks();
+	public function test_cookie_name_matches_the_client(): void {
+		$client = (string) file_get_contents( __DIR__ . '/../../src/client/found-from.ts' );
 
-		$this->assertSame( 5, has_action( 'woocommerce_add_to_cart', array( Found_From::class, 'remember' ) ) );
-		$this->assertNotFalse( has_action( 'woocommerce_checkout_create_order_line_item', array( Found_From::class, 'copy_to_order_line' ) ) );
+		$this->assertStringContainsString( "FOUND_FROM_COOKIE = '" . Found_From::COOKIE . "'", $client );
 	}
 }

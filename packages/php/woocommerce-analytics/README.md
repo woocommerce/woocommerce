@@ -131,11 +131,15 @@ The package integrates with [WP Consent API](https://wordpress.org/plugins/wp-co
 
 With WP Consent API active, `stats.wp.com/s-*.js`, which sets the `tk_*` referrer cookies, prints as `type="text/plain"` and only runs after statistics consent. Dequeuing or filtering its `woocommerce-analytics` script handle works as before.
 
-Withdrawing statistics consent expires the `tk_*` cookies on the page and drops events not yet sent. A page loaded with statistics consent denied expires any `tk_*` cookies left from an earlier visit.
+Withdrawing statistics consent expires the `tk_*` cookies and the `woocommerceanalytics_found_from` cookie on the page and drops events not yet sent. A page loaded with statistics consent denied expires any of these cookies left from an earlier visit.
 
 If an optimization plugin delays the WP Consent API script, for example until the visitor interacts with the page, nothing is tracked until that script loads and reports statistics consent, and a visit where it never loads is not tracked. This applies when a consent plugin sets a consent type through `wp_get_consent_type` or sets it later in the browser through `wp_consent_api_waitfor_consent_hook`. Both are read into the cacheable page, so they must resolve to the same value for every request. A consent plugin that sets `window.wp_consent_type` only in JavaScript, without either filter, is not detected, and tracking starts before the delayed script loads. Without a consent type, tracking also starts before the delayed script loads, unless the shopper's statistics consent cookie stores a deny.
 
 When WP Consent API is not active, the package defaults to allowing all tracking to maintain backward compatibility.
+
+### Found-From Pages
+
+With statistics consent, product pages remember in the `woocommerceanalytics_found_from` cookie (two days, last ten product pages) the on-site page the shopper came from. Adding a product to the cart stores the page it was found on with the cart item, using the same page key rules as the WooCommerce Analytics ClickHouse tables, and checkout copies it to the order line as `_wc_analytics_found_from` meta. Nothing is stored for shoppers without consent, or for pages whose path carries an email address or order or account details. Tools > Erase Personal Data and order anonymization remove the meta, refunds included, while a plugin that loads this package is active.
 
 ### Order References
 
@@ -205,6 +209,7 @@ Each event includes contextual data such as:
 -   **Page Context**: URL, referrer, breadcrumbs
 -   **Store Data**: Order number or ID (`oi`), payment method, shipping info
 -   **Order Reference**: `order_id` on purchase events, a random number saved in the order's `_wc_analytics_order_ref` meta, not the WooCommerce order ID
+-   **Found From**: `found_from` on add to cart and purchase events, the page key of the store page the product was found on, or empty when unknown or off-site. Only the server sets it
 
 ## Architecture
 
@@ -215,6 +220,7 @@ Each event includes contextual data such as:
 -   **`My_Account`** - Account-specific event tracking
 -   **`WC_Analytics_Tracking`** - Event queuing and processing
 -   **`Order_Reference`** - Random per-order reference on purchase events, and its privacy eraser
+-   **`Found_From`** - Page a product was found on, carried from the cart item to the order line, and its privacy eraser
 -   **`Features`** - Feature flag management
 
 ### Frontend

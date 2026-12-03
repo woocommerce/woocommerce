@@ -454,6 +454,39 @@ class Universal_Page_Output_Test extends BaseTestCase {
 	}
 
 	/**
+	 * Pages other than a single product page list no products for the found-from cookie.
+	 */
+	public function test_page_output_lists_no_products_outside_product_pages(): void {
+		$this->assertStringContainsString( 'wcAnalytics.productIds = [];', $this->render_analytics_data() );
+	}
+
+	/**
+	 * A single product page lists its product for the found-from cookie.
+	 *
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 */
+	public function test_page_output_lists_the_product_on_a_product_page(): void {
+		require_once __DIR__ . '/mocks/single-product-page.php';
+		$GLOBALS['wc_get_product_mock_return'] = new \WC_Product( 7, 'variable', array( 70, 71 ) );
+
+		$this->assertStringContainsString( 'wcAnalytics.productIds = [7];', $this->render_analytics_data() );
+	}
+
+	/**
+	 * A grouped product page also lists its children, which are what shoppers add to the cart there.
+	 *
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 */
+	public function test_page_output_lists_a_grouped_products_children(): void {
+		require_once __DIR__ . '/mocks/single-product-page.php';
+		$GLOBALS['wc_get_product_mock_return'] = new \WC_Product( 7, 'grouped', array( 8, 9 ) );
+
+		$this->assertStringContainsString( 'wcAnalytics.productIds = [7,8,9];', $this->render_analytics_data() );
+	}
+
+	/**
 	 * Run a search request through `capture_search_query()` and return the
 	 * `search_query` property it queued for the page.
 	 *

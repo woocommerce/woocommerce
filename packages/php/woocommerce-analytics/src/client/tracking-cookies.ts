@@ -11,12 +11,12 @@ const debug = debugFactory( 'wc-analytics:tracking-cookies' );
 
 /**
  * Cookies s.js sets for referrer attribution, the anonymous visitor ID and its unsent pixel queue,
- * and the pages products were found on.
+ * plus this package's host-only found-from cookie.
  */
 const TRACKING_COOKIE_NAMES = [ 'tk_or', 'tk_lr', 'tk_r3d', 'tk_ai', 'tk_aip', 'tk_qs', FOUND_FROM_COOKIE ];
 
 /**
- * The current host and each of its parent domains, which is where s.js sets these cookies.
+ * The current host and each of its parent domains, which is where s.js sets its cookies.
  */
 function getCookieDomains(): string[] {
 	const labels = window.location.hostname.split( '.' );

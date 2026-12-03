@@ -96,13 +96,14 @@ if ( ! function_exists( 'wc_get_order_statuses' ) ) {
 
 if ( ! function_exists( 'wc_get_product' ) ) {
 	/**
-	 * Mock wc_get_product function: no product.
+	 * Mock wc_get_product function: the `$wc_get_product_mock_return` global, no product by default.
 	 *
 	 * @param mixed $the_product Product id or object.
-	 * @return null
+	 * @return mixed
 	 */
 	function wc_get_product( $the_product = false ) { // phpcs:ignore VariableAnalysis.CodeAnalysis.VariableAnalysis.UnusedVariable
-		return null;
+		global $wc_get_product_mock_return;
+		return $wc_get_product_mock_return ?? null;
 	}
 }
 

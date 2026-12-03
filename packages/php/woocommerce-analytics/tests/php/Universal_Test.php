@@ -485,6 +485,35 @@ class Universal_Test extends BaseTestCase {
 	}
 
 	/**
+	 * Registering the tracker's hooks stores the found-from page before the add to cart event reads it, and copies it at checkout.
+	 */
+	public function test_init_hooks_stores_the_found_from_page_before_the_add_to_cart_event(): void {
+		// Cached cart and checkout scans, so registering the hooks does not look the pages up.
+		$transients = array(
+			'jetpack_woocommerce_analytics_cart_checkout_content_sources' => array(
+				'cart_content_source'     => '<!-- wp:woocommerce/cart /-->',
+				'checkout_content_source' => '<!-- wp:woocommerce/checkout /-->',
+			),
+			'jetpack_woocommerce_analytics_additional_blocks_on_cart_page' => array(),
+			'jetpack_woocommerce_analytics_additional_blocks_on_checkout_page' => array(),
+		);
+		foreach ( $transients as $name => $value ) {
+			set_transient( $name, $value );
+		}
+		$universal = new Universal();
+		try {
+			$universal->init_hooks();
+		} finally {
+			array_map( 'delete_transient', array_keys( $transients ) );
+		}
+
+		$remember_priority = has_action( 'woocommerce_add_to_cart', array( Found_From::class, 'remember' ) );
+		$this->assertIsInt( $remember_priority );
+		$this->assertLessThan( has_action( 'woocommerce_add_to_cart', array( $universal, 'capture_add_to_cart' ) ), $remember_priority );
+		$this->assertNotFalse( has_action( 'woocommerce_checkout_create_order_line_item', array( Found_From::class, 'copy_to_order_line' ) ) );
+	}
+
+	/**
 	 * Without a visitor id no event goes out, so the order gets no reference.
 	 */
 	public function test_order_process_writes_no_reference_when_no_event_is_sent(): void {

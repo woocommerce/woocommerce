@@ -15,10 +15,11 @@ const debug = debugFactory( 'wc-analytics:found-from' );
 export const FOUND_FROM_COOKIE = 'woocommerceanalytics_found_from';
 
 /**
- * `[product id, product page path, path of the page that led there]`; the last path is empty when off-site or unknown.
+ * `[product ids, product page path, path of the page that led there]`; the last path is empty when off-site or unknown.
  */
-type FoundFromEntry = [ number, string, string ];
+type FoundFromEntry = [ number[], string, string ];
 
+// Product pages, not products, so a grouped product's children share one entry.
 const MAX_ENTRIES = 10;
 
 // Leaves room for the store's other cookies under the ~4 KB a browser keeps per cookie.
@@ -73,7 +74,8 @@ function readEntries(): FoundFromEntry[] {
 			( entry ): entry is FoundFromEntry =>
 				Array.isArray( entry ) &&
 				entry.length === 3 &&
-				Number.isInteger( entry[ 0 ] ) &&
+				Array.isArray( entry[ 0 ] ) &&
+				entry[ 0 ].every( ( id: unknown ) => Number.isInteger( id ) ) &&
 				typeof entry[ 1 ] === 'string' &&
 				typeof entry[ 2 ] === 'string'
 		);
@@ -101,12 +103,8 @@ export function rememberFoundFrom( productIds: number[] ): void {
 		return;
 	}
 
-	let entries = readEntries().filter(
-		( [ id ] ) => ! productIds.includes( id )
-	);
-	entries.push(
-		...productIds.map( ( id ): FoundFromEntry => [ id, here, from ] )
-	);
+	let entries = readEntries().filter( ( [ , page ] ) => page !== here );
+	entries.push( [ productIds, here, from ] );
 	entries = entries.slice( -MAX_ENTRIES );
 
 	let value = encodeURIComponent( JSON.stringify( entries ) );

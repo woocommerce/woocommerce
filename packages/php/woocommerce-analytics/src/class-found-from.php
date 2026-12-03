@@ -33,7 +33,7 @@ class Found_From {
 	const META_KEY = '_wc_analytics_found_from';
 
 	/**
-	 * Cookie the tracker client writes on product pages: a list of `[product id, product page path, found-from path]`.
+	 * Cookie the tracker client writes on product pages: a list of `[product ids, product page path, found-from path]`, one per page.
 	 */
 	const COOKIE = 'woocommerceanalytics_found_from';
 
@@ -56,7 +56,7 @@ class Found_From {
 	public static function init_cart_hooks() {
 		// Before Universal::capture_add_to_cart(), which sends the stored value.
 		add_action( 'woocommerce_add_to_cart', array( __CLASS__, 'remember' ), 5, 2 );
-		add_action( 'woocommerce_checkout_create_order_line_item', array( __CLASS__, 'copy_to_order_line' ), 10, 3 );
+		add_action( 'woocommerce_checkout_create_order_line_item', array( __CLASS__, 'copy_to_order_line' ), 10, 4 );
 	}
 
 	/**
@@ -93,13 +93,19 @@ class Found_From {
 	/**
 	 * Copy the cart item's page key to the order line, while the shopper still consents.
 	 *
+	 * Only on orders: WooCommerce Subscriptions builds subscriptions through the same hook and copies their lines to every renewal.
+	 *
 	 * @param \WC_Order_Item_Product $item          Order line item.
 	 * @param string                 $cart_item_key Cart item key.
 	 * @param array                  $values        Cart item.
+	 * @param WC_Order|null          $order         Order or subscription the line belongs to.
 	 */
-	public static function copy_to_order_line( $item, $cart_item_key, $values ) {
+	public static function copy_to_order_line( $item, $cart_item_key, $values, $order = null ) {
 		$value = self::from_cart_item( $values );
-		if ( '' === $value || ! is_object( $item ) || ! is_callable( array( $item, 'update_meta_data' ) ) || ! WC_Analytics_Tracking::can_record_events() ) {
+		if ( '' === $value || ! is_object( $item ) || ! is_callable( array( $item, 'update_meta_data' ) ) ) {
+			return;
+		}
+		if ( ! $order instanceof WC_Order || 'shop_order' !== $order->get_type() || ! WC_Analytics_Tracking::can_record_events() ) {
 			return;
 		}
 
@@ -131,19 +137,19 @@ class Found_From {
 	 * @return string Page key, or an empty string when unknown, off-site or not recordable.
 	 */
 	public static function for_add_to_cart( $product_id ) {
-		$product_id = (int) $product_id;
-		$pressed_on = self::page_key( (string) wp_get_raw_referer() );
+		$referer    = (string) wp_get_raw_referer();
+		$pressed_on = self::page_key( $referer );
 		if ( '' === $pressed_on ) {
 			return '';
 		}
 
-		$entry = self::cookie_entry( $product_id );
-		if ( null !== $entry && self::page_key( $entry[0] ) === $pressed_on ) {
+		$entry = self::cookie_entry( (int) $product_id );
+		if ( null !== $entry && self::same_page( $entry[0], $referer ) ) {
 			return self::page_key( $entry[1] );
 		}
 
 		$permalink = get_permalink( $product_id );
-		if ( is_string( $permalink ) && self::page_key( $permalink ) === $pressed_on ) {
+		if ( is_string( $permalink ) && self::same_page( $permalink, $referer ) ) {
 			return '';
 		}
 
@@ -176,7 +182,7 @@ class Found_From {
 		}
 
 		$path = self::ascii_lower( (string) ( $parts['path'] ?? '' ) );
-		if ( false !== strpos( $path, '@' ) ) {
+		if ( false !== strpos( $path, '@' ) || false !== strpos( $path, '%40' ) ) {
 			return '';
 		}
 
@@ -196,7 +202,8 @@ class Found_From {
 	}
 
 	/**
-	 * Drop the page key from every line of the order. The caller saves the order.
+	 * Drop the page key from every line of the order and of its refunds, which copy their lines' meta.
+	 * Changed refunds are saved here; the caller saves the order.
 	 *
 	 * @param WC_Order $order The order.
 	 * @return bool Whether any line had one.
@@ -206,6 +213,25 @@ class Found_From {
 			return false;
 		}
 
+		$removed = self::forget_on_lines( $order );
+		$refunds = is_callable( array( $order, 'get_refunds' ) ) ? $order->get_refunds() : array();
+		foreach ( is_array( $refunds ) ? $refunds : array() as $refund ) {
+			if ( is_object( $refund ) && self::forget_on_lines( $refund ) ) {
+				$refund->save();
+				$removed = true;
+			}
+		}
+
+		return $removed;
+	}
+
+	/**
+	 * Drop the page key from the lines of an order or refund.
+	 *
+	 * @param object $order Order or refund.
+	 * @return bool Whether any line had one.
+	 */
+	private static function forget_on_lines( $order ) {
 		$removed = false;
 		foreach ( $order->get_items() as $item ) {
 			if ( is_object( $item ) && is_callable( array( $item, 'meta_exists' ) ) && $item->meta_exists( self::META_KEY ) ) {
@@ -267,7 +293,7 @@ class Found_From {
 	}
 
 	/**
-	 * The cookie entry for a product: `[product page path, found-from path]`, or null.
+	 * The newest cookie entry listing a product: `[product page path, found-from path]`, or null.
 	 *
 	 * @param int $product_id Product id.
 	 * @return string[]|null
@@ -284,12 +310,35 @@ class Found_From {
 
 		// Newest last, so search from the end.
 		foreach ( array_reverse( $entries ) as $entry ) {
-			if ( is_array( $entry ) && 3 === count( $entry ) && is_int( $entry[0] ) && $entry[0] === $product_id && is_string( $entry[1] ) && is_string( $entry[2] ) ) {
+			if ( is_array( $entry ) && 3 === count( $entry ) && is_array( $entry[0] ) && in_array( $product_id, $entry[0], true ) && is_string( $entry[1] ) && is_string( $entry[2] ) ) {
 				return array( $entry[1], $entry[2] );
 			}
 		}
 
 		return null;
+	}
+
+	/**
+	 * Whether two URLs or paths are the same page, comparing lower-cased paths: page keys fold all-digit slugs together.
+	 *
+	 * @param string $a URL or path.
+	 * @param string $b URL or path.
+	 * @return bool
+	 */
+	private static function same_page( $a, $b ) {
+		return self::lower_path( $a ) === self::lower_path( $b );
+	}
+
+	/**
+	 * A URL's path, lower-cased and without trailing slashes.
+	 *
+	 * @param string $url URL or path.
+	 * @return string
+	 */
+	private static function lower_path( $url ) {
+		$path = wp_parse_url( $url, PHP_URL_PATH );
+
+		return rtrim( self::ascii_lower( is_string( $path ) ? $path : '' ), '/' );
 	}
 
 	/**
