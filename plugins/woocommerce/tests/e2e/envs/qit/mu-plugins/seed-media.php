@@ -87,7 +87,13 @@ add_action(
 
 			$metadata = wp_generate_attachment_metadata( $attachment_id, $path );
 
-			if ( empty( $metadata ) || ! wp_update_attachment_metadata( $attachment_id, $metadata ) ) {
+			// For images, wp_generate_attachment_metadata() has already saved the metadata, so this write is
+			// unchanged and returns false: success is the metadata being stored, not the write's return value.
+			if ( $metadata ) {
+				wp_update_attachment_metadata( $attachment_id, $metadata );
+			}
+
+			if ( ! wp_get_attachment_metadata( $attachment_id ) ) {
 				$all_seeded = false;
 			}
 		}
