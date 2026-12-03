@@ -1051,8 +1051,8 @@ final class WooCommerce {
 	 * @return void
 	 */
 	public function init() {
-		// See the comment inside FeaturesController::__construct.
-		wc_get_container()->get( FeaturesController::class )->register_additional_features();
+		// Features must be defined before compatibility declarations happen.
+		wc_get_container()->get( FeaturesController::class )->maybe_init_feature_definitions();
 
 		/**
 		 * Action triggered before WooCommerce initialization begins.

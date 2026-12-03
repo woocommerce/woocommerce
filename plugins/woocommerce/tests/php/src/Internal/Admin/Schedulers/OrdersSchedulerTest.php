@@ -8,6 +8,7 @@ use Automattic\WooCommerce\Admin\API\Reports\Orders\Stats\DataStore as OrdersSta
 use Automattic\WooCommerce\Admin\API\Reports\Taxes\DataStore as TaxesDataStore;
 use Automattic\WooCommerce\Enums\OrderInternalStatus;
 use Automattic\WooCommerce\Enums\OrderStatus;
+use Automattic\WooCommerce\Internal\Admin\Analytics;
 use Automattic\WooCommerce\RestApi\UnitTests\LoggerSpyTrait;
 use Automattic\WooCommerce\Utilities\OrderUtil;
 use WC_Unit_Test_Case;
@@ -662,6 +663,39 @@ class OrdersSchedulerTest extends WC_Unit_Test_Case {
 			as_next_scheduled_action( $action_hook ),
 			'Batch processor should remain scheduled when option stays as scheduled import'
 		);
+	}
+
+	/**
+	 * @testdox The recurring order import is unscheduled right away when Analytics is turned off.
+	 */
+	public function test_recurring_order_import_is_unscheduled_when_analytics_is_turned_off(): void {
+		$this->clear_scheduled_batch_processor();
+
+		update_option( Analytics::TOGGLE_OPTION_NAME, 'yes' );
+		OrdersScheduler::init();
+		OrdersScheduler::schedule_recurring_batch_processor();
+		$this->assertTrue( $this->is_batch_processor_scheduled(), 'The batch import should be scheduled while Analytics is on.' );
+
+		update_option( Analytics::TOGGLE_OPTION_NAME, 'no' );
+
+		$this->assertFalse( $this->is_batch_processor_scheduled(), 'Turning Analytics off should not wait for the daily check.' );
+	}
+
+	/**
+	 * @testdox The recurring order import is unscheduled right away when Analytics is turned off for the first time.
+	 */
+	public function test_recurring_order_import_is_unscheduled_when_analytics_is_first_saved_as_off(): void {
+		$this->clear_scheduled_batch_processor();
+
+		// A missing option means Analytics is on, and saving it adds the option instead of updating it.
+		delete_option( Analytics::TOGGLE_OPTION_NAME );
+		OrdersScheduler::init();
+		OrdersScheduler::schedule_recurring_batch_processor();
+		$this->assertTrue( $this->is_batch_processor_scheduled(), 'The batch import should be scheduled while Analytics is on.' );
+
+		update_option( Analytics::TOGGLE_OPTION_NAME, 'no' );
+
+		$this->assertFalse( $this->is_batch_processor_scheduled(), 'Turning Analytics off the first time should not wait for the daily check.' );
 	}
 
 	/**
