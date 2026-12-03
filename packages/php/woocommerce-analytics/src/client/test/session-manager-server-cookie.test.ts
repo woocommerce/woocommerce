@@ -14,8 +14,15 @@ import SessionManager from '../session-manager';
 
 const SERVER_SESSION = 'f27a5984-6585-5a86-aa2e-9e55462c9c77';
 
-// How `WC_Analytics_Tracking::write_session_cookie()` writes it.
-const writeServerCookie = ( data: Record< string, unknown > ) => {
+// The value `WC_Analytics_Tracking::get_session_cookie()` returns for SERVER_SESSION; its PHP test pins the same string.
+const SERVER_COOKIE_VALUE =
+	'%7B%22session_id%22%3A%22f27a5984-6585-5a86-aa2e-9e55462c9c77%22%7D';
+
+const writeServerCookie = () => {
+	document.cookie = `woocommerceanalytics_session=${ SERVER_COOKIE_VALUE }; path=/`;
+};
+
+const writeClientCookie = ( data: Record< string, unknown > ) => {
 	document.cookie = `woocommerceanalytics_session=${ encodeURIComponent( JSON.stringify( data ) ) }; path=/`;
 };
 
@@ -44,7 +51,7 @@ describe( 'SessionManager with a cookie the server wrote', () => {
 	} );
 
 	it( 'starts the session on this page with the server’s id', () => {
-		writeServerCookie( { session_id: SERVER_SESSION } );
+		writeServerCookie();
 
 		const sessionManager = startPageView();
 
@@ -60,7 +67,7 @@ describe( 'SessionManager with a cookie the server wrote', () => {
 	} );
 
 	it( 'continues it as an existing session on the page after', () => {
-		writeServerCookie( { session_id: SERVER_SESSION } );
+		writeServerCookie();
 		startPageView();
 
 		const next = startPageView();
@@ -71,7 +78,7 @@ describe( 'SessionManager with a cookie the server wrote', () => {
 	} );
 
 	it( 'still loads a cookie the client wrote as an existing session', () => {
-		writeServerCookie( {
+		writeClientCookie( {
 			session_id: SERVER_SESSION,
 			landing_page: '["Shop"]',
 		} );

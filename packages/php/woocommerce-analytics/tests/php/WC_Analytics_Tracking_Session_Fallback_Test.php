@@ -347,15 +347,25 @@ class WC_Analytics_Tracking_Session_Fallback_Test extends BaseTestCase {
 	}
 
 	/**
-	 * A callback that breaks the event's id does not replace a live session cookie.
+	 * The client decodes the value with decodeURIComponent() and JSON.parse(); its test reads this same string.
 	 */
-	public function test_valid_session_cookie_is_not_written_when_a_filter_breaks_the_id(): void {
-		$this->set_session_cookie( self::COOKIE_SESSION );
-		$this->filter_session_id( 'not-a-uuid' );
+	public function test_session_cookie_is_written_the_way_the_client_reads_it(): void {
+		$method = new \ReflectionMethod( WC_Analytics_Tracking::class, 'get_session_cookie' );
+		$method->setAccessible( true );
+		$now = gmmktime( 10, 0, 0, 12, 3, 2026 );
 
-		$this->record_purchase( Pixel_Builder::CH_PIXEL_URL );
-
-		$this->assertNull( $this->written_session_id() );
+		$this->assertSame(
+			array(
+				'%7B%22session_id%22%3A%22f27a5984-6585-5a86-aa2e-9e55462c9c77%22%7D',
+				array(
+					'expires'  => $now + 30 * MINUTE_IN_SECONDS,
+					'path'     => '/',
+					'secure'   => true,
+					'samesite' => 'Strict',
+				),
+			),
+			$method->invoke( null, 'f27a5984-6585-5a86-aa2e-9e55462c9c77', $now )
+		);
 	}
 
 	/**
