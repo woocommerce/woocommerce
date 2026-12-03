@@ -8,6 +8,7 @@ use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Enums\ProductStockStatus;
 use Automattic\WooCommerce\Tests\Internal\Abilities\ExtensibleAbilitiesTestTrait;
 use Automattic\WooCommerce\Internal\Abilities\Domain\OrderCreate;
+use Automattic\WooCommerce\Tests\Internal\AbilitiesApi\TestVariableProduct;
 use WC_Helper_Product;
 use WC_Unit_Test_Case;
 
@@ -400,10 +401,19 @@ class OrderCreateTest extends WC_Unit_Test_Case {
 
 	/**
 	 * @testdox Should not keep the variations that share their parent's stock out of stock in the cache when a rollback restores the last unit.
+	 *
+	 * @testWith [false]
+	 *           [true]
+	 *
+	 * @param bool $custom_type Whether the variable product has an extension-defined type.
 	 */
-	public function test_rollback_drops_the_cached_stock_status_of_variations_that_share_the_parent_stock(): void {
+	public function test_rollback_drops_the_cached_stock_status_of_variations_that_share_the_parent_stock( bool $custom_type ): void {
 		$this->set_feature( false );
-		$parent = WC_Helper_Product::create_variation_product();
+		if ( $custom_type ) {
+			add_filter( 'woocommerce_data_stores', static fn( $stores ) => $stores + array( 'product-test-variable' => 'WC_Product_Variable_Data_Store_CPT' ) );
+			add_filter( 'woocommerce_product_class', static fn( $classname, $type ) => 'test-variable' === $type ? TestVariableProduct::class : $classname, 10, 2 );
+		}
+		$parent = WC_Helper_Product::create_variation_product( $custom_type ? new TestVariableProduct() : null );
 		$parent->set_manage_stock( true );
 		$parent->set_stock_quantity( 1 );
 		$parent->save();

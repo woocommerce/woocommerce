@@ -7,7 +7,6 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Abilities;
 
-use Automattic\WooCommerce\Enums\ProductType;
 use Automattic\WooCommerce\Internal\Abilities\Ability;
 use Automattic\WooCommerce\Internal\Caches\ProductCache;
 use Automattic\WooCommerce\Internal\Utilities\DatabaseTransaction;
@@ -322,7 +321,7 @@ abstract class ActionableAbility extends Ability {
 			if ( ! $product instanceof \WC_Product ) {
 				return;
 			}
-			$ids = array_merge( array( $product->get_id(), $product->get_parent_id() ), $product->is_type( ProductType::VARIABLE ) ? $product->get_children() : array() );
+			$ids = array_merge( array( $product->get_id(), $product->get_parent_id() ), $product instanceof \WC_Product_Variable ? $product->get_children() : array() );
 			foreach ( array_filter( array_map( 'intval', $ids ) ) as $id ) {
 				$stock_changed[ $id ] = true;
 			}
