@@ -289,6 +289,15 @@ class WC_Analytics_Tracking_Session_Cookie_Test extends BaseTestCase {
 	}
 
 	/**
+	 * A cross-site link leaves the `SameSite=Strict` session cookie behind, so the session may still be live.
+	 */
+	public function test_cross_site_request_keeps_the_daily_fallback(): void {
+		$_SERVER['HTTP_SEC_FETCH_SITE'] = 'cross-site';
+
+		$this->assertPurchaseKeepsTheDailyFallback();
+	}
+
+	/**
 	 * After output has started the cookie cannot be written, so the event keeps the daily fallback.
 	 */
 	public function test_request_after_output_keeps_the_daily_fallback(): void {

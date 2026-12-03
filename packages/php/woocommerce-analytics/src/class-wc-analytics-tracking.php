@@ -669,8 +669,10 @@ class WC_Analytics_Tracking {
 	 * Session id for a server-side event that lacks one. A new id for each visit when it can go into
 	 * the session cookie: the daily fallback would merge a visitor's separate visits that day.
 	 *
+	 * Later events in the same request reuse the id already written.
+	 *
 	 * @param bool $write_cookie Whether this event writes the session cookie.
-	 * @return string A UUID v5-shaped id, which tells server-started sessions apart from the client's v4.
+	 * @return string A UUID v5-shaped id.
 	 */
 	private static function get_server_session_id( $write_cookie ) {
 		if ( null !== self::$written_session_id ) {
@@ -729,6 +731,8 @@ class WC_Analytics_Tracking {
 			&& ! empty( $_COOKIE['tk_ai'] )
 			&& is_ssl() // The cookie is `secure`, like the client's.
 			&& ! headers_sent()
+			// A cross-site link does not send the `SameSite=Strict` cookie, so a missing one may still be live.
+			&& 'cross-site' !== sanitize_text_field( wp_unslash( $_SERVER['HTTP_SEC_FETCH_SITE'] ?? '' ) )
 			&& ! self::is_uuid( self::get_session_details()['session_id'] ?? null );
 	}
 
