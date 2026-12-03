@@ -59,6 +59,24 @@ class WC_Analytics_Tracking_Session_Cookie_Test extends BaseTestCase {
 	}
 
 	/**
+	 * The queued ClickHouse pixel URLs.
+	 *
+	 * @return string[]
+	 */
+	private function queued_ch_pixels(): array {
+		$property = new \ReflectionProperty( WC_Analytics_Tracking::class, 'pixel_batch_queue' );
+		$property->setAccessible( true );
+		return array_values(
+			array_filter(
+				$property->getValue(),
+				static function ( $url ) {
+					return 0 === strpos( $url, Pixel_Builder::CH_PIXEL_URL . '?' );
+				}
+			)
+		);
+	}
+
+	/**
 	 * Record a server-fired purchase and return the session id of its ClickHouse pixel.
 	 *
 	 * @return string|null
@@ -66,17 +84,7 @@ class WC_Analytics_Tracking_Session_Cookie_Test extends BaseTestCase {
 	private function record_purchase(): ?string {
 		WC_Analytics_Tracking::record_event( 'product_purchase', array( 'pi' => 1 ) );
 
-		$property = new \ReflectionProperty( WC_Analytics_Tracking::class, 'pixel_batch_queue' );
-		$property->setAccessible( true );
-		$queue = $property->getValue();
-		$ch    = array_values(
-			array_filter(
-				$queue,
-				static function ( $url ) {
-					return 0 === strpos( $url, Pixel_Builder::CH_PIXEL_URL . '?' );
-				}
-			)
-		);
+		$ch = $this->queued_ch_pixels();
 		if ( ! $ch ) {
 			return null;
 		}
@@ -203,23 +211,28 @@ class WC_Analytics_Tracking_Session_Cookie_Test extends BaseTestCase {
 	}
 
 	/**
-	 * Events the client sends through the proxy write no cookie.
+	 * Events the client sends through the proxy write no cookie, even when the one they carry is malformed.
 	 */
 	public function test_no_session_cookie_for_client_supplied_events(): void {
+		$_COOKIE['woocommerceanalytics_session'] = rawurlencode( wp_json_encode( array( 'session_id' => 'not-a-uuid' ) ) );
+
 		WC_Analytics_Tracking::record_event( 'page_view', array(), true );
 
 		$this->assertNull( $this->written_session_id() );
 	}
 
 	/**
-	 * A cookie-less visitor is usually a crawler, so it gets no session cookie.
+	 * A cookie-less visitor that proxy tracking records by IP is usually a crawler, so it gets no session cookie.
 	 */
 	public function test_no_session_cookie_without_tk_ai_cookie(): void {
 		unset( $_COOKIE['tk_ai'] );
+		add_filter( 'woocommerce_analytics_experimental_proxy_tracking_enabled', '__return_true' );
+		$_SERVER['REMOTE_ADDR'] = '8.8.8.8';
 		$this->filter_session_id( self::COOKIE_SESSION );
 
 		$this->record_purchase();
 
+		$this->assertNotEmpty( $this->queued_ch_pixels(), 'Proxy tracking records the event with an IP-hash visitor id.' );
 		$this->assertNull( $this->written_session_id() );
 	}
 
