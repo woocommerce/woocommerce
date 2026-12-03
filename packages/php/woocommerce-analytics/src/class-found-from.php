@@ -53,15 +53,23 @@ class Found_From {
 	/**
 	 * Register the hooks that record the page key on cart items and order lines.
 	 *
-	 * Classic checkout copies it from the order, not per line: any callback on a per-line hook makes WooCommerce
-	 * rebuild a resumed order's items instead of keeping their IDs. Store API checkout keeps items by cart hash
-	 * either way, so the per-line hook is added only while a Store API request is served.
+	 * Classic checkout copies it from the order instead of per line: any callback on the per-line hook makes WooCommerce
+	 * rebuild a resumed order's items instead of keeping their IDs. Every other path, such as Store API checkout and its
+	 * page hydration, creates lines through the per-line hook.
 	 */
 	public static function init_cart_hooks() {
 		// Before Universal::capture_add_to_cart(), which sends the stored value.
 		add_action( 'woocommerce_add_to_cart', array( __CLASS__, 'remember' ), 5, 2 );
+		add_action( 'woocommerce_checkout_create_order_line_item', array( __CLASS__, 'copy_to_order_line' ), 10, 4 );
+		add_action( 'woocommerce_before_checkout_process', array( __CLASS__, 'use_order_hook_for_classic_checkout' ) );
 		add_action( 'woocommerce_checkout_create_order', array( __CLASS__, 'copy_to_new_order_lines' ) );
-		add_filter( 'rest_request_before_callbacks', array( __CLASS__, 'watch_store_api_checkout' ), 10, 3 );
+	}
+
+	/**
+	 * Drop the per-line hook for the rest of a classic checkout request, before WooCommerce checks whether it can keep a resumed order's items.
+	 */
+	public static function use_order_hook_for_classic_checkout() {
+		remove_action( 'woocommerce_checkout_create_order_line_item', array( __CLASS__, 'copy_to_order_line' ), 10 );
 	}
 
 	/**
@@ -79,22 +87,6 @@ class Found_From {
 				self::copy_to_order_line( $item, $item->legacy_cart_item_key ?? '', $item->legacy_values, $order );
 			}
 		}
-	}
-
-	/**
-	 * While a Store API request is served, copy the page key as each order line is created from the cart.
-	 *
-	 * @param mixed $response Response so far, returned unchanged.
-	 * @param mixed $handler  Route handler.
-	 * @param mixed $request  The request.
-	 * @return mixed
-	 */
-	public static function watch_store_api_checkout( $response, $handler, $request ) {
-		if ( $request instanceof \WP_REST_Request && 0 === strpos( $request->get_route(), '/wc/store/' ) ) {
-			add_action( 'woocommerce_checkout_create_order_line_item', array( __CLASS__, 'copy_to_order_line' ), 10, 4 );
-		}
-
-		return $response;
 	}
 
 	/**
