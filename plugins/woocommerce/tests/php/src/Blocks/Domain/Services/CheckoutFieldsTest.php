@@ -721,6 +721,7 @@ class CheckoutFieldsTest extends WP_UnitTestCase {
 	 *
 	 * @testWith [{"errorMessage": "VAT must be two letters followed by 8 digits."}, "VAT must be two letters followed by 8 digits."]
 	 *           [{}, "Please provide a valid VAT number"]
+	 *           [{"errorMessage": {"_": {"pattern": "Bad VAT."}}}, "Please provide a valid VAT number"]
 	 *
 	 * @param array  $message_rules The message keyword added to the rule, if any.
 	 * @param string $expected      The expected error message.

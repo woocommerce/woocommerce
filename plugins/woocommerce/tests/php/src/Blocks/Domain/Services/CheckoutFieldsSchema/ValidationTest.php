@@ -314,6 +314,63 @@ class ValidationTest extends WP_UnitTestCase {
 	}
 
 	/**
+	 * @testdox An errorMessage whose text matches an Opis default message is still returned as the custom message.
+	 */
+	public function test_error_message_matching_an_opis_default_is_used(): void {
+		$result = Validation::validate_document_object(
+			$this->document_with_vat( 'bad' ),
+			$this->vat_rules( array( 'errorMessage' => 'The string should match pattern: {pattern}' ) )
+		);
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'The string should match pattern: {pattern}', $result->get_error_message() );
+		$this->assertTrue( $result->get_error_data()['has_custom_message'] );
+	}
+
+	/**
+	 * @testdox Unsupported errorMessage shapes are ignored and the value still fails with the generic error.
+	 *
+	 * @testWith [{"_": {"pattern": "Bad VAT."}}]
+	 *           [{"pattern": {"nested": "Bad VAT."}}]
+	 *           [{"pattern": ["Bad VAT."]}]
+	 *           [{"pattern": 5}]
+	 *           [["Bad VAT."]]
+	 *
+	 * @param array $error_message The malformed errorMessage value.
+	 */
+	public function test_unsupported_error_message_shapes_keep_the_field_invalid( array $error_message ): void {
+		$result = Validation::validate_document_object(
+			$this->document_with_vat( 'bad' ),
+			$this->vat_rules( array( 'errorMessage' => $error_message ) )
+		);
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'Invalid field.', $result->get_error_message() );
+	}
+
+	/**
+	 * @testdox Messages keyed by property name under "required" are used for the missing property.
+	 */
+	public function test_required_error_message_keyed_by_property(): void {
+		$document_object = $this->createMock( DocumentObject::class );
+		// Another property keeps the data a JSON object; an empty array would encode as a JSON list.
+		$document_object->method( 'get_data' )->willReturn( array( 'company' => 'Central Perk' ) );
+
+		$result = Validation::validate_document_object(
+			$document_object,
+			array(
+				'type'         => 'object',
+				'required'     => array( 'vat' ),
+				'properties'   => array( 'vat' => array( 'type' => 'string' ) ),
+				'errorMessage' => array( 'required' => array( 'vat' => 'Enter your VAT number.' ) ),
+			)
+		);
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'Enter your VAT number.', $result->get_error_message() );
+	}
+
+	/**
 	 * @testdox The $error keyword is detected at any depth so its use can be reported.
 	 *
 	 * @testWith [{"type": "string", "$error": "Message."}, true]

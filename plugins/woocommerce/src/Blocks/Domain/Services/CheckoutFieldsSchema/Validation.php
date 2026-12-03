@@ -62,6 +62,22 @@ class Validation {
 	];
 
 	/**
+	 * Prefix added to messages taken from `errorMessage`, so they can be told apart from
+	 * Opis' default messages whatever their text. A private-use character, so it can't
+	 * clash with a real message.
+	 */
+	private const CUSTOM_MESSAGE_MARKER = "\u{E000}";
+
+	/**
+	 * `errorMessage` keys whose value maps property names to messages, as in `ajv-errors`.
+	 */
+	private const PROPERTY_MESSAGE_KEYWORDS = [
+		'properties',
+		'required',
+		'dependencies',
+	];
+
+	/**
 	 * Keywords whose value is a list or map of subschemas.
 	 */
 	private const SUBSCHEMA_COLLECTION_KEYWORDS = [
@@ -253,16 +269,17 @@ class Validation {
 	/**
 	 * Converts an `errorMessage` value to the shape Opis expects for `$error`.
 	 *
-	 * Both accept a single message or messages keyed by keyword (and, for `required`
-	 * and `properties`, by property name). They differ only in the fallback key:
-	 * `_` in AJV, `*` in Opis.
+	 * Both accept a single message or messages keyed by keyword, and, for `properties`,
+	 * `required` and `dependencies`, messages keyed by property name. They differ only in
+	 * the fallback key: `_` in AJV, `*` in Opis. Any other shape is ignored, so only
+	 * strings ever reach Opis as messages. Each message is marked as custom.
 	 *
 	 * @param mixed $message The `errorMessage` value.
 	 * @return string|array|null The `$error` value, or null if there is nothing usable.
 	 */
 	private static function to_opis_error( $message ) {
 		if ( is_string( $message ) ) {
-			return $message;
+			return self::CUSTOM_MESSAGE_MARKER . $message;
 		}
 
 		if ( ! is_array( $message ) || empty( $message ) || array_is_list( $message ) ) {
@@ -271,10 +288,17 @@ class Validation {
 
 		$converted = [];
 		foreach ( $message as $key => $value ) {
-			$value = self::to_opis_error( $value );
+			if ( is_string( $value ) ) {
+				$converted[ '_' === $key ? '*' : $key ] = self::CUSTOM_MESSAGE_MARKER . $value;
+			} elseif ( in_array( $key, self::PROPERTY_MESSAGE_KEYWORDS, true ) && is_array( $value ) ) {
+				$property_messages = array_map(
+					static fn( string $property_message ): string => self::CUSTOM_MESSAGE_MARKER . $property_message,
+					array_filter( $value, 'is_string' )
+				);
 
-			if ( null !== $value ) {
-				$converted[ '_' === $key ? '*' : $key ] = $value;
+				if ( $property_messages ) {
+					$converted[ $key ] = $property_messages;
+				}
 			}
 		}
 
@@ -316,17 +340,29 @@ class Validation {
 	/**
 	 * Returns the message a failing rule defined for itself, if any.
 	 *
+	 * Custom messages are recognised by their marker rather than by comparing their text
+	 * with Opis' defaults, so a message that happens to match a default is still used.
+	 * If the messages can't be read, null is returned so the field keeps the generic error.
+	 *
 	 * @param ValidationError $error The validation error.
 	 * @return string|null The message, or null if the rules only produced default messages.
 	 */
 	private static function get_custom_error_message( ValidationError $error ): ?string {
 		$formatter = new ErrorFormatter();
-		$custom    = $formatter->format(
-			$error,
-			true,
-			// The message is returned as written: AJV doesn't fill Opis' {placeholders}, so the server shouldn't either.
-			static fn( ValidationError $e, ?string $message = null ): ?string => ( null !== $message && $message !== $e->message() ) ? $message : null
-		);
+		$marker    = self::CUSTOM_MESSAGE_MARKER;
+
+		try {
+			$custom = $formatter->format(
+				$error,
+				true,
+				// The message is returned as written: AJV doesn't fill Opis' {placeholders}, so the server shouldn't either.
+				static fn( ValidationError $e, $message = null ): ?string => is_string( $message ) && 0 === strpos( $message, $marker )
+					? substr( $message, strlen( $marker ) )
+					: null
+			);
+		} catch ( \Throwable $e ) {
+			return null;
+		}
 
 		foreach ( $custom as $path_messages ) {
 			foreach ( $path_messages as $message ) {
