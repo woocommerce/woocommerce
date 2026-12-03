@@ -48,7 +48,7 @@ class ProductsList {
 	private array $deleted_variation_parents = array();
 
 	/**
-	 * Parents to test again at the end of the request, as keys.
+	 * Products to test again at the end of the request, as keys.
 	 *
 	 * @var array<int, true>
 	 */
@@ -76,6 +76,8 @@ class ProductsList {
 		add_action( 'woocommerce_trash_product_variation', array( $this, 'handle_variation_removed' ) );
 		add_action( 'woocommerce_before_delete_product_variation', array( $this, 'handle_before_variation_delete' ) );
 		add_action( 'woocommerce_delete_product_variation', array( $this, 'handle_variation_removed' ) );
+		add_action( 'added_term_relationship', array( $this, 'handle_terms_changed' ), 10, 3 );
+		add_action( 'deleted_term_relationships', array( $this, 'handle_terms_changed' ), 10, 3 );
 		add_action( 'pre_get_posts', array( $this, 'apply_filter' ) );
 		add_action( 'admin_notices', array( $this, 'filter_notice' ) );
 	}
@@ -155,7 +157,9 @@ class ProductsList {
 			return;
 		}
 		$product_id = $product instanceof \WC_Product_Variation ? $product->get_parent_id() : $product->get_id();
-		$product    = $this->reload( $product_id, $product );
+		// Tested now, so a term change earlier in this save isn't tested again at shutdown.
+		unset( $this->parents_to_retest[ $product_id ] );
+		$product = $this->reload( $product_id, $product );
 		if ( null === $product ) {
 			ProductFailures::forget( $product_id );
 			return;
@@ -247,13 +251,43 @@ class ProductsList {
 		$variation_id = (int) $variation_id;
 		$parent_id    = $this->deleted_variation_parents[ $variation_id ] ?? (int) wp_get_post_parent_id( $variation_id );
 		unset( $this->deleted_variation_parents[ $variation_id ] );
-		if ( $parent_id <= 0 ) {
+		if ( $parent_id > 0 ) {
+			$this->retest_at_shutdown( $parent_id );
+		}
+	}
+
+	/**
+	 * Note a product to test again when a category, brand or attribute term is added or removed.
+	 * Terms aren't in get_changes(): the editor, quick and bulk edit save them before the product,
+	 * and deleting a term removes it from each product without a save.
+	 *
+	 * @internal
+	 *
+	 * @param mixed $object_id Object id.
+	 * @param mixed $tt_ids    Term taxonomy id or ids.
+	 * @param mixed $taxonomy  Taxonomy.
+	 */
+	public function handle_terms_changed( $object_id, $tt_ids, $taxonomy ): void {
+		unset( $tt_ids );
+		$taxonomy = (string) $taxonomy;
+		if ( 'product_cat' !== $taxonomy && ! in_array( $taxonomy, ProductFields::BRAND_TAXONOMIES, true ) && ! taxonomy_is_product_attribute( $taxonomy ) ) {
 			return;
 		}
+		if ( 'product' === get_post_type( (int) $object_id ) ) {
+			$this->retest_at_shutdown( (int) $object_id );
+		}
+	}
+
+	/**
+	 * Test a product again at the end of the request, once however many changes note it.
+	 *
+	 * @param int $product_id Product id.
+	 */
+	private function retest_at_shutdown( int $product_id ): void {
 		if ( false === has_action( 'shutdown', array( $this, 'retest_parents' ) ) ) {
 			add_action( 'shutdown', array( $this, 'retest_parents' ) );
 		}
-		$this->parents_to_retest[ $parent_id ] = true;
+		$this->parents_to_retest[ $product_id ] = true;
 	}
 
 	/**

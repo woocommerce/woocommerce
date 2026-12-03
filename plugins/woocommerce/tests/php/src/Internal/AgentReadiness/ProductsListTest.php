@@ -314,6 +314,92 @@ class ProductsListTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * Products the filtered Products list shows for a check, as the link from the report opens it.
+	 *
+	 * @param string $id Check id.
+	 * @return array<int, int>
+	 */
+	private function listed( string $id ): array {
+		return array_map(
+			'intval',
+			get_posts(
+				array(
+					'post_type'  => 'product',
+					'fields'     => 'ids',
+					'meta_query' => array( // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query
+						array(
+							'key'   => ProductFailures::META_KEY,
+							'value' => $id,
+						),
+					),
+				)
+			)
+		);
+	}
+
+	/**
+	 * @testdox Adding a brand, then saving with nothing else changed as the editor does, takes the product off the missing brand count and list.
+	 */
+	public function test_brand_added_before_save_is_rechecked(): void {
+		if ( ! taxonomy_exists( 'product_brand' ) ) {
+			register_taxonomy( 'product_brand', 'product' );
+		}
+		$product = WC_Helper_Product::create_simple_product();
+		$this->readiness->refresh_report();
+		$this->assertContains( $product->get_id(), $this->listed( 'missing_brand' ) );
+		$this->assertSame( 1, $this->check_count( 'missing_brand' ) );
+
+		// The editor, quick edit and bulk edit set terms first, then save the product with no property changed.
+		wp_set_object_terms( $product->get_id(), 'Acme', 'product_brand' );
+		wc_get_product( $product->get_id() )->save();
+		$this->run_retest();
+
+		$this->assertNotContains( 'missing_brand', ProductFailures::for_product( $product->get_id() ) );
+		$this->assertSame( array(), $this->listed( 'missing_brand' ), 'The filtered list' );
+		$this->assertSame( 0, $this->check_count( 'missing_brand' ), 'The count agrees with the list' );
+
+		// Deleting the brand removes it from the product without a save.
+		wp_delete_term( (int) get_term_by( 'name', 'Acme', 'product_brand' )->term_id, 'product_brand' );
+		$this->run_retest();
+
+		$this->assertSame( array( $product->get_id() ), $this->listed( 'missing_brand' ) );
+		$this->assertSame( 1, $this->check_count( 'missing_brand' ) );
+	}
+
+	/**
+	 * @testdox Setting a category on its own tests the product again.
+	 */
+	public function test_category_set_is_rechecked(): void {
+		$product = WC_Helper_Product::create_simple_product();
+		$this->readiness->refresh_report();
+		$this->assertContains( 'uncategorised', ProductFailures::for_product( $product->get_id() ) );
+
+		$term = wp_insert_term( 'Shirts', 'product_cat' );
+		wp_set_object_terms( $product->get_id(), array( (int) $term['term_id'] ), 'product_cat' );
+		$this->run_retest();
+
+		$this->assertNotContains( 'uncategorised', ProductFailures::for_product( $product->get_id() ) );
+		$this->assertSame( 0, $this->check_count( 'uncategorised' ) );
+	}
+
+	/**
+	 * @testdox Terms no check reads, and the stock visibility terms a checkout changes, don't test the product again.
+	 */
+	public function test_other_terms_are_skipped(): void {
+		$product = WC_Helper_Product::create_simple_product();
+		$this->readiness->refresh_report();
+		$this->run_retest();
+		delete_post_meta( $product->get_id(), ProductFailures::META_KEY );
+
+		wp_set_object_terms( $product->get_id(), 'Summer', 'product_tag' );
+		$product->set_stock_status( 'outofstock' );
+		$product->save();
+		$this->run_retest();
+
+		$this->assertSame( array(), ProductFailures::stored( $product->get_id() ) );
+	}
+
+	/**
 	 * @testdox Saves store nothing before a scan.
 	 */
 	public function test_before_a_scan(): void {
