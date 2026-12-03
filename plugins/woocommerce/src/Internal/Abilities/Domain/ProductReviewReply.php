@@ -187,7 +187,18 @@ class ProductReviewReply extends ActionableAbility {
 		// wp_new_comment() turns the reply into a top-level comment when the review left approved or held meanwhile.
 		if ( (int) $subject->comment_parent !== $review_id ) {
 			// Without WC_USE_TRANSACTIONS the rollback keeps the comment, so delete it here.
-			wp_delete_comment( (int) $reply_id, true );
+			if ( ! wp_delete_comment( (int) $reply_id, true ) ) {
+				return new \WP_Error(
+					'woocommerce_ability_product_review_reply_failed',
+					/* translators: %d: comment ID. */
+					sprintf( __( 'The review was moderated while the reply was being added, and the reply was saved as a separate comment %d that could not be removed.', 'woocommerce' ), (int) $reply_id ),
+					array(
+						'status' => 500,
+						'saved'  => true,
+						'id'     => (int) $reply_id,
+					)
+				);
+			}
 			return new \WP_Error(
 				'woocommerce_ability_product_review_not_approved',
 				__( 'The review was moderated while the reply was being added, so no reply was published.', 'woocommerce' ),
