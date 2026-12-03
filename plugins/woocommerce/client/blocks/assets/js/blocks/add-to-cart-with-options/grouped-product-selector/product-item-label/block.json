@@ -9,6 +9,9 @@
 	"apiVersion": 3,
 	"$schema": "https://schemas.wp.org/trunk/block.json",
 	"supports": {
+		"interactivity": {
+			"clientNavigation": true
+		},
 		"color": {
 			"text": true,
 			"background": true,

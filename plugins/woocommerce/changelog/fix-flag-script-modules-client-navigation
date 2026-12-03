@@ -1,4 +1,4 @@
 Significance: patch
 Type: fix
 
-Make WooCommerce blocks work with client-side navigation: block scripts now load, and Cart and Checkout pages load in full.
+Make WooCommerce blocks work with client-side navigation, and load pages in full when a block on them doesn't support it.

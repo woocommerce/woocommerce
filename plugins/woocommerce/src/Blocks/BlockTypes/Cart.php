@@ -214,10 +214,6 @@ class Cart extends AbstractBlock {
 	protected function enqueue_data( array $attributes = [] ) {
 		parent::enqueue_data( $attributes );
 
-		// This block is not built with the Interactivity API, so the router must load this page, and any page
-		// linked from it, in full.
-		wp_interactivity_config( 'core/router', array( 'clientNavigationDisabled' => true ) );
-
 		$this->asset_data_registry->add( 'countryData', CartCheckoutUtils::get_country_data() );
 		$this->asset_data_registry->add( 'displayItemizedTaxes', 'itemized' === get_option( 'woocommerce_tax_total_display' ) );
 		$this->asset_data_registry->add( 'displayCartPricesIncludingTax', TaxDisplayMode::INCLUSIVE === get_option( 'woocommerce_tax_display_cart' ) );
