@@ -190,7 +190,7 @@ class Checkout extends AbstractCartRoute {
 				$this->lock_order_or_throw( absint( $this->get_draft_order_id() ) );
 				// The session was loaded before the lock. Refuse externally persisted changes rather than overwrite a newer draft and potentially complete the wrong total.
 				// Reads are checked in get_route_response(), because the checkout page loads them while other requests may still be saving the session.
-				if ( ! $this->is_read_request( $request ) ) {
+				if ( $this->is_update_request( $request ) ) {
 					$this->throw_if_persisted_session_changed();
 				}
 				$response = $this->get_response_by_request_method( $request );
@@ -1319,17 +1319,6 @@ class Checkout extends AbstractCartRoute {
 	 */
 	private function has_persisted_session_changed(): bool {
 		return WC()->session && SessionConcurrencyGuard::has_changed( WC()->session );
-	}
-
-	/**
-	 * Whether the request is handled by get_route_response(), which matches how get_response_by_request_method() dispatches.
-	 *
-	 * @param \WP_REST_Request $request Request object.
-	 * @phpstan-param \WP_REST_Request<array<string, mixed>> $request
-	 * @return bool
-	 */
-	private function is_read_request( \WP_REST_Request $request ): bool {
-		return ! in_array( $request->get_method(), array( 'POST', 'PUT', 'PATCH', 'DELETE' ), true );
 	}
 
 	/**
