@@ -33,9 +33,30 @@ class WC_Admin_Marketplace_Promotions_Test extends WC_Unit_Test_Case {
 	);
 
 	/**
+	 * The promotions locale before the test, or null if it was not set yet.
+	 *
+	 * @var string|null
+	 */
+	private ?string $original_locale = null;
+
+	/**
+	 * Remember the promotions locale so tearDown can restore it.
+	 */
+	public function setUp(): void {
+		parent::setUp();
+
+		$locale                = new ReflectionProperty( WC_Admin_Marketplace_Promotions::class, 'locale' );
+		$this->original_locale = $locale->isInitialized() ? WC_Admin_Marketplace_Promotions::$locale : null;
+	}
+
+	/**
 	 * Clean up state between tests.
 	 */
 	public function tearDown(): void {
+		// A typed static cannot go back to uninitialized, so only a value that was set before can be restored.
+		if ( null !== $this->original_locale ) {
+			WC_Admin_Marketplace_Promotions::$locale = $this->original_locale;
+		}
 		delete_transient( WC_Admin_Marketplace_Promotions::TRANSIENT_NAME );
 		delete_option( 'woocommerce_allow_tracking' );
 		$this->reset_orders_promo_cache();
