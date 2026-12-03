@@ -590,7 +590,7 @@ class DataStore extends ReportsDataStore implements DataStoreInterface {
 		$prior_refunded_net = array();
 
 		// When changing the order status to "Refunded", the refund order's type will be full refund, and the order items will be empty.
-		// We need to get the parent order items, and exclude the items that are already being partially refunded.
+		// We need to get the parent order items, and take off what earlier partial refunds already recorded for each line.
 		if (
 			'shop_order_refund' === $order->get_type() &&
 			'full' === $refund_type &&
@@ -635,7 +635,8 @@ class DataStore extends ReportsDataStore implements DataStoreInterface {
 				// Earlier refunds of this line already have their own rows, so only store what they left.
 				// For example, when 1 of 4 units at $25 was refunded before, this row is -3 units and -$75.
 				// Refund items are negative, so adding them takes the earlier refunds off.
-				$net_revenue = -abs( round( $net_revenue + ( $prior_refunded_net[ $order_item_id ] ?? 0 ), $decimals ) );
+				// An earlier refund larger than the line leaves nothing, rather than a further refund.
+				$net_revenue = -max( 0.0, round( $net_revenue + ( $prior_refunded_net[ $order_item_id ] ?? 0 ), $decimals ) );
 
 				// Skip items that have already been fully refunded (single or multiple partial refunds).
 				// The line stays in $existing_items, so the cleanup below removes a row an earlier sync wrote for it.

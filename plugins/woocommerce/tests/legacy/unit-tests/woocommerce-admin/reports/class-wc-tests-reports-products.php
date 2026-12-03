@@ -593,6 +593,69 @@ class WC_Admin_Tests_Reports_Products extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * Tests that a full refund adds nothing for a line an earlier refund took more than its total from.
+	 */
+	public function test_populate_full_refund_after_line_over_refunded() {
+		global $wpdb;
+		WC_Helper_Reports::reset_stats_dbs();
+
+		$over_refunded = new WC_Product_Simple();
+		$over_refunded->set_regular_price( 25 );
+		$over_refunded->save();
+
+		$other = new WC_Product_Simple();
+		$other->set_regular_price( 25 );
+		$other->save();
+
+		$order = new WC_Order();
+		$line  = new WC_Order_Item_Product();
+		$line->set_product( $over_refunded );
+		$line->set_quantity( 4 );
+		$line->set_subtotal( 100 );
+		$line->set_total( 100 );
+		$order->add_item( $line );
+		$other_line = new WC_Order_Item_Product();
+		$other_line->set_product( $other );
+		$other_line->set_quantity( 1 );
+		$other_line->set_subtotal( 25 );
+		$other_line->set_total( 25 );
+		$order->add_item( $other_line );
+		$order->set_status( OrderStatus::COMPLETED );
+		$order->calculate_totals( false );
+		$order->save();
+
+		wc_create_refund(
+			array(
+				'amount'     => 120,
+				'order_id'   => $order->get_id(),
+				'line_items' => array(
+					$line->get_id() => array(
+						'qty'          => 4,
+						'refund_total' => 120,
+					),
+				),
+			)
+		);
+		WC_Helper_Queue::run_all_pending( 'wc-admin-data' );
+
+		$order = wc_get_order( $order->get_id() );
+		$order->set_status( OrderStatus::REFUNDED );
+		$order->save();
+		WC_Helper_Queue::run_all_pending( 'wc-admin-data' );
+
+		$totals = $wpdb->get_row(
+			$wpdb->prepare(
+				'SELECT SUM( product_qty ) AS units, SUM( product_net_revenue ) AS net FROM %i WHERE product_id = %d',
+				$wpdb->prefix . 'wc_order_product_lookup',
+				$over_refunded->get_id()
+			)
+		);
+
+		$this->assertSame( 0, (int) $totals->units, 'The over-refunded line should net to zero units.' );
+		$this->assertEquals( -20.0, (float) $totals->net, 'Only the earlier refund should take the line below zero, not the full refund as well.' );
+	}
+
+	/**
 	 * Tests that re-syncing a full refund removes an earlier row for a line that has nothing left to refund.
 	 */
 	public function test_resync_full_refund_removes_row_for_line_with_nothing_left() {
