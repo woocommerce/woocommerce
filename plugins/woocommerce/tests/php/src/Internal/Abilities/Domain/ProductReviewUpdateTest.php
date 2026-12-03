@@ -484,6 +484,7 @@ class ProductReviewUpdateTest extends \WC_Unit_Test_Case {
 								$label = $context['fields'][ $review ]['label'] ?? null;
 								update_comment_meta( $review->comment_ID, '_test_label', $label );
 								if ( 'fail' === get_comment_meta( $review->comment_ID, '_test_label', true ) ) {
+									wp_count_comments( (int) $review->comment_post_ID );
 									return new \WP_Error( 'sync_failed', 'The sync failed.' );
 								}
 							}
@@ -513,6 +514,7 @@ class ProductReviewUpdateTest extends \WC_Unit_Test_Case {
 		$this->assertSame( 'sync_failed', $failed->get_error_code() );
 		$this->assertSame( '0', get_comment( $id )->comment_approved, 'The refused calls changed no status, also in the cache.' );
 		$this->assertSame( $pending, \WC_Comments::get_products_reviews_pending_moderation_counter(), 'The rollback keeps the count of reviews pending moderation.' );
+		$this->assertSame( get_comment_count( $this->product_id )['awaiting_moderation'], wp_count_comments( $this->product_id )->moderated, 'The rollback drops the comment counts that the sync cached.' );
 		$this->assertSame( 'kept', get_comment_meta( $id, '_test_label', true ) );
 
 		$mixed   = $call( 'trash', 'kept' );
