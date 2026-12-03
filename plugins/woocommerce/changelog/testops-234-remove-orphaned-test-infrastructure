@@ -1,4 +1,4 @@
 Significance: patch
 Type: dev
+Comment: Remove unused E2E fixtures and helpers and cover the Mini Cart item count in Jest; tests only, no production change.
 
-Remove E2E fixtures, helpers, themes, env configs and exports that no test uses, and cover the Mini Cart server-side item count in Jest
