@@ -235,6 +235,57 @@ class Video_Test extends \Email_Editor_Integration_Test_Case {
 	}
 
 	/**
+	 * Test the poster box takes the video's shape, so the cover-sized poster keeps its sides.
+	 * The layout width is 612px.
+	 *
+	 * @dataProvider provide_video_shapes
+	 *
+	 * @param array       $attrs               Extra block attributes.
+	 * @param array|null  $attachment_metadata Metadata for a video attachment the block points to, or null for none.
+	 * @param string|null $email_width         The block's width in the email, or null for the layout width.
+	 * @param string      $expected_height     Expected box height.
+	 */
+	public function test_box_height_follows_video_aspect_ratio( array $attrs, ?array $attachment_metadata, ?string $email_width, string $expected_height ): void {
+		$parsed_video          = $this->parsed_video;
+		$parsed_video['attrs'] = array_merge( $parsed_video['attrs'], $attrs );
+		if ( null !== $attachment_metadata ) {
+			$attachment_id = self::factory()->attachment->create( array( 'post_mime_type' => 'video/mp4' ) );
+			$this->assertIsInt( $attachment_id );
+			wp_update_attachment_metadata( $attachment_id, $attachment_metadata );
+			$parsed_video['attrs']['id'] = $attachment_id;
+		}
+		if ( null !== $email_width ) {
+			$parsed_video['email_attrs'] = array( 'width' => $email_width );
+		}
+
+		$rendered = $this->video_renderer->render( '', $parsed_video, $this->rendering_context );
+
+		$this->assertStringContainsString( 'min-height:' . $expected_height . ';', $rendered );
+	}
+
+	/**
+	 * Video shapes and the box heights they need.
+	 *
+	 * @return array<string, array{0: array, 1: array|null, 2: string|null, 3: string}>
+	 */
+	public static function provide_video_shapes(): array {
+		return array(
+			'16:9 from the aspectRatio attribute'    => array( array( 'aspectRatio' => '16/9' ), null, null, '344px' ),
+			'portrait from attachment metadata'      => array(
+				array(),
+				array(
+					'width'  => 1080,
+					'height' => 1920,
+				),
+				null,
+				'1088px',
+			),
+			'16:9 in a 300px column'                 => array( array( 'aspectRatio' => 16 / 9 ), null, '300px', '169px' ),
+			'extremely tall ratio is clamped to 1:2' => array( array( 'aspectRatio' => '1:100' ), null, null, '1224px' ),
+		);
+	}
+
+	/**
 	 * Test that video URLs with underscores are not truncated
 	 */
 	public function test_video_urls_with_underscores_are_not_truncated(): void {

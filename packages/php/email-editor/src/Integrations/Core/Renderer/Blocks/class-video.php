@@ -11,6 +11,7 @@ namespace Automattic\WooCommerce\EmailEditor\Integrations\Core\Renderer\Blocks;
 use Automattic\WooCommerce\EmailEditor\Engine\Renderer\ContentRenderer\Rendering_Context;
 use Automattic\WooCommerce\EmailEditor\Integrations\Utils\Dom_Document_Helper;
 use Automattic\WooCommerce\EmailEditor\Integrations\Utils\Html_Processing_Helper;
+use Automattic\WooCommerce\EmailEditor\Integrations\Utils\Styles_Helper;
 
 /**
  * Video block renderer.
@@ -18,6 +19,21 @@ use Automattic\WooCommerce\EmailEditor\Integrations\Utils\Html_Processing_Helper
  * to show a thumbnail with a play button overlay.
  */
 class Video extends Cover {
+	/**
+	 * Box height used when the video's aspect ratio is unknown.
+	 */
+	private const DEFAULT_MIN_HEIGHT = '390px';
+
+	/**
+	 * Narrowest aspect ratio (width / height) the box follows, so a tall video can't make a huge box.
+	 */
+	private const MIN_ASPECT_RATIO = 0.5;
+
+	/**
+	 * Widest aspect ratio (width / height) the box follows, so a wide video can't make a sliver.
+	 */
+	private const MAX_ASPECT_RATIO = 4.0;
+
 	/**
 	 * Renders the video block content by transforming it into a cover block structure.
 	 * Shows the video poster/thumbnail with a play button overlay using the parent cover renderer.
@@ -39,7 +55,7 @@ class Video extends Cover {
 		}
 
 		// Transform video block into cover block structure and delegate to parent.
-		$cover_block = $this->transform_to_cover_block( $parsed_block, $poster_url );
+		$cover_block = $this->transform_to_cover_block( $parsed_block, $poster_url, $rendering_context );
 		return parent::render_content( $block_content, $cover_block, $rendering_context );
 	}
 
@@ -106,11 +122,12 @@ class Video extends Cover {
 	/**
 	 * Transform a video block into a cover block structure.
 	 *
-	 * @param array  $video_block Original video block.
-	 * @param string $poster_url Poster URL to use as background.
+	 * @param array             $video_block Original video block.
+	 * @param string            $poster_url Poster URL to use as background.
+	 * @param Rendering_Context $rendering_context Rendering context.
 	 * @return array Cover block structure.
 	 */
-	private function transform_to_cover_block( array $video_block, string $poster_url ): array {
+	private function transform_to_cover_block( array $video_block, string $poster_url, Rendering_Context $rendering_context ): array {
 		$block_attrs   = $video_block['attrs'] ?? array();
 		$block_content = $video_block['innerHTML'] ?? '';
 
@@ -125,7 +142,7 @@ class Video extends Cover {
 			'blockName'   => 'core/cover',
 			'attrs'       => array(
 				'url'       => $poster_url,
-				'minHeight' => '390px', // Custom attribute for video blocks.
+				'minHeight' => $this->get_box_height( $video_block, $rendering_context ),
 			),
 			'innerBlocks' => array(
 				array(
@@ -138,6 +155,73 @@ class Video extends Cover {
 			),
 			'innerHTML'   => $block_content,
 		);
+	}
+
+	/**
+	 * Height of the poster box, so the cover-sized poster fits it without losing its sides.
+	 * Falls back to DEFAULT_MIN_HEIGHT when the video's aspect ratio is unknown.
+	 *
+	 * @param array             $video_block Video block.
+	 * @param Rendering_Context $rendering_context Rendering context.
+	 * @return string CSS height in px.
+	 */
+	private function get_box_height( array $video_block, Rendering_Context $rendering_context ): string {
+		$aspect_ratio = $this->get_aspect_ratio( $video_block['attrs'] ?? array() );
+		if ( $aspect_ratio <= 0 ) {
+			return self::DEFAULT_MIN_HEIGHT;
+		}
+
+		$block_width = $video_block['email_attrs']['width'] ?? '';
+		if ( ! is_string( $block_width ) || ! preg_match( '/^\d+(?:\.\d+)?px$/', $block_width ) ) {
+			$block_width = $rendering_context->get_layout_width_without_padding();
+		}
+		$width = Styles_Helper::parse_value( $block_width );
+		if ( $width <= 0 ) {
+			return self::DEFAULT_MIN_HEIGHT;
+		}
+
+		$aspect_ratio = max( self::MIN_ASPECT_RATIO, min( self::MAX_ASPECT_RATIO, $aspect_ratio ) );
+		return (int) round( $width / $aspect_ratio ) . 'px';
+	}
+
+	/**
+	 * The video's aspect ratio (width / height): the `aspectRatio` attribute a caller passes,
+	 * else the dimensions of the video attachment. 0 when neither is known.
+	 *
+	 * @param array $block_attrs Block attributes.
+	 * @return float Aspect ratio, or 0.
+	 */
+	private function get_aspect_ratio( array $block_attrs ): float {
+		$aspect_ratio = $this->parse_aspect_ratio( $block_attrs['aspectRatio'] ?? null );
+		if ( $aspect_ratio > 0 || empty( $block_attrs['id'] ) || ! is_numeric( $block_attrs['id'] ) ) {
+			return $aspect_ratio;
+		}
+
+		$metadata = wp_get_attachment_metadata( (int) $block_attrs['id'] );
+		if ( ! is_array( $metadata ) || empty( $metadata['width'] ) || empty( $metadata['height'] ) || ! is_numeric( $metadata['width'] ) || ! is_numeric( $metadata['height'] ) ) {
+			return 0.0;
+		}
+
+		return $this->parse_aspect_ratio( $metadata['width'] . '/' . $metadata['height'] );
+	}
+
+	/**
+	 * Parse an aspect ratio given as a number (1.7778) or as "width/height" or "width:height" (16/9).
+	 *
+	 * @param mixed $value Aspect ratio value.
+	 * @return float Aspect ratio, or 0 when the value isn't a positive ratio.
+	 */
+	private function parse_aspect_ratio( $value ): float {
+		if ( is_int( $value ) || is_float( $value ) ) {
+			$aspect_ratio = (float) $value;
+		} elseif ( is_string( $value ) && preg_match( '#^\s*(\d+(?:\.\d+)?)\s*(?:[/:]\s*(\d+(?:\.\d+)?)\s*)?$#', $value, $matches ) ) {
+			$denominator  = isset( $matches[2] ) ? (float) $matches[2] : 1.0;
+			$aspect_ratio = $denominator > 0 ? (float) $matches[1] / $denominator : 0.0;
+		} else {
+			return 0.0;
+		}
+
+		return is_finite( $aspect_ratio ) && $aspect_ratio > 0 ? $aspect_ratio : 0.0;
 	}
 
 	/**
