@@ -116,6 +116,32 @@ class StoreOutputChecksTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox A check that couldn't run because a page it reads timed out is marked timed_out; a check that read only pages that loaded, or a store that refuses its own requests, is not.
+	 */
+	public function test_timed_out_checks_are_marked(): void {
+		$product = WC_Helper_Product::create_simple_product();
+		$this->serve(
+			array(
+				'/'                       => array( 200, '<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"></head><body></body></html>' ),
+				self::path_of( $product ) => null,
+			)
+		);
+		$checks = array_column( $this->sut->all(), null, 'id' );
+		$this->assertNull( $checks['canonical_url']['ok'] );
+		$this->assertTrue( $checks['canonical_url']['timed_out'], 'The product page timed out' );
+		$this->assertTrue( $checks['product_jsonld_present']['timed_out'] );
+		$this->assertNotNull( $checks['rss_feed']['ok'], 'A home page check ran' );
+		$this->assertFalse( $checks['rss_feed']['timed_out'] );
+
+		remove_all_filters( 'pre_http_request' );
+		self::block_requests();
+		$checks = array_column( $this->sut->all(), null, 'id' );
+		$this->assertNull( $checks['canonical_url']['ok'] );
+		$this->assertFalse( $checks['canonical_url']['timed_out'], 'A refused request is not a timeout' );
+		$this->assertSame( array(), array_filter( array_column( $checks, 'timed_out' ) ) );
+	}
+
+	/**
 	 * @testdox When the store cannot load its own pages, the sitemap check is couldn't check.
 	 */
 	public function test_unreachable_store_couldnt_check(): void {

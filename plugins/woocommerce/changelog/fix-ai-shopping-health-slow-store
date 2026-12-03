@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+AI shopping health: when store pages take more than 5 seconds to respond, say so once instead of "Couldn’t check" with no reason, and stop the check sooner.

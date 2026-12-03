@@ -16,6 +16,10 @@ defined( 'ABSPATH' ) || exit;
  * on that host. A response is null when the store could not be reached or is in
  * coming soon mode, so a check reports "couldn't check" instead of "missing".
  * When the home page can't be reached, the rest of the scan makes no more requests.
+ * The first request that times out is sent once more with RETRY_TIMEOUT, in case the page
+ * was only slow to build once. After MAX_TIMEOUTS timed out requests the scan makes no more,
+ * so a slow store costs a few timeouts, not one per page. A check that read a page that timed
+ * out can say so (timeout_was_read()).
  *
  * A product page is read further than other files. Product JSON-LD is printed in
  * the footer, so a cap that keeps only the start of the page drops it.
@@ -25,6 +29,16 @@ defined( 'ABSPATH' ) || exit;
 class StoreResponses {
 
 	public const TIMEOUT = 5;
+
+	/**
+	 * The timeout of the one retry a scan sends, for the first request that times out.
+	 */
+	public const RETRY_TIMEOUT = 15;
+
+	/**
+	 * Timed out requests after which the scan makes no more.
+	 */
+	public const MAX_TIMEOUTS = 3;
 
 	public const MAX_BYTES = 512 * KB_IN_BYTES;
 
@@ -44,11 +58,46 @@ class StoreResponses {
 	private bool $site_live;
 
 	/**
-	 * False after the home page failed to connect or timed out.
+	 * False after the home page failed to connect or timed out, or after MAX_TIMEOUTS timeouts.
 	 *
 	 * @var bool
 	 */
 	private bool $reachable = true;
+
+	/**
+	 * How many requests timed out, after their retry.
+	 *
+	 * @var int
+	 */
+	private int $timeouts = 0;
+
+	/**
+	 * Whether this scan has sent its one retry with RETRY_TIMEOUT.
+	 *
+	 * @var bool
+	 */
+	private bool $retried = false;
+
+	/**
+	 * Whether the last request() got no answer because the store took too long, or was skipped after timeouts.
+	 *
+	 * @var bool
+	 */
+	private bool $last_timed_out = false;
+
+	/**
+	 * Keys of `$responses` that are null because the store took too long.
+	 *
+	 * @var array<string, true>
+	 */
+	private array $timed_out = array();
+
+	/**
+	 * Whether a read since forget_timeout_read() got a page that timed out.
+	 *
+	 * @var bool
+	 */
+	private bool $timeout_read = false;
 
 	/**
 	 * Responses by request.
@@ -128,16 +177,49 @@ class StoreResponses {
 	 */
 	public function get( string $url ): ?array {
 		$url = self::absolute( $url );
-		if ( ! array_key_exists( $url, $this->responses ) ) {
-			// product_page() already loaded this URL, under its own key and with a larger cap.
-			$product_key = 'PRODUCT ' . $url;
-			if ( array_key_exists( $product_key, $this->responses ) ) {
-				$this->responses[ $url ] = $this->responses[ $product_key ];
-			} else {
-				$this->responses[ $url ] = $this->site_live ? $this->fetch( $url ) : null;
-			}
+		// product_page() may have loaded this URL already, under its own key and with a larger cap.
+		$product_key = 'PRODUCT ' . $url;
+		if ( ! array_key_exists( $url, $this->responses ) && array_key_exists( $product_key, $this->responses ) ) {
+			return $this->load( $product_key, '__return_null' );
 		}
-		return $this->responses[ $url ];
+		return $this->load( $url, fn() => $this->site_live ? $this->fetch( $url ) : null );
+	}
+
+	/**
+	 * A response this scan keeps under a key, loaded the first time it is asked for.
+	 *
+	 * @param string                                                                                      $key  Key in `$responses`.
+	 * @param callable():(array{status:int,body:string,headers:array<string,string>,truncated:bool}|null) $load Loads the response.
+	 * @return array{status:int,body:string,headers:array<string,string>,truncated:bool}|null
+	 */
+	private function load( string $key, callable $load ): ?array {
+		if ( ! array_key_exists( $key, $this->responses ) ) {
+			$this->responses[ $key ] = $load();
+			if ( null === $this->responses[ $key ] && $this->last_timed_out ) {
+				$this->timed_out[ $key ] = true;
+			}
+			// Requests are only sent from here, so the next load starts clear.
+			$this->last_timed_out = false;
+		}
+		if ( isset( $this->timed_out[ $key ] ) ) {
+			$this->timeout_read = true;
+		}
+		return $this->responses[ $key ];
+	}
+
+	/**
+	 * Start watching whether a check reads a page that timed out.
+	 */
+	public function forget_timeout_read(): void {
+		$this->timeout_read = false;
+	}
+
+	/**
+	 * Whether a check read a page that timed out since forget_timeout_read(), or one the scan
+	 * skipped after too many timeouts.
+	 */
+	public function timeout_was_read(): bool {
+		return $this->timeout_read;
 	}
 
 	/**
@@ -148,11 +230,7 @@ class StoreResponses {
 	 */
 	public function get_as_markdown( string $url ): ?array {
 		$url = self::absolute( $url );
-		$key = 'MARKDOWN ' . $url;
-		if ( ! array_key_exists( $key, $this->responses ) ) {
-			$this->responses[ $key ] = $this->site_live && $this->is_store_url( $url ) ? $this->request( $url, array( 'headers' => array( 'Accept' => 'text/markdown' ) ) ) : null;
-		}
-		return $this->responses[ $key ];
+		return $this->load( 'MARKDOWN ' . $url, fn() => $this->site_live && $this->is_store_url( $url ) ? $this->request( $url, array( 'headers' => array( 'Accept' => 'text/markdown' ) ) ) : null );
 	}
 
 	/**
@@ -178,23 +256,22 @@ class StoreResponses {
 	 */
 	public function post_json( string $url, array $body ): ?array {
 		$url = self::absolute( $url );
-		$key = self::post_key( $url, $body );
-		if ( ! array_key_exists( $key, $this->responses ) ) {
-			$this->responses[ $key ] = $this->site_live && $this->is_store_url( $url ) ? $this->request(
+		return $this->load(
+			self::post_key( $url, $body ),
+			fn() => $this->site_live && $this->is_store_url( $url ) ? $this->request(
 				$url,
 				array(
 					'method'  => 'POST',
 					'headers' => array( 'Content-Type' => 'application/json' ),
 					'body'    => (string) wp_json_encode( (object) $body ),
 				)
-			) : null;
-		}
-		return $this->responses[ $key ];
+			) : null
+		);
 	}
 
 	/**
 	 * Whether this scan sends a request to a URL: only while the store is live, only to the store,
-	 * and not once the home page couldn't be reached.
+	 * and not once the home page couldn't be reached or MAX_TIMEOUTS requests timed out.
 	 *
 	 * @since 11.4.0
 	 *
@@ -215,10 +292,11 @@ class StoreResponses {
 	public function post_json_again( string $url, array $body ): ?array {
 		$key      = self::post_key( self::absolute( $url ), $body );
 		$previous = $this->responses[ $key ] ?? null;
-		unset( $this->responses[ $key ] );
+		unset( $this->responses[ $key ], $this->timed_out[ $key ] );
 		$again = $this->post_json( $url, $body );
 		if ( null === $again && null !== $previous ) {
 			$this->responses[ $key ] = $previous;
+			unset( $this->timed_out[ $key ] );
 		}
 		return $again;
 	}
@@ -399,11 +477,7 @@ class StoreResponses {
 			return null;
 		}
 		$url = self::absolute( (string) $product->get_permalink() );
-		$key = 'PRODUCT ' . $url;
-		if ( ! array_key_exists( $key, $this->responses ) ) {
-			$this->responses[ $key ] = $this->site_live ? $this->fetch( $url, self::PRODUCT_PAGE_BYTES ) : null;
-		}
-		return self::ok( $this->responses[ $key ] );
+		return self::ok( $this->load( 'PRODUCT ' . $url, fn() => $this->site_live ? $this->fetch( $url, self::PRODUCT_PAGE_BYTES ) : null ) );
 	}
 
 	/**
@@ -483,19 +557,31 @@ class StoreResponses {
 	 */
 	private function request( string $url, array $args = array(), int $limit = self::MAX_BYTES ): ?array {
 		if ( ! $this->reachable ) {
+			// Skipped after timeouts: the page would most likely have timed out too.
+			$this->last_timed_out = $this->timeouts > 0;
 			return null;
 		}
-		$response = wp_remote_request(
+		$send     = static fn( int $timeout ) => wp_remote_request(
 			$url,
 			$args + array(
 				'method'              => 'GET',
-				'timeout'             => self::TIMEOUT,
+				'timeout'             => $timeout,
 				'redirection'         => 0,
 				'limit_response_size' => $limit,
 				// phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment -- Core's hook for requests a site makes to itself.
 				'sslverify'           => (bool) apply_filters( 'https_local_ssl_verify', false ),
 			)
 		);
+		$response = $send( self::TIMEOUT );
+		if ( self::is_timeout( $response ) && ! $this->retried ) {
+			// Once per scan: a page can be slow only the first time it is built, before a cache has it.
+			$this->retried = true;
+			$response      = $send( self::RETRY_TIMEOUT );
+		}
+		$this->last_timed_out = self::is_timeout( $response );
+		if ( $this->last_timed_out && ++$this->timeouts >= self::MAX_TIMEOUTS ) {
+			$this->reachable = false;
+		}
 		if ( is_wp_error( $response ) ) {
 			return null;
 		}
@@ -516,6 +602,20 @@ class StoreResponses {
 			'headers'   => $headers,
 			'truncated' => strlen( $body ) >= $limit || $declared,
 		);
+	}
+
+	/**
+	 * Whether a request got no answer because it ran out of time. WordPress reports a cURL timeout as
+	 * "cURL error 28: ..." ("Operation timed out", "Connection timeout after ..."), and its other transport as "fsocket timed out".
+	 *
+	 * @param mixed $response What wp_remote_request() returned.
+	 */
+	private static function is_timeout( $response ): bool {
+		if ( ! is_wp_error( $response ) || 'http_request_failed' !== $response->get_error_code() ) {
+			return false;
+		}
+		$message = $response->get_error_message();
+		return str_starts_with( $message, 'cURL error 28:' ) || false !== stripos( $message, 'timed out' );
 	}
 
 	/**

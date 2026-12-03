@@ -798,6 +798,50 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox A card none of whose checks ran because store pages timed out says so once, with a line for daily checks on and off, not that hosting blocked them.
+	 */
+	public function test_card_none_ran_after_timeouts_says_pages_were_slow(): void {
+		StoreConditionsTest::make_store_ready( $this );
+		$check = static fn( string $id ): array => array(
+			'id'        => $id,
+			'group'     => 'find',
+			'ok'        => null,
+			'timed_out' => true,
+			'level'     => 'recommended',
+			'name'      => $id,
+			'fix_url'   => '',
+		);
+		update_option(
+			AgentReadiness::REPORT_OPTION,
+			array(
+				'store_checks' => array(
+					array(
+						'id'      => 'launched',
+						'group'   => 'access',
+						'ok'      => true,
+						'level'   => 'required',
+						'name'    => 'Store is launched',
+						'fix_url' => '',
+					),
+					$check( 'sitemap_lists_products' ),
+					$check( 'rss_feed' ),
+				),
+			),
+			false
+		);
+
+		$card = array_column( $this->view()['sections'], null, 'id' )['find'];
+		$this->assertSame( 'Couldn’t check', $card['badge']['text'] );
+		$this->assertSame( array( 'Your pages couldn’t be checked' ), array_column( $card['rows'], 'title' ), 'One row for the card' );
+		$this->assertSame( 'Your store pages took more than 5 seconds to respond. Checks run again each day. If this keeps happening, speed up your store or ask your hosting provider.', $card['rows'][0]['text'] );
+
+		update_option( ScheduledScan::DAILY_OPTION, 'no' );
+		$card = array_column( $this->view()['sections'], null, 'id' )['find'];
+		$this->assertSame( 'Your store pages took more than 5 seconds to respond. Select Check again to try again later. If this keeps happening, speed up your store or ask your hosting provider.', $card['rows'][0]['text'] );
+		delete_option( ScheduledScan::DAILY_OPTION );
+	}
+
+	/**
 	 * @testdox After launch, a check left unchecked by a check in coming soon mode says Not checked yet, even when others in its question passed; a product page check with no product says it needs one.
 	 */
 	public function test_unchecked_row_follows_launch_and_products(): void {

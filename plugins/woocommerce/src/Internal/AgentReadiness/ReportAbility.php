@@ -158,6 +158,10 @@ class ReportAbility implements AbilityDefinition {
 										'type'        => 'boolean',
 										'description' => __( 'On output checks: true when the check reads a product page and the store had no product it could check, so it did not run.', 'woocommerce' ),
 									),
+									'timed_out'  => array(
+										'type'        => 'boolean',
+										'description' => __( 'On output checks: true when the check could not run because a store page it reads took longer than 5 seconds to respond.', 'woocommerce' ),
+									),
 									'seen_at'    => array(
 										'type'        => 'string',
 										'description' => __( 'On a likely conflict: the address where it was seen. On a broken llms.txt link: that link. On a UCP endpoint check that didn\'t pass: the catalog search address that answered.', 'woocommerce' ),

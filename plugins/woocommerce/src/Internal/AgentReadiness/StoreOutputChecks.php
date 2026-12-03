@@ -64,7 +64,7 @@ class StoreOutputChecks {
 	 * A likely conflict also names the address where it was seen. It doesn't name a plugin: any list of
 	 * plugins goes stale, and several can change the same output.
 	 *
-	 * @return array<int, array{id:string,ok:bool|null,blocks:string,group:string,level:string,name:string,label:string,why:string,fix:string,fix_url:string,conflict:bool,pending:bool,no_product:bool,seen_at:string,source:string,product:int}>
+	 * @return array<int, array{id:string,ok:bool|null,blocks:string,group:string,level:string,name:string,label:string,why:string,fix:string,fix_url:string,conflict:bool,pending:bool,no_product:bool,timed_out:bool,seen_at:string,source:string,product:int}>
 	 */
 	public function all(): array {
 		return $this->all_for( $this->responses() );
@@ -76,7 +76,7 @@ class StoreOutputChecks {
 	 * @since 11.4.0
 	 *
 	 * @param StoreResponses $responses Responses of the scan.
-	 * @return array<int, array{id:string,ok:bool|null,blocks:string,group:string,level:string,name:string,label:string,why:string,fix:string,fix_url:string,conflict:bool,pending:bool,no_product:bool,seen_at:string,source:string,product:int}>
+	 * @return array<int, array{id:string,ok:bool|null,blocks:string,group:string,level:string,name:string,label:string,why:string,fix:string,fix_url:string,conflict:bool,pending:bool,no_product:bool,timed_out:bool,seen_at:string,source:string,product:int}>
 	 */
 	public function all_for( StoreResponses $responses ): array {
 		// The home page first: when it can't be reached, no other request is made.
@@ -89,6 +89,7 @@ class StoreOutputChecks {
 			// The UCP checkout check waits until this WooCommerce serves UCP checkout; it is reported as pending, not failed.
 			$pending = 'ucp_checkout' === $check['id'] && ! StoreConditions::serves_ucp_checkout();
 			$failed  = null;
+			$responses->forget_timeout_read();
 			try {
 				$ok = $pending ? null : self::on_sample( $check['test'], $responses, $failed );
 			} catch ( \Throwable $e ) {
@@ -141,6 +142,8 @@ class StoreOutputChecks {
 				'skipped'    => $skipped,
 				// Not checked rather than couldn't check: the check reads a product page and there was no product to open.
 				'no_product' => $this->take_no_product_page() && null === $ok,
+				// Couldn't check because a page it read took longer than StoreResponses::TIMEOUT.
+				'timed_out'  => null === $ok && ! $pending && $responses->timeout_was_read(),
 				'seen_at'    => $seen_at,
 				'source'     => $source,
 				// The product whose page failed, 0 when the check doesn't read product pages or didn't fail on one.
@@ -1489,12 +1492,14 @@ class StoreOutputChecks {
 	 * @param StoreResponses $responses Store responses.
 	 */
 	private static function ucp_endpoint_answers( StoreResponses $responses ): ?bool {
-		$url            = self::catalog_search_url( $responses );
+		$url = self::catalog_search_url( $responses );
+		// Read before sending: a search that times out can stop the scan's later requests, and it was still sent.
+		$sent           = $responses->can_request( $url );
 		$first_response = $responses->post_json( $url, array() );
 		$first          = self::endpoint_answer( $first_response );
 		// Asked once more before it fails, so one slow or briefly refused request doesn't mark AI shopping as broken.
 		$answer = true === $first ? true : self::endpoint_answer( $responses->post_json_again( $url, array() ) );
-		if ( $responses->can_request( $url ) ) {
+		if ( $sent ) {
 			// The first answer is read before the retry replaces it, so a recovery still says what was in the way.
 			$first_seen = self::seen_from( $first_response );
 			$recovered  = true === $answer && true !== $first ? $first_seen : '';
