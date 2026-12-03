@@ -1863,6 +1863,14 @@ trait ProductAbilityTrait {
 		$low_stock_amount = $product->get_low_stock_amount();
 		$permalink        = $product->get_permalink();
 
+		$images = array();
+		foreach ( $product->get_gallery_image_ids() as $attachment_id ) {
+			$image = self::format_product_image_for_response( (int) $attachment_id );
+			if ( null !== $image ) {
+				$images[] = $image;
+			}
+		}
+
 		$data = array(
 			'id'                 => $product->get_id(),
 			'name'               => $product->get_name(),
@@ -1893,7 +1901,7 @@ trait ProductAbilityTrait {
 			'featured'           => (bool) $product->get_featured(),
 			'description'        => $product->get_description(),
 			'short_description'  => $product->get_short_description(),
-			'images'             => array_values( array_filter( array_map( array( __CLASS__, 'format_product_image_for_response' ), $product->get_gallery_image_ids() ) ) ),
+			'images'             => $images,
 			'weight'             => $product->get_weight(),
 			'dimensions'         => array(
 				'length' => $product->get_length(),
