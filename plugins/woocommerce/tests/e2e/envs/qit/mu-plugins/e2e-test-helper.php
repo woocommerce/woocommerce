@@ -15,8 +15,8 @@
  * a fixed environment but not here — QIT loads an arbitrary third-party
  * extension alongside this, mu-plugins load first, and a name collision would
  * fatal the extension under test and be reported as its fault. It also leaves
- * out parts of that plugin, such as the Back in Stock mail short-circuit and the
- * test shipping method; port them when a listed spec needs them.
+ * out parts of that plugin, such as the Back in Stock mail short-circuit; port
+ * them when a listed spec needs them.
  *
  * Includes the `e2e-options` routes of `test-helper-apis.php`, which only the
  * API package loads.
@@ -283,5 +283,77 @@ add_action(
 				'permission_callback' => 'qit_e2e_helper_is_allowed',
 			)
 		);
+	}
+);
+
+/*
+ * -----------------------------------------------------------------------------
+ * Shipping methods
+ * -----------------------------------------------------------------------------
+ *
+ * Registers a zone shipping method that supports instance settings but deliberately
+ * not 'instance-settings-modal', like UPS/USPS. `tests/shipping/shipping-zones.spec.ts`
+ * selects it by its title and checks its `e2e_nonmodal` id, so both stay as upstream.
+ */
+add_action(
+	'woocommerce_shipping_init',
+	function () {
+		if ( class_exists( 'QIT_E2E_Nonmodal_Shipping_Method' ) ) {
+			return;
+		}
+
+		/**
+		 * A minimal instance-based shipping method that omits 'instance-settings-modal'
+		 * so it configures on a full settings page instead of the zones modal.
+		 */
+		class QIT_E2E_Nonmodal_Shipping_Method extends WC_Shipping_Method {
+			/**
+			 * @param int $instance_id Instance id.
+			 */
+			public function __construct( $instance_id = 0 ) {
+				$this->id                 = 'e2e_nonmodal';
+				$this->instance_id        = absint( $instance_id );
+				$this->method_title       = 'E2E Non-Modal Method';
+				$this->method_description = 'Instance settings without a modal, for save-flow testing.';
+				$this->supports           = array( 'shipping-zones', 'instance-settings' );
+				$this->init();
+			}
+
+			/**
+			 * Load settings and hook the save handler.
+			 */
+			public function init() {
+				$this->instance_form_fields = array(
+					'title' => array(
+						'title'   => 'Title',
+						'type'    => 'text',
+						'default' => 'E2E Non-Modal Method',
+					),
+				);
+				$this->title                = $this->get_option( 'title' );
+				add_action( 'woocommerce_update_options_shipping_' . $this->id, array( $this, 'process_admin_options' ) );
+			}
+
+			/**
+			 * @param array $package Shipping package.
+			 */
+			public function calculate_shipping( $package = array() ) {
+				$this->add_rate(
+					array(
+						'id'    => $this->id . $this->instance_id,
+						'label' => $this->title,
+						'cost'  => 0,
+					)
+				);
+			}
+		}
+	}
+);
+
+add_filter(
+	'woocommerce_shipping_methods',
+	function ( $methods ) {
+		$methods['e2e_nonmodal'] = 'QIT_E2E_Nonmodal_Shipping_Method';
+		return $methods;
 	}
 );
