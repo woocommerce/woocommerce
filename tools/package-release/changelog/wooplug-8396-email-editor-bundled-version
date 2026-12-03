@@ -1,0 +1,4 @@
+Significance: patch
+Type: dev
+Comment: Update the package version that WooCommerce declares when preparing a PHP package release.
+
