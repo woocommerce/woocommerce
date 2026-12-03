@@ -146,6 +146,13 @@ class WC_Analytics_Tracking {
 	const MAX_PIXEL_URL_LENGTH = 8192;
 
 	/**
+	 * Session cookie name, shared with the client's `COOKIE_NAME`.
+	 *
+	 * @var string
+	 */
+	private const SESSION_COOKIE = 'woocommerceanalytics_session';
+
+	/**
 	 * Event queue.
 	 *
 	 * @var array
@@ -179,6 +186,13 @@ class WC_Analytics_Tracking {
 	 * @var string|null
 	 */
 	private static $cached_visitor_id = null;
+
+	/**
+	 * Session id this request wrote to the session cookie, so it is written once.
+	 *
+	 * @var string|null
+	 */
+	private static $written_session_id = null;
 
 	/**
 	 * Memoized reserved property names for the current request.
@@ -255,6 +269,9 @@ class WC_Analytics_Tracking {
 			// callback's own valid id wins and the Tracks pixel stays as it was.
 			if ( self::needs_fallback_session_id( $properties, $is_client_supplied ) ) {
 				$properties['session_id'] = self::get_fallback_session_id( self::get_visitor_id() );
+			}
+			if ( self::needs_session_cookie( $properties, $is_client_supplied ) ) {
+				self::write_session_cookie( $properties['session_id'] );
 			}
 			$ch_result = self::record_ch_event( $properties );
 			if ( is_wp_error( $ch_result ) ) {
@@ -664,6 +681,49 @@ class WC_Analytics_Tracking {
 	 */
 	private static function needs_fallback_session_id( $properties, $is_client_supplied ) {
 		return ! $is_client_supplied && ! empty( $_COOKIE['tk_ai'] ) && ! self::is_uuid( $properties['session_id'] ?? null );
+	}
+
+	/**
+	 * Whether a server-side event's session id should go into the session cookie: the request had no
+	 * valid one, so without it the next page would start another session.
+	 *
+	 * @param array $properties         Event properties, after the fallback.
+	 * @param bool  $is_client_supplied Whether the properties came from an untrusted client.
+	 * @return bool
+	 */
+	private static function needs_session_cookie( $properties, $is_client_supplied ) {
+		return ! $is_client_supplied
+			&& null === self::$written_session_id
+			&& Features::is_clickhouse_enabled() // The client tracks sessions only then.
+			&& ! empty( $_COOKIE['tk_ai'] )
+			&& self::is_uuid( $properties['session_id'] ?? null )
+			&& ! self::is_uuid( self::get_session_details()['session_id'] ?? null );
+	}
+
+	/**
+	 * Write a session cookie the client adopts on the next page. It has no landing page, which tells
+	 * the client to start the session there.
+	 *
+	 * @param string $session_id Session id.
+	 */
+	private static function write_session_cookie( $session_id ) {
+		self::$written_session_id = $session_id;
+
+		if ( headers_sent() ) {
+			return;
+		}
+
+		// Raw, so the client's decodeURIComponent() reads it back: setcookie() encodes spaces as `+`.
+		setrawcookie(
+			self::SESSION_COOKIE,
+			rawurlencode( (string) wp_json_encode( array( 'session_id' => $session_id ) ) ),
+			array(
+				'expires'  => time() + 30 * MINUTE_IN_SECONDS,
+				'path'     => '/',
+				'secure'   => true,
+				'samesite' => 'Strict',
+			)
+		);
 	}
 
 	/**
@@ -1096,7 +1156,7 @@ class WC_Analytics_Tracking {
 	 */
 	private static function get_session_details() {
 		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- JSON is decoded and validated below. We don't need to sanitize the cookie value because we're not outputting it but decoding it as JSON. Sanitization might break the JSON.
-		$raw_cookie = isset( $_COOKIE['woocommerceanalytics_session'] ) ? wp_unslash( $_COOKIE['woocommerceanalytics_session'] ) : '';
+		$raw_cookie = isset( $_COOKIE[ self::SESSION_COOKIE ] ) ? wp_unslash( $_COOKIE[ self::SESSION_COOKIE ] ) : '';
 
 		if ( ! $raw_cookie ) {
 			return array();
