@@ -2932,19 +2932,17 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	protected function get_tax_location( $args = array() ) {
 		$tax_based_on = get_option( 'woocommerce_tax_based_on' );
 
-		if ( TaxBasedOn::SHIPPING === $tax_based_on && ! $this->get_shipping_country() ) {
+		if ( TaxBasedOn::SHIPPING === $tax_based_on && ( ! is_callable( array( $this, 'get_shipping_country' ) ) || ! $this->get_shipping_country() ) ) {
 			$tax_based_on = TaxBasedOn::BILLING;
 		}
 
-		$args = wp_parse_args(
-			$args,
-			array(
-				'country'  => TaxBasedOn::BILLING === $tax_based_on ? $this->get_billing_country() : $this->get_shipping_country(),
-				'state'    => TaxBasedOn::BILLING === $tax_based_on ? $this->get_billing_state() : $this->get_shipping_state(),
-				'postcode' => TaxBasedOn::BILLING === $tax_based_on ? $this->get_billing_postcode() : $this->get_shipping_postcode(),
-				'city'     => TaxBasedOn::BILLING === $tax_based_on ? $this->get_billing_city() : $this->get_shipping_city(),
-			)
-		);
+		$address_type     = TaxBasedOn::BILLING === $tax_based_on ? 'billing' : 'shipping';
+		$default_location = array();
+		foreach ( array( 'country', 'state', 'postcode', 'city' ) as $field ) {
+			$getter                     = 'get_' . $address_type . '_' . $field;
+			$default_location[ $field ] = is_callable( array( $this, $getter ) ) ? $this->$getter() : '';
+		}
+		$args = wp_parse_args( $args, $default_location );
 
 		/**
 		 * Filters whether apply base tax for local pickup shipping method or not.
