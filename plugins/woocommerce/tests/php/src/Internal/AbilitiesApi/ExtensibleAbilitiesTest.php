@@ -2242,6 +2242,48 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should name the field when an unknown nested key is refused.
+	 */
+	public function test_an_unknown_nested_key_is_refused_with_its_field(): void {
+		add_action(
+			'woocommerce_extensible_abilities_init',
+			static function () {
+				ExtensibleAbilities::register_field(
+					array(
+						'resource'     => 'product',
+						'namespace'    => 'probe',
+						'field'        => 'dims',
+						'input_schema' => array(
+							'type'       => 'object',
+							'properties' => array(
+								'metal' => array(
+									'type'                 => 'object',
+									'properties'           => array( 'iron' => array( 'type' => 'integer' ) ),
+									'additionalProperties' => false,
+								),
+							),
+						),
+						'set_callback' => '__return_null',
+					)
+				);
+			}
+		);
+		$this->reset_registries();
+		$product = \WC_Helper_Product::create_simple_product();
+
+		$refused = $this->run_ability_response(
+			'woocommerce/product-update',
+			array(
+				'id'         => $product->get_id(),
+				'extensions' => array( 'probe' => array( 'dims' => array( 'metal' => array( 'gold' => 1 ) ) ) ),
+			)
+		);
+
+		$this->assertSame( 400, $refused->get_status() );
+		$this->assertSame( 'extensions.probe.dims: gold is not a valid property of Object.', $refused->get_data()['message'] );
+	}
+
+	/**
 	 * @testdox Should register a field whose input schema is an anyOf of single types, publish it as declared and pass null or a typed value to the set_callback.
 	 */
 	public function test_an_any_of_input_schema_takes_null_and_a_typed_value(): void {

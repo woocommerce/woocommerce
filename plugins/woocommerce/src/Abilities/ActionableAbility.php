@@ -524,7 +524,8 @@ abstract class ActionableAbility extends Ability {
 					$param = 'extensions.' . $namespace . '.' . $field;
 					$valid = rest_validate_value_from_schema( $value, $args['input_schema'], $param );
 					if ( is_wp_error( $valid ) ) {
-						$refusals[] = ( isset( $args['input_schema']['anyOf'] ) ? self::describe_any_of_refusal( $value, $args['input_schema']['anyOf'], $param ) : null ) ?? $valid->get_error_message();
+						$message    = 'rest_additional_properties_forbidden' === $valid->get_error_code() ? $param . ': ' . $valid->get_error_message() : $valid->get_error_message();
+						$refusals[] = ( isset( $args['input_schema']['anyOf'] ) ? self::describe_any_of_refusal( $value, $args['input_schema']['anyOf'], $param ) : null ) ?? $message;
 					}
 				}
 			}
