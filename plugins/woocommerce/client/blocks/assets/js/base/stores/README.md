@@ -308,7 +308,7 @@ All four props are optional.
 | `productId`   | The product the scope is about. A scope without it is about the product of `state.template`.                                                                    |
 | `variation`   | The selected attributes, as `[ { attribute, value } ]`, where `value` is the term's slug.                                                                       |
 | `scopeName`   | The key of the scope's record in `state.productScopes`; `_default` when omitted. Scopes with the same name share one record, so a scope must render the same name every time. |
-| `cartItemKey` | Pairs the scope with the cart line that has this key.                                                                                                           |
+| `cartItemKey` | Pairs the scope with the cart line that has this key. The product still comes from `productId`, or from `state.template`, not from the line.                    |
 
 #### State
 
@@ -411,7 +411,7 @@ if ( id !== null ) {
 }
 ```
 
-The request carries those three props only: the draft's extension props, such as `'wc-gift-demo/message'`, are not posted. The call leaves the record as it was. A record's `draftCartItem` is a valid payload too, as in `actions.addCartItem( state.productScopes[ scopeName ].draftCartItem )`.
+`addCartItem` always takes a payload: called without one, it does not read the scope's draft. The request carries those three props only: the draft's extension props, such as `'wc-gift-demo/message'`, are not posted. The call leaves the record as it was. A record's `draftCartItem` is a valid payload too, as in `actions.addCartItem( state.productScopes[ scopeName ].draftCartItem )`.
 
 #### Resetting a scope
 
