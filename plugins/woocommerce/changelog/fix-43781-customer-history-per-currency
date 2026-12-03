@@ -1,4 +1,0 @@
-Significance: patch
-Type: fix
-
-Show Customer history totals per currency instead of adding currencies together, on stores using High-Performance Order Storage.

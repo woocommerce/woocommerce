@@ -152,10 +152,6 @@ final class ReadinessCopy {
 			);
 			$check[4] = $fixes[ $source ] ?? $check[4];
 		}
-		if ( 'ucp_endpoints_live' === $id && '' !== $source ) {
-			/* translators: %s: HTTP status and content type, such as 403 text/html. */
-			$check[3] .= ' ' . sprintf( __( 'The last answer was %s.', 'woocommerce' ), $source );
-		}
 		return array(
 			'title'      => $check[0],
 			'action'     => $check[1],
@@ -253,7 +249,7 @@ final class ReadinessCopy {
 			case 'image_too_small':
 				return self::product(
 					/* translators: %s: names of up to three products, such as "Blue hoodie and Red cap", or number of products. */
-					self::title( $count, $names, _n( 'Use a larger main image on %s', 'Use a larger main image on %s', $count, 'woocommerce' ), __( 'Use a larger main image on a product', 'woocommerce' ), sprintf( _n( 'Use a larger main image on %s product', 'Use a larger main image on %s products', $count, 'woocommerce' ), $n ) ),
+					self::title( $count, $names, _n( 'Use a larger image on %s', 'Use a larger image on %s', $count, 'woocommerce' ), __( 'Use a larger image on a product', 'woocommerce' ), sprintf( _n( 'Use a larger image on %s product', 'Use a larger image on %s products', $count, 'woocommerce' ), $n ) ),
 					__( 'Google asks for images of at least 500 x 500 pixels.', 'woocommerce' )
 				);
 			case 'missing_product_text':
@@ -564,7 +560,7 @@ final class ReadinessCopy {
 				__( 'AI assistants use it to tell shoppers whether they can return an item before they buy.', 'woocommerce' ),
 				__( 'Your product page code doesn’t include your returns policy, so AI assistants can’t tell shoppers whether they can return an item.', 'woocommerce' ),
 				// Shown only once a published refund and returns page is chosen, so the fix can't be to choose one.
-				__( 'WooCommerce adds it from your refund and returns page. Check the schema settings in your SEO plugin or theme.', 'woocommerce' ),
+				__( 'WooCommerce adds it from your refund and returns policy page. Check the schema settings in your SEO plugin or theme.', 'woocommerce' ),
 			),
 			'product_shipping_schema'        => array(
 				__( 'Product details include shipping', 'woocommerce' ),

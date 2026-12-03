@@ -188,8 +188,9 @@ class WC_Gateway_Paypal_Test extends \WC_Unit_Test_Case {
 
 		$form_fields = $mock_gateway->get_form_fields();
 
-		// Verify that the number of fields are correct.
-		$this->assertEquals( count( $form_fields ), 12 );
+		// Orders v2 always sends shipping details, but merchants can still lock the address.
+		$this->assertArrayNotHasKey( 'send_shipping', $form_fields );
+		$this->assertArrayHasKey( 'address_override', $form_fields );
 
 		// When Orders v2 is enabled, paypal_buttons field should be present.
 		$this->assertArrayHasKey( 'paypal_buttons', $form_fields );
@@ -299,6 +300,80 @@ class WC_Gateway_Paypal_Test extends \WC_Unit_Test_Case {
 				'email'              => 'merchant@example.com',
 				'expected_available' => true,
 			),
+		);
+	}
+
+	/**
+	 * @testdox Transact onboarding on a settings save uses the saved values and forces registration; after an update it does not force.
+	 *
+	 * @dataProvider provider_transact_onboarding_triggers
+	 *
+	 * @param array      $stored   PayPal Standard settings before the trigger.
+	 * @param array|null $posted   Settings the merchant saves, or null for the onboarding after an update.
+	 * @param array      $expected The arguments of each registration attempt.
+	 */
+	public function test_transact_onboarding_registration( array $stored, ?array $posted, array $expected ): void {
+		update_option( 'woocommerce_paypal_settings', array_merge( array( 'invoice_prefix' => 'WC-' ), $stored ) );
+		add_filter( 'woocommerce_paypal_use_orders_v2', '__return_true' );
+		wp_set_current_user( $this->factory->user->create( array( 'role' => 'administrator' ) ) );
+		set_current_screen( 'woocommerce_page_wc-settings' );
+
+		$calls   = new \ArrayObject();
+		$manager = $this->createMock( \Automattic\Jetpack\Connection\Manager::class );
+		$manager->method( 'is_connected' )->willReturn( false );
+		// A failed registration stops the onboarding before it calls the Transact API.
+		$manager->method( 'try_registration' )->willReturnCallback(
+			static function ( ...$args ) use ( $calls ) {
+				$calls[] = $args;
+				return new \WP_Error( 'registration_failed', 'Registration failed' );
+			}
+		);
+		$gateway = $this->getMockBuilder( WC_Gateway_Paypal::class )
+			->onlyMethods( array( 'get_jetpack_connection_manager' ) )
+			->getMock();
+		$gateway->method( 'get_jetpack_connection_manager' )->willReturn( $manager );
+
+		try {
+			if ( null !== $posted ) {
+				$gateway->set_post_data( array_merge( array( 'woocommerce_paypal_invoice_prefix' => 'WCB-' ), $posted ) );
+				$this->assertTrue( $gateway->process_admin_options(), 'The changed settings should be saved.' );
+				$this->assertSame( isset( $posted['woocommerce_paypal_testmode'] ), $gateway->testmode, 'Onboarding should use the saved test mode.' );
+			} else {
+				$gateway->maybe_onboard_with_transact();
+			}
+		} finally {
+			set_current_screen( 'front' );
+			wp_set_current_user( 0 );
+		}
+
+		$this->assertSame( $expected, $calls->getArrayCopy(), 'Registration should be attempted as expected.' );
+	}
+
+	/**
+	 * Triggers of the Transact onboarding and the registration attempts they should make.
+	 *
+	 * @return array<string, array{0: array, 1: array|null, 2: array}>
+	 */
+	public function provider_transact_onboarding_triggers(): array {
+		$enabled  = array(
+			'enabled' => 'yes',
+			'email'   => 'merchant@example.com',
+		);
+		$disabled = array(
+			'enabled' => 'no',
+			'email'   => '',
+		);
+		$save     = array(
+			'woocommerce_paypal_enabled'  => '1',
+			'woocommerce_paypal_email'    => 'merchant@example.com',
+			'woocommerce_paypal_testmode' => '1',
+		);
+
+		return array(
+			'saving while enabled'           => array( $enabled, $save, array( array( true, true ) ) ),
+			'enabling with a new email'      => array( $disabled, $save, array( array( true, true ) ) ),
+			'disabling'                      => array( $enabled, array( 'woocommerce_paypal_email' => 'merchant@example.com' ), array() ),
+			'the onboarding after an update' => array( $enabled, null, array( array( true, false ) ) ),
 		);
 	}
 }

@@ -109,7 +109,7 @@ class UcpCheckout extends ControllerTestCase {
 	 * @param string $method HTTP method.
 	 * @param string $path Route path under /wc/ucp/v1.
 	 * @param array  $body Request body.
-	 * @param array  $headers Extra request headers.
+	 * @param array  $headers Extra request headers; an `Idempotency-Key` replaces the fresh one.
 	 * @return \WP_REST_Response
 	 */
 	private function request( string $method, string $path, array $body = array(), array $headers = array() ) {
@@ -117,7 +117,9 @@ class UcpCheckout extends ControllerTestCase {
 		$request->set_headers( $headers );
 		$request->set_header( 'content-type', 'application/json' );
 		// A write needs a key of its own; the key itself is the UcpIdempotency suite's concern.
-		$request->set_header( 'Idempotency-Key', wp_generate_uuid4() );
+		if ( null === $request->get_header( 'Idempotency-Key' ) ) {
+			$request->set_header( 'Idempotency-Key', wp_generate_uuid4() );
+		}
 		$request->set_body( wp_json_encode( $body ) );
 
 		return rest_get_server()->dispatch( $request );
@@ -232,6 +234,22 @@ class UcpCheckout extends ControllerTestCase {
 
 		$missing = $this->request( 'POST', '/checkout-sessions', array() );
 		$this->assertSame( 400, $missing->get_status(), 'line_items is required without a cart_id.' );
+	}
+
+	/**
+	 * @testdox A replayed create answers the same body, with payment_handlers still an empty object.
+	 */
+	public function test_replay_keeps_the_empty_payment_handlers_object(): void {
+		$key   = wp_generate_uuid4();
+		$body  = array( 'line_items' => array( $this->line_item( 0, 1 ) ) );
+		$first = $this->request( 'POST', '/checkout-sessions', $body, array( 'Idempotency-Key' => $key ) );
+		$this->assertSame( 201, $first->get_status() );
+		$this->simulate_new_request();
+		$replay = $this->request( 'POST', '/checkout-sessions', $body, array( 'Idempotency-Key' => $key ) );
+
+		$this->assertSame( 'true', $replay->get_headers()['Idempotency-Replayed'] ?? '' );
+		$this->assertInstanceOf( \stdClass::class, $replay->get_data()['ucp']['payment_handlers'] );
+		$this->assertSame( wp_json_encode( $first->get_data() ), wp_json_encode( $replay->get_data() ) );
 	}
 
 	/**
@@ -664,6 +682,7 @@ class UcpCheckout extends ControllerTestCase {
 		$this->assertSame( 200, $response->get_status() );
 		$this->assertSame( 'requires_escalation', $data['status'] );
 		$this->assertContains( 'ESCALATION_REQUIRED', array_column( $data['messages'], 'code' ) );
+		$this->assertContains( 'Payment must be completed by the buyer at continue_url.', array_column( $data['messages'], 'content' ) );
 
 		$order = wc_get_order( (int) WC()->session->get( 'store_api_draft_order' ) );
 		$this->assertInstanceOf( \WC_Order::class, $order );
@@ -685,9 +704,9 @@ class UcpCheckout extends ControllerTestCase {
 	}
 
 	/**
-	 * @testdox Complete refuses a checkout with nothing to pay, which the payment page would not take, and makes no order.
+	 * @testdox Complete hands a checkout with nothing to pay to the store with its cart, makes no order, and a later request reads the hand-off back.
 	 */
-	public function test_complete_refuses_a_free_checkout(): void {
+	public function test_complete_hands_a_free_checkout_to_the_store(): void {
 		$product = \WC_Helper_Product::create_simple_product(
 			true,
 			array(
@@ -704,8 +723,16 @@ class UcpCheckout extends ControllerTestCase {
 
 		$data = $this->request( 'POST', '/checkout-sessions/' . $created['id'] . '/complete' )->get_data();
 
-		$this->assertSame( 'payment_not_required', $data['messages'][0]['code'] );
+		$this->assertSame( 'requires_escalation', $data['status'] );
+		$this->assertStringStartsWith( add_query_arg( 'session', '', wc_get_cart_url() ), $data['continue_url'] );
+		$this->assertStringNotContainsString( $created['id'], $data['continue_url'] );
+		$this->assertStringNotContainsString( 'Payment must be completed', implode( ' ', array_column( $data['messages'], 'content' ) ) );
 		$this->assertEmpty( WC()->session->get( 'store_api_draft_order' ) );
+
+		$this->simulate_new_request( $created['id'] );
+		$read_back = $this->request( 'GET', '/checkout-sessions/' . $created['id'] )->get_data();
+		$this->assertSame( 'requires_escalation', $read_back['status'] );
+		$this->assertSame( $data['continue_url'], $read_back['continue_url'] );
 	}
 
 	/**
@@ -784,6 +811,28 @@ class UcpCheckout extends ControllerTestCase {
 	}
 
 	/**
+	 * @testdox The buyer is returned only to a request that set it, and an empty value reads nothing back.
+	 */
+	public function test_buyer_is_not_returned_to_a_request_that_did_not_set_it(): void {
+		$created = $this->create_ready_checkout();
+		$path    = '/checkout-sessions/' . $created['id'];
+
+		$requests = array(
+			'GET'             => array( 'GET', $path ),
+			'PUT'             => array( 'PUT', $path, array() ),
+			'PUT empty buyer' => array( 'PUT', $path, array( 'buyer' => array( 'phone_number' => '' ) ) ),
+			'complete'        => array( 'POST', $path . '/complete' ),
+		);
+
+		foreach ( $requests as $label => $args ) {
+			$response = $this->request( ...$args );
+
+			$this->assertSame( 200, $response->get_status(), $label );
+			$this->assertArrayNotHasKey( 'buyer', $response->get_data(), $label );
+		}
+	}
+
+	/**
 	 * @testdox Billing follows the shipping address, and a checkout stays incomplete until the buyer's name and phone are known.
 	 */
 	public function test_billing_follows_shipping_and_is_required(): void {
@@ -810,6 +859,7 @@ class UcpCheckout extends ControllerTestCase {
 		);
 		$updated = $this->request( 'PUT', '/checkout-sessions/' . $created['id'], array( 'buyer' => $buyer ) )->get_data();
 		$this->assertSame( 'ready_for_complete', $updated['status'] );
+		$this->assertSame( $buyer, $updated['buyer'], 'Only the fields this request set are confirmed.' );
 
 		$this->request( 'POST', '/checkout-sessions/' . $created['id'] . '/complete' );
 		$order = wc_get_order( (int) WC()->session->get( 'store_api_draft_order' ) );
@@ -1309,6 +1359,31 @@ class UcpCheckout extends ControllerTestCase {
 		$this->assertSame( $source, $order->get_meta( '_wc_order_attribution_utm_source' ) );
 		$this->assertSame( 'ucp', $order->get_meta( '_wc_order_attribution_utm_medium' ) );
 		$this->assertSame( 'store-api', $order->get_created_via(), 'wc_cancel_unpaid_orders() only cancels checkout and store-api orders.' );
+	}
+
+	/**
+	 * @testdox Complete sends unset attribution fields as (none), as the classic checkout does, and stores nothing for them.
+	 */
+	public function test_complete_sends_unset_attribution_fields_as_none(): void {
+		$created  = $this->create_ready_checkout();
+		$received = array();
+		$listener = static function ( $order, $data ) use ( &$received ) {
+			unset( $order ); // Avoid parameter not used PHPCS errors.
+			$received = $data;
+		};
+		add_action( 'woocommerce_order_save_attribution_data', $listener, 20, 2 );
+
+		try {
+			$this->request( 'POST', '/checkout-sessions/' . $created['id'] . '/complete' );
+		} finally {
+			remove_action( 'woocommerce_order_save_attribution_data', $listener, 20 );
+		}
+
+		$this->assertArrayHasKey( 'utm_campaign', $received );
+		$this->assertSame( '(none)', $received['utm_campaign'] );
+		$this->assertSame( 'ucp', $received['utm_medium'] );
+		$order = wc_get_order( (int) WC()->session->get( 'store_api_draft_order' ) );
+		$this->assertSame( '', $order->get_meta( '_wc_order_attribution_utm_campaign' ) );
 	}
 
 	/**

@@ -12,8 +12,8 @@ defined( 'ABSPATH' ) || exit;
  * card, the AI shopping card and the Sales readiness card; Manage opens AI shopping, a React view with the UCP switch, Product visibility, the
  * Setup checklist, the store policy fields and the connection URL. settings-embed mounts both, from data
  * this class builds. The UCP switch saves on its own through wc/v3/agent-readiness/ucp; the store policy
- * fields save with Save, which posts this settings form. Only created by AgenticCommerceSettings while the
- * agent_readiness feature is enabled, after WC_Settings_Page has loaded.
+ * fields save with Save, which posts this settings form. Only created by AgenticCommerceSettings,
+ * after WC_Settings_Page has loaded.
  *
  * @since 11.4.0
  */
@@ -237,10 +237,12 @@ class AgenticCommerceSettingsPage extends \WC_Settings_Page {
 				'title'       => __( 'Allow AI assistants to shop your store', 'woocommerce' ),
 				'description' => __( 'Your products can be found by AI assistants and added to a shopper’s cart. Orders come through your checkout as usual.', 'woocommerce' ),
 				'learn_more'  => array(
-					'href' => 'https://ucp.dev/',
+					'href' => 'https://woocommerce.com/document/woocommerce-ai/agentic-commerce/',
 					'text' => __( 'Learn how it works', 'woocommerce' ),
 				),
-				'message'     => ( $enabled && array() === $failing ) ? __( 'AI shopping is on. AI assistants can now find and shop your store.', 'woocommerce' ) : '',
+				// The snackbar after the switch saves, as in the design.
+				'turned_on'   => __( 'AI assistants can now shop your store.', 'woocommerce' ),
+				'turned_off'  => __( 'AI assistants can no longer shop your store.', 'woocommerce' ),
 				'path'        => '/wc/v3/agent-readiness/ucp',
 				// Shown when the switch didn't save, unless the reason is required steps that aren't done.
 				'error_on'    => __( 'AI shopping wasn’t turned on. Reload the page and try again.', 'woocommerce' ),
@@ -252,7 +254,7 @@ class AgenticCommerceSettingsPage extends \WC_Settings_Page {
 				'text' => __( 'Your store is in coming soon mode, so AI assistants can’t find your products yet.', 'woocommerce' ),
 				'link' => array(
 					'href' => $launched['fix_url'],
-					'text' => __( 'Change store visibility', 'woocommerce' ),
+					'text' => __( 'Change site visibility', 'woocommerce' ),
 				),
 			) : null,
 			'visibility'  => self::visibility( $report ),
@@ -356,8 +358,8 @@ class AgenticCommerceSettingsPage extends \WC_Settings_Page {
 	}
 
 	/**
-	 * Product visibility: the counts from the last stored readiness report, each with a link to those
-	 * products, or a line saying they show after the first check.
+	 * Product visibility: the catalog counts as they stand now, each with a link to those products, or a
+	 * line saying they show after the first check.
 	 *
 	 * @param array<string, mixed>|null $report Stored report, or null before the first scan.
 	 * @return array{title:string,description:string,empty:string|null,counts:array<int, array{id:string,label:string,count:string,tip:string,tip_label:string,link:array{href:string,text:string}}>}
@@ -365,7 +367,9 @@ class AgenticCommerceSettingsPage extends \WC_Settings_Page {
 	private static function visibility( ?array $report ): array {
 		$counts = array();
 		if ( null !== $report ) {
-			$cards = array(
+			// Counted now: products added, hidden or removed since the last check count, as in the lists the cards link to.
+			$report = array_merge( $report, ProductScan::catalog_counts() );
+			$cards  = array(
 				// The whole catalog, like the other two; `products` stops at PRODUCT_LIMIT. Reports from before `available` have only `products`.
 				array( ProductScan::COUNT_AVAILABLE, __( 'Visible', 'woocommerce' ), (int) ( $report['available'] ?? $report['products'] ?? 0 ), '', '' ),
 				array( ProductScan::COUNT_HIDDEN, __( 'Hidden', 'woocommerce' ), (int) ( $report['hidden_from_catalog'] ?? 0 ), __( 'Products set to Hidden in Catalog visibility.', 'woocommerce' ), __( 'More information about hidden products', 'woocommerce' ) ),
@@ -402,12 +406,11 @@ class AgenticCommerceSettingsPage extends \WC_Settings_Page {
 	 * @return array<string, mixed>
 	 */
 	private static function checklist( array $checks ): array {
-		$done     = array_filter( $checks, static fn( array $check ): bool => 'ucp_on' !== $check['id'] && $check['ok'] );
+		$done     = ReadinessCheckPage::done_steps( $checks );
 		$open     = ReadinessCheckPage::open_steps( $checks );
 		$required = count( array_filter( $open, array( StoreConditions::class, 'shows_required' ) ) );
 		if ( $required > 0 ) {
-			/* translators: %d: number of failing required setup steps. */
-			$summary = sprintf( _n( 'Finish %d required step to get your store ready for AI shopping.', 'Finish %d required steps to get your store ready for AI shopping.', $required, 'woocommerce' ), $required );
+			$summary = ReadinessCheckPage::required_steps_summary( $required );
 		} elseif ( array() !== $open ) {
 			/* translators: %d: number of open setup steps. */
 			$summary = sprintf( _n( 'Your store is ready for AI shopping. You have %d optional step left.', 'Your store is ready for AI shopping. You have %d optional steps left.', count( $open ), 'woocommerce' ), count( $open ) );
@@ -450,12 +453,18 @@ class AgenticCommerceSettingsPage extends \WC_Settings_Page {
 			);
 		}
 
+		// The badge counts what the summary counts: the required steps while any is left, then the optional ones.
+		$left = $required > 0 ? $required : count( $open );
 		return array(
 			'title'     => __( 'Setup checklist', 'woocommerce' ),
-			'badge'     => array() === $open ? null : array(
+			// As in the design: the steps left, or All steps done in green once none are.
+			'badge'     => array() === $open ? array(
+				'intent' => 'stable',
+				'text'   => __( 'All steps done', 'woocommerce' ),
+			) : array(
 				'intent' => 'none',
 				/* translators: %d: number of setup steps left. */
-				'text'   => sprintf( _n( '%d step left', '%d steps left', count( $open ), 'woocommerce' ), count( $open ) ),
+				'text'   => sprintf( _n( '%d step left', '%d steps left', $left, 'woocommerce' ), $left ),
 			),
 			'summary'   => $summary,
 			'steps'     => $steps,
@@ -464,39 +473,5 @@ class AgenticCommerceSettingsPage extends \WC_Settings_Page {
 			'show_done' => sprintf( _n( 'Show %d completed step', 'Show %d completed steps', count( $done ), 'woocommerce' ), count( $done ) ),
 			'hide_done' => __( 'Hide completed steps', 'woocommerce' ),
 		);
-	}
-
-	/**
-	 * A setup step's button, as in the design: where it goes, or Review. Policy steps repeat the same
-	 * button, so screen readers also hear which policy it is for.
-	 *
-	 * @param string $id   Store condition ID.
-	 * @param string $link The link text check_action() gives when the URL alone doesn't say it, such as Change permalinks.
-	 * @return array{0:string,1:string} The button text, and the policy it is for, or ''.
-	 */
-	private static function step_button( string $id, string $link ): array {
-		// Policy buttons repeat, so each one's accessible name says which page it is for.
-		$policies = array(
-			'privacy_page'         => array( __( 'Choose a privacy policy page', 'woocommerce' ), __( 'Edit your privacy policy page', 'woocommerce' ) ),
-			'terms_page'           => array( __( 'Choose a terms and conditions page', 'woocommerce' ), __( 'Edit your terms and conditions page', 'woocommerce' ) ),
-			'refund_returns_page'  => array( __( 'Choose a refund and returns policy page', 'woocommerce' ), __( 'Edit your refund and returns policy page', 'woocommerce' ) ),
-			'shipping_policy_page' => array( __( 'Choose a shipping policy page', 'woocommerce' ), __( 'Edit your shipping policy page', 'woocommerce' ) ),
-		);
-		if ( isset( $policies[ $id ] ) ) {
-			// A policy page that is still a draft opens its editor.
-			return '' !== $link ? array( __( 'Edit page', 'woocommerce' ), $policies[ $id ][1] ) : array( __( 'Choose page', 'woocommerce' ), $policies[ $id ][0] );
-		}
-		$labels = array(
-			'https'          => __( 'View Site Health', 'woocommerce' ),
-			'launched'       => __( 'Change store visibility', 'woocommerce' ),
-			'guest_checkout' => __( 'View account settings', 'woocommerce' ),
-			'payment_method' => __( 'View payment settings', 'woocommerce' ),
-			'order_emails'   => __( 'View email settings', 'woocommerce' ),
-			'search_visible' => __( 'Change Reading settings', 'woocommerce' ),
-			// Change permalinks, and only when permalinks are one of the fixes.
-			'ucp_discovery'  => $link,
-		);
-		$label  = $labels[ $id ] ?? '';
-		return array( '' !== $label ? $label : __( 'Review', 'woocommerce' ), '' );
 	}
 }

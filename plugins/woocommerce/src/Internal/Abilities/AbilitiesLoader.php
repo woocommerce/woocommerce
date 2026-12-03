@@ -13,6 +13,8 @@ use Automattic\WooCommerce\Abilities\ActionableAbility;
 use Automattic\WooCommerce\Internal\Abilities\Domain\OrderAddNote;
 use Automattic\WooCommerce\Internal\Abilities\Domain\OrderCreate;
 use Automattic\WooCommerce\Internal\Abilities\Domain\OrderNotesQuery;
+use Automattic\WooCommerce\Internal\Abilities\Domain\OrderRefundCreate;
+use Automattic\WooCommerce\Internal\Abilities\Domain\OrderRefundsQuery;
 use Automattic\WooCommerce\Internal\Abilities\Domain\OrderSendEmail;
 use Automattic\WooCommerce\Internal\Abilities\Domain\OrderDelete;
 use Automattic\WooCommerce\Internal\Abilities\Domain\OrderUpdate;
@@ -82,6 +84,8 @@ class AbilitiesLoader {
 		OrderAddNote::class,
 		OrderCreate::class,
 		OrderNotesQuery::class,
+		OrderRefundsQuery::class,
+		OrderRefundCreate::class,
 		OrderSendEmail::class,
 		OrderDelete::class,
 		OrderUpdate::class,
@@ -161,6 +165,8 @@ class AbilitiesLoader {
 		add_filter( 'woocommerce_product_data_store_cpt_get_products_query', array( __CLASS__, 'add_extension_query_args' ), 10, 2 );
 		add_filter( 'woocommerce_order_data_store_cpt_get_orders_query', array( __CLASS__, 'add_extension_query_args' ), 10, 2 );
 
+		add_filter( 'posts_join', array( OrdersQuery::class, 'join_search_matches' ), 10, 2 );
+
 		self::$initialized = true;
 	}
 
@@ -172,7 +178,7 @@ class AbilitiesLoader {
 	 * @since 11.3.0
 	 */
 	public static function register_core_resources(): void {
-		foreach ( array( 'product', 'order', 'order_item', 'product_term', 'product_review', 'customer' ) as $resource_name ) {
+		foreach ( array( 'product', 'order', 'order_item', 'order_refund', 'product_term', 'product_review', 'customer' ) as $resource_name ) {
 			ExtensibleAbilities::register_resource( $resource_name );
 		}
 	}

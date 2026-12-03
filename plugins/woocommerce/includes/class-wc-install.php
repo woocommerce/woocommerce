@@ -1128,13 +1128,16 @@ class WC_Install {
 	 * @return array
 	 */
 	public static function cron_schedules( $schedules ) {
+		// Translating before `after_setup_theme` would load the text domain too early (WP 6.7+ notice), so fall back to English labels unless that hook has run (or is running) or the text domain is already loaded.
+		$translate = did_action( 'after_setup_theme' ) || doing_action( 'after_setup_theme' ) || is_textdomain_loaded( 'woocommerce' );
+
 		$schedules['monthly']     = array(
 			'interval' => MONTH_IN_SECONDS,
-			'display'  => __( 'Monthly', 'woocommerce' ),
+			'display'  => $translate ? __( 'Monthly', 'woocommerce' ) : 'Monthly',
 		);
 		$schedules['fifteendays'] = array(
 			'interval' => 15 * DAY_IN_SECONDS,
-			'display'  => __( 'Every 15 Days', 'woocommerce' ),
+			'display'  => $translate ? __( 'Every 15 Days', 'woocommerce' ) : 'Every 15 Days',
 		);
 		return $schedules;
 	}
@@ -1836,6 +1839,7 @@ class WC_Install {
 
 		// Clear table caches.
 		delete_transient( 'wc_attribute_taxonomies' );
+		WC_Cache_Helper::invalidate_cache_group( 'woocommerce-attributes' );
 		TaxesDataStore::flush_lookup_columns_cache();
 		OrdersStatsDataStore::flush_payment_method_column_cache();
 

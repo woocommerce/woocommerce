@@ -29,6 +29,11 @@ defined( 'ABSPATH' ) || exit;
 class StoreOutputChecks {
 
 	/**
+	 * Option holding the running counts of catalog search checks, read by the tracker snapshot.
+	 */
+	public const SEARCH_COUNTS_OPTION = 'woocommerce_agent_readiness_ucp_search_counts';
+
+	/**
 	 * Coming soon mode helper.
 	 *
 	 * @var ComingSoonHelper
@@ -59,7 +64,7 @@ class StoreOutputChecks {
 	 * A likely conflict also names the address where it was seen. It doesn't name a plugin: any list of
 	 * plugins goes stale, and several can change the same output.
 	 *
-	 * @return array<int, array{id:string,ok:bool|null,blocks:string,group:string,level:string,name:string,label:string,why:string,fix:string,fix_url:string,conflict:bool,pending:bool,seen_at:string,source:string,product:int}>
+	 * @return array<int, array{id:string,ok:bool|null,blocks:string,group:string,level:string,name:string,label:string,why:string,fix:string,fix_url:string,conflict:bool,pending:bool,no_product:bool,seen_at:string,source:string,product:int}>
 	 */
 	public function all(): array {
 		return $this->all_for( $this->responses() );
@@ -71,7 +76,7 @@ class StoreOutputChecks {
 	 * @since 11.4.0
 	 *
 	 * @param StoreResponses $responses Responses of the scan.
-	 * @return array<int, array{id:string,ok:bool|null,blocks:string,group:string,level:string,name:string,label:string,why:string,fix:string,fix_url:string,conflict:bool,pending:bool,seen_at:string,source:string,product:int}>
+	 * @return array<int, array{id:string,ok:bool|null,blocks:string,group:string,level:string,name:string,label:string,why:string,fix:string,fix_url:string,conflict:bool,pending:bool,no_product:bool,seen_at:string,source:string,product:int}>
 	 */
 	public function all_for( StoreResponses $responses ): array {
 		// The home page first: when it can't be reached, no other request is made.
@@ -101,9 +106,6 @@ class StoreOutputChecks {
 			if ( 'ucp_profile_version' === $check['id'] && false === $ok ) {
 				$source = self::served_version( $responses );
 			}
-			if ( 'ucp_endpoints_live' === $check['id'] && false === $ok ) {
-				$source = self::search_seen( $responses );
-			}
 			if ( 'llms_txt_present' === $check['id'] ) {
 				$source = $this->llms_txt_source( $responses, $ok );
 			}
@@ -113,29 +115,36 @@ class StoreOutputChecks {
 				$failed = 'home' === $source ? null : $responses->product();
 			}
 			$seen_at = $conflict ? self::seen_at( (string) ( $check['seen_at'] ?? '' ), $responses ) : '';
+			// A 5xx is couldn't check, not failed, and support still needs to see what the store answered and where.
+			if ( 'ucp_endpoints_live' === $check['id'] && true !== $ok && ! $pending ) {
+				$source  = self::search_seen( $responses );
+				$seen_at = '' !== $source ? self::catalog_search_url( $responses ) : '';
+			}
 			if ( 'llms_txt_links_resolve' === $check['id'] && false === $ok ) {
 				// Where the file comes from picks the fix, and the broken link is named.
 				$source  = $this->llms_txt_source( $responses, true );
 				$seen_at = $this->broken_llms_link;
 			}
 			$results[] = array(
-				'id'       => $check['id'],
-				'ok'       => $ok,
-				'blocks'   => $check['blocks'],
-				'group'    => $check['group'],
-				'level'    => StoreConditions::LEVEL_RECOMMENDED,
-				'name'     => $check['name'],
-				'label'    => $check['label'],
-				'why'      => $check['why'],
-				'fix'      => ReadinessCopy::llms_txt_source( $source )['fix'] ?? $check['fix'],
-				'fix_url'  => $check['fix_url'],
-				'conflict' => $conflict,
-				'pending'  => $pending,
-				'skipped'  => $skipped,
-				'seen_at'  => $seen_at,
-				'source'   => $source,
+				'id'         => $check['id'],
+				'ok'         => $ok,
+				'blocks'     => $check['blocks'],
+				'group'      => $check['group'],
+				'level'      => StoreConditions::LEVEL_RECOMMENDED,
+				'name'       => $check['name'],
+				'label'      => $check['label'],
+				'why'        => $check['why'],
+				'fix'        => ReadinessCopy::llms_txt_source( $source )['fix'] ?? $check['fix'],
+				'fix_url'    => $check['fix_url'],
+				'conflict'   => $conflict,
+				'pending'    => $pending,
+				'skipped'    => $skipped,
+				// Not checked rather than couldn't check: the check reads a product page and there was no product to open.
+				'no_product' => $this->take_no_product_page() && null === $ok,
+				'seen_at'    => $seen_at,
+				'source'     => $source,
 				// The product whose page failed, 0 when the check doesn't read product pages or didn't fail on one.
-				'product'  => null === $failed ? 0 : $failed->get_id(),
+				'product'    => null === $failed ? 0 : $failed->get_id(),
 			);
 			$responses->focus( null );
 		}
@@ -216,6 +225,13 @@ class StoreOutputChecks {
 	private string $broken_llms_link = '';
 
 	/**
+	 * Whether the check being run needed a product page and the scan had no product to open.
+	 *
+	 * @var bool
+	 */
+	private bool $no_product_page = false;
+
+	/**
 	 * Organization and the subtypes stores use for themselves.
 	 */
 	public const ORGANIZATION_TYPES = array( 'Organization', 'OnlineStore', 'OnlineBusiness', 'Corporation', 'LocalBusiness', 'Store' );
@@ -257,7 +273,7 @@ class StoreOutputChecks {
 				'blocks'   => 'discovery',
 				'name'     => __( 'Product structured data comes from WooCommerce, once', 'woocommerce' ),
 				'label'    => __( 'Something replaces or repeats WooCommerce\'s product structured data', 'woocommerce' ),
-				'why'      => __( 'Agents may read values that differ from your product, or two versions of it.', 'woocommerce' ),
+				'why'      => __( 'AI assistants may read values that differ from your product, or two versions of it.', 'woocommerce' ),
 				'fix'      => __( 'Usually an SEO plugin or your theme. Check its schema settings; if you chose this, you can ignore it.', 'woocommerce' ),
 				'fix_url'  => '',
 				'conflict' => true,
@@ -270,7 +286,7 @@ class StoreOutputChecks {
 				'blocks'  => 'discovery',
 				'name'    => __( 'Product structured data has a name and image', 'woocommerce' ),
 				'label'   => __( 'Product structured data is missing a name or image', 'woocommerce' ),
-				'why'     => __( 'Without these, agents and search engines can\'t show the product.', 'woocommerce' ),
+				'why'     => __( 'Without these, AI assistants and search engines can\'t show the product.', 'woocommerce' ),
 				'fix'     => __( 'Give the product a name and an image. If it has them, check the product schema settings in your SEO plugin.', 'woocommerce' ),
 				'fix_url' => '',
 			),
@@ -281,7 +297,7 @@ class StoreOutputChecks {
 				'blocks'  => 'discovery',
 				'name'    => __( 'Product offer has a price and stock status', 'woocommerce' ),
 				'label'   => __( 'Product offer is missing a price or stock status', 'woocommerce' ),
-				'why'     => __( 'Agents compare price and availability before they suggest a product.', 'woocommerce' ),
+				'why'     => __( 'AI assistants compare price and availability before they suggest a product.', 'woocommerce' ),
 				'fix'     => __( 'Set a price and stock status on the product. If they\'re set, check the product schema settings in your SEO plugin.', 'woocommerce' ),
 				'fix_url' => '',
 			),
@@ -292,7 +308,7 @@ class StoreOutputChecks {
 				'blocks'  => 'discovery',
 				'name'    => __( 'Store serves an llms.txt file', 'woocommerce' ),
 				'label'   => __( 'No llms.txt file', 'woocommerce' ),
-				'why'     => __( 'llms.txt gives AI agents a short summary of your store and links to its main pages.', 'woocommerce' ),
+				'why'     => __( 'llms.txt gives AI assistants a short summary of your store and links to its main pages.', 'woocommerce' ),
 				'fix'     => __( 'Turn on llms.txt in your SEO plugin, or add an llms.txt file to your site\'s root folder.', 'woocommerce' ),
 				'fix_url' => '',
 			),
@@ -303,7 +319,7 @@ class StoreOutputChecks {
 				'blocks'  => 'discovery',
 				'name'    => __( 'llms.txt starts with the store\'s name as a heading', 'woocommerce' ),
 				'label'   => __( 'llms.txt doesn\'t follow the format', 'woocommerce' ),
-				'why'     => __( 'The format asks for a "# Name" heading first; agents use it to know whose file they read.', 'woocommerce' ),
+				'why'     => __( 'The format asks for a "# Name" heading first; AI assistants use it to know whose file they read.', 'woocommerce' ),
 				'fix'     => __( 'Start llms.txt with a line such as "# Your store name", in your SEO plugin or the file in your site\'s root folder.', 'woocommerce' ),
 				'fix_url' => '',
 			),
@@ -314,7 +330,7 @@ class StoreOutputChecks {
 				'blocks'  => 'discovery',
 				'name'    => __( 'Links in llms.txt open', 'woocommerce' ),
 				'label'   => __( 'llms.txt links to pages that don\'t open', 'woocommerce' ),
-				'why'     => __( 'Agents follow the links in llms.txt to read your store; a broken link wastes the visit.', 'woocommerce' ),
+				'why'     => __( 'AI assistants follow the links in llms.txt to read your store; a broken link wastes the visit.', 'woocommerce' ),
 				'fix'     => __( 'Update or remove the broken links in llms.txt, in your SEO plugin or the file in your site\'s root folder.', 'woocommerce' ),
 				'fix_url' => '',
 			),
@@ -325,7 +341,7 @@ class StoreOutputChecks {
 				'blocks'  => 'discovery',
 				'name'    => __( 'Pages have Open Graph tags', 'woocommerce' ),
 				'label'   => __( 'Pages are missing Open Graph tags', 'woocommerce' ),
-				'why'     => __( 'Agents and social apps use og:title and og:image to show a page as a card with a picture.', 'woocommerce' ),
+				'why'     => __( 'AI assistants and social apps use og:title and og:image to show a page as a card with a picture.', 'woocommerce' ),
 				'fix'     => __( 'WooCommerce adds them to product pages. For your home page, turn on Open Graph or social tags in your SEO plugin, or in Jetpack.', 'woocommerce' ),
 				'fix_url' => '',
 			),
@@ -347,7 +363,7 @@ class StoreOutputChecks {
 				'blocks'  => 'discovery',
 				'name'    => __( 'Product pages name their canonical URL', 'woocommerce' ),
 				'label'   => __( 'Product pages don\'t name a canonical URL', 'woocommerce' ),
-				'why'     => __( 'A product can be reached by several URLs; the canonical link tells agents which one to show.', 'woocommerce' ),
+				'why'     => __( 'A product can be reached by several URLs; the canonical link tells AI assistants which one to show.', 'woocommerce' ),
 				'fix'     => __( 'WordPress adds a canonical link to product pages. If it\'s missing, a plugin or your theme is removing it.', 'woocommerce' ),
 				'fix_url' => '',
 			),
@@ -358,7 +374,7 @@ class StoreOutputChecks {
 				'blocks'  => 'discovery',
 				'name'    => __( 'Home page describes the store as an organization', 'woocommerce' ),
 				'label'   => __( 'Home page has no organization structured data', 'woocommerce' ),
-				'why'     => __( 'Organization JSON-LD gives agents your store\'s name, logo and contact details in one place.', 'woocommerce' ),
+				'why'     => __( 'Organization JSON-LD gives AI assistants your store\'s name, logo and contact details in one place.', 'woocommerce' ),
 				'fix'     => __( 'Fill in your organization or business details in your SEO plugin.', 'woocommerce' ),
 				'fix_url' => '',
 			),
@@ -402,7 +418,7 @@ class StoreOutputChecks {
 				'blocks'  => 'listing',
 				'name'    => __( 'Store pages open without logging in', 'woocommerce' ),
 				'label'   => __( 'Store pages ask visitors to sign in', 'woocommerce' ),
-				'why'     => __( 'Agents don\'t sign in, so they can\'t read your home, shop or product pages.', 'woocommerce' ),
+				'why'     => __( 'AI assistants don\'t sign in, so they can\'t read your home, shop or product pages.', 'woocommerce' ),
 				'fix'     => __( 'Check the membership, private store or maintenance plugin that asks visitors to sign in.', 'woocommerce' ),
 				'fix_url' => '',
 			),
@@ -424,7 +440,7 @@ class StoreOutputChecks {
 				'blocks'  => 'discovery',
 				'name'    => __( 'Home page links to a feed', 'woocommerce' ),
 				'label'   => __( 'Home page doesn\'t link to a feed', 'woocommerce' ),
-				'why'     => __( 'Some agents follow your RSS or Atom feed to see what is new.', 'woocommerce' ),
+				'why'     => __( 'Some AI assistants follow your RSS or Atom feed to see what is new.', 'woocommerce' ),
 				'fix'     => __( 'Check whether your theme or a plugin removes the feed links WordPress adds.', 'woocommerce' ),
 				'fix_url' => '',
 			),
@@ -435,7 +451,7 @@ class StoreOutputChecks {
 				'blocks'  => 'discovery',
 				'name'    => __( 'Home and product pages set a viewport', 'woocommerce' ),
 				'label'   => __( 'A home or product page has no viewport tag', 'woocommerce' ),
-				'why'     => __( 'Browser agents load your pages at a phone or desktop size; without a viewport tag the layout can break.', 'woocommerce' ),
+				'why'     => __( 'AI assistants used in browsers load your pages at a phone or desktop size; without a viewport tag the layout can break.', 'woocommerce' ),
 				'fix'     => __( 'Use a theme that adds a viewport meta tag, or ask its developer.', 'woocommerce' ),
 				'fix_url' => '',
 			),
@@ -446,7 +462,7 @@ class StoreOutputChecks {
 				'blocks'  => 'discovery',
 				'name'    => __( 'Home and product pages declare their language and encoding', 'woocommerce' ),
 				'label'   => __( 'A home or product page doesn\'t declare its language or encoding', 'woocommerce' ),
-				'why'     => __( 'Agents use the language to answer shoppers in theirs, and the encoding to read names and prices without garbled text.', 'woocommerce' ),
+				'why'     => __( 'AI assistants use the language to answer shoppers in theirs, and the encoding to read names and prices without garbled text.', 'woocommerce' ),
 				'fix'     => __( 'Use a theme that sets the lang attribute and a charset meta tag, or ask its developer.', 'woocommerce' ),
 				'fix_url' => '',
 			),
@@ -457,7 +473,7 @@ class StoreOutputChecks {
 				'blocks'  => 'discovery',
 				'name'    => __( 'Images have alt text', 'woocommerce' ),
 				'label'   => __( 'Some images have no alt text', 'woocommerce' ),
-				'why'     => __( 'Agents that can\'t see images rely on alt text to know what a picture shows.', 'woocommerce' ),
+				'why'     => __( 'AI assistants that can\'t see images rely on alt text to know what a picture shows.', 'woocommerce' ),
 				'fix'     => __( 'Add alt text to images in the media library and to product images. Images your theme adds need its developer.', 'woocommerce' ),
 				'fix_url' => admin_url( 'upload.php' ),
 			),
@@ -468,7 +484,7 @@ class StoreOutputChecks {
 				'blocks'  => 'discovery',
 				'name'    => __( 'Product pages have one main heading', 'woocommerce' ),
 				'label'   => __( 'Product pages have no main heading, or more than one', 'woocommerce' ),
-				'why'     => __( 'Agents read the H1 heading as the name of the product the page is about.', 'woocommerce' ),
+				'why'     => __( 'AI assistants read the H1 heading as the name of the product the page is about.', 'woocommerce' ),
 				'fix'     => __( 'Check the product template of your theme or page builder: the product title should be the only H1.', 'woocommerce' ),
 				'fix_url' => '',
 			),
@@ -479,7 +495,7 @@ class StoreOutputChecks {
 				'blocks'   => 'discovery',
 				'name'     => __( 'Product structured data matches the product', 'woocommerce' ),
 				'label'    => __( 'Product structured data shows a different name or price', 'woocommerce' ),
-				'why'      => __( 'Agents quote the structured data, so shoppers may see a name or price your store doesn\'t charge.', 'woocommerce' ),
+				'why'      => __( 'AI assistants quote the structured data, so shoppers may see a name or price your store doesn\'t charge.', 'woocommerce' ),
 				'fix'      => __( 'Usually an SEO plugin or your theme. Check its schema settings, or clear your page cache.', 'woocommerce' ),
 				'fix_url'  => '',
 				'conflict' => true,
@@ -493,7 +509,7 @@ class StoreOutputChecks {
 				'blocks'   => 'discovery',
 				'name'     => __( 'Product structured data has a valid GTIN', 'woocommerce' ),
 				'label'    => __( 'Product structured data has no valid GTIN', 'woocommerce' ),
-				'why'      => __( 'Agents match products by GTIN, and the product page gives none or an invalid one.', 'woocommerce' ),
+				'why'      => __( 'AI assistants match products by GTIN, and the product page gives none or an invalid one.', 'woocommerce' ),
 				'fix'      => __( 'WooCommerce adds the GTIN from the product\'s GTIN field. If it\'s filled in, an SEO plugin or your theme is likely replacing it: check its schema settings.', 'woocommerce' ),
 				'fix_url'  => '',
 				'conflict' => true,
@@ -507,7 +523,7 @@ class StoreOutputChecks {
 				'blocks'   => 'discovery',
 				'name'     => __( 'Product structured data has a brand', 'woocommerce' ),
 				'label'    => __( 'Product structured data has no brand', 'woocommerce' ),
-				'why'      => __( 'Agents use the brand to match and compare products. Your product has one, but the page gives agents none.', 'woocommerce' ),
+				'why'      => __( 'AI assistants use the brand to match and compare products. Your product has one, but the page gives them none.', 'woocommerce' ),
 				'fix'      => __( 'WooCommerce adds the product\'s brand. Usually an SEO plugin or your theme replaces it: check its schema settings.', 'woocommerce' ),
 				'fix_url'  => '',
 				'conflict' => true,
@@ -520,7 +536,7 @@ class StoreOutputChecks {
 				'blocks'  => 'discovery',
 				'name'    => __( 'Product reviews are in structured data', 'woocommerce' ),
 				'label'   => __( 'Product reviews are missing from structured data', 'woocommerce' ),
-				'why'     => __( 'Agents compare ratings between stores; reviews only on the page are easy to miss.', 'woocommerce' ),
+				'why'     => __( 'AI assistants compare ratings between stores; reviews only on the page are easy to miss.', 'woocommerce' ),
 				'fix'     => __( 'WooCommerce adds the rating to product structured data. Check whether your theme or an SEO plugin removes it.', 'woocommerce' ),
 				'fix_url' => '',
 			),
@@ -531,7 +547,7 @@ class StoreOutputChecks {
 				'blocks'  => 'checkout',
 				'name'    => __( 'Home page links to your privacy and returns pages', 'woocommerce' ),
 				'label'   => __( 'Home page doesn\'t link to your privacy or returns page', 'woocommerce' ),
-				'why'     => __( 'Agents look for policy links on the home page before they send a shopper to your checkout.', 'woocommerce' ),
+				'why'     => __( 'AI assistants look for policy links on the home page before they send a shopper to your checkout.', 'woocommerce' ),
 				'fix'     => __( 'Add your privacy policy and refund and returns pages to the footer or a menu.', 'woocommerce' ),
 				'fix_url' => '',
 			),
@@ -542,7 +558,7 @@ class StoreOutputChecks {
 				'blocks'  => 'checkout',
 				'name'    => __( 'Product structured data links your returns policy', 'woocommerce' ),
 				'label'   => __( 'Product structured data has no returns policy', 'woocommerce' ),
-				'why'     => __( 'Agents tell shoppers whether they can return an item before they buy, and read it from the product\'s structured data.', 'woocommerce' ),
+				'why'     => __( 'AI assistants tell shoppers whether they can return an item before they buy, and read it from the product\'s structured data.', 'woocommerce' ),
 				'fix'     => __( 'Publish your refund and returns page and choose it under Store policies.', 'woocommerce' ),
 				'fix_url' => '',
 			),
@@ -553,7 +569,7 @@ class StoreOutputChecks {
 				'blocks'  => 'checkout',
 				'name'    => __( 'Product structured data gives shipping details', 'woocommerce' ),
 				'label'   => __( 'Product structured data has no shipping details', 'woocommerce' ),
-				'why'     => __( 'Agents tell shoppers the delivery options and cost before they buy.', 'woocommerce' ),
+				'why'     => __( 'AI assistants tell shoppers the delivery options and cost before they buy.', 'woocommerce' ),
 				'fix'     => __( 'Add a shipping zone with a delivery method other than local pickup, so WooCommerce can add shipping details to your products. If you already have one, check whether your theme or an SEO plugin replaces WooCommerce\'s structured data.', 'woocommerce' ),
 				'fix_url' => admin_url( 'admin.php?page=wc-settings&tab=shipping' ),
 			),
@@ -564,7 +580,7 @@ class StoreOutputChecks {
 				'blocks'  => 'checkout',
 				'name'    => __( 'Product structured data says how to buy', 'woocommerce' ),
 				'label'   => __( 'Product structured data has no buy action', 'woocommerce' ),
-				'why'     => __( 'A BuyAction tells agents where to send a shopper to buy the product.', 'woocommerce' ),
+				'why'     => __( 'A BuyAction tells AI assistants where to send a shopper to buy the product.', 'woocommerce' ),
 				'fix'     => __( 'Check whether another plugin replaces WooCommerce\'s product structured data.', 'woocommerce' ),
 				'fix_url' => '',
 			),
@@ -577,7 +593,7 @@ class StoreOutputChecks {
 				'blocks'   => 'discovery',
 				'name'     => __( 'Product pages keep WooCommerce\'s Open Graph tags', 'woocommerce' ),
 				'label'    => __( 'Product pages are missing WooCommerce\'s Open Graph tags', 'woocommerce' ),
-				'why'      => __( 'WooCommerce adds og:title and og:image to product pages, so agents and social apps can show the product as a card.', 'woocommerce' ),
+				'why'      => __( 'WooCommerce adds og:title and og:image to product pages, so AI assistants and social apps can show the product as a card.', 'woocommerce' ),
 				'fix'      => __( 'Usually an SEO, social or caching plugin, or your theme, rewrites the page. Check their Open Graph settings.', 'woocommerce' ),
 				'fix_url'  => '',
 				'conflict' => true,
@@ -595,7 +611,7 @@ class StoreOutputChecks {
 			'blocks'   => 'ucp',
 			'name'     => __( 'Store serves its UCP profile', 'woocommerce' ),
 			'label'    => __( 'UCP profile isn\'t served', 'woocommerce' ),
-			'why'      => __( 'Agents read /.well-known/ucp to find your catalog. UCP is on, but visitors don\'t get the profile.', 'woocommerce' ),
+			'why'      => __( 'AI assistants read /.well-known/ucp to find your catalog. UCP is on, but visitors don\'t get the profile.', 'woocommerce' ),
 			'fix'      => __( 'Save Settings > Permalinks to refresh the rules. If it still fails, ask your hosting provider whether caching or a firewall blocks /.well-known/ucp.', 'woocommerce' ),
 			'fix_url'  => admin_url( 'options-permalink.php' ),
 			'conflict' => true,
@@ -609,7 +625,7 @@ class StoreOutputChecks {
 			/* translators: %s: UCP version, a date such as 2026-04-08. */
 			'name'     => sprintf( __( 'UCP profile declares version %s', 'woocommerce' ), UcpUtils::VERSION ),
 			'label'    => __( 'UCP profile declares a different version', 'woocommerce' ),
-			'why'      => __( 'Agents use the version to know which requests your store accepts. A different version usually means another plugin serves its own UCP profile.', 'woocommerce' ),
+			'why'      => __( 'AI assistants use the version to know which requests your store accepts. A different version usually means another plugin serves its own UCP profile.', 'woocommerce' ),
 			'fix'      => __( 'Look for another plugin that adds UCP or agentic commerce, and turn off its UCP profile.', 'woocommerce' ),
 			'fix_url'  => admin_url( 'plugins.php' ),
 			'conflict' => true,
@@ -622,7 +638,7 @@ class StoreOutputChecks {
 			'blocks'  => 'ucp',
 			'name'    => __( 'UCP endpoint answers', 'woocommerce' ),
 			'label'   => __( 'UCP endpoint is blocked or doesn\'t answer', 'woocommerce' ),
-			'why'     => __( 'Agents search your catalog and build carts through this endpoint; when it\'s blocked they can\'t find your products.', 'woocommerce' ),
+			'why'     => __( 'AI assistants search your catalog and build carts through this endpoint; when it\'s blocked they can\'t find your products.', 'woocommerce' ),
 			'fix'     => __( 'Ask your hosting provider or security plugin to allow requests to the WordPress REST API under /wp-json/wc/ucp/.', 'woocommerce' ),
 			'fix_url' => '',
 		);
@@ -633,7 +649,7 @@ class StoreOutputChecks {
 			'blocks'  => 'ucp',
 			'name'    => __( 'UCP profile offers checkout', 'woocommerce' ),
 			'label'   => __( 'UCP profile doesn\'t offer checkout', 'woocommerce' ),
-			'why'     => __( 'Agents build a cart and hand the shopper to your checkout through UCP checkout.', 'woocommerce' ),
+			'why'     => __( 'AI assistants build a cart and hand the shopper to your checkout through UCP checkout.', 'woocommerce' ),
 			'fix'     => __( 'Look for another plugin that adds UCP or agentic commerce, and turn off its UCP profile.', 'woocommerce' ),
 			'fix_url' => admin_url( 'plugins.php' ),
 		);
@@ -676,7 +692,8 @@ class StoreOutputChecks {
 	 * The robots.txt crawlers get. '' when the store answered that there is none.
 	 * Null when it could not be read: the request failed, or the body is a page.
 	 *
-	 * Loaded from the host root, also when WordPress is in a subdirectory.
+	 * Loaded from the host root, also when WordPress is in a subdirectory. With plain permalinks
+	 * WordPress answers /robots.txt with a page, so crawlers get no rules: that reads as none.
 	 *
 	 * @param StoreResponses $responses Store responses.
 	 */
@@ -688,8 +705,11 @@ class StoreOutputChecks {
 		if ( in_array( $response['status'], array( 404, 410 ), true ) ) {
 			return '';
 		}
+		if ( ! str_starts_with( ltrim( $response['body'] ), '<' ) ) {
+			return $response['body'];
+		}
 		// A theme or a login wall that answers every URL with a page is not a robots.txt.
-		return str_starts_with( ltrim( $response['body'] ), '<' ) ? null : $response['body'];
+		return '' === (string) get_option( 'permalink_structure' ) ? '' : null;
 	}
 
 	/**
@@ -706,7 +726,8 @@ class StoreOutputChecks {
 		);
 		$defaults = array( '/sitemap_index.xml', '/sitemap.xml' );
 		if ( function_exists( 'wp_sitemaps_get_server' ) && wp_sitemaps_get_server()->sitemaps_enabled() ) {
-			$defaults[] = '/wp-sitemap.xml';
+			// /?sitemap=index with plain permalinks.
+			$defaults[] = (string) get_sitemap_url( 'index' );
 		}
 		return array_values( array_unique( array_merge( $listed, $defaults ) ) );
 	}
@@ -796,6 +817,16 @@ class StoreOutputChecks {
 		if ( false === stripos( $xml, '<sitemapindex' ) ) {
 			return array();
 		}
+		return self::loc_urls( $xml );
+	}
+
+	/**
+	 * The decoded URL in each loc element.
+	 *
+	 * @param string $xml Sitemap body.
+	 * @return array<int, string>
+	 */
+	private static function loc_urls( string $xml ): array {
 		$urls   = array();
 		$offset = 0;
 		$start  = stripos( $xml, '<loc>', $offset );
@@ -822,6 +853,9 @@ class StoreOutputChecks {
 	 * @param callable       $test      Test, given the Product items.
 	 */
 	private function with_products( StoreResponses $responses, callable $test ): ?bool {
+		if ( $this->without_product( $responses ) ) {
+			return null;
+		}
 		$page = $responses->product_page();
 		if ( null === $page ) {
 			return null;
@@ -889,8 +923,34 @@ class StoreOutputChecks {
 	 * @param callable       $test      Test, given the HTML.
 	 */
 	private function on_product_page( StoreResponses $responses, callable $test ): ?bool {
+		if ( $this->without_product( $responses ) ) {
+			return null;
+		}
 		$page = $responses->product_page();
 		return null === $page ? null : (bool) $test( $page['body'] );
+	}
+
+	/**
+	 * Whether the scan has no product to open. If so, marks the check being run as waiting for one
+	 * (Not checked yet) rather than couldn't check. Every check that reads the product page calls this first.
+	 *
+	 * @param StoreResponses $responses Store responses.
+	 */
+	private function without_product( StoreResponses $responses ): bool {
+		if ( null !== $responses->product() ) {
+			return false;
+		}
+		$this->no_product_page = true;
+		return true;
+	}
+
+	/**
+	 * Whether the check just run needed a product page with no product to open, then clear it for the next check.
+	 */
+	private function take_no_product_page(): bool {
+		$needed                = $this->no_product_page;
+		$this->no_product_page = false;
+		return $needed;
 	}
 
 	/**
@@ -1397,7 +1457,8 @@ class StoreOutputChecks {
 	/**
 	 * Whether a Product item, a variant or one of their offers has a BuyAction potentialAction.
 	 * Null without one when WooCommerce wouldn't print it: it links only a simple product, or a chosen
-	 * variation, that can be bought now (the conditions of WC_Structured_Data::get_product_checkout_url()).
+	 * variation, that can be bought now (the conditions of WC_Structured_Data::get_product_checkout_url()),
+	 * and prints no offer at all for a product without a price.
 	 *
 	 * @param array<int, array<string, mixed>> $products Product items.
 	 * @param \WC_Product|null                 $scanned  The scanned product.
@@ -1413,7 +1474,7 @@ class StoreOutputChecks {
 				}
 			}
 		}
-		if ( null !== $scanned && ( ! $scanned->is_type( ProductType::SIMPLE ) || ( ! $scanned->is_visible() && CatalogVisibility::SEARCH !== $scanned->get_catalog_visibility() ) || ! $scanned->is_publicly_viewable() || ! $scanned->is_purchasable() || ! $scanned->is_in_stock() || ! $scanned->has_enough_stock( 1 ) ) ) {
+		if ( null !== $scanned && ( '' === $scanned->get_price() || ! $scanned->is_type( ProductType::SIMPLE ) || ( ! $scanned->is_visible() && CatalogVisibility::SEARCH !== $scanned->get_catalog_visibility() ) || ! $scanned->is_publicly_viewable() || ! $scanned->is_purchasable() || ! $scanned->is_in_stock() || ! $scanned->has_enough_stock( 1 ) ) ) {
 			return null;
 		}
 		return false;
@@ -1428,10 +1489,79 @@ class StoreOutputChecks {
 	 * @param StoreResponses $responses Store responses.
 	 */
 	private static function ucp_endpoint_answers( StoreResponses $responses ): ?bool {
-		$url    = self::catalog_search_url( $responses );
-		$answer = self::endpoint_answer( $responses->post_json( $url, array() ) );
+		$url            = self::catalog_search_url( $responses );
+		$first_response = $responses->post_json( $url, array() );
+		$first          = self::endpoint_answer( $first_response );
 		// Asked once more before it fails, so one slow or briefly refused request doesn't mark AI shopping as broken.
-		return true === $answer ? true : self::endpoint_answer( $responses->post_json_again( $url, array() ) );
+		$answer = true === $first ? true : self::endpoint_answer( $responses->post_json_again( $url, array() ) );
+		if ( $responses->can_request( $url ) ) {
+			// The first answer is read before the retry replaces it, so a recovery still says what was in the way.
+			$first_seen = self::seen_from( $first_response );
+			$recovered  = true === $answer && true !== $first ? $first_seen : '';
+			$seen       = true === $answer ? '' : self::search_seen( $responses );
+			self::count_search_answer( $first, $answer, $seen, $recovered );
+		}
+		return $answer;
+	}
+
+	/**
+	 * Add one catalog search check to the running counts the tracker snapshot sends, so we can see
+	 * how often stores fail it, and whether the retry helps.
+	 *
+	 * @param bool|null $first     The first answer: true when it was the JSON, null when the store didn't answer.
+	 * @param bool|null $answer    The result after the retry.
+	 * @param string    $seen      What the store last answered, such as `403 text/html`, when the check didn't pass.
+	 * @param string    $recovered What the first try answered when the retry got past it.
+	 */
+	private static function count_search_answer( ?bool $first, ?bool $answer, string $seen, string $recovered ): void {
+		$counts          = self::search_counts();
+		$counts['since'] = '' === $counts['since'] ? gmdate( 'Y-m-d' ) : $counts['since'];
+		++$counts['checks'];
+		if ( true !== $first ) {
+			++$counts['first_try_failed'];
+		}
+		if ( false === $answer ) {
+			++$counts['failed'];
+		} elseif ( null === $answer ) {
+			++$counts['no_answer'];
+		}
+		$today = gmdate( 'Y-m-d' );
+		if ( '' !== $seen ) {
+			$counts['last_seen']    = $seen;
+			$counts['last_seen_on'] = $today;
+		}
+		if ( '' !== $recovered ) {
+			$counts['last_recovered']    = $recovered;
+			$counts['last_recovered_on'] = $today;
+		}
+		update_option( self::SEARCH_COUNTS_OPTION, $counts, false );
+	}
+
+	/**
+	 * Running counts of catalog search checks since `since`. `first_try_failed` includes `failed`
+	 * and `no_answer` (a 5xx or none, shown as couldn't check). The retry recovered
+	 * `first_try_failed - failed - no_answer`. `last_seen` / `last_seen_on` are what the store last
+	 * answered when one didn't pass, and the day. `last_recovered` / `last_recovered_on` are what the
+	 * first try answered when the retry got past it, and the day.
+	 *
+	 * @since 11.4.0
+	 *
+	 * @return array{since:string,checks:int,first_try_failed:int,failed:int,no_answer:int,last_seen:string,last_seen_on:string,last_recovered:string,last_recovered_on:string}
+	 */
+	public static function search_counts(): array {
+		$stored = get_option( self::SEARCH_COUNTS_OPTION, array() );
+		$stored = is_array( $stored ) ? $stored : array();
+		return array(
+			'since'             => is_string( $stored['since'] ?? null ) ? $stored['since'] : '',
+			'checks'            => (int) ( $stored['checks'] ?? 0 ),
+			'first_try_failed'  => (int) ( $stored['first_try_failed'] ?? 0 ),
+			'failed'            => (int) ( $stored['failed'] ?? 0 ),
+			'no_answer'         => (int) ( $stored['no_answer'] ?? 0 ),
+			'last_seen'         => is_string( $stored['last_seen'] ?? null ) ? $stored['last_seen'] : '',
+			'last_seen_on'      => is_string( $stored['last_seen_on'] ?? null ) ? $stored['last_seen_on'] : '',
+			'last_recovered'    => is_string( $stored['last_recovered'] ?? null ) ? $stored['last_recovered'] : '',
+			'last_recovered_on' => is_string( $stored['last_recovered_on'] ?? null ) ? $stored['last_recovered_on'] : '',
+		);
 	}
 
 	/**
@@ -1445,17 +1575,30 @@ class StoreOutputChecks {
 
 	/**
 	 * The status and content type of the last answer from catalog search, such as `403 text/html`,
-	 * so a failed check says what was in the way. Empty when the store didn't answer.
+	 * so a failed check says what was in the way. Only a known media type is kept. Empty when the store didn't answer.
 	 *
 	 * @param StoreResponses $responses Store responses.
 	 */
 	private static function search_seen( StoreResponses $responses ): string {
-		$response = $responses->post_json( self::catalog_search_url( $responses ), array() );
+		return self::seen_from( $responses->post_json( self::catalog_search_url( $responses ), array() ) );
+	}
+
+	/**
+	 * Status and content type from one catalog search answer, such as `403 text/html`. Only a known
+	 * media type is kept. Empty when there was no answer.
+	 *
+	 * @param array{status:int,body:string,headers:array<string,string>,truncated:bool}|null $response Response.
+	 */
+	private static function seen_from( ?array $response ): string {
 		if ( null === $response ) {
 			return '';
 		}
-		$type = strtolower( trim( explode( ';', $response['headers']['content-type'] ?? '' )[0] ) );
-		return trim( $response['status'] . ' ' . sanitize_text_field( $type ) );
+		$type = strtolower( trim( explode( ';', (string) ( $response['headers']['content-type'] ?? '' ) )[0] ) );
+		$type = sanitize_text_field( $type );
+		if ( ! in_array( $type, array( 'text/html', 'text/plain', 'application/json', 'application/problem+json' ), true ) ) {
+			$type = '';
+		}
+		return trim( $response['status'] . ' ' . $type );
 	}
 
 	/**
@@ -1671,8 +1814,8 @@ class StoreOutputChecks {
 
 	/**
 	 * Whether a sitemap index names a product sitemap (product-sitemap.xml,
-	 * wp-sitemap-posts-product-1.xml), or a urlset lists a product page. A category
-	 * sitemap and a page that isn't a sitemap never count.
+	 * wp-sitemap-posts-product-1.xml, or ?sitemap-subtype=product), or a urlset lists a product page.
+	 * A category sitemap and a page that isn't a sitemap never count.
 	 *
 	 * @param string $xml Sitemap body.
 	 */
@@ -1683,9 +1826,35 @@ class StoreOutputChecks {
 		if ( 1 === preg_match( '#<loc>[^<]*(?:product-sitemap|wp-sitemap-posts-product-)[^<]*\.xml\s*</loc>#i', $xml ) ) {
 			return true;
 		}
+		if ( '' === (string) get_option( 'permalink_structure' ) && self::plain_permalink_names_products( $xml ) ) {
+			return true;
+		}
 		// The fixed part of the product base, before a tag such as %product_cat%.
 		$base = trim( (string) strtok( (string) ( wc_get_permalink_structure()['product_base'] ?? '' ), '%' ), '/' );
 		return '' !== $base && 1 === preg_match( '#<loc>[^<]*/' . preg_quote( $base, '#' ) . '/[^<]+</loc>#i', $xml );
+	}
+
+	/**
+	 * Whether a plain-permalink sitemap names products. The product sitemap's subtype is
+	 * `product`, and a product page has a `product` query argument, in any position.
+	 *
+	 * @param string $xml Sitemap body.
+	 */
+	private static function plain_permalink_names_products( string $xml ): bool {
+		foreach ( self::loc_urls( $xml ) as $url ) {
+			$query = wp_parse_url( $url, PHP_URL_QUERY );
+			if ( ! is_string( $query ) || '' === $query ) {
+				continue;
+			}
+			$args = array();
+			wp_parse_str( $query, $args );
+			$subtype = $args['sitemap-subtype'] ?? '';
+			$product = $args['product'] ?? '';
+			if ( ( is_string( $subtype ) && 'product' === $subtype ) || ( is_string( $product ) && '' !== $product ) ) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/**
@@ -1745,7 +1914,21 @@ class StoreOutputChecks {
 	 */
 	private static function store_page_urls( StoreResponses $responses ): array {
 		$product = $responses->product();
-		return array_values( array_filter( array( home_url( '/' ), wc_get_page_permalink( 'shop', '' ), null === $product ? '' : (string) $product->get_permalink() ) ) );
+		$shop    = wc_get_page_permalink( 'shop', '' );
+		$query   = wp_parse_url( $shop, PHP_URL_QUERY );
+		$args    = array();
+		if ( is_string( $query ) ) {
+			wp_parse_str( $query, $args );
+		}
+		// wc_template_redirect sends /?page_id=<shop> to the product archive. A front page, a filtered permalink, or a missing page has no page_id, so it stays.
+		$page_id = isset( $args['page_id'] ) && is_scalar( $args['page_id'] ) ? (int) $args['page_id'] : 0;
+		if ( 0 < $page_id && wc_get_page_id( 'shop' ) === $page_id && '' === (string) get_option( 'permalink_structure' ) ) {
+			$archive = get_post_type_archive_link( 'product' );
+			if ( is_string( $archive ) && '' !== $archive ) {
+				$shop = $archive;
+			}
+		}
+		return array_values( array_filter( array( home_url( '/' ), $shop, null === $product ? '' : (string) $product->get_permalink() ) ) );
 	}
 
 	/**
@@ -2099,6 +2282,9 @@ class StoreOutputChecks {
 	 */
 	private function reviews_marked_up( StoreResponses $responses ): ?bool {
 		// The passes below load no page. Without a product page the rest of the card couldn't run, so neither does this.
+		if ( $this->without_product( $responses ) ) {
+			return null;
+		}
 		if ( null === $responses->product_page() ) {
 			return null;
 		}
