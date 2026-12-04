@@ -143,4 +143,24 @@ class DataStoreExactZeroFillTest extends WC_Unit_Test_Case {
 		$this->assertArrayNotHasKey( 'total_sales', $data['intervals'][0]['subtotals'] );
 		$this->assertArrayNotHasKey( 'total_sales', $data['totals'] );
 	}
+
+	/**
+	 * @testdox Legacy trimming still applies the requested page offset when the sorted rows fit within one page size.
+	 */
+	public function test_remove_extra_records_applies_offset_to_short_sorted_input(): void {
+		$data_store = new OrdersStatsDataStore();
+		$data       = (object) array(
+			'intervals' => array(
+				array( 'time_interval' => '2021-01-01' ),
+				array( 'time_interval' => '2021-01-02' ),
+			),
+		);
+
+		$method = new \ReflectionMethod( OrdersStatsDataStore::class, 'remove_extra_records' );
+		$method->setAccessible( true );
+		$method->invokeArgs( $data_store, array( &$data, 2, 2, 1, 3, 'net_revenue', 'desc' ) );
+
+		$this->assertCount( 1, $data->intervals );
+		$this->assertSame( '2021-01-02', $data->intervals[0]['time_interval'] );
+	}
 }
