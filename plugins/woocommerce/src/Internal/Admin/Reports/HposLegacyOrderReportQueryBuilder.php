@@ -186,7 +186,7 @@ class HposLegacyOrderReportQueryBuilder {
 		// Only bare selects get the legacy money format; inside an aggregate the raw
 		// column must be used, as per-row rounding would accumulate error where the
 		// CPT path sums the unrounded meta values.
-		if ( ! $value['function'] && $this->is_money_meta_key( $type, $raw_key ) ) {
+		if ( ! $value['function'] && self::is_money_meta_key( $type, $raw_key ) ) {
 			$get_key = $this->format_money_column( $get_key );
 		}
 
@@ -298,7 +298,7 @@ class HposLegacyOrderReportQueryBuilder {
 	 *
 	 * @return bool
 	 */
-	private function is_money_meta_key( $type, $raw_key ): bool {
+	private static function is_money_meta_key( $type, $raw_key ): bool {
 		if ( 'meta' !== $type && 'parent_meta' !== $type ) {
 			return false;
 		}
@@ -839,7 +839,7 @@ class HposLegacyOrderReportQueryBuilder {
 	}
 
 	/**
-	 * Translate legacy `posts.<col>` and bare `<col>` references in an arbitrary SQL fragment.
+	 * Translate legacy post columns and currency metadata references in a SQL fragment.
 	 *
 	 * Both passes cover every column in {@see self::legacy_to_hpos_column_map()}: legacy callers
 	 * often leave these unqualified (e.g. WooCommerce Subscriptions before 7.8.0 passed a bare
@@ -853,6 +853,19 @@ class HposLegacyOrderReportQueryBuilder {
 	 * @return string Translated fragment safe to drop into an HPOS query.
 	 */
 	private function translate_legacy_sql_fragment( string $fragment ): string {
+		// Currency selects no longer join metadata, so callers' references to that alias need the HPOS column too.
+		// Skip string literals while allowing backtick-quoted table and column names.
+		$currency_pattern = <<<'REGEX'
+/(?:'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*")(*SKIP)(*F)|(?<![\w.`])(`?)(parent_)?meta__order_currency\1\s*\.\s*(`?)meta_value\3(?![\w`])/
+REGEX;
+		$fragment         = (string) preg_replace_callback(
+			$currency_pattern,
+			static function ( $matches ) {
+				return empty( $matches[2] ) ? 'orders.currency' : 'parent_orders.currency';
+			},
+			$fragment
+		);
+
 		$map         = $this->legacy_to_hpos_column_map();
 		$alternation = implode( '|', array_keys( $map ) );
 

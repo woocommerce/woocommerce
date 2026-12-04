@@ -198,6 +198,108 @@ class HposLegacyOrderReportQueryBuilderTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should preserve legacy currency references in report filters, grouping and sorting.
+	 * @testWith ["meta", true, true]
+	 *           ["parent_meta", true, true]
+	 *           ["meta", false, true]
+	 *           ["parent_meta", false, true]
+	 *           ["meta", true, false]
+	 *           ["parent_meta", true, false]
+	 *           ["meta", false, false]
+	 *           ["parent_meta", false, false]
+	 * @param string $type Data source type.
+	 * @param bool   $hpos Whether HPOS is authoritative.
+	 * @param bool   $select_currency Whether currency is selected or only used in the filter.
+	 */
+	public function test_currency_aliases_work_in_report_clauses( string $type, bool $hpos, bool $select_currency ): void {
+		global $wpdb;
+		add_filter( 'wc_allow_changing_orders_storage_while_sync_is_pending', '__return_true' );
+		OrderHelper::toggle_cot_feature_and_usage( $hpos );
+		require_once WC_ABSPATH . 'includes/admin/reports/class-wc-admin-report.php';
+
+		foreach ( array( 'EUR', 'EUR', 'USD', 'GBP' ) as $currency ) {
+			$order = new \WC_Order();
+			$order->set_status( OrderStatus::COMPLETED );
+			$order->set_currency( $currency );
+			$order->save();
+
+			if ( 'parent_meta' === $type ) {
+				$child = new \WC_Order();
+				$child->set_parent_id( $order->get_id() );
+				$child->set_status( OrderStatus::COMPLETED );
+				$child->set_currency( 'CAD' );
+				$child->save();
+			}
+		}
+
+		$currency_column = "{$type}__order_currency.meta_value";
+		$args            = array(
+			'data'       => array(
+				'ID' => array(
+					'type'     => 'post_data',
+					'function' => 'COUNT',
+					'name'     => 'total_orders',
+				),
+			),
+			'where'      => array(
+				'_order_currency' => array(
+					'type'     => $type,
+					'key'      => $currency_column,
+					'operator' => 'IN',
+					'value'    => array( 'EUR', 'USD' ),
+				),
+			),
+			'group_by'   => $currency_column,
+			'order_by'   => "{$currency_column} ASC",
+			'query_type' => 'get_results',
+			'nocache'    => true,
+		);
+		if ( $select_currency ) {
+			$args['data']['_order_currency'] = array(
+				'type'     => $type,
+				'function' => '',
+				'name'     => 'currency',
+			);
+		}
+
+		$sut  = new \WC_Admin_Report();
+		$rows = $sut->get_order_report_data( $args );
+
+		$this->assertSame( '', $wpdb->last_error );
+		$this->assertCount( 2, $rows );
+		$this->assertEquals( 2, $rows[0]->total_orders, 'EUR orders should be grouped first.' );
+		$this->assertEquals( 1, $rows[1]->total_orders, 'USD orders should be grouped second.' );
+		if ( $select_currency ) {
+			$this->assertSame( 'EUR', $rows[0]->currency );
+			$this->assertSame( 'USD', $rows[1]->currency );
+		}
+	}
+
+	/**
+	 * @testdox Should translate currency columns without changing literals or unrelated identifiers.
+	 * @testWith ["meta__order_currency.meta_value", "orders.currency"]
+	 *           ["parent_meta__order_currency.meta_value", "parent_orders.currency"]
+	 *           ["`meta__order_currency`.`meta_value`", "orders.currency"]
+	 *           ["`parent_meta__order_currency` . `meta_value`", "parent_orders.currency"]
+	 *           ["COALESCE(meta__order_currency.meta_value, 'meta__order_currency.meta_value')", "COALESCE(orders.currency, 'meta__order_currency.meta_value')"]
+	 *           ["'prefix meta__order_currency.meta_value'", "'prefix meta__order_currency.meta_value'"]
+	 *           ["\"prefix parent_meta__order_currency.meta_value\"", "\"prefix parent_meta__order_currency.meta_value\""]
+	 *           ["`meta__order_currency.meta_value`", "`meta__order_currency.meta_value`"]
+	 *           ["custom_meta__order_currency.meta_value", "custom_meta__order_currency.meta_value"]
+	 *           ["order_item_meta__order_currency.meta_value", "order_item_meta__order_currency.meta_value"]
+	 *           ["meta__order_currency.meta_value_suffix", "meta__order_currency.meta_value_suffix"]
+	 * @param string $fragment Legacy SQL fragment.
+	 * @param string $expected Expected translated SQL fragment.
+	 */
+	public function test_currency_reference_translation_preserves_other_tokens( string $fragment, string $expected ): void {
+		OrderHelper::toggle_cot_feature_and_usage( true );
+		$sut   = wc_get_container()->get( HposLegacyOrderReportQueryBuilder::class );
+		$query = $sut->build_query( array( 'order_by' => $fragment ), 0, 0 );
+
+		$this->assertSame( 'ORDER BY ' . $expected, $query['order_by'] );
+	}
+
+	/**
 	 * @testdox Should build HPOS-backed clauses with the expected columns, joins and date bounds.
 	 */
 	public function test_build_query_uses_hpos_clauses(): void {
