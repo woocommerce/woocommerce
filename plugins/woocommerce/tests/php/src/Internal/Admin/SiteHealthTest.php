@@ -499,24 +499,33 @@ class SiteHealthTest extends WC_Unit_Test_Case {
 
 	/**
 	 * @testdox Upload directory protection check reports files reached through a rewritten path, like NGINX multisite rules allow.
-	 * @testWith [true, "critical"]
-	 *           [false, "good"]
+	 * @testWith [true, "", "critical"]
+	 *           [true, "/blog", "critical"]
+	 *           [false, "", "good"]
 	 *
 	 * @param bool   $rewritten_path_served Whether a path with an extra segment before /wp- serves the file, or fails.
+	 * @param string $install_path          Path WordPress is installed in, or '' for the domain root.
 	 * @param string $expected_status       Expected Site Health status.
 	 */
-	public function test_uploads_directory_protection_checks_rewritten_path( bool $rewritten_path_served, string $expected_status ): void {
+	public function test_uploads_directory_protection_checks_rewritten_path( bool $rewritten_path_served, string $install_path, string $expected_status ): void {
 		$product = WC_Helper_Product::create_simple_product();
 		$product->set_downloadable( true );
 		$product->save();
 
+		add_filter(
+			'upload_dir',
+			static function ( $uploads ) use ( $install_path ) {
+				$uploads['baseurl'] = preg_replace( '#^(https?://[^/]+)#', '$1' . $install_path, $uploads['baseurl'] );
+				return $uploads;
+			}
+		);
 		$uploads         = wp_get_upload_dir();
 		$requested_paths = array();
-		$filter_callback = static function ( $_preempt, $_parsed_args, $url ) use ( $uploads, $rewritten_path_served, &$requested_paths ) {
+		$filter_callback = static function ( $_preempt, $_parsed_args, $url ) use ( $uploads, $install_path, $rewritten_path_served, &$requested_paths ) {
 			unset( $_preempt, $_parsed_args );
 
-			// Like `rewrite ^(/[^/]+)?(/wp-.*) $2 last;`, which bypasses an `internal` location.
-			$rewritten_url = preg_replace( '#^(https?://[^/]+)/[^/]+(/wp-)#', '$1$2', $url );
+			// Like `rewrite ^/blog(/[^/]+)?(/wp-.*) /blog$2 last;`, which bypasses an `internal` location.
+			$rewritten_url = preg_replace( '#^(https?://[^/]+' . preg_quote( $install_path, '#' ) . ')/[^/]+(/wp-)#', '$1$2', $url );
 			$path          = str_replace( $uploads['baseurl'], $uploads['basedir'], $rewritten_url );
 			$is_rewritten  = $rewritten_url !== $url;
 			$is_blocked    = ! $is_rewritten && false !== strpos( $url, '/woocommerce_uploads/' );

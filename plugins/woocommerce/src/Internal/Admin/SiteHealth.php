@@ -945,11 +945,11 @@ class SiteHealth {
 	 * rewritten request passes `internal` locations. So when the file is blocked, it can also be requested once more
 	 * with an extra segment in that position.
 	 *
-	 * @param string $subdir               Directory relative to the uploads base directory, with a trailing slash, or ''.
-	 * @param bool   $check_rewritten_path Whether to also request the file with an extra path segment when it is blocked.
+	 * @param string $subdir              Directory relative to the uploads base directory, with a trailing slash, or ''.
+	 * @param bool   $check_prefixed_path Whether to also request the file with an extra path segment when it is blocked.
 	 * @return bool|null Whether the file's contents were served, or null if the check could not run.
 	 */
-	private function is_uploads_test_file_served( string $subdir, bool $check_rewritten_path = false ): ?bool {
+	private function is_uploads_test_file_served( string $subdir, bool $check_prefixed_path = false ): ?bool {
 		try {
 			$file_name  = 'wc-site-health-' . bin2hex( random_bytes( 6 ) ) . '.txt';
 			$contents   = bin2hex( random_bytes( 16 ) );
@@ -966,16 +966,19 @@ class SiteHealth {
 			return null;
 		}
 
-		$url       = $uploads['baseurl'] . '/' . $subdir . $file_name;
-		$is_served = $this->is_url_serving_contents( $url, $contents );
+		$url = $uploads['baseurl'] . '/' . $subdir . $file_name;
 
-		if ( false === $is_served && $check_rewritten_path ) {
-			// The first `/wp-` after the host, e.g. /wp-content/... becomes /<segment>/wp-content/....
-			$rewritten_url = (string) preg_replace( '#^(https?://[^/]+.*?)(/wp-)#i', '$1/' . $segment . '$2', $url, 1 );
-			$is_served     = $rewritten_url !== $url && true === $this->is_url_serving_contents( $rewritten_url, $contents );
+		try {
+			$is_served = $this->is_url_serving_contents( $url, $contents );
+
+			if ( false === $is_served && $check_prefixed_path ) {
+				// The segment goes before the first `/wp-`: /wp-content/... becomes /<segment>/wp-content/..., /blog/wp-content/... becomes /blog/<segment>/wp-content/....
+				$prefixed_url = preg_replace( '#^(https?://[^/]+.*?)(/wp-)#i', '$1/' . $segment . '$2', $url, 1 );
+				$is_served    = is_string( $prefixed_url ) && $prefixed_url !== $url && true === $this->is_url_serving_contents( $prefixed_url, $contents );
+			}
+		} finally {
+			$filesystem->delete( $file_path );
 		}
-
-		$filesystem->delete( $file_path );
 
 		return $is_served;
 	}
