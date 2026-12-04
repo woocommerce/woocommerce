@@ -164,6 +164,8 @@ export interface ShoppingCount {
 	label: string;
 	/** Already formatted for the store's locale. */
 	count: string;
+	/** Shown under the count, or ''. */
+	note: string;
 	/** What the count means, shown in a popover, or ''. */
 	tip: string;
 	/** The accessible name of the popover's button. */
