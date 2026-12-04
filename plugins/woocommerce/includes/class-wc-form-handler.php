@@ -10,7 +10,9 @@ use Automattic\WooCommerce\Blocks\Package;
 use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Enums\PaymentGatewayFeature;
 use Automattic\WooCommerce\Enums\ProductType;
+use Automattic\WooCommerce\Internal\Checkout\PaymentRecovery;
 use Automattic\WooCommerce\Internal\Utilities\Users;
+use Automattic\WooCommerce\StoreApi\Utilities\OrderController;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -836,6 +838,24 @@ class WC_Form_Handler {
 			if ( $order instanceof WC_Order && $order_id === $order->get_id() && hash_equals( $order->get_order_key(), $order_key ) && $order->needs_payment() && ! $order->has_status( OrderStatus::CHECKOUT_DRAFT ) ) {
 				// The order-pay page explains the refusal: login form, ownership error or email verification.
 				if ( ! current_user_can( 'pay_for_order', $order_id ) || Users::should_user_verify_order_email( $order_id, null, 'order-pay' ) ) {
+					return;
+				}
+
+				// Another request may be paying this order: wait for it, then act on what it left.
+				if ( ! OrderController::lock_order( $order_id ) ) {
+					wc_add_notice( OrderController::get_order_lock_error_message(), 'error' );
+					return;
+				}
+
+				$order = PaymentRecovery::get_uncached_order( $order_id );
+
+				// woocommerce_order_needs_payment can keep an order payable in a status order_moved_past_payment() counts as paid.
+				if ( $order && ! $order->needs_payment() && PaymentRecovery::order_moved_past_payment( $order ) ) {
+					wp_safe_redirect( $order->get_checkout_order_received_url() );
+					exit;
+				}
+
+				if ( ! $order || ! $order->needs_payment() || $order->has_status( OrderStatus::CHECKOUT_DRAFT ) ) {
 					return;
 				}
 
