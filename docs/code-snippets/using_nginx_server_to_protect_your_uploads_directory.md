@@ -25,16 +25,16 @@ location ~* /woocommerce_uploads/ {
 
 Place it **before** any other `location` block that uses a regular expression, such as a rule for static files like `location ~* \.(pdf|zip|jpg)$`. NGINX uses the first regular expression location that matches a request, so a static file rule placed earlier would serve downloadable files directly.
 
-The rule matches the `woocommerce_uploads` directory wherever your uploads are stored, including multisite subsites (for example `/wp-content/uploads/sites/2/woocommerce_uploads/`) and sites that move the `wp-content` or uploads directory. A multisite network with sites in subdirectories also needs the block described below.
+The rule matches the `woocommerce_uploads` directory wherever your uploads are stored, including multisite subsites (for example `/wp-content/uploads/sites/2/woocommerce_uploads/`) and sites that move the `wp-content` or uploads directory. If your configuration has WordPress's multisite rewrite rules, it also needs the block described below.
 
 The **Allow using redirect mode (insecure) as a last resort** setting only applies to files hosted on another server, so this rule doesn't affect it.
 
-### Multisite networks with sites in subdirectories
+### Configurations with WordPress multisite rewrite rules
 
-If your store is part of a multisite network that puts sites in subdirectories, such as `example.com/shop/`, the rule above isn't enough. WordPress's multisite rewrite rules turn a URL like `/shop/wp-content/uploads/sites/2/woocommerce_uploads/ebook.pdf` into `/wp-content/uploads/sites/2/woocommerce_uploads/ebook.pdf`, and NGINX treats a rewritten request as internal, so `internal` lets it through. Add this to the same `server` block as well:
+If your NGINX configuration has the rewrite rules WordPress uses for multisite networks with sites in subdirectories, such as `rewrite ^(/[^/]+)?(/wp-.*) $2 last;`, the rule above isn't enough. These rules turn a URL like `/shop/wp-content/uploads/sites/2/woocommerce_uploads/ebook.pdf` into `/wp-content/uploads/sites/2/woocommerce_uploads/ebook.pdf`, whatever the first part of the path is, and NGINX treats a rewritten request as internal, so `internal` lets it through. This applies to any site whose configuration has these rules, including a network with sites on subdomains or a single site that uses a multisite configuration. Add this to the same `server` block as well:
 
 ```nginx
-# Block WooCommerce uploads requested through a site's subdirectory.
+# Block WooCommerce uploads reached through WordPress's multisite rewrites.
 # Real file paths, used by X-Accel-Redirect downloads, are not affected.
 set $wc_uploads_block "";
 if (!-e $request_filename) {
@@ -48,7 +48,7 @@ if ($wc_uploads_block = "missing-wc") {
 }
 ```
 
-Place it **before** WordPress's multisite rewrite rules, the `if (!-e $request_filename)` block that contains `rewrite ^(/[^/]+)?(/wp-.*) $2 last;`. When those rules rewrite a request, NGINX skips any rewrite directives that come after them, so this block placed later would never run. A single site doesn't need this block.
+Place it **before** WordPress's multisite rewrite rules, the `if (!-e $request_filename)` block that contains `rewrite ^(/[^/]+)?(/wp-.*) $2 last;`. When those rules rewrite a request, NGINX skips any rewrite directives that come after them, so this block placed later would never run. If your configuration doesn't have these rewrite rules, you don't need this block.
 
 ## Redirect only
 
