@@ -67,6 +67,7 @@ class Page_Name_Test extends BaseTestCase {
 			'a static front page'                   => array( array( 'is_page', 'is_singular' ), $static_front, array( 'show_on_front' => 'page', 'page_on_front' => 7 ), 'front' ),
 			'the posts page'                        => array( array( 'is_home' ), $posts_page, array( 'show_on_front' => 'page', 'page_on_front' => 7, 'page_for_posts' => 9 ), 'post:9' ),
 			'latest posts with no pages chosen'     => array( array( 'is_home' ), null, array( 'show_on_front' => 'page' ), 'front' ),
+			'latest posts with only a posts page'   => array( array( 'is_home' ), null, array( 'show_on_front' => 'page', 'page_for_posts' => 9 ), 'front' ),
 			'the shop'                              => array( array( 'is_post_type_archive', 'is_archive', 'shop' ), null, array(), 'shop' ),
 			'the shop set as the front page'        => array( array( 'is_page', 'is_singular', 'shop' ), $shop_page, array( 'show_on_front' => 'page', 'page_on_front' => 5 ), 'front' ),
 			'product search on the shop'            => array( array( 'is_search', 'is_post_type_archive', 'is_archive', 'shop' ), null, array(), 'search' ),

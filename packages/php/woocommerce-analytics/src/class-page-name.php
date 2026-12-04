@@ -34,8 +34,9 @@ class Page_Name {
 		}
 
 		if ( is_home() ) {
-			$posts_page = (int) get_option( 'page_for_posts' );
-			// With no posts page set, the latest posts are the front page even when show_on_front says otherwise.
+			// Only the posts page itself has a queried object: the latest posts at the root are the front page,
+			// even when a posts page is set but no front page is.
+			$posts_page = (int) get_queried_object_id();
 			return $posts_page > 0 ? 'post:' . $posts_page : 'front';
 		}
 
