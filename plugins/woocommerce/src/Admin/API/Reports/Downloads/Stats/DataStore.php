@@ -146,7 +146,7 @@ class DataStore extends DownloadsDataStore implements DataStoreInterface {
 		$data->totals    = $totals;
 		$data->intervals = $intervals;
 
-		if ( $this->intervals_missing( $expected_interval_count, $db_records_count, $params['per_page'], $query_args['page'], $query_args['order'], $query_args['orderby'], count( $intervals ) ) ) {
+		if ( $exact_zero_fill || $this->intervals_missing( $expected_interval_count, $db_records_count, $params['per_page'], $query_args['page'], $query_args['order'], $query_args['orderby'], count( $intervals ) ) ) {
 			$this->fill_in_missing_intervals_for_page(
 				$db_intervals,
 				$query_args['adj_after'],

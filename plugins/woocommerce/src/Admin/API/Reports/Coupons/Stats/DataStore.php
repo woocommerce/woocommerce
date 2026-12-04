@@ -196,6 +196,10 @@ class DataStore extends CouponsDataStore implements DataStoreInterface {
 
 		// Intervals.
 		$this->update_intervals_sql_params_for_zero_fill( $query_args, $db_interval_count, $expected_interval_count, $table_name, $exact_zero_fill );
+		if ( ! $exact_zero_fill ) {
+			$this->interval_query->clear_sql_clause( 'limit' );
+			$this->interval_query->add_sql_clause( 'limit', $this->get_sql_clause( 'limit' ) );
+		}
 		$this->interval_query->add_sql_clause( 'select', ", MAX({$table_name}.date_created) AS datetime_anchor" );
 
 		if ( '' !== $selections ) {
@@ -215,7 +219,7 @@ class DataStore extends CouponsDataStore implements DataStoreInterface {
 		$data->totals    = $totals;
 		$data->intervals = $intervals;
 
-		if ( TimeInterval::intervals_missing( $expected_interval_count, $db_interval_count, $limit_params['per_page'], $query_args['page'], $query_args['order'], $query_args['orderby'], count( $intervals ) ) ) {
+		if ( $exact_zero_fill || TimeInterval::intervals_missing( $expected_interval_count, $db_interval_count, $limit_params['per_page'], $query_args['page'], $query_args['order'], $query_args['orderby'], count( $intervals ) ) ) {
 			$this->fill_in_missing_intervals_for_page(
 				$db_intervals,
 				$query_args['adj_after'],
