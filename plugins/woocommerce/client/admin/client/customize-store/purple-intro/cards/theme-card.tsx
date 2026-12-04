@@ -27,29 +27,17 @@ export const ThemeCard = ( { media, className, children }: ThemeCardProps ) => (
 
 type LinkButtonProps = Pick<
 	ComponentProps< typeof Button >,
-	'variant' | 'tone' | 'disabled' | 'onClick' | 'children'
+	'variant' | 'tone' | 'onClick' | 'children'
 > & { href: string };
 
-export const LinkButton = ( {
-	href,
-	disabled,
-	onClick,
-	...props
-}: LinkButtonProps ) => {
-	// A link can't be disabled, so show a disabled button instead.
-	if ( disabled ) {
-		return <Button { ...props } disabled />;
-	}
-
-	return (
-		<Button
-			{ ...props }
-			className="woocommerce-purple-intro-link-button"
-			nativeButton={ false }
-			role="link"
-			onClick={ onClick }
-			// eslint-disable-next-line jsx-a11y/anchor-has-content -- Button renders its children into the link.
-			render={ <a href={ href } /> }
-		/>
-	);
-};
+export const LinkButton = ( { href, ...props }: LinkButtonProps ) => (
+	<Button
+		{ ...props }
+		className="woocommerce-purple-intro-link-button"
+		nativeButton={ false }
+		// Without this, screen readers would announce the link as a button.
+		role="link"
+		// eslint-disable-next-line jsx-a11y/anchor-has-content -- Button renders its children into the link.
+		render={ <a href={ href } /> }
+	/>
+);

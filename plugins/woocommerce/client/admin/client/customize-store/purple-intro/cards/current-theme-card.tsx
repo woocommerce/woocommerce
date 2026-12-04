@@ -6,6 +6,7 @@ import { Badge, Text } from '@wordpress/ui';
 import { useSelect } from '@wordpress/data';
 import { store as coreStore } from '@wordpress/core-data';
 import { decodeEntities } from '@wordpress/html-entities';
+import { getSetting } from '@woocommerce/settings';
 import { recordEvent } from '@woocommerce/tracks';
 import clsx from 'clsx';
 import type { MouseEvent } from 'react';
@@ -19,12 +20,12 @@ import { CardImage } from './card-image';
 import { LinkButton, ThemeCard } from './theme-card';
 
 export const CurrentThemeCard = () => {
-	// Undefined until it loads.
+	// Empty until it loads, so the button doesn't depend on it.
 	const theme = useSelect(
 		( select ) => select( coreStore ).getCurrentTheme(),
 		[]
 	);
-	const isBlockTheme = Boolean( theme?.is_block_theme );
+	const isBlockTheme = getSetting< boolean >( 'currentThemeIsFSETheme' );
 	const editorUrl = getCurrentThemeEditorUrl( isBlockTheme );
 
 	const openEditor = ( event: MouseEvent< HTMLElement > ) => {
@@ -68,7 +69,6 @@ export const CurrentThemeCard = () => {
 					variant="outline"
 					tone="neutral"
 					href={ editorUrl }
-					disabled={ ! theme }
 					onClick={ openEditor }
 				>
 					{ __( 'Open Site Editor', 'woocommerce' ) }

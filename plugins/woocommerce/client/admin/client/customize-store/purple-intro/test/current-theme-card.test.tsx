@@ -3,6 +3,7 @@
  */
 import { fireEvent, render, screen } from '@testing-library/react';
 import { useSelect } from '@wordpress/data';
+import { getSetting } from '@woocommerce/settings';
 import { recordEvent } from '@woocommerce/tracks';
 
 /**
@@ -15,18 +16,21 @@ jest.mock( '@wordpress/data', () => ( {
 	...jest.requireActual( '@wordpress/data' ),
 	useSelect: jest.fn(),
 } ) );
+jest.mock( '@woocommerce/settings', () => ( {
+	...jest.requireActual( '@woocommerce/settings' ),
+	getSetting: jest.fn(),
+} ) );
 jest.mock( '@woocommerce/tracks', () => ( { recordEvent: jest.fn() } ) );
 jest.mock( '../task-completion', () => ( {
 	completeTaskThenNavigate: jest.fn( ( event ) => event.preventDefault() ),
 } ) );
 
-const blockTheme = {
+const activeTheme = {
 	name: { raw: 'Salt & Sea', rendered: 'Salt &amp; Sea' },
 	screenshot: 'https://example.com/screenshot.png',
-	is_block_theme: true,
 };
 
-const renderWithTheme = ( theme?: Partial< typeof blockTheme > ) => {
+const renderWithTheme = ( theme?: typeof activeTheme ) => {
 	jest.mocked( useSelect ).mockImplementation( ( mapSelect ) =>
 		( mapSelect as CallableFunction )( () => ( {
 			getCurrentTheme: () => theme,
@@ -41,7 +45,7 @@ describe( 'CurrentThemeCard', () => {
 	} );
 
 	it( 'shows the active theme name and screenshot', () => {
-		const { container } = renderWithTheme( blockTheme );
+		const { container } = renderWithTheme( activeTheme );
 
 		expect(
 			screen.getByRole( 'heading', { name: 'Keep Salt & Sea' } )
@@ -52,22 +56,19 @@ describe( 'CurrentThemeCard', () => {
 		);
 	} );
 
-	it( 'waits for the active theme before enabling the button', () => {
+	it( 'shows no name or image until the active theme loads', () => {
 		const { container } = renderWithTheme( undefined );
 
 		expect(
 			screen.getByRole( 'heading', { name: 'Keep your current theme' } )
 		).toBeInTheDocument();
-		expect(
-			screen.getByRole( 'button', { name: 'Open Site Editor' } )
-		).toHaveAttribute( 'aria-disabled', 'true' );
 		expect( container.querySelector( 'img' ) ).toBeNull();
 		expect( container.querySelector( '.is-blank' ) ).toBeNull();
 	} );
 
 	it( 'shows the checkerboard when the theme has no screenshot', () => {
 		const { container } = renderWithTheme( {
-			...blockTheme,
+			...activeTheme,
 			screenshot: '',
 		} );
 
@@ -79,9 +80,12 @@ describe( 'CurrentThemeCard', () => {
 		[ 'block', true, /site-editor\.php$/ ],
 		[ 'classic', false, /customize\.php\?return=/ ],
 	] )(
-		'completes the task and opens the right editor for a %s theme',
+		'opens the right editor for a %s theme, even if its details never load',
 		( themeType, isBlockTheme, url ) => {
-			renderWithTheme( { ...blockTheme, is_block_theme: isBlockTheme } );
+			jest.mocked( getSetting ).mockImplementation(
+				( name ) => name === 'currentThemeIsFSETheme' && isBlockTheme
+			);
+			renderWithTheme( undefined );
 
 			fireEvent.click(
 				screen.getByRole( 'link', { name: 'Open Site Editor' } )
