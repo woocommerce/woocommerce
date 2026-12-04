@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Show customer names and locations as plain text in the legacy Customers report, and store addresses without HTML.
