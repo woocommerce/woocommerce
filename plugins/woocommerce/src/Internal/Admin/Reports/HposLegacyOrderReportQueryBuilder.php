@@ -865,8 +865,8 @@ class HposLegacyOrderReportQueryBuilder {
 		// Quantifiers are possessive so long quoted content can't exhaust the PCRE JIT stack.
 		$currency_pattern = <<<'REGEX'
 /
-	# String literals are skipped whole.
-	(?: '(?:[^'\\]++|\\.)*+' | "(?:[^"\\]++|\\.)*+" )(*SKIP)(*F)
+	# String literals are skipped whole. An escape may precede any character, including a linefeed.
+	(?s: '(?:[^'\\]++|\\.)*+' | "(?:[^"\\]++|\\.)*+" )(*SKIP)(*F)
 	|
 	# [parent_]meta__order_currency.meta_value, with either part optionally backtick-quoted.
 	# Column names are case-insensitive in MySQL; table aliases are not on every platform.
