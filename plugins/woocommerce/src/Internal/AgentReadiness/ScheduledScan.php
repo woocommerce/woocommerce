@@ -180,9 +180,6 @@ class ScheduledScan implements RegisterHooksInterface {
 	 * Otherwise, or if the loopback fails, WP-Cron runs the scan as before.
 	 */
 	private static function start_queue_runner(): void {
-		if ( ! class_exists( \ActionScheduler_AsyncRequest_QueueRunner::class ) || ! class_exists( \ActionScheduler::class ) ) {
-			return;
-		}
 		if ( wp_validate_auth_cookie( '', 'logged_in' ) !== get_current_user_id() ) {
 			return;
 		}
