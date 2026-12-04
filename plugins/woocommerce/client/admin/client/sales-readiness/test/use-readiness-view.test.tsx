@@ -287,17 +287,24 @@ describe( 'RunStatus', () => {
 		link: null,
 	} );
 
-	it( 'shows no spinner while a check runs, only its message for screen readers', () => {
+	it( 'shows a spinner and the message while a check runs, with how long the first one takes', () => {
 		const { container } = render(
-			<RunStatus run={ run( true, false, 'Checking your store' ) } />
+			<RunStatus
+				run={ {
+					...run( true, false, 'Checking your store' ),
+					note: 'Your first check can take a few minutes.',
+				} }
+			/>
 		);
-		expect( container.querySelector( '.components-spinner' ) ).toBeNull();
+		expect(
+			container.querySelector( '.components-spinner' )
+		).not.toBeNull();
 		expect( screen.getByRole( 'status' ) ).toHaveTextContent(
 			'Checking your store'
 		);
 		expect(
-			container.querySelector( '.wc-sales-readiness__muted' )
-		).toBeNull();
+			screen.getByText( 'Your first check can take a few minutes.' )
+		).toBeVisible();
 	} );
 
 	it( 'shows the message once the check is stuck', () => {
