@@ -525,9 +525,10 @@ AND status NOT IN ( 'wc-auto-draft', 'trash', 'auto-draft' )
 	}
 
 	/**
-	 * Of the given orders and refunds, the ones import() left without an order stats row (test orders, for example).
+	 * Get the batch's order and refund IDs that import() left without an order stats row (test orders, for example).
 	 *
 	 * @since 11.5.0
+	 *
 	 * @param array $ids Order or refund IDs.
 	 * @return int[]
 	 */
@@ -543,6 +544,7 @@ AND status NOT IN ( 'wc-auto-draft', 'trash', 'auto-draft' )
 		$placeholders = implode( ', ', array_fill( 0, count( $ids ), '%d' ) );
 		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- The table name and one %d per ID are interpolated; the IDs are prepared.
 		$imported = $wpdb->get_col( $wpdb->prepare( "SELECT order_id FROM {$table_name} WHERE order_id IN ( {$placeholders} )", $ids ) );
+		self::log_last_db_error( 'Could not check which orders in the batch were imported, passing over all of them' );
 
 		return array_values( array_diff( $ids, array_map( 'absint', $imported ) ) );
 	}

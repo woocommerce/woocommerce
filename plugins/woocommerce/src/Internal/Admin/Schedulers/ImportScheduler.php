@@ -162,7 +162,8 @@ abstract class ImportScheduler implements ImportInterface {
 		$import_stats[ static::$name ]['imported'] = $imported_count;
 		$left_out                                  = $skip_existing ? static::get_skipped_import_ids( $ids ) : array();
 		if ( $left_out ) {
-			// IDs rather than a count, so a stale copy of this option can only pass over items import() leaves out.
+			// Store IDs rather than a count: a batch reading an outdated copy of this option then passes over
+			// too few items, never items import() would store.
 			$import_stats[ static::$name ]['skipped'] = array_values( array_unique( array_merge( (array) ( $import_stats[ static::$name ]['skipped'] ?? array() ), $left_out ) ) );
 		}
 		update_option( self::IMPORT_STATS_OPTION, $import_stats );
@@ -173,11 +174,12 @@ abstract class ImportScheduler implements ImportInterface {
 	}
 
 	/**
-	 * Of the items a batch just imported, the ones import() left out, so later batches pass over them.
+	 * Get the batch IDs that import() did not store, so later batches pass over them.
 	 *
-	 * Schedulers whose import() can leave an item without a record override this. By default none is left out.
+	 * Schedulers whose import() can leave an item without a record override this. By default every item is stored.
 	 *
 	 * @since 11.5.0
+	 *
 	 * @param array $ids Item IDs from the batch.
 	 * @return int[]
 	 */
