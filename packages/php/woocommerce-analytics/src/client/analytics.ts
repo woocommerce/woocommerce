@@ -9,7 +9,7 @@ import { sanitizeUrl } from '@automattic/tracks-shared-utils';
 import { ApiClient } from './api-client';
 import { consentManager } from './consent';
 import { EVENT_NAME_REGEX, EVENT_PREFIX } from './constants';
-import { getPageBefore, onUrlChange, rememberPage } from './page-name';
+import { getPageBefore, onUrlChange, pathWithoutPageNumber, rememberPage } from './page-name';
 import SessionManager from './session-manager';
 import { getCookie, generateRandomToken } from './utils';
 import type { AnalyticsConfig, PageContext } from './types/shared';
@@ -29,7 +29,7 @@ export class Analytics {
 	private pages: AnalyticsConfig[ 'pages' ];
 	private pageContext: AnalyticsConfig[ 'pageContext' ];
 	// Set once init tracks this page, so a consent change before then remembers nothing.
-	private trackedPage?: PageContext & { firstFromPage: string };
+	private trackedPage?: PageContext & { firstFromPage: string; path: string };
 
 	constructor(
 		sessionManager: SessionManager,
@@ -86,7 +86,7 @@ export class Analytics {
 				// A page reached from itself, such as a product page whose add-to-cart form posts back to its permalink,
 				// keeps the page that first led to it.
 				const firstFromPage = before.page === page ? before.fromPage : before.page;
-				this.trackedPage = { page, site, firstFromPage };
+				this.trackedPage = { page, site, firstFromPage, path: pathWithoutPageNumber( window.location.href ) };
 				this.rememberThisPage();
 				onUrlChange( this.rememberThisPage );
 				// Every event on the page carries them, with proxy tracking too: the server can't tell the page from the request.
@@ -286,12 +286,16 @@ export class Analytics {
 
 	/**
 	 * Remember this page under its current URL, only while statistics consent is granted, which can change after init.
+	 * A URL on another path shows another page, whose name only the server knows, so it is left out.
 	 *
 	 * @param replacedUrl - The URL a replaceState call replaced.
 	 */
 	private rememberThisPage = ( replacedUrl?: string ): void => {
-		if ( this.trackedPage && consentManager.hasAnalyticsConsent() ) {
-			const { page, firstFromPage, site } = this.trackedPage;
+		if ( ! this.trackedPage || ! consentManager.hasAnalyticsConsent() ) {
+			return;
+		}
+		const { page, firstFromPage, site, path } = this.trackedPage;
+		if ( pathWithoutPageNumber( window.location.href ) === path ) {
 			rememberPage( page, firstFromPage, site, replacedUrl );
 		}
 	};

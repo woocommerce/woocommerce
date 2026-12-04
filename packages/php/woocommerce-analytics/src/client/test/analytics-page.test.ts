@@ -209,6 +209,18 @@ describe( 'page names on events', () => {
 		expect( next.page_view ).toMatchObject( { from_page: 'product:1' } );
 	} );
 
+	it( 'remembers no page name for a URL on another path, as when a theme swaps the page in place', () => {
+		window.history.pushState( {}, '', '/shop/' );
+		runPage( { page: 'shop' } );
+		window.history.pushState( {}, '', '/product-category/shoes/' );
+
+		window.history.pushState( {}, '', '/product/boot/' );
+		setReferrer( 'https://shop.example.com/product-category/shoes/' );
+		const next = runPage( { page: 'product:12' } );
+
+		expect( next.page_view ).toMatchObject( { from_page: '' } );
+	} );
+
 	it( 'remembers no URL change after statistics consent is withdrawn', () => {
 		window.history.pushState( {}, '', '/shop/' );
 		runPage( { page: 'shop' } );

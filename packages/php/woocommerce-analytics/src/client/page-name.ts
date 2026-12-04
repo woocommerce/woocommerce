@@ -84,6 +84,15 @@ export function getPageBefore( site: string ): { page: string; fromPage: string 
 }
 
 /**
+ * A URL's path without a trailing page number, so a page keeps its path through block pagination.
+ *
+ * @param url - Absolute URL.
+ */
+export function pathWithoutPageNumber( url: string ): string {
+	return new URL( url ).pathname.replace( /(?:\/page\/[0-9]+)?\/?$/, '' );
+}
+
+/**
  * Remember this page under its current URL, with the page that led to it.
  *
  * @param page        - This page's name.

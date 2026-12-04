@@ -14,6 +14,7 @@ import {
 	forgetRecentPages,
 	getPageBefore,
 	onUrlChange,
+	pathWithoutPageNumber,
 	RECENT_PAGES_COOKIE,
 	rememberPage,
 } from '../page-name';
@@ -178,6 +179,16 @@ describe( 'page names', () => {
 		expect( storedEntries() ).toHaveLength( 1 );
 		setReferrer( 'https://shop.example.com/shop/?wc-cache-bust=abc' );
 		expect( getPageBefore( SITE ).page ).toBe( 'shop' );
+	} );
+
+	it.each( [
+		[ '/shop/', '/shop' ],
+		[ '/shop/page/2/', '/shop' ],
+		[ '/product-category/shoes/page/12', '/product-category/shoes' ],
+		[ '/page/2/?s=boots', '' ],
+		[ '/product/page-builder/', '/product/page-builder' ],
+	] )( 'gives %s the path %p without its page number', ( url, path ) => {
+		expect( pathWithoutPageNumber( `https://shop.example.com${ url }` ) ).toBe( path );
 	} );
 
 	it( 'keeps the URL change when the callback throws, so the store navigates as before', () => {
