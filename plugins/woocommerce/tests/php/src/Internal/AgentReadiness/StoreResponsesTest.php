@@ -134,6 +134,45 @@ class StoreResponsesTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox A timed out request is listed in failed_requests once, with status 0 and its error: the retry is the same request, and a retry that gets an answer lists nothing. A request skipped after the timeouts is not listed.
+	 */
+	public function test_timed_out_requests_are_listed_once(): void {
+		$home_tries = 1;
+		add_filter(
+			'pre_http_request',
+			function ( $pre, $args, $url ) use ( &$home_tries ) {
+				unset( $pre, $args );
+				$this->requested[] = $url;
+				if ( home_url( '/' ) === $url ) {
+					return 1 === $home_tries++ ? self::curl_timeout() : self::response( 200, '<html></html>' );
+				}
+				return self::curl_timeout();
+			},
+			10,
+			3
+		);
+		$sut = new StoreResponses( true );
+		$this->assertSame( 200, $sut->home_page()['status'], 'The home page answered its retry' );
+		$this->assertSame( array(), $sut->failed_requests(), 'A retry that gets an answer is not a failed request' );
+
+		$home_tries      = 2;
+		$this->requested = array();
+		$sut             = new StoreResponses( true );
+		$sut->home_page();
+		$sut->get( '/slow-1' );
+		$sut->get( '/slow-2' );
+		$sut->post_json( '/slow-3', array() );
+		$sut->get( '/never' );
+		$failed = $sut->failed_requests();
+
+		$this->assertSame( array( home_url( '/' ), home_url( '/slow-1' ), home_url( '/slow-1' ), home_url( '/slow-2' ), home_url( '/slow-3' ) ), $this->requested, 'slow-1 was sent twice' );
+		$this->assertSame( array( home_url( '/slow-1' ), home_url( '/slow-2' ), home_url( '/slow-3' ) ), array_column( $failed, 'url' ), 'Listed once each; /never was not sent' );
+		$this->assertSame( array( 'GET', 'GET', 'POST' ), array_column( $failed, 'method' ) );
+		$this->assertSame( array( 0, 0, 0 ), array_column( $failed, 'status' ) );
+		$this->assertStringContainsString( 'timed out', $failed[0]['error'] );
+	}
+
+	/**
 	 * @testdox A retry with the longer timeout that gets an answer keeps it; a request refused for another reason is not retried or counted as a timeout.
 	 */
 	public function test_retry_answer_is_kept_and_other_errors_are_not_timeouts(): void {
@@ -246,6 +285,35 @@ class StoreResponsesTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox A redirect that carries a password in the URL is not requested, and a failed URL keeps neither that password nor its query.
+	 */
+	public function test_failed_request_drops_userinfo_and_query(): void {
+		$secret = home_url( '/private?token=secret' );
+		$this->serve(
+			array(
+				home_url( '/gate' ) => self::response( 302, '', array( 'Location' => 'https://user:secret@' . wp_parse_url( home_url(), PHP_URL_HOST ) . '/session' ) ),
+				$secret             => self::response( 403, 'no' ),
+			)
+		);
+		$sut = new StoreResponses( true );
+
+		$this->assertNull( $sut->get( '/gate' ) );
+		$this->assertSame( array( home_url( '/gate' ) ), $this->requested, 'The URL with the password is not requested' );
+		$sut->get( $secret );
+
+		$failed = $sut->failed_requests();
+		$this->assertSame( home_url( '/gate' ), $failed[0]['url'] );
+		$this->assertSame( 'https://' . strtolower( (string) wp_parse_url( home_url(), PHP_URL_HOST ) ) . '/session', $failed[0]['location'] );
+		$this->assertSame( home_url( '/private' ), $failed[1]['url'] );
+		$this->assertStringNotContainsString( 'secret', (string) wp_json_encode( $failed ) );
+		$this->assertSame( 'https://example.org/wp-login.php', StoreResponses::shareable_url( 'HTTPS://user:secret@Example.ORG/wp-login.php?autologin=1#frag' ) );
+		$this->assertSame( 'https://example.org/login', StoreResponses::shareable_url( 'https://example.org/login?next=/, token=secret' ) );
+		$this->assertSame( '', StoreResponses::shareable_url( 'https://user:secret@example.org:99999/login' ) );
+		$this->assertSame( 'https://example.org/a, https://example.org/b', StoreResponses::shareable_url( 'https://example.org/a?x=1, https://user:pw@example.org/b?token=secret#frag' ) );
+		$this->assertSame( '/wp-login.php', StoreResponses::shareable_url( '/wp-login.php?autologin=1' ) );
+	}
+
+	/**
 	 * @testdox A redirect back to a URL already requested stops at once and is named as a loop; a chain past two redirects is not a loop.
 	 */
 	public function test_redirect_loop_gives_up(): void {
@@ -279,6 +347,49 @@ class StoreResponsesTest extends WC_Unit_Test_Case {
 		$this->assertSame( home_url( '/d' ), $sut->redirects( '/a' )['stopped_at'] );
 		$this->assertFalse( $sut->redirects( '/a' )['loop'], 'Too many redirects is not a loop' );
 		$this->assertFalse( $sut->redirects( '/never-asked' )['loop'] );
+	}
+
+	/**
+	 * @testdox Requests with no answer, or one other than 2xx, 404 or 410, are kept for support with their status, redirect target, error and time, up to a limit. The catalog search's JSON 400 is an answer, not a failure.
+	 */
+	public function test_failed_requests_are_kept_for_support(): void {
+		$blocked = array();
+		for ( $i = 0; $i < StoreResponses::MAX_FAILED_REQUESTS; $i++ ) {
+			// Blocked, not timed out: after MAX_TIMEOUTS timeouts the scan sends nothing more.
+			$blocked[ home_url( '/blocked-' . $i ) ] = self::response( 403, 'Forbidden' );
+		}
+		$this->serve(
+			array(
+				home_url( '/' )           => self::response( 200, 'Home' ),
+				home_url( '/missing' )    => self::response( 404 ),
+				home_url( '/login-wall' ) => self::response( 302, '', array( 'Location' => 'https://elsewhere.test/login?next=%2F&token=secret#frag' ) ),
+				home_url( '/blocked' )    => self::response( 403, 'Forbidden' ),
+				home_url( '/search' )     => self::response( 400, '{"code":"missing_query"}' ),
+				home_url( '/search-waf' ) => self::response( 400, '<html>Bad request</html>' ),
+			) + $blocked
+		);
+		$sut = new StoreResponses( true );
+		$sut->get( '/' );
+		$sut->get( '/missing' );
+		$sut->get( '/login-wall' );
+		$sut->get( '/blocked' );
+		$sut->post_json( '/search', array() );
+		$sut->post_json( '/search-waf', array() );
+		$sut->get( '/slow' );
+
+		$failed = $sut->failed_requests();
+		$this->assertSame( array( home_url( '/login-wall' ), home_url( '/blocked' ), home_url( '/search-waf' ), home_url( '/slow' ) ), array_column( $failed, 'url' ), 'A 200 and a 404 answer whether the page exists, and so does the search\'s JSON 400' );
+		$this->assertSame( array( 302, 403, 400, 0 ), array_column( $failed, 'status' ) );
+		$this->assertSame( 'https://elsewhere.test/login', $failed[0]['location'], 'Without the query, which can carry a token' );
+		$this->assertSame( 'Timed out', $failed[3]['error'] );
+		$this->assertSame( 'POST', $failed[2]['method'] );
+		$this->assertSame( 'GET', $failed[3]['method'] );
+		$this->assertIsInt( $failed[3]['ms'] );
+
+		for ( $i = 0; $i < StoreResponses::MAX_FAILED_REQUESTS; $i++ ) {
+			$sut->get( '/blocked-' . $i );
+		}
+		$this->assertCount( StoreResponses::MAX_FAILED_REQUESTS, $sut->failed_requests() );
 	}
 
 	/**
