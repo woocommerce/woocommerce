@@ -38,7 +38,7 @@ If your store uses the **X-Accel-Redirect/X-Sendfile** or **Force Downloads** do
 - Use `Require all denied`, not `deny from all`. The older syntax only works on Apache 2.4 when the `mod_access_compat` module is loaded.
 - Customer downloads keep working. With **Force Downloads**, WooCommerce reads the file and sends it itself. With **X-Accel-Redirect/X-Sendfile**, Apache sends the file internally, and this rule doesn't change how that works.
 - `<Files>`, `<FilesMatch>` and `<Location>` sections are applied after `<DirectoryMatch>` sections, so one that grants access overrides this rule. For example, `<FilesMatch "\.pdf$"> Require all granted </FilesMatch>` makes PDFs downloadable again, and `<Location "/"> Require all granted </Location>` undoes the whole rule. Check the result as described below.
-- Downloadable file URLs must use your site's own address. WooCommerce treats a URL on any other address, such as another domain name for the same site, as a file on another server and fetches it over the web, and this rule blocks that request. The download then fails, even with **Allow using redirect mode (insecure) as a last resort** turned on, because that setting sends the customer to the same blocked URL.
+- For files stored on this server, use your site's own address in the downloadable file URL. If the URL reaches this server through another address, such as another domain name for the same site, WooCommerce treats it as a file on another server and fetches it over the web, and this rule blocks that request. The download then fails, even with **Allow using redirect mode (insecure) as a last resort** turned on, because that setting sends the customer to the same blocked URL.
 
 ## Redirect only
 

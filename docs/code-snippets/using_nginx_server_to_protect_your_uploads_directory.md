@@ -48,7 +48,7 @@ The rule matches the `woocommerce_uploads` directory wherever your uploads are s
 
 NGINX treats a request changed by a `rewrite` rule as internal, so `internal` lets it through. A rule such as `rewrite ^/files/(.*)$ /wp-content/uploads/$1 last;` makes `/files/woocommerce_uploads/ebook.pdf` downloadable. The block in the next section also stops these requests if you place it before your `rewrite` rules.
 
-Downloadable file URLs must use your site's own address. WooCommerce treats a URL on any other address, such as another domain name for the same site, as a file on another server and fetches it over the web, and this rule blocks that request. The download then fails, even with **Allow using redirect mode (insecure) as a last resort** turned on, because that setting sends the customer to the same blocked URL.
+For files stored on this server, use your site's own address in the downloadable file URL. If the URL reaches this server through another address, such as another domain name for the same site, WooCommerce treats it as a file on another server and fetches it over the web, and this rule blocks that request. The download then fails, even with **Allow using redirect mode (insecure) as a last resort** turned on, because that setting sends the customer to the same blocked URL.
 
 ### Configurations with WordPress multisite rewrite rules
 
@@ -85,7 +85,7 @@ location ~* /woocommerce_uploads/ {
 
 ## Changing the download method
 
-Changing the download method in WooCommerce doesn't change your NGINX configuration. If you switch to **Redirect only**, remove the `internal` rules at the same time, or every download fails while Site Health still reports the directory as protected. If you switch from **Redirect only**, add them.
+Changing the download method in WooCommerce doesn't change your NGINX configuration. If you switch to **Redirect only**, remove the `internal` rules and the multisite block at the same time, or downloads fail while Site Health still reports the directory as protected. If you switch from **Redirect only**, add them back.
 
 ## Check your configuration
 
