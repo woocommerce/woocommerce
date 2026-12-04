@@ -441,16 +441,22 @@ class WC_Product_Variable extends WC_Product {
 			return false;
 		}
 
+		// Classic reads the full gallery. Warm saved photos before the main-image getter starts looking for a preview.
+		$saved_gallery_ids = (array) $variation->get_gallery_image_ids( 'edit' );
+		if ( $saved_gallery_ids ) {
+			GalleryImageResolver::prime_attachment_caches( $saved_gallery_ids );
+		}
+
 		$variation_featured_id = GalleryImageResolver::get_variation_featured_image_id( $variation );
 		$parent_featured_id    = (int) $this->get_image_id();
 		$parent_featured_valid = GalleryImageResolver::has_image_preview( $parent_featured_id );
 
-		$variation_gallery_image_ids = array_values(
-			array_filter(
-				array_map( 'intval', $variation->get_gallery_image_ids() ),
-				array( GalleryImageResolver::class, 'has_image_preview' )
-			)
-		);
+		$variation_gallery_image_ids = array_map( 'intval', $variation->get_gallery_image_ids() );
+		// A legacy gallery or an extension can supply photos that were absent from the saved gallery.
+		if ( $variation_gallery_image_ids && $variation_gallery_image_ids !== $saved_gallery_ids ) {
+			GalleryImageResolver::prime_attachment_caches( $variation_gallery_image_ids );
+		}
+		$variation_gallery_image_ids = array_values( array_filter( $variation_gallery_image_ids, array( GalleryImageResolver::class, 'has_image_preview' ) ) );
 		$variation_gallery_html      = '';
 
 		$parent_gallery_ids = array_map( 'intval', $this->get_gallery_image_ids() );

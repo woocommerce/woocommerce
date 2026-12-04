@@ -61,6 +61,26 @@ class GalleryImageResolverTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Classic should load a selected variation's gallery attachments in a batch.
+	 */
+	public function test_classic_loads_the_full_gallery_in_a_batch(): void {
+		global $wpdb;
+		$photos    = array( 'front', 'back', 'size' );
+		$variation = $this->create_variation( 'none', $photos );
+		$this->parent->get_available_variation( $variation );
+		foreach ( $this->image_ids_for( $photos ) as $id ) {
+			wp_cache_delete( $id, 'posts' );
+			wp_cache_delete( $id, 'post_meta' );
+		}
+
+		$before = $wpdb->num_queries;
+		$data   = $this->parent->get_available_variation( $variation );
+
+		$this->assertLessThanOrEqual( 3, $wpdb->num_queries - $before, 'Reading three cold photos should batch their attachment queries.' );
+		$this->assertSame( $photos, $this->photo_names_from_html( $data['gallery_images_html'] ) );
+	}
+
+	/**
 	 * @testdox Should use the parent gallery when the variation has no valid gallery of its own.
 	 * @testWith ["none", [], ["parent", "size"]]
 	 *           ["front", [], ["front", "size"]]

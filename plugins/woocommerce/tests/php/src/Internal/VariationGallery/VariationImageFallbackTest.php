@@ -61,6 +61,16 @@ class VariationImageFallbackTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Reading the main photo should stop at the first usable gallery image.
+	 */
+	public function test_main_image_read_skips_later_attachments(): void {
+		wp_cache_delete( $this->images['back'], 'posts' );
+
+		$this->assertSame( $this->images['front'], $this->sut->get_image_id() );
+		$this->assertFalse( wp_cache_get( $this->images['back'], 'posts' ), 'Reading the front photo should leave the back photo unloaded.' );
+	}
+
+	/**
 	 * @testdox Should retain explicit main images, including the parent image, without reading the gallery.
 	 * @testWith ["front"]
 	 *           ["parent"]

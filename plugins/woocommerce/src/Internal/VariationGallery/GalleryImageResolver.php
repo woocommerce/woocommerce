@@ -59,17 +59,11 @@ final class GalleryImageResolver {
 	 * @return int Image ID, or zero when no usable photo is available.
 	 */
 	public static function get_first_gallery_image_id( array $gallery_ids ): int {
-		$image_ids = array();
 		foreach ( $gallery_ids as $image_id ) {
-			if ( ( is_int( $image_id ) || ( is_string( $image_id ) && ctype_digit( $image_id ) ) ) && (int) $image_id > 0 ) {
-				$image_ids[] = (int) $image_id;
+			if ( ! is_int( $image_id ) && ! ( is_string( $image_id ) && ctype_digit( $image_id ) ) ) {
+				continue;
 			}
-		}
-		if ( empty( $image_ids ) ) {
-			return 0;
-		}
-		self::prime_attachment_caches( $image_ids );
-		foreach ( $image_ids as $image_id ) {
+			$image_id = (int) $image_id;
 			if ( self::has_image_preview( $image_id ) ) {
 				return $image_id;
 			}
