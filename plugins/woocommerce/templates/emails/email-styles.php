@@ -12,7 +12,7 @@
  *
  * @see     https://woocommerce.com/document/template-structure/
  * @package WooCommerce\Templates\Emails
- * @version 11.3.0
+ * @version 11.5.0
  */
 
 use Automattic\WooCommerce\Internal\Email\EmailFont;
@@ -43,6 +43,14 @@ $font_family      = $email_improvements_enabled ? get_option( 'woocommerce_email
  * @param bool $is_email_preview Whether the email is being previewed.
  */
 $is_email_preview = apply_filters( 'woocommerce_is_email_preview', false );
+
+/**
+ * Filter whether to display the section divider in the email body.
+ *
+ * @since 10.6.0
+ * @param bool $display_section_divider Whether to display the section divider. Default true.
+ */
+$display_section_divider = (bool) apply_filters( 'woocommerce_email_body_display_section_divider', true );
 
 if ( $is_email_preview ) {
 	$bg_transient               = get_transient( 'woocommerce_email_background_color' );
@@ -261,10 +269,12 @@ body {
 	padding-<?php echo is_rtl() ? 'left' : 'right'; ?>: 0;
 }
 
+<?php if ( ! $display_section_divider ) : ?>
 #body_content .email-order-details tbody tr:last-child td {
 	border-bottom: 1px solid <?php echo esc_attr( $border_color ); ?>;
 	padding-bottom: 24px;
 }
+<?php endif; ?>
 
 #body_content .email-order-details tfoot tr:first-child td,
 #body_content .email-order-details tfoot tr:first-child th {
@@ -297,6 +307,7 @@ body {
 	font-size: 20px;
 }
 
+<?php if ( ! $display_section_divider ) : ?>
 #body_content .email-order-details .order-totals-last td,
 #body_content .email-order-details .order-totals-last th {
 	border-bottom: 1px solid <?php echo esc_attr( $border_color ); ?>;
@@ -308,6 +319,7 @@ body {
 	padding-bottom: 24px;
 	padding-top: 24px;
 }
+<?php endif; ?>
 
 #body_content td ul.wc-item-meta {
 	font-size: small;
