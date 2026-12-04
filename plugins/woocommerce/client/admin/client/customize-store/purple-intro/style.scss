@@ -120,6 +120,11 @@
 		aspect-ratio: 4 / 3;
 	}
 
+	// The placeholder WordPress shows on Appearance > Themes (.theme-screenshot.blank in wp-admin/css/themes.css).
+	&.is-blank &__media {
+		background-image: url(data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAYAAADED76LAAAALElEQVQYGWO8d+/efwYkoKioiMRjYGBC4WHhUK6A8T8QIJt8//59ZC493AAAQssKpBK4F5AAAAAASUVORK5CYII=);
+	}
+
 	@media (max-width: 782px) {
 		&__content {
 			flex-direction: column;
