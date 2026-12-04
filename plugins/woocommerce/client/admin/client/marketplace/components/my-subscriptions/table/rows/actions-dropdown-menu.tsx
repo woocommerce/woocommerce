@@ -19,15 +19,19 @@ import {
 } from '../../../../utils/functions';
 
 // The tab is a same-origin about:blank until the link arrives, so it can say what it's waiting for.
+// If its document can't be written (an extension or isolation policy), the tab just stays blank.
 function showOpeningMessage( tab: Window ) {
 	const message = __( 'Opening WooCommerce.com…', 'woocommerce' );
-	const { documentElement, body } = tab.document;
 
-	documentElement.lang = document.documentElement.lang;
-	documentElement.dir = document.documentElement.dir;
-	tab.document.title = message;
-	body.style.font = '16px/1.5 sans-serif';
-	body.textContent = message;
+	try {
+		const { documentElement, body } = tab.document;
+
+		documentElement.lang = document.documentElement.lang;
+		documentElement.dir = document.documentElement.dir;
+		tab.document.title = message;
+		body.style.font = '16px/1.5 sans-serif';
+		body.textContent = message;
+	} catch {}
 }
 
 // With the tab blocked, offer the link in a notice instead. It's single-use, so the notice goes once it's followed.

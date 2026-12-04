@@ -176,6 +176,26 @@ describe( 'ActionsDropdownMenu', () => {
 		expect( removeNotice ).toHaveBeenCalledWith( 'test-key' );
 	} );
 
+	it( 'still sends the tab to the link when its document cannot be written', async () => {
+		( getReviewUrl as jest.Mock ).mockResolvedValue(
+			'https://woocommerce.com/products/test/'
+		);
+		Object.defineProperty( tab, 'document', {
+			get: () => {
+				throw new Error( 'Blocked' );
+			},
+		} );
+		openMenu( { can_review: true } );
+
+		clickReview();
+
+		await waitFor( () =>
+			expect( tab.location.href ).toBe(
+				'https://woocommerce.com/products/test/'
+			)
+		);
+	} );
+
 	it( 'closes the tab and shows the error when there is no link', async () => {
 		( getReviewUrl as jest.Mock ).mockRejectedValue( {
 			code: 'woocommerce_helper_review_url_failed',
