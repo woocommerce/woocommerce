@@ -7,7 +7,6 @@
 
 namespace Automattic\Woocommerce_Analytics;
 
-use WC_Order;
 use WorDBless\BaseTestCase;
 
 /**
@@ -23,12 +22,13 @@ class Found_From_Test extends BaseTestCase {
 	private $products = array();
 
 	/**
-	 * Start each test with no referer, cookies, cart or cached visitor.
+	 * Start each test with ClickHouse on, and no referer, cookies, cart or cached visitor.
 	 */
 	public function set_up(): void {
 		parent::set_up();
 		$this->reset_state();
 		add_filter( 'post_link', array( $this, 'product_permalink' ), 10, 2 );
+		add_filter( 'woocommerce_analytics_clickhouse_enabled', '__return_true' );
 	}
 
 	/**
@@ -36,6 +36,7 @@ class Found_From_Test extends BaseTestCase {
 	 */
 	public function tear_down(): void {
 		remove_filter( 'post_link', array( $this, 'product_permalink' ), 10 );
+		remove_all_filters( 'woocommerce_analytics_clickhouse_enabled' );
 		$this->reset_state();
 		parent::tear_down();
 	}
@@ -55,11 +56,9 @@ class Found_From_Test extends BaseTestCase {
 	 * Clear request, cart and order mock state.
 	 */
 	private function reset_state(): void {
-		global $wc_cart_mock, $wc_get_orders_mock_return, $wc_get_orders_calls;
+		global $wc_cart_mock;
 		unset( $_SERVER['HTTP_REFERER'], $_COOKIE[ Found_From::COOKIE ], $_COOKIE['tk_ai'] );
 		$wc_cart_mock              = null;
-		$wc_get_orders_mock_return = array();
-		$wc_get_orders_calls       = array();
 
 		$visitor = ( new \ReflectionClass( WC_Analytics_Tracking::class ) )->getProperty( 'cached_visitor_id' );
 		$visitor->setAccessible( true );
@@ -134,66 +133,86 @@ class Found_From_Test extends BaseTestCase {
 	}
 
 	/**
-	 * An order line item with meta.
+	 * A cart holding the given items, keyed `key1`, `key2`, ...
 	 *
-	 * @param array $meta Meta, by key.
+	 * @param array[] $items Cart items.
 	 * @return object
 	 */
-	private function line_item( array $meta = array() ): object {
-		return new class( $meta ) {
+	private function cart_of( array $items ): object {
+		global $wc_cart_mock;
+		$wc_cart_mock = new class() {
 			/**
-			 * Meta, by key.
+			 * Cart items, by key.
 			 *
 			 * @var array
 			 */
-			public $meta;
+			public $cart_contents = array();
+
+			/**
+			 * Cart items.
+			 *
+			 * @return array
+			 */
+			public function get_cart() {
+				return $this->cart_contents;
+			}
+		};
+		foreach ( array_values( $items ) as $i => $item ) {
+			$wc_cart_mock->cart_contents[ 'key' . ( $i + 1 ) ] = $item;
+		}
+		return $wc_cart_mock;
+	}
+
+	/**
+	 * An order line for a product, and a variation when given.
+	 *
+	 * @param int $product_id   Product id.
+	 * @param int $variation_id Variation id, or 0.
+	 * @return object
+	 */
+	private function order_line( int $product_id, int $variation_id = 0 ): object {
+		return new class( $product_id, $variation_id ) {
+			/**
+			 * Product id.
+			 *
+			 * @var int
+			 */
+			private $product_id;
+
+			/**
+			 * Variation id.
+			 *
+			 * @var int
+			 */
+			private $variation_id;
 
 			/**
 			 * Constructor.
 			 *
-			 * @param array $meta Meta.
+			 * @param int $product_id   Product id.
+			 * @param int $variation_id Variation id.
 			 */
-			public function __construct( array $meta ) {
-				$this->meta = $meta;
+			public function __construct( int $product_id, int $variation_id ) {
+				$this->product_id   = $product_id;
+				$this->variation_id = $variation_id;
 			}
 
 			/**
-			 * Meta value.
+			 * Product id.
 			 *
-			 * @param string $key Key.
-			 * @return mixed
+			 * @return int
 			 */
-			public function get_meta( $key ) {
-				return $this->meta[ $key ] ?? '';
+			public function get_product_id() {
+				return $this->product_id;
 			}
 
 			/**
-			 * Whether the key is set.
+			 * Variation id.
 			 *
-			 * @param string $key Key.
-			 * @return bool
+			 * @return int
 			 */
-			public function meta_exists( $key ) {
-				return array_key_exists( $key, $this->meta );
-			}
-
-			/**
-			 * Set a meta value.
-			 *
-			 * @param string $key   Key.
-			 * @param mixed  $value Value.
-			 */
-			public function update_meta_data( $key, $value ) {
-				$this->meta[ $key ] = $value;
-			}
-
-			/**
-			 * Delete a meta value.
-			 *
-			 * @param string $key Key.
-			 */
-			public function delete_meta_data( $key ) {
-				unset( $this->meta[ $key ] );
+			public function get_variation_id() {
+				return $this->variation_id;
 			}
 		};
 	}
@@ -517,139 +536,53 @@ class Found_From_Test extends BaseTestCase {
 	}
 
 	/**
-	 * The cart item's value goes to the order line; empty values and non-consenting shoppers add nothing.
+	 * With ClickHouse off, nothing is stored on the cart item and the events get no found-from property.
 	 */
-	public function test_copy_to_order_line(): void {
-		$_COOKIE['tk_ai'] = 'test-visitor-id-1234567890ab';
-		$order            = new WC_Order();
-		$item             = $this->line_item();
-		$empty            = $this->line_item();
+	public function test_nothing_is_stored_or_sent_when_clickhouse_is_off(): void {
+		remove_all_filters( 'woocommerce_analytics_clickhouse_enabled' );
+		$_SERVER['HTTP_REFERER'] = home_url( '/shop/' );
+		$shirt                   = $this->product( 'shirt' );
 
-		Found_From::copy_to_order_line( $item, 'key1', array( Found_From::CART_ITEM_KEY => '/shop' ), $order );
-		Found_From::copy_to_order_line( $empty, 'key2', array( Found_From::CART_ITEM_KEY => '' ), $order );
-		Found_From::copy_to_order_line( $empty, 'key3', array(), $order );
-		Found_From::copy_to_order_line( $empty, 'key4', array( Found_From::CART_ITEM_KEY => array( '/shop' ) ), $order );
-
-		$this->assertSame( array( Found_From::META_KEY => '/shop' ), $item->meta );
-		$this->assertSame( '/shop', Found_From::from_order_line( $item ) );
-		$this->assertSame( array(), $empty->meta );
-		$this->assertSame( '', Found_From::from_order_line( $empty ) );
-		$this->assertSame( '', Found_From::from_order_line( new \stdClass() ) );
-
-		unset( $_COOKIE['tk_ai'] );
-		$this->reset_state();
-		$late = $this->line_item();
-		Found_From::copy_to_order_line( $late, 'key1', array( Found_From::CART_ITEM_KEY => '/shop' ), $order );
-		$this->assertSame( array(), $late->meta, 'No visitor id at checkout: nothing copied.' );
+		$this->assertNull( $this->found_from_for_add( $shirt ) );
+		$this->cart_of( array( array( 'product_id' => $shirt, Found_From::CART_ITEM_KEY => '/shop' ) ) );
+		$this->assertSame( array(), Found_From::cart_item_props( array( Found_From::CART_ITEM_KEY => '/shop' ) ) );
+		$this->assertSame( array(), Found_From::order_line_props( $this->order_line( $shirt ) ) );
 	}
 
 	/**
-	 * Subscriptions are built through the same hook and copy their lines to every renewal, so they get nothing.
+	 * A purchase line gets the page of the cart item for its product and variation, and none when that item has none or matching items disagree.
 	 */
-	public function test_copy_to_order_line_skips_subscriptions(): void {
-		$_COOKIE['tk_ai'] = 'test-visitor-id-1234567890ab';
-		$subscription     = new WC_Order();
-		$subscription->set_type( 'shop_subscription' );
-		$item = $this->line_item();
+	public function test_order_line_props_read_the_matching_cart_item(): void {
+		$this->cart_of(
+			array(
+				array( 'product_id' => 5, 'variation_id' => 0, Found_From::CART_ITEM_KEY => '/product-category/shoes' ),
+				array( 'product_id' => 6, 'variation_id' => 0 ),
+				array( 'product_id' => 7, 'variation_id' => 0, Found_From::CART_ITEM_KEY => '/sale' ),
+				array( 'product_id' => 7, 'variation_id' => 0, Found_From::CART_ITEM_KEY => '/shop' ),
+				array( 'product_id' => 8, 'variation_id' => 81, Found_From::CART_ITEM_KEY => '/sale' ),
+				array( 'product_id' => 8, 'variation_id' => 82, Found_From::CART_ITEM_KEY => '/shop' ),
+				array( 'product_id' => 9, 'variation_id' => 0, Found_From::CART_ITEM_KEY => '/shop' ),
+				array( 'product_id' => 9, 'variation_id' => 0, Found_From::CART_ITEM_KEY => '/shop' ),
+			)
+		);
+		$found_from = function ( int $product_id, int $variation_id = 0 ) {
+			return Found_From::order_line_props( $this->order_line( $product_id, $variation_id ) )[ Found_From::PROPERTY ];
+		};
 
-		Found_From::copy_to_order_line( $item, 'key1', array( Found_From::CART_ITEM_KEY => '/shop' ), $subscription );
-		Found_From::copy_to_order_line( $item, 'key1', array( Found_From::CART_ITEM_KEY => '/shop' ) );
-
-		$this->assertSame( array(), $item->meta );
+		$this->assertSame( '/product-category/shoes', $found_from( 5 ) );
+		$this->assertSame( '', $found_from( 6 ), 'The cart item has no page.' );
+		$this->assertSame( '', $found_from( 7 ), 'Two cart items for the product disagree.' );
+		$this->assertSame( '/sale', $found_from( 8, 81 ), 'Variations are told apart.' );
+		$this->assertSame( '/shop', $found_from( 9 ), 'Matching cart items agree.' );
+		$this->assertSame( '', $found_from( 10 ), 'No cart item, as after the cart is emptied.' );
 	}
 
 	/**
-	 * Forgetting removes the value from every line and reports whether any had one.
-	 */
-	public function test_forget_removes_the_value_from_every_line(): void {
-		$order = new WC_Order();
-		$with  = $this->line_item( array( Found_From::META_KEY => '/shop', 'other' => 'kept' ) );
-		$order->set_items( array( $with, $this->line_item() ) );
-
-		$this->assertTrue( Found_From::forget( $order ) );
-		$this->assertSame( array( 'other' => 'kept' ), $with->meta );
-		$this->assertFalse( Found_From::forget( $order ) );
-		$this->assertFalse( Found_From::forget( 'not an order' ) );
-	}
-
-	/**
-	 * Refund lines copy their order lines' meta, so forgetting also clears and saves the refunds that had it.
-	 */
-	public function test_forget_also_removes_the_value_from_refunds(): void {
-		$order    = new WC_Order();
-		$refunded = new WC_Order();
-		$refunded->set_items( array( $this->line_item( array( Found_From::META_KEY => '/shop' ) ) ) );
-		$untouched = new WC_Order();
-		$untouched->set_items( array( $this->line_item() ) );
-		$order->set_refunds( array( $refunded, $untouched ) );
-
-		$this->assertTrue( Found_From::forget( $order ) );
-		$this->assertSame( '', Found_From::from_order_line( $refunded->get_items()[0] ) );
-		$this->assertSame( 1, $refunded->saves );
-		$this->assertSame( 0, $untouched->saves );
-	}
-
-	/**
-	 * The eraser removes the values from the shopper's orders and fully saves only the orders it changed.
-	 */
-	public function test_erase_removes_values_from_the_shoppers_orders(): void {
-		global $wc_get_orders_mock_return;
-		$changed = new WC_Order();
-		$changed->set_items( array( $this->line_item( array( Found_From::META_KEY => '/shop' ) ) ) );
-		$untouched = new WC_Order();
-		$untouched->set_items( array( $this->line_item() ) );
-		$wc_get_orders_mock_return = array( $changed, $untouched );
-
-		$response = Found_From::erase( 'shopper@example.com', 1 );
-
-		$this->assertTrue( $response['items_removed'] );
-		$this->assertTrue( $response['done'] );
-		$this->assertCount( 1, $response['messages'] );
-		$this->assertSame( 1, $changed->saves );
-		$this->assertSame( 0, $untouched->saves );
-	}
-
-	/**
-	 * A stored value that is not a page key, such as one another plugin wrote under the same key, is never sent or copied.
+	 * A stored value that is not a page key, such as one another plugin wrote under the same key, is never sent.
 	 */
 	public function test_stored_values_that_are_not_page_keys_read_as_empty(): void {
-		$not_a_key = 'Jane Doe <jane@example.com>';
-
-		$this->assertSame( '', Found_From::from_cart_item( array( Found_From::CART_ITEM_KEY => $not_a_key ) ) );
-		$this->assertSame( '', Found_From::from_order_line( $this->line_item( array( Found_From::META_KEY => $not_a_key ) ) ) );
+		$this->assertSame( '', Found_From::from_cart_item( array( Found_From::CART_ITEM_KEY => 'Jane Doe <jane@example.com>' ) ) );
 		$this->assertSame( '/product-category/0', Found_From::from_cart_item( array( Found_From::CART_ITEM_KEY => '/product-category/0' ) ) );
-	}
-
-	/**
-	 * A refund that failed to save keeps its value, so the eraser reports the order as retained, not removed.
-	 */
-	public function test_erase_reports_a_refund_that_failed_to_save_as_retained(): void {
-		global $wc_get_orders_mock_return;
-		$order  = new WC_Order();
-		$refund = new WC_Order();
-		$refund->set_items( array( $this->line_item( array( Found_From::META_KEY => '/shop' ) ) ) );
-		$refund->save_error = new \Exception( 'A save callback threw.' );
-		$order->set_refunds( array( $refund ) );
-		$wc_get_orders_mock_return = array( $order );
-
-		$response = Found_From::erase( 'shopper@example.com', 1 );
-
-		$this->assertFalse( $response['items_removed'] );
-		$this->assertTrue( $response['items_retained'] );
-	}
-
-	/**
-	 * The eraser and the retention hook are registered when the package loads.
-	 */
-	public function test_loading_the_package_registers_the_privacy_hooks(): void {
-		remove_all_filters( 'wp_privacy_personal_data_erasers' );
-		remove_all_actions( 'woocommerce_privacy_before_remove_order_personal_data' );
-
-		require __DIR__ . '/../../src/actions.php';
-
-		$erasers = apply_filters( 'wp_privacy_personal_data_erasers', array() );
-		$this->assertSame( array( Found_From::class, 'erase' ), $erasers['woocommerce-analytics-found-from']['callback'] );
-		$this->assertNotFalse( has_action( 'woocommerce_privacy_before_remove_order_personal_data', array( Found_From::class, 'forget' ) ) );
 	}
 
 	/**
@@ -665,10 +598,9 @@ class Found_From_Test extends BaseTestCase {
 	}
 
 	/**
-	 * Names stored in orders, cart sessions and analytics tables keep their values.
+	 * Names stored in cart sessions and analytics tables keep their values.
 	 */
 	public function test_stored_names_keep_their_values(): void {
-		$this->assertSame( '_wc_analytics_found_from', Found_From::META_KEY );
 		$this->assertSame( 'wc_analytics_found_from', Found_From::CART_ITEM_KEY );
 		$this->assertSame( 'found_from', Found_From::PROPERTY );
 	}

@@ -463,7 +463,7 @@ class Universal_Page_Output_Test extends BaseTestCase {
 	}
 
 	/**
-	 * A single product page lists its product for the found-from cookie.
+	 * A single product page lists its product for the found-from cookie, only with ClickHouse on.
 	 *
 	 * @runInSeparateProcess
 	 * @preserveGlobalState disabled
@@ -472,6 +472,9 @@ class Universal_Page_Output_Test extends BaseTestCase {
 		require_once __DIR__ . '/mocks/single-product-page.php';
 		$GLOBALS['wc_get_product_mock_return'] = new \WC_Product( 7, 'variable', array( 70, 71 ) );
 
+		$this->assertStringContainsString( 'wcAnalytics.productIds = [];', $this->render_analytics_data(), 'ClickHouse off: no products.' );
+
+		add_filter( 'woocommerce_analytics_clickhouse_enabled', '__return_true' );
 		$output = $this->render_analytics_data();
 		$this->assertStringContainsString( 'wcAnalytics.productIds = [7];', $output );
 		$this->assertStringContainsString( 'wcAnalytics.privatePages = {"segments":["order-received","order-pay","view-order","my-account"],"account":""};', $output );
@@ -486,6 +489,7 @@ class Universal_Page_Output_Test extends BaseTestCase {
 	public function test_page_output_lists_a_grouped_products_children(): void {
 		require_once __DIR__ . '/mocks/single-product-page.php';
 		$GLOBALS['wc_get_product_mock_return'] = new \WC_Product( 7, 'grouped', array( 8, 9 ) );
+		add_filter( 'woocommerce_analytics_clickhouse_enabled', '__return_true' );
 
 		$this->assertStringContainsString( 'wcAnalytics.productIds = [7,8,9];', $this->render_analytics_data() );
 	}

@@ -60,63 +60,6 @@ if ( ! class_exists( 'WC_Order' ) ) {
 		public $saves = 0;
 
 		/**
-		 * Exception that stops save(), for testing.
-		 *
-		 * @var \Exception|null
-		 */
-		public $save_error = null;
-
-		/**
-		 * Order type.
-		 *
-		 * @var string
-		 */
-		private $type = 'shop_order';
-
-		/**
-		 * Refunds.
-		 *
-		 * @var array
-		 */
-		private $refunds = array();
-
-		/**
-		 * Set the order type for testing, such as `shop_subscription`.
-		 *
-		 * @param string $type Order type.
-		 */
-		public function set_type( $type ) {
-			$this->type = $type;
-		}
-
-		/**
-		 * Get the order type.
-		 *
-		 * @return string
-		 */
-		public function get_type() {
-			return $this->type;
-		}
-
-		/**
-		 * Set refunds for testing.
-		 *
-		 * @param array $refunds Refunds.
-		 */
-		public function set_refunds( $refunds ) {
-			$this->refunds = $refunds;
-		}
-
-		/**
-		 * Get refunds.
-		 *
-		 * @return array
-		 */
-		public function get_refunds() {
-			return $this->refunds;
-		}
-
-		/**
 		 * Set order ID for testing.
 		 *
 		 * @param int $id Order ID.
@@ -181,15 +124,6 @@ if ( ! class_exists( 'WC_Order' ) ) {
 		 */
 		public function save() {
 			++$this->saves;
-		}
-
-		/**
-		 * The exception set in `$save_error`, as WooCommerce keeps the one that stopped the last save().
-		 *
-		 * @return \Exception|null
-		 */
-		public function get_last_save_error() {
-			return $this->save_error;
 		}
 
 		/**

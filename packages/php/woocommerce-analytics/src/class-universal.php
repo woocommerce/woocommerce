@@ -80,7 +80,7 @@ class Universal {
 		// Otherwise send only the page-safe properties: this markup is cacheable, so nothing
 		// derived from the current request may go into it.
 		$common_properties = $is_proxy_tracking_enabled ? array() : $this->get_page_common_properties();
-		$product_ids       = $this->get_product_page_product_ids();
+		$product_ids       = Found_From::is_enabled() ? $this->get_product_page_product_ids() : array();
 		?>
 		<script type="text/javascript">
 			(function() {
@@ -185,10 +185,9 @@ class Universal {
 				'add_to_cart',
 				$this->get_cart_checkout_event_properties(
 					array(
-						'pi'                 => $product_id,
-						'pq'                 => $quantity,
-						Found_From::PROPERTY => Found_From::from_cart_item( $cart->cart_contents[ $cart_item_key ] ),
-					)
+						'pi' => $product_id,
+						'pq' => $quantity,
+					) + Found_From::cart_item_props( $cart->cart_contents[ $cart_item_key ] )
 				)
 			);
 			$this->lock_add_to_cart_events = true;
@@ -406,8 +405,7 @@ class Universal {
 						'from_checkout'            => $checkout_page_used,
 						'checkout_page_contains_checkout_block' => $checkout_page_contains_checkout_block,
 						'checkout_page_contains_checkout_shortcode' => $checkout_page_contains_checkout_shortcode,
-						Found_From::PROPERTY       => Found_From::from_order_line( $order_item ),
-					) + $order_reference_props
+					) + Found_From::order_line_props( $order_item ) + $order_reference_props
 				)
 			);
 		}
@@ -449,10 +447,9 @@ class Universal {
 			'add_to_cart',
 			$this->get_cart_checkout_event_properties(
 				array(
-					'pi'                 => $product_id,
-					'pq'                 => $quantity,
-					Found_From::PROPERTY => Found_From::from_cart_item( is_object( $cart ) ? ( $cart->cart_contents[ $cart_item_key ] ?? null ) : null ),
-				)
+					'pi' => $product_id,
+					'pq' => $quantity,
+				) + Found_From::cart_item_props( is_object( $cart ) ? ( $cart->cart_contents[ $cart_item_key ] ?? null ) : null )
 			)
 		);
 	}

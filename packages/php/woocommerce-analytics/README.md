@@ -139,7 +139,9 @@ When WP Consent API is not active, the package defaults to allowing all tracking
 
 ### Found-From Pages
 
-With statistics consent, product pages remember in the `woocommerceanalytics_found_from` cookie (two days, last ten product pages) the on-site page the shopper came from, with numbers in its path shown as `0`. Adding a product to the cart stores the page it was found on with the cart item, as a page key: the lower-case path without query, fragment, trailing `/page/N/` or trailing slash, with all-digit segments as `0`, `/search/<anything>` as `/search`, and at most 512 characters. Checkout copies it to the order line as `_wc_analytics_found_from` meta. Nothing is stored, in the cookie or with the cart and order, for shoppers without statistics consent, for paths that carry an email address, or for My Account and order pages, under the store's own page and endpoint slugs. The cart and order also store nothing for bots or for shoppers without a `tk_ai` visitor ID, as no events are recorded for them. Tools > Erase Personal Data and order anonymization remove the meta, refunds included, while a plugin that loads this package is active.
+Only stores with ClickHouse enabled (`woocommerce_analytics_clickhouse_enabled`) record found-from pages, since only the ClickHouse events use them. With statistics consent, product pages remember in the `woocommerceanalytics_found_from` cookie (two days, last ten product pages) the on-site page the shopper came from, with numbers in its path shown as `0`. Adding a product to the cart stores the page it was found on with the cart item, as a page key: the lower-case path without query, fragment, trailing `/page/N/` or trailing slash, with all-digit segments as `0`, `/search/<anything>` as `/search`, and at most 512 characters. Nothing is stored, in the cookie or with the cart, for shoppers without statistics consent, for paths that carry an email address, or for My Account and order pages, under the store's own page and endpoint slugs. The cart also stores nothing for bots or for shoppers without a `tk_ai` visitor ID, as no events are recorded for them.
+
+Nothing is stored on orders. Checkout sends the purchase events before it empties the cart, so each order line takes the page of the cart item for the same product and variation. When the cart holds that product and variation more than once with different pages, the purchase line sends an empty page.
 
 The page comes from the browser's referrer. A store that sends `Referrer-Policy: origin` or `strict-origin` gives no path, so products are credited to the home page, `/`. Pages are told apart by path only, so a store with plain permalinks (`/?product=shirt`) records no found-from pages.
 
@@ -211,7 +213,7 @@ Each event includes contextual data such as:
 -   **Page Context**: URL, referrer, breadcrumbs
 -   **Store Data**: Order number or ID (`oi`), payment method, shipping info
 -   **Order Reference**: `order_id` on purchase events, a random number saved in the order's `_wc_analytics_order_ref` meta, not the WooCommerce order ID
--   **Found From**: `found_from` on add to cart and purchase events, the page key of the store page the product was found on, or empty when unknown or off-site. Only the server sets it
+-   **Found From**: `found_from` on add to cart and purchase events when ClickHouse is enabled, the page key of the store page the product was found on, or empty when unknown or off-site. Only the server sets it
 
 ## Architecture
 
@@ -222,7 +224,7 @@ Each event includes contextual data such as:
 -   **`My_Account`** - Account-specific event tracking
 -   **`WC_Analytics_Tracking`** - Event queuing and processing
 -   **`Order_Reference`** - Random per-order reference on purchase events, and its privacy eraser
--   **`Found_From`** - Page a product was found on, carried from the cart item to the order line, and its privacy eraser
+-   **`Found_From`** - Page a product was found on, kept on the cart item for the cart and purchase events
 -   **`Features`** - Feature flag management
 
 ### Frontend

@@ -278,18 +278,28 @@ class Universal_Test extends BaseTestCase {
 	}
 
 	/**
-	 * Query params of each queued pixel.
+	 * Query params of each queued pixel, only of pixels to the given URL when one is given.
 	 *
+	 * @param string $pixel_url Pixel URL the queued URL starts with, or empty for all.
 	 * @return array[]
 	 */
-	private function queued_pixel_props(): array {
-		return array_map(
-			static function ( $url ) {
-				$props = array();
-				parse_str( (string) wp_parse_url( $url, PHP_URL_QUERY ), $props );
-				return $props;
-			},
-			$this->get_pixel_batch_queue()
+	private function queued_pixel_props( string $pixel_url = '' ): array {
+		$urls = array_filter(
+			$this->get_pixel_batch_queue(),
+			static function ( $url ) use ( $pixel_url ) {
+				return 0 === strpos( (string) $url, $pixel_url );
+			}
+		);
+
+		return array_values(
+			array_map(
+				static function ( $url ) {
+					$props = array();
+					parse_str( (string) wp_parse_url( $url, PHP_URL_QUERY ), $props );
+					return $props;
+				},
+				$urls
+			)
 		);
 	}
 
@@ -348,14 +358,15 @@ class Universal_Test extends BaseTestCase {
 	}
 
 	/**
-	 * Each purchase line carries its own line's found-from page, and lines without one send an empty value.
+	 * Each purchase line sends the page stored on its cart item, read when checkout fires the event.
 	 */
-	public function test_order_process_sends_each_lines_found_from_page(): void {
-		global $wc_get_order_mock_return;
+	public function test_order_process_sends_each_lines_found_from_page_from_the_cart(): void {
+		global $wc_get_order_mock_return, $wc_cart_mock;
 		$_COOKIE['tk_ai'] = 'test-visitor-id-1234567890ab';
+		add_filter( 'woocommerce_analytics_clickhouse_enabled', '__return_true' );
 		$this->reset_pixel_batch_queue();
-		$line = static function ( $product_id, $found_from ) {
-			return new class( $product_id, $found_from ) {
+		$line = static function ( $product_id ) {
+			return new class( $product_id ) {
 				/**
 				 * Product id.
 				 *
@@ -364,21 +375,12 @@ class Universal_Test extends BaseTestCase {
 				private $product_id;
 
 				/**
-				 * Line meta.
-				 *
-				 * @var array
-				 */
-				private $meta;
-
-				/**
 				 * Constructor.
 				 *
-				 * @param int         $product_id Product id.
-				 * @param string|null $found_from Stored page key, or null for none.
+				 * @param int $product_id Product id.
 				 */
-				public function __construct( $product_id, $found_from ) {
+				public function __construct( $product_id ) {
 					$this->product_id = $product_id;
-					$this->meta       = null === $found_from ? array() : array( Found_From::META_KEY => $found_from );
 				}
 
 				/**
@@ -391,6 +393,15 @@ class Universal_Test extends BaseTestCase {
 				}
 
 				/**
+				 * Variation id.
+				 *
+				 * @return int
+				 */
+				public function get_variation_id() {
+					return 0;
+				}
+
+				/**
 				 * Quantity.
 				 *
 				 * @return int
@@ -398,27 +409,27 @@ class Universal_Test extends BaseTestCase {
 				public function get_quantity() {
 					return 1;
 				}
-
-				/**
-				 * Meta value.
-				 *
-				 * @param string $key Key.
-				 * @return mixed
-				 */
-				public function get_meta( $key ) {
-					return $this->meta[ $key ] ?? '';
-				}
 			};
 		};
 		$order = new WC_Order();
 		$order->set_id( 78 );
-		$order->set_items( array( $line( 5, '/product-category/shoes' ), $line( 6, null ) ) );
-		$wc_get_order_mock_return = $order;
+		$order->set_items( array( $line( 5 ), $line( 6 ) ) );
+		$wc_get_order_mock_return    = $order;
+		$wc_cart_mock                = $this->cart_mock();
+		$wc_cart_mock->cart_contents = array(
+			'key1' => array(
+				'product_id'              => 5,
+				Found_From::CART_ITEM_KEY => '/product-category/shoes',
+			),
+			'key2' => array( 'product_id' => 6 ),
+		);
 
 		try {
 			( new Universal() )->order_process( 78 );
-			$props = $this->queued_pixel_props();
+			$props = $this->queued_pixel_props( Pixel_Builder::CH_PIXEL_URL );
 		} finally {
+			$wc_cart_mock = null;
+			remove_all_filters( 'woocommerce_analytics_clickhouse_enabled' );
 			unset( $_COOKIE['tk_ai'] );
 			$this->reset_pixel_batch_queue();
 		}
@@ -432,6 +443,7 @@ class Universal_Test extends BaseTestCase {
 	public function test_add_to_cart_events_send_the_cart_items_found_from_page(): void {
 		global $wc_cart_mock;
 		$_COOKIE['tk_ai'] = 'test-visitor-id-1234567890ab';
+		add_filter( 'woocommerce_analytics_clickhouse_enabled', '__return_true' );
 		$this->reset_pixel_batch_queue();
 		$wc_cart_mock                = $this->cart_mock();
 		$wc_cart_mock->cart_contents = array(
@@ -446,9 +458,10 @@ class Universal_Test extends BaseTestCase {
 			( new Universal() )->capture_add_to_cart( 'key1', 5, 1, 0, array(), array() );
 			( new Universal() )->capture_add_to_cart( 'key2', 6, 1, 0, array(), array() );
 			( new Universal() )->capture_cart_quantity_update( 'key1', 3, 2, $wc_cart_mock );
-			$props = $this->queued_pixel_props();
+			$props = $this->queued_pixel_props( Pixel_Builder::CH_PIXEL_URL );
 		} finally {
 			$wc_cart_mock = null;
+			remove_all_filters( 'woocommerce_analytics_clickhouse_enabled' );
 			unset( $_COOKIE['tk_ai'] );
 			$this->reset_pixel_batch_queue();
 		}
@@ -466,6 +479,7 @@ class Universal_Test extends BaseTestCase {
 		$wc_cart_mock->cart_contents = array( 'key1' => array( 'product_id' => 5 ) );
 		$_COOKIE['tk_ai']            = 'test-visitor-id-1234567890ab';
 		$_SERVER['HTTP_REFERER']     = home_url( '/shop/' );
+		add_filter( 'woocommerce_analytics_clickhouse_enabled', '__return_true' );
 		$this->reset_pixel_batch_queue();
 
 		try {
@@ -474,50 +488,17 @@ class Universal_Test extends BaseTestCase {
 					do_action( 'woocommerce_add_to_cart', 'key1', 5, 1, 0, array(), array() );
 				}
 			);
-			$props = $this->queued_pixel_props();
+			$props = $this->queued_pixel_props( Pixel_Builder::CH_PIXEL_URL );
 			$item  = $wc_cart_mock->cart_contents['key1'];
 		} finally {
 			$wc_cart_mock = null;
+			remove_all_filters( 'woocommerce_analytics_clickhouse_enabled' );
 			unset( $_COOKIE['tk_ai'], $_SERVER['HTTP_REFERER'] );
 			$this->reset_pixel_batch_queue();
 		}
 
 		$this->assertSame( '/shop', Found_From::from_cart_item( $item ) );
 		$this->assertSame( array( '/shop' ), array_column( $props, 'found_from' ) );
-	}
-
-	/**
-	 * Store API checkout copies the page as each line is created; classic checkout drops that callback and copies it to new lines from the order.
-	 */
-	public function test_checkout_hooks_copy_the_found_from_page_to_new_order_lines(): void {
-		$from_cart              = array( Found_From::CART_ITEM_KEY => '/shop' );
-		$per_line               = $this->order_line();
-		$new                    = $this->order_line( $from_cart );
-		$kept                   = $this->order_line();
-		$per_line_after_classic = null;
-
-		$_COOKIE['tk_ai'] = 'test-visitor-id-1234567890ab';
-		try {
-			$this->with_tracker_hooks(
-				static function () use ( $per_line, $new, $kept, $from_cart, &$per_line_after_classic ) {
-					do_action( 'woocommerce_checkout_create_order_line_item', $per_line, 'key1', $from_cart, new WC_Order() );
-
-					do_action( 'woocommerce_before_checkout_process' );
-					$per_line_after_classic = has_action( 'woocommerce_checkout_create_order_line_item', array( Found_From::class, 'copy_to_order_line' ) );
-
-					$order = new WC_Order();
-					$order->set_items( array( $new, $kept ) );
-					do_action( 'woocommerce_checkout_create_order', $order, array() );
-				}
-			);
-		} finally {
-			unset( $_COOKIE['tk_ai'] );
-		}
-
-		$this->assertSame( array( Found_From::META_KEY => '/shop' ), $per_line->meta );
-		$this->assertFalse( $per_line_after_classic, 'Classic checkout must keep a resumed order\'s items, so no per-line callback stays.' );
-		$this->assertSame( array( Found_From::META_KEY => '/shop' ), $new->meta );
-		$this->assertSame( array(), $kept->meta );
 	}
 
 	/**
@@ -581,42 +562,6 @@ class Universal_Test extends BaseTestCase {
 				return 0;
 			}
 		};
-	}
-
-	/**
-	 * An order line that records the meta set on it.
-	 *
-	 * @param array|null $cart_item Cart item WooCommerce created the line from; new lines only.
-	 * @return object
-	 */
-	private function order_line( $cart_item = null ): object {
-		$item                = new class() {
-			/**
-			 * Line meta.
-			 *
-			 * @var array
-			 */
-			public $meta = array();
-
-			/**
-			 * Cart item the line was created from.
-			 *
-			 * @var array|null
-			 */
-			public $legacy_values;
-
-			/**
-			 * Set a meta value.
-			 *
-			 * @param string $key   Key.
-			 * @param mixed  $value Value.
-			 */
-			public function update_meta_data( $key, $value ) {
-				$this->meta[ $key ] = $value;
-			}
-		};
-		$item->legacy_values = $cart_item;
-		return $item;
 	}
 
 	/**

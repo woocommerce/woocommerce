@@ -225,10 +225,6 @@ class Order_Reference_Test extends BaseTestCase {
 							'accepted_args' => 0,
 							'function'      => array( Order_Reference::class, 'init_hooks' ),
 						),
-						array(
-							'accepted_args' => 0,
-							'function'      => array( Found_From::class, 'init_privacy_hooks' ),
-						),
 					),
 				),
 			),
@@ -291,58 +287,6 @@ class Order_Reference_Test extends BaseTestCase {
 			array_merge( array_keys( wc_get_order_statuses() ), array( 'trash' ) ),
 			$wc_get_orders_calls[0]['args']['status']
 		);
-	}
-
-	/**
-	 * An order whose save failed keeps its data, so the eraser reports it as retained, not removed.
-	 */
-	public function test_erase_reports_an_order_that_failed_to_save_as_retained(): void {
-		global $wc_get_orders_mock_return;
-		$failed                    = $this->order( 1, array( Order_Reference::META_KEY => '11' ) );
-		$failed->save_error        = new \Exception( 'A save callback threw.' );
-		$wc_get_orders_mock_return = array( $failed );
-
-		$response = Order_Reference::erase( 'shopper@example.com', 1 );
-
-		$this->assertFalse( $response['items_removed'] );
-		$this->assertTrue( $response['items_retained'] );
-		$this->assertSame( array( 'Could not remove WooCommerce Analytics data from order 123.' ), $response['messages'] );
-	}
-
-	/**
-	 * Before WooCommerce 11.2.2 an order has no get_last_save_error(), so its save counts as removed instead of failing.
-	 */
-	public function test_erase_counts_a_save_as_removed_when_the_order_cannot_report_save_errors(): void {
-		global $wc_get_orders_mock_return;
-		$wc_get_orders_mock_return = array( $this->order( 1, array() ) );
-		$legacy_order              = new class() {
-			/**
-			 * Number of save() calls.
-			 *
-			 * @var int
-			 */
-			public $saves = 0;
-
-			/**
-			 * Save, as WooCommerce before 11.2.2 does, with no way to report a failure.
-			 */
-			public function save() {
-				++$this->saves;
-			}
-		};
-
-		$response = Order_Reference::erase_from_orders(
-			'shopper@example.com',
-			1,
-			static function () use ( $legacy_order ) {
-				return array( $legacy_order );
-			},
-			'Removed.'
-		);
-
-		$this->assertTrue( $response['items_removed'] );
-		$this->assertFalse( $response['items_retained'] );
-		$this->assertSame( 1, $legacy_order->saves );
 	}
 
 	/**

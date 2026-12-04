@@ -1,17 +1,15 @@
 <?php
 /**
- * The store page a shopper found a product on, carried from the cart to the order.
+ * The store page a shopper found a product on, carried from the product page to the purchase event.
  *
  * @package automattic/woocommerce-analytics
  */
 
 namespace Automattic\Woocommerce_Analytics;
 
-use WC_Order;
-
 /**
- * Remembers on each cart item the page key of the page its product was found on, copies it to the
- * order line, and removes it when the shopper's personal data is erased.
+ * Remembers on each cart item the page key of the page its product was found on, for the cart and purchase events.
+ * Nothing is kept on orders: purchase events read the cart, which checkout empties only after sending them.
  *
  * @since 0.20.0
  */
@@ -30,11 +28,6 @@ class Found_From {
 	const CART_ITEM_KEY = 'wc_analytics_found_from';
 
 	/**
-	 * Order line item meta key holding the page key. Hidden from admin and emails by its underscore.
-	 */
-	const META_KEY = '_wc_analytics_found_from';
-
-	/**
 	 * Cookie the tracker client writes on product pages: a list of `[product ids, product page path, found-from path]`, one per page.
 	 * Only the first three fields are read, so a field can be added at the end.
 	 *
@@ -48,51 +41,24 @@ class Found_From {
 	private const MAX_KEY_LENGTH = 512;
 
 	/**
-	 * Register the hooks that remove the page key when a shopper's personal data is erased.
+	 * Whether found-from pages are recorded. Only the ClickHouse events use them.
+	 *
+	 * @internal Not for use outside this package; the contract may change.
+	 *
+	 * @return bool
 	 */
-	public static function init_privacy_hooks() {
-		add_filter( 'wp_privacy_personal_data_erasers', array( __CLASS__, 'register_eraser' ) );
-		add_action( 'woocommerce_privacy_before_remove_order_personal_data', array( __CLASS__, 'forget' ) );
+	public static function is_enabled() {
+		return Features::is_clickhouse_enabled();
 	}
 
 	/**
-	 * Register the hooks that record the page key on cart items and order lines.
-	 *
-	 * Classic checkout copies it from the order: since WooCommerce 11.4, any per-line callback makes
-	 * `WC_Checkout::has_order_item_callbacks()` rebuild a resumed order's items. Other checkouts use the per-line hook.
+	 * Register the hook that records the page key on cart items.
 	 *
 	 * @internal Not for use outside this package; the contract may change.
 	 */
 	public static function init_cart_hooks() {
 		// Before Universal::capture_add_to_cart(), which sends the stored value.
 		add_action( 'woocommerce_add_to_cart', array( __CLASS__, 'remember' ), 5, 2 );
-		add_action( 'woocommerce_checkout_create_order_line_item', array( __CLASS__, 'copy_to_order_line' ), 10, 4 );
-		add_action( 'woocommerce_before_checkout_process', array( __CLASS__, 'use_order_hook_for_classic_checkout' ) );
-		add_action( 'woocommerce_checkout_create_order', array( __CLASS__, 'copy_to_new_order_lines' ) );
-	}
-
-	/**
-	 * Drop the per-line hook for the rest of a classic checkout request, before WooCommerce checks whether it can keep a resumed order's items.
-	 */
-	public static function use_order_hook_for_classic_checkout() {
-		remove_action( 'woocommerce_checkout_create_order_line_item', array( __CLASS__, 'copy_to_order_line' ), 10 );
-	}
-
-	/**
-	 * Copy the page key to the lines classic checkout just created from the cart; kept lines already have theirs.
-	 *
-	 * @param WC_Order $order The order being created.
-	 */
-	public static function copy_to_new_order_lines( $order ) {
-		if ( ! $order instanceof WC_Order ) {
-			return;
-		}
-
-		foreach ( $order->get_items() as $item ) {
-			if ( is_object( $item ) ) {
-				self::copy_to_order_line( $item, $item->legacy_cart_item_key ?? '', $item->legacy_values ?? null, $order );
-			}
-		}
 	}
 
 	/**
@@ -106,12 +72,36 @@ class Found_From {
 		if ( ! is_object( $cart ) || ! isset( $cart->cart_contents[ $cart_item_key ] ) || ! is_array( $cart->cart_contents[ $cart_item_key ] ) ) {
 			return;
 		}
-		if ( array_key_exists( self::CART_ITEM_KEY, $cart->cart_contents[ $cart_item_key ] ) || ! WC_Analytics_Tracking::can_record_events() ) {
+		if ( array_key_exists( self::CART_ITEM_KEY, $cart->cart_contents[ $cart_item_key ] ) || ! self::is_enabled() || ! WC_Analytics_Tracking::can_record_events() ) {
 			return;
 		}
 
 		// Written after the item exists, not through cart item data, which would give the same product a new cart line per page.
 		$cart->cart_contents[ $cart_item_key ][ self::CART_ITEM_KEY ] = self::for_add_to_cart( (int) $product_id );
+	}
+
+	/**
+	 * The event property for a cart item's page key, or none when found-from pages are not recorded.
+	 *
+	 * @internal Not for use outside this package; the contract may change.
+	 *
+	 * @param mixed $cart_item Cart item.
+	 * @return array
+	 */
+	public static function cart_item_props( $cart_item ) {
+		return self::is_enabled() ? array( self::PROPERTY => self::from_cart_item( $cart_item ) ) : array();
+	}
+
+	/**
+	 * The event property for an order line's page key, or none when found-from pages are not recorded.
+	 *
+	 * @internal Not for use outside this package; the contract may change.
+	 *
+	 * @param mixed $item Order line item.
+	 * @return array
+	 */
+	public static function order_line_props( $item ) {
+		return self::is_enabled() ? array( self::PROPERTY => self::for_order_line( $item ) ) : array();
 	}
 
 	/**
@@ -146,40 +136,27 @@ class Found_From {
 	}
 
 	/**
-	 * Copy the cart item's page key to the order line, while the shopper still consents.
-	 *
-	 * Only on orders: WooCommerce Subscriptions builds subscriptions through the same hook and copies their lines to every renewal.
-	 *
-	 * @param \WC_Order_Item_Product $item          Order line item.
-	 * @param string                 $cart_item_key Cart item key.
-	 * @param array                  $values        Cart item.
-	 * @param WC_Order|null          $order         Order or subscription the line belongs to.
-	 */
-	public static function copy_to_order_line( $item, $cart_item_key, $values, $order = null ) {
-		$value = self::from_cart_item( $values );
-		if ( '' === $value || ! is_object( $item ) || ! is_callable( array( $item, 'update_meta_data' ) ) ) {
-			return;
-		}
-		if ( ! $order instanceof WC_Order || 'shop_order' !== $order->get_type() || ! WC_Analytics_Tracking::can_record_events() ) {
-			return;
-		}
-
-		$item->update_meta_data( self::META_KEY, $value );
-	}
-
-	/**
-	 * The page key stored on an order line, or an empty string.
-	 *
-	 * @internal Not for use outside this package; the contract may change.
+	 * The page key for an order line, from the cart item it was made from: purchase events fire before checkout empties the cart.
+	 * Order lines do not keep their cart item key, so they are matched by product and variation; cart items that match but disagree give an empty string.
 	 *
 	 * @param mixed $item Order line item.
 	 * @return string
 	 */
-	public static function from_order_line( $item ) {
-		if ( ! is_object( $item ) || ! is_callable( array( $item, 'get_meta' ) ) ) {
+	private static function for_order_line( $item ) {
+		$cart = function_exists( 'WC' ) ? WC()->cart : null;
+		if ( ! is_callable( array( $cart, 'get_cart' ) ) || ! is_callable( array( $item, 'get_product_id' ) ) || ! is_callable( array( $item, 'get_variation_id' ) ) ) {
 			return '';
 		}
-		return self::stored_page_key( $item->get_meta( self::META_KEY, true, 'edit' ) );
+
+		$keys = array();
+		foreach ( $cart->get_cart() as $cart_item ) {
+			if ( (int) ( $cart_item['product_id'] ?? 0 ) === (int) $item->get_product_id() && (int) ( $cart_item['variation_id'] ?? 0 ) === (int) $item->get_variation_id() ) {
+				$keys[] = self::from_cart_item( $cart_item );
+			}
+		}
+		$keys = array_values( array_unique( $keys ) );
+
+		return 1 === count( $keys ) ? $keys[0] : '';
 	}
 
 	/**
@@ -291,98 +268,6 @@ class Found_From {
 		$account = $private['account'];
 
 		return '' !== $account && ( $key === $account || 0 === strpos( $key, $account . '/' ) );
-	}
-
-	/**
-	 * Drop the page key from every line of the order and of its refunds. Changed refunds are saved here; the caller saves the order.
-	 *
-	 * @param WC_Order $order The order.
-	 * @return bool Whether any line had one.
-	 */
-	public static function forget( $order ) {
-		$changed = self::forget_unsaved( $order );
-		foreach ( $changed as $object ) {
-			if ( $object !== $order ) {
-				$object->save();
-			}
-		}
-
-		return array() !== $changed;
-	}
-
-	/**
-	 * Drop the page key from the lines of the order and of its refunds, which copy their lines' meta, without saving.
-	 *
-	 * @param WC_Order $order The order.
-	 * @return array The order and refunds that had one.
-	 */
-	private static function forget_unsaved( $order ) {
-		if ( ! $order instanceof WC_Order ) {
-			return array();
-		}
-
-		$changed = self::forget_on_lines( $order ) ? array( $order ) : array();
-		foreach ( $order->get_refunds() as $refund ) {
-			if ( self::forget_on_lines( $refund ) ) {
-				$changed[] = $refund;
-			}
-		}
-
-		return $changed;
-	}
-
-	/**
-	 * Drop the page key from the lines of an order or refund.
-	 *
-	 * @param object $order Order or refund.
-	 * @return bool Whether any line had one.
-	 */
-	private static function forget_on_lines( $order ) {
-		$removed = false;
-		foreach ( $order->get_items() as $item ) {
-			if ( is_object( $item ) && is_callable( array( $item, 'meta_exists' ) ) && $item->meta_exists( self::META_KEY ) ) {
-				$item->delete_meta_data( self::META_KEY );
-				$removed = true;
-			}
-		}
-
-		return $removed;
-	}
-
-	/**
-	 * Add the eraser that removes page keys from a shopper's orders.
-	 *
-	 * @param array $erasers Registered erasers.
-	 * @return array
-	 */
-	public static function register_eraser( $erasers ) {
-		if ( ! is_array( $erasers ) || ! function_exists( 'wc_get_orders' ) ) {
-			return $erasers;
-		}
-		$erasers['woocommerce-analytics-found-from'] = array(
-			'eraser_friendly_name' => __( 'WooCommerce Analytics pages products were found on', 'woocommerce-analytics' ),
-			'callback'             => array( __CLASS__, 'erase' ),
-		);
-
-		return $erasers;
-	}
-
-	/**
-	 * Remove the page keys from one page of a shopper's orders, whether or not the store removes personal data from orders.
-	 *
-	 * @param string $email_address The shopper's email address.
-	 * @param int    $page          Page, from 1.
-	 * @return array Eraser response.
-	 */
-	public static function erase( $email_address, $page = 1 ) {
-		return Order_Reference::erase_from_orders(
-			$email_address,
-			$page,
-			static function ( $order ) {
-				return self::forget_unsaved( $order );
-			},
-			__( 'Removed the pages WooCommerce Analytics recorded products were found on.', 'woocommerce-analytics' )
-		);
 	}
 
 	/**
