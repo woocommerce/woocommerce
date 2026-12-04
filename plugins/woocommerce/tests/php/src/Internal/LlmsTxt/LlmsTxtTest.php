@@ -56,6 +56,25 @@ class LlmsTxtTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Anonymous guidance cached while the store is public is not reused once it goes coming soon.
+	 */
+	public function test_cached_guidance_drops_ucp_when_the_store_goes_private(): void {
+		update_option( 'woocommerce_feature_ucp_enabled', 'yes' );
+		update_option( 'woocommerce_coming_soon', 'no' );
+		add_filter( 'pre_option_home', static fn() => 'https://example.org' );
+
+		$method = new \ReflectionMethod( LlmsTxt::class, 'get_guidance' );
+		$method->setAccessible( true );
+		$llms  = wc_get_container()->get( LlmsTxt::class );
+		$first = $method->invoke( $llms, true );
+		$this->assertStringContainsString( 'Universal Commerce Protocol', $first );
+
+		update_option( 'woocommerce_coming_soon', 'yes' );
+		$second = $method->invoke( $llms, true );
+		$this->assertStringNotContainsString( 'Universal Commerce Protocol', $second );
+	}
+
+	/**
 	 * @testdox Detects a physical file without changing its content.
 	 */
 	public function test_readiness_with_a_physical_file(): void {

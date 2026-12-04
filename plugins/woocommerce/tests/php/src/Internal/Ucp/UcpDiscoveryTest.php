@@ -104,6 +104,8 @@ class UcpDiscoveryTest extends \WC_Unit_Test_Case {
 
 		update_option( 'woocommerce_coming_soon', 'yes' );
 		$this->sut->register_feature_hooks();
+		$this->assertNotFalse( has_action( 'update_option_woocommerce_coming_soon', array( $this->sut, 'unpublish_if_private' ) ), 'Coming soon in this request removes the file' );
+		$this->assertNotFalse( has_action( 'update_option_home', array( $this->sut, 'unpublish_if_private' ) ) );
 		$this->assertFalse( has_action( 'parse_request', array( $this->sut, 'maybe_render' ) ) );
 		$this->assertArrayNotHasKey( self::RULE, $wp_rewrite->extra_rules_top );
 		$this->assertFileDoesNotExist( $this->file, 'A file the web server would serve on its own is removed' );
@@ -112,6 +114,17 @@ class UcpDiscoveryTest extends \WC_Unit_Test_Case {
 		add_filter( 'pre_option_home', static fn() => 'http://' . WP_TESTS_DOMAIN, 11 );
 		$this->sut->maybe_sync_file();
 		$this->assertFileDoesNotExist( $this->file, 'HTTP does not publish the connection file' );
+
+		remove_all_filters( 'pre_option_home' );
+		add_filter( 'pre_option_home', static fn() => 'https://' . WP_TESTS_DOMAIN );
+		update_option( 'woocommerce_coming_soon', 'no' );
+		file_put_contents( $this->file, (string) wp_json_encode( $this->sut->get_profile() ) ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents
+		update_option( 'woocommerce_coming_soon', 'yes' );
+		$this->assertFileDoesNotExist( $this->file, 'Turning coming soon on removes the file in that request' );
+
+		file_put_contents( $this->file, (string) wp_json_encode( $this->sut->get_profile() ) ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents
+		update_option( 'woocommerce_coming_soon', 'no' );
+		$this->assertFileExists( $this->file, 'Going live keeps the file' );
 		remove_all_filters( 'pre_option_home' );
 	}
 

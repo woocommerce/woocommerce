@@ -35,6 +35,13 @@ final class UcpDiscovery implements RegisterHooksInterface {
 	private const LINK_HREF = 'https://developer.woocommerce.com/docs/';
 
 	/**
+	 * Open lock file while this request holds the discovery lock, so a nested call does not lock again.
+	 *
+	 * @var resource|null
+	 */
+	private $discovery_lock = null;
+
+	/**
 	 * Register hooks.
 	 */
 	public function register(): void {
@@ -161,6 +168,9 @@ final class UcpDiscovery implements RegisterHooksInterface {
 
 		add_action( 'admin_init', array( $this, 'maybe_sync_file' ) );
 		register_deactivation_hook( WC_PLUGIN_FILE, array( $this, 'delete_file' ) );
+		// init already ran, so a change later in this request has to remove the file itself. The web server serves it without PHP.
+		add_action( 'update_option_woocommerce_coming_soon', array( $this, 'unpublish_if_private' ) );
+		add_action( 'update_option_home', array( $this, 'unpublish_if_private' ) );
 
 		// The web server serves the static file without PHP, so remove it on any request while the store is private.
 		if ( ! Utils::is_public() ) {
@@ -208,10 +218,28 @@ final class UcpDiscovery implements RegisterHooksInterface {
 	}
 
 	/**
+	 * Remove the discovery file when the store stops being public in this request.
+	 * A store that is going live keeps the file.
+	 */
+	public function unpublish_if_private(): void {
+		if ( Utils::is_enabled() && ! Utils::is_public() ) {
+			$this->delete_file();
+		}
+	}
+
+	/**
 	 * Remove the static discovery file, which the web server would otherwise keep serving without WooCommerce.
 	 * Files WooCommerce did not write are left alone.
+	 * The same lock covers a write, so one cannot land after this delete.
 	 */
 	public function delete_file(): void {
+		$this->with_discovery_lock( array( $this, 'delete_owned_file' ) );
+	}
+
+	/**
+	 * Delete the discovery file. Caller holds the discovery lock.
+	 */
+	private function delete_owned_file(): void {
 		$path = $this->get_file_path();
 		if ( $this->is_deletable( $path ) && $this->is_owned( $path ) ) {
 			wp_delete_file( $path );
@@ -226,9 +254,16 @@ final class UcpDiscovery implements RegisterHooksInterface {
 	 * Failures are silent here: the Agentic Readiness checks report an unreachable or invalid discovery endpoint.
 	 */
 	public function maybe_sync_file(): void {
+		$this->with_discovery_lock( array( $this, 'sync_discovery_file' ) );
+	}
+
+	/**
+	 * Write or remove the discovery file. Caller holds the discovery lock, from the public check through the write.
+	 */
+	private function sync_discovery_file(): void {
 		// On while coming soon or on HTTP: the file would publish the profile with no PHP in front of it.
 		if ( Utils::is_enabled() && ! Utils::is_public() ) {
-			$this->delete_file();
+			$this->delete_owned_file();
 			return;
 		}
 
@@ -239,7 +274,7 @@ final class UcpDiscovery implements RegisterHooksInterface {
 
 		if ( self::rewrite_serves_discovery() ) {
 			// A file that cannot be deleted keeps overriding the profile WooCommerce serves, as the web server answers first.
-			$this->delete_file();
+			$this->delete_owned_file();
 			return;
 		}
 
@@ -328,6 +363,43 @@ final class UcpDiscovery implements RegisterHooksInterface {
 
 		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_is_writable
 		return is_writable( $dir );
+	}
+
+	/**
+	 * Run a discovery-file change while no other request can write or delete that file.
+	 *
+	 * @param callable $work Change to run.
+	 */
+	private function with_discovery_lock( callable $work ): void {
+		if ( is_resource( $this->discovery_lock ) ) {
+			$work();
+			return;
+		}
+
+		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen
+		$handle = fopen( get_temp_dir() . 'wc-ucp-' . md5( self::get_file_path() ) . '.lock', 'c' );
+		if ( ! is_resource( $handle ) ) {
+			$work();
+			return;
+		}
+		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_flock
+		if ( ! flock( $handle, LOCK_EX ) ) {
+			// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
+			fclose( $handle );
+			$work();
+			return;
+		}
+
+		$this->discovery_lock = $handle;
+		try {
+			$work();
+		} finally {
+			$this->discovery_lock = null;
+			// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_flock
+			flock( $handle, LOCK_UN );
+			// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
+			fclose( $handle );
+		}
 	}
 
 	/**
