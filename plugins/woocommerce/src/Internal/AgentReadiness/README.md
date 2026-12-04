@@ -45,7 +45,7 @@ A variable product with some priced variations fails `missing_regular_price` but
 
 Two Google exceptions, per product: `missing_brand` leaves Google out when Google for WooCommerce sends its own brand (`_wc_gla_brand`), and `missing_gtin` leaves Google out when the product has a brand and an MPN (`_wc_gla_mpn` or an "MPN" attribute). Brands set through Google for WooCommerce attribute mapping rules are not read yet.
 
-A product's GTIN is WooCommerce's GTIN field, else the first barcode plugin field that has one: EAN for WooCommerce (`_alg_ean`), Germanized (`_ts_gtin`), Google for WooCommerce (`_wc_gla_gtin`). `ProductFields::gtin()` reads it for the missing, invalid and duplicate GTIN checks, the product structured data GTIN check and the UCP catalog's barcodes, so they agree.
+A product's GTIN is WooCommerce's GTIN field, else the first barcode plugin field that has one: EAN for WooCommerce (`_alg_ean`), Germanized (`_ts_gtin`), Google for WooCommerce (`_wc_gla_gtin`). `ProductFields::gtin()` reads it for the missing, invalid and duplicate GTIN checks and the UCP catalog's barcodes. The product page GTIN check does not: WooCommerce's structured data prints only the GTIN field, so a barcode kept only in a plugin field is skipped there, the same way a brand WooCommerce does not print is skipped.
 
 ## Scope
 

@@ -505,7 +505,7 @@ class StoreOutputChecks {
 				'id'       => 'product_gtin_jsonld',
 				'group'    => 'understand',
 				'test'     => fn( StoreResponses $responses ): ?bool => $this->with_products( $responses, static fn( array $products ): ?bool => array() === $products ? null : self::served_gtin_ok( $products, $responses->product() ) ),
-				'applies'  => static fn( \WC_Product $product ): bool => ProductFields::needs_identifiers( $product ) && ProductFields::is_valid_gtin( (string) preg_replace( '/\D/', '', ProductFields::gtin( $product ) ) ),
+				'applies'  => static fn( \WC_Product $product ): bool => ProductFields::needs_identifiers( $product ) && ProductFields::is_valid_gtin( (string) preg_replace( '/\D/', '', (string) $product->get_global_unique_id() ) ),
 				'blocks'   => 'discovery',
 				'name'     => __( 'Product structured data has a valid GTIN', 'woocommerce' ),
 				'label'    => __( 'Product structured data has no valid GTIN', 'woocommerce' ),
@@ -2059,8 +2059,8 @@ class StoreOutputChecks {
 
 	/**
 	 * Whether the page gives the product a valid GTIN, from WooCommerce or any other source. When it doesn't, a
-	 * failure only when the product has its own valid GTIN (ProductFields::gtin(), WooCommerce's field or a barcode
-	 * plugin's); otherwise null, since missing_gtin and invalid_gtin report the stored value.
+	 * failure only when WooCommerce would have printed one, the product's own valid GTIN field. A barcode kept
+	 * only in a plugin field is not printed, so this stays null and missing_gtin reports the stored value.
 	 *
 	 * @param array<int, array<string, mixed>> $products Product items.
 	 * @param \WC_Product|null                 $product  The product of the page.
@@ -2074,8 +2074,8 @@ class StoreOutputChecks {
 				return true;
 			}
 		}
-		// The page should give the product's own GTIN, never a variation's.
-		$own = (string) preg_replace( '/\D/', '', ProductFields::gtin( $product ) );
+		// WooCommerce prints the product's own GTIN field on its page, never a variation's or a barcode plugin's.
+		$own = (string) preg_replace( '/\D/', '', (string) $product->get_global_unique_id() );
 		return ProductFields::is_valid_gtin( $own ) ? false : null;
 	}
 

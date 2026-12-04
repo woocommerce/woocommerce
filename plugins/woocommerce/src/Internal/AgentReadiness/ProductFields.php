@@ -222,7 +222,9 @@ class ProductFields {
 
 	/**
 	 * The normalised GTIN of a product or variation, or '': WooCommerce's GTIN field, else the
-	 * first barcode plugin field that has one. Every check and the UCP catalog read it here.
+	 * first barcode plugin field that has one. The missing, invalid and duplicate checks and the
+	 * UCP catalog read it here. The product page check does not: structured data prints only
+	 * WooCommerce's GTIN field.
 	 *
 	 * @param \WC_Product $item Product or variation.
 	 */
@@ -240,8 +242,8 @@ class ProductFields {
 
 	/**
 	 * Remove the hyphens and spaces, including non-breaking ones, that core
-	 * allows inside a GTIN and that imports leave around it. The duplicate
-	 * GTIN query strips the same characters.
+	 * allows inside a GTIN and that imports leave around it. Shared GTINs
+	 * are compared after the same stripping, in PHP.
 	 *
 	 * @param string $gtin Stored GTIN.
 	 */
