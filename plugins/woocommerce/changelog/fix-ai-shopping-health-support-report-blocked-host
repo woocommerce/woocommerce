@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+AI shopping health: the support download lists failed requests to store pages, with status, redirect target, error and response time.

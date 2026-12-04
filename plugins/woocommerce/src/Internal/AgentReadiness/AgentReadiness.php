@@ -238,7 +238,7 @@ class AgentReadiness {
 			$scan = $this->scan_batch( $scan, null );
 		}
 		$report = $this->finish_scan( $scan );
-		unset( $report['shared_gtins'] );
+		unset( $report['shared_gtins'], $report['failed_requests'] );
 		return $report;
 	}
 
@@ -313,7 +313,7 @@ class AgentReadiness {
 	 * Build the report once every batch is tested. The store output checks request the store's own pages, so they run here, once.
 	 *
 	 * @param array<string, mixed> $scan The scan after its last batch.
-	 * @return array{generated_at:string,products:int,available:int,hidden_from_catalog:int,unsupported_types:int,store_checks:array<int,array<string,mixed>>,declared:array<int,array{id:string,name:string,found:bool|null}>,channels:array<string,array<string,mixed>>,checks:array<int,array<string,mixed>>,truncated:bool,bestsellers_first:bool,bestsellers_count:int,pages_best_seller:bool,sales:array{days:int,orders:int,imported:bool}|null,shared_gtins?:array<int,string>}
+	 * @return array{generated_at:string,products:int,available:int,hidden_from_catalog:int,unsupported_types:int,store_checks:array<int,array<string,mixed>>,declared:array<int,array{id:string,name:string,found:bool|null}>,channels:array<string,array<string,mixed>>,checks:array<int,array<string,mixed>>,truncated:bool,bestsellers_first:bool,bestsellers_count:int,pages_best_seller:bool,sales:array{days:int,orders:int,imported:bool}|null,shared_gtins?:array<int,string>,failed_requests:array<int,array<string,mixed>>}
 	 */
 	private function finish_scan( array $scan ): array {
 		$active       = $this->get_active_rules();
@@ -371,6 +371,8 @@ class AgentReadiness {
 			// Stored for checks of one product, so a save doesn't read every published product.
 			$report['shared_gtins'] = $product_scan->shared_gtins();
 		}
+		// Only for the support download (failed_requests()), so the report readers leave it out.
+		$report['failed_requests'] = $responses->failed_requests();
 		return $report;
 	}
 
@@ -394,7 +396,7 @@ class AgentReadiness {
 		if ( ! is_array( $report ) ) {
 			return null;
 		}
-		unset( $report['shared_gtins'], $report[ self::REPORT_SCAN_ID ] );
+		unset( $report['shared_gtins'], $report['failed_requests'], $report[ self::REPORT_SCAN_ID ] );
 		return self::with_saved_products( $report );
 	}
 
@@ -516,6 +518,35 @@ class AgentReadiness {
 	}
 
 	/**
+	 * The store's requests to its own pages that failed in the last scan, for the support download:
+	 * the URL, the status (0 without an answer), where a redirect pointed, the error and how long it took.
+	 * Null when there is no report, the report was stored before these were kept, or a newer scan replaced it.
+	 *
+	 * @param string $generated_at When the report the caller read was made, so both describe one scan.
+	 * @return array<int, array{method:string,url:string,status:int,location:string,error:string,ms:int}>|null
+	 */
+	public function failed_requests( string $generated_at ): ?array {
+		$report = get_option( self::REPORT_OPTION );
+		if ( ! is_array( $report ) || ! is_array( $report['failed_requests'] ?? null ) || (string) ( $report['generated_at'] ?? '' ) !== $generated_at ) {
+			return null;
+		}
+		$failed = $report['failed_requests'];
+		return array_values(
+			array_map(
+				static fn( array $request ): array => array(
+					'method'   => (string) ( $request['method'] ?? 'GET' ),
+					'url'      => (string) ( $request['url'] ?? '' ),
+					'status'   => (int) ( $request['status'] ?? 0 ),
+					'location' => (string) ( $request['location'] ?? '' ),
+					'error'    => (string) ( $request['error'] ?? '' ),
+					'ms'       => (int) ( $request['ms'] ?? 0 ),
+				),
+				array_filter( $failed, 'is_array' )
+			)
+		);
+	}
+
+	/**
 	 * The stored report with setup checks read now, or null when there is none.
 	 * Output checks stay as the scan stored them.
 	 *
@@ -541,7 +572,7 @@ class AgentReadiness {
 			$more = $this->continue_refresh( $chain );
 		} while ( $more );
 		$report = (array) get_option( self::REPORT_OPTION, array() );
-		unset( $report['shared_gtins'], $report[ self::REPORT_SCAN_ID ] );
+		unset( $report['shared_gtins'], $report['failed_requests'], $report[ self::REPORT_SCAN_ID ] );
 		return $report;
 	}
 

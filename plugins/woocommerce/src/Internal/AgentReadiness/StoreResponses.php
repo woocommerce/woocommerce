@@ -100,6 +100,18 @@ class StoreResponses {
 	private bool $timeout_read = false;
 
 	/**
+	 * Most requests failed_requests() keeps.
+	 */
+	public const MAX_FAILED_REQUESTS = 20;
+
+	/**
+	 * Requests that got no answer, or an answer other than 2xx, 404 or 410, in the order sent.
+	 *
+	 * @var array<int, array{method:string,url:string,status:int,location:string,error:string,ms:int}>
+	 */
+	private array $failed = array();
+
+	/**
 	 * Responses by request.
 	 *
 	 * @var array<string, array{status:int,body:string,headers:array<string,string>,truncated:bool}|null>
@@ -574,6 +586,8 @@ class StoreResponses {
 			$this->last_timed_out = $this->timeouts > 0;
 			return null;
 		}
+		// One entry per request: the retry is the same request given more time, so only its outcome is kept.
+		$started  = microtime( true );
 		$send     = static fn( int $timeout ) => wp_remote_request(
 			$url,
 			$args + array(
@@ -591,6 +605,7 @@ class StoreResponses {
 			$this->retried = true;
 			$response      = $send( self::RETRY_TIMEOUT );
 		}
+		$this->note_failure( (string) ( $args['method'] ?? 'GET' ), $url, $response, $started );
 		$this->last_timed_out = self::is_timeout( $response );
 		if ( $this->last_timed_out && ++$this->timeouts >= self::MAX_TIMEOUTS ) {
 			$this->reachable = false;
@@ -629,6 +644,48 @@ class StoreResponses {
 		}
 		$message = $response->get_error_message();
 		return str_starts_with( $message, 'cURL error 28:' ) || false !== stripos( $message, 'timed out' );
+	}
+
+	/**
+	 * Keep a request that got no answer, or an answer other than 2xx, 404 or 410, for support:
+	 * a redirect, a firewall's 403 and a timeout read the same on the page, but need different fixes.
+	 *
+	 * @param string          $method   Request method.
+	 * @param string          $url      URL.
+	 * @param array|\WP_Error $response What wp_remote_request() returned.
+	 * @param float           $started  When the request started, from microtime().
+	 */
+	private function note_failure( string $method, string $url, $response, float $started ): void {
+		$status = is_wp_error( $response ) ? 0 : (int) wp_remote_retrieve_response_code( $response );
+		if ( ( $status >= 200 && $status < 300 ) || in_array( $status, array( 404, 410 ), true ) || count( $this->failed ) >= self::MAX_FAILED_REQUESTS ) {
+			return;
+		}
+		// The catalog search check posts an empty body on purpose: a JSON 400 is the route answering, so it passes.
+		if ( 'POST' === $method && 400 === $status && is_array( json_decode( wp_remote_retrieve_body( $response ), true ) ) ) {
+			return;
+		}
+		$location       = is_wp_error( $response ) ? '' : wp_remote_retrieve_header( $response, 'location' );
+		$location       = is_array( $location ) ? implode( ', ', $location ) : (string) $location;
+		$this->failed[] = array(
+			'method'   => $method,
+			'url'      => $url,
+			'status'   => $status,
+			// Without its query and fragment: a login or SSO redirect can carry a token there, and merchants share the download.
+			'location' => substr( $location, 0, strcspn( $location, '?#' ) ),
+			'error'    => is_wp_error( $response ) ? $response->get_error_message() : '',
+			'ms'       => (int) round( ( microtime( true ) - $started ) * 1000 ),
+		);
+	}
+
+	/**
+	 * The requests of this scan that got no answer, or an answer other than 2xx, 404 or 410, up to
+	 * MAX_FAILED_REQUESTS: the URL, the status (0 without an answer), where a redirect pointed,
+	 * the error and how long it took.
+	 *
+	 * @return array<int, array{method:string,url:string,status:int,location:string,error:string,ms:int}>
+	 */
+	public function failed_requests(): array {
+		return $this->failed;
 	}
 
 	/**

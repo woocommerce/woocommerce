@@ -192,6 +192,55 @@ class ReadinessRestControllerTest extends WC_REST_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox The support report lists the store's failed requests to itself with status, redirect target, error and time; the report readers leave them out.
+	 */
+	public function test_support_report_lists_failed_requests(): void {
+		update_option(
+			AgentReadiness::REPORT_OPTION,
+			array(
+				'generated_at'    => '2026-11-18T10:42:00+00:00',
+				'products'        => 0,
+				'store_checks'    => array(),
+				'checks'          => array(),
+				'failed_requests' => array(
+					array(
+						'method'   => 'GET',
+						'url'      => 'https://example.org/',
+						'status'   => 302,
+						'location' => 'https://example.org/wp-login.php?autologin=1',
+						'error'    => '',
+						'ms'       => 41,
+					),
+					array(
+						'method'   => 'GET',
+						'url'      => 'https://example.org/llms.txt',
+						'status'   => 0,
+						'location' => '',
+						'error'    => 'cURL error 28: Operation timed out',
+						'ms'       => 5003,
+					),
+				),
+			),
+			false
+		);
+		$text = $this->server->dispatch( new WP_REST_Request( 'GET', '/wc/v3/agent-readiness/support-report' ) )->get_data()['text'];
+
+		$this->assertStringContainsString( "### Failed store requests ###\n\nGET https://example.org/: HTTP 302, 41 ms. Redirects to: https://example.org/wp-login.php?autologin=1\nGET https://example.org/llms.txt: no answer, 5003 ms. Error: cURL error 28: Operation timed out\n", $text );
+		$report = $this->server->dispatch( new WP_REST_Request( 'GET', '/wc/v3/agent-readiness' ) )->get_data()['report'];
+		$this->assertArrayNotHasKey( 'failed_requests', $report, 'Only the support download shows them' );
+
+		$readiness = wc_get_container()->get( AgentReadiness::class );
+		$this->assertCount( 2, $readiness->failed_requests( '2026-11-18T10:42:00+00:00' ) );
+		$this->assertNull( $readiness->failed_requests( '2026-11-17T10:42:00+00:00' ), 'A newer scan stored while the download was built: its requests are not mixed in' );
+
+		$stored = get_option( AgentReadiness::REPORT_OPTION );
+		unset( $stored['failed_requests'] );
+		update_option( AgentReadiness::REPORT_OPTION, $stored, false );
+		$text = $this->server->dispatch( new WP_REST_Request( 'GET', '/wc/v3/agent-readiness/support-report' ) )->get_data()['text'];
+		$this->assertStringContainsString( "### Failed store requests ###\n\nNot recorded by the last check. Select Check again to record them.\n", $text, 'A report stored before this list doesn\'t say none failed' );
+	}
+
+	/**
 	 * @testdox The support report lists each check with its status and what was found, product counts with their IDs, and hides a same-cause check.
 	 */
 	public function test_support_report_after_a_check(): void {

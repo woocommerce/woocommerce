@@ -115,7 +115,7 @@ class SupportReport {
 			$this->store_checks( $report, $live )
 		);
 		if ( null !== $report ) {
-			$lines = array_merge( $lines, array( '' ), self::product_checks( $report ) );
+			$lines = array_merge( $lines, array( '' ), $this->failed_requests( (string) ( $report['generated_at'] ?? '' ) ), array( '' ), self::product_checks( $report ) );
 		}
 		return implode( "\n", $lines ) . "\n";
 	}
@@ -242,6 +242,40 @@ class SupportReport {
 				$line .= ' (not shown on the page)';
 			}
 			$lines[] = $line;
+		}
+		return $lines;
+	}
+
+	/**
+	 * The scan's requests to the store's own pages that failed, so support can tell a redirect from a
+	 * firewall block or a timeout.
+	 *
+	 * @param string $generated_at When the report the rest of the download shows was made.
+	 * @return string[]
+	 */
+	private function failed_requests( string $generated_at ): array {
+		$lines  = array( '### Failed store requests ###', '' );
+		$failed = $this->agent_readiness->failed_requests( $generated_at );
+		if ( null === $failed ) {
+			$lines[] = 'Not recorded by the last check. Select Check again to record them.';
+			return $lines;
+		}
+		if ( array() === $failed ) {
+			$lines[] = 'None';
+			return $lines;
+		}
+		foreach ( $failed as $request ) {
+			$line = sprintf( '%s %s: %s, %d ms', $request['method'], $request['url'], 0 === $request['status'] ? 'no answer' : 'HTTP ' . $request['status'], $request['ms'] );
+			if ( '' !== $request['location'] ) {
+				$line .= '. Redirects to: ' . $request['location'];
+			}
+			if ( '' !== $request['error'] ) {
+				$line .= '. Error: ' . $request['error'];
+			}
+			$lines[] = $line;
+		}
+		if ( count( $failed ) >= StoreResponses::MAX_FAILED_REQUESTS ) {
+			$lines[] = sprintf( 'At most %d are listed.', StoreResponses::MAX_FAILED_REQUESTS );
 		}
 		return $lines;
 	}
