@@ -223,6 +223,13 @@ class WC_Coupon_Data_Store_CPT extends WC_Data_Store_WP implements WC_Coupon_Dat
 			if ( doing_action( 'save_post' ) ) {
 				$GLOBALS['wpdb']->update( $GLOBALS['wpdb']->posts, $post_data, array( 'ID' => $coupon->get_id() ) );
 				clean_post_cache( $coupon->get_id() );
+
+				// This write fires no `post_updated`, so clear the lookups CouponCodeLookupInvalidator would on a rename.
+				if ( isset( $changes['code'] ) ) {
+					$invalidator = wc_get_container()->get( CouponCodeLookupInvalidator::class );
+					$invalidator->invalidate( (string) $coupon->get_data()['code'] );
+					$invalidator->invalidate( (string) $changes['code'] );
+				}
 			} else {
 				wp_update_post( PostDataSlashing::slash( array_merge( array( 'ID' => $coupon->get_id() ), $post_data ) ) );
 			}
