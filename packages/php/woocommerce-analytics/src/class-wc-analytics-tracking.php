@@ -528,9 +528,9 @@ class WC_Analytics_Tracking {
 	/**
 	 * Get the visitor's session properties from the session cookie.
 	 *
-	 * Request-derived, so these are for the server-fired path only. The cookie is
-	 * written and read by the client's own SessionManager, which supplies these
-	 * properties directly on events it sends.
+	 * Request-derived, so these are for the server-fired path only. The client's
+	 * SessionManager supplies these properties directly on events it sends. A cookie
+	 * from write_session_cookie() has only the session id.
 	 *
 	 * @since 0.16.7
 	 *
@@ -724,8 +724,8 @@ class WC_Analytics_Tracking {
 			&& ! empty( $_COOKIE['tk_ai'] )
 			&& is_ssl() // The cookie is `secure`, like the client's.
 			&& ! headers_sent()
-			// A cross-site link does not send the `SameSite=Strict` cookie, so a missing one may still be live.
-			// Without the header, the request may be one of those.
+			// A cross-site link does not send the `SameSite=Strict` cookie, so a live session can look expired.
+			// Write only when the header says the request is not cross-site; one without it may be.
 			&& in_array( sanitize_text_field( wp_unslash( $_SERVER['HTTP_SEC_FETCH_SITE'] ?? '' ) ), array( 'same-origin', 'same-site', 'none' ), true )
 			&& ! self::is_uuid( self::get_session_details()['session_id'] ?? null );
 	}
