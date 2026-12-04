@@ -58,13 +58,22 @@ function referrerPath(): string {
 		: '';
 }
 
+// Same as Found_From::PERSON_PREFIXES and Found_From::UUID in PHP.
+const PERSON_SEGMENT =
+	/\/(author|members|member|profile|profiles|user|users|ref|referral|affiliate|affiliates)\/[^/]+/gi;
+const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
+
 /**
- * A path with its all-digit segments as `0`, as the server's page key has them, so order numbers never sit in the cookie.
+ * A path with all-digit segments, names after profile prefixes and UUIDs as `0`, as the server's page key has them,
+ * so order numbers and names never sit in the cookie.
  *
  * @param path - Path.
  */
-function withoutNumbers( path: string ): string {
-	return path.replace( /\/[0-9]+(?=\/|$)/g, '/0' );
+function withoutIdentifiers( path: string ): string {
+	return path
+		.replace( /\/[0-9]+(?=\/|$)/g, '/0' )
+		.replace( PERSON_SEGMENT, '/$1/0' )
+		.replace( UUID, '0' );
 }
 
 /**
@@ -166,7 +175,9 @@ export function rememberFoundFrom(
 		[
 			productIds,
 			here,
-			isPrivatePage( from, privatePages ) ? '' : withoutNumbers( from ),
+			isPrivatePage( from, privatePages )
+				? ''
+				: withoutIdentifiers( from ),
 		],
 	] );
 	if ( value === '' ) {

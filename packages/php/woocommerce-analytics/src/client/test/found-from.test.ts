@@ -91,6 +91,29 @@ describe( 'rememberFoundFrom', () => {
 	} );
 
 	it.each( [
+		[ 'https://shop.example/author/Jane-Smith/', '/author/0/' ],
+		[
+			'https://shop.example/en/members/jane/activity/',
+			'/en/members/0/activity/',
+		],
+		[
+			'https://shop.example/wishlist/view/3f2a9c1e-77b0-4c1d-9a55-0d6c2e1f8a90/',
+			'/wishlist/view/0/',
+		],
+	] )(
+		'stores names and UUIDs in the previous page as 0: %s',
+		( referrer, stored ) => {
+			setReferrer( referrer );
+
+			rememberFoundFrom( [ 12 ], PRIVATE_PAGES );
+
+			expect( storedEntries() ).toEqual( [
+				[ [ 12 ], '/product/shirt/', stored ],
+			] );
+		}
+	);
+
+	it.each( [
 		'https://shop.example/checkout/order-received/1550/?key=wc_order_x',
 		'https://shop.example/checkout/Bestellung-Erhalten/1550/',
 		'https://shop.example/my-account/view-order/1550/',

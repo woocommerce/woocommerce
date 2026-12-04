@@ -252,6 +252,13 @@ class Found_From_Test extends BaseTestCase {
 			'leading double slash'     => array( '{home}//shop/', '//shop' ),
 			'not a word boundary'      => array( '/my-accounts/', '/my-accounts' ),
 			'search inside a category' => array( '/category/search/term/', '/category/search' ),
+			'name after author'        => array( '/author/Jane-Smith/page/2/', '/author/0' ),
+			'name after members'       => array( '/members/jane/activity/', '/members/0/activity' ),
+			'profile prefix deeper'    => array( '/en/user/jane/', '/en/user/0' ),
+			'profile prefix alone'     => array( '/author/', '/author' ),
+			'prefix inside a word'     => array( '/memberships/gold/', '/memberships/gold' ),
+			'uuid'                     => array( '/wishlist/view/3F2A9C1E-77B0-4C1D-9A55-0D6C2E1F8A90/', '/wishlist/view/0' ),
+			'uuid inside a segment'    => array( '/order-3f2a9c1e-77b0-4c1d-9a55-0d6c2e1f8a90/', '/order-0' ),
 		);
 	}
 
@@ -597,6 +604,9 @@ class Found_From_Test extends BaseTestCase {
 	public function test_stored_values_that_are_not_page_keys_read_as_empty(): void {
 		$this->assertSame( '', Found_From::from_cart_item( array( Found_From::CART_ITEM_KEY => 'Jane Doe <jane@example.com>' ) ) );
 		$this->assertSame( '/product-category/0', Found_From::from_cart_item( array( Found_From::CART_ITEM_KEY => '/product-category/0' ) ) );
+		$this->assertSame( '', Found_From::from_cart_item( array( Found_From::CART_ITEM_KEY => '/author/jane-smith' ) ) );
+		$this->assertSame( '', Found_From::from_cart_item( array( Found_From::CART_ITEM_KEY => '/wishlist/3f2a9c1e-77b0-4c1d-9a55-0d6c2e1f8a90' ) ) );
+		$this->assertSame( '/author/0', Found_From::from_cart_item( array( Found_From::CART_ITEM_KEY => '/author/0' ) ) );
 	}
 
 	/**

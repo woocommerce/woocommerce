@@ -41,6 +41,16 @@ class Found_From {
 	private const MAX_KEY_LENGTH = 512;
 
 	/**
+	 * Profile and referral page prefixes: the segment after one is a person's name, so page keys store it as `0`.
+	 */
+	private const PERSON_PREFIXES = 'author|members|member|profile|profiles|user|users|ref|referral|affiliate|affiliates';
+
+	/**
+	 * A UUID, which page keys store as `0`: in a path it is usually a private link, such as a shared wishlist.
+	 */
+	private const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
+
+	/**
 	 * Whether found-from pages are recorded. Only the ClickHouse events use them.
 	 *
 	 * @internal Not for use outside this package; the contract may change.
@@ -129,8 +139,12 @@ class Found_From {
 		}
 		// A key cut at the length limit can end in part of a segment, such as `/123` from `/123x`.
 		$whole_segments = self::MAX_KEY_LENGTH === mb_strlen( $value, 'UTF-8' ) ? (string) preg_replace( '~/[^/]*$~', '', $value ) : $value;
-		// No query, fragment, email, upper-case letter, or all-digit segment other than `0`.
-		if ( preg_match( '~[?#@A-Z]|%40~', $value ) || preg_match( '~/(?!0(?:/|$))[0-9]+(?=/|$)~', $whole_segments ) || self::is_account_or_order_page( $value ) ) {
+		// No query, fragment, email, upper-case letter, UUID, or all-digit segment or name after a profile prefix other than `0`.
+		if (
+			preg_match( '~[?#@A-Z]|%40|' . self::UUID . '~', $value )
+			|| preg_match( '~/(?!0(?:/|$))[0-9]+(?=/|$)|/(?:' . self::PERSON_PREFIXES . ')/(?!0(?:/|$))[^/]+~', $whole_segments )
+			|| self::is_account_or_order_page( $value )
+		) {
 			return '';
 		}
 
@@ -194,7 +208,8 @@ class Found_From {
 	 * Normalize a URL or path into a page key, with the same rules as the analytics tables' page key.
 	 *
 	 * Lower-case path without query or fragment; a trailing `/page/N/` dropped; all-digit segments become `0`;
-	 * `/search/<anything>` becomes `/search`; trailing slashes dropped (`/` stays); cut at 512 characters.
+	 * `/search/<anything>` becomes `/search`; the segment after a profile prefix (`/author/<name>`) and any UUID
+	 * become `0`; trailing slashes dropped (`/` stays); cut at 512 characters.
 	 *
 	 * @param string $url A URL, or a path starting with `/`.
 	 * @return string The page key, or an empty string for no URL, another host, or a page that may not be stored.
@@ -226,6 +241,8 @@ class Found_From {
 		$doubled = str_replace( '/', '//', $path . '/' );
 		$path    = str_replace( '//', '/', (string) preg_replace( '~/[0-9]+/~', '/0/', $doubled ) );
 		$path    = (string) preg_replace( '~/search/.*$~', '/search', $path );
+		$path    = (string) preg_replace( '~/(' . self::PERSON_PREFIXES . ')/[^/]+~', '/$1/0', $path );
+		$path    = (string) preg_replace( '~' . self::UUID . '~', '0', $path );
 		$path    = rtrim( $path, '/' );
 		$key     = '' === $path ? '/' : $path;
 		$key     = mb_substr( $key, 0, self::MAX_KEY_LENGTH, 'UTF-8' );
