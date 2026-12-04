@@ -21,9 +21,9 @@ class ProductsList {
 	private const STOCK_ONLY_CHANGES = array( 'stock_quantity', 'stock_status', 'total_sales', 'date_modified' );
 
 	/**
-	 * Meta the brand and MPN checks read. A save can change only these, and get_changes() lists properties.
+	 * Meta the brand, MPN and GTIN checks read. A save can change only these, and get_changes() lists properties.
 	 */
-	private const READINESS_META = array( '_wc_gla_brand', '_wc_gla_mpn' );
+	private const READINESS_META = array( '_wc_gla_brand', '_wc_gla_mpn', ...ProductFields::GTIN_PLUGIN_META_KEYS );
 
 
 	/**
@@ -114,7 +114,7 @@ class ProductsList {
 	}
 
 	/**
-	 * Whether this save changes the brand or MPN meta the checks read.
+	 * Whether this save changes the brand, MPN or GTIN meta the checks read.
 	 *
 	 * @param \WC_Product $product Product being saved.
 	 */

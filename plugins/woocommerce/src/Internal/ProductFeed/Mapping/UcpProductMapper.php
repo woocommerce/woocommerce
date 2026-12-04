@@ -3,6 +3,7 @@ declare( strict_types = 1 );
 
 namespace Automattic\WooCommerce\Internal\ProductFeed\Mapping;
 
+use Automattic\WooCommerce\Internal\AgentReadiness\ProductFields;
 use Automattic\WooCommerce\StoreApi\Formatters\MoneyFormatter;
 use Automattic\WooCommerce\StoreApi\SchemaController;
 use Automattic\WooCommerce\StoreApi\Schemas\V1\ProductSchema;
@@ -810,8 +811,8 @@ class UcpProductMapper implements ProductShapeMapperInterface {
 	}
 
 	/**
-	 * Build a variant's barcodes from its GTIN, normalized and validated by the product structured data,
-	 * so the catalog and the structured data never disagree on a GTIN.
+	 * Build a variant's barcodes from its GTIN, read as AI shopping health reads it (WooCommerce's GTIN
+	 * field, else a barcode plugin's), then normalized and validated as the product structured data does.
 	 *
 	 * A variation's GTIN is its own: the parent's identifies a different item.
 	 *
@@ -823,7 +824,7 @@ class UcpProductMapper implements ProductShapeMapperInterface {
 		if ( ! $structured_data instanceof \WC_Structured_Data ) {
 			return array();
 		}
-		$gtin = (string) $structured_data->prepare_gtin( (string) $product->get_global_unique_id() );
+		$gtin = (string) $structured_data->prepare_gtin( ProductFields::gtin( $product ) );
 		if ( ! $structured_data->is_valid_gtin( $gtin ) ) {
 			return array();
 		}

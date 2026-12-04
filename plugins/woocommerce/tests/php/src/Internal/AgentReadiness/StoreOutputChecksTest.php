@@ -4,7 +4,9 @@ declare( strict_types = 1 );
 namespace Automattic\WooCommerce\Tests\Internal\AgentReadiness;
 
 use Automattic\WooCommerce\Enums\ProductStockStatus;
+use Automattic\WooCommerce\Internal\AgentReadiness\Checks\MissingGtinCheck;
 use Automattic\WooCommerce\Internal\AgentReadiness\JsonLd;
+use Automattic\WooCommerce\Internal\AgentReadiness\ProductScan;
 use Automattic\WooCommerce\Internal\AgentReadiness\RemoteRules;
 use Automattic\WooCommerce\Internal\AgentReadiness\StoreOutputChecks;
 use Automattic\WooCommerce\Internal\AgentReadiness\StoreResponses;
@@ -1215,6 +1217,23 @@ class StoreOutputChecksTest extends WC_Unit_Test_Case {
 		$product->set_virtual( true );
 		$product->save();
 		$this->assertNull( $this->served_identifiers( $product, array( $plugin ) )['gtin'], 'A virtual product needs no GTIN' );
+	}
+
+	/**
+	 * @testdox A GTIN kept by a barcode plugin is judged like WooCommerce's own, and the page check agrees with missing_gtin.
+	 */
+	public function test_served_gtin_from_a_barcode_plugin(): void {
+		$product = WC_Helper_Product::create_simple_product();
+		$product->update_meta_data( '_alg_ean', '4006381333931' );
+		$product->save();
+		$plugin = array(
+			'@type' => 'Product',
+			'name'  => $product->get_name(),
+		);
+
+		$this->assertTrue( $this->served_identifiers( $product, array( $plugin + array( 'gtin13' => '4006381333931' ) ) )['gtin'], 'The plugin prints its GTIN' );
+		$this->assertFalse( ( new MissingGtinCheck() )->fails( $product, new ProductScan() ), 'The same GTIN counts in missing_gtin' );
+		$this->assertFalse( $this->served_identifiers( $product, array( $plugin ) )['gtin'], 'The product has a GTIN the page doesn\'t give' );
 	}
 
 	/**

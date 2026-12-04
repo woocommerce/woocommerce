@@ -154,6 +154,20 @@ class ProductsListTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox A save that changes only a barcode plugin's GTIN tests the product again.
+	 */
+	public function test_barcode_plugin_gtin_save_is_rechecked(): void {
+		$product = WC_Helper_Product::create_simple_product();
+		$this->readiness->refresh_report();
+		$this->assertContains( 'missing_gtin', ProductFailures::for_product( $product->get_id() ) );
+
+		$product->update_meta_data( '_alg_ean', '4006381333931' );
+		$product->save();
+
+		$this->assertNotContains( 'missing_gtin', ProductFailures::for_product( $product->get_id() ) );
+	}
+
+	/**
 	 * @testdox A save that changes nothing doesn't test the product again.
 	 */
 	public function test_unchanged_save_is_skipped(): void {

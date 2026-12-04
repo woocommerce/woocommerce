@@ -768,54 +768,83 @@ class ProductScan {
 			// The GTINs are compared in PHP, with the same normalisation the checks
 			// use: SQLite (Studio, Playground) has no TRIM( LEADING ) and no charset
 			// introducers, and its IF() is always false for a comparison.
-			// Memory holds one owner id per distinct GTIN, read in batches.
-			$owners  = array();
-			$shared  = array();
-			$last_id = 0;
+			// Rows come in post order, in batches, so each item's GTIN is picked as
+			// ProductFields::gtin() picks it: WooCommerce's field, else the first
+			// barcode plugin field that has one. Memory holds one owner id per
+			// distinct GTIN.
+			$keys      = array_merge( array( '_global_unique_id' ), ProductFields::GTIN_PLUGIN_META_KEYS );
+			$positions = array_flip( $keys );
+			$in        = implode( ', ', array_fill( 0, count( $keys ), '%s' ) );
+			$owners    = array();
+			$shared    = array();
+			$record    = static function ( int $owner, string $gtin ) use ( &$owners, &$shared ): void {
+				$key = ProductFields::gtin_key( $gtin );
+				if ( ! isset( $owners[ $key ] ) ) {
+					$owners[ $key ] = $owner;
+				} elseif ( $owners[ $key ] !== $owner ) {
+					$shared[ $key ] = true;
+				}
+			};
+
+			$last_post = 0;
+			$last_meta = 0;
+			$item      = 0;
+			$owner     = 0;
+			$position  = PHP_INT_MAX;
+			$gtin      = '';
 			do {
+				// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- $in holds placeholders.
 				$rows = (array) $wpdb->get_results(
 					$wpdb->prepare(
 						"
-						SELECT pm.meta_id, CASE WHEN p.post_type = %s THEN p.post_parent ELSE p.ID END AS owner_id, pm.meta_value
+						SELECT pm.post_id, pm.meta_id, CASE WHEN p.post_type = %s THEN p.post_parent ELSE p.ID END AS owner_id, pm.meta_key, pm.meta_value
 						FROM {$wpdb->postmeta} pm
 						INNER JOIN {$wpdb->posts} p ON p.ID = pm.post_id
 						INNER JOIN {$wpdb->posts} owner ON owner.ID = CASE WHEN p.post_type = %s THEN p.post_parent ELSE p.ID END
-						WHERE pm.meta_key = %s
-							AND pm.meta_id > %d
+						WHERE pm.meta_key IN ( {$in} )
+							AND ( pm.post_id > %d OR ( pm.post_id = %d AND pm.meta_id > %d ) )
 							AND pm.meta_value != ''
 							AND p.post_type IN ( %s, %s )
 							AND p.post_status = %s
 							AND owner.post_status = %s
-						ORDER BY pm.meta_id
+						ORDER BY pm.post_id, pm.meta_id
 						LIMIT %d
 						",
-						'product_variation',
-						'product_variation',
-						'_global_unique_id',
-						$last_id,
-						'product',
-						'product_variation',
-						'publish',
-						'publish',
-						self::GTIN_BATCH
+						array_merge(
+							array( 'product_variation', 'product_variation' ),
+							$keys,
+							array( $last_post, $last_post, $last_meta, 'product', 'product_variation', 'publish', 'publish', self::GTIN_BATCH )
+						)
 					),
 					ARRAY_N
 				);
+				// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber
 				foreach ( $rows as $row ) {
-					$last_id = (int) $row[0];
-					$owner   = (int) $row[1];
-					$gtin    = ProductFields::normalise_gtin( (string) $row[2] );
-					if ( '' === $gtin ) {
+					$last_post = (int) $row[0];
+					$last_meta = (int) $row[1];
+					if ( $last_post !== $item ) {
+						if ( '' !== $gtin ) {
+							$record( $owner, $gtin );
+						}
+						$item     = $last_post;
+						$owner    = (int) $row[2];
+						$position = PHP_INT_MAX;
+						$gtin     = '';
+					}
+					$row_position = $positions[ (string) $row[3] ] ?? PHP_INT_MAX;
+					if ( $row_position >= $position ) {
 						continue;
 					}
-					$key = ProductFields::gtin_key( $gtin );
-					if ( ! isset( $owners[ $key ] ) ) {
-						$owners[ $key ] = $owner;
-					} elseif ( $owners[ $key ] !== $owner ) {
-						$shared[ $key ] = true;
+					$value = ProductFields::normalise_gtin( (string) $row[4] );
+					if ( '' !== $value ) {
+						$position = $row_position;
+						$gtin     = $value;
 					}
 				}
 			} while ( array() !== $rows );
+			if ( '' !== $gtin ) {
+				$record( $owner, $gtin );
+			}
 
 			$this->shared_gtins = $shared;
 		}

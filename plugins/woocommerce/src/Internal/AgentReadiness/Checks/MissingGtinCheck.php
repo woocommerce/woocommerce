@@ -93,7 +93,7 @@ class MissingGtinCheck extends AbstractReadinessCheck {
 	 * @param \WC_Product $item Product or variation.
 	 */
 	private static function lacks_gtin( \WC_Product $item ): bool {
-		return ProductFields::needs_identifiers( $item ) && '' === ProductFields::normalise_gtin( (string) $item->get_global_unique_id() );
+		return ProductFields::needs_identifiers( $item ) && '' === ProductFields::gtin( $item );
 	}
 
 	/**

@@ -431,6 +431,23 @@ class UcpProductMapperTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox A GTIN kept by a barcode plugin should be sent when WooCommerce's GTIN field is empty, and WooCommerce's should win when both are set.
+	 */
+	public function test_barcode_plugin_gtin_is_sent(): void {
+		$mapper  = new UcpProductMapper( 'USD' );
+		$product = WC_Helper_Product::create_simple_product();
+		$product->update_meta_data( '_alg_ean', '4006381333931' );
+		$product->save();
+
+		$this->assertSame( '4006381333931', $mapper->map_product( $product )['variants'][0]['barcodes'][0]['value'] );
+
+		$product->set_global_unique_id( '036000291452' );
+		$product->save();
+
+		$this->assertSame( '036000291452', $mapper->map_product( $product )['variants'][0]['barcodes'][0]['value'] );
+	}
+
+	/**
 	 * @testdox Each variation should send its own GTIN, not the parent's.
 	 */
 	public function test_variation_sends_its_own_gtin(): void {

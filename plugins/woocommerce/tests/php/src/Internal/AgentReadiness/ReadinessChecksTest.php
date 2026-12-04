@@ -357,7 +357,7 @@ class ReadinessChecksTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Shared GTINs are the ones the MySQL query with TRIM( LEADING '0' ) found: leading zeros and separators ignored, one owner per variable product, unpublished products and variations left out.
+	 * @testdox Shared GTINs are the ones the MySQL query with TRIM( LEADING '0' ) found: leading zeros and separators ignored, one owner per variable product, unpublished products and variations left out, barcode plugin fields read in order.
 	 */
 	public function test_shared_gtins_match_the_mysql_query(): void {
 		$set    = static function ( int $id, string $gtin ): void {
@@ -401,10 +401,20 @@ class ReadinessChecksTest extends WC_Unit_Test_Case {
 		);
 		$set( $hidden, '55123457' );
 		$set( $simple(), '55123457' );
+		// Barcode plugin fields: one GTIN in three plugins' fields, and a plugin value
+		// behind a filled WooCommerce field that is not read.
+		update_post_meta( $simple(), '_alg_ean', '73513537' );
+		update_post_meta( $simple(), '_ts_gtin', '0073513537' );
+		$behind = $simple();
+		$set( $behind, ' ' );
+		update_post_meta( $behind, '_wc_gla_gtin', '73513537' );
+		$hides = $simple();
+		$set( $hides, '50000003' );
+		update_post_meta( $hides, '_wc_gla_gtin', '96385074' );
 
 		$found = ( new ProductScan() )->shared_gtins();
 		sort( $found );
-		$this->assertSame( array( '12345601', '4006381333931' ), $found );
+		$this->assertSame( array( '12345601', '73513537', '4006381333931' ), $found );
 		$this->assertSame( $this->shared_gtins_by_mysql(), $found, 'Same result as the query this replaced' );
 
 		// Two rows per batch, so the shared GTINs span batches.
@@ -417,29 +427,51 @@ class ReadinessChecksTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * Shared GTINs as the earlier query found them, with TRIM( LEADING '0' ), which SQLite can't run.
+	 * Shared GTINs as the earlier MySQL query found them, barcode plugin fields included, with TRIM( LEADING '0' ), which SQLite can't run.
 	 *
 	 * @return array<int, string>
 	 */
 	private function shared_gtins_by_mysql(): array {
 		global $wpdb;
-		$normalised = 'pm.meta_value';
-		foreach ( ProductFields::GTIN_SEPARATORS as $separator ) {
-			$normalised = "REPLACE( {$normalised}, _utf8mb4 X'" . bin2hex( $separator ) . "', '' )";
-		}
-		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery
+		$normalise     = static function ( string $column ): string {
+			foreach ( ProductFields::GTIN_SEPARATORS as $separator ) {
+				$column = "REPLACE( {$column}, _utf8mb4 X'" . bin2hex( $separator ) . "', '' )";
+			}
+			return $column;
+		};
+		$value         = $normalise( 'pm.meta_value' );
+		$earlier       = $normalise( 'earlier.meta_value' );
+		$keys          = array_merge( array( '_global_unique_id' ), ProductFields::GTIN_PLUGIN_META_KEYS );
+		$in            = implode( ', ', array_fill( 0, count( $keys ), '%s' ) );
+		$order         = static function ( string $column ) use ( $keys, $wpdb ): string {
+			$cases = '';
+			foreach ( $keys as $position => $key ) {
+				$cases .= $wpdb->prepare( ' WHEN %s THEN %d', $key, $position );
+			}
+			return "CASE {$column}{$cases} END";
+		};
+		$earlier_order = $order( 'earlier.meta_key' );
+		$value_order   = $order( 'pm.meta_key' );
+		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber, WordPress.DB.DirectDatabaseQuery
 		$gtins = $wpdb->get_col(
 			$wpdb->prepare(
 				"
 				SELECT owned.gtin
 				FROM (
 					SELECT DISTINCT IF( p.post_type = %s, p.post_parent, p.ID ) AS owner_id,
-						TRIM( LEADING '0' FROM {$normalised} ) AS gtin
+						TRIM( LEADING '0' FROM {$value} ) AS gtin
 					FROM {$wpdb->postmeta} pm
 					INNER JOIN {$wpdb->posts} p ON p.ID = pm.post_id
 					INNER JOIN {$wpdb->posts} owner ON owner.ID = IF( p.post_type = %s, p.post_parent, p.ID )
-					WHERE pm.meta_key = %s
-						AND pm.meta_value != ''
+					WHERE pm.meta_key IN ( {$in} )
+						AND {$value} != ''
+						AND NOT EXISTS (
+							SELECT 1 FROM {$wpdb->postmeta} earlier
+							WHERE earlier.post_id = pm.post_id
+								AND earlier.meta_key IN ( {$in} )
+								AND {$earlier_order} < {$value_order}
+								AND {$earlier} != ''
+						)
 						AND p.post_type IN ( %s, %s )
 						AND p.post_status = %s
 						AND owner.post_status = %s
@@ -447,19 +479,65 @@ class ReadinessChecksTest extends WC_Unit_Test_Case {
 				GROUP BY owned.gtin
 				HAVING COUNT(*) > 1
 				",
-				'product_variation',
-				'product_variation',
-				'_global_unique_id',
-				'product',
-				'product_variation',
-				'publish',
-				'publish'
+				array_merge(
+					array( 'product_variation', 'product_variation' ),
+					$keys,
+					$keys,
+					array( 'product', 'product_variation', 'publish', 'publish' )
+				)
 			)
 		);
-		// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery
+		// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber, WordPress.DB.DirectDatabaseQuery
 		$gtins = array_map( 'strval', (array) $gtins );
 		sort( $gtins );
 		return $gtins;
+	}
+
+	/**
+	 * @testdox A GTIN from a barcode plugin counts in the missing, invalid and duplicate checks; WooCommerce's GTIN field is read first.
+	 */
+	public function test_barcode_plugin_gtins_count_in_every_gtin_check(): void {
+		$missing   = new MissingGtinCheck();
+		$invalid   = SimpleCheck::table()['invalid_gtin'];
+		$duplicate = new DuplicateGtinCheck();
+
+		$ean = WC_Helper_Product::create_simple_product();
+		update_post_meta( $ean->get_id(), '_alg_ean', '4006381333931' );
+		$ean = wc_get_product( $ean->get_id() );
+
+		$variable = WC_Helper_Product::create_variation_product();
+		$valid    = array( '12345601', '12345618', '12345625', '12345632', '12345649', '12345656', '12345663', '12345670' );
+		foreach ( array_values( $variable->get_children() ) as $i => $child_id ) {
+			update_post_meta( $child_id, '_ts_gtin', $valid[ $i ] );
+		}
+		ProductFields::forget_variations( $variable->get_id() );
+		$variable = wc_get_product( $variable->get_id() );
+
+		$google = WC_Helper_Product::create_simple_product();
+		update_post_meta( $google->get_id(), '_wc_gla_gtin', '4006381333932' );
+		$google = wc_get_product( $google->get_id() );
+
+		// Same EAN as $ean, in WooCommerce's field, plus an older plugin value that is not read.
+		$core = WC_Helper_Product::create_simple_product();
+		update_post_meta( $core->get_id(), '_global_unique_id', '04006381333931' );
+		update_post_meta( $core->get_id(), '_alg_ean', '036000291452' );
+		$core  = wc_get_product( $core->get_id() );
+		$other = WC_Helper_Product::create_simple_product();
+		update_post_meta( $other->get_id(), '_global_unique_id', '036000291452' );
+		$other = wc_get_product( $other->get_id() );
+
+		$scan = new ProductScan();
+		$this->assertSame( '4006381333931', ProductFields::gtin( $ean ) );
+		$this->assertSame( '04006381333931', ProductFields::gtin( $core ), 'WooCommerce\'s GTIN field is read first' );
+		$this->assertFalse( $missing->fails( $ean, $scan ), 'An EAN for WooCommerce GTIN is a GTIN' );
+		$this->assertFalse( $invalid->fails( $ean, $scan ) );
+		$this->assertFalse( $missing->fails( $variable, $scan ), 'Germanized GTINs on each variation' );
+		$this->assertFalse( $invalid->fails( $variable, $scan ) );
+		$this->assertFalse( $missing->fails( $google, $scan ) );
+		$this->assertTrue( $invalid->fails( $google, $scan ), 'A Google for WooCommerce GTIN with a wrong check digit' );
+		$this->assertTrue( $duplicate->fails( $ean, $scan ), 'The plugin GTIN is shared with another product\'s GTIN field' );
+		$this->assertTrue( $duplicate->fails( $core, $scan ) );
+		$this->assertFalse( $duplicate->fails( $other, $scan ), 'A plugin value behind a filled GTIN field is not read, so it shares nothing' );
 	}
 
 	/**

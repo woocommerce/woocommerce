@@ -19,6 +19,12 @@ class ProductFields {
 	public const GTIN_SEPARATORS = array( '-', ' ', "\t", "\n", "\r", "\x0B", "\x0C", "\u{00A0}", "\u{2007}", "\u{202F}", "\u{FEFF}" );
 
 	/**
+	 * Meta keys of barcode plugins that keep a GTIN outside WooCommerce's GTIN field, in the
+	 * order gtin() reads them: EAN for WooCommerce, Germanized, Google for WooCommerce.
+	 */
+	public const GTIN_PLUGIN_META_KEYS = array( '_alg_ean', '_ts_gtin', '_wc_gla_gtin' );
+
+	/**
 	 * Plain-text description, falling back to the short description, as feeds do.
 	 *
 	 * @param \WC_Product $product Product.
@@ -198,7 +204,7 @@ class ProductFields {
 	}
 
 	/**
-	 * Normalised GTINs on the product and its published variations.
+	 * Normalised GTINs of the product and its published variations, as gtin() reads them.
 	 *
 	 * @param \WC_Product $product Product.
 	 * @return array<int, string>
@@ -206,12 +212,30 @@ class ProductFields {
 	public static function gtins( \WC_Product $product ): array {
 		$gtins = array();
 		foreach ( array_merge( array( $product ), self::variations( $product ) ) as $item ) {
-			$gtin = self::normalise_gtin( (string) $item->get_global_unique_id() );
+			$gtin = self::gtin( $item );
 			if ( '' !== $gtin ) {
 				$gtins[] = $gtin;
 			}
 		}
 		return array_values( array_unique( $gtins ) );
+	}
+
+	/**
+	 * The normalised GTIN of a product or variation, or '': WooCommerce's GTIN field, else the
+	 * first barcode plugin field that has one. Every check and the UCP catalog read it here.
+	 *
+	 * @param \WC_Product $item Product or variation.
+	 */
+	public static function gtin( \WC_Product $item ): string {
+		$gtin = self::normalise_gtin( (string) $item->get_global_unique_id() );
+		foreach ( self::GTIN_PLUGIN_META_KEYS as $key ) {
+			if ( '' !== $gtin ) {
+				break;
+			}
+			$value = $item->get_meta( $key );
+			$gtin  = self::normalise_gtin( is_scalar( $value ) ? (string) $value : '' );
+		}
+		return $gtin;
 	}
 
 	/**
