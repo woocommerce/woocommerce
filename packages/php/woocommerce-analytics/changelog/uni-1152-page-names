@@ -1,0 +1,4 @@
+Significance: minor
+Type: added
+
+Name the page each analytics event comes from, and the page before it, by what the page shows rather than its URL, on stores with ClickHouse enabled.

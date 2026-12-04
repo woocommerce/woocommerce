@@ -1,0 +1,142 @@
+/**
+ * @jest-environment-options {"url": "https://shop.example.com/product/boot/"}
+ */
+
+/**
+ * External dependencies
+ */
+import {
+	afterEach,
+	beforeEach,
+	describe,
+	expect,
+	it,
+	jest,
+} from '@jest/globals';
+
+/**
+ * Internal dependencies
+ */
+import { Analytics } from '../analytics';
+import { COOKIE_NAME } from '../constants';
+import { rememberPage } from '../page-name';
+import SessionManager from '../session-manager';
+import type { AnalyticsConfig } from '../types/shared';
+
+type SentEvent = Record< string, unknown >;
+
+const setReferrer = ( referrer: string ) => {
+	Object.defineProperty( document, 'referrer', {
+		value: referrer,
+		configurable: true,
+	} );
+};
+
+/**
+ * Run analytics on this page and return the events it sends, keyed by event name.
+ *
+ * @param config - Analytics config for the page.
+ */
+const runPage = (
+	config: Partial< AnalyticsConfig >
+): Record< string, SentEvent > => {
+	const sent: Record< string, SentEvent > = {};
+	const analytics = new Analytics( new SessionManager(), {
+		eventQueue: [ { eventName: 'product_view', props: { pi: 12 } } ],
+		commonProps: {},
+		pages: {},
+		...config,
+		features: { ch: true, sessionTracking: true, ...config.features },
+	} );
+
+	if ( config.features?.proxy ) {
+		// @ts-expect-error -- the API client is private; record what it would send.
+		analytics.apiClient.addEvent = ( name: string, props: SentEvent ) => {
+			sent[ name ] = props;
+		};
+	} else {
+		window._wca = {
+			push: ( props: SentEvent ) => {
+				sent[
+					String( props._en ).replace( 'woocommerceanalytics_', '' )
+				] = props;
+			},
+		};
+	}
+
+	analytics.init();
+	return sent;
+};
+
+describe( 'page names on events', () => {
+	beforeEach( () => {
+		window.wp_has_consent = () => true;
+	} );
+
+	afterEach( () => {
+		delete window.wp_has_consent;
+		delete window._wca;
+		window.localStorage.clear();
+		setReferrer( '' );
+		document.cookie = `${ COOKIE_NAME }=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT`;
+		document.cookie =
+			'tk_ai=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT';
+		jest.restoreAllMocks();
+	} );
+
+	it.each( [
+		[ 'direct pixel', false ],
+		[ 'proxy tracking', true ],
+	] )(
+		'sends this page and the page before on every event with %s',
+		( _, proxy ) => {
+			window.history.pushState( {}, '', '/product-category/shoes/' );
+			rememberPage( 'term:45' );
+			window.history.pushState( {}, '', '/product/boot/' );
+			setReferrer( 'https://shop.example.com/product-category/shoes/' );
+
+			const sent = runPage( { page: 'product:12', features: { proxy } } );
+
+			for ( const name of [
+				'session_started',
+				'page_view',
+				'product_view',
+			] ) {
+				expect( sent[ name ] ).toMatchObject( {
+					page: 'product:12',
+					from_page: 'term:45',
+				} );
+			}
+		}
+	);
+
+	it( 'sends an empty page before when the shopper came from another site', () => {
+		setReferrer( 'https://search.example/?q=boots' );
+
+		const sent = runPage( { page: 'product:12' } );
+
+		expect( sent.page_view ).toMatchObject( {
+			page: 'product:12',
+			from_page: '',
+		} );
+	} );
+
+	it( 'remembers this page for the next one', () => {
+		runPage( { page: 'product:12' } );
+
+		setReferrer( 'https://shop.example.com/product/boot/' );
+		const next = runPage( { page: 'post:9' } );
+
+		expect( next.page_view ).toMatchObject( {
+			page: 'post:9',
+			from_page: 'product:12',
+		} );
+	} );
+
+	it( 'sends no page names when the page has none, as without ClickHouse', () => {
+		const sent = runPage( {} );
+
+		expect( sent.page_view ).not.toHaveProperty( 'page' );
+		expect( sent.page_view ).not.toHaveProperty( 'from_page' );
+	} );
+} );

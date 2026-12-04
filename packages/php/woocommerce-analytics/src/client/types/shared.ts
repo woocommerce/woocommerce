@@ -14,6 +14,7 @@ export interface AnalyticsConfig {
 	commonProps: Record< string, unknown >;
 	features: Record< string, boolean >;
 	pages: Record< string, boolean >;
+	page?: string;
 }
 
 export type RecordEventFunction = ( event: string, properties?: Record< string, unknown > ) => void;

@@ -9,6 +9,7 @@ import { sanitizeUrl } from '@automattic/tracks-shared-utils';
 import { ApiClient } from './api-client';
 import { consentManager } from './consent';
 import { EVENT_NAME_REGEX, EVENT_PREFIX } from './constants';
+import { getPageBefore, rememberPage } from './page-name';
 import SessionManager from './session-manager';
 import { getCookie, generateRandomToken } from './utils';
 import type { AnalyticsConfig } from './types/shared';
@@ -26,10 +27,11 @@ export class Analytics {
 	private commonProps: AnalyticsConfig[ 'commonProps' ];
 	private features: AnalyticsConfig[ 'features' ];
 	private pages: AnalyticsConfig[ 'pages' ];
+	private page: AnalyticsConfig[ 'page' ];
 
 	constructor(
 		sessionManager: SessionManager,
-		{ eventQueue = [], commonProps = {}, features = {}, pages = {} }: AnalyticsConfig
+		{ eventQueue = [], commonProps = {}, features = {}, pages = {}, page }: AnalyticsConfig
 	) {
 		this.isInitialized = false;
 
@@ -39,6 +41,7 @@ export class Analytics {
 		this.commonProps = commonProps;
 		this.features = features;
 		this.pages = pages;
+		this.page = page;
 	}
 
 	/**
@@ -73,6 +76,13 @@ export class Analytics {
 					landing_page: landingPage,
 					is_engaged: isEngaged,
 				};
+			}
+
+			if ( this.page ) {
+				const fromPage = getPageBefore();
+				rememberPage( this.page );
+				// Every event on the page carries them, with proxy tracking too: the server can't tell the page from the request.
+				this.commonProps = { ...this.commonProps, page: this.page, from_page: fromPage };
 			}
 
 			if ( isNewSession ) {

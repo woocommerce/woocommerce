@@ -14,6 +14,7 @@ function initAnalytics() {
 		commonProps: window.wcAnalytics.commonProps,
 		features: window.wcAnalytics.features,
 		pages: window.wcAnalytics.pages,
+		page: window.wcAnalytics.page,
 	} );
 	analytics.init();
 }
