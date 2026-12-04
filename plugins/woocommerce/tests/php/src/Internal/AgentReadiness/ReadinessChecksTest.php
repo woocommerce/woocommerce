@@ -412,7 +412,15 @@ class ReadinessChecksTest extends WC_Unit_Test_Case {
 		$set( $hides, '50000003' );
 		update_post_meta( $hides, '_wc_gla_gtin', '96385074' );
 
+		$saw    = false;
+		$marked = static function ( $query ) use ( &$saw ) {
+			$saw = $saw || false !== strpos( (string) $query, "pm.meta_key IN ( '_global_unique_id'" );
+			return $query;
+		};
+		add_filter( 'query', $marked );
 		$found = ( new ProductScan() )->shared_gtins();
+		remove_filter( 'query', $marked );
+		$this->assertTrue( $saw, 'The catalog query is the one a stored scan is checked against' );
 		sort( $found );
 		$this->assertSame( array( '12345601', '73513537', '4006381333931' ), $found );
 		$this->assertSame( $this->shared_gtins_by_mysql(), $found, 'Same result as the query this replaced' );
