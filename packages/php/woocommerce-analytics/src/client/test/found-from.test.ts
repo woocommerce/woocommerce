@@ -32,7 +32,12 @@ const storeEntries = ( entries: unknown ) => {
 };
 
 const PRIVATE_PAGES = {
-	segments: [ 'order-received', 'view-order', 'my-account', 'bestellung-erhalten' ],
+	segments: [
+		'order-received',
+		'view-order',
+		'my-account',
+		'bestellung-erhalten',
+	],
 	account: '/konto',
 };
 
@@ -60,7 +65,10 @@ describe( 'rememberFoundFrom', () => {
 	it( 'writes exactly the cookie the server reads, from the fixture its PHP test also reads', () => {
 		const fixture = JSON.parse(
 			readFileSync(
-				join( __dirname, '../../../tests/fixtures/found-from-cookie.json' ),
+				join(
+					__dirname,
+					'../../../tests/fixtures/found-from-cookie.json'
+				),
 				'utf8'
 			)
 		);
@@ -206,6 +214,26 @@ describe( 'rememberFoundFrom', () => {
 	it( 'writes nothing when one entry alone is over the cookie size limit', () => {
 		setReferrer( `https://shop.example/${ 'a'.repeat( 3100 ) }/` );
 
+		rememberFoundFrom( [ 12 ], PRIVATE_PAGES );
+
+		expect( getCookie( FOUND_FROM_COOKIE ) ).toBeNull();
+	} );
+
+	it( "drops this page's earlier entry when its new entry is too long to store", () => {
+		const tooLong = `https://shop.example/${ 'a'.repeat( 3100 ) }/`;
+		storeEntries( [
+			[ [ 12 ], '/product/shirt/', '/old/' ],
+			[ [ 7 ], '/product/hat/', '/sale/' ],
+		] );
+		setReferrer( tooLong );
+
+		rememberFoundFrom( [ 12 ], PRIVATE_PAGES );
+
+		expect( storedEntries() ).toEqual( [
+			[ [ 7 ], '/product/hat/', '/sale/' ],
+		] );
+
+		storeEntries( [ [ [ 12 ], '/product/shirt/', '/old/' ] ] );
 		rememberFoundFrom( [ 12 ], PRIVATE_PAGES );
 
 		expect( getCookie( FOUND_FROM_COOKIE ) ).toBeNull();

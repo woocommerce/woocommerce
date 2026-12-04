@@ -247,6 +247,7 @@ class Found_From_Test extends BaseTestCase {
 			'relative path'            => array( 'shop/', '' ),
 			'long path'                => array( '/' . str_repeat( 'a', 600 ), '/' . str_repeat( 'a', 511 ) ),
 			'long path cut at a slash' => array( '/' . str_repeat( 'a', 510 ) . '/b/c', '/' . str_repeat( 'a', 510 ) . '/' ),
+			'long path cut after digits' => array( '/' . str_repeat( 'a', 507 ) . '/123x', '/' . str_repeat( 'a', 507 ) . '/123' ),
 			'page N twice'             => array( '/x/page/3/page/4/', '/x/page/0' ),
 			'leading double slash'     => array( '{home}//shop/', '//shop' ),
 			'not a word boundary'      => array( '/my-accounts/', '/my-accounts' ),
@@ -305,6 +306,19 @@ class Found_From_Test extends BaseTestCase {
 			remove_filter( 'page_link', $link );
 			delete_option( 'woocommerce_myaccount_page_id' );
 			delete_option( 'woocommerce_checkout_order_received_endpoint' );
+			delete_option( 'woocommerce_checkout_pay_endpoint' );
+		}
+	}
+
+	/**
+	 * An all-digit endpoint slug still drops its pages, though page keys show numbers as `0`.
+	 */
+	public function test_page_key_drops_pages_under_an_all_digit_endpoint_slug(): void {
+		update_option( 'woocommerce_checkout_pay_endpoint', '123' );
+
+		try {
+			$this->assertSame( '', $this->page_key( '/checkout/123/4821/' ) );
+		} finally {
 			delete_option( 'woocommerce_checkout_pay_endpoint' );
 		}
 	}

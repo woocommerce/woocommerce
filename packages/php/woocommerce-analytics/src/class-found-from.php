@@ -127,8 +127,10 @@ class Found_From {
 		if ( ! is_string( $value ) || 0 !== strpos( $value, '/' ) || mb_strlen( $value, 'UTF-8' ) > self::MAX_KEY_LENGTH ) {
 			return '';
 		}
+		// A key cut at the length limit can end in part of a segment, such as `/123` from `/123x`.
+		$whole_segments = self::MAX_KEY_LENGTH === mb_strlen( $value, 'UTF-8' ) ? (string) preg_replace( '~/[^/]*$~', '', $value ) : $value;
 		// No query, fragment, email, upper-case letter, or all-digit segment other than `0`.
-		if ( preg_match( '~[?#@A-Z]|%40|/(?!0(?:/|$))[0-9]+(?=/|$)~', $value ) || self::is_account_or_order_page( $value ) ) {
+		if ( preg_match( '~[?#@A-Z]|%40~', $value ) || preg_match( '~/(?!0(?:/|$))[0-9]+(?=/|$)~', $whole_segments ) || self::is_account_or_order_page( $value ) ) {
 			return '';
 		}
 
@@ -214,7 +216,8 @@ class Found_From {
 		}
 
 		$path = self::ascii_lower( (string) ( $parts['path'] ?? '' ) );
-		if ( false !== strpos( $path, '@' ) || false !== strpos( $path, '%40' ) ) {
+		// Private pages are checked before numbers become `0` too, so an all-digit endpoint slug still matches.
+		if ( false !== strpos( $path, '@' ) || false !== strpos( $path, '%40' ) || self::is_account_or_order_page( rtrim( $path, '/' ) ) ) {
 			return '';
 		}
 

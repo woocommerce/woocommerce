@@ -78,12 +78,19 @@ function isPrivatePage( path: string, privatePages: PrivatePages ): boolean {
 	if ( lower.includes( '@' ) || lower.includes( '%40' ) ) {
 		return true;
 	}
-	if ( lower.split( '/' ).some( ( segment ) => privatePages.segments.includes( segment ) ) ) {
+	if (
+		lower
+			.split( '/' )
+			.some( ( segment ) => privatePages.segments.includes( segment ) )
+	) {
 		return true;
 	}
 	const { account } = privatePages;
 
-	return account !== '' && ( lower === account || lower.startsWith( `${ account }/` ) );
+	return (
+		account !== '' &&
+		( lower === account || lower.startsWith( `${ account }/` ) )
+	);
 }
 
 /**
@@ -115,6 +122,22 @@ function readEntries(): FoundFromEntry[] {
 }
 
 /**
+ * The newest entries, as many as fit the cookie, encoded; an empty string when none fit or there are none.
+ *
+ * @param entries - Entries, oldest first.
+ */
+function encodeWithinLimit( entries: FoundFromEntry[] ): string {
+	let kept = entries.slice( -MAX_ENTRIES );
+	let value = encodeURIComponent( JSON.stringify( kept ) );
+	while ( value.length > MAX_COOKIE_LENGTH && kept.length > 1 ) {
+		kept = kept.slice( 1 );
+		value = encodeURIComponent( JSON.stringify( kept ) );
+	}
+
+	return kept.length === 0 || value.length > MAX_COOKIE_LENGTH ? '' : value;
+}
+
+/**
  * Remember, for each product on this product page, the page the shopper reached it from.
  *
  * Skipped when the referrer is this page (a reload, or the redirect after adding to the cart), so the
@@ -137,25 +160,24 @@ export function rememberFoundFrom(
 		return;
 	}
 
-	let entries = readEntries().filter( ( [ , page ] ) => page !== here );
-	entries.push( [
-		productIds,
-		here,
-		isPrivatePage( from, privatePages ) ? '' : withoutNumbers( from ),
+	const others = readEntries().filter( ( [ , page ] ) => page !== here );
+	let value = encodeWithinLimit( [
+		...others,
+		[
+			productIds,
+			here,
+			isPrivatePage( from, privatePages ) ? '' : withoutNumbers( from ),
+		],
 	] );
-	entries = entries.slice( -MAX_ENTRIES );
-
-	let value = encodeURIComponent( JSON.stringify( entries ) );
-	while ( value.length > MAX_COOKIE_LENGTH && entries.length > 1 ) {
-		entries.shift();
-		value = encodeURIComponent( JSON.stringify( entries ) );
-	}
-	if ( value.length > MAX_COOKIE_LENGTH ) {
-		debug( 'Skipping the found-from cookie: one entry is too long' );
-		return;
+	if ( value === '' ) {
+		// Still drop this page's earlier entry, so a previous visit is not credited for adds here.
+		debug(
+			'Skipping this page in the found-from cookie: its entry is too long'
+		);
+		value = encodeWithinLimit( others );
 	}
 
 	const secure = window.location.protocol === 'https:' ? ' secure;' : '';
-	document.cookie = `${ FOUND_FROM_COOKIE }=${ value }; path=/;${ secure } samesite=strict; max-age=${ MAX_AGE_SECONDS }`;
+	document.cookie = `${ FOUND_FROM_COOKIE }=${ value }; path=/;${ secure } samesite=strict; max-age=${ value ? MAX_AGE_SECONDS : 0 }`;
 	debug( 'Remembered found-from for products %o: %s', productIds, from );
 }
