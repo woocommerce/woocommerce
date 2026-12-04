@@ -1941,7 +1941,7 @@ trait ProductAbilityTrait {
 
 		$data += array_filter(
 			array(
-				'featured_image'    => self::format_product_image_for_response( (int) $product->get_image_id() ),
+				'featured_image'    => self::format_product_image_for_response( self::get_featured_image_id_for_response( $product ) ),
 				'date_on_sale_from' => self::format_date_for_response( $product->get_date_on_sale_from( 'edit' ), false ),
 				'date_on_sale_to'   => self::format_date_for_response( $product->get_date_on_sale_to( 'edit' ), false ),
 				'date_created'      => self::format_date_for_response( $product->get_date_created(), false ),
@@ -2106,13 +2106,23 @@ trait ProductAbilityTrait {
 	}
 
 	/**
+	 * Get the featured image for editing. A variation's display image can come from its parent.
+	 *
+	 * @param \WC_Product $product Product object.
+	 * @return int
+	 */
+	private static function get_featured_image_id_for_response( \WC_Product $product ): int {
+		return (int) $product->get_image_id( $product instanceof \WC_Product_Variation ? 'edit' : 'view' );
+	}
+
+	/**
 	 * Attachment IDs of a product's featured image and gallery, without duplicates.
 	 *
 	 * @param \WC_Product $product Product object.
 	 * @return array<int, int>
 	 */
 	protected static function get_product_image_ids( \WC_Product $product ): array {
-		$image_ids = array_merge( array( (int) $product->get_image_id() ), array_map( 'intval', $product->get_gallery_image_ids() ) );
+		$image_ids = array_merge( array( self::get_featured_image_id_for_response( $product ) ), array_map( 'intval', $product->get_gallery_image_ids() ) );
 
 		return array_values( array_unique( array_filter( $image_ids ) ) );
 	}
