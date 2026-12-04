@@ -108,6 +108,7 @@ class WC_Settings_Payment_Gateways_Test extends WC_Settings_Unit_Test_Case {
 	public function test_output_renders_registered_checkout_settings_section(): void {
 		global $current_section;
 		$current_section = 'acme_payments';
+		$this->setExpectedDeprecated( SettingsSectionRegistry::class . '::register' );
 
 		SettingsSectionRegistry::get_instance()->register( $this->get_registered_payment_section( 'acme_payments' ) );
 		$disable_reactified_sections = static function () {
