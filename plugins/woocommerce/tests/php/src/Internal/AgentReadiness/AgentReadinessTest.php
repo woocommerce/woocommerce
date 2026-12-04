@@ -395,7 +395,7 @@ class AgentReadinessTest extends WC_Unit_Test_Case {
 		delete_post_meta( $second_id, '_global_unique_id' );
 		$queries = 0;
 		$count   = static function ( $query ) use ( &$queries ) {
-			$queries += false !== strpos( (string) $query, 'HAVING COUNT(*) > 1' ) ? 1 : 0;
+			$queries += false !== strpos( (string) $query, "pm.meta_key = '_global_unique_id'" ) ? 1 : 0;
 			return $query;
 		};
 		add_filter( 'query', $count );

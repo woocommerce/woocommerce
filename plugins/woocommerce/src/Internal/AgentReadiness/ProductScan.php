@@ -115,6 +115,11 @@ class ProductScan {
 	public const SHARED_GTINS_LIMIT = 5000;
 
 	/**
+	 * GTIN rows read per query when looking for shared GTINs.
+	 */
+	private const GTIN_BATCH = 10000;
+
+	/**
 	 * Normalised GTIN keys carried by more than one published product.
 	 *
 	 * @var array<string, true>|null
@@ -760,45 +765,59 @@ class ProductScan {
 
 			// Read from postmeta, not wc_product_meta_lookup: imports and direct
 			// meta writes skip both the lookup table and core's uniqueness check.
-			// Only shared GTINs come back, so memory follows the duplicates.
-			// The separators go in as hex literals: a non-ASCII query sends
-			// wpdb into its per-table charset checks.
-			$normalised = 'pm.meta_value';
-			foreach ( ProductFields::GTIN_SEPARATORS as $separator ) {
-				$normalised = "REPLACE( {$normalised}, _utf8mb4 X'" . bin2hex( $separator ) . "', '' )";
-			}
-			// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- $normalised is built from constant hex literals.
-			$gtins = (array) $wpdb->get_col(
-				$wpdb->prepare(
-					"
-					SELECT owned.gtin
-					FROM (
-						SELECT DISTINCT IF( p.post_type = %s, p.post_parent, p.ID ) AS owner_id,
-							TRIM( LEADING '0' FROM {$normalised} ) AS gtin
+			// The GTINs are compared in PHP, with the same normalisation the checks
+			// use: SQLite (Studio, Playground) has no TRIM( LEADING ) and no charset
+			// introducers, and its IF() is always false for a comparison.
+			// Memory holds one owner id per distinct GTIN, read in batches.
+			$owners  = array();
+			$shared  = array();
+			$last_id = 0;
+			do {
+				$rows = (array) $wpdb->get_results(
+					$wpdb->prepare(
+						"
+						SELECT pm.meta_id, CASE WHEN p.post_type = %s THEN p.post_parent ELSE p.ID END AS owner_id, pm.meta_value
 						FROM {$wpdb->postmeta} pm
 						INNER JOIN {$wpdb->posts} p ON p.ID = pm.post_id
-						INNER JOIN {$wpdb->posts} owner ON owner.ID = IF( p.post_type = %s, p.post_parent, p.ID )
+						INNER JOIN {$wpdb->posts} owner ON owner.ID = CASE WHEN p.post_type = %s THEN p.post_parent ELSE p.ID END
 						WHERE pm.meta_key = %s
+							AND pm.meta_id > %d
 							AND pm.meta_value != ''
 							AND p.post_type IN ( %s, %s )
 							AND p.post_status = %s
 							AND owner.post_status = %s
-					) owned
-					GROUP BY owned.gtin
-					HAVING COUNT(*) > 1
-					",
-					'product_variation',
-					'product_variation',
-					'_global_unique_id',
-					'product',
-					'product_variation',
-					'publish',
-					'publish'
-				)
-			);
-			// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+						ORDER BY pm.meta_id
+						LIMIT %d
+						",
+						'product_variation',
+						'product_variation',
+						'_global_unique_id',
+						$last_id,
+						'product',
+						'product_variation',
+						'publish',
+						'publish',
+						self::GTIN_BATCH
+					),
+					ARRAY_N
+				);
+				foreach ( $rows as $row ) {
+					$last_id = (int) $row[0];
+					$owner   = (int) $row[1];
+					$gtin    = ProductFields::normalise_gtin( (string) $row[2] );
+					if ( '' === $gtin ) {
+						continue;
+					}
+					$key = ProductFields::gtin_key( $gtin );
+					if ( ! isset( $owners[ $key ] ) ) {
+						$owners[ $key ] = $owner;
+					} elseif ( $owners[ $key ] !== $owner ) {
+						$shared[ $key ] = true;
+					}
+				}
+			} while ( array() !== $rows );
 
-			$this->shared_gtins = array_fill_keys( array_map( 'strval', $gtins ), true );
+			$this->shared_gtins = $shared;
 		}
 		return $this->shared_gtins;
 	}

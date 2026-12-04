@@ -357,6 +357,112 @@ class ReadinessChecksTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Shared GTINs are the ones the MySQL query with TRIM( LEADING '0' ) found: leading zeros and separators ignored, one owner per variable product, unpublished products and variations left out.
+	 */
+	public function test_shared_gtins_match_the_mysql_query(): void {
+		$set    = static function ( int $id, string $gtin ): void {
+			update_post_meta( $id, '_global_unique_id', $gtin );
+		};
+		$simple = static fn( string $status = 'publish' ): int => WC_Helper_Product::create_simple_product( true, array( 'status' => $status ) )->get_id();
+
+		// One GTIN on three products, written with a leading zero and with separators.
+		$set( $simple(), '4006381333931' );
+		$set( $simple(), '04006381333931' );
+		$set( $simple(), "4006-381\u{00A0}333931" );
+		// A no-break space only.
+		$set( $simple(), "\u{202F}12345601" );
+		$set( $simple(), '12345601' );
+		// A variable product and its variations with one GTIN: one owner.
+		$variable = WC_Helper_Product::create_variation_product();
+		$set( $variable->get_id(), '036000291452' );
+		foreach ( $variable->get_children() as $child_id ) {
+			$set( $child_id, '0036000291452' );
+		}
+		// A draft product, and a variation of a draft parent, don't count.
+		$set( $simple(), '96385074' );
+		$set( $simple( 'draft' ), '96385074' );
+		$draft = WC_Helper_Product::create_variation_product();
+		wp_update_post(
+			array(
+				'ID'          => $draft->get_id(),
+				'post_status' => 'draft',
+			)
+		);
+		$set( $draft->get_children()[0], '12345670' );
+		$set( $simple(), '12345670' );
+		// A disabled variation of a published parent doesn't count.
+		$disabled = WC_Helper_Product::create_variation_product();
+		$hidden   = $disabled->get_children()[0];
+		wp_update_post(
+			array(
+				'ID'          => $hidden,
+				'post_status' => 'private',
+			)
+		);
+		$set( $hidden, '55123457' );
+		$set( $simple(), '55123457' );
+
+		$found = ( new ProductScan() )->shared_gtins();
+		sort( $found );
+		$this->assertSame( array( '12345601', '4006381333931' ), $found );
+		$this->assertSame( $this->shared_gtins_by_mysql(), $found, 'Same result as the query this replaced' );
+
+		// Two rows per batch, so the shared GTINs span batches.
+		$small   = static fn( $query ) => str_replace( 'LIMIT 10000', 'LIMIT 2', (string) $query );
+		add_filter( 'query', $small );
+		$batched = ( new ProductScan() )->shared_gtins();
+		remove_filter( 'query', $small );
+		sort( $batched );
+		$this->assertSame( $found, $batched, 'Read in small batches' );
+	}
+
+	/**
+	 * Shared GTINs as the earlier query found them, with TRIM( LEADING '0' ), which SQLite can't run.
+	 *
+	 * @return array<int, string>
+	 */
+	private function shared_gtins_by_mysql(): array {
+		global $wpdb;
+		$normalised = 'pm.meta_value';
+		foreach ( ProductFields::GTIN_SEPARATORS as $separator ) {
+			$normalised = "REPLACE( {$normalised}, _utf8mb4 X'" . bin2hex( $separator ) . "', '' )";
+		}
+		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery
+		$gtins = $wpdb->get_col(
+			$wpdb->prepare(
+				"
+				SELECT owned.gtin
+				FROM (
+					SELECT DISTINCT IF( p.post_type = %s, p.post_parent, p.ID ) AS owner_id,
+						TRIM( LEADING '0' FROM {$normalised} ) AS gtin
+					FROM {$wpdb->postmeta} pm
+					INNER JOIN {$wpdb->posts} p ON p.ID = pm.post_id
+					INNER JOIN {$wpdb->posts} owner ON owner.ID = IF( p.post_type = %s, p.post_parent, p.ID )
+					WHERE pm.meta_key = %s
+						AND pm.meta_value != ''
+						AND p.post_type IN ( %s, %s )
+						AND p.post_status = %s
+						AND owner.post_status = %s
+				) owned
+				GROUP BY owned.gtin
+				HAVING COUNT(*) > 1
+				",
+				'product_variation',
+				'product_variation',
+				'_global_unique_id',
+				'product',
+				'product_variation',
+				'publish',
+				'publish'
+			)
+		);
+		// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery
+		$gtins = array_map( 'strval', (array) $gtins );
+		sort( $gtins );
+		return $gtins;
+	}
+
+	/**
 	 * @testdox A small main image is a gap on Google before January 31, 2027 and required from then.
 	 *
 	 * @testWith ["2027-01-30", "gaps"]
