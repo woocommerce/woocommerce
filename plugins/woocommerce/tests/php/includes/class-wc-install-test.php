@@ -513,6 +513,7 @@ class WC_Install_Test extends \WC_Unit_Test_Case {
 
 		delete_option( 'woocommerce_feature_ucp_enabled' );
 		update_option( 'woocommerce_coming_soon', 'yes' );
+		add_filter( 'pre_option_home', static fn() => 'https://example.org' );
 		WC_Install::enable_ai_shopping_for_newly_installed();
 		$this->assertSame( 'yes', get_option( 'woocommerce_feature_ucp_enabled' ) );
 		$this->assertFileDoesNotExist( $file, 'A coming soon store does not publish the connection file' );

@@ -39,6 +39,7 @@ class LlmsTxtTest extends \WC_Unit_Test_Case {
 	public function test_guidance_names_ucp_only_when_the_store_is_public(): void {
 		update_option( 'woocommerce_feature_ucp_enabled', 'yes' );
 		update_option( 'woocommerce_coming_soon', 'yes' );
+		add_filter( 'pre_option_home', static fn() => 'https://example.org' );
 
 		$section = wc_get_container()->get( LlmsTxt::class )->get_status()['section'];
 		$this->assertStringNotContainsString( 'Universal Commerce Protocol', $section, 'A coming soon store does not advertise the catalog' );
