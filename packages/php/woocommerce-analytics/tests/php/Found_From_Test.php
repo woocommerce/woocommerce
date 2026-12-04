@@ -227,13 +227,16 @@ class Found_From_Test extends BaseTestCase {
 			'www of the store host'    => array( '{www}/shop/', '/shop' ),
 			'relative path'            => array( 'shop/', '' ),
 			'long path'                => array( '/' . str_repeat( 'a', 600 ), '/' . str_repeat( 'a', 511 ) ),
+			'long path cut at a slash' => array( '/' . str_repeat( 'a', 510 ) . '/b/c', '/' . str_repeat( 'a', 510 ) . '/' ),
+			'page N twice'             => array( '/x/page/3/page/4/', '/x/page/0' ),
+			'leading double slash'     => array( '{home}//shop/', '//shop' ),
 			'not a word boundary'      => array( '/my-accounts/', '/my-accounts' ),
 			'search inside a category' => array( '/category/search/term/', '/category/search' ),
 		);
 	}
 
 	/**
-	 * Page keys follow the ClickHouse page key rules, and are empty for off-site or unrecordable pages.
+	 * Page keys follow the ClickHouse page key rules, are empty for off-site or unrecordable pages, and read back unchanged once stored.
 	 *
 	 * @dataProvider page_key_cases
 	 *
@@ -245,7 +248,11 @@ class Found_From_Test extends BaseTestCase {
 		$www   = (string) preg_replace( '~^(https?://)~', '$1www.', $home );
 		$input = str_replace( array( '{home}', '{www}' ), array( $home, $www ), $input );
 
-		$this->assertSame( $expected, $this->page_key( $input ) );
+		$key = $this->page_key( $input );
+		$this->assertSame( $expected, $key );
+		if ( '' !== $key ) {
+			$this->assertSame( $key, Found_From::from_cart_item( array( Found_From::CART_ITEM_KEY => $key ) ) );
+		}
 	}
 
 	/**

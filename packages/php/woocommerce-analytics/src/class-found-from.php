@@ -24,6 +24,8 @@ class Found_From {
 
 	/**
 	 * Cart item key holding the page key.
+	 *
+	 * @internal Not for use outside this package; the contract may change.
 	 */
 	const CART_ITEM_KEY = 'wc_analytics_found_from';
 
@@ -35,6 +37,8 @@ class Found_From {
 	/**
 	 * Cookie the tracker client writes on product pages: a list of `[product ids, product page path, found-from path]`, one per page.
 	 * Only the first three fields are read, so a field can be added at the end.
+	 *
+	 * @internal Not for use outside this package; the contract may change.
 	 */
 	const COOKIE = 'woocommerceanalytics_found_from';
 
@@ -56,6 +60,8 @@ class Found_From {
 	 *
 	 * Classic checkout copies it from the order: since WooCommerce 11.4, any per-line callback makes
 	 * `WC_Checkout::has_order_item_callbacks()` rebuild a resumed order's items. Other checkouts use the per-line hook.
+	 *
+	 * @internal Not for use outside this package; the contract may change.
 	 */
 	public static function init_cart_hooks() {
 		// Before Universal::capture_add_to_cart(), which sends the stored value.
@@ -111,6 +117,8 @@ class Found_From {
 	/**
 	 * The page key stored on a cart item, or an empty string.
 	 *
+	 * @internal Not for use outside this package; the contract may change.
+	 *
 	 * @param mixed $cart_item Cart item.
 	 * @return string
 	 */
@@ -119,13 +127,22 @@ class Found_From {
 	}
 
 	/**
-	 * A stored value if it is still a page key, or an empty string: anything could have written it.
+	 * A stored value if it has the shape of a page key, or an empty string: anything could have written it.
+	 * Not normalized again, since page_key() can change its own output, such as a key cut at a slash.
 	 *
 	 * @param mixed $value Stored value.
 	 * @return string
 	 */
 	private static function stored_page_key( $value ) {
-		return is_string( $value ) && '' !== $value && self::page_key( $value ) === $value ? $value : '';
+		if ( ! is_string( $value ) || 0 !== strpos( $value, '/' ) || mb_strlen( $value, 'UTF-8' ) > self::MAX_KEY_LENGTH ) {
+			return '';
+		}
+		// No query, fragment, email, upper-case letter, or all-digit segment other than `0`.
+		if ( preg_match( '~[?#@A-Z]|%40|/(?!0(?:/|$))[0-9]+(?=/|$)~', $value ) || self::is_account_or_order_page( $value ) ) {
+			return '';
+		}
+
+		return $value;
 	}
 
 	/**
@@ -153,6 +170,8 @@ class Found_From {
 	/**
 	 * The page key stored on an order line, or an empty string.
 	 *
+	 * @internal Not for use outside this package; the contract may change.
+	 *
 	 * @param mixed $item Order line item.
 	 * @return string
 	 */
@@ -179,7 +198,7 @@ class Found_From {
 			return '';
 		}
 
-		$entry_from = self::cookie_entry( (int) $product_id, $referer );
+		$entry_from = self::cookie_entry( $product_id, $referer );
 		if ( null !== $entry_from ) {
 			return self::page_key( $entry_from );
 		}
@@ -237,6 +256,8 @@ class Found_From {
 	/**
 	 * The store's account and order endpoint slugs, defaults included, and its My Account path: pages never recorded.
 	 * The client gets the same rules, so these pages never sit in its cookie either.
+	 *
+	 * @internal Not for use outside this package; the contract may change.
 	 *
 	 * @return array{segments: string[], account: string}
 	 */
