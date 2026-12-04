@@ -441,7 +441,6 @@ class WC_Product_Variable extends WC_Product {
 			return false;
 		}
 
-		// Classic reads the full gallery. Warm saved photos before the main-image getter starts looking for a preview.
 		$saved_gallery_ids = (array) $variation->get_gallery_image_ids( 'edit' );
 		if ( $saved_gallery_ids ) {
 			GalleryImageResolver::prime_attachment_caches( $saved_gallery_ids );
