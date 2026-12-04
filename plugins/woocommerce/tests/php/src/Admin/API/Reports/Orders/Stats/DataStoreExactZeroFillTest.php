@@ -86,4 +86,61 @@ class DataStoreExactZeroFillTest extends WC_Unit_Test_Case {
 			)
 		);
 	}
+
+	/**
+	 * @testdox Exact zero-fill uses an internally selected sort metric without exposing it when omitted from fields.
+	 */
+	public function test_exact_zero_fill_selects_hidden_sort_metric(): void {
+		global $wpdb;
+
+		WC_Helper_Reports::reset_stats_dbs();
+
+		foreach ( array( -10, 40 ) as $day_offset => $total_sales ) {
+			$date = '2021-01-0' . ( $day_offset + 1 ) . ' 12:00:00';
+			$wpdb->insert(
+				$wpdb->prefix . 'wc_order_stats',
+				array(
+					'order_id'           => 910001 + $day_offset,
+					'parent_id'          => 0,
+					'date_created'       => $date,
+					'date_created_gmt'   => $date,
+					'date_paid'          => $date,
+					'date_completed'     => $date,
+					'num_items_sold'     => 1,
+					'total_sales'        => $total_sales,
+					'tax_total'          => 0,
+					'shipping_total'     => 0,
+					'net_total'          => $total_sales,
+					'returning_customer' => 0,
+					'status'             => 'wc-completed',
+					'customer_id'        => 1,
+					'payment_method'     => 'cod',
+				)
+			);
+		}
+
+		$data_store = new OrdersStatsDataStore();
+		$data       = json_decode(
+			wp_json_encode(
+				$data_store->get_data(
+					array(
+						'after'    => '2021-01-01 00:00:00',
+						'before'   => '2021-01-03 23:59:59',
+						'interval' => 'day',
+						'orderby'  => 'total_sales',
+						'order'    => 'desc',
+						'page'     => 1,
+						'per_page' => 1,
+						'fields'   => array( 'orders_count' ),
+					)
+				)
+			),
+			true
+		);
+
+		$this->assertCount( 1, $data['intervals'] );
+		$this->assertSame( '2021-01-02', $data['intervals'][0]['interval'] );
+		$this->assertArrayNotHasKey( 'total_sales', $data['intervals'][0]['subtotals'] );
+		$this->assertArrayNotHasKey( 'total_sales', $data['totals'] );
+	}
 }
