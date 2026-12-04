@@ -117,7 +117,7 @@ class ProductScan {
 	/**
 	 * GTIN rows read per query when looking for shared GTINs.
 	 */
-	private const GTIN_BATCH = 10000;
+	public const GTIN_BATCH = 10000;
 
 	/**
 	 * Normalised GTIN keys carried by more than one published product.

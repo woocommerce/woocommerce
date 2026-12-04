@@ -360,6 +360,7 @@ class ReadinessChecksTest extends WC_Unit_Test_Case {
 	 * @testdox Shared GTINs are the ones the MySQL query with TRIM( LEADING '0' ) found: leading zeros and separators ignored, one owner per variable product, unpublished products and variations left out, barcode plugin fields read in order.
 	 */
 	public function test_shared_gtins_match_the_mysql_query(): void {
+		global $wpdb;
 		$set    = static function ( int $id, string $gtin ): void {
 			update_post_meta( $id, '_global_unique_id', $gtin );
 		};
@@ -423,10 +424,12 @@ class ReadinessChecksTest extends WC_Unit_Test_Case {
 		$this->assertTrue( $saw, 'The catalog query is the one a stored scan is checked against' );
 		sort( $found );
 		$this->assertSame( array( '12345601', '73513537', '4006381333931' ), $found );
-		$this->assertSame( $this->shared_gtins_by_mysql(), $found, 'Same result as the query this replaced' );
+		if ( ! empty( $wpdb->is_mysql ) ) {
+			$this->assertSame( $this->shared_gtins_by_mysql(), $found, 'Same result as the query this replaced' );
+		}
 
 		// Two rows per batch, so the shared GTINs span batches.
-		$small   = static fn( $query ) => str_replace( 'LIMIT 10000', 'LIMIT 2', (string) $query );
+		$small   = static fn( $query ) => str_replace( 'LIMIT ' . ProductScan::GTIN_BATCH, 'LIMIT 2', (string) $query );
 		add_filter( 'query', $small );
 		$batched = ( new ProductScan() )->shared_gtins();
 		remove_filter( 'query', $small );
