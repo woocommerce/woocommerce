@@ -559,6 +559,54 @@ class SiteHealthTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Upload directory protection check with the redirect download method reports folders inside the directory that list their files.
+	 * @testWith ["listing", 200, "critical"]
+	 *           ["Forbidden", 403, "good"]
+	 *           ["<html><body>Page not found</body></html>", 200, "good"]
+	 *
+	 * @param string $folder_body     Response body for a folder inside the directory; "listing" lists the folder's files.
+	 * @param int    $folder_code     Response code for that folder.
+	 * @param string $expected_status Expected Site Health status.
+	 */
+	public function test_uploads_directory_protection_checks_folder_listing_with_redirect_method( string $folder_body, int $folder_code, string $expected_status ): void {
+		update_option( 'woocommerce_file_download_method', 'redirect' );
+		$uploads         = wp_get_upload_dir();
+		$folder_paths    = array();
+		$filter_callback = static function ( $_preempt, $_parsed_args, $url ) use ( $uploads, $folder_body, $folder_code, &$folder_paths ) {
+			unset( $_preempt, $_parsed_args );
+
+			$path    = str_replace( $uploads['baseurl'], $uploads['basedir'], $url );
+			$is_root = '/woocommerce_uploads/' === substr( $url, -strlen( '/woocommerce_uploads/' ) );
+
+			if ( ! $is_root ) {
+				$folder_paths[] = $path;
+			}
+
+			return array(
+				'headers'  => array(),
+				// The directory itself only has its empty index.html.
+				'body'     => $is_root ? '' : ( 'listing' === $folder_body ? implode( "\n", scandir( $path ) ) : $folder_body ),
+				'response' => array(
+					'code'    => $is_root ? 200 : $folder_code,
+					'message' => '',
+				),
+				'cookies'  => array(),
+				'filename' => null,
+			);
+		};
+
+		add_filter( 'pre_http_request', $filter_callback, 10, 3 );
+
+		$result = $this->sut->run_test( 'woocommerce_uploads_directory_protection' );
+
+		$this->assertSame( $expected_status, $result['status'], 'Only a folder response that lists its files should be reported as browsable.' );
+		$this->assertNotEmpty( $folder_paths, 'The check should request a folder inside the directory.' );
+		foreach ( $folder_paths as $path ) {
+			$this->assertDirectoryDoesNotExist( $path, 'The temporary folder should be deleted after the request.' );
+		}
+	}
+
+	/**
 	 * @testdox Upload directory protection check is registered to run asynchronously through the REST API.
 	 */
 	public function test_uploads_directory_protection_is_registered_as_async_test(): void {

@@ -1,4 +1,4 @@
 Significance: patch
 Type: fix
 
-Site Health now flags downloadable product files that NGINX multisite rewrite rules leave reachable from the web.
+Site Health now flags downloadable files reachable through NGINX multisite rewrites, and file listings in WooCommerce uploads folders.

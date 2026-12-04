@@ -911,7 +911,50 @@ class SiteHealth {
 			return 'unverified';
 		}
 
-		return ( 200 !== $response_code || empty( wp_remote_retrieve_body( $response ) ) ) ? 'protected' : 'unprotected';
+		if ( 200 === $response_code && ! empty( wp_remote_retrieve_body( $response ) ) ) {
+			return 'unprotected';
+		}
+
+		// The directory's empty index.html hides a listing there, but not in the year/month folders that hold the files.
+		return $this->is_uploads_test_folder_listed() ? 'unprotected' : 'protected';
+	}
+
+	/**
+	 * Create a temporary folder with a file inside the WooCommerce uploads directory, request the folder, and delete both.
+	 *
+	 * @return bool Whether the response listed the file. False when the check could not run.
+	 */
+	private function is_uploads_test_folder_listed(): bool {
+		try {
+			$folder_name = 'wc-site-health-' . bin2hex( random_bytes( 6 ) );
+			$filesystem  = FilesystemUtil::get_wp_filesystem_direct();
+		} catch ( Exception $e ) {
+			return false;
+		}
+
+		$uploads     = wp_get_upload_dir();
+		$folder      = 'woocommerce_uploads/' . $folder_name . '/';
+		$folder_path = $uploads['basedir'] . '/' . $folder;
+		$file_name   = $folder_name . '.txt';
+
+		if ( ! $filesystem->mkdir( $folder_path ) ) {
+			return false;
+		}
+
+		try {
+			if ( ! $filesystem->put_contents( $folder_path . $file_name, $file_name ) ) {
+				return false;
+			}
+
+			$response = wp_safe_remote_get( esc_url_raw( $uploads['baseurl'] . '/' . $folder ), array( 'redirection' => 0 ) );
+		} finally {
+			$filesystem->delete( $folder_path, true );
+		}
+
+		// Looking for the file name means a theme 404 or login page doesn't count as a listing.
+		return ! is_wp_error( $response )
+			&& 200 === intval( wp_remote_retrieve_response_code( $response ) )
+			&& false !== strpos( wp_remote_retrieve_body( $response ), $file_name );
 	}
 
 	/**
