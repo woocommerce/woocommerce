@@ -102,14 +102,13 @@ class DataStore extends DownloadsDataStore implements DataStoreInterface {
 		$this->interval_query->str_replace_clause( 'select', 'date_created', 'timestamp' );
 		$this->interval_query->str_replace_clause( 'where_time', 'date_created', 'timestamp' );
 
-		$db_intervals = $wpdb->get_col(
-			// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- cache ok, DB call ok, unprepared SQL ok.
-			$this->interval_query->get_query_statement()
-		);
+		$db_interval_data = $this->get_db_intervals_data( $query_args['orderby'] );
+		$db_intervals     = $db_interval_data['intervals'];
 
 		$db_records_count = count( $db_intervals );
+		$exact_zero_fill  = $db_records_count < $expected_interval_count && $this->metric_values_include_nonpositive( $db_interval_data['metric_values'] );
 
-		$this->update_intervals_sql_params( $query_args, $db_records_count, $expected_interval_count, $table_name );
+		$this->update_intervals_sql_params_for_zero_fill( $query_args, $db_records_count, $expected_interval_count, $table_name, $exact_zero_fill );
 		$this->interval_query->str_replace_clause( 'where_time', 'date_created', 'timestamp' );
 		$this->total_query->add_sql_clause( 'select', $selections );
 		$this->total_query->add_sql_clause( 'where', $this->interval_query->get_sql_clause( 'where' ) );
@@ -154,7 +153,7 @@ class DataStore extends DownloadsDataStore implements DataStoreInterface {
 				$query_args['adj_before'],
 				$query_args['interval'],
 				$data,
-				$this->get_missing_interval_page_context( $query_args, $params, $db_records_count, $expected_interval_count )
+				$this->get_missing_interval_page_context( $query_args, $params, $db_records_count, $expected_interval_count, $exact_zero_fill )
 			);
 			$this->sort_intervals( $data, $query_args['orderby'], $query_args['order'] );
 			$this->remove_extra_records( $data, $query_args['page'], $params['per_page'], $db_records_count, $expected_interval_count, $query_args['orderby'], $query_args['order'] );

@@ -215,11 +215,10 @@ class DataStore extends ReportsDataStore implements DataStoreInterface {
 		$this->update_sql_query_params( $query_args );
 		$this->interval_query->add_sql_clause( 'join', $order_stats_join );
 
-		$db_intervals = $wpdb->get_col(
-			// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- cache ok, DB call ok, unprepared SQL ok.
-			$this->interval_query->get_query_statement()
-		);
+		$db_interval_data  = $this->get_db_intervals_data( $query_args['orderby'] );
+		$db_intervals      = $db_interval_data['intervals'];
 		$db_interval_count = count( $db_intervals );
+		$exact_zero_fill   = $db_interval_count < $expected_interval_count && $this->metric_values_include_nonpositive( $db_interval_data['metric_values'] );
 
 		$this->total_query->add_sql_clause( 'select', $selections );
 		$this->total_query->add_sql_clause( 'join', $order_stats_join );
@@ -255,7 +254,7 @@ class DataStore extends ReportsDataStore implements DataStoreInterface {
 		$segmenter             = new Segmenter( $query_args, $this->report_columns );
 		$totals[0]['segments'] = $segmenter->get_totals_segments( $totals_query, $table_name );
 
-		$this->update_intervals_sql_params( $query_args, $db_interval_count, $expected_interval_count, $order_stats_table );
+		$this->update_intervals_sql_params_for_zero_fill( $query_args, $db_interval_count, $expected_interval_count, $order_stats_table, $exact_zero_fill );
 
 		if ( '' !== $selections ) {
 			$this->interval_query->add_sql_clause( 'select', ', ' . $selections );
@@ -287,7 +286,7 @@ class DataStore extends ReportsDataStore implements DataStoreInterface {
 				$query_args['adj_before'],
 				$query_args['interval'],
 				$data,
-				$this->get_missing_interval_page_context( $query_args, $params, $db_interval_count, $expected_interval_count )
+				$this->get_missing_interval_page_context( $query_args, $params, $db_interval_count, $expected_interval_count, $exact_zero_fill )
 			);
 			$this->sort_intervals( $data, $query_args['orderby'], $query_args['order'] );
 			$this->remove_extra_records( $data, $query_args['page'], $params['per_page'], $db_interval_count, $expected_interval_count, $query_args['orderby'], $query_args['order'] );
