@@ -884,6 +884,37 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 		list( $badge, $by_id ) = $rows();
 		$this->assertSame( 'Not checked yet', $badge, 'Only a check waiting for a product: no hosting message' );
 		$this->assertArrayHasKey( 'canonical_url', $by_id );
+
+		update_option(
+			AgentReadiness::REPORT_OPTION,
+			array(
+				'store_checks' => array(
+					$check( 'launched', true, array( 'group' => 'access' ) ),
+					$check(
+						'policy_pages_linked',
+						null,
+						array(
+							'group'     => 'buy',
+							'no_policy' => true,
+						)
+					),
+				),
+			),
+			false
+		);
+		$card = array_column( $this->view()['sections'], null, 'id' )['buy'];
+		$row  = array_column( $card['rows'], null, 'id' )['policy_pages_linked'];
+		$this->assertSame( 'Not checked yet', $card['badge']['text'], 'Waiting for a policy page, not a check that failed to run' );
+		$this->assertTrue( $row['waiting'] );
+		$this->assertSame( 'This check needs your privacy policy or refund and returns page. It runs once you choose and publish one.', $row['text'], 'No "runs again each day": that would not help' );
+		$this->assertSame( AgenticCommerceSettings::url( AgenticCommerceSettings::SHOPPING_SECTION ) . '#wp_page_for_privacy_policy', $row['link']['href'], 'It links to the page pickers' );
+		$this->assertSame( 'Choose page', $row['link']['text'] );
+		$this->assertSame( 'Choose a privacy policy page', $row['link']['sr'] );
+
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'shop_manager' ) ) );
+		$row = array_column( array_column( $this->view()['sections'], null, 'id' )['buy']['rows'], null, 'id' )['policy_pages_linked'];
+		$this->assertSame( AgenticCommerceSettings::url( AgenticCommerceSettings::SHOPPING_SECTION ) . '#woocommerce_refund_returns_page_id', $row['link']['href'], 'A user who can\'t manage privacy options isn\'t shown the privacy field, so the link goes to the refund and returns page' );
+		$this->assertSame( 'Choose a refund and returns policy page', $row['link']['sr'] );
 	}
 
 	/**

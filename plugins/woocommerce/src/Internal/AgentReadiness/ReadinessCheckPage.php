@@ -854,14 +854,23 @@ class ReadinessCheckPage implements RegisterHooksInterface {
 	}
 
 	/**
+	 * Whether a check didn't run because it waits for the merchant to add something: a product, or a policy page.
+	 *
+	 * @param array{no_product?:bool,no_policy?:bool} $check Store check with no result.
+	 */
+	private static function waits_for_merchant( array $check ): bool {
+		return ! empty( $check['no_product'] ) || ! empty( $check['no_policy'] );
+	}
+
+	/**
 	 * Whether a scan ran none of these checks, and none is still waiting for one: the store showed
 	 * its coming soon page, or its host stopped it from opening its own pages. A check that had no
 	 * product page to open is waiting for a product, not blocked.
 	 *
-	 * @param array<int, array{ok:bool|null,pending?:bool,no_product?:bool}> $checks The question's checks.
+	 * @param array<int, array{ok:bool|null,pending?:bool,no_product?:bool,no_policy?:bool}> $checks The question's checks.
 	 */
 	public static function none_ran( array $checks ): bool {
-		return array() !== $checks && array() === array_filter( $checks, static fn( array $check ): bool => null !== $check['ok'] || ! empty( $check['pending'] ) || ! empty( $check['no_product'] ) );
+		return array() !== $checks && array() === array_filter( $checks, static fn( array $check ): bool => null !== $check['ok'] || ! empty( $check['pending'] ) || self::waits_for_merchant( $check ) );
 	}
 
 	/**
@@ -944,11 +953,11 @@ class ReadinessCheckPage implements RegisterHooksInterface {
 
 	/**
 	 * Why one check has no result, for its row and the support report: coming soon, checked before
-	 * the store went live, no product page to check, store pages too slow, or it couldn't run.
+	 * the store went live, no product or policy page to check, store pages too slow, or it couldn't run.
 	 *
-	 * @param array{no_product?:bool,timed_out?:bool} $check    Store check with no result.
-	 * @param bool                                    $launched Whether the store is launched now.
-	 * @param bool|null                               $was_live Whether the store was live when it was checked.
+	 * @param array{no_product?:bool,no_policy?:bool,timed_out?:bool} $check    Store check with no result.
+	 * @param bool                                                    $launched Whether the store is launched now.
+	 * @param bool|null                                               $was_live Whether the store was live when it was checked.
 	 * @return array{0:bool,1:string} Whether the check waits for the merchant (Not checked yet), and why.
 	 */
 	public static function unchecked_copy( array $check, bool $launched, ?bool $was_live ): array {
@@ -965,6 +974,9 @@ class ReadinessCheckPage implements RegisterHooksInterface {
 		}
 		if ( ! empty( $check['no_product'] ) ) {
 			return array( true, __( 'This check needs a product page. It runs once you have a published product that AI assistants can see.', 'woocommerce' ) );
+		}
+		if ( ! empty( $check['no_policy'] ) ) {
+			return array( true, __( 'This check needs your privacy policy or refund and returns page. It runs once you choose and publish one.', 'woocommerce' ) );
 		}
 		if ( ! empty( $check['timed_out'] ) ) {
 			return array(
@@ -1399,8 +1411,8 @@ class ReadinessCheckPage implements RegisterHooksInterface {
 	 * couldn't run (its row says why), Couldn't check. Not checked yet while the checks wait for the merchant:
 	 * in coming soon mode, or with nothing to check, such as Store access while AI shopping is off.
 	 *
-	 * @param array<int, array{ok:bool|null,no_product?:bool}> $checks  The question's checks.
-	 * @param bool                                             $waiting Whether the checks wait for the merchant, as in coming soon mode.
+	 * @param array<int, array{ok:bool|null,no_product?:bool,no_policy?:bool}> $checks  The question's checks.
+	 * @param bool                                                             $waiting Whether the checks wait for the merchant, as in coming soon mode.
 	 * @return array{0:string,1:string} Badge class and text.
 	 */
 	private static function group_badge( array $checks, bool $waiting = false ): array {
@@ -1414,7 +1426,7 @@ class ReadinessCheckPage implements RegisterHooksInterface {
 			return array( 'info', __( 'All passed', 'woocommerce' ) );
 		}
 		// Only checks still waiting for a product are unchecked: they wait for the merchant too.
-		$waiting = $waiting || array() === array_filter( $checks, static fn( array $check ): bool => null === $check['ok'] && empty( $check['no_product'] ) );
+		$waiting = $waiting || array() === array_filter( $checks, static fn( array $check ): bool => null === $check['ok'] && ! self::waits_for_merchant( $check ) );
 		return $waiting ? self::waiting_badge() : self::cant_check_badge();
 	}
 
@@ -1458,9 +1470,17 @@ class ReadinessCheckPage implements RegisterHooksInterface {
 			) : ReadinessCopy::store_check( $check['id'] );
 			if ( null === $check['ok'] ) {
 				// The title says what the check looks for, not that it passed.
-				$title  = ReadinessCopy::store_check( $check['id'] )['action'] ?? $copy['title'] ?? $check['name'];
-				$why    = self::unchecked_copy( $check, false !== $launched, $was_live );
-				$rows[] = array( 'waiting' => $why[0] ) + self::row( $check['id'], 'unknown', $title, $why[1] );
+				$title = ReadinessCopy::store_check( $check['id'] )['action'] ?? $copy['title'] ?? $check['name'];
+				$why   = self::unchecked_copy( $check, false !== $launched, $was_live );
+				// Without a policy page, the row links to where the pages are chosen.
+				$link = null;
+				if ( ! empty( $check['no_policy'] ) ) {
+					// The privacy field only shows to users who can manage privacy options; the refund and returns page also lets the check run.
+					$link = current_user_can( 'manage_privacy_options' )
+						? self::fix_link( AgenticCommerceSettings::url( AgenticCommerceSettings::SHOPPING_SECTION ) . '#' . AgenticCommerceSettings::PRIVACY_PAGE_OPTION, '', __( 'Choose a privacy policy page', 'woocommerce' ) )
+						: self::fix_link( AgenticCommerceSettings::url( AgenticCommerceSettings::SHOPPING_SECTION ) . '#' . AgenticCommerceSettings::REFUND_RETURNS_PAGE_OPTION, '', __( 'Choose a refund and returns policy page', 'woocommerce' ) );
+				}
+				$rows[] = array( 'waiting' => $why[0] ) + self::row( $check['id'], 'unknown', $title, $why[1], '', $link );
 				continue;
 			}
 			if ( $check['ok'] ) {

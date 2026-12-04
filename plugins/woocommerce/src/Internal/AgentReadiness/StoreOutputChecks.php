@@ -64,7 +64,7 @@ class StoreOutputChecks {
 	 * A likely conflict also names the address where it was seen. It doesn't name a plugin: any list of
 	 * plugins goes stale, and several can change the same output.
 	 *
-	 * @return array<int, array{id:string,ok:bool|null,blocks:string,group:string,level:string,name:string,label:string,why:string,fix:string,fix_url:string,conflict:bool,pending:bool,no_product:bool,timed_out:bool,seen_at:string,source:string,product:int}>
+	 * @return array<int, array{id:string,ok:bool|null,blocks:string,group:string,level:string,name:string,label:string,why:string,fix:string,fix_url:string,conflict:bool,pending:bool,no_product:bool,no_policy:bool,timed_out:bool,seen_at:string,source:string,product:int}>
 	 */
 	public function all(): array {
 		return $this->all_for( $this->responses() );
@@ -76,7 +76,7 @@ class StoreOutputChecks {
 	 * @since 11.4.0
 	 *
 	 * @param StoreResponses $responses Responses of the scan.
-	 * @return array<int, array{id:string,ok:bool|null,blocks:string,group:string,level:string,name:string,label:string,why:string,fix:string,fix_url:string,conflict:bool,pending:bool,no_product:bool,timed_out:bool,seen_at:string,source:string,product:int}>
+	 * @return array<int, array{id:string,ok:bool|null,blocks:string,group:string,level:string,name:string,label:string,why:string,fix:string,fix_url:string,conflict:bool,pending:bool,no_product:bool,no_policy:bool,timed_out:bool,seen_at:string,source:string,product:int}>
 	 */
 	public function all_for( StoreResponses $responses ): array {
 		// The home page first: when it can't be reached, no other request is made.
@@ -133,6 +133,8 @@ class StoreOutputChecks {
 				$source  = $this->llms_txt_source( $responses, true );
 				$seen_at = $this->broken_llms_link;
 			}
+			// Not checked rather than couldn't check: no privacy or refund and returns page is set and published.
+			$no_policy = 'policy_pages_linked' === $check['id'] && null === $ok && array() === self::policy_pages();
 			$results[] = array(
 				'id'         => $check['id'],
 				'ok'         => $ok,
@@ -149,8 +151,10 @@ class StoreOutputChecks {
 				'skipped'    => $skipped,
 				// Not checked rather than couldn't check: the check reads a product page and there was no product to open.
 				'no_product' => $this->take_no_product_page() && null === $ok,
-				// Couldn't check because a page it read took longer than StoreResponses::TIMEOUT.
-				'timed_out'  => null === $ok && ! $pending && $responses->timeout_was_read(),
+				'no_policy'  => $no_policy,
+				// Couldn't check because a page it read took longer than StoreResponses::TIMEOUT. A missing policy page
+				// is the reason to show: the check needs one before a faster store would help.
+				'timed_out'  => null === $ok && ! $pending && ! $no_policy && $responses->timeout_was_read(),
 				'seen_at'    => $seen_at,
 				'source'     => $source,
 				// The product whose page failed, 0 when the check doesn't read product pages or didn't fail on one.
@@ -2399,19 +2403,31 @@ class StoreOutputChecks {
 	}
 
 	/**
+	 * The privacy policy and refund and returns pages the store set, when published: the pages the
+	 * policy links check looks for. The same test as the setup steps (StoreConditions::is_policy_page()).
+	 *
+	 * @return int[]
+	 */
+	private static function policy_pages(): array {
+		return array_values(
+			array_filter(
+				array_map(
+					static fn( string $option ): int => (int) get_option( $option ),
+					array( AgenticCommerceSettings::PRIVACY_PAGE_OPTION, AgenticCommerceSettings::REFUND_RETURNS_PAGE_OPTION )
+				),
+				array( StoreConditions::class, 'is_policy_page' )
+			)
+		);
+	}
+
+	/**
 	 * Whether the home page links to the privacy policy and refund and returns pages the store set.
 	 * Null when the page didn't load or neither page is set: the page checks report a missing page.
 	 *
 	 * @param array{status:int,body:string,headers:array<string,string>}|null $home Home page.
 	 */
 	private static function links_policy_pages( ?array $home ): ?bool {
-		$pages = array_filter(
-			array_map(
-				static fn( string $option ): int => (int) get_option( $option ),
-				array( AgenticCommerceSettings::PRIVACY_PAGE_OPTION, AgenticCommerceSettings::REFUND_RETURNS_PAGE_OPTION )
-			),
-			static fn( int $id ): bool => $id > 0 && 'publish' === get_post_status( $id )
-		);
+		$pages = self::policy_pages();
 		if ( null === $home || array() === $pages ) {
 			return null;
 		}

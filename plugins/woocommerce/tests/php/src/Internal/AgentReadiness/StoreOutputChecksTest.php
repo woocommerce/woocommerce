@@ -5,6 +5,7 @@ namespace Automattic\WooCommerce\Tests\Internal\AgentReadiness;
 
 use Automattic\WooCommerce\Enums\ProductStockStatus;
 use Automattic\WooCommerce\Internal\AgentReadiness\JsonLd;
+use Automattic\WooCommerce\Internal\AgentReadiness\ReadinessCheckPage;
 use Automattic\WooCommerce\Internal\AgentReadiness\ReadinessCopy;
 use Automattic\WooCommerce\Internal\AgentReadiness\RemoteRules;
 use Automattic\WooCommerce\Internal\AgentReadiness\StoreOutputChecks;
@@ -143,6 +144,62 @@ class StoreOutputChecksTest extends WC_Unit_Test_Case {
 		$this->assertNull( $checks['canonical_url']['ok'] );
 		$this->assertFalse( $checks['canonical_url']['timed_out'], 'A refused request is not a timeout' );
 		$this->assertSame( array(), array_filter( array_column( $checks, 'timed_out' ) ) );
+	}
+
+	/**
+	 * @testdox The policy links check waits for a policy page when none is set and published, a draft or the shop page included; with one, a home page that didn't load is couldn't check.
+	 */
+	public function test_policy_links_without_a_policy_page_wait_for_one(): void {
+		$home = '<html><body><a href="/about/">About</a></body></html>';
+		$this->serve( array( '/' => array( 200, $home ) ) );
+		$run = function (): array {
+			return array_column( $this->sut->all(), null, 'id' )['policy_pages_linked'];
+		};
+		update_option( 'wp_page_for_privacy_policy', 0 );
+		update_option( 'woocommerce_refund_returns_page_id', 0 );
+		$check = $run();
+		$this->assertNull( $check['ok'] );
+		$this->assertTrue( $check['no_policy'], 'No page set' );
+
+		$draft = self::factory()->post->create(
+			array(
+				'post_type'   => 'page',
+				'post_status' => 'draft',
+			)
+		);
+		update_option( 'wp_page_for_privacy_policy', $draft );
+		update_option( 'woocommerce_refund_returns_page_id', wc_get_page_id( 'shop' ) > 0 ? wc_get_page_id( 'shop' ) : 0 );
+		$this->assertTrue( $run()['no_policy'], 'A draft, or a store page, is not a policy page, as in the setup steps' );
+
+		$privacy = self::factory()->post->create( array( 'post_type' => 'page' ) );
+		update_option( 'wp_page_for_privacy_policy', $privacy );
+		$check = $run();
+		$this->assertFalse( $check['ok'], 'A published page the home page doesn\'t link to fails' );
+		$this->assertFalse( $check['no_policy'] );
+
+		remove_all_filters( 'pre_http_request' );
+		$this->serve( array( '/' => null ) );
+		$check = $run();
+		$this->assertNull( $check['ok'] );
+		$this->assertFalse( $check['no_policy'], 'The home page timed out: that is couldn\'t check' );
+		$this->assertFalse( array_column( $this->sut->all(), null, 'id' )['sitemap_lists_products']['no_policy'], 'Only the policy links check' );
+	}
+
+	/**
+	 * @testdox With no policy page and a home page that timed out, the policy links check waits for a policy page, not for a faster store.
+	 */
+	public function test_no_policy_wins_over_timed_out(): void {
+		update_option( 'wp_page_for_privacy_policy', 0 );
+		update_option( 'woocommerce_refund_returns_page_id', 0 );
+		$this->serve( array( '/' => null ) );
+		$check = array_column( $this->sut->all(), null, 'id' )['policy_pages_linked'];
+
+		$this->assertNull( $check['ok'] );
+		$this->assertTrue( $check['no_policy'] );
+		$this->assertFalse( $check['timed_out'], 'One reason per row' );
+		$why = ReadinessCheckPage::unchecked_copy( array_replace( $check, array( 'timed_out' => true ) ), true, true );
+		$this->assertTrue( $why[0], 'Not checked yet, even if a stored row has both' );
+		$this->assertStringContainsString( 'privacy policy', $why[1] );
 	}
 
 	/**
