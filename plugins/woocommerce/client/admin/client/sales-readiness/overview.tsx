@@ -127,12 +127,14 @@ export default function SalesReadinessOverview( {
 					</Text>
 					{ ! view.checked ? (
 						<>
-							<Text
-								variant="body-sm"
-								className="wc-sales-readiness__muted"
-							>
-								{ view.last_checked }
-							</Text>
+							{ ! ( view.run.pending && ! view.run.stalled ) && (
+								<Text
+									variant="body-sm"
+									className="wc-sales-readiness__muted"
+								>
+									{ view.last_checked }
+								</Text>
+							) }
 							<RunStatus run={ view.run } />
 							<div className="wc-sales-readiness-card__actions">
 								<Button

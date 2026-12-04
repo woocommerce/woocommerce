@@ -309,9 +309,10 @@ class ReadinessCheckPage implements RegisterHooksInterface {
 	 */
 	public function view(): array {
 		self::$failing_ids = array();
+		$queued            = $this->scheduled_scan->queue_first();
 		// Pending on either side of the report read: a scan that finishes during the read must not
 		// pair an old report with pending false, and a scan queued during the read must not be hidden.
-		$pending  = $this->scheduled_scan->is_pending();
+		$pending  = $queued || $this->scheduled_scan->is_pending();
 		$report   = $this->agent_readiness->get_cached_report();
 		$pending  = $pending || $this->scheduled_scan->is_pending();
 		$stalled  = $pending && $this->scheduled_scan->is_stalled();
@@ -351,6 +352,8 @@ class ReadinessCheckPage implements RegisterHooksInterface {
 				'pending' => $pending,
 				'stalled' => $stalled,
 				'message' => $message,
+				// The first check has no results to show yet, so say how long to wait.
+				'note'    => $pending && ! $stalled && null === $report ? __( 'Your first check can take a few minutes. You can leave this page, and the results show here when it’s done.', 'woocommerce' ) : '',
 				'link'    => $stalled ? array(
 					'href' => admin_url( 'admin.php?page=wc-status&tab=action-scheduler&status=pending' ),
 					'text' => __( 'View Scheduled Actions', 'woocommerce' ),
@@ -765,7 +768,7 @@ class ReadinessCheckPage implements RegisterHooksInterface {
 				'title' => __( 'None of your products can be checked yet', 'woocommerce' ),
 				'text'  => __( 'They are hidden from the catalog, or a type AI assistants can’t list yet.', 'woocommerce' ),
 				'link'  => array(
-					'href' => AgenticCommerceSettings::url( AgenticCommerceSettings::SHOPPING_SECTION ) . '#wc-agentic-commerce-visibility',
+					'href' => AgenticCommerceSettings::url( AgenticCommerceSettings::SHOPPING_SECTION ) . '#wc-ai-tools-visibility',
 					'text' => __( 'View product visibility', 'woocommerce' ),
 				),
 			) : array(
