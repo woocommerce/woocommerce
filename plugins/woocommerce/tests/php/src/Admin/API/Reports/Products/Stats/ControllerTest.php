@@ -4,7 +4,6 @@ declare( strict_types = 1 );
 namespace Automattic\WooCommerce\Tests\Admin\API\Reports\Products\Stats;
 
 use Automattic\WooCommerce\Admin\API\Reports\DataStore;
-use Automattic\WooCommerce\Admin\API\Reports\TimeInterval;
 use DateTimeImmutable;
 use ReflectionClass;
 use WC_REST_Unit_Test_Case;
@@ -103,7 +102,7 @@ class ControllerTest extends WC_REST_Unit_Test_Case {
 	 */
 	public function test_metric_sorted_long_range_returns_small_page(): void {
 		$after  = new DateTimeImmutable( '1996-01-01T00:00:00+00:00' );
-		$before = new DateTimeImmutable( 'now', new \DateTimeZone( 'UTC' ) );
+		$before = new DateTimeImmutable( '2026-01-01T00:00:00+00:00' );
 
 		$response = $this->do_products_stats_request(
 			array(
@@ -120,9 +119,8 @@ class ControllerTest extends WC_REST_Unit_Test_Case {
 		$this->assertSame( 200, $response->get_status() );
 		$this->assertCount( 5, $response->get_data()['intervals'] ?? array() );
 
-		$total = TimeInterval::intervals_between( $after, $before, 'hour' );
-		$this->assertSame( $total, (int) $response->get_headers()['X-WP-Total'] );
-		$this->assertSame( (int) ceil( $total / 5 ), (int) $response->get_headers()['X-WP-TotalPages'] );
+		$this->assertSame( 262993, (int) $response->get_headers()['X-WP-Total'] );
+		$this->assertSame( 52599, (int) $response->get_headers()['X-WP-TotalPages'] );
 	}
 
 	/**

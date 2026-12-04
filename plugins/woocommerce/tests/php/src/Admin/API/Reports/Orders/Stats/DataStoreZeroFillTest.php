@@ -269,10 +269,175 @@ class DataStoreZeroFillTest extends OrdersStatsTestCase {
 	}
 
 	/**
+	 * @testdox Exact zero-fill ranking handles negative and zero-valued database rows.
+	 */
+	public function test_exact_zero_fill_ranking_handles_nonpositive_rows(): void {
+		$data_store = new class() extends OrdersStatsDataStore {
+			/**
+			 * Expose the page-aware filler for a fixture data object.
+			 *
+			 * @param array     $db_intervals   Database interval IDs.
+			 * @param \DateTime $start_datetime Range start.
+			 * @param \DateTime $end_datetime   Range end.
+			 * @param \stdClass $data           Report data.
+			 * @param array     $page_context   Page context.
+			 * @return \stdClass
+			 */
+			public function fill_page( $db_intervals, $start_datetime, $end_datetime, &$data, $page_context ) {
+				return $this->fill_in_missing_intervals_for_page( $db_intervals, $start_datetime, $end_datetime, 'hour', $data, $page_context );
+			}
+		};
+
+		$start = new DateTime( '2020-01-01 00:00:00' );
+		$end   = new DateTime( '2020-01-01 03:59:59' );
+
+		$negative_data = (object) array(
+			'totals'    => (object) array( 'net_revenue' => -10 ),
+			'intervals' => array(
+				array(
+					'time_interval'   => '2020-01-01 03',
+					'net_revenue'     => -10,
+					'datetime_anchor' => '2020-01-01 03:00:00',
+				),
+			),
+		);
+		$context       = array(
+			'page_no'                 => 1,
+			'per_page'                => 2,
+			'db_interval_count'       => 1,
+			'expected_interval_count' => 4,
+			'orderby'                 => 'net_revenue',
+			'order'                   => 'desc',
+			'exact_zero_fill'         => true,
+		);
+
+		$data_store->fill_page( array( '2020-01-01 03' ), $start, $end, $negative_data, $context );
+		$this->assertSame( array( '2020-01-01 00', '2020-01-01 01' ), wp_list_pluck( $negative_data->intervals, 'time_interval' ) );
+
+		$negative_data->intervals = array(
+			array(
+				'time_interval'   => '2020-01-01 03',
+				'net_revenue'     => -10,
+				'datetime_anchor' => '2020-01-01 03:00:00',
+			),
+		);
+		$context['order']         = 'asc';
+		$data_store->fill_page( array( '2020-01-01 03' ), $start, $end, $negative_data, $context );
+		$this->assertSame( array( '2020-01-01 03', '2020-01-01 00' ), wp_list_pluck( $negative_data->intervals, 'time_interval' ) );
+
+		$zero_data = (object) array(
+			'totals'    => (object) array( 'net_revenue' => 10 ),
+			'intervals' => array(
+				array(
+					'time_interval'   => '2020-01-01 02',
+					'net_revenue'     => 0,
+					'datetime_anchor' => '2020-01-01 02:00:00',
+				),
+				array(
+					'time_interval'   => '2020-01-01 03',
+					'net_revenue'     => 10,
+					'datetime_anchor' => '2020-01-01 03:00:00',
+				),
+			),
+		);
+		$context   = array(
+			'page_no'                 => 2,
+			'per_page'                => 2,
+			'db_interval_count'       => 2,
+			'expected_interval_count' => 4,
+			'orderby'                 => 'net_revenue',
+			'order'                   => 'desc',
+			'exact_zero_fill'         => true,
+		);
+
+		$data_store->fill_page( array( '2020-01-01 02', '2020-01-01 03' ), $start, $end, $zero_data, $context );
+		$this->assertSame( array( '2020-01-01 01', '2020-01-01 02' ), wp_list_pluck( $zero_data->intervals, 'time_interval' ) );
+	}
+
+	/**
+	 * @testdox Negative net revenue rows rank after zero-filled intervals in descending order.
+	 */
+	public function test_negative_net_revenue_uses_exact_zero_fill_ranking(): void {
+		global $wpdb;
+
+		$order_ids = array_slice( self::$fixture_order_ids, -self::ORDERS_THIS_HOUR );
+		$originals = array();
+		foreach ( $order_ids as $order_id ) {
+			$originals[ $order_id ] = $wpdb->get_var(
+				$wpdb->prepare(
+					"SELECT net_total FROM {$wpdb->prefix}wc_order_stats WHERE order_id = %d",
+					$order_id
+				)
+			);
+		}
+
+		try {
+			foreach ( $order_ids as $order_id ) {
+				$wpdb->update(
+					$wpdb->prefix . 'wc_order_stats',
+					array( 'net_total' => -10 ),
+					array( 'order_id' => $order_id ),
+					array( '%f' ),
+					array( '%d' )
+				);
+			}
+
+			$end = clone self::$current_hour_end;
+			$end->modify( '+2 hours' );
+
+			$first_zero_time = clone self::$current_hour_end;
+			$first_zero_time->modify( '+1 second' );
+			$second_zero_time = clone $first_zero_time;
+			$second_zero_time->modify( '+1 hour' );
+
+			$negative_time_id = TimeInterval::time_interval_id( 'hour', self::$current_hour_start );
+			$first_zero_id    = TimeInterval::time_interval_id( 'hour', $first_zero_time );
+			$second_zero_id   = TimeInterval::time_interval_id( 'hour', $second_zero_time );
+			$data_store       = new OrdersStatsDataStore();
+
+			foreach (
+				array(
+					'desc' => array( $first_zero_id, $second_zero_id ),
+					'asc'  => array( $negative_time_id, $first_zero_id ),
+				) as $order => $expected_time_ids
+			) {
+				$data = json_decode(
+					wp_json_encode(
+						$data_store->get_data(
+							array(
+								'after'    => self::$current_hour_start->format( TimeInterval::$sql_datetime_format ),
+								'before'   => $end->format( TimeInterval::$sql_datetime_format ),
+								'interval' => 'hour',
+								'orderby'  => 'net_revenue',
+								'order'    => $order,
+								'page'     => 1,
+								'per_page' => 2,
+							)
+						)
+					),
+					true
+				);
+
+				$this->assertSame( $expected_time_ids, wp_list_pluck( $data['intervals'], 'interval' ), "Unexpected {$order} ranking." );
+			}
+		} finally {
+			foreach ( $originals as $order_id => $net_total ) {
+				$wpdb->update(
+					$wpdb->prefix . 'wc_order_stats',
+					array( 'net_total' => $net_total ),
+					array( 'order_id' => $order_id ),
+					array( '%f' ),
+					array( '%d' )
+				);
+			}
+		}
+	}
+
+	/**
 	 * @testdox Net-revenue ordering places zero-filled intervals on every expected page in both directions.
 	 */
 	public function test_net_revenue_zero_fill_pagination(): void {
-		$hour_offset = 24;
+		$hour_offset = 23;
 		$per_page    = 10;
 		$totals      = $this->build_totals( self::ORDERS_THIS_HOUR + self::ORDERS_PREVIOUS_HOUR, true );
 
