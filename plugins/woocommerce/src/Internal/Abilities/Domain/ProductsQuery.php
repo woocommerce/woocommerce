@@ -58,7 +58,7 @@ class ProductsQuery extends AbstractDomainAbility implements AbilityDefinition {
 		return array(
 			'label'               => __( 'Query products', 'woocommerce' ),
 			'description'         => __(
-				'Find products by ID or common catalog filters.',
+				'Find products by ID or catalog filters. To scan the live catalog, start on page 1 and follow next_cursor with the same filters. Each product that matches throughout the scan is returned once if its creation date stays the same, even when other products are added or removed.',
 				'woocommerce'
 			),
 			'category'            => 'woocommerce',
@@ -90,6 +90,26 @@ class ProductsQuery extends AbstractDomainAbility implements AbilityDefinition {
 	 * @since 10.9.0
 	 */
 	public static function execute( array $input ) {
+		$cursor = null;
+		if ( isset( $input['cursor'] ) ) {
+			if ( isset( $input['id'] ) || ( $input['page'] ?? 1 ) > 1 ) {
+				return new \WP_Error(
+					'woocommerce_ability_conflicting_cursor',
+					__( 'Use the cursor with the same filters and omit the product ID and page number.', 'woocommerce' ),
+					array( 'status' => 400 )
+				);
+			}
+
+			$cursor = self::decode_cursor( $input['cursor'] );
+			if ( null === $cursor ) {
+				return new \WP_Error(
+					'woocommerce_ability_invalid_cursor',
+					__( 'Pass the next_cursor returned by a previous product query.', 'woocommerce' ),
+					array( 'status' => 400 )
+				);
+			}
+		}
+
 		if ( ! empty( $input['id'] ) && ! empty( $input['filters'] ) ) {
 			return new \WP_Error(
 				'woocommerce_ability_filters_with_id',
@@ -203,26 +223,34 @@ class ProductsQuery extends AbstractDomainAbility implements AbilityDefinition {
 		$args[ AbilitiesLoader::EXTENSION_QUERY_VAR ] = $extension_args;
 
 		add_filter( 'posts_where', array( __CLASS__, 'limit_to_parent_types' ), 10, 2 );
-		$results = wc_get_products( $args );
+		try {
+			$results = null === $cursor ? wc_get_products( $args ) : self::query_after_cursor( $args, $cursor );
 
-		$products = is_object( $results ) && isset( $results->products ) ? $results->products : array();
-		$total    = is_object( $results ) && isset( $results->total ) ? (int) $results->total : count( $products );
-		$pages    = is_object( $results ) && isset( $results->max_num_pages ) ? (int) $results->max_num_pages : (int) ceil( $total / $per_page );
+			$products = $results->products ?? array();
+			$total    = isset( $results->total ) ? (int) $results->total : count( $products );
+			$pages    = isset( $results->max_num_pages ) ? (int) $results->max_num_pages : (int) ceil( $total / $per_page );
+			$has_more = $page < $pages;
 
-		// Queries skip their count when the requested page has no rows.
-		if ( 0 === $total && empty( $products ) && $page > 1 ) {
-			$count_args = array_merge(
-				$args,
-				array(
-					'page'   => 1,
-					'return' => 'ids',
-				)
-			);
-			$count      = wc_get_products( $count_args );
-			$total      = is_object( $count ) && isset( $count->total ) ? (int) $count->total : 0;
-			$pages      = is_object( $count ) && isset( $count->max_num_pages ) ? (int) $count->max_num_pages : (int) ceil( $total / $per_page );
+			// A cursor narrows the rows counted by WP_Query. Empty numbered pages can also lose their count.
+			if ( null !== $cursor || ( 0 === $total && empty( $products ) && $page > 1 ) ) {
+				$count_args           = $args;
+				$count_args['page']   = 1;
+				$count_args['return'] = 'ids';
+				$count                = wc_get_products( $count_args );
+				$total                = (int) ( $count->total ?? 0 );
+				$pages                = isset( $count->max_num_pages ) ? (int) $count->max_num_pages : (int) ceil( $total / $per_page );
+			}
+		} finally {
+			remove_filter( 'posts_where', array( __CLASS__, 'limit_to_parent_types' ) );
 		}
-		remove_filter( 'posts_where', array( __CLASS__, 'limit_to_parent_types' ) );
+
+		$next_cursor = null;
+		if ( $has_more && $products ) {
+			$last = end( $products );
+			// WP_Query sorts by the stored local post_date, which can differ from a formatted product date.
+			$date        = get_post_field( 'post_date', $last->get_id(), 'raw' );
+			$next_cursor = base64_encode( $date . '|' . $last->get_id() ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode
+		}
 
 		$image_ids = array_unique( array_merge( array(), ...array_map( array( __CLASS__, 'get_product_image_ids' ), $products ) ) );
 		if ( ! empty( $image_ids ) ) {
@@ -234,13 +262,73 @@ class ProductsQuery extends AbstractDomainAbility implements AbilityDefinition {
 			return $products;
 		}
 
-		return array(
+		$response = array(
 			'products'    => $products,
 			'total'       => $total,
 			'total_pages' => $pages,
 			'page'        => $page,
 			'per_page'    => $per_page,
 		);
+		if ( null !== $cursor ) {
+			unset( $response['page'] );
+		}
+		if ( null !== $next_cursor ) {
+			$response['next_cursor'] = $next_cursor;
+		}
+		return $response;
+	}
+
+	/**
+	 * Read the stored local post date and positive product ID from a continuation token.
+	 *
+	 * @param string $token Input cursor.
+	 * @return array{string, int}|null
+	 */
+	private static function decode_cursor( string $token ): ?array {
+		$decoded = base64_decode( $token, true ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_decode
+		if ( false === $decoded || ! preg_match( '/^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})\|([1-9]\d*)$/D', $decoded, $parts ) ) {
+			return null;
+		}
+
+		$date = date_parse_from_format( 'Y-m-d H:i:s', $parts[1] );
+		$id   = (int) $parts[2];
+		if ( $date['warning_count'] || $date['error_count'] || (string) $id !== $parts[2] ) {
+			return null;
+		}
+
+		return array( $parts[1], $id );
+	}
+
+	/**
+	 * Read products after the last (post_date, ID) pair, even if that product has been deleted.
+	 *
+	 * @param array              $args   Product query arguments.
+	 * @param array{string, int} $cursor Date and ID from the previous page.
+	 * @return array|\stdClass Result from the product data store.
+	 */
+	private static function query_after_cursor( array $args, array $cursor ) {
+		$args['woocommerce_products_query_cursor'] = $cursor;
+		$where_after_cursor                        = static function ( $where, $query ) {
+			global $wpdb;
+			$boundary = $query->get( 'woocommerce_products_query_cursor' );
+			if ( ! $boundary ) {
+				return $where;
+			}
+
+			return $where . $wpdb->prepare(
+				" AND ( {$wpdb->posts}.post_date < %s OR ( {$wpdb->posts}.post_date = %s AND {$wpdb->posts}.ID < %d ) )",
+				$boundary[0],
+				$boundary[0],
+				$boundary[1]
+			);
+		};
+
+		add_filter( 'posts_where', $where_after_cursor, 10, 2 );
+		try {
+			return wc_get_products( $args );
+		} finally {
+			remove_filter( 'posts_where', $where_after_cursor );
+		}
 	}
 
 	/**
@@ -305,7 +393,14 @@ class ProductsQuery extends AbstractDomainAbility implements AbilityDefinition {
 		$schema                        = self::get_collection_output_schema( 'products', self::get_product_output_schema() );
 		$schema['properties']['total'] = array(
 			'type'        => 'integer',
-			'description' => __( 'Total number of matching products across all pages.', 'woocommerce' ),
+			'description' => __( 'Number of matching products across the entire live catalog at the time of this request, including products before the cursor. This can change between requests.', 'woocommerce' ),
+		);
+
+		$schema['properties']['total_pages']['description'] = __( 'Number of numbered pages for all current matches. This can change between requests. Follow next_cursor until it is absent to finish a scan.', 'woocommerce' );
+		$schema['properties']['page']['description']        = __( 'Requested page number. Omitted when continuing with a cursor.', 'woocommerce' );
+		$schema['properties']['next_cursor']                = array(
+			'type'        => 'string',
+			'description' => __( 'Pass this value as cursor for the next batch in descending creation date and ID order. Omitted at the end of the scan.', 'woocommerce' ),
 		);
 
 		return $schema;
@@ -364,6 +459,11 @@ class ProductsQuery extends AbstractDomainAbility implements AbilityDefinition {
 				'category'         => self::get_term_filter_input_schema( __( 'Only products in any of these product category IDs, including their child categories.', 'woocommerce' ) ),
 				'tag'              => self::get_term_filter_input_schema( __( 'Only products with any of these product tag IDs.', 'woocommerce' ) ),
 				'brand'            => self::get_term_filter_input_schema( __( 'Only products of any of these brand IDs, including their child brands.', 'woocommerce' ) ),
+				'cursor'           => array(
+					'type'        => 'string',
+					'maxLength'   => 64,
+					'description' => __( 'Continue after the last product using next_cursor from the previous response. Repeat the same filters and omit page and id. New products before the cursor are outside this scan.', 'woocommerce' ),
+				),
 				'page'             => array(
 					'type'    => 'integer',
 					'default' => 1,
