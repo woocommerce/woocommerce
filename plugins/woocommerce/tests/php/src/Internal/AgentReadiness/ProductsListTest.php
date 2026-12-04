@@ -424,6 +424,31 @@ class ProductsListTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox A term change noted while switched to another site isn't tested on the site current at the end of the request.
+	 */
+	public function test_term_change_on_another_site_is_left_to_that_site(): void {
+		global $blog_id;
+		$product = WC_Helper_Product::create_simple_product();
+		$this->readiness->refresh_report();
+		$this->assertContains( 'uncategorised', ProductFailures::for_product( $product->get_id() ) );
+
+		$term       = wp_insert_term( 'Shirts', 'product_cat' );
+		$current_id = $blog_id;
+		// As after switch_to_blog(): the same product id on another site.
+		$blog_id = $current_id + 1; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+		wp_set_object_terms( $product->get_id(), array( (int) $term['term_id'] ), 'product_cat' );
+		$blog_id = $current_id; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+		$this->run_retest();
+
+		$this->assertContains( 'uncategorised', ProductFailures::for_product( $product->get_id() ), 'This site\'s rows are left as they were' );
+
+		wp_set_object_terms( $product->get_id(), 'Hats', 'product_cat', true );
+		$this->run_retest();
+
+		$this->assertNotContains( 'uncategorised', ProductFailures::for_product( $product->get_id() ), 'A change on this site is still tested' );
+	}
+
+	/**
 	 * @testdox Terms no check reads, and the stock visibility terms a checkout changes, don't test the product again.
 	 */
 	public function test_other_terms_are_skipped(): void {

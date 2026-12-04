@@ -54,9 +54,9 @@ class ProductsList {
 	private array $deleted_variation_parents = array();
 
 	/**
-	 * Products to test again at the end of the request, as keys.
+	 * Products to test again at the end of the request, as keys, with the site they were noted on.
 	 *
-	 * @var array<int, true>
+	 * @var array<int, int>
 	 */
 	private array $products_to_retest = array();
 
@@ -302,7 +302,7 @@ class ProductsList {
 		if ( false === has_action( 'shutdown', array( $this, 'retest_parents' ) ) ) {
 			add_action( 'shutdown', array( $this, 'retest_parents' ) );
 		}
-		$this->products_to_retest[ $product_id ] = true;
+		$this->products_to_retest[ $product_id ] = get_current_blog_id();
 	}
 
 	/**
@@ -313,7 +313,9 @@ class ProductsList {
 	 * @internal
 	 */
 	public function retest_parents(): void {
-		$product_ids              = array_keys( $this->products_to_retest );
+		// Only the site current at shutdown: an id noted while switched to another site belongs to that site,
+		// whose products wait for their next save or daily check, as with core's deferred product sync.
+		$product_ids              = array_keys( $this->products_to_retest, get_current_blog_id(), true );
 		$this->products_to_retest = array();
 		ProductScan::prime_related( $product_ids );
 		foreach ( $product_ids as $product_id ) {
