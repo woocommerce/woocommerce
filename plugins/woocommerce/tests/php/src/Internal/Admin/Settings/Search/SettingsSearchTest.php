@@ -1,0 +1,357 @@
+<?php
+declare( strict_types = 1 );
+
+namespace Automattic\WooCommerce\Tests\Internal\Admin\Settings\Search;
+
+use Automattic\WooCommerce\Internal\Admin\Settings\Search\SearchOptions;
+use Automattic\WooCommerce\Internal\Admin\Settings\Search\SearchProviderRegistry;
+use Automattic\WooCommerce\Internal\Admin\Settings\Search\SettingsApiCrawler;
+use Automattic\WooCommerce\Internal\Admin\Settings\Search\SettingsPagesCrawler;
+use Automattic\WooCommerce\Internal\Admin\Settings\Search\SettingsSearch;
+use WC_Unit_Test_Case;
+
+/**
+ * Tests for the SettingsSearch class, run against the real settings pages.
+ */
+class SettingsSearchTest extends WC_Unit_Test_Case {
+
+	/**
+	 * The System Under Test.
+	 *
+	 * @var SettingsSearch
+	 */
+	private $sut;
+
+	/**
+	 * Set up test fixtures.
+	 */
+	public function setUp(): void {
+		parent::setUp();
+
+		// The payment extensions suggested in the Payments screen come with promotions that are fetched from WooCommerce.com.
+		add_filter(
+			'pre_http_request',
+			function ( $response, $args, $url ) {
+				return false === strpos( (string) $url, '/wcpay/incentives' ) ? $response : new \WP_Error( 'no_network', 'No network in tests.' );
+			},
+			10,
+			3
+		);
+
+		$this->sut = $this->create_sut();
+	}
+
+	/**
+	 * Create a search service that doesn't share collected entries with other tests.
+	 *
+	 * @return SettingsSearch
+	 */
+	private function create_sut(): SettingsSearch {
+		$sut = new SettingsSearch();
+		$sut->init( new SettingsPagesCrawler(), new SettingsApiCrawler(), new SearchProviderRegistry() );
+		return $sut;
+	}
+
+	/**
+	 * Get the breadcrumbs of some results, each as a string.
+	 *
+	 * @param array $results Results as returned by SettingsSearch::search().
+	 * @return string[]
+	 */
+	private function get_paths( array $results ): array {
+		return array_map(
+			function ( array $result ): string {
+				return implode( ' > ', array_column( $result['breadcrumb'], 'label' ) );
+			},
+			$results
+		);
+	}
+
+	/**
+	 * @testdox Should find a setting with its full path and a link that points to it.
+	 */
+	public function test_finds_a_setting_with_its_path(): void {
+		$found = $this->sut->search( 'lost password' );
+
+		$this->assertSame( array( 'Advanced > Page setup > Account endpoints > Lost password' ), $this->get_paths( $found['results'] ) );
+		$result = $found['results'][0];
+		$this->assertSame( 'setting', $result['kind'] );
+		$this->assertStringContainsString( 'page=wc-settings&tab=advanced&wc_settings_highlight=woocommerce_myaccount_lost_password_endpoint', $result['url'] );
+		$this->assertSame( array( array( 0, 4 ), array( 5, 8 ) ), $result['highlights']['title'] );
+		$this->assertSame( 'advanced', $result['settings_group'] );
+		$this->assertSame( 'woocommerce_myaccount_lost_password_endpoint', $result['setting_id'] );
+		$this->assertArrayNotHasKey( 'capability', $result );
+	}
+
+	/**
+	 * @testdox Should name checkboxes without a title by their text, under the title of their group of checkboxes.
+	 */
+	public function test_checkbox_groups(): void {
+		$found = $this->sut->search( 'backorder notifications' );
+
+		$this->assertSame( array( 'Products > Inventory > Inventory > Notifications > Enable backorder notifications' ), $this->get_paths( $found['results'] ) );
+	}
+
+	/**
+	 * @testdox Should return the tab and the section named like the query, and not what is inside them.
+	 */
+	public function test_tab_name_search(): void {
+		$found = $this->sut->search( 'advanced' );
+
+		$this->assertSame( 'Advanced', $this->get_paths( $found['results'] )[0] );
+		$this->assertSame( 'tab', $found['results'][0]['kind'] );
+		$this->assertContains( 'Products > Advanced', $this->get_paths( $found['results'] ) );
+		foreach ( $found['results'] as $result ) {
+			$this->assertStringContainsStringIgnoringCase( 'advanced', $result['title'] . ' ' . $result['description'] . ' ' . $result['tip'], 'Being under the Advanced tab is not enough to be a result' );
+		}
+	}
+
+	/**
+	 * @testdox Should find the settings of payment gateways and emails, which are not in the settings arrays.
+	 */
+	public function test_finds_form_fields_objects(): void {
+		$gateway_paths = $this->get_paths( $this->sut->search( 'bank', array( 'per_page' => 100 ) )['results'] );
+		$email_paths   = $this->get_paths( $this->sut->search( 'email subject', array( 'per_page' => 100 ) )['results'] );
+
+		$this->assertContains( 'Payments > Direct bank transfer', $gateway_paths );
+		$this->assertContains( 'Emails > New order > Subject', $email_paths );
+	}
+
+	/**
+	 * @testdox Should find a setting by its search keywords.
+	 */
+	public function test_keywords(): void {
+		$found = $this->sut->search( 'vat' );
+
+		$this->assertSame( array( 'General > Taxes and coupons > Enable taxes' ), $this->get_paths( $found['results'] ) );
+		$this->assertSame( array( 'keywords' ), $found['results'][0]['matched'] );
+	}
+
+	/**
+	 * @testdox Should page the results, count them by tab and filter them by tab.
+	 */
+	public function test_paging_and_tab_filter(): void {
+		$all      = $this->sut->search( 'stock', array( 'per_page' => 3 ) );
+		$page_two = $this->sut->search(
+			'stock',
+			array(
+				'per_page' => 3,
+				'page'     => 2,
+			)
+		);
+		$filtered = $this->sut->search( 'stock', array( 'tab' => 'email' ) );
+
+		$this->assertCount( 3, $all['results'] );
+		$this->assertSame( (int) ceil( $all['total'] / 3 ), $all['total_pages'] );
+		$this->assertSame( $all['total'], array_sum( array_column( $all['tabs'], 'count' ) ) );
+		$this->assertContains( 'products', array_column( $all['tabs'], 'id' ) );
+		$this->assertEmpty( array_intersect( array_column( $all['results'], 'id' ), array_column( $page_two['results'], 'id' ) ), 'Pages should not overlap' );
+		$this->assertSame( array( 'email' ), array_values( array_unique( array_column( $filtered['results'], 'tab' ) ) ) );
+		$this->assertSame( $all['tabs'], $filtered['tabs'], 'The counts by tab ignore the tab filter' );
+		$this->assertLessThan( $all['total'], $filtered['total'] );
+	}
+
+	/**
+	 * @testdox Should fall back to words with a typo only when nothing matches, and only if allowed.
+	 */
+	public function test_fuzzy_fallback(): void {
+		$fuzzy  = $this->sut->search( 'curency' );
+		$strict = $this->sut->search( 'curency', array( 'fuzzy' => false ) );
+		$exact  = $this->sut->search( 'currency' );
+
+		$this->assertTrue( $fuzzy['fuzzy'] );
+		$this->assertContains( 'General > Currency options > Currency', $this->get_paths( $fuzzy['results'] ) );
+		$this->assertSame( 0, $strict['total'] );
+		$this->assertFalse( $exact['fuzzy'] );
+	}
+
+	/**
+	 * @testdox Should include the entries of registered providers and drop their invalid rows.
+	 */
+	public function test_providers(): void {
+		add_action(
+			'woocommerce_settings_search_register_providers',
+			function ( $registry ) {
+				$registry->register(
+					'my-plugin',
+					function () {
+						return array(
+							array(
+								'id'          => 'flux_capacitor',
+								'tab'         => 'advanced',
+								'group'       => 'Time travel',
+								'title'       => '<b>Flux capacitor</b>',
+								'description' => 'Needs 1.21 gigawatts &amp; a DeLorean',
+								'url'         => admin_url( 'admin.php?page=wc-settings&tab=advanced&path=/flux' ),
+							),
+							array(
+								'id'    => 'no_such_tab',
+								'tab'   => 'nonexistent',
+								'title' => 'Flux in a missing tab',
+							),
+							'flux as a string',
+						);
+					}
+				);
+				$registry->register(
+					'broken-plugin',
+					function () {
+						throw new \RuntimeException( 'Flux failure' );
+					}
+				);
+			}
+		);
+
+		$found = $this->create_sut()->search( 'flux' );
+
+		$this->assertSame( array( 'Advanced > Time travel > Flux capacitor' ), $this->get_paths( $found['results'] ) );
+		$this->assertSame( 'Needs 1.21 gigawatts & a DeLorean', $found['results'][0]['description'] );
+		$this->assertSame( 'my-plugin', $found['results'][0]['source'] );
+		$this->assertSame( 'item', $found['results'][0]['kind'] );
+		$this->assertStringEndsWith( 'path=/flux', $found['results'][0]['url'] );
+	}
+
+	/**
+	 * @testdox Should include the core providers for the Payments and Site visibility screens.
+	 */
+	public function test_core_providers(): void {
+		$this->assertContains( 'Site visibility > Coming soon', $this->get_paths( $this->sut->search( 'coming soon' )['results'] ) );
+		$this->assertContains( 'Payments > Take offline payments', $this->get_paths( $this->sut->search( 'offline payments' )['results'] ) );
+	}
+
+	/**
+	 * @testdox Should link the offline payments screens by their route in the Payments screen, not by section.
+	 */
+	public function test_offline_payments_urls(): void {
+		$urls = array_column( $this->sut->search( 'offline payments bank', array( 'per_page' => 100 ) )['results'], 'url', 'title' );
+		$urls = $urls + array_column( $this->sut->search( 'offline payments', array( 'per_page' => 100 ) )['results'], 'url', 'title' );
+
+		$this->assertStringContainsString( 'page=wc-settings&tab=checkout&path=%2Foffline&', $urls['Take offline payments'] );
+		$this->assertStringContainsString( 'tab=checkout&path=%2Foffline%2Fbacs', $this->sut->search( 'direct bank transfer' )['results'][0]['url'] );
+	}
+
+	/**
+	 * @testdox Should find the payment extensions that the Payments screen suggests, only for users who can install plugins.
+	 */
+	public function test_payment_suggestions(): void {
+		update_option( 'woocommerce_default_country', 'US:CA' );
+
+		wp_set_current_user( $this->factory->user->create( array( 'role' => 'administrator' ) ) );
+		$as_admin = $this->sut->search( 'stripe' )['results'];
+		wp_set_current_user( $this->factory->user->create( array( 'role' => 'shop_manager' ) ) );
+		$as_shop_manager = $this->sut->search( 'stripe' )['results'];
+
+		$this->assertContains( 'Payments > More payment options > Stripe', $this->get_paths( $as_admin ) );
+		$this->assertStringContainsString( 'tab=checkout&wc_settings_highlight=_wc_pes_stripe', $as_admin[0]['url'] );
+		$this->assertArrayNotHasKey( 'selector', $as_admin[0] );
+		$this->assertNotContains( 'Payments > More payment options > Stripe', $this->get_paths( $as_shop_manager ) );
+	}
+
+	/**
+	 * @testdox Should not look for suggested payment extensions when network requests are turned off.
+	 */
+	public function test_payment_suggestions_without_network(): void {
+		update_option( 'woocommerce_default_country', 'US:CA' );
+		update_option( SearchOptions::NETWORK_OPTION, 'no' );
+		$requests = 0;
+		add_filter(
+			'pre_http_request',
+			function ( $response ) use ( &$requests ) {
+				++$requests;
+				return $response;
+			},
+			5
+		);
+		wp_set_current_user( $this->factory->user->create( array( 'role' => 'administrator' ) ) );
+
+		$found = $this->sut->search( 'stripe' );
+
+		$this->assertSame( 0, $found['total'] );
+		$this->assertSame( 0, $requests );
+	}
+
+	/**
+	 * @testdox Should find every group of a section when the groups have no id, each with a link that locates it.
+	 */
+	public function test_groups_without_id(): void {
+		$lookup   = $this->sut->search( 'lookup table', array( 'kind' => 'group' ) )['results'];
+		$matching = $this->sut->search( 'image matching', array( 'kind' => 'group' ) )['results'];
+
+		$this->assertSame( array( 'Product attributes lookup table' ), array_column( $lookup, 'title' ) );
+		$this->assertSame( array( 'Product image matching by SKU' ), array_column( $matching, 'title' ) );
+		$this->assertStringContainsString( 'section=advanced&wc_settings_highlight=product-attributes-lookup-table', $lookup[0]['url'] );
+	}
+
+	/**
+	 * @testdox Should count the results by kind and filter them by kind, counting generic provider items as settings.
+	 */
+	public function test_kind_filter(): void {
+		$all      = $this->sut->search( 'payments', array( 'per_page' => 100 ) );
+		$counts   = array_column( $all['kinds'], 'count', 'id' );
+		$settings = $this->sut->search(
+			'payments',
+			array(
+				'per_page' => 100,
+				'kind'     => 'setting',
+			)
+		);
+		$tabs     = $this->sut->search( 'payments', array( 'kind' => 'tab' ) );
+
+		$this->assertSame( $all['total'], array_sum( $counts ) );
+		$this->assertSame( array( 'Payments' ), array_column( $tabs['results'], 'title' ) );
+		$this->assertSame( $counts['setting'], $settings['total'] );
+		$this->assertSame( $all['kinds'], $settings['kinds'] );
+		$this->assertContains( 'Take offline payments', array_column( $settings['results'], 'title' ) );
+		$this->assertSame( array(), array_diff( array_unique( array_column( $settings['results'], 'kind' ) ), array( 'setting', 'item' ) ) );
+	}
+
+	/**
+	 * @testdox Should hide the entries that need a capability from users who don't have it.
+	 */
+	public function test_capability_filter(): void {
+		add_action(
+			'woocommerce_settings_search_register_providers',
+			function ( $registry ) {
+				$registry->register(
+					'my-plugin',
+					function () {
+						return array(
+							array(
+								'id'         => 'flux_capacitor',
+								'tab'        => 'advanced',
+								'title'      => 'Flux capacitor',
+								'capability' => 'manage_options',
+							),
+						);
+					}
+				);
+			}
+		);
+		$sut = $this->create_sut();
+
+		wp_set_current_user( $this->factory->user->create( array( 'role' => 'shop_manager' ) ) );
+		$as_shop_manager = $sut->search( 'flux' );
+		wp_set_current_user( $this->factory->user->create( array( 'role' => 'administrator' ) ) );
+		$as_admin = $sut->search( 'flux' );
+
+		$this->assertSame( 0, $as_shop_manager['total'] );
+		$this->assertSame( 1, $as_admin['total'] );
+	}
+
+	/**
+	 * @testdox Should not change the global current tab and section, nor print anything, while collecting.
+	 */
+	public function test_collecting_has_no_side_effects(): void {
+		global $current_tab, $current_section;
+		$current_tab     = 'my-tab';
+		$current_section = 'my-section';
+
+		ob_start();
+		$this->sut->get_entries();
+		$output = ob_get_clean();
+
+		$this->assertSame( '', $output );
+		$this->assertSame( 'my-tab', $current_tab );
+		$this->assertSame( 'my-section', $current_section );
+	}
+}

@@ -1,0 +1,262 @@
+<?php
+/**
+ * SearchOptions class file.
+ */
+
+declare( strict_types = 1 );
+
+namespace Automattic\WooCommerce\Internal\Admin\Settings\Search;
+
+defined( 'ABSPATH' ) || exit;
+
+/**
+ * The options of the settings search, and the section in Settings > Advanced where they are changed.
+ */
+class SearchOptions {
+
+	/**
+	 * Id of the section in the Advanced settings tab.
+	 */
+	public const SECTION_ID = 'settings_search';
+
+	public const PREVIEW_RESULTS_OPTION = 'woocommerce_settings_search_preview_results';
+	public const PER_PAGE_OPTION        = 'woocommerce_settings_search_per_page';
+	public const LAYOUT_OPTION          = 'woocommerce_settings_search_layout';
+	public const FILTER_LINKS_OPTION    = 'woocommerce_settings_search_filter_links';
+	public const HIGHLIGHT_OPTION       = 'woocommerce_settings_search_highlight';
+	public const BADGES_OPTION          = 'woocommerce_settings_search_badges';
+	public const NETWORK_OPTION         = 'woocommerce_settings_search_network_requests';
+
+	public const LAYOUT_LIST    = 'list';
+	public const LAYOUT_GROUPED = 'grouped';
+
+	public const FILTER_LINKS_BY_TAB  = 'tab';
+	public const FILTER_LINKS_BY_KIND = 'kind';
+	public const FILTER_LINKS_NONE    = 'none';
+
+	public const DEFAULT_PREVIEW_RESULTS = 6;
+	public const MAX_PREVIEW_RESULTS     = 20;
+	public const DEFAULT_PER_PAGE        = 10;
+	public const MAX_PER_PAGE            = 100;
+
+	/**
+	 * Hook the section into the Advanced settings tab.
+	 */
+	public function __construct() {
+		add_filter( 'woocommerce_get_sections_advanced', array( $this, 'handle_woocommerce_get_sections_advanced' ) );
+		add_filter( 'woocommerce_get_settings_advanced', array( $this, 'handle_woocommerce_get_settings_advanced' ), 10, 2 );
+	}
+
+	/**
+	 * Get how many results the search box shows below it while the user types.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @return int
+	 */
+	public function get_preview_results(): int {
+		return $this->get_number( self::PREVIEW_RESULTS_OPTION, self::DEFAULT_PREVIEW_RESULTS, self::MAX_PREVIEW_RESULTS );
+	}
+
+	/**
+	 * Get how many results each page of the results screen shows.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @return int
+	 */
+	public function get_per_page(): int {
+		return $this->get_number( self::PER_PAGE_OPTION, self::DEFAULT_PER_PAGE, self::MAX_PER_PAGE );
+	}
+
+	/**
+	 * Get how the results screen lays out the results: one of the LAYOUT_* constants.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @return string
+	 */
+	public function get_layout(): string {
+		return self::LAYOUT_GROUPED === get_option( self::LAYOUT_OPTION, self::LAYOUT_LIST ) ? self::LAYOUT_GROUPED : self::LAYOUT_LIST;
+	}
+
+	/**
+	 * Get what the links that filter the results screen are for: one of the FILTER_LINKS_* constants.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @return string
+	 */
+	public function get_filter_links(): string {
+		$value = get_option( self::FILTER_LINKS_OPTION, self::FILTER_LINKS_BY_TAB );
+
+		return in_array( $value, array( self::FILTER_LINKS_BY_KIND, self::FILTER_LINKS_NONE ), true ) ? $value : self::FILTER_LINKS_BY_TAB;
+	}
+
+	/**
+	 * Check if a settings screen opened from a search result marks the searched text and outlines the result.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @return bool
+	 */
+	public function is_highlight_enabled(): bool {
+		return 'no' !== get_option( self::HIGHLIGHT_OPTION, 'yes' );
+	}
+
+	/**
+	 * Check if each result shows what it is: a tab, a section, a group, a setting or a suggestion.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @return bool
+	 */
+	public function are_badges_enabled(): bool {
+		return 'no' !== get_option( self::BADGES_OPTION, 'yes' );
+	}
+
+	/**
+	 * Check if the search can get results from sources that can make network requests.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @return bool
+	 */
+	public function are_network_requests_allowed(): bool {
+		return 'no' !== get_option( self::NETWORK_OPTION, 'yes' );
+	}
+
+	/**
+	 * Handle the woocommerce_get_sections_advanced filter: add the section of the settings search.
+	 *
+	 * @internal
+	 *
+	 * @param mixed $sections Section labels keyed by section id.
+	 * @return mixed
+	 */
+	public function handle_woocommerce_get_sections_advanced( $sections ) {
+		if ( is_array( $sections ) && SettingsSearch::is_enabled() ) {
+			$sections[ self::SECTION_ID ] = __( 'Settings search', 'woocommerce' );
+		}
+
+		return $sections;
+	}
+
+	/**
+	 * Handle the woocommerce_get_settings_advanced filter: provide the settings of the section.
+	 *
+	 * @internal
+	 *
+	 * @param mixed $settings        The settings of the section.
+	 * @param mixed $current_section The section id.
+	 * @return mixed
+	 */
+	public function handle_woocommerce_get_settings_advanced( $settings, $current_section ) {
+		if ( self::SECTION_ID !== $current_section || ! SettingsSearch::is_enabled() ) {
+			return $settings;
+		}
+
+		return array(
+			array(
+				'title' => __( 'Settings search', 'woocommerce' ),
+				'type'  => 'title',
+				'desc'  => __( 'Choose how the search box of the settings screens shows what it finds.', 'woocommerce' ),
+				'id'    => 'settings_search_options',
+			),
+			array(
+				'title'             => __( 'Results while typing', 'woocommerce' ),
+				'desc'              => __( 'How many results to show below the search box as you type.', 'woocommerce' ),
+				'id'                => self::PREVIEW_RESULTS_OPTION,
+				'type'              => 'number',
+				'default'           => (string) self::DEFAULT_PREVIEW_RESULTS,
+				'css'               => 'width: 80px;',
+				'custom_attributes' => array(
+					'min'  => '1',
+					'max'  => (string) self::MAX_PREVIEW_RESULTS,
+					'step' => '1',
+				),
+				'desc_tip'          => true,
+			),
+			array(
+				'title'             => __( 'Results per page', 'woocommerce' ),
+				'desc'              => __( 'How many results to show on each page of the search results screen.', 'woocommerce' ),
+				'id'                => self::PER_PAGE_OPTION,
+				'type'              => 'number',
+				'default'           => (string) self::DEFAULT_PER_PAGE,
+				'css'               => 'width: 80px;',
+				'custom_attributes' => array(
+					'min'  => '1',
+					'max'  => (string) self::MAX_PER_PAGE,
+					'step' => '1',
+				),
+				'desc_tip'          => true,
+			),
+			array(
+				'title'    => __( 'Results layout', 'woocommerce' ),
+				'desc'     => __( 'Grouping puts together the results of each page that are in the same settings tab, under the name of the tab.', 'woocommerce' ),
+				'id'       => self::LAYOUT_OPTION,
+				'type'     => 'select',
+				'default'  => self::LAYOUT_LIST,
+				'options'  => array(
+					self::LAYOUT_LIST    => __( 'List', 'woocommerce' ),
+					self::LAYOUT_GROUPED => __( 'List grouped by settings tab', 'woocommerce' ),
+				),
+				'desc_tip' => true,
+			),
+			array(
+				'title'    => __( 'Filter links', 'woocommerce' ),
+				'desc'     => __( 'The links above the search results that narrow them down.', 'woocommerce' ),
+				'id'       => self::FILTER_LINKS_OPTION,
+				'type'     => 'select',
+				'default'  => self::FILTER_LINKS_BY_TAB,
+				'options'  => array(
+					self::FILTER_LINKS_BY_TAB  => __( 'By settings tab', 'woocommerce' ),
+					self::FILTER_LINKS_BY_KIND => __( 'By type of result', 'woocommerce' ),
+					self::FILTER_LINKS_NONE    => __( 'None', 'woocommerce' ),
+				),
+				'desc_tip' => true,
+			),
+			array(
+				'title'   => __( 'Result types', 'woocommerce' ),
+				'desc'    => __( 'Show next to each result if it is a tab, a section, a group, a setting or a suggestion', 'woocommerce' ),
+				'id'      => self::BADGES_OPTION,
+				'type'    => 'checkbox',
+				'default' => 'yes',
+			),
+			array(
+				'title'    => __( 'Highlighting', 'woocommerce' ),
+				'desc'     => __( 'Mark the searched text and outline the result in the settings screen that a result opens', 'woocommerce' ),
+				'desc_tip' => __( 'When this is off the screen still scrolls to the result.', 'woocommerce' ),
+				'id'       => self::HIGHLIGHT_OPTION,
+				'type'     => 'checkbox',
+				'default'  => 'yes',
+			),
+			array(
+				'title'    => __( 'Network requests', 'woocommerce' ),
+				'desc'     => __( 'Include results that can need a request to another site to be found', 'woocommerce' ),
+				'desc_tip' => __( 'When this is off there are fewer results: for example, the payment extensions that are suggested but not installed are not found.', 'woocommerce' ),
+				'id'       => self::NETWORK_OPTION,
+				'type'     => 'checkbox',
+				'default'  => 'yes',
+			),
+			array(
+				'type' => 'sectionend',
+				'id'   => 'settings_search_options',
+			),
+		);
+	}
+
+	/**
+	 * Get a whole number option, kept between 1 and a maximum.
+	 *
+	 * @param string $option  The option name.
+	 * @param int    $default_value The value when the option is not set or is not a number.
+	 * @param int    $max     The highest accepted value.
+	 * @return int
+	 */
+	private function get_number( string $option, int $default_value, int $max ): int {
+		$value = get_option( $option, $default_value );
+
+		return is_numeric( $value ) ? min( $max, max( 1, (int) $value ) ) : $default_value;
+	}
+}

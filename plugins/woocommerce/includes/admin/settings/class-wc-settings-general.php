@@ -335,16 +335,17 @@ class WC_Settings_General extends WC_Settings_Page {
 				),
 
 				array(
-					'title'     => __( 'Enable taxes', 'woocommerce' ),
-					'desc'      => __( 'Enable tax rates and calculations', 'woocommerce' ),
-					'id'        => 'woocommerce_calc_taxes',
-					'abilities' => array(
+					'title'           => __( 'Enable taxes', 'woocommerce' ),
+					'desc'            => __( 'Enable tax rates and calculations', 'woocommerce' ),
+					'id'              => 'woocommerce_calc_taxes',
+					'search_keywords' => array( __( 'VAT', 'woocommerce' ), __( 'GST', 'woocommerce' ), __( 'sales tax', 'woocommerce' ) ),
+					'abilities'       => array(
 						'read'  => true,
 						'write' => true,
 					),
-					'default'   => 'no',
-					'type'      => 'checkbox',
-					'desc_tip'  => __( 'Rates will be configurable and taxes will be calculated during checkout.', 'woocommerce' ),
+					'default'         => 'no',
+					'type'            => 'checkbox',
+					'desc_tip'        => __( 'Rates will be configurable and taxes will be calculated during checkout.', 'woocommerce' ),
 				),
 
 				array(

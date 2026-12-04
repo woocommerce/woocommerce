@@ -9,6 +9,7 @@
 
 // phpcs:disable WooCommerce.Commenting.CommentHooks.MissingHookComment
 
+use Automattic\WooCommerce\Internal\Admin\Settings\Search\SettingsSearchUI;
 use Automattic\WooCommerce\Internal\Admin\Settings\SettingsUIRequestContext;
 use Automattic\WooCommerce\Utilities\FeaturesUtil;
 
@@ -144,6 +145,22 @@ if (
 	)
 ) {
 	unset( $marketplace_links['shipping'] );
+}
+
+// A settings search replaces the settings form with its results. The class can be missing or stale
+// mid-update (see above), in which case the regular settings screen is shown.
+try {
+	if ( class_exists( SettingsSearchUI::class ) ) {
+		$settings_search_ui = wc_get_container()->get( SettingsSearchUI::class );
+		if ( $settings_search_ui->is_results_request() ) {
+			echo '<div class="wrap woocommerce">';
+			$settings_search_ui->render_results_screen( $tabs );
+			echo '</div>';
+			return;
+		}
+	}
+} catch ( \Throwable $e ) {
+	unset( $settings_search_ui );
 }
 
 ?>

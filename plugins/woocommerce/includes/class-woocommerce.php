@@ -429,6 +429,9 @@ final class WooCommerce {
 		$container->get( OpenGraph::class );
 		$container->get( SearchEngineVisibility::class );
 		$container->get( MenuIcons::class );
+		$container->get( Automattic\WooCommerce\Internal\Admin\Settings\Search\CoreSearchProviders::class );
+		$container->get( Automattic\WooCommerce\Internal\Admin\Settings\Search\SettingsSearchUI::class );
+		$container->get( Automattic\WooCommerce\Internal\Admin\Settings\Search\SearchOptions::class );
 
 		/**
 		 * These classes have a register method for attaching hooks.
@@ -480,6 +483,7 @@ final class WooCommerce {
 		$container->get( Automattic\WooCommerce\Internal\Admin\Settings\PaymentsProviders\WooPayments\WooPaymentsRestController::class )->register();
 		$container->get( Automattic\WooCommerce\Internal\Admin\EmailPreview\EmailPreviewRestController::class )->register();
 		$container->get( Automattic\WooCommerce\Internal\Admin\Emails\EmailListingRestController::class )->register();
+		$container->get( Automattic\WooCommerce\Internal\Admin\Settings\Search\SettingsSearchRestController::class )->register();
 
 		$container->get( Automattic\WooCommerce\Internal\ProductFilters\MainQueryController::class )->register();
 		$container->get( Automattic\WooCommerce\Internal\ProductFilters\CacheController::class )->register();
