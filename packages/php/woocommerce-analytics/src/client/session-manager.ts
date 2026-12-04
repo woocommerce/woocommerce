@@ -36,7 +36,8 @@ export default class SessionManager {
 		const cookie = this.getSessionCookie();
 
 		if ( cookie && cookie.session_id ) {
-			// Load existing session
+			// A page view is activity: the session ends 30 minutes after the last one, not the first.
+			this.setSessionCookie( { ...cookie, expires: this.getSessionExpirationTime() } );
 			this.sessionId = cookie.session_id;
 			this.landingPage = cookie.landing_page || null;
 			this.isEngaged = cookie.is_engaged || false;

@@ -20,6 +20,14 @@ class CouponsQueryTest extends \WC_Unit_Test_Case {
 	use ExtensibleAbilitiesTestTrait;
 
 	/**
+	 * Start each test with Core's resources registered, so the write abilities can read the ID of a coupon.
+	 */
+	public function setUp(): void {
+		parent::setUp();
+		$this->isolate_extensible_abilities();
+	}
+
+	/**
 	 * @testdox Should find scheduled coupons by code with their email restrictions.
 	 */
 	public function test_scheduled_coupon_lookup(): void {
@@ -322,7 +330,6 @@ class CouponsQueryTest extends \WC_Unit_Test_Case {
 	 */
 	public function test_update_with_extension_fields(): void {
 		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
-		add_action( 'woocommerce_extensible_abilities_resources_init', static fn() => ExtensibleAbilities::register_resource( 'coupon' ) );
 		$this->enable_extensible_abilities(
 			static function () {
 				ExtensibleAbilities::register_field(
