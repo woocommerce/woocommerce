@@ -16,6 +16,7 @@ use Automattic\WooCommerce\Internal\DataStores\Orders\{ CustomOrdersTableControl
 use Automattic\WooCommerce\Internal\DataStores\StockNotifications\StockNotificationsDataStore;
 use Automattic\WooCommerce\Internal\Features\FeaturesController;
 use Automattic\WooCommerce\Internal\ProductAttributesLookup\DataRegenerator;
+use Automattic\WooCommerce\Internal\Ucp\UcpDiscovery;
 use Automattic\WooCommerce\Internal\ProductDownloads\ApprovedDirectories\Synchronize as Download_Directories_Sync;
 use Automattic\WooCommerce\Admin\API\Reports\Orders\Stats\DataStore as OrdersStatsDataStore;
 use Automattic\WooCommerce\Admin\API\Reports\Taxes\DataStore as TaxesDataStore;
@@ -1429,6 +1430,8 @@ class WC_Install {
 		$feature_controller = wc_get_container()->get( FeaturesController::class );
 		if ( false === get_option( $feature_controller->feature_enable_option_name( 'ucp' ) ) ) {
 			$feature_controller->change_feature_enable( 'ucp', true );
+			// As when the switch turns it on: plain permalinks are served from the static file, which this request would not write.
+			wc_get_container()->get( UcpDiscovery::class )->maybe_sync_file();
 		}
 	}
 
