@@ -337,10 +337,10 @@ class ReadinessCheckPage implements RegisterHooksInterface {
 				'pending' => $pending,
 				'stalled' => $stalled,
 				'message' => $message,
-				// With results already on the page, say it will update. Before the first results, say where they show.
+				// Before the first results, say where they show. With results already up, polling stops after ten minutes, so say to reload.
 				'note'    => ! ( $pending && ! $stalled ) ? '' : ( null === $report
 					? __( 'This can take a little while on larger stores. Your results will show here.', 'woocommerce' )
-					: __( 'This can take a little while on larger stores. This page will update when it’s done.', 'woocommerce' ) ),
+					: __( 'This can take a little while on larger stores. Reload the page to see the new results.', 'woocommerce' ) ),
 				'link'    => $stalled ? array(
 					'href' => admin_url( 'admin.php?page=wc-status&tab=action-scheduler&status=pending' ),
 					'text' => __( 'View Scheduled Actions', 'woocommerce' ),
