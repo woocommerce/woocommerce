@@ -9,7 +9,7 @@ namespace Automattic\WooCommerce\Internal\Abilities\Domain;
 
 use Automattic\WooCommerce\Abilities\ActionableAbility;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\DomainAbilityHelpers;
-use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\ShippingZoneAbilityTrait;
+use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\ShippingMethodWriteTrait;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -19,33 +19,10 @@ defined( 'ABSPATH' ) || exit;
 class ShippingZoneMethodUpdate extends ActionableAbility {
 
 	use DomainAbilityHelpers;
-	use ShippingZoneAbilityTrait;
-
-	/**
-	 * Zone of the method.
-	 *
-	 * @var \WC_Shipping_Zone
-	 */
-	private \WC_Shipping_Zone $zone;
-
-	/**
-	 * The checked changes that save() writes.
-	 *
-	 * @var array
-	 */
-	private array $changes = array();
+	use ShippingMethodWriteTrait;
 
 	/** Ability name. */
 	public const ABILITY_NAME = 'woocommerce/shipping-zone-method-update';
-
-	/**
-	 * Resource being changed.
-	 *
-	 * @return string
-	 */
-	public function get_resource(): string {
-		return 'shipping_method';
-	}
 
 	/**
 	 * Get the ability registration arguments.
@@ -97,7 +74,7 @@ class ShippingZoneMethodUpdate extends ActionableAbility {
 	 * @return \WC_Shipping_Method|\WP_Error
 	 */
 	protected function load( array $input ) {
-		$this->changes = array();
+		$this->method_changes = array();
 
 		$disabled = self::get_shipping_disabled_error();
 		if ( null !== $disabled ) {
@@ -132,13 +109,7 @@ class ShippingZoneMethodUpdate extends ActionableAbility {
 			return self::get_unsupported_settings_error( $subject->id );
 		}
 
-		$changes = self::prepare_method_changes( $subject, $input );
-		if ( is_wp_error( $changes ) ) {
-			return $changes;
-		}
-
-		$this->changes = $changes;
-		return null;
+		return $this->stage_method_changes( $subject, $input );
 	}
 
 	/**
@@ -148,7 +119,7 @@ class ShippingZoneMethodUpdate extends ActionableAbility {
 	 * @return null|\WP_Error
 	 */
 	protected function save( $subject ) {
-		return self::write_method_changes( $subject, $this->zone, $this->changes );
+		return self::write_method_changes( $subject, $this->zone, $this->method_changes );
 	}
 
 	/**
