@@ -1,7 +1,13 @@
 /**
+ * External dependencies
+ */
+import debugFactory from 'debug';
+/**
  * Internal dependencies
  */
 import { getCookie } from './utils';
+
+const debug = debugFactory( 'wc-analytics:page-name' );
 
 /**
  * Cookie holding the recent pages, oldest first: `<URL hash>~<page name>~<name of the page before>`, joined by `|`.
@@ -114,15 +120,24 @@ export function rememberPage( page: string, fromPage: string, site: string ): vo
  * @param callback - Called after each change.
  */
 export function onUrlChange( callback: () => void ): void {
+	// Analytics must never break the store's own navigation, such as block pagination.
+	const safeCallback = () => {
+		try {
+			callback();
+		} catch ( error ) {
+			debug( 'Could not remember the page after a URL change: %o', error );
+		}
+	};
+
 	for ( const method of [ 'pushState', 'replaceState' ] as const ) {
 		const original = window.history[ method ];
 		window.history[ method ] = function ( ...args: Parameters< History[ 'pushState' ] > ) {
 			const result = original.apply( window.history, args );
-			callback();
+			safeCallback();
 			return result;
 		};
 	}
-	window.addEventListener( 'popstate', callback );
+	window.addEventListener( 'popstate', safeCallback );
 }
 
 /**

@@ -94,6 +94,7 @@ describe( 'page names on events', () => {
 		jest.restoreAllMocks();
 		window.history.pushState = pushState;
 		window.history.replaceState = replaceState;
+		window.history.pushState( {}, '', '/product/boot/' );
 	} );
 
 	it.each( [
@@ -148,7 +149,6 @@ describe( 'page names on events', () => {
 	it( 'remembers this page again when consent is granted again on the page', () => {
 		runPage( { page: 'product:12' } );
 		changeConsent( 'deny' );
-		// What the entry point does when consent is withdrawn.
 		forgetRecentPages();
 		changeConsent( 'allow' );
 

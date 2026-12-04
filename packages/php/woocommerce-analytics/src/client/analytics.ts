@@ -28,12 +28,12 @@ export class Analytics {
 	private features: AnalyticsConfig[ 'features' ];
 	private pages: AnalyticsConfig[ 'pages' ];
 	private page: AnalyticsConfig[ 'page' ];
-	private site: string;
+	private site: AnalyticsConfig[ 'site' ];
 	private fromPage = '';
 
 	constructor(
 		sessionManager: SessionManager,
-		{ eventQueue = [], commonProps = {}, features = {}, pages = {}, page, site = '' }: AnalyticsConfig
+		{ eventQueue = [], commonProps = {}, features = {}, pages = {}, page, site }: AnalyticsConfig
 	) {
 		this.isInitialized = false;
 
@@ -81,7 +81,8 @@ export class Analytics {
 				};
 			}
 
-			if ( this.page ) {
+			// Both or neither: without the site, stores sharing a domain would read each other's pages.
+			if ( this.page && this.site ) {
 				this.fromPage = getPageBefore( this.site );
 				this.rememberThisPage();
 				onUrlChange( this.rememberThisPage );
@@ -276,15 +277,15 @@ export class Analytics {
 			this.sessionManager.init();
 		}
 
-		// Withdrawing consent forgot the recent pages, this one included.
+		// Consent granted again: the entry point removed the recent pages on withdrawal, so remember this one again.
 		this.rememberThisPage();
 	};
 
 	/**
-	 * Remember this page under its current URL, only with statistics consent, which can be withdrawn while this script loads.
+	 * Remember this page under its current URL, only while statistics consent is granted, which can change after init.
 	 */
 	private rememberThisPage = (): void => {
-		if ( this.features.sessionTracking && this.page && consentManager.hasAnalyticsConsent() ) {
+		if ( this.features.sessionTracking && this.page && this.site && consentManager.hasAnalyticsConsent() ) {
 			rememberPage( this.page, this.fromPage, this.site );
 		}
 	};

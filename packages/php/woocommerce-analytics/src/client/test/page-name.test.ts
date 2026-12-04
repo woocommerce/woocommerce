@@ -129,6 +129,7 @@ describe( 'page names', () => {
 
 	it( 'ignores stored entries that are malformed', () => {
 		document.cookie = `${ RECENT_PAGES_COOKIE }=junk|x~shop|ABC~shop~|1~<b>~|; path=/`;
+		setReferrer( 'https://shop.example.com/' );
 		expect( getPageBefore( SITE ) ).toBe( '' );
 
 		visit( '/shop/', 'shop' );
@@ -147,6 +148,15 @@ describe( 'page names', () => {
 			expect( calls ).toEqual( [ '/shop/page/2/' ] );
 		}
 	);
+
+	it( 'keeps the URL change when the callback throws, so the store navigates as before', () => {
+		onUrlChange( () => {
+			throw new Error( 'boom' );
+		} );
+
+		expect( () => window.history.pushState( {}, '', '/shop/page/2/' ) ).not.toThrow();
+		expect( window.location.pathname ).toBe( '/shop/page/2/' );
+	} );
 
 	it( 'calls back when the shopper goes back or forward without loading a page', () => {
 		const callback = jest.fn();

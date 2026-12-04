@@ -131,7 +131,7 @@ The package integrates with [WP Consent API](https://wordpress.org/plugins/wp-co
 
 With WP Consent API active, `stats.wp.com/s-*.js`, which sets the `tk_*` referrer cookies, prints as `type="text/plain"` and only runs after statistics consent. Dequeuing or filtering its `woocommerce-analytics` script handle works as before.
 
-Withdrawing statistics consent expires the `tk_*` cookies on the page and drops events not yet sent. A page loaded with statistics consent denied expires any `tk_*` cookies left from an earlier visit.
+Withdrawing statistics consent expires the `tk_*` cookies and the `woocommerceanalytics_pages` cookie on the page and drops events not yet sent. A page loaded with statistics consent denied expires any of these cookies left from an earlier visit.
 
 If an optimization plugin delays the WP Consent API script, for example until the visitor interacts with the page, nothing is tracked until that script loads and reports statistics consent, and a visit where it never loads is not tracked. This applies when a consent plugin sets a consent type through `wp_get_consent_type` or sets it later in the browser through `wp_consent_api_waitfor_consent_hook`. Both are read into the cacheable page, so they must resolve to the same value for every request. A consent plugin that sets `window.wp_consent_type` only in JavaScript, without either filter, is not detected, and tracking starts before the delayed script loads. Without a consent type, tracking also starts before the delayed script loads, unless the shopper's statistics consent cookie stores a deny.
 
@@ -143,7 +143,7 @@ Purchase events carry `order_id`, a random reference stored only in the order's 
 
 ### Page Names
 
-To name the page before, and so the server can credit an add to the cart to the page it was made on, the browser keeps the last 10 pages in the `woocommerceanalytics_pages` cookie (about 300 bytes, two days): a hash of each URL, combined with the store's home URL so stores sharing a domain never read each other's, with its page name and the name of the page that led to it, never the URL. When block pagination or filters change the URL without loading a page, the new URL is kept too. It is written only with statistics consent, and removed when consent is withdrawn or denied. `from_page` is empty when the shopper came from a page without analytics, or when the store's `Referrer-Policy` sends no path (`origin` or `strict-origin`).
+To name the page before, and so the server can credit an add to the cart to the page it was made on, the browser keeps the last 10 pages in the `woocommerceanalytics_pages` cookie (about 300 bytes, two days). Each entry is a hash of the page's URL, its page name, and the name of the page that led to it; the URL itself is never stored. The hash includes the store's home URL, so stores sharing a domain never read each other's pages. When block pagination or filters change the URL without loading a page, the new URL is kept too. It is written only with statistics consent, and removed when consent is withdrawn or denied. `from_page` is empty when the shopper came from a page without analytics. A store whose `Referrer-Policy` sends only the origin (`origin` or `strict-origin`) gives every page the home page as its referrer, so `from_page` reads `front` once the shopper has visited the home page.
 
 ## Tracked Events
 
