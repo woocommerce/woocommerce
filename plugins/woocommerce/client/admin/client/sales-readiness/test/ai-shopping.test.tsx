@@ -561,6 +561,8 @@ describe( 'AiShopping', () => {
 
 	it( 'warns about each required step left, on or off, in the switch’s description, with where to fix it', () => {
 		for ( const enabled of [ false, true ] ) {
+			// So each pass checks its own click.
+			mockedTrack.mockClear();
 			const { unmount } = renderPage(
 				view( { ucp: { ...view().ucp, enabled } } )
 			);
