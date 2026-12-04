@@ -27,7 +27,7 @@ Place it **before** any other `location` block that uses a regular expression, s
 
 The rule matches the `woocommerce_uploads` directory wherever your uploads are stored, including multisite subsites (for example `/wp-content/uploads/sites/2/woocommerce_uploads/`) and sites that move the `wp-content` or uploads directory.
 
-If **Allow using redirect mode (insecure) as a last resort** is turned on under the same settings, WooCommerce sends customers straight to the file when the selected method fails. This rule blocks those direct requests, so the fallback download fails instead.
+The **Allow using redirect mode (insecure) as a last resort** setting only applies to files hosted on another server, so this rule doesn't affect it.
 
 ## Redirect only
 
@@ -41,6 +41,8 @@ location ~* /woocommerce_uploads/ {
 
 ## Check your configuration
 
-After reloading NGINX, go to **Tools > Site Health** in your WordPress dashboard. The WooCommerce uploads directory check reports whether files in the WooCommerce uploads directory can be accessed directly from the web.
+After reloading NGINX, go to **Tools > Site Health** in your WordPress dashboard. The WooCommerce uploads directory check reports whether files in the WooCommerce uploads directory can be accessed directly from the web. With **Redirect only**, it reports whether the directory can be browsed instead.
+
+Site Health tests with a text file it creates, so it can't see rules that only apply to some file types. Unless your store uses **Redirect only**, also open the URL of one of your downloadable files directly in a private browser window and check that it's blocked. Then test a download from an order to make sure customers can still get their files.
 
 If your store runs on Apache instead, see [Using Apache server to protect your upload directory](./using_apache_server_to_protect_your_uploads_directory.md). If you do not know which web server you are using, please reach out to your host along with a link to this page.

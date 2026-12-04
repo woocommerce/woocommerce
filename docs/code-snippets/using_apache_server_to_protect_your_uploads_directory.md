@@ -20,7 +20,7 @@ If your store uses the **X-Accel-Redirect/X-Sendfile** or **Force Downloads** do
 ```apache
 # Block direct access to WooCommerce downloadable product files.
 # Customers still get their files through WooCommerce download links.
-<DirectoryMatch "/wp-content/uploads/(sites/[0-9]+/)?woocommerce_uploads">
+<DirectoryMatch "/wp-content/uploads/(sites/[0-9]+/)?woocommerce_uploads(/|$)">
     Require all denied
 </DirectoryMatch>
 ```
@@ -28,14 +28,14 @@ If your store uses the **X-Accel-Redirect/X-Sendfile** or **Force Downloads** do
 - The rule covers folders inside `woocommerce_uploads` and multisite subsites (for example `/wp-content/uploads/sites/2/woocommerce_uploads/`). If your site moves the `wp-content` or uploads directory, change the path in the pattern to match.
 - Use `Require all denied`, not `deny from all`. The older syntax only works on Apache 2.4 when the `mod_access_compat` module is loaded.
 - Customer downloads keep working. With **Force Downloads**, WooCommerce reads the file and sends it itself. With **X-Accel-Redirect/X-Sendfile**, Apache sends the file internally, and this rule doesn't change how that works.
-- `<Location>` sections that grant access are applied after `<DirectoryMatch>` sections, so a broad rule such as `<Location "/"> Require all granted </Location>` overrides this one. Check the result in Site Health, as described below.
+- `<Files>`, `<FilesMatch>` and `<Location>` sections are applied after `<DirectoryMatch>` sections, so one that grants access overrides this rule. For example, `<FilesMatch "\.pdf$"> Require all granted </FilesMatch>` makes PDFs downloadable again, and `<Location "/"> Require all granted </Location>` undoes the whole rule. Check the result as described below.
 
 ## Redirect only
 
 With the **Redirect only** download method, customers are sent straight to the file, so files can't be blocked. Don't use the rule above with this method, because every download would fail. To stop the directory from listing its files, add this instead:
 
 ```apache
-<DirectoryMatch "/wp-content/uploads/(sites/[0-9]+/)?woocommerce_uploads">
+<DirectoryMatch "/wp-content/uploads/(sites/[0-9]+/)?woocommerce_uploads(/|$)">
     Options -Indexes
 </DirectoryMatch>
 ```
@@ -50,6 +50,8 @@ Some hosts put NGINX in front of Apache and let NGINX serve files such as PDFs a
 
 ## Check your configuration
 
-After reloading Apache, go to **Tools > Site Health** in your WordPress dashboard. The WooCommerce uploads directory check reports whether files in the WooCommerce uploads directory can be accessed directly from the web. Then test a download from an order to make sure customers can still get their files.
+After reloading Apache, go to **Tools > Site Health** in your WordPress dashboard. The WooCommerce uploads directory check reports whether files in the WooCommerce uploads directory can be accessed directly from the web. With **Redirect only**, it reports whether the directory can be browsed instead.
+
+Site Health tests with a text file it creates, so it can't see rules that only apply to some file types. Unless your store uses **Redirect only**, also open the URL of one of your downloadable files directly in a private browser window and check that it's blocked. Then test a download from an order to make sure customers can still get their files.
 
 If you do not know which web server you are using, please reach out to your host along with a link to this page.
