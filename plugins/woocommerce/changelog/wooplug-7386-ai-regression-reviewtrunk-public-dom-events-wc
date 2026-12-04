@@ -1,3 +1,0 @@
-Significance: patch
-Type: dev
-Comment: Document and test the cart DOM event cycle contract; no runtime change.

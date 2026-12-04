@@ -43,9 +43,9 @@ class ExtensibleAbilities {
 	private static array $fields = array();
 
 	/**
-	 * Registered resources, keyed by resource name.
+	 * Registered resources, keyed by resource name. The value holds the arguments from `register_resource()`.
 	 *
-	 * @var array<string, bool>
+	 * @var array<string, array<string, mixed>>
 	 */
 	private static array $resources = array();
 
@@ -96,11 +96,6 @@ class ExtensibleAbilities {
 	private static array $filters = array();
 
 	/**
-	 * Query arguments that a filter callback can return.
-	 */
-	private const QUERY_ARG_KEYS = array( 'meta_query', 'tax_query', 'include_ids', 'exclude_ids' );
-
-	/**
 	 * Type names that the REST schema check knows. It accepts any value for another name.
 	 */
 	private const JSON_TYPES = array( 'array', 'boolean', 'integer', 'null', 'number', 'object', 'string' );
@@ -109,16 +104,31 @@ class ExtensibleAbilities {
 	 * Register a resource that abilities format, so extensions can register fields on it.
 	 *
 	 * Call it inside the `woocommerce_extensible_abilities_resources_init` action. A call after that action is refused.
-	 * Core registers `product`, `order` and `order_item` there. An
-	 * extension registers a resource that its own abilities format, and then calls `add_fields_to_object()`
-	 * and `add_fields_schema()` from those abilities, exactly as Core's abilities do.
+	 * Core registers `product`, `order`, `order_item`, `order_refund`, `product_term`, `product_review`, `customer`
+	 * and `coupon` there. An extension registers a resource that its own abilities format, and then calls
+	 * `add_fields_to_object()` and `add_fields_schema()` from those abilities, exactly as Core's abilities do.
 	 * Registering the same resource again does nothing.
 	 *
 	 * @since 11.3.0
 	 *
 	 * @param string $resource_name Slug of the resource, such as `ticket`.
+	 * @param array  $args          {
+	 *     Arguments of the resource. Both callbacks are required.
+	 *
+	 *     @type callable $object_id_callback   Receives an object of the resource and returns its ID as an integer,
+	 *                                          or zero when the object is not saved yet. Core's `product` returns
+	 *                                          `get_id()` and its `product_term` returns the term ID.
+	 *     @type callable $object_type_callback Receives an object of the resource and returns its type as a string,
+	 *                                          which the `object_types` of a field are compared with. Core's `product`
+	 *                                          returns `get_type()`, its `product_term` the taxonomy, its `coupon` the
+	 *                                          discount type, its `customer` the user role and its `product_review`
+	 *                                          the comment type.
+	 *     @type string[] $query_clauses        Optional. Clauses that the list ability of the resource runs, such as
+	 *                                          `meta_query`, `tax_query`, `include_ids` and `exclude_ids`. A query
+	 *                                          filter can return only these. Without it, a filter can return any clause.
+	 * }
 	 */
-	public static function register_resource( string $resource_name ): void {
+	public static function register_resource( string $resource_name, array $args = array() ): void {
 		if ( did_action( 'woocommerce_extensible_abilities_resources_init' ) && ! doing_action( 'woocommerce_extensible_abilities_resources_init' ) ) {
 			wc_doing_it_wrong( __METHOD__, 'Register a resource inside the woocommerce_extensible_abilities_resources_init action, before the fields are registered.', '11.3.0' );
 			return;
@@ -127,8 +137,22 @@ class ExtensibleAbilities {
 			wc_doing_it_wrong( __METHOD__, 'The resource name must be a slug of lowercase letters, numbers, dashes and underscores, not only numbers.', '11.3.0' );
 			return;
 		}
+		foreach ( array( 'object_id_callback', 'object_type_callback' ) as $callback ) {
+			if ( ! isset( $args[ $callback ] ) || ! is_callable( $args[ $callback ] ) ) {
+				wc_doing_it_wrong( __METHOD__, sprintf( 'The "%1$s" resource needs a callable "%2$s" argument.', $resource_name, $callback ), '11.5.0' );
+				return;
+			}
+		}
 
-		self::$resources[ $resource_name ] = true;
+		if ( isset( $args['query_clauses'] ) ) {
+			if ( ! is_array( $args['query_clauses'] ) || empty( $args['query_clauses'] ) || array_filter( $args['query_clauses'], static fn( $clause ) => ! is_string( $clause ) ) ) {
+				wc_doing_it_wrong( __METHOD__, 'The "query_clauses" argument must be a list of clause names.', '11.5.0' );
+				return;
+			}
+			$args['query_clauses'] = array_values( $args['query_clauses'] );
+		}
+
+		self::$resources[ $resource_name ] = self::$resources[ $resource_name ] ?? $args;
 	}
 
 	/**
@@ -139,10 +163,10 @@ class ExtensibleAbilities {
 	 * A field declares `get_callback` and `output_schema` to be readable, and `input_schema` to be writable.
 	 * A `set_callback` is optional on a writable field, and it is refused without `input_schema`.
 	 *
-	 * There are two kinds of writable field. A field kept on the object, such as a meta value, has a
+	 * There are two kinds of writable field. A field kept on a `WC_Data` object, such as a meta value, has a
 	 * `set_callback` that stages the value, and Core saves it with the object. A field kept elsewhere, such
-	 * as a row in a table of the extension, has no `set_callback`: a sync that register_sync() adds writes
-	 * the value from `$context['fields']`.
+	 * as a row in a table of the extension or the meta of a term, has no `set_callback`: a sync that
+	 * register_sync() adds writes the value from `$context['fields']`.
 	 *
 	 * @since 11.3.0
 	 *
@@ -163,14 +187,13 @@ class ExtensibleAbilities {
 	 *                                  which are the keywords with a nested schema that WordPress supports (see
 	 *                                  `rest_get_allowed_schema_keywords()`), and under `allOf`, which
 	 *                                  WooCommerce also reads, because some clients refuse it.
-	 *     @type string[] $object_types Optional. The object types the field applies to, as `get_type()` of the
-	 *                                  object returns them, such as `simple` and `subscription` for a product or
-	 *                                  `line_item`, `shipping`, `fee` and `coupon` for an order item. The object
-	 *                                  must have a `get_type()` method.
-	 *                                  The abilities leave the field out of the other objects, and an ability
-	 *                                  that writes the resource refuses a write to them. Omit it for every type:
-	 *                                  an `order_item` field without it is then read on product, shipping, fee
-	 *                                  and coupon lines, so its `get_callback` must accept each of them.
+	 *     @type string[] $object_types Optional. The object types the field applies to, as the `object_type_callback` of
+	 *                                  the resource returns them, such as `simple` and `subscription` for a product,
+	 *                                  `line_item`, `shipping`, `fee` and `coupon` for an order item or `product_brand`
+	 *                                  for a term. The abilities leave the field out of the other objects, and an ability
+	 *                                  that writes the resource refuses a write to them. Omit it for every type: an
+	 *                                  `order_item` field without it is then read on product, shipping, fee and coupon
+	 *                                  lines, so its `get_callback` must accept each of them.
 	 *     @type callable $get_callback Optional. Receives the object and returns the value. A field without it
 	 *                                  is not in the output. Required with `output_schema`. Return null when the
 	 *                                  object has no value, and the field is left out with no error. Any other
@@ -370,20 +393,17 @@ class ExtensibleAbilities {
 	 * @param array $args {
 	 *     Filter arguments.
 	 *
-	 *     @type string   $resource  Resource whose list ability applies the filters. Core's `products-query`,
-	 *                               `orders-query` and `customers-query` apply the filters of `product`, `order`
-	 *                               and `customer`. A `customer` filter returns only `include_ids`, which are
-	 *                               user IDs, so it matches registered customers only. The list ability
-	 *                               of another resource must call `get_query_args()` and `add_query_filters_schema()` itself.
+	 *     @type string   $resource  Resource whose list ability applies the filters. The list ability calls
+	 *                               `get_query_args()` and `add_query_filters_schema()`. The resource can name
+	 *                               the clauses its list ability runs.
 	 *     @type string   $namespace Slug of the extension that owns the filter, such as `subscriptions`.
 	 *     @type string   $filter    Filter name inside the namespace, such as `subscribable`.
 	 *     @type array    $schema    JSON schema of the value. Its `description` tells agents how to use the filter.
-	 *     @type callable $callback  Receives the value, sanitized with the schema, and returns query arguments:
-	 *                               a `meta_query`, for products also a `tax_query`, `include_ids` or
-	 *                               `exclude_ids`. Core adds each one to the query with AND. Return a
-	 *                               WP_Error to refuse the value. A `tax_query` is accepted only for
-	 *                               `product`. Any other key, a `tax_query` for another resource, or a key other
-	 *                               than `include_ids` for `customer`, fails the call.
+	 *     @type callable $callback  Receives the value, sanitized with the schema, and returns query clauses,
+	 *                               such as a `meta_query`, `include_ids` or `exclude_ids`. The list ability adds
+	 *                               each one to the query with AND. Return a WP_Error to refuse the value. A clause
+	 *                               that the resource does not accept, or a value that is not an array of
+	 *                               clause arrays, fails the call and is logged.
 	 *                               `include_ids` and `exclude_ids` are lists of object IDs. Use them for
 	 *                               data that is not meta, such as order items or a table of the extension:
 	 *                               query that data and return the IDs that match. Core keeps the IDs that
@@ -489,13 +509,11 @@ class ExtensibleAbilities {
 	}
 
 	/**
-	 * Get the query arguments of the filters in the input of a list ability.
-	 * Each key holds one clause for each filter, so `array_merge_recursive()`
-	 * adds them to WP_Query, wc_get_orders() or WP_User_Query arguments with AND. `post__in`
-	 * holds the IDs that every `include_ids` filter returned, without the IDs
-	 * that any `exclude_ids` filter returned, or `0` when none remain, because
-	 * an empty `post__in` does not filter. Without `include_ids`, the excluded
-	 * IDs go to `post__not_in`, which WP_Query ignores next to `post__in`.
+	 * Get the query clauses of the filters in the input of a list ability, which maps them to its backend.
+	 * Each clause key holds one clause for each filter, to add to the query with AND. `include_ids` holds the
+	 * IDs that every `include_ids` filter returned, without the IDs that any `exclude_ids` filter returned, or
+	 * `0` when none remain, so a backend that ignores an empty list still matches nothing. Without
+	 * `include_ids`, `exclude_ids` holds the excluded IDs.
 	 *
 	 * @since 11.3.0
 	 *
@@ -504,6 +522,7 @@ class ExtensibleAbilities {
 	 * @return array<string, array>|\WP_Error The error of a value that fails its schema, or of a filter that refused its value or failed.
 	 */
 	public static function get_query_args( string $resource_name, array $input ) {
+		$clauses    = self::$resources[ $resource_name ]['query_clauses'] ?? null;
 		$query_args = array();
 		$include    = null;
 		$exclude    = array();
@@ -523,45 +542,40 @@ class ExtensibleAbilities {
 					return $value;
 				}
 				try {
-					$clauses = call_user_func( $args['callback'], $value );
+					$filter_clauses = call_user_func( $args['callback'], $value );
 				} catch ( \Throwable $e ) {
 					self::log_error( sprintf( 'Ability filter "%s.%s" of "%s" failed: %s', $namespace, $filter, $resource_name, $e->getMessage() ) );
-					$clauses = null;
+					return self::get_filter_failed_error( $namespace . '.' . $filter );
 				}
-				if ( is_wp_error( $clauses ) ) {
-					return $clauses;
+				if ( is_wp_error( $filter_clauses ) ) {
+					return $filter_clauses;
 				}
-				if (
-					! is_array( $clauses )
-					|| ! empty( array_diff_key( $clauses, array_flip( self::QUERY_ARG_KEYS ) ) )
-					|| ( 'product' !== $resource_name && isset( $clauses['tax_query'] ) )
-					|| ( 'customer' === $resource_name && ! empty( array_diff_key( $clauses, array( 'include_ids' => true ) ) ) )
-					|| in_array( false, array_map( 'is_array', $clauses ), true )
-				) {
-					return new \WP_Error(
-						'woocommerce_ability_extension_filter_failed',
-						/* translators: %s: filter name, such as subscriptions.subscribable. */
-						sprintf( __( 'The "%s" filter failed.', 'woocommerce' ), $namespace . '.' . $filter ),
-						array( 'status' => 500 )
-					);
+				if ( ! is_array( $filter_clauses ) || in_array( false, array_map( 'is_array', $filter_clauses ), true ) ) {
+					self::log_error( sprintf( 'Ability filter "%s.%s" of "%s" must return an array of clause arrays.', $namespace, $filter, $resource_name ) );
+					return self::get_filter_failed_error( $namespace . '.' . $filter );
 				}
-				if ( isset( $clauses['include_ids'] ) ) {
-					$filter_ids = self::get_filter_ids( $clauses['include_ids'], $namespace . '.' . $filter );
+				$refused = null === $clauses ? array() : array_diff( array_keys( $filter_clauses ), $clauses );
+				if ( ! empty( $refused ) ) {
+					self::log_error( sprintf( 'Ability filter "%s.%s" of "%s" returned the clause "%s". The resource accepts: %s.', $namespace, $filter, $resource_name, implode( '", "', $refused ), implode( ', ', $clauses ) ) );
+					return self::get_filter_failed_error( $namespace . '.' . $filter );
+				}
+				if ( isset( $filter_clauses['include_ids'] ) ) {
+					$filter_ids = self::get_filter_ids( $filter_clauses['include_ids'], $namespace . '.' . $filter, $resource_name );
 					if ( is_wp_error( $filter_ids ) ) {
 						return $filter_ids;
 					}
 					$include = null === $include ? $filter_ids : array_values( array_intersect( $include, $filter_ids ) );
-					unset( $clauses['include_ids'] );
+					unset( $filter_clauses['include_ids'] );
 				}
-				if ( isset( $clauses['exclude_ids'] ) ) {
-					$filter_ids = self::get_filter_ids( $clauses['exclude_ids'], $namespace . '.' . $filter );
+				if ( isset( $filter_clauses['exclude_ids'] ) ) {
+					$filter_ids = self::get_filter_ids( $filter_clauses['exclude_ids'], $namespace . '.' . $filter, $resource_name );
 					if ( is_wp_error( $filter_ids ) ) {
 						return $filter_ids;
 					}
 					$exclude = array_merge( $exclude, $filter_ids );
-					unset( $clauses['exclude_ids'] );
+					unset( $filter_clauses['exclude_ids'] );
 				}
-				foreach ( $clauses as $key => $clause ) {
+				foreach ( $filter_clauses as $key => $clause ) {
 					if ( empty( $clause ) ) {
 						continue;
 					}
@@ -570,10 +584,10 @@ class ExtensibleAbilities {
 			}
 		}
 		if ( null !== $include ) {
-			$include                = array_values( array_diff( $include, $exclude ) );
-			$query_args['post__in'] = empty( $include ) ? array( 0 ) : $include;
+			$include                   = array_values( array_diff( $include, $exclude ) );
+			$query_args['include_ids'] = empty( $include ) ? array( 0 ) : $include;
 		} elseif ( ! empty( $exclude ) ) {
-			$query_args['post__not_in'] = array_values( array_unique( $exclude ) );
+			$query_args['exclude_ids'] = array_values( array_unique( $exclude ) );
 		}
 		return $query_args;
 	}
@@ -581,11 +595,12 @@ class ExtensibleAbilities {
 	/**
 	 * The IDs that a filter returned, as integers.
 	 *
-	 * @param array  $ids    IDs from the filter callback.
-	 * @param string $filter Filter name, such as `subscriptions.related_to`.
+	 * @param array  $ids           IDs from the filter callback.
+	 * @param string $filter        Filter name, such as `subscriptions.related_to`.
+	 * @param string $resource_name Resource.
 	 * @return int[]|\WP_Error An error when an ID is not a positive integer.
 	 */
-	private static function get_filter_ids( array $ids, string $filter ) {
+	private static function get_filter_ids( array $ids, string $filter, string $resource_name ) {
 		$valid = array_filter(
 			array_map(
 				static fn( $id ) => filter_var( $id, FILTER_VALIDATE_INT, array( 'options' => array( 'min_range' => 1 ) ) ),
@@ -593,14 +608,55 @@ class ExtensibleAbilities {
 			)
 		);
 		if ( count( $valid ) !== count( $ids ) ) {
-			return new \WP_Error(
-				'woocommerce_ability_extension_filter_failed',
-				/* translators: %s: filter name, such as subscriptions.subscribable. */
-				sprintf( __( 'The "%s" filter failed.', 'woocommerce' ), $filter ),
-				array( 'status' => 500 )
-			);
+			self::log_error( sprintf( 'Ability filter "%s" of "%s" must return IDs that are positive integers.', $filter, $resource_name ) );
+			return self::get_filter_failed_error( $filter );
 		}
 		return array_values( array_unique( $valid ) );
+	}
+
+	/**
+	 * The error of a query filter that failed. The log names the cause for the extension developer.
+	 *
+	 * @param string $filter Filter name, such as `subscriptions.related_to`.
+	 * @return \WP_Error
+	 */
+	private static function get_filter_failed_error( string $filter ): \WP_Error {
+		return new \WP_Error(
+			'woocommerce_ability_extension_filter_failed',
+			sprintf(
+				/* translators: %s: filter name, such as subscriptions.subscribable. */
+				__( 'The "%s" filter failed. Call again without it, and ask the store owner to check the extensible-abilities log in WooCommerce > Status > Logs.', 'woocommerce' ),
+				$filter
+			),
+			array( 'status' => 500 )
+		);
+	}
+
+	/**
+	 * The error of a list ability that could not apply the clauses of the filters in its input, with the
+	 * same code, message and log as a filter that failed.
+	 *
+	 * @internal
+	 *
+	 * @since 11.5.0
+	 *
+	 * @param string $resource_name Resource.
+	 * @param array  $input         Input of the list ability.
+	 * @param string $reason        Cause, for the log.
+	 * @return \WP_Error
+	 */
+	public static function query_clauses_failed_error( string $resource_name, array $input, string $reason ): \WP_Error {
+		$names = array();
+		foreach ( self::$filters[ $resource_name ] ?? array() as $namespace => $filters ) {
+			foreach ( array_keys( $filters ) as $filter ) {
+				if ( array_key_exists( $filter, (array) ( $input['filters']['extensions'][ $namespace ] ?? array() ) ) ) {
+					$names[] = $namespace . '.' . $filter;
+				}
+			}
+		}
+		$filter = implode( '", "', $names );
+		self::log_error( sprintf( 'Ability filter "%s" of "%s" failed: %s', $filter, $resource_name, $reason ) );
+		return self::get_filter_failed_error( $filter );
 	}
 
 	/**
@@ -688,7 +744,7 @@ class ExtensibleAbilities {
 	 *
 	 *     @type string   $resource  Resource that an ActionableAbility saves, such as `product`.
 	 *     @type string   $namespace Slug of the extension that owns the sync, such as `subscriptions`.
-	 *     @type callable $callback  Receives `\WC_Data[] $saved` and `array $context`.
+	 *     @type callable $callback  Receives `object[] $saved` and `array $context`.
 	 *                               `$saved` is every saved object of the sync's own resource. The context
 	 *                               describes the whole call.
 	 *                               `$context['ability']` is the name of the ability, such as
@@ -974,23 +1030,53 @@ class ExtensibleAbilities {
 	 * @since 11.4.0
 	 *
 	 * @param array<string, mixed> $args    Field arguments from `register_field()`.
-	 * @param mixed                $subject The object. It must have a `get_type()` method.
+	 * @param mixed                $subject The object.
 	 * @return bool
 	 */
 	public static function field_applies_to( array $args, $subject ): bool {
-		return empty( $args['object_types'] ) || in_array( $subject->get_type(), $args['object_types'], true );
+		return empty( $args['object_types'] ) || in_array( self::get_object_type( $subject, $args['resource'] ), $args['object_types'], true );
 	}
 
 	/**
-	 * The type of an object, from its `get_type()` method.
+	 * The type of an object, from the `object_type_callback` of its resource.
 	 *
 	 * @since 11.4.0
 	 *
-	 * @param mixed $subject The object. It must have a `get_type()` method.
+	 * @param mixed  $subject       The object.
+	 * @param string $resource_name Resource of the object.
 	 * @return string
+	 * @throws \LogicException When the resource is not registered.
 	 */
-	public static function get_object_type( $subject ): string {
-		return $subject->get_type();
+	public static function get_object_type( $subject, string $resource_name ): string {
+		return call_user_func( self::get_registered_resource( $resource_name )['object_type_callback'], $subject );
+	}
+
+	/**
+	 * The ID of an object, from the `object_id_callback` of its resource.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @param mixed  $subject       The object.
+	 * @param string $resource_name Resource of the object.
+	 * @return int The ID, or zero when the object is not saved yet.
+	 * @throws \LogicException When the resource is not registered.
+	 */
+	public static function get_object_id( $subject, string $resource_name ): int {
+		return call_user_func( self::get_registered_resource( $resource_name )['object_id_callback'], $subject );
+	}
+
+	/**
+	 * The arguments of a registered resource.
+	 *
+	 * @param string $resource_name Resource.
+	 * @return array<string, mixed>
+	 * @throws \LogicException When the resource is not registered.
+	 */
+	private static function get_registered_resource( string $resource_name ): array {
+		if ( ! isset( self::$resources[ $resource_name ] ) ) {
+			throw new \LogicException( esc_html( sprintf( 'The "%s" resource is not registered. Call ExtensibleAbilities::register_resource() inside the woocommerce_extensible_abilities_resources_init action.', $resource_name ) ) );
+		}
+		return self::$resources[ $resource_name ];
 	}
 
 	/**

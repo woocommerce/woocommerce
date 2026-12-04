@@ -7,12 +7,26 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Tests\Internal\Abilities\Domain;
 
+use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
 use Automattic\WooCommerce\Internal\Abilities\Domain\CouponsQuery;
+use Automattic\WooCommerce\Internal\Abilities\Domain\CouponUpdate;
+use Automattic\WooCommerce\Tests\Internal\Abilities\ExtensibleAbilitiesTestTrait;
 
 /**
  * Tests coupon reads through the ability API.
  */
 class CouponsQueryTest extends \WC_Unit_Test_Case {
+
+	use ExtensibleAbilitiesTestTrait;
+
+	/**
+	 * Start each test with Core's resources registered, so the write abilities can read the ID of a coupon.
+	 */
+	public function setUp(): void {
+		parent::setUp();
+		$this->isolate_extensible_abilities();
+	}
+
 	/**
 	 * @testdox Should find scheduled coupons by code with their email restrictions.
 	 */
@@ -293,6 +307,83 @@ class CouponsQueryTest extends \WC_Unit_Test_Case {
 		$ability = new $class( $class::ABILITY_NAME, $class::get_registration_args() );
 		$this->assertWPError( $ability->execute( $input + array( 'id' => $coupon->get_id() ) ) );
 		$this->assertEquals( $before, ( new \WC_Coupon( $coupon->get_id() ) )->get_data() );
+	}
+
+	/**
+	 * @testdox Should refuse an update that sends only the id.
+	 */
+	public function test_update_with_only_id_is_refused(): void {
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$coupon = new \WC_Coupon();
+		$coupon->set_code( 'only-id' );
+		$coupon->save();
+		$class   = \Automattic\WooCommerce\Internal\Abilities\Domain\CouponUpdate::class;
+		$ability = new $class( $class::ABILITY_NAME, $class::get_registration_args() );
+		$result  = $ability->execute( array( 'id' => $coupon->get_id() ) );
+		$this->assertWPError( $result );
+		$this->assertSame( 'woocommerce_ability_coupon_no_fields', $result->get_error_code() );
+		$this->assertSame( 400, $result->get_error_data()['status'] );
+	}
+
+	/**
+	 * @testdox Should require a coupon field or a field inside an extension namespace.
+	 */
+	public function test_update_with_extension_fields(): void {
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$this->enable_extensible_abilities(
+			static function () {
+				ExtensibleAbilities::register_field(
+					array(
+						'resource'      => 'coupon',
+						'namespace'     => 'test-ext',
+						'field'         => 'limit',
+						'input_schema'  => array( 'type' => 'integer' ),
+						'output_schema' => array( 'type' => 'integer' ),
+						'get_callback'  => static fn( $coupon ) => (int) $coupon->get_meta( '_test_limit' ),
+						'set_callback'  => static function ( $coupon, $value ) {
+							$coupon->update_meta_data( '_test_limit', $value );
+						},
+					)
+				);
+			}
+		);
+		$coupon = new \WC_Coupon();
+		$coupon->set_code( 'extension-update' );
+		$id      = $coupon->save();
+		$ability = new CouponUpdate( CouponUpdate::ABILITY_NAME, CouponUpdate::get_registration_args() );
+		$saves   = did_action( 'woocommerce_before_coupon_object_save' );
+
+		foreach ( array( array(), array( 'test-ext' => array() ) ) as $extensions ) {
+			$result = $ability->execute(
+				array(
+					'id'         => $id,
+					'extensions' => $extensions,
+				)
+			);
+			$this->assertWPError( $result );
+			$this->assertSame( 'woocommerce_ability_coupon_no_fields', $result->get_error_code() );
+			$this->assertSame( 400, $result->get_error_data()['status'] );
+			$this->assertSame( $saves, did_action( 'woocommerce_before_coupon_object_save' ) );
+		}
+
+		$result = $ability->execute(
+			array(
+				'id'         => $id,
+				'extensions' => array( 'test-ext' => array( 'limit' => 0 ) ),
+			)
+		);
+		$this->assertNotWPError( $result );
+		$this->assertSame( '0', ( new \WC_Coupon( $id ) )->get_meta( '_test_limit' ) );
+
+		$result = $ability->execute(
+			array(
+				'id'         => $id,
+				'extensions' => array(),
+				'amount'     => '2',
+			)
+		);
+		$this->assertNotWPError( $result );
+		$this->assertSame( '2', ( new \WC_Coupon( $id ) )->get_amount() );
 	}
 
 	/**

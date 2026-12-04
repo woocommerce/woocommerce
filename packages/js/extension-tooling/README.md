@@ -24,6 +24,7 @@ Run `pnpm exec woo-extension-tooling <command> [args]` from the extension root. 
 | `build-zip [commit]`                                       | Run the configured build and write `deploy/<slug>.zip`. A commit argument selects committed files when the build step is empty.                                  |
 | `makepot`                                                  | Generate `languages/<slug>.pot` from the extension's translation settings with WP-CLI.                                                                           |
 | `e2e <mode> [args]`                                        | Keep the existing `prepare`, `start`, `setup`, `reset`, `run`, and `with-env` modes. `prepare` extracts the ZIP and calls the extension's `bin/link_plugins.js`. |
+| `check-wp-env-plugins <wp-env-config>`                      | Check that WooCommerce, WooCommerce Gateway Dummy, and the extension are active on a single-site wp-env installation.                                          |
 | `phpunit [setup\|run\|help] [args]`                        | Provision the wp-env test site or run its PHPUnit suite. Use `phpunit direct <config> [args]` for an extension that already provisions the site separately.      |
 | `phplint [paths]`, `phpcs [args]`, `phpcs-baseline [args]` | Check PHP syntax, report PHPCS findings outside the baseline, or generate a baseline with the extension's Composer tools.                                        |
 | `phpcompat [archive]`                                      | Check the supplied production ZIP, or run the extension's `build:zip` script first.                                                                              |
@@ -133,6 +134,26 @@ Add this mapping alongside the extension's existing `wp-content/bin` mapping in 
 ```
 
 Use `wp-env run cli bash wp-content/woo-extension-tooling/seed-dev.sh wp-content/bin/seed_dev_plugin.sh` for `env:dev:seed`. Pass the fixture hook's path inside the container. Include WooCommerce Gateway Dummy in the development site's plugin list to use the seeded dummy payment method.
+
+### Set up disposable sites with WP-CLI 3
+
+Add the compatibility mu-plugin to the mappings in `.wp-env.json` and `.wp-env.test.json`. It restores unlimited PHP memory for WP-CLI and skips the WooCommerce setup redirect during CLI commands. Browser requests still get the normal setup redirect.
+
+```json
+{
+	"mappings": {
+		"wp-content/mu-plugins/wp-cli-compatibility.php": "./node_modules/@woocommerce/extension-tooling/bin/wp-cli-compatibility.php"
+	},
+	"lifecycleScripts": {
+		"afterStart": "pnpm exec woo-extension-tooling check-wp-env-plugins \"${WOO_EXTENSION_TOOLING_WP_ENV_CONFIG:-.wp-env.test.json}\"",
+		"afterReset": "pnpm exec woo-extension-tooling check-wp-env-plugins \"${WOO_EXTENSION_TOOLING_WP_ENV_CONFIG:-.wp-env.test.json}\""
+	}
+}
+```
+
+For single-site setups with WooCommerce, WooCommerce Gateway Dummy and the extension, add the lifecycle scripts above to catch commands that exit successfully without activating a plugin. The hooks use a POSIX shell. Pass `.wp-env.json` as the argument in the development config. Use the quoted config argument exactly as shown in `.wp-env.test.json` so the browser test site generator can replace it with `.wp-env.e2e.json` in the generated hooks.
+
+If the test config also mounts a repository directory at `wp-content/mu-plugins`, ignore `wp-cli-compatibility.php` in that directory. Docker creates an empty mount target there and loads the package's file in the container.
 
 ### Provision a browser test store
 

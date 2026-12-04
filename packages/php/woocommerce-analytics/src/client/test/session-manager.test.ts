@@ -59,6 +59,7 @@ describe( 'SessionManager', () => {
 
 		jest.setSystemTime( tomorrowAt( '10:20:00' ) );
 		const setCookie = jest.spyOn( Document.prototype, 'cookie', 'set' );
+		window.wcAnalytics.breadcrumbs = [ 'Cart' ];
 		const second = startPageView();
 
 		const expected = tomorrowAt( '10:50:00' ).toUTCString();
