@@ -55,8 +55,9 @@ defined( 'ABSPATH' ) || exit;
  * values the call sent. A refusal there rolls the call back too. When a query hits a
  * deadlock, a lock wait timeout or a snapshot conflict with a parallel call, the call rolls
  * back and fails with a WP_Error instead of reporting the write. A rollback drops the
- * object caches of the objects the call saved or deleted. It does not undo what a sync
- * did outside the database, such as an HTTP request, and it does nothing on a
+ * object caches of the objects the call saved or deleted, and of the products whose stock
+ * wc_update_product_stock() changed during the save, with the variations that share it.
+ * It does not undo what a sync did outside the database, such as an HTTP request, and it does nothing on a
  * table engine without transactions. The other steps must not save, send email
  * or make HTTP requests.
  *
@@ -313,6 +314,20 @@ abstract class ActionableAbility extends Ability {
 			return self::join_refusals( $refused );
 		}
 
+		// A status change or a line change can change the stock of products that are not among the objects.
+		// Saving a variable product also writes the stock status of the variations that use its stock.
+		$stock_changed = array();
+		$track_stock   = static function ( $product ) use ( &$stock_changed ): void {
+			if ( ! $product instanceof \WC_Product ) {
+				return;
+			}
+			$ids = array_merge( array( $product->get_id(), $product->get_parent_id() ), $product instanceof \WC_Product_Variable ? $product->get_children() : array() );
+			foreach ( array_filter( array_map( 'intval', $ids ) ) as $id ) {
+				$stock_changed[ $id ] = true;
+			}
+		};
+		add_action( 'woocommerce_product_before_set_stock', $track_stock );
+		add_action( 'woocommerce_variation_before_set_stock', $track_stock );
 		try {
 			$saved = DatabaseTransaction::run(
 				function () use ( $subject, $objects, $sent, $enabled ) {
@@ -321,11 +336,14 @@ abstract class ActionableAbility extends Ability {
 				}
 			);
 		} catch ( \Throwable $e ) {
-			$this->forget_rolled_back_objects( $objects, array_merge( $this->get_deleted_objects(), $this->get_trashed_objects() ) );
+			$this->forget_rolled_back_objects( $objects, array_merge( $this->get_deleted_objects(), $this->get_trashed_objects() ), $stock_changed );
 			throw $e;
+		} finally {
+			remove_action( 'woocommerce_product_before_set_stock', $track_stock );
+			remove_action( 'woocommerce_variation_before_set_stock', $track_stock );
 		}
 		if ( is_wp_error( $saved ) ) {
-			$this->forget_rolled_back_objects( $objects, array_merge( $this->get_deleted_objects(), $this->get_trashed_objects() ) );
+			$this->forget_rolled_back_objects( $objects, array_merge( $this->get_deleted_objects(), $this->get_trashed_objects() ), $stock_changed );
 			return $saved;
 		}
 
@@ -420,10 +438,11 @@ abstract class ActionableAbility extends Ability {
 	 * product instance cache and the price lookup cache are separate from the post cache.
 	 * A term has its own object cache and meta cache.
 	 *
-	 * @param array<int, array{0: object, 1: array, 2: string}> $objects The primary object and the secondary objects.
-	 * @param object[]                                          $deleted The objects the call deleted.
+	 * @param array<int, array{0: object, 1: array, 2: string}> $objects     The primary object and the secondary objects.
+	 * @param object[]                                          $deleted     The objects the call deleted.
+	 * @param array<int, bool>                                  $product_ids Product IDs to clear, with true to also invalidate their product cache group.
 	 */
-	private function forget_rolled_back_objects( array $objects, array $deleted = array() ): void {
+	private function forget_rolled_back_objects( array $objects, array $deleted = array(), array $product_ids = array() ): void {
 		$product_cache = wc_get_container()->get( ProductCache::class );
 		foreach ( array_merge( $objects, array_map( fn( $item ) => array( $item, array(), $this->get_resource() ), $deleted ) ) as list( $object, , $resource_name ) ) {
 			$id = ExtensibleAbilities::get_object_id( $object, $resource_name );
@@ -431,16 +450,10 @@ abstract class ActionableAbility extends Ability {
 				$object->delete_meta_cache();
 			}
 			if ( $id > 0 && $object instanceof \WC_Product ) {
-				clean_post_cache( $id );
-				wp_cache_delete( 'lookup_table', 'object_' . $id );
-				\WC_Cache_Helper::invalidate_cache_group( 'product_' . $id );
-				wc_delete_product_transients( $id );
-				$product_cache->remove( $id );
-				if ( $object->get_parent_id() > 0 ) {
-					clean_post_cache( $object->get_parent_id() );
-					wp_cache_delete( 'lookup_table', 'object_' . $object->get_parent_id() );
-					wc_delete_product_transients( $object->get_parent_id() );
-					$product_cache->remove( $object->get_parent_id() );
+				$product_ids[ $id ] = true;
+				$parent_id          = $object->get_parent_id();
+				if ( $parent_id > 0 ) {
+					$product_ids[ $parent_id ] ??= false;
 				}
 			} elseif ( $id > 0 && $object instanceof \WC_Abstract_Order ) {
 				wc_get_container()->get( \Automattic\WooCommerce\Caches\OrderCache::class )->remove( $id );
@@ -451,6 +464,15 @@ abstract class ActionableAbility extends Ability {
 				clean_term_cache( $id, $object->taxonomy );
 				wp_cache_delete( $id, 'term_meta' );
 			}
+		}
+		foreach ( $product_ids as $id => $invalidate_group ) {
+			clean_post_cache( $id );
+			wp_cache_delete( 'lookup_table', 'object_' . $id );
+			if ( $invalidate_group ) {
+				\WC_Cache_Helper::invalidate_cache_group( 'product_' . $id );
+			}
+			wc_delete_product_transients( $id );
+			$product_cache->remove( $id );
 		}
 	}
 
