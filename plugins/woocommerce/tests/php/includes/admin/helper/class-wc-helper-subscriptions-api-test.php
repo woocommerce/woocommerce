@@ -414,6 +414,21 @@ class WC_Helper_Subscriptions_API_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should ask to try again, not report an unknown key, when the subscription list comes back empty.
+	 */
+	public function test_review_url_asks_to_try_again_without_subscriptions(): void {
+		$this->prepare_review_env();
+		set_transient( '_woocommerce_helper_subscriptions', array(), HOUR_IN_SECONDS );
+		$requests = $this->mock_review_url_response( 200, array( 'url' => 'https://woocommerce.com/' ) );
+
+		$response = $this->request_review_url();
+
+		$this->assertSame( 502, $response->get_status() );
+		$this->assertSame( 'woocommerce_helper_review_url_failed', $response->get_data()['code'] );
+		$this->assertCount( 0, $requests, 'No request should reach WooCommerce.com' );
+	}
+
+	/**
 	 * @testdox Should refuse review link requests from users who can't manage WooCommerce.
 	 */
 	public function test_review_url_requires_manage_woocommerce(): void {
