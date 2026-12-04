@@ -158,6 +158,10 @@ class ReportAbility implements AbilityDefinition {
 										'type'        => 'boolean',
 										'description' => __( 'On output checks: true when the check reads a product page and the store had no product it could check, so it did not run.', 'woocommerce' ),
 									),
+									'no_policy'  => array(
+										'type'        => 'boolean',
+										'description' => __( 'On the policy links check: true when no privacy policy or refund and returns page is set and published, so it did not run.', 'woocommerce' ),
+									),
 									'timed_out'  => array(
 										'type'        => 'boolean',
 										'description' => __( 'On output checks: true when the check could not run because a store page it reads took longer than 5 seconds to respond.', 'woocommerce' ),
