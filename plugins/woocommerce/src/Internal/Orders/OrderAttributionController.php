@@ -324,7 +324,9 @@ class OrderAttributionController implements RegisterHooksInterface {
 		 *
 		 * @param bool $allow_tracking True to allow tracking, false to disable.
 		 */
-		$allow_tracking = wc_bool_to_string( apply_filters( 'wc_order_attribution_allow_tracking', true ) );
+		$allow_tracking = apply_filters( 'wc_order_attribution_allow_tracking', true );
+		// Disable tracking for values wc_bool_to_string() can't convert, such as an array.
+		$allow_tracking = is_scalar( $allow_tracking ) ? wc_bool_to_string( $allow_tracking ) : 'no';
 
 		$default_cookie_fields = array_values( $this->fields );
 

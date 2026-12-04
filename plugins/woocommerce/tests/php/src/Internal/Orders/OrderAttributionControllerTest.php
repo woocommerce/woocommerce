@@ -516,6 +516,15 @@ class OrderAttributionControllerTest extends WP_UnitTestCase {
 	}
 
 	/**
+	 * @testdox Should disable tracking when the allow tracking filter returns a value it can't convert.
+	 */
+	public function test_allow_tracking_is_false_for_a_non_scalar_filter_value(): void {
+		add_filter( 'wc_order_attribution_allow_tracking', fn() => array( 'yes' ) );
+
+		$this->assertFalse( $this->get_localized_script_data()['params']['allowTracking'] );
+	}
+
+	/**
 	 * Enqueue the frontend scripts and return the data localized for `wc-order-attribution`.
 	 *
 	 * @return array
