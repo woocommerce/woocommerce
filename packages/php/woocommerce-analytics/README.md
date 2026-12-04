@@ -137,6 +137,10 @@ If an optimization plugin delays the WP Consent API script, for example until th
 
 When WP Consent API is not active, the package defaults to allowing all tracking to maintain backward compatibility.
 
+### Order References
+
+Purchase events carry `order_id`, a random reference stored only in the order's `_wc_analytics_order_ref` meta. They also still carry the order number as `oi`; the order confirmation view event carries the WooCommerce order ID as `oi` and no `order_id`. Tools > Erase Personal Data and order anonymization remove the reference while a plugin that loads this package is active, even when the store no longer tracks. To resolve a reference, match it against the `Order_Reference::META_KEY` order meta. Woo Ads replaces `order_id` with its own reference, stored under its own meta key.
+
 ## Tracked Events
 
 ### Session Events
@@ -199,7 +203,8 @@ Each event includes contextual data such as:
 -   **User Data**: Customer ID (when available and permitted)
 -   **Session Information**: Session ID, engagement metrics
 -   **Page Context**: URL, referrer, breadcrumbs
--   **Store Data**: Order ID, payment method, shipping info
+-   **Store Data**: Order number or ID (`oi`), payment method, shipping info
+-   **Order Reference**: `order_id` on purchase events, a random number saved in the order's `_wc_analytics_order_ref` meta, not the WooCommerce order ID
 
 ## Architecture
 
@@ -209,6 +214,7 @@ Each event includes contextual data such as:
 -   **`Universal`** - Core tracking logic and WooCommerce hooks
 -   **`My_Account`** - Account-specific event tracking
 -   **`WC_Analytics_Tracking`** - Event queuing and processing
+-   **`Order_Reference`** - Random per-order reference on purchase events, and its privacy eraser
 -   **`Features`** - Feature flag management
 
 ### Frontend
@@ -255,7 +261,7 @@ The package uses a hierarchical approach to identify users for analytics:
 
 **Session Management:**
 
--   Session cookies (`woocommerceanalytics_session`) expire after 30 minutes or at midnight UTC (whichever comes first)
+-   Session cookies (`woocommerceanalytics_session`) expire after 30 minutes without a page view
 -   Used for tracking user journey within a session (separate from user identification)
 -   Contains session ID, landing page, and engagement status
 

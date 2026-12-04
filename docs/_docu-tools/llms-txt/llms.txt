@@ -4,7 +4,7 @@
 
 ## Start a local Woo store
 
-On macOS or Linux, install the Studio CLI with `curl -fsSL https://wordpress.studio/install.sh | bash`, or enable the CLI in the WordPress Studio app settings. Open a new terminal and check `studio --help`. In a new, empty directory, run `studio blueprint use woo-shop`. Verify that the homepage and shop page load, WooCommerce is active, and `/wp-json/wc/store/v1/products` returns JSON. See the [Studio CLI guide](https://wordpress.studio/docs/cli/) for Windows installation.
+On macOS or Linux, install the Studio CLI with `curl -fsSL https://wordpress.studio/install.sh | bash`, or enable the CLI in the WordPress Studio app settings. Open a new terminal and check `studio --help`. In a new, empty directory, run `studio create --blueprint https://developer.woocommerce.com/blueprints/woo-shop.json`. This installs WooCommerce and the Purple theme without sample products. Verify that the homepage and shop page load, WooCommerce is active, and `/wp-json/wc/store/v1/products` returns JSON. See the [Studio CLI guide](https://wordpress.studio/docs/cli/) for Windows installation.
 
 ## Start here
 

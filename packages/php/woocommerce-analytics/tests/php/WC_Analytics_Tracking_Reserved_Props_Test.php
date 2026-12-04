@@ -105,6 +105,8 @@ class WC_Analytics_Tracking_Reserved_Props_Test extends BaseTestCase {
 			'_en',
 			'_ts',
 			'browser_type',
+			// SERVER_EVENT_PROPERTIES.
+			'order_id',
 		);
 
 		$actual = WC_Analytics_Tracking::get_reserved_property_names();
@@ -282,6 +284,35 @@ class WC_Analytics_Tracking_Reserved_Props_Test extends BaseTestCase {
 
 		$this->reset_pixel_batch_queue();
 		unset( $_COOKIE['tk_ai'] );
+	}
+
+	/**
+	 * A client cannot send an order reference, but a server-side filter callback can still add one.
+	 */
+	public function test_record_client_event_drops_a_client_order_reference_but_keeps_a_filtered_one(): void {
+		$_COOKIE['tk_ai'] = 'test-visitor-id-1234567890ab';
+		$this->reset_pixel_batch_queue();
+
+		WC_Analytics_Tracking::record_client_event( 'product_purchase', array( 'order_id' => '12345' ) );
+		$client_only = $this->get_queued_pixel_props();
+
+		$this->reset_pixel_batch_queue();
+		$add = static function ( $props ) {
+			$props['order_id'] = '42';
+			return $props;
+		};
+		add_filter( 'jetpack_woocommerce_analytics_event_props', $add );
+		try {
+			WC_Analytics_Tracking::record_client_event( 'product_purchase', array( 'order_id' => '12345' ) );
+			$filtered = $this->get_queued_pixel_props();
+		} finally {
+			remove_filter( 'jetpack_woocommerce_analytics_event_props', $add );
+			$this->reset_pixel_batch_queue();
+			unset( $_COOKIE['tk_ai'] );
+		}
+
+		$this->assertArrayNotHasKey( 'order_id', $client_only );
+		$this->assertSame( '42', $filtered['order_id'] ?? null );
 	}
 
 	/**
