@@ -50,7 +50,7 @@ describe( 'page names', () => {
 
 		setReferrer( 'https://shop.example.com/product-category/shoes/?orderby=price' );
 
-		expect( getPageBefore( SITE ) ).toBe( 'term:45' );
+		expect( getPageBefore( SITE ).page ).toBe( 'term:45' );
 	} );
 
 	it( 'stores each page with the page before it, for the server to read at add to cart', () => {
@@ -59,11 +59,12 @@ describe( 'page names', () => {
 		expect( storedEntries() ).toEqual( [ expect.stringMatching( /^[0-9a-z]{1,7}~product:12~term:45$/ ) ] );
 	} );
 
-	it( 'keeps the page before when a page posts back to itself', () => {
-		visit( '/product/boot/', 'product:12', 'term:45' );
-		visit( '/product/boot/', 'product:12', 'product:12' );
+	it( 'returns the page before with the page that led to it', () => {
+		visit( '/product/boot/?color=blue', 'product:12', 'term:45' );
 
-		expect( storedEntries() ).toEqual( [ expect.stringMatching( /~product:12~term:45$/ ) ] );
+		setReferrer( 'https://shop.example.com/product/boot/?color=blue' );
+
+		expect( getPageBefore( SITE ) ).toEqual( { page: 'product:12', fromPage: 'term:45' } );
 	} );
 
 	it( 'matches a page visited with a fragment, which the referrer never has', () => {
@@ -71,7 +72,7 @@ describe( 'page names', () => {
 
 		setReferrer( 'https://shop.example.com/shop/' );
 
-		expect( getPageBefore( SITE ) ).toBe( 'shop' );
+		expect( getPageBefore( SITE ).page ).toBe( 'shop' );
 	} );
 
 	it.each( [
@@ -83,7 +84,7 @@ describe( 'page names', () => {
 
 		setReferrer( referrer );
 
-		expect( getPageBefore( SITE ) ).toBe( '' );
+		expect( getPageBefore( SITE ).page ).toBe( '' );
 	} );
 
 	it( 'never stores the URL, which can carry an order key', () => {
@@ -100,7 +101,7 @@ describe( 'page names', () => {
 
 		setReferrer( 'https://shop.example.com/' );
 
-		expect( getPageBefore( SITE ) ).toBe( 'post:7' );
+		expect( getPageBefore( SITE ).page ).toBe( 'post:7' );
 		expect( storedEntries() ).toHaveLength( 2 );
 	} );
 
@@ -110,10 +111,10 @@ describe( 'page names', () => {
 		}
 
 		setReferrer( 'https://shop.example.com/product/p1/' );
-		expect( getPageBefore( SITE ) ).toBe( '' );
+		expect( getPageBefore( SITE ).page ).toBe( '' );
 
 		setReferrer( 'https://shop.example.com/product/p2/' );
-		expect( getPageBefore( SITE ) ).toBe( 'product:10002' );
+		expect( getPageBefore( SITE ).page ).toBe( 'product:10002' );
 		expect( ( getCookie( RECENT_PAGES_COOKIE ) ?? '' ).length ).toBeLessThan( 330 );
 	} );
 
@@ -123,14 +124,14 @@ describe( 'page names', () => {
 
 		setReferrer( 'https://shop.example.com/en/product/boot/' );
 
-		expect( getPageBefore( 'https://shop.example.com/de/' ) ).toBe( '' );
-		expect( getPageBefore( 'https://shop.example.com/en/' ) ).toBe( 'product:12' );
+		expect( getPageBefore( 'https://shop.example.com/de/' ).page ).toBe( '' );
+		expect( getPageBefore( 'https://shop.example.com/en/' ).page ).toBe( 'product:12' );
 	} );
 
 	it( 'ignores stored entries that are malformed', () => {
 		document.cookie = `${ RECENT_PAGES_COOKIE }=junk|x~shop|ABC~shop~|1~<b>~|; path=/`;
 		setReferrer( 'https://shop.example.com/' );
-		expect( getPageBefore( SITE ) ).toBe( '' );
+		expect( getPageBefore( SITE ).page ).toBe( '' );
 
 		visit( '/shop/', 'shop' );
 

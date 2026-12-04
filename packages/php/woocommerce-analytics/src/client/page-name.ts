@@ -74,18 +74,15 @@ function readRecentPages(): RecentPage[] {
 }
 
 /**
- * The name of the page the shopper came from, when it is one of this store's recent pages, otherwise an empty string.
+ * The page the shopper came from, with the page that led to it, when it is one of this store's recent pages;
+ * otherwise empty names.
  *
  * @param site - This store's home URL.
  */
-export function getPageBefore( site: string ): string {
-	if ( ! document.referrer ) {
-		return '';
-	}
-
-	const referrerHash = urlHash( site, document.referrer );
+export function getPageBefore( site: string ): { page: string; fromPage: string } {
+	const referrerHash = document.referrer ? urlHash( site, document.referrer ) : '';
 	const match = readRecentPages().find( ( entry ) => entry.urlHash === referrerHash );
-	return match ? match.page : '';
+	return match ? { page: match.page, fromPage: match.fromPage } : { page: '', fromPage: '' };
 }
 
 /**
@@ -97,14 +94,9 @@ export function getPageBefore( site: string ): string {
  */
 export function rememberPage( page: string, fromPage: string, site: string ): void {
 	const currentHash = urlHash( site, window.location.href.split( '#' )[ 0 ] );
-	const pages = readRecentPages();
-	const previous = pages.find( ( entry ) => entry.urlHash === currentHash );
-	// A page that posts back to itself, such as a product page's add-to-cart form, keeps the page that first led to it.
-	const from = fromPage === page && previous ? previous.fromPage : fromPage;
-
 	const value = [
-		...pages.filter( ( entry ) => entry.urlHash !== currentHash ),
-		{ urlHash: currentHash, page, fromPage: from },
+		...readRecentPages().filter( ( entry ) => entry.urlHash !== currentHash ),
+		{ urlHash: currentHash, page, fromPage },
 	]
 		.slice( -MAX_RECENT_PAGES )
 		.map( ( entry ) => `${ entry.urlHash }~${ entry.page }~${ entry.fromPage }` )

@@ -146,6 +146,21 @@ describe( 'page names on events', () => {
 		} );
 	} );
 
+	it( 'keeps the page that first led to a product page whose form posts back to its permalink', () => {
+		window.history.pushState( {}, '', '/product-category/shoes/' );
+		rememberPage( 'term:45', '', 'https://shop.example.com/' );
+		window.history.pushState( {}, '', '/product/boot/?color=blue' );
+		setReferrer( 'https://shop.example.com/product-category/shoes/' );
+		runPage( { page: 'product:12' } );
+
+		window.history.pushState( {}, '', '/product/boot/' );
+		setReferrer( 'https://shop.example.com/product/boot/?color=blue' );
+		const postBack = runPage( { page: 'product:12' } );
+
+		expect( postBack.page_view ).toMatchObject( { from_page: 'product:12' } );
+		expect( getCookie( RECENT_PAGES_COOKIE )?.split( '|' ).pop() ).toMatch( /~product:12~term:45$/ );
+	} );
+
 	it( 'remembers this page again when consent is granted again on the page', () => {
 		runPage( { page: 'product:12' } );
 		changeConsent( 'deny' );

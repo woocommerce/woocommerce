@@ -30,6 +30,7 @@ export class Analytics {
 	private page: AnalyticsConfig[ 'page' ];
 	private site: AnalyticsConfig[ 'site' ];
 	private fromPage = '';
+	private firstFromPage = '';
 
 	constructor(
 		sessionManager: SessionManager,
@@ -83,7 +84,11 @@ export class Analytics {
 
 			// Both or neither: without the site, stores sharing a domain would read each other's pages.
 			if ( this.page && this.site ) {
-				this.fromPage = getPageBefore( this.site );
+				const before = getPageBefore( this.site );
+				this.fromPage = before.page;
+				// A page reached from itself, such as a product page whose add-to-cart form posts back to its permalink,
+				// keeps the page that first led to it.
+				this.firstFromPage = before.page === this.page ? before.fromPage : before.page;
 				this.rememberThisPage();
 				onUrlChange( this.rememberThisPage );
 				// Every event on the page carries them, with proxy tracking too: the server can't tell the page from the request.
@@ -286,7 +291,7 @@ export class Analytics {
 	 */
 	private rememberThisPage = (): void => {
 		if ( this.features.sessionTracking && this.page && this.site && consentManager.hasAnalyticsConsent() ) {
-			rememberPage( this.page, this.fromPage, this.site );
+			rememberPage( this.page, this.firstFromPage, this.site );
 		}
 	};
 
