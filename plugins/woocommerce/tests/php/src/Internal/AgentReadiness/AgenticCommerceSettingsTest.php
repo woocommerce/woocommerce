@@ -2286,7 +2286,7 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 
 		wc_get_container()->get( ScheduledScan::class )->queue();
 		update_option( AgentReadiness::REPORT_OPTION, array( 'store_checks' => array() ), false );
-		$this->assertSame( 'This can take a little while on larger stores. Your results will show here.', $this->view()['run']['note'], 'A later check says how long to wait too' );
+		$this->assertSame( 'This can take a little while on larger stores. This page will update when it’s done.', $this->view()['run']['note'], 'A later check keeps the last results up, so it says the page will update' );
 		as_unschedule_all_actions( ScheduledScan::RUN_NOW_HOOK );
 	}
 
