@@ -562,9 +562,9 @@ class SiteHealthTest extends WC_Unit_Test_Case {
 	 * @testdox Upload directory protection check with the redirect download method reports folders inside the directory that list their files.
 	 * @testWith ["listing", 200, "critical"]
 	 *           ["Forbidden", 403, "good"]
-	 *           ["<html><body>Page not found</body></html>", 200, "good"]
+	 *           ["not-found-page", 200, "good"]
 	 *
-	 * @param string $folder_body     Response body for a folder inside the directory; "listing" lists the folder's files.
+	 * @param string $folder_body     Response body for a folder inside the directory: "listing" lists the folder's files, "not-found-page" is a page naming the requested URL.
 	 * @param int    $folder_code     Response code for that folder.
 	 * @param string $expected_status Expected Site Health status.
 	 */
@@ -584,8 +584,8 @@ class SiteHealthTest extends WC_Unit_Test_Case {
 
 			return array(
 				'headers'  => array(),
-				// The directory itself only has its empty index.html.
-				'body'     => $is_root ? '' : ( 'listing' === $folder_body ? implode( "\n", scandir( $path ) ) : $folder_body ),
+				// The directory itself returns its blank index.html.
+				'body'     => $is_root ? '' : self::get_folder_response_body( $folder_body, $url, $path ),
 				'response' => array(
 					'code'    => $is_root ? 200 : $folder_code,
 					'message' => '',
@@ -604,6 +604,22 @@ class SiteHealthTest extends WC_Unit_Test_Case {
 		foreach ( $folder_paths as $path ) {
 			$this->assertDirectoryDoesNotExist( $path, 'The temporary folder should be deleted after the request.' );
 		}
+	}
+
+	/**
+	 * Build a response body for a folder request in the folder listing test.
+	 *
+	 * @param string $kind "listing", "not-found-page", or a literal body.
+	 * @param string $url  The requested URL.
+	 * @param string $path The folder's path on disk.
+	 * @return string
+	 */
+	private static function get_folder_response_body( string $kind, string $url, string $path ): string {
+		if ( 'listing' === $kind ) {
+			return implode( "\n", scandir( $path ) );
+		}
+
+		return 'not-found-page' === $kind ? "<html><body>Page not found: {$url}</body></html>" : $kind;
 	}
 
 	/**
