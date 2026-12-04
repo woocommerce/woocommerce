@@ -233,7 +233,7 @@ class AgenticCommerceSettingsPage extends \WC_Settings_Page {
 			'ucp'         => array(
 				'enabled'      => $enabled,
 				'title'        => __( 'Allow AI assistants to shop your store', 'woocommerce' ),
-				'description'  => __( 'Your products can be found by AI assistants and added to a shopper’s cart. Orders come through your checkout as usual.', 'woocommerce' ),
+				'description'  => __( 'AI assistants can search your products, see their details and prices, and build a cart for a shopper. Shoppers pay on your checkout, so orders come through as usual. AI assistants can also share your store policies with shoppers. You can turn this off at any time.', 'woocommerce' ),
 				'requirements' => self::requirements( $checks, $failing ),
 				'learn_more'   => array(
 					'href' => 'https://woocommerce.com/document/woocommerce-ai/agentic-commerce/',
