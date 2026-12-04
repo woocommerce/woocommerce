@@ -146,13 +146,13 @@ class Order_Reference {
 	 *
 	 * @internal Not for use outside this package; the contract may change.
 	 *
-	 * @param string   $email_address The shopper's email address.
-	 * @param int      $page          Page, from 1.
-	 * @param callable $forget        Removes the data from an order without saving; returns the order and refunds it changed.
-	 * @param string   $removed       Message for when any order changed.
+	 * @param string   $email_address  The shopper's email address.
+	 * @param int      $page           Page, from 1.
+	 * @param callable $remove_unsaved Removes the data from an order without saving; returns the order and refunds it changed.
+	 * @param string   $removed        Message for when any order changed.
 	 * @return array Eraser response.
 	 */
-	public static function erase_from_orders( $email_address, $page, callable $forget, $removed ) {
+	public static function erase_from_orders( $email_address, $page, callable $remove_unsaved, $removed ) {
 		$response = array(
 			'items_removed'  => false,
 			'items_retained' => false,
@@ -161,13 +161,12 @@ class Order_Reference {
 
 		$orders = self::orders_to_erase( $email_address, $page );
 		foreach ( $orders as $order ) {
-			$changed = (array) $forget( $order );
+			$changed = (array) $remove_unsaved( $order );
 			if ( array() === $changed ) {
 				continue;
 			}
 			$failed = false;
 			foreach ( $changed as $object ) {
-				// A full save bumps the modified date, so HPOS sync and storage switches see the removal.
 				$object->save();
 				// save() logs and swallows its exceptions. Only WooCommerce 11.2.2+ keeps the last one, so older versions report a failed save as removed.
 				if ( is_callable( array( $object, 'get_last_save_error' ) ) && null !== $object->get_last_save_error() ) {

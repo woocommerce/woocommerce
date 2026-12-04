@@ -310,6 +310,42 @@ class Order_Reference_Test extends BaseTestCase {
 	}
 
 	/**
+	 * Before WooCommerce 11.2.2 an order has no get_last_save_error(), so its save counts as removed instead of failing.
+	 */
+	public function test_erase_counts_a_save_as_removed_when_the_order_cannot_report_save_errors(): void {
+		global $wc_get_orders_mock_return;
+		$wc_get_orders_mock_return = array( $this->order( 1, array() ) );
+		$legacy_order              = new class() {
+			/**
+			 * Number of save() calls.
+			 *
+			 * @var int
+			 */
+			public $saves = 0;
+
+			/**
+			 * Save, as WooCommerce before 11.2.2 does, with no way to report a failure.
+			 */
+			public function save() {
+				++$this->saves;
+			}
+		};
+
+		$response = Order_Reference::erase_from_orders(
+			'shopper@example.com',
+			1,
+			static function () use ( $legacy_order ) {
+				return array( $legacy_order );
+			},
+			'Removed.'
+		);
+
+		$this->assertTrue( $response['items_removed'] );
+		$this->assertFalse( $response['items_retained'] );
+		$this->assertSame( 1, $legacy_order->saves );
+	}
+
+	/**
 	 * A registered shopper's orders are also found by account, not only by billing email.
 	 */
 	public function test_erase_also_looks_up_orders_by_the_shoppers_account(): void {

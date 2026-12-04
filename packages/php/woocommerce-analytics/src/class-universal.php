@@ -472,7 +472,7 @@ class Universal {
 		}
 		$children = $product->is_type( 'grouped' ) ? array_map( 'intval', $product->get_children() ) : array();
 
-		return array_values( array_merge( array( $product->get_id() ), $children ) );
+		return array_merge( array( $product->get_id() ), $children );
 	}
 
 	/**

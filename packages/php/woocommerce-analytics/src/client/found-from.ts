@@ -121,7 +121,7 @@ function readEntries(): FoundFromEntry[] {
  * page that first led here is kept.
  *
  * @param productIds   - The page's product and, for a grouped product, its children.
- * @param privatePages - Pages stored as an empty path, so they never sit in the cookie.
+ * @param privatePages - The store's My Account path and account and order endpoint slugs; a referrer matching them is stored as an empty path.
  */
 export function rememberFoundFrom(
 	productIds: number[],
