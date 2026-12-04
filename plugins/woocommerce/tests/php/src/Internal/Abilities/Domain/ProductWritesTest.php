@@ -588,6 +588,80 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should set and clear a variation's featured image directly or through its parent while preserving its gallery.
+	 */
+	public function test_edit_variation_featured_image(): void {
+		$parent_image = $this->create_image( 'shirt.jpg' );
+		$blue_image   = $this->create_image( 'blue.jpg' );
+		$gallery      = $this->create_image( 'back.jpg' );
+		$created      = $this->execute(
+			'woocommerce/product-create',
+			array(
+				'type'              => 'variable',
+				'name'              => 'Shirt',
+				'featured_image_id' => $parent_image,
+				'attributes'        => array(
+					array(
+						'name'    => 'Color',
+						'options' => array( 'Blue' ),
+					),
+				),
+				'variations'        => array(
+					array(
+						'attributes'        => array(
+							array(
+								'name'   => 'Color',
+								'option' => 'Blue',
+							),
+						),
+						'featured_image_id' => $blue_image,
+					),
+				),
+			)
+		);
+		$variation_id = $created['variations'][0]['id'];
+		$this->assertSame( $blue_image, $created['variations'][0]['featured_image']['id'] );
+
+		$variation = wc_get_product( $variation_id );
+		$variation->set_gallery_image_ids( array( $gallery ) );
+		$variation->save();
+		$updated = $this->execute(
+			'woocommerce/product-update',
+			array(
+				'id'            => $variation_id,
+				'regular_price' => '10',
+			)
+		);
+		$this->assertSame( $blue_image, $updated['product']['featured_image']['id'] );
+
+		$cleared = $this->execute(
+			'woocommerce/product-update',
+			array(
+				'id'         => $created['product']['id'],
+				'variations' => array(
+					array(
+						'id'                => $variation_id,
+						'featured_image_id' => 0,
+					),
+				),
+			)
+		);
+		$this->assertArrayNotHasKey( 'featured_image', $cleared['variations'][0] );
+		$this->assertSame( array( $gallery ), array_column( $cleared['variations'][0]['images'], 'id' ) );
+		$this->assertSame( $parent_image, (int) wc_get_product( $variation_id )->get_image_id() );
+
+		$updated = $this->execute(
+			'woocommerce/product-update',
+			array(
+				'id'                => $variation_id,
+				'featured_image_id' => $parent_image,
+			)
+		);
+		$this->assertSame( $parent_image, $updated['product']['featured_image']['id'], 'A variation can explicitly select the same image as its parent.' );
+		$this->assertSame( array( $gallery ), array_column( $this->query_product( $variation_id )['images'], 'id' ) );
+	}
+
+	/**
 	 * @testdox Should set and read back the GTIN of a product and of its variations.
 	 */
 	public function test_global_unique_id_round_trips(): void {
