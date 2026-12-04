@@ -284,6 +284,23 @@ class ReadinessCheckPage implements RegisterHooksInterface {
 	}
 
 	/**
+	 * What a running check says: which of its two steps it is on, and how many products it has
+	 * tested. A queued check that hasn't started says only that it is checking.
+	 *
+	 * @param array{done:int,total:int}|null $progress The scan's progress, or null before it starts.
+	 */
+	private static function progress_message( ?array $progress ): string {
+		if ( null === $progress ) {
+			return __( 'Checking your store', 'woocommerce' );
+		}
+		if ( $progress['done'] < $progress['total'] ) {
+			/* translators: 1: number of products checked so far, 2: number of products to check. */
+			return sprintf( __( 'Checking your store. Step 1 of 2: products (%1$s of %2$s).', 'woocommerce' ), number_format_i18n( $progress['done'] ), number_format_i18n( $progress['total'] ) );
+		}
+		return __( 'Checking your store. Step 2 of 2: store pages.', 'woocommerce' );
+	}
+
+	/**
 	 * Everything the Sales readiness page and the AI tools Overview show, as data for the React views:
 	 * when the store was last checked and the check button, Fix first, a section per question, the
 	 * declared items, and the Overview's AI shopping card.
@@ -305,7 +322,7 @@ class ReadinessCheckPage implements RegisterHooksInterface {
 		if ( $stalled ) {
 			$message = __( 'Checks can’t start because scheduled actions aren’t running on your site. Your hosting provider can usually turn them back on.', 'woocommerce' );
 		} elseif ( $pending ) {
-			$message = __( 'Checking your store', 'woocommerce' );
+			$message = self::progress_message( $this->agent_readiness->scan_progress() );
 		}
 		$truncated   = null;
 		$sample_note = null;

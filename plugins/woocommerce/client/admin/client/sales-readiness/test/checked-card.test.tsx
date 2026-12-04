@@ -42,7 +42,7 @@ describe( 'CheckedCard', () => {
 		).toBeNull();
 	} );
 
-	it( 'shows a spinner, Checking your store and a turned-off Check again while a check runs', () => {
+	it( 'shows a spinner, Checking your store and a turned-off Check your store while the first check runs', () => {
 		const running = {
 			...firstVisit,
 			run: {
@@ -67,6 +67,30 @@ describe( 'CheckedCard', () => {
 		);
 		expect( screen.queryByText( 'Not checked yet' ) ).toBeNull();
 		// Turned off but still focusable, so focus stays on it after the click.
+		// The first check keeps Check your store: there is nothing to check again yet.
+		expect(
+			screen.getByRole( 'button', { name: 'Check your store' } )
+		).toHaveAttribute( 'aria-disabled', 'true' );
+	} );
+
+	it( 'keeps Check again turned off while a later check runs', () => {
+		render(
+			<CheckedCard
+				view={ {
+					...firstVisit,
+					checked: true,
+					run: {
+						...firstVisit.run,
+						label: 'Check again',
+						pending: true,
+						message: 'Checking your store',
+					},
+				} }
+				running={ false }
+				onRun={ jest.fn() }
+				onDownloadError={ jest.fn() }
+			/>
+		);
 		expect(
 			screen.getByRole( 'button', { name: 'Check again' } )
 		).toHaveAttribute( 'aria-disabled', 'true' );

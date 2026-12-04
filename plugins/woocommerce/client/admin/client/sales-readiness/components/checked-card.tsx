@@ -26,8 +26,8 @@ interface CheckedCardProps {
 
 /**
  * When the store was last checked, with Check again. Before the first check it says Not checked
- * yet and offers Check your store. While a check runs it shows a spinner and Checking your store,
- * with Check again turned off. From the first check on, Need help? offers the results to
+ * yet and offers Check your store. While a check runs it shows a spinner and how far the check is,
+ * with the same button turned off. From the first check on, Need help? offers the results to
  * download for support (built from the last check), and a switch turns the daily check off or on.
  */
 export const CheckedCard = ( {
@@ -100,9 +100,7 @@ export const CheckedCard = ( {
 						disabled={ view.run.pending || running }
 						onClick={ onRun }
 					>
-						{ checking
-							? __( 'Check again', 'woocommerce' )
-							: view.run.label }
+						{ view.run.label }
 					</Button>
 				</div>
 				{ ! checking && <RunStatus run={ view.run } /> }
