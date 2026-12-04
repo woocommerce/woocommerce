@@ -274,4 +274,49 @@ class WC_REST_Customers_Controller_Test extends WC_Unit_Test_Case {
 		$this->assertEquals( 'test_value', $customer->get_meta( 'test_key' ) );
 		$this->assertEmpty( $customer->get_meta( '_internal_test_key' ) );
 	}
+
+	/**
+	 * @testdox Creating a customer, and updating billing_state through meta_data, stores address fields with HTML removed.
+	 */
+	public function test_billing_address_html_is_stripped_on_create_and_meta_update(): void {
+		$payload = '<img src=x onerror=alert(1)>';
+		$this->setExpectedIncorrectUsage( 'is_internal_meta_key' );
+		wp_set_current_user( $this->shop_manager_id );
+
+		$create = new WP_REST_Request( 'POST', '/wc/v3/customers' );
+		$create->set_body_params(
+			array(
+				'email'   => 'xss-customer@example.test',
+				'billing' => array(
+					'state'   => $payload,
+					'country' => 'US',
+				),
+			)
+		);
+
+		$created = $this->sut->create_item( $create );
+
+		$this->assertNotWPError( $created );
+		$customer_id = $created->get_data()['id'];
+		$this->assertSame( wc_clean( $payload ), get_user_meta( $customer_id, 'billing_state', true ), 'POST billing.state must be stored cleaned.' );
+		$this->assertSame( 'US', get_user_meta( $customer_id, 'billing_country', true ) );
+
+		$update = new WP_REST_Request( 'PUT', '/wc/v3/customers/' . $customer_id );
+		$update->set_body_params(
+			array(
+				'meta_data' => array(
+					array(
+						'key'   => 'billing_state',
+						'value' => $payload,
+					),
+				),
+			)
+		);
+		$update->set_param( 'id', $customer_id );
+
+		$updated = $this->sut->update_item( $update );
+
+		$this->assertNotWPError( $updated );
+		$this->assertSame( wc_clean( $payload ), get_user_meta( $customer_id, 'billing_state', true ), 'meta_data billing_state must be stored cleaned.' );
+	}
 }

@@ -233,4 +233,26 @@ class WC_Customer_Test extends \WC_Unit_Test_Case {
 			'an array'            => array( array(), false ),
 		);
 	}
+
+	/**
+	 * @testdox Address setters strip HTML before the value is stored.
+	 */
+	public function test_address_setters_strip_html(): void {
+		$payload = '<img src=x onerror=alert(1)>';
+		$sut     = new WC_Customer();
+		$this->setExpectedIncorrectUsage( 'is_internal_meta_key' );
+
+		$sut->set_billing_state( 'CA' );
+		$this->assertSame( 'CA', $sut->get_billing_state( 'edit' ), 'A real state code is stored unchanged.' );
+
+		$sut->set_billing_country( $payload );
+		$sut->set_shipping_state( $payload );
+		$sut->set_shipping_city( 'Town <b>name</b>' );
+		$sut->update_meta_data( 'billing_state', $payload );
+
+		$this->assertSame( wc_clean( $payload ), $sut->get_billing_state( 'edit' ), 'Meta writes to billing_state use the same cleaning as the setter.' );
+		$this->assertSame( wc_clean( $payload ), $sut->get_billing_country( 'edit' ) );
+		$this->assertSame( wc_clean( $payload ), $sut->get_shipping_state( 'edit' ) );
+		$this->assertStringNotContainsString( '<', $sut->get_shipping_city( 'edit' ) );
+	}
 }

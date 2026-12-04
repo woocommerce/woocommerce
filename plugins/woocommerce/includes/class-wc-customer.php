@@ -1036,6 +1036,11 @@ class WC_Customer extends WC_Legacy_Customer {
 	 * @return void
 	 */
 	protected function set_address_prop( $prop, $address_type, $value ) {
+		// Checkout and the user profile already clean address text. Do it here so the customers REST API, including meta_data writes, stores the same thing.
+		if ( is_string( $value ) ) {
+			$value = wc_clean( $value );
+		}
+
 		if ( array_key_exists( $prop, $this->data[ $address_type ] ) ) {
 			if ( true === $this->object_read ) {
 				if ( $value !== $this->data[ $address_type ][ $prop ] || ( isset( $this->changes[ $address_type ] ) && array_key_exists( $prop, $this->changes[ $address_type ] ) ) ) {

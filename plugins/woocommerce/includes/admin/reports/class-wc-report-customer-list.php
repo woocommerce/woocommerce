@@ -88,13 +88,13 @@ class WC_Report_Customer_List extends WP_List_Table {
 
 			case 'customer_name':
 				if ( $user->last_name && $user->first_name ) {
-					return $user->last_name . ', ' . $user->first_name;
+					return esc_html( (string) $user->last_name ) . ', ' . esc_html( (string) $user->first_name );
 				} else {
 					return '-';
 				}
 
 			case 'username':
-				return $user->user_login;
+				return esc_html( (string) $user->user_login );
 
 			case 'location':
 				$state_code   = get_user_meta( $user->ID, 'billing_state', true );
@@ -105,11 +105,13 @@ class WC_Report_Customer_List extends WP_List_Table {
 
 				$value = '';
 
-				if ( $state ) {
-					$value .= $state . ', ';
+				if ( $state && is_scalar( $state ) ) {
+					$value .= esc_html( (string) $state ) . ', ';
 				}
 
-				$value .= $country;
+				if ( is_scalar( $country ) ) {
+					$value .= esc_html( (string) $country );
+				}
 
 				if ( $value ) {
 					return $value;
@@ -118,13 +120,15 @@ class WC_Report_Customer_List extends WP_List_Table {
 				}
 
 			case 'email':
-				return '<a href="mailto:' . $user->user_email . '">' . $user->user_email . '</a>';
+				$email = (string) $user->user_email;
+
+				return '<a href="' . esc_url( 'mailto:' . $email ) . '">' . esc_html( $email ) . '</a>';
 
 			case 'spent':
 				return wc_price( wc_get_customer_total_spent( $user->ID ) );
 
 			case 'orders':
-				return wc_get_customer_order_count( $user->ID );
+				return esc_html( (string) wc_get_customer_order_count( $user->ID ) );
 
 			case 'last_order':
 				$orders = wc_get_orders(
@@ -136,8 +140,11 @@ class WC_Report_Customer_List extends WP_List_Table {
 				);
 
 				if ( ! empty( $orders ) ) {
-					$order = $orders[0];
-					return '<a href="' . admin_url( 'post.php?post=' . $order->get_id() . '&action=edit' ) . '">' . _x( '#', 'hash before order number', 'woocommerce' ) . $order->get_order_number() . '</a> &ndash; ' . wc_format_datetime( $order->get_date_created() );
+					$order        = $orders[0];
+					$order_url    = admin_url( 'post.php?post=' . $order->get_id() . '&action=edit' );
+					$order_number = _x( '#', 'hash before order number', 'woocommerce' ) . $order->get_order_number();
+
+					return '<a href="' . esc_url( $order_url ) . '">' . esc_html( $order_number ) . '</a> &ndash; ' . esc_html( wc_format_datetime( $order->get_date_created() ) );
 				} else {
 					return '-';
 				}
