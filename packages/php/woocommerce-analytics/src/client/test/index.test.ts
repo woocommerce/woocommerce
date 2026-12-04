@@ -3,6 +3,11 @@
  */
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 
+/**
+ * Internal dependencies
+ */
+import { RECENT_PAGES_KEY } from '../page-name';
+
 const TRACKING_SCRIPT_URL = 'https://stats.wp.com/s-202642.js';
 
 jest.mock( '../public-path', () => ( {} ) );
@@ -301,6 +306,25 @@ describe( 'client entry point', () => {
 		await loadDelayedConsentApi( false );
 
 		expect( document.cookie ).not.toContain( 'tk_or=' );
+	} );
+
+	it( 'forgets the recent pages when statistics consent is withdrawn on the page', async () => {
+		window.wp_has_consent = () => true;
+		await loadPage();
+		window.localStorage.setItem( RECENT_PAGES_KEY, '[[1,2,"shop"]]' );
+
+		changeConsent( 'deny' );
+
+		expect( window.localStorage.getItem( RECENT_PAGES_KEY ) ).toBeNull();
+	} );
+
+	it( 'forgets the recent pages from an earlier visit when statistics consent is denied on load', async () => {
+		window.wp_has_consent = () => false;
+		window.localStorage.setItem( RECENT_PAGES_KEY, '[[1,2,"shop"]]' );
+
+		await loadPage();
+
+		expect( window.localStorage.getItem( RECENT_PAGES_KEY ) ).toBeNull();
 	} );
 
 	it( 'keeps the tracking cookies when there is no consent plugin', async () => {

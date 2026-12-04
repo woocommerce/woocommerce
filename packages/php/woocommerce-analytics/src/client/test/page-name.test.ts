@@ -12,10 +12,13 @@ import { afterEach, describe, expect, it, jest } from '@jest/globals';
  */
 import {
 	forgetRecentPages,
+	onUrlChange,
 	getPageBefore,
 	RECENT_PAGES_KEY,
 	rememberPage,
 } from '../page-name';
+
+const { pushState, replaceState } = window.history;
 
 const setReferrer = ( referrer: string ) => {
 	Object.defineProperty( document, 'referrer', {
@@ -35,6 +38,8 @@ describe( 'page names', () => {
 		setReferrer( '' );
 		window.history.pushState( {}, '', '/' );
 		jest.restoreAllMocks();
+		window.history.pushState = pushState;
+		window.history.replaceState = replaceState;
 	} );
 
 	it( 'finds the name of the store page the shopper came from', () => {
@@ -134,6 +139,27 @@ describe( 'page names', () => {
 
 		expect( () => rememberPage( 'shop' ) ).not.toThrow();
 		expect( getPageBefore() ).toBe( '' );
+	} );
+
+	it.each( [ 'pushState', 'replaceState' ] as const )(
+		'calls back after %s changes the URL without loading a page',
+		( method ) => {
+			const calls: string[] = [];
+			onUrlChange( () => calls.push( window.location.pathname ) );
+
+			window.history[ method ]( {}, '', '/shop/page/2/' );
+
+			expect( calls ).toEqual( [ '/shop/page/2/' ] );
+		}
+	);
+
+	it( 'calls back when the shopper goes back or forward without loading a page', () => {
+		const callback = jest.fn();
+		onUrlChange( callback );
+
+		window.dispatchEvent( new PopStateEvent( 'popstate' ) );
+
+		expect( callback ).toHaveBeenCalledTimes( 1 );
 	} );
 
 	it( 'forgets the recent pages', () => {

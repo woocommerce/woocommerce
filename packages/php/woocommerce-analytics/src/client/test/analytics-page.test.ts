@@ -25,6 +25,13 @@ import type { AnalyticsConfig } from '../types/shared';
 
 type SentEvent = Record< string, unknown >;
 
+const { pushState, replaceState } = window.history;
+
+const changeConsent = ( value: 'allow' | 'deny' ) =>
+	document.dispatchEvent(
+		new CustomEvent( 'wp_listen_for_consent_change', { detail: { statistics: value } } )
+	);
+
 const setReferrer = ( referrer: string ) => {
 	Object.defineProperty( document, 'referrer', {
 		value: referrer,
@@ -82,6 +89,8 @@ describe( 'page names on events', () => {
 		document.cookie =
 			'tk_ai=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT';
 		jest.restoreAllMocks();
+		window.history.pushState = pushState;
+		window.history.replaceState = replaceState;
 	} );
 
 	it.each( [
@@ -131,6 +140,43 @@ describe( 'page names on events', () => {
 			page: 'post:9',
 			from_page: 'product:12',
 		} );
+	} );
+
+	it( 'remembers this page again when consent is granted again on the page', () => {
+		runPage( { page: 'product:12' } );
+		changeConsent( 'deny' );
+		// What the entry point does when consent is withdrawn.
+		window.localStorage.clear();
+		changeConsent( 'allow' );
+
+		setReferrer( 'https://shop.example.com/product/boot/' );
+		const next = runPage( { page: 'post:9' } );
+
+		expect( next.page_view ).toMatchObject( { from_page: 'product:12' } );
+	} );
+
+	it( 'names the page before after block pagination changed its URL without loading a page', () => {
+		window.history.pushState( {}, '', '/shop/' );
+		runPage( { page: 'shop' } );
+		window.history.pushState( {}, '', '/shop/page/2/' );
+
+		window.history.pushState( {}, '', '/product/boot/' );
+		setReferrer( 'https://shop.example.com/shop/page/2/' );
+		const next = runPage( { page: 'product:12' } );
+
+		expect( next.page_view ).toMatchObject( { from_page: 'shop' } );
+	} );
+
+	it( 'remembers no URL change after statistics consent is withdrawn', () => {
+		window.history.pushState( {}, '', '/shop/' );
+		runPage( { page: 'shop' } );
+		window.wp_has_consent = () => false;
+		changeConsent( 'deny' );
+		window.localStorage.clear();
+
+		window.history.pushState( {}, '', '/shop/page/2/' );
+
+		expect( window.localStorage.getItem( 'woocommerceanalytics_pages' ) ).toBeNull();
 	} );
 
 	it( 'sends no page names when the page has none, as without ClickHouse', () => {

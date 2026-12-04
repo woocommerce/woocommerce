@@ -41,17 +41,13 @@ function currentUrl(): string {
  */
 function readRecentPages(): RecentPage[] {
 	try {
-		const parsed: unknown = JSON.parse(
-			window.localStorage.getItem( RECENT_PAGES_KEY ) || '[]'
-		);
+		const parsed: unknown = JSON.parse( window.localStorage.getItem( RECENT_PAGES_KEY ) || '[]' );
 		if ( ! Array.isArray( parsed ) ) {
 			return [];
 		}
 		return parsed.filter(
 			( entry ): entry is RecentPage =>
-				Array.isArray( entry ) &&
-				Number.isInteger( entry[ 0 ] ) &&
-				typeof entry[ 1 ] === 'string'
+				Array.isArray( entry ) && Number.isInteger( entry[ 0 ] ) && typeof entry[ 1 ] === 'string'
 		);
 	} catch {
 		return [];
@@ -67,32 +63,43 @@ export function getPageBefore(): string {
 	}
 
 	const referrerHash = hash( document.referrer );
-	const match = readRecentPages().find(
-		( [ urlHash ] ) => urlHash === referrerHash
-	);
+	const match = readRecentPages().find( ( [ urlHash ] ) => urlHash === referrerHash );
 	return match ? match[ 1 ] : '';
 }
 
 /**
- * Remember this page's name, so the next page can tell where the shopper came from.
+ * Remember this page's name under its current URL, so the next page can tell where the shopper came from.
  *
  * @param page - This page's name.
  */
 export function rememberPage( page: string ): void {
 	const urlHash = hash( currentUrl() );
-	const pages = readRecentPages().filter(
-		( [ storedHash ] ) => storedHash !== urlHash
-	);
+	const pages = readRecentPages().filter( ( [ storedHash ] ) => storedHash !== urlHash );
 	pages.push( [ urlHash, page ] );
 
 	try {
-		window.localStorage.setItem(
-			RECENT_PAGES_KEY,
-			JSON.stringify( pages.slice( -MAX_RECENT_PAGES ) )
-		);
+		window.localStorage.setItem( RECENT_PAGES_KEY, JSON.stringify( pages.slice( -MAX_RECENT_PAGES ) ) );
 	} catch {
 		debug( 'Could not store the recent pages' );
 	}
+}
+
+/**
+ * Call back whenever the URL changes without loading a page, as block pagination and filters do through the
+ * Interactivity API router, so the page is remembered under its new URL too.
+ *
+ * @param callback - Called after each change.
+ */
+export function onUrlChange( callback: () => void ): void {
+	for ( const method of [ 'pushState', 'replaceState' ] as const ) {
+		const original = window.history[ method ];
+		window.history[ method ] = function ( ...args: Parameters< History[ 'pushState' ] > ) {
+			const result = original.apply( window.history, args );
+			callback();
+			return result;
+		};
+	}
+	window.addEventListener( 'popstate', callback );
 }
 
 /**

@@ -9,7 +9,7 @@ import { sanitizeUrl } from '@automattic/tracks-shared-utils';
 import { ApiClient } from './api-client';
 import { consentManager } from './consent';
 import { EVENT_NAME_REGEX, EVENT_PREFIX } from './constants';
-import { getPageBefore, rememberPage } from './page-name';
+import { getPageBefore, onUrlChange, rememberPage } from './page-name';
 import SessionManager from './session-manager';
 import { getCookie, generateRandomToken } from './utils';
 import type { AnalyticsConfig } from './types/shared';
@@ -79,8 +79,14 @@ export class Analytics {
 			}
 
 			if ( this.page ) {
+				const page = this.page;
 				const fromPage = getPageBefore();
-				rememberPage( this.page );
+				rememberPage( page );
+				onUrlChange( () => {
+					if ( consentManager.hasAnalyticsConsent() ) {
+						rememberPage( page );
+					}
+				} );
 				// Every event on the page carries them, with proxy tracking too: the server can't tell the page from the request.
 				this.commonProps = { ...this.commonProps, page: this.page, from_page: fromPage };
 			}
@@ -270,6 +276,11 @@ export class Analytics {
 		if ( this.features.sessionTracking && ! this.sessionManager.sessionId ) {
 			// Consent granted - reinitialize session if needed
 			this.sessionManager.init();
+		}
+
+		if ( this.features.sessionTracking && this.page ) {
+			// Withdrawing consent forgot the recent pages, this one included.
+			rememberPage( this.page );
 		}
 	};
 
