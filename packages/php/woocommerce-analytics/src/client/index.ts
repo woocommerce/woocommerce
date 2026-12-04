@@ -28,7 +28,7 @@ jQuery( () => {
 			startTracking();
 		} else {
 			clearTrackingCookies();
-			forgetRecentPages();
+			forgetRecentPages( window.wcAnalytics?.cookiePath );
 			// Until s.js loads, events wait in this array, and s.js sends them when it arrives.
 			if ( Array.isArray( window._wca ) ) {
 				window._wca.length = 0;
@@ -43,7 +43,7 @@ jQuery( () => {
 			} else {
 				// Consent may have been withdrawn on a page without analytics, after an earlier visit set these.
 				clearTrackingCookies();
-				forgetRecentPages();
+				forgetRecentPages( window.wcAnalytics?.cookiePath );
 			}
 		} )
 	);

@@ -122,6 +122,9 @@ class Universal {
 
 				wcAnalytics.breadcrumbs = <?php echo wp_json_encode( $this->get_breadcrumb_titles(), JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP ); ?>;
 
+				// Without ClickHouse too: withdrawing consent removes the recent pages cookie under this path.
+				wcAnalytics.cookiePath = <?php echo wp_json_encode( $this->get_cookie_path(), JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP ); ?>;
+
 				<?php if ( $is_clickhouse_enabled ) : ?>
 				wcAnalytics.page = <?php echo wp_json_encode( Page_Name::current(), JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP ); ?>;
 				wcAnalytics.site = <?php echo wp_json_encode( home_url( '/' ), JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP ); ?>;
@@ -135,6 +138,16 @@ class Universal {
 			})();
 		</script>
 		<?php
+	}
+
+	/**
+	 * The store's path, so other stores on its domain never receive its recent pages cookie.
+	 * Read from the option rather than home_url(), which a language plugin can extend with a language directory.
+	 *
+	 * @return string The path with a trailing slash, such as `/` or `/store-a/`.
+	 */
+	private function get_cookie_path() {
+		return trailingslashit( (string) wp_parse_url( (string) get_option( 'home' ), PHP_URL_PATH ) );
 	}
 
 	/**

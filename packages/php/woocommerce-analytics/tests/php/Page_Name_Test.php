@@ -115,6 +115,40 @@ class Page_Name_Test extends BaseTestCase {
 	}
 
 	/**
+	 * The page output always carries the store's path, so consent withdrawal can remove the cookie under it.
+	 *
+	 * @dataProvider cookie_path_cases
+	 *
+	 * @param string $home The home option.
+	 * @param string $path Expected cookie path.
+	 */
+	public function test_page_output_carries_the_store_path_for_the_recent_pages_cookie( string $home, string $path ): void {
+		$original_home = get_option( 'home' );
+		update_option( 'home', $home );
+
+		$without_clickhouse = $this->render_analytics_data();
+		add_filter( 'woocommerce_analytics_clickhouse_enabled', '__return_true' );
+		$with_clickhouse = $this->render_analytics_data();
+		update_option( 'home', $original_home );
+
+		$this->assertStringContainsString( 'wcAnalytics.cookiePath = ' . wp_json_encode( $path, JSON_UNESCAPED_SLASHES ) . ';', $without_clickhouse );
+		$this->assertStringContainsString( 'wcAnalytics.cookiePath = ' . wp_json_encode( $path, JSON_UNESCAPED_SLASHES ) . ';', $with_clickhouse );
+	}
+
+	/**
+	 * Home URLs and the cookie path for each.
+	 *
+	 * @return array<string, array{0: string, 1: string}>
+	 */
+	public function cookie_path_cases(): array {
+		return array(
+			'a store at the domain root'     => array( 'https://example.com', '/' ),
+			'a store in a subdirectory'      => array( 'https://example.com/store-a', '/store-a/' ),
+			'a subdirectory with a slash'    => array( 'https://example.com/store-a/', '/store-a/' ),
+		);
+	}
+
+	/**
 	 * Replace the main query with one showing the given page.
 	 *
 	 * @param string[]             $flags   WP_Query flags to set, and `shop` for is_shop().

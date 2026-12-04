@@ -55,7 +55,7 @@ const runPage = ( {
 		eventQueue: [ { eventName: 'product_view', props: { pi: 12 } } ],
 		commonProps: {},
 		pages: {},
-		pageContext: page ? { page, site: 'https://shop.example.com/' } : undefined,
+		pageContext: page ? { page, site: 'https://shop.example.com/', cookiePath: '/' } : undefined,
 		...config,
 		features: { ch: true, sessionTracking: true, ...config.features },
 	} );
@@ -106,7 +106,7 @@ describe( 'page names on events', () => {
 		'sends this page and the page before on every event with %s',
 		( _, proxy ) => {
 			window.history.pushState( {}, '', '/product-category/shoes/' );
-			rememberPage( 'term:45', '', 'https://shop.example.com/' );
+			rememberPage( 'term:45', '', 'https://shop.example.com/', '/' );
 			window.history.pushState( {}, '', '/product/boot/' );
 			setReferrer( 'https://shop.example.com/product-category/shoes/' );
 
@@ -150,7 +150,7 @@ describe( 'page names on events', () => {
 
 	it( 'keeps the page that first led to a product page whose form posts back to its permalink', () => {
 		window.history.pushState( {}, '', '/product-category/shoes/' );
-		rememberPage( 'term:45', '', 'https://shop.example.com/' );
+		rememberPage( 'term:45', '', 'https://shop.example.com/', '/' );
 		window.history.pushState( {}, '', '/product/boot/?color=blue' );
 		setReferrer( 'https://shop.example.com/product-category/shoes/' );
 		runPage( { page: 'product:12' } );
@@ -190,7 +190,7 @@ describe( 'page names on events', () => {
 	it( 'keeps the recent pages when the Mini-Cart refreshes the page through a cache-busting URL', () => {
 		for ( let i = 1; i <= 9; i++ ) {
 			window.history.pushState( {}, '', `/product/p${ i }/` );
-			rememberPage( `product:${ i }`, '', 'https://shop.example.com/' );
+			rememberPage( `product:${ i }`, '', 'https://shop.example.com/', '/' );
 		}
 		window.history.pushState( {}, '', '/shop/' );
 		runPage( { page: 'shop' } );

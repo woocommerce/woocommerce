@@ -30,7 +30,7 @@ const setReferrer = ( referrer: string ) => {
 
 const visit = ( url: string, page: string, fromPage = '' ) => {
 	window.history.pushState( {}, '', url );
-	rememberPage( page, fromPage, SITE );
+	rememberPage( page, fromPage, SITE, '/' );
 };
 
 const storedEntries = () => ( getCookie( RECENT_PAGES_COOKIE ) ?? '' ).split( '|' ).filter( Boolean );
@@ -121,12 +121,26 @@ describe( 'page names', () => {
 
 	it( 'ignores pages another store on the same domain remembered', () => {
 		window.history.pushState( {}, '', '/en/product/boot/' );
-		rememberPage( 'product:12', '', 'https://shop.example.com/en/' );
+		rememberPage( 'product:12', '', 'https://shop.example.com/en/', '/' );
 
 		setReferrer( 'https://shop.example.com/en/product/boot/' );
 
 		expect( getPageBefore( 'https://shop.example.com/de/' ).page ).toBe( '' );
 		expect( getPageBefore( 'https://shop.example.com/en/' ).page ).toBe( 'product:12' );
+	} );
+
+	it( 'keeps the recent pages under the store path, so other stores on the domain never receive them', () => {
+		window.history.pushState( {}, '', '/store-a/shop/' );
+		rememberPage( 'shop', '', 'https://shop.example.com/store-a/', '/store-a/' );
+
+		window.history.pushState( {}, '', '/store-b/' );
+		expect( getCookie( RECENT_PAGES_COOKIE ) ).toBeNull();
+
+		window.history.pushState( {}, '', '/store-a/product/boot/' );
+		expect( storedEntries() ).toHaveLength( 1 );
+
+		forgetRecentPages( '/store-a/' );
+		expect( getCookie( RECENT_PAGES_COOKIE ) ).toBeNull();
 	} );
 
 	it.each( [
@@ -174,7 +188,7 @@ describe( 'page names', () => {
 		visit( '/shop/', 'shop' );
 		window.history.replaceState( {}, '', '/shop/?wc-cache-bust=abc' );
 
-		rememberPage( 'shop', '', SITE, 'https://shop.example.com/shop/' );
+		rememberPage( 'shop', '', SITE, '/', 'https://shop.example.com/shop/' );
 
 		expect( storedEntries() ).toHaveLength( 1 );
 		setReferrer( 'https://shop.example.com/shop/?wc-cache-bust=abc' );

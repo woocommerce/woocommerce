@@ -114,6 +114,8 @@ describe( 'client entry point', () => {
 		delete window.wp_consent_type;
 		delete window._wca;
 		document.cookie = 'tk_or=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT';
+		document.cookie = `${ RECENT_PAGES_COOKIE }=; path=/store-a/; expires=Thu, 01 Jan 1970 00:00:00 GMT`;
+		window.history.pushState( {}, '', '/' );
 	} );
 
 	it( 'loads s.js and analytics when statistics consent is given', async () => {
@@ -313,6 +315,18 @@ describe( 'client entry point', () => {
 		window.wp_has_consent = () => true;
 		await loadPage();
 		document.cookie = `${ RECENT_PAGES_COOKIE }=k3x9q2~shop~; path=/`;
+
+		changeConsent( 'deny' );
+
+		expect( getCookie( RECENT_PAGES_COOKIE ) ).toBeNull();
+	} );
+
+	it( 'forgets the recent pages under the store path when statistics consent is withdrawn', async () => {
+		window.history.pushState( {}, '', '/store-a/shop/' );
+		window.wp_has_consent = () => true;
+		await loadPage();
+		Object.assign( window.wcAnalytics ?? {}, { cookiePath: '/store-a/' } );
+		document.cookie = `${ RECENT_PAGES_COOKIE }=k3x9q2~shop~; path=/store-a/`;
 
 		changeConsent( 'deny' );
 

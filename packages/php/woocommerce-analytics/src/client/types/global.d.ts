@@ -12,6 +12,7 @@ declare global {
 			pages: Record< string, boolean >;
 			page?: string;
 			site?: string;
+			cookiePath?: string;
 			breadcrumbs?: string[];
 			assets_url: string;
 			consentManaged?: boolean;

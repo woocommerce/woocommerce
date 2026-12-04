@@ -81,12 +81,16 @@ export class Analytics {
 			}
 
 			if ( this.pageContext ) {
-				const { page, site } = this.pageContext;
-				const before = getPageBefore( site );
+				const { page } = this.pageContext;
+				const before = getPageBefore( this.pageContext.site );
 				// A page reached from itself, such as a product page whose add-to-cart form posts back to its permalink,
 				// keeps the page that first led to it.
 				const firstFromPage = before.page === page ? before.fromPage : before.page;
-				this.trackedPage = { page, site, firstFromPage, path: pathWithoutPageNumber( window.location.href ) };
+				this.trackedPage = {
+					...this.pageContext,
+					firstFromPage,
+					path: pathWithoutPageNumber( window.location.href ),
+				};
 				this.rememberThisPage();
 				onUrlChange( this.rememberThisPage );
 				// Every event on the page carries them, with proxy tracking too: the server can't tell the page from the request.
@@ -294,9 +298,9 @@ export class Analytics {
 		if ( ! this.trackedPage || ! consentManager.hasAnalyticsConsent() ) {
 			return;
 		}
-		const { page, firstFromPage, site, path } = this.trackedPage;
+		const { page, firstFromPage, site, cookiePath, path } = this.trackedPage;
 		if ( pathWithoutPageNumber( window.location.href ) === path ) {
-			rememberPage( page, firstFromPage, site, replacedUrl );
+			rememberPage( page, firstFromPage, site, cookiePath, replacedUrl );
 		}
 	};
 

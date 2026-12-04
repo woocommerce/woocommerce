@@ -6,12 +6,12 @@ import SessionManager from './session-manager';
 import type { PageContext } from './types/shared';
 
 /**
- * This page's name and the store's home URL, or none when either is missing: without the site, stores sharing a
- * domain would read each other's pages.
+ * This page's name with the store's home URL and path, or none when any is missing: without the site and path,
+ * stores sharing a domain would read each other's pages.
  */
 function pageContext(): PageContext | undefined {
-	const { page, site } = window.wcAnalytics;
-	return page && site ? { page, site } : undefined;
+	const { page, site, cookiePath } = window.wcAnalytics;
+	return page && site && cookiePath ? { page, site, cookiePath } : undefined;
 }
 
 /**

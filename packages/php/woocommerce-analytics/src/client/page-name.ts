@@ -98,9 +98,16 @@ export function pathWithoutPageNumber( url: string ): string {
  * @param page        - This page's name.
  * @param fromPage    - The name of the page before, or an empty string.
  * @param site        - This store's home URL.
+ * @param cookiePath  - This store's path, so other stores on the domain never receive the cookie.
  * @param replacedUrl - The URL this one replaced in the address bar, which is dropped: nothing can link from it now.
  */
-export function rememberPage( page: string, fromPage: string, site: string, replacedUrl?: string ): void {
+export function rememberPage(
+	page: string,
+	fromPage: string,
+	site: string,
+	cookiePath: string,
+	replacedUrl?: string
+): void {
 	const currentHash = urlHash( site, window.location.href.split( '#' )[ 0 ] );
 	const dropped = new Set( [ currentHash ] );
 	if ( replacedUrl ) {
@@ -114,7 +121,7 @@ export function rememberPage( page: string, fromPage: string, site: string, repl
 		.map( ( entry ) => `${ entry.urlHash }~${ entry.page }~${ entry.fromPage }` )
 		.join( '|' );
 	const secure = window.location.protocol === 'https:' ? ' secure;' : '';
-	document.cookie = `${ RECENT_PAGES_COOKIE }=${ value }; path=/;${ secure } samesite=strict; max-age=${ MAX_AGE_SECONDS }`;
+	document.cookie = `${ RECENT_PAGES_COOKIE }=${ value }; path=${ cookiePath };${ secure } samesite=strict; max-age=${ MAX_AGE_SECONDS }`;
 }
 
 /**
@@ -147,7 +154,9 @@ export function onUrlChange( callback: ( replacedUrl?: string ) => void ): void 
 
 /**
  * Remove the recent pages, for when statistics consent is withdrawn.
+ *
+ * @param cookiePath - This store's path, which the cookie was written under.
  */
-export function forgetRecentPages(): void {
-	document.cookie = `${ RECENT_PAGES_COOKIE }=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT`;
+export function forgetRecentPages( cookiePath = '/' ): void {
+	document.cookie = `${ RECENT_PAGES_COOKIE }=; path=${ cookiePath }; expires=Thu, 01 Jan 1970 00:00:00 GMT`;
 }
