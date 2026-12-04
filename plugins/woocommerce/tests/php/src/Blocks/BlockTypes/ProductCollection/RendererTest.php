@@ -165,7 +165,18 @@ class RendererTest extends WC_Unit_Test_Case {
 				remove_all_filters( $hook_name );
 			}
 
-			new Renderer();
+			$renderer = new Renderer();
+			add_filter(
+				'pre_render_block',
+				function ( $pre_render, $parsed_block ) use ( $renderer ) {
+					if ( 'woocommerce/product-collection' === $parsed_block['blockName'] ) {
+						$renderer->set_parsed_block( $parsed_block );
+					}
+					return $pre_render;
+				},
+				10,
+				2
+			);
 			WC_Helper_Product::create_simple_product();
 
 			$markup = '<!-- wp:woocommerce/product-collection {"queryId":1,"query":{"isProductCollectionBlock":true,"postType":"product","perPage":1,"inherit":false}} -->'
@@ -183,6 +194,10 @@ class RendererTest extends WC_Unit_Test_Case {
 
 			$this->assertStringContainsString( 'outer-collection', $rendered, 'The populated outer collection should render.' );
 			$this->assertStringNotContainsString( 'nested-collection', $rendered, 'The nested collection should not render when the outer collection has results.' );
+
+			$processor = new \WP_HTML_Tag_Processor( $rendered );
+			$processor->next_tag( array( 'class_name' => 'outer-collection' ) );
+			$this->assertSame( 'wc-product-collection-1', $processor->get_attribute( 'data-wp-router-region' ), 'The outer collection should keep its own router region.' );
 		} finally {
 			if ( $had_product ) {
 				$GLOBALS['product'] = $global_product; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Restore the exact product global captured before rendering.

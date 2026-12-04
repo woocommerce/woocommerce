@@ -41,7 +41,7 @@ class Renderer {
 
 	/**
 	 * The render states of the outer product collection blocks, saved while
-	 * a nested product collection block renders.
+	 * a nested product collection block renders, with the parsed block of each.
 	 *
 	 * @var array
 	 */
@@ -78,7 +78,7 @@ class Renderer {
 			'render_block_data',
 			function ( $parsed_block ) {
 				if ( 'woocommerce/product-collection' === ( $parsed_block['blockName'] ?? '' ) ) {
-					$this->render_state_stack[] = array( $this->render_state, $this->has_cart_reference_context );
+					$this->render_state_stack[] = array( $this->render_state, $this->has_cart_reference_context, $parsed_block );
 					$this->reset_render_state();
 				}
 				return $parsed_block;
@@ -160,8 +160,9 @@ class Renderer {
 			// router-region so the Interactivity Router can refresh it when
 			// the cart changes.
 			if ( $is_cart_reference ) {
+				$placeholder = $this->render_empty_placeholder();
 				$this->restore_render_state();
-				return $this->render_empty_placeholder();
+				return $placeholder;
 			}
 
 			$this->restore_render_state();
@@ -170,7 +171,6 @@ class Renderer {
 
 		$block_content = $this->enhance_product_collection_with_interactivity( $block_content, $block );
 
-		// Restore the render state for the next render.
 		$this->restore_render_state();
 
 		return $block_content;
@@ -228,6 +228,7 @@ class Renderer {
 
 	/**
 	 * Restore the render state saved before the block rendered, or reset it if none was saved.
+	 * When an outer product collection is still rendering, its parsed block is restored too.
 	 */
 	private function restore_render_state(): void {
 		$saved_state = array_pop( $this->render_state_stack );
@@ -238,6 +239,11 @@ class Renderer {
 		}
 
 		list( $this->render_state, $this->has_cart_reference_context ) = $saved_state;
+
+		$outer_state = end( $this->render_state_stack );
+		if ( false !== $outer_state ) {
+			$this->parsed_block = $outer_state[2];
+		}
 	}
 
 	/**
