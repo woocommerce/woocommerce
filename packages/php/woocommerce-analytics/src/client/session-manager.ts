@@ -30,7 +30,8 @@ export default class SessionManager {
 	};
 
 	/**
-	 * Load existing session or create new one
+	 * Load the existing session, or start a new one. A cookie with an id but no landing page was
+	 * written by the server, so that id starts a new session on this page.
 	 */
 	loadOrCreateSession() {
 		const cookie = this.getSessionCookie();

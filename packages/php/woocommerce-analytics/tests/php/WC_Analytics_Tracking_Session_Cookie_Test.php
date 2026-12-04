@@ -24,7 +24,7 @@ class WC_Analytics_Tracking_Session_Cookie_Test extends BaseTestCase {
 
 	const COOKIE_SESSION = 'd58f2527-b6a6-47e3-a27e-95a574a616de';
 
-	const UUID_V5 = '/^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/';
+	const UUID_V4 = '/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/';
 
 	/**
 	 * Start each test over HTTPS, before any output, with a visitor cookie, no session cookie and ClickHouse on.
@@ -161,7 +161,7 @@ class WC_Analytics_Tracking_Session_Cookie_Test extends BaseTestCase {
 		$sent_from = time();
 		$purchase  = $this->record_purchase();
 
-		$this->assertMatchesRegularExpression( self::UUID_V5, (string) $purchase );
+		$this->assertMatchesRegularExpression( self::UUID_V4, (string) $purchase );
 		$this->assertCount( 1, $this->sent_cookies() );
 		$cookie = $this->sent_cookies()[0];
 		$this->assertSame( 'woocommerceanalytics_session', $cookie['name'] );
@@ -261,7 +261,7 @@ class WC_Analytics_Tracking_Session_Cookie_Test extends BaseTestCase {
 
 		$purchase = $this->record_purchase();
 
-		$this->assertMatchesRegularExpression( self::UUID_V5, (string) $purchase );
+		$this->assertMatchesRegularExpression( self::UUID_V4, (string) $purchase );
 		$this->assertCount( 1, $this->sent_cookies() );
 	}
 
