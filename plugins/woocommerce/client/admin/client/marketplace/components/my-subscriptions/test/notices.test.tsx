@@ -136,11 +136,7 @@ describe( 'Notices', () => {
 			).toBe( '16px' );
 		} );
 
-		it.each( [
-			[ 'moves focus to it after a row action', 'row', true ],
-			[ 'keeps focus in a field outside the table', 'search', false ],
-			[ 'leaves focus alone on page load', null, false ],
-		] )( '%s', ( _, focused, movesFocus ) => {
+		const addNoticeWithFocusOn = ( focused: 'row' | 'search' | null ) => {
 			const { container } = render(
 				<>
 					<input aria-label="search" />
@@ -165,10 +161,24 @@ describe( 'Notices', () => {
 			const notice = within( container )
 				.getByText( 'Couldn’t open the review form.' )
 				.closest( '.components-notice' );
+			return { before, notice };
+		};
+
+		it.each( [
+			[ 'moves focus to it after a row action', 'row', true ],
+			[ 'keeps focus in a field outside the table', 'search', false ],
+			[ 'leaves focus on the body', null, false ],
+		] as const )( '%s', ( _, focused, movesFocus ) => {
+			const { before, notice } = addNoticeWithFocusOn( focused );
+
 			expect( scrollIntoView ).toHaveBeenCalledTimes( 1 );
 			expect( movesFocus ? notice : before ).toHaveFocus();
+		} );
 
-			// Without the tabindex left behind, clicking the notice later shows no focus outline.
+		// Without the tabindex left behind, clicking the notice later shows no focus outline.
+		it( 'drops the tabindex it added once focus leaves', () => {
+			const { before, notice } = addNoticeWithFocusOn( 'row' );
+
 			before.focus();
 			expect( notice ).not.toHaveAttribute( 'tabindex' );
 		} );
