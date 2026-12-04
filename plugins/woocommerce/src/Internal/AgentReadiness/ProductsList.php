@@ -79,7 +79,8 @@ class ProductsList {
 		add_action( 'added_term_relationship', array( $this, 'handle_terms_changed' ), 10, 3 );
 		add_action( 'deleted_term_relationships', array( $this, 'handle_terms_changed' ), 10, 3 );
 		add_action( 'pre_get_posts', array( $this, 'apply_filter' ) );
-		add_action( 'admin_notices', array( $this, 'filter_notice' ) );
+		// Before other notices, so it sits right above the list it describes.
+		add_action( 'admin_notices', array( $this, 'filter_notice' ), 1 );
 	}
 
 	/**
@@ -351,7 +352,8 @@ class ProductsList {
 
 	/**
 	 * Say above the Products list when it shows only the products from an AI shopping health link,
-	 * with a way back to all products. Nothing else on the screen shows that filter.
+	 * with a way back to all products. Nothing else on the screen shows that filter. A failing check
+	 * is named as the report names it, with the report's count, and links back to AI shopping health.
 	 *
 	 * @internal
 	 */
@@ -361,11 +363,19 @@ class ProductsList {
 		if ( ! $screen || 'edit-product' !== $screen->id || empty( $_GET[ self::FILTER_PARAM ] ) ) {
 			return;
 		}
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- A list filter that changes nothing.
+		$value = sanitize_text_field( wp_unslash( $_GET[ self::FILTER_PARAM ] ) );
+		$count = ProductFailures::counts()[ $value ] ?? 0;
+		$copy  = ReadinessCopy::product_check( $value, max( 1, $count ) );
+		$title = null !== $copy && $count > 0 ? '<strong>' . esc_html( $copy['action'] ) . '</strong><br>' : '';
+		$back  = null !== $copy ? sprintf( ' | <a href="%s">%s</a>', esc_url( ReadinessCheckPage::url() ), esc_html__( 'Back to AI shopping health', 'woocommerce' ) ) : '';
 		printf(
-			'<div class="notice notice-info"><p>%s <a href="%s">%s</a></p></div>',
+			'<div class="notice notice-info"><p>%s%s <a href="%s">%s</a>%s</p></div>',
+			$title, // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Escaped above.
 			esc_html__( 'Showing only products from AI shopping health.', 'woocommerce' ),
 			esc_url( admin_url( 'edit.php?post_type=product' ) ),
-			esc_html__( 'Show all products', 'woocommerce' )
+			esc_html__( 'Show all products', 'woocommerce' ),
+			$back // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Escaped above.
 		);
 	}
 }

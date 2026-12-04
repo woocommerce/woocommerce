@@ -7,6 +7,7 @@ use Automattic\WooCommerce\Internal\AgentReadiness\AgentReadiness;
 use Automattic\WooCommerce\Internal\AgentReadiness\ProductFailures;
 use Automattic\WooCommerce\Internal\AgentReadiness\ProductsList;
 use Automattic\WooCommerce\Internal\AgentReadiness\ProductScan;
+use Automattic\WooCommerce\Internal\AgentReadiness\ReadinessCheckPage;
 use WC_Helper_Product;
 use WC_Unit_Test_Case;
 
@@ -427,12 +428,55 @@ class ProductsListTest extends WC_Unit_Test_Case {
 			$this->assertStringContainsString( 'Showing only products from AI shopping health.', $html );
 			$this->assertStringContainsString( 'Show all products</a>', $html );
 			$this->assertStringContainsString( 'href="' . esc_url( admin_url( 'edit.php?post_type=product' ) ) . '"', $html, 'The link drops the filter' );
+			$this->assertStringContainsString( 'href="' . esc_url( ReadinessCheckPage::url() ) . '">Back to AI shopping health</a>', $html, 'A check links back to the report' );
+			$this->assertStringNotContainsString( '<strong>', $html, 'No products fail the check, so it is not named' );
+
+			$_GET[ ProductsList::FILTER_PARAM ] = ProductScan::COUNT_HIDDEN;
+			$html                               = $notice();
+			$this->assertStringContainsString( 'Show all products</a>', $html );
+			$this->assertStringNotContainsString( 'Back to AI shopping health', $html, 'A settings page count is not a report issue' );
 
 			$GLOBALS['current_screen'] = \WP_Screen::get( 'edit-post' ); // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
 			$this->assertSame( '', $notice(), 'Only on the Products list' );
 		} finally {
 			unset( $GLOBALS['current_screen'], $_GET[ ProductsList::FILTER_PARAM ] );
 		}
+	}
+
+	/**
+	 * @testdox The notice names the issue with the report's count, and comes before other notices.
+	 */
+	public function test_filter_notice_names_the_issue(): void {
+		WC_Helper_Product::create_simple_product();
+		WC_Helper_Product::create_simple_product();
+		$this->readiness->refresh_report();
+		$GLOBALS['current_screen']          = \WP_Screen::get( 'edit-product' ); // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+		$_GET[ ProductsList::FILTER_PARAM ] = 'missing_images';
+		try {
+			ob_start();
+			$this->sut->filter_notice();
+			$html = (string) ob_get_clean();
+		} finally {
+			unset( $GLOBALS['current_screen'] );
+		}
+
+		$this->assertSame( 2, $this->check_count( 'missing_images' ) );
+		$this->assertStringContainsString( '<strong>Add a main image to 2 products</strong>', $html, 'The same title and count as the report' );
+
+		$list = new ProductsList();
+		$list->register();
+		$priority = has_action( 'admin_notices', array( $list, 'filter_notice' ) );
+		global $wp_filter;
+		foreach ( $wp_filter as $hook => $callbacks ) {
+			foreach ( $callbacks->callbacks as $at => $functions ) {
+				foreach ( $functions as $function ) {
+					if ( is_array( $function['function'] ) && $list === $function['function'][0] ) {
+						remove_action( $hook, $function['function'], $at );
+					}
+				}
+			}
+		}
+		$this->assertSame( 1, $priority, 'Printed before notices at the default priority' );
 	}
 
 	/**
