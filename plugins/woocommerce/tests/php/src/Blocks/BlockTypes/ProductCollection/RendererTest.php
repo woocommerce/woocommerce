@@ -154,6 +154,45 @@ class RendererTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should render a populated Product Collection that has another Product Collection in its No Results block.
+	 */
+	public function test_renders_collection_with_nested_collection_in_no_results(): void {
+		$global_product = $GLOBALS['product'] ?? null;
+		$had_product    = array_key_exists( 'product', $GLOBALS );
+
+		try {
+			foreach ( self::RENDER_HOOKS as $hook_name ) {
+				remove_all_filters( $hook_name );
+			}
+
+			new Renderer();
+			WC_Helper_Product::create_simple_product();
+
+			$markup = '<!-- wp:woocommerce/product-collection {"queryId":1,"query":{"isProductCollectionBlock":true,"postType":"product","perPage":1,"inherit":false}} -->'
+				. '<div class="wp-block-woocommerce-product-collection outer-collection">'
+				. '<!-- wp:woocommerce/product-template --><!-- wp:post-title /--><!-- /wp:woocommerce/product-template -->'
+				. '<!-- wp:woocommerce/product-collection-no-results -->'
+				. '<!-- wp:woocommerce/product-collection {"queryId":2,"query":{"isProductCollectionBlock":true,"postType":"product","perPage":1,"inherit":false,"featured":true}} -->'
+				. '<div class="wp-block-woocommerce-product-collection nested-collection">'
+				. '<!-- wp:woocommerce/product-template --><!-- wp:post-title /--><!-- /wp:woocommerce/product-template -->'
+				. '</div><!-- /wp:woocommerce/product-collection -->'
+				. '<!-- /wp:woocommerce/product-collection-no-results -->'
+				. '</div><!-- /wp:woocommerce/product-collection -->';
+
+			$rendered = render_block( parse_blocks( $markup )[0] );
+
+			$this->assertStringContainsString( 'outer-collection', $rendered, 'The populated outer collection should render.' );
+			$this->assertStringNotContainsString( 'nested-collection', $rendered, 'The nested collection should not render when the outer collection has results.' );
+		} finally {
+			if ( $had_product ) {
+				$GLOBALS['product'] = $global_product; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Restore the exact product global captured before rendering.
+			} else {
+				unset( $GLOBALS['product'] );
+			}
+		}
+	}
+
+	/**
 	 * @testdox Should add one render event initializer to each Product Collection.
 	 */
 	public function test_adds_one_render_event_init_per_collection(): void {
