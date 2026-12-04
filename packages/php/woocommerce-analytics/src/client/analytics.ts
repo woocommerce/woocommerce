@@ -12,7 +12,7 @@ import { EVENT_NAME_REGEX, EVENT_PREFIX } from './constants';
 import { getPageBefore, onUrlChange, rememberPage } from './page-name';
 import SessionManager from './session-manager';
 import { getCookie, generateRandomToken } from './utils';
-import type { AnalyticsConfig } from './types/shared';
+import type { AnalyticsConfig, PageContext } from './types/shared';
 
 const debug = debugFactory( 'wc-analytics:analytics' );
 
@@ -27,14 +27,13 @@ export class Analytics {
 	private commonProps: AnalyticsConfig[ 'commonProps' ];
 	private features: AnalyticsConfig[ 'features' ];
 	private pages: AnalyticsConfig[ 'pages' ];
-	private page: AnalyticsConfig[ 'page' ];
-	private site: AnalyticsConfig[ 'site' ];
-	private fromPage = '';
-	private firstFromPage = '';
+	private pageContext: AnalyticsConfig[ 'pageContext' ];
+	// Set once init tracks this page, so a consent change before then remembers nothing.
+	private trackedPage?: PageContext & { firstFromPage: string };
 
 	constructor(
 		sessionManager: SessionManager,
-		{ eventQueue = [], commonProps = {}, features = {}, pages = {}, page, site }: AnalyticsConfig
+		{ eventQueue = [], commonProps = {}, features = {}, pages = {}, pageContext }: AnalyticsConfig
 	) {
 		this.isInitialized = false;
 
@@ -44,8 +43,7 @@ export class Analytics {
 		this.commonProps = commonProps;
 		this.features = features;
 		this.pages = pages;
-		this.page = page;
-		this.site = site;
+		this.pageContext = pageContext;
 	}
 
 	/**
@@ -82,17 +80,17 @@ export class Analytics {
 				};
 			}
 
-			// Both or neither: without the site, stores sharing a domain would read each other's pages.
-			if ( this.page && this.site ) {
-				const before = getPageBefore( this.site );
-				this.fromPage = before.page;
+			if ( this.pageContext ) {
+				const { page, site } = this.pageContext;
+				const before = getPageBefore( site );
 				// A page reached from itself, such as a product page whose add-to-cart form posts back to its permalink,
 				// keeps the page that first led to it.
-				this.firstFromPage = before.page === this.page ? before.fromPage : before.page;
+				const firstFromPage = before.page === page ? before.fromPage : before.page;
+				this.trackedPage = { page, site, firstFromPage };
 				this.rememberThisPage();
 				onUrlChange( this.rememberThisPage );
 				// Every event on the page carries them, with proxy tracking too: the server can't tell the page from the request.
-				this.commonProps = { ...this.commonProps, page: this.page, from_page: this.fromPage };
+				this.commonProps = { ...this.commonProps, page, from_page: before.page };
 			}
 
 			if ( isNewSession ) {
@@ -290,8 +288,9 @@ export class Analytics {
 	 * Remember this page under its current URL, only while statistics consent is granted, which can change after init.
 	 */
 	private rememberThisPage = (): void => {
-		if ( this.features.sessionTracking && this.page && this.site && consentManager.hasAnalyticsConsent() ) {
-			rememberPage( this.page, this.firstFromPage, this.site );
+		if ( this.trackedPage && consentManager.hasAnalyticsConsent() ) {
+			const { page, firstFromPage, site } = this.trackedPage;
+			rememberPage( page, firstFromPage, site );
 		}
 	};
 

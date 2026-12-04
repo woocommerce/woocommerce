@@ -14,8 +14,15 @@ export interface AnalyticsConfig {
 	commonProps: Record< string, unknown >;
 	features: Record< string, boolean >;
 	pages: Record< string, boolean >;
-	page?: string;
-	site?: string;
+	pageContext?: PageContext;
+}
+
+/**
+ * This page's name, with the store's home URL its recent pages are kept under.
+ */
+export interface PageContext {
+	page: string;
+	site: string;
 }
 
 export type RecordEventFunction = ( event: string, properties?: Record< string, unknown > ) => void;

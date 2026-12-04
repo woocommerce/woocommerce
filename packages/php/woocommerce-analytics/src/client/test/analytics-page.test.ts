@@ -43,17 +43,19 @@ const setReferrer = ( referrer: string ) => {
 /**
  * Run analytics on this page and return the events it sends, keyed by event name.
  *
- * @param config - Analytics config for the page.
+ * @param config      - Analytics config for the page.
+ * @param config.page - This page's name, or none as without ClickHouse.
  */
-const runPage = (
-	config: Partial< AnalyticsConfig >
-): Record< string, SentEvent > => {
+const runPage = ( {
+	page,
+	...config
+}: Partial< AnalyticsConfig > & { page?: string } ): Record< string, SentEvent > => {
 	const sent: Record< string, SentEvent > = {};
 	const analytics = new Analytics( new SessionManager(), {
 		eventQueue: [ { eventName: 'product_view', props: { pi: 12 } } ],
 		commonProps: {},
 		pages: {},
-		site: 'https://shop.example.com/',
+		pageContext: page ? { page, site: 'https://shop.example.com/' } : undefined,
 		...config,
 		features: { ch: true, sessionTracking: true, ...config.features },
 	} );
