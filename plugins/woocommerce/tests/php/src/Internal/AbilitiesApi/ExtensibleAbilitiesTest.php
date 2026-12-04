@@ -2172,6 +2172,41 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should refuse a field whose object_types is not a list, an include list or an exclude list, and name the fix.
+	 * @testWith [{"include": ["simple"], "exclude": ["grouped"]}, "has both \"include\" and \"exclude\""]
+	 *           [{"only": ["simple"]}, "must be a list of object types"]
+	 *           [{"exclude": []}, "must be a list of object types"]
+	 *           [{"exclude": {"type": "simple"}}, "must be a list of object types"]
+	 *           [[], "must be a list of object types"]
+	 *
+	 * @param array  $object_types The object_types argument of the field.
+	 * @param string $message      Part of the message that names the fix.
+	 */
+	public function test_invalid_object_types_are_refused( array $object_types, string $message ): void {
+		$messages = array();
+		$capture  = static function ( $function_name, $message ) use ( &$messages ) {
+			$messages[] = $message;
+		};
+		$this->add_test_action( 'doing_it_wrong_run', $capture, 10, 2 );
+		$this->setExpectedIncorrectUsage( ExtensibleAbilities::class . '::register_field' );
+		AbilitiesLoader::register_core_resources();
+
+		ExtensibleAbilities::register_field(
+			array(
+				'resource'      => 'product',
+				'namespace'     => 'refused',
+				'field'         => 'value',
+				'output_schema' => array( 'type' => 'string' ),
+				'get_callback'  => '__return_null',
+				'object_types'  => $object_types,
+			)
+		);
+
+		$this->assertArrayNotHasKey( 'refused', ExtensibleAbilities::get_fields( 'product' ) );
+		$this->assertStringContainsString( $message, $messages[0] ?? '' );
+	}
+
+	/**
 	 * @testdox Should refuse a field whose input schema has a list of types or an unknown type at the top level.
 	 * @testWith [["string", "null"]]
 	 *           ["integre"]
@@ -6144,10 +6179,27 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should leave a field with object_types out of the other objects and refuse a write to them.
+	 * Forms of object_types that limit a field to simple products, with the sentence that describes each.
+	 *
+	 * @return array<string, array{0: array, 1: string}>
 	 */
-	public function test_object_types_limit_a_field_to_some_objects(): void {
-		$register = static function () {
+	public function provider_object_types_for_simple_products(): array {
+		return array(
+			'plain list' => array( array( 'simple' ), 'Applies to: simple.' ),
+			'include'    => array( array( 'include' => array( 'simple' ) ), 'Applies to: simple.' ),
+			'exclude'    => array( array( 'exclude' => array( 'grouped', 'variable' ) ), 'Applies to every type except: grouped, variable.' ),
+		);
+	}
+
+	/**
+	 * @testdox Should leave a field with object_types out of the other objects and refuse a write to them.
+	 * @dataProvider provider_object_types_for_simple_products
+	 *
+	 * @param array  $object_types The object_types argument of the field.
+	 * @param string $applies_to   The sentence that describes the object types.
+	 */
+	public function test_object_types_limit_a_field_to_some_objects( array $object_types, string $applies_to ): void {
+		$register = static function () use ( $object_types ) {
 			ExtensibleAbilities::register_field(
 				array(
 					'resource'       => 'product',
@@ -6155,7 +6207,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 					'field'          => 'plan',
 					'output_schema'  => array( 'type' => 'string' ),
 					'input_schema'   => array( 'type' => 'string' ),
-					'object_types'   => array( 'simple' ),
+					'object_types'   => $object_types,
 					'get_callback'   => static fn() => 'monthly',
 					'stage_callback' => static function ( \WC_Product $product, $value ) {
 						$product->update_meta_data( '_test_plan', $value );
@@ -6188,11 +6240,11 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 			remove_action( 'woocommerce_extensible_abilities_init', $register );
 		}
 
-		$this->assertSame( 'Applies to: simple.', $schema['properties']['extensions']['properties']['test-ext']['properties']['plan']['description'] );
+		$this->assertSame( $applies_to, $schema['properties']['extensions']['properties']['test-ext']['properties']['plan']['description'] );
 		$this->assertArrayHasKey( 'plan', $schema['properties']['extensions']['properties']['test-ext']['properties'] );
 		$this->assertSame( 400, $rejected->get_status() );
 		$this->assertSame( 'test-ext:woocommerce_ability_field_object_type', $rejected->get_data()['code'] );
-		$this->assertSame( 'The extensions.test-ext.plan field does not apply to the grouped type. It applies to simple.', $rejected->get_data()['message'] );
+		$this->assertSame( 'The extensions.test-ext.plan field does not apply to the grouped type. ' . $applies_to, $rejected->get_data()['message'] );
 		$this->assertSame( '', wc_get_product( $grouped->get_id() )->get_meta( '_test_plan' ) );
 		$this->assertSame( 'monthly', $updated['product']['extensions']['test-ext']['plan'] );
 		$this->assertSame( 'yearly', wc_get_product( $simple->get_id() )->get_meta( '_test_plan' ) );

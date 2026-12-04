@@ -212,16 +212,21 @@ class ExtensibleAbilities {
 	 *                                  which are the keywords with a nested schema that WordPress supports (see
 	 *                                  `rest_get_allowed_schema_keywords()`), and under `allOf`, which
 	 *                                  WooCommerce also reads, because some clients refuse it.
-	 *     @type string[] $object_types Optional. The object types the field applies to, as the `object_type_callback` of
+	 *     @type array    $object_types Optional. The object types the field applies to, as the `object_type_callback` of
 	 *                                  the resource returns them, such as `simple` and `subscription` for a product,
 	 *                                  `line_item`, `shipping`, `fee` and `coupon` for an order item or `product_brand`
-	 *                                  for a term. The abilities leave the field out of the other objects, and an ability
-	 *                                  that writes the resource refuses a write to them. The write is checked against the
-	 *                                  type after Core's changes and before any field is staged, so a type that a
-	 *                                  `stage_callback` sets does not count. A rule about the final type goes in a
-	 *                                  validator. Omit it for every type: an
-	 *                                  `order_item` field without it is then read on product, shipping, fee and coupon
-	 *                                  lines, so its `get_callback` must accept each of them.
+	 *                                  for a term. It takes one of three forms:
+	 *                                  - `array( 'simple', 'subscription' )`: only these types. Same as `include`.
+	 *                                  - `array( 'include' => array( 'simple', 'subscription' ) )`: only these types.
+	 *                                  - `array( 'exclude' => array( 'variation' ) )`: every type except these,
+	 *                                    also the types that other extensions register later.
+	 *                                  A field with both `include` and `exclude` is refused. The abilities leave the
+	 *                                  field out of the objects it does not apply to, and an ability that writes the
+	 *                                  resource refuses a write to them. The write is checked against the type after
+	 *                                  Core's changes and before any field is staged, so a type that a `stage_callback`
+	 *                                  sets does not count. A rule about the final type goes in a validator. Omit it
+	 *                                  for every type: an `order_item` field without it is then read on product,
+	 *                                  shipping, fee and coupon lines, so its `get_callback` must accept each of them.
 	 *     @type callable $get_callback Optional. Receives the object and the entry that the prime callback of the
 	 *                                  same namespace returned for it, and returns the value. The entry is null
 	 *                                  when no list was loaded for the object, or when the prime callback failed
@@ -356,9 +361,19 @@ class ExtensibleAbilities {
 				return;
 			}
 		}
-		if ( isset( $args['object_types'] ) && ( ! is_array( $args['object_types'] ) || empty( $args['object_types'] ) || array_filter( $args['object_types'], static fn( $type ) => ! is_string( $type ) ) ) ) {
-			wc_doing_it_wrong( __METHOD__, 'The "object_types" argument must be a list of object types.', '11.4.0' );
-			return;
+		if ( isset( $args['object_types'] ) ) {
+			$object_types = is_array( $args['object_types'] ) && wp_is_numeric_array( $args['object_types'] ) ? array( 'include' => $args['object_types'] ) : $args['object_types'];
+			if ( isset( $object_types['include'], $object_types['exclude'] ) ) {
+				wc_doing_it_wrong( __METHOD__, 'The "object_types" argument has both "include" and "exclude". Use "include" to list the only types the field applies to, or "exclude" to list the types it does not apply to.', '11.5.0' );
+				return;
+			}
+			$mode  = is_array( $object_types ) && 1 === count( $object_types ) ? key( $object_types ) : null;
+			$types = null === $mode ? null : $object_types[ $mode ];
+			if ( ! in_array( $mode, array( 'include', 'exclude' ), true ) || ! is_array( $types ) || empty( $types ) || ! wp_is_numeric_array( $types ) || array_filter( $types, static fn( $type ) => ! is_string( $type ) ) ) {
+				wc_doing_it_wrong( __METHOD__, 'The "object_types" argument must be a list of object types, or an array with an "include" or an "exclude" list of object types.', '11.5.0' );
+				return;
+			}
+			$args['object_types'] = array( $mode => array_values( $types ) );
 		}
 		if ( isset( self::$fields[ $args['resource'] ][ $args['namespace'] ][ $args['field'] ] ) ) {
 			wc_doing_it_wrong(
@@ -1147,7 +1162,48 @@ class ExtensibleAbilities {
 	 * @return bool
 	 */
 	public static function field_applies_to( array $args, $subject ): bool {
-		return empty( $args['object_types'] ) || in_array( self::get_object_type( $subject, $args['resource'] ), $args['object_types'], true );
+		return empty( $args['object_types'] ) || self::field_applies_to_type( $args, self::get_object_type( $subject, $args['resource'] ) );
+	}
+
+	/**
+	 * Whether a field applies to an object type, from the `include` or `exclude` list of its `object_types`.
+	 *
+	 * @internal
+	 *
+	 * @since 11.5.0
+	 *
+	 * @param array<string, mixed> $args        Field arguments from `register_field()`.
+	 * @param string               $object_type Object type, as the `object_type_callback` of the resource returns it.
+	 * @return bool
+	 */
+	public static function field_applies_to_type( array $args, string $object_type ): bool {
+		if ( isset( $args['object_types']['exclude'] ) ) {
+			return ! in_array( $object_type, $args['object_types']['exclude'], true );
+		}
+		return empty( $args['object_types']['include'] ) || in_array( $object_type, $args['object_types']['include'], true );
+	}
+
+	/**
+	 * The sentence that tells a client which object types a field applies to, or an empty string for a field
+	 * without `object_types`.
+	 *
+	 * @internal
+	 *
+	 * @since 11.5.0
+	 *
+	 * @param array<string, mixed> $args Field arguments from `register_field()`.
+	 * @return string
+	 */
+	public static function describe_object_types( array $args ): string {
+		if ( isset( $args['object_types']['exclude'] ) ) {
+			/* translators: %s: Comma-separated list of object types. */
+			return sprintf( __( 'Applies to every type except: %s.', 'woocommerce' ), implode( ', ', $args['object_types']['exclude'] ) );
+		}
+		if ( isset( $args['object_types']['include'] ) ) {
+			/* translators: %s: Comma-separated list of object types. */
+			return sprintf( __( 'Applies to: %s.', 'woocommerce' ), implode( ', ', $args['object_types']['include'] ) );
+		}
+		return '';
 	}
 
 	/**
@@ -1298,9 +1354,8 @@ class ExtensibleAbilities {
 				'properties'           => array_map(
 					static function ( array $args ): array {
 						$field_schema = $args['input_schema'];
-						if ( ! empty( $args['object_types'] ) ) {
-							/* translators: %s: Comma-separated list of object types. */
-							$applies_to                  = sprintf( __( 'Applies to: %s.', 'woocommerce' ), implode( ', ', $args['object_types'] ) );
+						$applies_to   = self::describe_object_types( $args );
+						if ( '' !== $applies_to ) {
 							$field_schema['description'] = trim( ( $field_schema['description'] ?? '' ) . ' ' . $applies_to );
 						}
 						return $field_schema;
