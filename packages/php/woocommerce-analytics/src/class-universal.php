@@ -405,7 +405,7 @@ class Universal {
 						'from_checkout'            => $checkout_page_used,
 						'checkout_page_contains_checkout_block' => $checkout_page_contains_checkout_block,
 						'checkout_page_contains_checkout_shortcode' => $checkout_page_contains_checkout_shortcode,
-					) + Found_From::order_line_props( $order_item ) + $order_reference_props
+					) + Found_From::order_line_props( $order_item, $order ) + $order_reference_props
 				)
 			);
 		}
@@ -467,7 +467,15 @@ class Universal {
 		if ( ! $product instanceof WC_Product ) {
 			return array();
 		}
-		$children = $product->is_type( 'grouped' ) ? array_map( 'intval', $product->get_children() ) : array();
+		// The markup is cached for everyone, so only children any visitor may see.
+		$children = array();
+		if ( $product->is_type( 'grouped' ) ) {
+			foreach ( $product->get_children() as $child_id ) {
+				if ( 'publish' === get_post_status( (int) $child_id ) ) {
+					$children[] = (int) $child_id;
+				}
+			}
+		}
 
 		return array_merge( array( $product->get_id() ), $children );
 	}

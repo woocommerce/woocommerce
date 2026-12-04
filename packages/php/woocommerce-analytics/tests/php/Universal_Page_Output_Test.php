@@ -477,21 +477,23 @@ class Universal_Page_Output_Test extends BaseTestCase {
 		add_filter( 'woocommerce_analytics_clickhouse_enabled', '__return_true' );
 		$output = $this->render_analytics_data();
 		$this->assertStringContainsString( 'wcAnalytics.productIds = [7];', $output );
-		$this->assertStringContainsString( 'wcAnalytics.privatePages = {"segments":["order-received","order-pay","view-order","my-account"],"account":""};', $output );
+		$this->assertStringContainsString( 'wcAnalytics.privatePages = {"segments":["order-received","order-pay","view-order","my-account"],"prefixes":[]};', $output );
 	}
 
 	/**
-	 * A grouped product page also lists its children, which are what shoppers add to the cart there.
+	 * A grouped product page also lists its published children, which are what shoppers add to the cart there.
 	 *
 	 * @runInSeparateProcess
 	 * @preserveGlobalState disabled
 	 */
-	public function test_page_output_lists_a_grouped_products_children(): void {
+	public function test_page_output_lists_a_grouped_products_published_children(): void {
 		require_once __DIR__ . '/mocks/single-product-page.php';
-		$GLOBALS['wc_get_product_mock_return'] = new \WC_Product( 7, 'grouped', array( 8, 9 ) );
+		$published = wp_insert_post( array( 'post_title' => 'Published', 'post_status' => 'publish' ) );
+		$private   = wp_insert_post( array( 'post_title' => 'Private', 'post_status' => 'private' ) );
+		$GLOBALS['wc_get_product_mock_return'] = new \WC_Product( 7, 'grouped', array( $published, $private ) );
 		add_filter( 'woocommerce_analytics_clickhouse_enabled', '__return_true' );
 
-		$this->assertStringContainsString( 'wcAnalytics.productIds = [7,8,9];', $this->render_analytics_data() );
+		$this->assertStringContainsString( "wcAnalytics.productIds = [7,$published];", $this->render_analytics_data() );
 	}
 
 	/**

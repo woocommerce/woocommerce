@@ -107,11 +107,12 @@ class Found_From {
 	 *
 	 * @internal Not for use outside this package; the contract may change.
 	 *
-	 * @param mixed $item Order line item.
+	 * @param mixed $item  Order line item.
+	 * @param mixed $order The order the line belongs to.
 	 * @return array
 	 */
-	public static function order_line_props( $item ) {
-		return self::is_enabled() ? array( self::PROPERTY => self::for_order_line( $item ) ) : array();
+	public static function order_line_props( $item, $order ) {
+		return self::is_enabled() ? array( self::PROPERTY => self::for_order_line( $item, $order ) ) : array();
 	}
 
 	/**
@@ -155,12 +156,18 @@ class Found_From {
 	 * The page key for an order line, from the cart item it was made from: purchase events fire before checkout empties the cart.
 	 * Order lines do not keep their cart item key, so they are matched by product and variation; cart items that match but disagree give an empty string.
 	 *
-	 * @param mixed $item Order line item.
+	 * @param mixed $item  Order line item.
+	 * @param mixed $order The order the line belongs to.
 	 * @return string
 	 */
-	private static function for_order_line( $item ) {
+	private static function for_order_line( $item, $order ) {
 		$cart = function_exists( 'WC' ) ? WC()->cart : null;
 		if ( ! is_callable( array( $cart, 'get_cart' ) ) || ! is_callable( array( $item, 'get_product_id' ) ) || ! is_callable( array( $item, 'get_variation_id' ) ) ) {
+			return '';
+		}
+		// Paying an existing order fires the same purchase hooks, with whatever unrelated cart the shopper has now.
+		$order_hash = is_callable( array( $order, 'get_cart_hash' ) ) ? (string) $order->get_cart_hash() : '';
+		if ( '' === $order_hash || ! is_callable( array( $cart, 'get_cart_hash' ) ) || $order_hash !== $cart->get_cart_hash() ) {
 			return '';
 		}
 
@@ -185,7 +192,8 @@ class Found_From {
 	 * @return string Page key, or an empty string when unknown, off-site or not recordable.
 	 */
 	private static function for_add_to_cart( $product_id ) {
-		$referer    = (string) wp_get_raw_referer();
+		// Not wp_get_raw_referer(): its `_wp_http_referer` parameter would let an off-site link pick the page credited.
+		$referer    = isset( $_SERVER['HTTP_REFERER'] ) && is_string( $_SERVER['HTTP_REFERER'] ) ? sanitize_url( wp_unslash( $_SERVER['HTTP_REFERER'] ) ) : '';
 		$pressed_on = self::page_key( $referer );
 		if ( '' === $pressed_on ) {
 			return '';
@@ -251,31 +259,60 @@ class Found_From {
 	}
 
 	/**
-	 * The store's account and order endpoint slugs, defaults included, and its My Account path: pages never recorded.
+	 * The store's order endpoint slugs, defaults included, and the paths of its My Account and Review Order pages: pages never recorded.
 	 * The client gets the same rules, so these pages never sit in its cookie either.
 	 *
 	 * @internal Not for use outside this package; the contract may change.
 	 *
-	 * @return array{segments: string[], account: string}
+	 * @return array{segments: string[], prefixes: string[]}
 	 */
 	public static function private_pages() {
 		$segments = array( 'order-received', 'order-pay', 'view-order', 'my-account' );
-		foreach ( array( 'woocommerce_checkout_order_received_endpoint', 'woocommerce_checkout_pay_endpoint', 'woocommerce_myaccount_view_order_endpoint' ) as $option ) {
-			$slug = get_option( $option );
+		foreach ( self::order_endpoint_slugs() as $slug ) {
 			if ( is_string( $slug ) && '' !== $slug ) {
 				$segments[] = self::ascii_lower( rawurlencode( $slug ) );
 			}
 		}
-		$account_id = function_exists( 'wc_get_page_id' ) ? (int) wc_get_page_id( 'myaccount' ) : 0;
+
+		$home     = self::lower_path( home_url() );
+		$prefixes = array();
+		foreach ( array( 'myaccount', 'review_order' ) as $page ) {
+			$page_id = function_exists( 'wc_get_page_id' ) ? (int) wc_get_page_id( $page ) : 0;
+			$path    = $page_id > 0 ? self::lower_path( (string) get_permalink( $page_id ) ) : '';
+			// Set as the home page, it would cover the whole store.
+			if ( '' !== $path && $home !== $path ) {
+				$prefixes[] = $path;
+			}
+		}
 
 		return array(
 			'segments' => array_values( array_unique( $segments ) ),
-			'account'  => $account_id > 0 ? self::lower_path( (string) get_permalink( $account_id ) ) : '',
+			'prefixes' => $prefixes,
 		);
 	}
 
 	/**
-	 * Whether a page key is under the My Account page or an order endpoint.
+	 * The order-received, order-pay and view-order endpoint slugs, as the store's URLs use them.
+	 *
+	 * @return array
+	 */
+	private static function order_endpoint_slugs() {
+		$query = function_exists( 'WC' ) && isset( WC()->query ) ? WC()->query : null;
+		// Endpoint URLs are built from these, which `woocommerce_get_query_vars` can rename.
+		$vars = is_callable( array( $query, 'get_query_vars' ) ) ? $query->get_query_vars() : null;
+		if ( is_array( $vars ) ) {
+			return array_intersect_key( $vars, array_flip( array( 'order-received', 'order-pay', 'view-order' ) ) );
+		}
+
+		return array(
+			get_option( 'woocommerce_checkout_order_received_endpoint' ),
+			get_option( 'woocommerce_checkout_pay_endpoint' ),
+			get_option( 'woocommerce_myaccount_view_order_endpoint' ),
+		);
+	}
+
+	/**
+	 * Whether a page key is under the My Account or Review Order page, or an order endpoint.
 	 *
 	 * @param string $key Page key.
 	 * @return bool
@@ -285,9 +322,13 @@ class Found_From {
 		if ( array() !== array_intersect( explode( '/', $key ), $private['segments'] ) ) {
 			return true;
 		}
-		$account = $private['account'];
+		foreach ( $private['prefixes'] as $prefix ) {
+			if ( $key === $prefix || 0 === strpos( $key, $prefix . '/' ) ) {
+				return true;
+			}
+		}
 
-		return '' !== $account && ( $key === $account || 0 === strpos( $key, $account . '/' ) );
+		return false;
 	}
 
 	/**

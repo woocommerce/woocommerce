@@ -127,7 +127,7 @@ if ( ! function_exists( 'WC' ) ) {
 	 * @return object Mock WooCommerce object.
 	 */
 	function WC() {
-		global $wc_cart_mock;
+		global $wc_cart_mock, $wc_query_mock;
 		$wc       = new class() {
 			/**
 			 * Session property.
@@ -142,8 +142,16 @@ if ( ! function_exists( 'WC' ) ) {
 			 * @var object|null
 			 */
 			public $cart = null;
+
+			/**
+			 * Query property, set from the `$wc_query_mock` global.
+			 *
+			 * @var object|null
+			 */
+			public $query = null;
 		};
-		$wc->cart = $wc_cart_mock ?? null;
+		$wc->cart  = $wc_cart_mock ?? null;
+		$wc->query = $wc_query_mock ?? null;
 		return $wc;
 	}
 }

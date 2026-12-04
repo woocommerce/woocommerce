@@ -414,6 +414,7 @@ class Universal_Test extends BaseTestCase {
 		$order = new WC_Order();
 		$order->set_id( 78 );
 		$order->set_items( array( $line( 5 ), $line( 6 ) ) );
+		$order->set_cart_hash( 'cart-hash' );
 		$wc_get_order_mock_return    = $order;
 		$wc_cart_mock                = $this->cart_mock();
 		$wc_cart_mock->cart_contents = array(
@@ -549,6 +550,15 @@ class Universal_Test extends BaseTestCase {
 			 */
 			public function get_cart() {
 				return $this->cart_contents;
+			}
+
+			/**
+			 * Cart hash.
+			 *
+			 * @return string
+			 */
+			public function get_cart_hash() {
+				return 'cart-hash';
 			}
 
 			/**

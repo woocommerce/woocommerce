@@ -62,7 +62,7 @@ describe( 'Analytics consent changes', () => {
 	it( 'remembers the found-from page on a product page only with consent, and again when consent returns', () => {
 		window.wcAnalytics = {
 			productIds: [ 12 ],
-			privatePages: { segments: [], account: '' },
+			privatePages: { segments: [], prefixes: [] },
 		} as typeof window.wcAnalytics;
 		Object.defineProperty( document, 'referrer', {
 			value: 'https://shop.example.com/shop/',

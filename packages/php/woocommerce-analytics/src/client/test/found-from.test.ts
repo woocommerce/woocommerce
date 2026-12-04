@@ -38,7 +38,7 @@ const PRIVATE_PAGES = {
 		'my-account',
 		'bestellung-erhalten',
 	],
-	account: '/konto',
+	prefixes: [ '/konto', '/bewertung' ],
 };
 
 const storedPages = () =>
@@ -100,8 +100,10 @@ describe( 'rememberFoundFrom', () => {
 			'https://shop.example/wishlist/view/3f2a9c1e-77b0-4c1d-9a55-0d6c2e1f8a90/',
 			'/wishlist/view/0/',
 		],
+		[ 'https://shop.example/members/search/activity/', '/members/0' ],
+		[ 'https://shop.example/search/Red%20Shoes/', '/search' ],
 	] )(
-		'stores names and UUIDs in the previous page as 0: %s',
+		'stores names, UUIDs and searches in the previous page as the server keys them: %s',
 		( referrer, stored ) => {
 			setReferrer( referrer );
 
@@ -118,10 +120,11 @@ describe( 'rememberFoundFrom', () => {
 		'https://shop.example/checkout/Bestellung-Erhalten/1550/',
 		'https://shop.example/my-account/view-order/1550/',
 		'https://shop.example/konto/edit-address/',
+		'https://shop.example/bewertung/1550/',
 		'https://shop.example/u/jane@example.com/',
 		'https://shop.example/u/jane%40example.com/',
 	] )(
-		'stores an empty path for an account, order or email page: %s',
+		'stores an empty path for an account, order, review or email page: %s',
 		( referrer ) => {
 			setReferrer( referrer );
 

@@ -56,9 +56,10 @@ class Found_From_Test extends BaseTestCase {
 	 * Clear request, cart and order mock state.
 	 */
 	private function reset_state(): void {
-		global $wc_cart_mock;
-		unset( $_SERVER['HTTP_REFERER'], $_COOKIE[ Found_From::COOKIE ], $_COOKIE['tk_ai'] );
+		global $wc_cart_mock, $wc_query_mock;
+		unset( $_SERVER['HTTP_REFERER'], $_REQUEST['_wp_http_referer'], $_COOKIE[ Found_From::COOKIE ], $_COOKIE['tk_ai'] );
 		$wc_cart_mock              = null;
+		$wc_query_mock             = null;
 
 		$visitor = ( new \ReflectionClass( WC_Analytics_Tracking::class ) )->getProperty( 'cached_visitor_id' );
 		$visitor->setAccessible( true );
@@ -156,11 +157,32 @@ class Found_From_Test extends BaseTestCase {
 			public function get_cart() {
 				return $this->cart_contents;
 			}
+
+			/**
+			 * Cart hash.
+			 *
+			 * @return string
+			 */
+			public function get_cart_hash() {
+				return 'cart-hash';
+			}
 		};
 		foreach ( array_values( $items ) as $i => $item ) {
 			$wc_cart_mock->cart_contents[ 'key' . ( $i + 1 ) ] = $item;
 		}
 		return $wc_cart_mock;
+	}
+
+	/**
+	 * An order made from the cart with the given hash; cart_of() carts hash to `cart-hash`.
+	 *
+	 * @param string $cart_hash Cart hash.
+	 * @return \WC_Order
+	 */
+	private function order_from_cart( string $cart_hash = 'cart-hash' ): \WC_Order {
+		$order = new \WC_Order();
+		$order->set_cart_hash( $cart_hash );
+		return $order;
 	}
 
 	/**
@@ -294,27 +316,61 @@ class Found_From_Test extends BaseTestCase {
 				'post_status' => 'publish',
 			)
 		);
-		$link    = static function () {
-			return home_url( '/mon-compte/' );
+		$review  = wp_insert_post(
+			array(
+				'post_type'   => 'page',
+				'post_title'  => 'Avis',
+				'post_status' => 'publish',
+			)
+		);
+		$link    = static function ( $link, $post_id ) use ( $account ) {
+			return home_url( $account === $post_id ? '/mon-compte/' : '/boutique/avis/' );
 		};
 		update_option( 'woocommerce_myaccount_page_id', $account );
+		update_option( 'woocommerce_review_order_page_id', $review );
 		update_option( 'woocommerce_checkout_order_received_endpoint', 'bestellung-erhalten' );
 		update_option( 'woocommerce_checkout_pay_endpoint', 'bestätigen' );
-		add_filter( 'page_link', $link );
+		add_filter( 'page_link', $link, 10, 2 );
 
 		try {
 			$this->assertSame( '', $this->page_key( '/mon-compte/' ) );
+			$this->assertSame( '', $this->page_key( '/boutique/avis/4821/?key=wc_order_x' ), 'The Review Order page, wherever it is.' );
 			$this->assertSame( '', $this->page_key( '/mon-compte/edit-address/billing/' ) );
 			$this->assertSame( '', $this->page_key( '/checkout/bestellung-erhalten/1550/?key=wc_order_x' ) );
 			$this->assertSame( '', $this->page_key( '/checkout/best%C3%A4tigen/1550/' ) );
 			$this->assertSame( '', $this->page_key( '/checkout/order-received/1550/' ), 'The default slugs stay dropped.' );
 			$this->assertSame( '/mon-compte-guide', $this->page_key( '/mon-compte-guide/' ), 'Only the account page and below.' );
 		} finally {
-			remove_filter( 'page_link', $link );
+			remove_filter( 'page_link', $link, 10 );
 			delete_option( 'woocommerce_myaccount_page_id' );
+			delete_option( 'woocommerce_review_order_page_id' );
 			delete_option( 'woocommerce_checkout_order_received_endpoint' );
 			delete_option( 'woocommerce_checkout_pay_endpoint' );
 		}
+	}
+
+	/**
+	 * Endpoints renamed through `woocommerce_get_query_vars`, which builds the store's URLs, are dropped too.
+	 */
+	public function test_page_key_drops_order_endpoints_renamed_by_the_query_vars(): void {
+		global $wc_query_mock;
+		$wc_query_mock = new class() {
+			/**
+			 * Query vars as WC_Query::get_query_vars() returns them, after filters.
+			 *
+			 * @return array
+			 */
+			public function get_query_vars() {
+				return array(
+					'order-received' => 'confirmation',
+					'edit-account'   => 'shop',
+				);
+			}
+		};
+
+		$this->assertSame( '', $this->page_key( '/checkout/confirmation/4821/' ) );
+		$this->assertSame( '', $this->page_key( '/checkout/order-received/4821/' ), 'The default slugs stay dropped.' );
+		$this->assertSame( '/shop', $this->page_key( '/shop/' ), 'Only order endpoints.' );
 	}
 
 	/**
@@ -331,9 +387,28 @@ class Found_From_Test extends BaseTestCase {
 	}
 
 	/**
-	 * A home page set as the My Account page does not hide every page.
+	 * Home URLs, at the root and in a subdirectory.
+	 *
+	 * @return array
 	 */
-	public function test_page_key_keeps_pages_when_the_account_page_is_the_home_page(): void {
+	public function home_urls(): array {
+		return array(
+			'root'         => array( 'http://example.org', '/' ),
+			'subdirectory' => array( 'http://example.org/store', '/store/' ),
+		);
+	}
+
+	/**
+	 * A home page set as the My Account page does not hide every page.
+	 *
+	 * @dataProvider home_urls
+	 *
+	 * @param string $home Home URL.
+	 * @param string $path Home path.
+	 */
+	public function test_page_key_keeps_pages_when_the_account_page_is_the_home_page( string $home, string $path ): void {
+		$previous_home = get_option( 'home' );
+		update_option( 'home', $home );
 		$account = wp_insert_post(
 			array(
 				'post_type'   => 'page',
@@ -348,10 +423,11 @@ class Found_From_Test extends BaseTestCase {
 		add_filter( 'page_link', $link );
 
 		try {
-			$this->assertSame( '/shop', $this->page_key( '/shop/' ) );
+			$this->assertSame( rtrim( $path, '/' ) . '/shop', $this->page_key( $path . 'shop/' ) );
 		} finally {
 			remove_filter( 'page_link', $link );
 			delete_option( 'woocommerce_myaccount_page_id' );
+			update_option( 'home', $previous_home );
 		}
 	}
 
@@ -491,6 +567,9 @@ class Found_From_Test extends BaseTestCase {
 
 		$_SERVER['HTTP_REFERER'] = 'https://mail.example/inbox';
 		$this->assertSame( '', $this->found_from_for_add( $shirt ) );
+
+		$_REQUEST['_wp_http_referer'] = '/sale/';
+		$this->assertSame( '', $this->found_from_for_add( $shirt ), 'A link cannot name the page through `_wp_http_referer`.' );
 	}
 
 	/**
@@ -567,7 +646,7 @@ class Found_From_Test extends BaseTestCase {
 		$this->assertNull( $this->found_from_for_add( $shirt ) );
 		$this->cart_of( array( array( 'product_id' => $shirt, Found_From::CART_ITEM_KEY => '/shop' ) ) );
 		$this->assertSame( array(), Found_From::cart_item_props( array( Found_From::CART_ITEM_KEY => '/shop' ) ) );
-		$this->assertSame( array(), Found_From::order_line_props( $this->order_line( $shirt ) ) );
+		$this->assertSame( array(), Found_From::order_line_props( $this->order_line( $shirt ), $this->order_from_cart() ) );
 	}
 
 	/**
@@ -587,7 +666,7 @@ class Found_From_Test extends BaseTestCase {
 			)
 		);
 		$found_from = function ( int $product_id, int $variation_id = 0 ) {
-			return Found_From::order_line_props( $this->order_line( $product_id, $variation_id ) )[ Found_From::PROPERTY ];
+			return Found_From::order_line_props( $this->order_line( $product_id, $variation_id ), $this->order_from_cart() )[ Found_From::PROPERTY ];
 		};
 
 		$this->assertSame( '/product-category/shoes', $found_from( 5 ) );
@@ -596,6 +675,16 @@ class Found_From_Test extends BaseTestCase {
 		$this->assertSame( '/sale', $found_from( 8, 81 ), 'Variations are told apart.' );
 		$this->assertSame( '/shop', $found_from( 9 ), 'Matching cart items agree.' );
 		$this->assertSame( '', $found_from( 10 ), 'No cart item, as after the cart is emptied.' );
+	}
+
+	/**
+	 * Paying an order not made from the current cart, as `POST /checkout/{id}` does, reads nothing from that cart.
+	 */
+	public function test_order_line_props_ignore_a_cart_the_order_was_not_made_from(): void {
+		$this->cart_of( array( array( 'product_id' => 5, 'variation_id' => 0, Found_From::CART_ITEM_KEY => '/sale' ) ) );
+
+		$this->assertSame( '', Found_From::order_line_props( $this->order_line( 5 ), $this->order_from_cart( 'other-cart' ) )[ Found_From::PROPERTY ] );
+		$this->assertSame( '', Found_From::order_line_props( $this->order_line( 5 ), $this->order_from_cart( '' ) )[ Found_From::PROPERTY ], 'An order made in the admin has no cart hash.' );
 	}
 
 	/**

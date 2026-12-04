@@ -21,9 +21,9 @@ export const FOUND_FROM_COOKIE = 'woocommerceanalytics_found_from';
 type FoundFromEntry = [ number[], string, string, ...unknown[] ];
 
 /**
- * The store's My Account path and account and order endpoint slugs, from Found_From::private_pages().
+ * The store's order endpoint slugs and the paths of its My Account and Review Order pages, from Found_From::private_pages().
  */
-export type PrivatePages = { segments: string[]; account: string };
+export type PrivatePages = { segments: string[]; prefixes: string[] };
 
 // Product pages, not products, so a grouped product's children share one entry.
 const MAX_ENTRIES = 10;
@@ -64,13 +64,14 @@ const PERSON_SEGMENT =
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
 
 /**
- * A path with all-digit segments, names after profile prefixes and UUIDs as `0`, as the server's page key has them,
- * so order numbers and names never sit in the cookie.
+ * A path with search terms dropped and all-digit segments, names after profile prefixes and UUIDs as `0`, as the
+ * server's page key has them, so order numbers, names and searches never sit in the cookie.
  *
  * @param path - Path.
  */
 function withoutIdentifiers( path: string ): string {
 	return path
+		.replace( /\/search\/.*$/i, '/search' )
 		.replace( /\/[0-9]+(?=\/|$)/g, '/0' )
 		.replace( PERSON_SEGMENT, '/$1/0' )
 		.replace( UUID, '0' );
@@ -80,7 +81,7 @@ function withoutIdentifiers( path: string ): string {
  * Whether a path may not be recorded, by the same rules the server applies to page keys.
  *
  * @param path         - Path.
- * @param privatePages - The store's account path and endpoint slugs.
+ * @param privatePages - The store's private page paths and endpoint slugs.
  */
 function isPrivatePage( path: string, privatePages: PrivatePages ): boolean {
 	const lower = path.toLowerCase().replace( /\/+$/, '' );
@@ -94,11 +95,9 @@ function isPrivatePage( path: string, privatePages: PrivatePages ): boolean {
 	) {
 		return true;
 	}
-	const { account } = privatePages;
 
-	return (
-		account !== '' &&
-		( lower === account || lower.startsWith( `${ account }/` ) )
+	return privatePages.prefixes.some(
+		( prefix ) => lower === prefix || lower.startsWith( `${ prefix }/` )
 	);
 }
 
@@ -153,7 +152,7 @@ function encodeWithinLimit( entries: FoundFromEntry[] ): string {
  * page that first led here is kept.
  *
  * @param productIds   - The page's product and, for a grouped product, its children.
- * @param privatePages - The store's My Account path and account and order endpoint slugs; a referrer matching them is stored as an empty path.
+ * @param privatePages - The store's private page paths and endpoint slugs; a referrer matching them is stored as an empty path.
  */
 export function rememberFoundFrom(
 	productIds: number[],
