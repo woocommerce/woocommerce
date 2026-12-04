@@ -539,7 +539,7 @@ class DataStore extends SqlQuery implements DataStoreInterface {
 	 * @param bool  $exact_zero_fill         Whether exact zero-row ranking is required.
 	 * @return array
 	 */
-	private function get_missing_interval_page_context( $query_args, $params, $db_interval_count, $expected_interval_count, $exact_zero_fill = false ) {
+	protected function get_missing_interval_page_context( $query_args, $params, $db_interval_count, $expected_interval_count, $exact_zero_fill = false ) {
 		return array(
 			'page_no'                 => (int) $query_args['page'],
 			'per_page'                => (int) $params['per_page'],
@@ -658,7 +658,7 @@ class DataStore extends SqlQuery implements DataStoreInterface {
 	 * @param array     $page_context   Pagination and ordering context.
 	 * @return \stdClass
 	 */
-	private function fill_in_missing_intervals_for_page( $db_intervals, $start_datetime, $end_datetime, $time_interval, &$data, $page_context ) {
+	protected function fill_in_missing_intervals_for_page( $db_intervals, $start_datetime, $end_datetime, $time_interval, &$data, $page_context ) {
 		$previous_context                    = $this->missing_interval_page_context;
 		$this->missing_interval_page_context = $page_context;
 
