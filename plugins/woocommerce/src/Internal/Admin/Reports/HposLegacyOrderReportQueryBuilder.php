@@ -186,7 +186,7 @@ class HposLegacyOrderReportQueryBuilder {
 		// Only bare selects get the legacy money format; inside an aggregate the raw
 		// column must be used, as per-row rounding would accumulate error where the
 		// CPT path sums the unrounded meta values.
-		if ( ! $value['function'] && self::is_money_meta_key( $type, $raw_key ) ) {
+		if ( ! $value['function'] && $this->is_money_meta_key( $type, $raw_key ) ) {
 			$get_key = $this->format_money_column( $get_key );
 		}
 
@@ -293,17 +293,25 @@ class HposLegacyOrderReportQueryBuilder {
 	/**
 	 * Whether a data row resolves to a mapped HPOS money column.
 	 *
+	 * Read from the column maps rather than a separate key list, so a newly mapped
+	 * money column gets the legacy format without a second edit. HPOS names every
+	 * DECIMAL(26,8) money column `*_amount`; other mapped columns, such as
+	 * `currency`, must be selected as stored.
+	 *
 	 * @param string $type    Row type.
 	 * @param string $raw_key Original meta key.
 	 *
 	 * @return bool
 	 */
-	private static function is_money_meta_key( $type, $raw_key ): bool {
+	private function is_money_meta_key( $type, $raw_key ): bool {
 		if ( 'meta' !== $type && 'parent_meta' !== $type ) {
 			return false;
 		}
 
-		return in_array( $raw_key, array( '_order_total', '_order_tax', '_order_shipping', '_order_shipping_tax' ), true );
+		$schema = $this->get_report_schema();
+		$column = $schema['order_column'][ $raw_key ] ?? $schema['op_data_column'][ $raw_key ] ?? '';
+
+		return '_amount' === substr( $column, -7 );
 	}
 
 	/**
