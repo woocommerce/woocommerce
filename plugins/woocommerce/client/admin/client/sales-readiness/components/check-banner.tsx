@@ -28,10 +28,9 @@ export const CheckBanner = () => (
 		<div className="wc-sales-readiness-banner__art" aria-hidden="true">
 			<svg
 				className="wc-sales-readiness-banner__blob"
-				viewBox="0 0 200 95"
-				preserveAspectRatio="none"
+				viewBox="0 0 210 120"
 			>
-				<path d="M0 95C0 52 22 22 62 14c34-7 60 4 86-4 22-7 42-4 46 14 4 19-8 30-4 46 3 11 10 17 10 25Z" />
+				<path d="M28.5 120C18 109 7.5 90.5 8 76C7 52 29 37 52.5 36C121 29.5 175 22 194 25C197 29 202 36.25 202 45C202.5 55.5 196 61.5 188 65C180 66.75 175.5 69.25 175 73C175 76 176 78 177 78C189 88 201 101.5 209 120.5Z" />
 			</svg>
 			<div className="wc-sales-readiness-banner__product">
 				<img

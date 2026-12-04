@@ -498,7 +498,7 @@ body:has(.wc-sales-readiness) {
 
 	p {
 		margin-block-start: var(--wpds-dimension-gap-sm);
-		font-size: 14px;
+		font-size: 13px;
 		line-height: 20px;
 	}
 }
@@ -526,9 +526,9 @@ body:has(.wc-sales-readiness) {
 
 .wc-sales-readiness-banner__blob {
 	inset-block-end: 0;
-	inset-inline-end: 25px;
-	width: 200px;
-	height: 95px;
+	inset-inline-end: 22px;
+	width: 210px;
+	height: 120px;
 	fill: var(--wc-sr-banner-blob);
 }
 
@@ -536,7 +536,7 @@ body:has(.wc-sales-readiness) {
 	display: flex;
 	flex-direction: column;
 	align-items: center;
-	gap: 5px;
+	gap: 6px;
 	inset-block-start: 18px;
 	inset-inline-end: 54px;
 	width: 100px;
@@ -549,7 +549,7 @@ body:has(.wc-sales-readiness) {
 		display: block;
 		width: 100%;
 		height: 88px;
-		margin-block-end: 7px;
+		margin-block-end: 4px;
 		object-fit: cover;
 	}
 
@@ -589,12 +589,13 @@ body:has(.wc-sales-readiness) {
 	gap: 4px;
 	inset-block-start: 76px;
 	inset-inline-end: 111px;
-	padding: 3px 8px;
+	padding-block: 3px;
+	padding-inline: 6px 10px;
 	border-radius: 2px;
 	background: #fff;
 	box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1);
 	color: #50575e;
-	font-size: 13px;
+	font-size: 12px;
 	line-height: 20px;
 
 	svg {
