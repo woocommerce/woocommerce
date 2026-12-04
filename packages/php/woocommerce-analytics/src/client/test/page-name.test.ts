@@ -158,6 +158,28 @@ describe( 'page names', () => {
 		}
 	);
 
+	it( 'passes the URL a replaceState call replaced, and none for pushState', () => {
+		window.history.pushState( {}, '', '/shop/' );
+		const callback = jest.fn();
+		onUrlChange( callback );
+
+		window.history.replaceState( {}, '', '/shop/?wc-cache-bust=abc' );
+		window.history.pushState( {}, '', '/shop/page/2/' );
+
+		expect( callback.mock.calls ).toEqual( [ [ 'https://shop.example.com/shop/' ], [ undefined ] ] );
+	} );
+
+	it( 'drops the page under the URL this one replaced, as nothing can link from it now', () => {
+		visit( '/shop/', 'shop' );
+		window.history.replaceState( {}, '', '/shop/?wc-cache-bust=abc' );
+
+		rememberPage( 'shop', '', SITE, 'https://shop.example.com/shop/' );
+
+		expect( storedEntries() ).toHaveLength( 1 );
+		setReferrer( 'https://shop.example.com/shop/?wc-cache-bust=abc' );
+		expect( getPageBefore( SITE ).page ).toBe( 'shop' );
+	} );
+
 	it( 'keeps the URL change when the callback throws, so the store navigates as before', () => {
 		onUrlChange( () => {
 			throw new Error( 'boom' );

@@ -286,11 +286,13 @@ export class Analytics {
 
 	/**
 	 * Remember this page under its current URL, only while statistics consent is granted, which can change after init.
+	 *
+	 * @param replacedUrl - The URL a replaceState call replaced.
 	 */
-	private rememberThisPage = (): void => {
+	private rememberThisPage = ( replacedUrl?: string ): void => {
 		if ( this.trackedPage && consentManager.hasAnalyticsConsent() ) {
 			const { page, firstFromPage, site } = this.trackedPage;
-			rememberPage( page, firstFromPage, site );
+			rememberPage( page, firstFromPage, site, replacedUrl );
 		}
 	};
 

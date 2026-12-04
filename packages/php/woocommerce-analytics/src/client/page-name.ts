@@ -86,14 +86,19 @@ export function getPageBefore( site: string ): { page: string; fromPage: string 
 /**
  * Remember this page under its current URL, with the page that led to it.
  *
- * @param page     - This page's name.
- * @param fromPage - The name of the page before, or an empty string.
- * @param site     - This store's home URL.
+ * @param page        - This page's name.
+ * @param fromPage    - The name of the page before, or an empty string.
+ * @param site        - This store's home URL.
+ * @param replacedUrl - The URL this one replaced in the address bar, which is dropped: nothing can link from it now.
  */
-export function rememberPage( page: string, fromPage: string, site: string ): void {
+export function rememberPage( page: string, fromPage: string, site: string, replacedUrl?: string ): void {
 	const currentHash = urlHash( site, window.location.href.split( '#' )[ 0 ] );
+	const dropped = new Set( [ currentHash ] );
+	if ( replacedUrl ) {
+		dropped.add( urlHash( site, replacedUrl.split( '#' )[ 0 ] ) );
+	}
 	const value = [
-		...readRecentPages().filter( ( entry ) => entry.urlHash !== currentHash ),
+		...readRecentPages().filter( ( entry ) => ! dropped.has( entry.urlHash ) ),
 		{ urlHash: currentHash, page, fromPage },
 	]
 		.slice( -MAX_RECENT_PAGES )
@@ -107,13 +112,13 @@ export function rememberPage( page: string, fromPage: string, site: string ): vo
  * Call back whenever the URL changes without loading a page, as block pagination and filters do through the
  * Interactivity API router, so the page is remembered under its new URL too.
  *
- * @param callback - Called after each change.
+ * @param callback - Called after each change, with the URL a replaceState call replaced.
  */
-export function onUrlChange( callback: () => void ): void {
+export function onUrlChange( callback: ( replacedUrl?: string ) => void ): void {
 	// Analytics must never break the store's own navigation, such as block pagination.
-	const safeCallback = () => {
+	const safeCallback = ( replacedUrl?: string ) => {
 		try {
-			callback();
+			callback( replacedUrl );
 		} catch ( error ) {
 			debug( 'Could not remember the page after a URL change: %o', error );
 		}
@@ -122,12 +127,13 @@ export function onUrlChange( callback: () => void ): void {
 	for ( const method of [ 'pushState', 'replaceState' ] as const ) {
 		const original = window.history[ method ];
 		window.history[ method ] = function ( ...args: Parameters< History[ 'pushState' ] > ) {
+			const previousUrl = window.location.href;
 			const result = original.apply( window.history, args );
-			safeCallback();
+			safeCallback( method === 'replaceState' ? previousUrl : undefined );
 			return result;
 		};
 	}
-	window.addEventListener( 'popstate', safeCallback );
+	window.addEventListener( 'popstate', () => safeCallback() );
 }
 
 /**

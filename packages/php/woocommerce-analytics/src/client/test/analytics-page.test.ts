@@ -187,6 +187,28 @@ describe( 'page names on events', () => {
 		expect( next.page_view ).toMatchObject( { from_page: 'shop' } );
 	} );
 
+	it( 'keeps the recent pages when the Mini-Cart refreshes the page through a cache-busting URL', () => {
+		for ( let i = 1; i <= 9; i++ ) {
+			window.history.pushState( {}, '', `/product/p${ i }/` );
+			rememberPage( `product:${ i }`, '', 'https://shop.example.com/' );
+		}
+		window.history.pushState( {}, '', '/shop/' );
+		runPage( { page: 'shop' } );
+
+		for ( let i = 0; i < 12; i++ ) {
+			window.history.replaceState( {}, '', `/shop/?wc-cache-bust=${ i }` );
+			window.history.replaceState( {}, '', '/shop/' );
+		}
+
+		// Loading the next page drops this page's history patch.
+		window.history.pushState = pushState;
+		window.history.pushState( {}, '', '/product/boot/' );
+		setReferrer( 'https://shop.example.com/product/p1/' );
+		const next = runPage( { page: 'product:12' } );
+
+		expect( next.page_view ).toMatchObject( { from_page: 'product:1' } );
+	} );
+
 	it( 'remembers no URL change after statistics consent is withdrawn', () => {
 		window.history.pushState( {}, '', '/shop/' );
 		runPage( { page: 'shop' } );
