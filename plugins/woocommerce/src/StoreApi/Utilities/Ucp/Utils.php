@@ -60,11 +60,11 @@ class Utils {
 		 *
 		 * @since 11.4.0
 		 *
-		 * @param int $seconds Lifetime. Default six hours, the UCP default for a checkout.
+		 * @param int $seconds Lifetime. Default three hours.
 		 */
-		$lifetime = (int) apply_filters( 'woocommerce_ucp_session_lifetime', 6 * HOUR_IN_SECONDS );
+		$lifetime = (int) apply_filters( 'woocommerce_ucp_session_lifetime', 3 * HOUR_IN_SECONDS );
 
-		return $lifetime > 0 ? $lifetime : 6 * HOUR_IN_SECONDS;
+		return $lifetime > 0 ? $lifetime : 3 * HOUR_IN_SECONDS;
 	}
 
 	/**
