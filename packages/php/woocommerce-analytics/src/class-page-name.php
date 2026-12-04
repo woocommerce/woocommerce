@@ -64,6 +64,7 @@ class Page_Name {
 
 	/**
 	 * Whether a value is a page name current() gives, so a stored or client-written value can't carry anything else.
+	 * Same as `PAGE_NAME` in src/client/page-name.ts.
 	 *
 	 * @param mixed $value Value.
 	 * @return bool
