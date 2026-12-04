@@ -3354,6 +3354,11 @@ class WC_Cart_Test extends \WC_Unit_Test_Case {
 		$coupon->set_code( 'été20' );
 		$coupon->save();
 
+		global $wpdb;
+		if ( ! $wpdb->get_var( $wpdb->prepare( "SELECT ID FROM {$wpdb->posts} WHERE ID = %d AND LOWER(post_title) = LOWER(%s)", $coupon->get_id(), 'ete20' ) ) ) {
+			$this->markTestSkipped( 'The database collation of this test environment treats ete20 and été20 as different, so the old spelling cannot find the renamed coupon.' );
+		}
+
 		WC()->cart->apply_coupon( 'été20' );
 		WC()->cart->calculate_totals();
 
