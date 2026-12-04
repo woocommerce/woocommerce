@@ -1739,6 +1739,8 @@ class OrdersSchedulerTest extends WC_Unit_Test_Case {
 			)
 		);
 
+		$this->assertNotContains( $order_id, $this->get_imported_order_ids(), 'The order should not be imported before the run starts.' );
+
 		$this->assertNotWPError( ReportsSync::regenerate_report_data( false, true ), 'The import should start.' );
 		$this->assertContains( $order_id, $this->get_imported_order_ids(), 'An order an earlier run passed over should be imported by the next run.' );
 	}
