@@ -181,8 +181,7 @@ class Found_From {
 	 * @return array|null
 	 */
 	private static function recent_page( $url ) {
-		// On 32-bit PHP the hash multiplication overflows to a float.
-		if ( '' === $url || PHP_INT_SIZE < 8 || ! isset( $_COOKIE[ self::RECENT_PAGES_COOKIE ] ) || ! is_string( $_COOKIE[ self::RECENT_PAGES_COOKIE ] ) ) {
+		if ( '' === $url || ! isset( $_COOKIE[ self::RECENT_PAGES_COOKIE ] ) || ! is_string( $_COOKIE[ self::RECENT_PAGES_COOKIE ] ) ) {
 			return null;
 		}
 
@@ -230,13 +229,6 @@ class Found_From {
 	 * @return string
 	 */
 	private static function hash( $value ) {
-		$hash   = 0x811c9dc5;
-		$length = strlen( $value );
-		for ( $i = 0; $i < $length; $i++ ) {
-			$hash ^= ord( $value[ $i ] );
-			$hash  = ( $hash * 0x01000193 ) & 0xffffffff;
-		}
-
-		return base_convert( (string) $hash, 10, 36 );
+		return base_convert( hash( 'fnv1a32', $value ), 16, 36 );
 	}
 }
