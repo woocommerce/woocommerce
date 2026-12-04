@@ -209,6 +209,33 @@ class CouponCodeLookupInvalidatorTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should invalidate the lookup cache of a code when a newer published coupon is renamed to it.
+	 */
+	public function test_renaming_a_published_coupon_to_a_cached_code_busts_the_lookup_cache_of_that_code(): void {
+		$code = 'cache-bust-rename-into';
+
+		// Backdated so the "newest wins" ordering of get_ids_by_code() is deterministic.
+		$older_id = wp_insert_post(
+			array(
+				'post_type'     => 'shop_coupon',
+				'post_title'    => $code,
+				'post_status'   => 'publish',
+				'post_date'     => gmdate( 'Y-m-d H:i:s', strtotime( current_time( 'mysql' ) ) - HOUR_IN_SECONDS ),
+				'post_date_gmt' => gmdate( 'Y-m-d H:i:s', time() - HOUR_IN_SECONDS ),
+			)
+		);
+
+		$newer = WC_Helper_Coupon::create_coupon( 'cache-bust-rename-from' );
+
+		$this->assertSame( $older_id, wc_get_coupon_id_by_code( $code ), 'The older coupon should resolve while it is the only one with the code' );
+
+		$newer->set_code( $code );
+		$newer->save();
+
+		$this->assertSame( $newer->get_id(), wc_get_coupon_id_by_code( $code ), 'The newer coupon renamed to the code should win the lookup' );
+	}
+
+	/**
 	 * @testdox Invalidating the 'coupons' cache group should still reach the lookup entries.
 	 */
 	public function test_invalidating_the_coupons_cache_group_busts_the_lookup_cache(): void {

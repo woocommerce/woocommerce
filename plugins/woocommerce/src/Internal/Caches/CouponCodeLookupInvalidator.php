@@ -14,7 +14,8 @@ namespace Automattic\WooCommerce\Internal\Caches;
  * Invalidation is per coupon and happens in two layers:
  *
  * - On write, the hooks delete the lookup entry of the coupon's stored code whenever the coupon
- *   crosses the `publish` boundary or is deleted. Every other coupon's entry stays warm.
+ *   crosses the `publish` boundary, is deleted, or is renamed while published. Every other
+ *   coupon's entry stays warm.
  * - On read, wc_get_coupon_id_by_code() only trusts a cached entry while every coupon id in it
  *   still belongs to a published coupon that carries the looked-up code (see
  *   is_lookup_entry_stale()). The check reads the core post cache, which WordPress cleans on every
@@ -63,6 +64,7 @@ class CouponCodeLookupInvalidator {
 	final public function init(): void {
 		add_action( 'transition_post_status', array( $this, 'handle_transition_post_status' ), 10, 3 );
 		add_action( 'deleted_post', array( $this, 'handle_deleted_post' ), 10, 2 );
+		add_action( 'post_updated', array( $this, 'handle_post_updated' ), 10, 3 );
 	}
 
 	/**
@@ -195,6 +197,35 @@ class CouponCodeLookupInvalidator {
 
 		if ( 'publish' === $old_status || 'publish' === $new_status ) {
 			$this->invalidate( $post->post_title );
+		}
+	}
+
+	/**
+	 * Delete the lookup entries of the old and the new code when a published coupon is renamed.
+	 *
+	 * The new code's entry may hold only an older coupon with that code, and the read-side check
+	 * cannot add the renamed one to it. Deleting the old code's entry also covers coupon data
+	 * stores that skip the read-side check.
+	 *
+	 * @param int      $post_id     Post id.
+	 * @param \WP_Post $post_after  Post object after the update.
+	 * @param \WP_Post $post_before Post object before the update.
+	 * @return void
+	 *
+	 * @since 11.5.0
+	 *
+	 * @internal
+	 */
+	public function handle_post_updated( $post_id, $post_after, $post_before ): void {
+		if (
+			$post_after instanceof \WP_Post
+			&& $post_before instanceof \WP_Post
+			&& 'shop_coupon' === $post_after->post_type
+			&& 'publish' === $post_after->post_status
+			&& $post_after->post_title !== $post_before->post_title
+		) {
+			$this->invalidate( $post_before->post_title );
+			$this->invalidate( $post_after->post_title );
 		}
 	}
 
