@@ -181,7 +181,7 @@ class Found_From {
 	 * @return array|null
 	 */
 	private static function recent_page( $url ) {
-		// The hash needs 64-bit integers, which every supported host has.
+		// On 32-bit PHP the hash multiplication overflows to a float.
 		if ( '' === $url || PHP_INT_SIZE < 8 || ! isset( $_COOKIE[ self::RECENT_PAGES_COOKIE ] ) || ! is_string( $_COOKIE[ self::RECENT_PAGES_COOKIE ] ) ) {
 			return null;
 		}

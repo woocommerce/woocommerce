@@ -139,9 +139,16 @@ When WP Consent API is not active, the package defaults to allowing all tracking
 
 ### Found-From Pages
 
-Only stores with ClickHouse enabled (`woocommerce_analytics_clickhouse_enabled`) record found-from pages, since only the ClickHouse events use them. Adding a product to the cart stores on the cart item the name of the page it was found on: for an add on the product's own page, or on a grouped product page that lists it, the page that led there; anywhere else, such as a product grid or another product's related products, the page the button was pressed on. The server finds that page by hashing the request's referrer the way the browser hashes its pages in the `woocommerceanalytics_pages` cookie (see Page Names), so a request with no referrer, or from a page without analytics, stores an empty page. A store sending `Referrer-Policy: origin` or `strict-origin` gives every request its domain root as the referrer: at the root of its domain, adds are credited to `front` once the shopper has visited the home page; installed in a subdirectory, they store an empty page. The first add wins: adding the same item again keeps its page. Nothing is stored for shoppers without statistics consent, for bots, or for shoppers without a stable visitor ID (the `tk_ai` cookie, or an IP-based ID with proxy tracking), as no events are recorded for them.
+Only stores with ClickHouse enabled (`woocommerce_analytics_clickhouse_enabled`) record found-from pages, since only the ClickHouse events use them. Adding a product to the cart stores on the cart item the name of the page it was found on:
 
-Nothing is stored on orders. Checkout sends the purchase events before it empties the cart, so each order line takes the page of the cart item for the same product and variation. When the cart holds that product and variation more than once with different pages, the purchase line sends an empty page. So does paying an existing order, which is not made from the cart.
+-   On the product's own page, or a grouped product page that lists it: the page that led there.
+-   Anywhere else, such as a product grid or another product's related products: the page the button was pressed on.
+
+The first add wins: adding the same item again keeps its page.
+
+The server finds that page by hashing the request's referrer the way the browser hashes its pages in the `woocommerceanalytics_pages` cookie (see Page Names). A request with no referrer, or from a page without analytics, stores an empty page. A store whose `Referrer-Policy` sends only the origin credits adds the way it fills `from_page`. Nothing is stored for shoppers without statistics consent, for bots, or for shoppers without a stable visitor ID (the `tk_ai` cookie, or an IP-based ID with proxy tracking), as no events are recorded for them.
+
+Nothing is stored on orders. Checkout sends the purchase events before it empties the cart, so each order line takes the page of the cart item for the same product and variation. When the cart holds that product and variation more than once with different pages, the purchase line sends an empty page. So does paying an order made from a cart that has since changed, such as an existing order paid later.
 
 ### Order References
 
