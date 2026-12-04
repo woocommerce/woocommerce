@@ -62,14 +62,14 @@ class DataStoreExactZeroFillTest extends WC_Unit_Test_Case {
 			$wpdb->insert(
 				$wpdb->prefix . 'wc_order_product_lookup',
 				array(
-					'order_item_id'        => 930001 + $day_offset,
-					'order_id'             => $order_id,
-					'product_id'           => $product->get_id(),
-					'variation_id'         => 0,
-					'customer_id'          => 1,
-					'date_created'         => $date,
-					'product_qty'          => 1,
-					'product_net_revenue'  => $net_revenue,
+					'order_item_id'         => 930001 + $day_offset,
+					'order_id'              => $order_id,
+					'product_id'            => $product->get_id(),
+					'variation_id'          => 0,
+					'customer_id'           => 1,
+					'date_created'          => $date,
+					'product_qty'           => 1,
+					'product_net_revenue'   => $net_revenue,
 					'product_gross_revenue' => $net_revenue,
 				)
 			);
