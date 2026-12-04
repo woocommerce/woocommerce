@@ -120,15 +120,27 @@ class ScheduledScan implements RegisterHooksInterface {
 	 * Queue a scan unless one is already waiting or running.
 	 */
 	public function queue(): void {
+		$this->queue_now();
+	}
+
+	/**
+	 * Queue a scan unless one is already starting.
+	 *
+	 * @return bool Whether this request queued a scan.
+	 */
+	private function queue_now(): bool {
 		// A scan already testing batches is replaced: the new one starts over with the current catalog.
-		if ( ! $this->is_starting() ) {
-			// A single action due now rather than an async one, which has no date to tell a stalled scan by.
-			// Unique, so two requests that both found nothing pending still queue one scan.
-			// Only for a scan this request queued: a waiting one already started the runner, and repeat clicks must not each send a loopback.
-			if ( as_schedule_single_action( time(), self::RUN_NOW_HOOK, array(), self::GROUP, true ) ) {
-				self::start_queue_runner();
-			}
+		if ( $this->is_starting() ) {
+			return false;
 		}
+		// A single action due now rather than an async one, which has no date to tell a stalled scan by.
+		// Unique, so two requests that both found nothing pending still queue one scan.
+		// Only for a scan this request queued: a waiting one already started the runner, and repeat clicks must not each send a loopback.
+		if ( ! as_schedule_single_action( time(), self::RUN_NOW_HOOK, array(), self::GROUP, true ) ) {
+			return false;
+		}
+		self::start_queue_runner();
+		return true;
 	}
 
 	/**
@@ -149,12 +161,10 @@ class ScheduledScan implements RegisterHooksInterface {
 			return false;
 		}
 		$queue = ! $this->is_pending() && null === $this->agent_readiness->get_cached_report();
-		if ( $queue ) {
-			$this->queue();
-			// Action Scheduler can refuse the action. Then nothing is marked, so a later visit tries again.
-			if ( ! $this->is_pending() ) {
-				return false;
-			}
+		// Action Scheduler can refuse the action. Then nothing is marked, so a later visit tries again.
+		// Decided from the scheduling result, not a later read: the queue runner can finish the scan before that read.
+		if ( $queue && ! $this->queue_now() ) {
+			return false;
 		}
 		// Set even when nothing was queued: a scan that gives up isn't retried on every visit. Check your store still queues one.
 		update_option( self::FIRST_SCAN_OPTION, 'yes', false );

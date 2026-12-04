@@ -69,6 +69,26 @@ class ScheduledScanTest extends ScheduledScanTestCase {
 	}
 
 	/**
+	 * @testdox A first scan the queue runner finishes before queue_first() returns still counts as queued, so one that gave up is not queued again on the next visit.
+	 */
+	public function test_queue_first_counts_a_scan_that_finished_at_once(): void {
+		delete_option( AgentReadiness::REPORT_OPTION );
+		$finish = static function ( $action_id ) {
+			\ActionScheduler::store()->mark_complete( $action_id );
+		};
+		add_action( 'action_scheduler_stored_action', $finish );
+		try {
+			$this->assertTrue( $this->sut->queue_first() );
+		} finally {
+			remove_action( 'action_scheduler_stored_action', $finish );
+		}
+		$this->assertSame( 'yes', get_option( ScheduledScan::FIRST_SCAN_OPTION ) );
+
+		$this->assertFalse( $this->sut->queue_first() );
+		$this->assertSame( array(), $this->waiting_scans() );
+	}
+
+	/**
 	 * @testdox The first scan is queued once on a store never checked, not again after one gave up, and not on a store already checked or with a scan waiting.
 	 */
 	public function test_queue_first_only_before_the_first_report(): void {
