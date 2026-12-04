@@ -500,7 +500,7 @@ class WC_Install_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox New stores get AI shopping on, with the connection URL file under plain permalinks; a value already stored, as on a store that updates, is kept.
+	 * @testdox New stores get AI shopping on, but the connection file waits until the store is live and on HTTPS; a value already stored, as on a store that updates, is kept.
 	 */
 	public function test_ai_shopping_is_on_for_new_stores_only(): void {
 		$this->assertSame( 20, has_action( 'woocommerce_newly_installed', array( WC_Install::class, 'enable_ai_shopping_for_newly_installed' ) ), 'It runs on a new install only' );
@@ -512,9 +512,20 @@ class WC_Install_Test extends \WC_Unit_Test_Case {
 		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
 
 		delete_option( 'woocommerce_feature_ucp_enabled' );
+		update_option( 'woocommerce_coming_soon', 'yes' );
 		WC_Install::enable_ai_shopping_for_newly_installed();
 		$this->assertSame( 'yes', get_option( 'woocommerce_feature_ucp_enabled' ) );
-		$this->assertFileExists( $file, 'Plain permalinks get the connection URL file on the same request' );
+		$this->assertFileDoesNotExist( $file, 'A coming soon store does not publish the connection file' );
+
+		update_option( 'woocommerce_coming_soon', 'no' );
+		add_filter( 'pre_option_home', static fn() => 'http://example.org' );
+		wc_get_container()->get( \Automattic\WooCommerce\Internal\Ucp\UcpDiscovery::class )->maybe_sync_file();
+		$this->assertFileDoesNotExist( $file, 'An HTTP store does not publish the connection file' );
+
+		remove_all_filters( 'pre_option_home' );
+		add_filter( 'pre_option_home', static fn() => 'https://example.org' );
+		wc_get_container()->get( \Automattic\WooCommerce\Internal\Ucp\UcpDiscovery::class )->maybe_sync_file();
+		$this->assertFileExists( $file, 'Plain permalinks get the file once the store is live and on HTTPS' );
 		wp_delete_file( $file );
 
 		update_option( 'woocommerce_feature_ucp_enabled', 'no' );

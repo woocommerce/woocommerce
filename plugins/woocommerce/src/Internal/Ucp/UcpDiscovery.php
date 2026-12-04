@@ -149,21 +149,27 @@ final class UcpDiscovery implements RegisterHooksInterface {
 	}
 
 	/**
-	 * Register the renderer, plus the rewrite rule when pretty permalinks are on, when UCP is enabled.
+	 * Register the renderer and the rewrite rule when the store may publish its catalog.
+	 * While UCP is on but the store is coming soon or not HTTPS, remove the static file instead.
 	 */
 	public function register_feature_hooks(): void {
 		global $wp_rewrite;
 
-		$enabled = Utils::is_enabled();
-		$active  = $enabled && $wp_rewrite->using_permalinks();
-
-		if ( $enabled ) {
-			add_action( 'parse_request', array( $this, 'maybe_render' ), 0 );
-			add_action( 'admin_init', array( $this, 'maybe_sync_file' ) );
-			register_deactivation_hook( WC_PLUGIN_FILE, array( $this, 'delete_file' ) );
+		if ( ! Utils::is_enabled() ) {
+			return;
 		}
 
-		if ( $active ) {
+		add_action( 'admin_init', array( $this, 'maybe_sync_file' ) );
+		register_deactivation_hook( WC_PLUGIN_FILE, array( $this, 'delete_file' ) );
+
+		// The web server serves the static file without PHP, so remove it on any request while the store is private.
+		if ( ! Utils::is_public() ) {
+			$this->delete_file();
+			return;
+		}
+
+		add_action( 'parse_request', array( $this, 'maybe_render' ), 0 );
+		if ( $wp_rewrite->using_permalinks() ) {
 			add_rewrite_rule( self::RULE, 'index.php?' . self::QUERY_VAR . '=1', 'top' );
 			add_filter( 'query_vars', array( $this, 'add_query_var' ), 0 );
 		}
@@ -220,6 +226,12 @@ final class UcpDiscovery implements RegisterHooksInterface {
 	 * Failures are silent here: the Agentic Readiness checks report an unreachable or invalid discovery endpoint.
 	 */
 	public function maybe_sync_file(): void {
+		// On while coming soon or on HTTP: the file would publish the profile with no PHP in front of it.
+		if ( Utils::is_enabled() && ! Utils::is_public() ) {
+			$this->delete_file();
+			return;
+		}
+
 		// admin_init also fires for anonymous admin-ajax.php/admin-post.php requests and on every heartbeat.
 		if ( wp_doing_ajax() || ! current_user_can( 'manage_woocommerce' ) ) {
 			return;

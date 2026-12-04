@@ -54,6 +54,19 @@ class Utils {
 	}
 
 	/**
+	 * Whether anonymous agents may read the catalog.
+	 *
+	 * The switch can be on while a required step is open. The discovery profile
+	 * and the UCP routes stay down until the store is live and the home URL is
+	 * HTTPS, the same signals as the launched and https rows in StoreConditions.
+	 *
+	 * @return bool
+	 */
+	public static function is_public(): bool {
+		return self::is_enabled() && wc_site_is_https() && 'yes' !== get_option( 'woocommerce_coming_soon' );
+	}
+
+	/**
 	 * Whether the checkout routes are served.
 	 *
 	 * They take guest orders only and create no account, so a store that requires one serves none of them.

@@ -74,6 +74,8 @@ class UcpCatalog extends ControllerTestCase {
 	protected function setUp(): void {
 		parent::setUp();
 		update_option( self::FEATURE_OPTION, 'yes' );
+		update_option( 'woocommerce_coming_soon', 'no' );
+		add_filter( 'pre_option_home', static fn() => 'https://' . WP_TESTS_DOMAIN );
 		$this->initialize_store_api_server();
 	}
 
@@ -102,6 +104,20 @@ class UcpCatalog extends ControllerTestCase {
 		foreach ( array( '/catalog/search', '/catalog/lookup', '/catalog/product' ) as $path ) {
 			$this->assertSame( 404, $this->post( $path )->get_status(), $path . ' should not be registered' );
 		}
+	}
+
+	/**
+	 * @testdox Coming soon and HTTP leave the catalog routes unregistered even when AI shopping is on.
+	 */
+	public function test_routes_stay_unregistered_while_the_store_is_private(): void {
+		update_option( 'woocommerce_coming_soon', 'yes' );
+		$this->initialize_store_api_server();
+		$this->assertSame( 404, $this->post( '/catalog/search' )->get_status(), 'Coming soon does not publish the catalog' );
+
+		update_option( 'woocommerce_coming_soon', 'no' );
+		add_filter( 'pre_option_home', static fn() => 'http://' . WP_TESTS_DOMAIN, 11 );
+		$this->initialize_store_api_server();
+		$this->assertSame( 404, $this->post( '/catalog/search' )->get_status(), 'HTTP does not publish the catalog' );
 	}
 
 	/**
