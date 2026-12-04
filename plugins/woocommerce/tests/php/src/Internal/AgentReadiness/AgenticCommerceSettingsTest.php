@@ -395,7 +395,6 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 		$this->assertSame( array( 'launched', 'https' ), array_slice( array_column( $checklist['steps'], 'id' ), 0, 2 ), 'Making the store live comes first, then HTTPS' );
 		$this->assertMatchesRegularExpression( '/(Choose a|Publish your) privacy policy page/', $json, 'An open check says what to do' );
 		$this->assertSame( 'Connection URL', $shopping['connection']['title'] );
-		$this->assertSame( home_url( '/.well-known/ucp' ), $shopping['connection']['url'] );
 		$this->assertSame( 'AI tools', $shopping['parent']['text'], 'AI shopping has a breadcrumb back to the landing page' );
 		$this->assertSame( AgenticCommerceSettings::url(), $shopping['parent']['href'] );
 		$this->assertSame( 'AI shopping', $shopping['title'] );
@@ -2958,13 +2957,28 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 	 * @testdox The switch links to how AI shopping works, and the connection URL to a place to test it.
 	 */
 	public function test_switch_and_connection_links(): void {
-		$shopping = $this->shopping();
+		$shopping = $this->shopping( true );
 
 		$this->assertSame( 'Learn how it works', $shopping['ucp']['learn_more']['text'] );
 		$this->assertSame( 'https://woocommerce.com/document/woocommerce-ai/agentic-commerce/', $shopping['ucp']['learn_more']['href'], 'The doc for setting up AI shopping' );
 		$this->assertSame( '/wc/v3/agent-readiness/ucp', $shopping['ucp']['path'], 'The switch saves on its own, as before' );
+		$this->assertSame( home_url( '/.well-known/ucp' ), $shopping['connection']['url'] );
 		$this->assertSame( 'Test the connection in UCP Playground', $shopping['connection']['test']['text'] );
 		$this->assertSame( 'https://ucpplayground.com', $shopping['connection']['test']['href'] );
+	}
+
+	/**
+	 * @testdox With AI shopping off, the connection URL card has no URL to copy or test, and says when it's available.
+	 */
+	public function test_connection_url_waits_for_ai_shopping(): void {
+		$off = $this->shopping();
+		$this->assertFalse( $off['ucp']['enabled'] );
+		$this->assertSame( '', $off['connection']['url'], 'The address doesn\'t answer while AI shopping is off, so the page shows no URL or test link' );
+		$this->assertSame( 'Available once AI shopping is on.', $off['connection']['description'] );
+
+		$on = $this->shopping( true );
+		$this->assertNotSame( '', $on['connection']['url'] );
+		$this->assertSame( 'A separate address, just for AI assistants to connect to your store. It was created automatically.', $on['connection']['description'] );
 	}
 
 	/**

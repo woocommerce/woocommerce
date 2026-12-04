@@ -629,6 +629,33 @@ describe( 'AiShopping', () => {
 		);
 	} );
 
+	it( 'shows no connection URL or test link while AI shopping is off, only why', () => {
+		renderPage(
+			view( {
+				connection: {
+					...view().connection,
+					description: 'Available once AI shopping is on.',
+					url: '',
+				},
+			} )
+		);
+
+		expect(
+			screen.getByText( 'Available once AI shopping is on.' )
+		).toBeInTheDocument();
+		expect(
+			screen.queryByRole( 'textbox', { name: 'Connection URL' } )
+		).not.toBeInTheDocument();
+		expect(
+			screen.queryByRole( 'button', { name: 'Copy' } )
+		).not.toBeInTheDocument();
+		expect(
+			screen.queryByRole( 'link', {
+				name: /Test the connection in UCP Playground/,
+			} )
+		).not.toBeInTheDocument();
+	} );
+
 	it( 'records the Setup checklist, product visibility, Learn how it works, coming soon and connection URL clicks', () => {
 		mockedTrack.mockClear();
 		renderPage(

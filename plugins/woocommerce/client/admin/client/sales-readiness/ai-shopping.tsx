@@ -382,7 +382,11 @@ export default function AiShopping( { view }: { view: ShoppingView } ) {
 				id: 'connection',
 				label: view.connection.title,
 				readOnly: true,
-				render: () => <ConnectionUrl connection={ view.connection } />,
+				// With AI shopping off, the card's description says why there is no URL.
+				render: () =>
+					view.connection.url ? (
+						<ConnectionUrl connection={ view.connection } />
+					) : null,
 			},
 		],
 		[ view, ucp, policies, busy, message ]

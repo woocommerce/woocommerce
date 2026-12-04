@@ -225,6 +225,7 @@ export interface ShoppingView {
 	connection: {
 		title: string;
 		description: string;
+		/** Empty while AI shopping is off: the address doesn't answer then. */
 		url: string;
 		copy: string;
 		copied: string;

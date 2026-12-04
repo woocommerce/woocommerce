@@ -263,10 +263,11 @@ class AgenticCommerceSettingsPage extends \WC_Settings_Page {
 				'description' => __( 'AI assistants share these pages with shoppers. The pages you choose here are also used across the rest of your store.', 'woocommerce' ),
 				'fields'      => $this->policy_fields(),
 			),
+			// The address only answers while UCP is on, so with it off the page shows neither the URL nor its test link.
 			'connection'  => array(
 				'title'       => __( 'Connection URL', 'woocommerce' ),
-				'description' => __( 'A separate address, just for AI assistants to connect to your store. It was created automatically.', 'woocommerce' ),
-				'url'         => home_url( '/.well-known/ucp' ),
+				'description' => $enabled ? __( 'A separate address, just for AI assistants to connect to your store. It was created automatically.', 'woocommerce' ) : __( 'Available once AI shopping is on.', 'woocommerce' ),
+				'url'         => $enabled ? home_url( '/.well-known/ucp' ) : '',
 				'copy'        => __( 'Copy', 'woocommerce' ),
 				'copied'      => __( 'Copied', 'woocommerce' ),
 				'test'        => array(
