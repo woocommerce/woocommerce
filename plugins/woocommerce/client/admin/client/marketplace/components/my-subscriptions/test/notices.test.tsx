@@ -114,7 +114,7 @@ describe( 'Notices', () => {
 			} );
 		} );
 
-		it( 'focuses the new notice and scrolls it into view below the header', () => {
+		it( 'scrolls the new notice into view below the header', () => {
 			const { container } = render( <Notices /> );
 			addNotice( 'first-key', 'Couldn’t update Product Add-Ons.' );
 			scrollIntoView.mockClear();
@@ -132,7 +132,43 @@ describe( 'Notices', () => {
 			expect(
 				scrollIntoView.mock.instances[ 0 ].style.scrollMarginTop
 			).toBe( '16px' );
-			expect( notice ).toHaveFocus();
+		} );
+
+		it.each( [
+			[ 'moves focus to it after a row action', 'row', true ],
+			[ 'keeps focus in a field outside the table', 'search', false ],
+			[ 'leaves focus alone on page load', null, false ],
+		] )( '%s', ( _, focused, movesFocus ) => {
+			const { container } = render(
+				<>
+					<input aria-label="search" />
+					<table className="woocommerce-marketplace__my-subscriptions__table">
+						<tbody>
+							<tr>
+								<td>
+									<button>row</button>
+								</td>
+							</tr>
+						</tbody>
+					</table>
+					<Notices />
+				</>
+			);
+			const before = focused
+				? screen.getByRole( focused === 'row' ? 'button' : 'textbox' )
+				: document.body;
+			before.focus();
+			addNotice( 'review-key' );
+
+			const notice = within( container )
+				.getByText( 'Couldn’t open the review form.' )
+				.closest( '.components-notice' );
+			expect( scrollIntoView ).toHaveBeenCalledTimes( 1 );
+			expect( movesFocus ? notice : before ).toHaveFocus();
+
+			// Without the tabindex left behind, clicking the notice later shows no focus outline.
+			before.focus();
+			expect( notice ).not.toHaveAttribute( 'tabindex' );
 		} );
 
 		it( 'jumps instead of scrolling smoothly when reduced motion is preferred', () => {

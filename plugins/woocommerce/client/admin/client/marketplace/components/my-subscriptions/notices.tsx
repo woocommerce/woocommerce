@@ -38,6 +38,8 @@ const toNoticeAction = ( {
 	return { ...common, onClick: () => onClick?.() };
 };
 
+const SUBSCRIPTIONS_TABLE = '.woocommerce-marketplace__my-subscriptions__table';
+
 const opensInNewTab = (
 	action: NoticeAction
 ): action is NoticeAction & { url: string } =>
@@ -72,9 +74,18 @@ export default function Notices() {
 				.querySelector( '.woocommerce-marketplace__header-container' )
 				?.getBoundingClientRect().height ?? 0;
 		element.style.scrollMarginTop = `${ headerHeight + 16 }px`;
-		// Move focus too, or the next Tab from the row's menu jumps the page back down.
-		element.tabIndex = -1;
-		element.focus( { preventScroll: true } );
+		// After a row action, move focus too, or the next Tab jumps back down to the row. Other notices (page load, refresh) leave focus alone.
+		if (
+			element.ownerDocument.activeElement?.closest( SUBSCRIPTIONS_TABLE )
+		) {
+			element.tabIndex = -1;
+			element.addEventListener(
+				'blur',
+				() => element.removeAttribute( 'tabindex' ),
+				{ once: true }
+			);
+			element.focus( { preventScroll: true } );
+		}
 		element.scrollIntoView( {
 			block: 'nearest',
 			behavior: isReducedMotion ? 'auto' : 'smooth',
