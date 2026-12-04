@@ -5639,6 +5639,22 @@ class Checkout extends \WP_Test_REST_TestCase {
 	}
 
 	/**
+	 * Dispatches a Store API request with a valid nonce.
+	 *
+	 * @param string $method HTTP method.
+	 * @param string $route  Route path.
+	 * @param array  $body   Body parameters.
+	 * @return \WP_REST_Response
+	 */
+	private function dispatch_store_api_request( string $method, string $route, array $body = array() ): \WP_REST_Response {
+		$request = new \WP_REST_Request( $method, $route );
+		$request->set_header( 'Nonce', wp_create_nonce( 'wc_store_api' ) );
+		$request->set_body_params( $body );
+
+		return rest_get_server()->dispatch( $request );
+	}
+
+	/**
 	 * Gives the customer a US billing address matching the shipping address create_pending_order_for_us_customer() sets.
 	 */
 	private function give_customer_us_billing_address(): void {
