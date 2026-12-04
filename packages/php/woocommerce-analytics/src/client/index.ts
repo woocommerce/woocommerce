@@ -36,6 +36,12 @@ jQuery( () => {
 		}
 	} );
 
+	// A delay-JS plugin can hold the WP Consent API script back indefinitely, so clear a stored denial's cookies now.
+	if ( consentManager.getStoredStatisticsChoice() === 'deny' ) {
+		clearTrackingCookies();
+		forgetRecentPages( window.wcAnalytics.cookiePath );
+	}
+
 	consentManager.waitForConsentApi( () =>
 		consentManager.waitForConsentType( () => {
 			if ( consentManager.hasAnalyticsConsent() ) {
