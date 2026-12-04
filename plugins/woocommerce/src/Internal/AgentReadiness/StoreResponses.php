@@ -107,9 +107,10 @@ class StoreResponses {
 	private array $responses = array();
 
 	/**
-	 * How `get()` reached each URL: the redirects it followed, where it stopped when it didn't follow one, and the URL it landed on.
+	 * How `get()` reached each URL: where it stopped when it didn't follow a redirect, the URL it landed on,
+	 * and whether it stopped because a redirect led back to a URL it had already requested.
 	 *
-	 * @var array<string, array{stopped_at:string,final_url:string}>
+	 * @var array<string, array{stopped_at:string,final_url:string,loop?:bool}>
 	 */
 	private array $redirects = array();
 
@@ -234,15 +235,17 @@ class StoreResponses {
 	}
 
 	/**
-	 * The URL of a redirect `get()` did not follow for a URL ('' when none), and the URL it landed on.
+	 * The URL of a redirect `get()` did not follow for a URL ('' when none), the URL it landed on,
+	 * and whether its redirects went round in a loop.
 	 *
 	 * @param string $url URL or path, as given to `get()`.
-	 * @return array{stopped_at:string,final_url:string}
+	 * @return array{stopped_at:string,final_url:string,loop:bool}
 	 */
 	public function redirects( string $url ): array {
-		return $this->redirects[ self::absolute( $url ) ] ?? array(
+		return ( $this->redirects[ self::absolute( $url ) ] ?? array() ) + array(
 			'stopped_at' => '',
 			'final_url'  => '',
+			'loop'       => false,
 		);
 	}
 
@@ -513,8 +516,10 @@ class StoreResponses {
 	 * @return array{status:int,body:string,headers:array<string,string>,truncated:bool}|null
 	 */
 	private function fetch( string $url, int $limit = self::MAX_BYTES ): ?array {
-		$asked = $url;
+		$asked   = $url;
+		$visited = array();
 		for ( $redirects = 0; $redirects <= self::MAX_REDIRECTS; $redirects++ ) {
+			$visited[ $url ]           = true;
 			$this->redirects[ $asked ] = array(
 				'stopped_at' => '',
 				'final_url'  => '',
@@ -538,6 +543,14 @@ class StoreResponses {
 				return $response;
 			}
 			$url = \WP_Http::make_absolute_url( $location, $url );
+			if ( isset( $visited[ $url ] ) ) {
+				$this->redirects[ $asked ] = array(
+					'stopped_at' => $url,
+					'final_url'  => '',
+					'loop'       => true,
+				);
+				return null;
+			}
 			if ( is_string( wp_parse_url( $url, PHP_URL_QUERY ) ) || $redirects >= self::MAX_REDIRECTS ) {
 				$this->redirects[ $asked ]['stopped_at'] = $url;
 				return null;

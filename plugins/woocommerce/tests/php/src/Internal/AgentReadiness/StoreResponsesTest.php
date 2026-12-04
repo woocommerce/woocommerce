@@ -246,13 +246,39 @@ class StoreResponsesTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox A redirect loop on the store's host gives up after two redirects.
+	 * @testdox A redirect back to a URL already requested stops at once and is named as a loop; a chain past two redirects is not a loop.
 	 */
 	public function test_redirect_loop_gives_up(): void {
-		$this->serve( array( home_url( '/loop' ) => self::response( 302, '', array( 'Location' => '/loop' ) ) ) );
+		$this->serve(
+			array(
+				home_url( '/loop' )           => self::response( 302, '', array( 'Location' => '/loop' ) ),
+				home_url( '/sitemap.xml' )    => self::response( 301, '', array( 'Location' => '/wp-sitemap.xml' ) ),
+				home_url( '/wp-sitemap.xml' ) => self::response( 301, '', array( 'Location' => home_url( '/sitemap.xml' ) ) ),
+				home_url( '/a' )              => self::response( 301, '', array( 'Location' => '/b' ) ),
+				home_url( '/b' )              => self::response( 301, '', array( 'Location' => '/c' ) ),
+				home_url( '/c' )              => self::response( 301, '', array( 'Location' => '/d' ) ),
+			)
+		);
+		$sut = new StoreResponses( true );
 
-		$this->assertNull( ( new StoreResponses( true ) )->get( '/loop' ) );
-		$this->assertCount( 3, $this->requested );
+		$this->assertNull( $sut->get( '/loop' ) );
+		$this->assertSame( array( home_url( '/loop' ) ), $this->requested );
+		$this->assertTrue( $sut->redirects( '/loop' )['loop'] );
+
+		$this->assertNull( $sut->get( '/sitemap.xml' ) );
+		$this->assertSame(
+			array(
+				'stopped_at' => home_url( '/sitemap.xml' ),
+				'final_url'  => '',
+				'loop'       => true,
+			),
+			$sut->redirects( '/sitemap.xml' )
+		);
+
+		$this->assertNull( $sut->get( '/a' ) );
+		$this->assertSame( home_url( '/d' ), $sut->redirects( '/a' )['stopped_at'] );
+		$this->assertFalse( $sut->redirects( '/a' )['loop'], 'Too many redirects is not a loop' );
+		$this->assertFalse( $sut->redirects( '/never-asked' )['loop'] );
 	}
 
 	/**

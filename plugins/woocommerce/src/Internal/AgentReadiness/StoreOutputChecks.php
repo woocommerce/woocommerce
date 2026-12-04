@@ -121,6 +121,13 @@ class StoreOutputChecks {
 				$source  = self::search_seen( $responses );
 				$seen_at = '' !== $source ? self::catalog_search_url( $responses ) : '';
 			}
+			if ( in_array( $check['id'], array( 'sitemap_lists_products', 'sitemap_lastmod' ), true ) && false === $ok && '' !== $this->sitemap_loop ) {
+				// A redirect loop shows once, on the sitemap row: a sitemap no one can open has no dates to check.
+				$skipped = 'sitemap_lastmod' === $check['id'];
+				$ok      = $skipped ? null : $ok;
+				$source  = 'redirect_loop';
+				$seen_at = $this->sitemap_loop;
+			}
 			if ( 'llms_txt_links_resolve' === $check['id'] && false === $ok ) {
 				// Where the file comes from picks the fix, and the broken link is named.
 				$source  = $this->llms_txt_source( $responses, true );
@@ -226,6 +233,14 @@ class StoreOutputChecks {
 	 * @var string
 	 */
 	private string $broken_llms_link = '';
+
+	/**
+	 * The sitemap whose redirects went round in a loop in the last sitemap check, or '' when there was none
+	 * or another sitemap loaded: then the loop isn't why the check failed.
+	 *
+	 * @var string
+	 */
+	private string $sitemap_loop = '';
 
 	/**
 	 * Whether the check being run needed a product page and the scan had no product to open.
@@ -761,11 +776,15 @@ class StoreOutputChecks {
 		$seen    = array_fill_keys( $queue, true );
 		$budget  = count( $queue ) + self::MAX_CHILD_SITEMAPS;
 		$unknown = null === $robots;
+		$loaded  = false;
+
+		$this->sitemap_loop = '';
 		for ( $i = 0; isset( $queue[ $i ] ) && $i < $budget; $i++ ) {
 			$body = $this->sitemap_body( $responses, $queue[ $i ], $unknown );
 			if ( null === $body ) {
 				continue;
 			}
+			$loaded = true;
 			if ( $test( $body ) ) {
 				return true;
 			}
@@ -779,6 +798,9 @@ class StoreOutputChecks {
 					$queue[]        = $child;
 				}
 			}
+		}
+		if ( $loaded ) {
+			$this->sitemap_loop = '';
 		}
 		return $unknown ? null : false;
 	}
@@ -795,6 +817,7 @@ class StoreOutputChecks {
 	/**
 	 * Body of a sitemap response with status 200, or null. A failed request, or
 	 * any status other than 200, 404 or 410 (a firewall's 403, a 5xx), marks the check unknown.
+	 * A redirect loop doesn't: it is kept in `$sitemap_loop` instead.
 	 *
 	 * @param StoreResponses $responses Store responses.
 	 * @param string         $url       URL or path.
@@ -803,6 +826,11 @@ class StoreOutputChecks {
 	 */
 	private function sitemap_body( StoreResponses $responses, string $url, bool &$unknown ): ?string {
 		$response = $responses->get( $url );
+		if ( null === $response && $responses->redirects( $url )['loop'] ) {
+			// Crawlers can't open a sitemap that redirects in a loop either, so this is a failure, not couldn't check.
+			$this->sitemap_loop = '' === $this->sitemap_loop ? self::absolute_url( $url ) : $this->sitemap_loop;
+			return null;
+		}
 		if ( null === $response || ! in_array( $response['status'], self::ANSWER_STATUSES, true ) ) {
 			$unknown = true;
 			return null;
