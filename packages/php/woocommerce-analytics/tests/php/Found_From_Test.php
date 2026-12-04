@@ -90,12 +90,20 @@ class Found_From_Test extends BaseTestCase {
 	/**
 	 * Make wc_get_product() return a grouped product with the given children.
 	 *
-	 * @param int   $id       Product id.
-	 * @param int[] $children Child product ids.
+	 * @param int    $id       Product id.
+	 * @param int[]  $children Child product ids.
+	 * @param string $status   Post status.
 	 */
-	private function grouped_product( int $id, array $children ): void {
+	private function grouped_product( int $id, array $children, string $status = 'publish' ): void {
 		global $wc_products_mock;
-		$wc_products_mock[ $id ] = new class( $children ) {
+		$wc_products_mock[ $id ] = new class( $id, $children, $status ) {
+			/**
+			 * Product id.
+			 *
+			 * @var int
+			 */
+			private $id;
+
 			/**
 			 * Child product ids.
 			 *
@@ -104,12 +112,41 @@ class Found_From_Test extends BaseTestCase {
 			private $children;
 
 			/**
+			 * Post status.
+			 *
+			 * @var string
+			 */
+			private $status;
+
+			/**
 			 * Constructor.
 			 *
-			 * @param int[] $children Child product ids.
+			 * @param int    $id       Product id.
+			 * @param int[]  $children Child product ids.
+			 * @param string $status   Post status.
 			 */
-			public function __construct( array $children ) {
+			public function __construct( int $id, array $children, string $status ) {
+				$this->id       = $id;
 				$this->children = $children;
+				$this->status   = $status;
+			}
+
+			/**
+			 * Product id.
+			 *
+			 * @return int
+			 */
+			public function get_id() {
+				return $this->id;
+			}
+
+			/**
+			 * Post status.
+			 *
+			 * @return string
+			 */
+			public function get_status() {
+				return $this->status;
 			}
 
 			/**
@@ -285,6 +322,31 @@ class Found_From_Test extends BaseTestCase {
 		$this->assertSame( 'term:45', $this->found_from_for_add( 21, '/product/gift-set/' ) );
 		$this->assertSame( 'term:45', $this->found_from_for_add( 22, '/product/gift-set/' ) );
 		$this->assertSame( 'product:20', $this->found_from_for_add( 30, '/product/gift-set/' ) );
+	}
+
+	/**
+	 * A grouped product page the shopper cannot read credits that page for every product, like a missing one.
+	 */
+	public function test_an_unreadable_grouped_product_page_does_not_reveal_its_children(): void {
+		$this->grouped_product( 20, array( 21 ), 'private' );
+		$protected_id = wp_insert_post(
+			array(
+				'post_type'     => 'product',
+				'post_status'   => 'publish',
+				'post_title'    => 'Gift set',
+				'post_password' => 'secret',
+			)
+		);
+		$this->grouped_product( $protected_id, array( 21 ) );
+		$this->set_cookie(
+			array(
+				$this->entry( '/product/private-set/', 'product:20', 'term:45' ),
+				$this->entry( '/product/gift-set/', 'product:' . $protected_id, 'term:45' ),
+			)
+		);
+
+		$this->assertSame( 'product:20', $this->found_from_for_add( 21, '/product/private-set/' ) );
+		$this->assertSame( 'product:' . $protected_id, $this->found_from_for_add( 21, '/product/gift-set/' ) );
 	}
 
 	/**
