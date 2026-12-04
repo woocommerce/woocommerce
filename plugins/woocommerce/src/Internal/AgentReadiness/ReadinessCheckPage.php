@@ -429,7 +429,7 @@ class ReadinessCheckPage implements RegisterHooksInterface {
 		} else {
 			$text = sprintf(
 				/* translators: %d: number of setup steps left. */
-				$can_shop ? _n( 'AI assistants can shop your store. %d step left.', 'AI assistants can shop your store. %d steps left.', $left, 'woocommerce' ) : _n( 'AI assistants can’t shop your store yet. %d step left.', 'AI assistants can’t shop your store yet. %d steps left.', $left, 'woocommerce' ),
+				$can_shop ? _n( 'AI assistants can shop your store. %d step left.', 'AI assistants can shop your store. %d steps left.', $left, 'woocommerce' ) : _n( 'AI assistants can\'t shop your store yet. %d step left.', 'AI assistants can\'t shop your store yet. %d steps left.', $left, 'woocommerce' ),
 				$left
 			);
 		}
