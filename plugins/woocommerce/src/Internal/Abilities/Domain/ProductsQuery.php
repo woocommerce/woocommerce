@@ -400,7 +400,7 @@ class ProductsQuery extends AbstractDomainAbility implements AbilityDefinition {
 		$schema['properties']['page']['description']        = __( 'Requested page number. Omitted when continuing with a cursor.', 'woocommerce' );
 		$schema['properties']['next_cursor']                = array(
 			'type'        => 'string',
-			'description' => __( 'Pass this value as cursor for the next batch in descending creation date and ID order. Omitted at the end of the scan.', 'woocommerce' ),
+			'description' => __( 'Opaque identifier for the next batch in descending creation date and ID order. Pass it unchanged as cursor. Omitted at the end of the scan.', 'woocommerce' ),
 		);
 
 		return $schema;
@@ -462,7 +462,7 @@ class ProductsQuery extends AbstractDomainAbility implements AbilityDefinition {
 				'cursor'           => array(
 					'type'        => 'string',
 					'maxLength'   => 64,
-					'description' => __( 'Continue after the last product using next_cursor from the previous response. Repeat the same filters and omit page and id. New products before the cursor are outside this scan.', 'woocommerce' ),
+					'description' => __( 'Pass next_cursor from the previous response exactly as received. Treat it as an opaque identifier. Do not decode, modify, or construct it. Repeat the same filters and omit page and id. New products before the cursor are outside this scan.', 'woocommerce' ),
 				),
 				'page'             => array(
 					'type'    => 'integer',
