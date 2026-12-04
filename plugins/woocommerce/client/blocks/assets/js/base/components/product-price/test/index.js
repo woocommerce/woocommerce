@@ -114,6 +114,53 @@ describe( 'ProductPrice', () => {
 		).toBeInTheDocument();
 	} );
 
+	describe( 'with prices as numeric strings in minor units', () => {
+		test.each( [
+			[ '8000', '10000', '£100.00', '£80.00' ],
+			[ '999', '1000', '£10.00', '£9.99' ],
+			[ '99900', '100000', '£1,000.00', '£999.00' ],
+			[ '0', '1000', '£10.00', '£0.00' ],
+		] )(
+			'shows a discount when price %s is lower than regular price %s',
+			( price, regularPrice, expectedRegular, expectedPrice ) => {
+				render(
+					<ProductPrice
+						price={ price }
+						regularPrice={ regularPrice }
+						currency={ currency }
+					/>
+				);
+
+				expect( screen.getByRole( 'deletion' ) ).toHaveTextContent(
+					expectedRegular
+				);
+				expect( screen.getByRole( 'insertion' ) ).toHaveTextContent(
+					expectedPrice
+				);
+			}
+		);
+
+		test.each( [
+			[ '10000', '10000' ],
+			[ '10000', '8000' ],
+		] )(
+			'does not show a discount when price %s is not lower than regular price %s',
+			( price, regularPrice ) => {
+				render(
+					<ProductPrice
+						price={ price }
+						regularPrice={ regularPrice }
+						currency={ currency }
+					/>
+				);
+
+				expect(
+					screen.queryByRole( 'deletion' )
+				).not.toBeInTheDocument();
+			}
+		);
+	} );
+
 	test( 'renders a single price as a price element', () => {
 		render( <ProductPrice price={ 50 } currency={ currency } /> );
 
