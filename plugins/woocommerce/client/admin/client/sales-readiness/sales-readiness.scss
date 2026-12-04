@@ -436,19 +436,19 @@ body:has(.wc-sales-readiness) {
 		gap: 2px;
 	}
 
-	> .wc-sales-readiness-checked__running {
-		flex-direction: row;
-		align-items: center;
-		gap: var(--wpds-dimension-gap-md);
-
-		.components-spinner {
-			margin: 0;
-		}
-	}
-
 	> button {
 		flex-shrink: 0;
 		white-space: nowrap;
+	}
+}
+
+.wc-sales-readiness-checked__running {
+	display: flex;
+	align-items: center;
+	gap: var(--wpds-dimension-gap-md);
+
+	.components-spinner {
+		margin: 0;
 	}
 }
 
