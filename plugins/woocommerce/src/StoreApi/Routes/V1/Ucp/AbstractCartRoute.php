@@ -248,7 +248,7 @@ abstract class AbstractCartRoute extends StoreApiCartRoute {
 		}
 
 		// Expires with the id, so the session row does too.
-		$cart_token = CartTokenUtils::get_cart_token( $session_key['user_id'], $session_key['exp'] );
+		$cart_token = CartTokenUtils::get_cart_token_with_expiration( $session_key['user_id'], $session_key['exp'] );
 
 		$request->set_header( 'Cart-Token', $cart_token );
 		// phpcs:ignore WooCommerceStoreApi.StoreApi.CartTokenSource.ServerSuperglobalWrite -- A token minted just above for the session the path id names, or a fresh one; put in the slot PHP would have filled from a Cart-Token header.
