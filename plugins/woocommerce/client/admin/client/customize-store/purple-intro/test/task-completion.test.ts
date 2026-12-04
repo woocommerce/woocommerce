@@ -2,7 +2,6 @@
  * External dependencies
  */
 import apiFetch from '@wordpress/api-fetch';
-import type { MouseEvent } from 'react';
 
 /**
  * Internal dependencies
@@ -18,7 +17,7 @@ const createClick = ( keys = {} ) =>
 		ctrlKey: false,
 		shiftKey: false,
 		...keys,
-	} as unknown as MouseEvent< HTMLElement > );
+	} ) as unknown as Parameters< typeof completeTaskThenNavigate >[ 0 ];
 
 const expectTaskSaved = () =>
 	expect( apiFetch ).toHaveBeenCalledWith(

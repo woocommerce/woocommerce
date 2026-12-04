@@ -2,6 +2,7 @@
  * External dependencies
  */
 import { __ } from '@wordpress/i18n';
+// eslint-disable-next-line @wordpress/use-recommended-components -- The design asks for the @wordpress/ui button.
 import { Badge, Button, Text } from '@wordpress/ui';
 import { Icon, check } from '@wordpress/icons';
 import { getAdminLink } from '@woocommerce/settings';

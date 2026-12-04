@@ -18,5 +18,7 @@ export const CardImage = ( { src, alt = '' }: CardImageProps ) => {
 		return null;
 	}
 
-	return <img src={ src } alt={ alt } onError={ () => setHasFailed( true ) } />;
+	return (
+		<img src={ src } alt={ alt } onError={ () => setHasFailed( true ) } />
+	);
 };

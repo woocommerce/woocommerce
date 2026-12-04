@@ -13,7 +13,7 @@ export const getMarketplaceThemesUrl = () =>
 		? getAdminLink( 'themes.php' )
 		: getAdminLink(
 				'admin.php?page=wc-admin&tab=themes&path=%2Fextensions'
-		  );
+			);
 
 /**
  * Classic themes have no Site Editor, so they open in the Customizer.

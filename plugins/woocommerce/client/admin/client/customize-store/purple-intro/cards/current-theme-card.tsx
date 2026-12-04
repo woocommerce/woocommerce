@@ -50,7 +50,7 @@ export const CurrentThemeCard = () => {
 								/* translators: %s: name of the active theme, for example "Twenty Twenty-Four". */
 								__( 'Keep %s', 'woocommerce' ),
 								decodeEntities( theme.name.rendered )
-						  )
+							)
 						: __( 'Keep your current theme', 'woocommerce' ) }
 				</Text>
 				<Text

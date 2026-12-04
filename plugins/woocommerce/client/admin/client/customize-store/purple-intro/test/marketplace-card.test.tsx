@@ -79,7 +79,9 @@ describe( 'MarketplaceCard', () => {
 			expect( container.querySelector( 'img' ) ).not.toBeNull()
 		);
 
-		fireEvent.click( screen.getByRole( 'link', { name: 'Browse themes' } ) );
+		fireEvent.click(
+			screen.getByRole( 'link', { name: 'Browse themes' } )
+		);
 
 		expect( recordEvent ).toHaveBeenCalledWith(
 			'customize_your_store_intro_browse_all_themes_click',
