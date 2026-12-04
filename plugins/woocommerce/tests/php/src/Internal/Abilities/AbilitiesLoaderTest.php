@@ -6393,7 +6393,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * Rebuild the loaded payment gateways from the current options, since init() only appends.
+	 * Rebuild the loaded payment gateways from the current options.
 	 */
 	private static function reload_payment_gateways(): void {
 		WC()->payment_gateways()->payment_gateways = array();
