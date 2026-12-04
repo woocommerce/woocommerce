@@ -412,6 +412,21 @@ class SiteHealthTest extends WC_Unit_Test_Case {
 		}
 
 		$this->assertStringContainsString( 'AllowOverride', $result['description'], 'Apache servers that serve the files should be pointed at their .htaccess setting.' );
+		$this->assertStringContainsString( 'using_apache_server_to_protect_your_uploads_directory', $result['actions'], 'Apache servers should get a link to the Apache configuration guide.' );
+	}
+
+	/**
+	 * @testdox Upload directory protection check asks to check again when it can't tell whether the store has downloadable products.
+	 */
+	public function test_uploads_directory_protection_asks_to_check_again_while_product_data_is_updated(): void {
+		update_option( 'woocommerce_product_lookup_table_is_generating', true );
+		$this->use_temporary_uploads_directory();
+		$this->serve_uploads_directly();
+
+		$result = $this->sut->run_test( 'woocommerce_uploads_directory_protection' );
+
+		$this->assertSame( 'recommended', $result['status'], 'An empty directory should not be critical while product data is being updated.' );
+		$this->assertStringContainsString( 'Check again once the update finishes', $result['description'], 'The description should say why the result may change.' );
 	}
 
 	/**
@@ -446,7 +461,7 @@ class SiteHealthTest extends WC_Unit_Test_Case {
 		$result = $this->sut->run_test( 'woocommerce_uploads_directory_protection' );
 
 		$this->assertSame( 'good', $result['status'], 'Files that are not served should be reported as protected.' );
-		$this->assertStringContainsString( 'Downloadable product files cannot be accessed directly from the web.', $result['description'], 'The protected description should refer to file access.' );
+		$this->assertStringContainsString( 'Files in the WooCommerce uploads directory cannot be accessed directly from the web.', $result['description'], 'The protected description should refer to file access.' );
 	}
 
 	/**

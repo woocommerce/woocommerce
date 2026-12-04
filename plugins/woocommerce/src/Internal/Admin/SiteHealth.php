@@ -195,7 +195,12 @@ class SiteHealth {
 		$actions_html = '';
 		if ( ! $is_good && ! empty( $data['actions'] ) ) {
 			foreach ( $data['actions'] as $action ) {
-				$url           = is_callable( $action['url'] ) ? ( $action['url'] )( $context ) : $action['url'];
+				$url = is_callable( $action['url'] ) ? ( $action['url'] )( $context ) : $action['url'];
+
+				if ( empty( $url ) ) {
+					continue;
+				}
+
 				$actions_html .= $this->get_site_health_action( $url, $action['label'], ! empty( $action['new_tab'] ) );
 			}
 		}
@@ -224,7 +229,8 @@ class SiteHealth {
 	 *   - skip_cron: whether to exclude a direct test from scheduled checks (defaults to true).
 	 *   - good: result data when the check passes (label, description).
 	 *   - fail: result data when the check fails (status defaults to 'recommended', label, description, optional actions).
-	 *     Label, status, and description may be callables that receive the check context.
+	 *     Label, status, and description may be callables that receive the check context. An action URL may be a callable
+	 *     too; the action is left out when it returns an empty value.
 	 *
 	 * @return array<string, array>
 	 */
@@ -261,7 +267,7 @@ class SiteHealth {
 					'description' => function () {
 						return $this->uses_redirect_download_method()
 							? __( 'The directory used for downloadable product files is not browsable from the web.', 'woocommerce' )
-							: __( 'Downloadable product files cannot be accessed directly from the web.', 'woocommerce' );
+							: __( 'Files in the WooCommerce uploads directory cannot be accessed directly from the web.', 'woocommerce' );
 					},
 				),
 				'fail'  => array(
@@ -292,6 +298,10 @@ class SiteHealth {
 							return __( 'WooCommerce could not confirm whether downloadable product files can be accessed directly from the web. This happens when test files cannot be written to the uploads directory, your site cannot make requests to itself, or uploads are served from somewhere else, such as a CDN or behind a login.', 'woocommerce' );
 						}
 
+						if ( ! empty( $context['products_unknown'] ) ) {
+							return __( 'Your web server does not block direct access to the WooCommerce uploads directory. Nothing is stored there right now, but WooCommerce could not check whether your store has downloadable products because product data is being updated. Check again once the update finishes, and block direct access to this directory before you sell downloadable products.', 'woocommerce' ) . $this->get_ignored_htaccess_hint();
+						}
+
 						if ( ! empty( $context['nothing_stored'] ) ) {
 							return __( 'Your web server does not block direct access to the WooCommerce uploads directory. Your store has no downloadable products and nothing stored there is at risk right now, but files added later would be. Block direct access to this directory before you sell downloadable products.', 'woocommerce' ) . $this->get_ignored_htaccess_hint();
 						}
@@ -302,6 +312,20 @@ class SiteHealth {
 						array(
 							'url'     => 'https://woocommerce.com/document/digital-downloadable-product-handling/#protecting-your-uploads-directory',
 							'label'   => __( 'Learn how to protect downloads', 'woocommerce' ),
+							'new_tab' => true,
+						),
+						array(
+							'url'     => fn( ?array $context ) => empty( $context['unverified'] ) && ! empty( $GLOBALS['is_apache'] )
+								? 'https://developer.woocommerce.com/docs/code-snippets/using_apache_server_to_protect_your_uploads_directory/'
+								: '',
+							'label'   => __( 'Apache configuration guide', 'woocommerce' ),
+							'new_tab' => true,
+						),
+						array(
+							'url'     => fn( ?array $context ) => empty( $context['unverified'] ) && ! empty( $GLOBALS['is_nginx'] )
+								? 'https://developer.woocommerce.com/docs/code-snippets/using_nginx_server_to_protect_your_uploads_directory/'
+								: '',
+							'label'   => __( 'NGINX configuration guide', 'woocommerce' ),
 							'new_tab' => true,
 						),
 					),
@@ -754,7 +778,7 @@ class SiteHealth {
 	 * An unprotected directory is only critical when something there is at risk: a downloadable product, or a file
 	 * other than the ones WooCommerce adds itself.
 	 *
-	 * @return bool|array{unverified: true}|array{nothing_stored: true}
+	 * @return bool|array{unverified: true}|array{nothing_stored: true, products_unknown?: true}
 	 */
 	private function is_uploads_directory_protected() {
 		$uses_redirect = $this->uses_redirect_download_method();
@@ -768,23 +792,34 @@ class SiteHealth {
 			return true;
 		}
 
-		if ( ! $uses_redirect && ! $this->store_has_downloadable_products() && ! $this->has_files_in_uploads_directory() ) {
-			return array( 'nothing_stored' => true );
+		if ( $uses_redirect ) {
+			return false;
 		}
 
-		return false;
+		$has_downloadable_products = $this->store_has_downloadable_products();
+
+		if ( true === $has_downloadable_products || $this->has_files_in_uploads_directory() ) {
+			return false;
+		}
+
+		return null === $has_downloadable_products
+			? array(
+				'nothing_stored'   => true,
+				'products_unknown' => true,
+			)
+			: array( 'nothing_stored' => true );
 	}
 
 	/**
 	 * Check whether any product or variation is downloadable.
 	 *
-	 * @return bool True when one is, or when the product lookup table can't tell because it is being regenerated or the query fails.
+	 * @return bool|null True when one is or the query fails, null while the product lookup table is being regenerated.
 	 */
-	private function store_has_downloadable_products(): bool {
+	private function store_has_downloadable_products(): ?bool {
 		global $wpdb;
 
 		if ( get_option( 'woocommerce_product_lookup_table_is_generating' ) ) {
-			return true;
+			return null;
 		}
 
 		$product_id = $wpdb->get_var( "SELECT product_id FROM {$wpdb->wc_product_meta_lookup} WHERE downloadable = 1 LIMIT 1" );
