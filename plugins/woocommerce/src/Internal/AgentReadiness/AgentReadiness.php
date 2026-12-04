@@ -533,14 +533,7 @@ class AgentReadiness {
 		$failed = $report['failed_requests'];
 		return array_values(
 			array_map(
-				static fn( array $request ): array => array(
-					'method'   => (string) ( $request['method'] ?? 'GET' ),
-					'url'      => (string) ( $request['url'] ?? '' ),
-					'status'   => (int) ( $request['status'] ?? 0 ),
-					'location' => (string) ( $request['location'] ?? '' ),
-					'error'    => (string) ( $request['error'] ?? '' ),
-					'ms'       => (int) ( $request['ms'] ?? 0 ),
-				),
+				array( StoreResponses::class, 'redact_failed_request' ),
 				array_filter( $failed, 'is_array' )
 			)
 		);

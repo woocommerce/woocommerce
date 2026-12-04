@@ -285,6 +285,31 @@ class StoreResponsesTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox A redirect that carries a password in the URL is not requested, and a failed URL keeps neither that password nor its query.
+	 */
+	public function test_failed_request_drops_userinfo_and_query(): void {
+		$secret = home_url( '/private?token=secret' );
+		$this->serve(
+			array(
+				home_url( '/gate' ) => self::response( 302, '', array( 'Location' => 'https://user:secret@' . wp_parse_url( home_url(), PHP_URL_HOST ) . '/session' ) ),
+				$secret             => self::response( 403, 'no' ),
+			)
+		);
+		$sut = new StoreResponses( true );
+
+		$this->assertNull( $sut->get( '/gate' ) );
+		$this->assertSame( array( home_url( '/gate' ) ), $this->requested, 'The URL with the password is not requested' );
+		$sut->get( $secret );
+
+		$failed = $sut->failed_requests();
+		$this->assertSame( home_url( '/gate' ), $failed[0]['url'] );
+		$this->assertSame( 'https://' . strtolower( (string) wp_parse_url( home_url(), PHP_URL_HOST ) ) . '/session', $failed[0]['location'] );
+		$this->assertSame( home_url( '/private' ), $failed[1]['url'] );
+		$this->assertStringNotContainsString( 'secret', (string) wp_json_encode( $failed ) );
+		$this->assertSame( 'https://example.org/wp-login.php', StoreResponses::shareable_url( 'HTTPS://user:secret@Example.ORG/wp-login.php?autologin=1#frag' ) );
+	}
+
+	/**
 	 * @testdox A redirect back to a URL already requested stops at once and is named as a loop; a chain past two redirects is not a loop.
 	 */
 	public function test_redirect_loop_gives_up(): void {

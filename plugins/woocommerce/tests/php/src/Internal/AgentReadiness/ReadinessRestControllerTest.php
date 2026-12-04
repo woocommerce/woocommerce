@@ -205,10 +205,10 @@ class ReadinessRestControllerTest extends WC_REST_Unit_Test_Case {
 				'failed_requests' => array(
 					array(
 						'method'   => 'GET',
-						'url'      => 'https://example.org/',
+						'url'      => 'https://example.org/?token=secret',
 						'status'   => 302,
-						'location' => 'https://example.org/wp-login.php?autologin=1',
-						'error'    => '',
+						'location' => 'https://user:secret@example.org/wp-login.php?autologin=1#frag',
+						'error'    => 'Failed https://example.org/?token=secret',
 						'ms'       => 41,
 					),
 					array(
@@ -225,7 +225,10 @@ class ReadinessRestControllerTest extends WC_REST_Unit_Test_Case {
 		);
 		$text = $this->server->dispatch( new WP_REST_Request( 'GET', '/wc/v3/agent-readiness/support-report' ) )->get_data()['text'];
 
-		$this->assertStringContainsString( "### Failed store requests ###\n\nGET https://example.org/: HTTP 302, 41 ms. Redirects to: https://example.org/wp-login.php?autologin=1\nGET https://example.org/llms.txt: no answer, 5003 ms. Error: cURL error 28: Operation timed out\n", $text );
+		$this->assertStringContainsString( "### Failed store requests ###\n\nGET https://example.org/: HTTP 302, 41 ms. Redirects to: https://example.org/wp-login.php. Error: Failed https://example.org/\nGET https://example.org/llms.txt: no answer, 5003 ms. Error: cURL error 28: Operation timed out\n", $text );
+		$this->assertStringNotContainsString( 'autologin', $text );
+		$this->assertStringNotContainsString( 'token=secret', $text );
+		$this->assertStringNotContainsString( 'user:secret', $text );
 		$report = $this->server->dispatch( new WP_REST_Request( 'GET', '/wc/v3/agent-readiness' ) )->get_data()['report'];
 		$this->assertArrayNotHasKey( 'failed_requests', $report, 'Only the support download shows them' );
 

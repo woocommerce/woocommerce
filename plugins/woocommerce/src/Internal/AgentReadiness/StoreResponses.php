@@ -536,8 +536,9 @@ class StoreResponses {
 				'stopped_at' => '',
 				'final_url'  => '',
 			);
-			if ( ! $this->is_store_url( $url ) ) {
-				$this->redirects[ $asked ]['stopped_at'] = $url;
+			if ( self::url_has_userinfo( $url ) || ! $this->is_store_url( $url ) ) {
+				// A login URL can carry the password in the userinfo. Do not request it.
+				$this->redirects[ $asked ]['stopped_at'] = self::url_has_userinfo( $url ) ? self::shareable_url( $url ) : $url;
 				return null;
 			}
 			$response = $this->request( $url, array(), $limit );
@@ -666,14 +667,87 @@ class StoreResponses {
 		}
 		$location       = is_wp_error( $response ) ? '' : wp_remote_retrieve_header( $response, 'location' );
 		$location       = is_array( $location ) ? implode( ', ', $location ) : (string) $location;
-		$this->failed[] = array(
-			'method'   => $method,
+		$this->failed[] = self::redact_failed_request(
+			array(
+				'method'   => $method,
+				'url'      => $url,
+				'status'   => $status,
+				'location' => $location,
+				'error'    => is_wp_error( $response ) ? $response->get_error_message() : '',
+				'ms'       => (int) round( ( microtime( true ) - $started ) * 1000 ),
+			)
+		);
+	}
+
+	/**
+	 * Whether a URL carries HTTP basic-auth details. Those are credentials, so the scan does not request the URL.
+	 *
+	 * @param string $url URL.
+	 * @return bool
+	 */
+	private static function url_has_userinfo( string $url ): bool {
+		$parts = wp_parse_url( $url );
+		return is_array( $parts ) && ( isset( $parts['user'] ) || isset( $parts['pass'] ) );
+	}
+
+	/**
+	 * A URL safe to put in the support download: no userinfo, query or fragment, where a login token or password sits.
+	 * The scheme is lowercased. Anything that is not http(s) is dropped.
+	 *
+	 * @param string $url URL, or several separated by ", ".
+	 * @return string
+	 */
+	public static function shareable_url( string $url ): string {
+		$url = trim( $url );
+		if ( '' === $url ) {
+			return '';
+		}
+		if ( str_contains( $url, ', ' ) ) {
+			$parts = array_map( array( self::class, 'shareable_url' ), explode( ', ', $url ) );
+			return implode( ', ', array_filter( $parts, static fn( string $part ): bool => '' !== $part ) );
+		}
+		$parts = wp_parse_url( $url );
+		if ( ! is_array( $parts ) ) {
+			return substr( $url, 0, strcspn( $url, '?#' ) );
+		}
+		$path = $parts['path'] ?? '';
+		if ( empty( $parts['host'] ) ) {
+			return $path;
+		}
+		$scheme = strtolower( (string) ( $parts['scheme'] ?? '' ) );
+		if ( ! in_array( $scheme, array( 'http', 'https' ), true ) ) {
+			return '';
+		}
+		$port = isset( $parts['port'] ) ? ':' . $parts['port'] : '';
+		return $scheme . '://' . strtolower( (string) $parts['host'] ) . $port . $path;
+	}
+
+	/**
+	 * One failed request with its URL, redirect target and error safe to share.
+	 * Applied when the request is stored and again when the download is built, so a value already in the option is covered.
+	 *
+	 * @param array<string, mixed> $request Failed request.
+	 * @return array{method:string,url:string,status:int,location:string,error:string,ms:int}
+	 */
+	public static function redact_failed_request( array $request ): array {
+		$raw_url      = (string) ( $request['url'] ?? '' );
+		$raw_location = (string) ( $request['location'] ?? '' );
+		$url          = self::shareable_url( $raw_url );
+		$location     = self::shareable_url( $raw_location );
+		$error        = (string) ( $request['error'] ?? '' );
+		if ( '' !== $raw_url && $raw_url !== $url ) {
+			$error = str_replace( $raw_url, $url, $error );
+		}
+		if ( '' !== $raw_location && $raw_location !== $location ) {
+			$error = str_replace( $raw_location, $location, $error );
+		}
+		return array(
+			'method'   => (string) ( $request['method'] ?? 'GET' ),
 			'url'      => $url,
-			'status'   => $status,
-			// Without its query and fragment: a login or SSO redirect can carry a token there, and merchants share the download.
-			'location' => substr( $location, 0, strcspn( $location, '?#' ) ),
-			'error'    => is_wp_error( $response ) ? $response->get_error_message() : '',
-			'ms'       => (int) round( ( microtime( true ) - $started ) * 1000 ),
+			'status'   => (int) ( $request['status'] ?? 0 ),
+			'location' => $location,
+			'error'    => $error,
+			'ms'       => (int) ( $request['ms'] ?? 0 ),
 		);
 	}
 
