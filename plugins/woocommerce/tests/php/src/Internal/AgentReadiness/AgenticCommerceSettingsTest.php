@@ -14,6 +14,7 @@ use Automattic\WooCommerce\Internal\AgentReadiness\RemoteRules;
 use Automattic\WooCommerce\Internal\AgentReadiness\ScheduledScan;
 use Automattic\WooCommerce\Internal\AgentReadiness\StoreConditions;
 use Automattic\WooCommerce\Internal\AgentReadiness\SupportReport;
+use Automattic\WooCommerce\Tests\Helpers\JetpackConnectionManagerTrait;
 use WC_Admin_Settings;
 use WC_Helper_Product;
 use WC_Unit_Test_Case;
@@ -22,6 +23,7 @@ use WC_Unit_Test_Case;
  * Tests for the Agentic commerce settings tab.
  */
 class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
+	use JetpackConnectionManagerTrait;
 
 	/**
 	 * The System Under Test.
@@ -53,6 +55,8 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 			grant_super_admin( get_current_user_id() );
 		}
 		delete_option( 'woocommerce_feature_ucp_enabled' );
+		// Reading the view queues the first check on a store never checked; only the tests about that clear this.
+		update_option( ScheduledScan::FIRST_SCAN_OPTION, 'yes', false );
 		$this->sut = wc_get_container()->get( AgenticCommerceSettings::class );
 	}
 
@@ -62,6 +66,7 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 	public function tearDown(): void {
 		try {
 			set_current_screen( 'front' );
+			$this->reset_jetpack_connection_manager();
 			foreach ( array_reverse( $this->restore ) as $item ) {
 				$item[0]->enabled = $item[1];
 			}
@@ -81,7 +86,7 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 
 		$this->assertCount( 1, $pages );
 		$this->assertInstanceOf( AgenticCommerceSettingsPage::class, $pages[0] );
-		$this->assertSame( 'agentic-commerce', $pages[0]->get_id() );
+		$this->assertSame( 'ai-tools', $pages[0]->get_id() );
 	}
 
 	/**
@@ -92,7 +97,7 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 		$previous = $current_tab;
 		try {
 			$current_tab = AgenticCommerceSettings::TAB; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
-			$this->assertStringContainsString( 'woocommerce-settings-agentic-commerce-tab', $this->sut->handle_admin_body_class( 'wp-admin' ) );
+			$this->assertStringContainsString( 'woocommerce-settings-ai-tools-tab', $this->sut->handle_admin_body_class( 'wp-admin' ) );
 
 			$current_tab = 'checkout'; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
 			$this->assertSame( 'wp-admin', $this->sut->handle_admin_body_class( 'wp-admin' ) );
@@ -201,6 +206,31 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 			AgenticCommerceSettings::connect_redirect()
 		);
 		$this->assertSame( array( 'woocommerce', 'ai-tools' ), get_option( 'jetpack_activation_source' ) );
+	}
+
+	/**
+	 * @testdox Clicking Connect forces WordPress.com registration past the connection package's backoff.
+	 */
+	public function test_connect_action_forces_registration(): void {
+		$calls                = $this->use_recording_jetpack_connection_manager();
+		$_REQUEST['_wpnonce'] = wp_create_nonce( AgenticCommerceSettings::CONNECT_ACTION );
+		// handle_connect() exits after redirecting; stop it at the redirect instead.
+		add_filter(
+			'wp_redirect',
+			static function () {
+				throw new \RuntimeException( 'redirected' );
+			}
+		);
+		try {
+			$this->sut->handle_connect();
+			$this->fail( 'The connect action should redirect.' );
+		} catch ( \RuntimeException $e ) {
+			$this->assertSame( 'redirected', $e->getMessage() );
+		} finally {
+			unset( $_REQUEST['_wpnonce'] );
+		}
+
+		$this->assertSame( array( array( true, true ) ), $calls->getArrayCopy(), 'The connect click should register once, forced.' );
 	}
 
 	/**
@@ -316,6 +346,12 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 		$counts   = array_column( $shopping['visibility']['counts'], null, 'id' );
 
 		$this->assertSame( '1', $counts[ ProductScan::COUNT_AVAILABLE ]['count'] );
+		$this->assertSame( 'Visible once your store is live', $counts[ ProductScan::COUNT_AVAILABLE ]['note'], 'Coming soon mode: the count stays, with when it applies' );
+		$this->assertSame( '', $counts[ ProductScan::COUNT_HIDDEN ]['note'] );
+		update_option( 'woocommerce_coming_soon', 'no' );
+		$live = array_column( $this->shopping()['visibility']['counts'], 'note', 'id' );
+		$this->assertSame( '', $live[ ProductScan::COUNT_AVAILABLE ], 'A live store needs no note' );
+		update_option( 'woocommerce_coming_soon', 'yes' );
 		$stored              = get_option( AgentReadiness::REPORT_OPTION );
 		$stored['products']  = ProductScan::PRODUCT_LIMIT;
 		$stored['available'] = 8400;
@@ -1455,7 +1491,7 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 			$this->assertSame( 'None of your products can be checked yet', $sections[ $id ]['empty']['title'] );
 			$this->assertSame( 'View product visibility', $sections[ $id ]['empty']['link']['text'] );
 			$this->assertStringContainsString( 'section=' . AgenticCommerceSettings::SHOPPING_SECTION, $sections[ $id ]['empty']['link']['href'] );
-			$this->assertStringContainsString( '#wc-agentic-commerce-visibility', $sections[ $id ]['empty']['link']['href'] );
+			$this->assertStringContainsString( '#wc-ai-tools-visibility', $sections[ $id ]['empty']['link']['href'] );
 			$this->assertStringNotContainsString( 'post-new.php', $sections[ $id ]['empty']['link']['href'] );
 		}
 	}
@@ -2225,6 +2261,32 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox The first visit to a store never checked starts the check: the page shows it running with a line on how long to wait, and later visits queue nothing more.
+	 */
+	public function test_first_visit_starts_the_first_check(): void {
+		delete_option( AgentReadiness::REPORT_OPTION );
+		delete_option( ScheduledScan::FIRST_SCAN_OPTION );
+		as_unschedule_all_actions( ScheduledScan::RUN_NOW_HOOK );
+
+		$run = $this->view()['run'];
+		$this->assertTrue( $run['pending'], 'The visit queued the first check' );
+		$this->assertSame( 'Checking your store', $run['message'] );
+		$this->assertSame( 'Your first check can take a few minutes. You can leave this page, and the results show here when it’s done.', $run['note'] );
+		$this->assertNotFalse( as_next_scheduled_action( ScheduledScan::RUN_NOW_HOOK, array(), ScheduledScan::GROUP ) );
+
+		as_unschedule_all_actions( ScheduledScan::RUN_NOW_HOOK );
+		$run = $this->view()['run'];
+		$this->assertFalse( $run['pending'], 'A first check that gave up is not queued again on every visit' );
+		$this->assertSame( '', $run['note'] );
+		$this->assertSame( 'Check your store', $run['label'], 'The merchant can still start one' );
+
+		wc_get_container()->get( ScheduledScan::class )->queue();
+		update_option( AgentReadiness::REPORT_OPTION, array( 'store_checks' => array() ), false );
+		$this->assertSame( '', $this->view()['run']['note'], 'A check after the first one has results to show, so no wait line' );
+		as_unschedule_all_actions( ScheduledScan::RUN_NOW_HOOK );
+	}
+
+	/**
 	 * Date every finished action an hour back, so only what the test does next
 	 * counts as recent queue activity.
 	 */
@@ -2776,12 +2838,12 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 			);
 			return $settings;
 		};
-		add_filter( 'woocommerce_get_settings_agentic-commerce', $add );
+		add_filter( 'woocommerce_get_settings_ai-tools', $add );
 
 		try {
 			$shopping = $this->shopping();
 		} finally {
-			remove_filter( 'woocommerce_get_settings_agentic-commerce', $add );
+			remove_filter( 'woocommerce_get_settings_ai-tools', $add );
 		}
 
 		$this->assertSame( 'example_policy[page]', $this->policy( $shopping, 'example_policy_page_id' )['name'] );
@@ -2811,7 +2873,7 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 			);
 			return $settings;
 		};
-		add_filter( 'woocommerce_get_settings_agentic-commerce', $add );
+		add_filter( 'woocommerce_get_settings_ai-tools', $add );
 		$_POST['example_policy']                             = array( 'page' => (string) $page );
 		$_POST[ AgenticCommerceSettings::TERMS_PAGE_OPTION ] = (string) $page;
 
@@ -2823,7 +2885,7 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 		} finally {
 			$current_section = ''; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Reset after the save.
 			unset( $_POST['example_policy'], $_POST[ AgenticCommerceSettings::TERMS_PAGE_OPTION ] );
-			remove_filter( 'woocommerce_get_settings_agentic-commerce', $add );
+			remove_filter( 'woocommerce_get_settings_ai-tools', $add );
 		}
 
 		$this->assertSame( array( 'page' => (string) $page ), get_option( 'example_policy' ), 'save_fields writes the nested option' );
@@ -2842,7 +2904,7 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 			);
 			return $settings;
 		};
-		add_filter( 'woocommerce_get_settings_agentic-commerce', $add );
+		add_filter( 'woocommerce_get_settings_ai-tools', $add );
 		update_option( 'example_agentic_checkbox', 'yes' );
 		$page = self::factory()->post->create(
 			array(
@@ -2858,7 +2920,7 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 		} finally {
 			$current_section = ''; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Reset after the save.
 			unset( $_POST[ AgenticCommerceSettings::TERMS_PAGE_OPTION ] );
-			remove_filter( 'woocommerce_get_settings_agentic-commerce', $add );
+			remove_filter( 'woocommerce_get_settings_ai-tools', $add );
 		}
 
 		$this->assertSame( (string) $page, (string) get_option( AgenticCommerceSettings::TERMS_PAGE_OPTION ), 'The posted policy field is saved' );

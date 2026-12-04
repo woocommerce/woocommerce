@@ -10,45 +10,11 @@ use Automattic\WooCommerce\Internal\AgentReadiness\RemoteRules;
 use Automattic\WooCommerce\Internal\AgentReadiness\ScheduledScan;
 use Automattic\WooCommerce\Internal\Caches\ProductCache;
 use WC_Helper_Product;
-use WC_Unit_Test_Case;
 
 /**
  * Tests for the background readiness scan.
  */
-class ScheduledScanTest extends WC_Unit_Test_Case {
-
-	/**
-	 * The System Under Test.
-	 *
-	 * @var ScheduledScan
-	 */
-	private $sut;
-
-	/**
-	 * Set up test fixtures.
-	 */
-	public function setUp(): void {
-		parent::setUp();
-		// Report tests stay offline: store output checks would load the test site's pages.
-		StoreOutputChecksTest::block_requests();
-		add_filter( 'woocommerce_agent_readiness_rules_url', '__return_empty_string' );
-		delete_option( AgentReadiness::REPORT_OPTION );
-		as_unschedule_all_actions( ScheduledScan::RUN_NOW_HOOK );
-		as_unschedule_all_actions( ScheduledScan::DAILY_HOOK );
-		as_unschedule_all_actions( ScheduledScan::NEXT_HOOK );
-		delete_option( AgentReadiness::SCAN_OPTION );
-		$this->sut = wc_get_container()->get( ScheduledScan::class );
-	}
-
-	/**
-	 * Tear down test fixtures.
-	 */
-	public function tearDown(): void {
-		as_unschedule_all_actions( ScheduledScan::RUN_NOW_HOOK );
-		as_unschedule_all_actions( ScheduledScan::DAILY_HOOK );
-		as_unschedule_all_actions( ScheduledScan::NEXT_HOOK );
-		parent::tearDown();
-	}
+class ScheduledScanTest extends ScheduledScanTestCase {
 
 	/**
 	 * Ids of the pending actions for a hook.
@@ -67,6 +33,89 @@ class ScheduledScanTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * Waiting first-scan actions.
+	 *
+	 * @return array<int, int>
+	 */
+	private function waiting_scans(): array {
+		return as_get_scheduled_actions(
+			array(
+				'hook'   => ScheduledScan::RUN_NOW_HOOK,
+				'status' => \ActionScheduler_Store::STATUS_PENDING,
+			),
+			'ids'
+		);
+	}
+
+	/**
+	 * @testdox A first scan Action Scheduler refused is not reported as queued or marked as done, so the next visit queues it.
+	 */
+	public function test_queue_first_retries_when_the_scan_was_not_queued(): void {
+		delete_option( AgentReadiness::REPORT_OPTION );
+		$not_queued = static function ( $pre, $timestamp, $hook ) {
+			unset( $timestamp ); // Avoid parameter not used PHPCS errors.
+			return ScheduledScan::RUN_NOW_HOOK === $hook ? 0 : $pre;
+		};
+		add_filter( 'pre_as_schedule_single_action', $not_queued, 10, 3 );
+		try {
+			$this->assertFalse( $this->sut->queue_first() );
+		} finally {
+			remove_filter( 'pre_as_schedule_single_action', $not_queued, 10 );
+		}
+		$this->assertFalse( get_option( ScheduledScan::FIRST_SCAN_OPTION ) );
+
+		$this->assertTrue( $this->sut->queue_first() );
+		$this->assertCount( 1, $this->waiting_scans() );
+	}
+
+	/**
+	 * @testdox A first scan the queue runner finishes before queue_first() returns still counts as queued, so one that gave up is not queued again on the next visit.
+	 */
+	public function test_queue_first_counts_a_scan_that_finished_at_once(): void {
+		delete_option( AgentReadiness::REPORT_OPTION );
+		$finish = static function ( $action_id ) {
+			\ActionScheduler::store()->mark_complete( $action_id );
+		};
+		add_action( 'action_scheduler_stored_action', $finish );
+		try {
+			$this->assertTrue( $this->sut->queue_first() );
+		} finally {
+			remove_action( 'action_scheduler_stored_action', $finish );
+		}
+		$this->assertSame( 'yes', get_option( ScheduledScan::FIRST_SCAN_OPTION ) );
+
+		$this->assertFalse( $this->sut->queue_first() );
+		$this->assertSame( array(), $this->waiting_scans() );
+	}
+
+	/**
+	 * @testdox The first scan is queued once on a store never checked, not again after one gave up, and not on a store already checked or with a scan waiting.
+	 */
+	public function test_queue_first_only_before_the_first_report(): void {
+		delete_option( AgentReadiness::REPORT_OPTION );
+
+		$this->assertTrue( $this->sut->queue_first() );
+		$this->assertFalse( $this->sut->queue_first() );
+		$this->assertCount( 1, $this->waiting_scans(), 'One first scan, however often the page is opened' );
+		$this->assertSame( 'yes', get_option( ScheduledScan::FIRST_SCAN_OPTION ) );
+
+		as_unschedule_all_actions( ScheduledScan::RUN_NOW_HOOK );
+		$this->assertFalse( $this->sut->queue_first() );
+		$this->assertSame( array(), $this->waiting_scans(), 'A first scan that gave up without a report is not queued again on every visit' );
+
+		delete_option( ScheduledScan::FIRST_SCAN_OPTION );
+		$this->sut->queue();
+		$this->assertFalse( $this->sut->queue_first(), 'A scan already waiting is not queued twice' );
+		$this->assertCount( 1, $this->waiting_scans() );
+
+		as_unschedule_all_actions( ScheduledScan::RUN_NOW_HOOK );
+		delete_option( ScheduledScan::FIRST_SCAN_OPTION );
+		update_option( AgentReadiness::REPORT_OPTION, array( 'store_checks' => array() ), false );
+		$this->assertFalse( $this->sut->queue_first(), 'A checked store waits for the daily run or a manual check' );
+		$this->assertSame( array(), $this->waiting_scans() );
+	}
+
+	/**
 	 * @testdox Queueing twice before the scan runs leaves one pending scan.
 	 */
 	public function test_queue_once(): void {
@@ -77,6 +126,166 @@ class ScheduledScanTest extends WC_Unit_Test_Case {
 
 		$this->assertTrue( $this->sut->is_pending() );
 		$this->assertCount( 1, $this->pending( ScheduledScan::RUN_NOW_HOOK ) );
+	}
+
+	/**
+	 * @testdox A scan requested by a merchant logged in by cookie starts Action Scheduler's async queue runner at once, and a second click sends no loopback.
+	 */
+	public function test_queue_starts_the_queue_runner(): void {
+		global $wp_filter;
+		$this->log_in_by_cookie();
+		$handlers = count( $wp_filter['wp_ajax_as_async_request_queue_runner']->callbacks[10] ?? array() );
+
+		$dispatched = $this->dispatches_while(
+			function () {
+				$this->sut->queue();
+				$this->sut->queue();
+			}
+		);
+
+		$this->assertSame( array( false ), $dispatched, 'One loopback request, which the click does not wait for, and none for a second click' );
+		$this->assertCount( $handlers, $wp_filter['wp_ajax_as_async_request_queue_runner']->callbacks[10] ?? array(), 'Adds no second handler for the loopback request' );
+		$this->assertTrue( \ActionScheduler::lock()->is_locked( 'async-request-runner' ), 'Sets the lock Action Scheduler checks before it starts another runner' );
+	}
+
+	/**
+	 * @testdox A scan requested just after an idle admin page still starts the queue runner.
+	 *
+	 * Action Scheduler sets the async runner lock on admin shutdown before it looks for due actions,
+	 * so a page with nothing to run leaves the lock held and sends no loopback.
+	 */
+	public function test_queue_starts_after_an_idle_admin_page(): void {
+		$this->log_in_by_cookie();
+		$screen = get_current_screen();
+		set_current_screen( 'dashboard' );
+		// The same early return as an idle queue: the lock is taken, then allow() declines.
+		add_filter( 'action_scheduler_allow_async_request_runner', '__return_false' );
+		try {
+			$during_page_load = $this->dispatches_while(
+				static function () {
+					\ActionScheduler_QueueRunner::instance()->maybe_dispatch_async_request();
+				},
+				false
+			);
+		} finally {
+			remove_filter( 'action_scheduler_allow_async_request_runner', '__return_false' );
+			set_current_screen( $screen ? $screen->id : 'front' );
+		}
+
+		$this->assertSame( array(), $during_page_load, 'An idle admin page does not start a runner' );
+		$this->assertTrue( \ActionScheduler::lock()->is_locked( 'async-request-runner' ), 'It still leaves the throttle lock set' );
+
+		$dispatched = $this->dispatches_while( array( $this->sut, 'queue' ) );
+
+		$this->assertSame( array( false ), $dispatched, 'The scan starts even though that lock is held' );
+		$this->assertCount( 1, $this->pending( ScheduledScan::RUN_NOW_HOOK ) );
+	}
+
+	/**
+	 * @testdox A requested scan sends no loopback while the queue is already at its batch limit, and stays queued.
+	 */
+	public function test_queue_sends_no_loopback_at_the_batch_limit(): void {
+		$this->log_in_by_cookie();
+		add_filter( 'action_scheduler_queue_runner_concurrent_batches', '__return_zero' );
+		try {
+			$this->assertTrue( \ActionScheduler::runner()->has_maximum_concurrent_batches() );
+			$dispatched = $this->dispatches_while( array( $this->sut, 'queue' ), false );
+		} finally {
+			remove_filter( 'action_scheduler_queue_runner_concurrent_batches', '__return_zero' );
+		}
+
+		$this->assertSame( array(), $dispatched );
+		$this->assertCount( 1, $this->pending( ScheduledScan::RUN_NOW_HOOK ) );
+	}
+
+	/**
+	 * @testdox A requested scan sends no loopback when Action Scheduler's runner filter disallows it.
+	 */
+	public function test_queue_sends_no_loopback_when_the_runner_is_disallowed(): void {
+		$this->log_in_by_cookie();
+		add_filter( 'action_scheduler_allow_async_request_runner', '__return_false', 11 );
+		try {
+			$dispatched = $this->dispatches_while( array( $this->sut, 'queue' ) );
+		} finally {
+			remove_filter( 'action_scheduler_allow_async_request_runner', '__return_false', 11 );
+		}
+
+		$this->assertSame( array(), $dispatched );
+		$this->assertCount( 1, $this->pending( ScheduledScan::RUN_NOW_HOOK ) );
+	}
+
+	/**
+	 * @testdox A scan requested without a login cookie, as over an application password, sends no loopback its nonce check would reject.
+	 */
+	public function test_queue_without_login_cookie_sends_no_loopback(): void {
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+
+		$dispatched = $this->dispatches_while( array( $this->sut, 'queue' ) );
+
+		$this->assertSame( array(), $dispatched );
+		$this->assertCount( 1, $this->pending( ScheduledScan::RUN_NOW_HOOK ) );
+	}
+
+	/**
+	 * @testdox A request whose scan Action Scheduler did not queue, as when another request queued the same unique scan first, sends no loopback.
+	 */
+	public function test_queue_sends_no_loopback_when_nothing_was_queued(): void {
+		$this->log_in_by_cookie();
+		$not_queued = static function ( $pre, $timestamp, $hook ) {
+			unset( $timestamp ); // Avoid parameter not used PHPCS errors.
+			return ScheduledScan::RUN_NOW_HOOK === $hook ? 0 : $pre;
+		};
+		add_filter( 'pre_as_schedule_single_action', $not_queued, 10, 3 );
+		try {
+			$dispatched = $this->dispatches_while( array( $this->sut, 'queue' ) );
+		} finally {
+			remove_filter( 'pre_as_schedule_single_action', $not_queued, 10 );
+		}
+
+		$this->assertSame( array(), $dispatched );
+	}
+
+	/**
+	 * Log in an administrator with a logged-in cookie, as in wp-admin.
+	 */
+	private function log_in_by_cookie(): void {
+		$user_id = self::factory()->user->create( array( 'role' => 'administrator' ) );
+		wp_set_current_user( $user_id );
+		$_COOKIE[ LOGGED_IN_COOKIE ] = wp_generate_auth_cookie( $user_id, time() + HOUR_IN_SECONDS, 'logged_in' );
+	}
+
+	/**
+	 * Run a callback and record the loopback requests it sends.
+	 *
+	 * @param callable $callback     What to run.
+	 * @param bool     $allow_runner Whether to let the runner filter allow a loopback. Tests of that filter pass false.
+	 * @return array The blocking argument of each loopback request.
+	 */
+	private function dispatches_while( callable $callback, bool $allow_runner = true ): array {
+		$dispatched = array();
+		$record     = static function ( $preempt, $args, $url ) use ( &$dispatched ) {
+			if ( is_string( $url ) && str_contains( $url, 'as_async_request_queue_runner' ) ) {
+				$dispatched[] = $args['blocking'] ?? null;
+				return array(
+					'response' => array( 'code' => 200 ),
+					'body'     => '',
+				);
+			}
+			return $preempt;
+		};
+		add_filter( 'pre_http_request', $record, 10, 3 );
+		if ( $allow_runner ) {
+			add_filter( 'action_scheduler_allow_async_request_runner', '__return_true' );
+		}
+		try {
+			$callback();
+		} finally {
+			remove_filter( 'pre_http_request', $record, 10 );
+			if ( $allow_runner ) {
+				remove_filter( 'action_scheduler_allow_async_request_runner', '__return_true' );
+			}
+		}
+		return $dispatched;
 	}
 
 	/**
@@ -237,7 +446,7 @@ class ScheduledScanTest extends WC_Unit_Test_Case {
 	 * @testdox A catalog over the limit lists its best sellers first, most sales first, then the newest changes; one that fits keeps the newest change first.
 	 */
 	public function test_catalog_over_the_limit_lists_best_sellers_first(): void {
-		$ids    = $this->create_products( 3 );
+		$ids    = self::create_products( 3 );
 		$hidden = WC_Helper_Product::create_simple_product();
 		$hidden->set_catalog_visibility( 'hidden' );
 		$hidden->save();
@@ -498,110 +707,10 @@ class ScheduledScanTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * Run the scan's batch actions as Action Scheduler would, until the scan stores its report.
-	 *
-	 * @return int Batch actions run.
-	 */
-	private function run_batches(): int {
-		$runs = 0;
-		while ( $runs < 20 && is_array( get_option( AgentReadiness::SCAN_OPTION ) ) ) {
-			$this->sut->run_batch( get_option( AgentReadiness::SCAN_OPTION )['id'] );
-			++$runs;
-		}
-		return $runs;
-	}
-
-	/**
-	 * Create published simple products quickly, without images, so they fail the image check.
-	 *
-	 * @param int $count Products to create.
-	 * @return array<int, int> Product ids.
-	 */
-	private function create_products( int $count ): array {
-		$ids = array();
-		for ( $i = 0; $i < $count; $i++ ) {
-			$id = wp_insert_post(
-				array(
-					'post_type'   => 'product',
-					'post_status' => 'publish',
-					'post_title'  => 'Product ' . $i,
-				)
-			);
-			wp_set_object_terms( $id, 'simple', 'product_type' );
-			update_post_meta( $id, '_regular_price', '10' );
-			update_post_meta( $id, '_price', '10' );
-			$ids[] = $id;
-		}
-		return $ids;
-	}
-
-	/**
-	 * @testdox A scan tests one batch per action, then stores the same report a single pass gives.
-	 */
-	public function test_scan_runs_one_batch_per_action_and_matches_a_single_pass(): void {
-		$this->create_products( ProductScan::BATCH_SIZE + 1 );
-		$single  = wc_get_container()->get( AgentReadiness::class )->get_report();
-		$batches = array();
-		$count   = static function ( array $product_ids ) use ( &$batches ): void {
-			$batches[] = count( $product_ids );
-		};
-		add_action( 'woocommerce_agent_readiness_scan_batch', $count );
-
-		$this->sut->run();
-		$this->assertTrue( $this->sut->is_pending(), 'A scan testing batches is pending' );
-		$runs = $this->run_batches();
-		remove_action( 'woocommerce_agent_readiness_scan_batch', $count );
-
-		$this->assertSame( array( ProductScan::BATCH_SIZE, 1 ), $batches, 'One batch per action' );
-		$this->assertSame( 3, $runs, 'Two batches, then the report' );
-		$this->assertFalse( $this->sut->is_pending() );
-		$this->assertFalse( as_has_scheduled_action( ScheduledScan::NEXT_HOOK ), 'No retry is left behind' );
-		$report = wc_get_container()->get( AgentReadiness::class )->get_cached_report();
-		$this->assertSame( ProductScan::BATCH_SIZE + 1, $report['products'] );
-		foreach ( array( 'products', 'available', 'channels', 'truncated' ) as $key ) {
-			$this->assertSame( $single[ $key ], $report[ $key ], $key );
-		}
-		$this->assertSame( array_column( $single['checks'], 'count', 'id' ), array_column( $report['checks'], 'count', 'id' ) );
-	}
-
-	/**
-	 * @testdox A batch that ends early is tried again from where the last finished batch stopped.
-	 */
-	public function test_stopped_batch_resumes(): void {
-		$this->create_products( ProductScan::BATCH_SIZE + 1 );
-		$this->sut->run();
-		$chain = get_option( AgentReadiness::SCAN_OPTION )['id'];
-		$this->sut->run_batch( $chain );
-		$crash = static function (): void {
-			throw new \RuntimeException( 'Timed out' );
-		};
-		add_action( 'woocommerce_agent_readiness_scan_batch', $crash );
-		// Action Scheduler has started the queued batch, so it is no longer pending.
-		as_unschedule_all_actions( ScheduledScan::NEXT_HOOK );
-
-		try {
-			$this->sut->run_batch( $chain );
-			$this->fail( 'The batch should have stopped' );
-		} catch ( \RuntimeException $e ) {
-			unset( $e );
-		} finally {
-			remove_action( 'woocommerce_agent_readiness_scan_batch', $crash );
-		}
-
-		$retry = as_next_scheduled_action( ScheduledScan::NEXT_HOOK, array( $chain ), ScheduledScan::GROUP );
-		$this->assertIsInt( $retry, 'A retry is queued' );
-		$this->assertGreaterThan( time() + ScheduledScan::RETRY_AFTER / 2, $retry, 'The retry waits for the stopped action to time out' );
-		$this->assertSame( ProductScan::BATCH_SIZE, get_option( AgentReadiness::SCAN_OPTION )['position'], 'The finished batch is kept' );
-
-		$this->run_batches();
-		$this->assertSame( ProductScan::BATCH_SIZE + 1, wc_get_container()->get( AgentReadiness::class )->get_cached_report()['products'] );
-	}
-
-	/**
 	 * @testdox A batch that fails every time ends the scan after MAX_ATTEMPTS, keeping the last report.
 	 */
 	public function test_batch_that_always_fails_gives_up(): void {
-		$this->create_products( 1 );
+		self::create_products( 1 );
 		update_option( AgentReadiness::REPORT_OPTION, array( 'products' => 7 ) );
 		$this->sut->run();
 		$crash = static function (): void {
@@ -626,121 +735,10 @@ class ScheduledScanTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Giving up after a finished batch removes failure rows that batch wrote for products the last report never covered, and keeps rows a save wrote while the scan ran.
-	 */
-	public function test_give_up_drops_failure_rows_the_last_report_did_not_cover(): void {
-		$ids = $this->create_products( ProductScan::BATCH_SIZE + 1 );
-		update_option( AgentReadiness::REPORT_OPTION, array( 'products' => 7 ) );
-		$this->sut->run();
-		$chain = get_option( AgentReadiness::SCAN_OPTION )['id'];
-		$this->sut->run_batch( $chain );
-		// The scan walks newest products first, so the first batch covers the last id created, not $ids[0].
-		$covered = (int) end( $ids );
-		$this->assertNotEmpty( ProductFailures::stored( $covered ), 'The finished batch wrote failure rows' );
-		// The first product created is left for the next batch. A save checks it now.
-		$saved = (int) $ids[0];
-		$this->assertSame( array(), ProductFailures::stored( $saved ), 'The first batch did not reach it' );
-		ProductFailures::store( $saved, array() );
-
-		$crash = static function (): void {
-			throw new \RuntimeException( 'Fatal on the next batch' );
-		};
-		add_action( 'woocommerce_agent_readiness_scan_batch', $crash );
-		for ( $i = 0; $i < AgentReadiness::MAX_ATTEMPTS; $i++ ) {
-			try {
-				$this->sut->run_batch( $chain );
-			} catch ( \RuntimeException $e ) {
-				unset( $e );
-			}
-		}
-		remove_action( 'woocommerce_agent_readiness_scan_batch', $crash );
-		$this->sut->run_batch( $chain );
-
-		$this->assertFalse( get_option( AgentReadiness::SCAN_OPTION ) );
-		$this->assertSame( array(), ProductFailures::stored( $covered ), 'Rows the abandoned scan added are removed' );
-		$this->assertSame( array( ProductFailures::CHECKED ), ProductFailures::stored( $saved ), 'Rows the save wrote stay' );
-		$this->assertSame( 7, get_option( AgentReadiness::REPORT_OPTION )['products'] );
-	}
-
-	/**
-	 * @testdox A new scan request during a scan starts over, and the replaced scan's actions do nothing.
-	 */
-	public function test_new_request_restarts_the_scan(): void {
-		$this->create_products( ProductScan::BATCH_SIZE + 1 );
-		$this->sut->run();
-		$first = get_option( AgentReadiness::SCAN_OPTION )['id'];
-		$this->sut->run_batch( $first );
-
-		$this->sut->queue();
-		$this->assertTrue( as_has_scheduled_action( ScheduledScan::RUN_NOW_HOOK ), 'A request during a scan queues a new one' );
-		$this->sut->run();
-		$second = get_option( AgentReadiness::SCAN_OPTION );
-
-		$this->assertNotSame( $first, $second['id'] );
-		$this->assertSame( 0, $second['position'] );
-		$this->assertFalse( as_has_scheduled_action( ScheduledScan::NEXT_HOOK, array( $first ) ), 'The old scan has nothing left to run' );
-		$this->sut->run_batch( $first );
-		$this->assertSame( 0, get_option( AgentReadiness::SCAN_OPTION )['position'], 'The old scan changes nothing' );
-
-		$this->run_batches();
-		$this->assertSame( ProductScan::BATCH_SIZE + 1, wc_get_container()->get( AgentReadiness::class )->get_cached_report()['products'] );
-	}
-
-	/**
-	 * @testdox A batch replaced mid-run does not store the failure rows it collected.
-	 */
-	public function test_replaced_batch_does_not_store_failures(): void {
-		$ids = $this->create_products( ProductScan::BATCH_SIZE + 1 );
-		$this->sut->run();
-		$first   = get_option( AgentReadiness::SCAN_OPTION )['id'];
-		$covered = (int) end( $ids );
-
-		$replace = function (): void {
-			$this->sut->run();
-		};
-		add_action( 'woocommerce_agent_readiness_scan_batch', $replace );
-		$this->sut->run_batch( $first );
-		remove_action( 'woocommerce_agent_readiness_scan_batch', $replace );
-
-		$this->assertNotSame( $first, get_option( AgentReadiness::SCAN_OPTION )['id'] );
-		$this->assertSame( array(), ProductFailures::stored( $covered ), 'The replaced batch stored nothing' );
-	}
-
-	/**
-	 * @testdox A scan replaced while its batch stores rows does not write its progress over the new scan.
-	 */
-	public function test_scan_replaced_during_the_store_loop_keeps_the_new_progress(): void {
-		$this->create_products( ProductScan::BATCH_SIZE + 1 );
-		$this->sut->run();
-		$first = get_option( AgentReadiness::SCAN_OPTION )['id'];
-
-		$replaced = false;
-		$replace  = function ( $meta_id, $object_id, $meta_key ) use ( &$replaced ): void {
-			unset( $meta_id, $object_id );
-			if ( $replaced || ProductFailures::META_KEY !== $meta_key ) {
-				return;
-			}
-			$replaced = true;
-			$this->sut->run();
-		};
-		add_action( 'added_post_meta', $replace, 10, 3 );
-		try {
-			$this->sut->run_batch( $first );
-		} finally {
-			remove_action( 'added_post_meta', $replace, 10 );
-		}
-
-		$state = get_option( AgentReadiness::SCAN_OPTION );
-		$this->assertTrue( $replaced );
-		$this->assertNotSame( $first, $state['id'] );
-		$this->assertSame( 0, $state['position'], 'The new scan has not tested a batch yet' );
-	}
-
-	/**
 	 * @testdox A scan that finds nothing changed writes no product meta.
 	 */
 	public function test_unchanged_scan_writes_no_product_meta(): void {
-		$ids = $this->create_products( 2 );
+		$ids = self::create_products( 2 );
 		$this->sut->run();
 		$this->run_batches();
 		$this->assertSame( '', get_post_meta( $ids[0], ProductFailures::WRITTEN_META, true ), 'The scan records no write time' );
@@ -771,11 +769,11 @@ class ScheduledScanTest extends WC_Unit_Test_Case {
 	 * @testdox A report that fails to store leaves the previous report's failure rows in place.
 	 */
 	public function test_failed_report_write_keeps_the_previous_rows(): void {
-		$stale = $this->create_products( 1 )[0];
+		$stale = self::create_products( 1 )[0];
 		ProductFailures::store( $stale, array() );
 		$this->hide_product( $stale );
 		update_option( AgentReadiness::REPORT_OPTION, array( 'products' => 4 ) );
-		$this->create_products( 1 );
+		self::create_products( 1 );
 		$this->sut->run();
 		$keep_old = static function ( $value, $old ) {
 			unset( $value );
@@ -796,8 +794,8 @@ class ScheduledScanTest extends WC_Unit_Test_Case {
 	 * @testdox Rows saved after a product was skipped by its batch are still there when the scan finishes.
 	 */
 	public function test_rows_saved_after_a_skipped_product_stay(): void {
-		$kept  = $this->create_products( 1 )[0];
-		$stale = $this->create_products( 1 )[0];
+		$kept  = self::create_products( 1 )[0];
+		$stale = self::create_products( 1 )[0];
 		ProductFailures::store( $kept, array() );
 		ProductFailures::store( $stale, array() );
 		$this->hide_product( $stale );
@@ -822,7 +820,7 @@ class ScheduledScanTest extends WC_Unit_Test_Case {
 	 * @testdox Giving up after the report is stored keeps the rows that report counts.
 	 */
 	public function test_give_up_after_the_report_is_stored_keeps_its_rows(): void {
-		$product_id = $this->create_products( 1 )[0];
+		$product_id = self::create_products( 1 )[0];
 		$this->sut->run();
 		$this->run_batches();
 		$report = get_option( AgentReadiness::REPORT_OPTION );
@@ -852,7 +850,7 @@ class ScheduledScanTest extends WC_Unit_Test_Case {
 	 * @testdox An empty product list from a successful query is an empty catalog, and a query error stops the scan.
 	 */
 	public function test_empty_product_list_follows_the_query(): void {
-		$this->create_products( 1 );
+		self::create_products( 1 );
 		$selection = static function ( $posts, $query ) {
 			if ( ProductScan::PRODUCT_LIMIT + 1 !== (int) $query->get( 'posts_per_page' ) ) {
 				return $posts;
@@ -890,7 +888,7 @@ class ScheduledScanTest extends WC_Unit_Test_Case {
 	 */
 	public function test_failed_list_query_is_not_cached(): void {
 		global $wpdb;
-		$ids   = $this->create_products( 1 );
+		$ids   = self::create_products( 1 );
 		$break = static function ( $sql ) {
 			return false !== strpos( (string) $sql, 'LIMIT 0, ' . ( ProductScan::PRODUCT_LIMIT + 1 ) ) ? $sql . ' BROKEN' : $sql;
 		};
@@ -937,7 +935,7 @@ class ScheduledScanTest extends WC_Unit_Test_Case {
 	 * @testdox A selected product that still exists but fails to load stops the batch so prior rows stay, and a later batch can finish.
 	 */
 	public function test_product_load_failure_retries_and_keeps_prior_rows(): void {
-		$product_id = $this->create_products( 1 )[0];
+		$product_id = self::create_products( 1 )[0];
 		ProductFailures::store( $product_id, array( 'missing_images' => array() ) );
 		$prior = ProductFailures::stored( $product_id );
 
@@ -975,7 +973,7 @@ class ScheduledScanTest extends WC_Unit_Test_Case {
 	 * @testdox On the last attempt, a product that still fails to load is skipped so the scan finishes and its rows stay.
 	 */
 	public function test_product_load_failure_on_last_attempt_skips_and_keeps_rows(): void {
-		$ids = $this->create_products( 2 );
+		$ids = self::create_products( 2 );
 		ProductFailures::store( $ids[0], array( 'missing_images' => array() ) );
 		$prior = ProductFailures::stored( $ids[0] );
 
@@ -1009,7 +1007,7 @@ class ScheduledScanTest extends WC_Unit_Test_Case {
 	 * @testdox A product deleted between listing and its batch is skipped without retrying the batch.
 	 */
 	public function test_deleted_product_is_skipped_without_retry(): void {
-		$ids = $this->create_products( 2 );
+		$ids = self::create_products( 2 );
 		ProductFailures::store( $ids[0], array() );
 		$this->sut->run();
 		$chain = get_option( AgentReadiness::SCAN_OPTION )['id'];
