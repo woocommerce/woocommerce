@@ -948,7 +948,7 @@ class SiteHealth {
 
 			$response = wp_safe_remote_get( esc_url_raw( $uploads['baseurl'] . '/' . $folder ), array( 'redirection' => 0 ) );
 		} finally {
-			$filesystem->delete( $folder_path . $file_name );
+			$filesystem->delete( $folder_path . $file_name, false, 'f' );
 			$filesystem->rmdir( $folder_path );
 		}
 
