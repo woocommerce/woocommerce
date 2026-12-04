@@ -287,7 +287,7 @@ class Universal_Test extends BaseTestCase {
 		$urls = array_filter(
 			$this->get_pixel_batch_queue(),
 			static function ( $url ) use ( $pixel_url ) {
-				return 0 === strpos( (string) $url, $pixel_url );
+				return '' === $pixel_url || 0 === strpos( (string) $url, $pixel_url );
 			}
 		);
 
