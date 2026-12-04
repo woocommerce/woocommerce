@@ -37,7 +37,8 @@ trait OrderEditTrait {
 	private ?string $recalculate_after_save = null;
 
 	/**
-	 * Product lines for add_queued_products(), which adds them with WC_Order::add_product().
+	 * Product lines that wait for the save. order-update adds them with WC_Order::add_product(), and order-create
+	 * attaches them to the new order.
 	 *
 	 * @var array<int, array{0: \WC_Product, 1: int}>
 	 */
@@ -226,7 +227,7 @@ trait OrderEditTrait {
 	}
 
 	/**
-	 * Check a new product line. The line waits for add_queued_products(), which adds it on save.
+	 * Check a new product line. The line waits for the save of the ability.
 	 *
 	 * @param \WC_Order $order Order.
 	 * @param array     $line  Product line input.
