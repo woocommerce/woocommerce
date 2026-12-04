@@ -55,17 +55,28 @@ class ProductFields {
 	 * @param \WC_Product $product Product, not a variation.
 	 */
 	public static function brand( \WC_Product $product ): string {
+		return implode( ', ', self::brand_names( $product ) );
+	}
+
+	/**
+	 * Brand names brand() joins, in that order. One entry per term, so two
+	 * brands are not one name that happens to contain a comma.
+	 *
+	 * @param \WC_Product $product Product, not a variation.
+	 * @return array<int, string>
+	 */
+	private static function brand_names( \WC_Product $product ): array {
 		foreach ( array( 'product_brand', 'pwb-brand', 'yith_product_brand' ) as $taxonomy ) {
 			if ( ! taxonomy_exists( $taxonomy ) ) {
 				continue;
 			}
 			$terms = get_the_terms( $product->get_id(), $taxonomy );
 			if ( is_array( $terms ) && ! empty( $terms ) ) {
-				return implode( ', ', wp_list_pluck( $terms, 'name' ) );
+				return array_map( 'strval', wp_list_pluck( $terms, 'name' ) );
 			}
 		}
 		$values = array_map( 'trim', self::attribute_values( $product, array( 'brand' ) ) );
-		return implode( ', ', array_diff( $values, array( '' ) ) );
+		return array_values( array_diff( $values, array( '' ) ) );
 	}
 
 	/**
@@ -75,8 +86,12 @@ class ProductFields {
 	 * @param \WC_Product $product Product, not a variation.
 	 */
 	public static function is_store_brand( \WC_Product $product ): bool {
+		$names = self::brand_names( $product );
+		if ( 1 !== count( $names ) ) {
+			return false;
+		}
 		$store = wc_strtolower( self::plain_text( (string) get_bloginfo( 'name' ) ) );
-		return '' !== $store && wc_strtolower( self::plain_text( self::brand( $product ) ) ) === $store;
+		return '' !== $store && wc_strtolower( self::plain_text( $names[0] ) ) === $store;
 	}
 
 	/**

@@ -205,6 +205,12 @@ class ReadinessChecksTest extends WC_Unit_Test_Case {
 			wp_set_object_terms( $product->get_id(), 'Acme', 'product_brand' );
 			$this->assertFalse( ProductFields::is_store_brand( wc_get_product( $product->get_id() ) ), 'Another brand' );
 
+			update_option( 'blogname', 'Salt, Pepper' );
+			wp_set_object_terms( $product->get_id(), array( 'Salt', 'Pepper' ), 'product_brand' );
+			$this->assertFalse( ProductFields::is_store_brand( wc_get_product( $product->get_id() ) ), 'Two brands joined with a comma are not one brand' );
+			wp_set_object_terms( $product->get_id(), 'Salt, Pepper', 'product_brand' );
+			$this->assertTrue( ProductFields::is_store_brand( wc_get_product( $product->get_id() ) ), 'One brand whose name contains a comma' );
+
 			update_option( 'blogname', '' );
 			wp_set_object_terms( $product->get_id(), array(), 'product_brand' );
 			$this->assertFalse( ProductFields::is_store_brand( wc_get_product( $product->get_id() ) ), 'No store name and no brand' );
@@ -435,6 +441,56 @@ class ReadinessChecksTest extends WC_Unit_Test_Case {
 		remove_filter( 'query', $small );
 		sort( $batched );
 		$this->assertSame( $found, $batched, 'Read in small batches' );
+	}
+
+	/**
+	 * @testdox A shared barcode follows gtin(): the first row of a field, and a scalar value. A failed page is not kept.
+	 */
+	public function test_shared_gtins_follow_the_product_gtin(): void {
+		$simple = static fn(): int => WC_Helper_Product::create_simple_product()->get_id();
+
+		$empty_first = $simple();
+		add_post_meta( $empty_first, '_alg_ean', '' );
+		add_post_meta( $empty_first, '_alg_ean', '4006381333931' );
+		update_post_meta( $empty_first, '_ts_gtin', '73513537' );
+		update_post_meta( $simple(), '_alg_ean', '4006381333931' );
+
+		$serialized = $simple();
+		update_post_meta( $serialized, '_alg_ean', array( '96385074' ) );
+		update_post_meta( $simple(), '_global_unique_id', '96385074' );
+
+		$found = ( new ProductScan() )->shared_gtins();
+		$this->assertSame( array(), $found, 'An empty first row and a non-scalar value are not the GTIN gtin() reads' );
+
+		$fail = static function ( $query ) {
+			return is_string( $query ) && false !== strpos( $query, "pm.meta_key IN ( '_global_unique_id'" )
+				? 'SELECT 1 FROM wc_ar_missing_gtin_table'
+				: $query;
+		};
+		add_filter( 'query', $fail );
+		global $wpdb;
+		$suppress = $wpdb->suppress_errors( true );
+		$scan     = new ProductScan();
+		try {
+			$scan->shared_gtins();
+			$this->fail( 'A failed page was stored as the whole catalog' );
+		} catch ( \RuntimeException $exception ) {
+			$this->assertStringContainsString( 'shared barcodes', $exception->getMessage() );
+		} finally {
+			remove_filter( 'query', $fail );
+			$wpdb->suppress_errors( $suppress );
+		}
+
+		$saw  = false;
+		$mark = static function ( $query ) use ( &$saw ) {
+			$saw = $saw || ( is_string( $query ) && false !== strpos( $query, "pm.meta_key IN ( '_global_unique_id'" ) );
+			return $query;
+		};
+		add_filter( 'query', $mark );
+		$again = $scan->shared_gtins();
+		remove_filter( 'query', $mark );
+		$this->assertTrue( $saw, 'The lookup runs again instead of reusing the failed page' );
+		$this->assertSame( array(), $again );
 	}
 
 	/**

@@ -160,7 +160,12 @@ class ProductsList {
 			ProductFailures::forget( $product_id );
 			return;
 		}
-		$result = $this->agent_readiness->check_product( $product );
+		try {
+			$result = $this->agent_readiness->check_product( $product );
+		} catch ( \RuntimeException $exception ) {
+			// The product is already saved. A failed barcode lookup must not replace the stored result or fail the save.
+			return;
+		}
 		if ( null === $result ) {
 			ProductFailures::forget( $product_id );
 			return;

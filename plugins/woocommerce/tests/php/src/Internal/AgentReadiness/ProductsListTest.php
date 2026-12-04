@@ -154,6 +154,39 @@ class ProductsListTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox A save keeps the stored result when the shared-barcode lookup fails.
+	 */
+	public function test_save_keeps_rows_when_shared_barcode_lookup_fails(): void {
+		$product = WC_Helper_Product::create_simple_product();
+		$this->readiness->refresh_report();
+		$before = ProductFailures::for_product( $product->get_id() );
+		$this->assertNotSame( array(), $before );
+
+		$stored = get_option( AgentReadiness::REPORT_OPTION );
+		unset( $stored['shared_gtins'] );
+		update_option( AgentReadiness::REPORT_OPTION, $stored, false );
+
+		$fail = static function ( $query ) {
+			return is_string( $query ) && false !== strpos( $query, "pm.meta_key IN ( '_global_unique_id'" )
+				? 'SELECT 1 FROM wc_ar_missing_gtin_table'
+				: $query;
+		};
+		add_filter( 'query', $fail );
+		global $wpdb;
+		$suppress = $wpdb->suppress_errors( true );
+		try {
+			$product->set_name( 'Still saved' );
+			$product->save();
+		} finally {
+			remove_filter( 'query', $fail );
+			$wpdb->suppress_errors( $suppress );
+		}
+
+		$this->assertSame( 'Still saved', wc_get_product( $product->get_id() )->get_name() );
+		$this->assertSame( $before, ProductFailures::for_product( $product->get_id() ) );
+	}
+
+	/**
 	 * @testdox A save that changes only a barcode plugin's GTIN tests the product again.
 	 */
 	public function test_barcode_plugin_gtin_save_is_rechecked(): void {

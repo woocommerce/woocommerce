@@ -812,7 +812,7 @@ class UcpProductMapper implements ProductShapeMapperInterface {
 
 	/**
 	 * Build a variant's barcodes from its GTIN, read as AI shopping health reads it (WooCommerce's GTIN
-	 * field, else a barcode plugin's), then normalized and validated as the product structured data does.
+	 * field, else a barcode plugin's). Digits only, and only a GTIN with a valid check digit.
 	 *
 	 * A variation's GTIN is its own: the parent's identifies a different item.
 	 *
@@ -825,7 +825,7 @@ class UcpProductMapper implements ProductShapeMapperInterface {
 			return array();
 		}
 		$gtin = (string) $structured_data->prepare_gtin( ProductFields::gtin( $product ) );
-		if ( ! $structured_data->is_valid_gtin( $gtin ) ) {
+		if ( ! ProductFields::is_valid_gtin( $gtin ) ) {
 			return array();
 		}
 

@@ -120,6 +120,12 @@ class ProductScan {
 	public const GTIN_BATCH = 10000;
 
 	/**
+	 * Temporary table of normalised GTIN keys and their product ids. The database
+	 * holds it, so a large catalog does not keep every distinct GTIN in PHP.
+	 */
+	private const GTIN_OWNER_TABLE = 'wc_ar_gtin_owner';
+
+	/**
 	 * Normalised GTIN keys carried by more than one published product.
 	 *
 	 * @var array<string, true>|null
@@ -576,7 +582,7 @@ class ProductScan {
 			'intval',
 			$wpdb->get_col(
 				$wpdb->prepare(
-					// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- One %d placeholder per product.
+					// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- One %d placeholder per product.
 					"SELECT ID FROM {$wpdb->posts} WHERE post_type = 'product_variation' AND post_parent IN ({$placeholders})",
 					array_map( 'intval', $product_ids )
 				)
@@ -757,98 +763,197 @@ class ProductScan {
 	/**
 	 * Shared GTIN keys, read from the catalog the first time they're needed.
 	 *
-	 * @return array<string, bool>
+	 * @return array<string, true>
+	 *
+	 * @throws \RuntimeException When a catalog query fails. Nothing is cached, so the next read tries again.
 	 */
 	private function shared_gtin_keys(): array {
 		if ( null === $this->shared_gtins ) {
 			global $wpdb;
 
-			// Read from postmeta, not wc_product_meta_lookup: imports and direct
-			// meta writes skip both the lookup table and core's uniqueness check.
-			// The GTINs are compared in PHP, with the same normalisation the checks
-			// use: SQLite (Studio, Playground) has no TRIM( LEADING ) and no charset
-			// introducers, and its IF() is always false for a comparison.
-			// Rows come in post order, in batches, so each item's GTIN is picked as
-			// ProductFields::gtin() picks it: WooCommerce's field, else the first
-			// barcode plugin field that has one. Memory holds one owner id per
-			// distinct GTIN.
-			$keys      = array_merge( array( '_global_unique_id' ), ProductFields::GTIN_PLUGIN_META_KEYS );
-			$positions = array_flip( $keys );
-			$in        = implode( ', ', array_fill( 0, count( $keys ), '%s' ) );
-			$owners    = array();
-			$shared    = array();
-			$record    = static function ( int $owner, string $gtin ) use ( &$owners, &$shared ): void {
-				$key = ProductFields::gtin_key( $gtin );
-				if ( ! isset( $owners[ $key ] ) ) {
-					$owners[ $key ] = $owner;
-				} elseif ( $owners[ $key ] !== $owner ) {
-					$shared[ $key ] = true;
-				}
-			};
-
-			$last_post = 0;
-			$last_meta = 0;
-			$item      = 0;
-			$owner     = 0;
-			$position  = PHP_INT_MAX;
-			$gtin      = '';
-			do {
-				// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- $in holds placeholders.
-				$rows = (array) $wpdb->get_results(
-					$wpdb->prepare(
-						"
-						SELECT pm.post_id, pm.meta_id, CASE WHEN p.post_type = %s THEN p.post_parent ELSE p.ID END AS owner_id, pm.meta_key, pm.meta_value
-						FROM {$wpdb->postmeta} pm
-						INNER JOIN {$wpdb->posts} p ON p.ID = pm.post_id
-						INNER JOIN {$wpdb->posts} owner ON owner.ID = CASE WHEN p.post_type = %s THEN p.post_parent ELSE p.ID END
-						WHERE pm.meta_key IN ( {$in} )
-							AND ( pm.post_id > %d OR ( pm.post_id = %d AND pm.meta_id > %d ) )
-							AND pm.meta_value != ''
-							AND p.post_type IN ( %s, %s )
-							AND p.post_status = %s
-							AND owner.post_status = %s
-						ORDER BY pm.post_id, pm.meta_id
-						LIMIT %d
-						",
-						array_merge(
-							array( 'product_variation', 'product_variation' ),
-							$keys,
-							array( $last_post, $last_post, $last_meta, 'product', 'product_variation', 'publish', 'publish', self::GTIN_BATCH )
-						)
-					),
-					ARRAY_N
-				);
-				// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber
-				foreach ( $rows as $row ) {
-					$last_post = (int) $row[0];
-					$last_meta = (int) $row[1];
-					if ( $last_post !== $item ) {
-						if ( '' !== $gtin ) {
-							$record( $owner, $gtin );
-						}
-						$item     = $last_post;
-						$owner    = (int) $row[2];
-						$position = PHP_INT_MAX;
-						$gtin     = '';
-					}
-					$row_position = $positions[ (string) $row[3] ] ?? PHP_INT_MAX;
-					if ( $row_position >= $position ) {
-						continue;
-					}
-					$value = ProductFields::normalise_gtin( (string) $row[4] );
-					if ( '' !== $value ) {
-						$position = $row_position;
-						$gtin     = $value;
-					}
-				}
-			} while ( array() !== $rows );
-			if ( '' !== $gtin ) {
-				$record( $owner, $gtin );
+			$this->open_gtin_owner_table();
+			try {
+				$shared = $this->read_shared_gtin_keys();
+			} finally {
+				// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- The name is a class constant.
+				$wpdb->query( 'DROP TEMPORARY TABLE IF EXISTS `' . self::GTIN_OWNER_TABLE . '`' );
 			}
-
 			$this->shared_gtins = $shared;
 		}
 		return $this->shared_gtins;
+	}
+
+	/**
+	 * A temporary table for one shared-GTIN read. Dropped by shared_gtin_keys().
+	 *
+	 * @throws \RuntimeException When the table cannot be created.
+	 */
+	private function open_gtin_owner_table(): void {
+		global $wpdb;
+
+		// phpcs:disable WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- The name is a class constant.
+		$wpdb->query( 'DROP TEMPORARY TABLE IF EXISTS `' . self::GTIN_OWNER_TABLE . '`' );
+		$wpdb->last_error = '';
+		$wpdb->query(
+			'CREATE TEMPORARY TABLE `' . self::GTIN_OWNER_TABLE . '` (
+				gtin_key text NOT NULL,
+				owner_id bigint NOT NULL
+			)'
+		);
+		// phpcs:enable WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		if ( '' !== self::db_error() ) {
+			throw new \RuntimeException( 'Agent readiness could not list shared barcodes.' );
+		}
+	}
+
+	/**
+	 * GTIN keys carried by more than one published product.
+	 *
+	 * Read from postmeta, not wc_product_meta_lookup: imports and direct meta
+	 * writes skip both the lookup table and core's uniqueness check. Each item's
+	 * GTIN is picked as ProductFields::gtin() picks it, including an empty or
+	 * non-scalar first row for a field, and the keys are written to the temporary
+	 * table so PHP keeps one page, not the catalog.
+	 *
+	 * @return array<string, true>
+	 *
+	 * @throws \RuntimeException When a catalog query fails.
+	 */
+	private function read_shared_gtin_keys(): array {
+		global $wpdb;
+
+		$keys      = array_merge( array( '_global_unique_id' ), ProductFields::GTIN_PLUGIN_META_KEYS );
+		$positions = array_flip( $keys );
+		$in        = implode( ', ', array_fill( 0, count( $keys ), '%s' ) );
+		$pending   = array();
+		$remember  = function ( int $owner, string $gtin ) use ( &$pending ): void {
+			$pending[] = array( ProductFields::gtin_key( $gtin ), $owner );
+			if ( count( $pending ) >= 100 ) {
+				$this->insert_gtin_owners( $pending );
+				$pending = array();
+			}
+		};
+
+		$last_post = 0;
+		$last_meta = 0;
+		$item      = 0;
+		$owner     = 0;
+		$position  = PHP_INT_MAX;
+		$gtin      = '';
+		$seen      = array();
+		do {
+			$wpdb->last_error = '';
+			// phpcs:disable WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- $in holds placeholders.
+			$rows = $wpdb->get_results(
+				$wpdb->prepare(
+					"
+					SELECT pm.post_id, pm.meta_id, CASE WHEN p.post_type = %s THEN p.post_parent ELSE p.ID END AS owner_id, pm.meta_key, pm.meta_value
+					FROM {$wpdb->postmeta} pm
+					INNER JOIN {$wpdb->posts} p ON p.ID = pm.post_id
+					INNER JOIN {$wpdb->posts} owner ON owner.ID = CASE WHEN p.post_type = %s THEN p.post_parent ELSE p.ID END
+					WHERE pm.meta_key IN ( {$in} )
+						AND ( pm.post_id > %d OR ( pm.post_id = %d AND pm.meta_id > %d ) )
+						AND p.post_type IN ( %s, %s )
+						AND p.post_status = %s
+						AND owner.post_status = %s
+					ORDER BY pm.post_id, pm.meta_id
+					LIMIT %d
+					",
+					array_merge(
+						array( 'product_variation', 'product_variation' ),
+						$keys,
+						array( $last_post, $last_post, $last_meta, 'product', 'product_variation', 'publish', 'publish', self::GTIN_BATCH )
+					)
+				),
+				ARRAY_N
+			);
+			// phpcs:enable WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber
+			if ( '' !== self::db_error() ) {
+				throw new \RuntimeException( 'Agent readiness could not list shared barcodes.' );
+			}
+			foreach ( (array) $rows as $row ) {
+				$last_post = (int) $row[0];
+				$last_meta = (int) $row[1];
+				if ( $last_post !== $item ) {
+					if ( '' !== $gtin ) {
+						$remember( $owner, $gtin );
+					}
+					$item     = $last_post;
+					$owner    = (int) $row[2];
+					$position = PHP_INT_MAX;
+					$gtin     = '';
+					$seen     = array();
+				}
+				$meta_key = (string) $row[3];
+				if ( isset( $seen[ $meta_key ] ) ) {
+					continue;
+				}
+				$seen[ $meta_key ] = true;
+				$row_position      = $positions[ $meta_key ] ?? PHP_INT_MAX;
+				if ( $row_position >= $position ) {
+					continue;
+				}
+				$raw   = maybe_unserialize( $row[4] );
+				$value = ProductFields::normalise_gtin( is_scalar( $raw ) ? (string) $raw : '' );
+				if ( '' !== $value ) {
+					$position = $row_position;
+					$gtin     = $value;
+				}
+			}
+		} while ( array() !== (array) $rows );
+		if ( '' !== $gtin ) {
+			$remember( $owner, $gtin );
+		}
+		$this->insert_gtin_owners( $pending );
+
+		$wpdb->last_error = '';
+		// One past the stored limit is enough to know the list will not be kept.
+		// phpcs:disable WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- The name is a class constant.
+		$found = $wpdb->get_col(
+			$wpdb->prepare(
+				'SELECT gtin_key FROM `' . self::GTIN_OWNER_TABLE . '` GROUP BY gtin_key HAVING COUNT( DISTINCT owner_id ) > 1 LIMIT %d',
+				self::SHARED_GTINS_LIMIT + 1
+			)
+		);
+		// phpcs:enable WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		if ( '' !== self::db_error() ) {
+			throw new \RuntimeException( 'Agent readiness could not list shared barcodes.' );
+		}
+		return array_fill_keys( array_map( 'strval', (array) $found ), true );
+	}
+
+	/**
+	 * Write one page of GTIN owners. A repeated owner for the same key still counts once.
+	 *
+	 * @param array<int, array{0:string,1:int}> $rows Key and owner id.
+	 *
+	 * @throws \RuntimeException When the insert fails.
+	 */
+	private function insert_gtin_owners( array $rows ): void {
+		if ( array() === $rows ) {
+			return;
+		}
+		global $wpdb;
+
+		$placeholders = array();
+		$args         = array();
+		foreach ( $rows as $row ) {
+			$placeholders[] = '(%s,%d)';
+			$args[]         = $row[0];
+			$args[]         = $row[1];
+		}
+		$wpdb->last_error = '';
+		// phpcs:disable WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Placeholders match $args. The name is a class constant.
+		$wpdb->query(
+			$wpdb->prepare(
+				'INSERT INTO `' . self::GTIN_OWNER_TABLE . '` (gtin_key, owner_id) VALUES ' . implode( ',', $placeholders ),
+				$args
+			)
+		);
+		// phpcs:enable WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		if ( '' !== self::db_error() ) {
+			throw new \RuntimeException( 'Agent readiness could not list shared barcodes.' );
+		}
 	}
 
 	/**

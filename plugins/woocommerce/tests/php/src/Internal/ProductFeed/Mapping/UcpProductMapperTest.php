@@ -441,6 +441,10 @@ class UcpProductMapperTest extends \WC_Unit_Test_Case {
 
 		$this->assertSame( '4006381333931', $mapper->map_product( $product )['variants'][0]['barcodes'][0]['value'] );
 
+		$product->update_meta_data( '_alg_ean', '4006381333932' );
+		$product->save();
+		$this->assertArrayNotHasKey( 'barcodes', $mapper->map_product( $product )['variants'][0], 'A plugin barcode with a bad check digit is left out' );
+
 		$product->set_global_unique_id( '036000291452' );
 		$product->save();
 
