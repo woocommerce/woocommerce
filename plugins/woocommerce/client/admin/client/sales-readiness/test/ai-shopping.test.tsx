@@ -792,7 +792,7 @@ describe( 'AiShopping', () => {
 			value: undefined,
 			configurable: true,
 		} );
-		renderPage( view() );
+		renderPage( view( { ucp: { ...view().ucp, enabled: true } } ) );
 		fireEvent.click( screen.getByRole( 'button', { name: 'Copy' } ) );
 		expect(
 			screen.getByRole( 'button', { name: 'Copy' } )
