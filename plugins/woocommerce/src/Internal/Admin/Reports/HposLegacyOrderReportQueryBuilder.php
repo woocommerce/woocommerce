@@ -862,9 +862,10 @@ class HposLegacyOrderReportQueryBuilder {
 	 */
 	private function translate_legacy_sql_fragment( string $fragment ): string {
 		// Currency selects no longer join metadata, so callers' references to that alias need the HPOS column too.
-		// Skip string literals while allowing backtick-quoted table and column names.
+		// Skip string literals while allowing backtick-quoted table and column names. Any other
+		// backtick-quoted identifier is skipped whole, as it may contain the reference as plain text.
 		$currency_pattern = <<<'REGEX'
-/(?:'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*")(*SKIP)(*F)|(?<![\w.`])(`?)(parent_)?meta__order_currency\1\s*\.\s*(`?)meta_value\3(?![\w`])/
+/(?:'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*")(*SKIP)(*F)|(?<![\w.`])(`?)(parent_)?meta__order_currency\1\s*\.\s*(`?)meta_value\3(?![\w`])|`(?:[^`]|``)*`(*SKIP)(*F)/
 REGEX;
 		$fragment         = (string) preg_replace_callback(
 			$currency_pattern,

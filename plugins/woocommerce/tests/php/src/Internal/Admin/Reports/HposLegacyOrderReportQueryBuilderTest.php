@@ -285,6 +285,8 @@ class HposLegacyOrderReportQueryBuilderTest extends WC_Unit_Test_Case {
 	 *           ["'prefix meta__order_currency.meta_value'", "'prefix meta__order_currency.meta_value'"]
 	 *           ["\"prefix parent_meta__order_currency.meta_value\"", "\"prefix parent_meta__order_currency.meta_value\""]
 	 *           ["`meta__order_currency.meta_value`", "`meta__order_currency.meta_value`"]
+	 *           ["`prefix meta__order_currency.meta_value suffix`", "`prefix meta__order_currency.meta_value suffix`"]
+	 *           ["`a parent_meta__order_currency.meta_value b` DESC, meta__order_currency.meta_value ASC", "`a parent_meta__order_currency.meta_value b` DESC, orders.currency ASC"]
 	 *           ["custom_meta__order_currency.meta_value", "custom_meta__order_currency.meta_value"]
 	 *           ["order_item_meta__order_currency.meta_value", "order_item_meta__order_currency.meta_value"]
 	 *           ["meta__order_currency.meta_value_suffix", "meta__order_currency.meta_value_suffix"]
