@@ -1421,10 +1421,12 @@ function wc_transaction_query( $type = 'start', $force = false ) {
 			return;
 		}
 
-		DatabaseTransaction::track_caller( $type );
 		switch ( $type ) {
 			case 'commit':
-				$wpdb->query( 'COMMIT' );
+				// A failed COMMIT counts as a rollback, so the after-commit callbacks never run for a lost write.
+				if ( false === $wpdb->query( 'COMMIT' ) ) {
+					$type = 'rollback';
+				}
 				break;
 			case 'rollback':
 				$wpdb->query( 'ROLLBACK' );
@@ -1433,6 +1435,7 @@ function wc_transaction_query( $type = 'start', $force = false ) {
 				$wpdb->query( 'START TRANSACTION' );
 				break;
 		}
+		DatabaseTransaction::track_caller( $type );
 	}
 }
 

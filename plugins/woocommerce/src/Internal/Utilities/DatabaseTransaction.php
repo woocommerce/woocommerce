@@ -31,6 +31,9 @@ defined( 'ABSPATH' ) || exit;
  * Raw START TRANSACTION, COMMIT or ROLLBACK queries and DDL statements still end the transaction, because
  * MySQL commits before them. The queries after them commit or roll back when run() ends.
  *
+ * after_commit() queues a callback until the outermost transaction commits, and drops it when a rollback
+ * comes first.
+ *
  * @internal
  * @since 11.4.0
  */
@@ -68,6 +71,20 @@ final class DatabaseTransaction {
 	 * @var bool
 	 */
 	private static $lost = false;
+
+	/**
+	 * Depth that counts as no open transaction. The test bootstrap raises it to the transaction it owns.
+	 *
+	 * @var int
+	 */
+	private static $base = 0;
+
+	/**
+	 * Callbacks that wait for the commit.
+	 *
+	 * @var callable[]
+	 */
+	private static $pending = array();
 
 	/**
 	 * Run the callback in a transaction. Commit when it returns, roll back when it returns a WP_Error or
@@ -130,7 +147,40 @@ final class DatabaseTransaction {
 			);
 		}
 
+		if ( ! is_wp_error( $result ) ) {
+			self::run_pending();
+		}
+
 		return $result;
+	}
+
+	/**
+	 * Run the callback once the outermost transaction commits, or right away when no transaction is open. A
+	 * rollback before the commit drops it, also the rollback of a savepoint. A callback that throws stops the callbacks
+	 * after it, which are dropped too, and the exception reaches the caller that committed. A commit through
+	 * wc_transaction_query() logs the exception instead, so that function does not throw after a COMMIT.
+	 *
+	 * @param callable $callback Callback to run.
+	 */
+	public static function after_commit( callable $callback ): void {
+		self::$pending[] = $callback;
+		self::run_pending();
+	}
+
+	/**
+	 * Run the queued callbacks in order when no transaction is open. The queue is emptied first, so a callback
+	 * that throws leaves nothing behind for a later commit.
+	 */
+	private static function run_pending(): void {
+		if ( self::$depth > self::$base || self::$caller_open ) {
+			return;
+		}
+
+		$pending       = self::$pending;
+		self::$pending = array();
+		foreach ( $pending as $callback ) {
+			$callback();
+		}
 	}
 
 	/**
@@ -149,6 +199,22 @@ final class DatabaseTransaction {
 	 */
 	public static function track_caller( string $type ): void {
 		self::$caller_open = 'commit' !== $type && 'rollback' !== $type;
+		if ( 'rollback' === $type ) {
+			self::$pending = array();
+		}
+		try {
+			self::run_pending();
+		} catch ( \Throwable $e ) {
+			try {
+				wc_get_logger()->error(
+					sprintf( 'An after-commit callback threw after a COMMIT from wc_transaction_query(): %s', $e->getMessage() ),
+					array( 'source' => 'database-transaction' )
+				);
+			} catch ( \Throwable $logging_error ) {
+				// A logging failure must not make wc_transaction_query() throw after the COMMIT.
+				unset( $logging_error );
+			}
+		}
 	}
 
 	/**
@@ -166,11 +232,17 @@ final class DatabaseTransaction {
 	/**
 	 * Start the transaction, or set a savepoint inside the open one. Other code uses run(). wc_transaction_query()
 	 * calls this method inside an open transaction, and the test bootstrap calls it one time, because the test
-	 * case owns the transaction that every test runs in.
+	 * case owns the transaction that every test runs in. The bootstrap passes true, so queued callbacks run when
+	 * the code under test commits, and not only when that transaction ends.
+	 *
+	 * @param bool $base Whether the level counts as no open transaction.
 	 */
-	public static function start(): void {
+	public static function start( bool $base = false ): void {
 		self::query( 0 === self::$depth ? 'START TRANSACTION' : 'SAVEPOINT wc_' . self::$depth );
 		++self::$depth;
+		if ( $base ) {
+			self::$base = self::$depth;
+		}
 	}
 
 	/**
@@ -185,7 +257,8 @@ final class DatabaseTransaction {
 
 	/**
 	 * Close the given level and every level that a caller left open inside it. After an error that lost the
-	 * write, roll back instead of committing. A COMMIT can fail too, when Galera finds a certification conflict.
+	 * write, roll back instead of committing. A COMMIT that fails, for example on a Galera certification conflict,
+	 * counts as a lost write, as in wc_transaction_query().
 	 *
 	 * @param int  $level  Level to close. 0 is the transaction itself.
 	 * @param bool $commit Whether to keep the changes.
@@ -195,13 +268,19 @@ final class DatabaseTransaction {
 		$commit = $commit && ! self::$lost;
 		$level  = max( 0, $level );
 		if ( 0 === $level ) {
-			self::query( $commit ? 'COMMIT' : 'ROLLBACK' );
+			if ( ! self::query( $commit ? 'COMMIT' : 'ROLLBACK' ) && $commit ) {
+				$commit     = false;
+				self::$lost = self::$watching;
+			}
 		} else {
 			// A deadlock already dropped the savepoint, so rolling back to it is expected to fail.
 			self::query( ( $commit ? 'RELEASE SAVEPOINT wc_' : 'ROLLBACK TO SAVEPOINT wc_' ) . $level, self::$lost );
 		}
 		self::check_last_error();
 		self::$depth = $level;
+		if ( ! $commit || self::$lost ) {
+			self::$pending = array();
+		}
 	}
 
 	/**
@@ -237,14 +316,16 @@ final class DatabaseTransaction {
 	 *
 	 * @param string $sql   Statement. The only variable part is an integer level.
 	 * @param bool   $quiet Whether to keep an expected failure out of the output.
+	 * @return bool Whether the statement succeeded.
 	 */
-	private static function query( string $sql, bool $quiet = false ): void {
+	private static function query( string $sql, bool $quiet = false ): bool {
 		global $wpdb;
 
 		$suppress = $quiet ? $wpdb->suppress_errors() : null;
-		$wpdb->query( $sql ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- The only variable part is an integer level.
+		$result   = $wpdb->query( $sql ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- The only variable part is an integer level.
 		if ( null !== $suppress ) {
 			$wpdb->suppress_errors( $suppress );
 		}
+		return false !== $result;
 	}
 }
