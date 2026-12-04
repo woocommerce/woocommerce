@@ -120,6 +120,22 @@
 		aspect-ratio: 4 / 3;
 	}
 
+	&__thumbnails {
+		position: absolute;
+		inset: var(--wpds-dimension-padding-lg);
+		display: grid;
+		grid-template: repeat(2, minmax(0, 1fr)) / repeat(2, minmax(0, 1fr));
+		gap: var(--wpds-dimension-gap-sm);
+
+		img {
+			width: 100%;
+			height: 100%;
+			object-fit: cover;
+			object-position: top;
+			border-radius: var(--wpds-border-radius-sm);
+		}
+	}
+
 	// The placeholder WordPress shows on Appearance > Themes (.theme-screenshot.blank in wp-admin/css/themes.css).
 	&.is-blank &__media {
 		background-image: url(data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAYAAADED76LAAAALElEQVQYGWO8d+/efwYkoKioiMRjYGBC4WHhUK6A8T8QIJt8//59ZC493AAAQssKpBK4F5AAAAAASUVORK5CYII=);
