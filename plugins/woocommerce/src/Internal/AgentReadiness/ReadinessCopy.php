@@ -218,14 +218,19 @@ final class ReadinessCopy {
 					$count > 1 ? __( 'Find them in Products, and add a brand to each one. If you make your own products, use your store name as the brand.', 'woocommerce' ) : __( 'If you make your own products, use your store name as the brand.', 'woocommerce' )
 				);
 			case 'missing_gtin':
+				$gs1 = _x( 'GS1', 'organization that issues barcode numbers', 'woocommerce' );
 				return self::product(
 					/* translators: %s: names of up to three products, such as "Blue hoodie and Red cap", or number of products. */
 					self::title( $count, $names, _n( 'Add a barcode number to %s', 'Add barcode numbers to %s', $count, 'woocommerce' ), __( 'Add a barcode number to a product', 'woocommerce' ), sprintf( _n( 'Add a barcode number to %s product', 'Add barcode numbers to %s products', $count, 'woocommerce' ), $n ) ),
 					__( 'Barcode numbers, like a UPC, EAN, or ISBN, help AI assistants match your products to what shoppers search for.', 'woocommerce' ),
-					__( 'Use the number from the packaging or your supplier, never one you make up. Barcode numbers are optional for products you make yourself. You can get them from GS1.', 'woocommerce' ),
+					sprintf(
+						/* translators: %s: GS1, the organization that issues barcode numbers. */
+						__( 'Use the number from the packaging or your supplier, never one you make up. Barcode numbers are optional for products you make yourself. You can get them from %s.', 'woocommerce' ),
+						$gs1
+					),
 					array(
 						'href' => self::GS1_URL,
-						'text' => 'GS1',
+						'text' => $gs1,
 					)
 				);
 			case 'invalid_gtin':
