@@ -151,6 +151,10 @@ class ScheduledScan implements RegisterHooksInterface {
 		$queue = ! $this->is_pending() && null === $this->agent_readiness->get_cached_report();
 		if ( $queue ) {
 			$this->queue();
+			// Action Scheduler can refuse the action. Then nothing is marked, so a later visit tries again.
+			if ( ! $this->is_pending() ) {
+				return false;
+			}
 		}
 		// Set even when nothing was queued: a scan that gives up isn't retried on every visit. Check your store still queues one.
 		update_option( self::FIRST_SCAN_OPTION, 'yes', false );

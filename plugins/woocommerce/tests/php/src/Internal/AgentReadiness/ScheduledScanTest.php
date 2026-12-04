@@ -48,6 +48,27 @@ class ScheduledScanTest extends ScheduledScanTestCase {
 	}
 
 	/**
+	 * @testdox A first scan Action Scheduler refused is not reported as queued or marked as done, so the next visit queues it.
+	 */
+	public function test_queue_first_retries_when_the_scan_was_not_queued(): void {
+		delete_option( AgentReadiness::REPORT_OPTION );
+		$not_queued = static function ( $pre, $timestamp, $hook ) {
+			unset( $timestamp ); // Avoid parameter not used PHPCS errors.
+			return ScheduledScan::RUN_NOW_HOOK === $hook ? 0 : $pre;
+		};
+		add_filter( 'pre_as_schedule_single_action', $not_queued, 10, 3 );
+		try {
+			$this->assertFalse( $this->sut->queue_first() );
+		} finally {
+			remove_filter( 'pre_as_schedule_single_action', $not_queued, 10 );
+		}
+		$this->assertFalse( get_option( ScheduledScan::FIRST_SCAN_OPTION ) );
+
+		$this->assertTrue( $this->sut->queue_first() );
+		$this->assertCount( 1, $this->waiting_scans() );
+	}
+
+	/**
 	 * @testdox The first scan is queued once on a store never checked, not again after one gave up, and not on a store already checked or with a scan waiting.
 	 */
 	public function test_queue_first_only_before_the_first_report(): void {
