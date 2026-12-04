@@ -234,21 +234,21 @@ abstract class AbstractCartRoute extends StoreApiCartRoute {
 			throw new \RuntimeException( 'The cart is unavailable after its session failed to load.' );
 		}
 
-		$session_key = Utils::session_id_payload( $this->route_cart_id( $request ) );
+		$session_id_payload = Utils::session_id_payload( $this->route_cart_id( $request ) );
 
-		if ( '' === $session_key['user_id'] ) {
+		if ( '' === $session_id_payload['user_id'] ) {
 			// Creation starts from a fresh guest session: its key is minted here, never
 			// inherited from a Cart-Token header or from the logged-in user. Without this the
 			// token handler would key an empty session on the user id and overwrite the
 			// shopper's own session row on save.
-			$session_key = array(
+			$session_id_payload = array(
 				'user_id' => wc_rand_hash( 't_', 30 ),
 				'exp'     => time() + Utils::session_lifetime(),
 			);
 		}
 
 		// Expires with the id, so the session row does too.
-		$cart_token = CartTokenUtils::get_cart_token_with_expiration( $session_key['user_id'], $session_key['exp'] );
+		$cart_token = CartTokenUtils::get_cart_token_with_expiration( $session_id_payload['user_id'], $session_id_payload['exp'] );
 
 		$request->set_header( 'Cart-Token', $cart_token );
 		// phpcs:ignore WooCommerceStoreApi.StoreApi.CartTokenSource.ServerSuperglobalWrite -- A token minted just above for the session the path id names, or a fresh one; put in the slot PHP would have filled from a Cart-Token header.
@@ -264,7 +264,7 @@ abstract class AbstractCartRoute extends StoreApiCartRoute {
 		// that cookie or guest session instead of the id it named. Drop it unless it already is
 		// the token handler for this id, so a legitimate request keeps its own loaded cart.
 		$session = WC()->session;
-		if ( ! $session instanceof SessionHandler || (string) $session->get_customer_id() !== $session_key['user_id'] ) {
+		if ( ! $session instanceof SessionHandler || (string) $session->get_customer_id() !== $session_id_payload['user_id'] ) {
 			$this->discard_preloaded_cart_session();
 		}
 
