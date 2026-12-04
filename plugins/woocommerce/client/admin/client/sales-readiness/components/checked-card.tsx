@@ -105,9 +105,7 @@ export const CheckedCard = ( {
 						disabled={ view.run.pending || running }
 						onClick={ onRun }
 					>
-						{ checking
-							? __( 'Check again', 'woocommerce' )
-							: view.run.label }
+						{ view.run.label }
 					</Button>
 				</div>
 				{ ! checking && <RunStatus run={ view.run } /> }
