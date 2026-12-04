@@ -665,8 +665,13 @@ class StoreResponses {
 		if ( 'POST' === $method && 400 === $status && is_array( json_decode( wp_remote_retrieve_body( $response ), true ) ) ) {
 			return;
 		}
-		$location       = is_wp_error( $response ) ? '' : wp_remote_retrieve_header( $response, 'location' );
-		$location       = is_array( $location ) ? implode( ', ', $location ) : (string) $location;
+		$location = is_wp_error( $response ) ? '' : wp_remote_retrieve_header( $response, 'location' );
+		if ( is_array( $location ) ) {
+			$shared   = array_map( array( self::class, 'shareable_url' ), $location );
+			$location = implode( ', ', array_filter( $shared, static fn( string $part ): bool => '' !== $part ) );
+		} else {
+			$location = (string) $location;
+		}
 		$this->failed[] = self::redact_failed_request(
 			array(
 				'method'   => $method,
@@ -687,14 +692,19 @@ class StoreResponses {
 	 */
 	private static function url_has_userinfo( string $url ): bool {
 		$parts = wp_parse_url( $url );
-		return is_array( $parts ) && ( isset( $parts['user'] ) || isset( $parts['pass'] ) );
+		if ( ! is_array( $parts ) ) {
+			// A port PHP rejects makes wp_parse_url() fail, and the password would still be in the string.
+			return 1 === preg_match( '~^[a-z][a-z0-9+.-]*://[^/?#]*@~i', $url );
+		}
+		return isset( $parts['user'] ) || isset( $parts['pass'] );
 	}
 
 	/**
 	 * A URL safe to put in the support download: no userinfo, query or fragment, where a login token or password sits.
-	 * The scheme is lowercased. Anything that is not http(s) is dropped.
+	 * The scheme is lowercased. Anything that is not http(s), or that cannot be parsed, is dropped.
+	 * Several Location values are separated by ", " followed by a URL. A comma inside one value's query is not another URL.
 	 *
-	 * @param string $url URL, or several separated by ", ".
+	 * @param string $url URL, or several http(s) URLs separated by ", ".
 	 * @return string
 	 */
 	public static function shareable_url( string $url ): string {
@@ -702,17 +712,18 @@ class StoreResponses {
 		if ( '' === $url ) {
 			return '';
 		}
-		if ( str_contains( $url, ', ' ) ) {
-			$parts = array_map( array( self::class, 'shareable_url' ), explode( ', ', $url ) );
+		if ( 1 === preg_match( '/,\s+https?:\/\//i', $url ) ) {
+			$parts = preg_split( '/,\s+(?=https?:\/\/)/i', $url );
+			$parts = array_map( array( self::class, 'shareable_url' ), is_array( $parts ) ? $parts : array() );
 			return implode( ', ', array_filter( $parts, static fn( string $part ): bool => '' !== $part ) );
 		}
 		$parts = wp_parse_url( $url );
 		if ( ! is_array( $parts ) ) {
-			return substr( $url, 0, strcspn( $url, '?#' ) );
+			return '';
 		}
 		$path = $parts['path'] ?? '';
 		if ( empty( $parts['host'] ) ) {
-			return $path;
+			return str_starts_with( $path, '/' ) ? $path : '';
 		}
 		$scheme = strtolower( (string) ( $parts['scheme'] ?? '' ) );
 		if ( ! in_array( $scheme, array( 'http', 'https' ), true ) ) {

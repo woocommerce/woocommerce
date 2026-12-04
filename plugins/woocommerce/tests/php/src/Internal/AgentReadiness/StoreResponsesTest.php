@@ -307,6 +307,10 @@ class StoreResponsesTest extends WC_Unit_Test_Case {
 		$this->assertSame( home_url( '/private' ), $failed[1]['url'] );
 		$this->assertStringNotContainsString( 'secret', (string) wp_json_encode( $failed ) );
 		$this->assertSame( 'https://example.org/wp-login.php', StoreResponses::shareable_url( 'HTTPS://user:secret@Example.ORG/wp-login.php?autologin=1#frag' ) );
+		$this->assertSame( 'https://example.org/login', StoreResponses::shareable_url( 'https://example.org/login?next=/, token=secret' ) );
+		$this->assertSame( '', StoreResponses::shareable_url( 'https://user:secret@example.org:99999/login' ) );
+		$this->assertSame( 'https://example.org/a, https://example.org/b', StoreResponses::shareable_url( 'https://example.org/a?x=1, https://user:pw@example.org/b?token=secret#frag' ) );
+		$this->assertSame( '/wp-login.php', StoreResponses::shareable_url( '/wp-login.php?autologin=1' ) );
 	}
 
 	/**
