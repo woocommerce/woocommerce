@@ -9,7 +9,6 @@ defined( 'ABSPATH' ) || exit;
 
 use Automattic\WooCommerce\Admin\API\Reports\Variations\DataStore as VariationsDataStore;
 use Automattic\WooCommerce\Admin\API\Reports\DataStoreInterface;
-use Automattic\WooCommerce\Admin\API\Reports\TimeInterval;
 use Automattic\WooCommerce\Admin\API\Reports\StatsDataStoreTrait;
 
 /**
@@ -233,7 +232,9 @@ class DataStore extends VariationsDataStore implements DataStoreInterface {
 		}
 
 		$this->interval_query->add_sql_clause( 'order_by', $this->get_sql_clause( 'order_by' ) );
-		$this->interval_query->add_sql_clause( 'limit', $this->get_sql_clause( 'limit' ) );
+		if ( ! $exact_zero_fill ) {
+			$this->interval_query->add_sql_clause( 'limit', $this->get_sql_clause( 'limit' ) );
+		}
 		$this->interval_query->add_sql_clause( 'select', ", MAX({$table_name}.date_created) AS datetime_anchor" );
 		if ( '' !== $selections ) {
 			$this->interval_query->add_sql_clause( 'select', ', ' . $selections );
@@ -255,27 +256,16 @@ class DataStore extends VariationsDataStore implements DataStoreInterface {
 		$data->totals    = $totals;
 		$data->intervals = $intervals;
 
-		if ( $exact_zero_fill || TimeInterval::intervals_missing( $expected_interval_count, $db_interval_count, $params['per_page'], $query_args['page'], $query_args['order'], $query_args['orderby'], count( $intervals ) ) ) {
-			$this->fill_in_missing_intervals_for_page(
-				$db_intervals,
-				$query_args['adj_after'],
-				$query_args['adj_before'],
-				$query_args['interval'],
-				$data,
-				$this->get_missing_interval_page_context( $query_args, $params, $db_interval_count, $expected_interval_count, $exact_zero_fill )
-			);
-			$this->sort_intervals( $data, $query_args['orderby'], $query_args['order'] );
-			$this->remove_extra_records( $data, $query_args['page'], $params['per_page'], $db_interval_count, $expected_interval_count, $query_args['orderby'], $query_args['order'] );
-		} else {
-			$this->update_interval_boundary_dates( $query_args['after'], $query_args['before'], $query_args['interval'], $data->intervals );
-		}
-
-		if ( $hidden_orderby ) {
-			unset( $data->totals->{$query_args['orderby']} );
-			foreach ( $data->intervals as $idx => $interval ) {
-				unset( $data->intervals[ $idx ][ $query_args['orderby'] ] );
-			}
-		}
+		$this->assemble_interval_page(
+			$db_intervals,
+			$query_args,
+			$params,
+			$data,
+			$db_interval_count,
+			$expected_interval_count,
+			$exact_zero_fill,
+			$hidden_orderby
+		);
 		$segmenter->add_intervals_segments( $data, $intervals_query, $table_name );
 
 		return $data;

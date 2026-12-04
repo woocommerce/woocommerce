@@ -8,7 +8,6 @@ namespace Automattic\WooCommerce\Admin\API\Reports\Coupons\Stats;
 defined( 'ABSPATH' ) || exit;
 use Automattic\WooCommerce\Admin\API\Reports\Coupons\DataStore as CouponsDataStore;
 use Automattic\WooCommerce\Admin\API\Reports\DataStoreInterface;
-use Automattic\WooCommerce\Admin\API\Reports\TimeInterval;
 use Automattic\WooCommerce\Admin\API\Reports\StatsDataStoreTrait;
 
 /**
@@ -190,13 +189,6 @@ class DataStore extends CouponsDataStore implements DataStoreInterface {
 			'where_time_clause' => $this->total_query->get_sql_clause( 'where_time' ),
 			'where_clause'      => $this->total_query->get_sql_clause( 'where' ),
 		);
-		$intervals_query       = array(
-			'select_clause'     => $this->get_sql_clause( 'select' ),
-			'from_clause'       => $this->interval_query->get_sql_clause( 'join' ),
-			'where_time_clause' => $this->interval_query->get_sql_clause( 'where_time' ),
-			'where_clause'      => $this->interval_query->get_sql_clause( 'where' ),
-			'limit'             => $this->get_sql_clause( 'limit' ),
-		);
 		$segmenter             = new Segmenter( $query_args, $this->report_columns );
 		$totals[0]['segments'] = $segmenter->get_totals_segments( $totals_query, $table_name );
 		$totals                = (object) $this->cast_numbers( $totals[0] );
@@ -226,27 +218,24 @@ class DataStore extends CouponsDataStore implements DataStoreInterface {
 		$data->totals    = $totals;
 		$data->intervals = $intervals;
 
-		if ( $exact_zero_fill || TimeInterval::intervals_missing( $expected_interval_count, $db_interval_count, $limit_params['per_page'], $query_args['page'], $query_args['order'], $query_args['orderby'], count( $intervals ) ) ) {
-			$this->fill_in_missing_intervals_for_page(
-				$db_intervals,
-				$query_args['adj_after'],
-				$query_args['adj_before'],
-				$query_args['interval'],
-				$data,
-				$this->get_missing_interval_page_context( $query_args, $limit_params, $db_interval_count, $expected_interval_count, $exact_zero_fill )
-			);
-			$this->sort_intervals( $data, $query_args['orderby'], $query_args['order'] );
-			$this->remove_extra_records( $data, $query_args['page'], $limit_params['per_page'], $db_interval_count, $expected_interval_count, $query_args['orderby'], $query_args['order'] );
-		} else {
-			$this->update_interval_boundary_dates( $query_args['after'], $query_args['before'], $query_args['interval'], $data->intervals );
-		}
+		$this->assemble_interval_page(
+			$db_intervals,
+			$query_args,
+			$limit_params,
+			$data,
+			$db_interval_count,
+			$expected_interval_count,
+			$exact_zero_fill,
+			$hidden_orderby
+		);
 
-		if ( $hidden_orderby ) {
-			unset( $data->totals->{$query_args['orderby']} );
-			foreach ( $data->intervals as $idx => $interval ) {
-				unset( $data->intervals[ $idx ][ $query_args['orderby'] ] );
-			}
-		}
+		$intervals_query = array(
+			'select_clause'     => $this->get_sql_clause( 'select' ),
+			'from_clause'       => $this->interval_query->get_sql_clause( 'join' ),
+			'where_time_clause' => $this->interval_query->get_sql_clause( 'where_time' ),
+			'where_clause'      => $this->interval_query->get_sql_clause( 'where' ),
+			'limit'             => $this->get_sql_clause( 'limit' ),
+		);
 		$segmenter->add_intervals_segments( $data, $intervals_query, $table_name );
 
 		return $data;

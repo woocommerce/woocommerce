@@ -530,6 +530,8 @@ class DataStore extends SqlQuery implements DataStoreInterface {
 	/**
 	 * Get pagination and ordering context for page-bounded missing-interval fabrication.
 	 *
+	 * @since 11.5.0
+	 *
 	 * @param array $query_args              Query parameters.
 	 * @param array $params                  Query limit parameters.
 	 * @param int   $db_interval_count       Database interval count.
@@ -537,7 +539,7 @@ class DataStore extends SqlQuery implements DataStoreInterface {
 	 * @param bool  $exact_zero_fill         Whether exact zero-row ranking is required.
 	 * @return array
 	 */
-	protected function get_missing_interval_page_context( $query_args, $params, $db_interval_count, $expected_interval_count, $exact_zero_fill = false ) {
+	private function get_missing_interval_page_context( $query_args, $params, $db_interval_count, $expected_interval_count, $exact_zero_fill = false ) {
 		return array(
 			'page_no'                 => (int) $query_args['page'],
 			'per_page'                => (int) $params['per_page'],
@@ -637,7 +639,6 @@ class DataStore extends SqlQuery implements DataStoreInterface {
 		$this->update_intervals_sql_params( $query_args, $db_interval_count, $expected_interval_count, $table_name );
 
 		if ( $exact_zero_fill && 'date' !== strtolower( (string) $query_args['orderby'] ) ) {
-			$this->clear_sql_clause( 'limit' );
 			$this->interval_query->clear_sql_clause( 'limit' );
 		}
 	}
@@ -657,7 +658,7 @@ class DataStore extends SqlQuery implements DataStoreInterface {
 	 * @param array     $page_context   Pagination and ordering context.
 	 * @return \stdClass
 	 */
-	protected function fill_in_missing_intervals_for_page( $db_intervals, $start_datetime, $end_datetime, $time_interval, &$data, $page_context ) {
+	private function fill_in_missing_intervals_for_page( $db_intervals, $start_datetime, $end_datetime, $time_interval, &$data, $page_context ) {
 		$previous_context                    = $this->missing_interval_page_context;
 		$this->missing_interval_page_context = $page_context;
 
@@ -669,7 +670,55 @@ class DataStore extends SqlQuery implements DataStoreInterface {
 	}
 
 	/**
+	 * Assemble the requested interval page, including zero-fill, ordering, trimming,
+	 * and removal of an internally selected hidden orderby metric.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @param array     $db_intervals           Array of all intervals present in the db.
+	 * @param array     $query_args             Query parameters.
+	 * @param array     $params                 Query limit parameters.
+	 * @param \stdClass $data                   Data with SQL extracted intervals.
+	 * @param int       $db_interval_count      Database interval count.
+	 * @param int       $expected_interval_count Expected interval count on the output.
+	 * @param bool      $exact_zero_fill        Whether exact zero-row ranking is required.
+	 * @param bool      $hidden_orderby         Whether the orderby metric was selected only internally.
+	 * @return \stdClass
+	 */
+	protected function assemble_interval_page( $db_intervals, $query_args, $params, &$data, $db_interval_count, $expected_interval_count, $exact_zero_fill = false, $hidden_orderby = false ) {
+		if ( $exact_zero_fill || TimeInterval::intervals_missing( $expected_interval_count, $db_interval_count, $params['per_page'], $query_args['page'], $query_args['order'], $query_args['orderby'], count( $data->intervals ) ) ) {
+			$this->fill_in_missing_intervals_for_page(
+				$db_intervals,
+				$query_args['adj_after'],
+				$query_args['adj_before'],
+				$query_args['interval'],
+				$data,
+				$this->get_missing_interval_page_context( $query_args, $params, $db_interval_count, $expected_interval_count, $exact_zero_fill )
+			);
+			$this->sort_intervals( $data, $query_args['orderby'], $query_args['order'] );
+			if ( count( $data->intervals ) > $params['per_page'] ) {
+				$this->remove_extra_records( $data, $query_args['page'], $params['per_page'], $db_interval_count, $expected_interval_count, $query_args['orderby'], $query_args['order'] );
+			}
+		} else {
+			$this->update_interval_boundary_dates( $query_args['after'], $query_args['before'], $query_args['interval'], $data->intervals );
+		}
+
+		if ( $hidden_orderby ) {
+			unset( $data->totals->{$query_args['orderby']} );
+			foreach ( $data->intervals as $idx => $interval ) {
+				unset( $data->intervals[ $idx ][ $query_args['orderby'] ] );
+			}
+		}
+
+		return $data;
+	}
+
+	/**
 	 * Fills in interval gaps from DB with 0-filled objects.
+	 *
+	 * When called through fill_in_missing_intervals_for_page(), only the missing
+	 * intervals needed for the requested page are fabricated. Direct calls keep the
+	 * legacy behavior of filling the whole range.
 	 *
 	 * @param array     $db_intervals   Array of all intervals present in the db.
 	 * @param \DateTime $start_datetime Start date.
@@ -898,10 +947,6 @@ class DataStore extends SqlQuery implements DataStoreInterface {
 	 * @param string    $order ASC or DESC.
 	 */
 	protected function remove_extra_records( &$data, $page_no, $items_per_page, $db_interval_count, $expected_interval_count, $order_by, $order ) {
-		if ( count( $data->intervals ) <= $items_per_page ) {
-			return;
-		}
-
 		if ( 'date' === strtolower( $order_by ) ) {
 			$offset = 0;
 		} else {
