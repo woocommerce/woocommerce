@@ -39,4 +39,4 @@ A test that needs the `extensible_abilities` feature on uses `Automattic\WooComm
 - Call `isolate_extensible_abilities()` when the feature is off. It empties the registries and registers Core's resources, because a write ability refuses a call when its resource is not registered, also with the feature off.
 - Do not restore anything by hand. The trait restores the registries after each test.
 
-Turning only the option on is not enough. When an earlier test built the abilities registry while the feature was off, Core's resources are not registered, and an ability that saves a secondary object refuses the call.
+Turning only the option on is not enough. When an earlier test built the abilities registry while the feature was off, `woocommerce_extensible_abilities_init` did not fire, so the fields, validators, syncs and filters of the test are not registered.

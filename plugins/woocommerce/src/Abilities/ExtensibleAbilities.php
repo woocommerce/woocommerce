@@ -113,7 +113,7 @@ class ExtensibleAbilities {
 	 *
 	 * @param string $resource_name Slug of the resource, such as `ticket`.
 	 * @param array  $args          {
-	 *     Arguments of the resource. Both callbacks are required.
+	 *     Arguments of the resource. The ID and type callbacks are required.
 	 *
 	 *     @type callable $object_id_callback   Receives an object of the resource and returns its ID as an integer,
 	 *                                          or zero when the object is not saved yet. Core's `product` returns
@@ -126,6 +126,10 @@ class ExtensibleAbilities {
 	 *     @type string[] $query_clauses        Optional. Clauses that the list ability of the resource runs, such as
 	 *                                          `meta_query`, `tax_query`, `include_ids` and `exclude_ids`. A query
 	 *                                          filter can return only these. Without it, a filter can return any clause.
+	 *     @type callable $clean_cache_callback Optional. Receives an object of the resource and its ID, and drops the
+	 *                                          caches of the object. Core calls it when it rolls back a call that saved
+	 *                                          or deleted the object, so a later read in the same request does not see
+	 *                                          the rolled back rows.
 	 * }
 	 */
 	public static function register_resource( string $resource_name, array $args = array() ): void {
@@ -150,6 +154,11 @@ class ExtensibleAbilities {
 				return;
 			}
 			$args['query_clauses'] = array_values( $args['query_clauses'] );
+		}
+
+		if ( isset( $args['clean_cache_callback'] ) && ! is_callable( $args['clean_cache_callback'] ) ) {
+			wc_doing_it_wrong( __METHOD__, sprintf( 'The "clean_cache_callback" argument of the "%s" resource must be callable.', $resource_name ), '11.5.0' );
+			return;
 		}
 
 		self::$resources[ $resource_name ] = self::$resources[ $resource_name ] ?? $args;
@@ -1049,6 +1058,24 @@ class ExtensibleAbilities {
 	 */
 	public static function get_object_type( $subject, string $resource_name ): string {
 		return call_user_func( self::get_registered_resource( $resource_name )['object_type_callback'], $subject );
+	}
+
+	/**
+	 * Drop the caches of an object with the `clean_cache_callback` of its resource. Does nothing when the
+	 * resource has no such callback.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @param mixed  $subject       The object.
+	 * @param int    $id            The ID of the object.
+	 * @param string $resource_name Resource of the object.
+	 * @throws \LogicException When the resource is not registered.
+	 */
+	public static function clean_object_cache( $subject, int $id, string $resource_name ): void {
+		$callback = self::get_registered_resource( $resource_name )['clean_cache_callback'] ?? null;
+		if ( null !== $callback ) {
+			call_user_func( $callback, $subject, $id );
+		}
 	}
 
 	/**
