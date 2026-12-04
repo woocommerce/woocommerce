@@ -218,6 +218,10 @@ class Found_From {
 		if ( ! is_callable( array( $page_product, 'is_type' ) ) || ! is_callable( array( $page_product, 'get_children' ) ) || ! $page_product->is_type( 'grouped' ) ) {
 			return false;
 		}
+		// A page the shopper cannot read is treated like a missing one, so the cart hash does not reveal its children.
+		if ( 'publish' !== $page_product->get_status() || post_password_required( $page_product->get_id() ) ) {
+			return false;
+		}
 
 		return in_array( $product_id, array_map( 'intval', (array) $page_product->get_children() ), true );
 	}
