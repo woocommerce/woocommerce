@@ -68,6 +68,9 @@ export default function Notices() {
 				.querySelector( '.woocommerce-marketplace__header-container' )
 				?.getBoundingClientRect().height ?? 0;
 		element.style.scrollMarginTop = `${ headerHeight + 16 }px`;
+		// Move focus too, or the next Tab from the row's menu jumps the page back down.
+		element.tabIndex = -1;
+		element.focus( { preventScroll: true } );
 		element.scrollIntoView( {
 			block: 'nearest',
 			behavior: isReducedMotion ? 'auto' : 'smooth',

@@ -109,7 +109,7 @@ describe( 'Notices', () => {
 			} );
 		} );
 
-		it( 'scrolls the new notice into view below the header', () => {
+		it( 'focuses the new notice and scrolls it into view below the header', () => {
 			const { container } = render( <Notices /> );
 			addNotice( 'first-key', 'Couldn’t update Product Add-Ons.' );
 			scrollIntoView.mockClear();
@@ -127,6 +127,7 @@ describe( 'Notices', () => {
 			expect(
 				scrollIntoView.mock.instances[ 0 ].style.scrollMarginTop
 			).toBe( '16px' );
+			expect( notice ).toHaveFocus();
 		} );
 
 		it( 'jumps instead of scrolling smoothly when reduced motion is preferred', () => {
