@@ -441,13 +441,25 @@ class ProductsListTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Saves store nothing before a scan.
+	 * @testdox Saves and term changes store nothing before a scan, and queue nothing for the end of the request.
 	 */
 	public function test_before_a_scan(): void {
+		global $wp_filter;
 		$product = WC_Helper_Product::create_simple_product();
 		$product->set_description( 'Changed' );
 		$product->save();
+		wp_set_object_terms( $product->get_id(), 'Shoes', 'product_cat' );
 		$this->assertSame( array(), ProductFailures::for_product( $product->get_id() ) );
+
+		$queued = array();
+		foreach ( $wp_filter['shutdown']->callbacks ?? array() as $callbacks ) {
+			foreach ( $callbacks as $callback ) {
+				if ( is_array( $callback['function'] ) && $callback['function'][0] instanceof ProductsList ) {
+					$queued[] = $callback['function'][1];
+				}
+			}
+		}
+		$this->assertSame( array(), $queued, 'No test at shutdown without a report' );
 	}
 
 	/**
