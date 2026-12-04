@@ -26,9 +26,9 @@ class ProductsList {
 	private const READINESS_META = array( '_wc_gla_brand', '_wc_gla_mpn' );
 
 	/**
-	 * Most products tested again at the end of one request. Deleting a term thousands of
-	 * products carry stays quick; the products past the limit wait for the next daily check,
-	 * as every product did before the term hooks.
+	 * The most products tested again at the end of one request. Deleting a term thousands
+	 * of products carry stays quick; the products past the limit wait for the next daily
+	 * check, as every product did before the term hooks.
 	 */
 	private const RETEST_LIMIT = 100;
 
@@ -58,7 +58,7 @@ class ProductsList {
 	 *
 	 * @var array<int, true>
 	 */
-	private array $parents_to_retest = array();
+	private array $products_to_retest = array();
 
 	/**
 	 * Initialize dependencies.
@@ -162,7 +162,7 @@ class ProductsList {
 	private function retest( \WC_Product $product ): void {
 		$product_id = $product instanceof \WC_Product_Variation ? $product->get_parent_id() : $product->get_id();
 		// Tested now, so a term change earlier in this save isn't tested again at shutdown.
-		unset( $this->parents_to_retest[ $product_id ] );
+		unset( $this->products_to_retest[ $product_id ] );
 		if ( ! $this->agent_readiness->has_report() ) {
 			return;
 		}
@@ -296,30 +296,32 @@ class ProductsList {
 		if ( ! $this->agent_readiness->has_report() ) {
 			return;
 		}
-		if ( ! isset( $this->parents_to_retest[ $product_id ] ) && count( $this->parents_to_retest ) >= self::RETEST_LIMIT ) {
+		if ( ! isset( $this->products_to_retest[ $product_id ] ) && count( $this->products_to_retest ) >= self::RETEST_LIMIT ) {
 			return;
 		}
 		if ( false === has_action( 'shutdown', array( $this, 'retest_parents' ) ) ) {
 			add_action( 'shutdown', array( $this, 'retest_parents' ) );
 		}
-		$this->parents_to_retest[ $product_id ] = true;
+		$this->products_to_retest[ $product_id ] = true;
 	}
 
 	/**
-	 * Test the noted parents again. A parent deleted in the same request has its rows removed,
-	 * so a deleted variable product doesn't keep counting.
+	 * Test the noted products again. One deleted in the same request has its rows removed,
+	 * so a deleted variable product doesn't keep counting. The name is from when only
+	 * variation removals noted their parents here, and stays: it is a public hook callback.
 	 *
 	 * @internal
 	 */
 	public function retest_parents(): void {
-		$parent_ids              = array_keys( $this->parents_to_retest );
-		$this->parents_to_retest = array();
-		foreach ( $parent_ids as $parent_id ) {
-			$parent = 'product' === get_post_type( $parent_id ) ? wc_get_product( $parent_id ) : null;
-			if ( $parent instanceof \WC_Product ) {
-				$this->retest( $parent );
+		$product_ids              = array_keys( $this->products_to_retest );
+		$this->products_to_retest = array();
+		ProductScan::prime_related( $product_ids );
+		foreach ( $product_ids as $product_id ) {
+			$product = 'product' === get_post_type( $product_id ) ? wc_get_product( $product_id ) : null;
+			if ( $product instanceof \WC_Product ) {
+				$this->retest( $product );
 			} else {
-				ProductFailures::forget( $parent_id );
+				ProductFailures::forget( $product_id );
 			}
 		}
 	}
