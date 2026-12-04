@@ -1665,7 +1665,7 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox With AI shopping off, Store access with checks to show keeps them and the note, and no Turn on AI shopping button.
+	 * @testdox With AI shopping off, Store access with checks to show keeps them and the note, says Not checked yet, and has no Turn on AI shopping button.
 	 */
 	public function test_store_access_with_checks_keeps_the_ucp_off_note(): void {
 		update_option( 'woocommerce_feature_ucp_enabled', 'no' );
@@ -1691,6 +1691,11 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 		$this->assertSame( 'Some checks only run when AI shopping is on, like whether AI assistants can connect to your store and send shoppers to your checkout.', $access['note'] );
 		$this->assertNull( $access['empty'] );
 		$this->assertCount( 2, $access['folded'], 'The passed checks stay, as in the design' );
+		$this->assertSame( 'Not checked yet', $access['badge']['text'], 'The connection checks didn\'t run, so the card can\'t say All passed' );
+
+		update_option( 'woocommerce_feature_ucp_enabled', 'yes' );
+		$this->assertSame( 'All passed', array_column( $this->view()['sections'], null, 'id' )['access']['badge']['text'], 'With AI shopping on, the same passed checks are all the card has' );
+		update_option( 'woocommerce_feature_ucp_enabled', 'no' );
 
 		update_option( 'woocommerce_coming_soon', 'yes' );
 		$this->assertNull( array_column( $this->view()['sections'], null, 'id' )['access']['note'], 'In coming soon mode the store has to go live first, so the AI shopping note waits' );
