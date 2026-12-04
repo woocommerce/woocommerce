@@ -237,9 +237,9 @@ class ShippingWritesTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should refresh cart rates when the settings are saved but the enabled state is not.
+	 * @testdox Should roll back the settings and keep the old cart rates when the rest of the write fails.
 	 */
-	public function test_saved_settings_reach_the_cart_when_the_rest_of_the_write_fails(): void {
+	public function test_failed_write_rolls_back_the_settings(): void {
 		global $wpdb;
 
 		$zone_id = $this->create_germany_zone();
@@ -271,8 +271,9 @@ class ShippingWritesTest extends \WC_Unit_Test_Case {
 
 		$this->assertWPError( $updated );
 		$this->assertSame( 'woocommerce_ability_shipping_method_update_failed', $updated->get_error_code() );
+		$this->assertSame( '5', get_option( "woocommerce_flat_rate_{$created['method']['instance_id']}_settings" )['cost'] );
 		WC()->cart->calculate_totals();
-		$this->assertSame( '7', WC()->shipping()->get_packages()[0]['rates'][ 'flat_rate:' . $created['method']['instance_id'] ]->get_cost() );
+		$this->assertSame( '5', WC()->shipping()->get_packages()[0]['rates'][ 'flat_rate:' . $created['method']['instance_id'] ]->get_cost() );
 	}
 
 	/**
@@ -455,8 +456,9 @@ class ShippingWritesTest extends \WC_Unit_Test_Case {
 					array(
 						'resource'  => 'shipping_method',
 						'namespace' => 'test-ext',
-						'callback'  => static function ( array $objects ) use ( &$primed ): void {
+						'callback'  => static function ( array $objects ) use ( &$primed ): array {
 							$primed = array_map( static fn( \WC_Shipping_Method $method ): int => $method->get_instance_id(), $objects );
+							return array();
 						},
 					)
 				);
