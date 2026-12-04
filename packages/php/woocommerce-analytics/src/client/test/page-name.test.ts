@@ -70,7 +70,7 @@ describe( 'page names', () => {
 		for ( const { site, url, page, fromPage, cookie } of fixture.cases ) {
 			forgetRecentPages();
 			window.history.pushState( {}, '', url );
-			rememberPage( page, fromPage, site );
+			rememberPage( page, fromPage, site, '/' );
 
 			expect( getCookie( fixture.name ) ).toBe( cookie );
 		}
