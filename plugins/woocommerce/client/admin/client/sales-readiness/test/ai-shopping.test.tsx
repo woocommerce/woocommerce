@@ -52,7 +52,7 @@ const pages = [
 
 const view = ( fields: Partial< ShoppingView > = {} ): ShoppingView => ( {
 	parent: {
-		href: '/wp-admin/admin.php?page=wc-settings&tab=agentic-commerce',
+		href: '/wp-admin/admin.php?page=wc-settings&tab=ai-tools',
 		text: 'AI tools',
 	},
 	title: 'AI shopping',
