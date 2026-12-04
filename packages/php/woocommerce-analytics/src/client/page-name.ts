@@ -23,14 +23,18 @@ type RecentPage = { urlHash: string; page: string; fromPage: string };
 const NAME_SHAPE = /^[a-z]+(:[0-9]+)?$/;
 
 /**
- * 32-bit FNV-1a hash in base 36, so URLs, which can carry an order key, are never stored.
+ * 32-bit FNV-1a hash of the UTF-8 bytes, in base 36, so URLs, which can carry an order key, are never stored.
+ * The server computes the same hash in PHP, which works on bytes.
  *
  * @param value - String to hash.
  */
 function hash( value: string ): string {
+	const bytes = encodeURIComponent( value ).replace( /%([0-9A-F]{2})/g, ( _, hex: string ) =>
+		String.fromCharCode( parseInt( hex, 16 ) )
+	);
 	let result = 0x811c9dc5;
-	for ( let i = 0; i < value.length; i++ ) {
-		result ^= value.charCodeAt( i );
+	for ( let i = 0; i < bytes.length; i++ ) {
+		result ^= bytes.charCodeAt( i );
 		result = Math.imul( result, 0x01000193 );
 	}
 	return ( result >>> 0 ).toString( 36 );
