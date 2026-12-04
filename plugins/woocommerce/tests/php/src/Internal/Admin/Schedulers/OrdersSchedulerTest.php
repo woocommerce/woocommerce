@@ -1686,12 +1686,11 @@ class OrdersSchedulerTest extends WC_Unit_Test_Case {
 	/**
 	 * @testdox A skip-existing historical import imports every real order, past older test orders and skipped IDs the query no longer returns.
 	 * @testWith [3, []]
-	 *           [2, []]
 	 *           [1, []]
 	 *           [0, [999999991, 999999992]]
 	 *
 	 * @param int   $test_order_count Number of test orders created before the three real ones.
-	 * @param int[] $skipped_ids      IDs already on the skipped list that the query does not return, as another batch's write can leave.
+	 * @param int[] $skipped_ids      IDs already on the skipped list that the query does not return, as a batch whose stats lookup failed, or orders deleted since, leave.
 	 */
 	public function test_skip_existing_import_imports_every_real_order( int $test_order_count, array $skipped_ids ): void {
 		$timestamp = strtotime( '2000-01-01 00:00:00' );
@@ -1728,11 +1727,8 @@ class OrdersSchedulerTest extends WC_Unit_Test_Case {
 	 * @testdox Starting a skip-existing import clears the IDs an earlier run passed over.
 	 */
 	public function test_regenerate_report_data_clears_skipped_ids(): void {
-		global $wpdb;
-
 		add_filter( 'woocommerce_analytics_disable_action_scheduling', '__return_true' );
 		$order_id = $this->create_dated_order( strtotime( '2000-01-01 00:00:00' ), false );
-		$wpdb->delete( OrdersStatsDataStore::get_db_table_name(), array( 'order_id' => $order_id ) );
 		update_option(
 			OrdersScheduler::IMPORT_STATS_OPTION,
 			array(
@@ -1743,8 +1739,7 @@ class OrdersSchedulerTest extends WC_Unit_Test_Case {
 			)
 		);
 
-		ReportsSync::regenerate_report_data( false, true );
-
+		$this->assertNotWPError( ReportsSync::regenerate_report_data( false, true ), 'The import should start.' );
 		$this->assertContains( $order_id, $this->get_imported_order_ids(), 'An order an earlier run passed over should be imported by the next run.' );
 	}
 

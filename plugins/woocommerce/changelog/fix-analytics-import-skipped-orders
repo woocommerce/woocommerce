@@ -1,4 +1,4 @@
 Significance: patch
 Type: fix
 
-Analytics: finish importing historical orders when "Skip previously imported customers and orders" is checked and older test orders exist.
+Analytics: import all non-test orders in a historical import when "Skip previously imported customers and orders" is checked.

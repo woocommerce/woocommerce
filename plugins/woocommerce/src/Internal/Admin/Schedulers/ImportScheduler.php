@@ -162,8 +162,8 @@ abstract class ImportScheduler implements ImportInterface {
 		$import_stats[ static::$name ]['imported'] = $imported_count;
 		$left_out                                  = $skip_existing ? static::get_skipped_import_ids( $ids ) : array();
 		if ( $left_out ) {
-			// Store IDs rather than a count: a batch reading an outdated copy of this option then passes over
-			// too few items, never items import() would store.
+			// Store IDs rather than a count: within a run, a batch reading an outdated copy of this option then
+			// passes over too few items, never items import() would store.
 			$import_stats[ static::$name ]['skipped'] = array_values( array_unique( array_merge( (array) ( $import_stats[ static::$name ]['skipped'] ?? array() ), $left_out ) ) );
 		}
 		update_option( self::IMPORT_STATS_OPTION, $import_stats );

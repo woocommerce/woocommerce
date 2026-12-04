@@ -526,6 +526,7 @@ AND status NOT IN ( 'wc-auto-draft', 'trash', 'auto-draft' )
 
 	/**
 	 * Get the batch's order and refund IDs that import() left without an order stats row (test orders, for example).
+	 * Every ID when the lookup fails.
 	 *
 	 * @since 11.5.0
 	 *
