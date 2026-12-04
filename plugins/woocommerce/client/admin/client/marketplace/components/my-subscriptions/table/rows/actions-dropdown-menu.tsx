@@ -18,6 +18,18 @@ import {
 	removeNotice,
 } from '../../../../utils/functions';
 
+// The tab is a same-origin about:blank until the link arrives, so it can say what it's waiting for.
+function showOpeningMessage( tab: Window ) {
+	const message = __( 'Opening WooCommerce.com…', 'woocommerce' );
+	const { documentElement, body } = tab.document;
+
+	documentElement.lang = document.documentElement.lang;
+	documentElement.dir = document.documentElement.dir;
+	tab.document.title = message;
+	body.style.font = '16px/1.5 sans-serif';
+	body.textContent = message;
+}
+
 // With the tab blocked, offer the link in a notice instead. It's single-use, so the notice goes once it's followed.
 function offerReviewLink( subscription: Subscription, url: string ) {
 	const { product_key: productKey, product_name: productName } = subscription;
@@ -70,6 +82,9 @@ export default function ActionsDropdownMenu( props: {
 				const { subscription } = props;
 				// Open the tab within the click so popup blockers allow it, and point it at the link once it arrives.
 				const tab = window.open( '', '_blank' );
+				if ( tab ) {
+					showOpeningMessage( tab );
+				}
 
 				removeNotice( subscription.product_key );
 				setIsOpeningReview( true );

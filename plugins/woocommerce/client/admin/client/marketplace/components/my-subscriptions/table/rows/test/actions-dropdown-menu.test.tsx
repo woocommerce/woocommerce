@@ -54,11 +54,21 @@ function clickReview() {
 }
 
 describe( 'ActionsDropdownMenu', () => {
-	let tab: { opener: unknown; location: { href: string }; close: jest.Mock };
+	let tab: {
+		opener: unknown;
+		location: { href: string };
+		close: jest.Mock;
+		document: typeof document;
+	};
 
 	beforeEach( () => {
 		jest.clearAllMocks();
-		tab = { opener: window, location: { href: '' }, close: jest.fn() };
+		tab = {
+			opener: window,
+			location: { href: '' },
+			close: jest.fn(),
+			document: document.implementation.createHTMLDocument( '' ),
+		};
 		jest.spyOn( window, 'open' ).mockReturnValue(
 			tab as unknown as typeof window
 		);
@@ -99,6 +109,10 @@ describe( 'ActionsDropdownMenu', () => {
 		clickReview();
 
 		expect( window.open ).toHaveBeenCalledWith( '', '_blank' );
+		expect( tab.document.title ).toBe( 'Opening WooCommerce.com…' );
+		expect( tab.document.body.textContent ).toBe(
+			'Opening WooCommerce.com…'
+		);
 		await waitFor( () =>
 			expect( tab.location.href ).toBe(
 				'https://woocommerce.com/products/test/'
