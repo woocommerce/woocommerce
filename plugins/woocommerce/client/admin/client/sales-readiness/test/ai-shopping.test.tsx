@@ -531,6 +531,9 @@ describe( 'AiShopping', () => {
 			} ),
 			{ target: { value: '12' } }
 		);
+		expect(
+			screen.getByRole( 'textbox', { name: 'Connection URL' } )
+		).toBeInTheDocument();
 
 		fireEvent.click( toggle() );
 		await waitFor( () => expect( mockedFetch ).toHaveBeenCalled() );
@@ -545,6 +548,15 @@ describe( 'AiShopping', () => {
 		expect(
 			screen.getByText( 'Save your changes to see the updated status.' )
 		).toBeInTheDocument();
+		// The address stops answering once it is off, even before the page reloads.
+		expect(
+			screen.queryByRole( 'textbox', { name: 'Connection URL' } )
+		).not.toBeInTheDocument();
+		expect(
+			screen.queryByRole( 'link', {
+				name: /Test the connection in UCP Playground/,
+			} )
+		).not.toBeInTheDocument();
 	} );
 
 	it( 'warns about each required step left, on or off, in the switch’s description, with where to fix it', () => {
@@ -608,7 +620,7 @@ describe( 'AiShopping', () => {
 	} );
 
 	it( 'shows the connection URL read only, with Copy and a link to test it', () => {
-		renderPage( view() );
+		renderPage( view( { ucp: { ...view().ucp, enabled: true } } ) );
 
 		const url = screen.getByRole( 'textbox', { name: 'Connection URL' } );
 		expect( url ).toHaveValue( 'https://example.com/.well-known/ucp' );
@@ -660,7 +672,7 @@ describe( 'AiShopping', () => {
 		mockedTrack.mockClear();
 		renderPage(
 			view( {
-				ucp: { ...view().ucp, requirements: [] },
+				ucp: { ...view().ucp, enabled: true, requirements: [] },
 				coming_soon: {
 					text: 'Your store is in coming soon mode.',
 					link: {
@@ -756,7 +768,7 @@ describe( 'AiShopping', () => {
 			value: { writeText },
 			configurable: true,
 		} );
-		renderPage( view() );
+		renderPage( view( { ucp: { ...view().ucp, enabled: true } } ) );
 
 		fireEvent.click( screen.getByRole( 'button', { name: 'Copy' } ) );
 

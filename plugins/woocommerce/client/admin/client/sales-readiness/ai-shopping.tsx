@@ -382,14 +382,15 @@ export default function AiShopping( { view }: { view: ShoppingView } ) {
 				id: 'connection',
 				label: view.connection.title,
 				readOnly: true,
-				// With AI shopping off, the card's description says why there is no URL.
+				// With AI shopping off, the card's description says why there is no URL. The switch
+				// doesn't reload over unsaved fields, so check its state as well as the URL.
 				render: () =>
-					view.connection.url ? (
+					values.enabled === true && view.connection.url ? (
 						<ConnectionUrl connection={ view.connection } />
 					) : null,
 			},
 		],
-		[ view, ucp, policies, busy, message ]
+		[ view, ucp, policies, busy, message, values.enabled ]
 	);
 
 	const form = useMemo( (): Form => {
