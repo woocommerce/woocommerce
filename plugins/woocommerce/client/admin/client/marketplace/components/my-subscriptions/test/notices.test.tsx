@@ -122,7 +122,9 @@ describe( 'Notices', () => {
 
 			const notice = within( container )
 				.getByText( 'Couldn’t open the review form.' )
-				.closest( '.woocommerce-marketplace__notice--error' );
+				.closest(
+					'.woocommerce-marketplace__my-subscriptions__notice'
+				);
 			expect( scrollIntoView ).toHaveBeenCalledTimes( 1 );
 			expect( scrollIntoView.mock.instances[ 0 ] ).toBe( notice );
 			expect( scrollIntoView ).toHaveBeenCalledWith( {

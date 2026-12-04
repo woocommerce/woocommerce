@@ -99,7 +99,7 @@ export default function Notices() {
 
 		noticeElements.push(
 			<Notice
-				className="woocommerce-marketplace__notice--error"
+				className="woocommerce-marketplace__my-subscriptions__notice"
 				status={ notice.status }
 				onRemove={ () => removeNotice( notice.productKey ) }
 				key={ notice.productKey }
