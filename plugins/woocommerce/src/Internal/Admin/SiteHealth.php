@@ -942,13 +942,14 @@ class SiteHealth {
 		}
 
 		try {
-			if ( ! $filesystem->put_contents( $folder_path . $file_name, $file_name ) ) {
+			if ( ! $filesystem->put_contents( $folder_path . $file_name, '' ) ) {
 				return false;
 			}
 
 			$response = wp_safe_remote_get( esc_url_raw( $uploads['baseurl'] . '/' . $folder ), array( 'redirection' => 0 ) );
 		} finally {
-			$filesystem->delete( $folder_path, true );
+			$filesystem->delete( $folder_path . $file_name );
+			$filesystem->rmdir( $folder_path );
 		}
 
 		// Looking for the file name means a theme 404 or login page doesn't count as a listing.
