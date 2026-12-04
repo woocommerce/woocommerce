@@ -61,8 +61,8 @@ Store-wide conditions (`StoreConditions`) are reported first because they affect
 | Id | Passes when |
 | --- | --- |
 | `sitemap_lists_products` | A sitemap listed in robots.txt, or `/wp-sitemap.xml`, `/sitemap_index.xml` or `/sitemap.xml`, names a product sitemap or product pages. An index that does not has its child sitemaps opened, at any depth, up to five child requests. |
-| `product_jsonld_from_core` | The product's JSON-LD is WooCommerce's own and isn't repeated; a failure shows as a likely conflict. |
-| `product_jsonld_present` | The product page has Product (or ProductGroup) JSON-LD that parses, from WooCommerce, an SEO plugin or the theme. |
+| `product_jsonld_from_core` | The product's JSON-LD is WooCommerce's own and isn't repeated; a failure shows as a likely conflict. A page with no Product JSON-LD fails too: WooCommerce prints it on every product page, so something removed it. |
+| `product_jsonld_present` | The product page has Product (or ProductGroup) JSON-LD that parses, from WooCommerce, an SEO plugin or the theme. A failure shows as a likely conflict, since WooCommerce prints it on every product page, and hides the checks that read those items (`ReadinessCheckPage::CHECK_NEEDS`). |
 | `product_jsonld_required_fields` | That JSON-LD gives a name and an image, from one block or several. The price and stock are `product_offer_jsonld`'s. `null` when the page has no Product JSON-LD; the settings page hides it then. |
 | `product_offer_jsonld` | One of its offers has a price (`price`, `lowPrice` or a price specification, as a number or with a currency) and an availability. `null` when the page has no Product JSON-LD; the settings page hides it then. |
 | `llms_txt_present` | `/llms.txt` at the host root is served as text. |

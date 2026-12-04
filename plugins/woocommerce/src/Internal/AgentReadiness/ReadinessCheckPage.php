@@ -88,6 +88,11 @@ class ReadinessCheckPage implements RegisterHooksInterface {
 		'product_return_policy_schema'   => 'product_jsonld_present',
 		'product_shipping_schema'        => 'product_jsonld_present',
 		'product_buy_action_schema'      => 'product_jsonld_present',
+		// These read the Product items in the page code, so with none they would only repeat that cause.
+		'product_review_markup'          => 'product_jsonld_present',
+		'product_gtin_jsonld'            => 'product_jsonld_present',
+		'product_brand_jsonld'           => 'product_jsonld_present',
+		'schema_matches_product'         => 'product_jsonld_present',
 		'llms_txt_valid'                 => 'llms_txt_present',
 		'llms_txt_links_resolve'         => 'llms_txt_present',
 	);

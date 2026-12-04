@@ -131,6 +131,9 @@ class StoreOutputChecksTest extends WC_Unit_Test_Case {
 		$this->assertNull( $checks['canonical_url']['ok'] );
 		$this->assertTrue( $checks['canonical_url']['timed_out'], 'The product page timed out' );
 		$this->assertTrue( $checks['product_jsonld_present']['timed_out'] );
+		$this->assertFalse( $checks['product_jsonld_present']['conflict'], 'A page that timed out shows no missing details' );
+		$this->assertNull( $checks['product_jsonld_from_core']['ok'] );
+		$this->assertTrue( $checks['product_jsonld_from_core']['timed_out'] );
 		$this->assertNotNull( $checks['rss_feed']['ok'], 'A home page check ran' );
 		$this->assertFalse( $checks['rss_feed']['timed_out'] );
 
@@ -1158,7 +1161,7 @@ class StoreOutputChecksTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox WooCommerce's own product JSON-LD is no conflict, nor is none at all. One from another source, or a second one beside it, is, and the first failure says so.
+	 * @testdox WooCommerce's own product JSON-LD is no conflict. None at all is: WooCommerce prints it on every product page, so something removed it. One from another source, or a second one beside it, is too, and the first failure says so.
 	 */
 	public function test_product_jsonld_conflict(): void {
 		$product = WC_Helper_Product::create_simple_product();
@@ -1175,7 +1178,16 @@ class StoreOutputChecksTest extends WC_Unit_Test_Case {
 
 		remove_all_filters( 'pre_http_request' );
 		$this->serve( array( $path => array( 200, self::page_with( array() ) ) ) );
-		$this->assertFalse( array_column( $this->sut->all(), 'conflict', 'id' )['product_jsonld_present'], 'Missing is not replaced' );
+		$missing = array_column( $this->sut->all(), null, 'id' );
+		$this->assertFalse( $missing['product_jsonld_present']['ok'] );
+		$this->assertTrue( $missing['product_jsonld_present']['conflict'], 'Missing is a likely conflict' );
+		$this->assertSame( (string) $product->get_permalink(), $missing['product_jsonld_present']['seen_at'] );
+		$this->assertFalse( $missing['product_jsonld_from_core']['ok'], 'Removed, not couldn\'t check' );
+		$this->assertTrue( $missing['product_jsonld_from_core']['conflict'] );
+
+		remove_all_filters( 'pre_http_request' );
+		$this->serve( array( $path => array( 200, str_repeat( 'x', StoreResponses::PRODUCT_PAGE_BYTES + 10 ) ) ) );
+		$this->assertNull( $this->results()['product_jsonld_from_core'], 'A page cut off before its footer is still couldn\'t check' );
 
 		remove_all_filters( 'pre_http_request' );
 		$https = str_replace( 'http:', 'https:', $core );

@@ -984,6 +984,10 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 					$row( 'product_offer_jsonld', null ),
 					$row( 'product_shipping_schema', null ),
 					$row( 'product_buy_action_schema', null ),
+					$row( 'product_review_markup', false ),
+					$row( 'product_brand_jsonld', false, true ),
+					$row( 'product_gtin_jsonld', false, true ),
+					$row( 'schema_matches_product', null ),
 					$row( 'sitemap_lists_products', true ),
 				),
 			)
@@ -1021,7 +1025,7 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 		$conflict = $sections['understand']['rows'][0];
 		$this->assertSame( 'Let AI assistants read your product details', $conflict['title'], 'A failing check is headed by what to do' );
 		$this->assertStringStartsWith( 'On the Blue mug page, the name, price, and stock aren’t in the page code', $conflict['text'], 'then why it matters and what the check found, naming the product from the stored report' );
-		$this->assertSame( 'A theme or plugin may have turned this off. Check their settings for WooCommerce structured data.', $conflict['fix'], 'and the fix, since it has one' );
+		$this->assertSame( 'A theme or plugin may have turned this off. Check their settings for WooCommerce structured data.', $conflict['fix'], 'and the fix, naming a possible plugin conflict' );
 		$this->assertNull( $conflict['badge'], 'A likely conflict has no badge; the page it was seen on says where' );
 		$this->assertSame(
 			array(
@@ -1047,6 +1051,9 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 		$this->assertStringNotContainsString( 'product_jsonld_present name', $json );
 		$this->assertStringNotContainsString( '"id":"product_shipping_schema"', $json, 'The shipping check needs product details too' );
 		$this->assertStringNotContainsString( '"id":"product_buy_action_schema"', $json, 'and so does the buy action check' );
+		foreach ( array( 'product_review_markup', 'product_brand_jsonld', 'product_gtin_jsonld', 'schema_matches_product' ) as $needs_items ) {
+			$this->assertStringNotContainsString( '"id":"' . $needs_items . '"', $json, "$needs_items reads the missing product details, so it is not a second issue" );
+		}
 		$this->assertStringNotContainsString( 'sitemap_lists_products label', $json, 'A passed check keeps its passing title' );
 		$this->assertSame( array(), $sections['find']['rows'], 'Nothing open under find' );
 		$passed = array_column( $sections['find']['folded'], null, 'title' )['A sitemap lists your products'] ?? null;
