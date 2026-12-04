@@ -716,7 +716,7 @@ class CouponsQueryTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should read, write, validate, sync and filter extension fields on coupons while the extensible abilities feature is on.
+	 * @testdox Should read, write, validate, save and filter extension fields on coupons while the extensible abilities feature is on.
 	 */
 	public function test_extension_fields_and_filters(): void {
 		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
@@ -741,7 +741,7 @@ class CouponsQueryTest extends \WC_Unit_Test_Case {
 						'callback'  => static fn( \WC_Coupon $coupon ) => (int) $coupon->get_meta( 'test_credit' ) > 100 ? new \WP_Error( 'test_credit_too_high', 'Too much credit.' ) : null,
 					)
 				);
-				ExtensibleAbilities::register_sync(
+				ExtensibleAbilities::register_during_save(
 					array(
 						'resource'  => 'coupon',
 						'namespace' => 'test-ext',
