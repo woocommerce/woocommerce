@@ -79,7 +79,10 @@ export const ProductVisibility = ( {
 								{ count.note }
 							</Text>
 						) }
-						<Text variant="body-sm">
+						<Text
+							variant="body-sm"
+							className="wc-ai-shopping-stats__link"
+						>
 							<Link
 								href={ safeHref( count.link.href ) }
 								onClick={ () =>
