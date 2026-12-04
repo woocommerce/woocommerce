@@ -231,7 +231,8 @@ abstract class ActionableAbility extends Ability {
 			return $this->unknown_resource_error( $this->get_resource(), 'get_resource' );
 		}
 
-		$input   = is_array( $input ) ? $input : array();
+		$input = is_array( $input ) ? $input : array();
+		ExtensibleAbilities::forget_primed();
 		$subject = $this->load( $input );
 		if ( is_wp_error( $subject ) ) {
 			return $subject;
