@@ -812,7 +812,9 @@ class ExtensibleAbilities {
 	 * of objects of the resource, Core calls every prime callback of the
 	 * resource once, with the full list. An extension loads the data of its
 	 * fields for the whole list in one query and returns it. Core passes the
-	 * entry of each object to the get_callbacks of the same namespace.
+	 * entry of each object to the get_callbacks of the same namespace. Data in
+	 * the meta of a product or an order needs no prime callback: WooCommerce
+	 * loads that meta with the object, and clears it when the object is saved.
 	 *
 	 * Call it inside the `woocommerce_extensible_abilities_init` action. A namespace
 	 * has one prime callback per resource, and a second one is refused. Prime
@@ -856,7 +858,10 @@ class ExtensibleAbilities {
 	/**
 	 * Call every prime callback of a resource with the objects that an ability
 	 * is about to format, and keep the entries they return for add_fields_to_object().
-	 * The entries replace those of the last list of the resource. A callback that
+	 * The entries replace those of the last list of the resource, also when a
+	 * get_callback lists the same resource while the first list is formatted. The
+	 * objects of the first list that are not formatted yet then get null, and each
+	 * get_callback loads the data of its object itself. A callback that
 	 * throws is logged, and the next one runs. An extension that registers its own
 	 * resource calls it from its list abilities before add_fields_to_object(), as
 	 * Core's abilities do.
