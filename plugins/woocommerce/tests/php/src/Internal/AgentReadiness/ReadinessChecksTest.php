@@ -205,6 +205,10 @@ class ReadinessChecksTest extends WC_Unit_Test_Case {
 			wp_set_object_terms( $product->get_id(), 'Acme', 'product_brand' );
 			$this->assertFalse( ProductFields::is_store_brand( wc_get_product( $product->get_id() ) ), 'Another brand' );
 
+			update_option( 'blogname', 'Acme' );
+			wp_set_object_terms( $product->get_id(), 'Acme [gallery]', 'product_brand' );
+			$this->assertFalse( ProductFields::is_store_brand( wc_get_product( $product->get_id() ) ), 'Shortcode-like text is part of the brand name' );
+
 			update_option( 'blogname', 'Salt, Pepper' );
 			wp_set_object_terms( $product->get_id(), array( 'Salt', 'Pepper' ), 'product_brand' );
 			$this->assertFalse( ProductFields::is_store_brand( wc_get_product( $product->get_id() ) ), 'Two brands joined with a comma are not one brand' );
@@ -363,6 +367,30 @@ class ReadinessChecksTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox The duplicate check compares stored GTINs, as the scan does, not a value a filter puts on the GTIN or a barcode plugin field.
+	 */
+	public function test_duplicate_gtin_reads_stored_values(): void {
+		$first  = WC_Helper_Product::create_simple_product();
+		$second = WC_Helper_Product::create_simple_product();
+		update_post_meta( $first->get_id(), '_alg_ean', '4006381333931' );
+		update_post_meta( $second->get_id(), '_alg_ean', '4006381333931' );
+		$first_id = $first->get_id();
+		$filter   = static function ( $gtin, $product ) use ( $first_id ) {
+			return $product instanceof \WC_Product && $product->get_id() === $first_id ? '036000291452' : $gtin;
+		};
+		$sut      = new DuplicateGtinCheck();
+		foreach ( array( 'woocommerce_product_get_global_unique_id', 'woocommerce_product_get__alg_ean' ) as $hook ) {
+			add_filter( $hook, $filter, 10, 2 );
+			try {
+				$this->assertTrue( $sut->fails( wc_get_product( $first_id ), new ProductScan() ), "The first product stores the shared GTIN ($hook)" );
+				$this->assertTrue( $sut->fails( wc_get_product( $second->get_id() ), new ProductScan() ), "The second product stores the shared GTIN ($hook)" );
+			} finally {
+				remove_filter( $hook, $filter, 10 );
+			}
+		}
+	}
+
+	/**
 	 * @testdox Shared GTINs are the ones the MySQL query with TRIM( LEADING '0' ) found: leading zeros and separators ignored, one owner per variable product, unpublished products and variations left out, barcode plugin fields read in order.
 	 */
 	public function test_shared_gtins_match_the_mysql_query(): void {
@@ -457,10 +485,12 @@ class ReadinessChecksTest extends WC_Unit_Test_Case {
 
 		$serialized = $simple();
 		update_post_meta( $serialized, '_alg_ean', array( '96385074' ) );
+		update_post_meta( $serialized, '_ts_gtin', '12345601' );
 		update_post_meta( $simple(), '_global_unique_id', '96385074' );
+		update_post_meta( $simple(), '_ts_gtin', '12345601' );
 
 		$found = ( new ProductScan() )->shared_gtins();
-		$this->assertSame( array(), $found, 'An empty first row and a non-scalar value are not the GTIN gtin() reads' );
+		$this->assertSame( array( '12345601' ), $found, 'An empty first row and a non-scalar value are skipped for the next field, as gtin() does' );
 
 		$fail = static function ( $query ) {
 			return is_string( $query ) && false !== strpos( $query, "pm.meta_key IN ( '_global_unique_id'" )
@@ -490,7 +520,7 @@ class ReadinessChecksTest extends WC_Unit_Test_Case {
 		$again = $scan->shared_gtins();
 		remove_filter( 'query', $mark );
 		$this->assertTrue( $saw, 'The lookup runs again instead of reusing the failed page' );
-		$this->assertSame( array(), $again );
+		$this->assertSame( array( '12345601' ), $again );
 	}
 
 	/**

@@ -120,12 +120,6 @@ class ProductScan {
 	public const GTIN_BATCH = 10000;
 
 	/**
-	 * Temporary table of normalised GTIN keys and their product ids. The database
-	 * holds it, so a large catalog does not keep every distinct GTIN in PHP.
-	 */
-	private const GTIN_OWNER_TABLE = 'wc_ar_gtin_owner';
-
-	/**
 	 * Normalised GTIN keys carried by more than one published product.
 	 *
 	 * @var array<string, true>|null
@@ -769,41 +763,9 @@ class ProductScan {
 	 */
 	private function shared_gtin_keys(): array {
 		if ( null === $this->shared_gtins ) {
-			global $wpdb;
-
-			$this->open_gtin_owner_table();
-			try {
-				$shared = $this->read_shared_gtin_keys();
-			} finally {
-				// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- The name is a class constant.
-				$wpdb->query( 'DROP TEMPORARY TABLE IF EXISTS `' . self::GTIN_OWNER_TABLE . '`' );
-			}
-			$this->shared_gtins = $shared;
+			$this->shared_gtins = $this->read_shared_gtin_keys();
 		}
 		return $this->shared_gtins;
-	}
-
-	/**
-	 * A temporary table for one shared-GTIN read. Dropped by shared_gtin_keys().
-	 *
-	 * @throws \RuntimeException When the table cannot be created.
-	 */
-	private function open_gtin_owner_table(): void {
-		global $wpdb;
-
-		// phpcs:disable WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- The name is a class constant.
-		$wpdb->query( 'DROP TEMPORARY TABLE IF EXISTS `' . self::GTIN_OWNER_TABLE . '`' );
-		$wpdb->last_error = '';
-		$wpdb->query(
-			'CREATE TEMPORARY TABLE `' . self::GTIN_OWNER_TABLE . '` (
-				gtin_key text NOT NULL,
-				owner_id bigint NOT NULL
-			)'
-		);
-		// phpcs:enable WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-		if ( '' !== self::db_error() ) {
-			throw new \RuntimeException( 'Agent readiness could not list shared barcodes.' );
-		}
 	}
 
 	/**
@@ -812,8 +774,8 @@ class ProductScan {
 	 * Read from postmeta, not wc_product_meta_lookup: imports and direct meta
 	 * writes skip both the lookup table and core's uniqueness check. Each item's
 	 * GTIN is picked as ProductFields::gtin() picks it, including an empty or
-	 * non-scalar first row for a field, and the keys are written to the temporary
-	 * table so PHP keeps one page, not the catalog.
+	 * non-scalar first row for a field. PHP keeps each key's first owner, about
+	 * 5 MB per 100,000 GTINs; a temporary table needs a database privilege not every store grants.
 	 *
 	 * @return array<string, true>
 	 *
@@ -825,12 +787,14 @@ class ProductScan {
 		$keys      = array_merge( array( '_global_unique_id' ), ProductFields::GTIN_PLUGIN_META_KEYS );
 		$positions = array_flip( $keys );
 		$in        = implode( ', ', array_fill( 0, count( $keys ), '%s' ) );
-		$pending   = array();
-		$remember  = function ( int $owner, string $gtin ) use ( &$pending ): void {
-			$pending[] = array( ProductFields::gtin_key( $gtin ), $owner );
-			if ( count( $pending ) >= 100 ) {
-				$this->insert_gtin_owners( $pending );
-				$pending = array();
+		$owners    = array();
+		$shared    = array();
+		$remember  = function ( int $owner, string $gtin ) use ( &$owners, &$shared ): void {
+			$key = ProductFields::gtin_key( $gtin );
+			if ( ! isset( $owners[ $key ] ) ) {
+				$owners[ $key ] = $owner;
+			} elseif ( $owners[ $key ] !== $owner ) {
+				$shared[ (string) $key ] = true;
 			}
 		};
 
@@ -904,56 +868,7 @@ class ProductScan {
 		if ( '' !== $gtin ) {
 			$remember( $owner, $gtin );
 		}
-		$this->insert_gtin_owners( $pending );
-
-		$wpdb->last_error = '';
-		// One past the stored limit is enough to know the list will not be kept.
-		// phpcs:disable WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- The name is a class constant.
-		$found = $wpdb->get_col(
-			$wpdb->prepare(
-				'SELECT gtin_key FROM `' . self::GTIN_OWNER_TABLE . '` GROUP BY gtin_key HAVING COUNT( DISTINCT owner_id ) > 1 LIMIT %d',
-				self::SHARED_GTINS_LIMIT + 1
-			)
-		);
-		// phpcs:enable WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-		if ( '' !== self::db_error() ) {
-			throw new \RuntimeException( 'Agent readiness could not list shared barcodes.' );
-		}
-		return array_fill_keys( array_map( 'strval', (array) $found ), true );
-	}
-
-	/**
-	 * Write one page of GTIN owners. A repeated owner for the same key still counts once.
-	 *
-	 * @param array<int, array{0:string,1:int}> $rows Key and owner id.
-	 *
-	 * @throws \RuntimeException When the insert fails.
-	 */
-	private function insert_gtin_owners( array $rows ): void {
-		if ( array() === $rows ) {
-			return;
-		}
-		global $wpdb;
-
-		$placeholders = array();
-		$args         = array();
-		foreach ( $rows as $row ) {
-			$placeholders[] = '(%s,%d)';
-			$args[]         = $row[0];
-			$args[]         = $row[1];
-		}
-		$wpdb->last_error = '';
-		// phpcs:disable WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Placeholders match $args. The name is a class constant.
-		$wpdb->query(
-			$wpdb->prepare(
-				'INSERT INTO `' . self::GTIN_OWNER_TABLE . '` (gtin_key, owner_id) VALUES ' . implode( ',', $placeholders ),
-				$args
-			)
-		);
-		// phpcs:enable WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
-		if ( '' !== self::db_error() ) {
-			throw new \RuntimeException( 'Agent readiness could not list shared barcodes.' );
-		}
+		return $shared;
 	}
 
 	/**

@@ -2060,7 +2060,7 @@ class StoreOutputChecks {
 	/**
 	 * Whether the page gives the product a valid GTIN, from WooCommerce or any other source. When it doesn't, a
 	 * failure only when WooCommerce would have printed one, the product's own valid GTIN field. A barcode kept
-	 * only in a plugin field is not printed, so this stays null and missing_gtin reports the stored value.
+	 * only in a plugin field is not printed, so this stays null; missing_gtin passes that product, as it reads the plugin field.
 	 *
 	 * @param array<int, array<string, mixed>> $products Product items.
 	 * @param \WC_Product|null                 $product  The product of the page.

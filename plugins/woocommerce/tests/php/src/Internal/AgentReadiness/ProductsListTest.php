@@ -158,30 +158,42 @@ class ProductsListTest extends WC_Unit_Test_Case {
 	 */
 	public function test_save_keeps_rows_when_shared_barcode_lookup_fails(): void {
 		$product = WC_Helper_Product::create_simple_product();
+		$product->set_global_unique_id( '4006381333931' );
+		$product->save();
 		$this->readiness->refresh_report();
 		$before = ProductFailures::for_product( $product->get_id() );
-		$this->assertNotSame( array(), $before );
+		$this->assertContains( 'missing_images', $before );
 
 		$stored = get_option( AgentReadiness::REPORT_OPTION );
 		unset( $stored['shared_gtins'] );
 		update_option( AgentReadiness::REPORT_OPTION, $stored, false );
 
-		$fail = static function ( $query ) {
-			return is_string( $query ) && false !== strpos( $query, "pm.meta_key IN ( '_global_unique_id'" )
-				? 'SELECT 1 FROM wc_ar_missing_gtin_table'
-				: $query;
+		// The hooked list may hold a readiness service from an earlier container, with its lookups cached.
+		remove_all_actions( 'woocommerce_after_product_object_save' );
+		add_action( 'woocommerce_after_product_object_save', array( $this->sut, 'handle_after_save' ) );
+
+		$failed = false;
+		$fail   = static function ( $query ) use ( &$failed ) {
+			if ( is_string( $query ) && false !== strpos( $query, "pm.meta_key IN ( '_global_unique_id'" ) ) {
+				$failed = true;
+				return 'SELECT 1 FROM wc_ar_missing_gtin_table';
+			}
+			return $query;
 		};
 		add_filter( 'query', $fail );
 		global $wpdb;
 		$suppress = $wpdb->suppress_errors( true );
 		try {
 			$product->set_name( 'Still saved' );
+			// Would clear missing_images if the product were tested again.
+			$product->set_image_id( $this->factory->attachment->create_upload_object( DIR_TESTDATA . '/images/canola.jpg' ) );
 			$product->save();
 		} finally {
 			remove_filter( 'query', $fail );
 			$wpdb->suppress_errors( $suppress );
 		}
 
+		$this->assertTrue( $failed, 'The save reached the shared-barcode lookup' );
 		$this->assertSame( 'Still saved', wc_get_product( $product->get_id() )->get_name() );
 		$this->assertSame( $before, ProductFailures::for_product( $product->get_id() ) );
 	}

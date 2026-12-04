@@ -824,7 +824,12 @@ class UcpProductMapper implements ProductShapeMapperInterface {
 		if ( ! $structured_data instanceof \WC_Structured_Data ) {
 			return array();
 		}
-		$gtin = (string) $structured_data->prepare_gtin( ProductFields::gtin( $product ) );
+		// WooCommerce's GTIN field keeps the digits-only cleanup structured data gives it. A plugin's value
+		// is only stripped of separators, so a value readiness calls invalid is not exported.
+		$own  = (string) $product->get_global_unique_id();
+		$gtin = '' !== ProductFields::normalise_gtin( $own )
+			? (string) $structured_data->prepare_gtin( $own )
+			: ProductFields::gtin( $product );
 		if ( ! ProductFields::is_valid_gtin( $gtin ) ) {
 			return array();
 		}

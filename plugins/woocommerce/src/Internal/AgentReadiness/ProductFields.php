@@ -38,6 +38,16 @@ class ProductFields {
 	}
 
 	/**
+	 * A name to compare: entities decoded, spaces collapsed, lower case. Shortcode-like text stays, as it is part of the name.
+	 *
+	 * @param string $name Store or brand name.
+	 */
+	private static function comparable_name( string $name ): string {
+		$name = html_entity_decode( $name, ENT_QUOTES | ENT_HTML5, 'UTF-8' );
+		return wc_strtolower( trim( (string) preg_replace( '/[\s\x{00A0}\x{2007}\x{202F}\x{FEFF}]+/u', ' ', $name ) ) );
+	}
+
+	/**
 	 * Text left once shortcodes, HTML and entities such as &nbsp; are gone.
 	 *
 	 * @param string $html Stored description.
@@ -90,8 +100,8 @@ class ProductFields {
 		if ( 1 !== count( $names ) ) {
 			return false;
 		}
-		$store = wc_strtolower( self::plain_text( (string) get_bloginfo( 'name' ) ) );
-		return '' !== $store && wc_strtolower( self::plain_text( $names[0] ) ) === $store;
+		$store = self::comparable_name( (string) get_bloginfo( 'name' ) );
+		return '' !== $store && self::comparable_name( $names[0] ) === $store;
 	}
 
 	/**
@@ -222,12 +232,13 @@ class ProductFields {
 	 * Normalised GTINs of the product and its published variations, as gtin() reads them.
 	 *
 	 * @param \WC_Product $product Product.
+	 * @param string      $context 'view' applies the GTIN field's filters; 'edit' reads the stored value, as the shared-GTIN scan does.
 	 * @return array<int, string>
 	 */
-	public static function gtins( \WC_Product $product ): array {
+	public static function gtins( \WC_Product $product, string $context = 'view' ): array {
 		$gtins = array();
 		foreach ( array_merge( array( $product ), self::variations( $product ) ) as $item ) {
-			$gtin = self::gtin( $item );
+			$gtin = self::gtin( $item, $context );
 			if ( '' !== $gtin ) {
 				$gtins[] = $gtin;
 			}
@@ -241,15 +252,16 @@ class ProductFields {
 	 * UCP catalog read it here. The product page check does not: structured data prints only
 	 * WooCommerce's GTIN field.
 	 *
-	 * @param \WC_Product $item Product or variation.
+	 * @param \WC_Product $item    Product or variation.
+	 * @param string      $context 'view' applies the GTIN field's filters; 'edit' reads the stored value.
 	 */
-	public static function gtin( \WC_Product $item ): string {
-		$gtin = self::normalise_gtin( (string) $item->get_global_unique_id() );
+	public static function gtin( \WC_Product $item, string $context = 'view' ): string {
+		$gtin = self::normalise_gtin( (string) $item->get_global_unique_id( $context ) );
 		foreach ( self::GTIN_PLUGIN_META_KEYS as $key ) {
 			if ( '' !== $gtin ) {
 				break;
 			}
-			$value = $item->get_meta( $key );
+			$value = $item->get_meta( $key, true, $context );
 			$gtin  = self::normalise_gtin( is_scalar( $value ) ? (string) $value : '' );
 		}
 		return $gtin;
