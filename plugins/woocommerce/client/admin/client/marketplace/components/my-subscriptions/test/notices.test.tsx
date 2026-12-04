@@ -68,12 +68,14 @@ describe( 'Notices', () => {
 		expect( link ).not.toHaveAttribute( 'target' );
 	} );
 
-	it( 'renders an openInNewTab action as a link that opens in a new tab', () => {
+	it( 'renders an openInNewTab action as a link that opens in a new tab and runs its onClick', () => {
+		const onClick = jest.fn();
 		render( <Notices /> );
 		showNotice( {
 			label: 'Learn more',
 			url: 'https://wordpress.org/support/update-php/',
 			openInNewTab: true,
+			onClick,
 		} );
 
 		const link = screen.getByRole( 'link', { name: /Learn more/ } );
@@ -82,6 +84,9 @@ describe( 'Notices', () => {
 			'https://wordpress.org/support/update-php/'
 		);
 		expect( link ).toHaveAttribute( 'target', '_blank' );
+
+		fireEvent.click( link );
+		expect( onClick ).toHaveBeenCalledTimes( 1 );
 	} );
 
 	describe( 'when a new notice appears', () => {

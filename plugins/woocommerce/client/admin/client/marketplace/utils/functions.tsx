@@ -520,7 +520,8 @@ function addNotice(
 	status?: NoticeStatus,
 	options?: Partial< NoticeOptions >
 ) {
-	if ( status === NoticeStatus.Error ) {
+	// Success notices are snackbars; the others stay on the page until dismissed.
+	if ( status && status !== NoticeStatus.Success ) {
 		void dispatch( noticeStore ).addNotice(
 			productKey,
 			message,

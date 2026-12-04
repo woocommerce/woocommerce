@@ -11,7 +11,11 @@ import { useEffect, useRef } from '@wordpress/element';
  * Internal dependencies
  */
 import Alert from '../../assets/images/alert.svg';
-import { NoticeAction, Notice as NoticeType } from '../../contexts/types';
+import {
+	NoticeAction,
+	NoticeStatus,
+	Notice as NoticeType,
+} from '../../contexts/types';
 import { noticeStore } from '../../contexts/notice-store';
 import { removeNotice } from '../../utils/functions';
 
@@ -48,7 +52,7 @@ export default function Notices() {
 	const previousNotices = usePrevious( notices );
 	const isReducedMotion = useReducedMotion();
 
-	// Row actions sit far below the notices, so bring a new error into view, clear of the sticky marketplace header.
+	// Row actions sit far below the notices, so bring a new notice into view, clear of the sticky marketplace header.
 	useEffect( () => {
 		if ( ! previousNotices ) {
 			return;
@@ -77,12 +81,12 @@ export default function Notices() {
 		} );
 	}, [ notices, previousNotices, isReducedMotion ] );
 
-	const errorNotices = [];
+	const noticeElements = [];
 	for ( const notice of notices ) {
 		const actions = notice.options?.actions ?? [];
 		const newTabActions = actions.filter( opensInNewTab );
 
-		errorNotices.push(
+		noticeElements.push(
 			<Notice
 				className="woocommerce-marketplace__notice--error"
 				status={ notice.status }
@@ -92,14 +96,17 @@ export default function Notices() {
 					.filter( ( action ) => ! opensInNewTab( action ) )
 					.map( toNoticeAction ) }
 			>
-				<img src={ Alert } alt="" width={ 24 } height={ 24 } />
+				{ notice.status === NoticeStatus.Error && (
+					<img src={ Alert } alt="" width={ 24 } height={ 24 } />
+				) }
 				{ notice.message }
 				{ newTabActions.length > 0 && (
 					<div className="components-notice__actions">
-						{ newTabActions.map( ( { label, url } ) => (
+						{ newTabActions.map( ( { label, url, onClick } ) => (
 							<ExternalLink
 								key={ label }
 								href={ url }
+								onClick={ onClick }
 								className="components-button components-notice__action is-link is-next-40px-default-size"
 							>
 								{ label }
@@ -110,5 +117,5 @@ export default function Notices() {
 			</Notice>
 		);
 	}
-	return <div ref={ containerRef }>{ errorNotices }</div>;
+	return <div ref={ containerRef }>{ noticeElements }</div>;
 }

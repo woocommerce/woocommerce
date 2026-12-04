@@ -23,7 +23,11 @@ jest.mock( '../../../../../utils/functions', () => ( {
 /**
  * Internal dependencies
  */
-import { addNotice, getReviewUrl } from '../../../../../utils/functions';
+import {
+	addNotice,
+	getReviewUrl,
+	removeNotice,
+} from '../../../../../utils/functions';
 import { NoticeStatus } from '../../../../../contexts/types';
 import ActionsDropdownMenu from '../actions-dropdown-menu';
 import { Subscription } from '../../../types';
@@ -122,6 +126,40 @@ describe( 'ActionsDropdownMenu', () => {
 
 		await act( async () => resolveUrl( 'https://woocommerce.com/' ) );
 		expect( toggle ).not.toHaveAttribute( 'aria-busy' );
+	} );
+
+	it( 'offers the link in a notice, and stays on the page, when the browser blocks the tab', async () => {
+		jest.mocked( window.open ).mockReturnValue( null );
+		( getReviewUrl as jest.Mock ).mockResolvedValue(
+			'https://woocommerce.com/products/test/'
+		);
+		openMenu( { can_review: true, product_name: 'Test Extension' } );
+
+		clickReview();
+
+		await waitFor( () => expect( addNotice ).toHaveBeenCalled() );
+		expect( addNotice ).toHaveBeenCalledWith(
+			'test-key',
+			'Your link to review Test Extension is ready.',
+			NoticeStatus.Info,
+			{
+				actions: [
+					expect.objectContaining( {
+						label: 'Leave a review',
+						url: 'https://woocommerce.com/products/test/',
+						openInNewTab: true,
+					} ),
+				],
+			}
+		);
+		expect( window.location.href ).toBe( 'http://localhost/' );
+
+		// The link is single-use, so following it removes the notice.
+		jest.mocked( removeNotice ).mockClear();
+		jest.mocked(
+			addNotice
+		).mock.calls[ 0 ][ 3 ]?.actions?.[ 0 ].onClick?.();
+		expect( removeNotice ).toHaveBeenCalledWith( 'test-key' );
 	} );
 
 	it( 'closes the tab and shows the error when there is no link', async () => {

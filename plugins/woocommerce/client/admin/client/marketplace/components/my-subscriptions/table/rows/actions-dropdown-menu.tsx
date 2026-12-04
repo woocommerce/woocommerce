@@ -4,7 +4,7 @@
 import { DropdownMenu } from '@wordpress/components';
 import { useState } from '@wordpress/element';
 import { moreVertical } from '@wordpress/icons';
-import { __ } from '@wordpress/i18n';
+import { __, sprintf } from '@wordpress/i18n';
 
 /**
  * Internal dependencies
@@ -17,6 +17,31 @@ import {
 	getReviewUrl,
 	removeNotice,
 } from '../../../../utils/functions';
+
+// With the tab blocked, offer the link in a notice instead. It's single-use, so the notice goes once it's followed.
+function offerReviewLink( subscription: Subscription, url: string ) {
+	const { product_key: productKey, product_name: productName } = subscription;
+
+	addNotice(
+		productKey,
+		sprintf(
+			// translators: %s is the extension name.
+			__( 'Your link to review %s is ready.', 'woocommerce' ),
+			productName
+		),
+		NoticeStatus.Info,
+		{
+			actions: [
+				{
+					label: __( 'Leave a review', 'woocommerce' ),
+					url,
+					openInNewTab: true,
+					onClick: () => removeNotice( productKey ),
+				},
+			],
+		}
+	);
+}
 
 export default function ActionsDropdownMenu( props: {
 	subscription: Subscription;
@@ -53,7 +78,7 @@ export default function ActionsDropdownMenu( props: {
 					.then(
 						( url ) => {
 							if ( ! tab ) {
-								window.location.href = url;
+								offerReviewLink( subscription, url );
 							} else if ( ! tab.closed ) {
 								tab.opener = null;
 								tab.location.href = url;
