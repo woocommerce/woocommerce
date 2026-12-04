@@ -98,15 +98,24 @@ if ( ! function_exists( 'wc_get_order_statuses' ) ) {
 	}
 }
 
+/**
+ * Products wc_get_product() returns, by id.
+ *
+ * @var object[]
+ */
+global $wc_products_mock;
+$wc_products_mock = array();
+
 if ( ! function_exists( 'wc_get_product' ) ) {
 	/**
-	 * Mock wc_get_product function: no product.
+	 * Mock wc_get_product function.
 	 *
 	 * @param mixed $the_product Product id or object.
-	 * @return null
+	 * @return object|null The product in the `$wc_products_mock` global, or none.
 	 */
-	function wc_get_product( $the_product = false ) { // phpcs:ignore VariableAnalysis.CodeAnalysis.VariableAnalysis.UnusedVariable
-		return null;
+	function wc_get_product( $the_product = false ) {
+		global $wc_products_mock;
+		return is_numeric( $the_product ) ? ( $wc_products_mock[ (int) $the_product ] ?? null ) : null;
 	}
 }
 

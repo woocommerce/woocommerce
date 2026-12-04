@@ -1,0 +1,19 @@
+{
+	"name": "woocommerceanalytics_pages",
+	"cases": [
+		{
+			"site": "https://shop.example.com/",
+			"url": "https://shop.example.com/product-category/shoes/?orderby=price",
+			"page": "term:45",
+			"fromPage": "front",
+			"cookie": "hddqvh~term:45~front"
+		},
+		{
+			"site": "https://bücher.example/",
+			"url": "https://shop.example.com/shop/",
+			"page": "shop",
+			"fromPage": "",
+			"cookie": "y76y6e~shop~"
+		}
+	]
+}
