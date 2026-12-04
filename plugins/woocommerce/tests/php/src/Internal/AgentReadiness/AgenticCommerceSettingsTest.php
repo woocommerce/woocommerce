@@ -2258,6 +2258,7 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 		$this->assertStringContainsString( 'tab=action-scheduler', $run['link']['href'] );
 		$this->assertTrue( $run['pending'] );
 		$this->assertTrue( $run['stalled'], 'and the page stops showing a spinner' );
+		$this->assertSame( 'Check your store', $run['label'], 'A stuck first check never ran, so the button does not say Check again' );
 		as_unschedule_all_actions( ScheduledScan::RUN_NOW_HOOK );
 	}
 

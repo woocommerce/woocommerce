@@ -332,7 +332,8 @@ class ReadinessCheckPage implements RegisterHooksInterface {
 			// Whether the store is checked every day; the merchant can turn it off on the page.
 			'daily_checks' => ScheduledScan::daily_enabled(),
 			'run'          => array(
-				'label'   => null === $report && ! $pending ? __( 'Check your store', 'woocommerce' ) : __( 'Check again', 'woocommerce' ),
+				// Check again only while a check runs: a first check that is stuck never ran.
+				'label'   => null === $report && ! ( $pending && ! $stalled ) ? __( 'Check your store', 'woocommerce' ) : __( 'Check again', 'woocommerce' ),
 				'pending' => $pending,
 				'stalled' => $stalled,
 				'message' => $message,

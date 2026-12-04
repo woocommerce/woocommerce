@@ -468,14 +468,18 @@ body:has(.wc-sales-readiness) {
 // Before the first results: what the check is for, beside a product that passed.
 // Under the page class, to outrank WooCommerce admin's heading styles.
 .wc-sales-readiness .wc-sales-readiness-banner {
+	--wc-sr-banner-bg: #6209ce;
+	--wc-sr-banner-blob: #873eff;
+	--wc-sr-banner-sparkle: #2a0560;
 	position: relative;
+	container-type: inline-size;
 	display: flex;
 	align-items: center;
 	min-height: 160px;
 	padding: var(--wpds-dimension-padding-2xl) 48px;
 	overflow: hidden;
 	border-radius: 8px;
-	background: #6209ce;
+	background: var(--wc-sr-banner-bg);
 	color: #fff;
 	box-sizing: border-box;
 
@@ -506,14 +510,16 @@ body:has(.wc-sales-readiness) {
 
 .wc-sales-readiness-banner__art {
 	position: absolute;
-	inset: 0 0 0 auto;
+	inset-block: 0;
+	inset-inline-end: 0;
 	width: 225px;
 
 	> * {
 		position: absolute;
 	}
 
-	@media (max-width: 600px) {
+	// The art sits over the copy when the banner is narrower than both (the query reads the content box).
+	@container (max-width: 500px) {
 		display: none;
 	}
 }
@@ -523,7 +529,7 @@ body:has(.wc-sales-readiness) {
 	inset-inline-end: 25px;
 	width: 200px;
 	height: 95px;
-	fill: #873eff;
+	fill: var(--wc-sr-banner-blob);
 }
 
 .wc-sales-readiness-banner__product {
@@ -568,7 +574,7 @@ body:has(.wc-sales-readiness) {
 	width: 38px;
 	height: 38px;
 	border-radius: 4px;
-	background: #2a0560;
+	background: var(--wc-sr-banner-sparkle);
 
 	svg {
 		width: 20px;
@@ -592,7 +598,7 @@ body:has(.wc-sales-readiness) {
 	line-height: 20px;
 
 	svg {
-		fill: #6209ce;
+		fill: var(--wc-sr-banner-bg);
 	}
 }
 
