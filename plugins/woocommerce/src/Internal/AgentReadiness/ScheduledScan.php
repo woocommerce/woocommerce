@@ -49,6 +49,13 @@ class ScheduledScan implements RegisterHooksInterface {
 	public const GROUP = 'woocommerce-agent-readiness';
 
 	/**
+	 * Action Scheduler priority of a requested scan and of every scan's batches. Action Scheduler
+	 * runs lower numbers first, and most actions keep the default 10, so a scan the merchant waits
+	 * for doesn't wait behind an import's or a migration's queue.
+	 */
+	public const PRIORITY = 5;
+
+	/**
 	 * Option that holds whether the store is checked every day: 'no' when the merchant turned it off.
 	 */
 	public const DAILY_OPTION = 'woocommerce_agent_readiness_daily_scan';
@@ -136,7 +143,7 @@ class ScheduledScan implements RegisterHooksInterface {
 		// A single action due now rather than an async one, which has no date to tell a stalled scan by.
 		// Unique, so two requests that both found nothing pending still queue one scan.
 		// Only for a scan this request queued: a waiting one already started the runner, and repeat clicks must not each send a loopback.
-		if ( ! as_schedule_single_action( time(), self::RUN_NOW_HOOK, array(), self::GROUP, true ) ) {
+		if ( ! as_schedule_single_action( time(), self::RUN_NOW_HOOK, array(), self::GROUP, true, self::PRIORITY ) ) {
 			return false;
 		}
 		self::start_queue_runner();
@@ -269,7 +276,7 @@ class ScheduledScan implements RegisterHooksInterface {
 
 		$this->remote_rules->refresh( array_keys( $this->agent_readiness->get_default_rules() ) );
 		as_unschedule_all_actions( self::NEXT_HOOK );
-		as_schedule_single_action( time(), self::NEXT_HOOK, array( $this->agent_readiness->start_refresh() ), self::GROUP );
+		as_schedule_single_action( time(), self::NEXT_HOOK, array( $this->agent_readiness->start_refresh() ), self::GROUP, false, self::PRIORITY );
 	}
 
 	/**
@@ -372,11 +379,11 @@ class ScheduledScan implements RegisterHooksInterface {
 	public function run_batch( $chain = '' ): void {
 		$chain = is_string( $chain ) ? $chain : '';
 		// Runs only if this action ends early, as on a timeout, and goes on from the last finished batch.
-		as_schedule_single_action( time() + self::RETRY_AFTER, self::NEXT_HOOK, array( $chain ), self::GROUP );
+		as_schedule_single_action( time() + self::RETRY_AFTER, self::NEXT_HOOK, array( $chain ), self::GROUP, false, self::PRIORITY );
 		$more = $this->agent_readiness->continue_refresh( $chain );
 		as_unschedule_all_actions( self::NEXT_HOOK, array( $chain ), self::GROUP );
 		if ( $more ) {
-			as_schedule_single_action( time(), self::NEXT_HOOK, array( $chain ), self::GROUP );
+			as_schedule_single_action( time(), self::NEXT_HOOK, array( $chain ), self::GROUP, false, self::PRIORITY );
 		}
 	}
 }

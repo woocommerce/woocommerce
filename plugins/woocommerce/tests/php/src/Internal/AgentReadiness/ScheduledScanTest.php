@@ -289,6 +289,37 @@ class ScheduledScanTest extends ScheduledScanTestCase {
 	}
 
 	/**
+	 * @testdox A requested scan and its batches are claimed before older actions of other plugins, so a long queue doesn't hold the scan back; the daily scan waits its turn.
+	 */
+	public function test_scan_runs_ahead_of_a_queue_of_other_actions(): void {
+		$claim_next = static function (): string {
+			$claim = \ActionScheduler::store()->stake_claim( 1 );
+			$ids   = $claim->get_actions();
+			\ActionScheduler::store()->release_claim( $claim );
+			return array() === $ids ? '' : \ActionScheduler::store()->fetch_action( (int) $ids[0] )->get_hook();
+		};
+		foreach ( array( 3, 2, 1 ) as $hours ) {
+			as_schedule_single_action( time() - $hours * HOUR_IN_SECONDS, 'woocommerce_test_backlog_job', array( $hours ), 'test-backlog' );
+		}
+
+		try {
+			$this->sut->queue();
+			$this->assertSame( ScheduledScan::RUN_NOW_HOOK, $claim_next(), 'The requested scan is claimed first' );
+
+			as_unschedule_all_actions( ScheduledScan::RUN_NOW_HOOK );
+			WC_Helper_Product::create_simple_product();
+			$this->sut->run();
+			$this->assertSame( ScheduledScan::NEXT_HOOK, $claim_next(), 'and so are its batches' );
+
+			as_unschedule_all_actions( ScheduledScan::NEXT_HOOK );
+			as_schedule_single_action( time() - MINUTE_IN_SECONDS, ScheduledScan::DAILY_HOOK, array(), ScheduledScan::GROUP );
+			$this->assertNotSame( ScheduledScan::DAILY_HOOK, $claim_next(), 'The daily scan keeps the default priority, so older actions go first' );
+		} finally {
+			as_unschedule_all_actions( 'woocommerce_test_backlog_job' );
+		}
+	}
+
+	/**
 	 * @testdox Two requests that both see no pending scan, as when they run at the same time, still queue one scan.
 	 */
 	public function test_racing_requests_queue_once(): void {
