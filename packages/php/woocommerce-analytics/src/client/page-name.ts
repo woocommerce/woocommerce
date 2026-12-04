@@ -11,14 +11,13 @@ const debug = debugFactory( 'wc-analytics:page-name' );
 
 /**
  * Cookie holding the recent pages, oldest first: `<URL hash>~<page name>~<name of the page before>`, joined by `|`.
- * The server reads it too, to credit an add to the cart to the page it was made on.
  */
 export const RECENT_PAGES_COOKIE = 'woocommerceanalytics_pages';
 
 // Enough to find the page before after a shopper opens several product tabs from one list, in about 300 bytes.
 const MAX_RECENT_PAGES = 10;
 
-// An add to the cart this long after the page was viewed still finds it.
+// A link followed from a tab left open this long still finds the page it was on.
 const MAX_AGE_SECONDS = 2 * 24 * 60 * 60;
 
 type RecentPage = { urlHash: string; page: string; fromPage: string };
@@ -30,7 +29,6 @@ const PAGE_NAME = /^(?:front|shop|search|other|(?:product|post|term):[1-9][0-9]*
 
 /**
  * 32-bit FNV-1a hash of the UTF-8 bytes, in base 36, so URLs, which can carry an order key, are never stored.
- * The server computes the same hash in PHP, which works on bytes.
  *
  * @param value - String to hash.
  */

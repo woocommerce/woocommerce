@@ -53,7 +53,7 @@ describe( 'page names', () => {
 		expect( getPageBefore( SITE ).page ).toBe( 'term:45' );
 	} );
 
-	it( 'stores each page with the page before it, for the server to read at add to cart', () => {
+	it( 'stores each page with the page before it', () => {
 		visit( '/product/boot/', 'product:12', 'term:45' );
 
 		expect( storedEntries() ).toEqual( [ expect.stringMatching( /^[0-9a-z]{1,7}~product:12~term:45$/ ) ] );
