@@ -1,12 +1,13 @@
 /**
  * External dependencies
  */
-import https from 'node:http';
+import https from 'node:https';
 
 /**
  * Internal dependencies
  */
 import { TestEnvConfigVars } from './config';
+import { Logger } from '../../core/logger';
 
 /**
  * The response for the WordPress.org stability check API.
@@ -21,33 +22,57 @@ interface WordPressOffer {
 }
 
 /**
- * Gets all the available WordPress versions and their associated stability.
+ * Fetches a URL and parses the response body as JSON.
  *
- * @return {Promise.<Object>} The response from the WordPress.org API.
+ * @param {string} url The URL to fetch.
+ * @return {Promise.<any>} The parsed response body. Rejects on a non-200 status or a body that is not JSON.
  */
-function getWordPressVersions(): Promise< StableCheckResponse > {
-	return new Promise< StableCheckResponse >( ( resolve, reject ) => {
-		// We're going to use the WordPress.org API to get information about available versions of WordPress.
-		const request = https.get(
-			'http://api.wordpress.org/core/stable-check/1.0/',
-			( response ) => {
-				// Listen for the response data.
-				let responseData = '';
-				response.on( 'data', ( chunk ) => {
-					responseData += chunk;
-				} );
-
-				// Once we have the entire response we can process it.
-				response.on( 'end', () =>
-					resolve( JSON.parse( responseData ) )
+function fetchJSON( url: string ): Promise< any > {
+	return new Promise< any >( ( resolve, reject ) => {
+		const request = https.get( url, ( response ) => {
+			if ( response.statusCode !== 200 ) {
+				response.resume();
+				reject(
+					new Error(
+						`Request to ${ url } failed with status ${ response.statusCode }.`
+					)
 				);
+				return;
 			}
-		);
+
+			response.on( 'error', reject );
+
+			let responseData = '';
+			response.on( 'data', ( chunk ) => {
+				responseData += chunk;
+			} );
+
+			response.on( 'end', () => {
+				try {
+					resolve( JSON.parse( responseData ) );
+				} catch ( error ) {
+					reject(
+						new Error(
+							`Request to ${ url } returned invalid JSON: ${ error.message }`
+						)
+					);
+				}
+			} );
+		} );
 
 		request.on( 'error', ( error ) => {
 			reject( error );
 		} );
 	} );
+}
+
+/**
+ * Gets all the available WordPress versions and their associated stability.
+ *
+ * @return {Promise.<Object>} The response from the WordPress.org API.
+ */
+function getWordPressVersions(): Promise< StableCheckResponse > {
+	return fetchJSON( 'https://api.wordpress.org/core/stable-check/1.0/' );
 }
 
 async function getStableVersion() {
@@ -140,37 +165,20 @@ async function getWordPressOffers(
 	wpVersion: string,
 	channel: string
 ): Promise< any > {
-	return new Promise< any >( ( resolve, reject ) => {
-		const url = new URL(
-			'http://api.wordpress.org/core/version-check/1.7/'
-		);
-		const params = new URLSearchParams();
+	const url = new URL( 'https://api.wordpress.org/core/version-check/1.7/' );
+	const params = new URLSearchParams();
 
-		if ( channel ) {
-			params.append( 'channel', channel );
-		}
+	if ( channel ) {
+		params.append( 'channel', channel );
+	}
 
-		if ( wpVersion ) {
-			params.append( 'version', wpVersion );
-		}
+	if ( wpVersion ) {
+		params.append( 'version', wpVersion );
+	}
 
-		url.search = params.toString();
+	url.search = params.toString();
 
-		const request = https.get( url.toString(), ( response ) => {
-			// Listen for the response data.
-			let responseData = '';
-			response.on( 'data', ( chunk ) => {
-				responseData += chunk;
-			} );
-
-			// Once we have the entire response we can process it.
-			response.on( 'end', () => resolve( JSON.parse( responseData ) ) );
-		} );
-
-		request.on( 'error', ( error ) => {
-			reject( error );
-		} );
-	} );
+	return fetchJSON( url.toString() );
 }
 
 /**
@@ -187,11 +195,28 @@ async function getBetaChannelOffer(
 		( offer: any ) => offer.response === 'development'
 	);
 
-	if ( targetOffer ) {
+	const isTrustedDownload =
+		typeof targetOffer?.download === 'string' &&
+		( targetOffer.download.startsWith( 'https://wordpress.org/' ) ||
+			targetOffer.download.startsWith(
+				'https://downloads.wordpress.org/'
+			) );
+
+	if ( isTrustedDownload ) {
 		return {
 			version: targetOffer.version,
 			downloadUrl: targetOffer.download,
 		};
+	}
+
+	if ( targetOffer ) {
+		Logger.warn(
+			`Ignored the WP prerelease offer ${ JSON.stringify(
+				targetOffer.version
+			) }: download URL ${ JSON.stringify(
+				targetOffer.download
+			) } is not from wordpress.org.`
+		);
 	}
 	return null;
 }
@@ -280,8 +305,10 @@ export async function parseTestEnvConfig(
 	if ( config.wpVersion ) {
 		try {
 			const wpVersion = await parseWPVersion( config.wpVersion );
-			envVars.WP_VERSION = wpVersion.version;
-			envVars.WP_ENV_CORE = wpVersion.downloadUrl;
+			if ( wpVersion ) {
+				envVars.WP_VERSION = wpVersion.version;
+				envVars.WP_ENV_CORE = wpVersion.downloadUrl;
+			}
 		} catch ( error ) {
 			// Pre-release offers like beta or RC are not always available, and we should not throw if that's the case.
 			// We should only throw if the version is one that should always be available.
@@ -291,9 +318,12 @@ export async function parseTestEnvConfig(
 				)
 			) {
 				throw new Error(
-					`Failed to parse WP version: ${ error.message }.`
+					`Failed to parse WP version: ${ error.message }`
 				);
 			}
+			Logger.warn(
+				`Failed to get the WP ${ config.wpVersion } offer: ${ error.message }`
+			);
 		}
 	}
 	if ( config.phpVersion ) {

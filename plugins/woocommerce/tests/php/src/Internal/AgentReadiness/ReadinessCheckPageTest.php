@@ -30,6 +30,8 @@ class ReadinessCheckPageTest extends WC_Unit_Test_Case {
 		parent::setUp();
 		StoreOutputChecksTest::block_requests();
 		delete_option( AgentReadiness::REPORT_OPTION );
+		// Reading the view queues the first check on a store never checked; only the tests about that clear this.
+		update_option( ScheduledScan::FIRST_SCAN_OPTION, 'yes', false );
 		as_unschedule_all_actions( ScheduledScan::RUN_NOW_HOOK );
 		$this->sut = wc_get_container()->get( ReadinessCheckPage::class );
 	}
@@ -46,9 +48,10 @@ class ReadinessCheckPageTest extends WC_Unit_Test_Case {
 	 * A scan whose is_pending answers come from a list, one per call.
 	 *
 	 * @param array<int, bool> $answers Pending answers in call order.
+	 * @param bool             $queued  What queue_first() answers: whether it queued the first scan.
 	 * @return ScheduledScan
 	 */
-	private function scan_with_pending_answers( array $answers ): ScheduledScan {
+	private function scan_with_pending_answers( array $answers, bool $queued = false ): ScheduledScan {
 		$scan          = new class() extends ScheduledScan {
 			/**
 			 * Pending answers left to return.
@@ -70,8 +73,23 @@ class ReadinessCheckPageTest extends WC_Unit_Test_Case {
 			public function is_stalled(): bool {
 				return false;
 			}
+
+			/**
+			 * Whether queue_first() says it queued the first scan.
+			 *
+			 * @var bool
+			 */
+			public bool $queued = false;
+
+			/**
+			 * Queues nothing, so the answers stay the test's.
+			 */
+			public function queue_first(): bool {
+				return $this->queued;
+			}
 		};
 		$scan->answers = $answers;
+		$scan->queued  = $queued;
 		return $scan;
 	}
 
@@ -118,6 +136,20 @@ class ReadinessCheckPageTest extends WC_Unit_Test_Case {
 		$this->assertFalse( UcpDiscovery::is_wordpress_com(), 'The test site is not on WordPress.com' );
 
 		$this->assertSame( 'https://woocommerce.com/my-account/create-a-ticket/?utm_medium=product', $this->sut->view()['support_url'] );
+	}
+
+	/**
+	 * @testdox A first scan queued by this view counts as pending even if it finished before the reads, so the page polls and shows the results.
+	 */
+	public function test_view_is_pending_when_it_queued_the_first_scan(): void {
+		$this->sut->init(
+			wc_get_container()->get( FeaturesController::class ),
+			wc_get_container()->get( StoreConditions::class ),
+			wc_get_container()->get( AgentReadiness::class ),
+			$this->scan_with_pending_answers( array( false, false ), true )
+		);
+
+		$this->assertTrue( $this->sut->view()['run']['pending'] );
 	}
 
 	/**

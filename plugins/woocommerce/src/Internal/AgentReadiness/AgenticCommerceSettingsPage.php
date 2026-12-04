@@ -221,6 +221,7 @@ class AgenticCommerceSettingsPage extends \WC_Settings_Page {
 		$enabled  = UcpUtils::is_enabled();
 		$failing  = $this->store_conditions->failing_required( $checks );
 		$launched = current( array_filter( $checks, static fn( array $check ): bool => 'launched' === $check['id'] ) );
+		$is_live  = ! $launched || $launched['ok'];
 
 		return array(
 			'parent'      => array(
@@ -250,14 +251,14 @@ class AgenticCommerceSettingsPage extends \WC_Settings_Page {
 				'unsaved'     => __( 'Save your changes to see the updated status.', 'woocommerce' ),
 			),
 			// Agents can't shop a store that isn't live.
-			'coming_soon' => $launched && ! $launched['ok'] ? array(
+			'coming_soon' => ! $is_live ? array(
 				'text' => __( 'Your store is in coming soon mode, so AI assistants can’t find your products yet.', 'woocommerce' ),
 				'link' => array(
 					'href' => $launched['fix_url'],
 					'text' => __( 'Change site visibility', 'woocommerce' ),
 				),
 			) : null,
-			'visibility'  => self::visibility( $report ),
+			'visibility'  => self::visibility( $report, $is_live ),
 			'checklist'   => self::checklist( $checks ),
 			'policies'    => array(
 				'title'       => __( 'Store policies', 'woocommerce' ),
@@ -359,12 +360,13 @@ class AgenticCommerceSettingsPage extends \WC_Settings_Page {
 
 	/**
 	 * Product visibility: the catalog counts as they stand now, each with a link to those products, or a
-	 * line saying they show after the first check.
+	 * line saying they show after the first check. In coming soon mode, Visible keeps its count and says when it applies.
 	 *
-	 * @param array<string, mixed>|null $report Stored report, or null before the first scan.
-	 * @return array{title:string,description:string,empty:string|null,counts:array<int, array{id:string,label:string,count:string,tip:string,tip_label:string,link:array{href:string,text:string}}>}
+	 * @param array<string, mixed>|null $report  Stored report, or null before the first scan.
+	 * @param bool                      $is_live Whether the store is out of coming soon mode.
+	 * @return array{title:string,description:string,empty:string|null,counts:array<int, array{id:string,label:string,count:string,note:string,tip:string,tip_label:string,link:array{href:string,text:string}}>}
 	 */
-	private static function visibility( ?array $report ): array {
+	private static function visibility( ?array $report, bool $is_live ): array {
 		$counts = array();
 		if ( null !== $report ) {
 			// Counted now: products added, hidden or removed since the last check count, as in the lists the cards link to.
@@ -380,6 +382,7 @@ class AgenticCommerceSettingsPage extends \WC_Settings_Page {
 					'id'        => $card[0],
 					'label'     => $card[1],
 					'count'     => number_format_i18n( $card[2] ),
+					'note'      => ProductScan::COUNT_AVAILABLE === $card[0] && ! $is_live ? __( 'Visible once your store is live', 'woocommerce' ) : '',
 					'tip'       => $card[3],
 					'tip_label' => $card[4],
 					'link'      => array(

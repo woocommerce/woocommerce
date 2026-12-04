@@ -184,7 +184,7 @@ class Media_Text extends Abstract_Block_Renderer {
 		// Without both saved dimensions there's no ratio to scale the height by, so drop it.
 		$saved_width  = $html->get_attribute( 'width' );
 		$saved_height = $html->get_attribute( 'height' );
-		if ( is_numeric( $saved_width ) && is_numeric( $saved_height ) ) {
+		if ( is_numeric( $saved_width ) && (float) $saved_width > 0 && is_numeric( $saved_height ) ) {
 			Html_Processing_Helper::scale_height_attribute( $html, $max_width );
 		} else {
 			$html->remove_attribute( 'height' );

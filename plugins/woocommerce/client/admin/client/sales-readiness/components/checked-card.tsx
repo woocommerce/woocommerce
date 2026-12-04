@@ -4,7 +4,7 @@
 /* eslint-disable @wordpress/use-recommended-components -- The design asks for these @wordpress/ui components; this chunk bundles the package. */
 import { Button, Card, Link, Text } from '@wordpress/ui';
 /* eslint-enable @wordpress/use-recommended-components */
-import { Spinner, ToggleControl } from '@wordpress/components';
+import { ToggleControl } from '@wordpress/components';
 import { createInterpolateElement } from '@wordpress/element';
 import { __ } from '@wordpress/i18n';
 
@@ -44,15 +44,20 @@ export const CheckedCard = ( {
 			<Card.Content>
 				<div className="wc-sales-readiness-checked">
 					{ checking ? (
-						<div
-							className="wc-sales-readiness-checked__running"
-							role="status"
-						>
-							<Spinner />
-							<Text variant="body-md">
-								{ view.run.message ||
-									__( 'Checking your store', 'woocommerce' ) }
-							</Text>
+						<div>
+							<RunStatus
+								run={ {
+									...view.run,
+									pending: true,
+									stalled: false,
+									message:
+										view.run.message ||
+										__(
+											'Checking your store',
+											'woocommerce'
+										),
+								} }
+							/>
 						</div>
 					) : (
 						<div>
@@ -100,9 +105,7 @@ export const CheckedCard = ( {
 						disabled={ view.run.pending || running }
 						onClick={ onRun }
 					>
-						{ checking
-							? __( 'Check again', 'woocommerce' )
-							: view.run.label }
+						{ view.run.label }
 					</Button>
 				</div>
 				{ ! checking && <RunStatus run={ view.run } /> }
