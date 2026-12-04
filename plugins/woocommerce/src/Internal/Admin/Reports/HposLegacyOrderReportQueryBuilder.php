@@ -303,8 +303,7 @@ class HposLegacyOrderReportQueryBuilder {
 			return false;
 		}
 
-		$schema = $this->get_report_schema();
-		return isset( $schema['order_column'][ $raw_key ] ) || isset( $schema['op_data_column'][ $raw_key ] );
+		return in_array( $raw_key, array( '_order_total', '_order_tax', '_order_shipping', '_order_shipping_tax' ), true );
 	}
 
 	/**
@@ -753,8 +752,9 @@ class HposLegacyOrderReportQueryBuilder {
 		$this->report_schema = array(
 			'gmt_offset'        => (int) ( (float) get_option( 'gmt_offset' ) * HOUR_IN_SECONDS ),
 			'order_column'      => array(
-				'_order_total' => 'orders.total_amount',
-				'_order_tax'   => 'orders.tax_amount',
+				'_order_total'    => 'orders.total_amount',
+				'_order_tax'      => 'orders.tax_amount',
+				'_order_currency' => 'orders.currency',
 				// On a refund row, wc_orders.total_amount stores the negative refund total.
 				// Legacy callers expect the positive `_refund_amount` meta value, so it
 				// is intentionally not mapped here.
@@ -764,7 +764,8 @@ class HposLegacyOrderReportQueryBuilder {
 				'_order_shipping_tax' => 'op_data.shipping_tax_amount',
 			),
 			'where_meta_column' => array(
-				'_customer_user' => 'orders.customer_id',
+				'_customer_user'  => 'orders.customer_id',
+				'_order_currency' => 'orders.currency',
 			),
 			'address_column'    => $this->build_address_column_map(),
 		);

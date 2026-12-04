@@ -56,6 +56,148 @@ class HposLegacyOrderReportQueryBuilderTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should select currency codes without numeric formatting (WOOEUVA-141).
+	 * @testWith ["meta", "orders"]
+	 *           ["parent_meta", "parent_orders"]
+	 * @param string $type Data source type.
+	 * @param string $alias Expected orders table alias.
+	 */
+	public function test_currency_selection_preserves_code( string $type, string $alias ): void {
+		OrderHelper::toggle_cot_feature_and_usage( true );
+		$query = ( new HposLegacyOrderReportQueryBuilder() )->build_query(
+			array(
+				'data' => array(
+					'_order_currency' => array(
+						'type'     => $type,
+						'function' => '',
+						'name'     => 'currency',
+					),
+					'_order_total'    => array(
+						'type'     => $type,
+						'function' => '',
+						'name'     => 'total',
+					),
+				),
+			),
+			0,
+			0
+		);
+
+		$this->assertStringContainsString( "{$alias}.currency as currency", $query['select'] );
+		$this->assertStringNotContainsString( "ROUND({$alias}.currency", $query['select'], 'Currency codes must not be rounded as money.' );
+		$this->assertStringContainsString( "ROUND({$alias}.total_amount", $query['select'], 'Money columns should retain their numeric formatting.' );
+		$this->assertStringNotContainsString( 'meta__order_currency', $query['join'] );
+	}
+
+	/**
+	 * @testdox Should include completed B2B orders in grouped currency reports (WOOEUVA-141).
+	 * @testWith ["_billing_vat_number"]
+	 *           ["_vat_number"]
+	 * @param string $vat_key Current or legacy VAT metadata key.
+	 */
+	public function test_ec_sales_report_returns_hpos_orders( string $vat_key ): void {
+		global $wpdb;
+		OrderHelper::toggle_cot_feature_and_usage( true );
+		update_option( 'timezone_string', 'UTC' );
+
+		foreach ( array( 'FI23365096', 'FI23365096', '' ) as $vat_number ) {
+			$order = new \WC_Order();
+			$order->set_status( OrderStatus::COMPLETED );
+			$order->set_date_created( '2026-11-01 12:00:00' );
+			$order->set_billing_country( 'FI' );
+			$order->set_currency( 'EUR' );
+			$order->set_total( '100' );
+			$order->update_meta_data( $vat_key, $vat_number );
+			$order->save();
+		}
+
+		$data = array(
+			'_order_total' => array(
+				'type'     => 'meta',
+				'function' => 'SUM',
+				'name'     => 'total_sales',
+			),
+		);
+		foreach ( array( $vat_key, '_billing_country', '_shipping_country', '_order_currency' ) as $key ) {
+			$data[ $key ] = array(
+				'type'      => 'meta',
+				'function'  => '',
+				'name'      => $key,
+				'join_type' => '_shipping_country' === $key ? 'LEFT' : 'INNER',
+			);
+		}
+
+		$query = ( new HposLegacyOrderReportQueryBuilder() )->build_query(
+			array(
+				'data'         => $data,
+				'where'        => array(
+					array(
+						'key'      => "meta_{$vat_key}.meta_value",
+						'value'    => '',
+						'operator' => '!=',
+					),
+				),
+				'group_by'     => $vat_key,
+				'order_by'     => "{$vat_key} ASC",
+				'order_status' => array( OrderStatus::COMPLETED ),
+				'filter_range' => true,
+			),
+			strtotime( '2026-10-01' ),
+			strtotime( '2026-12-31' )
+		);
+
+		$rows = $wpdb->get_results( implode( ' ', $query ) ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- SQL is prepared by the report builder.
+
+		$this->assertCount( 1, $rows, 'The two B2B orders should form one VAT-number group.' );
+		$this->assertSame( 'FI23365096', $rows[0]->{$vat_key} );
+		$this->assertSame( 'EUR', $rows[0]->_order_currency );
+		$this->assertSame( 'FI', $rows[0]->_billing_country );
+		$this->assertEquals( 200, $rows[0]->total_sales );
+	}
+
+	/**
+	 * @testdox Should filter by the stored order currency without requiring metadata (WOOEUVA-141).
+	 */
+	public function test_currency_filter_uses_hpos_column(): void {
+		global $wpdb;
+		OrderHelper::toggle_cot_feature_and_usage( true );
+		foreach ( array( 'EUR', 'USD' ) as $currency ) {
+			$order = new \WC_Order();
+			$order->set_status( OrderStatus::COMPLETED );
+			$order->set_currency( $currency );
+			$order->save();
+		}
+
+		$query = ( new HposLegacyOrderReportQueryBuilder() )->build_query(
+			array(
+				'data'       => array(
+					'_order_currency' => array(
+						'type'     => 'meta',
+						'function' => '',
+						'name'     => 'currency',
+					),
+				),
+				'where_meta' => array(
+					// phpcs:disable WordPress.DB.SlowDBQuery.slow_db_query_meta_key, WordPress.DB.SlowDBQuery.slow_db_query_meta_value -- Exercise the legacy report input contract.
+					array(
+						'meta_key'   => '_order_currency',
+						'meta_value' => 'EUR',
+						'operator'   => '=',
+					),
+					// phpcs:enable
+				),
+			),
+			0,
+			0
+		);
+
+		$rows = $wpdb->get_results( implode( ' ', $query ) ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- SQL is prepared by the report builder.
+
+		$this->assertCount( 1, $rows, 'Only the EUR order should match the currency filter.' );
+		$this->assertSame( 'EUR', $rows[0]->currency );
+	}
+
+	/**
 	 * @testdox Should build HPOS-backed clauses with the expected columns, joins and date bounds.
 	 */
 	public function test_build_query_uses_hpos_clauses(): void {
