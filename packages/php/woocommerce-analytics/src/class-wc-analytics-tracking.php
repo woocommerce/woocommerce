@@ -188,7 +188,8 @@ class WC_Analytics_Tracking {
 	private static $cached_visitor_id = null;
 
 	/**
-	 * Session id this request wrote to the session cookie, so it is written once.
+	 * Session id this request put in the session cookie. Later events in the request reuse it and
+	 * do not write the cookie again.
 	 *
 	 * @var string|null
 	 */
@@ -662,7 +663,16 @@ class WC_Analytics_Tracking {
 	 * @return string A UUID v5-shaped id.
 	 */
 	private static function get_fallback_session_id( $visitor_id, $now = null ) {
-		return self::format_uuid_v5( sha1( 'woocommerce-analytics-session:' . $visitor_id . ':' . gmdate( 'Y-m-d', $now ?? time() ) ) );
+		$hash = sha1( 'woocommerce-analytics-session:' . $visitor_id . ':' . gmdate( 'Y-m-d', $now ?? time() ) );
+
+		return sprintf(
+			'%s-%s-5%s-%s-%s',
+			substr( $hash, 0, 8 ),
+			substr( $hash, 8, 4 ),
+			substr( $hash, 13, 3 ),
+			dechex( 0x8 | ( hexdec( $hash[16] ) & 0x3 ) ) . substr( $hash, 17, 3 ),
+			substr( $hash, 20, 12 )
+		);
 	}
 
 	/**
@@ -672,7 +682,7 @@ class WC_Analytics_Tracking {
 	 * Later events in the same request reuse the id already written.
 	 *
 	 * @param bool $write_cookie Whether this event writes the session cookie.
-	 * @return string A UUID v5-shaped id.
+	 * @return string A UUID.
 	 */
 	private static function get_server_session_id( $write_cookie ) {
 		if ( null !== self::$written_session_id ) {
@@ -680,27 +690,10 @@ class WC_Analytics_Tracking {
 		}
 
 		if ( $write_cookie ) {
-			return self::format_uuid_v5( sha1( wp_generate_uuid4() ) );
+			return wp_generate_uuid4();
 		}
 
 		return self::get_fallback_session_id( self::get_visitor_id() );
-	}
-
-	/**
-	 * Format a SHA-1 hex digest as a UUID v5.
-	 *
-	 * @param string $hash 40-character hex digest.
-	 * @return string
-	 */
-	private static function format_uuid_v5( $hash ) {
-		return sprintf(
-			'%s-%s-5%s-%s-%s',
-			substr( $hash, 0, 8 ),
-			substr( $hash, 8, 4 ),
-			substr( $hash, 13, 3 ),
-			dechex( 0x8 | ( hexdec( $hash[16] ) & 0x3 ) ) . substr( $hash, 17, 3 ),
-			substr( $hash, 20, 12 )
-		);
 	}
 
 	/**
@@ -717,8 +710,8 @@ class WC_Analytics_Tracking {
 
 	/**
 	 * Whether a server-side event's session id should go into the session cookie, so the next page
-	 * continues that session instead of starting another. Only when the request arrived without a
-	 * valid one, and the browser will keep the cookie and the client will read it.
+	 * continues that session. Only once per request, for a browser that ran the client (`tk_ai`, not
+	 * a crawler) and sent no valid session cookie, and when the browser will keep the cookie.
 	 *
 	 * @param bool $is_client_supplied Whether the properties came from an untrusted client.
 	 * @param bool $clickhouse_enabled Whether ClickHouse is on store-wide; the client tracks sessions only then.
