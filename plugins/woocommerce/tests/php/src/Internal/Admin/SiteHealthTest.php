@@ -498,6 +498,58 @@ class SiteHealthTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Upload directory protection check reports files reached through a rewritten path, like NGINX multisite rules allow.
+	 * @testWith [true, "critical"]
+	 *           [false, "good"]
+	 *
+	 * @param bool   $rewritten_path_served Whether a path with an extra segment before /wp- serves the file, or fails.
+	 * @param string $expected_status       Expected Site Health status.
+	 */
+	public function test_uploads_directory_protection_checks_rewritten_path( bool $rewritten_path_served, string $expected_status ): void {
+		$product = WC_Helper_Product::create_simple_product();
+		$product->set_downloadable( true );
+		$product->save();
+
+		$uploads         = wp_get_upload_dir();
+		$requested_paths = array();
+		$filter_callback = static function ( $_preempt, $_parsed_args, $url ) use ( $uploads, $rewritten_path_served, &$requested_paths ) {
+			unset( $_preempt, $_parsed_args );
+
+			// Like `rewrite ^(/[^/]+)?(/wp-.*) $2 last;`, which bypasses an `internal` location.
+			$rewritten_url = preg_replace( '#^(https?://[^/]+)/[^/]+(/wp-)#', '$1$2', $url );
+			$path          = str_replace( $uploads['baseurl'], $uploads['basedir'], $rewritten_url );
+			$is_rewritten  = $rewritten_url !== $url;
+			$is_blocked    = ! $is_rewritten && false !== strpos( $url, '/woocommerce_uploads/' );
+
+			$requested_paths[] = $path;
+
+			if ( $is_rewritten && ! $rewritten_path_served ) {
+				return new WP_Error( 'http_request_failed', 'Connection failed.' );
+			}
+
+			return array(
+				'headers'  => array(),
+				'body'     => $is_blocked ? 'Not Found' : file_get_contents( $path ), // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
+				'response' => array(
+					'code'    => $is_blocked ? 404 : 200,
+					'message' => '',
+				),
+				'cookies'  => array(),
+				'filename' => null,
+			);
+		};
+
+		add_filter( 'pre_http_request', $filter_callback, 10, 3 );
+
+		$result = $this->sut->run_test( 'woocommerce_uploads_directory_protection' );
+
+		$this->assertSame( $expected_status, $result['status'], 'Files served through a rewritten path should be critical, and a failed request for that path should not change the result.' );
+		foreach ( $requested_paths as $path ) {
+			$this->assertFileDoesNotExist( $path, 'Each temporary file should be deleted after its requests.' );
+		}
+	}
+
+	/**
 	 * @testdox Upload directory protection check is registered to run asynchronously through the REST API.
 	 */
 	public function test_uploads_directory_protection_is_registered_as_async_test(): void {

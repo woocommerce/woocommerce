@@ -923,7 +923,7 @@ class SiteHealth {
 	 * @return string 'protected', 'unprotected', or 'unverified'.
 	 */
 	private function get_uploads_file_access_status(): string {
-		$is_served = $this->is_uploads_test_file_served( 'woocommerce_uploads/' );
+		$is_served = $this->is_uploads_test_file_served( 'woocommerce_uploads/', true );
 
 		if ( null === $is_served ) {
 			return 'unverified';
@@ -941,13 +941,19 @@ class SiteHealth {
 	/**
 	 * Write a temporary file to the uploads directory, request it from the web, and delete it.
 	 *
-	 * @param string $subdir Directory relative to the uploads base directory, with a trailing slash, or ''.
+	 * NGINX multisite rules (`rewrite ^(/[^/]+)?(/wp-.*) $2 last;`) strip one path segment before `/wp-`, and the
+	 * rewritten request passes `internal` locations. So when the file is blocked, it can also be requested once more
+	 * with an extra segment in that position.
+	 *
+	 * @param string $subdir               Directory relative to the uploads base directory, with a trailing slash, or ''.
+	 * @param bool   $check_rewritten_path Whether to also request the file with an extra path segment when it is blocked.
 	 * @return bool|null Whether the file's contents were served, or null if the check could not run.
 	 */
-	private function is_uploads_test_file_served( string $subdir ): ?bool {
+	private function is_uploads_test_file_served( string $subdir, bool $check_rewritten_path = false ): ?bool {
 		try {
 			$file_name  = 'wc-site-health-' . bin2hex( random_bytes( 6 ) ) . '.txt';
 			$contents   = bin2hex( random_bytes( 16 ) );
+			$segment    = bin2hex( random_bytes( 6 ) );
 			$filesystem = FilesystemUtil::get_wp_filesystem_direct();
 		} catch ( Exception $e ) {
 			return null;
@@ -960,8 +966,29 @@ class SiteHealth {
 			return null;
 		}
 
-		$response = wp_safe_remote_get( esc_url_raw( $uploads['baseurl'] . '/' . $subdir . $file_name ) );
+		$url       = $uploads['baseurl'] . '/' . $subdir . $file_name;
+		$is_served = $this->is_url_serving_contents( $url, $contents );
+
+		if ( false === $is_served && $check_rewritten_path ) {
+			// The first `/wp-` after the host, e.g. /wp-content/... becomes /<segment>/wp-content/....
+			$rewritten_url = (string) preg_replace( '#^(https?://[^/]+.*?)(/wp-)#i', '$1/' . $segment . '$2', $url, 1 );
+			$is_served     = $rewritten_url !== $url && true === $this->is_url_serving_contents( $rewritten_url, $contents );
+		}
+
 		$filesystem->delete( $file_path );
+
+		return $is_served;
+	}
+
+	/**
+	 * Request a URL and check whether it returns the given contents.
+	 *
+	 * @param string $url      The URL to request.
+	 * @param string $contents The expected response body.
+	 * @return bool|null Whether the contents were served, or null if the request failed.
+	 */
+	private function is_url_serving_contents( string $url, string $contents ): ?bool {
+		$response = wp_safe_remote_get( esc_url_raw( $url ) );
 
 		if ( is_wp_error( $response ) ) {
 			return null;
