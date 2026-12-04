@@ -1605,10 +1605,11 @@ class WC_Helper {
 			$detail = $error ? $error->get_error_message() : $code . ', url host: ' . ( wp_parse_url( $url, PHP_URL_HOST ) ?? 'none' );
 			self::log( 'Call to review-url returned an unusable response (' . $detail . ')', 'error' );
 
-			// A lost connection has its own fix, so pass its message on, still as a 502: a 401 would read as the admin's own login failing.
+			// A missing or revoked token needs a reconnect, so say so, still as a 502: a 401 would read as the admin's own login failing.
+			$reconnect = ( $error && 'authentication' === $error->get_error_code() ) || in_array( (int) $code, array( 401, 403 ), true );
 			return new WP_Error(
 				'woocommerce_helper_review_url_failed',
-				$error && 'authentication' === $error->get_error_code() ? $error->get_error_message() : $try_again,
+				$reconnect ? __( 'Authentication failed. Please try again after a few minutes. If the issue persists, disconnect your store from WooCommerce.com and reconnect.', 'woocommerce' ) : $try_again,
 				array(
 					'status'          => 502,
 					'upstream_status' => (int) $code,

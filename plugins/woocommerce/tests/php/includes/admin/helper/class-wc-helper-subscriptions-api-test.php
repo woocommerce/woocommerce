@@ -398,18 +398,26 @@ class WC_Helper_Subscriptions_API_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should pass on the reconnect advice when the store's WooCommerce.com connection can't sign the request.
+	 * @testdox Should pass on the reconnect advice when the store has no token or WooCommerce.com refuses it.
+	 * @testWith [0]
+	 *           [401]
+	 *           [403]
+	 *
+	 * @param int $upstream_status WooCommerce.com's answer, or 0 when the store has no token to sign with.
 	 */
-	public function test_review_url_passes_on_the_authentication_error(): void {
+	public function test_review_url_passes_on_the_authentication_error( int $upstream_status ): void {
 		$this->prepare_review_env();
-		WC_Helper_Options::update( 'auth', array() );
-		$requests = $this->mock_review_url_response( 200, array( 'url' => 'https://woocommerce.com/' ) );
+		if ( 0 === $upstream_status ) {
+			WC_Helper_Options::update( 'auth', array() );
+		}
+		$requests = $this->mock_review_url_response( $upstream_status, array() );
 
 		$response = $this->request_review_url();
 
 		$this->assertSame( 502, $response->get_status() );
 		$this->assertStringContainsString( 'disconnect your store from WooCommerce.com and reconnect', $response->get_data()['message'] );
-		$this->assertCount( 0, $requests, 'No request should reach WooCommerce.com' );
+		$this->assertSame( $upstream_status, $response->get_data()['data']['upstream_status'] );
+		$this->assertCount( $upstream_status ? 1 : 0, $requests );
 	}
 
 	/**
