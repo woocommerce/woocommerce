@@ -725,7 +725,8 @@ class WC_Analytics_Tracking {
 			&& is_ssl() // The cookie is `secure`, like the client's.
 			&& ! headers_sent()
 			// A cross-site link does not send the `SameSite=Strict` cookie, so a missing one may still be live.
-			&& 'cross-site' !== sanitize_text_field( wp_unslash( $_SERVER['HTTP_SEC_FETCH_SITE'] ?? '' ) )
+			// Without the header, the request may be one of those.
+			&& in_array( sanitize_text_field( wp_unslash( $_SERVER['HTTP_SEC_FETCH_SITE'] ?? '' ) ), array( 'same-origin', 'same-site', 'none' ), true )
 			&& ! self::is_uuid( self::get_session_details()['session_id'] ?? null );
 	}
 

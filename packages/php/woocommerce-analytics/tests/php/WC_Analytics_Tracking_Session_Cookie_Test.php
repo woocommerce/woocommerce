@@ -27,7 +27,7 @@ class WC_Analytics_Tracking_Session_Cookie_Test extends BaseTestCase {
 	const UUID_V4 = '/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/';
 
 	/**
-	 * Start each test over HTTPS, before any output, with a visitor cookie, no session cookie and ClickHouse on.
+	 * Start each same-origin test over HTTPS, before any output, with a visitor cookie, no session cookie and ClickHouse on.
 	 */
 	public function set_up(): void {
 		parent::set_up();
@@ -36,6 +36,7 @@ class WC_Analytics_Tracking_Session_Cookie_Test extends BaseTestCase {
 		$GLOBALS['wc_analytics_sent_cookies'] = array();
 		$GLOBALS['wc_analytics_headers_sent'] = false;
 		$_SERVER['HTTPS']                      = 'on';
+		$_SERVER['HTTP_SEC_FETCH_SITE']        = 'same-origin';
 		$_COOKIE['tk_ai']                      = self::VISITOR;
 		add_filter( 'woocommerce_analytics_clickhouse_enabled', '__return_true' );
 	}
@@ -293,6 +294,15 @@ class WC_Analytics_Tracking_Session_Cookie_Test extends BaseTestCase {
 	 */
 	public function test_cross_site_request_keeps_the_daily_fallback(): void {
 		$_SERVER['HTTP_SEC_FETCH_SITE'] = 'cross-site';
+
+		$this->assertPurchaseKeepsTheDailyFallback();
+	}
+
+	/**
+	 * A browser or proxy that leaves out the header may also have dropped a live session cookie.
+	 */
+	public function test_request_without_fetch_metadata_keeps_the_daily_fallback(): void {
+		unset( $_SERVER['HTTP_SEC_FETCH_SITE'] );
 
 		$this->assertPurchaseKeepsTheDailyFallback();
 	}
