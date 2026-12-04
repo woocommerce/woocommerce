@@ -101,12 +101,14 @@ class ProductReviewReply extends ActionableAbility {
 			);
 		}
 
-		// The WP_Comment constructor takes a stored row, and a new reply has none.
-		$reply                  = ( new \ReflectionClass( \WP_Comment::class ) )->newInstanceWithoutConstructor();
+		// Start from the defaults of WP_Comment, so no value of the review reaches the reply.
+		$reply = new \WP_Comment( $review );
+		foreach ( get_class_vars( \WP_Comment::class ) as $field => $default ) {
+			$reply->$field = $default;
+		}
 		$reply->comment_ID      = '0';
 		$reply->comment_post_ID = $review->comment_post_ID;
 		$reply->comment_parent  = $review->comment_ID;
-		$reply->comment_type    = 'comment';
 		return $reply;
 	}
 
