@@ -115,7 +115,7 @@ class WC_REST_System_Status_V2_Controller_Test extends WC_REST_Unit_Test_Case {
 
 		$theme_info = $this->sut->get_theme_info();
 
-		$this->assertSame( '0', $theme_info['version_latest'], 'The schema types version_latest as a string' );
+		$this->assertSame( '0', $theme_info['version_latest'], 'An unknown latest version keeps the "0" sentinel, as a string as the schema says' );
 	}
 
 	/**
