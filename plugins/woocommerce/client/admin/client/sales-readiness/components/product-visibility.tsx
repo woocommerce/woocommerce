@@ -71,6 +71,14 @@ export const ProductVisibility = ( {
 						>
 							{ count.count }
 						</Text>
+						{ count.note && (
+							<Text
+								variant="body-sm"
+								className="wc-sales-readiness__muted"
+							>
+								{ count.note }
+							</Text>
+						) }
 						<Text variant="body-sm">
 							<Link
 								href={ safeHref( count.link.href ) }
