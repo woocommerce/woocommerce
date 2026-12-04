@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+Keep analytics sessions intact on pages with very long titles or a percent sign in a title.
