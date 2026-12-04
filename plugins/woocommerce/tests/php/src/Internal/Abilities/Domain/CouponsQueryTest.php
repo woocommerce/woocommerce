@@ -8,6 +8,8 @@ declare( strict_types=1 );
 namespace Automattic\WooCommerce\Tests\Internal\Abilities\Domain;
 
 use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
+use Automattic\WooCommerce\Abilities\DuringSaveContext;
+use Automattic\WooCommerce\Abilities\ValidationContext;
 use Automattic\WooCommerce\Internal\Abilities\Domain\CouponCreate;
 use Automattic\WooCommerce\Internal\Abilities\Domain\CouponsQuery;
 use Automattic\WooCommerce\Internal\Abilities\Domain\CouponUpdate;
@@ -738,14 +740,15 @@ class CouponsQueryTest extends \WC_Unit_Test_Case {
 					array(
 						'resource'  => 'coupon',
 						'namespace' => 'test-ext',
-						'callback'  => static fn( \WC_Coupon $coupon ) => (int) $coupon->get_meta( 'test_credit' ) > 100 ? new \WP_Error( 'test_credit_too_high', 'Too much credit.' ) : null,
+						'callback'  => static fn( ValidationContext $context ) => (int) $context->object()->get_meta( 'test_credit' ) > 100 ? new \WP_Error( 'test_credit_too_high', 'Too much credit.' ) : null,
 					)
 				);
 				ExtensibleAbilities::register_during_save(
 					array(
 						'resource'  => 'coupon',
 						'namespace' => 'test-ext',
-						'callback'  => static function ( array $objects ) use ( &$synced ) {
+						'callback'  => static function ( DuringSaveContext $context ) use ( &$synced ) {
+							$objects = $context->saved();
 							$synced[] = $objects[0]->get_id();
 						},
 					)

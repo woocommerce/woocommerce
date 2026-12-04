@@ -298,19 +298,7 @@ abstract class ActionableAbility extends Ability {
 			}
 		}
 		foreach ( $enabled ? $to_check : array() as list( $object, , $resource_name ) ) {
-			$this->validate(
-				$object,
-				$resource_name,
-				array(
-					'ability'           => $this->get_name(),
-					'primary'           => $subject,
-					'deleting'          => in_array( $object, $deleting, true ),
-					'objects'           => $staged,
-					'objects_to_delete' => $deleting,
-				),
-				$sent,
-				$refused
-			);
+			$this->validate( $object, $resource_name, $subject, $staged, $deleting, $sent, $refused );
 		}
 		if ( $core_refused || $refused->has_errors() ) {
 			return self::join_refusals( $refused );
@@ -332,9 +320,9 @@ abstract class ActionableAbility extends Ability {
 			return $saved;
 		}
 		if ( $enabled ) {
-			list( $own, $context ) = $this->get_save_context( $objects );
+			list( $own, $call ) = $this->get_save_context( $objects );
 			try {
-				DatabaseTransaction::after_commit( fn() => self::after_save( $own, $context, $sent ) );
+				DatabaseTransaction::after_commit( fn() => self::after_save( $own, $call, $sent ) );
 			} catch ( \Throwable $e ) {
 				return ExtensibleAbilities::saved_write_error(
 					new \WP_Error( 'woocommerce_after_save_failed', $e->getMessage() ),
@@ -394,11 +382,11 @@ abstract class ActionableAbility extends Ability {
 	 * @return \WP_Error|null A WP_Error when a callback refused, and then the call rolls back.
 	 */
 	private function during_save( array $objects, array $sent ): ?\WP_Error {
-		list( $own, $context ) = $this->get_save_context( $objects );
+		list( $own, $call ) = $this->get_save_context( $objects );
 		foreach ( $own as $resource_name => $resource_saved ) {
 			foreach ( ExtensibleAbilities::get_during_save( $resource_name ) as $args ) {
-				$context['fields'] = self::get_sent_fields( $sent, $args['namespace'] );
-				$rejected          = self::run_callback( $args['callback'], array( $resource_saved, $context ), array( 'namespace' => $args['namespace'] ) );
+				$context  = new DuringSaveContext( $call['ability'], $call['primary'], $resource_saved, $call['deleted'], $call['trashed'], self::get_sent_fields( $sent, $args['namespace'] ) );
+				$rejected = self::run_callback( $args['callback'], array( $context ), array( 'namespace' => $args['namespace'] ) );
 				if ( null !== $rejected ) {
 					return $rejected;
 				}
@@ -413,23 +401,22 @@ abstract class ActionableAbility extends Ability {
 	 * stops the callbacks after it and reaches the caller.
 	 *
 	 * @param array<string, object[]>                                        $own     The saved objects of each resource, from get_save_context().
-	 * @param array<string, mixed>                                           $context The context, from get_save_context().
+	 * @param array<string, mixed>                                           $call    The rest of the context, from get_save_context().
 	 * @param array<string, \SplObjectStorage<object, array<string, mixed>>> $sent    The sent field values of each namespace, from apply_fields().
 	 */
-	private static function after_save( array $own, array $context, array $sent ): void {
+	private static function after_save( array $own, array $call, array $sent ): void {
 		foreach ( $own as $resource_name => $resource_saved ) {
 			foreach ( ExtensibleAbilities::get_after_save( $resource_name ) as $args ) {
-				$context['fields'] = self::get_sent_fields( $sent, $args['namespace'] );
-				call_user_func( $args['callback'], $resource_saved, $context );
+				call_user_func( $args['callback'], new AfterSaveContext( $call['ability'], $call['primary'], $resource_saved, $call['deleted'], $call['trashed'], self::get_sent_fields( $sent, $args['namespace'] ) ) );
 			}
 		}
 	}
 
 	/**
 	 * The saved objects of each resource that the call saved or deleted, and
-	 * the context of the call for the save callbacks, without `fields`. A
-	 * deleted or trashed object is not in the saved list, even when it was the
-	 * primary object.
+	 * the name of the ability, the primary object and the deleted and trashed
+	 * objects for the save contexts. A deleted or trashed object is not in the
+	 * saved list, even when it was the primary object.
 	 *
 	 * @param array<int, array{0: object, 1: array, 2: string}> $objects The primary object and the secondary objects, with their resources.
 	 * @return array{0: array<string, object[]>, 1: array<string, mixed>}
@@ -438,24 +425,21 @@ abstract class ActionableAbility extends Ability {
 		$deleted = $this->get_deleted_objects();
 		$trashed = $this->get_trashed_objects();
 		$gone    = array_map( fn( $item ) => $this->get_resource() . ':' . get_class( $item ) . ':' . ExtensibleAbilities::get_object_id( $item, $this->get_resource() ), array_merge( $deleted, $trashed ) );
-		$saved   = array();
 		$own     = array();
 		foreach ( $objects as list( $object, , $resource_name ) ) {
 			$own[ $resource_name ] ??= array();
 			$id                      = ExtensibleAbilities::get_object_id( $object, $resource_name );
 			if ( $id > 0 && ! in_array( $resource_name . ':' . get_class( $object ) . ':' . $id, $gone, true ) ) {
-				$saved[]                 = $object;
 				$own[ $resource_name ][] = $object;
 			}
 		}
-		$context = array(
+		$call = array(
 			'ability' => $this->get_name(),
 			'primary' => $objects[0][0],
-			'objects' => $saved,
 			'deleted' => array_values( $deleted ),
 			'trashed' => array_values( $trashed ),
 		);
-		return array( $own, $context );
+		return array( $own, $call );
 	}
 
 	/**
@@ -694,7 +678,7 @@ abstract class ActionableAbility extends Ability {
 	}
 
 	/**
-	 * The `fields` context of one namespace: a map from each object of the call
+	 * The sent fields of one namespace: a map from each object of the call
 	 * to the `field => value` pairs that the call sent for it in that namespace.
 	 * It gives an empty array for any other object. PHP 7.4 has no WeakMap, so
 	 * the map is an SplObjectStorage.
@@ -723,16 +707,18 @@ abstract class ActionableAbility extends Ability {
 	 * Run every validator of a resource on the changed object, also after a
 	 * field or another validator refuses.
 	 *
-	 * @param object                                                         $subject       Changed object.
-	 * @param string                                                         $resource_name Resource of the object.
-	 * @param array                                                          $context       The name of the ability, the primary object of the call, whether the call deletes or trashes the object, the objects the call saves, and the objects it deletes or trashes.
-	 * @param array<string, \SplObjectStorage<object, array<string, mixed>>> $sent          The sent field values of each namespace, from apply_fields().
-	 * @param \WP_Error                                                      $refused       Collects the refusals.
+	 * @param object                                                         $subject           Changed object.
+	 * @param string                                                         $resource_name     Resource of the object.
+	 * @param object                                                         $primary           Primary object of the call.
+	 * @param object[]                                                       $objects           Objects the call saves.
+	 * @param object[]                                                       $objects_to_delete Objects the call deletes or trashes.
+	 * @param array<string, \SplObjectStorage<object, array<string, mixed>>> $sent              The sent field values of each namespace, from apply_fields().
+	 * @param \WP_Error                                                      $refused           Collects the refusals.
 	 */
-	private function validate( $subject, string $resource_name, array $context, array $sent, \WP_Error $refused ): void {
+	private function validate( $subject, string $resource_name, $primary, array $objects, array $objects_to_delete, array $sent, \WP_Error $refused ): void {
 		foreach ( ExtensibleAbilities::get_validators( $resource_name ) as $args ) {
-			$context['fields'] = self::get_sent_fields( $sent, $args['namespace'] );
-			$rejected          = self::run_callback( $args['callback'], array( $subject, $context ), array( 'namespace' => $args['namespace'] ) );
+			$context  = new ValidationContext( $subject, $primary, $objects, $objects_to_delete, self::get_sent_fields( $sent, $args['namespace'] ) );
+			$rejected = self::run_callback( $args['callback'], array( $context ), array( 'namespace' => $args['namespace'] ) );
 			if ( null !== $rejected ) {
 				self::add_refusal( $rejected, $args['namespace'], $refused );
 			}
