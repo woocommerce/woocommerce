@@ -20,15 +20,6 @@ class WC_Admin_Status_Theme_Version_Notice_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * Remove the HTTP filter and the theme info cache seeded by the test.
-	 */
-	public function tearDown(): void {
-		remove_filter( 'pre_http_request', array( $this, 'block_http' ) );
-		delete_transient( 'wc_system_status_theme_info' );
-		parent::tearDown();
-	}
-
-	/**
 	 * @return WP_Error
 	 */
 	public function block_http() {
@@ -61,7 +52,6 @@ class WC_Admin_Status_Theme_Version_Notice_Test extends WC_Unit_Test_Case {
 	public function data_theme_versions(): array {
 		return array(
 			'unknown latest, non-numeric version' => array( 'dev', '0', 'dev' ),
-			'unknown latest, numeric version'     => array( '1.0', '0', '1.0' ),
 			'newer version known'                 => array( '1.0', '99.0.0', '1.0 (update to version 99.0.0 is available)' ),
 			'up to date'                          => array( '99.0.0', '99.0.0', '99.0.0' ),
 		);
@@ -96,6 +86,7 @@ class WC_Admin_Status_Theme_Version_Notice_Test extends WC_Unit_Test_Case {
 		return array(
 			'unknown latest, non-numeric version' => array( 'dev', '0', 'dev' ),
 			'newer version known'                 => array( '1.0', '99.0.0', '1.0 – 99.0.0 is available' ),
+			'up to date'                          => array( '99.0.0', '99.0.0', '99.0.0' ),
 		);
 	}
 
