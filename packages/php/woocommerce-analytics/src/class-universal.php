@@ -36,6 +36,7 @@ class Universal {
 		add_action( 'woocommerce_after_cart_item_quantity_update', array( $this, 'capture_cart_quantity_update' ), 10, 4 );
 		add_action( 'woocommerce_cart_item_removed', array( $this, 'capture_remove_from_cart' ), 10, 2 );
 		add_filter( 'woocommerce_cart_item_remove_link', array( $this, 'remove_from_cart_attributes' ), 10, 2 );
+		Found_From::init_cart_hooks();
 
 		// Checkout.
 		// Send events after checkout template (shortcode).
@@ -199,7 +200,7 @@ class Universal {
 					array(
 						'pi' => $product_id,
 						'pq' => $quantity,
-					)
+					) + Found_From::cart_item_props( $cart->cart_contents[ $cart_item_key ] )
 				)
 			);
 			$this->lock_add_to_cart_events = true;
@@ -417,7 +418,7 @@ class Universal {
 						'from_checkout'            => $checkout_page_used,
 						'checkout_page_contains_checkout_block' => $checkout_page_contains_checkout_block,
 						'checkout_page_contains_checkout_shortcode' => $checkout_page_contains_checkout_shortcode,
-					) + $order_reference_props
+					) + Found_From::order_line_props( $order_item, $order ) + $order_reference_props
 				)
 			);
 		}
@@ -454,13 +455,14 @@ class Universal {
 		if ( $this->lock_add_to_cart_events ) {
 			return;
 		}
+		$cart = WC()->cart;
 		WC_Analytics_Tracking::record_event(
 			'add_to_cart',
 			$this->get_cart_checkout_event_properties(
 				array(
 					'pi' => $product_id,
 					'pq' => $quantity,
-				)
+				) + Found_From::cart_item_props( is_object( $cart ) ? ( $cart->cart_contents[ $cart_item_key ] ?? null ) : null )
 			)
 		);
 	}

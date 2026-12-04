@@ -137,6 +137,12 @@ If an optimization plugin delays the WP Consent API script, for example until th
 
 When WP Consent API is not active, the package defaults to allowing all tracking to maintain backward compatibility.
 
+### Found-From Pages
+
+Only stores with ClickHouse enabled (`woocommerce_analytics_clickhouse_enabled`) record found-from pages, since only the ClickHouse events use them. Adding a product to the cart stores on the cart item the name of the page it was found on: for an add on the product's own page, or on a grouped product page that lists it, the page that led there; anywhere else, such as a product grid or another product's related products, the page the button was pressed on. The server finds that page by hashing the request's referrer the way the browser hashes its pages in the `woocommerceanalytics_pages` cookie (see Page Names), so a request with no referrer, or from a page without analytics, stores an empty page. A store sending `Referrer-Policy: origin` or `strict-origin` gives every request its domain root as the referrer: at the root of its domain, adds are credited to `front` once the shopper has visited the home page; installed in a subdirectory, they store an empty page. The first add wins: adding the same item again keeps its page. Nothing is stored for shoppers without statistics consent, for bots, or for shoppers without a stable visitor ID (the `tk_ai` cookie, or an IP-based ID with proxy tracking), as no events are recorded for them.
+
+Nothing is stored on orders. Checkout sends the purchase events before it empties the cart, so each order line takes the page of the cart item for the same product and variation. When the cart holds that product and variation more than once with different pages, the purchase line sends an empty page. So does paying an existing order, which is not made from the cart.
+
 ### Order References
 
 Purchase events carry `order_id`, a random reference stored only in the order's `_wc_analytics_order_ref` meta. They also still carry the order number as `oi`; the order confirmation view event carries the WooCommerce order ID as `oi` and no `order_id`. Tools > Erase Personal Data and order anonymization remove the reference while a plugin that loads this package is active, even when the store no longer tracks. To resolve a reference, match it against the `Order_Reference::META_KEY` order meta. Woo Ads replaces `order_id` with its own reference, stored under its own meta key.
@@ -209,6 +215,7 @@ Each event includes contextual data such as:
 -   **Page Context**: URL, referrer, breadcrumbs
 -   **Store Data**: Order number or ID (`oi`), payment method, shipping info
 -   **Order Reference**: `order_id` on purchase events, a random number saved in the order's `_wc_analytics_order_ref` meta, not the WooCommerce order ID
+-   **Found From**: `found_from` on add to cart and purchase events when ClickHouse is enabled, the name of the store page the product was found on, or empty when unknown. Only the server sets it
 -   **Page Names**: with ClickHouse enabled, every event the browser sends carries `page`, the page it comes from, and `from_page`, the store page the shopper came from or empty. A page is named by what it shows, not its URL: `front`, `shop`, `search`, `product:<id>`, `post:<id>`, `term:<term_id>` or `other`, so its name survives a slug or permalink change and never holds personal data
 
 ## Architecture
@@ -221,6 +228,7 @@ Each event includes contextual data such as:
 -   **`WC_Analytics_Tracking`** - Event queuing and processing
 -   **`Order_Reference`** - Random per-order reference on purchase events, and its privacy eraser
 -   **`Page_Name`** - Names the current page for the `page` and `from_page` event properties
+-   **`Found_From`** - Page a product was found on, kept on the cart item for the cart and purchase events
 -   **`Features`** - Feature flag management
 
 ### Frontend
