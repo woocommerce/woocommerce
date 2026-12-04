@@ -2235,7 +2235,7 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 		as_unschedule_all_actions( ScheduledScan::RUN_NOW_HOOK );
 
 		$view = $this->view();
-		$this->assertSame( 'Not checked yet', $view['last_checked'], 'No check has run' );
+		$this->assertSame( 'The check didn’t start. Try again in a few minutes.', $view['last_checked'], 'No results and nothing running: the first check did not start' );
 		$this->assertSame( 'Check your store', $view['run']['label'], 'and the page offers to run one' );
 		$this->assertFalse( $view['run']['pending'] );
 		$this->assertFalse( $view['checked'], 'No results before the first scan' );
@@ -2245,6 +2245,7 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 		wc_get_container()->get( ScheduledScan::class )->queue();
 		$run = $this->view()['run'];
 		$this->assertSame( 'Checking your store', $run['message'], 'Shown beside a spinner' );
+		$this->assertSame( 'Check again', $run['label'], 'Turned off while the check runs' );
 		$this->assertTrue( $run['pending'] );
 		$this->assertFalse( $run['stalled'], 'A queued check is not stalled, so the page keeps polling' );
 
@@ -2257,11 +2258,12 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 		$this->assertStringContainsString( 'tab=action-scheduler', $run['link']['href'] );
 		$this->assertTrue( $run['pending'] );
 		$this->assertTrue( $run['stalled'], 'and the page stops showing a spinner' );
+		$this->assertSame( 'Check your store', $run['label'], 'A stuck first check never ran, so the button does not say Check again' );
 		as_unschedule_all_actions( ScheduledScan::RUN_NOW_HOOK );
 	}
 
 	/**
-	 * @testdox The first visit to a store never checked starts the check: the page shows it running with a line on how long to wait, and later visits queue nothing more.
+	 * @testdox The first visit to a store never checked starts the check: the page shows it running with a line on how long to wait, and later visits queue nothing more and say it didn't start.
 	 */
 	public function test_first_visit_starts_the_first_check(): void {
 		delete_option( AgentReadiness::REPORT_OPTION );
@@ -2271,18 +2273,20 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 		$run = $this->view()['run'];
 		$this->assertTrue( $run['pending'], 'The visit queued the first check' );
 		$this->assertSame( 'Checking your store', $run['message'] );
-		$this->assertSame( 'Your first check can take a few minutes. You can leave this page, and the results show here when it’s done.', $run['note'] );
+		$this->assertSame( 'This can take a little while on larger stores. Your results will show here.', $run['note'] );
 		$this->assertNotFalse( as_next_scheduled_action( ScheduledScan::RUN_NOW_HOOK, array(), ScheduledScan::GROUP ) );
 
 		as_unschedule_all_actions( ScheduledScan::RUN_NOW_HOOK );
-		$run = $this->view()['run'];
+		$view = $this->view();
+		$run  = $view['run'];
 		$this->assertFalse( $run['pending'], 'A first check that gave up is not queued again on every visit' );
 		$this->assertSame( '', $run['note'] );
+		$this->assertSame( 'The check didn’t start. Try again in a few minutes.', $view['last_checked'] );
 		$this->assertSame( 'Check your store', $run['label'], 'The merchant can still start one' );
 
 		wc_get_container()->get( ScheduledScan::class )->queue();
 		update_option( AgentReadiness::REPORT_OPTION, array( 'store_checks' => array() ), false );
-		$this->assertSame( '', $this->view()['run']['note'], 'A check after the first one has results to show, so no wait line' );
+		$this->assertSame( 'This can take a little while on larger stores. Reload the page to see the new results.', $this->view()['run']['note'], 'A later check can outlast polling, so it says to reload for the new results' );
 		as_unschedule_all_actions( ScheduledScan::RUN_NOW_HOOK );
 	}
 
