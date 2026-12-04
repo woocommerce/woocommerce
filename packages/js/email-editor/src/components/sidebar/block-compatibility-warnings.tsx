@@ -16,11 +16,24 @@ export const hasBackgroundImageSupport = ( nameOrType: string ) => {
 };
 
 export function BlockCompatibilityWarnings(): JSX.Element {
-	// Select the currently selected block
-	const selectedBlock = useSelect(
-		( sel ) => sel( 'core/block-editor' ).getSelectedBlock(),
-		[]
-	);
+	const { selectedBlock, canChangeStyles } = useSelect( ( sel ) => {
+		const blockEditor = sel( 'core/block-editor' );
+		// getBlockEditingMode is missing from the block editor store types.
+		const { getBlockEditingMode } = blockEditor as unknown as {
+			getBlockEditingMode: ( clientId: string ) => string;
+		};
+		const clientId = blockEditor.getSelectedBlockClientId();
+		return {
+			selectedBlock: blockEditor.getSelectedBlock(),
+			// Template areas are locked, so there are no style controls to warn about.
+			canChangeStyles:
+				!! clientId && getBlockEditingMode( clientId ) === 'default',
+		};
+	}, [] );
+
+	if ( ! canChangeStyles ) {
+		return null;
+	}
 
 	// Check if the selected block has enabled border configuration
 	const hasBorderSupport =
@@ -30,7 +43,7 @@ export function BlockCompatibilityWarnings(): JSX.Element {
 			'border',
 			false
 		) ||
-		// We can remove the check for __experimentalBorder after we support WordPress 6.8+.
+		// Core blocks and core's border support still use the __experimentalBorder key.
 		hasBlockSupport(
 			selectedBlock?.name,
 			// @ts-expect-error Border is not yet supported in the types
