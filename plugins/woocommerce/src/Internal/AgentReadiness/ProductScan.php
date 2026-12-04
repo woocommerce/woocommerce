@@ -800,12 +800,18 @@ class ProductScan {
 
 		$last_post = 0;
 		$last_meta = 0;
+		$continue  = false;
 		$item      = 0;
 		$owner     = 0;
 		$position  = PHP_INT_MAX;
 		$gtin      = '';
 		$seen      = array();
 		do {
+			// Page by post id, so the query can use the post_id index. A batch holding a single item
+			// may be cut short, so that item is finished by meta id before the next one.
+			$after            = $continue
+				? $wpdb->prepare( 'pm.post_id = %d AND pm.meta_id > %d', $last_post, $last_meta )
+				: $wpdb->prepare( 'pm.post_id > %d', $last_post );
 			$wpdb->last_error = '';
 			// phpcs:disable WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- $in holds placeholders.
 			$rows = $wpdb->get_results(
@@ -816,7 +822,7 @@ class ProductScan {
 					INNER JOIN {$wpdb->posts} p ON p.ID = pm.post_id
 					INNER JOIN {$wpdb->posts} owner ON owner.ID = CASE WHEN p.post_type = %s THEN p.post_parent ELSE p.ID END
 					WHERE pm.meta_key IN ( {$in} )
-						AND ( pm.post_id > %d OR ( pm.post_id = %d AND pm.meta_id > %d ) )
+						AND {$after}
 						AND p.post_type IN ( %s, %s )
 						AND p.post_status = %s
 						AND owner.post_status = %s
@@ -826,7 +832,7 @@ class ProductScan {
 					array_merge(
 						array( 'product_variation', 'product_variation' ),
 						$keys,
-						array( $last_post, $last_post, $last_meta, 'product', 'product_variation', 'publish', 'publish', self::GTIN_BATCH )
+						array( 'product', 'product_variation', 'publish', 'publish', self::GTIN_BATCH )
 					)
 				),
 				ARRAY_N
@@ -835,7 +841,17 @@ class ProductScan {
 			if ( '' !== self::db_error() ) {
 				throw new \RuntimeException( 'Agent readiness could not list shared barcodes.' );
 			}
-			foreach ( (array) $rows as $row ) {
+			$rows     = (array) $rows;
+			$more     = array() !== $rows || $continue;
+			$continue = array() !== $rows && (int) end( $rows )[0] === (int) $rows[0][0];
+			if ( array() !== $rows && ! $continue ) {
+				// The last item's rows may run into the next batch: leave them for the next query.
+				$cut = (int) end( $rows )[0];
+				while ( (int) end( $rows )[0] === $cut ) {
+					array_pop( $rows );
+				}
+			}
+			foreach ( $rows as $row ) {
 				$last_post = (int) $row[0];
 				$last_meta = (int) $row[1];
 				if ( $last_post !== $item ) {
@@ -864,7 +880,7 @@ class ProductScan {
 					$gtin     = $value;
 				}
 			}
-		} while ( array() !== (array) $rows );
+		} while ( $more );
 		if ( '' !== $gtin ) {
 			$remember( $owner, $gtin );
 		}

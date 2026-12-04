@@ -812,7 +812,9 @@ class UcpProductMapper implements ProductShapeMapperInterface {
 
 	/**
 	 * Build a variant's barcodes from its GTIN, read as AI shopping health reads it (WooCommerce's GTIN
-	 * field, else a barcode plugin's). Digits only, and only a GTIN with a valid check digit.
+	 * field, else a barcode plugin's). WooCommerce's own GTIN is cleaned and validated as the product
+	 * page structured data does, so both print the same value. A plugin's GTIN, which the page does not
+	 * print, needs a valid check digit.
 	 *
 	 * A variation's GTIN is its own: the parent's identifies a different item.
 	 *
@@ -824,13 +826,16 @@ class UcpProductMapper implements ProductShapeMapperInterface {
 		if ( ! $structured_data instanceof \WC_Structured_Data ) {
 			return array();
 		}
-		// WooCommerce's GTIN field keeps the digits-only cleanup structured data gives it. A plugin's value
-		// is only stripped of separators, so a value readiness calls invalid is not exported.
-		$own  = (string) $product->get_global_unique_id();
-		$gtin = '' !== ProductFields::normalise_gtin( $own )
-			? (string) $structured_data->prepare_gtin( $own )
-			: ProductFields::gtin( $product );
-		if ( ! ProductFields::is_valid_gtin( $gtin ) ) {
+		// A plugin's value is only stripped of separators, so a value readiness calls invalid is not exported.
+		$own = (string) $product->get_global_unique_id();
+		if ( '' !== ProductFields::normalise_gtin( $own ) ) {
+			$gtin  = (string) $structured_data->prepare_gtin( $own );
+			$valid = (bool) $structured_data->is_valid_gtin( $gtin );
+		} else {
+			$gtin  = ProductFields::gtin( $product );
+			$valid = ProductFields::is_valid_gtin( $gtin );
+		}
+		if ( ! $valid ) {
 			return array();
 		}
 

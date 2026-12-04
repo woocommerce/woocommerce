@@ -424,6 +424,11 @@ class UcpProductMapperTest extends \WC_Unit_Test_Case {
 			$mapper->map_product( $product )['variants'][0]['barcodes']
 		);
 
+		$product->set_global_unique_id( '4006381333932' );
+		$product->save();
+
+		$this->assertSame( '4006381333932', $mapper->map_product( $product )['variants'][0]['barcodes'][0]['value'], 'WooCommerce\'s own GTIN is sent as the product page prints it, check digit or not' );
+
 		$product->set_global_unique_id( '12345' );
 		$product->save();
 
