@@ -346,6 +346,12 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 		$counts   = array_column( $shopping['visibility']['counts'], null, 'id' );
 
 		$this->assertSame( '1', $counts[ ProductScan::COUNT_AVAILABLE ]['count'] );
+		$this->assertSame( 'Visible once your store is live', $counts[ ProductScan::COUNT_AVAILABLE ]['note'], 'Coming soon mode: the count stays, with when it applies' );
+		$this->assertSame( '', $counts[ ProductScan::COUNT_HIDDEN ]['note'] );
+		update_option( 'woocommerce_coming_soon', 'no' );
+		$live = array_column( $this->shopping()['visibility']['counts'], 'note', 'id' );
+		$this->assertSame( '', $live[ ProductScan::COUNT_AVAILABLE ], 'A live store needs no note' );
+		update_option( 'woocommerce_coming_soon', 'yes' );
 		$stored              = get_option( AgentReadiness::REPORT_OPTION );
 		$stored['products']  = ProductScan::PRODUCT_LIMIT;
 		$stored['available'] = 8400;
