@@ -17,7 +17,7 @@ class DataStoreTest extends WC_Unit_Test_Case {
 	public function test_ties_page_by_customer_id(): void {
 		global $wpdb;
 		$ids = array();
-		for ( $i = 0; $i < 3; $i++ ) {
+		for ( $i = 0; $i < 40; $i++ ) {
 			$wpdb->insert(
 				CustomersDataStore::get_db_table_name(),
 				array(
@@ -29,13 +29,13 @@ class DataStoreTest extends WC_Unit_Test_Case {
 		}
 
 		$pages = array();
-		for ( $page = 1; $page <= 3; $page++ ) {
+		for ( $page = 1; $page <= 8; $page++ ) {
 			$data  = ( new CustomersDataStore() )->get_data(
 				array(
 					'customers'    => $ids,
 					'orderby'      => 'date_registered',
 					'order'        => 'desc',
-					'per_page'     => 1,
+					'per_page'     => 5,
 					'page'         => $page,
 					'order_before' => '',
 					'order_after'  => '',
@@ -44,6 +44,7 @@ class DataStoreTest extends WC_Unit_Test_Case {
 			);
 			$pages = array_merge( $pages, array_map( 'intval', array_column( $data->data, 'id' ) ) );
 		}
+		$this->assertCount( 40, array_unique( $pages ), 'Every customer appears on exactly one page.' );
 		$this->assertSame( $ids, $pages, 'None of them has a registration date, so the customer ID decides.' );
 	}
 }
