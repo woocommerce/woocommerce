@@ -1306,6 +1306,20 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 					return array( 'product_ids' => array( $product ) );
 				},
 			),
+			'coupon'         => array(
+				'coupon',
+				'woocommerce/coupons-query',
+				'coupons',
+				static function (): array {
+					$ids = array();
+					foreach ( array( 'prime-one', 'prime-two' ) as $code ) {
+						$coupon = new \WC_Coupon();
+						$coupon->set_code( $code );
+						$ids[] = $coupon->save();
+					}
+					return array( 'include' => $ids );
+				},
+			),
 			'order_refund'   => array(
 				'order_refund',
 				'woocommerce/order-refunds-query',
@@ -1336,7 +1350,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$resources = new \ReflectionProperty( ExtensibleAbilities::class, 'resources' );
 		$resources->setAccessible( true );
 
-		$covered = array_merge( array_keys( $this->provide_list_abilities() ), array( 'order', 'order_item', 'coupon' ) );
+		$covered = array_merge( array_keys( $this->provide_list_abilities() ), array( 'order', 'order_item' ) );
 
 		$this->assertEqualsCanonicalizing( array_keys( $resources->getValue() ), $covered, 'Add the new resource to provide_list_abilities().' );
 	}
