@@ -6,7 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals
 /**
  * Internal dependencies
  */
-import { RECENT_PAGES_KEY } from '../page-name';
+import { RECENT_PAGES_COOKIE } from '../page-name';
+import { getCookie } from '../utils';
 
 const TRACKING_SCRIPT_URL = 'https://stats.wp.com/s-202642.js';
 
@@ -311,20 +312,20 @@ describe( 'client entry point', () => {
 	it( 'forgets the recent pages when statistics consent is withdrawn on the page', async () => {
 		window.wp_has_consent = () => true;
 		await loadPage();
-		window.localStorage.setItem( RECENT_PAGES_KEY, '[[1,2,"shop"]]' );
+		document.cookie = `${ RECENT_PAGES_COOKIE }=k3x9q2~shop~; path=/`;
 
 		changeConsent( 'deny' );
 
-		expect( window.localStorage.getItem( RECENT_PAGES_KEY ) ).toBeNull();
+		expect( getCookie( RECENT_PAGES_COOKIE ) ).toBeNull();
 	} );
 
 	it( 'forgets the recent pages from an earlier visit when statistics consent is denied on load', async () => {
 		window.wp_has_consent = () => false;
-		window.localStorage.setItem( RECENT_PAGES_KEY, '[[1,2,"shop"]]' );
+		document.cookie = `${ RECENT_PAGES_COOKIE }=k3x9q2~shop~; path=/`;
 
 		await loadPage();
 
-		expect( window.localStorage.getItem( RECENT_PAGES_KEY ) ).toBeNull();
+		expect( getCookie( RECENT_PAGES_COOKIE ) ).toBeNull();
 	} );
 
 	it( 'keeps the tracking cookies when there is no consent plugin', async () => {

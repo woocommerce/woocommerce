@@ -29,6 +29,7 @@ export class Analytics {
 	private pages: AnalyticsConfig[ 'pages' ];
 	private page: AnalyticsConfig[ 'page' ];
 	private site: string;
+	private fromPage = '';
 
 	constructor(
 		sessionManager: SessionManager,
@@ -81,11 +82,11 @@ export class Analytics {
 			}
 
 			if ( this.page ) {
-				const fromPage = getPageBefore( this.site );
+				this.fromPage = getPageBefore( this.site );
 				this.rememberThisPage();
 				onUrlChange( this.rememberThisPage );
 				// Every event on the page carries them, with proxy tracking too: the server can't tell the page from the request.
-				this.commonProps = { ...this.commonProps, page: this.page, from_page: fromPage };
+				this.commonProps = { ...this.commonProps, page: this.page, from_page: this.fromPage };
 			}
 
 			if ( isNewSession ) {
@@ -284,7 +285,7 @@ export class Analytics {
 	 */
 	private rememberThisPage = (): void => {
 		if ( this.features.sessionTracking && this.page && consentManager.hasAnalyticsConsent() ) {
-			rememberPage( this.page, this.site );
+			rememberPage( this.page, this.fromPage, this.site );
 		}
 	};
 

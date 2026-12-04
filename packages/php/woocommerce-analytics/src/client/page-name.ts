@@ -1,90 +1,106 @@
 /**
- * External dependencies
+ * Internal dependencies
  */
-import debugFactory from 'debug';
-
-const debug = debugFactory( 'wc-analytics:page-name' );
+import { getCookie } from './utils';
 
 /**
- * localStorage key of the recent pages: `[URL hash, page name]` pairs, oldest first.
+ * Cookie holding the recent pages, oldest first: `<URL hash>~<page name>~<name of the page before>`, joined by `|`.
+ * The server reads it too, to credit an add to the cart to the page it was made on.
  */
-export const RECENT_PAGES_KEY = 'woocommerceanalytics_pages';
+export const RECENT_PAGES_COOKIE = 'woocommerceanalytics_pages';
 
-// Enough to find the page before after a shopper opens a few product tabs from one list.
-const MAX_RECENT_PAGES = 20;
+// Enough to find the page before after a shopper opens several product tabs from one list, in about 300 bytes.
+const MAX_RECENT_PAGES = 10;
 
-type RecentPage = [ number, string ];
+// An add to the cart this long after the page was viewed still finds it.
+const MAX_AGE_SECONDS = 2 * 24 * 60 * 60;
+
+type RecentPage = { urlHash: string; page: string; fromPage: string };
 
 /**
- * 32-bit FNV-1a hash, so URLs, which can carry an order key, are never stored.
+ * A page name's shape, `shop` or `product:12`, so a stored value can't carry anything else.
+ */
+const NAME_SHAPE = /^[a-z]+(:[0-9]+)?$/;
+
+/**
+ * 32-bit FNV-1a hash in base 36, so URLs, which can carry an order key, are never stored.
  *
  * @param value - String to hash.
  */
-function hash( value: string ): number {
+function hash( value: string ): string {
 	let result = 0x811c9dc5;
 	for ( let i = 0; i < value.length; i++ ) {
 		result ^= value.charCodeAt( i );
 		result = Math.imul( result, 0x01000193 );
 	}
-	return result >>> 0;
+	return ( result >>> 0 ).toString( 36 );
 }
 
 /**
- * The URL a later page receives as `document.referrer`, which never has a fragment.
+ * A URL's hash for this store. Stores on one domain share the cookie, so each hashes its URLs with its home URL.
+ *
+ * @param site - This store's home URL.
+ * @param url  - URL without a fragment, as `document.referrer` has it.
  */
-function currentUrl(): string {
-	return window.location.href.split( '#' )[ 0 ];
+function urlHash( site: string, url: string ): string {
+	return hash( `${ site } ${ url }` );
 }
 
 /**
- * The stored pages, dropping any that are malformed. Storage can be unavailable, for example when the browser blocks it.
+ * The stored pages, dropping any that are malformed.
  */
 function readRecentPages(): RecentPage[] {
-	try {
-		const parsed: unknown = JSON.parse( window.localStorage.getItem( RECENT_PAGES_KEY ) || '[]' );
-		if ( ! Array.isArray( parsed ) ) {
-			return [];
-		}
-		return parsed.filter(
-			( entry ): entry is RecentPage =>
-				Array.isArray( entry ) && Number.isInteger( entry[ 0 ] ) && typeof entry[ 1 ] === 'string'
-		);
-	} catch {
-		return [];
-	}
+	return ( getCookie( RECENT_PAGES_COOKIE ) ?? '' )
+		.split( '|' )
+		.map( ( entry ) => entry.split( '~' ) )
+		.filter(
+			( fields ) =>
+				fields.length === 3 &&
+				/^[0-9a-z]{1,7}$/.test( fields[ 0 ] ) &&
+				NAME_SHAPE.test( fields[ 1 ] ) &&
+				( fields[ 2 ] === '' || NAME_SHAPE.test( fields[ 2 ] ) )
+		)
+		.map( ( [ entryHash, page, fromPage ] ) => ( { urlHash: entryHash, page, fromPage } ) );
 }
 
 /**
  * The name of the page the shopper came from, when it is one of this store's recent pages, otherwise an empty string.
  *
- * @param site - This store's home URL. Stores on one domain share localStorage, so each hashes its URLs with its own.
+ * @param site - This store's home URL.
  */
 export function getPageBefore( site: string ): string {
 	if ( ! document.referrer ) {
 		return '';
 	}
 
-	const referrerHash = hash( `${ site } ${ document.referrer }` );
-	const match = readRecentPages().find( ( [ urlHash ] ) => urlHash === referrerHash );
-	return match ? match[ 1 ] : '';
+	const referrerHash = urlHash( site, document.referrer );
+	const match = readRecentPages().find( ( entry ) => entry.urlHash === referrerHash );
+	return match ? match.page : '';
 }
 
 /**
- * Remember this page's name under its current URL, so the next page can tell where the shopper came from.
+ * Remember this page under its current URL, with the page that led to it.
  *
- * @param page - This page's name.
- * @param site - This store's home URL.
+ * @param page     - This page's name.
+ * @param fromPage - The name of the page before, or an empty string.
+ * @param site     - This store's home URL.
  */
-export function rememberPage( page: string, site: string ): void {
-	const urlHash = hash( `${ site } ${ currentUrl() }` );
-	const pages = readRecentPages().filter( ( [ storedHash ] ) => storedHash !== urlHash );
-	pages.push( [ urlHash, page ] );
+export function rememberPage( page: string, fromPage: string, site: string ): void {
+	const currentHash = urlHash( site, window.location.href.split( '#' )[ 0 ] );
+	const pages = readRecentPages();
+	const previous = pages.find( ( entry ) => entry.urlHash === currentHash );
+	// A page that posts back to itself, such as a product page's add-to-cart form, keeps the page that first led to it.
+	const from = fromPage === page && previous ? previous.fromPage : fromPage;
 
-	try {
-		window.localStorage.setItem( RECENT_PAGES_KEY, JSON.stringify( pages.slice( -MAX_RECENT_PAGES ) ) );
-	} catch {
-		debug( 'Could not store the recent pages' );
-	}
+	const value = [
+		...pages.filter( ( entry ) => entry.urlHash !== currentHash ),
+		{ urlHash: currentHash, page, fromPage: from },
+	]
+		.slice( -MAX_RECENT_PAGES )
+		.map( ( entry ) => `${ entry.urlHash }~${ entry.page }~${ entry.fromPage }` )
+		.join( '|' );
+	const secure = window.location.protocol === 'https:' ? ' secure;' : '';
+	document.cookie = `${ RECENT_PAGES_COOKIE }=${ value }; path=/;${ secure } samesite=strict; max-age=${ MAX_AGE_SECONDS }`;
 }
 
 /**
@@ -109,9 +125,5 @@ export function onUrlChange( callback: () => void ): void {
  * Remove the recent pages, for when statistics consent is withdrawn.
  */
 export function forgetRecentPages(): void {
-	try {
-		window.localStorage.removeItem( RECENT_PAGES_KEY );
-	} catch {
-		debug( 'Could not remove the recent pages' );
-	}
+	document.cookie = `${ RECENT_PAGES_COOKIE }=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT`;
 }

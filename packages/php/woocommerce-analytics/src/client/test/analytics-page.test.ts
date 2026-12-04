@@ -19,7 +19,8 @@ import {
  */
 import { Analytics } from '../analytics';
 import { COOKIE_NAME } from '../constants';
-import { rememberPage } from '../page-name';
+import { forgetRecentPages, RECENT_PAGES_COOKIE, rememberPage } from '../page-name';
+import { getCookie } from '../utils';
 import SessionManager from '../session-manager';
 import type { AnalyticsConfig } from '../types/shared';
 
@@ -85,7 +86,7 @@ describe( 'page names on events', () => {
 		delete window.wp_has_consent;
 		delete window.wp_consent_type;
 		delete window._wca;
-		window.localStorage.clear();
+		forgetRecentPages();
 		setReferrer( '' );
 		document.cookie = `${ COOKIE_NAME }=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT`;
 		document.cookie =
@@ -102,7 +103,7 @@ describe( 'page names on events', () => {
 		'sends this page and the page before on every event with %s',
 		( _, proxy ) => {
 			window.history.pushState( {}, '', '/product-category/shoes/' );
-			rememberPage( 'term:45', 'https://shop.example.com/' );
+			rememberPage( 'term:45', '', 'https://shop.example.com/' );
 			window.history.pushState( {}, '', '/product/boot/' );
 			setReferrer( 'https://shop.example.com/product-category/shoes/' );
 
@@ -148,7 +149,7 @@ describe( 'page names on events', () => {
 		runPage( { page: 'product:12' } );
 		changeConsent( 'deny' );
 		// What the entry point does when consent is withdrawn.
-		window.localStorage.clear();
+		forgetRecentPages();
 		changeConsent( 'allow' );
 
 		setReferrer( 'https://shop.example.com/product/boot/' );
@@ -174,11 +175,11 @@ describe( 'page names on events', () => {
 		runPage( { page: 'shop' } );
 		window.wp_has_consent = () => false;
 		changeConsent( 'deny' );
-		window.localStorage.clear();
+		forgetRecentPages();
 
 		window.history.pushState( {}, '', '/shop/page/2/' );
 
-		expect( window.localStorage.getItem( 'woocommerceanalytics_pages' ) ).toBeNull();
+		expect( getCookie( RECENT_PAGES_COOKIE ) ).toBeNull();
 	} );
 
 	it( 'remembers nothing when consent was withdrawn while the script loaded', () => {
@@ -187,7 +188,7 @@ describe( 'page names on events', () => {
 
 		runPage( { page: 'shop' } );
 
-		expect( window.localStorage.getItem( 'woocommerceanalytics_pages' ) ).toBeNull();
+		expect( getCookie( RECENT_PAGES_COOKIE ) ).toBeNull();
 	} );
 
 	it( 'sends no page names when the page has none, as without ClickHouse', () => {

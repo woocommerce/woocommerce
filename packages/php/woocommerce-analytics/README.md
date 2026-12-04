@@ -143,7 +143,7 @@ Purchase events carry `order_id`, a random reference stored only in the order's 
 
 ### Page Names
 
-To name the page before, the browser keeps the last 20 pages in the `woocommerceanalytics_pages` localStorage entry, as a hash of each URL, combined with the store's home URL so stores sharing a domain never read each other's, with its page name, never the URL. When block pagination or filters change the URL without loading a page, the new URL is kept too. It is written only with statistics consent, and removed when consent is withdrawn or denied. `from_page` is empty when the shopper came from a page without analytics, or when the store's `Referrer-Policy` sends no path (`origin` or `strict-origin`).
+To name the page before, and so the server can credit an add to the cart to the page it was made on, the browser keeps the last 10 pages in the `woocommerceanalytics_pages` cookie (about 300 bytes, two days): a hash of each URL, combined with the store's home URL so stores sharing a domain never read each other's, with its page name and the name of the page that led to it, never the URL. When block pagination or filters change the URL without loading a page, the new URL is kept too. It is written only with statistics consent, and removed when consent is withdrawn or denied. `from_page` is empty when the shopper came from a page without analytics, or when the store's `Referrer-Policy` sends no path (`origin` or `strict-origin`).
 
 ## Tracked Events
 

@@ -12,31 +12,31 @@ import { afterEach, describe, expect, it, jest } from '@jest/globals';
  */
 import {
 	forgetRecentPages,
-	onUrlChange,
 	getPageBefore,
-	RECENT_PAGES_KEY,
+	onUrlChange,
+	RECENT_PAGES_COOKIE,
 	rememberPage,
 } from '../page-name';
+import { getCookie } from '../utils';
 
 const SITE = 'https://shop.example.com/';
 
 const { pushState, replaceState } = window.history;
 
 const setReferrer = ( referrer: string ) => {
-	Object.defineProperty( document, 'referrer', {
-		value: referrer,
-		configurable: true,
-	} );
+	Object.defineProperty( document, 'referrer', { value: referrer, configurable: true } );
 };
 
-const visit = ( url: string, page: string ) => {
+const visit = ( url: string, page: string, fromPage = '' ) => {
 	window.history.pushState( {}, '', url );
-	rememberPage( page, SITE );
+	rememberPage( page, fromPage, SITE );
 };
+
+const storedEntries = () => ( getCookie( RECENT_PAGES_COOKIE ) ?? '' ).split( '|' ).filter( Boolean );
 
 describe( 'page names', () => {
 	afterEach( () => {
-		window.localStorage.clear();
+		forgetRecentPages();
 		setReferrer( '' );
 		window.history.pushState( {}, '', '/' );
 		jest.restoreAllMocks();
@@ -45,14 +45,25 @@ describe( 'page names', () => {
 	} );
 
 	it( 'finds the name of the store page the shopper came from', () => {
-		visit( '/product-category/shoes/?orderby=price', 'term:45' );
-		visit( '/product/boot/', 'product:12' );
+		visit( '/product-category/shoes/?orderby=price', 'term:45', 'front' );
+		visit( '/product/boot/', 'product:12', 'term:45' );
 
-		setReferrer(
-			'https://shop.example.com/product-category/shoes/?orderby=price'
-		);
+		setReferrer( 'https://shop.example.com/product-category/shoes/?orderby=price' );
 
 		expect( getPageBefore( SITE ) ).toBe( 'term:45' );
+	} );
+
+	it( 'stores each page with the page before it, for the server to read at add to cart', () => {
+		visit( '/product/boot/', 'product:12', 'term:45' );
+
+		expect( storedEntries() ).toEqual( [ expect.stringMatching( /^[0-9a-z]{1,7}~product:12~term:45$/ ) ] );
+	} );
+
+	it( 'keeps the page before when a page posts back to itself', () => {
+		visit( '/product/boot/', 'product:12', 'term:45' );
+		visit( '/product/boot/', 'product:12', 'product:12' );
+
+		expect( storedEntries() ).toEqual( [ expect.stringMatching( /~product:12~term:45$/ ) ] );
 	} );
 
 	it( 'matches a page visited with a fragment, which the referrer never has', () => {
@@ -66,10 +77,7 @@ describe( 'page names', () => {
 	it.each( [
 		[ 'no referrer', '' ],
 		[ 'another site', 'https://search.example/?q=boots' ],
-		[
-			'a store page not visited with analytics',
-			'https://shop.example.com/sale/',
-		],
+		[ 'a store page not visited with analytics', 'https://shop.example.com/sale/' ],
 	] )( 'returns an empty name for %s', ( _, referrer ) => {
 		visit( '/shop/', 'shop' );
 
@@ -81,9 +89,8 @@ describe( 'page names', () => {
 	it( 'never stores the URL, which can carry an order key', () => {
 		visit( '/checkout/order-received/1550/?key=wc_order_abc123', 'post:8' );
 
-		const stored = window.localStorage.getItem( RECENT_PAGES_KEY ) ?? '';
-		expect( stored ).not.toContain( 'wc_order_abc123' );
-		expect( stored ).not.toContain( 'order-received' );
+		expect( document.cookie ).not.toContain( 'wc_order_abc123' );
+		expect( document.cookie ).not.toContain( 'order-received' );
 	} );
 
 	it( 'keeps one entry per URL, with its latest name', () => {
@@ -94,63 +101,39 @@ describe( 'page names', () => {
 		setReferrer( 'https://shop.example.com/' );
 
 		expect( getPageBefore( SITE ) ).toBe( 'post:7' );
-		expect(
-			JSON.parse(
-				window.localStorage.getItem( RECENT_PAGES_KEY ) ?? '[]'
-			)
-		).toHaveLength( 2 );
+		expect( storedEntries() ).toHaveLength( 2 );
 	} );
 
-	it( 'keeps only the 20 newest pages', () => {
-		for ( let i = 1; i <= 21; i++ ) {
-			visit( `/product/p${ i }/`, `product:${ i }` );
+	it( 'keeps only the 10 newest pages, in a small cookie', () => {
+		for ( let i = 1; i <= 11; i++ ) {
+			visit( `/product/p${ i }/`, `product:${ 10000 + i }`, 'term:12345' );
 		}
 
 		setReferrer( 'https://shop.example.com/product/p1/' );
 		expect( getPageBefore( SITE ) ).toBe( '' );
 
 		setReferrer( 'https://shop.example.com/product/p2/' );
-		expect( getPageBefore( SITE ) ).toBe( 'product:2' );
-	} );
-
-	it( 'ignores stored entries that are malformed', () => {
-		window.localStorage.setItem( RECENT_PAGES_KEY, 'not-json' );
-		expect( getPageBefore( SITE ) ).toBe( '' );
-
-		window.localStorage.setItem(
-			RECENT_PAGES_KEY,
-			JSON.stringify( [ 'junk', [ 'x', 'shop' ], [ 1 ] ] )
-		);
-		visit( '/shop/', 'shop' );
-
-		expect(
-			JSON.parse(
-				window.localStorage.getItem( RECENT_PAGES_KEY ) ?? '[]'
-			)
-		).toHaveLength( 1 );
-	} );
-
-	it( 'carries on when the browser blocks storage', () => {
-		jest.spyOn( Storage.prototype, 'getItem' ).mockImplementation( () => {
-			throw new Error( 'blocked' );
-		} );
-		jest.spyOn( Storage.prototype, 'setItem' ).mockImplementation( () => {
-			throw new Error( 'blocked' );
-		} );
-		setReferrer( 'https://shop.example.com/shop/' );
-
-		expect( () => rememberPage( 'shop', SITE ) ).not.toThrow();
-		expect( getPageBefore( SITE ) ).toBe( '' );
+		expect( getPageBefore( SITE ) ).toBe( 'product:10002' );
+		expect( ( getCookie( RECENT_PAGES_COOKIE ) ?? '' ).length ).toBeLessThan( 330 );
 	} );
 
 	it( 'ignores pages another store on the same domain remembered', () => {
-		visit( '/en/product/boot/', 'product:12' );
-		rememberPage( 'product:12', 'https://shop.example.com/en/' );
+		window.history.pushState( {}, '', '/en/product/boot/' );
+		rememberPage( 'product:12', '', 'https://shop.example.com/en/' );
 
 		setReferrer( 'https://shop.example.com/en/product/boot/' );
 
 		expect( getPageBefore( 'https://shop.example.com/de/' ) ).toBe( '' );
 		expect( getPageBefore( 'https://shop.example.com/en/' ) ).toBe( 'product:12' );
+	} );
+
+	it( 'ignores stored entries that are malformed', () => {
+		document.cookie = `${ RECENT_PAGES_COOKIE }=junk|x~shop|ABC~shop~|1~<b>~|; path=/`;
+		expect( getPageBefore( SITE ) ).toBe( '' );
+
+		visit( '/shop/', 'shop' );
+
+		expect( storedEntries() ).toHaveLength( 1 );
 	} );
 
 	it.each( [ 'pushState', 'replaceState' ] as const )(
@@ -179,6 +162,6 @@ describe( 'page names', () => {
 
 		forgetRecentPages();
 
-		expect( window.localStorage.getItem( RECENT_PAGES_KEY ) ).toBeNull();
+		expect( getCookie( RECENT_PAGES_COOKIE ) ).toBeNull();
 	} );
 } );
