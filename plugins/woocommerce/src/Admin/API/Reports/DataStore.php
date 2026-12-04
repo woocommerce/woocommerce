@@ -84,7 +84,7 @@ class DataStore extends SqlQuery implements DataStoreInterface {
 	 * @since 11.5.0
 	 * @var int
 	 */
-	protected const MAX_STATS_INTERVAL_COUNT = 10000;
+	protected const MAX_STATS_INTERVAL_COUNT = 500000;
 
 	/**
 	 * Cache identifier.
@@ -154,6 +154,14 @@ class DataStore extends SqlQuery implements DataStoreInterface {
 	 * @var array
 	 */
 	private $limit_parameters = array();
+
+	/**
+	 * Pagination and ordering context used while filling missing intervals.
+	 *
+	 * @since 11.5.0
+	 * @var array
+	 */
+	private $missing_interval_page_context = array();
 
 	/**
 	 * Data store context used to pass to filters.
@@ -520,6 +528,52 @@ class DataStore extends SqlQuery implements DataStoreInterface {
 	}
 
 	/**
+	 * Get pagination and ordering context for page-bounded missing-interval fabrication.
+	 *
+	 * @param array $query_args              Query parameters.
+	 * @param array $params                  Query limit parameters.
+	 * @param int   $db_interval_count       Database interval count.
+	 * @param int   $expected_interval_count Expected interval count.
+	 * @return array
+	 */
+	protected function get_missing_interval_page_context( $query_args, $params, $db_interval_count, $expected_interval_count ) {
+		return array(
+			'page_no'                 => (int) $query_args['page'],
+			'per_page'                => (int) $params['per_page'],
+			'db_interval_count'       => (int) $db_interval_count,
+			'expected_interval_count' => (int) $expected_interval_count,
+			'orderby'                 => (string) $query_args['orderby'],
+			'order'                   => (string) $query_args['order'],
+		);
+	}
+
+	/**
+	 * Fills in interval gaps from DB with only the 0-filled objects needed for the requested page.
+	 *
+	 * Keeps the original fill_in_missing_intervals() signature intact for subclasses overriding it.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @param array     $db_intervals   Array of all intervals present in the db.
+	 * @param \DateTime $start_datetime Start date.
+	 * @param \DateTime $end_datetime   End date.
+	 * @param string    $time_interval  Time interval, e.g. day, week, month.
+	 * @param \stdClass $data           Data with SQL extracted intervals.
+	 * @param array     $page_context   Pagination and ordering context.
+	 * @return \stdClass
+	 */
+	protected function fill_in_missing_intervals_for_page( $db_intervals, $start_datetime, $end_datetime, $time_interval, &$data, $page_context ) {
+		$previous_context                    = $this->missing_interval_page_context;
+		$this->missing_interval_page_context = $page_context;
+
+		try {
+			return $this->fill_in_missing_intervals( $db_intervals, $start_datetime, $end_datetime, $time_interval, $data );
+		} finally {
+			$this->missing_interval_page_context = $previous_context;
+		}
+	}
+
+	/**
 	 * Fills in interval gaps from DB with 0-filled objects.
 	 *
 	 * @param array     $db_intervals   Array of all intervals present in the db.
@@ -531,9 +585,38 @@ class DataStore extends SqlQuery implements DataStoreInterface {
 	 */
 	protected function fill_in_missing_intervals( $db_intervals, $start_datetime, $end_datetime, $time_interval, &$data ) {
 		// @todo This is ugly and messy.
-		$local_tz = new \DateTimeZone( wc_timezone_string() );
-		// At this point, we don't know when we can stop iterating, as the ordering can be based on any value.
+		$local_tz     = new \DateTimeZone( wc_timezone_string() );
 		$time_ids     = array_flip( wp_list_pluck( $data->intervals, 'time_interval' ) );
+		$page_context = $this->missing_interval_page_context;
+
+		$missing_ordinal       = 0;
+		$missing_ordinal_start = 0;
+		$missing_ordinal_end   = null;
+		$limit_to_page         = false;
+
+		if ( ! empty( $page_context ) && 'date' !== strtolower( (string) $page_context['orderby'] ) ) {
+			$limit_to_page           = true;
+			$expected_interval_count = (int) $page_context['expected_interval_count'];
+			$db_interval_count       = (int) $page_context['db_interval_count'];
+			$items_per_page          = (int) $page_context['per_page'];
+			$page_no                 = (int) $page_context['page_no'];
+			$zero_interval_count     = max( 0, $expected_interval_count - $db_interval_count );
+			$page_start              = ( $page_no - 1 ) * $items_per_page;
+			$page_end                = min( $page_no * $items_per_page, $expected_interval_count ) - 1;
+			$zero_block_start        = 'asc' === strtolower( (string) $page_context['order'] ) ? 0 : $db_interval_count;
+			$zero_block_end          = $zero_block_start + $zero_interval_count - 1;
+			$fill_start              = max( $page_start, $zero_block_start );
+			$fill_end                = min( $page_end, $zero_block_end );
+
+			if ( $fill_start <= $fill_end ) {
+				$missing_ordinal_start = $fill_start - $zero_block_start;
+				$missing_ordinal_end   = $fill_end - $zero_block_start;
+			} else {
+				$missing_ordinal_start = 1;
+				$missing_ordinal_end   = 0;
+			}
+		}
+
 		$db_intervals = array_flip( $db_intervals );
 		// Totals object used to get all needed properties.
 		$totals_arr = get_object_vars( $data->totals );
@@ -560,15 +643,31 @@ class DataStore extends SqlQuery implements DataStoreInterface {
 				$record               = &$data->intervals[ $time_ids[ $time_id ] ];
 				$record['date_start'] = $start_datetime->format( 'Y-m-d H:i:s' );
 				$record['date_end']   = $interval_end;
+				unset( $time_ids[ $time_id ] );
 			} elseif ( ! array_key_exists( $time_id, $db_intervals ) ) {
 				// For intervals present in the db outside of this time frame, do nothing.
-				// For intervals not present in the db, fabricate it.
-				$record_arr                  = array();
-				$record_arr['time_interval'] = $time_id;
-				$record_arr['date_start']    = $start_datetime->format( 'Y-m-d H:i:s' );
-				$record_arr['date_end']      = $interval_end;
-				$data->intervals[]           = array_merge( $record_arr, $totals_arr );
+				// For intervals not present in the db, fabricate only the ones the requested page can contain.
+				if (
+					! $limit_to_page
+					|| ( $missing_ordinal >= $missing_ordinal_start && $missing_ordinal <= $missing_ordinal_end )
+				) {
+					$record_arr                  = array();
+					$record_arr['time_interval'] = $time_id;
+					$record_arr['date_start']    = $start_datetime->format( 'Y-m-d H:i:s' );
+					$record_arr['date_end']      = $interval_end;
+					$data->intervals[]           = array_merge( $record_arr, $totals_arr );
+				}
+				++$missing_ordinal;
 			}
+
+			if (
+				$limit_to_page
+				&& empty( $time_ids )
+				&& $missing_ordinal > $missing_ordinal_end
+			) {
+				break;
+			}
+
 			$start_datetime = $next_start;
 		}
 		return $data;
@@ -611,6 +710,10 @@ class DataStore extends SqlQuery implements DataStoreInterface {
 	 * @param string    $order ASC or DESC.
 	 */
 	protected function remove_extra_records( &$data, $page_no, $items_per_page, $db_interval_count, $expected_interval_count, $order_by, $order ) {
+		if ( count( $data->intervals ) <= $items_per_page ) {
+			return;
+		}
+
 		if ( 'date' === strtolower( $order_by ) ) {
 			$offset = 0;
 		} else {

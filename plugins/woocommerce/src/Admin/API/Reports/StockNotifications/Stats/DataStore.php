@@ -214,7 +214,14 @@ class DataStore extends StockNotificationsDataStore implements DataStoreInterfac
 		$data->intervals = $intervals;
 
 		if ( $this->intervals_missing( $expected_interval_count, $db_interval_count, $limit_params['per_page'], $query_args['page'], $query_args['order'], $query_args['orderby'], count( $intervals ) ) ) {
-			$this->fill_in_missing_intervals( $db_intervals, $query_args['adj_after'], $query_args['adj_before'], $query_args['interval'], $data );
+			$this->fill_in_missing_intervals_for_page(
+				$db_intervals,
+				$query_args['adj_after'],
+				$query_args['adj_before'],
+				$query_args['interval'],
+				$data,
+				$this->get_missing_interval_page_context( $query_args, $limit_params, $db_interval_count, $expected_interval_count )
+			);
 			$this->sort_intervals( $data, $query_args['orderby'], $query_args['order'] );
 			$this->remove_extra_records( $data, $query_args['page'], $limit_params['per_page'], $db_interval_count, $expected_interval_count, $query_args['orderby'], $query_args['order'] );
 		} else {

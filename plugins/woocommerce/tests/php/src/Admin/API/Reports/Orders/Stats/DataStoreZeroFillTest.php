@@ -3,6 +3,7 @@ declare( strict_types = 1 );
 
 namespace Automattic\WooCommerce\Tests\Admin\API\Reports\Orders\Stats;
 
+use Automattic\WooCommerce\Admin\API\Reports\Orders\Stats\DataStore as OrdersStatsDataStore;
 use Automattic\WooCommerce\Admin\API\Reports\TimeInterval;
 use Automattic\WooCommerce\Enums\OrderStatus;
 use DateTime;
@@ -219,6 +220,90 @@ class DataStoreZeroFillTest extends OrdersStatsTestCase {
 	}
 
 	/**
+	 * @testdox A wide metric-sorted range materializes only the missing intervals on the requested page.
+	 */
+	public function test_wide_metric_sorted_range_materializes_only_requested_page(): void {
+		$data_store = new class() extends OrdersStatsDataStore {
+			/**
+			 * Number of intervals present immediately after missing intervals are filled.
+			 *
+			 * @var int|null
+			 */
+			public $interval_count_before_sort;
+
+			/**
+			 * Capture the pre-pagination interval count.
+			 *
+			 * @param \stdClass $data       Report data.
+			 * @param string    $sort_order Sort field.
+			 * @param string    $sort_dir   Sort direction.
+			 */
+			protected function sort_intervals( &$data, $sort_order, $sort_dir ) {
+				$this->interval_count_before_sort = count( $data->intervals );
+				parent::sort_intervals( $data, $sort_order, $sort_dir );
+			}
+		};
+
+		foreach ( array( 'desc', 'asc' ) as $order ) {
+			$data_store->interval_count_before_sort = null;
+			$data                                   = json_decode(
+				wp_json_encode(
+					$data_store->get_data(
+						array(
+							'after'    => '1996-01-01 00:00:00',
+							'before'   => self::$current_hour_end->format( TimeInterval::$sql_datetime_format ),
+							'interval' => 'hour',
+							'orderby'  => 'net_revenue',
+							'order'    => $order,
+							'page'     => 7,
+							'per_page' => 5,
+						)
+					)
+				),
+				true
+			);
+
+			$this->assertCount( 5, $data['intervals'], "Unexpected page size for {$order} ordering." );
+			$this->assertSame( 5, $data_store->interval_count_before_sort, "Wide {$order} range materialized intervals outside the requested page." );
+		}
+	}
+
+	/**
+	 * @testdox Net-revenue ordering places zero-filled intervals on every expected page in both directions.
+	 */
+	public function test_net_revenue_zero_fill_pagination(): void {
+		$hour_offset = 24;
+		$per_page    = 10;
+		$totals      = $this->build_totals( self::ORDERS_THIS_HOUR + self::ORDERS_PREVIOUS_HOUR, true );
+
+		foreach ( array( 'desc', 'asc' ) as $order ) {
+			$expected_intervals = $this->build_expected_intervals( $hour_offset, 'net_revenue', $order );
+
+			foreach ( array( 1, 2, 3 ) as $page ) {
+				$query_args = array(
+					'after'    => $this->window_start( $hour_offset )->format( TimeInterval::$sql_datetime_format ),
+					'before'   => self::$current_hour_end->format( TimeInterval::$sql_datetime_format ),
+					'interval' => 'hour',
+					'orderby'  => 'net_revenue',
+					'order'    => $order,
+					'page'     => $page,
+					'per_page' => $per_page,
+				);
+
+				$expected_stats = array(
+					'totals'    => $totals,
+					'intervals' => array_slice( $expected_intervals, ( $page - 1 ) * $per_page, $per_page ),
+					'total'     => $hour_offset + 1,
+					'pages'     => 3,
+					'page_no'   => $page,
+				);
+
+				$this->assert_report_data( $expected_stats, $query_args );
+			}
+		}
+	}
+
+	/**
 	 * The orderby variants under test.
 	 *
 	 * @return array
@@ -227,6 +312,7 @@ class DataStoreZeroFillTest extends OrdersStatsTestCase {
 		return array(
 			'order by date'         => array( 'date' ),
 			'order by orders_count' => array( 'orders_count' ),
+			'order by net_revenue'  => array( 'net_revenue' ),
 		);
 	}
 
