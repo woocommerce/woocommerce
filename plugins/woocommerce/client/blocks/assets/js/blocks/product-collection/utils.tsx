@@ -35,12 +35,15 @@ import {
 	SetPreviewState,
 	ProductCollectionUIStatesInEditor,
 	CoreCollectionNames,
+	LayoutOptions,
 } from './types';
 import {
 	coreQueryPaginationBlockName,
 	DEFAULT_QUERY,
 	DEFAULT_ATTRIBUTES,
 	INNER_BLOCKS_TEMPLATE,
+	DEFAULT_CAROUSEL_COLUMNS,
+	MAX_CAROUSEL_COLUMNS,
 } from './constants';
 import blockJson from './block.json';
 import {
@@ -125,9 +128,7 @@ const isInProductArchive = () => {
 	return false;
 };
 
-const isFirstBlockThatUsesPageContext = (
-	property: 'inherit' | 'filterable'
-) => {
+const isFirstBlockThatUsesPageContext = () => {
 	// eslint-disable-next-line @typescript-eslint/ban-ts-comment
 	// @ts-ignore No types for this exist yet, natively.
 	const { getBlocksByName, getBlock } = select( blockEditorStore );
@@ -139,7 +140,7 @@ const isFirstBlockThatUsesPageContext = (
 		( clientId ) => {
 			const block = getBlock( clientId );
 
-			return block.attributes?.query?.[ property ];
+			return block.attributes?.query?.inherit;
 		}
 	);
 
@@ -147,15 +148,7 @@ const isFirstBlockThatUsesPageContext = (
 };
 
 export function getDefaultValueOfInherit() {
-	return isInProductArchive()
-		? isFirstBlockThatUsesPageContext( 'inherit' )
-		: false;
-}
-
-export function getDefaultValueOfFilterable() {
-	return ! isInProductArchive()
-		? isFirstBlockThatUsesPageContext( 'filterable' )
-		: false;
+	return isInProductArchive() ? isFirstBlockThatUsesPageContext() : false;
 }
 
 /**
@@ -501,14 +494,55 @@ export const getDefaultQueryForSettingsSection = (
 	orderBy: DEFAULT_QUERY.orderBy as TProductCollectionOrderBy,
 	order: DEFAULT_QUERY.order as TProductCollectionOrder,
 	inherit: getDefaultValueOfInherit(),
-	filterable: getDefaultValueOfFilterable(),
 	perPage: DEFAULT_QUERY.perPage,
 	offset: DEFAULT_QUERY.offset,
 	pages: DEFAULT_QUERY.pages,
 } );
 
-export const getDefaultDisplayLayout = () =>
-	DEFAULT_ATTRIBUTES.displayLayout as ProductCollectionDisplayLayout;
+export const getDefaultDisplayLayout = (): Required<
+	Omit< ProductCollectionDisplayLayout, 'carouselColumns' >
+> =>
+	DEFAULT_ATTRIBUTES.displayLayout as Required<
+		Omit< ProductCollectionDisplayLayout, 'carouselColumns' >
+	>;
+
+/**
+ * Drop column settings the current layout does not use.
+ * Stack ignores `columns` and `shrinkColumns`, so those keys are left out of
+ * the attributes that get saved in the block comment.
+ * Carousel uses `carouselColumns` instead of `columns`.
+ */
+export function sanitizeDisplayLayout(
+	displayLayout?: Partial< ProductCollectionDisplayLayout > | null
+): ProductCollectionDisplayLayout {
+	if ( displayLayout?.type === LayoutOptions.STACK ) {
+		return { type: displayLayout.type };
+	}
+
+	if ( displayLayout?.type === LayoutOptions.CAROUSEL ) {
+		const carouselColumns =
+			typeof displayLayout?.carouselColumns === 'number' &&
+			Number.isFinite( displayLayout?.carouselColumns )
+				? displayLayout?.carouselColumns
+				: DEFAULT_CAROUSEL_COLUMNS;
+		return {
+			type: displayLayout.type,
+			carouselColumns: Math.min(
+				MAX_CAROUSEL_COLUMNS,
+				Math.max( 1, carouselColumns )
+			),
+			shrinkColumns: displayLayout?.shrinkColumns ?? true,
+		};
+	}
+
+	const defaults = getDefaultDisplayLayout();
+
+	return {
+		type: displayLayout?.type ?? defaults.type,
+		columns: displayLayout?.columns ?? defaults.columns,
+		shrinkColumns: displayLayout?.shrinkColumns ?? defaults.shrinkColumns,
+	};
+}
 
 export const getDefaultSettings = (
 	currentAttributes: ProductCollectionAttributes
@@ -526,7 +560,6 @@ export const getDefaultProductCollection = () =>
 			query: {
 				...DEFAULT_ATTRIBUTES.query,
 				inherit: getDefaultValueOfInherit(),
-				filterable: getDefaultValueOfFilterable(),
 			},
 		},
 		createBlocksFromInnerBlocksTemplate( INNER_BLOCKS_TEMPLATE )
@@ -597,7 +630,7 @@ export const useGetProduct = ( productId: number | undefined ) => {
 						productId
 					) ) as ProductResponseItem;
 					setProduct( fetchedProduct );
-				} catch ( error ) {
+				} catch {
 					setProduct( null );
 				} finally {
 					setIsLoading( false );

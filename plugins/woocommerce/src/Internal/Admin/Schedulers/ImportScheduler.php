@@ -177,7 +177,7 @@ abstract class ImportScheduler implements ImportInterface {
 	 *
 	 * Schedulers whose import() can leave an item without a record override this. By default none is left out.
 	 *
-	 * @since 11.3.0
+	 * @since 11.5.0
 	 * @param array $ids Item IDs from the batch.
 	 * @return int[]
 	 */
