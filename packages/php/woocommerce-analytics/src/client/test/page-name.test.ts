@@ -128,14 +128,22 @@ describe( 'page names', () => {
 		expect( getPageBefore( 'https://shop.example.com/en/' ).page ).toBe( 'product:12' );
 	} );
 
-	it( 'ignores stored entries that are malformed', () => {
-		document.cookie = `${ RECENT_PAGES_COOKIE }=junk|x~shop|ABC~shop~|1~<b>~|; path=/`;
-		setReferrer( 'https://shop.example.com/' );
-		expect( getPageBefore( SITE ).page ).toBe( '' );
+	it.each( [
+		[ 'no fields', 'junk' ],
+		[ 'two fields', 'k3x9q2~shop' ],
+		[ 'an uppercase hash', 'ABC~shop~' ],
+		[ 'a hash longer than 32 bits', 'abcdefgh~shop~' ],
+		[ 'markup as the page', 'k3x9q2~<b>~' ],
+		[ 'a page name the server never gives', 'k3x9q2~cart~' ],
+		[ 'a zero ID', 'k3x9q2~post:0~' ],
+		[ 'markup as the page before', 'k3x9q2~shop~<i>' ],
+		[ 'a page before the server never gives', 'k3x9q2~shop~my-account' ],
+	] )( 'drops a stored entry with %s', ( _, entry ) => {
+		document.cookie = `${ RECENT_PAGES_COOKIE }=${ entry }; path=/`;
 
 		visit( '/shop/', 'shop' );
 
-		expect( storedEntries() ).toHaveLength( 1 );
+		expect( storedEntries() ).toEqual( [ expect.stringMatching( /~shop~$/ ) ] );
 	} );
 
 	it.each( [ 'pushState', 'replaceState' ] as const )(

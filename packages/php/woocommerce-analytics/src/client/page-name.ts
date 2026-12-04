@@ -24,9 +24,9 @@ const MAX_AGE_SECONDS = 2 * 24 * 60 * 60;
 type RecentPage = { urlHash: string; page: string; fromPage: string };
 
 /**
- * A page name's shape, `shop` or `product:12`, so a stored value can't carry anything else.
+ * The page names `Page_Name::current()` gives, so a stored value can't carry anything else.
  */
-const NAME_SHAPE = /^[a-z]+(:[0-9]+)?$/;
+const PAGE_NAME = /^(?:front|shop|search|other|(?:product|post|term):[1-9][0-9]*)$/;
 
 /**
  * 32-bit FNV-1a hash of the UTF-8 bytes, in base 36, so URLs, which can carry an order key, are never stored.
@@ -67,8 +67,8 @@ function readRecentPages(): RecentPage[] {
 			( fields ) =>
 				fields.length === 3 &&
 				/^[0-9a-z]{1,7}$/.test( fields[ 0 ] ) &&
-				NAME_SHAPE.test( fields[ 1 ] ) &&
-				( fields[ 2 ] === '' || NAME_SHAPE.test( fields[ 2 ] ) )
+				PAGE_NAME.test( fields[ 1 ] ) &&
+				( fields[ 2 ] === '' || PAGE_NAME.test( fields[ 2 ] ) )
 		)
 		.map( ( [ entryHash, page, fromPage ] ) => ( { urlHash: entryHash, page, fromPage } ) );
 }
