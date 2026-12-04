@@ -753,15 +753,13 @@ class WC_Analytics_Tracking {
 	}
 
 	/**
-	 * When a session cookie expires: like the client's, after 30 minutes or at midnight UTC, whichever is first.
+	 * When a session cookie expires: like the client's, 30 minutes from now.
 	 *
 	 * @param int|null $now Unix time; now by default.
 	 * @return int Unix time.
 	 */
 	private static function get_session_cookie_expiry( $now = null ) {
-		$now = $now ?? time();
-
-		return min( $now + 30 * MINUTE_IN_SECONDS, ( intdiv( $now, DAY_IN_SECONDS ) + 1 ) * DAY_IN_SECONDS );
+		return ( $now ?? time() ) + 30 * MINUTE_IN_SECONDS;
 	}
 
 	/**
