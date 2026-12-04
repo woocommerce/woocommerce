@@ -18,6 +18,8 @@ import {
 	rememberPage,
 } from '../page-name';
 
+const SITE = 'https://shop.example.com/';
+
 const { pushState, replaceState } = window.history;
 
 const setReferrer = ( referrer: string ) => {
@@ -29,7 +31,7 @@ const setReferrer = ( referrer: string ) => {
 
 const visit = ( url: string, page: string ) => {
 	window.history.pushState( {}, '', url );
-	rememberPage( page );
+	rememberPage( page, SITE );
 };
 
 describe( 'page names', () => {
@@ -50,7 +52,7 @@ describe( 'page names', () => {
 			'https://shop.example.com/product-category/shoes/?orderby=price'
 		);
 
-		expect( getPageBefore() ).toBe( 'term:45' );
+		expect( getPageBefore( SITE ) ).toBe( 'term:45' );
 	} );
 
 	it( 'matches a page visited with a fragment, which the referrer never has', () => {
@@ -58,7 +60,7 @@ describe( 'page names', () => {
 
 		setReferrer( 'https://shop.example.com/shop/' );
 
-		expect( getPageBefore() ).toBe( 'shop' );
+		expect( getPageBefore( SITE ) ).toBe( 'shop' );
 	} );
 
 	it.each( [
@@ -73,7 +75,7 @@ describe( 'page names', () => {
 
 		setReferrer( referrer );
 
-		expect( getPageBefore() ).toBe( '' );
+		expect( getPageBefore( SITE ) ).toBe( '' );
 	} );
 
 	it( 'never stores the URL, which can carry an order key', () => {
@@ -91,7 +93,7 @@ describe( 'page names', () => {
 
 		setReferrer( 'https://shop.example.com/' );
 
-		expect( getPageBefore() ).toBe( 'post:7' );
+		expect( getPageBefore( SITE ) ).toBe( 'post:7' );
 		expect(
 			JSON.parse(
 				window.localStorage.getItem( RECENT_PAGES_KEY ) ?? '[]'
@@ -105,15 +107,15 @@ describe( 'page names', () => {
 		}
 
 		setReferrer( 'https://shop.example.com/product/p1/' );
-		expect( getPageBefore() ).toBe( '' );
+		expect( getPageBefore( SITE ) ).toBe( '' );
 
 		setReferrer( 'https://shop.example.com/product/p2/' );
-		expect( getPageBefore() ).toBe( 'product:2' );
+		expect( getPageBefore( SITE ) ).toBe( 'product:2' );
 	} );
 
 	it( 'ignores stored entries that are malformed', () => {
 		window.localStorage.setItem( RECENT_PAGES_KEY, 'not-json' );
-		expect( getPageBefore() ).toBe( '' );
+		expect( getPageBefore( SITE ) ).toBe( '' );
 
 		window.localStorage.setItem(
 			RECENT_PAGES_KEY,
@@ -137,8 +139,18 @@ describe( 'page names', () => {
 		} );
 		setReferrer( 'https://shop.example.com/shop/' );
 
-		expect( () => rememberPage( 'shop' ) ).not.toThrow();
-		expect( getPageBefore() ).toBe( '' );
+		expect( () => rememberPage( 'shop', SITE ) ).not.toThrow();
+		expect( getPageBefore( SITE ) ).toBe( '' );
+	} );
+
+	it( 'ignores pages another store on the same domain remembered', () => {
+		visit( '/en/product/boot/', 'product:12' );
+		rememberPage( 'product:12', 'https://shop.example.com/en/' );
+
+		setReferrer( 'https://shop.example.com/en/product/boot/' );
+
+		expect( getPageBefore( 'https://shop.example.com/de/' ) ).toBe( '' );
+		expect( getPageBefore( 'https://shop.example.com/en/' ) ).toBe( 'product:12' );
 	} );
 
 	it.each( [ 'pushState', 'replaceState' ] as const )(

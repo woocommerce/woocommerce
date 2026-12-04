@@ -124,6 +124,7 @@ class Universal {
 
 				<?php if ( $is_clickhouse_enabled ) : ?>
 				wcAnalytics.page = <?php echo wp_json_encode( Page_Name::current(), JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP ); ?>;
+				wcAnalytics.site = <?php echo wp_json_encode( home_url( '/' ), JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP ); ?>;
 				<?php endif; ?>
 
 				// Page context flags.

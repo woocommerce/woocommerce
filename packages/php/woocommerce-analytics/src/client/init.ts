@@ -15,6 +15,7 @@ function initAnalytics() {
 		features: window.wcAnalytics.features,
 		pages: window.wcAnalytics.pages,
 		page: window.wcAnalytics.page,
+		site: window.wcAnalytics.site,
 	} );
 	analytics.init();
 }

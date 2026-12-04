@@ -52,6 +52,7 @@ const runPage = (
 		eventQueue: [ { eventName: 'product_view', props: { pi: 12 } } ],
 		commonProps: {},
 		pages: {},
+		site: 'https://shop.example.com/',
 		...config,
 		features: { ch: true, sessionTracking: true, ...config.features },
 	} );
@@ -82,6 +83,7 @@ describe( 'page names on events', () => {
 
 	afterEach( () => {
 		delete window.wp_has_consent;
+		delete window.wp_consent_type;
 		delete window._wca;
 		window.localStorage.clear();
 		setReferrer( '' );
@@ -100,7 +102,7 @@ describe( 'page names on events', () => {
 		'sends this page and the page before on every event with %s',
 		( _, proxy ) => {
 			window.history.pushState( {}, '', '/product-category/shoes/' );
-			rememberPage( 'term:45' );
+			rememberPage( 'term:45', 'https://shop.example.com/' );
 			window.history.pushState( {}, '', '/product/boot/' );
 			setReferrer( 'https://shop.example.com/product-category/shoes/' );
 
@@ -175,6 +177,15 @@ describe( 'page names on events', () => {
 		window.localStorage.clear();
 
 		window.history.pushState( {}, '', '/shop/page/2/' );
+
+		expect( window.localStorage.getItem( 'woocommerceanalytics_pages' ) ).toBeNull();
+	} );
+
+	it( 'remembers nothing when consent was withdrawn while the script loaded', () => {
+		window.wp_has_consent = () => false;
+		window.wp_consent_type = 'optin';
+
+		runPage( { page: 'shop' } );
 
 		expect( window.localStorage.getItem( 'woocommerceanalytics_pages' ) ).toBeNull();
 	} );

@@ -28,10 +28,11 @@ export class Analytics {
 	private features: AnalyticsConfig[ 'features' ];
 	private pages: AnalyticsConfig[ 'pages' ];
 	private page: AnalyticsConfig[ 'page' ];
+	private site: string;
 
 	constructor(
 		sessionManager: SessionManager,
-		{ eventQueue = [], commonProps = {}, features = {}, pages = {}, page }: AnalyticsConfig
+		{ eventQueue = [], commonProps = {}, features = {}, pages = {}, page, site = '' }: AnalyticsConfig
 	) {
 		this.isInitialized = false;
 
@@ -42,6 +43,7 @@ export class Analytics {
 		this.features = features;
 		this.pages = pages;
 		this.page = page;
+		this.site = site;
 	}
 
 	/**
@@ -79,14 +81,9 @@ export class Analytics {
 			}
 
 			if ( this.page ) {
-				const page = this.page;
-				const fromPage = getPageBefore();
-				rememberPage( page );
-				onUrlChange( () => {
-					if ( consentManager.hasAnalyticsConsent() ) {
-						rememberPage( page );
-					}
-				} );
+				const fromPage = getPageBefore( this.site );
+				this.rememberThisPage();
+				onUrlChange( this.rememberThisPage );
 				// Every event on the page carries them, with proxy tracking too: the server can't tell the page from the request.
 				this.commonProps = { ...this.commonProps, page: this.page, from_page: fromPage };
 			}
@@ -278,9 +275,16 @@ export class Analytics {
 			this.sessionManager.init();
 		}
 
-		if ( this.features.sessionTracking && this.page ) {
-			// Withdrawing consent forgot the recent pages, this one included.
-			rememberPage( this.page );
+		// Withdrawing consent forgot the recent pages, this one included.
+		this.rememberThisPage();
+	};
+
+	/**
+	 * Remember this page under its current URL, only with statistics consent, which can be withdrawn while this script loads.
+	 */
+	private rememberThisPage = (): void => {
+		if ( this.features.sessionTracking && this.page && consentManager.hasAnalyticsConsent() ) {
+			rememberPage( this.page, this.site );
 		}
 	};
 

@@ -56,13 +56,15 @@ function readRecentPages(): RecentPage[] {
 
 /**
  * The name of the page the shopper came from, when it is one of this store's recent pages, otherwise an empty string.
+ *
+ * @param site - This store's home URL. Stores on one domain share localStorage, so each hashes its URLs with its own.
  */
-export function getPageBefore(): string {
+export function getPageBefore( site: string ): string {
 	if ( ! document.referrer ) {
 		return '';
 	}
 
-	const referrerHash = hash( document.referrer );
+	const referrerHash = hash( `${ site } ${ document.referrer }` );
 	const match = readRecentPages().find( ( [ urlHash ] ) => urlHash === referrerHash );
 	return match ? match[ 1 ] : '';
 }
@@ -71,9 +73,10 @@ export function getPageBefore(): string {
  * Remember this page's name under its current URL, so the next page can tell where the shopper came from.
  *
  * @param page - This page's name.
+ * @param site - This store's home URL.
  */
-export function rememberPage( page: string ): void {
-	const urlHash = hash( currentUrl() );
+export function rememberPage( page: string, site: string ): void {
+	const urlHash = hash( `${ site } ${ currentUrl() }` );
 	const pages = readRecentPages().filter( ( [ storedHash ] ) => storedHash !== urlHash );
 	pages.push( [ urlHash, page ] );
 
