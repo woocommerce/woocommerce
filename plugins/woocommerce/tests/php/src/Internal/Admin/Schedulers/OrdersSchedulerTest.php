@@ -3,6 +3,7 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Tests\Internal\Admin\Schedulers;
 
+use Automattic\WooCommerce\Admin\ReportsSync;
 use Automattic\WooCommerce\Internal\Admin\Schedulers\OrdersScheduler;
 use Automattic\WooCommerce\Admin\API\Reports\Orders\Stats\DataStore as OrdersStatsDataStore;
 use Automattic\WooCommerce\Admin\API\Reports\Taxes\DataStore as TaxesDataStore;
@@ -176,8 +177,8 @@ class OrdersSchedulerTest extends WC_Unit_Test_Case {
 		$this->create_refund( $child_id );
 		$this->exclude_child_orders_from_import();
 
-		// ImportScheduler::import_batch() always reads page 1 while skipping existing records, so a
-		// counted record that never lands would be served again and again.
+		// Read page 1 every round, as a skip-existing import does, so a counted record that never lands
+		// would come back every round.
 		$rounds = 0;
 		do {
 			$items = OrdersScheduler::get_items( 1, 1, false, true );
@@ -1680,6 +1681,85 @@ class OrdersSchedulerTest extends WC_Unit_Test_Case {
 
 		$failed = OrdersScheduler::get_failed_order_imports();
 		$this->assertContains( $order->get_id(), $failed['ids'], 'A retry whose tax sync failed again should stay on the failed imports list.' );
+	}
+
+	/**
+	 * @testdox A skip-existing historical import imports every real order, past older test orders and skipped IDs the query no longer returns.
+	 * @testWith [3, []]
+	 *           [1, []]
+	 *           [0, [999999991, 999999992]]
+	 *
+	 * @param int   $test_order_count Number of test orders created before the three real ones.
+	 * @param int[] $skipped_ids      IDs already on the skipped list that the query does not return, as a batch whose stats lookup failed, or orders deleted since, leave.
+	 */
+	public function test_skip_existing_import_imports_every_real_order( int $test_order_count, array $skipped_ids ): void {
+		$timestamp = strtotime( '2000-01-01 00:00:00' );
+		for ( $i = 0; $i < $test_order_count; $i++ ) {
+			$this->create_dated_order( $timestamp++, true );
+		}
+		$real_order_ids = array();
+		for ( $i = 0; $i < 3; $i++ ) {
+			$real_order_ids[] = $this->create_dated_order( $timestamp++, false );
+		}
+
+		$batch_size = function ( $size, $name, $action ) {
+			unset( $name ); // Avoid parameter not used PHPCS errors.
+			return 'import' === $action ? 2 : $size;
+		};
+		add_filter( 'woocommerce_analytics_regenerate_batch_size', $batch_size, 10, 3 );
+		add_filter( 'woocommerce_analytics_disable_action_scheduling', '__return_true' );
+		update_option(
+			OrdersScheduler::IMPORT_STATS_OPTION,
+			array(
+				OrdersScheduler::$name => array(
+					'imported' => 0,
+					'skipped'  => $skipped_ids,
+				),
+			)
+		);
+
+		OrdersScheduler::import_batch_init( false, true );
+
+		$this->assertSame( array(), array_values( array_diff( $real_order_ids, $this->get_imported_order_ids() ) ), 'Every real order should have an order stats row after the import.' );
+	}
+
+	/**
+	 * @testdox Starting a skip-existing import clears the IDs an earlier run passed over.
+	 */
+	public function test_regenerate_report_data_clears_skipped_ids(): void {
+		add_filter( 'woocommerce_analytics_disable_action_scheduling', '__return_true' );
+		$order_id = $this->create_dated_order( strtotime( '2000-01-01 00:00:00' ), false );
+		update_option(
+			OrdersScheduler::IMPORT_STATS_OPTION,
+			array(
+				OrdersScheduler::$name => array(
+					'imported' => 0,
+					'skipped'  => array( $order_id ),
+				),
+			)
+		);
+
+		$this->assertNotContains( $order_id, $this->get_imported_order_ids(), 'The order should not be imported before the run starts.' );
+
+		$this->assertNotWPError( ReportsSync::regenerate_report_data( false, true ), 'The import should start.' );
+		$this->assertContains( $order_id, $this->get_imported_order_ids(), 'An order an earlier run passed over should be imported by the next run.' );
+	}
+
+	/**
+	 * Create an order with a set creation date.
+	 *
+	 * @param int  $timestamp Creation date.
+	 * @param bool $is_test   Whether to mark it as a WooPayments test order.
+	 * @return int Order ID.
+	 */
+	private function create_dated_order( int $timestamp, bool $is_test ): int {
+		$order = \WC_Helper_Order::create_order();
+		$order->set_date_created( $timestamp );
+		if ( $is_test ) {
+			$order->update_meta_data( '_wcpay_mode', 'test' );
+		}
+		$order->save();
+		return $order->get_id();
 	}
 
 	/**
