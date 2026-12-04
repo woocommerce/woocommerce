@@ -8,6 +8,7 @@ use Automattic\WooCommerce\Internal\Orders\OrderAttributionController;
 use Automattic\WooCommerce\Proxies\LegacyProxy;
 use Automattic\WooCommerce\Testing\Tools\DependencyManagement\MockableLegacyProxy;
 use Closure;
+use PHPUnit\Framework\MockObject\MockObject;
 use WC_Logger;
 use WC_Order;
 use WP_UnitTestCase;
@@ -25,6 +26,13 @@ class OrderAttributionControllerTest extends WP_UnitTestCase {
 	 * @var OrderAttributionController
 	 */
 	protected OrderAttributionController $attribution_class;
+
+	/**
+	 * The WP Consent API integration mock.
+	 *
+	 * @var WPConsentAPI&MockObject
+	 */
+	private $wp_consent_mock;
 
 	/**
 	 * Sets up the fixture, for example, open a network connection.
@@ -47,15 +55,15 @@ class OrderAttributionControllerTest extends WP_UnitTestCase {
 			->with( 'order_attribution' )
 			->willReturn( true );
 
-		$wp_consent_mock = $this->getMockBuilder( WPConsentAPI::class )
-			->onlyMethods( array( 'register' ) )
+		$this->wp_consent_mock = $this->getMockBuilder( WPConsentAPI::class )
+			->onlyMethods( array( 'register', 'is_active' ) )
 			->getMock();
 
 		$logger_mock = $this->getMockBuilder( WC_Logger::class )
 			->onlyMethods( array( 'log' ) )
 			->getMock();
 
-		$this->attribution_class->init( $legacy_proxy, $feature_mock, $wp_consent_mock, $logger_mock );
+		$this->attribution_class->init( $legacy_proxy, $feature_mock, $this->wp_consent_mock, $logger_mock );
 	}
 
 	/**
@@ -468,6 +476,52 @@ class OrderAttributionControllerTest extends WP_UnitTestCase {
 		add_filter( 'wc_order_attribution_cookie_fields', '__return_false' );
 
 		$this->assertSame( $default, $this->get_localized_script_data()['params']['cookieFields'] );
+	}
+
+	/**
+	 * @testdox Should print allowTracking as true and no consent params without the WP Consent API.
+	 */
+	public function test_allow_tracking_without_wp_consent_api(): void {
+		$params = $this->get_localized_script_data()['params'];
+
+		$this->assertTrue( $params['allowTracking'] );
+		$this->assertArrayNotHasKey( 'siteAllowsTracking', $params );
+		$this->assertArrayNotHasKey( 'consentCategory', $params );
+	}
+
+	/**
+	 * @testdox Should print allowTracking as false with the WP Consent API, since cached pages are served to every visitor.
+	 */
+	public function test_allow_tracking_is_false_in_html_with_wp_consent_api(): void {
+		$this->wp_consent_mock->method( 'is_active' )->willReturn( true );
+
+		$params = $this->get_localized_script_data()['params'];
+
+		$this->assertFalse( $params['allowTracking'], 'Tracking must not start before the browser checks consent' );
+		$this->assertTrue( $params['siteAllowsTracking'] );
+		$this->assertSame( 'marketing', $params['consentCategory'] );
+	}
+
+	/**
+	 * @testdox Should keep the allow tracking filter's result as a ceiling consent can't lift.
+	 */
+	public function test_site_allows_tracking_follows_the_filter_with_wp_consent_api(): void {
+		$this->wp_consent_mock->method( 'is_active' )->willReturn( true );
+		add_filter( 'wc_order_attribution_allow_tracking', '__return_false', PHP_INT_MAX );
+
+		$params = $this->get_localized_script_data()['params'];
+
+		$this->assertFalse( $params['allowTracking'] );
+		$this->assertFalse( $params['siteAllowsTracking'], 'Consent must not enable tracking the site disabled' );
+	}
+
+	/**
+	 * @testdox Should disable tracking when the allow tracking filter returns a value it can't convert.
+	 */
+	public function test_allow_tracking_is_false_for_a_non_scalar_filter_value(): void {
+		add_filter( 'wc_order_attribution_allow_tracking', fn() => array( 'yes' ) );
+
+		$this->assertFalse( $this->get_localized_script_data()['params']['allowTracking'] );
 	}
 
 	/**
