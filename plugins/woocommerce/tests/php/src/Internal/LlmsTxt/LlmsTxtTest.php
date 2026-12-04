@@ -34,6 +34,27 @@ class LlmsTxtTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox The public guidance names UCP only once the store is live and on HTTPS.
+	 */
+	public function test_guidance_names_ucp_only_when_the_store_is_public(): void {
+		update_option( 'woocommerce_feature_ucp_enabled', 'yes' );
+		update_option( 'woocommerce_coming_soon', 'yes' );
+
+		$section = wc_get_container()->get( LlmsTxt::class )->get_status()['section'];
+		$this->assertStringNotContainsString( 'Universal Commerce Protocol', $section, 'A coming soon store does not advertise the catalog' );
+
+		update_option( 'woocommerce_coming_soon', 'no' );
+		add_filter( 'pre_option_home', static fn() => 'http://example.org', 11 );
+		$section = wc_get_container()->get( LlmsTxt::class )->get_status()['section'];
+		$this->assertStringNotContainsString( 'Universal Commerce Protocol', $section, 'An HTTP store does not advertise the catalog' );
+
+		remove_all_filters( 'pre_option_home' );
+		add_filter( 'pre_option_home', static fn() => 'https://example.org' );
+		$section = wc_get_container()->get( LlmsTxt::class )->get_status()['section'];
+		$this->assertStringContainsString( 'Universal Commerce Protocol', $section );
+	}
+
+	/**
 	 * @testdox Detects a physical file without changing its content.
 	 */
 	public function test_readiness_with_a_physical_file(): void {

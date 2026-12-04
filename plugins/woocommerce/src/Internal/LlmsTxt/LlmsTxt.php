@@ -272,7 +272,7 @@ final class LlmsTxt implements RegisterHooksInterface {
 		$profile      = array();
 		$capabilities = array();
 
-		if ( UcpUtils::is_enabled() ) {
+		if ( UcpUtils::is_public() ) {
 			$profile      = wc_get_container()->get( UcpDiscovery::class )->get_profile();
 			$capabilities = array_keys( $profile['ucp']['capabilities'] ?? array() );
 			$labels       = array(
