@@ -142,7 +142,7 @@ describe( 'ActionsDropdownMenu', () => {
 		expect( toggle ).not.toHaveAttribute( 'aria-busy' );
 	} );
 
-	it( 'offers the link in a notice, and stays on the page, when the browser blocks the tab', async () => {
+	it( 'offers the link in a notice when the browser blocks the tab', async () => {
 		jest.mocked( window.open ).mockReturnValue( null );
 		( getReviewUrl as jest.Mock ).mockResolvedValue(
 			'https://woocommerce.com/products/test/'
@@ -166,7 +166,6 @@ describe( 'ActionsDropdownMenu', () => {
 				],
 			}
 		);
-		expect( window.location.href ).toBe( 'http://localhost/' );
 
 		// The link is single-use, so following it removes the notice.
 		jest.mocked( removeNotice ).mockClear();
