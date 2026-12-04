@@ -1,7 +1,13 @@
 /**
  * External dependencies
  */
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import {
+	act,
+	render,
+	screen,
+	fireEvent,
+	waitFor,
+} from '@testing-library/react';
 import React from 'react';
 
 jest.mock( '../../../../../../utils/admin-settings', () => ( {
@@ -96,6 +102,26 @@ describe( 'ActionsDropdownMenu', () => {
 		);
 		expect( tab.opener ).toBeNull();
 		expect( addNotice ).not.toHaveBeenCalled();
+	} );
+
+	it( 'marks the row busy and ignores another click until the link arrives', async () => {
+		let resolveUrl: ( url: string ) => void = () => {};
+		( getReviewUrl as jest.Mock ).mockReturnValue(
+			new Promise( ( resolve ) => ( resolveUrl = resolve ) )
+		);
+		openMenu( { can_review: true } );
+		const toggle = screen.getByRole( 'button', { name: 'Actions' } );
+
+		clickReview();
+		expect( toggle ).toHaveAttribute( 'aria-busy', 'true' );
+		fireEvent.click( toggle );
+		clickReview();
+
+		expect( getReviewUrl ).toHaveBeenCalledTimes( 1 );
+		expect( window.open ).toHaveBeenCalledTimes( 1 );
+
+		await act( async () => resolveUrl( 'https://woocommerce.com/' ) );
+		expect( toggle ).not.toHaveAttribute( 'aria-busy' );
 	} );
 
 	it( 'closes the tab and shows the error when there is no link', async () => {

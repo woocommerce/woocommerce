@@ -2,6 +2,7 @@
  * External dependencies
  */
 import { DropdownMenu } from '@wordpress/components';
+import { useState } from '@wordpress/element';
 import { moreVertical } from '@wordpress/icons';
 import { __ } from '@wordpress/i18n';
 
@@ -20,7 +21,13 @@ import {
 export default function ActionsDropdownMenu( props: {
 	subscription: Subscription;
 } ) {
-	const controls = [
+	const [ isOpeningReview, setIsOpeningReview ] = useState( false );
+
+	const controls: Array< {
+		title: string;
+		onClick: () => void;
+		isDisabled?: boolean;
+	} > = [
 		{
 			title: __< string >( 'Manage in Plugins', 'woocommerce' ),
 			onClick: () => {
@@ -32,31 +39,36 @@ export default function ActionsDropdownMenu( props: {
 	if ( props.subscription.can_review && props.subscription.product_key ) {
 		controls.unshift( {
 			title: __( 'Leave a review', 'woocommerce' ),
+			// One link per click: a second click while waiting would open a second tab and request a second link.
+			isDisabled: isOpeningReview,
 			onClick: () => {
 				const { subscription } = props;
 				// Open the tab within the click so popup blockers allow it, and point it at the link once it arrives.
 				const tab = window.open( '', '_blank' );
 
 				removeNotice( subscription.product_key );
+				setIsOpeningReview( true );
 
-				getReviewUrl( subscription ).then(
-					( url ) => {
-						if ( ! tab ) {
-							window.location.href = url;
-						} else if ( ! tab.closed ) {
-							tab.opener = null;
-							tab.location.href = url;
+				getReviewUrl( subscription )
+					.then(
+						( url ) => {
+							if ( ! tab ) {
+								window.location.href = url;
+							} else if ( ! tab.closed ) {
+								tab.opener = null;
+								tab.location.href = url;
+							}
+						},
+						( error: { message: string } ) => {
+							tab?.close();
+							addNotice(
+								subscription.product_key,
+								error.message,
+								NoticeStatus.Error
+							);
 						}
-					},
-					( error: { message: string } ) => {
-						tab?.close();
-						addNotice(
-							subscription.product_key,
-							error.message,
-							NoticeStatus.Error
-						);
-					}
-				);
+					)
+					.finally( () => setIsOpeningReview( false ) );
 			},
 		} );
 	}
@@ -87,6 +99,10 @@ export default function ActionsDropdownMenu( props: {
 			icon={ moreVertical }
 			label={ __( 'Actions', 'woocommerce' ) }
 			controls={ controls }
+			toggleProps={ {
+				isBusy: isOpeningReview,
+				'aria-busy': isOpeningReview || undefined,
+			} }
 		/>
 	);
 }
