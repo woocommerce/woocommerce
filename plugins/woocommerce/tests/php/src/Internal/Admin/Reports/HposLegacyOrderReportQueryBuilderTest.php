@@ -43,6 +43,9 @@ class HposLegacyOrderReportQueryBuilderTest extends WC_Unit_Test_Case {
 		$this->original_hpos_usage      = OrderUtil::custom_orders_table_usage_is_enabled();
 		$this->original_gmt_offset      = (string) get_option( 'gmt_offset' );
 		$this->original_timezone_string = (string) get_option( 'timezone_string' );
+		// Tests switch storage with unsynced orders in place; without this, switching back
+		// in tearDown() throws when HPOS is not the default storage.
+		add_filter( 'wc_allow_changing_orders_storage_while_sync_is_pending', '__return_true' );
 	}
 
 	/**
@@ -213,7 +216,6 @@ class HposLegacyOrderReportQueryBuilderTest extends WC_Unit_Test_Case {
 	 */
 	public function test_currency_aliases_work_in_report_clauses( string $type, bool $hpos, bool $select_currency ): void {
 		global $wpdb;
-		add_filter( 'wc_allow_changing_orders_storage_while_sync_is_pending', '__return_true' );
 		OrderHelper::toggle_cot_feature_and_usage( $hpos );
 		require_once WC_ABSPATH . 'includes/admin/reports/class-wc-admin-report.php';
 
@@ -287,7 +289,13 @@ class HposLegacyOrderReportQueryBuilderTest extends WC_Unit_Test_Case {
 	 *           ["`meta__order_currency.meta_value`", "`meta__order_currency.meta_value`"]
 	 *           ["`prefix meta__order_currency.meta_value suffix`", "`prefix meta__order_currency.meta_value suffix`"]
 	 *           ["`a parent_meta__order_currency.meta_value b` DESC, meta__order_currency.meta_value ASC", "`a parent_meta__order_currency.meta_value b` DESC, orders.currency ASC"]
+	 *           ["meta__order_currency.META_VALUE", "orders.currency"]
+	 *           ["parent_meta__order_currency.Meta_Value", "parent_orders.currency"]
+	 *           ["`meta__order_currency`.`META_VALUE`", "orders.currency"]
+	 *           ["'meta__order_currency.META_VALUE'", "'meta__order_currency.META_VALUE'"]
 	 *           ["custom_meta__order_currency.meta_value", "custom_meta__order_currency.meta_value"]
+	 *           ["custom$meta__order_currency.meta_value", "custom$meta__order_currency.meta_value"]
+	 *           ["meta__order_currency.meta_value$suffix", "meta__order_currency.meta_value$suffix"]
 	 *           ["order_item_meta__order_currency.meta_value", "order_item_meta__order_currency.meta_value"]
 	 *           ["meta__order_currency.meta_value_suffix", "meta__order_currency.meta_value_suffix"]
 	 * @param string $fragment Legacy SQL fragment.
@@ -299,6 +307,22 @@ class HposLegacyOrderReportQueryBuilderTest extends WC_Unit_Test_Case {
 		$query = $sut->build_query( array( 'order_by' => $fragment ), 0, 0 );
 
 		$this->assertSame( 'ORDER BY ' . $expected, $query['order_by'] );
+	}
+
+	/**
+	 * @testdox Should translate currency references next to quoted content too long for the PCRE JIT stack.
+	 * @testWith ["'"]
+	 *           ["\""]
+	 *           ["`"]
+	 * @param string $quote Quote character wrapping the long content.
+	 */
+	public function test_currency_reference_translation_handles_long_quoted_content( string $quote ): void {
+		OrderHelper::toggle_cot_feature_and_usage( true );
+		$quoted = $quote . str_repeat( 'a', 50000 ) . $quote;
+		$sut    = wc_get_container()->get( HposLegacyOrderReportQueryBuilder::class );
+		$query  = $sut->build_query( array( 'order_by' => "FIELD(meta__order_currency.meta_value, {$quoted})" ), 0, 0 );
+
+		$this->assertSame( "ORDER BY FIELD(orders.currency, {$quoted})", $query['order_by'] );
 	}
 
 	/**

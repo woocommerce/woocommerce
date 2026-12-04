@@ -862,18 +862,32 @@ class HposLegacyOrderReportQueryBuilder {
 	 */
 	private function translate_legacy_sql_fragment( string $fragment ): string {
 		// Currency selects no longer join metadata, so callers' references to that alias need the HPOS column too.
-		// Skip string literals while allowing backtick-quoted table and column names. Any other
-		// backtick-quoted identifier is skipped whole, as it may contain the reference as plain text.
+		// Quantifiers are possessive so long quoted content can't exhaust the PCRE JIT stack.
 		$currency_pattern = <<<'REGEX'
-/(?:'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*")(*SKIP)(*F)|(?<![\w.`])(`?)(parent_)?meta__order_currency\1\s*\.\s*(`?)meta_value\3(?![\w`])|`(?:[^`]|``)*`(*SKIP)(*F)/
+/
+	# String literals are skipped whole.
+	(?: '(?:[^'\\]++|\\.)*+' | "(?:[^"\\]++|\\.)*+" )(*SKIP)(*F)
+	|
+	# [parent_]meta__order_currency.meta_value, with either part optionally backtick-quoted.
+	# Column names are case-insensitive in MySQL; table aliases are not on every platform.
+	(?<![\w$.`])
+	(?<alias_quote>`?)(?<parent>parent_)?meta__order_currency\k<alias_quote>
+	\s*\.\s*
+	(?<column_quote>`?)(?i:meta_value)\k<column_quote>
+	(?![\w$`])
+	|
+	# Any other backtick-quoted identifier is skipped whole, as it may contain the reference as plain text.
+	`(?:[^`]++|``)*+`(*SKIP)(*F)
+/x
 REGEX;
-		$fragment         = (string) preg_replace_callback(
+		// On a PCRE failure keep the caller's fragment rather than emitting an empty clause.
+		$fragment = preg_replace_callback(
 			$currency_pattern,
 			static function ( $matches ) {
-				return empty( $matches[2] ) ? 'orders.currency' : 'parent_orders.currency';
+				return empty( $matches['parent'] ) ? 'orders.currency' : 'parent_orders.currency';
 			},
 			$fragment
-		);
+		) ?? $fragment;
 
 		$map         = $this->legacy_to_hpos_column_map();
 		$alternation = implode( '|', array_keys( $map ) );
