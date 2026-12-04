@@ -9,7 +9,7 @@ namespace Automattic\WooCommerce\Internal\Abilities\Domain;
 
 use Automattic\WooCommerce\Abilities\ActionableAbility;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\DomainAbilityHelpers;
-use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\ShippingZoneAbilityTrait;
+use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\ShippingMethodWriteTrait;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -22,33 +22,10 @@ defined( 'ABSPATH' ) || exit;
 class ShippingZoneMethodCreate extends ActionableAbility {
 
 	use DomainAbilityHelpers;
-	use ShippingZoneAbilityTrait;
-
-	/**
-	 * Zone of the method.
-	 *
-	 * @var \WC_Shipping_Zone
-	 */
-	private \WC_Shipping_Zone $zone;
-
-	/**
-	 * The checked changes that save() writes.
-	 *
-	 * @var array
-	 */
-	private array $changes = array();
+	use ShippingMethodWriteTrait;
 
 	/** Ability name. */
 	public const ABILITY_NAME = 'woocommerce/shipping-zone-method-create';
-
-	/**
-	 * Resource being changed.
-	 *
-	 * @return string
-	 */
-	public function get_resource(): string {
-		return 'shipping_method';
-	}
 
 	/**
 	 * Get the ability registration arguments.
@@ -104,7 +81,7 @@ class ShippingZoneMethodCreate extends ActionableAbility {
 	 * @return \WC_Shipping_Method|\WP_Error
 	 */
 	protected function load( array $input ) {
-		$this->changes = array();
+		$this->method_changes = array();
 
 		$disabled = self::get_shipping_disabled_error();
 		if ( null !== $disabled ) {
@@ -136,13 +113,7 @@ class ShippingZoneMethodCreate extends ActionableAbility {
 	 * @return null|\WP_Error
 	 */
 	protected function change( $subject, array $input ) {
-		$changes = self::prepare_method_changes( $subject, $input );
-		if ( is_wp_error( $changes ) ) {
-			return $changes;
-		}
-
-		$this->changes = $changes;
-		return null;
+		return $this->stage_method_changes( $subject, $input );
 	}
 
 	/**
@@ -161,7 +132,7 @@ class ShippingZoneMethodCreate extends ActionableAbility {
 			return new \WP_Error( 'woocommerce_ability_shipping_method_create_failed', __( 'The shipping method could not be added to the zone.', 'woocommerce' ), array( 'status' => 500 ) );
 		}
 
-		$error = self::write_method_changes( $method, $this->zone, $this->changes );
+		$error = self::write_method_changes( $method, $this->zone, $this->method_changes );
 		if ( is_wp_error( $error ) ) {
 			$this->zone->delete_shipping_method( $instance_id );
 			return $error;
