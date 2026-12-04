@@ -1574,18 +1574,23 @@ class WC_Helper {
 	 * @return string|WP_Error A WooCommerce.com URL, or an error when there is nowhere safe to send the admin.
 	 */
 	public static function get_subscription_review_url( string $product_key ) {
-		$try_again     = __( 'We couldn\'t open the review form on WooCommerce.com. Try again in a few minutes.', 'woocommerce' );
+		$try_again   = __( 'We couldn\'t open the review form on WooCommerce.com. Try again in a few minutes.', 'woocommerce' );
+		$unknown_key = new WP_Error(
+			'woocommerce_helper_review_unknown_subscription',
+			__( 'We couldn\'t find a subscription for this product. Refresh My Subscriptions and try again.', 'woocommerce' ),
+			array( 'status' => 400 )
+		);
+		if ( '' === $product_key ) {
+			return $unknown_key;
+		}
+
 		$subscriptions = self::get_subscriptions();
 		if ( empty( $subscriptions ) ) {
 			return new WP_Error( 'woocommerce_helper_review_url_failed', $try_again, array( 'status' => 502 ) );
 		}
 
-		if ( '' === $product_key || ! in_array( $product_key, array_column( $subscriptions, 'product_key' ), true ) ) {
-			return new WP_Error(
-				'woocommerce_helper_review_unknown_subscription',
-				__( 'We couldn\'t find a subscription for this product. Refresh My Subscriptions and try again.', 'woocommerce' ),
-				array( 'status' => 400 )
-			);
+		if ( ! in_array( $product_key, array_column( $subscriptions, 'product_key' ), true ) ) {
+			return $unknown_key;
 		}
 
 		$response = WC_Helper_API::post(
