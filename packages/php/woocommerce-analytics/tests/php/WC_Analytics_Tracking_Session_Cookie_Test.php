@@ -176,11 +176,11 @@ class WC_Analytics_Tracking_Session_Cookie_Test extends BaseTestCase {
 	}
 
 	/**
-	 * Like the client's, the cookie lasts 30 minutes but not past midnight UTC, so a session stays within one day.
+	 * Like the client's, the cookie lasts 30 minutes, past midnight UTC too.
 	 */
-	public function test_session_cookie_expires_at_midnight_utc_at_the_latest(): void {
+	public function test_session_cookie_expires_30_minutes_after_it_is_written(): void {
 		$this->assertSame( gmmktime( 12, 30, 0, 12, 3, 2026 ), $this->cookie_expiry( gmmktime( 12, 0, 0, 12, 3, 2026 ) ) );
-		$this->assertSame( gmmktime( 0, 0, 0, 12, 4, 2026 ), $this->cookie_expiry( gmmktime( 23, 55, 0, 12, 3, 2026 ) ) );
+		$this->assertSame( gmmktime( 0, 25, 0, 12, 4, 2026 ), $this->cookie_expiry( gmmktime( 23, 55, 0, 12, 3, 2026 ) ) );
 	}
 
 	/**
