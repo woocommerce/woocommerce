@@ -6577,12 +6577,6 @@ parameters:
 			path: includes/admin/reports/class-wc-report-customer-list.php
 
 		-
-			message: '#^Method WC_Report_Customer_List\:\:column_default\(\) should return string but returns int\.$#'
-			identifier: return.type
-			count: 1
-			path: includes/admin/reports/class-wc-report-customer-list.php
-
-		-
 			message: '#^Method WC_Report_Customer_List\:\:column_default\(\) should return string but returns string\|false\.$#'
 			identifier: return.type
 			count: 1
