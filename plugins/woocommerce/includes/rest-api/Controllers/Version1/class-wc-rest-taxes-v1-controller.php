@@ -270,9 +270,14 @@ class WC_REST_Taxes_V1_Controller extends WC_REST_Controller {
 			$query = sprintf( $query, '' );
 		} else {
 			// The filter above can replace this value, so it is resolved here rather than trusted.
-			// An unresolved value is left as sent, which matches no rates.
-			$resolved = WC_Tax::resolve_tax_class( $prepared_args['class'] ) ?? $prepared_args['class'];
-			$class    = 'standard' !== $resolved ? $resolved : '';
+			// The identifier is then normalized the way rates are normalized when they are stored,
+			// so a class can be filtered by the same value that wrote it. A value the filter did
+			// not give as a scalar names no class and reads the standard rates.
+			$filtered   = $prepared_args['class'];
+			$scalar     = is_scalar( $filtered );
+			$value      = $scalar ? (string) $filtered : '';
+			$identifier = WC_Tax::resolve_tax_class( $value ) ?? $value;
+			$class      = 'standard' !== $identifier ? sanitize_title( $identifier ) : '';
 			array_unshift( $wpdb_prepare_args, $class );
 			$query = sprintf( $query, 'WHERE tax_rate_class = %s' );
 		}

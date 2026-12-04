@@ -1022,17 +1022,17 @@ class WC_Tax_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox resolve_tax_class() refuses a name whose sanitized form is another class's slug.
+	 * @testdox resolve_tax_class() takes a name whose sanitized form is another class's slug.
 	 *
-	 * Resolving it would store a rate under a class the request did not name. Trunk refused the
-	 * same value through the schema enum.
+	 * The route this replaced resolved such a value to the class it sanitizes to, so it keeps
+	 * doing that rather than refusing a request that used to work.
 	 */
-	public function test_resolve_tax_class_refuses_an_ambiguous_name(): void {
+	public function test_resolve_tax_class_takes_a_name_that_sanitizes_to_another_slug(): void {
 		WC_Tax::create_tax_class( 'Digital goods', 'digital' );
 		WC_Tax::create_tax_class( 'Digital Goods' );
 
 		$this->assertSame( 'digital-goods', WC_Tax::get_tax_class_by( 'name', 'Digital Goods' )['slug'], 'The second class should hold the sanitized form of the first one\'s name.' );
-		$this->assertNull( WC_Tax::resolve_tax_class( 'Digital goods' ), 'An ambiguous name should resolve to no class at all.' );
+		$this->assertSame( 'digital-goods', WC_Tax::resolve_tax_class( 'Digital goods' ), 'The value should resolve to the slug it sanitizes to, as the old route did.' );
 		$this->assertSame( 'digital', WC_Tax::resolve_tax_class( 'digital' ), 'Each stored slug should still resolve to itself.' );
 		$this->assertSame( 'digital-goods', WC_Tax::resolve_tax_class( 'digital-goods' ), 'The other stored slug should still resolve to itself.' );
 	}

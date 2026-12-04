@@ -162,6 +162,22 @@ class WC_REST_Tax_Classes_Controller_Test extends WC_REST_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox A slug-shaped class name still reads the class it sanitizes to.
+	 *
+	 * The route this replaced matched such a segment and sanitized it, so the request keeps
+	 * working even though the value also names another class.
+	 */
+	public function test_name_that_sanitizes_to_another_slug_still_reads_that_class(): void {
+		WC_Tax::create_tax_class( 'Digital-goods', 'digital' );
+		WC_Tax::create_tax_class( 'Digital Goods' );
+
+		$response = $this->do_rest_get_request( 'taxes/classes/Digital-goods' );
+
+		$this->assertEquals( 200, $response->get_status(), 'A segment the old route matched should still be found.' );
+		$this->assertSame( 'digital-goods', $response->get_data()[0]['slug'], 'The class read back should be the one the segment sanitizes to.' );
+	}
+
+	/**
 	 * @testdox A slug carrying HTML is normalized before the handler reads it, and is not echoed back.
 	 */
 	public function test_slug_carrying_html_is_normalized(): void {

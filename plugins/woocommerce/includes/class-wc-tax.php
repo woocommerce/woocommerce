@@ -895,14 +895,12 @@ class WC_Tax {
 			$slug_shaped  = 1 === preg_match( '/^\w[\w\s\-]*$/', $candidate );
 			$case_variant = strtolower( $candidate ) === $slug;
 
-			// A value that names a class may only answer for that class, so a name whose sanitized
-			// form belongs to a different class resolves to nothing rather than to that one.
-			if ( null !== $owner ) {
-				if ( $slug === $owner ) {
-					return $owner;
-				}
-
-				continue;
+			// A name answers for its own class, which is how a non-Latin name reaches its
+			// percent-encoded slug. A name that sanitizes to a different class's slug falls
+			// through to that slug below, because the route this replaced matched such a segment
+			// and sanitized it.
+			if ( $slug === $owner ) {
+				return $owner;
 			}
 
 			// A case or space variant of a stored slug keeps resolving, because the route pattern

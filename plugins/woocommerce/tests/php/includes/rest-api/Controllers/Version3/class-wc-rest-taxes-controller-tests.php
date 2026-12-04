@@ -743,37 +743,74 @@ class WC_REST_Taxes_Controller_Tests extends WC_REST_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Tax rates can be filtered by a stored slug that sanitize_title() would alter.
+	 * @testdox A class name whose sanitized form is another class's slug writes to that other class.
 	 *
-	 * The filter used to sanitize the already-resolved slug again, which queried a different class.
+	 * The tax class routes have always resolved such a value that way, so the rate routes take it
+	 * too rather than refusing what reading a class accepts.
 	 */
-	public function test_can_get_taxes_filtering_by_a_slug_sanitize_title_would_alter() {
-		global $wpdb;
-
+	public function test_a_name_that_sanitizes_to_another_slug_writes_to_that_class() {
 		wp_set_current_user( $this->user );
 
-		WC_Tax::create_tax_class( 'Books', 'books.pdf' );
+		WC_Tax::create_tax_class( 'Digital goods', 'digital' );
+		WC_Tax::create_tax_class( 'Digital Goods' );
 
-		$rate_id = WC_Tax::_insert_tax_rate(
+		$response = $this->do_rest_post_request(
+			'taxes',
 			array(
-				'tax_rate_country' => 'GR',
-				'tax_rate'         => '24',
-				'tax_rate_name'    => 'Books',
+				'country' => 'US',
+				'rate'    => '5',
+				'name'    => 'Goods',
+				'class'   => 'Digital goods',
 			)
 		);
 
-		// WC_Tax normalizes the class on write, so the stored value has to be set directly.
-		$wpdb->update( $wpdb->prefix . 'woocommerce_tax_rates', array( 'tax_rate_class' => 'books.pdf' ), array( 'tax_rate_id' => $rate_id ) );
-		WC_Cache_Helper::invalidate_cache_group( 'taxes' );
-
-		$response = $this->do_rest_get_request( 'taxes', array( 'class' => 'books.pdf' ) );
-
-		$this->assertEquals( 200, $response->get_status(), 'The stored slug should be accepted as a filter.' );
+		$this->assertEquals( 201, $response->get_status(), 'The value should be accepted.' );
 		$this->assertSame(
-			array( $rate_id ),
-			array_column( array_values( $response->get_data() ), 'id' ),
-			'The rate in that class should come back.'
+			'digital-goods',
+			WC_Tax::_get_tax_rate( $response->get_data()['id'] )['tax_rate_class'],
+			'The rate should land in the class the value sanitizes to, as reading one does.'
 		);
+	}
+
+	/**
+	 * @testdox A rate can be filtered by the same class value that wrote it.
+	 *
+	 * Writing normalizes the class, so the filter normalizes the slug it resolves the same way.
+	 * Otherwise a slug such as 'a+b' writes a rate the same slug cannot find.
+	 */
+	public function test_a_rate_can_be_filtered_by_the_class_that_wrote_it() {
+		wp_set_current_user( $this->user );
+
+		WC_Tax::create_tax_class( 'Ab' );
+		WC_Tax::create_tax_class( 'Aplusb', 'a+b' );
+
+		$written = $this->do_rest_post_request(
+			'taxes',
+			array(
+				'country' => 'US',
+				'rate'    => '3',
+				'name'    => 'Plus',
+				'class'   => 'a+b',
+			)
+		);
+
+		$this->assertEquals( 201, $written->get_status(), 'The rate should be written.' );
+		$this->assertSame(
+			'ab',
+			WC_Tax::_get_tax_rate( $written->get_data()['id'] )['tax_rate_class'],
+			'Writing normalizes the class.'
+		);
+
+		foreach ( array( 'a+b', rawurlencode( 'a+b' ) ) as $filter ) {
+			$response = $this->do_rest_get_request( 'taxes', array( 'class' => $filter ) );
+
+			$this->assertEquals( 200, $response->get_status(), sprintf( '"%s" should be accepted as a filter.', $filter ) );
+			$this->assertSame(
+				array( $written->get_data()['id'] ),
+				array_column( array_values( $response->get_data() ), 'id' ),
+				sprintf( '"%s" should find the rate it wrote.', $filter )
+			);
+		}
 	}
 
 	/**
@@ -802,8 +839,10 @@ class WC_REST_Taxes_Controller_Tests extends WC_REST_Unit_Test_Case {
 			)
 		);
 
+		// Encoded, because the normalization this replaced would have turned an unencoded name
+		// into the same slug and the test would pass either way.
 		$replace_with_a_name = function ( $args ) {
-			$args['class'] = 'Reduced rate';
+			$args['class'] = rawurlencode( 'Reduced rate' );
 			return $args;
 		};
 
@@ -821,6 +860,163 @@ class WC_REST_Taxes_Controller_Tests extends WC_REST_Unit_Test_Case {
 			array_column( array_values( $response->get_data() ), 'id' ),
 			'Only the rate in that class should come back.'
 		);
+	}
+
+	/**
+	 * @testdox A class an extension sets through woocommerce_rest_tax_query that resolves to nothing is still normalized.
+	 *
+	 * The Analytics taxes endpoint normalizes the same filter's output, so both agree for a value
+	 * that names no class.
+	 */
+	public function test_unresolvable_tax_class_from_a_filter_is_still_normalized() {
+		wp_set_current_user( $this->user );
+
+		$in_class = WC_Tax::_insert_tax_rate(
+			array(
+				'tax_rate_country' => 'GR',
+				'tax_rate'         => '24',
+				'tax_rate_name'    => 'Reduced',
+				'tax_rate_class'   => 'reduced-rate',
+			)
+		);
+		WC_Tax::_insert_tax_rate(
+			array(
+				'tax_rate_country' => 'GR',
+				'tax_rate'         => '1',
+				'tax_rate_name'    => 'Standard',
+				'tax_rate_class'   => '',
+			)
+		);
+
+		$replace_with_punctuation = function ( $args ) {
+			$args['class'] = 'Reduced rate!';
+			return $args;
+		};
+
+		add_filter( 'woocommerce_rest_tax_query', $replace_with_punctuation );
+
+		try {
+			$response = $this->do_rest_get_request( 'taxes' );
+		} finally {
+			remove_filter( 'woocommerce_rest_tax_query', $replace_with_punctuation );
+		}
+
+		$this->assertEquals( 200, $response->get_status(), 'A filtered value that names no class should still be accepted.' );
+		$this->assertNull( WC_Tax::resolve_tax_class( 'Reduced rate!' ), 'The value should name no class on its own.' );
+		$this->assertSame(
+			array( $in_class ),
+			array_column( array_values( $response->get_data() ), 'id' ),
+			'Only the rate the normalization points at should come back.'
+		);
+	}
+
+	/**
+	 * @testdox A non-scalar class set by the tax query filter reads the standard rates rather than failing.
+	 *
+	 * The filter runs after the argument callbacks, so this is the only way a non-scalar reaches
+	 * the query. Sanitizing one would be a fatal, so it names no class.
+	 */
+	public function test_non_scalar_tax_class_from_a_filter_reads_the_standard_rates() {
+		wp_set_current_user( $this->user );
+
+		$standard = WC_Tax::_insert_tax_rate(
+			array(
+				'tax_rate_country' => 'GR',
+				'tax_rate'         => '1',
+				'tax_rate_name'    => 'Standard',
+				'tax_rate_class'   => '',
+			)
+		);
+		WC_Tax::_insert_tax_rate(
+			array(
+				'tax_rate_country' => 'GR',
+				'tax_rate'         => '24',
+				'tax_rate_name'    => 'Reduced',
+				'tax_rate_class'   => 'reduced-rate',
+			)
+		);
+
+		$replace_with_an_array = function ( $args ) {
+			$args['class'] = array( 'reduced-rate' );
+			return $args;
+		};
+
+		add_filter( 'woocommerce_rest_tax_query', $replace_with_an_array );
+
+		try {
+			$response = $this->do_rest_get_request( 'taxes' );
+		} finally {
+			remove_filter( 'woocommerce_rest_tax_query', $replace_with_an_array );
+		}
+
+		$this->assertEquals( 200, $response->get_status(), 'A non-scalar should not fail the request.' );
+		$this->assertSame(
+			array( $standard ),
+			array_column( array_values( $response->get_data() ), 'id' ),
+			'Only the rate in the standard class should come back.'
+		);
+	}
+
+	/**
+	 * @testdox A rate written with an encoded slug sanitize_title would rewrite lands where the literal spelling lands.
+	 *
+	 * A class whose stored slug sanitize_title() rewrites is an alias of the sanitized class,
+	 * when that class exists, because get_rates() and get_matched_tax_rates() sanitize the class
+	 * before looking rates up. Storing the rate under the unsanitized slug would put it where no
+	 * tax calculation can find it.
+	 */
+	public function test_rate_written_with_a_non_canonical_slug_lands_in_the_sanitized_class() {
+		wp_set_current_user( $this->user );
+
+		WC_Tax::create_tax_class( 'Ab' );
+		WC_Tax::create_tax_class( 'Aplusb', 'a+b' );
+
+		$response = $this->do_rest_post_request(
+			'taxes',
+			array(
+				'country' => 'US',
+				'rate'    => '3',
+				'name'    => 'Encoded',
+				'class'   => rawurlencode( 'a+b' ),
+			)
+		);
+
+		$this->assertEquals( 201, $response->get_status(), 'An encoded stored slug should be accepted.' );
+		$this->assertSame(
+			'ab',
+			WC_Tax::_get_tax_rate( $response->get_data()['id'] )['tax_rate_class'],
+			'The rate should be stored where the tax calculation looks for it.'
+		);
+	}
+
+	/**
+	 * @testdox A class whose sanitized slug names no class reports the standard class it is stored in.
+	 *
+	 * Writing such a class falls back to the standard rates, so the response says so and the
+	 * filter finds nothing under the class that was asked for.
+	 */
+	public function test_a_rate_written_to_a_class_with_no_sanitized_counterpart_becomes_standard() {
+		wp_set_current_user( $this->user );
+
+		WC_Tax::create_tax_class( 'Aplusb', 'a+b' );
+
+		$written = $this->do_rest_post_request(
+			'taxes',
+			array(
+				'country' => 'US',
+				'rate'    => '3',
+				'name'    => 'Plus',
+				'class'   => 'a+b',
+			)
+		);
+
+		$this->assertEquals( 201, $written->get_status(), 'The rate should be written.' );
+		$this->assertSame( 'standard', $written->get_data()['class'], 'The response should report the class the rate actually went to.' );
+
+		$response = $this->do_rest_get_request( 'taxes', array( 'class' => 'a+b' ) );
+
+		$this->assertEquals( 200, $response->get_status(), 'The stored slug should still be accepted as a filter.' );
+		$this->assertSame( array(), array_values( $response->get_data() ), 'No rate is stored in that class, so none should come back.' );
 	}
 
 	/**
