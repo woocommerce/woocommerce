@@ -1574,9 +1574,10 @@ class WC_Helper {
 	 * @return string|WP_Error A WooCommerce.com URL, or an error when there is nowhere safe to send the admin.
 	 */
 	public static function get_subscription_review_url( string $product_key ) {
+		$try_again     = __( 'We couldn\'t open the review form on WooCommerce.com. Try again in a few minutes.', 'woocommerce' );
 		$subscriptions = self::get_subscriptions();
 		if ( empty( $subscriptions ) ) {
-			return new WP_Error( 'woocommerce_helper_review_url_failed', __( 'We couldn\'t open the review form on WooCommerce.com. Try again in a few minutes.', 'woocommerce' ), array( 'status' => 502 ) );
+			return new WP_Error( 'woocommerce_helper_review_url_failed', $try_again, array( 'status' => 502 ) );
 		}
 
 		if ( '' === $product_key || ! in_array( $product_key, array_column( $subscriptions, 'product_key' ), true ) ) {
@@ -1600,9 +1601,19 @@ class WC_Helper {
 		$url  = is_array( $body ) && isset( $body['url'] ) && is_string( $body['url'] ) ? $body['url'] : '';
 
 		if ( 200 !== $code || ! self::is_woocommerce_com_url( $url ) ) {
-			$detail = is_wp_error( $response ) ? $response->get_error_message() : $code . ', url host: ' . ( wp_parse_url( $url, PHP_URL_HOST ) ?? 'none' );
+			$error  = is_wp_error( $response ) ? $response : null;
+			$detail = $error ? $error->get_error_message() : $code . ', url host: ' . ( wp_parse_url( $url, PHP_URL_HOST ) ?? 'none' );
 			self::log( 'Call to review-url returned an unusable response (' . $detail . ')', 'error' );
-			return new WP_Error( 'woocommerce_helper_review_url_failed', __( 'We couldn\'t open the review form on WooCommerce.com. Try again in a few minutes.', 'woocommerce' ), array( 'status' => 502 ) );
+
+			// A lost connection has its own fix, so pass its message on, still as a 502: a 401 would read as the admin's own login failing.
+			return new WP_Error(
+				'woocommerce_helper_review_url_failed',
+				$error && 'authentication' === $error->get_error_code() ? $error->get_error_message() : $try_again,
+				array(
+					'status'          => 502,
+					'upstream_status' => (int) $code,
+				)
+			);
 		}
 
 		return $url;

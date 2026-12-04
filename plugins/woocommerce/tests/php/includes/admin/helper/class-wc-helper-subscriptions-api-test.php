@@ -391,6 +391,22 @@ class WC_Helper_Subscriptions_API_Test extends \WC_Unit_Test_Case {
 
 		$this->assertSame( 502, $response->get_status() );
 		$this->assertSame( 'woocommerce_helper_review_url_failed', $response->get_data()['code'] );
+		$this->assertSame( $code, $response->get_data()['data']['upstream_status'] );
+	}
+
+	/**
+	 * @testdox Should pass on the reconnect advice when the store's WooCommerce.com connection can't sign the request.
+	 */
+	public function test_review_url_passes_on_the_authentication_error(): void {
+		$this->prepare_review_env();
+		WC_Helper_Options::update( 'auth', array() );
+		$requests = $this->mock_review_url_response( 200, array( 'url' => 'https://woocommerce.com/' ) );
+
+		$response = $this->request_review_url();
+
+		$this->assertSame( 502, $response->get_status() );
+		$this->assertStringContainsString( 'disconnect your store from WooCommerce.com and reconnect', $response->get_data()['message'] );
+		$this->assertCount( 0, $requests, 'No request should reach WooCommerce.com' );
 	}
 
 	/**
