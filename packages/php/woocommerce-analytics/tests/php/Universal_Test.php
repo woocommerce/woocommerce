@@ -278,18 +278,28 @@ class Universal_Test extends BaseTestCase {
 	}
 
 	/**
-	 * Query params of each queued pixel.
+	 * Query params of each queued pixel, only of pixels to the given URL when one is given.
 	 *
+	 * @param string $pixel_url Pixel URL the queued URL starts with, or empty for all.
 	 * @return array[]
 	 */
-	private function queued_pixel_props(): array {
-		return array_map(
-			static function ( $url ) {
-				$props = array();
-				parse_str( (string) wp_parse_url( $url, PHP_URL_QUERY ), $props );
-				return $props;
-			},
-			$this->get_pixel_batch_queue()
+	private function queued_pixel_props( string $pixel_url = '' ): array {
+		$urls = array_filter(
+			$this->get_pixel_batch_queue(),
+			static function ( $url ) use ( $pixel_url ) {
+				return '' === $pixel_url || 0 === strpos( (string) $url, $pixel_url );
+			}
+		);
+
+		return array_values(
+			array_map(
+				static function ( $url ) {
+					$props = array();
+					parse_str( (string) wp_parse_url( $url, PHP_URL_QUERY ), $props );
+					return $props;
+				},
+				$urls
+			)
 		);
 	}
 
@@ -345,6 +355,233 @@ class Universal_Test extends BaseTestCase {
 		}
 
 		$this->assertSame( array( '42', '42' ), array_column( $props, 'order_id' ) );
+	}
+
+	/**
+	 * Each purchase line sends the page stored on its cart item, read when checkout fires the event.
+	 */
+	public function test_order_process_sends_each_lines_found_from_page_from_the_cart(): void {
+		global $wc_get_order_mock_return, $wc_cart_mock;
+		$_COOKIE['tk_ai'] = 'test-visitor-id-1234567890ab';
+		add_filter( 'woocommerce_analytics_clickhouse_enabled', '__return_true' );
+		$this->reset_pixel_batch_queue();
+		$line = static function ( $product_id ) {
+			return new class( $product_id ) {
+				/**
+				 * Product id.
+				 *
+				 * @var int
+				 */
+				private $product_id;
+
+				/**
+				 * Constructor.
+				 *
+				 * @param int $product_id Product id.
+				 */
+				public function __construct( $product_id ) {
+					$this->product_id = $product_id;
+				}
+
+				/**
+				 * Product id.
+				 *
+				 * @return int
+				 */
+				public function get_product_id() {
+					return $this->product_id;
+				}
+
+				/**
+				 * Variation id.
+				 *
+				 * @return int
+				 */
+				public function get_variation_id() {
+					return 0;
+				}
+
+				/**
+				 * Quantity.
+				 *
+				 * @return int
+				 */
+				public function get_quantity() {
+					return 1;
+				}
+			};
+		};
+		$order = new WC_Order();
+		$order->set_id( 78 );
+		$order->set_items( array( $line( 5 ), $line( 6 ) ) );
+		$order->set_cart_hash( 'cart-hash' );
+		$wc_get_order_mock_return    = $order;
+		$wc_cart_mock                = $this->cart_mock();
+		$wc_cart_mock->cart_contents = array(
+			'key1' => array(
+				'product_id'              => 5,
+				Found_From::CART_ITEM_KEY => 'term:45',
+			),
+			'key2' => array( 'product_id' => 6 ),
+		);
+
+		try {
+			( new Universal() )->order_process( 78 );
+			$props = $this->queued_pixel_props( Pixel_Builder::CH_PIXEL_URL );
+		} finally {
+			$wc_cart_mock = null;
+			remove_all_filters( 'woocommerce_analytics_clickhouse_enabled' );
+			unset( $_COOKIE['tk_ai'] );
+			$this->reset_pixel_batch_queue();
+		}
+
+		$this->assertSame( array( 'term:45', '' ), array_column( $props, 'found_from' ) );
+	}
+
+	/**
+	 * Adding to the cart, or raising a quantity on the cart page, sends the page stored on the cart item.
+	 */
+	public function test_add_to_cart_events_send_the_cart_items_found_from_page(): void {
+		global $wc_cart_mock;
+		$_COOKIE['tk_ai'] = 'test-visitor-id-1234567890ab';
+		add_filter( 'woocommerce_analytics_clickhouse_enabled', '__return_true' );
+		$this->reset_pixel_batch_queue();
+		$wc_cart_mock                = $this->cart_mock();
+		$wc_cart_mock->cart_contents = array(
+			'key1' => array(
+				'product_id'               => 5,
+				Found_From::CART_ITEM_KEY => 'shop',
+			),
+			'key2' => array( 'product_id' => 6 ),
+		);
+
+		try {
+			( new Universal() )->capture_add_to_cart( 'key1', 5, 1, 0, array(), array() );
+			( new Universal() )->capture_add_to_cart( 'key2', 6, 1, 0, array(), array() );
+			( new Universal() )->capture_cart_quantity_update( 'key1', 3, 2, $wc_cart_mock );
+			$props = $this->queued_pixel_props( Pixel_Builder::CH_PIXEL_URL );
+		} finally {
+			$wc_cart_mock = null;
+			remove_all_filters( 'woocommerce_analytics_clickhouse_enabled' );
+			unset( $_COOKIE['tk_ai'] );
+			$this->reset_pixel_batch_queue();
+		}
+
+		$this->assertSame( array( 'woocommerceanalytics_add_to_cart' ), array_unique( array_column( $props, '_en' ) ) );
+		$this->assertSame( array( 'shop', '', 'shop' ), array_column( $props, 'found_from' ) );
+	}
+
+	/**
+	 * Through the tracker's own hooks, a new cart item stores the page and the add to cart event sends it, while an
+	 * item already in the cart without one keeps none, so its add and its purchase agree.
+	 */
+	public function test_add_to_cart_hooks_store_the_page_on_new_items_only(): void {
+		global $wc_cart_mock;
+		$wc_cart_mock                = $this->cart_mock();
+		$wc_cart_mock->cart_contents = array( 'old' => array( 'product_id' => 6 ) );
+		$_COOKIE['tk_ai']            = 'test-visitor-id-1234567890ab';
+		$_SERVER['HTTP_REFERER']     = home_url( '/shop/' );
+		$hash                        = ( new \ReflectionClass( Found_From::class ) )->getMethod( 'hash' );
+		$hash->setAccessible( true );
+		$_COOKIE[ Found_From::RECENT_PAGES_COOKIE ] = $hash->invoke( null, home_url( '/' ) . ' ' . home_url( '/shop/' ) ) . '~shop~front';
+		add_filter( 'woocommerce_analytics_clickhouse_enabled', '__return_true' );
+		$this->reset_pixel_batch_queue();
+
+		try {
+			$this->with_tracker_hooks(
+				static function () use ( $wc_cart_mock ) {
+					// As WC_Cart::add_to_cart() and the Store API add a new item.
+					$wc_cart_mock->cart_contents['key1'] = apply_filters( 'woocommerce_add_cart_item', array( 'product_id' => 5 ), 'key1' );
+					do_action( 'woocommerce_add_to_cart', 'key1', 5, 1, 0, array(), array() );
+
+					// As WC_Cart::add_to_cart() adds to an item already in the cart: no woocommerce_add_cart_item.
+					do_action( 'woocommerce_add_to_cart', 'old', 6, 1, 0, array(), array() );
+				}
+			);
+			$props = $this->queued_pixel_props( Pixel_Builder::CH_PIXEL_URL );
+			$items = $wc_cart_mock->cart_contents;
+		} finally {
+			$wc_cart_mock = null;
+			remove_all_filters( 'woocommerce_analytics_clickhouse_enabled' );
+			unset( $_COOKIE['tk_ai'], $_COOKIE[ Found_From::RECENT_PAGES_COOKIE ], $_SERVER['HTTP_REFERER'] );
+			$this->reset_pixel_batch_queue();
+		}
+
+		$this->assertSame( 'shop', Found_From::from_cart_item( $items['key1'] ) );
+		$this->assertArrayNotHasKey( Found_From::CART_ITEM_KEY, $items['old'] );
+		$this->assertSame( array( 'shop', '' ), array_column( $props, 'found_from' ) );
+	}
+
+	/**
+	 * Run a callback with the tracker's hooks registered. BaseTestCase restores the hooks after each test.
+	 *
+	 * @param callable $callback Callback.
+	 */
+	private function with_tracker_hooks( callable $callback ): void {
+		// Cached cart and checkout scans, so registering the hooks does not look the pages up.
+		$transients = array(
+			'jetpack_woocommerce_analytics_cart_checkout_content_sources' => array(
+				'cart_content_source'     => '<!-- wp:woocommerce/cart /-->',
+				'checkout_content_source' => '<!-- wp:woocommerce/checkout /-->',
+			),
+			'jetpack_woocommerce_analytics_additional_blocks_on_cart_page' => array(),
+			'jetpack_woocommerce_analytics_additional_blocks_on_checkout_page' => array(),
+		);
+		foreach ( $transients as $name => $value ) {
+			set_transient( $name, $value );
+		}
+
+		try {
+			( new Universal() )->init_hooks();
+			$callback();
+		} finally {
+			array_map( 'delete_transient', array_keys( $transients ) );
+		}
+	}
+
+	/**
+	 * A cart mock whose totals all read as zero.
+	 *
+	 * @return object
+	 */
+	private function cart_mock(): object {
+		return new class() {
+			/**
+			 * Cart items, by key.
+			 *
+			 * @var array
+			 */
+			public $cart_contents = array();
+
+			/**
+			 * Cart items.
+			 *
+			 * @return array
+			 */
+			public function get_cart() {
+				return $this->cart_contents;
+			}
+
+			/**
+			 * Cart hash.
+			 *
+			 * @return string
+			 */
+			public function get_cart_hash() {
+				return 'cart-hash';
+			}
+
+			/**
+			 * Totals the event properties read, all zero.
+			 *
+			 * @param string $name      Method name.
+			 * @param array  $arguments Arguments.
+			 * @return int
+			 */
+			public function __call( $name, $arguments ) { // phpcs:ignore VariableAnalysis.CodeAnalysis.VariableAnalysis.UnusedVariable
+				return 0;
+			}
+		};
 	}
 
 	/**
