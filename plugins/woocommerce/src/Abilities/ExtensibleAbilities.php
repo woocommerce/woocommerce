@@ -717,15 +717,17 @@ class ExtensibleAbilities {
 	 *                               refusal together, with all messages in the first one. After a Core refusal
 	 *                               they run on the primary object only, which keeps the values Core refused at
 	 *                               their old values. Rules:
-	 *                               1. It only reads. It can read from an outside service, but it does not
-	 *                                  change the object, save, send email or write anywhere.
+	 *                               1. It does not change the object or the store's data, save or send email.
+	 *                                  It can call an outside service and cache the result, for example in a
+	 *                                  transient keyed by the input value.
 	 *                               2. It runs twice per call. The second time is right after the save and
 	 *                                  before the commit, on the saved object, so it also checks what the save
 	 *                                  hooks changed. A refusal then rolls the database back, but it cannot undo
-	 *                                  an email or a request that a hook already sent during the save. An outside
-	 *                                  service that the validator calls sees two requests. On that pass
-	 *                                  get_changes() is empty, so check the state of the object and the sent
-	 *                                  fields, not get_changes().
+	 *                                  an email or a request that a hook already sent during the save. A
+	 *                                  validator that calls an outside service caches the result by its input,
+	 *                                  so the second pass reuses it and the service sees one request when
+	 *                                  nothing changed. On that pass get_changes() is empty, so check the state
+	 *                                  of the object and the sent fields, not get_changes().
 	 * }
 	 */
 	public static function register_validator( array $args ): void {
