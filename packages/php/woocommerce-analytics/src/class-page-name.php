@@ -1,0 +1,64 @@
+<?php
+/**
+ * The name WooCommerce Analytics events give the page they come from.
+ *
+ * @package automattic/woocommerce-analytics
+ */
+
+namespace Automattic\Woocommerce_Analytics;
+
+use WP_Term;
+
+/**
+ * Names a store page by what it shows rather than by its URL, so its numbers survive a slug or
+ * permalink change and the name never carries personal data: `front`, `shop`, `search`,
+ * `product:<id>`, `post:<id>`, `term:<term_id>` or `other`.
+ *
+ * @since 0.20.0
+ */
+class Page_Name {
+
+	/**
+	 * The name of the page the main query is showing.
+	 *
+	 * @return string
+	 */
+	public static function current() {
+		// Before the shop: WooCommerce shows product search results on the shop archive.
+		if ( is_search() ) {
+			return 'search';
+		}
+
+		if ( is_front_page() ) {
+			return 'front';
+		}
+
+		if ( is_home() ) {
+			// Only the posts page itself has a queried object: the latest posts at the root are the front page,
+			// even when a posts page is set but no front page is.
+			$posts_page = (int) get_queried_object_id();
+			return $posts_page > 0 ? 'post:' . $posts_page : 'front';
+		}
+
+		if ( function_exists( 'is_shop' ) && is_shop() ) {
+			return 'shop';
+		}
+
+		if ( is_singular() ) {
+			$id = (int) get_queried_object_id();
+			if ( $id > 0 ) {
+				return ( is_singular( 'product' ) ? 'product:' : 'post:' ) . $id;
+			}
+		}
+
+		if ( is_category() || is_tag() || is_tax() ) {
+			$term = get_queried_object();
+			if ( $term instanceof WP_Term ) {
+				return 'term:' . $term->term_id;
+			}
+		}
+
+		// Author archives too, so a user ID never becomes a page name.
+		return 'other';
+	}
+}

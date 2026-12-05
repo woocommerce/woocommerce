@@ -9,9 +9,10 @@ import { sanitizeUrl } from '@automattic/tracks-shared-utils';
 import { ApiClient } from './api-client';
 import { consentManager } from './consent';
 import { EVENT_NAME_REGEX, EVENT_PREFIX } from './constants';
+import { getPageBefore, onUrlChange, pathWithoutPageNumber, rememberPage } from './page-name';
 import SessionManager from './session-manager';
 import { getCookie, generateRandomToken } from './utils';
-import type { AnalyticsConfig } from './types/shared';
+import type { AnalyticsConfig, PageContext } from './types/shared';
 
 const debug = debugFactory( 'wc-analytics:analytics' );
 
@@ -26,10 +27,13 @@ export class Analytics {
 	private commonProps: AnalyticsConfig[ 'commonProps' ];
 	private features: AnalyticsConfig[ 'features' ];
 	private pages: AnalyticsConfig[ 'pages' ];
+	private pageContext: AnalyticsConfig[ 'pageContext' ];
+	// Set once init tracks this page, so a consent change before then remembers nothing.
+	private trackedPage?: PageContext & { firstFromPage: string; path: string };
 
 	constructor(
 		sessionManager: SessionManager,
-		{ eventQueue = [], commonProps = {}, features = {}, pages = {} }: AnalyticsConfig
+		{ eventQueue = [], commonProps = {}, features = {}, pages = {}, pageContext }: AnalyticsConfig
 	) {
 		this.isInitialized = false;
 
@@ -39,6 +43,7 @@ export class Analytics {
 		this.commonProps = commonProps;
 		this.features = features;
 		this.pages = pages;
+		this.pageContext = pageContext;
 	}
 
 	/**
@@ -73,6 +78,23 @@ export class Analytics {
 					landing_page: landingPage,
 					is_engaged: isEngaged,
 				};
+			}
+
+			if ( this.pageContext ) {
+				const { page } = this.pageContext;
+				const before = getPageBefore( this.pageContext.site );
+				// A page reached from itself, such as a product page whose add-to-cart form posts back to its permalink,
+				// keeps the page that first led to it.
+				const firstFromPage = before.page === page ? before.fromPage : before.page;
+				this.trackedPage = {
+					...this.pageContext,
+					firstFromPage,
+					path: pathWithoutPageNumber( window.location.href ),
+				};
+				this.rememberThisPage();
+				onUrlChange( this.rememberThisPage );
+				// Every event on the page carries them, with proxy tracking too: the server can't tell the page from the request.
+				this.commonProps = { ...this.commonProps, page, from_page: before.page };
 			}
 
 			if ( isNewSession ) {
@@ -260,6 +282,25 @@ export class Analytics {
 		if ( this.features.sessionTracking && ! this.sessionManager.sessionId ) {
 			// Consent granted - reinitialize session if needed
 			this.sessionManager.init();
+		}
+
+		// Consent granted again: the entry point removed the recent pages on withdrawal, so remember this one again.
+		this.rememberThisPage();
+	};
+
+	/**
+	 * Remember this page under its current URL, only while statistics consent is granted, which can change after init.
+	 * A URL on another path shows another page, whose name only the server knows, so it is left out.
+	 *
+	 * @param replacedUrl - The URL a replaceState call replaced.
+	 */
+	private rememberThisPage = ( replacedUrl?: string ): void => {
+		if ( ! this.trackedPage || ! consentManager.hasAnalyticsConsent() ) {
+			return;
+		}
+		const { page, firstFromPage, site, cookiePath, path } = this.trackedPage;
+		if ( pathWithoutPageNumber( window.location.href ) === path ) {
+			rememberPage( page, firstFromPage, site, cookiePath, replacedUrl );
 		}
 	};
 
