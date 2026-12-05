@@ -190,6 +190,8 @@ class WC_Analytics_Tracking {
 	/**
 	 * Whether record_event() sends events for this request: the shopper consented, is not a bot, and has a stable visitor id.
 	 *
+	 * @internal Not for use outside this package; the contract may change.
+	 *
 	 * @since 0.20.0
 	 *
 	 * @return bool
