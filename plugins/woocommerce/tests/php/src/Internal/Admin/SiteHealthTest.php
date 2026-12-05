@@ -354,13 +354,14 @@ class SiteHealthTest extends WC_Unit_Test_Case {
 	 */
 	public function test_uploads_directory_protection_is_critical_when_directory_browsing_is_exposed(): void {
 		update_option( 'woocommerce_file_download_method', 'redirect' );
+		$uploads = wp_get_upload_dir();
 
-		$filter_callback = static function ( $_preempt, $_parsed_args, $_url ) {
-			unset( $_preempt, $_parsed_args, $_url );
+		$filter_callback = static function ( $_preempt, $_parsed_args, $url ) use ( $uploads ) {
+			unset( $_preempt, $_parsed_args );
 
 			return array(
 				'headers'  => array(),
-				'body'     => '<html><body>Index of /woocommerce_uploads/</body></html>',
+				'body'     => self::get_folder_response_body( 'listing', $url, str_replace( $uploads['baseurl'], $uploads['basedir'], strtok( $url, '?' ) ) ),
 				'response' => array(
 					'code'    => 200,
 					'message' => 'OK',
@@ -620,7 +621,7 @@ class SiteHealthTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Upload directory protection check with the redirect download method reports folders inside the directory that list their files.
+	 * @testdox Upload directory protection check with the redirect download method reports the directory or folders inside it that list their files.
 	 * @testWith ["listing", 200, true, 200, "critical"]
 	 *           ["Forbidden", 403, true, 200, "good"]
 	 *           ["not-found-page", 200, true, 200, "good"]
@@ -634,23 +635,29 @@ class SiteHealthTest extends WC_Unit_Test_Case {
 	 *           ["listing", 200, true, 0, "critical"]
 	 *           ["Forbidden", 403, true, 0, "recommended"]
 	 *           ["Forbidden", 403, true, 503, "recommended"]
-	 *           ["Forbidden", 403, true, 301, "good"]
+	 *           ["Forbidden", 403, true, 301, "recommended"]
+	 *           ["Forbidden", 403, true, 200, "good", "<html><body>Directory access is forbidden.</body></html>"]
+	 *           ["Checking your browser", 200, true, 200, "recommended", "Checking your browser"]
+	 *           ["Forbidden", 403, true, 200, "critical", "listing"]
+	 *           ["Forbidden", 403, true, 200, "critical", "files-only listing"]
+	 *           ["", 0, true, 200, "critical", "listing"]
 	 *
-	 * @param string $folder_body     Response body for a folder inside the directory: "listing" lists the folder's files, "not-found-page" is a page naming the requested URL.
+	 * @param string $folder_body     Response body for a folder inside the directory: "listing" lists the folder's contents, "files-only listing" leaves out folders, "not-found-page" is a page naming the requested URL.
 	 * @param int    $folder_code     Response code for that folder, or 0 to fail the request.
 	 * @param bool   $uploads_served  Whether ordinary uploads, outside the WooCommerce uploads directory, are served.
-	 * @param int    $root_code       Response code for the directory itself, which returns its blank index.html, or 0 to fail the request.
+	 * @param int    $root_code       Response code for the directory itself, or 0 to fail the request.
 	 * @param string $expected_status Expected Site Health status.
+	 * @param string $root_body       Response body for the directory itself, as for a folder; a replaced index.html, for example.
 	 */
-	public function test_uploads_directory_protection_checks_folder_listing_with_redirect_method( string $folder_body, int $folder_code, bool $uploads_served, int $root_code, string $expected_status ): void {
+	public function test_uploads_directory_protection_checks_folder_listing_with_redirect_method( string $folder_body, int $folder_code, bool $uploads_served, int $root_code, string $expected_status, string $root_body = '' ): void {
 		update_option( 'woocommerce_file_download_method', 'redirect' );
 		$uploads         = wp_get_upload_dir();
 		$folder_paths    = array();
-		$filter_callback = static function ( $_preempt, $_parsed_args, $url ) use ( $uploads, $folder_body, $folder_code, $uploads_served, $root_code, &$folder_paths ) {
+		$filter_callback = static function ( $_preempt, $_parsed_args, $url ) use ( $uploads, $folder_body, $folder_code, $uploads_served, $root_code, $root_body, &$folder_paths ) {
 			unset( $_preempt, $_parsed_args );
 
-			$path    = str_replace( $uploads['baseurl'], $uploads['basedir'], $url );
-			$is_root = '/woocommerce_uploads/' === substr( $url, -strlen( '/woocommerce_uploads/' ) );
+			$path    = str_replace( $uploads['baseurl'], $uploads['basedir'], strtok( $url, '?' ) );
+			$is_root = '/woocommerce_uploads/' === substr( $path, -strlen( '/woocommerce_uploads/' ) );
 
 			if ( false === strpos( $url, '/woocommerce_uploads/' ) ) {
 				return array(
@@ -677,7 +684,7 @@ class SiteHealthTest extends WC_Unit_Test_Case {
 
 			return array(
 				'headers'  => array(),
-				'body'     => $is_root ? '' : self::get_folder_response_body( $folder_body, $url, $path ),
+				'body'     => self::get_folder_response_body( $is_root ? $root_body : $folder_body, $url, $path ),
 				'response' => array(
 					'code'    => $code,
 					'message' => '',
@@ -691,17 +698,15 @@ class SiteHealthTest extends WC_Unit_Test_Case {
 
 		$result = $this->sut->run_test( 'woocommerce_uploads_directory_protection' );
 
-		$this->assertSame( $expected_status, $result['status'], 'Only a folder response that lists its files should be reported as browsable, and protection should only be confirmed when ordinary uploads are served.' );
+		$this->assertSame( $expected_status, $result['status'], 'Only a directory or folder response that lists the temporary files should be reported as browsable, and protection should only be confirmed when ordinary uploads are served.' );
 		$this->assertNotEmpty( $folder_paths, 'The check should request a folder inside the directory.' );
-		foreach ( $folder_paths as $path ) {
-			$this->assertDirectoryDoesNotExist( $path, 'The temporary folder should be deleted after the request.' );
-		}
+		$this->assertSame( array(), glob( $uploads['basedir'] . '/woocommerce_uploads/wc-site-health-*' ), 'The temporary folder and files should be deleted after the requests.' );
 	}
 
 	/**
 	 * Build a response body for a folder request in the folder listing test.
 	 *
-	 * @param string $kind "listing", "not-found-page", or a literal body.
+	 * @param string $kind "listing", "files-only listing", "not-found-page", or a literal body.
 	 * @param string $url  The requested URL.
 	 * @param string $path The folder's path on disk.
 	 * @return string
@@ -709,6 +714,10 @@ class SiteHealthTest extends WC_Unit_Test_Case {
 	private static function get_folder_response_body( string $kind, string $url, string $path ): string {
 		if ( 'listing' === $kind ) {
 			return implode( "\n", scandir( $path ) );
+		}
+
+		if ( 'files-only listing' === $kind ) {
+			return implode( "\n", array_filter( scandir( $path ), static fn( $name ) => is_file( $path . $name ) ) );
 		}
 
 		return 'not-found-page' === $kind ? "<html><body>Page not found: {$url}</body></html>" : $kind;
@@ -763,13 +772,12 @@ class SiteHealthTest extends WC_Unit_Test_Case {
 
 	/**
 	 * @testdox Upload directory protection check is inconclusive when the temporary file or folder cannot be written.
-	 * @testWith ["force", 0]
-	 *           ["redirect", 1]
+	 * @testWith ["force"]
+	 *           ["redirect"]
 	 *
-	 * @param string $download_method        File download method.
-	 * @param int    $expected_request_count Requests made before the check needs a temporary file or folder: Redirect only requests the directory first.
+	 * @param string $download_method File download method.
 	 */
-	public function test_uploads_directory_protection_is_inconclusive_when_file_cannot_be_written( string $download_method, int $expected_request_count ): void {
+	public function test_uploads_directory_protection_is_inconclusive_when_file_cannot_be_written( string $download_method ): void {
 		update_option( 'woocommerce_file_download_method', $download_method );
 		$request_count       = 0;
 		$http_callback       = static function () use ( &$request_count ) {
@@ -800,7 +808,7 @@ class SiteHealthTest extends WC_Unit_Test_Case {
 
 		$this->assertSame( 'recommended', $result['status'], 'A file that cannot be written should not be reported as a confirmed security failure.' );
 		$this->assertSame( 'WooCommerce could not verify uploads directory protection', $result['label'], 'A file that cannot be written should report that the result could not be verified.' );
-		$this->assertSame( $expected_request_count, $request_count, 'No request should be made without a temporary file or folder.' );
+		$this->assertSame( 0, $request_count, 'No request should be made without a temporary file or folder.' );
 	}
 
 	/**
