@@ -4406,14 +4406,17 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 			}
 		);
 
-		$this->run_ability( 'woocommerce/product-create', $this->get_shirt_input() );
+		$created = $this->run_ability( 'woocommerce/product-create', $this->get_shirt_input() );
 
 		$this->assertSame(
 			array(
 				array( 0, 'Shirt', false ),
 				array( 0, 'Shirt', false ),
+				array( $created['product']['id'], 'Shirt', false ),
+				array( $created['product']['id'], 'Shirt', false ),
 			),
-			$seen
+			$seen,
+			'The second pass runs before each variation write, after the parent save.'
 		);
 	}
 
@@ -5171,8 +5174,8 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 			)
 		);
 
-		$this->assertSame( array( 'WC_Product_Simple' ), $checked['product'] );
-		$this->assertSame( array( 'WC_Order_Item_Product' ), $checked['order_item'] );
+		$this->assertSame( array( 'WC_Product_Simple', 'WC_Product_Simple' ), $checked['product'] );
+		$this->assertSame( array( 'WC_Order_Item_Product', 'WC_Order_Item_Product' ), $checked['order_item'] );
 	}
 
 	/**
@@ -7040,6 +7043,65 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$this->assertSame( 'other_ext', $response->get_data()['data']['namespace'] );
 		$this->assertSame( 'Pen', $saved->get_name() );
 		$this->assertFalse( $saved->meta_exists( '_test_color' ) );
+	}
+
+	/**
+	 * @testdox Should run the validators again after the before-save hooks, and save nothing when they refuse what a listener changed.
+	 */
+	public function test_a_validator_refuses_a_change_made_by_a_before_save_listener(): void {
+		global $wpdb;
+		$this->register_validator(
+			'product',
+			'test-ext',
+			static fn( \WC_Product $subject ) => 'yes' === $subject->get_meta( '_test_listener' ) ? new \WP_Error( 'test_listener_change', 'No listener changes.' ) : null
+		);
+		$this->register_product_with_item_ability();
+		$product = \WC_Helper_Product::create_simple_product( true, array( 'name' => 'Pen' ) );
+		$items   = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$wpdb->prefix}woocommerce_order_items" );
+		$this->add_test_action( 'woocommerce_before_product_object_save', static fn( \WC_Product $saving ) => $saving->update_meta_data( '_test_listener', 'yes' ) );
+
+		$response = $this->run_ability_response(
+			'test-ext/product-with-item',
+			array(
+				'id'   => $product->get_id(),
+				'name' => 'Pencil',
+			)
+		);
+
+		$this->assertSame( 400, $response->get_status() );
+		$this->assertSame( 'test-ext:test_listener_change', $response->get_data()['code'] );
+		$this->assertSame( 'Pen', wc_get_product( $product->get_id() )->get_name() );
+		$this->assertSame( $items, (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$wpdb->prefix}woocommerce_order_items" ), 'The order item that the call saved first is rolled back.' );
+	}
+
+	/**
+	 * @testdox Should run the validators twice in an ability call, and not when the same object is saved outside the call.
+	 */
+	public function test_the_second_validator_pass_runs_only_inside_the_ability_call(): void {
+		$checked = array();
+		$this->register_validator(
+			'product',
+			'test-ext',
+			static function ( \WC_Product $subject ) use ( &$checked ) {
+				$checked[] = $subject;
+				return null;
+			}
+		);
+		$product = \WC_Helper_Product::create_simple_product( true, array( 'name' => 'Pen' ) );
+
+		$this->run_ability(
+			'woocommerce/product-update',
+			array(
+				'id'   => $product->get_id(),
+				'name' => 'Pencil',
+			)
+		);
+		$this->assertCount( 2, $checked );
+		$checked[0]->set_name( 'Marker' );
+		$checked[0]->save();
+
+		$this->assertCount( 2, $checked, 'A save outside the ability call runs no validator.' );
+		$this->assertSame( 'Marker', wc_get_product( $product->get_id() )->get_name() );
 	}
 
 	/**
