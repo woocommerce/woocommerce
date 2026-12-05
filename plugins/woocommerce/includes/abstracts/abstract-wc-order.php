@@ -1213,14 +1213,15 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		}
 
 		/**
-		 * Trigger action before removing all order line items. Allows you to track order items.
+		 * Fires before the order line items are removed. On the saving path the name is woocommerce_remove_order_items.
+		 * On an order staged in memory, woocommerce_order_remove_items fires instead, with the same arguments: its listener changes the order in memory only, and does not save, write to the database, or read the order from the database.
 		 *
-		 * @param  WC_Order  $this  The current order object.
-		 * @param  string|null $type Order item type. Default null.
-		 *
-		 * @since 7.8.0
+		 * @param WC_Order    $this The current order object.
+		 * @param string|null $type Order item type. Default null.
+		 * @since 7.8.0 As woocommerce_remove_order_items.
+		 * @since 11.5.0 As woocommerce_order_remove_items.
 		 */
-		do_action( 'woocommerce_remove_order_items', $this, $type );
+		$this->do_phase_action( 'woocommerce_remove_order_items', 'woocommerce_order_remove_items', $this, $type );
 
 		// Unsaved orders (id 0) have no persisted items — there's nothing to defer for deletion.
 		$has_persisted_items  = $this->get_id() > 0;
@@ -1882,14 +1883,15 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		}
 
 		/**
-		 * Action to signal that a coupon has been applied to an order.
+		 * Fires when a coupon has been applied to an order. On the saving path the name is woocommerce_order_applied_coupon.
+		 * On an order staged in memory, woocommerce_order_apply_coupon fires instead, with the same arguments: its listener changes the order in memory only, and does not save, write to the database, or read the order from the database.
 		 *
-		 * @param  WC_Coupon $coupon The applied coupon object.
-		 * @param  WC_Order  $order  The current order object.
-		 *
-		 * @since 7.3
+		 * @param WC_Coupon $coupon The applied coupon object.
+		 * @param WC_Order  $order  The current order object.
+		 * @since 7.3 As woocommerce_order_applied_coupon.
+		 * @since 11.5.0 As woocommerce_order_apply_coupon.
 		 */
-		do_action( 'woocommerce_order_applied_coupon', $coupon, $this );
+		$this->do_phase_action( 'woocommerce_order_applied_coupon', 'woocommerce_order_apply_coupon', $coupon, $this );
 
 		$this->set_coupon_discount_amounts( $discounts );
 
@@ -2870,7 +2872,15 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	 * @return void
 	 */
 	private function calculate_item_taxes( $args ) {
-		do_action( 'woocommerce_order_before_calculate_taxes', $args, $this );
+		/**
+		 * Fires before the taxes of the order items are calculated. On the saving path the name is woocommerce_order_before_calculate_taxes.
+		 * On an order staged in memory, woocommerce_order_calculate_taxes_start fires instead, with the same arguments: its listener changes the order in memory only, and does not save, write to the database, or read the order from the database.
+		 *
+		 * @param array             $args  Tax location override.
+		 * @param WC_Abstract_Order $order Order object.
+		 * @since 11.5.0 As woocommerce_order_calculate_taxes_start.
+		 */
+		$this->do_phase_action( 'woocommerce_order_before_calculate_taxes', 'woocommerce_order_calculate_taxes_start', $args, $this );
 
 		$calculate_tax_for  = $this->get_tax_location( $args );
 		$shipping_tax_class = get_option( 'woocommerce_shipping_tax_class' );
@@ -3101,7 +3111,15 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	 * @return array{fees_total: float, cart_subtotal: float, cart_total: float, price_decimals: int}
 	 */
 	private function sum_totals_before_taxes( $and_taxes ): array {
-		do_action( 'woocommerce_order_before_calculate_totals', $and_taxes, $this );
+		/**
+		 * Fires before the order totals are calculated. On the saving path the name is woocommerce_order_before_calculate_totals.
+		 * On an order staged in memory, woocommerce_order_calculate_totals_start fires instead, with the same arguments: its listener changes the order in memory only, and does not save, write to the database, or read the order from the database.
+		 *
+		 * @param bool              $and_taxes Whether the taxes are calculated too.
+		 * @param WC_Abstract_Order $order     Order object.
+		 * @since 11.5.0 As woocommerce_order_calculate_totals_start.
+		 */
+		$this->do_phase_action( 'woocommerce_order_before_calculate_totals', 'woocommerce_order_calculate_totals_start', $and_taxes, $this );
 
 		$fees_total     = 0;
 		$shipping_total = 0;
@@ -3177,13 +3195,15 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		}
 
 		/**
-		 * Fires after the order totals are calculated.
+		 * Fires after the order totals are calculated. On the saving path the name is woocommerce_order_after_calculate_totals.
+		 * On an order staged in memory, woocommerce_order_calculate_totals fires instead, with the same arguments: its listener changes the order in memory only, and does not save, write to the database, or read the order from the database.
 		 *
 		 * @param bool              $and_taxes Whether the taxes were calculated too.
 		 * @param WC_Abstract_Order $order     Order object.
-		 * @since 3.3.0
+		 * @since 3.3.0 As woocommerce_order_after_calculate_totals.
+		 * @since 11.5.0 As woocommerce_order_calculate_totals.
 		 */
-		do_action( 'woocommerce_order_after_calculate_totals', $and_taxes, $this );
+		$this->do_phase_action( 'woocommerce_order_after_calculate_totals', 'woocommerce_order_calculate_totals', $and_taxes, $this );
 	}
 
 	/**

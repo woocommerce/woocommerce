@@ -316,7 +316,15 @@ class WC_Order_Item extends WC_Data implements ArrayAccess {
 			$this->set_taxes( false );
 		}
 
-		do_action( 'woocommerce_order_item_after_calculate_taxes', $this, $calculate_tax_for );
+		/**
+		 * Fires after the taxes of an order item are calculated. On the saving path the name is woocommerce_order_item_after_calculate_taxes.
+		 * On an order staged in memory, woocommerce_order_item_calculate_taxes fires instead, with the same arguments: its listener changes the order in memory only, and does not save, write to the database, or read the order from the database.
+		 *
+		 * @param WC_Order_Item $item              Order item.
+		 * @param array         $calculate_tax_for Tax location.
+		 * @since 11.5.0 As woocommerce_order_item_calculate_taxes.
+		 */
+		$this->do_phase_action( 'woocommerce_order_item_after_calculate_taxes', 'woocommerce_order_item_calculate_taxes', $this, $calculate_tax_for );
 
 		return true;
 	}
