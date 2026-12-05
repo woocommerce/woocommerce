@@ -60,11 +60,12 @@ class Utils {
 		 *
 		 * @since 11.4.0
 		 *
-		 * @param int $seconds Lifetime. Default three hours.
+		 * @param int $seconds Lifetime, raised to one minute if shorter. Default three hours.
 		 */
 		$lifetime = (int) apply_filters( 'woocommerce_ucp_session_lifetime', 3 * HOUR_IN_SECONDS );
 
-		return $lifetime > 0 ? $lifetime : 3 * HOUR_IN_SECONDS;
+		// The floor keeps a token from expiring within the request that minted it.
+		return $lifetime > 0 ? max( MINUTE_IN_SECONDS, $lifetime ) : 3 * HOUR_IN_SECONDS;
 	}
 
 	/**
