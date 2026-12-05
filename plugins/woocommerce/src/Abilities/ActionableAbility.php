@@ -43,7 +43,8 @@ defined( 'ABSPATH' ) || exit;
  * more objects returns them from change(). These are the secondary objects. The field
  * writes of every object run first, then the validators of each object's own
  * resource, before the first save. The objects that get_objects_to_delete() lists get the
- * validators too.
+ * validators too. The validators of each saved object run again after save(), before
+ * the during-save callbacks, and a refusal there rolls the call back.
  *
  * Only save() saves, inside a database transaction. A WP_Error or an exception
  * from save() rolls back every row it wrote, so an ability that saves secondary
@@ -60,8 +61,8 @@ defined( 'ABSPATH' ) || exit;
  * deadlock, a lock wait timeout or a snapshot conflict with a parallel call, the call rolls
  * back and fails with a WP_Error instead of reporting the write. A rollback drops the
  * object caches of the objects the call saved or deleted. It does nothing on a table
- * engine without transactions. The other steps must not save, send email or make
- * HTTP requests.
+ * engine without transactions. The other steps must not save, send email or write
+ * anywhere. A validator may read from an outside service.
  *
  * The API is experimental while the `extensible_abilities` feature exists.
  *
@@ -297,20 +298,14 @@ abstract class ActionableAbility extends Ability {
 				$to_check[] = array( $object, array(), $this->get_resource() );
 			}
 		}
+		$context = array(
+			'ability'           => $this->get_name(),
+			'primary'           => $subject,
+			'objects'           => $staged,
+			'objects_to_delete' => $deleting,
+		);
 		foreach ( $enabled ? $to_check : array() as list( $object, , $resource_name ) ) {
-			$this->validate(
-				$object,
-				$resource_name,
-				array(
-					'ability'           => $this->get_name(),
-					'primary'           => $subject,
-					'deleting'          => in_array( $object, $deleting, true ),
-					'objects'           => $staged,
-					'objects_to_delete' => $deleting,
-				),
-				$sent,
-				$refused
-			);
+			$this->validate( $object, $resource_name, $context + array( 'deleting' => in_array( $object, $deleting, true ) ), $sent, $refused );
 		}
 		if ( $core_refused || $refused->has_errors() ) {
 			return self::join_refusals( $refused );
@@ -318,9 +313,18 @@ abstract class ActionableAbility extends Ability {
 
 		try {
 			$saved = DatabaseTransaction::run(
-				function () use ( $subject, $objects, $sent, $enabled ) {
+				function () use ( $subject, $objects, $sent, $enabled, $context, $deleting ) {
 					$saved = $this->save( $subject );
-					return ! is_wp_error( $saved ) && $enabled ? $this->during_save( $objects, $sent ) : $saved;
+					if ( is_wp_error( $saved ) || ! $enabled ) {
+						return $saved;
+					}
+					$refused = new \WP_Error();
+					foreach ( $this->get_save_context( $objects )[0] as $resource_name => $resource_saved ) {
+						foreach ( $resource_saved as $object ) {
+							$this->validate( $object, $resource_name, $context + array( 'deleting' => in_array( $object, $deleting, true ) ), $sent, $refused );
+						}
+					}
+					return $refused->has_errors() ? self::join_refusals( $refused ) : $this->during_save( $objects, $sent );
 				}
 			);
 		} catch ( \Throwable $e ) {
