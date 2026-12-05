@@ -5131,6 +5131,45 @@ class Checkout extends \WP_Test_REST_TestCase {
 	}
 
 	/**
+	 * GET without an order in the session returns `__experimentalCart` as null, like GET with an order.
+	 */
+	public function test_get_without_order_returns_no_experimental_cart() {
+		$request = new \WP_REST_Request( 'GET', '/wc/store/v1/checkout' );
+		$request->set_header( 'Nonce', wp_create_nonce( 'wc_store_api' ) );
+
+		$response = rest_get_server()->dispatch( $request );
+		$data     = $response->get_data();
+
+		$this->assertEquals( 200, $response->get_status(), print_r( $data, true ) );
+		$this->assertSame( 0, $data['order_id'] );
+		$this->assertArrayHasKey( '__experimentalCart', $data );
+		$this->assertNull( $data['__experimentalCart'] );
+	}
+
+	/**
+	 * PUT without an order in the session returns the cart in `__experimentalCart`.
+	 */
+	public function test_put_without_order_returns_experimental_cart() {
+		$request = new \WP_REST_Request( 'PUT', '/wc/store/v1/checkout' );
+		$request->set_header( 'Nonce', wp_create_nonce( 'wc_store_api' ) );
+		$request->set_body_params(
+			array(
+				'payment_method' => WC_Gateway_BACS::ID,
+			)
+		);
+
+		$response = rest_get_server()->dispatch( $request );
+		$data     = $response->get_data();
+
+		$this->assertEquals( 200, $response->get_status(), print_r( $data, true ) );
+		$this->assertSame( 0, $data['order_id'] );
+		$cart = (array) $data['__experimentalCart'];
+		$this->assertArrayHasKey( 'items', $cart );
+		$this->assertCount( 2, $cart['items'] );
+		$this->assertSame( 3, $cart['items_count'] );
+	}
+
+	/**
 	 * The persisted-order hooks (`update_order_meta`, `update_order_from_request`)
 	 * MUST NOT fire on PATCH — they are reserved for the real order materialised at
 	 * place-order time.
