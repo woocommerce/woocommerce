@@ -343,54 +343,6 @@ parameters:
 			path: includes/abstracts/abstract-wc-order.php
 
 		-
-			message: '#^Call to an undefined method WC_Abstract_Order\:\:get_billing_city\(\)\.$#'
-			identifier: method.notFound
-			count: 1
-			path: includes/abstracts/abstract-wc-order.php
-
-		-
-			message: '#^Call to an undefined method WC_Abstract_Order\:\:get_billing_country\(\)\.$#'
-			identifier: method.notFound
-			count: 1
-			path: includes/abstracts/abstract-wc-order.php
-
-		-
-			message: '#^Call to an undefined method WC_Abstract_Order\:\:get_billing_postcode\(\)\.$#'
-			identifier: method.notFound
-			count: 1
-			path: includes/abstracts/abstract-wc-order.php
-
-		-
-			message: '#^Call to an undefined method WC_Abstract_Order\:\:get_billing_state\(\)\.$#'
-			identifier: method.notFound
-			count: 1
-			path: includes/abstracts/abstract-wc-order.php
-
-		-
-			message: '#^Call to an undefined method WC_Abstract_Order\:\:get_shipping_city\(\)\.$#'
-			identifier: method.notFound
-			count: 1
-			path: includes/abstracts/abstract-wc-order.php
-
-		-
-			message: '#^Call to an undefined method WC_Abstract_Order\:\:get_shipping_country\(\)\.$#'
-			identifier: method.notFound
-			count: 2
-			path: includes/abstracts/abstract-wc-order.php
-
-		-
-			message: '#^Call to an undefined method WC_Abstract_Order\:\:get_shipping_postcode\(\)\.$#'
-			identifier: method.notFound
-			count: 1
-			path: includes/abstracts/abstract-wc-order.php
-
-		-
-			message: '#^Call to an undefined method WC_Abstract_Order\:\:get_shipping_state\(\)\.$#'
-			identifier: method.notFound
-			count: 1
-			path: includes/abstracts/abstract-wc-order.php
-
-		-
 			message: '#^Call to an undefined method WC_Order_Item\:\:get_code\(\)\.$#'
 			identifier: method.notFound
 			count: 4
@@ -9957,7 +9909,7 @@ parameters:
 		-
 			message: '#^Parameter \#1 \$price of function wc_price expects float, float\|string given\.$#'
 			identifier: argument.type
-			count: 3
+			count: 1
 			path: includes/class-wc-cart.php
 
 		-
