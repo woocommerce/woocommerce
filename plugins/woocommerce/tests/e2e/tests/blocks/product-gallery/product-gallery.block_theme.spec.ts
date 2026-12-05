@@ -272,18 +272,21 @@ test.describe( `${ blockData.name }`, () => {
 				isOnlyCurrentEntityDirty: true,
 			} );
 
-			for ( const key of [ 'Enter', 'Space' ] ) {
-				await test.step( key, async () => {
-					await page.goto( beanieTemplate.productUrl );
-					const viewerBlock = await pageObject.getViewerBlock( {
-						page: 'frontend',
-					} );
-					await viewerBlock
-						.getByLabel( 'Product gallery' )
-						.press( key );
-					await expect( page.locator( 'dialog' ) ).toBeVisible();
-				} );
-			}
+			await page.goto( beanieTemplate.productUrl );
+
+			const viewerBlock = await pageObject.getViewerBlock( {
+				page: 'frontend',
+			} );
+
+			await expect( page.locator( 'dialog' ) ).toBeHidden();
+			await viewerBlock.click();
+			await expect( page.locator( 'dialog' ) ).toBeVisible();
+
+			await page.getByRole( 'button', { name: 'Close dialog' } ).click();
+			await expect( page.locator( 'dialog' ) ).toBeHidden();
+
+			await viewerBlock.getByLabel( 'Product gallery' ).press( 'Space' );
+			await expect( page.locator( 'dialog' ) ).toBeVisible();
 		} );
 
 		test( 'should not open dialog when the setting is disable on the frontend', async ( {
@@ -299,18 +302,18 @@ test.describe( `${ blockData.name }`, () => {
 				isOnlyCurrentEntityDirty: true,
 			} );
 
-			for ( const key of [ 'Enter', 'Space' ] ) {
-				await test.step( key, async () => {
-					await page.goto( beanieTemplate.productUrl );
-					const viewerBlock = await pageObject.getViewerBlock( {
-						page: 'frontend',
-					} );
-					await viewerBlock
-						.getByLabel( 'Product gallery' )
-						.press( key );
-					await expect( page.locator( 'dialog' ) ).toBeHidden();
-				} );
-			}
+			await page.goto( beanieTemplate.productUrl );
+
+			const viewerBlock = await pageObject.getViewerBlock( {
+				page: 'frontend',
+			} );
+
+			await expect( page.locator( 'dialog' ) ).toBeHidden();
+			await viewerBlock.click();
+			await expect( page.locator( 'dialog' ) ).toBeHidden();
+
+			await viewerBlock.getByLabel( 'Product gallery' ).press( 'Space' );
+			await expect( page.locator( 'dialog' ) ).toBeHidden();
 		} );
 	} );
 
