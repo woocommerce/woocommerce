@@ -1308,6 +1308,8 @@ class WC_Install {
 		add_option( 'woocommerce_catalog_columns', '4', '', true );
 		add_option( 'woocommerce_catalog_rows', '4', '', true );
 		add_option( 'woocommerce_default_catalog_orderby', 'menu_order', '', true );
+		// An existing store can still be onboarding; only inherit on its first installation.
+		add_option( 'woocommerce_shipping_prices_include_tax', false === get_option( 'woocommerce_version' ) ? get_option( 'woocommerce_prices_include_tax', 'no' ) : 'no' );
 
 		if ( self::is_new_install() ) {
 			// Define initial tax classes.
