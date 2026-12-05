@@ -62,6 +62,51 @@ class Validation {
 	];
 
 	/**
+	 * Prefix added to messages taken from `errorMessage`, so they can be told apart from
+	 * Opis' default messages whatever their text. A private-use character, so it can't
+	 * clash with a real message.
+	 */
+	private const CUSTOM_MESSAGE_MARKER = "\u{E000}";
+
+	/**
+	 * `errorMessage` keys whose value maps property names to messages, as in `ajv-errors`.
+	 */
+	private const PROPERTY_MESSAGE_KEYWORDS = [
+		'properties',
+		'required',
+		'dependencies',
+	];
+
+	/**
+	 * Keywords whose value is a list or map of subschemas.
+	 */
+	private const SUBSCHEMA_COLLECTION_KEYWORDS = [
+		'properties',
+		'patternProperties',
+		'definitions',
+		'$defs',
+		'dependencies',
+		'allOf',
+		'anyOf',
+		'oneOf',
+	];
+
+	/**
+	 * Keywords whose value is a single subschema.
+	 */
+	private const SUBSCHEMA_KEYWORDS = [
+		'items',
+		'additionalItems',
+		'additionalProperties',
+		'contains',
+		'propertyNames',
+		'not',
+		'if',
+		'then',
+		'else',
+	];
+
+	/**
 	 * Get the field schema with context.
 	 *
 	 * @param string $field_id The field ID.
@@ -109,6 +154,9 @@ class Validation {
 	/**
 	 * Validate the field rules.
 	 *
+	 * When the failing rule defines an `errorMessage`, the returned error carries that
+	 * message and `has_custom_message` is set in its data.
+	 *
 	 * @param DocumentObject $document_object The document object to validate.
 	 * @param array          $rules The rules to validate against.
 	 * @return bool|WP_Error
@@ -137,18 +185,194 @@ class Validation {
 			$validator = new Validator( new SchemaLoader( new SchemaParser( [], [], $vocabulary ) ) );
 			$result    = $validator->validate(
 				Helper::toJSON( $document_object->get_data() ),
-				Helper::toJSON( $rules )
+				Helper::toJSON( self::use_opis_error_keyword( $rules ) )
 			);
 
 			if ( ! $result->hasError() ) {
 				return true;
 			}
+
+			$custom_message = self::get_custom_error_message( $result->error() );
 		} catch ( \Exception $e ) {
 			return new WP_Error( 'woocommerce_rest_checkout_validation_failed', __( 'Validation failed.', 'woocommerce' ) );
 		}
 
+		if ( null !== $custom_message ) {
+			return new WP_Error( 'woocommerce_rest_checkout_invalid_field', $custom_message, array( 'has_custom_message' => true ) );
+		}
+
 		// Return generic error message.
 		return new WP_Error( 'woocommerce_rest_checkout_invalid_field', __( 'Invalid field.', 'woocommerce' ) );
+	}
+
+	/**
+	 * Checks whether rules use the Opis `$error` keyword, which the browser does not support.
+	 *
+	 * @internal For exclusive usage of WooCommerce core, backwards compatibility not guaranteed.
+	 *
+	 * @since n.e.x.t
+	 *
+	 * @param mixed $rules The rules to check.
+	 * @return bool True if any (sub)schema defines `$error`.
+	 */
+	public static function uses_opis_error_keyword( $rules ): bool {
+		if ( ! is_array( $rules ) ) {
+			return false;
+		}
+
+		if ( self::schema_is_unwrapped( $rules ) ) {
+			$rules = [ 'properties' => $rules ];
+		}
+
+		$found = false;
+		self::map_schemas(
+			$rules,
+			static function ( array $schema ) use ( &$found ): array {
+				$found = $found || array_key_exists( '$error', $schema );
+				return $schema;
+			}
+		);
+
+		return $found;
+	}
+
+	/**
+	 * Swaps AJV's `errorMessage` keyword for its Opis equivalent, `$error`.
+	 *
+	 * The browser validates with AJV and the server with Opis, so a message written
+	 * once as `errorMessage` is used by both. A `$error` already in the rules is
+	 * dropped because the browser ignores it, which would leave the two out of step.
+	 *
+	 * @param array $rules The rules to convert.
+	 * @return array The rules Opis should validate with.
+	 */
+	private static function use_opis_error_keyword( array $rules ): array {
+		return self::map_schemas(
+			$rules,
+			static function ( array $schema ): array {
+				unset( $schema['$error'] );
+
+				if ( array_key_exists( 'errorMessage', $schema ) ) {
+					$message = self::to_opis_error( $schema['errorMessage'] );
+					unset( $schema['errorMessage'] );
+
+					if ( null !== $message ) {
+						$schema['$error'] = $message;
+					}
+				}
+
+				return $schema;
+			}
+		);
+	}
+
+	/**
+	 * Converts an `errorMessage` value to the shape Opis expects for `$error`.
+	 *
+	 * Both accept a single message or messages keyed by keyword, and, for `properties`,
+	 * `required` and `dependencies`, messages keyed by property name. They differ only in
+	 * the fallback key: `_` in AJV, `*` in Opis. Any other shape is ignored, so only
+	 * strings ever reach Opis as messages. Each message is marked as custom.
+	 *
+	 * @param mixed $message The `errorMessage` value.
+	 * @return string|array|null The `$error` value, or null if there is nothing usable.
+	 */
+	private static function to_opis_error( $message ) {
+		if ( is_string( $message ) ) {
+			return self::CUSTOM_MESSAGE_MARKER . $message;
+		}
+
+		if ( ! is_array( $message ) || empty( $message ) || array_is_list( $message ) ) {
+			return null;
+		}
+
+		$converted = [];
+		foreach ( $message as $key => $value ) {
+			if ( is_string( $value ) ) {
+				$converted[ '_' === $key ? '*' : $key ] = self::CUSTOM_MESSAGE_MARKER . $value;
+			} elseif ( in_array( $key, self::PROPERTY_MESSAGE_KEYWORDS, true ) && is_array( $value ) ) {
+				$property_messages = array_map(
+					static fn( string $property_message ): string => self::CUSTOM_MESSAGE_MARKER . $property_message,
+					array_filter( $value, 'is_string' )
+				);
+
+				if ( $property_messages ) {
+					$converted[ $key ] = $property_messages;
+				}
+			}
+		}
+
+		return $converted ? $converted : null;
+	}
+
+	/**
+	 * Applies a callback to a schema and every subschema nested in it.
+	 *
+	 * @param array    $schema   The schema.
+	 * @param callable $callback Receives each schema array and returns its replacement.
+	 * @return array The updated schema.
+	 */
+	private static function map_schemas( array $schema, callable $callback ): array {
+		$schema = $callback( $schema );
+
+		foreach ( $schema as $keyword => $value ) {
+			if ( ! is_array( $value ) ) {
+				continue;
+			}
+
+			if (
+				in_array( $keyword, self::SUBSCHEMA_COLLECTION_KEYWORDS, true ) ||
+				( 'items' === $keyword && array_is_list( $value ) )
+			) {
+				foreach ( $value as $key => $subschema ) {
+					if ( is_array( $subschema ) && ! array_is_list( $subschema ) ) {
+						$schema[ $keyword ][ $key ] = self::map_schemas( $subschema, $callback );
+					}
+				}
+			} elseif ( in_array( $keyword, self::SUBSCHEMA_KEYWORDS, true ) ) {
+				$schema[ $keyword ] = self::map_schemas( $value, $callback );
+			}
+		}
+
+		return $schema;
+	}
+
+	/**
+	 * Returns the message a failing rule defined for itself, if any.
+	 *
+	 * Custom messages are recognised by their marker rather than by comparing their text
+	 * with Opis' defaults, so a message that happens to match a default is still used.
+	 * If the messages can't be read, null is returned so the field keeps the generic error.
+	 *
+	 * @param ValidationError $error The validation error.
+	 * @return string|null The message, or null if the rules only produced default messages.
+	 */
+	private static function get_custom_error_message( ValidationError $error ): ?string {
+		$formatter = new ErrorFormatter();
+		$marker    = self::CUSTOM_MESSAGE_MARKER;
+
+		try {
+			$custom = $formatter->format(
+				$error,
+				true,
+				// The message is returned as written: AJV doesn't fill Opis' {placeholders}, so the server shouldn't either.
+				static fn( ValidationError $e, $message = null ): ?string => is_string( $message ) && 0 === strpos( $message, $marker )
+					? substr( $message, strlen( $marker ) )
+					: null
+			);
+		} catch ( \Throwable $e ) {
+			return null;
+		}
+
+		foreach ( $custom as $path_messages ) {
+			foreach ( $path_messages as $message ) {
+				if ( null !== $message ) {
+					return $message;
+				}
+			}
+		}
+
+		return null;
 	}
 
 	/**
@@ -282,13 +506,13 @@ class Validation {
 			// Only schema keywords contain rules; const, enum and annotations hold data.
 			$subschemas = [];
 			if (
-				in_array( $keyword, [ 'properties', 'patternProperties', 'definitions', '$defs', 'dependencies', 'allOf', 'anyOf', 'oneOf' ], true ) ||
+				in_array( $keyword, self::SUBSCHEMA_COLLECTION_KEYWORDS, true ) ||
 				( 'items' === $keyword && isset( $value[0] ) )
 			) {
 				foreach ( $value as $key => $subschema ) {
 					$subschemas[ $child_path . '/' . $key ] = $subschema;
 				}
-			} elseif ( in_array( $keyword, [ 'items', 'additionalItems', 'additionalProperties', 'contains', 'propertyNames', 'not', 'if', 'then', 'else' ], true ) ) {
+			} elseif ( in_array( $keyword, self::SUBSCHEMA_KEYWORDS, true ) ) {
 				$subschemas[ $child_path ] = $value;
 			}
 
