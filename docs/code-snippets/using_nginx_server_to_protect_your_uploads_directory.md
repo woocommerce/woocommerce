@@ -95,9 +95,9 @@ If Site Health reports that WooCommerce could not verify uploads directory prote
 
 Site Health only checks your site's own address, using a file it creates. It can't see rules that only apply to some file types, `server` blocks for other addresses, or copies held by a cache. So also:
 
-- Unless your store uses **Redirect only**, open the URL of one of your downloadable files directly in a private browser window. NGINX should return a 404 Not Found error.
+- Unless your store uses **Redirect only**, open the URL of a downloadable file stored in the WooCommerce uploads directory, one whose URL contains `/woocommerce_uploads/`, directly in a private browser window. NGINX should return a 404 Not Found error.
 - If your store doesn't use **Redirect only** and your configuration has WordPress's multisite rewrite rules, open that file URL again with an extra folder name, such as `test`, added just before `/wp-content`. For example, `https://example.com/wp-content/uploads/woocommerce_uploads/2026/12/ebook.pdf` becomes `https://example.com/test/wp-content/uploads/woocommerce_uploads/2026/12/ebook.pdf`. If WordPress is installed in a folder such as `/blog`, the extra folder name goes after it: `/blog/test/wp-content/...`. NGINX should return a 403 Forbidden error.
-- With **Redirect only**, take the URL of one of your downloadable files, remove the file name, and open the folder that's left, such as `https://example.com/wp-content/uploads/woocommerce_uploads/2026/12/`. It shouldn't list files. Site Health checks a test folder it creates, not the folders that hold your files.
+- With **Redirect only**, take the URL of a downloadable file whose URL contains `/woocommerce_uploads/`, remove the file name, and open the folder that's left, such as `https://example.com/wp-content/uploads/woocommerce_uploads/2026/12/`. It shouldn't list files. Site Health checks a test folder it creates, not the folders that hold your files.
 - Test a download from an order to make sure customers can still get their files.
 
 The rules only cover the `woocommerce_uploads` directory. Downloadable files stored anywhere else, such as the media library, can be opened by anyone who has the URL.

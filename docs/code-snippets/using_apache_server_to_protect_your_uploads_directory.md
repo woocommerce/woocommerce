@@ -74,8 +74,8 @@ If Site Health reports that WooCommerce could not verify uploads directory prote
 
 Site Health only checks your site's own address, using a file it creates. It can't see rules that only apply to some file types, virtual hosts for other addresses, or copies held by a cache. So also:
 
-- Unless your store uses **Redirect only**, open the URL of one of your downloadable files directly in a private browser window. Apache should return a 403 Forbidden error.
-- With **Redirect only**, take the URL of one of your downloadable files, remove the file name, and open the folder that's left, such as `https://example.com/wp-content/uploads/woocommerce_uploads/2026/12/`. It shouldn't list files. Site Health checks a test folder it creates, not the folders that hold your files.
+- Unless your store uses **Redirect only**, open the URL of a downloadable file stored in the WooCommerce uploads directory, one whose URL contains `/woocommerce_uploads/`, directly in a private browser window. Apache should return a 403 Forbidden error.
+- With **Redirect only**, take the URL of a downloadable file whose URL contains `/woocommerce_uploads/`, remove the file name, and open the folder that's left, such as `https://example.com/wp-content/uploads/woocommerce_uploads/2026/12/`. It shouldn't list files. Site Health checks a test folder it creates, not the folders that hold your files.
 - Test a download from an order to make sure customers can still get their files.
 
 The rules only cover the `woocommerce_uploads` directory. Downloadable files stored anywhere else, such as the media library, can be opened by anyone who has the URL.
