@@ -44,7 +44,7 @@
 		height: 20px;
 		border: 1px solid $gray-600;
 		border-radius: 16px;
-		margin-right: $gap;
+		margin-inline-end: $gap;
 		display: inline-block;
 	}
 
@@ -60,19 +60,7 @@
 		position: absolute;
 		width: 14px;
 		height: 14px;
-		left: 4px;
-	}
-}
-
-body.rtl .woocommerce-profiler-choice {
-	input + label::before {
-		margin-left: $gap;
-		margin-right: 0;
-	}
-
-	input[data-selected] + label::after {
-		left: auto;
-		right: 4px;
+		inset-inline-start: 4px;
 	}
 }
 
