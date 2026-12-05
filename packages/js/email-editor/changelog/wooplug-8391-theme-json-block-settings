@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Show the background image notice only on blocks that offer a background image. Shadow is now turned off in the email editor PHP package, so update both packages together.

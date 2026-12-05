@@ -8,6 +8,7 @@
 declare( strict_types = 1 );
 namespace Automattic\WooCommerce\EmailEditor\Tests\Integration\Integrations\Core;
 
+use Automattic\WooCommerce\EmailEditor\Engine\Theme_Controller;
 use Automattic\WooCommerce\EmailEditor\Integrations\Core\Initializer;
 
 /**
@@ -48,6 +49,62 @@ class Initializer_Test extends \Email_Editor_Integration_Test_Case {
 		$this->assertNotFalse( has_filter( 'woocommerce_email_editor_theme_json', array( $this->initializer, 'adjust_theme_json' ) ) );
 		$this->assertNotFalse( has_filter( 'safe_style_css', array( $this->initializer, 'allow_styles' ) ) );
 		$this->assertNotFalse( has_action( 'woocommerce_email_editor_render_start', array( $this->initializer, 'reset_renderers' ) ) );
+	}
+
+	/**
+	 * Test that background images are allowed only on the blocks whose renderer supports them.
+	 */
+	public function testItAllowsBackgroundImagesOnlyOnSupportedBlocks(): void {
+		$settings = $this->get_adjusted_theme_settings();
+
+		$blocks_with_background_image = array_keys(
+			array_filter(
+				$settings['blocks'],
+				function ( array $block_settings ): bool {
+					return $block_settings['background']['backgroundImage'] ?? false;
+				}
+			)
+		);
+
+		$this->assertFalse( $settings['background']['backgroundImage'] );
+		$this->assertEqualsCanonicalizing(
+			array( 'core/column', 'core/columns', 'core/group', 'core/quote' ),
+			$blocks_with_background_image
+		);
+	}
+
+	/**
+	 * Test that the settings override the options WordPress turns on by default.
+	 */
+	public function testItTurnsOffUnsupportedOptionsThatCoreTurnsOn(): void {
+		$core_settings = \WP_Theme_JSON_Resolver::get_core_data()->get_settings();
+		$settings      = $this->get_adjusted_theme_settings();
+
+		$this->assertTrue( $core_settings['blocks']['core/image']['lightbox']['allowEditing'] );
+		$this->assertFalse( $settings['blocks']['core/image']['lightbox']['allowEditing'] );
+
+		$this->assertTrue( $core_settings['shadow']['defaultPresets'] );
+		$this->assertFalse( $settings['shadow']['defaultPresets'] );
+	}
+
+	/**
+	 * Test that the button color is off in container blocks and stays on for the Styles sidebar.
+	 */
+	public function testItTurnsOffButtonColorOnlyInContainerBlocks(): void {
+		$settings = $this->get_adjusted_theme_settings();
+
+		$this->assertFalse( $settings['blocks']['core/group']['color']['button'] );
+		$this->assertTrue( $settings['color']['button'] );
+	}
+
+	/**
+	 * Get the settings of the email theme with the core blocks adjustments.
+	 *
+	 * @return array
+	 */
+	private function get_adjusted_theme_settings(): array {
+		$base_theme = $this->di_container->get( Theme_Controller::class )->get_base_theme();
+		return $this->initializer->adjust_theme_json( $base_theme )->get_settings();
 	}
 
 	/**
