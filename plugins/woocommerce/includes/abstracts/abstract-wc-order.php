@@ -1172,6 +1172,22 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	*/
 
 	/**
+	 * Remove the items of a type, or all items, in memory, like remove_order_items(). The order data store deletes
+	 * the rows when the order is saved.
+	 *
+	 * @since 11.5.0
+	 * @param string|null $type Order item type. Default null.
+	 * @throws WC_Data_Exception When the data store deletes items right away instead of on save.
+	 */
+	public function stage_order_items_removal( $type = null ): void {
+		$this->refuse_unstaged( 'remove_order_items' );
+		if ( ! $this->data_store_supports_deferred_item_deletion() ) {
+			throw new WC_Data_Exception( 'woocommerce_data_staging_unsupported', __( 'The order data store deletes items right away, so this change cannot wait for the save.', 'woocommerce' ), 400 );
+		}
+		$this->remove_order_items( $type );
+	}
+
+	/**
 	 * Remove all line items (products, coupons, shipping, taxes) from the order.
 	 *
 	 * The items are cleared from the in-memory order immediately, but core data stores defer
@@ -1763,6 +1779,55 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	 * @return true|WP_Error True if applied, error if not.
 	 */
 	public function apply_coupon( $raw_coupon ) {
+		$coupon = $this->prepare_coupon( $raw_coupon );
+		if ( is_wp_error( $coupon ) ) {
+			return $coupon;
+		}
+
+		// Read before the save: when the save itself records the usage, the status hook has already counted this coupon.
+		$recorded_before_save = $this->has_recorded_coupon_usage();
+
+		$this->save();
+
+		// Recalculate totals and taxes.
+		$this->recalculate_coupons();
+
+		$this->record_coupon_usage( $coupon, $recorded_before_save );
+
+		return true;
+	}
+
+	/**
+	 * Apply a coupon to the order and recalculate totals and taxes in memory, like apply_coupon(), but do not save.
+	 * The coupon usage is recorded after the next save.
+	 *
+	 * @since 11.5.0
+	 * @param string|WC_Coupon $raw_coupon Coupon code or object.
+	 * @return true|WP_Error True if applied, error if not.
+	 */
+	public function stage_coupon( $raw_coupon ) {
+		$this->refuse_unstaged( 'apply_coupon', 'recalculate_coupons', 'calculate_totals', 'calculate_taxes', 'update_taxes' );
+
+		$coupon = $this->prepare_coupon( $raw_coupon );
+		if ( is_wp_error( $coupon ) ) {
+			return $coupon;
+		}
+
+		$recorded_before_save = $this->has_recorded_coupon_usage();
+		$this->stage_recalculated_coupons();
+		$this->defer_until_saved( fn() => $this->record_coupon_usage( $coupon, $recorded_before_save ) );
+
+		return true;
+	}
+
+	/**
+	 * Check a coupon, apply it to the items in memory, and fire the applied coupon action, for apply_coupon() and
+	 * stage_coupon().
+	 *
+	 * @param string|WC_Coupon $raw_coupon Coupon code or object.
+	 * @return WC_Coupon|WP_Error The coupon, or the reason it does not apply.
+	 */
+	private function prepare_coupon( $raw_coupon ) {
 		if ( is_a( $raw_coupon, 'WC_Coupon' ) ) {
 			$coupon = $raw_coupon;
 		} elseif ( is_string( $raw_coupon ) ) {
@@ -1827,28 +1892,39 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		do_action( 'woocommerce_order_applied_coupon', $coupon, $this );
 
 		$this->set_coupon_discount_amounts( $discounts );
+
+		return $coupon;
+	}
+
+	/**
+	 * Whether the stored order has recorded its coupon usage.
+	 *
+	 * @return bool
+	 */
+	private function has_recorded_coupon_usage(): bool {
 		/**
 		 * Data store wrapper.
 		 *
 		 * @var WC_Data_Store $order_data_store
 		 */
 		$order_data_store = $this->get_data_store();
-		// Read before the save: when the save itself records the usage, the status hook has already counted this coupon.
-		$recorded_before_save = $order_data_store->has_callable( 'get_recorded_coupon_usage_counts' ) && $order_data_store->get_recorded_coupon_usage_counts( $this );
+		return $order_data_store->has_callable( 'get_recorded_coupon_usage_counts' ) && $order_data_store->get_recorded_coupon_usage_counts( $this );
+	}
 
-		$this->save();
-
-		// Recalculate totals and taxes.
-		$this->recalculate_coupons();
-
-		// Record usage so counts and validation is correct.
+	/**
+	 * Record the usage of an applied coupon so counts and validation are correct, after the order is saved.
+	 *
+	 * @param WC_Coupon $coupon               Applied coupon.
+	 * @param bool      $recorded_before_save Whether the order had recorded its coupon usage before the save.
+	 */
+	private function record_coupon_usage( WC_Coupon $coupon, bool $recorded_before_save ): void {
 		$used_by = $this->get_user_id();
 
 		if ( ! $used_by && is_callable( array( $this, 'get_billing_email' ) ) ) {
 			$used_by = $this->get_billing_email();
 		}
 
-		if ( $recorded_before_save && $order_data_store->has_callable( 'get_recorded_coupon_usage_counts' ) && $order_data_store->get_recorded_coupon_usage_counts( $this ) ) {
+		if ( $recorded_before_save && $this->has_recorded_coupon_usage() ) {
 			$coupon->increase_usage_count( $used_by, $this instanceof WC_Order ? $this : null );
 			if ( $coupon->get_id() ) {
 				$this->save_coupon_usage_identities( array( $coupon->get_id() => $used_by ) + $this->get_coupon_usage_identities() );
@@ -1857,7 +1933,6 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 
 		wc_update_coupon_usage_counts( $this->get_id() );
 
-		return true;
 	}
 
 	/**
@@ -1978,6 +2053,31 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	 * @return bool TRUE if coupon was removed, FALSE otherwise.
 	 */
 	public function remove_coupon( $code ) {
+		return $this->remove_coupon_line( $code, false );
+	}
+
+	/**
+	 * Remove a coupon from the order and recalculate totals and taxes in memory, like remove_coupon(), but do not
+	 * save. The coupon line is deleted, its usage given back and woocommerce_order_removed_coupon fired after the
+	 * next save.
+	 *
+	 * @since 11.5.0
+	 * @param  string $code Coupon code.
+	 * @return bool TRUE if coupon was removed, FALSE otherwise.
+	 */
+	public function stage_coupon_removal( $code ) {
+		$this->refuse_unstaged( 'remove_coupon', 'recalculate_coupons', 'calculate_totals', 'calculate_taxes', 'update_taxes' );
+		return $this->remove_coupon_line( $code, true );
+	}
+
+	/**
+	 * Remove a coupon line, for remove_coupon() and stage_coupon_removal().
+	 *
+	 * @param string $code   Coupon code.
+	 * @param bool   $staged Whether to leave the writes for after the next save.
+	 * @return bool TRUE if coupon was removed, FALSE otherwise.
+	 */
+	private function remove_coupon_line( $code, bool $staged ) {
 		$coupons = $this->get_items( 'coupon' );
 		/**
 		 * Data store wrapper.
@@ -1999,6 +2099,25 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 				$stored_item = $this->get_item( $item_key, false );
 				$this->remove_item( $item_key );
 				$coupon_object = new WC_Coupon( $code );
+
+				if ( $staged ) {
+					// The line is deleted after the save, so that releasing the usage can still claim it.
+					$this->items_to_delete = array_values( array_filter( $this->items_to_delete, static fn( $item ) => $item !== $stored_item ) );
+					$this->stage_recalculated_coupons();
+					$this->defer_until_saved(
+						function () use ( $has_recorded, $stored_item, $coupon_object, $used_by ) {
+							if ( $has_recorded ) {
+								$this->release_removed_coupon_usage( $stored_item, $coupon_object, $used_by );
+							}
+							if ( $stored_item instanceof WC_Order_Item && $stored_item->get_id() ) {
+								$stored_item->delete();
+							}
+							/** This action is documented below. */
+							do_action( 'woocommerce_order_removed_coupon', $coupon_object, $this ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingSinceComment
+						}
+					);
+					return true;
+				}
 
 				if ( $has_recorded ) {
 					$this->release_removed_coupon_usage( $stored_item, $coupon_object, $used_by );
@@ -2151,6 +2270,55 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	 * @return void
 	 */
 	public function recalculate_coupons() {
+		$this->apply_coupons_to_items();
+
+		// Recalculate totals and taxes.
+		$this->calculate_totals( true );
+	}
+
+	/**
+	 * Apply all coupons in this order again to all line items and recalculate totals and taxes in memory, like
+	 * recalculate_coupons(), but do not save.
+	 *
+	 * @since 11.5.0
+	 * @return void
+	 */
+	public function stage_recalculated_coupons() {
+		$this->refuse_unstaged( 'recalculate_coupons', 'calculate_totals', 'calculate_taxes', 'update_taxes' );
+		$this->apply_coupons_to_items();
+		$this->stage_totals( true );
+	}
+
+	/**
+	 * Refuse a stage method when the order class overrides one of these saving methods without its stage method.
+	 *
+	 * @param string ...$methods Saving methods that the stage method stands in for, itself and the ones it calls.
+	 * @throws WC_Data_Exception When the class has not adopted a stage method.
+	 */
+	protected function refuse_unstaged( string ...$methods ): void {
+		$stage_methods = array(
+			'add_product'         => 'stage_product_item',
+			'apply_coupon'        => 'stage_coupon',
+			'remove_coupon'       => 'stage_coupon_removal',
+			'remove_order_items'  => 'stage_order_items_removal',
+			'recalculate_coupons' => 'stage_recalculated_coupons',
+			'calculate_shipping'  => 'stage_shipping_total',
+			'calculate_taxes'     => 'stage_taxes',
+			'update_taxes'        => 'stage_tax_items',
+			'calculate_totals'    => 'stage_totals',
+			'update_status'       => 'stage_status',
+			'payment_complete'    => 'stage_payment_complete',
+			'add_order_note'      => 'stage_order_note',
+		);
+		$this->refuse_unstaged_overrides( array_intersect_key( $stage_methods, array_flip( $methods ) ) );
+	}
+
+	/**
+	 * Reset the line totals and apply the coupons of the order again, in memory.
+	 *
+	 * @return void
+	 */
+	private function apply_coupons_to_items() {
 		// Reset line item totals.
 		foreach ( $this->get_items() as $item ) {
 			$item->set_total( $item->get_subtotal() );
@@ -2201,9 +2369,6 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 
 		$this->set_coupon_discount_amounts( $discounts );
 		$this->set_item_discount_amounts( $discounts );
-
-		// Recalculate totals and taxes.
-		$this->calculate_totals( true );
 	}
 
 	/**
@@ -2369,6 +2534,50 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	 * @return int
 	 */
 	public function add_product( $product, $qty = 1, $args = array() ) {
+		list( $item, $args ) = $this->build_product_item( $product, $qty, $args );
+		$item->set_order_id( $this->get_id() );
+		$item->save();
+		$this->add_item( $item );
+		wc_do_deprecated_action( 'woocommerce_order_add_product', array( $this->get_id(), $item->get_id(), $product, $qty, $args ), '3.0', 'woocommerce_new_order_item action instead' );
+		wp_cache_delete( 'order-needs-processing-' . $this->get_id(), 'orders' );
+		return $item->get_id();
+	}
+
+	/**
+	 * Build a product line item and add it to the order in memory, like add_product(), but do not save the item.
+	 * The next save() of the order writes it.
+	 *
+	 * @since 11.5.0
+	 * @param  WC_Product $product Product object.
+	 * @param  int        $qty Quantity to add.
+	 * @param  array      $args Args for the added product, including an optional tax location for its price.
+	 * @return WC_Order_Item_Product The item, without an ID.
+	 * @throws WC_Data_Exception On a staged order, when code listens on the deprecated woocommerce_order_add_product action.
+	 */
+	public function stage_product_item( $product, $qty = 1, $args = array() ) {
+		$this->refuse_unstaged( 'add_product' );
+		list( $item, $args ) = $this->build_product_item( $product, $qty, $args );
+		$item->set_order_id( $this->get_id() );
+		$this->add_item( $item );
+		if ( has_action( 'woocommerce_order_add_product' ) ) {
+			if ( $this->is_staged() ) {
+				throw new WC_Data_Exception( 'woocommerce_data_staging_unsupported', __( 'This change cannot be staged, because code listens on the deprecated woocommerce_order_add_product hook, which has no phase-named action. Use the woocommerce_new_order_item action instead.', 'woocommerce' ), 400 ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- A plain text message for a client.
+			}
+			wc_do_deprecated_action( 'woocommerce_order_add_product', array( $this->get_id(), $item->get_id(), $product, $qty, $args ), '3.0', 'woocommerce_new_order_item action instead' );
+		}
+		wp_cache_delete( 'order-needs-processing-' . $this->get_id(), 'orders' );
+		return $item;
+	}
+
+	/**
+	 * Build a product line item for add_product() and stage_product_item(), without saving it.
+	 *
+	 * @param  WC_Product $product Product object.
+	 * @param  int        $qty Quantity to add.
+	 * @param  array      $args Args for the added product.
+	 * @return array{0: WC_Order_Item_Product, 1: array} The item, and the args after the defaults.
+	 */
+	private function build_product_item( $product, $qty, $args ) {
 		if ( $product ) {
 			$order = ArrayUtil::get_value_or_default( $args, 'order' );
 			$total = wc_get_price_excluding_tax(
@@ -2414,12 +2623,8 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		$item = wc_get_container()->get( LegacyProxy::class )->get_instance_of( WC_Order_Item_Product::class );
 		$item->set_props( $args );
 		$item->set_backorder_meta();
-		$item->set_order_id( $this->get_id() );
-		$item->save();
-		$this->add_item( $item );
-		wc_do_deprecated_action( 'woocommerce_order_add_product', array( $this->get_id(), $item->get_id(), $product, $qty, $args ), '3.0', 'woocommerce_new_order_item action instead' );
-		wp_cache_delete( 'order-needs-processing-' . $this->get_id(), 'orders' );
-		return $item->get_id();
+
+		return array( $item, $args );
 	}
 
 	/*
@@ -2477,6 +2682,29 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	 * @return float
 	 */
 	public function calculate_shipping() {
+		$this->sum_shipping_total();
+		$this->save();
+
+		return $this->get_shipping_total();
+	}
+
+	/**
+	 * Calculate the shipping total in memory, like calculate_shipping(), but do not save.
+	 *
+	 * @since 11.5.0
+	 * @return float Shipping total.
+	 */
+	public function stage_shipping_total() {
+		$this->refuse_unstaged( 'calculate_shipping' );
+		$this->sum_shipping_total();
+
+		return (float) $this->get_shipping_total();
+	}
+
+	/**
+	 * Set the shipping total from the shipping lines.
+	 */
+	private function sum_shipping_total(): void {
 		$shipping_total = 0;
 
 		foreach ( $this->get_shipping_methods() as $shipping ) {
@@ -2484,9 +2712,6 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		}
 
 		$this->set_shipping_total( $shipping_total );
-		$this->save();
-
-		return $this->get_shipping_total();
 	}
 
 	/**
@@ -2621,6 +2846,30 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	 * @return void
 	 */
 	public function calculate_taxes( $args = array() ) {
+		$this->calculate_item_taxes( $args );
+		$this->update_taxes();
+	}
+
+	/**
+	 * Calculate the taxes of the items and update the tax items in memory, like calculate_taxes(), but do not save.
+	 *
+	 * @since 11.5.0
+	 * @param array $args Override the tax location.
+	 * @return void
+	 */
+	public function stage_taxes( $args = array() ) {
+		$this->refuse_unstaged( 'calculate_taxes', 'update_taxes' );
+		$this->calculate_item_taxes( $args );
+		$this->stage_tax_items();
+	}
+
+	/**
+	 * Calculate the taxes of the line, fee and shipping items in memory.
+	 *
+	 * @param array $args Override the tax location.
+	 * @return void
+	 */
+	private function calculate_item_taxes( $args ) {
 		do_action( 'woocommerce_order_before_calculate_taxes', $args, $this );
 
 		$calculate_tax_for  = $this->get_tax_location( $args );
@@ -2654,8 +2903,6 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 				$item->set_taxes( false );
 			}
 		}
-
-		$this->update_taxes();
 	}
 
 	/**
@@ -2679,6 +2926,30 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	 * @return void
 	 */
 	public function update_taxes() {
+		$this->set_tax_items( true );
+		$this->save();
+	}
+
+	/**
+	 * Update the tax items of the order from the item taxes in memory, like update_taxes(), but do not save.
+	 * The next save() writes the changed tax items with the other items of the order.
+	 *
+	 * @since 11.5.0
+	 * @return void
+	 */
+	protected function stage_tax_items() {
+		$this->refuse_unstaged( 'update_taxes' );
+		$this->set_tax_items( false );
+	}
+
+	/**
+	 * Update the tax items of the order from the item taxes. update_taxes() saves each kept tax item at the
+	 * point where it always did; stage_tax_items() leaves them to the order save.
+	 *
+	 * @param bool $save_kept_items Whether to save each kept tax item right away.
+	 * @return void
+	 */
+	private function set_tax_items( bool $save_kept_items ) {
 		$cart_taxes     = array();
 		$shipping_taxes = array();
 		$existing_taxes = $this->get_taxes();
@@ -2727,7 +2998,9 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			$tax->set_shipping_tax_total( ! empty( $shipping_taxes[ $tax_rate_id ] ) ? $shipping_taxes[ $tax_rate_id ] : 0 );
 
 			$saved_rate_ids[] = $tax_rate_id;
-			$tax->save();
+			if ( $save_kept_items ) {
+				$tax->save();
+			}
 		}
 
 		$new_rate_ids = wp_parse_id_list( array_diff( array_keys( $cart_taxes + $shipping_taxes ), $saved_rate_ids ) );
@@ -2750,7 +3023,6 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 
 		$this->set_shipping_tax( array_sum( $shipping_taxes ) );
 		$this->set_cart_tax( array_sum( $cart_taxes ) );
-		$this->save();
 	}
 
 	/**
@@ -2789,13 +3061,51 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	 * @return float calculated grand total.
 	 */
 	public function calculate_totals( $and_taxes = true ) {
+		$sums = $this->sum_totals_before_taxes( $and_taxes );
+
+		// Calculate taxes for items, shipping, discounts. Note; this also triggers save().
+		if ( $and_taxes ) {
+			$this->calculate_taxes();
+		}
+
+		$this->set_totals_after_taxes( $and_taxes, $sums );
+
+		$this->save();
+
+		return $this->get_total();
+	}
+
+	/**
+	 * Calculate totals, and taxes when asked, in memory, like calculate_totals(), but do not save.
+	 *
+	 * @since 11.5.0
+	 * @param  bool $and_taxes Calc taxes if true.
+	 * @return float calculated grand total.
+	 */
+	public function stage_totals( $and_taxes = true ) {
+		$this->refuse_unstaged( ...( $and_taxes ? array( 'calculate_totals', 'calculate_taxes', 'update_taxes' ) : array( 'calculate_totals' ) ) );
+		$sums = $this->sum_totals_before_taxes( $and_taxes );
+		if ( $and_taxes ) {
+			$this->stage_taxes();
+		}
+		$this->set_totals_after_taxes( $and_taxes, $sums );
+
+		return $this->get_total();
+	}
+
+	/**
+	 * The first part of calculate_totals(), before the taxes: fire the before action, set the shipping total,
+	 * cap negative fees, and return the sums the second part needs.
+	 *
+	 * @param bool $and_taxes Whether the taxes are calculated too.
+	 * @return array{fees_total: float, cart_subtotal: float, cart_total: float, price_decimals: int}
+	 */
+	private function sum_totals_before_taxes( $and_taxes ): array {
 		do_action( 'woocommerce_order_before_calculate_totals', $and_taxes, $this );
 
-		$fees_total        = 0;
-		$shipping_total    = 0;
-		$cart_subtotal_tax = 0;
-		$cart_total_tax    = 0;
-		$price_decimals    = wc_get_price_decimals();
+		$fees_total     = 0;
+		$shipping_total = 0;
+		$price_decimals = wc_get_price_decimals();
 
 		$cart_subtotal = $this->get_cart_subtotal_for_order();
 		$cart_total    = (float) $this->get_cart_total_for_order();
@@ -2821,10 +3131,29 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			$fees_total += (float) $item->get_total();
 		}
 
-		// Calculate taxes for items, shipping, discounts. Note; this also triggers save().
-		if ( $and_taxes ) {
-			$this->calculate_taxes();
-		}
+		return array(
+			'fees_total'     => $fees_total,
+			'cart_subtotal'  => $cart_subtotal,
+			'cart_total'     => $cart_total,
+			'price_decimals' => $price_decimals,
+		);
+	}
+
+	/**
+	 * The second part of calculate_totals(), after the taxes: set the discount and order totals, the cost of
+	 * goods, and fire the after action.
+	 *
+	 * @param bool  $and_taxes Whether the taxes were calculated too.
+	 * @param array $sums      Sums from sum_totals_before_taxes().
+	 * @return void
+	 */
+	private function set_totals_after_taxes( $and_taxes, array $sums ) {
+		$fees_total        = $sums['fees_total'];
+		$cart_subtotal     = $sums['cart_subtotal'];
+		$cart_total        = $sums['cart_total'];
+		$price_decimals    = $sums['price_decimals'];
+		$cart_subtotal_tax = 0;
+		$cart_total_tax    = 0;
 
 		// Sum taxes again so we can work out how much tax was discounted. This uses original values, not those possibly rounded to 2dp.
 		foreach ( $this->get_items() as $item ) {
@@ -2855,10 +3184,6 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		 * @since 3.3.0
 		 */
 		do_action( 'woocommerce_order_after_calculate_totals', $and_taxes, $this );
-
-		$this->save();
-
-		return $this->get_total();
 	}
 
 	/**
