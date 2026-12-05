@@ -47,5 +47,6 @@ export function getPriceFilterData(
 		currentMax: maxPrice,
 		min: minPrice,
 		max: maxPrice,
+		currency,
 	};
 }
