@@ -460,6 +460,8 @@ export class Shipping extends Component {
 				),
 				content: (
 					<Connect
+						// The value WooCommerce Shipping sends, so WordPress.com shows its branded connection screen.
+						from="woocommerce-shipping"
 						redirectUrl={ this.jetpackAuthRedirectUrl }
 						completeStep={ this.completeStep }
 						onConnect={ () => {

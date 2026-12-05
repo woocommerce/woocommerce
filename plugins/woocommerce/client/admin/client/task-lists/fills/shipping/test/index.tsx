@@ -82,6 +82,14 @@ describe( 'Shipping', () => {
 		);
 	} );
 
+	it( 'asks WordPress.com for the WooCommerce Shipping connection flow', () => {
+		const connectStep = new Shipping( props )
+			.getSteps()
+			.find( ( step: { key: string } ) => step.key === 'connect' );
+
+		expect( connectStep.content.props.from ).toBe( 'woocommerce-shipping' );
+	} );
+
 	it( 'treats US shipping partners with slugs as installable', () => {
 		expect( hasInstallableSlug( usShippingPartner ) ).toBe( true );
 	} );
