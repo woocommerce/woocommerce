@@ -132,6 +132,79 @@ class UsersTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Only the administrator role is a user-management administrator role by default.
+	 */
+	public function test_get_user_management_administrator_roles_defaults_to_administrator(): void {
+		$this->assertSame( array( 'administrator' ), Users::get_user_management_administrator_roles() );
+	}
+
+	/**
+	 * @testdox The user-management administrator roles filter adds roles, ignores invalid entries and always keeps administrator.
+	 */
+	public function test_get_user_management_administrator_roles_cleans_filtered_list(): void {
+		add_filter(
+			'woocommerce_user_management_administrator_roles',
+			fn() => array( 'editor', 'editor', 42, null, array( 'author' ), '' )
+		);
+
+		$this->assertSame( array( 'administrator', 'editor' ), Users::get_user_management_administrator_roles(), 'Duplicates, non-strings and empty strings should be dropped, and administrator kept' );
+	}
+
+	/**
+	 * @testdox A filter that returns something other than an array leaves only administrator.
+	 */
+	public function test_get_user_management_administrator_roles_ignores_invalid_filter_result(): void {
+		add_filter( 'woocommerce_user_management_administrator_roles', fn() => 'editor' );
+
+		$this->assertSame( array( 'administrator' ), Users::get_user_management_administrator_roles() );
+	}
+
+	/**
+	 * @testdox A filter callback that checks the user-management administrator roles again gets the default list instead of recursing.
+	 */
+	public function test_get_user_management_administrator_roles_does_not_recurse(): void {
+		$depth       = 0;
+		$nested_seen = null;
+		add_filter(
+			'woocommerce_user_management_administrator_roles',
+			function ( $roles ) use ( &$depth, &$nested_seen ) {
+				++$depth;
+				if ( $depth > 3 ) {
+					return $roles;
+				}
+				$nested_seen = Users::get_user_management_administrator_roles();
+				$roles[]     = 'editor';
+				return $roles;
+			}
+		);
+
+		$outer = Users::get_user_management_administrator_roles();
+
+		$this->assertSame( 1, $depth, 'The filter should run once, not again from inside its own callback' );
+		$this->assertSame( array( 'administrator' ), $nested_seen, 'The nested call should get the default list' );
+		$this->assertSame( array( 'administrator', 'editor' ), $outer, 'The outer call should get the filtered list' );
+
+		$depth = 0;
+		Users::get_user_management_administrator_roles();
+		$this->assertSame( 1, $depth, 'The filter should run again on the next call, so the guard was released' );
+	}
+
+	/**
+	 * @testdox User-management administrator role checks follow the filtered role list.
+	 */
+	public function test_has_user_management_administrator_role(): void {
+		$admin  = self::factory()->user->create( array( 'role' => 'administrator' ) );
+		$editor = self::factory()->user->create( array( 'role' => 'editor' ) );
+
+		$this->assertTrue( Users::has_user_management_administrator_role( $admin ), 'Administrator' );
+		$this->assertFalse( Users::has_user_management_administrator_role( $editor ), 'Unlisted role' );
+
+		add_filter( 'woocommerce_user_management_administrator_roles', fn( $roles ) => array_merge( $roles, array( 'editor' ) ) );
+
+		$this->assertTrue( Users::has_user_management_administrator_role( $editor ), 'Listed role' );
+	}
+
+	/**
 	 * Creates a new subsite on the network.
 	 *
 	 * This work is expensive, so should probably be moved to the bootstrap phase (if we detect the tests are running in
