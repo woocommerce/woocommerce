@@ -7,6 +7,8 @@ declare( strict_types = 1 );
 
 namespace Automattic\WooCommerce\Internal\Admin\Settings\Search;
 
+use Automattic\WooCommerce\Enums\SettingsSearchResultKind;
+
 defined( 'ABSPATH' ) || exit;
 
 /**
@@ -16,17 +18,6 @@ defined( 'ABSPATH' ) || exit;
  * a group of settings, a setting, or an item registered by a search provider.
  */
 class SearchEntries {
-
-	public const KIND_TAB     = 'tab';
-	public const KIND_SECTION = 'section';
-	public const KIND_GROUP   = 'group';
-	public const KIND_SETTING = 'setting';
-	public const KIND_ITEM    = 'item';
-
-	/**
-	 * Something that the screen offers to install, like a payment extension.
-	 */
-	public const KIND_SUGGESTION = 'suggestion';
 
 	/**
 	 * Query argument with the id of the setting to locate when a settings screen opens.
@@ -62,7 +53,7 @@ class SearchEntries {
 	public static function create( array $args ): array {
 		return array_merge(
 			array(
-				'kind'        => self::KIND_ITEM,
+				'kind'        => SettingsSearchResultKind::ITEM,
 				'id'          => '',
 				'tab'         => '',
 				'section'     => '',

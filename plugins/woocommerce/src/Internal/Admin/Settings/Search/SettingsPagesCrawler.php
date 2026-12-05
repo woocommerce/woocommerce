@@ -7,6 +7,7 @@ declare( strict_types = 1 );
 
 namespace Automattic\WooCommerce\Internal\Admin\Settings\Search;
 
+use Automattic\WooCommerce\Enums\SettingsSearchResultKind;
 use WC_Admin_Settings;
 use WC_Settings_Page;
 
@@ -14,6 +15,10 @@ defined( 'ABSPATH' ) || exit;
 
 /**
  * Builds search entries from the settings pages (tabs), their sections and their settings arrays.
+ *
+ * Besides the usual keys, a setting or a group title in a settings array can have a 'search_keywords' key:
+ * an array of other words that it should be found by, which are not shown in the settings screen.
+ * The key is experimental, like the settings search itself, and can change.
  */
 class SettingsPagesCrawler {
 
@@ -74,7 +79,7 @@ class SettingsPagesCrawler {
 
 			$entries[] = SearchEntries::create(
 				array(
-					'kind'       => SearchEntries::KIND_TAB,
+					'kind'       => SettingsSearchResultKind::TAB,
 					'id'         => $tab,
 					'tab'        => $tab,
 					'title'      => $label,
@@ -127,7 +132,7 @@ class SettingsPagesCrawler {
 				);
 				$entries[] = SearchEntries::create(
 					array(
-						'kind'       => SearchEntries::KIND_SECTION,
+						'kind'       => SettingsSearchResultKind::SECTION,
 						'id'         => $section,
 						'tab'        => $tab,
 						'section'    => $section,
@@ -181,13 +186,12 @@ class SettingsPagesCrawler {
 				continue;
 			}
 
-			$id            = is_scalar( $field['id'] ?? null ) ? (string) $field['id'] : '';
-			$title         = SearchEntries::clean_text( $field['title'] ?? $field['name'] ?? '' );
-			$description   = SearchEntries::clean_text( $field['desc'] ?? '' );
-			$tip           = '';
-			$parent        = '';
-			$is_searchable = false !== ( $field['searchable'] ?? true );
-			$url           = SearchEntries::get_url( $tab, $section, $id );
+			$id          = is_scalar( $field['id'] ?? null ) ? (string) $field['id'] : '';
+			$title       = SearchEntries::clean_text( $field['title'] ?? $field['name'] ?? '' );
+			$description = SearchEntries::clean_text( $field['desc'] ?? '' );
+			$tip         = '';
+			$parent      = '';
+			$url         = SearchEntries::get_url( $tab, $section, $id );
 
 			if ( 'title' === $type ) {
 				// Groups often have no id. They get one from their title: it tells apart the groups of a section,
@@ -201,10 +205,10 @@ class SettingsPagesCrawler {
 					'label' => $title,
 					'url'   => $url,
 				);
-				if ( $group_crumb && $is_searchable ) {
+				if ( $group_crumb ) {
 					$entries[] = SearchEntries::create(
 						array(
-							'kind'        => SearchEntries::KIND_GROUP,
+							'kind'        => SettingsSearchResultKind::GROUP,
 							'id'          => $id,
 							'tab'         => $tab,
 							'section'     => $section,
@@ -241,7 +245,7 @@ class SettingsPagesCrawler {
 				$tip = SearchEntries::clean_text( $field['desc_tip'] );
 			}
 
-			if ( ! $is_searchable || 'hidden' === $type || '' === $title ) {
+			if ( 'hidden' === $type || '' === $title ) {
 				continue;
 			}
 
@@ -261,7 +265,7 @@ class SettingsPagesCrawler {
 			);
 
 			$entry = array(
-				'kind'        => SearchEntries::KIND_SETTING,
+				'kind'        => SettingsSearchResultKind::SETTING,
 				'id'          => '' === $id ? sanitize_title( $title ) : $id,
 				'tab'         => $tab,
 				'section'     => $section,
@@ -311,8 +315,8 @@ class SettingsPagesCrawler {
 		try {
 			return $callback();
 		} catch ( \Throwable $e ) {
-			wc_get_logger()->debug(
-				sprintf( 'Settings search could not read the settings of tab "%1$s", section "%2$s": %3$s', $tab, $section, $e->getMessage() ),
+			wc_get_logger()->warning(
+				sprintf( 'Settings search could not read the settings of tab "%1$s", section "%2$s": %3$s: %4$s', $tab, $section, get_class( $e ), $e->getMessage() ),
 				array( 'source' => 'settings-search' )
 			);
 			return null;

@@ -7,6 +7,7 @@ declare( strict_types = 1 );
 
 namespace Automattic\WooCommerce\Internal\Admin\Settings\Search;
 
+use Automattic\WooCommerce\Enums\SettingsSearchResultKind;
 use WC_Settings_API;
 
 defined( 'ABSPATH' ) || exit;
@@ -14,6 +15,8 @@ defined( 'ABSPATH' ) || exit;
 /**
  * Builds search entries from the objects that declare their settings as form fields:
  * payment gateways, emails, integrations and shipping methods with global settings.
+ *
+ * A field can have a 'search_keywords' key, see SettingsPagesCrawler.
  */
 class SettingsApiCrawler {
 
@@ -57,23 +60,50 @@ class SettingsApiCrawler {
 				'url'   => SearchEntries::get_url( $tab ),
 			);
 
-			try {
-				foreach ( $get_objects() as $key => $instance ) {
-					if ( $instance instanceof WC_Settings_API ) {
-						// Emails are addressed by their key in the emails list, the others by their id.
-						$section = strtolower( 'email' === $tab ? (string) $key : (string) $instance->id );
-						array_push( $entries, ...$this->crawl_object( $instance, $tab, $section, $tab_crumb ) );
-					}
+			$objects = $this->call_guarded( $get_objects, $tab, '' );
+			foreach ( is_array( $objects ) ? $objects : array() as $key => $instance ) {
+				if ( ! $instance instanceof WC_Settings_API ) {
+					continue;
 				}
-			} catch ( \Throwable $e ) {
-				wc_get_logger()->debug(
-					sprintf( 'Settings search could not read the form fields of tab "%1$s": %2$s', $tab, $e->getMessage() ),
-					array( 'source' => 'settings-search' )
+
+				// Emails are addressed by their key in the emails list, the others by their id.
+				$section = strtolower( 'email' === $tab ? (string) $key : (string) $instance->id );
+				$found   = $this->call_guarded(
+					function () use ( $instance, $tab, $section, $tab_crumb ): array {
+						return $this->crawl_object( $instance, $tab, $section, $tab_crumb );
+					},
+					$tab,
+					$section
 				);
+				array_push( $entries, ...( is_array( $found ) ? $found : array() ) );
 			}
 		}
 
 		return $entries;
+	}
+
+	/**
+	 * Run code of objects that can come from plugins: discard its output and survive its errors, so that
+	 * one broken gateway, email, integration or shipping method doesn't hide the others.
+	 *
+	 * @param callable $callback The code to run.
+	 * @param string   $tab      The tab id, for the log.
+	 * @param string   $section  The section id of the object, empty when getting the list of objects.
+	 * @return mixed The value returned by the callback, null on error.
+	 */
+	private function call_guarded( callable $callback, string $tab, string $section ) {
+		ob_start();
+		try {
+			return $callback();
+		} catch ( \Throwable $e ) {
+			wc_get_logger()->warning(
+				sprintf( 'Settings search could not read the form fields of tab "%1$s", section "%2$s": %3$s: %4$s', $tab, $section, get_class( $e ), $e->getMessage() ),
+				array( 'source' => 'settings-search' )
+			);
+			return null;
+		} finally {
+			ob_end_clean();
+		}
 	}
 
 	/**
@@ -108,7 +138,7 @@ class SettingsApiCrawler {
 		$entries = array(
 			SearchEntries::create(
 				array(
-					'kind'        => SearchEntries::KIND_SECTION,
+					'kind'        => SettingsSearchResultKind::SECTION,
 					'id'          => $section,
 					'tab'         => $tab,
 					'section'     => $section,
@@ -126,7 +156,7 @@ class SettingsApiCrawler {
 		foreach ( is_array( $fields ) ? $fields : array() as $key => $field ) {
 			$type        = is_array( $field ) ? ( $field['type'] ?? 'text' ) : null;
 			$field_title = is_array( $field ) ? SearchEntries::clean_text( $field['title'] ?? '' ) : '';
-			if ( 'hidden' === $type || '' === $field_title || false === ( $field['searchable'] ?? true ) ) {
+			if ( 'hidden' === $type || '' === $field_title ) {
 				continue;
 			}
 
@@ -159,7 +189,7 @@ class SettingsApiCrawler {
 
 			$entries[] = SearchEntries::create(
 				array(
-					'kind'        => $is_group ? SearchEntries::KIND_GROUP : SearchEntries::KIND_SETTING,
+					'kind'        => $is_group ? SettingsSearchResultKind::GROUP : SettingsSearchResultKind::SETTING,
 					'id'          => $id,
 					'tab'         => $tab,
 					'section'     => $section,

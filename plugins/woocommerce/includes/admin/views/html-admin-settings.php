@@ -148,19 +148,18 @@ if (
 }
 
 // A settings search replaces the settings form with its results. The class can be missing or stale
-// mid-update (see above), in which case the regular settings screen is shown.
+// mid-update (see above), and the search can fail: in both cases the regular settings screen is shown.
+$settings_search_results = null;
 try {
 	if ( class_exists( SettingsSearchUI::class ) ) {
-		$settings_search_ui = wc_get_container()->get( SettingsSearchUI::class );
-		if ( $settings_search_ui->is_results_request() ) {
-			echo '<div class="wrap woocommerce">';
-			$settings_search_ui->render_results_screen( $tabs );
-			echo '</div>';
-			return;
-		}
+		$settings_search_results = wc_get_container()->get( SettingsSearchUI::class )->get_results_screen( $tabs );
 	}
 } catch ( \Throwable $e ) {
-	unset( $settings_search_ui );
+	$settings_search_results = null;
+}
+if ( is_string( $settings_search_results ) ) {
+	echo '<div class="wrap woocommerce">' . $settings_search_results . '</div>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Escaped by SettingsSearchUI.
+	return;
 }
 
 ?>

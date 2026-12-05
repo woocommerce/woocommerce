@@ -7,6 +7,10 @@ declare( strict_types = 1 );
 
 namespace Automattic\WooCommerce\Internal\Admin\Settings\Search;
 
+use Automattic\WooCommerce\Enums\SettingsSearchScope;
+use Automattic\WooCommerce\Enums\SettingsSearchFilterLinks;
+use Automattic\WooCommerce\Enums\SettingsSearchLayout;
+use Automattic\WooCommerce\Enums\SettingsSearchResultKind;
 use Automattic\WooCommerce\Admin\PageController;
 use Automattic\WooCommerce\Internal\Admin\WCAdminAssets;
 
@@ -46,6 +50,13 @@ class SettingsSearchUI {
 	 * @var SearchOptions
 	 */
 	private SearchOptions $options;
+
+	/**
+	 * Names of the kinds of results, null until they are needed.
+	 *
+	 * @var array<string, string>|null
+	 */
+	private ?array $kind_labels = null;
 
 	/**
 	 * Hook the loading of the scripts.
@@ -115,6 +126,7 @@ class SettingsSearchUI {
 			'dropdownLength'    => $this->options->get_preview_results(),
 			'showBadges'        => $this->options->are_badges_enabled(),
 			'highlightEnabled'  => $this->options->is_highlight_enabled(),
+			'shortcutEnabled'   => $this->options->is_shortcut_enabled(),
 			'kindLabels'        => $this->get_kind_labels(),
 		);
 
@@ -122,18 +134,51 @@ class SettingsSearchUI {
 	}
 
 	/**
-	 * Render the search results screen, for the search in the current request.
+	 * Get the HTML of the search results screen, when the current request is for it.
+	 *
+	 * Nothing is printed, so that a search that fails leaves no pieces of this screen in the page.
 	 *
 	 * @since 11.5.0
 	 *
 	 * @param array $tabs Tabs of the settings screen: labels keyed by tab id.
+	 * @return string|null Null when the request is not for the results screen, or when the search failed.
 	 */
-	public function render_results_screen( array $tabs ): void {
+	public function get_results_screen( array $tabs ): ?string {
+		if ( ! $this->is_results_request() ) {
+			return null;
+		}
+
+		ob_start();
+		try {
+			$this->render_results_screen( $tabs );
+			$html = (string) ob_get_contents();
+		} catch ( \Throwable $e ) {
+			wc_get_logger()->warning(
+				sprintf( 'The settings search results screen could not be shown: %1$s: %2$s', get_class( $e ), $e->getMessage() ),
+				array( 'source' => 'settings-search' )
+			);
+			return null;
+		} finally {
+			ob_end_clean();
+		}
+
+		// The script of the settings form fails without the form, which this screen doesn't have.
+		wp_dequeue_script( 'woocommerce_settings' );
+
+		return $html;
+	}
+
+	/**
+	 * Render the search results screen, for the search in the current request.
+	 *
+	 * @param array $tabs Tabs of the settings screen: labels keyed by tab id.
+	 */
+	private function render_results_screen( array $tabs ): void {
 		$query    = $this->get_query_arg( SearchEntries::SEARCH_ARG );
 		$scope    = $this->get_scope();
 		$filter   = $this->get_filter();
 		$base_url = add_query_arg( SearchEntries::SEARCH_ARG, rawurlencode( $query ), admin_url( 'admin.php?page=wc-settings' ) );
-		$base_url = 'all' === $scope ? $base_url : add_query_arg( self::SCOPE_ARG, $scope, $base_url );
+		$base_url = SettingsSearchScope::ALL === $scope ? $base_url : add_query_arg( self::SCOPE_ARG, $scope, $base_url );
 		$found    = $this->settings_search->search(
 			$query,
 			array(
@@ -144,9 +189,6 @@ class SettingsSearchUI {
 				'per_page' => $this->options->get_per_page(),
 			)
 		);
-
-		// The script of the settings form fails without the form, which this screen doesn't have.
-		wp_dequeue_script( 'woocommerce_settings' );
 
 		echo '<div class="wc-settings-search-screen">';
 		echo '<nav class="nav-tab-wrapper woo-nav-tab-wrapper">';
@@ -168,7 +210,7 @@ class SettingsSearchUI {
 		}
 
 		if ( empty( $found['results'] ) ) {
-			$this->render_empty_state( $query, 'all' !== $scope || '' !== $filter['value'] );
+			$this->render_empty_state( $query, SettingsSearchScope::ALL !== $scope || '' !== $filter['value'] );
 		} else {
 			$this->render_results( $found['results'], $query );
 			$this->render_pagination( $found, '' === $filter['value'] ? $base_url : add_query_arg( $filter['arg'], rawurlencode( $filter['value'] ), $base_url ) );
@@ -185,8 +227,8 @@ class SettingsSearchUI {
 	 */
 	private function get_filter(): array {
 		$by_option = array(
-			SearchOptions::FILTER_LINKS_BY_TAB  => self::TAB_ARG,
-			SearchOptions::FILTER_LINKS_BY_KIND => self::KIND_ARG,
+			SettingsSearchFilterLinks::BY_TAB  => self::TAB_ARG,
+			SettingsSearchFilterLinks::BY_KIND => self::KIND_ARG,
 		);
 		$arg       = $by_option[ $this->options->get_filter_links() ] ?? '';
 
@@ -209,11 +251,11 @@ class SettingsSearchUI {
 		}
 
 		$kind_labels = array(
-			SearchEntries::KIND_TAB        => __( 'Tabs', 'woocommerce' ),
-			SearchEntries::KIND_SECTION    => __( 'Sections', 'woocommerce' ),
-			SearchEntries::KIND_GROUP      => __( 'Groups', 'woocommerce' ),
-			SearchEntries::KIND_SETTING    => __( 'Settings', 'woocommerce' ),
-			SearchEntries::KIND_SUGGESTION => __( 'Suggestions', 'woocommerce' ),
+			SettingsSearchResultKind::TAB        => __( 'Tabs', 'woocommerce' ),
+			SettingsSearchResultKind::SECTION    => __( 'Sections', 'woocommerce' ),
+			SettingsSearchResultKind::GROUP      => __( 'Groups', 'woocommerce' ),
+			SettingsSearchResultKind::SETTING    => __( 'Settings', 'woocommerce' ),
+			SettingsSearchResultKind::SUGGESTION => __( 'Suggestions', 'woocommerce' ),
 		);
 		$choices     = self::TAB_ARG === $filter['arg'] ? $found['tabs'] : $found['kinds'];
 
@@ -252,7 +294,7 @@ class SettingsSearchUI {
 	 * @param string  $query   The searched text.
 	 */
 	private function render_results( array $results, string $query ): void {
-		if ( SearchOptions::LAYOUT_GROUPED !== $this->options->get_layout() ) {
+		if ( SettingsSearchLayout::GROUPED_BY_TAB !== $this->options->get_layout() ) {
 			echo '<ul class="wc-settings-search-list">';
 			foreach ( $results as $result ) {
 				$this->render_result( $result, $query );
@@ -298,10 +340,10 @@ class SettingsSearchUI {
 			$url = add_query_arg( SearchEntries::SEARCH_ARG, rawurlencode( $query ), $url );
 
 			// The scope goes along so the link back to the results gives the same results.
-			return 'all' === $scope ? $url : add_query_arg( self::SCOPE_ARG, $scope, $url );
+			return SettingsSearchScope::ALL === $scope ? $url : add_query_arg( self::SCOPE_ARG, $scope, $url );
 		};
 		$marked     = function ( string $field ) use ( $result ): string {
-			return SearchEngine::format( $result[ $field ], $result['highlights'][ $field ] ?? array(), '<mark>', '</mark>', 'esc_html' );
+			return SearchEngine::format( $result[ $field ], $result['highlights'][ $field ] ?? array(), '<mark>', '</mark>' );
 		};
 
 		$location = array();
@@ -341,7 +383,7 @@ class SettingsSearchUI {
 	 * Render the message shown when nothing is found.
 	 *
 	 * @param string $query       The searched text.
-	 * @param bool   $is_filtered Whether a scope or a tab filter is active.
+	 * @param bool   $is_filtered Whether the results are narrowed down: by a scope, or by a filter by tab or by type of result.
 	 */
 	private function render_empty_state( string $query, bool $is_filtered ): void {
 		echo '<div class="wc-settings-search-results__empty">';
@@ -414,7 +456,7 @@ class SettingsSearchUI {
 	private function get_scope(): string {
 		$scope = $this->get_query_arg( self::SCOPE_ARG );
 
-		return in_array( $scope, SearchEngine::get_scopes(), true ) ? $scope : 'all';
+		return in_array( $scope, SearchEngine::get_scopes(), true ) ? $scope : SettingsSearchScope::ALL;
 	}
 
 	/**
@@ -424,12 +466,12 @@ class SettingsSearchUI {
 	 */
 	private function get_scope_labels(): array {
 		return array(
-			'all'         => __( 'Everything', 'woocommerce' ),
-			'tab'         => __( 'Tab names', 'woocommerce' ),
-			'section'     => __( 'Section names', 'woocommerce' ),
-			'group'       => __( 'Group names', 'woocommerce' ),
-			'title'       => __( 'Setting titles', 'woocommerce' ),
-			'description' => __( 'Setting descriptions', 'woocommerce' ),
+			SettingsSearchScope::ALL         => __( 'Everything', 'woocommerce' ),
+			SettingsSearchScope::TAB         => __( 'Tab names', 'woocommerce' ),
+			SettingsSearchScope::SECTION     => __( 'Section names', 'woocommerce' ),
+			SettingsSearchScope::GROUP       => __( 'Group names', 'woocommerce' ),
+			SettingsSearchScope::TITLE       => __( 'Setting titles', 'woocommerce' ),
+			SettingsSearchScope::DESCRIPTION => __( 'Setting descriptions', 'woocommerce' ),
 		);
 	}
 
@@ -439,14 +481,16 @@ class SettingsSearchUI {
 	 * @return array<string, string>
 	 */
 	private function get_kind_labels(): array {
-		return array(
-			SearchEntries::KIND_TAB        => __( 'Tab', 'woocommerce' ),
-			SearchEntries::KIND_SECTION    => __( 'Section', 'woocommerce' ),
-			SearchEntries::KIND_GROUP      => __( 'Group', 'woocommerce' ),
-			SearchEntries::KIND_SETTING    => __( 'Setting', 'woocommerce' ),
-			SearchEntries::KIND_ITEM       => __( 'Setting', 'woocommerce' ),
-			SearchEntries::KIND_SUGGESTION => __( 'Suggestion', 'woocommerce' ),
+		$this->kind_labels ??= array(
+			SettingsSearchResultKind::TAB        => __( 'Tab', 'woocommerce' ),
+			SettingsSearchResultKind::SECTION    => __( 'Section', 'woocommerce' ),
+			SettingsSearchResultKind::GROUP      => __( 'Group', 'woocommerce' ),
+			SettingsSearchResultKind::SETTING    => __( 'Setting', 'woocommerce' ),
+			SettingsSearchResultKind::ITEM       => __( 'Setting', 'woocommerce' ),
+			SettingsSearchResultKind::SUGGESTION => __( 'Suggestion', 'woocommerce' ),
 		);
+
+		return $this->kind_labels;
 	}
 
 	/**
@@ -470,13 +514,13 @@ class SettingsSearchUI {
 		$tab     = $this->get_query_arg( 'tab' );
 		$section = $this->get_query_arg( 'section' );
 		foreach ( $this->settings_search->get_entries() as $entry ) {
-			if ( $entry['id'] !== $id || $entry['tab'] !== $tab ) {
+			if ( $entry['id'] !== $id || $entry['tab'] !== $tab || ( '' !== $entry['capability'] && ! current_user_can( $entry['capability'] ) ) ) {
 				continue;
 			}
-			if ( SearchEntries::KIND_GROUP === $entry['kind'] && $entry['section'] === $section ) {
+			if ( SettingsSearchResultKind::GROUP === $entry['kind'] && $entry['section'] === $section ) {
 				$hints['title'] = $entry['title'];
 			}
-			if ( '' !== $entry['selector'] && ( '' === $entry['capability'] || current_user_can( $entry['capability'] ) ) ) {
+			if ( '' !== $entry['selector'] ) {
 				$hints['selector'] = $entry['selector'];
 			}
 		}

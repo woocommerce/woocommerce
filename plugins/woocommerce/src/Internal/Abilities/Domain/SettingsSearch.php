@@ -7,6 +7,7 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Internal\Abilities\Domain;
 
+use Automattic\WooCommerce\Enums\SettingsSearchScope;
 use Automattic\WooCommerce\Abilities\AbilityDefinition;
 use Automattic\WooCommerce\Internal\Admin\Settings\Search\SearchEngine;
 use Automattic\WooCommerce\Internal\Admin\Settings\Search\SettingsSearch as SettingsSearchService;
@@ -71,7 +72,7 @@ class SettingsSearch extends AbstractDomainAbility implements AbilityDefinition 
 		$found = wc_get_container()->get( SettingsSearchService::class )->search(
 			sanitize_text_field( $input['search'] ?? '' ),
 			array(
-				'scope'    => $input['scope'] ?? 'all',
+				'scope'    => $input['scope'] ?? SettingsSearchScope::ALL,
 				'tab'      => sanitize_text_field( $input['tab'] ?? '' ),
 				'page'     => $input['page'] ?? 1,
 				'per_page' => $input['per_page'] ?? SettingsSearchService::DEFAULT_PER_PAGE,
@@ -127,7 +128,7 @@ class SettingsSearch extends AbstractDomainAbility implements AbilityDefinition 
 					'type'        => 'string',
 					'description' => __( 'Where to search: everywhere, or only in tab names, section names, group names, setting titles or setting descriptions.', 'woocommerce' ),
 					'enum'        => SearchEngine::get_scopes(),
-					'default'     => 'all',
+					'default'     => SettingsSearchScope::ALL,
 				),
 				'tab'      => array(
 					'type'        => 'string',
@@ -163,7 +164,7 @@ class SettingsSearch extends AbstractDomainAbility implements AbilityDefinition 
 				'properties'           => array(
 					'kind'           => array(
 						'type'        => 'string',
-						'description' => __( 'What the result is: tab, section, group, setting, or item for anything else on a settings screen.', 'woocommerce' ),
+						'description' => __( 'What the result is: tab, section, group, setting, suggestion (something the screen offers to install), or item for anything else on a settings screen.', 'woocommerce' ),
 					),
 					'location'       => array(
 						'type'        => 'string',

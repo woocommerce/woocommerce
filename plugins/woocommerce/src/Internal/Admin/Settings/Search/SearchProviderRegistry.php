@@ -7,20 +7,25 @@ declare( strict_types = 1 );
 
 namespace Automattic\WooCommerce\Internal\Admin\Settings\Search;
 
+use Automattic\WooCommerce\Enums\SettingsSearchResultKind;
+
 defined( 'ABSPATH' ) || exit;
 
 /**
  * Registry of settings search providers.
  *
  * A provider is a function that returns what can be found on settings screens that draw their own UI,
- * which the search can't discover by itself. It's only called when a search runs.
+ * which the search can't discover by itself. It's called when the search collects what can be found:
+ * for a search, and when a settings screen is opened from a search result.
+ *
+ * The registry and its action are experimental, like the settings search itself, and can change.
  */
 class SearchProviderRegistry {
 
 	/**
 	 * What a provider row can say it is. Anything else is a generic item.
 	 */
-	private const ALLOWED_KINDS = array( SearchEntries::KIND_SECTION, SearchEntries::KIND_GROUP, SearchEntries::KIND_SETTING, SearchEntries::KIND_SUGGESTION );
+	private const ALLOWED_KINDS = array( SettingsSearchResultKind::SECTION, SettingsSearchResultKind::GROUP, SettingsSearchResultKind::SETTING, SettingsSearchResultKind::SUGGESTION );
 
 	/**
 	 * Registered provider callbacks, keyed by provider id.
@@ -35,6 +40,24 @@ class SearchProviderRegistry {
 	 * @var bool
 	 */
 	private bool $registration_done = false;
+
+	/**
+	 * The options of the settings search.
+	 *
+	 * @var SearchOptions
+	 */
+	private SearchOptions $options;
+
+	/**
+	 * Initialize the class with its dependencies.
+	 *
+	 * @internal
+	 *
+	 * @param SearchOptions $options The options of the settings search.
+	 */
+	final public function init( SearchOptions $options ): void {
+		$this->options = $options;
+	}
 
 	/**
 	 * Register a provider.
@@ -68,7 +91,7 @@ class SearchProviderRegistry {
 	 * @return bool
 	 */
 	public function are_network_requests_allowed(): bool {
-		return wc_get_container()->get( SearchOptions::class )->are_network_requests_allowed();
+		return $this->options->are_network_requests_allowed();
 	}
 
 	/**
@@ -84,14 +107,20 @@ class SearchProviderRegistry {
 		if ( ! $this->registration_done ) {
 			$this->registration_done = true;
 
-			/**
-			 * Fires when the settings search needs its providers, to register them.
-			 *
-			 * @since 11.5.0
-			 *
-			 * @param SearchProviderRegistry $registry The registry: call its register() method.
-			 */
-			do_action( 'woocommerce_settings_search_register_providers', $this );
+			try {
+				/**
+				 * Fires when the settings search needs its providers, to register them.
+				 *
+				 * Experimental: the action and the registry can change while the settings search is experimental.
+				 *
+				 * @since 11.5.0
+				 *
+				 * @param SearchProviderRegistry $registry The registry: call its register() method.
+				 */
+				do_action( 'woocommerce_settings_search_register_providers', $this );
+			} catch ( \Throwable $e ) {
+				$this->log_failure( 'Registering the settings search providers failed', $e );
+			}
 		}
 
 		$entries = array();
@@ -99,7 +128,8 @@ class SearchProviderRegistry {
 			try {
 				$rows = $callback();
 			} catch ( \Throwable $e ) {
-				$rows = null;
+				$this->log_failure( sprintf( 'Settings search provider "%s" failed', $provider_id ), $e );
+				continue;
 			}
 
 			$dropped = 0;
@@ -113,7 +143,7 @@ class SearchProviderRegistry {
 			}
 
 			if ( ! is_array( $rows ) || $dropped > 0 ) {
-				wc_get_logger()->debug(
+				wc_get_logger()->warning(
 					sprintf( 'Settings search provider "%1$s" returned invalid data (%2$d rows dropped).', $provider_id, $dropped ),
 					array( 'source' => 'settings-search' )
 				);
@@ -121,6 +151,19 @@ class SearchProviderRegistry {
 		}
 
 		return $entries;
+	}
+
+	/**
+	 * Log an error raised by the code of a provider.
+	 *
+	 * @param string     $what  What failed.
+	 * @param \Throwable $error The error.
+	 */
+	private function log_failure( string $what, \Throwable $error ): void {
+		wc_get_logger()->warning(
+			sprintf( '%1$s: %2$s: %3$s', $what, get_class( $error ), $error->getMessage() ),
+			array( 'source' => 'settings-search' )
+		);
 	}
 
 	/**
@@ -174,7 +217,7 @@ class SearchProviderRegistry {
 
 		return SearchEntries::create(
 			array(
-				'kind'        => in_array( $row['kind'] ?? '', self::ALLOWED_KINDS, true ) ? $row['kind'] : SearchEntries::KIND_ITEM,
+				'kind'        => in_array( $row['kind'] ?? '', self::ALLOWED_KINDS, true ) ? $row['kind'] : SettingsSearchResultKind::ITEM,
 				'id'          => $id,
 				'tab'         => $tab,
 				'section'     => $section,

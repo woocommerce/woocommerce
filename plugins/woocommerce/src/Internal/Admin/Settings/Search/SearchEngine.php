@@ -7,6 +7,9 @@ declare( strict_types = 1 );
 
 namespace Automattic\WooCommerce\Internal\Admin\Settings\Search;
 
+use Automattic\WooCommerce\Enums\SettingsSearchScope;
+use Automattic\WooCommerce\Enums\SettingsSearchResultKind;
+
 defined( 'ABSPATH' ) || exit;
 
 /**
@@ -33,42 +36,42 @@ class SearchEngine {
 	 * Score multiplier by kind of entry: a tab named like the query goes before a setting named like the query.
 	 */
 	private const KIND_BOOST = array(
-		'tab'     => 1.5,
-		'section' => 1.3,
-		'group'   => 1.15,
+		SettingsSearchResultKind::TAB     => 1.5,
+		SettingsSearchResultKind::SECTION => 1.3,
+		SettingsSearchResultKind::GROUP   => 1.15,
 	);
 
 	/**
 	 * Which kinds of entries and which of their fields each search scope looks at.
 	 */
 	private const SCOPES = array(
-		'all'         => array(
+		SettingsSearchScope::ALL         => array(
 			'kinds'  => null,
 			'fields' => array( 'title', 'keywords', 'parent', 'description', 'tip' ),
 			'crumb'  => true,
 		),
-		'tab'         => array(
-			'kinds'  => array( 'tab' ),
+		SettingsSearchScope::TAB         => array(
+			'kinds'  => array( SettingsSearchResultKind::TAB ),
 			'fields' => array( 'title' ),
 			'crumb'  => false,
 		),
-		'section'     => array(
-			'kinds'  => array( 'section' ),
+		SettingsSearchScope::SECTION     => array(
+			'kinds'  => array( SettingsSearchResultKind::SECTION ),
 			'fields' => array( 'title' ),
 			'crumb'  => false,
 		),
-		'group'       => array(
-			'kinds'  => array( 'group' ),
+		SettingsSearchScope::GROUP       => array(
+			'kinds'  => array( SettingsSearchResultKind::GROUP ),
 			'fields' => array( 'title' ),
 			'crumb'  => false,
 		),
-		'title'       => array(
-			'kinds'  => array( 'setting', 'item', 'suggestion' ),
+		SettingsSearchScope::TITLE       => array(
+			'kinds'  => array( SettingsSearchResultKind::SETTING, SettingsSearchResultKind::ITEM, SettingsSearchResultKind::SUGGESTION ),
 			'fields' => array( 'title', 'parent' ),
 			'crumb'  => false,
 		),
-		'description' => array(
-			'kinds'  => array( 'setting', 'item', 'suggestion', 'group' ),
+		SettingsSearchScope::DESCRIPTION => array(
+			'kinds'  => array( SettingsSearchResultKind::SETTING, SettingsSearchResultKind::ITEM, SettingsSearchResultKind::SUGGESTION, SettingsSearchResultKind::GROUP ),
 			'fields' => array( 'description', 'tip' ),
 			'crumb'  => false,
 		),
@@ -162,7 +165,7 @@ class SearchEngine {
 	 * @return array[] Sorted by relevance. Each item has 'entry', 'score', 'highlights' (ranges per field) and 'matched' (field names).
 	 */
 	public static function search( array $entries, string $query, array $options = array() ): array {
-		$scope = self::SCOPES[ $options['scope'] ?? 'all' ] ?? self::SCOPES['all'];
+		$scope = self::SCOPES[ $options['scope'] ?? SettingsSearchScope::ALL ] ?? self::SCOPES[ SettingsSearchScope::ALL ];
 		$fuzzy = (bool) ( $options['fuzzy'] ?? false );
 		$terms = self::parse_query( $query );
 		if ( empty( $terms ) ) {
@@ -216,19 +219,15 @@ class SearchEngine {
 	 *
 	 * @since 11.5.0
 	 *
-	 * @param string        $text   The plain text.
-	 * @param array         $ranges Ranges as returned by search(): pairs of start and length in UTF-16 code units.
-	 * @param string        $pre    What to put before each range.
-	 * @param string        $post   What to put after each range.
-	 * @param callable|null $escape Optional function applied to every piece of the text, for example 'esc_html'.
+	 * @param string $text   The plain text.
+	 * @param array  $ranges Ranges as returned by search(): pairs of start and length in UTF-16 code units.
+	 * @param string $pre    What to put before each range.
+	 * @param string $post   What to put after each range.
 	 * @return string
 	 */
-	public static function format( string $text, array $ranges, string $pre, string $post, ?callable $escape = null ): string {
-		$escape = $escape ?? function ( string $piece ): string {
-			return $piece;
-		};
+	public static function format( string $text, array $ranges, string $pre, string $post ): string {
 		if ( empty( $ranges ) ) {
-			return $escape( $text );
+			return esc_html( $text );
 		}
 
 		$is_ascii = ! preg_match( '/[\x80-\xff]/', $text );
@@ -243,11 +242,11 @@ class SearchEngine {
 		$pos = 0;
 		foreach ( $ranges as $range ) {
 			list( $start, $length ) = $range;
-			$out                   .= $escape( $slice( $pos, $start - $pos ) ) . $pre . $escape( $slice( $start, $length ) ) . $post;
+			$out                   .= esc_html( $slice( $pos, $start - $pos ) ) . $pre . esc_html( $slice( $start, $length ) ) . $post;
 			$pos                    = $start + $length;
 		}
 
-		return $out . $escape( $slice( $pos ) );
+		return $out . esc_html( $slice( $pos ) );
 	}
 
 	/**

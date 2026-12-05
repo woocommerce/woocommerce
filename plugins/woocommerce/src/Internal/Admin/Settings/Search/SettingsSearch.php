@@ -7,6 +7,8 @@ declare( strict_types = 1 );
 
 namespace Automattic\WooCommerce\Internal\Admin\Settings\Search;
 
+use Automattic\WooCommerce\Enums\SettingsSearchScope;
+use Automattic\WooCommerce\Enums\SettingsSearchResultKind;
 use Automattic\WooCommerce\Utilities\FeaturesUtil;
 
 defined( 'ABSPATH' ) || exit;
@@ -57,11 +59,11 @@ class SettingsSearch {
 	private ?array $entries = null;
 
 	/**
-	 * Tabs of the settings screen collected in this request.
+	 * Tabs of the settings screen collected in this request, null if not collected yet.
 	 *
-	 * @var array<string, string>
+	 * @var array<string, string>|null
 	 */
-	private array $tabs = array();
+	private ?array $tabs = null;
 
 	/**
 	 * Initialize the class with its dependencies.
@@ -117,7 +119,7 @@ class SettingsSearch {
 	 * }
 	 */
 	public function search( string $query, array $args = array() ): array {
-		$scope    = is_string( $args['scope'] ?? null ) ? $args['scope'] : 'all';
+		$scope    = is_string( $args['scope'] ?? null ) ? $args['scope'] : SettingsSearchScope::ALL;
 		$tab      = is_string( $args['tab'] ?? null ) ? $args['tab'] : '';
 		$kind     = is_string( $args['kind'] ?? null ) ? $args['kind'] : '';
 		$per_page = max( 1, (int) ( $args['per_page'] ?? self::DEFAULT_PER_PAGE ) );
@@ -144,47 +146,15 @@ class SettingsSearch {
 			$is_fuzzy = ! empty( $hits );
 		}
 
-		$counts      = array();
-		$kind_counts = array_fill_keys( self::get_kinds(), 0 );
-		foreach ( $hits as $hit ) {
-			$counts[ $hit['entry']['tab'] ] = ( $counts[ $hit['entry']['tab'] ] ?? 0 ) + 1;
-			++$kind_counts[ self::get_filter_kind( $hit['entry'] ) ];
-		}
-		$kinds = array();
-		foreach ( array_filter( $kind_counts ) as $kind_id => $count ) {
-			$kinds[] = array(
-				'id'    => $kind_id,
-				'count' => $count,
-			);
-		}
-		$tabs = array();
-		foreach ( $this->tabs as $tab_id => $label ) {
-			if ( isset( $counts[ $tab_id ] ) ) {
-				$tabs[] = array(
-					'id'    => (string) $tab_id,
-					'label' => $label,
-					'count' => $counts[ $tab_id ],
-				);
+		// The counts are of everything found, so the filter links can show them next to the filter in use.
+		$tabs  = $this->count_by_tab( $hits );
+		$kinds = $this->count_by_kind( $hits );
+		$hits  = array_filter(
+			$hits,
+			function ( array $hit ) use ( $tab, $kind ): bool {
+				return ( '' === $tab || $hit['entry']['tab'] === $tab ) && ( '' === $kind || self::get_filter_kind( $hit['entry'] ) === $kind );
 			}
-		}
-
-		if ( '' !== $tab ) {
-			$hits = array_filter(
-				$hits,
-				function ( array $hit ) use ( $tab ): bool {
-					return $hit['entry']['tab'] === $tab;
-				}
-			);
-		}
-
-		if ( '' !== $kind ) {
-			$hits = array_filter(
-				$hits,
-				function ( array $hit ) use ( $kind ): bool {
-					return self::get_filter_kind( $hit['entry'] ) === $kind;
-				}
-			);
-		}
+		);
 
 		$total = count( $hits );
 
@@ -201,6 +171,63 @@ class SettingsSearch {
 	}
 
 	/**
+	 * Count the matches under each settings tab, in the order of the tabs.
+	 *
+	 * @param array[] $hits Matches as returned by SearchEngine::search().
+	 * @return array[] One item per tab with matches: 'id', 'label' and 'count'.
+	 */
+	private function count_by_tab( array $hits ): array {
+		$counts = array_count_values( array_column( array_column( $hits, 'entry' ), 'tab' ) );
+
+		$tabs = array();
+		foreach ( $this->get_tabs() as $tab_id => $label ) {
+			if ( isset( $counts[ $tab_id ] ) ) {
+				$tabs[] = array(
+					'id'    => (string) $tab_id,
+					'label' => $label,
+					'count' => $counts[ $tab_id ],
+				);
+			}
+		}
+
+		return $tabs;
+	}
+
+	/**
+	 * Count the matches of each kind that the search can be filtered by.
+	 *
+	 * @param array[] $hits Matches as returned by SearchEngine::search().
+	 * @return array[] One item per kind with matches: 'id' and 'count'.
+	 */
+	private function count_by_kind( array $hits ): array {
+		$counts = array_fill_keys( self::get_kinds(), 0 );
+		foreach ( $hits as $hit ) {
+			++$counts[ self::get_filter_kind( $hit['entry'] ) ];
+		}
+
+		$kinds = array();
+		foreach ( array_filter( $counts ) as $kind_id => $count ) {
+			$kinds[] = array(
+				'id'    => $kind_id,
+				'count' => $count,
+			);
+		}
+
+		return $kinds;
+	}
+
+	/**
+	 * Get the tabs of the settings screen: plain text labels keyed by tab id.
+	 *
+	 * @return array<string, string>
+	 */
+	private function get_tabs(): array {
+		$this->tabs ??= $this->pages_crawler->get_tabs();
+
+		return $this->tabs;
+	}
+
+	/**
 	 * Get the kinds of results that the search can be filtered by.
 	 *
 	 * @since 11.5.0
@@ -208,7 +235,7 @@ class SettingsSearch {
 	 * @return string[]
 	 */
 	public static function get_kinds(): array {
-		return array( SearchEntries::KIND_TAB, SearchEntries::KIND_SECTION, SearchEntries::KIND_GROUP, SearchEntries::KIND_SETTING, SearchEntries::KIND_SUGGESTION );
+		return array( SettingsSearchResultKind::TAB, SettingsSearchResultKind::SECTION, SettingsSearchResultKind::GROUP, SettingsSearchResultKind::SETTING, SettingsSearchResultKind::SUGGESTION );
 	}
 
 	/**
@@ -218,11 +245,14 @@ class SettingsSearch {
 	 * @return string
 	 */
 	private static function get_filter_kind( array $entry ): string {
-		return in_array( $entry['kind'], self::get_kinds(), true ) ? $entry['kind'] : SearchEntries::KIND_SETTING;
+		return in_array( $entry['kind'], self::get_kinds(), true ) ? $entry['kind'] : SettingsSearchResultKind::SETTING;
 	}
 
 	/**
 	 * Get everything that can be found, for all users.
+	 *
+	 * The entries are collected once per request, by reading all the settings screens. This is the place
+	 * for the cache that is planned to keep them between requests.
 	 *
 	 * @since 11.5.0
 	 *
@@ -233,22 +263,22 @@ class SettingsSearch {
 			return $this->entries;
 		}
 
-		$this->tabs = $this->pages_crawler->get_tabs();
+		$tabs = $this->get_tabs();
 
 		// The same screen can be found by more than one crawler: the last one wins, in the position of the first.
 		$entries = array();
-		foreach ( array_merge( $this->pages_crawler->crawl( $this->tabs ), $this->api_crawler->crawl( $this->tabs ) ) as $entry ) {
+		foreach ( array_merge( $this->pages_crawler->crawl( $tabs ), $this->api_crawler->crawl( $tabs ) ) as $entry ) {
 			$entries[ SearchEntries::get_key( $entry ) ] = $entry;
 		}
 
 		$section_labels = array();
 		foreach ( $entries as $entry ) {
-			if ( SearchEntries::KIND_SECTION === $entry['kind'] ) {
+			if ( SettingsSearchResultKind::SECTION === $entry['kind'] ) {
 				$section_labels[ $entry['tab'] . '|' . $entry['section'] ] = $entry['title'];
 			}
 		}
 
-		foreach ( $this->provider_registry->get_entries( $this->tabs, $section_labels ) as $entry ) {
+		foreach ( $this->provider_registry->get_entries( $tabs, $section_labels ) as $entry ) {
 			$entries[ SearchEntries::get_key( $entry ) ] = $entry;
 		}
 

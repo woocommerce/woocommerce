@@ -3,6 +3,8 @@ declare( strict_types = 1 );
 
 namespace Automattic\WooCommerce\Tests\Internal\Admin\Settings\Search;
 
+use Automattic\WooCommerce\Enums\SettingsSearchFilterLinks;
+use Automattic\WooCommerce\Enums\SettingsSearchLayout;
 use Automattic\WooCommerce\Internal\Admin\Settings\Search\SearchOptions;
 use WC_Unit_Test_Case;
 
@@ -32,11 +34,12 @@ class SearchOptionsTest extends WC_Unit_Test_Case {
 	public function test_defaults(): void {
 		$this->assertSame( 6, $this->sut->get_preview_results() );
 		$this->assertSame( 10, $this->sut->get_per_page() );
-		$this->assertSame( SearchOptions::FILTER_LINKS_BY_TAB, $this->sut->get_filter_links() );
-		$this->assertSame( SearchOptions::LAYOUT_LIST, $this->sut->get_layout() );
+		$this->assertSame( SettingsSearchFilterLinks::BY_TAB, $this->sut->get_filter_links() );
+		$this->assertSame( SettingsSearchLayout::FLAT_LIST, $this->sut->get_layout() );
 		$this->assertTrue( $this->sut->is_highlight_enabled() );
 		$this->assertTrue( $this->sut->are_badges_enabled() );
 		$this->assertTrue( $this->sut->are_network_requests_allowed() );
+		$this->assertTrue( $this->sut->is_shortcut_enabled() );
 	}
 
 	/**
@@ -45,19 +48,21 @@ class SearchOptionsTest extends WC_Unit_Test_Case {
 	public function test_saved_values(): void {
 		update_option( SearchOptions::PREVIEW_RESULTS_OPTION, '3' );
 		update_option( SearchOptions::PER_PAGE_OPTION, '25' );
-		update_option( SearchOptions::FILTER_LINKS_OPTION, SearchOptions::FILTER_LINKS_BY_KIND );
-		update_option( SearchOptions::LAYOUT_OPTION, SearchOptions::LAYOUT_GROUPED );
+		update_option( SearchOptions::FILTER_LINKS_OPTION, SettingsSearchFilterLinks::BY_KIND );
+		update_option( SearchOptions::LAYOUT_OPTION, SettingsSearchLayout::GROUPED_BY_TAB );
 		update_option( SearchOptions::HIGHLIGHT_OPTION, 'no' );
 		update_option( SearchOptions::BADGES_OPTION, 'no' );
+		update_option( SearchOptions::SHORTCUT_OPTION, 'no' );
 		update_option( SearchOptions::NETWORK_OPTION, 'no' );
 
 		$this->assertSame( 3, $this->sut->get_preview_results() );
 		$this->assertSame( 25, $this->sut->get_per_page() );
-		$this->assertSame( SearchOptions::FILTER_LINKS_BY_KIND, $this->sut->get_filter_links() );
-		$this->assertSame( SearchOptions::LAYOUT_GROUPED, $this->sut->get_layout() );
+		$this->assertSame( SettingsSearchFilterLinks::BY_KIND, $this->sut->get_filter_links() );
+		$this->assertSame( SettingsSearchLayout::GROUPED_BY_TAB, $this->sut->get_layout() );
 		$this->assertFalse( $this->sut->is_highlight_enabled() );
 		$this->assertFalse( $this->sut->are_badges_enabled() );
 		$this->assertFalse( $this->sut->are_network_requests_allowed() );
+		$this->assertFalse( $this->sut->is_shortcut_enabled() );
 	}
 
 	/**
@@ -71,8 +76,8 @@ class SearchOptionsTest extends WC_Unit_Test_Case {
 
 		$this->assertSame( SearchOptions::MAX_PREVIEW_RESULTS, $this->sut->get_preview_results() );
 		$this->assertSame( 1, $this->sut->get_per_page() );
-		$this->assertSame( SearchOptions::LAYOUT_LIST, $this->sut->get_layout() );
-		$this->assertSame( SearchOptions::FILTER_LINKS_BY_TAB, $this->sut->get_filter_links() );
+		$this->assertSame( SettingsSearchLayout::FLAT_LIST, $this->sut->get_layout() );
+		$this->assertSame( SettingsSearchFilterLinks::BY_TAB, $this->sut->get_filter_links() );
 
 		update_option( SearchOptions::PER_PAGE_OPTION, 'many' );
 		$this->assertSame( SearchOptions::DEFAULT_PER_PAGE, $this->sut->get_per_page() );

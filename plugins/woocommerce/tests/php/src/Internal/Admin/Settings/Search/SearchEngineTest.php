@@ -195,8 +195,9 @@ class SearchEngineTest extends WC_Unit_Test_Case {
 	public function test_format_escapes_text(): void {
 		$this->assertSame(
 			'a &lt; <mark>b</mark> &amp; c',
-			SearchEngine::format( 'a < b & c', array( array( 4, 1 ) ), '<mark>', '</mark>', 'esc_html' )
+			SearchEngine::format( 'a < b & c', array( array( 4, 1 ) ), '<mark>', '</mark>' )
 		);
+		$this->assertSame( 'a &lt; b', SearchEngine::format( 'a < b', array(), '<mark>', '</mark>' ), 'A text without matches is escaped too' );
 	}
 
 	/**

@@ -47,8 +47,11 @@ class SettingsSearchTest extends WC_Unit_Test_Case {
 	 * @return SettingsSearch
 	 */
 	private function create_sut(): SettingsSearch {
+		$registry = new SearchProviderRegistry();
+		$registry->init( new SearchOptions() );
+
 		$sut = new SettingsSearch();
-		$sut->init( new SettingsPagesCrawler(), new SettingsApiCrawler(), new SearchProviderRegistry() );
+		$sut->init( new SettingsPagesCrawler(), new SettingsApiCrawler(), $registry );
 		return $sut;
 	}
 
@@ -73,8 +76,10 @@ class SettingsSearchTest extends WC_Unit_Test_Case {
 	public function test_finds_a_setting_with_its_path(): void {
 		$found = $this->sut->search( 'lost password' );
 
-		$this->assertSame( array( 'Advanced > Page setup > Account endpoints > Lost password' ), $this->get_paths( $found['results'] ) );
-		$result = $found['results'][0];
+		// Found by its path and not by position: other settings can come to mention the same words.
+		$paths = $this->get_paths( $found['results'] );
+		$this->assertContains( 'Advanced > Page setup > Account endpoints > Lost password', $paths );
+		$result = $found['results'][ array_search( 'Advanced > Page setup > Account endpoints > Lost password', $paths, true ) ];
 		$this->assertSame( 'setting', $result['kind'] );
 		$this->assertStringContainsString( 'page=wc-settings&tab=advanced&wc_settings_highlight=woocommerce_myaccount_lost_password_endpoint', $result['url'] );
 		$this->assertSame( array( array( 0, 4 ), array( 5, 8 ) ), $result['highlights']['title'] );
@@ -89,7 +94,7 @@ class SettingsSearchTest extends WC_Unit_Test_Case {
 	public function test_checkbox_groups(): void {
 		$found = $this->sut->search( 'backorder notifications' );
 
-		$this->assertSame( array( 'Products > Inventory > Inventory > Notifications > Enable backorder notifications' ), $this->get_paths( $found['results'] ) );
+		$this->assertContains( 'Products > Inventory > Inventory > Notifications > Enable backorder notifications', $this->get_paths( $found['results'] ) );
 	}
 
 	/**
@@ -123,8 +128,9 @@ class SettingsSearchTest extends WC_Unit_Test_Case {
 	public function test_keywords(): void {
 		$found = $this->sut->search( 'vat' );
 
-		$this->assertSame( array( 'General > Taxes and coupons > Enable taxes' ), $this->get_paths( $found['results'] ) );
-		$this->assertSame( array( 'keywords' ), $found['results'][0]['matched'] );
+		$paths = $this->get_paths( $found['results'] );
+		$this->assertContains( 'General > Taxes and coupons > Enable taxes', $paths );
+		$this->assertSame( array( 'keywords' ), $found['results'][ array_search( 'General > Taxes and coupons > Enable taxes', $paths, true ) ]['matched'] );
 	}
 
 	/**
@@ -242,8 +248,9 @@ class SettingsSearchTest extends WC_Unit_Test_Case {
 		$as_shop_manager = $this->sut->search( 'stripe' )['results'];
 
 		$this->assertContains( 'Payments > More payment options > Stripe', $this->get_paths( $as_admin ) );
-		$this->assertStringContainsString( 'tab=checkout&wc_settings_highlight=_wc_pes_stripe', $as_admin[0]['url'] );
-		$this->assertArrayNotHasKey( 'selector', $as_admin[0] );
+		$stripe = array_column( $as_admin, null, 'id' )['_wc_pes_stripe'];
+		$this->assertStringContainsString( 'tab=checkout&wc_settings_highlight=_wc_pes_stripe', $stripe['url'] );
+		$this->assertArrayNotHasKey( 'selector', $stripe );
 		$this->assertNotContains( 'Payments > More payment options > Stripe', $this->get_paths( $as_shop_manager ) );
 	}
 
@@ -277,9 +284,9 @@ class SettingsSearchTest extends WC_Unit_Test_Case {
 		$lookup   = $this->sut->search( 'lookup table', array( 'kind' => 'group' ) )['results'];
 		$matching = $this->sut->search( 'image matching', array( 'kind' => 'group' ) )['results'];
 
-		$this->assertSame( array( 'Product attributes lookup table' ), array_column( $lookup, 'title' ) );
-		$this->assertSame( array( 'Product image matching by SKU' ), array_column( $matching, 'title' ) );
-		$this->assertStringContainsString( 'section=advanced&wc_settings_highlight=product-attributes-lookup-table', $lookup[0]['url'] );
+		$this->assertContains( 'Product attributes lookup table', array_column( $lookup, 'title' ) );
+		$this->assertContains( 'Product image matching by SKU', array_column( $matching, 'title' ) );
+		$this->assertStringContainsString( 'section=advanced&wc_settings_highlight=product-attributes-lookup-table', array_column( $lookup, 'url', 'title' )['Product attributes lookup table'] );
 	}
 
 	/**
@@ -343,15 +350,25 @@ class SettingsSearchTest extends WC_Unit_Test_Case {
 	 */
 	public function test_collecting_has_no_side_effects(): void {
 		global $current_tab, $current_section;
-		$current_tab     = 'my-tab';
-		$current_section = 'my-section';
+		$previous_tab     = $current_tab;
+		$previous_section = $current_section;
+		$current_tab      = 'my-tab'; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Restored below.
+		$current_section  = 'my-section'; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Restored below.
 
 		ob_start();
-		$this->sut->get_entries();
-		$output = ob_get_clean();
+		try {
+			$this->sut->get_entries();
+			$output        = ob_get_contents();
+			$tab_after     = $current_tab;
+			$section_after = $current_section;
+		} finally {
+			ob_end_clean();
+			$current_tab     = $previous_tab; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Restoring.
+			$current_section = $previous_section; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Restoring.
+		}
 
 		$this->assertSame( '', $output );
-		$this->assertSame( 'my-tab', $current_tab );
-		$this->assertSame( 'my-section', $current_section );
+		$this->assertSame( 'my-tab', $tab_after );
+		$this->assertSame( 'my-section', $section_after );
 	}
 }

@@ -7,6 +7,9 @@ declare( strict_types = 1 );
 
 namespace Automattic\WooCommerce\Internal\Admin\Settings\Search;
 
+use Automattic\WooCommerce\Enums\SettingsSearchFilterLinks;
+use Automattic\WooCommerce\Enums\SettingsSearchLayout;
+
 defined( 'ABSPATH' ) || exit;
 
 /**
@@ -26,17 +29,11 @@ class SearchOptions {
 	public const HIGHLIGHT_OPTION       = 'woocommerce_settings_search_highlight';
 	public const BADGES_OPTION          = 'woocommerce_settings_search_badges';
 	public const NETWORK_OPTION         = 'woocommerce_settings_search_network_requests';
-
-	public const LAYOUT_LIST    = 'list';
-	public const LAYOUT_GROUPED = 'grouped';
-
-	public const FILTER_LINKS_BY_TAB  = 'tab';
-	public const FILTER_LINKS_BY_KIND = 'kind';
-	public const FILTER_LINKS_NONE    = 'none';
+	public const SHORTCUT_OPTION        = 'woocommerce_settings_search_shortcut';
 
 	public const DEFAULT_PREVIEW_RESULTS = 6;
 	public const MAX_PREVIEW_RESULTS     = 20;
-	public const DEFAULT_PER_PAGE        = 10;
+	public const DEFAULT_PER_PAGE        = SettingsSearch::DEFAULT_PER_PAGE;
 	public const MAX_PER_PAGE            = 100;
 
 	/**
@@ -77,7 +74,7 @@ class SearchOptions {
 	 * @return string
 	 */
 	public function get_layout(): string {
-		return self::LAYOUT_GROUPED === get_option( self::LAYOUT_OPTION, self::LAYOUT_LIST ) ? self::LAYOUT_GROUPED : self::LAYOUT_LIST;
+		return SettingsSearchLayout::GROUPED_BY_TAB === get_option( self::LAYOUT_OPTION, SettingsSearchLayout::FLAT_LIST ) ? SettingsSearchLayout::GROUPED_BY_TAB : SettingsSearchLayout::FLAT_LIST;
 	}
 
 	/**
@@ -88,9 +85,9 @@ class SearchOptions {
 	 * @return string
 	 */
 	public function get_filter_links(): string {
-		$value = get_option( self::FILTER_LINKS_OPTION, self::FILTER_LINKS_BY_TAB );
+		$value = get_option( self::FILTER_LINKS_OPTION, SettingsSearchFilterLinks::BY_TAB );
 
-		return in_array( $value, array( self::FILTER_LINKS_BY_KIND, self::FILTER_LINKS_NONE ), true ) ? $value : self::FILTER_LINKS_BY_TAB;
+		return in_array( $value, array( SettingsSearchFilterLinks::BY_KIND, SettingsSearchFilterLinks::NONE ), true ) ? $value : SettingsSearchFilterLinks::BY_TAB;
 	}
 
 	/**
@@ -116,7 +113,21 @@ class SearchOptions {
 	}
 
 	/**
-	 * Check if the search can get results from sources that can make network requests.
+	 * Check if pressing "/" moves the focus to the search box.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @return bool
+	 */
+	public function is_shortcut_enabled(): bool {
+		return 'no' !== get_option( self::SHORTCUT_OPTION, 'yes' );
+	}
+
+	/**
+	 * Check if the search providers of WooCommerce can return results that need a network request to be found.
+	 *
+	 * Other search providers are asked to follow this too, but the settings screens of other plugins are
+	 * read as they are, whatever they do.
 	 *
 	 * @since 11.5.0
 	 *
@@ -196,10 +207,10 @@ class SearchOptions {
 				'desc'     => __( 'Grouping puts together the results of each page that are in the same settings tab, under the name of the tab.', 'woocommerce' ),
 				'id'       => self::LAYOUT_OPTION,
 				'type'     => 'select',
-				'default'  => self::LAYOUT_LIST,
+				'default'  => SettingsSearchLayout::FLAT_LIST,
 				'options'  => array(
-					self::LAYOUT_LIST    => __( 'List', 'woocommerce' ),
-					self::LAYOUT_GROUPED => __( 'List grouped by settings tab', 'woocommerce' ),
+					SettingsSearchLayout::FLAT_LIST      => __( 'List', 'woocommerce' ),
+					SettingsSearchLayout::GROUPED_BY_TAB => __( 'List grouped by settings tab', 'woocommerce' ),
 				),
 				'desc_tip' => true,
 			),
@@ -208,11 +219,11 @@ class SearchOptions {
 				'desc'     => __( 'The links above the search results that narrow them down.', 'woocommerce' ),
 				'id'       => self::FILTER_LINKS_OPTION,
 				'type'     => 'select',
-				'default'  => self::FILTER_LINKS_BY_TAB,
+				'default'  => SettingsSearchFilterLinks::BY_TAB,
 				'options'  => array(
-					self::FILTER_LINKS_BY_TAB  => __( 'By settings tab', 'woocommerce' ),
-					self::FILTER_LINKS_BY_KIND => __( 'By type of result', 'woocommerce' ),
-					self::FILTER_LINKS_NONE    => __( 'None', 'woocommerce' ),
+					SettingsSearchFilterLinks::BY_TAB  => __( 'By settings tab', 'woocommerce' ),
+					SettingsSearchFilterLinks::BY_KIND => __( 'By type of result', 'woocommerce' ),
+					SettingsSearchFilterLinks::NONE    => __( 'None', 'woocommerce' ),
 				),
 				'desc_tip' => true,
 			),
@@ -232,9 +243,17 @@ class SearchOptions {
 				'default'  => 'yes',
 			),
 			array(
+				'title'    => __( 'Keyboard shortcut', 'woocommerce' ),
+				'desc'     => __( 'Move to the search box when the "/" key is pressed', 'woocommerce' ),
+				'desc_tip' => __( 'The key does nothing while you are typing in a field.', 'woocommerce' ),
+				'id'       => self::SHORTCUT_OPTION,
+				'type'     => 'checkbox',
+				'default'  => 'yes',
+			),
+			array(
 				'title'    => __( 'Network requests', 'woocommerce' ),
-				'desc'     => __( 'Include results that can need a request to another site to be found', 'woocommerce' ),
-				'desc_tip' => __( 'When this is off there are fewer results: for example, the payment extensions that are suggested but not installed are not found.', 'woocommerce' ),
+				'desc'     => __( 'Include the results of WooCommerce that can need a request to another site to be found', 'woocommerce' ),
+				'desc_tip' => __( 'When this is off there are fewer results: for example, the payment extensions that are suggested but not installed are not found. Other plugins decide what they do when their settings are read.', 'woocommerce' ),
 				'id'       => self::NETWORK_OPTION,
 				'type'     => 'checkbox',
 				'default'  => 'yes',

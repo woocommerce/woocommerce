@@ -73,22 +73,6 @@ class SettingsSearchRestControllerTest extends WC_REST_Unit_Test_Case {
 		$this->assertGreaterThan( 2, $data['total'] );
 		$this->assertSame( (string) $data['total'], $response->get_headers()['X-WP-Total'] );
 		$this->assertSame( (string) $data['total_pages'], $response->get_headers()['X-WP-TotalPages'] );
-		$this->assertArrayNotHasKey( 'formatted', $data['results'][0] );
-	}
-
-	/**
-	 * @testdox Should add escaped texts with the matches wrapped when highlight tags are given.
-	 */
-	public function test_formatted_texts(): void {
-		$response = $this->request(
-			array(
-				'search'             => 'lost password',
-				'highlight_pre_tag'  => '<em>',
-				'highlight_post_tag' => '</em>',
-			)
-		);
-
-		$this->assertSame( '<em>Lost</em> <em>password</em>', $response->get_data()['results'][0]['formatted']['title'] );
 	}
 
 	/**

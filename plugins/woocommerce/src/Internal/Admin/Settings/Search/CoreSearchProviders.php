@@ -7,6 +7,7 @@ declare( strict_types = 1 );
 
 namespace Automattic\WooCommerce\Internal\Admin\Settings\Search;
 
+use Automattic\WooCommerce\Enums\SettingsSearchResultKind;
 use Automattic\WooCommerce\Internal\Admin\Settings\Payments;
 use Automattic\WooCommerce\Internal\Admin\Settings\PaymentsProviders;
 
@@ -15,7 +16,8 @@ defined( 'ABSPATH' ) || exit;
 /**
  * Settings search providers for the core settings screens that draw their own UI.
  *
- * The texts are copies of the ones in the scripts that render each screen.
+ * The texts and the selectors are copies of the ones in the scripts that render each screen.
+ * CoreSearchProvidersTest checks that the selectors and the routes still exist in those scripts.
  */
 class CoreSearchProviders {
 
@@ -25,10 +27,28 @@ class CoreSearchProviders {
 	private const OTHER_PAYMENTS_SELECTOR = '.other-payment-gateways';
 
 	/**
+	 * The options of the settings search.
+	 *
+	 * @var SearchOptions
+	 */
+	private SearchOptions $options;
+
+	/**
 	 * Hook the registration of the providers.
 	 */
 	public function __construct() {
 		add_action( 'woocommerce_settings_search_register_providers', array( $this, 'handle_woocommerce_settings_search_register_providers' ) );
+	}
+
+	/**
+	 * Initialize the class with its dependencies.
+	 *
+	 * @internal
+	 *
+	 * @param SearchOptions $options The options of the settings search.
+	 */
+	final public function init( SearchOptions $options ): void {
+		$this->options = $options;
 	}
 
 	/**
@@ -58,7 +78,7 @@ class CoreSearchProviders {
 		$rows = array(
 			array(
 				'id'          => 'payment_providers',
-				'kind'        => SearchEntries::KIND_GROUP,
+				'kind'        => SettingsSearchResultKind::GROUP,
 				'tab'         => 'checkout',
 				'selector'    => '.settings-payment-gateways',
 				'title'       => __( 'Payment providers', 'woocommerce' ),
@@ -75,7 +95,7 @@ class CoreSearchProviders {
 			),
 			array(
 				'id'          => 'other_payment_options',
-				'kind'        => SearchEntries::KIND_GROUP,
+				'kind'        => SettingsSearchResultKind::GROUP,
 				'tab'         => 'checkout',
 				'selector'    => self::OTHER_PAYMENTS_SELECTOR,
 				'title'       => __( 'More payment options', 'woocommerce' ),
@@ -95,11 +115,11 @@ class CoreSearchProviders {
 	 */
 	private function get_payment_suggestions_rows(): array {
 		// Building the list of suggestions can fetch the promotions that come with them from WooCommerce.com.
-		if ( ! wc_get_container()->get( SearchOptions::class )->are_network_requests_allowed() ) {
+		if ( ! $this->options->are_network_requests_allowed() ) {
 			return array();
 		}
 
-		// Not injected: this class is created on every request, and the Payments service is only needed when a search runs.
+		// Not injected: this class is created on every request, and the Payments service is only needed when the search collects what can be found.
 		$payments    = wc_get_container()->get( Payments::class );
 		$suggestions = $payments->get_payment_extension_suggestions( $payments->get_country() );
 
@@ -116,7 +136,7 @@ class CoreSearchProviders {
 				$slug       = is_string( $suggestion['plugin']['slug'] ?? null ) ? $suggestion['plugin']['slug'] : '';
 				$rows[]     = array(
 					'id'          => $element_id,
-					'kind'        => SearchEntries::KIND_SUGGESTION,
+					'kind'        => SettingsSearchResultKind::SUGGESTION,
 					'tab'         => 'checkout',
 					'group'       => 'preferred' === $list ? __( 'Payment providers', 'woocommerce' ) : __( 'More payment options', 'woocommerce' ),
 					'title'       => $suggestion['title'],

@@ -7,6 +7,7 @@ declare( strict_types = 1 );
 
 namespace Automattic\WooCommerce\Internal\Admin\Settings\Search;
 
+use Automattic\WooCommerce\Enums\SettingsSearchScope;
 use Automattic\WooCommerce\Internal\RestApiControllerBase;
 use WP_Error;
 use WP_REST_Request;
@@ -105,18 +106,6 @@ class SettingsSearchRestController extends RestApiControllerBase {
 			)
 		);
 
-		$pre_tag  = $request->get_param( 'highlight_pre_tag' );
-		$post_tag = $request->get_param( 'highlight_post_tag' );
-		if ( is_string( $pre_tag ) && is_string( $post_tag ) && '' !== $pre_tag ) {
-			foreach ( $found['results'] as &$result ) {
-				$result['formatted'] = array();
-				foreach ( array( 'title', 'description', 'tip' ) as $field ) {
-					$result['formatted'][ $field ] = SearchEngine::format( $result[ $field ], $result['highlights'][ $field ] ?? array(), $pre_tag, $post_tag, 'esc_html' );
-				}
-			}
-			unset( $result );
-		}
-
 		$response = new WP_REST_Response( $found );
 		$response->header( 'X-WP-Total', (string) $found['total'] );
 		$response->header( 'X-WP-TotalPages', (string) $found['total_pages'] );
@@ -152,55 +141,47 @@ class SettingsSearchRestController extends RestApiControllerBase {
 	 */
 	private function get_args_for_search(): array {
 		return array(
-			'search'             => array(
+			'search'   => array(
 				'description'       => __( 'The text to search for. Text in double quotes is searched as a phrase.', 'woocommerce' ),
 				'type'              => 'string',
 				'required'          => true,
 				'sanitize_callback' => 'sanitize_text_field',
 			),
-			'scope'              => array(
+			'scope'    => array(
 				'description' => __( 'Where to search: everywhere, or only in tab names, section names, group names, setting titles or setting descriptions.', 'woocommerce' ),
 				'type'        => 'string',
 				'enum'        => SearchEngine::get_scopes(),
-				'default'     => 'all',
+				'default'     => SettingsSearchScope::ALL,
 			),
-			'tab'                => array(
+			'tab'      => array(
 				'description'       => __( 'Return only the results under the settings tab with this id.', 'woocommerce' ),
 				'type'              => 'string',
 				'default'           => '',
 				'sanitize_callback' => 'sanitize_text_field',
 			),
-			'kind'               => array(
+			'kind'     => array(
 				'description' => __( 'Return only the results of this kind. Items of search providers that are of no particular kind count as settings.', 'woocommerce' ),
 				'type'        => 'string',
 				'enum'        => array_merge( array( '' ), SettingsSearch::get_kinds() ),
 				'default'     => '',
 			),
-			'page'               => array(
+			'page'     => array(
 				'description' => __( 'Current page of the collection.', 'woocommerce' ),
 				'type'        => 'integer',
 				'default'     => 1,
 				'minimum'     => 1,
 			),
-			'per_page'           => array(
+			'per_page' => array(
 				'description' => __( 'Maximum number of items to be returned in result set.', 'woocommerce' ),
 				'type'        => 'integer',
 				'default'     => SettingsSearch::DEFAULT_PER_PAGE,
 				'minimum'     => 1,
 				'maximum'     => 100,
 			),
-			'fuzzy'              => array(
+			'fuzzy'    => array(
 				'description' => __( 'Whether to look for words with a typo when nothing is found.', 'woocommerce' ),
 				'type'        => 'boolean',
 				'default'     => true,
-			),
-			'highlight_pre_tag'  => array(
-				'description' => __( 'When set, each result gets a "formatted" object with HTML-escaped texts where this is inserted before each match.', 'woocommerce' ),
-				'type'        => 'string',
-			),
-			'highlight_post_tag' => array(
-				'description' => __( 'What to insert after each match in the formatted texts.', 'woocommerce' ),
-				'type'        => 'string',
 			),
 		);
 	}
