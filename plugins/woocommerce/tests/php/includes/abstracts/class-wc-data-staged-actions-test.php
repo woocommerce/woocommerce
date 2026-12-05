@@ -164,6 +164,36 @@ class WC_Data_Staged_Actions_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox An order type without a status transition runs the work of stage methods once, at the end of its save.
+	 */
+	public function test_refund_runs_deferred_work_once_after_its_save(): void {
+		$order  = $this->create_order( 'existing' );
+		$refund = new WC_Order_Refund();
+		$refund->set_parent_id( $order->get_id() );
+		$refund->set_amount( 1 );
+		$ran   = array();
+		$defer = Closure::bind(
+			function ( callable $callback ) {
+				$this->defer_until_saved( $callback );
+			},
+			$refund,
+			WC_Order_Refund::class
+		);
+		$defer(
+			static function () use ( $refund, &$ran ) {
+				$ran[] = $refund->get_id();
+			}
+		);
+
+		$this->assertSame( array(), $ran );
+		$refund->save();
+		$refund->save();
+
+		$this->assertSame( array( $refund->get_id() ), $ran );
+		$this->assertGreaterThan( 0, $refund->get_id() );
+	}
+
+	/**
 	 * @testdox A direct stage call is refused when the class overrides the saving method and not the stage method.
 	 */
 	public function test_unadopted_override_is_refused(): void {

@@ -375,6 +375,13 @@ class WC_Order extends WC_Abstract_Order {
 	}
 
 	/**
+	 * Leave the work of stage methods to save(), which runs it after the status transition.
+	 *
+	 * @since 11.5.0
+	 */
+	protected function finish_save(): void {}
+
+	/**
 	 * Clear the payment mode when a saved order moves to another gateway, so a mode from a failed attempt doesn't
 	 * carry over to a retry. A mode set on this object covers one switch, since gateways such as WooPayments move
 	 * the order to another of their own IDs after charging.

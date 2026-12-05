@@ -356,7 +356,19 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			);
 		}
 
+		$this->finish_save();
+
 		return $this->get_id();
+	}
+
+	/**
+	 * The last step of save(): run the work that stage methods left for after the save. WC_Order runs that work
+	 * after its status transition instead.
+	 *
+	 * @since 11.5.0
+	 */
+	protected function finish_save(): void {
+		$this->run_after_save();
 	}
 
 	/**
