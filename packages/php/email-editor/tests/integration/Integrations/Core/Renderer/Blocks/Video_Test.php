@@ -76,8 +76,8 @@ class Video_Test extends \Email_Editor_Integration_Test_Case {
 	public function testItRendersVideoContentWithPosterAndPlayButton(): void {
 		$rendered = $this->video_renderer->render( '', $this->parsed_video, $this->rendering_context );
 
-		// Should contain cover block elements (since we're reusing cover renderer).
-		$this->assertStringContainsString( 'email-block-cover', $rendered );
+		// Should contain the video block wrapper.
+		$this->assertStringContainsString( 'email-block-video', $rendered );
 
 		// Should contain the poster image as background.
 		$this->assertStringContainsString( 'background-image:url(&quot;https://example.com/poster.jpg&quot;)', $rendered );
@@ -101,7 +101,7 @@ class Video_Test extends \Email_Editor_Integration_Test_Case {
 	public function testItWorksWithDifferentPosterUrls(): void {
 		$rendered = $this->video_renderer->render( '', $this->parsed_video_alt, $this->rendering_context );
 		$this->assertStringContainsString( 'background-image:url(&quot;https://example.com/another-poster.jpg&quot;)', $rendered );
-		$this->assertStringContainsString( 'email-block-cover', $rendered );
+		$this->assertStringContainsString( 'email-block-video', $rendered );
 	}
 
 	/**
@@ -111,8 +111,8 @@ class Video_Test extends \Email_Editor_Integration_Test_Case {
 		$rendered = $this->video_renderer->render( '', $this->parsed_video, $this->rendering_context );
 
 		// The title should be used as alt text for the background image.
-		// Note: The cover renderer handles this, so we check for table structure.
-		$this->assertStringContainsString( 'email-block-cover', $rendered );
+		// Check for the table structure.
+		$this->assertStringContainsString( 'email-block-video', $rendered );
 	}
 
 	/**
@@ -126,7 +126,7 @@ class Video_Test extends \Email_Editor_Integration_Test_Case {
 		$rendered = $this->video_renderer->render( '', $parsed_video, $this->rendering_context );
 
 		// Should return empty content when no poster is available.
-		$this->assertStringNotContainsString( 'email-block-cover', $rendered );
+		$this->assertStringNotContainsString( 'email-block-video', $rendered );
 	}
 
 	/**
@@ -141,7 +141,7 @@ class Video_Test extends \Email_Editor_Integration_Test_Case {
 		$rendered = $this->video_renderer->render( '', $parsed_video, $this->rendering_context );
 
 		// Should still render successfully with default title.
-		$this->assertStringContainsString( 'email-block-cover', $rendered );
+		$this->assertStringContainsString( 'email-block-video', $rendered );
 		$this->assertStringContainsString( 'background-image', $rendered );
 	}
 
@@ -152,9 +152,8 @@ class Video_Test extends \Email_Editor_Integration_Test_Case {
 		$rendered = $this->video_renderer->render( '', $this->parsed_video, $this->rendering_context );
 
 		// Should contain play button with proper styling.
-		$this->assertStringContainsString( 'width: 48px; height: 48px', $rendered );
-		$this->assertStringContainsString( 'display: inline-block', $rendered );
-		$this->assertStringContainsString( 'text-align: center', $rendered );
+		$this->assertStringContainsString( 'style="display:inline-block;width:48px;height:48px;border:0;vertical-align:middle;"', $rendered );
+		$this->assertStringContainsString( 'text-align:center', $rendered );
 	}
 
 	/**
@@ -164,7 +163,7 @@ class Video_Test extends \Email_Editor_Integration_Test_Case {
 		$rendered = $this->video_renderer->render( '', $this->parsed_video_alt, $this->rendering_context );
 
 		// Should render properly for any video with poster.
-		$this->assertStringContainsString( 'email-block-cover', $rendered );
+		$this->assertStringContainsString( 'email-block-video', $rendered );
 		$this->assertStringContainsString( 'background-image', $rendered );
 		$this->assertStringContainsString( 'play2x.png', $rendered );
 	}
@@ -179,7 +178,7 @@ class Video_Test extends \Email_Editor_Integration_Test_Case {
 		$rendered = $this->video_renderer->render( '', $parsed_video, $this->rendering_context );
 
 		// Should render successfully regardless of HTML structure (classes don't matter in email).
-		$this->assertStringContainsString( 'email-block-cover', $rendered );
+		$this->assertStringContainsString( 'email-block-video', $rendered );
 		$this->assertStringContainsString( 'background-image', $rendered );
 		$this->assertStringContainsString( 'play2x.png', $rendered );
 	}
@@ -207,31 +206,97 @@ class Video_Test extends \Email_Editor_Integration_Test_Case {
 		$rendered = $this->video_renderer->render( '', $parsed_video, $this->rendering_context );
 
 		// Should return empty content when no poster is available.
-		$this->assertStringNotContainsString( 'email-block-cover', $rendered );
+		$this->assertStringNotContainsString( 'email-block-video', $rendered );
 		$this->assertStringNotContainsString( 'background-image', $rendered );
 	}
 
 	/**
-	 * Test it delegates to cover renderer properly
+	 * Test it shows the poster as a cell background that fits the cell
 	 */
-	public function testItDelegatesToCoverRendererProperly(): void {
+	public function testItShowsPosterAsCellBackground(): void {
 		$rendered = $this->video_renderer->render( '', $this->parsed_video, $this->rendering_context );
 
-		// Should have all the characteristics of a cover block.
-		$this->assertStringContainsString( 'email-block-cover', $rendered );
+		// The poster covers the cell, whose shape matches the poster's.
+		$this->assertStringContainsString( 'email-block-video', $rendered );
 		$this->assertStringContainsString( 'background-size:cover', $rendered );
 		$this->assertStringContainsString( 'background-position:center', $rendered );
 		$this->assertStringContainsString( 'background-repeat:no-repeat', $rendered );
 	}
 
 	/**
-	 * Test it applies minimum height to video blocks
+	 * Test the poster box takes the video's shape at any width, so the whole poster shows.
+	 * The spacer width (a percentage of the box) sets the box height in most clients;
+	 * the VML size sets it in Outlook for Windows. The layout width is 612px.
+	 *
+	 * @dataProvider provide_video_shapes
+	 *
+	 * @param array       $attrs               Extra block attributes.
+	 * @param array|null  $attachment_metadata Metadata for a video attachment the block points to, or null for none.
+	 * @param string|null $email_width         The block's width in the email, or null for the layout width.
+	 * @param string      $box_width           Expected box width, as a share of the block width.
+	 * @param string      $spacer_width        Expected spacer width, as a share of the box width.
+	 * @param string      $outlook_size        Expected Outlook box size.
 	 */
-	public function testItAppliesMinimumHeightToVideoBlocks(): void {
-		$rendered = $this->video_renderer->render( '', $this->parsed_video, $this->rendering_context );
+	public function test_poster_box_follows_video_aspect_ratio( array $attrs, ?array $attachment_metadata, ?string $email_width, string $box_width, string $spacer_width, string $outlook_size ): void {
+		$parsed_video          = $this->parsed_video;
+		$parsed_video['attrs'] = array_merge( $parsed_video['attrs'], $attrs );
+		if ( null !== $attachment_metadata ) {
+			$attachment_id = self::factory()->attachment->create( array( 'post_mime_type' => 'video/mp4' ) );
+			$this->assertIsInt( $attachment_id );
+			wp_update_attachment_metadata( $attachment_id, $attachment_metadata );
+			$parsed_video['attrs']['id'] = $attachment_id;
+		}
+		if ( null !== $email_width ) {
+			$parsed_video['email_attrs'] = array( 'width' => $email_width );
+		}
 
-		// Should apply minimum height for consistent video block appearance.
-		$this->assertStringContainsString( 'min-height:390px', $rendered );
+		$rendered = $this->video_renderer->render( '', $parsed_video, $this->rendering_context );
+
+		$this->assertStringContainsString( 'style="width:' . $box_width . ';border-collapse:collapse;margin:0 auto;"', $rendered );
+		$this->assertSame( 2, substr_count( $rendered, 'style="display:inline-block;width:' . $spacer_width . ';height:auto;' ), 'Two spacers set the box height' );
+		$this->assertStringContainsString( '<v:rect xmlns:v="urn:schemas-microsoft-com:vml" fill="true" stroke="false" style="' . $outlook_size . ';">', $rendered );
+	}
+
+	/**
+	 * Video shapes and the box sizes they need.
+	 *
+	 * @return array<string, array{0: array, 1: array|null, 2: string|null, 3: string, 4: string, 5: string}>
+	 */
+	public static function provide_video_shapes(): array {
+		return array(
+			'unknown ratio falls back to 16:9'            => array( array(), null, null, '100%', '1.7578%', 'width:612px;height:344px' ),
+			'4:3 from the aspectRatio attribute'          => array( array( 'aspectRatio' => '4/3' ), null, null, '100%', '2.3438%', 'width:612px;height:459px' ),
+			'portrait from attachment metadata, narrowed' => array(
+				array(),
+				array(
+					'width'  => 1080,
+					'height' => 1920,
+				),
+				null,
+				'56.25%',
+				'5.5556%',
+				'width:344px;height:612px',
+			),
+			'16:9 inside preset (24px) and 20px side padding' => array(
+				array(
+					'style' => array(
+						'spacing' => array(
+							'padding' => array(
+								'left'  => 'var:preset|spacing|20',
+								'right' => '20px',
+							),
+						),
+					),
+				),
+				null,
+				null,
+				'100%',
+				'1.7578%',
+				'width:568px;height:320px',
+			),
+			'16:9 in a 300px column'                      => array( array( 'aspectRatio' => 16 / 9 ), null, '300px', '100%', '1.7578%', 'width:300px;height:169px' ),
+			'extremely tall ratio is clamped to 1:2, narrowed' => array( array( 'aspectRatio' => '1:100' ), null, null, '50%', '6.25%', 'width:306px;height:612px' ),
+		);
 	}
 
 	/**

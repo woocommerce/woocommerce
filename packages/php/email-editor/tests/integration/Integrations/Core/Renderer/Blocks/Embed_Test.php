@@ -111,10 +111,30 @@ class Embed_Test extends \Email_Editor_Integration_Test_Case {
 	public function setUp(): void {
 		parent::setUp();
 		add_filter( 'http_request_host_is_external', fn( $external, $host ) => '203.0.113.10' === $host ? true : $external, 10, 2 );
+		// Keep YouTube renders offline: answer the maxresdefault.jpg check as YouTube does for a video without one.
+		add_filter( 'pre_http_request', array( $this, 'mock_missing_youtube_maxres_thumbnail' ), 20, 3 );
 		$this->di_container->get( Email_Editor::class )->initialize();
 		$this->embed_renderer    = new Embed();
 		$theme_controller        = $this->di_container->get( Theme_Controller::class );
 		$this->rendering_context = new Rendering_Context( $theme_controller->get_theme() );
+	}
+
+	/**
+	 * Answer YouTube maxresdefault.jpg requests with a 404.
+	 *
+	 * @param false|array|\WP_Error $preempt Response to short-circuit with.
+	 * @param array                 $args    Request arguments.
+	 * @param string                $url     Request URL.
+	 * @return false|array|\WP_Error
+	 */
+	public function mock_missing_youtube_maxres_thumbnail( $preempt, $args, $url ) {
+		if ( false === $preempt && str_ends_with( $url, '/maxresdefault.jpg' ) ) {
+			return array(
+				'response' => array( 'code' => 404 ),
+				'body'     => '',
+			);
+		}
+		return $preempt;
 	}
 
 	/**
@@ -435,11 +455,104 @@ class Embed_Test extends \Email_Editor_Integration_Test_Case {
 		$rendered = $this->embed_renderer->render( $this->parsed_youtube_embed['innerHTML'], $this->parsed_youtube_embed, $this->rendering_context );
 
 		// Check that the rendered content contains YouTube video elements.
-		$this->assertStringContainsString( 'https://img.youtube.com/vi/dQw4w9WgXcQ/0.jpg', $rendered );
+		$this->assertStringContainsString( 'https://img.youtube.com/vi/dQw4w9WgXcQ/hqdefault.jpg', $rendered );
 		$this->assertStringContainsString( 'play2x.png', $rendered );
-		$this->assertStringContainsString( 'background-image:url(&quot;https://img.youtube.com/vi/dQw4w9WgXcQ/0.jpg&quot;)', $rendered );
+		$this->assertStringContainsString( 'background-image:url(&quot;https://img.youtube.com/vi/dQw4w9WgXcQ/hqdefault.jpg&quot;)', $rendered );
 		$this->assertStringContainsString( 'background-size:cover', $rendered );
-		$this->assertStringContainsString( 'min-height:390px', $rendered );
+		// A 16:9 box at the 612px layout width.
+		$this->assertStringContainsString( 'style="width:612px;height:344px;"', $rendered );
+	}
+
+	/**
+	 * Test that a YouTube Short gets a portrait box, narrowed to the 612px layout width tall,
+	 * so its thumbnail shows the vertical video instead of the bars around it.
+	 */
+	public function test_youtube_short_gets_a_portrait_box(): void {
+		$short                 = $this->parsed_youtube_embed;
+		$short['attrs']['url'] = 'https://www.youtube.com/shorts/dQw4w9WgXcQ';
+		$short['innerHTML']    = '<figure class="wp-block-embed is-type-video is-provider-youtube"><div class="wp-block-embed__wrapper">https://www.youtube.com/shorts/dQw4w9WgXcQ</div></figure>';
+
+		$rendered = $this->embed_renderer->render( $short['innerHTML'], $short, $this->rendering_context );
+
+		$this->assertStringContainsString( 'style="width:344px;height:612px;"', $rendered );
+	}
+
+	/**
+	 * Test that a YouTube embed uses the 1280px maxresdefault.jpg when YouTube has one, and checks for it only once.
+	 */
+	public function test_youtube_embed_uses_maxres_thumbnail_when_available(): void {
+		$request_count   = 0;
+		$filter_callback = function ( $preempt, $args, $url ) use ( &$request_count ) {
+			if ( 'https://img.youtube.com/vi/dQw4w9WgXcQ/maxresdefault.jpg' === $url && 'HEAD' === $args['method'] ) {
+				++$request_count;
+				return array(
+					'response' => array( 'code' => 200 ),
+					'body'     => '',
+				);
+			}
+			return $preempt;
+		};
+		add_filter( 'pre_http_request', $filter_callback, 10, 3 );
+
+		try {
+			$first  = $this->embed_renderer->render( $this->parsed_youtube_embed['innerHTML'], $this->parsed_youtube_embed, $this->rendering_context );
+			$second = ( new Embed() )->render( $this->parsed_youtube_embed['innerHTML'], $this->parsed_youtube_embed, $this->rendering_context );
+		} finally {
+			remove_filter( 'pre_http_request', $filter_callback, 10 );
+		}
+
+		$this->assertStringContainsString( 'background-image:url(&quot;https://img.youtube.com/vi/dQw4w9WgXcQ/maxresdefault.jpg&quot;)', $first );
+		$this->assertStringContainsString( 'https://img.youtube.com/vi/dQw4w9WgXcQ/maxresdefault.jpg', $second );
+		$this->assertSame( 1, $request_count, 'The maxres check should be cached across renders' );
+	}
+
+	/**
+	 * Test that an oEmbed thumbnail is requested at twice the layout width and the box takes the video's shape.
+	 * The player size wins over the thumbnail size, since a thumbnail can be letterboxed.
+	 */
+	public function test_oembed_thumbnail_is_requested_at_2x_and_box_matches_video_shape(): void {
+		$requested_url   = '';
+		$filter_callback = function ( $preempt, $args, $url ) use ( &$requested_url ) {
+			if ( strpos( $url, 'vimeo.com/api/oembed' ) !== false ) {
+				$requested_url = $url;
+				return array(
+					'response' => array( 'code' => 200 ),
+					'body'     => wp_json_encode(
+						array(
+							'type'             => 'video',
+							'width'            => 1224,
+							'height'           => 918,
+							'thumbnail_url'    => self::MOCK_THUMBNAIL_HOST . '/video/987654321-d_1280x720.jpg',
+							'thumbnail_width'  => 1280,
+							'thumbnail_height' => 720,
+						)
+					),
+				);
+			}
+			return $preempt;
+		};
+		add_filter( 'pre_http_request', $filter_callback, 10, 3 );
+
+		$url          = 'https://vimeo.com/987654321';
+		$parsed_block = array(
+			'blockName' => 'core/embed',
+			'attrs'     => array(
+				'url'              => $url,
+				'providerNameSlug' => 'vimeo',
+			),
+			'innerHTML' => '<figure class="wp-block-embed is-type-video"><div class="wp-block-embed__wrapper">' . $url . '</div></figure>',
+		);
+
+		try {
+			$rendered = $this->embed_renderer->render( $parsed_block['innerHTML'], $parsed_block, $this->rendering_context );
+		} finally {
+			remove_filter( 'pre_http_request', $filter_callback, 10 );
+		}
+
+		$this->assertStringContainsString( 'maxwidth=1224', $requested_url );
+		$this->assertStringContainsString( '987654321-d_1280x720.jpg', $rendered );
+		// The 4:3 player at the 612px layout width, not the 16:9 thumbnail (344px tall).
+		$this->assertStringContainsString( 'style="width:612px;height:459px;"', $rendered );
 	}
 
 	/**
@@ -481,7 +594,7 @@ class Embed_Test extends \Email_Editor_Integration_Test_Case {
 
 		$rendered = $this->embed_renderer->render( $this->parsed_youtube_embed['innerHTML'], $parsed_youtube_by_url, $this->rendering_context );
 
-		$this->assertStringContainsString( 'https://img.youtube.com/vi/dQw4w9WgXcQ/0.jpg', $rendered );
+		$this->assertStringContainsString( 'https://img.youtube.com/vi/dQw4w9WgXcQ/hqdefault.jpg', $rendered );
 		$this->assertStringContainsString( 'play2x.png', $rendered );
 	}
 
@@ -495,7 +608,7 @@ class Embed_Test extends \Email_Editor_Integration_Test_Case {
 
 		$rendered = $this->embed_renderer->render( $this->parsed_youtube_embed['innerHTML'], $parsed_youtube_by_content, $this->rendering_context );
 
-		$this->assertStringContainsString( 'https://img.youtube.com/vi/dQw4w9WgXcQ/0.jpg', $rendered );
+		$this->assertStringContainsString( 'https://img.youtube.com/vi/dQw4w9WgXcQ/hqdefault.jpg', $rendered );
 		$this->assertStringContainsString( 'play2x.png', $rendered );
 	}
 
@@ -516,7 +629,7 @@ class Embed_Test extends \Email_Editor_Integration_Test_Case {
 
 		$rendered = $this->embed_renderer->render( $parsed_youtube_short_url['innerHTML'], $parsed_youtube_short_url, $this->rendering_context );
 
-		$this->assertStringContainsString( 'https://img.youtube.com/vi/dQw4w9WgXcQ/0.jpg', $rendered );
+		$this->assertStringContainsString( 'https://img.youtube.com/vi/dQw4w9WgXcQ/hqdefault.jpg', $rendered );
 		$this->assertStringContainsString( 'play2x.png', $rendered );
 	}
 
@@ -538,7 +651,7 @@ class Embed_Test extends \Email_Editor_Integration_Test_Case {
 		$rendered = $this->embed_renderer->render( $parsed_youtube_invalid['innerHTML'], $parsed_youtube_invalid, $this->rendering_context );
 
 		// Should still render as video block even with invalid video ID (the thumbnail URL will be generated).
-		$this->assertStringContainsString( 'https://img.youtube.com/vi/invalid/0.jpg', $rendered );
+		$this->assertStringContainsString( 'https://img.youtube.com/vi/invalid/hqdefault.jpg', $rendered );
 		$this->assertStringContainsString( 'play2x.png', $rendered );
 	}
 
@@ -560,7 +673,7 @@ class Embed_Test extends \Email_Editor_Integration_Test_Case {
 
 			$rendered = $this->embed_renderer->render( $parsed_youtube_embed['innerHTML'], $parsed_youtube_embed, $this->rendering_context );
 
-			$this->assertStringContainsString( 'https://img.youtube.com/vi/dQw4w9WgXcQ/0.jpg', $rendered, "Thumbnail missing for {$url}" );
+			$this->assertStringContainsString( 'https://img.youtube.com/vi/dQw4w9WgXcQ/hqdefault.jpg', $rendered, "Thumbnail missing for {$url}" );
 			$this->assertStringContainsString( 'play2x.png', $rendered, "Play button missing for {$url}" );
 		}
 	}
@@ -592,7 +705,7 @@ class Embed_Test extends \Email_Editor_Integration_Test_Case {
 		add_filter( 'pre_http_request', $filter_callback, 10, 3 );
 
 		$playlist_url         = 'https://www.youtube.com/playlist?list=PL590L5WQmH8dpP0RyH5pCfIaDEdt9nk7r';
-		$cache_key            = 'wc_email_vp_thumb_' . md5( $playlist_url );
+		$cache_key            = 'wc_email_video_thumb_' . md5( '1224|' . $playlist_url );
 		$parsed_youtube_embed = array(
 			'blockName' => 'core/embed',
 			'attrs'     => array(
@@ -808,7 +921,7 @@ class Embed_Test extends \Email_Editor_Integration_Test_Case {
 		$rendered = $this->embed_renderer->render( $parsed_youtube_underscore['innerHTML'], $parsed_youtube_underscore, $this->rendering_context );
 
 		// Should extract full video ID including underscore.
-		$this->assertStringContainsString( 'https://img.youtube.com/vi/dQw4w9_WgXcQ/0.jpg', $rendered );
+		$this->assertStringContainsString( 'https://img.youtube.com/vi/dQw4w9_WgXcQ/hqdefault.jpg', $rendered );
 		$this->assertStringContainsString( 'play2x.png', $rendered );
 	}
 
@@ -1077,11 +1190,151 @@ class Embed_Test extends \Email_Editor_Integration_Test_Case {
 		} finally {
 			remove_filter( 'pre_http_request', $filter_callback, 10 );
 			foreach ( $urls as $url ) {
-				delete_transient( 'wc_email_vp_thumb_' . md5( $url ) );
+				delete_transient( 'wc_email_video_thumb_' . md5( '1224|' . $url ) );
 			}
 		}
 
 		$this->assertSame( 5, $request_count, 'Only five oEmbed thumbnail fetches should be made per render' );
+	}
+
+	/**
+	 * Test that the box takes the thumbnail's shape when the oEmbed response has no player size, as for a portrait TikTok.
+	 */
+	public function test_oembed_thumbnail_size_sets_the_box_without_a_player_size(): void {
+		$filter_callback = function ( $preempt, $args, $url ) {
+			if ( strpos( $url, 'tiktok.com/oembed' ) !== false ) {
+				return array(
+					'response' => array( 'code' => 200 ),
+					'body'     => wp_json_encode(
+						array(
+							'type'             => 'video',
+							'thumbnail_url'    => self::MOCK_THUMBNAIL_HOST . '/tiktok/portrait.jpg',
+							'thumbnail_width'  => 576,
+							'thumbnail_height' => 1024,
+						)
+					),
+				);
+			}
+			return $preempt;
+		};
+		add_filter( 'pre_http_request', $filter_callback, 10, 3 );
+
+		$url          = 'https://www.tiktok.com/@creator/video/7000000000000000000';
+		$parsed_block = array(
+			'blockName' => 'core/embed',
+			'attrs'     => array(
+				'url'              => $url,
+				'providerNameSlug' => 'tiktok',
+			),
+			'innerHTML' => '<figure class="wp-block-embed is-type-video"><div class="wp-block-embed__wrapper">' . $url . '</div></figure>',
+		);
+
+		try {
+			$rendered = $this->embed_renderer->render( $parsed_block['innerHTML'], $parsed_block, $this->rendering_context );
+		} finally {
+			remove_filter( 'pre_http_request', $filter_callback, 10 );
+		}
+
+		$this->assertStringContainsString( '/tiktok/portrait.jpg', $rendered );
+		// 9:16, narrowed so it is as tall as the 612px layout is wide.
+		$this->assertStringContainsString( 'style="width:344px;height:612px;"', $rendered );
+	}
+
+	/**
+	 * Test that YouTube maxres checks stop at five per render, and later embeds use hqdefault.jpg without a request.
+	 */
+	public function test_youtube_maxres_checks_stop_at_five_per_render(): void {
+		$request_count   = 0;
+		$filter_callback = function ( $preempt, $args, $url ) use ( &$request_count ) {
+			if ( str_ends_with( $url, '/maxresdefault.jpg' ) ) {
+				++$request_count;
+				return array(
+					'response' => array( 'code' => 200 ),
+					'body'     => '',
+				);
+			}
+			return $preempt;
+		};
+		add_filter( 'pre_http_request', $filter_callback, 10, 3 );
+
+		try {
+			for ( $i = 1; $i <= 6; $i++ ) {
+				$youtube                 = $this->parsed_youtube_embed;
+				$youtube['attrs']['url'] = 'https://www.youtube.com/watch?v=capped' . $i;
+				$youtube['innerHTML']    = '<figure class="wp-block-embed is-type-video is-provider-youtube"><div class="wp-block-embed__wrapper">' . $youtube['attrs']['url'] . '</div></figure>';
+				$rendered                = $this->embed_renderer->render( $youtube['innerHTML'], $youtube, $this->rendering_context );
+			}
+		} finally {
+			remove_filter( 'pre_http_request', $filter_callback, 10 );
+		}
+
+		$this->assertSame( 5, $request_count );
+		$this->assertStringContainsString( 'https://img.youtube.com/vi/capped6/hqdefault.jpg', $rendered );
+		$this->assertFalse( get_transient( 'wc_email_yt_maxres_' . md5( 'https://img.youtube.com/vi/capped6/maxresdefault.jpg' ) ), 'A skipped check is not cached' );
+	}
+
+	/**
+	 * Test that a failed maxres request is retried after an hour, not trusted as "no maxres thumbnail" for a day.
+	 */
+	public function test_failed_youtube_maxres_check_is_cached_for_an_hour(): void {
+		$filter_callback = fn( $preempt, $args, $url ) => str_ends_with( $url, '/maxresdefault.jpg' ) ? new \WP_Error( 'http_request_failed', 'Operation timed out' ) : $preempt;
+		add_filter( 'pre_http_request', $filter_callback, 10, 3 );
+
+		try {
+			$rendered = $this->embed_renderer->render( $this->parsed_youtube_embed['innerHTML'], $this->parsed_youtube_embed, $this->rendering_context );
+		} finally {
+			remove_filter( 'pre_http_request', $filter_callback, 10 );
+		}
+
+		$this->assertStringContainsString( 'https://img.youtube.com/vi/dQw4w9WgXcQ/hqdefault.jpg', $rendered );
+		$expires = get_option( '_transient_timeout_wc_email_yt_maxres_' . md5( 'https://img.youtube.com/vi/dQw4w9WgXcQ/maxresdefault.jpg' ) );
+		$this->assertIsNumeric( $expires );
+		$this->assertEqualsWithDelta( time() + HOUR_IN_SECONDS, (int) $expires, 60 );
+	}
+
+	/**
+	 * Test that YouTube maxres checks don't use up the fetch cap other embeds need for their thumbnails.
+	 */
+	public function test_youtube_maxres_checks_do_not_use_the_oembed_fetch_cap(): void {
+		$filter_callback = function ( $preempt, $args, $url ) {
+			if ( strpos( $url, 'vimeo.com/api/oembed' ) !== false ) {
+				return array(
+					'response' => array( 'code' => 200 ),
+					'body'     => wp_json_encode(
+						array(
+							'type'          => 'video',
+							'thumbnail_url' => self::MOCK_THUMBNAIL_HOST . '/video/555.jpg',
+						)
+					),
+				);
+			}
+			return $preempt;
+		};
+		add_filter( 'pre_http_request', $filter_callback, 10, 3 );
+
+		try {
+			for ( $i = 1; $i <= 5; $i++ ) {
+				$youtube                 = $this->parsed_youtube_embed;
+				$youtube['attrs']['url'] = 'https://www.youtube.com/watch?v=video' . $i;
+				$youtube['innerHTML']    = '<figure class="wp-block-embed is-type-video is-provider-youtube"><div class="wp-block-embed__wrapper">' . $youtube['attrs']['url'] . '</div></figure>';
+				$this->embed_renderer->render( $youtube['innerHTML'], $youtube, $this->rendering_context );
+			}
+
+			$url      = 'https://vimeo.com/555';
+			$vimeo    = array(
+				'blockName' => 'core/embed',
+				'attrs'     => array(
+					'url'              => $url,
+					'providerNameSlug' => 'vimeo',
+				),
+				'innerHTML' => '<figure class="wp-block-embed is-type-video"><div class="wp-block-embed__wrapper">' . $url . '</div></figure>',
+			);
+			$rendered = $this->embed_renderer->render( $vimeo['innerHTML'], $vimeo, $this->rendering_context );
+		} finally {
+			remove_filter( 'pre_http_request', $filter_callback, 10 );
+		}
+
+		$this->assertStringContainsString( self::MOCK_THUMBNAIL_HOST . '/video/555.jpg', $rendered, 'The Vimeo embed after five YouTube embeds should still get its thumbnail' );
 	}
 
 	/**
