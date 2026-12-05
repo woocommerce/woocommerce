@@ -43,8 +43,8 @@ defined( 'ABSPATH' ) || exit;
  * more objects returns them from change(). These are the secondary objects. The field
  * writes of every object run first, then the validators of each object's own
  * resource, before the first save. The objects that get_objects_to_delete() lists get the
- * validators too. The validators of each saved `WC_Data` object run again inside its
- * save, after its before-save hook and before the write.
+ * validators too. The validators of each saved object run again after save(), before
+ * the during-save callbacks, and a refusal there rolls the call back.
  *
  * Only save() saves, inside a database transaction. A WP_Error or an exception
  * from save() rolls back every row it wrote, so an ability that saves secondary
@@ -61,8 +61,8 @@ defined( 'ABSPATH' ) || exit;
  * deadlock, a lock wait timeout or a snapshot conflict with a parallel call, the call rolls
  * back and fails with a WP_Error instead of reporting the write. A rollback drops the
  * object caches of the objects the call saved or deleted. It does nothing on a table
- * engine without transactions. The other steps must not save, send email or make
- * HTTP requests.
+ * engine without transactions. The other steps must not save, send email or write
+ * anywhere. A validator may read from an outside service.
  *
  * The API is experimental while the `extensible_abilities` feature exists.
  *
@@ -314,8 +314,17 @@ abstract class ActionableAbility extends Ability {
 		try {
 			$saved = DatabaseTransaction::run(
 				function () use ( $subject, $objects, $sent, $enabled, $context, $deleting ) {
-					$saved = $enabled ? $this->save_and_validate_again( $subject, $objects, $context, $deleting, $sent ) : $this->save( $subject );
-					return ! is_wp_error( $saved ) && $enabled ? $this->during_save( $objects, $sent ) : $saved;
+					$saved = $this->save( $subject );
+					if ( is_wp_error( $saved ) || ! $enabled ) {
+						return $saved;
+					}
+					$refused = new \WP_Error();
+					foreach ( $this->get_save_context( $objects )[0] as $resource_name => $resource_saved ) {
+						foreach ( $resource_saved as $object ) {
+							$this->validate( $object, $resource_name, $context + array( 'deleting' => in_array( $object, $deleting, true ) ), $sent, $refused );
+						}
+					}
+					return $refused->has_errors() ? self::join_refusals( $refused ) : $this->during_save( $objects, $sent );
 				}
 			);
 		} catch ( \Throwable $e ) {
@@ -378,53 +387,6 @@ abstract class ActionableAbility extends Ability {
 				'ability'  => $this->get_name(),
 			)
 		);
-	}
-
-	/**
-	 * Run save() while the validators of each `WC_Data` object of the call run again on
-	 * its `woocommerce_before_{object_type}_object_save` hook, after the other listeners
-	 * and before the write. A listener there can change the object after the first pass.
-	 * A refusal throws to stop the write, and the call returns it, so the call rolls back.
-	 *
-	 * @param object                                                         $subject  Primary object.
-	 * @param array<int, array{0: object, 1: array, 2: string}>              $objects  The primary object and the secondary objects, with their resources.
-	 * @param array<string, mixed>                                           $context  The validator context, without `deleting`.
-	 * @param object[]                                                       $deleting The objects the call deletes or trashes.
-	 * @param array<string, \SplObjectStorage<object, array<string, mixed>>> $sent     The sent field values of each namespace, from apply_fields().
-	 * @return null|\WP_Error The refusals of the second pass, or the result of save().
-	 */
-	private function save_and_validate_again( $subject, array $objects, array $context, array $deleting, array $sent ): ?\WP_Error {
-		$hooks = array();
-		foreach ( $objects as list( $object, , $resource_name ) ) {
-			if ( $object instanceof \WC_Data && ! empty( ExtensibleAbilities::get_validators( $resource_name ) ) ) {
-				$hooks[ 'woocommerce_before_' . ( fn() => $this->object_type )->call( $object ) . '_object_save' ] = true;
-			}
-		}
-
-		$refused  = new \WP_Error();
-		$listener = function ( $saving ) use ( $objects, $context, $deleting, $sent, $refused ) {
-			foreach ( $objects as list( $object, , $resource_name ) ) {
-				if ( $object === $saving && ! $refused->has_errors() ) {
-					$this->validate( $object, $resource_name, $context + array( 'deleting' => in_array( $object, $deleting, true ) ), $sent, $refused );
-				}
-				if ( $object === $saving && $refused->has_errors() ) {
-					throw new \Exception( 'A validator refused the object after the before-save hooks.' );
-				}
-			}
-		};
-
-		foreach ( array_keys( $hooks ) as $hook ) {
-			add_action( $hook, $listener, PHP_INT_MAX );
-		}
-		try {
-			$saved = $this->save( $subject );
-		} finally {
-			foreach ( array_keys( $hooks ) as $hook ) {
-				remove_action( $hook, $listener, PHP_INT_MAX );
-			}
-		}
-
-		return $refused->has_errors() ? self::join_refusals( $refused ) : $saved;
 	}
 
 	/**

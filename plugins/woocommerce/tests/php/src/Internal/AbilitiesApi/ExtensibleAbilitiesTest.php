@@ -7046,9 +7046,13 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should run the validators again after the before-save hooks, and save nothing when they refuse what a listener changed.
+	 * @testdox Should run the validators again after the save, and save nothing when they refuse what a save hook changed.
+	 * @testWith ["woocommerce_before_product_object_save"]
+	 *           ["woocommerce_after_product_object_save"]
+	 *
+	 * @param string $hook Save hook whose listener changes the product.
 	 */
-	public function test_a_validator_refuses_a_change_made_by_a_before_save_listener(): void {
+	public function test_a_validator_refuses_a_change_made_by_a_save_hook( string $hook ): void {
 		global $wpdb;
 		$this->register_validator(
 			'product',
@@ -7058,7 +7062,13 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$this->register_product_with_item_ability();
 		$product = \WC_Helper_Product::create_simple_product( true, array( 'name' => 'Pen' ) );
 		$items   = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$wpdb->prefix}woocommerce_order_items" );
-		$this->add_test_action( 'woocommerce_before_product_object_save', static fn( \WC_Product $saving ) => $saving->update_meta_data( '_test_listener', 'yes' ) );
+		$this->add_test_action(
+			$hook,
+			static function ( \WC_Product $saving ) {
+				$saving->update_meta_data( '_test_listener', 'yes' );
+				$saving->save_meta_data();
+			}
+		);
 
 		$response = $this->run_ability_response(
 			'test-ext/product-with-item',
@@ -7071,6 +7081,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$this->assertSame( 400, $response->get_status() );
 		$this->assertSame( 'test-ext:test_listener_change', $response->get_data()['code'] );
 		$this->assertSame( 'Pen', wc_get_product( $product->get_id() )->get_name() );
+		$this->assertSame( '', get_post_meta( $product->get_id(), '_test_listener', true ), 'The meta that the hook stored is rolled back.' );
 		$this->assertSame( $items, (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$wpdb->prefix}woocommerce_order_items" ), 'The order item that the call saved first is rolled back.' );
 	}
 

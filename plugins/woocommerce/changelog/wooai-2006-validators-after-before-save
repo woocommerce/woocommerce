@@ -1,4 +1,4 @@
 Significance: minor
 Type: dev
 
-Run ability validators again after the before-save hooks, so a listener change is checked before the write.
+Run ability validators again after the save and before the commit, so a change made by a save hook is checked.

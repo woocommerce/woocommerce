@@ -717,13 +717,15 @@ class ExtensibleAbilities {
 	 *                               refusal together, with all messages in the first one. After a Core refusal
 	 *                               they run on the primary object only, which keeps the values Core refused at
 	 *                               their old values. Rules:
-	 *                               1. It only reads. It does not change the object, save, send email or
-	 *                                  make HTTP requests.
-	 *                               2. It runs again on each `WC_Data` object right before its write, after
-	 *                                  the listeners on its before-save hook, such as
-	 *                                  `woocommerce_before_product_object_save`, so it also checks what they
-	 *                                  changed. It can run twice or more per call, and an outside service that
-	 *                                  it calls sees one request for each run. A refusal there rolls the call back.
+	 *                               1. It only reads. It can read from an outside service, but it does not
+	 *                                  change the object, save, send email or write anywhere.
+	 *                               2. It runs twice per call. The second time is right after the save and
+	 *                                  before the commit, on the saved object, so it also checks what the save
+	 *                                  hooks changed. A refusal then rolls the database back, but it cannot undo
+	 *                                  an email or a request that a hook already sent during the save. An outside
+	 *                                  service that the validator calls sees two requests. On that pass
+	 *                                  get_changes() is empty, so check the state of the object and the sent
+	 *                                  fields, not get_changes().
 	 * }
 	 */
 	public static function register_validator( array $args ): void {
