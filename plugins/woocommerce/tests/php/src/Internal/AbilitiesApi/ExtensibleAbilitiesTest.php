@@ -3687,7 +3687,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should accept extension fields in product create, and none in the order write abilities.
+	 * @testdox Should accept extension fields in product create and in the order write abilities.
 	 */
 	public function test_product_create_writes_fields_and_order_abilities_do_not(): void {
 		$created = $this->run_ability(
@@ -3700,14 +3700,14 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 
 		$this->assertSame( 'blue', wc_get_product( $created['product']['id'] )->get_meta( '_test_color' ) );
 		foreach ( array( 'woocommerce/order-create', 'woocommerce/order-update', 'woocommerce/order-update-status' ) as $name ) {
-			$this->assertArrayNotHasKey( 'extensions', $this->get_ability( $name )['input_schema']['properties'], $name );
+			$this->assertArrayHasKey( 'extensions', $this->get_ability( $name )['input_schema']['properties'], $name );
 		}
 	}
 
 	/**
-	 * @testdox Should run no order validator, after-save callback or after-complete callback in order-create, order-update and order-update-status.
+	 * @testdox Should run the order validators, after-save callbacks and after-complete callbacks in order-create, order-update and order-update-status.
 	 */
-	public function test_order_write_abilities_run_no_extension_callbacks(): void {
+	public function test_order_write_abilities_run_extension_callbacks(): void {
 		$calls = 0;
 		$count = static function () use ( &$calls ) {
 			++$calls;
@@ -3743,7 +3743,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$this->assertSame( 200, $created->get_status() );
 		$this->assertSame( 200, $updated->get_status() );
 		$this->assertSame( 200, $status->get_status() );
-		$this->assertSame( 0, $calls );
+		$this->assertSame( 9, $calls );
 	}
 
 	/**
@@ -5763,7 +5763,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should call WC_Order::update_status() with the feature off and on.
+	 * @testdox Should call WC_Order::update_status() with the feature off, and refuse an order class that overrides it without stage_status() with the feature on.
 	 */
 	public function test_order_update_status_calls_update_status(): void {
 		$calls        = 0;
@@ -5807,9 +5807,16 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 				)
 			);
 
-			$this->assertSame( 200, $response->get_status() );
-			$this->assertSame( 1, $order_class::$calls );
-			$this->assertSame( 'completed', wc_get_order( $order->get_id() )->get_status() );
+			if ( ! $enabled ) {
+				$this->assertSame( 200, $response->get_status() );
+				$this->assertSame( 1, $order_class::$calls );
+				$this->assertSame( 'completed', wc_get_order( $order->get_id() )->get_status() );
+				continue;
+			}
+			$this->assertSame( 400, $response->get_status() );
+			$this->assertStringContainsString( 'overrides update_status() and needs to override stage_status() too', $response->get_data()['message'] );
+			$this->assertSame( 0, $order_class::$calls );
+			$this->assertNotSame( 'completed', wc_get_order( $order->get_id() )->get_status() );
 		}
 	}
 
@@ -7317,7 +7324,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 
 
 	/**
-	 * @testdox Should add a product line through add_product() of the order class, and save nothing when a later line is refused.
+	 * @testdox Should refuse an order class that overrides add_product() without stage_product_item(), and save nothing.
 	 */
 	public function test_order_update_adds_lines_with_add_product(): void {
 		$order = \WC_Helper_Order::create_order();
@@ -7362,21 +7369,14 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 					),
 				)
 			);
-			$updated = $this->run_ability(
-				'woocommerce/order-update',
-				array(
-					'id'         => $order->get_id(),
-					'line_items' => array( array( 'product_id' => $product->get_id() ) ),
-				)
-			);
 		} finally {
 			remove_filter( 'woocommerce_order_class', $filter_class, 100 );
 		}
 
 		$this->assertSame( 400, $refused->get_status() );
-		$this->assertSame( 1, $order_class::$calls );
-		$this->assertCount( $count + 1, $updated['order']['line_items'] );
-		$this->assertCount( $count + 1, ( new \WC_Order( $order->get_id() ) )->get_items() );
+		$this->assertStringContainsString( 'overrides add_product() and needs to override stage_product_item() too', $refused->get_data()['message'] );
+		$this->assertSame( 0, $order_class::$calls );
+		$this->assertCount( $count, ( new \WC_Order( $order->get_id() ) )->get_items() );
 	}
 
 	/**
