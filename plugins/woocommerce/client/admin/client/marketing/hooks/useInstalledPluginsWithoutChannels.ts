@@ -13,6 +13,7 @@ import { useRecommendedChannels } from './useRecommendedChannels';
 import { useRegisteredChannels } from './useRegisteredChannels';
 
 export type UseInstalledPluginsWithoutChannels = {
+	loading: boolean;
 	data: InstalledPlugin[];
 	activatingPlugins: string[];
 	activateInstalledPlugin: ( slug: string ) => void;
@@ -25,14 +26,21 @@ export type UseInstalledPluginsWithoutChannels = {
  */
 export const useInstalledPluginsWithoutChannels =
 	(): UseInstalledPluginsWithoutChannels => {
-		const { installedPlugins, activatingPlugins } = useSelect(
+		const { loading, installedPlugins, activatingPlugins } = useSelect(
 			( select ) => {
-				const { getInstalledPlugins, getActivatingPlugins } =
-					select( marketingStore );
+				const {
+					hasFinishedResolution,
+					getInstalledPlugins,
+					getActivatingPlugins,
+				} = select( marketingStore );
 
 				return {
 					installedPlugins: getInstalledPlugins(),
 					activatingPlugins: getActivatingPlugins(),
+					loading: ! hasFinishedResolution(
+						'getInstalledPlugins',
+						[]
+					),
 				};
 			},
 			[]
@@ -50,7 +58,8 @@ export const useInstalledPluginsWithoutChannels =
 		const { activateInstalledPlugin, loadInstalledPluginsAfterActivation } =
 			useDispatch( marketingStore );
 
-		const loading = loadingRegisteredChannels || loadingRecommendedChannels;
+		const loadingChannels =
+			loadingRegisteredChannels || loadingRecommendedChannels;
 		const installedPluginsWithoutChannels = chain( installedPlugins )
 			.differenceWith(
 				dataRegisteredChannels || [],
@@ -63,7 +72,8 @@ export const useInstalledPluginsWithoutChannels =
 			.value();
 
 		return {
-			data: loading ? [] : installedPluginsWithoutChannels,
+			loading,
+			data: loadingChannels ? [] : installedPluginsWithoutChannels,
 			activatingPlugins,
 			activateInstalledPlugin,
 			loadInstalledPluginsAfterActivation,

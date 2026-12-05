@@ -47,8 +47,10 @@ export const MarketingOverviewMultichannel = () => {
 	} = useRegisteredChannels();
 	const { loading: loadingRecommended, data: dataRecommended } =
 		useRecommendedChannels();
-	const { loadInstalledPluginsAfterActivation } =
-		useInstalledPluginsWithoutChannels();
+	const {
+		loading: loadingInstalledPlugins,
+		loadInstalledPluginsAfterActivation,
+	} = useInstalledPluginsWithoutChannels();
 	const { currentUserCan } = useUser();
 	const channelsRef = useRef< ChannelsRef >( null );
 
@@ -57,7 +59,8 @@ export const MarketingOverviewMultichannel = () => {
 		( loadingCampaigns && metaCampaigns?.total === undefined ) ||
 		( loadingCampaignTypes && ! dataCampaignTypes ) ||
 		( loadingRegistered && ! dataRegistered ) ||
-		( loadingRecommended && ! dataRecommended )
+		( loadingRecommended && ! dataRecommended ) ||
+		loadingInstalledPlugins
 	) {
 		return <CenteredSpinner />;
 	}
