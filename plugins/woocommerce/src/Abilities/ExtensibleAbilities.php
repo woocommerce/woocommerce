@@ -64,6 +64,13 @@ class ExtensibleAbilities {
 	private static array $during_save = array();
 
 	/**
+	 * After-save callbacks keyed by resource.
+	 *
+	 * @var array<string, array<int, array<string, mixed>>>
+	 */
+	private static array $after_save = array();
+
+	/**
 	 * Prime callbacks keyed by resource.
 	 *
 	 * @var array<string, array<int, array<string, mixed>>>
@@ -737,6 +744,10 @@ class ExtensibleAbilities {
 	 *                               their old values. Rules:
 	 *                               1. It only reads. It does not change the object, save, send email or
 	 *                                  make HTTP requests.
+	 *                               2. It sees the object before the save. A listener that changes the object
+	 *                                  during the save, such as one on `woocommerce_before_product_object_save`,
+	 *                                  is outside its check. A register_during_save() callback sees the stored
+	 *                                  object and can still refuse the change.
 	 * }
 	 */
 	public static function register_validator( array $args ): void {
@@ -754,7 +765,8 @@ class ExtensibleAbilities {
 	 * price range a variable parent derives from its variations, or a row in a
 	 * table of the extension. "Save" means the save of the whole call, not of
 	 * one object. Its writes are part of the save: they roll back with the
-	 * change, and the callback can refuse the change.
+	 * change, and the callback can refuse the change. For email, HTTP requests
+	 * and charges, use register_after_save().
 	 *
 	 * Call it inside the `woocommerce_extensible_abilities_init` action.
 	 * During-save callbacks run only when the `extensible_abilities` feature is on.
@@ -807,6 +819,48 @@ class ExtensibleAbilities {
 		}
 
 		self::$during_save[ $args['resource'] ][] = $args;
+	}
+
+	/**
+	 * Register a callback that dispatches a side effect after the save of an
+	 * ability call, such as an email, an HTTP request or a charge. It runs once
+	 * per call, only when the change is final, and before the ability prepares
+	 * its response. "Save" means the save of the whole call, not of one object.
+	 *
+	 * When the call runs inside a transaction that a caller opened, the callback
+	 * waits until that transaction commits. The ability then returns its response
+	 * first, without what the callback changes, and an exception reaches the code
+	 * that commits. When the change rolls back, the callback does not run.
+	 *
+	 * Call it inside the `woocommerce_extensible_abilities_init` action.
+	 * After-save callbacks run only when the `extensible_abilities` feature is on,
+	 * on the same calls as during-save callbacks.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @param array $args {
+	 *     After-save callback arguments.
+	 *
+	 *     @type string   $resource  Resource that an ActionableAbility saves, such as `product`.
+	 *     @type string   $namespace Slug of the extension that owns the callback, such as `subscriptions`.
+	 *     @type callable $callback  Receives the same `object[] $saved` and `array $context` as a
+	 *                               during-save callback, which register_during_save() describes. Core ignores
+	 *                               the return value, so it cannot refuse the change. It may save, send email
+	 *                               and make HTTP requests. A write commits on its own, as on a normal save.
+	 *                               When it throws, the after-save callbacks after it do not run, also those
+	 *                               of other calls that wait for the same commit. The change stays saved, and
+	 *                               the ability returns a `woocommerce_after_save_failed` error with the
+	 *                               exception message, `saved` set to true and the ID of the object. In a
+	 *                               transaction that wc_transaction_query() started, its commit logs the
+	 *                               exception instead.
+	 * }
+	 */
+	public static function register_after_save( array $args ): void {
+		if ( ! self::check_callback_args( $args, __METHOD__, 'after-save callback', '11.5.0' ) ) {
+			return;
+		}
+
+		self::$after_save[ $args['resource'] ][] = $args;
 	}
 
 	/**
@@ -1327,6 +1381,18 @@ class ExtensibleAbilities {
 	 */
 	public static function get_during_save( string $resource_name ): array {
 		return self::$during_save[ $resource_name ] ?? array();
+	}
+
+	/**
+	 * After-save callbacks of a resource.
+	 *
+	 * @internal
+	 *
+	 * @param string $resource_name Resource.
+	 * @return array<int, array<string, mixed>>
+	 */
+	public static function get_after_save( string $resource_name ): array {
+		return self::$after_save[ $resource_name ] ?? array();
 	}
 
 	/**
