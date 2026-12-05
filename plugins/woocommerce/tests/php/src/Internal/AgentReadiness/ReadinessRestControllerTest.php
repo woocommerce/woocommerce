@@ -69,7 +69,7 @@ class ReadinessRestControllerTest extends WC_REST_Unit_Test_Case {
 		$response = $this->server->dispatch( new WP_REST_Request( 'GET', '/wc/v3/agent-readiness/view' ) );
 		$this->assertSame( 200, $response->get_status() );
 		$data = $response->get_data();
-		$this->assertSame( 'Not checked yet', $data['last_checked'] );
+		$this->assertSame( 'The check didn’t start. Try again in a few minutes.', $data['last_checked'] );
 		$this->assertSame( 'Check your store', $data['run']['label'] );
 		$this->assertNull( $data['fix_first'] );
 		$this->assertSame( array(), $data['sections'] );

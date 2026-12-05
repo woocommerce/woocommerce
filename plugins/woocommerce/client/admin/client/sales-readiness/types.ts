@@ -121,7 +121,7 @@ export interface ReadinessView {
 		pending: boolean;
 		stalled: boolean;
 		message: string;
-		/** While the first check runs, how long to wait. Empty otherwise. */
+		/** While a check runs, how long to wait. Empty otherwise. */
 		note?: string;
 		/** Scheduled Actions when the check can't start, or Site Health when store pages were too slow. */
 		link: ViewLink | null;
