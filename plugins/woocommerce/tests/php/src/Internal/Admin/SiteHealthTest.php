@@ -325,9 +325,11 @@ class SiteHealthTest extends WC_Unit_Test_Case {
 	 * @testdox Upload directory protection check links to the manual checks in the web server's guide when it can't verify protection.
 	 */
 	public function test_uploads_directory_protection_links_to_manual_checks_when_unverified(): void {
-		global $is_nginx;
+		global $is_apache, $is_nginx;
 
+		$was_apache      = $is_apache;
 		$was_nginx       = $is_nginx;
+		$is_apache       = false; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
 		$is_nginx        = true; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
 		$filter_callback = static function () {
 			return new WP_Error( 'http_request_failed', 'Request failed.' );
@@ -338,7 +340,8 @@ class SiteHealthTest extends WC_Unit_Test_Case {
 		try {
 			$result = $this->sut->run_test( 'woocommerce_uploads_directory_protection' );
 		} finally {
-			$is_nginx = $was_nginx; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+			$is_apache = $was_apache; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+			$is_nginx  = $was_nginx; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
 		}
 
 		$this->assertSame( 'WooCommerce could not verify uploads directory protection', $result['label'], 'A failed request should report that the result could not be verified.' );
@@ -525,10 +528,12 @@ class SiteHealthTest extends WC_Unit_Test_Case {
 	 * @testdox Upload directory protection check reports files reached through a rewritten path, like NGINX multisite rules allow.
 	 * @testWith ["served", "", "critical"]
 	 *           ["served", "/blog", "critical"]
+	 *           ["served", "/wp-shop", "critical"]
 	 *           ["blocked", "", "good"]
 	 *           ["failed", "", "recommended"]
+	 *           ["unavailable", "", "recommended"]
 	 *
-	 * @param string $rewritten_path  What a path with an extra segment before /wp- does: "served" returns the file, "blocked" returns 404, "failed" fails the request.
+	 * @param string $rewritten_path  What a path with an extra segment before /wp- does: "served" returns the file, "blocked" returns 404, "failed" fails the request, "unavailable" returns 503.
 	 * @param string $install_path    Path WordPress is installed in, or '' for the domain root.
 	 * @param string $expected_status Expected Site Health status.
 	 */
@@ -542,6 +547,12 @@ class SiteHealthTest extends WC_Unit_Test_Case {
 			static function ( $uploads ) use ( $install_path ) {
 				$uploads['baseurl'] = preg_replace( '#^(https?://[^/]+)#', '$1' . $install_path, $uploads['baseurl'] );
 				return $uploads;
+			}
+		);
+		add_filter(
+			'site_url',
+			static function ( $site_url ) use ( $install_path ) {
+				return preg_replace( '#^(https?://[^/]+)#', '$1' . $install_path, $site_url );
 			}
 		);
 		$uploads         = wp_get_upload_dir();
@@ -561,11 +572,13 @@ class SiteHealthTest extends WC_Unit_Test_Case {
 				return new WP_Error( 'http_request_failed', 'Connection failed.' );
 			}
 
+			$is_unavailable = $is_rewritten && 'unavailable' === $rewritten_path;
+
 			return array(
 				'headers'  => array(),
-				'body'     => $is_blocked ? 'Not Found' : file_get_contents( $path ), // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
+				'body'     => $is_blocked || $is_unavailable ? 'Error' : file_get_contents( $path ), // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
 				'response' => array(
-					'code'    => $is_blocked ? 404 : 200,
+					'code'    => $is_unavailable ? 503 : ( $is_blocked ? 404 : 200 ),
 					'message' => '',
 				),
 				'cookies'  => array(),
@@ -577,7 +590,7 @@ class SiteHealthTest extends WC_Unit_Test_Case {
 
 		$result = $this->sut->run_test( 'woocommerce_uploads_directory_protection' );
 
-		$this->assertSame( $expected_status, $result['status'], 'Files served through a rewritten path should be critical, and a failed request for that path should mean the result could not be verified.' );
+		$this->assertSame( $expected_status, $result['status'], 'Files served through a rewritten path should be critical, and a failed or unavailable request for that path should mean the result could not be verified.' );
 		foreach ( $requested_paths as $path ) {
 			$this->assertFileDoesNotExist( $path, 'Each temporary file should be deleted after its requests.' );
 		}
@@ -589,6 +602,7 @@ class SiteHealthTest extends WC_Unit_Test_Case {
 	 *           ["Forbidden", 403, "good"]
 	 *           ["not-found-page", 200, "good"]
 	 *           ["", 0, "recommended"]
+	 *           ["", 503, "recommended"]
 	 *
 	 * @param string $folder_body     Response body for a folder inside the directory: "listing" lists the folder's files, "not-found-page" is a page naming the requested URL.
 	 * @param int    $folder_code     Response code for that folder, or 0 to fail the request.
@@ -629,7 +643,7 @@ class SiteHealthTest extends WC_Unit_Test_Case {
 
 		$result = $this->sut->run_test( 'woocommerce_uploads_directory_protection' );
 
-		$this->assertSame( $expected_status, $result['status'], 'Only a folder response that lists its files should be reported as browsable, and a failed request should mean the result could not be verified.' );
+		$this->assertSame( $expected_status, $result['status'], 'Only a folder response that lists its files should be reported as browsable, and a failed or unavailable request should mean the result could not be verified.' );
 		$this->assertNotEmpty( $folder_paths, 'The check should request a folder inside the directory.' );
 		foreach ( $folder_paths as $path ) {
 			$this->assertDirectoryDoesNotExist( $path, 'The temporary folder should be deleted after the request.' );
@@ -700,14 +714,30 @@ class SiteHealthTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Upload directory protection check is inconclusive when the temporary file cannot be written.
+	 * @testdox Upload directory protection check is inconclusive when the temporary file or folder cannot be written.
+	 * @testWith ["force", 0]
+	 *           ["redirect", 1]
+	 *
+	 * @param string $download_method        File download method.
+	 * @param int    $expected_request_count Requests made before the check needs a temporary file or folder: Redirect only requests the directory first.
 	 */
-	public function test_uploads_directory_protection_is_inconclusive_when_file_cannot_be_written(): void {
+	public function test_uploads_directory_protection_is_inconclusive_when_file_cannot_be_written( string $download_method, int $expected_request_count ): void {
+		update_option( 'woocommerce_file_download_method', $download_method );
 		$request_count       = 0;
 		$http_callback       = static function () use ( &$request_count ) {
 			++$request_count;
 
-			return new WP_Error( 'http_request_failed', 'Unexpected request.' );
+			// The directory's blank index.html.
+			return array(
+				'headers'  => array(),
+				'body'     => '',
+				'response' => array(
+					'code'    => 200,
+					'message' => '',
+				),
+				'cookies'  => array(),
+				'filename' => null,
+			);
 		};
 		$upload_dir_callback = static function ( $upload_dir ) {
 			$upload_dir['basedir'] .= '/wc-missing-directory';
@@ -722,7 +752,7 @@ class SiteHealthTest extends WC_Unit_Test_Case {
 
 		$this->assertSame( 'recommended', $result['status'], 'A file that cannot be written should not be reported as a confirmed security failure.' );
 		$this->assertSame( 'WooCommerce could not verify uploads directory protection', $result['label'], 'A file that cannot be written should report that the result could not be verified.' );
-		$this->assertSame( 0, $request_count, 'No request should be made without a temporary file.' );
+		$this->assertSame( $expected_request_count, $request_count, 'No request should be made without a temporary file or folder.' );
 	}
 
 	/**
