@@ -130,6 +130,32 @@ class ReadinessCheckPageTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox A running check says which step it is on and how many products it has checked.
+	 */
+	public function test_view_shows_scan_progress(): void {
+		$readiness = wc_get_container()->get( AgentReadiness::class );
+		for ( $i = 0; $i < 3; $i++ ) {
+			\WC_Helper_Product::create_simple_product();
+		}
+		$message = function (): string {
+			$this->with_pending_answers( array( true, true ) );
+			return $this->sut->view()['run']['message'];
+		};
+
+		$this->assertSame( 'Checking your store', $message(), 'Queued, not started yet' );
+
+		$chain = $readiness->start_refresh();
+		try {
+			$this->assertSame( 'Checking your store. Step 1 of 2: products (0 of 3).', $message() );
+
+			$this->assertTrue( $readiness->continue_refresh( $chain ), 'One batch tests every product' );
+			$this->assertSame( 'Checking your store. Step 2 of 2: store pages.', $message() );
+		} finally {
+			$readiness->cancel_refresh();
+		}
+	}
+
+	/**
 	 * @testdox Need help? links to WooCommerce.com support, as WooCommerce > Home > Help does, off WordPress.com.
 	 */
 	public function test_view_links_support(): void {
