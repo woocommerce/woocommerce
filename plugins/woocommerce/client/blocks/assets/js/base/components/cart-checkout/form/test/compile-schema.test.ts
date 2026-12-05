@@ -175,10 +175,53 @@ describe( 'compileSchema', () => {
 		);
 
 		expect( result.current.errors ).toEqual( {
-			'ns/good': 'good field must match the pattern ^[0-9]{5}$',
-			'ns/matching': 'matching field is invalid',
+			'ns/good': 'Good field must match the pattern ^[0-9]{5}$',
+			'ns/matching': 'Matching field is invalid',
 		} );
 	} );
+} );
+
+describe( 'useFormValidation postcode error', () => {
+	it.each( [
+		{ label: 'ZIP Code', country: 'US' },
+		{ label: 'Postcode', country: 'GB' },
+	] )(
+		'names the $label field when the postcode is malformed',
+		( { label, country } ) => {
+			const fields = [
+				{
+					key: 'postcode',
+					label,
+					optionalLabel: label,
+					required: true,
+					hidden: false,
+					autocomplete: 'postal-code',
+					index: 0,
+				},
+			] as unknown as KeyedFormFields;
+			jest.mocked( useSchemaParser ).mockReturnValue( {
+				parser: createParser(),
+				data: {
+					cart: {},
+					customer: { address: { postcode: 'abc', country } },
+					checkout: {
+						create_account: false,
+						customer_note: '',
+						payment_method: 'cod',
+						additional_fields: {},
+					},
+				},
+			} );
+
+			const { result } = renderHook( () =>
+				useFormValidation( fields, 'shipping' )
+			);
+
+			expect( result.current.errors ).toEqual( {
+				postcode: `Please enter a valid ${ label }`,
+			} );
+		}
+	);
 } );
 
 describe( 'hasUncompilablePattern', () => {

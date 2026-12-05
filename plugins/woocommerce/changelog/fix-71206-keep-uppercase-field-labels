@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Show Checkout block field labels as displayed, such as "CEP" or "ZIP Code", in validation errors and select placeholders instead of lowercasing them.

@@ -61,7 +61,7 @@ export const Select = ( props: SelectProps ) => {
 			label:
 				placeholder ??
 				sprintf(
-					// translators: %s will be label of the field. For example "country/region".
+					// translators: %s will be label of the field. For example "Country/Region".
 					__( 'Select a %s', 'woocommerce' ),
 					fieldLabel
 				),
