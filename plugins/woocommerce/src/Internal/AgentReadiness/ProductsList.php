@@ -54,9 +54,9 @@ class ProductsList {
 	private array $deleted_variation_parents = array();
 
 	/**
-	 * Products to test again at the end of the request, as keys, with the site they were noted on.
+	 * Products to test again at the end of the request, keyed by the site they were noted on, then by product id.
 	 *
-	 * @var array<int, int>
+	 * @var array<int, array<int, true>>
 	 */
 	private array $products_to_retest = array();
 
@@ -162,7 +162,7 @@ class ProductsList {
 	private function retest( \WC_Product $product ): void {
 		$product_id = $product instanceof \WC_Product_Variation ? $product->get_parent_id() : $product->get_id();
 		// Tested now, so a term change earlier in this save isn't tested again at shutdown.
-		unset( $this->products_to_retest[ $product_id ] );
+		unset( $this->products_to_retest[ get_current_blog_id() ][ $product_id ] );
 		if ( ! $this->agent_readiness->has_report() ) {
 			return;
 		}
@@ -296,13 +296,14 @@ class ProductsList {
 		if ( ! $this->agent_readiness->has_report() ) {
 			return;
 		}
-		if ( ! isset( $this->products_to_retest[ $product_id ] ) && count( $this->products_to_retest ) >= self::RETEST_LIMIT ) {
+		$site_id = get_current_blog_id();
+		if ( ! isset( $this->products_to_retest[ $site_id ][ $product_id ] ) && array_sum( array_map( 'count', $this->products_to_retest ) ) >= self::RETEST_LIMIT ) {
 			return;
 		}
 		if ( false === has_action( 'shutdown', array( $this, 'retest_parents' ) ) ) {
 			add_action( 'shutdown', array( $this, 'retest_parents' ) );
 		}
-		$this->products_to_retest[ $product_id ] = get_current_blog_id();
+		$this->products_to_retest[ $site_id ][ $product_id ] = true;
 	}
 
 	/**
@@ -315,7 +316,7 @@ class ProductsList {
 	public function retest_parents(): void {
 		// Only the site current at shutdown: an id noted while switched to another site belongs to that site,
 		// whose products wait for their next save or daily check, as with core's deferred product sync.
-		$product_ids              = array_keys( $this->products_to_retest, get_current_blog_id(), true );
+		$product_ids              = array_keys( $this->products_to_retest[ get_current_blog_id() ] ?? array() );
 		$this->products_to_retest = array();
 		ProductScan::prime_related( $product_ids );
 		foreach ( $product_ids as $product_id ) {

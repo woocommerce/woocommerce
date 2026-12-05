@@ -449,6 +449,26 @@ class ProductsListTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox The same product id noted on another site later in the request doesn't take this site's product out of the end-of-request test.
+	 */
+	public function test_same_product_id_on_another_site_keeps_this_sites_retest(): void {
+		global $blog_id;
+		$product = WC_Helper_Product::create_simple_product();
+		$this->readiness->refresh_report();
+		$this->assertContains( 'uncategorised', ProductFailures::for_product( $product->get_id() ) );
+
+		wp_set_object_terms( $product->get_id(), 'Hats', 'product_cat' );
+		$current_id = $blog_id;
+		// As after switch_to_blog(): the same product id on another site, noted after this site's.
+		$blog_id = $current_id + 1; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+		wp_set_object_terms( $product->get_id(), 'Shirts', 'product_cat', true );
+		$blog_id = $current_id; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+		$this->run_retest();
+
+		$this->assertNotContains( 'uncategorised', ProductFailures::for_product( $product->get_id() ), 'This site\'s change is still tested' );
+	}
+
+	/**
 	 * @testdox Terms no check reads, and the stock visibility terms a checkout changes, don't test the product again.
 	 */
 	public function test_other_terms_are_skipped(): void {
