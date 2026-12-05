@@ -6,6 +6,7 @@
  */
 
 use Automattic\WooCommerce\Enums\OrderStatus;
+use Automattic\WooCommerce\Internal\Admin\Orders\ItemStockValidator;
 use Automattic\WooCommerce\Internal\CostOfGoodsSold\CostOfGoodsSoldController;
 
 defined( 'ABSPATH' ) || exit;
@@ -42,6 +43,7 @@ global $wpdb;
 
 $payment_gateway     = wc_get_payment_gateway_by_order( $order );
 $line_items          = $order->get_items( apply_filters( 'woocommerce_admin_order_item_types', 'line_item' ) );
+$stock_errors        = isset( $order ) && $order instanceof WC_Order ? wc_get_container()->get( ItemStockValidator::class )->get_item_stock_errors( $order ) : array();
 $discounts           = $order->get_items( 'discount' );
 $line_items_fee      = $order->get_items( 'fee' );
 $line_items_shipping = $order->get_items( 'shipping' );

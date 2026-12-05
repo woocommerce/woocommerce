@@ -12,6 +12,7 @@ declare(strict_types=1);
 use Automattic\WooCommerce\Admin\PageController;
 use Automattic\WooCommerce\Internal\Admin\EmailPreview\EmailPreview;
 use Automattic\WooCommerce\Internal\Admin\ImportExport\HposOrderExportHandler;
+use Automattic\WooCommerce\Internal\Admin\Orders\ItemStockValidator;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit; // Exit if accessed directly.
@@ -27,6 +28,7 @@ class WC_Admin {
 	 */
 	public function __construct() {
 		add_action( 'init', array( $this, 'includes' ) );
+		add_filter( 'wc_order_is_editable', array( wc_get_container()->get( ItemStockValidator::class ), 'filter_order_editability' ), 10, 2 );
 
 		// Hook in early (priority 1) to make sure the PageController's hooks are added before any WC admin pages or
 		// menus logic is run, including the enqueuing of assets via \Automattic\WooCommerce\Internal\Admin\WCAdminAssets.
