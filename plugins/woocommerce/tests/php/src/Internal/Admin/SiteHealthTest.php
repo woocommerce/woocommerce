@@ -526,18 +526,20 @@ class SiteHealthTest extends WC_Unit_Test_Case {
 
 	/**
 	 * @testdox Upload directory protection check reports files reached through a rewritten path, like NGINX multisite rules allow.
-	 * @testWith ["served", "", "critical"]
-	 *           ["served", "/blog", "critical"]
-	 *           ["served", "/wp-shop", "critical"]
-	 *           ["blocked", "", "good"]
-	 *           ["failed", "", "recommended"]
-	 *           ["unavailable", "", "recommended"]
+	 * @testWith ["served", "", "install", "critical"]
+	 *           ["served", "/blog", "install", "critical"]
+	 *           ["served", "/wp-shop", "install", "critical"]
+	 *           ["served", "/wp-shop", "root", "critical"]
+	 *           ["blocked", "", "install", "good"]
+	 *           ["failed", "", "install", "recommended"]
+	 *           ["unavailable", "", "install", "recommended"]
 	 *
 	 * @param string $rewritten_path  What a path with an extra segment before /wp- does: "served" returns the file, "blocked" returns 404, "failed" fails the request, "unavailable" returns 503.
 	 * @param string $install_path    Path WordPress is installed in, or '' for the domain root.
+	 * @param string $rewrite_scope   Where the rewrite strips a segment: "install" after the install path, "root" at the start of the path.
 	 * @param string $expected_status Expected Site Health status.
 	 */
-	public function test_uploads_directory_protection_checks_rewritten_path( string $rewritten_path, string $install_path, string $expected_status ): void {
+	public function test_uploads_directory_protection_checks_rewritten_path( string $rewritten_path, string $install_path, string $rewrite_scope, string $expected_status ): void {
 		$product = WC_Helper_Product::create_simple_product();
 		$product->set_downloadable( true );
 		$product->save();
@@ -557,11 +559,15 @@ class SiteHealthTest extends WC_Unit_Test_Case {
 		);
 		$uploads         = wp_get_upload_dir();
 		$requested_paths = array();
-		$filter_callback = static function ( $_preempt, $_parsed_args, $url ) use ( $uploads, $install_path, $rewritten_path, &$requested_paths ) {
+		$filter_callback = static function ( $_preempt, $_parsed_args, $url ) use ( $uploads, $install_path, $rewrite_scope, $rewritten_path, &$requested_paths ) {
 			unset( $_preempt, $_parsed_args );
 
-			// Like `rewrite ^/blog(/[^/]+)?(/wp-.*) /blog$2 last;`, which bypasses an `internal` location.
-			$rewritten_url = preg_replace( '#^(https?://[^/]+' . preg_quote( $install_path, '#' ) . ')/[^/]+(/wp-)#', '$1$2', $url );
+			// Like `rewrite ^/blog(/[^/]+)?(/wp-.*) /blog$2 last;` or `rewrite ^(/[^/]+)?(/wp-.*) $2 last;`, which bypass an
+			// `internal` location. NGINX only applies them to paths that don't exist.
+			$rewrite_base  = 'install' === $rewrite_scope ? preg_quote( $install_path, '#' ) : '';
+			$rewritten_url = file_exists( str_replace( $uploads['baseurl'], $uploads['basedir'], $url ) )
+				? $url
+				: preg_replace( '#^(https?://[^/]+' . $rewrite_base . ')/[^/]+(/wp-)#', '$1$2', $url );
 			$path          = str_replace( $uploads['baseurl'], $uploads['basedir'], $rewritten_url );
 			$is_rewritten  = $rewritten_url !== $url;
 			$is_blocked    = $is_rewritten ? 'blocked' === $rewritten_path : false !== strpos( $url, '/woocommerce_uploads/' );
@@ -598,25 +604,40 @@ class SiteHealthTest extends WC_Unit_Test_Case {
 
 	/**
 	 * @testdox Upload directory protection check with the redirect download method reports folders inside the directory that list their files.
-	 * @testWith ["listing", 200, "critical"]
-	 *           ["Forbidden", 403, "good"]
-	 *           ["not-found-page", 200, "good"]
-	 *           ["", 0, "recommended"]
-	 *           ["", 503, "recommended"]
+	 * @testWith ["listing", 200, true, "critical"]
+	 *           ["Forbidden", 403, true, "good"]
+	 *           ["not-found-page", 200, true, "good"]
+	 *           ["Forbidden", 403, false, "recommended"]
+	 *           ["", 0, true, "recommended"]
+	 *           ["", 429, true, "recommended"]
 	 *
 	 * @param string $folder_body     Response body for a folder inside the directory: "listing" lists the folder's files, "not-found-page" is a page naming the requested URL.
 	 * @param int    $folder_code     Response code for that folder, or 0 to fail the request.
+	 * @param bool   $uploads_served  Whether ordinary uploads, outside the WooCommerce uploads directory, are served.
 	 * @param string $expected_status Expected Site Health status.
 	 */
-	public function test_uploads_directory_protection_checks_folder_listing_with_redirect_method( string $folder_body, int $folder_code, string $expected_status ): void {
+	public function test_uploads_directory_protection_checks_folder_listing_with_redirect_method( string $folder_body, int $folder_code, bool $uploads_served, string $expected_status ): void {
 		update_option( 'woocommerce_file_download_method', 'redirect' );
 		$uploads         = wp_get_upload_dir();
 		$folder_paths    = array();
-		$filter_callback = static function ( $_preempt, $_parsed_args, $url ) use ( $uploads, $folder_body, $folder_code, &$folder_paths ) {
+		$filter_callback = static function ( $_preempt, $_parsed_args, $url ) use ( $uploads, $folder_body, $folder_code, $uploads_served, &$folder_paths ) {
 			unset( $_preempt, $_parsed_args );
 
 			$path    = str_replace( $uploads['baseurl'], $uploads['basedir'], $url );
 			$is_root = '/woocommerce_uploads/' === substr( $url, -strlen( '/woocommerce_uploads/' ) );
+
+			if ( false === strpos( $url, '/woocommerce_uploads/' ) ) {
+				return array(
+					'headers'  => array(),
+					'body'     => $uploads_served ? file_get_contents( $path ) : 'Forbidden', // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
+					'response' => array(
+						'code'    => $uploads_served ? 200 : 403,
+						'message' => '',
+					),
+					'cookies'  => array(),
+					'filename' => null,
+				);
+			}
 
 			if ( ! $is_root ) {
 				$folder_paths[] = $path;
@@ -643,7 +664,7 @@ class SiteHealthTest extends WC_Unit_Test_Case {
 
 		$result = $this->sut->run_test( 'woocommerce_uploads_directory_protection' );
 
-		$this->assertSame( $expected_status, $result['status'], 'Only a folder response that lists its files should be reported as browsable, and a failed or unavailable request should mean the result could not be verified.' );
+		$this->assertSame( $expected_status, $result['status'], 'Only a folder response that lists its files should be reported as browsable, and protection should only be confirmed when ordinary uploads are served.' );
 		$this->assertNotEmpty( $folder_paths, 'The check should request a folder inside the directory.' );
 		foreach ( $folder_paths as $path ) {
 			$this->assertDirectoryDoesNotExist( $path, 'The temporary folder should be deleted after the request.' );

@@ -290,7 +290,7 @@ class SiteHealth {
 					'description' => function ( ?array $context ) {
 						if ( $this->uses_redirect_download_method() ) {
 							return ! empty( $context['unverified'] )
-								? __( 'WooCommerce could not confirm whether the WooCommerce uploads directory can be browsed from the web. This happens when WooCommerce cannot create a test folder in the directory or a test request to your site fails. Try again later, or check it yourself.', 'woocommerce' )
+								? __( 'WooCommerce could not confirm whether the WooCommerce uploads directory can be browsed from the web. This happens when WooCommerce cannot create a test folder in the directory, a test request to your site fails, or uploads are served from somewhere else, such as a CDN or behind a login. Try again later, or check it yourself.', 'woocommerce' )
 								: __( 'Directory browsing can expose downloadable product files. Configure your web server to prevent directory indexing for the WooCommerce uploads directory.', 'woocommerce' ) . $this->get_ignored_htaccess_hint();
 						}
 
@@ -942,7 +942,13 @@ class SiteHealth {
 			return 'unverified';
 		}
 
-		return $is_listed ? 'unprotected' : 'protected';
+		if ( $is_listed ) {
+			return 'unprotected';
+		}
+
+		// A folder that isn't listed only shows protection if an ordinary upload is served. Offloaded uploads, a
+		// site-wide login, or a firewall would hide a listing too.
+		return true === $this->is_uploads_test_file_served( '' ) ? 'protected' : 'unverified';
 	}
 
 	/**
@@ -953,6 +959,7 @@ class SiteHealth {
 	private function is_uploads_test_folder_listed(): ?bool {
 		try {
 			$folder_name = 'wc-site-health-' . bin2hex( random_bytes( 6 ) );
+			$file_name   = 'wc-site-health-' . bin2hex( random_bytes( 6 ) ) . '.txt';
 			$filesystem  = FilesystemUtil::get_wp_filesystem_direct();
 		} catch ( Exception $e ) {
 			return null;
@@ -961,7 +968,6 @@ class SiteHealth {
 		$uploads     = wp_get_upload_dir();
 		$folder      = 'woocommerce_uploads/' . $folder_name . '/';
 		$folder_path = $uploads['basedir'] . '/' . $folder;
-		$file_name   = $folder_name . '.txt';
 
 		if ( ! $filesystem->mkdir( $folder_path ) ) {
 			return null;
@@ -979,14 +985,16 @@ class SiteHealth {
 			$filesystem->rmdir( $folder_path );
 		}
 
-		$response_code = is_wp_error( $response ) ? 0 : intval( wp_remote_retrieve_response_code( $response ) );
-
-		if ( $this->is_inconclusive_response_code( $response_code ) ) {
+		if ( is_wp_error( $response ) ) {
 			return null;
 		}
 
-		// Looking for the file name means a theme 404 or login page doesn't count as a listing.
-		return 200 === $response_code && false !== strpos( wp_remote_retrieve_body( $response ), $file_name );
+		// Only a listing names the test file, so a theme 404 or login page doesn't count, whatever its response code.
+		if ( false !== strpos( wp_remote_retrieve_body( $response ), $file_name ) ) {
+			return true;
+		}
+
+		return $this->is_inconclusive_response_code( intval( wp_remote_retrieve_response_code( $response ) ) ) ? null : false;
 	}
 
 	/**
@@ -1047,21 +1055,57 @@ class SiteHealth {
 			$is_served = $this->is_url_serving_contents( $url, $contents );
 
 			if ( false === $is_served && $check_prefixed_path ) {
-				// The segment goes before the first `/wp-` after the site's path: /wp-content/... becomes /<segment>/wp-content/...,
-				// and /wp-shop/wp-content/... for a site in /wp-shop becomes /wp-shop/<segment>/wp-content/....
-				$site_path    = untrailingslashit( (string) wp_parse_url( site_url(), PHP_URL_PATH ) );
-				$skip_path    = 0 === strpos( (string) wp_parse_url( $url, PHP_URL_PATH ), $site_path . '/' ) ? preg_quote( $site_path, '#' ) : '';
-				$prefixed_url = preg_replace( '#^(https?://[^/]+' . $skip_path . '.*?)(/wp-)#i', '$1/' . $segment . '$2', $url, 1 );
-
-				if ( is_string( $prefixed_url ) && $prefixed_url !== $url ) {
-					$is_served = $this->is_url_serving_contents( $prefixed_url, $contents );
-				}
+				$is_served = $this->is_prefixed_url_serving_contents( $url, $segment, $contents );
 			}
 		} finally {
 			$filesystem->delete( $file_path );
 		}
 
 		return $is_served;
+	}
+
+	/**
+	 * Request a URL again with an extra path segment where NGINX multisite rewrites strip one, and check whether it returns the given contents.
+	 *
+	 * The segment goes before the first `/wp-`: /wp-content/... becomes /<segment>/wp-content/.... For a site in a folder like
+	 * /wp-shop, rewrites can be scoped to that folder instead, so /wp-shop/<segment>/wp-content/... is requested as well.
+	 *
+	 * @param string $url      The URL to request.
+	 * @param string $segment  The extra path segment.
+	 * @param string $contents The expected response body.
+	 * @return bool|null Whether any request returned the contents, null if none did and one could not complete, or false.
+	 */
+	private function is_prefixed_url_serving_contents( string $url, string $segment, string $contents ): ?bool {
+		$site_path = untrailingslashit( (string) wp_parse_url( site_url(), PHP_URL_PATH ) );
+		$patterns  = array( '#^(https?://[^/]+.*?)(/wp-)#i' );
+
+		if ( '' !== $site_path && 0 === strpos( (string) wp_parse_url( $url, PHP_URL_PATH ), $site_path . '/' ) ) {
+			$patterns[] = '#^(https?://[^/]+' . preg_quote( $site_path, '#' ) . '.*?)(/wp-)#i';
+		}
+
+		$prefixed_urls = array();
+		foreach ( $patterns as $pattern ) {
+			$prefixed_url = preg_replace( $pattern, '$1/' . $segment . '$2', $url, 1 );
+
+			if ( is_string( $prefixed_url ) && $prefixed_url !== $url ) {
+				$prefixed_urls[] = $prefixed_url;
+			}
+		}
+
+		$result = false;
+		foreach ( array_unique( $prefixed_urls ) as $prefixed_url ) {
+			$is_served = $this->is_url_serving_contents( $prefixed_url, $contents );
+
+			if ( true === $is_served ) {
+				return true;
+			}
+
+			if ( null === $is_served ) {
+				$result = null;
+			}
+		}
+
+		return $result;
 	}
 
 	/**
@@ -1078,24 +1122,23 @@ class SiteHealth {
 			return null;
 		}
 
-		$response_code = intval( wp_remote_retrieve_response_code( $response ) );
-
-		if ( $this->is_inconclusive_response_code( $response_code ) ) {
-			return null;
+		// Comparing contents means a login page or soft 404 reached through a redirect doesn't count as served.
+		if ( trim( wp_remote_retrieve_body( $response ) ) === $contents ) {
+			return true;
 		}
 
-		// Comparing contents means a login page or soft 404 reached through a redirect doesn't count as served.
-		return 200 === $response_code && trim( wp_remote_retrieve_body( $response ) ) === $contents;
+		return $this->is_inconclusive_response_code( intval( wp_remote_retrieve_response_code( $response ) ) ) ? null : false;
 	}
 
 	/**
-	 * Check whether a test request's response code says nothing about protection: no response, rate limiting, or a server error.
+	 * Check whether a test request's response code says nothing about protection: no response, a redirect that wasn't
+	 * followed, rate limiting, or a server error.
 	 *
 	 * @param int $response_code The response code, or 0 when there was no response.
 	 * @return bool
 	 */
 	private function is_inconclusive_response_code( int $response_code ): bool {
-		return 0 === $response_code || 429 === $response_code || $response_code >= 500;
+		return 0 === $response_code || ( $response_code >= 300 && $response_code < 400 ) || 429 === $response_code || $response_code >= 500;
 	}
 
 	/**
