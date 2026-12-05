@@ -248,8 +248,9 @@ abstract class AbstractCartRoute extends StoreApiCartRoute {
 		}
 
 		$session_id_payload = Utils::session_id_payload( $this->route_cart_id( $request ) );
+		$is_creation        = '' === $session_id_payload['user_id'];
 
-		if ( '' === $session_id_payload['user_id'] ) {
+		if ( $is_creation ) {
 			// Creation starts from a fresh guest session: its key is minted here, never
 			// inherited from a Cart-Token header or from the logged-in user. Without this the
 			// token handler would key an empty session on the user id and overwrite the
@@ -283,6 +284,12 @@ abstract class AbstractCartRoute extends StoreApiCartRoute {
 
 		try {
 			$this->cart_controller->load_cart();
+
+			// A token rejected after minting leaves the handler on a key of its own: the logged-in user's.
+			// Only creation is refused here: for an id, get_response_by_request_method() answers not-found.
+			if ( $is_creation && $this->bound_session_key() !== $session_id_payload['user_id'] ) {
+				throw new \RuntimeException( 'The cart session is not the one the request was bound to.' );
+			}
 		} catch ( \Throwable $error ) {
 			// The parent's flag: a later load in the same process must refuse, not reuse, this cart.
 			if ( WC()->cart instanceof \WC_Cart ) {
