@@ -424,6 +424,52 @@ class ProductsListTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Deleting a term past the limit doesn't read the products the limit leaves out, and without a report reads none.
+	 */
+	public function test_mass_term_delete_reads_no_products_past_the_limit(): void {
+		if ( ! taxonomy_exists( 'product_brand' ) ) {
+			register_taxonomy( 'product_brand', 'product' );
+		}
+		$ids = self::factory()->post->create_many( 150, array( 'post_type' => 'product' ) );
+		foreach ( array( 'Acme', 'Globex' ) as $brand ) {
+			foreach ( $ids as $id ) {
+				wp_set_object_terms( (int) $id, $brand, 'product_brand', true );
+			}
+		}
+		$this->readiness->refresh_report();
+
+		$this->assertLessThanOrEqual( 101, $this->queries_in_term_handler( 'Acme' ), 'At most one read per tested product, plus the report' );
+
+		delete_option( AgentReadiness::REPORT_OPTION );
+		$this->assertLessThanOrEqual( 1, $this->queries_in_term_handler( 'Globex' ), 'Without a report, only the report is read' );
+	}
+
+	/**
+	 * Delete a brand from a cold cache and count the queries run inside the term handler.
+	 *
+	 * @param string $brand Brand name.
+	 */
+	private function queries_in_term_handler( string $brand ): int {
+		$term = get_term_by( 'name', $brand, 'product_brand' );
+		wp_cache_flush();
+		$count = 0;
+		$watch = static function ( $sql ) use ( &$count ) {
+			foreach ( debug_backtrace( DEBUG_BACKTRACE_IGNORE_ARGS ) as $frame ) { // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_debug_backtrace
+				if ( 'handle_terms_changed' === ( $frame['function'] ?? '' ) ) {
+					++$count;
+					break;
+				}
+			}
+			return $sql;
+		};
+		add_filter( 'query', $watch );
+		wp_delete_term( (int) $term->term_id, 'product_brand' );
+		remove_filter( 'query', $watch );
+		$this->run_retest();
+		return $count;
+	}
+
+	/**
 	 * @testdox A term change noted while switched to another site isn't tested on the site current at the end of the request.
 	 */
 	public function test_term_change_on_another_site_is_left_to_that_site(): void {

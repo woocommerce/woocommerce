@@ -280,9 +280,25 @@ class ProductsList {
 		if ( 'product_cat' !== $taxonomy && ! in_array( $taxonomy, ProductFields::BRAND_TAXONOMIES, true ) && ! taxonomy_is_product_attribute( $taxonomy ) ) {
 			return;
 		}
-		if ( 'product' === get_post_type( (int) $object_id ) ) {
-			$this->retest_at_shutdown( (int) $object_id );
+		$object_id = (int) $object_id;
+		// Before get_post_type(), which reads the post: deleting a term thousands of products carry reads none past the limit.
+		if ( $this->can_retest( $object_id ) && 'product' === get_post_type( $object_id ) ) {
+			$this->retest_at_shutdown( $object_id );
 		}
+	}
+
+	/**
+	 * Whether a product can be noted to test again: there is a stored report to update, and the
+	 * product is already noted or fewer than RETEST_LIMIT products are.
+	 *
+	 * @param int $product_id Product id.
+	 */
+	private function can_retest( int $product_id ): bool {
+		if ( ! $this->agent_readiness->has_report() ) {
+			return false;
+		}
+		return isset( $this->products_to_retest[ get_current_blog_id() ][ $product_id ] )
+			|| array_sum( array_map( 'count', $this->products_to_retest ) ) < self::RETEST_LIMIT;
 	}
 
 	/**
@@ -293,17 +309,13 @@ class ProductsList {
 	 * @param int $product_id Product id.
 	 */
 	private function retest_at_shutdown( int $product_id ): void {
-		if ( ! $this->agent_readiness->has_report() ) {
-			return;
-		}
-		$site_id = get_current_blog_id();
-		if ( ! isset( $this->products_to_retest[ $site_id ][ $product_id ] ) && array_sum( array_map( 'count', $this->products_to_retest ) ) >= self::RETEST_LIMIT ) {
+		if ( ! $this->can_retest( $product_id ) ) {
 			return;
 		}
 		if ( false === has_action( 'shutdown', array( $this, 'retest_parents' ) ) ) {
 			add_action( 'shutdown', array( $this, 'retest_parents' ) );
 		}
-		$this->products_to_retest[ $site_id ][ $product_id ] = true;
+		$this->products_to_retest[ get_current_blog_id() ][ $product_id ] = true;
 	}
 
 	/**

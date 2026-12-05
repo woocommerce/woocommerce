@@ -1,0 +1,4 @@
+Significance: patch
+Type: performance
+Comment: AI shopping health: deleting a term on many products no longer reads each product past the re-check limit. Unreleased code.
+
