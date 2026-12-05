@@ -8,6 +8,8 @@ declare( strict_types=1 );
 namespace Automattic\WooCommerce\Abilities;
 
 use Automattic\WooCommerce\Internal\Abilities\Ability;
+use Automattic\WooCommerce\Internal\Features\FeaturesController;
+use Automattic\WooCommerce\Utilities\PluginUtil;
 use Automattic\WooCommerce\Internal\Utilities\DatabaseTransaction;
 
 defined( 'ABSPATH' ) || exit;
@@ -167,6 +169,20 @@ abstract class ActionableAbility extends Ability {
 	}
 
 	/**
+	 * Whether change() stages its changes on the order in memory. Such a call fires the phase-named actions
+	 * instead of the old ones, so it is refused while an active WooCommerce plugin has not declared
+	 * compatibility with the order_phase_hooks feature.
+	 *
+	 * @internal
+	 * @since 11.5.0
+	 *
+	 * @return bool
+	 */
+	protected function stages_order(): bool {
+		return false;
+	}
+
+	/**
 	 * Whether the ability runs the extensible abilities steps. When it returns
 	 * false, the ability runs as with the feature off: no `extensions` input,
 	 * no field writes, no validators and no save callbacks.
@@ -248,6 +264,15 @@ abstract class ActionableAbility extends Ability {
 			return $updates;
 		}
 
+		$stages = $enabled && $this->stages_order() && $subject instanceof \WC_Abstract_Order;
+		if ( $stages ) {
+			$undeclared = self::undeclared_plugins_error();
+			if ( null !== $undeclared ) {
+				return $undeclared;
+			}
+			$subject->set_staged( true );
+		}
+
 		$refused = new \WP_Error();
 		try {
 			$changed = $this->change( $subject, $input );
@@ -263,6 +288,9 @@ abstract class ActionableAbility extends Ability {
 				// A logging failure must not replace the fixed error response.
 				unset( $logging_error );
 			}
+			if ( $stages ) {
+				$subject->set_staged( false );
+			}
 			return self::save_failed();
 		}
 		$core_refused = is_wp_error( $changed );
@@ -275,10 +303,16 @@ abstract class ActionableAbility extends Ability {
 		foreach ( (array) $changed as $secondary ) {
 			$resource_name = $secondary[2] ?? $this->get_resource();
 			if ( ! ExtensibleAbilities::is_resource_registered( $resource_name ) ) {
+				if ( $stages ) {
+					$subject->set_staged( false );
+				}
 				return $this->unknown_resource_error( $resource_name, 'change' );
 			}
 			$fields = $writes ? $this->prepare_fields( $secondary[1], $resource_name ) : array();
 			if ( is_wp_error( $fields ) ) {
+				if ( $stages ) {
+					$subject->set_staged( false );
+				}
 				return $fields;
 			}
 			$objects[] = array( $secondary[0], $fields, $resource_name );
@@ -303,6 +337,9 @@ abstract class ActionableAbility extends Ability {
 		}
 		foreach ( $enabled ? $to_check : array() as list( $object, , $resource_name ) ) {
 			$this->validate( $object, $resource_name, $subject, $saving, $deleting, $sent, $refused );
+		}
+		if ( $stages ) {
+			$subject->set_staged( false );
 		}
 		if ( $core_refused || $refused->has_errors() ) {
 			return self::join_refusals( $refused );
@@ -346,6 +383,37 @@ abstract class ActionableAbility extends Ability {
 		}
 
 		return $response;
+	}
+
+	/**
+	 * Refuse a staged order call while an active WooCommerce plugin has not declared compatibility with the
+	 * order_phase_hooks feature. The plugins are counted as for HPOS: active plugins with a "WC tested up to"
+	 * header. A plugin that declares promises that each of its listeners on an old action that fires on a staged
+	 * order has a matching listener on the phase-named action where needed, and that its filter listeners that
+	 * run during a staged order call do not write.
+	 *
+	 * @return \WP_Error|null
+	 */
+	private static function undeclared_plugins_error(): ?\WP_Error {
+		$plugin_util = wc_get_container()->get( PluginUtil::class );
+		$info        = wc_get_container()->get( FeaturesController::class )->get_compatible_plugins_for_feature( 'order_phase_hooks', true );
+		$plugins     = $plugin_util->get_items_considered_incompatible( 'order_phase_hooks', $info );
+		if ( empty( $plugins ) ) {
+			return null;
+		}
+
+		return new \WP_Error(
+			'woocommerce_order_phase_hooks_undeclared',
+			sprintf(
+				/* translators: %s: comma-separated list of plugin names. */
+				__( 'The order was not changed. These active plugins have not confirmed that they support order changes made through abilities: %s. Update them, or deactivate them, and try again.', 'woocommerce' ),
+				implode( ', ', array_map( array( $plugin_util, 'get_plugin_name' ), $plugins ) )
+			),
+			array(
+				'status'  => 409,
+				'plugins' => array_values( $plugins ),
+			)
+		);
 	}
 
 	/**
