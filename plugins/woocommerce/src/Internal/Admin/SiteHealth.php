@@ -913,34 +913,14 @@ class SiteHealth {
 	 * @return string 'protected', 'unprotected', or 'unverified'.
 	 */
 	private function get_uploads_directory_browsing_status(): string {
-		$uploads  = wp_get_upload_dir();
-		$response = wp_safe_remote_get(
-			esc_url_raw( $uploads['baseurl'] . '/woocommerce_uploads/' ),
-			array(
-				'redirection' => 0,
-			)
-		);
+		$is_listed = $this->is_uploads_directory_listed();
 
-		$response_code = is_wp_error( $response ) ? 0 : intval( wp_remote_retrieve_response_code( $response ) );
-
-		if ( 200 === $response_code && ! empty( wp_remote_retrieve_body( $response ) ) ) {
-			return 'unprotected';
-		}
-
-		// The directory's empty index.html hides a listing there, but not in the year/month folders that hold the files.
-		// So a folder is checked even when the directory request failed: a listing there is still proof.
-		$is_listed = $this->is_uploads_test_folder_listed();
-
-		if ( true === $is_listed ) {
-			return 'unprotected';
-		}
-
-		// The directory request doesn't follow redirects, so a redirect is an ordinary answer. Any other inconclusive
-		// answer means the directory itself wasn't checked.
-		$is_redirect = $response_code >= 300 && $response_code < 400;
-
-		if ( null === $is_listed || ( ! $is_redirect && $this->is_inconclusive_response_code( $response_code ) ) ) {
+		if ( null === $is_listed ) {
 			return 'unverified';
+		}
+
+		if ( $is_listed ) {
+			return 'unprotected';
 		}
 
 		// A folder that isn't listed only shows protection if an ordinary upload is served. Offloaded uploads, a
@@ -949,15 +929,19 @@ class SiteHealth {
 	}
 
 	/**
-	 * Create a temporary folder with a file inside the WooCommerce uploads directory, request the folder, and delete both.
+	 * Create a temporary folder and files in the WooCommerce uploads directory, request the directory and the folder, and delete them.
 	 *
-	 * @return bool|null Whether the response listed the file, or null if the check could not run.
+	 * Files can be stored in the directory itself or in its year/month folders, so both are checked. Only a listing names the
+	 * temporary files or folder, so a page served instead, such as a replaced index.html or a theme 404, doesn't count.
+	 *
+	 * @return bool|null Whether either response listed its contents, or null if the check couldn't run or the answers can't be trusted.
 	 */
-	private function is_uploads_test_folder_listed(): ?bool {
+	private function is_uploads_directory_listed(): ?bool {
 		try {
-			$folder_name = 'wc-site-health-' . bin2hex( random_bytes( 6 ) );
-			$file_name   = 'wc-site-health-' . bin2hex( random_bytes( 6 ) ) . '.txt';
-			$filesystem  = FilesystemUtil::get_wp_filesystem_direct();
+			$folder_name  = 'wc-site-health-' . bin2hex( random_bytes( 6 ) );
+			$file_name    = 'wc-site-health-' . bin2hex( random_bytes( 6 ) ) . '.txt';
+			$cache_buster = bin2hex( random_bytes( 6 ) );
+			$filesystem   = FilesystemUtil::get_wp_filesystem_direct();
 		} catch ( Exception $e ) {
 			return null;
 		}
@@ -965,33 +949,44 @@ class SiteHealth {
 		$uploads     = wp_get_upload_dir();
 		$folder      = 'woocommerce_uploads/' . $folder_name . '/';
 		$folder_path = $uploads['basedir'] . '/' . $folder;
+		// Named like the folder, so a directory listing that shows only files names it too.
+		$directory_file_path = $uploads['basedir'] . '/woocommerce_uploads/' . $folder_name . '.txt';
 
 		if ( ! $filesystem->mkdir( $folder_path ) ) {
 			return null;
 		}
 
 		try {
-			if ( ! $filesystem->put_contents( $folder_path . $file_name, '' ) ) {
+			if ( ! $filesystem->put_contents( $folder_path . $file_name, '' ) || ! $filesystem->put_contents( $directory_file_path, '' ) ) {
 				return null;
 			}
 
-			// Redirects are followed: a listing elsewhere still exposes the files, and only a listing names the test file.
-			$response = wp_safe_remote_get( esc_url_raw( $uploads['baseurl'] . '/' . $folder ) );
+			// Redirects are followed: a listing elsewhere still exposes the files. The query string gets past caches that keep
+			// the full URL, and doesn't contain the temporary names, so a page that repeats the URL can't name them.
+			$directory_response = wp_safe_remote_get( esc_url_raw( add_query_arg( 'wc-site-health', $cache_buster, $uploads['baseurl'] . '/woocommerce_uploads/' ) ) );
+			$folder_response    = wp_safe_remote_get( esc_url_raw( $uploads['baseurl'] . '/' . $folder ) );
 		} finally {
 			$filesystem->delete( $folder_path . $file_name, false, 'f' );
+			$filesystem->delete( $directory_file_path, false, 'f' );
 			$filesystem->rmdir( $folder_path );
 		}
 
-		if ( is_wp_error( $response ) ) {
-			return null;
-		}
+		$directory_body = wp_remote_retrieve_body( $directory_response );
+		$folder_body    = wp_remote_retrieve_body( $folder_response );
 
-		// Only a listing names the test file, so a theme 404 or login page doesn't count, whatever its response code.
-		if ( false !== strpos( wp_remote_retrieve_body( $response ), $file_name ) ) {
+		if ( false !== strpos( $directory_body, $folder_name ) || false !== strpos( $folder_body, $file_name ) ) {
 			return true;
 		}
 
-		return $this->is_inconclusive_response_code( intval( wp_remote_retrieve_response_code( $response ) ) ) ? null : false;
+		$directory_code = intval( wp_remote_retrieve_response_code( $directory_response ) );
+		$folder_code    = intval( wp_remote_retrieve_response_code( $folder_response ) );
+
+		if ( $this->is_inconclusive_response_code( $directory_code ) || $this->is_inconclusive_response_code( $folder_code ) ) {
+			return null;
+		}
+
+		// A page in place of both, such as a firewall challenge, hides a listing from this check but not from visitors.
+		return 200 === $directory_code && 200 === $folder_code && '' !== $directory_body && '' !== $folder_body ? null : false;
 	}
 
 	/**
