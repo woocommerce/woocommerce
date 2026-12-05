@@ -366,6 +366,68 @@ class WC_Order_Item_Fee_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox calculate_taxes splits a negative fee by tax class when shipping uses a tax class no product line uses.
+	 *
+	 * @see https://github.com/woocommerce/woocommerce/issues/71373
+	 */
+	public function test_calculate_taxes_negative_fee_with_shipping_tax_class_not_used_by_products() {
+		update_option( 'woocommerce_calc_taxes', 'yes' );
+		update_option( 'woocommerce_shipping_tax_class', '' );
+		$standard_rate_id = WC_Tax::_insert_tax_rate(
+			array(
+				'tax_rate_country'  => '',
+				'tax_rate'          => '10.0000',
+				'tax_rate_name'     => 'Standard',
+				'tax_rate_priority' => '1',
+				'tax_rate_compound' => '0',
+				'tax_rate_shipping' => '1',
+				'tax_rate_order'    => '1',
+				'tax_rate_class'    => '',
+			)
+		);
+		$reduced_rate_id  = WC_Tax::_insert_tax_rate(
+			array(
+				'tax_rate_country'  => '',
+				'tax_rate'          => '5.0000',
+				'tax_rate_name'     => 'Reduced',
+				'tax_rate_priority' => '1',
+				'tax_rate_compound' => '0',
+				'tax_rate_shipping' => '1',
+				'tax_rate_order'    => '1',
+				'tax_rate_class'    => 'reduced-rate',
+			)
+		);
+
+		$product = WC_Helper_Product::create_simple_product( true, array( 'regular_price' => 20 ) );
+		$product->set_tax_class( 'reduced-rate' );
+		$product->save();
+
+		$order = wc_create_order();
+		$order->set_billing_country( 'US' );
+		$order->add_product( $product, 1 );
+
+		$shipping = new WC_Order_Item_Shipping();
+		$shipping->set_method_title( 'Flat rate' );
+		$shipping->set_total( '10' );
+		$order->add_item( $shipping );
+
+		$fee = new WC_Order_Item_Fee();
+		$fee->set_name( 'Discount' );
+		$fee->set_total( '-10' );
+		$fee->set_tax_status( \Automattic\WooCommerce\Enums\ProductTaxStatus::TAXABLE );
+		$order->add_item( $fee );
+		$order->save();
+
+		// Before the fix this logged "Undefined array key" for the shipping tax class.
+		$order->calculate_taxes();
+
+		// The product (20) gets 2/3 of the fee at 5%, shipping (10) gets 1/3 at 10%.
+		$fee_taxes = $fee->get_taxes()['total'];
+		$this->assertEqualsWithDelta( -0.3333, (float) $fee_taxes[ $reduced_rate_id ], 0.0001, 'Reduced rate share of the fee tax' );
+		$this->assertEqualsWithDelta( -0.3333, (float) $fee_taxes[ $standard_rate_id ], 0.0001, 'Standard rate share of the fee tax' );
+	}
+
+	/**
 	 * @testdox set_taxes handles empty/null values gracefully.
 	 */
 	public function test_set_taxes_with_empty_values() {
