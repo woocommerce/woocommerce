@@ -322,6 +322,30 @@ class SiteHealthTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Upload directory protection check links to the manual checks in the web server's guide when it can't verify protection.
+	 */
+	public function test_uploads_directory_protection_links_to_manual_checks_when_unverified(): void {
+		global $is_nginx;
+
+		$was_nginx       = $is_nginx;
+		$is_nginx        = true; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+		$filter_callback = static function () {
+			return new WP_Error( 'http_request_failed', 'Request failed.' );
+		};
+
+		add_filter( 'pre_http_request', $filter_callback );
+
+		try {
+			$result = $this->sut->run_test( 'woocommerce_uploads_directory_protection' );
+		} finally {
+			$is_nginx = $was_nginx; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+		}
+
+		$this->assertSame( 'WooCommerce could not verify uploads directory protection', $result['label'], 'A failed request should report that the result could not be verified.' );
+		$this->assertStringContainsString( 'using_nginx_server_to_protect_your_uploads_directory/#check-your-configuration', $result['actions'], 'The result should link to the manual checks for NGINX.' );
+	}
+
+	/**
 	 * @testdox Upload directory protection check is critical when directory browsing is exposed with the redirect download method.
 	 */
 	public function test_uploads_directory_protection_is_critical_when_directory_browsing_is_exposed(): void {
@@ -499,15 +523,16 @@ class SiteHealthTest extends WC_Unit_Test_Case {
 
 	/**
 	 * @testdox Upload directory protection check reports files reached through a rewritten path, like NGINX multisite rules allow.
-	 * @testWith [true, "", "critical"]
-	 *           [true, "/blog", "critical"]
-	 *           [false, "", "good"]
+	 * @testWith ["served", "", "critical"]
+	 *           ["served", "/blog", "critical"]
+	 *           ["blocked", "", "good"]
+	 *           ["failed", "", "recommended"]
 	 *
-	 * @param bool   $rewritten_path_served Whether a path with an extra segment before /wp- serves the file, or fails.
-	 * @param string $install_path          Path WordPress is installed in, or '' for the domain root.
-	 * @param string $expected_status       Expected Site Health status.
+	 * @param string $rewritten_path  What a path with an extra segment before /wp- does: "served" returns the file, "blocked" returns 404, "failed" fails the request.
+	 * @param string $install_path    Path WordPress is installed in, or '' for the domain root.
+	 * @param string $expected_status Expected Site Health status.
 	 */
-	public function test_uploads_directory_protection_checks_rewritten_path( bool $rewritten_path_served, string $install_path, string $expected_status ): void {
+	public function test_uploads_directory_protection_checks_rewritten_path( string $rewritten_path, string $install_path, string $expected_status ): void {
 		$product = WC_Helper_Product::create_simple_product();
 		$product->set_downloadable( true );
 		$product->save();
@@ -521,18 +546,18 @@ class SiteHealthTest extends WC_Unit_Test_Case {
 		);
 		$uploads         = wp_get_upload_dir();
 		$requested_paths = array();
-		$filter_callback = static function ( $_preempt, $_parsed_args, $url ) use ( $uploads, $install_path, $rewritten_path_served, &$requested_paths ) {
+		$filter_callback = static function ( $_preempt, $_parsed_args, $url ) use ( $uploads, $install_path, $rewritten_path, &$requested_paths ) {
 			unset( $_preempt, $_parsed_args );
 
 			// Like `rewrite ^/blog(/[^/]+)?(/wp-.*) /blog$2 last;`, which bypasses an `internal` location.
 			$rewritten_url = preg_replace( '#^(https?://[^/]+' . preg_quote( $install_path, '#' ) . ')/[^/]+(/wp-)#', '$1$2', $url );
 			$path          = str_replace( $uploads['baseurl'], $uploads['basedir'], $rewritten_url );
 			$is_rewritten  = $rewritten_url !== $url;
-			$is_blocked    = ! $is_rewritten && false !== strpos( $url, '/woocommerce_uploads/' );
+			$is_blocked    = $is_rewritten ? 'blocked' === $rewritten_path : false !== strpos( $url, '/woocommerce_uploads/' );
 
 			$requested_paths[] = $path;
 
-			if ( $is_rewritten && ! $rewritten_path_served ) {
+			if ( $is_rewritten && 'failed' === $rewritten_path ) {
 				return new WP_Error( 'http_request_failed', 'Connection failed.' );
 			}
 
@@ -552,7 +577,7 @@ class SiteHealthTest extends WC_Unit_Test_Case {
 
 		$result = $this->sut->run_test( 'woocommerce_uploads_directory_protection' );
 
-		$this->assertSame( $expected_status, $result['status'], 'Files served through a rewritten path should be critical, and a failed request for that path should not change the result.' );
+		$this->assertSame( $expected_status, $result['status'], 'Files served through a rewritten path should be critical, and a failed request for that path should mean the result could not be verified.' );
 		foreach ( $requested_paths as $path ) {
 			$this->assertFileDoesNotExist( $path, 'Each temporary file should be deleted after its requests.' );
 		}
@@ -563,9 +588,10 @@ class SiteHealthTest extends WC_Unit_Test_Case {
 	 * @testWith ["listing", 200, "critical"]
 	 *           ["Forbidden", 403, "good"]
 	 *           ["not-found-page", 200, "good"]
+	 *           ["", 0, "recommended"]
 	 *
 	 * @param string $folder_body     Response body for a folder inside the directory: "listing" lists the folder's files, "not-found-page" is a page naming the requested URL.
-	 * @param int    $folder_code     Response code for that folder.
+	 * @param int    $folder_code     Response code for that folder, or 0 to fail the request.
 	 * @param string $expected_status Expected Site Health status.
 	 */
 	public function test_uploads_directory_protection_checks_folder_listing_with_redirect_method( string $folder_body, int $folder_code, string $expected_status ): void {
@@ -580,6 +606,10 @@ class SiteHealthTest extends WC_Unit_Test_Case {
 
 			if ( ! $is_root ) {
 				$folder_paths[] = $path;
+
+				if ( 0 === $folder_code ) {
+					return new WP_Error( 'http_request_failed', 'Connection failed.' );
+				}
 			}
 
 			return array(
@@ -599,7 +629,7 @@ class SiteHealthTest extends WC_Unit_Test_Case {
 
 		$result = $this->sut->run_test( 'woocommerce_uploads_directory_protection' );
 
-		$this->assertSame( $expected_status, $result['status'], 'Only a folder response that lists its files should be reported as browsable.' );
+		$this->assertSame( $expected_status, $result['status'], 'Only a folder response that lists its files should be reported as browsable, and a failed request should mean the result could not be verified.' );
 		$this->assertNotEmpty( $folder_paths, 'The check should request a folder inside the directory.' );
 		foreach ( $folder_paths as $path ) {
 			$this->assertDirectoryDoesNotExist( $path, 'The temporary folder should be deleted after the request.' );

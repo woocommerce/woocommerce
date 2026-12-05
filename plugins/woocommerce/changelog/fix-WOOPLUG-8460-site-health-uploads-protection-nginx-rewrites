@@ -1,4 +1,4 @@
 Significance: patch
 Type: fix
 
-Site Health now flags downloadable files reachable through NGINX multisite rewrites, and file listings in WooCommerce uploads folders.
+Site Health now flags uploads reachable through NGINX multisite rewrites or folder listings, and says when it can't check them.
