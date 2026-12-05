@@ -1852,7 +1852,11 @@ class WC_Email extends WC_Settings_API {
 	 * @param mixed  $empty_value Value to use when option is empty.
 	 */
 	protected function get_option_or_transient( string $key, $empty_value = null ) {
-		$option = $this->get_option( $key, $empty_value );
+		// Don't pass $empty_value to get_option(), which mutates $this->settings[$key] in memory.
+		$option = $this->get_option( $key );
+		if ( ! is_null( $empty_value ) && '' === $option ) {
+			$option = $empty_value;
+		}
 
 		/**
 		 * This filter is documented in templates/emails/email-styles.php
