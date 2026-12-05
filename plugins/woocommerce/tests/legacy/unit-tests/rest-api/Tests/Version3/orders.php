@@ -1175,8 +1175,18 @@ class WC_Tests_API_Orders extends WC_REST_Unit_Test_Case {
 		$data       = $response->get_data();
 		$properties = $data['schema']['properties'];
 
-		$this->assertEquals( 47, count( $properties ) );
+		$this->assertEquals( 48, count( $properties ) );
 		$this->assertArrayHasKey( 'id', $properties );
+		$this->assertArrayHasKey( 'additional_checkout_fields', $properties );
+
+		$groups = $properties['additional_checkout_fields']['properties'];
+		$this->assertSame( array( 'billing', 'shipping', 'contact', 'order' ), array_keys( $groups ) );
+		foreach ( $groups as $group ) {
+			$this->assertSame(
+				array( 'id', 'label', 'type', 'value', 'raw_value' ),
+				array_keys( $group['items']['properties'] )
+			);
+		}
 	}
 
 	/**
