@@ -21,6 +21,7 @@ defined( 'ABSPATH' ) || exit;
  */
 class WC_Order_Item extends WC_Data implements ArrayAccess {
 	use CogsAwareTrait;
+	use WC_Order_Phase_Hooks;
 
 	/**
 	 * Legacy cart item values.
@@ -206,6 +207,18 @@ class WC_Order_Item extends WC_Data implements ArrayAccess {
 	public function get_order() {
 		$order = $this->order ? $this->order->get() : null;
 		return $order ?? wc_get_order( $this->get_order_id() );
+	}
+
+	/**
+	 * Whether the order that holds this item is marked as staged. An item with no link to its order instance is not.
+	 *
+	 * @internal Not a contract for extensions.
+	 * @since 11.5.0
+	 * @return bool
+	 */
+	public function is_staged(): bool {
+		$order = $this->order ? $this->order->get() : null;
+		return $order instanceof WC_Abstract_Order && $order->is_staged();
 	}
 
 	/*
