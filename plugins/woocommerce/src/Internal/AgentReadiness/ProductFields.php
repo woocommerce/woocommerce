@@ -25,6 +25,11 @@ class ProductFields {
 	public const GTIN_PLUGIN_META_KEYS = array( '_alg_ean', '_ts_gtin', '_wc_gla_gtin' );
 
 	/**
+	 * Brand taxonomies brand() reads, in order: WooCommerce, Perfect Brands, YITH.
+	 */
+	public const BRAND_TAXONOMIES = array( 'product_brand', 'pwb-brand', 'yith_product_brand' );
+
+	/**
 	 * Plain-text description, falling back to the short description, as feeds do.
 	 *
 	 * @param \WC_Product $product Product.
@@ -76,7 +81,7 @@ class ProductFields {
 	 * @return array<int, string>
 	 */
 	private static function brand_names( \WC_Product $product ): array {
-		foreach ( array( 'product_brand', 'pwb-brand', 'yith_product_brand' ) as $taxonomy ) {
+		foreach ( self::BRAND_TAXONOMIES as $taxonomy ) {
 			if ( ! taxonomy_exists( $taxonomy ) ) {
 				continue;
 			}

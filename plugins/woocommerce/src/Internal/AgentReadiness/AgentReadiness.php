@@ -693,6 +693,26 @@ class AgentReadiness {
 	}
 
 	/**
+	 * How far the scan in progress is: products tested so far and products to test. Once every
+	 * product is tested, the last action checks the store's pages and stores the report.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @return array{done:int,total:int}|null Null when no scan has started.
+	 */
+	public function scan_progress(): ?array {
+		$state = get_option( self::SCAN_OPTION );
+		if ( ! is_array( $state ) || ! isset( $state['position'], $state['ids'] ) ) {
+			return null;
+		}
+		$total = count( (array) $state['ids'] );
+		return array(
+			'done'  => min( (int) $state['position'], $total ),
+			'total' => $total,
+		);
+	}
+
+	/**
 	 * End a scan without storing a report. Removes failure rows it wrote for products the
 	 * previous report never covered, so the Products list stays aligned with that report.
 	 * Rows a save wrote while the scan ran stay, as when a scan finishes.
