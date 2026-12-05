@@ -806,9 +806,13 @@ class OrderRefundAbilitiesTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should refuse a retry of a refund whose paid flag was not saved, even after the duplicate window, and also with allow_duplicate_of.
+	 * @testdox Should refuse a retry of a refund whose paid flag was not saved, even after the duplicate window, also with allow_duplicate_of and a filter that shows it as paid.
+	 * @testWith [false]
+	 *           [true]
+	 *
+	 * @param bool $shown_as_paid Whether a filter makes the refund read as paid.
 	 */
-	public function test_refuses_retry_of_unpaid_refund_after_window(): void {
+	public function test_refuses_retry_of_unpaid_refund_after_window( bool $shown_as_paid ): void {
 		$order = $this->create_order_without_lines();
 		$input = array(
 			'id'             => $order->get_id(),
@@ -821,6 +825,9 @@ class OrderRefundAbilitiesTest extends WC_Unit_Test_Case {
 		$refund->set_refunded_payment( false );
 		$refund->set_date_created( time() - 11 * MINUTE_IN_SECONDS );
 		$refund->save();
+		if ( $shown_as_paid ) {
+			add_filter( 'woocommerce_order_refund_get_refunded_payment', '__return_true' );
+		}
 
 		$retry    = $this->refund( $input );
 		$override = $this->refund( array_merge( $input, array( 'allow_duplicate_of' => $first['refund']['id'] ) ) );
@@ -1648,9 +1655,10 @@ class OrderRefundAbilitiesTest extends WC_Unit_Test_Case {
 	 *
 	 * @testWith ["woocommerce_order_refund_get_reason", "Redacted"]
 	 *           ["woocommerce_order_refund_get_refunded_by", 0]
+	 *           ["woocommerce_order_refund_get_date_created", null]
 	 *
-	 * @param string     $hook  Getter filter.
-	 * @param int|string $value Value the filter returns.
+	 * @param string          $hook  Getter filter.
+	 * @param int|string|null $value Value the filter returns.
 	 */
 	public function test_refuses_retry_when_a_filter_changes_the_refund_getters( string $hook, $value ): void {
 		$order = $this->create_order_without_lines();
