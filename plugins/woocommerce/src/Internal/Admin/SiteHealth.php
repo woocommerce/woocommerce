@@ -290,12 +290,12 @@ class SiteHealth {
 					'description' => function ( ?array $context ) {
 						if ( $this->uses_redirect_download_method() ) {
 							return ! empty( $context['unverified'] )
-								? __( 'A loopback request to the WooCommerce uploads directory failed, so WooCommerce could not confirm whether directory browsing is disabled. Check your server configuration or try again later.', 'woocommerce' )
+								? __( 'WooCommerce could not confirm whether the WooCommerce uploads directory can be browsed from the web. This happens when a test folder cannot be created in the directory or your site cannot make requests to itself. Try again later, or check it yourself.', 'woocommerce' )
 								: __( 'Directory browsing can expose downloadable product files. Configure your web server to prevent directory indexing for the WooCommerce uploads directory.', 'woocommerce' ) . $this->get_ignored_htaccess_hint();
 						}
 
 						if ( ! empty( $context['unverified'] ) ) {
-							return __( 'WooCommerce could not confirm whether downloadable product files can be accessed directly from the web. This happens when test files cannot be written to the uploads directory, your site cannot make requests to itself, or uploads are served from somewhere else, such as a CDN or behind a login.', 'woocommerce' );
+							return __( 'WooCommerce could not confirm whether downloadable product files can be accessed directly from the web. This happens when test files cannot be written to the uploads directory, your site cannot make requests to itself, or uploads are served from somewhere else, such as a CDN or behind a login. Try again later, or check it yourself.', 'woocommerce' );
 						}
 
 						if ( ! empty( $context['products_unknown'] ) ) {
@@ -326,6 +326,11 @@ class SiteHealth {
 								? 'https://developer.woocommerce.com/docs/code-snippets/using_nginx_server_to_protect_your_uploads_directory/'
 								: '',
 							'label'   => __( 'NGINX configuration guide', 'woocommerce' ),
+							'new_tab' => true,
+						),
+						array(
+							'url'     => fn( ?array $context ) => empty( $context['unverified'] ) ? '' : $this->get_uploads_protection_check_guide_url(),
+							'label'   => __( 'How to check it yourself', 'woocommerce' ),
 							'new_tab' => true,
 						),
 					),
@@ -888,6 +893,21 @@ class SiteHealth {
 	}
 
 	/**
+	 * Get the link to the manual checks in the uploads protection guide for this site's web server.
+	 *
+	 * @return string The URL, or '' when there's no guide for the web server.
+	 */
+	private function get_uploads_protection_check_guide_url(): string {
+		if ( ! empty( $GLOBALS['is_apache'] ) ) {
+			return 'https://developer.woocommerce.com/docs/code-snippets/using_apache_server_to_protect_your_uploads_directory/#check-your-configuration';
+		}
+
+		return ! empty( $GLOBALS['is_nginx'] )
+			? 'https://developer.woocommerce.com/docs/code-snippets/using_nginx_server_to_protect_your_uploads_directory/#check-your-configuration'
+			: '';
+	}
+
+	/**
 	 * Check whether the WooCommerce uploads directory lists its files when requested from the web.
 	 *
 	 * @return string 'protected', 'unprotected', or 'unverified'.
@@ -916,20 +936,26 @@ class SiteHealth {
 		}
 
 		// The directory's empty index.html hides a listing there, but not in the year/month folders that hold the files.
-		return $this->is_uploads_test_folder_listed() ? 'unprotected' : 'protected';
+		$is_listed = $this->is_uploads_test_folder_listed();
+
+		if ( null === $is_listed ) {
+			return 'unverified';
+		}
+
+		return $is_listed ? 'unprotected' : 'protected';
 	}
 
 	/**
 	 * Create a temporary folder with a file inside the WooCommerce uploads directory, request the folder, and delete both.
 	 *
-	 * @return bool Whether the response listed the file. False when the check could not run.
+	 * @return bool|null Whether the response listed the file, or null if the check could not run.
 	 */
-	private function is_uploads_test_folder_listed(): bool {
+	private function is_uploads_test_folder_listed(): ?bool {
 		try {
 			$folder_name = 'wc-site-health-' . bin2hex( random_bytes( 6 ) );
 			$filesystem  = FilesystemUtil::get_wp_filesystem_direct();
 		} catch ( Exception $e ) {
-			return false;
+			return null;
 		}
 
 		$uploads     = wp_get_upload_dir();
@@ -938,12 +964,12 @@ class SiteHealth {
 		$file_name   = $folder_name . '.txt';
 
 		if ( ! $filesystem->mkdir( $folder_path ) ) {
-			return false;
+			return null;
 		}
 
 		try {
 			if ( ! $filesystem->put_contents( $folder_path . $file_name, '' ) ) {
-				return false;
+				return null;
 			}
 
 			$response = wp_safe_remote_get( esc_url_raw( $uploads['baseurl'] . '/' . $folder ), array( 'redirection' => 0 ) );
@@ -952,10 +978,14 @@ class SiteHealth {
 			$filesystem->rmdir( $folder_path );
 		}
 
+		$response_code = is_wp_error( $response ) ? 0 : intval( wp_remote_retrieve_response_code( $response ) );
+
+		if ( 0 === $response_code ) {
+			return null;
+		}
+
 		// Looking for the file name means a theme 404 or login page doesn't count as a listing.
-		return ! is_wp_error( $response )
-			&& 200 === intval( wp_remote_retrieve_response_code( $response ) )
-			&& false !== strpos( wp_remote_retrieve_body( $response ), $file_name );
+		return 200 === $response_code && false !== strpos( wp_remote_retrieve_body( $response ), $file_name );
 	}
 
 	/**
@@ -1018,7 +1048,10 @@ class SiteHealth {
 			if ( false === $is_served && $check_prefixed_path ) {
 				// The segment goes before the first `/wp-`: /wp-content/... becomes /<segment>/wp-content/..., /blog/wp-content/... becomes /blog/<segment>/wp-content/....
 				$prefixed_url = preg_replace( '#^(https?://[^/]+.*?)(/wp-)#i', '$1/' . $segment . '$2', $url, 1 );
-				$is_served    = is_string( $prefixed_url ) && $prefixed_url !== $url && true === $this->is_url_serving_contents( $prefixed_url, $contents );
+
+				if ( is_string( $prefixed_url ) && $prefixed_url !== $url ) {
+					$is_served = $this->is_url_serving_contents( $prefixed_url, $contents );
+				}
 			}
 		} finally {
 			$filesystem->delete( $file_path );
