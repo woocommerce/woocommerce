@@ -6,7 +6,7 @@ import type { Page } from '@playwright/test';
 /**
  * Internal dependencies
  */
-import { expect, request, test, locks } from '../../fixtures/fixtures';
+import { expect, request, test, locks, tags } from '../../fixtures/fixtures';
 import { ADMIN_STATE_PATH } from '../../playwright.config';
 import {
 	deleteEmailPost,
@@ -41,7 +41,7 @@ const isWordPressAtLeast = async (
 
 test.describe(
 	'WooCommerce Email Editor Core',
-	{ lock: locks.EMAIL_FEATURE_FLAGS },
+	{ tag: [ tags.GUTENBERG ], lock: locks.EMAIL_FEATURE_FLAGS },
 	() => {
 		test.use( { storageState: ADMIN_STATE_PATH } );
 
@@ -377,16 +377,16 @@ test.describe(
 				/v1(\/|%2F)personalization_tags/,
 				async ( route ) => {
 					const response = await route.fetch();
-					const tags = await response.json();
+					const registeredTags = await response.json();
 					const extraTags = extraCategories.map( ( category ) => ( {
-						...tags[ 0 ],
+						...registeredTags[ 0 ],
 						name: `${ category } tag`,
 						token: `[e2e/${ category.toLowerCase() }-tag]`,
 						category,
 					} ) );
 					await route.fulfill( {
 						response,
-						json: [ ...tags, ...extraTags ],
+						json: [ ...registeredTags, ...extraTags ],
 					} );
 				}
 			);
