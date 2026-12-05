@@ -20,10 +20,10 @@ The enum classes make it easier to reference string values and avoid typos. They
 - [ProductStatus](./ProductStatus.php) - Enumerates the possible statuses of a product.
 - [ProductStockStatus](./ProductStockStatus.php) - Enumerates the possible stock statuses of a product.
 - [ProductType](./ProductType.php) - Enumerates the possible types of a product.
-- [SettingsSearchFilterLinks](./SettingsSearchFilterLinks.php) - Enumerates the possible values of the `woocommerce_settings_search_filter_links` option.
-- [SettingsSearchLayout](./SettingsSearchLayout.php) - Enumerates the possible values of the `woocommerce_settings_search_layout` option.
-- [SettingsSearchResultKind](./SettingsSearchResultKind.php) - Enumerates the kinds of things that the settings search finds.
-- [SettingsSearchScope](./SettingsSearchScope.php) - Enumerates the parts of the settings that a settings search can be limited to.
+- [SettingsSearchFilterLinks](./SettingsSearchFilterLinks.php) - Enumerates the possible values of the `woocommerce_settings_search_filter_links` option (a native PHP enum).
+- [SettingsSearchLayout](./SettingsSearchLayout.php) - Enumerates the possible values of the `woocommerce_settings_search_layout` option (a native PHP enum).
+- [SettingsSearchResultKind](./SettingsSearchResultKind.php) - Enumerates the kinds of things that the settings search finds (a native PHP enum).
+- [SettingsSearchScope](./SettingsSearchScope.php) - Enumerates the parts of the settings that a settings search can be limited to (a native PHP enum).
 - [StockDisplayFormat](./StockDisplayFormat.php) - Enumerates the possible values of the `woocommerce_stock_format` option.
 - [TaxBasedOn](./TaxBasedOn.php) - Enumerates the possible values of the `woocommerce_tax_based_on` option.
 - [TaxDisplayMode](./TaxDisplayMode.php) - Enumerates the possible values of the `woocommerce_tax_display_shop` and `woocommerce_tax_display_cart` options.

@@ -48,8 +48,8 @@ class SearchOptionsTest extends WC_Unit_Test_Case {
 	public function test_saved_values(): void {
 		update_option( SearchOptions::PREVIEW_RESULTS_OPTION, '3' );
 		update_option( SearchOptions::PER_PAGE_OPTION, '25' );
-		update_option( SearchOptions::FILTER_LINKS_OPTION, SettingsSearchFilterLinks::BY_KIND );
-		update_option( SearchOptions::LAYOUT_OPTION, SettingsSearchLayout::GROUPED_BY_TAB );
+		update_option( SearchOptions::FILTER_LINKS_OPTION, SettingsSearchFilterLinks::BY_KIND->value );
+		update_option( SearchOptions::LAYOUT_OPTION, SettingsSearchLayout::GROUPED_BY_TAB->value );
 		update_option( SearchOptions::HIGHLIGHT_OPTION, 'no' );
 		update_option( SearchOptions::BADGES_OPTION, 'no' );
 		update_option( SearchOptions::SHORTCUT_OPTION, 'no' );

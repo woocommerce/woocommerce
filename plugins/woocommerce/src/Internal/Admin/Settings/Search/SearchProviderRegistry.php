@@ -71,7 +71,7 @@ class SearchProviderRegistry {
 	 * 'selector' (CSS selector of what to scroll to and outline when the result is opened; without it,
 	 * that's the element whose id or name is the row id, if there is one).
 	 *
-	 * @since 11.5.0
+	 * @since 11.6.0
 	 *
 	 * @param string   $id       Provider id, normally the plugin slug. It's shown as the source of the results.
 	 * @param callable $callback Function that returns the rows.
@@ -86,7 +86,7 @@ class SearchProviderRegistry {
 	 * The store owner can turn this off in the settings of the search. A provider that can make a request
 	 * to another site must check this and leave those rows out when it returns false.
 	 *
-	 * @since 11.5.0
+	 * @since 11.6.0
 	 *
 	 * @return bool
 	 */
@@ -97,7 +97,7 @@ class SearchProviderRegistry {
 	/**
 	 * Get the entries of all the providers.
 	 *
-	 * @since 11.5.0
+	 * @since 11.6.0
 	 *
 	 * @param array<string, string> $tabs           Tabs of the settings screen: plain text labels keyed by tab id.
 	 * @param array<string, string> $section_labels Known section labels, keyed by "{tab id}|{section id}".
@@ -113,7 +113,7 @@ class SearchProviderRegistry {
 				 *
 				 * Experimental: the action and the registry can change while the settings search is experimental.
 				 *
-				 * @since 11.5.0
+				 * @since 11.6.0
 				 *
 				 * @param SearchProviderRegistry $registry The registry: call its register() method.
 				 */
@@ -215,9 +215,12 @@ class SearchProviderRegistry {
 			'url'   => $url,
 		);
 
+		$kind = SettingsSearchResultKind::tryFrom( is_string( $row['kind'] ?? null ) ? $row['kind'] : '' );
+		$kind = in_array( $kind, self::ALLOWED_KINDS, true ) ? $kind : SettingsSearchResultKind::ITEM;
+
 		return SearchEntries::create(
 			array(
-				'kind'        => in_array( $row['kind'] ?? '', self::ALLOWED_KINDS, true ) ? $row['kind'] : SettingsSearchResultKind::ITEM,
+				'kind'        => $kind->value,
 				'id'          => $id,
 				'tab'         => $tab,
 				'section'     => $section,

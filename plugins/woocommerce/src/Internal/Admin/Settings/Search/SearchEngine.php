@@ -33,65 +33,76 @@ class SearchEngine {
 	);
 
 	/**
-	 * Score multiplier by kind of entry: a tab named like the query goes before a setting named like the query.
-	 */
-	private const KIND_BOOST = array(
-		SettingsSearchResultKind::TAB     => 1.5,
-		SettingsSearchResultKind::SECTION => 1.3,
-		SettingsSearchResultKind::GROUP   => 1.15,
-	);
-
-	/**
-	 * Which kinds of entries and which of their fields each search scope looks at.
-	 */
-	private const SCOPES = array(
-		SettingsSearchScope::ALL         => array(
-			'kinds'  => null,
-			'fields' => array( 'title', 'keywords', 'parent', 'description', 'tip' ),
-			'crumb'  => true,
-		),
-		SettingsSearchScope::TAB         => array(
-			'kinds'  => array( SettingsSearchResultKind::TAB ),
-			'fields' => array( 'title' ),
-			'crumb'  => false,
-		),
-		SettingsSearchScope::SECTION     => array(
-			'kinds'  => array( SettingsSearchResultKind::SECTION ),
-			'fields' => array( 'title' ),
-			'crumb'  => false,
-		),
-		SettingsSearchScope::GROUP       => array(
-			'kinds'  => array( SettingsSearchResultKind::GROUP ),
-			'fields' => array( 'title' ),
-			'crumb'  => false,
-		),
-		SettingsSearchScope::TITLE       => array(
-			'kinds'  => array( SettingsSearchResultKind::SETTING, SettingsSearchResultKind::ITEM, SettingsSearchResultKind::SUGGESTION ),
-			'fields' => array( 'title', 'parent' ),
-			'crumb'  => false,
-		),
-		SettingsSearchScope::DESCRIPTION => array(
-			'kinds'  => array( SettingsSearchResultKind::SETTING, SettingsSearchResultKind::ITEM, SettingsSearchResultKind::SUGGESTION, SettingsSearchResultKind::GROUP ),
-			'fields' => array( 'description', 'tip' ),
-			'crumb'  => false,
-		),
-	);
-
-	/**
 	 * Get the names of the supported search scopes.
 	 *
-	 * @since 11.5.0
+	 * @since 11.6.0
 	 *
 	 * @return string[]
 	 */
 	public static function get_scopes(): array {
-		return array_keys( self::SCOPES );
+		return array_column( SettingsSearchScope::cases(), 'value' );
+	}
+
+	/**
+	 * Get which kinds of entries and which of their fields a search scope looks at.
+	 *
+	 * @param SettingsSearchScope $scope The scope.
+	 * @return array{kinds: SettingsSearchResultKind[]|null, fields: string[], crumb: bool} A null 'kinds' is all of them.
+	 */
+	private static function get_scope_rules( SettingsSearchScope $scope ): array {
+		return match ( $scope ) {
+			SettingsSearchScope::ALL         => array(
+				'kinds'  => null,
+				'fields' => array( 'title', 'keywords', 'parent', 'description', 'tip' ),
+				'crumb'  => true,
+			),
+			SettingsSearchScope::TAB         => array(
+				'kinds'  => array( SettingsSearchResultKind::TAB ),
+				'fields' => array( 'title' ),
+				'crumb'  => false,
+			),
+			SettingsSearchScope::SECTION     => array(
+				'kinds'  => array( SettingsSearchResultKind::SECTION ),
+				'fields' => array( 'title' ),
+				'crumb'  => false,
+			),
+			SettingsSearchScope::GROUP       => array(
+				'kinds'  => array( SettingsSearchResultKind::GROUP ),
+				'fields' => array( 'title' ),
+				'crumb'  => false,
+			),
+			SettingsSearchScope::TITLE       => array(
+				'kinds'  => array( SettingsSearchResultKind::SETTING, SettingsSearchResultKind::ITEM, SettingsSearchResultKind::SUGGESTION ),
+				'fields' => array( 'title', 'parent' ),
+				'crumb'  => false,
+			),
+			SettingsSearchScope::DESCRIPTION => array(
+				'kinds'  => array( SettingsSearchResultKind::SETTING, SettingsSearchResultKind::ITEM, SettingsSearchResultKind::SUGGESTION, SettingsSearchResultKind::GROUP ),
+				'fields' => array( 'description', 'tip' ),
+				'crumb'  => false,
+			),
+		};
+	}
+
+	/**
+	 * Get the score multiplier of a kind of entry: a tab named like the query goes before a setting named like the query.
+	 *
+	 * @param string $kind The kind of an entry.
+	 * @return float
+	 */
+	private static function get_kind_boost( string $kind ): float {
+		return match ( SettingsSearchResultKind::tryFrom( $kind ) ) {
+			SettingsSearchResultKind::TAB     => 1.5,
+			SettingsSearchResultKind::SECTION => 1.3,
+			SettingsSearchResultKind::GROUP   => 1.15,
+			default                           => 1.0,
+		};
 	}
 
 	/**
 	 * Lower-case a text and remove its diacritics, keeping the number of characters unchanged.
 	 *
-	 * @since 11.5.0
+	 * @since 11.6.0
 	 *
 	 * @param string $text The text to normalize.
 	 * @return string
@@ -123,7 +134,7 @@ class SearchEngine {
 	/**
 	 * Split a query into terms. Text in double quotes is kept as one term.
 	 *
-	 * @since 11.5.0
+	 * @since 11.6.0
 	 *
 	 * @param string $query The search query.
 	 * @return array<int, array{text: string, phrase: bool, length: int}>
@@ -157,15 +168,15 @@ class SearchEngine {
 	 * Every term must match. At least one term must match one of the entry's own fields; the others may match
 	 * the names of its ancestors. Entries that needed their ancestors are only returned when no entry matches by itself.
 	 *
-	 * @since 11.5.0
+	 * @since 11.6.0
 	 *
 	 * @param array  $entries Entries as built by SearchEntries::create().
 	 * @param string $query   The search query.
-	 * @param array  $options 'scope' (one of get_scopes()) and 'fuzzy' (whether to accept words with a typo).
+	 * @param array  $options 'scope' (a SettingsSearchScope, everything by default) and 'fuzzy' (whether to accept words with a typo).
 	 * @return array[] Sorted by relevance. Each item has 'entry', 'score', 'highlights' (ranges per field) and 'matched' (field names).
 	 */
 	public static function search( array $entries, string $query, array $options = array() ): array {
-		$scope = self::SCOPES[ $options['scope'] ?? SettingsSearchScope::ALL ] ?? self::SCOPES[ SettingsSearchScope::ALL ];
+		$scope = self::get_scope_rules( ( $options['scope'] ?? null ) instanceof SettingsSearchScope ? $options['scope'] : SettingsSearchScope::ALL );
 		$fuzzy = (bool) ( $options['fuzzy'] ?? false );
 		$terms = self::parse_query( $query );
 		if ( empty( $terms ) ) {
@@ -179,7 +190,7 @@ class SearchEngine {
 
 		foreach ( $entries as $entry ) {
 			++$position;
-			if ( ! is_null( $scope['kinds'] ) && ! in_array( $entry['kind'], $scope['kinds'], true ) ) {
+			if ( ! is_null( $scope['kinds'] ) && ! in_array( SettingsSearchResultKind::tryFrom( (string) $entry['kind'] ), $scope['kinds'], true ) ) {
 				continue;
 			}
 
@@ -217,7 +228,7 @@ class SearchEngine {
 	/**
 	 * Wrap the highlighted ranges of a plain text with the given tags.
 	 *
-	 * @since 11.5.0
+	 * @since 11.6.0
 	 *
 	 * @param string $text   The plain text.
 	 * @param array  $ranges Ranges as returned by search(): pairs of start and length in UTF-16 code units.
@@ -254,7 +265,7 @@ class SearchEngine {
 	 *
 	 * @param array  $entry      The entry.
 	 * @param array  $terms      Terms from parse_query().
-	 * @param array  $scope      One of the SCOPES items.
+	 * @param array  $scope      Rules from get_scope_rules().
 	 * @param bool   $fuzzy      Whether to accept words with a typo.
 	 * @param string $full_query The whole normalized query, for the title bonuses.
 	 * @return array|null Null when the entry doesn't match.
@@ -309,13 +320,13 @@ class SearchEngine {
 			$title = $fields['title']['text'];
 			if ( $title === $full_query ) {
 				$score += 50;
-			} elseif ( 0 === strpos( $title, $full_query ) ) {
+			} elseif ( str_starts_with( $title, $full_query ) ) {
 				$score += 15;
-			} elseif ( count( $terms ) > 1 && false !== strpos( $title, $full_query ) ) {
+			} elseif ( count( $terms ) > 1 && str_contains( $title, $full_query ) ) {
 				$score += 10;
 			}
 		}
-		$score *= self::KIND_BOOST[ $entry['kind'] ] ?? 1;
+		$score *= self::get_kind_boost( (string) $entry['kind'] );
 
 		foreach ( $highlights as $name => $ranges ) {
 			$highlights[ $name ] = self::to_utf16_ranges( $fields[ $name ], self::merge_ranges( $ranges ) );
@@ -397,7 +408,7 @@ class SearchEngine {
 		// Stemming without a dictionary, so it works in any language.
 		foreach ( $field['words'] as $word ) {
 			$word_length = $field['ascii'] ? strlen( $word[0] ) : mb_strlen( $word[0], 'UTF-8' );
-			if ( $word_length >= 3 && $term['length'] - $word_length <= 2 && 0 === strpos( $needle, $word[0] ) ) {
+			if ( $word_length >= 3 && $term['length'] - $word_length <= 2 && str_starts_with( $needle, $word[0] ) ) {
 				$ranges[] = array( $word[1], strlen( $word[0] ) );
 				$best     = 1.5;
 			}

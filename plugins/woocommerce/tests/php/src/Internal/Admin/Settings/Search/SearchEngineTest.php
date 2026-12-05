@@ -3,6 +3,7 @@ declare( strict_types = 1 );
 
 namespace Automattic\WooCommerce\Tests\Internal\Admin\Settings\Search;
 
+use Automattic\WooCommerce\Enums\SettingsSearchScope;
 use Automattic\WooCommerce\Internal\Admin\Settings\Search\SearchEngine;
 use Automattic\WooCommerce\Internal\Admin\Settings\Search\SearchEntries;
 use WC_Unit_Test_Case;
@@ -162,7 +163,7 @@ class SearchEngineTest extends WC_Unit_Test_Case {
 			$this->entry( 'setting', 'Calculations', array( 'Shipping' ), array( 'description' => 'Enable the shipping calculator' ) ),
 		);
 
-		$this->assertSame( $expected, $this->search_titles( $entries, 'shipping', array( 'scope' => $scope ) ) );
+		$this->assertSame( $expected, $this->search_titles( $entries, 'shipping', array( 'scope' => SettingsSearchScope::from( $scope ) ) ) );
 	}
 
 	/**

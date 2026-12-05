@@ -47,7 +47,7 @@ class SearchOptions {
 	/**
 	 * Get how many results the search box shows below it while the user types.
 	 *
-	 * @since 11.5.0
+	 * @since 11.6.0
 	 *
 	 * @return int
 	 */
@@ -58,7 +58,7 @@ class SearchOptions {
 	/**
 	 * Get how many results each page of the results screen shows.
 	 *
-	 * @since 11.5.0
+	 * @since 11.6.0
 	 *
 	 * @return int
 	 */
@@ -67,33 +67,35 @@ class SearchOptions {
 	}
 
 	/**
-	 * Get how the results screen lays out the results: one of the LAYOUT_* constants.
+	 * Get how the results screen lays out the results.
 	 *
-	 * @since 11.5.0
+	 * @since 11.6.0
 	 *
-	 * @return string
+	 * @return SettingsSearchLayout
 	 */
-	public function get_layout(): string {
-		return SettingsSearchLayout::GROUPED_BY_TAB === get_option( self::LAYOUT_OPTION, SettingsSearchLayout::FLAT_LIST ) ? SettingsSearchLayout::GROUPED_BY_TAB : SettingsSearchLayout::FLAT_LIST;
+	public function get_layout(): SettingsSearchLayout {
+		$value = get_option( self::LAYOUT_OPTION );
+
+		return ( is_string( $value ) ? SettingsSearchLayout::tryFrom( $value ) : null ) ?? SettingsSearchLayout::FLAT_LIST;
 	}
 
 	/**
-	 * Get what the links that filter the results screen are for: one of the FILTER_LINKS_* constants.
+	 * Get what the links that filter the results screen are for.
 	 *
-	 * @since 11.5.0
+	 * @since 11.6.0
 	 *
-	 * @return string
+	 * @return SettingsSearchFilterLinks
 	 */
-	public function get_filter_links(): string {
-		$value = get_option( self::FILTER_LINKS_OPTION, SettingsSearchFilterLinks::BY_TAB );
+	public function get_filter_links(): SettingsSearchFilterLinks {
+		$value = get_option( self::FILTER_LINKS_OPTION );
 
-		return in_array( $value, array( SettingsSearchFilterLinks::BY_KIND, SettingsSearchFilterLinks::NONE ), true ) ? $value : SettingsSearchFilterLinks::BY_TAB;
+		return ( is_string( $value ) ? SettingsSearchFilterLinks::tryFrom( $value ) : null ) ?? SettingsSearchFilterLinks::BY_TAB;
 	}
 
 	/**
 	 * Check if a settings screen opened from a search result marks the searched text and outlines the result.
 	 *
-	 * @since 11.5.0
+	 * @since 11.6.0
 	 *
 	 * @return bool
 	 */
@@ -104,7 +106,7 @@ class SearchOptions {
 	/**
 	 * Check if each result shows what it is: a tab, a section, a group, a setting or a suggestion.
 	 *
-	 * @since 11.5.0
+	 * @since 11.6.0
 	 *
 	 * @return bool
 	 */
@@ -115,7 +117,7 @@ class SearchOptions {
 	/**
 	 * Check if pressing "/" moves the focus to the search box.
 	 *
-	 * @since 11.5.0
+	 * @since 11.6.0
 	 *
 	 * @return bool
 	 */
@@ -129,7 +131,7 @@ class SearchOptions {
 	 * Other search providers are asked to follow this too, but the settings screens of other plugins are
 	 * read as they are, whatever they do.
 	 *
-	 * @since 11.5.0
+	 * @since 11.6.0
 	 *
 	 * @return bool
 	 */
@@ -207,10 +209,10 @@ class SearchOptions {
 				'desc'     => __( 'Grouping puts together the results of each page that are in the same settings tab, under the name of the tab.', 'woocommerce' ),
 				'id'       => self::LAYOUT_OPTION,
 				'type'     => 'select',
-				'default'  => SettingsSearchLayout::FLAT_LIST,
+				'default'  => SettingsSearchLayout::FLAT_LIST->value,
 				'options'  => array(
-					SettingsSearchLayout::FLAT_LIST      => __( 'List', 'woocommerce' ),
-					SettingsSearchLayout::GROUPED_BY_TAB => __( 'List grouped by settings tab', 'woocommerce' ),
+					SettingsSearchLayout::FLAT_LIST->value => __( 'List', 'woocommerce' ),
+					SettingsSearchLayout::GROUPED_BY_TAB->value => __( 'List grouped by settings tab', 'woocommerce' ),
 				),
 				'desc_tip' => true,
 			),
@@ -219,11 +221,11 @@ class SearchOptions {
 				'desc'     => __( 'The links above the search results that narrow them down.', 'woocommerce' ),
 				'id'       => self::FILTER_LINKS_OPTION,
 				'type'     => 'select',
-				'default'  => SettingsSearchFilterLinks::BY_TAB,
+				'default'  => SettingsSearchFilterLinks::BY_TAB->value,
 				'options'  => array(
-					SettingsSearchFilterLinks::BY_TAB  => __( 'By settings tab', 'woocommerce' ),
-					SettingsSearchFilterLinks::BY_KIND => __( 'By type of result', 'woocommerce' ),
-					SettingsSearchFilterLinks::NONE    => __( 'None', 'woocommerce' ),
+					SettingsSearchFilterLinks::BY_TAB->value => __( 'By settings tab', 'woocommerce' ),
+					SettingsSearchFilterLinks::BY_KIND->value => __( 'By type of result', 'woocommerce' ),
+					SettingsSearchFilterLinks::NONE->value => __( 'None', 'woocommerce' ),
 				),
 				'desc_tip' => true,
 			),

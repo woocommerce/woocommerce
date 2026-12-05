@@ -83,7 +83,7 @@ class SettingsSearch {
 	/**
 	 * Check if the settings search feature is enabled.
 	 *
-	 * @since 11.5.0
+	 * @since 11.6.0
 	 *
 	 * @return bool
 	 */
@@ -94,13 +94,13 @@ class SettingsSearch {
 	/**
 	 * Search the settings.
 	 *
-	 * @since 11.5.0
+	 * @since 11.6.0
 	 *
 	 * @param string $query The text to search for.
 	 * @param array  $args  {
 	 *     Optional arguments.
 	 *
-	 *     @type string $scope    Where to search, one of SearchEngine::get_scopes(). Default 'all'.
+	 *     @type SettingsSearchScope|string $scope Where to search: a scope or its value. Everything by default, and for unknown values.
 	 *     @type string $tab      Return only the results under the tab with this id.
 	 *     @type string $kind     Return only the results of this kind: 'tab', 'section', 'group', 'setting' or 'suggestion'.
 	 *     @type int    $page     Page of results to return. Default 1.
@@ -119,7 +119,8 @@ class SettingsSearch {
 	 * }
 	 */
 	public function search( string $query, array $args = array() ): array {
-		$scope    = is_string( $args['scope'] ?? null ) ? $args['scope'] : SettingsSearchScope::ALL;
+		$scope    = $args['scope'] ?? null;
+		$scope    = $scope instanceof SettingsSearchScope ? $scope : ( SettingsSearchScope::tryFrom( is_string( $scope ) ? $scope : '' ) ?? SettingsSearchScope::ALL );
 		$tab      = is_string( $args['tab'] ?? null ) ? $args['tab'] : '';
 		$kind     = is_string( $args['kind'] ?? null ) ? $args['kind'] : '';
 		$per_page = max( 1, (int) ( $args['per_page'] ?? self::DEFAULT_PER_PAGE ) );
@@ -230,12 +231,12 @@ class SettingsSearch {
 	/**
 	 * Get the kinds of results that the search can be filtered by.
 	 *
-	 * @since 11.5.0
+	 * @since 11.6.0
 	 *
 	 * @return string[]
 	 */
 	public static function get_kinds(): array {
-		return array( SettingsSearchResultKind::TAB, SettingsSearchResultKind::SECTION, SettingsSearchResultKind::GROUP, SettingsSearchResultKind::SETTING, SettingsSearchResultKind::SUGGESTION );
+		return array( SettingsSearchResultKind::TAB->value, SettingsSearchResultKind::SECTION->value, SettingsSearchResultKind::GROUP->value, SettingsSearchResultKind::SETTING->value, SettingsSearchResultKind::SUGGESTION->value );
 	}
 
 	/**
@@ -245,7 +246,7 @@ class SettingsSearch {
 	 * @return string
 	 */
 	private static function get_filter_kind( array $entry ): string {
-		return in_array( $entry['kind'], self::get_kinds(), true ) ? $entry['kind'] : SettingsSearchResultKind::SETTING;
+		return in_array( $entry['kind'], self::get_kinds(), true ) ? $entry['kind'] : SettingsSearchResultKind::SETTING->value;
 	}
 
 	/**
@@ -254,7 +255,7 @@ class SettingsSearch {
 	 * The entries are collected once per request, by reading all the settings screens. This is the place
 	 * for the cache that is planned to keep them between requests.
 	 *
-	 * @since 11.5.0
+	 * @since 11.6.0
 	 *
 	 * @return array[] Entries as built by SearchEntries::create().
 	 */
@@ -273,7 +274,7 @@ class SettingsSearch {
 
 		$section_labels = array();
 		foreach ( $entries as $entry ) {
-			if ( SettingsSearchResultKind::SECTION === $entry['kind'] ) {
+			if ( SettingsSearchResultKind::SECTION->value === $entry['kind'] ) {
 				$section_labels[ $entry['tab'] . '|' . $entry['section'] ] = $entry['title'];
 			}
 		}

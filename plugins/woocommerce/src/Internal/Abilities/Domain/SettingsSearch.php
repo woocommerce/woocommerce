@@ -21,7 +21,7 @@ class SettingsSearch extends AbstractDomainAbility implements AbilityDefinition 
 	/**
 	 * Get the ability name. It's empty, so the ability is not registered, while the settings search feature is disabled.
 	 *
-	 * @since 11.5.0
+	 * @since 11.6.0
 	 *
 	 * @return string
 	 */
@@ -32,7 +32,7 @@ class SettingsSearch extends AbstractDomainAbility implements AbilityDefinition 
 	/**
 	 * Register the settings search.
 	 *
-	 * @since 11.5.0
+	 * @since 11.6.0
 	 *
 	 * @return array
 	 */
@@ -63,7 +63,7 @@ class SettingsSearch extends AbstractDomainAbility implements AbilityDefinition 
 	/**
 	 * Search the settings.
 	 *
-	 * @since 11.5.0
+	 * @since 11.6.0
 	 *
 	 * @param array $input Search text and filters.
 	 * @return array
@@ -72,7 +72,7 @@ class SettingsSearch extends AbstractDomainAbility implements AbilityDefinition 
 		$found = wc_get_container()->get( SettingsSearchService::class )->search(
 			sanitize_text_field( $input['search'] ?? '' ),
 			array(
-				'scope'    => $input['scope'] ?? SettingsSearchScope::ALL,
+				'scope'    => $input['scope'] ?? SettingsSearchScope::ALL->value,
 				'tab'      => sanitize_text_field( $input['tab'] ?? '' ),
 				'page'     => $input['page'] ?? 1,
 				'per_page' => $input['per_page'] ?? SettingsSearchService::DEFAULT_PER_PAGE,
@@ -128,7 +128,7 @@ class SettingsSearch extends AbstractDomainAbility implements AbilityDefinition 
 					'type'        => 'string',
 					'description' => __( 'Where to search: everywhere, or only in tab names, section names, group names, setting titles or setting descriptions.', 'woocommerce' ),
 					'enum'        => SearchEngine::get_scopes(),
-					'default'     => SettingsSearchScope::ALL,
+					'default'     => SettingsSearchScope::ALL->value,
 				),
 				'tab'      => array(
 					'type'        => 'string',

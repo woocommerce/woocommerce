@@ -23,7 +23,7 @@ class SettingsApiCrawler {
 	/**
 	 * Build the entries for the settings screens of all the form fields objects.
 	 *
-	 * @since 11.5.0
+	 * @since 11.6.0
 	 *
 	 * @param array<string, string> $tabs Tabs of the settings screen: plain text labels keyed by tab id.
 	 * @return array[] Entries as built by SearchEntries::create().
@@ -91,7 +91,7 @@ class SettingsApiCrawler {
 	 * @param string   $section  The section id of the object, empty when getting the list of objects.
 	 * @return mixed The value returned by the callback, null on error.
 	 */
-	private function call_guarded( callable $callback, string $tab, string $section ) {
+	private function call_guarded( callable $callback, string $tab, string $section ): mixed {
 		ob_start();
 		try {
 			return $callback();
@@ -138,7 +138,7 @@ class SettingsApiCrawler {
 		$entries = array(
 			SearchEntries::create(
 				array(
-					'kind'        => SettingsSearchResultKind::SECTION,
+					'kind'        => SettingsSearchResultKind::SECTION->value,
 					'id'          => $section,
 					'tab'         => $tab,
 					'section'     => $section,
@@ -189,7 +189,7 @@ class SettingsApiCrawler {
 
 			$entries[] = SearchEntries::create(
 				array(
-					'kind'        => $is_group ? SettingsSearchResultKind::GROUP : SettingsSearchResultKind::SETTING,
+					'kind'        => $is_group ? SettingsSearchResultKind::GROUP->value : SettingsSearchResultKind::SETTING->value,
 					'id'          => $id,
 					'tab'         => $tab,
 					'section'     => $section,

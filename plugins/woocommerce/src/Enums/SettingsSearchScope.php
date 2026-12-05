@@ -5,50 +5,38 @@ declare( strict_types = 1 );
 namespace Automattic\WooCommerce\Enums;
 
 /**
- * Enum class for the parts of the settings that a settings search can be limited to.
+ * Enum for the parts of the settings that a settings search can be limited to.
  *
- * @since 11.5.0
+ * @since 11.6.0
  */
-final class SettingsSearchScope {
+enum SettingsSearchScope: string {
 	/**
 	 * Everything.
-	 *
-	 * @var string
 	 */
-	public const ALL = 'all';
+	case ALL = 'all';
 
 	/**
 	 * The names of the settings tabs.
-	 *
-	 * @var string
 	 */
-	public const TAB = 'tab';
+	case TAB = 'tab';
 
 	/**
 	 * The names of the sections.
-	 *
-	 * @var string
 	 */
-	public const SECTION = 'section';
+	case SECTION = 'section';
 
 	/**
 	 * The names of the groups of settings.
-	 *
-	 * @var string
 	 */
-	public const GROUP = 'group';
+	case GROUP = 'group';
 
 	/**
 	 * The titles of the settings.
-	 *
-	 * @var string
 	 */
-	public const TITLE = 'title';
+	case TITLE = 'title';
 
 	/**
 	 * The descriptions of settings and groups.
-	 *
-	 * @var string
 	 */
-	public const DESCRIPTION = 'description';
+	case DESCRIPTION = 'description';
 }

@@ -25,7 +25,7 @@ class SettingsPagesCrawler {
 	/**
 	 * Get the settings tabs that the current store shows.
 	 *
-	 * @since 11.5.0
+	 * @since 11.6.0
 	 *
 	 * @return array<string, string> Tab labels as plain text, keyed by tab id.
 	 */
@@ -54,7 +54,7 @@ class SettingsPagesCrawler {
 	/**
 	 * Build the entries for all the tabs, sections, groups and settings declared in settings arrays.
 	 *
-	 * @since 11.5.0
+	 * @since 11.6.0
 	 *
 	 * @param array<string, string> $tabs Tabs as returned by get_tabs().
 	 * @return array[] Entries as built by SearchEntries::create().
@@ -79,7 +79,7 @@ class SettingsPagesCrawler {
 
 			$entries[] = SearchEntries::create(
 				array(
-					'kind'       => SettingsSearchResultKind::TAB,
+					'kind'       => SettingsSearchResultKind::TAB->value,
 					'id'         => $tab,
 					'tab'        => $tab,
 					'title'      => $label,
@@ -132,7 +132,7 @@ class SettingsPagesCrawler {
 				);
 				$entries[] = SearchEntries::create(
 					array(
-						'kind'       => SettingsSearchResultKind::SECTION,
+						'kind'       => SettingsSearchResultKind::SECTION->value,
 						'id'         => $section,
 						'tab'        => $tab,
 						'section'    => $section,
@@ -208,7 +208,7 @@ class SettingsPagesCrawler {
 				if ( $group_crumb ) {
 					$entries[] = SearchEntries::create(
 						array(
-							'kind'        => SettingsSearchResultKind::GROUP,
+							'kind'        => SettingsSearchResultKind::GROUP->value,
 							'id'          => $id,
 							'tab'         => $tab,
 							'section'     => $section,
@@ -265,7 +265,7 @@ class SettingsPagesCrawler {
 			);
 
 			$entry = array(
-				'kind'        => SettingsSearchResultKind::SETTING,
+				'kind'        => SettingsSearchResultKind::SETTING->value,
 				'id'          => '' === $id ? sanitize_title( $title ) : $id,
 				'tab'         => $tab,
 				'section'     => $section,
@@ -303,7 +303,7 @@ class SettingsPagesCrawler {
 	 * @param string   $section  The section id.
 	 * @return mixed The value returned by the callback, null on error.
 	 */
-	private function call_guarded( callable $callback, string $tab, string $section ) {
+	private function call_guarded( callable $callback, string $tab, string $section ): mixed {
 		global $current_tab, $current_section;
 
 		$previous_tab     = $current_tab;
@@ -330,19 +330,19 @@ class SettingsPagesCrawler {
 	/**
 	 * Tell who owns an object: 'core', or the folder name of the plugin where its class is defined.
 	 *
-	 * @since 11.5.0
+	 * @since 11.6.0
 	 *
 	 * @param object $instance The object.
 	 * @return string
 	 */
 	public static function get_source( object $instance ): string {
 		$file = wp_normalize_path( (string) ( new \ReflectionClass( $instance ) )->getFileName() );
-		if ( '' === $file || 0 === strpos( $file, wp_normalize_path( WC_ABSPATH ) ) ) {
+		if ( '' === $file || str_starts_with( $file, wp_normalize_path( WC_ABSPATH ) ) ) {
 			return 'core';
 		}
 
 		$plugins_dir = trailingslashit( wp_normalize_path( WP_PLUGIN_DIR ) );
-		if ( 0 !== strpos( $file, $plugins_dir ) ) {
+		if ( ! str_starts_with( $file, $plugins_dir ) ) {
 			return 'core';
 		}
 

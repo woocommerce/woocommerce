@@ -81,7 +81,7 @@ class SettingsSearchUI {
 	/**
 	 * Check if the current request is for the search results screen: the settings page with a search and without a tab.
 	 *
-	 * @since 11.5.0
+	 * @since 11.6.0
 	 *
 	 * @return bool
 	 */
@@ -116,7 +116,7 @@ class SettingsSearchUI {
 			'searchArg'         => SearchEntries::SEARCH_ARG,
 			'highlightArg'      => SearchEntries::HIGHLIGHT_ARG,
 			'scopeArg'          => self::SCOPE_ARG,
-			'scope'             => $this->get_scope(),
+			'scope'             => $this->get_scope()->value,
 			'scopeLabels'       => $this->get_scope_labels(),
 			'query'             => $this->get_query_arg( SearchEntries::SEARCH_ARG ),
 			'highlight'         => $this->get_query_arg( SearchEntries::HIGHLIGHT_ARG ),
@@ -138,7 +138,7 @@ class SettingsSearchUI {
 	 *
 	 * Nothing is printed, so that a search that fails leaves no pieces of this screen in the page.
 	 *
-	 * @since 11.5.0
+	 * @since 11.6.0
 	 *
 	 * @param array $tabs Tabs of the settings screen: labels keyed by tab id.
 	 * @return string|null Null when the request is not for the results screen, or when the search failed.
@@ -178,7 +178,7 @@ class SettingsSearchUI {
 		$scope    = $this->get_scope();
 		$filter   = $this->get_filter();
 		$base_url = add_query_arg( SearchEntries::SEARCH_ARG, rawurlencode( $query ), admin_url( 'admin.php?page=wc-settings' ) );
-		$base_url = SettingsSearchScope::ALL === $scope ? $base_url : add_query_arg( self::SCOPE_ARG, $scope, $base_url );
+		$base_url = SettingsSearchScope::ALL === $scope ? $base_url : add_query_arg( self::SCOPE_ARG, $scope->value, $base_url );
 		$found    = $this->settings_search->search(
 			$query,
 			array(
@@ -226,11 +226,11 @@ class SettingsSearchUI {
 	 * @return array{arg: string, value: string} Both empty when the filter links are turned off.
 	 */
 	private function get_filter(): array {
-		$by_option = array(
+		$arg = match ( $this->options->get_filter_links() ) {
 			SettingsSearchFilterLinks::BY_TAB  => self::TAB_ARG,
 			SettingsSearchFilterLinks::BY_KIND => self::KIND_ARG,
-		);
-		$arg       = $by_option[ $this->options->get_filter_links() ] ?? '';
+			SettingsSearchFilterLinks::NONE    => '',
+		};
 
 		return array(
 			'arg'   => $arg,
@@ -251,11 +251,11 @@ class SettingsSearchUI {
 		}
 
 		$kind_labels = array(
-			SettingsSearchResultKind::TAB        => __( 'Tabs', 'woocommerce' ),
-			SettingsSearchResultKind::SECTION    => __( 'Sections', 'woocommerce' ),
-			SettingsSearchResultKind::GROUP      => __( 'Groups', 'woocommerce' ),
-			SettingsSearchResultKind::SETTING    => __( 'Settings', 'woocommerce' ),
-			SettingsSearchResultKind::SUGGESTION => __( 'Suggestions', 'woocommerce' ),
+			SettingsSearchResultKind::TAB->value        => __( 'Tabs', 'woocommerce' ),
+			SettingsSearchResultKind::SECTION->value    => __( 'Sections', 'woocommerce' ),
+			SettingsSearchResultKind::GROUP->value      => __( 'Groups', 'woocommerce' ),
+			SettingsSearchResultKind::SETTING->value    => __( 'Settings', 'woocommerce' ),
+			SettingsSearchResultKind::SUGGESTION->value => __( 'Suggestions', 'woocommerce' ),
 		);
 		$choices     = self::TAB_ARG === $filter['arg'] ? $found['tabs'] : $found['kinds'];
 
@@ -340,7 +340,7 @@ class SettingsSearchUI {
 			$url = add_query_arg( SearchEntries::SEARCH_ARG, rawurlencode( $query ), $url );
 
 			// The scope goes along so the link back to the results gives the same results.
-			return SettingsSearchScope::ALL === $scope ? $url : add_query_arg( self::SCOPE_ARG, $scope, $url );
+			return SettingsSearchScope::ALL === $scope ? $url : add_query_arg( self::SCOPE_ARG, $scope->value, $url );
 		};
 		$marked     = function ( string $field ) use ( $result ): string {
 			return SearchEngine::format( $result[ $field ], $result['highlights'][ $field ] ?? array(), '<mark>', '</mark>' );
@@ -451,12 +451,10 @@ class SettingsSearchUI {
 	/**
 	 * Get the search scope of the current request: the one of the results screen, or of the search the user came from.
 	 *
-	 * @return string One of SearchEngine::get_scopes().
+	 * @return SettingsSearchScope
 	 */
-	private function get_scope(): string {
-		$scope = $this->get_query_arg( self::SCOPE_ARG );
-
-		return in_array( $scope, SearchEngine::get_scopes(), true ) ? $scope : SettingsSearchScope::ALL;
+	private function get_scope(): SettingsSearchScope {
+		return SettingsSearchScope::tryFrom( $this->get_query_arg( self::SCOPE_ARG ) ) ?? SettingsSearchScope::ALL;
 	}
 
 	/**
@@ -466,12 +464,12 @@ class SettingsSearchUI {
 	 */
 	private function get_scope_labels(): array {
 		return array(
-			SettingsSearchScope::ALL         => __( 'Everything', 'woocommerce' ),
-			SettingsSearchScope::TAB         => __( 'Tab names', 'woocommerce' ),
-			SettingsSearchScope::SECTION     => __( 'Section names', 'woocommerce' ),
-			SettingsSearchScope::GROUP       => __( 'Group names', 'woocommerce' ),
-			SettingsSearchScope::TITLE       => __( 'Setting titles', 'woocommerce' ),
-			SettingsSearchScope::DESCRIPTION => __( 'Setting descriptions', 'woocommerce' ),
+			SettingsSearchScope::ALL->value         => __( 'Everything', 'woocommerce' ),
+			SettingsSearchScope::TAB->value         => __( 'Tab names', 'woocommerce' ),
+			SettingsSearchScope::SECTION->value     => __( 'Section names', 'woocommerce' ),
+			SettingsSearchScope::GROUP->value       => __( 'Group names', 'woocommerce' ),
+			SettingsSearchScope::TITLE->value       => __( 'Setting titles', 'woocommerce' ),
+			SettingsSearchScope::DESCRIPTION->value => __( 'Setting descriptions', 'woocommerce' ),
 		);
 	}
 
@@ -482,12 +480,12 @@ class SettingsSearchUI {
 	 */
 	private function get_kind_labels(): array {
 		$this->kind_labels ??= array(
-			SettingsSearchResultKind::TAB        => __( 'Tab', 'woocommerce' ),
-			SettingsSearchResultKind::SECTION    => __( 'Section', 'woocommerce' ),
-			SettingsSearchResultKind::GROUP      => __( 'Group', 'woocommerce' ),
-			SettingsSearchResultKind::SETTING    => __( 'Setting', 'woocommerce' ),
-			SettingsSearchResultKind::ITEM       => __( 'Setting', 'woocommerce' ),
-			SettingsSearchResultKind::SUGGESTION => __( 'Suggestion', 'woocommerce' ),
+			SettingsSearchResultKind::TAB->value        => __( 'Tab', 'woocommerce' ),
+			SettingsSearchResultKind::SECTION->value    => __( 'Section', 'woocommerce' ),
+			SettingsSearchResultKind::GROUP->value      => __( 'Group', 'woocommerce' ),
+			SettingsSearchResultKind::SETTING->value    => __( 'Setting', 'woocommerce' ),
+			SettingsSearchResultKind::ITEM->value       => __( 'Setting', 'woocommerce' ),
+			SettingsSearchResultKind::SUGGESTION->value => __( 'Suggestion', 'woocommerce' ),
 		);
 
 		return $this->kind_labels;
@@ -517,7 +515,7 @@ class SettingsSearchUI {
 			if ( $entry['id'] !== $id || $entry['tab'] !== $tab || ( '' !== $entry['capability'] && ! current_user_can( $entry['capability'] ) ) ) {
 				continue;
 			}
-			if ( SettingsSearchResultKind::GROUP === $entry['kind'] && $entry['section'] === $section ) {
+			if ( SettingsSearchResultKind::GROUP->value === $entry['kind'] && $entry['section'] === $section ) {
 				$hints['title'] = $entry['title'];
 			}
 			if ( '' !== $entry['selector'] ) {

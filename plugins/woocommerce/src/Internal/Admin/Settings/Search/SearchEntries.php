@@ -45,7 +45,7 @@ class SearchEntries {
 	/**
 	 * Build an entry, filling the defaults.
 	 *
-	 * @since 11.5.0
+	 * @since 11.6.0
 	 *
 	 * @param array $args Entry data. 'kind', 'tab', 'title', 'url' and 'breadcrumb' are expected.
 	 * @return array
@@ -53,7 +53,7 @@ class SearchEntries {
 	public static function create( array $args ): array {
 		return array_merge(
 			array(
-				'kind'        => SettingsSearchResultKind::ITEM,
+				'kind'        => SettingsSearchResultKind::ITEM->value,
 				'id'          => '',
 				'tab'         => '',
 				'section'     => '',
@@ -75,7 +75,7 @@ class SearchEntries {
 	/**
 	 * Get the key that identifies an entry, used to avoid duplicates.
 	 *
-	 * @since 11.5.0
+	 * @since 11.6.0
 	 *
 	 * @param array $entry The entry.
 	 * @return string
@@ -87,12 +87,12 @@ class SearchEntries {
 	/**
 	 * Turn a label or description, which can contain HTML, into plain text.
 	 *
-	 * @since 11.5.0
+	 * @since 11.6.0
 	 *
 	 * @param mixed $text The text. Anything that is not a string or a number gives an empty string.
 	 * @return string
 	 */
-	public static function clean_text( $text ): string {
+	public static function clean_text( mixed $text ): string {
 		if ( ! is_string( $text ) && ! is_numeric( $text ) ) {
 			return '';
 		}
@@ -105,12 +105,12 @@ class SearchEntries {
 	/**
 	 * Turn a list of keywords into a clean list of plain text strings.
 	 *
-	 * @since 11.5.0
+	 * @since 11.6.0
 	 *
 	 * @param mixed $keywords The keywords, normally an array of strings.
 	 * @return string[]
 	 */
-	public static function clean_keywords( $keywords ): array {
+	public static function clean_keywords( mixed $keywords ): array {
 		$keywords = is_array( $keywords ) ? array_map( array( self::class, 'clean_text' ), $keywords ) : array();
 
 		return array_values(
@@ -126,7 +126,7 @@ class SearchEntries {
 	/**
 	 * Get the URL of a settings screen, optionally pointing to one of its settings.
 	 *
-	 * @since 11.5.0
+	 * @since 11.6.0
 	 *
 	 * @param string $tab       The tab id.
 	 * @param string $section   The section id, empty for the default section.

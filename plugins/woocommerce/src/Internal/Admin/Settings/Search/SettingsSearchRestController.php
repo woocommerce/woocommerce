@@ -151,7 +151,7 @@ class SettingsSearchRestController extends RestApiControllerBase {
 				'description' => __( 'Where to search: everywhere, or only in tab names, section names, group names, setting titles or setting descriptions.', 'woocommerce' ),
 				'type'        => 'string',
 				'enum'        => SearchEngine::get_scopes(),
-				'default'     => SettingsSearchScope::ALL,
+				'default'     => SettingsSearchScope::ALL->value,
 			),
 			'tab'      => array(
 				'description'       => __( 'Return only the results under the settings tab with this id.', 'woocommerce' ),

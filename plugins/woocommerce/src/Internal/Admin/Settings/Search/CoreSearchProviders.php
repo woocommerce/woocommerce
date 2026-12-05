@@ -78,7 +78,7 @@ class CoreSearchProviders {
 		$rows = array(
 			array(
 				'id'          => 'payment_providers',
-				'kind'        => SettingsSearchResultKind::GROUP,
+				'kind'        => SettingsSearchResultKind::GROUP->value,
 				'tab'         => 'checkout',
 				'selector'    => '.settings-payment-gateways',
 				'title'       => __( 'Payment providers', 'woocommerce' ),
@@ -95,7 +95,7 @@ class CoreSearchProviders {
 			),
 			array(
 				'id'          => 'other_payment_options',
-				'kind'        => SettingsSearchResultKind::GROUP,
+				'kind'        => SettingsSearchResultKind::GROUP->value,
 				'tab'         => 'checkout',
 				'selector'    => self::OTHER_PAYMENTS_SELECTOR,
 				'title'       => __( 'More payment options', 'woocommerce' ),
@@ -136,7 +136,7 @@ class CoreSearchProviders {
 				$slug       = is_string( $suggestion['plugin']['slug'] ?? null ) ? $suggestion['plugin']['slug'] : '';
 				$rows[]     = array(
 					'id'          => $element_id,
-					'kind'        => SettingsSearchResultKind::SUGGESTION,
+					'kind'        => SettingsSearchResultKind::SUGGESTION->value,
 					'tab'         => 'checkout',
 					'group'       => 'preferred' === $list ? __( 'Payment providers', 'woocommerce' ) : __( 'More payment options', 'woocommerce' ),
 					'title'       => $suggestion['title'],
