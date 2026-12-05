@@ -7,28 +7,22 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Internal\Abilities\Domain;
 
-use Automattic\WooCommerce\Abilities\AbilityDefinition;
-use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\ShippingZoneAbilityTrait;
+use Automattic\WooCommerce\Abilities\ActionableAbility;
+use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\DomainAbilityHelpers;
+use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\ShippingMethodWriteTrait;
 
 defined( 'ABSPATH' ) || exit;
 
 /**
- * Changes a flat rate, free shipping or local pickup method of a zone. Extension methods are refused.
+ * Changes a method of a zone. Only flat rate, free shipping and local pickup take settings. Other methods take the enabled state, the order and extension fields.
  */
-class ShippingZoneMethodUpdate extends AbstractDomainAbility implements AbilityDefinition {
+class ShippingZoneMethodUpdate extends ActionableAbility {
 
-	use ShippingZoneAbilityTrait;
+	use DomainAbilityHelpers;
+	use ShippingMethodWriteTrait;
 
-	/**
-	 * Get the ability name.
-	 *
-	 * @return string
-	 *
-	 * @since 11.4.0
-	 */
-	public static function get_name(): string {
-		return 'woocommerce/shipping-zone-method-update';
-	}
+	/** Ability name. */
+	public const ABILITY_NAME = 'woocommerce/shipping-zone-method-update';
 
 	/**
 	 * Get the ability registration arguments.
@@ -57,7 +51,6 @@ class ShippingZoneMethodUpdate extends AbstractDomainAbility implements AbilityD
 				'additionalProperties' => false,
 			),
 			'output_schema'       => self::get_entity_output_schema( 'method', self::get_method_output_schema() ),
-			'execute_callback'    => array( __CLASS__, 'execute' ),
 			'permission_callback' => array( __CLASS__, 'can_edit_shipping' ),
 			'meta'                => array(
 				'show_in_rest' => true,
@@ -75,14 +68,14 @@ class ShippingZoneMethodUpdate extends AbstractDomainAbility implements AbilityD
 	}
 
 	/**
-	 * Write the changes to the method.
+	 * Find the method and its zone.
 	 *
 	 * @param array $input Ability input.
-	 * @return array|\WP_Error
-	 *
-	 * @since 11.4.0
+	 * @return \WC_Shipping_Method|\WP_Error
 	 */
-	public static function execute( array $input ) {
+	protected function load( array $input ) {
+		$this->method_changes = array();
+
 		$disabled = self::get_shipping_disabled_error();
 		if ( null !== $disabled ) {
 			return $disabled;
@@ -100,15 +93,42 @@ class ShippingZoneMethodUpdate extends AbstractDomainAbility implements AbilityD
 			);
 		}
 
-		if ( ! self::is_core_method( $method ) ) {
-			return self::get_unsupported_method_error( $method->id );
+		$this->zone = $zone;
+		return $method;
+	}
+
+	/**
+	 * Check the changes. Settings are only for Core methods, since an extension keeps its own in fields.
+	 *
+	 * @param \WC_Shipping_Method $subject Method.
+	 * @param array               $input   Ability input.
+	 * @return null|\WP_Error
+	 */
+	protected function change( $subject, array $input ) {
+		if ( isset( $input['settings'] ) && ! self::is_core_method( $subject ) ) {
+			return self::get_unsupported_settings_error( $subject->id );
 		}
 
-		$error = self::write_method_changes( $method, $zone, $input );
-		if ( is_wp_error( $error ) ) {
-			return $error;
-		}
+		return $this->stage_method_changes( $subject, $input );
+	}
 
-		return self::get_saved_method_response( $instance_id );
+	/**
+	 * Write the changes to the method.
+	 *
+	 * @param \WC_Shipping_Method $subject Method.
+	 * @return null|\WP_Error
+	 */
+	protected function save( $subject ) {
+		return self::write_method_changes( $subject, $this->zone, $this->method_changes );
+	}
+
+	/**
+	 * Return the method as stored.
+	 *
+	 * @param \WC_Shipping_Method $subject Saved method.
+	 * @return array|\WP_Error
+	 */
+	protected function prepare_response( $subject ) {
+		return self::get_saved_method_response( $subject->get_instance_id() );
 	}
 }
