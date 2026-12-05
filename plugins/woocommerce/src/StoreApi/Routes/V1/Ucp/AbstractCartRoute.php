@@ -137,7 +137,9 @@ abstract class AbstractCartRoute extends StoreApiCartRoute {
 			return $this->add_response_headers( $this->ucp_not_found() );
 		}
 
-		$inherited_token        = CartTokenUtils::get_request_cart_token();
+		$inherited_token = CartTokenUtils::get_request_cart_token();
+		// phpcs:ignore WooCommerceStoreApi.StoreApi.CartTokenSource.RequestHeader -- Kept only to put it back afterwards, never used as the token.
+		$inherited_header       = $request->get_header( 'Cart-Token' );
 		$this->disabled_coupons = array();
 		add_filter( 'woocommerce_coupon_get_usage_count', array( $this, 'usage_count_without_own_order' ), 10, 2 );
 
@@ -145,7 +147,7 @@ abstract class AbstractCartRoute extends StoreApiCartRoute {
 			return parent::get_response( $request );
 		} finally {
 			remove_filter( 'woocommerce_coupon_get_usage_count', array( $this, 'usage_count_without_own_order' ), 10 );
-			$this->restore_request_cart_token( $inherited_token );
+			$this->restore_request_cart_token( $request, $inherited_token, $inherited_header );
 			remove_filter( 'woocommerce_session_handler', array( self::class, 'session_handler_class' ) );
 		}
 	}
@@ -198,11 +200,22 @@ abstract class AbstractCartRoute extends StoreApiCartRoute {
 	}
 
 	/**
-	 * Put the request's cart token slot back the way it was found.
+	 * Put the request's cart token slot and `Cart-Token` header back the way they were found.
 	 *
-	 * @param string $token The token the request arrived with, or '' for none.
+	 * @param \WP_REST_Request $request Request object.
+	 * @param string           $token   The token the request arrived with, or '' for none.
+	 * @param string|null      $header  The header the request object arrived with, or null for none.
+	 *
+	 * @phpstan-param \WP_REST_Request<array<string, mixed>> $request
 	 */
-	private function restore_request_cart_token( string $token ): void {
+	private function restore_request_cart_token( \WP_REST_Request $request, string $token, ?string $header ): void {
+		// The object can outlive this dispatch, and would carry this cart's token to whatever reads it next.
+		if ( null === $header ) {
+			$request->remove_header( 'Cart-Token' );
+		} else {
+			$request->set_header( 'Cart-Token', $header );
+		}
+
 		if ( '' === $token ) {
 			// phpcs:ignore WooCommerceStoreApi.StoreApi.CartTokenSource.ServerSuperglobal -- Clearing the slot, not reading the token from it.
 			unset( $_SERVER['HTTP_CART_TOKEN'] );

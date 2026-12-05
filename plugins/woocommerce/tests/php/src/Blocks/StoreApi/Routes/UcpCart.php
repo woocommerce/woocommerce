@@ -1179,6 +1179,15 @@ class UcpCart extends UcpCartTestCase {
 		$_SERVER['HTTP_CART_TOKEN'] = $inherited;
 		$this->request( 'GET', '/carts/' . $created['id'] );
 		$this->assertSame( $inherited, CartTokenUtils::get_request_cart_token(), 'inherited token preserved' );
+
+		// The request object is left as it arrived too, with or without a header of its own.
+		$request = new \WP_REST_Request( 'GET', '/wc/ucp/v1/carts/' . $created['id'] );
+		rest_get_server()->dispatch( $request );
+		$this->assertNull( $request->get_header( 'Cart-Token' ), 'no header added' );
+
+		$request->set_header( 'Cart-Token', $inherited );
+		rest_get_server()->dispatch( $request );
+		$this->assertSame( $inherited, $request->get_header( 'Cart-Token' ), 'inherited header preserved' );
 	}
 
 	/**
