@@ -87,7 +87,21 @@ class CouponUpdate extends ActionableAbility {
 			);
 		}
 
-		return $coupon;
+		if ( array_diff( array_keys( $input ), array( 'id', 'extensions' ) ) ) {
+			return $coupon;
+		}
+
+		foreach ( $input['extensions'] ?? array() as $fields ) {
+			if ( (array) $fields ) {
+				return $coupon;
+			}
+		}
+
+		return new \WP_Error(
+			'woocommerce_ability_coupon_no_fields',
+			__( 'No change was sent. Send at least one coupon field to change, in addition to the id.', 'woocommerce' ),
+			array( 'status' => 400 )
+		);
 	}
 
 	/**
@@ -130,11 +144,12 @@ class CouponUpdate extends ActionableAbility {
 	 * Return saved coupon fields.
 	 *
 	 * @param \WC_Coupon $subject Coupon.
-	 * @return array
+	 * @return array|\WP_Error
 	 */
-	protected function prepare_response( $subject ): array {
+	protected function prepare_response( $subject ) {
 		// Reload because saving can retain removed array entries in the in-memory object.
-		return array( 'coupon' => self::format_coupon_for_response( new \WC_Coupon( $subject ) ) );
+		$coupon = self::format_coupon_for_response( new \WC_Coupon( $subject ) );
+		return is_wp_error( $coupon ) ? $coupon : array( 'coupon' => $coupon );
 	}
 
 	/**

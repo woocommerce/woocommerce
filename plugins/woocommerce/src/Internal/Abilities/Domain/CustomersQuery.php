@@ -111,7 +111,18 @@ class CustomersQuery extends AbstractDomainAbility implements AbilityDefinition 
 			return $extension_args;
 		}
 
-		$exclude  = $input['exclude'] ?? array();
+		$exclude = $input['exclude'] ?? array();
+		if ( ! empty( $extension_args['exclude_ids'] ) ) {
+			global $wpdb;
+			$table    = CustomerLookup::get_db_table_name();
+			$user_ids = implode( ',', array_map( 'intval', $extension_args['exclude_ids'] ) );
+			// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- The IDs are integers and the table name is Core's.
+			$customer_ids = $wpdb->get_col( "SELECT customer_id FROM {$table} WHERE user_id IN ({$user_ids})" );
+			if ( '' !== $wpdb->last_error ) {
+				return ExtensibleAbilities::query_clauses_failed_error( 'customer', $input, 'The customer IDs of the excluded users could not be read: ' . $wpdb->last_error );
+			}
+			$exclude = array_merge( $exclude, array_map( 'intval', $customer_ids ) );
+		}
 		$include  = array_values( array_diff( array_unique( $input['include'] ?? array() ), $exclude ) );
 		$page     = $input['page'] ?? 1;
 		$per_page = $input['per_page'] ?? ( empty( $input['include'] ) ? self::DEFAULT_PER_PAGE : max( 1, count( $include ) ) );
@@ -147,7 +158,7 @@ class CustomersQuery extends AbstractDomainAbility implements AbilityDefinition 
 			);
 		}
 
-		$users = $extension_args['post__in'] ?? array();
+		$users = $extension_args['include_ids'] ?? array();
 		if ( isset( $input['user_id'] ) ) {
 			$users = ( empty( $users ) || in_array( $input['user_id'], array_map( 'intval', $users ), true ) ) ? array( $input['user_id'] ) : array( 0 );
 		}

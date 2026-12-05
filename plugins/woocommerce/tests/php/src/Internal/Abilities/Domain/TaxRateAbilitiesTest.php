@@ -425,9 +425,9 @@ class TaxRateAbilitiesTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should return the rate unchanged, without a write, when only the id is sent.
+	 * @testdox Should refuse an update that sends only the id, without a write.
 	 */
-	public function test_update_with_only_id_returns_the_rate(): void {
+	public function test_update_with_only_id_is_refused(): void {
 		$rate    = $this->create_rate( array( 'rate' => '19' ) );
 		$updated = 0;
 		add_action(
@@ -439,7 +439,9 @@ class TaxRateAbilitiesTest extends \WC_Unit_Test_Case {
 
 		$result = $this->run_ability( 'woocommerce/tax-rate-update', array( 'id' => $rate['id'] ) );
 
-		$this->assertSame( array( 'rate' => $rate ), $result );
+		$this->assertWPError( $result );
+		$this->assertSame( 'woocommerce_ability_tax_rate_no_fields', $result->get_error_code() );
+		$this->assertSame( 400, $result->get_error_data()['status'] );
 		$this->assertSame( 0, $updated, 'No write should happen.' );
 	}
 
