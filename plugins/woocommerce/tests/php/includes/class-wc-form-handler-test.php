@@ -1660,6 +1660,42 @@ class WC_Form_Handler_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox A pay form rendered inside the grace period can be submitted after it expires.
+	 */
+	public function test_pay_action_accepts_pay_form_rendered_inside_grace_period_after_it_expires(): void {
+		wp_set_current_user( 0 );
+		WC()->session = new WC_Mock_Session_Handler();
+		$order        = $this->create_payment_order();
+		$order->set_date_created( time() );
+		$order->save();
+
+		$output = $this->render_order_pay_page( $order );
+
+		$this->assertStringContainsString( 'id="order_review"', $output );
+		$this->assertIsArray( WC()->session->get( 'order_pay_email_verification' ) );
+
+		$order->set_date_created( time() - ( 11 * MINUTE_IN_SECONDS ) );
+		$order->save();
+
+		$this->assert_payment_authorization( $order, true );
+	}
+
+	/**
+	 * @testdox pay_action() names email verification when it refuses an unverified guest submit.
+	 */
+	public function test_pay_action_names_email_verification_when_refusing_unverified_guest_submit(): void {
+		wp_set_current_user( 0 );
+		WC()->session = new WC_Mock_Session_Handler();
+		$order        = $this->create_payment_order();
+
+		$this->assert_payment_authorization( $order, false );
+
+		$notices = wc_get_notices( 'error' );
+		$this->assertCount( 1, $notices );
+		$this->assertStringContainsString( 'verify the email address associated with the order', $notices[0]['notice'] );
+	}
+
+	/**
 	 * @testdox Guest payment requires a valid challenge carried forward to the separate payment form.
 	 * @testWith ["verified", true]
 	 *           ["unverified", false]
@@ -1686,27 +1722,11 @@ class WC_Form_Handler_Test extends WC_Unit_Test_Case {
 		$order        = $this->create_payment_order();
 
 		if ( ! in_array( $scenario, array( 'unverified', 'grace_period', 'grace_disabled', 'no_email', 'verification_disabled', 'session_email' ), true ) ) {
-			$_POST                     = array(
+			$_POST  = array(
 				'check_submission' => 'wrong_nonce' === $scenario ? 'invalid' : wp_create_nonce( 'wc_verify_email' ),
 				'email'            => 'wrong_email' === $scenario ? 'other@example.org' : strtoupper( $order->get_billing_email() ),
 			);
-			$original_query_vars       = $GLOBALS['wp']->query_vars;
-			$original_customer         = WC()->customer;
-			WC()->customer             = new WC_Customer( 0, true );
-			$GLOBALS['wp']->query_vars = array( 'order-pay' => $order->get_id() );
-			$_GET                      = array(
-				'pay_for_order' => 'true',
-				'key'           => $order->get_order_key(),
-			);
-			ob_start();
-			try {
-				WC_Shortcode_Checkout::output( array() );
-				$output = (string) ob_get_contents();
-			} finally {
-				ob_end_clean();
-				$GLOBALS['wp']->query_vars = $original_query_vars;
-				WC()->customer             = $original_customer;
-			}
+			$output = $this->render_order_pay_page( $order );
 			if ( in_array( $scenario, array( 'wrong_email', 'wrong_nonce' ), true ) ) {
 				$this->assertStringContainsString( 'woocommerce-verify-email', $output );
 				$this->assertNull( WC()->session->get( 'order_pay_email_verification' ) );
@@ -1830,6 +1850,35 @@ class WC_Form_Handler_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * Render the order-pay page for an order in the current session.
+	 *
+	 * @param WC_Order $order Order to render.
+	 * @return string
+	 */
+	private function render_order_pay_page( WC_Order $order ): string {
+		$original_query_vars       = $GLOBALS['wp']->query_vars;
+		$original_customer         = WC()->customer;
+		WC()->customer             = new WC_Customer( 0, true );
+		$GLOBALS['wp']->query_vars = array( 'order-pay' => $order->get_id() );
+		$_GET                      = array(
+			'pay_for_order' => 'true',
+			'key'           => $order->get_order_key(),
+		);
+		$buffer_level              = ob_get_level();
+		ob_start();
+		try {
+			WC_Shortcode_Checkout::output( array() );
+			return (string) ob_get_clean();
+		} finally {
+			while ( ob_get_level() > $buffer_level ) {
+				ob_end_clean();
+			}
+			$GLOBALS['wp']->query_vars = $original_query_vars;
+			WC()->customer             = $original_customer;
+		}
+	}
+
+	/**
 	 * Dispatch a payment POST and assert the gateway boundary and denied-request state.
 	 *
 	 * @param WC_Order $order Order to pay.
@@ -1892,7 +1941,7 @@ class WC_Form_Handler_Test extends WC_Unit_Test_Case {
 			$this->assertSame( $before_actions + ( $allowed ? 1 : 0 ), did_action( 'woocommerce_before_pay_action' ) );
 			$this->assertSame( $after_actions + ( $allowed ? 1 : 0 ), did_action( 'woocommerce_after_pay_action' ) );
 			if ( ! $allowed ) {
-				$this->assertSame( 0, wc_notice_count( 'error' ), 'The order-pay page explains a denied payment; the handler must not queue a second notice.' );
+				$this->assertSame( '' === $scenario ? 1 : 0, wc_notice_count( 'error' ), 'A refused submit must explain itself without notices for malformed payment requests.' );
 				$this->assertSame( $customer_before, WC()->session->get( 'customer' ), 'Denied payment must not copy the order billing location into the session.' );
 				$saved_order = wc_get_order( $order->get_id() );
 				$this->assertSame( 'bacs', $saved_order->get_payment_method() );
