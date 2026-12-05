@@ -524,6 +524,39 @@ class ReadinessChecksTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox A shared barcode ignores placeholders, and reads WooCommerce's GTIN field as the product does, so junk in it falls back to a plugin field.
+	 */
+	public function test_shared_gtins_skip_placeholders_and_clean_the_core_field(): void {
+		$simple = static fn(): int => WC_Helper_Product::create_simple_product()->get_id();
+		$dup    = new DuplicateGtinCheck();
+
+		$placeholders = array();
+		foreach ( array( 'N/A', 'n/a', '0', '00' ) as $value ) {
+			$placeholders[] = $simple();
+			update_post_meta( end( $placeholders ), '_alg_ean', $value );
+		}
+
+		$junk = $simple();
+		update_post_meta( $junk, '_global_unique_id', 'n/a' );
+		update_post_meta( $junk, '_alg_ean', '4006381333931' );
+		update_post_meta( $simple(), '_global_unique_id', '4006381333931' );
+		$quoted = $simple();
+		update_post_meta( $quoted, '_global_unique_id', "'036000291452" );
+		update_post_meta( $simple(), '_global_unique_id', '036000291452' );
+
+		$scan  = new ProductScan();
+		$found = $scan->shared_gtins();
+		sort( $found );
+		$this->assertSame( array( '36000291452', '4006381333931' ), $found );
+		$this->assertSame( '4006381333931', ProductFields::gtin( wc_get_product( $junk ), 'edit' ), 'The product reads the plugin field past the junk' );
+		$this->assertTrue( $dup->fails( wc_get_product( $junk ), $scan ) );
+		$this->assertTrue( $dup->fails( wc_get_product( $quoted ), $scan ) );
+		foreach ( $placeholders as $id ) {
+			$this->assertFalse( $dup->fails( wc_get_product( $id ), $scan ), 'A placeholder is not a shared barcode' );
+		}
+	}
+
+	/**
 	 * Shared GTINs as the earlier MySQL query found them, barcode plugin fields included, with TRIM( LEADING '0' ), which SQLite can't run.
 	 *
 	 * @return array<int, string>

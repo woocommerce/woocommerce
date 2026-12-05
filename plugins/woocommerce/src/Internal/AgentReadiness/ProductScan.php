@@ -861,7 +861,12 @@ class ProductScan {
 					continue;
 				}
 				$raw   = maybe_unserialize( $row[2] );
-				$value = ProductFields::normalise_gtin( is_scalar( $raw ) ? (string) $raw : '' );
+				$value = is_scalar( $raw ) ? (string) $raw : '';
+				if ( '_global_unique_id' === $meta_key ) {
+					// As set_global_unique_id() keeps it when the product loads, so the pick matches gtin().
+					$value = (string) preg_replace( '/[^' . \WC_Product::GLOBAL_UNIQUE_ID_CHARACTERS . ']/', '', $value );
+				}
+				$value = ProductFields::normalise_gtin( $value );
 				if ( '' !== $value ) {
 					$picked[ $item ] = array( $position, $value );
 				}
@@ -869,6 +874,10 @@ class ProductScan {
 			foreach ( $picked as $item => $pick ) {
 				$owner = $item_owners[ $item ];
 				$key   = ProductFields::gtin_key( $pick[1] );
+				// A placeholder such as "0" or "N/A" is not a barcode two products can share.
+				if ( ! preg_match( '/^\d+[Xx]?$/', $key ) ) {
+					continue;
+				}
 				if ( ! isset( $owners[ $key ] ) ) {
 					$owners[ $key ] = $owner;
 				} elseif ( $owners[ $key ] !== $owner ) {

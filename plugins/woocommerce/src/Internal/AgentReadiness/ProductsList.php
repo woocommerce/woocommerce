@@ -25,7 +25,6 @@ class ProductsList {
 	 */
 	private const READINESS_META = array( '_wc_gla_brand', '_wc_gla_mpn', ...ProductFields::GTIN_PLUGIN_META_KEYS );
 
-
 	/**
 	 * The most products tested again at the end of one request. Deleting a term thousands
 	 * of products carry stays quick; the products past the limit wait for the next daily
@@ -307,7 +306,8 @@ class ProductsList {
 	 */
 	public function handle_meta_change( $meta_id, $object_id, $meta_key ): void {
 		unset( $meta_id );
-		if ( ! in_array( $meta_key, self::READINESS_META, true ) ) {
+		// delete_post_meta_by_key() passes no post id; get_post_type( 0 ) would read the global post.
+		if ( (int) $object_id <= 0 || ! in_array( $meta_key, self::READINESS_META, true ) ) {
 			return;
 		}
 		$type = get_post_type( (int) $object_id );
