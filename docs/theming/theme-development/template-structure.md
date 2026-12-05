@@ -30,7 +30,7 @@ Note: if you are looking for the template files of older versions, you can find 
 
 When you open a template file, you will notice they all contain _hooks_ that allow you to add/move content without needing to edit template files themselves. Hooks are a way for one piece of code to interact/modify another piece of code at specific, pre-defined spots. This method allows implementing a code snippet that "hooks" into a particular a theme location. It avoids upgrade issues, as the template files can be left completely untouched and doesn't require a child theme to be configured.
 
-Let's take a look at [/wp-content/plugins/woocommerce/templates/emails/admin-new-order.php](https://github.com/woocommerce/woocommerce/blob/8.9.0/plugins/woocommerce/templates/emails/admin-new-order.php) and see what a hook looks like. Starting on line 30, we see the following code, which is responsible for producing the order details section of the New Order email.
+In the [New order email template (`admin-new-order.php`)](https://github.com/woocommerce/woocommerce/blob/11.3.1/plugins/woocommerce/templates/emails/admin-new-order.php), search for `woocommerce_email_order_details` to find this hook.
 
 ```php
 /*
