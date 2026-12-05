@@ -25,8 +25,8 @@ interface CheckedCardProps {
 }
 
 /**
- * When the store was last checked, with Check again. Before the first check it says Not checked
- * yet and offers Check your store. While a check runs it shows a spinner and Checking your store,
+ * When the store was last checked, with Check again. With no results and nothing running it says
+ * the check didn't start and offers Check your store. While a check runs it shows a spinner and Checking your store,
  * with Check again turned off. From the first check on, Need help? offers the results to
  * download for support (built from the last check), and a switch turns the daily check off or on.
  */

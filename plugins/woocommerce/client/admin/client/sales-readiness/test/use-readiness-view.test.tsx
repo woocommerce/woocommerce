@@ -134,7 +134,7 @@ describe( 'useReadinessView', () => {
 			await result.current.runCheck();
 		} );
 		expect( result.current.error ).toBe(
-			'The check didn’t start. Try again in a few minutes.'
+			'Couldn’t run the check. Try again in a few minutes.'
 		);
 		expect( result.current.reload ).toBe( false );
 	} );
