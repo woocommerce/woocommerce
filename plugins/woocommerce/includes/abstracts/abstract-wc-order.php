@@ -35,6 +35,7 @@ require_once WC_ABSPATH . 'includes/legacy/abstract-wc-legacy-order.php';
  */
 abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	use WC_Item_Totals;
+	use WC_Order_Phase_Hooks;
 	use CogsAwareTrait;
 
 	/**
