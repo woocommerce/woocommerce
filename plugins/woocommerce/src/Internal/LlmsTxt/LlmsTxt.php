@@ -241,7 +241,7 @@ final class LlmsTxt implements RegisterHooksInterface {
 	 * @param bool $use_cache Whether to reuse guidance for an anonymous request.
 	 */
 	private function get_guidance( bool $use_cache = false ): string {
-		$cache_key = 'wc_llms_txt_guidance_' . md5( get_locale() . '|' . home_url() . '|' . ( UcpUtils::is_public() ? 'public' : 'private' ) );
+		$cache_key = 'wc_llms_txt_guidance_' . md5( get_locale() . '|' . home_url() );
 		$guidance  = $use_cache ? get_transient( $cache_key ) : false;
 
 		if ( ! is_array( $guidance ) || ! isset( $guidance['section'], $guidance['profile'] ) || ! is_string( $guidance['section'] ) || ! is_array( $guidance['profile'] ) ) {
@@ -272,7 +272,7 @@ final class LlmsTxt implements RegisterHooksInterface {
 		$profile      = array();
 		$capabilities = array();
 
-		if ( UcpUtils::is_public() ) {
+		if ( UcpUtils::is_enabled() ) {
 			$profile      = wc_get_container()->get( UcpDiscovery::class )->get_profile();
 			$capabilities = array_keys( $profile['ucp']['capabilities'] ?? array() );
 			$labels       = array(

@@ -1,4 +1,0 @@
-Significance: patch
-Type: fix
-
-AI shopping removes its connection file when the store goes private, and a cached llms.txt stops advertising it.

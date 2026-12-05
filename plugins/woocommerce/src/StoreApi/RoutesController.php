@@ -84,7 +84,7 @@ class RoutesController {
 				Routes\V1\ShopperListItemsByKey::IDENTIFIER => Routes\V1\ShopperListItemsByKey::class,
 			],
 			'ucp'           => [
-				// Universal Commerce Protocol endpoints, gated by Utils::is_public().
+				// Universal Commerce Protocol endpoints, gated by Utils::is_enabled().
 				Routes\V1\Ucp\CatalogSearch::IDENTIFIER  => Routes\V1\Ucp\CatalogSearch::class,
 				Routes\V1\Ucp\CatalogLookup::IDENTIFIER  => Routes\V1\Ucp\CatalogLookup::class,
 				Routes\V1\Ucp\CatalogProduct::IDENTIFIER => Routes\V1\Ucp\CatalogProduct::class,
@@ -114,7 +114,7 @@ class RoutesController {
 			$this->register_routes( 'shopper_lists', self::$api_namespace . '/v1' );
 		}
 
-		if ( Utils::is_public() ) {
+		if ( Utils::is_enabled() ) {
 			$this->register_routes( 'ucp', 'wc/ucp/v1' );
 
 			if ( Utils::is_checkout_enabled() ) {

@@ -73,8 +73,6 @@ class UcpCheckout extends ControllerTestCase {
 		parent::setUp();
 
 		update_option( self::FEATURE_OPTION, 'yes' );
-		update_option( 'woocommerce_coming_soon', 'no' );
-		add_filter( 'pre_option_home', static fn() => 'https://' . WP_TESTS_DOMAIN );
 		$this->initialize_store_api_server();
 
 		$this->wc_globals_backup = array(

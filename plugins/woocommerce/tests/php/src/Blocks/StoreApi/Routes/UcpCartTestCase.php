@@ -35,8 +35,6 @@ abstract class UcpCartTestCase extends ControllerTestCase {
 		// Inside the per-test transaction, so the rollback turns the flag off again;
 		// the routes register on the rebuilt server.
 		update_option( self::FEATURE_OPTION, 'yes' );
-		update_option( 'woocommerce_coming_soon', 'no' );
-		add_filter( 'pre_option_home', static fn() => 'https://' . WP_TESTS_DOMAIN );
 		$this->initialize_store_api_server();
 
 		// A per-test DB transaction rolls back rows but not the WC() singletons, so a route

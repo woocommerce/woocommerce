@@ -1420,8 +1420,7 @@ class WC_Install {
 
 	/**
 	 * Turn on AI shopping (the UCP feature) for new stores, whether or not its required steps pass.
-	 * The catalog stays private until the store is live and on HTTPS. Existing stores keep their setting,
-	 * and a value set before this runs is kept.
+	 * Existing stores keep their setting, and a value set before this runs is kept.
 	 *
 	 * @since 11.4.0
 	 *
