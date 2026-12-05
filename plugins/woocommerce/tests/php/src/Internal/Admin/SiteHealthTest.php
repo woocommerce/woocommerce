@@ -621,25 +621,32 @@ class SiteHealthTest extends WC_Unit_Test_Case {
 
 	/**
 	 * @testdox Upload directory protection check with the redirect download method reports folders inside the directory that list their files.
-	 * @testWith ["listing", 200, true, "critical"]
-	 *           ["Forbidden", 403, true, "good"]
-	 *           ["not-found-page", 200, true, "good"]
-	 *           ["Forbidden", 403, false, "recommended"]
-	 *           ["listing", 503, true, "critical"]
-	 *           ["", 0, true, "recommended"]
-	 *           ["", 302, true, "recommended"]
-	 *           ["", 429, true, "recommended"]
+	 * @testWith ["listing", 200, true, 200, "critical"]
+	 *           ["Forbidden", 403, true, 200, "good"]
+	 *           ["not-found-page", 200, true, 200, "good"]
+	 *           ["Forbidden", 403, false, 200, "recommended"]
+	 *           ["listing", 503, true, 200, "critical"]
+	 *           ["", 0, true, 200, "recommended"]
+	 *           ["", 302, true, 200, "recommended"]
+	 *           ["", 408, true, 200, "recommended"]
+	 *           ["", 425, true, 200, "recommended"]
+	 *           ["", 429, true, 200, "recommended"]
+	 *           ["listing", 200, true, 0, "critical"]
+	 *           ["Forbidden", 403, true, 0, "recommended"]
+	 *           ["Forbidden", 403, true, 503, "recommended"]
+	 *           ["Forbidden", 403, true, 301, "good"]
 	 *
 	 * @param string $folder_body     Response body for a folder inside the directory: "listing" lists the folder's files, "not-found-page" is a page naming the requested URL.
 	 * @param int    $folder_code     Response code for that folder, or 0 to fail the request.
 	 * @param bool   $uploads_served  Whether ordinary uploads, outside the WooCommerce uploads directory, are served.
+	 * @param int    $root_code       Response code for the directory itself, which returns its blank index.html, or 0 to fail the request.
 	 * @param string $expected_status Expected Site Health status.
 	 */
-	public function test_uploads_directory_protection_checks_folder_listing_with_redirect_method( string $folder_body, int $folder_code, bool $uploads_served, string $expected_status ): void {
+	public function test_uploads_directory_protection_checks_folder_listing_with_redirect_method( string $folder_body, int $folder_code, bool $uploads_served, int $root_code, string $expected_status ): void {
 		update_option( 'woocommerce_file_download_method', 'redirect' );
 		$uploads         = wp_get_upload_dir();
 		$folder_paths    = array();
-		$filter_callback = static function ( $_preempt, $_parsed_args, $url ) use ( $uploads, $folder_body, $folder_code, $uploads_served, &$folder_paths ) {
+		$filter_callback = static function ( $_preempt, $_parsed_args, $url ) use ( $uploads, $folder_body, $folder_code, $uploads_served, $root_code, &$folder_paths ) {
 			unset( $_preempt, $_parsed_args );
 
 			$path    = str_replace( $uploads['baseurl'], $uploads['basedir'], $url );
@@ -660,18 +667,19 @@ class SiteHealthTest extends WC_Unit_Test_Case {
 
 			if ( ! $is_root ) {
 				$folder_paths[] = $path;
+			}
 
-				if ( 0 === $folder_code ) {
-					return new WP_Error( 'http_request_failed', 'Connection failed.' );
-				}
+			$code = $is_root ? $root_code : $folder_code;
+
+			if ( 0 === $code ) {
+				return new WP_Error( 'http_request_failed', 'Connection failed.' );
 			}
 
 			return array(
 				'headers'  => array(),
-				// The directory itself returns its blank index.html.
 				'body'     => $is_root ? '' : self::get_folder_response_body( $folder_body, $url, $path ),
 				'response' => array(
-					'code'    => $is_root ? 200 : $folder_code,
+					'code'    => $code,
 					'message' => '',
 				),
 				'cookies'  => array(),
