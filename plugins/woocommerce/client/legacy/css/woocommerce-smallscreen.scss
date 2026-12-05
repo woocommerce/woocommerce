@@ -72,7 +72,22 @@
 
 	table.my_account_orders {
 
+		tbody th {
+			display: block;
+			text-align: end;
+
+			&::before {
+				content: attr(data-title) ": ";
+				font-weight: 700;
+				float: inline-start;
+			}
+		}
+
 		tr {
+
+			&:nth-child(2n) th {
+				background-color: rgba(0, 0, 0, 0.025);
+			}
 
 			td {
 
