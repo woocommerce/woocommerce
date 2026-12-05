@@ -289,9 +289,10 @@ class SiteHealthTest extends WC_Unit_Test_Case {
 		$this->assertSame( 'recommended', $result['status'], 'Request failures should not be reported as a confirmed security failure.' );
 		$this->assertSame( 'WooCommerce could not verify uploads directory protection', $result['label'], 'Request failures should report that the result could not be verified.' );
 
+		$first_run_count = $request_count;
 		$this->sut->run_test( 'woocommerce_uploads_directory_protection' );
 
-		$this->assertSame( 2, $request_count, 'Each run should check again instead of reusing an earlier result.' );
+		$this->assertSame( 2 * $first_run_count, $request_count, 'Each run should check again instead of reusing an earlier result.' );
 	}
 
 	/**
@@ -526,20 +527,23 @@ class SiteHealthTest extends WC_Unit_Test_Case {
 
 	/**
 	 * @testdox Upload directory protection check reports files reached through a rewritten path, like NGINX multisite rules allow.
-	 * @testWith ["served", "", "install", "critical"]
-	 *           ["served", "/blog", "install", "critical"]
-	 *           ["served", "/wp-shop", "install", "critical"]
-	 *           ["served", "/wp-shop", "root", "critical"]
-	 *           ["blocked", "", "install", "good"]
-	 *           ["failed", "", "install", "recommended"]
-	 *           ["unavailable", "", "install", "recommended"]
+	 * @testWith ["served", "", "install", 404, "critical"]
+	 *           ["served", "/blog", "install", 404, "critical"]
+	 *           ["served", "/wp-shop", "install", 404, "critical"]
+	 *           ["served", "/wp-shop", "root", 404, "critical"]
+	 *           ["wrapped", "", "install", 404, "critical"]
+	 *           ["served", "", "install", 503, "critical"]
+	 *           ["blocked", "", "install", 404, "good"]
+	 *           ["failed", "", "install", 404, "recommended"]
+	 *           ["unavailable", "", "install", 404, "recommended"]
 	 *
-	 * @param string $rewritten_path  What a path with an extra segment before /wp- does: "served" returns the file, "blocked" returns 404, "failed" fails the request, "unavailable" returns 503.
+	 * @param string $rewritten_path  What a path with an extra segment before /wp- does: "served" returns the file, "wrapped" returns it inside other markup, "blocked" returns 404, "failed" fails the request, "unavailable" returns 503.
 	 * @param string $install_path    Path WordPress is installed in, or '' for the domain root.
 	 * @param string $rewrite_scope   Where the rewrite strips a segment: "install" after the install path, "root" at the start of the path.
+	 * @param int    $canonical_code  Response code for the file's own URL in the WooCommerce uploads directory.
 	 * @param string $expected_status Expected Site Health status.
 	 */
-	public function test_uploads_directory_protection_checks_rewritten_path( string $rewritten_path, string $install_path, string $rewrite_scope, string $expected_status ): void {
+	public function test_uploads_directory_protection_checks_rewritten_path( string $rewritten_path, string $install_path, string $rewrite_scope, int $canonical_code, string $expected_status ): void {
 		$product = WC_Helper_Product::create_simple_product();
 		$product->set_downloadable( true );
 		$product->save();
@@ -559,7 +563,7 @@ class SiteHealthTest extends WC_Unit_Test_Case {
 		);
 		$uploads         = wp_get_upload_dir();
 		$requested_paths = array();
-		$filter_callback = static function ( $_preempt, $_parsed_args, $url ) use ( $uploads, $install_path, $rewrite_scope, $rewritten_path, &$requested_paths ) {
+		$filter_callback = static function ( $_preempt, $_parsed_args, $url ) use ( $uploads, $install_path, $rewrite_scope, $rewritten_path, $canonical_code, &$requested_paths ) {
 			unset( $_preempt, $_parsed_args );
 
 			// Like `rewrite ^/blog(/[^/]+)?(/wp-.*) /blog$2 last;` or `rewrite ^(/[^/]+)?(/wp-.*) $2 last;`, which bypass an
@@ -570,7 +574,6 @@ class SiteHealthTest extends WC_Unit_Test_Case {
 				: preg_replace( '#^(https?://[^/]+' . $rewrite_base . ')/[^/]+(/wp-)#', '$1$2', $url );
 			$path          = str_replace( $uploads['baseurl'], $uploads['basedir'], $rewritten_url );
 			$is_rewritten  = $rewritten_url !== $url;
-			$is_blocked    = $is_rewritten ? 'blocked' === $rewritten_path : false !== strpos( $url, '/woocommerce_uploads/' );
 
 			$requested_paths[] = $path;
 
@@ -578,13 +581,27 @@ class SiteHealthTest extends WC_Unit_Test_Case {
 				return new WP_Error( 'http_request_failed', 'Connection failed.' );
 			}
 
-			$is_unavailable = $is_rewritten && 'unavailable' === $rewritten_path;
+			$contents  = file_exists( $path ) ? file_get_contents( $path ) : ''; // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
+			$responses = array(
+				'served'      => array( 200, $contents ),
+				'wrapped'     => array( 200, "<pre>{$contents}</pre>" ),
+				'blocked'     => array( 404, 'Not Found' ),
+				'unavailable' => array( 503, 'Service Unavailable' ),
+			);
+
+			if ( $is_rewritten ) {
+				list( $code, $body ) = $responses[ $rewritten_path ];
+			} elseif ( false !== strpos( $url, '/woocommerce_uploads/' ) ) {
+				list( $code, $body ) = array( $canonical_code, 'Error' );
+			} else {
+				list( $code, $body ) = $responses['served'];
+			}
 
 			return array(
 				'headers'  => array(),
-				'body'     => $is_blocked || $is_unavailable ? 'Error' : file_get_contents( $path ), // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
+				'body'     => $body,
 				'response' => array(
-					'code'    => $is_unavailable ? 503 : ( $is_blocked ? 404 : 200 ),
+					'code'    => $code,
 					'message' => '',
 				),
 				'cookies'  => array(),
@@ -608,7 +625,9 @@ class SiteHealthTest extends WC_Unit_Test_Case {
 	 *           ["Forbidden", 403, true, "good"]
 	 *           ["not-found-page", 200, true, "good"]
 	 *           ["Forbidden", 403, false, "recommended"]
+	 *           ["listing", 503, true, "critical"]
 	 *           ["", 0, true, "recommended"]
+	 *           ["", 302, true, "recommended"]
 	 *           ["", 429, true, "recommended"]
 	 *
 	 * @param string $folder_body     Response body for a folder inside the directory: "listing" lists the folder's files, "not-found-page" is a page naming the requested URL.

@@ -921,29 +921,22 @@ class SiteHealth {
 			)
 		);
 
-		if ( is_wp_error( $response ) ) {
-			return 'unverified';
-		}
-
-		$response_code = intval( wp_remote_retrieve_response_code( $response ) );
-
-		if ( 0 === $response_code ) {
-			return 'unverified';
-		}
+		$response_code = is_wp_error( $response ) ? 0 : intval( wp_remote_retrieve_response_code( $response ) );
 
 		if ( 200 === $response_code && ! empty( wp_remote_retrieve_body( $response ) ) ) {
 			return 'unprotected';
 		}
 
 		// The directory's empty index.html hides a listing there, but not in the year/month folders that hold the files.
+		// So a folder is checked even when the directory request failed: a listing there is still proof.
 		$is_listed = $this->is_uploads_test_folder_listed();
 
-		if ( null === $is_listed ) {
-			return 'unverified';
+		if ( true === $is_listed ) {
+			return 'unprotected';
 		}
 
-		if ( $is_listed ) {
-			return 'unprotected';
+		if ( null === $is_listed || 0 === $response_code ) {
+			return 'unverified';
 		}
 
 		// A folder that isn't listed only shows protection if an ordinary upload is served. Offloaded uploads, a
@@ -1054,8 +1047,13 @@ class SiteHealth {
 		try {
 			$is_served = $this->is_url_serving_contents( $url, $contents );
 
-			if ( false === $is_served && $check_prefixed_path ) {
-				$is_served = $this->is_prefixed_url_serving_contents( $url, $segment, $contents );
+			// The rewritten path is checked even when the first request was inconclusive: serving the file there is still proof.
+			if ( true !== $is_served && $check_prefixed_path ) {
+				$is_prefixed_served = $this->is_prefixed_url_serving_contents( $url, $segment, $contents );
+
+				if ( false !== $is_prefixed_served ) {
+					$is_served = $is_prefixed_served;
+				}
 			}
 		} finally {
 			$filesystem->delete( $file_path );
@@ -1122,8 +1120,8 @@ class SiteHealth {
 			return null;
 		}
 
-		// Comparing contents means a login page or soft 404 reached through a redirect doesn't count as served.
-		if ( trim( wp_remote_retrieve_body( $response ) ) === $contents ) {
+		// Looking for the random contents means a login page or soft 404 doesn't count as served, while a file wrapped by a proxy does.
+		if ( false !== strpos( wp_remote_retrieve_body( $response ), $contents ) ) {
 			return true;
 		}
 
@@ -1132,13 +1130,16 @@ class SiteHealth {
 
 	/**
 	 * Check whether a test request's response code says nothing about protection: no response, a redirect that wasn't
-	 * followed, rate limiting, or a server error.
+	 * followed, a timeout, rate limiting, or a server error.
 	 *
 	 * @param int $response_code The response code, or 0 when there was no response.
 	 * @return bool
 	 */
 	private function is_inconclusive_response_code( int $response_code ): bool {
-		return 0 === $response_code || ( $response_code >= 300 && $response_code < 400 ) || 429 === $response_code || $response_code >= 500;
+		return 0 === $response_code
+			|| ( $response_code >= 300 && $response_code < 400 )
+			|| in_array( $response_code, array( 408, 425, 429 ), true )
+			|| $response_code >= 500;
 	}
 
 	/**
