@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Unlock an email as soon as the email editor closes, keep it locked while its template is edited, and send "Exit editor" to the email list.

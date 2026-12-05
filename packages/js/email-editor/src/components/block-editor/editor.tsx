@@ -42,6 +42,7 @@ import { MoreMenu } from '../more-menu';
 import { SettingsPanel } from '../sidebar/settings-panel';
 import { TemplateSettingsPanel } from '../sidebar/template-settings-panel';
 import { PublishSave } from '../../hacks/publish-save';
+import { PostLock } from '../../hacks/post-lock';
 import { EditorNotices } from '../notices';
 import { BlockCompatibilityWarnings } from '../sidebar';
 import { BackButtonContent } from '../header/back-button-content';
@@ -201,6 +202,7 @@ export function InnerEditor( {
 					<UnsavedChangesWarning />
 					<EditorKeyboardShortcutsRegister />
 					<PostLockedModal />
+					<PostLock />
 					<TemplateSelection />
 					<TemplateAreaEditingMode />
 					<TemplateCanvasAffordance />
