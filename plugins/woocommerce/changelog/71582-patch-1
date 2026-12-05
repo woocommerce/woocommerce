@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Default `$tax_display` to the `woocommerce_tax_display_cart` option in `WC_Order::get_formatted_order_total()`.
