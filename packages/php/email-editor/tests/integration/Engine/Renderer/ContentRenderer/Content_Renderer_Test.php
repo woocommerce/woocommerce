@@ -1154,9 +1154,11 @@ class Content_Renderer_Test extends \Email_Editor_Integration_Test_Case {
 
 	/**
 	 * Paragraphs in one chunk of HTML (Classic content, a Custom HTML block) are separated by the
-	 * email's block gap, as paragraph blocks are.
+	 * email's block gap, as paragraph blocks are. Classic content saved without <p> tags gets them
+	 * on every paragraph.
 	 *
 	 * @testWith ["<p>First</p>\n<p>Second</p>"]
+	 *           ["First\n\nSecond"]
 	 *           ["<!-- wp:html --><p>First</p><p>Second</p><!-- /wp:html -->"]
 	 *
 	 * @param string $post_content Post content holding two paragraphs that are not paragraph blocks.
