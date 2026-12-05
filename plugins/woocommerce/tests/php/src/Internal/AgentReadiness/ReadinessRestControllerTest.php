@@ -5,6 +5,7 @@ namespace Automattic\WooCommerce\Tests\Internal\AgentReadiness;
 
 use Automattic\WooCommerce\Internal\AgentReadiness\AgentReadiness;
 use Automattic\WooCommerce\Internal\AgentReadiness\ProductScan;
+use Automattic\WooCommerce\Internal\AgentReadiness\ReadinessCheckPage;
 use Automattic\WooCommerce\Internal\AgentReadiness\ScheduledScan;
 use Automattic\WooCommerce\Internal\AgentReadiness\UcpSwitch;
 use Automattic\WooCommerce\Internal\Ucp\UcpDiscovery;
@@ -191,6 +192,58 @@ class ReadinessRestControllerTest extends WC_REST_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox The support report lists the store's failed requests to itself with status, redirect target, error and time; the report readers leave them out.
+	 */
+	public function test_support_report_lists_failed_requests(): void {
+		update_option(
+			AgentReadiness::REPORT_OPTION,
+			array(
+				'generated_at'    => '2026-11-18T10:42:00+00:00',
+				'products'        => 0,
+				'store_checks'    => array(),
+				'checks'          => array(),
+				'failed_requests' => array(
+					array(
+						'method'   => 'GET',
+						'url'      => 'https://example.org/?token=secret',
+						'status'   => 302,
+						'location' => 'https://user:secret@example.org/wp-login.php?autologin=1#frag',
+						'error'    => 'Failed https://example.org/?token=secret',
+						'ms'       => 41,
+					),
+					array(
+						'method'   => 'GET',
+						'url'      => 'https://example.org/llms.txt',
+						'status'   => 0,
+						'location' => '',
+						'error'    => 'cURL error 28: Operation timed out',
+						'ms'       => 5003,
+					),
+				),
+			),
+			false
+		);
+		$text = $this->server->dispatch( new WP_REST_Request( 'GET', '/wc/v3/agent-readiness/support-report' ) )->get_data()['text'];
+
+		$this->assertStringContainsString( "### Failed store requests ###\n\nGET https://example.org/: HTTP 302, 41 ms. Redirects to: https://example.org/wp-login.php. Error: Failed https://example.org/\nGET https://example.org/llms.txt: no answer, 5003 ms. Error: cURL error 28: Operation timed out\n", $text );
+		$this->assertStringNotContainsString( 'autologin', $text );
+		$this->assertStringNotContainsString( 'token=secret', $text );
+		$this->assertStringNotContainsString( 'user:secret', $text );
+		$report = $this->server->dispatch( new WP_REST_Request( 'GET', '/wc/v3/agent-readiness' ) )->get_data()['report'];
+		$this->assertArrayNotHasKey( 'failed_requests', $report, 'Only the support download shows them' );
+
+		$readiness = wc_get_container()->get( AgentReadiness::class );
+		$this->assertCount( 2, $readiness->failed_requests( '2026-11-18T10:42:00+00:00' ) );
+		$this->assertNull( $readiness->failed_requests( '2026-11-17T10:42:00+00:00' ), 'A newer scan stored while the download was built: its requests are not mixed in' );
+
+		$stored = get_option( AgentReadiness::REPORT_OPTION );
+		unset( $stored['failed_requests'] );
+		update_option( AgentReadiness::REPORT_OPTION, $stored, false );
+		$text = $this->server->dispatch( new WP_REST_Request( 'GET', '/wc/v3/agent-readiness/support-report' ) )->get_data()['text'];
+		$this->assertStringContainsString( "### Failed store requests ###\n\nNot recorded by the last check. Select Check again to record them.\n", $text, 'A report stored before this list doesn\'t say none failed' );
+	}
+
+	/**
 	 * @testdox The support report lists each check with its status and what was found, product counts with their IDs, and hides a same-cause check.
 	 */
 	public function test_support_report_after_a_check(): void {
@@ -341,6 +394,69 @@ class ReadinessRestControllerTest extends WC_REST_Unit_Test_Case {
 		$this->assertStringContainsString( 'ChatGPT (chatgpt): 1 can be listed, 2 can’t be listed, 1 listed with missing details', $text );
 		$this->assertStringContainsString( sprintf( 'Products with no brand (missing_brand): ❌ 2 products. Products: %d (Red cap), %d (Blue hoodie)', $cap->get_id(), $hoodie->get_id() ), $text );
 		$this->assertStringContainsString( 'Products with no image (missing_images): ✔', $text );
+	}
+
+	/**
+	 * @testdox When store pages take longer than the timeout, the scan stops after a few timeouts, and the report, the page and the support download all say the pages were too slow, not that hosting blocked them.
+	 */
+	public function test_slow_store_pages_are_named_on_every_surface(): void {
+		\WC_Helper_Product::create_simple_product();
+		remove_all_filters( 'pre_http_request' );
+		$timed_out = 0;
+		add_filter(
+			'pre_http_request',
+			static function ( $pre, $args, $url ) use ( &$timed_out ) {
+				unset( $pre, $args );
+				if ( untrailingslashit( home_url( '/' ) ) === untrailingslashit( $url ) ) {
+					return array(
+						'headers'  => new \WpOrg\Requests\Utility\CaseInsensitiveDictionary( array() ),
+						'body'     => '<html><head></head><body></body></html>',
+						'response' => array(
+							'code'    => 200,
+							'message' => '',
+						),
+						'cookies'  => array(),
+					);
+				}
+				if ( ! str_starts_with( $url, home_url() ) ) {
+					return new \WP_Error( 'http_request_failed', 'Blocked in tests' );
+				}
+				++$timed_out;
+				return new \WP_Error( 'http_request_failed', 'cURL error 28: Operation timed out after 5001 milliseconds with 0 bytes received' );
+			},
+			10,
+			3
+		);
+
+		wc_get_container()->get( AgentReadiness::class )->refresh_report();
+
+		$this->assertSame( \Automattic\WooCommerce\Internal\AgentReadiness\StoreResponses::MAX_TIMEOUTS + 1, $timed_out, 'One retry, then the scan stops after MAX_TIMEOUTS timeouts' );
+		$checks = array_column( $this->server->dispatch( new WP_REST_Request( 'GET', '/wc/v3/agent-readiness' ) )->get_data()['report']['store_checks'], null, 'id' );
+		$this->assertNull( $checks['canonical_url']['ok'] );
+		$this->assertTrue( $checks['canonical_url']['timed_out'] );
+		$this->assertFalse( $checks['launched']['timed_out'] ?? false, 'Setup steps read settings, not pages' );
+
+		$view    = $this->server->dispatch( new WP_REST_Request( 'GET', '/wc/v3/agent-readiness/view' ) )->get_data();
+		$message = ReadinessCheckPage::slow_pages_message();
+		$this->assertStringContainsString( 'took more than 5 seconds to respond', $message );
+		$this->assertSame( $message, $view['run']['message'], 'The page says it once, under Check again' );
+		$this->assertStringContainsString( 'site-health.php', $view['run']['link']['href'] );
+		$this->assertFalse( $view['run']['stalled'], 'scan_stalled keeps its meaning: scheduled actions are running' );
+		$rows = array_merge( ...array_map( static fn( array $section ): array => $section['rows'] ?? array(), $view['sections'] ) );
+		$text = implode( "\n", array_column( $rows, 'text' ) );
+		$this->assertStringContainsString( 'took more than 5 seconds to respond', $text, 'Rows that couldn\'t run say why' );
+		$this->assertStringNotContainsString( 'hosting setup blocked', $text );
+		$this->assertStringNotContainsString( 'This check couldn’t run. It runs again each day', $text );
+
+		$support = $this->server->dispatch( new WP_REST_Request( 'GET', '/wc/v3/agent-readiness/support-report' ) )->get_data()['text'];
+		$this->assertStringContainsString( 'Check status: Finished. ' . $message, $support, 'The download says the same as the page' );
+		$this->assertStringContainsString( '(canonical_url): Couldn’t check. This check couldn’t run because your store pages took more than 5 seconds to respond.', $support );
+		$this->assertStringNotContainsString( 'hosting setup blocked', $support );
+
+		update_option( 'woocommerce_coming_soon', 'yes' );
+		$view = $this->server->dispatch( new WP_REST_Request( 'GET', '/wc/v3/agent-readiness/view' ) )->get_data();
+		$this->assertSame( '', $view['run']['message'], 'In coming soon mode the rows ask to launch the store instead' );
+		$this->assertStringNotContainsString( $message, $this->server->dispatch( new WP_REST_Request( 'GET', '/wc/v3/agent-readiness/support-report' ) )->get_data()['text'] );
 	}
 
 	/**

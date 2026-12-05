@@ -108,14 +108,14 @@ class SupportReport {
 		$pending = $pending || $this->scheduled_scan->is_pending();
 		$live    = $this->store_conditions->all();
 		$lines   = array_merge(
-			$this->header( $report, $pending ),
+			$this->header( $report, $pending, $live ),
 			array( '' ),
 			$this->shopping( $report, $live ),
 			array( '' ),
 			$this->store_checks( $report, $live )
 		);
 		if ( null !== $report ) {
-			$lines = array_merge( $lines, array( '' ), self::product_checks( $report ) );
+			$lines = array_merge( $lines, array( '' ), $this->failed_requests( (string) ( $report['generated_at'] ?? '' ) ), array( '' ), self::product_checks( $report ) );
 		}
 		return implode( "\n", $lines ) . "\n";
 	}
@@ -123,11 +123,12 @@ class SupportReport {
 	/**
 	 * Site, versions, and when the last check ran and how it ended.
 	 *
-	 * @param array<string, mixed>|null $report  Stored report.
-	 * @param bool                      $pending Whether a scan is pending around the report read.
+	 * @param array<string, mixed>|null                                                                                                     $report  Stored report.
+	 * @param bool                                                                                                                          $pending Whether a scan is pending around the report read.
+	 * @param array<int, array{id:string,ok:bool,blocks:string,level:string,name:string,label:string,why:string,fix:string,fix_url:string}> $live    Store conditions read now.
 	 * @return string[]
 	 */
-	private function header( ?array $report, bool $pending ): array {
+	private function header( ?array $report, bool $pending, array $live ): array {
 		$rules = $this->remote_rules->version();
 		if ( $pending && $this->scheduled_scan->is_stalled() ) {
 			$state = 'Checks can’t start because scheduled actions aren’t running on your site. Your hosting provider can usually turn them back on.';
@@ -135,6 +136,9 @@ class SupportReport {
 			$state = 'Checking your store';
 		} else {
 			$state = null === $report ? 'Not checked yet' : 'Finished';
+			if ( $this->readiness_page->slow_pages( $report, $live ) ) {
+				$state .= '. ' . ReadinessCheckPage::slow_pages_message();
+			}
 		}
 		$lines = array(
 			'### AI shopping health ###',
@@ -226,8 +230,9 @@ class SupportReport {
 		$shown    = $this->readiness_page->shown_check_ids( $report, $live );
 		$launched = (bool) ( array_column( $live, 'ok', 'id' )['launched'] ?? true );
 		$was_live = ReadinessCheckPage::checked_while_live( $report );
-		if ( ReadinessCheckPage::none_ran( array_values( array_filter( $scanned, static fn( array $check ): bool => in_array( $check['id'], $shown, true ) ) ) ) ) {
-			$copy    = ReadinessCheckPage::cant_check_copy( $launched, $was_live );
+		$on_page  = array_values( array_filter( $scanned, static fn( array $check ): bool => in_array( $check['id'], $shown, true ) ) );
+		if ( ReadinessCheckPage::none_ran( $on_page ) ) {
+			$copy    = ReadinessCheckPage::cant_check_reason( $launched, $was_live, ReadinessCheckPage::any_timed_out( $on_page ) );
 			$lines[] = $copy[0] . '. ' . $copy[1];
 			$lines[] = '';
 		}
@@ -237,6 +242,40 @@ class SupportReport {
 				$line .= ' (not shown on the page)';
 			}
 			$lines[] = $line;
+		}
+		return $lines;
+	}
+
+	/**
+	 * The scan's requests to the store's own pages that failed, so support can tell a redirect from a
+	 * firewall block or a timeout.
+	 *
+	 * @param string $generated_at When the report the rest of the download shows was made.
+	 * @return string[]
+	 */
+	private function failed_requests( string $generated_at ): array {
+		$lines  = array( '### Failed store requests ###', '' );
+		$failed = $this->agent_readiness->failed_requests( $generated_at );
+		if ( null === $failed ) {
+			$lines[] = 'Not recorded by the last check. Select Check again to record them.';
+			return $lines;
+		}
+		if ( array() === $failed ) {
+			$lines[] = 'None';
+			return $lines;
+		}
+		foreach ( $failed as $request ) {
+			$line = sprintf( '%s %s: %s, %d ms', $request['method'], $request['url'], 0 === $request['status'] ? 'no answer' : 'HTTP ' . $request['status'], $request['ms'] );
+			if ( '' !== $request['location'] ) {
+				$line .= '. Redirects to: ' . $request['location'];
+			}
+			if ( '' !== $request['error'] ) {
+				$line .= '. Error: ' . $request['error'];
+			}
+			$lines[] = $line;
+		}
+		if ( count( $failed ) >= StoreResponses::MAX_FAILED_REQUESTS ) {
+			$lines[] = sprintf( 'At most %d are listed.', StoreResponses::MAX_FAILED_REQUESTS );
 		}
 		return $lines;
 	}
@@ -258,7 +297,8 @@ class SupportReport {
 		} elseif ( $unchecked[0] ) {
 			$status = 'Not checked yet. ' . $unchecked[1];
 		} elseif ( null === $check['ok'] ) {
-			$status = 'Couldn’t check';
+			// A timeout is named: support can act on it.
+			$status = 'Couldn’t check' . ( ! empty( $check['timed_out'] ) ? '. ' . $unchecked[1] : '' );
 		} else {
 			$status = $check['ok'] ? '✔' : '❌ ' . trim( $found );
 		}

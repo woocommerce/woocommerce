@@ -798,6 +798,50 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox A card none of whose checks ran because store pages timed out says so once, with a line for daily checks on and off, not that hosting blocked them.
+	 */
+	public function test_card_none_ran_after_timeouts_says_pages_were_slow(): void {
+		StoreConditionsTest::make_store_ready( $this );
+		$check = static fn( string $id ): array => array(
+			'id'        => $id,
+			'group'     => 'find',
+			'ok'        => null,
+			'timed_out' => true,
+			'level'     => 'recommended',
+			'name'      => $id,
+			'fix_url'   => '',
+		);
+		update_option(
+			AgentReadiness::REPORT_OPTION,
+			array(
+				'store_checks' => array(
+					array(
+						'id'      => 'launched',
+						'group'   => 'access',
+						'ok'      => true,
+						'level'   => 'required',
+						'name'    => 'Store is launched',
+						'fix_url' => '',
+					),
+					$check( 'sitemap_lists_products' ),
+					$check( 'rss_feed' ),
+				),
+			),
+			false
+		);
+
+		$card = array_column( $this->view()['sections'], null, 'id' )['find'];
+		$this->assertSame( 'Couldn’t check', $card['badge']['text'] );
+		$this->assertSame( array( 'Your pages couldn’t be checked' ), array_column( $card['rows'], 'title' ), 'One row for the card' );
+		$this->assertSame( 'Your store pages took more than 5 seconds to respond. Checks run again each day. If this keeps happening, speed up your store or ask your hosting provider.', $card['rows'][0]['text'] );
+
+		update_option( ScheduledScan::DAILY_OPTION, 'no' );
+		$card = array_column( $this->view()['sections'], null, 'id' )['find'];
+		$this->assertSame( 'Your store pages took more than 5 seconds to respond. Select Check again to try again later. If this keeps happening, speed up your store or ask your hosting provider.', $card['rows'][0]['text'] );
+		delete_option( ScheduledScan::DAILY_OPTION );
+	}
+
+	/**
 	 * @testdox After launch, a check left unchecked by a check in coming soon mode says Not checked yet, even when others in its question passed; a product page check with no product says it needs one.
 	 */
 	public function test_unchecked_row_follows_launch_and_products(): void {
@@ -840,6 +884,37 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 		list( $badge, $by_id ) = $rows();
 		$this->assertSame( 'Not checked yet', $badge, 'Only a check waiting for a product: no hosting message' );
 		$this->assertArrayHasKey( 'canonical_url', $by_id );
+
+		update_option(
+			AgentReadiness::REPORT_OPTION,
+			array(
+				'store_checks' => array(
+					$check( 'launched', true, array( 'group' => 'access' ) ),
+					$check(
+						'policy_pages_linked',
+						null,
+						array(
+							'group'     => 'buy',
+							'no_policy' => true,
+						)
+					),
+				),
+			),
+			false
+		);
+		$card = array_column( $this->view()['sections'], null, 'id' )['buy'];
+		$row  = array_column( $card['rows'], null, 'id' )['policy_pages_linked'];
+		$this->assertSame( 'Not checked yet', $card['badge']['text'], 'Waiting for a policy page, not a check that failed to run' );
+		$this->assertTrue( $row['waiting'] );
+		$this->assertSame( 'This check needs your privacy policy or refund and returns page. It runs once you choose and publish one.', $row['text'], 'No "runs again each day": that would not help' );
+		$this->assertSame( AgenticCommerceSettings::url( AgenticCommerceSettings::SHOPPING_SECTION ) . '#wp_page_for_privacy_policy', $row['link']['href'], 'It links to the page pickers' );
+		$this->assertSame( 'Choose page', $row['link']['text'] );
+		$this->assertSame( 'Choose a privacy policy page', $row['link']['sr'] );
+
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'shop_manager' ) ) );
+		$row = array_column( array_column( $this->view()['sections'], null, 'id' )['buy']['rows'], null, 'id' )['policy_pages_linked'];
+		$this->assertSame( AgenticCommerceSettings::url( AgenticCommerceSettings::SHOPPING_SECTION ) . '#woocommerce_refund_returns_page_id', $row['link']['href'], 'A user who can\'t manage privacy options isn\'t shown the privacy field, so the link goes to the refund and returns page' );
+		$this->assertSame( 'Choose a refund and returns policy page', $row['link']['sr'] );
 	}
 
 	/**
@@ -940,6 +1015,10 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 					$row( 'product_offer_jsonld', null ),
 					$row( 'product_shipping_schema', null ),
 					$row( 'product_buy_action_schema', null ),
+					$row( 'product_review_markup', false ),
+					$row( 'product_brand_jsonld', false, true ),
+					$row( 'product_gtin_jsonld', false, true ),
+					$row( 'schema_matches_product', null ),
 					$row( 'sitemap_lists_products', true ),
 				),
 			)
@@ -977,7 +1056,7 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 		$conflict = $sections['understand']['rows'][0];
 		$this->assertSame( 'Let AI assistants read your product details', $conflict['title'], 'A failing check is headed by what to do' );
 		$this->assertStringStartsWith( 'On the Blue mug page, the name, price, and stock aren’t in the page code', $conflict['text'], 'then why it matters and what the check found, naming the product from the stored report' );
-		$this->assertSame( 'A theme or plugin may have turned this off. Check their settings for WooCommerce structured data.', $conflict['fix'], 'and the fix, since it has one' );
+		$this->assertSame( 'A theme or plugin may have turned this off. Check their settings for WooCommerce structured data.', $conflict['fix'], 'and the fix, naming a possible plugin conflict' );
 		$this->assertNull( $conflict['badge'], 'A likely conflict has no badge; the page it was seen on says where' );
 		$this->assertSame(
 			array(
@@ -1003,6 +1082,9 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 		$this->assertStringNotContainsString( 'product_jsonld_present name', $json );
 		$this->assertStringNotContainsString( '"id":"product_shipping_schema"', $json, 'The shipping check needs product details too' );
 		$this->assertStringNotContainsString( '"id":"product_buy_action_schema"', $json, 'and so does the buy action check' );
+		foreach ( array( 'product_review_markup', 'product_brand_jsonld', 'product_gtin_jsonld', 'schema_matches_product' ) as $needs_items ) {
+			$this->assertStringNotContainsString( '"id":"' . $needs_items . '"', $json, "$needs_items reads the missing product details, so it is not a second issue" );
+		}
 		$this->assertStringNotContainsString( 'sitemap_lists_products label', $json, 'A passed check keeps its passing title' );
 		$this->assertSame( array(), $sections['find']['rows'], 'Nothing open under find' );
 		$passed = array_column( $sections['find']['folded'], null, 'title' )['A sitemap lists your products'] ?? null;

@@ -16,6 +16,10 @@ defined( 'ABSPATH' ) || exit;
  * on that host. A response is null when the store could not be reached or is in
  * coming soon mode, so a check reports "couldn't check" instead of "missing".
  * When the home page can't be reached, the rest of the scan makes no more requests.
+ * The first request that times out is sent once more with RETRY_TIMEOUT, in case the page
+ * was only slow to build once. After MAX_TIMEOUTS timed out requests the scan makes no more,
+ * so a slow store costs a few timeouts, not one per page. A check that read a page that timed
+ * out can say so (timeout_was_read()).
  *
  * A product page is read further than other files. Product JSON-LD is printed in
  * the footer, so a cap that keeps only the start of the page drops it.
@@ -25,6 +29,16 @@ defined( 'ABSPATH' ) || exit;
 class StoreResponses {
 
 	public const TIMEOUT = 5;
+
+	/**
+	 * The timeout of the one retry a scan sends, for the first request that times out.
+	 */
+	public const RETRY_TIMEOUT = 15;
+
+	/**
+	 * Timed out requests after which the scan makes no more.
+	 */
+	public const MAX_TIMEOUTS = 3;
 
 	public const MAX_BYTES = 512 * KB_IN_BYTES;
 
@@ -44,11 +58,58 @@ class StoreResponses {
 	private bool $site_live;
 
 	/**
-	 * False after the home page failed to connect or timed out.
+	 * False after the home page failed to connect or timed out, or after MAX_TIMEOUTS timeouts.
 	 *
 	 * @var bool
 	 */
 	private bool $reachable = true;
+
+	/**
+	 * How many requests timed out, after their retry.
+	 *
+	 * @var int
+	 */
+	private int $timeouts = 0;
+
+	/**
+	 * Whether this scan has sent its one retry with RETRY_TIMEOUT.
+	 *
+	 * @var bool
+	 */
+	private bool $retried = false;
+
+	/**
+	 * Whether the last request() got no answer because the store took too long, or was skipped after timeouts.
+	 *
+	 * @var bool
+	 */
+	private bool $last_timed_out = false;
+
+	/**
+	 * Keys of `$responses` that are null because the store took too long.
+	 *
+	 * @var array<string, true>
+	 */
+	private array $timed_out = array();
+
+	/**
+	 * Whether a read since forget_timeout_read() got a page that timed out.
+	 *
+	 * @var bool
+	 */
+	private bool $timeout_read = false;
+
+	/**
+	 * Most requests failed_requests() keeps.
+	 */
+	public const MAX_FAILED_REQUESTS = 20;
+
+	/**
+	 * Requests that got no answer, or an answer other than 2xx, 404 or 410, in the order sent.
+	 *
+	 * @var array<int, array{method:string,url:string,status:int,location:string,error:string,ms:int}>
+	 */
+	private array $failed = array();
 
 	/**
 	 * Responses by request.
@@ -58,9 +119,10 @@ class StoreResponses {
 	private array $responses = array();
 
 	/**
-	 * How `get()` reached each URL: the redirects it followed, where it stopped when it didn't follow one, and the URL it landed on.
+	 * How `get()` reached each URL: where it stopped when it didn't follow a redirect, the URL it landed on,
+	 * and whether it stopped because a redirect led back to a URL it had already requested.
 	 *
-	 * @var array<string, array{stopped_at:string,final_url:string}>
+	 * @var array<string, array{stopped_at:string,final_url:string,loop?:bool}>
 	 */
 	private array $redirects = array();
 
@@ -128,16 +190,49 @@ class StoreResponses {
 	 */
 	public function get( string $url ): ?array {
 		$url = self::absolute( $url );
-		if ( ! array_key_exists( $url, $this->responses ) ) {
-			// product_page() already loaded this URL, under its own key and with a larger cap.
-			$product_key = 'PRODUCT ' . $url;
-			if ( array_key_exists( $product_key, $this->responses ) ) {
-				$this->responses[ $url ] = $this->responses[ $product_key ];
-			} else {
-				$this->responses[ $url ] = $this->site_live ? $this->fetch( $url ) : null;
-			}
+		// product_page() may have loaded this URL already, under its own key and with a larger cap.
+		$product_key = 'PRODUCT ' . $url;
+		if ( ! array_key_exists( $url, $this->responses ) && array_key_exists( $product_key, $this->responses ) ) {
+			return $this->load( $product_key, '__return_null' );
 		}
-		return $this->responses[ $url ];
+		return $this->load( $url, fn() => $this->site_live ? $this->fetch( $url ) : null );
+	}
+
+	/**
+	 * A response this scan keeps under a key, loaded the first time it is asked for.
+	 *
+	 * @param string                                                                                      $key  Key in `$responses`.
+	 * @param callable():(array{status:int,body:string,headers:array<string,string>,truncated:bool}|null) $load Loads the response.
+	 * @return array{status:int,body:string,headers:array<string,string>,truncated:bool}|null
+	 */
+	private function load( string $key, callable $load ): ?array {
+		if ( ! array_key_exists( $key, $this->responses ) ) {
+			$this->responses[ $key ] = $load();
+			if ( null === $this->responses[ $key ] && $this->last_timed_out ) {
+				$this->timed_out[ $key ] = true;
+			}
+			// Requests are only sent from here, so the next load starts clear.
+			$this->last_timed_out = false;
+		}
+		if ( isset( $this->timed_out[ $key ] ) ) {
+			$this->timeout_read = true;
+		}
+		return $this->responses[ $key ];
+	}
+
+	/**
+	 * Start watching whether a check reads a page that timed out.
+	 */
+	public function forget_timeout_read(): void {
+		$this->timeout_read = false;
+	}
+
+	/**
+	 * Whether a check read a page that timed out since forget_timeout_read(), or one the scan
+	 * skipped after too many timeouts.
+	 */
+	public function timeout_was_read(): bool {
+		return $this->timeout_read;
 	}
 
 	/**
@@ -148,23 +243,21 @@ class StoreResponses {
 	 */
 	public function get_as_markdown( string $url ): ?array {
 		$url = self::absolute( $url );
-		$key = 'MARKDOWN ' . $url;
-		if ( ! array_key_exists( $key, $this->responses ) ) {
-			$this->responses[ $key ] = $this->site_live && $this->is_store_url( $url ) ? $this->request( $url, array( 'headers' => array( 'Accept' => 'text/markdown' ) ) ) : null;
-		}
-		return $this->responses[ $key ];
+		return $this->load( 'MARKDOWN ' . $url, fn() => $this->site_live && $this->is_store_url( $url ) ? $this->request( $url, array( 'headers' => array( 'Accept' => 'text/markdown' ) ) ) : null );
 	}
 
 	/**
-	 * The URL of a redirect `get()` did not follow for a URL ('' when none), and the URL it landed on.
+	 * The URL of a redirect `get()` did not follow for a URL ('' when none), the URL it landed on,
+	 * and whether its redirects went round in a loop.
 	 *
 	 * @param string $url URL or path, as given to `get()`.
-	 * @return array{stopped_at:string,final_url:string}
+	 * @return array{stopped_at:string,final_url:string,loop:bool}
 	 */
 	public function redirects( string $url ): array {
-		return $this->redirects[ self::absolute( $url ) ] ?? array(
+		return ( $this->redirects[ self::absolute( $url ) ] ?? array() ) + array(
 			'stopped_at' => '',
 			'final_url'  => '',
+			'loop'       => false,
 		);
 	}
 
@@ -178,23 +271,22 @@ class StoreResponses {
 	 */
 	public function post_json( string $url, array $body ): ?array {
 		$url = self::absolute( $url );
-		$key = self::post_key( $url, $body );
-		if ( ! array_key_exists( $key, $this->responses ) ) {
-			$this->responses[ $key ] = $this->site_live && $this->is_store_url( $url ) ? $this->request(
+		return $this->load(
+			self::post_key( $url, $body ),
+			fn() => $this->site_live && $this->is_store_url( $url ) ? $this->request(
 				$url,
 				array(
 					'method'  => 'POST',
 					'headers' => array( 'Content-Type' => 'application/json' ),
 					'body'    => (string) wp_json_encode( (object) $body ),
 				)
-			) : null;
-		}
-		return $this->responses[ $key ];
+			) : null
+		);
 	}
 
 	/**
 	 * Whether this scan sends a request to a URL: only while the store is live, only to the store,
-	 * and not once the home page couldn't be reached.
+	 * and not once the home page couldn't be reached or MAX_TIMEOUTS requests timed out.
 	 *
 	 * @since 11.4.0
 	 *
@@ -215,10 +307,11 @@ class StoreResponses {
 	public function post_json_again( string $url, array $body ): ?array {
 		$key      = self::post_key( self::absolute( $url ), $body );
 		$previous = $this->responses[ $key ] ?? null;
-		unset( $this->responses[ $key ] );
+		unset( $this->responses[ $key ], $this->timed_out[ $key ] );
 		$again = $this->post_json( $url, $body );
 		if ( null === $again && null !== $previous ) {
 			$this->responses[ $key ] = $previous;
+			unset( $this->timed_out[ $key ] );
 		}
 		return $again;
 	}
@@ -399,11 +492,7 @@ class StoreResponses {
 			return null;
 		}
 		$url = self::absolute( (string) $product->get_permalink() );
-		$key = 'PRODUCT ' . $url;
-		if ( ! array_key_exists( $key, $this->responses ) ) {
-			$this->responses[ $key ] = $this->site_live ? $this->fetch( $url, self::PRODUCT_PAGE_BYTES ) : null;
-		}
-		return self::ok( $this->responses[ $key ] );
+		return self::ok( $this->load( 'PRODUCT ' . $url, fn() => $this->site_live ? $this->fetch( $url, self::PRODUCT_PAGE_BYTES ) : null ) );
 	}
 
 	/**
@@ -439,14 +528,17 @@ class StoreResponses {
 	 * @return array{status:int,body:string,headers:array<string,string>,truncated:bool}|null
 	 */
 	private function fetch( string $url, int $limit = self::MAX_BYTES ): ?array {
-		$asked = $url;
+		$asked   = $url;
+		$visited = array();
 		for ( $redirects = 0; $redirects <= self::MAX_REDIRECTS; $redirects++ ) {
+			$visited[ $url ]           = true;
 			$this->redirects[ $asked ] = array(
 				'stopped_at' => '',
 				'final_url'  => '',
 			);
-			if ( ! $this->is_store_url( $url ) ) {
-				$this->redirects[ $asked ]['stopped_at'] = $url;
+			if ( self::url_has_userinfo( $url ) || ! $this->is_store_url( $url ) ) {
+				// A login URL can carry the password in the userinfo. Do not request it.
+				$this->redirects[ $asked ]['stopped_at'] = self::url_has_userinfo( $url ) ? self::shareable_url( $url ) : $url;
 				return null;
 			}
 			$response = $this->request( $url, array(), $limit );
@@ -464,6 +556,14 @@ class StoreResponses {
 				return $response;
 			}
 			$url = \WP_Http::make_absolute_url( $location, $url );
+			if ( isset( $visited[ $url ] ) ) {
+				$this->redirects[ $asked ] = array(
+					'stopped_at' => $url,
+					'final_url'  => '',
+					'loop'       => true,
+				);
+				return null;
+			}
 			if ( is_string( wp_parse_url( $url, PHP_URL_QUERY ) ) || $redirects >= self::MAX_REDIRECTS ) {
 				$this->redirects[ $asked ]['stopped_at'] = $url;
 				return null;
@@ -483,19 +583,34 @@ class StoreResponses {
 	 */
 	private function request( string $url, array $args = array(), int $limit = self::MAX_BYTES ): ?array {
 		if ( ! $this->reachable ) {
+			// Skipped after timeouts: the page would most likely have timed out too.
+			$this->last_timed_out = $this->timeouts > 0;
 			return null;
 		}
-		$response = wp_remote_request(
+		// One entry per request: the retry is the same request given more time, so only its outcome is kept.
+		$started  = microtime( true );
+		$send     = static fn( int $timeout ) => wp_remote_request(
 			$url,
 			$args + array(
 				'method'              => 'GET',
-				'timeout'             => self::TIMEOUT,
+				'timeout'             => $timeout,
 				'redirection'         => 0,
 				'limit_response_size' => $limit,
 				// phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment -- Core's hook for requests a site makes to itself.
 				'sslverify'           => (bool) apply_filters( 'https_local_ssl_verify', false ),
 			)
 		);
+		$response = $send( self::TIMEOUT );
+		if ( self::is_timeout( $response ) && ! $this->retried ) {
+			// Once per scan: a page can be slow only the first time it is built, before a cache has it.
+			$this->retried = true;
+			$response      = $send( self::RETRY_TIMEOUT );
+		}
+		$this->note_failure( (string) ( $args['method'] ?? 'GET' ), $url, $response, $started );
+		$this->last_timed_out = self::is_timeout( $response );
+		if ( $this->last_timed_out && ++$this->timeouts >= self::MAX_TIMEOUTS ) {
+			$this->reachable = false;
+		}
 		if ( is_wp_error( $response ) ) {
 			return null;
 		}
@@ -516,6 +631,146 @@ class StoreResponses {
 			'headers'   => $headers,
 			'truncated' => strlen( $body ) >= $limit || $declared,
 		);
+	}
+
+	/**
+	 * Whether a request got no answer because it ran out of time. WordPress reports a cURL timeout as
+	 * "cURL error 28: ..." ("Operation timed out", "Connection timeout after ..."), and its other transport as "fsocket timed out".
+	 *
+	 * @param mixed $response What wp_remote_request() returned.
+	 */
+	private static function is_timeout( $response ): bool {
+		if ( ! is_wp_error( $response ) || 'http_request_failed' !== $response->get_error_code() ) {
+			return false;
+		}
+		$message = $response->get_error_message();
+		return str_starts_with( $message, 'cURL error 28:' ) || false !== stripos( $message, 'timed out' );
+	}
+
+	/**
+	 * Keep a request that got no answer, or an answer other than 2xx, 404 or 410, for support:
+	 * a redirect, a firewall's 403 and a timeout read the same on the page, but need different fixes.
+	 *
+	 * @param string          $method   Request method.
+	 * @param string          $url      URL.
+	 * @param array|\WP_Error $response What wp_remote_request() returned.
+	 * @param float           $started  When the request started, from microtime().
+	 */
+	private function note_failure( string $method, string $url, $response, float $started ): void {
+		$status = is_wp_error( $response ) ? 0 : (int) wp_remote_retrieve_response_code( $response );
+		if ( ( $status >= 200 && $status < 300 ) || in_array( $status, array( 404, 410 ), true ) || count( $this->failed ) >= self::MAX_FAILED_REQUESTS ) {
+			return;
+		}
+		// The catalog search check posts an empty body on purpose: a JSON 400 is the route answering, so it passes.
+		if ( 'POST' === $method && 400 === $status && is_array( json_decode( wp_remote_retrieve_body( $response ), true ) ) ) {
+			return;
+		}
+		$location = is_wp_error( $response ) ? '' : wp_remote_retrieve_header( $response, 'location' );
+		if ( is_array( $location ) ) {
+			$shared   = array_map( array( self::class, 'shareable_url' ), $location );
+			$location = implode( ', ', array_filter( $shared, static fn( string $part ): bool => '' !== $part ) );
+		} else {
+			$location = (string) $location;
+		}
+		$this->failed[] = self::redact_failed_request(
+			array(
+				'method'   => $method,
+				'url'      => $url,
+				'status'   => $status,
+				'location' => $location,
+				'error'    => is_wp_error( $response ) ? $response->get_error_message() : '',
+				'ms'       => (int) round( ( microtime( true ) - $started ) * 1000 ),
+			)
+		);
+	}
+
+	/**
+	 * Whether a URL carries HTTP basic-auth details. Those are credentials, so the scan does not request the URL.
+	 *
+	 * @param string $url URL.
+	 * @return bool
+	 */
+	private static function url_has_userinfo( string $url ): bool {
+		$parts = wp_parse_url( $url );
+		if ( ! is_array( $parts ) ) {
+			// A port PHP rejects makes wp_parse_url() fail, and the password would still be in the string.
+			return 1 === preg_match( '~^[a-z][a-z0-9+.-]*://[^/?#]*@~i', $url );
+		}
+		return isset( $parts['user'] ) || isset( $parts['pass'] );
+	}
+
+	/**
+	 * A URL safe to put in the support download: no userinfo, query or fragment, where a login token or password sits.
+	 * The scheme is lowercased. Anything that is not http(s), or that cannot be parsed, is dropped.
+	 * Several Location values are separated by ", " followed by a URL. A comma inside one value's query is not another URL.
+	 *
+	 * @param string $url URL, or several http(s) URLs separated by ", ".
+	 * @return string
+	 */
+	public static function shareable_url( string $url ): string {
+		$url = trim( $url );
+		if ( '' === $url ) {
+			return '';
+		}
+		if ( 1 === preg_match( '/,\s+https?:\/\//i', $url ) ) {
+			$parts = preg_split( '/,\s+(?=https?:\/\/)/i', $url );
+			$parts = array_map( array( self::class, 'shareable_url' ), is_array( $parts ) ? $parts : array() );
+			return implode( ', ', array_filter( $parts, static fn( string $part ): bool => '' !== $part ) );
+		}
+		$parts = wp_parse_url( $url );
+		if ( ! is_array( $parts ) ) {
+			return '';
+		}
+		$path = $parts['path'] ?? '';
+		if ( empty( $parts['host'] ) ) {
+			return str_starts_with( $path, '/' ) ? $path : '';
+		}
+		$scheme = strtolower( (string) ( $parts['scheme'] ?? '' ) );
+		if ( ! in_array( $scheme, array( 'http', 'https' ), true ) ) {
+			return '';
+		}
+		$port = isset( $parts['port'] ) ? ':' . $parts['port'] : '';
+		return $scheme . '://' . strtolower( (string) $parts['host'] ) . $port . $path;
+	}
+
+	/**
+	 * One failed request with its URL, redirect target and error safe to share.
+	 * Applied when the request is stored and again when the download is built, so a value already in the option is covered.
+	 *
+	 * @param array<string, mixed> $request Failed request.
+	 * @return array{method:string,url:string,status:int,location:string,error:string,ms:int}
+	 */
+	public static function redact_failed_request( array $request ): array {
+		$raw_url      = (string) ( $request['url'] ?? '' );
+		$raw_location = (string) ( $request['location'] ?? '' );
+		$url          = self::shareable_url( $raw_url );
+		$location     = self::shareable_url( $raw_location );
+		$error        = (string) ( $request['error'] ?? '' );
+		if ( '' !== $raw_url && $raw_url !== $url ) {
+			$error = str_replace( $raw_url, $url, $error );
+		}
+		if ( '' !== $raw_location && $raw_location !== $location ) {
+			$error = str_replace( $raw_location, $location, $error );
+		}
+		return array(
+			'method'   => (string) ( $request['method'] ?? 'GET' ),
+			'url'      => $url,
+			'status'   => (int) ( $request['status'] ?? 0 ),
+			'location' => $location,
+			'error'    => $error,
+			'ms'       => (int) ( $request['ms'] ?? 0 ),
+		);
+	}
+
+	/**
+	 * The requests of this scan that got no answer, or an answer other than 2xx, 404 or 410, up to
+	 * MAX_FAILED_REQUESTS: the URL, the status (0 without an answer), where a redirect pointed,
+	 * the error and how long it took.
+	 *
+	 * @return array<int, array{method:string,url:string,status:int,location:string,error:string,ms:int}>
+	 */
+	public function failed_requests(): array {
+		return $this->failed;
 	}
 
 	/**

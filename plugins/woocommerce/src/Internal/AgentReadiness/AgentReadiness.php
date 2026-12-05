@@ -238,7 +238,7 @@ class AgentReadiness {
 			$scan = $this->scan_batch( $scan, null );
 		}
 		$report = $this->finish_scan( $scan );
-		unset( $report['shared_gtins'] );
+		unset( $report['shared_gtins'], $report['failed_requests'] );
 		return $report;
 	}
 
@@ -313,7 +313,7 @@ class AgentReadiness {
 	 * Build the report once every batch is tested. The store output checks request the store's own pages, so they run here, once.
 	 *
 	 * @param array<string, mixed> $scan The scan after its last batch.
-	 * @return array{generated_at:string,products:int,available:int,hidden_from_catalog:int,unsupported_types:int,store_checks:array<int,array<string,mixed>>,declared:array<int,array{id:string,name:string,found:bool|null}>,channels:array<string,array<string,mixed>>,checks:array<int,array<string,mixed>>,truncated:bool,bestsellers_first:bool,bestsellers_count:int,pages_best_seller:bool,sales:array{days:int,orders:int,imported:bool}|null,shared_gtins?:array<int,string>}
+	 * @return array{generated_at:string,products:int,available:int,hidden_from_catalog:int,unsupported_types:int,store_checks:array<int,array<string,mixed>>,declared:array<int,array{id:string,name:string,found:bool|null}>,channels:array<string,array<string,mixed>>,checks:array<int,array<string,mixed>>,truncated:bool,bestsellers_first:bool,bestsellers_count:int,pages_best_seller:bool,sales:array{days:int,orders:int,imported:bool}|null,shared_gtins?:array<int,string>,failed_requests:array<int,array<string,mixed>>}
 	 */
 	private function finish_scan( array $scan ): array {
 		$active       = $this->get_active_rules();
@@ -371,6 +371,8 @@ class AgentReadiness {
 			// Stored for checks of one product, so a save doesn't read every published product.
 			$report['shared_gtins'] = $product_scan->shared_gtins();
 		}
+		// Only for the support download (failed_requests()), so the report readers leave it out.
+		$report['failed_requests'] = $responses->failed_requests();
 		return $report;
 	}
 
@@ -394,7 +396,7 @@ class AgentReadiness {
 		if ( ! is_array( $report ) ) {
 			return null;
 		}
-		unset( $report['shared_gtins'], $report[ self::REPORT_SCAN_ID ] );
+		unset( $report['shared_gtins'], $report['failed_requests'], $report[ self::REPORT_SCAN_ID ] );
 		return self::with_saved_products( $report );
 	}
 
@@ -477,7 +479,7 @@ class AgentReadiness {
 	 *
 	 * @param array<string, mixed>|null                                                                                                               $report Stored report.
 	 * @param array<int, array{id:string,ok:bool|null,blocks:string,level:string,name:string,label:string,why:string,fix:string,fix_url:string}>|null $live   Store conditions already read, or null to read them.
-	 * @return array<int, array{id:string,ok:bool|null,blocks:string,group?:string,level:string,name:string,label:string,why:string,fix:string,fix_url:string,conflict?:bool,pending?:bool,skipped?:bool,no_product?:bool,seen_at?:string,source?:string,product?:int}>
+	 * @return array<int, array{id:string,ok:bool|null,blocks:string,group?:string,level:string,name:string,label:string,why:string,fix:string,fix_url:string,conflict?:bool,pending?:bool,skipped?:bool,no_product?:bool,no_policy?:bool,timed_out?:bool,seen_at?:string,source?:string,product?:int}>
 	 */
 	public function get_store_checks( ?array $report, ?array $live = null ): array {
 		$checks   = $live ?? $this->store_conditions->all();
@@ -504,6 +506,8 @@ class AgentReadiness {
 				'pending'    => ! empty( $check['pending'] ),
 				'skipped'    => ! empty( $check['skipped'] ),
 				'no_product' => ! empty( $check['no_product'] ),
+				'no_policy'  => ! empty( $check['no_policy'] ),
+				'timed_out'  => ! empty( $check['timed_out'] ),
 				'seen_at'    => (string) ( $check['seen_at'] ?? '' ),
 				'source'     => sanitize_text_field( (string) ( $check['source'] ?? '' ) ),
 				// The product whose page failed, so the found line can name it.
@@ -511,6 +515,28 @@ class AgentReadiness {
 			);
 		}
 		return $checks;
+	}
+
+	/**
+	 * The store's requests to its own pages that failed in the last scan, for the support download:
+	 * the URL, the status (0 without an answer), where a redirect pointed, the error and how long it took.
+	 * Null when there is no report, the report was stored before these were kept, or a newer scan replaced it.
+	 *
+	 * @param string $generated_at When the report the caller read was made, so both describe one scan.
+	 * @return array<int, array{method:string,url:string,status:int,location:string,error:string,ms:int}>|null
+	 */
+	public function failed_requests( string $generated_at ): ?array {
+		$report = get_option( self::REPORT_OPTION );
+		if ( ! is_array( $report ) || ! is_array( $report['failed_requests'] ?? null ) || (string) ( $report['generated_at'] ?? '' ) !== $generated_at ) {
+			return null;
+		}
+		$failed = $report['failed_requests'];
+		return array_values(
+			array_map(
+				array( StoreResponses::class, 'redact_failed_request' ),
+				array_filter( $failed, 'is_array' )
+			)
+		);
 	}
 
 	/**
@@ -539,7 +565,7 @@ class AgentReadiness {
 			$more = $this->continue_refresh( $chain );
 		} while ( $more );
 		$report = (array) get_option( self::REPORT_OPTION, array() );
-		unset( $report['shared_gtins'], $report[ self::REPORT_SCAN_ID ] );
+		unset( $report['shared_gtins'], $report['failed_requests'], $report[ self::REPORT_SCAN_ID ] );
 		return $report;
 	}
 

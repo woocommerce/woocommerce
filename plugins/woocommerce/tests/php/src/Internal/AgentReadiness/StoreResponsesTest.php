@@ -86,7 +86,126 @@ class StoreResponsesTest extends WC_Unit_Test_Case {
 		$this->assertNull( $sut->home_page() );
 		$this->assertNull( $sut->get( '/other' ) );
 		$this->assertNull( $sut->post_json( '/missing-post', array() ) );
-		$this->assertSame( array( home_url( '/missing' ), home_url( '/timeout' ), home_url( '/' ) ), $this->requested );
+		$this->assertSame( array( home_url( '/missing' ), home_url( '/timeout' ), home_url( '/timeout' ), home_url( '/' ) ), $this->requested, 'The first timeout is tried once more' );
+	}
+
+	/**
+	 * The error WordPress returns when cURL runs out of time.
+	 */
+	private static function curl_timeout(): \WP_Error {
+		return new \WP_Error( 'http_request_failed', 'cURL error 28: Operation timed out after 5001 milliseconds with 0 bytes received' );
+	}
+
+	/**
+	 * @testdox The first request that times out is sent once more with a longer timeout; after MAX_TIMEOUTS timeouts nothing else is requested, and reads of those pages say they timed out.
+	 */
+	public function test_timeouts_are_retried_once_then_stop_the_scan(): void {
+		$timeouts = array();
+		add_filter(
+			'pre_http_request',
+			function ( $pre, $args, $url ) use ( &$timeouts ) {
+				unset( $pre );
+				$this->requested[] = $url;
+				$timeouts[]        = $args['timeout'];
+				return home_url( '/' ) === $url ? self::response( 200, '<html></html>' ) : self::curl_timeout();
+			},
+			10,
+			3
+		);
+		$sut = new StoreResponses( true );
+
+		$this->assertSame( 200, $sut->home_page()['status'] );
+		$this->assertFalse( $sut->timeout_was_read() );
+		$this->assertNull( $sut->get( '/slow-1' ) );
+		$this->assertTrue( $sut->timeout_was_read() );
+		$sut->forget_timeout_read();
+		$this->assertNull( $sut->get( '/slow-1' ), 'Read again from this scan' );
+		$this->assertTrue( $sut->timeout_was_read(), 'A page read again from this scan still says it timed out' );
+		$this->assertNull( $sut->get( '/slow-2' ) );
+		$this->assertNull( $sut->post_json( '/slow-3', array() ) );
+		$this->assertFalse( $sut->can_request( '/' ), 'After MAX_TIMEOUTS timeouts the scan makes no more requests' );
+		$sut->forget_timeout_read();
+		$this->assertNull( $sut->get( '/never' ) );
+		$this->assertTrue( $sut->timeout_was_read(), 'A page skipped after the timeouts is counted as timed out' );
+
+		$this->assertSame( array( home_url( '/' ), home_url( '/slow-1' ), home_url( '/slow-1' ), home_url( '/slow-2' ), home_url( '/slow-3' ) ), $this->requested );
+		$this->assertSame( array( StoreResponses::TIMEOUT, StoreResponses::TIMEOUT, StoreResponses::RETRY_TIMEOUT, StoreResponses::TIMEOUT, StoreResponses::TIMEOUT ), $timeouts );
+		$this->assertSame( 3, StoreResponses::MAX_TIMEOUTS );
+	}
+
+	/**
+	 * @testdox A timed out request is listed in failed_requests once, with status 0 and its error: the retry is the same request, and a retry that gets an answer lists nothing. A request skipped after the timeouts is not listed.
+	 */
+	public function test_timed_out_requests_are_listed_once(): void {
+		$home_tries = 1;
+		add_filter(
+			'pre_http_request',
+			function ( $pre, $args, $url ) use ( &$home_tries ) {
+				unset( $pre, $args );
+				$this->requested[] = $url;
+				if ( home_url( '/' ) === $url ) {
+					return 1 === $home_tries++ ? self::curl_timeout() : self::response( 200, '<html></html>' );
+				}
+				return self::curl_timeout();
+			},
+			10,
+			3
+		);
+		$sut = new StoreResponses( true );
+		$this->assertSame( 200, $sut->home_page()['status'], 'The home page answered its retry' );
+		$this->assertSame( array(), $sut->failed_requests(), 'A retry that gets an answer is not a failed request' );
+
+		$home_tries      = 2;
+		$this->requested = array();
+		$sut             = new StoreResponses( true );
+		$sut->home_page();
+		$sut->get( '/slow-1' );
+		$sut->get( '/slow-2' );
+		$sut->post_json( '/slow-3', array() );
+		$sut->get( '/never' );
+		$failed = $sut->failed_requests();
+
+		$this->assertSame( array( home_url( '/' ), home_url( '/slow-1' ), home_url( '/slow-1' ), home_url( '/slow-2' ), home_url( '/slow-3' ) ), $this->requested, 'slow-1 was sent twice' );
+		$this->assertSame( array( home_url( '/slow-1' ), home_url( '/slow-2' ), home_url( '/slow-3' ) ), array_column( $failed, 'url' ), 'Listed once each; /never was not sent' );
+		$this->assertSame( array( 'GET', 'GET', 'POST' ), array_column( $failed, 'method' ) );
+		$this->assertSame( array( 0, 0, 0 ), array_column( $failed, 'status' ) );
+		$this->assertStringContainsString( 'timed out', $failed[0]['error'] );
+	}
+
+	/**
+	 * @testdox A retry with the longer timeout that gets an answer keeps it; a request refused for another reason is not retried or counted as a timeout.
+	 */
+	public function test_retry_answer_is_kept_and_other_errors_are_not_timeouts(): void {
+		$tries = 0;
+		add_filter(
+			'pre_http_request',
+			function ( $pre, $args, $url ) use ( &$tries ) {
+				unset( $pre, $args );
+				$this->requested[] = $url;
+				if ( home_url( '/' ) === $url ) {
+					return 1 === ++$tries ? self::curl_timeout() : self::response( 200, 'Home' );
+				}
+				return new \WP_Error( 'http_request_failed', 'cURL error 7: Failed to connect' );
+			},
+			10,
+			3
+		);
+		$sut = new StoreResponses( true );
+
+		$this->assertSame( 'Home', $sut->home_page()['body'], 'A home page that was slow once still loads' );
+		$this->assertFalse( $sut->timeout_was_read() );
+		$this->assertNull( $sut->get( '/refused' ) );
+		$this->assertNull( $sut->get( '/refused-too' ) );
+		$this->assertNull( $sut->get( '/refused-again' ) );
+		$this->assertFalse( $sut->timeout_was_read(), 'A refused connection is not a timeout' );
+		$this->assertTrue( $sut->can_request( '/' ), 'Refused requests do not stop the scan' );
+		$this->assertSame( array( home_url( '/' ), home_url( '/' ), home_url( '/refused' ), home_url( '/refused-too' ), home_url( '/refused-again' ) ), $this->requested );
+
+		remove_all_filters( 'pre_http_request' );
+		$this->serve( array( home_url( '/connect-slow' ) => new \WP_Error( 'http_request_failed', 'cURL error 28: Connection timeout after 5001 ms' ) ) );
+		$sut = new StoreResponses( true );
+		$this->assertNull( $sut->get( '/connect-slow' ) );
+		$this->assertTrue( $sut->timeout_was_read(), 'cURL error 28 is a timeout whatever its text says' );
 	}
 
 	/**
@@ -166,13 +285,111 @@ class StoreResponsesTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox A redirect loop on the store's host gives up after two redirects.
+	 * @testdox A redirect that carries a password in the URL is not requested, and a failed URL keeps neither that password nor its query.
+	 */
+	public function test_failed_request_drops_userinfo_and_query(): void {
+		$secret = home_url( '/private?token=secret' );
+		$this->serve(
+			array(
+				home_url( '/gate' ) => self::response( 302, '', array( 'Location' => 'https://user:secret@' . wp_parse_url( home_url(), PHP_URL_HOST ) . '/session' ) ),
+				$secret             => self::response( 403, 'no' ),
+			)
+		);
+		$sut = new StoreResponses( true );
+
+		$this->assertNull( $sut->get( '/gate' ) );
+		$this->assertSame( array( home_url( '/gate' ) ), $this->requested, 'The URL with the password is not requested' );
+		$sut->get( $secret );
+
+		$failed = $sut->failed_requests();
+		$this->assertSame( home_url( '/gate' ), $failed[0]['url'] );
+		$this->assertSame( 'https://' . strtolower( (string) wp_parse_url( home_url(), PHP_URL_HOST ) ) . '/session', $failed[0]['location'] );
+		$this->assertSame( home_url( '/private' ), $failed[1]['url'] );
+		$this->assertStringNotContainsString( 'secret', (string) wp_json_encode( $failed ) );
+		$this->assertSame( 'https://example.org/wp-login.php', StoreResponses::shareable_url( 'HTTPS://user:secret@Example.ORG/wp-login.php?autologin=1#frag' ) );
+		$this->assertSame( 'https://example.org/login', StoreResponses::shareable_url( 'https://example.org/login?next=/, token=secret' ) );
+		$this->assertSame( '', StoreResponses::shareable_url( 'https://user:secret@example.org:99999/login' ) );
+		$this->assertSame( 'https://example.org/a, https://example.org/b', StoreResponses::shareable_url( 'https://example.org/a?x=1, https://user:pw@example.org/b?token=secret#frag' ) );
+		$this->assertSame( '/wp-login.php', StoreResponses::shareable_url( '/wp-login.php?autologin=1' ) );
+	}
+
+	/**
+	 * @testdox A redirect back to a URL already requested stops at once and is named as a loop; a chain past two redirects is not a loop.
 	 */
 	public function test_redirect_loop_gives_up(): void {
-		$this->serve( array( home_url( '/loop' ) => self::response( 302, '', array( 'Location' => '/loop' ) ) ) );
+		$this->serve(
+			array(
+				home_url( '/loop' )           => self::response( 302, '', array( 'Location' => '/loop' ) ),
+				home_url( '/sitemap.xml' )    => self::response( 301, '', array( 'Location' => '/wp-sitemap.xml' ) ),
+				home_url( '/wp-sitemap.xml' ) => self::response( 301, '', array( 'Location' => home_url( '/sitemap.xml' ) ) ),
+				home_url( '/a' )              => self::response( 301, '', array( 'Location' => '/b' ) ),
+				home_url( '/b' )              => self::response( 301, '', array( 'Location' => '/c' ) ),
+				home_url( '/c' )              => self::response( 301, '', array( 'Location' => '/d' ) ),
+			)
+		);
+		$sut = new StoreResponses( true );
 
-		$this->assertNull( ( new StoreResponses( true ) )->get( '/loop' ) );
-		$this->assertCount( 3, $this->requested );
+		$this->assertNull( $sut->get( '/loop' ) );
+		$this->assertSame( array( home_url( '/loop' ) ), $this->requested );
+		$this->assertTrue( $sut->redirects( '/loop' )['loop'] );
+
+		$this->assertNull( $sut->get( '/sitemap.xml' ) );
+		$this->assertSame(
+			array(
+				'stopped_at' => home_url( '/sitemap.xml' ),
+				'final_url'  => '',
+				'loop'       => true,
+			),
+			$sut->redirects( '/sitemap.xml' )
+		);
+
+		$this->assertNull( $sut->get( '/a' ) );
+		$this->assertSame( home_url( '/d' ), $sut->redirects( '/a' )['stopped_at'] );
+		$this->assertFalse( $sut->redirects( '/a' )['loop'], 'Too many redirects is not a loop' );
+		$this->assertFalse( $sut->redirects( '/never-asked' )['loop'] );
+	}
+
+	/**
+	 * @testdox Requests with no answer, or one other than 2xx, 404 or 410, are kept for support with their status, redirect target, error and time, up to a limit. The catalog search's JSON 400 is an answer, not a failure.
+	 */
+	public function test_failed_requests_are_kept_for_support(): void {
+		$blocked = array();
+		for ( $i = 0; $i < StoreResponses::MAX_FAILED_REQUESTS; $i++ ) {
+			// Blocked, not timed out: after MAX_TIMEOUTS timeouts the scan sends nothing more.
+			$blocked[ home_url( '/blocked-' . $i ) ] = self::response( 403, 'Forbidden' );
+		}
+		$this->serve(
+			array(
+				home_url( '/' )           => self::response( 200, 'Home' ),
+				home_url( '/missing' )    => self::response( 404 ),
+				home_url( '/login-wall' ) => self::response( 302, '', array( 'Location' => 'https://elsewhere.test/login?next=%2F&token=secret#frag' ) ),
+				home_url( '/blocked' )    => self::response( 403, 'Forbidden' ),
+				home_url( '/search' )     => self::response( 400, '{"code":"missing_query"}' ),
+				home_url( '/search-waf' ) => self::response( 400, '<html>Bad request</html>' ),
+			) + $blocked
+		);
+		$sut = new StoreResponses( true );
+		$sut->get( '/' );
+		$sut->get( '/missing' );
+		$sut->get( '/login-wall' );
+		$sut->get( '/blocked' );
+		$sut->post_json( '/search', array() );
+		$sut->post_json( '/search-waf', array() );
+		$sut->get( '/slow' );
+
+		$failed = $sut->failed_requests();
+		$this->assertSame( array( home_url( '/login-wall' ), home_url( '/blocked' ), home_url( '/search-waf' ), home_url( '/slow' ) ), array_column( $failed, 'url' ), 'A 200 and a 404 answer whether the page exists, and so does the search\'s JSON 400' );
+		$this->assertSame( array( 302, 403, 400, 0 ), array_column( $failed, 'status' ) );
+		$this->assertSame( 'https://elsewhere.test/login', $failed[0]['location'], 'Without the query, which can carry a token' );
+		$this->assertSame( 'Timed out', $failed[3]['error'] );
+		$this->assertSame( 'POST', $failed[2]['method'] );
+		$this->assertSame( 'GET', $failed[3]['method'] );
+		$this->assertIsInt( $failed[3]['ms'] );
+
+		for ( $i = 0; $i < StoreResponses::MAX_FAILED_REQUESTS; $i++ ) {
+			$sut->get( '/blocked-' . $i );
+		}
+		$this->assertCount( StoreResponses::MAX_FAILED_REQUESTS, $sut->failed_requests() );
 	}
 
 	/**

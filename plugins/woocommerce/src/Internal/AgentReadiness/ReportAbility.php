@@ -158,13 +158,21 @@ class ReportAbility implements AbilityDefinition {
 										'type'        => 'boolean',
 										'description' => __( 'On output checks: true when the check reads a product page and the store had no product it could check, so it did not run.', 'woocommerce' ),
 									),
+									'no_policy'  => array(
+										'type'        => 'boolean',
+										'description' => __( 'On the policy links check: true when no privacy policy or refund and returns page is set and published, so it did not run.', 'woocommerce' ),
+									),
+									'timed_out'  => array(
+										'type'        => 'boolean',
+										'description' => __( 'On output checks: true when the check could not run because a store page it reads took longer than 5 seconds to respond.', 'woocommerce' ),
+									),
 									'seen_at'    => array(
 										'type'        => 'string',
 										'description' => __( 'On a likely conflict: the address where it was seen. On a broken llms.txt link: that link. On a UCP endpoint check that didn\'t pass: the catalog search address that answered.', 'woocommerce' ),
 									),
 									'source'     => array(
 										'type'        => 'string',
-										'description' => __( 'On a failed UCP version check: the version the store serves. On a UCP endpoint check that didn\'t pass: the status and content type catalog search answered with, such as 403 text/html. On the llms.txt check: woocommerce, file or other when served; disabled or not_reached when not. Otherwise empty.', 'woocommerce' ),
+										'description' => __( 'On a failed UCP version check: the version the store serves. On a UCP endpoint check that didn\'t pass: the status and content type catalog search answered with, such as 403 text/html. On the llms.txt check: woocommerce, file or other when served; disabled or not_reached when not. On a failed sitemap check: redirect_loop when the sitemap redirects in a loop, with seen_at its address. Otherwise empty.', 'woocommerce' ),
 									),
 									'product'    => array(
 										'type'        => 'integer',

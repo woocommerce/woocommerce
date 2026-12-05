@@ -123,7 +123,7 @@ export interface ReadinessView {
 		message: string;
 		/** While a check runs, how long to wait. Empty otherwise. */
 		note?: string;
-		/** Scheduled Actions, when the check can't start. */
+		/** Scheduled Actions when the check can't start, or Site Health when store pages were too slow. */
 		link: ViewLink | null;
 	};
 	/** Where Need help? sends merchants: WordPress.com support on WordPress.com, else WooCommerce.com. */
