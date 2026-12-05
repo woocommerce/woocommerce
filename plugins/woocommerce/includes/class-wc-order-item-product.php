@@ -44,6 +44,16 @@ class WC_Order_Item_Product extends WC_Order_Item {
 	public $legacy_cart_item_key;
 
 	/**
+	 * The tax status of the line: the product's when the line was created or, for a line saved before statuses were
+	 * recorded, the one the tax it carries shows. An empty string until it is recorded.
+	 *
+	 * Not a prop: the data store keeps it in the internal `_product_tax_status` item meta, out of the item's data and meta data.
+	 *
+	 * @var string
+	 */
+	private $recorded_tax_status = '';
+
+	/**
 	 * Order Data array. This is the core order data exposed in APIs since 3.0.0.
 	 *
 	 * @since 3.0.0
@@ -280,6 +290,47 @@ class WC_Order_Item_Product extends WC_Order_Item {
 		}
 		$this->set_name( $product->get_name() );
 		$this->set_tax_class( $product->get_tax_class() );
+		$this->set_recorded_tax_status( $product->get_tax_status() );
+	}
+
+	/**
+	 * Record the product's current tax status on the line, so later tax recalculations use the status it was sold with.
+	 * A line without a product is recorded as taxable.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @param WC_Product|null $product The product the line was created from. Defaults to the line's product, loaded by ID.
+	 * @return void
+	 */
+	public function record_tax_status( $product = null ) {
+		if ( ! $product instanceof WC_Product ) {
+			$product = $this->get_product();
+		}
+		// A line without a product has always been taxable.
+		$this->set_recorded_tax_status( $product instanceof WC_Product ? $product->get_tax_status() : ProductTaxStatus::TAXABLE );
+	}
+
+	/**
+	 * Get the tax status recorded when the line was created.
+	 *
+	 * @internal For the order item data store.
+	 *
+	 * @return string The recorded status, or an empty string when none was recorded.
+	 */
+	public function get_recorded_tax_status() {
+		return $this->recorded_tax_status;
+	}
+
+	/**
+	 * Set the tax status recorded for the line. Values that are not a product tax status clear it.
+	 *
+	 * @internal For the order item data store.
+	 *
+	 * @param string $tax_status Product tax status.
+	 * @return void
+	 */
+	public function set_recorded_tax_status( $tax_status ) {
+		$this->recorded_tax_status = in_array( $tax_status, array( ProductTaxStatus::TAXABLE, ProductTaxStatus::SHIPPING, ProductTaxStatus::NONE ), true ) ? $tax_status : '';
 	}
 
 	/**
@@ -528,8 +579,86 @@ class WC_Order_Item_Product extends WC_Order_Item {
 	 * @return string
 	 */
 	public function get_tax_status() {
+		if ( '' === $this->recorded_tax_status && $this->get_id() > 0 ) {
+			// A saved line without a status was saved before statuses were recorded, and carried no tax when it was read.
+			$this->recorded_tax_status = $this->get_tax_status_from_what_was_charged();
+		}
+		if ( '' !== $this->recorded_tax_status ) {
+			return $this->recorded_tax_status;
+		}
+
+		// A line that is being created, or an older one whose order is still to be paid, follows its product.
 		$product = $this->get_product();
 		return $product ? $product->get_tax_status() : ProductTaxStatus::TAXABLE;
+	}
+
+	/**
+	 * The tax status of a line that was saved before statuses were recorded, from what the line and its order were
+	 * charged. The product is not read: its status may have changed since the sale, or the product may be gone.
+	 *
+	 * @return string A product tax status, or an empty string while the order is still to be paid: the line then
+	 *                follows its product.
+	 */
+	private function get_tax_status_from_what_was_charged(): string {
+		if ( array() !== array_filter( $this->get_taxes( 'edit' ) ) ) {
+			// The line has been taxed since it was read.
+			return ProductTaxStatus::TAXABLE;
+		}
+
+		$order = $this->get_order();
+		if ( ! $order instanceof WC_Order ) {
+			// A refund's line, or a line whose order is gone, carries no tax and keeps that.
+			return ProductTaxStatus::NONE;
+		}
+		if ( ! $order->is_paid() && ! $order->get_date_paid( 'edit' ) ) {
+			return '';
+		}
+
+		// The order was paid with no tax on the line, and the line keeps that. Shipping that takes its tax class from
+		// the order's lines is taxed in the class of a line that is taxable or "shipping only". So a line in the
+		// class shipping was charged in, when no taxed line is in it, was sold as "shipping only": saying so keeps
+		// that tax, where "not taxable" would give shipping another class or none.
+		$rate_ids = array();
+		foreach ( $order->get_shipping_methods() as $shipping ) {
+			$rate_ids = array_merge( $rate_ids, array_keys( $shipping->get_taxes( 'edit' )['total'] ?? array() ) );
+		}
+		if ( array() === $rate_ids ) {
+			return ProductTaxStatus::NONE;
+		}
+
+		// Rates that are gone do not tell their class: any class is then taken for the one shipping was charged in.
+		$shipping_classes = self::get_tax_classes_of_rates( $rate_ids );
+		$tax_class        = $this->get_tax_class();
+		if ( array() !== $shipping_classes && ! in_array( $tax_class, $shipping_classes, true ) ) {
+			return ProductTaxStatus::NONE;
+		}
+		foreach ( $order->get_items() as $line ) {
+			$is_taxed = $line instanceof WC_Order_Item_Product && array() !== array_filter( $line->get_taxes( 'edit' ) );
+			if ( $is_taxed && $line->get_tax_class() === $tax_class ) {
+				// A taxed line already gives shipping this class.
+				return ProductTaxStatus::NONE;
+			}
+		}
+
+		return ProductTaxStatus::SHIPPING;
+	}
+
+	/**
+	 * The tax classes of the given tax rates, leaving out the rates that no longer exist.
+	 *
+	 * @param array<int|string> $rate_ids Tax rate IDs.
+	 * @return string[] Tax class slugs, the standard class as an empty string.
+	 */
+	private static function get_tax_classes_of_rates( array $rate_ids ): array {
+		$tax_classes = array();
+		foreach ( array_unique( $rate_ids ) as $rate_id ) {
+			$rate = WC_Tax::_get_tax_rate( (int) $rate_id );
+			if ( is_array( $rate ) ) {
+				$tax_classes[] = (string) $rate['tax_rate_class'];
+			}
+		}
+
+		return array_unique( $tax_classes );
 	}
 
 	/**

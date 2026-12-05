@@ -5,6 +5,8 @@
  * @package WooCommerce\DataStores
  */
 
+use Automattic\WooCommerce\Enums\ProductTaxStatus;
+
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
@@ -22,7 +24,7 @@ class WC_Order_Item_Product_Data_Store extends Abstract_WC_Order_Item_Type_Data_
 	 * @since 3.0.0
 	 * @var array
 	 */
-	protected $internal_meta_keys = array( '_product_id', '_variation_id', '_qty', '_tax_class', '_line_subtotal', '_line_subtotal_tax', '_line_total', '_line_tax', '_line_tax_data' );
+	protected $internal_meta_keys = array( '_product_id', '_variation_id', '_qty', '_tax_class', '_line_subtotal', '_line_subtotal_tax', '_line_total', '_line_tax', '_line_tax_data', '_product_tax_status' );
 
 	/**
 	 * Read/populate data properties specific to this order item.
@@ -44,7 +46,48 @@ class WC_Order_Item_Product_Data_Store extends Abstract_WC_Order_Item_Type_Data_
 				'taxes'        => get_metadata( 'order_item', $id, '_line_tax_data', true ),
 			)
 		);
+		if ( $item instanceof WC_Order_Item_Product ) {
+			$item->set_recorded_tax_status( get_metadata( 'order_item', $id, '_product_tax_status', true ) );
+			// A line saved before statuses were recorded is taxable when it carries tax, whatever its product says now.
+			// Recording it here saves it with the line, so a recalculation that brings its tax to zero does not change
+			// it. A line that carries no tax finds its status from its order, see WC_Order_Item_Product::get_tax_status().
+			if ( '' === $item->get_recorded_tax_status() && $this->carries_tax( $item ) ) {
+				$item->set_recorded_tax_status( ProductTaxStatus::TAXABLE );
+			}
+		}
 		$item->set_object_read( true );
+	}
+
+	/**
+	 * Create a new order item in the database.
+	 *
+	 * A line built by code that sets its props itself records its tax status here, so that every line saved from now
+	 * on has one.
+	 *
+	 * @since 11.5.0
+	 * @param WC_Order_Item $item Order item object.
+	 * @return void
+	 */
+	public function create( &$item ) {
+		if ( $item instanceof WC_Order_Item_Product && '' === $item->get_recorded_tax_status() ) {
+			if ( $item->meta_exists( '_refunded_item_id' ) ) {
+				// A refund's line copies an order line, and keeps what it carries without reading the product.
+				$item->set_recorded_tax_status( $this->carries_tax( $item ) ? ProductTaxStatus::TAXABLE : ProductTaxStatus::NONE );
+			} else {
+				$item->record_tax_status();
+			}
+		}
+		parent::create( $item );
+	}
+
+	/**
+	 * Whether a line carries tax: at least one tax rate, including a rate of 0% that left the amount at zero.
+	 *
+	 * @param WC_Order_Item_Product $item Order item object, with its taxes read.
+	 * @return bool
+	 */
+	private function carries_tax( WC_Order_Item_Product $item ): bool {
+		return array() !== array_filter( $item->get_taxes( 'edit' ) );
 	}
 
 	/**
@@ -72,6 +115,13 @@ class WC_Order_Item_Product_Data_Store extends Abstract_WC_Order_Item_Type_Data_
 
 		foreach ( $props_to_update as $meta_key => $prop ) {
 			update_metadata( 'order_item', $id, $meta_key, $item->{"get_$prop"}( 'edit' ) );
+		}
+
+		$recorded_tax_status = $item->get_recorded_tax_status();
+		if ( '' !== $recorded_tax_status ) {
+			update_metadata( 'order_item', $id, '_product_tax_status', $recorded_tax_status );
+		} elseif ( metadata_exists( 'order_item', $id, '_product_tax_status' ) ) {
+			delete_metadata( 'order_item', $id, '_product_tax_status' );
 		}
 	}
 
