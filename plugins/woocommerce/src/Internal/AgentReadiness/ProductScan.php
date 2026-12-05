@@ -115,9 +115,9 @@ class ProductScan {
 	public const SHARED_GTINS_LIMIT = 5000;
 
 	/**
-	 * GTIN rows read per query when looking for shared GTINs.
+	 * Products read per query when looking for shared GTINs.
 	 */
-	public const GTIN_BATCH = 10000;
+	public const GTIN_BATCH = 1000;
 
 	/**
 	 * Normalised GTIN keys carried by more than one published product.
@@ -774,8 +774,8 @@ class ProductScan {
 	 * Read from postmeta, not wc_product_meta_lookup: imports and direct meta
 	 * writes skip both the lookup table and core's uniqueness check. Each item's
 	 * GTIN is picked as ProductFields::gtin() picks it, including an empty or
-	 * non-scalar first row for a field. PHP keeps each key's first owner, about
-	 * 5 MB per 100,000 GTINs; a temporary table needs a database privilege not every store grants.
+	 * non-scalar first row for a field. Pages through published products by id,
+	 * then reads their GTIN rows; PHP keeps each key's first owner, about 5 MB per 100,000 GTINs.
 	 *
 	 * @return array<string, true>
 	 *
@@ -786,103 +786,95 @@ class ProductScan {
 
 		$keys      = array_merge( array( '_global_unique_id' ), ProductFields::GTIN_PLUGIN_META_KEYS );
 		$positions = array_flip( $keys );
-		$in        = implode( ', ', array_fill( 0, count( $keys ), '%s' ) );
+		$in_keys   = implode( ', ', array_fill( 0, count( $keys ), '%s' ) );
 		$owners    = array();
 		$shared    = array();
-		$remember  = function ( int $owner, string $gtin ) use ( &$owners, &$shared ): void {
-			$key = ProductFields::gtin_key( $gtin );
-			if ( ! isset( $owners[ $key ] ) ) {
-				$owners[ $key ] = $owner;
-			} elseif ( $owners[ $key ] !== $owner ) {
-				$shared[ (string) $key ] = true;
-			}
-		};
-
-		$last_post = 0;
-		$last_meta = 0;
-		$continue  = false;
-		$item      = 0;
-		$owner     = 0;
-		$position  = PHP_INT_MAX;
-		$gtin      = '';
-		$seen      = array();
-		do {
-			// Page by post id, so the query can use the post_id index. A batch holding a single item
-			// may be cut short, so that item is finished by meta id before the next one.
-			$after            = $continue
-				? $wpdb->prepare( 'pm.post_id = %d AND pm.meta_id > %d', $last_post, $last_meta )
-				: $wpdb->prepare( 'pm.post_id > %d', $last_post );
+		$last_id   = 0;
+		while ( true ) {
 			$wpdb->last_error = '';
-			// phpcs:disable WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- $in holds placeholders.
-			$rows = $wpdb->get_results(
+			$items            = (array) $wpdb->get_results(
 				$wpdb->prepare(
 					"
-					SELECT pm.post_id, pm.meta_id, CASE WHEN p.post_type = %s THEN p.post_parent ELSE p.ID END AS owner_id, pm.meta_key, pm.meta_value
-					FROM {$wpdb->postmeta} pm
-					INNER JOIN {$wpdb->posts} p ON p.ID = pm.post_id
+					SELECT p.ID, CASE WHEN p.post_type = %s THEN p.post_parent ELSE p.ID END AS owner_id
+					FROM {$wpdb->posts} p
 					INNER JOIN {$wpdb->posts} owner ON owner.ID = CASE WHEN p.post_type = %s THEN p.post_parent ELSE p.ID END
-					WHERE pm.meta_key IN ( {$in} )
-						AND {$after}
+					WHERE p.ID > %d
 						AND p.post_type IN ( %s, %s )
 						AND p.post_status = %s
 						AND owner.post_status = %s
-					ORDER BY pm.post_id, pm.meta_id
+					ORDER BY p.ID
 					LIMIT %d
 					",
-					array_merge(
-						array( 'product_variation', 'product_variation' ),
-						$keys,
-						array( 'product', 'product_variation', 'publish', 'publish', self::GTIN_BATCH )
-					)
+					'product_variation',
+					'product_variation',
+					$last_id,
+					'product',
+					'product_variation',
+					'publish',
+					'publish',
+					self::GTIN_BATCH
 				),
 				ARRAY_N
 			);
-			// phpcs:enable WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber
 			if ( '' !== self::db_error() ) {
 				throw new \RuntimeException( 'Agent readiness could not list shared barcodes.' );
 			}
-			$rows     = (array) $rows;
-			$more     = array() !== $rows || $continue;
-			$continue = array() !== $rows && (int) end( $rows )[0] === (int) $rows[0][0];
-			if ( array() !== $rows && ! $continue ) {
-				// The last item's rows may run into the next batch: leave them for the next query.
-				$cut = (int) end( $rows )[0];
-				while ( (int) end( $rows )[0] === $cut ) {
-					array_pop( $rows );
-				}
+			if ( array() === $items ) {
+				break;
 			}
+			$item_owners = array();
+			foreach ( $items as $item ) {
+				$item_owners[ (int) $item[0] ] = (int) $item[1];
+			}
+			$last_id = (int) end( $items )[0];
+			$in_ids  = implode( ', ', array_fill( 0, count( $item_owners ), '%d' ) );
+			// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- $in_ids and $in_keys hold placeholders.
+			$rows = (array) $wpdb->get_results(
+				$wpdb->prepare(
+					"
+					SELECT pm.post_id, pm.meta_key, pm.meta_value
+					FROM {$wpdb->postmeta} pm
+					WHERE pm.meta_key IN ( {$in_keys} )
+						AND pm.post_id IN ( {$in_ids} )
+					ORDER BY pm.meta_id
+					",
+					array_merge( $keys, array_keys( $item_owners ) )
+				),
+				ARRAY_N
+			);
+			// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber
+			if ( '' !== self::db_error() ) {
+				throw new \RuntimeException( 'Agent readiness could not list shared barcodes.' );
+			}
+			// Per item: the first row of each field, and the GTIN from the earliest field that has one.
+			$seen   = array();
+			$picked = array();
 			foreach ( $rows as $row ) {
-				$last_post = (int) $row[0];
-				$last_meta = (int) $row[1];
-				if ( $last_post !== $item ) {
-					if ( '' !== $gtin ) {
-						$remember( $owner, $gtin );
-					}
-					$item     = $last_post;
-					$owner    = (int) $row[2];
-					$position = PHP_INT_MAX;
-					$gtin     = '';
-					$seen     = array();
-				}
-				$meta_key = (string) $row[3];
-				if ( isset( $seen[ $meta_key ] ) ) {
+				$item     = (int) $row[0];
+				$meta_key = (string) $row[1];
+				if ( isset( $seen[ $item ][ $meta_key ] ) ) {
 					continue;
 				}
-				$seen[ $meta_key ] = true;
-				$row_position      = $positions[ $meta_key ] ?? PHP_INT_MAX;
-				if ( $row_position >= $position ) {
+				$seen[ $item ][ $meta_key ] = true;
+				$position                   = $positions[ $meta_key ] ?? PHP_INT_MAX;
+				if ( isset( $picked[ $item ] ) && $picked[ $item ][0] <= $position ) {
 					continue;
 				}
-				$raw   = maybe_unserialize( $row[4] );
+				$raw   = maybe_unserialize( $row[2] );
 				$value = ProductFields::normalise_gtin( is_scalar( $raw ) ? (string) $raw : '' );
 				if ( '' !== $value ) {
-					$position = $row_position;
-					$gtin     = $value;
+					$picked[ $item ] = array( $position, $value );
 				}
 			}
-		} while ( $more );
-		if ( '' !== $gtin ) {
-			$remember( $owner, $gtin );
+			foreach ( $picked as $item => $pick ) {
+				$owner = $item_owners[ $item ];
+				$key   = ProductFields::gtin_key( $pick[1] );
+				if ( ! isset( $owners[ $key ] ) ) {
+					$owners[ $key ] = $owner;
+				} elseif ( $owners[ $key ] !== $owner ) {
+					$shared[ (string) $key ] = true;
+				}
+			}
 		}
 		return $shared;
 	}
