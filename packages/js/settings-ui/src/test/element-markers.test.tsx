@@ -4,6 +4,7 @@
 import { createElement } from '@wordpress/element';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
+import type { Root } from 'react-dom/client';
 import type { ReactNode } from 'react';
 
 jest.mock( '@wordpress/admin-ui', () => ( {
@@ -167,16 +168,27 @@ describe( 'SettingsUIPage element markers', () => {
 		},
 	} );
 
+	const rendered: { root: Root; container: HTMLElement }[] = [];
+
 	const renderPage = ( isToggleOn: boolean ) => {
 		const container = document.createElement( 'div' );
 		document.body.appendChild( container );
+		const root = createRoot( container );
+		rendered.push( { root, container } );
 		act( () => {
-			createRoot( container ).render(
+			root.render(
 				<SettingsUIPage schema={ createSchema( isToggleOn ) } />
 			);
 		} );
 		return container;
 	};
+
+	afterEach( () => {
+		rendered.splice( 0 ).forEach( ( { root, container } ) => {
+			act( () => root.unmount() );
+			container.remove();
+		} );
+	} );
 
 	it( 'puts the ids of the visible groups and fields on their elements', () => {
 		const container = renderPage( false );
@@ -205,5 +217,29 @@ describe( 'SettingsUIPage element markers', () => {
 			'option_name',
 			'option_other',
 		] );
+	} );
+
+	it( 'marks the fields again when a setting makes another one visible', () => {
+		const container = renderPage( false );
+		const toggle = container.querySelector< HTMLInputElement >(
+			`[${ FIELD_ID_ATTRIBUTE }="option_toggle"] input[type="checkbox"]`
+		);
+		expect( toggle ).not.toBeNull();
+
+		act( () => {
+			toggle?.click();
+		} );
+
+		expect( getIds( container, FIELD_ID_ATTRIBUTE ) ).toEqual( [
+			'option_toggle',
+			'option_dependent',
+			'option_name',
+			'option_other',
+		] );
+		expect(
+			container.querySelector(
+				`[${ FIELD_ID_ATTRIBUTE }="option_dependent"]`
+			)?.textContent
+		).toContain( 'Dependent' );
 	} );
 } );

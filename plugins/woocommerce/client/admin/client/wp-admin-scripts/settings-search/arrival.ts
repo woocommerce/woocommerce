@@ -231,9 +231,33 @@ const frameElements = ( root: HTMLElement, elements: HTMLElement[] ) => {
 };
 
 /**
- * Outline the target, bring it into view and move the focus to it. Returns the function that removes the outline.
+ * Make a link back to the results. The arrow is decoration, so it's kept from being read aloud.
  */
-const showTarget = ( root: HTMLElement, elements: HTMLElement[] ) => {
+const createBackLink = ( text: string ) => {
+	const link = document.createElement( 'a' );
+	link.href = withSearch( config.settingsUrl, config.query, config.scope );
+	const arrow = document.createElement( 'span' );
+	arrow.setAttribute( 'aria-hidden', 'true' );
+	arrow.textContent = '← ';
+	link.append( arrow, text );
+	return link;
+};
+
+type ShownTarget = {
+	// Where the focus was moved, or would have been.
+	focusable: HTMLElement;
+	hide: () => void;
+};
+
+/**
+ * Outline the target and, unless the user is already doing something else, bring it into view and move the
+ * focus to it.
+ */
+const showTarget = (
+	root: HTMLElement,
+	elements: HTMLElement[],
+	isInterrupting: boolean
+): ShownTarget => {
 	// Only the rows of settings tables get a class to be outlined: a frame is drawn over anything else, since
 	// a screen drawn with React would remove the class when it redraws the element.
 	const isGroup = elements.length > 1;
@@ -260,48 +284,69 @@ const showTarget = ( root: HTMLElement, elements: HTMLElement[] ) => {
 			: first;
 	const scroll = () =>
 		visible.scrollIntoView( { block: isFramed ? 'start' : 'center' } );
-	scroll();
-	if ( expander ) {
-		// The page gets longer once the part is expanded, so there's more room to scroll.
-		setTimeout( scroll, EXPAND_DELAY_MS );
-	}
 
-	// The outline is not announced to assistive technology, moving the focus is.
-	const focusable =
+	// The outline is not announced to assistive technology, moving the focus is. A heading or a block of text
+	// can't take the focus on its own, so it's made able to for as long as it's the target.
+	const control =
 		first.id === config.highlight
 			? first
 			: first.querySelector< HTMLElement >(
 					'input:not([type="hidden"]), select, textarea, button'
 				);
-	focusable?.focus( { preventScroll: true } );
+	const focusable = control ?? first;
+	const hasTemporaryTabIndex =
+		! control && ! first.hasAttribute( 'tabindex' );
+	if ( hasTemporaryTabIndex ) {
+		first.setAttribute( 'tabindex', '-1' );
+	}
 
-	return () => {
-		elements.forEach( ( element ) =>
-			element.classList.remove( className )
-		);
-		removeFrame?.();
+	if ( ! isInterrupting ) {
+		scroll();
+		if ( expander ) {
+			// The page gets longer once the part is expanded, so there's more room to scroll.
+			setTimeout( scroll, EXPAND_DELAY_MS );
+		}
+		focusable.focus( { preventScroll: true } );
+	}
+
+	return {
+		focusable,
+		hide: () => {
+			elements.forEach( ( element ) =>
+				element.classList.remove( className )
+			);
+			if ( hasTemporaryTabIndex ) {
+				first.removeAttribute( 'tabindex' );
+			}
+			removeFrame?.();
+		},
 	};
 };
 
+type Toast = { element: HTMLElement; remove: () => void };
+
 /**
  * Show a small floating copy of the notice at the bottom of the window while the notice is scrolled out of view,
- * which is the usual case when the setting is far down the screen. Returns the function that removes it.
+ * which is the usual case when the setting is far down the screen.
  */
-const showToastWhileHidden = ( notice: HTMLElement, onDismiss: () => void ) => {
+const showToastWhileHidden = (
+	notice: HTMLElement,
+	onDismiss: () => void
+): Toast | undefined => {
 	if ( typeof IntersectionObserver === 'undefined' ) {
-		return () => {};
+		return undefined;
 	}
 
 	const toast = document.createElement( 'div' );
 	toast.className = TOAST_CLASS;
 	toast.hidden = true;
 
-	const link = document.createElement( 'a' );
-	link.href = withSearch( config.settingsUrl, config.query, config.scope );
-	link.textContent = sprintf(
-		/* translators: %s: the searched text. */
-		__( '← Back to search results for “%s”', 'woocommerce' ),
-		config.query
+	const link = createBackLink(
+		sprintf(
+			/* translators: %s: the searched text. */
+			__( 'Back to search results for “%s”', 'woocommerce' ),
+			config.query
+		)
 	);
 
 	const dismiss = document.createElement( 'button' );
@@ -328,9 +373,12 @@ const showToastWhileHidden = ( notice: HTMLElement, onDismiss: () => void ) => {
 	);
 	visibility.observe( notice );
 
-	return () => {
-		visibility.disconnect();
-		toast.remove();
+	return {
+		element: toast,
+		remove: () => {
+			visibility.disconnect();
+			toast.remove();
+		},
 	};
 };
 
@@ -347,7 +395,20 @@ export const handleArrival = () => {
 	const terms = config.highlightEnabled ? getTerms( config.query ) : [];
 	let remarkTimer: ReturnType< typeof setTimeout >;
 	let locateTimer: ReturnType< typeof setInterval > | undefined;
-	let hideTarget: ( () => void ) | undefined;
+	let shown: ShownTarget | undefined;
+
+	// On screens drawn with React the target can show up seconds after the page loads. By then the user can be
+	// typing or clicking somewhere else, and is left alone.
+	let hasUserActed = false;
+	const noteUserAction = () => {
+		hasUserActed = true;
+	};
+	const stopNotingUserActions = () => {
+		document.removeEventListener( 'keydown', noteUserAction, true );
+		document.removeEventListener( 'pointerdown', noteUserAction, true );
+	};
+	document.addEventListener( 'keydown', noteUserAction, true );
+	document.addEventListener( 'pointerdown', noteUserAction, true );
 
 	// The content of some screens changes after loading, so the marks are refreshed when that happens.
 	const observer = new MutationObserver( () => {
@@ -366,14 +427,20 @@ export const handleArrival = () => {
 		} );
 	}
 
-	if ( config.highlight ) {
+	if ( ! config.highlight ) {
+		stopNotingUserActions();
+	} else {
 		let attempts = 0;
 		const locate = () => {
 			const target = findTarget( root );
 			if ( target.length ) {
-				hideTarget = showTarget( root, target );
+				shown = showTarget( root, target, hasUserActed );
 			}
-			return target.length > 0 || ++attempts >= LOCATE_ATTEMPTS;
+			const isDone = target.length > 0 || ++attempts >= LOCATE_ATTEMPTS;
+			if ( isDone ) {
+				stopNotingUserActions();
+			}
+			return isDone;
 		};
 		if ( ! locate() ) {
 			locateTimer = setInterval( () => {
@@ -395,13 +462,9 @@ export const handleArrival = () => {
 
 	const paragraph = document.createElement( 'p' );
 	if ( config.query ) {
-		const link = document.createElement( 'a' );
-		link.href = withSearch(
-			config.settingsUrl,
-			config.query,
-			config.scope
+		const link = createBackLink(
+			__( 'Back to search results', 'woocommerce' )
 		);
-		link.textContent = __( '← Back to search results', 'woocommerce' );
 		paragraph.append(
 			sprintf(
 				/* translators: %s: the searched text. */
@@ -428,15 +491,30 @@ export const handleArrival = () => {
 		'woocommerce'
 	);
 	dismiss.append( dismissLabel );
-	let removeToast: ( () => void ) | undefined;
+	let toast: Toast | undefined;
 	const leave = () => {
-		removeToast?.();
+		// The button that was pressed is about to be removed, and the focus would be lost with it.
+		const active = root.ownerDocument.activeElement;
+		const hadFocus =
+			notice.contains( active ) || !! toast?.element.contains( active );
+		const nextFocus = shown?.focusable.isConnected ? shown.focusable : root;
+
+		toast?.remove();
 		observer.disconnect();
 		clearTimeout( remarkTimer );
 		clearInterval( locateTimer );
+		stopNotingUserActions();
 		window.CSS?.highlights?.delete( HIGHLIGHT_NAME );
-		hideTarget?.();
 		notice.remove();
+
+		if ( hadFocus ) {
+			// Done before removing the outline, which takes away what lets a heading have the focus.
+			if ( nextFocus === root && ! root.hasAttribute( 'tabindex' ) ) {
+				root.setAttribute( 'tabindex', '-1' );
+			}
+			nextFocus.focus( { preventScroll: true } );
+		}
+		shown?.hide();
 		// Without the search arguments, reloading or saving shows a regular settings screen.
 		window.history.replaceState(
 			null,
@@ -466,6 +544,6 @@ export const handleArrival = () => {
 	}
 
 	if ( config.query ) {
-		removeToast = showToastWhileHidden( notice, leave );
+		toast = showToastWhileHidden( notice, leave );
 	}
 };

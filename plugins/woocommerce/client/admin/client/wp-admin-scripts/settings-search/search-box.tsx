@@ -5,6 +5,7 @@ import { speak } from '@wordpress/a11y';
 import apiFetch from '@wordpress/api-fetch';
 import {
 	createPortal,
+	Fragment,
 	useCallback,
 	useEffect,
 	useRef,
@@ -12,7 +13,11 @@ import {
 } from '@wordpress/element';
 import { __, _n, sprintf } from '@wordpress/i18n';
 import { addQueryArgs } from '@wordpress/url';
-import type { FormEvent, KeyboardEvent as ReactKeyboardEvent } from 'react';
+import type {
+	FocusEvent,
+	FormEvent,
+	KeyboardEvent as ReactKeyboardEvent,
+} from 'react';
 
 /**
  * Internal dependencies
@@ -23,6 +28,12 @@ type SearchResponse = { results: SearchResult[]; total: number };
 
 const MIN_QUERY_LENGTH = 2;
 const DEBOUNCE_MS = 200;
+// Longer than the search delay, so that typing is not talked over.
+const ANNOUNCE_DELAY_MS = 500;
+const LISTBOX_ID = 'wc-settings-search-listbox';
+
+const getUnavailableMessage = () =>
+	__( 'The search is not available right now.', 'woocommerce' );
 
 const Highlighted = ( {
 	text,
@@ -48,10 +59,16 @@ export const SearchBox = () => {
 	const [ value, setValue ] = useState( config.query );
 	const [ scope, setScope ] = useState( config.scope );
 	const [ response, setResponse ] = useState< SearchResponse | null >( null );
+	const [ hasFailed, setHasFailed ] = useState( false );
 	const [ isOpen, setIsOpen ] = useState( false );
 	const [ activeIndex, setActiveIndex ] = useState( -1 );
 	const [ position, setPosition ] = useState( { top: 0, right: 0 } );
 	const hasTyped = useRef( false );
+	const isScopeSetWithKeyboard = useRef( false );
+	const isDropdownPressed = useRef( false );
+	const announceTimer = useRef< ReturnType< typeof setTimeout > >();
+	const lastAnnouncement = useRef( '' );
+	const isHintAnnounced = useRef( false );
 	const wrapperRef = useRef< HTMLFormElement >( null );
 	const inputRef = useRef< HTMLInputElement >( null );
 	const dropdownRef = useRef< HTMLDivElement >( null );
@@ -61,9 +78,34 @@ export const SearchBox = () => {
 	// The last option of the list is the link to the full results screen.
 	const optionsCount = results.length ? results.length + 1 : 0;
 
+	// Tell screen reader users what was found, once they stop typing and only when it changes.
+	const announce = useCallback( ( message: string, withHint: boolean ) => {
+		clearTimeout( announceTimer.current );
+		announceTimer.current = setTimeout( () => {
+			if ( message === lastAnnouncement.current ) {
+				return;
+			}
+			lastAnnouncement.current = message;
+			if ( withHint && ! isHintAnnounced.current ) {
+				isHintAnnounced.current = true;
+				speak(
+					message +
+						' ' +
+						__(
+							'Use the up and down arrow keys to navigate.',
+							'woocommerce'
+						)
+				);
+				return;
+			}
+			speak( message );
+		}, ANNOUNCE_DELAY_MS );
+	}, [] );
+
 	useEffect( () => {
 		if ( ! hasTyped.current || query.length < MIN_QUERY_LENGTH ) {
 			setResponse( null );
+			setHasFailed( false );
 			return;
 		}
 
@@ -79,31 +121,44 @@ export const SearchBox = () => {
 			} )
 				.then( ( found ) => {
 					setResponse( found );
+					setHasFailed( false );
 					setActiveIndex( -1 );
 					setIsOpen( true );
-					speak(
+					announce(
 						found.total
 							? sprintf(
 									/* translators: %d: number of results. */
 									_n(
-										'%d result found. Use the up and down arrow keys to navigate.',
-										'%d results found. Use the up and down arrow keys to navigate.',
+										'%d result found.',
+										'%d results found.',
 										found.total,
 										'woocommerce'
 									),
 									found.total
 								)
-							: __( 'No settings found.', 'woocommerce' )
+							: __( 'No settings found.', 'woocommerce' ),
+						found.total > 0
 					);
 				} )
-				.catch( () => {} );
+				.catch( ( error ) => {
+					if ( error?.name === 'AbortError' ) {
+						return;
+					}
+					// The results of an earlier search would be for another text.
+					setResponse( null );
+					setHasFailed( true );
+					setIsOpen( true );
+					announce( getUnavailableMessage(), false );
+				} );
 		}, DEBOUNCE_MS );
 
 		return () => {
 			clearTimeout( timer );
 			controller.abort();
 		};
-	}, [ query, scope ] );
+	}, [ query, scope, announce ] );
+
+	useEffect( () => () => clearTimeout( announceTimer.current ), [] );
 
 	// The header can clip its content, so the dropdown is rendered in the body, below the search box.
 	const updatePosition = useCallback( () => {
@@ -124,23 +179,33 @@ export const SearchBox = () => {
 
 		const closeOnOutsideClick = ( event: MouseEvent ) => {
 			const target = event.target as Node;
+			isDropdownPressed.current =
+				!! dropdownRef.current?.contains( target );
 			if (
 				! wrapperRef.current?.contains( target ) &&
-				! dropdownRef.current?.contains( target )
+				! isDropdownPressed.current
 			) {
 				setIsOpen( false );
 			}
 		};
+		const releaseDropdown = () => {
+			isDropdownPressed.current = false;
+		};
 		window.addEventListener( 'resize', updatePosition );
 		document.addEventListener( 'mousedown', closeOnOutsideClick );
+		document.addEventListener( 'mouseup', releaseDropdown );
 		return () => {
 			window.removeEventListener( 'resize', updatePosition );
 			document.removeEventListener( 'mousedown', closeOnOutsideClick );
+			document.removeEventListener( 'mouseup', releaseDropdown );
 		};
 	}, [ isOpen, updatePosition ] );
 
 	// "/" focuses the search box, unless the user is typing somewhere else.
 	useEffect( () => {
+		if ( ! config.shortcutEnabled ) {
+			return;
+		}
 		const focusOnSlash = ( event: KeyboardEvent ) => {
 			const target = event.target as HTMLElement;
 			const isTyping =
@@ -171,6 +236,10 @@ export const SearchBox = () => {
 			: getResultsUrl();
 
 	const onKeyDown = ( event: ReactKeyboardEvent< HTMLInputElement > ) => {
+		// The keys belong to the input method while it composes a character.
+		if ( event.nativeEvent.isComposing || event.keyCode === 229 ) {
+			return;
+		}
 		if ( event.key === 'Escape' ) {
 			setIsOpen( false );
 			return;
@@ -203,21 +272,57 @@ export const SearchBox = () => {
 	};
 
 	// Choosing where to search runs the search again: the results screen is reloaded, the dropdown is refreshed.
+	// With the keyboard the results screen is only reloaded on Enter, since in some browsers each press of an
+	// arrow key chooses the next option, and reloading then would keep the others out of reach.
 	const onScopeChange = ( newScope: string ) => {
 		setScope( newScope );
 		if ( query === '' ) {
 			return;
 		}
 		if ( config.isResults ) {
-			window.location.href = getResultsUrl( newScope );
+			if ( ! isScopeSetWithKeyboard.current ) {
+				window.location.href = getResultsUrl( newScope );
+			}
 			return;
 		}
 		hasTyped.current = true;
 		setIsOpen( true );
 	};
 
+	const onScopeKeyDown = (
+		event: ReactKeyboardEvent< HTMLSelectElement >
+	) => {
+		isScopeSetWithKeyboard.current = true;
+		if ( event.key !== 'Enter' || ! config.isResults || query === '' ) {
+			return;
+		}
+		// An open list of options takes the key to choose one, and that has to happen first.
+		const select = event.currentTarget;
+		setTimeout( () => {
+			window.location.href = getResultsUrl( select.value );
+		} );
+	};
+
+	// Close the dropdown when the focus leaves the search box. Clicking in the dropdown also takes the focus
+	// away, in some browsers to nowhere, and closing it then would lose the click.
+	const onBlur = ( event: FocusEvent< HTMLFormElement > ) => {
+		const next = event.relatedTarget as Node | null;
+		if (
+			isDropdownPressed.current ||
+			( next &&
+				( wrapperRef.current?.contains( next ) ||
+					dropdownRef.current?.contains( next ) ) )
+		) {
+			return;
+		}
+		setIsOpen( false );
+	};
+
 	const isDropdownShown =
-		isOpen && response !== null && query.length >= MIN_QUERY_LENGTH;
+		isOpen &&
+		( response !== null || hasFailed ) &&
+		query.length >= MIN_QUERY_LENGTH;
+	const hasListbox = isDropdownShown && results.length > 0;
 
 	return (
 		<form
@@ -225,6 +330,7 @@ export const SearchBox = () => {
 			role="search"
 			ref={ wrapperRef }
 			onSubmit={ onSubmit }
+			onBlur={ onBlur }
 		>
 			<label htmlFor="wc-settings-search-input">
 				{ __( 'Search Settings', 'woocommerce' ) }
@@ -236,10 +342,11 @@ export const SearchBox = () => {
 				role="combobox"
 				autoComplete="off"
 				aria-autocomplete="list"
-				aria-expanded={ isDropdownShown }
-				aria-controls="wc-settings-search-dropdown"
+				aria-expanded={ hasListbox }
+				aria-controls={ LISTBOX_ID }
+				aria-keyshortcuts={ config.shortcutEnabled ? '/' : undefined }
 				aria-activedescendant={
-					isDropdownShown && activeIndex >= 0
+					hasListbox && activeIndex >= 0
 						? `wc-settings-search-option-${ activeIndex }`
 						: undefined
 				}
@@ -248,13 +355,20 @@ export const SearchBox = () => {
 					hasTyped.current = true;
 					setValue( event.target.value );
 				} }
-				onFocus={ () => setIsOpen( true ) }
+				onFocus={ () => {
+					isHintAnnounced.current = false;
+					setIsOpen( true );
+				} }
 				onKeyDown={ onKeyDown }
 			/>
 			<select
 				aria-label={ __( 'Search in', 'woocommerce' ) }
 				value={ scope }
 				onChange={ ( event ) => onScopeChange( event.target.value ) }
+				onKeyDown={ onScopeKeyDown }
+				onPointerDown={ () => {
+					isScopeSetWithKeyboard.current = false;
+				} }
 			>
 				{ Object.entries( config.scopeLabels ).map(
 					( [ id, label ] ) => (
@@ -268,17 +382,28 @@ export const SearchBox = () => {
 				createPortal(
 					<div
 						className="wc-settings-search-dropdown"
-						id="wc-settings-search-dropdown"
 						ref={ dropdownRef }
 						style={ position }
 					>
 						{ results.length === 0 && (
 							<p className="wc-settings-search-dropdown__empty">
-								{ __( 'No settings found.', 'woocommerce' ) }
+								{ hasFailed
+									? getUnavailableMessage()
+									: __(
+											'No settings found.',
+											'woocommerce'
+										) }
 							</p>
 						) }
 						{ results.length > 0 && (
-							<ul role="listbox">
+							<ul
+								role="listbox"
+								id={ LISTBOX_ID }
+								aria-label={ __(
+									'Settings found',
+									'woocommerce'
+								) }
+							>
 								{ results.map( ( result, index ) => (
 									<li
 										key={ `${ result.kind }-${ result.url }-${ index }` }
@@ -296,16 +421,37 @@ export const SearchBox = () => {
 											tabIndex={ -1 }
 										>
 											<span className="wc-settings-search-dropdown__location">
-												{ result.breadcrumb
-													.slice( 0, -1 )
-													.map(
-														( crumb ) => crumb.label
-													)
-													.join( ' › ' ) ||
-													__(
-														'Settings',
-														'woocommerce'
-													) }
+												{ result.breadcrumb.length > 1
+													? result.breadcrumb
+															.slice( 0, -1 )
+															.map(
+																(
+																	crumb,
+																	at
+																) => (
+																	<Fragment
+																		key={
+																			at
+																		}
+																	>
+																		{ at >
+																			0 && (
+																			<span aria-hidden="true">
+																				{
+																					' › '
+																				}
+																			</span>
+																		) }
+																		{
+																			crumb.label
+																		}
+																	</Fragment>
+																)
+															)
+													: __(
+															'Settings',
+															'woocommerce'
+														) }
 											</span>
 											<span className="wc-settings-search-dropdown__title">
 												<Highlighted

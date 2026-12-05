@@ -29,6 +29,7 @@ export type SettingsSearchConfig = {
 	dropdownLength: number;
 	showBadges: boolean;
 	highlightEnabled: boolean;
+	shortcutEnabled: boolean;
 	kindLabels: Record< string, string >;
 };
 
@@ -54,6 +55,7 @@ export const config: SettingsSearchConfig = {
 	dropdownLength: 6,
 	showBadges: true,
 	highlightEnabled: true,
+	shortcutEnabled: true,
 	kindLabels: {},
 	...( window.wcSettingsSearch ?? {} ),
 };

@@ -78,9 +78,15 @@ $border: #c3c4c7;
 			border-bottom: 0;
 		}
 
-		&.is-active,
 		&:hover {
 			background: #f0f6fc;
+		}
+
+		// The option chosen with the arrow keys: the focus stays in the search box, so this is its focus ring.
+		&.is-active {
+			background: #f0f6fc;
+			outline: 2px solid var(--wp-admin-theme-color, #2271b1);
+			outline-offset: -2px;
 		}
 	}
 
@@ -290,7 +296,8 @@ $border: #c3c4c7;
 
 		&:focus {
 			box-shadow: 0 0 0 2px #fff;
-			outline: none;
+			// Shown in place of the shadow when the colors are forced.
+			outline: 2px solid transparent;
 		}
 	}
 
