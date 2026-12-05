@@ -315,7 +315,7 @@ class ReadinessRestController extends RestApiControllerBase {
 				'context' => array( 'view' ),
 			),
 			'last_checked' => array(
-				'description' => __( 'When the store was last checked, as text.', 'woocommerce' ),
+				'description' => __( 'When the store was last checked, or that the first check didn’t start, as text.', 'woocommerce' ),
 				'type'        => 'string',
 				'context'     => array( 'view' ),
 			),

@@ -78,6 +78,14 @@ class ExtensibleAbilities {
 	private static array $order_emails = array();
 
 	/**
+	 * Entries that the prime callbacks returned for the last list of each resource,
+	 * keyed by resource, then object instance, then namespace.
+	 *
+	 * @var array<string, \SplObjectStorage<object, array<string, mixed>>>
+	 */
+	private static array $primed = array();
+
+	/**
 	 * Whether the store enabled the experimental feature.
 	 *
 	 * @since 11.3.0
@@ -113,7 +121,7 @@ class ExtensibleAbilities {
 	 *
 	 * @param string $resource_name Slug of the resource, such as `ticket`.
 	 * @param array  $args          {
-	 *     Arguments of the resource. Both callbacks are required.
+	 *     Arguments of the resource. The ID and type callbacks are required.
 	 *
 	 *     @type callable $object_id_callback   Receives an object of the resource and returns its ID as an integer,
 	 *                                          or zero when the object is not saved yet. Core's `product` returns
@@ -126,6 +134,10 @@ class ExtensibleAbilities {
 	 *     @type string[] $query_clauses        Optional. Clauses that the list ability of the resource runs, such as
 	 *                                          `meta_query`, `tax_query`, `include_ids` and `exclude_ids`. A query
 	 *                                          filter can return only these. Without it, a filter can return any clause.
+	 *     @type callable $clean_cache_callback Optional. Receives an object of the resource and its ID, and drops the
+	 *                                          caches of the object. Core calls it when it rolls back a call that saved
+	 *                                          or deleted the object, so a later read in the same request does not see
+	 *                                          the rolled back rows.
 	 * }
 	 */
 	public static function register_resource( string $resource_name, array $args = array() ): void {
@@ -150,6 +162,11 @@ class ExtensibleAbilities {
 				return;
 			}
 			$args['query_clauses'] = array_values( $args['query_clauses'] );
+		}
+
+		if ( isset( $args['clean_cache_callback'] ) && ! is_callable( $args['clean_cache_callback'] ) ) {
+			wc_doing_it_wrong( __METHOD__, sprintf( 'The "clean_cache_callback" argument of the "%s" resource must be callable.', $resource_name ), '11.5.0' );
+			return;
 		}
 
 		self::$resources[ $resource_name ] = self::$resources[ $resource_name ] ?? $args;
@@ -194,7 +211,15 @@ class ExtensibleAbilities {
 	 *                                  that writes the resource refuses a write to them. Omit it for every type: an
 	 *                                  `order_item` field without it is then read on product, shipping, fee and coupon
 	 *                                  lines, so its `get_callback` must accept each of them.
-	 *     @type callable $get_callback Optional. Receives the object and returns the value. A field without it
+	 *     @type callable $get_callback Optional. Receives the object and the entry that the prime callback of the
+	 *                                  same namespace returned for it, and returns the value. The entry is null
+	 *                                  when no list was loaded for the object, or when the prime callback failed
+	 *                                  or returned no array. The callback then loads the data of that one
+	 *                                  object itself. A user-defined function, method or closure that needs no
+	 *                                  entry can take only the object. A PHP built-in function with a fixed
+	 *                                  number of parameters, such as `get_class`, fails on the extra argument,
+	 *                                  so wrap it in a closure. A second parameter always receives the entry, so the callback must not
+	 *                                  use it for another value with a default. A field without it
 	 *                                  is not in the output. Required with `output_schema`. Return null when the
 	 *                                  object has no value, and the field is left out with no error. Any other
 	 *                                  value that `output_schema` does not allow fails the call with
@@ -786,10 +811,13 @@ class ExtensibleAbilities {
 	 * Register a prime callback on a resource. Before an ability formats a list
 	 * of objects of the resource, Core calls every prime callback of the
 	 * resource once, with the full list. An extension loads the data of its
-	 * fields for the whole list in one query, keeps it in its own cache, and
-	 * its get_callback reads from there.
+	 * fields for the whole list in one query and returns it. Core passes the
+	 * entry of each object to the get_callbacks of the same namespace. Data in
+	 * the meta of a product or an order needs no prime callback: WooCommerce
+	 * loads that meta with the object, and clears it when the object is saved.
 	 *
-	 * Call it inside the `woocommerce_extensible_abilities_init` action. Prime
+	 * Call it inside the `woocommerce_extensible_abilities_init` action. A namespace
+	 * has one prime callback per resource, and a second one is refused. Prime
 	 * callbacks run only when the `extensible_abilities` feature is on, in the
 	 * order they were registered.
 	 *
@@ -800,20 +828,27 @@ class ExtensibleAbilities {
 	 *
 	 *     @type string   $resource  Resource that an ability formats, such as `product`.
 	 *     @type string   $namespace Slug of the extension that owns the callback, such as `google`.
-	 *     @type callable $callback  Receives `object[] $objects`, every object the ability formats. The
-	 *                               callback skips the objects it does not need. Core ignores the
-	 *                               return value. When it throws, Core logs the error and formats
-	 *                               the objects anyway, so the get_callback must still load its
-	 *                               data for an object that is not in the cache. Core calls prime
-	 *                               callbacks only on reads, not on writes. Key the cache by object ID,
-	 *                               and remove the entry of an object when the object is saved, for
-	 *                               example on `woocommerce_update_product`. Otherwise a write after a
-	 *                               read in the same request returns the old value. Empty the cache at the start of
-	 *                               every call, so a failed load leaves no old entries.
+	 *     @type callable $callback  Receives `object[] $objects`, every object the ability formats, and
+	 *                               returns an array keyed by object ID, with only the objects that have
+	 *                               data. Each object of the list gets its entry, and an object the array
+	 *                               leaves out gets an empty array. Data that the whole list shares goes
+	 *                               in the entry of each object. Core reads the ID with the
+	 *                               `object_id_callback` of the resource. When the callback
+	 *                               throws, Core logs the error, and the get_callbacks get null. They
+	 *                               also get null when it returns no array, which Core reports with
+	 *                               wc_doing_it_wrong(). Core keeps an entry until the get_callbacks of
+	 *                               its object have read it, until the next list of the resource, or
+	 *                               until an ActionableAbility starts a write, so such a write never
+	 *                               gets an old entry. Core calls prime callbacks only on reads, not on
+	 *                               writes.
 	 * }
 	 */
 	public static function register_prime( array $args ): void {
 		if ( ! self::check_callback_args( $args, __METHOD__, 'prime callback', '11.4.0' ) ) {
+			return;
+		}
+		if ( in_array( $args['namespace'], array_column( self::$primes[ $args['resource'] ] ?? array(), 'namespace' ), true ) ) {
+			wc_doing_it_wrong( __METHOD__, sprintf( 'The "%1$s" namespace already has a prime callback for "%2$s". Load the data of all its fields in that one callback.', $args['namespace'], $args['resource'] ), '11.5.0' );
 			return;
 		}
 
@@ -822,9 +857,14 @@ class ExtensibleAbilities {
 
 	/**
 	 * Call every prime callback of a resource with the objects that an ability
-	 * is about to format. A callback that throws is logged, and the next one runs.
-	 * An extension that registers its own resource calls it from its list
-	 * abilities before add_fields_to_object(), as Core's abilities do.
+	 * is about to format, and keep the entries they return for add_fields_to_object().
+	 * The entries replace those of the last list of the resource, also when a
+	 * get_callback lists the same resource while the first list is formatted. The
+	 * objects of the first list that are not formatted yet then get null, and each
+	 * get_callback loads the data of its object itself. A callback that
+	 * throws is logged, and the next one runs. An extension that registers its own
+	 * resource calls it from its list abilities before add_fields_to_object(), as
+	 * Core's abilities do.
 	 *
 	 * @since 11.4.0
 	 *
@@ -832,18 +872,47 @@ class ExtensibleAbilities {
 	 * @param object[] $objects       Objects to format.
 	 */
 	public static function prime( string $resource_name, array $objects ): void {
+		unset( self::$primed[ $resource_name ] );
 		if ( empty( self::$primes[ $resource_name ] ) || empty( $objects ) || ! self::is_enabled() ) {
 			return;
 		}
 
 		$objects = array_values( $objects );
+		$primed  = new \SplObjectStorage();
 		foreach ( self::$primes[ $resource_name ] as $args ) {
 			try {
-				call_user_func( $args['callback'], $objects );
+				$data = call_user_func( $args['callback'], $objects );
 			} catch ( \Throwable $e ) {
 				self::log_error( sprintf( 'Ability prime callback of "%s" for "%s" failed: %s', $args['namespace'], $resource_name, $e->getMessage() ) );
+				continue;
+			}
+			if ( ! is_array( $data ) ) {
+				wc_doing_it_wrong( __CLASS__ . '::register_prime', sprintf( 'The prime callback of "%1$s" for "%2$s" must return an array keyed by object ID. Return an empty array when no object has data.', $args['namespace'], $resource_name ), '11.5.0' );
+				continue;
+			}
+			foreach ( $objects as $subject ) {
+				$id = self::get_object_id( $subject, $resource_name );
+				if ( 0 === $id ) {
+					continue;
+				}
+				$entries                       = $primed->contains( $subject ) ? $primed[ $subject ] : array();
+				$entries[ $args['namespace'] ] = $data[ $id ] ?? array();
+				$primed[ $subject ]            = $entries;
 			}
 		}
+		self::$primed[ $resource_name ] = $primed;
+	}
+
+	/**
+	 * Drop the entries of every resource. ActionableAbility calls it when a write starts,
+	 * so the write does not format an object with an entry from before the write.
+	 *
+	 * @internal
+	 *
+	 * @since 11.5.0
+	 */
+	public static function forget_primed(): void {
+		self::$primed = array();
 	}
 
 	/**
@@ -995,13 +1064,19 @@ class ExtensibleAbilities {
 		}
 
 		$extensions = array();
+		$primed     = self::$primed[ $resource_name ] ?? null;
+		$entries    = array();
+		if ( null !== $primed && $primed->contains( $subject ) ) {
+			$entries = $primed[ $subject ];
+			$primed->detach( $subject );
+		}
 		foreach ( self::$fields[ $resource_name ] as $namespace => $fields ) {
 			foreach ( $fields as $field => $args ) {
 				if ( ! isset( $args['get_callback'] ) || ! self::field_applies_to( $args, $subject ) ) {
 					continue;
 				}
 				try {
-					$value = call_user_func( $args['get_callback'], $subject );
+					$value = call_user_func( $args['get_callback'], $subject, $entries[ $namespace ] ?? null );
 				} catch ( \Throwable $e ) {
 					return self::field_callback_failed_error( $args, $e );
 				}
@@ -1049,6 +1124,24 @@ class ExtensibleAbilities {
 	 */
 	public static function get_object_type( $subject, string $resource_name ): string {
 		return call_user_func( self::get_registered_resource( $resource_name )['object_type_callback'], $subject );
+	}
+
+	/**
+	 * Drop the caches of an object with the `clean_cache_callback` of its resource. Does nothing when the
+	 * resource has no such callback.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @param mixed  $subject       The object.
+	 * @param int    $id            The ID of the object.
+	 * @param string $resource_name Resource of the object.
+	 * @throws \LogicException When the resource is not registered.
+	 */
+	public static function clean_object_cache( $subject, int $id, string $resource_name ): void {
+		$callback = self::get_registered_resource( $resource_name )['clean_cache_callback'] ?? null;
+		if ( null !== $callback ) {
+			call_user_func( $callback, $subject, $id );
+		}
 	}
 
 	/**

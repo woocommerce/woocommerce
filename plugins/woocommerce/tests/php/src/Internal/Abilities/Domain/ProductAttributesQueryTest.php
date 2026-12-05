@@ -210,6 +210,7 @@ class ProductAttributesQueryTest extends WC_Unit_Test_Case {
 						'namespace' => 'test-ext',
 						'callback'  => static function ( array $terms ) use ( &$primed ) {
 							$primed[] = count( $terms );
+							return array();
 						},
 					)
 				);

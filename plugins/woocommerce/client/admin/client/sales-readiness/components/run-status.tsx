@@ -11,30 +11,26 @@ import type { ReadinessView } from '../types';
 import { RowLink } from './check-row';
 
 /**
- * The check's status before the first results: a spinner and the message while it runs, with how
- * long the first check takes, and the message itself when the check is stuck, with a button to
- * Scheduled Actions.
+ * The check's status before its results: a spinner beside the message and how long to wait while
+ * it runs, and the message itself when the check is stuck, with a button to Scheduled Actions.
  */
 export const RunStatus = ( { run }: { run: ReadinessView[ 'run' ] } ) => {
 	if ( run.pending && ! run.stalled ) {
 		return (
-			<>
-				<div
-					className="wc-sales-readiness-checked__running"
-					role="status"
-				>
-					<Spinner />
+			<div className="wc-sales-readiness-checked__running" role="status">
+				<Spinner />
+				<div className="wc-sales-readiness-checked__running-text">
 					<Text variant="body-md">{ run.message }</Text>
+					{ run.note && (
+						<Text
+							variant="body-sm"
+							className="wc-sales-readiness__muted"
+						>
+							{ run.note }
+						</Text>
+					) }
 				</div>
-				{ run.note && (
-					<Text
-						variant="body-sm"
-						className="wc-sales-readiness__muted"
-					>
-						{ run.note }
-					</Text>
-				) }
-			</>
+			</div>
 		);
 	}
 	if ( ! run.message ) {
