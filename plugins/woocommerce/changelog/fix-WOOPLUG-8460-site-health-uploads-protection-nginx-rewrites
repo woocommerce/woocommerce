@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Site Health now flags uploads reachable through NGINX multisite rewrites or folder listings, stops mistaking other pages for a listing, and says when it can't check.
