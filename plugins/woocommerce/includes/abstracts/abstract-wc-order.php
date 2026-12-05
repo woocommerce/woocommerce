@@ -1194,7 +1194,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	public function stage_order_items_removal( $type = null ): void {
 		$this->refuse_unstaged( 'remove_order_items' );
 		if ( ! $this->data_store_supports_deferred_item_deletion() ) {
-			throw new WC_Data_Exception( 'woocommerce_data_staging_unsupported', __( 'The order data store deletes items right away, so this change cannot wait for the save.', 'woocommerce' ), 400 );
+			throw new WC_Data_Exception( 'woocommerce_data_staging_unsupported', __( 'The order data store deletes items right away, so this change cannot wait for the save.', 'woocommerce' ), 400 ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- A plain text message for a client.
 		}
 		$this->remove_order_items( $type );
 	}
@@ -1946,7 +1946,6 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		}
 
 		wc_update_coupon_usage_counts( $this->get_id() );
-
 	}
 
 	/**
