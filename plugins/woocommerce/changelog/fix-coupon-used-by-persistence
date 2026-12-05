@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Persist programmatically replaced coupon usage records without changing the total usage count.
