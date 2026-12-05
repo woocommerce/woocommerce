@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Stop admin pages from requesting settings that staff who manage orders, but not WooCommerce, aren't allowed to read.
