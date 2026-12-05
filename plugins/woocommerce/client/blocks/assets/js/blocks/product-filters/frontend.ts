@@ -71,11 +71,13 @@ function selectFilter( item: ValidFilterOptionItem ) {
 	if ( item.attributeQueryType ) {
 		newActiveFilter.attributeQueryType = item.attributeQueryType;
 	}
+	// Price has one min and max, so a new price range replaces the old one.
 	const newActiveFilters = context.activeFilters.filter(
 		( activeFilter ) =>
 			! (
-				activeFilter.value === newActiveFilter.value &&
-				activeFilter.type === newActiveFilter.type
+				activeFilter.type === newActiveFilter.type &&
+				( activeFilter.value === newActiveFilter.value ||
+					newActiveFilter.type === 'price' )
 			)
 	);
 

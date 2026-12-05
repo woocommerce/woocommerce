@@ -180,6 +180,70 @@ describe( 'product filters interactivity store', () => {
 		expect( mockRegisteredStore.state.params ).toEqual( {} );
 	} );
 
+	it( 'replaces the selected price range when another range is picked', () => {
+		if ( ! mockRegisteredStore ) {
+			throw new Error( 'Product filters store was not registered.' );
+		}
+
+		const context: {
+			isOverlayOpened: boolean;
+			params: Record< string, string >;
+			activeFilters: Array< Record< string, unknown > >;
+			item: Record< string, unknown >;
+			activeLabelTemplate: string;
+			filterType: string;
+		} = {
+			isOverlayOpened: false,
+			params: {},
+			activeFilters: [
+				{
+					type: 'status',
+					value: 'instock',
+					label: 'In stock',
+					activeLabel: 'Availability: In stock',
+				},
+				{
+					type: 'price',
+					value: '|10',
+					activeLabel: 'Price: Up to $10',
+				},
+			],
+			item: {
+				id: 'price-10-25',
+				type: 'price',
+				label: '$10 - $25',
+				value: '10|25',
+				selected: false,
+			},
+			activeLabelTemplate: 'Price: {{label}}',
+			filterType: 'price',
+		};
+
+		mockGetContext.mockReturnValue( context );
+
+		mockRegisteredStore.actions.toggle();
+
+		expect( context.activeFilters ).toEqual( [
+			expect.objectContaining( { type: 'status', value: 'instock' } ),
+			expect.objectContaining( {
+				type: 'price',
+				value: '10|25',
+				activeLabel: 'Price: $10 - $25',
+			} ),
+		] );
+		expect( mockRegisteredStore.state.params ).toEqual( {
+			filter_stock_status: 'instock',
+			min_price: '10',
+			max_price: '25',
+		} );
+
+		mockRegisteredStore.actions.toggle();
+
+		expect( mockRegisteredStore.state.params ).toEqual( {
+			filter_stock_status: 'instock',
+		} );
+	} );
+
 	it( 'retains unavailable selections and labels from existing filter payloads', () => {
 		if ( ! mockRegisteredStore ) {
 			throw new Error( 'Product filters store was not registered.' );

@@ -1,0 +1,4 @@
+Significance: minor
+Type: add
+
+Add price ranges to the Price filter block, shown as a list or a dropdown, with ranges the merchant sets.

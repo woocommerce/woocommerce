@@ -129,6 +129,52 @@ class FilterData {
 	}
 
 	/**
+	 * Count the current products in each price range.
+	 *
+	 * A product counts in a range when the price filter would show it for that
+	 * range. A range edge of 0 means no limit.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @param array $query_vars The WP_Query arguments.
+	 * @param array $ranges     List of ranges, each an array with int `min` and `max` keys.
+	 * @return int[] Product counts, in the same order as `$ranges`.
+	 */
+	public function get_price_range_counts( array $query_vars, array $ranges ): array {
+		if ( empty( $ranges ) ) {
+			return array();
+		}
+
+		$query_vars    = $this->get_query_vars_with_default_post_status( $query_vars );
+		$transient_key = $this->get_transient_key( $query_vars, 'price_range', $ranges );
+		$cached_data   = $this->get_cache( $transient_key );
+
+		if ( ! empty( $cached_data ) ) {
+			return $cached_data;
+		}
+
+		$results = array();
+		foreach ( $ranges as $range ) {
+			// Reuse the product query with the range's price params, so counts follow the same rules as the results, taxes included.
+			$range_query_vars = array_merge(
+				$query_vars,
+				array_filter(
+					array(
+						'min_price' => $range['min'],
+						'max_price' => $range['max'],
+					)
+				)
+			);
+			$product_ids      = $this->get_cached_product_ids( $range_query_vars );
+			$results[]        = '' === $product_ids ? 0 : count( explode( ',', $product_ids ) );
+		}
+
+		$this->set_cache( $transient_key, $results );
+
+		return $results;
+	}
+
+	/**
 	 * Get stock status counts for the current products.
 	 *
 	 * @param array $query_vars The WP_Query arguments.
