@@ -19,6 +19,11 @@ class ProductFields {
 	public const GTIN_SEPARATORS = array( '-', ' ', "\t", "\n", "\r", "\x0B", "\x0C", "\u{00A0}", "\u{2007}", "\u{202F}", "\u{FEFF}" );
 
 	/**
+	 * Brand taxonomies brand() reads, in order: WooCommerce, Perfect Brands, YITH.
+	 */
+	public const BRAND_TAXONOMIES = array( 'product_brand', 'pwb-brand', 'yith_product_brand' );
+
+	/**
 	 * Plain-text description, falling back to the short description, as feeds do.
 	 *
 	 * @param \WC_Product $product Product.
@@ -49,7 +54,7 @@ class ProductFields {
 	 * @param \WC_Product $product Product, not a variation.
 	 */
 	public static function brand( \WC_Product $product ): string {
-		foreach ( array( 'product_brand', 'pwb-brand', 'yith_product_brand' ) as $taxonomy ) {
+		foreach ( self::BRAND_TAXONOMIES as $taxonomy ) {
 			if ( ! taxonomy_exists( $taxonomy ) ) {
 				continue;
 			}
