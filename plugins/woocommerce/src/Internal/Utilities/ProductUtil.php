@@ -5,6 +5,7 @@ declare( strict_types=1 );
 namespace Automattic\WooCommerce\Internal\Utilities;
 
 use Automattic\WooCommerce\Caches\ProductCountCache;
+use Automattic\WooCommerce\Utilities\ArrayUtil;
 
 /**
  * Class with general utility methods related to products.
@@ -317,20 +318,41 @@ class ProductUtil {
 	}
 
 	/**
-	 * Prime featured and gallery image attachment caches for a collection of products in a single
-	 * batched query, instead of priming each product's images separately.
+	 * Load featured and gallery attachments in batches for a collection of products.
 	 *
 	 * @param array $products Products whose image attachments should be primed. Non-product items are ignored.
 	 * @return void
 	 */
 	public function prime_image_caches( array $products ): void {
-		$products  = array_filter( $products, static fn( $product ) => $product instanceof \WC_Product );
-		$featured  = array_map( static fn( $product ) => $product->get_image_id(), $products );
-		$gallery   = array_map( static fn( $product ) => $product->get_gallery_image_ids(), $products );
-		$image_ids = array_filter( array_unique( array_map( 'intval', array_merge( $featured, ...array_values( $gallery ) ) ) ) );
+		$image_ids  = array();
+		$variations = array();
+		foreach ( $products as $product ) {
+			if ( ! $product instanceof \WC_Product ) {
+				continue;
+			}
+
+			if ( $product instanceof \WC_Product_Variation ) {
+				// A variation can inspect its gallery for a main image. Defer its view read until the photos are cached.
+				$variations[] = $product;
+				$image_ids[]  = (int) $product->get_image_id( 'edit' );
+			} else {
+				$image_ids[] = (int) $product->get_image_id();
+			}
+			foreach ( (array) $product->get_gallery_image_ids() as $gallery_image_id ) {
+				$image_ids[] = (int) $gallery_image_id;
+			}
+		}
+
+		$image_ids = ArrayUtil::unique_truthy_values( $image_ids );
 		if ( ! empty( $image_ids ) ) {
 			// Prime caches to reduce future queries.
 			_prime_post_caches( $image_ids );
+		}
+
+		$variation_featured_ids = ArrayUtil::unique_truthy_values( array_map( static fn( $variation ) => (int) $variation->get_image_id(), $variations ) );
+		if ( ! empty( $variation_featured_ids ) ) {
+			// Prime caches to reduce future queries.
+			_prime_post_caches( $variation_featured_ids );
 		}
 	}
 
