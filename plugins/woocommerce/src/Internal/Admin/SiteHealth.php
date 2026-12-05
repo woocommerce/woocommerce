@@ -290,12 +290,12 @@ class SiteHealth {
 					'description' => function ( ?array $context ) {
 						if ( $this->uses_redirect_download_method() ) {
 							return ! empty( $context['unverified'] )
-								? __( 'WooCommerce could not confirm whether the WooCommerce uploads directory can be browsed from the web. This happens when a test folder cannot be created in the directory or your site cannot make requests to itself. Try again later, or check it yourself.', 'woocommerce' )
+								? __( 'WooCommerce could not confirm whether the WooCommerce uploads directory can be browsed from the web. This happens when WooCommerce cannot create a test folder in the directory or a test request to your site fails. Try again later, or check it yourself.', 'woocommerce' )
 								: __( 'Directory browsing can expose downloadable product files. Configure your web server to prevent directory indexing for the WooCommerce uploads directory.', 'woocommerce' ) . $this->get_ignored_htaccess_hint();
 						}
 
 						if ( ! empty( $context['unverified'] ) ) {
-							return __( 'WooCommerce could not confirm whether downloadable product files can be accessed directly from the web. This happens when test files cannot be written to the uploads directory, your site cannot make requests to itself, or uploads are served from somewhere else, such as a CDN or behind a login. Try again later, or check it yourself.', 'woocommerce' );
+							return __( 'WooCommerce could not confirm whether downloadable product files can be accessed directly from the web. This happens when test files cannot be written to the uploads directory, a test request to your site fails, or uploads are served from somewhere else, such as a CDN or behind a login. Try again later, or check it yourself.', 'woocommerce' );
 						}
 
 						if ( ! empty( $context['products_unknown'] ) ) {
@@ -972,7 +972,8 @@ class SiteHealth {
 				return null;
 			}
 
-			$response = wp_safe_remote_get( esc_url_raw( $uploads['baseurl'] . '/' . $folder ), array( 'redirection' => 0 ) );
+			// Redirects are followed: a listing elsewhere still exposes the files, and only a listing names the test file.
+			$response = wp_safe_remote_get( esc_url_raw( $uploads['baseurl'] . '/' . $folder ) );
 		} finally {
 			$filesystem->delete( $folder_path . $file_name, false, 'f' );
 			$filesystem->rmdir( $folder_path );
@@ -980,7 +981,7 @@ class SiteHealth {
 
 		$response_code = is_wp_error( $response ) ? 0 : intval( wp_remote_retrieve_response_code( $response ) );
 
-		if ( 0 === $response_code ) {
+		if ( $this->is_inconclusive_response_code( $response_code ) ) {
 			return null;
 		}
 
@@ -1046,8 +1047,11 @@ class SiteHealth {
 			$is_served = $this->is_url_serving_contents( $url, $contents );
 
 			if ( false === $is_served && $check_prefixed_path ) {
-				// The segment goes before the first `/wp-`: /wp-content/... becomes /<segment>/wp-content/..., /blog/wp-content/... becomes /blog/<segment>/wp-content/....
-				$prefixed_url = preg_replace( '#^(https?://[^/]+.*?)(/wp-)#i', '$1/' . $segment . '$2', $url, 1 );
+				// The segment goes before the first `/wp-` after the site's path: /wp-content/... becomes /<segment>/wp-content/...,
+				// and /wp-shop/wp-content/... for a site in /wp-shop becomes /wp-shop/<segment>/wp-content/....
+				$site_path    = untrailingslashit( (string) wp_parse_url( site_url(), PHP_URL_PATH ) );
+				$skip_path    = 0 === strpos( (string) wp_parse_url( $url, PHP_URL_PATH ), $site_path . '/' ) ? preg_quote( $site_path, '#' ) : '';
+				$prefixed_url = preg_replace( '#^(https?://[^/]+' . $skip_path . '.*?)(/wp-)#i', '$1/' . $segment . '$2', $url, 1 );
 
 				if ( is_string( $prefixed_url ) && $prefixed_url !== $url ) {
 					$is_served = $this->is_url_serving_contents( $prefixed_url, $contents );
@@ -1065,7 +1069,7 @@ class SiteHealth {
 	 *
 	 * @param string $url      The URL to request.
 	 * @param string $contents The expected response body.
-	 * @return bool|null Whether the contents were served, or null if the request failed.
+	 * @return bool|null Whether the contents were served, or null if the request failed or its response code says nothing about protection.
 	 */
 	private function is_url_serving_contents( string $url, string $contents ): ?bool {
 		$response = wp_safe_remote_get( esc_url_raw( $url ) );
@@ -1076,12 +1080,22 @@ class SiteHealth {
 
 		$response_code = intval( wp_remote_retrieve_response_code( $response ) );
 
-		if ( 0 === $response_code ) {
+		if ( $this->is_inconclusive_response_code( $response_code ) ) {
 			return null;
 		}
 
 		// Comparing contents means a login page or soft 404 reached through a redirect doesn't count as served.
 		return 200 === $response_code && trim( wp_remote_retrieve_body( $response ) ) === $contents;
+	}
+
+	/**
+	 * Check whether a test request's response code says nothing about protection: no response, rate limiting, or a server error.
+	 *
+	 * @param int $response_code The response code, or 0 when there was no response.
+	 * @return bool
+	 */
+	private function is_inconclusive_response_code( int $response_code ): bool {
+		return 0 === $response_code || 429 === $response_code || $response_code >= 500;
 	}
 
 	/**
