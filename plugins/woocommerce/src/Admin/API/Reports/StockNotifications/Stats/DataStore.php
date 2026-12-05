@@ -168,12 +168,11 @@ class DataStore extends StockNotificationsDataStore implements DataStoreInterfac
 		$limit_params = $this->get_limit_sql_params( $query_args );
 		$this->update_sql_query_params( $query_args );
 
-		$db_intervals = $wpdb->get_col(
-			// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- cache ok, DB call ok, unprepared SQL ok.
-			$this->interval_query->get_query_statement()
-		);
+		$db_interval_data = $this->get_db_intervals_data( $query_args['orderby'] );
+		$db_intervals     = $db_interval_data['intervals'];
 
 		$db_interval_count = count( $db_intervals );
+		$exact_zero_fill   = $db_interval_count < $expected_interval_count && $this->metric_values_include_nonpositive( $db_interval_data['metric_values'] );
 
 		$totals = array();
 		if ( '' !== $selections ) {
@@ -190,9 +189,11 @@ class DataStore extends StockNotificationsDataStore implements DataStoreInterfac
 		}
 
 		// Intervals.
-		$this->update_intervals_sql_params( $query_args, $db_interval_count, $expected_interval_count, $table_name );
+		$this->update_intervals_sql_params_for_zero_fill( $query_args, $db_interval_count, $expected_interval_count, $table_name, $exact_zero_fill );
 		$this->interval_query->add_sql_clause( 'order_by', $this->get_sql_clause( 'order_by' ) );
-		$this->interval_query->add_sql_clause( 'limit', $this->get_sql_clause( 'limit' ) );
+		if ( ! $exact_zero_fill ) {
+			$this->interval_query->add_sql_clause( 'limit', $this->get_sql_clause( 'limit' ) );
+		}
 		$this->interval_query->add_sql_clause( 'select', ', MAX( ' . $this->get_local_datetime_sql( $table_name, $this->date_column_name ) . ' ) AS datetime_anchor' );
 
 		if ( '' !== $selections ) {
@@ -213,26 +214,22 @@ class DataStore extends StockNotificationsDataStore implements DataStoreInterfac
 		$data->totals    = (object) $this->cast_numbers( $totals );
 		$data->intervals = $intervals;
 
-		if ( $this->intervals_missing( $expected_interval_count, $db_interval_count, $limit_params['per_page'], $query_args['page'], $query_args['order'], $query_args['orderby'], count( $intervals ) ) ) {
-			$this->fill_in_missing_intervals( $db_intervals, $query_args['adj_after'], $query_args['adj_before'], $query_args['interval'], $data );
-			$this->sort_intervals( $data, $query_args['orderby'], $query_args['order'] );
-			$this->remove_extra_records( $data, $query_args['page'], $limit_params['per_page'], $db_interval_count, $expected_interval_count, $query_args['orderby'], $query_args['order'] );
-		} else {
-			$this->update_interval_boundary_dates( $query_args['after'], $query_args['before'], $query_args['interval'], $data->intervals );
-		}
+		$this->assemble_interval_page(
+			$db_intervals,
+			$query_args,
+			$limit_params,
+			$data,
+			$db_interval_count,
+			$expected_interval_count,
+			$exact_zero_fill,
+			$hidden_orderby
+		);
 
 		/**
 		 * The base class docblocks type $data as an unqualified stdClass.
 		 *
 		 * @var \stdClass $data
 		 */
-
-		if ( $hidden_orderby ) {
-			unset( $data->totals->{$query_args['orderby']} );
-			foreach ( $data->intervals as $idx => $interval ) {
-				unset( $data->intervals[ $idx ][ $query_args['orderby'] ] );
-			}
-		}
 
 		$conditions = $this->get_metric_conditions( $query_args );
 		if ( $this->is_field_requested( $query_args, 'notifications_sent' ) ) {

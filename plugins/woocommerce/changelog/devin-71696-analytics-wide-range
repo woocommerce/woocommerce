@@ -1,0 +1,4 @@
+Significance: patch
+Type: performance
+
+Speed up Analytics reports sorted by a metric over long date ranges; extremely long ranges now return an error asking for a shorter range.
