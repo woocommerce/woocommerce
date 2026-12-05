@@ -271,4 +271,51 @@ class AssetsController extends \WP_UnitTestCase {
 			$urls,
 		);
 	}
+
+	/**
+	 * Tests that block script modules are printed as safe to load on client-side navigation.
+	 *
+	 * Without this, the Interactivity API router skips them on pages it navigates to, and their blocks never start.
+	 *
+	 * @return void
+	 */
+	public function test_script_modules_load_on_client_navigation() {
+		$this->api->method( 'get_asset_data' )->willReturn(
+			array(
+				'woocommerce/test-block.js' => array(
+					'dependencies' => array(),
+					'version'      => '1.0.0',
+				),
+			)
+		);
+		$this->api->method( 'get_block_asset_build_path' )->willReturnCallback(
+			function ( $filename, $type = 'js' ) {
+				return "assets/client/blocks/$filename.$type";
+			}
+		);
+
+		$this->assets_controller->register_script_modules();
+		wp_enqueue_script_module( 'woocommerce/test-block' );
+
+		ob_start();
+		wp_script_modules()->print_enqueued_script_modules();
+		$output = ob_get_clean();
+
+		wp_dequeue_script_module( 'woocommerce/test-block' );
+		wp_deregister_script_module( 'woocommerce/test-block' );
+
+		// Other tests may leave modules enqueued, so find this one by its id.
+		$processor = new \WP_HTML_Tag_Processor( (string) $output );
+		$found     = false;
+		while ( $processor->next_tag( array( 'tag_name' => 'SCRIPT' ) ) ) {
+			if ( 'woocommerce/test-block-js-module' === $processor->get_attribute( 'id' ) ) {
+				$found = true;
+				break;
+			}
+		}
+		$this->assertTrue( $found, 'The module should be printed.' );
+		$router_options = json_decode( (string) $processor->get_attribute( 'data-wp-router-options' ), true );
+		$this->assertIsArray( $router_options, 'The module should have router options.' );
+		$this->assertTrue( $router_options['loadOnClientNavigation'] ?? false );
+	}
 }

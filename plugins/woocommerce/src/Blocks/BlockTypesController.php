@@ -73,6 +73,13 @@ final class BlockTypesController {
 	private static $register_blocks_has_run = false;
 
 	/**
+	 * Whether a WooCommerce block that does not support client-side navigation was rendered on this page.
+	 *
+	 * @var bool
+	 */
+	private $has_block_without_client_navigation = false;
+
+	/**
 	 * Constructor.
 	 *
 	 * @param AssetApi          $asset_api           Instance of the asset API.
@@ -95,6 +102,8 @@ final class BlockTypesController {
 		add_action( 'wp_loaded', array( $this, 'register_block_patterns' ) );
 		add_filter( 'block_categories_all', array( $this, 'register_block_categories' ), 10, 2 );
 		add_filter( 'render_block', array( $this, 'add_data_attributes' ), self::DATA_ATTRIBUTES_PRIORITY, 2 );
+		add_filter( 'render_block_data', array( $this, 'find_block_without_client_navigation' ) );
+		add_action( 'wp_footer', array( $this, 'disable_full_page_client_navigation' ), 1 );
 		add_action( 'woocommerce_login_form_end', array( $this, 'redirect_to_field' ) );
 		add_action( 'woocommerce_register_form_end', array( $this, 'redirect_to_field' ) );
 		add_filter( 'widget_types_to_hide_from_legacy_widget_block', array( $this, 'hide_legacy_widgets_with_block_equivalent' ) );
@@ -422,6 +431,48 @@ final class BlockTypesController {
 		}
 
 		return ! empty( $block_name ) && isset( $this->get_registered_blocks_with_woocommerce_parent()[ $block_name ] );
+	}
+
+	/**
+	 * Note when a WooCommerce block that does not declare client-side navigation support is rendered.
+	 *
+	 * @param array $parsed_block The block being rendered.
+	 * @return array The same block, unchanged.
+	 */
+	public function find_block_without_client_navigation( $parsed_block ) {
+		$block_name = $parsed_block['blockName'] ?? null;
+		if ( $this->has_block_without_client_navigation || ! is_string( $block_name ) || 0 !== strpos( $block_name, 'woocommerce/' ) ) {
+			return $parsed_block;
+		}
+
+		$block_type = \WP_Block_Type_Registry::get_instance()->get_registered( $block_name );
+		if ( $block_type ) {
+			$interactivity = $block_type->supports['interactivity'] ?? null;
+
+			$this->has_block_without_client_navigation = true !== $interactivity
+				&& ! ( is_array( $interactivity ) && true === ( $interactivity['clientNavigation'] ?? null ) );
+		}
+
+		return $parsed_block;
+	}
+
+	/**
+	 * Load this page in full during full-page client-side navigation when it has a WooCommerce block that
+	 * does not support it. This is the same check core's Query block and Product Collection run on their
+	 * own blocks. Cart and checkout pages, including order received, always load in full because they load
+	 * classic cart and checkout scripts. It only runs with the full-page router, so region-based navigation
+	 * keeps working.
+	 */
+	public function disable_full_page_client_navigation(): void {
+		// @phpstan-ignore method.notFound (WP_Script_Modules::get_queue() exists since WP 6.9; the stubs are older.)
+		$queue = wp_script_modules()->get_queue();
+		if ( ! in_array( '@wordpress/interactivity-router/full-page', $queue, true ) ) {
+			return;
+		}
+
+		if ( $this->has_block_without_client_navigation || is_cart() || is_checkout() ) {
+			wp_interactivity_config( 'core/router', array( 'clientNavigationDisabled' => true ) );
+		}
 	}
 
 	/**

@@ -216,4 +216,53 @@ class BlockTypesController extends WC_Unit_Test_Case {
 			'registration form' => array( 'woocommerce_register_form_end' ),
 		);
 	}
+
+	/**
+	 * @testdox Full-page client-side navigation loads a page in full only when it has a WooCommerce block that does not support it.
+	 *
+	 * @dataProvider client_navigation_pages_provider
+	 *
+	 * @param string $content   The page content.
+	 * @param bool   $full_page Whether the full-page router is on the page.
+	 * @param bool   $expected  Whether the page should load in full.
+	 */
+	public function test_disable_full_page_client_navigation( string $content, bool $full_page, bool $expected ): void {
+		wp_interactivity_config( 'core/router', array( 'clientNavigationDisabled' => false ) );
+		if ( 'checkout page' === $content ) {
+			// Order received is a checkout endpoint, so is_checkout() is true there too.
+			add_filter( 'woocommerce_is_checkout', '__return_true' );
+			$content = '<!-- wp:woocommerce/order-confirmation-status /-->';
+		}
+		if ( ! $expected && ( is_cart() || is_checkout() ) ) {
+			$this->markTestSkipped( 'An earlier test defined WOOCOMMERCE_CART or WOOCOMMERCE_CHECKOUT, so every page counts as a cart or checkout page.' );
+		}
+		if ( $full_page ) {
+			wp_enqueue_script_module( '@wordpress/interactivity-router/full-page' );
+		}
+
+		try {
+			do_blocks( $content );
+			$this->block_types_controller->disable_full_page_client_navigation();
+		} finally {
+			wp_dequeue_script_module( '@wordpress/interactivity-router/full-page' );
+		}
+
+		$this->assertSame( $expected, wp_interactivity_config( 'core/router' )['clientNavigationDisabled'] );
+	}
+
+	/**
+	 * Pages for the full-page client-side navigation check.
+	 *
+	 * @return array<string, array{string, bool, bool}>
+	 */
+	public function client_navigation_pages_provider(): array {
+		return array(
+			'Cart block, a React block'                  => array( '<!-- wp:woocommerce/cart /-->', true, true ),
+			'All Reviews block, a React block'           => array( '<!-- wp:woocommerce/all-reviews /-->', true, true ),
+			'Order status block, plain HTML'             => array( '<!-- wp:woocommerce/order-confirmation-status /-->', true, false ),
+			'Order received page, a checkout page'       => array( 'checkout page', true, true ),
+			'Cart block without the full-page router'    => array( '<!-- wp:woocommerce/cart /-->', false, false ),
+			'A block from another plugin is not checked' => array( '<!-- wp:core/shortcode -->[gallery]<!-- /wp:core/shortcode -->', true, false ),
+		);
+	}
 }
