@@ -57,11 +57,11 @@ class ExtensibleAbilities {
 	private static array $validators = array();
 
 	/**
-	 * Syncs keyed by resource.
+	 * During-save callbacks keyed by resource.
 	 *
 	 * @var array<string, array<int, array<string, mixed>>>
 	 */
-	private static array $syncs = array();
+	private static array $during_save = array();
 
 	/**
 	 * Prime callbacks keyed by resource.
@@ -182,8 +182,8 @@ class ExtensibleAbilities {
 	 *
 	 * There are two kinds of writable field. A field kept on a `WC_Data` object, such as a meta value, has a
 	 * `set_callback` that stages the value, and Core saves it with the object. A field kept elsewhere, such
-	 * as a row in a table of the extension or the meta of a term, has no `set_callback`: a sync that
-	 * register_sync() adds writes the value from `$context['fields']`.
+	 * as a row in a table of the extension or the meta of a term, has no `set_callback`: a during-save
+	 * callback that register_during_save() adds writes the value from `$context['fields']`.
 	 *
 	 * @since 11.3.0
 	 *
@@ -243,7 +243,7 @@ class ExtensibleAbilities {
 	 *                                  WP_Error to reject the value, and then nothing is saved. It also runs
 	 *                                  after Core refuses another value of the primary object. It needs
 	 *                                  `input_schema`. Without it, Core only checks the value against
-	 *                                  `input_schema`, and validators and syncs read it from
+	 *                                  `input_schema`, and validators and during-save callbacks read it from
 	 *                                  `$context['fields']`. Rules:
 	 *                                  1. It only sets values in memory. It does not save, send email
 	 *                                     or make HTTP requests.
@@ -253,9 +253,9 @@ class ExtensibleAbilities {
 	 *                                  4. It writes one object: the one it receives. Data that a
 	 *                                     write must keep on another object, such as a price range
 	 *                                     that a variable parent derives from its variations, is
-	 *                                     written by a sync that register_sync() adds. A sync runs
-	 *                                     once per call after every object is saved and inside the
-	 *                                     transaction of the ability.
+	 *                                     written by a during-save callback that register_during_save()
+	 *                                     adds. It runs once per call, after every object is saved,
+	 *                                     during the save of the ability.
 	 * }
 	 */
 	public static function register_field( array $args ): void {
@@ -722,7 +722,7 @@ class ExtensibleAbilities {
 	 *                               `$context['objects_to_delete']` is every object the call deletes or
 	 *                               trashes. `$context['fields']` is keyed by object: `$context['fields'][ $object ]`
 	 *                               is the `field => value` pairs that the call sent for that object, as
-	 *                               register_sync() describes. Read it for a value that no `set_callback`
+	 *                               register_during_save() describes. Read it for a value that no `set_callback`
 	 *                               stores on the object. A validator checks the final state of the object,
 	 *                               also when the call sent none of its fields. It returns a WP_Error to refuse the change, and then nothing is
 	 *                               saved. The other validators still run, and the client gets every refusal in
@@ -748,29 +748,31 @@ class ExtensibleAbilities {
 	}
 
 	/**
-	 * Register a sync on a resource. A sync runs once per ability call, after
-	 * every object of the call is saved, and writes what the saved objects imply
-	 * elsewhere, such as the price range a variable parent derives from its
-	 * variations, or a row in a table of the extension.
+	 * Register a callback that adds more data during the save of an ability
+	 * call. It runs once per call, after every object of the call is saved and
+	 * has an ID, and writes what the saved objects imply elsewhere, such as the
+	 * price range a variable parent derives from its variations, or a row in a
+	 * table of the extension. "Save" means the save of the whole call, not of
+	 * one object. Its writes are part of the save: they roll back with the
+	 * change, and the callback can refuse the change.
 	 *
-	 * Call it inside the `woocommerce_extensible_abilities_init` action. Syncs
-	 * run only when the `extensible_abilities` feature is on, inside the
-	 * transaction of the ActionableAbility.
+	 * Call it inside the `woocommerce_extensible_abilities_init` action.
+	 * During-save callbacks run only when the `extensible_abilities` feature is on.
 	 *
-	 * A sync registered for a resource runs only when an object of that resource
-	 * was saved, deleted or trashed in the call. It runs once per call, not once per
-	 * object. It can run with no saved objects when a call only deletes, and then
-	 * it reads the deleted objects from the context.
+	 * A during-save callback registered for a resource runs only when an object
+	 * of that resource was saved, deleted or trashed in the call. It runs once per
+	 * call, not once per object. It can run with no saved objects when a call only
+	 * deletes, and then it reads the deleted objects from the context.
 	 *
-	 * @since 11.4.0
+	 * @since 11.5.0
 	 *
 	 * @param array $args {
-	 *     Sync arguments.
+	 *     During-save callback arguments.
 	 *
 	 *     @type string   $resource  Resource that an ActionableAbility saves, such as `product`.
-	 *     @type string   $namespace Slug of the extension that owns the sync, such as `subscriptions`.
+	 *     @type string   $namespace Slug of the extension that owns the callback, such as `subscriptions`.
 	 *     @type callable $callback  Receives `object[] $saved` and `array $context`.
-	 *                               `$saved` is every saved object of the sync's own resource. The context
+	 *                               `$saved` is every saved object of the callback's own resource. The context
 	 *                               describes the whole call.
 	 *                               `$context['ability']` is the name of the ability, such as
 	 *                               `woocommerce/product-update`.
@@ -780,7 +782,7 @@ class ExtensibleAbilities {
 	 *                               resource, the primary object first unless the call deleted it.
 	 *                               `$context['deleted']` is every object the call deleted for good, as it
 	 *                               was before the delete, with its ID. `$context['trashed']` is every object
-	 *                               the call moved to the trash; it can be restored, so a sync keeps what a
+	 *                               the call moved to the trash; it can be restored, so a callback keeps what a
 	 *                               restore needs.
 	 *                               `$context['fields']` is keyed by object: `$context['fields'][ $object ]`
 	 *                               is the `field => value` pairs that the call sent for that object. It
@@ -789,22 +791,22 @@ class ExtensibleAbilities {
 	 *                               not what the `set_callback` stored. A sent null is kept, so use
 	 *                               `array_key_exists()` to tell "clear the value" from "not sent". A value
 	 *                               that was refused is left out. An object that got no fields, or is not in
-	 *                               the call, gives an empty array. A sync writes the data kept outside the
+	 *                               the call, gives an empty array. A callback writes the data kept outside the
 	 *                               object from here, for every saved object and not only the first.
 	 *                               It returns a WP_Error to
 	 *                               refuse, and then every save of the call is undone. A thrown exception
 	 *                               refuses it too. The error gets the namespace in its data, and the 400
-	 *                               status when it has no status, as a validator's error does. A sync must not
+	 *                               status when it has no status, as a validator's error does. It must not
 	 *                               send email or make HTTP requests, because an undo does not reach outside
 	 *                               the database.
 	 * }
 	 */
-	public static function register_sync( array $args ): void {
-		if ( ! self::check_callback_args( $args, __METHOD__, 'sync', '11.4.0' ) ) {
+	public static function register_during_save( array $args ): void {
+		if ( ! self::check_callback_args( $args, __METHOD__, 'during-save callback', '11.5.0' ) ) {
 			return;
 		}
 
-		self::$syncs[ $args['resource'] ][] = $args;
+		self::$during_save[ $args['resource'] ][] = $args;
 	}
 
 	/**
@@ -1009,12 +1011,12 @@ class ExtensibleAbilities {
 	}
 
 	/**
-	 * Check the arguments of a validator, a sync or a prime callback, and report
-	 * the first problem with wc_doing_it_wrong().
+	 * Check the arguments of a validator, a save callback or a prime callback, and
+	 * report the first problem with wc_doing_it_wrong().
 	 *
-	 * @param array  $args    Validator, sync or prime arguments.
+	 * @param array  $args    Callback arguments.
 	 * @param string $method  Method that registers the callback.
-	 * @param string $kind    `validator`, `sync` or `prime callback`, for the message.
+	 * @param string $kind    Kind of callback, such as `validator`, for the message.
 	 * @param string $version Version that added the method.
 	 * @return bool Whether the arguments are valid.
 	 */
@@ -1316,15 +1318,15 @@ class ExtensibleAbilities {
 	}
 
 	/**
-	 * Syncs of a resource.
+	 * During-save callbacks of a resource.
 	 *
 	 * @internal
 	 *
 	 * @param string $resource_name Resource.
 	 * @return array<int, array<string, mixed>>
 	 */
-	public static function get_syncs( string $resource_name ): array {
-		return self::$syncs[ $resource_name ] ?? array();
+	public static function get_during_save( string $resource_name ): array {
+		return self::$during_save[ $resource_name ] ?? array();
 	}
 
 	/**
