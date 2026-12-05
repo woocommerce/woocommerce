@@ -31,11 +31,35 @@ class WC_Shortcode_Cart {
 			$address['postcode'] = isset( $_POST['calc_shipping_postcode'] ) ? wc_clean( wp_unslash( $_POST['calc_shipping_postcode'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Missing -- Shipping/cart nonce is verified; address fields are sanitized and validated.
 			$address['city']     = isset( $_POST['calc_shipping_city'] ) ? wc_clean( wp_unslash( $_POST['calc_shipping_city'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Missing -- Shipping/cart nonce is verified; address fields are sanitized and validated.
 
+			/** This filter is documented in templates/cart/shipping-calculator.php */
+			if ( empty( $address['country'] ) && ! apply_filters( 'woocommerce_shipping_calculator_enable_country', true ) ) {
+				$shipping_country   = WC()->customer->get_shipping_country();
+				$address['country'] = $shipping_country ? $shipping_country : WC()->countries->get_base_country();
+			}
+
+			$raw_postcode          = $address['postcode'];
+			$country_before_filter = $address['country'];
+
 			if ( $address['postcode'] ) {
 				$address['postcode'] = wc_format_postcode( $address['postcode'], $address['country'] );
 			}
 
 			$address = apply_filters( 'woocommerce_cart_calculate_shipping_address', $address );
+
+			if ( $address['country'] !== $country_before_filter && $address['postcode'] ) {
+				$postcode_to_format  = ( $raw_postcode && wc_format_postcode( $raw_postcode, $country_before_filter ) === $address['postcode'] ) ? $raw_postcode : $address['postcode'];
+				$address['postcode'] = wc_format_postcode( $postcode_to_format, $address['country'] );
+			}
+
+			if ( $address['country'] && $address['state'] ) {
+				$states = WC()->countries->get_states( $address['country'] );
+				if ( is_array( $states ) && ! isset( $states[ $address['state'] ] ) ) {
+					$state_key = array_search( wc_strtolower( $address['state'] ), array_map( 'wc_strtolower', $states ), true );
+					if ( false !== $state_key ) {
+						$address['state'] = $state_key;
+					}
+				}
+			}
 
 			if ( $address['postcode'] && ! WC_Validation::is_postcode( $address['postcode'], $address['country'] ) ) {
 				throw new Exception( __( 'Please enter a valid postcode / ZIP.', 'woocommerce' ) );
