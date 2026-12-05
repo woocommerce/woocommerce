@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Fix a wrong paid date being recorded on some new orders created at the same time as other orders.
