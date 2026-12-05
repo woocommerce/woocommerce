@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Show customer names in the store's name format on admin order screens when the admin uses a different profile language.

@@ -58,6 +58,13 @@ class WC_Countries {
 	private $country_locale_building = false;
 
 	/**
+	 * Full name formats translated into the site locale, keyed by locale.
+	 *
+	 * @var array<string, string>
+	 */
+	private $site_locale_full_name_formats = array();
+
+	/**
 	 * Locale most recently resolved by get_cache_locale().
 	 *
 	 * @var string|null
@@ -799,6 +806,49 @@ class WC_Countries {
 	}
 
 	/**
+	 * Format a customer's full name from their first and last name.
+	 *
+	 * Uses the store's locale rather than the current user's, so that a customer's name reads the same in
+	 * every context. For example, an admin who has set their profile language to Chinese should still see
+	 * "Rachel Green" rather than "GreenRachel" for a customer of an English store.
+	 *
+	 * @since n.e.x.t
+	 *
+	 * @param string $first_name First name.
+	 * @param string $last_name  Last name.
+	 * @return string
+	 */
+	public function get_formatted_full_name( $first_name, $last_name ) {
+		return sprintf( $this->get_full_name_format(), $first_name, $last_name );
+	}
+
+	/**
+	 * Get the translated full name format for the store's locale.
+	 *
+	 * When the current request runs in a different locale than the store (e.g. an admin with their own
+	 * profile language), the format is looked up in the store's locale once per request and cached.
+	 *
+	 * @return string Format with %1$s for the first name and %2$s for the last name.
+	 */
+	private function get_full_name_format() {
+		$site_locale = get_locale();
+
+		if ( $this->get_cache_locale() === $site_locale ) {
+			/* translators: 1: first name 2: last name */
+			return _x( '%1$s %2$s', 'full name', 'woocommerce' );
+		}
+
+		if ( ! isset( $this->site_locale_full_name_formats[ $site_locale ] ) ) {
+			wc_switch_to_site_locale();
+			/* translators: 1: first name 2: last name */
+			$this->site_locale_full_name_formats[ $site_locale ] = _x( '%1$s %2$s', 'full name', 'woocommerce' );
+			wc_restore_locale();
+		}
+
+		return $this->site_locale_full_name_formats[ $site_locale ];
+	}
+
+	/**
 	 * Get country address format.
 	 *
 	 * @param  array  $args Arguments.
@@ -851,12 +901,7 @@ class WC_Countries {
 				array(
 					'{first_name}'       => $args['first_name'],
 					'{last_name}'        => $args['last_name'],
-					'{name}'             => sprintf(
-						/* translators: 1: first name 2: last name */
-						_x( '%1$s %2$s', 'full name', 'woocommerce' ),
-						$args['first_name'],
-						$args['last_name']
-					),
+					'{name}'             => $this->get_formatted_full_name( $args['first_name'], $args['last_name'] ),
 					'{company}'          => $args['company'],
 					'{address_1}'        => $args['address_1'],
 					'{address_2}'        => $args['address_2'],
@@ -866,14 +911,7 @@ class WC_Countries {
 					'{country}'          => $full_country,
 					'{first_name_upper}' => wc_strtoupper( $args['first_name'] ),
 					'{last_name_upper}'  => wc_strtoupper( $args['last_name'] ),
-					'{name_upper}'       => wc_strtoupper(
-						sprintf(
-							/* translators: 1: first name 2: last name */
-							_x( '%1$s %2$s', 'full name', 'woocommerce' ),
-							$args['first_name'],
-							$args['last_name']
-						)
-					),
+					'{name_upper}'       => wc_strtoupper( $this->get_formatted_full_name( $args['first_name'], $args['last_name'] ) ),
 					'{company_upper}'    => wc_strtoupper( $args['company'] ),
 					'{address_1_upper}'  => wc_strtoupper( $args['address_1'] ),
 					'{address_2_upper}'  => wc_strtoupper( $args['address_2'] ),
