@@ -283,6 +283,11 @@ class WC_REST_Orders_V2_Controller extends WC_REST_CRUD_Controller {
 		unset( $data['order_id'] );
 		unset( $data['type'] );
 
+		// Fee lines expose their tax status; product lines don't, as an empty stored value isn't the status the line uses.
+		if ( $item instanceof WC_Order_Item_Product ) {
+			unset( $data['tax_status'] );
+		}
+
 		// Expand meta_data to include user-friendly values.
 		$formatted_meta_data = $item->get_all_formatted_meta_data( null );
 

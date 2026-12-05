@@ -8,6 +8,7 @@
 declare( strict_types=1 );
 
 use Automattic\WooCommerce\Enums\OrderStatus;
+use Automattic\WooCommerce\Enums\ProductTaxStatus;
 use Automattic\WooCommerce\Internal\CostOfGoodsSold\CogsAwareUnitTestSuiteTrait;
 
 /**
@@ -961,5 +962,577 @@ class WC_Order_Item_Product_Test extends WC_Unit_Test_Case {
 
 		$this->assertSame( $this->product->get_id(), $item->get_product()->get_id(), 'get_product() should resolve to the simple product once variation_id is cleared.' );
 		$this->assertSame( 'blue', $item->get_meta( 'color' ), 'Accepted behavior: the stale "color" attribute meta survives the switch because clearing it blindly could delete a merchant\'s own custom meta. Removing it is tracked in #66733.' );
+	}
+
+	/**
+	 * @testdox A line keeps the tax status it was added with when the product's status changes later.
+	 */
+	public function test_new_line_keeps_tax_status_after_product_changes(): void {
+		$rates   = $this->enable_taxes();
+		$product = $this->create_taxed_product( ProductTaxStatus::TAXABLE, '' );
+		$order   = wc_create_order();
+		$order->add_product( $product, 1 );
+		$order = $this->save_and_reload( $order, OrderStatus::PENDING );
+
+		$product->set_tax_status( ProductTaxStatus::NONE );
+		$product->save();
+		$order->calculate_totals( true );
+
+		$item = $this->get_line_for_product( $order, $product );
+		$this->assertSame( ProductTaxStatus::TAXABLE, $item->get_tax_status(), 'The line should keep the status the product had when it was added.' );
+		$this->assertSame( array( $rates['standard'] => '20' ), $item->get_taxes()['total'], 'The line should still be taxed at the standard rate.' );
+	}
+
+	/**
+	 * @testdox set_product() records the product's tax status, and the data store saves and reads it.
+	 */
+	public function test_set_product_records_tax_status(): void {
+		$product = $this->create_taxed_product( ProductTaxStatus::SHIPPING, '' );
+		$item    = new WC_Order_Item_Product();
+		$item->set_product( $product );
+		$item->save();
+
+		$this->assertSame( ProductTaxStatus::SHIPPING, get_metadata( 'order_item', $item->get_id(), '_tax_status', true ), 'The status should be saved in the _tax_status meta.' );
+
+		$product->set_tax_status( ProductTaxStatus::TAXABLE );
+		$product->save();
+
+		$reloaded = new WC_Order_Item_Product( $item->get_id() );
+		$this->assertSame( ProductTaxStatus::SHIPPING, $reloaded->get_tax_status(), 'The saved status should be read back instead of the product status.' );
+		$this->assertNotContains( '_tax_status', array_map( fn( $meta ) => $meta->key, $reloaded->get_meta_data() ), 'The _tax_status meta should be internal.' );
+	}
+
+	/**
+	 * @testdox On a paid order, an older line with no tax and no rate stays untaxed and shipping keeps its tax.
+	 * @testWith ["processing"]
+	 *           ["cancelled"]
+	 * @param string $status Order status; cancelled orders count as paid through their paid date.
+	 */
+	public function test_paid_order_older_untaxed_line_keeps_shipping_tax( string $status ): void {
+		$rates   = $this->enable_taxes();
+		$product = $this->create_taxed_product( ProductTaxStatus::NONE, '' );
+		$order   = wc_create_order();
+		$this->add_older_line( $order, $product, array() );
+		$this->add_shipping_line( $order, 5, array( $rates['standard'] => '1' ) );
+		$order = $this->save_and_reload( $order, $status );
+
+		$product->set_tax_status( ProductTaxStatus::TAXABLE );
+		$product->save();
+		$order->calculate_totals( true );
+
+		$item = $this->get_line_for_product( $order, $product );
+		$this->assertSame( ProductTaxStatus::SHIPPING, $item->get_tax_status(), 'The line should be read as "Shipping only" so the shipping tax is kept.' );
+		$this->assertSame( array(), $item->get_taxes()['total'], 'The line should still have no tax rate.' );
+		$this->assertEquals( 0, $item->get_total_tax(), 'The line should still have no tax.' );
+		$this->assertEquals( 1, $order->get_shipping_tax(), 'The shipping tax should be kept.' );
+		$this->assertFalse( metadata_exists( 'order_item', $item->get_id(), '_tax_status' ), 'Nothing should be stored for an older line.' );
+	}
+
+	/**
+	 * @testdox On a paid order, an older untaxed line next to a taxed line stays untaxed and shipping tax is unchanged.
+	 */
+	public function test_paid_order_older_untaxed_line_next_to_taxed_line(): void {
+		$rates          = $this->enable_taxes();
+		$taxed_product  = $this->create_taxed_product( ProductTaxStatus::TAXABLE, '' );
+		$exempt_product = $this->create_taxed_product( ProductTaxStatus::NONE, '' );
+		$order          = wc_create_order();
+		$this->add_older_line( $order, $taxed_product, array( $rates['standard'] => '20' ) );
+		$this->add_older_line( $order, $exempt_product, array() );
+		$this->add_shipping_line( $order, 10, array( $rates['standard'] => '2' ) );
+		$order = $this->save_and_reload( $order, OrderStatus::PROCESSING );
+
+		$exempt_product->set_tax_status( ProductTaxStatus::TAXABLE );
+		$exempt_product->save();
+		$order->calculate_totals( true );
+
+		$exempt_item = $this->get_line_for_product( $order, $exempt_product );
+		$this->assertSame( ProductTaxStatus::NONE, $exempt_item->get_tax_status(), 'The untaxed line should be read as "no tax charged".' );
+		$this->assertSame( array(), $exempt_item->get_taxes()['total'], 'The untaxed line should still have no tax rate.' );
+		$this->assertSame( array( $rates['standard'] => '20' ), $this->get_line_for_product( $order, $taxed_product )->get_taxes()['total'], 'The taxed line should keep its tax.' );
+		$this->assertEquals( 2, $order->get_shipping_tax(), 'The shipping tax should be unchanged.' );
+	}
+
+	/**
+	 * @testdox On a paid order with several older untaxed lines, shipping keeps its tax.
+	 */
+	public function test_paid_order_several_older_untaxed_lines_keep_shipping_tax(): void {
+		$rates    = $this->enable_taxes();
+		$products = array(
+			$this->create_taxed_product( ProductTaxStatus::NONE, '' ),
+			$this->create_taxed_product( ProductTaxStatus::SHIPPING, '' ),
+		);
+		$order    = wc_create_order();
+		foreach ( $products as $product ) {
+			$this->add_older_line( $order, $product, array() );
+		}
+		$this->add_shipping_line( $order, 10, array( $rates['standard'] => '2' ) );
+		$order = $this->save_and_reload( $order, OrderStatus::COMPLETED );
+
+		foreach ( $products as $product ) {
+			$product->set_tax_status( ProductTaxStatus::TAXABLE );
+			$product->save();
+		}
+		$order->calculate_totals( true );
+
+		foreach ( $products as $product ) {
+			$this->assertSame( array(), $this->get_line_for_product( $order, $product )->get_taxes()['total'], 'Each untaxed line should still have no tax rate.' );
+		}
+		$this->assertEquals( 2, $order->get_shipping_tax(), 'The shipping tax should be unchanged.' );
+	}
+
+	/**
+	 * @testdox On a paid order, an older line with a 0% rate keeps that rate.
+	 */
+	public function test_paid_order_older_line_keeps_zero_rate(): void {
+		$rates   = $this->enable_taxes();
+		$product = $this->create_taxed_product( ProductTaxStatus::TAXABLE, 'zero-rate' );
+		$order   = wc_create_order();
+		$this->add_older_line( $order, $product, array( $rates['zero'] => '0' ) );
+		$order = $this->save_and_reload( $order, OrderStatus::PROCESSING );
+
+		$product->set_tax_status( ProductTaxStatus::NONE );
+		$product->save();
+		$order->calculate_totals( true );
+
+		$item = $this->get_line_for_product( $order, $product );
+		$this->assertSame( ProductTaxStatus::TAXABLE, $item->get_tax_status(), 'A line with a rate should be taxable.' );
+		$this->assertSame( array( $rates['zero'] => '0' ), $item->get_taxes()['total'], 'The 0% rate should stay on the line.' );
+	}
+
+	/**
+	 * @testdox On an unpaid order, an older line follows the product's tax status on every recalculation.
+	 */
+	public function test_unpaid_order_older_line_follows_product_on_every_recalculation(): void {
+		$rates   = $this->enable_taxes();
+		$product = $this->create_taxed_product( ProductTaxStatus::NONE, '' );
+		$order   = wc_create_order();
+		$this->add_older_line( $order, $product, array() );
+		$order = $this->save_and_reload( $order, OrderStatus::PENDING );
+
+		$product->set_tax_status( ProductTaxStatus::TAXABLE );
+		$product->save();
+		$order->calculate_totals( true );
+		$order = $this->save_and_reload( $order, OrderStatus::PENDING );
+
+		$this->assertSame( array( $rates['standard'] => '20' ), $this->get_line_for_product( $order, $product )->get_taxes()['total'], 'The first recalculation should tax the line like the product.' );
+
+		$product->set_tax_status( ProductTaxStatus::NONE );
+		$product->save();
+		$order->calculate_totals( true );
+
+		$item = $this->get_line_for_product( $order, $product );
+		$this->assertSame( array(), $item->get_taxes()['total'], 'The second recalculation should follow the product again.' );
+		$this->assertFalse( metadata_exists( 'order_item', $item->get_id(), '_tax_status' ), 'Nothing should be stored for an older line while the order is unpaid.' );
+	}
+
+	/**
+	 * @testdox On a paid order, shipping keeps the rate of the class it was charged in when a line in another class has a rate.
+	 */
+	public function test_paid_order_shipping_keeps_tax_class_of_untaxed_line(): void {
+		$rates           = $this->enable_taxes();
+		$reduced_product = $this->create_taxed_product( ProductTaxStatus::TAXABLE, 'reduced-rate' );
+		$shipping_only   = $this->create_taxed_product( ProductTaxStatus::SHIPPING, '' );
+		$order           = wc_create_order();
+		$this->add_older_line( $order, $reduced_product, array( $rates['reduced'] => '5' ) );
+		$this->add_older_line( $order, $shipping_only, array() );
+		$this->add_shipping_line( $order, 10, array( $rates['standard'] => '2' ) );
+		$order = $this->save_and_reload( $order, OrderStatus::PROCESSING );
+
+		$order->calculate_totals( true );
+
+		$this->assertSame( ProductTaxStatus::SHIPPING, $this->get_line_for_product( $order, $shipping_only )->get_tax_status(), 'The untaxed standard line should be read as "Shipping only".' );
+		$this->assertEquals( 2, $order->get_shipping_tax(), 'Shipping should stay taxed at the standard rate, not the reduced one.' );
+		$this->assertSame( array( $rates['reduced'] => '5' ), $this->get_line_for_product( $order, $reduced_product )->get_taxes()['total'], 'The reduced line should keep its tax.' );
+	}
+
+	/**
+	 * @testdox On a paid order, an older untaxed line is "no tax charged" when shipping was taxed in another class.
+	 */
+	public function test_paid_order_untaxed_line_is_none_when_shipping_taxed_in_other_class(): void {
+		$rates   = $this->enable_taxes();
+		$product = $this->create_taxed_product( ProductTaxStatus::TAXABLE, 'reduced-rate' );
+		$order   = wc_create_order();
+		$this->add_older_line( $order, $product, array() );
+		$this->add_shipping_line( $order, 10, array( $rates['standard'] => '2' ) );
+		$order = $this->save_and_reload( $order, OrderStatus::PROCESSING );
+
+		$this->assertSame( ProductTaxStatus::NONE, $this->get_line_for_product( $order, $product )->get_tax_status() );
+	}
+
+	/**
+	 * @testdox On a paid order, a shipping rate deleted since the sale counts as the untaxed line's class.
+	 */
+	public function test_paid_order_deleted_shipping_rate_counts_as_line_class(): void {
+		$this->enable_taxes();
+		$deleted_rate_id = WC_Tax::_insert_tax_rate( $this->get_tax_rate_args( '10.0000', '' ) );
+		WC_Tax::_delete_tax_rate( $deleted_rate_id );
+
+		$product = $this->create_taxed_product( ProductTaxStatus::NONE, 'reduced-rate' );
+		$order   = wc_create_order();
+		$this->add_older_line( $order, $product, array() );
+		$this->add_shipping_line( $order, 10, array( $deleted_rate_id => '1' ) );
+		$order = $this->save_and_reload( $order, OrderStatus::PROCESSING );
+
+		$this->assertSame( ProductTaxStatus::SHIPPING, $this->get_line_for_product( $order, $product )->get_tax_status() );
+	}
+
+	/**
+	 * @testdox On a paid order, an older line without tax is "no tax charged" when shipping has no tax either.
+	 */
+	public function test_paid_order_untaxed_line_without_shipping_tax_is_none(): void {
+		$this->enable_taxes();
+		$product = $this->create_taxed_product( ProductTaxStatus::TAXABLE, '' );
+		$order   = wc_create_order();
+		$this->add_older_line( $order, $product, array() );
+		$this->add_shipping_line( $order, 10, array() );
+		$order = $this->save_and_reload( $order, OrderStatus::PROCESSING );
+
+		$order->calculate_totals( true );
+
+		$item = $this->get_line_for_product( $order, $product );
+		$this->assertSame( ProductTaxStatus::NONE, $item->get_tax_status(), 'The line should be read as "no tax charged".' );
+		$this->assertSame( array(), $item->get_taxes()['total'], 'The line should still have no tax rate.' );
+	}
+
+	/**
+	 * @testdox On a paid order, an older line with no tax gets its status from what the order charged, whatever its product says.
+	 * @dataProvider provide_paid_orders_of_an_older_untaxed_line
+	 *
+	 * @param callable $pay_order Puts the order in the paid state of the case; receives the test, the order and the rate IDs, and returns the saved order.
+	 * @param string   $expected  The tax status the line gets.
+	 */
+	public function test_paid_order_older_untaxed_line_gets_status_from_what_was_charged( callable $pay_order, string $expected ): void {
+		$rates   = $this->enable_taxes();
+		$product = $this->create_taxed_product( ProductTaxStatus::TAXABLE, '' );
+		$order   = wc_create_order();
+		$this->add_older_line( $order, $product, array() );
+		$order = $pay_order( $this, $order, $rates );
+
+		$this->assertSame( $expected, $this->get_line_for_product( $order, $product )->get_tax_status() );
+
+		$product->delete( true );
+		$item = $this->get_line_for_product( wc_get_order( $order->get_id() ), $product );
+		$this->assertSame( $expected, $item->get_tax_status(), 'Deleting the product should not change the line.' );
+
+		$item->save();
+		$this->assertFalse( metadata_exists( 'order_item', $item->get_id(), '_tax_status' ), 'Nothing should be stored for an older line.' );
+	}
+
+	/**
+	 * Data provider for test_paid_order_older_untaxed_line_gets_status_from_what_was_charged.
+	 *
+	 * @return array
+	 */
+	public function provide_paid_orders_of_an_older_untaxed_line(): array {
+		return array(
+			'paid status processing, no paid date' => array(
+				static fn( self $test, WC_Order $order ) => $test->pay_order_by_status_alone( $order, OrderStatus::PROCESSING ),
+				ProductTaxStatus::NONE,
+			),
+			'paid status completed, no paid date'  => array(
+				static fn( self $test, WC_Order $order ) => $test->pay_order_by_status_alone( $order, OrderStatus::COMPLETED ),
+				ProductTaxStatus::NONE,
+			),
+			'refunded after it was paid'           => array(
+				static fn( self $test, WC_Order $order ) => $test->pay_order_then_set_status( $order, OrderStatus::REFUNDED ),
+				ProductTaxStatus::NONE,
+			),
+			'cancelled after it was paid'          => array(
+				static fn( self $test, WC_Order $order ) => $test->pay_order_then_set_status( $order, OrderStatus::CANCELLED ),
+				ProductTaxStatus::NONE,
+			),
+			'only shipping taxed'                  => array(
+				static function ( self $test, WC_Order $order, array $rates ) {
+					$test->add_shipping_line( $order, 10, array( $rates['standard'] => '2' ) );
+					return $test->save_and_reload( $order, OrderStatus::PROCESSING );
+				},
+				ProductTaxStatus::SHIPPING,
+			),
+			'only a later shipping line taxed'     => array(
+				static function ( self $test, WC_Order $order, array $rates ) {
+					$test->add_shipping_line( $order, 5, array() );
+					$test->add_shipping_line( $order, 10, array( $rates['standard'] => '2' ) );
+					return $test->save_and_reload( $order, OrderStatus::PROCESSING );
+				},
+				ProductTaxStatus::SHIPPING,
+			),
+			'shipping and another line taxed'      => array(
+				static function ( self $test, WC_Order $order, array $rates ) {
+					$test->add_older_line( $order, $test->create_taxed_product( ProductTaxStatus::TAXABLE, '' ), array( $rates['standard'] => '20' ) );
+					$test->add_shipping_line( $order, 10, array( $rates['standard'] => '2' ) );
+					return $test->save_and_reload( $order, OrderStatus::PROCESSING );
+				},
+				ProductTaxStatus::NONE,
+			),
+		);
+	}
+
+	/**
+	 * @testdox An older line that has $carried is taxable once its order is paid, and follows its product before that.
+	 *
+	 * @testWith ["a tax amount", "20", "20"]
+	 *           ["tax before a full discount", "0", "20"]
+	 *           ["a refunded tax amount", "-20", "-20"]
+	 *           ["a 0% rate", "0", "0"]
+	 *
+	 * @param string $carried  Description of the tax on the line.
+	 * @param string $total    Line tax total at the standard rate.
+	 * @param string $subtotal Line tax subtotal at the standard rate.
+	 */
+	public function test_older_line_with_a_rate_is_taxable_once_paid( string $carried, string $total, string $subtotal ): void {
+		$rates   = $this->enable_taxes();
+		$product = $this->create_taxed_product( ProductTaxStatus::NONE, '' );
+		$order   = wc_create_order();
+		$item    = new WC_Order_Item_Product();
+		$item->set_product( $product );
+		$item->set_tax_status( '' );
+		$item->set_taxes(
+			array(
+				'total'    => array( $rates['standard'] => $total ),
+				'subtotal' => array( $rates['standard'] => $subtotal ),
+			)
+		);
+		$order->add_item( $item );
+		$order->set_status( OrderStatus::PENDING );
+		$order->save();
+
+		$this->assertSame( ProductTaxStatus::NONE, $this->get_line_for_product( wc_get_order( $order->get_id() ), $product )->get_tax_status(), "A line with $carried should follow its product while the order is unpaid." );
+
+		$order->set_status( OrderStatus::PROCESSING );
+		$order->save();
+		$this->assertSame( ProductTaxStatus::TAXABLE, $this->get_line_for_product( wc_get_order( $order->get_id() ), $product )->get_tax_status(), "A line with $carried should be taxable once the order is paid." );
+
+		$product->delete( true );
+		$this->assertSame( ProductTaxStatus::TAXABLE, $this->get_line_for_product( wc_get_order( $order->get_id() ), $product )->get_tax_status(), "A line with $carried should not change when its product is deleted." );
+	}
+
+	/**
+	 * @testdox An older line with no tax follows its product while its order is $order_status.
+	 *
+	 * @testWith ["pending"]
+	 *           ["on-hold"]
+	 *           ["failed"]
+	 *
+	 * @param string $order_status An order status that is not a paid one.
+	 */
+	public function test_unpaid_order_older_untaxed_line_follows_product( string $order_status ): void {
+		$this->enable_taxes();
+		$product = $this->create_taxed_product( ProductTaxStatus::NONE, '' );
+		$order   = wc_create_order();
+		$this->add_older_line( $order, $product, array() );
+		$order = $this->save_and_reload( $order, $order_status );
+
+		foreach ( array( ProductTaxStatus::NONE, ProductTaxStatus::SHIPPING, ProductTaxStatus::TAXABLE ) as $product_status ) {
+			$product->set_tax_status( $product_status );
+			$product->save();
+
+			$this->assertSame( $product_status, $this->get_line_for_product( wc_get_order( $order->get_id() ), $product )->get_tax_status(), "The line should follow its product when the product is $product_status." );
+		}
+
+		$product->delete( true );
+		$this->assertSame( ProductTaxStatus::TAXABLE, $this->get_line_for_product( wc_get_order( $order->get_id() ), $product )->get_tax_status(), 'A line whose product is gone should be taxable, as before the status was stored.' );
+	}
+
+	/**
+	 * @testdox An older line taxed while its order was unpaid stays taxable when the order is paid in the same request.
+	 */
+	public function test_older_line_taxed_while_unpaid_stays_taxable_once_paid(): void {
+		$rates   = $this->enable_taxes();
+		$product = $this->create_taxed_product( ProductTaxStatus::TAXABLE, '' );
+		$order   = wc_create_order();
+		$this->add_older_line( $order, $product, array() );
+		$order = $this->save_and_reload( $order, OrderStatus::PENDING );
+		$line  = $this->get_line_for_product( $order, $product );
+		$this->assertSame( ProductTaxStatus::TAXABLE, $line->get_tax_status(), 'Precondition: the line follows its taxable product.' );
+
+		// A recalculation taxes the line, the order is paid, and the product stops being taxable.
+		$line->set_taxes(
+			array(
+				'total'    => array( $rates['standard'] => '20' ),
+				'subtotal' => array( $rates['standard'] => '20' ),
+			)
+		);
+		$order->set_status( OrderStatus::PROCESSING );
+		$product->set_tax_status( ProductTaxStatus::NONE );
+		$product->save();
+
+		$this->assertSame( ProductTaxStatus::TAXABLE, $line->get_tax_status() );
+	}
+
+	/**
+	 * Give the order a paid status and no paid date.
+	 *
+	 * @param WC_Order $order  Order.
+	 * @param string   $status A paid order status.
+	 * @return WC_Order
+	 */
+	private function pay_order_by_status_alone( WC_Order $order, string $status ): WC_Order {
+		$order = $this->save_and_reload( $order, $status );
+		$order->set_date_paid( null );
+		$order->save();
+
+		$order = wc_get_order( $order->get_id() );
+		$this->assertNull( $order->get_date_paid(), 'Precondition: the order is paid by its status alone.' );
+
+		return $order;
+	}
+
+	/**
+	 * Pay the order, then give it a status that is not a paid one.
+	 *
+	 * @param WC_Order $order        Order.
+	 * @param string   $later_status The status the order takes after it was paid.
+	 * @return WC_Order
+	 */
+	private function pay_order_then_set_status( WC_Order $order, string $later_status ): WC_Order {
+		$order = $this->save_and_reload( $order, OrderStatus::PROCESSING );
+		$order->set_status( $later_status );
+		$order->save();
+
+		$order = wc_get_order( $order->get_id() );
+		$this->assertFalse( $order->is_paid(), 'Precondition: the order no longer has a paid status.' );
+		$this->assertNotNull( $order->get_date_paid(), 'Precondition: the order keeps its paid date.' );
+
+		return $order;
+	}
+
+	/**
+	 * Turn taxes on and add a standard 20%, a reduced 5% and a 0% rate, all applying to shipping.
+	 *
+	 * @return array<string, int> Rate IDs keyed by standard, reduced and zero.
+	 */
+	private function enable_taxes(): array {
+		update_option( 'woocommerce_calc_taxes', 'yes' );
+		update_option( 'woocommerce_tax_based_on', 'base' );
+		update_option( 'woocommerce_shipping_tax_class', 'inherit' );
+		update_option( 'woocommerce_prices_include_tax', 'no' );
+
+		$tax_classes = array(
+			'reduced-rate' => 'Reduced rate',
+			'zero-rate'    => 'Zero rate',
+		);
+		foreach ( $tax_classes as $slug => $name ) {
+			if ( ! in_array( $slug, WC_Tax::get_tax_class_slugs(), true ) ) {
+				WC_Tax::create_tax_class( $name, $slug );
+			}
+		}
+
+		return array(
+			'standard' => WC_Tax::_insert_tax_rate( $this->get_tax_rate_args( '20.0000', '' ) ),
+			'reduced'  => WC_Tax::_insert_tax_rate( $this->get_tax_rate_args( '5.0000', 'reduced-rate' ) ),
+			'zero'     => WC_Tax::_insert_tax_rate( $this->get_tax_rate_args( '0.0000', 'zero-rate' ) ),
+		);
+	}
+
+	/**
+	 * Arguments for a tax rate that applies everywhere and to shipping.
+	 *
+	 * @param string $rate      Rate percent.
+	 * @param string $tax_class Tax class slug.
+	 * @return array
+	 */
+	private function get_tax_rate_args( string $rate, string $tax_class ): array {
+		return array(
+			'tax_rate_country'  => '',
+			'tax_rate_state'    => '',
+			'tax_rate'          => $rate,
+			'tax_rate_name'     => 'Tax',
+			'tax_rate_priority' => '1',
+			'tax_rate_compound' => '0',
+			'tax_rate_shipping' => '1',
+			'tax_rate_order'    => '1',
+			'tax_rate_class'    => $tax_class,
+		);
+	}
+
+	/**
+	 * Create a product priced 100 with the given tax status and class.
+	 *
+	 * @param string $tax_status Tax status.
+	 * @param string $tax_class  Tax class slug.
+	 * @return WC_Product_Simple
+	 */
+	private function create_taxed_product( string $tax_status, string $tax_class ): WC_Product_Simple {
+		return WC_Helper_Product::create_simple_product(
+			true,
+			array(
+				'regular_price' => 100,
+				'tax_status'    => $tax_status,
+				'tax_class'     => $tax_class,
+			)
+		);
+	}
+
+	/**
+	 * Add a line priced 100 with the given taxes and no stored tax status, as saved before the status was stored.
+	 *
+	 * @param WC_Order   $order   Order.
+	 * @param WC_Product $product Product.
+	 * @param array      $taxes   Line taxes keyed by rate ID.
+	 */
+	private function add_older_line( WC_Order $order, WC_Product $product, array $taxes ): void {
+		$item = new WC_Order_Item_Product();
+		$item->set_product( $product );
+		$item->set_tax_status( '' );
+		$item->set_quantity( 1 );
+		$item->set_subtotal( 100 );
+		$item->set_total( 100 );
+		$item->set_taxes(
+			array(
+				'total'    => $taxes,
+				'subtotal' => $taxes,
+			)
+		);
+		$order->add_item( $item );
+	}
+
+	/**
+	 * Add a flat rate shipping line.
+	 *
+	 * @param WC_Order $order Order.
+	 * @param float    $total Shipping cost.
+	 * @param array    $taxes Shipping taxes keyed by rate ID.
+	 */
+	private function add_shipping_line( WC_Order $order, float $total, array $taxes ): void {
+		$item = new WC_Order_Item_Shipping();
+		$item->set_method_title( 'Flat rate' );
+		$item->set_method_id( 'flat_rate' );
+		$item->set_total( $total );
+		$item->set_taxes( array( 'total' => $taxes ) );
+		$order->add_item( $item );
+	}
+
+	/**
+	 * Save the order with the given status and read it back from the database.
+	 *
+	 * @param WC_Order $order  Order.
+	 * @param string   $status Order status. A cancelled order is given a paid date.
+	 * @return WC_Order
+	 */
+	private function save_and_reload( WC_Order $order, string $status ): WC_Order {
+		$order->set_status( $status );
+		if ( OrderStatus::CANCELLED === $status ) {
+			$order->set_date_paid( time() );
+		}
+		$order->update_taxes();
+		$order->save();
+
+		return wc_get_order( $order->get_id() );
+	}
+
+	/**
+	 * Find the order's line for a product.
+	 *
+	 * @param WC_Order   $order   Order.
+	 * @param WC_Product $product Product.
+	 * @return WC_Order_Item_Product
+	 */
+	private function get_line_for_product( WC_Order $order, WC_Product $product ): WC_Order_Item_Product {
+		foreach ( $order->get_items() as $item ) {
+			if ( $item->get_product_id() === $product->get_id() ) {
+				return $item;
+			}
+		}
+		$this->fail( 'The order has no line for the product.' );
 	}
 }

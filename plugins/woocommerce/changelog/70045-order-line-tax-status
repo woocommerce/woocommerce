@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Recalculating an order uses the tax status each product line was sold with, even after the product's status changed or it was deleted.
