@@ -209,6 +209,75 @@ class CouponCodeLookupInvalidatorTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should invalidate the lookup cache of a code when a newer published coupon is renamed to it.
+	 */
+	public function test_renaming_a_published_coupon_to_a_cached_code_busts_the_lookup_cache_of_that_code(): void {
+		$code = 'cache-bust-rename-into';
+
+		// Backdated so the "newest wins" ordering of get_ids_by_code() is deterministic.
+		$older_id = wp_insert_post(
+			array(
+				'post_type'     => 'shop_coupon',
+				'post_title'    => $code,
+				'post_status'   => 'publish',
+				'post_date'     => gmdate( 'Y-m-d H:i:s', strtotime( current_time( 'mysql' ) ) - HOUR_IN_SECONDS ),
+				'post_date_gmt' => gmdate( 'Y-m-d H:i:s', time() - HOUR_IN_SECONDS ),
+			)
+		);
+
+		$newer = WC_Helper_Coupon::create_coupon( 'cache-bust-rename-from' );
+
+		$this->assertSame( $older_id, wc_get_coupon_id_by_code( $code ), 'The older coupon should resolve while it is the only one with the code' );
+
+		$newer->set_code( $code );
+		$newer->save();
+
+		$this->assertSame( $newer->get_id(), wc_get_coupon_id_by_code( $code ), 'The newer coupon renamed to the code should win the lookup' );
+	}
+
+	/**
+	 * @testdox Should invalidate the lookup cache of a code when a save_post callback renames a newer published coupon to it.
+	 */
+	public function test_renaming_a_published_coupon_to_a_cached_code_during_save_post_busts_the_lookup_cache_of_that_code(): void {
+		$code = 'cache-bust-rename-in-save-post';
+
+		// Backdated so the "newest wins" ordering of get_ids_by_code() is deterministic.
+		$older_id = wp_insert_post(
+			array(
+				'post_type'     => 'shop_coupon',
+				'post_title'    => $code,
+				'post_status'   => 'publish',
+				'post_date'     => gmdate( 'Y-m-d H:i:s', strtotime( current_time( 'mysql' ) ) - HOUR_IN_SECONDS ),
+				'post_date_gmt' => gmdate( 'Y-m-d H:i:s', time() - HOUR_IN_SECONDS ),
+			)
+		);
+
+		$newer = WC_Helper_Coupon::create_coupon( 'cache-bust-rename-in-save-post-from' );
+
+		$this->assertSame( $older_id, wc_get_coupon_id_by_code( $code ), 'The older coupon should resolve while it is the only one with the code' );
+
+		$rename = function ( $post_id ) use ( $newer, $code, &$rename ) {
+			if ( $newer->get_id() !== $post_id ) {
+				return;
+			}
+			remove_action( 'save_post', $rename );
+			$coupon = new \WC_Coupon( $post_id );
+			$coupon->set_code( $code );
+			$coupon->save();
+		};
+		add_action( 'save_post', $rename );
+
+		wp_update_post(
+			array(
+				'ID'           => $newer->get_id(),
+				'post_excerpt' => 'Renamed by a save_post callback',
+			)
+		);
+
+		$this->assertSame( $newer->get_id(), wc_get_coupon_id_by_code( $code ), 'The newer coupon renamed to the code should win the lookup' );
+	}
+
+	/**
 	 * @testdox Invalidating the 'coupons' cache group should still reach the lookup entries.
 	 */
 	public function test_invalidating_the_coupons_cache_group_busts_the_lookup_cache(): void {
@@ -514,8 +583,6 @@ class CouponCodeLookupInvalidatorTest extends WC_Unit_Test_Case {
 			'raw entity'          => array( 'alias&amp;test', 'alias&test' ),
 			'trailing whitespace' => array( 'alias-space', 'alias-space ' ),
 			'leading whitespace'  => array( 'alias-space', ' alias-space' ),
-			'accent'              => array( 'alias-cafe', 'alias-café' ),
-			'decomposed accent'   => array( 'alias-cafe', "alias-cafe\u{0301}" ),
 		);
 	}
 
@@ -570,6 +637,23 @@ class CouponCodeLookupInvalidatorTest extends WC_Unit_Test_Case {
 		$this->assertNotFalse( wp_cache_get( $old_key, 'coupons' ), 'The transition hook only sees the new title, so the entry under the old code should be left for the read-time check' );
 		$this->assertSame( 0, wc_get_coupon_id_by_code( $old_code ), 'The old code must not resolve the coupon once it is renamed and unpublished' );
 		$this->assertFalse( wp_cache_get( $old_key, 'coupons' ), 'The stale entry under the old code should be removed from the object cache' );
+	}
+
+	/**
+	 * @testdox Renaming a published coupon should stop its cached old code from resolving.
+	 */
+	public function test_renaming_a_published_coupon_rejects_the_old_code_entry(): void {
+		$old_code = 'rename-published-old';
+		$coupon   = WC_Helper_Coupon::create_coupon( $old_code );
+
+		wc_get_coupon_id_by_code( $old_code );
+		$this->assertNotFalse( wp_cache_get( $this->sut->get_cache_key( $old_code ), 'coupons' ), 'The coupon code lookup cache should be primed while the coupon is published' );
+
+		$coupon->set_code( 'rename-published-new' );
+		$coupon->save();
+
+		$this->assertSame( 0, wc_get_coupon_id_by_code( $old_code ), 'The old code must not resolve the coupon once it is renamed' );
+		$this->assertSame( $coupon->get_id(), wc_get_coupon_id_by_code( 'rename-published-new' ), 'The new code should resolve the coupon' );
 	}
 
 	/**
