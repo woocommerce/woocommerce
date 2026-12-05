@@ -213,6 +213,64 @@ class ProductsListTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox A barcode plugin field written outside a product save, on the product or a variation, is tested at the end of the request, once.
+	 */
+	public function test_barcode_plugin_meta_write_is_rechecked(): void {
+		$product  = WC_Helper_Product::create_simple_product();
+		$variable = WC_Helper_Product::create_variation_product();
+		$this->readiness->refresh_report();
+		$this->assertContains( 'missing_gtin', ProductFailures::for_product( $product->get_id() ) );
+		$this->assertContains( 'missing_gtin', ProductFailures::for_product( $variable->get_id() ) );
+
+		update_post_meta( $product->get_id(), '_alg_ean', '4006381333931' );
+		foreach ( $variable->get_children() as $child_id ) {
+			update_post_meta( $child_id, '_ts_gtin', '9780306406157' );
+		}
+		$this->assertContains( 'missing_gtin', ProductFailures::for_product( $product->get_id() ), 'Tested at the end of the request' );
+
+		$this->run_retest();
+
+		$this->assertNotContains( 'missing_gtin', ProductFailures::for_product( $product->get_id() ) );
+		$this->assertNotContains( 'missing_gtin', ProductFailures::for_product( $variable->get_id() ) );
+
+		delete_post_meta( $product->get_id(), '_alg_ean' );
+		$this->run_retest();
+		$this->assertContains( 'missing_gtin', ProductFailures::for_product( $product->get_id() ), 'Removing the field is tested too' );
+	}
+
+	/**
+	 * @testdox A request writing barcode fields on many products tests at most 50 of them again; before a scan it tests none.
+	 */
+	public function test_barcode_plugin_meta_writes_are_capped(): void {
+		global $wp_filter;
+		$hooked = null;
+		foreach ( $wp_filter['added_post_meta']->callbacks ?? array() as $callbacks ) {
+			foreach ( $callbacks as $callback ) {
+				if ( is_array( $callback['function'] ) && $callback['function'][0] instanceof ProductsList ) {
+					$hooked = $callback['function'][0];
+				}
+			}
+		}
+		$this->assertInstanceOf( ProductsList::class, $hooked );
+		$queue = new \ReflectionProperty( ProductsList::class, 'parents_to_retest' );
+		$queue->setAccessible( true );
+		$queue->setValue( $hooked, array() );
+
+		$ids = self::factory()->post->create_many( 51, array( 'post_type' => 'product' ) );
+		foreach ( $ids as $id ) {
+			update_post_meta( $id, '_alg_ean', '4006381333931' );
+		}
+		$this->assertCount( 50, $queue->getValue( $hooked ) );
+		update_post_meta( $ids[0], '_ts_gtin', '9780306406157' );
+		$this->assertCount( 50, $queue->getValue( $hooked ), 'A product already noted is not noted twice' );
+
+		$this->assertFalse( $this->readiness->has_report() );
+		$this->run_retest();
+		$this->assertSame( array(), ProductFailures::stored( $ids[0] ), 'Nothing is tested before a scan' );
+		$this->assertSame( array(), $queue->getValue( $hooked ) );
+	}
+
+	/**
 	 * @testdox A save that changes nothing doesn't test the product again.
 	 */
 	public function test_unchanged_save_is_skipped(): void {

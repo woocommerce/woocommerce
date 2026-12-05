@@ -25,6 +25,11 @@ class ProductsList {
 	 */
 	private const READINESS_META = array( '_wc_gla_brand', '_wc_gla_mpn', ...ProductFields::GTIN_PLUGIN_META_KEYS );
 
+	/**
+	 * Most products one request's brand, MPN or barcode field writes test again. A bulk sync past it is tested at the next scan.
+	 */
+	private const META_RETEST_LIMIT = 50;
+
 
 	/**
 	 * Readiness service.
@@ -76,6 +81,9 @@ class ProductsList {
 		add_action( 'woocommerce_trash_product_variation', array( $this, 'handle_variation_removed' ) );
 		add_action( 'woocommerce_before_delete_product_variation', array( $this, 'handle_before_variation_delete' ) );
 		add_action( 'woocommerce_delete_product_variation', array( $this, 'handle_variation_removed' ) );
+		add_action( 'added_post_meta', array( $this, 'handle_meta_change' ), 10, 3 );
+		add_action( 'updated_post_meta', array( $this, 'handle_meta_change' ), 10, 3 );
+		add_action( 'deleted_post_meta', array( $this, 'handle_meta_change' ), 10, 3 );
 		add_action( 'pre_get_posts', array( $this, 'apply_filter' ) );
 		add_action( 'admin_notices', array( $this, 'filter_notice' ) );
 	}
@@ -141,6 +149,8 @@ class ProductsList {
 		$stock_only = isset( $this->stock_only_saves[ $product->get_id() ] );
 		unset( $this->stock_only_saves[ $product->get_id() ] );
 		if ( ! $stock_only ) {
+			// Meta this save wrote is tested now, not again at the end of the request.
+			unset( $this->parents_to_retest[ $product instanceof \WC_Product_Variation ? $product->get_parent_id() : $product->get_id() ] );
 			$this->retest( $product );
 		}
 	}
@@ -252,13 +262,45 @@ class ProductsList {
 		$variation_id = (int) $variation_id;
 		$parent_id    = $this->deleted_variation_parents[ $variation_id ] ?? (int) wp_get_post_parent_id( $variation_id );
 		unset( $this->deleted_variation_parents[ $variation_id ] );
-		if ( $parent_id <= 0 ) {
+		$this->retest_at_shutdown( $parent_id );
+	}
+
+	/**
+	 * Note a product to test again when a barcode plugin writes its brand, MPN or GTIN field
+	 * outside a product save, for example with update_post_meta() after the save.
+	 *
+	 * @internal
+	 *
+	 * @param mixed $meta_id   Meta id, or ids for a delete.
+	 * @param mixed $object_id Post id.
+	 * @param mixed $meta_key  Meta key.
+	 */
+	public function handle_meta_change( $meta_id, $object_id, $meta_key ): void {
+		unset( $meta_id );
+		if ( ! in_array( $meta_key, self::READINESS_META, true ) ) {
+			return;
+		}
+		$type       = get_post_type( (int) $object_id );
+		$product_id = 'product_variation' === $type ? (int) wp_get_post_parent_id( (int) $object_id ) : ( 'product' === $type ? (int) $object_id : 0 );
+		if ( ! isset( $this->parents_to_retest[ $product_id ] ) && count( $this->parents_to_retest ) >= self::META_RETEST_LIMIT ) {
+			return;
+		}
+		$this->retest_at_shutdown( $product_id );
+	}
+
+	/**
+	 * Test a product again at the end of the request, once however many times it is noted.
+	 *
+	 * @param int $product_id Product id.
+	 */
+	private function retest_at_shutdown( int $product_id ): void {
+		if ( $product_id <= 0 ) {
 			return;
 		}
 		if ( false === has_action( 'shutdown', array( $this, 'retest_parents' ) ) ) {
 			add_action( 'shutdown', array( $this, 'retest_parents' ) );
 		}
-		$this->parents_to_retest[ $parent_id ] = true;
+		$this->parents_to_retest[ $product_id ] = true;
 	}
 
 	/**
@@ -270,6 +312,9 @@ class ProductsList {
 	public function retest_parents(): void {
 		$parent_ids              = array_keys( $this->parents_to_retest );
 		$this->parents_to_retest = array();
+		if ( ! $this->agent_readiness->has_report() ) {
+			return;
+		}
 		foreach ( $parent_ids as $parent_id ) {
 			$parent = 'product' === get_post_type( $parent_id ) ? wc_get_product( $parent_id ) : null;
 			if ( $parent instanceof \WC_Product ) {
