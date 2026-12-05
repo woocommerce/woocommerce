@@ -186,6 +186,11 @@ describe( 'pushChanges', () => {
 		await resetToInitialAddressMock();
 	} );
 
+	// Tests that switch to fake timers must not leave them on for the next test when they fail.
+	afterEach( () => {
+		jest.useRealTimers();
+	} );
+
 	it( 'Keeps props dirty if data did not persist due to an error', async () => {
 		// When first updating the customer data, we want to simulate a rejected update.
 		updateCustomerDataMock = jest.fn().mockRejectedValue( 'error' );
@@ -633,6 +638,7 @@ describe( 'pushChanges', () => {
 	} );
 
 	it( 'Pushes a country change straight away instead of waiting out the debounce', () => {
+		jest.useFakeTimers();
 		updateCustomerDataMock.mockClear();
 		getCustomerDataMock.mockReturnValue( {
 			billingAddress: {
@@ -664,6 +670,78 @@ describe( 'pushChanges', () => {
 		pushChanges();
 
 		expect( updateCustomerDataMock ).toHaveBeenCalledTimes( 1 );
+
+		jest.useRealTimers();
+	} );
+
+	it( 'Sends a full address filled in with a new country once the form clears its validation errors', () => {
+		jest.useFakeTimers();
+		updateCustomerDataMock.mockClear();
+
+		// Address autocomplete fills every field at once, in the shipping address and then in the
+		// mirrored billing address. The form clears its errors for the old empty fields only after
+		// these updates, so both straight-away pushes are blocked.
+		const staleErrors = [
+			'shipping_city',
+			'shipping_state',
+			'shipping_postcode',
+		];
+		getValidationErrorMock.mockImplementation( ( key: string ) =>
+			staleErrors.includes( key )
+				? { message: 'Please enter a valid value', hidden: true }
+				: undefined
+		);
+
+		const autocompletedAddress = {
+			...initialShippingAddress,
+			address_1: '3127 Metairie Rd',
+			city: 'Metairie',
+			state: 'TX',
+			postcode: '70001',
+			country: 'GB',
+		};
+
+		const autocompletedBillingAddress = {
+			...initialBillingAddress,
+			address_1: '3127 Metairie Rd',
+			city: 'Metairie',
+			state: 'TX',
+			postcode: '70001',
+			country: 'GB',
+		};
+
+		getCustomerDataMock.mockReturnValue( {
+			billingAddress: { ...initialBillingAddress },
+			shippingAddress: { ...autocompletedAddress },
+		} );
+
+		pushChanges();
+
+		getCustomerDataMock.mockReturnValue( {
+			billingAddress: { ...autocompletedBillingAddress },
+			shippingAddress: { ...autocompletedAddress },
+		} );
+
+		pushChanges();
+
+		expect( updateCustomerDataMock ).not.toHaveBeenCalled();
+
+		// The form clears the errors without changing the address again.
+		getValidationErrorMock.mockReturnValue( undefined );
+
+		jest.advanceTimersByTime( 1500 );
+
+		expect( updateCustomerDataMock ).toHaveBeenCalledTimes( 1 );
+		expect( updateCustomerDataMock ).toHaveBeenLastCalledWith(
+			{
+				billing_address: { ...autocompletedBillingAddress },
+				shipping_address: { ...autocompletedAddress },
+			},
+			true,
+			true // because the shipping rate impacting field was changed
+		);
+
+		jest.useRealTimers();
 	} );
 
 	it( 'Waits for the debounce when a field other than the country or state changes', () => {
@@ -707,6 +785,7 @@ describe( 'pushChanges', () => {
 	} );
 
 	it( 'Pushes a state change straight away instead of waiting out the debounce', () => {
+		jest.useFakeTimers();
 		updateCustomerDataMock.mockClear();
 		getCustomerDataMock.mockReturnValue( {
 			billingAddress: {
@@ -738,6 +817,59 @@ describe( 'pushChanges', () => {
 		pushChanges();
 
 		expect( updateCustomerDataMock ).toHaveBeenCalledTimes( 1 );
+
+		jest.useRealTimers();
+	} );
+
+	it( 'Sends a state picked from a list once the form clears the error on the state field', () => {
+		jest.useFakeTimers();
+		updateCustomerDataMock.mockClear();
+
+		// In the browser this happens right after a country change, when the state field is empty and
+		// holds a hidden error. The state is written to the shipping address and then to the mirrored
+		// billing address before the form clears that error, so both straight-away pushes are blocked.
+		// The previous state does not matter here, only that the new one is picked from a list.
+		getValidationErrorMock.mockImplementation( ( key: string ) =>
+			key === 'shipping_state'
+				? { message: 'Please select a valid option', hidden: true }
+				: undefined
+		);
+
+		const shippingAddress = { ...initialShippingAddress, state: 'TX' };
+		const billingAddress = { ...initialBillingAddress, state: 'TX' };
+
+		getCustomerDataMock.mockReturnValue( {
+			billingAddress: { ...initialBillingAddress },
+			shippingAddress: { ...shippingAddress },
+		} );
+
+		pushChanges();
+
+		getCustomerDataMock.mockReturnValue( {
+			billingAddress: { ...billingAddress },
+			shippingAddress: { ...shippingAddress },
+		} );
+
+		pushChanges();
+
+		expect( updateCustomerDataMock ).not.toHaveBeenCalled();
+
+		// The form clears the error without changing the address again.
+		getValidationErrorMock.mockReturnValue( undefined );
+
+		jest.advanceTimersByTime( 1500 );
+
+		expect( updateCustomerDataMock ).toHaveBeenCalledTimes( 1 );
+		expect( updateCustomerDataMock ).toHaveBeenLastCalledWith(
+			{
+				billing_address: { ...billingAddress },
+				shipping_address: { ...shippingAddress },
+			},
+			true,
+			true // because the shipping rate impacting field was changed
+		);
+
+		jest.useRealTimers();
 	} );
 
 	it( 'Waits for the debounce when the state is typed rather than picked from a list', async () => {

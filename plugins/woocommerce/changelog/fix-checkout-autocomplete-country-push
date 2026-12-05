@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Update checkout shipping options when a state is picked right after the country, or autocomplete changes the country.
