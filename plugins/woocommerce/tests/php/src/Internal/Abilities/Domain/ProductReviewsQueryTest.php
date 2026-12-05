@@ -203,6 +203,78 @@ class ProductReviewsQueryTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should follow the REST product review read check, including the woocommerce_rest_check_permissions filter.
+	 */
+	public function test_permissions_follow_rest_review_check(): void {
+		$deny_reviews = fn( $permission, $context, $object_id, $object_type ) => 'product_review' === $object_type && 'read' === $context && 0 === $object_id ? false : $permission;
+		add_filter( 'woocommerce_rest_check_permissions', $deny_reviews, 10, 4 );
+		$this->assertFalse( $this->sut->check_permissions() );
+		remove_filter( 'woocommerce_rest_check_permissions', $deny_reviews, 10 );
+
+		$manager = self::factory()->user->create_and_get( array( 'role' => 'subscriber' ) );
+		$manager->add_cap( 'manage_woocommerce' );
+		wp_set_current_user( $manager->ID );
+		$this->assertFalse( $this->sut->check_permissions() );
+	}
+
+	/**
+	 * @testdox Should leave reviews the woocommerce_rest_check_permissions filter denies out of results and averages, and keep legacy reviews it grants.
+	 */
+	public function test_individual_review_read_denials(): void {
+		$product = \WC_Helper_Product::create_simple_product()->get_id();
+		$granted = $this->review( $product, 5 );
+		$legacy  = $this->review( $product, 4, array( 'comment_type' => 'comment' ) );
+		$denied  = $this->review( $product, 1 );
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'subscriber' ) ) );
+		add_filter(
+			'woocommerce_rest_check_permissions',
+			fn( $permission, $context, $object_id, $object_type ) => 'product_review' === $object_type && 'read' === $context ? $denied !== $object_id : $permission,
+			10,
+			4
+		);
+
+		$result = $this->sut->execute();
+
+		$this->assertEqualsCanonicalizing( array( $granted, $legacy ), array_column( $result['reviews'], 'id' ) );
+		$this->assertSame( 4.5, $result['summary']['average_rating'] );
+		$this->assertSame( 4.5, $result['by_product'][0]['average_rating'] );
+
+		$result = $this->sut->execute( array( 'per_page' => 1 ) );
+
+		$this->assertSame( 3, $result['total'] );
+		$this->assertSame( 4.5, $result['summary']['average_rating'] );
+		$this->assertSame( 4.5, $result['by_product'][0]['average_rating'] );
+	}
+
+	/**
+	 * @testdox Should use per-review moderation capabilities for averages and rankings across pages.
+	 */
+	public function test_averages_follow_review_capabilities(): void {
+		$first  = \WC_Helper_Product::create_simple_product()->get_id();
+		$second = \WC_Helper_Product::create_simple_product()->get_id();
+		$this->review( $first, 5 );
+		$denied = $this->review( $first, 1 );
+		$this->review( $second, 4 );
+		add_filter(
+			'map_meta_cap',
+			static function ( $caps, $cap, $user_id, $args ) use ( $denied ) {
+				$review_id = $args[0] ?? null;
+				return 'moderate_comments' === $cap && $review_id === $denied ? array( 'do_not_allow' ) : $caps;
+			},
+			10,
+			4
+		);
+
+		$result = $this->sut->execute( array( 'per_page' => 1 ) );
+
+		$this->assertSame( 3, $result['total'] );
+		$this->assertSame( 3, $result['total_pages'] );
+		$this->assertSame( 4.5, $result['summary']['average_rating'] );
+		$this->assertSame( array( $second, $first ), array_column( $result['by_product'], 'product_id' ) );
+		$this->assertSame( array( 4.0, 5.0 ), array_column( $result['by_product'], 'average_rating' ) );
+	}
+
+	/**
 	 * @testdox Should retain both ends of a large rating ranking and omit unrated products above the cap.
 	 */
 	public function test_large_ranking(): void {

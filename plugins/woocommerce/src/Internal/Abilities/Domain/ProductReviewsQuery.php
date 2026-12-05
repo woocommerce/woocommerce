@@ -49,7 +49,7 @@ class ProductReviewsQuery extends AbstractDomainAbility implements AbilityDefini
 
 		return array(
 			'label'               => __( 'Query product reviews', 'woocommerce' ),
-			'description'         => __( 'Read product reviews, ratings and moderation status. Search matches review text only, never reviewer identity. Summary and per-product ranking cover all reviews in the requested product/status scope, ignoring search, rating range and include. Unrated reviews have rating zero and do not affect averages. Ranking is worst first; above 200 products it keeps the 100 worst and 100 best rated. Text searches omit the ranking. Requested products without reviews and unknown product IDs are reported separately. store_reply_count counts replies from store staff only, so a review with only customer replies has 0. Reviewer identity is withheld.', 'woocommerce' ),
+			'description'         => __( 'Read product reviews, ratings and moderation status. Search matches review text only, never reviewer identity. Summary and per-product ranking cover all reviews in the requested product/status scope, ignoring search, rating range and include. Unrated reviews have rating zero. Averages include only rated reviews you can read. Pagination totals include all matching reviews. Ranking is worst first; above 200 products it keeps the 100 worst and 100 best rated. Text searches omit the ranking. Requested products without reviews and unknown product IDs are reported separately. store_reply_count counts replies from store staff only, so a review with only customer replies has 0. Reviewer identity is withheld.', 'woocommerce' ),
 			'category'            => 'woocommerce',
 			'input_schema'        => self::get_input_schema(),
 			'output_schema'       => $output_schema,
@@ -71,14 +71,14 @@ class ProductReviewsQuery extends AbstractDomainAbility implements AbilityDefini
 	}
 
 	/**
-	 * Check review read access.
+	 * Check review read access with the same check as the product reviews REST endpoint.
 	 *
 	 * @since 11.4.0
 	 * @param mixed $input Ability input.
 	 * @return bool
 	 */
 	public static function can_query_reviews( $input = null ): bool {
-		return current_user_can( 'manage_woocommerce' ) || current_user_can( 'moderate_comments' );
+		return (bool) wc_rest_check_product_reviews_permissions( 'read' );
 	}
 
 	/**
@@ -247,7 +247,11 @@ class ProductReviewsQuery extends AbstractDomainAbility implements AbilityDefini
 		$with_product       = count( $product_ids ) !== 1;
 		$with_status        = 'all' === $status;
 		$store_reply_counts = self::get_store_reply_counts( wp_list_pluck( $matches->comments, 'comment_ID' ) );
-		$comments           = array_filter( array_map( 'get_comment', $matches->comments ) );
+		$comments           = array_filter(
+			array_map( 'get_comment', $matches->comments ),
+			// Skip reviews the caller cannot read, as the REST API does.
+			fn( $comment ) => $comment instanceof \WP_Comment && self::check_review_permission( 'read', (int) $comment->comment_ID )
+		);
 		ExtensibleAbilities::prime( 'product_review', $comments );
 		foreach ( $comments as $comment ) {
 			$review = self::format_review( $comment, $with_product, $with_status, $store_reply_counts[ (int) $comment->comment_ID ] ?? 0 );
@@ -365,6 +369,7 @@ class ProductReviewsQuery extends AbstractDomainAbility implements AbilityDefini
 
 	/**
 	 * Aggregate all reviews in the product/status scope, independently of the page filters.
+	 * Averages leave out ratings the caller cannot read; review counts include every review, as REST totals do.
 	 *
 	 * @param array $scope Product and status scope.
 	 * @param int   $matching_reviews Total matching the page filters.
@@ -385,30 +390,57 @@ class ProductReviewsQuery extends AbstractDomainAbility implements AbilityDefini
 			$where .= ' AND c.comment_post_ID IN ( ' . implode( ', ', array_fill( 0, count( $scope['product_ids'] ), '%d' ) ) . ' )';
 			$params = array_merge( $params, $scope['product_ids'] );
 		}
-		$sql = "SELECT c.comment_post_ID, p.post_title, COUNT(*) AS total,
+		// Read one row per review so capability and REST filters see the same review ID as the results list.
+		$sql = "SELECT c.comment_ID, c.comment_post_ID, p.post_title, COUNT(*) AS total,
 			SUM( NULLIF( cm.meta_value + 0, 0 ) ) AS rating_sum, COUNT( NULLIF( cm.meta_value + 0, 0 ) ) AS rated
 			FROM {$wpdb->comments} c
 			INNER JOIN {$wpdb->posts} p ON p.ID = c.comment_post_ID
 			LEFT JOIN {$wpdb->commentmeta} cm ON cm.comment_id = c.comment_ID AND cm.meta_key = 'rating'
-			WHERE {$where} GROUP BY c.comment_post_ID, p.post_title";
-		if ( $params ) {
-			$sql = $wpdb->prepare( $sql, $params ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Only internal clauses and placeholders are combined above.
-		}
-		// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Filter values are prepared above.
-		$grouped       = $wpdb->get_results( $sql );
+			WHERE {$where} AND c.comment_ID > %d
+			GROUP BY c.comment_ID, c.comment_post_ID, p.post_title ORDER BY c.comment_ID LIMIT %d";
+
+		$batch_size = 500;
+		$last_id    = 0;
+		$products   = array();
+
+		do {
+			// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Scope values, cursor and limit are bound for each batch.
+			$rows = $wpdb->get_results( $wpdb->prepare( $sql, array_merge( $params, array( $last_id, $batch_size ) ) ) );
+			foreach ( $rows as $row ) {
+				$last_id    = (int) $row->comment_ID;
+				$product_id = (int) $row->comment_post_ID;
+				if ( ! isset( $products[ $product_id ] ) ) {
+					$products[ $product_id ] = array(
+						'product_id'   => $product_id,
+						'product_name' => $row->post_title,
+						'review_count' => 0,
+						'rating_sum'   => 0.0,
+						'rated'        => 0,
+					);
+				}
+
+				$products[ $product_id ]['review_count'] += (int) $row->total;
+				if ( (int) $row->rated && self::check_review_permission( 'read', $last_id ) ) {
+					$products[ $product_id ]['rating_sum'] += (float) $row->rating_sum;
+					$products[ $product_id ]['rated']      += (int) $row->rated;
+				}
+			}
+			$has_more = count( $rows ) === $batch_size;
+		} while ( $has_more );
+
 		$total_reviews = 0;
 		$rating_sum    = 0.0;
 		$rated_reviews = 0;
 		$by_product    = array();
-		foreach ( $grouped as $row ) {
-			$total_reviews += (int) $row->total;
-			$rating_sum    += (float) $row->rating_sum;
-			$rated_reviews += (int) $row->rated;
+		foreach ( $products as $product ) {
+			$total_reviews += $product['review_count'];
+			$rating_sum    += $product['rating_sum'];
+			$rated_reviews += $product['rated'];
 			$by_product[]   = array(
-				'product_id'     => (int) $row->comment_post_ID,
-				'product_name'   => (string) $row->post_title,
-				'review_count'   => (int) $row->total,
-				'average_rating' => $row->rated ? round( (float) $row->rating_sum / (int) $row->rated, 2 ) : 0.0,
+				'product_id'     => $product['product_id'],
+				'product_name'   => $product['product_name'],
+				'review_count'   => $product['review_count'],
+				'average_rating' => $product['rated'] ? round( $product['rating_sum'] / $product['rated'], 2 ) : 0.0,
 			);
 		}
 		return array(
