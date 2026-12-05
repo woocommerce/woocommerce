@@ -935,7 +935,11 @@ class SiteHealth {
 			return 'unprotected';
 		}
 
-		if ( null === $is_listed || 0 === $response_code ) {
+		// The directory request doesn't follow redirects, so a redirect is an ordinary answer. Any other inconclusive
+		// answer means the directory itself wasn't checked.
+		$is_redirect = $response_code >= 300 && $response_code < 400;
+
+		if ( null === $is_listed || ( ! $is_redirect && $this->is_inconclusive_response_code( $response_code ) ) ) {
 			return 'unverified';
 		}
 
