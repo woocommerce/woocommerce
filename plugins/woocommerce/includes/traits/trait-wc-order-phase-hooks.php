@@ -110,16 +110,12 @@ trait WC_Order_Phase_Hooks {
 	}
 
 	/**
-	 * Run a callback after the next save of the order, after its status hooks. A stage method uses it for the
-	 * writes, notes and actions that its saving method does right away.
+	 * Run a callback at the end of the next save of the order, after its status hooks when the order type has
+	 * them. A stage method uses it for the writes, notes and actions that its saving method does right away.
 	 *
 	 * @param callable $callback Work to run after the save.
-	 * @throws WC_Data_Exception When the order type does not run work after its save.
 	 */
 	protected function defer_until_saved( callable $callback ): void {
-		if ( ! $this instanceof WC_Order ) {
-			throw new WC_Data_Exception( 'woocommerce_data_staging_unsupported', __( 'This order type does not support this change yet.', 'woocommerce' ), 400 ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- A plain text message for a client.
-		}
 		$this->after_save[] = $callback;
 	}
 
