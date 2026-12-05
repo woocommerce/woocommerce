@@ -2,6 +2,8 @@
  * External dependencies
  */
 import clsx from 'clsx';
+import { __, sprintf } from '@wordpress/i18n';
+import type { JSX, ReactNode } from 'react';
 
 /**
  * Internal dependencies
@@ -19,8 +21,10 @@ type PluginCardBodyProps = {
 	 */
 	pills?: Array< JSX.Element >;
 
-	description: React.ReactNode;
+	description: ReactNode;
 	button?: JSX.Element;
+	learnMoreUrl?: string;
+	onLearnMore?: () => void;
 };
 
 /**
@@ -33,12 +37,18 @@ export const PluginCardBody = ( {
 	pills,
 	description,
 	button,
+	learnMoreUrl,
+	onLearnMore,
 }: PluginCardBodyProps ) => {
 	return (
 		<CardBody
 			className={ clsx(
 				'woocommerce_marketing_plugin_card_body',
-				className
+				className,
+				{
+					'woocommerce_marketing_plugin_card_body--has-learn-more':
+						!! learnMoreUrl,
+				}
 			) }
 		>
 			<div className="woocommerce_marketing_plugin_card_body__icon">
@@ -52,6 +62,26 @@ export const PluginCardBody = ( {
 				<div className="woocommerce_marketing_plugin_card_body__details-description">
 					{ description }
 				</div>
+				{ learnMoreUrl && (
+					<p className="woocommerce_marketing_plugin_card_body__details-learn-more">
+						<a
+							href={ learnMoreUrl }
+							target="_blank"
+							rel="noopener noreferrer"
+							aria-label={ sprintf(
+								// translators: %s: The channel name.
+								__(
+									'Learn more about %s (opens in a new tab)',
+									'woocommerce'
+								),
+								name
+							) }
+							onClick={ onLearnMore }
+						>
+							{ __( 'Learn more', 'woocommerce' ) }
+						</a>
+					</p>
+				) }
 			</div>
 			{ button }
 		</CardBody>
