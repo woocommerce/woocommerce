@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Show the crossed-out regular price in the All Products block when the sale price has fewer digits, such as 100 to 80.

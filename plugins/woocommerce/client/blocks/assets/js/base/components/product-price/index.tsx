@@ -271,10 +271,13 @@ const ProductPrice = ( {
 	}
 
 	// Explicitly check for undefined values because 0 is a valid price.
+	// Prices can be numeric strings in minor units (the Store API returns
+	// them that way), so compare them as numbers: as strings, '8000' < '10000'
+	// is false.
 	const isDiscounted =
 		regularPrice !== undefined &&
 		price !== undefined &&
-		price < regularPrice;
+		Number( price ) < Number( regularPrice );
 
 	let priceComponent = (
 		<span
