@@ -949,6 +949,154 @@ class WC_Webhook_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox The deliver_queued filter skips only the deliveries it rejects and reports each skip.
+	 */
+	public function test_deliver_queued_filter_skips_rejected_deliveries(): void {
+		global $wc_queued_webhooks;
+
+		$sut = $this->create_active_webhook( 'order.updated' );
+		$sut->save();
+		$wc_queued_webhooks = array(
+			array(
+				'webhook' => $sut,
+				'arg'     => 101,
+			),
+			array(
+				'webhook' => $sut,
+				'arg'     => 102,
+			),
+		);
+
+		$filter_calls = array();
+		$skipped      = array();
+		add_filter(
+			'woocommerce_webhook_deliver_queued',
+			static function ( $deliver, $webhook, $arg ) use ( &$filter_calls ) {
+				$filter_calls[] = array( $webhook->get_id(), $arg );
+				return 101 !== $arg;
+			},
+			10,
+			3
+		);
+		add_action(
+			'woocommerce_webhook_delivery_skipped',
+			static function ( $webhook, $arg ) use ( &$skipped ) {
+				$skipped[] = array( $webhook->get_id(), $arg );
+			},
+			10,
+			2
+		);
+
+		wc_webhook_execute_queue();
+
+		$this->assertSame( array( array( $sut->get_id(), 101 ), array( $sut->get_id(), 102 ) ), $filter_calls );
+		$this->assertSame( array( array( $sut->get_id(), 101 ) ), $skipped );
+		$this->assertFalse(
+			as_next_scheduled_action(
+				'woocommerce_deliver_webhook_async',
+				array(
+					'webhook_id' => $sut->get_id(),
+					'arg'        => 101,
+				),
+				'woocommerce-webhooks'
+			),
+			'A skipped delivery must not be scheduled.'
+		);
+		$this->assertIsInt(
+			as_next_scheduled_action(
+				'woocommerce_deliver_webhook_async',
+				array(
+					'webhook_id' => $sut->get_id(),
+					'arg'        => 102,
+				),
+				'woocommerce-webhooks'
+			),
+			'A delivery the filter keeps must still be scheduled.'
+		);
+	}
+
+	/**
+	 * @testdox The deliver_queued filter receives the original argument and skips nothing unless it returns false.
+	 */
+	public function test_deliver_queued_filter_keeps_delivery_on_non_false_return(): void {
+		global $wc_queued_webhooks;
+
+		$sut = $this->create_active_webhook( 'order.updated' );
+		$sut->save();
+		$wc_queued_webhooks = array(
+			array(
+				'webhook'      => $sut,
+				'arg'          => 'redacted',
+				'original_arg' => 'original',
+			),
+		);
+
+		$received_arg = null;
+		$skips        = 0;
+		add_filter(
+			'woocommerce_webhook_deliver_queued',
+			static function ( $deliver, $webhook, $arg ) use ( &$received_arg ) {
+				$received_arg = $arg;
+				return null;
+			},
+			10,
+			3
+		);
+		add_action(
+			'woocommerce_webhook_delivery_skipped',
+			static function () use ( &$skips ) {
+				++$skips;
+			}
+		);
+
+		wc_webhook_execute_queue();
+
+		$this->assertSame( 'original', $received_arg );
+		$this->assertSame( 0, $skips );
+		$this->assertIsInt(
+			as_next_scheduled_action(
+				'woocommerce_deliver_webhook_async',
+				array(
+					'webhook_id' => $sut->get_id(),
+					'arg'        => 'redacted',
+				),
+				'woocommerce-webhooks'
+			)
+		);
+	}
+
+	/**
+	 * @testdox The deliver_queued filter also skips a delivery that would be sent immediately.
+	 */
+	public function test_deliver_queued_filter_skips_immediate_delivery(): void {
+		global $wc_queued_webhooks;
+
+		$sut = $this->create_active_webhook( 'order.updated' );
+		$sut->save();
+		$wc_queued_webhooks = array(
+			array(
+				'webhook' => $sut,
+				'arg'     => 101,
+			),
+		);
+
+		$requests = 0;
+		add_filter( 'woocommerce_webhook_deliver_async', '__return_false' );
+		add_filter( 'woocommerce_webhook_deliver_queued', '__return_false' );
+		add_filter(
+			'pre_http_request',
+			function () use ( &$requests ) {
+				++$requests;
+				return $this->mock_http_response( 200 );
+			}
+		);
+
+		wc_webhook_execute_queue();
+
+		$this->assertSame( 0, $requests );
+	}
+
+	/**
 	 * @testdox A queued delivery of an already stored blocked topic sends no HTTP request.
 	 * @testWith ["woocommerce_login_credentials"]
 	 *           ["woocommerce_paypal_capture_request"]
