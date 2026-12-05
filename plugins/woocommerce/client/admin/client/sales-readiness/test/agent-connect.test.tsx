@@ -49,7 +49,7 @@ describe( 'AgentConnect', () => {
 			area: 'agent_connect',
 		} );
 		expect(
-			screen.queryByText( 'add WordPress in the AI app', {
+			screen.queryByText( 'Add the WordPress connector in your AI app', {
 				exact: false,
 			} )
 		).not.toBeInTheDocument();
@@ -74,7 +74,7 @@ describe( 'AgentConnect', () => {
 			screen.getByText( 'Connection successful' )
 		).toBeInTheDocument();
 		expect(
-			screen.getByText( 'add WordPress in the AI app', {
+			screen.getByText( 'Add the WordPress connector in your AI app', {
 				exact: false,
 			} )
 		).toBeInTheDocument();
@@ -87,7 +87,7 @@ describe( 'AgentConnect', () => {
 			screen.queryByText( 'Connection successful' )
 		).not.toBeInTheDocument();
 		expect(
-			screen.getByText( 'add WordPress in the AI app', {
+			screen.getByText( 'Add the WordPress connector in your AI app', {
 				exact: false,
 			} )
 		).toBeInTheDocument();
@@ -99,7 +99,7 @@ describe( 'AgentConnect', () => {
 			screen.queryByText( 'Connection successful' )
 		).not.toBeInTheDocument();
 		expect(
-			screen.getByText( 'add WordPress in the AI app', {
+			screen.getByText( 'Add the WordPress connector in your AI app', {
 				exact: false,
 			} )
 		).toBeInTheDocument();

@@ -325,18 +325,22 @@ class ReadinessCheckPage implements RegisterHooksInterface {
 		return array(
 			'title'        => __( 'AI shopping health', 'woocommerce' ),
 			'description'  => __( 'Check how well AI assistants can find and shop your store, and what to improve first.', 'woocommerce' ),
-			'last_checked' => self::last_checked( $report ),
+			// The first check runs on the first visit, so with no results and nothing running it didn't start.
+			'last_checked' => null === $report && ! $pending ? __( 'The check didn’t start. Try again in a few minutes.', 'woocommerce' ) : self::last_checked( $report ),
 			'checked_note' => $truncated,
 			'checked'      => null !== $report,
 			// Whether the store is checked every day; the merchant can turn it off on the page.
 			'daily_checks' => ScheduledScan::daily_enabled(),
 			'run'          => array(
-				'label'   => null === $report ? __( 'Check your store', 'woocommerce' ) : __( 'Check again', 'woocommerce' ),
+				// Check again only while a check runs: a first check that is stuck never ran.
+				'label'   => null === $report && ! ( $pending && ! $stalled ) ? __( 'Check your store', 'woocommerce' ) : __( 'Check again', 'woocommerce' ),
 				'pending' => $pending,
 				'stalled' => $stalled,
 				'message' => $message,
-				// The first check has no results to show yet, so say how long to wait.
-				'note'    => $pending && ! $stalled && null === $report ? __( 'Your first check can take a few minutes. You can leave this page, and the results show here when it’s done.', 'woocommerce' ) : '',
+				// Before the first results, say where they show. With results already up, polling stops after ten minutes, so say to reload.
+				'note'    => ! ( $pending && ! $stalled ) ? '' : ( null === $report
+					? __( 'This can take a little while on larger stores. Your results will show here.', 'woocommerce' )
+					: __( 'This can take a little while on larger stores. Reload the page to see the new results.', 'woocommerce' ) ),
 				'link'    => $stalled ? array(
 					'href' => admin_url( 'admin.php?page=wc-status&tab=action-scheduler&status=pending' ),
 					'text' => __( 'View Scheduled Actions', 'woocommerce' ),
