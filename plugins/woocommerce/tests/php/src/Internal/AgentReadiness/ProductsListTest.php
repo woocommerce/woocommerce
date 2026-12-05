@@ -134,6 +134,27 @@ class ProductsListTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox A stock save is still skipped when a plugin filters how a barcode field reads.
+	 */
+	public function test_stock_save_is_skipped_with_filtered_meta(): void {
+		$product = WC_Helper_Product::create_simple_product();
+		update_post_meta( $product->get_id(), '_alg_ean', '04006381333931' );
+		$this->readiness->refresh_report();
+		$product = wc_get_product( $product->get_id() );
+		delete_post_meta( $product->get_id(), ProductFailures::META_KEY );
+		$trim = static fn( $value ) => ltrim( (string) $value, '0' );
+		add_filter( 'woocommerce_product_get__alg_ean', $trim );
+		try {
+			$product->set_stock_quantity( 7 );
+			$product->save();
+		} finally {
+			remove_filter( 'woocommerce_product_get__alg_ean', $trim );
+		}
+
+		$this->assertSame( array(), ProductFailures::for_product( $product->get_id() ) );
+	}
+
+	/**
 	 * @testdox A save that changes only the Google brand or MPN tests the product again.
 	 */
 	public function test_brand_or_mpn_save_is_rechecked(): void {

@@ -133,7 +133,8 @@ class ProductsList {
 	 */
 	private static function readiness_meta_changed( \WC_Product $product ): bool {
 		foreach ( self::READINESS_META as $key ) {
-			if ( $product->get_meta( $key ) !== get_post_meta( $product->get_id(), $key, true ) ) {
+			// The edit context skips getter filters, so a filtered value isn't taken for a change.
+			if ( $product->get_meta( $key, true, 'edit' ) !== get_post_meta( $product->get_id(), $key, true ) ) {
 				return true;
 			}
 		}
