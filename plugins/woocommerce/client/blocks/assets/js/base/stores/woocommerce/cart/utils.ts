@@ -38,7 +38,7 @@ export function isCartItem(
 export function lineMatchesProduct(
 	item: OptimisticCartItem | CartItem,
 	id: number,
-	variation?: CartVariationItem[] | SelectedAttributes[]
+	variation?: CartVariationItem[] | SelectedAttributes[] | null
 ): boolean {
 	if ( isCartItem( item ) && item.type === 'variation' ) {
 		if (

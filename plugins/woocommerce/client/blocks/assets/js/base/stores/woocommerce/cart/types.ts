@@ -30,8 +30,8 @@ export type AddCartItemPayload = {
 	id: number;
 	/** The amount to add to the cart. Defaults to 1 when omitted. */
 	quantity?: number;
-	/** The selected attributes, when the product is a variation. */
-	variation?: SelectedAttributes[];
+	/** The selected attributes, when the product is a variation. `null` means none. */
+	variation?: SelectedAttributes[] | null;
 };
 
 export type CartUpdateOptions = { showCartUpdatesNotices?: boolean };
@@ -71,7 +71,7 @@ export type Store = {
 		findItemInCart: ( args: {
 			id: number;
 			key?: string | undefined;
-			variation?: SelectedAttributes[] | undefined;
+			variation?: SelectedAttributes[] | null | undefined;
 		} ) => CartItem | OptimisticCartItem | undefined;
 		cart: Omit< Cart, 'items' > & {
 			items: ( OptimisticCartItem | CartItem )[];
