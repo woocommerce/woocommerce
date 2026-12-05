@@ -279,9 +279,13 @@ test.describe( `${ blockData.name }`, () => {
 			} );
 
 			await expect( page.locator( 'dialog' ) ).toBeHidden();
-
 			await viewerBlock.click();
+			await expect( page.locator( 'dialog' ) ).toBeVisible();
 
+			await page.getByRole( 'button', { name: 'Close dialog' } ).click();
+			await expect( page.locator( 'dialog' ) ).toBeHidden();
+
+			await viewerBlock.getByLabel( 'Product gallery' ).press( 'Space' );
 			await expect( page.locator( 'dialog' ) ).toBeVisible();
 		} );
 
@@ -300,14 +304,15 @@ test.describe( `${ blockData.name }`, () => {
 
 			await page.goto( beanieTemplate.productUrl );
 
-			await expect( page.locator( 'dialog' ) ).toBeHidden();
-
 			const viewerBlock = await pageObject.getViewerBlock( {
 				page: 'frontend',
 			} );
 
+			await expect( page.locator( 'dialog' ) ).toBeHidden();
 			await viewerBlock.click();
+			await expect( page.locator( 'dialog' ) ).toBeHidden();
 
+			await viewerBlock.getByLabel( 'Product gallery' ).press( 'Space' );
 			await expect( page.locator( 'dialog' ) ).toBeHidden();
 		} );
 	} );
