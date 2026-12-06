@@ -1075,7 +1075,37 @@ class WC_Tax_Test extends WC_Unit_Test_Case {
 
 		$this->assertSame( '%ce%b5%cf%83%cf%8c%ce%b4%cf%89%ce%bd', $slug, 'The stored slug uses lower-case escapes.' );
 		$this->assertSame( $slug, WC_Tax::resolve_tax_class( strtoupper( $slug ) ), 'Upper-case escapes name the same class.' );
+		$this->assertSame( $slug, WC_Tax::resolve_tax_class( rawurlencode( strtoupper( $slug ) ) ), 'Upper-case escapes a client encoded for the URL name it too.' );
 		$this->assertSame( $slug, WC_Tax::resolve_tax_class( rawurlencode( 'εσόδων' ) ), 'An encoded lower-case name resolves too.' );
+	}
+
+	/**
+	 * @testdox resolve_tax_class() does not let a loose name match block a slug it does not own.
+	 *
+	 * The owner lookup reads an exact name map. Were it to use wp_list_filter(), which compares
+	 * with ==, the name '01' would claim this slug and the encoded spelling would be refused.
+	 */
+	public function test_resolve_tax_class_ignores_a_loose_name_match(): void {
+		WC_Tax::create_tax_class( '01', 'other' );
+		WC_Tax::create_tax_class( 'Scientific', '1e0' );
+
+		$this->assertSame( 'other', WC_Tax::get_tax_class_by( 'name', '1E0' )['slug'], 'The name lookup matches loosely, which is what this covers.' );
+		$this->assertSame( '1e0', WC_Tax::resolve_tax_class( '%31E0' ), 'The encoded case variant should still reach its own class.' );
+	}
+
+	/**
+	 * @testdox resolve_tax_class() refuses an encoded name that merely folds onto another class's slug.
+	 *
+	 * The literal spelling resolves because the route this replaced matched it. An encoded one has
+	 * no such history, so it must not reach a class the value does not name.
+	 */
+	public function test_resolve_tax_class_refuses_an_encoded_name_that_folds_onto_another_slug(): void {
+		WC_Tax::create_tax_class( 'Digital_Goods', 'digital' );
+		WC_Tax::create_tax_class( 'digital_goods' );
+
+		$this->assertSame( 'digital', WC_Tax::get_tax_class_by( 'name', 'Digital_Goods' )['slug'], 'The named class holds a slug its name does not sanitize to.' );
+		$this->assertSame( 'digital_goods', WC_Tax::resolve_tax_class( 'Digital_Goods' ), 'The literal spelling keeps resolving, as the old route did.' );
+		$this->assertNull( WC_Tax::resolve_tax_class( '%44igital_Goods' ), 'The encoded spelling should not reach a class the value does not name.' );
 	}
 
 	/**

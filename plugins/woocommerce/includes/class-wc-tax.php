@@ -860,10 +860,11 @@ class WC_Tax {
 	 * raw because a path carries a literal '+', since sanitize_title() shields %xx octets from its
 	 * own lowercase and whitespace passes. Only the literal 'standard' names the standard rates.
 	 *
-	 * A case or space variant of a stored slug resolves too, because the route pattern this
-	 * replaced matched those. Punctuation, markup and encoded characters do not, so a malformed
-	 * identifier cannot read or delete a class. A class created with an explicit slug its name does
-	 * not sanitize to is reachable by that slug only.
+	 * Two spellings the pattern this replaced also matched keep resolving: a value differing from a
+	 * stored slug only in case, when it names no class itself, and a slug-shaped segment as sent
+	 * that sanitizes to a stored slug. A value that reaches a slug only once punctuation or markup
+	 * is stripped does not, so it cannot read or delete a class. A class created with an explicit
+	 * slug its name does not sanitize to is reachable by that slug only.
 	 *
 	 * @since 11.5.0
 	 * @param mixed $tax_class Tax class slug or name, as sent by a request.
@@ -874,9 +875,10 @@ class WC_Tax {
 			return null;
 		}
 
-		// Membership is tested against the slug list rather than get_tax_class_by(), which filters
-		// with wp_list_filter() and so compares loosely.
+		// Both lookups go through these maps rather than get_tax_class_by(), which filters with
+		// wp_list_filter() and so compares loosely: '1' would match a class named or slugged '01'.
 		$slugs      = array_flip( self::get_tax_class_slugs() );
+		$owners     = wp_list_pluck( self::get_tax_rate_classes(), 'slug', 'name' );
 		$value      = (string) $tax_class;
 		$candidates = array( $value, rawurldecode( $value ) );
 
@@ -889,11 +891,11 @@ class WC_Tax {
 				return 'standard';
 			}
 
-			$by_name      = self::get_tax_class_by( 'name', $candidate );
-			$owner        = is_array( $by_name ) ? $by_name['slug'] : null;
+			$owner        = $owners[ $candidate ] ?? null;
 			$slug         = sanitize_title( $candidate );
 			$slug_shaped  = 1 === preg_match( '/^\w[\w\s\-]*$/', $candidate );
 			$case_variant = strtolower( $candidate ) === $slug;
+			$as_sent      = $candidate === $value;
 
 			// A name answers for its own class, which is how a non-Latin name reaches its
 			// percent-encoded slug. A name that sanitizes to a different class's slug falls
@@ -903,11 +905,12 @@ class WC_Tax {
 				return $owner;
 			}
 
-			// A case or space variant of a stored slug keeps resolving, because the route pattern
-			// this replaced matched those. The case arm also covers a percent-encoded slug whose
-			// escapes a client wrote in upper case, as rawurlencode() does. Punctuation and markup
-			// do not resolve.
-			if ( ( $slug_shaped || $case_variant ) && isset( $slugs[ $slug ] ) ) {
+			// Both arms exist because the pattern this replaced matched those spellings, and the
+			// case fold is also how upper-case escapes reach their class. It is refused for a
+			// value that names a class, so a name cannot reach another class's slug this way.
+			$folds_onto_slug = $case_variant && null === $owner;
+
+			if ( ( $folds_onto_slug || ( $as_sent && $slug_shaped ) ) && isset( $slugs[ $slug ] ) ) {
 				return $slug;
 			}
 		}
