@@ -267,21 +267,48 @@ describe( 'AiShopping', () => {
 		expect( screen.queryByText( 'Required' ) ).toBeNull();
 	} );
 
-	it( 'says what to do in coming soon mode, with a way to change site visibility', () => {
+	const comingSoon = {
+		text: 'Your store is in coming soon mode, so AI assistants can’t find your products yet.',
+		text_on:
+			'Your store is in coming soon mode. Shoppers can’t see it yet, but AI assistants can already search your products and build carts.',
+		link: {
+			href: '/wp-admin/admin.php?page=wc-settings&tab=site-visibility',
+			text: 'Change site visibility',
+		},
+	};
+
+	it( 'in coming soon mode with AI shopping on, says AI assistants can already search the products', () => {
 		renderPage(
 			view( {
-				coming_soon: {
-					text: 'Your store is in coming soon mode, so AI assistants can’t find your products yet.',
-					link: {
-						href: '/wp-admin/admin.php?page=wc-settings&tab=site-visibility',
-						text: 'Change site visibility',
-					},
-				},
+				ucp: { ...view().ucp, enabled: true },
+				coming_soon: comingSoon,
 			} )
 		);
 
 		expect(
-			screen.getByText( /coming soon mode/, { selector: 'span' } )
+			screen.getByText(
+				/AI assistants can already search your products/,
+				{
+					selector: 'span',
+				}
+			)
+		).toBeInTheDocument();
+		expect(
+			screen.queryByText( /can’t find your products/ )
+		).not.toBeInTheDocument();
+	} );
+
+	it( 'says what to do in coming soon mode, with a way to change site visibility', () => {
+		renderPage(
+			view( {
+				coming_soon: comingSoon,
+			} )
+		);
+
+		expect(
+			screen.getByText( /AI assistants can’t find your products yet/, {
+				selector: 'span',
+			} )
 		).toBeInTheDocument();
 		expect(
 			screen.getByRole( 'link', { name: 'Change site visibility' } )

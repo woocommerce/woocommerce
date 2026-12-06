@@ -206,7 +206,12 @@ export interface ShoppingView {
 		error_off: string;
 		unsaved: string;
 	};
-	coming_soon: { text: string; link: ViewLink } | null;
+	coming_soon: {
+		text: string;
+		/** Shown instead of `text` while AI shopping is on. */
+		text_on: string;
+		link: ViewLink;
+	} | null;
 	visibility: {
 		title: string;
 		description: string;

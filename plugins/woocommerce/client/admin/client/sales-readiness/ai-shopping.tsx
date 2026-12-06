@@ -351,7 +351,14 @@ export default function AiShopping( { view }: { view: ShoppingView } ) {
 				render: () =>
 					view.coming_soon && (
 						<ComingSoonNotice
-							notice={ view.coming_soon }
+							notice={ {
+								...view.coming_soon,
+								// AI assistants can use AI shopping in coming soon mode while it is on.
+								text:
+									values.enabled === true
+										? view.coming_soon.text_on
+										: view.coming_soon.text,
+							} }
 							surface="shopping"
 						/>
 					),

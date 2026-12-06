@@ -249,10 +249,12 @@ class AgenticCommerceSettingsPage extends \WC_Settings_Page {
 				'error_off'    => __( 'AI shopping wasn’t turned off. Reload the page and try again.', 'woocommerce' ),
 				'unsaved'      => __( 'Save your changes to see the updated status.', 'woocommerce' ),
 			),
-			// Agents can't shop a store that isn't live.
+			// Shoppers can't see a store that isn't live. AI assistants can still use AI shopping while it is on,
+			// so the view switches to `text_on` when the switch is on.
 			'coming_soon' => ! $is_live ? array(
-				'text' => __( 'Your store is in coming soon mode, so AI assistants can’t find your products yet.', 'woocommerce' ),
-				'link' => array(
+				'text'    => __( 'Your store is in coming soon mode, so AI assistants can’t find your products yet.', 'woocommerce' ),
+				'text_on' => __( 'Your store is in coming soon mode. Shoppers can’t see it yet, but AI assistants can already search your products and build carts.', 'woocommerce' ),
+				'link'    => array(
 					'href' => $launched['fix_url'],
 					'text' => __( 'Change site visibility', 'woocommerce' ),
 				),

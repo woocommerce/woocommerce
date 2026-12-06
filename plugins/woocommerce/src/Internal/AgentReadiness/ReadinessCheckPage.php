@@ -805,7 +805,10 @@ class ReadinessCheckPage implements RegisterHooksInterface {
 			return null;
 		}
 		return array(
-			'text' => __( 'Your store is in coming soon mode, so AI assistants can’t find your products yet. These results are from when your store was live.', 'woocommerce' ),
+			// While AI shopping is on, AI assistants can still search the catalog in coming soon mode.
+			'text' => UcpUtils::is_enabled()
+				? __( 'Your store is in coming soon mode. Shoppers can’t see it yet, but AI assistants can already search your products and build carts. These results are from when your store was live.', 'woocommerce' )
+				: __( 'Your store is in coming soon mode, so AI assistants can’t find your products yet. These results are from when your store was live.', 'woocommerce' ),
 			'link' => array(
 				'href' => (string) $launched['fix_url'],
 				// The same button as the AI shopping notice, from the content review.

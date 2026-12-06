@@ -597,6 +597,7 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 		$shopping = $this->shopping();
 
 		$this->assertSame( 'Your store is in coming soon mode, so AI assistants can’t find your products yet.', $shopping['coming_soon']['text'] );
+		$this->assertSame( 'Your store is in coming soon mode. Shoppers can’t see it yet, but AI assistants can already search your products and build carts.', $shopping['coming_soon']['text_on'], 'Shown while AI shopping is on, which serves it in coming soon mode' );
 		$this->assertSame( 'Change site visibility', $shopping['coming_soon']['link']['text'], 'As in the content review' );
 		$this->assertStringContainsString( 'site-visibility', $shopping['coming_soon']['link']['href'] );
 		$this->assertNotContains( 'launched', array_column( $shopping['ucp']['requirements'], 'id' ), 'The coming soon notice is its warning' );
@@ -860,6 +861,9 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 		$notice = $this->view()['coming_soon'];
 		$this->assertSame( 'Your store is in coming soon mode, so AI assistants can’t find your products yet. These results are from when your store was live.', $notice['text'] );
 		$this->assertSame( 'Change site visibility', $notice['link']['text'], 'The same button as the AI shopping notice' );
+		update_option( 'woocommerce_feature_ucp_enabled', 'yes' );
+		$this->assertSame( 'Your store is in coming soon mode. Shoppers can’t see it yet, but AI assistants can already search your products and build carts. These results are from when your store was live.', $this->view()['coming_soon']['text'], 'AI shopping is served in coming soon mode while it is on' );
+		update_option( 'woocommerce_feature_ucp_enabled', 'no' );
 		$this->assertStringContainsString( 'site-visibility', $notice['link']['href'] );
 
 		update_option( AgentReadiness::REPORT_OPTION, array( 'store_checks' => array( $launched( false ) ) ), false );
