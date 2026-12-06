@@ -1,50 +1,25 @@
-type StoreDefinition = {
-	state?: Record< string, unknown >;
-	actions?: Record< string, unknown >;
-	callbacks?: Record< string, unknown >;
-};
-
-type RegisteredStore = {
-	state: Record< string, unknown >;
-	actions: Record< string, unknown >;
-	callbacks: Record< string, unknown >;
-};
-
-const mockRegisteredStores: Record< string, RegisteredStore > = {};
+const mockStates: Record< string, Record< string, unknown > > = {};
 
 const mockGetConfig = jest.fn();
 
 jest.mock(
 	'@wordpress/interactivity',
 	() => ( {
-		getConfig: ( namespace: string ) => mockGetConfig( namespace ),
-		// Every call for a namespace returns the same object, and definitions
-		// are merged into it with their property descriptors, so getters stay
-		// lazy the way the Interactivity API keeps them.
-		store: ( namespace: string, definition: StoreDefinition = {} ) => {
-			if ( ! mockRegisteredStores[ namespace ] ) {
-				mockRegisteredStores[ namespace ] = {
-					state: {},
-					actions: {},
-					callbacks: {},
-				};
-			}
-			const registered = mockRegisteredStores[ namespace ];
-			if ( definition.state ) {
+		getConfig: mockGetConfig,
+		// Each namespace gets one state object, and every `store()` call for it
+		// merges its `state` descriptors onto that object, so getters stay lazy
+		// the way the Interactivity API keeps them.
+		store: ( namespace: string, definition?: { state?: object } ) => {
+			mockStates[ namespace ] ??= {};
+			if ( definition?.state ) {
 				Object.defineProperties(
-					registered.state,
+					mockStates[ namespace ],
 					Object.getOwnPropertyDescriptors( definition.state )
 				);
 			}
-			Object.assign( registered.actions, definition.actions ?? {} );
-			Object.assign( registered.callbacks, definition.callbacks ?? {} );
-			return registered;
+			return { state: mockStates[ namespace ] };
 		},
-		getContext: jest.fn( () => ( {} ) ),
-		getElement: jest.fn( () => ( { ref: null, attributes: {} } ) ),
-		useLayoutEffect: jest.fn(),
-		useRef: jest.fn( () => ( { current: null } ) ),
-		withSyncEvent: jest.fn( ( callback: unknown ) => callback ),
+		withSyncEvent: ( callback: unknown ) => callback,
 	} ),
 	{ virtual: true }
 );
@@ -70,11 +45,7 @@ const serverCart = () => ( {
 const loadFrontend = ( nonOptimisticProperties: string[] ) => {
 	// The `woocommerce` store is server-hydrated before the Mini Cart module
 	// runs, so seed it first.
-	mockRegisteredStores.woocommerce = {
-		state: { cart: serverCart() },
-		actions: {},
-		callbacks: {},
-	};
+	mockStates.woocommerce = { cart: serverCart() };
 
 	mockGetConfig.mockImplementation( ( namespace: string ) => {
 		switch ( namespace ) {
@@ -89,25 +60,20 @@ const loadFrontend = ( nonOptimisticProperties: string[] ) => {
 		}
 	} );
 
-	jest.isolateModules( () => {
-		require( '../frontend' );
-	} );
+	jest.requireActual( '../frontend' );
 
 	return {
-		miniCart: mockRegisteredStores[ 'woocommerce/mini-cart' ].state,
+		miniCart: mockStates[ 'woocommerce/mini-cart' ],
 		titleCounter:
-			mockRegisteredStores[
-				'woocommerce/mini-cart-title-items-counter-block'
-			].state,
+			mockStates[ 'woocommerce/mini-cart-title-items-counter-block' ],
 	};
 };
 
 describe( 'Mini Cart title item count', () => {
 	beforeEach( () => {
 		jest.resetModules();
-		mockGetConfig.mockReset();
-		Object.keys( mockRegisteredStores ).forEach( ( namespace ) => {
-			delete mockRegisteredStores[ namespace ];
+		Object.keys( mockStates ).forEach( ( namespace ) => {
+			delete mockStates[ namespace ];
 		} );
 	} );
 
