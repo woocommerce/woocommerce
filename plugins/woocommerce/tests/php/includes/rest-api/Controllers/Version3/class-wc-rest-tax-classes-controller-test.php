@@ -195,4 +195,86 @@ class WC_REST_Tax_Classes_Controller_Test extends WC_REST_Unit_Test_Case {
 			'The response should not echo the HTML that was sent.'
 		);
 	}
+
+	/**
+	 * @testdox A name whose space arrives percent-encoded in the path does not delete the class it sanitizes to.
+	 *
+	 * The route this replaced could not match a percent escape. The literal spelling still
+	 * resolves to that class on purpose, and is what a plain-permalink store receives, since
+	 * ?rest_route= decodes the segment before the route matches it.
+	 */
+	public function test_encoded_ambiguous_name_does_not_delete_another_class(): void {
+		WC_Tax::create_tax_class( 'Digital goods', 'digital' );
+		$target  = WC_Tax::create_tax_class( 'Digital Goods' )['slug'];
+		$rate_id = WC_Tax::_insert_tax_rate(
+			array(
+				'tax_rate_class' => $target,
+				'tax_rate'       => '9.0000',
+			)
+		);
+
+		$this->assertSame( 'digital', WC_Tax::get_tax_class_by( 'name', 'Digital goods' )['slug'], 'The named class should hold a slug its name does not sanitize to.' );
+
+		$read = $this->do_rest_get_request( 'taxes/classes/Digital%20goods' );
+
+		$this->assertEquals( 404, $read->get_status(), 'An encoded ambiguous name should not read that class either.' );
+
+		$response = $this->do_rest_request( 'taxes/classes/Digital%20goods', 'DELETE', null, array( 'force' => true ) );
+
+		$this->assertEquals( 404, $response->get_status(), 'An encoded ambiguous name should not name a class to delete.' );
+		$this->assertSame( 'woocommerce_rest_tax_class_invalid_slug', $response->get_data()['code'], 'The handler should report a missing class.' );
+		$this->assertNotFalse( WC_Tax::get_tax_class_by( 'slug', $target ), 'The class the decoded name sanitizes to should still exist.' );
+		$this->assertNotFalse( WC_Tax::get_tax_class_by( 'slug', 'digital' ), 'The named class should still exist too.' );
+		$this->assertSame( $target, WC_Tax::_get_tax_rate( $rate_id )['tax_rate_class'], 'The other class should keep its rate.' );
+	}
+
+	/**
+	 * @testdox Deleting a numeric slug deletes that class row, not one that merely compares equal to it.
+	 *
+	 * The class lookup filters with wp_list_filter(), which compares with ==, and PHP compares two
+	 * numeric strings numerically, so '1' and '01' match each other. The rate cleanup inside
+	 * delete_tax_class_by() and the class named in the response both still follow that loose
+	 * lookup, so this covers the class row only.
+	 */
+	public function test_delete_uses_the_resolved_slug_rather_than_a_loose_match(): void {
+		WC_Tax::create_tax_class( '01' );
+		WC_Tax::create_tax_class( '1' );
+
+		$response = $this->do_rest_request( 'taxes/classes/1', 'DELETE', null, array( 'force' => true ) );
+
+		$slugs      = WC_Tax::get_tax_class_slugs();
+		$kept_equal = in_array( '01', $slugs, true );
+		$kept_named = in_array( '1', $slugs, true );
+
+		$this->assertEquals( 200, $response->get_status(), 'The class the request names should be deletable.' );
+		$this->assertTrue( $kept_equal, 'The class that merely compares equal should survive.' );
+		$this->assertFalse( $kept_named, 'The class the request named should be gone.' );
+	}
+
+	/**
+	 * @testdox A handler called directly still normalizes a slug the route would have resolved.
+	 *
+	 * The handlers are public, and they sanitized the slug themselves before the route resolved it.
+	 */
+	public function test_handler_called_directly_normalizes_a_legacy_slug(): void {
+		$slug       = WC_Tax::create_tax_class( 'Legacy class' )['slug'];
+		$controller = new WC_REST_Tax_Classes_Controller();
+
+		$read = new WP_REST_Request( 'GET', '/wc/v3/taxes/classes/LEGACY-CLASS' );
+		$read->set_url_params( array( 'slug' => 'LEGACY-CLASS' ) );
+
+		$response = $controller->get_item( $read );
+
+		$this->assertNotWPError( $response, 'A direct read with a legacy slug should find the class.' );
+		$this->assertSame( $slug, $response->get_data()[0]['slug'], 'The class read back should be the one the slug normalizes to.' );
+
+		$delete = new WP_REST_Request( 'DELETE', '/wc/v3/taxes/classes/LEGACY-CLASS' );
+		$delete->set_url_params( array( 'slug' => 'LEGACY-CLASS' ) );
+		$delete->set_param( 'force', true );
+
+		$deleted = $controller->delete_item( $delete );
+
+		$this->assertNotWPError( $deleted, 'A direct delete with a legacy slug should find the class.' );
+		$this->assertFalse( WC_Tax::get_tax_class_by( 'slug', $slug ), 'The class should be gone.' );
+	}
 }
