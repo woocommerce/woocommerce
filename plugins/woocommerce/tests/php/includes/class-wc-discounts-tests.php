@@ -127,6 +127,92 @@ class WC_Discounts_Tests extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * Add a product to the cart and apply a 50% coupon while coupons are enabled.
+	 *
+	 * @return WC_Coupon The applied coupon.
+	 */
+	private function apply_percent_coupon_to_cart(): WC_Coupon {
+		update_option( 'woocommerce_enable_coupons', 'yes' );
+		WC()->cart->empty_cart();
+
+		$product = WC_Helper_Product::create_simple_product();
+		$product->set_regular_price( 10 );
+		$product->set_virtual( true );
+		$product->save();
+		WC()->cart->add_to_cart( $product->get_id(), 1 );
+
+		$coupon = WC_Helper_Coupon::create_coupon(
+			'half' . wp_generate_password( 6, false, false ),
+			array(
+				'discount_type' => 'percent',
+				'coupon_amount' => '50',
+			)
+		);
+		$this->assertTrue( WC()->cart->apply_coupon( $coupon->get_code() ), 'The coupon applies while coupons are enabled.' );
+
+		return $coupon;
+	}
+
+	/**
+	 * @testdox is_coupon_valid rejects a coupon already applied to the cart once coupons are disabled.
+	 */
+	public function test_is_coupon_valid_rejects_applied_coupon_when_coupons_are_disabled(): void {
+		$coupon = $this->apply_percent_coupon_to_cart();
+
+		update_option( 'woocommerce_enable_coupons', 'no' );
+
+		$result = ( new WC_Discounts( WC()->cart ) )->is_coupon_valid( $coupon );
+		$this->assertWPError( $result, 'Coupons are disabled, so the applied coupon should be invalid.' );
+		$this->assertSame( 'Coupons are disabled.', $result->get_error_message(), 'The error should say coupons are disabled.' );
+	}
+
+	/**
+	 * @testdox Cart totals and cart checks drop an applied coupon once coupons are disabled.
+	 */
+	public function test_cart_drops_applied_coupon_when_coupons_are_disabled(): void {
+		$coupon = $this->apply_percent_coupon_to_cart();
+		WC()->cart->calculate_totals();
+		$this->assertEquals( 5, WC()->cart->get_discount_total(), 'The coupon discounts the cart while coupons are enabled.' );
+
+		update_option( 'woocommerce_enable_coupons', 'no' );
+		WC()->cart->calculate_totals();
+		$this->assertEquals( 0, WC()->cart->get_discount_total(), 'No discount should be applied once coupons are disabled.' );
+		$this->assertEquals( 10, WC()->cart->get_total( 'edit' ), 'The cart total should be the full price.' );
+
+		WC()->cart->check_cart_coupons();
+		$this->assertNotContains( $coupon->get_code(), WC()->cart->get_applied_coupons(), 'The coupon should be removed from the cart.' );
+	}
+
+	/**
+	 * @testdox is_coupon_valid keeps an applied coupon valid when the coupons filter overrides the setting.
+	 * @testWith ["no", true]
+	 *           ["yes", false]
+	 *
+	 * @param string $option_value  Value of the woocommerce_enable_coupons option.
+	 * @param bool   $filter_result Value returned from the woocommerce_coupons_enabled filter.
+	 */
+	public function test_is_coupon_valid_follows_coupons_enabled_filter( string $option_value, bool $filter_result ): void {
+		$coupon = $this->apply_percent_coupon_to_cart();
+
+		update_option( 'woocommerce_enable_coupons', $option_value );
+		add_filter( 'woocommerce_coupons_enabled', $filter_result ? '__return_true' : '__return_false' );
+
+		$this->assertTrue( ( new WC_Discounts( WC()->cart ) )->is_coupon_valid( $coupon ), 'The applied coupon should stay valid.' );
+	}
+
+	/**
+	 * @testdox is_coupon_valid for an order is unaffected by the coupons setting.
+	 */
+	public function test_is_coupon_valid_for_order_ignores_coupons_setting(): void {
+		$coupon = WC_Helper_Coupon::create_coupon( 'order' . wp_generate_password( 6, false, false ) );
+		$order  = WC_Helper_Order::create_order();
+
+		update_option( 'woocommerce_enable_coupons', 'no' );
+
+		$this->assertTrue( ( new WC_Discounts( $order ) )->is_coupon_valid( $coupon ), 'Order coupons are validated without the store-wide setting.' );
+	}
+
+	/**
 	 * @testdox is_coupon_valid rejects a coupon when the cart subtotal is below its minimum spend.
 	 */
 	public function test_is_coupon_valid_rejects_below_minimum_spend() {
@@ -283,7 +369,6 @@ class WC_Discounts_Tests extends WC_Unit_Test_Case {
 		$result = $discounts->is_coupon_valid( $valid_coupon );
 		$this->assertWPError( $result, 'Returning false from the filter should force rejection.' );
 		$this->assertStringContainsString( 'is not applicable to selected products', $result->get_error_message(), 'Forced rejection should surface the product_ids error.' );
-		remove_filter( 'woocommerce_coupon_is_valid_for_product_ids', '__return_false' );
 	}
 
 	/**
@@ -336,7 +421,6 @@ class WC_Discounts_Tests extends WC_Unit_Test_Case {
 		$result = $discounts->is_coupon_valid( $valid_coupon );
 		$this->assertWPError( $result, 'Returning false from the filter should force rejection.' );
 		$this->assertStringContainsString( 'is not applicable to selected products', $result->get_error_message(), 'Forced rejection should surface the product_categories error.' );
-		remove_filter( 'woocommerce_coupon_is_valid_for_product_categories', '__return_false' );
 	}
 
 	/**
@@ -381,7 +465,6 @@ class WC_Discounts_Tests extends WC_Unit_Test_Case {
 		$result = $discounts->is_coupon_valid( $valid_coupon );
 		$this->assertWPError( $result, 'Returning false from the filter should force rejection.' );
 		$this->assertStringContainsString( 'is not applicable to selected products', $result->get_error_message(), 'Forced rejection should surface the excluded_items error.' );
-		remove_filter( 'woocommerce_coupon_is_valid_for_excluded_items', '__return_false' );
 	}
 
 	/**
@@ -437,7 +520,6 @@ class WC_Discounts_Tests extends WC_Unit_Test_Case {
 		$result = $discounts->is_coupon_valid( $valid_coupon );
 		$this->assertWPError( $result, 'Returning false from the filter should force rejection.' );
 		$this->assertStringContainsString( 'is not valid for sale items', $result->get_error_message(), 'Forced rejection should surface the sale_items error.' );
-		remove_filter( 'woocommerce_coupon_is_valid_for_sale_items', '__return_false' );
 	}
 
 	/**
@@ -484,7 +566,6 @@ class WC_Discounts_Tests extends WC_Unit_Test_Case {
 		$this->assertWPError( $result, 'Returning false should reject even when no excluded product is in the cart.' );
 		$this->assertStringContainsString( 'is not applicable to selected products', $result->get_error_message(), 'With no matched products the generic message is used.' );
 		$this->assertStringNotContainsString( 'products: .', $result->get_error_message(), 'The rejection message should not contain an empty product list.' );
-		remove_filter( 'woocommerce_coupon_is_valid_for_excluded_product_ids', '__return_false' );
 	}
 
 	/**
@@ -534,6 +615,126 @@ class WC_Discounts_Tests extends WC_Unit_Test_Case {
 		$result = $discounts->is_coupon_valid( $unmatched_coupon );
 		$this->assertWPError( $result, 'Returning false should reject even when no excluded category is in the cart.' );
 		$this->assertStringContainsString( 'is not applicable to selected products', $result->get_error_message(), 'With no matched categories the generic message is used.' );
-		remove_filter( 'woocommerce_coupon_is_valid_for_excluded_product_categories', '__return_false' );
+	}
+
+	/**
+	 * @testdox A fixed cart coupon larger than the item stops at the item price when the price ends in half a cent.
+	 */
+	public function test_fixed_cart_coupon_stops_at_half_cent_item_price(): void {
+		update_option( 'woocommerce_calc_taxes', 'no' );
+		$product = WC_Helper_Product::create_simple_product(
+			true,
+			array(
+				'regular_price' => 9.995,
+				'price'         => 9.995,
+			)
+		);
+		$coupon  = WC_Helper_Coupon::create_coupon(
+			'fixed-cart-25',
+			array(
+				'discount_type' => 'fixed_cart',
+				'coupon_amount' => '25',
+			)
+		);
+		WC()->cart->add_to_cart( $product->get_id(), 1 );
+
+		$discounts = new WC_Discounts( WC()->cart );
+		$discounts->apply_coupon( $coupon );
+
+		$this->assertEquals( 1000, $discounts->get_discounts_by_coupon( true )[ $coupon->get_code() ], 'The discount should stop at the rounded item price' );
+		$this->assertSame( 0, $discounts->get_discounted_price_in_cents( current( $discounts->get_items() ) ), 'A used-up item should have nothing left to discount' );
+	}
+
+	/**
+	 * Data provider for test_percent_coupon_discount_capped_at_line_price_does_not_move_to_other_lines.
+	 *
+	 * @return array[] First coupon type and amount, 50% coupon item limit, expected 50% coupon discount on the cheap line in cents.
+	 */
+	public function provide_capped_percent_coupon_cases(): array {
+		return array(
+			'percent then percent limited to 1 item' => array( 'percent', '70', '1', 0 ),
+			'fixed product then percent, no limit'   => array( 'fixed_product', '70', '', 20000 ),
+		);
+	}
+
+	/**
+	 * @testdox A percent coupon capped at a line already reduced by another coupon does not move the cut-off amount to other lines.
+	 *
+	 * @dataProvider provide_capped_percent_coupon_cases
+	 *
+	 * @param string $first_type     Discount type of the coupon restricted to the expensive product.
+	 * @param string $first_amount   Amount of that coupon.
+	 * @param string $limit_items    Item limit of the 50% coupon.
+	 * @param int    $expected_cheap Expected discount of the 50% coupon on the cheap line, in cents.
+	 */
+	public function test_percent_coupon_discount_capped_at_line_price_does_not_move_to_other_lines( string $first_type, string $first_amount, string $limit_items, int $expected_cheap ): void {
+		update_option( 'woocommerce_calc_taxes', 'no' );
+		$expensive = WC_Helper_Product::create_simple_product( true, array( 'regular_price' => 100 ) );
+		$cheap     = WC_Helper_Product::create_simple_product( true, array( 'regular_price' => 0.2 ) );
+
+		$first_coupon  = WC_Helper_Coupon::create_coupon(
+			'first-' . $first_type,
+			array(
+				'discount_type' => $first_type,
+				'coupon_amount' => $first_amount,
+				'product_ids'   => (string) $expensive->get_id(),
+			)
+		);
+		$second_coupon = WC_Helper_Coupon::create_coupon(
+			'percent-50',
+			array(
+				'discount_type'          => 'percent',
+				'coupon_amount'          => '50',
+				'limit_usage_to_x_items' => $limit_items,
+			)
+		);
+
+		$expensive_key = WC()->cart->add_to_cart( $expensive->get_id(), 1 );
+		$cheap_key     = WC()->cart->add_to_cart( $cheap->get_id(), 2000 );
+
+		$discounts = new WC_Discounts( WC()->cart );
+		$discounts->apply_coupon( $first_coupon );
+		$discounts->apply_coupon( $second_coupon );
+
+		$by_coupon = $discounts->get_discounts( true );
+		$this->assertSame( 0, (int) $by_coupon[ $first_coupon->get_code() ][ $cheap_key ], 'The first coupon should not discount the cheap line' );
+		$this->assertSame( 3000, (int) $by_coupon[ $second_coupon->get_code() ][ $expensive_key ], 'The 50% coupon should stop at what is left of the expensive line' );
+		$this->assertSame( $expected_cheap, (int) $by_coupon[ $second_coupon->get_code() ][ $cheap_key ], 'The amount cut off at the expensive line should not move to the cheap line' );
+	}
+
+	/**
+	 * @testdox A percent coupon still adds rounding cents to lines that have a price left when another line is capped.
+	 */
+	public function test_percent_coupon_rounding_cents_reach_uncapped_lines_next_to_capped_line(): void {
+		update_option( 'woocommerce_calc_taxes', 'no' );
+		$expensive = WC_Helper_Product::create_simple_product( true, array( 'regular_price' => 100 ) );
+		$cheap     = WC_Helper_Product::create_simple_product( true, array( 'regular_price' => 0.1 ) );
+
+		$fixed_coupon   = WC_Helper_Coupon::create_coupon(
+			'fixed-product-70',
+			array(
+				'discount_type' => 'fixed_product',
+				'coupon_amount' => '70',
+				'product_ids'   => (string) $expensive->get_id(),
+			)
+		);
+		$percent_coupon = WC_Helper_Coupon::create_coupon(
+			'percent-33',
+			array(
+				'discount_type' => 'percent',
+				'coupon_amount' => '33',
+			)
+		);
+
+		$expensive_key = WC()->cart->add_to_cart( $expensive->get_id(), 1 );
+		$cheap_key     = WC()->cart->add_to_cart( $cheap->get_id(), 3 );
+
+		$discounts = new WC_Discounts( WC()->cart );
+		$discounts->apply_coupon( $fixed_coupon );
+		$discounts->apply_coupon( $percent_coupon );
+
+		$percent_discounts = $discounts->get_discounts( true )[ $percent_coupon->get_code() ];
+		$this->assertSame( 3000, (int) $percent_discounts[ $expensive_key ], 'The percent coupon should stop at what is left of the expensive line' );
+		$this->assertSame( 10, (int) $percent_discounts[ $cheap_key ], '33% of 0.30 should round to 0.10, not stay at 0.09 or take more' );
 	}
 }

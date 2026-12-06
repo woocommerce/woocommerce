@@ -7,6 +7,7 @@ declare( strict_types = 1 );
 
 namespace Automattic\WooCommerce\Internal\DataStores\StockNotifications;
 
+use Automattic\WooCommerce\Admin\API\Reports\StockNotifications\DataStore as StockNotificationsReportDataStore;
 use Automattic\WooCommerce\Internal\StockNotifications\Notification;
 use Automattic\WooCommerce\Internal\Utilities\DatabaseUtil;
 use Automattic\WooCommerce\Internal\StockNotifications\Enums\NotificationStatus;
@@ -98,7 +99,9 @@ CREATE TABLE $table_name (
 	PRIMARY KEY  (id),
 	KEY product_status_attempt (product_id, status, date_last_attempt_gmt, id),
 	KEY user_lookup (user_id, product_id, status),
-	KEY email_lookup (user_email, product_id, status)
+	KEY email_lookup (user_email, product_id, status),
+	KEY date_created (date_created_gmt),
+	KEY date_notified (date_notified_gmt)
 ) $collate;
 CREATE TABLE $meta_table_name (
 	id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
@@ -198,6 +201,9 @@ CREATE TABLE $meta_table_name (
 		$notification->save_meta_data();
 		$notification->apply_changes();
 
+		// After reading insert_id: invalidating can add an option row, which overwrites it.
+		StockNotificationsReportDataStore::invalidate_cache();
+
 		/**
 		 * Action: woocommerce_new_stock_notification
 		 *
@@ -244,25 +250,51 @@ CREATE TABLE $meta_table_name (
 			throw new \Exception( 'Stock notification not found' );
 		}
 
-		$notification->set_props(
-			array(
-				'id'                  => $data->id,
-				'product_id'          => $data->product_id,
-				'user_id'             => $data->user_id,
-				'user_email'          => $data->user_email,
-				'status'              => $data->status,
-				'date_created'        => wc_string_to_timestamp( $data->date_created_gmt ),
-				'date_modified'       => wc_string_to_timestamp( $data->date_modified_gmt ),
-				'date_confirmed'      => wc_string_to_timestamp( $data->date_confirmed_gmt ),
-				'date_last_attempt'   => wc_string_to_timestamp( $data->date_last_attempt_gmt ),
-				'date_notified'       => wc_string_to_timestamp( $data->date_notified_gmt ),
-				'date_cancelled'      => wc_string_to_timestamp( $data->date_cancelled_gmt ),
-				'cancellation_source' => $data->cancellation_source,
-			)
-		);
+		$this->set_notification_props_from_data( $notification, (array) $data );
 
 		$notification->read_meta_data();
 		$notification->set_object_read( true );
+	}
+
+	/**
+	 * Initialize a notification object from a row of the notifications table and its meta, without reading it again.
+	 *
+	 * @param Notification $notification The data object to initialize.
+	 * @param array        $data         A row of notification data from the database.
+	 * @param array        $meta_data    The notification's raw meta data rows.
+	 * @return void
+	 */
+	private function init_notification_record( Notification $notification, array $data, array $meta_data ): void {
+		$notification->set_defaults();
+		$this->set_notification_props_from_data( $notification, $data );
+		$notification->init_meta_data( $this->filter_raw_meta_data( $notification, $meta_data ) );
+		$notification->set_object_read( true );
+	}
+
+	/**
+	 * Set a notification's props from a row of the notifications table.
+	 *
+	 * @param Notification $notification The data object to populate.
+	 * @param array        $data         A row of notification data from the database.
+	 * @return void
+	 */
+	private function set_notification_props_from_data( Notification $notification, array $data ): void {
+		$notification->set_props(
+			array(
+				'id'                  => $data['id'],
+				'product_id'          => $data['product_id'],
+				'user_id'             => $data['user_id'],
+				'user_email'          => $data['user_email'],
+				'status'              => $data['status'],
+				'date_created'        => wc_string_to_timestamp( $data['date_created_gmt'] ),
+				'date_modified'       => wc_string_to_timestamp( $data['date_modified_gmt'] ),
+				'date_confirmed'      => wc_string_to_timestamp( $data['date_confirmed_gmt'] ),
+				'date_last_attempt'   => wc_string_to_timestamp( $data['date_last_attempt_gmt'] ),
+				'date_notified'       => wc_string_to_timestamp( $data['date_notified_gmt'] ),
+				'date_cancelled'      => wc_string_to_timestamp( $data['date_cancelled_gmt'] ),
+				'cancellation_source' => $data['cancellation_source'],
+			)
+		);
 	}
 
 	/**
@@ -312,6 +344,11 @@ CREATE TABLE $meta_table_name (
 
 			if ( false === $result ) {
 				return new \WP_Error( 'db_update_error', 'Could not update stock notification in the database.' );
+			}
+
+			// Only the props the Analytics report reads; bookkeeping saves such as send attempts keep the cache.
+			if ( array_intersect( array( 'product_id', 'user_email', 'status', 'date_created', 'date_notified' ), array_keys( $changes ) ) ) {
+				StockNotificationsReportDataStore::invalidate_cache();
 			}
 		}
 
@@ -367,6 +404,7 @@ CREATE TABLE $meta_table_name (
 
 		if ( $deleted > 0 ) {
 			$this->data_store_meta->delete_by_notification_id( $notification_id );
+			StockNotificationsReportDataStore::invalidate_cache();
 
 			/**
 			 * Action: woocommerce_delete_stock_notification
@@ -432,6 +470,8 @@ CREATE TABLE $meta_table_name (
 	 *
 	 * @param array $args The arguments.
 	 * @return array<int>|array<Notification>|int An array of notifications or the number of notifications.
+	 *
+	 * @phpstan-return ($args is array{return: 'count'} ? int : array<int>|array<Notification>)
 	 */
 	public function query( array $args ) {
 		global $wpdb;
@@ -439,18 +479,20 @@ CREATE TABLE $meta_table_name (
 		$args = wp_parse_args(
 			$args,
 			array(
-				'status'             => '',
-				'product_id'         => array(),
-				'user_id'            => 0,
-				'user_email'         => '',
-				'customer'           => array(),
-				'last_attempt_limit' => 0,
-				'start_date'         => 0,
-				'end_date'           => 0,
-				'limit'              => -1,
-				'offset'             => 0,
-				'order_by'           => array( 'id' => 'ASC' ),
-				'return'             => 'ids', // i.e. 'count', 'ids', 'objects'.
+				'status'              => '',
+				'product_id'          => array(),
+				'user_id'             => 0,
+				'user_email'          => '',
+				'customer'            => array(),
+				'last_attempt_limit'  => 0,
+				'start_date'          => 0,
+				'end_date'            => 0,
+				'notified_start_date' => 0,
+				'notified_end_date'   => 0,
+				'limit'               => -1,
+				'offset'              => 0,
+				'order_by'            => array( 'id' => 'ASC' ),
+				'return'              => 'ids', // i.e. 'count', 'ids', 'objects'.
 			)
 		);
 
@@ -526,14 +568,17 @@ CREATE TABLE $meta_table_name (
 			$where_values[] = gmdate( 'Y-m-d H:i:s', $args['last_attempt_limit'] );
 		}
 
-		if ( $args['start_date'] ) {
-			$where[]        = 'date_created_gmt >= %s';
-			$where_values[] = esc_sql( $args['start_date'] );
-		}
-
-		if ( $args['end_date'] ) {
-			$where[]        = 'date_created_gmt < %s';
-			$where_values[] = esc_sql( $args['end_date'] );
+		$date_ranges = array(
+			'start_date'          => 'date_created_gmt >= %s',
+			'end_date'            => 'date_created_gmt < %s',
+			'notified_start_date' => 'date_notified_gmt >= %s',
+			'notified_end_date'   => 'date_notified_gmt < %s',
+		);
+		foreach ( $date_ranges as $arg => $clause ) {
+			if ( ! empty( $args[ $arg ] ) ) {
+				$where[]        = $clause;
+				$where_values[] = esc_sql( $args[ $arg ] );
+			}
 		}
 
 		// ORDER BY clauses.
@@ -569,10 +614,13 @@ CREATE TABLE $meta_table_name (
 		}
 
 		if ( 'objects' === $args['return'] ) {
+			$meta_data = $this->data_store_meta->get_meta_data_for_object_ids( array_column( $results, 'id' ) );
 
 			return array_map(
-				function ( $result ) {
-					return new Notification( $result );
+				function ( $result ) use ( $meta_data ) {
+					$notification = new Notification();
+					$this->init_notification_record( $notification, $result, $meta_data[ $result['id'] ] );
+					return $notification;
 				},
 				$results
 			);
