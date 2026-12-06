@@ -76,6 +76,7 @@ const GroupedSelectControl = < ItemType extends ListItem >( {
 	const getGroupHeadingId = ( groupKey: string ) =>
 		`${ instanceId }-group-${ groupKey }`;
 	const labelId = `${ instanceId }-label`;
+	const searchLabelId = `${ instanceId }-search-label`;
 	const menuId = `${ instanceId }-menu`;
 	const getItemId = ( index: number ) => `${ instanceId }-item-${ index }`;
 
@@ -108,6 +109,10 @@ const GroupedSelectControl = < ItemType extends ListItem >( {
 		},
 		stateReducer: ( state, { changes, type } ) => {
 			if ( changes.selectedItem && changes.selectedItem.items ) {
+				// Leaving the field closes the menu without toggling a group.
+				if ( type === useSelect.stateChangeTypes.ToggleButtonBlur ) {
+					return { ...changes, selectedItem: state.selectedItem };
+				}
 				return state;
 			}
 
@@ -229,9 +234,14 @@ const GroupedSelectControl = < ItemType extends ListItem >( {
 		}
 	};
 
+	// Downshift's menu element holds the search field too, so clicks on it count
+	// as inside the menu. The list below it is the listbox the field controls.
 	const menuProps = getMenuProps( {
 		className: 'components-grouped-select-control__list',
 		'aria-hidden': ! isOpen,
+		id: undefined,
+		role: undefined,
+		'aria-labelledby': undefined,
 		onFocus: () => searchRef.current?.focus(),
 		// eslint-disable-next-line @typescript-eslint/no-explicit-any
 		onBlur: ( event: any ) => {
@@ -262,6 +272,11 @@ const GroupedSelectControl = < ItemType extends ListItem >( {
 			>
 				{ label }
 			</label>
+			{ searchable && (
+				<span id={ searchLabelId } hidden>
+					{ __( 'Search', 'woocommerce' ) }
+				</span>
+			) }
 			<button
 				{ ...getToggleButtonProps( {
 					ref: toggleButtonRef,
@@ -303,113 +318,113 @@ const GroupedSelectControl = < ItemType extends ListItem >( {
 				/>
 			</button>
 			<div { ...menuProps }>
-				{ isOpen && (
-					<>
-						{ searchable && (
-							<input
-								className="components-grouped-select-control__search"
-								ref={ searchRef }
-								type="text"
-								role="combobox"
-								aria-label={ __( 'Search', 'woocommerce' ) }
-								aria-controls={ menuId }
-								aria-expanded={ isOpen }
-								aria-autocomplete="list"
-								aria-activedescendant={
-									selectableItems[ highlightedIndex ]
-										? getItemId( highlightedIndex )
-										: undefined
-								}
-								value={ searchText }
-								onChange={ handleSearch }
-								onKeyDown={ handleSearchKeyDown }
-								tabIndex={ -1 }
-								placeholder={ __( 'Search…', 'woocommerce' ) }
-							/>
-						) }
-						{ /* The menu element is the listbox; this list only scrolls its options. */ }
-						<ul
-							role="presentation"
-							className="components-grouped-select-control__list-container"
-						>
-							{ itemsToRender.map( ( item ) => {
-								const isGroup = !! item.items;
+				{ isOpen && searchable && (
+					<input
+						className="components-grouped-select-control__search"
+						ref={ searchRef }
+						type="text"
+						role="combobox"
+						// Focus moves here when the menu opens, so the field
+						// names the question it answers, then its purpose.
+						aria-labelledby={ `${ labelId } ${ searchLabelId }` }
+						aria-controls={ menuId }
+						aria-expanded="true"
+						aria-autocomplete="list"
+						aria-activedescendant={
+							selectableItems[ highlightedIndex ]
+								? getItemId( highlightedIndex )
+								: undefined
+						}
+						value={ searchText }
+						onChange={ handleSearch }
+						onKeyDown={ handleSearchKeyDown }
+						tabIndex={ -1 }
+						placeholder={ __( 'Search…', 'woocommerce' ) }
+					/>
+				) }
+				<ul
+					id={ menuId }
+					role="listbox"
+					aria-labelledby={ labelId }
+					className="components-grouped-select-control__list-container"
+				>
+					{ isOpen &&
+						itemsToRender.map( ( item ) => {
+							const isGroup = !! item.items;
 
-								if ( isSearching && isGroup ) {
-									return (
-										<li
-											key={ item.key }
-											id={ getGroupHeadingId( item.key ) }
-											role="presentation"
-											className="components-grouped-select-control__item is-group"
-										>
-											<div className="components-grouped-select-control__item-content">
-												{ item.name }
-											</div>
-											<Icon
-												icon={ chevronUp }
-												size={ 18 }
-											/>
-										</li>
-									);
-								}
-
-								const index = selectableItems.indexOf( item );
-
+							if ( isSearching && isGroup ) {
 								return (
 									<li
 										key={ item.key }
-										{ ...getItemProps( {
-											item,
-											index,
-											onClick: () => {
-												if ( isGroup ) {
-													toggleGroup( item );
-												}
-											},
-											'aria-describedby':
-												isSearching && item.group
-													? getGroupHeadingId(
-															item.group
-														)
-													: undefined,
-											className: clsx(
-												'components-grouped-select-control__item',
-												item.className,
-												{
-													'is-highlighted':
-														index ===
-														highlightedIndex,
-												},
-												{
-													'is-group': isGroup,
-													'is-item': ! isGroup,
-												}
-											),
-										} ) }
+										id={ getGroupHeadingId( item.key ) }
+										role="presentation"
+										className="components-grouped-select-control__item is-group"
+										// Keeps focus in the search field, as Downshift does for options.
+										onMouseDown={ ( event ) =>
+											event.preventDefault()
+										}
 									>
 										<div className="components-grouped-select-control__item-content">
 											{ item.name }
 										</div>
-										{ item.key === selectedItem?.key && (
-											<Icon icon={ check } />
-										) }
-										{ isGroup && (
-											<Icon
-												icon={
-													openedGroups.has( item.key )
-														? chevronUp
-														: chevronDown
-												}
-												size={ 18 }
-											/>
-										) }
+										<Icon icon={ chevronUp } size={ 18 } />
 									</li>
 								);
-							} ) }
-						</ul>
-					</>
-				) }
+							}
+
+							const index = selectableItems.indexOf( item );
+
+							return (
+								<li
+									key={ item.key }
+									{ ...getItemProps( {
+										item,
+										index,
+										onClick: () => {
+											if ( isGroup ) {
+												toggleGroup( item );
+											}
+										},
+										'aria-describedby':
+											isSearching && item.group
+												? getGroupHeadingId(
+														item.group
+													)
+												: undefined,
+										className: clsx(
+											'components-grouped-select-control__item',
+											item.className,
+											{
+												'is-highlighted':
+													index === highlightedIndex,
+											},
+											{
+												'is-group': isGroup,
+												'is-item': ! isGroup,
+											}
+										),
+									} ) }
+								>
+									<div className="components-grouped-select-control__item-content">
+										{ item.name }
+									</div>
+									{ item.key === selectedItem?.key && (
+										<Icon icon={ check } />
+									) }
+									{ isGroup && (
+										<Icon
+											icon={
+												openedGroups.has( item.key )
+													? chevronUp
+													: chevronDown
+											}
+											size={ 18 }
+										/>
+									) }
+								</li>
+							);
+						} ) }
+				</ul>
 			</div>
 		</div>
 	);

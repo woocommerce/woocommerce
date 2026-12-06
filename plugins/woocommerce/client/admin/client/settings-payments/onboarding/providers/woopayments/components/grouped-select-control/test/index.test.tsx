@@ -2,13 +2,19 @@
  * External dependencies
  */
 import React from 'react';
-import { render, screen } from '@testing-library/react';
+import { render, RenderOptions, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 /**
  * Internal dependencies
  */
 import GroupedSelectControl, { GroupedSelectControlProps } from '..';
+
+const getToggle = () =>
+	screen.getByRole( 'combobox', { name: 'Group select' } );
+
+const getSearch = () =>
+	screen.getByRole( 'combobox', { name: 'Group select Search' } );
 
 describe( 'GroupedSelectControl', () => {
 	const onChange = jest.fn();
@@ -35,7 +41,8 @@ describe( 'GroupedSelectControl', () => {
 	];
 
 	const renderControl = (
-		props?: Partial< GroupedSelectControlProps< ( typeof options )[ 1 ] > >
+		props?: Partial< GroupedSelectControlProps< ( typeof options )[ 1 ] > >,
+		renderOptions?: RenderOptions
 	) =>
 		render(
 			<GroupedSelectControl
@@ -43,15 +50,11 @@ describe( 'GroupedSelectControl', () => {
 				label="Group select"
 				options={ options }
 				onChange={ onChange }
-			/>
+			/>,
+			renderOptions
 		);
 
-	const openMenu = () =>
-		userEvent.click(
-			screen.getByRole( 'combobox', { name: /Group select/ } )
-		);
-
-	const getSearch = () => screen.getByRole( 'combobox', { name: 'Search' } );
+	const openMenu = () => userEvent.click( getToggle() );
 
 	beforeEach( () => {
 		jest.clearAllMocks();
@@ -69,20 +72,17 @@ describe( 'GroupedSelectControl', () => {
 		);
 
 		expect( screen.getByText( 'Option 3' ) ).toBeInTheDocument();
+
+		await userEvent.click(
+			screen.getByRole( 'option', { name: 'Group 2' } )
+		);
+
+		expect( screen.queryByText( 'Option 3' ) ).not.toBeInTheDocument();
 		expect( onChange ).not.toHaveBeenCalled();
 	} );
 
 	it( 'expands a group on the first click when React replays renders', async () => {
-		render(
-			<React.StrictMode>
-				<GroupedSelectControl
-					label="Group select"
-					options={ options }
-					onChange={ onChange }
-					searchable
-				/>
-			</React.StrictMode>
-		);
+		renderControl( { searchable: true }, { wrapper: React.StrictMode } );
 		await openMenu();
 		await userEvent.click(
 			screen.getByRole( 'option', { name: 'Group 2' } )
@@ -102,9 +102,19 @@ describe( 'GroupedSelectControl', () => {
 		expect(
 			screen.getByRole( 'option', { name: 'Option 3' } )
 		).toBeInTheDocument();
+		expect( getToggle() ).toHaveTextContent( 'Option 1' );
+		expect( onChange ).not.toHaveBeenCalled();
+	} );
+
+	it( 'toggles a highlighted group with Space in a non-searchable field', async () => {
+		renderControl();
+		await openMenu();
+		await userEvent.keyboard( '{ArrowDown} ' );
+
+		expect( screen.queryByText( 'Option 1' ) ).not.toBeInTheDocument();
 		expect(
-			screen.getByRole( 'combobox', { name: 'Group select' } )
-		).toHaveTextContent( 'Option 1' );
+			screen.getByRole( 'option', { name: 'Group 2' } )
+		).toBeInTheDocument();
 		expect( onChange ).not.toHaveBeenCalled();
 	} );
 
@@ -117,6 +127,31 @@ describe( 'GroupedSelectControl', () => {
 			screen.getByRole( 'option', { name: 'Option 1' } )
 		).toBeInTheDocument();
 		expect( onChange ).not.toHaveBeenCalled();
+	} );
+
+	it( 'closes the menu without toggling a highlighted group when focus leaves the field', async () => {
+		render(
+			<>
+				<GroupedSelectControl
+					label="Group select"
+					options={ options }
+					onChange={ onChange }
+				/>
+				<button type="button">After</button>
+			</>
+		);
+		await openMenu();
+		await userEvent.keyboard( '{ArrowDown}' );
+		await userEvent.tab();
+
+		expect( screen.queryByRole( 'option' ) ).not.toBeInTheDocument();
+		expect( onChange ).not.toHaveBeenCalled();
+
+		await openMenu();
+
+		expect(
+			screen.getByRole( 'option', { name: 'Option 1' } )
+		).toBeInTheDocument();
 	} );
 
 	it( 'moves focus to the search field when a searchable menu opens', async () => {
@@ -175,6 +210,29 @@ describe( 'GroupedSelectControl', () => {
 		);
 	} );
 
+	it( 'moves the highlight up with ArrowUp and stops at the first result', async () => {
+		renderControl( { searchable: true } );
+		await openMenu();
+
+		const search = getSearch();
+		await userEvent.type( search, 'Option' );
+		await userEvent.keyboard(
+			'{ArrowDown}{ArrowDown}{ArrowDown}{ArrowUp}'
+		);
+
+		expect( search ).toHaveAttribute(
+			'aria-activedescendant',
+			screen.getByRole( 'option', { name: 'Option 2' } ).id
+		);
+
+		await userEvent.keyboard( '{ArrowUp}{ArrowUp}' );
+
+		expect( search ).toHaveAttribute(
+			'aria-activedescendant',
+			screen.getByRole( 'option', { name: 'Option 1' } ).id
+		);
+	} );
+
 	it( 'starts navigation at the first result after changing the search', async () => {
 		renderControl( { searchable: true } );
 		await openMenu();
@@ -216,7 +274,7 @@ describe( 'GroupedSelectControl', () => {
 		).toBe( screen.getByRole( 'option', { name: 'Option 3' } ) );
 	} );
 
-	it( 'returns focus to the field after picking an option', async () => {
+	it( 'returns focus to the field after picking an option with the mouse', async () => {
 		renderControl( { searchable: true } );
 		await openMenu();
 		await userEvent.type( getSearch(), 'Option' );
@@ -227,9 +285,17 @@ describe( 'GroupedSelectControl', () => {
 		expect( onChange ).toHaveBeenCalledWith(
 			expect.objectContaining( { selectedItem: options[ 4 ] } )
 		);
-		expect(
-			screen.getByRole( 'combobox', { name: /Group select/ } )
-		).toHaveFocus();
+		expect( getToggle() ).toHaveFocus();
+	} );
+
+	it( 'returns focus to the field after picking an option with Enter', async () => {
+		renderControl( { searchable: true } );
+		await openMenu();
+		await userEvent.type( getSearch(), 'Option' );
+		await userEvent.keyboard( '{ArrowDown}{Enter}' );
+
+		expect( screen.queryByRole( 'option' ) ).not.toBeInTheDocument();
+		expect( getToggle() ).toHaveFocus();
 	} );
 
 	it( 'returns focus to the field when the menu is closed with Escape', async () => {
@@ -238,9 +304,27 @@ describe( 'GroupedSelectControl', () => {
 		await userEvent.keyboard( '{Escape}' );
 
 		expect( screen.queryByRole( 'option' ) ).not.toBeInTheDocument();
-		expect(
-			screen.getByRole( 'combobox', { name: /Group select/ } )
-		).toHaveFocus();
+		expect( getToggle() ).toHaveFocus();
+		expect( onChange ).not.toHaveBeenCalled();
+	} );
+
+	it( 'closes the menu and lets focus move on when Tab is pressed in the search field', async () => {
+		render(
+			<>
+				<GroupedSelectControl
+					label="Group select"
+					options={ options }
+					onChange={ onChange }
+					searchable
+				/>
+				<button type="button">After</button>
+			</>
+		);
+		await openMenu();
+		await userEvent.tab();
+
+		expect( screen.queryByRole( 'option' ) ).not.toBeInTheDocument();
+		expect( getToggle() ).not.toHaveFocus();
 		expect( onChange ).not.toHaveBeenCalled();
 	} );
 
@@ -256,13 +340,14 @@ describe( 'GroupedSelectControl', () => {
 		expect( onChange ).not.toHaveBeenCalled();
 	} );
 
-	it( 'ignores clicks on group headings while searching', async () => {
+	it( 'ignores clicks on group headings while searching and keeps focus in the search field', async () => {
 		renderControl( { searchable: true } );
 		await openMenu();
 		await userEvent.type( getSearch(), 'Option' );
 		await userEvent.click( screen.getByText( 'Group 1' ) );
 
 		expect( onChange ).not.toHaveBeenCalled();
+		expect( getSearch() ).toHaveFocus();
 		expect(
 			screen.getByRole( 'option', { name: 'Option 1' } )
 		).toBeInTheDocument();
@@ -271,21 +356,25 @@ describe( 'GroupedSelectControl', () => {
 		).toBeInTheDocument();
 	} );
 
-	it( 'exposes the search field as a combobox that controls the list', async () => {
+	it( 'exposes the search field as a combobox that controls the list, outside of it', async () => {
 		renderControl( { searchable: true } );
 		await openMenu();
 
 		const search = getSearch();
-		expect( search ).toHaveAttribute(
-			'aria-controls',
-			screen.getByRole( 'listbox' ).id
-		);
+		const listbox = screen.getByRole( 'listbox' );
+		expect( search ).toHaveAttribute( 'aria-controls', listbox.id );
 		expect( search ).toHaveAttribute( 'aria-expanded', 'true' );
+		expect( getToggle() ).toHaveAttribute( 'aria-controls', listbox.id );
+		expect( listbox ).not.toContainElement( search );
+		expect( listbox ).toHaveAccessibleName( 'Group select' );
 	} );
 
 	it( 'restores the browsing groups after clearing the search', async () => {
 		renderControl( { searchable: true } );
 		await openMenu();
+		await userEvent.click(
+			screen.getByRole( 'option', { name: 'Group 2' } )
+		);
 
 		const search = getSearch();
 		await userEvent.type( search, 'Option 5' );
@@ -294,6 +383,7 @@ describe( 'GroupedSelectControl', () => {
 		await userEvent.clear( search );
 
 		expect( screen.getByText( 'Option 1' ) ).toBeInTheDocument();
+		expect( screen.getByText( 'Option 3' ) ).toBeInTheDocument();
 		expect( screen.queryByText( 'Option 5' ) ).not.toBeInTheDocument();
 	} );
 } );
