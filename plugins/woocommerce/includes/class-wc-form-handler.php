@@ -1578,7 +1578,7 @@ class WC_Form_Handler {
 		wp_parse_str( $product_url['query'] ?? '', $product_query );
 
 		foreach ( $product_query as $key => $value ) {
-			if ( ! isset( $request_query[ $key ] ) || $request_query[ $key ] !== $value ) {
+			if ( ( $request_query[ $key ] ?? null ) !== $value ) {
 				return false;
 			}
 		}
