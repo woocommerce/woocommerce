@@ -23,13 +23,16 @@ final class CurrencyUtil {
 	/**
 	 * Get price decimals for an order currency.
 	 *
-	 * @since 11.4.0
+	 * Compares against the saved store currency rather than the filtered one, so loading an order never runs
+	 * `woocommerce_currency` callbacks.
+	 *
+	 * @since 11.5.0
 	 * @param mixed $currency Currency code.
 	 * @return int
 	 */
 	public static function get_price_decimals( $currency ): int {
 		$store_decimals = wc_get_price_decimals();
-		if ( ! is_string( $currency ) || '' === $currency || get_woocommerce_currency() === $currency ) {
+		if ( ! is_string( $currency ) || '' === $currency || get_option( 'woocommerce_currency' ) === $currency ) {
 			return $store_decimals;
 		}
 
