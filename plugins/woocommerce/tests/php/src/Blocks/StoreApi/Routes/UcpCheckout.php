@@ -134,14 +134,14 @@ class UcpCheckout extends ControllerTestCase {
 	 * @param bool   $persist    Whether to save the current session first, as the end of a request does.
 	 */
 	private function simulate_new_request( string $cart_token = '', bool $persist = true ): void {
-		if ( $persist && WC()->session instanceof \WC_Session_Handler ) {
-			// save_data() is a no-op without a session cookie, which this suite never sends.
-			$has_cookie = new \ReflectionProperty( WC()->session, '_has_cookie' );
-			$has_cookie->setAccessible( true );
-			$has_cookie->setValue( WC()->session, true );
-		}
-
 		if ( $persist && WC()->session ) {
+			if ( WC()->session instanceof \WC_Session_Handler ) {
+				// save_data() is a no-op without a session cookie, which this suite never sends.
+				$has_cookie = new \ReflectionProperty( WC()->session, '_has_cookie' );
+				$has_cookie->setAccessible( true );
+				$has_cookie->setValue( WC()->session, true );
+			}
+
 			WC()->session->save_data();
 		}
 
