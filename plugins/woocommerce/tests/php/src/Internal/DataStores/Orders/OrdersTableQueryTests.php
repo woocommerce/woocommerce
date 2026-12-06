@@ -10,6 +10,7 @@ use Automattic\WooCommerce\Internal\DataStores\Orders\OrdersTableQuery;
 use Automattic\WooCommerce\Internal\Utilities\DatabaseUtil;
 use Automattic\WooCommerce\RestApi\UnitTests\Helpers\OrderHelper;
 use Automattic\WooCommerce\RestApi\UnitTests\HPOSToggleTrait;
+use Automattic\WooCommerce\Tests\Helpers\InterleavedStatusOrdersTrait;
 use Automattic\WooCommerce\Utilities\OrderUtil;
 use WC_Helper_Product;
 use WC_Order;
@@ -21,6 +22,7 @@ use WC_Order;
  */
 class OrdersTableQueryTests extends \WC_Unit_Test_Case {
 	use HPOSToggleTrait;
+	use InterleavedStatusOrdersTrait;
 
 	/**
 	 * Whether this class created the address full-text index.
@@ -91,7 +93,6 @@ class OrdersTableQueryTests extends \WC_Unit_Test_Case {
 	 */
 	public function tearDown(): void {
 		$this->toggle_cot_feature_and_usage( $this->cot_state );
-		remove_filter( 'wc_allow_changing_orders_storage_while_sync_is_pending', '__return_true' );
 		parent::tearDown();
 	}
 
@@ -195,6 +196,116 @@ class OrdersTableQueryTests extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Malformed date args return no orders instead of a fatal error.
+	 *
+	 * @dataProvider malformed_date_arg_provider
+	 * @param string $date_key   The date query var.
+	 * @param mixed  $date_value The malformed value.
+	 */
+	public function test_malformed_date_arg_returns_no_orders( string $date_key, $date_value ): void {
+		$order = OrderHelper::create_order();
+		$order->set_date_created( '2000-01-01T10:00:00' );
+		$order->save();
+
+		$this->assertSame(
+			array( $order->get_id() ),
+			wc_get_orders(
+				array(
+					$date_key => '2000-01-01',
+					'return'  => 'ids',
+				)
+			),
+			'A valid date should match the order'
+		);
+
+		$queried_orders = wc_get_orders(
+			array(
+				$date_key => $date_value,
+				'return'  => 'ids',
+			)
+		);
+
+		$this->assertSame( array(), $queried_orders, 'A malformed date should not match any order' );
+	}
+
+	/**
+	 * Data provider for test_malformed_date_arg_returns_no_orders.
+	 *
+	 * @return array
+	 */
+	public function malformed_date_arg_provider(): array {
+		return array(
+			'local key, array'      => array( 'date_created', array( '2000-01-01' ) ),
+			'local key, object'     => array( 'date_created', new \stdClass() ),
+			'local key, Stringable' => array(
+				'date_created',
+				new class() {
+					/**
+					 * @return string
+					 */
+					public function __toString(): string {
+						return '2000-01-01';
+					}
+				},
+			),
+		);
+	}
+
+	/**
+	 * @testdox WC_DateTime date args match orders.
+	 *
+	 * @dataProvider date_time_arg_provider
+	 * @param string       $date_key   The date query var.
+	 * @param \WC_DateTime $date_value The date.
+	 */
+	public function test_date_time_arg_matches_order( string $date_key, $date_value ): void {
+		$orders = $this->create_orders_with_different_dates();
+
+		$queried_orders = wc_get_orders(
+			array(
+				$date_key => $date_value,
+				'return'  => 'ids',
+			)
+		);
+
+		$this->assertSame( array( $orders[0]->get_id() ), $queried_orders );
+	}
+
+	/**
+	 * Data provider for test_date_time_arg_matches_order.
+	 *
+	 * @return array
+	 */
+	public function date_time_arg_provider(): array {
+		$date_time = new \WC_DateTime( '2000-01-01T10:00:00', new \DateTimeZone( 'UTC' ) );
+
+		return array(
+			'local key, WC_DateTime' => array( 'date_created', $date_time ),
+			'GMT key, WC_DateTime'   => array( 'date_created_gmt', $date_time ),
+		);
+	}
+
+	/**
+	 * @testdox An empty date array applies no date filter, like an unset date arg.
+	 */
+	public function test_empty_date_array_applies_no_date_filter(): void {
+		$order_ids = array_map(
+			fn( $order ) => $order->get_id(),
+			$this->create_orders_with_different_dates()
+		);
+
+		$queried_orders = wc_get_orders(
+			array(
+				'date_created' => array(),
+				'return'       => 'ids',
+			)
+		);
+
+		sort( $queried_orders );
+		$this->assertSame( $order_ids, $queried_orders );
+	}
+
+	/**
 	 * @testDox 'suppress_filters' arg is honored in queries.
 	 */
 	public function test_query_suppress_filters() {
@@ -292,7 +403,6 @@ class OrdersTableQueryTests extends \WC_Unit_Test_Case {
 				$order1->get_id(),
 			)
 		);
-		remove_all_filters( 'woocommerce_orders_table_query_clauses' );
 	}
 
 	/**
@@ -332,8 +442,6 @@ class OrdersTableQueryTests extends \WC_Unit_Test_Case {
 		$orders = wc_get_orders( array() );
 		$this->assertCount( 1, $orders );
 		$this->assertEquals( $order1->get_id(), $orders[0]->get_id() );
-
-		remove_all_filters( 'woocommerce_hpos_pre_query' );
 	}
 
 	/**
@@ -375,8 +483,6 @@ class OrdersTableQueryTests extends \WC_Unit_Test_Case {
 		$orders = wc_get_orders( array() );
 		$this->assertCount( 1, $orders );
 		$this->assertEquals( $order1->get_id(), $orders[0]->get_id() );
-
-		remove_all_filters( 'woocommerce_hpos_pre_query' );
 	}
 
 	/**
@@ -402,8 +508,6 @@ class OrdersTableQueryTests extends \WC_Unit_Test_Case {
 		$this->assertCount( 1, $query->orders );
 		$this->assertEquals( 10, $query->found_orders );
 		$this->assertEquals( 2, $query->max_num_pages );
-
-		remove_all_filters( 'woocommerce_hpos_pre_query' );
 	}
 
 	/**
@@ -430,8 +534,6 @@ class OrdersTableQueryTests extends \WC_Unit_Test_Case {
 		$this->assertCount( 1, $query->orders );
 		$this->assertEquals( 1, $query->found_orders );
 		$this->assertEquals( null, $query->max_num_pages );
-
-		remove_all_filters( 'woocommerce_hpos_pre_query' );
 	}
 
 	/**
@@ -456,8 +558,6 @@ class OrdersTableQueryTests extends \WC_Unit_Test_Case {
 		$this->assertCount( 1, $query->orders );
 		$this->assertEquals( 1, $query->found_orders );
 		$this->assertEquals( 1, $query->max_num_pages );
-
-		remove_all_filters( 'woocommerce_hpos_pre_query' );
 	}
 
 	/**
@@ -1103,24 +1203,340 @@ class OrdersTableQueryTests extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * Helper function to create orders with interleaved statuses and strictly decreasing creation dates.
+	 * @testdox wc_get_orders returns no orders when filtering by an unregistered custom status.
 	 *
-	 * @param int $count Number of orders to create.
-	 * @return int[] Order IDs, ordered by creation date descending.
+	 * @dataProvider order_storage_provider
+	 * @param bool $hpos_enabled Whether HPOS is enabled.
 	 */
-	private function create_orders_with_interleaved_statuses( int $count ): array {
-		$statuses = array( OrderStatus::PENDING, OrderStatus::PROCESSING, OrderStatus::COMPLETED );
-		$ids      = array();
+	public function test_wc_get_orders_returns_empty_for_unregistered_custom_status( bool $hpos_enabled ): void {
+		$this->toggle_cot_feature_and_usage( $hpos_enabled );
+		$this->create_order_with_unregistered_custom_status();
+		$this->create_orders_with_interleaved_statuses( 3 );
 
-		for ( $i = 0; $i < $count; $i++ ) {
-			$order = new \WC_Order();
-			$order->set_status( $statuses[ $i % count( $statuses ) ] );
-			$order->set_date_created( strtotime( '2023-06-01 12:00:00' ) - ( $i * HOUR_IN_SECONDS ) );
-			$order->save();
-			$ids[] = $order->get_id();
-		}
+		$queried_order_ids = wc_get_orders(
+			array(
+				'status' => 'foobar',
+				'return' => 'ids',
+			)
+		);
 
-		return $ids;
+		$this->assertSame( array(), $queried_order_ids, 'An unregistered custom status should not match orphaned or core-status orders' );
+	}
+
+	/**
+	 * @testdox wc_get_orders retains known statuses when filtering by known and unknown statuses.
+	 *
+	 * @dataProvider order_storage_provider
+	 * @param bool $hpos_enabled Whether HPOS is enabled.
+	 */
+	public function test_wc_get_orders_filters_by_known_status_when_mixed_with_unknown_status( bool $hpos_enabled ): void {
+		$this->toggle_cot_feature_and_usage( $hpos_enabled );
+		$this->create_order_with_unregistered_custom_status();
+		$core_order_ids = $this->create_orders_with_interleaved_statuses( 3 );
+
+		$queried_order_ids = wc_get_orders(
+			array(
+				'status' => array( OrderStatus::PROCESSING, 'foobar' ),
+				'return' => 'ids',
+			)
+		);
+
+		$this->assertSame( array( $core_order_ids[1] ), $queried_order_ids, 'Known statuses should still be applied when unknown statuses are also requested' );
+	}
+
+	/**
+	 * @testdox wc_get_orders supports the "$status" special status.
+	 *
+	 * @dataProvider special_status_provider
+	 * @param bool         $hpos_enabled Whether HPOS is enabled.
+	 * @param string|array $status       Special status value.
+	 */
+	public function test_wc_get_orders_supports_special_status_values( bool $hpos_enabled, $status ): void {
+		$this->toggle_cot_feature_and_usage( $hpos_enabled );
+		$order_ids = $this->create_orders_with_interleaved_statuses( 3 );
+
+		$queried_order_ids = wc_get_orders(
+			array(
+				'limit'  => -1,
+				'status' => $status,
+				'return' => 'ids',
+			)
+		);
+
+		$this->assertSame( $order_ids, $queried_order_ids, 'A special status should not filter out orders with registered statuses.' );
+	}
+
+	/**
+	 * Provides special status values supported by order queries, for both order storages.
+	 *
+	 * @return array<string, array{bool, string|array}>
+	 */
+	public function special_status_provider(): array {
+		return array(
+			'HPOS, any'                       => array( true, 'any' ),
+			'HPOS, all'                       => array( true, 'all' ),
+			'HPOS, uppercase any'             => array( true, 'ANY' ),
+			'HPOS, padded all'                => array( true, ' all ' ),
+			'HPOS, all with unknown'          => array( true, array( 'all', 'foobar' ) ),
+			'HPOS, any with unknown'          => array( true, array( 'any', 'foobar' ) ),
+			'HPOS, all with known'            => array( true, array( 'all', OrderStatus::PROCESSING ) ),
+			'HPOS, all in comma string'       => array( true, 'all,' . OrderStatus::PROCESSING ),
+			'legacy CPT, any'                 => array( false, 'any' ),
+			'legacy CPT, all'                 => array( false, 'all' ),
+			'legacy CPT, uppercase any'       => array( false, 'ANY' ),
+			'legacy CPT, padded all'          => array( false, ' all ' ),
+			'legacy CPT, all with unknown'    => array( false, array( 'all', 'foobar' ) ),
+			'legacy CPT, any with unknown'    => array( false, array( 'any', 'foobar' ) ),
+			'legacy CPT, all with known'      => array( false, array( 'all', OrderStatus::PROCESSING ) ),
+			'legacy CPT, all in comma string' => array( false, 'all,' . OrderStatus::PROCESSING ),
+		);
+	}
+
+	/**
+	 * @testdox wc_get_orders returns only matching orders when the known status "$status" is supplied in uppercase.
+	 *
+	 * @testWith [true, "WC-COMPLETED"]
+	 *           [true, "COMPLETED"]
+	 *           [false, "WC-COMPLETED"]
+	 *           [false, "COMPLETED"]
+	 *
+	 * @param bool   $hpos_enabled Whether HPOS is enabled.
+	 * @param string $status       Uppercase status value.
+	 */
+	public function test_wc_get_orders_filters_by_uppercase_known_status( bool $hpos_enabled, string $status ): void {
+		$this->toggle_cot_feature_and_usage( $hpos_enabled );
+		$order_ids = $this->create_orders_with_interleaved_statuses( 3 );
+
+		$queried_order_ids = wc_get_orders(
+			array(
+				'status' => $status,
+				'limit'  => -1,
+				'return' => 'ids',
+			)
+		);
+
+		$this->assertSame( array( $order_ids[2] ), $queried_order_ids, 'An uppercase known status should match its registered lowercase counterpart and return only the matching orders.' );
+	}
+
+	/**
+	 * @testdox wc_get_orders matches a known status surrounded by whitespace.
+	 *
+	 * @dataProvider order_storage_provider
+	 * @param bool $hpos_enabled Whether HPOS is enabled.
+	 */
+	public function test_wc_get_orders_trims_status_values( bool $hpos_enabled ): void {
+		$this->toggle_cot_feature_and_usage( $hpos_enabled );
+		$order_ids = $this->create_orders_with_interleaved_statuses( 3 );
+
+		$queried_order_ids = wc_get_orders(
+			array(
+				'status' => array( ' ' . OrderStatus::COMPLETED . ' ' ),
+				'limit'  => -1,
+				'return' => 'ids',
+			)
+		);
+
+		$this->assertSame( array( $order_ids[2] ), $queried_order_ids, 'Whitespace around a known status should be ignored on both order storages.' );
+	}
+
+	/**
+	 * @testdox wc_get_orders returns no orders for an unknown status that already has the "wc-" prefix.
+	 *
+	 * @dataProvider order_storage_provider
+	 * @param bool $hpos_enabled Whether HPOS is enabled.
+	 */
+	public function test_wc_get_orders_returns_empty_for_prefixed_unknown_status( bool $hpos_enabled ): void {
+		$this->toggle_cot_feature_and_usage( $hpos_enabled );
+		$this->create_orders_with_interleaved_statuses( 3 );
+
+		$queried_order_ids = wc_get_orders(
+			array(
+				'status' => 'wc-foobar',
+				'limit'  => -1,
+				'return' => 'ids',
+			)
+		);
+
+		$this->assertSame( array(), $queried_order_ids, 'A prefixed unknown status should not make the query return every order.' );
+	}
+
+	/**
+	 * @testdox wc_get_orders matches orders stored with an unregistered "wc-" prefixed status on HPOS only.
+	 *
+	 * @dataProvider order_storage_provider
+	 * @param bool $hpos_enabled Whether HPOS is enabled.
+	 */
+	public function test_wc_get_orders_prefixed_unregistered_custom_status_matches_orphaned_orders_only_on_hpos( bool $hpos_enabled ): void {
+		$this->toggle_cot_feature_and_usage( $hpos_enabled );
+		$orphaned_order_id = $this->create_order_with_unregistered_custom_status();
+		$this->create_orders_with_interleaved_statuses( 3 );
+
+		$queried_order_ids = wc_get_orders(
+			array(
+				'status' => 'wc-foobar',
+				'limit'  => -1,
+				'return' => 'ids',
+			)
+		);
+
+		$expected = $hpos_enabled ? array( $orphaned_order_id ) : array();
+		$this->assertSame( $expected, $queried_order_ids, 'HPOS matches the stored status literally, while CPT treats the unregistered status as unknown.' );
+	}
+
+	/**
+	 * @testdox wc_get_orders splits a comma-separated status string and ignores whitespace around each status.
+	 *
+	 * @dataProvider order_storage_provider
+	 * @param bool $hpos_enabled Whether HPOS is enabled.
+	 */
+	public function test_wc_get_orders_splits_comma_separated_statuses( bool $hpos_enabled ): void {
+		$this->toggle_cot_feature_and_usage( $hpos_enabled );
+		$order_ids = $this->create_orders_with_interleaved_statuses( 3 );
+
+		$queried_order_ids = wc_get_orders(
+			array(
+				'status' => 'foobar, ' . OrderStatus::PROCESSING . ',' . OrderStatus::COMPLETED,
+				'limit'  => -1,
+				'return' => 'ids',
+			)
+		);
+
+		$this->assertSame( array( $order_ids[1], $order_ids[2] ), $queried_order_ids, 'Each status in a comma-separated list should be matched on both order storages.' );
+	}
+
+	/**
+	 * @testdox wc_get_orders ignores non-string values in the status array instead of throwing a TypeError.
+	 *
+	 * @dataProvider order_storage_provider
+	 * @param bool $hpos_enabled Whether HPOS is enabled.
+	 */
+	public function test_wc_get_orders_ignores_non_string_status_values( bool $hpos_enabled ): void {
+		$this->toggle_cot_feature_and_usage( $hpos_enabled );
+		$order_ids = $this->create_orders_with_interleaved_statuses( 3 );
+
+		$queried_order_ids = wc_get_orders(
+			array(
+				'status' => array( OrderStatus::COMPLETED, array( 'nested' ), new \stdClass() ),
+				'limit'  => -1,
+				'return' => 'ids',
+			)
+		);
+
+		$this->assertSame( array( $order_ids[2] ), $queried_order_ids, 'Non-string status values should be ignored while valid statuses are still applied.' );
+	}
+
+	/**
+	 * @testdox wc_get_orders returns no orders when every status value is non-string.
+	 *
+	 * @dataProvider order_storage_provider
+	 * @param bool $hpos_enabled Whether HPOS is enabled.
+	 */
+	public function test_wc_get_orders_returns_empty_when_all_status_values_are_non_string( bool $hpos_enabled ): void {
+		$this->toggle_cot_feature_and_usage( $hpos_enabled );
+		$this->create_orders_with_interleaved_statuses( 3 );
+
+		$queried_order_ids = wc_get_orders(
+			array(
+				'status' => array( array( 'nested' ), new \stdClass() ),
+				'limit'  => -1,
+				'return' => 'ids',
+			)
+		);
+
+		$this->assertSame( array(), $queried_order_ids, 'A status array with only non-string values should not be treated as "any" and return every order.' );
+	}
+
+	/**
+	 * @testdox wc_get_orders does not use the properties of an object passed as the status.
+	 *
+	 * @dataProvider order_storage_provider
+	 * @param bool $hpos_enabled Whether HPOS is enabled.
+	 */
+	public function test_wc_get_orders_ignores_object_status( bool $hpos_enabled ): void {
+		$this->toggle_cot_feature_and_usage( $hpos_enabled );
+		$this->create_orders_with_interleaved_statuses( 3 );
+
+		$queried_order_ids = wc_get_orders(
+			array(
+				'status' => (object) array( 'status' => OrderStatus::COMPLETED ),
+				'limit'  => -1,
+				'return' => 'ids',
+			)
+		);
+
+		$this->assertSame( array(), $queried_order_ids, 'Only strings are accepted as statuses, so an object should not be read as a list of statuses.' );
+	}
+
+	/**
+	 * @testdox wc_get_orders returns no orders when every status value is an empty-like string.
+	 *
+	 * @testWith [true, ["0"]]
+	 *           [true, "0"]
+	 *           [true, [""]]
+	 *           [true, ["  "]]
+	 *           [false, ["0"]]
+	 *           [false, "0"]
+	 *           [false, [""]]
+	 *           [false, ["  "]]
+	 *
+	 * @param bool         $hpos_enabled Whether HPOS is enabled.
+	 * @param string|array $statuses     The status query var value.
+	 */
+	public function test_wc_get_orders_returns_empty_when_all_status_values_are_empty_like( bool $hpos_enabled, $statuses ): void {
+		$this->toggle_cot_feature_and_usage( $hpos_enabled );
+		$this->create_orders_with_interleaved_statuses( 3 );
+
+		$queried_order_ids = wc_get_orders(
+			array(
+				'status' => $statuses,
+				'limit'  => -1,
+				'return' => 'ids',
+			)
+		);
+
+		$this->assertSame( array(), $queried_order_ids, 'A status with only empty-like strings should not drop the status condition and return every order.' );
+	}
+
+	/**
+	 * Provides order storage configurations.
+	 *
+	 * @return array<string, array{bool}>
+	 */
+	public function order_storage_provider(): array {
+		return array(
+			'HPOS'       => array( true ),
+			'legacy CPT' => array( false ),
+		);
+	}
+
+	/**
+	 * Creates an order with a custom status, then unregisters the status.
+	 *
+	 * @return int ID of the created order.
+	 */
+	private function create_order_with_unregistered_custom_status(): int {
+		global $wp_post_statuses;
+
+		$register_custom_status = function ( array $statuses ): array {
+			$statuses['wc-foobar'] = 'Foobar';
+			return $statuses;
+		};
+
+		register_post_status(
+			'wc-foobar',
+			array(
+				'label'               => 'Foobar',
+				'exclude_from_search' => false,
+			)
+		);
+		add_filter( 'wc_order_statuses', $register_custom_status );
+		$order = new WC_Order();
+		$order->set_status( 'foobar' );
+		$order->save();
+		remove_filter( 'wc_order_statuses', $register_custom_status );
+		unset( $wp_post_statuses['wc-foobar'] );
+
+		return $order->get_id();
 	}
 
 	/**

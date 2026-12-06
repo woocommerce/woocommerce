@@ -545,7 +545,7 @@ function wc_get_formatted_variation( $variation, $flat = false, $include_names =
 			foreach ( array_filter( array_keys( $variation_attributes ), 'taxonomy_exists' ) as $taxonomy ) {
 				$terms = get_the_terms( $parent_id, $taxonomy );
 				if ( is_array( $terms ) ) {
-					foreach ( array_filter( $terms, static fn( $term ) => $term instanceof \WP_Term ) as $term ) { // @phpstan-ignore instanceof.alwaysTrue (defensive checks agains get_the_terms filter)
+					foreach ( array_filter( $terms, static fn( $term ) => $term instanceof \WP_Term ) as $term ) {
 						$taxonomy_terms[ $taxonomy ][ $term->slug ] = $term;
 					}
 				}
@@ -689,7 +689,7 @@ function wc_apply_sale_state_for_product( WC_Product $product, string $mode ): v
 	// not in the tracked props list in handle_updated_props().
 	$data_store = WC_Data_Store::load( 'product' );
 	if ( $data_store->has_callable( 'refresh_product_lookup_table' ) ) {
-		$data_store->refresh_product_lookup_table( $product_id ); // @phpstan-ignore method.notFound (Guarded by has_callable() and called via __call() on the underlying product data store instance.)
+		$data_store->refresh_product_lookup_table( $product_id );
 	}
 
 	wc_delete_product_transients( $product_id );
@@ -1401,14 +1401,22 @@ function wc_get_product_tax_class_options() {
  * @return array
  */
 function wc_get_product_stock_status_options() {
-	return apply_filters(
-		'woocommerce_product_stock_status_options',
-		array(
-			ProductStockStatus::IN_STOCK     => __( 'In stock', 'woocommerce' ),
-			ProductStockStatus::OUT_OF_STOCK => __( 'Out of stock', 'woocommerce' ),
-			ProductStockStatus::ON_BACKORDER => __( 'On backorder', 'woocommerce' ),
-		)
+	$defaults = array(
+		ProductStockStatus::IN_STOCK     => __( 'In stock', 'woocommerce' ),
+		ProductStockStatus::OUT_OF_STOCK => __( 'Out of stock', 'woocommerce' ),
+		ProductStockStatus::ON_BACKORDER => __( 'On backorder', 'woocommerce' ),
 	);
+
+	/**
+	 * Filters the available product stock statuses.
+	 *
+	 * @since 3.6.0
+	 *
+	 * @param array $defaults Stock status labels keyed by status.
+	 */
+	$options = apply_filters( 'woocommerce_product_stock_status_options', $defaults );
+
+	return is_array( $options ) ? $options : $defaults;
 }
 
 /**
@@ -1486,10 +1494,26 @@ function wc_get_related_products( $product_id, $limit = 5, $exclude_ids = array(
 
 		$original_transient = $transient;
 		if ( $transient && is_array( $transient ) ) {
+			if ( ( $transient[ $query_args ] ?? null ) !== $related_posts ) {
+				unset( $transient[ $query_args ] );
+			}
 			$transient[ $query_args ] = $related_posts;
 		} else {
 			$transient = array( $query_args => $related_posts );
 		}
+
+		// Drop the oldest queries when over budget, but keep the latest two so large alternating queries remain cacheable.
+		$size_limit = wp_using_ext_object_cache() ? 65536 : 8192;
+		$size       = 0;
+		$kept       = array();
+		foreach ( array_reverse( $transient, true ) as $query => $posts ) {
+			$size += strlen( maybe_serialize( array( $query => $posts ) ) );
+			if ( count( $kept ) >= 2 && $size > $size_limit ) {
+				break;
+			}
+			$kept[ $query ] = $posts;
+		}
+		$transient = array_reverse( $kept, true );
 
 		if ( $original_transient !== $transient ) {
 			set_transient( $transient_name, $transient, DAY_IN_SECONDS );
@@ -2153,8 +2177,8 @@ function wc_products_array_orderby_price( $a, $b ) {
  * @return array
  */
 function wc_get_min_max_price_meta_query( $args ) {
-	$current_min_price = isset( $args['min_price'] ) ? floatval( $args['min_price'] ) : 0;
-	$current_max_price = isset( $args['max_price'] ) ? floatval( $args['max_price'] ) : PHP_INT_MAX;
+	$current_min_price = isset( $args['min_price'] ) && '' !== $args['min_price'] ? floatval( $args['min_price'] ) : 0;
+	$current_max_price = isset( $args['max_price'] ) && '' !== $args['max_price'] ? floatval( $args['max_price'] ) : PHP_INT_MAX;
 
 	/**
 	 * Filters the meta query used to match products by price.
@@ -2250,6 +2274,10 @@ function wc_update_product_lookup_tables() {
 		'tax_class',
 		'tax_status', // When last column is updated, woocommerce_product_lookup_table_is_generating is updated.
 	);
+
+	if ( get_option( 'woocommerce_schema_version', 0 ) >= 1140 ) {
+		array_splice( $columns, 4, 0, array( 'mpn' ) );
+	}
 
 	foreach ( $columns as $index => $column ) {
 		if ( 'average_rating' === $column && ! $reviews_enabled ) {
@@ -2349,6 +2377,13 @@ function wc_update_product_lookup_tables_column( $column ) {
 						SELECT post_id FROM {$wpdb->postmeta} WHERE meta_key = '_manage_stock' AND meta_value = 'yes'
 					)
 				"
+			);
+			break;
+		case 'mpn':
+			$wpdb->query(
+				"UPDATE {$wpdb->wc_product_meta_lookup} lookup_table
+				LEFT JOIN {$wpdb->postmeta} meta ON lookup_table.product_id = meta.post_id AND meta.meta_key = '_mpn'
+				SET lookup_table.mpn = LEFT( COALESCE( meta.meta_value, '' ), 100 )"
 			);
 			break;
 		case 'sku':

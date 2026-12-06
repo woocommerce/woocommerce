@@ -1,0 +1,3 @@
+Significance: patch
+Type: changed
+Comment: Add agent notes on supporting WooCommerce releases older than trunk; no production change.

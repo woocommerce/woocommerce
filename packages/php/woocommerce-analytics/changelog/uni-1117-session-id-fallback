@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+Keep purchases and cart events in ClickHouse analytics when the shopper's session cookie has expired before checkout.

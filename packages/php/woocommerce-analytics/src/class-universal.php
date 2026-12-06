@@ -117,6 +117,9 @@ class Universal {
 				// A delay-JS plugin can hold back the consent API script, so the client cannot rely on its functions to know it has to wait.
 				wcAnalytics.consentManaged = <?php echo Consent_Manager::is_consent_managed() ? 'true' : 'false'; ?>;
 
+				// Read in the browser even before a delayed consent API script loads.
+				wcAnalytics.statisticsConsentCookie = <?php echo wp_json_encode( Consent_Manager::get_statistics_consent_cookie_name(), JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP ); ?>;
+
 				wcAnalytics.breadcrumbs = <?php echo wp_json_encode( $this->get_breadcrumb_titles(), JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP ); ?>;
 
 				// Page context flags.
@@ -358,16 +361,16 @@ class Universal {
 			$checkout_page_contains_checkout_shortcode = '1';
 		}
 
+		// Set before the event props filter runs, so a callback (Woo Ads) can still replace it.
+		$order_reference       = WC_Analytics_Tracking::can_record_events() ? Order_Reference::for_order( $order ) : null;
+		$order_reference_props = null === $order_reference ? array() : array( 'order_id' => (string) $order_reference );
+
 		// loop through products in the order and queue a purchase event.
 		foreach ( $order->get_items() as $order_item ) {
 			// @phan-suppress-next-line PhanUndeclaredMethod -- Checked before being called. See also https://github.com/phan/phan/issues/1204.
 			$product_id = is_callable( array( $order_item, 'get_product_id' ) ) ? $order_item->get_product_id() : -1;
 
-			$order_items       = $order->get_items();
-			$order_items_count = 0;
-			if ( is_array( $order_items ) ) {
-				$order_items_count = count( $order_items );
-			}
+			$order_items_count   = $this->get_order_items_count( $order );
 			$order_coupons       = $order->get_coupons();
 			$order_coupons_count = 0;
 			if ( is_array( $order_coupons ) ) {
@@ -396,7 +399,7 @@ class Universal {
 						'from_checkout'            => $checkout_page_used,
 						'checkout_page_contains_checkout_block' => $checkout_page_contains_checkout_block,
 						'checkout_page_contains_checkout_shortcode' => $checkout_page_contains_checkout_shortcode,
-					)
+					) + $order_reference_props
 				)
 			);
 		}
@@ -654,7 +657,7 @@ class Universal {
 					'oi'                       => $order->get_id(),
 					'order_value'              => $order->get_subtotal(),
 					'order_total'              => $order->get_total(),
-					'products_count'           => $order->get_item_count(),
+					'products_count'           => $this->get_order_items_count( $order ),
 					'total_discount'           => $order->get_discount_total(),
 					'total_shipping'           => $order->get_shipping_total(),
 					'total_tax'                => $order->get_total_tax(),

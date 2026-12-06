@@ -1944,6 +1944,44 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	}
 
 	/**
+	 * @testdox Customer search escapes HTML in customer names.
+	 *
+	 * @throws Automattic\WooCommerce\Internal\DependencyManagement\ContainerException If the LegacyProxy cannot be retrieved.
+	 */
+	public function test_json_search_customers_escapes_html_in_names(): void {
+		$legacy_proxy = wc_get_container()->get( LegacyProxy::class );
+
+		try {
+			$legacy_proxy->reset();
+			$legacy_proxy->register_function_mocks(
+				array(
+					'check_ajax_referer' => fn () => true,
+				)
+			);
+
+			$customer = WC_Helper_Customer::create_customer( 'test1', 'pass1', 'test1@example.com' );
+			$customer->set_first_name( 'Test' );
+			$customer->set_last_name( '<img src=x onerror=alert(1)>' );
+			$customer->save();
+
+			wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+			$_GET['term'] = $customer->get_id();
+
+			$response = $this->do_ajax( 'woocommerce_json_search_customers' );
+		} finally {
+			unset( $_GET['term'] );
+			wp_set_current_user( 0 );
+			$legacy_proxy->reset();
+		}
+
+		$this->assertSame(
+			sprintf( 'Test &lt;img src=x onerror=alert(1)&gt; (#%1$d &ndash; test1@example.com)', $customer->get_id() ),
+			$response[ $customer->get_id() ],
+			'Customer search results should contain escaped names.'
+		);
+	}
+
+	/**
 	 * Describe JSON search, particularly as it relates to handling searches for users in a
 	 * multisite context (it should generally not be possible to retrieve information about
 	 * users who have not been added to the current blog).
@@ -2005,6 +2043,53 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		unset( $_GET['term'] );
 		wp_set_current_user( 0 );
 		$legacy_proxy->reset();
+	}
+
+	/**
+	 * @testdox Should only hide users from the REST API key owner search for a shop manager tagging the request with the API Keys context.
+	 * @param string $current_role Role of the user performing the search.
+	 * @param bool   $with_context Whether the request is tagged with the API Keys search context.
+	 * @param string $target_role Role of the user being searched for, or "self" to search for the current user.
+	 * @param bool   $expect_visible Whether the target user should appear in the results.
+	 * @testWith ["administrator", true, "shop_manager", true]
+	 *           ["administrator", false, "shop_manager", true]
+	 *           ["shop_manager", true, "customer", true]
+	 *           ["shop_manager", true, "shop_manager", false]
+	 *           ["shop_manager", false, "shop_manager", true]
+	 *           ["shop_manager", true, "administrator", false]
+	 *           ["shop_manager", true, "subscriber", false]
+	 *           ["shop_manager", true, "self", true]
+	 */
+	public function test_json_search_api_key_users_filters_by_role_and_context( string $current_role, bool $with_context, string $target_role, bool $expect_visible ): void {
+		$current_user_id = self::factory()->user->create( array( 'role' => $current_role ) );
+		$target_id       = 'customer' === $target_role
+			? WC_Helper_Customer::create_customer( 'api-key-target', 'pass1', 'api-key-target@example.com' )->get_id()
+			: ( 'self' === $target_role ? $current_user_id : self::factory()->user->create( array( 'role' => $target_role ) ) );
+
+		try {
+			wp_set_current_user( $current_user_id );
+			$_GET['security'] = wp_create_nonce( 'search-customers' );
+			$_GET['term']     = (string) $target_id;
+			if ( $with_context ) {
+				$_GET['context'] = 'admin_rest_api_keys';
+			}
+
+			// WC_Admin_API_Keys normally loads via WC_Admin::includes() on 'init', which only runs on
+			// a real admin request. The ajax test harness never flips is_admin() to true until after
+			// 'init' has already fired, so nothing hooks its search filter unless we load it here.
+			new WC_Admin_API_Keys();
+
+			$response = $this->do_ajax( 'woocommerce_json_search_customers' );
+
+			if ( $expect_visible ) {
+				$this->assertArrayHasKey( $target_id, $response );
+			} else {
+				$this->assertArrayNotHasKey( $target_id, $response );
+			}
+		} finally {
+			unset( $_GET['security'], $_GET['term'], $_GET['context'] );
+			wp_set_current_user( 0 );
+		}
 	}
 
 	/**
@@ -2807,7 +2892,6 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 
 		unset( $_POST['security'], $_POST['order_id'], $_POST['refund_amount'], $_POST['refunded_amount'], $_POST['refund_reason'], $_POST['line_item_qtys'], $_POST['line_item_totals'], $_POST['line_item_tax_totals'], $_POST['api_refund'] );
 		WC_Tax::_delete_tax_rate( $rate_id );
-		update_option( 'woocommerce_calc_taxes', 'no' );
 	}
 
 	/**
@@ -2875,6 +2959,147 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		$this->assertCount( 1, $remaining_downloads, 'Download permissions for a product that was not refunded must be kept.' );
 
 		unset( $_POST['security'], $_POST['order_id'], $_POST['refund_amount'], $_POST['refunded_amount'], $_POST['refund_reason'], $_POST['line_item_qtys'], $_POST['line_item_totals'], $_POST['line_item_tax_totals'], $_POST['api_refund'] );
+	}
+
+	/**
+	 * @testdox Refunding more units of a line item than were ordered is rejected and creates no refund.
+	 */
+	public function test_refund_line_items_rejects_quantity_above_ordered_quantity(): void {
+		$order   = $this->create_order_for_refund_quantity_test( 1 );
+		$item_id = array_keys( $order->get_items() )[0];
+
+		$response = $this->do_refund_line_items_request( $order, $item_id, 2, '20' );
+
+		$this->assertFalse( $response['success'] ?? true, 'The AJAX refund request should fail.' );
+		$this->assertSame( 'Line item quantity cannot be greater than the remaining refundable quantity (1).', $response['data']['error'] ?? '', 'The error should state the remaining refundable quantity.' );
+		$this->assertCount( 0, wc_get_order( $order->get_id() )->get_refunds(), 'No refund should be created.' );
+	}
+
+	/**
+	 * @testdox A refund that would exceed the quantity left after earlier refunds is rejected.
+	 */
+	public function test_refund_line_items_rejects_quantity_above_remaining_quantity(): void {
+		$order   = $this->create_order_for_refund_quantity_test( 2 );
+		$item_id = array_keys( $order->get_items() )[0];
+
+		$response = $this->do_refund_line_items_request( $order, $item_id, 1, '10' );
+		$this->assertTrue( $response['success'] ?? false, 'The first refund of 1 unit should succeed.' );
+
+		$response = $this->do_refund_line_items_request( wc_get_order( $order->get_id() ), $item_id, 2, '20' );
+
+		$this->assertFalse( $response['success'] ?? true, 'The second refund of 2 units should fail.' );
+		$this->assertSame( 'Line item quantity cannot be greater than the remaining refundable quantity (1).', $response['data']['error'] ?? '', 'The error should state the remaining refundable quantity.' );
+
+		$order = wc_get_order( $order->get_id() );
+		$this->assertCount( 1, $order->get_refunds(), 'Only the first refund should exist.' );
+		$this->assertSame( -1, $order->get_qty_refunded_for_item( $item_id ), 'Only 1 unit should be refunded.' );
+	}
+
+	/**
+	 * @testdox Refunding the units left after an earlier partial refund still works.
+	 */
+	public function test_refund_line_items_allows_refunding_remaining_quantity(): void {
+		$order   = $this->create_order_for_refund_quantity_test( 2 );
+		$item_id = array_keys( $order->get_items() )[0];
+
+		$this->do_refund_line_items_request( $order, $item_id, 1, '10' );
+		$response = $this->do_refund_line_items_request( wc_get_order( $order->get_id() ), $item_id, 1, '10' );
+
+		$this->assertTrue( $response['success'] ?? false, 'Refunding the last remaining unit should succeed.' );
+
+		$order = wc_get_order( $order->get_id() );
+		$this->assertCount( 2, $order->get_refunds(), 'Both refunds should exist.' );
+		$this->assertSame( -2, $order->get_qty_refunded_for_item( $item_id ), 'Both units should be refunded.' );
+	}
+
+	/**
+	 * @testdox Fractional quantities are checked against the exact fractional remainder when stock amounts allow decimals.
+	 */
+	public function test_refund_line_items_checks_fractional_remaining_quantity(): void {
+		remove_filter( 'woocommerce_stock_amount', 'intval' );
+		add_filter( 'woocommerce_stock_amount', 'floatval' );
+
+		try {
+			$order   = $this->create_order_for_refund_quantity_test( 2.3 );
+			$item_id = array_keys( $order->get_items() )[0];
+
+			$response = $this->do_refund_line_items_request( $order, $item_id, 0.1, '1' );
+			$this->assertTrue( $response['success'] ?? false, 'Refunding 0.1 units should succeed.' );
+
+			$response = $this->do_refund_line_items_request( wc_get_order( $order->get_id() ), $item_id, 2.3, '23' );
+			$this->assertFalse( $response['success'] ?? true, 'Refunding more than the 2.2 units left should fail.' );
+			$this->assertSame( 'Line item quantity cannot be greater than the remaining refundable quantity (2.2).', $response['data']['error'] ?? '', 'The error should state the fractional remaining quantity.' );
+
+			$response = $this->do_refund_line_items_request( wc_get_order( $order->get_id() ), $item_id, 2.2, '22' );
+			$this->assertTrue( $response['success'] ?? false, 'Refunding exactly the 2.2 units left should succeed despite float rounding in 2.3 - 0.1.' );
+		} finally {
+			remove_filter( 'woocommerce_stock_amount', 'floatval' );
+			add_filter( 'woocommerce_stock_amount', 'intval' );
+		}
+	}
+
+	/**
+	 * @testdox Refunding an order that does not exist returns an error instead of a fatal.
+	 */
+	public function test_refund_line_items_rejects_missing_order(): void {
+		$order   = $this->create_order_for_refund_quantity_test( 1 );
+		$item_id = array_keys( $order->get_items() )[0];
+		$order->delete( true );
+
+		$response = $this->do_refund_line_items_request( $order, $item_id, 1, '10' );
+
+		$this->assertFalse( $response['success'] ?? true, 'The AJAX refund request should fail.' );
+		$this->assertSame( 'Invalid order ID.', $response['data']['error'] ?? '', 'The error should say the order ID is invalid.' );
+	}
+
+	/**
+	 * Creates an order with a $10 product at the given quantity plus a $100 product, so the
+	 * refund amount limit never blocks a refund before the quantity check does.
+	 *
+	 * @param int|float $quantity Quantity of the first (cheaper) product.
+	 * @return WC_Order
+	 */
+	private function create_order_for_refund_quantity_test( $quantity ): WC_Order {
+		$expensive_product = WC_Helper_Product::create_simple_product();
+		$expensive_product->set_regular_price( 100 );
+		$expensive_product->save();
+
+		$order = new WC_Order();
+		$order->add_product( WC_Helper_Product::create_simple_product(), $quantity );
+		$order->add_product( $expensive_product, 1 );
+		$order->calculate_totals();
+		$order->save();
+
+		return $order;
+	}
+
+	/**
+	 * Posts a single line item refund through the admin AJAX handler.
+	 *
+	 * @param WC_Order  $order   Order to refund.
+	 * @param int       $item_id Order item ID to refund.
+	 * @param int|float $qty     Quantity to refund.
+	 * @param string    $amount  Amount to refund, used for both the line and the refund total.
+	 * @return array|null Decoded JSON response.
+	 */
+	private function do_refund_line_items_request( WC_Order $order, int $item_id, $qty, string $amount ): ?array {
+		$this->_setRole( 'administrator' );
+
+		$_POST['security']             = wp_create_nonce( 'order-item' );
+		$_POST['order_id']             = $order->get_id();
+		$_POST['refund_amount']        = $amount;
+		$_POST['refunded_amount']      = (string) $order->get_total_refunded();
+		$_POST['refund_reason']        = '';
+		$_POST['line_item_qtys']       = wp_json_encode( array( $item_id => $qty ) );
+		$_POST['line_item_totals']     = wp_json_encode( array( $item_id => $amount ) );
+		$_POST['line_item_tax_totals'] = wp_json_encode( array() );
+		$_POST['api_refund']           = 'false';
+
+		try {
+			return $this->do_ajax( 'woocommerce_refund_line_items' );
+		} finally {
+			unset( $_POST['security'], $_POST['order_id'], $_POST['refund_amount'], $_POST['refunded_amount'], $_POST['refund_reason'], $_POST['line_item_qtys'], $_POST['line_item_totals'], $_POST['line_item_tax_totals'], $_POST['api_refund'] );
+		}
 	}
 
 	/**
@@ -3350,7 +3575,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	}
 
 	/**
-	 * @testdox Percentage order fees use the stored discount total, not a filtered one.
+	 * @testdox Percentage order fees ignore a filtered discount total.
 	 */
 	public function test_add_order_fee_percentage_ignores_filtered_discount_total(): void {
 		$order = $this->create_order_with_20_percent_tax();
@@ -3359,8 +3584,69 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 
 		$fee = $this->add_order_fee_via_ajax( $order, '10%' );
 
-		// The stored discount is 10, so the base stays 90 even though the filter reports 0.
-		$this->assertEquals( 9.0, (float) $fee->get_total(), 'Percentage fee should use the stored discount total.' );
+		// The line items total 90 after the coupon, so the base stays 90 even though the filter reports no discount.
+		$this->assertEquals( 9.0, (float) $fee->get_total(), 'Percentage fee should ignore a filtered discount total.' );
+	}
+
+	/**
+	 * @testdox Percentage order fees ignore a filtered order subtotal.
+	 */
+	public function test_add_order_fee_percentage_ignores_filtered_subtotal(): void {
+		$order = $this->create_order_with_20_percent_tax();
+		add_filter( 'woocommerce_order_get_subtotal', '__return_zero' );
+
+		$fee = $this->add_order_fee_via_ajax( $order, '10%' );
+
+		// The line items total 100, so the fee stays 10 even though the filter reports a subtotal of 0.
+		$this->assertEquals( 10.0, (float) $fee->get_total(), 'Percentage fee should ignore a filtered subtotal.' );
+	}
+
+	/**
+	 * @testdox Percentage order fees ignore a filtered line item total.
+	 */
+	public function test_add_order_fee_percentage_ignores_filtered_item_total(): void {
+		$order = $this->create_order_with_20_percent_tax();
+		add_filter( 'woocommerce_order_item_get_total', '__return_zero' );
+
+		$fee = $this->add_order_fee_via_ajax( $order, '10%' );
+
+		// The stored line total is 100, so the fee stays 10. The filter also zeroes the fee when read in view context.
+		$this->assertEquals( 10.0, (float) $fee->get_total( 'edit' ), 'Percentage fee should ignore a filtered line item total.' );
+	}
+
+	/**
+	 * @testdox Percentage order fees round the line items the same way as the order subtotal.
+	 *
+	 * @testWith ["no", 24.99, 14.99]
+	 *           ["yes", 25.0, 15.0]
+	 *
+	 * @param string $round_at_subtotal Value of the "Round tax at subtotal level" option.
+	 * @param float  $expected_subtotal Expected order items subtotal.
+	 * @param float  $expected_fee      Expected fee line total.
+	 */
+	public function test_add_order_fee_percentage_rounds_line_items_like_the_subtotal( string $round_at_subtotal, float $expected_subtotal, float $expected_fee ): void {
+		update_option( 'woocommerce_tax_round_at_subtotal', $round_at_subtotal );
+		$product = WC_Helper_Product::create_simple_product();
+		$order   = new WC_Order();
+		for ( $i = 0; $i < 3; $i++ ) {
+			// 8.333333 is the net line total stored for a 10.00 price that includes 20% tax.
+			$order->add_product(
+				$product,
+				1,
+				array(
+					'subtotal' => 8.333333,
+					'total'    => 8.333333,
+				)
+			);
+		}
+		$order->calculate_totals( false );
+		$order->save();
+		$this->assertEquals( $expected_subtotal, (float) $order->get_subtotal(), 'Fixture order should show the expected items subtotal.' );
+
+		$fee = $this->add_order_fee_via_ajax( $order, '60%' );
+
+		// Rounding each line gives 8.33 × 3 = 24.99, so 60% is 14.99; without it the base is 24.999999 and 60% is 15.00.
+		$this->assertEquals( $expected_fee, (float) $fee->get_total(), 'Percentage fee should be taken from the items subtotal the order shows.' );
 	}
 
 	/**
@@ -3592,10 +3878,12 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	 */
 	public function test_update_order_review_skips_reload_without_session(): void {
 		$original_post    = $_POST; // phpcs:ignore WordPress.Security.NonceVerification.Missing -- Preserve test globals before building the request.
+		$original_cookies = $_COOKIE;
 		$original_session = WC()->session;
 
 		try {
 			wp_set_current_user( 0 );
+			$_COOKIE      = array();
 			WC()->session = new WC_Session_Handler();
 			WC()->session->init_session_cookie();
 
@@ -3614,6 +3902,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		} finally {
 			WC()->session = $original_session;
 			$_POST        = $original_post;
+			$_COOKIE      = $original_cookies;
 		}
 	}
 
@@ -3638,6 +3927,43 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		} finally {
 			unset( WC()->session->reload_checkout_for_nonce );
 			$_POST = $original_post;
+		}
+	}
+
+	/**
+	 * @testdox A checkout update converts posted state names to state codes before calculating totals.
+	 */
+	public function test_update_order_review_converts_state_names_to_codes(): void {
+		$original_post     = $_POST; // phpcs:ignore WordPress.Security.NonceVerification.Missing -- Restored after the AJAX fixture.
+		$original_customer = clone WC()->customer;
+		$product           = null;
+
+		try {
+			WC()->cart->empty_cart();
+			$product = WC_Helper_Product::create_simple_product();
+			WC()->cart->add_to_cart( $product->get_id(), 1 );
+
+			$_POST = array(
+				'security'  => wp_create_nonce( 'update-order-review' ),
+				'post_data' => '',
+				'country'   => 'US',
+				'state'     => 'Hawaii',
+				's_country' => 'US',
+				's_state'   => 'ıL',
+			);
+
+			$this->do_ajax( 'woocommerce_update_order_review' );
+
+			$this->assertSame( 'HI', WC()->customer->get_billing_state(), 'The billing state name should be stored as its code.' );
+			$this->assertSame( 'IL', WC()->customer->get_shipping_state(), 'The shipping state spelling should be stored as its code.' );
+		} finally {
+			wc_clear_notices();
+			WC()->cart->empty_cart();
+			if ( $product instanceof WC_Product ) {
+				$product->delete( true );
+			}
+			WC()->customer = $original_customer;
+			$_POST         = $original_post;
 		}
 	}
 
