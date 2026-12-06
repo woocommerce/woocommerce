@@ -9,8 +9,8 @@ namespace Automattic\WooCommerce\Internal\RestApi\Refunds;
 
 defined( 'ABSPATH' ) || exit;
 
-use Automattic\WooCommerce\Internal\Utilities\CurrencyUtil;
 use Automattic\WooCommerce\Enums\OrderStatus;
+use Automattic\WooCommerce\Internal\Utilities\CurrencyUtil;
 use Automattic\WooCommerce\Utilities\NumberUtil;
 use WC_Order;
 use WC_Order_Item_Fee;
@@ -892,7 +892,7 @@ class DataUtils {
 			$remaining_qty = $item->get_quantity() + ( $refund_data['qtys'][ $item->get_id() ] ?? 0 );
 			if (
 				$quantity >= $remaining_qty &&
-				$this->line_refund_history_matches_quantities( $item, $refund_data['line_refunds'][ $item->get_id() ] ?? array() )
+				$this->line_refund_history_matches_quantities( $item, $refund_data['line_refunds'][ $item->get_id() ] ?? array(), $price_decimals )
 			) {
 				return $sign * $remaining_total;
 			}
@@ -911,13 +911,12 @@ class DataUtils {
 	 * equality. A refund line with no units (qty 0, the dollar-only form) is
 	 * off-schedule by definition.
 	 *
-	 * @param WC_Order_Item_Product $item         The original order line.
-	 * @param array                 $line_refunds Prior refund lines as list<array{qty: int, gross: float}> (positive magnitudes).
+	 * @param WC_Order_Item_Product $item           The original order line.
+	 * @param array                 $line_refunds   Prior refund lines as list<array{qty: int, gross: float}> (positive magnitudes).
+	 * @param int                   $price_decimals Refund precision for the line's order.
 	 * @return bool
 	 */
-	private function line_refund_history_matches_quantities( WC_Order_Item_Product $item, array $line_refunds ): bool {
-		$price_decimals = $this->get_order_price_decimals( $item->get_order() );
-
+	private function line_refund_history_matches_quantities( WC_Order_Item_Product $item, array $line_refunds, int $price_decimals ): bool {
 		foreach ( $line_refunds as $refund_line ) {
 			if ( $refund_line['qty'] <= 0 ) {
 				return false;
@@ -1702,34 +1701,24 @@ class DataUtils {
 			$refunded_line_items = $refund->get_items( 'line_item' );
 			foreach ( $refunded_line_items as $refunded_item ) {
 				$original_id                    = absint( $refunded_item->get_meta( '_refunded_item_id' ) );
+				$gross                          = $this->get_item_gross( $refunded_item, $price_decimals );
 				$qtys[ $original_id ]           = ( $qtys[ $original_id ] ?? 0 ) + $refunded_item->get_quantity();
-				$totals[ $original_id ]         = ( $totals[ $original_id ] ?? 0.0 ) + $this->get_item_gross( $refunded_item, $price_decimals ) * -1;
+				$totals[ $original_id ]         = ( $totals[ $original_id ] ?? 0.0 ) - $gross;
 				$line_refunds[ $original_id ][] = array(
 					'qty'   => absint( $refunded_item->get_quantity() ),
-					'gross' => abs( $this->get_item_gross( $refunded_item, $price_decimals ) ),
+					'gross' => abs( $gross ),
 				);
 				$add_refunded_taxes( $refunded_item, $original_id );
 			}
 			/**
-			 * Refunded fee items.
+			 * Refunded fee and shipping items.
 			 *
-			 * @var \WC_Order_Item_Fee[] $refunded_fees
+			 * @var \WC_Order_Item_Fee[]|\WC_Order_Item_Shipping[] $refunded_other_items
 			 */
-			$refunded_fees = $refund->get_items( 'fee' );
-			foreach ( $refunded_fees as $refunded_item ) {
+			$refunded_other_items = $refund->get_items( array( 'fee', 'shipping' ) );
+			foreach ( $refunded_other_items as $refunded_item ) {
 				$original_id            = absint( $refunded_item->get_meta( '_refunded_item_id' ) );
-				$totals[ $original_id ] = ( $totals[ $original_id ] ?? 0.0 ) + $this->get_item_gross( $refunded_item, $price_decimals ) * -1;
-				$add_refunded_taxes( $refunded_item, $original_id );
-			}
-			/**
-			 * Refunded shipping items.
-			 *
-			 * @var \WC_Order_Item_Shipping[] $refunded_shipping
-			 */
-			$refunded_shipping = $refund->get_items( 'shipping' );
-			foreach ( $refunded_shipping as $refunded_item ) {
-				$original_id            = absint( $refunded_item->get_meta( '_refunded_item_id' ) );
-				$totals[ $original_id ] = ( $totals[ $original_id ] ?? 0.0 ) + $this->get_item_gross( $refunded_item, $price_decimals ) * -1;
+				$totals[ $original_id ] = ( $totals[ $original_id ] ?? 0.0 ) - $this->get_item_gross( $refunded_item, $price_decimals );
 				$add_refunded_taxes( $refunded_item, $original_id );
 			}
 		}
