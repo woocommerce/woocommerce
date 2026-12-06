@@ -55,7 +55,7 @@ const pages = [
 
 const view = ( fields: Partial< ShoppingView > = {} ): ShoppingView => ( {
 	parent: {
-		href: '/wp-admin/admin.php?page=wc-settings&tab=agentic-commerce',
+		href: '/wp-admin/admin.php?page=wc-settings&tab=ai-tools',
 		text: 'AI tools',
 	},
 	title: 'AI shopping',
@@ -97,6 +97,7 @@ const view = ( fields: Partial< ShoppingView > = {} ): ShoppingView => ( {
 				id: 'available',
 				label: 'Visible',
 				count: '8,400',
+				note: '',
 				tip: '',
 				tip_label: '',
 				link: {
@@ -108,6 +109,7 @@ const view = ( fields: Partial< ShoppingView > = {} ): ShoppingView => ( {
 				id: 'hidden',
 				label: 'Hidden',
 				count: '2',
+				note: '',
 				tip: 'Products set to Hidden in Catalog visibility.',
 				tip_label: 'More information about hidden products',
 				link: {
@@ -352,6 +354,26 @@ describe( 'AiShopping', () => {
 			screen.getByRole( 'button', {
 				name: 'More information about hidden products',
 			} )
+		).toBeInTheDocument();
+	} );
+
+	it( 'shows a count’s note under it, as in coming soon mode', () => {
+		const [ visible, ...rest ] = view().visibility.counts;
+		renderPage(
+			view( {
+				visibility: {
+					...view().visibility,
+					counts: [
+						{ ...visible, note: 'Visible once your store is live' },
+						...rest,
+					],
+				},
+			} )
+		);
+
+		expect( screen.getByText( '8,400' ) ).toBeInTheDocument();
+		expect(
+			screen.getByText( 'Visible once your store is live' )
 		).toBeInTheDocument();
 	} );
 

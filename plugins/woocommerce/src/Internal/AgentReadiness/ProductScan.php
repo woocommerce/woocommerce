@@ -115,6 +115,11 @@ class ProductScan {
 	public const SHARED_GTINS_LIMIT = 5000;
 
 	/**
+	 * Products read per query when looking for shared GTINs.
+	 */
+	public const GTIN_BATCH = 1000;
+
+	/**
 	 * Normalised GTIN keys carried by more than one published product.
 	 *
 	 * @var array<string, true>|null
@@ -571,7 +576,7 @@ class ProductScan {
 			'intval',
 			$wpdb->get_col(
 				$wpdb->prepare(
-					// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- One %d placeholder per product.
+					// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- One %d placeholder per product.
 					"SELECT ID FROM {$wpdb->posts} WHERE post_type = 'product_variation' AND post_parent IN ({$placeholders})",
 					array_map( 'intval', $product_ids )
 				)
@@ -752,55 +757,135 @@ class ProductScan {
 	/**
 	 * Shared GTIN keys, read from the catalog the first time they're needed.
 	 *
-	 * @return array<string, bool>
+	 * @return array<string, true>
+	 *
+	 * @throws \RuntimeException When a catalog query fails. Nothing is cached, so the next read tries again.
 	 */
 	private function shared_gtin_keys(): array {
 		if ( null === $this->shared_gtins ) {
-			global $wpdb;
+			$this->shared_gtins = $this->read_shared_gtin_keys();
+		}
+		return $this->shared_gtins;
+	}
 
-			// Read from postmeta, not wc_product_meta_lookup: imports and direct
-			// meta writes skip both the lookup table and core's uniqueness check.
-			// Only shared GTINs come back, so memory follows the duplicates.
-			// The separators go in as hex literals: a non-ASCII query sends
-			// wpdb into its per-table charset checks.
-			$normalised = 'pm.meta_value';
-			foreach ( ProductFields::GTIN_SEPARATORS as $separator ) {
-				$normalised = "REPLACE( {$normalised}, _utf8mb4 X'" . bin2hex( $separator ) . "', '' )";
-			}
-			// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- $normalised is built from constant hex literals.
-			$gtins = (array) $wpdb->get_col(
+	/**
+	 * GTIN keys carried by more than one published product.
+	 *
+	 * Read from postmeta, not wc_product_meta_lookup: imports and direct meta
+	 * writes skip both the lookup table and core's uniqueness check. Each item's
+	 * GTIN is picked as ProductFields::gtin() picks it, including an empty or
+	 * non-scalar first row for a field. Pages through published products by id,
+	 * then reads their GTIN rows; PHP keeps each key's first owner, about 5 MB per 100,000 GTINs.
+	 *
+	 * @return array<string, true>
+	 *
+	 * @throws \RuntimeException When a catalog query fails.
+	 */
+	private function read_shared_gtin_keys(): array {
+		global $wpdb;
+
+		$keys      = array_merge( array( '_global_unique_id' ), ProductFields::GTIN_PLUGIN_META_KEYS );
+		$positions = array_flip( $keys );
+		$in_keys   = implode( ', ', array_fill( 0, count( $keys ), '%s' ) );
+		$owners    = array();
+		$shared    = array();
+		$last_id   = 0;
+		while ( true ) {
+			$wpdb->last_error = '';
+			$items            = (array) $wpdb->get_results(
 				$wpdb->prepare(
 					"
-					SELECT owned.gtin
-					FROM (
-						SELECT DISTINCT IF( p.post_type = %s, p.post_parent, p.ID ) AS owner_id,
-							TRIM( LEADING '0' FROM {$normalised} ) AS gtin
-						FROM {$wpdb->postmeta} pm
-						INNER JOIN {$wpdb->posts} p ON p.ID = pm.post_id
-						INNER JOIN {$wpdb->posts} owner ON owner.ID = IF( p.post_type = %s, p.post_parent, p.ID )
-						WHERE pm.meta_key = %s
-							AND pm.meta_value != ''
-							AND p.post_type IN ( %s, %s )
-							AND p.post_status = %s
-							AND owner.post_status = %s
-					) owned
-					GROUP BY owned.gtin
-					HAVING COUNT(*) > 1
+					SELECT p.ID, CASE WHEN p.post_type = %s THEN p.post_parent ELSE p.ID END AS owner_id
+					FROM {$wpdb->posts} p
+					INNER JOIN {$wpdb->posts} owner ON owner.ID = CASE WHEN p.post_type = %s THEN p.post_parent ELSE p.ID END
+					WHERE p.ID > %d
+						AND p.post_type IN ( %s, %s )
+						AND p.post_status = %s
+						AND owner.post_status = %s
+					ORDER BY p.ID
+					LIMIT %d
 					",
 					'product_variation',
 					'product_variation',
-					'_global_unique_id',
+					$last_id,
 					'product',
 					'product_variation',
 					'publish',
-					'publish'
-				)
+					'publish',
+					self::GTIN_BATCH
+				),
+				ARRAY_N
 			);
-			// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-
-			$this->shared_gtins = array_fill_keys( array_map( 'strval', $gtins ), true );
+			if ( '' !== self::db_error() ) {
+				throw new \RuntimeException( 'Agent readiness could not list shared barcodes.' );
+			}
+			if ( array() === $items ) {
+				break;
+			}
+			$item_owners = array();
+			foreach ( $items as $item ) {
+				$item_owners[ (int) $item[0] ] = (int) $item[1];
+			}
+			$last_id = (int) end( $items )[0];
+			$in_ids  = implode( ', ', array_fill( 0, count( $item_owners ), '%d' ) );
+			// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- $in_ids and $in_keys hold placeholders.
+			$rows = (array) $wpdb->get_results(
+				$wpdb->prepare(
+					"
+					SELECT pm.post_id, pm.meta_key, pm.meta_value
+					FROM {$wpdb->postmeta} pm
+					WHERE pm.meta_key IN ( {$in_keys} )
+						AND pm.post_id IN ( {$in_ids} )
+					ORDER BY pm.meta_id
+					",
+					array_merge( $keys, array_keys( $item_owners ) )
+				),
+				ARRAY_N
+			);
+			// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber
+			if ( '' !== self::db_error() ) {
+				throw new \RuntimeException( 'Agent readiness could not list shared barcodes.' );
+			}
+			// Per item: the first row of each field, and the GTIN from the earliest field that has one.
+			$seen   = array();
+			$picked = array();
+			foreach ( $rows as $row ) {
+				$item     = (int) $row[0];
+				$meta_key = (string) $row[1];
+				if ( isset( $seen[ $item ][ $meta_key ] ) ) {
+					continue;
+				}
+				$seen[ $item ][ $meta_key ] = true;
+				$position                   = $positions[ $meta_key ] ?? PHP_INT_MAX;
+				if ( isset( $picked[ $item ] ) && $picked[ $item ][0] <= $position ) {
+					continue;
+				}
+				$raw   = maybe_unserialize( $row[2] );
+				$value = is_scalar( $raw ) ? (string) $raw : '';
+				if ( '_global_unique_id' === $meta_key ) {
+					// As set_global_unique_id() keeps it when the product loads, so the pick matches gtin().
+					$value = (string) preg_replace( '/[^' . \WC_Product::GLOBAL_UNIQUE_ID_CHARACTERS . ']/', '', $value );
+				}
+				$value = ProductFields::normalise_gtin( $value );
+				if ( '' !== $value ) {
+					$picked[ $item ] = array( $position, $value );
+				}
+			}
+			foreach ( $picked as $item => $pick ) {
+				$owner = $item_owners[ $item ];
+				$key   = ProductFields::gtin_key( $pick[1] );
+				// A placeholder such as "0" or "N/A" is not a barcode two products can share.
+				if ( ! preg_match( '/^\d+[Xx]?$/', $key ) ) {
+					continue;
+				}
+				if ( ! isset( $owners[ $key ] ) ) {
+					$owners[ $key ] = $owner;
+				} elseif ( $owners[ $key ] !== $owner ) {
+					$shared[ (string) $key ] = true;
+				}
+			}
 		}
-		return $this->shared_gtins;
+		return $shared;
 	}
 
 	/**

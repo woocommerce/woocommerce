@@ -21,10 +21,16 @@ class ProductsList {
 	private const STOCK_ONLY_CHANGES = array( 'stock_quantity', 'stock_status', 'total_sales', 'date_modified' );
 
 	/**
-	 * Meta the brand and MPN checks read. A save can change only these, and get_changes() lists properties.
+	 * Meta the brand, MPN and GTIN checks read. A save can change only these, and get_changes() lists properties.
 	 */
-	private const READINESS_META = array( '_wc_gla_brand', '_wc_gla_mpn' );
+	private const READINESS_META = array( '_wc_gla_brand', '_wc_gla_mpn', ...ProductFields::GTIN_PLUGIN_META_KEYS );
 
+	/**
+	 * The most products tested again at the end of one request. Deleting a term thousands
+	 * of products carry stays quick; the products past the limit wait for the next daily
+	 * check, as every product did before the term hooks.
+	 */
+	private const RETEST_LIMIT = 100;
 
 	/**
 	 * Readiness service.
@@ -48,11 +54,11 @@ class ProductsList {
 	private array $deleted_variation_parents = array();
 
 	/**
-	 * Parents to test again at the end of the request, as keys.
+	 * Products to test again at the end of the request, keyed by the site they were noted on, then by product id.
 	 *
-	 * @var array<int, true>
+	 * @var array<int, array<int, true>>
 	 */
-	private array $parents_to_retest = array();
+	private array $products_to_retest = array();
 
 	/**
 	 * Initialize dependencies.
@@ -76,8 +82,14 @@ class ProductsList {
 		add_action( 'woocommerce_trash_product_variation', array( $this, 'handle_variation_removed' ) );
 		add_action( 'woocommerce_before_delete_product_variation', array( $this, 'handle_before_variation_delete' ) );
 		add_action( 'woocommerce_delete_product_variation', array( $this, 'handle_variation_removed' ) );
+		add_action( 'added_post_meta', array( $this, 'handle_meta_change' ), 10, 3 );
+		add_action( 'updated_post_meta', array( $this, 'handle_meta_change' ), 10, 3 );
+		add_action( 'deleted_post_meta', array( $this, 'handle_meta_change' ), 10, 3 );
+		add_action( 'added_term_relationship', array( $this, 'handle_terms_changed' ), 10, 3 );
+		add_action( 'deleted_term_relationships', array( $this, 'handle_terms_changed' ), 10, 3 );
 		add_action( 'pre_get_posts', array( $this, 'apply_filter' ) );
-		add_action( 'admin_notices', array( $this, 'filter_notice' ) );
+		// Before other notices, so it sits right above the list it describes.
+		add_action( 'admin_notices', array( $this, 'filter_notice' ), 1 );
 	}
 
 	/**
@@ -114,13 +126,14 @@ class ProductsList {
 	}
 
 	/**
-	 * Whether this save changes the brand or MPN meta the checks read.
+	 * Whether this save changes the brand, MPN or GTIN meta the checks read.
 	 *
 	 * @param \WC_Product $product Product being saved.
 	 */
 	private static function readiness_meta_changed( \WC_Product $product ): bool {
 		foreach ( self::READINESS_META as $key ) {
-			if ( $product->get_meta( $key ) !== get_post_meta( $product->get_id(), $key, true ) ) {
+			// The edit context skips getter filters, so a filtered value isn't taken for a change.
+			if ( $product->get_meta( $key, true, 'edit' ) !== get_post_meta( $product->get_id(), $key, true ) ) {
 				return true;
 			}
 		}
@@ -151,16 +164,23 @@ class ProductsList {
 	 * @param \WC_Product $product Product.
 	 */
 	private function retest( \WC_Product $product ): void {
+		$product_id = $product instanceof \WC_Product_Variation ? $product->get_parent_id() : $product->get_id();
+		// Tested now, so a term change earlier in this save isn't tested again at shutdown.
+		unset( $this->products_to_retest[ get_current_blog_id() ][ $product_id ] );
 		if ( ! $this->agent_readiness->has_report() ) {
 			return;
 		}
-		$product_id = $product instanceof \WC_Product_Variation ? $product->get_parent_id() : $product->get_id();
-		$product    = $this->reload( $product_id, $product );
+		$product = $this->reload( $product_id, $product );
 		if ( null === $product ) {
 			ProductFailures::forget( $product_id );
 			return;
 		}
-		$result = $this->agent_readiness->check_product( $product );
+		try {
+			$result = $this->agent_readiness->check_product( $product );
+		} catch ( \RuntimeException $exception ) {
+			// The product is already saved. A failed barcode lookup must not replace the stored result or fail the save.
+			return;
+		}
 		if ( null === $result ) {
 			ProductFailures::forget( $product_id );
 			return;
@@ -247,30 +267,100 @@ class ProductsList {
 		$variation_id = (int) $variation_id;
 		$parent_id    = $this->deleted_variation_parents[ $variation_id ] ?? (int) wp_get_post_parent_id( $variation_id );
 		unset( $this->deleted_variation_parents[ $variation_id ] );
-		if ( $parent_id <= 0 ) {
+		if ( $parent_id > 0 ) {
+			$this->retest_at_shutdown( $parent_id );
+		}
+	}
+
+	/**
+	 * Note a product to test again when a category, brand or attribute term is added or removed.
+	 * Terms aren't in get_changes(): the editor, quick and bulk edit save them before the product,
+	 * and deleting a term removes it from each product without a save.
+	 *
+	 * @internal
+	 *
+	 * @param mixed $object_id Object id.
+	 * @param mixed $tt_ids    Term taxonomy id or ids.
+	 * @param mixed $taxonomy  Taxonomy.
+	 */
+	public function handle_terms_changed( $object_id, $tt_ids, $taxonomy ): void {
+		unset( $tt_ids );
+		$taxonomy = (string) $taxonomy;
+		if ( 'product_cat' !== $taxonomy && ! in_array( $taxonomy, ProductFields::BRAND_TAXONOMIES, true ) && ! taxonomy_is_product_attribute( $taxonomy ) ) {
+			return;
+		}
+		if ( 'product' === get_post_type( (int) $object_id ) ) {
+			$this->retest_at_shutdown( (int) $object_id );
+		}
+	}
+
+	/**
+	 * Note a product to test again when a barcode plugin writes its brand, MPN or GTIN field
+	 * outside a product save, for example with update_post_meta() after the save.
+	 *
+	 * @internal
+	 *
+	 * @param mixed $meta_id   Meta id, or ids for a delete.
+	 * @param mixed $object_id Post id.
+	 * @param mixed $meta_key  Meta key.
+	 */
+	public function handle_meta_change( $meta_id, $object_id, $meta_key ): void {
+		unset( $meta_id );
+		// delete_post_meta_by_key() passes no post id; get_post_type( 0 ) would read the global post.
+		if ( (int) $object_id <= 0 || ! in_array( $meta_key, self::READINESS_META, true ) ) {
+			return;
+		}
+		$type = get_post_type( (int) $object_id );
+		if ( 'product' === $type ) {
+			$this->retest_at_shutdown( (int) $object_id );
+		} elseif ( 'product_variation' === $type ) {
+			$parent_id = (int) wp_get_post_parent_id( (int) $object_id );
+			if ( $parent_id > 0 ) {
+				$this->retest_at_shutdown( $parent_id );
+			}
+		}
+	}
+
+	/**
+	 * Test a product again at the end of the request, once however many changes note it.
+	 * Without a stored report there is nothing to update, so nothing is noted, and past
+	 * RETEST_LIMIT products the rest wait for the next daily check.
+	 *
+	 * @param int $product_id Product id.
+	 */
+	private function retest_at_shutdown( int $product_id ): void {
+		if ( ! $this->agent_readiness->has_report() ) {
+			return;
+		}
+		$site_id = get_current_blog_id();
+		if ( ! isset( $this->products_to_retest[ $site_id ][ $product_id ] ) && array_sum( array_map( 'count', $this->products_to_retest ) ) >= self::RETEST_LIMIT ) {
 			return;
 		}
 		if ( false === has_action( 'shutdown', array( $this, 'retest_parents' ) ) ) {
 			add_action( 'shutdown', array( $this, 'retest_parents' ) );
 		}
-		$this->parents_to_retest[ $parent_id ] = true;
+		$this->products_to_retest[ $site_id ][ $product_id ] = true;
 	}
 
 	/**
-	 * Test the noted parents again. A parent deleted in the same request has its rows removed,
-	 * so a deleted variable product doesn't keep counting.
+	 * Test the noted products again. One deleted in the same request has its rows removed,
+	 * so a deleted variable product doesn't keep counting. The name is from when only
+	 * variation removals noted their parents here, and stays: it is a public hook callback.
 	 *
 	 * @internal
 	 */
 	public function retest_parents(): void {
-		$parent_ids              = array_keys( $this->parents_to_retest );
-		$this->parents_to_retest = array();
-		foreach ( $parent_ids as $parent_id ) {
-			$parent = 'product' === get_post_type( $parent_id ) ? wc_get_product( $parent_id ) : null;
-			if ( $parent instanceof \WC_Product ) {
-				$this->retest( $parent );
+		// Only the site current at shutdown: an id noted while switched to another site belongs to that site,
+		// whose products wait for their next save or daily check, as with core's deferred product sync.
+		$product_ids              = array_keys( $this->products_to_retest[ get_current_blog_id() ] ?? array() );
+		$this->products_to_retest = array();
+		ProductScan::prime_related( $product_ids );
+		foreach ( $product_ids as $product_id ) {
+			$product = 'product' === get_post_type( $product_id ) ? wc_get_product( $product_id ) : null;
+			if ( $product instanceof \WC_Product ) {
+				$this->retest( $product );
 			} else {
-				ProductFailures::forget( $parent_id );
+				ProductFailures::forget( $product_id );
 			}
 		}
 	}
@@ -317,7 +407,8 @@ class ProductsList {
 
 	/**
 	 * Say above the Products list when it shows only the products from an AI shopping health link,
-	 * with a way back to all products. Nothing else on the screen shows that filter.
+	 * with a way back to all products. Nothing else on the screen shows that filter. A failing check
+	 * is named as the report names it, with the report's count, and links back to AI shopping health.
 	 *
 	 * @internal
 	 */
@@ -327,11 +418,19 @@ class ProductsList {
 		if ( ! $screen || 'edit-product' !== $screen->id || empty( $_GET[ self::FILTER_PARAM ] ) ) {
 			return;
 		}
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- A list filter that changes nothing.
+		$value = sanitize_text_field( wp_unslash( $_GET[ self::FILTER_PARAM ] ) );
+		$count = ProductFailures::counts()[ $value ] ?? 0;
+		$copy  = ReadinessCopy::product_check( $value, max( 1, $count ) );
+		$title = null !== $copy && $count > 0 ? '<strong>' . esc_html( $copy['action'] ) . '</strong><br>' : '';
+		$back  = null !== $copy ? sprintf( ' | <a href="%s">%s</a>', esc_url( ReadinessCheckPage::url() ), esc_html__( 'Back to AI shopping health', 'woocommerce' ) ) : '';
 		printf(
-			'<div class="notice notice-info"><p>%s <a href="%s">%s</a></p></div>',
+			'<div class="notice notice-info"><p>%s%s <a href="%s">%s</a>%s</p></div>',
+			$title, // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Escaped above.
 			esc_html__( 'Showing only products from AI shopping health.', 'woocommerce' ),
 			esc_url( admin_url( 'edit.php?post_type=product' ) ),
-			esc_html__( 'Show all products', 'woocommerce' )
+			esc_html__( 'Show all products', 'woocommerce' ),
+			$back // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Escaped above.
 		);
 	}
 }

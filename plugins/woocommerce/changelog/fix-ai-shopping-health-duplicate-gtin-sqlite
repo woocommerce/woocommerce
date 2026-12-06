@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+AI shopping health now finds products that share a barcode number on SQLite sites, such as WordPress Studio and Playground.
