@@ -102,7 +102,7 @@
 			padding-block: $gap-smaller;
 		}
 
-		&.is-group:not( :first-child ) {
+		&.is-group:not(:first-child) {
 			border-block-start: 1px solid $gray-200;
 		}
 	}
