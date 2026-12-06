@@ -42,6 +42,8 @@ export interface CheckRow {
 	seen_at: ViewLink | null;
 	/** A name in the text to link, such as a tool to test with. */
 	text_link?: TextLink | null;
+	/** A name in the fix line to link, such as where to get barcode numbers. */
+	fix_link?: TextLink | null;
 	/** A check that couldn't run because it waits for the merchant, as in coming soon mode. */
 	waiting?: boolean;
 }
