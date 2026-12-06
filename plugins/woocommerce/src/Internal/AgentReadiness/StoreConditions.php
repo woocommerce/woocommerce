@@ -87,7 +87,7 @@ class StoreConditions {
 				'level'   => self::LEVEL_REQUIRED,
 				'name'    => __( 'Store is launched', 'woocommerce' ),
 				'label'   => __( 'Store is in coming soon mode', 'woocommerce' ),
-				'why'     => __( 'Visitors, crawlers and AI assistants see a holding page instead of your products.', 'woocommerce' ),
+				'why'     => __( 'Visitors, search engines and AI assistants that browse your pages see a holding page instead of your products.', 'woocommerce' ),
 				'fix'     => __( 'Launch the store under WooCommerce > Settings > Site visibility.', 'woocommerce' ),
 				'fix_url' => $settings_url( 'site-visibility' ),
 			),

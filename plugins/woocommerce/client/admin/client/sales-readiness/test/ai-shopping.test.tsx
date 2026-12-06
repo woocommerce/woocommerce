@@ -726,6 +726,8 @@ describe( 'AiShopping', () => {
 				ucp: { ...view().ucp, enabled: true, requirements: [] },
 				coming_soon: {
 					text: 'Your store is in coming soon mode.',
+					text_on:
+						'Your store is in coming soon mode. AI assistants can search it.',
 					link: {
 						href: '/wp-admin/admin.php?page=wc-settings&tab=site-visibility',
 						text: 'Change site visibility',
