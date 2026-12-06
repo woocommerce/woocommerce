@@ -3805,7 +3805,7 @@ CREATE TABLE $meta_table (
 			// Read the value before it changes, so that only the matching row is updated in the posts table: meta IDs are different there.
 			$db_meta = $this->data_store_meta->get_metadata_by_id( $meta->id );
 			if ( $db_meta ) {
-				$prev_value = maybe_unserialize( $db_meta->meta_value );
+				$prev_value = $db_meta->meta_value;
 			}
 		}
 
