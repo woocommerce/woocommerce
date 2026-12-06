@@ -2,7 +2,7 @@
  * External dependencies
  */
 import React from 'react';
-import { render, RenderOptions, screen } from '@testing-library/react';
+import { act, render, RenderOptions, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 /**
@@ -58,6 +58,25 @@ describe( 'GroupedSelectControl', () => {
 
 	beforeEach( () => {
 		jest.clearAllMocks();
+	} );
+
+	it( 'toggles a group once when the pointer reaches it with the click', async () => {
+		renderControl();
+		await openMenu();
+		const group = screen.getByRole( 'option', { name: 'Group 2' } );
+
+		// The pointer rests on the group as the menu opens, so the click's own
+		// move highlights it. React renders the click first, then replays it.
+		await act( async () => {
+			group.dispatchEvent(
+				new window.MouseEvent( 'mousemove', { bubbles: true } )
+			);
+			group.dispatchEvent(
+				new window.MouseEvent( 'click', { bubbles: true } )
+			);
+		} );
+
+		expect( screen.getByText( 'Option 3' ) ).toBeInTheDocument();
 	} );
 
 	it( 'toggles a group when it is clicked while browsing', async () => {
