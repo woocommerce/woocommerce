@@ -3779,8 +3779,14 @@ class OrdersTableDataStoreTests extends \HposTestCase {
 			}
 		}
 
-		$order->update_meta_data( 'test_key', 'c', $meta_id_a );
-		$order->save_meta_data();
+		// Skip the full save that would rewrite the posts meta, so the test checks the posts update itself.
+		add_filter( 'woocommerce_orders_table_datastore_should_save_after_meta_change', '__return_false' );
+		try {
+			$order->update_meta_data( 'test_key', 'c', $meta_id_a );
+			$order->save_meta_data();
+		} finally {
+			remove_filter( 'woocommerce_orders_table_datastore_should_save_after_meta_change', '__return_false' );
+		}
 
 		$hpos_values = wp_list_pluck( wc_get_order( $order->get_id() )->get_meta( 'test_key', false ), 'value' );
 		$post_values = get_post_meta( $order->get_id(), 'test_key', false );
