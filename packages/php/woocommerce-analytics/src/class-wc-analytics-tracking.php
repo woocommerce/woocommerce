@@ -62,6 +62,15 @@ class WC_Analytics_Tracking {
 	const RESERVED_IDENTITY_PROPERTIES = array( '_ui', '_ut', '_en', '_ts', 'browser_type' );
 
 	/**
+	 * Event property names only the server sets, such as the order reference on purchase events.
+	 *
+	 * @since 0.20.0
+	 *
+	 * @var string[]
+	 */
+	const SERVER_EVENT_PROPERTIES = array( 'order_id' );
+
+	/**
 	 * Maximum number of events a single client request may record.
 	 *
 	 * Prevents the unauthenticated endpoint from creating unbounded pixel requests.
@@ -179,6 +188,26 @@ class WC_Analytics_Tracking {
 	private static $reserved_property_names = null;
 
 	/**
+	 * Whether record_event() sends events for this request: the shopper consented, is not a bot, and has a stable visitor id.
+	 *
+	 * @since 0.20.0
+	 *
+	 * @return bool
+	 */
+	public static function can_record_events() {
+		if ( ! Consent_Manager::has_analytics_consent() ) {
+			return false;
+		}
+
+		if ( User_Agent_Info::is_bot() ) {
+			return false;
+		}
+
+		// No stable visitor id (e.g. no tk_ai cookie); see get_visitor_id().
+		return ! empty( self::get_visitor_id() );
+	}
+
+	/**
 	 * Record an event in Tracks and ClickHouse (If enabled).
 	 *
 	 * @since 0.18.0 Added the `$is_client_supplied` parameter.
@@ -195,19 +224,8 @@ class WC_Analytics_Tracking {
 	 *                       event name, or if the pixel could not be built or fired.
 	 */
 	public static function record_event( $event_name, $event_properties = array(), $is_client_supplied = false ) {
-		// Check consent before recording any event.
-		if ( ! Consent_Manager::has_analytics_consent() ) {
+		if ( ! self::can_record_events() ) {
 			return true; // Skip recording.
-		}
-
-		// Skip recording if the request is coming from a bot.
-		if ( User_Agent_Info::is_bot() ) {
-			return true;
-		}
-
-		// Skip events that arrive without a stable visitor id (e.g. no tk_ai cookie); see get_visitor_id().
-		if ( empty( self::get_visitor_id() ) ) {
-			return true;
 		}
 
 		if ( $is_client_supplied ) {
@@ -233,7 +251,12 @@ class WC_Analytics_Tracking {
 		$ch_error = null;
 		if ( Features::is_clickhouse_enabled() || ( isset( $properties['ch'] ) && 1 === (int) $properties['ch'] ) ) {
 			$properties['ch'] = 1;
-			$ch_result        = self::record_ch_event( $properties );
+			// Ingestion drops an event without a session id. Set after the event-props filter, so a
+			// callback's own valid id wins and the Tracks pixel stays as it was.
+			if ( self::needs_fallback_session_id( $properties, $is_client_supplied ) ) {
+				$properties['session_id'] = self::get_fallback_session_id( self::get_visitor_id() );
+			}
+			$ch_result = self::record_ch_event( $properties );
 			if ( is_wp_error( $ch_result ) ) {
 				$ch_error = $ch_result;
 			}
@@ -608,6 +631,52 @@ class WC_Analytics_Tracking {
 	}
 
 	/**
+	 * Session id for a server-side event whose request lost the session cookie, which expires
+	 * 30 minutes after the last page view. Same for a visitor all UTC day, so a visitor's late
+	 * events count as one session. Same shape as Woo Ads' `ServerPixel::fallback_session_id()`.
+	 *
+	 * @since 0.19.2
+	 *
+	 * @param string   $visitor_id The event's visitor id (`_ui`).
+	 * @param int|null $now        Unix time; now by default.
+	 * @return string A UUID v5-shaped id.
+	 */
+	private static function get_fallback_session_id( $visitor_id, $now = null ) {
+		$hash = sha1( 'woocommerce-analytics-session:' . $visitor_id . ':' . gmdate( 'Y-m-d', $now ?? time() ) );
+
+		return sprintf(
+			'%s-%s-5%s-%s-%s',
+			substr( $hash, 0, 8 ),
+			substr( $hash, 8, 4 ),
+			substr( $hash, 13, 3 ),
+			dechex( 0x8 | ( hexdec( $hash[16] ) & 0x3 ) ) . substr( $hash, 17, 3 ),
+			substr( $hash, 20, 12 )
+		);
+	}
+
+	/**
+	 * Whether a server-side event lacks a valid session id. Only for a browser that ran the
+	 * client (`tk_ai`): an IP-hash visitor with no cookies is usually a crawler.
+	 *
+	 * @param array $properties         Event properties.
+	 * @param bool  $is_client_supplied Whether the properties came from an untrusted client.
+	 * @return bool
+	 */
+	private static function needs_fallback_session_id( $properties, $is_client_supplied ) {
+		return ! $is_client_supplied && ! empty( $_COOKIE['tk_ai'] ) && ! self::is_uuid( $properties['session_id'] ?? null );
+	}
+
+	/**
+	 * Whether a value is a UUID string.
+	 *
+	 * @param mixed $value Value to check.
+	 * @return bool
+	 */
+	private static function is_uuid( $value ) {
+		return is_string( $value ) && 1 === preg_match( '/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iD', $value );
+	}
+
+	/**
 	 * Get the property names a client may not set.
 	 *
 	 * Derived from `get_common_properties()` rather than restated as a literal, so a
@@ -631,7 +700,7 @@ class WC_Analytics_Tracking {
 		);
 
 		self::$reserved_property_names = array_values(
-			array_unique( array_merge( $server_owned, self::RESERVED_IDENTITY_PROPERTIES ) )
+			array_unique( array_merge( $server_owned, self::RESERVED_IDENTITY_PROPERTIES, self::SERVER_EVENT_PROPERTIES ) )
 		);
 
 		return self::$reserved_property_names;

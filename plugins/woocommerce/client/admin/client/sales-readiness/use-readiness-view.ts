@@ -146,7 +146,7 @@ export function useReadinessView(
 			trackReadiness( 'error', { surface, action: 'run' } );
 			setError(
 				__(
-					'The check didn’t start. Try again in a few minutes.',
+					'Couldn’t run the check. Try again in a few minutes.',
 					'woocommerce'
 				)
 			);

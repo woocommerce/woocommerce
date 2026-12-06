@@ -225,14 +225,172 @@ class Universal_Test extends BaseTestCase {
 	}
 
 	/**
+	 * An order with two line items that order_process() will load.
+	 *
+	 * @return WC_Order
+	 */
+	private function two_item_order(): WC_Order {
+		global $wc_get_order_mock_return;
+		$item = static function ( $product_id ) {
+			return new class( $product_id ) {
+				/**
+				 * Product id.
+				 *
+				 * @var int
+				 */
+				private $product_id;
+
+				/**
+				 * Constructor.
+				 *
+				 * @param int $product_id Product id.
+				 */
+				public function __construct( $product_id ) {
+					$this->product_id = $product_id;
+				}
+
+				/**
+				 * Product id.
+				 *
+				 * @return int
+				 */
+				public function get_product_id() {
+					return $this->product_id;
+				}
+
+				/**
+				 * Quantity.
+				 *
+				 * @return int
+				 */
+				public function get_quantity() {
+					return 1;
+				}
+			};
+		};
+
+		$order = new WC_Order();
+		$order->set_id( 77 );
+		$order->set_items( array( $item( 5 ), $item( 6 ) ) );
+		$wc_get_order_mock_return = $order;
+
+		return $order;
+	}
+
+	/**
+	 * Query params of each queued pixel.
+	 *
+	 * @return array[]
+	 */
+	private function queued_pixel_props(): array {
+		return array_map(
+			static function ( $url ) {
+				$props = array();
+				parse_str( (string) wp_parse_url( $url, PHP_URL_QUERY ), $props );
+				return $props;
+			},
+			$this->get_pixel_batch_queue()
+		);
+	}
+
+	/**
+	 * Every purchase line of an order carries the order's reference, and a second run reuses it.
+	 */
+	public function test_order_process_sends_the_same_order_reference_on_every_line(): void {
+		$_COOKIE['tk_ai'] = 'test-visitor-id-1234567890ab';
+		$this->reset_pixel_batch_queue();
+		$order = $this->two_item_order();
+
+		try {
+			( new Universal() )->order_process( 77 );
+			( new Universal() )->order_process( 77 );
+			$props = $this->queued_pixel_props();
+		} finally {
+			unset( $_COOKIE['tk_ai'] );
+			$this->reset_pixel_batch_queue();
+		}
+
+		$reference = $order->get_meta( Order_Reference::META_KEY );
+		$this->assertMatchesRegularExpression( '/^[1-9]\d{0,15}$/', $reference );
+		$this->assertCount( 4, $props );
+		foreach ( $props as $line ) {
+			$this->assertSame( 'woocommerceanalytics_product_purchase', $line['_en'] );
+			$this->assertSame( $reference, $line['order_id'] );
+			$this->assertSame( '123', $line['oi'], '`oi` is unchanged.' );
+		}
+	}
+
+	/**
+	 * A callback on the event props filter can replace the reference, as Woo Ads does.
+	 */
+	public function test_order_process_lets_the_event_props_filter_replace_the_order_reference(): void {
+		$_COOKIE['tk_ai'] = 'test-visitor-id-1234567890ab';
+		$this->reset_pixel_batch_queue();
+		$this->two_item_order();
+		$replace = static function ( $props, $event_name ) {
+			if ( 'woocommerceanalytics_product_purchase' === $event_name ) {
+				$props['order_id'] = '42';
+			}
+			return $props;
+		};
+		add_filter( 'jetpack_woocommerce_analytics_event_props', $replace, 10, 2 );
+
+		try {
+			( new Universal() )->order_process( 77 );
+			$props = $this->queued_pixel_props();
+		} finally {
+			remove_filter( 'jetpack_woocommerce_analytics_event_props', $replace, 10 );
+			unset( $_COOKIE['tk_ai'] );
+			$this->reset_pixel_batch_queue();
+		}
+
+		$this->assertSame( array( '42', '42' ), array_column( $props, 'order_id' ) );
+	}
+
+	/**
+	 * Without a visitor id no event goes out, so the order gets no reference.
+	 */
+	public function test_order_process_writes_no_reference_when_no_event_is_sent(): void {
+		$this->reset_pixel_batch_queue();
+		$order = $this->two_item_order();
+
+		( new Universal() )->order_process( 77 );
+
+		$this->assertSame( array(), $this->get_pixel_batch_queue() );
+		$this->assertSame( '', $order->get_meta( Order_Reference::META_KEY ) );
+		$this->assertSame( 0, $order->meta_saves );
+	}
+
+	/**
+	 * A shopper who denied statistics gets no event and no reference on their order.
+	 *
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 */
+	public function test_order_process_writes_no_reference_without_consent(): void {
+		require_once __DIR__ . '/mocks/wp-has-consent-function.php';
+		$_COOKIE['tk_ai'] = 'test-visitor-id-1234567890ab';
+		$order            = $this->two_item_order();
+
+		( new Universal() )->order_process( 77 );
+
+		$this->assertSame( array(), $this->get_pixel_batch_queue() );
+		$this->assertSame( '', $order->get_meta( Order_Reference::META_KEY ) );
+	}
+
+	/**
 	 * Reset the WC_Analytics_Tracking::$pixel_batch_queue static so each
-	 * test starts from a known-empty state.
+	 * test starts from a known-empty state, along with the cached visitor id.
 	 */
 	private function reset_pixel_batch_queue(): void {
 		$reflection = new \ReflectionClass( WC_Analytics_Tracking::class );
 		$queue      = $reflection->getProperty( 'pixel_batch_queue' );
 		$queue->setAccessible( true );
 		$queue->setValue( null, array() );
+
+		$visitor = $reflection->getProperty( 'cached_visitor_id' );
+		$visitor->setAccessible( true );
+		$visitor->setValue( null, null );
 	}
 
 	/**

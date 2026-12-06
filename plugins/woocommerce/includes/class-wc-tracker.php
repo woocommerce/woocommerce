@@ -449,7 +449,7 @@ class WC_Tracker {
 	public static function get_theme_info() {
 		$theme_data           = wp_get_theme();
 		$theme_child_theme    = wc_bool_to_string( is_child_theme() );
-		$theme_wc_support     = wc_bool_to_string( current_theme_supports( 'woocommerce' ) );
+		$theme_wc_support     = wc_bool_to_string( wc_current_theme_supports_woocommerce_or_fse() );
 		$theme_is_block_theme = wc_bool_to_string( wp_is_block_theme() );
 
 		return array(
