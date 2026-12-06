@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+AI shopping health: update a product’s results when its brand or category changes, without waiting for the next check.

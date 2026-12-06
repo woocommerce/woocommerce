@@ -12,7 +12,7 @@
  *
  * @see     https://woocommerce.com/document/template-structure/
  * @package WooCommerce\Templates
- * @version 11.2.0
+ * @version 11.4.0
  */
 
 defined( 'ABSPATH' ) || exit;
@@ -72,7 +72,7 @@ do_action( 'woocommerce_before_cart' ); ?>
 								echo apply_filters( // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
 									'woocommerce_cart_item_remove_link',
 									sprintf(
-										'<a role="button" href="%s" class="remove" aria-label="%s" data-product_id="%s" data-product_sku="%s">&times;</a>',
+										'<a role="button" href="%s" class="remove" rel="nofollow" aria-label="%s" data-product_id="%s" data-product_sku="%s">&times;</a>',
 										esc_url( wc_get_cart_remove_url( $cart_item_key ) ),
 										/* translators: %s is the product name */
 										esc_attr( sprintf( __( 'Remove %s from cart', 'woocommerce' ), wp_strip_all_tags( $product_name ) ) ),
@@ -130,7 +130,21 @@ do_action( 'woocommerce_before_cart' ); ?>
 
 						// Backorder notification.
 						if ( $_product->backorders_require_notification() && $_product->is_on_backorder( $cart_item['quantity'] ) ) {
-							echo wp_kses_post( apply_filters( 'woocommerce_cart_item_backorder_notification', '<p class="backorder_notification">' . esc_html__( 'Available on backorder', 'woocommerce' ) . '</p>', $product_id ) );
+							/**
+							 * Filter the backorder notification shown for a cart item.
+							 *
+							 * Themes with an outdated copy of this template pass only the first two arguments, so callbacks that
+							 * accept `$cart_item` and `$cart_item_key` should give them default values, e.g. `$cart_item = null`.
+							 *
+							 * @param string $notification  The backorder notification HTML.
+							 * @param int    $product_id    The product ID. For a variation, this is the parent product ID.
+							 * @param array  $cart_item     The cart item data, including `variation_id` and the product in `data`.
+							 * @param string $cart_item_key Unique key for the cart item.
+							 *
+							 * @since 3.4.0
+							 * @since 11.3.0 Added the `$cart_item` and `$cart_item_key` parameters.
+							 */
+							echo wp_kses_post( apply_filters( 'woocommerce_cart_item_backorder_notification', '<p class="backorder_notification">' . esc_html__( 'Available on backorder', 'woocommerce' ) . '</p>', $product_id, $cart_item, $cart_item_key ) );
 						}
 						?>
 						</td>

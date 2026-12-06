@@ -7,6 +7,7 @@
 
 use Automattic\WooCommerce\Checkout\Helpers\ReserveStock;
 use Automattic\WooCommerce\Enums\OrderStatus;
+use Automattic\WooCommerce\Internal\Checkout\PaymentRecovery;
 use Automattic\WooCommerce\Tests\Blocks\Helpers\FixtureData;
 
 /**
@@ -20,13 +21,6 @@ class WC_Cart_Test extends \WC_Unit_Test_Case {
 	 * @var array
 	 */
 	protected $add_to_cart_quantity_filter_args = array();
-
-	/**
-	 * Customer shipping address to restore after a test that changes it, keyed by prop name.
-	 *
-	 * @var array<string, string>|null
-	 */
-	private $original_shipping_address = null;
 
 	/**
 	 * Called before every test.
@@ -43,15 +37,8 @@ class WC_Cart_Test extends \WC_Unit_Test_Case {
 	public function tearDown(): void {
 		parent::tearDown();
 
-		WC()->customer->set_is_vat_exempt( false );
-		WC()->session->set( 'wc_notices', null );
-
-		if ( null !== $this->original_shipping_address ) {
-			WC()->customer->set_props( $this->original_shipping_address );
-			$this->original_shipping_address = null;
-			// The checkout fields were built while the test's filters were attached.
-			$this->clear_checkout_fields();
-		}
+		// The checkout fields may have been built while a test's filters were attached.
+		$this->clear_checkout_fields();
 
 		// The parent teardown only clears chosen_shipping_methods, through
 		// WC_Shipping::reset_shipping(). Planted shipping_for_package_* rates survive and
@@ -60,8 +47,6 @@ class WC_Cart_Test extends \WC_Unit_Test_Case {
 		foreach ( array( 'shipping_method_counts', 'previous_shipping_methods', 'shipping_for_package_0', 'shipping_for_package_1', 'chosen_shipping_methods' ) as $key ) {
 			WC()->session->set( $key, null );
 		}
-
-		remove_filter( 'woocommerce_add_to_cart_quantity', array( $this, 'capture_add_to_cart_quantity_filter_args' ), 10 );
 	}
 
 	/**
@@ -218,6 +203,30 @@ class WC_Cart_Test extends \WC_Unit_Test_Case {
 		WC()->cart->empty_cart();
 		WC()->session->set( 'wc_notices', null );
 		$product->delete( true );
+	}
+
+	/**
+	 * @testdox generate_cart_id should not depend on the order the variation attributes are listed in
+	 */
+	public function test_generate_cart_id_ignores_variation_attribute_order(): void {
+		$this->assertSame(
+			WC()->cart->generate_cart_id(
+				1,
+				2,
+				array(
+					'attribute_pa_size'   => 'small',
+					'attribute_pa_colour' => 'red',
+				)
+			),
+			WC()->cart->generate_cart_id(
+				1,
+				2,
+				array(
+					'attribute_pa_colour' => 'red',
+					'attribute_pa_size'   => 'small',
+				)
+			)
+		);
 	}
 
 	/**
@@ -671,6 +680,40 @@ class WC_Cart_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox The cart template passes the cart item and its key to the backorder notification filter, so callbacks can tell variations apart.
+	 */
+	public function test_cart_template_passes_cart_item_to_backorder_notification_filter(): void {
+		list( $product, $variation ) = WC_Helper_Product::create_variation_product_with_global_attributes(
+			'Backorder Variation Product',
+			array(
+				'pa_size'   => 'huge',
+				'pa_number' => '',
+			)
+		);
+		$variation->set_manage_stock( true );
+		$variation->set_stock_quantity( 0 );
+		$variation->set_backorders( 'notify' );
+		$variation->save();
+
+		$received = array();
+		$capture  = function ( $notification, $product_id, $cart_item = null, $cart_item_key = null ) use ( &$received ) {
+			$received = array( $product_id, $cart_item, $cart_item_key );
+			return '<p class="backorder_notification">Variation ' . ( $cart_item['variation_id'] ?? 'unknown' ) . ' ships later</p>';
+		};
+		add_filter( 'woocommerce_cart_item_backorder_notification', $capture, 10, 4 );
+
+		list( $cart_item_key ) = $this->add_variation_to_cart( $product, $variation );
+
+		$html = wc_get_template_html( 'cart/cart.php' );
+
+		$this->assertSame( $product->get_id(), $received[0], 'The product ID argument stays the parent ID for backward compatibility.' );
+		$this->assertIsArray( $received[1], 'The cart item should be passed to the filter.' );
+		$this->assertSame( $variation->get_id(), $received[1]['variation_id'] );
+		$this->assertSame( $cart_item_key, $received[2] );
+		$this->assertStringContainsString( 'Variation ' . $variation->get_id() . ' ships later', $html );
+	}
+
+	/**
 	 * @testdox Cart item metadata dedup keys on the template-provided name regardless of name filters.
 	 */
 	public function test_formatted_cart_item_data_dedupes_against_the_provided_name_regardless_of_name_filters(): void {
@@ -743,6 +786,98 @@ class WC_Cart_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Completing an order and ordering again preserves percent escapes and the selected variation.
+	 * @testWith ["Black%20White"]
+	 *           [""]
+	 * @param string $variation_value Fixed value or an Any variation.
+	 */
+	public function test_order_again_preserves_custom_attribute_percent_escapes( string $variation_value ): void {
+		$user_id = $this->factory->user->create();
+		wp_set_current_user( $user_id );
+		WC()->cart->empty_cart();
+
+		$product   = new WC_Product_Variable();
+		$attribute = new WC_Product_Attribute();
+		$attribute->set_name( 'Finish' );
+		$attribute->set_options( array( 'Black%20White', 'Gloss' ) );
+		$attribute->set_variation( true );
+		$product->set_attributes( array( $attribute ) );
+		$product->save();
+
+		$variation = new WC_Product_Variation();
+		$variation->set_parent_id( $product->get_id() );
+		$variation->set_attributes( array( 'finish' => $variation_value ) );
+		$variation->set_regular_price( '10' );
+		$variation->save();
+
+		$this->assertContains( 'Black%20White', wc_get_product( $product->get_id() )->get_variation_attributes()['Finish'], 'The ordered option must be available on the product.' );
+
+		$order = wc_create_order( array( 'customer_id' => $user_id ) );
+		$order->add_product( $variation, 1, array( 'variation' => array( 'finish' => 'Black%20White' ) ) );
+		$order->set_status( OrderStatus::COMPLETED );
+		$order->save();
+
+		$order_items = wc_get_order( $order->get_id() )->get_items();
+		$order_item  = reset( $order_items );
+		$this->assertSame( 'Black%20White', $order_item->get_meta( 'finish' ), 'Stored order metadata should contain the literal selected value.' );
+
+		$sut    = new WC_Cart_Session( WC()->cart );
+		$method = new ReflectionMethod( WC_Cart_Session::class, 'populate_cart_from_order' );
+		$method->setAccessible( true );
+		$cart = $method->invoke( $sut, $order->get_id(), array() );
+
+		$this->assertCount( 1, $cart, 'The ordered variation should be restored.' );
+		$item = reset( $cart );
+		$this->assertSame( $variation->get_id(), $item['variation_id'], 'The variation ID must survive reordering.' );
+		$this->assertSame( 'Black%20White', $item['variation']['attribute_finish'], 'Reordering must preserve the selected custom value.' );
+	}
+
+	/**
+	 * @testdox Custom attribute values containing a percent escape can be added to the cart.
+	 */
+	public function test_add_to_cart_accepts_custom_attribute_values_containing_percent_escapes() {
+		WC()->cart->empty_cart();
+		WC()->session->set( 'wc_notices', null );
+
+		$product   = new WC_Product_Variable();
+		$attribute = new WC_Product_Attribute();
+		$attribute->set_name( 'Finish' );
+		$attribute->set_options( array( 'Black%20White', 'Gloss' ) );
+		$attribute->set_visible( true );
+		$attribute->set_variation( true );
+		$product->set_name( 'Percent Escape Product' );
+		$product->set_attributes( array( $attribute ) );
+		$product->save();
+
+		$fixed_variation = new WC_Product_Variation();
+		$fixed_variation->set_parent_id( $product->get_id() );
+		$fixed_variation->set_attributes( array( 'finish' => 'Black%20White' ) );
+		$fixed_variation->set_regular_price( '10' );
+		$fixed_variation->set_menu_order( 1 );
+		$fixed_variation->save();
+
+		$cart_item_key = WC()->cart->add_to_cart( $product->get_id(), 1, $fixed_variation->get_id(), array( 'attribute_finish' => 'Black%20White' ) );
+
+		$this->assertNotFalse( $cart_item_key, 'A posted value matching the stored option must pass validation.' );
+		$this->assertSame( 'Black%20White', WC()->cart->get_cart_item( $cart_item_key )['variation']['attribute_finish'], 'The percent escape must survive sanitization unaltered.' );
+
+		WC()->cart->empty_cart();
+
+		// Ordered before the fixed variation so that variation does not claim this selection.
+		$any_variation = new WC_Product_Variation();
+		$any_variation->set_parent_id( $product->get_id() );
+		$any_variation->set_attributes( array( 'finish' => '' ) );
+		$any_variation->set_regular_price( '10' );
+		$any_variation->set_menu_order( 0 );
+		$any_variation->save();
+
+		$any_cart_item_key = WC()->cart->add_to_cart( $product->get_id(), 1, $any_variation->get_id(), array( 'attribute_finish' => 'Black%20White' ) );
+
+		$this->assertNotFalse( $any_cart_item_key, 'A posted value for an Any attribute must validate against the configured options.' );
+		$this->assertSame( 'Black%20White', WC()->cart->get_cart_item( $any_cart_item_key )['variation']['attribute_finish'], 'The percent escape must survive sanitization on the Any path too.' );
+	}
+
+	/**
 	 * @testdox should throw a notice to the cart if using an invalid product_id.
 	 */
 	public function test_add_variation_to_the_cart_invalid_product() {
@@ -807,6 +942,82 @@ class WC_Cart_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * Create a variable product with an "Any" variation for the unpublished product tests.
+	 *
+	 * @param string $status Status of the variable product.
+	 * @return WC_Product_Variation The (published) variation.
+	 */
+	private function create_any_variation_of_product_with_status( string $status ): WC_Product_Variation {
+		$product   = new WC_Product_Variable();
+		$attribute = new WC_Product_Attribute();
+		$attribute->set_name( 'Secret Finish' );
+		$attribute->set_options( array( 'Matte', 'Gloss' ) );
+		$attribute->set_variation( true );
+		$product->set_name( 'Unreleased Product' );
+		$product->set_status( $status );
+		$product->set_date_created( 'future' === $status ? time() + DAY_IN_SECONDS : time() );
+		$product->set_attributes( array( $attribute ) );
+		$product->save();
+
+		$variation = new WC_Product_Variation();
+		$variation->set_parent_id( $product->get_id() );
+		$variation->set_attributes( array( 'secret-finish' => '' ) );
+		$variation->set_regular_price( '10' );
+		$variation->save();
+
+		return $variation;
+	}
+
+	/**
+	 * @testdox Add to cart errors do not name a variable product, or its attributes, when the shopper cannot view it.
+	 * @testWith ["draft"]
+	 *           ["pending"]
+	 *           ["private"]
+	 *           ["future"]
+	 * @param string $status Status of the variable product.
+	 */
+	public function test_add_to_cart_errors_do_not_name_products_the_shopper_cannot_view( string $status ): void {
+		wp_set_current_user( 0 );
+		WC()->cart->empty_cart();
+
+		$variation      = $this->create_any_variation_of_product_with_status( $status );
+		$product_id     = $variation->get_parent_id();
+		$single_product = WC_Helper_Product::create_simple_product();
+
+		$requests = array(
+			'no variation'      => array( $product_id, 1, 0, array(), 'Sorry, this product cannot be purchased.' ),
+			'missing attribute' => array( $product_id, 1, $variation->get_id(), array(), 'Sorry, this product cannot be purchased.' ),
+			'invalid attribute' => array( $product_id, 1, $variation->get_id(), array( 'attribute_secret-finish' => 'Nope' ), 'Sorry, this product cannot be purchased.' ),
+			'variation by ID'   => array( $variation->get_id(), 1, 0, array(), 'Sorry, this product cannot be purchased.' ),
+			'foreign variation' => array( $product_id, 1, $single_product->get_id(), array(), 'The selected product is invalid.' ),
+		);
+
+		foreach ( $requests as $label => $request ) {
+			WC()->session->set( 'wc_notices', null );
+			$expected = array_pop( $request );
+
+			$this->assertFalse( WC()->cart->add_to_cart( ...$request ), $label );
+			$this->assertSame( array( $expected ), wp_list_pluck( wc_get_notices( 'error' ), 'notice' ), $label );
+		}
+
+		$this->assertCount( 0, WC()->cart->get_cart_contents() );
+	}
+
+	/**
+	 * @testdox Add to cart errors still name an unpublished variable product for a user who can edit it.
+	 */
+	public function test_add_to_cart_errors_name_unpublished_products_the_user_can_edit(): void {
+		wp_set_current_user( $this->factory->user->create( array( 'role' => 'administrator' ) ) );
+		WC()->cart->empty_cart();
+		WC()->session->set( 'wc_notices', null );
+
+		$variation = $this->create_any_variation_of_product_with_status( 'draft' );
+
+		$this->assertFalse( WC()->cart->add_to_cart( $variation->get_parent_id() ) );
+		$this->assertStringContainsString( 'Unreleased Product', wc_get_notices( 'error' )[0]['notice'] );
+	}
+
+	/**
 	 * Test cloning cart holds no references in session
 	 */
 	public function test_cloning_cart_session() {
@@ -841,6 +1052,9 @@ class WC_Cart_Test extends \WC_Unit_Test_Case {
 	 * Test show shipping.
 	 */
 	public function test_show_shipping() {
+		// Start from a customer without an address; WC()->customer outlives a test.
+		WC()->customer->set_shipping_location( '', '', '', '' );
+
 		// Test with an empty cart.
 		$this->assertFalse( WC()->cart->show_shipping() );
 
@@ -966,6 +1180,35 @@ class WC_Cart_Test extends \WC_Unit_Test_Case {
 		WC()->cart->get_customer()->set_shipping_state( '' );
 		WC()->cart->get_customer()->set_shipping_city( '' );
 		WC()->cart->get_customer()->set_shipping_postcode( '' );
+	}
+
+	/**
+	 * @testdox show_shipping() checks the billing fields when shipping is forced to the billing address, so a removed billing postcode no longer hides shipping.
+	 *
+	 * @testWith [ "billing_only", true ]
+	 *           [ "billing", false ]
+	 *           [ "shipping", false ]
+	 *
+	 * @param string $ship_to_destination Value of the woocommerce_ship_to_destination option.
+	 * @param bool   $expected            Expected show_shipping() result with an empty postcode.
+	 */
+	public function test_show_shipping_reads_billing_fields_when_shipping_is_forced_to_billing( string $ship_to_destination, bool $expected ): void {
+		$remove_billing_address = static function ( $fields ) {
+			unset( $fields['billing']['billing_city'], $fields['billing']['billing_address_1'], $fields['billing']['billing_postcode'] );
+			return $fields;
+		};
+		add_filter( 'woocommerce_checkout_fields', $remove_billing_address );
+		update_option( 'woocommerce_shipping_cost_requires_address', 'yes' );
+		update_option( 'woocommerce_ship_to_destination', $ship_to_destination );
+
+		$product = WC_Helper_Product::create_simple_product();
+		WC()->cart->add_to_cart( $product->get_id(), 1 );
+		WC()->customer->set_shipping_location( 'US', 'NY', '', '' );
+
+		$this->assertSame( $expected, WC()->cart->show_shipping(), 'Shipping should only stay hidden while the shopper has a postcode field to fill in.' );
+
+		WC()->customer->set_shipping_location( 'US', '', '', '' );
+		$this->assertFalse( WC()->cart->show_shipping(), 'A removed postcode must not stop the state from being required.' );
 	}
 
 	/**
@@ -1357,6 +1600,44 @@ class WC_Cart_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * The classic cart asks for the fields the shopper's own country requires, and GB asks for no
+	 * state. Away from it the question is `has_full_shipping_address()`, which also wants a town,
+	 * so the same half-typed address reads differently on the two sides.
+	 *
+	 * @testdox show_shipping() away from the classic cart wants the whole address, not the fields the country requires.
+	 */
+	public function test_show_shipping_away_from_the_classic_cart_wants_the_whole_address(): void {
+		update_option( 'woocommerce_shipping_cost_requires_address', 'yes' );
+		$product = WC_Helper_Product::create_simple_product();
+		WC()->cart->add_to_cart( $product->get_id(), 1 );
+
+		$customer = WC()->cart->get_customer();
+		$customer->set_shipping_country( 'GB' );
+		$customer->set_shipping_state( '' );
+		$customer->set_shipping_city( '' );
+		$customer->set_shipping_postcode( 'PR1 4SS' );
+
+		$this->assertFalse(
+			$customer->has_full_shipping_address(),
+			'The fixture turns on GB requiring a town, so this should be an incomplete address.'
+		);
+
+		WC()->cart->cart_context = 'shortcode';
+
+		$this->assertTrue(
+			WC()->cart->show_shipping(),
+			'Field by field this is enough for GB, which requires no state and does not ask about the town.'
+		);
+
+		WC()->cart->cart_context = 'store-api';
+
+		$this->assertFalse(
+			WC()->cart->show_shipping(),
+			'Asked as a whole, the same address is still missing a town.'
+		);
+	}
+
+	/**
 	 * Hide a US address field in the country locale while leaving it required.
 	 *
 	 * @param string $field  Address field key, without the type prefix.
@@ -1382,13 +1663,7 @@ class WC_Cart_Test extends \WC_Unit_Test_Case {
 		update_option( 'woocommerce_shipping_cost_requires_address', 'yes' );
 		$product = WC_Helper_Product::create_simple_product();
 		WC()->cart->add_to_cart( $product->get_id(), 1 );
-		$customer                        = WC()->cart->get_customer();
-		$this->original_shipping_address = array(
-			'shipping_country'  => $customer->get_shipping_country(),
-			'shipping_state'    => $customer->get_shipping_state(),
-			'shipping_city'     => $customer->get_shipping_city(),
-			'shipping_postcode' => $customer->get_shipping_postcode(),
-		);
+		$customer = WC()->cart->get_customer();
 		$customer->set_shipping_country( 'US' );
 		$customer->set_shipping_city( 'New York' );
 		$customer->set_shipping_state( 'state' === $missing_field ? '' : 'NY' );
@@ -1454,6 +1729,24 @@ class WC_Cart_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox The add to cart form handler does not name a variable product the shopper cannot view.
+	 *
+	 * @see WC_Form_Handler::add_to_cart_action()
+	 */
+	public function test_form_handler_add_to_cart_action_with_unpublished_parent_variable_product(): void {
+		wp_set_current_user( 0 );
+		WC()->session->set( 'wc_notices', null );
+
+		$_REQUEST['add-to-cart'] = $this->create_any_variation_of_product_with_status( 'draft' )->get_parent_id();
+
+		WC_Form_Handler::add_to_cart_action();
+
+		unset( $_REQUEST['add-to-cart'] );
+
+		$this->assertSame( array( 'Sorry, this product cannot be purchased.' ), wp_list_pluck( wc_get_notices( 'error' ), 'notice' ) );
+	}
+
+	/**
 	 * Test case sensitivity fix for coupon discount amounts.
 	 *
 	 * This test verifies that the fix for issue #58864 works correctly.
@@ -1464,7 +1757,6 @@ class WC_Cart_Test extends \WC_Unit_Test_Case {
 	 * @see https://github.com/woocommerce/woocommerce/issues/58864
 	 */
 	public function test_coupon_discount_amount_case_sensitivity() {
-		$old_calc_taxes = get_option( 'woocommerce_calc_taxes', 'no' );
 		update_option( 'woocommerce_calc_taxes', 'yes' );
 
 		$tax_rate = array(
@@ -1478,7 +1770,11 @@ class WC_Cart_Test extends \WC_Unit_Test_Case {
 			'tax_rate_order'    => '1',
 		);
 
-		$tax_rate_id = WC_Tax::_insert_tax_rate( $tax_rate );
+		WC_Tax::_insert_tax_rate( $tax_rate );
+
+		// Rates are only ever found for a customer with a country.
+		WC()->customer->set_shipping_country( 'GB' );
+		WC()->customer->set_billing_country( 'GB' );
 
 		// Create a product to add to cart.
 		$product = WC_Helper_Product::create_simple_product();
@@ -1518,18 +1814,6 @@ class WC_Cart_Test extends \WC_Unit_Test_Case {
 		// Test get_coupon_discount_tax_amount with uppercase code.
 		$tax_amount_upper = WC()->cart->get_coupon_discount_tax_amount( 'TESTCOUPON123' );
 		$this->assertEquals( 2.00, $tax_amount_upper, 'get_coupon_discount_tax_amount should return correct value with uppercase code' );
-
-		// Clean up.
-		WC()->cart->empty_cart();
-		WC()->cart->remove_coupons();
-		$product->delete( true );
-		$coupon->delete( true );
-
-		// Restore global state.
-		update_option( 'woocommerce_calc_taxes', $old_calc_taxes );
-		if ( $tax_rate_id ) {
-			WC_Tax::_delete_tax_rate( $tax_rate_id );
-		}
 	}
 
 		/**
@@ -1939,6 +2223,74 @@ class WC_Cart_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should clear the cart after payment_complete() cleared order_awaiting_payment, when the order sent to the gateway moved past payment.
+	 */
+	public function test_clear_cart_after_payment_reads_the_order_sent_to_gateway(): void {
+		$product = WC_Helper_Product::create_simple_product();
+		WC()->cart->add_to_cart( $product->get_id(), 1 );
+
+		$order = WC_Helper_Order::create_order( 1, $product, array( 'status' => OrderStatus::PENDING ) );
+		$order->set_cart_hash( WC()->cart->get_cart_hash() );
+		$order->save();
+
+		PaymentRecovery::remember_order_sent_to_gateway( $order->get_id() );
+		WC()->session->set( 'order_awaiting_payment', $order->get_id() );
+		$order->payment_complete( 'txn_died_in_transition' );
+
+		wc_clear_cart_after_payment();
+
+		$this->assertTrue( WC()->cart->is_empty(), 'The next page load should empty the cart of an order a card gateway already charged, so a retry cannot place it again.' );
+	}
+
+	/**
+	 * @testdox Should clear the cart of the order this session sent to the gateway, even when its totals changed after checkout.
+	 */
+	public function test_clear_cart_after_payment_ignores_totals_for_the_order_sent_to_gateway(): void {
+		$product = WC_Helper_Product::create_simple_product();
+		$coupon  = WC_Helper_Coupon::create_coupon( 'sent-to-gateway' );
+		WC()->cart->add_to_cart( $product->get_id(), 1 );
+		WC()->cart->apply_coupon( $coupon->get_code() );
+		WC()->cart->calculate_totals();
+
+		$order = WC_Helper_Order::create_order( 1, $product, array( 'status' => OrderStatus::PENDING ) );
+		$order->set_cart_hash( WC()->cart->get_cart_hash() );
+		$order->save();
+
+		PaymentRecovery::remember_order_sent_to_gateway( $order->get_id() );
+		$order->payment_complete( 'txn_paid_offsite' );
+
+		// The shopper comes back from the gateway without the coupon, say because it hit its usage limit, so the totals no longer match the order.
+		WC()->cart->remove_coupon( $coupon->get_code() );
+		WC()->cart->calculate_totals();
+		$this->assertFalse( $order->has_cart_hash( WC()->cart->get_cart_hash() ), 'The test needs a cart whose hash no longer matches the order.' );
+
+		wc_clear_cart_after_payment();
+
+		$this->assertTrue( WC()->cart->is_empty(), 'The order came from this cart, so a coupon dropped since checkout should not keep it.' );
+	}
+
+	/**
+	 * @testdox Should keep items added after checkout, even for the order this session sent to the gateway.
+	 */
+	public function test_clear_cart_after_payment_keeps_items_added_after_the_order_sent_to_gateway(): void {
+		$product = WC_Helper_Product::create_simple_product();
+		WC()->cart->add_to_cart( $product->get_id(), 1 );
+
+		$order = WC_Helper_Order::create_order( 1, $product, array( 'status' => OrderStatus::PENDING ) );
+		$order->set_cart_hash( WC()->cart->get_cart_hash() );
+		$order->save();
+
+		PaymentRecovery::remember_order_sent_to_gateway( $order->get_id() );
+		$order->payment_complete( 'txn_paid_offsite' );
+
+		WC()->cart->add_to_cart( WC_Helper_Product::create_simple_product()->get_id(), 1 );
+
+		wc_clear_cart_after_payment();
+
+		$this->assertSame( 2, WC()->cart->get_cart_contents_count(), 'Items added in another tab after checkout are a new purchase.' );
+	}
+
+	/**
 	 * @testdox Should allow woocommerce_should_clear_cart_after_payment to override the final clear cart value.
 	 */
 	public function test_clear_cart_after_payment_filter_can_override_final_value(): void {
@@ -2017,8 +2369,6 @@ class WC_Cart_Test extends \WC_Unit_Test_Case {
 		$this->assertNull( WC()->session->get( 'shipping_for_package_0' ) );
 		$this->assertNull( WC()->session->get( 'shipping_for_package_1' ) );
 		$this->assertNull( WC()->session->get( 'chosen_shipping_methods' ) );
-
-		remove_all_filters( 'woocommerce_cart_shipping_packages' );
 	}
 
 	/**
@@ -2058,8 +2408,6 @@ class WC_Cart_Test extends \WC_Unit_Test_Case {
 		$this->assertNull( WC()->session->get( 'shipping_for_package_0' ) );
 		$this->assertNull( WC()->session->get( 'shipping_for_package_1' ) );
 		$this->assertNull( WC()->session->get( 'chosen_shipping_methods' ) );
-
-		remove_all_filters( 'woocommerce_cart_shipping_packages' );
 	}
 
 	/**
@@ -2097,8 +2445,6 @@ class WC_Cart_Test extends \WC_Unit_Test_Case {
 		$this->assertNotEmpty( WC()->session->get( 'shipping_for_package_0' ) );
 		$this->assertNotEmpty( WC()->session->get( 'shipping_for_package_1' ) );
 		$this->assertNotEmpty( WC()->session->get( 'chosen_shipping_methods' ) );
-
-		remove_all_filters( 'woocommerce_cart_shipping_packages' );
 	}
 
 	/**
@@ -2134,8 +2480,6 @@ class WC_Cart_Test extends \WC_Unit_Test_Case {
 		$this->assertNull( WC()->session->get( 'shipping_for_package_0' ) );
 		$this->assertNull( WC()->session->get( 'shipping_for_package_1' ) );
 		$this->assertNull( WC()->session->get( 'chosen_shipping_methods' ) );
-
-		remove_all_filters( 'woocommerce_cart_shipping_packages' );
 	}
 
 	/**
@@ -2469,7 +2813,16 @@ class WC_Cart_Test extends \WC_Unit_Test_Case {
 
 		add_action( 'internal_woocommerce_cart_item_removed_from_user_request', $callback, 10, 2 );
 
-		WC_Form_Handler::update_cart_action();
+		$intercept_redirect = static function () {
+			throw new RuntimeException( 'redirect' );
+		};
+		add_filter( 'wp_redirect', $intercept_redirect );
+		try {
+			WC_Form_Handler::update_cart_action();
+		} catch ( RuntimeException $e ) { // phpcs:ignore Generic.CodeAnalysis.EmptyStatement.DetectedCatch -- The handler redirects and exits after removing; the intercept stops it there.
+		} finally {
+			remove_filter( 'wp_redirect', $intercept_redirect );
+		}
 
 		$this->assertNotEmpty( $captured_args, 'The remove item action should have been fired' );
 		$this->assertSame( $cart_item_key, $captured_args['cart_item_key'] );
@@ -2597,6 +2950,61 @@ class WC_Cart_Test extends \WC_Unit_Test_Case {
 		$this->assertEquals( 1, $this->add_to_cart_quantity_filter_args[0] );
 		$this->assertEquals( $product->get_id(), $this->add_to_cart_quantity_filter_args[1] );
 		$this->assertEquals( $variation['variation_id'], $this->add_to_cart_quantity_filter_args[2] );
+	}
+
+	/**
+	 * @testdox Adding a variation to the cart keeps only the attributes its parent uses for variations.
+	 * @dataProvider parent_variation_attribute_provider
+	 *
+	 * @param bool  $used_for_variations Whether the parent's Color attribute is ticked "Used for variations".
+	 * @param array $expected            The variation data the cart item should keep.
+	 */
+	public function test_add_to_cart_keeps_only_parent_variation_attributes( bool $used_for_variations, array $expected ): void {
+		$attribute = new WC_Product_Attribute();
+		$attribute->set_name( 'Color' );
+		$attribute->set_options( array( 'Red', 'Blue' ) );
+		$attribute->set_variation( true );
+
+		$product = new WC_Product_Variable();
+		$product->set_attributes( array( $attribute ) );
+		$product->save();
+
+		$variation = new WC_Product_Variation();
+		$variation->set_parent_id( $product->get_id() );
+		$variation->set_attributes( array( 'color' => 'Red' ) );
+		$variation->set_regular_price( '10' );
+		$variation->save();
+
+		// Save the parent again with the box ticked or unticked. Unticking it leaves the variation published and for sale.
+		$attribute = clone $attribute;
+		$attribute->set_variation( $used_for_variations );
+		$product->set_attributes( array( $attribute ) );
+		$product->save();
+
+		$cart_item_key = WC()->cart->add_to_cart(
+			$variation->get_id(),
+			1,
+			0,
+			array(
+				'attribute_color' => 'Red',
+				'attribute_x'     => 'not an option of this product',
+			)
+		);
+
+		$this->assertNotFalse( $cart_item_key );
+		$this->assertSame( $expected, WC()->cart->get_cart_item( $cart_item_key )['variation'] );
+	}
+
+	/**
+	 * Provides whether the parent uses Color for variations, and the variation data the cart should keep.
+	 *
+	 * @return array<string, array{bool, array<string, string>}>
+	 */
+	public static function parent_variation_attribute_provider(): array {
+		return array(
+			'parent uses Color for variations'        => array( true, array( 'attribute_color' => 'Red' ) ),
+			'parent uses no attribute for variations' => array( false, array() ),
+		);
 	}
 
 	/**
@@ -2765,5 +3173,174 @@ class WC_Cart_Test extends \WC_Unit_Test_Case {
 			$skipped_child->delete( true );
 			$first_child->delete( true );
 		}
+	}
+
+	/**
+	 * @testdox Add to cart rejects a variation when an earlier variation matches.
+	 */
+	public function test_add_to_cart_rejects_a_variation_when_an_earlier_variation_matches(): void {
+		$product   = new WC_Product_Variable();
+		$attribute = new WC_Product_Attribute();
+		$attribute->set_name( 'Color' );
+		$attribute->set_options( array( 'Red' ) );
+		$attribute->set_variation( true );
+		$product->set_attributes( array( $attribute ) );
+		$product->save();
+
+		$red = new WC_Product_Variation();
+		$red->set_parent_id( $product->get_id() );
+		$red->set_attributes( array( 'color' => 'Red' ) );
+		$red->set_regular_price( '10' );
+		$red->set_menu_order( 0 );
+		$red->save();
+
+		$any = new WC_Product_Variation();
+		$any->set_parent_id( $product->get_id() );
+		$any->set_attributes( array( 'color' => '' ) );
+		$any->set_regular_price( '5' );
+		$any->set_menu_order( 1 );
+		$any->save();
+
+		wc_clear_notices();
+		$cart_item_key = WC()->cart->add_to_cart(
+			$product->get_id(),
+			1,
+			$any->get_id(),
+			array(
+				'attribute_color' => 'Red',
+			)
+		);
+
+		$this->assertFalse( $cart_item_key, 'Add to cart should reject a variation when an earlier variation matches.' );
+		$this->assertSame( 'The selected options belong to a different variation of this product.', wc_get_notices( 'error' )[0]['notice'] );
+	}
+
+	/**
+	 * @testdox set_quantity() returns false and leaves the cart unchanged when the item key is not in the cart.
+	 */
+	public function test_set_quantity_returns_false_for_unknown_cart_item_key(): void {
+		$product  = WC_Helper_Product::create_simple_product();
+		$item_key = WC()->cart->add_to_cart( $product->get_id(), 1 );
+
+		$result = WC()->cart->set_quantity( 'not-a-cart-item-key', 2 );
+
+		$this->assertFalse( $result, 'set_quantity() should return false for an unknown cart item key.' );
+		$this->assertSame( array( $item_key ), array_keys( WC()->cart->get_cart_contents() ), 'No cart entry should be added for an unknown key.' );
+		$this->assertSame( 1, WC()->cart->get_cart_item( $item_key )['quantity'], 'The existing item quantity should not change.' );
+	}
+
+	/**
+	 * Run the classic checkout's per-user check for a guest and return the error notices it added.
+	 *
+	 * @param string $code          Coupon code.
+	 * @param string $billing_email Posted billing email.
+	 * @return string[]
+	 */
+	private function get_guest_coupon_check_errors( string $code, string $billing_email ): array {
+		wp_set_current_user( 0 );
+		WC()->cart->empty_cart();
+		WC()->cart->add_to_cart( WC_Helper_Product::create_simple_product()->get_id() );
+		WC()->cart->set_applied_coupons( array( $code ) );
+		wc_clear_notices();
+
+		WC()->cart->check_customer_coupons( array( 'billing_email' => $billing_email ) );
+
+		return wp_list_pluck( wc_get_notices( 'error' ), 'notice' );
+	}
+
+	/**
+	 * @testdox The classic checkout refuses a guest a per-user coupon that the account owning the billing email already used.
+	 */
+	public function test_check_customer_coupons_counts_use_of_account_that_owns_guest_email(): void {
+		$user_id = $this->factory->user->create( array( 'user_email' => 'cart-owner@example.com' ) );
+		WC_Helper_Coupon::create_coupon( 'cart_owner_use', array( 'usage_limit_per_user' => '1' ) );
+		add_post_meta( ( new WC_Coupon( 'cart_owner_use' ) )->get_id(), '_used_by', (string) $user_id );
+
+		$errors = $this->get_guest_coupon_check_errors( 'cart_owner_use', 'cart-owner@example.com' );
+
+		$this->assertStringContainsString( 'Usage limit for coupon', implode( ' ', $errors ), 'A use stored under the owner ID, with no email record, is found by email' );
+		$this->assertSame( array(), $this->get_guest_coupon_check_errors( 'cart_owner_use', 'cart-other@example.com' ), 'An unrelated guest keeps their allowance' );
+	}
+
+	/**
+	 * @testdox The classic checkout keeps the usage count of a custom coupon data store that overrides get_usage_by_email().
+	 */
+	public function test_check_customer_coupons_keeps_custom_store_email_usage_count(): void {
+		WC_Helper_Coupon::create_coupon( 'cart_custom_store', array( 'usage_limit_per_user' => '1' ) );
+		$store  = new class() extends WC_Coupon_Data_Store_CPT {
+			/**
+			 * Report one use for every email.
+			 *
+			 * @param WC_Coupon $coupon Coupon object.
+			 * @param string    $email  Email address.
+			 * @return int
+			 */
+			public function get_usage_by_email( &$coupon, $email ) {
+				return 1;
+			}
+		};
+		$filter = fn() => $store;
+		add_filter( 'woocommerce_coupon_data_store', $filter );
+
+		$errors = $this->get_guest_coupon_check_errors( 'cart_custom_store', 'cart-custom@example.com' );
+		remove_filter( 'woocommerce_coupon_data_store', $filter );
+
+		$this->assertStringContainsString( 'Usage limit for coupon', implode( ' ', $errors ), 'The custom count is used' );
+	}
+
+	/**
+	 * @testdox The classic checkout counts a guest's earlier use once when the coupon allows two uses per user.
+	 */
+	public function test_check_customer_coupons_counts_guest_use_once(): void {
+		WC_Helper_Coupon::create_coupon( 'cart_two_uses', array( 'usage_limit_per_user' => '2' ) );
+		add_post_meta( ( new WC_Coupon( 'cart_two_uses' ) )->get_id(), '_used_by', 'cart-two@example.com' );
+
+		$this->assertSame( array(), $this->get_guest_coupon_check_errors( 'cart_two_uses', 'cart-two@example.com' ), 'One of two uses is left' );
+	}
+
+	/**
+	 * @testdox The classic checkout tells a guest to try again later when the account owning the billing email holds the coupon.
+	 */
+	public function test_check_customer_coupons_shows_try_again_message_for_owner_hold(): void {
+		$user_id = $this->factory->user->create( array( 'user_email' => 'cart-held@example.com' ) );
+		WC_Helper_Coupon::create_coupon( 'cart_owner_hold', array( 'usage_limit_per_user' => '1' ) );
+		$coupon = new WC_Coupon( 'cart_owner_hold' );
+		WC_Data_Store::load( 'coupon' )->check_and_hold_coupon_for_user( $coupon, array( $user_id ), $user_id );
+
+		$errors = $this->get_guest_coupon_check_errors( 'cart_owner_hold', 'cart-held@example.com' );
+
+		$this->assertStringContainsString( 'Please try again after some time', implode( ' ', $errors ) );
+	}
+
+	/**
+	 * @testdox The classic checkout refuses a guest a per-user coupon with an email whose owner used it, after the owner changes their account email.
+	 */
+	public function test_check_customer_coupons_counts_use_after_account_email_change(): void {
+		$user_id = $this->factory->user->create( array( 'user_email' => 'cart-before@example.com' ) );
+		WC_Helper_Coupon::create_coupon( 'cart_email_change', array( 'usage_limit_per_user' => '1' ) );
+		( new WC_Coupon( 'cart_email_change' ) )->increase_usage_count( (string) $user_id );
+		wp_update_user(
+			array(
+				'ID'         => $user_id,
+				'user_email' => 'cart-after@example.com',
+			)
+		);
+
+		$this->assertStringContainsString( 'Usage limit for coupon', implode( ' ', $this->get_guest_coupon_check_errors( 'cart_email_change', 'cart-before@example.com' ) ), 'The use is found through the email recorded with it' );
+	}
+
+	/**
+	 * @testdox get_shipping_packages() sums the line totals that exist and reads no missing line_total.
+	 */
+	public function test_get_shipping_packages_contents_cost_skips_lines_without_line_total(): void {
+		$cart      = WC()->cart;
+		$first_key = $cart->add_to_cart( WC_Helper_Product::create_simple_product()->get_id() );
+		$new_key   = $cart->add_to_cart( WC_Helper_Product::create_simple_product()->get_id(), 2 );
+		// A line added during the totals calculation has no line_total until the calculation sets it.
+		unset( $cart->cart_contents[ $new_key ]['line_total'] );
+
+		$packages = $cart->get_shipping_packages();
+
+		$this->assertEquals( $cart->cart_contents[ $first_key ]['line_total'], $packages[0]['contents_cost'] );
 	}
 }

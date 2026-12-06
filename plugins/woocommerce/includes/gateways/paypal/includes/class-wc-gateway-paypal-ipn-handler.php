@@ -99,7 +99,8 @@ class WC_Gateway_Paypal_IPN_Handler extends WC_Gateway_Paypal_Response {
 		);
 
 		// Post back to get a response.
-		$response = wp_safe_remote_post( $this->sandbox ? 'https://www.sandbox.paypal.com/cgi-bin/webscr' : 'https://www.paypal.com/cgi-bin/webscr', $params );
+		$validation_url = $this->sandbox ? 'https://ipnpb.sandbox.paypal.com/cgi-bin/webscr' : 'https://ipnpb.paypal.com/cgi-bin/webscr';
+		$response       = wp_safe_remote_post( $validation_url, $params );
 
 		WC_Gateway_Paypal::log( 'IPN Response: ' . wc_print_r( $response, true ) );
 
@@ -112,7 +113,8 @@ class WC_Gateway_Paypal_IPN_Handler extends WC_Gateway_Paypal_Response {
 		WC_Gateway_Paypal::log( 'Received invalid response from PayPal IPN' );
 
 		if ( is_wp_error( $response ) ) {
-			WC_Gateway_Paypal::log( 'Error response: ' . $response->get_error_message() );
+			// Name the host: a firewall or DNS failure returns only the cURL error, which does not say which host was unreachable.
+			WC_Gateway_Paypal::log( 'Error response from ' . $validation_url . ': ' . $response->get_error_message(), 'error' );
 		}
 
 		return false;
