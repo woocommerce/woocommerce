@@ -544,25 +544,28 @@ class DataUtilsCurrencyTest extends WC_Unit_Test_Case {
 	 * @param int    $calculated_at Price decimals in effect when the order total was calculated.
 	 * @param string $at_subtotal Whether tax is rounded at subtotal.
 	 * @param float  $shipping Shipping line total.
-	 * @testWith [2, "no", 0.0]
-	 *           [0, "no", 0.0]
-	 *           [2, "yes", 0.0]
-	 *           [0, "yes", 0.0]
-	 *           [2, "no", 2.5]
-	 *           [0, "no", 2.5]
-	 *           [2, "yes", 2.5]
-	 *           [0, "yes", 2.5]
+	 * @param array  $nets Product line net amounts.
+	 * @testWith [2, "no", 0.0, [9]]
+	 *           [0, "no", 0.0, [9]]
+	 *           [2, "yes", 0.0, [9]]
+	 *           [0, "yes", 0.0, [9]]
+	 *           [2, "no", 2.5, [9]]
+	 *           [0, "no", 2.5, [9]]
+	 *           [2, "yes", 2.5, [9]]
+	 *           [0, "yes", 2.5, [9]]
+	 *           [2, "no", 0.0, [4.63, 4.62]]
+	 *           [0, "no", 0.0, [4.63, 4.62]]
 	 */
-	public function test_full_line_refunds_add_up_to_the_stored_total( int $calculated_at, string $at_subtotal, float $shipping ): void {
+	public function test_full_line_refunds_add_up_to_the_stored_total( int $calculated_at, string $at_subtotal, float $shipping, array $nets ): void {
 		update_option( 'woocommerce_tax_round_at_subtotal', $at_subtotal );
-		list( $order ) = $this->create_calculated_order( $calculated_at, $shipping );
+		list( $order ) = $this->create_calculated_order( $calculated_at, $shipping, $nets );
 
 		$refundable = 0.0;
 		foreach ( $order->get_items( array( 'line_item', 'shipping' ) ) as $item ) {
 			$refundable += $this->sut->compute_line_item_refund_total( $item, 1 );
 		}
 
-		$this->assertEqualsWithDelta( (float) $order->get_total(), $refundable, 0.011 );
+		$this->assertEqualsWithDelta( (float) $order->get_total(), $refundable, 'yes' === $at_subtotal ? 0.011 : 0.001 );
 	}
 
 	/**
@@ -571,15 +574,7 @@ class DataUtilsCurrencyTest extends WC_Unit_Test_Case {
 	public function test_checkout_total_on_whole_amount_keeps_cents(): void {
 		update_option( 'woocommerce_calc_taxes', 'yes' );
 		update_option( 'woocommerce_prices_include_tax', 'yes' );
-		\WC_Tax::_insert_tax_rate(
-			array(
-				'tax_rate_country'  => '',
-				'tax_rate'          => '8.3000',
-				'tax_rate_name'     => 'Currency precision',
-				'tax_rate_priority' => 1,
-				'tax_rate_class'    => '',
-			)
-		);
+		$this->insert_tax_rate();
 		// The cart is totalled at the order currency's precision, as a multi-currency checkout does.
 		update_option( 'woocommerce_price_num_decimals', 2 );
 		$first  = \WC_Helper_Product::create_simple_product(
@@ -681,30 +676,26 @@ class DataUtilsCurrencyTest extends WC_Unit_Test_Case {
 	 *
 	 * @param int   $decimals Price decimals in effect while the total is calculated.
 	 * @param float $shipping Optional shipping line total.
+	 * @param array $nets Product line net amounts.
 	 * @return array
 	 */
-	private function create_calculated_order( int $decimals, float $shipping = 0.0 ): array {
+	private function create_calculated_order( int $decimals, float $shipping = 0.0, array $nets = array( 9 ) ): array {
 		update_option( 'woocommerce_calc_taxes', 'yes' );
-		\WC_Tax::_insert_tax_rate(
-			array(
-				'tax_rate_country'  => '',
-				'tax_rate'          => '8.3000',
-				'tax_rate_name'     => 'Currency precision',
-				'tax_rate_priority' => 1,
-				'tax_rate_class'    => '',
-			)
-		);
+		$this->insert_tax_rate();
 		update_option( 'woocommerce_price_num_decimals', $decimals );
 		$order = new WC_Order();
 		$order->set_currency( 'USD' );
 		$order->set_billing_country( 'US' );
 		$order->set_status( OrderStatus::PROCESSING );
-		$item = new WC_Order_Item_Product();
-		$item->set_product( \WC_Helper_Product::create_simple_product() );
-		$item->set_quantity( 1 );
-		$item->set_subtotal( 9 );
-		$item->set_total( 9 );
-		$order->add_item( $item );
+		$product = \WC_Helper_Product::create_simple_product();
+		foreach ( $nets as $net ) {
+			$item = new WC_Order_Item_Product();
+			$item->set_product( $product );
+			$item->set_quantity( 1 );
+			$item->set_subtotal( $net );
+			$item->set_total( $net );
+			$order->add_item( $item );
+		}
 		if ( $shipping ) {
 			$shipping_item = new \WC_Order_Item_Shipping();
 			$shipping_item->set_method_title( 'Flat rate' );
@@ -716,5 +707,20 @@ class DataUtilsCurrencyTest extends WC_Unit_Test_Case {
 		$order = new WC_Order( $order->get_id() );
 
 		return array( $order, $order->get_item( $item->get_id() ) );
+	}
+
+	/**
+	 * Add the 8.3% tax rate the calculated fixtures use.
+	 */
+	private function insert_tax_rate(): void {
+		\WC_Tax::_insert_tax_rate(
+			array(
+				'tax_rate_country'  => '',
+				'tax_rate'          => '8.3000',
+				'tax_rate_name'     => 'Currency precision',
+				'tax_rate_priority' => 1,
+				'tax_rate_class'    => '',
+			)
+		);
 	}
 }

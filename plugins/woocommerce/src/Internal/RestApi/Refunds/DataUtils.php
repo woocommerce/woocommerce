@@ -66,11 +66,11 @@ class DataUtils {
 	/**
 	 * Get the price precision refunds use for an order.
 	 *
-	 * An order in a currency with more decimals than the store uses those decimals, unless its lines miss its
-	 * stored total by more than per-line rounding explains and the total is rounded to store precision (for
-	 * example, a total calculated through the REST API).
+	 * An order in a currency with more decimals than the store uses those decimals, unless its lines rounded at
+	 * store precision add up to its stored total more closely (for example, a total calculated through the REST
+	 * API). Ties and orders without lines keep the currency's decimals.
 	 *
-	 * @since 11.4.0
+	 * @since 11.5.0
 	 * @param \WC_Abstract_Order|false|null $order Order or refund, or false for an unassigned item.
 	 * @return int
 	 */
@@ -99,33 +99,29 @@ class DataUtils {
 			return $currency_decimals;
 		}
 
-		$rebuilt_total = 0.0;
-		foreach ( $items as $item ) {
-			$rebuilt_total += $this->get_item_gross( $item, $currency_decimals );
-		}
-
-		// Cart totals can differ from the rebuilt lines by up to half a unit per line (for example with
-		// tax-inclusive prices), so only a larger gap shows the total was rounded at store precision.
-		$half_unit    = 0.5 / ( 10 ** $currency_decimals );
+		// Pick the precision at which full line refunds add up to what was charged.
 		$stored_total = (float) $order->get_total();
-		if ( abs( $rebuilt_total - $stored_total ) <= count( $items ) * $half_unit + 1e-9 ) {
-			return $currency_decimals;
-		}
+		$miss         = function ( int $decimals ) use ( $items, $stored_total, $currency_decimals ): float {
+			$lines_total = 0.0;
+			foreach ( $items as $item ) {
+				$lines_total += NumberUtil::round( $this->get_item_gross( $item, $decimals ), $decimals );
+			}
+			return NumberUtil::round( abs( $lines_total - $stored_total ), $currency_decimals );
+		};
 
-		return abs( NumberUtil::round( $stored_total, $store_decimals ) - $stored_total ) < $half_unit ? $store_decimals : $currency_decimals;
+		return $miss( $store_decimals ) < $miss( $currency_decimals ) ? $store_decimals : $currency_decimals;
 	}
 
 	/**
 	 * Get a line's gross amount, rebuilding its tax from the per-rate breakdown when refunds use more decimals than the store.
 	 *
 	 * @param WC_Order_Item_Product|WC_Order_Item_Shipping|WC_Order_Item_Fee $item Order item.
-	 * @param int|null                                                       $price_decimals Refund precision, or null to resolve it from the item's order.
+	 * @param int                                                            $price_decimals Refund precision.
 	 * @return float
 	 */
-	private function get_item_gross( $item, ?int $price_decimals = null ): float {
-		$price_decimals = $price_decimals ?? $this->get_order_price_decimals( $item->get_order() );
-		$tax            = (float) $item->get_total_tax();
-		$rate_taxes     = $item->get_taxes()['total'] ?? array();
+	private function get_item_gross( $item, int $price_decimals ): float {
+		$tax        = (float) $item->get_total_tax();
+		$rate_taxes = $item->get_taxes()['total'] ?? array();
 		if ( wc_get_price_decimals() !== $price_decimals && $rate_taxes ) {
 			$taxes = array_map( 'floatval', $rate_taxes );
 			if ( 'yes' !== get_option( 'woocommerce_tax_round_at_subtotal' ) ) {
