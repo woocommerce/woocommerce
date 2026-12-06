@@ -1,4 +1,0 @@
-Significance: patch
-Type: dev
-Comment: Skip the AI shopping health rules fetch when marketplace suggestions are off; unreleased feature.
-

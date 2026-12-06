@@ -42,6 +42,8 @@ export interface CheckRow {
 	seen_at: ViewLink | null;
 	/** A name in the text to link, such as a tool to test with. */
 	text_link?: TextLink | null;
+	/** A name in the fix line to link, such as where to get barcode numbers. */
+	fix_link?: TextLink | null;
 	/** A check that couldn't run because it waits for the merchant, as in coming soon mode. */
 	waiting?: boolean;
 }
@@ -121,6 +123,8 @@ export interface ReadinessView {
 		pending: boolean;
 		stalled: boolean;
 		message: string;
+		/** While a check runs, how long to wait. Empty otherwise. */
+		note?: string;
 		/** Scheduled Actions, when the check can't start. */
 		link: ViewLink | null;
 	};
@@ -162,6 +166,8 @@ export interface ShoppingCount {
 	label: string;
 	/** Already formatted for the store's locale. */
 	count: string;
+	/** Shown under the count, or ''. */
+	note: string;
 	/** What the count means, shown in a popover, or ''. */
 	tip: string;
 	/** The accessible name of the popover's button. */
