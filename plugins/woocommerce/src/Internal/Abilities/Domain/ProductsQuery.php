@@ -58,7 +58,7 @@ class ProductsQuery extends AbstractDomainAbility implements AbilityDefinition {
 		return array(
 			'label'               => __( 'Query products', 'woocommerce' ),
 			'description'         => __(
-				'Find products by ID or catalog filters. To scan the live catalog, start on page 1 and follow next_cursor with the same filters. Each product that matches throughout the scan is returned once if its creation date stays the same, even when other products are added or removed.',
+				'Find a product by ID or list matches by newest creation date first, with highest ID first for ties. To scan the live catalog, start on page 1. Pass each next_cursor unchanged as cursor with the same filters until next_cursor is absent. The totals cover all current matches on each request. Products that match throughout the scan appear once if their creation dates stay the same. Changing a creation date can cause a product to be skipped or repeated.',
 				'woocommerce'
 			),
 			'category'            => 'woocommerce',
@@ -396,7 +396,8 @@ class ProductsQuery extends AbstractDomainAbility implements AbilityDefinition {
 			'description' => __( 'Number of matching products across the entire live catalog at the time of this request, including products before the cursor. This can change between requests.', 'woocommerce' ),
 		);
 
-		$schema['properties']['total_pages']['description'] = __( 'Number of numbered pages for all current matches. This can change between requests. Follow next_cursor until it is absent to finish a scan.', 'woocommerce' );
+		$schema['properties']['products']['description']    = __( 'Matching products in this batch. A cursor request can return an empty batch even when total is positive.', 'woocommerce' );
+		$schema['properties']['total_pages']['description'] = __( 'Number of numbered pages for all current matches at this per_page size. This can change between requests. Follow next_cursor until it is absent to finish a scan.', 'woocommerce' );
 		$schema['properties']['page']['description']        = __( 'Requested page number. Omitted when continuing with a cursor.', 'woocommerce' );
 		$schema['properties']['next_cursor']                = array(
 			'type'        => 'string',
@@ -416,8 +417,9 @@ class ProductsQuery extends AbstractDomainAbility implements AbilityDefinition {
 			'type'                 => 'object',
 			'properties'           => array(
 				'id'               => array(
-					'type'    => 'integer',
-					'minimum' => 1,
+					'type'        => 'integer',
+					'description' => __( 'Look up one product by ID. Omit id to list or scan products.', 'woocommerce' ),
+					'minimum'     => 1,
 				),
 				'search'           => array( 'type' => 'string' ),
 				'sku'              => array(
@@ -462,18 +464,20 @@ class ProductsQuery extends AbstractDomainAbility implements AbilityDefinition {
 				'cursor'           => array(
 					'type'        => 'string',
 					'maxLength'   => 64,
-					'description' => __( 'Pass next_cursor from the previous response exactly as received. Treat it as an opaque identifier. Do not decode, modify, or construct it. Repeat the same filters and omit page and id. New products before the cursor are outside this scan.', 'woocommerce' ),
+					'description' => __( 'Pass next_cursor from the previous response exactly as received. Treat it as an opaque identifier. Do not decode, modify, or construct it. Repeat the same filters and omit page and id. The scan resumes even if the last returned product was deleted. New matches in the part already scanned are skipped. New matches in the part still to scan can appear.', 'woocommerce' ),
 				),
 				'page'             => array(
-					'type'    => 'integer',
-					'default' => 1,
-					'minimum' => 1,
+					'type'        => 'integer',
+					'description' => __( 'Request a numbered page. Adding or removing products can shift items between numbered pages. For a full scan, start on page 1 and omit page when continuing with a cursor.', 'woocommerce' ),
+					'default'     => 1,
+					'minimum'     => 1,
 				),
 				'per_page'         => array(
-					'type'    => 'integer',
-					'default' => 10,
-					'minimum' => 1,
-					'maximum' => 100,
+					'type'        => 'integer',
+					'description' => __( 'Maximum number of products to return in this batch. You can change the batch size when continuing with a cursor.', 'woocommerce' ),
+					'default'     => 10,
+					'minimum'     => 1,
+					'maximum'     => 100,
 				),
 			),
 			'additionalProperties' => false,
