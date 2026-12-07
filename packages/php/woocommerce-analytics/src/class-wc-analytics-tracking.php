@@ -632,7 +632,7 @@ class WC_Analytics_Tracking {
 
 	/**
 	 * Session id for a server-side event whose request lost the session cookie, which expires
-	 * 30 minutes after the session starts. Same for a visitor all UTC day, so a visitor's late
+	 * 30 minutes after the last page view. Same for a visitor all UTC day, so a visitor's late
 	 * events count as one session. Same shape as Woo Ads' `ServerPixel::fallback_session_id()`.
 	 *
 	 * @since 0.19.2

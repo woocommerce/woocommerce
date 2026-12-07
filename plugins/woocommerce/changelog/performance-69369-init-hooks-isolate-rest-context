@@ -1,0 +1,4 @@
+Significance: patch
+Type: performance
+
+Optimize \WooCommerce::init_hooks, so it instantiates REST controllers only in REST-context.
