@@ -1,4 +1,0 @@
-Significance: minor
-Type: fix
-
-Offer background images only on Group, Columns, Column and Quote, and hide options that have no effect in emails. Other blocks can turn background images on with the `woocommerce_email_editor_theme_json` filter.
