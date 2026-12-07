@@ -3447,6 +3447,20 @@ class WC_Cart_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Keeps a price's entered decimals when an extension changes it and then sets it back.
+	 */
+	public function test_price_set_back_by_an_extension_keeps_entered_decimals(): void {
+		$this->set_up_uk_vat_store( 'yes', 'incl', 'GB' );
+		$product = WC_Helper_Product::create_simple_product( true, array( 'regular_price' => '0.207' ) );
+		$product = wc_get_product( $product->get_id() );
+
+		$product->set_price( '0.200' );
+		$product->set_price( '0.207' );
+
+		$this->assertSame( '$0.207', $this->price_text( WC()->cart->get_product_price( $product ) ) );
+	}
+
+	/**
 	 * Set up a UK store charging 20% VAT, with 21% for the Netherlands, and a customer in the given country.
 	 *
 	 * @param string $prices_include_tax Whether prices are entered including tax (yes/no).

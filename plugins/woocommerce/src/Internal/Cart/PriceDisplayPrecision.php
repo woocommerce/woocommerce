@@ -48,18 +48,22 @@ final class PriceDisplayPrecision {
 	 * Whether the product's active price differs from the saved price, for example because a discount extension changed it
 	 * in the cart. A changed price wasn't entered by the merchant, so it's shown with the store's decimals.
 	 *
-	 * Checks the product's changes and the filtered price rather than get_data(), which also builds the meta data and can
-	 * read it from the database for every product on a page.
+	 * Most products have no pending price change, so the saved price (from get_data(), which also builds the meta data and
+	 * can read it from the database) is only read for those that do. Shop pages stay fast.
 	 *
 	 * @param \WC_Product $product Product.
 	 * @return bool
 	 */
 	public static function is_price_changed( \WC_Product $product ): bool {
-		// set_price() after the product was read records a change; a filter changes only the price in the 'view' context.
+		// set_price() after the product was read records a change, which may since have been set back to the saved price.
 		if ( array_key_exists( 'price', $product->get_changes() ) ) {
-			return true;
+			$saved = $product->get_data()['price'] ?? '';
+			if ( '' !== $saved && abs( (float) $product->get_price( 'edit' ) - (float) $saved ) > 1e-9 ) {
+				return true;
+			}
 		}
 
+		// A filter changes only the price in the 'view' context.
 		return abs( (float) $product->get_price() - (float) $product->get_price( 'edit' ) ) > 1e-9;
 	}
 
