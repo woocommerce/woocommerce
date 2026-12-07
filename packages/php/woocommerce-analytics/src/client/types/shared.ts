@@ -18,12 +18,13 @@ export interface AnalyticsConfig {
 }
 
 /**
- * This page's name, with the store's home URL and path its recent pages are kept under.
+ * This page's name, with the store's home URL and path its recent pages are kept under, and its pagination base.
  */
 export interface PageContext {
 	page: string;
 	site: string;
 	cookiePath: string;
+	paginationBase: string;
 }
 
 export type RecordEventFunction = ( event: string, properties?: Record< string, unknown > ) => void;

@@ -48,14 +48,18 @@ const setReferrer = ( referrer: string ) => {
  */
 const runAnalytics = ( {
 	page,
+	paginationBase = 'page',
 	...config
-}: Partial< AnalyticsConfig > & { page?: string } ): { analytics: Analytics; sent: Record< string, SentEvent > } => {
+}: Partial< AnalyticsConfig > & { page?: string; paginationBase?: string } ): {
+	analytics: Analytics;
+	sent: Record< string, SentEvent >;
+} => {
 	const sent: Record< string, SentEvent > = {};
 	const analytics = new Analytics( new SessionManager(), {
 		eventQueue: [ { eventName: 'product_view', props: { pi: 12 } } ],
 		commonProps: {},
 		pages: {},
-		pageContext: page ? { page, site: 'https://shop.example.com/', cookiePath: '/' } : undefined,
+		pageContext: page ? { page, site: 'https://shop.example.com/', cookiePath: '/', paginationBase } : undefined,
 		...config,
 		features: { ch: true, sessionTracking: true, ...config.features },
 	} );
@@ -79,7 +83,7 @@ const runAnalytics = ( {
 	return { analytics, sent };
 };
 
-const runPage = ( config: Partial< AnalyticsConfig > & { page?: string } ) => runAnalytics( config ).sent;
+const runPage = ( config: Parameters< typeof runAnalytics >[ 0 ] ) => runAnalytics( config ).sent;
 
 describe( 'page names on events', () => {
 	beforeEach( () => {
@@ -235,6 +239,16 @@ describe( 'page names on events', () => {
 		analytics.recordEvent( 'add_to_cart' );
 		expect( sent.add_to_cart ).not.toHaveProperty( 'page' );
 		expect( sent.add_to_cart ).not.toHaveProperty( 'from_page' );
+	} );
+
+	it( 'keeps the page name through block pagination on a store that renamed its pagination base', () => {
+		window.history.pushState( {}, '', '/tienda/' );
+		const { analytics, sent } = runAnalytics( { page: 'shop', paginationBase: 'pagina' } );
+
+		window.history.pushState( {}, '', '/tienda/pagina/2/' );
+		analytics.recordEvent( 'add_to_cart' );
+
+		expect( sent.add_to_cart ).toMatchObject( { page: 'shop' } );
 	} );
 
 	it( 'remembers no URL change after statistics consent is withdrawn', () => {

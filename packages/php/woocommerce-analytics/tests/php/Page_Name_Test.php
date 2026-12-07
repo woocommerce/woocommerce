@@ -115,6 +115,20 @@ class Page_Name_Test extends BaseTestCase {
 	}
 
 	/**
+	 * The page output carries the store's pagination base, so the browser can tell block pagination from another page.
+	 */
+	public function test_page_output_carries_the_pagination_base(): void {
+		global $wp_rewrite;
+		add_filter( 'woocommerce_analytics_clickhouse_enabled', '__return_true' );
+		$original_base               = $wp_rewrite->pagination_base;
+		$wp_rewrite->pagination_base = 'pagina';
+		$output                      = $this->render_analytics_data();
+		$wp_rewrite->pagination_base = $original_base;
+
+		$this->assertStringContainsString( 'wcAnalytics.paginationBase = "pagina";', $output );
+	}
+
+	/**
 	 * A language plugin's directory in home_url() leaves the site unchanged, so a request in another language,
 	 * such as a Store API add to cart, hashes URLs the same way as the page that stored them.
 	 */
@@ -138,13 +152,16 @@ class Page_Name_Test extends BaseTestCase {
 	 * @param string $path Expected cookie path.
 	 */
 	public function test_page_output_carries_the_store_path_for_the_recent_pages_cookie( string $home, string $path ): void {
-		$original_home = get_option( 'home' );
-		update_option( 'home', $home );
+		// A filter rather than update_option(): saving a non-ASCII URL needs the database's charset.
+		$home_option = static function () use ( $home ) {
+			return $home;
+		};
+		add_filter( 'pre_option_home', $home_option );
 
 		$without_clickhouse = $this->render_analytics_data();
 		add_filter( 'woocommerce_analytics_clickhouse_enabled', '__return_true' );
 		$with_clickhouse = $this->render_analytics_data();
-		update_option( 'home', $original_home );
+		remove_filter( 'pre_option_home', $home_option );
 
 		$this->assertStringContainsString( 'wcAnalytics.cookiePath = ' . wp_json_encode( $path, JSON_UNESCAPED_SLASHES ) . ';', $without_clickhouse );
 		$this->assertStringContainsString( 'wcAnalytics.cookiePath = ' . wp_json_encode( $path, JSON_UNESCAPED_SLASHES ) . ';', $with_clickhouse );
@@ -160,6 +177,7 @@ class Page_Name_Test extends BaseTestCase {
 			'a store at the domain root'     => array( 'https://example.com', '/' ),
 			'a store in a subdirectory'      => array( 'https://example.com/store-a', '/store-a/' ),
 			'a subdirectory with a slash'    => array( 'https://example.com/store-a/', '/store-a/' ),
+			'a non-ASCII subdirectory'       => array( 'https://example.com/магазин', '/%D0%BC%D0%B0%D0%B3%D0%B0%D0%B7%D0%B8%D0%BD/' ),
 		);
 	}
 

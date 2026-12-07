@@ -17,7 +17,7 @@ const debug = debugFactory( 'wc-analytics:init' );
  * stores sharing a domain would read each other's pages.
  */
 function pageContext(): PageContext | undefined {
-	const { page, site, cookiePath } = window.wcAnalytics;
+	const { page, site, cookiePath, paginationBase } = window.wcAnalytics;
 	if ( ! page || ! site || ! cookiePath ) {
 		return undefined;
 	}
@@ -26,7 +26,8 @@ function pageContext(): PageContext | undefined {
 		debug( 'Not tracking an unknown page name: %s', page );
 		return undefined;
 	}
-	return { page, site, cookiePath };
+	// Page markup cached before the base was printed has none.
+	return { page, site, cookiePath, paginationBase: paginationBase || 'page' };
 }
 
 /**

@@ -229,6 +229,14 @@ describe( 'page names', () => {
 		expect( pathWithoutPageNumber( `https://shop.example.com${ url }` ) ).toBe( path );
 	} );
 
+	it.each( [
+		[ '/tienda/pagina/2/', 'pagina', '/tienda' ],
+		[ '/tienda/page/2/', 'pagina', '/tienda/page/2' ],
+		[ '/магазин/страница/3/', 'страница', new URL( 'https://shop.example.com/магазин' ).pathname ],
+	] )( 'gives %s the path without its page number when the pagination base is %p', ( url, base, path ) => {
+		expect( pathWithoutPageNumber( `https://shop.example.com${ url }`, base ) ).toBe( path );
+	} );
+
 	it( 'keeps the URL change when the callback throws, so the store navigates as before', () => {
 		onUrlChange( () => {
 			throw new Error( 'boom' );

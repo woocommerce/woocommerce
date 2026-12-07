@@ -13,6 +13,7 @@ declare global {
 			page?: string;
 			site?: string;
 			cookiePath?: string;
+			paginationBase?: string;
 			breadcrumbs?: string[];
 			assets_url: string;
 			consentManaged?: boolean;

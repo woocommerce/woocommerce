@@ -102,10 +102,13 @@ export function getPageBefore( site: string ): { page: string; fromPage: string 
 /**
  * A URL's path without a trailing page number, so a page keeps its path through block pagination.
  *
- * @param url - Absolute URL.
+ * @param url            - Absolute URL.
+ * @param paginationBase - The store's pagination base, `page` unless the store renamed it.
  */
-export function pathWithoutPageNumber( url: string ): string {
-	return new URL( url ).pathname.replace( /(?:\/page\/[0-9]+)?\/?$/, '' );
+export function pathWithoutPageNumber( url: string, paginationBase = 'page' ): string {
+	// The URL's path is percent-encoded, so a base such as `страница` only matches once encoded the same way.
+	const base = encodeURIComponent( paginationBase ).replace( /[.*+?^${}()|[\]\\]/g, '\\$&' );
+	return new URL( url ).pathname.replace( new RegExp( `(?:/${ base }/[0-9]+)?/?$` ), '' );
 }
 
 /**

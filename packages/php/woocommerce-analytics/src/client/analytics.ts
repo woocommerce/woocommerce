@@ -89,7 +89,7 @@ export class Analytics {
 				this.trackedPage = {
 					...this.pageContext,
 					firstFromPage,
-					path: pathWithoutPageNumber( window.location.href ),
+					path: pathWithoutPageNumber( window.location.href, this.pageContext.paginationBase ),
 				};
 				this.rememberThisPage();
 				onUrlChange( this.rememberThisPage );
@@ -298,7 +298,7 @@ export class Analytics {
 	 * Whether the URL is still on the tracked page's path, as through block pagination and filters.
 	 */
 	private isOnTrackedPath(): boolean {
-		return pathWithoutPageNumber( window.location.href ) === this.trackedPage?.path;
+		return pathWithoutPageNumber( window.location.href, this.trackedPage?.paginationBase ) === this.trackedPage?.path;
 	}
 
 	/**
