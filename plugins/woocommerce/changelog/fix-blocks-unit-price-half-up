@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Round Cart and Checkout block unit prices half up, so they match the classic cart (2.00, not 1.99, for a 1.995 price).
