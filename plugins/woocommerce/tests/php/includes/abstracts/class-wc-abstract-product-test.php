@@ -682,6 +682,7 @@ class WC_Abstract_Product_Test extends WC_Unit_Test_Case {
 		$price_html = $product->get_price_html();
 		$sale_html  = $on_sale->get_price_html();
 		$cart_price = WC()->cart->get_product_price( $product );
+		$cart_row   = WC()->cart->get_product_subtotal( $product, 1 );
 		update_option( 'woocommerce_price_display_suffix', '{price_excluding_tax}' );
 		$suffix = $product->get_price_suffix();
 
@@ -692,6 +693,7 @@ class WC_Abstract_Product_Test extends WC_Unit_Test_Case {
 		$this->assertSame( wc_price( 1.18 ), $price_html, 'Product page price' );
 		$this->assertSame( wc_format_sale_price( 1.25, 1.18 ), $sale_html, 'Product page sale price' );
 		$this->assertSame( wc_price( 1.18 ), $cart_price, 'Cart unit price' );
+		$this->assertSame( wc_price( 1.18 ), $cart_row, 'Cart row total for 1' );
 		$this->assertSame( ' <small class="woocommerce-price-suffix">' . wc_price( 1.18 ) . '</small>', $suffix, 'Price suffix' );
 	}
 }
