@@ -240,10 +240,9 @@ class BatchProcessingController {
 			 * that landed after this request first read the option. When the option does not yet exist (first
 			 * enqueue, or after a corrupted option was deleted), get_option() short-circuits on a stale
 			 * 'notoptions' hit and would otherwise return the default empty list even though a concurrent
-			 * request just created the row.
+			 * request just created the row. 'notoptions' is shared by every missing option, so only this name is removed.
 			 */
 			wp_cache_delete( self::ENQUEUED_PROCESSORS_OPTION_NAME, 'options' );
-			// 'notoptions' is shared by every missing option on the site, so remove only this option's name from it.
 			$notoptions = wp_cache_get( 'notoptions', 'options' );
 			if ( is_array( $notoptions ) && isset( $notoptions[ self::ENQUEUED_PROCESSORS_OPTION_NAME ] ) ) {
 				unset( $notoptions[ self::ENQUEUED_PROCESSORS_OPTION_NAME ] );
@@ -543,10 +542,8 @@ class BatchProcessingController {
 	}
 
 	/**
-	 * Resets the stored state for a given processor to defaults.
-	 *
-	 * Empties the option rather than deleting it: re-adding a deleted option on the next run can flush the whole
-	 * notoptions cache on some hosts. A processor that never stored state gets no option.
+	 * Resets the stored state for a given processor to defaults. Empties the option rather than deleting it, since
+	 * re-adding a deleted option can flush the whole notoptions cache on some hosts (WordPress VIP does this).
 	 *
 	 * @since 9.1.0
 	 *

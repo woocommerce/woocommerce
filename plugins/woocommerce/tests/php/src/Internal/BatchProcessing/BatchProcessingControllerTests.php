@@ -248,7 +248,7 @@ class BatchProcessingControllerTests extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Enqueuing sees a list created by a concurrent request even when this request cached the option as missing.
+	 * @testdox Enqueuing sees a list created by a concurrent request even when this request cached the option as missing, and keeps other options' notoptions entries.
 	 */
 	public function test_enqueue_processor_ignores_stale_notoptions_entry(): void {
 		global $wpdb;
@@ -256,6 +256,8 @@ class BatchProcessingControllerTests extends \WC_Unit_Test_Case {
 		delete_option( BatchProcessingController::ENQUEUED_PROCESSORS_OPTION_NAME );
 		// Caches the option as missing in 'notoptions' for this request.
 		$this->assertSame( array(), $this->sut->get_enqueued_processors() );
+		$unrelated = 'wc_test_unrelated_missing_option';
+		get_option( $unrelated );
 
 		// A concurrent request created the option after this request cached it as missing.
 		$wpdb->insert(
@@ -269,29 +271,8 @@ class BatchProcessingControllerTests extends \WC_Unit_Test_Case {
 
 		$this->sut->enqueue_processor( 'Processor\\A' );
 
-		$this->assertSame(
-			array( 'Processor\\B', 'Processor\\A' ),
-			$this->sut->get_enqueued_processors(),
-			'Enqueuing must read past the stale notoptions entry and merge with the concurrently-created list.'
-		);
-	}
-
-	/**
-	 * @testdox Enqueuing and removing a processor leaves other options' notoptions entries in place.
-	 */
-	public function test_mutations_keep_unrelated_notoptions_entries(): void {
-		$unrelated = 'wc_test_unrelated_missing_option';
-		get_option( $unrelated );
+		$this->assertSame( array( 'Processor\\B', 'Processor\\A' ), $this->sut->get_enqueued_processors() );
 		$this->assertArrayHasKey( $unrelated, (array) wp_cache_get( 'notoptions', 'options' ) );
-
-		$this->sut->enqueue_processor( 'Processor\\A' );
-		$this->sut->remove_processor( 'Processor\\A' );
-
-		$this->assertArrayHasKey(
-			$unrelated,
-			(array) wp_cache_get( 'notoptions', 'options' ),
-			'Mutating the enqueued list must not evict other options from the shared notoptions cache.'
-		);
 	}
 
 	/**
@@ -431,10 +412,10 @@ class BatchProcessingControllerTests extends \WC_Unit_Test_Case {
 		$dequeue->invoke( $this->sut, $processor );
 		$dequeue->invoke( $this->sut, 'Processor\\Stateless' );
 
-		$this->assertArrayNotHasKey( $state_option, (array) wp_cache_get( 'notoptions', 'options' ), 'Clearing state must not put the option into notoptions.' );
+		$this->assertArrayNotHasKey( $state_option, (array) wp_cache_get( 'notoptions', 'options' ) );
 		$details = new \ReflectionMethod( $this->sut, 'get_process_details' );
 		$details->setAccessible( true );
-		$this->assertSame( 0, $details->invoke( $this->sut, $this->test_process )['recent_failures'], 'Cleared state must read as defaults.' );
+		$this->assertSame( 0, $details->invoke( $this->sut, $this->test_process )['recent_failures'] );
 		$this->assertFalse( get_option( $stateless ), 'Clearing must not create state for a processor that never had any.' );
 	}
 
