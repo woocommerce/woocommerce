@@ -1614,7 +1614,7 @@ trait ProductAbilityTrait {
 	}
 
 	/**
-	 * Check that every ID is an image attachment.
+	 * Check that every ID is an image attachment the caller can read.
 	 *
 	 * @param int[] $value Attachment IDs.
 	 * @return array<int, int>|\WP_Error
@@ -1622,14 +1622,14 @@ trait ProductAbilityTrait {
 	private static function prepare_product_image_ids( array $value ) {
 		$image_ids = array_values( array_unique( $value ) );
 
-		$invalid_ids = array_filter( $image_ids, static fn( int $image_id ): bool => ! wp_attachment_is_image( $image_id ) );
+		$invalid_ids = array_filter( $image_ids, static fn( int $image_id ): bool => ! wp_attachment_is_image( $image_id ) || ! current_user_can( 'read_post', $image_id ) );
 
 		if ( ! empty( $invalid_ids ) ) {
 			return new \WP_Error(
 				'woocommerce_ability_product_image_invalid',
 				sprintf(
 					/* translators: %s: comma-separated attachment IDs. */
-					__( 'These IDs are not images in the media library: %s.', 'woocommerce' ),
+					__( 'Cannot use these IDs as image attachments: %s.', 'woocommerce' ),
 					implode( ', ', $invalid_ids )
 				),
 				array( 'status' => 400 )

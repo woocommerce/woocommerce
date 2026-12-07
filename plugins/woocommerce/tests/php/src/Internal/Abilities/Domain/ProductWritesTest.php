@@ -662,6 +662,62 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should require read access to each supplied product or variation image.
+	 */
+	public function test_image_writes_require_read_access_to_the_attachment(): void {
+		$featured  = $this->create_image( 'front.jpg' );
+		$gallery   = $this->create_image( 'back.jpg' );
+		$private   = self::factory()->attachment->create_object(
+			array(
+				'file'           => 'private.jpg',
+				'post_mime_type' => 'image/jpeg',
+				'post_status'    => 'private',
+				'post_author'    => self::$administrator_id,
+			)
+		);
+		$parent    = WC_Helper_Product::create_variation_product();
+		$variation = wc_get_product( $parent->get_children()[0] );
+		foreach ( array( $parent, $variation ) as $product ) {
+			$product->set_image_id( $featured );
+			$product->set_gallery_image_ids( array( $gallery ) );
+			$product->save();
+		}
+
+		$manager = self::factory()->user->create_and_get( array( 'role' => 'shop_manager' ) );
+		$manager->add_cap( 'read_private_posts', false );
+		wp_set_current_user( $manager->ID );
+		$this->assertTrue( current_user_can( 'edit_post', $parent->get_id() ) );
+		$this->assertFalse( current_user_can( 'read_post', $private ) );
+		$this->assertTrue( current_user_can( 'read_post', $gallery ) );
+
+		$parent_input     = array( 'id' => $parent->get_id() );
+		$variation_input  = array( 'id' => $variation->get_id() );
+		$restricted_field = array( 'featured_image_id' => $private );
+		$inputs           = array(
+			$variation_input + $restricted_field,
+			$parent_input + array( 'variations' => array( $variation_input + $restricted_field ) ),
+			$parent_input + $restricted_field,
+			$parent_input + array( 'images' => array( $featured, $private ) ),
+		);
+		foreach ( $inputs as $input ) {
+			$result = wp_get_ability( 'woocommerce/product-update' )->execute( $input );
+			$this->assertWPError( $result );
+			$this->assertSame( 'woocommerce_ability_product_image_invalid', $result->get_error_code() );
+		}
+		foreach ( array( $parent, $variation ) as $product ) {
+			$stored = wc_get_product( $product->get_id() );
+			$this->assertSame( $featured, (int) $stored->get_image_id( 'edit' ) );
+			$this->assertSame( array( $gallery ), array_map( 'intval', $stored->get_gallery_image_ids( 'edit' ) ) );
+		}
+
+		$updated = $this->execute( 'woocommerce/product-update', $variation_input + array( 'featured_image_id' => $gallery ) );
+		$this->assertSame( $gallery, $updated['product']['featured_image']['id'] );
+		$cleared = $this->execute( 'woocommerce/product-update', $variation_input + array( 'featured_image_id' => 0 ) );
+		$this->assertArrayNotHasKey( 'featured_image', $cleared['product'] );
+		$this->assertSame( array( $gallery ), array_column( $cleared['product']['images'], 'id' ) );
+	}
+
+	/**
 	 * @testdox Should set and read back the GTIN of a product and of its variations.
 	 */
 	public function test_global_unique_id_round_trips(): void {
