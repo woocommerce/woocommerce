@@ -59,6 +59,9 @@ class RoundedTotalNoteTest extends WC_Unit_Test_Case {
 	 * @testdox Explains a line total that doesn't equal the unit price shown × quantity in a tooltip after it.
 	 * @testWith ["1.66", 3, "yes", "no", "incl", "GB", "Rounded to £5.98 from 3 units priced £1.992 (incl. VAT), shown as £1.99 in your cart."]
 	 *           ["9.99", 3, "yes", "yes", "excl", "GB", "Rounded to £24.98 from 3 units priced £8.325 (excl. VAT), shown as £8.33 in your cart."]
+	 *           ["0.207", 200, "yes", "yes", "excl", "GB", "Rounded to £34.50 from 200 units priced £0.1725 (excl. VAT), shown as £0.17 in your cart."]
+	 *           ["1.995", 3, "yes", "yes", "excl", "GB", "Rounded to £4.99 from 3 units priced £1.6625 (excl. VAT), shown as £1.66 in your cart."]
+	 *           ["1.995", 1, "yes", "yes", "excl", "GB", "Rounded to £1.67 after taking VAT off the line."]
 	 *           ["1.995", 1, "no", "no", "excl", "GB", "Rounded to £2.00 from 1 unit priced £1.995."]
 	 *           ["0.207", 2, "no", "no", "excl", "GB", "Rounded to £0.41 from 2 units priced £0.207."]
 	 *           ["1.41", 7, "yes", "yes", "incl", "NL", "Rounded to £9.95 from 7 units priced £1.42175 (incl. VAT), shown as £1.42 in your cart."]
