@@ -2497,9 +2497,15 @@ class WC_Product extends WC_Abstract_Legacy_Product {
 			if ( '' === $price ) {
 				$price = $this->get_price();
 			}
+			$args      = array(
+				'qty'   => $qty,
+				'price' => $price,
+			);
+			$precision = wc_get_rounding_precision();
+			// Round off float noise first, like get_price_html(), so the suffix matches the price beside it.
 			$replacements = array(
-				'{price_including_tax}' => wc_price( wc_get_price_including_tax( $this, array( 'qty' => $qty, 'price' => $price ) ) ), // @phpcs:ignore WordPress.Arrays.ArrayDeclarationSpacing.ArrayItemNoNewLine, WordPress.Arrays.ArrayDeclarationSpacing.AssociativeArrayFound
-				'{price_excluding_tax}' => wc_price( wc_get_price_excluding_tax( $this, array( 'qty' => $qty, 'price' => $price ) ) ), // @phpcs:ignore WordPress.Arrays.ArrayDeclarationSpacing.AssociativeArrayFound
+				'{price_including_tax}' => wc_price( round( (float) wc_get_price_including_tax( $this, $args ), $precision ) ),
+				'{price_excluding_tax}' => wc_price( round( (float) wc_get_price_excluding_tax( $this, $args ), $precision ) ),
 			);
 			$html         = str_replace( array_keys( $replacements ), array_values( $replacements ), ' <small class="woocommerce-price-suffix">' . wp_kses_post( $suffix ) . '</small>' );
 		}

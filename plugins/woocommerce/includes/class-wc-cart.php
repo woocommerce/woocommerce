@@ -2456,6 +2456,9 @@ class WC_Cart extends WC_Legacy_Cart {
 		} else {
 			$product_price = wc_get_price_excluding_tax( $product );
 		}
+		// Round off float noise first, like the cart totals, so 1.41 less 20% VAT (1.1749999…) shows as 1.18, not 1.17.
+		$product_price = round( (float) $product_price, wc_get_rounding_precision() );
+
 		return apply_filters( 'woocommerce_cart_product_price', wc_price( $product_price ), $product );
 	}
 

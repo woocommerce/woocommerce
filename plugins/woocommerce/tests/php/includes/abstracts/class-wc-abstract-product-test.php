@@ -652,12 +652,13 @@ class WC_Abstract_Product_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Shows a price without tax rounded like the cart, not lowered by float noise.
+	 * @testdox Shows a price without tax rounded like the cart total, not lowered by float noise, wherever it's shown.
 	 */
-	public function test_get_price_html_rounds_price_without_tax_like_the_cart(): void {
+	public function test_prices_without_tax_round_like_the_cart_total(): void {
 		update_option( 'woocommerce_calc_taxes', 'yes' );
 		update_option( 'woocommerce_prices_include_tax', 'yes' );
 		update_option( 'woocommerce_tax_display_shop', 'excl' );
+		update_option( 'woocommerce_tax_display_cart', 'excl' );
 		WC_Tax::_insert_tax_rate(
 			array(
 				'tax_rate_country'  => '',
@@ -678,10 +679,19 @@ class WC_Abstract_Product_Test extends WC_Unit_Test_Case {
 			)
 		);
 
-		$this->assertSame( wc_price( 1.18 ), $product->get_price_html(), 'Price' );
-		$this->assertSame( wc_format_sale_price( 1.25, 1.18 ), $on_sale->get_price_html(), 'Sale price' );
+		$price_html = $product->get_price_html();
+		$sale_html  = $on_sale->get_price_html();
+		$cart_price = WC()->cart->get_product_price( $product );
+		update_option( 'woocommerce_price_display_suffix', '{price_excluding_tax}' );
+		$suffix = $product->get_price_suffix();
 
+		update_option( 'woocommerce_price_display_suffix', '' );
 		update_option( 'woocommerce_calc_taxes', 'no' );
 		update_option( 'woocommerce_prices_include_tax', 'no' );
+
+		$this->assertSame( wc_price( 1.18 ), $price_html, 'Product page price' );
+		$this->assertSame( wc_format_sale_price( 1.25, 1.18 ), $sale_html, 'Product page sale price' );
+		$this->assertSame( wc_price( 1.18 ), $cart_price, 'Cart unit price' );
+		$this->assertSame( ' <small class="woocommerce-price-suffix">' . wc_price( 1.18 ) . '</small>', $suffix, 'Price suffix' );
 	}
 }
