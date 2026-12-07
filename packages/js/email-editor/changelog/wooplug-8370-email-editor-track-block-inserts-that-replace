@@ -1,4 +1,0 @@
-Significance: patch
-Type: fix
-
-Track block and pattern inserts that replace an empty paragraph, blocks added with "/" (new slash_inserter source), and patterns picked from inserter search.
