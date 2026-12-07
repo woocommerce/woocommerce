@@ -174,7 +174,7 @@ WooCommerce comes with some sample data you can use to see how products look; im
 
 == Changelog ==
 
-= 11.4.0-beta.2 2026-XX-XX =
+= 11.4.0-beta.2 2026-12-07 =
 
 **WooCommerce**
 
@@ -412,6 +412,19 @@ WooCommerce comes with some sample data you can use to see how products look; im
 * Fix - Update the text in the order received page to avoid redundancy. [#70765](https://github.com/woocommerce/woocommerce/pull/70765)
 * Fix - Use the site language for default product permalinks and the Default option on the Permalinks screen. [#67939](https://github.com/woocommerce/woocommerce/pull/67939)
 * Fix - WC_Abstract_Order::apply_coupon() no longer counts the usage of the new coupon twice when the order's save records the coupon usage, for example after a status change to processing that was not saved yet. [#70387](https://github.com/woocommerce/woocommerce/pull/70387)
+* Fix - AI shopping: show the connection URL and its test link only while AI shopping is on. [#71892](https://github.com/woocommerce/woocommerce/pull/71892)
+* Fix - AI shopping health: show what the check looks at while the first check runs, and say when it didn’t start. [#71878](https://github.com/woocommerce/woocommerce/pull/71878)
+* Fix - AI shopping health: Store access says Not checked yet, not All passed, while AI shopping is off. [#71892](https://github.com/woocommerce/woocommerce/pull/71892)
+* Fix - AI shopping health: update a product’s results when its brand or category changes, without waiting for the next check. [#71880](https://github.com/woocommerce/woocommerce/pull/71880)
+* Fix - AI shopping health now finds products that share a barcode number on SQLite sites, such as WordPress Studio and Playground. [#71888](https://github.com/woocommerce/woocommerce/pull/71888)
+* Fix - AI shopping health now reads barcode numbers from EAN for WooCommerce, Germanized, and Google for WooCommerce, and AI assistants receive them. [#71888](https://github.com/woocommerce/woocommerce/pull/71888)
+* Fix - AI shopping health tells stores that make their own products to use the store name as the brand, and that barcode numbers are optional for them. [#71888](https://github.com/woocommerce/woocommerce/pull/71888)
+* Fix - Check the store as soon as AI shopping health is first opened, and start a requested check right away instead of after a minute. [#71844](https://github.com/woocommerce/woocommerce/pull/71844)
+* Fix - Name the AI shopping health issue above a filtered Products list, with a link back to AI shopping health. [#71880](https://github.com/woocommerce/woocommerce/pull/71880)
+* Fix - Restore EC Sales List and other legacy reports that read order currency when HPOS is enabled. [#71863](https://github.com/woocommerce/woocommerce/pull/71863)
+* Fix - Show how far an AI shopping health check has got while it runs. [#71880](https://github.com/woocommerce/woocommerce/pull/71880)
+* Fix - Stop crawlers looping through endless unique classic cart URLs; product list add to cart links now point to the product page. [#71816](https://github.com/woocommerce/woocommerce/pull/71816)
+* Fix - Stop the Checkout block from intermittently showing a "Your cart changed during checkout" error when the page loads. [#71860](https://github.com/woocommerce/woocommerce/pull/71860)
 * Add - Activate, disable, or pause multiple webhooks at once from the Webhooks settings page. [#70352](https://github.com/woocommerce/woocommerce/pull/70352)
 * Add - Add a "Copy Billing address" or "Copy Shipping address" link in My Account > Addresses to fill an empty address in one click. [#69848](https://github.com/woocommerce/woocommerce/pull/69848)
 * Add - Add a "Filter by visibility" dropdown to Products > All Products, so you can find hidden products. [#70684](https://github.com/woocommerce/woocommerce/pull/70684)
@@ -491,6 +504,7 @@ WooCommerce comes with some sample data you can use to see how products look; im
 * Add - Store API: return the product GTIN (UPC, EAN or ISBN) as `global_unique_id` in product responses. [#71104](https://github.com/woocommerce/woocommerce/pull/71104)
 * Add - UCP catalog: send each variant's GTIN as a barcode. [#70351](https://github.com/woocommerce/woocommerce/pull/70351)
 * Add - Unify product taxonomy editor controls, display product counts for tags, and include counts in tag accessible names. [#67976](https://github.com/woocommerce/woocommerce/pull/67976)
+* Add - When a store connected to WordPress.com moves to a new address or is copied, let merchants keep or fix the connection with Safe Mode. [#71916](https://github.com/woocommerce/woocommerce/pull/71916)
 * Update - Disable the refund restock checkbox until a quantity is entered for an item that can be restocked, and explain why. [#70241](https://github.com/woocommerce/woocommerce/pull/70241)
 * Update - Extensible abilities: run every field callback and validator on a change and return all refusals in one error. [#70308](https://github.com/woocommerce/woocommerce/pull/70308)
 * Update - Hide the sales rows in the WooCommerce Status dashboard widget when Analytics is turned off, instead of using legacy reports. [#70537](https://github.com/woocommerce/woocommerce/pull/70537)
@@ -510,6 +524,7 @@ WooCommerce comes with some sample data you can use to see how products look; im
 * Update - Update the Action Scheduler package to version 4.2.0. [#68799](https://github.com/woocommerce/woocommerce/pull/68799)
 * Update - Update the bundled react-router-dom library from version 6 to 7 to fix reported security issues. [#70431](https://github.com/woocommerce/woocommerce/pull/70431)
 * Update - WooCommerce abilities over MCP now need MCP Adapter 0.7.2 or later. Stores on an older version see a notice to update it. [#70836](https://github.com/woocommerce/woocommerce/pull/70836)
+* Update - Turn AI shopping on for new stores, let merchants turn it on before every required step is done, and say what is missing next to the switch. [#71892](https://github.com/woocommerce/woocommerce/pull/71892)
 * Dev - Add e2e tests covering the PayPal Standard checkout flow (payment method availability, order button label, and redirect to PayPal). [#66804](https://github.com/woocommerce/woocommerce/pull/66804)
 * Dev - Expand internal ActionSchedulerUtil into a broader compatibility layer through which to use potentially risky Action Scheduler functions. [#69846](https://github.com/woocommerce/woocommerce/pull/69846)
 * Dev - Load the `woocommerce` Interactivity API store from the `@woocommerce/stores/woocommerce` script module, which replaces `@woocommerce/stores/woocommerce/cart`. [#69800](https://github.com/woocommerce/woocommerce/pull/69800)
@@ -534,6 +549,7 @@ WooCommerce comes with some sample data you can use to see how products look; im
 * Tweak - The product-update ability now tells agents to change a variation's options through its parent product. [#71172](https://github.com/woocommerce/woocommerce/pull/71172)
 * Tweak - Unify Product Title and Product Summary variations across product blocks and templates. [#69785](https://github.com/woocommerce/woocommerce/pull/69785)
 * Tweak - Update AI shopping health wording from the content review, such as Not checked yet and Change site visibility. [#71313](https://github.com/woocommerce/woocommerce/pull/71313)
+* Tweak - Settings > AI tools: say how to use the WordPress connector once the store is connected to WordPress.com. [#71878](https://github.com/woocommerce/woocommerce/pull/71878)
 * Performance - Autoload frequently used HPOS and catalog display options. [#70409](https://github.com/woocommerce/woocommerce/pull/70409)
 * Performance - Fixed N+1 query pattern in StoreAPI (ProductSchema::get_item_response method). [#70228](https://github.com/woocommerce/woocommerce/pull/70228)
 * Performance - Fixed N+1 query pattern when blocks rendering featured images on product page. [#70237](https://github.com/woocommerce/woocommerce/pull/70237)
