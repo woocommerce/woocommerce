@@ -116,7 +116,7 @@ class Video_Test extends \Email_Editor_Integration_Test_Case {
 	}
 
 	/**
-	 * Test it handles video without poster (returns empty)
+	 * Test it handles video without poster or link target (returns empty)
 	 */
 	public function testItHandlesVideoWithoutPoster(): void {
 		$parsed_video              = $this->parsed_video;
@@ -127,6 +127,64 @@ class Video_Test extends \Email_Editor_Integration_Test_Case {
 
 		// Should return empty content when no poster is available.
 		$this->assertStringNotContainsString( 'email-block-video', $rendered );
+	}
+
+	/**
+	 * Test the poster comes from the `<video poster>` attribute when the block attributes have none, as core/video saves it,
+	 * and that a poster in the block attributes wins.
+	 *
+	 * @dataProvider provide_poster_sources
+	 *
+	 * @param array  $attrs           Block attributes.
+	 * @param string $expected_poster Poster URL expected in the box background.
+	 */
+	public function test_poster_comes_from_attributes_or_the_video_tag( array $attrs, string $expected_poster ): void {
+		$parsed_video = array(
+			'blockName' => 'core/video',
+			'attrs'     => $attrs,
+			'innerHTML' => '<figure class="wp-block-video"><video controls poster="https://example.com/saved-poster.jpg?w=1200&amp;h=675" src="https://example.com/video.mp4"></video></figure>',
+		);
+
+		$rendered = $this->video_renderer->render( '', $parsed_video, $this->rendering_context );
+
+		$this->assertStringContainsString( 'background-image:url(&quot;' . $expected_poster . '&quot;)', $rendered );
+	}
+
+	/**
+	 * Where the poster is set, and the URL expected in the box.
+	 *
+	 * @return array<string, array{0: array, 1: string}>
+	 */
+	public static function provide_poster_sources(): array {
+		return array(
+			'only on the video tag'                  => array( array( 'id' => 123 ), 'https://example.com/saved-poster.jpg?w=1200&amp;h=675' ),
+			'in the attributes and on the video tag' => array( array( 'poster' => 'https://example.com/attr-poster.jpg' ), 'https://example.com/attr-poster.jpg' ),
+		);
+	}
+
+	/**
+	 * Test a video without a poster still shows a box of its shape with a linked play button on a plain background,
+	 * in Outlook's VML too, instead of disappearing.
+	 */
+	public function test_video_without_poster_renders_a_plain_box_linked_to_the_post(): void {
+		$post_id = self::factory()->post->create();
+		$this->assertIsInt( $post_id );
+		$this->go_to( (string) get_permalink( $post_id ) );
+		$GLOBALS['post'] = get_post( $post_id ); // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- The renderer links to the current post.
+
+		$parsed_video = array(
+			'blockName' => 'core/video',
+			'attrs'     => array( 'aspectRatio' => '4/3' ),
+			'innerHTML' => '<figure class="wp-block-video"><video controls src="https://example.com/video.mp4"></video></figure>',
+		);
+
+		$rendered = $this->video_renderer->render( '', $parsed_video, $this->rendering_context );
+
+		$this->assertStringNotContainsString( 'background-image', $rendered );
+		$this->assertStringContainsString( 'bgcolor="#1e1e1e" style="background-color:#1e1e1e;', $rendered );
+		$this->assertStringContainsString( '<v:rect xmlns:v="urn:schemas-microsoft-com:vml" fill="true" fillcolor="#1e1e1e" stroke="false" style="width:612px;height:459px;">', $rendered );
+		$this->assertStringContainsString( '<a href="' . get_permalink( $post_id ) . '"', $rendered );
+		$this->assertStringContainsString( 'alt="Play"', $rendered );
 	}
 
 	/**
@@ -196,7 +254,7 @@ class Video_Test extends \Email_Editor_Integration_Test_Case {
 	}
 
 	/**
-	 * Test it returns empty when no poster available
+	 * Test it returns empty when no poster or link target is available
 	 */
 	public function testItReturnsEmptyWhenNoPosterAvailable(): void {
 		$parsed_video              = $this->parsed_video;

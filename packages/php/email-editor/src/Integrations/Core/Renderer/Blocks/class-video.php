@@ -35,6 +35,11 @@ class Video extends Cover {
 	private const MAX_ASPECT_RATIO = 4.0;
 
 	/**
+	 * Background of the box for a video without a poster: a dark gray that reads as a video player on light and dark emails.
+	 */
+	private const NO_POSTER_BACKGROUND = '#1e1e1e';
+
+	/**
 	 * Renders the video's poster at its own aspect ratio with a play button over it.
 	 *
 	 * @param string            $block_content Block content.
@@ -45,13 +50,7 @@ class Video extends Cover {
 	protected function render_content( string $block_content, array $parsed_block, Rendering_Context $rendering_context ): string {
 		$block_attrs = $parsed_block['attrs'] ?? array();
 
-		// Extract poster URL from video attributes.
-		$poster_url = $this->extract_poster_url( $block_attrs, $block_content );
-
-		// If no poster image, return empty content.
-		if ( empty( $poster_url ) ) {
-			return '';
-		}
+		$poster_url = $this->extract_poster_url( $block_attrs, $parsed_block['innerHTML'] ?? $block_content );
 
 		// Extract video URL: 1) From attrs (e.g., passed by Embed renderer), 2) From content, 3) Post permalink.
 		$video_url = $block_attrs['videoUrl'] ?? '';
@@ -59,6 +58,11 @@ class Video extends Cover {
 			$video_url = $this->extract_video_url( $parsed_block['innerHTML'] ?? '' );
 		}
 		$link_url = ! empty( $video_url ) ? $video_url : $this->get_current_post_url();
+
+		// Without a poster, the box only has the play button to show, which is no use without a link.
+		if ( '' === $poster_url && '' === $link_url ) {
+			return '';
+		}
 
 		$aspect_ratio = $this->get_aspect_ratio( $block_attrs );
 		$aspect_ratio = $aspect_ratio > 0 ? max( self::MIN_ASPECT_RATIO, min( self::MAX_ASPECT_RATIO, $aspect_ratio ) ) : self::DEFAULT_ASPECT_RATIO;
@@ -74,12 +78,12 @@ class Video extends Cover {
 
 	/**
 	 * The poster box: the poster as the background of a cell whose height follows the poster's aspect ratio
-	 * at any width, with the play button centered in it. Email clients can't position one element over
+	 * at any width, with the play button centered in it. Without a poster, the cell has a plain dark background. Email clients can't position one element over
 	 * another, so the cell's height comes from two transparent spacer images of a fixed 1:32 shape whose
 	 * width is a percentage of the cell. Outlook for Windows ignores CSS backgrounds and percentage
 	 * image widths, so it gets a VML fill that covers the box the same way, over a fixed-height cell.
 	 *
-	 * @param string $poster_url Poster URL.
+	 * @param string $poster_url Poster URL, or '' for none.
 	 * @param string $link_url URL the play button links to, or '' for none.
 	 * @param float  $aspect_ratio Poster aspect ratio (width / height).
 	 * @param int    $block_width Width in px inside the block's padding and border.
@@ -115,19 +119,27 @@ class Video extends Cover {
 			$this->link_play_button( $play_icon, $link_url, '' )
 		);
 
-		$css_poster_url = esc_url_raw( $poster_url );
-		$cell_style     = 'background-image:url("' . $css_poster_url . '");background-size:cover;background-position:center;background-repeat:no-repeat;text-align:center;font-size:0;line-height:0;white-space:nowrap;';
+		$cell_style = 'text-align:center;font-size:0;line-height:0;white-space:nowrap;';
+		if ( '' !== $poster_url ) {
+			$background_attrs = sprintf( ' background="%s"', esc_url( $poster_url ) );
+			$cell_style       = 'background-image:url("' . esc_url_raw( $poster_url ) . '");background-size:cover;background-position:center;background-repeat:no-repeat;' . $cell_style;
+			$outlook_fill     = sprintf( 'fill="true" stroke="false" style="width:%dpx;height:%dpx;"><v:fill type="frame" aspect="atleast" origin="0.5,0.5" position="0.5,0.5" src="%s" />', $box_width, $box_height, esc_url( $poster_url ) );
+		} else {
+			$background_attrs = ' bgcolor="' . self::NO_POSTER_BACKGROUND . '"';
+			$cell_style       = 'background-color:' . self::NO_POSTER_BACKGROUND . ';' . $cell_style;
+			$outlook_fill     = sprintf( 'fill="true" fillcolor="%s" stroke="false" style="width:%dpx;height:%dpx;">', self::NO_POSTER_BACKGROUND, $box_width, $box_height );
+		}
 
 		return sprintf(
-			'<!--[if mso]><v:rect xmlns:v="urn:schemas-microsoft-com:vml" fill="true" stroke="false" style="width:%1$dpx;height:%2$dpx;"><v:fill type="frame" aspect="atleast" origin="0.5,0.5" position="0.5,0.5" src="%3$s" /><v:textbox inset="0,0,0,0"><![endif]-->'
-			. '<table role="presentation" border="0" cellpadding="0" cellspacing="0" width="%1$d" style="width:%4$s%%;border-collapse:collapse;margin:0 auto;"><tr>'
-			. '<td align="center" valign="middle" background="%3$s" style="%5$s"><!--[if !mso]><!-->%6$s<!--<![endif]--><!--[if mso]>%7$s<![endif]--></td>'
+			'<!--[if mso]><v:rect xmlns:v="urn:schemas-microsoft-com:vml" %1$s<v:textbox inset="0,0,0,0"><![endif]-->'
+			. '<table role="presentation" border="0" cellpadding="0" cellspacing="0" width="%2$d" style="width:%3$s%%;border-collapse:collapse;margin:0 auto;"><tr>'
+			. '<td align="center" valign="middle"%4$s style="%5$s"><!--[if !mso]><!-->%6$s<!--<![endif]--><!--[if mso]>%7$s<![endif]--></td>'
 			. '</tr></table>'
 			. '<!--[if mso]></v:textbox></v:rect><![endif]-->',
+			$outlook_fill,
 			$box_width,
-			$box_height,
-			esc_url( $poster_url ),
 			$this->format_percentage( $box_share * 100 ),
+			$background_attrs,
 			esc_attr( $cell_style ),
 			$fluid_content,
 			$outlook_content
@@ -195,22 +207,23 @@ class Video extends Cover {
 	}
 
 	/**
-	 * Extract poster URL from block attributes.
+	 * Extract the poster URL: the `poster` attribute when a caller or VideoPress saves it in the block comment,
+	 * else the `poster` attribute of the `<video>` tag, which is where core/video saves it.
 	 * Returns raw URL - escaping should happen at the final output context.
 	 *
 	 * @param array  $block_attrs Block attributes.
-	 * @param string $block_content Original block content (unused, kept for consistency).
+	 * @param string $block_html The block's saved HTML.
 	 * @return string Poster URL or empty string.
 	 */
-	private function extract_poster_url( array $block_attrs, string $block_content ): string {
-		// Check for poster attribute.
-		// Use esc_url_raw() to sanitize without HTML entity encoding.
-		// Final escaping happens where the URL is output.
-		if ( ! empty( $block_attrs['poster'] ) ) {
-			return esc_url_raw( $block_attrs['poster'] );
+	private function extract_poster_url( array $block_attrs, string $block_html ): string {
+		$poster = $block_attrs['poster'] ?? '';
+		if ( ! is_string( $poster ) || '' === $poster ) {
+			$html   = new \WP_HTML_Tag_Processor( $block_html );
+			$poster = $html->next_tag( array( 'tag_name' => 'video' ) ) ? $html->get_attribute( 'poster' ) : '';
 		}
 
-		return '';
+		// Use esc_url_raw() to sanitize without HTML entity encoding.
+		return is_string( $poster ) && '' !== $poster ? esc_url_raw( $poster ) : '';
 	}
 
 	/**
