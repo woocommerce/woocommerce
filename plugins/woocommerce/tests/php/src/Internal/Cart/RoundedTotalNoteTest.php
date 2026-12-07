@@ -146,6 +146,22 @@ class RoundedTotalNoteTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Keeps a total with media controls or a focusable element outside the button too.
+	 * @testWith ["ROW <video controls src=\"x.mp4\"></video>"]
+	 *           ["ROW <span tabindex=\"0\">Plan</span>"]
+	 *
+	 * @param string $total Total HTML from another plugin's filter.
+	 */
+	public function test_keeps_other_interactive_totals_outside_button( string $total ): void {
+		$cart_item = $this->add_to_cart( '1.66', 3, 'yes', 'no', 'incl', 'GB' );
+
+		$html = $this->sut->add_mini_cart_item_quantity_note( $total, $cart_item );
+
+		$this->assertStringContainsString( 'wc-rounded-total-info__button--icon-only', $html );
+		$this->assertStringEndsWith( '</span>' . $total . '</span>', $html );
+	}
+
+	/**
 	 * @testdox Leaves a line alone when the unit price shown × quantity equals the line total.
 	 * @testWith ["1.99", 3, "yes", "yes", "incl", "GB"]
 	 *           ["1.41", 1, "yes", "yes", "incl", "NL"]

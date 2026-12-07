@@ -4,7 +4,9 @@
  * A total that doesn't add up from the prices shown is a button (an info icon and the amount) that opens a
  * popover="auto" tooltip. The browser handles click or tap, Escape and clicking elsewhere. This script also opens it
  * on hover and keyboard focus, keeps it open after a click or tap, places it next to the button, and keeps
- * aria-expanded in sync. Events are delegated, so totals added later (cart updates, the blocks) work too.
+ * aria-expanded in sync. Only one tooltip is open at a time (popover="auto"), so opening another, including by
+ * hovering another total, replaces one kept open by a click. Events are delegated, so totals added later (cart updates,
+ * the blocks) work too.
  */
 ( function () {
 	if ( window.wcRoundedTotalInfo || ! ( 'popover' in HTMLElement.prototype ) ) {
@@ -18,7 +20,8 @@
 	var GAP = 6;
 	var EDGE = 4;
 	var CLOSE_DELAY = 150;
-	var closeTimer;
+	// Each tooltip has its own pending close, so moving between totals can't cancel another tooltip's close.
+	var closeTimers = new WeakMap();
 	var canTransitionOut;
 
 	// A button and its tooltip share a wrapper. Look them up through it rather than by ID: the classic Mini-Cart's AJAX
@@ -103,13 +106,18 @@
 			) + 'px';
 	}
 
+	function cancelClose( tooltip ) {
+		clearTimeout( closeTimers.get( tooltip ) );
+		closeTimers.delete( tooltip );
+	}
+
 	// Opened from the keyboard, the tooltip shows and hides without motion (the stylesheet checks data-instant).
 	function show( button, instant ) {
 		var tooltip = getTooltip( button );
-		clearTimeout( closeTimer );
 		if ( ! tooltip ) {
 			return;
 		}
+		cancelClose( tooltip );
 		if ( instant ) {
 			tooltip.setAttribute( 'data-instant', '' );
 		} else {
@@ -171,9 +179,13 @@
 	// A short delay lets the pointer move from the button onto the tooltip. A tooltip opened by a click or tap stays, and
 	// so does one whose button still has focus or the pointer (e.g. the pointer leaves a button focused from the keyboard).
 	function closeSoon( tooltip ) {
-		clearTimeout( closeTimer );
-		if ( tooltip && ! tooltip.hasAttribute( 'data-pinned' ) ) {
-			closeTimer = setTimeout( function () {
+		if ( ! tooltip ) {
+			return;
+		}
+		cancelClose( tooltip );
+		if ( ! tooltip.hasAttribute( 'data-pinned' ) ) {
+			closeTimers.set( tooltip, setTimeout( function () {
+				closeTimers.delete( tooltip );
 				var button = getButton( tooltip );
 				if (
 					button &&
@@ -184,7 +196,7 @@
 					return;
 				}
 				hide( tooltip );
-			}, CLOSE_DELAY );
+			}, CLOSE_DELAY ) );
 		}
 	}
 
@@ -204,7 +216,7 @@
 			show( button );
 		} else if ( tooltip ) {
 			// Onto the tooltip: keep it open, even if it had started to fade.
-			clearTimeout( closeTimer );
+			cancelClose( tooltip );
 			tooltip.removeAttribute( 'data-closing' );
 		}
 	} );
