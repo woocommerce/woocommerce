@@ -168,8 +168,22 @@ describe( 'page names on events', () => {
 		setReferrer( 'https://shop.example.com/product/boot/?color=blue' );
 		const postBack = runPage( { page: 'product:12' } );
 
-		expect( postBack.page_view ).toMatchObject( { from_page: 'product:12' } );
+		expect( postBack.page_view ).toMatchObject( { from_page: 'term:45' } );
 		expect( getCookie( RECENT_PAGES_COOKIE )?.split( '|' ).pop() ).toMatch( /~product:12~term:45$/ );
+	} );
+
+	it( 'names the page that first led to a list after classic pagination loads its next page', () => {
+		window.history.pushState( {}, '', '/' );
+		rememberPage( 'front', '', 'https://shop.example.com/', '/' );
+		window.history.pushState( {}, '', '/shop/' );
+		setReferrer( 'https://shop.example.com/' );
+		runPage( { page: 'shop' } );
+
+		window.history.pushState( {}, '', '/shop/page/2/' );
+		setReferrer( 'https://shop.example.com/shop/' );
+		const pageTwo = runPage( { page: 'shop' } );
+
+		expect( pageTwo.page_view ).toMatchObject( { page: 'shop', from_page: 'front' } );
 	} );
 
 	it( 'remembers this page again when consent is granted again on the page', () => {

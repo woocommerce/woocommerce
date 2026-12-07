@@ -83,8 +83,8 @@ export class Analytics {
 			if ( this.pageContext ) {
 				const { page } = this.pageContext;
 				const before = getPageBefore( this.pageContext.site );
-				// A page reached from itself, such as a product page whose add-to-cart form posts back to its permalink,
-				// keeps the page that first led to it.
+				// A page reached from itself, as through classic pagination or a product form posting back to its permalink,
+				// keeps the page that first led to it, as block pagination does.
 				const firstFromPage = before.page === page ? before.fromPage : before.page;
 				this.trackedPage = {
 					...this.pageContext,
@@ -95,7 +95,7 @@ export class Analytics {
 				this.rememberThisPage();
 				onUrlChange( this.rememberThisPage );
 				// Every event on the page carries them, with proxy tracking too: the server can't tell the page from the request.
-				this.commonProps = { ...this.commonProps, page, from_page: before.page };
+				this.commonProps = { ...this.commonProps, page, from_page: firstFromPage };
 			}
 
 			if ( isNewSession ) {
