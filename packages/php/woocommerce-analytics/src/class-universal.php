@@ -122,6 +122,17 @@ class Universal {
 
 				wcAnalytics.breadcrumbs = <?php echo wp_json_encode( $this->get_breadcrumb_titles(), JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP ); ?>;
 
+				// Printed even without ClickHouse, so withdrawing consent can still remove the recent pages cookie under this path.
+				wcAnalytics.cookiePath = <?php echo wp_json_encode( $this->get_cookie_path(), JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP ); ?>;
+
+				<?php if ( $is_clickhouse_enabled ) : ?>
+				wcAnalytics.page = <?php echo wp_json_encode( Page_Name::current(), JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP ); ?>;
+				// Read with the page name: a theme may swap in another page and its URL before tracking starts.
+				wcAnalytics.loadedUrl = window.location.href;
+				wcAnalytics.site = <?php echo wp_json_encode( Page_Name::site(), JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP ); ?>;
+				wcAnalytics.paginationBase = <?php echo wp_json_encode( $this->get_pagination_base(), JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP ); ?>;
+				<?php endif; ?>
+
 				// Page context flags.
 				wcAnalytics.pages = {
 					isAccountPage: <?php echo is_account_page() ? 'true' : 'false'; ?>,
@@ -130,6 +141,34 @@ class Universal {
 			})();
 		</script>
 		<?php
+	}
+
+	/**
+	 * The store's path, so stores in other directories of its domain never receive its recent pages cookie.
+	 *
+	 * @return string The path with a trailing slash, such as `/` or `/store-a/`.
+	 */
+	private function get_cookie_path() {
+		$path = trailingslashit( (string) wp_parse_url( Page_Name::site(), PHP_URL_PATH ) );
+		// Browsers match the cookie path against the percent-encoded URL path, which a non-ASCII directory is not.
+		return (string) preg_replace_callback(
+			'/[^\x21-\x7E]/',
+			static function ( $byte ) {
+				return rawurlencode( $byte[0] );
+			},
+			$path
+		);
+	}
+
+	/**
+	 * The path segment before a page number in paginated URLs, `page` unless the store renamed it, so the browser can
+	 * tell block pagination from a move to another page.
+	 *
+	 * @return string
+	 */
+	private function get_pagination_base() {
+		global $wp_rewrite;
+		return isset( $wp_rewrite->pagination_base ) && is_string( $wp_rewrite->pagination_base ) && '' !== $wp_rewrite->pagination_base ? $wp_rewrite->pagination_base : 'page';
 	}
 
 	/**
@@ -361,6 +400,10 @@ class Universal {
 			$checkout_page_contains_checkout_shortcode = '1';
 		}
 
+		// Set before the event props filter runs, so a callback (Woo Ads) can still replace it.
+		$order_reference       = WC_Analytics_Tracking::can_record_events() ? Order_Reference::for_order( $order ) : null;
+		$order_reference_props = null === $order_reference ? array() : array( 'order_id' => (string) $order_reference );
+
 		// loop through products in the order and queue a purchase event.
 		foreach ( $order->get_items() as $order_item ) {
 			// @phan-suppress-next-line PhanUndeclaredMethod -- Checked before being called. See also https://github.com/phan/phan/issues/1204.
@@ -395,7 +438,7 @@ class Universal {
 						'from_checkout'            => $checkout_page_used,
 						'checkout_page_contains_checkout_block' => $checkout_page_contains_checkout_block,
 						'checkout_page_contains_checkout_shortcode' => $checkout_page_contains_checkout_shortcode,
-					)
+					) + $order_reference_props
 				)
 			);
 		}

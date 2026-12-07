@@ -72,20 +72,18 @@
 	},
 	"devDependencies": {
 		"@playwright/test": "^1.63.0",
-		"@types/jest": "catalog:tooling",
-		"@types/node": "^24.1.0",
+		"@types/jest": "catalog:types",
+		"@types/node": "catalog:types",
 		"@woocommerce/eslint-config": "workspace:*",
-		"@woocommerce/eslint-plugin": "workspace:*",
 		"@woocommerce/internal-build": "workspace:*",
 		"@woocommerce/internal-js-tests": "workspace:*",
 		"eslint": "catalog:tooling",
 		"jest": "catalog:tooling",
-		"jest-cli": "catalog:tooling",
 		"ts-jest": "catalog:tooling",
 		"typescript": "catalog:tooling"
 	},
 	"dependencies": {
-		"axios": "^1.18.0",
+		"axios": "catalog:tooling",
 		"oauth-1.0a": "^2.2.6"
 	},
 	"publishConfig": {

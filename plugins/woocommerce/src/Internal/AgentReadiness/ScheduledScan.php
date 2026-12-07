@@ -12,9 +12,12 @@ defined( 'ABSPATH' ) || exit;
  * Runs the readiness scan in Action Scheduler instead of the page request,
  * and keeps the stored report fresh with one run a day.
  *
- * Each run schedules the next one a day later, so nothing is queued until a
+ * Each run schedules the next one for the coming night, on the store's clock
+ * (next_daily_run()), unless the merchant turned daily checks off (DAILY_OPTION),
+ * so nothing is queued until a
  * merchant or the REST API asks for the first scan, and no request pays for a
- * scheduling check. The next run is scheduled before the scan, so a scan that
+ * scheduling check. A scan requested by a merchant logged in to wp-admin starts the
+ * queue runner at once, so it doesn't wait for the next WP-Cron run. The next run is scheduled before the scan, so a scan that
  * fails or times out does not end the chain. Cancelling the scheduled actions
  * under Tools > Scheduled Actions stops the chain until the next manual check.
  *
@@ -44,6 +47,28 @@ class ScheduledScan implements RegisterHooksInterface {
 	public const RETRY_AFTER = 10 * MINUTE_IN_SECONDS;
 
 	public const GROUP = 'woocommerce-agent-readiness';
+
+	/**
+	 * Option that holds whether the store is checked every day: 'no' when the merchant turned it off.
+	 */
+	public const DAILY_OPTION = 'woocommerce_agent_readiness_daily_scan';
+
+	/**
+	 * Set once a page visit queued the first scan, so a first scan that gives up without a report isn't queued again on every visit.
+	 */
+	public const FIRST_SCAN_OPTION = 'woocommerce_agent_readiness_first_scan';
+
+	/**
+	 * Hours of the night, on the store's clock, between which the daily scan is scheduled.
+	 */
+	public const NIGHT_FROM = 1;
+
+	public const NIGHT_TO = 5;
+
+	/**
+	 * The least time between a run and the daily run it schedules.
+	 */
+	public const MIN_GAP = 6 * HOUR_IN_SECONDS;
 
 	public const STALLED_AFTER = 10 * MINUTE_IN_SECONDS;
 
@@ -95,12 +120,79 @@ class ScheduledScan implements RegisterHooksInterface {
 	 * Queue a scan unless one is already waiting or running.
 	 */
 	public function queue(): void {
+		$this->queue_now();
+	}
+
+	/**
+	 * Queue a scan unless one is already starting.
+	 *
+	 * @return bool Whether this request queued a scan.
+	 */
+	private function queue_now(): bool {
 		// A scan already testing batches is replaced: the new one starts over with the current catalog.
-		if ( ! $this->is_starting() ) {
-			// A single action due now rather than an async one, which has no date to tell a stalled scan by.
-			// Unique, so two requests that both found nothing pending still queue one scan.
-			as_schedule_single_action( time(), self::RUN_NOW_HOOK, array(), self::GROUP, true );
+		if ( $this->is_starting() ) {
+			return false;
 		}
+		// A single action due now rather than an async one, which has no date to tell a stalled scan by.
+		// Unique, so two requests that both found nothing pending still queue one scan.
+		// Only for a scan this request queued: a waiting one already started the runner, and repeat clicks must not each send a loopback.
+		if ( ! as_schedule_single_action( time(), self::RUN_NOW_HOOK, array(), self::GROUP, true ) ) {
+			return false;
+		}
+		self::start_queue_runner();
+		return true;
+	}
+
+	/**
+	 * Queue the first scan when a merchant opens AI shopping health or AI tools on a store that was never checked,
+	 * so the page shows the check running instead of asking for a click. Once per store.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @return bool Whether it queued the scan. The caller counts it as pending: the queue runner may finish it
+	 *              before the caller reads, and this request has already cached the report as missing.
+	 */
+	public function queue_first(): bool {
+		if ( false !== get_option( self::FIRST_SCAN_OPTION ) ) {
+			return false;
+		}
+		// A missing Action Scheduler must not take the page down. Not marked as done, so a later visit still queues it.
+		if ( ! ActionSchedulerUtil::is_ready() ) {
+			return false;
+		}
+		$queue = ! $this->is_pending() && null === $this->agent_readiness->get_cached_report();
+		// Action Scheduler can refuse the action. Then nothing is marked, so a later visit tries again.
+		// Decided from the scheduling result, not a later read: the queue runner can finish the scan before that read.
+		if ( $queue && ! $this->queue_now() ) {
+			return false;
+		}
+		// Set even when nothing was queued: a scan that gives up isn't retried on every visit. Check your store still queues one.
+		update_option( self::FIRST_SCAN_OPTION, 'yes', false );
+		return $queue;
+	}
+
+	/**
+	 * Run the queue now instead of on the next WP-Cron run or admin page load, which can be a minute away.
+	 * Takes Action Scheduler's async runner lock when it is free: its maybe_dispatch_async_request() only runs in admin pages, not REST,
+	 * and it sets that lock before it looks for due actions, so an idle admin page holds the lock with no runner.
+	 * A queue already at its batch limit is refused by maybe_dispatch(), which also applies the runner filter.
+	 * Only for a user logged in by cookie, as the loopback request's nonce is checked against this request's cookies.
+	 * Otherwise, or if the loopback fails, WP-Cron runs the scan as before.
+	 */
+	private static function start_queue_runner(): void {
+		if ( wp_validate_auth_cookie( '', 'logged_in' ) !== get_current_user_id() ) {
+			return;
+		}
+		$lock = \ActionScheduler::lock();
+		// An idle admin page leaves this lock set. Only a lost race for a free lock bails; a running queue is refused below.
+		if ( ! $lock->is_locked( 'async-request-runner' ) && ! $lock->set( 'async-request-runner' ) ) {
+			return;
+		}
+		$runner = new \ActionScheduler_AsyncRequest_QueueRunner( \ActionScheduler::store() );
+		// Its constructor hooks a second handler for the loopback; Action Scheduler's own instance handles it.
+		remove_action( 'wp_ajax_as_async_request_queue_runner', array( $runner, 'maybe_handle' ) );
+		remove_action( 'wp_ajax_nopriv_as_async_request_queue_runner', array( $runner, 'maybe_handle' ) );
+		$runner->maybe_dispatch();
 	}
 
 	/**
@@ -160,18 +252,114 @@ class ScheduledScan implements RegisterHooksInterface {
 	}
 
 	/**
-	 * Schedule the next daily run, fetch the rules file, then start the scan, replacing one in progress.
+	 * When daily checks are on, schedule the next one, then fetch the rules file and start the scan, replacing one in progress.
+	 * A daily run does nothing when the saved switch is off, so one queued before the merchant turned it off does not scan.
 	 * Each batch of products runs in its own action, then the last stores the report.
 	 *
 	 * @internal
 	 */
 	public function run(): void {
-		as_unschedule_all_actions( self::DAILY_HOOK, array(), self::GROUP );
-		as_schedule_single_action( time() + DAY_IN_SECONDS, self::DAILY_HOOK, array(), self::GROUP );
+		// The row in the database, not the value this request already read. The merchant may have saved since.
+		if ( self::DAILY_HOOK === current_action() && ! self::daily_enabled_saved() ) {
+			as_unschedule_all_actions( self::DAILY_HOOK, array(), self::GROUP );
+			return;
+		}
+
+		$this->sync_daily_run();
 
 		$this->remote_rules->refresh( array_keys( $this->agent_readiness->get_default_rules() ) );
 		as_unschedule_all_actions( self::NEXT_HOOK );
 		as_schedule_single_action( time(), self::NEXT_HOOK, array( $this->agent_readiness->start_refresh() ), self::GROUP );
+	}
+
+	/**
+	 * Whether the store is checked every day. On unless the merchant turned it off.
+	 *
+	 * @since 11.4.0
+	 */
+	public static function daily_enabled(): bool {
+		return 'no' !== get_option( self::DAILY_OPTION, 'yes' );
+	}
+
+	/**
+	 * Turn the daily scan on or off. Off removes the scheduled run, and checks only run on request.
+	 * On schedules the next run once the store has been checked, or when a check is already running.
+	 * Before the first check, nothing is queued.
+	 *
+	 * @since 11.4.0
+	 *
+	 * @param bool $enable Whether to check the store every day.
+	 */
+	public function set_daily_enabled( bool $enable ): void {
+		update_option( self::DAILY_OPTION, $enable ? 'yes' : 'no', false );
+		// A check already running queued its next run before it saved a report. Keep that run.
+		if ( $enable && null === $this->agent_readiness->get_cached_report() && ! $this->is_pending() ) {
+			as_unschedule_all_actions( self::DAILY_HOOK, array(), self::GROUP );
+			return;
+		}
+		$this->sync_daily_run();
+	}
+
+	/**
+	 * Queue the next nightly run when daily checks are on, and remove it when they are off.
+	 * The saved option is read again after scheduling, so a switch turned off while this runs drops the queued run.
+	 */
+	private function sync_daily_run(): void {
+		as_unschedule_all_actions( self::DAILY_HOOK, array(), self::GROUP );
+		if ( ! self::daily_enabled_saved() ) {
+			return;
+		}
+		as_schedule_single_action( self::next_daily_run(), self::DAILY_HOOK, array(), self::GROUP );
+		$this->drop_queued_daily_run_if_off();
+	}
+
+	/**
+	 * Remove the run just queued when daily checks were turned off while it was stored.
+	 */
+	private function drop_queued_daily_run_if_off(): void {
+		if ( self::daily_enabled_saved() ) {
+			return;
+		}
+		as_unschedule_all_actions( self::DAILY_HOOK, array(), self::GROUP );
+	}
+
+	/**
+	 * Whether daily checks are on in the database.
+	 * get_option() would repeat the value this request already read, which can be from before the merchant saved.
+	 */
+	private static function daily_enabled_saved(): bool {
+		global $wpdb;
+
+		$value = $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT option_value FROM {$wpdb->options} WHERE option_name = %s LIMIT 1",
+				self::DAILY_OPTION
+			)
+		);
+
+		return ! is_string( $value ) || 'no' !== $value;
+	}
+
+	/**
+	 * When the next daily scan is due: the next time the store's clock shows its night slot.
+	 * The slot is a minute between NIGHT_FROM and NIGHT_TO, fixed per store by its address,
+	 * so stores on one host don't all start together. A run that starts late doesn't move it.
+	 * A slot less than MIN_GAP away is left for the night after, so a check started late in
+	 * the evening or at night isn't followed by a second one within hours.
+	 *
+	 * @since 11.4.0
+	 *
+	 * @param int|null $time The current time, or null for now.
+	 */
+	public static function next_daily_run( ?int $time = null ): int {
+		$now    = ( new \DateTimeImmutable( '@' . ( $time ?? time() ) ) )->setTimezone( wp_timezone() );
+		$minute = self::NIGHT_FROM * 60 + absint( crc32( home_url() ) ) % ( ( self::NIGHT_TO - self::NIGHT_FROM ) * 60 );
+		$slot   = $now->setTime( intdiv( $minute, 60 ), $minute % 60 );
+		// Twice at most: tonight's slot may be past, and tomorrow's may still be too close.
+		while ( $slot->getTimestamp() - $now->getTimestamp() < self::MIN_GAP ) {
+			$slot = $slot->modify( '+1 day' );
+		}
+		return $slot->getTimestamp();
 	}
 
 	/**

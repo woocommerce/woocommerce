@@ -20,7 +20,7 @@ defined( 'ABSPATH' ) || exit;
 /**
  * The WooCommerce order update ability. It runs the steps of ActionableAbility.
  * Every change stays in memory until save(), so a refusal from a later change
- * or from a validator saves nothing.
+ * saves nothing.
  */
 class OrderUpdate extends ActionableAbility {
 
@@ -51,7 +51,7 @@ class OrderUpdate extends ActionableAbility {
 		return array(
 			'label'               => __( 'Update order', 'woocommerce' ),
 			'description'         => __(
-				'Update the addresses, customer note, product lines and shipping lines of an order. Fields that are not sent keep their value. Changing lines recalculates the totals and needs an order status that allows editing. Use the woocommerce/order-update-status ability to change the status.',
+				'Update the addresses, customer note, payment method, product lines and shipping lines of an order. Setting the payment method charges nothing, and a later refund through the gateway goes to the new one. Fields that are not sent keep their value. Changing lines recalculates the totals and needs an order status that allows editing. Use the woocommerce/order-update-status ability to change the status.',
 				'woocommerce'
 			),
 			'category'            => 'woocommerce',
@@ -80,6 +80,15 @@ class OrderUpdate extends ActionableAbility {
 	 */
 	public function get_resource(): string {
 		return 'order';
+	}
+
+	/**
+	 * The ability writes no extension fields and runs no validators for now, with the feature on or off.
+	 *
+	 * @return bool
+	 */
+	protected function is_extensible(): bool {
+		return false;
 	}
 
 	/**
@@ -113,7 +122,6 @@ class OrderUpdate extends ActionableAbility {
 	 * @param \WC_Order $subject Order.
 	 * @param array     $input   Ability input.
 	 * @return null|\WP_Error
-	 * @throws \WC_Data_Exception When the order class has not adopted a stage method.
 	 */
 	public function change( $subject, array $input ) {
 		$this->removed_product_lines = array();
@@ -129,6 +137,11 @@ class OrderUpdate extends ActionableAbility {
 
 		if ( isset( $input['customer_note'] ) ) {
 			$subject->set_customer_note( sanitize_textarea_field( $input['customer_note'] ) );
+		}
+
+		$error = isset( $input['payment_method'] ) ? self::set_payment_method( $subject, $input['payment_method'] ) : null;
+		if ( is_wp_error( $error ) ) {
+			$refused->merge_from( $error );
 		}
 
 		if ( empty( $input['remove_items'] ) && empty( $input['shipping_lines'] ) && empty( $input['line_items'] ) ) {
@@ -157,9 +170,8 @@ class OrderUpdate extends ActionableAbility {
 	}
 
 	/**
-	 * Save the order, recalculate it with the feature off, and change the product
-	 * stock of the changed lines in the same way as the order screen. Validators have already run, so a refused
-	 * change never reaches the stock. A removed line restores its stock before
+	 * Save the order, recalculate it, and change the product
+	 * stock of the changed lines in the same way as the order screen. A removed line restores its stock before
 	 * the save, because the save deletes the line that holds the reduced amount. After a successful save, one
 	 * order note lists the stock changes, in the same format as the order screen.
 	 *
@@ -216,14 +228,14 @@ class OrderUpdate extends ActionableAbility {
 	}
 
 	/**
-	 * The ability output for the saved order. It includes the lines, so the
-	 * client gets the IDs of the lines it added.
+	 * The ability output for the stored order, so it shows what the syncs wrote.
+	 * It includes the lines, so the client gets the IDs of the lines it added.
 	 *
 	 * @param \WC_Order $subject Saved order.
 	 * @return array|\WP_Error
 	 */
 	public function prepare_response( $subject ) {
-		$order = self::format_order_for_response( $subject, array( 'line_items', 'lines' ) );
+		$order = self::format_saved_order_for_response( $subject, array( 'line_items', 'lines' ) );
 		if ( is_wp_error( $order ) ) {
 			return $order;
 		}
@@ -232,15 +244,14 @@ class OrderUpdate extends ActionableAbility {
 	}
 
 	/**
-	 * Remove, change and add lines in memory, then recalculate the totals
-	 * without saving. Coupons apply again after a product is added, because
+	 * Remove and change lines in memory, and check the new lines. save() adds the new lines and
+	 * recalculates the totals. Coupons apply again after a product is added, because
 	 * they were applied before the new line existed. Every refused line comes
 	 * back in one error, and then nothing is recalculated.
 	 *
 	 * @param \WC_Order $order Order.
 	 * @param array     $input Ability input.
 	 * @return null|\WP_Error
-	 * @throws \WC_Data_Exception When the order class has not adopted a stage method.
 	 */
 	private function change_lines( \WC_Order $order, array $input ): ?\WP_Error {
 		$refused = new \WP_Error();
@@ -357,6 +368,7 @@ class OrderUpdate extends ActionableAbility {
 				'billing'        => self::get_address_input_schema( array_merge( self::get_address_fields(), array( 'email' ) ) ),
 				'shipping'       => self::get_address_input_schema( self::get_address_fields() ),
 				'customer_note'  => array( 'type' => 'string' ),
+				'payment_method' => self::get_payment_method_input_schema(),
 				'line_items'     => array(
 					'type'        => 'array',
 					'description' => __( 'Send id and quantity to change a line, or product_id and quantity to add one. A variation uses its own ID as product_id.', 'woocommerce' ),
