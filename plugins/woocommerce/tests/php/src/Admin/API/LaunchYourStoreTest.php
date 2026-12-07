@@ -106,6 +106,7 @@ class LaunchYourStoreTest extends WC_REST_Unit_Test_Case {
 	 */
 	public function test_initialize_coming_soon_defaults( string $fresh_site, ?string $coming_soon, string $expected_store_pages_only ): void {
 		update_option( 'fresh_site', $fresh_site );
+		update_option( 'woocommerce_store_pages_only', 'yes' );
 		delete_option( 'woocommerce_coming_soon' );
 		delete_option( 'woocommerce_private_link' );
 		delete_option( 'woocommerce_share_key' );
@@ -131,15 +132,17 @@ class LaunchYourStoreTest extends WC_REST_Unit_Test_Case {
 	 */
 	public function provide_initial_visibility_defaults(): array {
 		return array(
-			'fresh site, unset state'    => array( '1', null, 'no' ),
-			'fresh site, live state'     => array( '1', 'no', 'no' ),
-			'existing site, unset state' => array( '0', null, 'yes' ),
-			'existing site, live state'  => array( '0', 'no', 'yes' ),
+			'fresh site, unset state'           => array( '1', null, 'no' ),
+			'fresh site, live state'            => array( '1', 'no', 'no' ),
+			'fresh site, store pages hidden'    => array( '1', 'yes', 'no' ),
+			'existing site, unset state'        => array( '0', null, 'yes' ),
+			'existing site, live state'         => array( '0', 'no', 'yes' ),
+			'existing site, store pages hidden' => array( '0', 'yes', 'yes' ),
 		);
 	}
 
 	/**
-	 * @testdox Should leave all visibility options untouched when coming soon is already enabled.
+	 * @testdox Should leave all visibility options untouched when the whole site is already hidden.
 	 */
 	public function test_initialize_coming_soon_preserves_existing_state(): void {
 		update_option( 'fresh_site', '0' );
@@ -168,6 +171,35 @@ class LaunchYourStoreTest extends WC_REST_Unit_Test_Case {
 		} finally {
 			remove_filter( 'woocommerce_initial_coming_soon', $filter );
 			remove_filter( 'woocommerce_initial_store_pages_only', $filter );
+		}
+	}
+
+	/**
+	 * @testdox Should run initialization filters on a fresh site with store pages already hidden.
+	 */
+	public function test_initialize_coming_soon_filters_for_new_store(): void {
+		update_option( 'fresh_site', '1' );
+		update_option( 'woocommerce_coming_soon', 'yes' );
+		update_option( 'woocommerce_store_pages_only', 'yes' );
+		$coming_soon_filter = function () {
+			return 'no';
+		};
+		$scope_filter       = function () {
+			return 'yes';
+		};
+		add_filter( 'woocommerce_initial_coming_soon', $coming_soon_filter );
+		add_filter( 'woocommerce_initial_store_pages_only', $scope_filter );
+
+		try {
+			$request  = new WP_REST_Request( 'POST', self::ENDPOINT . '/initialize-coming-soon' );
+			$response = $this->server->dispatch( $request );
+
+			$this->assertTrue( $response->get_data(), 'New store initialization should succeed.' );
+			$this->assertSame( 'no', get_option( 'woocommerce_coming_soon' ), 'The coming soon filter should run for new stores.' );
+			$this->assertSame( 'yes', get_option( 'woocommerce_store_pages_only' ), 'The scope filter should override the fresh-site default.' );
+		} finally {
+			remove_filter( 'woocommerce_initial_coming_soon', $coming_soon_filter );
+			remove_filter( 'woocommerce_initial_store_pages_only', $scope_filter );
 		}
 	}
 

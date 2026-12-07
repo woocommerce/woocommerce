@@ -119,7 +119,7 @@ class LaunchYourStore {
 	}
 
 	/**
-	 * Initializes coming soon options unless coming soon is already enabled. Keeps the private link and share key.
+	 * Initializes coming soon options unless the whole site is already hidden. Keeps the private link and share key.
 	 *
 	 * @return bool|void
 	 */
@@ -130,16 +130,16 @@ class LaunchYourStore {
 			return;
 		}
 
-		if ( 'yes' === get_option( 'woocommerce_coming_soon' ) ) {
+		if ( 'yes' === get_option( 'woocommerce_coming_soon' ) && 'no' === get_option( 'woocommerce_store_pages_only' ) ) {
 			return true;
 		}
 
 		/**
 		 * Filters the initial coming soon state before it is saved.
 		 *
-		 * @param string $coming_soon Initial coming soon state, 'yes' or 'no'. Default 'yes'.
-		 *
 		 * @since 11.5.0
+		 *
+		 * @param string $coming_soon Initial coming soon state, 'yes' or 'no'. Default 'yes'.
 		 */
 		$coming_soon = apply_filters( 'woocommerce_initial_coming_soon', 'yes' );
 		$coming_soon = in_array( $coming_soon, array( 'yes', 'no' ), true ) ? $coming_soon : 'yes';
@@ -149,9 +149,9 @@ class LaunchYourStore {
 		/**
 		 * Filters whether the initial coming soon state applies only to store pages before it is saved.
 		 *
-		 * @param string $store_pages_only Initial store-pages-only state, 'yes' or 'no'. Default 'no' for fresh sites, 'yes' otherwise.
-		 *
 		 * @since 11.5.0
+		 *
+		 * @param string $store_pages_only Initial store-pages-only state, 'yes' or 'no'. Default 'no' for fresh sites, 'yes' otherwise.
 		 */
 		$filtered_store_pages_only = apply_filters( 'woocommerce_initial_store_pages_only', $store_pages_only );
 		$store_pages_only          = in_array( $filtered_store_pages_only, array( 'yes', 'no' ), true ) ? $filtered_store_pages_only : $store_pages_only;
