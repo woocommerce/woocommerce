@@ -12,7 +12,7 @@
  *
  * @see https://woocommerce.com/document/template-structure/
  * @package WooCommerce\Templates\Emails
- * @version 11.3.0
+ * @version 11.5.0
  */
 
 use Automattic\WooCommerce\Utilities\FeaturesUtil;
@@ -35,7 +35,7 @@ $email_improvements_enabled = FeaturesUtil::feature_is_enabled( 'email_improveme
 $display_section_divider = (bool) apply_filters( 'woocommerce_email_body_display_section_divider', true );
 
 ?>
-<?php if ( $display_section_divider ) : ?>
+<?php if ( $display_section_divider && ! $email_improvements_enabled ) : ?>
 	<hr style="border: 0; border-top: 1px solid #1E1E1E; border-top-color: rgba(30, 30, 30, 0.2); margin: 20px 0;">
 <?php endif; ?>
 <table id="addresses" cellspacing="0" cellpadding="0" style="width: 100%; vertical-align: top; margin-bottom: <?php echo $email_improvements_enabled ? '0' : '40px'; ?>; padding:0;" border="0" role="presentation">
