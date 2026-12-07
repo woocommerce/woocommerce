@@ -56,9 +56,11 @@ final class PriceDisplayPrecision {
 	 */
 	public static function is_price_changed( \WC_Product $product ): bool {
 		// set_price() after the product was read records a change, which may since have been set back to the saved price.
+		// A price set on a product saved without one (e.g. by a name-your-price extension) is a change too.
 		if ( array_key_exists( 'price', $product->get_changes() ) ) {
-			$saved = $product->get_data()['price'] ?? '';
-			if ( '' !== $saved && abs( (float) $product->get_price( 'edit' ) - (float) $saved ) > 1e-9 ) {
+			$saved   = $product->get_data()['price'] ?? '';
+			$current = $product->get_price( 'edit' );
+			if ( '' === $saved ? '' !== $current : abs( (float) $current - (float) $saved ) > 1e-9 ) {
 				return true;
 			}
 		}
