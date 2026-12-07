@@ -2192,13 +2192,12 @@ class WC_Product extends WC_Abstract_Legacy_Product {
 		if ( '' === $this->get_price() ) {
 			$price = apply_filters( 'woocommerce_empty_price_html', '', $this );
 		} else {
-			$including_tax = TaxDisplayMode::INCLUSIVE === get_option( 'woocommerce_tax_display_shop' );
-			// Round off float noise first, like the cart, so £1.41 less 20% VAT (1.1749999…) shows as £1.18, not £1.17.
-			$active_price    = round( (float) wc_get_price_to_display( $this ), wc_get_rounding_precision() );
+			$including_tax   = TaxDisplayMode::INCLUSIVE === get_option( 'woocommerce_tax_display_shop' );
+			$active_price    = wc_get_price_to_display( $this );
 			$active_decimals = PriceDisplayPrecision::get_decimals( $this, $including_tax );
 
 			if ( $this->is_on_sale() ) {
-				$regular_price    = round( (float) wc_get_price_to_display( $this, array( 'price' => $this->get_regular_price() ) ), wc_get_rounding_precision() );
+				$regular_price    = wc_get_price_to_display( $this, array( 'price' => $this->get_regular_price() ) );
 				$regular_decimals = PriceDisplayPrecision::get_decimals( $this, $including_tax, $this->get_regular_price() );
 
 				// Pass formatted prices only when they need more decimals than the store's, so filters keep getting numbers.
