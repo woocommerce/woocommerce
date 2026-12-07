@@ -12,7 +12,6 @@ import { createBlock } from '@wordpress/blocks';
 import {
 	Button,
 	Disabled,
-	Notice,
 	PanelBody,
 	Placeholder,
 	ToolbarGroup,
@@ -23,6 +22,9 @@ import { useDispatch, withDispatch, withSelect } from '@wordpress/data';
 import { useEffect, useState } from '@wordpress/element';
 import { __ } from '@wordpress/i18n';
 import { Icon, grid } from '@wordpress/icons';
+// The pinned @wordpress/eslint-plugin 25.6 predates Notice; version 28 recommends it.
+// eslint-disable-next-line @wordpress/use-recommended-components
+import { Notice } from '@wordpress/ui';
 import { getBlockMap } from '@woocommerce/utils/get-block-map';
 import { blocksConfig } from '@woocommerce/block-settings';
 import GridLayoutControl from '@woocommerce/editor-components/grid-layout-control';
@@ -205,17 +207,18 @@ const Edit = ( {
 					'woocommerce'
 				) }
 				<div className="wc-block-all-products-grid-item-template">
-					<Notice
+					<Notice.Root
 						className="wc-block-all-products__layout-notice"
-						status="info"
-						isDismissible={ false }
-						spokenMessage=""
+						intent="info"
+						spokenMessage={ null }
 					>
-						{ __(
-							'Edit the blocks inside the example below to change the content displayed for all products within the product grid.',
-							'woocommerce'
-						) }
-					</Notice>
+						<Notice.Description>
+							{ __(
+								'Edit the blocks inside the example below to change the content displayed for all products within the product grid.',
+								'woocommerce'
+							) }
+						</Notice.Description>
+					</Notice.Root>
 					<InnerBlockLayoutContextProvider
 						parentName="woocommerce/all-products"
 						parentClassName="wc-block-grid"
