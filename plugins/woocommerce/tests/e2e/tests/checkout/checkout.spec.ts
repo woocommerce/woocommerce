@@ -100,7 +100,9 @@ async function placeOrder( page: Page ) {
 		await page.evaluate( 'document.activeElement.blur()' );
 		await page.waitForFunction( () => {
 			return (
-				! window.wp.data.select( 'wc/store/checkout' ).isCalculating() &&
+				! window.wp.data
+					.select( 'wc/store/checkout' )
+					.isCalculating() &&
 				! window.wp.data
 					.select( 'wc/store/cart' )
 					.isShippingRateBeingSelected() &&
