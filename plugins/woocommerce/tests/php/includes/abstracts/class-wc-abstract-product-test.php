@@ -650,4 +650,38 @@ class WC_Abstract_Product_Test extends WC_Unit_Test_Case {
 		$this->assertSame( 'ZZ', $sut->get_customs_country_of_origin( 'edit' ), 'An invalid stored country should be read without throwing.' );
 		$this->assertSame( $description, $sut->get_customs_description( 'edit' ), 'An over-long stored description should be read without throwing.' );
 	}
+
+	/**
+	 * @testdox Shows a price without tax rounded like the cart, not lowered by float noise.
+	 */
+	public function test_get_price_html_rounds_price_without_tax_like_the_cart(): void {
+		update_option( 'woocommerce_calc_taxes', 'yes' );
+		update_option( 'woocommerce_prices_include_tax', 'yes' );
+		update_option( 'woocommerce_tax_display_shop', 'excl' );
+		WC_Tax::_insert_tax_rate(
+			array(
+				'tax_rate_country'  => '',
+				'tax_rate'          => '20.0000',
+				'tax_rate_name'     => 'VAT',
+				'tax_rate_priority' => '1',
+				'tax_rate_order'    => '1',
+				'tax_rate_class'    => '',
+			)
+		);
+		// 1.41 less 20% VAT is 1.175, which floats store as 1.17499…; since PHP 8.4, wc_price() shows that as 1.17.
+		$product = WC_Helper_Product::create_simple_product( true, array( 'regular_price' => '1.41' ) );
+		$on_sale = WC_Helper_Product::create_simple_product(
+			true,
+			array(
+				'regular_price' => '1.50',
+				'sale_price'    => '1.41',
+			)
+		);
+
+		$this->assertSame( wc_price( 1.18 ), $product->get_price_html(), 'Price' );
+		$this->assertSame( wc_format_sale_price( 1.25, 1.18 ), $on_sale->get_price_html(), 'Sale price' );
+
+		update_option( 'woocommerce_calc_taxes', 'no' );
+		update_option( 'woocommerce_prices_include_tax', 'no' );
+	}
 }

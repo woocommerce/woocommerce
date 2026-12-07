@@ -2187,10 +2187,16 @@ class WC_Product extends WC_Abstract_Legacy_Product {
 	public function get_price_html( $deprecated = '' ) {
 		if ( '' === $this->get_price() ) {
 			$price = apply_filters( 'woocommerce_empty_price_html', '', $this );
-		} elseif ( $this->is_on_sale() ) {
-			$price = wc_format_sale_price( wc_get_price_to_display( $this, array( 'price' => $this->get_regular_price() ) ), wc_get_price_to_display( $this ) ) . $this->get_price_suffix();
 		} else {
-			$price = wc_price( wc_get_price_to_display( $this ) ) . $this->get_price_suffix();
+			// Round off float noise first, like the cart, so 1.41 less 20% VAT (1.1749999…) shows as 1.18, not 1.17.
+			$active_price = round( (float) wc_get_price_to_display( $this ), wc_get_rounding_precision() );
+
+			if ( $this->is_on_sale() ) {
+				$regular_price = round( (float) wc_get_price_to_display( $this, array( 'price' => $this->get_regular_price() ) ), wc_get_rounding_precision() );
+				$price         = wc_format_sale_price( $regular_price, $active_price ) . $this->get_price_suffix();
+			} else {
+				$price = wc_price( $active_price ) . $this->get_price_suffix();
+			}
 		}
 
 		return apply_filters( 'woocommerce_get_price_html', $price, $this );
