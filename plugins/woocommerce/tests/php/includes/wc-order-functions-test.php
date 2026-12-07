@@ -51,6 +51,8 @@ class WC_Order_Functions_Test extends \WC_Unit_Test_Case {
 			'full_notification' => 'woocommerce_order_fully_refunded',
 			'final_hook'        => 'woocommerce_refund_created',
 			'manual'            => 'woocommerce_order_partially_refunded',
+			'note_exception'    => 'woocommerce_order_partially_refunded',
+			'note_error'        => 'woocommerce_order_partially_refunded',
 		);
 		$failure = static function ( $value ) use ( $stage ) {
 			if ( 'paid_save' === $stage && ! $value->get_refunded_payment( 'edit' ) ) {
@@ -61,6 +63,18 @@ class WC_Order_Functions_Test extends \WC_Unit_Test_Case {
 		if ( isset( $hooks[ $stage ] ) ) {
 			add_filter( $hooks[ $stage ], $failure );
 		}
+		$note_failure = static function ( $data ) use ( $stage ) {
+			if ( false !== strpos( $data['comment_content'], 'Do not refund again.' ) ) {
+				if ( 'note_exception' === $stage ) {
+					throw new Exception( 'Synthetic order note failure' );
+				}
+				if ( 'note_error' === $stage ) {
+					throw new Error( 'Synthetic order note error' );
+				}
+			}
+			return $data;
+		};
+		add_filter( 'woocommerce_new_order_note_data', $note_failure );
 
 		try {
 			$result = wc_create_refund(
@@ -76,15 +90,25 @@ class WC_Order_Functions_Test extends \WC_Unit_Test_Case {
 				remove_filter( $hooks[ $stage ], $failure );
 			}
 			$controller->payment_gateways = $original_gateways;
+			remove_filter( 'woocommerce_new_order_note_data', $note_failure );
 		}
 
 		$fresh_order = wc_get_order( $order->get_id() );
 		$refunds     = $fresh_order->get_refunds();
+		$warnings    = array_values(
+			array_filter(
+				wc_get_order_notes( array( 'order_id' => $order->get_id() ) ),
+				static function ( $note ) {
+					return false !== strpos( $note->content, 'Do not refund again.' );
+				}
+			)
+		);
 		if ( $before_payment || 'rejected' === $stage ) {
 			$this->assertWPError( $result );
 			$this->assertNotSame( 'woocommerce_refund_post_payment_error', $result->get_error_code() );
 			$this->assertCount( 0, $refunds, 'A failed or manual refund must retain the existing cleanup behavior.' );
 			$this->assertEquals( 0, $fresh_order->get_total_refunded() );
+			$this->assertCount( 0, $warnings, 'Unpaid refunds must not leave a gateway-success warning.' );
 			return;
 		}
 
@@ -95,6 +119,7 @@ class WC_Order_Functions_Test extends \WC_Unit_Test_Case {
 		$this->assertSame( 'paid_save' !== $stage, $refund->get_refunded_payment( 'edit' ) );
 		if ( 'success' === $stage ) {
 			$this->assertInstanceOf( WC_Order_Refund::class, $result );
+			$this->assertCount( 0, $warnings, 'Successful processing must not leave a failure warning.' );
 			return;
 		}
 
@@ -103,6 +128,14 @@ class WC_Order_Functions_Test extends \WC_Unit_Test_Case {
 		$this->assertSame( $refund->get_id(), $result->get_error_data()['refund_id'] );
 		$this->assertTrue( $result->get_error_data()['refunded_payment'] );
 		$this->assertStringContainsString( 'Do not refund again.', $result->get_error_message() );
+		$this->assertStringContainsString( 'Synthetic refund processing failure', $result->get_error_message(), 'A note failure must not replace the original error.' );
+		if ( in_array( $stage, array( 'note_exception', 'note_error' ), true ) ) {
+			$this->assertCount( 0, $warnings, 'The simulated note failure must not prevent returning the payment outcome.' );
+		} else {
+			$this->assertCount( 1, $warnings, 'The order must retain exactly one warning for the failed refund processing.' );
+			$this->assertSame( $result->get_error_message(), $warnings[0]->content );
+			$this->assertFalse( $warnings[0]->customer_note, 'The failure warning must be private, not sent to the customer.' );
+		}
 	}
 
 	/**
@@ -122,6 +155,8 @@ class WC_Order_Functions_Test extends \WC_Unit_Test_Case {
 			'full refund notification fails' => array( 'full_notification' ),
 			'final hook fails'               => array( 'final_hook' ),
 			'manual refund'                  => array( 'manual' ),
+			'note callback throws exception' => array( 'note_exception' ),
+			'note callback throws error'     => array( 'note_error' ),
 		);
 	}
 

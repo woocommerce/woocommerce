@@ -789,7 +789,7 @@ function wc_create_refund( $args = array() ) {
 
 	} catch ( Exception $e ) {
 		if ( $payment_refunded && isset( $refund ) ) {
-			return new WP_Error(
+			$error = new WP_Error(
 				'woocommerce_refund_post_payment_error',
 				sprintf(
 					/* translators: 1: refund ID, 2: processing error message. */
@@ -803,6 +803,17 @@ function wc_create_refund( $args = array() ) {
 					'refunded_payment' => true,
 				)
 			);
+
+			try {
+				if ( isset( $order ) && $order instanceof WC_Order ) {
+					$order->add_order_note( $error->get_error_message() );
+				}
+			} catch ( Throwable $note_error ) {
+				// A failed note must not replace the original error or undo the gateway refund.
+				return $error;
+			}
+
+			return $error;
 		}
 
 		if ( isset( $refund ) && is_a( $refund, 'WC_Order_Refund' ) ) {
