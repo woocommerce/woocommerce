@@ -77,7 +77,7 @@ class Video extends Cover {
 	}
 
 	/**
-	 * The poster box: the poster as the background of a cell whose height follows the poster's aspect ratio
+	 * The poster box: the poster as the background of a cell whose height follows the video's aspect ratio
 	 * at any width, with the play button centered in it. Without a poster, the cell has a plain dark background. Email clients can't position one element over
 	 * another, so the cell's height comes from two transparent spacer images of a fixed 1:32 shape whose
 	 * width is a percentage of the cell. Outlook for Windows ignores CSS backgrounds and percentage
@@ -85,7 +85,7 @@ class Video extends Cover {
 	 *
 	 * @param string $poster_url Poster URL, or '' for none.
 	 * @param string $link_url URL the play button links to, or '' for none.
-	 * @param float  $aspect_ratio Poster aspect ratio (width / height).
+	 * @param float  $aspect_ratio Video aspect ratio (width / height); the poster is cropped to it.
 	 * @param int    $block_width Width in px inside the block's padding and border.
 	 * @return string Poster box HTML.
 	 */
@@ -150,7 +150,7 @@ class Video extends Cover {
 	 * Share of the block width the poster box takes. A portrait video's box is narrowed
 	 * so it is never taller than the block is wide; return 1.0 to give it the full width.
 	 *
-	 * @param float $aspect_ratio Poster aspect ratio (width / height).
+	 * @param float $aspect_ratio Video aspect ratio (width / height).
 	 * @return float Share of the block width, from 0.5 to 1.
 	 */
 	private function get_box_share( float $aspect_ratio ): float {
