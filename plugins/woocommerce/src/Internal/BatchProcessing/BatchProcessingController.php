@@ -237,13 +237,18 @@ class BatchProcessingController {
 		try {
 			/*
 			 * Drop any request-cached copy so the read below reflects writes committed by concurrent requests
-			 * that landed after this request first read the option. Both the per-option entry AND the shared
-			 * 'notoptions' entry must be cleared: when the option does not yet exist (first enqueue, or after a
-			 * corrupted option was deleted), get_option() short-circuits on a stale 'notoptions' hit and would
-			 * otherwise return the default empty list even though a concurrent request just created the row.
+			 * that landed after this request first read the option. When the option does not yet exist (first
+			 * enqueue, or after a corrupted option was deleted), get_option() short-circuits on a stale
+			 * 'notoptions' hit and would otherwise return the default empty list even though a concurrent
+			 * request just created the row.
 			 */
 			wp_cache_delete( self::ENQUEUED_PROCESSORS_OPTION_NAME, 'options' );
-			wp_cache_delete( 'notoptions', 'options' );
+			// 'notoptions' is shared by every missing option on the site, so remove only this option's name from it.
+			$notoptions = wp_cache_get( 'notoptions', 'options' );
+			if ( is_array( $notoptions ) && isset( $notoptions[ self::ENQUEUED_PROCESSORS_OPTION_NAME ] ) ) {
+				unset( $notoptions[ self::ENQUEUED_PROCESSORS_OPTION_NAME ] );
+				wp_cache_set( 'notoptions', $notoptions, 'options' );
+			}
 			$current = $this->get_enqueued_processors();
 			$updated = $mutator( $current );
 			if ( $updated !== $current ) {

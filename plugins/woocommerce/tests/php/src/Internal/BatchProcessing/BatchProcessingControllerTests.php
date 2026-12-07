@@ -248,6 +248,53 @@ class BatchProcessingControllerTests extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Enqueuing sees a list created by a concurrent request even when this request cached the option as missing.
+	 */
+	public function test_enqueue_processor_ignores_stale_notoptions_entry(): void {
+		global $wpdb;
+
+		delete_option( BatchProcessingController::ENQUEUED_PROCESSORS_OPTION_NAME );
+		// Caches the option as missing in 'notoptions' for this request.
+		$this->assertSame( array(), $this->sut->get_enqueued_processors() );
+
+		// A concurrent request created the option after this request cached it as missing.
+		$wpdb->insert(
+			$wpdb->options,
+			array(
+				'option_name'  => BatchProcessingController::ENQUEUED_PROCESSORS_OPTION_NAME,
+				'option_value' => maybe_serialize( array( 'Processor\\B' ) ),
+				'autoload'     => 'off',
+			)
+		);
+
+		$this->sut->enqueue_processor( 'Processor\\A' );
+
+		$this->assertSame(
+			array( 'Processor\\B', 'Processor\\A' ),
+			$this->sut->get_enqueued_processors(),
+			'Enqueuing must read past the stale notoptions entry and merge with the concurrently-created list.'
+		);
+	}
+
+	/**
+	 * @testdox Enqueuing and removing a processor leaves other options' notoptions entries in place.
+	 */
+	public function test_mutations_keep_unrelated_notoptions_entries(): void {
+		$unrelated = 'wc_test_unrelated_missing_option';
+		get_option( $unrelated );
+		$this->assertArrayHasKey( $unrelated, (array) wp_cache_get( 'notoptions', 'options' ) );
+
+		$this->sut->enqueue_processor( 'Processor\\A' );
+		$this->sut->remove_processor( 'Processor\\A' );
+
+		$this->assertArrayHasKey(
+			$unrelated,
+			(array) wp_cache_get( 'notoptions', 'options' ),
+			'Mutating the enqueued list must not evict other options from the shared notoptions cache.'
+		);
+	}
+
+	/**
 	 * @testdox Removing a processor re-reads the freshest list, so a concurrently-added processor is not dropped.
 	 */
 	public function test_remove_processor_uses_fresh_state(): void {

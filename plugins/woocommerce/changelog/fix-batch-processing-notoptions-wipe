@@ -1,0 +1,4 @@
+Significance: patch
+Type: performance
+
+Remove only the batch processing option from the notoptions cache instead of clearing the whole cache.
