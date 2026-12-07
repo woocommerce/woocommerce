@@ -7,6 +7,7 @@ declare( strict_types = 1 );
 
 namespace Automattic\WooCommerce\Internal\Admin\Settings\Search;
 
+use Automattic\WooCommerce\Admin\Settings\Search\SearchProviderRegistry;
 use Automattic\WooCommerce\Enums\SettingsSearchResultKind;
 use Automattic\WooCommerce\Internal\Admin\Settings\Payments;
 use Automattic\WooCommerce\Internal\Admin\Settings\PaymentsProviders;

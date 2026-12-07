@@ -65,11 +65,11 @@ class SettingsSearch {
 	private SettingsApiCrawler $api_crawler;
 
 	/**
-	 * The registry of search providers.
+	 * The builder of the entries of the search providers.
 	 *
-	 * @var SearchProviderRegistry
+	 * @var SearchProviderEntries
 	 */
-	private SearchProviderRegistry $provider_registry;
+	private SearchProviderEntries $provider_entries;
 
 	/**
 	 * The cache of the settings search.
@@ -97,16 +97,16 @@ class SettingsSearch {
 	 *
 	 * @internal
 	 *
-	 * @param SettingsPagesCrawler   $pages_crawler     The crawler of settings pages.
-	 * @param SettingsApiCrawler     $api_crawler       The crawler of form fields objects.
-	 * @param SearchProviderRegistry $provider_registry The registry of search providers.
-	 * @param SearchCache            $cache             The cache of the settings search.
+	 * @param SettingsPagesCrawler  $pages_crawler     The crawler of settings pages.
+	 * @param SettingsApiCrawler    $api_crawler       The crawler of form fields objects.
+	 * @param SearchProviderEntries $provider_entries The builder of the entries of the search providers.
+	 * @param SearchCache           $cache             The cache of the settings search.
 	 */
-	final public function init( SettingsPagesCrawler $pages_crawler, SettingsApiCrawler $api_crawler, SearchProviderRegistry $provider_registry, SearchCache $cache ): void {
-		$this->pages_crawler     = $pages_crawler;
-		$this->api_crawler       = $api_crawler;
-		$this->provider_registry = $provider_registry;
-		$this->cache             = $cache;
+	final public function init( SettingsPagesCrawler $pages_crawler, SettingsApiCrawler $api_crawler, SearchProviderEntries $provider_entries, SearchCache $cache ): void {
+		$this->pages_crawler    = $pages_crawler;
+		$this->api_crawler      = $api_crawler;
+		$this->provider_entries = $provider_entries;
+		$this->cache            = $cache;
 	}
 
 	/**
@@ -341,7 +341,7 @@ class SettingsSearch {
 
 		$settings = $this->get_settings();
 		$entries  = $settings['entries'];
-		foreach ( $this->provider_registry->get_entries( $settings ) as $entry ) {
+		foreach ( $this->provider_entries->get_entries( $settings ) as $entry ) {
 			$entries[ SearchEntries::get_key( $entry ) ] = $entry;
 		}
 

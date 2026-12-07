@@ -3,9 +3,10 @@ declare( strict_types = 1 );
 
 namespace Automattic\WooCommerce\Tests\Internal\Admin\Settings\Search;
 
+use Automattic\WooCommerce\Admin\Settings\Search\SearchProviderRegistry;
 use Automattic\WooCommerce\Internal\Admin\Settings\Search\SearchCache;
 use Automattic\WooCommerce\Internal\Admin\Settings\Search\SearchOptions;
-use Automattic\WooCommerce\Internal\Admin\Settings\Search\SearchProviderRegistry;
+use Automattic\WooCommerce\Internal\Admin\Settings\Search\SearchProviderEntries;
 use Automattic\WooCommerce\Internal\Admin\Settings\Search\SettingsApiCrawler;
 use Automattic\WooCommerce\Internal\Admin\Settings\Search\SettingsPagesCrawler;
 use Automattic\WooCommerce\Internal\Admin\Settings\Search\SettingsSearch;
@@ -50,10 +51,12 @@ class SettingsSearchTest extends WC_Unit_Test_Case {
 	private function create_sut(): SettingsSearch {
 		$registry = new SearchProviderRegistry();
 		$cache    = new SearchCache();
-		$registry->init( new SearchOptions(), $cache );
+		$registry->init( new SearchOptions() );
+		$providers = new SearchProviderEntries();
+		$providers->init( $cache, $registry );
 
 		$sut = new SettingsSearch();
-		$sut->init( new SettingsPagesCrawler(), new SettingsApiCrawler(), $registry, $cache );
+		$sut->init( new SettingsPagesCrawler(), new SettingsApiCrawler(), $providers, $cache );
 		return $sut;
 	}
 
@@ -425,9 +428,11 @@ class SettingsSearchTest extends WC_Unit_Test_Case {
 		};
 		$cache    = new SearchCache();
 		$registry = new SearchProviderRegistry();
-		$registry->init( new SearchOptions(), $cache );
+		$registry->init( new SearchOptions() );
+		$providers = new SearchProviderEntries();
+		$providers->init( $cache, $registry );
 		$sut = new SettingsSearch();
-		$sut->init( $pages, new SettingsApiCrawler(), $registry, $cache );
+		$sut->init( $pages, new SettingsApiCrawler(), $providers, $cache );
 
 		$titles = array_column( $sut->search( 'habilitar impuestos' )['results'], 'title' );
 

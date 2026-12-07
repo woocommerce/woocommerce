@@ -3,10 +3,11 @@ declare( strict_types = 1 );
 
 namespace Automattic\WooCommerce\Tests\Internal\Admin\Settings\Search;
 
+use Automattic\WooCommerce\Admin\Settings\Search\SearchProviderRegistry;
 use Automattic\Jetpack\Constants;
 use Automattic\WooCommerce\Internal\Admin\Settings\Search\SearchCache;
 use Automattic\WooCommerce\Internal\Admin\Settings\Search\SearchOptions;
-use Automattic\WooCommerce\Internal\Admin\Settings\Search\SearchProviderRegistry;
+use Automattic\WooCommerce\Internal\Admin\Settings\Search\SearchProviderEntries;
 use Automattic\WooCommerce\Internal\Admin\Settings\Search\SettingsApiCrawler;
 use Automattic\WooCommerce\Internal\Admin\Settings\Search\SettingsPagesCrawler;
 use Automattic\WooCommerce\Internal\Admin\Settings\Search\SettingsSearch;
@@ -141,9 +142,11 @@ class SearchCacheTest extends WC_Unit_Test_Case {
 
 		$cache    = new SearchCache();
 		$registry = new SearchProviderRegistry();
-		$registry->init( new SearchOptions(), $cache );
+		$registry->init( new SearchOptions() );
+		$providers = new SearchProviderEntries();
+		$providers->init( $cache, $registry );
 		$search = new SettingsSearch();
-		$search->init( $pages, new SettingsApiCrawler(), $registry, $cache );
+		$search->init( $pages, new SettingsApiCrawler(), $providers, $cache );
 
 		return $search;
 	}

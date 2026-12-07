@@ -7,6 +7,7 @@ declare( strict_types = 1 );
 
 namespace Automattic\WooCommerce\Internal\Admin\Settings\Search;
 
+use Automattic\WooCommerce\Admin\Settings\Search\SettingsSearch;
 use Automattic\WooCommerce\Enums\SettingsSearchResultKind;
 
 defined( 'ABSPATH' ) || exit;
@@ -22,12 +23,12 @@ class SearchEntries {
 	/**
 	 * Query argument with the id of the setting to locate when a settings screen opens.
 	 */
-	public const HIGHLIGHT_ARG = 'wc_settings_highlight';
+	public const HIGHLIGHT_ARG = SettingsSearch::HIGHLIGHT_ARG;
 
 	/**
 	 * Query argument with the searched text, used for the results screen and to mark the terms on arrival.
 	 */
-	public const SEARCH_ARG = 'wc_settings_search';
+	public const SEARCH_ARG = SettingsSearch::SEARCH_ARG;
 
 	/**
 	 * Sections of the Payments tab that are screens of the Payments app, with their route in it.

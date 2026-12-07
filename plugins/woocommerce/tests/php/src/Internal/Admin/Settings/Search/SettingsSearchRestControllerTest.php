@@ -3,9 +3,10 @@ declare( strict_types = 1 );
 
 namespace Automattic\WooCommerce\Tests\Internal\Admin\Settings\Search;
 
+use Automattic\WooCommerce\Admin\Settings\Search\SearchProviderRegistry;
 use Automattic\WooCommerce\Internal\Admin\Settings\Search\SearchCache;
 use Automattic\WooCommerce\Internal\Admin\Settings\Search\SearchOptions;
-use Automattic\WooCommerce\Internal\Admin\Settings\Search\SearchProviderRegistry;
+use Automattic\WooCommerce\Internal\Admin\Settings\Search\SearchProviderEntries;
 use Automattic\WooCommerce\Internal\Admin\Settings\Search\SettingsApiCrawler;
 use Automattic\WooCommerce\Internal\Admin\Settings\Search\SettingsPagesCrawler;
 use Automattic\WooCommerce\Internal\Admin\Settings\Search\SettingsSearch;
@@ -89,9 +90,11 @@ class SettingsSearchRestControllerTest extends WC_REST_Unit_Test_Case {
 	private function create_search(): SettingsSearch {
 		$cache    = new SearchCache();
 		$registry = new SearchProviderRegistry();
-		$registry->init( new SearchOptions(), $cache );
+		$registry->init( new SearchOptions() );
+		$providers = new SearchProviderEntries();
+		$providers->init( $cache, $registry );
 		$search = new SettingsSearch();
-		$search->init( new SettingsPagesCrawler(), new SettingsApiCrawler(), $registry, $cache );
+		$search->init( new SettingsPagesCrawler(), new SettingsApiCrawler(), $providers, $cache );
 
 		return $search;
 	}
