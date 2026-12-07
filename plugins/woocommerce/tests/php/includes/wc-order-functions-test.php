@@ -18,6 +18,114 @@ use Automattic\WooCommerce\Utilities\OrderUtil;
  */
 class WC_Order_Functions_Test extends \WC_Unit_Test_Case {
 	/**
+	 * @testdox Gateway refunds survive subsequent processing failures without another gateway call.
+	 *
+	 * @dataProvider data_provider_refund_payment_failures
+	 * @param string $stage Failure stage.
+	 */
+	public function test_wc_create_refund_payment_failures( string $stage ): void {
+		$order = WC_Helper_Order::create_order();
+		$order->set_total( 100 );
+		$order->set_payment_method( 'issue_71705' );
+		$order->save();
+
+		$gateway           = $this->getMockBuilder( WC_Payment_Gateway::class )->disableOriginalConstructor()->onlyMethods( array( 'supports', 'process_refund' ) )->getMock();
+		$gateway->id       = 'issue_71705';
+		$controller        = WC_Payment_Gateways::instance();
+		$original_gateways = $controller->payment_gateways();
+
+		$controller->payment_gateways[ $gateway->id ] = $gateway;
+		$gateway->method( 'supports' )->willReturn( true );
+		$before_payment = in_array( $stage, array( 'before_payment', 'manual' ), true );
+		$gateway->expects( $before_payment ? $this->never() : $this->once() )
+			->method( 'process_refund' )
+			->willReturn( 'rejected' === $stage ? new WP_Error( 'rejected', 'Gateway rejected refund' ) : true );
+
+		$amount  = 'full_notification' === $stage ? 100 : 25;
+		$hooks   = array(
+			'before_payment'    => 'woocommerce_create_refund',
+			'paid_save'         => 'woocommerce_before_order_refund_object_save',
+			'parent_save'       => 'woocommerce_before_order_object_save',
+			'restock'           => 'woocommerce_can_restock_refunded_items',
+			'notification'      => 'woocommerce_order_partially_refunded',
+			'full_notification' => 'woocommerce_order_fully_refunded',
+			'final_hook'        => 'woocommerce_refund_created',
+			'manual'            => 'woocommerce_order_partially_refunded',
+		);
+		$failure = static function ( $value ) use ( $stage ) {
+			if ( 'paid_save' === $stage && ! $value->get_refunded_payment( 'edit' ) ) {
+				return;
+			}
+			throw new Exception( 'Synthetic refund processing failure' );
+		};
+		if ( isset( $hooks[ $stage ] ) ) {
+			add_filter( $hooks[ $stage ], $failure );
+		}
+
+		try {
+			$result = wc_create_refund(
+				array(
+					'order_id'       => $order->get_id(),
+					'amount'         => $amount,
+					'refund_payment' => 'manual' !== $stage,
+					'restock_items'  => 'restock' === $stage,
+				)
+			);
+		} finally {
+			if ( isset( $hooks[ $stage ] ) ) {
+				remove_filter( $hooks[ $stage ], $failure );
+			}
+			$controller->payment_gateways = $original_gateways;
+		}
+
+		$fresh_order = wc_get_order( $order->get_id() );
+		$refunds     = $fresh_order->get_refunds();
+		if ( $before_payment || 'rejected' === $stage ) {
+			$this->assertWPError( $result );
+			$this->assertNotSame( 'woocommerce_refund_post_payment_error', $result->get_error_code() );
+			$this->assertCount( 0, $refunds, 'A failed or manual refund must retain the existing cleanup behavior.' );
+			$this->assertEquals( 0, $fresh_order->get_total_refunded() );
+			return;
+		}
+
+		$this->assertCount( 1, $refunds, 'Exactly one refund must remain after the gateway accepts it.' );
+		$refund = reset( $refunds );
+		$this->assertEquals( $amount, $fresh_order->get_total_refunded() );
+		$this->assertEquals( 100 - $amount, $fresh_order->get_remaining_refund_amount() );
+		$this->assertSame( 'paid_save' !== $stage, $refund->get_refunded_payment( 'edit' ) );
+		if ( 'success' === $stage ) {
+			$this->assertInstanceOf( WC_Order_Refund::class, $result );
+			return;
+		}
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'woocommerce_refund_post_payment_error', $result->get_error_code() );
+		$this->assertSame( $refund->get_id(), $result->get_error_data()['refund_id'] );
+		$this->assertTrue( $result->get_error_data()['refunded_payment'] );
+		$this->assertStringContainsString( 'Do not refund again.', $result->get_error_message() );
+	}
+
+	/**
+	 * Refund processing outcomes.
+	 *
+	 * @return array
+	 */
+	public static function data_provider_refund_payment_failures(): array {
+		return array(
+			'success'                        => array( 'success' ),
+			'gateway rejection'              => array( 'rejected' ),
+			'before gateway'                 => array( 'before_payment' ),
+			'paid save fails'                => array( 'paid_save' ),
+			'parent save fails'              => array( 'parent_save' ),
+			'restock fails'                  => array( 'restock' ),
+			'notification fails'             => array( 'notification' ),
+			'full refund notification fails' => array( 'full_notification' ),
+			'final hook fails'               => array( 'final_hook' ),
+			'manual refund'                  => array( 'manual' ),
+		);
+	}
+
+	/**
 	 * Test that wc_restock_refunded_items() preserves order item stock metadata.
 	 */
 	public function test_wc_restock_refunded_items_stock_metadata() {

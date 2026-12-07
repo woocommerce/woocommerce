@@ -360,6 +360,10 @@ class OrderRefundCreate extends AbstractDomainAbility implements AbilityDefiniti
 			return array( 'refund' => $formatted );
 		}
 
+		if ( is_wp_error( $result ) && 'woocommerce_refund_post_payment_error' === $result->get_error_code() ) {
+			return new \WP_Error( 'woocommerce_ability_order_refund_incomplete', $result->get_error_message(), $result->get_error_data() );
+		}
+
 		$made = $tagged ?? $candidate;
 		if ( null !== $made && $made->get_id() > 0 && wc_get_order( $made->get_id() ) instanceof \WC_Order_Refund ) {
 			if ( null === $tagged && $made->get_refunded_payment( 'edit' ) ) {
@@ -448,8 +452,8 @@ class OrderRefundCreate extends AbstractDomainAbility implements AbilityDefiniti
 	}
 
 	/**
-	 * The error of a wc_create_refund() call that failed. It deletes the refund on any failure, also after the
-	 * gateway or a refund callback moved the money, so the error says when a retry could refund twice.
+	 * The error of a failed wc_create_refund() call that did not retain its refund.
+	 * An extension may have moved money in a callback, so the error warns against retrying.
 	 *
 	 * @param mixed          $result        Result of wc_create_refund().
 	 * @param int            $order_id       Order ID.
