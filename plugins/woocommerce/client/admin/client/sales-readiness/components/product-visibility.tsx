@@ -24,7 +24,7 @@ export const ProductVisibility = ( {
 	visibility: ShoppingView[ 'visibility' ];
 } ) => (
 	// Sales readiness links here when no product can be listed.
-	<div id="wc-agentic-commerce-visibility">
+	<div id="wc-ai-tools-visibility">
 		{ visibility.empty ? (
 			<Text variant="body-md" className="wc-sales-readiness__muted">
 				{ visibility.empty }
