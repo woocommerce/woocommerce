@@ -277,4 +277,32 @@ class WC_REST_Tax_Classes_Controller_Test extends WC_REST_Unit_Test_Case {
 		$this->assertNotWPError( $deleted, 'A direct delete with a legacy slug should find the class.' );
 		$this->assertFalse( WC_Tax::get_tax_class_by( 'slug', $slug ), 'The class should be gone.' );
 	}
+
+	/**
+	 * @testdox A slug repeated as a query parameter reaches the handler unnormalized, like a direct call.
+	 *
+	 * WordPress gives a query parameter precedence over the matched path segment, so this value
+	 * stands in for the path. The route this replaced had the handler sanitize it, which answered
+	 * for whichever class the stripped value reached.
+	 */
+	public function test_slug_query_parameter_needing_punctuation_stripped_is_refused(): void {
+		$slug = WC_Tax::create_tax_class( 'Lowered rate' )['slug'];
+
+		$read = $this->do_rest_request( 'taxes/classes/' . $slug, 'GET', null, array( 'slug' => 'Lowered.rate' ) );
+
+		$this->assertEquals( 404, $read->get_status(), 'A query override reaching the slug only through sanitize_title() should report a missing class.' );
+
+		$delete = $this->do_rest_request(
+			'taxes/classes/' . $slug,
+			'DELETE',
+			null,
+			array(
+				'slug'  => 'Lowered.rate',
+				'force' => true,
+			)
+		);
+
+		$this->assertEquals( 404, $delete->get_status(), 'The delete path should refuse it the same way.' );
+		$this->assertSame( $slug, WC_Tax::get_tax_class_by( 'slug', $slug )['slug'], 'The class named in the path should survive.' );
+	}
 }
