@@ -4,6 +4,7 @@
 import React from 'react';
 import { __ } from '@wordpress/i18n';
 import { Icon, check } from '@wordpress/icons';
+import { VisuallyHidden } from '@wordpress/ui';
 
 /**
  * Internal dependencies
@@ -64,6 +65,13 @@ const Stepper: React.FC< StepperProps > = ( { currentStep } ) => (
 					<span className="woocommerce-fulfillment-importer-stepper__label">
 						{ step.label }
 					</span>
+					{ /* The check icon is hidden from assistive tech. */ }
+					{ status === 'completed' ? (
+						<VisuallyHidden render={ <span /> }>
+							{ ' ' }
+							{ __( '(completed)', 'woocommerce' ) }
+						</VisuallyHidden>
+					) : null }
 				</li>
 			);
 		} ) }
@@ -71,4 +79,3 @@ const Stepper: React.FC< StepperProps > = ( { currentStep } ) => (
 );
 
 export default Stepper;
-export { STEPS };

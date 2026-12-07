@@ -7,7 +7,7 @@ import { render, screen } from '@testing-library/react';
 /**
  * Internal dependencies
  */
-import Stepper, { STEPS } from '../stepper';
+import Stepper from '../stepper';
 
 describe( 'Stepper', () => {
 	it( 'renders the four steps in an ordered list with the active one marked aria-current', () => {
@@ -15,7 +15,7 @@ describe( 'Stepper', () => {
 
 		const list = screen.getByRole( 'list', { name: /import steps/i } );
 		const items = list.querySelectorAll( 'li' );
-		expect( items ).toHaveLength( STEPS.length );
+		expect( items ).toHaveLength( 4 );
 
 		const current = list.querySelector( '[aria-current="step"]' );
 		expect( current ).not.toBeNull();
@@ -39,5 +39,17 @@ describe( 'Stepper', () => {
 		expect( document.querySelectorAll( '.is-completed' ) ).toHaveLength(
 			3
 		);
+	} );
+
+	it( 'tells assistive tech which steps are completed', () => {
+		render( <Stepper currentStep="import" /> );
+
+		const items = screen.getAllByRole( 'listitem' );
+		expect( items.map( ( item ) => item.textContent ) ).toEqual( [
+			'Upload (completed)',
+			'Mapping (completed)',
+			'3Import',
+			'4Summary',
+		] );
 	} );
 } );
