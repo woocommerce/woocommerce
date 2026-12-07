@@ -73,7 +73,11 @@ class ProductsControllerTest extends WC_Unit_Test_Case {
 	 * @return void
 	 */
 	public static function wpSetUpBeforeClass() {
-		self::$administrator_id = self::create_super_admin();
+		self::$administrator_id = self::factory()->user->create(
+			array(
+				'role' => 'administrator',
+			)
+		);
 
 		self::with_direct_product_attribute_lookup_updates(
 			static function () {
@@ -2823,6 +2827,9 @@ class ProductsControllerTest extends WC_Unit_Test_Case {
 	 * @testdox Should strip sensitive fields from response when author views a published product.
 	 */
 	public function test_get_published_product_as_author_strips_sensitive_fields(): void {
+		// Only super admins can add new download directories on multisite.
+		wp_set_current_user( self::create_super_admin() );
+
 		$download = new \WC_Product_Download();
 		$download->set_file( 'https://example.com/secret-file.zip' );
 		$download->set_name( 'Secret File' );
@@ -2895,6 +2902,8 @@ class ProductsControllerTest extends WC_Unit_Test_Case {
 	 */
 	public function test_get_product_as_shop_manager_includes_sensitive_fields(): void {
 		$this->enable_cogs_feature();
+		// Only super admins can add new download directories on multisite.
+		wp_set_current_user( self::create_super_admin() );
 
 		$download = new \WC_Product_Download();
 		$download->set_file( 'https://example.com/secret-file.zip' );

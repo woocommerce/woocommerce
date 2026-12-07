@@ -46,7 +46,7 @@ class WC_Abstract_Product_Test extends WC_Unit_Test_Case {
 		parent::set_up();
 
 		self::enable_direct_product_attribute_lookup_updates();
-		$this->admin_user           = self::create_super_admin();
+		$this->admin_user           = self::factory()->user->create( array( 'role' => 'administrator' ) );
 		$this->shop_manager_user    = self::factory()->user->create( array( 'role' => 'shop_manager' ) );
 		$this->download_directories = wc_get_container()->get( Download_Directories::class );
 
@@ -159,7 +159,8 @@ class WC_Abstract_Product_Test extends WC_Unit_Test_Case {
 	 * @testdox Confirm admin-level users can update product downloads, even if the new path is initially unapproved.
 	 */
 	public function test_updating_of_product_downloads_by_admin_user() {
-		wp_set_current_user( $this->admin_user );
+		// Only super admins can add new download directories on multisite.
+		wp_set_current_user( self::create_super_admin() );
 		$downloads   = $this->product->get_downloads();
 		$downloads[] = array(
 			'id'   => '',
