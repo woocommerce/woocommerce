@@ -31,6 +31,11 @@ class SettingsSearch {
 	public const DEFAULT_PER_PAGE = 10;
 
 	/**
+	 * Seconds until the collected settings screens expire, for the changes that don't change their cache key.
+	 */
+	private const SETTINGS_EXPIRATION = DAY_IN_SECONDS;
+
+	/**
 	 * The crawler of settings pages.
 	 *
 	 * @var SettingsPagesCrawler
@@ -52,6 +57,13 @@ class SettingsSearch {
 	private SearchProviderRegistry $provider_registry;
 
 	/**
+	 * The cache of the settings search.
+	 *
+	 * @var SearchCache
+	 */
+	private SearchCache $cache;
+
+	/**
 	 * Entries collected in this request, null if not collected yet.
 	 *
 	 * @var array[]|null
@@ -59,11 +71,11 @@ class SettingsSearch {
 	private ?array $entries = null;
 
 	/**
-	 * Tabs of the settings screen collected in this request, null if not collected yet.
+	 * The settings screens collected or read from the cache in this request, null if not done yet.
 	 *
-	 * @var array<string, string>|null
+	 * @var array{build: string, tabs: array<string, string>, section_labels: array<string, string>, entries: array[]}|null
 	 */
-	private ?array $tabs = null;
+	private ?array $settings = null;
 
 	/**
 	 * Initialize the class with its dependencies.
@@ -73,11 +85,13 @@ class SettingsSearch {
 	 * @param SettingsPagesCrawler   $pages_crawler     The crawler of settings pages.
 	 * @param SettingsApiCrawler     $api_crawler       The crawler of form fields objects.
 	 * @param SearchProviderRegistry $provider_registry The registry of search providers.
+	 * @param SearchCache            $cache             The cache of the settings search.
 	 */
-	final public function init( SettingsPagesCrawler $pages_crawler, SettingsApiCrawler $api_crawler, SearchProviderRegistry $provider_registry ): void {
+	final public function init( SettingsPagesCrawler $pages_crawler, SettingsApiCrawler $api_crawler, SearchProviderRegistry $provider_registry, SearchCache $cache ): void {
 		$this->pages_crawler     = $pages_crawler;
 		$this->api_crawler       = $api_crawler;
 		$this->provider_registry = $provider_registry;
+		$this->cache             = $cache;
 	}
 
 	/**
@@ -223,9 +237,7 @@ class SettingsSearch {
 	 * @return array<string, string>
 	 */
 	private function get_tabs(): array {
-		$this->tabs ??= $this->pages_crawler->get_tabs();
-
-		return $this->tabs;
+		return $this->get_settings()['tabs'];
 	}
 
 	/**
@@ -252,8 +264,8 @@ class SettingsSearch {
 	/**
 	 * Get everything that can be found, for all users.
 	 *
-	 * The entries are collected once per request, by reading all the settings screens. This is the place
-	 * for the cache that is planned to keep them between requests.
+	 * The capability of each entry is checked when searching, so that users with the same roles can share
+	 * what is collected. See SearchCache for how long it's kept.
 	 *
 	 * @since 11.6.0
 	 *
@@ -264,7 +276,41 @@ class SettingsSearch {
 			return $this->entries;
 		}
 
-		$tabs = $this->get_tabs();
+		$settings = $this->get_settings();
+		$entries  = $settings['entries'];
+		foreach ( $this->provider_registry->get_entries( $settings['tabs'], $settings['section_labels'], $settings['build'] ) as $entry ) {
+			$entries[ SearchEntries::get_key( $entry ) ] = $entry;
+		}
+
+		$this->entries = array_values( $entries );
+
+		return $this->entries;
+	}
+
+	/**
+	 * Get the tabs, sections, groups and settings that the settings screens declare, from the cache when possible.
+	 *
+	 * @return array{build: string, tabs: array<string, string>, section_labels: array<string, string>, entries: array[]}
+	 *               'build' identifies each time they are collected, and 'entries' are keyed by SearchEntries::get_key().
+	 */
+	private function get_settings(): array {
+		if ( ! is_null( $this->settings ) ) {
+			return $this->settings;
+		}
+
+		$key    = $this->cache->get_settings_key();
+		$cached = $this->cache->get( 'settings', $key );
+		if ( is_string( $cached['build'] ?? null ) && is_array( $cached['tabs'] ?? null ) && is_array( $cached['section_labels'] ?? null ) && is_array( $cached['entries'] ?? null ) ) {
+			$this->settings = array(
+				'build'          => $cached['build'],
+				'tabs'           => $cached['tabs'],
+				'section_labels' => $cached['section_labels'],
+				'entries'        => $cached['entries'],
+			);
+			return $this->settings;
+		}
+
+		$tabs = $this->pages_crawler->get_tabs();
 
 		// The same screen can be found by more than one crawler: the last one wins, in the position of the first.
 		$entries = array();
@@ -279,13 +325,15 @@ class SettingsSearch {
 			}
 		}
 
-		foreach ( $this->provider_registry->get_entries( $tabs, $section_labels ) as $entry ) {
-			$entries[ SearchEntries::get_key( $entry ) ] = $entry;
-		}
+		$this->settings = array(
+			'build'          => uniqid( '', true ),
+			'tabs'           => $tabs,
+			'section_labels' => $section_labels,
+			'entries'        => $entries,
+		);
+		$this->cache->set( 'settings', $key, $this->settings, self::SETTINGS_EXPIRATION );
 
-		$this->entries = array_values( $entries );
-
-		return $this->entries;
+		return $this->settings;
 	}
 
 	/**

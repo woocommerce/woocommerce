@@ -1,0 +1,273 @@
+<?php
+declare( strict_types = 1 );
+
+namespace Automattic\WooCommerce\Tests\Internal\Admin\Settings\Search;
+
+use Automattic\WooCommerce\Internal\Admin\Settings\Search\SearchCache;
+use Automattic\WooCommerce\Internal\Admin\Settings\Search\SearchOptions;
+use Automattic\WooCommerce\Internal\Admin\Settings\Search\SearchProviderRegistry;
+use Automattic\WooCommerce\Internal\Admin\Settings\Search\SettingsApiCrawler;
+use Automattic\WooCommerce\Internal\Admin\Settings\Search\SettingsPagesCrawler;
+use Automattic\WooCommerce\Internal\Admin\Settings\Search\SettingsSearch;
+use WC_Unit_Test_Case;
+
+/**
+ * Tests for the cache of the settings search, through the search service: each SettingsSearch instance
+ * plays the part of a new request.
+ */
+class SearchCacheTest extends WC_Unit_Test_Case {
+
+	/**
+	 * How many times each provider was called, by provider id.
+	 *
+	 * @var array<string, int>
+	 */
+	private array $calls = array();
+
+	/**
+	 * How many times the settings pages were crawled.
+	 *
+	 * @var int
+	 */
+	private int $crawls = 0;
+
+	/**
+	 * The cache key that the "keyed" provider gives.
+	 *
+	 * @var string
+	 */
+	private string $cache_key = 'v1';
+
+	/**
+	 * Set up test fixtures.
+	 */
+	public function setUp(): void {
+		parent::setUp();
+
+		// The payment extensions suggested in the Payments screen come with promotions that are fetched from WooCommerce.com.
+		add_filter(
+			'pre_http_request',
+			function ( $response, $args, $url ) {
+				return false === strpos( (string) $url, '/wcpay/incentives' ) ? $response : new \WP_Error( 'no_network', 'No network in tests.' );
+			},
+			10,
+			3
+		);
+
+		update_option( 'woocommerce_feature_settings_search_enabled', 'yes' );
+		wp_set_current_user( $this->factory->user->create( array( 'role' => 'administrator' ) ) );
+		add_action(
+			'woocommerce_settings_search_register_providers',
+			function ( $registry ) {
+				$registry->register( 'keyed', $this->get_provider( 'keyed', 'Flux capacitor' ), array( 'cache_key' => $this->cache_key ) );
+				$registry->register( 'keyless', $this->get_provider( 'keyless', 'Hoverboard' ) );
+				$registry->register(
+					'plain',
+					array(
+						array(
+							'id'    => 'mr_fusion',
+							'tab'   => 'advanced',
+							'title' => 'Mr. Fusion',
+						),
+					)
+				);
+				$registry->register(
+					'failing',
+					function () {
+						$this->calls['failing'] = ( $this->calls['failing'] ?? 0 ) + 1;
+						throw new \RuntimeException( 'Out of plutonium.' );
+					}
+				);
+			}
+		);
+	}
+
+	/**
+	 * Get a provider callback that counts its calls and returns one row.
+	 *
+	 * @param string $id    The provider id.
+	 * @param string $title The title of the row.
+	 * @return callable
+	 */
+	private function get_provider( string $id, string $title ): callable {
+		return function () use ( $id, $title ): array {
+			$this->calls[ $id ] = ( $this->calls[ $id ] ?? 0 ) + 1;
+			return array(
+				array(
+					'id'    => $id . '_row',
+					'tab'   => 'advanced',
+					'title' => $title,
+				),
+			);
+		};
+	}
+
+	/**
+	 * Create a search service, as a new request would.
+	 *
+	 * @return SettingsSearch
+	 */
+	private function create_search(): SettingsSearch {
+		$crawls = &$this->crawls;
+		$pages  = new class( $crawls ) extends SettingsPagesCrawler {
+			/**
+			 * Where to count the crawls.
+			 *
+			 * @var int
+			 */
+			private int $crawls;
+
+			/**
+			 * Keep where to count the crawls.
+			 *
+			 * @param int $crawls Where to count the crawls.
+			 */
+			public function __construct( int &$crawls ) {
+				$this->crawls = &$crawls;
+			}
+
+			/**
+			 * Count and crawl.
+			 *
+			 * @param array $tabs Tabs of the settings screen.
+			 * @return array[]
+			 */
+			public function crawl( array $tabs ): array {
+				++$this->crawls;
+				return parent::crawl( $tabs );
+			}
+		};
+
+		$cache    = new SearchCache();
+		$registry = new SearchProviderRegistry();
+		$registry->init( new SearchOptions(), $cache );
+		$search = new SettingsSearch();
+		$search->init( $pages, new SettingsApiCrawler(), $registry, $cache );
+
+		return $search;
+	}
+
+	/**
+	 * Get the titles of the entries of a search service.
+	 *
+	 * @param SettingsSearch $search The search service.
+	 * @return string[]
+	 */
+	private function get_titles( SettingsSearch $search ): array {
+		return array_column( $search->get_entries(), 'title' );
+	}
+
+	/**
+	 * @testdox Should reuse the collected settings screens and provider rows in later requests.
+	 */
+	public function test_reuses_what_was_collected(): void {
+		$first  = $this->get_titles( $this->create_search() );
+		$second = $this->get_titles( $this->create_search() );
+
+		$this->assertSame( $first, $second );
+		$this->assertContains( 'Flux capacitor', $second );
+		$this->assertContains( 'Hoverboard', $second );
+		$this->assertContains( 'Lost password', $second );
+		$this->assertSame( 1, $this->crawls );
+		$this->assertSame( 1, $this->calls['keyed'] );
+		$this->assertSame( 1, $this->calls['keyless'] );
+	}
+
+	/**
+	 * @testdox Should use the rows given directly to register() in every request.
+	 */
+	public function test_rows_given_directly(): void {
+		$this->create_search()->get_entries();
+
+		$this->assertContains( 'Mr. Fusion', $this->get_titles( $this->create_search() ) );
+	}
+
+	/**
+	 * @testdox Should call a provider again when its cache key changes, and only that provider.
+	 */
+	public function test_cache_key_change(): void {
+		$this->create_search()->get_entries();
+
+		$this->cache_key = 'v2';
+		$this->create_search()->get_entries();
+
+		$this->assertSame( 2, $this->calls['keyed'] );
+		$this->assertSame( 1, $this->calls['keyless'] );
+		$this->assertSame( 1, $this->crawls );
+	}
+
+	/**
+	 * @testdox Should collect everything again after the settings are saved, and the providers with it.
+	 */
+	public function test_settings_saved(): void {
+		$this->create_search()->get_entries();
+
+		do_action( 'woocommerce_settings_saved' );
+		$this->create_search()->get_entries();
+
+		$this->assertSame( 2, $this->crawls );
+		$this->assertSame( 2, $this->calls['keyed'] );
+		$this->assertSame( 2, $this->calls['keyless'] );
+	}
+
+	/**
+	 * @testdox Should keep separate collected settings for users with other roles.
+	 */
+	public function test_other_roles(): void {
+		$this->create_search()->get_entries();
+
+		wp_set_current_user( $this->factory->user->create( array( 'role' => 'shop_manager' ) ) );
+		$this->create_search()->get_entries();
+		wp_set_current_user( $this->factory->user->create( array( 'role' => 'administrator' ) ) );
+		$this->create_search()->get_entries();
+
+		$this->assertSame( 2, $this->crawls );
+	}
+
+	/**
+	 * @testdox Should log a provider that fails and not call it again for a while.
+	 */
+	public function test_failing_provider(): void {
+		$logged = array();
+		add_filter(
+			'woocommerce_logger_log_message',
+			function ( $message ) use ( &$logged ) {
+				$logged[] = $message;
+				return null;
+			}
+		);
+
+		$titles = $this->get_titles( $this->create_search() );
+		$this->create_search()->get_entries();
+
+		$this->assertContains( 'Flux capacitor', $titles );
+		$this->assertSame( 1, $this->calls['failing'] );
+		// The message goes through the filter once for each log handler.
+		$about_provider = array_values(
+			array_unique(
+				array_filter(
+					$logged,
+					function ( $message ) {
+						return str_contains( (string) $message, '"failing"' );
+					}
+				)
+			)
+		);
+		$this->assertCount( 1, $about_provider );
+		$this->assertStringContainsString( 'RuntimeException: Out of plutonium.', $about_provider[0] );
+	}
+
+	/**
+	 * @testdox Should not make the collected settings out of date when the settings are saved while the search is disabled.
+	 */
+	public function test_settings_saved_while_disabled(): void {
+		$generation = get_option( SearchCache::GENERATION_OPTION );
+		update_option( 'woocommerce_feature_settings_search_enabled', 'no' );
+		$after_disabling = get_option( SearchCache::GENERATION_OPTION );
+
+		do_action( 'woocommerce_settings_saved' );
+
+		$this->assertNotSame( $generation, $after_disabling, 'Changing the feature makes them out of date' );
+		$this->assertSame( $after_disabling, get_option( SearchCache::GENERATION_OPTION ) );
+	}
+}

@@ -432,6 +432,7 @@ final class WooCommerce {
 		$container->get( Automattic\WooCommerce\Internal\Admin\Settings\Search\CoreSearchProviders::class );
 		$container->get( Automattic\WooCommerce\Internal\Admin\Settings\Search\SettingsSearchUI::class );
 		$container->get( Automattic\WooCommerce\Internal\Admin\Settings\Search\SearchOptions::class );
+		$container->get( Automattic\WooCommerce\Internal\Admin\Settings\Search\SearchCache::class );
 
 		/**
 		 * These classes have a register method for attaching hooks.

@@ -63,8 +63,15 @@ class CoreSearchProviders {
 			return;
 		}
 
-		$registry->register( 'woocommerce-payments-settings', array( $this, 'get_payments_rows' ) );
-		$registry->register( 'woocommerce-site-visibility', array( $this, 'get_site_visibility_rows' ) );
+		// Besides their texts, which change with the version of WooCommerce, the rows of the Payments screen include
+		// the payment extensions suggested for the country of the business, when network requests are allowed.
+		$country = $this->options->are_network_requests_allowed() ? wc_get_container()->get( Payments::class )->get_country() : '';
+		$registry->register(
+			'woocommerce-payments-settings',
+			array( $this, 'get_payments_rows' ),
+			array( 'cache_key' => WC()->version . '|' . $country )
+		);
+		$registry->register( 'woocommerce-site-visibility', array( $this, 'get_site_visibility_rows' ), array( 'cache_key' => WC()->version ) );
 	}
 
 	/**

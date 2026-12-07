@@ -14,9 +14,10 @@ defined( 'ABSPATH' ) || exit;
 /**
  * Registry of settings search providers.
  *
- * A provider is a function that returns what can be found on settings screens that draw their own UI,
- * which the search can't discover by itself. It's called when the search collects what can be found:
- * for a search, and when a settings screen is opened from a search result.
+ * A provider gives what can be found on settings screens that draw their own UI, which the search
+ * can't discover by itself. Providers are registered each time the search collects what can be found:
+ * for a search, and when a settings screen is opened from a search result. The rows of a provider
+ * are kept between requests, see register().
  *
  * The registry and its action are experimental, like the settings search itself, and can change.
  */
@@ -28,9 +29,24 @@ class SearchProviderRegistry {
 	private const ALLOWED_KINDS = array( SettingsSearchResultKind::SECTION, SettingsSearchResultKind::GROUP, SettingsSearchResultKind::SETTING, SettingsSearchResultKind::SUGGESTION );
 
 	/**
-	 * Registered provider callbacks, keyed by provider id.
+	 * Seconds until the rows of a provider with a cache key expire.
+	 */
+	private const EXPIRATION_WITH_KEY = DAY_IN_SECONDS;
+
+	/**
+	 * Seconds until the rows of a provider without a cache key expire: it can't tell when they change.
+	 */
+	private const EXPIRATION_WITHOUT_KEY = HOUR_IN_SECONDS;
+
+	/**
+	 * Seconds until a provider that failed is tried again, so that one failing slowly doesn't slow down every search.
+	 */
+	private const EXPIRATION_AFTER_FAILURE = 5 * MINUTE_IN_SECONDS;
+
+	/**
+	 * Registered providers, keyed by provider id: the rows or the callback that returns them, and the cache key.
 	 *
-	 * @var array<string, callable>
+	 * @var array<string, array{rows: callable|array, cache_key: string|null}>
 	 */
 	private array $providers = array();
 
@@ -49,20 +65,38 @@ class SearchProviderRegistry {
 	private SearchOptions $options;
 
 	/**
+	 * The cache of the settings search.
+	 *
+	 * @var SearchCache
+	 */
+	private SearchCache $cache;
+
+	/**
 	 * Initialize the class with its dependencies.
 	 *
 	 * @internal
 	 *
 	 * @param SearchOptions $options The options of the settings search.
+	 * @param SearchCache   $cache   The cache of the settings search.
 	 */
-	final public function init( SearchOptions $options ): void {
+	final public function init( SearchOptions $options, SearchCache $cache ): void {
 		$this->options = $options;
+		$this->cache   = $cache;
 	}
 
 	/**
 	 * Register a provider.
 	 *
-	 * The callback takes no arguments and returns a list of rows. Each row is an array with:
+	 * The rows can be given as a function that takes no arguments and returns them. The search then keeps
+	 * them between requests and only calls the function again when they expire (after an hour) or, if the
+	 * provider gives a cache key, when the key changes. The cache key is a string that describes what the
+	 * rows are built from: for example the plugin version and the options that change them. With a cache
+	 * key the rows are kept for a day, and changes are found as soon as they happen.
+	 *
+	 * The rows can also be given as they are. They are then built on every search, so this is only right
+	 * for a few rows that need no work to build.
+	 *
+	 * Each row is an array with:
 	 * 'id', 'tab' (id of an existing settings tab) and 'title', which are required; and optionally
 	 * 'kind' ('section', 'group', 'setting' or 'suggestion', for the label shown in the results),
 	 * 'section' (section id), 'section_label', 'group' (label of the group the item is in), 'description',
@@ -73,11 +107,19 @@ class SearchProviderRegistry {
 	 *
 	 * @since 11.6.0
 	 *
-	 * @param string   $id       Provider id, normally the plugin slug. It's shown as the source of the results.
-	 * @param callable $callback Function that returns the rows.
+	 * @param string         $id   Provider id, normally the plugin slug. It's shown as the source of the results.
+	 * @param callable|array $rows Function that returns the rows, or the rows.
+	 * @param array          $args {
+	 *     Optional arguments.
+	 *
+	 *     @type string $cache_key What the rows are built from. Only used when the rows are given as a function.
+	 * }
 	 */
-	public function register( string $id, callable $callback ): void {
-		$this->providers[ $id ] = $callback;
+	public function register( string $id, callable|array $rows, array $args = array() ): void {
+		$this->providers[ $id ] = array(
+			'rows'      => $rows,
+			'cache_key' => is_scalar( $args['cache_key'] ?? null ) ? (string) $args['cache_key'] : null,
+		);
 	}
 
 	/**
@@ -101,9 +143,11 @@ class SearchProviderRegistry {
 	 *
 	 * @param array<string, string> $tabs           Tabs of the settings screen: plain text labels keyed by tab id.
 	 * @param array<string, string> $section_labels Known section labels, keyed by "{tab id}|{section id}".
+	 * @param string                $settings_build Id of the collected settings screens that the tabs and labels come from.
+	 *                                              The stored entries of a provider are only used with the same one.
 	 * @return array[] Entries as built by SearchEntries::create().
 	 */
-	public function get_entries( array $tabs, array $section_labels ): array {
+	public function get_entries( array $tabs, array $section_labels, string $settings_build ): array {
 		if ( ! $this->registration_done ) {
 			$this->registration_done = true;
 
@@ -124,30 +168,63 @@ class SearchProviderRegistry {
 		}
 
 		$entries = array();
-		foreach ( $this->providers as $provider_id => $callback ) {
-			try {
-				$rows = $callback();
-			} catch ( \Throwable $e ) {
-				$this->log_failure( sprintf( 'Settings search provider "%s" failed', $provider_id ), $e );
+		foreach ( $this->providers as $provider_id => $provider ) {
+			$provider_id = (string) $provider_id;
+			if ( ! is_callable( $provider['rows'] ) ) {
+				array_push( $entries, ...$this->create_entries( $provider['rows'], $provider_id, $tabs, $section_labels ) );
 				continue;
 			}
 
-			$dropped = 0;
-			foreach ( is_array( $rows ) ? $rows : array() as $row ) {
-				$entry = is_array( $row ) ? $this->create_entry( $row, (string) $provider_id, $tabs, $section_labels ) : null;
-				if ( is_null( $entry ) ) {
-					++$dropped;
-				} else {
-					$entries[] = $entry;
-				}
+			$cache_name = 'provider_' . $provider_id;
+			$cache_key  = $settings_build . '|' . ( $provider['cache_key'] ?? '' );
+			$cached     = $this->cache->get( $cache_name, $cache_key );
+			if ( ! is_null( $cached ) ) {
+				array_push( $entries, ...$cached );
+				continue;
 			}
 
-			if ( ! is_array( $rows ) || $dropped > 0 ) {
-				wc_get_logger()->warning(
-					sprintf( 'Settings search provider "%1$s" returned invalid data (%2$d rows dropped).', $provider_id, $dropped ),
-					array( 'source' => 'settings-search' )
-				);
+			try {
+				$found      = $this->create_entries( ( $provider['rows'] )(), $provider_id, $tabs, $section_labels );
+				$expiration = is_null( $provider['cache_key'] ) ? self::EXPIRATION_WITHOUT_KEY : self::EXPIRATION_WITH_KEY;
+			} catch ( \Throwable $e ) {
+				$this->log_failure( sprintf( 'Settings search provider "%s" failed', $provider_id ), $e );
+				$found      = array();
+				$expiration = self::EXPIRATION_AFTER_FAILURE;
 			}
+
+			$this->cache->set( $cache_name, $cache_key, $found, $expiration );
+			array_push( $entries, ...$found );
+		}
+
+		return $entries;
+	}
+
+	/**
+	 * Build the entries for the rows of a provider, leaving out and logging the invalid rows.
+	 *
+	 * @param mixed  $rows           The rows, as given by the provider.
+	 * @param string $provider_id    The provider id.
+	 * @param array  $tabs           Tab labels keyed by tab id.
+	 * @param array  $section_labels Section labels keyed by "{tab id}|{section id}".
+	 * @return array[] Entries as built by SearchEntries::create().
+	 */
+	private function create_entries( mixed $rows, string $provider_id, array $tabs, array $section_labels ): array {
+		$entries = array();
+		$dropped = 0;
+		foreach ( is_array( $rows ) ? $rows : array() as $row ) {
+			$entry = is_array( $row ) ? $this->create_entry( $row, $provider_id, $tabs, $section_labels ) : null;
+			if ( is_null( $entry ) ) {
+				++$dropped;
+			} else {
+				$entries[] = $entry;
+			}
+		}
+
+		if ( ! is_array( $rows ) || $dropped > 0 ) {
+			wc_get_logger()->warning(
+				sprintf( 'Settings search provider "%1$s" returned invalid data (%2$d rows dropped).', $provider_id, $dropped ),
+				array( 'source' => 'settings-search' )
+			);
 		}
 
 		return $entries;
