@@ -355,12 +355,11 @@ const UploadStep: React.FC< StepComponentProps > = ( { state, dispatch } ) => {
 						__nextHasNoMarginBottom
 						label={ __( 'CSV delimiter', 'woocommerce' ) }
 						help={ __(
-							'The character between the columns. Leave it empty for a comma, or enter "tab" for a tab-separated file.',
+							'The character between the columns. Comma is the default. Enter "tab" for a tab-separated file.',
 							'woocommerce'
 						) }
 						value={ state.delimiter }
 						placeholder=","
-						maxLength={ 3 }
 						onChange={ ( value: string ) =>
 							dispatch( {
 								type: 'SET_DELIMITER',

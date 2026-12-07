@@ -378,6 +378,23 @@ describe( 'UploadStep', () => {
 		} );
 	} );
 
+	it( 'shows the comma default and does not cut a longer value', () => {
+		renderStep( stateWithFile() );
+
+		fireEvent.click(
+			screen.getByRole( 'button', { name: /advanced options/i } )
+		);
+		const field = screen.getByLabelText( 'CSV delimiter' );
+
+		expect( field ).toHaveValue( ',' );
+		expect( field ).not.toHaveAttribute( 'maxlength' );
+		expect(
+			screen.getByText(
+				'The character between the columns. Comma is the default. Enter "tab" for a tab-separated file.'
+			)
+		).toBeInTheDocument();
+	} );
+
 	it( 'sends the tab delimiter to the server', async () => {
 		mockedPrepare.mockResolvedValue( PREPARED );
 		const state = stateWithFile();
