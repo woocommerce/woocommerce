@@ -189,10 +189,15 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 		\Jetpack_Options::update_option( 'blog_token', 'blogkey.blogsecret' );
 		\Jetpack_Options::update_option( 'sync_error_idc', array( 'home' => 'https://example.com/' ) );
 		add_filter( 'jetpack_sync_error_idc_validation', '__return_true' );
+		// The test site is local, which Jetpack reads as offline mode, where it reports no identity crisis.
+		add_filter( 'jetpack_offline_mode', '__return_false' );
+		\Automattic\Jetpack\Status\Cache::clear();
 		try {
 			$view = AgenticCommerceSettings::connect_view();
 		} finally {
 			remove_filter( 'jetpack_sync_error_idc_validation', '__return_true' );
+			remove_filter( 'jetpack_offline_mode', '__return_false' );
+			\Automattic\Jetpack\Status\Cache::clear();
 			\Jetpack_Options::delete_option( array( 'id', 'blog_token', 'sync_error_idc' ) );
 			( new \Automattic\Jetpack\Connection\Manager() )->reset_connection_status();
 			unset( $_GET[ AgenticCommerceSettings::CONNECT_RESULT ] );
