@@ -34,6 +34,7 @@ class Initializer_Test extends \Email_Editor_Integration_Test_Case {
 	 * Clean up after each test.
 	 */
 	public function tearDown(): void {
+		remove_filter( 'woocommerce_email_editor_theme_json', array( $this->initializer, 'add_block_settings' ), 0 );
 		remove_filter( 'woocommerce_email_editor_theme_json', array( $this->initializer, 'adjust_theme_json' ) );
 		remove_filter( 'safe_style_css', array( $this->initializer, 'allow_styles' ) );
 		remove_action( 'woocommerce_email_editor_render_start', array( $this->initializer, 'reset_renderers' ) );
@@ -46,7 +47,8 @@ class Initializer_Test extends \Email_Editor_Integration_Test_Case {
 	public function testInitializeRegistersHooks(): void {
 		$this->initializer->initialize();
 
-		$this->assertNotFalse( has_filter( 'woocommerce_email_editor_theme_json', array( $this->initializer, 'adjust_theme_json' ) ) );
+		$this->assertSame( 0, has_filter( 'woocommerce_email_editor_theme_json', array( $this->initializer, 'add_block_settings' ) ) );
+		$this->assertSame( 10, has_filter( 'woocommerce_email_editor_theme_json', array( $this->initializer, 'adjust_theme_json' ) ) );
 		$this->assertNotFalse( has_filter( 'safe_style_css', array( $this->initializer, 'allow_styles' ) ) );
 		$this->assertNotFalse( has_action( 'woocommerce_email_editor_render_start', array( $this->initializer, 'reset_renderers' ) ) );
 	}
@@ -98,13 +100,52 @@ class Initializer_Test extends \Email_Editor_Integration_Test_Case {
 	}
 
 	/**
+	 * Test that callbacks of the theme filter can change the block settings, also with a priority lower than the default.
+	 */
+	public function testFilterCallbacksCanChangeBlockSettings(): void {
+		$this->initializer->initialize();
+		$change_settings = function ( \WP_Theme_JSON $theme ): \WP_Theme_JSON {
+			$blocks = array(
+				'core/group' => array(
+					'background' => array( 'backgroundImage' => false ),
+					'color'      => array( 'button' => true ),
+				),
+				'core/image' => array(
+					'lightbox' => array( 'allowEditing' => true ),
+				),
+			);
+			$theme->merge(
+				new \WP_Theme_JSON(
+					array(
+						'version'  => 3,
+						'settings' => array( 'blocks' => $blocks ),
+					),
+					'default'
+				)
+			);
+			return $theme;
+		};
+		add_filter( 'woocommerce_email_editor_theme_json', $change_settings, 5 );
+
+		try {
+			$settings = $this->di_container->get( Theme_Controller::class )->get_base_theme()->get_settings();
+		} finally {
+			remove_filter( 'woocommerce_email_editor_theme_json', $change_settings, 5 );
+		}
+
+		$this->assertFalse( $settings['blocks']['core/group']['background']['backgroundImage'] );
+		$this->assertTrue( $settings['blocks']['core/group']['color']['button'] );
+		$this->assertTrue( $settings['blocks']['core/image']['lightbox']['allowEditing'] );
+	}
+
+	/**
 	 * Get the settings of the email theme with the core blocks adjustments.
 	 *
 	 * @return array
 	 */
 	private function get_adjusted_theme_settings(): array {
 		$base_theme = $this->di_container->get( Theme_Controller::class )->get_base_theme();
-		return $this->initializer->adjust_theme_json( $base_theme )->get_settings();
+		return $this->initializer->add_block_settings( $base_theme )->get_settings();
 	}
 
 	/**
@@ -123,6 +164,7 @@ class Initializer_Test extends \Email_Editor_Integration_Test_Case {
 
 			$this->assertSame( 2, $spy->reset_renderers_call_count );
 		} finally {
+			remove_filter( 'woocommerce_email_editor_theme_json', array( $spy, 'add_block_settings' ), 0 );
 			remove_filter( 'woocommerce_email_editor_theme_json', array( $spy, 'adjust_theme_json' ) );
 			remove_filter( 'safe_style_css', array( $spy, 'allow_styles' ) );
 			remove_action( 'woocommerce_email_editor_render_start', array( $spy, 'reset_renderers' ) );

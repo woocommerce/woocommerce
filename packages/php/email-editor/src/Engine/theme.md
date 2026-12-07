@@ -24,7 +24,7 @@ Settings for single blocks (`settings.blocks`) are in [Integrations/Core/theme.j
 - **Group, Columns, Column, Quote and Content**: We turn off the color of inner buttons (`color.button`) because it does not reach the email. It stays on in the main settings, because the Styles sidebar uses it.
 - **Image**: We turn off "Enlarge on click" (`lightbox.allowEditing`) because emails cannot open a lightbox.
 
-To allow a background image on another block, set `settings.blocks.<block name>.background.backgroundImage` to `true` with the `woocommerce_email_editor_theme_json` filter.
+To allow a background image on another block, set `settings.blocks.<block name>.background.backgroundImage` to `true` with the `woocommerce_email_editor_theme_json` filter. The core integration adds these block settings at priority 0, before other callbacks of the filter, so the callbacks can also change them.
 
 ## Styles
 
