@@ -547,6 +547,50 @@ describe( 'UploadStep', () => {
 		}
 	);
 
+	it( 'marks the delimiter field invalid and describes it with the error', () => {
+		const state = stateWithFile();
+		state.delimiter = 'ab';
+		const { rerender } = renderStep( state );
+
+		fireEvent.click( screen.getByRole( 'button', { name: /continue/i } ) );
+		fireEvent.click(
+			screen.getByRole( 'button', { name: /advanced options/i } )
+		);
+		const field = screen.getByLabelText( 'CSV delimiter' );
+
+		expect( field ).toHaveAttribute( 'aria-invalid', 'true' );
+		expect( field ).toHaveAccessibleDescription(
+			'Enter one character, such as a comma or a semicolon, or enter "tab".'
+		);
+
+		// A new value clears the invalid state until the next Continue.
+		rerender( { ...state, delimiter: ';' } );
+		expect( field ).not.toHaveAttribute( 'aria-invalid', 'true' );
+	} );
+
+	it( 'locks the delimiter while the file is checked', () => {
+		const state = stateWithFile();
+		state.isBusy = true;
+		renderStep( state );
+
+		fireEvent.click(
+			screen.getByRole( 'button', { name: /advanced options/i } )
+		);
+
+		expect( screen.getByLabelText( 'CSV delimiter' ) ).toBeDisabled();
+	} );
+
+	it( 'clears a file error when the wizard restarts with the step mounted', () => {
+		const state = stateWithFile();
+		const { rerender } = renderStep( state );
+		pickFile( PNG );
+		expect( queryError() ).toBeInTheDocument();
+
+		rerender( importerReducer( state, { type: 'RESET' } ) );
+
+		expect( queryError() ).not.toBeInTheDocument();
+	} );
+
 	it( 'moves focus to the step heading when the error is dismissed', () => {
 		renderStep( stateWithFile() );
 		pickFile( PNG );

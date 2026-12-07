@@ -81,8 +81,20 @@ function isValidDelimiter( value: string ): boolean {
 	);
 }
 
+function delimiterError(): string {
+	return __(
+		'Enter one character, such as a comma or a semicolon, or enter "tab".',
+		'woocommerce'
+	);
+}
+
 const UploadStep: React.FC< StepComponentProps > = ( { state, dispatch } ) => {
 	const [ localError, setLocalError ] = useState< string | null >( null );
+	// The delimiter Continue refused, so the field can say it is invalid
+	// until the merchant changes it.
+	const [ refusedDelimiter, setRefusedDelimiter ] = useState< string | null >(
+		null
+	);
 	const headingRef = useRef< HTMLHeadingElement >( null );
 
 	// The prepare request in flight, if any. It is aborted when the file
@@ -99,7 +111,13 @@ const UploadStep: React.FC< StepComponentProps > = ( { state, dispatch } ) => {
 	// request was sent, so a RESET while this step stays mounted is seen too.
 	const generationRef = useRef( state.generation );
 	useEffect( () => {
+		if ( generationRef.current === state.generation ) {
+			return;
+		}
 		generationRef.current = state.generation;
+		// A restarted wizard starts without the old session's errors.
+		setLocalError( null );
+		setRefusedDelimiter( null );
 	}, [ state.generation ] );
 
 	// wp_localize_script casts scalars to strings, so coerce before formatting.
@@ -145,15 +163,12 @@ const UploadStep: React.FC< StepComponentProps > = ( { state, dispatch } ) => {
 			return;
 		}
 		if ( ! isValidDelimiter( state.delimiter ) ) {
-			setLocalError(
-				__(
-					'Enter one character, such as a comma or a semicolon, or enter "tab".',
-					'woocommerce'
-				)
-			);
+			setLocalError( delimiterError() );
+			setRefusedDelimiter( state.delimiter );
 			return;
 		}
 		setLocalError( null );
+		setRefusedDelimiter( null );
 
 		prepareRef.current?.abort();
 		const controller = new AbortController();
@@ -214,6 +229,8 @@ const UploadStep: React.FC< StepComponentProps > = ( { state, dispatch } ) => {
 	] );
 
 	const error = localError || state.error;
+	const isDelimiterInvalid =
+		refusedDelimiter !== null && refusedDelimiter === state.delimiter;
 
 	return (
 		<div className="woocommerce-fulfillment-importer-step woocommerce-fulfillment-importer-step--upload">
@@ -367,10 +384,17 @@ const UploadStep: React.FC< StepComponentProps > = ( { state, dispatch } ) => {
 						__next40pxDefaultSize
 						__nextHasNoMarginBottom
 						label={ __( 'CSV delimiter', 'woocommerce' ) }
-						help={ __(
-							'The character between the columns. Comma is the default. Enter "tab" for a tab-separated file.',
-							'woocommerce'
-						) }
+						help={
+							isDelimiterInvalid
+								? delimiterError()
+								: __(
+										'The character between the columns. Comma is the default. Enter "tab" for a tab-separated file.',
+										'woocommerce'
+									)
+						}
+						aria-invalid={ isDelimiterInvalid || undefined }
+						// The pending request uses the value it was sent with.
+						disabled={ state.isBusy }
 						// The server sends a tab back as the character, which
 						// would look like an empty field.
 						value={
