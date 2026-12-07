@@ -7,6 +7,7 @@
 
 use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Internal\CostOfGoodsSold\CostOfGoodsSoldController;
+use Automattic\WooCommerce\Internal\Utilities\CurrencyUtil;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -367,6 +368,11 @@ if ( wc_tax_enabled() ) {
 <div class="wc-order-data-row wc-order-refund-items wc-order-data-row-toggle" style="display: none;">
 	<table class="wc-order-totals">
 		<?php
+		// Match the precision the refund form and handler use, so the amount shown is one the handler accepts.
+		$refund_price_args = array(
+			'currency' => $order->get_currency(),
+			'decimals' => CurrencyUtil::get_price_decimals( $order->get_currency() ),
+		);
 		if ( 'yes' === get_option( 'woocommerce_manage_stock' ) ) :
 			/**
 			 * Filters whether the restock checkbox is ticked by default once a refund quantity is entered.
@@ -387,11 +393,11 @@ if ( wc_tax_enabled() ) {
 		<?php endif; ?>
 		<tr>
 			<td class="label"><?php esc_html_e( 'Amount already refunded', 'woocommerce' ); ?>:</td>
-			<td class="total"><?php echo wc_price( - (float) $order->get_total_refunded(), array( 'currency' => $order->get_currency() ) ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?></td>
+			<td class="total"><?php echo wc_price( - (float) $order->get_total_refunded(), $refund_price_args ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?></td>
 		</tr>
 		<tr>
 			<td class="label"><?php esc_html_e( 'Total available to refund', 'woocommerce' ); ?>:</td>
-			<td class="total"><?php echo wc_price( $order->get_total() - $order->get_total_refunded(), array( 'currency' => $order->get_currency() ) ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?></td>
+			<td class="total"><?php echo wc_price( $order->get_remaining_refund_amount(), $refund_price_args ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?></td>
 		</tr>
 		<tr>
 			<td class="label">
