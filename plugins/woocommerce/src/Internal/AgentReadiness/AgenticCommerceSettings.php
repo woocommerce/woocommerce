@@ -15,7 +15,7 @@ defined( 'ABSPATH' ) || exit;
  */
 class AgenticCommerceSettings implements RegisterHooksInterface {
 
-	public const TAB = 'agentic-commerce';
+	public const TAB = 'ai-tools';
 
 	/**
 	 * The AI shopping section of the tab, which the landing page's Manage button opens.
@@ -259,7 +259,7 @@ class AgenticCommerceSettings implements RegisterHooksInterface {
 		if ( ! is_string( $classes ) || self::TAB !== $current_tab ) {
 			return $classes;
 		}
-		return "$classes woocommerce-settings-agentic-commerce-tab";
+		return "$classes woocommerce-settings-ai-tools-tab";
 	}
 
 	/**

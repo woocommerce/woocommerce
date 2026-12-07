@@ -10,6 +10,7 @@ namespace Automattic\WooCommerce\Tests\Blocks\StoreApi\Routes;
 use Automattic\WooCommerce\StoreApi\Routes\V1\Ucp\AbstractCartRoute;
 use Automattic\WooCommerce\StoreApi\SessionHandler;
 use Automattic\WooCommerce\StoreApi\Utilities\CartTokenUtils;
+use Automattic\WooCommerce\StoreApi\Utilities\Ucp\Utils;
 
 /**
  * Tests for the /wc/ucp/v1/carts endpoints.
@@ -137,7 +138,9 @@ class UcpCart extends UcpCartTestCase {
 	protected function setUp(): void {
 		parent::setUp();
 
-		$this->simulate_new_request();
+		// No request has run yet, so there is nothing to persist. Saving here would write the harness's own
+		// session, and leave its cookie flag and its concurrency baseline changed for every later test.
+		$this->simulate_new_request( '', false );
 	}
 
 	/**
@@ -197,9 +200,10 @@ class UcpCart extends UcpCartTestCase {
 	 * minted or was given.
 	 *
 	 * @param string $cart_token Cart token the next request carries, or '' for none.
+	 * @param bool   $persist    Whether to save the current session first, as the end of a request does.
 	 */
-	private function simulate_new_request( string $cart_token = '' ): void {
-		if ( WC()->session ) {
+	private function simulate_new_request( string $cart_token = '', bool $persist = true ): void {
+		if ( $persist && WC()->session ) {
 			// WC_Session_Handler::save_data() is a no-op without a session cookie, and no
 			// cookie is ever sent in this suite. A real cart request sets one through
 			// woocommerce_set_cart_cookies, so flip the same flag before saving.
@@ -439,7 +443,7 @@ class UcpCart extends UcpCartTestCase {
 		wp_parse_str( (string) wp_parse_url( $data['continue_url'], PHP_URL_QUERY ), $query );
 
 		$this->assertSame(
-			CartTokenUtils::get_cart_token_payload( $data['id'] )['user_id'],
+			Utils::session_id_payload( $data['id'] )['user_id'],
 			CartTokenUtils::get_cart_link_customer_id( $query['session'] )
 		);
 		$this->assertFalse( CartTokenUtils::validate_cart_token( $query['session'] ) );
@@ -822,7 +826,7 @@ class UcpCart extends UcpCartTestCase {
 
 		// The returned id is signed from the session the create wrote to. It must be a fresh
 		// token, not the preloaded cookie session, or the create clobbered that shopper's cart.
-		$written_customer = CartTokenUtils::get_cart_token_payload( $data['id'] )['user_id'];
+		$written_customer = Utils::session_id_payload( $data['id'] )['user_id'];
 		$this->assertNotSame( $cookie_customer, $written_customer, 'A create must not write the preloaded cookie session.' );
 	}
 
@@ -1013,7 +1017,7 @@ class UcpCart extends UcpCartTestCase {
 		try {
 			$this->simulate_new_request();
 			$created = $this->create_cart( array( $this->line_item( 0, 1 ) ) );
-			$this->assertNotSame( (string) $user_id, CartTokenUtils::get_cart_token_payload( $created['id'] )['user_id'] );
+			$this->assertNotSame( (string) $user_id, Utils::session_id_payload( $created['id'] )['user_id'] );
 
 			// What shutdown would write.
 			WC()->session->save_data();
@@ -1068,16 +1072,73 @@ class UcpCart extends UcpCartTestCase {
 		$this->request( 'POST', '/carts/' . $cancelled['id'] . '/cancel' );
 
 		// As over HTTP, the bootstrap has already bound the session to the header's token.
-		$this->simulate_new_request( $cancelled['id'] );
+		$this->simulate_new_request( CartTokenUtils::get_cart_token( Utils::session_id_payload( $cancelled['id'] )['user_id'] ) );
 		$fresh = $this->create_cart( array( $this->line_item( 1, 1 ) ) );
 
 		$this->assertNotSame(
-			CartTokenUtils::get_cart_token_payload( $cancelled['id'] )['user_id'],
-			CartTokenUtils::get_cart_token_payload( $fresh['id'] )['user_id']
+			Utils::session_id_payload( $cancelled['id'] )['user_id'],
+			Utils::session_id_payload( $fresh['id'] )['user_id']
 		);
 
 		$this->simulate_new_request( $cancelled['id'] );
 		$this->assertSame( 'not_found', $this->request( 'GET', '/carts/' . $cancelled['id'] )->get_data()['messages'][0]['code'] );
+	}
+
+	/**
+	 * @testdox The cart id opens the cart on the UCP routes only: not through the Store API, nor as a session link.
+	 */
+	public function test_cart_id_is_no_store_api_credential(): void {
+		$created = $this->create_cart( array( $this->line_item( 0, 1 ) ) );
+
+		$this->assertFalse( CartTokenUtils::validate_cart_token( $created['id'] ) );
+		$this->assertSame( '', CartTokenUtils::get_cart_link_customer_id( $created['id'] ) );
+
+		$this->simulate_new_request( $created['id'] );
+		$store_api = rest_get_server()->dispatch( new \WP_REST_Request( 'GET', '/wc/store/v1/cart' ) );
+
+		$this->assertSame( array(), $store_api->get_data()['items'] );
+	}
+
+	/**
+	 * @testdox An expired cart id and a Store API cart token for the same session are both refused.
+	 */
+	public function test_expired_ids_and_store_api_tokens_are_refused(): void {
+		$created     = $this->create_cart( array( $this->line_item( 0, 1 ) ) );
+		$session_key = Utils::session_id_payload( $created['id'] )['user_id'];
+
+		foreach ( array( Utils::session_id( $session_key, time() - 1 ), CartTokenUtils::get_cart_token( $session_key ) ) as $id ) {
+			$this->simulate_new_request();
+			$this->assertSame( 'not_found', $this->request( 'GET', '/carts/' . $id )->get_data()['messages'][0]['code'] );
+		}
+	}
+
+	/**
+	 * @testdox The expiry is set when the cart is created, and the session row ends with it.
+	 */
+	public function test_cart_expiry_is_fixed_at_creation(): void {
+		global $wpdb;
+
+		$one_hour = static function (): int {
+			return HOUR_IN_SECONDS;
+		};
+		add_filter( 'woocommerce_ucp_session_lifetime', $one_hour );
+		$created = $this->create_cart( array( $this->line_item( 0, 1 ) ) );
+		remove_filter( 'woocommerce_ucp_session_lifetime', $one_hour );
+		$payload = Utils::session_id_payload( $created['id'] );
+
+		$this->assertSame( gmdate( 'c', $payload['exp'] ), $created['expires_at'] );
+		$this->assertEqualsWithDelta( time() + HOUR_IN_SECONDS, $payload['exp'], 5 );
+
+		$this->simulate_new_request();
+		$read = $this->request( 'PUT', '/carts/' . $created['id'], array( 'line_items' => array( $this->line_item( 0, 2 ) ) ) )->get_data();
+		$this->simulate_new_request();
+
+		$this->assertSame( $created['id'], $read['id'] );
+		$this->assertSame( $created['expires_at'], $read['expires_at'] );
+		$this->assertSame(
+			$payload['exp'],
+			(int) $wpdb->get_var( $wpdb->prepare( "SELECT session_expiry FROM {$wpdb->prefix}woocommerce_sessions WHERE session_key = %s", $payload['user_id'] ) )
+		);
 	}
 
 	/**
@@ -1117,9 +1178,19 @@ class UcpCart extends UcpCartTestCase {
 		$this->assertSame( '', CartTokenUtils::get_request_cart_token(), 'after update' );
 
 		// A request that arrived with its own token keeps it, rather than being cleared.
-		$_SERVER['HTTP_CART_TOKEN'] = $created['id'];
+		$inherited                  = CartTokenUtils::get_cart_token( 't_another_session' );
+		$_SERVER['HTTP_CART_TOKEN'] = $inherited;
 		$this->request( 'GET', '/carts/' . $created['id'] );
-		$this->assertSame( $created['id'], CartTokenUtils::get_request_cart_token(), 'inherited token preserved' );
+		$this->assertSame( $inherited, CartTokenUtils::get_request_cart_token(), 'inherited token preserved' );
+
+		// The request object is left as it arrived too, with or without a header of its own.
+		$request = new \WP_REST_Request( 'GET', '/wc/ucp/v1/carts/' . $created['id'] );
+		rest_get_server()->dispatch( $request );
+		$this->assertNull( $request->get_header( 'Cart-Token' ), 'no header added' );
+
+		$request->set_header( 'Cart-Token', $inherited );
+		rest_get_server()->dispatch( $request );
+		$this->assertSame( $inherited, $request->get_header( 'Cart-Token' ), 'inherited header preserved' );
 	}
 
 	/**
