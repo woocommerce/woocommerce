@@ -1,7 +1,6 @@
 /**
  * External dependencies
  */
-import { __, sprintf } from '@wordpress/i18n';
 import { Component } from '@wordpress/element';
 import { compose } from '@wordpress/compose';
 import { withSelect } from '@wordpress/data';
@@ -15,14 +14,13 @@ import {
 } from '@woocommerce/components';
 import { calculateDelta, formatValue } from '@woocommerce/number';
 import { getSummaryNumbers, settingsStore } from '@woocommerce/data';
-import { getCurrentDates } from '@woocommerce/date';
 import { recordEvent } from '@woocommerce/tracks';
 import { CurrencyContext } from '@woocommerce/currency';
 
 /**
  * Internal dependencies
  */
-import { hasEmptySearchResults } from '../utils';
+import { getComparisonLabel, hasEmptySearchResults } from '../utils';
 
 /**
  * Component to render summary numbers in reports.
@@ -72,11 +70,7 @@ export class ReportSummary extends Component {
 			return <SummaryListPlaceholder numberOfItems={ charts.length } />;
 		}
 
-		const prevLabel = sprintf(
-			/* translators: %s: name of the compared date range, e.g. "Same day last year" */
-			__( '%s:', 'woocommerce' ),
-			getCurrentDates( query, defaultDateRange ).secondary.label
-		);
+		const prevLabel = getComparisonLabel( query, defaultDateRange );
 
 		const renderSummaryNumbers = ( { onToggle } ) =>
 			charts.map( ( chart ) => {

@@ -1,7 +1,7 @@
 /**
  * External dependencies
  */
-import { __, sprintf } from '@wordpress/i18n';
+import { __ } from '@wordpress/i18n';
 import { Component, Fragment } from '@wordpress/element';
 import { compose } from '@wordpress/compose';
 import { getPersistedQuery } from '@woocommerce/navigation';
@@ -15,7 +15,6 @@ import {
 	SummaryListPlaceholder,
 	SummaryNumber,
 } from '@woocommerce/components';
-import { getCurrentDates } from '@woocommerce/date';
 import { recordEvent } from '@woocommerce/tracks';
 import { CurrencyContext } from '@woocommerce/currency';
 
@@ -24,6 +23,7 @@ import { CurrencyContext } from '@woocommerce/currency';
  */
 import './style.scss';
 import { getIndicatorData, getIndicatorValues } from './utils';
+import { getComparisonLabel } from '../../analytics/components/utils';
 import { getAdminSetting } from '~/utils/admin-settings';
 import { PerformanceMetricsTour } from '~/guided-tours/performance-metrics-tour';
 
@@ -137,11 +137,7 @@ class StorePerformance extends Component {
 
 		const persistedQuery = getPersistedQuery( query );
 
-		const prevLabel = sprintf(
-			/* translators: %s: name of the compared date range, e.g. "Same day last year" */
-			__( '%s:', 'woocommerce' ),
-			getCurrentDates( query, defaultDateRange ).secondary.label
-		);
+		const prevLabel = getComparisonLabel( query, defaultDateRange );
 		const { formatAmount, getCurrencyConfig } = this.context;
 		const currency = getCurrencyConfig();
 		return (
