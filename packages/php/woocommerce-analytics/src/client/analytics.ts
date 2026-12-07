@@ -156,6 +156,12 @@ export class Analytics {
 			...properties,
 		};
 
+		// After the URL moved to another path in place, the page shown is one whose name only the server knows.
+		if ( this.trackedPage && ! this.isOnTrackedPath() ) {
+			delete eventProperties.page;
+			delete eventProperties.from_page;
+		}
+
 		if ( this.features.ch ) {
 			eventProperties.ch = 1;
 		} else {
@@ -289,19 +295,24 @@ export class Analytics {
 	};
 
 	/**
+	 * Whether the URL is still on the tracked page's path, as through block pagination and filters.
+	 */
+	private isOnTrackedPath(): boolean {
+		return pathWithoutPageNumber( window.location.href ) === this.trackedPage?.path;
+	}
+
+	/**
 	 * Remember this page under its current URL, only while statistics consent is granted, which can change after init.
 	 * A URL on another path shows another page, whose name only the server knows, so it is left out.
 	 *
 	 * @param replacedUrl - The URL a replaceState call replaced.
 	 */
 	private rememberThisPage = ( replacedUrl?: string ): void => {
-		if ( ! this.trackedPage || ! consentManager.hasAnalyticsConsent() ) {
+		if ( ! this.trackedPage || ! consentManager.hasAnalyticsConsent() || ! this.isOnTrackedPath() ) {
 			return;
 		}
-		const { page, firstFromPage, site, cookiePath, path } = this.trackedPage;
-		if ( pathWithoutPageNumber( window.location.href ) === path ) {
-			rememberPage( page, firstFromPage, site, cookiePath, replacedUrl );
-		}
+		const { page, firstFromPage, site, cookiePath } = this.trackedPage;
+		rememberPage( page, firstFromPage, site, cookiePath, replacedUrl );
 	};
 
 	/**

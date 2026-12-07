@@ -143,6 +143,30 @@ describe( 'page names', () => {
 		expect( getCookie( RECENT_PAGES_COOKIE ) ).toBeNull();
 	} );
 
+	it( 'reads its own cookie when a store at the domain root sends one of the same name', () => {
+		const storeA = 'https://shop.example.com/store-a/';
+		document.cookie = `${ RECENT_PAGES_COOKIE }=abc~front~; path=/`;
+		window.history.pushState( {}, '', '/store-a/product-category/shoes/' );
+		rememberPage( 'term:45', '', storeA, '/store-a/' );
+		window.history.pushState( {}, '', '/store-a/product/boot/' );
+		rememberPage( 'product:12', 'term:45', storeA, '/store-a/' );
+
+		setReferrer( 'https://shop.example.com/store-a/product-category/shoes/' );
+
+		expect( getPageBefore( storeA ).page ).toBe( 'term:45' );
+		forgetRecentPages( '/store-a/' );
+	} );
+
+	it( 'writes the cookie for two days, for this site only, and only over HTTPS on an HTTPS store', () => {
+		const set = jest.spyOn( document, 'cookie', 'set' );
+
+		visit( '/shop/', 'shop' );
+
+		expect( set ).toHaveBeenCalledWith(
+			expect.stringMatching( /; path=\/; secure; samesite=strict; max-age=172800$/ )
+		);
+	} );
+
 	it.each( [
 		[ 'no fields', 'junk' ],
 		[ 'two fields', 'k3x9q2~shop' ],

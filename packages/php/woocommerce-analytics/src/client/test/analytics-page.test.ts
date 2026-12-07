@@ -41,15 +41,15 @@ const setReferrer = ( referrer: string ) => {
 };
 
 /**
- * Run analytics on this page and return the events it sends, keyed by event name.
+ * Run analytics on this page and return it with the events it sends, keyed by event name.
  *
  * @param config      - Analytics config for the page.
  * @param config.page - This page's name, or none as without ClickHouse.
  */
-const runPage = ( {
+const runAnalytics = ( {
 	page,
 	...config
-}: Partial< AnalyticsConfig > & { page?: string } ): Record< string, SentEvent > => {
+}: Partial< AnalyticsConfig > & { page?: string } ): { analytics: Analytics; sent: Record< string, SentEvent > } => {
 	const sent: Record< string, SentEvent > = {};
 	const analytics = new Analytics( new SessionManager(), {
 		eventQueue: [ { eventName: 'product_view', props: { pi: 12 } } ],
@@ -76,8 +76,10 @@ const runPage = ( {
 	}
 
 	analytics.init();
-	return sent;
+	return { analytics, sent };
 };
+
+const runPage = ( config: Partial< AnalyticsConfig > & { page?: string } ) => runAnalytics( config ).sent;
 
 describe( 'page names on events', () => {
 	beforeEach( () => {
@@ -219,6 +221,20 @@ describe( 'page names on events', () => {
 		const next = runPage( { page: 'product:12' } );
 
 		expect( next.page_view ).toMatchObject( { from_page: '' } );
+	} );
+
+	it( 'sends no page names once the URL moves to another path in place, but keeps them through pagination', () => {
+		window.history.pushState( {}, '', '/shop/' );
+		const { analytics, sent } = runAnalytics( { page: 'shop' } );
+
+		window.history.pushState( {}, '', '/shop/page/2/' );
+		analytics.recordEvent( 'add_to_cart' );
+		expect( sent.add_to_cart ).toMatchObject( { page: 'shop' } );
+
+		window.history.pushState( {}, '', '/product-category/shoes/' );
+		analytics.recordEvent( 'add_to_cart' );
+		expect( sent.add_to_cart ).not.toHaveProperty( 'page' );
+		expect( sent.add_to_cart ).not.toHaveProperty( 'from_page' );
 	} );
 
 	it( 'remembers no URL change after statistics consent is withdrawn', () => {

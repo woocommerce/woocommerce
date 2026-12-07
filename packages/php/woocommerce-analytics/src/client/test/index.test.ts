@@ -35,11 +35,13 @@ const isTrackingScriptLoaded = () =>
  * @param printedTag              - `held` with a consent plugin, `regular` without one.
  * @param consentManaged          - Whether a consent plugin decides, so the client waits for a delayed WP Consent API script.
  * @param statisticsConsentCookie - The cookie the WP Consent API stores the statistics choice in.
+ * @param cookiePath              - The store's path, which the recent pages cookie is kept under.
  */
 async function loadPage(
 	printedTag: 'held' | 'regular' = 'held',
 	consentManaged = printedTag === 'held',
-	statisticsConsentCookie?: string
+	statisticsConsentCookie?: string,
+	cookiePath?: string
 ) {
 	const tag = document.createElement( 'script' );
 	tag.setAttribute( 'src', TRACKING_SCRIPT_URL );
@@ -58,6 +60,7 @@ async function loadPage(
 		assets_url: '',
 		consentManaged,
 		statisticsConsentCookie,
+		cookiePath,
 	};
 	// A fresh registry also makes the dynamic import of `../init` run its mock factory again.
 	jest.resetModules();
@@ -324,6 +327,16 @@ describe( 'client entry point', () => {
 		await loadPage( 'held', true, 'wp_consent_statistics' );
 
 		expect( document.cookie ).not.toContain( 'tk_or=' );
+		expect( getCookie( RECENT_PAGES_COOKIE ) ).toBeNull();
+	} );
+
+	it( 'clears the recent pages under the store path right away when a stored choice denies statistics', async () => {
+		window.history.pushState( {}, '', '/store-a/shop/' );
+		document.cookie = 'wp_consent_statistics=deny; path=/';
+		document.cookie = `${ RECENT_PAGES_COOKIE }=k3x9q2~shop~; path=/store-a/`;
+
+		await loadPage( 'held', true, 'wp_consent_statistics', '/store-a/' );
+
 		expect( getCookie( RECENT_PAGES_COOKIE ) ).toBeNull();
 	} );
 

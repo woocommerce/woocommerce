@@ -2,10 +2,6 @@
  * External dependencies
  */
 import debugFactory from 'debug';
-/**
- * Internal dependencies
- */
-import { getCookie } from './utils';
 
 const debug = debugFactory( 'wc-analytics:page-name' );
 
@@ -28,6 +24,15 @@ type RecentPage = { urlHash: string; page: string; fromPage: string };
 const PAGE_NAME = /^(?:front|shop|search|other|(?:product|post|term):[1-9][0-9]*)$/;
 
 /**
+ * Whether a value is a page name `Page_Name::current()` gives.
+ *
+ * @param value - Value to check.
+ */
+export function isPageName( value: unknown ): value is string {
+	return typeof value === 'string' && PAGE_NAME.test( value );
+}
+
+/**
  * 32-bit FNV-1a hash of the UTF-8 bytes, in base 36, so URLs, which can carry an order key, are never stored.
  *
  * @param value - String to hash.
@@ -45,7 +50,8 @@ function hash( value: string ): string {
 }
 
 /**
- * A URL's hash for this store. Stores on one domain share the cookie, so each hashes its URLs with its home URL.
+ * A URL's hash for this store. A store under another one still receives that store's cookie, so each hashes its URLs
+ * with its home URL.
  *
  * @param site - This store's home URL.
  * @param url  - URL without a fragment, as `document.referrer` has it.
@@ -55,18 +61,28 @@ function urlHash( site: string, url: string ): string {
 }
 
 /**
+ * This store's cookie value. A store at a parent path, such as the domain root, also sends one of this name; browsers
+ * list the longest path first, which is this store's, and PHP's `$_COOKIE` keeps the first too.
+ */
+function readCookie(): string {
+	const prefix = `${ RECENT_PAGES_COOKIE }=`;
+	const cookie = document.cookie.split( '; ' ).find( ( part ) => part.startsWith( prefix ) );
+	return cookie ? cookie.slice( prefix.length ) : '';
+}
+
+/**
  * The stored pages, dropping any that are malformed.
  */
 function readRecentPages(): RecentPage[] {
-	return ( getCookie( RECENT_PAGES_COOKIE ) ?? '' )
+	return readCookie()
 		.split( '|' )
 		.map( ( entry ) => entry.split( '~' ) )
 		.filter(
 			( fields ) =>
 				fields.length === 3 &&
 				/^[0-9a-z]{1,7}$/.test( fields[ 0 ] ) &&
-				PAGE_NAME.test( fields[ 1 ] ) &&
-				( fields[ 2 ] === '' || PAGE_NAME.test( fields[ 2 ] ) )
+				isPageName( fields[ 1 ] ) &&
+				( fields[ 2 ] === '' || isPageName( fields[ 2 ] ) )
 		)
 		.map( ( [ entryHash, page, fromPage ] ) => ( { urlHash: entryHash, page, fromPage } ) );
 }
