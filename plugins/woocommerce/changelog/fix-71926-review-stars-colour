@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Product Review Form block: rating stars now use the text colour of the form instead of the browser default black, so they stay visible on dark styles.
