@@ -98,6 +98,9 @@ class SearchCache {
 	/**
 	 * Get the key for the collected settings screens: it changes when what they show may have changed.
 	 *
+	 * Besides versions, plugins and theme, it includes the options that add or remove whole tabs, since they
+	 * can be changed without saving a settings screen: through the REST API, for example.
+	 *
 	 * @since 11.6.0
 	 *
 	 * @return string
@@ -111,6 +114,8 @@ class SearchCache {
 					get_option( 'active_plugins', array() ),
 					is_multisite() ? array_keys( (array) get_site_option( 'active_sitewide_plugins', array() ) ) : array(),
 					get_stylesheet(),
+					wc_tax_enabled(),
+					wc_shipping_enabled(),
 				)
 			)
 		);

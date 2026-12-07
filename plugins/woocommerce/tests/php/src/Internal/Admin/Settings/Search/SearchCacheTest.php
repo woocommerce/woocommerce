@@ -211,6 +211,22 @@ class SearchCacheTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should collect everything again when taxes or shipping are turned on or off without saving a settings screen.
+	 */
+	public function test_tab_options_changed_elsewhere(): void {
+		update_option( 'woocommerce_calc_taxes', 'no' );
+		$this->create_search()->get_entries();
+
+		update_option( 'woocommerce_calc_taxes', 'yes' );
+		$titles = $this->get_titles( $this->create_search() );
+		update_option( 'woocommerce_ship_to_countries', 'disabled' );
+		$this->create_search()->get_entries();
+
+		$this->assertContains( 'Tax', $titles );
+		$this->assertSame( 3, $this->crawls );
+	}
+
+	/**
 	 * @testdox Should keep separate collected settings for users with other roles.
 	 */
 	public function test_other_roles(): void {

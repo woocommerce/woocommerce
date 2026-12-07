@@ -3,6 +3,12 @@ declare( strict_types = 1 );
 
 namespace Automattic\WooCommerce\Tests\Internal\Admin\Settings\Search;
 
+use Automattic\WooCommerce\Internal\Admin\Settings\Search\SearchCache;
+use Automattic\WooCommerce\Internal\Admin\Settings\Search\SearchOptions;
+use Automattic\WooCommerce\Internal\Admin\Settings\Search\SearchProviderRegistry;
+use Automattic\WooCommerce\Internal\Admin\Settings\Search\SettingsApiCrawler;
+use Automattic\WooCommerce\Internal\Admin\Settings\Search\SettingsPagesCrawler;
+use Automattic\WooCommerce\Internal\Admin\Settings\Search\SettingsSearch;
 use Automattic\WooCommerce\Internal\Admin\Settings\Search\SettingsSearchRestController;
 use WC_REST_Unit_Test_Case;
 use WP_REST_Request;
@@ -73,6 +79,67 @@ class SettingsSearchRestControllerTest extends WC_REST_Unit_Test_Case {
 		$this->assertGreaterThan( 2, $data['total'] );
 		$this->assertSame( (string) $data['total'], $response->get_headers()['X-WP-Total'] );
 		$this->assertSame( (string) $data['total_pages'], $response->get_headers()['X-WP-TotalPages'] );
+	}
+
+	/**
+	 * Create a search service, as a new request would.
+	 *
+	 * @return SettingsSearch
+	 */
+	private function create_search(): SettingsSearch {
+		$cache    = new SearchCache();
+		$registry = new SearchProviderRegistry();
+		$registry->init( new SearchOptions(), $cache );
+		$search = new SettingsSearch();
+		$search->init( new SettingsPagesCrawler(), new SettingsApiCrawler(), $registry, $cache );
+
+		return $search;
+	}
+
+	/**
+	 * Get the titles of the sections found by a search request, as a new request would.
+	 *
+	 * @param string $search The searched text.
+	 * @return string[]
+	 */
+	private function search_sections( string $search ): array {
+		$this->sut->init( $this->create_search() );
+		$response = $this->request(
+			array(
+				'search' => $search,
+				'scope'  => 'section',
+			)
+		);
+
+		return array_column( $response->get_data()['results'], 'title' );
+	}
+
+	/**
+	 * @testdox Should find what only exists in admin screens once a settings screen has been opened.
+	 */
+	public function test_finds_admin_only_settings(): void {
+		// Some plugins only add their settings pages and sections in admin screens.
+		add_filter(
+			'woocommerce_get_sections_advanced',
+			function ( $sections ) {
+				if ( is_admin() ) {
+					$sections['time_circuits'] = 'Time circuits';
+				}
+				return $sections;
+			}
+		);
+
+		$before = $this->search_sections( 'time circuits' );
+		set_current_screen( 'woocommerce_page_wc-settings' );
+		try {
+			$this->create_search()->collect_for_other_requests();
+		} finally {
+			set_current_screen( 'front' );
+		}
+		$after = $this->search_sections( 'time circuits' );
+
+		$this->assertSame( array(), $before );
+		$this->assertSame( array( 'Time circuits' ), $after );
 	}
 
 	/**

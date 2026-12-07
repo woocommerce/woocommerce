@@ -23,6 +23,7 @@ import type {
  * Internal dependencies
  */
 import { config, SearchResult, withSearch } from './config';
+import { goTo } from './navigation';
 
 type SearchResponse = { results: SearchResult[]; total: number };
 
@@ -290,10 +291,11 @@ export const SearchBox = () => {
 		if ( query === '' ) {
 			return;
 		}
-		window.location.href =
+		goTo(
 			isOpen && activeIndex >= 0
 				? getOptionUrl( activeIndex )
-				: getResultsUrl();
+				: getResultsUrl()
+		);
 	};
 
 	// Choosing where to search runs the search again: the results screen is reloaded, the dropdown is refreshed.
@@ -306,7 +308,7 @@ export const SearchBox = () => {
 		}
 		if ( config.isResults ) {
 			if ( ! isScopeSetWithKeyboard.current ) {
-				window.location.href = getResultsUrl( newScope );
+				goTo( getResultsUrl( newScope ) );
 			}
 			return;
 		}
@@ -324,7 +326,7 @@ export const SearchBox = () => {
 		// An open list of options takes the key to choose one, and that has to happen first.
 		const select = event.currentTarget;
 		setTimeout( () => {
-			window.location.href = getResultsUrl( select.value );
+			goTo( getResultsUrl( select.value ) );
 		} );
 	};
 
