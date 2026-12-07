@@ -249,7 +249,11 @@ class RoundedTotalNote implements RegisterHooksInterface {
 			return (float) $product->get_price() * $qty;
 		}
 
-		$args = array( 'qty' => $qty );
+		// A line, like the cart row: with prices entered including tax, the line is rounded before tax comes off.
+		$args = array(
+			'qty'  => $qty,
+			'line' => true,
+		);
 
 		return (float) ( $incl ? wc_get_price_including_tax( $product, $args ) : wc_get_price_excluding_tax( $product, $args ) );
 	}
