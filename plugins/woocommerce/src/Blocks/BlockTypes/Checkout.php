@@ -468,14 +468,7 @@ class Checkout extends AbstractBlock {
 		$this->asset_data_registry->add( 'checkoutShowLoginReminder', filter_var( get_option( 'woocommerce_enable_checkout_login_reminder' ), FILTER_VALIDATE_BOOLEAN ) );
 		$this->asset_data_registry->add( 'displayCartPricesIncludingTax', TaxDisplayMode::INCLUSIVE === get_option( 'woocommerce_tax_display_cart' ) );
 		$this->asset_data_registry->add( 'taxRoundAtSubtotal', 'yes' === get_option( 'woocommerce_tax_round_at_subtotal' ) );
-		$this->asset_data_registry->add(
-			'taxLabels',
-			array(
-				'tax'      => WC()->countries->tax_or_vat(),
-				'included' => WC()->countries->inc_tax_or_vat(),
-				'excluded' => WC()->countries->ex_tax_or_vat(),
-			)
-		);
+		$this->asset_data_registry->add( 'taxLabels', RoundedTotalNote::get_tax_labels() );
 		// Rounding details on totals that don't add up from the prices shown (see RoundedTotalInfo).
 		wp_enqueue_script( RoundedTotalNote::ASSET_HANDLE );
 		wp_enqueue_style( RoundedTotalNote::ASSET_HANDLE );

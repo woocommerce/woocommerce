@@ -87,11 +87,7 @@ class MiniCartProductsTableBlock extends AbstractInnerBlock {
 					/* translators: 1: line total, e.g. £0.62. 2: "VAT" or "Tax". */
 					'taxRemoved'       => __( 'Rounded to %1$s after taking %2$s off the line.', 'woocommerce' ),
 				),
-				'taxLabels'                => array(
-					'tax'      => WC()->countries->tax_or_vat(),
-					'included' => WC()->countries->inc_tax_or_vat(),
-					'excluded' => WC()->countries->ex_tax_or_vat(),
-				),
+				'taxLabels'                => RoundedTotalNote::get_tax_labels(),
 			)
 		);
 
