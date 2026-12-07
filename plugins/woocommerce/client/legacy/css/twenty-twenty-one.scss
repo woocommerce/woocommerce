@@ -1264,7 +1264,7 @@ a.reset_variations {
 			border: 0;
 		}
 
-		th.woocommerce-orders-table__cell-order-number,
+		th:where(.woocommerce-orders-table__cell-order-number),
 		td {
 			padding-left: 1.5rem;
 		}
