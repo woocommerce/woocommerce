@@ -183,6 +183,44 @@ class PrivacyEraserTests extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should report a notification as retained when its delete fails and the check that follows can't read it.
+	 */
+	public function test_privacy_eraser_reports_unreadable_notification_as_retained(): void {
+		global $wpdb;
+
+		$notification = new Notification();
+		$notification->set_user_email( 'jon@doe.com' );
+		$notification->set_product_id( 1 );
+		$notification->set_status( 'pending' );
+		$notification_id = $notification->save();
+
+		$table          = $wpdb->prefix . 'wc_stock_notifications';
+		$delete_blocked = false;
+		add_filter(
+			'query',
+			function ( $query ) use ( $table, &$delete_blocked ) {
+				if ( false === strpos( $query, "`{$table}`" ) ) {
+					return $query;
+				}
+				if ( 0 === strpos( $query, 'DELETE' ) ) {
+					$delete_blocked = true;
+					return '';
+				}
+				// After the failed delete, make reading the row fail as well.
+				return $delete_blocked && 0 === strpos( $query, 'SELECT' ) ? "SELECT * FROM `{$table}_missing`" : $query;
+			}
+		);
+
+		$suppress = $wpdb->suppress_errors( true );
+		$response = PrivacyEraser::erase_notification_data( 'jon@doe.com' );
+		$wpdb->suppress_errors( $suppress );
+
+		$this->assertFalse( $response['items_removed'] );
+		$this->assertTrue( $response['items_retained'] );
+		$this->assertContains( "Back-in-stock notification {$notification_id} contains personal data but could not be erased.", $response['messages'] );
+	}
+
+	/**
 	 * @testdox Should give each erased customer a different placeholder email.
 	 */
 	public function test_privacy_eraser_uses_distinct_placeholder_per_erasure(): void {

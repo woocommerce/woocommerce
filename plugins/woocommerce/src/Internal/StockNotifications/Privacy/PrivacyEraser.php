@@ -219,8 +219,9 @@ class PrivacyEraser extends \WC_Abstract_Privacy {
 		try {
 			return ! self::belongs_to_customer( new Notification( $notification_id ), $customer );
 		} catch ( \Exception $e ) {
-			// The data store throws when the sign-up no longer exists.
-			return true;
+			global $wpdb;
+			// The data store throws both when the sign-up is gone and when its query fails; only the first is erased.
+			return '' === $wpdb->last_error;
 		}
 	}
 
