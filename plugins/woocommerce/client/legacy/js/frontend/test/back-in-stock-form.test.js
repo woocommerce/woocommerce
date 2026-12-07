@@ -77,4 +77,33 @@ describe( 'Back in stock form', () => {
 		$( `#${ owner }` ).trigger( 'reset_data' );
 		expect( $prompt.prop( 'hidden' ) ).toBe( true );
 	} );
+
+	test.each( [
+		[ 'two forms', form( 'a' ) + prompt + form( 'b' ) + prompt ],
+		[ 'two wrapped forms', wrap( form( 'a' ) ) + prompt + wrap( form( 'b' ) ) + prompt ],
+	] )( 'with %s and a prompt after each, each form drives only its own prompt', ( _, html ) => {
+		load( html );
+		const $prompts = $( '.wc_bis_form' );
+		$prompts.find( 'form' ).on( 'submit', ( event ) => event.preventDefault() );
+
+		[ 'a', 'b' ].forEach( ( id, index ) => {
+			const $own = $prompts.eq( index );
+			const $other = $prompts.eq( 1 - index );
+
+			pickOutOfStock( id );
+			expect( $own.prop( 'hidden' ) ).toBe( false );
+			expect( $own.find( '[name="wc_bis_product_id"]' ).val() ).toBe( '11' );
+			expect( $other.prop( 'hidden' ) ).toBe( true );
+			expect( $other.find( '[name="wc_bis_product_id"]' ).val() ).toBe( '10' );
+
+			const otherFields = $other.find( 'input' ).length;
+			$own.find( 'form' ).trigger( 'submit' );
+			expect( $own.find( '[name="attribute_pa_color"]' ).val() ).toBe( id );
+			expect( $other.find( 'input' ) ).toHaveLength( otherFields );
+
+			$( `#${ id }` ).trigger( 'reset_data' );
+			expect( $own.prop( 'hidden' ) ).toBe( true );
+			expect( $own.find( '[name="wc_bis_product_id"]' ).val() ).toBe( '10' );
+		} );
+	} );
 } );

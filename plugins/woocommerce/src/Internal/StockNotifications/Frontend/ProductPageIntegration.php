@@ -28,7 +28,7 @@ class ProductPageIntegration {
 	private const SCRIPT_MODULE = 'woocommerce/back-in-stock-form';
 
 	/**
-	 * Runtime cache for preventing double rendering.
+	 * Runtime cache for preventing double rendering, reset for each add-to-cart form.
 	 *
 	 * @var array<int, bool>
 	 */
@@ -65,9 +65,26 @@ class ProductPageIntegration {
 	 * Constructor.
 	 */
 	public function __construct() {
+		add_action( 'woocommerce_before_add_to_cart_form', array( $this, 'reset_rendered' ) );
 		add_action( 'woocommerce_simple_add_to_cart', array( $this, 'maybe_render_form' ), 30 );
 		add_action( 'woocommerce_after_add_to_cart_form', array( $this, 'maybe_render_form' ), 30 );
 		add_filter( 'render_block_' . self::ADD_TO_CART_WITH_OPTIONS_BLOCK, array( $this, 'render_form_after_add_to_cart_with_options' ), 10, 3 );
+	}
+
+	/**
+	 * Let each classic add-to-cart form on the page get its own BIS form.
+	 *
+	 * The guard still stops a second form after the same add-to-cart form, as simple products fire both render hooks.
+	 *
+	 * @internal
+	 *
+	 * @return void
+	 */
+	public function reset_rendered(): void {
+		// The Add to Cart + Options block fires this hook too. Skip it, so the block still adds no form after a classic one.
+		if ( ! $this->is_rendering_inside_add_to_cart_with_options() ) {
+			$this->rendered = array();
+		}
 	}
 
 	/**

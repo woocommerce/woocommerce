@@ -182,6 +182,63 @@ class ProductPageIntegrationTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should render a form with its own IDs after each classic add-to-cart form of a variable product.
+	 */
+	public function test_form_is_rendered_after_each_classic_add_to_cart_form(): void {
+		// Guests get the email field, whose label needs its own ID too.
+		wp_set_current_user( 0 );
+		$this->create_and_visit_variable_product();
+
+		ob_start();
+		woocommerce_template_single_add_to_cart();
+		woocommerce_template_single_add_to_cart();
+		$markup = ob_get_clean();
+
+		$this->assertSame( 2, substr_count( $markup, 'class="wc_bis_form"' ), 'Each add-to-cart form should get its own Back in Stock form.' );
+		$this->assertGreaterThan( strpos( $markup, 'class="variations_form' ), strpos( $markup, 'class="wc_bis_form"' ), 'The first Back in Stock form should follow the first add-to-cart form.' );
+		$this->assertGreaterThan( strrpos( $markup, 'class="variations_form' ), strrpos( $markup, 'class="wc_bis_form"' ), 'The second Back in Stock form should follow the second add-to-cart form.' );
+
+		preg_match_all( '/\sid="(wc_bis_(?:form_heading|email)_[^"]+)"/', $markup, $ids );
+		preg_match_all( '/\s(?:aria-labelledby|for)="(wc_bis_(?:form_heading|email)_[^"]+)"/', $markup, $references );
+		$this->assertCount( 4, array_unique( $ids[1] ), 'Each Back in Stock form should have its own heading and email field IDs.' );
+		$this->assertSame( $ids[1], $references[1], 'Each heading and label should point at the elements of its own form.' );
+	}
+
+	/**
+	 * @testdox Should render one form per add-to-cart form of a simple product, though both its hooks fire.
+	 */
+	public function test_form_is_rendered_once_per_simple_add_to_cart_form(): void {
+		$this->create_and_visit_out_of_stock_simple_product();
+
+		ob_start();
+		for ( $i = 0; $i < 2; $i++ ) {
+			do_action( 'woocommerce_before_add_to_cart_form' );
+			do_action( 'woocommerce_after_add_to_cart_form' );
+			do_action( 'woocommerce_simple_add_to_cart' );
+		}
+		$markup = ob_get_clean();
+
+		$this->assertSame( 2, substr_count( $markup, 'class="wc_bis_form"' ), 'Each add-to-cart form should get exactly one Back in Stock form.' );
+	}
+
+	/**
+	 * @testdox Should not render a second form after the Add to Cart + Options block when a classic form of a variable product rendered one first.
+	 */
+	public function test_form_is_not_rendered_after_block_when_classic_form_rendered_it_first(): void {
+		$product_id = $this->create_and_visit_variable_product();
+
+		ob_start();
+		woocommerce_template_single_add_to_cart();
+		$classic_markup = ob_get_clean();
+
+		$block_markup = do_blocks( '<!-- wp:woocommerce/single-product {"productId":' . $product_id . '} --><!-- wp:woocommerce/add-to-cart-with-options /--><!-- /wp:woocommerce/single-product -->' );
+
+		$this->assertStringContainsString( 'wc_bis_form', $classic_markup, 'The classic form should render the Back in Stock form.' );
+		$this->assertStringContainsString( 'data-wp-on--submit', $block_markup, 'The Add to Cart + Options block should render.' );
+		$this->assertStringNotContainsString( 'wc_bis_form', $block_markup, 'The block should still not render a second form for the same product.' );
+	}
+
+	/**
 	 * @testdox Should render a visible form for an out of stock simple product after the Add to Cart + Options block.
 	 */
 	public function test_form_is_rendered_for_simple_product_after_add_to_cart_with_options_block(): void {

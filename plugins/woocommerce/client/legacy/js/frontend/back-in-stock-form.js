@@ -12,18 +12,21 @@
 		self.$variationsForm   = $variationsForm;
 		self.product_id        = self.$variationsForm.data( 'product_id' );
 
-		// The prompt renders once per product, after a variations form. Only the closest form before it drives it,
-		// wherever themes wrap them, so another form of the product on the page can't.
+		// The prompt renders after each variations form. A form drives only the prompt right after it,
+		// wherever themes wrap them, so it can't drive the prompt of another form of the product on the page.
 		var formSelector       = '.variations_form[data-product_id="' + self.product_id + '"]';
 		var promptSelector     = '.wc_bis_form[data-bis-product-id="' + self.product_id + '"]';
-		self.$formContainer    = $( promptSelector ).first();
 
-		// jQuery keeps selections in document order, so the owner is the element right before the prompt.
+		// jQuery keeps selections in document order, so the prompt is the element right after the form.
 		var $both              = $( formSelector + ', ' + promptSelector );
-		var index              = $both.index( self.$formContainer );
-		var $owner             = index > 0 ? $both.eq( index - 1 ) : $( formSelector ).first();
+		self.$formContainer    = $both.eq( $both.index( self.$variationsForm ) + 1 ).filter( promptSelector );
 
-		if ( ! self.$formContainer.length || ! self.$variationsForm.is( $owner ) ) {
+		// A prompt before every form, e.g. moved by a theme, belongs to the first form.
+		if ( ! self.$formContainer.length && self.$variationsForm.is( $( formSelector ).first() ) ) {
+			self.$formContainer = $both.first().filter( promptSelector );
+		}
+
+		if ( ! self.$formContainer.length ) {
 			return;
 		}
 
