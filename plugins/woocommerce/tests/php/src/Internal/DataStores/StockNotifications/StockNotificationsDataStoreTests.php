@@ -667,6 +667,18 @@ class StockNotificationsDataStoreTests extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should save a change to only the created date.
+	 */
+	public function test_update_saves_created_date_only_change(): void {
+		$notification = $this->create_notification_modified_in_the_past();
+		$notification->set_date_created( '2023-01-01 00:00:00' );
+		$notification->save();
+
+		$notification = new Notification( $notification->get_id() );
+		$this->assertSame( '2023-01-01 00:00:00', $notification->get_date_created()->format( 'Y-m-d H:i:s' ) );
+	}
+
+	/**
 	 * @testdox Should keep a column changed in the database since load when a stale object saves another prop.
 	 */
 	public function test_update_keeps_columns_changed_since_load(): void {

@@ -369,7 +369,7 @@ CREATE TABLE $meta_table_name (
 		$result      = 0;
 		$status_from = $notification->get_data()['status'];
 
-		$has_prop_changes = (bool) array_intersect( array( 'product_id', 'user_id', 'user_email', 'status', 'date_modified', 'date_confirmed', 'date_last_attempt', 'date_notified', 'date_cancelled', 'cancellation_source' ), array_keys( $changes ) );
+		$has_prop_changes = (bool) array_intersect( array_column( $this->notification_column_mapping, 'name' ), array_keys( $changes ) );
 
 		if ( $has_prop_changes || $notification->has_meta_changes() ) {
 
