@@ -54,6 +54,7 @@ describe( 'Back in stock form', () => {
 		[ 'a second form after the prompt', form( 'a' ) + prompt + form( 'b' ), 'a', 'b' ],
 		[ 'a second form before the prompt', wrap( form( 'a' ) ) + form( 'b' ) + prompt, 'b', 'a' ],
 		[ 'two wrapped forms', wrap( form( 'a' ) ) + wrap( form( 'b' ) ) + prompt, 'b', 'a' ],
+		[ 'the prompt before every form', prompt + form( 'a' ) + form( 'b' ), 'a', 'b' ],
 		[ "another product's form in between", form( 'a' ) + form( 'c', 20 ) + prompt, 'a', 'c' ],
 	] )( 'with %s, only the closest form before the prompt drives it', ( _, html, owner, other ) => {
 		load( html );
