@@ -22,6 +22,7 @@ class SearchOptions {
 	 */
 	public const SECTION_ID = 'settings_search';
 
+	public const PREVIEW_OPTION         = 'woocommerce_settings_search_preview';
 	public const PREVIEW_RESULTS_OPTION = 'woocommerce_settings_search_preview_results';
 	public const PER_PAGE_OPTION        = 'woocommerce_settings_search_per_page';
 	public const LAYOUT_OPTION          = 'woocommerce_settings_search_layout';
@@ -42,6 +43,18 @@ class SearchOptions {
 	public function __construct() {
 		add_filter( 'woocommerce_get_sections_advanced', array( $this, 'handle_woocommerce_get_sections_advanced' ) );
 		add_filter( 'woocommerce_get_settings_advanced', array( $this, 'handle_woocommerce_get_settings_advanced' ), 10, 2 );
+	}
+
+	/**
+	 * Check if the search box shows results below it while the user types.
+	 * When it doesn't, the results are only shown in the results screen.
+	 *
+	 * @since 11.6.0
+	 *
+	 * @return bool
+	 */
+	public function is_preview_enabled(): bool {
+		return 'no' !== get_option( self::PREVIEW_OPTION, 'yes' );
 	}
 
 	/**
@@ -177,8 +190,16 @@ class SearchOptions {
 				'id'    => 'settings_search_options',
 			),
 			array(
+				'title'    => __( 'Live results', 'woocommerce' ),
+				'desc'     => __( 'Show results below the search box as you type', 'woocommerce' ),
+				'desc_tip' => __( 'When this is off, the results are shown in the results screen when you press Enter.', 'woocommerce' ),
+				'id'       => self::PREVIEW_OPTION,
+				'type'     => 'checkbox',
+				'default'  => 'yes',
+			),
+			array(
 				'title'             => __( 'Results while typing', 'woocommerce' ),
-				'desc'              => __( 'How many results to show below the search box as you type.', 'woocommerce' ),
+				'desc'              => __( 'How many results to show below the search box as you type, when live results are on.', 'woocommerce' ),
 				'id'                => self::PREVIEW_RESULTS_OPTION,
 				'type'              => 'number',
 				'default'           => (string) self::DEFAULT_PREVIEW_RESULTS,

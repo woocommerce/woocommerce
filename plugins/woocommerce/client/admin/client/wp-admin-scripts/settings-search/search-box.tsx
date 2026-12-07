@@ -103,7 +103,11 @@ export const SearchBox = () => {
 	}, [] );
 
 	useEffect( () => {
-		if ( ! hasTyped.current || query.length < MIN_QUERY_LENGTH ) {
+		if (
+			! config.previewEnabled ||
+			! hasTyped.current ||
+			query.length < MIN_QUERY_LENGTH
+		) {
 			setResponse( null );
 			setHasFailed( false );
 			return;
@@ -339,11 +343,13 @@ export const SearchBox = () => {
 				id="wc-settings-search-input"
 				ref={ inputRef }
 				type="search"
-				role="combobox"
 				autoComplete="off"
-				aria-autocomplete="list"
-				aria-expanded={ hasListbox }
-				aria-controls={ LISTBOX_ID }
+				{ ...( config.previewEnabled && {
+					role: 'combobox',
+					'aria-autocomplete': 'list' as const,
+					'aria-expanded': hasListbox,
+					'aria-controls': LISTBOX_ID,
+				} ) }
 				aria-keyshortcuts={ config.shortcutEnabled ? '/' : undefined }
 				aria-activedescendant={
 					hasListbox && activeIndex >= 0

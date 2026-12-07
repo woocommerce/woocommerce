@@ -123,6 +123,7 @@ class SettingsSearchUI {
 			'highlightTitle'    => $hints['title'],
 			'highlightSelector' => $hints['selector'],
 			'isResults'         => $this->is_results_request(),
+			'previewEnabled'    => $this->options->is_preview_enabled(),
 			'dropdownLength'    => $this->options->get_preview_results(),
 			'showBadges'        => $this->options->are_badges_enabled(),
 			'highlightEnabled'  => $this->options->is_highlight_enabled(),

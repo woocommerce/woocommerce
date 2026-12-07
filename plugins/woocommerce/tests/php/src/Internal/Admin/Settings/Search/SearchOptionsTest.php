@@ -40,6 +40,7 @@ class SearchOptionsTest extends WC_Unit_Test_Case {
 		$this->assertTrue( $this->sut->are_badges_enabled() );
 		$this->assertTrue( $this->sut->are_network_requests_allowed() );
 		$this->assertTrue( $this->sut->is_shortcut_enabled() );
+		$this->assertTrue( $this->sut->is_preview_enabled() );
 	}
 
 	/**
@@ -53,6 +54,7 @@ class SearchOptionsTest extends WC_Unit_Test_Case {
 		update_option( SearchOptions::HIGHLIGHT_OPTION, 'no' );
 		update_option( SearchOptions::BADGES_OPTION, 'no' );
 		update_option( SearchOptions::SHORTCUT_OPTION, 'no' );
+		update_option( SearchOptions::PREVIEW_OPTION, 'no' );
 		update_option( SearchOptions::NETWORK_OPTION, 'no' );
 
 		$this->assertSame( 3, $this->sut->get_preview_results() );
@@ -63,6 +65,7 @@ class SearchOptionsTest extends WC_Unit_Test_Case {
 		$this->assertFalse( $this->sut->are_badges_enabled() );
 		$this->assertFalse( $this->sut->are_network_requests_allowed() );
 		$this->assertFalse( $this->sut->is_shortcut_enabled() );
+		$this->assertFalse( $this->sut->is_preview_enabled() );
 	}
 
 	/**

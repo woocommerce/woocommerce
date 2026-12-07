@@ -26,6 +26,7 @@ export type SettingsSearchConfig = {
 	highlightTitle: string;
 	highlightSelector: string;
 	isResults: boolean;
+	previewEnabled: boolean;
 	dropdownLength: number;
 	showBadges: boolean;
 	highlightEnabled: boolean;
@@ -52,6 +53,7 @@ export const config: SettingsSearchConfig = {
 	highlightTitle: '',
 	highlightSelector: '',
 	isResults: false,
+	previewEnabled: true,
 	dropdownLength: 6,
 	showBadges: true,
 	highlightEnabled: true,
