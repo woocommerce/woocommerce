@@ -396,7 +396,7 @@ class BatchProcessingControllerTests extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Removing the last processor deletes that processor's stored state.
+	 * @testdox Removing the last processor clears that processor's stored state.
 	 */
 	public function test_remove_processor_clears_state_when_no_others_remain(): void {
 		$processor = get_class( $this->test_process );
@@ -409,10 +409,33 @@ class BatchProcessingControllerTests extends \WC_Unit_Test_Case {
 
 		$this->sut->remove_processor( $processor );
 
-		$this->assertFalse(
+		$this->assertSame(
+			array(),
 			get_option( $state_option ),
-			'Removing the last processor must delete its stored state, not leave it orphaned.'
+			'Removing the last processor must clear its stored state, not leave it orphaned.'
 		);
+	}
+
+	/**
+	 * @testdox Dequeuing a processor resets its state without marking the option missing, and creates no state for a processor that had none.
+	 */
+	public function test_dequeue_processor_resets_state_without_notoptions_entry(): void {
+		$processor    = get_class( $this->test_process );
+		$state_option = $this->get_processor_state_option_name( $processor );
+		$stateless    = $this->get_processor_state_option_name( 'Processor\\Stateless' );
+		update_option( BatchProcessingController::ENQUEUED_PROCESSORS_OPTION_NAME, array( $processor, 'Processor\\Stateless' ), false );
+		update_option( $state_option, array( 'recent_failures' => 2 ), false );
+
+		$dequeue = new \ReflectionMethod( $this->sut, 'dequeue_processor' );
+		$dequeue->setAccessible( true );
+		$dequeue->invoke( $this->sut, $processor );
+		$dequeue->invoke( $this->sut, 'Processor\\Stateless' );
+
+		$this->assertArrayNotHasKey( $state_option, (array) wp_cache_get( 'notoptions', 'options' ), 'Clearing state must not put the option into notoptions.' );
+		$details = new \ReflectionMethod( $this->sut, 'get_process_details' );
+		$details->setAccessible( true );
+		$this->assertSame( 0, $details->invoke( $this->sut, $this->test_process )['recent_failures'], 'Cleared state must read as defaults.' );
+		$this->assertFalse( get_option( $stateless ), 'Clearing must not create state for a processor that never had any.' );
 	}
 
 	/**

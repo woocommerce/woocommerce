@@ -543,14 +543,20 @@ class BatchProcessingController {
 	}
 
 	/**
-	 * Removes the option where we store state for a given processor.
+	 * Resets the stored state for a given processor to defaults.
+	 *
+	 * Empties the option rather than deleting it: re-adding a deleted option on the next run can flush the whole
+	 * notoptions cache on some hosts. A processor that never stored state gets no option.
 	 *
 	 * @since 9.1.0
 	 *
 	 * @param string $processor_class_name Fully qualified class name of the processor.
 	 */
 	private function clear_processor_state( string $processor_class_name ): void {
-		delete_option( $this->get_processor_state_option_name( $processor_class_name ) );
+		$option_name = $this->get_processor_state_option_name( $processor_class_name );
+		if ( false !== get_option( $option_name ) ) {
+			update_option( $option_name, array(), false );
+		}
 	}
 
 	/**
