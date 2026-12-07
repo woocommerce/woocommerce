@@ -680,12 +680,6 @@ class TaxRateAbilitiesTest extends \WC_Unit_Test_Case {
 				return 0 === strpos( $query, $rates_update ) ? 'UPDATE no_such_table_for_the_rate SET x = 1' : $query;
 			}
 		);
-		add_action(
-			'woocommerce_tax_rate_updated',
-			static function () use ( $wpdb ) {
-				$wpdb->query( 'SELECT 1' );
-			}
-		);
 
 		$suppressed = $wpdb->suppress_errors( true );
 		try {
