@@ -24,7 +24,7 @@ const transformModules = {
 	'@wordpress/theme': {
 		'.*\\.mjs$': 'babel-jest',
 	},
-	'd3-color': {
+	'd3-[^/]+': {
 		'.*\\.mjs$': 'babel-jest',
 	},
 };
