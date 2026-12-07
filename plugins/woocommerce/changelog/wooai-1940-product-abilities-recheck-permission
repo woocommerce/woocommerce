@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Product abilities now check permission on the product they act on, not only on the ID they were given.

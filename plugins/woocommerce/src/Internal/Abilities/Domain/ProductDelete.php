@@ -150,6 +150,11 @@ class ProductDelete extends ActionableAbility {
 			return $product;
 		}
 
+		$error = self::recheck_product_permission( $product, 'delete' );
+		if ( $error ) {
+			return $error;
+		}
+
 		/**
 		 * Filter whether a product supports trashing in WooCommerce domain abilities.
 		 *

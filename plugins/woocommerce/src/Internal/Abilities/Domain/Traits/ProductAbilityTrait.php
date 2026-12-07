@@ -884,6 +884,27 @@ trait ProductAbilityTrait {
 	}
 
 	/**
+	 * Check an `edit` or `delete` permission on a loaded product. The check on
+	 * the input ID passes for an ID that was not a product yet, and a product
+	 * may have been created at that ID since.
+	 *
+	 * @param \WC_Product $product Loaded product or variation.
+	 * @param string      $context `edit` or `delete`.
+	 * @return null|\WP_Error
+	 */
+	protected static function recheck_product_permission( \WC_Product $product, string $context ): ?\WP_Error {
+		if ( wc_rest_check_post_permissions( 'product', $context, self::get_product_permission_id( $product->get_id() ) ) ) {
+			return null;
+		}
+
+		return new \WP_Error(
+			'woocommerce_ability_product_forbidden',
+			'delete' === $context ? __( 'You are not allowed to delete this product.', 'woocommerce' ) : __( 'You are not allowed to edit this product.', 'woocommerce' ),
+			array( 'status' => rest_authorization_required_code() )
+		);
+	}
+
+	/**
 	 * The variable parent of a saved variation. The call syncs and saves it
 	 * after the variation, so it is a secondary object of the call.
 	 *
