@@ -38,9 +38,10 @@
 		position: relative;
 		justify-content: center;
 
+		// Notices are rendered at the top of the items list, which already
+		// has padding.
 		.wc-block-components-notices {
-			margin: #{$gap} #{$gap-largest} -#{$gap} #{$gap};
-			margin-bottom: unset;
+			margin: 0;
 
 			.wc-block-components-notices__notice {
 				margin-bottom: unset;
@@ -90,7 +91,7 @@ h2.wc-block-mini-cart__title {
 	padding-bottom: $gap * 2;
 	mask-image: linear-gradient(#000 calc(100% - #{$gap * 1.5}), transparent);
 	z-index: 1;
-	margin: $gap-smallest * -0.5 $gap $gap * -2;
+	margin: ($gap - $gap-smallest * 0.5) $gap $gap * -2;
 	font-size: 1.5rem;
 }
 
