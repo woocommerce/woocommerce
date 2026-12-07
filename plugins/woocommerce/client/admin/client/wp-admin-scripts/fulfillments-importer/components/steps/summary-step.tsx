@@ -72,7 +72,7 @@ const SummaryStep: React.FC< StepComponentProps > = ( {
 	}, [ state.file, state.fileText, state.delimiter, failedRows, dispatch ] );
 
 	// The finished session keeps the mapping of its run, so a new mapping
-	// needs a new session: stage the kept file again. The reducer keeps the
+	// needs a new session: stage the file again. The reducer keeps the
 	// merchant's mapping when the headers are unchanged.
 	const onBackToMapping = useCallback( async () => {
 		if ( ! state.file ) {
@@ -87,8 +87,16 @@ const SummaryStep: React.FC< StepComponentProps > = ( {
 
 		dispatch( { type: 'SET_BUSY', value: true } );
 		try {
+			// Send the bytes read at upload time; the File handle fails if the
+			// on-disk file was edited or moved since it was chosen.
+			const file =
+				state.fileText === null
+					? state.file
+					: new File( [ state.fileText ], state.file.name, {
+							type: state.file.type,
+						} );
 			const response = await prepare( {
-				file: state.file,
+				file,
 				delimiter: state.delimiter,
 				notifyCustomer: state.notifyCustomer,
 				updateExisting: state.updateExisting,
@@ -108,6 +116,7 @@ const SummaryStep: React.FC< StepComponentProps > = ( {
 		}
 	}, [
 		state.file,
+		state.fileText,
 		state.delimiter,
 		state.notifyCustomer,
 		state.updateExisting,
@@ -117,6 +126,7 @@ const SummaryStep: React.FC< StepComponentProps > = ( {
 
 	const allOrderNotFound =
 		failed > 0 &&
+		Boolean( failedRows?.length ) &&
 		Boolean(
 			failedRows?.every( ( row ) => row.code === 'order_not_found' )
 		);
@@ -177,6 +187,8 @@ const SummaryStep: React.FC< StepComponentProps > = ( {
 					onClick={ onBackToMapping }
 					isBusy={ state.isBusy }
 					disabled={ state.isBusy || ! state.file }
+					// Keeps focus on the button while the file is staged again.
+					accessibleWhenDisabled
 				>
 					{ __( 'Back to mapping', 'woocommerce' ) }
 				</Button>
@@ -218,7 +230,7 @@ const SummaryStep: React.FC< StepComponentProps > = ( {
 							<Notice status="error" isDismissible={ false }>
 								{ allOrderNotFound
 									? __(
-											'Every row failed to find its order, which usually means a column is mapped to the wrong field.',
+											'No matching order was found for the failed rows. A column may be mapped to the wrong field.',
 											'woocommerce'
 										)
 									: __(

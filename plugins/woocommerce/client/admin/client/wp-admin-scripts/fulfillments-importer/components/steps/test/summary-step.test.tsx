@@ -109,24 +109,46 @@ const PREPARED = {
 	delimiter: ',',
 };
 
-/** Queue a prepare call that stays pending until resolved here. */
-function deferredPrepare() {
+/**
+ * Queue a prepare call that stays pending until resolved here. With
+ * rejectOnAbort it rejects with an AbortError when its signal is aborted,
+ * like apiFetch does.
+ */
+function deferredPrepare( rejectOnAbort = false ) {
 	let resolve!: ( response: typeof PREPARED ) => void;
+	let reject!: ( error: unknown ) => void;
 	const seen: { signal?: AbortSignal } = {};
-	const promise = new Promise< typeof PREPARED >( ( res ) => {
+	const promise = new Promise< typeof PREPARED >( ( res, rej ) => {
 		resolve = res;
+		reject = rej;
 	} );
 	mockedPrepare.mockImplementationOnce( ( args ) => {
 		seen.signal = args.signal;
+		if ( rejectOnAbort ) {
+			args.signal?.addEventListener( 'abort', () =>
+				reject( new DOMException( 'Aborted', 'AbortError' ) )
+			);
+		}
 		return promise;
 	} );
-	return { resolve, seen };
+	return { resolve, seen, promise };
 }
 
-// Let the step's awaited promise chain settle inside act().
-async function flush() {
+/**
+ * Wait until the step has handled the pending prepare. The step awaited the
+ * same promise first, so its continuation runs before this one.
+ */
+async function settle( promise: Promise< unknown > ) {
 	await act( async () => {
-		await new Promise( ( resolve ) => setTimeout( resolve, 0 ) );
+		await promise.catch( () => undefined );
+	} );
+}
+
+function readText( file: File ): Promise< string > {
+	return new Promise( ( resolve ) => {
+		const reader = new window.FileReader();
+		reader.onload = () => resolve( String( reader.result ) );
+		reader.readAsText( file );
 	} );
 }
 
@@ -258,8 +280,11 @@ describe( 'SummaryStep', () => {
 		).toBeEnabled();
 		// All failures are order_not_found, so the mapping hint shows.
 		expect(
-			screen.getAllByText( /failed to find its order/ ).length
-		).toBeGreaterThan( 0 );
+			screen.getByText(
+				'No matching order was found for the failed rows. A column may be mapped to the wrong field.',
+				{ selector: '.components-notice__content' }
+			)
+		).toBeInTheDocument();
 	} );
 
 	it( 'shows the generic notice when failures are not all order_not_found', () => {
@@ -284,7 +309,7 @@ describe( 'SummaryStep', () => {
 			screen.getAllByText( /fix the file or the mapping/ ).length
 		).toBeGreaterThan( 0 );
 		expect(
-			screen.queryByText( /failed to find its order/ )
+			screen.queryByText( /No matching order/ )
 		).not.toBeInTheDocument();
 	} );
 
@@ -311,7 +336,7 @@ describe( 'SummaryStep', () => {
 
 		await waitFor( () => {
 			expect( mockedPrepare ).toHaveBeenCalledWith( {
-				file: state.file,
+				file: expect.any( File ),
 				delimiter: ',',
 				notifyCustomer: true,
 				updateExisting: false,
@@ -322,6 +347,76 @@ describe( 'SummaryStep', () => {
 			).toBeTruthy();
 		} );
 		expect( dispatched[ 0 ] ).toEqual( { type: 'SET_BUSY', value: true } );
+
+		// The bytes read at upload time are sent, not the on-disk file, which
+		// may have been edited since.
+		const sent = mockedPrepare.mock.calls[ 0 ][ 0 ].file;
+		expect( sent.name ).toBe( 'orders.csv' );
+		expect( await readText( sent ) ).toBe( state.fileText );
+	} );
+
+	it( 'keeps "Back to mapping" focusable but inactive while restaging', () => {
+		renderStep( buildFailedState( { isBusy: true } ) );
+		const button = screen.getByRole( 'button', {
+			name: /back to mapping/i,
+		} );
+
+		expect( button ).toHaveAttribute( 'aria-disabled', 'true' );
+		fireEvent.click( button );
+		expect( mockedPrepare ).not.toHaveBeenCalled();
+	} );
+
+	it( 'shows no error when the restage is aborted by an unmount', async () => {
+		const pending = deferredPrepare( true );
+		const dispatched: ImporterAction[] = [];
+		const { unmount } = renderStep( buildFailedState(), dispatched );
+
+		fireEvent.click(
+			screen.getByRole( 'button', { name: /back to mapping/i } )
+		);
+		await waitFor( () => expect( mockedPrepare ).toHaveBeenCalled() );
+		unmount();
+		await settle( pending.promise );
+
+		expect(
+			dispatched.find( ( a ) => a.type === 'ERROR' )
+		).toBeUndefined();
+	} );
+
+	it( 'shows the generic notice when the failed rows have no details', () => {
+		const state = buildFailedState();
+		state.summary = { ...state.summary!, rows: [] };
+
+		renderStep( state );
+
+		expect(
+			screen.getByText(
+				'Check the messages below, then fix the file or the mapping and try again.',
+				{ selector: '.components-notice__content' }
+			)
+		).toBeInTheDocument();
+	} );
+
+	it( 'resets from "Import another file" after a partial import', () => {
+		const state = buildFailedState();
+		state.summary = { ...state.summary!, created: 1 };
+		const dispatched: ImporterAction[] = [];
+		renderStep( state, dispatched );
+
+		fireEvent.click(
+			screen.getByRole( 'button', { name: /import another file/i } )
+		);
+
+		expect( dispatched ).toContainEqual( { type: 'RESET' } );
+	} );
+
+	it( 'closes from Done when nothing was imported', () => {
+		const onClose = jest.fn();
+		renderStep( buildFailedState(), [], onClose );
+
+		fireEvent.click( screen.getByRole( 'button', { name: /^done$/i } ) );
+
+		expect( onClose ).toHaveBeenCalled();
 	} );
 
 	it( 'dispatches ERROR when restaging fails', async () => {
@@ -347,12 +442,13 @@ describe( 'SummaryStep', () => {
 	it.each( [
 		[ 'Import complete', { created: 2, failed: 0 } ],
 		[ 'Import finished with errors', { created: 2, failed: 1 } ],
+		[ 'Import finished with errors', { updated: 2, failed: 1 } ],
 		[ 'Nothing was imported', { created: 0, failed: 2 } ],
 	] )( 'names the outcome in the heading: %s', ( heading, counts ) => {
 		const state = buildFailedState();
 		state.summary = {
-			created: counts.created,
-			updated: 0,
+			created: counts.created ?? 0,
+			updated: counts.updated ?? 0,
 			skipped: 0,
 			failed: counts.failed,
 			notified: 0,
@@ -379,7 +475,7 @@ describe( 'SummaryStep', () => {
 		expect( pending.seen.signal?.aborted ).toBe( true );
 
 		pending.resolve( PREPARED );
-		await flush();
+		await settle( pending.promise );
 
 		expect(
 			dispatched.find( ( a ) => a.type === 'PREPARE_OK' )
@@ -400,7 +496,7 @@ describe( 'SummaryStep', () => {
 		rerender( importerReducer( state, { type: 'RESET' } ) );
 
 		pending.resolve( PREPARED );
-		await flush();
+		await settle( pending.promise );
 
 		expect(
 			dispatched.find( ( a ) => a.type === 'PREPARE_OK' )
