@@ -2120,6 +2120,11 @@ p.demo_store,
 					width: 35%;
 				}
 
+				// Amounts line up on their right edge, like the line totals above.
+				td {
+					text-align: end;
+				}
+
 				td,
 				th {
 					vertical-align: top;
