@@ -20,7 +20,7 @@ function failedRowsFilename( original: string | undefined ): string {
 	return `${ base }-failed-rows.csv`;
 }
 
-const DoneStep: React.FC< StepComponentProps > = ( {
+const SummaryStep: React.FC< StepComponentProps > = ( {
 	state,
 	dispatch,
 	onClose,
@@ -185,7 +185,7 @@ const DoneStep: React.FC< StepComponentProps > = ( {
 	}
 
 	return (
-		<div className="woocommerce-fulfillment-importer-step woocommerce-fulfillment-importer-step--done">
+		<div className="woocommerce-fulfillment-importer-step woocommerce-fulfillment-importer-step--summary">
 			<Card.Root className="woocommerce-fulfillment-importer-step__card">
 				<Card.Content>
 					<Stack
@@ -246,4 +246,4 @@ const DoneStep: React.FC< StepComponentProps > = ( {
 	);
 };
 
-export default DoneStep;
+export default SummaryStep;

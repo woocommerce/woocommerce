@@ -26,7 +26,7 @@ jest.mock( '../../../data/api', () => ( {
 /**
  * Internal dependencies
  */
-import DoneStep from '../done-step';
+import SummaryStep from '../summary-step';
 import { prepare } from '../../../data/api';
 import { buildFailedRowsCsv, downloadCsv } from '../../../utils/csv';
 import {
@@ -85,7 +85,7 @@ function renderStep(
 	onClose = jest.fn()
 ) {
 	const step = ( next: ImporterState ) => (
-		<DoneStep
+		<SummaryStep
 			state={ next }
 			dispatch={ ( action: ImporterAction ) => {
 				dispatched.push( action );
@@ -130,7 +130,7 @@ async function flush() {
 	} );
 }
 
-describe( 'DoneStep', () => {
+describe( 'SummaryStep', () => {
 	beforeEach( () => {
 		mockedPrepare.mockReset();
 		mockedDownloadCsv.mockClear();
