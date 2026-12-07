@@ -323,6 +323,38 @@ describe( 'SummaryStep', () => {
 		).toBeUndefined();
 	} );
 
+	it( 'leaves a running restage busy when a pending export read fails', async () => {
+		let rejectRead!: ( error: Error ) => void;
+		const read = new Promise< string >( ( _resolve, reject ) => {
+			rejectRead = reject;
+		} );
+		const state = buildFailedState( { fileText: null } );
+		state.file = {
+			name: 'orders.csv',
+			type: 'text/csv',
+			text: () => read,
+		} as unknown as File;
+		deferredPrepare();
+
+		const dispatched: ImporterAction[] = [];
+		renderStep( state, dispatched );
+		fireEvent.click(
+			screen.getByRole( 'button', { name: /download failed rows/i } )
+		);
+		fireEvent.click(
+			screen.getByRole( 'button', { name: /back to mapping/i } )
+		);
+		await waitFor( () => expect( mockedPrepare ).toHaveBeenCalled() );
+
+		rejectRead( new Error( 'gone' ) );
+		await settle( read );
+
+		// ERROR would clear the busy state of the restage still running.
+		expect(
+			dispatched.find( ( a ) => a.type === 'ERROR' )
+		).toBeUndefined();
+	} );
+
 	it( 'offers "Back to mapping" and an explanatory notice when nothing imported', () => {
 		renderStep( buildFailedState() );
 

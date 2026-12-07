@@ -77,8 +77,10 @@ const SummaryStep: React.FC< StepComponentProps > = ( {
 				buildFailedRowsCsv( text, state.delimiter, failedRows )
 			);
 		} catch ( error ) {
-			// The read can fail after the merchant started a new import.
-			if ( ! isStale() ) {
+			// The read can fail after the merchant started a new import. A
+			// running restage reports its own result, and ERROR would clear
+			// its busy state.
+			if ( ! isStale() && ! prepareRef.current ) {
 				dispatch( { type: 'ERROR', message: errorMessage( error ) } );
 			}
 		}
