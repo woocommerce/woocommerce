@@ -860,14 +860,15 @@ class CartItems extends ControllerTestCase {
 
 	/**
 	 * @testdox Cart item totals add up to the line total charged when tax is rounded at subtotal level and lands on a half penny.
-	 * @testWith ["1.05", "88", "17"]
-	 *           ["9.99", "832", "167"]
+	 * @testWith ["1.05", 105]
+	 *           ["9.99", 999]
 	 *
-	 * @param string $price        Price entered with tax.
-	 * @param string $subtotal     Expected line_subtotal.
-	 * @param string $subtotal_tax Expected line_subtotal_tax.
+	 * Only the sum is checked: how the amount before tax rounds (8.325 as 832 or 833) depends on the PHP version.
+	 *
+	 * @param string $price Price entered with tax.
+	 * @param int    $line  Line total charged, in pence.
 	 */
-	public function test_cart_item_totals_add_up_to_line_charged( string $price, string $subtotal, string $subtotal_tax ): void {
+	public function test_cart_item_totals_add_up_to_line_charged( string $price, int $line ): void {
 		update_option( 'woocommerce_calc_taxes', 'yes' );
 		update_option( 'woocommerce_prices_include_tax', 'yes' );
 		update_option( 'woocommerce_tax_display_cart', 'incl' );
@@ -889,10 +890,8 @@ class CartItems extends ControllerTestCase {
 
 		$totals = rest_get_server()->dispatch( new \WP_REST_Request( 'GET', '/wc/store/v1/cart/items/' . $key ) )->get_data()['totals'];
 
-		$this->assertSame( $subtotal, $totals->line_subtotal );
-		$this->assertSame( $subtotal_tax, $totals->line_subtotal_tax );
-		$this->assertSame( $subtotal, $totals->line_total );
-		$this->assertSame( $subtotal_tax, $totals->line_total_tax );
+		$this->assertSame( $line, (int) $totals->line_subtotal + (int) $totals->line_subtotal_tax, 'Subtotal' );
+		$this->assertSame( $line, (int) $totals->line_total + (int) $totals->line_total_tax, 'Total' );
 	}
 
 	/**
