@@ -642,17 +642,8 @@ describe( 'AiShopping', () => {
 			unmount();
 		}
 
-<<<<<<< HEAD
-		expect( toggle() ).not.toBeChecked();
-		expect( toggle() ).not.toBeDisabled();
-		expect(
-			screen.getByText( 'Finish the required steps first.' )
-		).toBeInTheDocument();
-		expect( window.location.assign ).not.toHaveBeenCalled();
-=======
 		renderPage( view( { ucp: { ...view().ucp, requirements: [] } } ) );
 		expect( screen.queryByText( 'Needs HTTPS' ) ).toBeNull();
->>>>>>> 9e44c73381 (AI shopping: on by default for new stores, switch never disabled, connection URL and store access while off (#71850))
 	} );
 
 	it( 'says which way the switch failed when there is no reason to give, such as when offline', async () => {
