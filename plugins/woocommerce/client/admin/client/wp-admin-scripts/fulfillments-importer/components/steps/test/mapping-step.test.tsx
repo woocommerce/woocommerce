@@ -164,6 +164,10 @@ describe( 'MappingStep', () => {
 		const flagged = document.querySelectorAll( 'td.is-error' );
 		expect( flagged ).toHaveLength( 1 );
 		expect( flagged[ 0 ]?.closest( 'tr' ) ).toHaveTextContent( 'Carrier' );
+		// The flagged column stays blank instead of reading "Do not import".
+		expect( screen.getByLabelText( 'Map column Carrier' ) ).toHaveValue(
+			''
+		);
 	} );
 
 	it( 'exposes the flagged column error state to assistive tech', () => {
@@ -332,5 +336,83 @@ describe( 'MappingStep', () => {
 				/Leave the cell blank to fulfill the items that are not fulfilled yet\. An update keeps the items it already has\./
 			)
 		).toBeInTheDocument();
+	} );
+
+	it( 'formats a large row count', () => {
+		const state = buildStateWithHeaders( {} );
+		state.total = 1200;
+
+		render(
+			<MappingStep
+				state={ state }
+				dispatch={ jest.fn() }
+				onClose={ jest.fn() }
+			/>
+		);
+
+		expect( screen.getByText( '1,200 rows found.' ) ).toBeInTheDocument();
+	} );
+
+	it( 'lists every missing required field', () => {
+		const state = buildStateWithHeaders( {
+			0: 'order_number',
+			1: '',
+			2: '',
+		} );
+
+		render(
+			<MappingStep
+				state={ state }
+				dispatch={ jest.fn() }
+				onClose={ jest.fn() }
+			/>
+		);
+
+		expect(
+			screen.getByText(
+				'Tracking number, Carrier / provider are not mapped. Choose the columns that hold them, or go back and upload a different file.',
+				{ selector: '.components-notice__content' }
+			)
+		).toBeInTheDocument();
+	} );
+
+	it( 'labels the mapping table and its columns', () => {
+		render(
+			<MappingStep
+				state={ buildStateWithHeaders( {} ) }
+				dispatch={ jest.fn() }
+				onClose={ jest.fn() }
+			/>
+		);
+
+		expect(
+			screen.getByRole( 'table', { name: 'Column mapping' } )
+		).toBeInTheDocument();
+		expect(
+			screen
+				.getAllByRole( 'columnheader' )
+				.map( ( cell ) => cell.getAttribute( 'scope' ) )
+		).toEqual( [ 'col', 'col', 'col' ] );
+	} );
+
+	it( 'dispatches GO_IMPORT from Start import', () => {
+		const dispatch = jest.fn();
+		render(
+			<MappingStep
+				state={ buildStateWithHeaders( {
+					0: 'order_number',
+					1: 'tracking_number',
+					2: 'shipment_provider',
+				} ) }
+				dispatch={ dispatch }
+				onClose={ jest.fn() }
+			/>
+		);
+
+		fireEvent.click(
+			screen.getByRole( 'button', { name: 'Start import' } )
+		);
+
+		expect( dispatch ).toHaveBeenCalledWith( { type: 'GO_IMPORT' } );
 	} );
 } );

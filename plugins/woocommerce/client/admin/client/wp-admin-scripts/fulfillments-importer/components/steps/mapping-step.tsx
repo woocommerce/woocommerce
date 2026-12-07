@@ -83,7 +83,18 @@ const MappingStep: React.FC< StepComponentProps > = ( { state, dispatch } ) => {
 		.map(
 			( key ) => FIELD_LABELS[ key as Exclude< CanonicalColumnKey, '' > ]
 		)
-		.join( ', ' );
+		.reduce(
+			( list, label ) =>
+				list
+					? sprintf(
+							/* translators: Joins field names into a list. 1: the list so far, 2: the next field name. */
+							__( '%1$s, %2$s', 'woocommerce' ),
+							list,
+							label
+						)
+					: label,
+			''
+		);
 
 	const rows = useMemo(
 		() =>
@@ -147,15 +158,18 @@ const MappingStep: React.FC< StepComponentProps > = ( { state, dispatch } ) => {
 						</Text>
 
 						<table className="woocommerce-fulfillment-importer-mapping-table">
+							<caption className="screen-reader-text">
+								{ __( 'Column mapping', 'woocommerce' ) }
+							</caption>
 							<thead>
 								<tr>
-									<th>
+									<th scope="col">
 										{ __( 'CSV column', 'woocommerce' ) }
 									</th>
-									<th>
+									<th scope="col">
 										{ __( 'Sample value', 'woocommerce' ) }
 									</th>
-									<th>
+									<th scope="col">
 										{ __( 'Map to field', 'woocommerce' ) }
 									</th>
 								</tr>
