@@ -57,8 +57,13 @@ class SearchCache {
 	 */
 	public function get( string $name, string $key ): ?array {
 		$item = get_transient( $this->get_transient_name( $name ) );
+		if ( ! is_array( $item ) || ( $item['key'] ?? null ) !== $key ) {
+			return null;
+		}
 
-		return is_array( $item ) && ( $item['key'] ?? null ) === $key && is_array( $item['data'] ?? null ) ? $item['data'] : null;
+		$data = is_string( $item['compressed'] ?? null ) ? $this->uncompress( $item['compressed'] ) : ( $item['data'] ?? null );
+
+		return is_array( $data ) ? $data : null;
 	}
 
 	/**
@@ -85,16 +90,54 @@ class SearchCache {
 	 * @param int    $expiration Seconds until the item expires.
 	 */
 	public function set( string $name, string $key, array $data, int $expiration ): void {
+		$compressed = $this->compress( $data );
 		set_transient(
 			$this->get_transient_name( $name ),
-			array(
+			is_null( $compressed ) ? array(
 				'key'  => $key,
 				'data' => $data,
+			) : array(
+				'key'        => $key,
+				'compressed' => $compressed,
 			),
 			$expiration
 		);
 		// A copy of the key alone, so that has() doesn't need to read the whole item.
 		set_transient( $this->get_transient_name( $name . '|key' ), $key, $expiration );
+	}
+
+	/**
+	 * Compress data to store it. The collected settings of a store with many extensions can pass the size limit of
+	 * some object caches (1 MB in memcached), and compressed they are about twelve times smaller.
+	 *
+	 * @param array $data The data.
+	 * @return string|null The compressed data as text, which the options table accepts; null if zlib is not available.
+	 */
+	private function compress( array $data ): ?string {
+		if ( ! function_exists( 'gzcompress' ) ) {
+			return null;
+		}
+
+		// phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.serialize_serialize -- Same as WordPress does with the value of a transient.
+		$compressed = gzcompress( serialize( $data ), 1 );
+
+		// phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode -- Binary data can't go in a text column.
+		return false === $compressed ? null : base64_encode( $compressed );
+	}
+
+	/**
+	 * Uncompress data stored by compress().
+	 *
+	 * @param string $compressed The compressed data.
+	 * @return mixed The data, or null if it can't be uncompressed.
+	 */
+	private function uncompress( string $compressed ): mixed {
+		// phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_decode -- See compress().
+		$binary = base64_decode( $compressed, true );
+		$raw    = false === $binary || ! function_exists( 'gzuncompress' ) ? false : gzuncompress( $binary );
+
+		// phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.serialize_unserialize -- Only arrays and scalars are stored, and objects are refused.
+		return false === $raw ? null : unserialize( $raw, array( 'allowed_classes' => false ) );
 	}
 
 	/**

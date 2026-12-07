@@ -174,6 +174,49 @@ class SearchCacheTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should store the items compressed, and read them back as they were.
+	 */
+	public function test_compressed_items(): void {
+		$cache = new SearchCache();
+		$data  = array(
+			'entries' => array_fill(
+				0,
+				200,
+				array(
+					'title'    => 'Flux capacitor',
+					'keywords' => array( 'DeLorean', 'ñandú' ),
+				)
+			),
+		);
+
+		$cache->set( 'test', 'v1', $data, HOUR_IN_SECONDS );
+
+		$stored = array_values(
+			array_filter(
+				$this->get_stored_transients(),
+				fn( $item ) => is_array( $item ) && isset( $item['compressed'] )
+			)
+		);
+		$this->assertCount( 1, $stored );
+		$this->assertArrayNotHasKey( 'data', $stored[0] );
+		$this->assertLessThan( strlen( serialize( $data ) ) / 4, strlen( $stored[0]['compressed'] ) ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.serialize_serialize
+		$this->assertSame( $data, $cache->get( 'test', 'v1' ) );
+		$this->assertNull( $cache->get( 'test', 'v2' ) );
+	}
+
+	/**
+	 * Get the values of the transients of the settings search.
+	 *
+	 * @return array
+	 */
+	private function get_stored_transients(): array {
+		global $wpdb;
+		$names = $wpdb->get_col( "SELECT option_name FROM {$wpdb->options} WHERE option_name LIKE '\\_transient\\_wc\\_settings\\_search\\_%'" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+
+		return array_map( fn( $name ) => get_transient( substr( $name, strlen( '_transient_' ) ) ), $names );
+	}
+
+	/**
 	 * @testdox Should use the rows given directly to register() in every request.
 	 */
 	public function test_rows_given_directly(): void {
