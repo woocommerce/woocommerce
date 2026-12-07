@@ -16,6 +16,9 @@ defined( 'ABSPATH' ) || exit;
 /**
  * Builds search entries from the settings pages (tabs), their sections and their settings arrays.
  *
+ * Pages and sections that a plugin only adds in admin screens are only found in requests for admin screens.
+ * Other requests use what an admin screen collected, when there is something: see SettingsSearch.
+ *
  * Besides the usual keys, a setting or a group title in a settings array can have a 'search_keywords' key:
  * an array of other words that it should be found by, which are not shown in the settings screen.
  * The key is experimental, like the settings search itself, and can change.

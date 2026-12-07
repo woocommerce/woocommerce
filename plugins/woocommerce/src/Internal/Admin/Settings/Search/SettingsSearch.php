@@ -36,6 +36,16 @@ class SettingsSearch {
 	private const SETTINGS_EXPIRATION = DAY_IN_SECONDS;
 
 	/**
+	 * Cache name of the settings screens collected in an admin screen.
+	 */
+	private const ADMIN_SETTINGS = 'settings-admin';
+
+	/**
+	 * Cache name of the settings screens collected in other requests, such as search requests to the REST API.
+	 */
+	private const OTHER_SETTINGS = 'settings-other';
+
+	/**
 	 * The crawler of settings pages.
 	 *
 	 * @var SettingsPagesCrawler
@@ -288,7 +298,25 @@ class SettingsSearch {
 	}
 
 	/**
+	 * Collect the settings screens in this admin screen, unless they are already stored, so that requests that are
+	 * not for admin screens can use them.
+	 *
+	 * Some plugins only add their settings pages in admin screens, so a search request to the REST API, or an
+	 * ability, doesn't find them when it collects the settings screens itself.
+	 *
+	 * @since 11.6.0
+	 */
+	public function collect_for_other_requests(): void {
+		if ( is_admin() && ! $this->cache->has( self::ADMIN_SETTINGS, $this->cache->get_settings_key() ) ) {
+			$this->get_settings();
+		}
+	}
+
+	/**
 	 * Get the tabs, sections, groups and settings that the settings screens declare, from the cache when possible.
+	 *
+	 * Requests that are not for admin screens use what was collected in an admin screen when there is something,
+	 * see collect_for_other_requests().
 	 *
 	 * @return array{build: string, tabs: array<string, string>, section_labels: array<string, string>, entries: array[]}
 	 *               'build' identifies each time they are collected, and 'entries' are keyed by SearchEntries::get_key().
@@ -298,16 +326,19 @@ class SettingsSearch {
 			return $this->settings;
 		}
 
-		$key    = $this->cache->get_settings_key();
-		$cached = $this->cache->get( 'settings', $key );
-		if ( is_string( $cached['build'] ?? null ) && is_array( $cached['tabs'] ?? null ) && is_array( $cached['section_labels'] ?? null ) && is_array( $cached['entries'] ?? null ) ) {
-			$this->settings = array(
-				'build'          => $cached['build'],
-				'tabs'           => $cached['tabs'],
-				'section_labels' => $cached['section_labels'],
-				'entries'        => $cached['entries'],
-			);
-			return $this->settings;
+		$key   = $this->cache->get_settings_key();
+		$names = is_admin() ? array( self::ADMIN_SETTINGS ) : array( self::ADMIN_SETTINGS, self::OTHER_SETTINGS );
+		foreach ( $names as $name ) {
+			$cached = $this->cache->get( $name, $key );
+			if ( is_string( $cached['build'] ?? null ) && is_array( $cached['tabs'] ?? null ) && is_array( $cached['section_labels'] ?? null ) && is_array( $cached['entries'] ?? null ) ) {
+				$this->settings = array(
+					'build'          => $cached['build'],
+					'tabs'           => $cached['tabs'],
+					'section_labels' => $cached['section_labels'],
+					'entries'        => $cached['entries'],
+				);
+				return $this->settings;
+			}
 		}
 
 		$tabs = $this->pages_crawler->get_tabs();
@@ -331,7 +362,7 @@ class SettingsSearch {
 			'section_labels' => $section_labels,
 			'entries'        => $entries,
 		);
-		$this->cache->set( 'settings', $key, $this->settings, self::SETTINGS_EXPIRATION );
+		$this->cache->set( $names[ count( $names ) - 1 ], $key, $this->settings, self::SETTINGS_EXPIRATION );
 
 		return $this->settings;
 	}

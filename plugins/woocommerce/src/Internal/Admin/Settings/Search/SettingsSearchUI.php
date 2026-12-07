@@ -109,6 +109,17 @@ class SettingsSearchUI {
 			return;
 		}
 
+		// After a change, the first settings screen collects the settings again, so that the search box and the
+		// abilities find what only exists in admin screens.
+		try {
+			$this->settings_search->collect_for_other_requests();
+		} catch ( \Throwable $e ) {
+			wc_get_logger()->warning(
+				sprintf( 'The settings search could not collect the settings screens: %1$s: %2$s', get_class( $e ), $e->getMessage() ),
+				array( 'source' => 'settings-search' )
+			);
+		}
+
 		$hints = $this->get_highlight_hints();
 		$data  = array(
 			'restPath'          => '/wc-admin/settings/search',

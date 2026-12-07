@@ -225,20 +225,87 @@ class SearchCacheTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should keep separate collected settings for admin screens and for other requests, since some pages only exist in admin screens.
+	 * Add a section to the Advanced tab only in admin screens, as some plugins do.
 	 */
-	public function test_admin_and_other_requests(): void {
-		$this->create_search()->get_entries();
+	private function add_admin_only_section(): void {
+		add_filter(
+			'woocommerce_get_sections_advanced',
+			function ( $sections ) {
+				if ( is_admin() ) {
+					$sections['time_circuits'] = 'Time circuits';
+				}
+				return $sections;
+			}
+		);
+	}
 
+	/**
+	 * Run code as in an admin screen.
+	 *
+	 * @param callable $callback The code.
+	 */
+	private function in_admin_screen( callable $callback ): void {
 		set_current_screen( 'woocommerce_page_wc-settings' );
 		try {
-			$this->create_search()->get_entries();
-			$this->create_search()->get_entries();
+			$callback();
 		} finally {
 			set_current_screen( 'front' );
 		}
-		$this->create_search()->get_entries();
+	}
 
+	/**
+	 * @testdox Should use in other requests what an admin screen collected, which can include more.
+	 */
+	public function test_other_requests_use_the_admin_collection(): void {
+		$this->add_admin_only_section();
+
+		$before = $this->get_titles( $this->create_search() );
+		$this->in_admin_screen(
+			function () {
+				$this->create_search()->get_entries();
+			}
+		);
+		$after = $this->get_titles( $this->create_search() );
+
+		$this->assertNotContains( 'Time circuits', $before );
+		$this->assertContains( 'Time circuits', $after );
+		$this->assertSame( 2, $this->crawls );
+	}
+
+	/**
+	 * @testdox Should collect the settings for other requests in an admin screen only when they are not stored yet.
+	 */
+	public function test_collect_for_other_requests(): void {
+		$this->add_admin_only_section();
+
+		$this->in_admin_screen(
+			function () {
+				$this->create_search()->collect_for_other_requests();
+				$this->create_search()->collect_for_other_requests();
+			}
+		);
+		$this->create_search()->collect_for_other_requests();
+		$titles = $this->get_titles( $this->create_search() );
+
+		$this->assertSame( 1, $this->crawls );
+		$this->assertContains( 'Time circuits', $titles );
+	}
+
+	/**
+	 * @testdox Should not let other requests replace what an admin screen collected.
+	 */
+	public function test_admin_screens_ignore_other_collections(): void {
+		$this->add_admin_only_section();
+
+		$this->create_search()->get_entries();
+		$titles = array();
+		$this->in_admin_screen(
+			function () use ( &$titles ) {
+				$titles = $this->get_titles( $this->create_search() );
+			}
+		);
+
+		$this->assertContains( 'Time circuits', $titles );
 		$this->assertSame( 2, $this->crawls );
 	}
 

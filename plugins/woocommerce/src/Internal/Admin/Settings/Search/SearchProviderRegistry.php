@@ -155,6 +155,9 @@ class SearchProviderRegistry {
 				/**
 				 * Fires when the settings search needs its providers, to register them.
 				 *
+				 * It fires in admin screens and in other requests, such as searches through the REST API and the
+				 * abilities: register providers in all of them, not only in admin screens.
+				 *
 				 * Experimental: the action and the registry can change while the settings search is experimental.
 				 *
 				 * @since 11.6.0
