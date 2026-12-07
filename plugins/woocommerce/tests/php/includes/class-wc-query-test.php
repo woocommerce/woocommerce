@@ -212,6 +212,78 @@ class WC_Query_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Product filter params keep a non-shop static front page on the front-page template.
+	 */
+	public function test_product_filter_params_keep_non_shop_static_front_page(): void {
+		// Create a static front page that is NOT the Shop page, plus a posts page.
+		$front_page_id = wp_insert_post(
+			array(
+				'post_type'   => 'page',
+				'post_status' => 'publish',
+				'post_title'  => 'Home',
+			)
+		);
+		$blog_page_id  = wp_insert_post(
+			array(
+				'post_type'   => 'page',
+				'post_status' => 'publish',
+				'post_title'  => 'Blog',
+			)
+		);
+
+		$default_show_on_front  = get_option( 'show_on_front' );
+		$default_page_on_front  = get_option( 'page_on_front' );
+		$default_page_for_posts = get_option( 'page_for_posts' );
+		$default_shop_page_id   = get_option( 'woocommerce_shop_page_id' );
+		update_option( 'show_on_front', 'page' );
+		update_option( 'page_on_front', $front_page_id );
+		update_option( 'page_for_posts', $blog_page_id );
+		// The reporter has no Shop page set.
+		update_option( 'woocommerce_shop_page_id', 0 );
+
+		// Register an attribute so filter_color is a known filter param.
+		$attribute_id = wc_create_attribute(
+			array(
+				'name' => 'color',
+				'slug' => 'color',
+				'type' => 'select',
+			)
+		);
+		$this->assertNotWPError( $attribute_id );
+
+		foreach ( array(
+			'filter_color=red',
+			'query_type_color=or',
+			'min_price=10',
+			'max_price=100',
+			'rating_filter=4',
+			'filter_stock_status=instock',
+			'categories=shirts',
+		) as $query_string ) {
+			$this->go_to( '/?' . $query_string );
+
+			global $wp_query;
+			$this->assertTrue( is_front_page(), "The front page should be kept with ?{$query_string}." );
+			$this->assertTrue( $wp_query->is_page(), "The request should still be a page with ?{$query_string}." );
+			$this->assertFalse( $wp_query->is_home(), "The request should not fall back to the blog home with ?{$query_string}." );
+			$this->assertSame( $front_page_id, $wp_query->get_queried_object_id(), "The front page should stay the queried object with ?{$query_string}." );
+		}
+
+		// An unrelated query var must not be forced onto the front page.
+		$this->go_to( '/?s=hello' );
+		$this->assertFalse( is_front_page(), 'A search on the front page should not be forced to the front page.' );
+		$this->assertTrue( is_search(), 'A search on the front page should stay a search.' );
+
+		// Reset options and delete the pages we created.
+		update_option( 'show_on_front', $default_show_on_front );
+		update_option( 'page_on_front', $default_page_on_front );
+		update_option( 'page_for_posts', $default_page_for_posts );
+		update_option( 'woocommerce_shop_page_id', $default_shop_page_id );
+		wp_delete_post( $front_page_id, true );
+		wp_delete_post( $blog_page_id, true );
+	}
+
+	/**
 	 * @testdox Product archive queries set queried_object to the Shop page.
 	 */
 	public function test_shop_page_sets_queried_object_on_product_archive(): void {

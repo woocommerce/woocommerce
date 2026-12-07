@@ -353,6 +353,10 @@ class WC_Query {
 			}
 
 			// When orderby is set, WordPress shows posts on the front-page. Get around that here.
+			// The same applies to Product Filters parameters: they are registered as public
+			// query vars, so a filtered request for a static front page that is not the
+			// Shop page would otherwise fall back to the blog home template and the
+			// Product Collection on the front page would disappear. See #71891.
 			if ( $this->page_on_front_is( wc_get_page_id( 'shop' ) ) ) {
 				$_query = $this->filter_out_valid_front_page_query_vars( wp_parse_args( $q->query ) );
 
@@ -368,7 +372,9 @@ class WC_Query {
 						$q->is_singular = true;
 					}
 				}
-			} elseif ( ! empty( $_GET['orderby'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+			} elseif ( ! empty( $_GET['orderby'] ) // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+				|| empty( $this->filter_out_valid_front_page_query_vars( wp_parse_args( $q->query ) ) )
+			) {
 				$q->set( 'page_id', (int) get_option( 'page_on_front' ) );
 				$q->is_page     = true;
 				$q->is_home     = false;
