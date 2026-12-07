@@ -177,8 +177,9 @@ const compareOptions: Record<
 	],
 	month: [
 		{
+			// Not "Previous month": for Last month this is the same number of days before it, not the calendar month.
 			value: 'previous_period',
-			label: __( 'Previous month', 'woocommerce' ),
+			label: __( 'Previous period', 'woocommerce' ),
 		},
 		{
 			value: 'previous_year',
@@ -187,8 +188,9 @@ const compareOptions: Record<
 	],
 	quarter: [
 		{
+			// Not "Previous quarter": for Last quarter this is the same number of days before it, not the calendar quarter.
 			value: 'previous_period',
-			label: __( 'Previous quarter', 'woocommerce' ),
+			label: __( 'Previous period', 'woocommerce' ),
 		},
 		{
 			value: 'previous_year',
@@ -208,9 +210,11 @@ const compareOptions: Record<
  * previous range of the same unit, or to the same range in a larger unit, without
  * repeating an option that gives the same dates as the previous period.
  *
+ * A multi-day custom range or an unknown period gets the generic `periods` options.
+ *
  * @param {string}             period   - period value, ie `last_week`
- * @param {moment.Moment|null} [after]  - after date if custom period
- * @param {moment.Moment|null} [before] - before date if custom period
+ * @param {moment.Moment|null} [after]  - after date, read only for a custom period
+ * @param {moment.Moment|null} [before] - before date, read only for a custom period
  * @return {Array<{value: string, label: string}>} - compare options, the first one is the default
  */
 export function getComparePeriods(
@@ -1126,7 +1130,7 @@ export const getDateDifferenceInDays = (
  * @param {moment.MomentInput}     date     - Base date
  * @param {moment.MomentInput}     date1    - primary start
  * @param {moment.MomentInput}     date2    - secondary start
- * @param {string}                 compare  - `previous_period`  or `previous_year`
+ * @param {string}                 compare  - a compare value such as `previous_period`, read only when `shift` is not given
  * @param {moment.unitOfTime.Diff} interval - interval
  * @param {SecondaryShift}         [shift]  - how the secondary range was derived, see `DataPickerOptions.shift`. Takes precedence over `compare` when given.
  * @return {Object}  - Calculated date

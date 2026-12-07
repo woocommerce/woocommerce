@@ -32,6 +32,8 @@ import {
 	getDateDifferenceInDays,
 	getPreviousDate,
 	getComparePeriods,
+	presetValues,
+	periods,
 	getDateParamsFromQuery,
 	getChartTypeForQuery,
 	getAllowedIntervalsForQuery,
@@ -1700,16 +1702,24 @@ describe( 'getComparePeriods', () => {
 			'previous_year_match_day_of_week: Same week last year (match day of week)',
 		] );
 		expect( values( 'month' ) ).toEqual( [
-			'previous_period: Previous month',
+			'previous_period: Previous period',
 			'previous_year: Same month last year',
 		] );
 		expect( values( 'quarter' ) ).toEqual( [
-			'previous_period: Previous quarter',
+			'previous_period: Previous period',
 			'previous_year: Same quarter last year',
 		] );
 		expect( values( 'last_year' ) ).toEqual( [
 			'previous_period: Previous year',
 		] );
+	} );
+
+	it( 'should offer range-specific options for every preset except custom', () => {
+		presetValues
+			.filter( ( { value } ) => value !== 'custom' )
+			.forEach( ( { value } ) => {
+				expect( getComparePeriods( value ) ).not.toBe( periods );
+			} );
 	} );
 
 	it( 'should offer generic options for a multi-day custom range', () => {
