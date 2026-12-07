@@ -170,7 +170,7 @@ class RoundedTotalNote implements RegisterHooksInterface {
 			$exact_text = $this->format( $exact, $this->count_decimals( $exact ) );
 
 			if ( $has_tax ) {
-				$exact_text .= ' ' . ( $incl ? WC()->countries->inc_tax_or_vat() : WC()->countries->ex_tax_or_vat() );
+				$exact_text .= ' ' . self::get_tax_labels()[ $incl ? 'included' : 'excluded' ];
 			}
 
 			if ( $this->to_micro( $exact ) === $this->to_micro( $unit ) ) {
@@ -199,9 +199,9 @@ class RoundedTotalNote implements RegisterHooksInterface {
 
 		return $incl
 			/* translators: 1: line total, e.g. £0.74. 2: "VAT" or "Tax". */
-			? sprintf( __( 'Rounded to %1$s after adding %2$s to the line.', 'woocommerce' ), $line_text, WC()->countries->tax_or_vat() )
+			? sprintf( __( 'Rounded to %1$s after adding %2$s to the line.', 'woocommerce' ), $line_text, self::get_tax_labels()['tax'] )
 			/* translators: 1: line total, e.g. £0.62. 2: "VAT" or "Tax". */
-			: sprintf( __( 'Rounded to %1$s after taking %2$s off the line.', 'woocommerce' ), $line_text, WC()->countries->tax_or_vat() );
+			: sprintf( __( 'Rounded to %1$s after taking %2$s off the line.', 'woocommerce' ), $line_text, self::get_tax_labels()['tax'] );
 	}
 
 	/**
@@ -233,7 +233,7 @@ class RoundedTotalNote implements RegisterHooksInterface {
 		return $lines === $this->to_micro( $subtotal )
 			? null
 			/* translators: 1: subtotal, e.g. £11.95. 2: "VAT" or "Tax". */
-			: sprintf( __( 'Rounded to %1$s after adding %2$s to the subtotal.', 'woocommerce' ), $this->format( $subtotal, $decimals ), WC()->countries->tax_or_vat() );
+			: sprintf( __( 'Rounded to %1$s after adding %2$s to the subtotal.', 'woocommerce' ), $this->format( $subtotal, $decimals ), self::get_tax_labels()['tax'] );
 	}
 
 	/**
@@ -295,6 +295,25 @@ class RoundedTotalNote implements RegisterHooksInterface {
 	 */
 	public static function get_icon_html(): string {
 		return '<svg class="wc-rounded-total-info__icon" viewBox="0 0 16 16" width="16" height="16" fill="none" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="6.5" stroke="currentColor" stroke-width="1.3"/><path d="M8 7.2v4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><circle cx="8" cy="4.9" r="0.9" fill="currentColor"/></svg>';
+	}
+
+	/**
+	 * How the store names tax, as plain text for the notes: "VAT" or "Tax", and the suffixes "(incl. VAT)" and
+	 * "(excl. VAT)". Their filters can return HTML, which the cart renders but a note would show as literal tags.
+	 *
+	 * @internal
+	 * @return array{tax: string, included: string, excluded: string}
+	 */
+	public static function get_tax_labels(): array {
+		$plain = static function ( $label ): string {
+			return trim( html_entity_decode( wp_strip_all_tags( (string) $label ), ENT_QUOTES, get_bloginfo( 'charset' ) ) );
+		};
+
+		return array(
+			'tax'      => $plain( WC()->countries->tax_or_vat() ),
+			'included' => $plain( WC()->countries->inc_tax_or_vat() ),
+			'excluded' => $plain( WC()->countries->ex_tax_or_vat() ),
+		);
 	}
 
 	/**
