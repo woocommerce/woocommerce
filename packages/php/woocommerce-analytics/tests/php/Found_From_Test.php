@@ -503,8 +503,8 @@ class Found_From_Test extends BaseTestCase {
 		$this->set_cookie( array( $this->entry( '/shop/', 'shop' ) ) );
 
 		$this->assertNull( $this->found_from_for_add( 12, '/shop/' ) );
-		$this->cart_of( array( array( 'product_id' => 12, Found_From::CART_ITEM_KEY => 'shop' ) ) );
-		$this->assertSame( array(), Found_From::cart_item_props( array( Found_From::CART_ITEM_KEY => 'shop' ) ) );
+		$cart = $this->cart_of( array( array( 'product_id' => 12, Found_From::CART_ITEM_KEY => 'shop' ) ) );
+		$this->assertSame( array(), Found_From::cart_item_props( $cart, 'key1' ) );
 		$this->assertSame( array(), Found_From::order_line_props( $this->order_line( 12 ), $this->order_from_cart() ) );
 	}
 

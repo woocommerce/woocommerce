@@ -79,11 +79,17 @@ class Found_From {
 	 *
 	 * @internal Not for use outside this package; the contract may change.
 	 *
-	 * @param mixed $cart_item Cart item.
+	 * @param mixed  $cart          The cart, such as `WC()->cart`.
+	 * @param string $cart_item_key Key of the item in the cart.
 	 * @return array
 	 */
-	public static function cart_item_props( $cart_item ) {
-		return self::is_enabled() ? array( self::PROPERTY => self::from_cart_item( $cart_item ) ) : array();
+	public static function cart_item_props( $cart, $cart_item_key ) {
+		if ( ! self::is_enabled() ) {
+			return array();
+		}
+		$cart_item = is_object( $cart ) ? ( $cart->cart_contents[ $cart_item_key ] ?? null ) : null;
+
+		return array( self::PROPERTY => self::from_cart_item( $cart_item ) );
 	}
 
 	/**

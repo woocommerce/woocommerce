@@ -221,7 +221,7 @@ class Universal {
 					array(
 						'pi' => $product_id,
 						'pq' => round( $quantity - $old_quantity, WC_ROUNDING_PRECISION ),
-					) + Found_From::cart_item_props( $cart->cart_contents[ $cart_item_key ] )
+					) + Found_From::cart_item_props( $cart, $cart_item_key )
 				)
 			);
 			$this->lock_add_to_cart_events = true;
@@ -476,14 +476,13 @@ class Universal {
 		if ( $this->lock_add_to_cart_events ) {
 			return;
 		}
-		$cart = WC()->cart;
 		WC_Analytics_Tracking::record_event(
 			'add_to_cart',
 			$this->get_cart_checkout_event_properties(
 				array(
 					'pi' => $product_id,
 					'pq' => $quantity,
-				) + Found_From::cart_item_props( is_object( $cart ) ? ( $cart->cart_contents[ $cart_item_key ] ?? null ) : null )
+				) + Found_From::cart_item_props( WC()->cart, $cart_item_key )
 			)
 		);
 	}
