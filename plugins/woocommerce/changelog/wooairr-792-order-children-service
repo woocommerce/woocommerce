@@ -1,0 +1,4 @@
+Significance: patch
+Type: dev
+Comment: Fix order-delete syncs missing plugin-deleted orders and items; behind an experimental feature.
+
