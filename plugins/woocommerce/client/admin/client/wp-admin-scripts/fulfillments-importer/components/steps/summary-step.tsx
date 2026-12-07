@@ -30,8 +30,12 @@ const SummaryStep: React.FC< StepComponentProps > = ( {
 	// The restage request in flight, if any. It is aborted when the step
 	// unmounts, so a late response cannot open the mapping step again.
 	const prepareRef = useRef< AbortController | null >( null );
+	// False once the step is gone, so a late export read does nothing.
+	const isMountedRef = useRef( true );
 	useEffect( () => {
+		isMountedRef.current = true;
 		return () => {
+			isMountedRef.current = false;
 			prepareRef.current?.abort();
 		};
 	}, [] );
@@ -58,18 +62,34 @@ const SummaryStep: React.FC< StepComponentProps > = ( {
 		if ( ! state.file || ! failedRows?.length ) {
 			return;
 		}
+		const generation = state.generation;
+		const isStale = () =>
+			! isMountedRef.current || generationRef.current !== generation;
 		try {
 			// Prefer the copy read at upload time; the File handle fails if
 			// the on-disk file changed since it was chosen.
 			const text = state.fileText ?? ( await state.file.text() );
+			if ( isStale() ) {
+				return;
+			}
 			downloadCsv(
 				failedRowsFilename( state.file.name ),
 				buildFailedRowsCsv( text, state.delimiter, failedRows )
 			);
 		} catch ( error ) {
-			dispatch( { type: 'ERROR', message: errorMessage( error ) } );
+			// The read can fail after the merchant started a new import.
+			if ( ! isStale() ) {
+				dispatch( { type: 'ERROR', message: errorMessage( error ) } );
+			}
 		}
-	}, [ state.file, state.fileText, state.delimiter, failedRows, dispatch ] );
+	}, [
+		state.file,
+		state.fileText,
+		state.delimiter,
+		state.generation,
+		failedRows,
+		dispatch,
+	] );
 
 	// The finished session keeps the mapping of its run, so a new mapping
 	// needs a new session: stage the file again. The reducer keeps the

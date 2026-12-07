@@ -269,6 +269,60 @@ describe( 'SummaryStep', () => {
 		expect( mockedDownloadCsv ).not.toHaveBeenCalled();
 	} );
 
+	it( 'drops a failed export read when the wizard was reset meanwhile', async () => {
+		let rejectRead!: ( error: Error ) => void;
+		const read = new Promise< string >( ( _resolve, reject ) => {
+			rejectRead = reject;
+		} );
+		const state = buildFailedState( { fileText: null } );
+		state.file = {
+			name: 'orders.csv',
+			text: () => read,
+		} as unknown as File;
+
+		const dispatched: ImporterAction[] = [];
+		const { rerender } = renderStep( state, dispatched );
+		fireEvent.click(
+			screen.getByRole( 'button', { name: /download failed rows/i } )
+		);
+
+		rerender( importerReducer( state, { type: 'RESET' } ) );
+		rejectRead( new Error( 'gone' ) );
+		await settle( read );
+
+		expect(
+			dispatched.find( ( a ) => a.type === 'ERROR' )
+		).toBeUndefined();
+		expect( mockedDownloadCsv ).not.toHaveBeenCalled();
+	} );
+
+	it( 'drops a failed export read when the step unmounted meanwhile', async () => {
+		let rejectRead!: ( error: Error ) => void;
+		const read = new Promise< string >( ( _resolve, reject ) => {
+			rejectRead = reject;
+		} );
+		const state = buildFailedState( { fileText: null } );
+		state.file = {
+			name: 'orders.csv',
+			text: () => read,
+		} as unknown as File;
+
+		const dispatched: ImporterAction[] = [];
+		const { unmount } = renderStep( state, dispatched );
+		fireEvent.click(
+			screen.getByRole( 'button', { name: /download failed rows/i } )
+		);
+
+		// "Import another file" swaps this step for the upload step.
+		unmount();
+		rejectRead( new Error( 'gone' ) );
+		await settle( read );
+
+		expect(
+			dispatched.find( ( a ) => a.type === 'ERROR' )
+		).toBeUndefined();
+	} );
+
 	it( 'offers "Back to mapping" and an explanatory notice when nothing imported', () => {
 		renderStep( buildFailedState() );
 
