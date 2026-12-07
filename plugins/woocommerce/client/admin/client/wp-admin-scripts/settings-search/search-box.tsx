@@ -31,6 +31,8 @@ const DEBOUNCE_MS = 200;
 // Longer than the search delay, so that typing is not talked over.
 const ANNOUNCE_DELAY_MS = 500;
 const LISTBOX_ID = 'wc-settings-search-listbox';
+// How many responses to remember, so that going back to an earlier text doesn't ask the server again.
+const MAX_REMEMBERED_RESPONSES = 50;
 
 const getUnavailableMessage = () =>
 	__( 'The search is not available right now.', 'woocommerce' );
@@ -72,6 +74,7 @@ export const SearchBox = () => {
 	const wrapperRef = useRef< HTMLFormElement >( null );
 	const inputRef = useRef< HTMLInputElement >( null );
 	const dropdownRef = useRef< HTMLDivElement >( null );
+	const responses = useRef( new Map< string, SearchResponse >() );
 
 	const query = value.trim();
 	const results = response?.results ?? [];
@@ -113,6 +116,36 @@ export const SearchBox = () => {
 			return;
 		}
 
+		const show = ( found: SearchResponse ) => {
+			setResponse( found );
+			setHasFailed( false );
+			setActiveIndex( -1 );
+			setIsOpen( true );
+			announce(
+				found.total
+					? sprintf(
+							/* translators: %d: number of results. */
+							_n(
+								'%d result found.',
+								'%d results found.',
+								found.total,
+								'woocommerce'
+							),
+							found.total
+						)
+					: __( 'No settings found.', 'woocommerce' ),
+				found.total > 0
+			);
+		};
+
+		// The settings don't change while the page is open, so a response can be shown again as it is.
+		const key = `${ scope }\n${ query }`;
+		const remembered = responses.current.get( key );
+		if ( remembered ) {
+			show( remembered );
+			return;
+		}
+
 		const controller = new AbortController();
 		const timer = setTimeout( () => {
 			apiFetch< SearchResponse >( {
@@ -124,25 +157,13 @@ export const SearchBox = () => {
 				signal: controller.signal,
 			} )
 				.then( ( found ) => {
-					setResponse( found );
-					setHasFailed( false );
-					setActiveIndex( -1 );
-					setIsOpen( true );
-					announce(
-						found.total
-							? sprintf(
-									/* translators: %d: number of results. */
-									_n(
-										'%d result found.',
-										'%d results found.',
-										found.total,
-										'woocommerce'
-									),
-									found.total
-								)
-							: __( 'No settings found.', 'woocommerce' ),
-						found.total > 0
-					);
+					responses.current.set( key, found );
+					if ( responses.current.size > MAX_REMEMBERED_RESPONSES ) {
+						responses.current.delete(
+							responses.current.keys().next().value as string
+						);
+					}
+					show( found );
 				} )
 				.catch( ( error ) => {
 					if ( error?.name === 'AbortError' ) {
