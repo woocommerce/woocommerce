@@ -294,9 +294,9 @@ class Post_Template extends Abstract_Block_Renderer {
 	}
 
 	/**
-	 * Read the content width of the `<td>` the processor is on: its `width` attribute minus its side
-	 * padding, capped at the enclosing cell's width. A cell without a pixel width inherits the
-	 * enclosing width.
+	 * Read the content width of the `<td>` the processor is on: its `width` attribute (px, or a
+	 * percentage of the enclosing cell, as Columns emit for author-set widths) minus its side padding,
+	 * capped at the enclosing cell's width. A cell without such a width inherits the enclosing width.
 	 *
 	 * @param \WP_HTML_Tag_Processor $html Processor positioned on a `<td>` opener.
 	 * @param int                    $parent_width Content width of the enclosing cell, in px.
@@ -304,12 +304,13 @@ class Post_Template extends Abstract_Block_Renderer {
 	 */
 	private function get_cell_content_width( \WP_HTML_Tag_Processor $html, int $parent_width ): int {
 		$raw_width = $html->get_attribute( 'width' );
-		if ( ! is_string( $raw_width ) || ! preg_match( '/^\s*(\d+)\s*(px)?\s*$/i', $raw_width, $matches ) ) {
+		if ( ! is_string( $raw_width ) || ! preg_match( '/^\s*(\d+(?:\.\d+)?)\s*(px|%)?\s*$/i', $raw_width, $matches ) ) {
 			return $parent_width;
 		}
 
+		$width = '%' === ( $matches[2] ?? '' ) ? (int) floor( $parent_width * (float) $matches[1] / 100 ) : (int) $matches[1];
 		$style = $html->get_attribute( 'style' );
-		$width = (int) $matches[1] - ( is_string( $style ) ? $this->get_side_padding( $style ) : 0 );
+		$width = $width - ( is_string( $style ) ? $this->get_side_padding( $style ) : 0 );
 
 		return max( 1, min( $parent_width, $width ) );
 	}
