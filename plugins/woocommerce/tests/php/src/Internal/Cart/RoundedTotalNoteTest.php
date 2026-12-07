@@ -83,6 +83,20 @@ class RoundedTotalNoteTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Uses a tax label filtered to HTML as plain text in the note.
+	 */
+	public function test_note_uses_plain_text_tax_labels(): void {
+		$label     = fn() => '<small class="tax_label">(incl. VAT)</small>';
+		add_filter( 'woocommerce_countries_inc_tax_or_vat', $label );
+		$cart_item = $this->add_to_cart( '1.66', 3, 'yes', 'no', 'incl', 'GB' );
+		$html      = $this->sut->add_mini_cart_item_quantity_note( 'ROW', $cart_item );
+		remove_filter( 'woocommerce_countries_inc_tax_or_vat', $label );
+
+		$this->assertStringContainsString( 'priced £1.992 (incl. VAT), shown as', $html );
+		$this->assertStringNotContainsString( '&lt;small', $html );
+	}
+
+	/**
 	 * @testdox Makes the total a button, with an info icon first, that opens the note in a popover right after it.
 	 */
 	public function test_renders_total_as_button_with_popover(): void {

@@ -50,15 +50,15 @@
 	}
 
 	// The first opaque background behind an element: a table cell, a drawer, or the page. Empty when a background image
-	// or gradient is painted first, because the tooltip can't copy that.
+	// or gradient is painted first (it paints over its element's colour too), because the tooltip can't copy that.
 	function surfaceBehind( element ) {
 		for ( var node = element; node && node.nodeType === 1; node = node.parentElement ) {
 			var style = getComputedStyle( node );
-			if ( isOpaque( style.backgroundColor ) ) {
-				return style.backgroundColor;
-			}
 			if ( style.backgroundImage && style.backgroundImage !== 'none' ) {
 				return '';
+			}
+			if ( isOpaque( style.backgroundColor ) ) {
+				return style.backgroundColor;
 			}
 		}
 		return '';
