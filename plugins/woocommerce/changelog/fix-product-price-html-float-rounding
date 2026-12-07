@@ -1,4 +1,4 @@
 Significance: patch
 Type: fix
 
-Fix prices shown without tax on product and cart pages appearing 1 cent lower than the amount charged on PHP 8.4 and later.
+Fix prices appearing 1 cent lower than the amount charged on PHP 8.4 and later, on product, cart and checkout pages.

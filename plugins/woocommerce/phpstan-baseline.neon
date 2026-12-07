@@ -1039,6 +1039,12 @@ parameters:
 			path: includes/abstracts/abstract-wc-product.php
 
 		-
+			message: '#^Parameter \#1 \$price of function wc_price expects float, float\|string given\.$#'
+			identifier: argument.type
+			count: 2
+			path: includes/abstracts/abstract-wc-product.php
+
+		-
 			message: '#^Parameter \#1 \$quantity of method WC_Product\:\:set_stock_quantity\(\) expects float\|null, string given\.$#'
 			identifier: argument.type
 			count: 1
@@ -9946,6 +9952,12 @@ parameters:
 			message: '#^Method WC_Cart\:\:check_cart_items\(\) has no return type specified\.$#'
 			identifier: missingType.return
 			count: 1
+			path: includes/class-wc-cart.php
+
+		-
+			message: '#^Parameter \#1 \$price of function wc_price expects float, float\|string given\.$#'
+			identifier: argument.type
+			count: 3
 			path: includes/class-wc-cart.php
 
 		-

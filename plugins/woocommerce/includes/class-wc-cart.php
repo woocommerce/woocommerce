@@ -2456,9 +2456,6 @@ class WC_Cart extends WC_Legacy_Cart {
 		} else {
 			$product_price = wc_get_price_excluding_tax( $product );
 		}
-		// Round off float noise first, like the cart totals, so 1.41 less 20% VAT (1.1749999…) shows as 1.18, not 1.17.
-		$product_price = round( (float) $product_price, wc_get_rounding_precision() );
-
 		return apply_filters( 'woocommerce_cart_product_price', wc_price( $product_price ), $product );
 	}
 
@@ -2475,20 +2472,18 @@ class WC_Cart extends WC_Legacy_Cart {
 	 */
 	public function get_product_subtotal( $product, $quantity ) {
 		$price = $product->get_price();
-		// Round off float noise first, like the cart totals, so 1.41 less 20% VAT (1.1749999…) shows as 1.18, not 1.17.
-		$precision = wc_get_rounding_precision();
 
 		if ( $product->is_taxable() ) {
 
 			if ( $this->display_prices_including_tax() ) {
-				$row_price        = round( (float) wc_get_price_including_tax( $product, array( 'qty' => $quantity ) ), $precision );
+				$row_price        = wc_get_price_including_tax( $product, array( 'qty' => $quantity ) );
 				$product_subtotal = wc_price( $row_price );
 
 				if ( ! wc_prices_include_tax() && $this->get_subtotal_tax() > 0 ) {
 					$product_subtotal .= ' <small class="tax_label">' . WC()->countries->inc_tax_or_vat() . '</small>';
 				}
 			} else {
-				$row_price        = round( (float) wc_get_price_excluding_tax( $product, array( 'qty' => $quantity ) ), $precision );
+				$row_price        = wc_get_price_excluding_tax( $product, array( 'qty' => $quantity ) );
 				$product_subtotal = wc_price( $row_price );
 
 				if ( wc_prices_include_tax() && $this->get_subtotal_tax() > 0 ) {
@@ -2496,7 +2491,7 @@ class WC_Cart extends WC_Legacy_Cart {
 				}
 			}
 		} else {
-			$row_price        = round( (float) $price * (float) $quantity, $precision );
+			$row_price        = (float) $price * (float) $quantity;
 			$product_subtotal = wc_price( $row_price );
 		}
 
