@@ -39,6 +39,20 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	use CogsAwareTrait;
 
 	/**
+	 * Clone mode. A clone of an order keeps the meta IDs, so a cached copy does not insert its meta again.
+	 *
+	 * @var string
+	 */
+	protected $clone_mode = self::CLONE_MODE_CACHE;
+
+	/**
+	 * The exception that stopped the last save(), or null when the last save() wrote the order.
+	 *
+	 * @var Exception|null
+	 */
+	private $last_save_error = null;
+
+	/**
 	 * Order Data array. This is the core order data exposed in APIs since 3.0.0.
 	 *
 	 * Notes: cart_tax = cart_tax is the new name for the legacy 'order_tax'
@@ -211,15 +225,30 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	}
 
 	/**
-	 * This method overwrites the base class's clone method to make it a no-op. In base class WC_Data, we are unsetting the meta_id to clone.
-	 * It seems like this was done to avoid conflicting the metadata when duplicating products. However, doing that does not seems necessary for orders.
-	 * In-fact, when we do that for orders, we lose the capability to clone orders with custom meta data by caching plugins. This is because, when we clone an order object for caching, it will clone the metadata without the ID. Unfortunately, when this cached object with nulled meta ID is retrieved, WC_Data will consider it as a new meta and will insert it as a new meta-data causing duplicates.
+	 * Clone the order.
 	 *
-	 * Eventually, we should move away from overwriting the __clone method in base class itself, since it's easily possible to still duplicate the product without having to hook into the __clone method.
+	 * Orders use cache mode. A cached copy keeps its meta IDs, so it does not insert its meta again on save.
+	 * Each copy gets its own meta, item, and date objects, so a change to one copy does not reach the others.
+	 *
+	 * Eventually, Core should stop unsetting meta IDs in WC_Data::__clone() for every subclass, and make
+	 * duplication an explicit operation. Duplicating an object does not need to hook into __clone().
 	 *
 	 * @since 7.6.0
 	 */
-	public function __clone() {}
+	public function __clone() {
+		parent::__clone();
+		foreach ( $this->items as $group => $items ) {
+			foreach ( $items as $key => $item ) {
+				$mode = $item->get_clone_mode();
+				$item->set_clone_mode( self::CLONE_MODE_CACHE );
+				$copy = clone $item;
+				$item->set_clone_mode( $mode );
+				$copy->set_order( $this );
+				$copy->set_clone_mode( $mode );
+				$this->items[ $group ][ $key ] = $copy;
+			}
+		}
+	}
 
 	/**
 	 * Get internal type.
@@ -278,6 +307,9 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			return $this->get_id();
 		}
 
+		$persisted             = false;
+		$this->last_save_error = null;
+
 		try {
 			/**
 			 * Trigger action before saving to the DB. Allows you to adjust object props before save.
@@ -295,6 +327,8 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 
 			$this->save_items();
 
+			$persisted = true;
+
 			/**
 			 * Trigger action after saving to the DB.
 			 *
@@ -304,6 +338,11 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			do_action( 'woocommerce_after_' . $this->object_type . '_object_save', $this, $this->data_store );
 
 		} catch ( Exception $e ) {
+			// A callback on the after-save action throwing doesn't mean the order wasn't saved.
+			if ( ! $persisted ) {
+				$this->last_save_error = $e;
+			}
+
 			$message_id = $this->get_id() ? $this->get_id() : __( '(no ID)', 'woocommerce' );
 			$this->handle_exception(
 				$e,
@@ -318,6 +357,17 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		}
 
 		return $this->get_id();
+	}
+
+	/**
+	 * Get the exception that stopped the last save(). save() logs that exception and does not throw it.
+	 *
+	 * @internal
+	 * @since 11.2.2
+	 * @return Exception|null The exception, or null when the last save() wrote the order.
+	 */
+	public function get_last_save_error(): ?Exception {
+		return $this->last_save_error;
 	}
 
 	/**
@@ -353,7 +403,6 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		$data_store = $this->data_store;
 
 		if ( $data_store->has_callable( 'delete_items_by_ids' ) ) {
-			// @phpstan-ignore-next-line -- Optional data store method checked above.
 			$data_store->delete_items_by_ids( $this, $item_ids );
 		} else {
 			// Custom data stores may not support bulk deletion by IDs, so delete the snapshotted items individually
@@ -431,7 +480,6 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		$data_store = $this->data_store;
 
 		if ( $data_store->has_callable( 'get_item_ids' ) ) {
-			// @phpstan-ignore-next-line -- Optional data store method checked above.
 			$item_ids = $data_store->get_item_ids( $this, $type );
 
 			return array_values(
@@ -1607,7 +1655,12 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 						$user_ids_and_emails = $this->get_billing_and_current_user_ids_and_aliases( $billing_email );
 					}
 
-					$held_key_for_user = $this->hold_coupon_for_users( $coupon, $user_ids_and_emails, $user_alias );
+					$coupon_data_store = $coupon->get_data_store();
+					$coupon_aliases    = $user_ids_and_emails;
+					if ( $coupon_data_store instanceof WC_Data_Store && $coupon_data_store->has_callable( 'add_recorded_user_ids_to_aliases' ) ) {
+						$coupon_aliases = $coupon_data_store->add_recorded_user_ids_to_aliases( $coupon, $user_ids_and_emails );
+					}
+					$held_key_for_user = $this->hold_coupon_for_users( $coupon, $coupon_aliases, $user_alias );
 
 					if ( $held_key_for_user ) {
 						$held_keys_for_user[ $coupon->get_id() ] = $held_key_for_user;
@@ -1674,19 +1727,32 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	/**
 	 * Helper method to get all aliases and IDs for current user and provided billing email.
 	 *
+	 * A logged in customer's uses and holds are recorded under their user ID, so the list includes the current
+	 * user's ID and the ID of the account that owns each email.
+	 *
 	 * @param string $billing_email Billing email to look up for.
 	 *
 	 * @return array     Array of all aliases and IDs.
 	 * @throws Exception When validation fails.
 	 */
 	private function get_billing_and_current_user_ids_and_aliases( $billing_email ): array {
-		$emails = array( $billing_email );
+		$emails   = array( $billing_email );
+		$user_ids = array();
 		if ( get_current_user_id() ) {
-			$emails[] = wp_get_current_user()->user_email;
+			$emails[]   = wp_get_current_user()->user_email;
+			$user_ids[] = get_current_user_id();
 		}
 		$emails   = array_unique( array_map( 'strtolower', array_map( 'sanitize_email', $emails ) ) );
-		$user_ids = wc_get_container()->get( CustomersSearchService::class )->find_user_ids_by_billing_email_for_coupons_usage_lookup( $emails );
-		return array_merge( $user_ids, $emails );
+		$user_ids = array_merge( $user_ids, wc_get_container()->get( CustomersSearchService::class )->find_user_ids_by_billing_email_for_coupons_usage_lookup( $emails ) );
+
+		foreach ( array_filter( $emails ) as $email ) {
+			$user = get_user_by( 'email', $email );
+			if ( $user ) {
+				$user_ids[] = $user->ID;
+			}
+		}
+
+		return array_merge( array_unique( array_map( 'intval', $user_ids ) ), $emails );
 	}
 
 	/**
@@ -1761,6 +1827,15 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		do_action( 'woocommerce_order_applied_coupon', $coupon, $this );
 
 		$this->set_coupon_discount_amounts( $discounts );
+		/**
+		 * Data store wrapper.
+		 *
+		 * @var WC_Data_Store $order_data_store
+		 */
+		$order_data_store = $this->get_data_store();
+		// Read before the save: when the save itself records the usage, the status hook has already counted this coupon.
+		$recorded_before_save = $order_data_store->has_callable( 'get_recorded_coupon_usage_counts' ) && $order_data_store->get_recorded_coupon_usage_counts( $this );
+
 		$this->save();
 
 		// Recalculate totals and taxes.
@@ -1773,15 +1848,8 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			$used_by = $this->get_billing_email();
 		}
 
-		/**
-		 * Data store wrapper.
-		 *
-		 * @var WC_Data_Store $order_data_store
-		 */
-		$order_data_store = $this->get_data_store();
-		// @phpstan-ignore-next-line method.notFound (Guarded by has_callable() and called via __call() on the underlying order data store instance.)
-		if ( $order_data_store->has_callable( 'get_recorded_coupon_usage_counts' ) && $order_data_store->get_recorded_coupon_usage_counts( $this ) ) {
-			$coupon->increase_usage_count( $used_by );
+		if ( $recorded_before_save && $order_data_store->has_callable( 'get_recorded_coupon_usage_counts' ) && $order_data_store->get_recorded_coupon_usage_counts( $this ) ) {
+			$coupon->increase_usage_count( $used_by, $this instanceof WC_Order ? $this : null );
 			if ( $coupon->get_id() ) {
 				$this->save_coupon_usage_identities( array( $coupon->get_id() => $used_by ) + $this->get_coupon_usage_identities() );
 			}
@@ -1917,8 +1985,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		 * @var WC_Data_Store $order_data_store
 		 */
 		$order_data_store = $this->get_data_store();
-		// @phpstan-ignore-next-line method.notFound (Guarded by has_callable() and called via __call() on the underlying order data store instance.)
-		$has_recorded = $order_data_store->has_callable( 'get_recorded_coupon_usage_counts' ) && $order_data_store->get_recorded_coupon_usage_counts( $this );
+		$has_recorded     = $order_data_store->has_callable( 'get_recorded_coupon_usage_counts' ) && $order_data_store->get_recorded_coupon_usage_counts( $this );
 
 		$used_by = $this->get_user_id();
 		if ( ! $used_by && is_callable( array( $this, 'get_billing_email' ) ) ) {
@@ -1928,22 +1995,13 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		// Remove the coupon line.
 		foreach ( $coupons as $coupon ) {
 			if ( wc_is_same_coupon( $coupon->get_code(), $code ) ) {
-				$this->remove_item( $this->get_stored_item_key( $coupon ) );
+				$item_key    = $this->get_stored_item_key( $coupon );
+				$stored_item = $this->get_item( $item_key, false );
+				$this->remove_item( $item_key );
 				$coupon_object = new WC_Coupon( $code );
 
 				if ( $has_recorded ) {
-					// Mirror the stored flag into this instance so clearing it below is tracked as a change and saved.
-					$this->set_recorded_coupon_usage_counts( true );
-
-					$identities = $this->get_coupon_usage_identities();
-					$coupon_object->decrease_usage_count( $identities[ $coupon_object->get_id() ] ?? $used_by );
-					unset( $identities[ $coupon_object->get_id() ] );
-					$this->save_coupon_usage_identities( $identities );
-
-					$remaining_codes = array_filter( $this->get_coupon_codes(), fn( $remaining_code ) => ! StringUtil::is_null_or_whitespace( $remaining_code ) );
-					if ( ! $remaining_codes ) {
-						$this->set_recorded_coupon_usage_counts( false );
-					}
+					$this->release_removed_coupon_usage( $stored_item, $coupon_object, $used_by );
 				}
 
 				$this->recalculate_coupons();
@@ -1963,6 +2021,91 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		}
 
 		return false;
+	}
+
+	/**
+	 * Delete the line of a removed coupon whose use the order counted, and give the use back if this call deleted it.
+	 *
+	 * @param WC_Order_Item|false $stored_item   Removed coupon line, as stored in this order.
+	 * @param WC_Coupon           $coupon_object Removed coupon.
+	 * @param int|string          $used_by       User ID or billing email to use when no identity was stored.
+	 */
+	private function release_removed_coupon_usage( $stored_item, WC_Coupon $coupon_object, $used_by ): void {
+		// Read before the line is deleted: a cancellation running meanwhile deletes the identities.
+		$identities     = $this->get_coupon_usage_identities();
+		$gives_use_back = $this->delete_counted_coupon_line( $stored_item );
+
+		// Null: another call deleted the line, or the delete failed and the use stays counted. Either way the counted flag is left alone.
+		if ( null !== $gives_use_back ) {
+			$this->clear_recorded_coupon_usage_without_coupons();
+		}
+
+		if ( $gives_use_back ) {
+			$coupon_object->decrease_usage_count( $identities[ $coupon_object->get_id() ] ?? $used_by );
+			unset( $identities[ $coupon_object->get_id() ] );
+			$this->save_coupon_usage_identities( $identities );
+		}
+	}
+
+	/**
+	 * Delete the coupon line of an order that counted its use, and tell whether this call should give the use back.
+	 *
+	 * Only the call that deleted the line gives the use back, and only while the stored order is still counted, so
+	 * parallel removals and a parallel cancellation give it back at most once.
+	 * If a cancellation, or a removal that empties the order, runs at the same moment, both can skip it and the count stays one too high.
+	 *
+	 * @param WC_Order_Item|false $stored_item Removed coupon line, as stored in this order.
+	 * @return bool|null True if this call should give the coupon's use back, false if not, null if another call deleted the line or the delete failed.
+	 */
+	private function delete_counted_coupon_line( $stored_item ): ?bool {
+		if ( ! $stored_item instanceof WC_Order_Item_Coupon || ! $stored_item->get_id() ) {
+			return true;
+		}
+
+		/**
+		 * Data store wrapper.
+		 *
+		 * @var WC_Data_Store $item_data_store
+		 */
+		$item_data_store = $stored_item->get_data_store();
+		$deleted         = $item_data_store->delete( $stored_item );
+		if ( false === $deleted ) {
+			// A database error. The delete that remove_item() queued runs again on save.
+			return null;
+		}
+
+		// The row is gone, so the delete that remove_item() queued for save() must not run again.
+		$stored_item->set_id( 0 );
+
+		// No row deleted: another call deleted the line first. Item data stores that return nothing (custom or
+		// overridden) cannot report it, so only the counted check below applies to them.
+		if ( null !== $deleted && ! $deleted ) {
+			return null;
+		}
+
+		/**
+		 * Data store wrapper.
+		 *
+		 * @var WC_Data_Store $order_data_store
+		 */
+		$order_data_store = $this->get_data_store();
+		if ( ! $order_data_store->has_callable( 'get_stored_recorded_coupon_usage_counts' ) ) {
+			return true;
+		}
+
+		return $order_data_store->get_stored_recorded_coupon_usage_counts( $this );
+	}
+
+	/**
+	 * Clear the counted flag when the order has no coupon left.
+	 */
+	private function clear_recorded_coupon_usage_without_coupons(): void {
+		$remaining_codes = array_filter( $this->get_coupon_codes(), fn( $remaining_code ) => ! StringUtil::is_null_or_whitespace( $remaining_code ) );
+		if ( ! $remaining_codes ) {
+			// Mirror the stored flag into this instance so clearing it is tracked as a change and saved.
+			$this->set_recorded_coupon_usage_counts( true );
+			$this->set_recorded_coupon_usage_counts( false );
+		}
 	}
 
 	/**
@@ -2147,20 +2290,25 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 
 		if ( $coupon_discounts ) {
 			foreach ( $coupon_discounts as $coupon_code => $amount ) {
-				$item_id = isset( $coupon_code_to_id[ $coupon_code ] ) ? $coupon_code_to_id[ $coupon_code ] : 0;
+				// Reuse a coupon line that has no ID yet, so recalculating doesn't add a second line.
+				$item_id       = isset( $coupon_code_to_id[ $coupon_code ] ) ? $coupon_code_to_id[ $coupon_code ] : 0;
+				$unsaved_item  = $item_id ? null : $this->get_unsaved_coupon_item( $coupon_code );
+				$reuse_unsaved = null !== $unsaved_item;
 
-				if ( ! $item_id ) {
-					$coupon_item = new WC_Order_Item_Coupon();
-					$coupon_item->set_code( $coupon_code );
-
-					// Add coupon data.
-					$coupon_id = wc_get_coupon_id_by_code( $coupon_code );
-					$coupon    = new WC_Coupon( $coupon_id );
-
-					$coupon_info = $coupon->get_short_info();
-					$coupon_item->add_meta_data( 'coupon_info', $coupon_info );
-				} else {
+				if ( $item_id ) {
 					$coupon_item = $this->get_item( $item_id, false );
+				} else {
+					$coupon_item = $unsaved_item;
+					if ( ! $coupon_item ) {
+						$coupon_item = new WC_Order_Item_Coupon();
+						$coupon_item->set_code( $coupon_code );
+					}
+
+					// Store the coupon definition so recalculation still works if the coupon is deleted later.
+					if ( ! $coupon_item->meta_exists( 'coupon_info' ) && ! $coupon_item->meta_exists( 'coupon_data' ) ) {
+						$coupon = new WC_Coupon( wc_get_coupon_id_by_code( $coupon_code ) );
+						$coupon_item->add_meta_data( 'coupon_info', $coupon->get_short_info() );
+					}
 				}
 
 				$discount_tax = 0;
@@ -2188,9 +2336,27 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 				$coupon_item->set_discount( $amount );
 				$coupon_item->set_discount_tax( $discount_tax );
 
-				$this->add_item( $coupon_item );
+				if ( ! $reuse_unsaved ) {
+					$this->add_item( $coupon_item );
+				}
 			}
 		}
+	}
+
+	/**
+	 * Find the unsaved coupon item for a code. A coupon line has no ID until the order is saved.
+	 *
+	 * @param string $coupon_code Coupon code.
+	 * @return WC_Order_Item_Coupon|null
+	 */
+	private function get_unsaved_coupon_item( string $coupon_code ): ?WC_Order_Item_Coupon {
+		foreach ( $this->get_items( 'coupon' ) as $coupon_item ) {
+			if ( $coupon_item instanceof WC_Order_Item_Coupon && ! $coupon_item->get_id() && $coupon_item->get_code() === $coupon_code ) {
+				return $coupon_item;
+			}
+		}
+
+		return null;
 	}
 
 	/**
@@ -2681,6 +2847,13 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			$this->calculate_cogs_total_value();
 		}
 
+		/**
+		 * Fires after the order totals are calculated.
+		 *
+		 * @param bool              $and_taxes Whether the taxes were calculated too.
+		 * @param WC_Abstract_Order $order     Order object.
+		 * @since 3.3.0
+		 */
 		do_action( 'woocommerce_order_after_calculate_totals', $and_taxes, $this );
 
 		$this->save();

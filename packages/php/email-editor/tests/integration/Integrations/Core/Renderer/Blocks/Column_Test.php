@@ -206,6 +206,31 @@ class Column_Test extends \Email_Editor_Integration_Test_Case {
 	}
 
 	/**
+	 * Test it uses the shrunk width set by Blocks_Width_Preprocessor instead of the saved width.
+	 */
+	public function testItUsesShrunkColumnWidthFromEmailAttrs(): void {
+		$parsed_column                                = $this->parsed_column;
+		$parsed_column['attrs']['width']              = '100%';
+		$parsed_column['email_attrs']['column-width'] = '290px';
+		$rendered                                     = $this->column_renderer->render( '<p>Column content</p>', $parsed_column, $this->rendering_context );
+		$this->checkValidHTML( $rendered );
+		$this->assertStringContainsString( 'width="290"', $rendered );
+		$this->assertStringNotContainsString( 'width="100%"', $this->get_column_cell_tag( $rendered ) );
+	}
+
+	/**
+	 * Return the opening tag of the column's outer cell.
+	 *
+	 * @param string $rendered Rendered column.
+	 * @return string
+	 */
+	private function get_column_cell_tag( string $rendered ): string {
+		preg_match( '/<td[^>]*wp-block-column[^>]*>/', $rendered, $matches );
+		$this->assertNotEmpty( $matches, 'Column cell not found.' );
+		return $matches[0];
+	}
+
+	/**
 	 * Test it applies padding-left from email_attrs (set by Spacing_Preprocessor for columns blockGap)
 	 */
 	public function testItAppliesPaddingLeftFromEmailAttrs(): void {
@@ -227,5 +252,46 @@ class Column_Test extends \Email_Editor_Integration_Test_Case {
 		$this->checkValidHTML( $rendered );
 		// wp_style_engine_get_styles transforms var:preset|spacing|30 to var(--wp--preset--spacing--30).
 		$this->assertStringContainsString( 'var(--wp--preset--spacing--30)', $rendered );
+	}
+
+	/**
+	 * Renders a column with a background image and an optional size.
+	 *
+	 * @param string|null $size Background size saved on the block, or null for none.
+	 * @return string
+	 */
+	private function render_column_with_background_image( ?string $size ): string {
+		$parsed_column = $this->parsed_column;
+		$background    = array( 'backgroundImage' => array( 'url' => 'https://example.com/image.jpg' ) );
+		if ( null !== $size ) {
+			$background['backgroundSize'] = $size;
+		}
+		$parsed_column['attrs']['style']['background'] = $background;
+		return $this->column_renderer->render( '<p>Column content</p>', $parsed_column, $this->rendering_context );
+	}
+
+	/**
+	 * Test it defaults the background size to cover when an image has no size
+	 */
+	public function testItDefaultsBackgroundSizeToCoverWhenImageHasNoSize(): void {
+		$rendered = $this->render_column_with_background_image( null );
+		$this->assertStringContainsString( 'background-size:cover', $rendered );
+	}
+
+	/**
+	 * Test it keeps the saved background size
+	 */
+	public function testItKeepsSavedBackgroundSize(): void {
+		$rendered = $this->render_column_with_background_image( 'contain' );
+		$this->assertStringContainsString( 'background-size:contain', $rendered );
+		$this->assertStringNotContainsString( 'background-size:cover', $rendered );
+	}
+
+	/**
+	 * Test it does not add a background size without a background image
+	 */
+	public function testItDoesNotAddBackgroundSizeWithoutImage(): void {
+		$rendered = $this->column_renderer->render( '<p>Column content</p>', $this->parsed_column, $this->rendering_context );
+		$this->assertStringNotContainsString( 'background-size', $rendered );
 	}
 }

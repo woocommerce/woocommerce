@@ -10,12 +10,12 @@ import {
 	useRef,
 	withSyncEvent,
 } from '@wordpress/interactivity';
-import '@woocommerce/stores/woocommerce/cart';
+import '@woocommerce/stores/woocommerce';
 import '@woocommerce/stores/store-notices';
 import type {
 	Store as WooCommerce,
 	WooCommerceConfig,
-} from '@woocommerce/stores/woocommerce/cart';
+} from '@woocommerce/stores/woocommerce';
 import {
 	formatPriceWithCurrency,
 	normalizeCurrencyResponse,
@@ -26,12 +26,12 @@ import {
  */
 import type { CartItem, Currency } from '@woocommerce/types';
 import { getFocusableElements } from '../../utils/get-focusable-elements';
-import { translateJQueryEventToNative } from '../../base/stores/woocommerce/legacy-events';
+import { translateJQueryEventToNative } from '../../base/stores/woocommerce/cart/legacy-events';
 import {
-	getEntryFieldRaw,
 	isItemDataEntryVisible,
 	isLastVisibleEntry,
 	buildCartItemDataAttr,
+	renderEntryFieldHTML,
 } from './utils/item-data';
 import type { ItemData, CartItemDataAttr } from './utils/item-data';
 
@@ -437,14 +437,6 @@ function resolveDataItemAttr(): ItemData | undefined {
 	} >();
 
 	return itemData || cartItemState.cartItem[ dataProperty ]?.[ 0 ];
-}
-
-/**
- * Returns the raw API value for an item_data field. Used by both innerHTML
- * callbacks and the cartItemDataAttr getter.
- */
-function getItemDataRaw( field: 'name' | 'value' ): string {
-	return getEntryFieldRaw( resolveDataItemAttr(), field );
 }
 
 const { state: cartItemState } = store(
@@ -878,18 +870,9 @@ const { state: cartItemState } = store(
 			},
 
 			*changeQuantity(): Generator< unknown, void > {
-				const variation = cartItemState.cartItem.variation.map(
-					( { raw_attribute: rawAttribute, ...rest } ) => ( {
-						...rest,
-						attribute: rawAttribute,
-					} )
-				);
-				yield actions.addCartItem( {
-					id: cartItemState.cartItem.id,
+				yield actions.updateCartItem( {
 					key: cartItemState.cartItem.key,
 					quantity: cartItemState.cartItem.quantity,
-					variation,
-					type: cartItemState.cartItem.type,
 				} );
 			},
 
@@ -900,36 +883,18 @@ const { state: cartItemState } = store(
 			*incrementQuantity(): Generator< unknown, void > {
 				const { multiple_of: multipleOf = 1 } =
 					cartItemState.cartItem.quantity_limits;
-				const variation = cartItemState.cartItem.variation.map(
-					( { raw_attribute: rawAttribute, ...rest } ) => ( {
-						...rest,
-						attribute: rawAttribute,
-					} )
-				);
-				yield actions.addCartItem( {
-					id: cartItemState.cartItem.id,
+				yield actions.updateCartItem( {
 					key: cartItemState.cartItem.key,
 					quantity: cartItemState.cartItem.quantity + multipleOf,
-					variation,
-					type: cartItemState.cartItem.type,
 				} );
 			},
 
 			*decrementQuantity(): Generator< unknown, void > {
 				const { multiple_of: multipleOf = 1 } =
 					cartItemState.cartItem.quantity_limits;
-				const variation = cartItemState.cartItem.variation.map(
-					( { raw_attribute: rawAttribute, ...rest } ) => ( {
-						...rest,
-						attribute: rawAttribute,
-					} )
-				);
-				yield actions.addCartItem( {
-					id: cartItemState.cartItem.id,
+				yield actions.updateCartItem( {
 					key: cartItemState.cartItem.key,
 					quantity: cartItemState.cartItem.quantity - multipleOf,
-					variation,
-					type: cartItemState.cartItem.type,
 				} );
 			},
 
@@ -960,18 +925,22 @@ const { state: cartItemState } = store(
 
 			itemDataNameInnerHTML() {
 				const { ref } = getElement();
-				const raw = getItemDataRaw( 'name' );
-				if ( ref && raw ) {
-					ref.innerHTML = trimWords( raw + ':' );
-				}
+				renderEntryFieldHTML(
+					ref,
+					resolveDataItemAttr(),
+					'name',
+					trimWords
+				);
 			},
 
 			itemDataValueInnerHTML() {
 				const { ref } = getElement();
-				const raw = getItemDataRaw( 'value' );
-				if ( ref && raw ) {
-					ref.innerHTML = trimWords( raw );
-				}
+				renderEntryFieldHTML(
+					ref,
+					resolveDataItemAttr(),
+					'value',
+					trimWords
+				);
 			},
 
 			filterCartItemClass() {

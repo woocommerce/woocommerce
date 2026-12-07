@@ -14,6 +14,7 @@ use WP_Block;
  * ProductFilters class.
  */
 class ProductFilters extends AbstractBlock {
+	use EnableBlockJsonAssetsTrait;
 
 	/**
 	 * Block name.
@@ -51,7 +52,7 @@ class ProductFilters extends AbstractBlock {
 		);
 
 		if ( is_admin() ) {
-			$this->asset_data_registry->add( 'globalStylesColors', wp_get_global_styles( array( 'color' ) ) );
+			$this->asset_data_registry->add( 'globalStylesColors', StyleAttributesUtils::get_global_styles( array( 'color' ) ) );
 		}
 
 		BlocksSharedState::load_store_config( 'I acknowledge that using private APIs means my theme or plugin will inevitably break in the next version of WooCommerce' );
@@ -234,6 +235,11 @@ CSS;
 		$overlay_mode     = $this->get_overlay_mode( $attributes );
 		$has_overlay      = 'off' !== $overlay_mode;
 		$overlay_position = isset( $attributes['overlayPosition'] ) && 'right' === $attributes['overlayPosition'] ? 'right' : 'left';
+		$is_button_style  = isset( $attributes['overlayButtonStyle'] ) && 'button' === $attributes['overlayButtonStyle'];
+		$button_classes   = array( 'wc-block-product-filters__open-overlay' );
+		if ( $is_button_style ) {
+			$button_classes[] = wp_theme_get_element_class_name( 'button' );
+		}
 
 		$state               = wp_interactivity_state( 'woocommerce/product-filters' );
 		$filter_empty_states = $state['filterEmptyStates'][ $product_filters_key ] ?? array();
@@ -272,7 +278,7 @@ CSS;
 			<?php if ( $has_overlay ) : ?>
 				<button
 					type="button"
-					class="wc-block-product-filters__open-overlay"
+					class="<?php echo esc_attr( implode( ' ', $button_classes ) ); ?>"
 					data-wp-init="callbacks.initOverlay"
 					data-wp-on--click="actions.openOverlay"
 				>
@@ -377,34 +383,6 @@ CSS;
 				)
 			)
 		);
-	}
-
-	/**
-	 * Disable the style handle for this block type. We use block.json to load the style.
-	 *
-	 * @return null
-	 */
-	protected function get_block_type_style() {
-		return null;
-	}
-
-	/**
-	 * Disable the editor style handle for this block type. We use block.json to load the style.
-	 *
-	 * @return null
-	 */
-	protected function get_block_type_editor_style() {
-		return null;
-	}
-
-	/**
-	 * Disable the script handle for this block type. We use block.json to load the script.
-	 *
-	 * @param string|null $key The key of the script to get.
-	 * @return null
-	 */
-	protected function get_block_type_script( $key = null ) {
-		return null;
 	}
 
 	/**
