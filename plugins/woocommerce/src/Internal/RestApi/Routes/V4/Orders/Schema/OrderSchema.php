@@ -716,7 +716,6 @@ class OrderSchema extends AbstractSchema {
 			 * @var \WC_Order_Item_Shipping[] $shipping_lines
 			 */
 			$shipping_lines         = $order->get_items( OrderItemType::SHIPPING );
-			$price_decimals         = $this->data_utils->get_order_price_decimals( $order );
 			$data['shipping_lines'] = array();
 			foreach ( $shipping_lines as $shipping_line ) {
 				$item_data = $this->order_shipping_schema->get_item_response( $shipping_line, $request );
@@ -725,8 +724,8 @@ class OrderSchema extends AbstractSchema {
 				// Mirror Refunds\DataUtils validation: compare on a tax-inclusive, absolute basis
 				// (so discount/negative lines are handled) and round to currency precision (so a
 				// fully-refunded line is not reported refundable on a sub-cent float residue).
-				$remaining                    = abs( $this->data_utils->compute_line_item_refund_total( $shipping_line, 1 ) ) - $refunded;
-				$item_data['can_be_refunded'] = NumberUtil::round( $remaining, $price_decimals ) > 0;
+				$remaining                    = abs( (float) $shipping_line->get_total() + (float) $shipping_line->get_total_tax() ) - $refunded;
+				$item_data['can_be_refunded'] = NumberUtil::round( $remaining, wc_get_price_decimals() ) > 0;
 
 				$data['shipping_lines'][] = $item_data;
 			}
@@ -747,7 +746,6 @@ class OrderSchema extends AbstractSchema {
 			 * @var \WC_Order_Item_Fee[] $fee_lines
 			 */
 			$fee_lines         = $order->get_items( OrderItemType::FEE );
-			$price_decimals    = $this->data_utils->get_order_price_decimals( $order );
 			$data['fee_lines'] = array();
 			foreach ( $fee_lines as $fee_line ) {
 				$item_data = $this->order_fee_schema->get_item_response( $fee_line, $request );
@@ -756,8 +754,8 @@ class OrderSchema extends AbstractSchema {
 				// Mirror Refunds\DataUtils validation: compare on a tax-inclusive, absolute basis
 				// (so discount/negative fee lines are handled) and round to currency precision (so a
 				// fully-refunded line is not reported refundable on a sub-cent float residue).
-				$remaining                    = abs( $this->data_utils->compute_line_item_refund_total( $fee_line, 1 ) ) - $refunded;
-				$item_data['can_be_refunded'] = NumberUtil::round( $remaining, $price_decimals ) > 0;
+				$remaining                    = abs( (float) $fee_line->get_total() + (float) $fee_line->get_total_tax() ) - $refunded;
+				$item_data['can_be_refunded'] = NumberUtil::round( $remaining, wc_get_price_decimals() ) > 0;
 
 				$data['fee_lines'][] = $item_data;
 			}

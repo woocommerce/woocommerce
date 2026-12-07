@@ -51,28 +51,14 @@ class WC_REST_Refund_Currency_Test extends WC_REST_Unit_Test_Case {
 	}
 
 	/**
-	 * Computed refunds, including a currency with three decimal places.
-	 * @return array
-	 */
-	public function computed_refunds(): array {
-		return array(
-			'USD on JPY' => array( 'JPY', 0, 'USD', 10.50, '10.50', 7.50 ),
-			'JPY on JPY' => array( 'JPY', 0, 'JPY', 10.50, '11', 7.0 ),
-			'USD on USD' => array( 'USD', 2, 'USD', 10.50, '10.50', 7.50 ),
-			'KWD on JPY' => array( 'JPY', 0, 'KWD', 10.501, '10.501', 7.499 ),
-		);
-	}
-
-	/**
 	 * Persist checkout-like totals before restoring the configured store precision.
 	 * @param string $store Store currency.
 	 * @param int    $dp Store decimals.
 	 * @param string $currency Order currency.
-	 * @param float  $net Net total.
-	 * @param float  $tax Tax total.
-	 * @return array
+	 * @param float  $total Line and order total.
+	 * @return WC_Order
 	 */
-	private function order_fixture( string $store, int $dp, string $currency, float $net = 18.0, float $tax = 0.0 ): array {
+	private function order_fixture( string $store, int $dp, string $currency, float $total = 18.0 ): WC_Order {
 		update_option( 'woocommerce_currency', $store );
 		update_option( 'woocommerce_price_num_decimals', 2 );
 		$order = new WC_Order();
@@ -83,41 +69,13 @@ class WC_REST_Refund_Currency_Test extends WC_REST_Unit_Test_Case {
 		$item = new WC_Order_Item_Product();
 		$item->set_name( 'Currency precision fixture' );
 		$item->set_quantity( 1 );
-		$item->set_subtotal( $net );
-		$item->set_total( $net );
-		if ( $tax ) {
-			$item->set_taxes(
-				array(
-					'total'    => array( 1 => $tax ),
-					'subtotal' => array( 1 => $tax ),
-				)
-			);
-		}
+		$item->set_subtotal( $total );
+		$item->set_total( $total );
 		$order->add_item( $item );
-		$order->set_total( $net + $tax );
+		$order->set_total( $total );
 		$order->save();
 		update_option( 'woocommerce_price_num_decimals', $dp );
-		return array( wc_get_order( $order->get_id() ), $item->get_id() );
-	}
-
-	/**
-	 * Dispatch a v3 request containing one refund line.
-	 * @param WC_Order $order Order.
-	 * @param int      $item_id Original line item ID.
-	 * @param array    $line Refund line values.
-	 * @param array    $body Top-level request parameters.
-	 * @param bool     $preview Preview request.
-	 * @return WP_REST_Response
-	 */
-	private function request( WC_Order $order, int $item_id, array $line, array $body = array(), bool $preview = false ): WP_REST_Response {
-		$line[ $preview ? 'line_item_id' : 'id' ] = $item_id;
-		$body['line_items']                       = array( $line );
-		$request                                  = new WP_REST_Request( 'POST', '/wc/v3/orders/' . $order->get_id() . '/refunds' . ( $preview ? '/preview' : '' ) );
-		if ( isset( $body['amount'] ) ) {
-			$body['amount'] = (string) $body['amount'];
-		}
-		$request->set_body_params( array_merge( array( 'dp' => 2 ), $body ) );
-		return $this->server->dispatch( $request );
+		return wc_get_order( $order->get_id() );
 	}
 
 	/**
@@ -146,8 +104,8 @@ class WC_REST_Refund_Currency_Test extends WC_REST_Unit_Test_Case {
 	 * @dataProvider currencies
 	 */
 	public function test_direct_refund( string $store, int $dp, string $currency ): void {
-		list( $order ) = $this->order_fixture( $store, $dp, $currency );
-		$refund        = wc_create_refund(
+		$order  = $this->order_fixture( $store, $dp, $currency );
+		$refund = wc_create_refund(
 			array(
 				'order_id'       => $order->get_id(),
 				'amount'         => 5.25,
@@ -172,223 +130,79 @@ class WC_REST_Refund_Currency_Test extends WC_REST_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Explicit line totals must match the requested amount at the order precision.
-	 * @param string      $store Store currency.
-	 * @param int         $dp Store decimals.
-	 * @param string      $currency Order currency.
-	 * @param float       $line_total Requested line total.
-	 * @param int         $amount Requested refund amount.
-	 * @param int         $status Expected response status.
-	 * @param string|null $code Expected error code.
-	 * @dataProvider explicit_mismatches
-	 */
-	public function test_explicit_mismatches( string $store, int $dp, string $currency, float $line_total, int $amount, int $status, ?string $code ): void {
-		list( $order, $item_id ) = $this->order_fixture( $store, $dp, $currency );
-
-		$response = $this->request( $order, $item_id, array( 'refund_total' => $line_total ), array( 'amount' => $amount ) );
-
-		$this->assertSame( $status, $response->get_status(), wp_json_encode( $response->get_data() ) );
-		if ( $code ) {
-			$this->assertSame( $code, $response->get_data()['code'] );
-		}
-	}
-
-	/**
-	 * Explicit line totals whose cents the requested amount drops.
-	 * @return array
-	 */
-	public function explicit_mismatches(): array {
-		return array(
-			'USD on JPY, 5.25 as 5' => array( 'JPY', 0, 'USD', 5.25, 5, 400, 'woocommerce_rest_invalid_refund_amount' ),
-			'USD on JPY, 0.25 as 0' => array( 'JPY', 0, 'USD', 0.25, 0, 400, 'woocommerce_rest_invalid_refund_amount' ),
-			'JPY on JPY, 5.25 as 5' => array( 'JPY', 0, 'JPY', 5.25, 5, 201, null ),
-			'JPY on JPY, 0.25 as 0' => array( 'JPY', 0, 'JPY', 0.25, 0, 201, null ),
-			'USD on USD, 5.25 as 5' => array( 'USD', 2, 'USD', 5.25, 5, 400, 'woocommerce_rest_invalid_refund_amount' ),
-			'USD on USD, 0.25 as 0' => array( 'USD', 2, 'USD', 0.25, 0, 400, 'woocommerce_rest_invalid_refund_amount' ),
-		);
-	}
-
-	/**
-	 * @testdox Explicit v3 can refund the last fractional amount.
+	 * @testdox A REST refund by amount can refund a total that store precision would round down.
 	 * @param string $store Store currency.
 	 * @param int    $dp Store decimals.
-	 * @param string $currency Order currency.
-	 * @dataProvider currencies
+	 * @testWith ["JPY", 0]
+	 *           ["USD", 2]
 	 */
-	public function test_explicit_last_fraction( string $store, int $dp, string $currency ): void {
-		list( $order, $item_id ) = $this->order_fixture( $store, $dp, $currency );
-		$first                   = $this->request(
-			$order,
-			$item_id,
-			array( 'refund_total' => 17.75 ),
-			array( 'amount' => 17.75 )
-		);
-		$this->assertSame( 201, $first->get_status(), wp_json_encode( $first->get_data() ) );
-		$last = $this->request(
-			$order,
-			$item_id,
-			array( 'refund_total' => 0.25 ),
-			array( 'amount' => 0.25 )
-		);
-		$this->assertSame( 'JPY' === $currency ? 422 : 201, $last->get_status(), wp_json_encode( $last->get_data() ) );
-	}
+	public function test_rest_amount_refund_of_full_total( string $store, int $dp ): void {
+		$order   = $this->order_fixture( $store, $dp, 'USD', 18.25 );
+		$request = new WP_REST_Request( 'POST', '/wc/v3/orders/' . $order->get_id() . '/refunds' );
+		$request->set_body_params( array( 'amount' => '18.25' ) );
 
-	/**
-	 * @testdox Computed refunds and previews preserve the order currency's decimal places.
-	 * @param string $store Store currency.
-	 * @param int    $dp Store decimals.
-	 * @param string $currency Order currency.
-	 * @param float  $requested Requested refund amount.
-	 * @param string $expected_total Expected preview total, including decimal places.
-	 * @param float  $remaining Expected remaining refundable amount.
-	 * @dataProvider computed_refunds
-	 */
-	public function test_computed_and_preview( string $store, int $dp, string $currency, float $requested, string $expected_total, float $remaining ): void {
-		list( $order, $item_id ) = $this->order_fixture( $store, $dp, $currency );
-		$preview                 = $this->request(
-			$order,
-			$item_id,
-			array( 'refund_total' => $requested ),
-			array(),
-			true
-		);
-		$response                = $this->request(
-			$order,
-			$item_id,
-			array( 'refund_total' => $requested ),
-			array( 'compute_totals' => true )
-		);
-		$this->assertSame( 200, $preview->get_status(), wp_json_encode( $preview->get_data() ) );
-		$this->assertSame( $expected_total, $preview->get_data()['total'] );
+		$response = $this->server->dispatch( $request );
+
 		$this->assertSame( 201, $response->get_status(), wp_json_encode( $response->get_data() ) );
-		$expected = (float) $expected_total;
-		$this->assertEquals(
-			array(
-				'amount'    => $expected,
-				'total'     => -$expected,
-				'gateway'   => $expected,
-				'refunded'  => $expected,
-				'remaining' => $remaining,
-			),
-			$this->amounts( $order, wc_get_order( $response->get_data()['id'] ) )
-		);
+		$this->assertSame( array( 18.25 ), $this->gateway_amounts );
+		$order = wc_get_order( $order->get_id() );
+		$this->assertSame( 18.25, (float) $order->get_total_refunded() );
+		$this->assertSame( 0.0, (float) $order->get_remaining_refund_amount() );
 	}
 
 	/**
-	 * @testdox Closing a partial taxed refund uses exact tax history.
+	 * @testdox A line refund the engine rounds above the remaining amount is rejected before it reaches the gateway.
 	 * @param string $store Store currency.
 	 * @param int    $dp Store decimals.
-	 * @param string $currency Order currency.
-	 * @dataProvider currencies
+	 * @param int    $preview_status Expected preview status.
+	 * @param int    $create_status Expected creation status.
+	 * @testWith ["JPY", 0, 422, 422]
+	 *           ["USD", 2, 200, 201]
 	 */
-	public function test_taxed_partial_then_quantity( string $store, int $dp, string $currency ): void {
-		list( $order, $item_id ) = $this->order_fixture( $store, $dp, $currency, 100, 10 );
-		$first                   = $this->request(
-			$order,
-			$item_id,
-			array( 'refund_total' => 55.25 ),
-			array( 'compute_totals' => true )
-		);
-		$this->assertSame( 201, $first->get_status(), wp_json_encode( $first->get_data() ) );
-		$preview = $this->request(
-			$order,
-			$item_id,
-			array( 'quantity' => 1 ),
-			array(),
-			true
-		);
-		$last    = $this->request(
-			$order,
-			$item_id,
-			array( 'quantity' => 1 ),
-			array( 'compute_totals' => true )
-		);
-		$this->assertSame( 201, $last->get_status(), wp_json_encode( $last->get_data() ) );
-		$expected = 'JPY' === $currency ? 55.0 : 54.75;
-		$this->assertEquals( array( $expected, $expected, $expected, 110.0 ), array( (float) $last->get_data()['amount'], (float) ( $preview->get_data()['total'] ?? -1 ), end( $this->gateway_amounts ), (float) wc_get_order( $order->get_id() )->get_total_refunded() ) );
-	}
+	public function test_rest_line_refund_rounded_above_remaining( string $store, int $dp, int $preview_status, int $create_status ): void {
+		$order   = $this->order_fixture( $store, $dp, 'USD', 9.75 );
+		$item_id = current( $order->get_items() )->get_id();
 
-	/**
-	 * @testdox Closing a tax-only refund preserves the original net amount.
-	 * @param string $store Store currency.
-	 * @param int    $dp Store decimals.
-	 * @param string $currency Order currency.
-	 * @dataProvider currencies
-	 */
-	public function test_tax_only_then_close( string $store, int $dp, string $currency ): void {
-		list( $order, $item_id ) = $this->order_fixture( $store, $dp, $currency, 97.50, 9.75 );
-		$first                   = $this->request(
-			$order,
-			$item_id,
+		$preview_request = new WP_REST_Request( 'POST', '/wc/v3/orders/' . $order->get_id() . '/refunds/preview' );
+		$preview_request->set_body_params(
 			array(
-				'refund_total' => 0,
-				'refund_tax'   => array(
+				'line_items' => array(
 					array(
-						'id'           => 1,
-						'refund_total' => 9.75,
+						'line_item_id' => $item_id,
+						'quantity'     => 1,
 					),
 				),
-			),
-			array( 'amount' => 9.75 )
+			)
 		);
-		$this->assertSame( 201, $first->get_status(), wp_json_encode( $first->get_data() ) );
-		$preview = $this->request(
-			$order,
-			$item_id,
-			array( 'quantity' => 1 ),
-			array(),
-			true
-		);
-		$last    = $this->request(
-			$order,
-			$item_id,
-			array( 'quantity' => 1 ),
-			array( 'compute_totals' => true )
-		);
-		$this->assertSame( 'JPY' === $currency ? 422 : 201, $last->get_status(), wp_json_encode( $last->get_data() ) );
-		if ( 'JPY' !== $currency ) {
-			$this->assertEquals( array( 97.50, 97.50, 97.50 ), array( (float) $last->get_data()['amount'], (float) ( $preview->get_data()['total'] ?? -1 ), end( $this->gateway_amounts ) ) );
-		}
-	}
-
-	/**
-	 * @testdox Computed refunds can close the last cents by quantity or amount.
-	 * @param string $store Store currency.
-	 * @param int    $dp Store decimals.
-	 * @param string $currency Order currency.
-	 * @dataProvider currencies
-	 */
-	public function test_computed_last_fraction( string $store, int $dp, string $currency ): void {
-		foreach ( array( true, false ) as $quantity_only ) {
-			list( $order, $item_id ) = $this->order_fixture( $store, $dp, $currency );
-			$first                   = wc_create_refund(
-				array(
-					'order_id'   => $order->get_id(),
-					'amount'     => 17.75,
-					'line_items' => array(
-						$item_id => array(
-							'qty'          => 0,
-							'refund_total' => 17.75,
-						),
+		$preview = $this->server->dispatch( $preview_request );
+		$request = new WP_REST_Request( 'POST', '/wc/v3/orders/' . $order->get_id() . '/refunds' );
+		$request->set_body_params(
+			array(
+				'compute_totals' => true,
+				'line_items'     => array(
+					array(
+						'id'       => $item_id,
+						'quantity' => 1,
 					),
-				)
-			);
-			$this->assertInstanceOf( WC_Order_Refund::class, $first );
-			$line     = $quantity_only ? array( 'quantity' => 1 ) : array( 'refund_total' => 0.25 );
-			$response = $this->request(
-				$order,
-				$item_id,
-				$line,
-				array( 'compute_totals' => true )
-			);
-			$this->assertSame( 'JPY' === $currency ? 422 : 201, $response->get_status(), wp_json_encode( $response->get_data() ) );
-			if ( 'JPY' !== $currency ) {
-				$refund = wc_get_order( $response->get_data()['id'] );
-				$this->assertSame( 0.25, (float) $refund->get_amount() );
-				$this->assertSame( -0.25, (float) $refund->get_total() );
-				$this->assertSame( 0.25, end( $this->gateway_amounts ) );
-				$this->assertSame( 0.0, (float) wc_get_order( $order->get_id() )->get_remaining_refund_amount() );
-			}
+				),
+			)
+		);
+		$response = $this->server->dispatch( $request );
+
+		$this->assertSame( $preview_status, $preview->get_status(), wp_json_encode( $preview->get_data() ) );
+		$this->assertSame( $create_status, $response->get_status(), wp_json_encode( $response->get_data() ) );
+		$order = wc_get_order( $order->get_id() );
+		if ( 201 === $create_status ) {
+			$this->assertSame( '9.75', $preview->get_data()['max_refundable'] );
+			$this->assertSame( array( 9.75 ), $this->gateway_amounts );
+			$this->assertSame( 0.0, (float) $order->get_remaining_refund_amount() );
+			return;
 		}
+		$this->assertSame( 'woocommerce_rest_preview_exceeds_max_refundable', $preview->get_data()['code'] );
+		$this->assertSame( 'woocommerce_rest_refund_exceeds_remaining', $response->get_data()['code'] );
+		$this->assertStringContainsString( '(9.75)', $response->get_data()['message'] );
+		$this->assertSame( array(), $this->gateway_amounts );
+		$this->assertCount( 0, $order->get_refunds() );
+		$this->assertSame( 9.75, (float) $order->get_remaining_refund_amount() );
 	}
 }

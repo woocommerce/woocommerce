@@ -18,7 +18,7 @@ use Automattic\WooCommerce\Internal\Orders\OrderNoteGroup;
 use Automattic\WooCommerce\Internal\Admin\Orders\ItemQuantityLimits;
 use Automattic\WooCommerce\Internal\Admin\Orders\MetaBoxes\CustomMetaBox;
 use Automattic\WooCommerce\Internal\Products\ProductsOrderingMoveService;
-use Automattic\WooCommerce\Internal\RestApi\Refunds\DataUtils;
+use Automattic\WooCommerce\Internal\Utilities\CurrencyUtil;
 use Automattic\WooCommerce\Internal\Utilities\Users;
 use Automattic\WooCommerce\Proxies\LegacyProxy;
 use Automattic\WooCommerce\StoreApi\Utilities\ValidationUtils;
@@ -3007,7 +3007,7 @@ class WC_AJAX {
 				throw new Exception( __( 'Invalid order ID.', 'woocommerce' ) );
 			}
 
-			$price_decimals  = wc_get_container()->get( DataUtils::class )->get_order_price_decimals( $order );
+			$price_decimals  = CurrencyUtil::get_price_decimals( $order->get_currency() );
 			$refund_amount   = isset( $_POST['refund_amount'] ) ? wc_format_decimal( sanitize_text_field( wp_unslash( $_POST['refund_amount'] ) ), $price_decimals ) : 0;
 			$refunded_amount = isset( $_POST['refunded_amount'] ) ? wc_format_decimal( sanitize_text_field( wp_unslash( $_POST['refunded_amount'] ) ), $price_decimals ) : 0;
 
