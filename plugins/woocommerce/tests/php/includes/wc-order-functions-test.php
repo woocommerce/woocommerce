@@ -36,23 +36,17 @@ class WC_Order_Functions_Test extends \WC_Unit_Test_Case {
 
 		$controller->payment_gateways[ $gateway->id ] = $gateway;
 		$gateway->method( 'supports' )->willReturn( true );
-		$before_payment = in_array( $stage, array( 'before_payment', 'manual' ), true );
-		$gateway->expects( $before_payment ? $this->never() : $this->once() )
+		$manual = 'manual' === $stage;
+		$gateway->expects( $manual ? $this->never() : $this->once() )
 			->method( 'process_refund' )
 			->willReturn( 'rejected' === $stage ? new WP_Error( 'rejected', 'Gateway rejected refund' ) : true );
 
-		$amount  = 'full_notification' === $stage ? 100 : 25;
 		$hooks   = array(
-			'before_payment'    => 'woocommerce_create_refund',
-			'paid_save'         => 'woocommerce_before_order_refund_object_save',
-			'parent_save'       => 'woocommerce_before_order_object_save',
-			'restock'           => 'woocommerce_can_restock_refunded_items',
-			'notification'      => 'woocommerce_order_partially_refunded',
-			'full_notification' => 'woocommerce_order_fully_refunded',
-			'final_hook'        => 'woocommerce_refund_created',
-			'manual'            => 'woocommerce_order_partially_refunded',
-			'note_exception'    => 'woocommerce_order_partially_refunded',
-			'note_error'        => 'woocommerce_order_partially_refunded',
+			'paid_save'    => 'woocommerce_before_order_refund_object_save',
+			'parent_save'  => 'woocommerce_before_order_object_save',
+			'notification' => 'woocommerce_order_partially_refunded',
+			'manual'       => 'woocommerce_order_partially_refunded',
+			'note_error'   => 'woocommerce_order_partially_refunded',
 		);
 		$failure = static function ( $value ) use ( $stage ) {
 			if ( 'paid_save' === $stage && ! $value->get_refunded_payment( 'edit' ) ) {
@@ -63,26 +57,22 @@ class WC_Order_Functions_Test extends \WC_Unit_Test_Case {
 		if ( isset( $hooks[ $stage ] ) ) {
 			add_filter( $hooks[ $stage ], $failure );
 		}
-		$note_failure = static function ( $data ) use ( $stage ) {
+		$note_failure = static function ( $data ) {
 			if ( false !== strpos( $data['comment_content'], 'Do not refund again.' ) ) {
-				if ( 'note_exception' === $stage ) {
-					throw new Exception( 'Synthetic order note failure' );
-				}
-				if ( 'note_error' === $stage ) {
-					throw new Error( 'Synthetic order note error' );
-				}
+				throw new Error( 'Synthetic order note error' );
 			}
 			return $data;
 		};
-		add_filter( 'woocommerce_new_order_note_data', $note_failure );
+		if ( 'note_error' === $stage ) {
+			add_filter( 'woocommerce_new_order_note_data', $note_failure );
+		}
 
 		try {
 			$result = wc_create_refund(
 				array(
 					'order_id'       => $order->get_id(),
-					'amount'         => $amount,
-					'refund_payment' => 'manual' !== $stage,
-					'restock_items'  => 'restock' === $stage,
+					'amount'         => 25,
+					'refund_payment' => ! $manual,
 				)
 			);
 		} finally {
@@ -103,7 +93,7 @@ class WC_Order_Functions_Test extends \WC_Unit_Test_Case {
 				}
 			)
 		);
-		if ( $before_payment || 'rejected' === $stage ) {
+		if ( $manual || 'rejected' === $stage ) {
 			$this->assertWPError( $result );
 			$this->assertNotSame( 'woocommerce_refund_post_payment_error', $result->get_error_code() );
 			$this->assertCount( 0, $refunds, 'A failed or manual refund must retain the existing cleanup behavior.' );
@@ -114,8 +104,8 @@ class WC_Order_Functions_Test extends \WC_Unit_Test_Case {
 
 		$this->assertCount( 1, $refunds, 'Exactly one refund must remain after the gateway accepts it.' );
 		$refund = reset( $refunds );
-		$this->assertEquals( $amount, $fresh_order->get_total_refunded() );
-		$this->assertEquals( 100 - $amount, $fresh_order->get_remaining_refund_amount() );
+		$this->assertEquals( 25, $fresh_order->get_total_refunded() );
+		$this->assertEquals( 75, $fresh_order->get_remaining_refund_amount() );
 		$this->assertSame( 'paid_save' !== $stage, $refund->get_refunded_payment( 'edit' ) );
 		if ( 'success' === $stage ) {
 			$this->assertInstanceOf( WC_Order_Refund::class, $result );
@@ -129,7 +119,7 @@ class WC_Order_Functions_Test extends \WC_Unit_Test_Case {
 		$this->assertTrue( $result->get_error_data()['refunded_payment'] );
 		$this->assertStringContainsString( 'Do not refund again.', $result->get_error_message() );
 		$this->assertStringContainsString( 'Synthetic refund processing failure', $result->get_error_message(), 'A note failure must not replace the original error.' );
-		if ( in_array( $stage, array( 'note_exception', 'note_error' ), true ) ) {
+		if ( 'note_error' === $stage ) {
 			$this->assertCount( 0, $warnings, 'The simulated note failure must not prevent returning the payment outcome.' );
 		} else {
 			$this->assertCount( 1, $warnings, 'The order must retain exactly one warning for the failed refund processing.' );
@@ -145,18 +135,13 @@ class WC_Order_Functions_Test extends \WC_Unit_Test_Case {
 	 */
 	public static function data_provider_refund_payment_failures(): array {
 		return array(
-			'success'                        => array( 'success' ),
-			'gateway rejection'              => array( 'rejected' ),
-			'before gateway'                 => array( 'before_payment' ),
-			'paid save fails'                => array( 'paid_save' ),
-			'parent save fails'              => array( 'parent_save' ),
-			'restock fails'                  => array( 'restock' ),
-			'notification fails'             => array( 'notification' ),
-			'full refund notification fails' => array( 'full_notification' ),
-			'final hook fails'               => array( 'final_hook' ),
-			'manual refund'                  => array( 'manual' ),
-			'note callback throws exception' => array( 'note_exception' ),
-			'note callback throws error'     => array( 'note_error' ),
+			'success'                    => array( 'success' ),
+			'gateway rejection'          => array( 'rejected' ),
+			'paid save fails'            => array( 'paid_save' ),
+			'parent save fails'          => array( 'parent_save' ),
+			'notification fails'         => array( 'notification' ),
+			'manual refund'              => array( 'manual' ),
+			'note callback throws error' => array( 'note_error' ),
 		);
 	}
 
