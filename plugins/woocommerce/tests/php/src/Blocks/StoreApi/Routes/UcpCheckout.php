@@ -761,7 +761,7 @@ class UcpCheckout extends ControllerTestCase {
 		$first   = $this->request( 'POST', '/checkout-sessions/' . $created['id'] . '/complete' )->get_data();
 		$stale   = (int) WC()->session->get( 'store_api_draft_order' );
 
-		// As POST /wc/store/v1/cart/update-item does with the checkout id as its Cart-Token.
+		// As code running on the store can, behind the checkout routes.
 		$cart = WC()->cart;
 		$cart->set_quantity( (string) array_key_first( $cart->get_cart() ), 2 );
 
