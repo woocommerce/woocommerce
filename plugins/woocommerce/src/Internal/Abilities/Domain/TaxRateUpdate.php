@@ -147,11 +147,8 @@ class TaxRateUpdate extends AbstractDomainAbility implements AbilityDefinition {
 		};
 
 		add_action( 'woocommerce_tax_rate_updated', $capture, PHP_INT_MIN );
-		try {
-			\WC_Tax::_update_tax_rate( $rate_id, $columns );
-		} finally {
-			remove_action( 'woocommerce_tax_rate_updated', $capture, PHP_INT_MIN );
-		}
+		\WC_Tax::_update_tax_rate( $rate_id, $columns );
+		remove_action( 'woocommerce_tax_rate_updated', $capture, PHP_INT_MIN );
 
 		return '' === $error;
 	}
