@@ -1,0 +1,4 @@
+Significance: patch
+Type: performance
+
+Build the REST-backed `wp wc` commands only for commands that can use them, instead of creating a REST server and dispatching the full REST index on every WP-CLI call.
