@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Stop short searches such as "pa" or "_" in the product attributes query ability from matching every attribute.

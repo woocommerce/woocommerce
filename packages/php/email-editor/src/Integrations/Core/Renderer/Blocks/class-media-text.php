@@ -8,7 +8,9 @@
 declare( strict_types = 1 );
 namespace Automattic\WooCommerce\EmailEditor\Integrations\Core\Renderer\Blocks;
 
+use Automattic\WooCommerce\EmailEditor\Engine\Renderer\ContentRenderer\Preset_Variable_Resolver;
 use Automattic\WooCommerce\EmailEditor\Engine\Renderer\ContentRenderer\Rendering_Context;
+use Automattic\WooCommerce\EmailEditor\Integrations\Utils\Html_Processing_Helper;
 use Automattic\WooCommerce\EmailEditor\Integrations\Utils\Table_Wrapper_Helper;
 use Automattic\WooCommerce\EmailEditor\Integrations\Utils\Styles_Helper;
 use Automattic\WooCommerce\EmailEditor\Integrations\Utils\Dom_Document_Helper;
@@ -18,6 +20,11 @@ use Automattic\WooCommerce\EmailEditor\Integrations\Utils\Dom_Document_Helper;
  * This renderer handles core/media-text blocks with proper email-friendly HTML layout.
  */
 class Media_Text extends Abstract_Block_Renderer {
+	/**
+	 * Padding in pixels on each side of the media cell.
+	 */
+	private const MEDIA_CELL_PADDING = 10;
+
 	/**
 	 * Renders the media-text block content using a direct table-based layout.
 	 *
@@ -43,6 +50,8 @@ class Media_Text extends Abstract_Block_Renderer {
 		if ( empty( $media_content ) || empty( $text_content ) ) {
 			return '';
 		}
+
+		$media_content = $this->fit_media_image_to_cell( $media_content, $parsed_block, $rendering_context );
 
 		// Build the email-friendly layout.
 		return $this->build_email_layout( $media_content, $text_content, $block_attrs, $block_content, $rendering_context );
@@ -116,7 +125,7 @@ class Media_Text extends Abstract_Block_Renderer {
 
 		// Build individual table cells.
 		$media_cell_attrs = array(
-			'style'  => sprintf( 'width: %d%%; padding: 10px; vertical-align: %s;', $media_width, $vertical_alignment ),
+			'style'  => sprintf( 'width: %d%%; padding: %dpx; vertical-align: %s;', $media_width, self::MEDIA_CELL_PADDING, $vertical_alignment ),
 			'valign' => $vertical_alignment,
 		);
 		$text_cell_attrs  = array(
@@ -138,6 +147,100 @@ class Media_Text extends Abstract_Block_Renderer {
 
 		// Use render_cell = false to avoid wrapping in an extra <td>.
 		return Table_Wrapper_Helper::render_table_wrapper( $cells, $table_attrs, array(), array(), false );
+	}
+
+	/**
+	 * Size the media image to fill the media cell, as core's Media & Text CSS (`width: 100%`) does.
+	 *
+	 * The width is written as pixels because Outlook ignores `max-width` and lays the image out at its
+	 * saved width (often 1024px), which makes the email wider than its layout and Gmail on Android
+	 * then shrinks the whole message to fit the screen.
+	 *
+	 * @param string            $media_content Media HTML content.
+	 * @param array             $parsed_block Parsed block.
+	 * @param Rendering_Context $rendering_context Rendering context.
+	 * @return string Media HTML content.
+	 */
+	private function fit_media_image_to_cell( string $media_content, array $parsed_block, Rendering_Context $rendering_context ): string {
+		if ( ! isset( $parsed_block['email_attrs']['width'] ) ) {
+			return $media_content;
+		}
+
+		$block_attrs = $parsed_block['attrs'] ?? array();
+		$email_width = Styles_Helper::parse_value( $parsed_block['email_attrs']['width'] );
+		$block_width = $email_width - $this->get_horizontal_box_width( $block_attrs, $email_width, $rendering_context );
+		$cell_width  = (int) floor( $block_width * $this->get_media_width_from_attributes( $block_attrs ) / 100 );
+		$max_width   = $cell_width - 2 * self::MEDIA_CELL_PADDING;
+		if ( $max_width <= 0 ) {
+			// The cell is too narrow for its padding. Cap at its full width so the image still can't widen the email.
+			$max_width = max( 1, $cell_width );
+		}
+
+		$html = new \WP_HTML_Tag_Processor( $media_content );
+		if ( ! $html->next_tag( array( 'tag_name' => 'img' ) ) ) {
+			return $media_content;
+		}
+
+		// Without both saved dimensions there's no ratio to scale the height by, so drop it.
+		$saved_width  = $html->get_attribute( 'width' );
+		$saved_height = $html->get_attribute( 'height' );
+		if ( is_numeric( $saved_width ) && (float) $saved_width > 0 && is_numeric( $saved_height ) ) {
+			Html_Processing_Helper::scale_height_attribute( $html, $max_width );
+		} else {
+			$html->remove_attribute( 'height' );
+		}
+		$html->set_attribute( 'width', (string) $max_width );
+
+		$style = $html->get_attribute( 'style' );
+		$style = is_string( $style ) ? rtrim( trim( $style ), ';' ) . ';' : '';
+		$html->set_attribute( 'style', $style . sprintf( 'max-width:%dpx;width:100%%;height:auto;', $max_width ) );
+
+		return $html->get_updated_html();
+	}
+
+	/**
+	 * Get the block's own left and right padding plus border width, in pixels.
+	 *
+	 * The block's email width includes these, but they're applied to the wrapper table, so the
+	 * cells get what's left. Percentages resolve against the block's email width, as CSS padding does.
+	 *
+	 * @param array             $block_attrs Block attributes.
+	 * @param float             $email_width Block's email width in pixels.
+	 * @param Rendering_Context $rendering_context Rendering context.
+	 * @return float
+	 */
+	private function get_horizontal_box_width( array $block_attrs, float $email_width, Rendering_Context $rendering_context ): float {
+		$padding = $block_attrs['style']['spacing']['padding'] ?? array();
+		$border  = $block_attrs['style']['border'] ?? array();
+		$padding = is_array( $padding ) ? $padding : array();
+		$border  = is_array( $border ) ? $border : array();
+
+		$values = array( $padding['left'] ?? '0px', $padding['right'] ?? '0px' );
+		foreach ( array( 'left', 'right' ) as $side ) {
+			$side_border = is_array( $border[ $side ] ?? null ) ? $border[ $side ] : array();
+			$values[]    = $side_border['width'] ?? $border['width'] ?? '0px';
+		}
+
+		$variables_map = null;
+		$total         = 0.0;
+		foreach ( $values as $value ) {
+			if ( ! is_string( $value ) && ! is_numeric( $value ) ) {
+				continue;
+			}
+			$value = (string) $value;
+			if ( Preset_Variable_Resolver::is_preset_reference( $value ) ) {
+				$variables_map = $variables_map ?? Preset_Variable_Resolver::get_variables_map( $rendering_context->get_theme_json() );
+				$value         = Preset_Variable_Resolver::resolve( $value, $variables_map );
+			}
+			if ( '%' === substr( trim( $value ), -1 ) ) {
+				$total += $email_width * Styles_Helper::parse_value( $value ) / 100;
+				continue;
+			}
+			$px     = Styles_Helper::convert_to_px( $value, false );
+			$total += Styles_Helper::parse_value( $px ?? $value );
+		}
+
+		return $total;
 	}
 
 	/**

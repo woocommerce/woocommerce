@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Keep percentage coupon rounding on the items the coupon applies to, when another coupon has already made an item free.

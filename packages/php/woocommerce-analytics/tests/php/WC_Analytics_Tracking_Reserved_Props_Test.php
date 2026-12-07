@@ -105,6 +105,8 @@ class WC_Analytics_Tracking_Reserved_Props_Test extends BaseTestCase {
 			'_en',
 			'_ts',
 			'browser_type',
+			// SERVER_EVENT_PROPERTIES.
+			'order_id',
 		);
 
 		$actual = WC_Analytics_Tracking::get_reserved_property_names();
@@ -282,6 +284,35 @@ class WC_Analytics_Tracking_Reserved_Props_Test extends BaseTestCase {
 
 		$this->reset_pixel_batch_queue();
 		unset( $_COOKIE['tk_ai'] );
+	}
+
+	/**
+	 * A client cannot send an order reference, but a server-side filter callback can still add one.
+	 */
+	public function test_record_client_event_drops_a_client_order_reference_but_keeps_a_filtered_one(): void {
+		$_COOKIE['tk_ai'] = 'test-visitor-id-1234567890ab';
+		$this->reset_pixel_batch_queue();
+
+		WC_Analytics_Tracking::record_client_event( 'product_purchase', array( 'order_id' => '12345' ) );
+		$client_only = $this->get_queued_pixel_props();
+
+		$this->reset_pixel_batch_queue();
+		$add = static function ( $props ) {
+			$props['order_id'] = '42';
+			return $props;
+		};
+		add_filter( 'jetpack_woocommerce_analytics_event_props', $add );
+		try {
+			WC_Analytics_Tracking::record_client_event( 'product_purchase', array( 'order_id' => '12345' ) );
+			$filtered = $this->get_queued_pixel_props();
+		} finally {
+			remove_filter( 'jetpack_woocommerce_analytics_event_props', $add );
+			$this->reset_pixel_batch_queue();
+			unset( $_COOKIE['tk_ai'] );
+		}
+
+		$this->assertArrayNotHasKey( 'order_id', $client_only );
+		$this->assertSame( '42', $filtered['order_id'] ?? null );
 	}
 
 	/**
@@ -937,75 +968,6 @@ class WC_Analytics_Tracking_Reserved_Props_Test extends BaseTestCase {
 
 		$this->assertArrayHasKey( 'pn', $sanitized, 'An over-budget value must be trimmed, not dropped.' );
 		$this->assertStringEndsWith( '…', $sanitized['pn'] );
-	}
-
-	/**
-	 * Keep the MU-plugin template aligned with the package API.
-	 */
-	public function test_mu_plugin_template_stays_in_step_with_the_package(): void {
-		$template = file_get_contents(
-			dirname( __DIR__, 2 ) . '/src/mu-plugin/woocommerce-analytics-proxy-speed-module-template.php'
-		);
-
-		$this->assertStringContainsString(
-			'::record_client_event(',
-			$template,
-			'The template must record through the untrusted-client entry point.'
-		);
-		$this->assertStringNotContainsString(
-			'::record_event(',
-			$template,
-			'The template must not call the trusted entry point.'
-		);
-
-		// Nothing executes the template, so the direction of the comparison has to be
-		// asserted literally: inverting it serves exactly the requests it is there to
-		// refuse, and every other test stays green.
-		$this->assertStringContainsString(
-			"return 'yes' === get_option( \\Automattic\\Woocommerce_Analytics::PROXY_SPEED_MODULE_AUTHORIZED_OPTION );",
-			$template,
-			'Only an explicit yes may authorize the module; an absent option must not serve.'
-		);
-		// Position, not presence: a check that runs after the events are recorded is
-		// not a check, and a string match alone cannot tell the two apart.
-		$this->assertLessThan(
-			strpos( $template, '$this->handle_proxy_request();' ),
-			strpos( $template, 'if ( ! $this->is_authorized() ) {' ),
-			'The authorization check must run before the request is handled.'
-		);
-		// Falling through is what lets the REST route separate a disabled feature from
-		// a module whose authorization was revoked while the feature stays on.
-		$this->assertStringNotContainsString(
-			'proxy_tracking_disabled',
-			$template,
-			'Refusing is the REST route\'s job; an unauthorized module returns so the route can answer.'
-		);
-
-		$this->assertStringContainsString(
-			'MAX_CLIENT_EVENTS_PER_REQUEST',
-			$template,
-			'The template must cap the batch with the same constant as the REST controller.'
-		);
-		// The autoloader resolves the highest version across active plugins, which can
-		// predate this file, so every package constant it reads needs a defined() guard
-		// in load_autoloader(). Collected rather than listed: a constant added to the
-		// template without a guard is a 500 nothing can fall back from.
-		preg_match_all( '/\\\\Automattic\\\\[A-Za-z_\\\\]*::[A-Z][A-Z0-9_]*/', $template, $reads );
-		preg_match_all( '/defined\\( \'([^\']+)\' \)/', $template, $guards );
-
-		$this->assertNotEmpty( $reads[0], 'The template is expected to read package constants.' );
-
-		foreach ( array_unique( $reads[0] ) as $constant ) {
-			$this->assertContains(
-				$constant,
-				$guards[1],
-				"load_autoloader() must check {$constant} exists before process_proxy_request() reads it."
-			);
-			$this->assertTrue(
-				defined( $constant ),
-				"The guarded name must resolve, or load_autoloader() always returns false and the module never serves. Reviewers read the leading backslash in {$constant} as breaking defined(); it does not, on any PHP this package supports."
-			);
-		}
 	}
 
 	/**

@@ -1,0 +1,4 @@
+Significance: patch
+Type: tweak
+
+Site Health no longer marks the WooCommerce uploads directory as critical when its files can be fetched directly but nothing stored there is at risk.
