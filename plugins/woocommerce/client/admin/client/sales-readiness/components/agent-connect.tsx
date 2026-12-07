@@ -111,7 +111,7 @@ export const AgentConnect = ( { connect }: { connect: ConnectView } ) => {
 						className="wc-sales-readiness__muted"
 					>
 						{ __(
-							'Supported AI apps can now connect to this store through MCP. To get started, add WordPress in the AI app you want to use and select this store.',
+							'Add the WordPress connector in your AI app and ask it to find this store, then work with your products, orders, and store content from there.',
 							'woocommerce'
 						) }
 					</Text>

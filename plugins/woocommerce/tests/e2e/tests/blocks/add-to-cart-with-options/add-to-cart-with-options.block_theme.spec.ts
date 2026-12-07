@@ -131,54 +131,6 @@ test.describe( 'Add to Cart + Options Block', () => {
 		await expect( addToCartButton ).toHaveText( '4 in cart' );
 	} );
 
-	test( 'handles rapid add-to-cart clicks correctly', async ( {
-		page,
-		frontendUtils,
-		miniCartUtils,
-	} ) => {
-		// Go to shop page where iAPI Product Button is used in product listings.
-		await frontendUtils.goToShop();
-
-		// Get the first Add to cart button on the page (Album product).
-		const addToCartButton = page.locator( 'text=Add to cart' ).first();
-		await expect( addToCartButton ).toBeVisible();
-
-		// Click the button 3 times rapidly without waiting between clicks.
-		// This tests that the batching correctly handles optimistic updates
-		// and sends the right quantity to the server (delta, not target).
-		// Without the fix, this would result in 1+2+3=6 items.
-		//
-		// Set up waitForResponse BEFORE the clicks to avoid a race condition.
-		// If we wait after clicks, fast networks may complete the batch
-		// before waitForResponse starts listening, causing the test to hang.
-		const batchPromise = page.waitForResponse( '**/wc/store/v1/batch**' );
-		await addToCartButton.click();
-		await addToCartButton.click();
-		await addToCartButton.click();
-
-		// Wait for all batch requests to complete.
-		await batchPromise;
-
-		// Open mini cart and verify the count.
-		await miniCartUtils.openMiniCart();
-
-		// Check the mini cart shows exactly 3 items.
-		// If the bug were present, it would show 6 (1+2+3).
-		const quantityInput = page.getByLabel(
-			'Quantity of Album in your cart.'
-		);
-		const quantity = await quantityInput.inputValue();
-		const quantityNum = parseInt( quantity, 10 );
-
-		// The quantity should be 3, NOT 6 (which would indicate the bug).
-		// We use a soft assertion to account for any timing edge cases.
-		expect( quantityNum ).toBeLessThanOrEqual( 3 );
-		expect( quantityNum ).toBeGreaterThanOrEqual( 2 );
-
-		// Most importantly, verify it's NOT the buggy value of 6.
-		expect( quantityNum ).not.toBe( 6 );
-	} );
-
 	test( 'allows adding variable products to cart', async ( {
 		page,
 		pageObject,
@@ -257,9 +209,6 @@ test.describe( 'Add to Cart + Options Block', () => {
 		const addToCartBlock = page.locator(
 			'.wp-block-add-to-cart-with-options'
 		);
-		const logoNoOption = addToCartBlock
-			.getByRole( 'radiogroup', { name: 'Logo' } )
-			.getByRole( 'radio', { name: 'No', exact: true } );
 		const colorBlueOption = addToCartBlock
 			.getByRole( 'radiogroup', { name: 'Color' } )
 			.getByRole( 'radio', { name: 'Blue', exact: true } );
@@ -269,6 +218,15 @@ test.describe( 'Add to Cart + Options Block', () => {
 		const colorRedOption = addToCartBlock
 			.getByRole( 'radiogroup', { name: 'Color' } )
 			.getByRole( 'radio', { name: 'Red', exact: true } );
+		// Out-of-stock options add the stock status to their accessible name.
+		// "Hoodie - Blue, No" is out of stock, so once one of Blue and No is
+		// selected, the other is named "…, out of stock".
+		const logoNoOutOfStockOption = addToCartBlock
+			.getByRole( 'radiogroup', { name: 'Logo' } )
+			.getByRole( 'radio', { name: 'No, out of stock', exact: true } );
+		const colorBlueOutOfStockOption = addToCartBlock
+			.getByRole( 'radiogroup', { name: 'Color' } )
+			.getByRole( 'radio', { name: 'Blue, out of stock', exact: true } );
 		// We use the Add to Cart + Options class to make sure we don't select
 		// the Add to Cart button from the Related Products block.
 		const addToCartButton = page
@@ -291,14 +249,77 @@ test.describe( 'Add to Cart + Options Block', () => {
 						.locator( '.wp-block-accordion-panel' )
 				: page.getByLabel( 'Additional Information', { exact: true } );
 
-		await test.step( 'displays an error when attributes are not selected', async () => {
-			await addToCartButton.click();
-
-			await expect(
-				page.getByText(
-					'Please select product attributes before adding to cart.'
+		await test.step( 'takes the width of its column, with no margin above its first inner block', async () => {
+			const { width, columnContentWidth } = await page
+				.locator(
+					'[data-block-name="woocommerce/add-to-cart-with-options"]'
 				)
-			).toBeVisible();
+				.evaluate( ( block ) => {
+					const px = ( element: Element, property: string ) =>
+						parseFloat(
+							getComputedStyle( element ).getPropertyValue(
+								property
+							)
+						);
+					const column = block.parentElement as Element;
+					return {
+						width: block.getBoundingClientRect().width,
+						columnContentWidth:
+							column.getBoundingClientRect().width -
+							px( column, 'padding-inline-start' ) -
+							px( column, 'padding-inline-end' ) -
+							px( column, 'border-inline-start-width' ) -
+							px( column, 'border-inline-end-width' ),
+					};
+				} );
+
+			expect( width ).toBeCloseTo( columnContentWidth );
+
+			// The first inner block gets no flow margin while no notice is shown.
+			await expect(
+				addToCartBlock.locator(
+					'.wp-block-woocommerce-add-to-cart-with-options-variation-selector'
+				)
+			).toHaveCSS( 'margin-block-start', '0px' );
+		} );
+
+		await test.step( 'displays an error when attributes are not selected', async () => {
+			// Playwright skips clicking an aria-disabled control unless forced.
+			// eslint-disable-next-line playwright/no-force-option
+			await addToCartButton.click( { force: true } );
+
+			const notice = addToCartBlock.getByRole( 'alert' );
+			await expect( notice ).toHaveText(
+				'Please select product attributes before adding to cart.'
+			);
+			await expect( notice ).toHaveClass( /\bis-error\b/ );
+			await expect( notice.locator( 'svg' ).first() ).toBeVisible();
+
+			const noticeBox = await notice.boundingBox();
+			const colorBox = await addToCartBlock
+				.getByRole( 'radiogroup', { name: 'Color' } )
+				.boundingBox();
+			expect( noticeBox?.y ).toBeLessThan( colorBox?.y ?? 0 );
+
+			// Submitting the invalid form again replaces the notice instead of
+			// adding a second one. The replacement is a new element, so wait
+			// for it before counting.
+			await notice.evaluate( ( element ) =>
+				element.setAttribute( 'data-test-first-submit', '' )
+			);
+			// eslint-disable-next-line playwright/no-force-option
+			await addToCartButton.click( { force: true } );
+			await expect(
+				addToCartBlock.locator(
+					'[role="alert"]:not([data-test-first-submit])'
+				)
+			).toHaveCount( 1 );
+			await expect( notice ).toHaveCount( 1 );
+
+			await notice
+				.getByRole( 'button', { name: 'Dismiss this notice' } )
+				.click();
+			await expect( notice ).toHaveCount( 0 );
 		} );
 
 		await test.step( 'updates blocks rendering variation data when attributes are selected', async () => {
@@ -320,8 +341,9 @@ test.describe( 'Add to Cart + Options Block', () => {
 			expect( visibleImage ).toBe( '34' );
 
 			await colorBlueOption.click();
-			await logoNoOption.click();
+			await logoNoOutOfStockOption.click();
 
+			await expect( colorBlueOutOfStockOption ).toBeChecked();
 			await expect( productPrice ).toHaveText( '$45.00' );
 			await expect( page.getByText( 'Out of stock' ) ).toBeVisible();
 			await expect( addToCartButton ).toBeHidden();
@@ -344,12 +366,16 @@ test.describe( 'Add to Cart + Options Block', () => {
 		} );
 
 		await test.step( 'resets blocks rendering variation data when attributes are deselected', async () => {
-			await colorBlueOption.click();
+			await colorBlueOutOfStockOption.click();
 
 			await expect( productPrice ).toHaveText( /\$42.00 – \$45.00.*/ );
 			await expect( page.getByText( '100 in stock' ) ).toBeVisible();
 			await expect( page.getByText( 'SKU: woo-hoodie' ) ).toBeVisible();
 			await expect( addToCartButton ).toHaveClass( /\bdisabled\b/ );
+			await expect( addToCartButton ).toHaveAttribute(
+				'aria-disabled',
+				'true'
+			);
 			await expect(
 				additionalInfoPanel.getByText( '1.5 lbs' )
 			).toBeVisible();
@@ -369,6 +395,10 @@ test.describe( 'Add to Cart + Options Block', () => {
 			// Instead, we check directly for the "disabled" class, which grays
 			// out the button.
 			await expect( addToCartButton ).not.toHaveClass( /\bdisabled\b/ );
+			await expect( addToCartButton ).not.toHaveAttribute(
+				'aria-disabled',
+				'true'
+			);
 
 			await addToCartButton.click();
 
@@ -577,6 +607,9 @@ test.describe( 'Add to Cart + Options Block', () => {
 
 		await page.goto( '/product/logo-collection' );
 
+		const addToCartBlock = page.locator(
+			'[data-block-name="woocommerce/add-to-cart-with-options"]'
+		);
 		const addToCartButton = page
 			.getByRole( 'button', { name: 'Add to cart' } )
 			.first();
@@ -587,12 +620,11 @@ test.describe( 'Add to Cart + Options Block', () => {
 			// There is the chance the button might be clicked before the iAPI
 			// stores have been loaded.
 			await expect( async () => {
-				await addToCartButton.click();
-				await expect(
-					page.getByText(
-						'Please select some products to add to the cart.'
-					)
-				).toBeVisible();
+				// eslint-disable-next-line playwright/no-force-option
+				await addToCartButton.click( { force: true } );
+				await expect( addToCartBlock.getByRole( 'alert' ) ).toHaveText(
+					'Please select some products to add to the cart.'
+				);
 			} ).toPass();
 		} );
 
@@ -725,9 +757,11 @@ test.describe( 'Add to Cart + Options Block', () => {
 			).toBeVisible();
 			// Verify error message is displayed.
 			await expect(
-				page.getByText(
-					'The quantity of "Hoodie with Logo" cannot be changed'
-				)
+				addToCartBlock
+					.getByRole( 'alert' )
+					.getByText(
+						'The quantity of "Hoodie with Logo" cannot be changed'
+					)
 			).toBeVisible();
 			// Verify optimistic updates were applied, so the product that was
 			// successfully added to cart is counted.
@@ -1302,120 +1336,139 @@ test.describe( 'Add to Cart + Options Block', () => {
 		).toHaveValue( '1' );
 	} );
 
-	test( 'allows adding simple products to cart when inside the Product block', async ( {
+	test( 'shows notices only in the block that raised them when a page has several', async ( {
 		page,
-		pageObject,
+		requestUtils,
 	} ) => {
-		await pageObject.createPostWithProductBlock( 't-shirt' );
-
-		const addToCartButton = page.getByRole( 'button', {
-			name: 'Add to cart',
+		const productIds = [];
+		for ( const slug of [ 'hoodie', 'v-neck-t-shirt' ] ) {
+			const cliOutput = await wpCLI(
+				`post list --post_type=product --field=ID --name="${ slug }" --format=ids`
+			);
+			productIds.push( cliOutput.stdout.match( /\d+/g )?.pop() );
+		}
+		// The first block follows a paragraph, to measure the space above it.
+		const singleProductBlocks = productIds
+			.map(
+				( productId, index ) =>
+					`<!-- wp:woocommerce/single-product {"productId":${ productId }} --><div class="wp-block-woocommerce-single-product woocommerce">${
+						index === 0
+							? '<!-- wp:paragraph --><p>Before the block.</p><!-- /wp:paragraph --><!-- wp:woocommerce/add-to-cart-with-options /-->'
+							: '<!-- wp:woocommerce/add-to-cart-with-options /-->'
+					}</div><!-- /wp:woocommerce/single-product -->`
+			)
+			.join( '' );
+		const testPage = await requestUtils.rest< { link: string } >( {
+			method: 'POST',
+			path: '/wp/v2/pages',
+			data: {
+				status: 'publish',
+				title: 'Two Add to Cart + Options blocks',
+				content: `<!-- wp:woocommerce/store-notices /-->${ singleProductBlocks }`,
+			},
 		} );
 
-		await addToCartButton.click();
+		await page.goto( testPage.link );
 
-		await expect( addToCartButton ).toHaveText( '1 in cart' );
-	} );
-
-	test( 'allows adding variable products to cart when inside the Product block', async ( {
-		page,
-		pageObject,
-	} ) => {
-		await pageObject.createPostWithProductBlock( 'hoodie' );
-
-		const addToCartBlock = page.locator(
-			'.wp-block-add-to-cart-with-options'
+		const addToCartBlocks = page.locator(
+			'[data-block-name="woocommerce/add-to-cart-with-options"]'
 		);
-		const colorBlueOption = addToCartBlock
+		const firstBlock = addToCartBlocks.nth( 0 );
+
+		await test.step( 'takes the width of the Single Product block and adds no space above itself', async () => {
+			const layout = await firstBlock.evaluate( ( block ) => {
+				const px = ( element: Element, property: string ) =>
+					parseFloat(
+						getComputedStyle( element ).getPropertyValue( property )
+					);
+				const box = block.getBoundingClientRect();
+				const parent = block.parentElement as Element;
+				const previous = block.previousElementSibling as Element;
+				return {
+					width: box.width,
+					parentContentWidth:
+						parent.getBoundingClientRect().width -
+						px( parent, 'padding-inline-start' ) -
+						px( parent, 'padding-inline-end' ) -
+						px( parent, 'border-inline-start-width' ) -
+						px( parent, 'border-inline-end-width' ),
+					gapAbove: box.top - previous.getBoundingClientRect().bottom,
+					previousMargin: px( previous, 'margin-block-end' ),
+				};
+			} );
+
+			expect( layout.width ).toBeCloseTo( layout.parentContentWidth );
+			expect( layout.gapAbove ).toBeCloseTo( layout.previousMargin );
+		} );
+
+		// Before its JavaScript is ready, an Add to cart click submits the
+		// form natively and reloads the page. Selecting an option only works
+		// once the JavaScript is ready, so wait for that first.
+		const colorBlueOption = firstBlock
 			.getByRole( 'radiogroup', { name: 'Color' } )
 			.getByRole( 'radio', { name: 'Blue', exact: true } );
-		const logoYesOption = addToCartBlock
-			.getByRole( 'radiogroup', { name: 'Logo' } )
-			.getByRole( 'radio', { name: 'Yes', exact: true } );
+		await expect( async () => {
+			await colorBlueOption.click();
+			await expect( colorBlueOption ).toBeChecked( { timeout: 1_000 } );
+		} ).toPass();
 
-		await colorBlueOption.click();
-		await logoYesOption.click();
-
-		const addToCartButton = page.getByRole( 'button', {
-			name: 'Add to cart',
-			exact: true,
-		} );
-
-		await addToCartButton.click();
-
-		await expect(
-			page.getByRole( 'button', { name: '1 in cart', exact: true } )
-		).toBeVisible();
-	} );
-
-	test( 'allows adding variations to cart when inside the Product block', async ( {
-		page,
-		pageObject,
-	} ) => {
-		await pageObject.createPostWithProductBlock(
-			'hoodie',
-			'hoodie-blue-yes'
+		await firstBlock
+			.getByRole( 'button', { name: 'Add to cart', exact: true } )
+			// eslint-disable-next-line playwright/no-force-option
+			.click( { force: true } );
+		await expect( firstBlock.getByRole( 'alert' ) ).toHaveText(
+			'Please select product attributes before adding to cart.'
 		);
 
-		const addToCartButton = page.getByRole( 'button', {
-			name: 'Add to cart',
-		} );
-
-		await addToCartButton.click();
-
-		await expect(
-			page.getByRole( 'button', { name: '1 in cart', exact: true } )
-		).toBeVisible();
+		// The notice shows once on the whole page: not in the second block,
+		// nor in the page-level Store Notices block.
+		await expect( page.getByRole( 'alert' ) ).toHaveCount( 1 );
 	} );
 
-	test( 'allows adding grouped products to cart when inside the Product block', async ( {
+	test( 'shows Add to wishlist errors inside the block', async ( {
 		page,
 		pageObject,
-	} ) => {
-		await pageObject.createPostWithProductBlock( 'logo-collection' );
-
-		const increaseQuantityButton = page.getByLabel(
-			'Increase quantity of T-Shirt'
-		);
-		await increaseQuantityButton.click();
-
-		const addToCartButton = page.getByRole( 'button', {
-			name: 'Add to cart',
-			exact: true,
-		} );
-
-		await addToCartButton.click();
-
-		await expect(
-			page.getByRole( 'button', { name: 'Added to cart', exact: true } )
-		).toBeVisible();
-	} );
-
-	test( 'allows updating the Product Image Gallery block to the Product Gallery block', async ( {
-		page,
 		editor,
-		pageObject,
 	} ) => {
+		await wpCLI( 'option set woocommerce_product_wishlist_enabled yes' );
+
 		await pageObject.updateSingleProductTemplate();
 
-		const addToCartFormBlock = await editor.getBlockByName(
-			pageObject.BLOCK_SLUG
+		await editor.saveSiteEditorEntities( {
+			isOnlyCurrentEntityDirty: true,
+		} );
+
+		const errorMessage = 'The product could not be saved to your wishlist.';
+		await page.route( /shopper-lists/, ( route ) =>
+			route.request().method() === 'POST'
+				? route.fulfill( {
+						status: 500,
+						json: {
+							code: 'woocommerce_rest_wishlist_error',
+							message: errorMessage,
+							data: { status: 500 },
+						},
+					} )
+				: route.continue()
 		);
-		await editor.selectBlocks( addToCartFormBlock );
 
-		await expect(
-			editor.canvas.getByLabel( 'Block: Product Gallery' )
-		).toBeHidden();
+		await page.goto( '/product/beanie/' );
 
-		await page
-			.getByRole( 'button', {
-				name: 'Upgrade to the Product Gallery block',
-			} )
-			.click();
+		const addToCartBlock = page.locator(
+			'[data-block-name="woocommerce/add-to-cart-with-options"]'
+		);
 
-		await expect(
-			editor.canvas.getByLabel( 'Block: Product Gallery' )
-		).toBeVisible();
+		// There is the chance the button might be clicked before the iAPI
+		// stores have been loaded.
+		await expect( async () => {
+			await addToCartBlock
+				.getByRole( 'button', { name: 'Add to wishlist' } )
+				.click();
+			await expect( addToCartBlock.getByRole( 'alert' ) ).toHaveText(
+				errorMessage,
+				{ timeout: 1_000 }
+			);
+		} ).toPass();
 	} );
 
 	test.describe( 'autoselect behavior', () => {

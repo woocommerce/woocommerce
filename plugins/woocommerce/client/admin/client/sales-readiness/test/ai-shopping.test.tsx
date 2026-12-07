@@ -55,14 +55,23 @@ const pages = [
 
 const view = ( fields: Partial< ShoppingView > = {} ): ShoppingView => ( {
 	parent: {
-		href: '/wp-admin/admin.php?page=wc-settings&tab=agentic-commerce',
+		href: '/wp-admin/admin.php?page=wc-settings&tab=ai-tools',
 		text: 'AI tools',
 	},
 	title: 'AI shopping',
 	description: 'Control how AI assistants shop your store.',
 	ucp: {
 		enabled: false,
-		blocked: true,
+		requirements: [
+			{
+				id: 'https',
+				text: 'Needs HTTPS',
+				link: {
+					href: '/wp-admin/site-health.php',
+					text: 'View Site Health',
+				},
+			},
+		],
 		title: 'Allow AI assistants to shop your store',
 		description: 'Your products can be found by AI assistants.',
 		learn_more: {
@@ -88,6 +97,7 @@ const view = ( fields: Partial< ShoppingView > = {} ): ShoppingView => ( {
 				id: 'available',
 				label: 'Visible',
 				count: '8,400',
+				note: '',
 				tip: '',
 				tip_label: '',
 				link: {
@@ -99,6 +109,7 @@ const view = ( fields: Partial< ShoppingView > = {} ): ShoppingView => ( {
 				id: 'hidden',
 				label: 'Hidden',
 				count: '2',
+				note: '',
 				tip: 'Products set to Hidden in Catalog visibility.',
 				tip_label: 'More information about hidden products',
 				link: {
@@ -204,11 +215,11 @@ describe( 'AiShopping', () => {
 		expect( save() ).toHaveAttribute( 'aria-disabled', 'true' );
 	} );
 
-	it( 'keeps the switch off while required steps are left, and lists them with Required and where to fix them', () => {
-		renderPage( view() );
+	it( 'lets the switch turn on while required steps are left, and lists them with Required and where to fix them', () => {
+		renderPage( view( { ucp: { ...view().ucp, requirements: [] } } ) );
 
 		expect( toggle() ).not.toBeChecked();
-		expect( toggle() ).toBeDisabled();
+		expect( toggle() ).not.toBeDisabled();
 		expect(
 			screen.getByText(
 				'Finish 1 required step to get your store ready for AI shopping.'
@@ -256,21 +267,48 @@ describe( 'AiShopping', () => {
 		expect( screen.queryByText( 'Required' ) ).toBeNull();
 	} );
 
-	it( 'says what to do in coming soon mode, with a way to change site visibility', () => {
+	const comingSoon = {
+		text: 'Your store is in coming soon mode, so AI assistants can’t find your products yet.',
+		text_on:
+			'Your store is in coming soon mode. Shoppers can’t see it yet, but AI assistants can already search your products and build carts.',
+		link: {
+			href: '/wp-admin/admin.php?page=wc-settings&tab=site-visibility',
+			text: 'Change site visibility',
+		},
+	};
+
+	it( 'in coming soon mode with AI shopping on, says AI assistants can already search the products', () => {
 		renderPage(
 			view( {
-				coming_soon: {
-					text: 'Your store is in coming soon mode, so AI assistants can’t find your products yet.',
-					link: {
-						href: '/wp-admin/admin.php?page=wc-settings&tab=site-visibility',
-						text: 'Change site visibility',
-					},
-				},
+				ucp: { ...view().ucp, enabled: true },
+				coming_soon: comingSoon,
 			} )
 		);
 
 		expect(
-			screen.getByText( /coming soon mode/, { selector: 'span' } )
+			screen.getByText(
+				/AI assistants can already search your products/,
+				{
+					selector: 'span',
+				}
+			)
+		).toBeInTheDocument();
+		expect(
+			screen.queryByText( /can’t find your products/ )
+		).not.toBeInTheDocument();
+	} );
+
+	it( 'says what to do in coming soon mode, with a way to change site visibility', () => {
+		renderPage(
+			view( {
+				coming_soon: comingSoon,
+			} )
+		);
+
+		expect(
+			screen.getByText( /AI assistants can’t find your products yet/, {
+				selector: 'span',
+			} )
 		).toBeInTheDocument();
 		expect(
 			screen.getByRole( 'link', { name: 'Change site visibility' } )
@@ -286,7 +324,7 @@ describe( 'AiShopping', () => {
 				ucp: {
 					...view().ucp,
 					enabled: true,
-					blocked: false,
+					requirements: [],
 				},
 				checklist: {
 					...view().checklist,
@@ -343,6 +381,26 @@ describe( 'AiShopping', () => {
 			screen.getByRole( 'button', {
 				name: 'More information about hidden products',
 			} )
+		).toBeInTheDocument();
+	} );
+
+	it( 'shows a count’s note under it, as in coming soon mode', () => {
+		const [ visible, ...rest ] = view().visibility.counts;
+		renderPage(
+			view( {
+				visibility: {
+					...view().visibility,
+					counts: [
+						{ ...visible, note: 'Visible once your store is live' },
+						...rest,
+					],
+				},
+			} )
+		);
+
+		expect( screen.getByText( '8,400' ) ).toBeInTheDocument();
+		expect(
+			screen.getByText( 'Visible once your store is live' )
 		).toBeInTheDocument();
 	} );
 
@@ -428,7 +486,7 @@ describe( 'AiShopping', () => {
 
 	it( 'saves the switch on its own and reloads the page', async () => {
 		mockedFetch.mockResolvedValue( { enabled: true } );
-		renderPage( view( { ucp: { ...view().ucp, blocked: false } } ) );
+		renderPage( view() );
 
 		fireEvent.click( toggle() );
 		await waitFor( () => expect( mockedFetch ).toHaveBeenCalled() );
@@ -453,7 +511,7 @@ describe( 'AiShopping', () => {
 			enabled: true,
 			status: 'needs_attention',
 		} );
-		renderPage( view( { ucp: { ...view().ucp, blocked: false } } ) );
+		renderPage( view() );
 
 		fireEvent.click( toggle() );
 		await waitFor( () => expect( mockedFetch ).toHaveBeenCalled() );
@@ -473,7 +531,7 @@ describe( 'AiShopping', () => {
 			enabled: true,
 			status: 'needs_attention',
 		} );
-		renderPage( view( { ucp: { ...view().ucp, blocked: false } } ) );
+		renderPage( view() );
 		fireEvent.change(
 			screen.getByRole( 'combobox', {
 				name: 'Refund and returns policy',
@@ -515,15 +573,16 @@ describe( 'AiShopping', () => {
 
 	it( 'does not reload over unsaved fields, and says to save them', async () => {
 		mockedFetch.mockResolvedValue( { enabled: false } );
-		renderPage(
-			view( { ucp: { ...view().ucp, enabled: true, blocked: false } } )
-		);
+		renderPage( view( { ucp: { ...view().ucp, enabled: true } } ) );
 		fireEvent.change(
 			screen.getByRole( 'combobox', {
 				name: 'Refund and returns policy',
 			} ),
 			{ target: { value: '12' } }
 		);
+		expect(
+			screen.getByRole( 'textbox', { name: 'Connection URL' } )
+		).toBeInTheDocument();
 
 		fireEvent.click( toggle() );
 		await waitFor( () => expect( mockedFetch ).toHaveBeenCalled() );
@@ -538,26 +597,49 @@ describe( 'AiShopping', () => {
 		expect(
 			screen.getByText( 'Save your changes to see the updated status.' )
 		).toBeInTheDocument();
+		// The address stops answering once it is off, even before the page reloads.
+		expect(
+			screen.queryByRole( 'textbox', { name: 'Connection URL' } )
+		).not.toBeInTheDocument();
+		expect(
+			screen.queryByRole( 'link', {
+				name: /Test the connection in UCP Playground/,
+			} )
+		).not.toBeInTheDocument();
 	} );
 
-	it( 'puts the switch back and says why when it can’t be turned on', async () => {
-		mockedFetch.mockRejectedValue( {
-			code: 'woocommerce_ucp_required_checks_failing',
-			message: 'Finish the required steps first.',
-			data: { status: 409 },
-		} );
-		renderPage( view( { ucp: { ...view().ucp, blocked: false } } ) );
+	it( 'warns about each required step left, on or off, in the switch’s description, with where to fix it', () => {
+		for ( const enabled of [ false, true ] ) {
+			// So each pass checks its own click.
+			mockedTrack.mockClear();
+			const { unmount } = renderPage(
+				view( { ucp: { ...view().ucp, enabled } } )
+			);
 
-		fireEvent.click( toggle() );
-		await waitFor( () => expect( mockedFetch ).toHaveBeenCalled() );
-		await screen.findByRole( 'checkbox', { name: /Allow AI assistants/ } );
+			expect( toggle() ).not.toBeDisabled();
+			expect( toggle() ).toHaveAccessibleDescription(
+				/Needs HTTPS View Site Health/
+			);
+			const links = screen.getAllByRole( 'link', {
+				name: 'View Site Health',
+			} );
+			// The warning's link, and the Setup checklist step's.
+			expect( links ).toHaveLength( 2 );
+			expect( links[ 0 ] ).toHaveAttribute(
+				'href',
+				'/wp-admin/site-health.php'
+			);
+			fireEvent.click( links[ 0 ] );
+			expect( mockedTrack ).toHaveBeenCalledWith( 'link_clicked', {
+				surface: 'shopping',
+				area: 'requirement',
+				check_id: 'https',
+			} );
+			unmount();
+		}
 
-		expect( toggle() ).not.toBeChecked();
-		expect( toggle() ).not.toBeDisabled();
-		expect(
-			screen.getByText( 'Finish the required steps first.' )
-		).toBeInTheDocument();
-		expect( assign ).not.toHaveBeenCalled();
+		renderPage( view( { ucp: { ...view().ucp, requirements: [] } } ) );
+		expect( screen.queryByText( 'Needs HTTPS' ) ).toBeNull();
 	} );
 
 	it( 'says which way the switch failed when there is no reason to give, such as when offline', async () => {
@@ -565,7 +647,7 @@ describe( 'AiShopping', () => {
 			code: 'fetch_error',
 			message: 'You are probably offline.',
 		} );
-		renderPage( view( { ucp: { ...view().ucp, blocked: false } } ) );
+		renderPage( view() );
 
 		fireEvent.click( toggle() );
 		await screen.findByText(
@@ -579,9 +661,7 @@ describe( 'AiShopping', () => {
 			code: 'internal_server_error',
 			message: 'There has been a critical error.',
 		} );
-		renderPage(
-			view( { ucp: { ...view().ucp, enabled: true, blocked: false } } )
-		);
+		renderPage( view( { ucp: { ...view().ucp, enabled: true } } ) );
 
 		fireEvent.click( toggle() );
 		await screen.findByText(
@@ -591,7 +671,7 @@ describe( 'AiShopping', () => {
 	} );
 
 	it( 'shows the connection URL read only, with Copy and a link to test it', () => {
-		renderPage( view() );
+		renderPage( view( { ucp: { ...view().ucp, enabled: true } } ) );
 
 		const url = screen.getByRole( 'textbox', { name: 'Connection URL' } );
 		expect( url ).toHaveValue( 'https://example.com/.well-known/ucp' );
@@ -612,12 +692,42 @@ describe( 'AiShopping', () => {
 		);
 	} );
 
+	it( 'shows no connection URL or test link while AI shopping is off, only why', () => {
+		renderPage(
+			view( {
+				connection: {
+					...view().connection,
+					description: 'Available once AI shopping is on.',
+					url: '',
+				},
+			} )
+		);
+
+		expect(
+			screen.getByText( 'Available once AI shopping is on.' )
+		).toBeInTheDocument();
+		expect(
+			screen.queryByRole( 'textbox', { name: 'Connection URL' } )
+		).not.toBeInTheDocument();
+		expect(
+			screen.queryByRole( 'button', { name: 'Copy' } )
+		).not.toBeInTheDocument();
+		expect(
+			screen.queryByRole( 'link', {
+				name: /Test the connection in UCP Playground/,
+			} )
+		).not.toBeInTheDocument();
+	} );
+
 	it( 'records the Setup checklist, product visibility, Learn how it works, coming soon and connection URL clicks', () => {
 		mockedTrack.mockClear();
 		renderPage(
 			view( {
+				ucp: { ...view().ucp, enabled: true, requirements: [] },
 				coming_soon: {
 					text: 'Your store is in coming soon mode.',
+					text_on:
+						'Your store is in coming soon mode. AI assistants can search it.',
 					link: {
 						href: '/wp-admin/admin.php?page=wc-settings&tab=site-visibility',
 						text: 'Change site visibility',
@@ -711,7 +821,7 @@ describe( 'AiShopping', () => {
 			value: { writeText },
 			configurable: true,
 		} );
-		renderPage( view() );
+		renderPage( view( { ucp: { ...view().ucp, enabled: true } } ) );
 
 		fireEvent.click( screen.getByRole( 'button', { name: 'Copy' } ) );
 
@@ -735,7 +845,7 @@ describe( 'AiShopping', () => {
 			value: undefined,
 			configurable: true,
 		} );
-		renderPage( view() );
+		renderPage( view( { ucp: { ...view().ucp, enabled: true } } ) );
 		fireEvent.click( screen.getByRole( 'button', { name: 'Copy' } ) );
 		expect(
 			screen.getByRole( 'button', { name: 'Copy' } )
