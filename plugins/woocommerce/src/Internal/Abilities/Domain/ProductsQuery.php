@@ -58,7 +58,7 @@ class ProductsQuery extends AbstractDomainAbility implements AbilityDefinition {
 		return array(
 			'label'               => __( 'Query products', 'woocommerce' ),
 			'description'         => __(
-				'Find products by ID or common catalog filters. Totals count all matches before individual read checks. A page can be short or empty. Use total_pages to see whether more pages exist.',
+				'Find products by ID or catalog filters. When listing products, total and total_pages might include matches you cannot read. To list all readable products, request the next page while page < total_pages, even if the current page is empty.',
 				'woocommerce'
 			),
 			'category'            => 'woocommerce',
