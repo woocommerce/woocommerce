@@ -5,6 +5,7 @@ namespace Automattic\WooCommerce\Tests\Internal\AgentReadiness;
 
 use Automattic\WooCommerce\Internal\AgentReadiness\AgentReadiness;
 use Automattic\WooCommerce\Internal\AgentReadiness\ProductScan;
+use Automattic\WooCommerce\Internal\AgentReadiness\ReadinessRestController;
 use Automattic\WooCommerce\Internal\AgentReadiness\ScheduledScan;
 use Automattic\WooCommerce\Internal\AgentReadiness\UcpSwitch;
 use Automattic\WooCommerce\Internal\Ucp\UcpDiscovery;
@@ -24,10 +25,11 @@ class ReadinessRestControllerTest extends WC_REST_Unit_Test_Case {
 	protected static $reuse_rest_server = false;
 
 	/**
-	 * Keep the report tests offline, with no stored report or queued scan. Routes register on first dispatch.
+	 * Keep the report tests offline, with no stored report or queued scan.
 	 */
 	public function setUp(): void {
 		parent::setUp();
+		wc_get_container()->get( ReadinessRestController::class )->register_routes();
 		// Report tests stay offline: store output checks would load the test site's pages.
 		StoreOutputChecksTest::block_requests();
 		delete_option( AgentReadiness::REPORT_OPTION );
