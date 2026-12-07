@@ -4,8 +4,7 @@
 import React, { useCallback, useMemo, useState } from 'react';
 import { __, sprintf } from '@wordpress/i18n';
 import { Button } from '@wordpress/components';
-import { Pill, Table } from '@woocommerce/components';
-import { Link, Stack } from '@wordpress/ui';
+import { Badge, Link, Stack } from '@wordpress/ui';
 
 /**
  * Internal dependencies
@@ -24,22 +23,17 @@ const STATUS_LABEL: Record< ImporterRowResult[ 'status' ], string > = {
 	failed: __( 'Failed', 'woocommerce' ),
 };
 
-const ROWS_PER_PAGE = 100;
+const STATUS_INTENT: Record<
+	ImporterRowResult[ 'status' ],
+	'stable' | 'draft' | 'high'
+> = {
+	created: 'stable',
+	updated: 'stable',
+	skipped: 'draft',
+	failed: 'high',
+};
 
-const TABLE_HEADERS = [
-	{ key: 'row', label: __( 'Row', 'woocommerce' ), isLeftAligned: true },
-	{
-		key: 'status',
-		label: __( 'Status', 'woocommerce' ),
-		isLeftAligned: true,
-	},
-	{ key: 'order', label: __( 'Order', 'woocommerce' ), isLeftAligned: true },
-	{
-		key: 'message',
-		label: __( 'Message', 'woocommerce' ),
-		isLeftAligned: true,
-	},
-];
+const ROWS_PER_PAGE = 100;
 
 /**
  * Only link to an edit URL on this site.
@@ -61,22 +55,19 @@ function sameOriginUrl( href: string | undefined ): string | null {
  * order was not found. A found order links to the edit screen the server
  * sent, in a new tab so the summary stays put.
  */
-function orderCell( row: ImporterRowResult ) {
+function orderCell( row: ImporterRowResult ): React.ReactNode {
 	const display =
 		row.order_number ||
 		( row.order_id !== undefined ? String( row.order_id ) : '' );
 	const href = sameOriginUrl( row.order_edit_url );
 	if ( ! href ) {
-		return { display, value: display };
+		return display;
 	}
-	return {
-		display: (
-			<Link href={ href } openInNewTab>
-				{ display }
-			</Link>
-		),
-		value: display,
-	};
+	return (
+		<Link href={ href } openInNewTab>
+			{ display }
+		</Link>
+	);
 }
 
 const ImporterSummaryPanel: React.FC< Props > = ( { summary } ) => {
@@ -86,27 +77,6 @@ const ImporterSummaryPanel: React.FC< Props > = ( { summary } ) => {
 	const visibleRows = useMemo(
 		() => rows.slice( 0, visibleCount ),
 		[ rows, visibleCount ]
-	);
-
-	const tableRows = useMemo(
-		() =>
-			visibleRows.map( ( row ) => {
-				const label = STATUS_LABEL[ row.status ];
-				return [
-					{ display: row.row, value: row.row },
-					{
-						display: (
-							<Pill className={ `is-status-${ row.status }` }>
-								{ label }
-							</Pill>
-						),
-						value: row.status,
-					},
-					orderCell( row ),
-					{ display: row.message, value: row.message },
-				];
-			} ),
-		[ visibleRows ]
 	);
 
 	const hasMore = rows.length > visibleCount;
@@ -124,14 +94,41 @@ const ImporterSummaryPanel: React.FC< Props > = ( { summary } ) => {
 				gap="md"
 				className="woocommerce-fulfillment-importer-summary__rows"
 			>
-				<Table
-					caption={ __( 'Import results', 'woocommerce' ) }
-					headers={ TABLE_HEADERS }
-					rows={ tableRows }
-					rowKey={ ( _row, index ) =>
-						visibleRows[ index ]?.row ?? index
-					}
-				/>
+				<table className="woocommerce-fulfillment-importer-summary__table">
+					<caption className="screen-reader-text">
+						{ __( 'Import results', 'woocommerce' ) }
+					</caption>
+					<thead>
+						<tr>
+							<th scope="col">{ __( 'Row', 'woocommerce' ) }</th>
+							<th scope="col">
+								{ __( 'Status', 'woocommerce' ) }
+							</th>
+							<th scope="col">
+								{ __( 'Order', 'woocommerce' ) }
+							</th>
+							<th scope="col">
+								{ __( 'Message', 'woocommerce' ) }
+							</th>
+						</tr>
+					</thead>
+					<tbody>
+						{ visibleRows.map( ( row ) => (
+							<tr key={ row.row }>
+								<td>{ row.row }</td>
+								<td>
+									<Badge
+										intent={ STATUS_INTENT[ row.status ] }
+									>
+										{ STATUS_LABEL[ row.status ] }
+									</Badge>
+								</td>
+								<td>{ orderCell( row ) }</td>
+								<td>{ row.message }</td>
+							</tr>
+						) ) }
+					</tbody>
+				</table>
 				{ hasMore ? (
 					<Stack direction="row" justify="center">
 						<Button variant="secondary" onClick={ handleShowMore }>
@@ -141,7 +138,7 @@ const ImporterSummaryPanel: React.FC< Props > = ( { summary } ) => {
 									'Show more (showing %1$s of %2$s)',
 									'woocommerce'
 								),
-								tableRows.length.toLocaleString(),
+								visibleRows.length.toLocaleString(),
 								rows.length.toLocaleString()
 							) }
 						</Button>

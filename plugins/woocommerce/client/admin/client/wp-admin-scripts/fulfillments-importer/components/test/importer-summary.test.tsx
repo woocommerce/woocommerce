@@ -2,7 +2,11 @@
  * External dependencies
  */
 import React from 'react';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
+
+// The orders list does not load the wc-components script, so the summary must
+// not need it: an empty module stands in for a page without it.
+jest.mock( '@woocommerce/components', () => ( {} ) );
 
 /**
  * Internal dependencies
@@ -103,5 +107,41 @@ describe( 'ImporterSummaryPanel', () => {
 		expect(
 			screen.getByRole( 'button', { name: label( 200 ) } )
 		).toBeInTheDocument();
+	} );
+	it( 'lists each row with its number, status, order and message', () => {
+		renderRows( [
+			{
+				row: 2,
+				status: 'created',
+				message: 'Fulfillment created.',
+				order_number: '1001',
+			},
+			{
+				row: 3,
+				status: 'failed',
+				code: 'order_not_found',
+				message: 'Order not found.',
+				order_number: 'X-9',
+			},
+		] );
+
+		const table = screen.getByRole( 'table', { name: 'Import results' } );
+		expect(
+			within( table )
+				.getAllByRole( 'columnheader' )
+				.map( ( cell ) => cell.textContent )
+		).toEqual( [ 'Row', 'Status', 'Order', 'Message' ] );
+		const cells = within( table )
+			.getAllByRole( 'row' )
+			.slice( 1 )
+			.map( ( row ) =>
+				within( row )
+					.getAllByRole( 'cell' )
+					.map( ( cell ) => cell.textContent )
+			);
+		expect( cells ).toEqual( [
+			[ '2', 'Created', '1001', 'Fulfillment created.' ],
+			[ '3', 'Failed', 'X-9', 'Order not found.' ],
+		] );
 	} );
 } );
