@@ -8,6 +8,7 @@ declare( strict_types = 1 );
 namespace Automattic\WooCommerce\Internal\Admin\Settings\Search;
 
 use Automattic\Jetpack\Constants;
+use Automattic\WooCommerce\Internal\Features\FeaturesController;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -36,12 +37,13 @@ class SearchCache {
 	/**
 	 * Hook the events that can change what the settings screens show.
 	 *
-	 * Activating or deactivating plugins, and switching themes, change the key of the collected settings instead.
+	 * Activating or deactivating plugins, switching themes, and turning taxes or shipping on or off change the key
+	 * of the collected settings instead.
 	 */
 	public function __construct() {
 		add_action( 'woocommerce_settings_saved', array( $this, 'handle_woocommerce_settings_saved' ) );
 		add_action( 'upgrader_process_complete', array( $this, 'handle_upgrader_process_complete' ) );
-		add_action( 'update_option_woocommerce_feature_' . SettingsSearch::FEATURE_ID . '_enabled', array( $this, 'handle_update_option_feature_enabled' ) );
+		add_action( FeaturesController::FEATURE_ENABLED_CHANGED_ACTION, array( $this, 'handle_woocommerce_feature_enabled_changed' ) );
 	}
 
 	/**
@@ -149,14 +151,21 @@ class SearchCache {
 	}
 
 	/**
-	 * Handle the update_option_woocommerce_feature_settings_search_enabled hook.
+	 * Handle the woocommerce_feature_enabled_changed hook: features can add, change or remove settings.
 	 *
-	 * While the search is disabled, nothing makes the stored items out of date.
+	 * It fires however the feature is switched, also through the REST API. While the search is disabled nothing
+	 * makes the stored items out of date, so switching the search itself always does.
 	 *
 	 * @internal
+	 *
+	 * @param mixed $feature_id The id of the feature.
 	 */
-	public function handle_update_option_feature_enabled(): void {
-		$this->invalidate();
+	public function handle_woocommerce_feature_enabled_changed( $feature_id ): void {
+		if ( SettingsSearch::FEATURE_ID === $feature_id ) {
+			$this->invalidate();
+		} else {
+			$this->invalidate_if_enabled();
+		}
 	}
 
 	/**

@@ -227,6 +227,30 @@ class SearchCacheTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should collect everything again when a feature is switched on or off, however that's done.
+	 */
+	public function test_feature_switched(): void {
+		$this->create_search()->get_entries();
+
+		update_option( 'woocommerce_feature_point_of_sale_enabled', 'yes' === get_option( 'woocommerce_feature_point_of_sale_enabled' ) ? 'no' : 'yes' );
+		$this->create_search()->get_entries();
+
+		$this->assertSame( 2, $this->crawls );
+	}
+
+	/**
+	 * @testdox Should make the stored settings out of date when the search is switched on for the first time.
+	 */
+	public function test_search_switched_on_for_the_first_time(): void {
+		delete_option( 'woocommerce_feature_settings_search_enabled' );
+		$generation = get_option( SearchCache::GENERATION_OPTION );
+
+		add_option( 'woocommerce_feature_settings_search_enabled', 'yes' );
+
+		$this->assertNotSame( $generation, get_option( SearchCache::GENERATION_OPTION ) );
+	}
+
+	/**
 	 * @testdox Should keep separate collected settings for users with other roles.
 	 */
 	public function test_other_roles(): void {
