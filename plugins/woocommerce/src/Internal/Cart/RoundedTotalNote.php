@@ -321,7 +321,8 @@ class RoundedTotalNote implements RegisterHooksInterface {
 	}
 
 	/**
-	 * Whether HTML contains elements a button can't contain, such as a link another plugin added to a total.
+	 * Whether HTML contains elements a button can't contain, such as a link another plugin added to a total: HTML's
+	 * interactive content, including media with controls and any element with a tabindex.
 	 *
 	 * @param string $html HTML.
 	 * @return bool
@@ -330,7 +331,13 @@ class RoundedTotalNote implements RegisterHooksInterface {
 		$processor = new \WP_HTML_Tag_Processor( $html );
 
 		while ( $processor->next_tag() ) {
-			if ( in_array( $processor->get_tag(), array( 'A', 'BUTTON', 'DETAILS', 'IFRAME', 'INPUT', 'LABEL', 'SELECT', 'TEXTAREA' ), true ) ) {
+			$tag = $processor->get_tag();
+			if (
+				in_array( $tag, array( 'A', 'BUTTON', 'DETAILS', 'EMBED', 'IFRAME', 'INPUT', 'LABEL', 'SELECT', 'TEXTAREA' ), true ) ||
+				( in_array( $tag, array( 'AUDIO', 'VIDEO' ), true ) && null !== $processor->get_attribute( 'controls' ) ) ||
+				( 'IMG' === $tag && null !== $processor->get_attribute( 'usemap' ) ) ||
+				null !== $processor->get_attribute( 'tabindex' )
+			) {
 				return true;
 			}
 		}
