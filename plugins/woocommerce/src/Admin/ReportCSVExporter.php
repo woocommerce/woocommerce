@@ -10,6 +10,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 use Automattic\WooCommerce\Admin\API\Reports\ExportableInterface;
+use Automattic\WooCommerce\Internal\StockNotifications\StockNotifications;
 
 /**
  * Include dependencies.
@@ -270,27 +271,30 @@ class ReportCSVExporter extends \WC_CSV_Batch_Exporter {
 	 * @return array Report type to report controller class map.
 	 */
 	private static function get_report_controller_map() {
+		$controller_map = array(
+			'products'   => 'Automattic\WooCommerce\Admin\API\Reports\Products\Controller',
+			'variations' => 'Automattic\WooCommerce\Admin\API\Reports\Variations\Controller',
+			'orders'     => 'Automattic\WooCommerce\Admin\API\Reports\Orders\Controller',
+			'categories' => 'Automattic\WooCommerce\Admin\API\Reports\Categories\Controller',
+			'taxes'      => 'Automattic\WooCommerce\Admin\API\Reports\Taxes\Controller',
+			'coupons'    => 'Automattic\WooCommerce\Admin\API\Reports\Coupons\Controller',
+			'stock'      => 'Automattic\WooCommerce\Admin\API\Reports\Stock\Controller',
+			'downloads'  => 'Automattic\WooCommerce\Admin\API\Reports\Downloads\Controller',
+			'customers'  => 'Automattic\WooCommerce\Admin\API\Reports\Customers\Controller',
+			'revenue'    => 'Automattic\WooCommerce\Admin\API\Reports\Revenue\Stats\Controller',
+		);
+
+		if ( StockNotifications::is_enabled_before_init() ) {
+			$controller_map['stock-notifications'] = 'Automattic\WooCommerce\Admin\API\Reports\StockNotifications\Controller';
+		}
+
 		/**
 		 * Used to add custom report controllers.
 		 *
 		 * @since 9.8.0
 		 * @param array $controller_map A report type to report controller class map.
 		 */
-		return apply_filters(
-			'woocommerce_export_report_controller_map',
-			array(
-				'products'   => 'Automattic\WooCommerce\Admin\API\Reports\Products\Controller',
-				'variations' => 'Automattic\WooCommerce\Admin\API\Reports\Variations\Controller',
-				'orders'     => 'Automattic\WooCommerce\Admin\API\Reports\Orders\Controller',
-				'categories' => 'Automattic\WooCommerce\Admin\API\Reports\Categories\Controller',
-				'taxes'      => 'Automattic\WooCommerce\Admin\API\Reports\Taxes\Controller',
-				'coupons'    => 'Automattic\WooCommerce\Admin\API\Reports\Coupons\Controller',
-				'stock'      => 'Automattic\WooCommerce\Admin\API\Reports\Stock\Controller',
-				'downloads'  => 'Automattic\WooCommerce\Admin\API\Reports\Downloads\Controller',
-				'customers'  => 'Automattic\WooCommerce\Admin\API\Reports\Customers\Controller',
-				'revenue'    => 'Automattic\WooCommerce\Admin\API\Reports\Revenue\Stats\Controller',
-			)
-		);
+		return apply_filters( 'woocommerce_export_report_controller_map', $controller_map );
 	}
 
 	/**
@@ -355,6 +359,61 @@ class ReportCSVExporter extends \WC_CSV_Batch_Exporter {
 	}
 
 	/**
+	 * Write one page of an export that write_headers_row_file() finishes.
+	 *
+	 * @internal
+	 * @since 11.3.0
+	 * @return bool Whether the page's rows were written.
+	 */
+	public function write_page() {
+		$written = $this->generate_file();
+
+		$this->delete_headers_row_file();
+
+		return $written;
+	}
+
+	/**
+	 * Write the headers row file, which is what marks an export complete and downloadable.
+	 *
+	 * Not written when the export file is missing or not writable, since the parent skips a page's rows on the same check.
+	 *
+	 * @internal
+	 * @since 11.3.0
+	 * @return bool Whether the headers row file was written.
+	 */
+	public function write_headers_row_file() {
+		$file_path = $this->get_file_path();
+
+		if ( ! file_exists( $file_path ) || ! wp_is_writable( $file_path ) ) {
+			return false;
+		}
+
+		$header = chr( 239 ) . chr( 187 ) . chr( 191 ) . $this->export_column_headers();
+
+		if ( strlen( $header ) !== @file_put_contents( $this->get_headers_row_file_path(), $header ) ) { // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents
+			$this->delete_headers_row_file();
+
+			return false;
+		}
+
+		return true;
+	}
+
+	/**
+	 * Delete the headers row file, so the export is not downloadable.
+	 *
+	 * @return void
+	 */
+	private function delete_headers_row_file() {
+		$headers_path = $this->get_headers_row_file_path();
+
+		if ( file_exists( $headers_path ) ) {
+			wp_delete_file( $headers_path );
+		}
+	}
+
+	/**
 	 * Get total number of rows in export.
 	 *
 	 * @return int Number of rows to export.
@@ -370,7 +429,7 @@ class ReportCSVExporter extends \WC_CSV_Batch_Exporter {
 		/**
 		 * Used to add/overwrite report data endpoint.
 		 *
-		 * @since x.x.x
+		 * @since 9.8.0
 		 *
 		 * @param string $endpoint The report's data endpoint.
 		 * @param string $type     The report's type.

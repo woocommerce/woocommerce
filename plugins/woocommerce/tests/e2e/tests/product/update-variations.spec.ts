@@ -70,11 +70,11 @@ async function gotToVariationsTab( page: Page ) {
 	await test.step( 'Click on the "Variations" tab.', async () => {
 		await expect( async () => {
 			await page
-				.getByRole( 'link', { name: 'Variations' } )
+				.getByRole( 'tab', { name: 'Variations' } )
 				.last()
 				.click();
 
-			// Sometimes the click on link is too fast and the initial tab (General) is still visible
+			// Sometimes the click on the tab is too fast and the initial tab (General) is still visible
 			// so we need to wait make sure some content from the variations tab is visible.
 			const expandButton = page
 				.getByRole( 'link', { name: 'Expand' } )
@@ -378,6 +378,11 @@ test.describe( 'Update variations', { tag: tags.GUTENBERG }, () => {
 			await page
 				.locator( '#field_to_edit' )
 				.selectOption( 'toggle_downloadable' );
+			await expect(
+				page.locator(
+					'#woocommerce-product-data .blockUI.blockOverlay'
+				)
+			).toBeHidden();
 		} );
 
 		await test.step( 'Expand all variations.', async () => {
@@ -744,7 +749,11 @@ test.describe( 'Update variations', { tag: tags.GUTENBERG }, () => {
 		await gotToVariationsTab( page );
 
 		await test.step( 'Wait for block overlay to disappear.', async () => {
-			await expect( page.locator( '.blockOverlay' ) ).toBeHidden();
+			await expect(
+				page.locator(
+					'#woocommerce-product-data .blockUI.blockOverlay'
+				)
+			).toBeHidden();
 		} );
 
 		await test.step( 'Select variation defaults', async () => {

@@ -1,16 +1,41 @@
 /**
  * External dependencies
  */
-import { expect, test } from '@woocommerce/e2e-utils';
+import {
+	expect,
+	test,
+	enableTestPlugin,
+	guestFile,
+} from '@woocommerce/e2e-utils';
 
 /**
  * Internal dependencies
  */
-import { blockData, handleAddToCartAjaxSetting } from './utils';
+import { blockData } from './utils';
 
 test.describe( `${ blockData.name } Block`, () => {
+	// A guest cart, because all workers share the admin cart.
+	test.use( { storageState: guestFile } );
+
 	test.beforeEach( async ( { frontendUtils } ) => {
 		await frontendUtils.goToShop();
+	} );
+
+	test( 'should be visible', async ( { frontendUtils } ) => {
+		const blocks = await frontendUtils.getBlockByName( blockData.slug );
+		await expect( blocks ).toHaveCount(
+			blockData.selectors.frontend.productsToDisplay
+		);
+	} );
+
+	test( 'should not enqueue add-to-cart-script', async ( { page } ) => {
+		let isScriptEnqueued = false;
+		page.on( 'request', ( request ) => {
+			if ( request.url().includes( 'add-to-cart.min.js' ) )
+				isScriptEnqueued = true;
+		} );
+		await page.reload();
+		expect( isScriptEnqueued ).toBe( false );
 	} );
 
 	test( 'should add product to the cart', async ( {
@@ -36,6 +61,10 @@ test.describe( `${ blockData.name } Block`, () => {
 		await block.click();
 		await expect( block.locator( 'loading' ) ).toBeHidden();
 		await expect( block.getByRole( 'button' ) ).toHaveText( '1 in cart' );
+		await expect( block.getByRole( 'button' ) ).toHaveAttribute(
+			'aria-label',
+			`1 in cart, Add to cart: “${ productName }”`
+		);
 		await expect( block.getByRole( 'link' ) ).toHaveText( 'View cart' );
 
 		await frontendUtils.goToCheckout();
@@ -45,52 +74,16 @@ test.describe( `${ blockData.name } Block`, () => {
 		await expect( productElement ).toBeVisible();
 	} );
 
-	test( 'should add product to the cart - with ajax disabled', async ( {
+	test( 'the filter `woocommerce_product_add_to_cart_text` should be applied', async ( {
+		context,
 		frontendUtils,
-		page,
-		admin,
 	} ) => {
-		// The setting is store-wide, but the Blocks `page` fixture restores the database
-		// after every test, failed ones included, so the next spec starts with AJAX
-		// enabled again. The `finally` below is only a safety net.
-		await handleAddToCartAjaxSetting( admin, page, {
-			isChecked: true,
-		} );
-
-		try {
-			await frontendUtils.goToShop();
-
-			const blocks = await frontendUtils.getBlockByName( blockData.slug );
-			const block = blocks.first();
-			const button = block.getByRole( 'link' );
-
-			const productId = await button.getAttribute( 'data-product_id' );
-
-			const productNameLocator = page.locator(
-				`li.post-${ productId } h2`
-			);
-			await expect( productNameLocator ).not.toBeEmpty();
-
-			const productName =
-				( await productNameLocator.textContent() ) as string;
-
-			await block.click();
-
-			await expect(
-				page.locator( `a[href*="cart=${ productId }"]` )
-			).toBeVisible();
-
-			await frontendUtils.goToCheckout();
-
-			const productElement = page.getByText( productName, {
-				exact: true,
-			} );
-
-			await expect( productElement ).toBeVisible();
-		} finally {
-			await handleAddToCartAjaxSetting( admin, page, {
-				isChecked: false,
-			} );
-		}
+		await enableTestPlugin( context, 'custom-add-to-cart-button-text' );
+		await frontendUtils.goToShop();
+		const blocks = await frontendUtils.getBlockByName( blockData.slug );
+		const buttonWithNewText = blocks.getByText( 'Buy Now' );
+		await expect( buttonWithNewText ).toHaveCount(
+			blockData.selectors.frontend.productsToDisplay
+		);
 	} );
 } );

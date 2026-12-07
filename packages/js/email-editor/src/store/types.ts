@@ -41,6 +41,7 @@ export type EmailEditorSettings = EditorSettings &
 		isPreviewMode: boolean;
 		allowedIframeStyleHandles?: string[];
 		styles?: EmailBuiltStyles[];
+		readOnlySiteIdentityBlocks?: boolean;
 	};
 
 export type EmailTheme = Omit< GlobalStylesConfig, 'styles' > & {
@@ -185,10 +186,7 @@ export type RecentEmailsQuery = {
 };
 
 export type Feature =
-	| 'fullscreenMode'
-	| 'showIconLabels'
-	| 'fixedToolbar'
-	| 'focusMode';
+	'fullscreenMode' | 'showIconLabels' | 'fixedToolbar' | 'focusMode';
 
 export type EmailEditorPostType = Omit< Post, 'type' > & {
 	type: string;

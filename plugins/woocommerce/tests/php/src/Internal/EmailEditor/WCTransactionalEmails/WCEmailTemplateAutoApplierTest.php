@@ -46,6 +46,10 @@ class WCEmailTemplateAutoApplierTest extends \WC_Unit_Test_Case {
 		update_option( 'woocommerce_feature_block_email_editor_enabled', 'yes' );
 		update_option( WCEmailTemplateDivergenceDetector::BACKFILL_COMPLETE_OPTION, 'yes' );
 
+		// Eagerly boot \WC_Emails so the \WC_Email class is autoloaded before any
+		// test reflects on it via getMockBuilder() / onlyMethods().
+		\WC_Emails::instance();
+
 		// Reuse the divergence-detector fixture file — same shape, same @version header.
 		$this->fixtures_base = dirname( __DIR__ ) . '/WCTransactionalEmails/fixtures/';
 		$this->posts_manager = WCTransactionalEmailPostsManager::get_instance();
@@ -67,11 +71,6 @@ class WCEmailTemplateAutoApplierTest extends \WC_Unit_Test_Case {
 	 */
 	public function tearDown(): void {
 		$this->cleanup_injected_emails();
-
-		remove_filter( 'theme_woo_email_templates', array( $this, 'whitelist_email_page_template' ) );
-		remove_filter( 'theme_templates', array( $this, 'whitelist_email_page_template' ) );
-		remove_all_filters( 'woocommerce_transactional_emails_for_block_editor' );
-		remove_all_filters( 'woocommerce_email_content_post_data' );
 
 		WCEmailTemplateSyncRegistry::reset_cache();
 		WCEmailTemplateAutoApplier::set_logger( null );

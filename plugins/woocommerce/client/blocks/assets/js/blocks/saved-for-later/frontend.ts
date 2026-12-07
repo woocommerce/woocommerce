@@ -9,15 +9,15 @@ import {
 	type AsyncAction,
 } from '@wordpress/interactivity';
 import '@woocommerce/stores/woocommerce/shopper-lists';
-import '@woocommerce/stores/woocommerce/cart';
+import '@woocommerce/stores/woocommerce';
 import type {
 	RawShopperListItem,
 	Store as ShopperListsStore,
 } from '@woocommerce/stores/woocommerce/shopper-lists';
 import type {
-	AddCartItemOutcome,
+	CartItemOutcome,
 	Store as WooCommerce,
-} from '@woocommerce/stores/woocommerce/cart';
+} from '@woocommerce/stores/woocommerce';
 /**
  * Internal dependencies
  */
@@ -222,8 +222,7 @@ store< BlockStore >(
 				// `attribute_pa_color`) plus a display label under
 				// `attribute` (e.g. "Color"); the cart matches by the
 				// slug-form, so override `attribute` with `raw_attribute`.
-				// Same swap mini-cart's `changeQuantity` does. Empty for
-				// simple products.
+				// Empty for simple products.
 				const variation = listItem.variation.map(
 					( { raw_attribute: rawAttribute, value, attribute } ) => ( {
 						attribute: rawAttribute || attribute,
@@ -234,17 +233,16 @@ store< BlockStore >(
 
 				pendingKeys[ listItem.key ] = true;
 				try {
-					// `addCartItem` resolves an `AddCartItemOutcome` captured
+					// `addCartItem` resolves an `CartItemOutcome` captured
 					// at the moment its own request settles (accepted or
 					// rejected), so `outcome.success` tells us directly
 					// whether to drop the source entry — no need to read or
 					// sum the cart ourselves.
 					const outcome = ( yield cartActions.addCartItem( {
 						id: listItem.id,
-						quantityToAdd: listItem.quantity,
-						type: isVariation ? 'variation' : 'simple',
+						quantity: listItem.quantity,
 						...( isVariation && { variation } ),
-					} ) ) as AddCartItemOutcome;
+					} ) ) as CartItemOutcome;
 
 					if ( ! outcome.success ) {
 						return;
@@ -280,7 +278,7 @@ store< BlockStore >(
 
 			// Single shared innerHTML-swap callback for any slot whose
 			// content is one of the schema's preformatted HTML fields.
-			// Mirrors the atomic product-elements `updateValue` callback:
+			// Mirrors the product elements `updateValue` callback:
 			// the watched element carries `data-wp-context='{"htmlField":"price_html"}'`
 			// (or `"image_html"`), and this callback reads that field
 			// off the row's `listItem` and pastes its sanitized HTML into

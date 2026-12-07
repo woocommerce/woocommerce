@@ -1,7 +1,7 @@
 {
 	"generatedFrom": {
 		"package": "postcode-validator",
-		"version": "3.10.22"
+		"version": "3.9.2"
 	},
 	"rules": {
 		"AT": {
@@ -92,7 +92,7 @@
 			"pattern": "\\d{4}"
 		},
 		"PL": {
-			"pattern": "\\d{2}-\\d{3}"
+			"pattern": "\\d{2}-?\\d{3}"
 		},
 		"PR": {
 			"pattern": "[0-9]{5}(?:-[0-9]{4})?",

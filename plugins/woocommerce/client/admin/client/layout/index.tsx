@@ -3,12 +3,13 @@
  */
 import { compose } from '@wordpress/compose';
 import { useSelect } from '@wordpress/data';
+import { __ } from '@wordpress/i18n';
 import {
 	unstable_HistoryRouter as HistoryRouter,
+	type HistoryRouterProps,
 	Route,
 	Routes,
 	useLocation,
-	useMatch,
 	useParams,
 } from 'react-router-dom';
 import { identity, isFunction } from 'lodash';
@@ -52,6 +53,7 @@ import { Header } from '../header';
 import { Footer } from './footer';
 import { TransientNotices } from './transient-notices';
 import { usePageClasses, Page } from './hooks/use-page-classes';
+import { AccessDenied, CheckingAccess } from './NoMatch';
 import MarketplaceBanner from '../marketplace/components/banner/banner';
 
 const BaseLayout = ( { page }: { page: Page } ) => {
@@ -68,9 +70,8 @@ const BaseLayout = ( { page }: { page: Page } ) => {
 		[]
 	);
 	const location = useLocation();
-	const matchFromRouter = useMatch( location.pathname );
 	const params = useParams();
-	const match = { params, url: matchFromRouter?.pathname };
+	const match = { params, url: location.pathname };
 	const isMarketplacePage = location.pathname.includes( '/extensions' );
 
 	usePageClasses( page );
@@ -187,35 +188,103 @@ const BaseLayout = ( { page }: { page: Page } ) => {
 	);
 };
 
+/**
+ * Stands in for a registered page the current user can't open (yet), so they
+ * aren't sent to the catch-all "not found" route.
+ *
+ * @param page      The page the user can't open.
+ * @param container What to show in its place.
+ * @param title     The breadcrumb title.
+ */
+const getStandInPage = (
+	page: Page,
+	container: Page[ 'container' ],
+	title: string
+): Page => ( {
+	path: page.path,
+	container,
+	breadcrumbs: [ getAdminSetting( 'woocommerceTranslation' ), title ],
+	wpOpenMenu: 'toplevel_page_woocommerce',
+} );
+
+/**
+ * Reduces a route pattern to its shape, so patterns that differ only by
+ * parameter names (`/x/:id` and `/x/:slug`) count as the same route.
+ *
+ * @param path The route pattern.
+ */
+const getPatternShape = ( path = '' ) => path.replace( /:[\w-]+/g, ':' );
+
 export const _Layout = () => {
-	const { currentUserCan } = useUser();
+	const { currentUserCan, user } = useUser();
 	const pages = usePages() as Page[];
+
+	// Before it resolves, core-data's current user is `{}` rather than
+	// undefined, so check for a real user record.
+	const isUserResolved = Boolean( user?.id );
+	const canOpen = ( page: Page ) =>
+		! page.capability ||
+		( isUserResolved && currentUserCan( page.capability ) );
+	const openShapes = new Set(
+		pages.filter( canOpen ).map( ( page ) => getPatternShape( page.path ) )
+	);
+	const routes = pages.flatMap( ( page ) => {
+		if ( canOpen( page ) ) {
+			return [ page ];
+		}
+
+		// A page the user can open owns this route, so let it match.
+		if ( openShapes.has( getPatternShape( page.path ) ) ) {
+			return [];
+		}
+
+		// Until the user loads, their capabilities are unknown: wait rather
+		// than deny access or fall through to "not found".
+		if ( ! isUserResolved ) {
+			return [
+				getStandInPage(
+					page,
+					CheckingAccess,
+					__( 'Loading…', 'woocommerce' )
+				),
+			];
+		}
+
+		return [
+			getStandInPage(
+				page,
+				AccessDenied,
+				__( 'Access denied', 'woocommerce' )
+			),
+		];
+	} );
 
 	// get the basename, usually 'wp-admin/' but can be something else if the site installation changed it
 	const path = document.location.pathname;
 	const basename = path.substring( 0, path.lastIndexOf( '/' ) );
 
 	return (
-		<HistoryRouter history={ getHistory() }>
+		<HistoryRouter
+			// The `history` v5 object provides what HistoryRouter uses at runtime; only the types differ.
+			history={
+				getHistory() as unknown as HistoryRouterProps[ 'history' ]
+			}
+			// Render route changes synchronously, as v6 did, so routes stay in step with getQuery().
+			useTransitions={ false }
+		>
 			{ /* @ts-expect-error basename is not typed */ }
 			<Routes basename={ basename }>
-				{ pages
-					.filter(
-						( page ) =>
-							! page.capability ||
-							currentUserCan( page.capability )
-					)
-					.map( ( page ) => {
-						return (
-							<Route
-								key={ page.path }
-								path={ page.path || '' }
-								// @ts-expect-error react-router-dom v6 dropped the `exact` prop; kept here for runtime compatibility.
-								exact
-								element={ <BaseLayout page={ page } /> }
-							/>
-						);
-					} ) }
+				{ routes.map( ( page ) => {
+					return (
+						<Route
+							key={ page.path }
+							path={ page.path || '' }
+							// @ts-expect-error react-router-dom v6 dropped the `exact` prop; kept here for runtime compatibility.
+							exact
+							element={ <BaseLayout page={ page } /> }
+						/>
+					);
+				} ) }
 			</Routes>
 		</HistoryRouter>
 	);
@@ -227,7 +296,7 @@ export const Layout = compose(
 	window.wcSettings.admin
 		? withOptionsHydration( {
 				...getAdminSetting( 'preloadOptions', {} ),
-		  } )
+			} )
 		: identity,
 	withPluginsHydration( {
 		...getAdminSetting( 'plugins', {} ),

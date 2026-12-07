@@ -1,7 +1,7 @@
 /**
  * External dependencies
  */
-import type { AddCartItemOutcome } from '@woocommerce/stores/woocommerce/cart';
+import type { CartItemOutcome } from '@woocommerce/stores/woocommerce';
 import type { RawShopperListItem } from '@woocommerce/stores/woocommerce/shopper-lists';
 
 type BlockActions = {
@@ -18,8 +18,8 @@ let mockContext: {
 	pendingKeys: Record< string, true >;
 };
 
-// Captured cart-store action spy; resolves an `AddCartItemOutcome` per test.
-let mockAddCartItem: jest.Mock< Promise< AddCartItemOutcome > >;
+// Captured cart-store action spy; resolves an `CartItemOutcome` per test.
+let mockAddCartItem: jest.Mock< Promise< CartItemOutcome > >;
 
 // Captured shopper-lists `removeItem` spy and the block store's registered
 // actions, populated when `frontend.ts` calls the mocked `store()`.
@@ -57,7 +57,7 @@ jest.mock(
 jest.mock( '@woocommerce/stores/woocommerce/shopper-lists', () => ( {} ), {
 	virtual: true,
 } );
-jest.mock( '@woocommerce/stores/woocommerce/cart', () => ( {} ), {
+jest.mock( '@woocommerce/stores/woocommerce', () => ( {} ), {
 	virtual: true,
 } );
 jest.mock( '@woocommerce/sanitize', () => ( { sanitizeHTML: jest.fn() } ), {
@@ -77,7 +77,6 @@ async function runAction( action: unknown ): Promise< void > {
 	const iterator = action as Iterator< unknown, unknown, unknown >;
 	let next = iterator.next();
 	while ( ! next.done ) {
-		// eslint-disable-next-line no-await-in-loop
 		const resolved = await next.value;
 		next = iterator.next( resolved );
 	}
@@ -136,6 +135,52 @@ describe( 'Saved-for-later onClickMoveToCart', () => {
 
 	afterEach( () => {
 		jest.clearAllMocks();
+	} );
+
+	it( 'adds a simple entry with exactly { id, quantity } of the entry and no options', async () => {
+		mockContext.listItem = makeListItem( {
+			id: 42,
+			variation_id: 0,
+			quantity: 3,
+		} );
+
+		const actions = loadBlockStore();
+		await runAction( actions.onClickMoveToCart() );
+
+		expect( mockAddCartItem.mock.calls ).toStrictEqual( [
+			[ { id: 42, quantity: 3 } ],
+		] );
+	} );
+
+	it( 'adds a variation entry with exactly { id, quantity, variation } using the slug-form attribute names and no options', async () => {
+		mockContext.listItem = makeListItem( {
+			id: 99,
+			product_id: 42,
+			variation_id: 99,
+			quantity: 2,
+			variation: [
+				{
+					attribute: 'Color',
+					raw_attribute: 'attribute_pa_color',
+					value: 'blue',
+				},
+			],
+		} );
+
+		const actions = loadBlockStore();
+		await runAction( actions.onClickMoveToCart() );
+
+		expect( mockAddCartItem.mock.calls ).toStrictEqual( [
+			[
+				{
+					id: 99,
+					quantity: 2,
+					variation: [
+						{ attribute: 'attribute_pa_color', value: 'blue' },
+					],
+				},
+			],
+		] );
 	} );
 
 	it( 'removes the entry when addCartItem resolves a successful outcome', async () => {

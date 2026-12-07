@@ -43,13 +43,103 @@ class WC_Attribute_Functions_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * Tear down.
+	 * @testdox wc_is_attribute_in_product_name() should only search the attributes area of a variation name when the variation is given.
 	 */
-	public function tearDown(): void {
-		remove_all_filters( 'woocommerce_attribute_taxonomies' );
-		remove_all_filters( 'sanitize_taxonomy_name' );
+	public function test_wc_is_attribute_in_product_name_ignores_the_parent_name_when_the_variation_is_given(): void {
+		// Three attributes keep the attribute list out of the variation title, so it is just "Vienna Black".
+		list( $product, $variation ) = WC_Helper_Product::create_variation_product_with_global_attributes(
+			'Vienna Black',
+			array(
+				'pa_size'   => 'huge',
+				'pa_number' => '1',
+				'pa_colour' => 'black',
+			),
+			array(
+				'size'   => array( 'small', 'huge' ),
+				'number' => array( '0', '1' ),
+				'colour' => array( 'black', 'white' ),
+			)
+		);
 
-		parent::tearDown();
+		try {
+			$this->assertSame( 'Vienna Black', $variation->get_name() );
+
+			$this->assertFalse(
+				wc_is_attribute_in_product_name( 'Black', 'Vienna Black', $variation ),
+				'A value that only appears in the parent name is not shown by the variation name.'
+			);
+			$this->assertTrue(
+				wc_is_attribute_in_product_name( 'Black', 'Vienna Black - Huge, Black', $variation ),
+				'A value in the attribute list after the parent name is shown by the variation name.'
+			);
+			$this->assertTrue(
+				wc_is_attribute_in_product_name( 'Black', 'Vienna Black' ),
+				'Without the variation the whole name is searched, as before.'
+			);
+		} finally {
+			$variation->delete( true );
+			$product->delete( true );
+		}
+	}
+
+	/**
+	 * @testdox wc_is_attribute_in_product_name() should match the parent name whether the variation name is raw or entity-decoded.
+	 */
+	public function test_wc_is_attribute_in_product_name_matches_raw_and_decoded_parent_names(): void {
+		list( $product, $variation ) = WC_Helper_Product::create_variation_product_with_global_attributes(
+			'Black &amp; White',
+			array(
+				'pa_size'   => 'huge',
+				'pa_number' => '1',
+				'pa_colour' => 'white',
+			),
+			array(
+				'size'   => array( 'small', 'huge' ),
+				'number' => array( '0', '1' ),
+				'colour' => array( 'black', 'white' ),
+			)
+		);
+
+		try {
+			$this->assertFalse( wc_is_attribute_in_product_name( 'White', 'Black &amp; White', $variation ), 'Raw name.' );
+			$this->assertFalse( wc_is_attribute_in_product_name( 'White', 'Black & White', $variation ), 'Decoded name.' );
+			$this->assertTrue( wc_is_attribute_in_product_name( 'White', 'Black & White - Huge, White', $variation ), 'Decoded name with the attribute list.' );
+		} finally {
+			$variation->delete( true );
+			$product->delete( true );
+		}
+	}
+
+	/**
+	 * @testdox wc_is_attribute_in_product_name() should match the parent name when a filter changes the product title.
+	 */
+	public function test_wc_is_attribute_in_product_name_ignores_the_product_title_filter(): void {
+		list( $product, $variation ) = WC_Helper_Product::create_variation_product_with_global_attributes(
+			'Vienna Black',
+			array(
+				'pa_size'   => 'huge',
+				'pa_number' => '1',
+				'pa_colour' => 'black',
+			),
+			array(
+				'size'   => array( 'small', 'huge' ),
+				'number' => array( '0', '1' ),
+				'colour' => array( 'black', 'white' ),
+			)
+		);
+
+		$append_badge = function ( $title ) {
+			return $title . ' (New)';
+		};
+		add_filter( 'woocommerce_product_title', $append_badge );
+
+		try {
+			$this->assertFalse( wc_is_attribute_in_product_name( 'Black', 'Vienna Black', $variation ) );
+		} finally {
+			remove_filter( 'woocommerce_product_title', $append_badge );
+			$variation->delete( true );
+			$product->delete( true );
+		}
 	}
 
 	/**
@@ -115,6 +205,76 @@ class WC_Attribute_Functions_Test extends \WC_Unit_Test_Case {
 			$this->filter_recorder->getInvocationCount(),
 			'Filter `sanitize_taxonomy_name` should not be triggered a second time because the slug should be loaded from the cache.'
 		);
+	}
+
+	/**
+	 * @testdox wc_create_attribute() strips markup from the attribute name before storing it.
+	 */
+	public function test_wc_create_attribute_strips_markup_from_name(): void {
+		$id = wc_create_attribute(
+			array(
+				'name' => 'Color<b>bold</b>',
+				'slug' => 'markup-color',
+			)
+		);
+		$this->assertIsInt( $id );
+
+		try {
+			$this->assertSame( 'Colorbold', $this->get_stored_attribute_label( $id ) );
+			$this->assertSame( 'Colorbold', wc_get_attribute( $id )->name );
+
+			$result = wc_update_attribute( $id, array( 'name' => '<em>Size</em>' ) );
+			$this->assertIsInt( $result );
+			$this->assertSame( 'Size', $this->get_stored_attribute_label( $id ) );
+			$this->assertSame( 'Size', wc_get_attribute( $id )->name );
+
+			$error = wc_create_attribute( array( 'name' => '<b></b>' ) );
+			$this->assertWPError( $error );
+			$this->assertSame( 'missing_attribute_name', $error->get_error_code() );
+		} finally {
+			wc_delete_attribute( $id );
+		}
+	}
+
+	/**
+	 * @testdox The default slug is derived from the name as given, so cleaning the label does not change it.
+	 */
+	public function test_wc_create_attribute_default_slug_ignores_label_cleanup(): void {
+		$id = wc_create_attribute( array( 'name' => 'Width <5cm' ) );
+		$this->assertIsInt( $id );
+
+		try {
+			$attribute = wc_get_attribute( $id );
+			$this->assertSame( 'pa_width', $attribute->slug );
+			$this->assertSame( 'Width &lt;5cm', $attribute->name );
+		} finally {
+			wc_delete_attribute( $id );
+		}
+	}
+
+	/**
+	 * @testdox Attribute rows stored with markup are read back as plain text and produce plain-text taxonomy labels and messages.
+	 */
+	public function test_stored_attribute_label_with_markup_is_normalized_on_read(): void {
+		$attribute_id = $this->insert_raw_attribute_row( 'Colour<b>bold</b>', 'rawcolour' );
+
+		try {
+			$this->assertSame( 'Colourbold', wc_get_attribute( $attribute_id )->name );
+
+			// register_taxonomies() is a no-op once product_type exists.
+			unregister_taxonomy( 'product_type' );
+			WC_Post_Types::register_taxonomies();
+
+			$labels = get_taxonomy( 'pa_rawcolour' )->labels;
+			$this->assertSame( 'Colourbold', $labels->singular_name );
+			$messages = WC_Post_Types::updated_term_messages( array() );
+			foreach ( array( $labels->add_new_item, $labels->edit_item, $messages['pa_rawcolour'][1] ) as $text ) {
+				$this->assertStringContainsString( 'Colourbold', $text );
+				$this->assertStringNotContainsString( '<', $text );
+			}
+		} finally {
+			$this->clean_up_attribute_test_state( array( $attribute_id ), 'pa_rawcolour' );
+		}
 	}
 
 	/**
@@ -458,6 +618,110 @@ class WC_Attribute_Functions_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox wc_create_attribute() registers the taxonomy before woocommerce_attribute_added fires.
+	 */
+	public function test_wc_create_attribute_registers_the_taxonomy_before_the_added_hook(): void {
+		$slug     = $this->get_unique_attribute_slug( 'new' );
+		$taxonomy = wc_attribute_taxonomy_name( $slug );
+		$term     = null;
+		add_action(
+			'woocommerce_attribute_added',
+			function () use ( $taxonomy, &$term ) {
+				$term = wp_insert_term( 'Red', $taxonomy );
+			}
+		);
+
+		wc_create_attribute(
+			array(
+				'name' => 'Color',
+				'slug' => $slug,
+			)
+		);
+
+		$this->assertIsArray( $term, 'A hook listener should be able to add a term.' );
+		$this->assertSame( 'manage_product_terms', get_taxonomy( $taxonomy )->cap->manage_terms, 'The taxonomy should have the init arguments.' );
+	}
+
+	/**
+	 * @testdox wc_create_attribute() rejects a slug that was already created in the same request.
+	 */
+	public function test_wc_create_attribute_rejects_the_same_slug_twice_in_one_request(): void {
+		$slug = $this->get_unique_attribute_slug( 'dup' );
+
+		$first  = wc_create_attribute(
+			array(
+				'name' => 'First',
+				'slug' => $slug,
+			)
+		);
+		$second = wc_create_attribute(
+			array(
+				'name' => 'Second',
+				'slug' => $slug,
+			)
+		);
+
+		$this->assertIsInt( $first );
+		$this->assertWPError( $second );
+		$this->assertSame( 'invalid_product_attribute_slug_already_exists', $second->get_error_code() );
+	}
+
+	/**
+	 * @testdox wc_update_attribute() keeps object types that other code attached to the taxonomy.
+	 */
+	public function test_wc_update_attribute_keeps_attached_object_types(): void {
+		$slug     = $this->get_unique_attribute_slug( 'types' );
+		$taxonomy = wc_attribute_taxonomy_name( $slug );
+
+		$attribute_id = wc_create_attribute(
+			array(
+				'name' => 'Color',
+				'slug' => $slug,
+			)
+		);
+		register_taxonomy_for_object_type( $taxonomy, 'post' );
+
+		wc_update_attribute( $attribute_id, array( 'name' => 'Colour' ) );
+
+		$this->assertContains( 'post', get_taxonomy( $taxonomy )->object_type, 'The attached object type should stay.' );
+		$this->assertSame( 'Colour', get_taxonomy( $taxonomy )->labels->singular_name, 'The taxonomy should use the new name.' );
+	}
+
+	/**
+	 * @testdox wc_update_attribute() registers the new taxonomy and removes the old one when the slug changes.
+	 */
+	public function test_wc_update_attribute_slug_rename_registers_the_new_taxonomy(): void {
+		$old_slug     = $this->get_unique_attribute_slug( 'old' );
+		$new_slug     = $this->get_unique_attribute_slug( 'new' );
+		$old_taxonomy = wc_attribute_taxonomy_name( $old_slug );
+		$new_taxonomy = wc_attribute_taxonomy_name( $new_slug );
+
+		$attribute_id = wc_create_attribute(
+			array(
+				'name' => 'Color',
+				'slug' => $old_slug,
+			)
+		);
+		wp_insert_term( 'Red', $old_taxonomy );
+		register_taxonomy_for_object_type( $old_taxonomy, 'post' );
+
+		wc_update_attribute(
+			$attribute_id,
+			array(
+				'name' => 'Color',
+				'slug' => $new_slug,
+			)
+		);
+
+		$this->assertFalse( taxonomy_exists( $old_taxonomy ), 'The old taxonomy should be gone.' );
+		$this->assertTrue( taxonomy_exists( $new_taxonomy ), 'The new taxonomy should be registered.' );
+		// A copy of the old taxonomy object under the new name would keep the old name.
+		$this->assertSame( $new_taxonomy, get_taxonomy( $new_taxonomy )->name, 'The new taxonomy should be its own registration.' );
+		$this->assertNotEmpty( term_exists( 'red', $new_taxonomy ), 'The term should move to the new taxonomy.' );
+		$this->assertContains( 'post', get_taxonomy( $new_taxonomy )->object_type, 'Attached object types should move to the new taxonomy.' );
+	}
+
+	/**
 	 * Test visual attribute type registration and persistence.
 	 *
 	 * @testdox Should have the `wc-visual` attribute type registered in block themes.
@@ -614,6 +878,44 @@ class WC_Attribute_Functions_Test extends \WC_Unit_Test_Case {
 	 */
 	private function get_unique_attribute_slug( string $context ): string {
 		return 'runtime-' . $context . '-' . strtolower( wp_generate_password( 5, false, false ) );
+	}
+
+	/**
+	 * Insert an attribute row directly, bypassing wc_create_attribute(), and reset the attribute caches.
+	 *
+	 * @param string $label Raw label to store.
+	 * @param string $slug  Attribute slug (without the `pa_` prefix).
+	 * @return int Attribute ID.
+	 */
+	private function insert_raw_attribute_row( string $label, string $slug ): int {
+		global $wpdb;
+
+		$wpdb->insert(
+			$wpdb->prefix . 'woocommerce_attribute_taxonomies',
+			array(
+				'attribute_label'   => $label,
+				'attribute_name'    => $slug,
+				'attribute_type'    => 'select',
+				'attribute_orderby' => 'menu_order',
+				'attribute_public'  => 0,
+			)
+		);
+		delete_transient( 'wc_attribute_taxonomies' );
+		WC_Cache_Helper::invalidate_cache_group( 'woocommerce-attributes' );
+
+		return (int) $wpdb->insert_id;
+	}
+
+	/**
+	 * Read the attribute label straight from the table, bypassing the normalizing readers.
+	 *
+	 * @param int $attribute_id Attribute ID.
+	 * @return string|null
+	 */
+	private function get_stored_attribute_label( int $attribute_id ): ?string {
+		global $wpdb;
+
+		return $wpdb->get_var( $wpdb->prepare( "SELECT attribute_label FROM {$wpdb->prefix}woocommerce_attribute_taxonomies WHERE attribute_id = %d", $attribute_id ) );
 	}
 
 	/**

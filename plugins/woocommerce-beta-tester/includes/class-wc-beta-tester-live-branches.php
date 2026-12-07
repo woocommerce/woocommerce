@@ -36,7 +36,7 @@ class WC_Beta_Tester_Live_Branches {
 			return;
 		}
 
-		if ( ! is_admin() ) {
+		if ( ! is_admin() || ! current_user_can( 'install_plugins' ) ) {
 			return;
 		}
 
@@ -59,6 +59,12 @@ class WC_Beta_Tester_Live_Branches {
 		);
 
 		wp_enqueue_script( 'woocommerce-beta-tester-live-branches' );
+		wp_enqueue_style(
+			'woocommerce-beta-tester-live-branches',
+			WC_Beta_Tester::instance()->plugin_url() . '/build/style-live-branches.css',
+			array(),
+			$script_asset['version']
+		);
 	}
 
 	/**
@@ -79,7 +85,7 @@ class WC_Beta_Tester_Live_Branches {
 				'title'      => __( 'Live Branches', 'woocommerce-beta-tester' ),
 				'path'       => '/live-branches',
 				'parent'     => 'woocommerce',
-				'capability' => 'read',
+				'capability' => 'install_plugins',
 			)
 		);
 	}

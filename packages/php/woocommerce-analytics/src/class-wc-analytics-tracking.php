@@ -3,7 +3,7 @@
  * WooCommerce Analytics Tracking for tracking frontend events
  *
  * This class is designed to work without WooCommerce dependencies,
- * enabling it to run at the MU-plugin stage without loading WooCommerce to optimize performance.
+ * so the proxy speed module can run it before WooCommerce loads.
  *
  * @package automattic/woocommerce-analytics
  */
@@ -12,7 +12,10 @@ namespace Automattic\Woocommerce_Analytics;
 
 use Automattic\Jetpack\Device_Detection;
 use Automattic\Jetpack\Device_Detection\User_Agent_Info;
+use Automattic\Woocommerce_Analytics;
 use WP_Error;
+use function Automattic\TracksSharedUtils\sanitize_url;
+use function Automattic\TracksSharedUtils\url_props;
 
 /**
  * WooCommerce Analytics Tracking class
@@ -57,6 +60,15 @@ class WC_Analytics_Tracking {
 	 * @var string[]
 	 */
 	const RESERVED_IDENTITY_PROPERTIES = array( '_ui', '_ut', '_en', '_ts', 'browser_type' );
+
+	/**
+	 * Event property names only the server sets, such as the order reference on purchase events.
+	 *
+	 * @since 0.20.0
+	 *
+	 * @var string[]
+	 */
+	const SERVER_EVENT_PROPERTIES = array( 'order_id' );
 
 	/**
 	 * Maximum number of events a single client request may record.
@@ -176,6 +188,26 @@ class WC_Analytics_Tracking {
 	private static $reserved_property_names = null;
 
 	/**
+	 * Whether record_event() sends events for this request: the shopper consented, is not a bot, and has a stable visitor id.
+	 *
+	 * @since 0.20.0
+	 *
+	 * @return bool
+	 */
+	public static function can_record_events() {
+		if ( ! Consent_Manager::has_analytics_consent() ) {
+			return false;
+		}
+
+		if ( User_Agent_Info::is_bot() ) {
+			return false;
+		}
+
+		// No stable visitor id (e.g. no tk_ai cookie); see get_visitor_id().
+		return ! empty( self::get_visitor_id() );
+	}
+
+	/**
 	 * Record an event in Tracks and ClickHouse (If enabled).
 	 *
 	 * @since 0.18.0 Added the `$is_client_supplied` parameter.
@@ -192,19 +224,8 @@ class WC_Analytics_Tracking {
 	 *                       event name, or if the pixel could not be built or fired.
 	 */
 	public static function record_event( $event_name, $event_properties = array(), $is_client_supplied = false ) {
-		// Check consent before recording any event.
-		if ( ! Consent_Manager::has_analytics_consent() ) {
+		if ( ! self::can_record_events() ) {
 			return true; // Skip recording.
-		}
-
-		// Skip recording if the request is coming from a bot.
-		if ( User_Agent_Info::is_bot() ) {
-			return true;
-		}
-
-		// Skip events that arrive without a stable visitor id (e.g. no tk_ai cookie); see get_visitor_id().
-		if ( empty( self::get_visitor_id() ) ) {
-			return true;
 		}
 
 		if ( $is_client_supplied ) {
@@ -230,7 +251,12 @@ class WC_Analytics_Tracking {
 		$ch_error = null;
 		if ( Features::is_clickhouse_enabled() || ( isset( $properties['ch'] ) && 1 === (int) $properties['ch'] ) ) {
 			$properties['ch'] = 1;
-			$ch_result        = self::record_ch_event( $properties );
+			// Ingestion drops an event without a session id. Set after the event-props filter, so a
+			// callback's own valid id wins and the Tracks pixel stays as it was.
+			if ( self::needs_fallback_session_id( $properties, $is_client_supplied ) ) {
+				$properties['session_id'] = self::get_fallback_session_id( self::get_visitor_id() );
+			}
+			$ch_result = self::record_ch_event( $properties );
 			if ( is_wp_error( $ch_result ) ) {
 				$ch_error = $ch_result;
 			}
@@ -250,9 +276,9 @@ class WC_Analytics_Tracking {
 	/**
 	 * Record an event whose properties came from an untrusted client.
 	 *
-	 * The entry point for the tracking proxy: the REST controller and the MU-plugin
-	 * speed module both come through here. A distinct method rather than a sanitizer
-	 * callers must remember to invoke, so a wrong choice is visible at the call site.
+	 * The entry point for the tracking proxy, through record_client_events(). A distinct
+	 * method rather than a sanitizer callers must remember to invoke, so a wrong choice is
+	 * visible at the call site.
 	 *
 	 * @since 0.18.0
 	 *
@@ -263,6 +289,69 @@ class WC_Analytics_Tracking {
 	 */
 	public static function record_client_event( $event_name, $event_properties = array() ) {
 		return self::record_event( $event_name, $event_properties, true );
+	}
+
+	/**
+	 * Record a batch of events posted to the tracking proxy, shared by the REST route and the speed module.
+	 *
+	 * @internal Not for use outside this package; the contract may change.
+	 * @since 0.19.0
+	 *
+	 * @param mixed $events Decoded request body: a list of events, or a single event.
+	 * @return array{success: bool, results: array} Per-event results; `success` is false when any event failed.
+	 */
+	public static function record_client_events( $events ) {
+		if ( ! is_array( $events ) || isset( $events['event_name'] ) ) {
+			$events = array( $events );
+		}
+
+		// Every event becomes an outbound pixel, so bound what an unauthenticated caller can fan out.
+		if ( count( $events ) > self::MAX_CLIENT_EVENTS_PER_REQUEST ) {
+			$events = array_slice( $events, 0, self::MAX_CLIENT_EVENTS_PER_REQUEST, true );
+		}
+
+		$results    = array();
+		$has_errors = false;
+
+		foreach ( $events as $index => $event ) {
+			if ( empty( $event ) || ! is_array( $event ) ) {
+				$results[ $index ] = array(
+					'success' => false,
+					'error'   => 'Invalid event format',
+				);
+				$has_errors        = true;
+				continue;
+			}
+
+			$event_name = $event['event_name'] ?? null;
+			$properties = $event['properties'] ?? array();
+			if ( ! $event_name || ! is_string( $event_name ) || ! is_array( $properties ) ) {
+				$results[ $index ] = array(
+					'success' => false,
+					'error'   => 'Missing event_name or invalid properties',
+				);
+				$has_errors        = true;
+				continue;
+			}
+
+			$result = self::record_client_event( $event_name, $properties );
+
+			if ( is_wp_error( $result ) ) {
+				$results[ $index ] = array(
+					'success' => false,
+					'error'   => $result->get_error_message(),
+				);
+				$has_errors        = true;
+				continue;
+			}
+
+			$results[ $index ] = array( 'success' => true );
+		}
+
+		return array(
+			'success' => ! $has_errors,
+			'results' => $results,
+		);
 	}
 
 	/**
@@ -459,17 +548,18 @@ class WC_Analytics_Tracking {
 		$blog_details = self::get_blog_details();
 
 		return array(
-			'ui'             => $blog_user_id,
-			'blog_id'        => $blog_details['blog_id'] ?? null,
-			'store_id'       => $blog_details['store_id'] ?? null,
-			'url'            => $blog_details['url'] ?? null,
-			'woo_version'    => $blog_details['wc_version'] ?? null,
-			'wp_version'     => get_bloginfo( 'version' ),
-			'store_admin'    => count( array_intersect( array( 'administrator', 'shop_manager' ), wp_get_current_user()->roles ) ) > 0 ? 1 : 0,
-			'device'         => self::get_device_type(),
-			'store_currency' => $blog_details['store_currency'] ?? null,
-			'timezone'       => wp_timezone_string(),
-			'is_guest'       => ( $blog_user_id === null || $blog_user_id === 0 ) ? 1 : 0,
+			'ui'              => $blog_user_id,
+			'blog_id'         => $blog_details['blog_id'] ?? null,
+			'store_id'        => $blog_details['store_id'] ?? null,
+			'url'             => $blog_details['url'] ?? null,
+			'woo_version'     => $blog_details['wc_version'] ?? null,
+			'wp_version'      => get_bloginfo( 'version' ),
+			'store_admin'     => count( array_intersect( array( 'administrator', 'shop_manager' ), wp_get_current_user()->roles ) ) > 0 ? 1 : 0,
+			'device'          => self::get_device_type(),
+			'store_currency'  => $blog_details['store_currency'] ?? null,
+			'timezone'        => wp_timezone_string(),
+			'is_guest'        => ( $blog_user_id === null || $blog_user_id === 0 ) ? 1 : 0,
+			'package_version' => Woocommerce_Analytics::PACKAGE_VERSION,
 		);
 	}
 
@@ -492,6 +582,10 @@ class WC_Analytics_Tracking {
 		 * On the proxy path (`$is_client_supplied`) a reserved name a callback returns
 		 * is discarded, because the server re-asserts its own value below. Names a
 		 * callback introduces are not reserved and are kept.
+		 *
+		 * It also runs hourly from cron with an empty `$event_name`, and the scalar properties it adds
+		 * then are replayed on every event the proxy speed module records, for all visitors.
+		 * So for an empty `$event_name`, leave out any property meant only for some events or visitors.
 		 *
 		 * @module woocommerce-analytics
 		 *
@@ -530,10 +624,56 @@ class WC_Analytics_Tracking {
 		$all_properties = array_merge( $properties, $required_properties );
 
 		foreach ( $all_properties as $key => $value ) {
-			$all_properties[ $key ] = self::flatten_property_value( $value );
+			$all_properties[ $key ] = Pixel_Builder::flatten_property_value( $value );
 		}
 
 		return $all_properties;
+	}
+
+	/**
+	 * Session id for a server-side event whose request lost the session cookie, which expires
+	 * 30 minutes after the last page view. Same for a visitor all UTC day, so a visitor's late
+	 * events count as one session. Same shape as Woo Ads' `ServerPixel::fallback_session_id()`.
+	 *
+	 * @since 0.19.2
+	 *
+	 * @param string   $visitor_id The event's visitor id (`_ui`).
+	 * @param int|null $now        Unix time; now by default.
+	 * @return string A UUID v5-shaped id.
+	 */
+	private static function get_fallback_session_id( $visitor_id, $now = null ) {
+		$hash = sha1( 'woocommerce-analytics-session:' . $visitor_id . ':' . gmdate( 'Y-m-d', $now ?? time() ) );
+
+		return sprintf(
+			'%s-%s-5%s-%s-%s',
+			substr( $hash, 0, 8 ),
+			substr( $hash, 8, 4 ),
+			substr( $hash, 13, 3 ),
+			dechex( 0x8 | ( hexdec( $hash[16] ) & 0x3 ) ) . substr( $hash, 17, 3 ),
+			substr( $hash, 20, 12 )
+		);
+	}
+
+	/**
+	 * Whether a server-side event lacks a valid session id. Only for a browser that ran the
+	 * client (`tk_ai`): an IP-hash visitor with no cookies is usually a crawler.
+	 *
+	 * @param array $properties         Event properties.
+	 * @param bool  $is_client_supplied Whether the properties came from an untrusted client.
+	 * @return bool
+	 */
+	private static function needs_fallback_session_id( $properties, $is_client_supplied ) {
+		return ! $is_client_supplied && ! empty( $_COOKIE['tk_ai'] ) && ! self::is_uuid( $properties['session_id'] ?? null );
+	}
+
+	/**
+	 * Whether a value is a UUID string.
+	 *
+	 * @param mixed $value Value to check.
+	 * @return bool
+	 */
+	private static function is_uuid( $value ) {
+		return is_string( $value ) && 1 === preg_match( '/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iD', $value );
 	}
 
 	/**
@@ -560,7 +700,7 @@ class WC_Analytics_Tracking {
 		);
 
 		self::$reserved_property_names = array_values(
-			array_unique( array_merge( $server_owned, self::RESERVED_IDENTITY_PROPERTIES ) )
+			array_unique( array_merge( $server_owned, self::RESERVED_IDENTITY_PROPERTIES, self::SERVER_EVENT_PROPERTIES ) )
 		);
 
 		return self::$reserved_property_names;
@@ -607,13 +747,21 @@ class WC_Analytics_Tracking {
 			$event_properties = array_slice( $event_properties, 0, self::MAX_CLIENT_PROPERTIES_PER_EVENT, true );
 		}
 
-		$values = array();
-		$costs  = array();
+		$values         = array();
+		$costs          = array();
+		$url_properties = array_fill_keys( url_props(), true );
 
 		foreach ( $event_properties as $key => $value ) {
 			// Dropped, not truncated: two long names could truncate to the same key.
 			if ( ! self::is_valid_client_name( $key ) || ! Pixel_Builder::prop_name_is_valid( $key ) ) {
 				continue;
+			}
+
+			if ( isset( $url_properties[ $key ] ) ) {
+				if ( ! is_string( $value ) ) {
+					continue;
+				}
+				$value = sanitize_url( $value );
 			}
 
 			// Arrays are flattened later by get_properties(); bound their members too.
@@ -680,44 +828,18 @@ class WC_Analytics_Tracking {
 	}
 
 	/**
-	 * Reduce one property value to the string that goes into the pixel URL.
-	 *
-	 * The payload budget uses this same conversion to measure array values accurately.
-	 *
-	 * @since 0.18.0
-	 *
-	 * @param mixed $value Property value.
-	 * @return mixed The scalar it serializes to; non-array values are returned as-is.
-	 */
-	private static function flatten_property_value( $value ) {
-		if ( ! is_array( $value ) ) {
-			return $value;
-		}
-
-		if ( empty( $value ) ) {
-			return '';
-		}
-
-		if ( array_keys( $value ) === range( 0, count( $value ) - 1 ) ) {
-			return rawurlencode( implode( ',', $value ) );
-		}
-
-		return wp_json_encode( $value, JSON_UNESCAPED_SLASHES );
-	}
-
-	/**
 	 * Bytes one value contributes to the pixel URL.
 	 *
 	 * @since 0.18.0
 	 *
 	 * @param mixed $value Already-capped client value.
-	 * @return int Byte count after `flatten_property_value()` and the encoding
+	 * @return int Byte count after `Pixel_Builder::flatten_property_value()` and the encoding
 	 *             `http_build_query()` applies on top of it.
 	 */
 	private static function measure_client_value( $value ) {
 		// Match http_build_query()'s RFC1738 encoding.
 		// phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.urlencode_urlencode -- Deliberate: mirrors http_build_query()'s RFC1738 encoding so the budget measures the bytes the finished URL carries.
-		return strlen( urlencode( (string) self::flatten_property_value( $value ) ) );
+		return strlen( urlencode( (string) Pixel_Builder::flatten_property_value( $value ) ) );
 	}
 
 	/**
@@ -891,17 +1013,17 @@ class WC_Analytics_Tracking {
 			'_via_ua' => isset( $_SERVER['HTTP_USER_AGENT'] ) ? $clean( wp_unslash( $_SERVER['HTTP_USER_AGENT'] ) ) : '', // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
 			'_via_ip' => self::get_user_ip_address(),
 			'_lg'     => isset( $_SERVER['HTTP_ACCEPT_LANGUAGE'] ) ? substr( sanitize_text_field( wp_unslash( $_SERVER['HTTP_ACCEPT_LANGUAGE'] ) ), 0, 5 ) : '',
-			'_dr'     => isset( $_SERVER['HTTP_REFERER'] ) ? $clean( wp_unslash( $_SERVER['HTTP_REFERER'] ) ) : '', // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+			'_dr'     => isset( $_SERVER['HTTP_REFERER'] ) && is_string( $_SERVER['HTTP_REFERER'] ) ? sanitize_url( sanitize_text_field( wp_unslash( $_SERVER['HTTP_REFERER'] ) ) ) : '', // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
 		);
 
 		// Build the document location URL.
-		$uri         = isset( $_SERVER['REQUEST_URI'] ) ? $clean( wp_unslash( $_SERVER['REQUEST_URI'] ) ) : ''; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
-		$host        = isset( $_SERVER['HTTP_HOST'] ) ? $clean( wp_unslash( $_SERVER['HTTP_HOST'] ) ) : ''; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
-		$data['_dl'] = isset( $_SERVER['REQUEST_SCHEME'] ) ? $clean( wp_unslash( $_SERVER['REQUEST_SCHEME'] ) ) . '://' . $host . $uri : ''; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+		$uri         = isset( $_SERVER['REQUEST_URI'] ) && is_string( $_SERVER['REQUEST_URI'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REQUEST_URI'] ) ) : ''; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+		$host        = isset( $_SERVER['HTTP_HOST'] ) && is_string( $_SERVER['HTTP_HOST'] ) ? sanitize_text_field( wp_unslash( $_SERVER['HTTP_HOST'] ) ) : ''; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+		$data['_dl'] = isset( $_SERVER['REQUEST_SCHEME'] ) && is_string( $_SERVER['REQUEST_SCHEME'] ) ? sanitize_url( sanitize_text_field( wp_unslash( $_SERVER['REQUEST_SCHEME'] ) ) . '://' . $host . $uri ) : ''; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
 
 		// Add _via_ref (referrer) for backward compatibility.
 		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
-		$data['_via_ref'] = isset( $_SERVER['HTTP_REFERER'] ) ? $clean( wp_unslash( $_SERVER['HTTP_REFERER'] ) ) : '';
+		$data['_via_ref'] = isset( $_SERVER['HTTP_REFERER'] ) && is_string( $_SERVER['HTTP_REFERER'] ) ? sanitize_url( sanitize_text_field( wp_unslash( $_SERVER['HTTP_REFERER'] ) ) ) : '';
 
 		// Headers are caller-supplied, and the referer lands here twice. Uncapped, one
 		// long Referer pushes the finished URL past MAX_PIXEL_URL_LENGTH and costs the
@@ -1107,8 +1229,8 @@ class WC_Analytics_Tracking {
 			return $salt_data['salt'];
 		}
 
-		// Generate new salt for today
-		$new_salt = wp_generate_password( 32, false );
+		// Not wp_generate_password(): the speed module can get here before pluggable.php loads.
+		$new_salt = bin2hex( random_bytes( 16 ) );
 
 		// Store salt with date (no expiration time needed)
 		$salt_data = array(
