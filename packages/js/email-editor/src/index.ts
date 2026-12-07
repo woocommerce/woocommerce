@@ -183,6 +183,16 @@ export function initializeEditor( htmlId: string ) {
  */
 export { ExperimentalEmailEditor } from './editor';
 
+/**
+ * Experimental replacement for initializeEditor that runs the email editor as a
+ * plugin of the standard post editor instead of its own editor app.
+ * Covers only a part of the standalone editor, so it's not ready for production.
+ *
+ * Call it from a script that loads only on the post editor screen of an email
+ * post. It expects the same window.WooCommerceEmailEditor data as initializeEditor.
+ */
+export { experimentalRegisterEmailEditorPlugin } from './editor-plugin';
+
 export type {
 	EmailEditorSettings,
 	EmailTheme,

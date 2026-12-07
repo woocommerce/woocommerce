@@ -9,7 +9,7 @@ import {
 	useState,
 	useMemo,
 } from '@wordpress/element';
-import { addFilter, applyFilters, hasFilter } from '@wordpress/hooks';
+import { applyFilters } from '@wordpress/hooks';
 import { store as editorStore } from '@wordpress/editor';
 import { useMergeRefs } from '@wordpress/compose';
 import '@wordpress/format-library'; // Enables text formatting capabilities
@@ -29,6 +29,7 @@ import {
 } from './events';
 import { initContentValidationMiddleware } from './middleware/content-validation';
 import { initHacks } from './hacks';
+import { disableCollab } from './disable-collab';
 import { initEntityActions } from './entity-actions';
 import {
 	useContentValidation,
@@ -104,29 +105,6 @@ function Editor( {
 				customSaveButton={ customSaveButton }
 			/>
 		</StrictMode>
-	);
-}
-
-/**
- * WordPress 7.0 introduces Real-time Collaboration. The email editor does not
- * yet fully support it, so we temporarily opt out by clearing sync providers.
- */
-function disableCollab() {
-	if (
-		hasFilter( 'sync.providers', 'woocommerce/email-editor/disable-collab' )
-	) {
-		return;
-	}
-
-	if ( window._wpCollaborationEnabled ) {
-		window._wpCollaborationEnabled = false;
-	}
-
-	addFilter(
-		'sync.providers',
-		'woocommerce/email-editor/disable-collab',
-		() => [],
-		1000
 	);
 }
 

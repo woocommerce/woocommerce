@@ -15,6 +15,20 @@ use Automattic\WooCommerce\EmailEditor\Engine\Logger\Email_Editor_Logger;
  */
 class Assets_Manager {
 	/**
+	 * Post editor settings that the email editor plugin replaces with the email editor ones.
+	 */
+	private const EDITOR_PLUGIN_SETTINGS = array(
+		'__experimentalFeatures',
+		'__unstableResolvedAssets',
+		'__unstableIsBlockBasedTheme',
+		'styles',
+		'codeEditingEnabled',
+		'supportsLayout',
+		'alignWide',
+		'enableCustomUnits',
+	);
+
+	/**
 	 * Settings controller instance.
 	 *
 	 * @var Settings_Controller
@@ -114,8 +128,10 @@ class Assets_Manager {
 	 * Enqueue admin styles that are needed by the email editor.
 	 */
 	public function enqueue_admin_styles(): void {
-		// Calling action that loads registered blockTypes.
-		do_action( 'enqueue_block_editor_assets' );
+		// Calling action that loads registered blockTypes. The standard post editor has already called it.
+		if ( ! did_action( 'enqueue_block_editor_assets' ) ) {
+			do_action( 'enqueue_block_editor_assets' );
+		}
 
 		// Load CSS from Post Editor.
 		wp_enqueue_style( 'wp-edit-post' );
@@ -160,21 +176,7 @@ class Assets_Manager {
 		$post_type = $edited_item instanceof \WP_Post ? $edited_item->post_type : 'wp_template';
 		$post_id   = $edited_item instanceof \WP_Post ? $edited_item->ID : $edited_item->id;
 
-		$email_editor_assets_path = rtrim( $this->assets_path, '/' ) . '/';
-		$email_editor_assets_url  = rtrim( $this->assets_url, '/' ) . '/';
-
-		$assets_file = $email_editor_assets_path . 'style.asset.php';
-		if ( ! file_exists( $assets_file ) ) {
-			$this->logger->error( 'Email editor assets file does not exist.', array( 'path' => $assets_file ) );
-		} else {
-			$assets_file = require $assets_file;
-			wp_enqueue_style(
-				'wc-admin-email-editor-integration',
-				$email_editor_assets_url . 'style.css',
-				array(),
-				$assets_file['version']
-			);
-		}
+		$this->enqueue_editor_style();
 
 		// The get_block_categories() function expects a WP_Post or WP_Block_Editor_Context object.
 		// Therefore, we need to create an instance of WP_Block_Editor_Context when $edited_item is an instance of WP_Block_Template.
@@ -202,6 +204,82 @@ class Assets_Manager {
 			sprintf( 'wp.blocks.unstable__bootstrapServerSideBlockDefinitions( %s );', wp_json_encode( get_block_editor_server_block_settings(), JSON_HEX_TAG | JSON_UNESCAPED_SLASHES ) )
 		);
 
+		$this->localize_editor_script( $script_name, $post_type, $post_id );
+		$this->preload_rest_api_data( $post_id, $post_type );
+	}
+
+	/**
+	 * Load the assets for the email editor plugin, which runs inside the standard post editor
+	 * instead of the editor app that load_editor_assets() renders.
+	 *
+	 * Experimental: the plugin covers only a part of the email editor.
+	 * Call it before the post editor builds its settings, for example from the `replace_editor` filter.
+	 *
+	 * @param \WP_Post $post        The edited email post.
+	 * @param string   $script_name The name of the registered script that calls experimentalRegisterEmailEditorPlugin().
+	 */
+	public function load_editor_plugin_assets( \WP_Post $post, string $script_name ): void {
+		$this->enqueue_editor_style();
+		$this->localize_editor_script( $script_name, $post->post_type, $post->ID );
+
+		add_filter(
+			'block_editor_settings_all',
+			function ( $settings, $context ) use ( $post ) {
+				if ( ! is_array( $settings ) || ! $context instanceof \WP_Block_Editor_Context || ! $context->post instanceof \WP_Post || $context->post->ID !== $post->ID ) {
+					return $settings;
+				}
+				return $this->add_email_editor_settings( $settings );
+			},
+			10,
+			2
+		);
+	}
+
+	/**
+	 * Replace the post editor settings that set up the editing canvas and block controls with the email editor ones.
+	 * Other settings, such as post locking and autosave, stay as the post editor sets them.
+	 *
+	 * @param array $settings The post editor settings.
+	 * @return array
+	 */
+	private function add_email_editor_settings( array $settings ): array {
+		$email_settings = $this->settings_controller->get_settings();
+		foreach ( self::EDITOR_PLUGIN_SETTINGS as $key ) {
+			if ( array_key_exists( $key, $email_settings ) ) {
+				$settings[ $key ] = $email_settings[ $key ];
+			}
+		}
+		// Emails always render in a template, also with classic themes.
+		$settings['supportsTemplateMode'] = true;
+		return $settings;
+	}
+
+	/**
+	 * Enqueue the email editor stylesheet.
+	 */
+	private function enqueue_editor_style(): void {
+		$assets_file = rtrim( $this->assets_path, '/' ) . '/style.asset.php';
+		if ( ! file_exists( $assets_file ) ) {
+			$this->logger->error( 'Email editor assets file does not exist.', array( 'path' => $assets_file ) );
+			return;
+		}
+		$assets_file = require $assets_file;
+		wp_enqueue_style(
+			'wc-admin-email-editor-integration',
+			rtrim( $this->assets_url, '/' ) . '/style.css',
+			array(),
+			$assets_file['version']
+		);
+	}
+
+	/**
+	 * Pass the email editor data to the editor script as window.WooCommerceEmailEditor.
+	 *
+	 * @param string     $script_name The name of the registered script.
+	 * @param string     $post_type   The edited post type.
+	 * @param int|string $post_id     The edited post ID, or template ID.
+	 */
+	private function localize_editor_script( string $script_name, string $post_type, $post_id ): void {
 		$localization_data = array(
 			'current_post_type'     => $post_type,
 			'current_post_id'       => $post_id,
@@ -222,8 +300,6 @@ class Assets_Manager {
 			'WooCommerceEmailEditor',
 			apply_filters( 'woocommerce_email_editor_script_localization_data', $localization_data )
 		);
-
-		$this->preload_rest_api_data( $post_id, $post_type );
 	}
 
 	/**

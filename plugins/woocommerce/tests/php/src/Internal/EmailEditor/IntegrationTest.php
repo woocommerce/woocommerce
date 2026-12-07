@@ -638,6 +638,63 @@ class IntegrationTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should keep the standard post editor and load the email editor plugin once in plugin mode.
+	 */
+	public function test_replace_editor_loads_editor_plugin_in_plugin_mode(): void {
+		$post = $this->create_woo_email_post( 'customer_processing_order', 'publish' );
+		set_current_screen( Integration::EMAIL_POST_TYPE );
+		add_filter( 'woocommerce_email_editor_experimental_plugin_mode', '__return_true' );
+
+		// A fresh instance keeps the fake renderer and the tripped guard off the container-cached one.
+		$integration       = new Integration();
+		$fake_renderer     = new class() extends PageRenderer {
+			/**
+			 * Number of render() calls.
+			 *
+			 * @var int
+			 */
+			public int $render_calls = 0;
+
+			/**
+			 * IDs of the posts passed to load_editor_plugin().
+			 *
+			 * @var int[]
+			 */
+			public array $plugin_post_ids = array();
+
+			/**
+			 * Constructor override skipping the container wiring.
+			 */
+			public function __construct() {
+			}
+
+			/**
+			 * Count render calls.
+			 */
+			public function render() {
+				++$this->render_calls;
+			}
+
+			/**
+			 * Record the posts the plugin is loaded for.
+			 *
+			 * @param \WP_Post $post The edited email post.
+			 */
+			public function load_editor_plugin( \WP_Post $post ): void {
+				$this->plugin_post_ids[] = $post->ID;
+			}
+		};
+		$renderer_property = new \ReflectionProperty( Integration::class, 'editor_page_renderer' );
+		$renderer_property->setAccessible( true );
+		$renderer_property->setValue( $integration, $fake_renderer );
+
+		$this->assertFalse( $integration->replace_editor( false, $post ), 'The standard post editor must load' );
+		$this->assertFalse( $integration->replace_editor( false, $post ), 'A re-entrant call must keep the standard post editor' );
+		$this->assertSame( array( $post->ID ), $fake_renderer->plugin_post_ids, 'The plugin must load once for the email post' );
+		$this->assertSame( 0, $fake_renderer->render_calls, 'The standalone editor must not render' );
+	}
+
+	/**
 	 * @testdox On WordPress 7.2+ WooCommerce emails get the reset content and permanent delete actions from the email editor script module.
 	 */
 	public function test_registers_email_entity_actions_for_woo_email(): void {

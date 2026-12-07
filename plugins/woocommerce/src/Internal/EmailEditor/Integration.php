@@ -313,14 +313,35 @@ class Integration {
 			// which admin-header.php fires mid-render. Rendering again would echo a second
 			// editor container inside <head> and break the page.
 			if ( $this->editor_rendered ) {
-				return true;
+				return ! $this->is_editor_plugin_mode();
 			}
 			$this->editor_rendered = true;
 			$this->maybe_refresh_scratchpad( $post );
+			if ( $this->is_editor_plugin_mode() ) {
+				$this->editor_page_renderer->load_editor_plugin( $post );
+				return $replace;
+			}
 			$this->editor_page_renderer->render();
 			return true;
 		}
 		return $replace;
+	}
+
+	/**
+	 * Whether emails open in the standard post editor with the email editor plugin instead of the standalone email editor.
+	 */
+	private function is_editor_plugin_mode(): bool {
+		/**
+		 * Filters whether emails open in the standard post editor with the experimental email editor plugin.
+		 *
+		 * The plugin covers only a part of the email editor. This filter is for testing it and will be removed.
+		 *
+		 * @internal
+		 * @since 11.5.0
+		 *
+		 * @param bool $is_plugin_mode Whether to use the email editor plugin. Default false.
+		 */
+		return true === apply_filters( 'woocommerce_email_editor_experimental_plugin_mode', false );
 	}
 
 	/**

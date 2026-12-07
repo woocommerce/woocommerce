@@ -75,6 +75,31 @@ class PageRenderer {
 	}
 
 	/**
+	 * Load the experimental email editor plugin into the standard post editor.
+	 *
+	 * @param \WP_Post $post The edited email post.
+	 */
+	public function load_editor_plugin( \WP_Post $post ): void {
+		// Tells the integration script to register the email editor plugin instead of rendering the standalone editor.
+		$add_plugin_mode_flag = static function ( $localized_data ) {
+			if ( is_array( $localized_data ) ) {
+				$localized_data['editor_plugin_mode'] = true;
+			}
+			return $localized_data;
+		};
+		add_filter( 'woocommerce_email_editor_script_localization_data', array( $this, 'update_localized_data' ) );
+		add_filter( 'woocommerce_email_editor_script_localization_data', $add_plugin_mode_flag );
+		// The JS file is located in plugins/woocommerce/client/admin/client/wp-admin-scripts/email-editor-integration/index.ts.
+		WCAdminAssets::register_script( 'wp-admin-scripts', 'email-editor-integration', true );
+		WCAdminAssets::register_style( 'email-editor-integration', 'style' );
+
+		$this->assets_manager->load_editor_plugin_assets( $post, 'wc-admin-email-editor-integration' );
+
+		remove_filter( 'woocommerce_email_editor_script_localization_data', $add_plugin_mode_flag );
+		remove_filter( 'woocommerce_email_editor_script_localization_data', array( $this, 'update_localized_data' ) );
+	}
+
+	/**
 	 * Update localized script data.
 	 *
 	 * @param array $localized_data Original localized data.

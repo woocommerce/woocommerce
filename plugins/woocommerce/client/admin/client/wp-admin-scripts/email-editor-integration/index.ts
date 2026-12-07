@@ -7,6 +7,7 @@ import { dispatch } from '@wordpress/data';
 import { addFilter, addAction } from '@wordpress/hooks';
 import { registerPlugin } from '@wordpress/plugins';
 import {
+	experimentalRegisterEmailEditorPlugin,
 	initializeEditor,
 	registerEntityAction,
 } from '@woocommerce/email-editor';
@@ -157,4 +158,8 @@ addAction(
 	registerResetNotificationEmailContentAction
 );
 
-initializeEditor( 'woocommerce-email-editor' );
+if ( window.WooCommerceEmailEditor.editor_plugin_mode ) {
+	experimentalRegisterEmailEditorPlugin();
+} else {
+	initializeEditor( 'woocommerce-email-editor' );
+}
