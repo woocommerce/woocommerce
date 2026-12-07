@@ -92,7 +92,7 @@ class Order_Reference {
 	}
 
 	/**
-	 * Drop the order's reference and mark the order modified. The caller saves the order.
+	 * Drop the order's reference, marking the order modified where HPOS sync needs it. The caller saves the order.
 	 *
 	 * @param WC_Order $order The order.
 	 * @return bool Whether it had one.
@@ -102,11 +102,24 @@ class Order_Reference {
 			return false;
 		}
 		$order->delete_meta_data( self::META_KEY );
-		// HPOS sync and storage switches find changed orders by modified date. Before WooCommerce 11.4,
-		// a meta-only save on posts storage left that date alone, so set it.
-		$order->set_date_modified( time() );
+		if ( self::sync_needs_modified_date() ) {
+			$order->set_date_modified( time() );
+		}
 
 		return true;
+	}
+
+	/**
+	 * Whether a meta-only save must mark the order modified for posts-to-HPOS sync to delete the meta.
+	 * Sync deletes meta from WooCommerce 10.4, and saves mark the order modified themselves from 11.4.
+	 * Elsewhere the date would only rewrite the post, which takes a trashed order out of the Trash before 3.6.
+	 *
+	 * @return bool
+	 */
+	private static function sync_needs_modified_date() {
+		return defined( 'WC_VERSION' )
+			&& version_compare( WC_VERSION, '10.4', '>=' )
+			&& version_compare( WC_VERSION, '11.4', '<' );
 	}
 
 	/**

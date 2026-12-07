@@ -155,7 +155,7 @@ class Order_Reference_Test extends BaseTestCase {
 	}
 
 	/**
-	 * Forgetting removes only the package's reference, not Woo Ads' own, and marks the order modified.
+	 * Forgetting removes only the package's reference, not Woo Ads' own.
 	 */
 	public function test_forget_removes_the_reference(): void {
 		$order = $this->order(
@@ -166,14 +166,51 @@ class Order_Reference_Test extends BaseTestCase {
 			)
 		);
 
-		$before = time();
 		$this->assertTrue( Order_Reference::forget( $order ) );
 		$this->assertSame( '', $order->get_meta( Order_Reference::META_KEY ) );
 		$this->assertSame( '22', $order->get_meta( '_woo_ads_order_ref' ) );
-		$order->save();
-		$this->assertGreaterThanOrEqual( $before, $order->saved_date_modified, 'Saving writes a new modified date.' );
 		$this->assertFalse( Order_Reference::forget( $order ) );
 		$this->assertFalse( Order_Reference::forget( 'not an order' ) );
+	}
+
+	/**
+	 * Forgetting marks the order modified only on WooCommerce 10.4 to 11.3, so posts-to-HPOS sync deletes the reference there.
+	 *
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 * @dataProvider woocommerce_versions
+	 *
+	 * @param string $version       WooCommerce version.
+	 * @param bool   $marks_modified Whether the save writes a new modified date.
+	 */
+	public function test_forget_marks_the_order_modified_only_where_sync_needs_it( string $version, bool $marks_modified ): void {
+		define( 'WC_VERSION', $version );
+		$order = $this->order( 1, array( Order_Reference::META_KEY => '11' ) );
+
+		$before = time();
+		Order_Reference::forget( $order );
+		$order->save();
+
+		if ( $marks_modified ) {
+			$this->assertGreaterThanOrEqual( $before, $order->saved_date_modified );
+		} else {
+			$this->assertNull( $order->saved_date_modified );
+		}
+	}
+
+	/**
+	 * WooCommerce versions on each side of the range where forgetting marks the order modified.
+	 *
+	 * @return array
+	 */
+	public function woocommerce_versions(): array {
+		return array(
+			'3.5, where rewriting the post takes a trashed order out of the Trash' => array( '3.5.10', false ),
+			'10.3, whose sync never deletes meta'                                   => array( '10.3.2', false ),
+			'10.4'                                                                  => array( '10.4.0', true ),
+			'11.3'                                                                  => array( '11.3.1', true ),
+			'11.4 beta, where a meta-only save marks the order modified itself'     => array( '11.4.0-beta.1', false ),
+		);
 	}
 
 	/**
@@ -270,7 +307,7 @@ class Order_Reference_Test extends BaseTestCase {
 	}
 
 	/**
-	 * The eraser removes the references of the shopper's orders, trashed ones included, and saves each with a new modified date.
+	 * The eraser removes the references of the shopper's orders, trashed ones included, and saves each.
 	 */
 	public function test_erase_removes_references_from_the_shoppers_orders(): void {
 		global $wc_get_orders_mock_return, $wc_get_orders_calls;
@@ -278,7 +315,6 @@ class Order_Reference_Test extends BaseTestCase {
 		$without                   = $this->order( 2 );
 		$wc_get_orders_mock_return = array( $with, $without );
 
-		$before   = time();
 		$response = Order_Reference::erase( 'shopper@example.com', 1 );
 
 		$this->assertTrue( $response['items_removed'] );
@@ -286,10 +322,9 @@ class Order_Reference_Test extends BaseTestCase {
 		$this->assertTrue( $response['done'] );
 		$this->assertCount( 1, $response['messages'] );
 		$this->assertNull( Order_Reference::get( $with ) );
-		$this->assertGreaterThanOrEqual( $before, $with->saved_date_modified, 'Erasing saves a new modified date.' );
+		$this->assertSame( 1, $with->saves );
 		$this->assertSame( 0, $with->meta_saves );
 		$this->assertSame( 0, $without->saves );
-		$this->assertNull( $without->saved_date_modified );
 		$this->assertSame( array( 'shopper@example.com' ), $wc_get_orders_calls[0]['args']['customer'] );
 		$this->assertSame( 1, $wc_get_orders_calls[0]['args']['page'] );
 		$this->assertSame(
