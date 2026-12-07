@@ -49,8 +49,9 @@ const setReferrer = ( referrer: string ) => {
 const runAnalytics = ( {
 	page,
 	paginationBase = 'page',
+	loadedUrl = window.location.href,
 	...config
-}: Partial< AnalyticsConfig > & { page?: string; paginationBase?: string } ): {
+}: Partial< AnalyticsConfig > & { page?: string; paginationBase?: string; loadedUrl?: string } ): {
 	analytics: Analytics;
 	sent: Record< string, SentEvent >;
 } => {
@@ -59,7 +60,9 @@ const runAnalytics = ( {
 		eventQueue: [ { eventName: 'product_view', props: { pi: 12 } } ],
 		commonProps: {},
 		pages: {},
-		pageContext: page ? { page, site: 'https://shop.example.com/', cookiePath: '/', paginationBase } : undefined,
+		pageContext: page
+			? { page, site: 'https://shop.example.com/', cookiePath: '/', paginationBase, url: loadedUrl }
+			: undefined,
 		...config,
 		features: { ch: true, sessionTracking: true, ...config.features },
 	} );
@@ -249,6 +252,15 @@ describe( 'page names on events', () => {
 		analytics.recordEvent( 'add_to_cart' );
 
 		expect( sent.add_to_cart ).toMatchObject( { page: 'shop' } );
+	} );
+
+	it( 'sends and remembers no page name when the URL moved to another path before tracking started', () => {
+		// As when a consent plugin holds tracking back while a theme swaps the shop for a category in place.
+		window.history.pushState( {}, '', '/product-category/shoes/' );
+		const sent = runPage( { page: 'shop', loadedUrl: 'https://shop.example.com/shop/' } );
+
+		expect( sent.page_view ).not.toHaveProperty( 'page' );
+		expect( getCookie( RECENT_PAGES_COOKIE ) ).toBeNull();
 	} );
 
 	it( 'remembers no URL change after statistics consent is withdrawn', () => {

@@ -18,13 +18,14 @@ const SITE = 'https://shop.example.com/';
 /**
  * Load the script with what the server printed, and return the page context it gives analytics.
  *
- * @param printed - The page name, site, cookie path and pagination base the server printed.
+ * @param printed - What the server printed, and the URL the entry point saw the page load at.
  */
 const pageContextFor = ( printed: {
 	page?: string;
 	site?: string;
 	cookiePath?: string;
 	paginationBase?: string;
+	loadedUrl?: string;
 } ) => {
 	window.wcAnalytics = {
 		trackEndpoint: '',
@@ -51,14 +52,21 @@ describe( 'init', () => {
 		delete window.wcAnalytics;
 	} );
 
-	it( 'tracks the page with its site, path and pagination base', () => {
+	it( 'tracks the page with its site, path, pagination base and the URL it loaded at', () => {
 		expect(
-			pageContextFor( { page: 'term:45', site: SITE, cookiePath: '/', paginationBase: 'pagina' } )
+			pageContextFor( {
+				page: 'term:45',
+				site: SITE,
+				cookiePath: '/',
+				paginationBase: 'pagina',
+				loadedUrl: 'https://shop.example.com/product-category/shoes/',
+			} )
 		).toEqual( {
 			page: 'term:45',
 			site: SITE,
 			cookiePath: '/',
 			paginationBase: 'pagina',
+			url: 'https://shop.example.com/product-category/shoes/',
 		} );
 	} );
 

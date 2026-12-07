@@ -89,7 +89,8 @@ export class Analytics {
 				this.trackedPage = {
 					...this.pageContext,
 					firstFromPage,
-					path: pathWithoutPageNumber( window.location.href, this.pageContext.paginationBase ),
+					// The name belongs to the URL the page loaded at: by now a theme may have swapped in another page.
+					path: pathWithoutPageNumber( this.pageContext.url, this.pageContext.paginationBase ),
 				};
 				this.rememberThisPage();
 				onUrlChange( this.rememberThisPage );
