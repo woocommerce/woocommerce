@@ -212,6 +212,8 @@ add_action(
 
 `wc_load_cart()` sets up the session and an empty cart. It doesn't read the cart items, so call `WC()->cart->get_cart()` next, which loads the items and totals from the session. Then call `calculate_totals()`, because the stored totals can be out of date. Nothing re-checks them on load, so they go stale when a price, tax rate, shipping rate or coupon changed since the cart was last updated. After that, other cart methods such as `get_cart_contents()` and `get_total()` return the customer's cart.
 
+Call `get_cart()` before changing the cart too. Methods such as `add_to_cart()` don't load the items first, so they can drop or overwrite items, or skip the "Sold individually" check, while still reporting success. To change the cart from the browser, the Store API cart routes do this for you.
+
 The response is different for every customer, so the example sends `Cache-Control: no-store, private`. WordPress only sends no-cache headers for logged-in users, and a page cache could otherwise serve one guest's cart to another.
 
 The session is read from the customer's cookies, so call the route from the browser with `credentials: 'same-origin'`. Also send an `X-WP-Nonce` header created with `wp_create_nonce( 'wp_rest' )`. WordPress handles the nonce in two ways:

@@ -2578,7 +2578,10 @@ function wc_get_server_database_version() {
 }
 
 /**
- * Initialize and load the cart functionality.
+ * Initialize the session and cart objects.
+ *
+ * This doesn't read the cart items from the session. When called after `wp_loaded`, for example in a custom REST route,
+ * call `WC()->cart->get_cart()` before reading or changing the cart.
  *
  * @since 3.6.4
  * @return void
