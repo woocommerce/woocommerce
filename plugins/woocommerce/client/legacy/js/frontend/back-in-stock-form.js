@@ -32,7 +32,13 @@
 
 		self.$form             = self.$formContainer.find( 'form' );
 		self.$formProductInput = self.$formContainer.find( 'input[name="wc_bis_product_id"]' );
-		self.$signedUpNotices  = $( '.wc_bis_already_signed_up[data-bis-product-id="' + self.product_id + '"]' );
+
+		// The prompt's "already joined" notices are the ones right after it, up to the next form or prompt.
+		var noticeSelector     = '.wc_bis_already_signed_up[data-bis-product-id="' + self.product_id + '"]';
+		var $all               = $( formSelector + ', ' + promptSelector + ', ' + noticeSelector );
+		var $after             = $all.slice( $all.index( self.$formContainer ) + 1 );
+		var noticesEnd         = $after.index( $after.not( noticeSelector ).first() );
+		self.$signedUpNotices  = noticesEnd === -1 ? $after : $after.slice( 0, noticesEnd );
 		self.signedUpVariationIds = self.$formContainer.data( 'bis-signed-up-variations' ) || [];
 
 		// Variation Events.

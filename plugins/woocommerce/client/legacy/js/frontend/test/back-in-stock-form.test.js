@@ -106,4 +106,25 @@ describe( 'Back in stock form', () => {
 			expect( $own.find( '[name="wc_bis_product_id"]' ).val() ).toBe( '10' );
 		} );
 	} );
+
+	test( 'with two forms, each shows only its own prompt\'s "already joined" notice', () => {
+		const signedUp = `
+			<div class="wc_bis_form" data-bis-product-id="10" data-bis-signed-up-variations="[11]" hidden>
+				<form method="post"><input type="hidden" name="wc_bis_product_id" value="10" /></form>
+			</div>
+			<div class="wc_bis_already_signed_up" data-bis-product-id="10" data-bis-variation-id="11" hidden></div>
+		`;
+		load( form( 'a' ) + signedUp + form( 'b' ) + signedUp );
+		const $notices = $( '.wc_bis_already_signed_up' );
+
+		[ 'a', 'b' ].forEach( ( id, index ) => {
+			pickOutOfStock( id );
+			expect( $( '.wc_bis_form' ).eq( index ).prop( 'hidden' ) ).toBe( true );
+			expect( $notices.eq( index ).prop( 'hidden' ) ).toBe( false );
+			expect( $notices.eq( 1 - index ).prop( 'hidden' ) ).toBe( true );
+
+			$( `#${ id }` ).trigger( 'reset_data' );
+			expect( $notices.eq( index ).prop( 'hidden' ) ).toBe( true );
+		} );
+	} );
 } );
