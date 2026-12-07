@@ -110,8 +110,23 @@ class Page_Name_Test extends BaseTestCase {
 
 		$this->assertStringNotContainsString( 'wcAnalytics.page =', $without_clickhouse );
 		$this->assertStringContainsString( 'wcAnalytics.page = "product:12";', $with_clickhouse );
-		$this->assertStringContainsString( 'wcAnalytics.site = ' . wp_json_encode( home_url( '/' ), JSON_UNESCAPED_SLASHES ) . ';', $with_clickhouse );
+		$this->assertStringContainsString( 'wcAnalytics.site = ' . wp_json_encode( trailingslashit( get_option( 'home' ) ), JSON_UNESCAPED_SLASHES ) . ';', $with_clickhouse );
 		$this->assertStringNotContainsString( 'wcAnalytics.site =', $without_clickhouse );
+	}
+
+	/**
+	 * A language plugin's directory in home_url() leaves the site unchanged, so a request in another language,
+	 * such as a Store API add to cart, hashes URLs the same way as the page that stored them.
+	 */
+	public function test_site_ignores_a_language_directory_in_the_home_url(): void {
+		$add_language = static function ( $url ) {
+			return untrailingslashit( $url ) . '/fr/';
+		};
+		add_filter( 'home_url', $add_language );
+		$site = Page_Name::site();
+		remove_filter( 'home_url', $add_language );
+
+		$this->assertSame( trailingslashit( get_option( 'home' ) ), $site );
 	}
 
 	/**

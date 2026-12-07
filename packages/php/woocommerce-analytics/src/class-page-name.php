@@ -19,6 +19,16 @@ use WP_Term;
 class Page_Name {
 
 	/**
+	 * The store's home URL that recent page hashes include, from the option: a language plugin's directory changes
+	 * home_url() per request, so the page that writes a hash and the request that reads it could disagree.
+	 *
+	 * @return string The URL with a trailing slash.
+	 */
+	public static function site() {
+		return trailingslashit( (string) get_option( 'home' ) );
+	}
+
+	/**
 	 * The name of the page the main query is showing.
 	 *
 	 * @return string
