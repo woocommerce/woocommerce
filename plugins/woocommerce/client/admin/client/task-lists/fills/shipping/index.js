@@ -52,6 +52,7 @@ export class Shipping extends Component {
 			isPending: false,
 			step: 'store_location',
 			shippingZones: [],
+			installedPartner: null,
 		};
 
 		// Cache active plugins to prevent removal mid-step.
@@ -231,6 +232,11 @@ export class Shipping extends Component {
 				this.storeLocationCompleted = true;
 			}
 		}
+	}
+
+	onPartnerInstalled( slug ) {
+		this.setState( { installedPartner: slug } );
+		this.completeStep();
 	}
 
 	completeStep() {
@@ -461,7 +467,13 @@ export class Shipping extends Component {
 				content: (
 					<Connect
 						// The value WooCommerce Shipping sends, so WordPress.com shows its branded connection screen.
-						from="woocommerce-shipping"
+						// Other partners also reach this step, and get the generic screen.
+						from={
+							this.state.installedPartner ===
+							'woocommerce-shipping'
+								? 'woocommerce-shipping'
+								: undefined
+						}
 						redirectUrl={ this.jetpackAuthRedirectUrl }
 						completeStep={ this.completeStep }
 						onConnect={ () => {
@@ -562,7 +574,9 @@ export class Shipping extends Component {
 															true
 														);
 														invalidateResolutionForStoreSelector();
-														this.completeStep();
+														this.onPartnerInstalled(
+															shippingMethod.slug
+														);
 													} }
 													onError={ (
 														errors,
@@ -657,7 +671,9 @@ export class Shipping extends Component {
 											true
 										);
 										invalidateResolutionForStoreSelector();
-										this.completeStep();
+										this.onPartnerInstalled(
+											pluginsToPromote[ 0 ]?.slug
+										);
 									} }
 									onError={ ( errors, response ) => {
 										createNoticesFromResponse( response );

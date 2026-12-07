@@ -82,12 +82,49 @@ describe( 'Shipping', () => {
 		);
 	} );
 
-	it( 'asks WordPress.com for the WooCommerce Shipping connection flow', () => {
-		const connectStep = new Shipping( props )
-			.getSteps()
-			.find( ( step: { key: string } ) => step.key === 'connect' );
+	describe( 'connection flow', () => {
+		const getConnectFrom = ( installedSlug?: string ) => {
+			const component = new Shipping( {
+				...props,
+				shippingPartners: [
+					usShippingPartner,
+					{
+						id: 'woocommerce-shipstation-integration',
+						name: 'ShipStation',
+						slug: 'woocommerce-shipstation-integration',
+					},
+				],
+			} );
+			component.state = { ...component.state, step: 'label_printing' };
+			component.setState = ( update: Record< string, unknown > ) => {
+				component.state = { ...component.state, ...update };
+			};
 
-		expect( connectStep.content.props.from ).toBe( 'woocommerce-shipping' );
+			if ( installedSlug ) {
+				component.onPartnerInstalled( installedSlug );
+			}
+
+			return component
+				.getSteps()
+				.find( ( step: { key: string } ) => step.key === 'connect' )
+				.content.props.from;
+		};
+
+		it( 'asks WordPress.com for the WooCommerce Shipping flow after WooCommerce Shipping is installed', () => {
+			expect( getConnectFrom( 'woocommerce-shipping' ) ).toBe(
+				'woocommerce-shipping'
+			);
+		} );
+
+		it( 'asks for no plugin-specific flow after another partner is installed', () => {
+			expect(
+				getConnectFrom( 'woocommerce-shipstation-integration' )
+			).toBeUndefined();
+		} );
+
+		it( 'asks for no plugin-specific flow when no partner was installed', () => {
+			expect( getConnectFrom() ).toBeUndefined();
+		} );
 	} );
 
 	it( 'treats US shipping partners with slugs as installable', () => {
