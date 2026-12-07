@@ -107,11 +107,8 @@ class RoundedTotalNoteTest extends WC_Unit_Test_Case {
 
 		$html = $this->sut->add_mini_cart_item_quantity_note( 'ROW', $cart_item );
 
-		$this->assertStringStartsWith( '<span class="wc-rounded-total-info"><button type="button" class="wc-rounded-total-info__button" popovertarget="', $html );
-		$id = substr( $html, strpos( $html, 'popovertarget="' ) + 15 );
-		$id = substr( $id, 0, (int) strpos( $id, '"' ) );
-		$this->assertNotEmpty( $id );
-		$this->assertStringContainsString( 'popovertargetaction="show" aria-expanded="false" aria-describedby="' . $id . '"><svg class="wc-rounded-total-info__icon"', $html );
+		$id = 'wc-rounded-total-info-mini-cart-' . $cart_item['key'];
+		$this->assertStringStartsWith( '<span class="wc-rounded-total-info"><button type="button" class="wc-rounded-total-info__button" popovertarget="' . $id . '" popovertargetaction="show" aria-expanded="false" aria-describedby="' . $id . '"><svg class="wc-rounded-total-info__icon"', $html );
 		$this->assertStringContainsString( 'aria-hidden="true"', $html );
 		$this->assertStringContainsString( '</svg><span class="wc-rounded-total-info__amount">ROW</span><span class="wc-rounded-total-info__label">Rounding details</span></button><span id="' . $id . '" class="wc-rounded-total-info__tooltip" popover="auto" role="tooltip">Rounded to £5.98 from 3 units priced £1.992 (incl. VAT), shown as £1.99 in your cart.</span></span>', $html );
 		$this->assertTrue( wp_script_is( 'wc-rounded-total-info', 'enqueued' ), 'Script enqueued' );
@@ -149,32 +146,21 @@ class RoundedTotalNoteTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Keeps a total with a link outside the button, because a button can't contain one.
-	 */
-	public function test_keeps_interactive_total_outside_button(): void {
-		$cart_item = $this->add_to_cart( '1.66', 3, 'yes', 'no', 'incl', 'GB' );
-
-		$html = $this->sut->add_mini_cart_item_quantity_note( 'ROW <a href="#plan">Plan</a>', $cart_item );
-
-		$this->assertStringContainsString( 'class="wc-rounded-total-info__button wc-rounded-total-info__button--icon-only"', $html );
-		$this->assertStringContainsString( '<span class="wc-rounded-total-info__label">Rounding details</span></button>', $html );
-		$this->assertStringNotContainsString( 'wc-rounded-total-info__amount', $html );
-		$this->assertStringEndsWith( '</span>ROW <a href="#plan">Plan</a></span>', $html );
-	}
-
-	/**
-	 * @testdox Keeps a total with media controls or a focusable element outside the button too.
-	 * @testWith ["ROW <video controls src=\"x.mp4\"></video>"]
+	 * @testdox Keeps a total with a link, media controls or a focusable element outside the button, which holds only the icon.
+	 * @testWith ["ROW <a href=\"#plan\">Plan</a>"]
+	 *           ["ROW <video controls src=\"x.mp4\"></video>"]
 	 *           ["ROW <span tabindex=\"0\">Plan</span>"]
 	 *
 	 * @param string $total Total HTML from another plugin's filter.
 	 */
-	public function test_keeps_other_interactive_totals_outside_button( string $total ): void {
+	public function test_keeps_interactive_totals_outside_button( string $total ): void {
 		$cart_item = $this->add_to_cart( '1.66', 3, 'yes', 'no', 'incl', 'GB' );
 
 		$html = $this->sut->add_mini_cart_item_quantity_note( $total, $cart_item );
 
-		$this->assertStringContainsString( 'wc-rounded-total-info__button--icon-only', $html );
+		$this->assertStringContainsString( 'class="wc-rounded-total-info__button wc-rounded-total-info__button--icon-only"', $html );
+		$this->assertStringContainsString( '<span class="wc-rounded-total-info__label">Rounding details</span></button>', $html );
+		$this->assertStringNotContainsString( 'wc-rounded-total-info__amount', $html );
 		$this->assertStringEndsWith( '</span>' . $total . '</span>', $html );
 	}
 
