@@ -1,8 +1,8 @@
 // Allow these default styles to be overridden by global styles.
 :where(.wp-block-woocommerce-product-review-form) {
 	textarea,
-	input:not([type="submit"]) {
-		border: 1px solid $gray-600;
+	input:where(:not([type="submit"])) {
+		border: 1px solid currentColor;
 		font-size: 1em;
 		font-family: inherit;
 	}
