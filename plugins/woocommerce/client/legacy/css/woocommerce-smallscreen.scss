@@ -38,6 +38,7 @@
 		tr {
 			display: block;
 
+			th.woocommerce-orders-table__cell-order-number,
 			td {
 				display: block;
 				text-align: right !important; // Important to overwrite order status inline styling
@@ -63,6 +64,7 @@
 
 			&:nth-child(2n) {
 
+				th.woocommerce-orders-table__cell-order-number,
 				td {
 					background-color: rgba(0, 0, 0, 0.025);
 				}
@@ -72,22 +74,7 @@
 
 	table.my_account_orders {
 
-		tbody th {
-			display: block;
-			text-align: end;
-
-			&::before {
-				content: attr(data-title) ": ";
-				font-weight: 700;
-				float: inline-start;
-			}
-		}
-
 		tr {
-
-			&:nth-child(2n) th {
-				background-color: rgba(0, 0, 0, 0.025);
-			}
 
 			td {
 
