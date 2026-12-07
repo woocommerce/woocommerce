@@ -2,7 +2,13 @@
  * External dependencies
  */
 import React from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import {
+	act,
+	fireEvent,
+	render,
+	screen,
+	waitFor,
+} from '@testing-library/react';
 
 jest.mock( '../../importer-summary', () => () => (
 	<div>SUMMARY_PANEL_STUB</div>
@@ -25,6 +31,7 @@ import { prepare } from '../../../data/api';
 import { buildFailedRowsCsv, downloadCsv } from '../../../utils/csv';
 import {
 	createInitialState,
+	importerReducer,
 	type ImporterAction,
 	type ImporterState,
 } from '../../../hooks/use-importer-state';
@@ -77,15 +84,50 @@ function renderStep(
 	dispatched: ImporterAction[] = [],
 	onClose = jest.fn()
 ) {
-	render(
+	const step = ( next: ImporterState ) => (
 		<DoneStep
-			state={ state }
+			state={ next }
 			dispatch={ ( action: ImporterAction ) => {
 				dispatched.push( action );
 			} }
 			onClose={ onClose }
 		/>
 	);
+	const { rerender, unmount } = render( step( state ) );
+	return {
+		unmount,
+		rerender: ( next: ImporterState ) => rerender( step( next ) ),
+	};
+}
+
+const PREPARED = {
+	token: 'fresh',
+	headers: [ 'a', 'b', 'c' ],
+	sample: [ '1', '2', '3' ],
+	total: 2,
+	detected_mapping: {},
+	delimiter: ',',
+};
+
+/** Queue a prepare call that stays pending until resolved here. */
+function deferredPrepare() {
+	let resolve!: ( response: typeof PREPARED ) => void;
+	const seen: { signal?: AbortSignal } = {};
+	const promise = new Promise< typeof PREPARED >( ( res ) => {
+		resolve = res;
+	} );
+	mockedPrepare.mockImplementationOnce( ( args ) => {
+		seen.signal = args.signal;
+		return promise;
+	} );
+	return { resolve, seen };
+}
+
+// Let the step's awaited promise chain settle inside act().
+async function flush() {
+	await act( async () => {
+		await new Promise( ( resolve ) => setTimeout( resolve, 0 ) );
+	} );
 }
 
 describe( 'DoneStep', () => {
@@ -273,6 +315,7 @@ describe( 'DoneStep', () => {
 				delimiter: ',',
 				notifyCustomer: true,
 				updateExisting: false,
+				signal: expect.any( AbortSignal ),
 			} );
 			expect(
 				dispatched.find( ( a ) => a.type === 'PREPARE_OK' )
@@ -300,5 +343,82 @@ describe( 'DoneStep', () => {
 				Extract< ImporterAction, { type: 'ERROR' } > | undefined;
 			expect( error?.message ).toBe( 'Upload failed' );
 		} );
+	} );
+	it.each( [
+		[ 'Import complete', { created: 2, failed: 0 } ],
+		[ 'Import finished with errors', { created: 2, failed: 1 } ],
+		[ 'Nothing was imported', { created: 0, failed: 2 } ],
+	] )( 'names the outcome in the heading: %s', ( heading, counts ) => {
+		const state = buildFailedState();
+		state.summary = {
+			created: counts.created,
+			updated: 0,
+			skipped: 0,
+			failed: counts.failed,
+			notified: 0,
+			rows: [],
+		};
+		renderStep( state );
+
+		expect( screen.getByRole( 'heading', { level: 2 } ) ).toHaveTextContent(
+			heading
+		);
+	} );
+
+	it( 'drops the restaged session when the step unmounts first', async () => {
+		const pending = deferredPrepare();
+		const dispatched: ImporterAction[] = [];
+		const { unmount } = renderStep( buildFailedState(), dispatched );
+
+		fireEvent.click(
+			screen.getByRole( 'button', { name: /back to mapping/i } )
+		);
+		await waitFor( () => expect( mockedPrepare ).toHaveBeenCalled() );
+
+		unmount();
+		expect( pending.seen.signal?.aborted ).toBe( true );
+
+		pending.resolve( PREPARED );
+		await flush();
+
+		expect(
+			dispatched.find( ( a ) => a.type === 'PREPARE_OK' )
+		).toBeUndefined();
+	} );
+
+	it( 'drops the restaged session when the wizard was reset meanwhile', async () => {
+		const pending = deferredPrepare();
+		const dispatched: ImporterAction[] = [];
+		const state = buildFailedState();
+		const { rerender } = renderStep( state, dispatched );
+
+		fireEvent.click(
+			screen.getByRole( 'button', { name: /back to mapping/i } )
+		);
+		await waitFor( () => expect( mockedPrepare ).toHaveBeenCalled() );
+
+		rerender( importerReducer( state, { type: 'RESET' } ) );
+
+		pending.resolve( PREPARED );
+		await flush();
+
+		expect(
+			dispatched.find( ( a ) => a.type === 'PREPARE_OK' )
+		).toBeUndefined();
+	} );
+
+	it( 'moves focus to the step heading when the error is dismissed', () => {
+		const dispatched: ImporterAction[] = [];
+		renderStep(
+			buildFailedState( { error: 'Upload failed' } ),
+			dispatched
+		);
+
+		const dismiss = screen.getByRole( 'button', { name: /close/i } );
+		dismiss.focus();
+		fireEvent.click( dismiss );
+
+		expect( dispatched ).toContainEqual( { type: 'CLEAR_ERROR' } );
+		expect( screen.getByRole( 'heading', { level: 2 } ) ).toHaveFocus();
 	} );
 } );

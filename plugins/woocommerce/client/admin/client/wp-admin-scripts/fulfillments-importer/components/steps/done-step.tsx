@@ -1,10 +1,10 @@
 /**
  * External dependencies
  */
-import React, { useCallback } from 'react';
+import React, { useCallback, useEffect, useRef } from 'react';
 import { __ } from '@wordpress/i18n';
 import { Button, Notice } from '@wordpress/components';
-import { Card } from '@wordpress/ui';
+import { Card, Stack, Text } from '@wordpress/ui';
 
 /**
  * Internal dependencies
@@ -25,6 +25,23 @@ const DoneStep: React.FC< StepComponentProps > = ( {
 	dispatch,
 	onClose,
 } ) => {
+	const headingRef = useRef< HTMLHeadingElement >( null );
+
+	// The restage request in flight, if any. It is aborted when the step
+	// unmounts, so a late response cannot open the mapping step again.
+	const prepareRef = useRef< AbortController | null >( null );
+	useEffect( () => {
+		return () => {
+			prepareRef.current?.abort();
+		};
+	}, [] );
+
+	// Read when the response arrives, so a RESET while this step stays mounted is seen too.
+	const generationRef = useRef( state.generation );
+	useEffect( () => {
+		generationRef.current = state.generation;
+	}, [ state.generation ] );
+
 	const summary = state.summary;
 	const failed = summary?.failed ?? 0;
 	const imported = ( summary?.created ?? 0 ) + ( summary?.updated ?? 0 );
@@ -54,13 +71,20 @@ const DoneStep: React.FC< StepComponentProps > = ( {
 		}
 	}, [ state.file, state.fileText, state.delimiter, failedRows, dispatch ] );
 
-	// The server deletes the session when a run finishes, so returning to
-	// mapping re-stages the kept file for a fresh token; the reducer keeps
-	// the merchant's mapping when the headers are unchanged.
+	// The finished session keeps the mapping of its run, so a new mapping
+	// needs a new session: stage the kept file again. The reducer keeps the
+	// merchant's mapping when the headers are unchanged.
 	const onBackToMapping = useCallback( async () => {
 		if ( ! state.file ) {
 			return;
 		}
+		prepareRef.current?.abort();
+		const controller = new AbortController();
+		prepareRef.current = controller;
+		const generation = state.generation;
+		const isStale = () =>
+			controller.signal.aborted || generationRef.current !== generation;
+
 		dispatch( { type: 'SET_BUSY', value: true } );
 		try {
 			const response = await prepare( {
@@ -68,16 +92,26 @@ const DoneStep: React.FC< StepComponentProps > = ( {
 				delimiter: state.delimiter,
 				notifyCustomer: state.notifyCustomer,
 				updateExisting: state.updateExisting,
+				signal: controller.signal,
 			} );
-			dispatch( { type: 'PREPARE_OK', payload: response } );
+			if ( ! isStale() ) {
+				dispatch( { type: 'PREPARE_OK', payload: response } );
+			}
 		} catch ( error ) {
-			dispatch( { type: 'ERROR', message: errorMessage( error ) } );
+			if ( ! isStale() ) {
+				dispatch( { type: 'ERROR', message: errorMessage( error ) } );
+			}
+		} finally {
+			if ( prepareRef.current === controller ) {
+				prepareRef.current = null;
+			}
 		}
 	}, [
 		state.file,
 		state.delimiter,
 		state.notifyCustomer,
 		state.updateExisting,
+		state.generation,
 		dispatch,
 	] );
 
@@ -87,6 +121,7 @@ const DoneStep: React.FC< StepComponentProps > = ( {
 			failedRows?.every( ( row ) => row.code === 'order_not_found' )
 		);
 
+	let heading: string = __( 'Import complete', 'woocommerce' );
 	let footerButtons: React.ReactNode;
 	if ( failed === 0 ) {
 		footerButtons = (
@@ -103,6 +138,7 @@ const DoneStep: React.FC< StepComponentProps > = ( {
 			</>
 		);
 	} else if ( imported > 0 ) {
+		heading = __( 'Import finished with errors', 'woocommerce' );
 		footerButtons = (
 			<>
 				<Button
@@ -121,6 +157,7 @@ const DoneStep: React.FC< StepComponentProps > = ( {
 			</>
 		);
 	} else {
+		heading = __( 'Nothing was imported', 'woocommerce' );
 		// Nothing imported is usually a mapping mistake rather than bad
 		// data, so going back to mapping is the most useful action.
 		footerButtons = (
@@ -150,43 +187,61 @@ const DoneStep: React.FC< StepComponentProps > = ( {
 	return (
 		<div className="woocommerce-fulfillment-importer-step woocommerce-fulfillment-importer-step--done">
 			<Card.Root className="woocommerce-fulfillment-importer-step__card">
-				<Card.Content className="woocommerce-fulfillment-importer-step__card-body">
-					<h2>{ __( 'Import complete', 'woocommerce' ) }</h2>
-
-					{ state.error ? (
-						<Notice
-							status="error"
-							isDismissible
-							onRemove={ () =>
-								dispatch( { type: 'CLEAR_ERROR' } )
-							}
+				<Card.Content>
+					<Stack
+						direction="column"
+						gap="lg"
+						className="woocommerce-fulfillment-importer-step__card-body"
+					>
+						<Text
+							variant="heading-md"
+							render={ <h2 ref={ headingRef } tabIndex={ -1 } /> }
 						>
-							{ state.error }
-						</Notice>
-					) : null }
+							{ heading }
+						</Text>
 
-					{ failed > 0 && imported === 0 ? (
-						<Notice status="error" isDismissible={ false }>
-							{ allOrderNotFound
-								? __(
-										'No rows were imported. Every row failed to find its order, which usually means a column is mapped to the wrong field.',
-										'woocommerce'
-									)
-								: __(
-										'No rows were imported. Check the messages below, then fix the file or the mapping and try again.',
-										'woocommerce'
-									) }
-						</Notice>
-					) : null }
+						{ state.error ? (
+							<Notice
+								status="error"
+								isDismissible
+								onRemove={ () => {
+									// The notice and its close button go away, so keep focus in the step.
+									headingRef.current?.focus();
+									dispatch( { type: 'CLEAR_ERROR' } );
+								} }
+							>
+								{ state.error }
+							</Notice>
+						) : null }
 
-					{ summary ? (
-						<ImporterSummaryPanel summary={ summary } />
-					) : null }
+						{ failed > 0 && imported === 0 ? (
+							<Notice status="error" isDismissible={ false }>
+								{ allOrderNotFound
+									? __(
+											'Every row failed to find its order, which usually means a column is mapped to the wrong field.',
+											'woocommerce'
+										)
+									: __(
+											'Check the messages below, then fix the file or the mapping and try again.',
+											'woocommerce'
+										) }
+							</Notice>
+						) : null }
+
+						{ summary ? (
+							<ImporterSummaryPanel summary={ summary } />
+						) : null }
+					</Stack>
 				</Card.Content>
 			</Card.Root>
-			<footer className="woocommerce-fulfillment-importer-step__footer">
+			<Stack
+				render={ <footer /> }
+				direction="row"
+				justify="flex-end"
+				gap="sm"
+			>
 				{ footerButtons }
-			</footer>
+			</Stack>
 		</div>
 	);
 };

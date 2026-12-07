@@ -108,10 +108,6 @@
 }
 
 .woocommerce-fulfillment-importer-summary {
-	display: flex;
-	flex-direction: column;
-	gap: 24px;
-
 	// Match the mapping table's header treatment.
 	&__rows .woocommerce-table__header {
 		font-weight: 600;
@@ -124,10 +120,6 @@
 	&__rows .woocommerce-table__item,
 	&__rows .woocommerce-table__header {
 		border-bottom: 1px solid $gray-100;
-	}
-
-	&__load-more {
-		margin-block-start: 16px;
 	}
 
 	.woocommerce-pill {

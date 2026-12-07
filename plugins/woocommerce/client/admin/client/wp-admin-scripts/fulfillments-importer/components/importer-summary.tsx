@@ -3,9 +3,9 @@
  */
 import React, { useCallback, useMemo, useState } from 'react';
 import { __, sprintf } from '@wordpress/i18n';
-import { Button, Flex } from '@wordpress/components';
+import { Button } from '@wordpress/components';
 import { Pill, Table } from '@woocommerce/components';
-import { getAdminLink } from '@woocommerce/settings';
+import { Link, Stack } from '@wordpress/ui';
 
 /**
  * Internal dependencies
@@ -42,7 +42,7 @@ const TABLE_HEADERS = [
 ];
 
 /**
- * Only link to an edit URL on this site; anything else falls back to the admin link.
+ * Only link to an edit URL on this site.
  */
 function sameOriginUrl( href: string | undefined ): string | null {
 	if ( ! href ) {
@@ -58,30 +58,24 @@ function sameOriginUrl( href: string | undefined ): string | null {
 
 /**
  * The order cell always shows the number the CSV referred to, even when the
- * order was not found; rows that resolved an order link to its edit screen
- * in a new tab so the summary stays put.
+ * order was not found. A found order links to the edit screen the server
+ * sent, in a new tab so the summary stays put.
  */
 function orderCell( row: ImporterRowResult ) {
 	const display =
 		row.order_number ||
 		( row.order_id !== undefined ? String( row.order_id ) : '' );
-	if ( row.order_id === undefined ) {
+	const href = sameOriginUrl( row.order_edit_url );
+	if ( ! href ) {
 		return { display, value: display };
 	}
-	// The server sends the HPOS-aware URL; the fallback covers older rows.
-	const href =
-		sameOriginUrl( row.order_edit_url ) ||
-		getAdminLink( `post.php?post=${ row.order_id }&action=edit` );
 	return {
 		display: (
-			<a href={ href } target="_blank" rel="noreferrer">
-				{ display || row.order_id }
-				<span className="screen-reader-text">
-					{ __( '(opens in a new tab)', 'woocommerce' ) }
-				</span>
-			</a>
+			<Link href={ href } openInNewTab>
+				{ display }
+			</Link>
 		),
-		value: row.order_id,
+		value: display,
 	};
 }
 
@@ -125,7 +119,11 @@ const ImporterSummaryPanel: React.FC< Props > = ( { summary } ) => {
 	let resultsBlock: React.ReactNode = null;
 	if ( rows.length > 0 ) {
 		resultsBlock = (
-			<div className="woocommerce-fulfillment-importer-summary__rows">
+			<Stack
+				direction="column"
+				gap="md"
+				className="woocommerce-fulfillment-importer-summary__rows"
+			>
 				<Table
 					caption={ __( 'Import results', 'woocommerce' ) }
 					headers={ TABLE_HEADERS }
@@ -135,36 +133,36 @@ const ImporterSummaryPanel: React.FC< Props > = ( { summary } ) => {
 					}
 				/>
 				{ hasMore ? (
-					<Flex
-						className="woocommerce-fulfillment-importer-summary__load-more"
-						justify="center"
-					>
+					<Stack direction="row" justify="center">
 						<Button variant="secondary" onClick={ handleShowMore }>
 							{ sprintf(
 								/* translators: 1: rows currently shown, 2: total rows */
 								__(
-									'Show more (showing %1$d of %2$d)',
+									'Show more (showing %1$s of %2$s)',
 									'woocommerce'
 								),
-								tableRows.length,
-								rows.length
+								tableRows.length.toLocaleString(),
+								rows.length.toLocaleString()
 							) }
 						</Button>
-					</Flex>
+					</Stack>
 				) : null }
-			</div>
+			</Stack>
 		);
 	}
 
 	return (
-		// The counters carry the live region.
-		<div className="woocommerce-fulfillment-importer-summary">
+		<Stack
+			direction="column"
+			gap="lg"
+			className="woocommerce-fulfillment-importer-summary"
+		>
 			<ImporterCounters
 				counts={ { created, updated, skipped, failed, notified } }
 			/>
 
 			{ resultsBlock }
-		</div>
+		</Stack>
 	);
 };
 
