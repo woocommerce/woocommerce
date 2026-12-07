@@ -498,6 +498,14 @@ export const SearchBox = () => {
 														}
 													</span>
 												) }
+												{ config.showSourceBadges &&
+													result.source_name && (
+														<span className="wc-settings-search-badge wc-settings-search-badge--source">
+															{
+																result.source_name
+															}
+														</span>
+													) }
 											</span>
 											{ result.description && (
 												<span className="wc-settings-search-dropdown__description">

@@ -187,7 +187,8 @@ class SearchCache {
 		$user  = wp_get_current_user();
 		$roles = $user->roles;
 		sort( $roles );
-		$context = get_user_locale( $user ) . '|' . implode( ',', $roles ) . '|' . ( is_super_admin( $user->ID ) ? '1' : '0' );
+		// The language the texts are collected in, which can be the user's or the site's depending on the request.
+		$context = determine_locale() . '|' . implode( ',', $roles ) . '|' . ( is_super_admin( $user->ID ) ? '1' : '0' );
 
 		return self::TRANSIENT_PREFIX . md5( $context . '|' . $name );
 	}

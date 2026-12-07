@@ -339,18 +339,6 @@ class SettingsPagesCrawler {
 	 * @return string
 	 */
 	public static function get_source( object $instance ): string {
-		$file = wp_normalize_path( (string) ( new \ReflectionClass( $instance ) )->getFileName() );
-		if ( '' === $file || str_starts_with( $file, wp_normalize_path( WC_ABSPATH ) ) ) {
-			return 'core';
-		}
-
-		$plugins_dir = trailingslashit( wp_normalize_path( WP_PLUGIN_DIR ) );
-		if ( ! str_starts_with( $file, $plugins_dir ) ) {
-			return 'core';
-		}
-
-		$plugin = strtok( substr( $file, strlen( $plugins_dir ) ), '/' );
-
-		return is_string( $plugin ) ? $plugin : 'core';
+		return SearchEntries::get_source_of_file( (string) ( new \ReflectionClass( $instance ) )->getFileName() );
 	}
 }

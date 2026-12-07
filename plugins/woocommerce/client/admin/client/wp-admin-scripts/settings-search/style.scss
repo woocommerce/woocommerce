@@ -51,6 +51,12 @@ $border: #c3c4c7;
 	font-weight: 400;
 	line-height: 18px;
 	vertical-align: middle;
+
+	// The plugin name reads as a label of where the result comes from, not as part of what it is.
+	&--source {
+		border-style: dashed;
+		background: transparent;
+	}
 }
 
 // Dropdown with the first results, rendered in the body.
@@ -158,6 +164,26 @@ $border: #c3c4c7;
 		padding: 16px 20px;
 		border: 1px solid $border;
 		background: #fff;
+	}
+
+	&__suggestions {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 8px;
+		margin: 0;
+	}
+
+	&__recent-footer {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 4px 16px;
+		align-items: baseline;
+		margin-block-start: 12px;
+		color: $muted-text;
+
+		form {
+			display: inline;
+		}
 	}
 
 	.tablenav {

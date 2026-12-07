@@ -11,6 +11,7 @@ export type SearchResult = {
 	url: string;
 	breadcrumb: Array< { label: string; url: string } >;
 	highlights: Record< string, Array< [ number, number ] > >;
+	source_name?: string;
 };
 
 export type SettingsSearchConfig = {
@@ -29,6 +30,7 @@ export type SettingsSearchConfig = {
 	previewEnabled: boolean;
 	dropdownLength: number;
 	showBadges: boolean;
+	showSourceBadges: boolean;
 	highlightEnabled: boolean;
 	shortcutEnabled: boolean;
 	kindLabels: Record< string, string >;
@@ -56,6 +58,7 @@ export const config: SettingsSearchConfig = {
 	previewEnabled: true,
 	dropdownLength: 6,
 	showBadges: true,
+	showSourceBadges: false,
 	highlightEnabled: true,
 	shortcutEnabled: true,
 	kindLabels: {},

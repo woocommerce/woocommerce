@@ -38,6 +38,11 @@ class SettingsSearchUI {
 	private const KIND_ARG = 'wc_settings_search_kind';
 
 	/**
+	 * Action of the form that clears the recent searches of the current user, and of its nonce.
+	 */
+	public const CLEAR_RECENT_ACTION = 'wc_settings_search_clear_recent';
+
+	/**
 	 * The settings search service.
 	 *
 	 * @var SettingsSearch
@@ -52,6 +57,13 @@ class SettingsSearchUI {
 	private SearchOptions $options;
 
 	/**
+	 * The recent searches of the current user.
+	 *
+	 * @var RecentSearches
+	 */
+	private RecentSearches $recent_searches;
+
+	/**
 	 * Names of the kinds of results, null until they are needed.
 	 *
 	 * @var array<string, string>|null
@@ -63,6 +75,7 @@ class SettingsSearchUI {
 	 */
 	public function __construct() {
 		add_action( 'admin_enqueue_scripts', array( $this, 'handle_admin_enqueue_scripts' ), 20 );
+		add_action( 'admin_post_' . self::CLEAR_RECENT_ACTION, array( $this, 'handle_admin_post_clear_recent' ) );
 	}
 
 	/**
@@ -72,10 +85,31 @@ class SettingsSearchUI {
 	 *
 	 * @param SettingsSearch $settings_search The settings search service.
 	 * @param SearchOptions  $options         The options of the settings search.
+	 * @param RecentSearches $recent_searches The recent searches of the current user.
 	 */
-	final public function init( SettingsSearch $settings_search, SearchOptions $options ): void {
+	final public function init( SettingsSearch $settings_search, SearchOptions $options, RecentSearches $recent_searches ): void {
 		$this->settings_search = $settings_search;
 		$this->options         = $options;
+		$this->recent_searches = $recent_searches;
+	}
+
+	/**
+	 * Handle the admin_post_wc_settings_search_clear_recent hook: clear the recent searches of the current user and
+	 * go back to where the form was.
+	 *
+	 * @internal
+	 */
+	public function handle_admin_post_clear_recent(): void {
+		if ( ! $this->is_available() ) {
+			wp_die( esc_html__( 'Sorry, you are not allowed to do that.', 'woocommerce' ), 403 );
+		}
+		check_admin_referer( self::CLEAR_RECENT_ACTION );
+
+		$this->recent_searches->clear();
+
+		$back = isset( $_POST['redirect_to'] ) ? esc_url_raw( wp_unslash( $_POST['redirect_to'] ) ) : '';
+		wp_safe_redirect( '' === $back ? admin_url( 'admin.php?page=wc-settings' ) : $back );
+		exit;
 	}
 
 	/**
@@ -120,6 +154,12 @@ class SettingsSearchUI {
 			);
 		}
 
+		// A settings screen with the searched text in its address was opened from a result: the search found something.
+		$query = $this->get_query_arg( SearchEntries::SEARCH_ARG );
+		if ( '' !== $query && ! $this->is_results_request() ) {
+			$this->recent_searches->add( $query );
+		}
+
 		$hints = $this->get_highlight_hints();
 		$data  = array(
 			'restPath'          => '/wc-admin/settings/search',
@@ -137,6 +177,7 @@ class SettingsSearchUI {
 			'previewEnabled'    => $this->options->is_preview_enabled(),
 			'dropdownLength'    => $this->options->get_preview_results(),
 			'showBadges'        => $this->options->are_badges_enabled(),
+			'showSourceBadges'  => $this->options->are_source_badges_enabled(),
 			'highlightEnabled'  => $this->options->is_highlight_enabled(),
 			'shortcutEnabled'   => $this->options->is_shortcut_enabled(),
 			'kindLabels'        => $this->get_kind_labels(),
@@ -219,6 +260,10 @@ class SettingsSearchUI {
 
 		if ( $found['fuzzy'] ) {
 			echo '<p class="wc-settings-search-results__note">' . esc_html__( 'Nothing matches exactly. These are the results for similar words.', 'woocommerce' ) . '</p>';
+		}
+
+		if ( $found['total'] > 0 ) {
+			$this->recent_searches->add( $query );
 		}
 
 		if ( empty( $found['results'] ) ) {
@@ -375,6 +420,9 @@ class SettingsSearchUI {
 		if ( $this->options->are_badges_enabled() ) {
 			echo ' <span class="wc-settings-search-badge">' . esc_html( $this->get_kind_labels()[ $result['kind'] ] ?? '' ) . '</span>';
 		}
+		if ( '' !== $result['source_name'] && $this->options->are_source_badges_enabled() ) {
+			echo ' <span class="wc-settings-search-badge wc-settings-search-badge--source">' . esc_html( $result['source_name'] ) . '</span>';
+		}
 		echo '</div>';
 		if ( '' !== $result['description'] ) {
 			echo '<p class="wc-settings-search-result__description">' . $marked( 'description' ) . '</p>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Escaped by SearchEngine::format().
@@ -407,6 +455,31 @@ class SettingsSearchUI {
 		if ( $is_filtered ) {
 			$url = add_query_arg( SearchEntries::SEARCH_ARG, rawurlencode( $query ), admin_url( 'admin.php?page=wc-settings' ) );
 			echo '<p><a href="' . esc_url( $url ) . '">' . esc_html__( 'Search in all the settings', 'woocommerce' ) . '</a></p>';
+		}
+
+		$suggestions = array_filter(
+			$this->recent_searches->get(),
+			function ( string $search ) use ( $query ): bool {
+				return 0 !== strcasecmp( $search, $query );
+			}
+		);
+		if ( ! empty( $suggestions ) ) {
+			echo '<p>' . esc_html__( 'Or try one of your recent searches:', 'woocommerce' ) . '</p>';
+			echo '<ul class="wc-settings-search-results__suggestions">';
+			foreach ( $suggestions as $suggestion ) {
+				$url = add_query_arg( SearchEntries::SEARCH_ARG, rawurlencode( $suggestion ), admin_url( 'admin.php?page=wc-settings' ) );
+				echo '<li><a class="button" href="' . esc_url( $url ) . '">' . esc_html( $suggestion ) . '</a></li>';
+			}
+			echo '</ul>';
+			echo '<div class="wc-settings-search-results__recent-footer">';
+			echo '<span>' . esc_html__( 'Searches that found nothing are not kept.', 'woocommerce' ) . '</span>';
+			echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '">';
+			echo '<input type="hidden" name="action" value="' . esc_attr( self::CLEAR_RECENT_ACTION ) . '" />';
+			echo '<input type="hidden" name="redirect_to" value="' . esc_attr( add_query_arg( SearchEntries::SEARCH_ARG, rawurlencode( $query ), admin_url( 'admin.php?page=wc-settings' ) ) ) . '" />';
+			wp_nonce_field( self::CLEAR_RECENT_ACTION, '_wpnonce', false );
+			echo '<button type="submit" class="button-link">' . esc_html__( 'Clear recent searches', 'woocommerce' ) . '</button>';
+			echo '</form>';
+			echo '</div>';
 		}
 		echo '</div>';
 	}

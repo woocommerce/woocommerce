@@ -214,7 +214,9 @@ class SettingsSearchTest extends WC_Unit_Test_Case {
 
 		$this->assertSame( array( 'Advanced > Time travel > Flux capacitor' ), $this->get_paths( $found['results'] ) );
 		$this->assertSame( 'Needs 1.21 gigawatts & a DeLorean', $found['results'][0]['description'] );
-		$this->assertSame( 'my-plugin', $found['results'][0]['source'] );
+		// The results of a provider come from the plugin that registers it: here, a test of WooCommerce itself.
+		$this->assertSame( 'core', $found['results'][0]['source'] );
+		$this->assertSame( '', $found['results'][0]['source_name'] );
 		$this->assertSame( 'item', $found['results'][0]['kind'] );
 		$this->assertStringEndsWith( 'path=/flux', $found['results'][0]['url'] );
 	}
@@ -345,6 +347,38 @@ class SettingsSearchTest extends WC_Unit_Test_Case {
 
 		$this->assertSame( 0, $as_shop_manager['total'] );
 		$this->assertSame( 1, $as_admin['total'] );
+	}
+
+	/**
+	 * @testdox Should find settings by their English title in a store in another language.
+	 */
+	public function test_english_titles_in_another_language(): void {
+		// Before the filter of the locale switcher, which overrides it while collecting in English.
+		add_filter(
+			'determine_locale',
+			function () {
+				return 'es_ES';
+			},
+			5
+		);
+		// Stands in for the Spanish translation, which the test environment doesn't have.
+		add_filter(
+			'gettext',
+			function ( $translation, $text, $domain ) {
+				$is_spanish = 'woocommerce' === $domain && 'es_ES' === determine_locale();
+				return $is_spanish && 'Enable taxes' === $text ? 'Habilitar impuestos' : $translation;
+			},
+			10,
+			3
+		);
+
+		$found = $this->create_sut()->search( 'enable taxes' );
+
+		$by_title = array_column( $found['results'], null, 'title' );
+		$this->assertArrayHasKey( 'Habilitar impuestos', $by_title );
+		$this->assertContains( 'Enable taxes', $by_title['Habilitar impuestos']['keywords'] );
+		$this->assertContains( 'keywords', $by_title['Habilitar impuestos']['matched'] );
+		$this->assertSame( 'es_ES', determine_locale(), 'The language is restored after collecting in English' );
 	}
 
 	/**

@@ -242,6 +242,37 @@ class SettingsSearch {
 	}
 
 	/**
+	 * Add the English title of each entry to its keywords, so that a store with WooCommerce in another language
+	 * can be searched with the words of the documentation, which is in English.
+	 *
+	 * The settings screens are collected again in English. Texts that are translated before that, when an object
+	 * is created, stay in the language of the site: the names of the tabs, and the form fields of payment gateways
+	 * and emails, for example.
+	 *
+	 * @param array[] $entries Entries keyed by SearchEntries::get_key(), in the language of the request.
+	 * @param array   $tabs    Tabs of the settings screen.
+	 */
+	private function add_english_titles( array &$entries, array $tabs ): void {
+		if ( ! switch_to_locale( 'en_US' ) ) {
+			return;
+		}
+
+		try {
+			$english = array_merge( $this->pages_crawler->crawl( $tabs ), $this->api_crawler->crawl( $tabs ) );
+		} finally {
+			restore_previous_locale();
+		}
+
+		foreach ( $english as $entry ) {
+			$key   = SearchEntries::get_key( $entry );
+			$title = $entry['title'];
+			if ( isset( $entries[ $key ] ) && '' !== $title && 0 !== strcasecmp( $title, $entries[ $key ]['title'] ) && ! in_array( $title, $entries[ $key ]['keywords'], true ) ) {
+				$entries[ $key ]['keywords'][] = $title;
+			}
+		}
+	}
+
+	/**
 	 * Get the tabs of the settings screen: plain text labels keyed by tab id.
 	 *
 	 * @return array<string, string>
@@ -347,6 +378,10 @@ class SettingsSearch {
 		$entries = array();
 		foreach ( array_merge( $this->pages_crawler->crawl( $tabs ), $this->api_crawler->crawl( $tabs ) ) as $entry ) {
 			$entries[ SearchEntries::get_key( $entry ) ] = $entry;
+		}
+
+		if ( 'en_US' !== determine_locale() ) {
+			$this->add_english_titles( $entries, $tabs );
 		}
 
 		$section_labels = array();

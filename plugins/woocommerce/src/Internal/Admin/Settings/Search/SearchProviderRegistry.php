@@ -46,7 +46,7 @@ class SearchProviderRegistry {
 	/**
 	 * Registered providers, keyed by provider id: the rows or the callback that returns them, and the cache key.
 	 *
-	 * @var array<string, array{rows: callable|array, cache_key: string|null}>
+	 * @var array<string, array{rows: callable|array, cache_key: string|null, source: string}>
 	 */
 	private array $providers = array();
 
@@ -107,7 +107,8 @@ class SearchProviderRegistry {
 	 *
 	 * @since 11.6.0
 	 *
-	 * @param string         $id   Provider id, normally the plugin slug. It's shown as the source of the results.
+	 * @param string         $id   Provider id, normally the plugin slug. The results are shown as coming from the plugin
+	 *                             that calls this method.
 	 * @param callable|array $rows Function that returns the rows, or the rows.
 	 * @param array          $args {
 	 *     Optional arguments.
@@ -116,9 +117,13 @@ class SearchProviderRegistry {
 	 * }
 	 */
 	public function register( string $id, callable|array $rows, array $args = array() ): void {
+		// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_debug_backtrace -- To know which plugin registers the provider.
+		$caller = debug_backtrace( DEBUG_BACKTRACE_IGNORE_ARGS, 1 )[0]['file'] ?? '';
+
 		$this->providers[ $id ] = array(
 			'rows'      => $rows,
 			'cache_key' => is_scalar( $args['cache_key'] ?? null ) ? (string) $args['cache_key'] : null,
+			'source'    => SearchEntries::get_source_of_file( (string) $caller ),
 		);
 	}
 
@@ -174,7 +179,7 @@ class SearchProviderRegistry {
 		foreach ( $this->providers as $provider_id => $provider ) {
 			$provider_id = (string) $provider_id;
 			if ( ! is_callable( $provider['rows'] ) ) {
-				array_push( $entries, ...$this->create_entries( $provider['rows'], $provider_id, $tabs, $section_labels ) );
+				array_push( $entries, ...$this->create_entries( $provider['rows'], $provider_id, $provider['source'], $tabs, $section_labels ) );
 				continue;
 			}
 
@@ -187,7 +192,7 @@ class SearchProviderRegistry {
 			}
 
 			try {
-				$found      = $this->create_entries( ( $provider['rows'] )(), $provider_id, $tabs, $section_labels );
+				$found      = $this->create_entries( ( $provider['rows'] )(), $provider_id, $provider['source'], $tabs, $section_labels );
 				$expiration = is_null( $provider['cache_key'] ) ? self::EXPIRATION_WITHOUT_KEY : self::EXPIRATION_WITH_KEY;
 			} catch ( \Throwable $e ) {
 				$this->log_failure( sprintf( 'Settings search provider "%s" failed', $provider_id ), $e );
@@ -207,15 +212,16 @@ class SearchProviderRegistry {
 	 *
 	 * @param mixed  $rows           The rows, as given by the provider.
 	 * @param string $provider_id    The provider id.
+	 * @param string $source         Where the provider comes from: 'core' or the directory of a plugin.
 	 * @param array  $tabs           Tab labels keyed by tab id.
 	 * @param array  $section_labels Section labels keyed by "{tab id}|{section id}".
 	 * @return array[] Entries as built by SearchEntries::create().
 	 */
-	private function create_entries( mixed $rows, string $provider_id, array $tabs, array $section_labels ): array {
+	private function create_entries( mixed $rows, string $provider_id, string $source, array $tabs, array $section_labels ): array {
 		$entries = array();
 		$dropped = 0;
 		foreach ( is_array( $rows ) ? $rows : array() as $row ) {
-			$entry = is_array( $row ) ? $this->create_entry( $row, $provider_id, $tabs, $section_labels ) : null;
+			$entry = is_array( $row ) ? $this->create_entry( $row, $source, $tabs, $section_labels ) : null;
 			if ( is_null( $entry ) ) {
 				++$dropped;
 			} else {
@@ -250,12 +256,12 @@ class SearchProviderRegistry {
 	 * Validate a row returned by a provider and build an entry from it.
 	 *
 	 * @param array  $row            The row.
-	 * @param string $provider_id    The provider id.
+	 * @param string $source         Where the provider comes from: 'core' or the directory of a plugin.
 	 * @param array  $tabs           Tab labels keyed by tab id.
 	 * @param array  $section_labels Section labels keyed by "{tab id}|{section id}".
 	 * @return array|null Null when the row is not valid.
 	 */
-	private function create_entry( array $row, string $provider_id, array $tabs, array $section_labels ): ?array {
+	private function create_entry( array $row, string $source, array $tabs, array $section_labels ): ?array {
 		$id      = is_scalar( $row['id'] ?? null ) ? (string) $row['id'] : '';
 		$tab     = is_string( $row['tab'] ?? null ) ? $row['tab'] : '';
 		$section = is_string( $row['section'] ?? null ) ? $row['section'] : '';
@@ -310,7 +316,7 @@ class SearchProviderRegistry {
 				'keywords'    => SearchEntries::clean_keywords( $row['keywords'] ?? null ),
 				'url'         => $url,
 				'breadcrumb'  => $breadcrumb,
-				'source'      => $provider_id,
+				'source'      => $source,
 				'capability'  => is_string( $row['capability'] ?? null ) ? $row['capability'] : '',
 				'selector'    => is_string( $row['selector'] ?? null ) ? $row['selector'] : '',
 			)

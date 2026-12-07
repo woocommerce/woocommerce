@@ -3,6 +3,7 @@ declare( strict_types = 1 );
 
 namespace Automattic\WooCommerce\Tests\Internal\Admin\Settings\Search;
 
+use Automattic\WooCommerce\Internal\Admin\Settings\Search\RecentSearches;
 use Automattic\WooCommerce\Internal\Admin\Settings\Search\SearchEntries;
 use Automattic\WooCommerce\Internal\Admin\Settings\Search\SearchCache;
 use Automattic\WooCommerce\Internal\Admin\Settings\Search\SearchOptions;
@@ -102,8 +103,10 @@ class SettingsSearchUITest extends WC_Unit_Test_Case {
 	 * @return SettingsSearchUI
 	 */
 	private function create_sut( SettingsSearch $search ): SettingsSearchUI {
-		$sut = new SettingsSearchUI();
-		$sut->init( $search, new SearchOptions() );
+		$sut    = new SettingsSearchUI();
+		$recent = new RecentSearches();
+		$recent->init( new SearchOptions() );
+		$sut->init( $search, new SearchOptions(), $recent );
 		return $sut;
 	}
 
@@ -121,6 +124,166 @@ class SettingsSearchUITest extends WC_Unit_Test_Case {
 		$this->assertStringContainsString( 'Needs 1.21 &gt; gigawatts', $found );
 		$this->assertStringContainsString( 'Search results for: “zzyzx &quot;a&quot; &amp; b”', $not_found );
 		$this->assertStringNotContainsString( '"a" & b', $not_found );
+	}
+
+	/**
+	 * @testdox Should show the name of the plugin of a result only when the option is on.
+	 */
+	public function test_plugin_badge(): void {
+		$search                            = new class() extends SettingsSearch {
+			/**
+			 * Find one result from a plugin.
+			 *
+			 * @param string $query The text to search for.
+			 * @param array  $args  Arguments.
+			 * @return array
+			 */
+			public function search( string $query, array $args = array() ): array {
+				$result = SearchEntries::create(
+					array(
+						'kind'       => 'item',
+						'tab'        => 'advanced',
+						'title'      => 'Flux capacitor',
+						'url'        => admin_url( 'admin.php?page=wc-settings&tab=advanced' ),
+						'breadcrumb' => array(
+							array(
+								'label' => 'Advanced',
+								'url'   => '',
+							),
+						),
+						'source'     => 'flux-capacitor',
+					)
+				);
+				return array(
+					'results'     => array(
+						$result + array(
+							'highlights' => array(),
+							'matched'    => array( 'title' ),
+						),
+					),
+					'total'       => 1,
+					'total_pages' => 1,
+					'page'        => 1,
+					'per_page'    => 10,
+					'tabs'        => array(),
+					'kinds'       => array(),
+					'fuzzy'       => false,
+				);
+			}
+		};
+		$sut                               = $this->create_sut( $search );
+		$_GET[ SearchEntries::SEARCH_ARG ] = 'flux';
+
+		$without = (string) $sut->get_results_screen( self::TABS );
+		update_option( SearchOptions::SOURCE_BADGES_OPTION, 'yes' );
+		$with = (string) $sut->get_results_screen( self::TABS );
+
+		$this->assertStringNotContainsString( 'wc-settings-search-badge--source', $without );
+		$this->assertStringContainsString( '<span class="wc-settings-search-badge wc-settings-search-badge--source">flux-capacitor</span>', $with );
+	}
+
+	/**
+	 * @testdox Should suggest other searches that find something when a search finds nothing.
+	 */
+	public function test_recent_searches(): void {
+		foreach ( array( 'flux', 'zzyzx', 'shipping' ) as $search ) {
+			$_GET[ SearchEntries::SEARCH_ARG ] = $search;
+			$this->sut->get_results_screen( self::TABS );
+		}
+
+		$_GET[ SearchEntries::SEARCH_ARG ] = 'qwxzy';
+		$html                              = (string) $this->sut->get_results_screen( self::TABS );
+		$_GET[ SearchEntries::SEARCH_ARG ] = 'shipping';
+		$this->sut->get_results_screen( self::TABS );
+		$_GET[ SearchEntries::SEARCH_ARG ] = 'zzyzx';
+		$again                             = (string) $this->sut->get_results_screen( self::TABS );
+
+		$this->assertStringContainsString( 'Or try one of your recent searches:', $html );
+		$this->assertStringContainsString( 'Searches that found nothing are not kept.', $html );
+		$this->assertStringContainsString( 'name="action" value="' . SettingsSearchUI::CLEAR_RECENT_ACTION . '"', $html );
+		$this->assertStringContainsString( 'name="_wpnonce" value="' . wp_create_nonce( SettingsSearchUI::CLEAR_RECENT_ACTION ) . '"', $html );
+		preg_match_all( '/wc_settings_search=([^"&]+)/', explode( '</ul>', explode( 'Or try one of your recent searches:', $html )[1] )[0], $matches );
+		$this->assertSame( array( 'shipping', 'flux' ), $matches[1], 'Most recent first, and only searches that found something' );
+		$this->assertStringNotContainsString( 'wc_settings_search=zzyzx', explode( '</ul>', explode( 'recent searches:', $again )[1] ?? '' )[0] );
+	}
+
+	/**
+	 * @testdox Should clear the recent searches of the user and go back to the results screen.
+	 */
+	public function test_clear_recent_searches(): void {
+		$recent = new RecentSearches();
+		$recent->init( new SearchOptions() );
+		$recent->add( 'tax' );
+		$back                 = admin_url( 'admin.php?page=wc-settings&wc_settings_search=zzyzx' );
+		$_POST['redirect_to'] = $back;
+		$_REQUEST['_wpnonce'] = wp_create_nonce( SettingsSearchUI::CLEAR_RECENT_ACTION );
+		$location             = '';
+		add_filter(
+			'wp_redirect',
+			function ( $url ) use ( &$location ) {
+				$location = $url;
+				throw new \RuntimeException( 'Redirected.' );
+			}
+		);
+
+		try {
+			$this->sut->handle_admin_post_clear_recent();
+			$this->fail( 'Expected a redirect.' );
+		} catch ( \RuntimeException $e ) {
+			unset( $e );
+		} finally {
+			unset( $_POST['redirect_to'], $_REQUEST['_wpnonce'] );
+		}
+
+		$this->assertSame( array(), $recent->get() );
+		$this->assertSame( $back, $location );
+	}
+
+	/**
+	 * @testdox Should not clear the recent searches without a valid nonce.
+	 */
+	public function test_clear_recent_searches_needs_a_nonce(): void {
+		$recent = new RecentSearches();
+		$recent->init( new SearchOptions() );
+		$recent->add( 'tax' );
+		$_REQUEST['_wpnonce'] = 'not-a-nonce';
+
+		try {
+			$this->sut->handle_admin_post_clear_recent();
+			$this->fail( 'Expected the request to be refused.' );
+		} catch ( \WPDieException $e ) {
+			unset( $e );
+		} finally {
+			unset( $_REQUEST['_wpnonce'] );
+		}
+
+		$this->assertSame( array( 'tax' ), $recent->get() );
+	}
+
+	/**
+	 * @testdox Should keep a search when a settings screen is opened from one of its results.
+	 */
+	public function test_opening_a_result_keeps_the_search(): void {
+		$_GET['tab']                          = 'advanced';
+		$_GET[ SearchEntries::SEARCH_ARG ]    = 'lost password';
+		$_GET[ SearchEntries::HIGHLIGHT_ARG ] = 'woocommerce_myaccount_lost_password_endpoint';
+		$recent                               = new RecentSearches();
+		$recent->init( new SearchOptions() );
+
+		try {
+			$this->sut->handle_admin_enqueue_scripts();
+		} finally {
+			unset( $_GET[ SearchEntries::HIGHLIGHT_ARG ] );
+		}
+
+		$this->assertSame( array( 'lost password' ), $recent->get() );
+
+		// Results that are tabs or sections have no setting to locate.
+		$_GET['tab']                       = 'checkout';
+		$_GET[ SearchEntries::SEARCH_ARG ] = 'payments';
+		$this->sut->handle_admin_enqueue_scripts();
+
+		$this->assertSame( array( 'payments', 'lost password' ), $recent->get() );
 	}
 
 	/**

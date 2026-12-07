@@ -29,6 +29,8 @@ class SearchOptions {
 	public const FILTER_LINKS_OPTION    = 'woocommerce_settings_search_filter_links';
 	public const HIGHLIGHT_OPTION       = 'woocommerce_settings_search_highlight';
 	public const BADGES_OPTION          = 'woocommerce_settings_search_badges';
+	public const SOURCE_BADGES_OPTION   = 'woocommerce_settings_search_source_badges';
+	public const RECENT_SEARCHES_OPTION = 'woocommerce_settings_search_recent_searches';
 	public const NETWORK_OPTION         = 'woocommerce_settings_search_network_requests';
 	public const SHORTCUT_OPTION        = 'woocommerce_settings_search_shortcut';
 
@@ -36,6 +38,8 @@ class SearchOptions {
 	public const MAX_PREVIEW_RESULTS     = 20;
 	public const DEFAULT_PER_PAGE        = SettingsSearch::DEFAULT_PER_PAGE;
 	public const MAX_PER_PAGE            = 100;
+	public const DEFAULT_RECENT_SEARCHES = 5;
+	public const MAX_RECENT_SEARCHES     = 20;
 
 	/**
 	 * Hook the section into the Advanced settings tab.
@@ -77,6 +81,17 @@ class SearchOptions {
 	 */
 	public function get_per_page(): int {
 		return $this->get_number( self::PER_PAGE_OPTION, self::DEFAULT_PER_PAGE, self::MAX_PER_PAGE );
+	}
+
+	/**
+	 * Get how many of the user's recent searches to keep and to suggest when a search finds nothing. Zero turns them off.
+	 *
+	 * @since 11.6.0
+	 *
+	 * @return int
+	 */
+	public function get_recent_searches(): int {
+		return $this->get_number( self::RECENT_SEARCHES_OPTION, self::DEFAULT_RECENT_SEARCHES, self::MAX_RECENT_SEARCHES, 0 );
 	}
 
 	/**
@@ -125,6 +140,17 @@ class SearchOptions {
 	 */
 	public function are_badges_enabled(): bool {
 		return 'no' !== get_option( self::BADGES_OPTION, 'yes' );
+	}
+
+	/**
+	 * Check if the results that come from a plugin show the name of the plugin.
+	 *
+	 * @since 11.6.0
+	 *
+	 * @return bool
+	 */
+	public function are_source_badges_enabled(): bool {
+		return 'yes' === get_option( self::SOURCE_BADGES_OPTION, 'no' );
 	}
 
 	/**
@@ -226,6 +252,20 @@ class SearchOptions {
 				'desc_tip'          => true,
 			),
 			array(
+				'title'             => __( 'Recent searches', 'woocommerce' ),
+				'desc'              => __( 'How many of your recent searches to suggest when a search finds nothing. Only the searches that found something are kept, and each user has their own. Set it to 0 to keep none.', 'woocommerce' ),
+				'id'                => self::RECENT_SEARCHES_OPTION,
+				'type'              => 'number',
+				'default'           => (string) self::DEFAULT_RECENT_SEARCHES,
+				'css'               => 'width: 80px;',
+				'custom_attributes' => array(
+					'min'  => '0',
+					'max'  => (string) self::MAX_RECENT_SEARCHES,
+					'step' => '1',
+				),
+				'desc_tip'          => true,
+			),
+			array(
 				'title'    => __( 'Results layout', 'woocommerce' ),
 				'desc'     => __( 'Grouping puts together the results of each page that are in the same settings tab, under the name of the tab.', 'woocommerce' ),
 				'id'       => self::LAYOUT_OPTION,
@@ -256,6 +296,13 @@ class SearchOptions {
 				'id'      => self::BADGES_OPTION,
 				'type'    => 'checkbox',
 				'default' => 'yes',
+			),
+			array(
+				'title'   => __( 'Plugin names', 'woocommerce' ),
+				'desc'    => __( 'Show the name of the plugin that each result comes from, for the results that don\'t come from WooCommerce', 'woocommerce' ),
+				'id'      => self::SOURCE_BADGES_OPTION,
+				'type'    => 'checkbox',
+				'default' => 'no',
 			),
 			array(
 				'title'    => __( 'Highlighting', 'woocommerce' ),
@@ -289,16 +336,17 @@ class SearchOptions {
 	}
 
 	/**
-	 * Get a whole number option, kept between 1 and a maximum.
+	 * Get a whole number option, kept between a minimum and a maximum.
 	 *
-	 * @param string $option  The option name.
+	 * @param string $option        The option name.
 	 * @param int    $default_value The value when the option is not set or is not a number.
-	 * @param int    $max     The highest accepted value.
+	 * @param int    $max           The highest accepted value.
+	 * @param int    $min           The lowest accepted value.
 	 * @return int
 	 */
-	private function get_number( string $option, int $default_value, int $max ): int {
+	private function get_number( string $option, int $default_value, int $max, int $min = 1 ): int {
 		$value = get_option( $option, $default_value );
 
-		return is_numeric( $value ) ? min( $max, max( 1, (int) $value ) ) : $default_value;
+		return is_numeric( $value ) ? min( $max, max( $min, (int) $value ) ) : $default_value;
 	}
 }
