@@ -688,7 +688,10 @@ class Embed_Test extends \Email_Editor_Integration_Test_Case {
 	/**
 	 * Test that an embed caption keeps the text alignment it sets itself.
 	 *
-	 * @dataProvider caption_alignment_provider
+	 * @testWith ["class=\"wp-element-caption\" style=\"text-align:center\"", "center"]
+	 *           ["class=\"wp-element-caption has-text-align-center\"", "center"]
+	 *           ["class=\"wp-element-caption has-text-align-right\"", "right"]
+	 *
 	 * @param string $figcaption_attrs Attributes on the figcaption tag.
 	 * @param string $expected_align Expected text alignment of the rendered caption.
 	 */
@@ -705,19 +708,6 @@ class Embed_Test extends \Email_Editor_Integration_Test_Case {
 		$rendered = $this->embed_renderer->render( $parsed_embed['innerHTML'], $parsed_embed, $this->rendering_context );
 
 		$this->assertStringContainsString( '<div class="wp-element-caption" style="text-align: ' . $expected_align . '; margin-top: 8px;">Aligned caption</div>', $rendered );
-	}
-
-	/**
-	 * Captions that set their own alignment through an inline style or a has-text-align-* class.
-	 *
-	 * @return array<string, array{0: string, 1: string}>
-	 */
-	public function caption_alignment_provider(): array {
-		return array(
-			'inline style center' => array( 'class="wp-element-caption" style="text-align:center"', 'center' ),
-			'class center'        => array( 'class="wp-element-caption has-text-align-center"', 'center' ),
-			'class right'         => array( 'class="wp-element-caption has-text-align-right"', 'right' ),
-		);
 	}
 
 	/**
