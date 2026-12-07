@@ -29,9 +29,9 @@ export type BackInStockFormStore = {
 	};
 };
 
-// Set by the server on the form and on the "already joined" notice.
+// Set by the server on the form and on each variation's "already joined" notice.
 type BackInStockFormContext = {
-	// Out of stock variations the shopper already signed up for.
+	// Out of stock variations the shopper already signed up for. A notice lists only its own.
 	signedUpVariationIds: number[];
 };
 

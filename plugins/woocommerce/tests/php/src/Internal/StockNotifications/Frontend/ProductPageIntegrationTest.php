@@ -448,24 +448,35 @@ class ProductPageIntegrationTest extends WC_Unit_Test_Case {
 	 * @testdox Should let the Interactivity API swap the form for the "already joined" notice when a joined variation is chosen in the Add to Cart + Options block.
 	 */
 	public function test_block_form_gives_way_to_notice_for_joined_variation(): void {
-		$product_id      = $this->create_and_visit_variable_product();
-		$out_of_stock_id = wc_get_product( $product_id )->get_children()[1];
+		$product_id            = $this->create_and_visit_variable_product();
+		$out_of_stock_id       = wc_get_product( $product_id )->get_children()[1];
+		$other_out_of_stock_id = ( new FixtureData() )->get_variation_product( $product_id, array( 'pa_color' => 'red-slug' ), array( 'stock_status' => ProductStockStatus::OUT_OF_STOCK ) )->get_id();
 		$this->log_in_customer_signed_up_for( $out_of_stock_id );
 
-		$markup = do_blocks( '<!-- wp:woocommerce/single-product {"productId":' . $product_id . '} --><!-- wp:woocommerce/add-to-cart-with-options /--><!-- /wp:woocommerce/single-product -->' );
+		$notification = new Notification();
+		$notification->set_status( NotificationStatus::ACTIVE );
+		$notification->set_product_id( $other_out_of_stock_id );
+		$notification->set_user_id( get_current_user_id() );
+		$notification->save();
 
-		$context = wp_json_encode( array( 'signedUpVariationIds' => array( $out_of_stock_id ) ) );
+		$markup = do_blocks( '<!-- wp:woocommerce/single-product {"productId":' . $product_id . '} --><!-- wp:woocommerce/add-to-cart-with-options /--><!-- /wp:woocommerce/single-product -->' );
 
 		$html = new \WP_HTML_Tag_Processor( $markup );
 		$this->assertTrue( $html->next_tag( array( 'class_name' => 'wc_bis_form' ) ), 'The form should render.' );
 		$this->assertSame( '!state.isVisible', $html->get_attribute( 'data-wp-bind--hidden' ), 'The store should show and hide the form.' );
-		$this->assertSame( $context, $html->get_attribute( 'data-wp-context' ), 'The form should know the joined variations.' );
+		$form_context = json_decode( (string) $html->get_attribute( 'data-wp-context' ), true );
+		$this->assertEqualsCanonicalizing( array( $out_of_stock_id, $other_out_of_stock_id ), $form_context['signedUpVariationIds'], 'The form should know the joined variations.' );
 
-		$this->assertTrue( $html->next_tag( array( 'class_name' => 'wc_bis_already_signed_up' ) ), 'The notice should render after the form.' );
-		$this->assertNotNull( $html->get_attribute( 'hidden' ), 'The notice should stay hidden until a joined variation is chosen.' );
-		$this->assertSame( 'woocommerce/back-in-stock-form', $html->get_attribute( 'data-wp-interactive' ), 'The notice should be driven by the Interactivity API.' );
-		$this->assertSame( '!state.isSignedUpNoticeVisible', $html->get_attribute( 'data-wp-bind--hidden' ), 'The store should show and hide the notice.' );
-		$this->assertSame( $context, $html->get_attribute( 'data-wp-context' ), 'The notice should know the joined variations.' );
+		$notice_ids = array();
+		while ( $html->next_tag( array( 'class_name' => 'wc_bis_already_signed_up' ) ) ) {
+			$variation_id = (int) $html->get_attribute( 'data-bis-variation-id' );
+			$notice_ids[] = $variation_id;
+			$this->assertNotNull( $html->get_attribute( 'hidden' ), 'The notice should stay hidden until its variation is chosen.' );
+			$this->assertSame( 'woocommerce/back-in-stock-form', $html->get_attribute( 'data-wp-interactive' ), 'The notice should be driven by the Interactivity API.' );
+			$this->assertSame( '!state.isSignedUpNoticeVisible', $html->get_attribute( 'data-wp-bind--hidden' ), 'The store should show and hide the notice.' );
+			$this->assertSame( wp_json_encode( array( 'signedUpVariationIds' => array( $variation_id ) ) ), $html->get_attribute( 'data-wp-context' ), 'The notice should show only for its own variation.' );
+		}
+		$this->assertEqualsCanonicalizing( array( $out_of_stock_id, $other_out_of_stock_id ), $notice_ids, 'A notice should render after the form for each joined variation.' );
 	}
 
 	/**
@@ -548,7 +559,7 @@ class ProductPageIntegrationTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should list the joined out of stock variations on the form and print one hidden "already joined" notice.
+	 * @testdox Should list the joined out of stock variations on the form and print a hidden "already joined" notice for each, built from its own sign-up.
 	 */
 	public function test_signed_up_variations_are_listed_on_the_form(): void {
 		$product_id = $this->create_and_visit_variable_product();
@@ -568,14 +579,28 @@ class ProductPageIntegrationTest extends WC_Unit_Test_Case {
 			$notification->save();
 		}
 
+		// Each notice should be built from its own variation's sign-up.
+		add_filter(
+			'woocommerce_customer_stock_notifications_already_signed_up_message_html',
+			fn( $pre, $product, Notification $notification ) => '<p>' . $notification->get_product_id() . '</p>',
+			10,
+			3
+		);
+
 		$ids = $this->render_signed_up_variation_ids( $markup );
 
 		$this->assertEqualsCanonicalizing( array( $out_of_stock_id, $other_out_of_stock_id ), $ids, 'Only the joined out of stock variations should be listed.' );
-		$this->assertSame( 1, substr_count( $markup, self::ALREADY_JOINED ), 'The notice should be printed once.' );
-		$html = new \WP_HTML_Tag_Processor( $markup );
-		$html->next_tag( array( 'class_name' => 'wc_bis_already_signed_up' ) );
-		$this->assertNotNull( $html->get_attribute( 'hidden' ), 'The notice should start hidden.' );
-		$this->assertSame( (string) $product_id, $html->get_attribute( 'data-bis-product-id' ), 'The notice should name the product its form is for.' );
+		$html       = new \WP_HTML_Tag_Processor( $markup );
+		$notice_ids = array();
+		while ( $html->next_tag( array( 'class_name' => 'wc_bis_already_signed_up' ) ) ) {
+			$this->assertNotNull( $html->get_attribute( 'hidden' ), 'The notice should start hidden.' );
+			$this->assertSame( (string) $product_id, $html->get_attribute( 'data-bis-product-id' ), 'The notice should name the product its form is for.' );
+			$notice_ids[] = (int) $html->get_attribute( 'data-bis-variation-id' );
+		}
+		$this->assertEqualsCanonicalizing( $ids, $notice_ids, 'There should be one notice per joined variation.' );
+		foreach ( $ids as $variation_id ) {
+			$this->assertStringContainsString( 'data-bis-variation-id="' . $variation_id . '" hidden><p>' . $variation_id . '</p></div>', $markup, 'The notice should show its variation\'s sign-up.' );
+		}
 	}
 
 	/**

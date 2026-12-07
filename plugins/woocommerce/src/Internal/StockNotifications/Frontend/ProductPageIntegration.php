@@ -166,10 +166,11 @@ class ProductPageIntegration {
 		}
 
 		// A new pass, as the loop above can leave the first one at the end of the markup.
+		// Each notice lists only its own variation, so it shows just for that one.
 		$html = new \WP_HTML_Tag_Processor( $html->get_updated_html() );
-		if ( $html->next_tag( array( 'class_name' => 'wc_bis_already_signed_up' ) ) ) {
+		while ( $html->next_tag( array( 'class_name' => 'wc_bis_already_signed_up' ) ) ) {
 			$html->set_attribute( 'data-wp-interactive', self::SCRIPT_MODULE );
-			$html->set_attribute( 'data-wp-context', $context );
+			$html->set_attribute( 'data-wp-context', (string) wp_json_encode( array( 'signedUpVariationIds' => array( absint( $html->get_attribute( 'data-bis-variation-id' ) ) ) ) ) );
 			$html->set_attribute( 'data-wp-bind--hidden', '!state.isSignedUpNoticeVisible' );
 		}
 
@@ -256,14 +257,15 @@ class ProductPageIntegration {
 			return;
 		}
 
-		// JS points a variable product's hidden form at the selected variation, and shows the
-		// "already joined" notice instead for the variations listed on the form.
+		// JS points a variable product's hidden form at the selected variation, and shows that
+		// variation's "already joined" notice instead for the variations listed on the form.
 		$signups = $this->get_current_user_variation_signups( $product );
 		$this->print_form( $product, false, array_keys( $signups ) );
 
-		if ( $signups ) {
-			echo '<div class="wc_bis_already_signed_up" data-bis-product-id="' . absint( $product->get_id() ) . '" hidden>';
-			$this->display_already_signed_up( $product, reset( $signups ) );
+		// One notice per variation, so the message filter gets each variation's own sign-up.
+		foreach ( $signups as $variation_id => $notification ) {
+			echo '<div class="wc_bis_already_signed_up" data-bis-product-id="' . absint( $product->get_id() ) . '" data-bis-variation-id="' . absint( $variation_id ) . '" hidden>';
+			$this->display_already_signed_up( $product, $notification );
 			echo '</div>';
 		}
 	}
