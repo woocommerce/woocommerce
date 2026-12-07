@@ -648,8 +648,11 @@ class DataStore extends ReportsDataStore implements DataStoreInterface {
 		$this->subquery->clear_sql_clause( 'select' );
 		$this->subquery->add_sql_clause( 'select', $selections );
 		// Break ties by customer ID so pages neither repeat nor skip customers with the same sort value.
-		$customer_lookup_table = self::get_db_table_name();
-		$this->subquery->add_sql_clause( 'order_by', $this->get_sql_clause( 'order_by' ) . ", {$customer_lookup_table}.customer_id" );
+		$order_by = $this->get_sql_clause( 'order_by' );
+		if ( '' !== $order_by ) {
+			$customer_lookup_table = self::get_db_table_name();
+			$this->subquery->add_sql_clause( 'order_by', "{$order_by}, {$customer_lookup_table}.customer_id" );
+		}
 		$this->subquery->add_sql_clause( 'limit', $this->get_sql_clause( 'limit' ) );
 
 		$customer_data = $wpdb->get_results(

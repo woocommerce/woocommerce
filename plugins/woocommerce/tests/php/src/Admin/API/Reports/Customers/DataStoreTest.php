@@ -47,4 +47,61 @@ class DataStoreTest extends WC_Unit_Test_Case {
 		$this->assertCount( 40, array_unique( $pages ), 'Every customer appears on exactly one page.' );
 		$this->assertSame( $ids, $pages, 'None of them has a registration date, so the customer ID decides.' );
 	}
+
+	/**
+	 * @testdox Should end the sort of the customer query with the customer ID, whatever the sort column.
+	 */
+	public function test_order_by_ends_with_customer_id(): void {
+		global $wpdb;
+		$wpdb->insert( CustomersDataStore::get_db_table_name(), array( 'email' => 'sorted@example.test' ) );
+		$id = (int) $wpdb->insert_id;
+
+		$order_by = array();
+		$capture  = function ( $clauses ) use ( &$order_by ) {
+			$order_by = $clauses;
+			return $clauses;
+		};
+		add_filter( 'woocommerce_analytics_clauses_order_by_customers_subquery', $capture );
+
+		( new CustomersDataStore() )->get_data(
+			array(
+				'customers'           => array( $id ),
+				'orderby'             => 'date_registered',
+				'order'               => 'desc',
+				'order_before'        => '',
+				'order_after'         => '',
+				'force_cache_refresh' => true,
+			)
+		);
+		remove_filter( 'woocommerce_analytics_clauses_order_by_customers_subquery', $capture );
+
+		$this->assertStringEndsWith( CustomersDataStore::get_db_table_name() . '.customer_id', implode( ' ', $order_by ) );
+	}
+
+	/**
+	 * @testdox Should leave out the sort, without a stray tie-break, when a subclass supplies no sort clause.
+	 */
+	public function test_no_order_by_without_sort_clause(): void {
+		global $wpdb;
+		$wpdb->insert( CustomersDataStore::get_db_table_name(), array( 'email' => 'unsorted@example.test' ) );
+		$id = (int) $wpdb->insert_id;
+
+		$data_store = new class() extends CustomersDataStore {
+			// phpcs:ignore Squiz.Commenting.FunctionComment.Missing
+			protected function add_order_by_sql_params( $query_args ) {
+				$this->clear_sql_clause( 'order_by' );
+			}
+		};
+		$data       = $data_store->get_data(
+			array(
+				'customers'           => array( $id ),
+				'order_before'        => '',
+				'order_after'         => '',
+				'fields'              => array( 'id' ),
+				'force_cache_refresh' => true,
+			)
+		);
+
+		$this->assertSame( array( $id ), array_map( 'intval', array_column( $data->data, 'id' ) ) );
+	}
 }
