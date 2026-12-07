@@ -143,7 +143,7 @@ When WP Consent API is not active, the package defaults to allowing all tracking
 
 Only stores with ClickHouse enabled (`woocommerce_analytics_clickhouse_enabled`) record found-from pages, since only the ClickHouse events use them. Adding a product to the cart stores on the cart item the name of the page it was found on:
 
--   On the product's own page, or a grouped product page that lists it: the page that led there.
+-   On the product's own page, or a grouped product page that lists it: the page that led there. A grouped product page that is not published, or is password protected, counts as anywhere else, so the cart never reveals which products it lists.
 -   Anywhere else, such as a product grid or another product's related products: the page the button was pressed on.
 
 The first add wins: adding the same item again keeps its page.

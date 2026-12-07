@@ -152,8 +152,8 @@ class Found_From {
 	/**
 	 * The page name to credit for adding a product to the cart in this request.
 	 *
-	 * On the product's own page, or a grouped product page listing it, it is the page that led there. Anywhere else,
-	 * such as a grid or another product's related products, it is the page the button was pressed on.
+	 * On the product's own page, or a published grouped product page listing it, it is the page that led there.
+	 * Anywhere else, such as a grid or another product's related products, it is the page the button was pressed on.
 	 *
 	 * @param int $product_id Product id (the parent for variations).
 	 * @return string Page name, or an empty string when unknown.
@@ -206,7 +206,7 @@ class Found_From {
 	}
 
 	/**
-	 * Whether a page is the product's own page, or a grouped product page that lists it.
+	 * Whether a page is the product's own page, or a published grouped product page that lists it.
 	 *
 	 * @param string $name       Page name.
 	 * @param int    $product_id Product id.
