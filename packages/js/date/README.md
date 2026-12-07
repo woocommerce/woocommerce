@@ -22,6 +22,12 @@ The `date` package makes use of the global `window.wcSettings.timeZone`.  If a t
 <dt><a href="#appendTimestamp">appendTimestamp</a> ⇒ <code>string</code></dt>
 <dd><p>Adds timestamp to a string date.</p>
 </dd>
+<dt><a href="#getComparePeriods">getComparePeriods(period, [after], [before])</a> ⇒ <code>Array</code></dt>
+<dd><p>Get the compare options that make sense for a period.</p>
+</dd>
+<dt><a href="#getValidCompare">getValidCompare(period, compare, [after], [before])</a> ⇒ <code>string</code></dt>
+<dd><p>Get a compare value that is offered for the period, falling back to the first option.</p>
+</dd>
 <dt><a href="#getDateValue">getDateValue</a> ⇒ <code><a href="#DateValue">DateValue</a></code></dt>
 <dd><p>Get a DateValue object for a period described by a period, compare value, and start/end
 dates, for custom dates.</p>
@@ -118,6 +124,38 @@ Adds timestamp to a string date.
 | date | <code>moment.Moment</code> | Date as a moment object. |
 | timeOfDay | <code>string</code> | Either `start`, `now` or `end` of the day. |
 
+<a name="getComparePeriods"></a>
+
+### getComparePeriods(period, [after], [before]) ⇒ <code>Array</code>
+Get the compare options that make sense for a period. A range is compared to the
+previous range of the same unit, or to the same range in a larger unit, without
+repeating an option that gives the same dates as the previous period.
+A multi-day custom range or an unknown period gets the generic `periods` options.
+
+**Kind**: global function
+**Returns**: <code>Array</code> - compare options as `{ value, label }`, the first one is the default
+
+| Param | Type | Description |
+| --- | --- | --- |
+| period | <code>string</code> | period value, ie `last_week` |
+| [after] | <code>Object</code> | after date, read only for a custom period |
+| [before] | <code>Object</code> | before date, read only for a custom period |
+
+<a name="getValidCompare"></a>
+
+### getValidCompare(period, compare, [after], [before]) ⇒ <code>string</code>
+Get a compare value that is offered for the period, falling back to the first option.
+
+**Kind**: global function
+**Returns**: <code>string</code> - a compare value offered for the period
+
+| Param | Type | Description |
+| --- | --- | --- |
+| period | <code>string</code> | period value, ie `last_week` |
+| compare | <code>string</code> | compare value, ie `previous_year` |
+| [after] | <code>Object</code> | after date if custom period |
+| [before] | <code>Object</code> | before date if custom period |
+
 <a name="getDateValue"></a>
 
 ### getDateValue ⇒ [<code>DateValue</code>](#DateValue)
@@ -130,7 +168,7 @@ dates, for custom dates.
 | Param | Type | Description |
 | --- | --- | --- |
 | period | <code>string</code> | the chosen period |
-| compare | <code>string</code> | `previous_period` or `previous_year` |
+| compare | <code>string</code> | a compare value offered by `getComparePeriods()`, ie `previous_year` |
 | [after] | <code>Object</code> | after date if custom period |
 | [before] | <code>Object</code> | before date if custom period |
 
@@ -227,7 +265,7 @@ Get the previous date for either the previous period of year.
 | date | <code>string</code> | Base date |
 | date1 | <code>string</code> | primary start |
 | date2 | <code>string</code> | secondary start |
-| compare | <code>string</code> | `previous_period`  or `previous_year` |
+| compare | <code>string</code> | a compare value such as `previous_period`, read only when `shift` is not given |
 | interval | <code>string</code> | interval |
 
 <a name="toMoment"></a>
@@ -274,7 +312,7 @@ Get a DateValue object for a period prior to the current period.
 | Param | Type | Description |
 | --- | --- | --- |
 | period | <code>string</code> | the chosen period |
-| compare | <code>string</code> | `previous_period` or `previous_year` |
+| compare | <code>string</code> | a compare value offered by `getComparePeriods()`, ie `previous_year` |
 
 <a name="getCurrentPeriod"></a>
 
@@ -288,7 +326,7 @@ and ends on the current day.
 | Param | Type | Description |
 | --- | --- | --- |
 | period | <code>string</code> | the chosen period |
-| compare | <code>string</code> | `previous_period` or `previous_year` |
+| compare | <code>string</code> | a compare value offered by `getComparePeriods()`, ie `previous_year` |
 
 <a name="getAllowedIntervalsForQuery"></a>
 
