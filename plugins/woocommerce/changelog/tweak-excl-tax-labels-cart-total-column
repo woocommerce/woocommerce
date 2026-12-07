@@ -1,0 +1,4 @@
+Significance: patch
+Type: tweak
+
+Label prices without tax "excl." to match "incl.", and title the classic cart's line total column "Total".
