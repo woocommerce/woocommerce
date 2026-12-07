@@ -236,6 +236,11 @@ a.added_to_cart {
 	font-size: var(--wp--preset--font-size--small);
 }
 
+// A font size set on a block (preset class or inline style) reaches its select.
+:where(.woocommerce-page :is([class*="-font-size"], [style*="font-size"]) select) {
+	font-size: inherit;
+}
+
 .woocommerce {
 
 	form {
