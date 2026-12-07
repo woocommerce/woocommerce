@@ -43,6 +43,8 @@ export function parseCsvRecords( text: string, delimiter: string ): string[][] {
 	let record: string[] = [];
 	let field = '';
 	let inQuotes = false;
+	// fgetcsv() opens a quoted part only once per field; later quotes are text.
+	let wasQuoted = false;
 
 	for ( let i = 0; i < text.length; i++ ) {
 		const char = text[ i ];
@@ -57,11 +59,20 @@ export function parseCsvRecords( text: string, delimiter: string ): string[][] {
 			} else {
 				field += char;
 			}
-		} else if ( char === '"' && field === '' ) {
+		} else if (
+			char === '"' &&
+			! wasQuoted &&
+			/^[ \t\v\f]*$/.test( field )
+		) {
+			// Like fgetcsv(), spaces and tabs in front of an opening quote
+			// are dropped, so the record numbering matches the server's.
+			field = '';
 			inQuotes = true;
+			wasQuoted = true;
 		} else if ( char === delimiter ) {
 			record.push( field );
 			field = '';
+			wasQuoted = false;
 		} else if ( char === '\n' || char === '\r' ) {
 			if ( char === '\r' && text[ i + 1 ] === '\n' ) {
 				i++;
@@ -70,6 +81,7 @@ export function parseCsvRecords( text: string, delimiter: string ): string[][] {
 			records.push( record );
 			record = [];
 			field = '';
+			wasQuoted = false;
 		} else {
 			field += char;
 		}

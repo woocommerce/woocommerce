@@ -66,6 +66,36 @@ describe( 'parseCsvRecords', () => {
 		] );
 	} );
 
+	// fgetcsv() drops spaces and tabs in front of an opening quote, so a quoted
+	// line break there must not split the record.
+	it( 'opens a quoted field after leading spaces or tabs, like fgetcsv', () => {
+		const text =
+			'order_id,tracking_number,tracking_url\n' +
+			'12, "hello\nworld",https://example.org\n' +
+			'13,\t"a,b",https://example.org\n' +
+			'99999,bad,https://example.org\n';
+		expect( parseCsvRecords( text, ',' ) ).toEqual( [
+			[ 'order_id', 'tracking_number', 'tracking_url' ],
+			[ '12', 'hello\nworld', 'https://example.org' ],
+			[ '13', 'a,b', 'https://example.org' ],
+			[ '99999', 'bad', 'https://example.org' ],
+		] );
+	} );
+
+	it( 'reads quotes after a closed quoted part as text, like fgetcsv', () => {
+		// Opening a second quoted part would swallow the line break.
+		expect( parseCsvRecords( 'a,"" "x\nb,c\n', ',' ) ).toEqual( [
+			[ 'a', ' "x' ],
+			[ 'b', 'c' ],
+		] );
+	} );
+
+	it( 'keeps leading spaces of an unquoted field and a quote inside a field', () => {
+		expect( parseCsvRecords( 'a,  b ,x"y\n', ',' ) ).toEqual( [
+			[ 'a', '  b ', 'x"y' ],
+		] );
+	} );
+
 	it( 'keeps blank, comma-only and whitespace-only records at their physical indexes', () => {
 		expect(
 			parseCsvRecords(
@@ -105,6 +135,15 @@ describe( 'buildFailedRowsCsv', () => {
 			'9,T-2,"Order not found for order number ""9""."'
 		);
 		expect( lines ).toHaveLength( 2 );
+	} );
+
+	it( 'exports the row the server numbered after a quoted line break behind a space', () => {
+		const file = 'order,tracking\n12, "hello\nworld"\n99999,bad\n';
+		const csv = buildFailedRowsCsv( file, ',', failed );
+
+		expect( csv.split( '\r\n' )[ 1 ] ).toBe(
+			'99999,bad,"Order not found for order number ""9""."'
+		);
 	} );
 
 	it( 'quotes a reason that contains the semicolon delimiter', () => {
