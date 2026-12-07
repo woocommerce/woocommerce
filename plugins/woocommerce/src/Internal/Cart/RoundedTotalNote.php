@@ -101,7 +101,7 @@ class RoundedTotalNote implements RegisterHooksInterface {
 			return $subtotal_html;
 		}
 
-		return $this->render( $subtotal_html, $this->get_line_note( $cart_item ) );
+		return $this->render( $subtotal_html, $this->get_line_note( $cart_item ), $this->get_tooltip_id( 'cart', $cart_item ) );
 	}
 
 	/**
@@ -116,7 +116,7 @@ class RoundedTotalNote implements RegisterHooksInterface {
 			return $quantity_html;
 		}
 
-		return $this->render( $quantity_html, $this->get_line_note( $cart_item ) );
+		return $this->render( $quantity_html, $this->get_line_note( $cart_item ), $this->get_tooltip_id( 'mini-cart', $cart_item ) );
 	}
 
 	/**
@@ -131,7 +131,7 @@ class RoundedTotalNote implements RegisterHooksInterface {
 			return $subtotal_html;
 		}
 
-		return $this->render( $subtotal_html, $this->get_subtotal_note( WC()->cart ) );
+		return $this->render( $subtotal_html, $this->get_subtotal_note( WC()->cart ), $this->get_tooltip_id( 'subtotal' ) );
 	}
 
 	/**
@@ -259,6 +259,27 @@ class RoundedTotalNote implements RegisterHooksInterface {
 	}
 
 	/**
+	 * Get a tooltip ID from where the total is and its cart item, so it stays the same when the Mini-Cart widget
+	 * refreshes over AJAX. IDs from wp_unique_id() restart on every request, so a refreshed total could reuse the ID of
+	 * another total already on the page, and its button would describe the wrong note.
+	 *
+	 * @param string $context   Where the total is: "cart", "mini-cart" or "subtotal".
+	 * @param array  $cart_item Cart item, for line totals.
+	 * @return string
+	 */
+	private function get_tooltip_id( string $context, array $cart_item = array() ): string {
+		$prefix = 'wc-rounded-total-info-' . $context;
+
+		if ( 'subtotal' === $context ) {
+			return $prefix;
+		}
+
+		$key = is_string( $cart_item['key'] ?? null ) ? sanitize_key( $cart_item['key'] ) : '';
+
+		return '' !== $key ? $prefix . '-' . $key : wp_unique_id( $prefix . '-' );
+	}
+
+	/**
 	 * Make an amount a button, with an info icon before it, that opens the note in a tooltip.
 	 *
 	 * The tooltip is a native popover; wc-rounded-total-info.js also opens it on hover and focus and places it. The
@@ -266,16 +287,16 @@ class RoundedTotalNote implements RegisterHooksInterface {
 	 *
 	 * @param string      $amount_html Amount HTML.
 	 * @param string|null $note        Plain text note.
+	 * @param string      $id          Tooltip ID.
 	 * @return string
 	 */
-	private function render( string $amount_html, ?string $note ): string {
+	private function render( string $amount_html, ?string $note, string $id ): string {
 		if ( null === $note ) {
 			return $amount_html;
 		}
 
 		$this->enqueue_assets();
 
-		$id          = wp_unique_id( 'wc-rounded-total-info-' );
 		$amount_safe = ! $this->has_interactive_content( $amount_html );
 
 		return sprintf(

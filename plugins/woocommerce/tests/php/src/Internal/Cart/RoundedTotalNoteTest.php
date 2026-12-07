@@ -119,6 +119,23 @@ class RoundedTotalNoteTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Gives each tooltip an ID from its cart item, the same on every render, and different in the cart and the Mini-Cart widget.
+	 */
+	public function test_tooltip_ids_come_from_the_cart_item(): void {
+		$cart_item = $this->add_to_cart( '1.66', 3, 'yes', 'no', 'incl', 'GB' );
+		add_filter( 'woocommerce_is_cart', '__return_true' );
+		$row = $this->sut->add_cart_item_subtotal_note( 'ROW', $cart_item );
+		remove_filter( 'woocommerce_is_cart', '__return_true' );
+		$widget = $this->sut->add_mini_cart_item_quantity_note( 'ROW', $cart_item );
+		// The widget again, as a Mini-Cart refresh over AJAX would render it.
+		$refreshed = $this->sut->add_mini_cart_item_quantity_note( 'ROW', $cart_item );
+
+		$this->assertStringContainsString( 'popovertarget="wc-rounded-total-info-cart-' . $cart_item['key'] . '"', $row );
+		$this->assertStringContainsString( 'popovertarget="wc-rounded-total-info-mini-cart-' . $cart_item['key'] . '"', $widget );
+		$this->assertSame( $widget, $refreshed );
+	}
+
+	/**
 	 * @testdox Loads the assets with a classic Mini-Cart, even an empty one, so totals added later over AJAX work too.
 	 */
 	public function test_enqueues_assets_with_classic_mini_cart(): void {
