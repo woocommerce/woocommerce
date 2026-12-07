@@ -15,6 +15,8 @@ use Automattic\WooCommerce\Tests\Blocks\Helpers\FixtureData;
 use Automattic\WooCommerce\StoreApi\Routes\V1\Checkout as CheckoutRoute;
 use Automattic\WooCommerce\StoreApi\Routes\V1\CheckoutOrder as CheckoutOrderRoute;
 use Automattic\WooCommerce\StoreApi\SchemaController;
+use Automattic\WooCommerce\StoreApi\Utilities\OrderController;
+use Automattic\WooCommerce\StoreApi\Utilities\SessionConcurrencyGuard;
 use Automattic\WooCommerce\Blocks\Package;
 use Automattic\WooCommerce\Blocks\Domain\Services\CheckoutFields;
 use Automattic\WooCommerce\Enums\OrderStatus;
@@ -4554,6 +4556,70 @@ class Checkout extends \WP_Test_REST_TestCase {
 	}
 
 	/**
+	 * @testdox GET checkout succeeds when another request changed the session, while placing an order is still refused.
+	 */
+	public function test_get_succeeds_when_persisted_session_changed(): void {
+		// Simulate another request saving the session after this one loaded it.
+		SessionConcurrencyGuard::capture( WC()->session, array( 'simulated' => 'stale' ) );
+
+		$response = $this->dispatch_store_api_request( 'GET', '/wc/store/v1/checkout' );
+		$this->assertSame( 200, $response->get_status(), print_r( $response->get_data(), true ) );
+		$this->assertSame( 0, $response->get_data()['order_id'] );
+
+		$response = $this->dispatch_store_api_request(
+			'POST',
+			'/wc/store/v1/checkout',
+			array(
+				'billing_address'  => (object) $this->get_fallback_billing_address(),
+				'shipping_address' => (object) $this->get_fallback_billing_address(),
+				'payment_method'   => WC_Gateway_BACS::ID,
+			)
+		);
+		$this->assertSame( 409, $response->get_status() );
+		$this->assertSame( 'woocommerce_rest_checkout_session_changed', $response->get_data()['code'] );
+	}
+
+	/**
+	 * @testdox GET checkout returns the stored draft order without saving it when another request changed the session.
+	 */
+	public function test_get_does_not_update_draft_order_when_persisted_session_changed(): void {
+		$order = new \WC_Order();
+		foreach ( wc()->cart->get_cart() as $cart_item ) {
+			$order->add_product( $cart_item['data'], $cart_item['quantity'] );
+		}
+		$order->set_status( OrderStatus::PENDING );
+		$order->set_cart_hash( wc()->cart->get_cart_hash() );
+		$order->calculate_totals();
+		$order->save();
+		wc()->session->set( 'store_api_draft_order', $order->get_id() );
+
+		$saves = 0;
+		$count = function ( $saved_order ) use ( &$saves, $order ) {
+			if ( $saved_order->get_id() === $order->get_id() ) {
+				++$saves;
+			}
+		};
+		add_action( 'woocommerce_before_order_object_save', $count );
+
+		try {
+			$response = $this->dispatch_store_api_request( 'GET', '/wc/store/v1/checkout' );
+			$this->assertSame( 200, $response->get_status(), print_r( $response->get_data(), true ) );
+			$this->assertSame( $order->get_id(), $response->get_data()['order_id'], 'Setup: GET should reuse the pending order.' );
+			$this->assertGreaterThan( 0, $saves, 'Setup: GET should update the order when the session is unchanged.' );
+
+			$saves = 0;
+			SessionConcurrencyGuard::capture( WC()->session, array( 'simulated' => 'stale' ) );
+
+			$response = $this->dispatch_store_api_request( 'GET', '/wc/store/v1/checkout' );
+			$this->assertSame( 200, $response->get_status(), print_r( $response->get_data(), true ) );
+			$this->assertSame( $order->get_id(), $response->get_data()['order_id'] );
+			$this->assertSame( 0, $saves, 'GET must not overwrite the order with session data another request replaced.' );
+		} finally {
+			remove_action( 'woocommerce_before_order_object_save', $count );
+		}
+	}
+
+	/**
 	 * GET /wc/store/v1/checkout against a populated cart must not create a draft order.
 	 *
 	 * Prior to 10.8.0, simply rendering the checkout block triggered a draft order creation
@@ -5570,6 +5636,22 @@ class Checkout extends \WP_Test_REST_TestCase {
 		WC()->customer->set_billing_state( 'AUK' );
 
 		$this->assertFalse( $checker->is_draft( $order ), 'The shop state on the shop country is a real state whatever the case of the country code, so it is a move.' );
+	}
+
+	/**
+	 * Dispatches a Store API request with a valid nonce.
+	 *
+	 * @param string $method HTTP method.
+	 * @param string $route  Route path.
+	 * @param array  $body   Body parameters.
+	 * @return \WP_REST_Response
+	 */
+	private function dispatch_store_api_request( string $method, string $route, array $body = array() ): \WP_REST_Response {
+		$request = new \WP_REST_Request( $method, $route );
+		$request->set_header( 'Nonce', wp_create_nonce( 'wc_store_api' ) );
+		$request->set_body_params( $body );
+
+		return rest_get_server()->dispatch( $request );
 	}
 
 	/**
