@@ -144,4 +144,77 @@ describe( 'ImporterSummaryPanel', () => {
 			[ '3', 'Failed', 'X-9', 'Order not found.' ],
 		] );
 	} );
+
+	it.each( [
+		[ 'protocol-relative', '//evil.test/wp-admin/post.php?post=13' ],
+		[ 'script', 'javascript:alert(1)' ],
+		[ 'look-alike host', `${ window.location.origin }.evil.test/x` ],
+	] )( 'does not link a %s URL', ( _label, url ) => {
+		renderRows( [
+			{
+				row: 2,
+				status: 'created',
+				message: 'Fulfillment created.',
+				order_number: '1001',
+				order_id: 12,
+				order_edit_url: url,
+			},
+		] );
+
+		expect( screen.getByText( '1001' ) ).toBeInTheDocument();
+		expect( screen.queryByRole( 'link' ) ).not.toBeInTheDocument();
+	} );
+
+	it( 'links a relative edit URL on this site', () => {
+		renderRows( [
+			{
+				row: 2,
+				status: 'created',
+				message: 'Fulfillment created.',
+				order_number: '1001',
+				order_id: 12,
+				order_edit_url: '/wp-admin/post.php?post=12&action=edit',
+			},
+		] );
+
+		expect( screen.getByRole( 'link', { name: /1001/ } ) ).toHaveAttribute(
+			'href',
+			'/wp-admin/post.php?post=12&action=edit'
+		);
+	} );
+
+	it( 'shows the order ID when the row has no order number', () => {
+		renderRows( [
+			{
+				row: 2,
+				status: 'created',
+				message: 'Fulfillment created.',
+				order_number: '',
+				order_id: 77,
+			},
+		] );
+
+		expect( screen.getByText( '77' ) ).toBeInTheDocument();
+	} );
+
+	it( 'moves focus to the first new row after "Show more"', () => {
+		renderRows(
+			Array.from( { length: 150 }, ( _, index ) => ( {
+				row: index + 2,
+				status: 'created' as const,
+				message: 'Fulfillment created.',
+				order_number: String( 1000 + index ),
+			} ) )
+		);
+		const button = screen.getByRole( 'button', { name: /show more/i } );
+		button.focus();
+
+		fireEvent.click( button );
+
+		// The button is gone with the last page, so focus must not drop to the body.
+		expect(
+			screen.queryByRole( 'button', { name: /show more/i } )
+		).not.toBeInTheDocument();
+		expect( screen.getByText( '1100' ).closest( 'tr' ) ).toHaveFocus();
+	} );
 } );

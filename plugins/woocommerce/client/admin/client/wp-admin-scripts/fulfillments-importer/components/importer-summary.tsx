@@ -1,7 +1,13 @@
 /**
  * External dependencies
  */
-import React, { useCallback, useMemo, useState } from 'react';
+import React, {
+	useCallback,
+	useEffect,
+	useMemo,
+	useRef,
+	useState,
+} from 'react';
 import { __, sprintf } from '@wordpress/i18n';
 import { Button } from '@wordpress/components';
 import { Badge, Link, Stack } from '@wordpress/ui';
@@ -81,10 +87,20 @@ const ImporterSummaryPanel: React.FC< Props > = ( { summary } ) => {
 
 	const hasMore = rows.length > visibleCount;
 
-	const handleShowMore = useCallback(
-		() => setVisibleCount( ( current ) => current + ROWS_PER_PAGE ),
-		[]
-	);
+	// "Show more" goes away with the last page, so focus moves to the first
+	// row it added; that also tells a screen reader user where the new rows start.
+	const firstNewRowRef = useRef< HTMLTableRowElement >( null );
+	const [ firstNewRow, setFirstNewRow ] = useState< number | null >( null );
+	useEffect( () => {
+		if ( firstNewRow !== null ) {
+			firstNewRowRef.current?.focus();
+		}
+	}, [ firstNewRow ] );
+
+	const handleShowMore = useCallback( () => {
+		setFirstNewRow( visibleCount );
+		setVisibleCount( visibleCount + ROWS_PER_PAGE );
+	}, [ visibleCount ] );
 
 	let resultsBlock: React.ReactNode = null;
 	if ( rows.length > 0 ) {
@@ -113,8 +129,18 @@ const ImporterSummaryPanel: React.FC< Props > = ( { summary } ) => {
 						</tr>
 					</thead>
 					<tbody>
-						{ visibleRows.map( ( row ) => (
-							<tr key={ row.row }>
+						{ visibleRows.map( ( row, index ) => (
+							<tr
+								key={ row.row }
+								ref={
+									index === firstNewRow
+										? firstNewRowRef
+										: undefined
+								}
+								tabIndex={
+									index === firstNewRow ? -1 : undefined
+								}
+							>
 								<td>{ row.row }</td>
 								<td>
 									<Badge
