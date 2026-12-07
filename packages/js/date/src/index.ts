@@ -152,10 +152,7 @@ const compareOptions: Record<
 		},
 		{
 			value: 'previous_year_match_day_of_week',
-			label: __(
-				'Same day last year (match day of week)',
-				'woocommerce'
-			),
+			label: __( 'Same weekday last year', 'woocommerce' ),
 		},
 	],
 	week: [
@@ -169,10 +166,7 @@ const compareOptions: Record<
 		},
 		{
 			value: 'previous_year_match_day_of_week',
-			label: __(
-				'Same week last year (match day of week)',
-				'woocommerce'
-			),
+			label: __( 'Same weekdays last year', 'woocommerce' ),
 		},
 	],
 	month: [

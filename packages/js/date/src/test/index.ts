@@ -1686,7 +1686,7 @@ describe( 'getComparePeriods', () => {
 			'previous_week: Same day last week',
 			'previous_month: Same day last month',
 			'previous_year: Same day last year',
-			'previous_year_match_day_of_week: Same day last year (match day of week)',
+			'previous_year_match_day_of_week: Same weekday last year',
 		];
 		expect( values( 'today' ) ).toEqual( dayOptions );
 		expect( values( 'yesterday' ) ).toEqual( dayOptions );
@@ -1699,7 +1699,7 @@ describe( 'getComparePeriods', () => {
 		expect( values( 'last_week' ) ).toEqual( [
 			'previous_period: Previous week',
 			'previous_year: Same week last year',
-			'previous_year_match_day_of_week: Same week last year (match day of week)',
+			'previous_year_match_day_of_week: Same weekdays last year',
 		] );
 		expect( values( 'month' ) ).toEqual( [
 			'previous_period: Previous period',
@@ -1930,9 +1930,7 @@ describe( 'secondary range shift', () => {
 			before: '2025-03-15',
 		} );
 		expect( secondary.after.format( isoDateFormat ) ).toBe( '2024-03-16' );
-		expect( secondary.label ).toBe(
-			'Same day last year (match day of week)'
-		);
+		expect( secondary.label ).toBe( 'Same weekday last year' );
 	} );
 
 	it( 'ends a year shifted current period on the same calendar day a year earlier', () => {
