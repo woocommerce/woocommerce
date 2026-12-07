@@ -507,38 +507,36 @@ class Embed_Test extends \Email_Editor_Integration_Test_Case {
 	}
 
 	/**
-	 * Test that an oEmbed thumbnail is requested at twice the layout width and the box takes the video's shape.
-	 * The player size wins over the thumbnail size, since a thumbnail can be letterboxed.
+	 * Test that an oEmbed thumbnail is requested at twice the 612px layout width and the box takes the video's shape:
+	 * the player size, which wins over a letterboxed thumbnail, else the thumbnail size.
+	 *
+	 * @dataProvider provide_oembed_video_shapes
+	 *
+	 * @param string $provider      Provider slug.
+	 * @param string $url           Video URL.
+	 * @param string $endpoint      Part of the provider's oEmbed endpoint URL.
+	 * @param array  $response      oEmbed response fields besides the type.
+	 * @param string $expected_size Expected Outlook box size.
 	 */
-	public function test_oembed_thumbnail_is_requested_at_2x_and_box_matches_video_shape(): void {
+	public function test_oembed_thumbnail_is_requested_at_2x_and_box_matches_video_shape( string $provider, string $url, string $endpoint, array $response, string $expected_size ): void {
 		$requested_url   = '';
-		$filter_callback = function ( $preempt, $args, $url ) use ( &$requested_url ) {
-			if ( strpos( $url, 'vimeo.com/api/oembed' ) !== false ) {
-				$requested_url = $url;
+		$filter_callback = function ( $preempt, $args, $request_url ) use ( &$requested_url, $endpoint, $response ) {
+			if ( strpos( $request_url, $endpoint ) !== false ) {
+				$requested_url = $request_url;
 				return array(
 					'response' => array( 'code' => 200 ),
-					'body'     => wp_json_encode(
-						array(
-							'type'             => 'video',
-							'width'            => 1224,
-							'height'           => 918,
-							'thumbnail_url'    => self::MOCK_THUMBNAIL_HOST . '/video/987654321-d_1280x720.jpg',
-							'thumbnail_width'  => 1280,
-							'thumbnail_height' => 720,
-						)
-					),
+					'body'     => wp_json_encode( array_merge( array( 'type' => 'video' ), $response ) ),
 				);
 			}
 			return $preempt;
 		};
 		add_filter( 'pre_http_request', $filter_callback, 10, 3 );
 
-		$url          = 'https://vimeo.com/987654321';
 		$parsed_block = array(
 			'blockName' => 'core/embed',
 			'attrs'     => array(
 				'url'              => $url,
-				'providerNameSlug' => 'vimeo',
+				'providerNameSlug' => $provider,
 			),
 			'innerHTML' => '<figure class="wp-block-embed is-type-video"><div class="wp-block-embed__wrapper">' . $url . '</div></figure>',
 		);
@@ -550,9 +548,42 @@ class Embed_Test extends \Email_Editor_Integration_Test_Case {
 		}
 
 		$this->assertStringContainsString( 'maxwidth=1224', $requested_url );
-		$this->assertStringContainsString( '987654321-d_1280x720.jpg', $rendered );
-		// The 4:3 player at the 612px layout width, not the 16:9 thumbnail (344px tall).
-		$this->assertStringContainsString( 'style="width:612px;height:459px;"', $rendered );
+		$this->assertStringContainsString( $response['thumbnail_url'], $rendered );
+		$this->assertStringContainsString( 'style="' . $expected_size . ';"', $rendered );
+	}
+
+	/**
+	 * Provider oEmbed responses and the box size each needs.
+	 *
+	 * @return array<string, array{0: string, 1: string, 2: string, 3: array, 4: string}>
+	 */
+	public static function provide_oembed_video_shapes(): array {
+		return array(
+			'4:3 player wins over a letterboxed 16:9 thumbnail' => array(
+				'vimeo',
+				'https://vimeo.com/987654321',
+				'vimeo.com/api/oembed',
+				array(
+					'width'            => 1224,
+					'height'           => 918,
+					'thumbnail_url'    => self::MOCK_THUMBNAIL_HOST . '/video/987654321-d_1280x720.jpg',
+					'thumbnail_width'  => 1280,
+					'thumbnail_height' => 720,
+				),
+				'width:612px;height:459px',
+			),
+			'portrait thumbnail size without a player size'    => array(
+				'tiktok',
+				'https://www.tiktok.com/@creator/video/7000000000000000000',
+				'tiktok.com/oembed',
+				array(
+					'thumbnail_url'    => self::MOCK_THUMBNAIL_HOST . '/tiktok/portrait.jpg',
+					'thumbnail_width'  => 576,
+					'thumbnail_height' => 1024,
+				),
+				'width:344px;height:612px',
+			),
+		);
 	}
 
 	/**
@@ -705,7 +736,6 @@ class Embed_Test extends \Email_Editor_Integration_Test_Case {
 		add_filter( 'pre_http_request', $filter_callback, 10, 3 );
 
 		$playlist_url         = 'https://www.youtube.com/playlist?list=PL590L5WQmH8dpP0RyH5pCfIaDEdt9nk7r';
-		$cache_key            = 'wc_email_video_thumb_' . md5( '1224|' . $playlist_url );
 		$parsed_youtube_embed = array(
 			'blockName' => 'core/embed',
 			'attrs'     => array(
@@ -717,9 +747,6 @@ class Embed_Test extends \Email_Editor_Integration_Test_Case {
 			'innerHTML' => '<figure class="wp-block-embed is-type-video is-provider-youtube wp-block-embed-youtube"><div class="wp-block-embed__wrapper">' . $playlist_url . '</div></figure>',
 		);
 
-		// Clear any cached thumbnail so the mocked oEmbed response is exercised.
-		delete_transient( $cache_key );
-
 		try {
 			$rendered = $this->embed_renderer->render( $parsed_youtube_embed['innerHTML'], $parsed_youtube_embed, $this->rendering_context );
 
@@ -727,7 +754,6 @@ class Embed_Test extends \Email_Editor_Integration_Test_Case {
 			$this->assertStringContainsString( 'play2x.png', $rendered );
 		} finally {
 			remove_filter( 'pre_http_request', $filter_callback, 10 );
-			delete_transient( $cache_key );
 		}
 	}
 
@@ -1163,11 +1189,9 @@ class Embed_Test extends \Email_Editor_Integration_Test_Case {
 		};
 		add_filter( 'pre_http_request', $filter_callback, 10, 3 );
 
-		$urls = array();
 		try {
 			for ( $i = 1; $i <= 6; $i++ ) {
-				$url    = 'https://vimeo.com/10000000' . $i;
-				$urls[] = $url;
+				$url = 'https://vimeo.com/10000000' . $i;
 
 				$parsed_block = array(
 					'blockName' => 'core/embed',
@@ -1189,55 +1213,9 @@ class Embed_Test extends \Email_Editor_Integration_Test_Case {
 			}
 		} finally {
 			remove_filter( 'pre_http_request', $filter_callback, 10 );
-			foreach ( $urls as $url ) {
-				delete_transient( 'wc_email_video_thumb_' . md5( '1224|' . $url ) );
-			}
 		}
 
 		$this->assertSame( 5, $request_count, 'Only five oEmbed thumbnail fetches should be made per render' );
-	}
-
-	/**
-	 * Test that the box takes the thumbnail's shape when the oEmbed response has no player size, as for a portrait TikTok.
-	 */
-	public function test_oembed_thumbnail_size_sets_the_box_without_a_player_size(): void {
-		$filter_callback = function ( $preempt, $args, $url ) {
-			if ( strpos( $url, 'tiktok.com/oembed' ) !== false ) {
-				return array(
-					'response' => array( 'code' => 200 ),
-					'body'     => wp_json_encode(
-						array(
-							'type'             => 'video',
-							'thumbnail_url'    => self::MOCK_THUMBNAIL_HOST . '/tiktok/portrait.jpg',
-							'thumbnail_width'  => 576,
-							'thumbnail_height' => 1024,
-						)
-					),
-				);
-			}
-			return $preempt;
-		};
-		add_filter( 'pre_http_request', $filter_callback, 10, 3 );
-
-		$url          = 'https://www.tiktok.com/@creator/video/7000000000000000000';
-		$parsed_block = array(
-			'blockName' => 'core/embed',
-			'attrs'     => array(
-				'url'              => $url,
-				'providerNameSlug' => 'tiktok',
-			),
-			'innerHTML' => '<figure class="wp-block-embed is-type-video"><div class="wp-block-embed__wrapper">' . $url . '</div></figure>',
-		);
-
-		try {
-			$rendered = $this->embed_renderer->render( $parsed_block['innerHTML'], $parsed_block, $this->rendering_context );
-		} finally {
-			remove_filter( 'pre_http_request', $filter_callback, 10 );
-		}
-
-		$this->assertStringContainsString( '/tiktok/portrait.jpg', $rendered );
-		// 9:16, narrowed so it is as tall as the 612px layout is wide.
-		$this->assertStringContainsString( 'style="width:344px;height:612px;"', $rendered );
 	}
 
 	/**

@@ -169,7 +169,6 @@ class Video_Test extends \Email_Editor_Integration_Test_Case {
 	public function test_video_without_poster_renders_a_plain_box_linked_to_the_post(): void {
 		$post_id = self::factory()->post->create();
 		$this->assertIsInt( $post_id );
-		$this->go_to( (string) get_permalink( $post_id ) );
 		$GLOBALS['post'] = get_post( $post_id ); // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- The renderer links to the current post.
 
 		$parsed_video = array(
