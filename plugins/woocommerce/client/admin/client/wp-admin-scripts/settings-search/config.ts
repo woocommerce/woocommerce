@@ -34,6 +34,10 @@ export type SettingsSearchConfig = {
 	highlightEnabled: boolean;
 	shortcutEnabled: boolean;
 	kindLabels: Record< string, string >;
+	needsCollection: boolean;
+	ajaxUrl: string;
+	collectAction: string;
+	collectNonce: string;
 };
 
 declare global {
@@ -62,6 +66,10 @@ export const config: SettingsSearchConfig = {
 	highlightEnabled: true,
 	shortcutEnabled: true,
 	kindLabels: {},
+	needsCollection: false,
+	ajaxUrl: 'admin-ajax.php',
+	collectAction: 'wc_settings_search_collect',
+	collectNonce: '',
 	...( window.wcSettingsSearch ?? {} ),
 };
 

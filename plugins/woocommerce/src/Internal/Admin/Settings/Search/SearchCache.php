@@ -36,6 +36,11 @@ class SearchCache {
 	private const TRANSIENT_PREFIX = 'wc_settings_search_';
 
 	/**
+	 * Prefix of the names of the options used as locks.
+	 */
+	private const LOCK_PREFIX = 'wc_settings_search_lock_';
+
+	/**
 	 * Hook the events that can change what the settings screens show.
 	 *
 	 * Activating or deactivating plugins, switching themes, and turning taxes or shipping on or off change the key
@@ -80,6 +85,43 @@ class SearchCache {
 		$item = get_transient( $this->get_transient_name( $name ) );
 
 		return is_array( $item ) && ( $item['key'] ?? null ) === $key;
+	}
+
+	/**
+	 * Take a lock, so that only one request does a piece of work at a time.
+	 *
+	 * The lock is an option, since adding an option that exists fails in the database itself. A lock that was
+	 * not released expires after the given time, so a request that dies can't block the work forever.
+	 *
+	 * @since 11.6.0
+	 *
+	 * @param string $name    The name of the lock.
+	 * @param int    $seconds How long the lock lasts at most.
+	 * @return bool Whether the lock was taken.
+	 */
+	public function lock( string $name, int $seconds ): bool {
+		$option = $this->get_lock_name( $name );
+		if ( add_option( $option, time() + $seconds, '', false ) ) {
+			return true;
+		}
+
+		if ( (int) get_option( $option, 0 ) > time() ) {
+			return false;
+		}
+
+		update_option( $option, time() + $seconds, false );
+		return true;
+	}
+
+	/**
+	 * Release a lock taken with lock().
+	 *
+	 * @since 11.6.0
+	 *
+	 * @param string $name The name of the lock.
+	 */
+	public function unlock( string $name ): void {
+		delete_option( $this->get_lock_name( $name ) );
 	}
 
 	/**
@@ -240,6 +282,16 @@ class SearchCache {
 	 */
 	private function get_transient_name( string $name ): string {
 		return self::TRANSIENT_PREFIX . md5( $this->get_context() . '|' . $name );
+	}
+
+	/**
+	 * Get the name of the option of a lock, for the same context as the transients.
+	 *
+	 * @param string $name The name of the lock.
+	 * @return string
+	 */
+	private function get_lock_name( string $name ): string {
+		return self::LOCK_PREFIX . md5( $this->get_context() . '|' . $name );
 	}
 
 	/**

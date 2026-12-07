@@ -43,6 +43,11 @@ class SettingsSearchUI {
 	public const CLEAR_RECENT_ACTION = 'wc_settings_search_clear_recent';
 
 	/**
+	 * Action of the request that collects the settings screens after a settings screen loads, and of its nonce.
+	 */
+	public const COLLECT_ACTION = 'wc_settings_search_collect';
+
+	/**
 	 * The settings search service.
 	 *
 	 * @var SettingsSearch
@@ -76,6 +81,7 @@ class SettingsSearchUI {
 	public function __construct() {
 		add_action( 'admin_enqueue_scripts', array( $this, 'handle_admin_enqueue_scripts' ), 20 );
 		add_action( 'admin_post_' . self::CLEAR_RECENT_ACTION, array( $this, 'handle_admin_post_clear_recent' ) );
+		add_action( 'wp_ajax_' . self::COLLECT_ACTION, array( $this, 'handle_wp_ajax_collect' ) );
 	}
 
 	/**
@@ -110,6 +116,44 @@ class SettingsSearchUI {
 		$back = isset( $_POST['redirect_to'] ) ? esc_url_raw( wp_unslash( $_POST['redirect_to'] ) ) : '';
 		wp_safe_redirect( '' === $back ? admin_url( 'admin.php?page=wc-settings' ) : $back );
 		exit;
+	}
+
+	/**
+	 * Handle the wp_ajax_wc_settings_search_collect hook: collect the settings screens for the requests that are not
+	 * for admin screens, as asked by the script of a settings screen.
+	 *
+	 * @internal
+	 */
+	public function handle_wp_ajax_collect(): void {
+		if ( ! $this->is_available() ) {
+			wp_send_json_error( null, 403 );
+		}
+		check_ajax_referer( self::COLLECT_ACTION );
+
+		try {
+			$collected = $this->settings_search->collect_for_other_requests();
+		} catch ( \Throwable $e ) {
+			wc_get_logger()->warning(
+				sprintf( 'The settings search could not collect the settings screens: %1$s: %2$s', get_class( $e ), $e->getMessage() ),
+				array( 'source' => 'settings-search' )
+			);
+			wp_send_json_error( null, 500 );
+		}
+
+		wp_send_json_success( array( 'collected' => $collected ) );
+	}
+
+	/**
+	 * Check if the settings screens should be collected for the requests that are not for admin screens.
+	 *
+	 * @return bool
+	 */
+	private function needs_collection(): bool {
+		try {
+			return $this->settings_search->needs_collection();
+		} catch ( \Throwable $e ) {
+			return false;
+		}
 	}
 
 	/**
@@ -164,17 +208,6 @@ class SettingsSearchUI {
 			return;
 		}
 
-		// After a change, the first settings screen collects the settings again, so that the search box and the
-		// abilities find what only exists in admin screens.
-		try {
-			$this->settings_search->collect_for_other_requests();
-		} catch ( \Throwable $e ) {
-			wc_get_logger()->warning(
-				sprintf( 'The settings search could not collect the settings screens: %1$s: %2$s', get_class( $e ), $e->getMessage() ),
-				array( 'source' => 'settings-search' )
-			);
-		}
-
 		// A settings screen with the searched text in its address was opened from a result. Results screens keep
 		// their search themselves, see get_results_screen().
 		$query = $this->get_query_arg( SearchEntries::SEARCH_ARG );
@@ -203,6 +236,12 @@ class SettingsSearchUI {
 			'highlightEnabled'  => $this->options->is_highlight_enabled(),
 			'shortcutEnabled'   => $this->options->is_shortcut_enabled(),
 			'kindLabels'        => $this->get_kind_labels(),
+			// After a change, the script asks an admin request to collect the settings screens again, so that the
+			// search box and the abilities find what only exists in admin screens, without slowing this page down.
+			'needsCollection'   => $this->needs_collection(),
+			'ajaxUrl'           => admin_url( 'admin-ajax.php' ),
+			'collectAction'     => self::COLLECT_ACTION,
+			'collectNonce'      => wp_create_nonce( self::COLLECT_ACTION ),
 		);
 
 		wp_add_inline_script( 'wc-admin-settings-search', 'window.wcSettingsSearch = ' . wp_json_encode( $data ) . ';', 'before' );

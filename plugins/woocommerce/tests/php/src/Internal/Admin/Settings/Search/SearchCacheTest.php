@@ -270,6 +270,19 @@ class SearchCacheTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should let only one request take a lock until it's released or it expires.
+	 */
+	public function test_lock(): void {
+		$cache = new SearchCache();
+
+		$this->assertTrue( $cache->lock( 'test', MINUTE_IN_SECONDS ) );
+		$this->assertFalse( $cache->lock( 'test', MINUTE_IN_SECONDS ) );
+		$cache->unlock( 'test' );
+		$this->assertTrue( $cache->lock( 'test', -1 ) );
+		$this->assertTrue( $cache->lock( 'test', MINUTE_IN_SECONDS ), 'An expired lock can be taken' );
+	}
+
+	/**
 	 * @testdox Should use the rows given directly to register() in every request.
 	 */
 	public function test_rows_given_directly(): void {
@@ -451,6 +464,26 @@ class SearchCacheTest extends WC_Unit_Test_Case {
 		}
 
 		$this->assertSame( 2, $this->calls['keyed'] );
+	}
+
+	/**
+	 * @testdox Should not collect for other requests while another request is collecting.
+	 */
+	public function test_collection_lock(): void {
+		set_current_screen( 'woocommerce_page_wc-settings' );
+		try {
+			( new SearchCache() )->lock( 'settings-admin', MINUTE_IN_SECONDS );
+			$locked = $this->create_search()->collect_for_other_requests();
+			( new SearchCache() )->unlock( 'settings-admin' );
+			$unlocked = $this->create_search()->collect_for_other_requests();
+		} finally {
+			set_current_screen( 'front' );
+		}
+
+		$this->assertFalse( $locked );
+		$this->assertTrue( $unlocked );
+		$this->assertSame( 1, $this->crawls );
+		$this->assertSame( 1, $this->calls['keyed'], 'The rows of the providers are collected too' );
 	}
 
 	/**

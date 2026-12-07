@@ -46,6 +46,11 @@ class SettingsSearch {
 	private const OTHER_SETTINGS = 'settings-other';
 
 	/**
+	 * Longest time a request can be collecting the settings screens for others before another one can start.
+	 */
+	private const COLLECTION_LOCK_SECONDS = MINUTE_IN_SECONDS;
+
+	/**
 	 * The crawler of settings pages.
 	 *
 	 * @var SettingsPagesCrawler
@@ -361,15 +366,25 @@ class SettingsSearch {
 	}
 
 	/**
-	 * Collect the settings screens in this admin screen, unless they are already stored, so that requests that are
-	 * not for admin screens can use them.
+	 * Collect the settings screens and the rows of the providers in this admin request, unless they are already
+	 * stored or another request is collecting them, so that requests that are not for admin screens can use them.
 	 *
 	 * @since 11.6.0
+	 *
+	 * @return bool Whether this request collected them.
 	 */
-	public function collect_for_other_requests(): void {
-		if ( $this->needs_collection() ) {
-			$this->get_settings();
+	public function collect_for_other_requests(): bool {
+		if ( ! $this->needs_collection() || ! $this->cache->lock( self::ADMIN_SETTINGS, self::COLLECTION_LOCK_SECONDS ) ) {
+			return false;
 		}
+
+		try {
+			$this->get_entries();
+		} finally {
+			$this->cache->unlock( self::ADMIN_SETTINGS );
+		}
+
+		return true;
 	}
 
 	/**

@@ -15,6 +15,7 @@ import { WooHeaderItem } from '@woocommerce/admin-layout';
  */
 import './style.scss';
 import { handleArrival } from './arrival';
+import { requestCollection } from './collect';
 import { SearchBox } from './search-box';
 
 registerPlugin( 'woocommerce-settings-search', {
@@ -27,3 +28,4 @@ registerPlugin( 'woocommerce-settings-search', {
 } );
 
 domReady( handleArrival );
+window.addEventListener( 'load', requestCollection );

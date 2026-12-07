@@ -350,6 +350,81 @@ class SettingsSearchUITest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * Run an AJAX handler, which ends the request, keeping what it prints.
+	 *
+	 * @param callable $handler The handler.
+	 * @return string What it printed.
+	 */
+	private function run_ending_handler( callable $handler ): string {
+		$die_handler = function () {
+			return function ( $message ) {
+				throw new \WPDieException( is_scalar( $message ) ? esc_html( (string) $message ) : '' );
+			};
+		};
+		add_filter( 'wp_doing_ajax', '__return_true' );
+		add_filter( 'wp_die_ajax_handler', $die_handler );
+
+		ob_start();
+		try {
+			$handler();
+			$this->fail( 'Expected the handler to end the request.' );
+		} catch ( \WPDieException $e ) {
+			unset( $e );
+		} finally {
+			$output = (string) ob_get_clean();
+			remove_filter( 'wp_doing_ajax', '__return_true' );
+			remove_filter( 'wp_die_ajax_handler', $die_handler );
+		}
+
+		return $output;
+	}
+
+	/**
+	 * @testdox Should collect the settings screens for other requests when the script of a settings screen asks for it.
+	 */
+	public function test_collect_request(): void {
+		set_current_screen( 'woocommerce_page_wc-settings' );
+		try {
+			$search                  = $this->create_search();
+			$sut                     = $this->create_sut( $search );
+			$_REQUEST['_ajax_nonce'] = wp_create_nonce( SettingsSearchUI::COLLECT_ACTION );
+			$before                  = $search->needs_collection();
+			$output                  = $this->run_ending_handler( array( $sut, 'handle_wp_ajax_collect' ) );
+			$after                   = $this->create_search()->needs_collection();
+		} finally {
+			unset( $_REQUEST['_ajax_nonce'] );
+			set_current_screen( 'front' );
+		}
+
+		$this->assertTrue( $before );
+		$this->assertFalse( $after );
+		$this->assertSame( array( 'collected' => true ), json_decode( $output, true )['data'] ?? null );
+	}
+
+	/**
+	 * @testdox Should refuse to collect for users who can't use the search, and without a valid nonce.
+	 * @testWith ["customer", true]
+	 *           ["administrator", false]
+	 *
+	 * @param string $role          Role of the user.
+	 * @param bool   $is_nonce_valid Whether the request has a valid nonce.
+	 */
+	public function test_collect_request_refused( string $role, bool $is_nonce_valid ): void {
+		wp_set_current_user( $this->factory->user->create( array( 'role' => $role ) ) );
+		set_current_screen( 'woocommerce_page_wc-settings' );
+		try {
+			$_REQUEST['_ajax_nonce'] = $is_nonce_valid ? wp_create_nonce( SettingsSearchUI::COLLECT_ACTION ) : 'not-a-nonce';
+			$this->run_ending_handler( array( $this->sut, 'handle_wp_ajax_collect' ) );
+			$needs_collection = $this->create_search()->needs_collection();
+		} finally {
+			unset( $_REQUEST['_ajax_nonce'] );
+			set_current_screen( 'front' );
+		}
+
+		$this->assertTrue( $needs_collection );
+	}
+
+	/**
 	 * @testdox Should print nothing while building the results screen.
 	 */
 	public function test_results_screen_is_returned_not_printed(): void {
