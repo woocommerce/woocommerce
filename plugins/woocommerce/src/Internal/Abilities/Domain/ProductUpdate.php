@@ -105,8 +105,11 @@ class ProductUpdate extends ActionableAbility {
 			return $product;
 		}
 
+		// Computed once: the save follows this answer, so the delete check must too.
+		$this->type_deletes = isset( $input['type'] ) && self::type_change_deletes_variations( $product, $input['type'] );
+
 		$error = self::recheck_product_permission( $product, 'edit' );
-		if ( ! $error && self::update_deletes_variations( $product, $input ) ) {
+		if ( ! $error && ( $this->type_deletes || self::input_deletes_variations( $input ) ) ) {
 			$error = self::recheck_product_permission( $product, 'delete' );
 		}
 		if ( $error ) {
@@ -135,7 +138,6 @@ class ProductUpdate extends ActionableAbility {
 					array( 'status' => 400 )
 				);
 			}
-			$this->type_deletes = self::type_change_deletes_variations( $product, $input['type'] );
 			$this->variable_old = $product instanceof \WC_Product_Variable ? $product->get_type() : '';
 			if ( $this->type_deletes && isset( $input['variations'] ) ) {
 				return new \WP_Error(
@@ -394,22 +396,10 @@ class ProductUpdate extends ActionableAbility {
 			return false;
 		}
 		$product = is_string( $input['type'] ?? null ) ? wc_get_product( $product_id ) : null;
-		$deletes = $product instanceof \WC_Product ? self::update_deletes_variations( $product, $input ) : self::input_deletes_variations( $input );
+		$deletes = self::input_deletes_variations( $input )
+			|| ( $product instanceof \WC_Product && self::type_change_deletes_variations( $product, $input['type'] ) );
 
 		return ! $deletes || self::check_product_permission( $product_id, 'delete' );
-	}
-
-	/**
-	 * Whether an update deletes variations, either listed in the input or
-	 * through a type change.
-	 *
-	 * @param \WC_Product $product Product before the update.
-	 * @param array       $input   Ability input.
-	 * @return bool
-	 */
-	private static function update_deletes_variations( \WC_Product $product, array $input ): bool {
-		return self::input_deletes_variations( $input )
-			|| ( isset( $input['type'] ) && self::type_change_deletes_variations( $product, $input['type'] ) );
 	}
 
 	/**

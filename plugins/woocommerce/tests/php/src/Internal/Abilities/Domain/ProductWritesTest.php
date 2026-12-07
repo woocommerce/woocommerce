@@ -1386,7 +1386,34 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 
 		$this->assertWPError( $result );
 		$this->assertSame( 'woocommerce_ability_product_forbidden', $result->get_error_code() );
+		$this->assertStringContainsString( 'delete', $result->get_error_message() );
 		$this->assertSame( 'variable', wc_get_product( $product_id )->get_type(), 'The product should keep its type.' );
+		$this->assertCount( 1, wc_get_product( $product_id )->get_children(), 'The variation should not be deleted.' );
+	}
+
+	/**
+	 * @testdox Should require the delete permission for variation deletes on a product created at the ID after the permission check.
+	 */
+	public function test_update_variation_delete_refuses_product_created_after_permission_check(): void {
+		$product_id = $this->create_product_on_permission_check( 'variable' );
+		wp_set_current_user( $this->create_user_with_caps( array( 'read_private_products', 'edit_products', 'edit_others_products', 'edit_published_products', 'delete_products', 'delete_others_products' ) ) );
+
+		$result = wp_get_ability( 'woocommerce/product-update' )->execute(
+			array(
+				'id'         => $product_id,
+				'variations' => array(
+					array(
+						'id'     => $product_id + 1,
+						'delete' => true,
+					),
+				),
+			)
+		);
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'woocommerce_ability_product_forbidden', $result->get_error_code() );
+		$this->assertStringContainsString( 'delete', $result->get_error_message() );
+		$this->assertCount( 1, wc_get_product( $product_id )->get_children(), 'The variation should not be deleted.' );
 	}
 
 	/**
@@ -1405,7 +1432,7 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 
 		$this->assertWPError( $result );
 		$this->assertSame( 'woocommerce_ability_product_forbidden', $result->get_error_code() );
-		$this->assertSame( array(), wc_get_product( $parent_id )->get_children(), 'The parent should get no variation.' );
+		$this->assertCount( 1, wc_get_product( $parent_id )->get_children(), 'The parent should get no new variation.' );
 	}
 
 	/**
@@ -1442,7 +1469,8 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 
 	/**
 	 * Reserve an ID that is no product yet, and create a published product of
-	 * another author there once the permission check has passed.
+	 * another author there once the permission check has passed. A variable
+	 * product gets one variation, at the next ID.
 	 *
 	 * @param string $type Product type.
 	 * @return int The reserved ID.
@@ -1462,6 +1490,17 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 					)
 				);
 				wp_set_object_terms( $product_id, $type, 'product_type' );
+				if ( 'variable' === $type ) {
+					wp_insert_post(
+						array(
+							'import_id'   => $product_id + 1,
+							'post_type'   => 'product_variation',
+							'post_status' => 'publish',
+							'post_parent' => $product_id,
+							'post_author' => self::$administrator_id,
+						)
+					);
+				}
 			}
 		);
 
