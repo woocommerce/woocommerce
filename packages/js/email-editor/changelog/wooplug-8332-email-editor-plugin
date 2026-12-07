@@ -1,0 +1,4 @@
+Significance: minor
+Type: add
+
+Add the experimental `experimentalRegisterEmailEditorPlugin()`, which runs the email editor as a plugin of the standard post editor instead of its own editor. It covers opening, editing and saving an email.

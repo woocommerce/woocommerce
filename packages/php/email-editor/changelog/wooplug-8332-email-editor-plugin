@@ -1,0 +1,4 @@
+Significance: minor
+Type: add
+
+Add the experimental `Assets_Manager::load_editor_plugin_assets()`, which sets up the standard post editor for the email editor plugin.
