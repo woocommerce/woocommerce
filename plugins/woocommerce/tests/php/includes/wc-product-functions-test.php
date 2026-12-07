@@ -3267,4 +3267,43 @@ class WC_Product_Functions_Tests extends \WC_Unit_Test_Case {
 
 		$product->delete( true );
 	}
+
+	/**
+	 * @testdox Takes tax off the exact unit price, and off the rounded line price only when asked for a line.
+	 * @testWith ["0.207", 1, false, "0.1725"]
+	 *           ["0.207", 1, true, "0.175"]
+	 *           ["0.207", 200, true, "34.5"]
+	 *           ["1.995", 1, false, "1.6625"]
+	 *           ["1.995", 3, true, "4.991667"]
+	 *
+	 * @param string $price    Price entered with 20% VAT.
+	 * @param int    $quantity Quantity.
+	 * @param bool   $line     Whether to ask for a line.
+	 * @param string $expected Price excluding tax.
+	 */
+	public function test_price_excluding_tax_rounds_lines_not_unit_prices( string $price, int $quantity, bool $line, string $expected ): void {
+		update_option( 'woocommerce_calc_taxes', 'yes' );
+		update_option( 'woocommerce_default_country', 'GB' );
+		update_option( 'woocommerce_prices_include_tax', 'yes' );
+		update_option( 'woocommerce_tax_round_at_subtotal', 'no' );
+		WC_Tax::_insert_tax_rate(
+			array(
+				'tax_rate_country'  => 'GB',
+				'tax_rate'          => '20.0000',
+				'tax_rate_name'     => 'VAT',
+				'tax_rate_priority' => '1',
+				'tax_rate_order'    => '1',
+			)
+		);
+		WC()->customer->set_billing_country( 'GB' );
+		WC()->customer->set_shipping_country( 'GB' );
+		$product = WC_Helper_Product::create_simple_product( true, array( 'regular_price' => $price ) );
+
+		$args = array( 'qty' => $quantity );
+		if ( $line ) {
+			$args['line'] = true;
+		}
+
+		$this->assertSame( $expected, wc_format_decimal( wc_get_price_excluding_tax( $product, $args ), 6, true ) );
+	}
 }

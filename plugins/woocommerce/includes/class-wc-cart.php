@@ -2511,7 +2511,13 @@ class WC_Cart extends WC_Legacy_Cart {
 		} elseif ( $this->display_prices_including_tax() ) {
 			$row_price = (float) wc_get_price_including_tax( $product, array( 'qty' => $quantity ) );
 		} else {
-			$row_price = (float) wc_get_price_excluding_tax( $product, array( 'qty' => $quantity ) );
+			$row_price = (float) wc_get_price_excluding_tax(
+				$product,
+				array(
+					'qty'  => $quantity,
+					'line' => true,
+				)
+			);
 		}
 
 		// Round like the cart totals so the row matches them, rather than leaving wc_price() to round float noise.

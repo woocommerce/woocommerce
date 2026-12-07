@@ -1642,11 +1642,13 @@ function wc_get_price_including_tax( $product, $args = array() ) {
  * For a given product, and optionally price/qty, work out the price with tax excluded, based on store settings.
  *
  * @since  3.0.0
- * @since  11.5.0 Added the `round` argument.
+ * @since  11.5.0 Added the `round` and `line` arguments.
  * @param  WC_Product $product WC_Product object.
- * @param  array      $args Optional quantity, price, order, and tax location arguments, and `round` (default true). When
- *                          prices include tax, the line price is rounded to the store's decimals before tax is taken off,
- *                          as the cart does. Pass `round` false to take tax off the exact price instead.
+ * @param  array      $args Optional quantity, price, order, and tax location arguments, plus `line` (default false) and
+ *                          `round` (default true). Pass `line` true when the result is a line the customer pays, such as
+ *                          a cart row or an order item: when prices include tax, the line price is then rounded to the
+ *                          store's decimals before tax is taken off, as the cart does. Unit prices keep the exact price.
+ *                          Pass `round` false to take tax off the exact price in either case.
  * @return float|string Price with tax excluded, or an empty string if price calculation failed.
  */
 function wc_get_price_excluding_tax( $product, $args = array() ) {
@@ -1659,6 +1661,7 @@ function wc_get_price_excluding_tax( $product, $args = array() ) {
 		array(
 			'qty'   => '',
 			'price' => '',
+			'line'  => false,
 			'round' => true,
 		)
 	);
@@ -1734,8 +1737,9 @@ function wc_get_price_excluding_tax( $product, $args = array() ) {
 			$tax_rates = WC_Tax::get_rates( $product->get_tax_class(), null );
 		}
 
-		// Match the cart: the line price the customer pays is rounded once before tax is taken off it. A VAT-exempt
-		// customer doesn't pay that price; the cart takes tax off the exact price, so it isn't rounded first.
+		// Match the cart: the line price the customer pays is rounded once before tax is taken off it. A unit price isn't
+		// a line, and a VAT-exempt customer doesn't pay that price (the cart takes tax off the exact price), so neither is
+		// rounded first.
 		if ( is_a( $order, 'WC_Abstract_Order' ) ) {
 			/**
 			 * Filters whether the order is exempt from VAT.
@@ -1751,7 +1755,7 @@ function wc_get_price_excluding_tax( $product, $args = array() ) {
 			$is_vat_exempt = ! $order && $customer instanceof WC_Customer && $customer->get_is_vat_exempt();
 		}
 
-		if ( false !== $args['round'] && ! $is_vat_exempt && 'yes' !== get_option( 'woocommerce_tax_round_at_subtotal' ) ) {
+		if ( $args['line'] && false !== $args['round'] && ! $is_vat_exempt && 'yes' !== get_option( 'woocommerce_tax_round_at_subtotal' ) ) {
 			$line_price = NumberUtil::round( $line_price, wc_get_price_decimals() );
 		}
 

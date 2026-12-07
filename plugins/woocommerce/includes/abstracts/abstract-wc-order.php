@@ -2374,6 +2374,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 				$product,
 				array(
 					'qty'          => $qty,
+					'line'         => true,
 					'order'        => $order,
 					'tax_location' => ArrayUtil::get_value_or_default( $args, 'tax_location' ),
 				)
