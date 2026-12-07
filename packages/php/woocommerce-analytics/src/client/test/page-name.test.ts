@@ -15,6 +15,7 @@ import { join } from 'path';
 import {
 	forgetRecentPages,
 	getPageBefore,
+	isPageName,
 	onUrlChange,
 	pathWithoutPageNumber,
 	RECENT_PAGES_COOKIE,
@@ -73,6 +74,19 @@ describe( 'page names', () => {
 			rememberPage( page, fromPage, site, '/' );
 
 			expect( getCookie( fixture.name ) ).toBe( cookie );
+		}
+	} );
+
+	it( 'keeps exactly the page names the server accepts, from the fixture its PHP test also reads', () => {
+		const { pageNames } = JSON.parse(
+			readFileSync( join( __dirname, '../../../tests/fixtures/recent-pages-cookie.json' ), 'utf8' )
+		);
+
+		for ( const name of pageNames.valid ) {
+			expect( [ name, isPageName( name ) ] ).toEqual( [ name, true ] );
+		}
+		for ( const name of pageNames.invalid ) {
+			expect( [ name, isPageName( name ) ] ).toEqual( [ name, false ] );
 		}
 	} );
 

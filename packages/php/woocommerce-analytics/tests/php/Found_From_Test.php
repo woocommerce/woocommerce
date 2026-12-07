@@ -198,10 +198,17 @@ class Found_From_Test extends BaseTestCase {
 			/**
 			 * Cart hash.
 			 *
+			 * @var string
+			 */
+			public $cart_hash = 'cart-hash';
+
+			/**
+			 * Cart hash.
+			 *
 			 * @return string
 			 */
 			public function get_cart_hash() {
-				return 'cart-hash';
+				return $this->cart_hash;
 			}
 		};
 		foreach ( array_values( $items ) as $i => $item ) {
@@ -375,7 +382,8 @@ class Found_From_Test extends BaseTestCase {
 		$_SERVER['HTTP_REFERER'] = 'https://mail.example/inbox';
 		$this->assertSame( '', $this->found_from_for_add( 12 ) );
 
-		$_REQUEST['_wp_http_referer'] = '/shop/';
+		unset( $_SERVER['HTTP_REFERER'] );
+		$_REQUEST['_wp_http_referer'] = home_url( '/shop/' );
 		$this->assertSame( '', $this->found_from_for_add( 12 ), 'A link cannot name the page through `_wp_http_referer`.' );
 	}
 
@@ -440,6 +448,20 @@ class Found_From_Test extends BaseTestCase {
 			} finally {
 				remove_filter( 'pre_option_home', $home );
 			}
+		}
+	}
+
+	/**
+	 * The server accepts exactly the page names the client keeps, from the fixture the client test also reads.
+	 */
+	public function test_accepts_the_page_names_the_client_keeps(): void {
+		$fixture = json_decode( (string) file_get_contents( __DIR__ . '/../fixtures/recent-pages-cookie.json' ), true );
+
+		foreach ( $fixture['pageNames']['valid'] as $name ) {
+			$this->assertTrue( Page_Name::is_valid( $name ), $name );
+		}
+		foreach ( $fixture['pageNames']['invalid'] as $name ) {
+			$this->assertFalse( Page_Name::is_valid( $name ), $name );
 		}
 	}
 
@@ -544,6 +566,16 @@ class Found_From_Test extends BaseTestCase {
 
 		$this->assertSame( '', Found_From::order_line_props( $this->order_line( 5 ), $this->order_from_cart( 'other-cart' ) )[ Found_From::PROPERTY ] );
 		$this->assertSame( '', Found_From::order_line_props( $this->order_line( 5 ), $this->order_from_cart( '' ) )[ Found_From::PROPERTY ], 'An order made in the admin has no cart hash.' );
+	}
+
+	/**
+	 * A woocommerce_cart_hash filter that returns an empty hash makes every cart look like an order without one, so
+	 * paying an admin-made order never reads the shopper's cart.
+	 */
+	public function test_order_line_props_ignore_a_cart_hash_filtered_to_empty(): void {
+		$this->cart_of( array( array( 'product_id' => 5, 'variation_id' => 0, Found_From::CART_ITEM_KEY => 'shop' ) ) )->cart_hash = '';
+
+		$this->assertSame( '', Found_From::order_line_props( $this->order_line( 5 ), $this->order_from_cart( '' ) )[ Found_From::PROPERTY ] );
 	}
 
 	/**

@@ -15,5 +15,29 @@
 			"fromPage": "",
 			"cookie": "y76y6e~shop~"
 		}
-	]
+	],
+	"pageNames": {
+		"valid": [
+			"front",
+			"shop",
+			"search",
+			"other",
+			"product:1",
+			"post:42",
+			"term:12345"
+		],
+		"invalid": [
+			"",
+			"cart",
+			"my-account",
+			"post:0",
+			"term:01",
+			"product:",
+			"post:-1",
+			"Product:1",
+			"shop ",
+			"front\n",
+			"<b>"
+		]
+	}
 }

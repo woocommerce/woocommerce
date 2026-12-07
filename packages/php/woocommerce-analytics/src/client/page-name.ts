@@ -14,7 +14,7 @@ export const RECENT_PAGES_COOKIE = 'woocommerceanalytics_pages';
 // Enough to find the page before after a shopper opens several product tabs from one list, in about 300 bytes.
 const MAX_RECENT_PAGES = 10;
 
-// An add to the cart this long after the page was viewed still finds it.
+// A link followed, or an add to the cart made, this long after the page was viewed still finds it.
 const MAX_AGE_SECONDS = 2 * 24 * 60 * 60;
 
 type RecentPage = { urlHash: string; page: string; fromPage: string };
