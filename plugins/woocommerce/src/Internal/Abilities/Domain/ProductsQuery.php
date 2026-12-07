@@ -58,7 +58,7 @@ class ProductsQuery extends AbstractDomainAbility implements AbilityDefinition {
 		return array(
 			'label'               => __( 'Query products', 'woocommerce' ),
 			'description'         => __(
-				'Find products by ID or common catalog filters.',
+				'Find products by ID or common catalog filters. Totals count all matches before individual read checks. A page can be short or empty. Use total_pages to see whether more pages exist.',
 				'woocommerce'
 			),
 			'category'            => 'woocommerce',
@@ -223,6 +223,11 @@ class ProductsQuery extends AbstractDomainAbility implements AbilityDefinition {
 			$pages      = is_object( $count ) && isset( $count->max_num_pages ) ? (int) $count->max_num_pages : (int) ceil( $total / $per_page );
 		}
 		remove_filter( 'posts_where', array( __CLASS__, 'limit_to_parent_types' ) );
+
+		$products = array_filter(
+			$products,
+			static fn( $product ) => self::can_query_products( array( 'id' => $product->get_id() ) )
+		);
 
 		$image_ids = array_unique( array_merge( array(), ...array_map( array( __CLASS__, 'get_product_image_ids' ), $products ) ) );
 		if ( ! empty( $image_ids ) ) {

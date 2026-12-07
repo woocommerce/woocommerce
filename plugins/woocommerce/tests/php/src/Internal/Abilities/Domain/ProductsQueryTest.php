@@ -14,6 +14,30 @@ use WC_Unit_Test_Case;
 class ProductsQueryTest extends WC_Unit_Test_Case {
 
 	/**
+	 * User with permission to query products.
+	 *
+	 * @var int
+	 */
+	private static $shop_manager_id;
+
+	/**
+	 * Create the user shared by the read-only queries.
+	 *
+	 * @param \WP_UnitTest_Factory $factory WordPress unit test factory.
+	 */
+	public static function wpSetUpBeforeClass( $factory ): void {
+		self::$shop_manager_id = $factory->user->create( array( 'role' => 'shop_manager' ) );
+	}
+
+	/**
+	 * Run queries as a shop manager.
+	 */
+	public function setUp(): void {
+		parent::setUp();
+		wp_set_current_user( self::$shop_manager_id );
+	}
+
+	/**
 	 * @testdox Should return the categories, tags and brands of each product with decoded names.
 	 */
 	public function test_returns_product_terms(): void {
