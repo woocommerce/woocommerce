@@ -38,6 +38,8 @@ class Initializer_Test extends \Email_Editor_Integration_Test_Case {
 		remove_filter( 'woocommerce_email_editor_theme_json', array( $this->initializer, 'adjust_theme_json' ) );
 		remove_filter( 'safe_style_css', array( $this->initializer, 'allow_styles' ) );
 		remove_action( 'woocommerce_email_editor_render_start', array( $this->initializer, 'reset_renderers' ) );
+		remove_action( 'woocommerce_email_editor_render_start', array( $this->initializer, 'disable_web_image_attributes' ) );
+		remove_action( 'woocommerce_email_editor_render_end', array( $this->initializer, 'restore_web_image_attributes' ) );
 		parent::tearDown();
 	}
 
@@ -139,13 +141,13 @@ class Initializer_Test extends \Email_Editor_Integration_Test_Case {
 	}
 
 	/**
-	 * Get the settings of the email theme with the core blocks adjustments.
+	 * Get the email theme settings that the editor gets, with the core integration initialized.
 	 *
 	 * @return array
 	 */
 	private function get_adjusted_theme_settings(): array {
-		$base_theme = $this->di_container->get( Theme_Controller::class )->get_base_theme();
-		return $this->initializer->add_block_settings( $base_theme )->get_settings();
+		$this->initializer->initialize();
+		return $this->di_container->get( Theme_Controller::class )->get_settings();
 	}
 
 	/**
