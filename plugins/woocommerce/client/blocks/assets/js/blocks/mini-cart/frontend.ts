@@ -24,7 +24,7 @@ import {
 /**
  * Internal dependencies
  */
-import type { CartItem, Currency } from '@woocommerce/types';
+import type { CartItem, CartResponse, Currency } from '@woocommerce/types';
 import { getFocusableElements } from '../../utils/get-focusable-elements';
 import { translateJQueryEventToNative } from '../../base/stores/woocommerce/cart/legacy-events';
 import {
@@ -741,6 +741,28 @@ const { state: cartItemState } = store(
 				}
 
 				return price;
+			},
+
+			// The Store API's note on why the line total isn't the unit price shown × quantity; empty when it adds up.
+			get lineRoundingNote(): string {
+				const cart = woocommerceState.cart as Pick<
+					CartResponse,
+					'__experimentalNotes'
+				>;
+
+				return (
+					cart.__experimentalNotes?.find(
+						( note ) => note.target === cartItemState.cartItem.key
+					)?.message ?? ''
+				);
+			},
+
+			get hasLineRoundingNote(): boolean {
+				return cartItemState.lineRoundingNote !== '';
+			},
+
+			get lineRoundingTooltipId(): string {
+				return `wc-mini-cart-rounding-${ cartItemState.cartItem.key }`;
 			},
 
 			get isProductHiddenFromCatalog(): boolean {

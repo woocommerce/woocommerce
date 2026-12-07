@@ -14,7 +14,8 @@ defined( 'ABSPATH' ) || exit;
  *
  * Unit prices are rounded for display, so unit price × quantity can differ from the line total (for example £1.66 + 20%
  * VAT shows as £1.99, but three cost £5.98). The total becomes a button with an info icon that opens the explanation,
- * e.g. "Rounded to £5.98 from 3 units priced £1.992 (incl. VAT), shown as £1.99 in your cart."
+ * e.g. "Rounded to £5.98 from 3 units priced £1.992 (incl. VAT), shown as £1.99 in your cart." The Cart, Checkout and
+ * Mini-Cart blocks get the same notes from the Store API (see get_notes()) and use the same markup, script and styles.
  *
  * @since 11.5.0
  */
@@ -130,6 +131,44 @@ class RoundedTotalNote implements RegisterHooksInterface {
 		}
 
 		return $this->render( $subtotal_html, $this->get_subtotal_note( WC()->cart ), 'wc-rounded-total-info-subtotal' );
+	}
+
+	/**
+	 * Get the notes for a cart's totals that don't add up from the prices shown: one per line, and one for the subtotal.
+	 *
+	 * The Store API returns these as the experimental `__experimentalNotes` cart property for the blocks.
+	 *
+	 * @internal
+	 * @param \WC_Cart $cart Cart.
+	 * @return array<int, array{code: string, message: string, target: string}> Each note's code, plain text message and
+	 *                                                                         target (a cart item key, or "subtotal").
+	 */
+	public function get_notes( \WC_Cart $cart ): array {
+		$notes = array();
+
+		foreach ( $cart->get_cart() as $key => $cart_item ) {
+			$message = $this->get_line_note( $cart_item );
+
+			if ( null !== $message ) {
+				$notes[] = array(
+					'code'    => 'rounded_line_total',
+					'message' => $message,
+					'target'  => (string) $key,
+				);
+			}
+		}
+
+		$message = $this->get_subtotal_note( $cart );
+
+		if ( null !== $message ) {
+			$notes[] = array(
+				'code'    => 'rounded_subtotal',
+				'message' => $message,
+				'target'  => 'subtotal',
+			);
+		}
+
+		return $notes;
 	}
 
 	/**

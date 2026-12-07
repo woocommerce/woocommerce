@@ -1,7 +1,8 @@
 /**
  * External dependencies
  */
-import { Subtotal, TotalsWrapper } from '@woocommerce/blocks-components';
+import { TotalsWrapper } from '@woocommerce/blocks-components';
+import { TotalsSubtotal } from '@woocommerce/base-components/cart-checkout';
 import { getCurrencyFromPriceResponse } from '@woocommerce/price-format';
 import {
 	useStoreCart,
@@ -15,9 +16,9 @@ const Block = ( { className = '' }: { className?: string } ): JSX.Element => {
 
 	return (
 		<TotalsWrapper className={ className }>
-			<Subtotal
+			<TotalsSubtotal
 				currency={ totalsCurrency }
-				values={ cartTotals }
+				cartTotals={ cartTotals }
 				showSkeleton={ isLoading }
 			/>
 		</TotalsWrapper>

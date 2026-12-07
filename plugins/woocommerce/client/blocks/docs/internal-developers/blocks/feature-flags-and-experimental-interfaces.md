@@ -65,6 +65,7 @@ The checkout-field aliases are implemented in [`functions.php`](https://github.c
 | Interface | Purpose |
 | --- | --- |
 | `__experimental_calc_totals` | Checkout request parameter that recalculates cart totals before validation. See the [Checkout route](https://github.com/woocommerce/woocommerce/blob/trunk/plugins/woocommerce/src/StoreApi/Routes/V1/Checkout.php). |
+| `__experimentalNotes` | Cart property listing notes that explain cart amounts, such as a line total or subtotal that doesn't add up from the prices shown because of rounding. Each note has a `code`, a plain text `message` and a `target` (a cart item key, or `subtotal`). The Cart, Checkout and Mini-Cart blocks show them in a tooltip. See [`CartSchema`](https://github.com/woocommerce/woocommerce/blob/trunk/plugins/woocommerce/src/StoreApi/Schemas/V1/CartSchema.php) and [`RoundedTotalNote`](https://github.com/woocommerce/woocommerce/blob/trunk/plugins/woocommerce/src/Internal/Cart/RoundedTotalNote.php). |
 | `__experimental_visual` | Product attribute terms request parameter that includes experimental visual swatch data. See [`ProductAttributeTerms`](https://github.com/woocommerce/woocommerce/blob/trunk/plugins/woocommerce/src/StoreApi/Routes/V1/ProductAttributeTerms.php). |
 | `__experimental_woocommerce_blocks_hidden` | Cart item data property that overrides the `hidden` value used by Blocks. See [`CartItemSchema`](https://github.com/woocommerce/woocommerce/blob/trunk/plugins/woocommerce/src/StoreApi/Schemas/V1/CartItemSchema.php). |
 

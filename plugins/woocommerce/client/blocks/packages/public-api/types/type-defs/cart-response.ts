@@ -153,6 +153,16 @@ export interface CartResponseExtensionItem {
 	[ key: string ]: unknown;
 }
 
+/**
+ * A note explaining a cart amount, from the Store API's experimental `__experimentalNotes` cart property.
+ */
+export interface CartResponseNote {
+	code: 'rounded_line_total' | 'rounded_subtotal';
+	message: string;
+	// A cart item key, or "subtotal".
+	target: string;
+}
+
 export interface CartResponse {
 	coupons: Array< CartResponseCouponItem >;
 	shipping_rates: Array< CartResponseShippingRate >;
@@ -171,4 +181,6 @@ export interface CartResponse {
 	payment_methods: string[];
 	payment_requirements: string[];
 	extensions: ExtensionsData;
+	// eslint-disable-next-line @typescript-eslint/naming-convention -- Store API experimental property.
+	__experimentalNotes?: Array< CartResponseNote >;
 }

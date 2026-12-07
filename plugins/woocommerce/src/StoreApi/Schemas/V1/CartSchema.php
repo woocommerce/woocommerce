@@ -2,6 +2,7 @@
 namespace Automattic\WooCommerce\StoreApi\Schemas\V1;
 
 use Automattic\WooCommerce\Enums\WeightUnit;
+use Automattic\WooCommerce\Internal\Cart\RoundedTotalNote;
 use Automattic\WooCommerce\Internal\Tax\TaxRateDataStore;
 use Automattic\WooCommerce\Internal\Utilities\ProductUtil;
 use Automattic\WooCommerce\StoreApi\SchemaController;
@@ -323,6 +324,36 @@ class CartSchema extends AbstractSchema {
 				'context'     => [ 'view', 'edit' ],
 				'readonly'    => true,
 			],
+			'__experimentalNotes'     => [
+				'description' => __( 'Experimental, and may change or be removed without notice. Notes that explain cart amounts, such as a line total or subtotal that doesn\'t add up from the prices shown because of rounding.', 'woocommerce' ),
+				'type'        => 'array',
+				'context'     => [ 'view', 'edit' ],
+				'readonly'    => true,
+				'items'       => [
+					'type'       => 'object',
+					'properties' => [
+						'code'    => [
+							'description' => __( 'What the note is about.', 'woocommerce' ),
+							'type'        => 'string',
+							'enum'        => [ 'rounded_line_total', 'rounded_subtotal' ],
+							'context'     => [ 'view', 'edit' ],
+							'readonly'    => true,
+						],
+						'message' => [
+							'description' => __( 'The note as plain text, in the site language, e.g. "Rounded to £5.98 from 3 units priced £1.992 (incl. VAT), shown as £1.99 in your cart."', 'woocommerce' ),
+							'type'        => 'string',
+							'context'     => [ 'view', 'edit' ],
+							'readonly'    => true,
+						],
+						'target'  => [
+							'description' => __( 'What the note explains: a cart item key, or "subtotal".', 'woocommerce' ),
+							'type'        => 'string',
+							'context'     => [ 'view', 'edit' ],
+							'readonly'    => true,
+						],
+					],
+				],
+			],
 			self::EXTENDING_KEY       => $this->get_extended_schema( self::IDENTIFIER ),
 		];
 	}
@@ -375,6 +406,7 @@ class CartSchema extends AbstractSchema {
 			'cross_sells'             => $this->get_item_responses_from_schema( $this->cross_sells_item_schema, $cross_sells ),
 			'errors'                  => $cart_errors,
 			'payment_methods'         => array_values( wp_list_pluck( WC()->payment_gateways->get_available_payment_gateways(), 'id' ) ),
+			'__experimentalNotes'     => wc_get_container()->get( RoundedTotalNote::class )->get_notes( $cart ),
 			self::EXTENDING_KEY       => $this->get_extended_data( self::IDENTIFIER ),
 		];
 	}

@@ -220,6 +220,43 @@ class RoundedTotalNoteTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Lists the same line and subtotal notes as the classic cart in the Store API cart, for the blocks.
+	 */
+	public function test_store_api_cart_lists_notes(): void {
+		update_option( 'woocommerce_tax_round_at_subtotal', 'yes' );
+		$cart_item = $this->add_to_cart( '1.66', 3, 'yes', 'no', 'incl', 'GB' );
+		$product   = WC_Helper_Product::create_simple_product(
+			true,
+			array(
+				'regular_price' => '1.66',
+				'virtual'       => true,
+			)
+		);
+		WC()->cart->add_to_cart( $product->get_id(), 3 );
+		WC()->cart->calculate_totals();
+
+		$notes = rest_get_server()->dispatch( new \WP_REST_Request( 'GET', '/wc/store/v1/cart' ) )->get_data()['__experimentalNotes'];
+
+		$this->assertCount( 3, $notes, 'One note per line and one for the subtotal' );
+		$this->assertSame(
+			array(
+				'code'    => 'rounded_line_total',
+				'message' => 'Rounded to £5.98 from 3 units priced £1.992 (incl. VAT), shown as £1.99 in your cart.',
+				'target'  => $cart_item['key'],
+			),
+			$notes[0]
+		);
+		$this->assertSame(
+			array(
+				'code'    => 'rounded_subtotal',
+				'message' => 'Rounded to £11.95 after adding VAT to the subtotal.',
+				'target'  => 'subtotal',
+			),
+			$notes[2]
+		);
+	}
+
+	/**
 	 * Configure taxes, then add a product to an empty cart.
 	 *
 	 * @param string $price              Product price.
