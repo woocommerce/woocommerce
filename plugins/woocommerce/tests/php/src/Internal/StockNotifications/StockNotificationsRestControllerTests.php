@@ -348,9 +348,10 @@ class StockNotificationsRestControllerTests extends WC_REST_Unit_Test_Case {
 		}
 		wp_cache_flush();
 
-		$before = $wpdb->num_queries;
-		$this->get_collection( array( 'product_id' => $product_ids ) );
+		$before   = $wpdb->num_queries;
+		$response = $this->get_collection( array( 'product_id' => $product_ids ) );
 
+		$this->assertSame( 200, $response->get_status() );
 		$this->assertLessThanOrEqual( 18, $wpdb->num_queries - $before, 'Nine variations from three parents should load in batches, not one by one.' );
 	}
 
