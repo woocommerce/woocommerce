@@ -181,6 +181,30 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox In an identity crisis the card shows the store as not connected and offers no Connect.
+	 */
+	public function test_connect_view_in_identity_crisis(): void {
+		$_GET[ AgenticCommerceSettings::CONNECT_RESULT ] = 'connected';
+		\Jetpack_Options::update_option( 'id', 1234 );
+		\Jetpack_Options::update_option( 'blog_token', 'blogkey.blogsecret' );
+		\Jetpack_Options::update_option( 'sync_error_idc', array( 'home' => 'https://example.com/' ) );
+		add_filter( 'jetpack_sync_error_idc_validation', '__return_true' );
+		try {
+			$view = AgenticCommerceSettings::connect_view();
+		} finally {
+			remove_filter( 'jetpack_sync_error_idc_validation', '__return_true' );
+			\Jetpack_Options::delete_option( array( 'id', 'blog_token', 'sync_error_idc' ) );
+			( new \Automattic\Jetpack\Connection\Manager() )->reset_connection_status();
+			unset( $_GET[ AgenticCommerceSettings::CONNECT_RESULT ] );
+		}
+		$this->assertTrue( $view['identity_crisis'] );
+		$this->assertFalse( $view['connected'] );
+		$this->assertSame( '', $view['notice'] );
+		$this->assertSame( '', $view['action'] );
+		$this->assertSame( '', $view['nonce'] );
+	}
+
+	/**
 	 * @testdox Only users who can manage WooCommerce can start a connection.
 	 */
 	public function test_connect_needs_manage_woocommerce(): void {
