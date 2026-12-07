@@ -22,6 +22,15 @@ describe( 'Stepper', () => {
 		expect( current?.textContent ).toContain( 'Mapping' );
 	} );
 
+	// Safari drops the list role of a list without markers unless it is set.
+	it( 'sets the list role on the unstyled list', () => {
+		render( <Stepper currentStep="upload" /> );
+
+		expect(
+			screen.getByRole( 'list', { name: /import steps/i } )
+		).toHaveAttribute( 'role', 'list' );
+	} );
+
 	it( 'marks earlier steps as completed and later as upcoming', () => {
 		render( <Stepper currentStep="import" /> );
 

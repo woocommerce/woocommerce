@@ -43,7 +43,10 @@ function statusFor(
 }
 
 const Stepper: React.FC< StepperProps > = ( { currentStep } ) => (
+	// Not redundant: Safari drops the list role of a list without markers.
+	// eslint-disable-next-line jsx-a11y/no-redundant-roles
 	<ol
+		role="list"
 		className="woocommerce-fulfillment-importer-stepper"
 		aria-label={ __( 'Import steps', 'woocommerce' ) }
 	>
