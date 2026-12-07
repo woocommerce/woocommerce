@@ -1,60 +1,17 @@
 ---
-post_title: Register and expose MCP abilities
-sidebar_label: Register and expose abilities
-sidebar_position: 2
+post_title: Register and extend MCP abilities
+sidebar_label: Register and extend abilities
+sidebar_position: 3
 ---
 
-# Register and expose MCP abilities
+# Register and extend MCP abilities
 
-## Architecture
+The Model Context Protocol (MCP) is an open standard that enables AI applications to securely connect to external data sources and tools. Using MCP with WooCommerce relies on two core technologies:
 
-### Data Flow Overview
+- **[WordPress Abilities API](https://github.com/WordPress/abilities-api)** - A standardized system for registering capabilities in WordPress, included in WordPress core
+- **[WordPress MCP Adapter](https://github.com/WordPress/mcp-adapter)** - The core MCP protocol implementation, installed as the [MCP Adapter plugin](https://wordpress.org/plugins/mcp-adapter/)
 
-The MCP integration uses a multi-layered architecture to bridge between MCP clients and WordPress:
-
-```text
-AI Client (Claude, etc.)
-    ↓ (MCP protocol over stdio/JSON-RPC)
-Local MCP Proxy (mcp-wordpress-remote)
-    ↓ (HTTP/HTTPS requests with authentication)
-Remote WordPress MCP Server (mcp-adapter)
-    ↓ (WordPress Abilities API)
-WooCommerce Abilities
-    ↓ (REST API calls or direct operations)
-WooCommerce Core
-```
-
-### Architecture Components
-
-**Local MCP Proxy** (`mcp-wordpress-remote`)
-
-- Runs locally on the developer's machine as a Node.js process
-- Converts MCP protocol messages to HTTP requests
-- Handles authentication header injection
-- Bridges the protocol gap between MCP clients and WordPress REST endpoints
-
-**Remote WordPress MCP Server** (`mcp-adapter`)
-
-- Is provided by the [MCP Adapter plugin](https://wordpress.org/plugins/mcp-adapter/), which must be installed and active
-- Powers MCP tool discovery and execution for WordPress abilities
-
-#### WordPress Abilities System
-
-- Provides a standardized way to register and execute capabilities
-- Acts as an abstraction layer between MCP tools and actual operations
-- Enables flexible implementation approaches (direct operations, REST bridging, and so on)
-
-### Core Components
-
-**Purpose-Built Domain Abilities** ([`Domain`](https://github.com/woocommerce/woocommerce/tree/trunk/plugins/woocommerce/src/Internal/Abilities/Domain))
-
-- Provide WooCommerce product and order abilities backed by domain APIs
-- Use shared WordPress MCP adapter metadata (`mcp.public` and `mcp.type`) for MCP exposure
-- Keep the ability contract focused on agent-friendly store operations
-
-### Implementation Approach
-
-WooCommerce implements its abilities as purpose-built domain abilities. These abilities use schemas and response shapes designed for agent workflows instead of automatically projecting every REST-shaped operation into MCP.
+This architecture allows WooCommerce to expose operations as MCP tools through the flexible WordPress Abilities system while maintaining existing security and permission models.
 
 ## Extending MCP Capabilities
 
@@ -131,15 +88,18 @@ add_action( 'wp_abilities_api_init', function() {
 
 The `mcp.public` and `mcp.type` metadata tells the shared WordPress MCP adapter that the ability can be exposed as an MCP tool. The `show_in_rest` metadata exposes the ability through the Abilities API REST routes.
 
+For guidance on extending WooCommerce settings, see [How to add a settings page](../../extensions/settings-and-config/extend-wc-settings-page.md).
+
 ## Development Example
 
-For a complete working example, see the [WooCommerce MCP Ability Demo Plugin](https://github.com/woocommerce/wc-mcp-ability). This demonstration plugin shows how third-party developers can:
-
-- Register custom abilities using the WordPress Abilities API
-- Define comprehensive input and output schemas
-- Implement proper permission handling
-- Integrate with MCP through the shared WordPress MCP adapter
+For a complete working example, see the [WooCommerce MCP Ability Demo Plugin](https://github.com/woocommerce/wc-mcp-ability).
 
 The demo plugin creates a `woocommerce-demo/store-info` ability that retrieves store information and statistics, demonstrating the integration patterns for extending WooCommerce MCP capabilities while using a direct implementation approach rather than REST endpoint bridging.
 
-For discovery and a read-only test call, see [Discover WooCommerce Abilities](./README.md#discover-woocommerce-abilities).
+## Related Resources
+
+- [WordPress Abilities API Repository](https://github.com/WordPress/abilities-api)
+- [WordPress MCP Adapter Repository](https://github.com/WordPress/mcp-adapter)
+- [WooCommerce MCP Demo Plugin](https://github.com/woocommerce/wc-mcp-ability)
+- [Model Context Protocol Specification](https://modelcontextprotocol.io/)
+- [WooCommerce REST API Documentation](/docs/apis/rest-api/)
