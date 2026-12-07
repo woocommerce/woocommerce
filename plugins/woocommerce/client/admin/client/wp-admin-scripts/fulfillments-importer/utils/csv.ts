@@ -24,6 +24,9 @@ export function downloadCsv( filename: string, content: string ): void {
 	setTimeout( () => URL.revokeObjectURL( url ), 1000 );
 }
 
+// What fgetcsv() skips in front of an opening quote.
+const BLANK = [ ' ', '\t', '\v', '\f' ];
+
 /**
  * Split CSV text into records, honoring quoted fields (including embedded
  * delimiters, escaped quotes and newlines). Indexes match the importer's
@@ -45,6 +48,8 @@ export function parseCsvRecords( text: string, delimiter: string ): string[][] {
 	let inQuotes = false;
 	// fgetcsv() opens a quoted part only once per field; later quotes are text.
 	let wasQuoted = false;
+	// True while the field holds only spaces and tabs, so a quote may open it.
+	let isBlank = true;
 
 	for ( let i = 0; i < text.length; i++ ) {
 		const char = text[ i ];
@@ -59,11 +64,7 @@ export function parseCsvRecords( text: string, delimiter: string ): string[][] {
 			} else {
 				field += char;
 			}
-		} else if (
-			char === '"' &&
-			! wasQuoted &&
-			/^[ \t\v\f]*$/.test( field )
-		) {
+		} else if ( char === '"' && ! wasQuoted && isBlank ) {
 			// Like fgetcsv(), spaces and tabs in front of an opening quote
 			// are dropped, so the record numbering matches the server's.
 			field = '';
@@ -73,6 +74,7 @@ export function parseCsvRecords( text: string, delimiter: string ): string[][] {
 			record.push( field );
 			field = '';
 			wasQuoted = false;
+			isBlank = true;
 		} else if ( char === '\n' || char === '\r' ) {
 			if ( char === '\r' && text[ i + 1 ] === '\n' ) {
 				i++;
@@ -82,8 +84,10 @@ export function parseCsvRecords( text: string, delimiter: string ): string[][] {
 			record = [];
 			field = '';
 			wasQuoted = false;
+			isBlank = true;
 		} else {
 			field += char;
+			isBlank = isBlank && BLANK.includes( char );
 		}
 	}
 	if ( field !== '' || record.length > 0 ) {

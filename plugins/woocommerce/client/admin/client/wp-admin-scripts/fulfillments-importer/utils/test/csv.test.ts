@@ -90,6 +90,16 @@ describe( 'parseCsvRecords', () => {
 		] );
 	} );
 
+	it( 'reads a long blank prefix followed by many quotes in linear time', () => {
+		const field = ' '.repeat( 40000 ) + 'x' + '"'.repeat( 40000 );
+		const started = Date.now();
+
+		expect( parseCsvRecords( `a,${ field }\n`, ',' ) ).toEqual( [
+			[ 'a', field ],
+		] );
+		expect( Date.now() - started ).toBeLessThan( 1000 );
+	} );
+
 	it( 'keeps leading spaces of an unquoted field and a quote inside a field', () => {
 		expect( parseCsvRecords( 'a,  b ,x"y\n', ',' ) ).toEqual( [
 			[ 'a', '  b ', 'x"y' ],
