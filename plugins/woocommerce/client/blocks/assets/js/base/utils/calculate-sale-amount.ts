@@ -12,46 +12,31 @@ import {
 import { USD } from 'dinero.js/currencies'; // USD is used as a placeholder currency for arithmetic; actual formatting is handled elsewhere.
 
 /**
- * Calculate how much a cart line saves: its regular price for the whole quantity minus what the line costs.
+ * How much a cart line saves: its regular price for the whole quantity minus the line total shown. Working from the line,
+ * not a rounded unit saving, keeps the two consistent (2 × £2.10 at 5% off saves £0.21, not 2 × £0.10). A line only
+ * counts as discounted when its shown unit prices differ, so a crossed-out price always comes with a saving.
  *
- * Working from the line, rather than multiplying a rounded per-unit saving, keeps the saving consistent with the line
- * total (e.g. 2 × £2.10 at 5% off saves £0.21, not 2 × £0.10).
- *
- * Whether the item is discounted is decided by the unit prices shown, each in the minor unit of its prices (which can
- * have more decimals than the totals, e.g. £0.207), so a crossed-out price always comes with a saving. The saving is in
- * the totals' minor unit.
- *
- * @param item            Cart item.
- * @param item.prices     Item prices, including raw prices.
- * @param item.totals     Item line totals.
- * @param item.quantity   Item quantity.
+ * @param prices          Item prices, including raw prices.
+ * @param quantity        Item quantity.
+ * @param lineSubtotal    The line total shown, in the totals' minor unit.
  * @param targetPrecision The minor unit of the line totals.
- * @param includeTax      Whether the line is shown including tax.
  * @return Line saving in the totals' minor unit, or 0 if the item isn't discounted.
  */
 export function calculateLineSaleAmount(
-	item: {
-		prices: CartItem[ 'prices' ];
-		totals: Pick<
-			CartItem[ 'totals' ],
-			'line_subtotal' | 'line_subtotal_tax'
-		>;
-		quantity: number;
-	},
-	targetPrecision: number,
-	includeTax: boolean
+	prices: CartItem[ 'prices' ],
+	quantity: number,
+	lineSubtotal: number,
+	targetPrecision: number
 ): number {
 	if (
-		parseInt( item.prices.regular_price, 10 ) <=
-		parseInt( item.prices.price, 10 )
+		parseInt( prices.regular_price, 10 ) <= parseInt( prices.price, 10 )
 	) {
 		return 0;
 	}
 
-	const { raw_prices: rawPrices } = item.prices;
+	const { raw_prices: rawPrices } = prices;
 	// Dinero only multiplies by whole numbers, so pass a fractional quantity (allowed by some extensions) as a scaled amount.
-	const quantityScale = ( String( item.quantity ).split( '.' )[ 1 ] || '' )
-		.length;
+	const quantityScale = ( String( quantity ).split( '.' )[ 1 ] || '' ).length;
 	const regularLine = toSnapshot(
 		transformScale(
 			multiply(
@@ -64,7 +49,7 @@ export function calculateLineSaleAmount(
 							: rawPrices.precision,
 				} ),
 				{
-					amount: Math.round( item.quantity * 10 ** quantityScale ),
+					amount: Math.round( quantity * 10 ** quantityScale ),
 					scale: quantityScale,
 				}
 			),
@@ -72,9 +57,6 @@ export function calculateLineSaleAmount(
 			halfUp
 		)
 	).amount;
-	const line =
-		parseInt( item.totals.line_subtotal, 10 ) +
-		( includeTax ? parseInt( item.totals.line_subtotal_tax, 10 ) : 0 );
 
-	return Math.max( 0, regularLine - line );
+	return Math.max( 0, regularLine - lineSubtotal );
 }

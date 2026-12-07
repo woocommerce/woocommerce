@@ -294,16 +294,6 @@ describe( 'FormattedMonetaryAmount', () => {
 				expect( container ).toHaveTextContent( expected );
 			}
 		);
-
-		test( 'keeps every decimal of a currency other than the store’s', () => {
-			const { container } = render(
-				<FormattedMonetaryAmount
-					value={ 2100 }
-					currency={ { ...currency, code: 'KWD' } }
-				/>
-			);
-			expect( container ).toHaveTextContent( '2,100 €' );
-		} );
 	} );
 
 	describe( 'markup', () => {

@@ -2474,7 +2474,7 @@ class WC_Cart extends WC_Legacy_Cart {
 	 * @return float
 	 */
 	private function round_price( $price, $decimals ) {
-		return round( round( (float) $price, wc_get_rounding_precision() ), $decimals );
+		return round( round( $price, wc_get_rounding_precision() ), $decimals );
 	}
 
 	/**

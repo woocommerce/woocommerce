@@ -46,10 +46,8 @@ final class PriceDisplayPrecision {
 
 	/**
 	 * Whether the product's active price differs from the saved price, for example because a discount extension changed it
-	 * in the cart. A changed price wasn't entered by the merchant, so it's shown with the store's decimals.
-	 *
-	 * Most products have no pending price change, so the saved price (from get_data(), which also builds the meta data and
-	 * can read it from the database) is only read for those that do. Shop pages stay fast.
+	 * in the cart. A changed price wasn't entered by the merchant, so it's shown with the store's decimals. The saved price
+	 * (get_data() can read meta from the database) is only read when a price change is pending, so shop pages stay fast.
 	 *
 	 * @param \WC_Product $product Product.
 	 * @return bool
@@ -76,7 +74,7 @@ final class PriceDisplayPrecision {
 	 * @param bool        $including_tax Whether the price is shown including tax.
 	 * @return bool
 	 */
-	public static function shows_price_as_entered( \WC_Product $product, bool $including_tax ): bool {
+	private static function shows_price_as_entered( \WC_Product $product, bool $including_tax ): bool {
 		if ( ! wc_tax_enabled() || ! $product->is_taxable() ) {
 			return true;
 		}
@@ -114,12 +112,11 @@ final class PriceDisplayPrecision {
 	 * @return int
 	 */
 	private static function count_decimals( $price ): int {
-		if ( '' === $price || null === $price || ! is_numeric( $price ) ) {
+		if ( ! is_numeric( $price ) ) {
 			return 0;
 		}
 
-		// PHP's round(), not NumberUtil::round(), which first rounds to WC_ROUNDING_PRECISION and so drops digits from
-		// stores with more decimals than that allows.
+		// PHP's round(): NumberUtil::round() caps at WC_ROUNDING_PRECISION and drops digits stores with more decimals show.
 		$precision = wc_get_rounding_precision();
 		$digits    = rtrim( number_format( round( (float) $price, $precision ), $precision, '.', '' ), '0' );
 		$dot       = strpos( $digits, '.' );

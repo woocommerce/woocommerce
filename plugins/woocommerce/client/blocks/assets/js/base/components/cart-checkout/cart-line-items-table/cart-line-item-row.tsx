@@ -160,12 +160,8 @@ const CartLineItemRow: React.ForwardRefExoticComponent<
 		const decodedName = decodeEntities( name );
 
 		const totalsCurrency = getCurrencyFromPriceResponse( totals );
-		const includeTax = getSetting< boolean >(
-			'displayCartPricesIncludingTax',
-			false
-		);
 		let lineSubtotal = parseInt( totals.line_subtotal, 10 );
-		if ( includeTax ) {
+		if ( getSetting( 'displayCartPricesIncludingTax', false ) ) {
 			lineSubtotal += parseInt( totals.line_subtotal_tax, 10 );
 		}
 		const subtotalPrice = dinero( {
@@ -173,11 +169,11 @@ const CartLineItemRow: React.ForwardRefExoticComponent<
 			currency: USD,
 			scale: totalsCurrency.minorUnit,
 		} );
-		const lineQuantity = lineItem.quantity ?? 0;
 		const lineSaleAmount = calculateLineSaleAmount(
-			{ prices, totals, quantity: lineQuantity },
-			totalsCurrency.minorUnit,
-			includeTax
+			prices,
+			lineItem.quantity ?? 0,
+			lineSubtotal,
+			totalsCurrency.minorUnit
 		);
 
 		const firstImage = images.length ? images[ 0 ] : {};

@@ -85,12 +85,8 @@ const OrderSummaryItem = ( {
 	const priceSingle = parseInt( prices.price, 10 );
 	const totalsCurrency = getCurrencyFromPriceResponse( totals );
 
-	const includeTax = getSetting< boolean >(
-		'displayCartPricesIncludingTax',
-		false
-	);
 	let lineSubtotal = parseInt( totals.line_subtotal, 10 );
-	if ( includeTax ) {
+	if ( getSetting( 'displayCartPricesIncludingTax', false ) ) {
 		lineSubtotal += parseInt( totals.line_subtotal_tax, 10 );
 	}
 	const subtotalPrice = toSnapshot(
@@ -102,9 +98,10 @@ const OrderSummaryItem = ( {
 	).amount;
 
 	const lineSaleAmount = calculateLineSaleAmount(
-		cartItem,
-		totalsCurrency.minorUnit,
-		includeTax
+		prices,
+		cartItem.quantity,
+		lineSubtotal,
+		totalsCurrency.minorUnit
 	);
 
 	const subtotalPriceFormat = applyCheckoutFilter( {

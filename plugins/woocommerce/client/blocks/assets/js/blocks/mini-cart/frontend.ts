@@ -75,6 +75,13 @@ const scalePrice = ( {
 	return Math.round( scaledPrice );
 };
 
+// The line total shown: the line subtotal, plus its tax when prices are shown with tax.
+const getLineSubtotal = ( totals: CartItem[ 'totals' ] ): number =>
+	parseInt( totals.line_subtotal, 10 ) +
+	( displayCartPriceIncludingTax
+		? parseInt( totals.line_subtotal_tax, 10 )
+		: 0 );
+
 /**
  * Recursively traverses the DOM hierarchy to find the closest non-transparent color.
  *
@@ -479,27 +486,23 @@ const { state: cartItemState } = store(
 			},
 
 			get lineItemDiscount(): string {
-				const { quantity, extensions, totals } = cartItemState.cartItem;
+				const { quantity, extensions, totals, prices } =
+					cartItemState.cartItem;
 
 				// The regular price for the whole line minus what the line costs, so the saving matches the line total.
-				const linePrice = displayCartPriceIncludingTax
-					? parseInt( totals.line_subtotal, 10 ) +
-						parseInt( totals.line_subtotal_tax, 10 )
-					: parseInt( totals.line_subtotal, 10 );
 				const regularLinePrice = scalePrice( {
 					price:
-						parseInt(
-							cartItemState.cartItem.prices.raw_prices
-								.regular_price,
-							10
-						) * quantity,
-					inputDecimals:
-						cartItemState.cartItem.prices.raw_prices.precision,
+						parseInt( prices.raw_prices.regular_price, 10 ) *
+						quantity,
+					inputDecimals: prices.raw_prices.precision,
 					outputDecimals: cartItemState.currency.minorUnit,
 				} );
 				// Only when the unit prices shown differ, like the Cart block, so a saving never sits next to two equal prices.
 				const totalLineItemDiscount = cartItemState.cartItemHasDiscount
-					? Math.max( 0, regularLinePrice - linePrice )
+					? Math.max(
+							0,
+							regularLinePrice - getLineSubtotal( totals )
+						)
 					: 0;
 
 				const price = formatPriceWithCurrency(
@@ -708,13 +711,8 @@ const { state: cartItemState } = store(
 				const { totals } = cartItemState.cartItem;
 				const itemCurrency = cartItemState.currency;
 
-				const totalLinePrice = displayCartPriceIncludingTax
-					? parseInt( totals.line_subtotal, 10 ) +
-						parseInt( totals.line_subtotal_tax, 10 )
-					: parseInt( totals.line_subtotal, 10 );
-
 				const price = formatPriceWithCurrency(
-					totalLinePrice,
+					getLineSubtotal( totals ),
 					itemCurrency
 				);
 
