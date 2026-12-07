@@ -224,32 +224,19 @@ class ProductsQuery extends AbstractDomainAbility implements AbilityDefinition {
 
 		add_filter( 'posts_where', array( __CLASS__, 'limit_to_parent_types' ), 10, 2 );
 		try {
-			$results = null === $cursor ? wc_get_products( $args ) : self::query_after_cursor( $args, $cursor );
+			list( $result, $next_cursor ) = self::query_product_batch( $args, $cursor );
+			$products                     = null === $cursor ? ( $result->products ?? array() ) : $result;
 
-			$products = $results->products ?? array();
-			$total    = isset( $results->total ) ? (int) $results->total : count( $products );
-			$pages    = isset( $results->max_num_pages ) ? (int) $results->max_num_pages : (int) ceil( $total / $per_page );
-			$has_more = $page < $pages;
-
-			// A cursor narrows the rows counted by WP_Query. Empty numbered pages can also lose their count.
-			if ( null !== $cursor || ( 0 === $total && empty( $products ) && $page > 1 ) ) {
-				$count_args           = $args;
-				$count_args['page']   = 1;
-				$count_args['return'] = 'ids';
-				$count                = wc_get_products( $count_args );
-				$total                = (int) ( $count->total ?? 0 );
-				$pages                = isset( $count->max_num_pages ) ? (int) $count->max_num_pages : (int) ceil( $total / $per_page );
+			// A continuation needs a catalog-wide count. Empty numbered pages can also lose their count.
+			if ( null !== $cursor || ( empty( $result->total ) && empty( $products ) && $page > 1 ) ) {
+				$args['page']   = 1;
+				$args['return'] = 'ids';
+				$result         = wc_get_products( $args );
 			}
+			$total = isset( $result->total ) ? (int) $result->total : count( $products );
+			$pages = isset( $result->max_num_pages ) ? (int) $result->max_num_pages : (int) ceil( $total / $per_page );
 		} finally {
 			remove_filter( 'posts_where', array( __CLASS__, 'limit_to_parent_types' ) );
-		}
-
-		$next_cursor = null;
-		if ( $has_more && $products ) {
-			$last = end( $products );
-			// WP_Query sorts by the stored local post_date, which can differ from a formatted product date.
-			$date        = get_post_field( 'post_date', $last->get_id(), 'raw' );
-			$next_cursor = base64_encode( $date . '|' . $last->get_id() ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode
 		}
 
 		$image_ids = array_unique( array_merge( array(), ...array_map( array( __CLASS__, 'get_product_image_ids' ), $products ) ) );
@@ -300,35 +287,73 @@ class ProductsQuery extends AbstractDomainAbility implements AbilityDefinition {
 	}
 
 	/**
-	 * Read products after the last (post_date, ID) pair, even if that product has been deleted.
+	 * Select a product batch and its continuation boundary from the same rows.
 	 *
-	 * @param array              $args   Product query arguments.
-	 * @param array{string, int} $cursor Date and ID from the previous page.
-	 * @return array|\stdClass Result from the product data store.
+	 * @param array                   $args   Product query arguments.
+	 * @param array{string, int}|null $cursor Date and ID from the previous page, if any.
+	 * @return array{array|\stdClass, string|null} Product query result and next cursor.
 	 */
-	private static function query_after_cursor( array $args, array $cursor ) {
-		$args['woocommerce_products_query_cursor'] = $cursor;
-		$where_after_cursor                        = static function ( $where, $query ) {
+	private static function query_product_batch( array $args, ?array $cursor ): array {
+		$per_page = $args['limit'];
+		if ( null !== $cursor ) {
+			$args['limit']    = $per_page + 1;
+			$args['paginate'] = false;
+		}
+
+		// Cached or split WP_Query results store only IDs. Select the local post_date with the ID.
+		$batch_id                                 = wp_unique_id();
+		$args['cache_results']                    = false;
+		$args['woocommerce_products_query_batch'] = $batch_id;
+
+		$split_query      = static function ( $split, $query ) use ( $batch_id ) {
+			return $batch_id === $query->get( 'woocommerce_products_query_batch' ) ? false : $split;
+		};
+		$next_cursor      = null;
+		$capture_boundary = static function ( $posts, $query ) use ( $batch_id, $cursor, $per_page, &$next_cursor ) {
+			if ( $batch_id !== $query->get( 'woocommerce_products_query_batch' ) || ! $posts ) {
+				return $posts;
+			}
+
+			if ( null !== $cursor ) {
+				if ( count( $posts ) <= $per_page ) {
+					return $posts;
+				}
+				array_pop( $posts );
+			} elseif ( $query->get( 'paged' ) >= $query->max_num_pages ) {
+				return $posts;
+			}
+
+			$last        = end( $posts );
+			$next_cursor = base64_encode( $last->post_date . '|' . $last->ID ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode
+			return $posts;
+		};
+
+		$where_after_cursor = static function ( $where, $query ) use ( $batch_id, $cursor ) {
 			global $wpdb;
-			$boundary = $query->get( 'woocommerce_products_query_cursor' );
-			if ( ! $boundary ) {
+			if ( null === $cursor || $batch_id !== $query->get( 'woocommerce_products_query_batch' ) ) {
 				return $where;
 			}
 
 			return $where . $wpdb->prepare(
 				" AND ( {$wpdb->posts}.post_date < %s OR ( {$wpdb->posts}.post_date = %s AND {$wpdb->posts}.ID < %d ) )",
-				$boundary[0],
-				$boundary[0],
-				$boundary[1]
+				$cursor[0],
+				$cursor[0],
+				$cursor[1]
 			);
 		};
 
+		add_filter( 'split_the_query', $split_query, 10, 2 );
+		add_filter( 'posts_results', $capture_boundary, 10, 2 );
 		add_filter( 'posts_where', $where_after_cursor, 10, 2 );
 		try {
-			return wc_get_products( $args );
+			$result = wc_get_products( $args );
 		} finally {
 			remove_filter( 'posts_where', $where_after_cursor );
+			remove_filter( 'posts_results', $capture_boundary );
+			remove_filter( 'split_the_query', $split_query );
 		}
+
+		return array( $result, $next_cursor );
 	}
 
 	/**

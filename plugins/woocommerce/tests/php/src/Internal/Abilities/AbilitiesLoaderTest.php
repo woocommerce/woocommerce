@@ -2302,6 +2302,75 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should resume when the last product is deleted before its batch is returned.
+	 */
+	public function test_products_query_cursor_survives_deletion_while_building_response(): void {
+		$ability = wp_get_ability( 'woocommerce/products-query' );
+		$ids     = array();
+		for ( $i = 0; $i < 4; ++$i ) {
+			$ids[] = \WC_Helper_Product::create_simple_product()->get_id();
+		}
+		$delete_anchor = static function ( $result ) use ( $ids ) {
+			wp_delete_post( $ids[2], true );
+			return $result;
+		};
+		add_filter( 'woocommerce_product_object_query', $delete_anchor );
+		try {
+			$first = $ability->execute( array( 'per_page' => 2 ) );
+		} finally {
+			remove_filter( 'woocommerce_product_object_query', $delete_anchor );
+		}
+
+		$this->assertSame( array( $ids[3], $ids[2] ), array_column( $first['products'], 'id' ) );
+		$second = $ability->execute(
+			array(
+				'per_page' => 2,
+				'cursor'   => $first['next_cursor'],
+			)
+		);
+		$this->assertIsArray( $second );
+		$this->assertSame( array( $ids[1], $ids[0] ), array_column( $second['products'], 'id' ) );
+		$this->assertArrayNotHasKey( 'next_cursor', $second );
+	}
+
+	/**
+	 * @testdox Should count all matches just once when continuing a scan.
+	 */
+	public function test_products_query_cursor_counts_only_the_full_catalog(): void {
+		$ability = wp_get_ability( 'woocommerce/products-query' );
+		for ( $i = 0; $i < 4; ++$i ) {
+			$product = \WC_Helper_Product::create_simple_product();
+			$product->set_name( 'Cursor count test' );
+			$product->save();
+		}
+		$input  = array(
+			'search'   => 'Cursor count test',
+			'per_page' => 1,
+		);
+		$first  = $ability->execute( $input );
+		$counts = array();
+		$record = static function ( $sql, $query ) use ( &$counts, $input ) {
+			if ( $input['search'] === $query->get( 's' ) ) {
+				$counts[] = $query->get( 'fields' );
+			}
+			return $sql;
+		};
+		add_filter( 'found_posts_query', $record, 10, 2 );
+		try {
+			$input['per_page'] = 2;
+			$second            = $ability->execute( $input + array( 'cursor' => $first['next_cursor'] ) );
+		} finally {
+			remove_filter( 'found_posts_query', $record );
+		}
+
+		$this->assertSame( array( 'ids' ), $counts );
+		$this->assertCount( 2, $second['products'] );
+		$this->assertSame( 4, $second['total'] );
+		$this->assertSame( 2, $second['total_pages'] );
+		$this->assertArrayHasKey( 'next_cursor', $second );
+	}
+
+	/**
 	 * @testdox Should reject invalid cursors and conflicting paging or single-product requests.
 	 */
 	public function test_products_query_rejects_invalid_cursor_requests(): void {
