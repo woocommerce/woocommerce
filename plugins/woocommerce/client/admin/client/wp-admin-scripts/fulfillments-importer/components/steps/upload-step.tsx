@@ -4,17 +4,14 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { __, sprintf } from '@wordpress/i18n';
 import {
-	BaseControl,
 	Button,
 	CheckboxControl,
 	DropZone,
 	FormFileUpload,
-	Icon,
 	Notice,
 	TextControl,
 } from '@wordpress/components';
-import { Card } from '@wordpress/ui';
-import { chevronDown, chevronUp } from '@wordpress/icons';
+import { Card, CollapsibleCard, Stack, Text } from '@wordpress/ui';
 
 /**
  * Internal dependencies
@@ -24,7 +21,7 @@ import { errorMessage } from '../../data/errors';
 import { downloadCsv } from '../../utils/csv';
 import type { StepComponentProps } from './types';
 
-// The server value arrives through the localized settings once the import endpoints land.
+// Same as FulfillmentsCsvImporter::MAX_IMPORT_ROWS, for when the page does not pass it.
 const FALLBACK_MAX_ROWS = 5000;
 
 const SAMPLE_CSV = [
@@ -36,7 +33,7 @@ const SAMPLE_CSV = [
 function formatBytes( bytes: number ): string {
 	if ( bytes < 1024 ) {
 		/* translators: %s: file size in bytes. */
-		return sprintf( __( '%s B', 'woocommerce' ), String( bytes ) );
+		return sprintf( __( '%s B', 'woocommerce' ), bytes.toLocaleString() );
 	}
 	const kb = bytes / 1024;
 	if ( kb < 1024 ) {
@@ -45,10 +42,6 @@ function formatBytes( bytes: number ): string {
 	}
 	/* translators: %s: file size in megabytes. */
 	return sprintf( __( '%s MB', 'woocommerce' ), ( kb / 1024 ).toFixed( 1 ) );
-}
-
-function downloadSampleCsv(): void {
-	downloadCsv( 'fulfillments-sample.csv', SAMPLE_CSV );
 }
 
 /**
@@ -62,9 +55,24 @@ export function isCsvLikeFile( file: File ): boolean {
 	);
 }
 
+/**
+ * Same rule as the prepare endpoint: empty for a comma, "tab", or one ASCII
+ * character other than a quote or a line break.
+ */
+function isValidDelimiter( value: string ): boolean {
+	if ( value === '' || value.toLowerCase() === 'tab' || value === '\t' ) {
+		return true;
+	}
+	return (
+		value.length === 1 &&
+		value.charCodeAt( 0 ) < 0x80 &&
+		! [ '"', '\r', '\n' ].includes( value )
+	);
+}
+
 const UploadStep: React.FC< StepComponentProps > = ( { state, dispatch } ) => {
 	const [ localError, setLocalError ] = useState< string | null >( null );
-	const [ showAdvanced, setShowAdvanced ] = useState( false );
+	const headingRef = useRef< HTMLHeadingElement >( null );
 
 	// The prepare request in flight, if any. It is aborted when the file
 	// changes, when a new prepare starts and when the step unmounts, so a
@@ -118,22 +126,19 @@ const UploadStep: React.FC< StepComponentProps > = ( { state, dispatch } ) => {
 		[ setFile ]
 	);
 
-	const onFileChosen = useCallback(
-		( event: React.ChangeEvent< HTMLInputElement > ) => {
-			acceptFile( event.target.files?.[ 0 ] ?? null );
-		},
-		[ acceptFile ]
-	);
-
-	const onFilesDrop = useCallback(
-		( files: File[] ) => acceptFile( files[ 0 ] ?? null ),
-		[ acceptFile ]
-	);
-
 	const onContinue = useCallback( async () => {
 		if ( ! state.file ) {
 			setLocalError(
 				__( 'Choose a CSV file to upload.', 'woocommerce' )
+			);
+			return;
+		}
+		if ( ! isValidDelimiter( state.delimiter ) ) {
+			setLocalError(
+				__(
+					'Enter one character, such as a comma or a semicolon, or enter "tab".',
+					'woocommerce'
+				)
 			);
 			return;
 		}
@@ -182,8 +187,6 @@ const UploadStep: React.FC< StepComponentProps > = ( { state, dispatch } ) => {
 			if ( isStale() ) {
 				return;
 			}
-			// apiFetch rejects with a plain object, so extract the server's
-			// actionable message instead of collapsing to a generic one.
 			dispatch( { type: 'ERROR', message: errorMessage( error ) } );
 		} finally {
 			if ( prepareRef.current === controller ) {
@@ -199,59 +202,65 @@ const UploadStep: React.FC< StepComponentProps > = ( { state, dispatch } ) => {
 		dispatch,
 	] );
 
-	const fileLabel = state.file
-		? sprintf(
-				/* translators: 1: file name, 2: file size */
-				__( '%1$s (%2$s)', 'woocommerce' ),
-				state.file.name,
-				formatBytes( state.file.size )
-			)
-		: __( 'No file selected.', 'woocommerce' );
+	const error = localError || state.error;
 
 	return (
 		<div className="woocommerce-fulfillment-importer-step woocommerce-fulfillment-importer-step--upload">
 			<Card.Root className="woocommerce-fulfillment-importer-step__card">
-				<Card.Content className="woocommerce-fulfillment-importer-step__card-body">
-					<h2>{ __( 'Upload a CSV file', 'woocommerce' ) }</h2>
-					<p>
-						{ __(
-							'Choose a CSV exported from your warehouse or 3PL. We support the common header aliases, and you can adjust the mapping in the next step.',
-							'woocommerce'
-						) }
-					</p>
-
-					{ localError || state.error ? (
-						<Notice
-							status="error"
-							isDismissible
-							onRemove={ () => {
-								setLocalError( null );
-								dispatch( { type: 'CLEAR_ERROR' } );
-							} }
+				<Card.Content>
+					<Stack
+						direction="column"
+						gap="lg"
+						className="woocommerce-fulfillment-importer-step__card-body"
+					>
+						<Text
+							variant="heading-md"
+							render={ <h2 ref={ headingRef } tabIndex={ -1 } /> }
 						>
-							{ localError || state.error }
-						</Notice>
-					) : null }
+							{ __( 'Upload a CSV file', 'woocommerce' ) }
+						</Text>
+						<Text render={ <p /> }>
+							{ __(
+								'Upload the CSV file from your warehouse or shipping partner. You can check how its columns are matched in the next step.',
+								'woocommerce'
+							) }
+						</Text>
 
-					{ /* The file input is hidden, so the label is visual only. */ }
-					<BaseControl __nextHasNoMarginBottom>
-						<BaseControl.VisualLabel>
-							{ __( 'CSV file', 'woocommerce' ) }
-						</BaseControl.VisualLabel>
+						{ error ? (
+							<Notice
+								status="error"
+								isDismissible
+								onRemove={ () => {
+									// The notice and its close button go away, so keep focus in the step.
+									headingRef.current?.focus();
+									setLocalError( null );
+									dispatch( { type: 'CLEAR_ERROR' } );
+								} }
+							>
+								{ error }
+							</Notice>
+						) : null }
+
 						<div className="woocommerce-fulfillment-importer-dropzone">
 							<DropZone
 								label={ __(
 									'Drop your CSV file here',
 									'woocommerce'
 								) }
-								onFilesDrop={ onFilesDrop }
+								onFilesDrop={ ( files: File[] ) =>
+									acceptFile( files[ 0 ] ?? null )
+								}
 							/>
-							<span className="woocommerce-fulfillment-importer-dropzone__hint">
+							<Text className="woocommerce-fulfillment-importer-dropzone__hint">
 								{ __( 'Drag a CSV file here', 'woocommerce' ) }
-							</span>
+							</Text>
 							<FormFileUpload
 								accept=".csv,text/csv,text/plain"
-								onChange={ onFileChosen }
+								onChange={ ( event ) =>
+									acceptFile(
+										event.currentTarget.files?.[ 0 ] ?? null
+									)
+								}
 								render={ ( { openFileDialog } ) => (
 									<Button
 										variant="secondary"
@@ -265,95 +274,109 @@ const UploadStep: React.FC< StepComponentProps > = ( { state, dispatch } ) => {
 								) }
 							/>
 						</div>
-					</BaseControl>
 
-					<p
-						className="woocommerce-fulfillment-importer-file-label"
-						aria-live="polite"
-					>
-						{ fileLabel }
-					</p>
+						<Text render={ <p /> } aria-live="polite">
+							{ state.file
+								? sprintf(
+										/* translators: 1: file name, 2: file size */
+										__( '%1$s (%2$s)', 'woocommerce' ),
+										state.file.name,
+										formatBytes( state.file.size )
+									)
+								: __( 'No file selected.', 'woocommerce' ) }
+						</Text>
 
-					<p className="woocommerce-fulfillment-importer-file-requirements">
-						{ __(
-							'Required columns: order number, tracking number, carrier. Optional: tracking URL, items.',
-							'woocommerce'
-						) }
-					</p>
-
-					<div className="woocommerce-fulfillment-importer-file-meta">
-						<Button variant="link" onClick={ downloadSampleCsv }>
+						<Text render={ <p /> } variant="body-sm">
 							{ __(
-								'Download a sample CSV file',
+								'Required columns: order number, tracking number, carrier. Optional: tracking URL, items.',
 								'woocommerce'
 							) }
-						</Button>
-						<span>
-							{ sprintf(
-								/* translators: %s: maximum number of rows per file. */
-								__( 'Up to %s rows per file', 'woocommerce' ),
-								maxRows.toLocaleString()
-							) }
-						</span>
-					</div>
+						</Text>
 
-					<CheckboxControl
-						__nextHasNoMarginBottom
-						label={ __(
-							'Update existing fulfillments when the tracking number matches.',
-							'woocommerce'
-						) }
-						checked={ state.updateExisting }
-						onChange={ ( value: boolean ) =>
-							dispatch( { type: 'SET_UPDATE_EXISTING', value } )
-						}
-					/>
-				</Card.Content>
-			</Card.Root>
-
-			<Card.Root className="woocommerce-fulfillment-importer-step__card">
-				<Card.Content className="woocommerce-fulfillment-importer-step__card-body">
-					{ /* A heading inside a button loses its role, not the reverse. */ }
-					<h2 className="woocommerce-fulfillment-importer-advanced-toggle">
-						<button
-							type="button"
-							aria-expanded={ showAdvanced }
-							aria-controls="wc-fulfillments-importer-advanced"
-							onClick={ () => setShowAdvanced( ( v ) => ! v ) }
+						<Stack
+							direction="row"
+							gap="md"
+							align="center"
+							wrap="wrap"
 						>
-							{ __( 'Advanced options', 'woocommerce' ) }
-							<Icon
-								icon={ showAdvanced ? chevronUp : chevronDown }
-							/>
-						</button>
-					</h2>
-					<div
-						id="wc-fulfillments-importer-advanced"
-						hidden={ ! showAdvanced }
-					>
-						<TextControl
-							__next40pxDefaultSize
+							<Button
+								variant="link"
+								onClick={ () =>
+									downloadCsv(
+										'fulfillments-sample.csv',
+										SAMPLE_CSV
+									)
+								}
+							>
+								{ __(
+									'Download a sample CSV file',
+									'woocommerce'
+								) }
+							</Button>
+							<Text variant="body-sm">
+								{ sprintf(
+									/* translators: %s: maximum number of rows per file. */
+									__(
+										'Up to %s rows per file',
+										'woocommerce'
+									),
+									maxRows.toLocaleString()
+								) }
+							</Text>
+						</Stack>
+
+						<CheckboxControl
 							__nextHasNoMarginBottom
-							label={ __( 'CSV delimiter', 'woocommerce' ) }
-							help={ __(
-								'Single character used to separate columns in the CSV. Defaults to comma.',
+							label={ __(
+								'Update existing fulfillments when the tracking number matches.',
 								'woocommerce'
 							) }
-							value={ state.delimiter }
-							placeholder=","
-							maxLength={ 1 }
-							onChange={ ( value: string ) =>
+							checked={ state.updateExisting }
+							onChange={ ( value: boolean ) =>
 								dispatch( {
-									type: 'SET_DELIMITER',
-									delimiter: value.slice( 0, 1 ),
+									type: 'SET_UPDATE_EXISTING',
+									value,
 								} )
 							}
 						/>
-					</div>
+					</Stack>
 				</Card.Content>
 			</Card.Root>
 
-			<footer className="woocommerce-fulfillment-importer-step__footer">
+			<CollapsibleCard.Root className="woocommerce-fulfillment-importer-step__card">
+				<CollapsibleCard.Header render={ <h2 /> }>
+					<Text variant="heading-sm">
+						{ __( 'Advanced options', 'woocommerce' ) }
+					</Text>
+				</CollapsibleCard.Header>
+				<CollapsibleCard.Content>
+					<TextControl
+						__next40pxDefaultSize
+						__nextHasNoMarginBottom
+						label={ __( 'CSV delimiter', 'woocommerce' ) }
+						help={ __(
+							'The character between the columns. Leave it empty for a comma, or enter "tab" for a tab-separated file.',
+							'woocommerce'
+						) }
+						value={ state.delimiter }
+						placeholder=","
+						maxLength={ 3 }
+						onChange={ ( value: string ) =>
+							dispatch( {
+								type: 'SET_DELIMITER',
+								delimiter: value,
+							} )
+						}
+					/>
+				</CollapsibleCard.Content>
+			</CollapsibleCard.Root>
+
+			<Stack
+				render={ <footer /> }
+				direction="row"
+				justify="flex-end"
+				gap="sm"
+			>
 				<Button
 					variant="primary"
 					onClick={ onContinue }
@@ -362,7 +385,7 @@ const UploadStep: React.FC< StepComponentProps > = ( { state, dispatch } ) => {
 				>
 					{ __( 'Continue', 'woocommerce' ) }
 				</Button>
-			</footer>
+			</Stack>
 		</div>
 	);
 };

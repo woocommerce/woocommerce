@@ -314,4 +314,23 @@ describe( 'MappingStep', () => {
 
 		expect( dispatched ).toEqual( [ { type: 'SET_NOTIFY', value: true } ] );
 	} );
+	it( 'describes a blank items cell the way the server reads it', () => {
+		render(
+			<MappingStep
+				state={ buildStateWithHeaders( {
+					0: 'order_number',
+					1: 'tracking_number',
+					2: 'items',
+				} ) }
+				dispatch={ jest.fn() }
+				onClose={ jest.fn() }
+			/>
+		);
+
+		expect(
+			screen.getByText(
+				/Leave the cell blank to fulfill the items that are not fulfilled yet\. An update keeps the items it already has\./
+			)
+		).toBeInTheDocument();
+	} );
 } );

@@ -362,4 +362,65 @@ describe( 'UploadStep', () => {
 			);
 		} );
 	} );
+	it( 'keeps "tab" as the delimiter so tab-separated files can be read', () => {
+		const { dispatched } = renderStep( stateWithFile() );
+
+		fireEvent.click(
+			screen.getByRole( 'button', { name: /advanced options/i } )
+		);
+		fireEvent.change( screen.getByLabelText( 'CSV delimiter' ), {
+			target: { value: 'tab' },
+		} );
+
+		expect( dispatched ).toContainEqual( {
+			type: 'SET_DELIMITER',
+			delimiter: 'tab',
+		} );
+	} );
+
+	it( 'sends the tab delimiter to the server', async () => {
+		mockedPrepare.mockResolvedValue( PREPARED );
+		const state = stateWithFile();
+		state.delimiter = 'tab';
+		renderStep( state );
+
+		await clickContinue();
+
+		expect( mockedPrepare.mock.calls[ 0 ][ 0 ].delimiter ).toBe( 'tab' );
+	} );
+
+	it.each( [ 'ab', '"', '\u00a7' ] )(
+		'refuses the delimiter %p without calling the server',
+		async ( delimiter ) => {
+			const state = stateWithFile();
+			state.delimiter = delimiter;
+			renderStep( state );
+
+			fireEvent.click(
+				screen.getByRole( 'button', { name: /continue/i } )
+			);
+
+			expect(
+				await screen.findByText(
+					'Enter one character, such as a comma or a semicolon, or enter "tab".',
+					{ selector: '.components-notice__content' }
+				)
+			).toBeInTheDocument();
+			expect( mockedPrepare ).not.toHaveBeenCalled();
+		}
+	);
+
+	it( 'moves focus to the step heading when the error is dismissed', () => {
+		renderStep( stateWithFile() );
+		pickFile( PNG );
+
+		const dismiss = screen.getByRole( 'button', { name: /close/i } );
+		dismiss.focus();
+		fireEvent.click( dismiss );
+
+		expect( queryError() ).not.toBeInTheDocument();
+		expect(
+			screen.getByRole( 'heading', { name: 'Upload a CSV file' } )
+		).toHaveFocus();
+	} );
 } );

@@ -9,7 +9,7 @@ import {
 	Notice,
 	SelectControl,
 } from '@wordpress/components';
-import { Card } from '@wordpress/ui';
+import { Card, Stack, Text } from '@wordpress/ui';
 import { Icon, caution } from '@wordpress/icons';
 
 /**
@@ -99,163 +99,191 @@ const MappingStep: React.FC< StepComponentProps > = ( { state, dispatch } ) => {
 	return (
 		<div className="woocommerce-fulfillment-importer-step woocommerce-fulfillment-importer-step--mapping">
 			<Card.Root className="woocommerce-fulfillment-importer-step__card">
-				<Card.Content className="woocommerce-fulfillment-importer-step__card-body">
-					<h2>{ __( 'Map your columns', 'woocommerce' ) }</h2>
+				<Card.Content>
+					<Stack
+						direction="column"
+						gap="lg"
+						className="woocommerce-fulfillment-importer-step__card-body"
+					>
+						<Text
+							variant="heading-md"
+							render={ <h2 tabIndex={ -1 } /> }
+						>
+							{ __( 'Map your columns', 'woocommerce' ) }
+						</Text>
 
-					{ hasMissingRequired ? (
-						<Notice status="error" isDismissible={ false }>
-							{ sprintf(
-								/* translators: %s: names of the required fields that are not mapped. */
-								_n(
-									'%s is not mapped. Choose the column that holds it, or go back and upload a different file.',
-									'%s are not mapped. Choose the columns that hold them, or go back and upload a different file.',
-									missingRequired.length,
-									'woocommerce'
-								),
-								missingLabels
-							) }
-						</Notice>
-					) : null }
+						{ hasMissingRequired ? (
+							<Notice status="error" isDismissible={ false }>
+								{ sprintf(
+									/* translators: %s: names of the required fields that are not mapped. */
+									_n(
+										'%s is not mapped. Choose the column that holds it, or go back and upload a different file.',
+										'%s are not mapped. Choose the columns that hold them, or go back and upload a different file.',
+										missingRequired.length,
+										'woocommerce'
+									),
+									missingLabels
+								) }
+							</Notice>
+						) : null }
 
-					<div>
-						<p>
+						<Text render={ <p /> }>
 							{ __(
-								'Adjust any column that did not auto-detect.',
+								'Check the field for each column. Change any column that was not matched correctly.',
 								'woocommerce'
 							) }
-						</p>
-						<p className="woocommerce-fulfillment-importer-rows-found">
+						</Text>
+						<Text render={ <p /> }>
 							{ sprintf(
-								/* translators: %d: number of data rows in the CSV. */
+								/* translators: %s: number of data rows in the CSV. */
 								_n(
-									'%d row found.',
-									'%d rows found.',
+									'%s row found.',
+									'%s rows found.',
 									state.total,
 									'woocommerce'
 								),
-								state.total
+								state.total.toLocaleString()
 							) }
-						</p>
-					</div>
+						</Text>
 
-					<table className="woocommerce-fulfillment-importer-mapping-table">
-						<thead>
-							<tr>
-								<th>{ __( 'CSV column', 'woocommerce' ) }</th>
-								<th>{ __( 'Sample value', 'woocommerce' ) }</th>
-								<th>{ __( 'Map to field', 'woocommerce' ) }</th>
-							</tr>
-						</thead>
-						<tbody>
-							{ rows.map( ( row ) => {
-								// A column is flagged only while it is genuinely
-								// unassigned and a required field is missing;
-								// columns set to "Do not import" are left alone.
-								const isUnassignedCandidate =
-									row.mapped === '' && hasMissingRequired;
-								const isRequiredMapping =
-									REQUIRED_COLUMNS.includes(
-										row.mapped as CanonicalColumnKey
-									);
-								return (
-									<tr key={ row.index }>
-										<th scope="row">
-											{ /* Only columns mapped to a required
+						<table className="woocommerce-fulfillment-importer-mapping-table">
+							<thead>
+								<tr>
+									<th>
+										{ __( 'CSV column', 'woocommerce' ) }
+									</th>
+									<th>
+										{ __( 'Sample value', 'woocommerce' ) }
+									</th>
+									<th>
+										{ __( 'Map to field', 'woocommerce' ) }
+									</th>
+								</tr>
+							</thead>
+							<tbody>
+								{ rows.map( ( row ) => {
+									// A column is flagged only while it is genuinely
+									// unassigned and a required field is missing;
+									// columns set to "Do not import" are left alone.
+									const isUnassignedCandidate =
+										row.mapped === '' && hasMissingRequired;
+									const isRequiredMapping =
+										REQUIRED_COLUMNS.includes(
+											row.mapped as CanonicalColumnKey
+										);
+									return (
+										<tr key={ row.index }>
+											<th scope="row">
+												{ /* Only columns mapped to a required
 											     field get the tag; an unassigned
 											     column may hold anything. */ }
-											{ isRequiredMapping ? (
-												<span className="woocommerce-fulfillment-importer-mapping-table__required">
-													{ __(
-														'Required',
-														'woocommerce'
-													) }
+												{ isRequiredMapping ? (
+													<span className="woocommerce-fulfillment-importer-mapping-table__required">
+														{ __(
+															'Required',
+															'woocommerce'
+														) }
+													</span>
+												) : null }
+												<span className="woocommerce-fulfillment-importer-mapping-table__header-name">
+													{ row.header }
 												</span>
-											) : null }
-											<span className="woocommerce-fulfillment-importer-mapping-table__header-name">
-												{ row.header }
-											</span>
-										</th>
-										<td>{ row.sample }</td>
-										<td
-											className={
-												isUnassignedCandidate
-													? 'is-error'
-													: undefined
-											}
-										>
-											<SelectControl
-												__next40pxDefaultSize
-												__nextHasNoMarginBottom
-												aria-label={ sprintf(
-													/* translators: %s: CSV column header name. */
-													__(
-														'Map column %s',
-														'woocommerce'
-													),
-													row.header
-												) }
-												aria-invalid={
+											</th>
+											<td>{ row.sample }</td>
+											<td
+												className={
 													isUnassignedCandidate
+														? 'is-error'
+														: undefined
 												}
-												help={
-													// help wires up aria-describedby.
-													isUnassignedCandidate ? (
-														<>
-															<Icon
-																icon={ caution }
-																size={ 16 }
-															/>
-															{ __(
-																'Not mapped.',
-																'woocommerce'
-															) }
-														</>
-													) : undefined
-												}
-												value={ displayedMapping(
-													row.mapped,
-													hasMissingRequired
-												) }
-												options={ MAPPING_OPTIONS }
-												onChange={ ( value: string ) =>
-													setMapping(
-														row.index,
-														value
-													)
-												}
-											/>
-											{ row.mapped === 'items' ? (
-												<p className="woocommerce-fulfillment-importer-mapping-help">
-													{ __(
-														'Optional. Format: "<line_item_id>:<qty>" or "sku:<SKU>:<qty>", separated by "|" or ";". Leave blank to fulfill all order items; updates keep their existing items.',
-														'woocommerce'
+											>
+												<SelectControl
+													__next40pxDefaultSize
+													__nextHasNoMarginBottom
+													aria-label={ sprintf(
+														/* translators: %s: CSV column header name. */
+														__(
+															'Map column %s',
+															'woocommerce'
+														),
+														row.header
 													) }
-												</p>
-											) : null }
-										</td>
-									</tr>
-								);
-							} ) }
-						</tbody>
-					</table>
+													aria-invalid={
+														isUnassignedCandidate
+													}
+													help={
+														// help wires up aria-describedby.
+														isUnassignedCandidate ? (
+															<>
+																<Icon
+																	icon={
+																		caution
+																	}
+																	size={ 16 }
+																/>
+																{ __(
+																	'Not mapped.',
+																	'woocommerce'
+																) }
+															</>
+														) : undefined
+													}
+													value={ displayedMapping(
+														row.mapped,
+														hasMissingRequired
+													) }
+													options={ MAPPING_OPTIONS }
+													onChange={ (
+														value: string
+													) =>
+														setMapping(
+															row.index,
+															value
+														)
+													}
+												/>
+												{ row.mapped === 'items' ? (
+													<Text
+														render={ <p /> }
+														variant="body-sm"
+														className="woocommerce-fulfillment-importer-mapping-help"
+													>
+														{ __(
+															'Optional. Write each item as "<line item ID>:<quantity>" or "sku:<SKU>:<quantity>", separated by "|" or ";". Leave the cell blank to fulfill the items that are not fulfilled yet. An update keeps the items it already has.',
+															'woocommerce'
+														) }
+													</Text>
+												) : null }
+											</td>
+										</tr>
+									);
+								} ) }
+							</tbody>
+						</table>
 
-					{ /* Last screen before anything is saved, and sending
+						{ /* Last screen before anything is saved, and sending
 					     customer emails cannot be undone. */ }
-					<CheckboxControl
-						__nextHasNoMarginBottom
-						label={ __(
-							'Send shipment notification emails to customers.',
-							'woocommerce'
-						) }
-						checked={ state.notifyCustomer }
-						onChange={ ( value: boolean ) =>
-							dispatch( { type: 'SET_NOTIFY', value } )
-						}
-					/>
+						<CheckboxControl
+							__nextHasNoMarginBottom
+							label={ __(
+								'Send shipment notification emails to customers.',
+								'woocommerce'
+							) }
+							checked={ state.notifyCustomer }
+							onChange={ ( value: boolean ) =>
+								dispatch( { type: 'SET_NOTIFY', value } )
+							}
+						/>
+					</Stack>
 				</Card.Content>
 			</Card.Root>
 
-			<footer className="woocommerce-fulfillment-importer-step__footer">
+			<Stack
+				render={ <footer /> }
+				direction="row"
+				justify="flex-end"
+				gap="sm"
+			>
 				<Button
 					variant="tertiary"
 					onClick={ () => dispatch( { type: 'BACK_TO_UPLOAD' } ) }
@@ -269,7 +297,7 @@ const MappingStep: React.FC< StepComponentProps > = ( { state, dispatch } ) => {
 				>
 					{ __( 'Start import', 'woocommerce' ) }
 				</Button>
-			</footer>
+			</Stack>
 		</div>
 	);
 };

@@ -31,65 +31,9 @@
 	border: 1px dashed $gray-300;
 	border-radius: 2px;
 
-	&__hint {
-		color: $gray-900;
-		font-size: 13px;
-	}
-
 	.components-button.is-secondary {
 		background: $white;
 	}
-}
-
-.woocommerce-fulfillment-importer-file-label,
-.woocommerce-fulfillment-importer-file-requirements {
-	margin: 0;
-	font-size: 13px;
-	color: $gray-700;
-}
-
-.woocommerce-fulfillment-importer-file-meta {
-	display: flex;
-	align-items: center;
-	gap: 24px;
-	font-size: 13px;
-	color: $gray-700;
-
-	.components-button.is-link {
-		font-size: 13px;
-	}
-}
-
-.woocommerce-fulfillment-importer-advanced-toggle {
-	margin: 0;
-
-	button {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		width: 100%;
-		margin: 0;
-		padding: 0;
-		background: none;
-		border: 0;
-		cursor: pointer;
-		text-align: start;
-		font-family: inherit;
-		font-size: 16px;
-		line-height: 24px;
-		font-weight: 600;
-		color: $gray-900;
-
-		svg {
-			fill: $gray-900;
-		}
-	}
-}
-
-.woocommerce-fulfillment-importer-rows-found {
-	margin: 4px 0 0;
-	font-size: 12px;
-	color: $gray-700;
 }
 
 .woocommerce-fulfillment-importer-mapping-table {
@@ -161,9 +105,6 @@
 
 .woocommerce-fulfillment-importer-mapping-help {
 	margin: 6px 0 0;
-	font-size: 12px;
-	color: $gray-700;
-	line-height: 1.4;
 }
 
 // The design system track defaults to a fixed width; the wizard uses the
