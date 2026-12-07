@@ -14,8 +14,7 @@ defined( 'ABSPATH' ) || exit;
  *
  * Unit prices are rounded for display, so unit price × quantity can differ from the line total (for example £1.66 + 20%
  * VAT shows as £1.99, but three cost £5.98). The total becomes a button with an info icon that opens the explanation,
- * e.g. "Rounded to £5.98 from 3 units priced £1.992 (incl. VAT), shown as £1.99 in your cart." The Cart and Checkout
- * blocks apply the same rules in the browser and use the same markup, script and styles.
+ * e.g. "Rounded to £5.98 from 3 units priced £1.992 (incl. VAT), shown as £1.99 in your cart."
  *
  * @since 11.5.0
  */
@@ -44,7 +43,6 @@ class RoundedTotalNote implements RegisterHooksInterface {
 		// assets with them even when nothing needs a note yet (e.g. an empty Mini-Cart).
 		add_action( 'woocommerce_before_mini_cart', array( $this, 'enqueue_assets' ) );
 		add_action( 'woocommerce_before_cart', array( $this, 'enqueue_assets' ) );
-		add_action( 'woocommerce_review_order_before_cart_contents', array( $this, 'enqueue_assets' ) );
 	}
 
 	/**
@@ -131,7 +129,7 @@ class RoundedTotalNote implements RegisterHooksInterface {
 			return $subtotal_html;
 		}
 
-		return $this->render( $subtotal_html, $this->get_subtotal_note( WC()->cart ), $this->get_tooltip_id( 'subtotal' ) );
+		return $this->render( $subtotal_html, $this->get_subtotal_note( WC()->cart ), 'wc-rounded-total-info-subtotal' );
 	}
 
 	/**
@@ -211,9 +209,7 @@ class RoundedTotalNote implements RegisterHooksInterface {
 	 * @return string|null Plain text note, or null when the subtotal adds up or can't be explained simply.
 	 */
 	private function get_subtotal_note( \WC_Cart $cart ): ?string {
-		$incl = $cart->display_prices_including_tax();
-
-		if ( ! $incl || 'yes' !== get_option( 'woocommerce_tax_round_at_subtotal' ) || $this->to_micro( $cart->get_subtotal_tax() ) <= 0 ) {
+		if ( ! $cart->display_prices_including_tax() || 'yes' !== get_option( 'woocommerce_tax_round_at_subtotal' ) || $this->to_micro( $cart->get_subtotal_tax() ) <= 0 ) {
 			return null;
 		}
 
@@ -224,7 +220,7 @@ class RoundedTotalNote implements RegisterHooksInterface {
 			$product = $cart_item['data'] ?? null;
 
 			if ( $product instanceof \WC_Product ) {
-				$lines += $this->to_micro( $this->round( $this->get_line_total( $product, (float) $cart_item['quantity'], $incl ), $decimals ) );
+				$lines += $this->to_micro( $this->round( $this->get_line_total( $product, (float) $cart_item['quantity'], true ), $decimals ) );
 			}
 		}
 
@@ -259,22 +255,17 @@ class RoundedTotalNote implements RegisterHooksInterface {
 	}
 
 	/**
-	 * Get a tooltip ID from where the total is and its cart item, so it stays the same when the Mini-Cart widget
+	 * Get a line total's tooltip ID from where it is and its cart item, so it stays the same when the Mini-Cart widget
 	 * refreshes over AJAX. IDs from wp_unique_id() restart on every request, so a refreshed total could reuse the ID of
 	 * another total already on the page, and its button would describe the wrong note.
 	 *
-	 * @param string $context   Where the total is: "cart", "mini-cart" or "subtotal".
-	 * @param array  $cart_item Cart item, for line totals.
+	 * @param string $context   Where the total is: "cart" or "mini-cart".
+	 * @param array  $cart_item Cart item.
 	 * @return string
 	 */
-	private function get_tooltip_id( string $context, array $cart_item = array() ): string {
+	private function get_tooltip_id( string $context, array $cart_item ): string {
 		$prefix = 'wc-rounded-total-info-' . $context;
-
-		if ( 'subtotal' === $context ) {
-			return $prefix;
-		}
-
-		$key = is_string( $cart_item['key'] ?? null ) ? sanitize_key( $cart_item['key'] ) : '';
+		$key    = is_string( $cart_item['key'] ?? null ) ? sanitize_key( $cart_item['key'] ) : '';
 
 		return '' !== $key ? $prefix . '-' . $key : wp_unique_id( $prefix . '-' );
 	}
@@ -326,10 +317,9 @@ class RoundedTotalNote implements RegisterHooksInterface {
 	 * How the store names tax, as plain text for the notes: "VAT" or "Tax", and the suffixes "(incl. VAT)" and
 	 * "(excl. VAT)". Their filters can return HTML, which the cart renders but a note would show as literal tags.
 	 *
-	 * @internal
 	 * @return array{tax: string, included: string, excluded: string}
 	 */
-	public static function get_tax_labels(): array {
+	private static function get_tax_labels(): array {
 		$plain = static function ( $label ): string {
 			return trim( html_entity_decode( wp_strip_all_tags( (string) $label ), ENT_QUOTES, get_bloginfo( 'charset' ) ) );
 		};
@@ -374,7 +364,7 @@ class RoundedTotalNote implements RegisterHooksInterface {
 	 * @return float
 	 */
 	private function round( float $amount, int $decimals ): float {
-		return (float) NumberUtil::round( NumberUtil::round( $amount, wc_get_rounding_precision() ), $decimals );
+		return NumberUtil::round( NumberUtil::round( $amount, wc_get_rounding_precision() ), $decimals );
 	}
 
 	/**

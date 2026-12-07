@@ -26,14 +26,22 @@
 
 	// A button and its tooltip share a wrapper. Look them up through it rather than by ID: the classic Mini-Cart's AJAX
 	// refresh copies the same HTML into every widget on the page (e.g. the header and a sidebar), so IDs can repeat.
+	function inWrapper( element, selector ) {
+		var wrapper = element.closest( WRAPPER );
+		return wrapper ? wrapper.querySelector( selector ) : null;
+	}
+
 	function getTooltip( button ) {
-		var wrapper = button.closest( WRAPPER );
-		return wrapper ? wrapper.querySelector( TOOLTIP ) : null;
+		return inWrapper( button, TOOLTIP );
 	}
 
 	function getButton( tooltip ) {
-		var wrapper = tooltip.closest( WRAPPER );
-		return wrapper ? wrapper.querySelector( BUTTON ) : null;
+		return inWrapper( tooltip, BUTTON );
+	}
+
+	// Event targets can be the document or a text node, which have no closest().
+	function closest( element, selector ) {
+		return element && element.closest ? element.closest( selector ) : null;
 	}
 
 	function isOpen( tooltip ) {
@@ -202,15 +210,12 @@
 
 	// The tooltip for an element inside a button or tooltip, if any.
 	function tooltipFor( element ) {
-		var button = element && element.closest && element.closest( BUTTON );
-		if ( button ) {
-			return getTooltip( button );
-		}
-		return element && element.closest ? element.closest( TOOLTIP ) : null;
+		var button = closest( element, BUTTON );
+		return button ? getTooltip( button ) : closest( element, TOOLTIP );
 	}
 
 	document.addEventListener( 'mouseover', function ( event ) {
-		var button = event.target.closest && event.target.closest( BUTTON );
+		var button = closest( event.target, BUTTON );
 		var tooltip = ! button && tooltipFor( event.target );
 		if ( button ) {
 			show( button );
@@ -229,14 +234,14 @@
 	} );
 
 	document.addEventListener( 'focusin', function ( event ) {
-		var button = event.target.closest && event.target.closest( BUTTON );
+		var button = closest( event.target, BUTTON );
 		if ( button ) {
 			show( button, button.matches( ':focus-visible' ) );
 		}
 	} );
 
 	document.addEventListener( 'focusout', function ( event ) {
-		var button = event.target.closest && event.target.closest( BUTTON );
+		var button = closest( event.target, BUTTON );
 		if ( button ) {
 			closeSoon( getTooltip( button ) );
 		}
@@ -246,7 +251,7 @@
 	// repeats, popovertarget opens the first copy, so open this button's own tooltip instead. (aria-describedby still
 	// finds the first copy, but repeated IDs come from copied HTML, so it has the same text.)
 	document.addEventListener( 'click', function ( event ) {
-		var button = event.target.closest && event.target.closest( BUTTON );
+		var button = closest( event.target, BUTTON );
 		var tooltip = button && getTooltip( button );
 		if ( ! tooltip ) {
 			return;
