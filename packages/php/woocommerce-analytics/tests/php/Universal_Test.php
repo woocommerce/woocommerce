@@ -544,7 +544,7 @@ class Universal_Test extends BaseTestCase {
 		$_SERVER['HTTP_REFERER']     = home_url( '/shop/' );
 		$hash                        = ( new \ReflectionClass( Found_From::class ) )->getMethod( 'hash' );
 		$hash->setAccessible( true );
-		$_COOKIE[ Found_From::RECENT_PAGES_COOKIE ] = $hash->invoke( null, home_url( '/' ) . ' ' . home_url( '/shop/' ) ) . '~shop~front';
+		$_COOKIE[ Found_From::RECENT_PAGES_COOKIE ] = $hash->invoke( null, Page_Name::site() . ' ' . home_url( '/shop/' ) ) . '~shop~front';
 		add_filter( 'woocommerce_analytics_clickhouse_enabled', '__return_true' );
 		$this->reset_pixel_batch_queue();
 

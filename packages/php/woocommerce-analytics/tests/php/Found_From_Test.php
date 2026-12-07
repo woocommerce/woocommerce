@@ -59,7 +59,7 @@ class Found_From_Test extends BaseTestCase {
 		$hash = ( new \ReflectionClass( Found_From::class ) )->getMethod( 'hash' );
 		$hash->setAccessible( true );
 
-		return $hash->invoke( null, ( '' === $site ? home_url( '/' ) : $site ) . ' ' . home_url( $path ) ) . '~' . $page . '~' . $from_page;
+		return $hash->invoke( null, ( '' === $site ? Page_Name::site() : $site ) . ' ' . home_url( $path ) ) . '~' . $page . '~' . $from_page;
 	}
 
 	/**
@@ -386,6 +386,22 @@ class Found_From_Test extends BaseTestCase {
 		$this->set_cookie( array( $this->entry( '/shop/', 'shop', '', 'https://example.org/de/' ) ) );
 
 		$this->assertSame( '', $this->found_from_for_add( 12, '/shop/' ) );
+	}
+
+	/**
+	 * A request whose home_url() a language plugin extends, such as a Store API add to cart, still finds the page.
+	 */
+	public function test_a_language_directory_in_the_home_url_still_finds_the_page(): void {
+		$this->set_cookie( array( $this->entry( '/fr/boutique/', 'shop' ) ) );
+		$add_language = static function ( $url ) {
+			return untrailingslashit( $url ) . '/fr/';
+		};
+		add_filter( 'home_url', $add_language );
+		$_SERVER['HTTP_REFERER'] = untrailingslashit( Page_Name::site() ) . '/fr/boutique/';
+		$found_from              = $this->found_from_for_add( 12 );
+		remove_filter( 'home_url', $add_language );
+
+		$this->assertSame( 'shop', $found_from );
 	}
 
 	/**

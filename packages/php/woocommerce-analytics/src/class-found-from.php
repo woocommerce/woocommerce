@@ -186,7 +186,7 @@ class Found_From {
 		}
 
 		// The client hashes with the same home URL, so a store sharing the domain never matches another's pages.
-		$url_hash = self::hash( home_url( '/' ) . ' ' . $url );
+		$url_hash = self::hash( Page_Name::site() . ' ' . $url );
 		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Every field is checked below.
 		$entries = explode( '|', wp_unslash( $_COOKIE[ self::RECENT_PAGES_COOKIE ] ) );
 		foreach ( array_reverse( $entries ) as $entry ) {
