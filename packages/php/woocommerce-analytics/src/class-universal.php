@@ -127,6 +127,8 @@ class Universal {
 
 				<?php if ( $is_clickhouse_enabled ) : ?>
 				wcAnalytics.page = <?php echo wp_json_encode( Page_Name::current(), JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP ); ?>;
+				// Read with the page name: a theme may swap in another page and its URL before tracking starts.
+				wcAnalytics.loadedUrl = window.location.href;
 				wcAnalytics.site = <?php echo wp_json_encode( Page_Name::site(), JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP ); ?>;
 				wcAnalytics.paginationBase = <?php echo wp_json_encode( $this->get_pagination_base(), JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP ); ?>;
 				<?php endif; ?>

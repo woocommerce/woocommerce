@@ -22,9 +22,6 @@ jQuery( () => {
 		return;
 	}
 
-	// Waiting for consent can start tracking only after a theme has swapped in another page and its URL.
-	window.wcAnalytics.loadedUrl = window.location.href;
-
 	// Consent given on the page counts without the consent type, so this does not wait for it.
 	consentManager.addConsentChangeListener( ( hasConsent: boolean ) => {
 		if ( hasConsent ) {

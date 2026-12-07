@@ -110,6 +110,7 @@ class Page_Name_Test extends BaseTestCase {
 
 		$this->assertStringNotContainsString( 'wcAnalytics.page =', $without_clickhouse );
 		$this->assertStringContainsString( 'wcAnalytics.page = "product:12";', $with_clickhouse );
+		$this->assertStringContainsString( 'wcAnalytics.loadedUrl = window.location.href;', $with_clickhouse );
 		$this->assertStringContainsString( 'wcAnalytics.site = ' . wp_json_encode( trailingslashit( get_option( 'home' ) ), JSON_UNESCAPED_SLASHES ) . ';', $with_clickhouse );
 		$this->assertStringNotContainsString( 'wcAnalytics.site =', $without_clickhouse );
 	}

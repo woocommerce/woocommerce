@@ -340,15 +340,6 @@ describe( 'client entry point', () => {
 		expect( getCookie( RECENT_PAGES_COOKIE ) ).toBeNull();
 	} );
 
-	it( 'records the URL the page loaded at before waiting for consent', async () => {
-		window.history.pushState( {}, '', '/shop/' );
-
-		await loadPage( 'held', true, 'wp_consent_statistics' );
-		window.history.pushState( {}, '', '/product-category/shoes/' );
-
-		expect( window.wcAnalytics?.loadedUrl ).toBe( 'http://localhost/shop/' );
-	} );
-
 	it( 'keeps cookies while a delayed WP Consent API script has not loaded and no choice is stored', async () => {
 		document.cookie = 'tk_or=1; path=/';
 		document.cookie = `${ RECENT_PAGES_COOKIE }=k3x9q2~shop~; path=/`;
