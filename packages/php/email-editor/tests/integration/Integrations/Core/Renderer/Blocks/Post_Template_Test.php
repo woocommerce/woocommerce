@@ -307,7 +307,7 @@ class Post_Template_Test extends \Email_Editor_Integration_Test_Case {
 	 * A list (single-column) layout is rebuilt as one table row per post, spaced by the theme's block
 	 * gap, so email clients don't draw the `<ul>` bullets and indent. Each post keeps its markup in
 	 * order (the title stays above its image), an image wider than its cell (a px or percentage
-	 * width, less padding) is narrowed to the cell's content width for Outlook while a small one keeps its size, and the featured-image figure loses
+	 * width, less any padding) is narrowed to the cell's content width for Outlook while a small one keeps its size, and the featured-image figure loses
 	 * the default side margins that would indent it, while a margin the author set still wins.
 	 */
 	public function testItRendersListLayoutAsTableRowsInOrder(): void {
@@ -319,19 +319,20 @@ class Post_Template_Test extends \Email_Editor_Integration_Test_Case {
 		$content      = $this->build_list(
 			array(
 				'<h2>First post</h2><figure class="wp-block-post-featured-image" style="margin-left: 10px;"><img src="https://example.com/large.jpg" width="1024" height="683" style="max-width: 100%;"></figure>',
-				'<h2>Second post</h2><img src="https://example.com/small.jpg" width="150" height="100"><table><tr><td width="300px" style="padding: 10px 20px;"><img src="https://example.com/nested.jpg" width="1024" height="683"></td><td width="40%"><img src="https://example.com/column.jpg" width="1024" height="683"></td></tr></table>',
+				'<h2>Second post</h2><img src="https://example.com/small.jpg" width="150" height="100"><table><tr><td width="300px" style="padding: 10px 20px;"><img src="https://example.com/nested.jpg" width="1024" height="683"></td><td width="40%"><table><tr><td style="padding-left: 12px; padding-right: 12px;"><img src="https://example.com/column.jpg" width="1024" height="683"></td></tr></table></td></tr></table>',
 			),
 			1,
 			false
 		);
 
-		// A block gap other than the 16px fallback, so the test shows the theme's value is used.
+		// A spacing preset (24px) rather than the 16px fallback, so the test shows the theme's value is
+		// resolved and used.
 		$theme = $this->di_container->get( Theme_Controller::class )->get_theme();
 		$theme->merge(
 			new \WP_Theme_JSON(
 				array(
 					'version' => 3,
-					'styles'  => array( 'spacing' => array( 'blockGap' => '24px' ) ),
+					'styles'  => array( 'spacing' => array( 'blockGap' => 'var:preset|spacing|20' ) ),
 				)
 			)
 		);
@@ -344,7 +345,7 @@ class Post_Template_Test extends \Email_Editor_Integration_Test_Case {
 				<td><![endif]--><div class="email-block-layout" style=""><table border="0" cellpadding="0" cellspacing="0" role="presentation" class="email-block-post-template wp-block-post-template is-layout-flow wp-block-post-template-is-layout-flow columns-1" style="width: 100%; border-collapse: collapse;" width="100%">
 		<tbody>
 			<tr>
-				<td><table role="presentation" style="width: 100%; border-collapse: collapse;"><tr><td style="vertical-align: top;" valign="top"><h2>First post</h2><figure class="wp-block-post-featured-image" style="margin-left: 0; margin-right: 0; margin-left: 10px;"><img src="https://example.com/large.jpg" width="612" height="408" style="max-width: 100%;"></figure></td></tr><tr><td style="padding-top: 24px; vertical-align: top;" valign="top"><h2>Second post</h2><img src="https://example.com/small.jpg" width="150" height="100"><table><tr><td width="300px" style="padding: 10px 20px;"><img src="https://example.com/nested.jpg" width="260" height="173"></td><td width="40%"><img src="https://example.com/column.jpg" width="244" height="163"></td></tr></table></td></tr></table></td>
+				<td><table role="presentation" style="width: 100%; border-collapse: collapse;"><tr><td style="vertical-align: top;" valign="top"><h2>First post</h2><figure class="wp-block-post-featured-image" style="margin-left: 0; margin-right: 0; margin-left: 10px;"><img src="https://example.com/large.jpg" width="612" height="408" style="max-width: 100%;"></figure></td></tr><tr><td style="padding-top: 24px; vertical-align: top;" valign="top"><h2>Second post</h2><img src="https://example.com/small.jpg" width="150" height="100"><table><tr><td width="300px" style="padding: 10px 20px;"><img src="https://example.com/nested.jpg" width="260" height="173"></td><td width="40%"><table><tr><td style="padding-left: 12px; padding-right: 12px;"><img src="https://example.com/column.jpg" width="220" height="147"></td></tr></table></td></tr></table></td></tr></table></td>
 			</tr>
 		</tbody>
 	</table></div><!--[if mso | IE]></td>

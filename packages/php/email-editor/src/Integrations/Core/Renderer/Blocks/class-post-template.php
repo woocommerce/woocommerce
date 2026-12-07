@@ -8,6 +8,7 @@
 declare( strict_types = 1 );
 namespace Automattic\WooCommerce\EmailEditor\Integrations\Core\Renderer\Blocks;
 
+use Automattic\WooCommerce\EmailEditor\Engine\Renderer\ContentRenderer\Preset_Variable_Resolver;
 use Automattic\WooCommerce\EmailEditor\Engine\Renderer\ContentRenderer\Rendering_Context;
 use Automattic\WooCommerce\EmailEditor\Integrations\Utils\Dom_Document_Helper;
 use Automattic\WooCommerce\EmailEditor\Integrations\Utils\Html_Processing_Helper;
@@ -92,9 +93,7 @@ class Post_Template extends Abstract_Block_Renderer {
 		$layout_width = (int) Styles_Helper::parse_value( $rendering_context->get_layout_width_without_padding() );
 
 		if ( $columns < 2 ) {
-			$theme_styles = $rendering_context->get_theme_styles();
-			$block_gap    = $theme_styles['spacing']['blockGap'] ?? '16px';
-			return $this->build_list_table( $items, $dom, $list_element, $layout_width, $block_gap );
+			return $this->build_list_table( $items, $dom, $list_element, $layout_width, $this->get_block_gap( $rendering_context ) );
 		}
 
 		return $this->build_grid_table( $items, $columns, $dom, $list_element, $layout_width );
@@ -210,6 +209,26 @@ class Post_Template extends Abstract_Block_Renderer {
 	}
 
 	/**
+	 * Read the theme's block gap as a single length. A spacing preset reaches here as
+	 * `var(--wp--preset--spacing--40)`, which email clients can't resolve, so it's looked up in the
+	 * theme's presets. Falls back to 16px when the value isn't a usable length.
+	 *
+	 * @param Rendering_Context $rendering_context Rendering context.
+	 * @return string
+	 */
+	private function get_block_gap( Rendering_Context $rendering_context ): string {
+		$theme_styles = $rendering_context->get_theme_styles();
+		$block_gap    = $theme_styles['spacing']['blockGap'] ?? '';
+		if ( is_string( $block_gap ) && preg_match( '/^var\(\s*(--wp--preset--[a-z0-9-]+)\s*\)$/i', trim( $block_gap ), $matches ) ) {
+			$variables_map = Preset_Variable_Resolver::get_variables_map( $rendering_context->get_theme_json() );
+			$block_gap     = $variables_map[ $matches[1] ] ?? '';
+		}
+
+		$block_gap = Html_Processing_Helper::sanitize_dimension_value( $block_gap );
+		return '' !== $block_gap ? $block_gap : '16px';
+	}
+
+	/**
 	 * Build a single-column (list) layout as a table with one row per post, inside the container table.
 	 *
 	 * Each post keeps its rendered markup in order, separated by the theme's block gap like the flow
@@ -219,14 +238,14 @@ class Post_Template extends Abstract_Block_Renderer {
 	 * @param Dom_Document_Helper $dom Parsed block content.
 	 * @param \DOMElement         $list_element The post-template list element (for wrapper classes).
 	 * @param int                 $layout_width Available layout width in px.
-	 * @param string              $block_gap Theme block gap, used as the space between posts.
+	 * @param string              $block_gap Theme block gap (a sanitized length), used as the space between posts.
 	 * @return string List table HTML.
 	 */
 	private function build_list_table( array $items, Dom_Document_Helper $dom, \DOMElement $list_element, int $layout_width, string $block_gap ): string {
 		$rows = '';
 		foreach ( $items as $index => $item ) {
 			$cell_attrs = array(
-				'style'  => 0 === $index ? 'vertical-align: top;' : sprintf( 'padding-top: %s; vertical-align: top;', Html_Processing_Helper::sanitize_css_value( $block_gap ) ),
+				'style'  => 0 === $index ? 'vertical-align: top;' : sprintf( 'padding-top: %s; vertical-align: top;', $block_gap ),
 				'valign' => 'top',
 			);
 			$rows      .= '<tr>' . Table_Wrapper_Helper::render_table_cell( $this->prepare_list_item( $item, $layout_width ), $cell_attrs ) . '</tr>';
@@ -296,7 +315,7 @@ class Post_Template extends Abstract_Block_Renderer {
 	/**
 	 * Read the content width of the `<td>` the processor is on: its `width` attribute (px, or a
 	 * percentage of the enclosing cell, as Columns emit for author-set widths) minus its side padding,
-	 * capped at the enclosing cell's width. A cell without such a width inherits the enclosing width.
+	 * capped at the enclosing cell's width. A cell without such a width starts from the enclosing width.
 	 *
 	 * @param \WP_HTML_Tag_Processor $html Processor positioned on a `<td>` opener.
 	 * @param int                    $parent_width Content width of the enclosing cell, in px.
@@ -304,11 +323,11 @@ class Post_Template extends Abstract_Block_Renderer {
 	 */
 	private function get_cell_content_width( \WP_HTML_Tag_Processor $html, int $parent_width ): int {
 		$raw_width = $html->get_attribute( 'width' );
-		if ( ! is_string( $raw_width ) || ! preg_match( '/^\s*(\d+(?:\.\d+)?)\s*(px|%)?\s*$/i', $raw_width, $matches ) ) {
-			return $parent_width;
+		$width     = $parent_width;
+		if ( is_string( $raw_width ) && preg_match( '/^\s*(\d+(?:\.\d+)?)\s*(px|%)?\s*$/i', $raw_width, $matches ) ) {
+			$width = '%' === ( $matches[2] ?? '' ) ? (int) floor( $parent_width * (float) $matches[1] / 100 ) : (int) $matches[1];
 		}
 
-		$width = '%' === ( $matches[2] ?? '' ) ? (int) floor( $parent_width * (float) $matches[1] / 100 ) : (int) $matches[1];
 		$style = $html->get_attribute( 'style' );
 		$width = $width - ( is_string( $style ) ? $this->get_side_padding( $style ) : 0 );
 
@@ -358,19 +377,17 @@ class Post_Template extends Abstract_Block_Renderer {
 
 	/**
 	 * Set the `<img>` the processor is on to the given width, scaling its stored height to keep the
-	 * aspect ratio in clients that read the attributes (Outlook). A missing or non-numeric dimension
-	 * drops the height, leaving it to `height: auto`.
+	 * aspect ratio in clients that read the attributes (Outlook). Without a usable stored width and
+	 * height there's no ratio to scale by, so the height is dropped and left to `height: auto`.
 	 *
 	 * @param \WP_HTML_Tag_Processor $html Processor positioned on an `<img>`.
 	 * @param int                    $width Target width in px.
 	 */
 	private function set_image_width( \WP_HTML_Tag_Processor $html, int $width ): void {
-		$raw_width      = $html->get_attribute( 'width' );
-		$raw_height     = $html->get_attribute( 'height' );
-		$original_width = is_string( $raw_width ) && is_numeric( $raw_width ) ? (int) $raw_width : 0;
-		$height         = is_string( $raw_height ) && is_numeric( $raw_height ) ? (int) $raw_height : 0;
-		if ( $original_width > 0 && $height > 0 ) {
-			$html->set_attribute( 'height', (string) max( 1, (int) round( $height * ( $width / $original_width ) ) ) );
+		$raw_width  = $html->get_attribute( 'width' );
+		$raw_height = $html->get_attribute( 'height' );
+		if ( is_string( $raw_width ) && is_numeric( $raw_width ) && (float) $raw_width > 0 && is_string( $raw_height ) && is_numeric( $raw_height ) && (float) $raw_height > 0 ) {
+			Html_Processing_Helper::scale_height_attribute( $html, (float) $width );
 		} else {
 			$html->remove_attribute( 'height' );
 		}
