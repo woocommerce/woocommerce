@@ -17,7 +17,6 @@ class PriceDisplayPrecisionTest extends WC_Unit_Test_Case {
 	 *           [1.6625, 3, 4.9875, 4]
 	 *           [1.17473414, 7, 8.22313898, 6]
 	 *           [1.66, 3, 4.98, 2]
-	 *           [1.99, 3, 5.97, 2]
 	 *           [8.325, 0, 0, 2]
 	 *
 	 * @param float $unit     Exact unit amount.

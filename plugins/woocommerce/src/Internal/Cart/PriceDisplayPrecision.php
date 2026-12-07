@@ -125,7 +125,7 @@ final class PriceDisplayPrecision {
 		}
 
 		// Count at 6 places, not the internal rounding precision, which a filter can lower below the decimals needed.
-		return max( $decimals, min( 6, self::count_decimals( round( $unit, 6 ), 6 ) ) );
+		return max( $decimals, self::count_decimals( $unit, 6 ) );
 	}
 
 	/**
