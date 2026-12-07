@@ -16,7 +16,6 @@ use Automattic\WooCommerce\Admin\Features\Features;
 use Automattic\WooCommerce\Enums\TaxDisplayMode;
 use Automattic\WooCommerce\Blocks\Utils\BlocksSharedState;
 use Automattic\WooCommerce\Internal\ComingSoon\ComingSoonHelper;
-use Automattic\WooCommerce\Internal\Cart\RoundedTotalNote;
 use Automattic\WooCommerce\Proxies\LegacyProxy;
 use Automattic\Block_Delimiter;
 
@@ -193,7 +192,6 @@ class MiniCart extends AbstractBlock {
 			'displayCartPricesIncludingTax',
 			$this->display_cart_prices_including_tax
 		);
-		$this->asset_data_registry->add( 'taxLabels', RoundedTotalNote::get_tax_labels() );
 
 		$template_part_edit_uri = '';
 

@@ -75,19 +75,6 @@ class MiniCartProductsTableBlock extends AbstractInnerBlock {
 				'increaseQuantityLabel'    => $increase_quantity_label,
 				'quantityDescriptionLabel' => $quantity_description_label,
 				'removeFromCartLabel'      => $remove_from_cart_label,
-				// Rounding details for line totals that don't add up from the price shown. Script modules can't load
-				// translations with plurals yet, so these name the unit price rather than "3 units".
-				'roundingNoteTemplates'    => array(
-					/* translators: 1: line total, e.g. £5.98. 2: exact unit price, e.g. "£1.992 (incl. VAT)". 3: unit price the cart shows, e.g. £1.99. */
-					'unitPriceShownAs' => __( 'Rounded to %1$s from a unit price of %2$s, shown as %3$s in your cart.', 'woocommerce' ),
-					/* translators: 1: line total, e.g. £0.41. 2: exact unit price as the cart shows it, e.g. £0.207. */
-					'unitPrice'        => __( 'Rounded to %1$s from a unit price of %2$s.', 'woocommerce' ),
-					/* translators: 1: line total, e.g. £0.74. 2: "VAT" or "Tax". */
-					'taxAdded'         => __( 'Rounded to %1$s after adding %2$s to the line.', 'woocommerce' ),
-					/* translators: 1: line total, e.g. £0.62. 2: "VAT" or "Tax". */
-					'taxRemoved'       => __( 'Rounded to %1$s after taking %2$s off the line.', 'woocommerce' ),
-				),
-				'taxLabels'                => RoundedTotalNote::get_tax_labels(),
 			)
 		);
 

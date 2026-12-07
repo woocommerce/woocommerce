@@ -7,22 +7,16 @@ import {
 	TotalsItem,
 } from '@woocommerce/blocks-components';
 import { getSetting } from '@woocommerce/settings';
-import { getSubtotalRoundingNote, getTaxLabels } from '@woocommerce/base-utils';
-import type {
-	CartResponseItem,
-	CartResponseTotals,
-	Currency,
-} from '@woocommerce/types';
+import type { CartResponseTotals, Currency } from '@woocommerce/types';
 import type { ReactElement } from 'react';
 
 /**
  * Internal dependencies
  */
-import RoundedTotalInfo from '../../rounded-total-info';
+import RoundedTotalInfo, { useRoundingNote } from '../../rounded-total-info';
 
 interface TotalsSubtotalProps {
 	currency: Currency;
-	cartItems: CartResponseItem[];
 	cartTotals: CartResponseTotals;
 	showSkeleton: boolean;
 }
@@ -32,7 +26,6 @@ interface TotalsSubtotalProps {
  */
 const TotalsSubtotal = ( {
 	currency,
-	cartItems,
 	cartTotals,
 	showSkeleton,
 }: TotalsSubtotalProps ): ReactElement => {
@@ -40,13 +33,7 @@ const TotalsSubtotal = ( {
 		'displayCartPricesIncludingTax',
 		false
 	);
-	const note = getSubtotalRoundingNote(
-		cartItems,
-		cartTotals,
-		includeTax,
-		getSetting< boolean >( 'taxRoundAtSubtotal', false ),
-		getTaxLabels()
-	);
+	const note = useRoundingNote( 'subtotal' );
 	const subtotal =
 		parseInt( cartTotals.total_items, 10 ) +
 		( includeTax ? parseInt( cartTotals.total_items_tax, 10 ) : 0 );

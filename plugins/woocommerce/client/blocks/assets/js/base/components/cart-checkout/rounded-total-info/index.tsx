@@ -93,3 +93,4 @@ const RoundedTotalInfo = ( {
 };
 
 export default RoundedTotalInfo;
+export { useRoundingNote } from './use-rounding-note';

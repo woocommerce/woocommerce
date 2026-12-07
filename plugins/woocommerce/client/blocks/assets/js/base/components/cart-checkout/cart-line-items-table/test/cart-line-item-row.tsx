@@ -1,7 +1,9 @@
 /**
  * External dependencies
  */
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
+import { dispatch } from '@wordpress/data';
+import { cartStore } from '@woocommerce/block-data';
 import type { CartItem } from '@woocommerce/types';
 import { getSetting, getSettingWithCoercion } from '@woocommerce/settings';
 import { useStoreCartItemQuantity } from '@woocommerce/base-context/hooks';
@@ -308,5 +310,60 @@ describe( 'CartLineItemRow — unit price', () => {
 		expect(
 			container.querySelector( '.wc-block-cart-item__prices' )
 		).toHaveTextContent( '$1.995' );
+	} );
+} );
+
+describe( 'CartLineItemRow — rounding note', () => {
+	const receiveNotes = ( notes: unknown[] ) =>
+		act( () => {
+			dispatch( cartStore ).receiveCart( {
+				__experimentalNotes: notes,
+			} as never );
+		} );
+
+	beforeEach( () => {
+		setSettings( {} );
+		jest.mocked( useStoreCartItemQuantity ).mockReturnValue( {
+			quantity: 1,
+			setItemQuantity: jest.fn(),
+			removeItem: jest.fn(),
+			isPendingDelete: false,
+			isPendingQuantity: false,
+			cartItemQuantityErrors: [],
+		} );
+	} );
+
+	afterEach( () => receiveNotes( [] ) );
+
+	it( 'shows the Store API note for its own line only', () => {
+		receiveNotes( [
+			{
+				code: 'rounded_line_total',
+				message: 'Rounded to $9.99 from 3 units priced $3.333.',
+				target: 'another-key',
+			},
+			{
+				code: 'rounded_line_total',
+				message: 'Rounded to $10.00 from 1 unit priced $9.995.',
+				target: 'test-key',
+			},
+		] );
+
+		const { container } = renderRow();
+
+		expect(
+			container.querySelector( '.wc-block-cart-item__total' )
+		).toHaveTextContent( 'Rounded to $10.00 from 1 unit priced $9.995.' );
+		expect( screen.queryByText( /\$3\.333/ ) ).not.toBeInTheDocument();
+	} );
+
+	it( 'shows the total alone when no note targets its line', () => {
+		receiveNotes( [] );
+
+		const { container } = renderRow();
+
+		expect(
+			container.querySelector( '.wc-rounded-total-info' )
+		).not.toBeInTheDocument();
 	} );
 } );

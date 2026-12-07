@@ -10,7 +10,7 @@ import {
 } from '@woocommerce/base-context/hooks';
 
 const Block = ( { className = '' }: { className?: string } ): JSX.Element => {
-	const { cartItems, cartTotals } = useStoreCart();
+	const { cartTotals } = useStoreCart();
 	const { isLoading } = useOrderSummaryLoadingState();
 	const totalsCurrency = getCurrencyFromPriceResponse( cartTotals );
 
@@ -18,7 +18,6 @@ const Block = ( { className = '' }: { className?: string } ): JSX.Element => {
 		<TotalsWrapper className={ className }>
 			<TotalsSubtotal
 				currency={ totalsCurrency }
-				cartItems={ cartItems }
 				cartTotals={ cartTotals }
 				showSkeleton={ isLoading }
 			/>

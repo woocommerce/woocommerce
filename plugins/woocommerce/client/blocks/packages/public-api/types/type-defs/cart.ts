@@ -10,6 +10,7 @@ import {
 	MetaKeyValue,
 	ShippingRateItem,
 	ExtensionsData,
+	CartResponseNote,
 } from './cart-response';
 import { ApiErrorResponse } from './api-error-response';
 import {
@@ -209,6 +210,8 @@ export interface Cart extends Record< string, unknown > {
 	paymentMethods: Array< string >;
 	paymentRequirements: Array< string >;
 	extensions: ExtensionsData;
+	// The Store API's experimental `__experimentalNotes`; camelCaseKeys() drops the leading underscores.
+	experimentalNotes?: Array< CartResponseNote >;
 }
 export interface CartMeta {
 	updatingCustomerData: boolean;

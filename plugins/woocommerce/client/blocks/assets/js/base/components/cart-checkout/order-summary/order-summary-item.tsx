@@ -21,11 +21,7 @@ import { getSetting } from '@woocommerce/settings';
 import { useMemo } from '@wordpress/element';
 import { useStoreCart } from '@woocommerce/base-context/hooks';
 import { CartItem } from '@woocommerce/types';
-import {
-	calculateLineSaleAmount,
-	getLineRoundingNote,
-	getTaxLabels,
-} from '@woocommerce/base-utils';
+import { calculateLineSaleAmount } from '@woocommerce/base-utils';
 import { dinero, toSnapshot } from 'dinero.js';
 import { USD } from 'dinero.js/currencies'; // USD is used as a placeholder currency for arithmetic; actual formatting is handled elsewhere.
 
@@ -36,7 +32,7 @@ import ProductBackorderBadge from '../product-backorder-badge';
 import ProductImage from '../product-image';
 import ProductMetadata from '../product-metadata';
 import ProductSaleBadge from '../product-sale-badge';
-import RoundedTotalInfo from '../rounded-total-info';
+import RoundedTotalInfo, { useRoundingNote } from '../rounded-total-info';
 
 interface OrderSummaryProps {
 	cartItem: CartItem;
@@ -108,11 +104,7 @@ const OrderSummaryItem = ( {
 		lineSubtotal,
 		totalsCurrency.minorUnit
 	);
-	const roundingNote = getLineRoundingNote(
-		cartItem,
-		includeTax,
-		getTaxLabels()
-	);
+	const roundingNote = useRoundingNote( cartItem.key );
 
 	const subtotalPriceFormat = applyCheckoutFilter( {
 		filterName: 'subtotalPriceFormat',

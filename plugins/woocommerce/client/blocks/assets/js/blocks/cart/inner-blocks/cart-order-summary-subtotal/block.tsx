@@ -31,7 +31,6 @@ const Block = ( { className = '' }: { className?: string } ) => {
 		<TotalsWrapper className={ className } { ...wrapperProps }>
 			<TotalsSubtotal
 				currency={ totalsCurrency }
-				cartItems={ cart.cartItems }
 				cartTotals={ cart.cartTotals }
 				showSkeleton={ isLoading }
 			/>
