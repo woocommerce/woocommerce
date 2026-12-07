@@ -805,7 +805,10 @@ class ReadinessCheckPage implements RegisterHooksInterface {
 			return null;
 		}
 		return array(
-			'text' => __( 'Your store is in coming soon mode, so AI assistants can’t find your products yet. These results are from when your store was live.', 'woocommerce' ),
+			// While AI shopping is on, AI assistants can still search the catalog in coming soon mode.
+			'text' => UcpUtils::is_enabled()
+				? __( 'Your store is in coming soon mode. Shoppers can’t see it yet, but AI assistants can already search your products and build carts. These results are from when your store was live.', 'woocommerce' )
+				: __( 'Your store is in coming soon mode, so AI assistants can’t find your products yet. These results are from when your store was live.', 'woocommerce' ),
 			'link' => array(
 				'href' => (string) $launched['fix_url'],
 				// The same button as the AI shopping notice, from the content review.
@@ -1356,24 +1359,25 @@ class ReadinessCheckPage implements RegisterHooksInterface {
 	/**
 	 * The badge on a question: how many issues, that everything passed, or, when nothing failed but a check
 	 * couldn't run (its row says why), Couldn't check. Not checked yet while the checks wait for the merchant:
-	 * in coming soon mode, or with nothing to check, such as Store access while AI shopping is off.
+	 * in coming soon mode, or while AI shopping is off, since Store access's connection checks didn't run.
 	 *
 	 * @param array<int, array{ok:bool|null,no_product?:bool}> $checks  The question's checks.
 	 * @param bool                                             $waiting Whether the checks wait for the merchant, as in coming soon mode.
+	 * @param bool                                             $unrun   Whether some of the question's checks didn't run and wait for the merchant.
 	 * @return array{0:string,1:string} Badge class and text.
 	 */
-	private static function group_badge( array $checks, bool $waiting = false ): array {
+	private static function group_badge( array $checks, bool $waiting = false, bool $unrun = false ): array {
 		$issues = count( array_filter( $checks, static fn( array $check ): bool => false === $check['ok'] ) );
 		if ( $issues > 0 ) {
 			/* translators: %d: number of issues. */
 			return array( 'check', sprintf( _n( '%d issue', '%d issues', $issues, 'woocommerce' ), $issues ) );
 		}
 		$passed = count( array_filter( $checks, static fn( array $check ): bool => true === $check['ok'] ) );
-		if ( $passed > 0 && count( $checks ) === $passed ) {
+		if ( ! $unrun && $passed > 0 && count( $checks ) === $passed ) {
 			return array( 'info', __( 'All passed', 'woocommerce' ) );
 		}
 		// Only checks still waiting for a product are unchecked: they wait for the merchant too.
-		$waiting = $waiting || array() === array_filter( $checks, static fn( array $check ): bool => null === $check['ok'] && empty( $check['no_product'] ) );
+		$waiting = $waiting || $unrun || array() === array_filter( $checks, static fn( array $check ): bool => null === $check['ok'] && empty( $check['no_product'] ) );
 		return $waiting ? self::waiting_badge() : self::cant_check_badge();
 	}
 
@@ -1533,7 +1537,7 @@ class ReadinessCheckPage implements RegisterHooksInterface {
 			$sections[] = array(
 				'id'       => $id,
 				'title'    => $group[0],
-				'badge'    => self::badge_data( $cant && array() === $rows ? ( $waiting ? self::waiting_badge() : self::cant_check_badge() ) : self::group_badge( $checks, $waiting ) ),
+				'badge'    => self::badge_data( $cant && array() === $rows ? ( $waiting ? self::waiting_badge() : self::cant_check_badge() ) : self::group_badge( $checks, $waiting, $ucp_off ) ),
 				// In coming soon mode the row says why nothing ran; the AI shopping note waits until the store is live.
 				'note'     => $ucp_off && ! $ucp_only && $launched ? self::ucp_off_note() : ( 'understand' === $id ? self::sample_note( $report ) : null ),
 				'channels' => array(),
