@@ -32,7 +32,7 @@ jest.mock( '@wordpress/components', () => {
  * Internal dependencies
  */
 import { prepare } from '../../../data/api';
-import UploadStep, { isCsvLikeFile } from '../upload-step';
+import UploadStep from '../upload-step';
 import {
 	createInitialState,
 	importerReducer,
@@ -115,13 +115,16 @@ function deferredPrepare( rejectOnAbort = false ) {
 			return promise;
 		} );
 	} );
-	return { resolve, seen };
+	return { resolve, seen, promise };
 }
 
-// Let the step's awaited promise chain settle inside act().
-async function flush() {
+/**
+ * Wait until the step has handled the pending prepare. The step awaited the
+ * same promise first, so its continuation runs before this one.
+ */
+async function settle( promise: Promise< unknown > ) {
 	await act( async () => {
-		await new Promise( ( resolve ) => setTimeout( resolve, 0 ) );
+		await promise.catch( () => undefined );
 	} );
 }
 
@@ -151,11 +154,12 @@ describe( 'UploadStep', () => {
 	} );
 
 	it( 'disables Continue when no file is chosen', () => {
-		renderStep();
+		const { dispatched } = renderStep();
+		const button = screen.getByRole( 'button', { name: /continue/i } );
 
-		expect(
-			screen.getByRole( 'button', { name: /continue/i } )
-		).toBeDisabled();
+		expect( button ).toHaveAttribute( 'aria-disabled', 'true' );
+		fireEvent.click( button );
+		expect( dispatched ).toEqual( [] );
 	} );
 
 	it( 'rejects a non-CSV file from the picker', () => {
@@ -237,7 +241,7 @@ describe( 'UploadStep', () => {
 		expect( pending.seen.signal?.aborted ).toBe( true );
 
 		pending.resolve( PREPARED );
-		await flush();
+		await settle( pending.promise );
 
 		expect(
 			dispatched.find( ( a ) => a.type === 'PREPARE_OK' )
@@ -255,7 +259,7 @@ describe( 'UploadStep', () => {
 		rerender( importerReducer( state, { type: 'RESET' } ) );
 
 		pending.resolve( PREPARED );
-		await flush();
+		await settle( pending.promise );
 
 		expect(
 			dispatched.find( ( a ) => a.type === 'PREPARE_OK' )
@@ -263,13 +267,13 @@ describe( 'UploadStep', () => {
 	} );
 
 	it( 'does not surface an error for an aborted prepare', async () => {
-		deferredPrepare( true );
+		const pending = deferredPrepare( true );
 		const { dispatched, unmount } = renderStep( stateWithFile() );
 
 		await clickContinue();
 
 		unmount();
-		await flush();
+		await settle( pending.promise );
 
 		expect(
 			dispatched.find( ( a ) => a.type === 'ERROR' )
@@ -287,30 +291,48 @@ describe( 'UploadStep', () => {
 		expect( dispatched ).toContainEqual( { type: 'SET_FILE', file: CSV } );
 
 		pending.resolve( PREPARED );
-		await flush();
+		await settle( pending.promise );
 
 		expect(
 			dispatched.find( ( a ) => a.type === 'PREPARE_OK' )
 		).toBeUndefined();
 	} );
 
-	it( 'accepts the file types the core CSV importers accept and rejects others', () => {
-		expect(
-			isCsvLikeFile( new File( [ '' ], 'drop.csv', { type: '' } ) )
-		).toBe( true );
+	it.each( [
+		[ 'drop.csv', '' ],
 		// Core's product and tax importers accept .txt as well.
+		[ 'notes.txt', '' ],
+		[ 'export', 'text/csv' ],
+	] )( 'stages %p (type %p)', ( name, type ) => {
+		const file = new File( [ '' ], name, { type } );
+		const { dispatched } = renderStep();
+
+		pickFile( file );
+
+		expect( queryError() ).toBeNull();
+		expect( dispatched ).toContainEqual( { type: 'SET_FILE', file } );
+	} );
+
+	it( 'rejects a PDF', () => {
+		const { dispatched } = renderStep();
+
+		pickFile( new File( [ '' ], 'doc.pdf', { type: 'application/pdf' } ) );
+
+		expect( queryError() ).toBeInTheDocument();
 		expect(
-			isCsvLikeFile( new File( [ '' ], 'notes.txt', { type: '' } ) )
-		).toBe( true );
-		expect(
-			isCsvLikeFile( new File( [ '' ], 'export', { type: 'text/csv' } ) )
-		).toBe( true );
-		expect( isCsvLikeFile( PNG ) ).toBe( false );
-		expect(
-			isCsvLikeFile(
-				new File( [ '' ], 'doc.pdf', { type: 'application/pdf' } )
-			)
-		).toBe( false );
+			dispatched.find( ( a ) => a.type === 'SET_FILE' )
+		).toBeUndefined();
+	} );
+
+	it.each( [
+		[ 1536, 'a.csv (1.5 KB)' ],
+		[ 2.5 * 1024 * 1024, 'a.csv (2.5 MB)' ],
+	] )( 'shows a %p byte file as %p', ( size, label ) => {
+		const state = stateWithFile();
+		state.file = { ...state.file, name: 'a.csv', size } as File;
+		renderStep( state );
+
+		expect( screen.getByText( label ) ).toBeInTheDocument();
 	} );
 
 	it( 'shows the default row limit until the server localizes one', () => {
@@ -362,20 +384,112 @@ describe( 'UploadStep', () => {
 			);
 		} );
 	} );
-	it( 'keeps "tab" as the delimiter so tab-separated files can be read', () => {
+
+	it( 'shows the error the server returned', () => {
+		const state = stateWithFile();
+		state.error = 'The importer supports up to 5,000 rows per file.';
+		renderStep( state );
+
+		expect(
+			screen.getByText(
+				'The importer supports up to 5,000 rows per file.',
+				{ selector: '.components-notice__content' }
+			)
+		).toBeInTheDocument();
+	} );
+
+	it( 'keeps Continue focusable but inactive while the file is checked', () => {
+		const state = stateWithFile();
+		state.isBusy = true;
+		renderStep( state );
+		const button = screen.getByRole( 'button', { name: /continue/i } );
+
+		expect( button ).toHaveAttribute( 'aria-disabled', 'true' );
+		fireEvent.click( button );
+		expect( mockedPrepare ).not.toHaveBeenCalled();
+	} );
+
+	it( 'sends the file and the options to the server', async () => {
+		mockedPrepare.mockResolvedValue( PREPARED );
+		const state = stateWithFile();
+		state.delimiter = ';';
+		state.notifyCustomer = true;
+		state.updateExisting = false;
+		const { dispatched } = renderStep( state );
+
+		await clickContinue();
+
+		expect( dispatched[ 0 ] ).toEqual( { type: 'SET_BUSY', value: true } );
+		expect( mockedPrepare ).toHaveBeenCalledWith( {
+			file: state.file,
+			delimiter: ';',
+			notifyCustomer: true,
+			updateExisting: false,
+			signal: expect.any( AbortSignal ),
+		} );
+	} );
+
+	it( 'dispatches the update option when the box is unticked', () => {
+		const { dispatched } = renderStep( stateWithFile() );
+
+		fireEvent.click(
+			screen.getByRole( 'checkbox', {
+				name: 'Update existing fulfillments when the tracking number matches.',
+			} )
+		);
+
+		expect( dispatched ).toContainEqual( {
+			type: 'SET_UPDATE_EXISTING',
+			value: false,
+		} );
+	} );
+
+	it( 'stops when the step unmounts while the file is read', async () => {
+		let finishRead!: ( text: string ) => void;
+		const read = new Promise< string >( ( res ) => {
+			finishRead = res;
+		} );
+		const state = stateWithFile();
+		state.file = { name: 'a.csv', size: 11, text: () => read } as File;
+		const { dispatched, unmount } = renderStep( state );
+
+		fireEvent.click( screen.getByRole( 'button', { name: /continue/i } ) );
+		unmount();
+		finishRead( 'a,b,c' );
+		await settle( read );
+
+		expect(
+			dispatched.find( ( a ) => a.type === 'SET_FILE_TEXT' )
+		).toBeUndefined();
+		expect( mockedPrepare ).not.toHaveBeenCalled();
+	} );
+
+	it( 'keeps a typed tab character as the delimiter', () => {
 		const { dispatched } = renderStep( stateWithFile() );
 
 		fireEvent.click(
 			screen.getByRole( 'button', { name: /advanced options/i } )
 		);
 		fireEvent.change( screen.getByLabelText( 'CSV delimiter' ), {
-			target: { value: 'tab' },
+			target: { value: '\t' },
 		} );
 
 		expect( dispatched ).toContainEqual( {
 			type: 'SET_DELIMITER',
-			delimiter: 'tab',
+			delimiter: '\t',
 		} );
+	} );
+
+	it( 'shows "tab" when the server sent back a tab character', () => {
+		const state = stateWithFile();
+		state.delimiter = '\t';
+		renderStep( state );
+
+		fireEvent.click(
+			screen.getByRole( 'button', { name: /advanced options/i } )
+		);
+
+		expect( screen.getByLabelText( 'CSV delimiter' ) ).toHaveValue( 'tab' );
 	} );
 
 	it( 'shows the comma default and does not cut a longer value', () => {
@@ -395,18 +509,24 @@ describe( 'UploadStep', () => {
 		).toBeInTheDocument();
 	} );
 
-	it( 'sends the tab delimiter to the server', async () => {
-		mockedPrepare.mockResolvedValue( PREPARED );
-		const state = stateWithFile();
-		state.delimiter = 'tab';
-		renderStep( state );
+	// The server also takes the spellings \t and \\t for a tab.
+	it.each( [ '', ';', '|', 'tab', 'TAB', '\t', '\\t', '\\\\t' ] )(
+		'sends the delimiter %p to the server',
+		async ( delimiter ) => {
+			mockedPrepare.mockResolvedValue( PREPARED );
+			const state = stateWithFile();
+			state.delimiter = delimiter;
+			renderStep( state );
 
-		await clickContinue();
+			await clickContinue();
 
-		expect( mockedPrepare.mock.calls[ 0 ][ 0 ].delimiter ).toBe( 'tab' );
-	} );
+			expect( mockedPrepare.mock.calls[ 0 ][ 0 ].delimiter ).toBe(
+				delimiter
+			);
+		}
+	);
 
-	it.each( [ 'ab', '"', '\u00a7' ] )(
+	it.each( [ 'ab', '"', '\r', '\n', '\u00a7' ] )(
 		'refuses the delimiter %p without calling the server',
 		async ( delimiter ) => {
 			const state = stateWithFile();

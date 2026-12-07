@@ -2,7 +2,7 @@
  * External dependencies
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { __, sprintf } from '@wordpress/i18n';
+import { __, _n, sprintf } from '@wordpress/i18n';
 import {
 	Button,
 	CheckboxControl,
@@ -30,6 +30,8 @@ const SAMPLE_CSV = [
 	'1002,9400100000000000000000,USPS,,',
 ].join( '\n' );
 
+const ONE_DECIMAL = { maximumFractionDigits: 1 };
+
 function formatBytes( bytes: number ): string {
 	if ( bytes < 1024 ) {
 		/* translators: %s: file size in bytes. */
@@ -37,30 +39,39 @@ function formatBytes( bytes: number ): string {
 	}
 	const kb = bytes / 1024;
 	if ( kb < 1024 ) {
-		/* translators: %s: file size in kilobytes. */
-		return sprintf( __( '%s KB', 'woocommerce' ), kb.toFixed( 1 ) );
+		return sprintf(
+			/* translators: %s: file size in kilobytes. */
+			__( '%s KB', 'woocommerce' ),
+			kb.toLocaleString( undefined, ONE_DECIMAL )
+		);
 	}
-	/* translators: %s: file size in megabytes. */
-	return sprintf( __( '%s MB', 'woocommerce' ), ( kb / 1024 ).toFixed( 1 ) );
+	return sprintf(
+		/* translators: %s: file size in megabytes. */
+		__( '%s MB', 'woocommerce' ),
+		( kb / 1024 ).toLocaleString( undefined, ONE_DECIMAL )
+	);
 }
 
 /**
  * The server validates thoroughly; this only keeps obvious non-CSV drops
  * (images, PDFs) from being staged.
  */
-export function isCsvLikeFile( file: File ): boolean {
+function isCsvLikeFile( file: File ): boolean {
 	return (
 		/\.(csv|txt)$/i.test( file.name ) ||
 		[ 'text/csv', 'text/plain', 'application/csv' ].includes( file.type )
 	);
 }
 
+// The ways the prepare endpoint accepts to write a tab, besides the character.
+const TAB_SPELLINGS = [ 'tab', '\\t', '\\\\t' ];
+
 /**
- * Same rule as the prepare endpoint: empty for a comma, "tab", or one ASCII
- * character other than a quote or a line break.
+ * Same rule as the prepare endpoint: empty for a comma, a tab spelling, or one
+ * ASCII character other than a quote or a line break.
  */
 function isValidDelimiter( value: string ): boolean {
-	if ( value === '' || value.toLowerCase() === 'tab' || value === '\t' ) {
+	if ( value === '' || TAB_SPELLINGS.includes( value.toLowerCase() ) ) {
 		return true;
 	}
 	return (
@@ -316,8 +327,10 @@ const UploadStep: React.FC< StepComponentProps > = ( { state, dispatch } ) => {
 							<Text variant="body-sm">
 								{ sprintf(
 									/* translators: %s: maximum number of rows per file. */
-									__(
+									_n(
+										'Up to %s row per file',
 										'Up to %s rows per file',
+										maxRows,
 										'woocommerce'
 									),
 									maxRows.toLocaleString()
@@ -358,7 +371,11 @@ const UploadStep: React.FC< StepComponentProps > = ( { state, dispatch } ) => {
 							'The character between the columns. Comma is the default. Enter "tab" for a tab-separated file.',
 							'woocommerce'
 						) }
-						value={ state.delimiter }
+						// The server sends a tab back as the character, which
+						// would look like an empty field.
+						value={
+							state.delimiter === '\t' ? 'tab' : state.delimiter
+						}
 						placeholder=","
 						onChange={ ( value: string ) =>
 							dispatch( {
@@ -381,6 +398,8 @@ const UploadStep: React.FC< StepComponentProps > = ( { state, dispatch } ) => {
 					onClick={ onContinue }
 					isBusy={ state.isBusy }
 					disabled={ ! state.file || state.isBusy }
+					// Keeps focus on the button while the file is checked.
+					accessibleWhenDisabled
 				>
 					{ __( 'Continue', 'woocommerce' ) }
 				</Button>
