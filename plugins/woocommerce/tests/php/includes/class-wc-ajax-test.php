@@ -2069,6 +2069,11 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	 *           ["shop_manager", true, "self", true]
 	 */
 	public function test_json_search_api_key_users_filters_by_role_and_context( string $current_role, bool $with_context, string $target_role, bool $expect_visible ): void {
+		// On multisite, only super admins can edit other users, so the search hides them from everyone else.
+		if ( is_multisite() && $with_context && 'self' !== $target_role ) {
+			$expect_visible = false;
+		}
+
 		$current_user_id = self::factory()->user->create( array( 'role' => $current_role ) );
 		$target_id       = 'customer' === $target_role
 			? WC_Helper_Customer::create_customer( 'api-key-target', 'pass1', 'api-key-target@example.com' )->get_id()
