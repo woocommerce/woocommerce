@@ -21,7 +21,7 @@ defined( 'ABSPATH' ) || exit;
  * `blocks` says what a failing condition stops: `listing` hides every product
  * on every channel, `ucp` hides the catalog from agents that use UCP,
  * `checkout` stops or weakens agent orders. A failing `required` condition
- * keeps UCP from being turned on; a failing `recommended` one is a warning.
+ * shows a warning next to the UCP switch; a failing `recommended` one doesn't.
  *
  * @since 11.4.0
  */
@@ -30,7 +30,7 @@ class StoreConditions {
 	public const LEVEL_REQUIRED = 'required';
 
 	/**
-	 * Recommended conditions shown as Required, which don't keep AI shopping from being turned on:
+	 * Recommended conditions shown as Required, without a warning next to the AI shopping switch:
 	 * AI assistants read the catalog through the API whatever search engines are told, with no
 	 * payment method no sale goes through, customers learn their order went through from its email,
 	 * and AI assistants share the policy pages with shoppers before they buy. The rules file's
@@ -87,7 +87,7 @@ class StoreConditions {
 				'level'   => self::LEVEL_REQUIRED,
 				'name'    => __( 'Store is launched', 'woocommerce' ),
 				'label'   => __( 'Store is in coming soon mode', 'woocommerce' ),
-				'why'     => __( 'Visitors, crawlers and AI assistants see a holding page instead of your products.', 'woocommerce' ),
+				'why'     => __( 'Visitors, search engines and AI assistants that browse your pages see a holding page instead of your products.', 'woocommerce' ),
 				'fix'     => __( 'Launch the store under WooCommerce > Settings > Site visibility.', 'woocommerce' ),
 				'fix_url' => $settings_url( 'site-visibility' ),
 			),

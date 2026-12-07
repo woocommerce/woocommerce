@@ -644,47 +644,34 @@ jobs:
           pnpm utils slack-test-report -c "${{ needs.project-test-jobs.result }}" -r "$CHECKS_TYPE tests" -m "$COMMIT_MESSAGE" --config ".github/workflows/slack-report-config.json" --jobs-list "Failed:###$FAILED_JOBS"
 
   test-reports:
-    name: 'Test reports - ${{ matrix.report }}'
+    name: 'Test reports'
     needs: ['identify-jobs-to-run', 'project-jobs', 'project-test-jobs', 'evaluate-project-jobs']
     if: ${{ !cancelled() && github.repository == 'woocommerce/woocommerce' && ( github.event_name != 'pull_request' || ( needs.identify-jobs-to-run.outputs.needs-code-validation == 'true' && ! github.event.pull_request.head.repo.fork ) ) && needs.project-jobs.outputs.report-jobs != '[]' }}
-    strategy:
-      fail-fast: false
-      max-parallel: 1
-      matrix:
-        report: ${{ fromJSON( needs.project-jobs.outputs.report-jobs ) }}
     runs-on: ${{ github.event.pull_request.user.login == 'woocommercebot' && fromJSON('{"group":"WooCommerce Release Checks"}') || 'ubuntu-latest' }}
     timeout-minutes: 10
-    env:
-      ARTIFACT_NAME: ${{ matrix.report }}-attempt-${{ github.run_attempt }}
 
     steps:
-      # Download the parts before the merge: a just-merged artifact is not always listed yet, so downloading it can fail.
       - name: 'Download report artifacts'
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
-          pattern: ${{ matrix.report }}__*
+          # Only the suites with `report.publish` set.
+          pattern: "@(${{ join( fromJSON( needs.project-jobs.outputs.report-jobs || '[]' ), '|' ) }})__*"
           merge-multiple: true
-          path: ${{ runner.temp }}/merged-artifact
+          path: ${{ runner.temp }}/reports
 
-      - name: 'Merge artifacts'
-        id: merge-artifacts
-        uses: actions/upload-artifact/merge@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        continue-on-error: true
-        with:
-          name: ${{ env.ARTIFACT_NAME }}
-          pattern: ${{ matrix.report }}__*
-          delete-merged: true
-          retention-days: 14
-
-      - name: 'Upload CTRF report'
-        if: ${{ !! steps.merge-artifacts.outputs.artifact-id }}
+      - name: 'Upload CTRF reports'
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.ORG_A8C_TEST_REPORTS_S3_ACCESS_KEY }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.ORG_A8C_TEST_REPORTS_S3_SECRET_ACCESS_KEY }}
           AWS_DEFAULT_REGION: 'us-east-1'
           S3_ROOT: ${{ secrets.ORG_A8C_TEST_REPORTS_S3_ROOT }}
-          SOURCE_PATH: ${{ runner.temp }}/merged-artifact
+          SOURCE_PATH: ${{ runner.temp }}/reports
         run: |
+          if [[ ! -d "$SOURCE_PATH" ]]; then
+            echo 'No report artifacts found.'
+            exit 0
+          fi
+
           aws s3 cp "$SOURCE_PATH" "${S3_ROOT%/}/reports/ctrf/woocommerce/" \
             --recursive --exclude '*' --include 'ctrf-report-*.json' --no-progress
 

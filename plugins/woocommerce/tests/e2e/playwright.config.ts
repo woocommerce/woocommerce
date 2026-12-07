@@ -2,6 +2,7 @@
  * External dependencies
  */
 import { defineConfig, devices } from '@playwright/test';
+import { randomUUID } from 'crypto';
 import dotenv from 'dotenv';
 
 /**
@@ -47,7 +48,7 @@ const reporter = [
 		'playwright-ctrf-json-reporter',
 		{
 			outputDir: `${ TESTS_ROOT_PATH }/test-results`,
-			outputFile: `ctrf-report-${ Date.now() }.json`,
+			outputFile: `ctrf-report-${ Date.now() }-${ randomUUID() }.json`,
 			branchName: process.env.GITHUB_REF_NAME || '',
 			commit: process.env.GITHUB_SHA || '',
 			appName: 'woocommerce-core',
@@ -233,8 +234,7 @@ const blocksSerialSpecs = [
 	// Sets the option to false and saves the Product Catalog template, to check
 	// the Filter by Attribute block with the classic template on `/shop`.
 	'**/tests/blocks/attributes-filter/attribute-filter-classic-template.block_theme.spec.ts',
-	// Makes Beanie sold individually, activates a test plugin, and saves the
-	// Single Product template.
+	// Makes Beanie sold individually and saves the Single Product template.
 	'**/tests/blocks/cart-store/cart-line-identity.block_theme.spec.ts',
 	// Saves the Checkout page template. A post with a Checkout block is not the
 	// checkout page, so it cannot replace this template. Also places orders for
@@ -243,9 +243,8 @@ const blocksSerialSpecs = [
 	// Sets the option to false, to check that the Product Catalog template
 	// then has the classic template block.
 	'**/tests/blocks/classic-template/classic-template-blockified-option.block_theme.spec.ts',
-	// Saves the header template part, creates a visible $10 product, and
-	// changes the tax settings `woocommerce_prices_include_tax` and
-	// `woocommerce_tax_display_cart`.
+	// Saves the header template part and changes the tax settings
+	// `woocommerce_prices_include_tax` and `woocommerce_tax_display_cart`.
 	'**/tests/blocks/mini-cart/mini-cart-block.shopper.block_theme.spec.ts',
 	// Saves the header template part, which every frontend page shows. Its
 	// only test is skipped.
@@ -367,6 +366,9 @@ export default defineConfig< { resetDatabaseAfterEachTest: boolean } >( {
 			name: 'blocks-serial',
 			testDir: `${ TESTS_ROOT_PATH }/tests/blocks`,
 			testMatch: blocksSerialSpecs,
+			// Lets `--shard` split a spec file between shards. With one worker,
+			// the tests still run one at a time.
+			fullyParallel: true,
 			dependencies: [ 'blocks setup' ],
 			workers: 1,
 			use: {
@@ -378,6 +380,8 @@ export default defineConfig< { resetDatabaseAfterEachTest: boolean } >( {
 			name: 'blocks-parallel',
 			testDir: `${ TESTS_ROOT_PATH }/tests/blocks`,
 			testIgnore: blocksSerialSpecs,
+			// Lets `--shard` split a spec file between shards.
+			fullyParallel: true,
 			dependencies: [ 'blocks setup' ],
 			use: {
 				...devices[ 'Desktop Chrome' ],

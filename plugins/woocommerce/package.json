@@ -48,7 +48,6 @@
 		"env:test:restart": "pnpm wp-env:test destroy --force && pnpm wp-env:test start --update",
 		"env:test:start": "pnpm wp-env:test start --update",
 		"env:test:stop": "pnpm wp-env:test stop",
-		"preinstall": "npx only-allow pnpm",
 		"postinstall": "rimraf -g vendor/woocommerce packages/email-editor packages/blueprint && XDEBUG_MODE=off composer install --quiet",
 		"lint": "pnpm --if-present '/^lint:lang:.*$/'",
 		"lint:changes:branch": "pnpm '/^lint:changes:branch:.*$/'",
@@ -736,6 +735,7 @@
 						"includes/**/*.php",
 						"src/**/*.php",
 						"tests/e2e/bin/**",
+						"tests/e2e/mu-plugins/**",
 						"tests/e2e/tests/api-tests/**",
 						"tests/e2e/*.js",
 						"tests/e2e/*.sh",
@@ -771,6 +771,7 @@
 						"includes/**/*.php",
 						"src/**/*.php",
 						"tests/e2e/bin/**",
+						"tests/e2e/mu-plugins/**",
 						"tests/e2e/tests/api-tests/**",
 						"tests/e2e/*.js",
 						"tests/e2e/*.sh",
@@ -807,6 +808,7 @@
 						"includes/**/*.php",
 						"src/**/*.php",
 						"tests/e2e/bin/**",
+						"tests/e2e/mu-plugins/**",
 						"tests/e2e/tests/api-tests/**",
 						"tests/e2e/*.js",
 						"tests/e2e/*.sh",
@@ -874,6 +876,7 @@
 						"includes/**/*.php",
 						"src/**/*.php",
 						"tests/e2e/bin/**",
+						"tests/e2e/mu-plugins/**",
 						"tests/e2e/tests/api-tests/**",
 						"tests/e2e/*.js",
 						"tests/e2e/*.sh",
@@ -928,6 +931,7 @@
 						"templates/**/*.php",
 						"templates/**/*.html",
 						"tests/metrics/**",
+						"tests/e2e/mu-plugins/**",
 						".wp-env.e2e.json"
 					],
 					"onlyForDependencies": [
@@ -962,6 +966,7 @@
 						"templates/**/*.php",
 						"templates/**/*.html",
 						"tests/metrics/**",
+						"tests/e2e/mu-plugins/**",
 						".wp-env.e2e.json"
 					],
 					"onlyForDependencies": [
@@ -986,8 +991,12 @@
 					"usesSharedPluginBuild": true,
 					"command": "test:e2e:blocks:parallel",
 					"shardingArguments": [
-						"--shard=1/2",
-						"--shard=2/2"
+						"--shard=1/6",
+						"--shard=2/6",
+						"--shard=3/6",
+						"--shard=4/6",
+						"--shard=5/6",
+						"--shard=6/6"
 					],
 					"changes": [
 						"patterns/**/*.php",
@@ -998,6 +1007,7 @@
 						"templates/**/*.html",
 						"sample-data/sample_products.xml",
 						"tests/e2e/bin/**",
+						"tests/e2e/mu-plugins/**",
 						"tests/e2e/fixtures/blocks-setup.ts",
 						"tests/e2e/playwright.config.ts",
 						"tests/e2e/content-templates/blocks/**",
@@ -1037,14 +1047,10 @@
 					"usesSharedPluginBuild": true,
 					"command": "test:e2e:blocks:serial",
 					"shardingArguments": [
-						"--shard=1/8",
-						"--shard=2/8",
-						"--shard=3/8",
-						"--shard=4/8",
-						"--shard=5/8",
-						"--shard=6/8",
-						"--shard=7/8",
-						"--shard=8/8"
+						"--shard=1/4",
+						"--shard=2/4",
+						"--shard=3/4",
+						"--shard=4/4"
 					],
 					"changes": [
 						"patterns/**/*.php",
@@ -1055,6 +1061,7 @@
 						"templates/**/*.html",
 						"sample-data/sample_products.xml",
 						"tests/e2e/bin/**",
+						"tests/e2e/mu-plugins/**",
 						"tests/e2e/fixtures/blocks-setup.ts",
 						"tests/e2e/playwright.config.ts",
 						"tests/e2e/content-templates/blocks/**",
@@ -1093,7 +1100,12 @@
 					"testType": "e2e",
 					"usesSharedPluginBuild": true,
 					"command": "test:e2e:blocks:parallel",
-					"shardingArguments": [],
+					"shardingArguments": [
+						"--shard=1/4",
+						"--shard=2/4",
+						"--shard=3/4",
+						"--shard=4/4"
+					],
 					"changes": [],
 					"onlyForDependencies": [
 						"@woocommerce/block-library"
@@ -1119,14 +1131,11 @@
 					"usesSharedPluginBuild": true,
 					"command": "test:e2e:blocks:serial",
 					"shardingArguments": [
-						"--shard=1/8",
-						"--shard=2/8",
-						"--shard=3/8",
-						"--shard=4/8",
-						"--shard=5/8",
-						"--shard=6/8",
-						"--shard=7/8",
-						"--shard=8/8"
+						"--shard=1/5",
+						"--shard=2/5",
+						"--shard=3/5",
+						"--shard=4/5",
+						"--shard=5/5"
 					],
 					"changes": [],
 					"onlyForDependencies": [
@@ -1152,7 +1161,12 @@
 					"testType": "e2e",
 					"usesSharedPluginBuild": true,
 					"command": "test:e2e:blocks:parallel",
-					"shardingArguments": [],
+					"shardingArguments": [
+						"--shard=1/4",
+						"--shard=2/4",
+						"--shard=3/4",
+						"--shard=4/4"
+					],
 					"changes": [],
 					"onlyForDependencies": [
 						"@woocommerce/block-library"
@@ -1178,14 +1192,11 @@
 					"usesSharedPluginBuild": true,
 					"command": "test:e2e:blocks:serial",
 					"shardingArguments": [
-						"--shard=1/8",
-						"--shard=2/8",
-						"--shard=3/8",
-						"--shard=4/8",
-						"--shard=5/8",
-						"--shard=6/8",
-						"--shard=7/8",
-						"--shard=8/8"
+						"--shard=1/5",
+						"--shard=2/5",
+						"--shard=3/5",
+						"--shard=4/5",
+						"--shard=5/5"
 					],
 					"changes": [],
 					"onlyForDependencies": [
@@ -1211,7 +1222,12 @@
 					"testType": "e2e",
 					"usesSharedPluginBuild": true,
 					"command": "test:e2e:blocks:unified-editor-assets:parallel",
-					"shardingArguments": [],
+					"shardingArguments": [
+						"--shard=1/4",
+						"--shard=2/4",
+						"--shard=3/4",
+						"--shard=4/4"
+					],
 					"changes": [
 						"patterns/**/*.php",
 						"includes/**/*.php",
@@ -1254,14 +1270,11 @@
 					"usesSharedPluginBuild": true,
 					"command": "test:e2e:blocks:unified-editor-assets:serial",
 					"shardingArguments": [
-						"--shard=1/8",
-						"--shard=2/8",
-						"--shard=3/8",
-						"--shard=4/8",
-						"--shard=5/8",
-						"--shard=6/8",
-						"--shard=7/8",
-						"--shard=8/8"
+						"--shard=1/5",
+						"--shard=2/5",
+						"--shard=3/5",
+						"--shard=4/5",
+						"--shard=5/5"
 					],
 					"changes": [
 						"patterns/**/*.php",
@@ -1306,12 +1319,17 @@
 					"usesSharedPluginBuild": true,
 					"command": "test:e2e:blocks:parallel",
 					"shardingArguments": [
-						"--shard=1/2",
-						"--shard=2/2"
+						"--shard=1/6",
+						"--shard=2/6",
+						"--shard=3/6",
+						"--shard=4/6",
+						"--shard=5/6",
+						"--shard=6/6"
 					],
 					"changes": [
 						"sample-data/sample_products.xml",
 						"tests/e2e/bin/**",
+						"tests/e2e/mu-plugins/**",
 						"tests/e2e/fixtures/blocks-setup.ts",
 						"tests/e2e/playwright.config.ts",
 						"tests/e2e/content-templates/blocks/**",
@@ -1350,18 +1368,15 @@
 					"usesSharedPluginBuild": true,
 					"command": "test:e2e:blocks:serial",
 					"shardingArguments": [
-						"--shard=1/8",
-						"--shard=2/8",
-						"--shard=3/8",
-						"--shard=4/8",
-						"--shard=5/8",
-						"--shard=6/8",
-						"--shard=7/8",
-						"--shard=8/8"
+						"--shard=1/4",
+						"--shard=2/4",
+						"--shard=3/4",
+						"--shard=4/4"
 					],
 					"changes": [
 						"sample-data/sample_products.xml",
 						"tests/e2e/bin/**",
+						"tests/e2e/mu-plugins/**",
 						"tests/e2e/fixtures/blocks-setup.ts",
 						"tests/e2e/playwright.config.ts",
 						"tests/e2e/content-templates/blocks/**",
@@ -1399,12 +1414,17 @@
 					"usesSharedPluginBuild": true,
 					"command": "test:e2e:blocks:parallel",
 					"shardingArguments": [
-						"--shard=1/2",
-						"--shard=2/2"
+						"--shard=1/6",
+						"--shard=2/6",
+						"--shard=3/6",
+						"--shard=4/6",
+						"--shard=5/6",
+						"--shard=6/6"
 					],
 					"changes": [
 						"sample-data/sample_products.xml",
 						"tests/e2e/bin/**",
+						"tests/e2e/mu-plugins/**",
 						"tests/e2e/fixtures/blocks-setup.ts",
 						"tests/e2e/playwright.config.ts",
 						"tests/e2e/content-templates/blocks/**",
@@ -1442,18 +1462,15 @@
 					"usesSharedPluginBuild": true,
 					"command": "test:e2e:blocks:serial",
 					"shardingArguments": [
-						"--shard=1/8",
-						"--shard=2/8",
-						"--shard=3/8",
-						"--shard=4/8",
-						"--shard=5/8",
-						"--shard=6/8",
-						"--shard=7/8",
-						"--shard=8/8"
+						"--shard=1/4",
+						"--shard=2/4",
+						"--shard=3/4",
+						"--shard=4/4"
 					],
 					"changes": [
 						"sample-data/sample_products.xml",
 						"tests/e2e/bin/**",
+						"tests/e2e/mu-plugins/**",
 						"tests/e2e/fixtures/blocks-setup.ts",
 						"tests/e2e/playwright.config.ts",
 						"tests/e2e/content-templates/blocks/**",

@@ -9,7 +9,7 @@ import { speak } from '@wordpress/a11y';
 /**
  * Internal dependencies
  */
-import type { Store, OptimisticCartItem, AddCartItemOutcome } from '../types';
+import type { Store, OptimisticCartItem, CartItemOutcome } from '../types';
 import { triggerAddedToCartEvent } from '../legacy-events';
 
 type MockStore = { state: Store[ 'state' ]; actions: Store[ 'actions' ] };
@@ -169,7 +169,7 @@ function mockBatchFetch(): CapturedRequest[] {
  *
  * The module is re-required in isolation so each test starts from a clean
  * mutation queue and a fresh module-level nonce-ready promise. The initial
- * `refreshCartItems()` is then driven to completion so that the singleton
+ * `refreshCart()` is then driven to completion so that the singleton
  * nonce-ready promise resolves and queued mutations are allowed to flush; tests
  * seed `state.cart` afterwards via {@link seedCart}.
  *
@@ -179,7 +179,7 @@ async function loadCartStore(): Promise< Store[ 'actions' ] > {
 	jest.isolateModules( () => require( '../../index' ) );
 	const actions = mockRegisteredStore?.actions as Store[ 'actions' ];
 	// Drive the refresh so the module-level nonce-ready promise resolves.
-	await runAction( actions.refreshCartItems() );
+	await runAction( actions.refreshCart() );
 	return actions;
 }
 
@@ -215,7 +215,7 @@ function makeServerCart( items: CartItem[] ): Cart {
  * server cart instead of echoing the post-optimistic cart.
  *
  * This lets a test reproduce a server response that diverges from the
- * optimistic state — e.g. a keyless add that the server resolves as a brand new
+ * optimistic state — e.g. an add that the server resolves as a brand new
  * standalone line while leaving a matched keyed meta line at its pre-add
  * quantity. Each successful batch response carries `serverCart` as its body, so
  * it becomes the action's `result.data` used for the notice diff.
@@ -593,7 +593,7 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 		delete ( mockState as Partial< Store[ 'state' ] > ).cart;
 	} );
 
-	it( 'refreshCartItems passes cache: no-store to fetch to prevent browser caching', () => {
+	it( 'refreshCart passes cache: no-store to fetch to prevent browser caching', () => {
 		const mockFetch = jest
 			.fn()
 			.mockResolvedValue(
@@ -605,7 +605,7 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 
 		jest.isolateModules( () => require( '../../index' ) );
 
-		const iterator = mockRegisteredStore?.actions.refreshCartItems();
+		const iterator = mockRegisteredStore?.actions.refreshCart();
 
 		// Async actions are typed as void for consumers, but are actually generators internally.
 		( iterator as unknown as Iterator< void > ).next();
@@ -619,7 +619,7 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 		);
 	} );
 
-	describe( 'refreshCartItems without restUrl in the interactivity state', () => {
+	describe( 'refreshCart without restUrl in the interactivity state', () => {
 		const originalRestUrl = mockState.restUrl;
 
 		afterEach( () => {
@@ -632,7 +632,7 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 			global.fetch = mockFetch;
 
 			jest.isolateModules( () => require( '../../index' ) );
-			await runAction( mockRegisteredStore?.actions.refreshCartItems() );
+			await runAction( mockRegisteredStore?.actions.refreshCart() );
 
 			expect( mockFetch ).not.toHaveBeenCalled();
 		} );
@@ -645,15 +645,14 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 
 			jest.isolateModules( () => require( '../../index' ) );
 			const actions = mockRegisteredStore?.actions as Store[ 'actions' ];
-			await runAction( actions.refreshCartItems() );
+			await runAction( actions.refreshCart() );
 			seedCart( [] );
 
 			const outcome = await Promise.race( [
 				runAction(
 					actions.addCartItem( {
 						id: 42,
-						quantityToAdd: 1,
-						type: 'simple',
+						quantity: 1,
 					} )
 				).then( () => 'settled' ),
 				new Promise( ( resolve ) =>
@@ -666,7 +665,7 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 	} );
 
 	describe( 'addCartItem endpoint selection', () => {
-		it( 'issues add-item (never update-item) for a keyless add that matches a keyed line by product id', async () => {
+		it( 'issues add-item (never update-item) for an add that matches a keyed line by product id', async () => {
 			const captured = mockBatchFetch();
 			const actions = await loadCartStore();
 			seedCart( [ makeKeyedLine( { id: 42, quantity: 3 } ) ] );
@@ -674,8 +673,7 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 			await runAction(
 				actions.addCartItem( {
 					id: 42,
-					quantityToAdd: 1,
-					type: 'simple',
+					quantity: 1,
 				} )
 			);
 
@@ -684,7 +682,7 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 			expect( captured[ 0 ].path ).not.toContain( 'update-item' );
 		} );
 
-		it( 'posts the requested delta (not the matched line absolute quantity) for a keyless add against a keyed line', async () => {
+		it( 'posts the requested delta (not the matched line absolute quantity) for an add against a keyed line', async () => {
 			const captured = mockBatchFetch();
 			const actions = await loadCartStore();
 			seedCart( [ makeKeyedLine( { id: 42, quantity: 3 } ) ] );
@@ -692,8 +690,7 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 			await runAction(
 				actions.addCartItem( {
 					id: 42,
-					quantityToAdd: 1,
-					type: 'simple',
+					quantity: 1,
 				} )
 			);
 
@@ -701,27 +698,25 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 			expect( captured[ 0 ].body.quantity ).not.toBe( 4 );
 		} );
 
-		it( 'accumulates the running optimistic delta across rapid keyless adds', async () => {
+		it( 'accumulates the running optimistic delta across rapid adds', async () => {
 			const captured = mockBatchFetch();
 			const actions = await loadCartStore();
 			seedCart( [ makeKeyedLine( { id: 42, quantity: 3 } ) ] );
 
-			// Two rapid keyless adds queued before the batch flushes. Each must
+			// Two rapid adds queued before the batch flushes. Each must
 			// post its own delta (1) computed against the running optimistic
 			// quantity, never an absolute quantity off the matched line.
 			await Promise.all( [
 				runAction(
 					actions.addCartItem( {
 						id: 42,
-						quantityToAdd: 1,
-						type: 'simple',
+						quantity: 1,
 					} )
 				),
 				runAction(
 					actions.addCartItem( {
 						id: 42,
-						quantityToAdd: 1,
-						type: 'simple',
+						quantity: 1,
 					} )
 				),
 			] );
@@ -734,7 +729,7 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 			expect( captured[ 1 ].body.quantity ).toBe( 1 );
 		} );
 
-		it( 'never includes the matched line key in the request body for a keyless add', async () => {
+		it( 'never includes the matched line key in the request body for an add', async () => {
 			const captured = mockBatchFetch();
 			const actions = await loadCartStore();
 			seedCart( [
@@ -744,15 +739,14 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 			await runAction(
 				actions.addCartItem( {
 					id: 42,
-					quantityToAdd: 1,
-					type: 'simple',
+					quantity: 1,
 				} )
 			);
 
 			expect( captured[ 0 ].body.key ).toBeUndefined();
 		} );
 
-		it( 'issues update-item with the absolute quantity for an explicit key (key-first path unchanged)', async () => {
+		it( 'issues update-item with the absolute quantity for an updateCartItem key', async () => {
 			const captured = mockBatchFetch();
 			const actions = await loadCartStore();
 			seedCart( [
@@ -760,11 +754,9 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 			] );
 
 			await runAction(
-				actions.addCartItem( {
-					id: 42,
+				actions.updateCartItem( {
 					key: 'server-key-abc',
 					quantity: 5,
-					type: 'simple',
 				} )
 			);
 
@@ -775,7 +767,7 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 			expect( captured[ 0 ].body.key ).toBe( 'server-key-abc' );
 		} );
 
-		it( 'optimistically bumps a matched keyed line in place on a keyless re-add (no duplicate line)', async () => {
+		it( 'optimistically bumps a matched keyed line in place on a re-add (no duplicate line)', async () => {
 			mockBatchFetch();
 			const actions = await loadCartStore();
 			seedCart( [ makeKeyedLine( { id: 42, quantity: 3 } ) ] );
@@ -783,8 +775,7 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 			await runAction(
 				actions.addCartItem( {
 					id: 42,
-					quantityToAdd: 1,
-					type: 'simple',
+					quantity: 1,
 				} )
 			);
 
@@ -792,7 +783,7 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 			expect( mockState.cart.items[ 0 ].quantity ).toBe( 4 );
 		} );
 
-		it( 'optimistically pushes a new line when no line matches a keyless add', async () => {
+		it( 'optimistically pushes a new line when no line matches an add', async () => {
 			mockBatchFetch();
 			const actions = await loadCartStore();
 			seedCart( [ makeKeyedLine( { id: 42, quantity: 3 } ) ] );
@@ -800,8 +791,7 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 			await runAction(
 				actions.addCartItem( {
 					id: 99,
-					quantityToAdd: 2,
-					type: 'simple',
+					quantity: 2,
 				} )
 			);
 
@@ -813,7 +803,7 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 			expect( added?.quantity ).toBe( 2 );
 		} );
 
-		it( 'ignores the matched line item_data when deciding the endpoint and body for a keyless add', async () => {
+		it( 'ignores the matched line item_data when deciding the endpoint and body for an add', async () => {
 			const captured = mockBatchFetch();
 
 			// Same product id and quantity, only item_data differs. The
@@ -830,8 +820,7 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 			await runAction(
 				withEmptyItemData.addCartItem( {
 					id: 42,
-					quantityToAdd: 1,
-					type: 'simple',
+					quantity: 1,
 				} )
 			);
 
@@ -846,8 +835,7 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 			await runAction(
 				withRichItemData.addCartItem( {
 					id: 42,
-					quantityToAdd: 1,
-					type: 'simple',
+					quantity: 1,
 				} )
 			);
 
@@ -877,11 +865,9 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 			] );
 
 			await runAction(
-				actions.addCartItem( {
-					id: 42,
+				actions.updateCartItem( {
 					key: 'server-key-abc',
 					quantity: 5,
-					type: 'simple',
 				} )
 			);
 
@@ -890,76 +876,434 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 		} );
 	} );
 
-	describe( 'addCartItem keyless-requires-delta invariant guard', () => {
-		it( 'throws when called keyless with an absolute quantity (no quantityToAdd)', async () => {
-			mockBatchFetch();
-			const actions = await loadCartStore();
-			seedCart( [ makeKeyedLine( { id: 42, quantity: 3 } ) ] );
-
-			await expect(
-				runAction(
-					actions.addCartItem( {
-						id: 42,
-						quantity: 5,
-						type: 'simple',
-					} )
-				)
-			).rejects.toThrow();
-		} );
-
-		it( 'does not throw and proceeds on the add-item path for a keyless quantityToAdd delta', async () => {
+	describe( 'addCartItem add-only contract', () => {
+		it( 'posts exactly { id, quantity }', async () => {
 			const captured = mockBatchFetch();
 			const actions = await loadCartStore();
-			seedCart( [ makeKeyedLine( { id: 42, quantity: 3 } ) ] );
+			seedCart( [ makeKeyedLine( { key: 'K', id: 42, quantity: 2 } ) ] );
 
-			await expect(
-				runAction(
-					actions.addCartItem( {
-						id: 42,
-						quantityToAdd: 1,
-						type: 'simple',
-					} )
-				)
-			).resolves.toEqual( { success: true } );
+			await runAction( actions.addCartItem( { id: 42, quantity: 3 } ) );
 
 			expect( captured ).toHaveLength( 1 );
 			expect( captured[ 0 ].path ).toBe( '/wc/store/v1/cart/add-item' );
+			expect( captured[ 0 ].body ).toEqual( { id: 42, quantity: 3 } );
 		} );
 
-		it( 'does not throw for an explicit key with an absolute quantity (key-first stepper path unaffected)', async () => {
-			mockBatchFetch();
+		it( 'posts exactly { id, quantity, variation } when a variation is given', async () => {
+			const captured = mockBatchFetch();
 			const actions = await loadCartStore();
+			seedCart( [] );
+			const variation = [ { attribute: 'Color', value: 'Red' } ];
+
+			await runAction(
+				actions.addCartItem( { id: 55, quantity: 2, variation } )
+			);
+
+			expect( captured ).toHaveLength( 1 );
+			expect( captured[ 0 ].body ).toEqual( {
+				id: 55,
+				quantity: 2,
+				variation,
+			} );
+		} );
+
+		it( 'posts quantity 1 and adds one line of 1 when quantity is omitted', async () => {
+			const captured = mockBatchFetch();
+			const actions = await loadCartStore();
+			seedCart( [ makeKeyedLine( { key: 'K', id: 42, quantity: 2 } ) ] );
+
+			await runAction( actions.addCartItem( { id: 77 } ) );
+
+			expect( captured[ 0 ].body ).toEqual( { id: 77, quantity: 1 } );
+			expect( mockState.cart.items ).toHaveLength( 2 );
+			expect(
+				mockState.cart.items.find( ( item ) => item.id === 77 )
+					?.quantity
+			).toBe( 1 );
+		} );
+	} );
+
+	describe( 'numeric-string amounts to add', () => {
+		/**
+		 * Installs {@link mockBatchFetch} and records, for each batch request,
+		 * the quantity of line `K` the store shows while the request is in
+		 * flight.
+		 *
+		 * @return The captured requests and the recorded quantities.
+		 */
+		function mockBatchFetchRecordingLineK(): {
+			captured: CapturedRequest[];
+			shownWhileSending: unknown[];
+		} {
+			const captured = mockBatchFetch();
+			const batchFetch = global.fetch;
+			const shownWhileSending: unknown[] = [];
+			global.fetch = jest.fn(
+				async ( ...args: Parameters< typeof fetch > ) => {
+					if ( args[ 1 ]?.body ) {
+						shownWhileSending.push(
+							mockState.cart.items.find(
+								( item ) => item.key === 'K'
+							)?.quantity
+						);
+					}
+					return batchFetch( ...args );
+				}
+			) as typeof fetch;
+			return { captured, shownWhileSending };
+		}
+
+		it( 'addCartItem raises the line by the number and posts the number', async () => {
+			const { captured, shownWhileSending } =
+				mockBatchFetchRecordingLineK();
+			const actions = await loadCartStore();
+			seedCart( [ makeKeyedLine( { key: 'K', id: 42, quantity: 1 } ) ] );
+
+			await runAction(
+				actions.addCartItem( {
+					id: 42,
+					quantity: '2' as unknown as number,
+				} )
+			);
+
+			expect( shownWhileSending ).toEqual( [ 3 ] );
+			expect( captured[ 0 ].body.quantity ).toBe( 2 );
+		} );
+
+		it( 'batchAddCartItems raises the line by the number and posts the number', async () => {
+			const { captured, shownWhileSending } =
+				mockBatchFetchRecordingLineK();
+			const actions = await loadCartStore();
+			seedCart( [ makeKeyedLine( { key: 'K', id: 42, quantity: 1 } ) ] );
+
+			await runAction(
+				actions.batchAddCartItems( [
+					{ id: 42, quantity: '2' as unknown as number },
+				] )
+			);
+
+			expect( shownWhileSending ).toEqual( [ 3 ] );
+			expect( captured[ 0 ].body.quantity ).toBe( 2 );
+		} );
+	} );
+
+	describe( 'variation lines', () => {
+		it( 'raises only the line of the variation with the same attributes before the server replies', async () => {
+			const captured = mockBatchFetch();
+			const batchFetch = global.fetch;
+			const shownWhileSending: Record< string, number >[] = [];
+			global.fetch = jest.fn(
+				async ( ...args: Parameters< typeof fetch > ) => {
+					if ( args[ 1 ]?.body ) {
+						shownWhileSending.push(
+							Object.fromEntries(
+								mockState.cart.items.map( ( item ) => [
+									item.key,
+									item.quantity,
+								] )
+							)
+						);
+					}
+					return batchFetch( ...args );
+				}
+			) as typeof fetch;
+			const actions = await loadCartStore();
+			const variationLine = ( key: string, value: string ) =>
+				makeKeyedLine( {
+					key,
+					id: 55,
+					type: 'variation',
+					quantity: 1,
+					variation: [
+						{
+							attribute: 'Color',
+							raw_attribute: 'attribute_color',
+							value,
+						},
+					],
+				} );
 			seedCart( [
-				makeKeyedLine( { id: 42, quantity: 3, key: 'server-key-abc' } ),
+				variationLine( 'R', 'Red' ),
+				variationLine( 'B', 'Blue' ),
 			] );
 
-			await expect(
-				runAction(
-					actions.addCartItem( {
-						id: 42,
-						key: 'server-key-abc',
-						quantity: 5,
-						type: 'simple',
-					} )
-				)
-			).resolves.toEqual( { success: true } );
+			await runAction(
+				actions.addCartItem( {
+					id: 55,
+					quantity: 2,
+					variation: [ { attribute: 'Color', value: 'Blue' } ],
+				} )
+			);
+
+			expect( captured ).toHaveLength( 1 );
+			expect( shownWhileSending ).toEqual( [ { R: 1, B: 3 } ] );
+		} );
+	} );
+
+	describe( 'updateCartItem', () => {
+		it( 'posts the rendered line with the new quantity as the update-item body', async () => {
+			const captured = mockBatchFetch();
+			const actions = await loadCartStore();
+			const line = makeKeyedLine( { key: 'K', id: 42, quantity: 2 } );
+			seedCart( [ line ] );
+
+			await runAction(
+				actions.updateCartItem( { key: 'K', quantity: 3 } )
+			);
+
+			expect( captured ).toHaveLength( 1 );
+			expect( captured[ 0 ].body ).toEqual( { ...line, quantity: 3 } );
 		} );
 
-		it( 'still throws when both quantity and quantityToAdd are passed together', async () => {
-			mockBatchFetch();
+		it( 'resolves { success: true } and keeps the server quantity when the Store API accepts the update', async () => {
+			mockBatchFetchReturning(
+				makeServerCart( [
+					makeKeyedLine( { key: 'K', id: 42, quantity: 3 } ),
+				] )
+			);
 			const actions = await loadCartStore();
-			seedCart( [ makeKeyedLine( { id: 42, quantity: 3 } ) ] );
+			seedCart( [ makeKeyedLine( { key: 'K', id: 42, quantity: 2 } ) ] );
+
+			// The server sets 3 for the 5 requested, so the line shows its quantity.
+			const outcome = await runAction(
+				actions.updateCartItem( { key: 'K', quantity: 5 } )
+			);
+
+			expect( outcome ).toEqual( { success: true } );
+			expect( mockState.cart.items[ 0 ].quantity ).toBe( 3 );
+		} );
+
+		it( 'resolves { success: false, error } with the server code and message, shows an error notice and restores the line when the Store API rejects the update', async () => {
+			mockBatchFetchFailing( {
+				failForPath: '/wc/store/v1/cart/update-item',
+				status: 409,
+				code: 'woocommerce_rest_cart_invalid_key',
+				message: 'Cart item no longer exists or is invalid.',
+			} );
+			const actions = await loadCartStore();
+			seedCart( [ makeKeyedLine( { key: 'K', id: 42, quantity: 2 } ) ] );
+			const errors = spyOnShowNoticeError();
+
+			const outcome = await runAction(
+				actions.updateCartItem( { key: 'K', quantity: 3 } )
+			);
+
+			expect( outcome ).toEqual( {
+				success: false,
+				error: {
+					code: 'woocommerce_rest_cart_invalid_key',
+					message: 'Cart item no longer exists or is invalid.',
+				},
+			} );
+			expect( errors ).toHaveLength( 1 );
+			expect( errors[ 0 ].message ).toBe(
+				'Cart item no longer exists or is invalid.'
+			);
+			expect( mockState.cart.items[ 0 ].quantity ).toBe( 2 );
+			expect( triggerAddedToCartEvent ).not.toHaveBeenCalled();
+		} );
+
+		it( 'resolves { success: false, error } with a message and no code, shows an error notice and restores the line when the whole request fails', async () => {
+			mockBatchFetchWholeBatchFailure();
+			const actions = await loadCartStore();
+			seedCart( [ makeKeyedLine( { key: 'K', id: 42, quantity: 2 } ) ] );
+			const errors = spyOnShowNoticeError();
+
+			const outcome = await runAction(
+				actions.updateCartItem( { key: 'K', quantity: 3 } )
+			);
+
+			// `toEqual` fails on any defined `code`, so this also proves it is absent.
+			expect( outcome ).toEqual( {
+				success: false,
+				error: { message: expect.stringMatching( /\S/ ) },
+			} );
+			expect( errors ).toHaveLength( 1 );
+			expect( mockState.cart.items[ 0 ].quantity ).toBe( 2 );
+		} );
+
+		it( 'resolves each of two updates sent together with its own outcome', async () => {
+			mockBatchFetchFailingProduct( {
+				failForId: 99,
+				status: 409,
+				code: 'woocommerce_rest_cart_invalid_key',
+				message: 'Cart item no longer exists or is invalid.',
+			} );
+			const actions = await loadCartStore();
+			seedCart( [
+				makeKeyedLine( { key: 'A', id: 42, quantity: 1 } ),
+				makeKeyedLine( { key: 'B', id: 99, quantity: 1 } ),
+			] );
+			spyOnShowNoticeError();
+
+			const [ acceptedOutcome, rejectedOutcome ] = await Promise.all( [
+				runAction(
+					actions.updateCartItem( { key: 'A', quantity: 2 } )
+				),
+				runAction(
+					actions.updateCartItem( { key: 'B', quantity: 2 } )
+				),
+			] );
+
+			const batchRequests = (
+				global.fetch as jest.Mock
+			 ).mock.calls.filter( ( [ , init ] ) => init?.body );
+			expect( batchRequests ).toHaveLength( 1 );
+			expect( acceptedOutcome ).toEqual( { success: true } );
+			expect( rejectedOutcome ).toEqual( {
+				success: false,
+				error: {
+					code: 'woocommerce_rest_cart_invalid_key',
+					message: 'Cart item no longer exists or is invalid.',
+				},
+			} );
+		} );
+
+		it( 'rejects without a request or a change to state.cart when no key is given', async () => {
+			const captured = mockBatchFetch();
+			const actions = await loadCartStore();
+			const line = makeKeyedLine( { key: 'K', id: 42, quantity: 2 } );
+			seedCart( [ line ] );
+			const cartBefore = JSON.parse( JSON.stringify( mockState.cart ) );
+			const fetchCallsBefore = ( global.fetch as jest.Mock ).mock.calls
+				.length;
 
 			await expect(
 				runAction(
-					actions.addCartItem( {
-						id: 42,
-						quantity: 5,
-						quantityToAdd: 1,
-						type: 'simple',
-					} )
+					actions.updateCartItem( {
+						quantity: 3,
+					} as unknown as Parameters<
+						Store[ 'actions' ][ 'updateCartItem' ]
+					>[ 0 ] )
 				)
 			).rejects.toThrow();
+			await flushMicrotasks();
+
+			expect( captured ).toHaveLength( 0 );
+			expect( ( global.fetch as jest.Mock ).mock.calls.length ).toBe(
+				fetchCallsBefore
+			);
+			expect( mockState.cart ).toEqual( cartBefore );
+		} );
+	} );
+
+	describe( 'updateCartItem showCartUpdatesNotices', () => {
+		/**
+		 * Installs a batch response that sets the line to 3 instead of the 5
+		 * requested and reports one `cart.errors` entry, and returns the
+		 * seeded store's actions.
+		 *
+		 * @return The cart store actions.
+		 */
+		async function loadWithCappedUpdate(): Promise< Store[ 'actions' ] > {
+			mockBatchFetchReturning( {
+				items: [ makeKeyedLine( { key: 'K', id: 42, quantity: 3 } ) ],
+				totals: {},
+				errors: [
+					{
+						code: 'woocommerce_rest_cart_coupon_error',
+						message: 'The coupon has expired.',
+					},
+				],
+			} as unknown as Cart );
+			const actions = await loadCartStore();
+			seedCart( [ makeKeyedLine( { key: 'K', id: 42, quantity: 2 } ) ] );
+			return actions;
+		}
+
+		it( 'shows no info or cart.errors notice and leaves the shown notices in place when off', async () => {
+			const actions = await loadWithCappedUpdate();
+			const notices = spyOnUpdateNotices();
+
+			const outcome = await runAction(
+				actions.updateCartItem(
+					{ key: 'K', quantity: 5 },
+					{ showCartUpdatesNotices: false }
+				)
+			);
+
+			expect( outcome ).toEqual( { success: true } );
+			expect( actions.updateNotices ).not.toHaveBeenCalled();
+			expect( notices ).toHaveLength( 0 );
+		} );
+
+		it( 'replaces the shown notices with the quantity-changed and cart.errors notices by default', async () => {
+			const actions = await loadWithCappedUpdate();
+			const notices = spyOnUpdateNotices();
+
+			await runAction(
+				actions.updateCartItem( { key: 'K', quantity: 5 } )
+			);
+
+			expect( actions.updateNotices ).toHaveBeenCalledTimes( 1 );
+			expect( actions.updateNotices ).toHaveBeenCalledWith(
+				expect.any( Array ),
+				true
+			);
+			expect( notices ).toEqual( [
+				expect.objectContaining( {
+					notice: 'The quantity of "Test Product" was changed to 3.',
+					type: 'notice',
+				} ),
+				expect.objectContaining( {
+					notice: 'The coupon has expired.',
+					type: 'error',
+				} ),
+			] );
+		} );
+
+		it( 'still shows the rejection error notice when off', async () => {
+			mockBatchFetchFailing( {
+				failForPath: '/wc/store/v1/cart/update-item',
+				status: 400,
+				message: 'You cannot add that amount to the cart.',
+			} );
+			const actions = await loadCartStore();
+			seedCart( [ makeKeyedLine( { key: 'K', id: 42, quantity: 2 } ) ] );
+			const errors = spyOnShowNoticeError();
+
+			await runAction(
+				actions.updateCartItem(
+					{ key: 'K', quantity: 3 },
+					{ showCartUpdatesNotices: false }
+				)
+			);
+
+			expect( errors ).toHaveLength( 1 );
+			expect( errors[ 0 ].message ).toBe(
+				'You cannot add that amount to the cart.'
+			);
+		} );
+
+		it( 'still fires the added-to-cart event, the sync event and the announcement when off', async () => {
+			( getConfig as jest.Mock ).mockReturnValue( {
+				messages: { addedToCartText: 'Added to your cart.' },
+			} );
+			mockBatchFetch();
+			const actions = await loadCartStore();
+			seedCart( [ makeKeyedLine( { key: 'K', id: 42, quantity: 2 } ) ] );
+			spyOnUpdateNotices();
+			const { events, cleanup } = captureSyncEvents();
+
+			await runAction(
+				actions.updateCartItem(
+					{ key: 'K', quantity: 3 },
+					{ showCartUpdatesNotices: false }
+				)
+			);
+			await flushMicrotasks();
+
+			expect( triggerAddedToCartEvent ).toHaveBeenCalledTimes( 1 );
+			expect( events ).toHaveLength( 1 );
+			expect( events[ 0 ].quantityChanges ).toEqual( {
+				cartItemsPendingQuantity: [ 'K' ],
+			} );
+			expect( speak ).toHaveBeenCalledWith(
+				'Added to your cart.',
+				'polite'
+			);
+
+			cleanup();
 		} );
 	} );
 
@@ -972,8 +1316,7 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 			const outcome = await runAction(
 				actions.addCartItem( {
 					id: 42,
-					quantityToAdd: 1,
-					type: 'simple',
+					quantity: 1,
 				} )
 			);
 
@@ -994,8 +1337,7 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 			const outcome = await runAction(
 				actions.addCartItem( {
 					id: 42,
-					quantityToAdd: 1,
-					type: 'simple',
+					quantity: 1,
 				} )
 			);
 
@@ -1017,10 +1359,9 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 			const outcome = ( await runAction(
 				actions.addCartItem( {
 					id: 42,
-					quantityToAdd: 1,
-					type: 'simple',
+					quantity: 1,
 				} )
-			) ) as AddCartItemOutcome;
+			) ) as CartItemOutcome;
 
 			if ( outcome.success ) {
 				throw new Error(
@@ -1046,15 +1387,13 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 				runAction(
 					actions.addCartItem( {
 						id: 42,
-						quantityToAdd: 1,
-						type: 'simple',
+						quantity: 1,
 					} )
 				),
 				runAction(
 					actions.addCartItem( {
 						id: 99,
-						quantityToAdd: 1,
-						type: 'simple',
+						quantity: 1,
 					} )
 				),
 			] );
@@ -1084,8 +1423,7 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 			const outcome = await runAction(
 				actions.addCartItem( {
 					id: 42,
-					quantityToAdd: 1,
-					type: 'simple',
+					quantity: 1,
 				} )
 			);
 
@@ -1109,8 +1447,7 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 			const outcome = await runAction(
 				actions.addCartItem( {
 					id: 42,
-					quantityToAdd: 1,
-					type: 'simple',
+					quantity: 1,
 				} )
 			);
 
@@ -1119,7 +1456,7 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 	} );
 
 	describe( 'batchAddCartItems endpoint selection', () => {
-		it( 'issues add-item (never update-item) for a keyless batch item that matches a keyed line by product id', async () => {
+		it( 'issues add-item (never update-item) for a batch item that matches a keyed line by product id', async () => {
 			const captured = mockBatchFetch();
 			const actions = await loadCartStore();
 			seedCart( [ makeKeyedLine( { id: 42, quantity: 3 } ) ] );
@@ -1128,8 +1465,7 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 				actions.batchAddCartItems( [
 					{
 						id: 42,
-						quantityToAdd: 1,
-						type: 'simple',
+						quantity: 1,
 					},
 				] )
 			);
@@ -1139,7 +1475,7 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 			expect( captured[ 0 ].path ).not.toContain( 'update-item' );
 		} );
 
-		it( 'posts the requested delta (not the matched line absolute quantity) for a keyless batch item against a keyed line', async () => {
+		it( 'posts the requested delta (not the matched line absolute quantity) for a batch item against a keyed line', async () => {
 			const captured = mockBatchFetch();
 			const actions = await loadCartStore();
 			seedCart( [ makeKeyedLine( { id: 42, quantity: 3 } ) ] );
@@ -1148,8 +1484,7 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 				actions.batchAddCartItems( [
 					{
 						id: 42,
-						quantityToAdd: 1,
-						type: 'simple',
+						quantity: 1,
 					},
 				] )
 			);
@@ -1158,7 +1493,7 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 			expect( captured[ 0 ].body.quantity ).not.toBe( 4 );
 		} );
 
-		it( 'never includes the matched line key in the request body for a keyless batch item', async () => {
+		it( 'never includes the matched line key in the request body for a batch item', async () => {
 			const captured = mockBatchFetch();
 			const actions = await loadCartStore();
 			seedCart( [
@@ -1169,8 +1504,7 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 				actions.batchAddCartItems( [
 					{
 						id: 42,
-						quantityToAdd: 1,
-						type: 'simple',
+						quantity: 1,
 					},
 				] )
 			);
@@ -1178,33 +1512,36 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 			expect( captured[ 0 ].body.key ).toBeUndefined();
 		} );
 
-		it( 'issues update-item with the absolute quantity for a batch item that supplies an explicit key', async () => {
+		it( 'posts each item as exactly { id, quantity } or { id, quantity, variation }, with quantity 1 when omitted', async () => {
 			const captured = mockBatchFetch();
 			const actions = await loadCartStore();
 			seedCart( [
 				makeKeyedLine( { id: 42, quantity: 3, key: 'server-key-abc' } ),
 			] );
+			const variation = [ { attribute: 'Color', value: 'Red' } ];
 
 			await runAction(
 				actions.batchAddCartItems( [
-					{
-						id: 42,
-						key: 'server-key-abc',
-						quantity: 5,
-						type: 'simple',
-					},
+					{ id: 42, quantity: 2 },
+					{ id: 55, quantity: 1, variation },
+					{ id: 66 },
 				] )
 			);
 
-			expect( captured[ 0 ].path ).toBe(
-				'/wc/store/v1/cart/update-item'
-			);
-			expect( captured[ 0 ].body.quantity ).toBe( 5 );
-			expect( captured[ 0 ].body.key ).toBe( 'server-key-abc' );
+			expect( captured.map( ( request ) => request.path ) ).toEqual( [
+				'/wc/store/v1/cart/add-item',
+				'/wc/store/v1/cart/add-item',
+				'/wc/store/v1/cart/add-item',
+			] );
+			expect( captured.map( ( request ) => request.body ) ).toEqual( [
+				{ id: 42, quantity: 2 },
+				{ id: 55, quantity: 1, variation },
+				{ id: 66, quantity: 1 },
+			] );
 		} );
 
-		it( 'derives the keyless add-item delta identically to the single-item addCartItem path', async () => {
-			// Same seeded keyed line and same keyless request through both
+		it( 'derives the add-item delta identically to the single-item addCartItem path', async () => {
+			// Same seeded keyed line and same request through both
 			// paths must produce the same endpoint and posted quantity.
 			const singleCaptured = mockBatchFetch();
 			const singleActions = await loadCartStore();
@@ -1212,8 +1549,7 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 			await runAction(
 				singleActions.addCartItem( {
 					id: 42,
-					quantityToAdd: 1,
-					type: 'simple',
+					quantity: 1,
 				} )
 			);
 
@@ -1224,8 +1560,7 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 				batchActions.batchAddCartItems( [
 					{
 						id: 42,
-						quantityToAdd: 1,
-						type: 'simple',
+						quantity: 1,
 					},
 				] )
 			);
@@ -1241,7 +1576,7 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 			);
 		} );
 
-		it( 'optimistically bumps a matched keyed line in place on a keyless batch re-add (no duplicate line)', async () => {
+		it( 'optimistically bumps a matched keyed line in place on a batch re-add (no duplicate line)', async () => {
 			mockBatchFetch();
 			const actions = await loadCartStore();
 			seedCart( [ makeKeyedLine( { id: 42, quantity: 3 } ) ] );
@@ -1250,8 +1585,7 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 				actions.batchAddCartItems( [
 					{
 						id: 42,
-						quantityToAdd: 1,
-						type: 'simple',
+						quantity: 1,
 					},
 				] )
 			);
@@ -1260,7 +1594,7 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 			expect( mockState.cart.items[ 0 ].quantity ).toBe( 4 );
 		} );
 
-		it( 'optimistically pushes a new line when no line matches a keyless batch item', async () => {
+		it( 'optimistically pushes a new line when no line matches a batch item', async () => {
 			mockBatchFetch();
 			const actions = await loadCartStore();
 			seedCart( [ makeKeyedLine( { id: 42, quantity: 3 } ) ] );
@@ -1269,8 +1603,7 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 				actions.batchAddCartItems( [
 					{
 						id: 99,
-						quantityToAdd: 2,
-						type: 'simple',
+						quantity: 2,
 					},
 				] )
 			);
@@ -1284,15 +1617,15 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 		} );
 	} );
 
-	describe( 'notice-diff suppression for keyless meta-only adds', () => {
+	describe( 'notice-diff suppression for meta-only adds', () => {
 		// The quantity-changed info notice template the auto-UPDATE branch emits.
 		const QUANTITY_CHANGED = 'was changed to';
 
-		it( 'emits no quantity-changed notice for a keyless add resolved server-side as a new standalone line', async () => {
+		it( 'emits no quantity-changed notice for an add resolved server-side as a new standalone line', async () => {
 			// The product is present only as a single keyed meta line at qty 3.
-			// A keyless add optimistically bumps that line to 4, but the server
+			// An add optimistically bumps that line to 4, but the server
 			// keeps the meta line at 3 and adds a separate standalone line. The
-			// keyless-scoped baseline (3) must be compared against the server
+			// pre-add baseline (3) must be compared against the server
 			// quantity (3) so no spurious "quantity changed" notice fires.
 			mockBatchFetchReturning(
 				makeServerCart( [
@@ -1317,8 +1650,7 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 			await runAction(
 				actions.addCartItem( {
 					id: 42,
-					quantityToAdd: 1,
-					type: 'simple',
+					quantity: 1,
 				} )
 			);
 
@@ -1329,7 +1661,7 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 
 		it( 'emits no quantity-changed notice when only the first of two meta lines for the same product is bumped optimistically', async () => {
 			// The product is present as two distinct keyed meta lines (qty 3 and
-			// qty 2). A keyless add matches and optimistically bumps only the
+			// qty 2). An add matches and optimistically bumps only the
 			// first line (server-key-1) to 4. The server keeps both meta lines at
 			// their pre-add quantities and adds a separate standalone line. The
 			// bumped line's pre-optimistic baseline (3) must be diffed against the
@@ -1364,8 +1696,7 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 			await runAction(
 				actions.addCartItem( {
 					id: 42,
-					quantityToAdd: 1,
-					type: 'simple',
+					quantity: 1,
 				} )
 			);
 
@@ -1374,9 +1705,9 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 			).toBe( false );
 		} );
 
-		it( 'still emits the quantity-changed notice for a keyed mini-cart stepper change returned at its pre-stepper quantity', async () => {
-			// A keyed update (explicit key + absolute quantity) is never recorded
-			// in the keyless baseline set, so the override does not apply. The
+		it( 'still emits the quantity-changed notice for an updateCartItem change returned at its pre-stepper quantity', async () => {
+			// An update (explicit key + absolute quantity) is never recorded
+			// in the suppression set, so the override does not apply. The
 			// server returning the line at its pre-stepper quantity (3) must still
 			// diff against the post-optimistic snapshot (5) and notify.
 			mockBatchFetchReturning(
@@ -1395,11 +1726,9 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 			const notices = spyOnUpdateNotices();
 
 			await runAction(
-				actions.addCartItem( {
-					id: 42,
+				actions.updateCartItem( {
 					key: 'server-key-abc',
 					quantity: 5,
-					type: 'simple',
 				} )
 			);
 
@@ -1408,7 +1737,7 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 			).toBe( true );
 		} );
 
-		it( 'still emits the quantity-changed notice when a keyless-add-bumped line diverges from its captured baseline', async () => {
+		it( 'still emits the quantity-changed notice when an add-bumped line diverges from its captured baseline', async () => {
 			// A genuine concurrent server change: the matched keyed line is
 			// reported at quantity 7, which differs from its pre-optimistic
 			// baseline of 3. The notice must still fire for that line.
@@ -1430,8 +1759,7 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 			await runAction(
 				actions.addCartItem( {
 					id: 42,
-					quantityToAdd: 1,
-					type: 'simple',
+					quantity: 1,
 				} )
 			);
 
@@ -1444,7 +1772,7 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 			).toBe( true );
 		} );
 
-		it( 'suppresses the notice for a keyless batch add resolved server-side as a new standalone line', async () => {
+		it( 'suppresses the notice for a batch add resolved server-side as a new standalone line', async () => {
 			// Same meta-only scenario through the batch path: the matched keyed
 			// line is bumped optimistically to 4, the server keeps it at 3 and
 			// adds a standalone line. The batch must capture the baseline (3) and
@@ -1473,8 +1801,7 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 				actions.batchAddCartItems( [
 					{
 						id: 42,
-						quantityToAdd: 1,
-						type: 'simple',
+						quantity: 1,
 					},
 				] )
 			);
@@ -1484,8 +1811,8 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 			).toBe( false );
 		} );
 
-		it( 'suppresses the quantity-changed notice for a keyless re-add when the server returns the line at pre-add + delta', async () => {
-			// Pre-add: matched line at qty 3. Keyless add delta: +1.
+		it( 'suppresses the quantity-changed notice for a re-add when the server returns the line at pre-add + delta', async () => {
+			// Pre-add: matched line at qty 3. Add delta: +1.
 			// Expected total: 3 + 1 = 4. Server returns the line at 4.
 			// Since serverTotal (4) === expectedTotal (4), the add was exact →
 			// no "quantity changed" notice must fire.
@@ -1512,8 +1839,7 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 			await runAction(
 				actions.addCartItem( {
 					id: 42,
-					quantityToAdd: 1,
-					type: 'simple',
+					quantity: 1,
 				} )
 			);
 
@@ -1524,7 +1850,7 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 			).toBe( false );
 		} );
 
-		it( 'suppresses the quantity-changed notice for a keyless batch re-add when the server total matches pre-add + sum of deltas', async () => {
+		it( 'suppresses the quantity-changed notice for a batch re-add when the server total matches pre-add + sum of deltas', async () => {
 			// Pre-add: matched line at qty 3. Batch deltas: +1 and +1.
 			// A real /batch endpoint compounds server-side: each add-item
 			// sub-request runs sequentially against one WC_Cart session, so the
@@ -1548,8 +1874,8 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 
 			await runAction(
 				actions.batchAddCartItems( [
-					{ id: 42, quantityToAdd: 1, type: 'simple' },
-					{ id: 42, quantityToAdd: 1, type: 'simple' },
+					{ id: 42, quantity: 1 },
+					{ id: 42, quantity: 1 },
 				] )
 			);
 
@@ -1560,7 +1886,7 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 			).toBe( false );
 		} );
 
-		it( 'still emits the quantity-changed notice for a keyless batch re-add when the server total diverges from expected', async () => {
+		it( 'still emits the quantity-changed notice for a batch re-add when the server total diverges from expected', async () => {
 			// Same setup: pre-add qty 3, batch (+1,+1), expectedTotal = 5.
 			// Server returns 6 (a genuine concurrent change or cap artefact).
 			// Since serverTotal (6) !== expectedTotal (5), do not suppress →
@@ -1582,8 +1908,8 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 
 			await runAction(
 				actions.batchAddCartItems( [
-					{ id: 42, quantityToAdd: 1, type: 'simple' },
-					{ id: 42, quantityToAdd: 1, type: 'simple' },
+					{ id: 42, quantity: 1 },
+					{ id: 42, quantity: 1 },
 				] )
 			);
 
@@ -1596,7 +1922,7 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 			).toBe( true );
 		} );
 
-		it( 'suppresses the notice for a keyless add when the client bumps a meta line but the server grows the standalone line', async () => {
+		it( 'suppresses the notice for an add when the client bumps a meta line but the server grows the standalone line', async () => {
 			// Product 42 occupies two lines: a meta-differentiated line ordered
 			// first (server-key-meta, qty 1) and a plain standalone line second
 			// (server-key-standalone, qty 1). findItemInCart matches the meta line
@@ -1639,8 +1965,7 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 			await runAction(
 				actions.addCartItem( {
 					id: 42,
-					quantityToAdd: 1,
-					type: 'simple',
+					quantity: 1,
 				} )
 			);
 
@@ -1650,7 +1975,7 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 			).toBe( false );
 		} );
 
-		it( 'suppresses the notice for a keyless batch add when the client bumps a meta line but the server grows the standalone line, through the batch path', async () => {
+		it( 'suppresses the notice for a batch add when the client bumps a meta line but the server grows the standalone line, through the batch path', async () => {
 			// Same meta-line/standalone-line scenario through the batch path.
 			// Product 42 occupies two
 			// lines: meta first (qty 1) then standalone (qty 1). The batch item
@@ -1689,9 +2014,7 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 			const notices = spyOnUpdateNotices();
 
 			await runAction(
-				actions.batchAddCartItems( [
-					{ id: 42, quantityToAdd: 1, type: 'simple' },
-				] )
+				actions.batchAddCartItems( [ { id: 42, quantity: 1 } ] )
 			);
 
 			// Server total (1+2=3) === expected total (1+1+1=3) → suppress.
@@ -1700,9 +2023,9 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 			).toBe( false );
 		} );
 
-		it( 'suppresses the quantity-changed notice for a keyless variation re-add when the server returns the line at pre-add + delta', async () => {
+		it( 'suppresses the quantity-changed notice for a variation re-add when the server returns the line at pre-add + delta', async () => {
 			// A variation line (type: variation, id: 42, variation: [Color:Red])
-			// is matched by id+variation. Keyless add delta: +1. Pre-add qty: 2.
+			// is matched by id+variation. Add delta: +1. Pre-add qty: 2.
 			// Expected total: 2+1=3. Server returns the variation line at 3.
 			// Since serverTotal (3) === expectedTotal (3) → suppress.
 			const colorRedVariation = [
@@ -1738,8 +2061,7 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 			await runAction(
 				actions.addCartItem( {
 					id: 42,
-					quantityToAdd: 1,
-					type: 'variation',
+					quantity: 1,
 					variation: colorRedVariation,
 				} )
 			);
@@ -1798,7 +2120,7 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 		const QUANTITY_CHANGED = 'was changed to';
 
 		it( 'routes an HTTP 400 add-item failure to an error notice and never to an auto-update notice', async () => {
-			// A plain keyless re-add the server caps (e.g. out of stock) returns a
+			// A plain re-add the server caps (e.g. out of stock) returns a
 			// non-2xx batch entry. That rejects the mutation, so the action takes
 			// the throw/catch path: the failure must surface as an error notice
 			// via showNoticeError, not as an auto-update "quantity changed" notice
@@ -1817,8 +2139,7 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 			await runAction(
 				actions.addCartItem( {
 					id: 42,
-					quantityToAdd: 1,
-					type: 'simple',
+					quantity: 1,
 				} )
 			);
 
@@ -1856,8 +2177,7 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 			await runAction(
 				actions.addCartItem( {
 					id: 42,
-					quantityToAdd: 1,
-					type: 'simple',
+					quantity: 1,
 				} )
 			);
 
@@ -1879,8 +2199,7 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 			await runAction(
 				actions.addCartItem( {
 					id: 1,
-					quantityToAdd: 1,
-					type: 'simple',
+					quantity: 1,
 				} )
 			);
 			await flushMicrotasks();
@@ -1913,22 +2232,19 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 				runAction(
 					actions.addCartItem( {
 						id: 1,
-						quantityToAdd: 1,
-						type: 'simple',
+						quantity: 1,
 					} )
 				),
 				runAction(
 					actions.addCartItem( {
 						id: 2,
-						quantityToAdd: 1,
-						type: 'simple',
+						quantity: 1,
 					} )
 				),
 				runAction(
 					actions.addCartItem( {
 						id: 3,
-						quantityToAdd: 1,
-						type: 'simple',
+						quantity: 1,
 					} )
 				),
 			] );
@@ -1955,15 +2271,13 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 				runAction(
 					actions.addCartItem( {
 						id: 42,
-						quantityToAdd: 1,
-						type: 'simple',
+						quantity: 1,
 					} )
 				),
 				runAction(
 					actions.addCartItem( {
 						id: 99,
-						quantityToAdd: 1,
-						type: 'simple',
+						quantity: 1,
 					} )
 				),
 			] );
@@ -2000,8 +2314,7 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 			await runAction(
 				actions.addCartItem( {
 					id: 42,
-					quantityToAdd: 1,
-					type: 'simple',
+					quantity: 1,
 				} )
 			);
 			await flushMicrotasks();
@@ -2014,7 +2327,7 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 			cleanup();
 		} );
 
-		it( 'unions and deduplicates only successful quantityChanges across add, keyed-update, and remove mutations in the same cycle', async () => {
+		it( 'unions and deduplicates only successful quantityChanges across add, update, and remove mutations in the same cycle', async () => {
 			( getConfig as jest.Mock ).mockReturnValue( {} );
 			mockBatchFetchFailingProduct( { failForId: 100 } );
 			const actions = await loadCartStore();
@@ -2037,38 +2350,31 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 				runAction(
 					actions.addCartItem( {
 						id: 99,
-						quantityToAdd: 1,
-						type: 'simple',
+						quantity: 1,
 					} )
 				),
 				runAction(
 					actions.addCartItem( {
 						id: 99,
-						quantityToAdd: 1,
-						type: 'simple',
+						quantity: 1,
 					} )
 				),
 				runAction(
 					actions.addCartItem( {
 						id: 100,
-						quantityToAdd: 1,
-						type: 'simple',
+						quantity: 1,
 					} )
 				),
 				runAction(
-					actions.addCartItem( {
-						id: 42,
+					actions.updateCartItem( {
 						key: 'server-key-abc',
 						quantity: 5,
-						type: 'simple',
 					} )
 				),
 				runAction(
-					actions.addCartItem( {
-						id: 42,
+					actions.updateCartItem( {
 						key: 'server-key-abc',
 						quantity: 6,
-						type: 'simple',
 					} )
 				),
 				runAction( actions.removeCartItem( 'server-key-gone' ) ),
@@ -2079,7 +2385,7 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 				{ success: true },
 				{ success: true },
 			] );
-			expect( ( outcomes[ 2 ] as AddCartItemOutcome ).success ).toBe(
+			expect( ( outcomes[ 2 ] as CartItemOutcome ).success ).toBe(
 				false
 			);
 			expect( events ).toHaveLength( 1 );
@@ -2101,11 +2407,9 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 			const { events, cleanup } = captureSyncEvents();
 
 			await runAction(
-				actions.addCartItem( {
-					id: 42,
+				actions.updateCartItem( {
 					key: 'quantity-key',
 					quantity: 4,
-					type: 'simple',
 				} )
 			);
 
@@ -2136,16 +2440,14 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 				runAction(
 					actions.addCartItem( {
 						id: 501,
-						quantityToAdd: 1,
-						type: 'variation',
+						quantity: 1,
 						variation: selection,
 					} )
 				),
 				runAction(
 					actions.addCartItem( {
 						id: 77,
-						quantityToAdd: 1,
-						type: 'simple',
+						quantity: 1,
 					} )
 				),
 			] );
@@ -2202,8 +2504,7 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 				await runAction(
 					actions.addCartItem( {
 						id: 42,
-						quantityToAdd: 1,
-						type: 'simple',
+						quantity: 1,
 					} )
 				);
 				const orderImmediatelyAfterSettlement = [
@@ -2259,15 +2560,13 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 				runAction(
 					actions.addCartItem( {
 						id: 42,
-						quantityToAdd: 1,
-						type: 'simple',
+						quantity: 1,
 					} )
 				),
 				runAction(
 					actions.addCartItem( {
 						id: 42,
-						quantityToAdd: 1,
-						type: 'simple',
+						quantity: 1,
 					} )
 				),
 			] );
@@ -2328,8 +2627,7 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 				runAction(
 					actions.addCartItem( {
 						id: 99,
-						quantityToAdd: 1,
-						type: 'simple',
+						quantity: 1,
 					} )
 				),
 				runAction( actions.removeCartItem( 'server-key-gone' ) ),
@@ -2359,8 +2657,8 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 
 			await runAction(
 				actions.batchAddCartItems( [
-					{ id: 42, quantityToAdd: 1, type: 'simple' },
-					{ id: 99, quantityToAdd: 1, type: 'simple' },
+					{ id: 42, quantity: 1 },
+					{ id: 99, quantity: 1 },
 				] )
 			);
 			await flushMicrotasks();
@@ -2400,8 +2698,7 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 			await runAction(
 				actions.addCartItem( {
 					id: 1,
-					quantityToAdd: 1,
-					type: 'simple',
+					quantity: 1,
 				} )
 			);
 			await flushMicrotasks();
@@ -2412,8 +2709,7 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 			await runAction(
 				actions.addCartItem( {
 					id: 2,
-					quantityToAdd: 1,
-					type: 'simple',
+					quantity: 1,
 				} )
 			);
 			await flushMicrotasks();
@@ -2438,8 +2734,7 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 			await runAction(
 				actions.addCartItem( {
 					id: 1,
-					quantityToAdd: 1,
-					type: 'simple',
+					quantity: 1,
 				} )
 			);
 			await flushMicrotasks();
@@ -2453,8 +2748,7 @@ describe( 'WooCommerce Cart Interactivity API Store', () => {
 			const outcome = await runAction(
 				actions.addCartItem( {
 					id: 2,
-					quantityToAdd: 1,
-					type: 'simple',
+					quantity: 1,
 				} )
 			);
 			await flushMicrotasks();

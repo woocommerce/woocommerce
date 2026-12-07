@@ -11,7 +11,7 @@ import { RowLink } from '../components/check-row';
 import type { ReadinessView } from '../types';
 
 const firstVisit = {
-	last_checked: 'Not checked yet',
+	last_checked: 'The check didn’t start. Try again in a few minutes.',
 	checked_note: null,
 	checked: false,
 	run: {
@@ -24,7 +24,7 @@ const firstVisit = {
 } as unknown as ReadinessView;
 
 describe( 'CheckedCard', () => {
-	it( 'shows Not checked yet and Check your store on the first visit, without the intro', () => {
+	it( 'says the first check didn’t start and offers Check your store', () => {
 		render(
 			<CheckedCard
 				view={ firstVisit }
@@ -33,7 +33,11 @@ describe( 'CheckedCard', () => {
 				onDownloadError={ jest.fn() }
 			/>
 		);
-		expect( screen.getByText( 'Not checked yet' ) ).toBeInTheDocument();
+		expect(
+			screen.getByText(
+				'The check didn’t start. Try again in a few minutes.'
+			)
+		).toBeInTheDocument();
 		expect(
 			screen.getByRole( 'button', { name: 'Check your store' } )
 		).toBeEnabled();
@@ -42,11 +46,37 @@ describe( 'CheckedCard', () => {
 		).toBeNull();
 	} );
 
-	it( 'shows a spinner, Checking your store and a turned-off Check again while a check runs', () => {
+	it( 'says how long to wait under the spinner while the first check runs', () => {
+		const note =
+			'This can take a little while on larger stores. Your results will show here.';
+		render(
+			<CheckedCard
+				view={ {
+					...firstVisit,
+					run: {
+						...firstVisit.run,
+						pending: true,
+						message: 'Checking your store',
+						note,
+					},
+				} }
+				running={ false }
+				onRun={ jest.fn() }
+				onDownloadError={ jest.fn() }
+			/>
+		);
+		expect( screen.getByRole( 'status' ) ).toHaveTextContent(
+			'Checking your store'
+		);
+		expect( screen.getByRole( 'status' ) ).toHaveTextContent( note );
+	} );
+
+	it( 'shows a spinner, Checking your store and a turned-off Check again while the first check runs', () => {
 		const running = {
 			...firstVisit,
 			run: {
 				...firstVisit.run,
+				label: 'Check again',
 				pending: true,
 				message: 'Checking your store',
 			},
@@ -65,8 +95,34 @@ describe( 'CheckedCard', () => {
 		expect( screen.getByRole( 'status' ) ).toHaveTextContent(
 			'Checking your store'
 		);
-		expect( screen.queryByText( 'Not checked yet' ) ).toBeNull();
+		expect(
+			screen.queryByText(
+				'The check didn’t start. Try again in a few minutes.'
+			)
+		).toBeNull();
 		// Turned off but still focusable, so focus stays on it after the click.
+		expect(
+			screen.getByRole( 'button', { name: 'Check again' } )
+		).toHaveAttribute( 'aria-disabled', 'true' );
+	} );
+
+	it( 'keeps Check again, turned off, while a later check runs', () => {
+		render(
+			<CheckedCard
+				view={ {
+					...firstVisit,
+					run: {
+						...firstVisit.run,
+						label: 'Check again',
+						pending: true,
+						message: 'Checking your store',
+					},
+				} }
+				running={ false }
+				onRun={ jest.fn() }
+				onDownloadError={ jest.fn() }
+			/>
+		);
 		expect(
 			screen.getByRole( 'button', { name: 'Check again' } )
 		).toHaveAttribute( 'aria-disabled', 'true' );
