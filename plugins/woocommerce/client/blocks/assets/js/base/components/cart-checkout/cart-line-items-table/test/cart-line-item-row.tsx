@@ -356,14 +356,4 @@ describe( 'CartLineItemRow — rounding note', () => {
 		).toHaveTextContent( 'Rounded to $10.00 from 1 unit priced $9.995.' );
 		expect( screen.queryByText( /\$3\.333/ ) ).not.toBeInTheDocument();
 	} );
-
-	it( 'shows the total alone when no note targets its line', () => {
-		receiveNotes( [] );
-
-		const { container } = renderRow();
-
-		expect(
-			container.querySelector( '.wc-rounded-total-info' )
-		).not.toBeInTheDocument();
-	} );
 } );

@@ -14,11 +14,8 @@ interface RoundedTotalInfoProps {
 
 /**
  * A total that doesn't add up from the prices shown: a button with an info icon and the amount, which opens the note
- * in a tooltip.
- *
- * The markup matches the classic cart's (RoundedTotalNote.php). The tooltip is a native popover, so the browser opens
- * it on click or tap and closes it on Escape or a click elsewhere. The shared wc-rounded-total-info script and styles,
- * which the Cart, Checkout and Mini-Cart blocks enqueue, add hover and focus, placement and aria-expanded.
+ * in a native popover tooltip. The markup matches the classic cart's (RoundedTotalNote.php), and the shared
+ * wc-rounded-total-info script and styles add hover and focus, placement and aria-expanded.
  */
 const RoundedTotalInfo = ( {
 	note,

@@ -743,17 +743,15 @@ const { state: cartItemState } = store(
 				return price;
 			},
 
-			// Why the line total isn't the unit price shown × quantity, e.g. "Rounded to £5.98 from 3 units priced
-			// £1.992 (incl. VAT), shown as £1.99 in your cart."; empty when it adds up. The Store API words it.
+			// The Store API's note on why the line total isn't the unit price shown × quantity; empty when it adds up.
 			get lineRoundingNote(): string {
-				const { __experimentalNotes: notes = [] } =
-					woocommerceState.cart as Pick<
-						CartResponse,
-						'__experimentalNotes'
-					>;
+				const cart = woocommerceState.cart as Pick<
+					CartResponse,
+					'__experimentalNotes'
+				>;
 
 				return (
-					notes.find(
+					cart.__experimentalNotes?.find(
 						( note ) => note.target === cartItemState.cartItem.key
 					)?.message ?? ''
 				);

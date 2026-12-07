@@ -78,8 +78,7 @@ class MiniCartProductsTableBlock extends AbstractInnerBlock {
 			)
 		);
 
-		wp_enqueue_script( RoundedTotalNote::ASSET_HANDLE );
-		wp_enqueue_style( RoundedTotalNote::ASSET_HANDLE );
+		wc_get_container()->get( RoundedTotalNote::class )->enqueue_assets();
 
 		$wrapper_attributes = get_block_wrapper_attributes(
 			array(
