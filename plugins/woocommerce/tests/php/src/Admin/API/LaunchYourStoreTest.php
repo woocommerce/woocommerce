@@ -143,11 +143,18 @@ class LaunchYourStoreTest extends WC_REST_Unit_Test_Case {
 
 	/**
 	 * @testdox Should leave all visibility options untouched when the whole site is already hidden.
+	 *
+	 * @dataProvider provide_whole_site_visibility_states
+	 *
+	 * @param string|null $store_pages_only Existing scope, or null for an unset option.
 	 */
-	public function test_initialize_coming_soon_preserves_existing_state(): void {
+	public function test_initialize_coming_soon_preserves_existing_state( ?string $store_pages_only ): void {
 		update_option( 'fresh_site', '0' );
 		update_option( 'woocommerce_coming_soon', 'yes' );
-		update_option( 'woocommerce_store_pages_only', 'no' );
+		delete_option( 'woocommerce_store_pages_only' );
+		if ( null !== $store_pages_only ) {
+			update_option( 'woocommerce_store_pages_only', $store_pages_only );
+		}
 		delete_option( 'woocommerce_private_link' );
 		delete_option( 'woocommerce_share_key' );
 		$filter_calls = 0;
@@ -164,7 +171,7 @@ class LaunchYourStoreTest extends WC_REST_Unit_Test_Case {
 
 			$this->assertTrue( $response->get_data(), 'Already initialized stores should return success.' );
 			$this->assertSame( 'yes', get_option( 'woocommerce_coming_soon' ), 'Coming soon should remain enabled.' );
-			$this->assertSame( 'no', get_option( 'woocommerce_store_pages_only' ), 'The whole site should remain hidden.' );
+			$this->assertSame( $store_pages_only ?? false, get_option( 'woocommerce_store_pages_only' ), 'The whole-site visibility scope should remain untouched.' );
 			$this->assertFalse( get_option( 'woocommerce_private_link' ), 'Private link settings should not be initialized.' );
 			$this->assertFalse( get_option( 'woocommerce_share_key' ), 'A share key should not be generated.' );
 			$this->assertSame( 0, $filter_calls, 'Initialization filters should not run for an already hidden store.' );
@@ -172,6 +179,20 @@ class LaunchYourStoreTest extends WC_REST_Unit_Test_Case {
 			remove_filter( 'woocommerce_initial_coming_soon', $filter );
 			remove_filter( 'woocommerce_initial_store_pages_only', $filter );
 		}
+	}
+
+	/**
+	 * Provides scope values that hide the whole site.
+	 *
+	 * @return array
+	 */
+	public function provide_whole_site_visibility_states(): array {
+		return array(
+			'whole site'       => array( 'no' ),
+			'unset scope'      => array( null ),
+			'empty scope'      => array( '' ),
+			'unexpected scope' => array( 'invalid' ),
+		);
 	}
 
 	/**

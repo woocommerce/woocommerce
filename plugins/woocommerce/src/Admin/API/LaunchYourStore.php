@@ -130,7 +130,7 @@ class LaunchYourStore {
 			return;
 		}
 
-		if ( 'yes' === get_option( 'woocommerce_coming_soon' ) && 'no' === get_option( 'woocommerce_store_pages_only' ) ) {
+		if ( 'yes' === get_option( 'woocommerce_coming_soon' ) && 'yes' !== get_option( 'woocommerce_store_pages_only' ) ) {
 			return true;
 		}
 
