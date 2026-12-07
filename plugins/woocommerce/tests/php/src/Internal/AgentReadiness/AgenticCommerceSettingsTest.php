@@ -13,6 +13,8 @@ use Automattic\WooCommerce\Internal\AgentReadiness\ReadinessRule;
 use Automattic\WooCommerce\Internal\AgentReadiness\RemoteRules;
 use Automattic\WooCommerce\Internal\AgentReadiness\ScheduledScan;
 use Automattic\WooCommerce\Internal\AgentReadiness\StoreConditions;
+use Automattic\WooCommerce\Internal\AgentReadiness\SupportReport;
+use Automattic\WooCommerce\Tests\Helpers\JetpackConnectionManagerTrait;
 use WC_Admin_Settings;
 use WC_Helper_Product;
 use WC_Unit_Test_Case;
@@ -21,6 +23,7 @@ use WC_Unit_Test_Case;
  * Tests for the Agentic commerce settings tab.
  */
 class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
+	use JetpackConnectionManagerTrait;
 
 	/**
 	 * The System Under Test.
@@ -52,6 +55,8 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 			grant_super_admin( get_current_user_id() );
 		}
 		delete_option( 'woocommerce_feature_ucp_enabled' );
+		// Reading the view queues the first check on a store never checked; only the tests about that clear this.
+		update_option( ScheduledScan::FIRST_SCAN_OPTION, 'yes', false );
 		$this->sut = wc_get_container()->get( AgenticCommerceSettings::class );
 	}
 
@@ -61,6 +66,7 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 	public function tearDown(): void {
 		try {
 			set_current_screen( 'front' );
+			$this->reset_jetpack_connection_manager();
 			foreach ( array_reverse( $this->restore ) as $item ) {
 				$item[0]->enabled = $item[1];
 			}
@@ -80,7 +86,7 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 
 		$this->assertCount( 1, $pages );
 		$this->assertInstanceOf( AgenticCommerceSettingsPage::class, $pages[0] );
-		$this->assertSame( 'agentic-commerce', $pages[0]->get_id() );
+		$this->assertSame( 'ai-tools', $pages[0]->get_id() );
 	}
 
 	/**
@@ -91,7 +97,7 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 		$previous = $current_tab;
 		try {
 			$current_tab = AgenticCommerceSettings::TAB; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
-			$this->assertStringContainsString( 'woocommerce-settings-agentic-commerce-tab', $this->sut->handle_admin_body_class( 'wp-admin' ) );
+			$this->assertStringContainsString( 'woocommerce-settings-ai-tools-tab', $this->sut->handle_admin_body_class( 'wp-admin' ) );
 
 			$current_tab = 'checkout'; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
 			$this->assertSame( 'wp-admin', $this->sut->handle_admin_body_class( 'wp-admin' ) );
@@ -203,6 +209,31 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Clicking Connect forces WordPress.com registration past the connection package's backoff.
+	 */
+	public function test_connect_action_forces_registration(): void {
+		$calls                = $this->use_recording_jetpack_connection_manager();
+		$_REQUEST['_wpnonce'] = wp_create_nonce( AgenticCommerceSettings::CONNECT_ACTION );
+		// handle_connect() exits after redirecting; stop it at the redirect instead.
+		add_filter(
+			'wp_redirect',
+			static function () {
+				throw new \RuntimeException( 'redirected' );
+			}
+		);
+		try {
+			$this->sut->handle_connect();
+			$this->fail( 'The connect action should redirect.' );
+		} catch ( \RuntimeException $e ) {
+			$this->assertSame( 'redirected', $e->getMessage() );
+		} finally {
+			unset( $_REQUEST['_wpnonce'] );
+		}
+
+		$this->assertSame( array( array( true, true ) ), $calls->getArrayCopy(), 'The connect click should register once, forced.' );
+	}
+
+	/**
 	 * @testdox An activation source Jetpack already stored is left as it is.
 	 */
 	public function test_connect_redirect_keeps_an_existing_activation_source(): void {
@@ -300,7 +331,7 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox The page shows the three counts from the stored report, the switch and failing checks.
+	 * @testdox The page shows the three catalog counts as they stand now, the switch and failing checks.
 	 */
 	public function test_output_with_report_and_failing_checks(): void {
 		remove_all_filters( 'pre_option_home' );
@@ -315,11 +346,40 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 		$counts   = array_column( $shopping['visibility']['counts'], null, 'id' );
 
 		$this->assertSame( '1', $counts[ ProductScan::COUNT_AVAILABLE ]['count'] );
+		$this->assertSame( 'Visible once your store is live', $counts[ ProductScan::COUNT_AVAILABLE ]['note'], 'Coming soon mode: the count stays, with when it applies' );
+		$this->assertSame( '', $counts[ ProductScan::COUNT_HIDDEN ]['note'] );
+		update_option( 'woocommerce_coming_soon', 'no' );
+		$live = array_column( $this->shopping()['visibility']['counts'], 'note', 'id' );
+		$this->assertSame( '', $live[ ProductScan::COUNT_AVAILABLE ], 'A live store needs no note' );
+		update_option( 'woocommerce_coming_soon', 'yes' );
 		$stored              = get_option( AgentReadiness::REPORT_OPTION );
 		$stored['products']  = ProductScan::PRODUCT_LIMIT;
 		$stored['available'] = 8400;
 		update_option( AgentReadiness::REPORT_OPTION, $stored );
-		$this->assertSame( '8,400', array_column( $this->shopping()['visibility']['counts'], 'count', 'id' )[ ProductScan::COUNT_AVAILABLE ], 'The whole catalog, like the other two, not only the products the scan stopped at' );
+		WC_Helper_Product::create_simple_product();
+		$hidden = WC_Helper_Product::create_simple_product();
+		$hidden->set_catalog_visibility( 'hidden' );
+		$hidden->save();
+		$now = array_column( $this->shopping()['visibility']['counts'], 'count', 'id' );
+		$this->assertSame( '2', $now[ ProductScan::COUNT_AVAILABLE ], 'Counted now, as the list the card links to: a product added since the last check counts, whatever the stored report says' );
+		$this->assertSame( '1', $now[ ProductScan::COUNT_HIDDEN ] );
+		$this->assertSame( '1', $now[ ProductScan::COUNT_UNSUPPORTED ] );
+		$expected_counts = array(
+			ProductScan::COUNT_AVAILABLE   => 2,
+			ProductScan::COUNT_HIDDEN      => 1,
+			ProductScan::COUNT_UNSUPPORTED => 1,
+		);
+		foreach ( $expected_counts as $count => $expected ) {
+			$listed = new \WP_Query(
+				array(
+					'post_type'   => 'product',
+					'post_status' => 'publish',
+					'fields'      => 'ids',
+					'tax_query'   => ProductScan::count_query( $count ), // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_tax_query
+				)
+			);
+			$this->assertSame( $expected, $listed->found_posts, 'The list the ' . $count . ' card links to has as many products as the card says' );
+		}
 		$this->assertSame( '1', $counts[ ProductScan::COUNT_UNSUPPORTED ]['count'] );
 		$this->assertMatchesRegularExpression( "#^AI assistants can find these products, but shoppers can't buy them through an assistant yet\\.#", $counts[ ProductScan::COUNT_UNSUPPORTED ]['tip'], 'The tip says what not supported means' );
 		$this->assertSame( '', $counts[ ProductScan::COUNT_AVAILABLE ]['tip'], 'Visible needs no tip' );
@@ -343,7 +403,6 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 		$this->assertSame( array( 'launched', 'https' ), array_slice( array_column( $checklist['steps'], 'id' ), 0, 2 ), 'Making the store live comes first, then HTTPS' );
 		$this->assertMatchesRegularExpression( '/(Choose a|Publish your) privacy policy page/', $json, 'An open check says what to do' );
 		$this->assertSame( 'Connection URL', $shopping['connection']['title'] );
-		$this->assertSame( home_url( '/.well-known/ucp' ), $shopping['connection']['url'] );
 		$this->assertSame( 'AI tools', $shopping['parent']['text'], 'AI shopping has a breadcrumb back to the landing page' );
 		$this->assertSame( AgenticCommerceSettings::url(), $shopping['parent']['href'] );
 		$this->assertSame( 'AI shopping', $shopping['title'] );
@@ -410,7 +469,7 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 		$this->assertSame( 'Shoppers can read how you handle their information before they buy.', $privacy['text'] );
 		$this->assertStringNotContainsString( 'Privacy policy page is selected', $this->shopping_json() );
 		$this->assertNull( $shopping['coming_soon'], 'No coming soon notice on a live store' );
-		$this->assertFalse( $shopping['ucp']['blocked'], 'The switch can be turned on' );
+		$this->assertSame( array(), $shopping['ucp']['requirements'], 'No warning under the switch' );
 
 		$shopping = $this->view()['overview']['shopping'];
 		$this->assertNull( $shopping['badge'], 'With UCP off and nothing required failing, the Overview card has no badge' );
@@ -434,6 +493,26 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 			'turned off'          => array( 'every_step', 'no', '#^AI shopping is off\.$#', null, 'View settings', '#^Your store is ready for AI shopping\. Turn it on to let AI assistants find your products\.$#' ),
 			'off, steps left'     => array( 'coming_soon', 'no', '#^AI shopping is off\.$#', 'Needs attention', 'Continue setup', '#^Finish \d+ required steps? to get your store ready for AI shopping\.$#' ),
 		);
+	}
+
+	/**
+	 * @testdox With a required and an optional step left, the card, the Setup checklist and the support download count the required one.
+	 */
+	public function test_required_step_left_reads_the_same_everywhere(): void {
+		$this->make_every_step_pass();
+		$this->turn_off_order_emails();
+		update_option( 'woocommerce_enable_guest_checkout', 'no' );
+
+		$shopping = $this->shopping( true );
+		$this->assertSame( array(), wc_get_container()->get( StoreConditions::class )->failing_required(), 'Order emails are shown as Required and don\'t block the switch' );
+		$this->assertSame( '1 step left', $shopping['checklist']['badge']['text'] );
+		$this->assertSame( 'AI assistants can shop your store. 1 step left.', $this->view()['overview']['shopping']['text'], 'The card counts what the checklist badge counts, not the optional step too' );
+		$this->assertStringContainsString( "\nAI shopping: On, with required steps left\n", wc_get_container()->get( SupportReport::class )->text(), 'As the page\'s Needs attention badge' );
+
+		foreach ( array( 'WC_Email_Customer_Processing_Order', 'WC_Email_Customer_Completed_Order' ) as $email ) {
+			WC()->mailer()->get_emails()[ $email ]->enabled = 'yes';
+		}
+		$this->assertStringContainsString( "\nAI shopping: On\n", wc_get_container()->get( SupportReport::class )->text(), 'With only the optional step left' );
 	}
 
 	/**
@@ -506,7 +585,7 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 		$this->assertStringEndsWith( '#' . AgenticCommerceSettings::PRIVACY_PAGE_OPTION, $privacy['link']['href'], 'Opens the page on its field' );
 		$this->assertStringStartsWith( 'Finish 1 required step', $shopping['checklist']['summary'] );
 		$this->assertSame( array(), wc_get_container()->get( StoreConditions::class )->failing_required(), 'It doesn\'t block the switch' );
-		$this->assertFalse( $shopping['ucp']['blocked'] );
+		$this->assertSame( array(), $shopping['ucp']['requirements'], 'No warning under the switch' );
 	}
 
 	/**
@@ -518,9 +597,10 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 		$shopping = $this->shopping();
 
 		$this->assertSame( 'Your store is in coming soon mode, so AI assistants can’t find your products yet.', $shopping['coming_soon']['text'] );
+		$this->assertSame( 'Your store is in coming soon mode. Shoppers can’t see it yet, but AI assistants can already search your products and build carts.', $shopping['coming_soon']['text_on'], 'Shown while AI shopping is on, which serves it in coming soon mode' );
 		$this->assertSame( 'Change site visibility', $shopping['coming_soon']['link']['text'], 'As in the content review' );
 		$this->assertStringContainsString( 'site-visibility', $shopping['coming_soon']['link']['href'] );
-		$this->assertTrue( $shopping['ucp']['blocked'], 'A store that is not live can\'t turn AI shopping on' );
+		$this->assertNotContains( 'launched', array_column( $shopping['ucp']['requirements'], 'id' ), 'The coming soon notice is its warning' );
 		$this->assertSame( 'Change site visibility', $this->step( $shopping, 'launched' )['link']['text'] );
 	}
 
@@ -677,7 +757,7 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 			'fix_url' => '',
 		);
 		update_option( AgentReadiness::REPORT_OPTION, array( 'store_checks' => array( $launched( true ), $sitemap, $robots ) ), false );
-		$this->assertSame( 'This check couldn’t run. It runs again each day, or you can run the check again now.', $this->row( 'Add a sitemap that lists your products' )['text'], 'Titled by what the check looks for, not as if it passed' );
+		$this->assertSame( 'This check couldn’t run. It runs again each day, or select Check again to run it now.', $this->row( 'Add a sitemap that lists your products' )['text'], 'Titled by what the check looks for, not as if it passed' );
 
 		update_option( AgentReadiness::REPORT_OPTION, array( 'store_checks' => array( $launched( true ), $sitemap, array( 'ok' => null ) + $robots ) ), false );
 		$card = array_column( $this->view()['sections'], null, 'id' )['find'];
@@ -685,6 +765,16 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 		$this->assertSame( array( 'Your pages couldn’t be checked' ), array_column( $card['rows'], 'title' ), 'One row for the card, not one per check' );
 		$this->assertFalse( $card['rows'][0]['waiting'], 'Screen readers hear Couldn\'t check' );
 		$this->assertSame( 'Your hosting setup blocked the check from opening them. Checks run again each day. If this keeps happening, contact your hosting provider.', $card['rows'][0]['text'] );
+		$this->assertTrue( $this->view()['daily_checks'] );
+
+		update_option( ScheduledScan::DAILY_OPTION, 'no' );
+		$card = array_column( $this->view()['sections'], null, 'id' )['find'];
+		$this->assertSame( 'Your hosting setup blocked the check from opening them. Select Check again to try again later. If this keeps happening, contact your hosting provider.', $card['rows'][0]['text'], 'With daily checks off, no line says they run each day' );
+		$this->assertFalse( $this->view()['daily_checks'] );
+		update_option( AgentReadiness::REPORT_OPTION, array( 'store_checks' => array( $launched( true ), $sitemap, $robots ) ), false );
+		$this->assertSame( 'This check couldn’t run. Select Check again to try again.', $this->row( 'Add a sitemap that lists your products' )['text'] );
+		delete_option( ScheduledScan::DAILY_OPTION );
+		update_option( AgentReadiness::REPORT_OPTION, array( 'store_checks' => array( $launched( true ), $sitemap, array( 'ok' => null ) + $robots ) ), false );
 
 		update_option( 'woocommerce_coming_soon', 'yes' );
 		$card = array_column( $this->view()['sections'], null, 'id' )['find'];
@@ -698,7 +788,11 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 		update_option( AgentReadiness::REPORT_OPTION, array( 'store_checks' => array( $launched( false ), $sitemap, array( 'ok' => null ) + $robots ) ), false );
 		$card = array_column( $this->view()['sections'], null, 'id' )['find'];
 		$this->assertSame( 'Your store wasn’t live at the last check', $card['rows'][0]['title'] );
-		$this->assertSame( 'These checks run at the next daily check, or you can run the check again now.', $card['rows'][0]['text'] );
+		$this->assertSame( 'If your store is live now, these checks run at the next daily check. To run them now, select Check again.', $card['rows'][0]['text'] );
+		update_option( ScheduledScan::DAILY_OPTION, 'no' );
+		$card = array_column( $this->view()['sections'], null, 'id' )['find'];
+		$this->assertSame( 'If your store is live now, select Check again to run these checks.', $card['rows'][0]['text'], 'With daily checks off, the line still says the merchant can run the check' );
+		delete_option( ScheduledScan::DAILY_OPTION );
 		$this->assertSame( 'Not checked yet', $card['badge']['text'], 'The checks wait for the next run after launch' );
 		$this->assertTrue( $card['rows'][0]['waiting'], 'Screen readers hear Not checked yet' );
 	}
@@ -725,7 +819,11 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 		list( $badge, $by_id ) = $rows();
 		$this->assertSame( 'Not checked yet', $badge );
 		$this->assertTrue( $by_id['sitemap_lists_products']['waiting'], 'Screen readers hear Not checked yet' );
-		$this->assertSame( 'Your store wasn’t live at the last check. This check runs at the next daily check, or you can run the check again now.', $by_id['sitemap_lists_products']['text'] );
+		$this->assertSame( 'Your store wasn’t live at the last check. If it’s live now, this check runs at the next daily check, or select Check again to run it now.', $by_id['sitemap_lists_products']['text'] );
+		update_option( ScheduledScan::DAILY_OPTION, 'no' );
+		$by_id = $rows()[1];
+		$this->assertSame( 'Your store wasn’t live at the last check. If it’s live now, select Check again to run this check.', $by_id['sitemap_lists_products']['text'] );
+		delete_option( ScheduledScan::DAILY_OPTION );
 
 		update_option( AgentReadiness::REPORT_OPTION, array( 'store_checks' => array( $check( 'launched', true, array( 'group' => 'access' ) ), $check( 'canonical_url', null, array( 'no_product' => true ) ), $check( 'robots_txt', true ) ) ), false );
 		list( $badge, $by_id ) = $rows();
@@ -763,6 +861,9 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 		$notice = $this->view()['coming_soon'];
 		$this->assertSame( 'Your store is in coming soon mode, so AI assistants can’t find your products yet. These results are from when your store was live.', $notice['text'] );
 		$this->assertSame( 'Change site visibility', $notice['link']['text'], 'The same button as the AI shopping notice' );
+		update_option( 'woocommerce_feature_ucp_enabled', 'yes' );
+		$this->assertSame( 'Your store is in coming soon mode. Shoppers can’t see it yet, but AI assistants can already search your products and build carts. These results are from when your store was live.', $this->view()['coming_soon']['text'], 'AI shopping is served in coming soon mode while it is on' );
+		update_option( 'woocommerce_feature_ucp_enabled', 'no' );
 		$this->assertStringContainsString( 'site-visibility', $notice['link']['href'] );
 
 		update_option( AgentReadiness::REPORT_OPTION, array( 'store_checks' => array( $launched( false ) ) ), false );
@@ -785,7 +886,7 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 		$page = $this->shopping( true );
 
 		$this->assertTrue( $page['ucp']['enabled'] );
-		$this->assertFalse( $page['ucp']['blocked'], 'It can always be turned off' );
+		$this->assertSame( array( 'https' ), array_column( $page['ucp']['requirements'], 'id' ), 'The switch warns about the required step left' );
 		$this->assertMatchesRegularExpression( '#^Finish \d+ required steps? to get your store ready for AI shopping\.$#', $page['checklist']['summary'] );
 
 		$shopping = $this->view()['overview']['shopping'];
@@ -1147,6 +1248,76 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Missing barcode numbers rank after every other issue in Fix first when most of their example products have the store name as brand, and still show when nothing else is left.
+	 */
+	public function test_output_fix_first_ranks_own_brand_barcodes_last(): void {
+		$this->make_every_step_pass();
+		$name = get_option( 'blogname' );
+		update_option( 'blogname', 'Hill Roasters' );
+		$ids = array();
+		foreach ( array( 'hill roasters', 'Hill Roasters', 'Acme' ) as $brand ) {
+			$product = WC_Helper_Product::create_simple_product();
+			wp_set_object_terms( $product->get_id(), $brand, 'product_brand' );
+			$ids[] = $product->get_id();
+		}
+		$check  = static fn( string $id, int $count, float $share, string $effect, array $product_ids = array() ): array => array(
+			'id'          => $id,
+			'label'       => $id . ' label',
+			'why'         => $id . ' why.',
+			'fix'         => $id . ' fix.',
+			'channels'    => array(
+				'chatgpt' => array(
+					'field'  => 'field',
+					'effect' => $effect,
+				),
+			),
+			'count'       => $count,
+			'product_ids' => $product_ids,
+			'sales_share' => $share,
+		);
+		$report = static fn( array $gtin_ids, bool $others = true ): array => array(
+			'generated_at' => gmdate( 'c' ),
+			'products'     => 40,
+			'store_checks' => array(),
+			'channels'     => array(),
+			'checks'       => array_merge(
+				array( $check( 'missing_gtin', 30, 0.9, ReadinessRule::EFFECT_GAPS, $gtin_ids ) ),
+				$others ? array(
+					$check( 'missing_images', 1, 0.02, ReadinessRule::EFFECT_NOT_LISTABLE ),
+					$check( 'uncategorised', 2, 0.05, ReadinessRule::EFFECT_GAPS ),
+					$check( 'title_too_long', 1, 0.01, ReadinessRule::EFFECT_GAPS ),
+				) : array()
+			),
+			'sales'        => array(
+				'days'   => 90,
+				'orders' => 30,
+			),
+		);
+		$ranked = fn(): array => array_column( $this->view()['fix_first']['items'], 'id' );
+
+		try {
+			update_option( AgentReadiness::REPORT_OPTION, $report( array( $ids[2] ) ) );
+			$this->assertSame( array( 'missing_images', 'missing_gtin', 'uncategorised' ), $ranked(), 'Another brand: barcodes rank by their share of sales' );
+
+			update_option( AgentReadiness::REPORT_OPTION, $report( array( $ids[0], $ids[2] ) ) );
+			$this->assertSame( array( 'missing_images', 'missing_gtin', 'uncategorised' ), $ranked(), 'Half the examples are the store brand: not most, so the rank stays' );
+
+			update_option( AgentReadiness::REPORT_OPTION, $report( $ids ) );
+			$this->assertSame( array( 'missing_images', 'uncategorised', 'title_too_long' ), $ranked(), 'Most examples are the store brand: barcodes rank after every other issue, here out of the top 3' );
+			$row = array_column( array_column( $this->view()['sections'], null, 'id' )['products']['rows'], null, 'id' )['missing_gtin'] ?? null;
+			$this->assertNotNull( $row, 'The check still reports on its card' );
+			$this->assertSame( ReadinessCopy::GS1_URL, $row['fix_link']['href'], 'Its fix line links GS1' );
+
+			update_option( AgentReadiness::REPORT_OPTION, $report( $ids, false ) );
+			$fix_first = $this->view()['fix_first'];
+			$this->assertSame( array( 'missing_gtin' ), array_column( $fix_first['items'], 'id' ), 'With nothing else to fix, barcodes still show' );
+			$this->assertSame( 'Helps shoppers find products', $fix_first['items'][0]['tier'] );
+		} finally {
+			update_option( 'blogname', $name );
+		}
+	}
+
+	/**
 	 * @testdox Fix first lists the failing required steps, then the top 3 issues: what keeps products off a channel, then what makes them harder to find, each ranked by its share of sales.
 	 */
 	public function test_output_fix_first_ranks_by_sales(): void {
@@ -1393,7 +1564,7 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 			$this->assertSame( 'None of your products can be checked yet', $sections[ $id ]['empty']['title'] );
 			$this->assertSame( 'View product visibility', $sections[ $id ]['empty']['link']['text'] );
 			$this->assertStringContainsString( 'section=' . AgenticCommerceSettings::SHOPPING_SECTION, $sections[ $id ]['empty']['link']['href'] );
-			$this->assertStringContainsString( '#wc-agentic-commerce-visibility', $sections[ $id ]['empty']['link']['href'] );
+			$this->assertStringContainsString( '#wc-ai-tools-visibility', $sections[ $id ]['empty']['link']['href'] );
 			$this->assertStringNotContainsString( 'post-new.php', $sections[ $id ]['empty']['link']['href'] );
 		}
 	}
@@ -1575,7 +1746,7 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox With AI shopping off, Store access with checks to show keeps them and the note, and no Turn on AI shopping button.
+	 * @testdox With AI shopping off, Store access with checks to show keeps them and the note, says Not checked yet, and has no Turn on AI shopping button.
 	 */
 	public function test_store_access_with_checks_keeps_the_ucp_off_note(): void {
 		update_option( 'woocommerce_feature_ucp_enabled', 'no' );
@@ -1601,6 +1772,14 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 		$this->assertSame( 'Some checks only run when AI shopping is on, like whether AI assistants can connect to your store and send shoppers to your checkout.', $access['note'] );
 		$this->assertNull( $access['empty'] );
 		$this->assertCount( 2, $access['folded'], 'The passed checks stay, as in the design' );
+		$this->assertSame( 'Not checked yet', $access['badge']['text'], 'The connection checks didn\'t run, so the card can\'t say All passed' );
+
+		update_option( 'woocommerce_feature_ucp_enabled', 'yes' );
+		$this->assertSame( 'All passed', array_column( $this->view()['sections'], null, 'id' )['access']['badge']['text'], 'With AI shopping on, the same passed checks are all the card has' );
+		update_option( 'woocommerce_feature_ucp_enabled', 'no' );
+
+		update_option( 'woocommerce_coming_soon', 'yes' );
+		$this->assertNull( array_column( $this->view()['sections'], null, 'id' )['access']['note'], 'In coming soon mode the store has to go live first, so the AI shopping note waits' );
 	}
 
 	/**
@@ -1655,11 +1834,11 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 		update_option( 'date_format', 'F j, Y' );
 		update_option( 'time_format', 'g:i a' );
 		update_option( 'timezone_string', 'UTC' );
-		$this->assertSame( 'Last checked November 18, 2026 at 9:14 am. Checks run each day.', $last->invoke( null, array( 'generated_at' => '2026-11-18T09:14:00+00:00' ) ), 'An earlier day reads as a date, then at and the time' );
+		$this->assertSame( 'Last checked November 18, 2026 at 9:14 am.', $last->invoke( null, array( 'generated_at' => '2026-11-18T09:14:00+00:00' ) ), 'An earlier day reads as a date, then at and the time' );
 		$this->assertNotNull( $view['fix_first'], 'When it last ran, Fix first, then a card per question' );
 		$brand = $this->row( 'Add a brand to ' . $product->get_name() );
 		$this->assertSame( 'ChatGPT only lists products that have a brand. In Google and Copilot, a brand makes products easier to find.', $brand['text'], 'One failing product is named in the title; the text says why a brand matters' );
-		$this->assertSame( '', $brand['fix'], 'Adding a brand needs no fix line' );
+		$this->assertSame( 'If you make your own products, use your store name as the brand.', $brand['fix'], 'One product needs no where-to-find line, only what to use as the brand when the store makes it' );
 		$this->assertStringNotContainsString( 'Required by', $json );
 		$this->assertStringNotContainsString( 'Harder to find on', $json, 'Only channels that can\'t list the product are tagged' );
 		$this->assertSame( 'View product', $brand['link']['text'], 'One product, as in the design' );
@@ -1687,6 +1866,30 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 			sprintf( 'Based on your %s most recently changed products.', number_format_i18n( ProductScan::PRODUCT_LIMIT ) ),
 			$this->view()['overview']['based_on'],
 			'The AI tools card says it after its description'
+		);
+
+		$stored['bestsellers_first'] = true;
+		update_option( AgentReadiness::REPORT_OPTION, $stored );
+		$this->assertSame(
+			sprintf( 'Product checks covered %s of your 8,400 products: your bestsellers first, then the ones you updated most recently. Store conditions covered your whole store. Product details, and some Search and discovery checks, still sample product pages.', number_format_i18n( ProductScan::PRODUCT_LIMIT ) ),
+			$this->view()['checked_note'],
+			'A scan that took bestsellers first says so'
+		);
+		$this->assertSame(
+			sprintf( 'Based on %s products: your bestsellers first, then the ones you changed most recently.', number_format_i18n( ProductScan::PRODUCT_LIMIT ) ),
+			$this->view()['overview']['based_on']
+		);
+
+		$stored['bestsellers_count'] = ProductScan::PRODUCT_LIMIT;
+		update_option( AgentReadiness::REPORT_OPTION, $stored );
+		$this->assertSame(
+			sprintf( 'Product checks covered %s of your 8,400 products: your bestsellers. Store conditions covered your whole store. Product details, and some Search and discovery checks, still sample product pages.', number_format_i18n( ProductScan::PRODUCT_LIMIT ) ),
+			$this->view()['checked_note'],
+			'A scan filled by bestsellers does not claim recently changed products were checked'
+		);
+		$this->assertSame(
+			sprintf( 'Based on your %s bestsellers.', number_format_i18n( ProductScan::PRODUCT_LIMIT ) ),
+			$this->view()['overview']['based_on']
 		);
 	}
 
@@ -1825,10 +2028,14 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 		$this->assertSame( 'Required for AI shopping', $items['payment_method']['tier'] );
 		$this->assertSame( 'Required for AI shopping', $items['order_emails']['tier'] );
 		$this->assertSame( array(), wc_get_container()->get( StoreConditions::class )->failing_required(), 'None blocks the switch' );
+		$fix_first = $this->view()['fix_first'];
+		$this->assertSame( 'Finish 3 required steps to get your store ready for AI shopping.', $fix_first['ranking'], 'With only setup steps nothing is ranked, so the card counts them as the Setup checklist does' );
+		$this->assertNull( $fix_first['link'], 'and offers no way to rank by sales' );
 
 		update_option( 'woocommerce_enable_guest_checkout', 'no' );
 		$shopping = $this->shopping();
 		$this->assertStringStartsWith( 'Finish 3 required steps', $shopping['checklist']['summary'] );
+		$this->assertSame( '3 steps left', $shopping['checklist']['badge']['text'], 'The badge counts the required steps, as the summary does, not the optional one too' );
 		$this->assertSame( array( 'payment_method', 'search_visible', 'order_emails', 'guest_checkout' ), array_column( $shopping['checklist']['steps'], 'id' ), 'They come before the optional guest checkout step' );
 		$this->assertSame( array( 'required', 'required', 'required', 'open' ), array_column( $shopping['checklist']['steps'], 'state' ), 'All three stay Required (WOOAI-1681)' );
 		foreach ( array(
@@ -1840,7 +2047,52 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 			$this->assertSame( $copy[0], $step['title'] );
 			$this->assertSame( $copy[1], $step['link']['text'], $copy[0] . ': the button says where it goes, as in the design' );
 		}
-		$this->assertFalse( $shopping['ucp']['blocked'], 'None keeps the switch from being turned on' );
+		$this->assertSame( array(), $shopping['ucp']['requirements'], 'None has a warning under the switch' );
+	}
+
+	/**
+	 * @testdox A setup-only Fix first card counts the Required steps, and keeps the ranking line when the rules file marks the only one optional.
+	 */
+	public function test_fix_first_setup_line_counts_required_steps_only(): void {
+		$this->make_every_step_pass();
+		update_option( 'blog_public', '0' );
+		foreach ( WC()->payment_gateways()->payment_gateways() as $gateway ) {
+			$this->restore[]  = array( $gateway, $gateway->enabled );
+			$gateway->enabled = 'no';
+		}
+		update_option(
+			RemoteRules::OPTION,
+			array(
+				'store_checks' => array(
+					'search_visible' => array( 'required' => false ),
+				),
+			),
+			false
+		);
+		update_option(
+			AgentReadiness::REPORT_OPTION,
+			array(
+				'generated_at' => gmdate( 'c' ),
+				'store_checks' => array(),
+				'sales'        => null,
+			),
+			false
+		);
+
+		$fix_first = $this->view()['fix_first'];
+		$items     = array_column( $fix_first['items'], null, 'id' );
+		$this->assertSame( 'Finish 1 required step to get your store ready for AI shopping.', $fix_first['ranking'], 'The optional search step is on the card and is not counted' );
+		$this->assertNull( $fix_first['link'], 'The required-steps line has no ranking link' );
+		$this->assertSame( 'Required', $items['payment_method']['badge']['text'] );
+		$this->assertNull( $items['search_visible']['badge'], 'The rules file left this step off the Required list' );
+		$this->assertStringStartsWith( 'Finish 1 required step', $this->shopping()['checklist']['summary'] );
+
+		$this->make_every_step_pass();
+		update_option( 'blog_public', '0' );
+		$fix_first = $this->view()['fix_first'];
+		$this->assertSame( array( 'search_visible' ), array_column( $fix_first['items'], 'id' ) );
+		$this->assertSame( 'Start with the fixes that affect the most products.', $fix_first['ranking'], 'No required step is left, so the card does not say to finish required steps' );
+		$this->assertSame( 'Turn on Analytics to see which fixes affect the most sales.', $fix_first['link']['text'] );
 	}
 
 	/**
@@ -1869,7 +2121,7 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 		$shopping = $this->shopping( $ucp_on );
 		$this->assertStringStartsWith( 'Finish 1 required step to get', $shopping['checklist']['summary'] );
 		$this->assertSame( 'Required', $this->step( $shopping, 'order_emails' )['badge']['text'], 'The Setup checklist marks it Required' );
-		$this->assertFalse( $shopping['ucp']['blocked'] );
+		$this->assertSame( array(), $shopping['ucp']['requirements'] );
 
 		$this->make_every_step_pass();
 		update_option( 'woocommerce_feature_ucp_enabled', $ucp_on ? 'yes' : 'no' );
@@ -1971,6 +2223,7 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 		$view  = $this->view();
 		$items = array_column( $view['fix_first']['items'], 'tier', 'id' );
 		$this->assertSame( 'Required for AI shopping', $items['ucp_profile'] );
+		$this->assertStringStartsNotWith( 'Finish', $view['fix_first']['ranking'], 'A required check the scan read is not a setup step, so the card keeps its ranking line' );
 		$this->assertArrayNotHasKey( 'ucp_endpoints_live', $items, 'Catalog search can fail now and then with nothing changed, so it is not Required' );
 		$this->assertArrayNotHasKey( 'ucp_profile_version', $items, 'A different version is likely another plugin, not a blocker' );
 		$rows = array_column( array_column( $view['sections'], null, 'id' )['access']['rows'], null, 'id' );
@@ -2060,7 +2313,7 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 		as_unschedule_all_actions( ScheduledScan::RUN_NOW_HOOK );
 
 		$view = $this->view();
-		$this->assertSame( 'Not checked yet', $view['last_checked'], 'No check has run' );
+		$this->assertSame( 'The check didn’t start. Try again in a few minutes.', $view['last_checked'], 'No results and nothing running: the first check did not start' );
 		$this->assertSame( 'Check your store', $view['run']['label'], 'and the page offers to run one' );
 		$this->assertFalse( $view['run']['pending'] );
 		$this->assertFalse( $view['checked'], 'No results before the first scan' );
@@ -2070,6 +2323,7 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 		wc_get_container()->get( ScheduledScan::class )->queue();
 		$run = $this->view()['run'];
 		$this->assertSame( 'Checking your store', $run['message'], 'Shown beside a spinner' );
+		$this->assertSame( 'Check again', $run['label'], 'Turned off while the check runs' );
 		$this->assertTrue( $run['pending'] );
 		$this->assertFalse( $run['stalled'], 'A queued check is not stalled, so the page keeps polling' );
 
@@ -2082,6 +2336,35 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 		$this->assertStringContainsString( 'tab=action-scheduler', $run['link']['href'] );
 		$this->assertTrue( $run['pending'] );
 		$this->assertTrue( $run['stalled'], 'and the page stops showing a spinner' );
+		$this->assertSame( 'Check your store', $run['label'], 'A stuck first check never ran, so the button does not say Check again' );
+		as_unschedule_all_actions( ScheduledScan::RUN_NOW_HOOK );
+	}
+
+	/**
+	 * @testdox The first visit to a store never checked starts the check: the page shows it running with a line on how long to wait, and later visits queue nothing more and say it didn't start.
+	 */
+	public function test_first_visit_starts_the_first_check(): void {
+		delete_option( AgentReadiness::REPORT_OPTION );
+		delete_option( ScheduledScan::FIRST_SCAN_OPTION );
+		as_unschedule_all_actions( ScheduledScan::RUN_NOW_HOOK );
+
+		$run = $this->view()['run'];
+		$this->assertTrue( $run['pending'], 'The visit queued the first check' );
+		$this->assertSame( 'Checking your store', $run['message'] );
+		$this->assertSame( 'This can take a little while on larger stores. Your results will show here.', $run['note'] );
+		$this->assertNotFalse( as_next_scheduled_action( ScheduledScan::RUN_NOW_HOOK, array(), ScheduledScan::GROUP ) );
+
+		as_unschedule_all_actions( ScheduledScan::RUN_NOW_HOOK );
+		$view = $this->view();
+		$run  = $view['run'];
+		$this->assertFalse( $run['pending'], 'A first check that gave up is not queued again on every visit' );
+		$this->assertSame( '', $run['note'] );
+		$this->assertSame( 'The check didn’t start. Try again in a few minutes.', $view['last_checked'] );
+		$this->assertSame( 'Check your store', $run['label'], 'The merchant can still start one' );
+
+		wc_get_container()->get( ScheduledScan::class )->queue();
+		update_option( AgentReadiness::REPORT_OPTION, array( 'store_checks' => array() ), false );
+		$this->assertSame( 'This can take a little while on larger stores. Reload the page to see the new results.', $this->view()['run']['note'], 'A later check can outlast polling, so it says to reload for the new results' );
 		as_unschedule_all_actions( ScheduledScan::RUN_NOW_HOOK );
 	}
 
@@ -2323,15 +2606,71 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox The switch stays disabled until the required checks pass.
+	 * @testdox The switch warns about each required step left, on or off, with where to fix it, and the warnings match the failing checks.
 	 */
-	public function test_switch_disabled_until_required_checks_pass(): void {
-		update_option( 'woocommerce_coming_soon', 'yes' );
-
-		$this->assertTrue( $this->shopping()['ucp']['blocked'] );
-
+	public function test_switch_warns_about_required_steps_left(): void {
 		StoreConditionsTest::make_store_ready();
-		$this->assertFalse( $this->shopping()['ucp']['blocked'] );
+		// pre_option_home, not update_option(): a WP_HOME constant overrides the stored home.
+		remove_all_filters( 'pre_option_home' );
+		add_filter( 'pre_option_home', static fn() => 'http://example.org' );
+		$failing = wc_get_container()->get( StoreConditions::class )->failing_required();
+
+		foreach ( array( false, true ) as $ucp_on ) {
+			$shopping = $this->shopping( $ucp_on );
+			$this->assertArrayNotHasKey( 'blocked', $shopping['ucp'], 'The switch is never disabled' );
+			$this->assertSame( $failing, array_column( $shopping['ucp']['requirements'], 'id' ), 'One warning per failing required step' );
+			$this->assertSame(
+				array(
+					'id'   => 'https',
+					'text' => 'Needs HTTPS',
+					'link' => array(
+						'href' => admin_url( 'site-health.php' ),
+						'text' => 'View Site Health',
+					),
+				),
+				$shopping['ucp']['requirements'][0],
+				'The same link as the Setup checklist step'
+			);
+			$this->assertSame( $this->step( $shopping, 'https' )['link']['href'], $shopping['ucp']['requirements'][0]['link']['href'] );
+		}
+		$this->assertSame( 'Needs attention', wc_get_container()->get( ReadinessCheckPage::class )->shopping_badge( wc_get_container()->get( StoreConditions::class )->all() )[1], 'AI shopping health agrees that a required step is left' );
+
+		remove_all_filters( 'pre_option_home' );
+		add_filter( 'pre_option_home', static fn() => 'https://example.org' );
+		$this->assertSame( array(), $this->shopping( true )['ucp']['requirements'], 'The warning goes once the step is done' );
+	}
+
+	/**
+	 * @testdox A connection URL that doesn't load has a warning linking to AI shopping health when its step has no link.
+	 */
+	public function test_switch_warning_without_a_step_link(): void {
+		$page = new \ReflectionMethod( AgenticCommerceSettingsPage::class, 'requirements' );
+		$page->setAccessible( true );
+		$check = array(
+			'id'      => 'ucp_discovery',
+			'ok'      => false,
+			'blocks'  => 'ucp',
+			'level'   => StoreConditions::LEVEL_REQUIRED,
+			'name'    => 'Use a readable permalink structure',
+			'label'   => 'Fix your connection URL',
+			'why'     => 'Why.',
+			'fix'     => 'Fix.',
+			'fix_url' => '',
+		);
+
+		$this->assertSame(
+			array(
+				array(
+					'id'   => 'ucp_discovery',
+					'text' => 'Needs a working connection URL',
+					'link' => array(
+						'href' => ReadinessCheckPage::url(),
+						'text' => 'View AI shopping health',
+					),
+				),
+			),
+			$page->invoke( null, array( $check ), array( 'ucp_discovery' ) )
+		);
 	}
 
 	/**
@@ -2637,12 +2976,12 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 			);
 			return $settings;
 		};
-		add_filter( 'woocommerce_get_settings_agentic-commerce', $add );
+		add_filter( 'woocommerce_get_settings_ai-tools', $add );
 
 		try {
 			$shopping = $this->shopping();
 		} finally {
-			remove_filter( 'woocommerce_get_settings_agentic-commerce', $add );
+			remove_filter( 'woocommerce_get_settings_ai-tools', $add );
 		}
 
 		$this->assertSame( 'example_policy[page]', $this->policy( $shopping, 'example_policy_page_id' )['name'] );
@@ -2672,7 +3011,7 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 			);
 			return $settings;
 		};
-		add_filter( 'woocommerce_get_settings_agentic-commerce', $add );
+		add_filter( 'woocommerce_get_settings_ai-tools', $add );
 		$_POST['example_policy']                             = array( 'page' => (string) $page );
 		$_POST[ AgenticCommerceSettings::TERMS_PAGE_OPTION ] = (string) $page;
 
@@ -2684,7 +3023,7 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 		} finally {
 			$current_section = ''; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Reset after the save.
 			unset( $_POST['example_policy'], $_POST[ AgenticCommerceSettings::TERMS_PAGE_OPTION ] );
-			remove_filter( 'woocommerce_get_settings_agentic-commerce', $add );
+			remove_filter( 'woocommerce_get_settings_ai-tools', $add );
 		}
 
 		$this->assertSame( array( 'page' => (string) $page ), get_option( 'example_policy' ), 'save_fields writes the nested option' );
@@ -2703,7 +3042,7 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 			);
 			return $settings;
 		};
-		add_filter( 'woocommerce_get_settings_agentic-commerce', $add );
+		add_filter( 'woocommerce_get_settings_ai-tools', $add );
 		update_option( 'example_agentic_checkbox', 'yes' );
 		$page = self::factory()->post->create(
 			array(
@@ -2719,7 +3058,7 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 		} finally {
 			$current_section = ''; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Reset after the save.
 			unset( $_POST[ AgenticCommerceSettings::TERMS_PAGE_OPTION ] );
-			remove_filter( 'woocommerce_get_settings_agentic-commerce', $add );
+			remove_filter( 'woocommerce_get_settings_ai-tools', $add );
 		}
 
 		$this->assertSame( (string) $page, (string) get_option( AgenticCommerceSettings::TERMS_PAGE_OPTION ), 'The posted policy field is saved' );
@@ -2730,13 +3069,28 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 	 * @testdox The switch links to how AI shopping works, and the connection URL to a place to test it.
 	 */
 	public function test_switch_and_connection_links(): void {
-		$shopping = $this->shopping();
+		$shopping = $this->shopping( true );
 
 		$this->assertSame( 'Learn how it works', $shopping['ucp']['learn_more']['text'] );
 		$this->assertSame( 'https://woocommerce.com/document/woocommerce-ai/agentic-commerce/', $shopping['ucp']['learn_more']['href'], 'The doc for setting up AI shopping' );
 		$this->assertSame( '/wc/v3/agent-readiness/ucp', $shopping['ucp']['path'], 'The switch saves on its own, as before' );
+		$this->assertSame( home_url( '/.well-known/ucp' ), $shopping['connection']['url'] );
 		$this->assertSame( 'Test the connection in UCP Playground', $shopping['connection']['test']['text'] );
 		$this->assertSame( 'https://ucpplayground.com', $shopping['connection']['test']['href'] );
+	}
+
+	/**
+	 * @testdox With AI shopping off, the connection URL card has no URL to copy or test, and says when it's available.
+	 */
+	public function test_connection_url_waits_for_ai_shopping(): void {
+		$off = $this->shopping();
+		$this->assertFalse( $off['ucp']['enabled'] );
+		$this->assertSame( '', $off['connection']['url'], 'The address doesn\'t answer while AI shopping is off, so the page shows no URL or test link' );
+		$this->assertSame( 'Available once AI shopping is on.', $off['connection']['description'] );
+
+		$on = $this->shopping( true );
+		$this->assertNotSame( '', $on['connection']['url'] );
+		$this->assertSame( 'A separate address, just for AI assistants to connect to your store. It was created automatically.', $on['connection']['description'] );
 	}
 
 	/**
@@ -2985,7 +3339,7 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 		$this->assertSame( array(), wc_get_container()->get( StoreConditions::class )->failing_required(), 'It doesn\'t block the switch' );
 		$shopping = $this->shopping( $ucp_on );
 		$this->assertStringNotContainsString( 'required step', $shopping['checklist']['summary'], 'It isn\'t a required step in the Setup checklist' );
-		$this->assertFalse( $shopping['ucp']['blocked'] );
+		$this->assertSame( array(), $shopping['ucp']['requirements'] );
 		$this->assertSame( $ucp_on ? 'Active' : 'Off', wc_get_container()->get( ReadinessCheckPage::class )->shopping_badge( wc_get_container()->get( StoreConditions::class )->all() )[1], 'AI shopping doesn\'t need attention for it' );
 
 		update_option( AgentReadiness::REPORT_OPTION, $this->report_with_listing_issue( $with_sales, array( array( 'ok' => true ) + $wall ) ), false );

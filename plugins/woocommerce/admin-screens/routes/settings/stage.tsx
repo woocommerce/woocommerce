@@ -19,13 +19,14 @@ import { useState } from 'react';
 /**
  * Internal dependencies
  */
-import type { SettingsRecord } from '../../entity-fields/types';
-import { ENTITY_KIND } from './entities';
+import { getEntityKind } from './entities';
 import type { SettingsEntityConfig } from './entities';
-import { getEntityFields } from './entity-fields';
+import { getEntityFields, getEntityFieldsStatus } from './entity-fields';
+import type { SettingsField, SettingsRecord } from './types';
 import './style.scss';
 
 const EMPTY_FORM: Form = { fields: [] };
+const EMPTY_FIELDS: SettingsField[] = [];
 
 /**
  * Use REST error messages without assuming requests reject with Error instances.
@@ -45,6 +46,7 @@ function getErrorMessage( error: unknown, fallback: string ): string {
  */
 function SettingsForm( { config }: { config: SettingsEntityConfig } ) {
 	const { kind, name, label } = config;
+	const section = config.meta?.section;
 	const { record, editedRecord, hasEdits, edit, save } =
 		useEntityRecord< SettingsRecord >( kind, name, name );
 	const isNarrow = useViewportMatch( 'medium', '<' );
@@ -53,25 +55,30 @@ function SettingsForm( { config }: { config: SettingsEntityConfig } ) {
 		status: 'success' | 'error';
 		message: string;
 	} >();
-	const { fields, isSaving, loadError } = useSelect(
+	const { fields, hasFields, isSaving, loadError } = useSelect(
 		( select ) => {
 			const core = select( coreStore );
+			const editor = select( editorStore );
+			const fieldsStatus = getEntityFieldsStatus( editor, kind, name );
 			return {
-				fields: getEntityFields( select( editorStore ), kind, name ),
+				fields: getEntityFields( editor, kind, name ),
+				hasFields: fieldsStatus.hasLoaded,
 				isSaving: core.isSavingEntityRecord( kind, name, name ),
-				loadError: core.getResolutionError( 'getEntityRecord', [
-					kind,
-					name,
-					name,
-				] ),
+				loadError:
+					core.getResolutionError( 'getEntityRecord', [
+						kind,
+						name,
+						name,
+					] ) ?? fieldsStatus.error,
 			};
 		},
 		[ kind, name ]
 	);
-	const data = editedRecord as SettingsRecord | undefined;
+	// The record is `false` until it loads. Validate without fields until then, so their getters never read it.
+	const data = ( editedRecord as SettingsRecord | false ) || undefined;
 	const { validity, isValid } = useFormValidity(
 		data ?? {},
-		fields,
+		data ? fields : EMPTY_FIELDS,
 		form ?? EMPTY_FORM
 	);
 	const saveSettings = async () => {
@@ -96,12 +103,17 @@ function SettingsForm( { config }: { config: SettingsEntityConfig } ) {
 		}
 	};
 	const hasLoadError = !! loadError;
-	const isReady = ! hasLoadError && !! data && !! form;
+	const isReady = ! hasLoadError && !! data && !! form && hasFields;
 	// Breadcrumbs link through the router, which only leaves the screen for an absolute URL.
-	const paymentsUrl = new URL(
-		'admin.php?page=wc-settings&tab=checkout',
-		window.location.href
-	).toString();
+	const breadcrumbs = section
+		? [
+				{
+					label: section.label,
+					to: new URL( section.url, window.location.href ).toString(),
+				},
+				{ label },
+			]
+		: [ { label } ];
 	const formActions = (
 		<Stack direction="row" gap="sm" justify="end">
 			<Button
@@ -131,17 +143,7 @@ function SettingsForm( { config }: { config: SettingsEntityConfig } ) {
 	return (
 		<Page
 			ariaLabel={ label }
-			breadcrumbs={
-				<Breadcrumbs
-					items={ [
-						{
-							label: __( 'Payments', 'woocommerce' ),
-							to: paymentsUrl,
-						},
-						{ label },
-					] }
-				/>
-			}
+			breadcrumbs={ <Breadcrumbs items={ breadcrumbs } /> }
 			showSidebarToggle={ false }
 			hasPadding
 			// The Page header doesn't wrap its actions, so they move below the form on small screens.
@@ -200,17 +202,20 @@ function SettingsForm( { config }: { config: SettingsEntityConfig } ) {
 }
 
 /**
- * Show the settings entity whose name matches the route, as registered with addEntities().
+ * Show the settings entity whose kind and name match the route's area and page.
  */
 function SettingsStage() {
-	const { page }: { page?: string } = useParams( { strict: false } );
+	const { section, page }: { section?: string; page?: string } = useParams( {
+		strict: false,
+	} );
+	const kind = section ? getEntityKind( section ) : undefined;
 	const config = useSelect(
 		( select ) =>
-			page
-				? ( select( coreStore ).getEntityConfig( ENTITY_KIND, page ) as
+			kind && page
+				? ( select( coreStore ).getEntityConfig( kind, page ) as
 						SettingsEntityConfig | undefined )
 				: undefined,
-		[ page ]
+		[ kind, page ]
 	);
 	return config ? (
 		<SettingsForm key={ config.name } config={ config } />

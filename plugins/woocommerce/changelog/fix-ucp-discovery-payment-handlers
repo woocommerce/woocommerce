@@ -1,4 +1,0 @@
-Significance: patch
-Type: fix
-
-UCP: Include the required, empty payment handlers registry in the store's discovery profile.
