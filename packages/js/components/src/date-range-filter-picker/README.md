@@ -1,5 +1,4 @@
-Date Range Picker
-===
+# Date Range Picker
 
 Select a range of dates or single dates
 
