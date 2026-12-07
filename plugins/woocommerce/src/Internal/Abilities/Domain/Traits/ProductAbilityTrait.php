@@ -1494,6 +1494,16 @@ trait ProductAbilityTrait {
 			implode( ', ', $supported )
 		);
 
+		if (
+			$product instanceof \WC_Product_Variation &&
+			'' !== ( $input['sale_price'] ?? '' ) &&
+			! empty( $input['date_on_sale_to'] ) &&
+			array( 'date_on_sale_to' ) === array_values( $unsupported ) &&
+			! $product->get_date_on_sale_to( 'edit' )
+		) {
+			$message .= ' ' . __( 'Ask the merchant whether to set the sale price without an end date and explain that they would need to end the sale manually. Only set the sale price if they agree.', 'woocommerce' );
+		}
+
 		$parent = in_array( 'attributes', $unsupported, true ) ? self::get_variable_parent( $product ) : null;
 		if ( null !== $parent && self::parent_route_takes_attributes( $parent, $product ) ) {
 			$message .= ' ' . sprintf(
