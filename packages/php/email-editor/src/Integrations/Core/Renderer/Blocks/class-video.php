@@ -78,10 +78,10 @@ class Video extends Cover {
 
 	/**
 	 * The poster box: the poster as the background of a cell whose height follows the video's aspect ratio
-	 * at any width, with the play button centered in it. Without a poster, the cell has a plain dark background. Email clients can't position one element over
-	 * another, so the cell's height comes from two transparent spacer images of a fixed 1:32 shape whose
-	 * width is a percentage of the cell. Outlook for Windows ignores CSS backgrounds and percentage
-	 * image widths, so it gets a VML fill that covers the box the same way, over a fixed-height cell.
+	 * at any width, with the play button centered in it; without a poster, a plain dark background.
+	 * Email clients can't position one element over another, so the cell's height comes from two transparent
+	 * spacer images of a fixed 1:32 shape whose width is a percentage of the cell. Outlook for Windows ignores
+	 * CSS backgrounds and percentage image widths, so it gets a VML fill of the box over a fixed-height cell.
 	 *
 	 * @param string $poster_url Poster URL, or '' for none.
 	 * @param string $link_url URL the play button links to, or '' for none.
