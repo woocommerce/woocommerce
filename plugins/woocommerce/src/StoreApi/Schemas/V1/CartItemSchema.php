@@ -110,14 +110,30 @@ class CartItemSchema extends ItemSchema {
 			'totals'               => (object) $this->prepare_currency_response(
 				[
 					'line_subtotal'     => $this->prepare_money_response( $cart_item['line_subtotal'], $price_decimals ),
-					'line_subtotal_tax' => $this->prepare_money_response( $cart_item['line_subtotal_tax'], $price_decimals ),
+					'line_subtotal_tax' => $this->prepare_line_tax_response( $cart_item['line_subtotal'], $cart_item['line_subtotal_tax'], $price_decimals ),
 					'line_total'        => $this->prepare_money_response( $cart_item['line_total'], $price_decimals ),
-					'line_total_tax'    => $this->prepare_money_response( $cart_item['line_tax'], $price_decimals ),
+					'line_total_tax'    => $this->prepare_line_tax_response( $cart_item['line_total'], $cart_item['line_tax'], $price_decimals ),
 				]
 			),
 			'catalog_visibility'   => $product->get_catalog_visibility(),
 			self::EXTENDING_KEY    => $this->get_extended_data( self::IDENTIFIER, $cart_item ),
 		];
+	}
+
+	/**
+	 * Get a line's tax so that the line's amount before tax plus its tax make the line total with tax, rounded once.
+	 * Rounded separately, the two can add a penny when tax is rounded at subtotal level and lands on a half penny:
+	 * £0.875 + £0.175 shows as £0.88 + £0.18 = £1.06, while the cart charges £1.05.
+	 *
+	 * @param float|string $amount   Line amount before tax.
+	 * @param float|string $tax      Line tax.
+	 * @param int          $decimals Price decimals.
+	 * @return string Tax in the currency's minor unit.
+	 */
+	private function prepare_line_tax_response( $amount, $tax, int $decimals ): string {
+		$total = (int) $this->prepare_money_response( (float) $amount + (float) $tax, $decimals );
+
+		return (string) ( $total - (int) $this->prepare_money_response( $amount, $decimals ) );
 	}
 
 	/**

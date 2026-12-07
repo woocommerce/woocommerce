@@ -859,6 +859,43 @@ class CartItems extends ControllerTestCase {
 	}
 
 	/**
+	 * @testdox Cart item totals add up to the line total charged when tax is rounded at subtotal level and lands on a half penny.
+	 * @testWith ["1.05", "88", "17"]
+	 *           ["9.99", "832", "167"]
+	 *
+	 * @param string $price        Price entered with tax.
+	 * @param string $subtotal     Expected line_subtotal.
+	 * @param string $subtotal_tax Expected line_subtotal_tax.
+	 */
+	public function test_cart_item_totals_add_up_to_line_charged( string $price, string $subtotal, string $subtotal_tax ): void {
+		update_option( 'woocommerce_calc_taxes', 'yes' );
+		update_option( 'woocommerce_prices_include_tax', 'yes' );
+		update_option( 'woocommerce_tax_display_cart', 'incl' );
+		update_option( 'woocommerce_tax_round_at_subtotal', 'yes' );
+		\WC_Tax::_insert_tax_rate(
+			array(
+				'tax_rate_country'  => '',
+				'tax_rate'          => '20.0000',
+				'tax_rate_name'     => 'VAT',
+				'tax_rate_priority' => '1',
+				'tax_rate_order'    => '1',
+			)
+		);
+
+		$product = ( new FixtureData() )->get_simple_product( array( 'regular_price' => $price ) );
+		wc_empty_cart();
+		$key = wc()->cart->add_to_cart( $product->get_id(), 1 );
+		wc()->cart->calculate_totals();
+
+		$totals = rest_get_server()->dispatch( new \WP_REST_Request( 'GET', '/wc/store/v1/cart/items/' . $key ) )->get_data()['totals'];
+
+		$this->assertSame( $subtotal, $totals->line_subtotal );
+		$this->assertSame( $subtotal_tax, $totals->line_subtotal_tax );
+		$this->assertSame( $subtotal, $totals->line_total );
+		$this->assertSame( $subtotal_tax, $totals->line_total_tax );
+	}
+
+	/**
 	 * Add an image to the simple product used by image-filter tests.
 	 *
 	 * @return int Attachment ID.
