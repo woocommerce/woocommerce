@@ -147,6 +147,20 @@ describe( 'TaxRecommendations', () => {
 		expect( screen.getByText( 'Install' ) ).toBeInTheDocument();
 	} );
 
+	it.each( [ 'CA', 'AU', 'GB', 'DE' ] )(
+		'renders only Anrok for stores in %s, as WooCommerce Tax is designed for US stores',
+		( country ) => {
+			countryCode = country;
+
+			render( <TaxRecommendations /> );
+
+			expect(
+				screen.queryByText( 'WooCommerce Tax' )
+			).not.toBeInTheDocument();
+			expect( screen.getByText( 'Anrok' ) ).toBeInTheDocument();
+		}
+	);
+
 	it( 'fires tax_partner_impression with both recommendations for supported countries', () => {
 		render( <TaxRecommendations /> );
 
