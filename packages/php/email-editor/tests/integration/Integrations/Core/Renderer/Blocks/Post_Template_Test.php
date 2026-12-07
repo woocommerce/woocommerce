@@ -304,9 +304,13 @@ class Post_Template_Test extends \Email_Editor_Integration_Test_Case {
 	}
 
 	/**
-	 * A single-column (non-grid) layout already stacks correctly, so the original list is left as-is.
+	 * A list (single-column) layout is rebuilt as one table row per post, spaced by the theme's block
+	 * gap, so email clients don't draw the `<ul>` bullets and indent. Each post keeps its markup in
+	 * order (the title stays above its image), an image wider than its cell is narrowed to the cell's
+	 * content width for Outlook while a small one keeps its size, and the featured-image figure loses
+	 * the default side margins that would indent it, while a margin the author set still wins.
 	 */
-	public function testItLeavesSingleColumnLayoutUntouched(): void {
+	public function testItRendersListLayoutAsTableRowsInOrder(): void {
 		$parsed_block = array(
 			'blockName'   => 'core/post-template',
 			'attrs'       => array( 'layout' => array( 'type' => 'default' ) ),
@@ -314,19 +318,82 @@ class Post_Template_Test extends \Email_Editor_Integration_Test_Case {
 		);
 		$content      = $this->build_list(
 			array(
-				$this->featured_image( 'https://example.com/x.png' ),
-				$this->featured_image( 'https://example.com/y.png' ),
+				'<h2>First post</h2><figure class="wp-block-post-featured-image" style="margin-left: 10px;"><img src="https://example.com/large.jpg" width="1024" height="683" style="max-width: 100%;"></figure>',
+				'<h2>Second post</h2><img src="https://example.com/small.jpg" width="150" height="100"><table><tr><td width="300px" style="padding: 10px 20px;"><img src="https://example.com/nested.jpg" width="1024" height="683"></td></tr></table>',
 			),
 			1,
 			false
 		);
 
+		// A block gap other than the 16px fallback, so the test shows the theme's value is used.
+		$theme = $this->di_container->get( Theme_Controller::class )->get_theme();
+		$theme->merge(
+			new \WP_Theme_JSON(
+				array(
+					'version' => 3,
+					'styles'  => array( 'spacing' => array( 'blockGap' => '24px' ) ),
+				)
+			)
+		);
+
+		$rendered = $this->renderer->render( $content, $parsed_block, new Rendering_Context( $theme ) );
+
+		$expected = '<!--[if mso | IE]><table border="0" cellpadding="0" cellspacing="0" role="presentation" align="left" width="100%">
+		<tbody>
+			<tr>
+				<td><![endif]--><div class="email-block-layout" style=""><table border="0" cellpadding="0" cellspacing="0" role="presentation" class="email-block-post-template wp-block-post-template is-layout-flow wp-block-post-template-is-layout-flow columns-1" style="width: 100%; border-collapse: collapse;" width="100%">
+		<tbody>
+			<tr>
+				<td><table role="presentation" style="width: 100%; border-collapse: collapse;"><tr><td style="vertical-align: top;" valign="top"><h2>First post</h2><figure class="wp-block-post-featured-image" style="margin-left: 0; margin-right: 0; margin-left: 10px;"><img src="https://example.com/large.jpg" width="612" height="408" style="max-width: 100%;"></figure></td></tr><tr><td style="padding-top: 24px; vertical-align: top;" valign="top"><h2>Second post</h2><img src="https://example.com/small.jpg" width="150" height="100"><table><tr><td width="300px" style="padding: 10px 20px;"><img src="https://example.com/nested.jpg" width="260" height="173"></td></tr></table></td></tr></table></td>
+			</tr>
+		</tbody>
+	</table></div><!--[if mso | IE]></td>
+			</tr>
+		</tbody>
+	</table><![endif]-->';
+		$this->assertSame( $expected, $rendered );
+	}
+
+	/**
+	 * A grid sizes every cell to an equal share of the row and fits each hoisted image to its cell,
+	 * padding a partial final row with an empty cell.
+	 */
+	public function testItSizesGridCellsAndImagesToTheColumnWidth(): void {
+		$parsed_block = array(
+			'blockName'   => 'core/post-template',
+			'attrs'       => array(
+				'layout' => array(
+					'type'        => 'grid',
+					'columnCount' => 2,
+				),
+			),
+			'innerBlocks' => array(),
+		);
+		$content      = $this->build_list(
+			array(
+				'<h2>First post</h2>' . $this->nested_featured_image( 'https://example.com/a.jpg', 1024, 683 ),
+				'<h2>Second post</h2>',
+				'<h2>Third post</h2>',
+			),
+			2
+		);
+
 		$rendered = $this->renderer->render( $content, $parsed_block, $this->rendering_context );
 
-		// No grid table is built; the original list is preserved.
-		$this->assertStringContainsString( 'wp-block-post-template', $rendered );
-		$this->assertStringContainsString( '<ul', $rendered );
-		$this->assertSame( 0, $this->count_rows( $rendered ) );
+		$expected = '<!--[if mso | IE]><table border="0" cellpadding="0" cellspacing="0" role="presentation" align="left" width="100%">
+		<tbody>
+			<tr>
+				<td><![endif]--><div class="email-block-layout" style=""><table border="0" cellpadding="0" cellspacing="0" role="presentation" class="email-block-post-template wp-block-post-template is-layout-grid wp-block-post-template-is-layout-grid columns-2" style="width: 100%; border-collapse: collapse;" width="100%">
+		<tbody>
+			<tr>
+				<td><table role="presentation" style="width: 100%; border-collapse: collapse; table-layout: fixed;"><tr><td style="width: 50.0000%; padding: 8px; vertical-align: top; text-align: center;" valign="top"><a href="https://example.com/sponsor"><img src="https://example.com/a.jpg" alt="Sponsor" width="290" height="193"  style="border: 0; line-height: 100%; width: 100%; max-width: 100%; height: auto; display: block;"></a><h2>First post</h2></td><td style="width: 50.0000%; padding: 8px; vertical-align: top; text-align: center;" valign="top"><h2>Second post</h2></td></tr></table><table role="presentation" style="width: 100%; border-collapse: collapse; table-layout: fixed;"><tr><td style="width: 50.0000%; padding: 8px; vertical-align: top; text-align: center;" valign="top"><h2>Third post</h2></td><td style="width: 50.0000%; padding: 8px; vertical-align: top; text-align: center;" valign="top"></td></tr></table></td>
+			</tr>
+		</tbody>
+	</table></div><!--[if mso | IE]></td>
+			</tr>
+		</tbody>
+	</table><![endif]-->';
+		$this->assertSame( $expected, $rendered );
 	}
 
 	/**

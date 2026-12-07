@@ -32,6 +32,10 @@ use Automattic\WooCommerce\EmailEditor\Integrations\Utils\Table_Wrapper_Helper;
  * in Gmail (the width has no resolvable basis). Hoisting the image into the grid cell gives it a
  * definite basis so it fills its column and scales down on mobile. An item with no image falls back
  * to its original markup untouched (text content stacks correctly on its own).
+ *
+ * A single-column (list) layout is rebuilt as one table row per post, so email clients don't draw
+ * the `<ul>` bullets and indent. Its items keep their markup in order; see
+ * {@see self::prepare_list_item()} for the few fixes applied to them.
  */
 class Post_Template extends Abstract_Block_Renderer {
 	/**
@@ -83,15 +87,15 @@ class Post_Template extends Abstract_Block_Renderer {
 
 		$columns = $this->get_column_count( $parsed_block, $dom, $list_element );
 
-		// Single-column (list/flow/constrained) layouts already stack correctly in email; only the
-		// multi-column grid/flex layouts need to be rebuilt as a table.
-		if ( $columns < 2 ) {
-			return $block_content;
-		}
-
 		// The layout width (minus the email's root padding) is what each cell's images are sized to,
 		// so an image CDN / Outlook get a concrete pixel width rather than the intrinsic file width.
 		$layout_width = (int) Styles_Helper::parse_value( $rendering_context->get_layout_width_without_padding() );
+
+		if ( $columns < 2 ) {
+			$theme_styles = $rendering_context->get_theme_styles();
+			$block_gap    = $theme_styles['spacing']['blockGap'] ?? '16px';
+			return $this->build_list_table( $items, $dom, $list_element, $layout_width, $block_gap );
+		}
 
 		return $this->build_grid_table( $items, $columns, $dom, $list_element, $layout_width );
 	}
@@ -201,8 +205,187 @@ class Post_Template extends Abstract_Block_Renderer {
 		for ( $i = 0; $i < $item_count; $i += $columns ) {
 			$rows[] = $this->build_grid_row( array_slice( $items, $i, $columns ), $columns, $cell_width );
 		}
-		$grid_content = implode( '', $rows );
 
+		return $this->render_container_table( implode( '', $rows ), $dom, $list_element );
+	}
+
+	/**
+	 * Build a single-column (list) layout as a table with one row per post, inside the container table.
+	 *
+	 * Each post keeps its rendered markup in order, separated by the theme's block gap like the flow
+	 * layout's spacing between list items.
+	 *
+	 * @param array<int, string>  $items Inner HTML of each list item.
+	 * @param Dom_Document_Helper $dom Parsed block content.
+	 * @param \DOMElement         $list_element The post-template list element (for wrapper classes).
+	 * @param int                 $layout_width Available layout width in px.
+	 * @param string              $block_gap Theme block gap, used as the space between posts.
+	 * @return string List table HTML.
+	 */
+	private function build_list_table( array $items, Dom_Document_Helper $dom, \DOMElement $list_element, int $layout_width, string $block_gap ): string {
+		$rows = '';
+		foreach ( $items as $index => $item ) {
+			$cell_attrs = array(
+				'style'  => 0 === $index ? 'vertical-align: top;' : sprintf( 'padding-top: %s; vertical-align: top;', Html_Processing_Helper::sanitize_css_value( $block_gap ) ),
+				'valign' => 'top',
+			);
+			$rows      .= '<tr>' . Table_Wrapper_Helper::render_table_cell( $this->prepare_list_item( $item, $layout_width ), $cell_attrs ) . '</tr>';
+		}
+
+		return $this->render_container_table(
+			'<table role="presentation" style="width: 100%; border-collapse: collapse;">' . $rows . '</table>',
+			$dom,
+			$list_element
+		);
+	}
+
+	/**
+	 * Fix the parts of a list item that only the web stylesheet kept in shape.
+	 *
+	 * Images wider than their cell are narrowed to it, because Outlook sizes images by their `width`
+	 * attribute (WordPress emits the file's intrinsic width, e.g. `1024`) and ignores `max-width`.
+	 * Featured-image figures lose their default side margins, as core's block CSS does on the web.
+	 *
+	 * @param string $item_html Inner HTML of a single list item.
+	 * @param int    $max_width Widest an image may be, in px.
+	 * @return string
+	 */
+	private function prepare_list_item( string $item_html, int $max_width ): string {
+		$html = new \WP_HTML_Tag_Processor( $item_html );
+		// Content width of each open `<td>`, innermost last, so an image inside a padded group or a
+		// column is held to that cell rather than the full layout width.
+		$cell_widths = array( $max_width );
+		while ( $html->next_tag( array( 'tag_closers' => 'visit' ) ) ) {
+			$tag = $html->get_tag();
+			if ( 'TD' === $tag ) {
+				if ( $html->is_tag_closer() ) {
+					if ( count( $cell_widths ) > 1 ) {
+						array_pop( $cell_widths );
+					}
+				} else {
+					$cell_widths[] = $this->get_cell_content_width( $html, (int) end( $cell_widths ) );
+				}
+				continue;
+			}
+
+			if ( $html->is_tag_closer() ) {
+				continue;
+			}
+
+			if ( 'FIGURE' === $tag && $html->has_class( 'wp-block-post-featured-image' ) ) {
+				// Prepended so a margin the author set on the block still wins.
+				$style = $html->get_attribute( 'style' );
+				$html->set_attribute( 'style', 'margin-left: 0; margin-right: 0;' . ( is_string( $style ) ? ' ' . $style : '' ) );
+				continue;
+			}
+
+			$cell_width = (int) end( $cell_widths );
+			if ( 'IMG' !== $tag || $cell_width < 1 ) {
+				continue;
+			}
+
+			$raw_width = $html->get_attribute( 'width' );
+			if ( is_string( $raw_width ) && is_numeric( $raw_width ) && (int) $raw_width > $cell_width ) {
+				$this->set_image_width( $html, $cell_width );
+			}
+		}
+
+		return $html->get_updated_html();
+	}
+
+	/**
+	 * Read the content width of the `<td>` the processor is on: its `width` attribute minus its side
+	 * padding, capped at the enclosing cell's width. A cell without a pixel width inherits the
+	 * enclosing width.
+	 *
+	 * @param \WP_HTML_Tag_Processor $html Processor positioned on a `<td>` opener.
+	 * @param int                    $parent_width Content width of the enclosing cell, in px.
+	 * @return int
+	 */
+	private function get_cell_content_width( \WP_HTML_Tag_Processor $html, int $parent_width ): int {
+		$raw_width = $html->get_attribute( 'width' );
+		if ( ! is_string( $raw_width ) || ! preg_match( '/^\s*(\d+)\s*(px)?\s*$/i', $raw_width, $matches ) ) {
+			return $parent_width;
+		}
+
+		$style = $html->get_attribute( 'style' );
+		$width = (int) $matches[1] - ( is_string( $style ) ? $this->get_side_padding( $style ) : 0 );
+
+		return max( 1, min( $parent_width, $width ) );
+	}
+
+	/**
+	 * Sum the left and right padding, in px, declared in an inline style. Declarations apply in order,
+	 * so a longhand after the `padding` shorthand overrides its side. A side whose padding isn't in px
+	 * counts as 0.
+	 *
+	 * @param string $style Inline style attribute value.
+	 * @return int
+	 */
+	private function get_side_padding( string $style ): int {
+		$padding = array(
+			'left'  => '0',
+			'right' => '0',
+		);
+		foreach ( explode( ';', $style ) as $declaration ) {
+			$parts = explode( ':', $declaration, 2 );
+			if ( 2 !== count( $parts ) ) {
+				continue;
+			}
+
+			$property = strtolower( trim( $parts[0] ) );
+			$value    = trim( $parts[1] );
+			if ( 'padding' === $property ) {
+				// One to four values: the second is the right side (or both sides), the fourth the left.
+				$values           = preg_split( '/\s+/', $value );
+				$values           = is_array( $values ) ? $values : array( $value );
+				$padding['right'] = $values[1] ?? $values[0];
+				$padding['left']  = $values[3] ?? $padding['right'];
+			} elseif ( 'padding-left' === $property || 'padding-right' === $property ) {
+				$padding[ substr( $property, 8 ) ] = $value;
+			}
+		}
+
+		$total = 0;
+		foreach ( $padding as $value ) {
+			if ( preg_match( '/^(\d+(?:\.\d+)?)px$/i', $value, $matches ) ) {
+				$total += (int) ceil( (float) $matches[1] );
+			}
+		}
+		return $total;
+	}
+
+	/**
+	 * Set the `<img>` the processor is on to the given width, scaling its stored height to keep the
+	 * aspect ratio in clients that read the attributes (Outlook). A missing or non-numeric dimension
+	 * drops the height, leaving it to `height: auto`.
+	 *
+	 * @param \WP_HTML_Tag_Processor $html Processor positioned on an `<img>`.
+	 * @param int                    $width Target width in px.
+	 */
+	private function set_image_width( \WP_HTML_Tag_Processor $html, int $width ): void {
+		$raw_width      = $html->get_attribute( 'width' );
+		$raw_height     = $html->get_attribute( 'height' );
+		$original_width = is_string( $raw_width ) && is_numeric( $raw_width ) ? (int) $raw_width : 0;
+		$height         = is_string( $raw_height ) && is_numeric( $raw_height ) ? (int) $raw_height : 0;
+		if ( $original_width > 0 && $height > 0 ) {
+			$html->set_attribute( 'height', (string) max( 1, (int) round( $height * ( $width / $original_width ) ) ) );
+		} else {
+			$html->remove_attribute( 'height' );
+		}
+
+		$html->set_attribute( 'width', (string) $width );
+	}
+
+	/**
+	 * Wrap the rebuilt rows in the container table, carrying over the list's classes.
+	 *
+	 * @param string              $content Row tables HTML.
+	 * @param Dom_Document_Helper $dom Parsed block content.
+	 * @param \DOMElement         $list_element The post-template list element.
+	 * @return string
+	 */
+	private function render_container_table( string $content, Dom_Document_Helper $dom, \DOMElement $list_element ): string {
 		$original_class = $dom->get_attribute_value( $list_element, 'class' );
 
 		$table_attrs = array(
@@ -211,7 +394,7 @@ class Post_Template extends Abstract_Block_Renderer {
 			'width' => '100%',
 		);
 
-		return Table_Wrapper_Helper::render_table_wrapper( $grid_content, $table_attrs );
+		return Table_Wrapper_Helper::render_table_wrapper( $content, $table_attrs );
 	}
 
 	/**
@@ -484,21 +667,7 @@ class Post_Template extends Abstract_Block_Renderer {
 			return '';
 		}
 
-		// Scale the stored height to the cell width so the image keeps its aspect ratio in clients
-		// that read the attributes (Outlook). A missing/oversized/non-numeric dimension just leaves
-		// the height to `height: auto` in the style.
-		$raw_width  = $html->get_attribute( 'width' );
-		$raw_height = $html->get_attribute( 'height' );
-		$width      = is_string( $raw_width ) && is_numeric( $raw_width ) ? (int) $raw_width : 0;
-		$height     = is_string( $raw_height ) && is_numeric( $raw_height ) ? (int) $raw_height : 0;
-		if ( $width > 0 && $height > 0 ) {
-			$scaled_height = max( 1, (int) round( $height * ( $cell_width / $width ) ) );
-			$html->set_attribute( 'height', esc_attr( (string) $scaled_height ) );
-		} else {
-			$html->remove_attribute( 'height' );
-		}
-
-		$html->set_attribute( 'width', esc_attr( (string) $cell_width ) );
+		$this->set_image_width( $html, $cell_width );
 
 		// Drop the web-only class (harmless in email, and the core/image renderer strips it too) and
 		// replace the web styling with the responsive email style.
