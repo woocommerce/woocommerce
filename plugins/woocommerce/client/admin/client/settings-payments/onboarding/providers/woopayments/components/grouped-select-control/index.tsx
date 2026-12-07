@@ -354,9 +354,13 @@ const GroupedSelectControl = < ItemType extends ListItem >( {
 						}
 					},
 					// Downshift closes the menu when the button loses focus, so
-					// focus moving into the search field must not count.
+					// focus moving into the search field must not count. Without a
+					// search field, focus leaving the window would match it too.
 					onBlur: ( event: React.FocusEvent ) => {
-						if ( event.relatedTarget === searchRef.current ) {
+						if (
+							searchRef.current &&
+							event.relatedTarget === searchRef.current
+						) {
 							preventDownshiftDefault( event );
 						}
 					},

@@ -173,6 +173,16 @@ describe( 'GroupedSelectControl', () => {
 		).toBeInTheDocument();
 	} );
 
+	it( 'closes a non-searchable menu when the window loses focus', async () => {
+		renderControl();
+		await openMenu();
+
+		// Switching to another app blurs the field with no element receiving focus.
+		act( () => getToggle().blur() );
+
+		expect( screen.queryByRole( 'option' ) ).not.toBeInTheDocument();
+	} );
+
 	it( 'moves focus to the search field when a searchable menu opens', async () => {
 		renderControl( { searchable: true } );
 		await openMenu();
