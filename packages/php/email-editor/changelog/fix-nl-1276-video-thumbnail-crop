@@ -1,4 +1,4 @@
 Significance: patch
 Type: fix
 
-Show the full frame of video thumbnails in emails instead of cropping their sides, and use sharper embed thumbnails.
+Show video thumbnails in emails whole and sharp, including core/video posters, and keep videos that have no poster.
