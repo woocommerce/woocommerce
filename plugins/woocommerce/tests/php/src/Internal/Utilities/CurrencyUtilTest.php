@@ -31,4 +31,23 @@ class CurrencyUtilTest extends WC_Unit_Test_Case {
 		update_option( 'woocommerce_price_num_decimals', $decimals );
 		$this->assertSame( $expected, CurrencyUtil::get_price_decimals( $currency ) );
 	}
+
+	/**
+	 * @testdox A filtered store currency neither changes the result nor runs its callbacks.
+	 */
+	public function test_price_decimals_ignore_filtered_store_currency(): void {
+		update_option( 'woocommerce_currency', 'JPY' );
+		update_option( 'woocommerce_price_num_decimals', 0 );
+		$calls  = 0;
+		$filter = static function () use ( &$calls ) {
+			++$calls;
+			return 'USD';
+		};
+		add_filter( 'woocommerce_currency', $filter );
+
+		$decimals = CurrencyUtil::get_price_decimals( 'USD' );
+
+		$this->assertSame( 2, $decimals );
+		$this->assertSame( 0, $calls );
+	}
 }

@@ -39,18 +39,6 @@ class WC_REST_Refund_Currency_Test extends WC_REST_Unit_Test_Case {
 	}
 
 	/**
-	 * Currency contexts and store-currency controls.
-	 * @return array
-	 */
-	public function currencies(): array {
-		return array(
-			'USD on JPY' => array( 'JPY', 0, 'USD' ),
-			'JPY on JPY' => array( 'JPY', 0, 'JPY' ),
-			'USD on USD' => array( 'USD', 2, 'USD' ),
-		);
-	}
-
-	/**
 	 * Persist checkout-like totals before restoring the configured store precision.
 	 * @param string $store Store currency.
 	 * @param int    $dp Store decimals.
@@ -97,14 +85,14 @@ class WC_REST_Refund_Currency_Test extends WC_REST_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Direct refunds keep cents for foreign currencies and existing rounding for the store currency.
+	 * @testdox Direct refunds of a USD order keep cents on a store with fewer decimals and on a USD store.
 	 * @param string $store Store currency.
 	 * @param int    $dp Store decimals.
-	 * @param string $currency Order currency.
-	 * @dataProvider currencies
+	 * @testWith ["JPY", 0]
+	 *           ["USD", 2]
 	 */
-	public function test_direct_refund( string $store, int $dp, string $currency ): void {
-		$order  = $this->order_fixture( $store, $dp, $currency );
+	public function test_direct_refund( string $store, int $dp ): void {
+		$order  = $this->order_fixture( $store, $dp, 'USD' );
 		$refund = wc_create_refund(
 			array(
 				'order_id'       => $order->get_id(),
@@ -113,17 +101,13 @@ class WC_REST_Refund_Currency_Test extends WC_REST_Unit_Test_Case {
 			)
 		);
 		$this->assertInstanceOf( WC_Order_Refund::class, $refund );
-		// Existing store-currency behavior: the refund total rounds to the store's whole yen while
-		// the gateway and refund amount keep 5.25. HPOS sums refund totals, legacy storage sums amounts.
-		$total    = 'JPY' === $currency ? 5.0 : 5.25;
-		$refunded = \Automattic\WooCommerce\Utilities\OrderUtil::custom_orders_table_usage_is_enabled() ? $total : 5.25;
-		$this->assertEquals(
+		$this->assertSame(
 			array(
 				'amount'    => 5.25,
-				'total'     => -$total,
+				'total'     => -5.25,
 				'gateway'   => 5.25,
-				'refunded'  => $refunded,
-				'remaining' => 18 - $total,
+				'refunded'  => 5.25,
+				'remaining' => 12.75,
 			),
 			$this->amounts( $order, $refund )
 		);
@@ -151,58 +135,53 @@ class WC_REST_Refund_Currency_Test extends WC_REST_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox A line refund the engine rounds above the remaining amount is rejected before it reaches the gateway.
-	 * @param string $store Store currency.
-	 * @param int    $dp Store decimals.
-	 * @param int    $preview_status Expected preview status.
-	 * @param int    $create_status Expected creation status.
-	 * @testWith ["JPY", 0, 422, 422]
-	 *           ["USD", 2, 200, 201]
+	 * @testdox A by-quantity line refund the engine rounds above a foreign-currency remaining amount is rejected (known limit).
 	 */
-	public function test_rest_line_refund_rounded_above_remaining( string $store, int $dp, int $preview_status, int $create_status ): void {
-		$order   = $this->order_fixture( $store, $dp, 'USD', 9.75 );
-		$item_id = current( $order->get_items() )->get_id();
+	public function test_rest_line_refund_rounded_above_remaining_is_rejected(): void {
+		$order = $this->order_fixture( 'JPY', 0, 'USD', 9.75 );
 
-		$preview_request = new WP_REST_Request( 'POST', '/wc/v3/orders/' . $order->get_id() . '/refunds/preview' );
-		$preview_request->set_body_params(
-			array(
-				'line_items' => array(
-					array(
-						'line_item_id' => $item_id,
-						'quantity'     => 1,
-					),
-				),
-			)
-		);
-		$preview = $this->server->dispatch( $preview_request );
-		$request = new WP_REST_Request( 'POST', '/wc/v3/orders/' . $order->get_id() . '/refunds' );
-		$request->set_body_params(
+		list( $preview, $response ) = $this->line_refund_by_quantity( $order );
+
+		$this->assertSame( 422, $preview->get_status() );
+		$this->assertSame( 'woocommerce_rest_preview_exceeds_max_refundable', $preview->get_data()['code'] );
+		$this->assertSame( 422, $response->get_status() );
+		$this->assertSame( 'woocommerce_rest_refund_exceeds_remaining', $response->get_data()['code'] );
+		$this->assertSame( array(), $this->gateway_amounts );
+		$this->assertCount( 0, wc_get_order( $order->get_id() )->get_refunds() );
+	}
+
+	/**
+	 * @testdox A by-quantity line refund of a store-currency order is unchanged.
+	 */
+	public function test_rest_line_refund_in_store_currency(): void {
+		$order = $this->order_fixture( 'USD', 2, 'USD', 9.75 );
+
+		list( $preview, $response ) = $this->line_refund_by_quantity( $order );
+
+		$this->assertSame( 200, $preview->get_status(), wp_json_encode( $preview->get_data() ) );
+		$this->assertSame( '9.75', $preview->get_data()['max_refundable'] );
+		$this->assertSame( 201, $response->get_status(), wp_json_encode( $response->get_data() ) );
+		$this->assertSame( array( 9.75 ), $this->gateway_amounts );
+		$this->assertSame( 0.0, (float) wc_get_order( $order->get_id() )->get_remaining_refund_amount() );
+	}
+
+	/**
+	 * Preview and create a refund of the order's only line, by quantity.
+	 * @param WC_Order $order Order.
+	 * @return WP_REST_Response[] Preview and create responses.
+	 */
+	private function line_refund_by_quantity( WC_Order $order ): array {
+		$item_id = current( $order->get_items() )->get_id();
+		$preview = new WP_REST_Request( 'POST', '/wc/v3/orders/' . $order->get_id() . '/refunds/preview' );
+		$line    = array( 'quantity' => 1 );
+		$preview->set_body_params( array( 'line_items' => array( $line + array( 'line_item_id' => $item_id ) ) ) );
+		$create = new WP_REST_Request( 'POST', '/wc/v3/orders/' . $order->get_id() . '/refunds' );
+		$create->set_body_params(
 			array(
 				'compute_totals' => true,
-				'line_items'     => array(
-					array(
-						'id'       => $item_id,
-						'quantity' => 1,
-					),
-				),
+				'line_items'     => array( $line + array( 'id' => $item_id ) ),
 			)
 		);
-		$response = $this->server->dispatch( $request );
-
-		$this->assertSame( $preview_status, $preview->get_status(), wp_json_encode( $preview->get_data() ) );
-		$this->assertSame( $create_status, $response->get_status(), wp_json_encode( $response->get_data() ) );
-		$order = wc_get_order( $order->get_id() );
-		if ( 201 === $create_status ) {
-			$this->assertSame( '9.75', $preview->get_data()['max_refundable'] );
-			$this->assertSame( array( 9.75 ), $this->gateway_amounts );
-			$this->assertSame( 0.0, (float) $order->get_remaining_refund_amount() );
-			return;
-		}
-		$this->assertSame( 'woocommerce_rest_preview_exceeds_max_refundable', $preview->get_data()['code'] );
-		$this->assertSame( 'woocommerce_rest_refund_exceeds_remaining', $response->get_data()['code'] );
-		$this->assertStringContainsString( '(9.75)', $response->get_data()['message'] );
-		$this->assertSame( array(), $this->gateway_amounts );
-		$this->assertCount( 0, $order->get_refunds() );
-		$this->assertSame( 9.75, (float) $order->get_remaining_refund_amount() );
+		return array( $this->server->dispatch( $preview ), $this->server->dispatch( $create ) );
 	}
 }

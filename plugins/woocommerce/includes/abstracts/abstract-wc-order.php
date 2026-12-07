@@ -1132,6 +1132,8 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	/**
 	 * Set total.
 	 *
+	 * Rounds to the order currency's precision, so set the currency first; until then the store precision applies.
+	 *
 	 * @param string $value Value to set.
 	 * @param string $deprecated Function used to set different totals based on this.
 	 *

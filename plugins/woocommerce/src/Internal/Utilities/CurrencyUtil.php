@@ -11,6 +11,8 @@ namespace Automattic\WooCommerce\Internal\Utilities;
 
 /**
  * Resolves price precision without reducing the configured store precision.
+ *
+ * @since 11.5.0
  */
 final class CurrencyUtil {
 	/**
@@ -37,12 +39,7 @@ final class CurrencyUtil {
 		}
 
 		if ( null === self::$currency_decimals ) {
-			self::$currency_decimals = array();
-			$locales                 = include WC_ABSPATH . 'i18n/locale-info.php';
-			foreach ( $locales as $locale ) {
-				$code                             = $locale['currency_code'];
-				self::$currency_decimals[ $code ] = max( self::$currency_decimals[ $code ] ?? 0, (int) $locale['num_decimals'] );
-			}
+			self::$currency_decimals = array_column( include WC_ABSPATH . 'i18n/locale-info.php', 'num_decimals', 'currency_code' );
 		}
 
 		return max( $store_decimals, self::$currency_decimals[ $currency ] ?? $store_decimals );

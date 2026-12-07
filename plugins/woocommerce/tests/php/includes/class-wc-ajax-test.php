@@ -64,14 +64,13 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		$order->set_payment_method( 'currency_test' );
 		$order->set_total( 18 );
 		$order->set_status( OrderStatus::PROCESSING );
+		$item = new WC_Order_Item_Product();
+		$item->set_total( 18 );
+		$item->set_subtotal( 18 );
+		$order->add_item( $item );
 		$order->save();
-		$_POST['security']        = wp_create_nonce( 'order-item' );
-		$_POST['order_id']        = $order->get_id();
-		$_POST['refund_amount']   = '5.25';
-		$_POST['refunded_amount'] = '0';
-		$_POST['api_refund']      = 'true';
 		try {
-			$response = $this->do_ajax( 'woocommerce_refund_line_items' );
+			$response = $this->do_refund_line_items_request( $order, $item->get_id(), 0, '5.25', true );
 			$this->assertTrue( $response['success'], wp_json_encode( $response ) );
 			$order   = wc_get_order( $order->get_id() );
 			$refunds = $order->get_refunds();
@@ -80,7 +79,6 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 			$this->assertSame( -$expected, (float) $refunds[0]->get_total() );
 			$this->assertSame( 18 - $expected, (float) $order->get_remaining_refund_amount() );
 		} finally {
-			unset( $_POST['security'], $_POST['order_id'], $_POST['refund_amount'], $_POST['refunded_amount'], $_POST['api_refund'] );
 			remove_filter( 'woocommerce_payment_gateways', $register );
 			WC()->payment_gateways()->init();
 		}
@@ -3130,9 +3128,10 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	 * @param int       $item_id Order item ID to refund.
 	 * @param int|float $qty     Quantity to refund.
 	 * @param string    $amount  Amount to refund, used for both the line and the refund total.
+	 * @param bool      $api_refund Whether to refund through the payment gateway.
 	 * @return array|null Decoded JSON response.
 	 */
-	private function do_refund_line_items_request( WC_Order $order, int $item_id, $qty, string $amount ): ?array {
+	private function do_refund_line_items_request( WC_Order $order, int $item_id, $qty, string $amount, bool $api_refund = false ): ?array {
 		$this->_setRole( 'administrator' );
 
 		$_POST['security']             = wp_create_nonce( 'order-item' );
@@ -3143,7 +3142,7 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		$_POST['line_item_qtys']       = wp_json_encode( array( $item_id => $qty ) );
 		$_POST['line_item_totals']     = wp_json_encode( array( $item_id => $amount ) );
 		$_POST['line_item_tax_totals'] = wp_json_encode( array() );
-		$_POST['api_refund']           = 'false';
+		$_POST['api_refund']           = $api_refund ? 'true' : 'false';
 
 		try {
 			return $this->do_ajax( 'woocommerce_refund_line_items' );

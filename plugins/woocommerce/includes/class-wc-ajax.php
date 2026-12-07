@@ -3011,7 +3011,7 @@ class WC_AJAX {
 			$refund_amount   = isset( $_POST['refund_amount'] ) ? wc_format_decimal( sanitize_text_field( wp_unslash( $_POST['refund_amount'] ) ), $price_decimals ) : 0;
 			$refunded_amount = isset( $_POST['refunded_amount'] ) ? wc_format_decimal( sanitize_text_field( wp_unslash( $_POST['refunded_amount'] ) ), $price_decimals ) : 0;
 
-			$max_refund = wc_format_decimal( $order->get_total() - $order->get_total_refunded(), $price_decimals );
+			$max_refund = $order->get_remaining_refund_amount();
 
 			if ( ( ! $refund_amount && ( wc_format_decimal( 0, $price_decimals ) !== $refund_amount ) ) || $max_refund < $refund_amount || 0 > $refund_amount ) {
 				throw new Exception( __( 'Invalid refund amount', 'woocommerce' ) );

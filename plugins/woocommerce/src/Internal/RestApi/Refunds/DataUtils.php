@@ -1058,7 +1058,7 @@ class DataUtils {
 			'subtotal'       => wc_format_decimal( $grand_subtotal, $price_decimals ),
 			'tax'            => wc_format_decimal( $grand_tax, $price_decimals ),
 			'total'          => wc_format_decimal( $grand_total, $price_decimals ),
-			'max_refundable' => wc_format_decimal( $order->get_remaining_refund_amount(), CurrencyUtil::get_price_decimals( $order->get_currency() ) ),
+			'max_refundable' => $order->get_remaining_refund_amount(),
 		);
 	}
 
@@ -1497,16 +1497,16 @@ class DataUtils {
 			// exceed the order's remaining refundable amount. Reject up-front with a clear
 			// 422 rather than relying on wc_create_refund's generic failure, mirroring the
 			// preview pipeline's preview_exceeds_max_refundable guard.
-			$remaining_refundable = (float) $order->get_remaining_refund_amount();
+			$remaining_refundable = $order->get_remaining_refund_amount();
 			$remaining_decimals   = CurrencyUtil::get_price_decimals( $order->get_currency() );
-			if ( NumberUtil::round( (float) $amount, $remaining_decimals ) > NumberUtil::round( $remaining_refundable, $remaining_decimals ) ) {
+			if ( NumberUtil::round( (float) $amount, $remaining_decimals ) > (float) $remaining_refundable ) {
 				return new WP_Error(
 					'refund_exceeds_remaining',
 					sprintf(
 						/* translators: %1$s: requested refund amount, %2$s: remaining refundable amount */
 						__( 'Refund amount (%1$s) exceeds the remaining refundable amount (%2$s).', 'woocommerce' ),
 						wc_format_decimal( $amount, $remaining_decimals ),
-						wc_format_decimal( $remaining_refundable, $remaining_decimals )
+						$remaining_refundable
 					),
 					array( 'status' => WP_Http::UNPROCESSABLE_ENTITY )
 				);

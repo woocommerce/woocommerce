@@ -27,6 +27,25 @@ class WC_Abstract_Order_Test extends WC_Unit_Test_Case {
 	private $registered_order_statuses = array();
 
 	/**
+	 * @testdox The order total keeps the order currency's cents on a store with fewer decimals.
+	 * @testWith ["USD", "9.75"]
+	 *           ["JPY", "10"]
+	 *
+	 * @param string $currency Order currency.
+	 * @param string $expected Expected stored total.
+	 */
+	public function test_set_total_uses_order_currency_precision( string $currency, string $expected ): void {
+		update_option( 'woocommerce_currency', 'JPY' );
+		update_option( 'woocommerce_price_num_decimals', 0 );
+		$order = new WC_Order();
+		$order->set_currency( $currency );
+
+		$order->set_total( 9.75 );
+
+		$this->assertSame( $expected, $order->get_total( 'edit' ) );
+	}
+
+	/**
 	 * @testdox Order coupon amounts and totals respect the filtered VAT exemption when applied and recalculated.
 	 * @testWith ["yes", "yes", null, true]
 	 *           ["no", "yes", null, true]

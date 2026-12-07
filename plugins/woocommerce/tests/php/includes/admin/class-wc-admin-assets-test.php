@@ -80,9 +80,8 @@ class WC_Admin_Assets_Test extends WC_Unit_Test_Case {
 		wp_scripts()->add_data( 'wc-admin-meta-boxes', 'data', '' );
 		try {
 			$this->sut->admin_scripts();
-			$data     = wp_scripts()->get_data( 'wc-admin-meta-boxes', 'data' );
-			$settings = json_decode( substr( $data, strpos( $data, '{' ), strrpos( $data, '}' ) - strpos( $data, '{' ) + 1 ), true );
-			$this->assertSame( $expected, (int) $settings['currency_format_num_decimals'] );
+			$settings = $this->get_localized_object( 'wc-admin-meta-boxes', 'woocommerce_admin_meta_boxes' );
+			$this->assertSame( $expected, (int) $settings->currency_format_num_decimals );
 		} finally {
 			$theorder = $previous_order;
 			wp_scripts()->add_data( 'wc-admin-meta-boxes', 'data', '' );
