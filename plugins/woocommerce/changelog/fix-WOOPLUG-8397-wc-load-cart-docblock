@@ -1,4 +1,0 @@
-Significance: patch
-Type: dev
-Comment: Clarify wc_load_cart() docs on loading cart items in REST routes; docblock and docs only.
-
