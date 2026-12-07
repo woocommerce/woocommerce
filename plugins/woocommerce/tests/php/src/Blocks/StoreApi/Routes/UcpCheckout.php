@@ -81,7 +81,9 @@ class UcpCheckout extends ControllerTestCase {
 			'cart'     => WC()->cart,
 		);
 
-		$this->simulate_new_request();
+		// No request has run yet, so there is nothing to persist. Saving here would write the harness's own
+		// session, and leave its cookie flag and its concurrency baseline changed for every later test.
+		$this->simulate_new_request( '', false );
 	}
 
 	/**
@@ -129,16 +131,17 @@ class UcpCheckout extends ControllerTestCase {
 	 * Persist the current session and drop the WC() singletons, as the end of a real request does.
 	 *
 	 * @param string $cart_token Cart token the next request carries, or '' for none.
+	 * @param bool   $persist    Whether to save the current session first, as the end of a request does.
 	 */
-	private function simulate_new_request( string $cart_token = '' ): void {
-		if ( WC()->session instanceof \WC_Session_Handler ) {
-			// save_data() is a no-op without a session cookie, which this suite never sends.
-			$has_cookie = new \ReflectionProperty( WC()->session, '_has_cookie' );
-			$has_cookie->setAccessible( true );
-			$has_cookie->setValue( WC()->session, true );
-		}
+	private function simulate_new_request( string $cart_token = '', bool $persist = true ): void {
+		if ( $persist && WC()->session ) {
+			if ( WC()->session instanceof \WC_Session_Handler ) {
+				// save_data() is a no-op without a session cookie, which this suite never sends.
+				$has_cookie = new \ReflectionProperty( WC()->session, '_has_cookie' );
+				$has_cookie->setAccessible( true );
+				$has_cookie->setValue( WC()->session, true );
+			}
 
-		if ( WC()->session ) {
 			WC()->session->save_data();
 		}
 
@@ -724,7 +727,8 @@ class UcpCheckout extends ControllerTestCase {
 		$data = $this->request( 'POST', '/checkout-sessions/' . $created['id'] . '/complete' )->get_data();
 
 		$this->assertSame( 'requires_escalation', $data['status'] );
-		$this->assertSame( add_query_arg( 'session', $created['id'], wc_get_cart_url() ), $data['continue_url'] );
+		$this->assertStringStartsWith( add_query_arg( 'session', '', wc_get_cart_url() ), $data['continue_url'] );
+		$this->assertStringNotContainsString( $created['id'], $data['continue_url'] );
 		$this->assertStringNotContainsString( 'Payment must be completed', implode( ' ', array_column( $data['messages'], 'content' ) ) );
 		$this->assertEmpty( WC()->session->get( 'store_api_draft_order' ) );
 
@@ -757,7 +761,7 @@ class UcpCheckout extends ControllerTestCase {
 		$first   = $this->request( 'POST', '/checkout-sessions/' . $created['id'] . '/complete' )->get_data();
 		$stale   = (int) WC()->session->get( 'store_api_draft_order' );
 
-		// As POST /wc/store/v1/cart/update-item does with the checkout id as its Cart-Token.
+		// As code running on the store can, behind the checkout routes.
 		$cart = WC()->cart;
 		$cart->set_quantity( (string) array_key_first( $cart->get_cart() ), 2 );
 
@@ -810,6 +814,28 @@ class UcpCheckout extends ControllerTestCase {
 	}
 
 	/**
+	 * @testdox The buyer is returned only to a request that set it, and an empty value reads nothing back.
+	 */
+	public function test_buyer_is_not_returned_to_a_request_that_did_not_set_it(): void {
+		$created = $this->create_ready_checkout();
+		$path    = '/checkout-sessions/' . $created['id'];
+
+		$requests = array(
+			'GET'             => array( 'GET', $path ),
+			'PUT'             => array( 'PUT', $path, array() ),
+			'PUT empty buyer' => array( 'PUT', $path, array( 'buyer' => array( 'phone_number' => '' ) ) ),
+			'complete'        => array( 'POST', $path . '/complete' ),
+		);
+
+		foreach ( $requests as $label => $args ) {
+			$response = $this->request( ...$args );
+
+			$this->assertSame( 200, $response->get_status(), $label );
+			$this->assertArrayNotHasKey( 'buyer', $response->get_data(), $label );
+		}
+	}
+
+	/**
 	 * @testdox Billing follows the shipping address, and a checkout stays incomplete until the buyer's name and phone are known.
 	 */
 	public function test_billing_follows_shipping_and_is_required(): void {
@@ -836,6 +862,7 @@ class UcpCheckout extends ControllerTestCase {
 		);
 		$updated = $this->request( 'PUT', '/checkout-sessions/' . $created['id'], array( 'buyer' => $buyer ) )->get_data();
 		$this->assertSame( 'ready_for_complete', $updated['status'] );
+		$this->assertSame( $buyer, $updated['buyer'], 'Only the fields this request set are confirmed.' );
 
 		$this->request( 'POST', '/checkout-sessions/' . $created['id'] . '/complete' );
 		$order = wc_get_order( (int) WC()->session->get( 'store_api_draft_order' ) );

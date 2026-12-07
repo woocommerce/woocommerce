@@ -36,6 +36,16 @@ Press `Ctrl+C` in the terminal to stop watching.
 
 Using the watch command is particularly useful when you don't want to restart `wp-env` after making modifications to this package.
 
+## Package Version in WooCommerce
+
+WooCommerce and other plugins, such as MailPoet, can each include a copy of this package. The Jetpack autoloader loads the copy with the highest version.
+
+A WooCommerce release includes the package code from the monorepo, which can be newer than the last package release. For this reason, `plugins/woocommerce/composer.json` declares the bundled copy as the last released version plus a fourth digit, for example `2.20.1.1`. This is higher than `2.20.1` and lower than `2.20.2`.
+
+The [Prepare package release](https://github.com/woocommerce/woocommerce/actions/workflows/prepare-package-release.yml) workflow updates this version. Do not add the fourth digit to the `composer.json` of this package, because that is the version released to Packagist.
+
+Development builds of WooCommerce declare a much higher version (for example `1011.5.0.0`), so they always load the WooCommerce copy. To test which copy a store loads, use a release zip.
+
 ## Running Tests
 
 We use [wp-env](https://developer.wordpress.org/block-editor/reference-guides/packages/packages-env/) to setup test environment in Docker.
