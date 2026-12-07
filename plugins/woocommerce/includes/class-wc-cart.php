@@ -2466,14 +2466,15 @@ class WC_Cart extends WC_Legacy_Cart {
 	 * Round a price without float noise deciding the result.
 	 *
 	 * Rounds to WooCommerce's rounding precision first, like the cart totals, so 24.975 (stored as 24.97499…) rounds to
-	 * 24.98 rather than 24.97.
+	 * 24.98 rather than 24.97. Uses PHP's round(), not NumberUtil::round(), which caps every value at WC_ROUNDING_PRECISION
+	 * first and so drops digits a store with more decimals shows.
 	 *
 	 * @param float $price    Price to round.
 	 * @param int   $decimals Decimals to round to.
 	 * @return float
 	 */
 	private function round_price( $price, $decimals ) {
-		return NumberUtil::round( NumberUtil::round( $price, wc_get_rounding_precision() ), $decimals );
+		return round( round( (float) $price, wc_get_rounding_precision() ), $decimals );
 	}
 
 	/**

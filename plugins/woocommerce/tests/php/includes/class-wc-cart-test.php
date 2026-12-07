@@ -3480,6 +3480,21 @@ class WC_Cart_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Shows a price with more decimals than WC_ROUNDING_PRECISION the same in the cart as on the product page.
+	 */
+	public function test_cart_price_keeps_decimals_beyond_rounding_precision(): void {
+		update_option( 'woocommerce_price_num_decimals', 6 );
+		$product = WC_Helper_Product::create_simple_product( true, array( 'regular_price' => '0.1234567' ) );
+
+		$cart_price = $this->price_text( WC()->cart->get_product_price( $product ) );
+		$page_price = $this->price_text( $product->get_price_html() );
+		update_option( 'woocommerce_price_num_decimals', 2 );
+
+		$this->assertSame( '$0.1234567', $cart_price, 'Cart' );
+		$this->assertSame( $page_price, $cart_price, 'Product page' );
+	}
+
+	/**
 	 * Set up a UK store charging 20% VAT, with 21% for the Netherlands, and a customer in the given country.
 	 *
 	 * @param string $prices_include_tax Whether prices are entered including tax (yes/no).
