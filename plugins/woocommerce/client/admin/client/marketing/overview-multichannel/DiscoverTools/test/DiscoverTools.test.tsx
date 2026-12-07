@@ -139,7 +139,9 @@ describe( 'DiscoverTools component', () => {
 			expect(
 				screen.getByText( 'WooCommerce Zapier' )
 			).toBeInTheDocument();
-			expect( screen.getByText( 'Get extension' ) ).toBeInTheDocument();
+			expect(
+				screen.getByRole( 'link', { name: 'Get extension' } )
+			).toBeInTheDocument();
 		} );
 	} );
 } );

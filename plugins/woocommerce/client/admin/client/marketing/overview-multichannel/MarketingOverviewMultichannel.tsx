@@ -97,6 +97,33 @@ export const MarketingOverviewMultichannel = () => {
 	const showExtensions =
 		showSuggestions && currentUserCan( 'install_plugins' );
 
+	const sections = SECTIONS.map( ( section ) => {
+		const registeredChannels = ( dataRegistered || [] ).filter(
+			( channel ) =>
+				normalizeMarketingChannelSection( channel.section ) ===
+				section.id
+		);
+		const recommendedChannels = ( dataRecommended || [] ).filter(
+			( channel ) =>
+				normalizeMarketingChannelSection( channel.section ) ===
+					section.id &&
+				( section.id === MARKETING_CHANNEL_SECTIONS.CHANNELS ||
+					showSuggestions ) &&
+				! dataRegistered?.some(
+					( registered ) => registered.slug === channel.product
+				)
+		);
+
+		return { ...section, registeredChannels, recommendedChannels };
+	} );
+	// The banner shortcut needs the regular Channels card's toggle.
+	const showAddChannelsButton = sections.some(
+		( section ) =>
+			section.id === MARKETING_CHANNEL_SECTIONS.CHANNELS &&
+			section.registeredChannels.length > 0 &&
+			section.recommendedChannels.length > 0
+	);
+
 	const onInstalledAndActivated = async ( pluginSlug: string ) => {
 		refetchCampaignTypes();
 		refetchRegisteredChannels();
@@ -117,6 +144,7 @@ export const MarketingOverviewMultichannel = () => {
 			<Promotions format="promo-card" />
 			{ ! isIntroductionBannerDismissed && (
 				<IntroductionBanner
+					showAddChannelsButton={ showAddChannelsButton }
 					onDismissClick={ dismissIntroductionBanner }
 					onAddChannelsClick={ () => {
 						channelsRef.current?.scrollIntoAddChannels();
@@ -124,23 +152,8 @@ export const MarketingOverviewMultichannel = () => {
 				/>
 			) }
 			{ showCampaigns && <Campaigns /> }
-			{ SECTIONS.map( ( section ) => {
-				const registeredChannels = ( dataRegistered || [] ).filter(
-					( channel ) =>
-						normalizeMarketingChannelSection( channel.section ) ===
-						section.id
-				);
-				const recommendedChannels = ( dataRecommended || [] ).filter(
-					( channel ) =>
-						normalizeMarketingChannelSection( channel.section ) ===
-							section.id &&
-						( section.id === MARKETING_CHANNEL_SECTIONS.CHANNELS ||
-							showSuggestions ) &&
-						! dataRegistered?.some(
-							( registered ) =>
-								registered.slug === channel.product
-						)
-				);
+			{ sections.map( ( section ) => {
+				const { registeredChannels, recommendedChannels } = section;
 
 				if (
 					! registeredChannels.length &&

@@ -17,6 +17,7 @@ import { recordEvent } from '@woocommerce/tracks';
 import { MarketingOverviewMultichannel } from '../MarketingOverviewMultichannel';
 import { SmartPluginCardBody } from '~/marketing/components/PluginCardBody/SmartPluginCardBody';
 import {
+	useIntroductionBanner,
 	useCampaignTypes,
 	useRegisteredChannels,
 	useRecommendedChannels,
@@ -43,7 +44,7 @@ jest.mock( '~/utils/admin-settings', () => ( {
 	getAdminSetting: jest.fn(),
 } ) );
 jest.mock( '~/marketing/hooks', () => ( {
-	useIntroductionBanner: () => ( { isIntroductionBannerDismissed: true } ),
+	useIntroductionBanner: jest.fn(),
 	useCampaigns: () => ( { meta: { total: 1 } } ),
 	useCampaignTypes: jest.fn(),
 	useRegisteredChannels: jest.fn(),
@@ -102,6 +103,10 @@ const setRecommendations = ( data: RecommendedPlugin[] | undefined ) =>
 
 beforeEach( () => {
 	jest.clearAllMocks();
+	( useIntroductionBanner as jest.Mock ).mockReturnValue( {
+		isIntroductionBannerDismissed: true,
+		dismissIntroductionBanner: jest.fn(),
+	} );
 	( useRegistry as jest.Mock ).mockReturnValue( {
 		resolveSelect: () => ( {
 			getRegisteredChannels: jest.fn().mockResolvedValue( {} ),
@@ -122,6 +127,95 @@ beforeEach( () => {
 	} );
 	( useInstalledPluginsWithoutChannels as jest.Mock ).mockReturnValue( {
 		loadInstalledPluginsAfterActivation: jest.fn(),
+	} );
+} );
+
+describe( 'introduction banner channel shortcut', () => {
+	beforeEach( () => {
+		( useIntroductionBanner as jest.Mock ).mockReturnValue( {
+			isIntroductionBannerDismissed: false,
+			dismissIntroductionBanner: jest.fn(),
+		} );
+		( useCampaignTypes as jest.Mock ).mockReturnValue( {
+			data: [ { id: 'example-campaign' } ],
+			refetch: jest.fn(),
+		} );
+	} );
+
+	it.each( [
+		[ 'cross-channels', 'cross-channels' ],
+		[ 'cross-channels', 'channels' ],
+		[ 'channels', 'cross-channels' ],
+	] )(
+		'keeps campaigns available but hides the shortcut for registered %s and recommended %s',
+		( registeredSection, recommendedSection ) => {
+			setChannels( [ { ...registered, section: registeredSection } ] );
+			setRecommendations( [
+				{ ...recommendation, section: recommendedSection },
+			] );
+			render( <MarketingOverviewMultichannel /> );
+
+			expect(
+				screen.queryByRole( 'button', { name: 'Add channels' } )
+			).not.toBeInTheDocument();
+			expect(
+				screen.getByRole( 'button', { name: 'Create a campaign' } )
+			).toBeVisible();
+			expect( screen.getByText( 'Campaigns' ) ).toBeVisible();
+		}
+	);
+
+	it( 'expands and focuses the Channels toggle when the banner shortcut is clicked', () => {
+		setRecommendations( [ { ...recommendation, section: 'channels' } ] );
+		render( <MarketingOverviewMultichannel /> );
+		const buttons = screen.getAllByRole( 'button', {
+			name: 'Add channels',
+		} );
+		expect( buttons ).toHaveLength( 2 );
+		const [ shortcut, toggle ] = buttons;
+		toggle.scrollIntoView = jest.fn();
+		expect(
+			screen.queryByText( recommendation.title )
+		).not.toBeInTheDocument();
+
+		fireEvent.click( shortcut );
+
+		expect( screen.getByText( recommendation.title ) ).toBeVisible();
+		expect( toggle ).toHaveFocus();
+		expect( toggle.scrollIntoView ).toHaveBeenCalledWith( {
+			block: 'center',
+		} );
+	} );
+
+	it( 'does not count recommendations already registered in another section', () => {
+		setChannels( [
+			registered,
+			{
+				...registered,
+				slug: recommendation.product,
+				section: 'cross-channels',
+			},
+		] );
+		setRecommendations( [ { ...recommendation, section: 'channels' } ] );
+		render( <MarketingOverviewMultichannel /> );
+
+		expect(
+			screen.queryByRole( 'button', { name: 'Add channels' } )
+		).not.toBeInTheDocument();
+	} );
+
+	it( 'keeps banner actions hidden without campaign types', () => {
+		( useCampaignTypes as jest.Mock ).mockReturnValue( { data: [] } );
+		setRecommendations( [ { ...recommendation, section: 'channels' } ] );
+		render( <MarketingOverviewMultichannel /> );
+
+		expect(
+			screen.queryByRole( 'button', { name: 'Create a campaign' } )
+		).not.toBeInTheDocument();
+		// Only the Channels card's own toggle remains.
+		expect(
+			screen.getAllByRole( 'button', { name: 'Add channels' } )
+		).toHaveLength( 1 );
 	} );
 } );
 
