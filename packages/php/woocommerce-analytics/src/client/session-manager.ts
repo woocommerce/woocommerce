@@ -36,7 +36,8 @@ export default class SessionManager {
 		const cookie = this.getSessionCookie();
 
 		if ( cookie && cookie.session_id ) {
-			// Load existing session
+			// A page view is activity: the session ends 30 minutes after the last one, not the first.
+			this.setSessionCookie( { ...cookie, expires: this.getSessionExpirationTime() } );
 			this.sessionId = cookie.session_id;
 			this.landingPage = cookie.landing_page || null;
 			this.isEngaged = cookie.is_engaged || false;
@@ -102,19 +103,12 @@ export default class SessionManager {
 	}
 
 	/**
-	 * Generate session expiration time
-	 * 30 minutes from now or at midnight UTC, whichever comes first
+	 * Generate session expiration time, 30 minutes from now
 	 *
 	 * @return string
 	 */
 	getSessionExpirationTime(): string {
-		const thirtyMinutesFromNow = Date.now() + 30 * 60 * 1000;
-		const midnightUTC = new Date();
-		midnightUTC.setUTCDate( midnightUTC.getUTCDate() + 1 );
-		midnightUTC.setUTCHours( 0, 0, 0, 0 );
-
-		const expirationTime = Math.min( thirtyMinutesFromNow, midnightUTC.getTime() );
-		return new Date( expirationTime ).toUTCString();
+		return new Date( Date.now() + 30 * 60 * 1000 ).toUTCString();
 	}
 
 	/**

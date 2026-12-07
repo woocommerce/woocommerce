@@ -1,0 +1,4 @@
+Significance: minor
+Type: add
+
+Product abilities return the featured image separately from the ordered gallery. Use featured_image_id to select or clear the featured image and images to replace the gallery.
