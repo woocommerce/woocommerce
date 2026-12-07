@@ -183,3 +183,23 @@ if ( ! function_exists( 'is_account_page' ) ) {
 		return false;
 	}
 }
+
+/**
+ * Whether is_shop() reports the shop page.
+ *
+ * @var bool
+ */
+global $wc_is_shop;
+$wc_is_shop = false;
+
+if ( ! function_exists( 'is_shop' ) ) {
+	/**
+	 * Mock is_shop function.
+	 *
+	 * @return bool The `$wc_is_shop` global.
+	 */
+	function is_shop() {
+		global $wc_is_shop;
+		return (bool) $wc_is_shop;
+	}
+}
