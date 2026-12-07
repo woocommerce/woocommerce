@@ -75,6 +75,13 @@ const scalePrice = ( {
 	return Math.round( scaledPrice );
 };
 
+// The line total shown: the line subtotal, plus its tax when prices are shown with tax.
+const getLineSubtotal = ( totals: CartItem[ 'totals' ] ): number =>
+	parseInt( totals.line_subtotal, 10 ) +
+	( displayCartPriceIncludingTax
+		? parseInt( totals.line_subtotal_tax, 10 )
+		: 0 );
+
 /**
  * Recursively traverses the DOM hierarchy to find the closest non-transparent color.
  *
@@ -470,13 +477,33 @@ const { state: cartItemState } = store(
 				);
 			},
 
-			get lineItemDiscount(): string {
-				const { quantity, extensions } = cartItemState.cartItem;
+			// Unit prices can have more decimals than the totals when shown as entered, e.g. £0.207.
+			get priceCurrency(): Currency {
+				return normalizeCurrencyResponse(
+					cartItemState.cartItem.prices,
+					cartItemState.currency
+				);
+			},
 
-				const totalLineItemDiscount =
-					( cartItemState.regularAmountSingle -
-						cartItemState.purchaseAmountSingle ) *
-					quantity;
+			get lineItemDiscount(): string {
+				const { quantity, extensions, totals, prices } =
+					cartItemState.cartItem;
+
+				// The regular price for the whole line minus what the line costs, so the saving matches the line total.
+				const regularLinePrice = scalePrice( {
+					price:
+						parseInt( prices.raw_prices.regular_price, 10 ) *
+						quantity,
+					inputDecimals: prices.raw_prices.precision,
+					outputDecimals: cartItemState.currency.minorUnit,
+				} );
+				// Only when the unit prices shown differ, like the Cart block, so a saving never sits next to two equal prices.
+				const totalLineItemDiscount = cartItemState.cartItemHasDiscount
+					? Math.max(
+							0,
+							regularLinePrice - getLineSubtotal( totals )
+						)
+					: 0;
 
 				const price = formatPriceWithCurrency(
 					totalLineItemDiscount,
@@ -510,11 +537,12 @@ const { state: cartItemState } = store(
 				return price;
 			},
 
+			// Compare the prices as shown (each in its own minor unit), so a difference beyond what's shown isn't a sale.
 			get cartItemHasDiscount(): boolean {
-				const { raw_prices: rawPrices } = cartItemState.cartItem.prices;
+				const { prices } = cartItemState.cartItem;
 				return (
-					parseInt( rawPrices.regular_price, 10 ) >
-					parseInt( rawPrices.price, 10 )
+					parseInt( prices.regular_price, 10 ) >
+					parseInt( prices.price, 10 )
 				);
 			},
 
@@ -610,37 +638,12 @@ const { state: cartItemState } = store(
 			},
 
 			get priceWithoutDiscount(): string {
-				const { raw_prices: rawPrices } = cartItemState.cartItem.prices;
-				const priceWithoutDiscount = scalePrice( {
-					price: parseInt( rawPrices.regular_price, 10 ),
-					inputDecimals: rawPrices.precision,
-					outputDecimals: cartItemState.currency.minorUnit,
-				} );
-
+				// Use the price the server rounded, so it matches the product page and the cart.
 				return formatPriceWithCurrency(
-					priceWithoutDiscount,
-					cartItemState.currency
+					parseInt( cartItemState.cartItem.prices.regular_price, 10 ),
+					cartItemState.currency,
+					cartItemState.priceCurrency
 				);
-			},
-
-			get regularAmountSingle(): number {
-				const { prices } = cartItemState.cartItem;
-
-				return scalePrice( {
-					price: parseInt( prices.raw_prices.regular_price, 10 ),
-					inputDecimals: prices.raw_prices.precision,
-					outputDecimals: cartItemState.currency.minorUnit,
-				} );
-			},
-
-			get purchaseAmountSingle(): number {
-				const { prices } = cartItemState.cartItem;
-
-				return scalePrice( {
-					price: parseInt( prices.raw_prices.price, 10 ),
-					inputDecimals: prices.raw_prices.precision,
-					outputDecimals: cartItemState.currency.minorUnit,
-				} );
 			},
 
 			get beforeItemPrice(): string | null {
@@ -696,16 +699,11 @@ const { state: cartItemState } = store(
 			},
 
 			get itemPrice(): string {
-				const { raw_prices: rawPrices } = cartItemState.cartItem.prices;
-				const itemPrice = scalePrice( {
-					price: parseInt( rawPrices.price, 10 ),
-					inputDecimals: rawPrices.precision,
-					outputDecimals: cartItemState.currency.minorUnit,
-				} );
-
+				// Use the price the server rounded, so it matches the product page and the cart.
 				return formatPriceWithCurrency(
-					itemPrice,
-					cartItemState.currency
+					parseInt( cartItemState.cartItem.prices.price, 10 ),
+					cartItemState.currency,
+					cartItemState.priceCurrency
 				);
 			},
 
@@ -713,13 +711,8 @@ const { state: cartItemState } = store(
 				const { totals } = cartItemState.cartItem;
 				const itemCurrency = cartItemState.currency;
 
-				const totalLinePrice = displayCartPriceIncludingTax
-					? parseInt( totals.line_subtotal, 10 ) +
-						parseInt( totals.line_subtotal_tax, 10 )
-					: parseInt( totals.line_subtotal, 10 );
-
 				const price = formatPriceWithCurrency(
-					totalLinePrice,
+					getLineSubtotal( totals ),
 					itemCurrency
 				);
 

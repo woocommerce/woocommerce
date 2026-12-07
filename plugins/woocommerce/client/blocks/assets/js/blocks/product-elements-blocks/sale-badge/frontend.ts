@@ -24,6 +24,7 @@ const { state: productsState } = store< ProductsStore >(
 type SaleBadgeConfig = {
 	saleBadgePercentageTemplate: string;
 	saleBadgeScreenReaderTemplate: string;
+	storePriceDecimals: number;
 };
 
 type SaleBadgeContext = {
@@ -75,15 +76,22 @@ const { state } = store(
 						String( discount.percentage )
 					);
 				} else {
-					value = formatPriceWithCurrency( discount.amount, {
-						code: prices.currency_code,
-						symbol: prices.currency_symbol,
-						minorUnit: prices.currency_minor_unit,
-						decimalSeparator: prices.currency_decimal_separator,
-						thousandSeparator: prices.currency_thousand_separator,
-						prefix: prices.currency_prefix,
-						suffix: prices.currency_suffix,
-					} );
+					// Prices shown as entered can have more decimals than the store's (£0.317 − £0.207), so drop zeros
+					// past the store's decimals: £0.11, not £0.110.
+					value = formatPriceWithCurrency(
+						discount.amount,
+						{
+							code: prices.currency_code,
+							symbol: prices.currency_symbol,
+							minorUnit: config.storePriceDecimals,
+							decimalSeparator: prices.currency_decimal_separator,
+							thousandSeparator:
+								prices.currency_thousand_separator,
+							prefix: prices.currency_prefix,
+							suffix: prices.currency_suffix,
+						},
+						{ minorUnit: prices.currency_minor_unit }
+					);
 				}
 				return `${ context.prefix }${ value }${ context.suffix }`;
 			},

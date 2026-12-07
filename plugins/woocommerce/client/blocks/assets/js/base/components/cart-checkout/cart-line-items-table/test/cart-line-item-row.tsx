@@ -295,15 +295,18 @@ describe( 'CartLineItemRow — unit price', () => {
 		} );
 	} );
 
-	it( 'rounds a price with more decimals than the currency half up, like the classic cart', () => {
+	it( 'shows the unit price the Store API sends, in its own minor unit', () => {
 		const lineItem = buildLineItem();
-		lineItem.prices.raw_prices.price = '1995000';
-		lineItem.prices.raw_prices.regular_price = '1995000';
+		// A price entered as 1.995 and shown as entered: the server sends it with three decimals.
+		lineItem.prices.currency_minor_unit = 3;
+		lineItem.prices.price = '1995';
+		lineItem.prices.regular_price = '1995';
+		lineItem.prices.sale_price = '1995';
 
 		const { container } = renderRow( lineItem );
 
 		expect(
 			container.querySelector( '.wc-block-cart-item__prices' )
-		).toHaveTextContent( '$2.00' );
+		).toHaveTextContent( '$1.995' );
 	} );
 } );

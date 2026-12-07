@@ -4,47 +4,59 @@
 import type { CartItem } from '@woocommerce/types';
 import {
 	dinero,
-	halfUp,
-	subtract,
+	multiply,
 	transformScale,
 	toSnapshot,
+	halfUp,
 } from 'dinero.js';
 import { USD } from 'dinero.js/currencies'; // USD is used as a placeholder currency for arithmetic; actual formatting is handled elsewhere.
 
 /**
- * Calculate the per-unit sale amount from raw prices.
+ * How much a cart line saves: its regular price for the whole quantity minus the line total shown. Working from the line,
+ * not a rounded unit saving, keeps the two consistent (2 × £2.10 at 5% off saves £0.21, not 2 × £0.10). A line only
+ * counts as discounted when its shown unit prices differ, so a crossed-out price always comes with a saving.
  *
- * Rounds each price half up to the target precision before subtracting, so the amount saved is the difference between
- * the prices shown.
- *
- * @param prices          Cart item prices containing raw_prices.
- * @param targetPrecision The target currency minor unit precision.
- * @return Per-unit sale amount as a number, or 0 if no discount.
+ * @param prices          Item prices, including raw prices.
+ * @param quantity        Item quantity.
+ * @param lineSubtotal    The line total shown, in the totals' minor unit.
+ * @param targetPrecision The minor unit of the line totals.
+ * @return Line saving in the totals' minor unit, or 0 if the item isn't discounted.
  */
-export function calculateSaleAmount(
+export function calculateLineSaleAmount(
 	prices: CartItem[ 'prices' ],
+	quantity: number,
+	lineSubtotal: number,
 	targetPrecision: number
 ): number {
-	const rawPrecision =
-		typeof prices.raw_prices.precision === 'string'
-			? parseInt( prices.raw_prices.precision, 10 )
-			: prices.raw_prices.precision;
+	if (
+		parseInt( prices.regular_price, 10 ) <= parseInt( prices.price, 10 )
+	) {
+		return 0;
+	}
 
-	const toTargetPrecision = ( amount: string ) =>
+	const { raw_prices: rawPrices } = prices;
+	// Dinero only multiplies by whole numbers, so pass a fractional quantity (allowed by some extensions) as a scaled amount.
+	const quantityScale = ( String( quantity ).split( '.' )[ 1 ] || '' ).length;
+	const regularLine = toSnapshot(
 		transformScale(
-			dinero( {
-				amount: parseInt( amount, 10 ),
-				currency: USD,
-				scale: rawPrecision,
-			} ),
+			multiply(
+				dinero( {
+					amount: parseInt( rawPrices.regular_price, 10 ),
+					currency: USD,
+					scale:
+						typeof rawPrices.precision === 'string'
+							? parseInt( rawPrices.precision, 10 )
+							: rawPrices.precision,
+				} ),
+				{
+					amount: Math.round( quantity * 10 ** quantityScale ),
+					scale: quantityScale,
+				}
+			),
 			targetPrecision,
 			halfUp
-		);
-
-	return toSnapshot(
-		subtract(
-			toTargetPrecision( prices.raw_prices.regular_price ),
-			toTargetPrecision( prices.raw_prices.price )
 		)
 	).amount;
+
+	return Math.max( 0, regularLine - lineSubtotal );
 }
