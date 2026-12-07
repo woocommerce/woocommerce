@@ -196,6 +196,7 @@ class Send_Preview_Email_Test extends \Email_Editor_Integration_Test_Case {
 		};
 
 		$post = $this->factory->post->create_and_get();
+		$this->assertInstanceOf( \WP_Post::class, $post );
 
 		$this->assertSame( 'Overridden: test html', $preview->render_html( $post ) );
 	}
@@ -205,6 +206,7 @@ class Send_Preview_Email_Test extends \Email_Editor_Integration_Test_Case {
 	 */
 	public function testPreviewPostContextIsReset(): void {
 		$post           = $this->factory->post->create_and_get();
+		$this->assertInstanceOf( \WP_Post::class, $post );
 		$received_posts = array();
 
 		$filter = function ( $context, $email_post = null ) use ( &$received_posts ) {
@@ -231,6 +233,7 @@ class Send_Preview_Email_Test extends \Email_Editor_Integration_Test_Case {
 	 */
 	public function testPreviewPersonalizerContextReceivesPost(): void {
 		$post          = $this->factory->post->create_and_get();
+		$this->assertInstanceOf( \WP_Post::class, $post );
 		$received_post = null;
 
 		$filter = function ( $context, $email_post = null ) use ( &$received_post ) {
