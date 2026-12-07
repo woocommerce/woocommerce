@@ -164,6 +164,43 @@ class WC_Attribute_Functions_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox wc_get_attribute_taxonomies() returns an empty list without a database error when the attribute table does not exist yet.
+	 * @ddlInTransaction The test renames the attribute taxonomies table to simulate a first activation where the table does not exist yet; the table is renamed back in a finally block.
+	 */
+	public function test_wc_get_attribute_taxonomies_returns_empty_when_table_missing(): void {
+		global $wpdb;
+
+		$table_name   = $wpdb->prefix . 'woocommerce_attribute_taxonomies';
+		$backup_table = $table_name . '_test_backup';
+
+		// Clear the caches so the lookup reaches the database.
+		delete_transient( 'wc_attribute_taxonomies' );
+		wp_cache_delete( WC_Cache_Helper::get_cache_prefix( 'woocommerce-attributes' ) . 'attributes', 'woocommerce-attributes' );
+
+		// Simulate a first activation: the table does not exist yet.
+		$wpdb->query( $wpdb->prepare( 'RENAME TABLE %i TO %i', $table_name, $backup_table ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
+
+		try {
+			$ezsql_errors_before = count( $GLOBALS['EZSQL_ERROR'] ?? array() );
+			$taxonomies          = wc_get_attribute_taxonomies();
+
+			$this->assertSame( array(), $taxonomies );
+			$this->assertSame(
+				$ezsql_errors_before,
+				count( $GLOBALS['EZSQL_ERROR'] ?? array() ),
+				'No database error should be raised for the missing table.'
+			);
+		} finally {
+			$wpdb->query( $wpdb->prepare( 'RENAME TABLE %i TO %i', $backup_table, $table_name ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
+			delete_transient( 'wc_attribute_taxonomies' );
+			wp_cache_delete( WC_Cache_Helper::get_cache_prefix( 'woocommerce-attributes' ) . 'attributes', 'woocommerce-attributes' );
+		}
+
+		// Once the table is back, attributes are readable again (no stale empty cache).
+		$this->assertIsArray( wc_get_attribute_taxonomies() );
+	}
+
+	/**
 	 * Test wc_get_attribute_taxonomy_labels() function.
 	 * Even empty arrays should be cached.
 	 */
