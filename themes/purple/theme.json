@@ -200,7 +200,6 @@
 		"useRootPaddingAwareAlignments": true
 	},
 	"styles": {
-		"css": ".wp-block-table td, .wp-block-table th { border-color: var(--wp--preset--color--theme-6); } .wp-block-table th { font-weight: 600; }",
 		"blocks": {
 			"core/accordion-heading": {
 				"color": {
@@ -539,7 +538,33 @@
 				}
 			},
 			"woocommerce/product-filters": {
-				"css": "--wc-product-filter-block-spacing: 0;"
+				"css": "--wc-product-filter-block-spacing: 0;",
+				"elements": {
+					"button": {
+						"color": {
+							"background": "transparent",
+							"text": "var(--wp--custom--outline-button-color)"
+						},
+						"border": {
+							"color": "currentColor",
+							"width": "1px",
+							"style": "solid"
+						},
+						"spacing": {
+							"padding": {
+								"top": "calc(0.75rem - 1px)",
+								"bottom": "calc(0.75rem - 1px)",
+								"left": "calc(1.25rem - 1px)",
+								"right": "calc(1.25rem - 1px)"
+							}
+						},
+						":hover": {
+							"color": {
+								"background": "color-mix(in srgb, currentColor 5%, transparent)"
+							}
+						}
+					}
+				}
 			},
 			"woocommerce/product-gallery": {
 				"spacing": {
@@ -562,23 +587,16 @@
 				},
 				"elements": {
 					"select": {
-						"color": {
-							"background": "transparent",
-							"text": "var(--wp--preset--color--theme-2)"
-						},
 						"border": {
 							"color": "transparent",
-							"width": "0px",
-							"style": "solid"
-						},
-						"typography": {
-							"fontWeight": "300",
-							"fontFamily": "inherit"
+							"width": "0px"
 						},
 						"spacing": {
 							"padding": {
-								"left": "0",
-								"right": "var(--wp--preset--spacing--10)"
+								"top": "0",
+								"right": "var(--wp--preset--spacing--10)",
+								"bottom": "0",
+								"left": "0"
 							}
 						}
 					}
@@ -762,6 +780,31 @@
 			"textInput": {
 				"border": {
 					"color": "var(--wp--preset--color--theme-6)"
+				}
+			},
+			"select": {
+				"color": {
+					"background": "transparent",
+					"text": "var(--wp--preset--color--theme-2)"
+				},
+				"border": {
+					"color": "color-mix(in srgb, currentColor 30%, transparent)",
+					"radius": "0",
+					"width": "1px",
+					"style": "solid"
+				},
+				"typography": {
+					"fontSize": ".875em",
+					"fontWeight": "300",
+					"fontFamily": "inherit"
+				},
+				"spacing": {
+					"padding": {
+						"top": "var(--wp--preset--spacing--10)",
+						"left": "var(--wp--preset--spacing--10)",
+						"bottom": "var(--wp--preset--spacing--10)",
+						"right": "var(--wp--preset--spacing--10)"
+					}
 				}
 			}
 		},

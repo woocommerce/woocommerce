@@ -3,7 +3,7 @@
  */
 import { store, getContext, useLayoutEffect } from '@wordpress/interactivity';
 import '@woocommerce/stores/woocommerce/products';
-import type { Store as WooCommerce } from '@woocommerce/stores/woocommerce/cart';
+import type { Store as WooCommerce } from '@woocommerce/stores/woocommerce';
 import type { ProductsStore } from '@woocommerce/stores/woocommerce/products';
 
 /**
@@ -167,7 +167,7 @@ const productButtonStore = {
 
 			// Todo: Use the module exports instead of `store()` once the
 			// woocommerce store is public.
-			yield import( '@woocommerce/stores/woocommerce/cart' );
+			yield import( '@woocommerce/stores/woocommerce' );
 
 			const { actions } = store< WooCommerce >(
 				'woocommerce',
@@ -177,13 +177,13 @@ const productButtonStore = {
 
 			const context = getContext< Context >();
 
-			// Pass quantityToAdd as a delta. The cart store will add this
-			// to the current quantity, ensuring rapid clicks compound correctly.
+			// Pass the quantity to add as the delta `quantity`. The cart store
+			// adds it to the current quantity, ensuring rapid clicks compound
+			// correctly.
 			yield actions.addCartItem(
 				{
 					id: product.id,
-					quantityToAdd: context.quantityToAdd,
-					type: product.type,
+					quantity: context.quantityToAdd,
 				},
 				{
 					showCartUpdatesNotices: false,
@@ -191,17 +191,6 @@ const productButtonStore = {
 			);
 
 			context.displayViewCart = true;
-		},
-		*refreshCartItems() {
-			// Todo: Use the module exports instead of `store()` once the
-			// woocommerce store is public.
-			yield import( '@woocommerce/stores/woocommerce/cart' );
-			const { actions } = store< WooCommerce >(
-				'woocommerce',
-				{},
-				{ lock: universalLock }
-			);
-			void actions.refreshCartItems();
 		},
 		handleAnimationEnd( event: AnimationEvent ) {
 			const context = getContext< Context >();

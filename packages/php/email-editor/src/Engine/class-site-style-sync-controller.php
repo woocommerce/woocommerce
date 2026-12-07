@@ -28,6 +28,13 @@ class Site_Style_Sync_Controller {
 	private ?WP_Theme_JSON $site_theme = null;
 
 	/**
+	 * ID of the site the site theme data belongs to.
+	 *
+	 * @var int|null
+	 */
+	private ?int $site_theme_blog_id = null;
+
+	/**
 	 * Base theme data for fallback lookups
 	 *
 	 * @var array|null
@@ -142,7 +149,19 @@ class Site_Style_Sync_Controller {
 	 * @return WP_Theme_JSON
 	 */
 	private function get_site_theme(): WP_Theme_JSON {
-		if ( null === $this->site_theme ) {
+		$blog_id = get_current_blog_id();
+		if ( null === $this->site_theme || $blog_id !== $this->site_theme_blog_id ) {
+			$site_changed = null !== $this->site_theme_blog_id && $blog_id !== $this->site_theme_blog_id;
+			if ( is_multisite() ) {
+				if ( $site_changed || ms_is_switched() ) {
+					Theme_Json_Cache::clean();
+				}
+				if ( ms_is_switched() ) {
+					Theme_Json_Cache::clean_on_next_blog_switch();
+				}
+			}
+			$this->site_theme_blog_id = $blog_id;
+
 			// Get only the theme and user customizations (e.g. from site editor).
 			$this->site_theme = new WP_Theme_JSON();
 			$this->site_theme->merge( WP_Theme_JSON_Resolver::get_theme_data() );
@@ -177,9 +196,16 @@ class Site_Style_Sync_Controller {
 	private function sync_settings_data( array $site_settings ): array {
 		$email_settings = array();
 
-		// Sync color palette.
+		// Sync color palette, without the colors email clients can’t render.
 		if ( isset( $site_settings['color']['palette'] ) ) {
-			$email_settings['color']['palette'] = $site_settings['color']['palette'];
+			$email_settings['color']['palette'] = array_values(
+				array_filter(
+					$site_settings['color']['palette'],
+					function ( $preset ) {
+						return $this->is_usable_color( $preset['color'] ?? null );
+					}
+				)
+			);
 		}
 
 		return $email_settings;
@@ -244,6 +270,9 @@ class Site_Style_Sync_Controller {
 	/**
 	 * Convert site color styles to email format
 	 *
+	 * Returns nothing when email clients can’t render one of the colors, so the email theme’s own
+	 * text and background apply together. One site color on the other default can be unreadable.
+	 *
 	 * @param array $color_styles Site color styles.
 	 * @return array Email-compatible color styles.
 	 */
@@ -253,7 +282,30 @@ class Site_Style_Sync_Controller {
 		$this->resolve_and_assign( $color_styles, 'background', $email_colors );
 		$this->resolve_and_assign( $color_styles, 'text', $email_colors );
 
+		foreach ( $email_colors as $color ) {
+			if ( ! $this->is_usable_color( $color ) ) {
+				return array();
+			}
+		}
+
 		return $email_colors;
+	}
+
+	/**
+	 * Whether the email can use a site color.
+	 *
+	 * Either email clients can render it, or it points at a palette color. Only the renderer sees
+	 * the whole email palette, so it swaps such a reference for its color or leaves it out.
+	 *
+	 * @param mixed $color Color value from the site theme.
+	 * @return bool
+	 */
+	private function is_usable_color( $color ): bool {
+		if ( is_string( $color ) && 1 === preg_match( '/^var\(--wp--preset--color--[\w-]+\)$/', trim( $color ) ) ) {
+			return true;
+		}
+
+		return Styles_Helper::is_email_safe_color( $color );
 	}
 
 	/**

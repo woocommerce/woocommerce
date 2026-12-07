@@ -656,15 +656,17 @@ export function corruptEmailLinkKey( link: string ): string {
 }
 
 /**
- * Text the email footer renders for a signup bound to an account.
+ * Footer text in the signed-up and back-in-stock emails.
+ *
+ * `unsubscribe` only renders in the signed-up email, for guests or when the account page can't be reached.
  *
  * @see templates/emails/customer-stock-notification.php
  * @see templates/emails/customer-stock-notification-verified.php
  */
 export const BIS_EMAIL_FOOTER = {
-	loggedIn:
-		/To manage your notifications, click here to log in to your account\./,
-	guest: /To stop receiving these messages, click here to unsubscribe\./,
+	manage: /Manage notifications/,
+	unsubscribe:
+		/To stop receiving these messages, click here to unsubscribe\./,
 } as const;
 
 /**
@@ -798,6 +800,7 @@ export const BIS_EMAIL_LINKS = {
 	// Product CTA in the back-in-stock email; verification link in the verify email.
 	actionButton: '#notification__action_button',
 	unsubscribe: '#notification__unsubscribe_link',
+	manage: '#notification__manage_link',
 } as const;
 
 /**
@@ -1083,18 +1086,13 @@ export async function getEmailLinkById(
 /**
  * Run any pending Action Scheduler jobs via the process-waiting-actions mu-plugin.
  *
- * wp-env has no mail transport, so `wp_mail()` returns false even though WP
- * Mail Logging has already captured the message. A failed send cancels the
- * sign-up instead of marking it sent, so `wp_mail()` is short-circuited to
- * report success for this context through the `e2e-filters` cookie. It is
- * scoped here rather than in the helper plugin because other specs assert
- * the failure path.
+ * The E2E test helper plugin makes the batch's emails report as sent, so the
+ * sign-up is marked sent whichever request runs the batch.
  *
  * @param {Page} page Playwright page (can be on any URL).
  */
 export async function triggerStockNotificationsBatch(
 	page: Page
 ): Promise< void > {
-	await setFilterValue( page, 'pre_wp_mail', true );
 	await page.goto( '?process-waiting-actions' );
 }
