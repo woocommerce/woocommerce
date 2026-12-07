@@ -365,7 +365,13 @@ class UpdateUtils {
 
 			if ( 'create' === $action ) {
 				$quantity = isset( $request_data['quantity'] ) ? $request_data['quantity'] : 1;
-				$total    = wc_get_price_excluding_tax( $product, array( 'qty' => $quantity ) );
+				$total    = wc_get_price_excluding_tax(
+					$product,
+					array(
+						'qty'  => $quantity,
+						'line' => true,
+					)
+				);
 				$item->set_total( $total );
 				$item->set_subtotal( $total );
 			}

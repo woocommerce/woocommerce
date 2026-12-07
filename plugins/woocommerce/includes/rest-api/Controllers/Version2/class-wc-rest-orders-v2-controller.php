@@ -1036,6 +1036,7 @@ class WC_REST_Orders_V2_Controller extends WC_REST_CRUD_Controller {
 					$product,
 					array(
 						'qty'          => $quantity,
+						'line'         => true,
 						'order'        => $order,
 						'tax_location' => $order ? $order->get_taxable_location() : array(),
 					)

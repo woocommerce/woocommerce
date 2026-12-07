@@ -572,9 +572,14 @@ class WC_Abstract_Order_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox 'add_product' passes the order supplied in '$args' to 'wc_get_price_excluding_tax', and uses the obtained price as total and subtotal for the line item.
+	 * @testdox add_product passes its own order by default, preserves explicit order context, and uses the returned price.
+	 * @testWith ["default"]
+	 *           ["override"]
+	 *           ["null"]
+	 *
+	 * @param string $context Whether order context is omitted, overridden, or explicitly null.
 	 */
-	public function test_add_product_passes_order_to_wc_get_price_excluding_tax() {
+	public function test_add_product_passes_order_to_wc_get_price_excluding_tax( string $context ): void {
 		$product_passed_to_get_price = false;
 		$args_passed_to_get_price    = false;
 
@@ -608,13 +613,114 @@ class WC_Abstract_Order_Test extends WC_Unit_Test_Case {
 		$product->save();
 
 		$order = wc_create_order();
+		$args  = array();
 
-		$order->add_product( $product, 1, array( 'order' => $order ) );
+		$expected_order = $order;
+		if ( 'override' === $context ) {
+			$expected_order = wc_create_order();
+			$args['order']  = $expected_order;
+		} elseif ( 'null' === $context ) {
+			$expected_order = null;
+			$args['order']  = null;
+		}
+
+		$order->add_product( $product, 1, $args );
 
 		$this->assertSame( $product, $product_passed_to_get_price );
-		$this->assertSame( $order, $args_passed_to_get_price['order'] );
+		$this->assertSame( $expected_order, $args_passed_to_get_price['order'] );
 		$this->assertEquals( 1234, $order_item->passed_props['total'] );
 		$this->assertEquals( 1234, $order_item->passed_props['subtotal'] );
+	}
+
+	/**
+	 * @testdox A customerless refund can add a taxable product using its parent order's tax location.
+	 * @testWith [true, 100]
+	 *           [false, 99.173554]
+	 *
+	 * @param bool  $adjust_prices Whether prices adjust to the order's tax location.
+	 * @param float $expected_net Expected line price before tax.
+	 */
+	public function test_add_product_to_customerless_refund( bool $adjust_prices, float $expected_net ): void {
+		update_option( 'woocommerce_calc_taxes', 'yes' );
+		update_option( 'woocommerce_prices_include_tax', 'yes' );
+		update_option( 'woocommerce_tax_round_at_subtotal', 'no' );
+		update_option( 'woocommerce_default_country', 'GB' );
+		update_option( 'woocommerce_tax_based_on', TaxBasedOn::SHIPPING );
+
+		if ( ! $adjust_prices ) {
+			add_filter( 'woocommerce_adjust_non_base_location_prices', '__return_false' );
+		}
+
+		$rates = array(
+			'GB' => 20,
+			'NL' => 21,
+		);
+		foreach ( $rates as $country => $rate ) {
+			WC_Tax::_insert_tax_rate(
+				array(
+					'tax_rate_country'  => $country,
+					'tax_rate'          => $rate,
+					'tax_rate_priority' => 1,
+				)
+			);
+		}
+
+		$product = WC_Helper_Product::create_simple_product( true, array( 'regular_price' => '120' ) );
+		$order   = wc_create_order();
+		$order->set_billing_country( 'NL' );
+		$order->set_shipping_country( 'NL' );
+		$order->save();
+
+		$sut = new WC_Order_Refund();
+		$sut->set_parent_id( $order->get_id() );
+		$sut->save();
+		$item = $sut->get_item( $sut->add_product( $product ) );
+
+		$this->assertInstanceOf( WC_Order_Item_Product::class, $item );
+		$this->assertEqualsWithDelta( $expected_net, (float) $item->get_total(), 0.000001 );
+		$this->assertEqualsWithDelta( $expected_net, (float) $item->get_subtotal(), 0.000001 );
+	}
+
+	/**
+	 * @testdox An order without address getters can add a taxable product using the store or explicit tax location.
+	 * @testWith ["shipping", false]
+	 *           ["billing", false]
+	 *           ["base", false]
+	 *           ["shipping", true]
+	 *
+	 * @param string $tax_based_on Tax location setting.
+	 * @param bool   $override_location Whether to supply an explicit tax location.
+	 */
+	public function test_add_product_to_order_without_address_getters( string $tax_based_on, bool $override_location ): void {
+		update_option( 'woocommerce_calc_taxes', 'yes' );
+		update_option( 'woocommerce_prices_include_tax', 'yes' );
+		update_option( 'woocommerce_tax_round_at_subtotal', 'no' );
+		update_option( 'woocommerce_default_country', 'GB' );
+		update_option( 'woocommerce_tax_based_on', $tax_based_on );
+
+		$rates = array(
+			'GB' => 20,
+			'NL' => 21,
+		);
+		foreach ( $rates as $country => $rate ) {
+			WC_Tax::_insert_tax_rate(
+				array(
+					'tax_rate_country'  => $country,
+					'tax_rate'          => $rate,
+					'tax_rate_priority' => 1,
+				)
+			);
+		}
+
+		$product = WC_Helper_Product::create_simple_product( true, array( 'regular_price' => '120' ) );
+		$sut     = new class() extends WC_Abstract_Order {
+		};
+		$args    = $override_location ? array( 'tax_location' => array( 'country' => 'NL' ) ) : array();
+		$item    = $sut->get_item( $sut->add_product( $product, 1, $args ) );
+
+		$this->assertInstanceOf( WC_Order_Item_Product::class, $item );
+		$this->assertEqualsWithDelta( 100, (float) $item->get_total(), 0.000001 );
+		$this->assertSame( $override_location ? 'NL' : 'GB', $sut->get_taxable_location( $args['tax_location'] ?? array() )['country'] );
 	}
 
 	/**
