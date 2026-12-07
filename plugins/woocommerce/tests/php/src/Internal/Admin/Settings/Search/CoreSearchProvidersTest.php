@@ -46,8 +46,14 @@ class CoreSearchProvidersTest extends WC_Unit_Test_Case {
 	 */
 	private function get_sources( string $folder ): string {
 		$files = array();
-		foreach ( array( 'js', 'jsx', 'ts', 'tsx' ) as $extension ) {
-			$files = array_merge( $files, (array) glob( self::CLIENT_DIR . $folder . '/*.' . $extension ) );
+		if ( is_dir( self::CLIENT_DIR . $folder ) ) {
+			$iterator = new \RecursiveIteratorIterator( new \RecursiveDirectoryIterator( self::CLIENT_DIR . $folder, \FilesystemIterator::SKIP_DOTS ) );
+			foreach ( $iterator as $file ) {
+				$path = wp_normalize_path( $file->getPathname() );
+				if ( preg_match( '/\.(js|jsx|ts|tsx)$/', $path ) && ! preg_match( '#/(test|__tests__)/|\.test\.#', $path ) ) {
+					$files[] = $path;
+				}
+			}
 		}
 		if ( empty( $files ) ) {
 			$this->markTestSkipped( 'The source code of the admin client is not available.' );
@@ -55,6 +61,41 @@ class CoreSearchProvidersTest extends WC_Unit_Test_Case {
 
 		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- Local files.
 		return implode( "\n", array_map( 'file_get_contents', $files ) );
+	}
+
+	/**
+	 * Descriptions written for the search, which the screens don't show: they say what is in a part of a screen.
+	 */
+	private const DESCRIPTIONS_FOR_SEARCH = array(
+		'Enable, set up and reorder the payment methods that customers can use at checkout.',
+		'Direct bank transfer, check payments and cash on delivery.',
+		'Other payment extensions that are available for your business location.',
+	);
+
+	/**
+	 * Assert that the texts of some provider rows are in the scripts of their screen, as whole strings.
+	 *
+	 * @param array[] $rows    The rows.
+	 * @param string  $sources The source code of the scripts.
+	 */
+	private function assert_texts_exist( array $rows, string $sources ): void {
+		$texts = array();
+		foreach ( $rows as $row ) {
+			foreach ( array( 'title', 'group', 'section_label', 'description' ) as $field ) {
+				$text = $row[ $field ] ?? '';
+				if ( '' !== $text && ! in_array( $text, self::DESCRIPTIONS_FOR_SEARCH, true ) ) {
+					$texts[] = $text;
+				}
+			}
+		}
+
+		$this->assertNotEmpty( $texts );
+		foreach ( array_unique( $texts ) as $text ) {
+			$this->assertTrue(
+				str_contains( $sources, "'" . str_replace( "'", "\\'", $text ) . "'" ) || str_contains( $sources, '"' . $text . '"' ),
+				sprintf( 'The text "%s" is not in the scripts of its screen: update CoreSearchProviders, or DESCRIPTIONS_FOR_SEARCH if it is written for the search.', $text )
+			);
+		}
 	}
 
 	/**
@@ -100,6 +141,20 @@ class CoreSearchProvidersTest extends WC_Unit_Test_Case {
 		foreach ( $class_names as $class_name ) {
 			$this->assertStringContainsString( $class_name, $sources );
 		}
+	}
+
+	/**
+	 * @testdox Should use the texts that the script of the Payments screen shows.
+	 */
+	public function test_payments_texts_exist(): void {
+		$this->assert_texts_exist( $this->sut->get_payments_rows(), $this->get_sources( 'settings-payments' ) );
+	}
+
+	/**
+	 * @testdox Should use the texts that the script of the Site visibility screen shows.
+	 */
+	public function test_site_visibility_texts_exist(): void {
+		$this->assert_texts_exist( $this->sut->get_site_visibility_rows(), $this->get_sources( 'launch-your-store/settings' ) );
 	}
 
 	/**

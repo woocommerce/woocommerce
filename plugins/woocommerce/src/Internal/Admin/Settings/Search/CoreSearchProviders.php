@@ -17,7 +17,8 @@ defined( 'ABSPATH' ) || exit;
  * Settings search providers for the core settings screens that draw their own UI.
  *
  * The texts and the selectors are copies of the ones in the scripts that render each screen.
- * CoreSearchProvidersTest checks that the selectors and the routes still exist in those scripts.
+ * CoreSearchProvidersTest checks that the texts, the selectors and the routes still exist in those scripts.
+ * The exceptions are a few descriptions of parts of the Payments screen, which are written for the search.
  */
 class CoreSearchProviders {
 
