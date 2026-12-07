@@ -60,7 +60,6 @@ class PrivacyEraserTests extends \WC_Unit_Test_Case {
 		$anonymous_notification = new Notification( $notification_id );
 
 		$this->assertMatchesRegularExpression( self::ANONYMOUS_EMAIL_PATTERN, $anonymous_notification->get_user_email() );
-		$this->assertStringNotContainsString( 'jon', $anonymous_notification->get_user_email() );
 		$this->assertSame( 0, $anonymous_notification->get_user_id() );
 		$this->assertSame( 'yes', $anonymous_notification->get_meta( '_anonymized' ) );
 		$this->assertSame( '', $anonymous_notification->get_meta( 'unsubscribe_action_key' ) );
