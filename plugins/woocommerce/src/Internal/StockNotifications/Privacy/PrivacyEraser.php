@@ -206,6 +206,25 @@ class PrivacyEraser extends \WC_Abstract_Privacy {
 	}
 
 	/**
+	 * Check that a sign-up no longer holds the customer's personal data, reading it again from the data store.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @param int               $notification_id The notification ID.
+	 * @param array<int|string> $customer        The `customer` query values from `get_customer()`.
+	 *
+	 * @return bool True when the sign-up is gone or no longer belongs to the customer.
+	 */
+	private static function is_erased( int $notification_id, array $customer ): bool {
+		try {
+			return ! self::belongs_to_customer( new Notification( $notification_id ), $customer );
+		} catch ( \Exception $e ) {
+			// The data store throws when the sign-up no longer exists.
+			return true;
+		}
+	}
+
+	/**
 	 * Erase customer stock notification data for a given email address and the account it belongs to.
 	 *
 	 * Pending (unconfirmed) notifications are deleted. The rest get an anonymized email, shared by all of
@@ -269,6 +288,18 @@ class PrivacyEraser extends \WC_Abstract_Privacy {
 				$notification->update_meta_data( 'unsubscribe_action_key', '' );
 				$notification->save();
 			}
+
+			// Neither delete() nor save() reports a failed write, so check what was stored.
+			if ( ! self::is_erased( (int) $notification_id, $customer ) ) {
+				$response['messages'][] = sprintf(
+				/* translators: %d the numeric notification ID */
+					__( 'Back-in-stock notification %d contains personal data but could not be erased.', 'woocommerce' ),
+					(int) $notification_id
+				);
+				$response['items_retained'] = true;
+				continue;
+			}
+
 			$response['messages'][] = sprintf(
 			/* translators: %d the numeric product ID */
 				__( 'Removed back-in-stock notification for product id: %d', 'woocommerce' ),

@@ -151,6 +151,38 @@ class PrivacyEraserTests extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should report a $status notification as retained when its $statement fails.
+	 *
+	 * @testWith ["pending", "DELETE"]
+	 *           ["active", "UPDATE"]
+	 *
+	 * @param string $status    The notification status.
+	 * @param string $statement The SQL statement to make fail.
+	 */
+	public function test_privacy_eraser_reports_failed_write_as_retained( string $status, string $statement ): void {
+		global $wpdb;
+
+		$notification = new Notification();
+		$notification->set_user_email( 'jon@doe.com' );
+		$notification->set_product_id( 1 );
+		$notification->set_status( $status );
+		$notification_id = $notification->save();
+
+		$table = $wpdb->prefix . 'wc_stock_notifications';
+		add_filter(
+			'query',
+			fn( $query ) => 0 === strpos( $query, $statement ) && false !== strpos( $query, "`{$table}`" ) ? '' : $query
+		);
+
+		$response = PrivacyEraser::erase_notification_data( 'jon@doe.com' );
+
+		$this->assertFalse( $response['items_removed'] );
+		$this->assertTrue( $response['items_retained'] );
+		$this->assertSame( array( "Back-in-stock notification {$notification_id} contains personal data but could not be erased." ), $response['messages'] );
+		$this->assertSame( 'jon@doe.com', ( new Notification( $notification_id ) )->get_user_email() );
+	}
+
+	/**
 	 * @testdox Should give each erased customer a different placeholder email.
 	 */
 	public function test_privacy_eraser_uses_distinct_placeholder_per_erasure(): void {
