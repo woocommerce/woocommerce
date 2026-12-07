@@ -1220,7 +1220,7 @@ Display the stock status of a product.
 - **Category:** woocommerce-product-elements
 - **Ancestor:** woocommerce/all-products, woocommerce/single-product, woocommerce/product-template, core/post-template
 - **Supports:** color (background, gradients, text), interactivity, spacing (margin, padding), typography (fontSize, lineHeight), ~~html~~
-- **Attributes:** isDescendantOfAllProducts
+- **Attributes:** hideWhenInStock, isDescendantOfAllProducts
 
 ## Product Summary - woocommerce/product-summary
 

@@ -10,4 +10,9 @@
 	&:empty {
 		@include visually-hidden;
 	}
+
+	// "Only show low or no stock" hides the block for the picked variation.
+	&[hidden] {
+		display: none;
+	}
 }

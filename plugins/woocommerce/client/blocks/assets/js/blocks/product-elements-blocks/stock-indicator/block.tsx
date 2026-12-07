@@ -28,15 +28,24 @@ type Props = BlockAttributes & HTMLAttributes< HTMLDivElement >;
  * @param product             The product.
  * @param availabilityText    The stock availability text.
  * @param selectedProductType The selected product type.
+ * @param hideWhenInStock     Whether to hide the block for in stock products that are not low on stock.
  * @return True if stock indicator should be visible.
  */
 const isStockIndicatorVisible = (
 	product: ProductResponseItem,
 	availabilityText: string,
-	selectedProductType: string | undefined
+	selectedProductType: string | undefined,
+	hideWhenInStock: boolean | undefined
 ) => {
 	// If we have product data, rely on availability text.
 	if ( product.id !== 0 ) {
+		if (
+			hideWhenInStock &&
+			product.stock_availability.class === 'in-stock' &&
+			product.low_stock_remaining === null
+		) {
+			return false;
+		}
 		return availabilityText !== '';
 	}
 
@@ -64,7 +73,8 @@ export const Block = ( props: Props ): JSX.Element | null => {
 		! isStockIndicatorVisible(
 			product,
 			availabilityText,
-			currentProductType?.slug
+			currentProductType?.slug,
+			props.hideWhenInStock
 		)
 	) {
 		return null;
@@ -100,9 +110,13 @@ export const Block = ( props: Props ): JSX.Element | null => {
 	);
 };
 
-const StockIndicatorBlock: React.FC< Props > = ( props ) => {
+const StockIndicatorBlock: React.FC< Props & { postId?: number } > = (
+	props
+) => {
 	const { product } = useProductDataContext();
-	if ( product.id === 0 ) {
+	// Without a product, such as in the Single Product template, show a placeholder.
+	// With a post ID, such as in Product Collection in the editor, load the real product.
+	if ( product.id === 0 && ! props.postId ) {
 		return <Block { ...props } />;
 	}
 	return withProductDataContext( Block )( props );

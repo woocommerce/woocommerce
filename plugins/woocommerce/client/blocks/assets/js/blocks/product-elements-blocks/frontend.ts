@@ -31,6 +31,17 @@ type Context = {
 store(
 	'woocommerce/product-elements',
 	{
+		state: {
+			// Used by Stock Indicator's "Hide when in stock" setting. Low stock still shows.
+			get isStockIndicatorHidden(): boolean {
+				const product = productsState.productInContext;
+
+				return (
+					product?.stock_availability.class === 'in-stock' &&
+					product.low_stock_remaining === null
+				);
+			},
+		},
 		callbacks: {
 			updateValue: () => {
 				const product = productsState.productInContext;
