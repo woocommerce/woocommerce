@@ -32,8 +32,8 @@ class ProductFilterTaxonomyTest extends WC_Unit_Test_Case {
 		parent::setUp();
 
 		// The container keeps the product_cat hierarchy map across tests, and nothing here clears it when
-		// terms are created or deleted. Clear it before and after, so this class neither reads a stale
-		// map nor leaves its own behind.
+		// terms are created or deleted. The WC_Unit_Test_Case teardown drops it after each test, but a
+		// class that extends WP_UnitTestCase directly can leave one behind, so clear it before as well.
 		wc_get_container()->get( TaxonomyHierarchyData::class )->clear_cache( 'product_cat' );
 
 		add_filter( 'woocommerce_pre_product_filter_data', array( $this, 'filter_product_filter_data' ), 10, 4 );
@@ -46,8 +46,6 @@ class ProductFilterTaxonomyTest extends WC_Unit_Test_Case {
 		foreach ( $this->term_ids as $term_id ) {
 			wp_delete_term( $term_id, 'product_cat' );
 		}
-
-		wc_get_container()->get( TaxonomyHierarchyData::class )->clear_cache( 'product_cat' );
 
 		parent::tearDown();
 	}
