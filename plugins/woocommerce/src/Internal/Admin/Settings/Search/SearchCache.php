@@ -18,9 +18,10 @@ defined( 'ABSPATH' ) || exit;
  * Each item is stored with a key that describes what it was built from. An item is only used while the key
  * it's read with is the one it was stored with, and until it expires.
  *
- * What is collected depends on the language of the user, since the texts are translated, and on their roles,
- * since settings screens can show different things to different users. So each language and set of roles
- * has its own items.
+ * What is collected depends on the language of the request, since the texts are translated, and on the
+ * capabilities of the user, since settings screens can show different things to different users. So each
+ * language and set of capabilities has its own items. Capabilities granted on the fly by a user_has_cap filter
+ * are not part of the set.
  */
 class SearchCache {
 
@@ -67,7 +68,7 @@ class SearchCache {
 	}
 
 	/**
-	 * Check if an item is stored with a given key, without reading the item itself.
+	 * Check if an item is stored with a given key, without uncompressing it.
 	 *
 	 * @since 11.6.0
 	 *
@@ -76,7 +77,9 @@ class SearchCache {
 	 * @return bool
 	 */
 	public function has( string $name, string $key ): bool {
-		return get_transient( $this->get_transient_name( $name . '|key' ) ) === $key;
+		$item = get_transient( $this->get_transient_name( $name ) );
+
+		return is_array( $item ) && ( $item['key'] ?? null ) === $key;
 	}
 
 	/**
@@ -102,8 +105,6 @@ class SearchCache {
 			),
 			$expiration
 		);
-		// A copy of the key alone, so that has() doesn't need to read the whole item.
-		set_transient( $this->get_transient_name( $name . '|key' ), $key, $expiration );
 	}
 
 	/**
@@ -134,7 +135,16 @@ class SearchCache {
 	private function uncompress( string $compressed ): mixed {
 		// phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_decode -- See compress().
 		$binary = base64_decode( $compressed, true );
-		$raw    = false === $binary || ! function_exists( 'gzuncompress' ) ? false : gzuncompress( $binary );
+		$raw    = false;
+		if ( false !== $binary && function_exists( 'gzuncompress' ) ) {
+			// Corrupt data makes gzuncompress() raise a warning besides returning false, and false is enough here.
+			set_error_handler( fn() => true ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_set_error_handler
+			try {
+				$raw = gzuncompress( $binary );
+			} finally {
+				restore_error_handler();
+			}
+		}
 
 		// phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.serialize_unserialize -- Only arrays and scalars are stored, and objects are refused.
 		return false === $raw ? null : unserialize( $raw, array( 'allowed_classes' => false ) );
@@ -161,6 +171,8 @@ class SearchCache {
 					get_stylesheet(),
 					wc_tax_enabled(),
 					wc_shipping_enabled(),
+					// Each tax class has its own section in the Tax tab, and classes can be added through the REST API.
+					wc_tax_enabled() ? \WC_Tax::get_tax_class_slugs() : array(),
 				)
 			)
 		);
@@ -221,18 +233,26 @@ class SearchCache {
 	}
 
 	/**
-	 * Get the name of the transient of an item, for the language and roles of the current user.
+	 * Get the name of the transient of an item, for the language of the request and the capabilities of the current user.
 	 *
 	 * @param string $name The name of the item.
 	 * @return string
 	 */
 	private function get_transient_name( string $name ): string {
-		$user  = wp_get_current_user();
-		$roles = $user->roles;
-		sort( $roles );
-		// The language the texts are collected in, which can be the user's or the site's depending on the request.
-		$context = determine_locale() . '|' . implode( ',', $roles ) . '|' . ( is_super_admin( $user->ID ) ? '1' : '0' );
+		return self::TRANSIENT_PREFIX . md5( $this->get_context() . '|' . $name );
+	}
 
-		return self::TRANSIENT_PREFIX . md5( $context . '|' . $name );
+	/**
+	 * Get what the collected settings depend on besides the store: the language the texts are collected in, which
+	 * can be the user's or the site's depending on the request, and the capabilities of the user, roles included.
+	 *
+	 * @return string
+	 */
+	private function get_context(): string {
+		$user         = wp_get_current_user();
+		$capabilities = array_keys( array_filter( $user->allcaps ) );
+		sort( $capabilities );
+
+		return determine_locale() . '|' . md5( implode( ',', $capabilities ) ) . '|' . ( is_super_admin( $user->ID ) ? '1' : '0' );
 	}
 }

@@ -3,6 +3,7 @@ declare( strict_types = 1 );
 
 namespace Automattic\WooCommerce\Tests\Internal\Admin\Settings\Search;
 
+use Automattic\Jetpack\Constants;
 use Automattic\WooCommerce\Internal\Admin\Settings\Search\SearchCache;
 use Automattic\WooCommerce\Internal\Admin\Settings\Search\SearchOptions;
 use Automattic\WooCommerce\Internal\Admin\Settings\Search\SearchProviderRegistry;
@@ -177,6 +178,10 @@ class SearchCacheTest extends WC_Unit_Test_Case {
 	 * @testdox Should store the items compressed, and read them back as they were.
 	 */
 	public function test_compressed_items(): void {
+		if ( ! function_exists( 'gzcompress' ) ) {
+			$this->markTestSkipped( 'zlib is not available, and items are then stored uncompressed.' );
+		}
+
 		$cache = new SearchCache();
 		$data  = array(
 			'entries' => array_fill(
@@ -213,7 +218,55 @@ class SearchCacheTest extends WC_Unit_Test_Case {
 		global $wpdb;
 		$names = $wpdb->get_col( "SELECT option_name FROM {$wpdb->options} WHERE option_name LIKE '\\_transient\\_wc\\_settings\\_search\\_%'" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
 
-		return array_map( fn( $name ) => get_transient( substr( $name, strlen( '_transient_' ) ) ), $names );
+		$transients = array();
+		foreach ( $names as $name ) {
+			$transient                = substr( $name, strlen( '_transient_' ) );
+			$transients[ $transient ] = get_transient( $transient );
+		}
+
+		return $transients;
+	}
+
+	/**
+	 * @testdox Should treat a stored item that can't be uncompressed, or that holds an object, as not stored.
+	 * @testWith ["not base64 !"]
+	 *           ["bm90IGNvbXByZXNzZWQ="]
+	 *           ["object"]
+	 *
+	 * @param string $compressed What to store instead of the compressed data; "object" stores a compressed object.
+	 */
+	public function test_unusable_items( string $compressed ): void {
+		$cache = new SearchCache();
+		$cache->set( 'test', 'v1', array( 'title' => 'Flux capacitor' ), HOUR_IN_SECONDS );
+		$name = (string) array_key_first( $this->get_stored_transients() );
+		if ( 'object' === $compressed ) {
+			// phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.serialize_serialize, WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode
+			$compressed = base64_encode( (string) gzcompress( serialize( new \stdClass() ) ) );
+		}
+
+		set_transient(
+			$name,
+			array(
+				'key'        => 'v1',
+				'compressed' => $compressed,
+			)
+		);
+
+		$this->assertNull( $cache->get( 'test', 'v1' ) );
+	}
+
+	/**
+	 * @testdox Should say that an item is stored only while the item itself is there with the same key.
+	 */
+	public function test_has(): void {
+		$cache = new SearchCache();
+		$cache->set( 'test', 'v1', array( 'title' => 'Flux capacitor' ), HOUR_IN_SECONDS );
+
+		$this->assertTrue( $cache->has( 'test', 'v1' ) );
+		$this->assertFalse( $cache->has( 'test', 'v2' ) );
+
+		delete_transient( (string) array_key_first( $this->get_stored_transients() ) );
+		$this->assertFalse( $cache->has( 'test', 'v1' ) );
 	}
 
 	/**
@@ -291,6 +344,113 @@ class SearchCacheTest extends WC_Unit_Test_Case {
 		add_option( 'woocommerce_feature_settings_search_enabled', 'yes' );
 
 		$this->assertNotSame( $generation, get_option( SearchCache::GENERATION_OPTION ) );
+	}
+
+	/**
+	 * @testdox Should keep separate collected settings for each language, and use each one again.
+	 */
+	public function test_other_languages(): void {
+		$this->create_search()->get_entries();
+
+		$locale = 'fr_FR';
+		add_filter(
+			'determine_locale',
+			function ( $current ) use ( &$locale ) {
+				return is_locale_switched() ? $current : $locale;
+			},
+			5
+		);
+		$this->create_search()->get_entries();
+		$french = $this->crawls;
+		$locale = 'en_US';
+		$this->create_search()->get_entries();
+
+		// The collection in French also goes through the settings in English, for the English keywords.
+		$this->assertSame( 3, $french );
+		$this->assertSame( 3, $this->crawls );
+	}
+
+	/**
+	 * @testdox Should collect everything again when the WooCommerce version, the active plugins or the theme change, or after an update.
+	 * @testWith ["version"]
+	 *           ["plugins"]
+	 *           ["theme"]
+	 *           ["update"]
+	 *
+	 * @param string $change What changes.
+	 */
+	public function test_store_changes( string $change ): void {
+		$this->create_search()->get_entries();
+
+		try {
+			switch ( $change ) {
+				case 'version':
+					Constants::set_constant( 'WC_VERSION', '99.0.0' );
+					break;
+				case 'plugins':
+					update_option( 'active_plugins', array_merge( (array) get_option( 'active_plugins', array() ), array( 'flux-capacitor/flux-capacitor.php' ) ) );
+					break;
+				case 'theme':
+					add_filter(
+						'stylesheet',
+						function () {
+							return 'delorean';
+						}
+					);
+					break;
+				case 'update':
+					// Fired for real, it would also run the callbacks of others, which expect a real upgrader.
+					$cache = new SearchCache();
+					$this->assertNotFalse( has_action( 'upgrader_process_complete', array( $cache, 'handle_upgrader_process_complete' ) ) );
+					$cache->handle_upgrader_process_complete();
+					break;
+			}
+			$this->create_search()->get_entries();
+		} finally {
+			Constants::clear_single_constant( 'WC_VERSION' );
+		}
+
+		$this->assertSame( 2, $this->crawls );
+	}
+
+	/**
+	 * @testdox Should collect everything again when a tax class is added without saving a settings screen.
+	 */
+	public function test_tax_class_added(): void {
+		update_option( 'woocommerce_calc_taxes', 'yes' );
+		$this->create_search()->get_entries();
+
+		\WC_Tax::create_tax_class( 'Flux capacitors' );
+		$titles = $this->get_titles( $this->create_search() );
+
+		$this->assertSame( 2, $this->crawls );
+		$this->assertContains( 'Flux capacitors rates', $titles );
+	}
+
+	/**
+	 * @testdox Should keep separate collected settings for users with a capability of their own.
+	 */
+	public function test_individual_capabilities(): void {
+		$this->create_search()->get_entries();
+
+		$user = $this->factory->user->create_and_get( array( 'role' => 'administrator' ) );
+		$user->add_cap( 'pilot_time_machines' );
+		wp_set_current_user( $user->ID );
+		$this->create_search()->get_entries();
+
+		$this->assertSame( 2, $this->crawls );
+	}
+
+	/**
+	 * @testdox Should keep the rows of each cache key of a provider, so that users who need different keys don't replace each other's.
+	 */
+	public function test_rows_kept_per_cache_key(): void {
+		foreach ( array( 'ES', 'FR', 'ES', 'FR' ) as $country ) {
+			$this->cache_key = $country;
+			$this->create_search()->get_entries();
+		}
+
+		$this->assertSame( 2, $this->calls['keyed'] );
 	}
 
 	/**

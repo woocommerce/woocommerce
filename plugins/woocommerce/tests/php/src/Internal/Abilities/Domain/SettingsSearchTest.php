@@ -80,6 +80,7 @@ class SettingsSearchTest extends \WC_Unit_Test_Case {
 		$result = wp_get_ability( self::ABILITY )->execute( array( 'search' => 'lost password' ) );
 
 		$this->assertWPError( $result );
+		$this->assertSame( 'ability_invalid_permissions', $result->get_error_code() );
 	}
 
 	/**

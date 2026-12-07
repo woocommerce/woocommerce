@@ -113,6 +113,27 @@ class SettingsSearchUI {
 	}
 
 	/**
+	 * Keep a search in the recent searches of the user, if it finds something.
+	 *
+	 * @param string   $query The searched text.
+	 * @param int|null $total How many results it found, null if not known: the search is then run to know it, so
+	 *                        that a link with any text in it can't add that text to the recent searches.
+	 */
+	private function remember_search( string $query, ?int $total = null ): void {
+		try {
+			$total ??= $this->settings_search->search( $query, array( 'per_page' => 1 ) )['total'];
+			if ( $total > 0 ) {
+				$this->recent_searches->add( $query );
+			}
+		} catch ( \Throwable $e ) {
+			wc_get_logger()->warning(
+				sprintf( 'The settings search could not keep a recent search: %1$s: %2$s', get_class( $e ), $e->getMessage() ),
+				array( 'source' => 'settings-search' )
+			);
+		}
+	}
+
+	/**
 	 * Check if the current request is for the search results screen: the settings page with a search and without a tab.
 	 *
 	 * @since 11.6.0
@@ -154,10 +175,11 @@ class SettingsSearchUI {
 			);
 		}
 
-		// A settings screen with the searched text in its address was opened from a result: the search found something.
+		// A settings screen with the searched text in its address was opened from a result. Results screens keep
+		// their search themselves, see get_results_screen().
 		$query = $this->get_query_arg( SearchEntries::SEARCH_ARG );
 		if ( '' !== $query && ! $this->is_results_request() ) {
-			$this->recent_searches->add( $query );
+			$this->remember_search( $query );
 		}
 
 		$hints = $this->get_highlight_hints();
@@ -203,8 +225,8 @@ class SettingsSearchUI {
 
 		ob_start();
 		try {
-			$this->render_results_screen( $tabs );
-			$html = (string) ob_get_contents();
+			$total = $this->render_results_screen( $tabs );
+			$html  = (string) ob_get_contents();
 		} catch ( \Throwable $e ) {
 			wc_get_logger()->warning(
 				sprintf( 'The settings search results screen could not be shown: %1$s: %2$s', get_class( $e ), $e->getMessage() ),
@@ -218,6 +240,8 @@ class SettingsSearchUI {
 		// The script of the settings form fails without the form, which this screen doesn't have.
 		wp_dequeue_script( 'woocommerce_settings' );
 
+		$this->remember_search( $this->get_query_arg( SearchEntries::SEARCH_ARG ), $total );
+
 		return $html;
 	}
 
@@ -225,8 +249,9 @@ class SettingsSearchUI {
 	 * Render the search results screen, for the search in the current request.
 	 *
 	 * @param array $tabs Tabs of the settings screen: labels keyed by tab id.
+	 * @return int How many results the search found, before applying the filters.
 	 */
-	private function render_results_screen( array $tabs ): void {
+	private function render_results_screen( array $tabs ): int {
 		$query    = $this->get_query_arg( SearchEntries::SEARCH_ARG );
 		$scope    = $this->get_scope();
 		$filter   = $this->get_filter();
@@ -262,10 +287,6 @@ class SettingsSearchUI {
 			echo '<p class="wc-settings-search-results__note">' . esc_html__( 'Nothing matches exactly. These are the results for similar words.', 'woocommerce' ) . '</p>';
 		}
 
-		if ( $found['total'] > 0 ) {
-			$this->recent_searches->add( $query );
-		}
-
 		if ( empty( $found['results'] ) ) {
 			$this->render_empty_state( $query, SettingsSearchScope::ALL !== $scope || '' !== $filter['value'] );
 		} else {
@@ -275,6 +296,8 @@ class SettingsSearchUI {
 
 		echo '</div>';
 		echo '</div>';
+
+		return $found['total'];
 	}
 
 	/**

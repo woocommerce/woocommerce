@@ -107,8 +107,8 @@ class SearchProviderRegistry {
 	 *
 	 * @since 11.6.0
 	 *
-	 * @param string         $id   Provider id, normally the plugin slug. The results are shown as coming from the plugin
-	 *                             that calls this method.
+	 * @param string         $id   Provider id, normally the plugin slug. The results are shown as coming from the plugin,
+	 *                             theme or must-use plugin that calls this method.
 	 * @param callable|array $rows Function that returns the rows, or the rows.
 	 * @param array          $args {
 	 *     Optional arguments.
@@ -146,13 +146,12 @@ class SearchProviderRegistry {
 	 *
 	 * @since 11.6.0
 	 *
-	 * @param array<string, string> $tabs           Tabs of the settings screen: plain text labels keyed by tab id.
-	 * @param array<string, string> $section_labels Known section labels, keyed by "{tab id}|{section id}".
-	 * @param string                $settings_build Id of the collected settings screens that the tabs and labels come from.
-	 *                                              The stored entries of a provider are only used with the same one.
+	 * @param array $settings The collected settings screens, see SettingsSearch: 'tabs' (plain text labels keyed by tab id),
+	 *                        'section_labels' (keyed by "{tab id}|{section id}") and 'build' (id of the collection,
+	 *                        the stored entries of a provider are only used with the same one).
 	 * @return array[] Entries as built by SearchEntries::create().
 	 */
-	public function get_entries( array $tabs, array $section_labels, string $settings_build ): array {
+	public function get_entries( array $settings ): array {
 		if ( ! $this->registration_done ) {
 			$this->registration_done = true;
 
@@ -179,12 +178,14 @@ class SearchProviderRegistry {
 		foreach ( $this->providers as $provider_id => $provider ) {
 			$provider_id = (string) $provider_id;
 			if ( ! is_callable( $provider['rows'] ) ) {
-				array_push( $entries, ...$this->create_entries( $provider['rows'], $provider_id, $provider['source'], $tabs, $section_labels ) );
+				array_push( $entries, ...$this->create_entries( $provider['rows'], $provider_id, $provider['source'], $settings ) );
 				continue;
 			}
 
-			$cache_name = 'provider_' . $provider_id;
-			$cache_key  = $settings_build . '|' . ( $provider['cache_key'] ?? '' );
+			// The rows of each cache key are kept apart: a key can depend on the user, like the country of the
+			// business in the Payments provider, and users who share the settings screens would replace each other's.
+			$cache_name = 'provider_' . $provider_id . '|' . md5( $provider['cache_key'] ?? '' );
+			$cache_key  = $settings['build'] . '|' . ( $provider['cache_key'] ?? '' );
 			$cached     = $this->cache->get( $cache_name, $cache_key );
 			if ( ! is_null( $cached ) ) {
 				array_push( $entries, ...$cached );
@@ -192,7 +193,7 @@ class SearchProviderRegistry {
 			}
 
 			try {
-				$found      = $this->create_entries( ( $provider['rows'] )(), $provider_id, $provider['source'], $tabs, $section_labels );
+				$found      = $this->create_entries( ( $provider['rows'] )(), $provider_id, $provider['source'], $settings );
 				$expiration = is_null( $provider['cache_key'] ) ? self::EXPIRATION_WITHOUT_KEY : self::EXPIRATION_WITH_KEY;
 			} catch ( \Throwable $e ) {
 				$this->log_failure( sprintf( 'Settings search provider "%s" failed', $provider_id ), $e );
@@ -212,16 +213,15 @@ class SearchProviderRegistry {
 	 *
 	 * @param mixed  $rows           The rows, as given by the provider.
 	 * @param string $provider_id    The provider id.
-	 * @param string $source         Where the provider comes from: 'core' or the directory of a plugin.
-	 * @param array  $tabs           Tab labels keyed by tab id.
-	 * @param array  $section_labels Section labels keyed by "{tab id}|{section id}".
+	 * @param string $source         Where the provider comes from, see SearchEntries::get_source_of_file().
+	 * @param array  $settings       The collected settings screens, see get_entries().
 	 * @return array[] Entries as built by SearchEntries::create().
 	 */
-	private function create_entries( mixed $rows, string $provider_id, string $source, array $tabs, array $section_labels ): array {
+	private function create_entries( mixed $rows, string $provider_id, string $source, array $settings ): array {
 		$entries = array();
 		$dropped = 0;
 		foreach ( is_array( $rows ) ? $rows : array() as $row ) {
-			$entry = is_array( $row ) ? $this->create_entry( $row, $source, $tabs, $section_labels ) : null;
+			$entry = is_array( $row ) ? $this->create_entry( $row, $source, $settings ) : null;
 			if ( is_null( $entry ) ) {
 				++$dropped;
 			} else {
@@ -255,17 +255,18 @@ class SearchProviderRegistry {
 	/**
 	 * Validate a row returned by a provider and build an entry from it.
 	 *
-	 * @param array  $row            The row.
-	 * @param string $source         Where the provider comes from: 'core' or the directory of a plugin.
-	 * @param array  $tabs           Tab labels keyed by tab id.
-	 * @param array  $section_labels Section labels keyed by "{tab id}|{section id}".
+	 * @param array  $row      The row.
+	 * @param string $source   Where the provider comes from, see SearchEntries::get_source_of_file().
+	 * @param array  $settings The collected settings screens, see get_entries().
 	 * @return array|null Null when the row is not valid.
 	 */
-	private function create_entry( array $row, string $source, array $tabs, array $section_labels ): ?array {
-		$id      = is_scalar( $row['id'] ?? null ) ? (string) $row['id'] : '';
-		$tab     = is_string( $row['tab'] ?? null ) ? $row['tab'] : '';
-		$section = is_string( $row['section'] ?? null ) ? $row['section'] : '';
-		$title   = SearchEntries::clean_text( $row['title'] ?? '' );
+	private function create_entry( array $row, string $source, array $settings ): ?array {
+		$tabs           = $settings['tabs'];
+		$section_labels = $settings['section_labels'];
+		$id             = is_scalar( $row['id'] ?? null ) ? (string) $row['id'] : '';
+		$tab            = is_string( $row['tab'] ?? null ) ? $row['tab'] : '';
+		$section        = is_string( $row['section'] ?? null ) ? $row['section'] : '';
+		$title          = SearchEntries::clean_text( $row['title'] ?? '' );
 		if ( '' === $id || '' === $title || ! isset( $tabs[ $tab ] ) ) {
 			return null;
 		}

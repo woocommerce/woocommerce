@@ -32,6 +32,7 @@ const DEBOUNCE_MS = 200;
 // Longer than the search delay, so that typing is not talked over.
 const ANNOUNCE_DELAY_MS = 500;
 const LISTBOX_ID = 'wc-settings-search-listbox';
+const SCOPE_HINT_ID = 'wc-settings-search-scope-hint';
 // How many responses to remember, so that going back to an earlier text doesn't ask the server again.
 const MAX_REMEMBERED_RESPONSES = 50;
 
@@ -82,29 +83,34 @@ export const SearchBox = () => {
 	// The last option of the list is the link to the full results screen.
 	const optionsCount = results.length ? results.length + 1 : 0;
 
-	// Tell screen reader users what was found, once they stop typing and only when it changes.
-	const announce = useCallback( ( message: string, withHint: boolean ) => {
-		clearTimeout( announceTimer.current );
-		announceTimer.current = setTimeout( () => {
-			if ( message === lastAnnouncement.current ) {
-				return;
-			}
-			lastAnnouncement.current = message;
-			if ( withHint && ! isHintAnnounced.current ) {
-				isHintAnnounced.current = true;
-				speak(
-					message +
-						' ' +
-						__(
-							'Use the up and down arrow keys to navigate.',
-							'woocommerce'
-						)
-				);
-				return;
-			}
-			speak( message );
-		}, ANNOUNCE_DELAY_MS );
-	}, [] );
+	// Tell screen reader users what was found, once they stop typing and only once for each search: the same
+	// count for another text is still news.
+	const announce = useCallback(
+		( message: string, withHint: boolean, search: string ) => {
+			clearTimeout( announceTimer.current );
+			announceTimer.current = setTimeout( () => {
+				const announcement = `${ search }\n${ message }`;
+				if ( announcement === lastAnnouncement.current ) {
+					return;
+				}
+				lastAnnouncement.current = announcement;
+				if ( withHint && ! isHintAnnounced.current ) {
+					isHintAnnounced.current = true;
+					speak(
+						message +
+							' ' +
+							__(
+								'Use the up and down arrow keys to navigate.',
+								'woocommerce'
+							)
+					);
+					return;
+				}
+				speak( message );
+			}, ANNOUNCE_DELAY_MS );
+		},
+		[]
+	);
 
 	useEffect( () => {
 		if (
@@ -114,8 +120,13 @@ export const SearchBox = () => {
 		) {
 			setResponse( null );
 			setHasFailed( false );
+			// Typing the same search again announces it again.
+			lastAnnouncement.current = '';
 			return;
 		}
+
+		// The settings don't change while the page is open, so a response can be shown again as it is.
+		const key = `${ scope }\n${ query }`;
 
 		const show = ( found: SearchResponse ) => {
 			setResponse( found );
@@ -135,12 +146,11 @@ export const SearchBox = () => {
 							found.total
 						)
 					: __( 'No settings found.', 'woocommerce' ),
-				found.total > 0
+				found.total > 0,
+				key
 			);
 		};
 
-		// The settings don't change while the page is open, so a response can be shown again as it is.
-		const key = `${ scope }\n${ query }`;
 		const remembered = responses.current.get( key );
 		if ( remembered ) {
 			show( remembered );
@@ -174,7 +184,7 @@ export const SearchBox = () => {
 					setResponse( null );
 					setHasFailed( true );
 					setIsOpen( true );
-					announce( getUnavailableMessage(), false );
+					announce( getUnavailableMessage(), false, key );
 				} );
 		}, DEBOUNCE_MS );
 
@@ -390,8 +400,19 @@ export const SearchBox = () => {
 				} }
 				onKeyDown={ onKeyDown }
 			/>
+			{ config.isResults && (
+				<span id={ SCOPE_HINT_ID } className="screen-reader-text">
+					{ __(
+						'Press Enter to search again in the chosen place.',
+						'woocommerce'
+					) }
+				</span>
+			) }
 			<select
 				aria-label={ __( 'Search in', 'woocommerce' ) }
+				aria-describedby={
+					config.isResults ? SCOPE_HINT_ID : undefined
+				}
 				value={ scope }
 				onChange={ ( event ) => onScopeChange( event.target.value ) }
 				onKeyDown={ onScopeKeyDown }
@@ -465,11 +486,12 @@ export const SearchBox = () => {
 																	>
 																		{ at >
 																			0 && (
-																			<span aria-hidden="true">
-																				{
-																					' › '
-																				}
-																			</span>
+																			<>
+																				{ ' ' }
+																				<span aria-hidden="true">
+																					›
+																				</span>{ ' ' }
+																			</>
 																		) }
 																		{
 																			crumb.label
@@ -481,7 +503,7 @@ export const SearchBox = () => {
 															'Settings',
 															'woocommerce'
 														) }
-											</span>
+											</span>{ ' ' }
 											<span className="wc-settings-search-dropdown__title">
 												<Highlighted
 													text={ result.title }
@@ -490,23 +512,31 @@ export const SearchBox = () => {
 													}
 												/>
 												{ config.showBadges && (
-													<span className="wc-settings-search-badge">
-														{
-															config.kindLabels[
-																result.kind
-															]
-														}
-													</span>
+													<>
+														{ ' ' }
+														<span className="wc-settings-search-badge">
+															{
+																config
+																	.kindLabels[
+																	result.kind
+																]
+															}
+														</span>
+													</>
 												) }
 												{ config.showSourceBadges &&
 													result.source_name && (
-														<span className="wc-settings-search-badge wc-settings-search-badge--source">
-															{
-																result.source_name
-															}
-														</span>
+														<>
+															{ ' ' }
+															<span className="wc-settings-search-badge wc-settings-search-badge--source">
+																{
+																	result.source_name
+																}
+															</span>
+														</>
 													) }
 											</span>
+											{ result.description && ' ' }
 											{ result.description && (
 												<span className="wc-settings-search-dropdown__description">
 													<Highlighted

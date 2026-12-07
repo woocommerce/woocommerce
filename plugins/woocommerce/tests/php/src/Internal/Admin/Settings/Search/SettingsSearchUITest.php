@@ -157,8 +157,9 @@ class SettingsSearchUITest extends WC_Unit_Test_Case {
 				return array(
 					'results'     => array(
 						$result + array(
-							'highlights' => array(),
-							'matched'    => array( 'title' ),
+							'source_name' => SearchEntries::get_source_name( 'flux-capacitor' ),
+							'highlights'  => array(),
+							'matched'     => array( 'title' ),
 						),
 					),
 					'total'       => 1,
@@ -198,13 +199,24 @@ class SettingsSearchUITest extends WC_Unit_Test_Case {
 		$_GET[ SearchEntries::SEARCH_ARG ] = 'zzyzx';
 		$again                             = (string) $this->sut->get_results_screen( self::TABS );
 
-		$this->assertStringContainsString( 'Or try one of your recent searches:', $html );
-		$this->assertStringContainsString( 'Searches that found nothing are not kept.', $html );
+		$this->assertSame( array( 'shipping', 'flux' ), $this->get_suggested_searches( $html ), 'Most recent first, and only searches that found something' );
+		$this->assertStringContainsString( 'wc-settings-search-results__recent-footer', $html );
 		$this->assertStringContainsString( 'name="action" value="' . SettingsSearchUI::CLEAR_RECENT_ACTION . '"', $html );
 		$this->assertStringContainsString( 'name="_wpnonce" value="' . wp_create_nonce( SettingsSearchUI::CLEAR_RECENT_ACTION ) . '"', $html );
-		preg_match_all( '/wc_settings_search=([^"&]+)/', explode( '</ul>', explode( 'Or try one of your recent searches:', $html )[1] )[0], $matches );
-		$this->assertSame( array( 'shipping', 'flux' ), $matches[1], 'Most recent first, and only searches that found something' );
-		$this->assertStringNotContainsString( 'wc_settings_search=zzyzx', explode( '</ul>', explode( 'recent searches:', $again )[1] ?? '' )[0] );
+		$this->assertSame( array( 'shipping', 'flux' ), $this->get_suggested_searches( $again ), 'The search on the screen is not suggested' );
+	}
+
+	/**
+	 * Get the searches suggested in a results screen that found nothing.
+	 *
+	 * @param string $html The results screen.
+	 * @return string[]
+	 */
+	private function get_suggested_searches( string $html ): array {
+		$this->assertSame( 1, preg_match( '#<ul class="wc-settings-search-results__suggestions">(.*?)</ul>#s', $html, $list ), 'The suggestions are shown' );
+		preg_match_all( '/wc_settings_search=([^"&]+)/', $list[1], $matches );
+
+		return array_map( 'rawurldecode', $matches[1] );
 	}
 
 	/**
@@ -243,10 +255,55 @@ class SettingsSearchUITest extends WC_Unit_Test_Case {
 	 * @testdox Should not clear the recent searches without a valid nonce.
 	 */
 	public function test_clear_recent_searches_needs_a_nonce(): void {
+		$this->assert_clear_refused( 'not-a-nonce' );
+	}
+
+	/**
+	 * @testdox Should not clear the recent searches for a user who can't use the search, even with a valid nonce.
+	 */
+	public function test_clear_recent_searches_needs_the_capability(): void {
+		wp_set_current_user( $this->factory->user->create( array( 'role' => 'customer' ) ) );
+
+		$this->assert_clear_refused( wp_create_nonce( SettingsSearchUI::CLEAR_RECENT_ACTION ) );
+	}
+
+	/**
+	 * @testdox Should go back to the settings screen, not to another site, after clearing the recent searches.
+	 */
+	public function test_clear_recent_searches_stays_on_the_site(): void {
+		$_POST['redirect_to'] = 'https://example.org/somewhere-else';
+		$_REQUEST['_wpnonce'] = wp_create_nonce( SettingsSearchUI::CLEAR_RECENT_ACTION );
+		$location             = '';
+		add_filter(
+			'wp_redirect',
+			function ( $url ) use ( &$location ) {
+				$location = $url;
+				throw new \RuntimeException( 'Redirected.' );
+			}
+		);
+
+		try {
+			$this->sut->handle_admin_post_clear_recent();
+			$this->fail( 'Expected a redirect.' );
+		} catch ( \RuntimeException $e ) {
+			unset( $e );
+		} finally {
+			unset( $_POST['redirect_to'], $_REQUEST['_wpnonce'] );
+		}
+
+		$this->assertSame( admin_url(), $location );
+	}
+
+	/**
+	 * Assert that clearing the recent searches is refused, and that they are kept.
+	 *
+	 * @param string $nonce The nonce of the request.
+	 */
+	private function assert_clear_refused( string $nonce ): void {
 		$recent = new RecentSearches();
 		$recent->init( new SearchOptions() );
 		$recent->add( 'tax' );
-		$_REQUEST['_wpnonce'] = 'not-a-nonce';
+		$_REQUEST['_wpnonce'] = $nonce;
 
 		try {
 			$this->sut->handle_admin_post_clear_recent();
@@ -281,6 +338,12 @@ class SettingsSearchUITest extends WC_Unit_Test_Case {
 		// Results that are tabs or sections have no setting to locate.
 		$_GET['tab']                       = 'checkout';
 		$_GET[ SearchEntries::SEARCH_ARG ] = 'payments';
+		$this->sut->handle_admin_enqueue_scripts();
+
+		$this->assertSame( array( 'payments', 'lost password' ), $recent->get() );
+
+		// A link with any text in it doesn't add that text to the recent searches.
+		$_GET[ SearchEntries::SEARCH_ARG ] = 'Call 555-0199 to win';
 		$this->sut->handle_admin_enqueue_scripts();
 
 		$this->assertSame( array( 'payments', 'lost password' ), $recent->get() );

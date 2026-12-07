@@ -245,30 +245,47 @@ class SettingsSearch {
 	 * Add the English title of each entry to its keywords, so that a store with WooCommerce in another language
 	 * can be searched with the words of the documentation, which is in English.
 	 *
-	 * The settings screens are collected again in English. Texts that are translated before that, when an object
-	 * is created, stay in the language of the site: the names of the tabs, and the form fields of payment gateways
-	 * and emails, for example.
+	 * The settings screens are collected again in English. Both collections go through the same screens in the same
+	 * order, so their entries are paired by position when they are of the same kinds; otherwise by key, which misses
+	 * the groups and settings whose id is made from their title. Texts that are translated before that, when an
+	 * object is created, stay in the language of the site: the names of the tabs, and the form fields of payment
+	 * gateways and emails, for example. If the English collection fails, the entries are left as they are.
 	 *
-	 * @param array[] $entries Entries keyed by SearchEntries::get_key(), in the language of the request.
-	 * @param array   $tabs    Tabs of the settings screen.
+	 * @param array[] $found Entries in the order the crawlers found them, in the language of the request.
+	 * @param array   $tabs  Tabs of the settings screen.
 	 */
-	private function add_english_titles( array &$entries, array $tabs ): void {
+	private function add_english_titles( array &$found, array $tabs ): void {
 		if ( ! switch_to_locale( 'en_US' ) ) {
 			return;
 		}
 
 		try {
 			$english = array_merge( $this->pages_crawler->crawl( $tabs ), $this->api_crawler->crawl( $tabs ) );
+		} catch ( \Throwable $e ) {
+			wc_get_logger()->warning(
+				sprintf( 'The settings search could not collect the settings in English: %1$s: %2$s', get_class( $e ), $e->getMessage() ),
+				array( 'source' => 'settings-search' )
+			);
+			return;
 		} finally {
 			restore_previous_locale();
 		}
 
-		foreach ( $english as $entry ) {
-			$key   = SearchEntries::get_key( $entry );
-			$title = $entry['title'];
-			if ( isset( $entries[ $key ] ) && '' !== $title && 0 !== strcasecmp( $title, $entries[ $key ]['title'] ) && ! in_array( $title, $entries[ $key ]['keywords'], true ) ) {
-				$entries[ $key ]['keywords'][] = $title;
+		$is_aligned = array_column( $english, 'kind' ) === array_column( $found, 'kind' );
+		if ( ! $is_aligned ) {
+			$positions = array();
+			foreach ( $found as $position => $entry ) {
+				$positions[ SearchEntries::get_key( $entry ) ] = $position;
 			}
+		}
+
+		foreach ( $english as $position => $entry ) {
+			$position = $is_aligned ? $position : ( $positions[ SearchEntries::get_key( $entry ) ] ?? null );
+			$title    = $entry['title'];
+			if ( is_null( $position ) || '' === $title || 0 === strcasecmp( $title, $found[ $position ]['title'] ) || in_array( $title, $found[ $position ]['keywords'], true ) ) {
+				continue;
+			}
+			$found[ $position ]['keywords'][] = $title;
 		}
 	}
 
@@ -305,8 +322,8 @@ class SettingsSearch {
 	/**
 	 * Get everything that can be found, for all users.
 	 *
-	 * The capability of each entry is checked when searching, so that users with the same roles can share
-	 * what is collected. See SearchCache for how long it's kept.
+	 * The capability of each provider row is checked when searching. The settings screens are collected for the
+	 * capabilities of the current user and shared by users with the same ones: see SearchCache.
 	 *
 	 * @since 11.6.0
 	 *
@@ -319,7 +336,7 @@ class SettingsSearch {
 
 		$settings = $this->get_settings();
 		$entries  = $settings['entries'];
-		foreach ( $this->provider_registry->get_entries( $settings['tabs'], $settings['section_labels'], $settings['build'] ) as $entry ) {
+		foreach ( $this->provider_registry->get_entries( $settings ) as $entry ) {
 			$entries[ SearchEntries::get_key( $entry ) ] = $entry;
 		}
 
@@ -329,16 +346,28 @@ class SettingsSearch {
 	}
 
 	/**
-	 * Collect the settings screens in this admin screen, unless they are already stored, so that requests that are
-	 * not for admin screens can use them.
+	 * Check if this admin screen should collect the settings screens for requests that are not for admin screens,
+	 * because what is stored is missing or out of date.
 	 *
 	 * Some plugins only add their settings pages in admin screens, so a search request to the REST API, or an
 	 * ability, doesn't find them when it collects the settings screens itself.
 	 *
 	 * @since 11.6.0
+	 *
+	 * @return bool
+	 */
+	public function needs_collection(): bool {
+		return is_admin() && ! $this->cache->has( self::ADMIN_SETTINGS, $this->cache->get_settings_key() );
+	}
+
+	/**
+	 * Collect the settings screens in this admin screen, unless they are already stored, so that requests that are
+	 * not for admin screens can use them.
+	 *
+	 * @since 11.6.0
 	 */
 	public function collect_for_other_requests(): void {
-		if ( is_admin() && ! $this->cache->has( self::ADMIN_SETTINGS, $this->cache->get_settings_key() ) ) {
+		if ( $this->needs_collection() ) {
 			$this->get_settings();
 		}
 	}
@@ -346,7 +375,7 @@ class SettingsSearch {
 	/**
 	 * Get the tabs, sections, groups and settings that the settings screens declare, from the cache when possible.
 	 *
-	 * Requests that are not for admin screens use what was collected in an admin screen when there is something,
+	 * Admin screens store what they collect apart from other requests, which use it when there is something:
 	 * see collect_for_other_requests().
 	 *
 	 * @return array{build: string, tabs: array<string, string>, section_labels: array<string, string>, entries: array[]}
@@ -357,31 +386,58 @@ class SettingsSearch {
 			return $this->settings;
 		}
 
-		$key   = $this->cache->get_settings_key();
-		$names = is_admin() ? array( self::ADMIN_SETTINGS ) : array( self::ADMIN_SETTINGS, self::OTHER_SETTINGS );
+		$key            = $this->cache->get_settings_key();
+		$own            = is_admin() ? self::ADMIN_SETTINGS : self::OTHER_SETTINGS;
+		$this->settings = $this->read_stored_settings( array_unique( array( self::ADMIN_SETTINGS, $own ) ), $key );
+		if ( is_null( $this->settings ) ) {
+			$this->settings = $this->collect_settings();
+			$this->cache->set( $own, $key, $this->settings, self::SETTINGS_EXPIRATION );
+		}
+
+		return $this->settings;
+	}
+
+	/**
+	 * Read the first valid stored copy of the settings screens.
+	 *
+	 * @param string[] $names Names of the stored copies, in order of preference.
+	 * @param string   $key   The key they must have been stored with.
+	 * @return array{build: string, tabs: array<string, string>, section_labels: array<string, string>, entries: array[]}|null
+	 *               In the format of get_settings(), or null if none is stored.
+	 */
+	private function read_stored_settings( array $names, string $key ): ?array {
 		foreach ( $names as $name ) {
 			$cached = $this->cache->get( $name, $key );
 			if ( is_string( $cached['build'] ?? null ) && is_array( $cached['tabs'] ?? null ) && is_array( $cached['section_labels'] ?? null ) && is_array( $cached['entries'] ?? null ) ) {
-				$this->settings = array(
+				return array(
 					'build'          => $cached['build'],
 					'tabs'           => $cached['tabs'],
 					'section_labels' => $cached['section_labels'],
 					'entries'        => $cached['entries'],
 				);
-				return $this->settings;
 			}
 		}
 
-		$tabs = $this->pages_crawler->get_tabs();
+		return null;
+	}
+
+	/**
+	 * Collect the settings screens by reading the settings pages and the form fields objects.
+	 *
+	 * @return array{build: string, tabs: array<string, string>, section_labels: array<string, string>, entries: array[]}
+	 *               In the format of get_settings().
+	 */
+	private function collect_settings(): array {
+		$tabs  = $this->pages_crawler->get_tabs();
+		$found = array_merge( $this->pages_crawler->crawl( $tabs ), $this->api_crawler->crawl( $tabs ) );
+		if ( 'en_US' !== determine_locale() ) {
+			$this->add_english_titles( $found, $tabs );
+		}
 
 		// The same screen can be found by more than one crawler: the last one wins, in the position of the first.
 		$entries = array();
-		foreach ( array_merge( $this->pages_crawler->crawl( $tabs ), $this->api_crawler->crawl( $tabs ) ) as $entry ) {
+		foreach ( $found as $entry ) {
 			$entries[ SearchEntries::get_key( $entry ) ] = $entry;
-		}
-
-		if ( 'en_US' !== determine_locale() ) {
-			$this->add_english_titles( $entries, $tabs );
 		}
 
 		$section_labels = array();
@@ -391,15 +447,12 @@ class SettingsSearch {
 			}
 		}
 
-		$this->settings = array(
+		return array(
 			'build'          => uniqid( '', true ),
 			'tabs'           => $tabs,
 			'section_labels' => $section_labels,
 			'entries'        => $entries,
 		);
-		$this->cache->set( $names[ count( $names ) - 1 ], $key, $this->settings, self::SETTINGS_EXPIRATION );
-
-		return $this->settings;
 	}
 
 	/**
@@ -412,6 +465,8 @@ class SettingsSearch {
 	private function get_result( array $hit ): array {
 		$result = $hit['entry'];
 		unset( $result['capability'], $result['selector'] );
+
+		$result['source_name'] = SearchEntries::get_source_name( (string) $result['source'] );
 
 		$result['highlights'] = $hit['highlights'];
 		$result['matched']    = $hit['matched'];

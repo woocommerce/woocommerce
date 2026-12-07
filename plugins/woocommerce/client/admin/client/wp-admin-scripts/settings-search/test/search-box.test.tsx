@@ -3,6 +3,8 @@
  */
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import apiFetch from '@wordpress/api-fetch';
+import { speak } from '@wordpress/a11y';
+import userEvent from '@testing-library/user-event';
 
 /**
  * Internal dependencies
@@ -20,6 +22,7 @@ jest.mock( '../navigation', () => ( { goTo: jest.fn() } ) );
 
 const mockApiFetch = apiFetch as unknown as jest.Mock;
 const mockGoTo = goTo as jest.Mock;
+const mockSpeak = speak as jest.Mock;
 
 const defaultConfig: SettingsSearchConfig = { ...config };
 
@@ -155,25 +158,84 @@ describe( 'SearchBox', () => {
 		expect( getInput() ).not.toHaveAttribute( 'aria-expanded' );
 	} );
 
-	it( 'opens the results screen on Enter, or the result chosen with the arrow keys', async () => {
+	it( 'opens the results screen when Enter is pressed in the box', async () => {
 		render( <SearchBox /> );
 		await type( 'tax' );
 
-		fireEvent.submit( getInput() );
-		fireEvent.keyDown( getInput(), { key: 'ArrowDown' } );
-		fireEvent.keyDown( getInput(), { key: 'ArrowDown' } );
-		fireEvent.submit( getInput() );
+		await userEvent.type( getInput(), '{enter}' );
 
-		expect( mockGoTo ).toHaveBeenNthCalledWith(
-			1,
+		expect( mockGoTo ).toHaveBeenCalledWith(
 			'admin.php?page=wc-settings&wc_settings_search=tax'
 		);
-		expect( mockGoTo.mock.calls[ 1 ][ 0 ] ).toContain(
+	} );
+
+	it( 'opens the result chosen with the arrow keys when Enter is pressed', async () => {
+		render( <SearchBox /> );
+		await type( 'tax' );
+
+		await userEvent.type( getInput(), '{arrowdown}{arrowdown}{enter}' );
+
+		expect( mockGoTo ).toHaveBeenCalledTimes( 1 );
+		expect( mockGoTo.mock.calls[ 0 ][ 0 ] ).toContain(
 			'wc_settings_highlight=Tax%20options'
 		);
-		expect( mockGoTo.mock.calls[ 1 ][ 0 ] ).toContain(
+		expect( mockGoTo.mock.calls[ 0 ][ 0 ] ).toContain(
 			'wc_settings_search=tax'
 		);
+	} );
+
+	it( 'gives each result a name where the parts of its location and its title are separate words', async () => {
+		mockApiFetch.mockResolvedValue( {
+			total: 1,
+			results: [
+				{
+					kind: 'setting',
+					id: 'bacs',
+					title: 'Direct bank transfer',
+					description: 'Take payments in person.',
+					url: 'admin.php?page=wc-settings&tab=checkout',
+					breadcrumb: [
+						{ label: 'Payments', url: '' },
+						{ label: 'Offline payment methods', url: '' },
+						{ label: 'Direct bank transfer', url: '' },
+					],
+					highlights: {},
+				},
+			],
+		} );
+		config.kindLabels = { setting: 'Setting' };
+		render( <SearchBox /> );
+
+		await type( 'bank' );
+
+		expect(
+			within( screen.getByRole( 'listbox' ) ).getAllByRole(
+				'option'
+			)[ 0 ]
+		).toHaveAccessibleName(
+			'Payments Offline payment methods Direct bank transfer Setting Take payments in person.'
+		);
+	} );
+
+	it( 'announces how many results were found once for each search, even when the count repeats', async () => {
+		render( <SearchBox /> );
+
+		await type( 'tax' );
+		await act( async () => {
+			jest.advanceTimersByTime( 500 );
+		} );
+		await type( 'taxes' );
+		await act( async () => {
+			jest.advanceTimersByTime( 500 );
+		} );
+		await type( 't' );
+		await type( 'taxes' );
+		await act( async () => {
+			jest.advanceTimersByTime( 500 );
+		} );
+
+		expect( mockSpeak ).toHaveBeenCalledTimes( 3 );
+		expect( mockSpeak.mock.calls[ 1 ][ 0 ] ).toBe( '2 results found.' );
 	} );
 
 	it( 'closes the results on Escape', async () => {
@@ -248,6 +310,14 @@ describe( 'SearchBox', () => {
 
 		const getScope = () =>
 			screen.getByRole( 'combobox', { name: 'Search in' } );
+
+		it( 'tells that a scope chosen with the keyboard applies on Enter', () => {
+			render( <SearchBox /> );
+
+			expect( getScope() ).toHaveAccessibleDescription(
+				'Press Enter to search again in the chosen place.'
+			);
+		} );
 
 		it( 'searches again at once when the scope is chosen with the mouse', () => {
 			render( <SearchBox /> );

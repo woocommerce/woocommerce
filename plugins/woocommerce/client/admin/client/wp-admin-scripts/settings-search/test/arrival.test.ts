@@ -229,6 +229,21 @@ describe( 'handleArrival', () => {
 		expect( Element.prototype.scrollIntoView ).not.toHaveBeenCalled();
 	} );
 
+	it( 'brings a setting that shows up late into view and moves the focus to it when the user did nothing meanwhile', () => {
+		const row = document.querySelector( 'tr' ) as HTMLElement;
+		row.remove();
+
+		handleArrival();
+		document.querySelector( 'table' )?.append( row );
+		jest.advanceTimersByTime( 250 );
+
+		expect( row ).toHaveClass( 'wc-settings-search-target' );
+		expect(
+			document.getElementById( 'woocommerce_calc_taxes' )
+		).toHaveFocus();
+		expect( Element.prototype.scrollIntoView ).toHaveBeenCalled();
+	} );
+
 	it( 'only brings the setting into view when the highlighting is turned off', () => {
 		config.highlightEnabled = false;
 

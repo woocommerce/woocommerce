@@ -43,7 +43,7 @@ class SearchEntries {
 	);
 
 	/**
-	 * Names of the plugins that entries come from, keyed by plugin directory.
+	 * Names of the plugins, keyed by plugin directory, null until they are needed.
 	 *
 	 * @var array<string, string>|null
 	 */
@@ -52,8 +52,7 @@ class SearchEntries {
 	/**
 	 * Build an entry, filling the defaults.
 	 *
-	 * 'source' is 'core' or the directory of the plugin that the entry comes from, and 'source_name' is the name
-	 * of that plugin, empty for core.
+	 * 'source' says where the entry comes from: see get_source_of_file().
 	 *
 	 * @since 11.6.0
 	 *
@@ -61,7 +60,7 @@ class SearchEntries {
 	 * @return array
 	 */
 	public static function create( array $args ): array {
-		$entry = array_merge(
+		return array_merge(
 			array(
 				'kind'        => SettingsSearchResultKind::ITEM->value,
 				'id'          => '',
@@ -80,14 +79,13 @@ class SearchEntries {
 			),
 			$args
 		);
-
-		$entry['source_name'] = self::get_plugin_name( (string) $entry['source'] );
-
-		return $entry;
 	}
 
 	/**
-	 * Get where a PHP file comes from: 'core' for WooCommerce and anything that is not a plugin, or the directory of the plugin.
+	 * Get where a PHP file comes from: 'core' for WooCommerce and WordPress, the directory of a plugin,
+	 * 'theme:' and the directory of a theme, or 'mu-plugin:' and the file or directory of a must-use plugin.
+	 *
+	 * Symbolic links are resolved, since PHP reports the real path of the files it runs.
 	 *
 	 * @since 11.6.0
 	 *
@@ -95,37 +93,67 @@ class SearchEntries {
 	 * @return string
 	 */
 	public static function get_source_of_file( string $file ): string {
-		$file = wp_normalize_path( $file );
-		if ( '' === $file || str_starts_with( $file, wp_normalize_path( WC_ABSPATH ) ) ) {
+		$real = '' === $file ? false : realpath( $file );
+		$file = wp_normalize_path( false === $real ? $file : $real );
+		if ( '' === $file ) {
 			return 'core';
 		}
 
-		$plugins_dir = trailingslashit( wp_normalize_path( WP_PLUGIN_DIR ) );
-		if ( ! str_starts_with( $file, $plugins_dir ) ) {
-			return 'core';
+		// WooCommerce goes first, since it's inside the plugins directory.
+		$places = array(
+			''           => WC_ABSPATH,
+			'plugin'     => WP_PLUGIN_DIR,
+			'mu-plugin:' => WPMU_PLUGIN_DIR,
+			'theme:'     => get_theme_root(),
+		);
+		foreach ( $places as $prefix => $directory ) {
+			$real_directory = realpath( $directory );
+			$directory      = trailingslashit( wp_normalize_path( false === $real_directory ? $directory : $real_directory ) );
+			if ( ! str_starts_with( $file, $directory ) ) {
+				continue;
+			}
+
+			$name = strtok( substr( $file, strlen( $directory ) ), '/' );
+			if ( '' === $prefix || ! is_string( $name ) ) {
+				return 'core';
+			}
+
+			return 'plugin' === $prefix ? $name : $prefix . $name;
 		}
 
-		$plugin = strtok( substr( $file, strlen( $plugins_dir ) ), '/' );
-
-		return is_string( $plugin ) ? $plugin : 'core';
+		return 'core';
 	}
 
 	/**
-	 * Get the name of the plugin that entries come from.
+	 * Get the name of what entries come from, to show it.
 	 *
-	 * @param string $source 'core' or the directory of a plugin.
-	 * @return string Empty for core. The directory when the plugin can't be found.
+	 * @since 11.6.0
+	 *
+	 * @param string $source A source as returned by get_source_of_file().
+	 * @return string Empty for core. The directory or file when the name can't be found.
 	 */
-	private static function get_plugin_name( string $source ): string {
+	public static function get_source_name( string $source ): string {
 		if ( 'core' === $source || '' === $source ) {
 			return '';
 		}
 
+		if ( str_starts_with( $source, 'theme:' ) ) {
+			$theme = wp_get_theme( substr( $source, strlen( 'theme:' ) ) );
+			return $theme->exists() ? (string) $theme->get( 'Name' ) : substr( $source, strlen( 'theme:' ) );
+		}
+
+		if ( ! function_exists( 'get_plugins' ) ) {
+			require_once ABSPATH . 'wp-admin/includes/plugin.php';
+		}
+
+		if ( str_starts_with( $source, 'mu-plugin:' ) ) {
+			$file = substr( $source, strlen( 'mu-plugin:' ) );
+			$name = get_mu_plugins()[ $file ]['Name'] ?? '';
+			return is_string( $name ) && '' !== $name ? $name : $file;
+		}
+
 		if ( is_null( self::$plugin_names ) ) {
 			self::$plugin_names = array();
-			if ( ! function_exists( 'get_plugins' ) ) {
-				require_once ABSPATH . 'wp-admin/includes/plugin.php';
-			}
 			foreach ( get_plugins() as $file => $data ) {
 				$directory = dirname( $file );
 				if ( '.' !== $directory && is_string( $data['Name'] ?? null ) ) {

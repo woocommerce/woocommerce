@@ -126,7 +126,7 @@ class CoreSearchProvidersTest extends WC_Unit_Test_Case {
 
 		$this->assertNotEmpty( $class_names );
 		foreach ( $class_names as $class_name ) {
-			$this->assertStringContainsString( $class_name, $sources );
+			$this->assertMatchesRegularExpression( '/(?<![\\w-])' . preg_quote( $class_name, '/' ) . '(?![\\w-])/', $sources, "The class name $class_name is not in the scripts of its screen." );
 		}
 	}
 
@@ -139,7 +139,7 @@ class CoreSearchProvidersTest extends WC_Unit_Test_Case {
 
 		$this->assertNotEmpty( $class_names );
 		foreach ( $class_names as $class_name ) {
-			$this->assertStringContainsString( $class_name, $sources );
+			$this->assertMatchesRegularExpression( '/(?<![\\w-])' . preg_quote( $class_name, '/' ) . '(?![\\w-])/', $sources, "The class name $class_name is not in the scripts of its screen." );
 		}
 	}
 

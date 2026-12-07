@@ -353,24 +353,7 @@ class SettingsSearchTest extends WC_Unit_Test_Case {
 	 * @testdox Should find settings by their English title in a store in another language.
 	 */
 	public function test_english_titles_in_another_language(): void {
-		// Before the filter of the locale switcher, which overrides it while collecting in English.
-		add_filter(
-			'determine_locale',
-			function () {
-				return 'es_ES';
-			},
-			5
-		);
-		// Stands in for the Spanish translation, which the test environment doesn't have.
-		add_filter(
-			'gettext',
-			function ( $translation, $text, $domain ) {
-				$is_spanish = 'woocommerce' === $domain && 'es_ES' === determine_locale();
-				return $is_spanish && 'Enable taxes' === $text ? 'Habilitar impuestos' : $translation;
-			},
-			10,
-			3
-		);
+		$this->use_fake_spanish();
 
 		$found = $this->create_sut()->search( 'enable taxes' );
 
@@ -379,6 +362,77 @@ class SettingsSearchTest extends WC_Unit_Test_Case {
 		$this->assertContains( 'Enable taxes', $by_title['Habilitar impuestos']['keywords'] );
 		$this->assertContains( 'keywords', $by_title['Habilitar impuestos']['matched'] );
 		$this->assertSame( 'es_ES', determine_locale(), 'The language is restored after collecting in English' );
+	}
+
+	/**
+	 * Make the site Spanish, with a stand-in for the translation of a few texts, which the test environment doesn't have.
+	 */
+	private function use_fake_spanish(): void {
+		// Before the filter of the locale switcher, which overrides it while collecting in English.
+		add_filter(
+			'determine_locale',
+			function () {
+				return 'es_ES';
+			},
+			5
+		);
+		add_filter(
+			'gettext',
+			function ( $translation, $text, $domain ) {
+				$spanish = array(
+					'Enable taxes'                  => 'Habilitar impuestos',
+					'Product image matching by SKU' => 'Asociación de imágenes de productos por SKU',
+				);
+				return 'woocommerce' === $domain && 'es_ES' === determine_locale() && isset( $spanish[ $text ] ) ? $spanish[ $text ] : $translation;
+			},
+			10,
+			3
+		);
+	}
+
+	/**
+	 * @testdox Should add the English title also to the groups whose id is made from their title, which changes with the language.
+	 */
+	public function test_english_titles_of_groups_without_id(): void {
+		$this->use_fake_spanish();
+
+		$groups = $this->create_sut()->search( 'image matching', array( 'kind' => 'group' ) )['results'];
+
+		$by_title = array_column( $groups, null, 'title' );
+		$this->assertArrayHasKey( 'Asociación de imágenes de productos por SKU', $by_title );
+		$this->assertContains( 'Product image matching by SKU', $by_title['Asociación de imágenes de productos por SKU']['keywords'] );
+	}
+
+	/**
+	 * @testdox Should restore the language and keep the collected settings when collecting them in English fails.
+	 */
+	public function test_english_collection_fails(): void {
+		$this->use_fake_spanish();
+		$pages    = new class() extends SettingsPagesCrawler {
+			/**
+			 * Fail when collecting in English.
+			 *
+			 * @param array $tabs Tabs of the settings screen.
+			 * @return array[]
+			 * @throws \RuntimeException When collecting in English.
+			 */
+			public function crawl( array $tabs ): array {
+				if ( 'en_US' === determine_locale() ) {
+					throw new \RuntimeException( 'No English today.' );
+				}
+				return parent::crawl( $tabs );
+			}
+		};
+		$cache    = new SearchCache();
+		$registry = new SearchProviderRegistry();
+		$registry->init( new SearchOptions(), $cache );
+		$sut = new SettingsSearch();
+		$sut->init( $pages, new SettingsApiCrawler(), $registry, $cache );
+
+		$titles = array_column( $sut->search( 'habilitar impuestos' )['results'], 'title' );
+
+		$this->assertContains( 'Habilitar impuestos', $titles );
+		$this->assertSame( 'es_ES', determine_locale() );
 	}
 
 	/**
