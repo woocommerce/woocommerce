@@ -18,8 +18,9 @@ defined( 'ABSPATH' ) || exit;
  * it's read with is the one it was stored with, and until it expires.
  *
  * What is collected depends on the language of the user, since the texts are translated, and on their roles,
- * since settings screens can show different things to different users. So each language and set of roles
- * has its own items.
+ * since settings screens can show different things to different users. It also depends on whether the request
+ * is for an admin screen, since some plugins only add their settings pages there: a search request (REST)
+ * doesn't see them. So each language, set of roles and kind of request has its own items.
  */
 class SearchCache {
 
@@ -158,7 +159,7 @@ class SearchCache {
 		$user  = wp_get_current_user();
 		$roles = $user->roles;
 		sort( $roles );
-		$context = get_user_locale( $user ) . '|' . implode( ',', $roles ) . '|' . ( is_super_admin( $user->ID ) ? '1' : '0' );
+		$context = get_user_locale( $user ) . '|' . implode( ',', $roles ) . '|' . ( is_super_admin( $user->ID ) ? '1' : '0' ) . '|' . ( is_admin() ? 'admin' : '' );
 
 		return self::TRANSIENT_PREFIX . md5( $context . '|' . $name );
 	}

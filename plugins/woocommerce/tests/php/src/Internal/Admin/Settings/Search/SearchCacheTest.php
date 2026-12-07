@@ -225,6 +225,24 @@ class SearchCacheTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should keep separate collected settings for admin screens and for other requests, since some pages only exist in admin screens.
+	 */
+	public function test_admin_and_other_requests(): void {
+		$this->create_search()->get_entries();
+
+		set_current_screen( 'woocommerce_page_wc-settings' );
+		try {
+			$this->create_search()->get_entries();
+			$this->create_search()->get_entries();
+		} finally {
+			set_current_screen( 'front' );
+		}
+		$this->create_search()->get_entries();
+
+		$this->assertSame( 2, $this->crawls );
+	}
+
+	/**
 	 * @testdox Should log a provider that fails and not call it again for a while.
 	 */
 	public function test_failing_provider(): void {
