@@ -70,7 +70,8 @@ class Users {
 	/**
 	 * Check whether a user has one of the user-management administrator roles.
 	 *
-	 * Built on `wc_user_has_role()`, so it accepts the same input and, with the default list, makes the same check.
+	 * Accepts the same input as `wc_user_has_role()`. Unlike it, a numeric role slug such as `'123'` also matches,
+	 * because WordPress keeps it as the integer `123` in the user's roles.
 	 *
 	 * @since 11.5.0
 	 *
@@ -79,8 +80,17 @@ class Users {
 	 * @return bool
 	 */
 	public static function has_user_management_administrator_role( $user ): bool {
+		if ( ! is_object( $user ) ) {
+			$user = get_userdata( $user );
+		}
+
+		if ( ! $user || ! $user->exists() ) {
+			return false;
+		}
+
+		$user_roles = array_map( 'strval', $user->roles );
 		foreach ( self::get_user_management_administrator_roles() as $role ) {
-			if ( wc_user_has_role( $user, $role ) ) {
+			if ( in_array( $role, $user_roles, true ) ) {
 				return true;
 			}
 		}

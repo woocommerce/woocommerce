@@ -141,6 +141,17 @@ class WC_User_Functions_Admin_Guard_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox A listed role with a numeric slug, which WordPress keeps as an integer in a user's roles, counts on both sides of the guard.
+	 */
+	public function test_listed_numeric_role_slug_counts_on_both_sides(): void {
+		$this->add_test_role( '123', get_role( 'administrator' )->capabilities );
+		add_filter( 'woocommerce_user_management_administrator_roles', fn( $roles ) => array_merge( $roles, array( '123' ) ) );
+
+		$this->assertTrue( $this->actor_can( '123', 'administrator', 'edit_user' ), 'A listed numeric role should edit administrators' );
+		$this->assertFalse( $this->actor_can( 'hr_manager', '123', 'edit_user' ), 'A user manager should not edit users with a listed numeric role' );
+	}
+
+	/**
 	 * @testdox On multisite, a listed role decides promotion and role assignment, which the guard still controls.
 	 */
 	public function test_multisite_listed_role_controls_promotion_and_role_assignment(): void {
