@@ -65015,7 +65015,7 @@ parameters:
 		-
 			message: '#^Trying to invoke string but it might not be a callable\.$#'
 			identifier: callable.nonCallable
-			count: 3
+			count: 1
 			path: src/StoreApi/Schemas/V1/CartItemSchema.php
 
 		-
@@ -65201,7 +65201,7 @@ parameters:
 		-
 			message: '#^Trying to invoke string but it might not be a callable\.$#'
 			identifier: callable.nonCallable
-			count: 3
+			count: 1
 			path: src/StoreApi/Schemas/V1/OrderItemSchema.php
 
 		-

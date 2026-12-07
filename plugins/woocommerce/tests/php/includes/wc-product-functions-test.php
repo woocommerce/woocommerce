@@ -3299,10 +3299,10 @@ class WC_Product_Functions_Tests extends \WC_Unit_Test_Case {
 		WC()->customer->set_shipping_country( 'GB' );
 		$product = WC_Helper_Product::create_simple_product( true, array( 'regular_price' => $price ) );
 
-		$args = array( 'qty' => $quantity );
-		if ( $line ) {
-			$args['line'] = true;
-		}
+		$args = array(
+			'qty'  => $quantity,
+			'line' => $line,
+		);
 
 		$this->assertSame( $expected, wc_format_decimal( wc_get_price_excluding_tax( $product, $args ), 6, true ) );
 	}

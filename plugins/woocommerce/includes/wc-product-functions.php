@@ -1576,7 +1576,7 @@ function wc_get_price_including_tax( $product, $args = array() ) {
 	$qty      = '' !== $args['qty'] ? max( 0.0, (float) $args['qty'] ) : 1;
 	$round    = false !== $args['round'];
 	$decimals = $round ? wc_get_price_decimals() : wc_get_rounding_precision();
-	// Taxes are rounded per line unless the store rounds tax at subtotal level, or the caller wants the exact price.
+
 	$round_taxes = $round && 'yes' !== get_option( 'woocommerce_tax_round_at_subtotal' );
 
 	if ( empty( $qty ) ) {
@@ -1595,11 +1595,7 @@ function wc_get_price_including_tax( $product, $args = array() ) {
 				$tax_rates = WC_Tax::get_rates( $product->get_tax_class() );
 				$taxes     = WC_Tax::calc_tax( $line_price, $tax_rates, false );
 
-				if ( ! $round_taxes ) {
-					$taxes_total = array_sum( $taxes );
-				} else {
-					$taxes_total = array_sum( array_map( 'wc_round_tax_total', $taxes ) );
-				}
+				$taxes_total = array_sum( $round_taxes ? array_map( 'wc_round_tax_total', $taxes ) : $taxes );
 			}
 
 			$return_price = NumberUtil::round( $line_price + $taxes_total, $decimals );
@@ -1614,11 +1610,7 @@ function wc_get_price_including_tax( $product, $args = array() ) {
 			if ( ! empty( WC()->customer ) && WC()->customer->get_is_vat_exempt() ) { // @codingStandardsIgnoreLine.
 				$remove_taxes = apply_filters( 'woocommerce_adjust_non_base_location_prices', true ) ? WC_Tax::calc_tax( $line_price, $base_tax_rates, true ) : WC_Tax::calc_tax( $line_price, $tax_rates, true );
 
-				if ( ! $round_taxes ) {
-					$remove_taxes_total = array_sum( $remove_taxes );
-				} else {
-					$remove_taxes_total = array_sum( array_map( 'wc_round_tax_total', $remove_taxes ) );
-				}
+				$remove_taxes_total = array_sum( $round_taxes ? array_map( 'wc_round_tax_total', $remove_taxes ) : $remove_taxes );
 
 				$return_price = NumberUtil::round( $line_price - $remove_taxes_total, $decimals );
 
@@ -1644,11 +1636,10 @@ function wc_get_price_including_tax( $product, $args = array() ) {
  * @since  3.0.0
  * @since  11.5.0 Added the `round` and `line` arguments.
  * @param  WC_Product $product WC_Product object.
- * @param  array      $args Optional quantity, price, order, and tax location arguments, plus `line` (default false) and
- *                          `round` (default true). Pass `line` true when the result is a line the customer pays, such as
- *                          a cart row or an order item: when prices include tax, the line price is then rounded to the
- *                          store's decimals before tax is taken off, as the cart does. Unit prices keep the exact price.
- *                          Pass `round` false to take tax off the exact price in either case.
+ * @param  array      $args Optional quantity, price, order and tax location arguments, plus `line` (default false) and
+ *                          `round` (default true). Pass `line` true for a line the customer pays (a cart row or order
+ *                          item): a tax-inclusive line is then rounded before tax comes off, as the cart does. Pass `round`
+ *                          false for the exact price.
  * @return float|string Price with tax excluded, or an empty string if price calculation failed.
  */
 function wc_get_price_excluding_tax( $product, $args = array() ) {
@@ -1742,12 +1733,9 @@ function wc_get_price_excluding_tax( $product, $args = array() ) {
 		// rounded first.
 		if ( is_a( $order, 'WC_Abstract_Order' ) ) {
 			/**
-			 * Filters whether the order is exempt from VAT.
+			 * This filter is documented in includes/abstracts/abstract-wc-order.php.
 			 *
 			 * @since 3.3.0
-			 *
-			 * @param bool              $is_vat_exempt Whether the order is exempt from VAT.
-			 * @param WC_Abstract_Order $order         Order instance.
 			 */
 			$is_vat_exempt = (bool) apply_filters( 'woocommerce_order_is_vat_exempt', 'yes' === $order->get_meta( 'is_vat_exempt' ), $order );
 		} else {

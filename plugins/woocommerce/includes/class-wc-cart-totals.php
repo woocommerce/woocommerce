@@ -500,7 +500,7 @@ final class WC_Cart_Totals {
 	 * The line price is what the customer pays, so it is rounded once: 200 × £0.207 is £41.40, and 1 × £0.207 is £0.21.
 	 * Splitting the unrounded price instead rounds the price before tax and the tax separately, which can add up to a
 	 * penny more or less (20.7p charged as 20p). Runs after any change for the customer's tax rate, so that price is
-	 * rounded once too. Lines aren't rounded when tax is rounded at subtotal level.
+	 * rounded once too.
 	 *
 	 * @since 11.5.0
 	 * @param stdClass $item Item to round the price of.
