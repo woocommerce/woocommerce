@@ -115,14 +115,19 @@ const periodUnits: Record< string, string > = {
 	last_year: 'year',
 };
 
-// Compare values that move the primary range back by a fixed unit.
-const compareShifts: Record< string, moment.unitOfTime.DurationConstructor > = {
-	previous_week: 'weeks',
-	previous_month: 'months',
+// Compare values that move the primary range back by a fixed distance.
+const compareShifts: Record<
+	string,
+	[ number, moment.unitOfTime.DurationConstructor ]
+> = {
+	previous_week: [ 1, 'weeks' ],
+	previous_month: [ 1, 'months' ],
+	// 52 weeks rather than a calendar year, so the range starts on the same weekday.
+	previous_year_match_day_of_week: [ 52, 'weeks' ],
 };
 
 const shiftBack = ( date: moment.Moment, compare: string ) =>
-	date.clone().subtract( 1, compareShifts[ compare ] );
+	date.clone().subtract( ...compareShifts[ compare ] );
 
 const compareOptions: Record<
 	string,
@@ -145,6 +150,13 @@ const compareOptions: Record<
 			value: 'previous_year',
 			label: __( 'Same day last year', 'woocommerce' ),
 		},
+		{
+			value: 'previous_year_match_day_of_week',
+			label: __(
+				'Same day last year (match day of week)',
+				'woocommerce'
+			),
+		},
 	],
 	week: [
 		{
@@ -154,6 +166,13 @@ const compareOptions: Record<
 		{
 			value: 'previous_year',
 			label: __( 'Same week last year', 'woocommerce' ),
+		},
+		{
+			value: 'previous_year_match_day_of_week',
+			label: __(
+				'Same week last year (match day of week)',
+				'woocommerce'
+			),
 		},
 	],
 	month: [
@@ -648,7 +667,7 @@ ensureMomentWeekdayNames();
  * Get a DateValue object for a period prior to the current period.
  *
  * @param {moment.DurationInputArg2} period  - the chosen period
- * @param {string}                   compare - `previous_period`, `previous_year`, `previous_week` or `previous_month`
+ * @param {string}                   compare - `previous_period`, `previous_year`, `previous_year_match_day_of_week`, `previous_week` or `previous_month`
  * @return {DateValue} - DateValue data about the selected period
  */
 export function getLastPeriod(
@@ -712,7 +731,7 @@ export function getLastPeriod(
  * and ends on the current day.
  *
  * @param {moment.DurationInputArg2} period  - the chosen period
- * @param {string}                   compare - `previous_period`, `previous_year`, `previous_week` or `previous_month`
+ * @param {string}                   compare - `previous_period`, `previous_year`, `previous_year_match_day_of_week`, `previous_week` or `previous_month`
  * @return {DateValue} - DateValue data about the selected period
  */
 export function getCurrentPeriod(
@@ -756,7 +775,7 @@ export function getCurrentPeriod(
  * dates, for custom dates.
  *
  * @param {string}             period   - the chosen period
- * @param {string}             compare  - `previous_period`, `previous_year`, `previous_week` or `previous_month`
+ * @param {string}             compare  - `previous_period`, `previous_year`, `previous_year_match_day_of_week`, `previous_week` or `previous_month`
  * @param {moment.Moment|null} [after]  - after date if custom period
  * @param {moment.Moment|null} [before] - before date if custom period
  * @return {DateValue} - DateValue data about the selected period
