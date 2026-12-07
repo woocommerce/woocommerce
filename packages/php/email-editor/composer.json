@@ -5,7 +5,7 @@
 	"license": "GPL-2.0-or-later",
 	"prefer-stable": true,
 	"minimum-stability": "dev",
-	"version": "2.20.1",
+	"version": "3.1.0",
 	"autoload": {
 		"classmap": [
 			"src/",
@@ -46,6 +46,7 @@
 		"env:start": "wp-env start",
 		"test:unit": "wp-env run tests-cli --env-cwd=wp-content/plugins/email-editor ./vendor/bin/phpunit",
 		"test:integration": "wp-env run tests-cli --env-cwd=wp-content/plugins/email-editor ./vendor/bin/phpunit --configuration phpunit-integration.xml.dist",
+		"test:integration:multisite": "wp-env run tests-cli --env-cwd=wp-content/plugins/email-editor env WP_MULTISITE=1 ./vendor/bin/phpunit --configuration phpunit-integration.xml.dist --group ms-required",
 		"phpcs": "phpcs -s -p",
 		"phpcbf": "phpcbf -p"
 	},

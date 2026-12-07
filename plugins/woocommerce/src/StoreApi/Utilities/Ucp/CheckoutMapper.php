@@ -21,7 +21,7 @@ class CheckoutMapper {
 	 * Build the UCP checkout payload, without the `ucp` envelope.
 	 *
 	 * @param array                $cart Store API cart response, as nested arrays.
-	 * @param string               $checkout_id Checkout identifier (a Store API cart token).
+	 * @param string               $checkout_id Checkout identifier.
 	 * @param array<string, mixed> $state Stored `status` and `continue_url`, the `order_id` of an order handed off for payment, and the `order` once paid.
 	 * @param array<string, mixed> $context Optional `messages` and `discount_codes`, as {@see CartMapper::build_cart()} takes them, and the `buyer_fields` to return.
 	 * @return array

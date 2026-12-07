@@ -106,6 +106,8 @@ class Initializer {
 		}
 		$this->initialized = true;
 
+		// Block settings go first, so that other callbacks of the filter can change them.
+		add_filter( 'woocommerce_email_editor_theme_json', array( $this, 'add_block_settings' ), 0, 1 );
 		add_filter( 'woocommerce_email_editor_theme_json', array( $this, 'adjust_theme_json' ), 10, 1 );
 		add_filter( 'safe_style_css', array( $this, 'allow_styles' ) );
 		add_action( 'woocommerce_email_editor_render_start', array( $this, 'reset_renderers' ) );
@@ -148,20 +150,44 @@ class Initializer {
 	}
 
 	/**
-	 * Adjusts the editor's theme to add blocks specific settings for core blocks.
+	 * Adds the settings for core blocks to the editor's theme.
+	 *
+	 * @param \WP_Theme_JSON $editor_theme_json Editor theme JSON.
+	 */
+	public function add_block_settings( \WP_Theme_JSON $editor_theme_json ): \WP_Theme_JSON {
+		$editor_theme_json->merge( $this->get_theme_json_part( 'settings' ) );
+		return $editor_theme_json;
+	}
+
+	/**
+	 * Adds the styles for core blocks to the editor's theme.
 	 *
 	 * @param \WP_Theme_JSON $editor_theme_json Editor theme JSON.
 	 */
 	public function adjust_theme_json( \WP_Theme_JSON $editor_theme_json ): \WP_Theme_JSON {
-		$theme_json = (string) file_get_contents( __DIR__ . '/theme.json' );
-		$theme_json = json_decode( $theme_json, true );
+		$editor_theme_json->merge( $this->get_theme_json_part( 'styles' ) );
+		return $editor_theme_json;
+	}
+
+	/**
+	 * Gets one top-level part of this integration's theme.json, such as its settings or styles.
+	 *
+	 * @param string $part The top-level key of theme.json.
+	 */
+	private function get_theme_json_part( string $part ): \WP_Theme_JSON {
+		$theme_json = json_decode( (string) file_get_contents( __DIR__ . '/theme.json' ), true );
 		/**
 		 * Loaded theme json.
 		 *
 		 * @var array $theme_json
 		 */
-		$editor_theme_json->merge( new \WP_Theme_JSON( $theme_json, 'default' ) );
-		return $editor_theme_json;
+		return new \WP_Theme_JSON(
+			array(
+				'version' => $theme_json['version'],
+				$part     => $theme_json[ $part ],
+			),
+			'default'
+		);
 	}
 
 	/**

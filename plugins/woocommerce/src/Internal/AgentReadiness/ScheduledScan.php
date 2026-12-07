@@ -16,7 +16,8 @@ defined( 'ABSPATH' ) || exit;
  * (next_daily_run()), unless the merchant turned daily checks off (DAILY_OPTION),
  * so nothing is queued until a
  * merchant or the REST API asks for the first scan, and no request pays for a
- * scheduling check. The next run is scheduled before the scan, so a scan that
+ * scheduling check. A scan requested by a merchant logged in to wp-admin starts the
+ * queue runner at once, so it doesn't wait for the next WP-Cron run. The next run is scheduled before the scan, so a scan that
  * fails or times out does not end the chain. Cancelling the scheduled actions
  * under Tools > Scheduled Actions stops the chain until the next manual check.
  *
@@ -51,6 +52,11 @@ class ScheduledScan implements RegisterHooksInterface {
 	 * Option that holds whether the store is checked every day: 'no' when the merchant turned it off.
 	 */
 	public const DAILY_OPTION = 'woocommerce_agent_readiness_daily_scan';
+
+	/**
+	 * Set once a page visit queued the first scan, so a first scan that gives up without a report isn't queued again on every visit.
+	 */
+	public const FIRST_SCAN_OPTION = 'woocommerce_agent_readiness_first_scan';
 
 	/**
 	 * Hours of the night, on the store's clock, between which the daily scan is scheduled.
@@ -114,12 +120,79 @@ class ScheduledScan implements RegisterHooksInterface {
 	 * Queue a scan unless one is already waiting or running.
 	 */
 	public function queue(): void {
+		$this->queue_now();
+	}
+
+	/**
+	 * Queue a scan unless one is already starting.
+	 *
+	 * @return bool Whether this request queued a scan.
+	 */
+	private function queue_now(): bool {
 		// A scan already testing batches is replaced: the new one starts over with the current catalog.
-		if ( ! $this->is_starting() ) {
-			// A single action due now rather than an async one, which has no date to tell a stalled scan by.
-			// Unique, so two requests that both found nothing pending still queue one scan.
-			as_schedule_single_action( time(), self::RUN_NOW_HOOK, array(), self::GROUP, true );
+		if ( $this->is_starting() ) {
+			return false;
 		}
+		// A single action due now rather than an async one, which has no date to tell a stalled scan by.
+		// Unique, so two requests that both found nothing pending still queue one scan.
+		// Only for a scan this request queued: a waiting one already started the runner, and repeat clicks must not each send a loopback.
+		if ( ! as_schedule_single_action( time(), self::RUN_NOW_HOOK, array(), self::GROUP, true ) ) {
+			return false;
+		}
+		self::start_queue_runner();
+		return true;
+	}
+
+	/**
+	 * Queue the first scan when a merchant opens AI shopping health or AI tools on a store that was never checked,
+	 * so the page shows the check running instead of asking for a click. Once per store.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @return bool Whether it queued the scan. The caller counts it as pending: the queue runner may finish it
+	 *              before the caller reads, and this request has already cached the report as missing.
+	 */
+	public function queue_first(): bool {
+		if ( false !== get_option( self::FIRST_SCAN_OPTION ) ) {
+			return false;
+		}
+		// A missing Action Scheduler must not take the page down. Not marked as done, so a later visit still queues it.
+		if ( ! ActionSchedulerUtil::is_ready() ) {
+			return false;
+		}
+		$queue = ! $this->is_pending() && null === $this->agent_readiness->get_cached_report();
+		// Action Scheduler can refuse the action. Then nothing is marked, so a later visit tries again.
+		// Decided from the scheduling result, not a later read: the queue runner can finish the scan before that read.
+		if ( $queue && ! $this->queue_now() ) {
+			return false;
+		}
+		// Set even when nothing was queued: a scan that gives up isn't retried on every visit. Check your store still queues one.
+		update_option( self::FIRST_SCAN_OPTION, 'yes', false );
+		return $queue;
+	}
+
+	/**
+	 * Run the queue now instead of on the next WP-Cron run or admin page load, which can be a minute away.
+	 * Takes Action Scheduler's async runner lock when it is free: its maybe_dispatch_async_request() only runs in admin pages, not REST,
+	 * and it sets that lock before it looks for due actions, so an idle admin page holds the lock with no runner.
+	 * A queue already at its batch limit is refused by maybe_dispatch(), which also applies the runner filter.
+	 * Only for a user logged in by cookie, as the loopback request's nonce is checked against this request's cookies.
+	 * Otherwise, or if the loopback fails, WP-Cron runs the scan as before.
+	 */
+	private static function start_queue_runner(): void {
+		if ( wp_validate_auth_cookie( '', 'logged_in' ) !== get_current_user_id() ) {
+			return;
+		}
+		$lock = \ActionScheduler::lock();
+		// An idle admin page leaves this lock set. Only a lost race for a free lock bails; a running queue is refused below.
+		if ( ! $lock->is_locked( 'async-request-runner' ) && ! $lock->set( 'async-request-runner' ) ) {
+			return;
+		}
+		$runner = new \ActionScheduler_AsyncRequest_QueueRunner( \ActionScheduler::store() );
+		// Its constructor hooks a second handler for the loopback; Action Scheduler's own instance handles it.
+		remove_action( 'wp_ajax_as_async_request_queue_runner', array( $runner, 'maybe_handle' ) );
+		remove_action( 'wp_ajax_nopriv_as_async_request_queue_runner', array( $runner, 'maybe_handle' ) );
+		$runner->maybe_dispatch();
 	}
 
 	/**
