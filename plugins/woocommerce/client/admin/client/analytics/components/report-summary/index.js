@@ -203,18 +203,18 @@ export default compose(
 			advancedFilters,
 		} = props;
 		const limitBy = limitProperties || [ endpoint ];
+		const { woocommerce_default_date_range: defaultDateRange } = select(
+			settingsStore
+		).getSetting( 'wc_admin', 'wcAdminSettings' );
 
 		if ( hasEmptySearchResults( query, limitBy ) ) {
 			return {
 				emptySearchResults: true,
+				defaultDateRange,
 			};
 		}
 
 		const fields = charts && charts.map( ( chart ) => chart.key );
-
-		const { woocommerce_default_date_range: defaultDateRange } = select(
-			settingsStore
-		).getSetting( 'wc_admin', 'wcAdminSettings' );
 
 		const summaryData = getSummaryNumbers( {
 			endpoint,
