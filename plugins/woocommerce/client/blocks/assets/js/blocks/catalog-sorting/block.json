@@ -5,6 +5,11 @@
 	"category": "woocommerce",
 	"keywords": [ "WooCommerce" ],
 	"supports": {
+		"__experimentalStyle": {
+			"typography": {
+				"fontSize": "var:preset|font-size|small"
+			}
+		},
 		"interactivity": true,
 		"color": {
 			"text": true,
@@ -27,10 +32,6 @@
 	"viewScriptModule": "woocommerce/catalog-sorting",
 	"style": "file:../woocommerce/catalog-sorting-style.css",
 	"attributes": {
-		"fontSize": {
-			"type": "string",
-			"default": "small"
-		},
 		"useLabel": {
 			"type": "boolean",
 			"default": false
