@@ -1,4 +1,4 @@
 Significance: minor
 Type: add
 
-Add a "Hide when in stock" setting to the Product Stock Indicator block, so it shows only low stock, out of stock, and backorder.
+Add a setting to the Product Stock Indicator block to show it only for low stock, out of stock, and backorder.
