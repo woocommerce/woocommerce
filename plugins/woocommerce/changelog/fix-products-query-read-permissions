@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Honor product read permissions when agents list products.
