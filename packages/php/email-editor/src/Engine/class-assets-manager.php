@@ -64,33 +64,23 @@ class Assets_Manager {
 	private bool $editor_html_rendered = false;
 
 	/**
-	 * Post lock.
-	 *
-	 * @var Post_Lock
-	 */
-	private Post_Lock $post_lock;
-
-	/**
 	 * Assets Manager constructor with all dependencies.
 	 *
 	 * @param Settings_Controller $settings_controller Settings controller instance.
 	 * @param Theme_Controller    $theme_controller Theme controller instance.
 	 * @param User_Theme          $user_theme User theme instance.
 	 * @param Email_Editor_Logger $logger Email editor logger instance.
-	 * @param Post_Lock|null      $post_lock Post lock instance.
 	 */
 	public function __construct(
 		Settings_Controller $settings_controller,
 		Theme_Controller $theme_controller,
 		User_Theme $user_theme,
-		Email_Editor_Logger $logger,
-		?Post_Lock $post_lock = null
+		Email_Editor_Logger $logger
 	) {
 		$this->settings_controller = $settings_controller;
 		$this->theme_controller    = $theme_controller;
 		$this->user_theme          = $user_theme;
 		$this->logger              = $logger;
-		$this->post_lock           = $post_lock ?? new Post_Lock();
 	}
 
 	/**
@@ -212,16 +202,11 @@ class Assets_Manager {
 			sprintf( 'wp.blocks.unstable__bootstrapServerSideBlockDefinitions( %s );', wp_json_encode( get_block_editor_server_block_settings(), JSON_HEX_TAG | JSON_UNESCAPED_SLASHES ) )
 		);
 
-		$editor_settings = $this->settings_controller->get_settings();
-		if ( $edited_item instanceof \WP_Post ) {
-			$editor_settings = array_merge( $editor_settings, $this->post_lock->lock_post( $edited_item ) );
-		}
-
 		$localization_data = array(
 			'current_post_type'     => $post_type,
 			'current_post_id'       => $post_id,
 			'current_wp_user_email' => wp_get_current_user()->user_email,
-			'editor_settings'       => $editor_settings,
+			'editor_settings'       => $this->settings_controller->get_settings(),
 			'editor_theme'          => $this->theme_controller->get_base_theme()->get_raw_data(),
 			'user_theme_post_id'    => $this->user_theme->get_user_theme_post()->ID,
 			'urls'                  => array(

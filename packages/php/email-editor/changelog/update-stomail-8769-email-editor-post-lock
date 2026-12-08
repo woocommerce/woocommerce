@@ -1,4 +1,4 @@
 Significance: minor
 Type: add
 
-Lock an email as soon as it is opened in the email editor.
+Add Post_Lock, which an integration can call to lock an email when the email editor opens.
