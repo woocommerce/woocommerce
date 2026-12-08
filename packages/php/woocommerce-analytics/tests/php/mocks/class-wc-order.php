@@ -120,10 +120,27 @@ if ( ! class_exists( 'WC_Order' ) ) {
 		}
 
 		/**
-		 * Count full saves.
+		 * Whether set_date_modified() was called. Before WooCommerce 11.4, saving that change rewrites the whole post.
+		 *
+		 * @var bool
+		 */
+		public $date_modified_set = false;
+
+		/**
+		 * Set the modified date.
+		 *
+		 * @param int $timestamp Timestamp.
+		 */
+		public function set_date_modified( $timestamp ) { // phpcs:ignore VariableAnalysis.CodeAnalysis.VariableAnalysis.UnusedVariable
+			$this->date_modified_set = true;
+		}
+
+		/**
+		 * Count full saves and fire the after-save hook, as WC_Order::save() does.
 		 */
 		public function save() {
 			++$this->saves;
+			do_action( 'woocommerce_after_order_object_save', $this, null );
 		}
 
 		/**
