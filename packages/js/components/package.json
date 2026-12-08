@@ -167,7 +167,6 @@
 		"react": "18.3.x",
 		"react-dom": "18.3.x",
 		"redux": "4.2.1",
-		"rimraf": "catalog:tooling",
 		"sass-loader": "catalog:tooling",
 		"ts-jest": "catalog:tooling",
 		"typescript": "catalog:tooling",
