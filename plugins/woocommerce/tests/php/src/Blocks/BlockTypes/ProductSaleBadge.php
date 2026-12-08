@@ -181,6 +181,23 @@ class ProductSaleBadge extends \WP_UnitTestCase {
 	}
 
 	/**
+	 * @testdox Product Sale Badge turns a border radius preset into a CSS variable.
+	 */
+	public function test_product_sale_badge_applies_border_radius_preset(): void {
+		$product = \WC_Helper_Product::create_simple_product();
+		$product->set_regular_price( '20' );
+		$product->set_sale_price( '15' );
+		$product->save();
+
+		$attributes = array( 'style' => array( 'border' => array( 'radius' => 'var:preset|border-radius|md' ) ) );
+		$markup     = do_blocks( '<!-- wp:woocommerce/single-product {"productId":' . $product->get_id() . '} --><div class="wp-block-woocommerce-single-product woocommerce"><!-- wp:woocommerce/product-sale-badge ' . wp_json_encode( $attributes ) . ' /--></div><!-- /wp:woocommerce/single-product -->' );
+		$html       = new \WP_HTML_Tag_Processor( $markup );
+
+		$this->assertTrue( $html->next_tag( array( 'class_name' => 'wc-block-components-product-sale-badge' ) ) );
+		$this->assertStringContainsString( 'border-radius:var(--wp--preset--border-radius--md)', (string) $html->get_attribute( 'style' ) );
+	}
+
+	/**
 	 * Sale badge content options.
 	 *
 	 * @return array<string, array{array, string}>
