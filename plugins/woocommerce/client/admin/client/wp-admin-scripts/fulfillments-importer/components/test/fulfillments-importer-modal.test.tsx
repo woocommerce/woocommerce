@@ -1,0 +1,195 @@
+/**
+ * External dependencies
+ */
+import React from 'react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
+
+/**
+ * Internal dependencies
+ */
+import type { StepComponentProps } from '../steps/types';
+
+const PREPARED = {
+	token: 'tok',
+	headers: [ 'order', 'tracking', 'carrier' ],
+	sample: [ '1', 'T-1', 'UPS' ],
+	total: 1,
+	detected_mapping: {
+		'0': 'order_number' as const,
+		'1': 'tracking_number' as const,
+		'2': 'shipment_provider' as const,
+	},
+	delimiter: ',',
+};
+
+// The step stubs carry the class and heading the real steps render, and
+// buttons that drive the reducer, so the window's own rules are tested alone.
+jest.mock(
+	'../steps/upload-step',
+	() =>
+		( { dispatch }: StepComponentProps ) => (
+			<div className="woocommerce-fulfillment-importer-step">
+				<h2 tabIndex={ -1 }>Upload stub</h2>
+				<button
+					onClick={ () =>
+						dispatch( { type: 'PREPARE_OK', payload: PREPARED } )
+					}
+				>
+					Go to mapping
+				</button>
+			</div>
+		)
+);
+jest.mock(
+	'../steps/mapping-step',
+	() =>
+		( { dispatch }: StepComponentProps ) => (
+			<div className="woocommerce-fulfillment-importer-step">
+				<h2 tabIndex={ -1 }>Mapping stub</h2>
+				<button onClick={ () => dispatch( { type: 'GO_IMPORT' } ) }>
+					Go to import
+				</button>
+			</div>
+		)
+);
+jest.mock(
+	'../steps/import-step',
+	() =>
+		( { dispatch }: StepComponentProps ) => (
+			<div className="woocommerce-fulfillment-importer-step">
+				<h2 tabIndex={ -1 }>Import stub</h2>
+				<button
+					onClick={ () =>
+						dispatch( { type: 'ERROR', message: 'Chunk failed.' } )
+					}
+				>
+					Fail
+				</button>
+			</div>
+		)
+);
+jest.mock( '../steps/summary-step', () => () => <div>Summary stub</div> );
+
+/**
+ * Internal dependencies
+ */
+import FulfillmentsImporterModal from '../fulfillments-importer-modal';
+
+function goToImportStep() {
+	fireEvent.click( screen.getByRole( 'button', { name: 'Go to mapping' } ) );
+	fireEvent.click( screen.getByRole( 'button', { name: 'Go to import' } ) );
+}
+
+function pressEscape() {
+	fireEvent.keyDown( screen.getByRole( 'dialog' ), {
+		key: 'Escape',
+		code: 'Escape',
+		keyCode: 27,
+	} );
+}
+
+// The window asks to close only after its closing animation, which ends on
+// a timer when no animation event arrives.
+async function finishClosingAnimation() {
+	await act( async () => {
+		await jest.advanceTimersByTimeAsync( 1000 );
+	} );
+}
+
+describe( 'FulfillmentsImporterModal', () => {
+	beforeEach( () => {
+		jest.useFakeTimers();
+	} );
+
+	afterEach( () => {
+		jest.useRealTimers();
+	} );
+
+	it( 'opens on the upload step in a dialog named after the wizard', () => {
+		render( <FulfillmentsImporterModal onClose={ jest.fn() } /> );
+
+		const dialog = screen.getByRole( 'dialog', {
+			name: 'Import fulfillments',
+		} );
+		expect(
+			within( dialog ).getByRole( 'heading', { name: 'Upload stub' } )
+		).toBeInTheDocument();
+		const steps = within(
+			within( dialog ).getByRole( 'list', { name: 'Import steps' } )
+		).getAllByRole( 'listitem' );
+		expect( steps[ 0 ] ).toHaveAttribute( 'aria-current', 'step' );
+		expect( steps[ 0 ] ).toHaveTextContent( 'Upload' );
+	} );
+
+	it( 'closes from the close button before the import starts', async () => {
+		const onClose = jest.fn();
+		render( <FulfillmentsImporterModal onClose={ onClose } /> );
+
+		fireEvent.click( screen.getByRole( 'button', { name: 'Close' } ) );
+		await finishClosingAnimation();
+
+		expect( onClose ).toHaveBeenCalledTimes( 1 );
+	} );
+
+	it( 'closes from the Escape key before the import starts', async () => {
+		const onClose = jest.fn();
+		render( <FulfillmentsImporterModal onClose={ onClose } /> );
+
+		pressEscape();
+		await finishClosingAnimation();
+
+		expect( onClose ).toHaveBeenCalledTimes( 1 );
+	} );
+
+	it( 'cannot be closed while the import runs', async () => {
+		const onClose = jest.fn();
+		render( <FulfillmentsImporterModal onClose={ onClose } /> );
+
+		goToImportStep();
+
+		expect(
+			screen.queryByRole( 'button', { name: 'Close' } )
+		).not.toBeInTheDocument();
+		pressEscape();
+		await finishClosingAnimation();
+		expect( onClose ).not.toHaveBeenCalled();
+	} );
+
+	it( 'can be closed once the import stops with an error', async () => {
+		const onClose = jest.fn();
+		render( <FulfillmentsImporterModal onClose={ onClose } /> );
+
+		goToImportStep();
+		fireEvent.click( screen.getByRole( 'button', { name: 'Fail' } ) );
+
+		fireEvent.click( screen.getByRole( 'button', { name: 'Close' } ) );
+		await finishClosingAnimation();
+		expect( onClose ).toHaveBeenCalledTimes( 1 );
+	} );
+
+	it( 'moves focus to the heading of the step it switches to', () => {
+		render( <FulfillmentsImporterModal onClose={ jest.fn() } /> );
+
+		fireEvent.click(
+			screen.getByRole( 'button', { name: 'Go to mapping' } )
+		);
+
+		expect(
+			screen.getByRole( 'heading', { name: 'Mapping stub' } )
+		).toHaveFocus();
+	} );
+
+	it( 'starts again from the upload step when it is opened again', () => {
+		const { unmount } = render(
+			<FulfillmentsImporterModal onClose={ jest.fn() } />
+		);
+		goToImportStep();
+		unmount();
+
+		render( <FulfillmentsImporterModal onClose={ jest.fn() } /> );
+
+		expect(
+			screen.getByRole( 'heading', { name: 'Upload stub' } )
+		).toBeInTheDocument();
+	} );
+} );
