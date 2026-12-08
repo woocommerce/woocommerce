@@ -68,13 +68,13 @@ const SummaryStep: React.FC< StepComponentProps > = ( {
 		try {
 			// Prefer the copy read at upload time; the File handle fails if
 			// the on-disk file changed since it was chosen.
-			const text = state.fileText ?? ( await state.file.text() );
+			const bytes = state.fileBytes ?? ( await state.file.arrayBuffer() );
 			if ( isStale() ) {
 				return;
 			}
 			downloadCsv(
 				failedRowsFilename( state.file.name ),
-				buildFailedRowsCsv( text, state.delimiter, failedRows )
+				buildFailedRowsCsv( bytes, state.delimiter, failedRows )
 			);
 		} catch ( error ) {
 			// The read can fail after the merchant started a new import. A
@@ -86,7 +86,7 @@ const SummaryStep: React.FC< StepComponentProps > = ( {
 		}
 	}, [
 		state.file,
-		state.fileText,
+		state.fileBytes,
 		state.delimiter,
 		state.generation,
 		failedRows,
@@ -112,9 +112,9 @@ const SummaryStep: React.FC< StepComponentProps > = ( {
 			// Send the bytes read at upload time; the File handle fails if the
 			// on-disk file was edited or moved since it was chosen.
 			const file =
-				state.fileText === null
+				state.fileBytes === null
 					? state.file
-					: new File( [ state.fileText ], state.file.name, {
+					: new File( [ state.fileBytes ], state.file.name, {
 							type: state.file.type,
 						} );
 			const response = await prepare( {
@@ -138,7 +138,7 @@ const SummaryStep: React.FC< StepComponentProps > = ( {
 		}
 	}, [
 		state.file,
-		state.fileText,
+		state.fileBytes,
 		state.delimiter,
 		state.notifyCustomer,
 		state.updateExisting,

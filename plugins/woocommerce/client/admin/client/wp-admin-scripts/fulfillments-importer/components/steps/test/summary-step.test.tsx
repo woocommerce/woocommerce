@@ -62,11 +62,16 @@ const FAILED_ROWS: ImporterRowResult[] = [
 	},
 ];
 
+// One byte per char code, so a test can hold bytes that are not UTF-8.
+function bytesOf( text: string ): ArrayBuffer {
+	return Uint8Array.from( text, ( char ) => char.charCodeAt( 0 ) ).buffer;
+}
+
 function buildFailedState( overrides: Partial< ImporterState > = {} ) {
 	const state = createInitialState();
 	state.step = 'summary';
 	state.file = new File( [ 'a,b,c' ], 'orders.csv' );
-	state.fileText = 'a,b,c\n1,2,3\n';
+	state.fileBytes = bytesOf( 'a,b,c\n1,2,3\n' );
 	state.delimiter = ',';
 	state.summary = {
 		created: 0,
@@ -144,11 +149,15 @@ async function settle( promise: Promise< unknown > ) {
 	} );
 }
 
-function readText( file: File ): Promise< string > {
+// The Blob of jsdom has no arrayBuffer().
+function readBytes( file: File ): Promise< number[] > {
 	return new Promise( ( resolve ) => {
 		const reader = new window.FileReader();
-		reader.onload = () => resolve( String( reader.result ) );
-		reader.readAsText( file );
+		reader.onload = () =>
+			resolve(
+				Array.from( new Uint8Array( reader.result as ArrayBuffer ) )
+			);
+		reader.readAsArrayBuffer( file );
 	} );
 }
 
@@ -214,7 +223,7 @@ describe( 'SummaryStep', () => {
 		).toBeDisabled();
 	} );
 
-	it( 'builds the export from the cached file text and the failed rows only', async () => {
+	it( 'builds the export from the cached file bytes and the failed rows only', async () => {
 		const state = buildFailedState();
 		state.summary = {
 			...state.summary!,
@@ -237,7 +246,7 @@ describe( 'SummaryStep', () => {
 
 		await waitFor( () => {
 			expect( mockedBuildFailedRowsCsv ).toHaveBeenCalledWith(
-				state.fileText,
+				state.fileBytes,
 				',',
 				FAILED_ROWS
 			);
@@ -249,10 +258,10 @@ describe( 'SummaryStep', () => {
 	} );
 
 	it( 'dispatches ERROR when reading the file for the export fails', async () => {
-		const state = buildFailedState( { fileText: null } );
+		const state = buildFailedState( { fileBytes: null } );
 		state.file = {
 			name: 'orders.csv',
-			text: () => Promise.reject( new Error( 'gone' ) ),
+			arrayBuffer: () => Promise.reject( new Error( 'gone' ) ),
 		} as unknown as File;
 
 		const dispatched: ImporterAction[] = [];
@@ -271,13 +280,13 @@ describe( 'SummaryStep', () => {
 
 	it( 'drops a failed export read when the wizard was reset meanwhile', async () => {
 		let rejectRead!: ( error: Error ) => void;
-		const read = new Promise< string >( ( _resolve, reject ) => {
+		const read = new Promise< ArrayBuffer >( ( _resolve, reject ) => {
 			rejectRead = reject;
 		} );
-		const state = buildFailedState( { fileText: null } );
+		const state = buildFailedState( { fileBytes: null } );
 		state.file = {
 			name: 'orders.csv',
-			text: () => read,
+			arrayBuffer: () => read,
 		} as unknown as File;
 
 		const dispatched: ImporterAction[] = [];
@@ -298,13 +307,13 @@ describe( 'SummaryStep', () => {
 
 	it( 'drops a failed export read when the step unmounted meanwhile', async () => {
 		let rejectRead!: ( error: Error ) => void;
-		const read = new Promise< string >( ( _resolve, reject ) => {
+		const read = new Promise< ArrayBuffer >( ( _resolve, reject ) => {
 			rejectRead = reject;
 		} );
-		const state = buildFailedState( { fileText: null } );
+		const state = buildFailedState( { fileBytes: null } );
 		state.file = {
 			name: 'orders.csv',
-			text: () => read,
+			arrayBuffer: () => read,
 		} as unknown as File;
 
 		const dispatched: ImporterAction[] = [];
@@ -325,14 +334,14 @@ describe( 'SummaryStep', () => {
 
 	it( 'leaves a running restage busy when a pending export read fails', async () => {
 		let rejectRead!: ( error: Error ) => void;
-		const read = new Promise< string >( ( _resolve, reject ) => {
+		const read = new Promise< ArrayBuffer >( ( _resolve, reject ) => {
 			rejectRead = reject;
 		} );
-		const state = buildFailedState( { fileText: null } );
+		const state = buildFailedState( { fileBytes: null } );
 		state.file = {
 			name: 'orders.csv',
 			type: 'text/csv',
-			text: () => read,
+			arrayBuffer: () => read,
 		} as unknown as File;
 		deferredPrepare();
 
@@ -438,7 +447,34 @@ describe( 'SummaryStep', () => {
 		// may have been edited since.
 		const sent = mockedPrepare.mock.calls[ 0 ][ 0 ].file;
 		expect( sent.name ).toBe( 'orders.csv' );
-		expect( await readText( sent ) ).toBe( state.fileText );
+		expect( await readBytes( sent ) ).toEqual(
+			Array.from( new Uint8Array( state.fileBytes! ) )
+		);
+	} );
+
+	it( 'sends the uploaded bytes of a Windows-1252 file unchanged on Back to mapping', async () => {
+		mockedPrepare.mockResolvedValue( PREPARED );
+		// "Kaefer Versand" with the a-umlaut as the Windows-1252 byte 0xE4.
+		const bytes = [
+			...'provider\nK'.split( '' ).map( ( c ) => c.charCodeAt( 0 ) ),
+			0xe4,
+			...'fer Versand\n'.split( '' ).map( ( c ) => c.charCodeAt( 0 ) ),
+		];
+		const state = buildFailedState( {
+			file: new File( [ 'stale' ], 'orders.csv', { type: 'text/csv' } ),
+			fileBytes: new Uint8Array( bytes ).buffer,
+		} );
+		renderStep( state );
+
+		fireEvent.click(
+			screen.getByRole( 'button', { name: /back to mapping/i } )
+		);
+
+		await waitFor( () => expect( mockedPrepare ).toHaveBeenCalled() );
+		const sent = mockedPrepare.mock.calls[ 0 ][ 0 ].file;
+		expect( sent.name ).toBe( 'orders.csv' );
+		expect( sent.type ).toBe( 'text/csv' );
+		expect( await readBytes( sent ) ).toEqual( bytes );
 	} );
 
 	it( 'keeps "Back to mapping" focusable but inactive while restaging', () => {
