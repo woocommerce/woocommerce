@@ -57,6 +57,7 @@ class Templates {
 	public function initialize( array $post_types ): void {
 		$this->post_types = $post_types;
 		add_filter( 'theme_templates', array( $this, 'add_theme_templates' ), 10, 4 ); // Workaround needed when saving post – template association.
+		add_filter( 'get_block_templates', array( $this, 'reindex_email_templates' ), PHP_INT_MAX, 2 );
 		add_filter( 'woocommerce_email_editor_register_templates', array( $this, 'register_templates' ) );
 		$this->templates_registry->initialize();
 		$this->register_post_types_to_api();
@@ -138,6 +139,28 @@ class Templates {
 		}
 
 		return $response_object['post_types'] ?? array();
+	}
+
+	/**
+	 * Return a list when get_block_templates() looks up email templates by slug. The post editor reads the email template
+	 * as `$templates[0]`, but templates added with register_block_template() keep their names as keys, so core prints
+	 * PHP warnings until the template is customized. Remove when the minimum supported WordPress version includes
+	 * the fix for https://core.trac.wordpress.org/ticket/62407.
+	 *
+	 * @param mixed $templates The block templates.
+	 * @param mixed $query     The get_block_templates() query.
+	 * @return mixed
+	 */
+	public function reindex_email_templates( $templates, $query ) {
+		if ( ! is_array( $templates ) || ! is_array( $query ) || ! isset( $query['slug__in'] ) || ! is_array( $query['slug__in'] ) ) {
+			return $templates;
+		}
+		foreach ( $query['slug__in'] as $slug ) {
+			if ( is_string( $slug ) && null !== $this->templates_registry->get_by_slug( $slug ) ) {
+				return array_values( $templates );
+			}
+		}
+		return $templates;
 	}
 
 	/**
