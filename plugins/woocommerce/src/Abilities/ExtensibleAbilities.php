@@ -753,8 +753,9 @@ class ExtensibleAbilities {
 	 * has an ID, and writes what the saved objects imply elsewhere, such as the
 	 * price range a variable parent derives from its variations, or a row in a
 	 * table of the extension. "Save" means the save of the whole call, not of
-	 * one object. Its writes are part of the save: they roll back with the
-	 * change, and the callback can refuse the change.
+	 * one object. Its writes are part of the save, and the callback can refuse
+	 * the change. The writes roll back with the change only when WC_USE_TRANSACTIONS
+	 * is not false and the tables they touch support transactions.
 	 *
 	 * Call it inside the `woocommerce_extensible_abilities_init` action.
 	 * During-save callbacks run only when the `extensible_abilities` feature is on.

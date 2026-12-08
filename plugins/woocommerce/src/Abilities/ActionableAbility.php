@@ -56,8 +56,8 @@ defined( 'ABSPATH' ) || exit;
  * deadlock, a lock wait timeout or a snapshot conflict with a parallel call, the call rolls
  * back and fails with a WP_Error instead of reporting the write. A rollback drops the
  * object caches of the objects the call saved or deleted. It does not undo what a during-save callback
- * did outside the database, such as an HTTP request, and it does nothing on a
- * table engine without transactions. The other steps must not save, send email
+ * did outside the database, such as an HTTP request, and it does nothing when
+ * WC_USE_TRANSACTIONS is false or on a table engine without transactions. The other steps must not save, send email
  * or make HTTP requests.
  *
  * The API is experimental while the `extensible_abilities` feature exists.
