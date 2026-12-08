@@ -3,7 +3,6 @@ declare( strict_types = 1 );
 
 namespace Automattic\WooCommerce\Tests\Internal\RegulatoryFields;
 
-use WC_Helper_Order;
 use WC_Privacy_Erasers;
 use WC_Privacy_Exporters;
 use WC_Unit_Test_Case;
@@ -45,7 +44,7 @@ class PrivacyTest extends WC_Unit_Test_Case {
 	 * @return \WC_Order
 	 */
 	private function create_order_with_tax_id(): \WC_Order {
-		$order = WC_Helper_Order::create_order();
+		$order = wc_create_order();
 		$order->set_billing_email( self::EMAIL );
 		$order->update_meta_data( '_wc_regulatory_br_tax_id', '52998224725' );
 		$order->save();

@@ -3,7 +3,6 @@ declare( strict_types = 1 );
 
 namespace Automattic\WooCommerce\Tests\Internal\RegulatoryFields;
 
-use WC_Helper_Order;
 use WC_Order;
 use WC_Unit_Test_Case;
 use WP_REST_Request;
@@ -36,7 +35,7 @@ class OrderRestApiTest extends WC_Unit_Test_Case {
 	 * @param string               $expected Expected stored value.
 	 */
 	public function test_update_stores_valid_value( array $body, string $expected ): void {
-		$order = WC_Helper_Order::create_order();
+		$order = wc_create_order();
 
 		$response = $this->update_order( $order, $body );
 
@@ -72,7 +71,7 @@ class OrderRestApiTest extends WC_Unit_Test_Case {
 	 * @testdox Should reject a field ID that is not a regulatory field.
 	 */
 	public function test_update_rejects_unknown_field(): void {
-		$order = WC_Helper_Order::create_order();
+		$order = wc_create_order();
 
 		$response = $this->update_order( $order, array( 'regulatory_fields' => array( 'xx_unknown' => '123' ) ) );
 
@@ -141,7 +140,7 @@ class OrderRestApiTest extends WC_Unit_Test_Case {
 	 * @testdox Should use the regulatory_fields property when a request also sends the field's meta key.
 	 */
 	public function test_update_property_wins_over_meta(): void {
-		$order = WC_Helper_Order::create_order();
+		$order = wc_create_order();
 
 		$body     = array(
 			'meta_data'         => array(
@@ -213,7 +212,7 @@ class OrderRestApiTest extends WC_Unit_Test_Case {
 	 * @testdox Should check the value on the v2 orders endpoint too.
 	 */
 	public function test_update_rejects_invalid_value_on_v2(): void {
-		$order = WC_Helper_Order::create_order();
+		$order = wc_create_order();
 
 		$response = $this->update_order( $order, array( 'regulatory_fields' => array( 'br_tax_id' => 'not-a-cpf' ) ), 'v2' );
 
@@ -228,7 +227,7 @@ class OrderRestApiTest extends WC_Unit_Test_Case {
 	 * @return WC_Order
 	 */
 	private function create_order_with_tax_id( string $value ): WC_Order {
-		$order = WC_Helper_Order::create_order();
+		$order = wc_create_order();
 		$order->update_meta_data( self::META_KEY, $value );
 		$order->save();
 
