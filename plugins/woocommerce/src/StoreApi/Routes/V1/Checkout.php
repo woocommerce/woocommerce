@@ -423,7 +423,8 @@ class Checkout extends AbstractCartRoute {
 			return $validation_callback;
 		}
 
-		if ( isset( $request['regulatory_fields'] ) ) {
+		// The cart is empty once an order is placed, so a save arriving after that must not bring the values back.
+		if ( isset( $request['regulatory_fields'] ) && ! $this->cart_controller->get_cart_instance()->is_empty() ) {
 			wc_get_container()->get( RegulatoryFields::class )->set_session_values( $request['regulatory_fields'] );
 		}
 

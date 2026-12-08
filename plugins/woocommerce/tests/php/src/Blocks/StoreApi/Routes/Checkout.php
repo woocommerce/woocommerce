@@ -7598,6 +7598,22 @@ class Checkout extends \WP_Test_REST_TestCase {
 	}
 
 	/**
+	 * @testdox A PUT that arrives after the order was placed, with the cart empty, does not keep the CPF/CNPJ for the next order.
+	 */
+	public function test_put_after_order_is_placed_does_not_keep_tax_id() {
+		$post_response = rest_get_server()->dispatch( $this->build_brazil_checkout_post_request( array( 'regulatory_fields' => array( 'br_tax_id' => '529.982.247-25' ) ) ) );
+		$this->assertSame( 200, $post_response->get_status(), print_r( $post_response->get_data(), true ) );
+		WC()->cart->empty_cart();
+
+		$put_request = new \WP_REST_Request( 'PUT', '/wc/store/v1/checkout' );
+		$put_request->set_header( 'Nonce', wp_create_nonce( 'wc_store_api' ) );
+		$put_request->set_body_params( array( 'regulatory_fields' => array( 'br_tax_id' => '529.982.247-25' ) ) );
+		rest_get_server()->dispatch( $put_request );
+
+		$this->assertNull( WC()->session->get( 'store_api_regulatory_fields' ) );
+	}
+
+	/**
 	 * @testdox While a failed order is retried, a PUT and a later GET return the CPF/CNPJ typed since, not the one stored on the order.
 	 */
 	public function test_retry_returns_tax_id_typed_after_order_was_created() {
