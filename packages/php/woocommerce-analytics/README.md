@@ -148,6 +148,8 @@ Only stores with ClickHouse enabled (`woocommerce_analytics_clickhouse_enabled`)
 
 The first add wins: adding the same item again keeps its page.
 
+The page is part of the cart item, so it is part of the cart hash: when a shopper whose payment failed removes the cart's last line and adds the product back from another page, checkout starts a new order instead of resuming the pending one. Removing and re-adding any other line already does that.
+
 The server finds that page by hashing the request's referrer the way the browser hashes its pages in the `woocommerceanalytics_pages` cookie (see Page Names). A request with no referrer, or from a page without analytics, stores an empty page. A store whose `Referrer-Policy` sends only the origin credits adds the way it fills `from_page`. Nothing is stored for shoppers without statistics consent, for bots, or for shoppers without a stable visitor ID (the `tk_ai` cookie, or an IP-based ID with proxy tracking), as no events are recorded for them.
 
 Nothing is stored on orders. Checkout sends the purchase events before it empties the cart, so each order line takes the page of the cart item for the same product and variation. When the cart holds that product and variation more than once with different pages, the purchase line sends an empty page. So does paying an order made from a cart that has since changed, such as an existing order paid later.
