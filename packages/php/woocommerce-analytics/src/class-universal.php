@@ -35,7 +35,7 @@ class Universal {
 		add_action( 'woocommerce_add_to_cart', array( $this, 'capture_add_to_cart' ), 10, 6 );
 		add_action( 'woocommerce_after_cart_item_quantity_update', array( $this, 'capture_cart_quantity_update' ), 10, 4 );
 		add_action( 'woocommerce_cart_item_removed', array( $this, 'capture_remove_from_cart' ), 10, 2 );
-		add_action( 'woocommerce_cart_emptied', array( $this, 'forget_recorded_add_to_cart_keys' ), 10, 0 );
+		add_action( 'woocommerce_cart_emptied', array( $this, 'clear_pending_add_to_cart_skips' ), 10, 0 );
 		add_filter( 'woocommerce_cart_item_remove_link', array( $this, 'remove_from_cart_attributes' ), 10, 2 );
 
 		// Checkout.
@@ -181,7 +181,7 @@ class Universal {
 	 * @return void
 	 */
 	public function capture_remove_from_cart( $cart_item_key, $cart ) {
-		unset( $this->add_to_cart_recorded_keys[ $cart_item_key ] );
+		unset( $this->pending_add_to_cart_skips[ $cart_item_key ] );
 
 		$item = $cart->removed_cart_contents[ $cart_item_key ] ?? null;
 
@@ -201,12 +201,12 @@ class Universal {
 	}
 
 	/**
-	 * Emptying the cart fires no item-removed action, so drop the pending keys here instead.
+	 * Emptying the cart fires no item-removed action, so clear the pending skips here instead.
 	 *
 	 * @return void
 	 */
-	public function forget_recorded_add_to_cart_keys() {
-		$this->add_to_cart_recorded_keys = array();
+	public function clear_pending_add_to_cart_skips() {
+		$this->pending_add_to_cart_skips = array();
 	}
 
 	/**
@@ -235,7 +235,7 @@ class Universal {
 					)
 				)
 			);
-			$this->add_to_cart_recorded_keys[ $cart_item_key ] = ( $this->add_to_cart_recorded_keys[ $cart_item_key ] ?? 0 ) + 1;
+			$this->pending_add_to_cart_skips[ $cart_item_key ] = ( $this->pending_add_to_cart_skips[ $cart_item_key ] ?? 0 ) + 1;
 			return;
 		}
 
@@ -484,9 +484,9 @@ class Universal {
 	 * @param array  $cart_item_data Other cart data.
 	 */
 	public function capture_add_to_cart( $cart_item_key, $product_id, $quantity, $variation_id, $variation, $cart_item_data ) { // phpcs:ignore VariableAnalysis.CodeAnalysis.VariableAnalysis.UnusedVariable
-		if ( isset( $this->add_to_cart_recorded_keys[ $cart_item_key ] ) ) {
-			if ( --$this->add_to_cart_recorded_keys[ $cart_item_key ] < 1 ) {
-				unset( $this->add_to_cart_recorded_keys[ $cart_item_key ] );
+		if ( isset( $this->pending_add_to_cart_skips[ $cart_item_key ] ) ) {
+			if ( --$this->pending_add_to_cart_skips[ $cart_item_key ] < 1 ) {
+				unset( $this->pending_add_to_cart_skips[ $cart_item_key ] );
 			}
 			return;
 		}

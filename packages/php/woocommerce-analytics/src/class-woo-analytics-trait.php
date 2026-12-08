@@ -54,13 +54,12 @@ trait Woo_Analytics_Trait {
 	protected $additional_blocks_on_checkout_page;
 
 	/**
-	 * Quantity increases already recorded as add_to_cart, counted per cart item key. Each one skips
-	 * the woocommerce_add_to_cart that WC_Cart::add_to_cart() fires next for that key. Increases with
-	 * no add after them leave a count behind, so removing the item or emptying the cart drops it.
+	 * Per cart item key, how many woocommerce_add_to_cart calls to skip, since WC_Cart::add_to_cart() fires
+	 * one after a quantity increase already recorded. Removing the item or emptying the cart clears it.
 	 *
 	 * @var array<string, int>
 	 */
-	protected $add_to_cart_recorded_keys = array();
+	protected $pending_add_to_cart_skips = array();
 
 	/**
 	 * Format Cart Items or Order Items to an array
