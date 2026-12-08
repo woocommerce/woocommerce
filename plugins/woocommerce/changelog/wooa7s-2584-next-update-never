@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Keep Analytics updating on schedule after switching Updates back to Scheduled, instead of showing "Next update: Never".
