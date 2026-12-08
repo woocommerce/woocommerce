@@ -356,7 +356,12 @@ trait ProductAbilityTrait {
 			'categories'         => self::get_product_id_list_input_schema( __( 'Category IDs, replacing the current ones. Empty means the default category.', 'woocommerce' ) ),
 			'tags'               => self::get_product_id_list_input_schema( __( 'Tag IDs, replacing the current ones.', 'woocommerce' ) ),
 			'brands'             => self::get_product_id_list_input_schema( __( 'Brand IDs, replacing the current ones.', 'woocommerce' ) ),
-			'images'             => self::get_product_id_list_input_schema( __( 'Image attachment IDs, replacing the current ones. The first is the featured image.', 'woocommerce' ) ),
+			'featured_image_id'  => array(
+				'type'        => 'integer',
+				'description' => __( 'Featured image attachment ID. Set to 0 to clear it. Omit to keep it.', 'woocommerce' ),
+				'minimum'     => 0,
+			),
+			'images'             => self::get_product_id_list_input_schema( __( 'Gallery image attachment IDs in display order. Replaces the gallery. Use an empty list to clear it.', 'woocommerce' ) ),
 			'catalog_visibility' => array(
 				'type' => 'string',
 				'enum' => array_keys( wc_get_product_visibility_options() ),
@@ -564,6 +569,13 @@ trait ProductAbilityTrait {
 		 */
 		$fields = apply_filters( 'woocommerce_ability_product_type_fields', $fields, $product_type );
 
+		// Added after the filter so callbacks written before featured_image_id existed still get it whenever they keep images.
+		$images_position = is_array( $fields ) ? array_search( 'images', array_values( $fields ), true ) : false;
+		if ( false !== $images_position && ! in_array( 'featured_image_id', $fields, true ) ) {
+			$fields = array_values( $fields );
+			array_splice( $fields, (int) $images_position, 0, array( 'featured_image_id' ) );
+		}
+
 		return array(
 			'fields'        => $fields,
 			'product_props' => $product_props,
@@ -742,6 +754,8 @@ trait ProductAbilityTrait {
 			'categories'         => 'set_category_ids',
 			'tags'               => 'set_tag_ids',
 			'brands'             => 'set_brand_ids',
+			'featured_image_id'  => 'set_image_id',
+			'images'             => 'set_gallery_image_ids',
 			'catalog_visibility' => 'set_catalog_visibility',
 			'featured'           => 'set_featured',
 			'date_on_sale_from'  => 'set_date_on_sale_from',
@@ -776,22 +790,8 @@ trait ProductAbilityTrait {
 			}
 		}
 
-		foreach ( array( 'images', 'dimensions' ) as $field ) {
-			if ( ! in_array( $field, $product_config['fields'], true ) || ! array_key_exists( $field, $input ) ) {
-				continue;
-			}
-
-			$prepared_value = self::prepare_product_field_value( $field, $input[ $field ] );
-			if ( is_wp_error( $prepared_value ) ) {
-				$refused->merge_from( $prepared_value );
-				continue;
-			}
-
-			if ( 'images' === $field ) {
-				self::set_product_images( $product, $prepared_value );
-			} else {
-				self::set_product_dimensions( $product, $prepared_value );
-			}
+		if ( isset( $input['dimensions'] ) && in_array( 'dimensions', $product_config['fields'], true ) ) {
+			self::set_product_dimensions( $product, array_map( 'wc_format_decimal', $input['dimensions'] ) );
 		}
 
 		return $refused->has_errors() ? $refused : null;
@@ -1427,17 +1427,6 @@ trait ProductAbilityTrait {
 	}
 
 	/**
-	 * Set the featured image from the first ID and the gallery from the rest.
-	 *
-	 * @param \WC_Product     $product   Product object.
-	 * @param array<int, int> $image_ids Attachment IDs.
-	 */
-	private static function set_product_images( \WC_Product $product, array $image_ids ): void {
-		$product->set_image_id( $image_ids[0] ?? '' );
-		$product->set_gallery_image_ids( array_slice( $image_ids, 1 ) );
-	}
-
-	/**
 	 * Set only the dimensions in the input, so the others keep their value.
 	 *
 	 * @param \WC_Product           $product    Product object.
@@ -1567,16 +1556,21 @@ trait ProductAbilityTrait {
 			return self::prepare_product_image_ids( $value );
 		}
 
+		if ( 'featured_image_id' === $field ) {
+			if ( 0 === $value ) {
+				return '';
+			}
+			$image_ids = self::prepare_product_image_ids( array( $value ) );
+
+			return is_wp_error( $image_ids ) ? $image_ids : $value;
+		}
+
 		if ( in_array( $field, array( 'date_on_sale_from', 'date_on_sale_to' ), true ) ) {
 			return self::prepare_product_sale_date( $field, $value );
 		}
 
 		if ( 'weight' === $field ) {
 			return wc_format_decimal( $value );
-		}
-
-		if ( 'dimensions' === $field ) {
-			return array_map( 'wc_format_decimal', $value );
 		}
 
 		if ( 'shipping_class' === $field ) {
@@ -1869,6 +1863,14 @@ trait ProductAbilityTrait {
 		$low_stock_amount = $product->get_low_stock_amount();
 		$permalink        = $product->get_permalink();
 
+		$images = array();
+		foreach ( $product->get_gallery_image_ids() as $attachment_id ) {
+			$image = self::format_product_image_for_response( (int) $attachment_id );
+			if ( null !== $image ) {
+				$images[] = $image;
+			}
+		}
+
 		$data = array(
 			'id'                 => $product->get_id(),
 			'name'               => $product->get_name(),
@@ -1899,7 +1901,7 @@ trait ProductAbilityTrait {
 			'featured'           => (bool) $product->get_featured(),
 			'description'        => $product->get_description(),
 			'short_description'  => $product->get_short_description(),
-			'images'             => self::format_product_images_for_response( $product ),
+			'images'             => $images,
 			'weight'             => $product->get_weight(),
 			'dimensions'         => array(
 				'length' => $product->get_length(),
@@ -1939,6 +1941,7 @@ trait ProductAbilityTrait {
 
 		$data += array_filter(
 			array(
+				'featured_image'    => self::format_product_image_for_response( (int) $product->get_image_id() ),
 				'date_on_sale_from' => self::format_date_for_response( $product->get_date_on_sale_from( 'edit' ), false ),
 				'date_on_sale_to'   => self::format_date_for_response( $product->get_date_on_sale_to( 'edit' ), false ),
 				'date_created'      => self::format_date_for_response( $product->get_date_created(), false ),
@@ -2081,30 +2084,25 @@ trait ProductAbilityTrait {
 	}
 
 	/**
-	 * Featured image first, then the gallery. Unlike the REST API, a product without images gets no placeholder.
+	 * Keep the attachment ID even when its full-size URL is unavailable.
 	 *
-	 * @param \WC_Product $product Product object.
-	 * @return array<int, array{id: int, src: string, name: string, alt: string}>
+	 * @param int $attachment_id Image attachment ID.
+	 * @return array|null
 	 */
-	private static function format_product_images_for_response( \WC_Product $product ): array {
-		$images = array();
-
-		foreach ( self::get_product_image_ids( $product ) as $attachment_id ) {
-			$attachment = wp_get_attachment_image_src( $attachment_id, 'full' );
-
-			if ( ! is_array( $attachment ) ) {
-				continue;
-			}
-
-			$images[] = array(
-				'id'   => $attachment_id,
-				'src'  => (string) $attachment[0],
-				'name' => get_post_field( 'post_title', $attachment_id ),
-				'alt'  => (string) get_post_meta( $attachment_id, '_wp_attachment_image_alt', true ),
-			);
+	private static function format_product_image_for_response( int $attachment_id ): ?array {
+		if ( ! $attachment_id || ! wp_attachment_is_image( $attachment_id ) ) {
+			return null;
 		}
 
-		return $images;
+		$image = array( 'id' => $attachment_id );
+		$src   = wp_get_attachment_image_src( $attachment_id, 'full' );
+		if ( is_array( $src ) ) {
+			$image['src'] = (string) $src[0];
+		}
+		$image['name'] = get_post_field( 'post_title', $attachment_id );
+		$image['alt']  = (string) get_post_meta( $attachment_id, '_wp_attachment_image_alt', true );
+
+		return $image;
 	}
 
 	/**
@@ -2134,6 +2132,20 @@ trait ProductAbilityTrait {
 	 * @return array
 	 */
 	private static function get_single_product_output_schema(): array {
+		$image_schema = array(
+			'type'                 => 'object',
+			'properties'           => array(
+				'id'   => array( 'type' => 'integer' ),
+				'src'  => array(
+					'type'   => 'string',
+					'format' => 'uri',
+				),
+				'name' => array( 'type' => 'string' ),
+				'alt'  => array( 'type' => 'string' ),
+			),
+			'additionalProperties' => false,
+		);
+
 		return array(
 			'type'                 => 'object',
 			'properties'           => array(
@@ -2255,22 +2267,11 @@ trait ProductAbilityTrait {
 				'featured'           => array( 'type' => 'boolean' ),
 				'description'        => array( 'type' => 'string' ),
 				'short_description'  => array( 'type' => 'string' ),
+				'featured_image'     => $image_schema + array( 'description' => __( 'Featured image. Omitted when none is set.', 'woocommerce' ) ),
 				'images'             => array(
 					'type'        => 'array',
-					'description' => __( 'Featured image first, then the gallery.', 'woocommerce' ),
-					'items'       => array(
-						'type'                 => 'object',
-						'properties'           => array(
-							'id'   => array( 'type' => 'integer' ),
-							'src'  => array(
-								'type'   => 'string',
-								'format' => 'uri',
-							),
-							'name' => array( 'type' => 'string' ),
-							'alt'  => array( 'type' => 'string' ),
-						),
-						'additionalProperties' => false,
-					),
+					'description' => __( 'Gallery images in stored order.', 'woocommerce' ),
+					'items'       => $image_schema,
 				),
 				'weight'             => array(
 					'type'        => 'string',

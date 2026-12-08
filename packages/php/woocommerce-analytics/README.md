@@ -131,11 +131,19 @@ The package integrates with [WP Consent API](https://wordpress.org/plugins/wp-co
 
 With WP Consent API active, `stats.wp.com/s-*.js`, which sets the `tk_*` referrer cookies, prints as `type="text/plain"` and only runs after statistics consent. Dequeuing or filtering its `woocommerce-analytics` script handle works as before.
 
-Withdrawing statistics consent expires the `tk_*` cookies on the page and drops events not yet sent. A page loaded with statistics consent denied expires any `tk_*` cookies left from an earlier visit.
+Withdrawing statistics consent expires the `tk_*` cookies and the `woocommerceanalytics_pages` cookie on the page and drops events not yet sent. A page loaded with statistics consent denied expires any of these cookies left from an earlier visit, right away when the denial is stored in the statistics consent cookie, even if the WP Consent API script is delayed.
 
 If an optimization plugin delays the WP Consent API script, for example until the visitor interacts with the page, nothing is tracked until that script loads and reports statistics consent, and a visit where it never loads is not tracked. This applies when a consent plugin sets a consent type through `wp_get_consent_type` or sets it later in the browser through `wp_consent_api_waitfor_consent_hook`. Both are read into the cacheable page, so they must resolve to the same value for every request. A consent plugin that sets `window.wp_consent_type` only in JavaScript, without either filter, is not detected, and tracking starts before the delayed script loads. Without a consent type, tracking also starts before the delayed script loads, unless the shopper's statistics consent cookie stores a deny.
 
 When WP Consent API is not active, the package defaults to allowing all tracking to maintain backward compatibility.
+
+### Order References
+
+Purchase events carry `order_id`, a random reference stored only in the order's `_wc_analytics_order_ref` meta. They also still carry the order number as `oi`; the order confirmation view event carries the WooCommerce order ID as `oi` and no `order_id`. Tools > Erase Personal Data and order anonymization remove the reference while a plugin that loads this package is active, even when the store no longer tracks. To resolve a reference, match it against the `Order_Reference::META_KEY` order meta. On WooCommerce 10.3 and older, an HPOS copy of the order made before the erasure can keep the reference, because syncing from posts storage there does not delete meta. A plugin that replaces `order_id` through `jetpack_woocommerce_analytics_event_props` must erase its own value, since erasing this meta does not unlink events that carry it.
+
+### Page Names
+
+To name the page before, the browser keeps the last 10 pages in the `woocommerceanalytics_pages` cookie (about 300 bytes, two days). Each entry is a hash of the page's URL, its page name, and the name of the page that led to it; the URL itself is never stored. The cookie is kept under the store's path, so stores in other directories of the domain never receive it. A store under another one, such as one under a store at the domain root, receives both cookies and reads its own, which browsers send first. The hash includes the store's home URL as set in its settings, so stores never read each other's pages, and a language plugin's directory does not change it. When block pagination or filters change the URL without loading a page, the new URL is kept too, and a URL replaced in place is dropped. A URL on another path shows another page, so it is not kept, and events sent after moving to it carry no page names. It is written only with statistics consent, and removed when consent is withdrawn or denied. `from_page` is empty when the shopper came from a page without analytics. A page reached from itself, as through pagination or a product form posting back, gets the page that first led to it. A store whose `Referrer-Policy` sends only the origin (`origin` or `strict-origin`) gives every page its domain root as the referrer: at the root of its domain, `from_page` reads `front` once the shopper has visited the home page; installed in a subdirectory, it stays empty.
 
 ## Tracked Events
 
@@ -199,7 +207,9 @@ Each event includes contextual data such as:
 -   **User Data**: Customer ID (when available and permitted)
 -   **Session Information**: Session ID, engagement metrics
 -   **Page Context**: URL, referrer, breadcrumbs
--   **Store Data**: Order ID, payment method, shipping info
+-   **Store Data**: Order number or ID (`oi`), payment method, shipping info
+-   **Order Reference**: `order_id` on purchase events, a random number saved in the order's `_wc_analytics_order_ref` meta, not the WooCommerce order ID
+-   **Page Names**: with ClickHouse enabled, every event the browser sends carries `page`, the page it comes from, and `from_page`, the store page the shopper came from or empty. A page is named by what it shows, not its URL: `front`, `shop`, `search`, `product:<id>`, `post:<id>`, `term:<term_id>` or `other`, so its name survives a slug or permalink change and never holds personal data
 
 ## Architecture
 
@@ -209,6 +219,8 @@ Each event includes contextual data such as:
 -   **`Universal`** - Core tracking logic and WooCommerce hooks
 -   **`My_Account`** - Account-specific event tracking
 -   **`WC_Analytics_Tracking`** - Event queuing and processing
+-   **`Order_Reference`** - Random per-order reference on purchase events, and its privacy eraser
+-   **`Page_Name`** - Names the current page for the `page` and `from_page` event properties
 -   **`Features`** - Feature flag management
 
 ### Frontend
@@ -255,7 +267,7 @@ The package uses a hierarchical approach to identify users for analytics:
 
 **Session Management:**
 
--   Session cookies (`woocommerceanalytics_session`) expire after 30 minutes or at midnight UTC (whichever comes first)
+-   Session cookies (`woocommerceanalytics_session`) expire after 30 minutes without a page view
 -   Used for tracking user journey within a session (separate from user identification)
 -   Contains session ID, landing page, and engagement status
 
