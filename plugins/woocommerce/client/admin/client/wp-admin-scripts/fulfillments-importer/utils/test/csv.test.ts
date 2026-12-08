@@ -1,8 +1,45 @@
 /**
  * Internal dependencies
  */
-import { buildFailedRowsCsv, parseCsvRecords } from '../csv';
+import { buildFailedRowsCsv, downloadCsv, parseCsvRecords } from '../csv';
 import type { ImporterRowResult } from '../../data/types';
+
+describe( 'downloadCsv', () => {
+	const originalCreateObjectURL = URL.createObjectURL;
+	const originalRevokeObjectURL = URL.revokeObjectURL;
+
+	afterEach( () => {
+		URL.createObjectURL = originalCreateObjectURL;
+		URL.revokeObjectURL = originalRevokeObjectURL;
+		jest.restoreAllMocks();
+	} );
+
+	it( 'starts the file with a UTF-8 byte order mark so Excel reads it as UTF-8', async () => {
+		let blob = new Blob();
+		URL.createObjectURL = ( object: Blob ) => {
+			blob = object;
+			return 'blob:failed-rows';
+		};
+		URL.revokeObjectURL = jest.fn();
+		jest.spyOn(
+			window.HTMLAnchorElement.prototype,
+			'click'
+		).mockImplementation( () => {} );
+
+		downloadCsv( 'failed-rows.csv', 'order,name\r\n1042,Zoë' );
+
+		// The Blob of jsdom has no arrayBuffer().
+		const buffer = await new Promise< ArrayBuffer >( ( resolve ) => {
+			const reader = new window.FileReader();
+			reader.onload = () => resolve( reader.result as ArrayBuffer );
+			reader.readAsArrayBuffer( blob );
+		} );
+		const bytes = Array.from( new Uint8Array( buffer ) );
+		expect( bytes.slice( 0, 3 ) ).toEqual( [ 0xef, 0xbb, 0xbf ] );
+		expect( bytes.slice( 3, 8 ) ).toEqual( [ 111, 114, 100, 101, 114 ] );
+		expect( blob.type ).toBe( 'text/csv;charset=utf-8' );
+	} );
+} );
 
 function failedRow(
 	row: number,
