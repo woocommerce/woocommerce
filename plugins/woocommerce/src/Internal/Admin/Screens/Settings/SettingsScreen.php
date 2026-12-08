@@ -30,6 +30,13 @@ final class SettingsScreen {
 	private const RENDER_FUNCTION = 'woocommerce_routes_wc_settings_screen_wp_admin_render_page';
 
 	/**
+	 * Root index path requested by WordPress 7.2's `@wordpress/core-data` before the boot shell
+	 * mounts the route. wp-build's generated preload omits `generate_animated_image_subsizes`, so
+	 * without this the boot shell waits on an extra REST round-trip.
+	 */
+	private const ROOT_PRELOAD_PATH = '/?_fields=description,generate_animated_image_subsizes,gmt_offset,home,image_max_bit_depth,image_sizes,image_size_threshold,image_strip_meta,name,site_icon,site_icon_url,site_logo,timezone_string,url,page_for_posts,page_on_front,show_on_front';
+
+	/**
 	 * Register hooks.
 	 *
 	 * @internal
@@ -53,6 +60,7 @@ final class SettingsScreen {
 		add_filter( 'submenu_file', array( $this, 'handle_submenu_file' ) );
 		add_action( 'in_admin_header', array( $this, 'handle_in_admin_header' ), PHP_INT_MAX );
 		add_filter( 'woocommerce_navigation_is_connected_page', array( $this, 'handle_is_connected_page' ), 20 );
+		add_action( self::PAGE_SLUG . '_init', array( $this, 'handle_screen_init' ) );
 	}
 
 	/**
@@ -156,6 +164,76 @@ final class SettingsScreen {
 	 */
 	public function handle_is_connected_page( $is_connected ) {
 		return $this->is_current_page() ? false : $is_connected;
+	}
+
+	/**
+	 * Preload the REST requests the settings screen needs on first render.
+	 *
+	 * @internal
+	 *
+	 * @since 11.5.0
+	 */
+	public function handle_screen_init(): void {
+		if ( ! current_user_can( 'manage_woocommerce' ) ) {
+			return;
+		}
+
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Only reads the route path to preload read-only GET requests.
+		$route_path = isset( $_GET['p'] ) && is_string( $_GET['p'] ) ? sanitize_text_field( wp_unslash( $_GET['p'] ) ) : '';
+		$paths      = $this->get_preload_paths( $route_path );
+
+		$preload_data = array_reduce(
+			$paths,
+			'rest_preload_api_request',
+			array()
+		);
+
+		wp_add_inline_script(
+			'wp-api-fetch',
+			sprintf(
+				'wp.apiFetch.use( wp.apiFetch.createPreloadingMiddleware( %s ) );',
+				wp_json_encode( $preload_data )
+			),
+			'after'
+		);
+	}
+
+	/**
+	 * Get the REST paths to preload for a settings route path.
+	 *
+	 * @internal
+	 *
+	 * @since 11.5.0
+	 *
+	 * @param string $route_path The route path from the `p` query parameter (e.g. `/settings/payments/cheque`).
+	 * @return string[]
+	 */
+	public function get_preload_paths( string $route_path ): array {
+		$paths = array( self::ROOT_PRELOAD_PATH );
+
+		if ( false !== strpos( $route_path, '//' ) || ! preg_match( '#^/settings/([a-z0-9_-]+)/([a-z0-9_/-]+)$#', $route_path, $matches ) ) {
+			return $paths;
+		}
+
+		$section = $matches[1];
+		$page    = trim( $matches[2], '/' );
+		if ( '' === $page ) {
+			return $paths;
+		}
+
+		$kind    = 'woo_settings_' . $section;
+		$query   = array(
+			'kind' => rawurlencode( $kind ),
+			'name' => rawurlencode( $page ),
+		);
+		$paths[] = add_query_arg( $query, '/wp/v2/entity-fields' );
+		$paths[] = add_query_arg( $query, '/wp/v2/view-config' );
+
+		if ( 'payments' === $section && 'cheque' === $page ) {
+			$paths[] = '/wc/v3/payment_gateways/cheque';
+		}
+
+		return $paths;
 	}
 
 	/**
