@@ -31,6 +31,10 @@ $wc_get_order_calls = array();
 global $wc_is_order_received_page;
 $wc_is_order_received_page = false;
 
+if ( ! defined( 'WC_ROUNDING_PRECISION' ) ) {
+	define( 'WC_ROUNDING_PRECISION', 6 );
+}
+
 if ( ! function_exists( 'wc_get_order' ) ) {
 	/**
 	 * Mock wc_get_order function.

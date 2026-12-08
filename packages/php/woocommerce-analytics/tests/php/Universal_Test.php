@@ -284,13 +284,15 @@ class Universal_Test extends BaseTestCase {
 	 *           [2, 5, "woocommerceanalytics_add_to_cart", "3"]
 	 *           [3, 1, "woocommerceanalytics_remove_from_cart", "2"]
 	 *           [5, 4, "woocommerceanalytics_remove_from_cart", "1"]
+	 *           [99.8, 99.9, "woocommerceanalytics_add_to_cart", "0.1"]
+	 *           [1000.01, 1000, "woocommerceanalytics_remove_from_cart", "0.01"]
 	 *
-	 * @param int    $old_quantity Quantity before the change.
-	 * @param int    $quantity     Quantity after the change.
+	 * @param float  $old_quantity Quantity before the change.
+	 * @param float  $quantity     Quantity after the change.
 	 * @param string $event        Expected event name.
 	 * @param string $pq           Expected `pq`.
 	 */
-	public function test_capture_cart_quantity_update_sends_the_quantity_change( int $old_quantity, int $quantity, string $event, string $pq ): void {
+	public function test_capture_cart_quantity_update_sends_the_quantity_change( float $old_quantity, float $quantity, string $event, string $pq ): void {
 		$cart                = new \stdClass();
 		$cart->cart_contents = array( 'key_a' => array( 'product_id' => 10 ) );
 
