@@ -14,12 +14,16 @@ defined( 'ABSPATH' ) || exit;
 /**
  * Lock the fulfillments of one order with an option row, as WC_Install::create_lock() does.
  *
- * Two requests that check the fulfillments of an order and then write one can both pass
+ * Two imports that check the fulfillments of an order and then write one can both pass
  * the check. A caller takes this lock before the check and releases it after the write.
  * The value is an expiry and a random token, so only the holder can check or release it,
- * even after another request took an expired lock over.
+ * even after another import took an expired lock over. A caller that reads the order again
+ * under the lock relies on the database connection reading its own site's writes, as core's
+ * other option-row locks do. The methods are static because the importer is built with `new`
+ * and the held locks are tracked once per PHP process for the release on shutdown.
  *
  * @internal
+ *
  * @since 11.5.0
  */
 final class FulfillmentOrderLock {
@@ -32,23 +36,26 @@ final class FulfillmentOrderLock {
 	/**
 	 * Seconds after which a lock that was never released can be taken over.
 	 *
-	 * A holder keeps the lock for one save, and it is released on shutdown too, so only a
-	 * killed PHP process leaves the row behind. This is set well above the time one save takes.
+	 * A holder keeps the lock for one save and it is also released on shutdown, so a row is only
+	 * left behind by a killed PHP process or a release that failed. An expired row is not removed:
+	 * the next acquire() for the order replaces it. This is set well above the time one save takes.
 	 */
 	private const TTL = 2 * MINUTE_IN_SECONDS;
 
 	/**
-	 * Times acquire() tries to take a lock that another request holds before it gives up.
+	 * Times acquire() tries to take a lock that another import holds before it gives up.
 	 */
 	private const ATTEMPTS = 5;
 
 	/**
 	 * Microseconds acquire() waits between two attempts, so it waits about one second in all.
+	 *
+	 * @var int
 	 */
-	private const RETRY_DELAY = 250000;
+	private static int $retry_delay = 250000;
 
 	/**
-	 * Locks taken by this request and not released yet, keyed by lock value.
+	 * Locks taken by this PHP process and not released yet, keyed by lock value.
 	 *
 	 * @var array<string, array{table:string, name:string, value:string}>
 	 */
@@ -62,7 +69,7 @@ final class FulfillmentOrderLock {
 	private static bool $shutdown_registered = false;
 
 	/**
-	 * Lock the fulfillments of an order, waiting a short time while another request holds the lock.
+	 * Lock the fulfillments of an order, waiting a short time while another import holds the lock.
 	 *
 	 * The lock remembers the options table it was taken in, so a callback that leaves another
 	 * site switched in cannot make holds() or release() look at the wrong site.
@@ -70,7 +77,7 @@ final class FulfillmentOrderLock {
 	 * @since 11.5.0
 	 *
 	 * @param int $order_id Order ID.
-	 * @return array|false|null The lock to check and release, null while another request holds it, or false on a database error.
+	 * @return array|false|null The lock to check and release, null while another import holds it, or false on a database error.
 	 *
 	 * @phpstan-return array{table:string, name:string, value:string}|false|null
 	 */
@@ -86,7 +93,7 @@ final class FulfillmentOrderLock {
 				break;
 			}
 			// The holder keeps the lock for one save, so it is usually free again soon.
-			usleep( self::RETRY_DELAY );
+			usleep( self::$retry_delay );
 		}
 		if ( true !== $taken ) {
 			return $taken;
@@ -115,47 +122,63 @@ final class FulfillmentOrderLock {
 	}
 
 	/**
-	 * Whether the lock row still holds the value of this lock.
+	 * Whether this lock is still held: its row still has the lock's value and the lock has not expired.
+	 *
+	 * A lock this process did not take, or already released, is not held.
 	 *
 	 * @since 11.5.0
 	 *
 	 * @param array $lock Lock acquire() returned.
-	 * @return bool|null True while this lock is held, false once it was released or taken over, or null when the row cannot be read.
+	 * @return bool|null True while this lock is held, false once it was released, expired or taken over, or null when the row cannot be read.
 	 *
 	 * @phpstan-param array{table:string, name:string, value:string} $lock
 	 */
 	public static function holds( array $lock ): ?bool {
 		global $wpdb;
 
+		$held = self::$held[ $lock['value'] ] ?? null;
+		if ( null === $held ) {
+			return false;
+		}
 		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- The table is $wpdb->options as it was when the lock was taken.
-		$value = $wpdb->get_var( $wpdb->prepare( "SELECT option_value FROM {$lock['table']} WHERE option_name = %s", $lock['name'] ) );
+		$value = $wpdb->get_var( $wpdb->prepare( "SELECT option_value FROM {$held['table']} WHERE option_name = %s", $held['name'] ) );
 		if ( null === $value && '' !== $wpdb->last_error ) {
 			return null;
 		}
-		return $value === $lock['value'];
+		// A holder that ran past its expiry may already be taken over by the next acquire().
+		return $value === $held['value'] && (int) $held['value'] >= time();
 	}
 
 	/**
-	 * Release a lock, unless another request took it over after it expired.
+	 * Release a lock, unless another import took it over after it expired.
+	 *
+	 * A release whose query fails keeps the lock, so the release on shutdown tries again.
 	 *
 	 * @since 11.5.0
 	 *
 	 * @param array $lock Lock acquire() returned.
+	 * @return bool True when the lock row was still this lock's and was removed, false otherwise.
 	 *
 	 * @phpstan-param array{table:string, name:string, value:string} $lock
 	 */
-	public static function release( array $lock ): void {
+	public static function release( array $lock ): bool {
 		global $wpdb;
 
-		unset( self::$held[ $lock['value'] ] );
+		$held = self::$held[ $lock['value'] ] ?? null;
+		if ( null === $held ) {
+			return false;
+		}
 		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- The table is $wpdb->options as it was when the lock was taken.
-		$released = $wpdb->query( $wpdb->prepare( "DELETE FROM {$lock['table']} WHERE option_name = %s AND option_value = %s", $lock['name'], $lock['value'] ) );
+		$released = $wpdb->query( $wpdb->prepare( "DELETE FROM {$held['table']} WHERE option_name = %s AND option_value = %s", $held['name'], $held['value'] ) );
 		if ( false === $released ) {
 			wc_get_logger()->warning(
-				sprintf( 'The fulfillments order lock %s could not be released and blocks that order until it expires.', $lock['name'] ),
+				sprintf( 'The fulfillments order lock %s could not be released and blocks that order until it expires.', $held['name'] ),
 				array( 'source' => 'fulfillments' )
 			);
+			return false;
 		}
+		unset( self::$held[ $held['value'] ] );
+		return $released > 0;
 	}
 
 	/**
@@ -164,14 +187,14 @@ final class FulfillmentOrderLock {
 	 * @param string $table Options table.
 	 * @param string $name  Option name of the lock.
 	 * @param string $value Value of the new lock.
-	 * @return bool|null True when the lock was taken, null while another request holds it, or false on a database error.
+	 * @return bool|null True when the lock was taken, null while another import holds it, or false on a database error.
 	 */
 	private static function try_take( string $table, string $name, string $value ): ?bool {
 		global $wpdb;
 
 		// The table name in the lock queries is $wpdb->options as it was when the lock was taken.
 		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-		// INSERT IGNORE affects no rows while another request holds the lock, so contention is not logged as a DB error.
+		// INSERT IGNORE affects no rows while another import holds the lock, so contention is not logged as a DB error.
 		$inserted = $wpdb->query(
 			$wpdb->prepare( "INSERT IGNORE INTO {$table} (option_name, option_value, autoload) VALUES (%s, %s, 'no')", $name, $value )
 		);
@@ -179,11 +202,12 @@ final class FulfillmentOrderLock {
 			return false !== $inserted;
 		}
 
-		$current = $wpdb->get_var( $wpdb->prepare( "SELECT option_value FROM {$table} WHERE option_name = %s", $name ) );
+		// get_row() tells a row that is gone from a row with an empty value; get_var() returns null for both.
+		$row = $wpdb->get_row( $wpdb->prepare( "SELECT option_value FROM {$table} WHERE option_name = %s", $name ) );
 		if ( '' !== $wpdb->last_error ) {
 			return false;
 		}
-		if ( null === $current ) {
+		if ( null === $row ) {
 			// The holder released the lock after the insert found its row, so the order is free: insert once more.
 			$inserted = $wpdb->query(
 				$wpdb->prepare( "INSERT IGNORE INTO {$table} (option_name, option_value, autoload) VALUES (%s, %s, 'no')", $name, $value )
@@ -193,12 +217,14 @@ final class FulfillmentOrderLock {
 			}
 			return $inserted > 0 ? true : null;
 		}
-		// The value starts with its expiry.
-		if ( (int) $current >= time() ) {
+
+		// The value starts with its expiry. A value without one cannot belong to a live holder, so it counts as expired.
+		$current = (string) $row->option_value;
+		if ( 1 === preg_match( '/^\d+/', $current, $expiry ) && (int) $expiry[0] >= time() ) {
 			return null;
 		}
 
-		// Only the value that was read is replaced, so two requests cannot both take over the same expired lock.
+		// Only the value that was read is replaced, so two imports cannot both take over the same expired lock.
 		$swapped = $wpdb->query(
 			$wpdb->prepare( "UPDATE {$table} SET option_value = %s WHERE option_name = %s AND option_value = %s", $value, $name, $current )
 		);
