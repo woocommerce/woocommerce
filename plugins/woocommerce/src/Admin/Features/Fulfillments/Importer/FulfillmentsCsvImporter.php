@@ -12,6 +12,7 @@ namespace Automattic\WooCommerce\Admin\Features\Fulfillments\Importer;
 use Automattic\WooCommerce\Admin\Features\Fulfillments\DataStore\FulfillmentsDataStore;
 use Automattic\WooCommerce\Admin\Features\Fulfillments\Fulfillment;
 use Automattic\WooCommerce\Admin\Features\Fulfillments\FulfillmentException;
+use Automattic\WooCommerce\Admin\Features\Fulfillments\FulfillmentOrderLock;
 use Automattic\WooCommerce\Admin\Features\Fulfillments\FulfillmentUtils;
 use Automattic\WooCommerce\Enums\OrderStatus;
 use WC_Data_Store;
@@ -161,6 +162,20 @@ class FulfillmentsCsvImporter {
 	public const CODE_NO_ITEMS                = 'no_items';
 	public const CODE_SAVE_FAILED             = 'save_failed';
 	public const CODE_ROW_FAILED              = 'row_failed';
+
+	/**
+	 * Code of a row whose order another request was changing, so the row was not imported.
+	 *
+	 * @since 11.5.0
+	 */
+	public const CODE_ORDER_BUSY = 'order_busy';
+
+	/**
+	 * Code of a row whose order could not be locked because of a database error.
+	 *
+	 * @since 11.5.0
+	 */
+	public const CODE_ORDER_LOCK_FAILED = 'order_lock_failed';
 
 	/**
 	 * Spellings accepted for a tab delimiter, since multipart and JSON clients
@@ -618,52 +633,77 @@ class FulfillmentsCsvImporter {
 			);
 		}
 
-		try {
-			$existing = $this->find_existing_fulfillment( $order_id, $tracking_number );
-		} catch ( \RuntimeException $e ) {
-			return self::fail( self::CODE_STORE_READ_FAILED, __( 'Could not read the fulfillments of this order. Please try again.', 'woocommerce' ), $order_id );
+		// Another request can import or edit the same order at the same time. Without the lock both
+		// could pass the checks below and both write, which duplicates the tracking number and
+		// fulfills more than the order has.
+		$lock = FulfillmentOrderLock::acquire( $order_id );
+		if ( false === $lock ) {
+			return self::fail( self::CODE_ORDER_LOCK_FAILED, __( 'Could not lock this order because of a database error, so the row was not imported. Please import this row again.', 'woocommerce' ), $order_id );
+		}
+		if ( null === $lock ) {
+			return self::order_busy( $order_id );
 		}
 
-		$pending    = $this->pending_items( $order, $existing );
-		$items_cell = self::get_field( $cells, $header_map, self::COL_ITEMS );
-		$items      = '' === $items_cell ? null : $this->parse_items( $items_cell, $order, $pending );
-		if ( is_string( $items ) ) {
-			return self::fail( self::CODE_INVALID_ITEMS, $items, $order_id );
-		}
-		if ( null === $items && null === $existing ) {
-			// A blank items cell fulfills what is left on create, but keeps the stored items on update.
-			$items = array();
-			foreach ( $pending as $item_id => $qty ) {
-				$items[] = array(
-					'item_id' => $item_id,
-					'qty'     => $qty,
+		$notification = null;
+		try {
+			// The cached fulfillments can predate a write by another request, so read them again under the lock.
+			unset( $this->fulfillments_cache[ $order_id ] );
+			try {
+				$existing = $this->find_existing_fulfillment( $order_id, $tracking_number );
+			} catch ( \RuntimeException $e ) {
+				return self::fail( self::CODE_STORE_READ_FAILED, __( 'Could not read the fulfillments of this order. Please try again.', 'woocommerce' ), $order_id );
+			}
+
+			$pending    = $this->pending_items( $order, $existing );
+			$items_cell = self::get_field( $cells, $header_map, self::COL_ITEMS );
+			$items      = '' === $items_cell ? null : $this->parse_items( $items_cell, $order, $pending );
+			if ( is_string( $items ) ) {
+				return self::fail( self::CODE_INVALID_ITEMS, $items, $order_id );
+			}
+			if ( null === $items && null === $existing ) {
+				// A blank items cell fulfills what is left on create, but keeps the stored items on update.
+				$items = array();
+				foreach ( $pending as $item_id => $qty ) {
+					$items[] = array(
+						'item_id' => $item_id,
+						'qty'     => $qty,
+					);
+				}
+			}
+
+			if ( null !== $existing && ! $this->options['update_existing'] ) {
+				return array(
+					'status'         => self::STATUS_SKIPPED,
+					'message'        => __( 'Fulfillment with this tracking number already exists.', 'woocommerce' ),
+					'order_id'       => $order_id,
+					'fulfillment_id' => $existing->get_id(),
 				);
 			}
-		}
+			if ( null !== $existing && $existing->is_locked() ) {
+				return self::fail( self::CODE_FULFILLMENT_LOCKED, __( 'The fulfillment with this tracking number is locked and cannot be changed.', 'woocommerce' ), $order_id );
+			}
 
-		if ( null !== $existing && ! $this->options['update_existing'] ) {
-			return array(
-				'status'         => self::STATUS_SKIPPED,
-				'message'        => __( 'Fulfillment with this tracking number already exists.', 'woocommerce' ),
-				'order_id'       => $order_id,
-				'fulfillment_id' => $existing->get_id(),
+			$result = $this->save_fulfillment(
+				$order,
+				$existing,
+				$items,
+				array(
+					'tracking_number' => $tracking_number,
+					'provider'        => $provider,
+					'tracking_url'    => $tracking_url,
+				),
+				$row_number,
+				$lock,
+				$notification
 			);
-		}
-		if ( null !== $existing && $existing->is_locked() ) {
-			return self::fail( self::CODE_FULFILLMENT_LOCKED, __( 'The fulfillment with this tracking number is locked and cannot be changed.', 'woocommerce' ), $order_id );
+		} finally {
+			FulfillmentOrderLock::release( $lock );
 		}
 
-		$result = $this->save_fulfillment(
-			$order,
-			$existing,
-			$items,
-			array(
-				'tracking_number' => $tracking_number,
-				'provider'        => $provider,
-				'tracking_url'    => $tracking_url,
-			),
-			$row_number
-		);
+		// Mail can be slow, so the customer is notified after the order lock is released.
+		if ( null !== $notification ) {
+			$result['notified'] = $this->notify_customer( $order, $notification['fulfillment'], $notification['was_fulfilled'], $row_number );
+		}
 		if ( self::STATUS_FAILED !== $result['status'] ) {
 			$seen[ $pair ] = true;
 		}
@@ -671,16 +711,24 @@ class FulfillmentsCsvImporter {
 	}
 
 	/**
-	 * Create a fulfilled fulfillment for the order, or update the matching one, and notify the customer when asked.
+	 * Create a fulfilled fulfillment for the order, or update the matching one.
 	 *
-	 * @param WC_Order                                                            $order      Order of the row.
-	 * @param Fulfillment|null                                                    $existing   Fulfillment with the row's tracking number, if any.
-	 * @param array<int, array{item_id:int, qty:int}>|null                        $items      Items to store; null keeps the stored items of an update.
-	 * @param array{tracking_number:string, provider:string, tracking_url:string} $fields     Validated cells; the URL may be empty.
-	 * @param int                                                                 $row_number Physical record number, for the log.
+	 * The write happens only while the order lock is still held. The customer notification is
+	 * left to the caller, which sends it after the lock is released.
+	 *
+	 * @param WC_Order                                                            $order        Order of the row.
+	 * @param Fulfillment|null                                                    $existing     Fulfillment with the row's tracking number, if any.
+	 * @param array<int, array{item_id:int, qty:int}>|null                        $items        Items to store; null keeps the stored items of an update.
+	 * @param array{tracking_number:string, provider:string, tracking_url:string} $fields       Validated cells; the URL may be empty.
+	 * @param int                                                                 $row_number   Physical record number, for the log.
+	 * @param array                                                               $lock         Order lock FulfillmentOrderLock::acquire() returned.
+	 * @param array|null                                                          $notification Set to the notification to send when the customer must be notified.
 	 * @return array<string, mixed> Row result without the row number and order number.
+	 *
+	 * @phpstan-param array{table:string, name:string, value:string} $lock
+	 * @phpstan-param array{fulfillment:Fulfillment, was_fulfilled:bool}|null $notification
 	 */
-	private function save_fulfillment( WC_Order $order, ?Fulfillment $existing, ?array $items, array $fields, int $row_number ): array {
+	private function save_fulfillment( WC_Order $order, ?Fulfillment $existing, ?array $items, array $fields, int $row_number, array $lock, ?array &$notification ): array {
 		$order_id      = $order->get_id();
 		$fulfillment   = $existing ?? new Fulfillment();
 		$was_fulfilled = null !== $existing && $existing->get_is_fulfilled();
@@ -727,6 +775,18 @@ class FulfillmentsCsvImporter {
 			}
 		};
 		add_action( $written_hook, $mark_written, PHP_INT_MIN );
+		// The lock is checked last before the write, after every other before-save callback, so
+		// a lock another request took over in the meantime writes nothing.
+		$before_hook = null === $existing ? 'woocommerce_fulfillment_before_create' : 'woocommerce_fulfillment_before_update';
+		$lock_lost   = false;
+		$check_lock  = static function ( $data ) use ( $lock, &$lock_lost ) {
+			if ( ! FulfillmentOrderLock::holds( $lock ) ) {
+				$lock_lost = true;
+				throw new \RuntimeException( 'The order lock was taken over before the write.' );
+			}
+			return $data;
+		};
+		add_filter( $before_hook, $check_lock, PHP_INT_MAX );
 		try {
 			$fulfillment->save();
 		} catch ( \Throwable $e ) {
@@ -737,6 +797,9 @@ class FulfillmentsCsvImporter {
 			);
 			// The cached fulfillment may hold values that were not written, so the next row reads it again.
 			unset( $this->fulfillments_cache[ $order_id ] );
+			if ( $lock_lost && ! $written ) {
+				return self::order_busy( $order_id );
+			}
 			if ( ! $written ) {
 				return self::fail( self::CODE_SAVE_FAILED, $e instanceof FulfillmentException ? $e->getMessage() : __( 'Could not save the fulfillment.', 'woocommerce' ), $order_id );
 			}
@@ -744,9 +807,16 @@ class FulfillmentsCsvImporter {
 			$fulfillment = new Fulfillment( (string) $fulfillment->get_id() );
 		} finally {
 			remove_action( $written_hook, $mark_written, PHP_INT_MIN );
+			remove_filter( $before_hook, $check_lock, PHP_INT_MAX );
 		}
 		if ( null === $existing && isset( $this->fulfillments_cache[ $order_id ] ) ) {
 			$this->fulfillments_cache[ $order_id ][] = $fulfillment;
+		}
+		if ( $this->options['notify_customer'] && $fulfillment->get_is_fulfilled() ) {
+			$notification = array(
+				'fulfillment'   => $fulfillment,
+				'was_fulfilled' => $was_fulfilled,
+			);
 		}
 
 		return array(
@@ -754,8 +824,18 @@ class FulfillmentsCsvImporter {
 			'message'        => null === $existing ? __( 'Fulfillment created.', 'woocommerce' ) : __( 'Fulfillment updated.', 'woocommerce' ),
 			'order_id'       => $order_id,
 			'fulfillment_id' => $fulfillment->get_id(),
-			'notified'       => $this->options['notify_customer'] && $fulfillment->get_is_fulfilled() && $this->notify_customer( $order, $fulfillment, $was_fulfilled, $row_number ),
+			'notified'       => false,
 		);
+	}
+
+	/**
+	 * Build the failed row result for an order that another request is changing.
+	 *
+	 * @param int $order_id Order ID.
+	 * @return array<string, mixed>
+	 */
+	private static function order_busy( int $order_id ): array {
+		return self::fail( self::CODE_ORDER_BUSY, __( 'Another import or edit is changing this order. Please import this row again.', 'woocommerce' ), $order_id );
 	}
 
 	/**
