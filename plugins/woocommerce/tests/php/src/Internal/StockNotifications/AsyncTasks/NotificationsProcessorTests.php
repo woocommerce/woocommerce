@@ -832,6 +832,29 @@ class NotificationsProcessorTests extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Disabling the feature while a full batch sends leaves no cycle state and schedules no next batch.
+	 */
+	public function test_disabling_during_a_batch_leaves_no_cycle_state(): void {
+		add_filter( 'woocommerce_customer_stock_notifications_batch_size', fn() => 1 );
+		add_action(
+			'woocommerce_customer_stock_notification_sent',
+			fn() => update_option( StockNotifications::ENABLE_OPTION_NAME, 'no' )
+		);
+		$product = WC_Helper_Product::create_simple_product();
+		$ids     = $this->create_active_signups( $product->get_id(), 2 );
+
+		$this->sut->process_batch( $product->get_id() );
+
+		$this->assertFalse( get_option( CycleStateService::STATE_OPTION_PREFIX . $product->get_id() ), 'No cycle state should be left.' );
+		$this->assertEmpty( WC()->queue()->get_next( JobManager::AS_JOB_SEND_STOCK_NOTIFICATIONS, array( 'product_id' => $product->get_id() ), JobManager::AS_JOB_GROUP ), 'No next batch should be scheduled.' );
+
+		// The data store only loads while the feature is on.
+		update_option( StockNotifications::ENABLE_OPTION_NAME, 'yes' );
+		$statuses = array_map( fn( $id ) => ( new Notification( $id ) )->get_status(), $ids );
+		$this->assertContains( NotificationStatus::ACTIVE, $statuses, 'The second sign-up should not be sent.' );
+	}
+
+	/**
 	 * Test process_batch method on a product with a notification that is skipped.
 	 */
 	public function test_process_batch_skipped() {
