@@ -82,7 +82,12 @@ class VariationMatcher {
 		$child_ids = array_values( array_map( 'absint', $parent_product->get_children() ) );
 		_prime_post_caches( $child_ids );
 
-		return array_combine( $child_ids, array_map( 'wc_get_product_variation_attributes', $child_ids ) );
+		$attributes = array();
+		foreach ( $child_ids as $child_id ) {
+			$attributes[ $child_id ] = wc_get_product_variation_attributes( $child_id );
+		}
+
+		return $attributes;
 	}
 
 	/**
