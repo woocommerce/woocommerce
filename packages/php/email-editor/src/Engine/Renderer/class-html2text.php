@@ -615,10 +615,24 @@ class Html2Text {
 				break;
 
 			case 'img':
+				// Pad the [title]/[alt] token so it doesn't run into the text after it
+				// ("[Logo]Welcome"). Skip the pad when the next text already starts with
+				// whitespace or &nbsp;: whitespace is collapsed only within one text node,
+				// so padding there would leave a double space. Comments emit nothing, so
+				// look past them to the text that follows.
+				// phpcs:ignore WordPress.NamingConventions.ValidVariableName.UsedPropertyNotSnakeCase
+				$next = $node->nextSibling;
+				while ( $next instanceof \DOMComment ) {
+					// phpcs:ignore WordPress.NamingConventions.ValidVariableName.UsedPropertyNotSnakeCase
+					$next = $next->nextSibling;
+				}
+				// phpcs:ignore WordPress.NamingConventions.ValidVariableName.UsedPropertyNotSnakeCase
+				$next_text = $next instanceof \DOMText ? $next->wholeText : '';
+				$pad       = preg_match( '/^[\s\x{00A0}]/u', $next_text ) ? '' : ' ';
 				if ( $node instanceof \DOMElement && $node->getAttribute( 'title' ) ) {
-					$output = '[' . $node->getAttribute( 'title' ) . ']';
+					$output = '[' . $node->getAttribute( 'title' ) . ']' . $pad;
 				} elseif ( $node instanceof \DOMElement && $node->getAttribute( 'alt' ) ) {
-					$output = '[' . $node->getAttribute( 'alt' ) . ']';
+					$output = '[' . $node->getAttribute( 'alt' ) . ']' . $pad;
 				} else {
 					$output = '';
 				}
