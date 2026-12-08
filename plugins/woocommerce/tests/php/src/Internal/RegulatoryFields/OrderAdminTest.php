@@ -160,6 +160,18 @@ class OrderAdminTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should keep the stored value and report an error when the submitted value is only separators.
+	 */
+	public function test_save_rejects_value_of_only_separators(): void {
+		$order_id = $this->create_brazil_order( '52998224725' );
+
+		$this->save_order_with_submitted_value( $order_id, '---' );
+
+		$this->assertSame( '52998224725', wc_get_order( $order_id )->get_meta( self::META_KEY ) );
+		$this->assertCount( 1, WC_Admin_Meta_Boxes::$meta_box_errors );
+	}
+
+	/**
 	 * @testdox Should clear the stored value when the merchant empties the input, without an error.
 	 */
 	public function test_save_clears_value(): void {

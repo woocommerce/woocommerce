@@ -198,6 +198,14 @@ class OrderAdmin implements RegisterHooksInterface {
 			return;
 		}
 
+		// The value was typed but nothing was left once separators such as dots and dashes were removed.
+		$is_empty_after_normalizing = '' !== $value && ! isset( $values[ $field_id ] );
+
+		if ( $is_empty_after_normalizing ) {
+			WC_Admin_Meta_Boxes::add_error( $field['label'] . ': ' . $this->regulatory_fields->get_format( $field )->get_invalid_message() );
+			return;
+		}
+
 		if ( isset( $values[ $field_id ] ) ) {
 			$order->update_meta_data( $input_id, $values[ $field_id ] );
 		} else {
