@@ -35,6 +35,7 @@ class Universal {
 		add_action( 'woocommerce_add_to_cart', array( $this, 'capture_add_to_cart' ), 10, 6 );
 		add_action( 'woocommerce_after_cart_item_quantity_update', array( $this, 'capture_cart_quantity_update' ), 10, 4 );
 		add_action( 'woocommerce_cart_item_removed', array( $this, 'capture_remove_from_cart' ), 10, 2 );
+		add_action( 'woocommerce_cart_emptied', array( $this, 'forget_recorded_add_to_cart_keys' ), 10, 0 );
 		add_filter( 'woocommerce_cart_item_remove_link', array( $this, 'remove_from_cart_attributes' ), 10, 2 );
 
 		// Checkout.
@@ -197,6 +198,15 @@ class Universal {
 				)
 			)
 		);
+	}
+
+	/**
+	 * Emptying the cart fires no item-removed action, so drop the pending keys here instead.
+	 *
+	 * @return void
+	 */
+	public function forget_recorded_add_to_cart_keys() {
+		$this->add_to_cart_recorded_keys = array();
 	}
 
 	/**
