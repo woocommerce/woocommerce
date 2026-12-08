@@ -1351,6 +1351,49 @@ class Personalizer_Test extends \Email_Editor_Integration_Test_Case {
 	}
 
 	/**
+	 * Interceptors can identify the tag without parsing the source token.
+	 *
+	 * @testdox Should pass the registered tag instance to the interceptor at every replacement site.
+	 * @testWith ["<p><!--[test/store-url]--></p>", "html", "html", "<p>https://example.com/intercepted</p>"]
+	 *           ["<!--[test/store-url]-->", "text", "text", "https://example.com/intercepted"]
+	 *           ["<title><!--[test/store-url]--></title>", "html", "text", "<title>https://example.com/intercepted</title>"]
+	 *           ["<a data-link-href=\"[test/store-url]\" href=\"#\">Store</a>", "html", "href", "<a  href=\"https://example.com/intercepted\">Store</a>"]
+	 *           ["<a href=\"http://[test/store-url]\">Store</a>", "html", "href", "<a href=\"https://example.com/intercepted\">Store</a>"]
+	 *
+	 * @param string $content The content containing a personalization tag.
+	 * @param string $rendering_context The content rendering context.
+	 * @param string $expected_context The interceptor rendering context.
+	 * @param string $expected_content The content after interception.
+	 */
+	public function test_value_interceptor_receives_registered_tag( string $content, string $rendering_context, string $expected_context, string $expected_content ): void {
+		$tag = new Personalization_Tag(
+			'Store URL',
+			'test/store-url',
+			'Test',
+			function () {
+				return 'https://example.com/store';
+			}
+		);
+		$this->tags_registry->register( $tag );
+
+		$calls = array();
+		$sut   = $this->personalizer;
+		$sut->set_value_interceptor(
+			function ( string $value, string $source, string $context, Personalization_Tag $resolved_tag ) use ( &$calls ): string {
+				$calls[] = array( $value, $source, $context, $resolved_tag );
+				return 'https://example.com/intercepted';
+			}
+		);
+
+		$this->assertSame( $expected_content, $sut->personalize_content( $content, $rendering_context ), 'The interceptor return value should replace the tag value.' );
+		$this->assertSame(
+			array( array( 'https://example.com/store', '[test/store-url]', $expected_context, $tag ) ),
+			$calls,
+			'The interceptor should receive the registered tag instance after the existing three arguments.'
+		);
+	}
+
+	/**
 	 * Test that clearing the value interceptor with null restores default behavior.
 	 */
 	public function testValueInterceptorCanBeCleared(): void {
