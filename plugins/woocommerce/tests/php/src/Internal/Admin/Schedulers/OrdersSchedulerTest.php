@@ -861,10 +861,12 @@ class OrdersSchedulerTest extends WC_Unit_Test_Case {
 	 */
 	public function test_recurring_import_is_not_retried_when_an_order_import_is_queued(): void {
 		$this->clear_scheduled_batch_processor();
+		update_option( OrdersScheduler::LAST_PROCESSED_ORDER_DATE_OPTION, '2000-01-01 00:00:00', false );
 		as_schedule_single_action( time() + 5, OrdersScheduler::get_action( 'import' ), array( 123 ), OrdersScheduler::$group );
 
 		OrdersScheduler::process_pending_batch();
 
+		$this->assertSame( '2000-01-01 00:00:00', get_option( OrdersScheduler::LAST_PROCESSED_ORDER_DATE_OPTION ), 'The recurring import should not run while an import is queued' );
 		$this->assertCount( 0, $this->get_pending_one_off_batches() );
 	}
 
