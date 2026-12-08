@@ -67,6 +67,29 @@ class MappingResolverTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should skip a header named after an internal product meta key when UNKNOWN_META is requested.
+	 */
+	public function test_resolve_skips_internal_meta_key_header_in_meta_mode(): void {
+		$result = $this->sut->resolve( array( 'Regular price', '_regular_price', 'Notes' ), array(), MappingResolver::UNKNOWN_META );
+
+		$this->assertSame( 'regular_price', $result['mapping']['Regular price'] );
+		$this->assertSame( '', $result['mapping']['_regular_price'], 'The internal key must not overwrite the mapped price' );
+		$this->assertSame( 'meta:Notes', $result['mapping']['Notes'] );
+		$this->assertSame( array( 'Notes' ), $result['unknown'] );
+		$this->assertSame( array( '_regular_price' ), $result['internal'] );
+	}
+
+	/**
+	 * @testdox Should still map an internal product meta key to meta when an override asks for it.
+	 */
+	public function test_resolve_keeps_an_explicit_internal_meta_key_override(): void {
+		$result = $this->sut->resolve( array( '_regular_price' ), array( '_regular_price' => 'meta:_regular_price' ), MappingResolver::UNKNOWN_META );
+
+		$this->assertSame( 'meta:_regular_price', $result['mapping']['_regular_price'] );
+		$this->assertSame( array(), $result['internal'] );
+	}
+
+	/**
 	 * @testdox Should leave an empty header unmapped and unreported, even when UNKNOWN_META is requested.
 	 */
 	public function test_resolve_leaves_empty_header_unmapped(): void {

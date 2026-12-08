@@ -165,7 +165,8 @@ final class ProductImporter {
 	 * Run a product CSV import to completion, one batch at a time.
 	 *
 	 * @param string        $file     Path to the CSV file.
-	 * @param array         $options  Options: mapping, update_existing, delimiter, character_encoding, batch_size.
+	 * @param array         $options  Options: mapping, update_existing, delimiter, character_encoding, batch_size, and
+	 *                                collect_errors (default true; false leaves the returned `errors` empty, so a long run does not hold every row error).
 	 * @param callable|null $on_batch Optional callback invoked as `$on_batch( int $position, array $batch_results )` after each batch.
 	 *                                The batch results include the batch's product IDs, which the returned totals leave out.
 	 * @param callable|null $on_pending_placeholders Optional callback invoked as `$on_pending_placeholders( int $count )` while the lock is held,
@@ -194,6 +195,8 @@ final class ProductImporter {
 				// The callback can wait on a prompt, long enough for the lock to go stale.
 				$this->keep_lock();
 			}
+
+			$collect_errors = $options['collect_errors'] ?? true;
 
 			$totals = array(
 				'imported'            => 0,
@@ -226,7 +229,9 @@ final class ProductImporter {
 					foreach ( array( 'imported', 'imported_variations', 'updated', 'skipped', 'failed' ) as $count ) {
 						$totals[ $count ] += $batch['results'][ $count ];
 					}
-					array_push( $totals['errors'], ...$batch['results']['errors'] );
+					if ( $collect_errors ) {
+						array_push( $totals['errors'], ...$batch['results']['errors'] );
+					}
 
 					// A long import can outlast the lock's stale timeout, so keep it fresh between batches.
 					$this->keep_lock();

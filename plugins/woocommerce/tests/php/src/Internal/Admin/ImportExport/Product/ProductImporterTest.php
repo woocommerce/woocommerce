@@ -454,6 +454,24 @@ class ProductImporterTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should count row errors without keeping them when collect_errors is false.
+	 */
+	public function test_run_does_not_keep_errors_when_collect_errors_is_false(): void {
+		\WC_Helper_Product::create_simple_product( true, array( 'sku' => 'IMPORT-RUNNER-NO-ERRORS' ) );
+
+		$results = $this->sut->run(
+			$this->write_csv( "Type,SKU,Name\nsimple,IMPORT-RUNNER-NO-ERRORS,Existing\n" ),
+			array(
+				'mapping'        => $this->get_simple_mapping(),
+				'collect_errors' => false,
+			)
+		);
+
+		$this->assertSame( 1, $results['skipped'] );
+		$this->assertSame( array(), $results['errors'] );
+	}
+
+	/**
 	 * @testdox Should delete placeholders left behind by an earlier import once the run finishes.
 	 */
 	public function test_run_deletes_leftover_placeholders(): void {

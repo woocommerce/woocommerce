@@ -92,7 +92,7 @@ final class ImportCommand {
 	 * : Column overrides: `Header=target,...`, inline JSON, or `@file.json`. Target `-` skips a column. Headers must match the CSV exactly, including case. Use JSON for headers that contain a comma.
 	 *
 	 * [--map-unknown=<mode>]
-	 * : What to do with CSV columns that have no known target.
+	 * : What to do with CSV columns that have no known target. With `meta`, a column named after an internal product meta key, such as `_regular_price`, is still skipped so it cannot overwrite a product field; map it with `--mapping` to import it anyway.
 	 * ---
 	 * default: skip
 	 * options:
@@ -395,6 +395,10 @@ final class ImportCommand {
 			WP_CLI::warning( sprintf( 'Unrecognized column(s) %s were %s.', implode( ', ', $resolved['unknown'] ), $action ) );
 		}
 
+		if ( ! empty( $resolved['internal'] ) ) {
+			WP_CLI::warning( sprintf( 'Column(s) %s match internal product meta keys and were skipped, so they cannot overwrite product fields. Map them with --mapping to import them.', implode( ', ', $resolved['internal'] ) ) );
+		}
+
 		if ( $options['show_mapping'] ) {
 			$this->show_mapping( $read, $mapping, $options['format'] );
 			return;
@@ -435,7 +439,8 @@ final class ImportCommand {
 	 * @throws ImportLockedException When another import holds the site-wide import lock, or takes it over mid-run.
 	 */
 	private function run_and_report( string $file, array $mapping, array $options ): void {
-		$progress = $options['porcelain'] ? null : WP_CLI\Utils\make_progress_bar( 'Importing products', (int) filesize( $file ) );
+		// Only the table format shows a bar: the other formats keep STDOUT for the report alone.
+		$progress = ( $options['porcelain'] || 'table' !== $options['format'] ) ? null : WP_CLI\Utils\make_progress_bar( 'Importing products', (int) filesize( $file ) );
 		$position = 0;
 		$partial  = null;
 
@@ -448,6 +453,7 @@ final class ImportCommand {
 					'delimiter'          => $options['delimiter'],
 					'character_encoding' => $options['character_encoding'],
 					'batch_size'         => $options['batch_size'],
+					'collect_errors'     => ! $options['porcelain'],
 				),
 				function ( int $new_position, array $batch_results ) use ( $options, $progress, &$position, &$partial ) {
 					if ( null !== $progress ) {

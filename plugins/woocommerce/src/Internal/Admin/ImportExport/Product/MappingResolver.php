@@ -55,11 +55,20 @@ final class MappingResolver {
 	private ?array $valid_targets = null;
 
 	/**
+	 * Cache of the product data store's internal meta keys, such as `_regular_price`, keyed by meta key.
+	 *
+	 * @var array<string, bool>|null
+	 */
+	private ?array $internal_meta_keys = null;
+
+	/**
 	 * Build a mapping array for `WC_Product_CSV_Importer` from CSV headers.
 	 *
 	 * Auto-maps the given headers the same way the admin CSV importer does,
 	 * applies overrides on top, and resolves headers that neither auto-map
-	 * nor have an override according to `$unknown_mode`.
+	 * nor have an override according to `$unknown_mode`. In meta mode, a header that names an internal
+	 * product meta key, such as `_regular_price`, is skipped and listed in `internal`, because writing it as
+	 * meta would overwrite the product field it stores. An explicit `meta:` override still maps it.
 	 *
 	 * @since 11.5.0
 	 *
@@ -67,7 +76,7 @@ final class MappingResolver {
 	 * @param array<string, string> $overrides    Header => target overrides. `''` or `'-'` skips the column.
 	 * @param string                $unknown_mode One of `self::UNKNOWN_SKIP` or `self::UNKNOWN_META`.
 	 *
-	 * @return array{mapping: array<string, string>, unknown: string[]}
+	 * @return array{mapping: array<string, string>, unknown: string[], internal: string[]}
 	 *
 	 * @throws InvalidArgumentException When an override matches no header, or a header or override resolves to an invalid target.
 	 *                                  Also when a filter maps a header to a non-string target.
@@ -83,8 +92,9 @@ final class MappingResolver {
 		$controller  = new CsvImporterController();
 		$auto_mapped = $controller->get_auto_mapped_columns( $raw_headers );
 
-		$mapping = array();
-		$unknown = array();
+		$mapping  = array();
+		$unknown  = array();
+		$internal = array();
 
 		foreach ( $raw_headers as $index => $header ) {
 			$target = $auto_mapped[ $index ] ?? '';
@@ -96,8 +106,16 @@ final class MappingResolver {
 			// get_auto_mapped_columns() leaves an unrecognised header as its own lowercased text, unless that text happens to be a valid key such as `sku`.
 			// An empty header, such as from a trailing comma, has no name to report or map to meta, so it stays unmapped.
 			if ( '' !== $header && ! isset( $overrides[ $header ] ) && strtolower( $header ) === $target && ! $this->is_valid_target( $target ) ) {
-				$unknown[] = $header;
-				$target    = self::UNKNOWN_META === $unknown_mode ? 'meta:' . $header : '';
+				$target = '';
+
+				if ( self::UNKNOWN_META !== $unknown_mode ) {
+					$unknown[] = $header;
+				} elseif ( $this->is_internal_meta_key( $header ) ) {
+					$internal[] = $header;
+				} else {
+					$unknown[] = $header;
+					$target    = 'meta:' . $header;
+				}
 			}
 
 			$mapping[ $header ] = $target;
@@ -119,8 +137,9 @@ final class MappingResolver {
 		}
 
 		return array(
-			'mapping' => $mapping,
-			'unknown' => $unknown,
+			'mapping'  => $mapping,
+			'unknown'  => $unknown,
+			'internal' => $internal,
 		);
 	}
 
@@ -274,6 +293,21 @@ final class MappingResolver {
 		$this->valid_targets = $flat;
 
 		return $this->valid_targets;
+	}
+
+	/**
+	 * Whether a meta key is one the product data store keeps for a product field, such as `_regular_price`.
+	 *
+	 * @param string $key Meta key.
+	 *
+	 * @return bool
+	 */
+	private function is_internal_meta_key( string $key ): bool {
+		if ( null === $this->internal_meta_keys ) {
+			$this->internal_meta_keys = array_fill_keys( \WC_Data_Store::load( 'product' )->get_internal_meta_keys(), true );
+		}
+
+		return isset( $this->internal_meta_keys[ $key ] );
 	}
 
 	/**
