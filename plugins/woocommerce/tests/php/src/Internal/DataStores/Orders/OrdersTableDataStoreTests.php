@@ -3760,6 +3760,43 @@ class OrdersTableDataStoreTests extends \HposTestCase {
 	}
 
 	/**
+	 * @testdox Updating one value of a multi-value key keeps the other values in the posts table.
+	 */
+	public function test_multi_value_meta_update_only_changes_the_matching_row(): void {
+		$this->toggle_cot_authoritative( true );
+		$this->enable_cot_sync();
+
+		$order = WC_Helper_Order::create_order();
+		// An earlier modified date makes the first add_meta() call trigger a full order save.
+		$order->set_date_modified( gmdate( 'Y-m-d H:i:s', strtotime( '-2 day' ) ) );
+		$order->save();
+
+		$order->add_meta_data( 'test_key', 'test_value1' );
+		$order->add_meta_data( 'test_key', 'test_value2' );
+		$order->save_meta_data();
+
+		$meta_to_update = null;
+		foreach ( $order->get_meta_data() as $meta ) {
+			if ( 'test_key' === $meta->key && 'test_value1' === $meta->value ) {
+				$meta_to_update = $meta;
+				break;
+			}
+		}
+		$this->assertNotNull( $meta_to_update );
+
+		// A recent modified date keeps this meta update from triggering a full order save,
+		// so the post meta backfill path in update_meta() runs.
+		$order->set_date_modified( current_time( 'mysql' ) );
+		$order->save();
+		$order->update_meta_data( 'test_key', 'test_value3', $meta_to_update->id );
+		$order->save_meta_data();
+
+		$post_meta = get_post_meta( $order->get_id(), 'test_key', false );
+		$this->assertCount( 2, $post_meta );
+		$this->assertEqualsCanonicalizing( array( 'test_value2', 'test_value3' ), $post_meta );
+	}
+
+	/**
 	 * @testDox Test that date queries correctly handle timezones.
 	 */
 	public function test_timezone_date_query_support() {

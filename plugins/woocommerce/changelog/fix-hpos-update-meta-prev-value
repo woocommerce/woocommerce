@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Fix HPOS sync so updating one value of a multi-value order meta key no longer overwrites the other values in the post meta table.
