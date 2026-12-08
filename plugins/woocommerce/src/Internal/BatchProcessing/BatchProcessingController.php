@@ -547,6 +547,7 @@ class BatchProcessingController {
 	private function clear_processor_state( string $processor_class_name ): void {
 		$option_name = $this->get_processor_state_option_name( $processor_class_name );
 		$this->forget_cached_option( $option_name );
+		// Only reset a row that exists: update_option() on a missing option calls add_option(), which this method avoids.
 		if ( false !== get_option( $option_name ) ) {
 			update_option( $option_name, array(), false );
 		}
