@@ -46,6 +46,36 @@ class Utils {
 	const CAPABILITY_DISCOUNT = 'dev.ucp.shopping.discount';
 
 	/**
+	 * ISO 4217 minor units of the WooCommerce currencies whose minor unit is not 2.
+	 */
+	const CURRENCY_MINOR_UNITS = array(
+		'BHD' => 3,
+		'BIF' => 0,
+		'BYR' => 0,
+		'CLP' => 0,
+		'DJF' => 0,
+		'GNF' => 0,
+		'IQD' => 3,
+		'ISK' => 0,
+		'JOD' => 3,
+		'JPY' => 0,
+		'KMF' => 0,
+		'KRW' => 0,
+		'KWD' => 3,
+		'LYD' => 3,
+		'OMR' => 3,
+		'PYG' => 0,
+		'RWF' => 0,
+		'TND' => 3,
+		'UGX' => 0,
+		'VND' => 0,
+		'VUV' => 0,
+		'XAF' => 0,
+		'XOF' => 0,
+		'XPF' => 0,
+	);
+
+	/**
 	 * How long a cart or checkout id lasts from creation, in seconds.
 	 *
 	 * @return int
@@ -385,5 +415,43 @@ class Utils {
 			default:
 				return $fallback;
 		}
+	}
+
+	/**
+	 * Get a currency's ISO 4217 minor unit: the number of decimals UCP amounts are given in.
+	 *
+	 * @param string $currency ISO 4217 currency code.
+	 * @return int
+	 */
+	public static function currency_minor_unit( string $currency ): int {
+		return self::CURRENCY_MINOR_UNITS[ strtoupper( $currency ) ] ?? 2;
+	}
+
+	/**
+	 * Rescale Store API amounts, given in the store's number of decimals, to the currency's ISO 4217 minor unit.
+	 *
+	 * Rounds half up on running totals rather than on each amount, so amounts that added up
+	 * before rescaling still add up after it when the store has more decimals than the currency.
+	 *
+	 * @param array  $amounts Store API amounts.
+	 * @param int    $decimals Number of decimals the amounts are given in.
+	 * @param string $currency ISO 4217 currency code.
+	 * @return int[] The amounts in minor units, keys preserved.
+	 */
+	public static function to_minor_units( array $amounts, int $decimals, string $currency ): array {
+		$shift   = self::currency_minor_unit( $currency ) - $decimals;
+		$sum     = 0;
+		$rounded = 0;
+		$result  = array();
+
+		foreach ( $amounts as $key => $amount ) {
+			$sum += (int) $amount;
+			// Divide rather than multiply by a negative power of ten, so a half stays exact for round().
+			$next           = (int) ( $shift >= 0 ? $sum * 10 ** $shift : round( $sum / 10 ** -$shift ) );
+			$result[ $key ] = $next - $rounded;
+			$rounded        = $next;
+		}
+
+		return $result;
 	}
 }

@@ -203,7 +203,7 @@ class CatalogSearch extends AbstractCatalogRoute {
 	/**
 	 * Translate the UCP search body into Store API product collection parameters.
 	 *
-	 * Price bounds pass through in minor units for ProductQuery to convert and tax-adjust.
+	 * Price bounds are rescaled from the currency's minor unit to the store's number of decimals, which ProductQuery reads them in.
 	 * Like core's other price filters it matches on range overlap: a variable product
 	 * qualifies when its min–max span intersects the bounds, even with no variation inside them.
 	 *
@@ -234,7 +234,7 @@ class CatalogSearch extends AbstractCatalogRoute {
 		if ( isset( $filters['price'] ) && is_array( $filters['price'] ) ) {
 			foreach ( array( 'min', 'max' ) as $bound ) {
 				if ( isset( $filters['price'][ $bound ] ) ) {
-					$params[ $bound . '_price' ] = (int) $filters['price'][ $bound ];
+					$params[ $bound . '_price' ] = (int) $filters['price'][ $bound ] * 10 ** wc_get_price_decimals() / 10 ** Utils::currency_minor_unit( $this->store_currency() );
 				}
 			}
 		}

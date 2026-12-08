@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Send UCP catalog, cart and checkout amounts in the currency's minor unit when the store's number of decimals differs from it.

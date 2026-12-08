@@ -9,6 +9,7 @@ use Automattic\WooCommerce\StoreApi\SchemaController;
 use Automattic\WooCommerce\StoreApi\Schemas\V1\ProductSchema;
 use Automattic\WooCommerce\StoreApi\Schemas\V1\Ucp\UcpProductSchema;
 use Automattic\WooCommerce\StoreApi\StoreApi;
+use Automattic\WooCommerce\StoreApi\Utilities\Ucp\Utils;
 
 /**
  * Maps WooCommerce products to the UCP catalog product shape.
@@ -129,12 +130,13 @@ class UcpProductMapper implements ProductShapeMapperInterface {
 
 		$prices    = $product->get_variation_prices( true )['price'] ?? array();
 		$formatter = new MoneyFormatter();
+		$currency  = $this->get_currency();
 
 		return array_values(
 			array_filter(
 				$variation_ids,
-				function ( $id ) use ( $prices, $formatter ) {
-					return isset( $prices[ $id ] ) && $this->in_price_range( (int) $formatter->format( $prices[ $id ] ) );
+				function ( $id ) use ( $prices, $formatter, $currency ) {
+					return isset( $prices[ $id ] ) && $this->in_price_range( $this->price( $formatter->format( $prices[ $id ] ), $currency )['amount'] );
 				}
 			)
 		);
@@ -515,15 +517,15 @@ class UcpProductMapper implements ProductShapeMapperInterface {
 	}
 
 	/**
-	 * Build a `price` object from a Store API minor-unit amount.
+	 * Build a `price` object from a Store API amount, rescaled to the currency's minor unit.
 	 *
-	 * @param mixed  $amount Amount in minor units, as the Store API formats it.
+	 * @param mixed  $amount Amount in the store's number of decimals, as the Store API formats it.
 	 * @param string $currency ISO 4217 currency code.
 	 * @return array
 	 */
 	private function price( $amount, string $currency ): array {
 		return array(
-			'amount'   => (int) $amount,
+			'amount'   => Utils::to_minor_units( array( $amount ), wc_get_price_decimals(), $currency )[0],
 			'currency' => $currency,
 		);
 	}
@@ -610,9 +612,16 @@ class UcpProductMapper implements ProductShapeMapperInterface {
 
 		$currency = $variants[0]['price']['currency'];
 
+		// The variant amounts are already rescaled, so they skip price().
 		return array(
-			'min' => $this->price( min( $regular ), $currency ),
-			'max' => $this->price( max( $regular ), $currency ),
+			'min' => array(
+				'amount'   => min( $regular ),
+				'currency' => $currency,
+			),
+			'max' => array(
+				'amount'   => max( $regular ),
+				'currency' => $currency,
+			),
 		);
 	}
 
