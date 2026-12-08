@@ -157,6 +157,26 @@ class Html2Text_Test extends \Email_Editor_Unit_Test {
 				'<p><img src="logo.png" alt="Logo"><span style="display:block">&nbsp;</span> Welcome</p>',
 				'[Logo] Welcome',
 			),
+			'image_alt_inside_element_before_space'     => array(
+				'<p><span><img src="logo.png" alt="Logo"></span> Welcome</p>',
+				'[Logo] Welcome',
+			),
+			'image_alt_before_link_with_leading_space'  => array(
+				'<p><img src="logo.png" alt="Logo"><a href="https://example.com"> Welcome</a></p>',
+				'[Logo] [Welcome](https://example.com)',
+			),
+			'image_alt_before_script'                   => array(
+				'<p><img src="logo.png" alt="Logo"><script> hidden</script>Welcome</p>',
+				'[Logo] Welcome',
+			),
+			'consecutive_image_alts'                    => array(
+				'<p><img src="a.png" alt="A"><img src="b.png" alt="B"> Welcome</p>',
+				'[A] [B] Welcome',
+			),
+			'nul_in_input_is_dropped'                   => array(
+				"<p>Wel\0come</p>",
+				'Welcome',
+			),
 			'drop_links_option'                         => array(
 				'<a href="http://example.com">Click here</a>',
 				'Click here',

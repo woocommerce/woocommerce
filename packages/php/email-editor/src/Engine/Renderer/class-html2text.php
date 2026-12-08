@@ -29,6 +29,16 @@ class Html2Text {
 	public const HR_ATTRIBUTE = 'data-email-separator';
 
 	/**
+	 * Marker written after an image's [title]/[alt] token.
+	 *
+	 * Once the document is rendered, it becomes a space when visible text follows
+	 * and is removed otherwise. A NUL byte is used because the text output never
+	 * contains one (convert() strips them from the input) and trim() removes it,
+	 * so it is dropped at the end of a link's text and of a line.
+	 */
+	private const IMAGE_PAD = "\0";
+
+	/**
 	 * Default options for HTML to text conversion
 	 *
 	 * @return array<string, bool|string> Default options array.
@@ -71,6 +81,9 @@ class Html2Text {
 			}
 		}
 
+		// Reserve NUL for IMAGE_PAD. Browsers ignore it in HTML anyway.
+		$html = str_replace( "\0", '', $html );
+
 		$is_office_document = self::is_office_document( $html );
 
 		if ( $is_office_document ) {
@@ -98,7 +111,23 @@ class Html2Text {
 		// Process output for whitespace/newlines.
 		$output = self::process_whitespace_newlines( $output );
 
-		return $output;
+		return self::resolve_image_pads( $output );
+	}
+
+	/**
+	 * Turn each IMAGE_PAD into a space when visible text follows it, and drop the rest.
+	 *
+	 * This is decided on the rendered text, so whitespace the text already has,
+	 * elements that render nothing and link labels that are trimmed are all
+	 * accounted for.
+	 *
+	 * @param string $text The rendered text.
+	 * @return string The text without markers.
+	 */
+	private static function resolve_image_pads( string $text ): string {
+		$result = preg_replace( '/' . preg_quote( self::IMAGE_PAD, '/' ) . '+(?=\S)/u', ' ', $text );
+		$text   = null !== $result ? $result : $text;
+		return str_replace( self::IMAGE_PAD, '', $text );
 	}
 
 	/**
@@ -307,64 +336,6 @@ class Html2Text {
 		$text = str_replace( self::zwnj_codes(), '', $text );
 		return $text;
 	}
-
-	// phpcs:disable WordPress.NamingConventions.ValidVariableName.UsedPropertyNotSnakeCase -- DOM properties.
-
-	/**
-	 * Get the first rendered text that follows a node within its parent.
-	 *
-	 * Steps into elements, so `<img><span> Text</span>` gives " Text", and back out
-	 * of them, but not past the node's own parent. Comments, text that renders to
-	 * nothing and whitespace the converter drops are skipped. The text is passed
-	 * through render_text(), so a non-breaking space comes back as a space.
-	 *
-	 * @param \DOMNode $node The node to look after.
-	 * @return string The following text, or '' when there is none.
-	 */
-	private static function text_after( \DOMNode $node ): string {
-		$cursor = $node;
-		$next   = $node->nextSibling;
-		while ( true ) {
-			while ( null === $next ) {
-				$cursor = $cursor->parentNode;
-				if ( null === $cursor || $cursor === $node->parentNode ) {
-					return '';
-				}
-				$next = $cursor->nextSibling;
-			}
-			if ( $next instanceof \DOMText && ! self::is_dropped_whitespace( $next ) ) {
-				$text = self::render_text( $next->wholeText );
-				if ( '' !== $text ) {
-					return $text;
-				}
-			}
-			$cursor = $next;
-			$next   = $next instanceof \DOMElement && $next->hasChildNodes() ? $next->firstChild : $next->nextSibling;
-		}
-	}
-
-	/**
-	 * Is this whitespace-only text dropped from the output?
-	 *
-	 * The converter drops whitespace-only text that has nothing but more
-	 * whitespace-only text after it in its parent.
-	 *
-	 * @param \DOMText $text The text node.
-	 * @return bool True if the text emits nothing.
-	 */
-	private static function is_dropped_whitespace( \DOMText $text ): bool {
-		if ( ! self::is_whitespace( $text->wholeText ) ) {
-			return false;
-		}
-		for ( $n = $text->nextSibling; null !== $n; $n = $n->nextSibling ) {
-			if ( ! ( $n instanceof \DOMText && self::is_whitespace( $n->wholeText ) ) ) {
-				return false;
-			}
-		}
-		return true;
-	}
-
-	// phpcs:enable WordPress.NamingConventions.ValidVariableName.UsedPropertyNotSnakeCase
 
 	/**
 	 * Get the next child name
@@ -673,16 +644,12 @@ class Html2Text {
 				break;
 
 			case 'img':
-				// Pad the [title]/[alt] token so it doesn't run into the text after it
-				// ("[Logo]Welcome"). Skip the pad when that text already starts with
-				// whitespace: whitespace is collapsed only within one text node, so
-				// padding there would leave a double space.
-				$next_text = self::text_after( $node );
-				$pad       = strspn( $next_text, " \t\n\r\0\x0B\f", 0, 1 ) > 0 ? '' : ' ';
+				// The pad stops the token running into the text after it ("[Logo]Welcome").
+				// It is resolved once the whole document is rendered: see IMAGE_PAD.
 				if ( $node instanceof \DOMElement && $node->getAttribute( 'title' ) ) {
-					$output = '[' . $node->getAttribute( 'title' ) . ']' . $pad;
+					$output = '[' . $node->getAttribute( 'title' ) . ']' . self::IMAGE_PAD;
 				} elseif ( $node instanceof \DOMElement && $node->getAttribute( 'alt' ) ) {
-					$output = '[' . $node->getAttribute( 'alt' ) . ']' . $pad;
+					$output = '[' . $node->getAttribute( 'alt' ) . ']' . self::IMAGE_PAD;
 				} else {
 					$output = '';
 				}
