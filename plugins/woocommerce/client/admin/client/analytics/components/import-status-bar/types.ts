@@ -20,7 +20,7 @@ export interface ImportStatus {
 	next_scheduled: string | null;
 
 	/**
-	 * Whether a manual import has been in progress or is due to run soon
+	 * Whether a batch import is running, a one-off batch is pending, or the recurring import is due soon
 	 * null in immediate mode
 	 */
 	import_in_progress_or_due: boolean | null;

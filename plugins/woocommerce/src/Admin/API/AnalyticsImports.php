@@ -393,7 +393,7 @@ class AnalyticsImports extends \WC_REST_Data_Controller {
 				),
 				'import_in_progress_or_due' => array(
 					'type'        => array( 'boolean', 'null' ),
-					'description' => __( 'Whether a batch import is currently running or scheduled to run within the next minute (null in immediate mode).', 'woocommerce' ),
+					'description' => __( 'Whether a batch import is running, a one-off batch is pending, or the recurring import runs within the next minute (null in immediate mode).', 'woocommerce' ),
 					'context'     => array( 'view' ),
 					'readonly'    => true,
 				),
