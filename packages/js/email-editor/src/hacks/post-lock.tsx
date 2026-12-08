@@ -3,15 +3,12 @@
  */
 import { useEffect } from '@wordpress/element';
 import { select, useSelect } from '@wordpress/data';
-import { store as editorStore } from '@wordpress/editor';
 import { addAction, removeAction } from '@wordpress/hooks';
 
 /**
  * Internal dependencies
  */
 import { storeName } from '../store';
-
-type PostLockUtils = { unlockNonce?: string; ajaxUrl?: string };
 
 type HeartbeatData = Record< string, unknown > & {
 	'wp-refresh-post-lock'?: { post_id?: number | string };
@@ -20,12 +17,8 @@ type HeartbeatData = Record< string, unknown > & {
 const HOOK_NAMESPACE = 'woocommerce/email-editor/post-lock';
 
 /**
- * Keeps the email's post lock while the email is open, releases it when the person leaves the editor,
- * and sends "Exit editor" in core's "already being edited" dialog to the email listing.
- *
- * Core's editor releases the lock on `beforeunload`, which also fires when the person then cancels
- * leaving the page, so the editor doesn't give it the lock taken on load (`initialActivePostLock`)
- * and releases the lock on `pagehide` instead.
+ * Keeps the email's post lock while its template is open, and sends "Exit editor" in core's
+ * "already being edited" dialog to the email listing.
  */
 export function PostLock() {
 	const listingsUrl = useSelect(
@@ -50,44 +43,8 @@ export function PostLock() {
 			20
 		);
 
-		const releasePostLock = ( event: PageTransitionEvent ) => {
-			// The page may come back from the back/forward cache with the editor still open.
-			if ( event.persisted ) {
-				return;
-			}
-			const editor = select( editorStore );
-			const settings = select( storeName ).getInitialEditorSettings() as {
-				initialActivePostLock?: string;
-				postLockUtils?: PostLockUtils;
-			};
-			const emailPostId = select( storeName ).getEmailPostId();
-			const activePostLock = editor.getActivePostLock();
-			const lock =
-				typeof activePostLock === 'string' && activePostLock
-					? activePostLock
-					: settings.initialActivePostLock;
-			const { unlockNonce, ajaxUrl } = settings.postLockUtils ?? {};
-			if (
-				! lock ||
-				! unlockNonce ||
-				! ajaxUrl ||
-				! emailPostId ||
-				editor.isPostLocked()
-			) {
-				return;
-			}
-			const data = new window.FormData();
-			data.append( 'action', 'wp-remove-post-lock' );
-			data.append( '_wpnonce', unlockNonce );
-			data.append( 'post_ID', String( emailPostId ) );
-			data.append( 'active_post_lock', lock );
-			window.navigator.sendBeacon( ajaxUrl, data );
-		};
-		window.addEventListener( 'pagehide', releasePostLock );
-
 		return () => {
 			removeAction( 'heartbeat.send', HOOK_NAMESPACE );
-			window.removeEventListener( 'pagehide', releasePostLock );
 		};
 	}, [] );
 

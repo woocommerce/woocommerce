@@ -20,16 +20,12 @@ namespace Automattic\WooCommerce\EmailEditor\Engine;
 class Post_Lock {
 	/**
 	 * Takes the lock of the email unless another user holds it, and returns the editor settings for it:
-	 * `postLock` and `postLockUtils` as core's block editor gets them, and `initialActivePostLock`.
-	 *
-	 * The lock taken here goes in `initialActivePostLock`, not in `postLock.activePostLock`.
-	 * Core's editor would release that lock on `beforeunload`, which also fires when the person
-	 * then cancels leaving the page, so the email editor releases it itself on `pagehide`.
+	 * `postLock` and `postLockUtils` as wp-admin/edit-form-blocks.php builds them.
 	 *
 	 * @since 3.2.0
 	 *
 	 * @param \WP_Post $post The email post.
-	 * @return array{postLock: array<string, mixed>, postLockUtils: array<string, string>, initialActivePostLock: string}
+	 * @return array{postLock: array<string, mixed>, postLockUtils: array<string, string>}
 	 */
 	public function lock_post( \WP_Post $post ): array {
 		if ( ! function_exists( 'wp_check_post_lock' ) ) {
@@ -37,24 +33,24 @@ class Post_Lock {
 			require_once ABSPATH . 'wp-admin/includes/post.php';
 		}
 
-		$active_post_lock = '';
-		$user_id          = wp_check_post_lock( $post->ID );
+		$user_id = wp_check_post_lock( $post->ID );
 		if ( ! $user_id ) {
-			$lock             = wp_set_post_lock( $post->ID );
-			$active_post_lock = $lock ? implode( ':', $lock ) : '';
-			$post_lock        = array( 'isLocked' => false );
+			$lock      = wp_set_post_lock( $post->ID );
+			$post_lock = array(
+				'isLocked'       => false,
+				'activePostLock' => $lock ? esc_attr( implode( ':', $lock ) ) : false,
+			);
 		} else {
 			$post_lock = $this->get_locked_post_lock( $post, $user_id );
 		}
 
 		return array(
-			'postLock'              => $post_lock,
-			'postLockUtils'         => array(
+			'postLock'      => $post_lock,
+			'postLockUtils' => array(
 				'nonce'       => wp_create_nonce( 'lock-post_' . $post->ID ),
 				'unlockNonce' => wp_create_nonce( 'update-post_' . $post->ID ),
 				'ajaxUrl'     => admin_url( 'admin-ajax.php' ),
 			),
-			'initialActivePostLock' => $active_post_lock,
 		);
 	}
 

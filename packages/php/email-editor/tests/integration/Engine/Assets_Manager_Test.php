@@ -60,11 +60,9 @@ class Assets_Manager_Test extends \Email_Editor_Integration_Test_Case {
 		$post_settings     = $this->get_localized_editor_settings( $post );
 		$template_settings = $this->get_localized_editor_settings( $template );
 
-		$this->assertSame( array( 'isLocked' => false ), $post_settings['postLock'] );
+		$this->assertSame( get_post_meta( $post->ID, '_edit_lock', true ), $post_settings['postLock']['activePostLock'] );
 		$this->assertArrayHasKey( 'postLockUtils', $post_settings );
-		$this->assertSame( get_post_meta( $post->ID, '_edit_lock', true ), $post_settings['initialActivePostLock'] );
 		$this->assertArrayNotHasKey( 'postLock', $template_settings );
-		$this->assertArrayNotHasKey( 'initialActivePostLock', $template_settings );
 	}
 
 	/**

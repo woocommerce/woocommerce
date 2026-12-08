@@ -15,7 +15,7 @@ use Automattic\WooCommerce\EmailEditor\Engine\Post_Lock;
  */
 class Post_Lock_Test extends \Email_Editor_Integration_Test_Case {
 	/**
-	 * Test it locks a free email for the current user without handing the lock to core's editor.
+	 * Test it locks a free email for the current user and hands the lock to core's editor.
 	 */
 	public function testItLocksFreeEmailForCurrentUser(): void {
 		$user_id = $this->create_user();
@@ -24,11 +24,16 @@ class Post_Lock_Test extends \Email_Editor_Integration_Test_Case {
 
 		$settings = $this->di_container->get( Post_Lock::class )->lock_post( $post );
 
-		$this->assertSame( array( 'isLocked' => false ), $settings['postLock'] );
 		$lock = get_post_meta( $post->ID, '_edit_lock', true );
 		$this->assertIsString( $lock );
 		$this->assertStringEndsWith( ':' . $user_id, $lock );
-		$this->assertSame( $lock, $settings['initialActivePostLock'] );
+		$this->assertSame(
+			array(
+				'isLocked'       => false,
+				'activePostLock' => $lock,
+			),
+			$settings['postLock']
+		);
 		$this->assertSame( admin_url( 'admin-ajax.php' ), $settings['postLockUtils']['ajaxUrl'] );
 		$this->assertSame( 1, wp_verify_nonce( $settings['postLockUtils']['unlockNonce'], 'update-post_' . $post->ID ) );
 	}
@@ -47,7 +52,7 @@ class Post_Lock_Test extends \Email_Editor_Integration_Test_Case {
 
 		$this->assertTrue( $settings['postLock']['isLocked'] );
 		$this->assertSame( array( 'name' => 'Other Editor' ), array_intersect_key( (array) $settings['postLock']['user'], array( 'name' => true ) ) );
-		$this->assertSame( '', $settings['initialActivePostLock'] );
+		$this->assertArrayNotHasKey( 'activePostLock', $settings['postLock'] );
 		$this->assertSame( $other_lock, get_post_meta( $post->ID, '_edit_lock', true ) );
 	}
 
