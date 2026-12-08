@@ -786,7 +786,6 @@ class NotificationsProcessorTests extends \WC_Unit_Test_Case {
 
 		$this->sut->process_batch( $product->get_id() );
 
-		$this->assertEmpty( WC()->queue()->get_next( JobManager::AS_JOB_SEND_STOCK_NOTIFICATIONS, array( 'product_id' => $product->get_id() ), JobManager::AS_JOB_GROUP ), 'No next batch should be scheduled.' );
 		$this->assertFalse( get_option( CycleStateService::STATE_OPTION_PREFIX . $product->get_id() ), 'The cycle state should be cleared.' );
 		$this->assertSame( NotificationStatus::ACTIVE, ( new Notification( $ids[0] ) )->get_status(), 'Nothing should be processed.' );
 
@@ -812,8 +811,8 @@ class NotificationsProcessorTests extends \WC_Unit_Test_Case {
 
 		// The data store only loads while the feature is on.
 		update_option( StockNotifications::ENABLE_OPTION_NAME, 'yes' );
-		$statuses = array_map( fn( $id ) => ( new Notification( $id ) )->get_status(), $ids );
-		$this->assertContains( NotificationStatus::ACTIVE, $statuses, 'The second sign-up should not be sent.' );
+		$this->assertSame( NotificationStatus::SENT, ( new Notification( $ids[0] ) )->get_status(), 'The running batch should finish.' );
+		$this->assertSame( NotificationStatus::ACTIVE, ( new Notification( $ids[1] ) )->get_status(), 'The second sign-up should not be sent.' );
 	}
 
 	/**

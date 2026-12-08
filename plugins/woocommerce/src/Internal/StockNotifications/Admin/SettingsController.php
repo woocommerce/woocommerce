@@ -102,6 +102,9 @@ class SettingsController {
 		/**
 		 * Filter the Customer Stock Notifications settings.
 		 *
+		 * Since 11.5.0 the rows are listed inside Products > Inventory, whether or not the feature
+		 * is enabled, without their own title or section end rows.
+		 *
 		 * @since 10.2.0
 		 *
 		 * @param array $default_customer_stock_notifications_settings The default Customer Stock Notifications settings.

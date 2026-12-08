@@ -44,14 +44,25 @@ class SettingsControllerTests extends \WC_Settings_Unit_Test_Case {
 
 		$this->assertArrayNotHasKey( 'customer_stock_notifications', $sut->get_sections() );
 
-		$section = $sut->get_settings_for_section( 'inventory' );
-		$this->assertSame( 'product_inventory_options', end( $section )['id'], 'The settings should sit inside the Inventory section.' );
+		$last_ids = array_column( array_slice( $sut->get_settings_for_section( 'inventory' ), -6 ), 'id' );
+		$this->assertSame(
+			array(
+				StockNotifications::ENABLE_OPTION_NAME,
+				'woocommerce_customer_stock_notifications_allow_signups',
+				'woocommerce_customer_stock_notifications_require_double_opt_in',
+				'woocommerce_customer_stock_notifications_unverified_deletions_days_threshold',
+				'woocommerce_customer_stock_notifications_require_account',
+				'product_inventory_options',
+			),
+			$last_ids
+		);
 	}
 
 	/**
 	 * @testdox The sub-options carry the class the Inventory section script toggles them by.
 	 */
 	public function test_sub_options_are_tagged_for_the_inventory_script() {
+		$this->assertNotEmpty( SettingsController::get_inventory_settings() );
 		foreach ( SettingsController::get_inventory_settings() as $setting ) {
 			$this->assertStringContainsString( 'stock_notifications_field', $setting['class'] );
 		}
@@ -237,6 +248,7 @@ class SettingsControllerTests extends \WC_Settings_Unit_Test_Case {
 	public function test_negative_unverified_deletion_days_threshold_is_sanitized_while_disabled() {
 		$option_id = 'woocommerce_customer_stock_notifications_unverified_deletions_days_threshold';
 		update_option( StockNotifications::ENABLE_OPTION_NAME, 'no' );
+		$this->assertNotFalse( has_filter( "woocommerce_admin_settings_sanitize_option_{$option_id}", array( SettingsController::class, 'sanitize_deletion_days' ) ), 'The sanitizer should be registered without the feature.' );
 
 		\WC_Admin_Settings::save_fields(
 			array(
