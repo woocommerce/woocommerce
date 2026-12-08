@@ -215,8 +215,7 @@ class ExtensibleAbilities {
 	 *     @type array    $object_types Optional. The object types the field applies to, as the `object_type_callback` of
 	 *                                  the resource returns them, such as `simple` and `subscription` for a product,
 	 *                                  `line_item`, `shipping`, `fee` and `coupon` for an order item or `product_brand`
-	 *                                  for a term. It takes one of three forms:
-	 *                                  - `array( 'simple', 'subscription' )`: only these types. Same as `include`.
+	 *                                  for a term. It takes one of two forms:
 	 *                                  - `array( 'include' => array( 'simple', 'subscription' ) )`: only these types.
 	 *                                  - `array( 'exclude' => array( 'variation' ) )`: every type except these,
 	 *                                    also the types that other extensions register later.
@@ -362,15 +361,15 @@ class ExtensibleAbilities {
 			}
 		}
 		if ( isset( $args['object_types'] ) ) {
-			$object_types = is_array( $args['object_types'] ) && wp_is_numeric_array( $args['object_types'] ) ? array( 'include' => $args['object_types'] ) : $args['object_types'];
-			if ( isset( $object_types['include'], $object_types['exclude'] ) ) {
+			$object_types = $args['object_types'];
+			if ( is_array( $object_types ) && isset( $object_types['include'], $object_types['exclude'] ) ) {
 				wc_doing_it_wrong( __METHOD__, 'The "object_types" argument has both "include" and "exclude". Use "include" to list the only types the field applies to, or "exclude" to list the types it does not apply to.', '11.5.0' );
 				return;
 			}
 			$mode  = is_array( $object_types ) && 1 === count( $object_types ) ? key( $object_types ) : null;
-			$types = null === $mode ? null : $object_types[ $mode ];
-			if ( ! in_array( $mode, array( 'include', 'exclude' ), true ) || ! is_array( $types ) || empty( $types ) || ! wp_is_numeric_array( $types ) || array_filter( $types, static fn( $type ) => ! is_string( $type ) ) ) {
-				wc_doing_it_wrong( __METHOD__, 'The "object_types" argument must be a list of object types, or an array with an "include" or an "exclude" list of object types.', '11.5.0' );
+			$types = in_array( $mode, array( 'include', 'exclude' ), true ) ? $object_types[ $mode ] : null;
+			if ( ! is_array( $types ) || empty( $types ) || ! wp_is_numeric_array( $types ) || array_filter( $types, static fn( $type ) => ! is_string( $type ) ) ) {
+				wc_doing_it_wrong( __METHOD__, 'The "object_types" argument must be an array with an "include" or an "exclude" list of object types, such as array( "include" => array( "simple" ) ).', '11.5.0' );
 				return;
 			}
 			$args['object_types'] = array( $mode => array_values( $types ) );

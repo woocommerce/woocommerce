@@ -1098,7 +1098,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 						'namespace'     => 'test-ext',
 						'field'         => 'fee_reason',
 						'output_schema' => array( 'type' => 'string' ),
-						'object_types'  => array( 'fee' ),
+						'object_types'  => array( 'include' => array( 'fee' ) ),
 						'get_callback'  => static fn() => 'packaging',
 					)
 				);
@@ -2172,17 +2172,37 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should refuse a field whose object_types is not a list, an include list or an exclude list, and name the fix.
-	 * @testWith [{"include": ["simple"], "exclude": ["grouped"]}, "has both \"include\" and \"exclude\""]
-	 *           [{"only": ["simple"]}, "must be a list of object types"]
-	 *           [{"exclude": []}, "must be a list of object types"]
-	 *           [{"exclude": {"type": "simple"}}, "must be a list of object types"]
-	 *           [[], "must be a list of object types"]
+	 * Malformed object_types arguments, with part of the message that names the fix.
 	 *
-	 * @param array  $object_types The object_types argument of the field.
+	 * @return array<string, array{0: mixed, 1: string}>
+	 */
+	public function provider_invalid_object_types(): array {
+		$must = 'must be an array with an "include" or an "exclude" list';
+		return array(
+			'include and exclude' => array(
+				array(
+					'include' => array( 'simple' ),
+					'exclude' => array( 'grouped' ),
+				),
+				'has both "include" and "exclude"',
+			),
+			'plain list'          => array( array( 'simple' ), $must ),
+			'unknown key'         => array( array( 'only' => array( 'simple' ) ), $must ),
+			'empty exclude'       => array( array( 'exclude' => array() ), $must ),
+			'exclude map'         => array( array( 'exclude' => array( 'type' => 'simple' ) ), $must ),
+			'empty array'         => array( array(), $must ),
+			'object'              => array( new \stdClass(), $must ),
+		);
+	}
+
+	/**
+	 * @testdox Should refuse a field whose object_types is not an include list or an exclude list, and name the fix.
+	 * @dataProvider provider_invalid_object_types
+	 *
+	 * @param mixed  $object_types The object_types argument of the field.
 	 * @param string $message      Part of the message that names the fix.
 	 */
-	public function test_invalid_object_types_are_refused( array $object_types, string $message ): void {
+	public function test_invalid_object_types_are_refused( $object_types, string $message ): void {
 		$messages = array();
 		$capture  = static function ( $function_name, $message ) use ( &$messages ) {
 			$messages[] = $message;
@@ -3986,7 +4006,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 							'field'          => $field,
 							'output_schema'  => array( 'type' => 'string' ),
 							'input_schema'   => array( 'type' => 'string' ),
-							'object_types'   => array( $object_type ),
+							'object_types'   => array( 'include' => array( $object_type ) ),
 							'get_callback'   => static fn() => 'value',
 							'stage_callback' => static function () {},
 						)
@@ -6185,9 +6205,8 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	 */
 	public function provider_object_types_for_simple_products(): array {
 		return array(
-			'plain list' => array( array( 'simple' ), 'Applies to: simple.' ),
-			'include'    => array( array( 'include' => array( 'simple' ) ), 'Applies to: simple.' ),
-			'exclude'    => array( array( 'exclude' => array( 'grouped', 'variable' ) ), 'Applies to every type except: grouped, variable.' ),
+			'include' => array( array( 'include' => array( 'simple' ) ), 'Applies to: simple.' ),
+			'exclude' => array( array( 'exclude' => array( 'grouped', 'variable' ) ), 'Applies to every type except: grouped, variable.' ),
 		);
 	}
 
@@ -6310,7 +6329,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 						'namespace'     => 'test-ext',
 						'field'         => 'other',
 						'output_schema' => array( 'type' => 'string' ),
-						'object_types'  => array( 'another-type' ),
+						'object_types'  => array( 'include' => array( 'another-type' ) ),
 						'get_callback'  => static fn() => 'value',
 					)
 				);
@@ -6390,7 +6409,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 						'namespace'     => 'test-ext',
 						'field'         => 'typed',
 						'output_schema' => array( 'type' => 'string' ),
-						'object_types'  => $object_types,
+						'object_types'  => array( 'include' => $object_types ),
 						'get_callback'  => static fn() => 'value',
 					)
 				);
@@ -6406,8 +6425,10 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 			'woocommerce_extensible_abilities_init',
 			static function () {
 				$fields = array(
-					'simple_only'    => array( 'simple' ),
-					'variation_only' => array( 'variation' ),
+					'simple_only'       => array( 'include' => array( 'simple' ) ),
+					'variation_only'    => array( 'include' => array( 'variation' ) ),
+					'not_on_variations' => array( 'exclude' => array( 'variation' ) ),
+					'not_on_grouped'    => array( 'exclude' => array( 'grouped' ) ),
 				);
 				foreach ( $fields as $field => $object_types ) {
 					ExtensibleAbilities::register_field(
@@ -6431,7 +6452,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 						'namespace'     => 'simple-only-ext',
 						'field'         => 'plan',
 						'output_schema' => array( 'type' => 'string' ),
-						'object_types'  => array( 'simple' ),
+						'object_types'  => array( 'include' => array( 'simple' ) ),
 						'get_callback'  => static fn() => 'value',
 					)
 				);
@@ -6450,6 +6471,8 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$this->assertFalse( $ability['input_schema']['properties']['variations']['items']['properties']['extensions']['additionalProperties'] );
 		$this->assertFalse( $input_namespaces['typed-ext']['additionalProperties'] );
 		$this->assertArrayNotHasKey( 'simple_only', $input_namespaces['typed-ext']['properties'] );
+		$this->assertArrayNotHasKey( 'not_on_variations', $input_namespaces['typed-ext']['properties'] );
+		$this->assertArrayHasKey( 'not_on_grouped', $input_namespaces['typed-ext']['properties'] );
 		$this->assertArrayHasKey( 'color', $input_namespaces['test-ext']['properties'], 'A field without object_types stays.' );
 		$this->assertArrayHasKey( 'variation_only', $output_namespaces['typed-ext']['properties'] );
 		$this->assertArrayNotHasKey( 'simple_only', $output_namespaces['typed-ext']['properties'] );
@@ -6471,7 +6494,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 						'field'          => 'simple_only',
 						'output_schema'  => array( 'type' => 'string' ),
 						'input_schema'   => array( 'type' => 'string' ),
-						'object_types'   => array( 'simple' ),
+						'object_types'   => array( 'include' => array( 'simple' ) ),
 						'get_callback'   => static fn() => 'value',
 						'stage_callback' => static function ( \WC_Product $product, $value ) {
 							$product->update_meta_data( '_test_simple_only', $value );
@@ -6514,7 +6537,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 							'field'          => $field,
 							'output_schema'  => array( 'type' => 'string' ),
 							'input_schema'   => array( 'type' => 'string' ),
-							'object_types'   => array( $object_type ),
+							'object_types'   => array( 'include' => array( $object_type ) ),
 							'get_callback'   => static fn() => 'value',
 							'stage_callback' => static function () {},
 						)
@@ -6585,7 +6608,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 						'field'          => 'plan',
 						'output_schema'  => array( 'type' => 'string' ),
 						'input_schema'   => array( 'type' => 'string' ),
-						'object_types'   => array( 'test_variation' ),
+						'object_types'   => array( 'include' => array( 'test_variation' ) ),
 						'get_callback'   => static fn( \WC_Product $product ) => $product->get_meta( '_test_plan' ),
 						'stage_callback' => static function ( \WC_Product $product, $value ) {
 							$product->update_meta_data( '_test_plan', $value );
