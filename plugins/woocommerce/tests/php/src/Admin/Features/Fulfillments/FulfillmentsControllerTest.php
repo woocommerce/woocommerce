@@ -6,6 +6,7 @@ namespace Automattic\WooCommerce\Tests\Admin\Features\Fulfillments;
 use Automattic\WooCommerce\Admin\Features\Fulfillments\DataStore\FulfillmentsDataStore;
 use Automattic\WooCommerce\Admin\Features\Fulfillments\FulfillmentsController;
 use Automattic\WooCommerce\Admin\Features\Fulfillments\FulfillmentsPrivacy;
+use Automattic\WooCommerce\Admin\Features\Fulfillments\Importer\FulfillmentsCsvImporterController;
 use Automattic\WooCommerce\Admin\Features\Fulfillments\Importer\FulfillmentsImporterRestController;
 use Automattic\WooCommerce\Admin\Features\Fulfillments\Importer\ImportSession;
 use Automattic\WooCommerce\Internal\Features\FeaturesController;
@@ -124,6 +125,23 @@ class FulfillmentsControllerTest extends WC_Unit_Test_Case {
 		update_option( 'woocommerce_feature_fulfillments_enabled', 'yes' );
 		$this->sut->initialize_fulfillments();
 		$this->assertSame( 10, has_filter( 'woocommerce_rest_api_get_rest_namespaces', $callback ), 'The prepare route is registered once the feature is on' );
+	}
+
+	/**
+	 * @testdox Should load the import wizard only while the feature flag is on.
+	 */
+	public function test_initialize_fulfillments_registers_importer_controller_only_when_enabled(): void {
+		$importer = wc_get_container()->get( FulfillmentsCsvImporterController::class );
+		$callback = array( $importer, 'handle_admin_enqueue_scripts' );
+		remove_action( 'admin_enqueue_scripts', $callback );
+
+		update_option( 'woocommerce_feature_fulfillments_enabled', 'no' );
+		$this->sut->initialize_fulfillments();
+		$this->assertFalse( has_action( 'admin_enqueue_scripts', $callback ), 'The wizard must not load while the feature is off' );
+
+		update_option( 'woocommerce_feature_fulfillments_enabled', 'yes' );
+		$this->sut->initialize_fulfillments();
+		$this->assertSame( 10, has_action( 'admin_enqueue_scripts', $callback ), 'The wizard loads once the feature is on' );
 	}
 
 	/**
