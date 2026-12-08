@@ -19,15 +19,17 @@ const SECTION_PATTERN =
 /**
  * Reads the sections of a comment this module wrote.
  *
+ * An edit in GitHub's web editor can turn line endings into CRLF, so they are
+ * turned back first. Otherwise no section matches and the next write drops them.
+ *
  * @param {string} body Comment body.
  * @return {Map<string, string>} Section bodies by section ID.
  */
 const parseSections = ( body ) =>
 	new Map(
-		[ ...body.matchAll( SECTION_PATTERN ) ].map( ( [ , id, content ] ) => [
-			id,
-			content,
-		] )
+		[ ...body.replace( /\r\n/g, '\n' ).matchAll( SECTION_PATTERN ) ].map(
+			( [ , id, content ] ) => [ id, content ]
+		)
 	);
 
 /**
