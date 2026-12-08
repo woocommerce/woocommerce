@@ -720,15 +720,17 @@ class UcpCart extends UcpCartTestCase {
 	 * @testdox A variant of an "Any" variation should go into a cart under the id naming its value, and come back under it.
 	 */
 	public function test_cart_holds_a_variant_of_an_any_variation(): void {
-		$children   = \WC_Helper_Product::create_variation_product()->get_children();
-		$bare_id    = (string) end( $children );
+		$fixtures   = new \Automattic\WooCommerce\Tests\Blocks\Helpers\FixtureData();
+		$parent     = $fixtures->get_variable_product( array( 'name' => 'UCP Any Tee' ), array( $fixtures->get_product_attribute( 'size', array( 'small', 'large' ) ) ) );
+		$bare_id    = (string) $fixtures->get_variation_product( $parent->get_id(), array( 'pa_size' => '' ) )->get_id();
+		$slugs      = wc_get_product_terms( $parent->get_id(), 'pa_size', array( 'fields' => 'slugs' ) );
 		$line_items = array(
 			array(
-				'item'     => array( 'id' => $bare_id . ':pa_number=0' ),
+				'item'     => array( 'id' => $bare_id . ':pa_size=' . $slugs[0] ),
 				'quantity' => 1,
 			),
 			array(
-				'item'     => array( 'id' => $bare_id . ':pa_number=1' ),
+				'item'     => array( 'id' => $bare_id . ':pa_size=' . $slugs[1] ),
 				'quantity' => 2,
 			),
 		);
@@ -738,7 +740,7 @@ class UcpCart extends UcpCartTestCase {
 			return array_column( array_column( $cart['line_items'], 'item' ), 'id' );
 		};
 
-		$this->assertSame( array( $bare_id . ':pa_number=0', $bare_id . ':pa_number=1' ), $ids( $created ) );
+		$this->assertSame( array( $bare_id . ':pa_size=' . $slugs[0], $bare_id . ':pa_size=' . $slugs[1] ), $ids( $created ) );
 
 		// The same items sent back, without line ids, leave both lines as they are.
 		$resent = $this->request( 'PUT', '/carts/' . $created['id'], array( 'line_items' => $line_items ) )->get_data();
