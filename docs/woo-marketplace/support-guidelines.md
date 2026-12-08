@@ -15,7 +15,7 @@ That said, great support is not only a requirement — it's a growth opportunity
 
 Marketplace vendors are responsible for customer support in line with [WooCommerce's Support Policy](https://woocommerce.com/support-policy/), including:
 
-- Responses to customer emails within two business days.
+- Responses to customer emails within two (2) business days.
 - Handling customer reviews and ratings promptly.
 - Managing feature requests posted on product pages.
 - Following the site access rules below whenever you work on a merchant's store.
@@ -24,7 +24,7 @@ The WooCommerce team supports vendors by managing account issues, refunds, coupo
 
 ### Response times
 
-Reply to every customer email within two business days. An autoresponder doesn't count as a reply.
+Reply to every customer email within two (2) business days. An autoresponder doesn't count as a reply.
 
 If you expect to be slower than that, for example because of holidays, time off, or a high volume of tickets, add the delay to your autoresponder so customers know when to expect a response. It also helps to let the WooCommerce team know, so we can follow up appropriately if a customer contacts us.
 
@@ -33,7 +33,7 @@ If you expect to be slower than that, for example because of holidays, time off,
 About two (2) business days after a customer submits a ticket, we email them to ask whether their issue has been resolved.
 
 - If they say yes, they can rate their support experience right away.
-- If they say they still need help, they can ask the WooCommerce support team to step in. We open a ticket that includes their original request to you, and the customer tells us whether they've heard back from you. A Happiness Engineer reviews it and may contact you.
+- If they say they still need help, they can ask the WooCommerce support team to step in. We open a ticket that includes their original request to you, and the customer tells us whether they've heard back from you. A member of the WooCommerce support team reviews it and may contact you.
 - If they don't respond, they'll receive the rating request below.
 
 Seven (7) days after the ticket is submitted, we send a rating request to every customer who hasn't already rated their support experience. Maintaining good support ratings is crucial for continued Marketplace participation.
@@ -78,16 +78,19 @@ Merchant stores contain real customer data. Treat access to a store as a last re
 - **Ask the customer to share any plugin or theme you need for conflict testing.** Don't use plugins or tools that pull files or data from the store, such as a "Download Plugin" tool.
 - **Prefer a staging site for any testing.** If your integration makes staging difficult, explain why to the customer and ask for their direction.
 
-### If the customer grants access
+### If you need to log in
 
-- **Get express permission, in writing in the ticket, for every action that changes the store.** This includes installing or activating plugins, changing settings, placing test orders and any other change to the store.
-- **Don't download or export any data or files from the site** without the customer's express permission.
-- **Ask for a temporary administrator account** created with your own email address, following our [temporary administrator account documentation](https://woocommerce.com/document/create-new-admin-account-wordpress/).
-- **Never ask for plain-text passwords.** Use a one-time, expiring link such as [QuickForget.com](https://quickforget.com/).
-- **Only request FTP, SSH, or hosting access if the customer has already agreed that you may install software.** Treat it as a final resort, not a standard request.
 - **Remind the customer** that their store's terms and conditions should disclose that third parties may be given access for support.
+- **Ask for a temporary administrator account** created with your own email address, following our [temporary administrator account documentation](https://woocommerce.com/document/create-new-admin-account-wordpress/). This doesn't require the customer to share a password.
+- **Only request FTP, SSH, or hosting control panel access if the customer has already agreed that you may install software.** Treat it as a final resort, not a standard request.
+- **Never ask for passwords in plain text.** If you need a password for FTP, SSH, or hosting control panel access, ask the customer to share it through a one-time, expiring link such as [QuickForget.com](https://quickforget.com/).
+- **If a customer shares their own login details with you before you've explained these steps**, tell them it's best not to, and recommend they change their password once support is complete.
+
+### While you have access 
+
+- **Get express permission, in writing in the ticket, for every action that changes the store.** This includes installing or activating plugins, changing settings, placing test orders, and any other change to the store.
+- **Don't download or export any data or files from the site** without the customer's express permission.
 - **Don't share credentials with other vendors or third parties,** including by CC on a ticket. Anyone else who needs access, including the WooCommerce team, must request it from the customer directly.
-- **If a customer shares credentials with you**, tell them it's best not to, and recommend they change their password once support is complete.
 
 ### When support is complete
 
