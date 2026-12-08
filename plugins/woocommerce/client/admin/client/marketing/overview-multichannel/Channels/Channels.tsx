@@ -30,6 +30,7 @@ import {
 	SmartPluginCardBody,
 } from '~/marketing/components';
 import { RegisteredChannel } from '~/marketing/types';
+import type { PluginInstallAction } from '~/marketing/components/PluginCardBody/SmartPluginCardBody';
 import {
 	MARKETING_CHANNEL_SECTIONS,
 	MarketingChannelSection,
@@ -43,9 +44,12 @@ type ChannelsProps = {
 	onView?: ( section: MarketingChannelSection ) => void;
 	registeredChannels: Array< RegisteredChannel >;
 	recommendedChannels: Array< RecommendedChannel >;
-	installingChannels?: string[];
+	pendingActions?: Partial< Record< string, PluginInstallAction > >;
 	onInstalledAndActivated?: ( pluginSlug: string ) => void | Promise< void >;
-	onInstallingChange?: ( pluginSlug: string, installing: boolean ) => void;
+	onInstallingChange?: (
+		pluginSlug: string,
+		action: PluginInstallAction | null
+	) => void;
 };
 
 export type ChannelsRef = {
@@ -64,7 +68,7 @@ export const Channels = forwardRef< ChannelsRef, ChannelsProps >(
 			onView,
 			registeredChannels,
 			recommendedChannels,
-			installingChannels = [],
+			pendingActions = {},
 			onInstalledAndActivated,
 			onInstallingChange,
 		},
@@ -166,9 +170,9 @@ export const Channels = forwardRef< ChannelsRef, ChannelsProps >(
 									<SmartPluginCardBody
 										plugin={ el }
 										section={ section }
-										isInstalling={ installingChannels.includes(
-											el.product
-										) }
+										pendingAction={
+											pendingActions[ el.product ]
+										}
 										onInstalledAndActivated={
 											onInstalledAndActivated
 										}

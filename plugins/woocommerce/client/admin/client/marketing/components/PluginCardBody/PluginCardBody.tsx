@@ -3,6 +3,8 @@
  */
 import clsx from 'clsx';
 import { __, sprintf } from '@wordpress/i18n';
+// eslint-disable-next-line @wordpress/use-recommended-components -- Keep the existing components styling; Marketing does not provide the @wordpress/ui theme tokens.
+import { ExternalLink } from '@wordpress/components';
 import type { JSX, ReactNode } from 'react';
 
 /**
@@ -64,22 +66,21 @@ export const PluginCardBody = ( {
 				</div>
 				{ learnMoreUrl && (
 					<p className="woocommerce_marketing_plugin_card_body__details-learn-more">
-						<a
+						<ExternalLink
 							href={ learnMoreUrl }
-							target="_blank"
-							rel="noopener noreferrer"
-							aria-label={ sprintf(
-								// translators: %s: The channel name.
-								__(
-									'Learn more about %s (opens in a new tab)',
-									'woocommerce'
-								),
-								name
-							) }
 							onClick={ onLearnMore }
 						>
-							{ __( 'Learn more', 'woocommerce' ) }
-						</a>
+							<span aria-hidden="true">
+								{ __( 'Learn more', 'woocommerce' ) }
+							</span>
+							<span className="screen-reader-text">
+								{ sprintf(
+									// translators: %s: The channel name.
+									__( 'Learn more about %s', 'woocommerce' ),
+									name
+								) }
+							</span>
+						</ExternalLink>
 					</p>
 				) }
 			</div>

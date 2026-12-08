@@ -20,12 +20,17 @@ import { createNoticesFromResponse } from '~/lib/notices';
 import { MarketingChannelSection } from '~/marketing/sections';
 import './PluginCardBody.scss';
 
+export type PluginInstallAction = 'install' | 'activate';
+
 type SmartPluginCardBodyProps = {
 	plugin: RecommendedPlugin;
 	section?: MarketingChannelSection;
-	isInstalling?: boolean;
+	pendingAction?: PluginInstallAction;
 	onInstalledAndActivated?: ( pluginSlug: string ) => void | Promise< void >;
-	onInstallingChange?: ( pluginSlug: string, installing: boolean ) => void;
+	onInstallingChange?: (
+		pluginSlug: string,
+		action: PluginInstallAction | null
+	) => void;
 };
 
 /**
@@ -38,13 +43,12 @@ type SmartPluginCardBodyProps = {
 export const SmartPluginCardBody = ( {
 	plugin,
 	section,
-	isInstalling = false,
+	pendingAction,
 	onInstalledAndActivated = () => {},
 	onInstallingChange,
 }: SmartPluginCardBodyProps ) => {
-	const [ currentPlugin, setCurrentPlugin ] = useState< string | null >(
-		null
-	);
+	const [ currentAction, setCurrentAction ] =
+		useState< PluginInstallAction | null >( null );
 	const { installAndActivatePlugins } = useDispatch( pluginsStore );
 	const { installState } = useSelect(
 		( select ) => {
@@ -75,13 +79,12 @@ export const SmartPluginCardBody = ( {
 	 * When the process is not successful, an error notice will be displayed.
 	 */
 	const installAndActivate = async () => {
-		setCurrentPlugin( plugin.product );
+		const action = installState === 'installed' ? 'activate' : 'install';
+		setCurrentAction( action );
 
 		try {
-			onInstallingChange?.( plugin.product, true );
-			trackAction(
-				installState === 'installed' ? 'activate' : 'install'
-			);
+			onInstallingChange?.( plugin.product, action );
+			trackAction( action );
 
 			const response = await installAndActivatePlugins( [
 				plugin.product,
@@ -92,20 +95,19 @@ export const SmartPluginCardBody = ( {
 		} catch ( error ) {
 			createNoticesFromResponse( error );
 		} finally {
-			onInstallingChange?.( plugin.product, false );
-			setCurrentPlugin( null );
+			onInstallingChange?.( plugin.product, null );
+			setCurrentAction( null );
 		}
 	};
 
 	const renderButton = () => {
-		const buttonDisabled = isInstalling || !! currentPlugin;
+		const action = pendingAction ?? currentAction;
+		const buttonDisabled = !! action;
 
-		const isPluginInstalledNotActivated = installState === 'installed';
-
-		// Keep the activation label until the registered-channel refresh completes.
+		// Preserve the clicked action through installation and channel refresh.
 		if (
-			isPluginInstalledNotActivated ||
-			( buttonDisabled && installState === 'activated' )
+			action === 'activate' ||
+			( ! action && installState === 'installed' )
 		) {
 			return (
 				<Button

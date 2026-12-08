@@ -484,15 +484,18 @@ it.each( [ 'cross-channels', 'channels' ] )(
 );
 
 it.each( [
-	[ true, 'unavailable', 'Install extension' ],
-	[ true, 'installed', 'Activate' ],
-	[ false, 'installed', 'Activate' ],
+	[ 'cross-channels', true, 'unavailable', 'Install extension' ],
+	[ 'cross-channels', true, 'installed', 'Activate' ],
+	[ 'cross-channels', false, 'installed', 'Activate' ],
+	[ 'channels', true, 'unavailable', 'Install extension' ],
+	[ 'channels', true, 'installed', 'Activate' ],
+	[ 'channels', false, 'installed', 'Activate' ],
 ] as const )(
-	'keeps the pending activation label and disabled state across reopening (direct install: %s, state: %s)',
-	async ( directInstall, installState, actionName ) => {
-		setChannels( [ { ...registered, section: 'cross-channels' } ] );
+	'keeps the clicked action pending across reopening in %s (direct install: %s, state: %s)',
+	async ( section, directInstall, installState, actionName ) => {
+		setChannels( [ { ...registered, section } ] );
 		setRecommendations( [
-			{ ...recommendation, direct_install: directInstall },
+			{ ...recommendation, section, direct_install: directInstall },
 		] );
 		( useSelect as jest.Mock ).mockReturnValue( {
 			installState,
@@ -511,33 +514,42 @@ it.each( [
 			resolveSelect: () => ( { getRegisteredChannels } ),
 		} );
 		const { rerender } = render( <MarketingOverviewMultichannel /> );
-		const toggle = screen.getByRole( 'button', { name: 'Add tools' } );
+		const toggle = screen.getByRole( 'button', {
+			name: section === 'channels' ? 'Add channels' : 'Add tools',
+		} );
 		fireEvent.click( toggle );
 		fireEvent.click( screen.getByRole( 'button', { name: actionName } ) );
 		await waitFor( () =>
 			expect( getRegisteredChannels ).toHaveBeenCalledTimes( 1 )
 		);
 		( useSelect as jest.Mock ).mockReturnValue( {
+			installState: 'installed',
+		} );
+		rerender( <MarketingOverviewMultichannel /> );
+		expect(
+			screen.getByRole( 'button', { name: actionName } )
+		).toBeDisabled();
+		( useSelect as jest.Mock ).mockReturnValue( {
 			installState: 'activated',
 		} );
 		rerender( <MarketingOverviewMultichannel /> );
 		expect(
-			screen.getByRole( 'button', { name: 'Activate' } )
+			screen.getByRole( 'button', { name: actionName } )
 		).toBeDisabled();
 		fireEvent.click( toggle );
 		fireEvent.click( toggle );
-		const reopened = screen.getByRole( 'button', { name: 'Activate' } );
+		const reopened = screen.getByRole( 'button', { name: actionName } );
 		expect( reopened ).toBeDisabled();
 		fireEvent.click( reopened );
 		expect( installAndActivatePlugins ).toHaveBeenCalledTimes( 1 );
 
 		setChannels( [
-			{ ...registered, section: 'cross-channels' },
+			{ ...registered, section },
 			{
 				...registered,
 				slug: recommendation.product,
 				title: recommendation.title,
-				section: 'cross-channels',
+				section,
 			},
 		] );
 		await act( async () => finishRefresh() );
@@ -545,7 +557,7 @@ it.each( [
 		expect( useRecommendedChannels ).toHaveBeenLastCalledWith( [] );
 		expect( screen.getAllByText( recommendation.title ) ).toHaveLength( 1 );
 		expect(
-			screen.queryByRole( 'button', { name: 'Activate' } )
+			screen.queryByRole( 'button', { name: actionName } )
 		).not.toBeInTheDocument();
 	}
 );
@@ -647,7 +659,15 @@ it.each( [
 		const link = screen.getByRole( 'link', { name: /Learn more about/ } );
 		expect( link ).toHaveAttribute( 'href', 'https://example.com/learn' );
 		expect( link ).toHaveAttribute( 'target', '_blank' );
-		expect( link ).toHaveAttribute( 'rel', 'noopener noreferrer' );
+		expect(
+			link.getAttribute( 'rel' )?.split( ' ' ).includes( 'noopener' )
+		).toBe( true );
+		expect(
+			link.getAttribute( 'rel' )?.split( ' ' ).includes( 'noreferrer' )
+		).toBe( true );
+		expect( link ).toHaveAccessibleName(
+			`Learn more about ${ recommendation.title } (opens in a new tab)`
+		);
 		expect(
 			screen.getByRole( action === 'Get extension' ? 'link' : 'button', {
 				name: action,

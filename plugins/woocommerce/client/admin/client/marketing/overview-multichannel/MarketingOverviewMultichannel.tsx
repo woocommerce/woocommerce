@@ -1,7 +1,7 @@
 /**
  * External dependencies
  */
-import { useRef, useCallback, useState } from '@wordpress/element';
+import { useRef, useCallback, useState, useMemo } from '@wordpress/element';
 import { useRegistry } from '@wordpress/data';
 import { recordEvent } from '@woocommerce/tracks';
 import { useUser } from '@woocommerce/data';
@@ -13,6 +13,7 @@ import '~/marketing/data';
 import '~/marketing/data-multichannel';
 import { STORE_KEY } from '~/marketing/data-multichannel/constants';
 import { CenteredSpinner } from '~/marketing/components';
+import type { PluginInstallAction } from '~/marketing/components/PluginCardBody/SmartPluginCardBody';
 import {
 	useIntroductionBanner,
 	useCampaigns,
@@ -39,8 +40,12 @@ import './MarketingOverviewMultichannel.scss';
 
 export const MarketingOverviewMultichannel = () => {
 	const registry = useRegistry();
-	const [ installingChannels, setInstallingChannels ] = useState< string[] >(
-		[]
+	const [ pendingActions, setPendingActions ] = useState<
+		Partial< Record< string, PluginInstallAction > >
+	>( {} );
+	const installingChannels = useMemo(
+		() => Object.keys( pendingActions ),
+		[ pendingActions ]
 	);
 	const {
 		loading: loadingIntroductionBanner,
@@ -130,12 +135,18 @@ export const MarketingOverviewMultichannel = () => {
 		loadInstalledPluginsAfterActivation( pluginSlug );
 		await registry.resolveSelect( STORE_KEY ).getRegisteredChannels();
 	};
-	const onInstallingChange = ( pluginSlug: string, installing: boolean ) => {
-		setInstallingChannels( ( channels ) => {
-			const remaining = channels.filter(
-				( slug ) => slug !== pluginSlug
-			);
-			return installing ? [ ...remaining, pluginSlug ] : remaining;
+	const onInstallingChange = (
+		pluginSlug: string,
+		action: PluginInstallAction | null
+	) => {
+		setPendingActions( ( actions ) => {
+			const next = { ...actions };
+			if ( action ) {
+				next[ pluginSlug ] = action;
+			} else {
+				delete next[ pluginSlug ];
+			}
+			return next;
 		} );
 	};
 
@@ -175,7 +186,7 @@ export const MarketingOverviewMultichannel = () => {
 						onView={ onSectionView }
 						registeredChannels={ registeredChannels }
 						recommendedChannels={ recommendedChannels }
-						installingChannels={ installingChannels }
+						pendingActions={ pendingActions }
 						onInstalledAndActivated={ onInstalledAndActivated }
 						onInstallingChange={ onInstallingChange }
 					/>
