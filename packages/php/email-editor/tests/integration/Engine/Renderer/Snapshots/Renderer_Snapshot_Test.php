@@ -133,6 +133,17 @@ class Renderer_Snapshot_Test extends \Email_Editor_Integration_Test_Case {
 	private function normalize_html( string $html ): string {
 		// WordPress names this class with a counter or, in older versions, a hash.
 		$html = (string) preg_replace( '/\bwp-elements-[0-9a-f]+\b/', 'wp-elements-{{id}}', $html );
+		// WordPress 7.2 outputs alt before src on block images, so image attributes are sorted to match every version.
+		$html = (string) preg_replace_callback(
+			'/<img\b([^>]*)>/',
+			function ( array $matches ): string {
+				preg_match_all( '/\s+[^\s=>\/]+(?:="[^"]*")?/', rtrim( $matches[1], ' /' ), $attributes );
+				$attributes = array_map( 'trim', $attributes[0] );
+				sort( $attributes );
+				return '<img ' . implode( ' ', $attributes ) . '>';
+			},
+			$html
+		);
 		return $this->normalize_text( str_replace( '><', ">\n<", $html ) );
 	}
 
