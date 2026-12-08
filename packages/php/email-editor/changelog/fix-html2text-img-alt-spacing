@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Add a space after an image's [alt] or [title] token in plain-text emails so it no longer runs into the text that follows.
