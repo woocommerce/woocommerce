@@ -56,7 +56,7 @@ describe( 'Back in stock form', () => {
 		[ 'two wrapped forms', wrap( form( 'a' ) ) + wrap( form( 'b' ) ) + prompt, 'b', 'a' ],
 		[ 'the prompt before every form', prompt + form( 'a' ) + form( 'b' ), 'a', 'b' ],
 		[ "another product's form in between", form( 'a' ) + form( 'c', 20 ) + prompt, 'a', 'c' ],
-	] )( 'with %s, only the closest form before the prompt drives it', ( _, html, owner, other ) => {
+	] )( 'with %s, only the form that owns the prompt drives it', ( _, html, owner, other ) => {
 		load( html );
 		const $prompt = $( '.wc_bis_form' );
 		const $promptForm = $prompt.find( 'form' ).on( 'submit', ( event ) => event.preventDefault() );

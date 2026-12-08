@@ -14,7 +14,7 @@
  *
  * @see https://woocommerce.com/document/template-structure/
  * @package WooCommerce\Templates
- * @version 11.5.0
+ * @version 11.3.0
  */
 
 // Exit if accessed directly.
@@ -22,27 +22,24 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-// A product page can show a form per add-to-cart form, so the IDs need to be unique on the page.
-$heading_id = wp_unique_id( 'wc_bis_form_heading_' . absint( $product_id ) . '_' );
-$email_id   = wp_unique_id( 'wc_bis_email_' . absint( $product_id ) . '_' );
 ?>
 <div class="wc_bis_form" data-bis-product-id="<?php echo absint( $product_id ); ?>" <?php echo $is_visible ? '' : 'hidden'; ?>>
 
-	<p id="<?php echo esc_attr( $heading_id ); ?>" class="wc_bis_form__title">
+	<p id="wc_bis_form_heading_<?php echo absint( $product_id ); ?>" class="wc_bis_form__title">
 		<?php echo wp_kses_post( __( 'Want to be notified when this product is back in stock?', 'woocommerce' ) ); ?>
 	</p>
 
-	<form method="post" novalidate aria-labelledby="<?php echo esc_attr( $heading_id ); ?>">
+	<form method="post" novalidate aria-labelledby="wc_bis_form_heading_<?php echo absint( $product_id ); ?>">
 		<div class="wc_bis_form__form-row">
 			<?php if ( $show_email_field ) : ?>
 
-				<label for="<?php echo esc_attr( $email_id ); ?>" class="screen-reader-text"><?php echo esc_html_x( 'Email address to be notified when this product is back in stock', 'back in stock form', 'woocommerce' ); ?></label>
+				<label for="wc_bis_email_<?php echo absint( $product_id ); ?>" class="screen-reader-text"><?php echo esc_html_x( 'Email address to be notified when this product is back in stock', 'back in stock form', 'woocommerce' ); ?></label>
 				<input
 					type="email"
 					name="wc_bis_email"
 					class="wc_bis_form__input"
 					placeholder="<?php echo esc_attr_x( 'Enter your e-mail', 'back in stock form', 'woocommerce' ); ?>"
-					id="<?php echo esc_attr( $email_id ); ?>"
+					id="wc_bis_email_<?php echo absint( $product_id ); ?>"
 					required
 					aria-required="true"
 				/>

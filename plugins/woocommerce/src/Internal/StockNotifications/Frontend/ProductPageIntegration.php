@@ -29,7 +29,7 @@ class ProductPageIntegration {
 	private const SCRIPT_MODULE = 'woocommerce/back-in-stock-form';
 
 	/**
-	 * Runtime cache for preventing double rendering, reset for each add-to-cart form.
+	 * Products a classic add-to-cart form rendered the form for, so the Add to Cart + Options block adds no second one.
 	 *
 	 * @var array<int, bool>
 	 */
@@ -66,26 +66,9 @@ class ProductPageIntegration {
 	 * Constructor.
 	 */
 	public function __construct() {
-		add_action( 'woocommerce_before_add_to_cart_form', array( $this, 'reset_rendered' ) );
 		add_action( 'woocommerce_simple_add_to_cart', array( $this, 'maybe_render_form' ), 30 );
 		add_action( 'woocommerce_after_add_to_cart_form', array( $this, 'maybe_render_form' ), 30 );
 		add_filter( 'render_block_' . self::ADD_TO_CART_WITH_OPTIONS_BLOCK, array( $this, 'render_form_after_add_to_cart_with_options' ), 10, 3 );
-	}
-
-	/**
-	 * Let each classic add-to-cart form on the page get its own BIS form.
-	 *
-	 * The guard still stops a second form after the same add-to-cart form, as simple products fire both render hooks.
-	 *
-	 * @internal
-	 *
-	 * @return void
-	 */
-	public function reset_rendered(): void {
-		// The Add to Cart + Options block fires this hook too. Skip it, so the block still adds no form after a classic one.
-		if ( ! $this->is_rendering_inside_add_to_cart_with_options() ) {
-			$this->rendered = array();
-		}
 	}
 
 	/**
@@ -104,6 +87,12 @@ class ProductPageIntegration {
 
 		global $product;
 		if ( ! is_a( $product, 'WC_Product' ) || ! $this->should_render_form( $product ) ) {
+			return;
+		}
+
+		// Each classic add-to-cart form gets its own form. The simple product template fires the add-to-cart form hooks
+		// for a product it can sell and the form renders after them, so the simple product hook only covers the rest.
+		if ( 'woocommerce_simple_add_to_cart' === current_action() && $product->is_purchasable() && $product->is_in_stock() ) {
 			return;
 		}
 
@@ -128,7 +117,7 @@ class ProductPageIntegration {
 
 		// Only the block for the product being viewed, not those in related products, upsells or other products' Single Product blocks.
 		$product = $product_id && get_queried_object_id() === $product_id ? wc_get_product( $product_id ) : null;
-		if ( '' === $block_content || ! $product || ! $this->should_render_form( $product ) ) {
+		if ( '' === $block_content || ! $product || isset( $this->rendered[ $product_id ] ) || ! $this->should_render_form( $product ) ) {
 			return $block_content;
 		}
 
@@ -225,7 +214,6 @@ class ProductPageIntegration {
 	private function should_render_form( WC_Product $product ): bool {
 		return Config::allows_signups()
 			&& is_product()
-			&& ! isset( $this->rendered[ $product->get_id() ] )
 			// A variable product is checked per variation, any other product must be out of stock.
 			&& ( $product->is_type( 'variable' ) || ! $this->eligibility_service->is_stock_status_eligible( $product->get_stock_status() ) )
 			&& $this->eligibility_service->is_product_eligible( $product )
@@ -436,13 +424,33 @@ class ProductPageIntegration {
 			'is_visible'       => $is_visible,
 		);
 
-		// Added to the rendered markup, so template overrides get it too.
+		// Changed in the rendered markup, so template overrides get it too.
 		$html = new \WP_HTML_Tag_Processor( wc_get_template_html( 'single-product/back-in-stock-form.php', $args ) );
-		if ( $signed_up_variation_ids && $html->next_tag( array( 'class_name' => 'wc_bis_form' ) ) ) {
-			$html->set_attribute( 'data-bis-signed-up-variations', (string) wp_json_encode( $signed_up_variation_ids ) );
+		$ids  = array();
+		while ( $html->next_tag() ) {
+			if ( $signed_up_variation_ids && $html->has_class( 'wc_bis_form' ) ) {
+				$html->set_attribute( 'data-bis-signed-up-variations', (string) wp_json_encode( $signed_up_variation_ids ) );
+			}
+
+			// A page can show a form per add-to-cart form, so the template's IDs and the references to them get a per-form suffix.
+			foreach ( array( 'id', 'for', 'aria-labelledby' ) as $attribute ) {
+				$value = $html->get_attribute( $attribute );
+				if ( ! is_string( $value ) || false === strpos( $value, 'wc_bis_' ) ) {
+					continue;
+				}
+
+				$tokens = explode( ' ', $value );
+				foreach ( $tokens as $index => $token ) {
+					if ( 0 === strpos( $token, 'wc_bis_' ) ) {
+						$ids[ $token ]    = $ids[ $token ] ?? wp_unique_id( $token . '_' );
+						$tokens[ $index ] = $ids[ $token ];
+					}
+				}
+				$html->set_attribute( $attribute, implode( ' ', $tokens ) );
+			}
 		}
 
-		echo $html->get_updated_html(); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Template markup, the attribute is escaped by the tag processor.
+		echo $html->get_updated_html(); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Template markup, the attributes are escaped by the tag processor.
 	}
 
 	/**
