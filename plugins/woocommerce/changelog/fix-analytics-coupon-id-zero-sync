@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Analytics: keep discounts from coupons that have no saved coupon post when an order is imported again.

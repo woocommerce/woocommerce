@@ -1,3 +1,0 @@
-Significance: patch
-Type: dev
-Comment: Pin the Analytics default order status guard's superset case with a regression test; no production change.

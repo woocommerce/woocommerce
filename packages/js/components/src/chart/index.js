@@ -9,7 +9,7 @@ import {
 	createRef,
 	Fragment,
 } from '@wordpress/element';
-import { formatDefaultLocale as d3FormatDefaultLocale } from 'd3-format';
+import { formatLocale as d3FormatLocale } from 'd3-format';
 import { isEqual, partial, without } from 'lodash';
 import LineGraphIcon from 'gridicons/dist/line-graph';
 import StatsAltIcon from 'gridicons/dist/stats-alt';
@@ -64,6 +64,7 @@ class Chart extends Component {
 		this.updateDimensions = this.updateDimensions.bind( this );
 		this.getVisibleData = memoize( this.getVisibleData );
 		this.getOrderedKeys = memoize( this.getOrderedKeys );
+		this.getNumberFormat = memoize( this.getNumberFormat, isEqual );
 		this.setInterval = this.setInterval.bind( this );
 	}
 
@@ -99,7 +100,6 @@ class Chart extends Component {
 
 	componentDidMount() {
 		this.updateDimensions();
-		this.setD3DefaultFormat();
 		window.addEventListener( 'resize', this.updateDimensions );
 	}
 
@@ -107,19 +107,19 @@ class Chart extends Component {
 		window.removeEventListener( 'resize', this.updateDimensions );
 	}
 
-	setD3DefaultFormat() {
+	getNumberFormat( currency ) {
 		const {
 			symbol: currencySymbol,
 			symbolPosition,
 			decimalSeparator: decimal,
 			thousandSeparator: thousands,
-		} = this.props.currency;
-		d3FormatDefaultLocale( {
+		} = currency;
+		return d3FormatLocale( {
 			decimal,
 			thousands,
 			grouping: [ 3 ],
 			currency: getD3CurrencyFormat( currencySymbol, symbolPosition ),
-		} );
+		} ).format;
 	}
 
 	getOrderedKeys( focusedKeys, visibleKeys, selectedIds = [] ) {
@@ -294,6 +294,7 @@ class Chart extends Component {
 		const {
 			baseValue,
 			chartType,
+			currency,
 			data,
 			dateParser,
 			emptyMessage,
@@ -317,6 +318,7 @@ class Chart extends Component {
 			yBelow1Format,
 			yFormat,
 		} = this.props;
+		const numberFormat = this.getNumberFormat( currency );
 		const selectedIds = filterParam
 			? getIdsFromQuery( query[ filterParam ] )
 			: [];
@@ -350,6 +352,7 @@ class Chart extends Component {
 					interactive={ interactiveLegend }
 					legendDirection={ legendDirection }
 					legendValueFormat={ tooltipValueFormat }
+					numberFormat={ numberFormat }
 					totalLabel={ totalLabel }
 				/>
 			);
@@ -451,6 +454,7 @@ class Chart extends Component {
 						) }
 						{ ! isRequesting && width > 0 && (
 							<D3Chart
+								key={ JSON.stringify( currency ) }
 								baseValue={ baseValue }
 								chartType={ chartType }
 								colorScheme={ d3InterpolateViridis }
@@ -461,6 +465,7 @@ class Chart extends Component {
 								interval={ interval }
 								margin={ margin }
 								mode={ mode }
+								numberFormat={ numberFormat }
 								orderedKeys={ orderedKeys }
 								screenReaderFormat={ screenReaderFormat }
 								tooltipLabelFormat={ tooltipLabelFormat }
