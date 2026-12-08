@@ -367,6 +367,22 @@ class FulfillmentsCsvImporterControllerTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should not list the importer for a user who can manage WooCommerce but cannot open the orders list.
+	 */
+	public function test_importer_is_not_listed_for_users_who_cannot_open_the_orders_list(): void {
+		require_once ABSPATH . 'wp-admin/includes/import.php';
+		Constants::set_constant( 'WP_LOAD_IMPORTERS', true );
+		$user = $this->factory->user->create_and_get( array( 'role' => 'subscriber' ) );
+		$user->add_cap( 'manage_woocommerce' );
+		$user->add_cap( 'import' );
+		wp_set_current_user( $user->ID );
+
+		$this->sut->handle_admin_init();
+
+		$this->assertFalse( isset( $GLOBALS['wp_importers'][ self::IMPORTER_ID ] ), '"Run Importer" would lead to an orders list the user cannot open' );
+	}
+
+	/**
 	 * @testdox Should send "Run Importer" to the orders list of the active order storage with the wizard open.
 	 * @testWith [true, "admin.php?page=wc-orders&fulfillments_importer=open"]
 	 *           [false, "edit.php?post_type=shop_order&fulfillments_importer=open"]
