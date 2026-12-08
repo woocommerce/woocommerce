@@ -782,10 +782,11 @@ AND status NOT IN ( 'wc-auto-draft', 'trash', 'auto-draft' )
 		$logger  = wc_get_logger();
 		$context = array( 'source' => 'wc-analytics-order-import' );
 
-		if ( self::is_importing() ) {
-			// A one-off batch has no next run, so retry it rather than drop the orders it covers.
+		// A one-off batch has no next run: it waits only for an import that is running, then retries instead of dropping its orders.
+		$is_one_off = null !== $cursor_date;
+		if ( $is_one_off ? self::has_import_running() : self::is_importing() ) {
 			$action_hook = self::get_action( self::PROCESS_PENDING_ORDERS_BATCH_ACTION );
-			if ( null !== $cursor_date && null !== $action_hook ) {
+			if ( $is_one_off && null !== $action_hook ) {
 				$logger->info( 'Import is already in progress, retrying the batch in a minute.', $context );
 				ActionSchedulerUtil::schedule_single( time() + MINUTE_IN_SECONDS, $action_hook, array( $cursor_date, $cursor_id ), static::$group ?? '' );
 				return;
