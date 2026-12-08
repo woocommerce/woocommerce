@@ -767,21 +767,16 @@ class NotificationsProcessorTests extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox process_batch() does nothing but drop the cycle state while the feature is off, whether through its setting or stock management.
-	 *
-	 * @testWith ["woocommerce_feature_customer_stock_notifications_enabled"]
-	 *           ["woocommerce_manage_stock"]
-	 *
-	 * @param string $option The option that turns the feature off.
+	 * @testdox process_batch() does nothing but drop the cycle state while the feature is off.
 	 */
-	public function test_process_batch_bails_out_while_the_feature_is_disabled( string $option ): void {
+	public function test_process_batch_bails_out_while_the_feature_is_disabled(): void {
 		$product = WC_Helper_Product::create_simple_product();
 		$ids     = $this->create_active_signups( $product->get_id(), 1 );
 		$state   = ( new CycleStateService() )->get_or_initialize_cycle_state( $product->get_id() );
 
 		// Turning the feature off clears cycle state and jobs itself, so set the state up again
 		// afterwards, and keep the data store loadable, to reach the check in process_batch().
-		update_option( $option, 'no' );
+		update_option( StockNotifications::ENABLE_OPTION_NAME, 'no' );
 		update_option( CycleStateService::STATE_OPTION_PREFIX . $product->get_id(), $state, false );
 		$data_store = static function ( $stores ) {
 			$stores['stock_notification'] = wc_get_container()->get( StockNotificationsDataStore::class );

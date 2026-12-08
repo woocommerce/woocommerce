@@ -1371,8 +1371,7 @@ class WC_Install {
 	}
 
 	/**
-	 * Enable stock notification sign-ups, with double opt-in and login required, for new shops,
-	 * and Back in Stock Notifications itself when they manage stock.
+	 * Enable Back in Stock Notifications for new shops, with sign-ups, double opt-in and login required.
 	 *
 	 * @since 10.2.0
 	 *
@@ -1382,10 +1381,7 @@ class WC_Install {
 		update_option( 'woocommerce_customer_stock_notifications_allow_signups', 'yes' );
 		update_option( 'woocommerce_customer_stock_notifications_require_double_opt_in', 'yes' );
 		update_option( 'woocommerce_customer_stock_notifications_require_account', 'yes' );
-
-		if ( StockNotifications::is_stock_management_enabled() ) {
-			update_option( StockNotifications::ENABLE_OPTION_NAME, 'yes' );
-		}
+		update_option( StockNotifications::ENABLE_OPTION_NAME, 'yes' );
 	}
 
 	/**

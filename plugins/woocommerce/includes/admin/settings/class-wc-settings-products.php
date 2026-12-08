@@ -476,7 +476,6 @@ class WC_Settings_Products extends WC_Settings_Page {
 						'id'      => StockNotifications::ENABLE_OPTION_NAME,
 						'default' => 'no',
 						'type'    => 'checkbox',
-						'class'   => 'manage_stock_field',
 					),
 				),
 				StockNotificationsSettingsController::get_inventory_settings()

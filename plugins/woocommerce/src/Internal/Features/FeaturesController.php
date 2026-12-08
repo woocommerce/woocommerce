@@ -925,9 +925,6 @@ class FeaturesController {
 		if ( 'email_improvements' === $feature_id && $this->is_preview_email_improvements_enabled() ) {
 			return true;
 		}
-		if ( StockNotifications::FEATURE_NAME === $feature_id ) {
-			return StockNotifications::is_enabled_before_init();
-		}
 
 		$default_value = ! empty( $definition['enabled_by_default'] ) ? 'yes' : 'no';
 		$option_key    = ! empty( $definition['option_key'] ) ? $definition['option_key'] : sprintf( 'woocommerce_feature_%s_enabled', $feature_id );
