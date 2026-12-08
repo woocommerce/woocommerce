@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Import the Brands column of a product CSV with the `wp wc product import` command.
