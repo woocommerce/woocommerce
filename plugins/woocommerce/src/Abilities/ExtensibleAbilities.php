@@ -57,11 +57,11 @@ class ExtensibleAbilities {
 	private static array $validators = array();
 
 	/**
-	 * During-save callbacks keyed by resource.
+	 * After-save callbacks keyed by resource.
 	 *
 	 * @var array<string, array<int, array<string, mixed>>>
 	 */
-	private static array $during_save = array();
+	private static array $after_save = array();
 
 	/**
 	 * Prime callbacks keyed by resource.
@@ -182,8 +182,8 @@ class ExtensibleAbilities {
 	 *
 	 * There are two kinds of writable field. A field kept on a `WC_Data` object, such as a meta value, has a
 	 * `set_callback` that stages the value, and Core saves it with the object. A field kept elsewhere, such
-	 * as a row in a table of the extension or the meta of a term, has no `set_callback`: a during-save
-	 * callback that register_during_save() adds writes the value from `$context['fields']`.
+	 * as a row in a table of the extension or the meta of a term, has no `set_callback`: an after-save
+	 * callback that register_after_save() adds writes the value from `$context['fields']`.
 	 *
 	 * @since 11.3.0
 	 *
@@ -243,7 +243,7 @@ class ExtensibleAbilities {
 	 *                                  WP_Error to reject the value, and then nothing is saved. It also runs
 	 *                                  after Core refuses another value of the primary object. It needs
 	 *                                  `input_schema`. Without it, Core only checks the value against
-	 *                                  `input_schema`, and validators and during-save callbacks read it from
+	 *                                  `input_schema`, and validators and after-save callbacks read it from
 	 *                                  `$context['fields']`. Rules:
 	 *                                  1. It only sets values in memory. It does not save, send email
 	 *                                     or make HTTP requests.
@@ -253,9 +253,9 @@ class ExtensibleAbilities {
 	 *                                  4. It writes one object: the one it receives. Data that a
 	 *                                     write must keep on another object, such as a price range
 	 *                                     that a variable parent derives from its variations, is
-	 *                                     written by a during-save callback that register_during_save()
+	 *                                     written by an after-save callback that register_after_save()
 	 *                                     adds. It runs once per call, after every object is saved,
-	 *                                     during the save of the ability.
+	 *                                     still inside the save of the ability.
 	 * }
 	 */
 	public static function register_field( array $args ): void {
@@ -722,7 +722,7 @@ class ExtensibleAbilities {
 	 *                               `$context['objects_to_delete']` is every object the call deletes or
 	 *                               trashes. `$context['fields']` is keyed by object: `$context['fields'][ $object ]`
 	 *                               is the `field => value` pairs that the call sent for that object, as
-	 *                               register_during_save() describes. Read it for a value that no `set_callback`
+	 *                               register_after_save() describes. Read it for a value that no `set_callback`
 	 *                               stores on the object. A validator checks the final state of the object,
 	 *                               also when the call sent none of its fields. It returns a WP_Error to refuse the change, and then nothing is
 	 *                               saved. The other validators still run, and the client gets every refusal in
@@ -748,19 +748,20 @@ class ExtensibleAbilities {
 	}
 
 	/**
-	 * Register a callback that adds more data during the save of an ability
-	 * call. It runs once per call, after every object of the call is saved and
-	 * has an ID, and writes what the saved objects imply elsewhere, such as the
-	 * price range a variable parent derives from its variations, or a row in a
-	 * table of the extension. "Save" means the save of the whole call, not of
-	 * one object. Its writes are part of the save, and the callback can refuse
-	 * the change. The writes roll back with the change only when WC_USE_TRANSACTIONS
-	 * is not false and the tables they touch support transactions.
+	 * Register a callback that adds more data after an ability call saves its
+	 * objects, still inside the save. It runs once per call, after every object
+	 * of the call is saved and has an ID, and writes what the saved objects imply
+	 * elsewhere, such as the price range a variable parent derives from its
+	 * variations, or a row in a table of the extension. "Save" means the save of
+	 * the whole call, not of one object. Its writes are part of the save, and the
+	 * callback can refuse the change. The writes roll back with the change only
+	 * when WC_USE_TRANSACTIONS is not false and the tables they touch support
+	 * transactions.
 	 *
 	 * Call it inside the `woocommerce_extensible_abilities_init` action.
-	 * During-save callbacks run only when the `extensible_abilities` feature is on.
+	 * After-save callbacks run only when the `extensible_abilities` feature is on.
 	 *
-	 * A during-save callback registered for a resource runs only when an object
+	 * An after-save callback registered for a resource runs only when an object
 	 * of that resource was saved, deleted or trashed in the call. It runs once per
 	 * call, not once per object. It can run with no saved objects when a call only
 	 * deletes, and then it reads the deleted objects from the context.
@@ -768,7 +769,7 @@ class ExtensibleAbilities {
 	 * @since 11.5.0
 	 *
 	 * @param array $args {
-	 *     During-save callback arguments.
+	 *     After-save callback arguments.
 	 *
 	 *     @type string   $resource  Resource that an ActionableAbility saves, such as `product`.
 	 *     @type string   $namespace Slug of the extension that owns the callback, such as `subscriptions`.
@@ -802,12 +803,12 @@ class ExtensibleAbilities {
 	 *                               the database.
 	 * }
 	 */
-	public static function register_during_save( array $args ): void {
-		if ( ! self::check_callback_args( $args, __METHOD__, 'during-save callback', '11.5.0' ) ) {
+	public static function register_after_save( array $args ): void {
+		if ( ! self::check_callback_args( $args, __METHOD__, 'after-save callback', '11.5.0' ) ) {
 			return;
 		}
 
-		self::$during_save[ $args['resource'] ][] = $args;
+		self::$after_save[ $args['resource'] ][] = $args;
 	}
 
 	/**
@@ -1319,15 +1320,15 @@ class ExtensibleAbilities {
 	}
 
 	/**
-	 * During-save callbacks of a resource.
+	 * After-save callbacks of a resource.
 	 *
 	 * @internal
 	 *
 	 * @param string $resource_name Resource.
 	 * @return array<int, array<string, mixed>>
 	 */
-	public static function get_during_save( string $resource_name ): array {
-		return self::$during_save[ $resource_name ] ?? array();
+	public static function get_after_save( string $resource_name ): array {
+		return self::$after_save[ $resource_name ] ?? array();
 	}
 
 	/**

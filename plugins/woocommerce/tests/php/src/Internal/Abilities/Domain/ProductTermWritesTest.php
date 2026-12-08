@@ -672,7 +672,7 @@ class ProductTermWritesTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should write a sent extension field of a new and of an existing term in a during-save callback.
+	 * @testdox Should write a sent extension field of a new and of an existing term in an after-save callback.
 	 */
 	public function test_writes_extension_fields(): void {
 		$id = self::factory()->term->create(
@@ -732,7 +732,7 @@ class ProductTermWritesTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should roll back the new term when a during-save callback fails.
+	 * @testdox Should roll back the new term when an after-save callback fails.
 	 */
 	public function test_sync_failure_rolls_back_the_new_term(): void {
 		$this->register_label_field();
@@ -818,7 +818,7 @@ class ProductTermWritesTest extends WC_Unit_Test_Case {
 
 	/**
 	 * Register a `label` field of `product_tag` terms, a validator that refuses the name "Refused",
-	 * and a during-save callback that saves the label in term meta and fails for the label "fail".
+	 * and an after-save callback that saves the label in term meta and fails for the label "fail".
 	 */
 	private function register_label_field(): void {
 		update_option( 'woocommerce_feature_extensible_abilities_enabled', 'yes' );
@@ -845,7 +845,7 @@ class ProductTermWritesTest extends WC_Unit_Test_Case {
 						'callback'  => static fn( \WP_Term $term ) => 'Refused' === $term->name ? new \WP_Error( 'refused', 'This name is refused.' ) : null,
 					)
 				);
-				ExtensibleAbilities::register_during_save(
+				ExtensibleAbilities::register_after_save(
 					array(
 						'resource'  => 'product_term',
 						'namespace' => 'test-ext',
@@ -853,7 +853,7 @@ class ProductTermWritesTest extends WC_Unit_Test_Case {
 							foreach ( $saved as $term ) {
 								$label = $context['fields'][ $term ]['label'] ?? null;
 								if ( 'fail' === $label ) {
-									return new \WP_Error( 'sync_failed', 'The during-save callback failed.' );
+									return new \WP_Error( 'sync_failed', 'The after-save callback failed.' );
 								}
 								if ( null !== $label ) {
 									update_term_meta( $term->term_id, '_test_label', $label );

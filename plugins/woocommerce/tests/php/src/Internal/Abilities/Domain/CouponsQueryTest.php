@@ -741,7 +741,7 @@ class CouponsQueryTest extends \WC_Unit_Test_Case {
 						'callback'  => static fn( \WC_Coupon $coupon ) => (int) $coupon->get_meta( 'test_credit' ) > 100 ? new \WP_Error( 'test_credit_too_high', 'Too much credit.' ) : null,
 					)
 				);
-				ExtensibleAbilities::register_during_save(
+				ExtensibleAbilities::register_after_save(
 					array(
 						'resource'  => 'coupon',
 						'namespace' => 'test-ext',

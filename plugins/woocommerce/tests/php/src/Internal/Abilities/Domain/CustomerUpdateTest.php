@@ -317,7 +317,7 @@ class CustomerUpdateTest extends \WC_Unit_Test_Case {
 	 * Run a test with the core resources and the given extension callbacks registered, and restore
 	 * the registry after it.
 	 *
-	 * @param callable $register Registers fields or during-save callbacks inside woocommerce_extensible_abilities_init.
+	 * @param callable $register Registers fields or after-save callbacks inside woocommerce_extensible_abilities_init.
 	 * @param callable $test     Receives a CustomerUpdate built while they are registered.
 	 */
 	private function with_extensions( callable $register, callable $test ): void {
@@ -388,12 +388,12 @@ class CustomerUpdateTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should not leave the cached user meta of a save that a during-save callback refused.
+	 * @testdox Should not leave the cached user meta of a save that an after-save callback refused.
 	 */
-	public function test_refused_during_save_callback_leaves_no_cached_address(): void {
+	public function test_refused_after_save_callback_leaves_no_cached_address(): void {
 		$this->with_extensions(
 			static function () {
-				ExtensibleAbilities::register_during_save(
+				ExtensibleAbilities::register_after_save(
 					array(
 						'resource'  => 'customer',
 						'namespace' => 'test-ext',

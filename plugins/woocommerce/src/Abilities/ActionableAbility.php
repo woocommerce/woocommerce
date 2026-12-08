@@ -48,14 +48,14 @@ defined( 'ABSPATH' ) || exit;
  * from save() rolls back every row it wrote, so an ability that saves secondary
  * objects leaves nothing behind when a later save fails. After the last save,
  * still inside the transaction, the callbacks that
- * ExtensibleAbilities::register_during_save() adds write what the saved objects
+ * ExtensibleAbilities::register_after_save() adds write what the saved objects
  * imply elsewhere, such as the price range a variable parent derives from its
  * variations, or a row in a table of the extension. They also see the objects the
  * call deleted and the field values the call sent. A refusal there rolls the call
  * back too. When a query hits a
  * deadlock, a lock wait timeout or a snapshot conflict with a parallel call, the call rolls
  * back and fails with a WP_Error instead of reporting the write. A rollback drops the
- * object caches of the objects the call saved or deleted. It does not undo what a during-save callback
+ * object caches of the objects the call saved or deleted. It does not undo what an after-save callback
  * did outside the database, such as an HTTP request, and it does nothing when
  * WC_USE_TRANSACTIONS is false or on a table engine without transactions. The other steps must not save, send email
  * or make HTTP requests.
@@ -318,7 +318,7 @@ abstract class ActionableAbility extends Ability {
 			$saved = DatabaseTransaction::run(
 				function () use ( $subject, $objects, $sent, $enabled ) {
 					$saved = $this->save( $subject );
-					return ! is_wp_error( $saved ) && $enabled ? $this->during_save( $objects, $sent ) : $saved;
+					return ! is_wp_error( $saved ) && $enabled ? $this->after_save( $objects, $sent ) : $saved;
 				}
 			);
 		} catch ( \Throwable $e ) {
@@ -372,7 +372,7 @@ abstract class ActionableAbility extends Ability {
 	}
 
 	/**
-	 * Run the during-save callbacks of each resource that the call saved or
+	 * Run the after-save callbacks of each resource that the call saved or
 	 * deleted, once, after the last save and before the commit. A callback gets the saved objects
 	 * of its own resource. A deleted or trashed object is not in the saved
 	 * list, even when it was the primary object.
@@ -381,7 +381,7 @@ abstract class ActionableAbility extends Ability {
 	 * @param array<string, \SplObjectStorage<object, array<string, mixed>>> $sent    The sent field values of each namespace, from apply_fields().
 	 * @return \WP_Error|null A WP_Error when a callback refused, and then the call rolls back.
 	 */
-	private function during_save( array $objects, array $sent ): ?\WP_Error {
+	private function after_save( array $objects, array $sent ): ?\WP_Error {
 		$deleted = $this->get_deleted_objects();
 		$trashed = $this->get_trashed_objects();
 		$gone    = array_map( fn( $item ) => $this->get_resource() . ':' . get_class( $item ) . ':' . ExtensibleAbilities::get_object_id( $item, $this->get_resource() ), array_merge( $deleted, $trashed ) );
@@ -403,7 +403,7 @@ abstract class ActionableAbility extends Ability {
 			'trashed' => array_values( $trashed ),
 		);
 		foreach ( $own as $resource_name => $resource_saved ) {
-			foreach ( ExtensibleAbilities::get_during_save( $resource_name ) as $args ) {
+			foreach ( ExtensibleAbilities::get_after_save( $resource_name ) as $args ) {
 				$context['fields'] = self::get_sent_fields( $sent, $args['namespace'] );
 				$rejected          = self::run_callback( $args['callback'], array( $resource_saved, $context ), array( 'namespace' => $args['namespace'] ) );
 				if ( null !== $rejected ) {
@@ -744,7 +744,7 @@ abstract class ActionableAbility extends Ability {
 	 * logged and becomes a 500 with a fixed message, so its text never reaches
 	 * the client.
 	 *
-	 * @param callable             $callback Field set_callback, validator or during-save callback.
+	 * @param callable             $callback Field set_callback, validator or after-save callback.
 	 * @param array                $args     Callback arguments.
 	 * @param array<string, mixed> $data     Data that names the field or the namespace.
 	 * @return \WP_Error|null
