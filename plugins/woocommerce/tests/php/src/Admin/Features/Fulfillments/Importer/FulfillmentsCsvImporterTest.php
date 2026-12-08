@@ -2128,35 +2128,77 @@ class FulfillmentsCsvImporterTest extends \WC_Unit_Test_Case {
 
 		$this->assertSame( FulfillmentsCsvImporter::STATUS_FAILED, $result['rows'][0]['status'] );
 		$this->assertSame( 'order_busy', $result['rows'][0]['code'] ?? null );
-		$this->assertSame( 'Another import or edit is changing this order. Please import this row again.', $result['rows'][0]['message'] );
+		$this->assertSame( 'Another import is changing this order. Please import this row again.', $result['rows'][0]['message'] );
 		$this->assertSame( $order->get_id(), $result['rows'][0]['order_id'] );
 		$this->assertCount( 0, $this->fulfillments_of( $order ) );
 		$this->assertSame( $other, $this->order_lock_value( $order->get_id() ), 'The lock of the other request is left alone' );
 	}
 
 	/**
-	 * @testdox The order lock is released after a created, updated, skipped, failed or throwing row.
+	 * Record the lock row of an order each time the fulfillments of that order are read.
+	 *
+	 * @param int                     $order_id Order ID.
+	 * @param array<int, string|null> $seen     Receives the lock value at each read, null when the order was not locked.
+	 */
+	private function watch_lock_at_fulfillments_read( int $order_id, array &$seen ): void {
+		add_filter(
+			'query',
+			function ( $query ) use ( $order_id, &$seen ) {
+				if ( false !== strpos( $query, 'wc_order_fulfillments WHERE entity_type' ) && false !== strpos( $query, "entity_id = '{$order_id}'" ) ) {
+					$seen[] = $this->order_lock_value( $order_id );
+				}
+				return $query;
+			}
+		);
+	}
+
+	/**
+	 * @testdox A row takes the order lock before it reads the fulfillments of the order.
+	 */
+	public function test_order_lock_is_held_when_the_order_fulfillments_are_read(): void {
+		$order = OrderHelper::create_order();
+		$seen  = array();
+		$this->watch_lock_at_fulfillments_read( $order->get_id(), $seen );
+
+		$result = $this->import_csv( "order_number,tracking_number,shipment_provider\n{$order->get_id()},TRK-1,ups\n" );
+
+		$this->assertSame( FulfillmentsCsvImporter::STATUS_CREATED, $result['rows'][0]['status'] );
+		$this->assertNotEmpty( $seen, 'The row read the fulfillments of the order' );
+		$this->assertNotContains( null, $seen, 'Every read of the order fulfillments happens under the lock' );
+	}
+
+	/**
+	 * @testdox The order lock is taken and then released for a created, updated, skipped, failed or throwing row.
 	 */
 	public function test_order_lock_is_released_after_every_row_outcome(): void {
 		$order = OrderHelper::create_order();
 		$id    = $order->get_id();
 		$item  = current( $order->get_items() )->get_id();
 		$csv   = "order_number,tracking_number,shipment_provider,tracking_url,items\n";
+		$seen  = array();
+		$this->watch_lock_at_fulfillments_read( $id, $seen );
 
 		$created = $this->import_csv( "{$csv}{$id},TRK-1,ups,,{$item}:1\n" );
 		$this->assertSame( FulfillmentsCsvImporter::STATUS_CREATED, $created['rows'][0]['status'] );
+		$this->assertNotNull( $seen[0] ?? null, 'Held during a created row' );
 		$this->assertNull( $this->order_lock_value( $id ), 'Released after a created row' );
 
+		$seen    = array();
 		$updated = $this->import_csv( "{$csv}{$id},TRK-1,fedex,,\n" );
 		$this->assertSame( FulfillmentsCsvImporter::STATUS_UPDATED, $updated['rows'][0]['status'] );
+		$this->assertNotNull( $seen[0] ?? null, 'Held during an updated row' );
 		$this->assertNull( $this->order_lock_value( $id ), 'Released after an updated row' );
 
+		$seen    = array();
 		$skipped = $this->import_csv( "{$csv}{$id},TRK-1,dhl,,\n", array( 'update_existing' => false ) );
 		$this->assertSame( FulfillmentsCsvImporter::STATUS_SKIPPED, $skipped['rows'][0]['status'] );
+		$this->assertNotNull( $seen[0] ?? null, 'Held during a skipped row' );
 		$this->assertNull( $this->order_lock_value( $id ), 'Released after a skipped row' );
 
+		$seen   = array();
 		$failed = $this->import_csv( "{$csv}{$id},TRK-2,ups,,999999999:1\n" );
 		$this->assertSame( FulfillmentsCsvImporter::CODE_INVALID_ITEMS, $failed['rows'][0]['code'] ?? null );
+		$this->assertNotNull( $seen[0] ?? null, 'Held during a failed row' );
 		$this->assertNull( $this->order_lock_value( $id ), 'Released after a failed row' );
 
 		$throws = 1;
@@ -2170,8 +2212,10 @@ class FulfillmentsCsvImporterTest extends \WC_Unit_Test_Case {
 			},
 			1
 		);
+		$seen   = array();
 		$thrown = $this->import_csv( "{$csv}{$id},TRK-3,ups,,{$item}:1\n" );
 		$this->assertSame( FulfillmentsCsvImporter::CODE_ROW_FAILED, $thrown['rows'][0]['code'] ?? null );
+		$this->assertNotNull( $seen[0] ?? null, 'Held during a row that threw' );
 		$this->assertNull( $this->order_lock_value( $id ), 'Released after a row that threw under the lock' );
 
 		add_action(
@@ -2181,8 +2225,10 @@ class FulfillmentsCsvImporterTest extends \WC_Unit_Test_Case {
 			},
 			5
 		);
+		$seen     = array();
 		$listener = $this->import_csv( "{$csv}{$id},TRK-4,ups,,{$item}:1\n" );
 		$this->assertSame( FulfillmentsCsvImporter::STATUS_CREATED, $listener['rows'][0]['status'] );
+		$this->assertNotNull( $seen[0] ?? null, 'Held during a row whose after-create listener threw' );
 		$this->assertNull( $this->order_lock_value( $id ), 'Released after a row whose after-create listener threw' );
 	}
 
@@ -2306,9 +2352,16 @@ class FulfillmentsCsvImporterTest extends \WC_Unit_Test_Case {
 	 * @testdox The customer is notified after the order lock is released.
 	 */
 	public function test_customer_is_notified_after_the_order_lock_is_released(): void {
-		$order = OrderHelper::create_order();
-		$id    = $order->get_id();
-		$locks = array();
+		$order   = OrderHelper::create_order();
+		$id      = $order->get_id();
+		$locks   = array();
+		$at_save = array();
+		add_action(
+			'woocommerce_fulfillment_after_create',
+			function () use ( &$at_save, $id ) {
+				$at_save[] = $this->order_lock_value( $id );
+			}
+		);
 		add_action(
 			'woocommerce_fulfillment_created_notification',
 			function () use ( &$locks, $id ) {
@@ -2319,6 +2372,59 @@ class FulfillmentsCsvImporterTest extends \WC_Unit_Test_Case {
 		$result = $this->import_csv( "order_number,tracking_number,shipment_provider\n{$id},TRK-1,ups\n", array( 'notify_customer' => true ) );
 
 		$this->assertTrue( $result['rows'][0]['notified'] );
+		$this->assertCount( 1, $at_save );
+		$this->assertNotNull( $at_save[0], 'The lock is held while the fulfillment is saved' );
 		$this->assertSame( array( null ), $locks, 'Mail can be slow, so it is sent without holding the order' );
+	}
+
+	/**
+	 * @testdox A row fails as a lock error, not as busy, when the order lock cannot be checked before the write.
+	 */
+	public function test_row_fails_when_the_order_lock_cannot_be_checked_before_the_write(): void {
+		global $wpdb;
+		$order = OrderHelper::create_order();
+		// Taking a free lock needs no read, so the only read of the lock row is the check before the write.
+		$fail_lock_read = function ( $query ) {
+			$is_lock_read = 0 === strpos( $query, 'SELECT' ) && false !== strpos( $query, 'woocommerce_fulfillment_order_lock_' );
+			return $is_lock_read ? 'SELECT 1 FROM wc_no_such_table' : $query;
+		};
+		add_filter( 'query', $fail_lock_read );
+		$suppressed = $wpdb->suppress_errors( true );
+
+		$result = $this->import_csv( "order_number,tracking_number,shipment_provider\n{$order->get_id()},TRK-1,ups\n" );
+
+		$wpdb->suppress_errors( $suppressed );
+		remove_filter( 'query', $fail_lock_read );
+		$this->assertSame( 'order_lock_failed', $result['rows'][0]['code'] ?? null );
+		$this->assertCount( 0, $this->fulfillments_of( $order ) );
+		$this->assertNull( $this->order_lock_value( $order->get_id() ), 'The lock is released' );
+	}
+
+	/**
+	 * @testdox The lock check before the write leaves a nested save of another fulfillment alone.
+	 */
+	public function test_lock_check_leaves_a_nested_save_of_another_fulfillment_alone(): void {
+		$order     = OrderHelper::create_order();
+		$id        = $order->get_id();
+		$unrelated = OrderHelper::create_order();
+		$runs      = 0;
+		add_action(
+			'woocommerce_fulfillment_after_create',
+			function () use ( $id, $unrelated, &$runs ) {
+				if ( $runs++ > 0 ) {
+					return;
+				}
+				// The row's own write is done; a lock change now must not block what a listener saves.
+				$this->set_order_lock( $id, ( time() + 60 ) . ':00000000-0000-4000-8000-000000000000' );
+				FulfillmentsHelper::create_fulfillment( array( 'entity_id' => (string) $unrelated->get_id() ) );
+			},
+			5
+		);
+
+		$result = $this->import_csv( "order_number,tracking_number,shipment_provider\n{$id},TRK-1,ups\n" );
+
+		$this->assertSame( FulfillmentsCsvImporter::STATUS_CREATED, $result['rows'][0]['status'] );
+		$this->assertCount( 1, $this->fulfillments_of( $order ) );
+		$this->assertCount( 1, $this->fulfillments_of( $unrelated ), 'The nested save of the other fulfillment succeeds' );
 	}
 }

@@ -33,8 +33,9 @@ defined( 'ABSPATH' ) || exit;
  * is trimmed, and a data row shorter than the header is padded with empty strings, so a
  * consumer can index a row by header position without a guard.
  *
- * Orders, providers and fulfillments looked up by import_chunk() are cached for the
- * life of the importer; the import run builds a new importer for each chunk.
+ * Orders and providers looked up by import_chunk() are cached for the life of the
+ * importer; the import run builds a new importer for each chunk. The fulfillments of an
+ * order are read again for every row, under the order lock.
  *
  * @internal
  * @since 11.4.0
@@ -105,6 +106,9 @@ class FulfillmentsCsvImporter {
 
 	/**
 	 * Fulfillments of an order that are not deleted, keyed by order ID.
+	 *
+	 * Each row drops its order's entry and reads it again under the order lock, so an entry only
+	 * serves the row being imported: find_existing_fulfillment() fills it and pending_items() reads it.
 	 *
 	 * @var array<int, array<int, Fulfillment>>
 	 */
@@ -638,7 +642,7 @@ class FulfillmentsCsvImporter {
 		// fulfills more than the order has.
 		$lock = FulfillmentOrderLock::acquire( $order_id );
 		if ( false === $lock ) {
-			return self::fail( self::CODE_ORDER_LOCK_FAILED, __( 'Could not lock this order because of a database error, so the row was not imported. Please import this row again.', 'woocommerce' ), $order_id );
+			return self::order_lock_failed( $order_id );
 		}
 		if ( null === $lock ) {
 			return self::order_busy( $order_id );
@@ -778,11 +782,15 @@ class FulfillmentsCsvImporter {
 		// The lock is checked last before the write, after every other before-save callback, so
 		// a lock another request took over in the meantime writes nothing.
 		$before_hook = null === $existing ? 'woocommerce_fulfillment_before_create' : 'woocommerce_fulfillment_before_update';
-		$lock_lost   = false;
-		$check_lock  = static function ( $data ) use ( $lock, &$lock_lost ) {
-			if ( ! FulfillmentOrderLock::holds( $lock ) ) {
-				$lock_lost = true;
-				throw new \RuntimeException( 'The order lock was taken over before the write.' );
+		$lock_held   = true;
+		$check_lock  = static function ( $data ) use ( $fulfillment, $lock, &$lock_held ) {
+			// A listener can save another fulfillment in between; only this row's write needs the lock.
+			if ( $data !== $fulfillment ) {
+				return $data;
+			}
+			$lock_held = FulfillmentOrderLock::holds( $lock );
+			if ( true !== $lock_held ) {
+				throw new \RuntimeException( null === $lock_held ? 'The order lock could not be checked before the write.' : 'The order lock was taken over before the write.' );
 			}
 			return $data;
 		};
@@ -797,7 +805,10 @@ class FulfillmentsCsvImporter {
 			);
 			// The cached fulfillment may hold values that were not written, so the next row reads it again.
 			unset( $this->fulfillments_cache[ $order_id ] );
-			if ( $lock_lost && ! $written ) {
+			if ( null === $lock_held && ! $written ) {
+				return self::order_lock_failed( $order_id );
+			}
+			if ( false === $lock_held && ! $written ) {
 				return self::order_busy( $order_id );
 			}
 			if ( ! $written ) {
@@ -808,9 +819,6 @@ class FulfillmentsCsvImporter {
 		} finally {
 			remove_action( $written_hook, $mark_written, PHP_INT_MIN );
 			remove_filter( $before_hook, $check_lock, PHP_INT_MAX );
-		}
-		if ( null === $existing && isset( $this->fulfillments_cache[ $order_id ] ) ) {
-			$this->fulfillments_cache[ $order_id ][] = $fulfillment;
 		}
 		if ( $this->options['notify_customer'] && $fulfillment->get_is_fulfilled() ) {
 			$notification = array(
@@ -835,7 +843,17 @@ class FulfillmentsCsvImporter {
 	 * @return array<string, mixed>
 	 */
 	private static function order_busy( int $order_id ): array {
-		return self::fail( self::CODE_ORDER_BUSY, __( 'Another import or edit is changing this order. Please import this row again.', 'woocommerce' ), $order_id );
+		return self::fail( self::CODE_ORDER_BUSY, __( 'Another import is changing this order. Please import this row again.', 'woocommerce' ), $order_id );
+	}
+
+	/**
+	 * Build the failed row result for an order whose lock could not be taken or checked because of a database error.
+	 *
+	 * @param int $order_id Order ID.
+	 * @return array<string, mixed>
+	 */
+	private static function order_lock_failed( int $order_id ): array {
+		return self::fail( self::CODE_ORDER_LOCK_FAILED, __( 'Could not lock this order because of a database error, so the row was not imported. Please import this row again.', 'woocommerce' ), $order_id );
 	}
 
 	/**
