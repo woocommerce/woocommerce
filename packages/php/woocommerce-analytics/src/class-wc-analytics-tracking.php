@@ -724,6 +724,7 @@ class WC_Analytics_Tracking {
 			&& ! empty( $_COOKIE['tk_ai'] )
 			&& is_ssl() // The cookie is `secure`, like the client's.
 			&& ! headers_sent()
+			&& ! Consent_Manager::is_waiting_for_statistics_consent()
 			// A cross-site link does not send the `SameSite=Strict` cookie, so a live session can look expired.
 			// Write only when the header says the request is not cross-site; one without it may be.
 			&& in_array( sanitize_text_field( wp_unslash( $_SERVER['HTTP_SEC_FETCH_SITE'] ?? '' ) ), array( 'same-origin', 'same-site', 'none' ), true )

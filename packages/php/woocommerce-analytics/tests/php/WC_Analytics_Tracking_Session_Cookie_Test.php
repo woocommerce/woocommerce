@@ -368,4 +368,46 @@ class WC_Analytics_Tracking_Session_Cookie_Test extends BaseTestCase {
 
 		$this->assertSame( array(), $this->sent_cookies() );
 	}
+
+	/**
+	 * A consent plugin that sets the consent type in the browser leaves PHP granting consent, so the cookie waits for the shopper to allow statistics.
+	 */
+	public function test_no_session_cookie_before_the_shopper_allows_statistics(): void {
+		require_once __DIR__ . '/mocks/wp-consent-api-cookie-functions.php';
+		add_filter( 'wp_consent_api_waitfor_consent_hook', '__return_true' );
+
+		$this->assertPurchaseKeepsTheDailyFallback();
+	}
+
+	/**
+	 * A shopper who allowed statistics gets the cookie, even before the consent type is set in the browser.
+	 */
+	public function test_session_cookie_once_the_shopper_allows_statistics(): void {
+		require_once __DIR__ . '/mocks/wp-consent-api-cookie-functions.php';
+		add_filter( 'wp_consent_api_waitfor_consent_hook', '__return_true' );
+		$_COOKIE['wp_consent_statistics'] = 'allow';
+
+		$purchase = $this->record_purchase();
+
+		$this->assertMatchesRegularExpression( self::UUID_V4, (string) $purchase );
+		$this->assertCount( 1, $this->sent_cookies() );
+	}
+
+	/**
+	 * A consent type PHP can read decides on its own: under opt-out, a shopper who has not chosen is tracked and gets the cookie.
+	 */
+	public function test_session_cookie_under_an_opt_out_consent_type(): void {
+		require_once __DIR__ . '/mocks/wp-consent-api-cookie-functions.php';
+		add_filter( 'wp_consent_api_waitfor_consent_hook', '__return_true' );
+		add_filter(
+			'wp_get_consent_type',
+			static function () {
+				return 'optout';
+			}
+		);
+
+		$this->record_purchase();
+
+		$this->assertCount( 1, $this->sent_cookies() );
+	}
 }

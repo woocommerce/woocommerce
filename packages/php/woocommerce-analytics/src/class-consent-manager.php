@@ -73,6 +73,24 @@ class Consent_Manager {
 	}
 
 	/**
+	 * Check if the consent plugin sets the consent type in the browser and the shopper has not allowed statistics yet.
+	 * has_analytics_consent() still grants consent then, because the WP Consent API grants every category without a consent type.
+	 *
+	 * @since 0.20.0
+	 *
+	 * @return bool
+	 */
+	public static function is_waiting_for_statistics_consent() {
+		if ( ! self::is_consent_managed() || \wp_get_consent_type() ) {
+			return false;
+		}
+
+		$cookie_name = self::get_statistics_consent_cookie_name();
+
+		return '' === $cookie_name || ! isset( $_COOKIE[ $cookie_name ] ) || 'allow' !== $_COOKIE[ $cookie_name ];
+	}
+
+	/**
 	 * Get the name of the WP Consent API cookie that stores the shopper's statistics choice, or an empty string without the WP Consent API.
 	 *
 	 * @since 0.18.2
