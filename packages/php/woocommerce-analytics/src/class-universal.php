@@ -404,6 +404,7 @@ class Universal {
 		// Set before the event props filter runs, so a callback (Woo Ads) can still replace it.
 		$order_reference       = WC_Analytics_Tracking::can_record_events() ? Order_Reference::for_order( $order ) : null;
 		$order_reference_props = null === $order_reference ? array() : array( 'order_id' => (string) $order_reference );
+		$found_from_cart       = Found_From::cart_for_order( $order );
 
 		// loop through products in the order and queue a purchase event.
 		foreach ( $order->get_items() as $order_item ) {
@@ -439,7 +440,7 @@ class Universal {
 						'from_checkout'            => $checkout_page_used,
 						'checkout_page_contains_checkout_block' => $checkout_page_contains_checkout_block,
 						'checkout_page_contains_checkout_shortcode' => $checkout_page_contains_checkout_shortcode,
-					) + Found_From::order_line_props( $order_item, $order ) + $order_reference_props
+					) + Found_From::order_line_props( $order_item, $found_from_cart ) + $order_reference_props
 				)
 			);
 		}

@@ -527,7 +527,7 @@ class Found_From_Test extends BaseTestCase {
 		$this->assertNull( $this->found_from_for_add( 12, '/shop/' ) );
 		$cart = $this->cart_of( array( array( 'product_id' => 12, Found_From::CART_ITEM_KEY => 'shop' ) ) );
 		$this->assertSame( array(), Found_From::cart_item_props( $cart, 'key1' ) );
-		$this->assertSame( array(), Found_From::order_line_props( $this->order_line( 12 ), $this->order_from_cart() ) );
+		$this->assertSame( array(), Found_From::order_line_props( $this->order_line( 12 ), Found_From::cart_for_order( $this->order_from_cart() ) ) );
 	}
 
 	/**
@@ -547,7 +547,7 @@ class Found_From_Test extends BaseTestCase {
 			)
 		);
 		$found_from = function ( int $product_id, int $variation_id = 0 ) {
-			return Found_From::order_line_props( $this->order_line( $product_id, $variation_id ), $this->order_from_cart() )[ Found_From::PROPERTY ];
+			return Found_From::order_line_props( $this->order_line( $product_id, $variation_id ), Found_From::cart_for_order( $this->order_from_cart() ) )[ Found_From::PROPERTY ];
 		};
 
 		$this->assertSame( 'term:45', $found_from( 5 ) );
@@ -564,8 +564,8 @@ class Found_From_Test extends BaseTestCase {
 	public function test_order_line_props_ignore_a_cart_the_order_was_not_made_from(): void {
 		$this->cart_of( array( array( 'product_id' => 5, 'variation_id' => 0, Found_From::CART_ITEM_KEY => 'shop' ) ) );
 
-		$this->assertSame( '', Found_From::order_line_props( $this->order_line( 5 ), $this->order_from_cart( 'other-cart' ) )[ Found_From::PROPERTY ] );
-		$this->assertSame( '', Found_From::order_line_props( $this->order_line( 5 ), $this->order_from_cart( '' ) )[ Found_From::PROPERTY ], 'An order made in the admin has no cart hash.' );
+		$this->assertSame( '', Found_From::order_line_props( $this->order_line( 5 ), Found_From::cart_for_order( $this->order_from_cart( 'other-cart' ) ) )[ Found_From::PROPERTY ] );
+		$this->assertSame( '', Found_From::order_line_props( $this->order_line( 5 ), Found_From::cart_for_order( $this->order_from_cart( '' ) ) )[ Found_From::PROPERTY ], 'An order made in the admin has no cart hash.' );
 	}
 
 	/**
@@ -575,16 +575,28 @@ class Found_From_Test extends BaseTestCase {
 	public function test_order_line_props_ignore_a_cart_hash_filtered_to_empty(): void {
 		$this->cart_of( array( array( 'product_id' => 5, 'variation_id' => 0, Found_From::CART_ITEM_KEY => 'shop' ) ) )->cart_hash = '';
 
-		$this->assertSame( '', Found_From::order_line_props( $this->order_line( 5 ), $this->order_from_cart( '' ) )[ Found_From::PROPERTY ] );
+		$this->assertSame( '', Found_From::order_line_props( $this->order_line( 5 ), Found_From::cart_for_order( $this->order_from_cart( '' ) ) )[ Found_From::PROPERTY ] );
 	}
 
 	/**
 	 * A stored value that is not a page name, such as one another plugin wrote under the same key, is never sent.
 	 */
 	public function test_stored_values_that_are_not_page_names_read_as_empty(): void {
-		$this->assertSame( '', Found_From::from_cart_item( array( Found_From::CART_ITEM_KEY => 'Jane Doe <jane@example.com>' ) ) );
-		$this->assertSame( '', Found_From::from_cart_item( array( Found_From::CART_ITEM_KEY => '/product-category/shoes' ) ) );
-		$this->assertSame( '', Found_From::from_cart_item( array( Found_From::CART_ITEM_KEY => 'product:0' ) ) );
-		$this->assertSame( 'term:45', Found_From::from_cart_item( array( Found_From::CART_ITEM_KEY => 'term:45' ) ) );
+		$cart = $this->cart_of(
+			array(
+				array( 'product_id' => 5, Found_From::CART_ITEM_KEY => 'Jane Doe <jane@example.com>' ),
+				array( 'product_id' => 6, Found_From::CART_ITEM_KEY => '/product-category/shoes' ),
+				array( 'product_id' => 7, Found_From::CART_ITEM_KEY => 'product:0' ),
+				array( 'product_id' => 8, Found_From::CART_ITEM_KEY => 'term:45' ),
+			)
+		);
+		$found_from = function ( string $cart_item_key ) use ( $cart ) {
+			return Found_From::cart_item_props( $cart, $cart_item_key )[ Found_From::PROPERTY ];
+		};
+
+		$this->assertSame( '', $found_from( 'key1' ) );
+		$this->assertSame( '', $found_from( 'key2' ) );
+		$this->assertSame( '', $found_from( 'key3' ) );
+		$this->assertSame( 'term:45', $found_from( 'key4' ) );
 	}
 }

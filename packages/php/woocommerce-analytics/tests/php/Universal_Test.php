@@ -568,7 +568,7 @@ class Universal_Test extends BaseTestCase {
 			$this->reset_pixel_batch_queue();
 		}
 
-		$this->assertSame( 'shop', Found_From::from_cart_item( $items['key1'] ) );
+		$this->assertSame( 'shop', $items['key1'][ Found_From::CART_ITEM_KEY ] );
 		$this->assertArrayNotHasKey( Found_From::CART_ITEM_KEY, $items['old'] );
 		$this->assertSame( array( 'shop', '' ), array_column( $props, 'found_from' ) );
 	}

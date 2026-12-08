@@ -38,11 +38,9 @@ class Found_From {
 	/**
 	 * Whether found-from pages are recorded. Only the ClickHouse events use them.
 	 *
-	 * @internal Not for use outside this package; the contract may change.
-	 *
 	 * @return bool
 	 */
-	public static function is_enabled() {
+	private static function is_enabled() {
 		return Features::is_clickhouse_enabled();
 	}
 
@@ -93,27 +91,45 @@ class Found_From {
 	}
 
 	/**
+	 * The shopper's cart when the order was made from it, for order_line_props(); null otherwise, or when found-from pages are not recorded.
+	 * Paying an existing order fires the same purchase hooks, with whatever unrelated cart the shopper has now.
+	 *
+	 * @internal Not for use outside this package; the contract may change.
+	 *
+	 * @param \WC_Order $order Order.
+	 * @return \WC_Cart|null
+	 */
+	public static function cart_for_order( $order ) {
+		$cart = self::is_enabled() ? WC()->cart : null;
+		// WC_Cart::get_cart_hash() is new in WooCommerce 3.6.
+		if ( ! is_callable( array( $cart, 'get_cart_hash' ) ) ) {
+			return null;
+		}
+		$order_hash = (string) $order->get_cart_hash();
+
+		return '' !== $order_hash && $order_hash === $cart->get_cart_hash() ? $cart : null;
+	}
+
+	/**
 	 * The event property for an order line's page name, or none when found-from pages are not recorded.
 	 *
 	 * @internal Not for use outside this package; the contract may change.
 	 *
-	 * @param mixed $item  Order line item.
-	 * @param mixed $order The order the line belongs to.
+	 * @param mixed         $item Order line item.
+	 * @param \WC_Cart|null $cart The cart the order was made from, from cart_for_order().
 	 * @return array
 	 */
-	public static function order_line_props( $item, $order ) {
-		return self::is_enabled() ? array( self::PROPERTY => self::for_order_line( $item, $order ) ) : array();
+	public static function order_line_props( $item, $cart ) {
+		return self::is_enabled() ? array( self::PROPERTY => self::for_order_line( $item, $cart ) ) : array();
 	}
 
 	/**
 	 * The page name stored on a cart item, or an empty string: anything could have written that key.
 	 *
-	 * @internal Not for use outside this package; the contract may change.
-	 *
 	 * @param mixed $cart_item Cart item.
 	 * @return string
 	 */
-	public static function from_cart_item( $cart_item ) {
+	private static function from_cart_item( $cart_item ) {
 		$value = is_array( $cart_item ) ? ( $cart_item[ self::CART_ITEM_KEY ] ?? '' ) : '';
 
 		return Page_Name::is_valid( $value ) ? $value : '';
@@ -123,18 +139,12 @@ class Found_From {
 	 * The page name for an order line, from the cart item it was made from: purchase events fire before checkout empties the cart.
 	 * Order lines do not keep their cart item key, so they are matched by product and variation; cart items that match but disagree give an empty string.
 	 *
-	 * @param mixed $item  Order line item.
-	 * @param mixed $order The order the line belongs to.
+	 * @param mixed         $item Order line item.
+	 * @param \WC_Cart|null $cart The cart the order was made from.
 	 * @return string
 	 */
-	private static function for_order_line( $item, $order ) {
-		$cart = function_exists( 'WC' ) ? WC()->cart : null;
-		if ( ! is_callable( array( $cart, 'get_cart' ) ) || ! is_callable( array( $item, 'get_product_id' ) ) || ! is_callable( array( $item, 'get_variation_id' ) ) ) {
-			return '';
-		}
-		// Paying an existing order fires the same purchase hooks, with whatever unrelated cart the shopper has now.
-		$order_hash = is_callable( array( $order, 'get_cart_hash' ) ) ? (string) $order->get_cart_hash() : '';
-		if ( '' === $order_hash || ! is_callable( array( $cart, 'get_cart_hash' ) ) || $order_hash !== $cart->get_cart_hash() ) {
+	private static function for_order_line( $item, $cart ) {
+		if ( null === $cart || ! is_callable( array( $item, 'get_product_id' ) ) || ! is_callable( array( $item, 'get_variation_id' ) ) ) {
 			return '';
 		}
 
