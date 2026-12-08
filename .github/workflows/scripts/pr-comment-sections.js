@@ -123,8 +123,8 @@ const SIZE_TABLE_LIMIT = 20000;
  * Turns the comment compressed-size-action renders into the size section.
  *
  * The size change and total stay visible on one line, so a reader scanning
- * the PR sees them. Only the table of changed files is folded, and it is
- * left out when no file changed enough to be listed.
+ * the PR sees them. The action's table of changed files stays folded under
+ * it, and is left out when no file changed enough to be listed.
  *
  * @param {string} report The report compressed-size-action writes to its check.
  * @return {string} Section body.
@@ -156,12 +156,12 @@ const formatSizeSection = ( report ) => {
 		return summary;
 	}
 
-	const table =
-		details.length > SIZE_TABLE_LIMIT
-			? 'The table is too long for this comment. See the **Compressed Size** check.'
-			: details;
+	if ( details.length > SIZE_TABLE_LIMIT ) {
+		return `${ summary }\n\nThe table is too long for this comment. See the **Compressed Size** check.`;
+	}
 
-	return `${ summary }\n\n<details>\n<summary>Changed files</summary>\n\n${ table }\n\n</details>`;
+	// The action already folds the table, but open. Start it closed.
+	return `${ summary }\n\n${ details.replace( '<details open>', '<details>' ) }`;
 };
 
 module.exports = {
