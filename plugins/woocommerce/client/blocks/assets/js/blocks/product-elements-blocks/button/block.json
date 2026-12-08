@@ -30,6 +30,7 @@
 		"color": {
 			"text": true,
 			"background": true,
+			"gradients": true,
 			"link": false,
 			"__experimentalSkipSerialization": true
 		},
@@ -49,7 +50,19 @@
 			}
 		},
 		"__experimentalBorder": {
+			"color": true,
 			"radius": true,
+			"style": true,
+			"width": true,
+			"__experimentalSkipSerialization": true,
+			"__experimentalDefaultControls": {
+				"color": true,
+				"radius": true,
+				"style": true,
+				"width": true
+			}
+		},
+		"shadow": {
 			"__experimentalSkipSerialization": true
 		},
 		"spacing": {
