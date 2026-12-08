@@ -643,14 +643,10 @@ class OrdersSchedulerTest extends WC_Unit_Test_Case {
 	 */
 	public function test_switching_back_to_scheduled_while_catchup_batch_is_pending_schedules_recurring_import(): void {
 		$this->clear_scheduled_batch_processor();
-		$action_hook = OrdersScheduler::get_action( 'process_pending_batch' );
 
 		OrdersScheduler::schedule_recurring_batch_processor();
 		OrdersScheduler::handle_scheduled_import_option_change( 'yes', 'no' );
-		$this->assertTrue(
-			as_has_scheduled_action( $action_hook, array( null, null ), OrdersScheduler::$group ),
-			'The catch-up batch should still be pending when switching back'
-		);
+		$this->assertCount( 1, $this->get_pending_one_off_batches(), 'The catch-up batch should still be pending when switching back' );
 
 		OrdersScheduler::handle_scheduled_import_option_change( 'no', 'yes' );
 
@@ -809,19 +805,7 @@ class OrdersSchedulerTest extends WC_Unit_Test_Case {
 		OrdersScheduler::handle_scheduled_import_option_change( 'yes', 'no' );
 		OrdersScheduler::handle_scheduled_import_option_change( 'no', 'yes' );
 
-		$action_hook = OrdersScheduler::get_action( 'process_pending_batch' );
-		$catch_up    = array_values(
-			array_filter(
-				as_get_scheduled_actions(
-					array(
-						'hook'   => $action_hook,
-						'status' => \ActionScheduler_Store::STATUS_PENDING,
-						'group'  => OrdersScheduler::$group,
-					)
-				),
-				fn( $action ) => array() !== $action->get_args()
-			)
-		);
+		$catch_up = $this->get_pending_one_off_batches();
 		$this->assertCount( 1, $catch_up, 'The catch-up batch should still be pending when switching back' );
 
 		OrdersScheduler::process_pending_batch( ...$catch_up[0]->get_args() );
@@ -1910,6 +1894,23 @@ class OrdersSchedulerTest extends WC_Unit_Test_Case {
 		if ( function_exists( 'as_unschedule_all_actions' ) ) {
 			as_unschedule_all_actions( $action_hook, array(), OrdersScheduler::$group );
 		}
+	}
+
+	/**
+	 * Pending batch actions other than the recurring import: the catch-up and continuation batches.
+	 *
+	 * @return \ActionScheduler_Action[]
+	 */
+	private function get_pending_one_off_batches(): array {
+		$actions = as_get_scheduled_actions(
+			array(
+				'hook'   => OrdersScheduler::get_action( 'process_pending_batch' ),
+				'status' => \ActionScheduler_Store::STATUS_PENDING,
+				'group'  => OrdersScheduler::$group,
+			)
+		);
+
+		return array_values( array_filter( $actions, fn( $action ) => array() !== $action->get_args() ) );
 	}
 
 	/**
