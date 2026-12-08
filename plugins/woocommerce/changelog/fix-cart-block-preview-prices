@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Show item prices that match the line total in the Cart block's editor preview.

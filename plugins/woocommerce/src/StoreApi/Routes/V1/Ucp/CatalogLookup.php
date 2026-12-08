@@ -65,10 +65,14 @@ class CatalogLookup extends AbstractCatalogRoute {
 		return array_merge(
 			parent::get_request_args(),
 			array(
-				'ids' => array(
+				'ids'     => array(
 					'description' => __( 'Product or variant identifiers to look up.', 'woocommerce' ),
 					'type'        => 'array',
 					'items'       => array( 'type' => array( 'string', 'integer' ) ),
+				),
+				'filters' => array(
+					'description' => __( 'Filter criteria to narrow the returned products and variants.', 'woocommerce' ),
+					'type'        => 'object',
 				),
 			)
 		);
@@ -109,6 +113,12 @@ class CatalogLookup extends AbstractCatalogRoute {
 			);
 		}
 
+		$filters = (array) ( Utils::json_param( $request, 'filters' ) ?? array() );
+		$invalid = $this->validate_price_filter( $filters );
+		if ( null !== $invalid ) {
+			return $invalid;
+		}
+
 		$messages = array();
 
 		$currency_warning = $this->currency_warning( $this->get_context( $request ), $this->store_currency() );
@@ -145,7 +155,7 @@ class CatalogLookup extends AbstractCatalogRoute {
 
 		// One response spans several mapping calls here, so the per-response state
 		// is started explicitly rather than by the mapper.
-		$this->mapper()->begin_response();
+		$this->mapper()->begin_response( $this->price_bounds( $filters ) );
 
 		$products = array();
 		$found    = array();
@@ -156,7 +166,7 @@ class CatalogLookup extends AbstractCatalogRoute {
 				$found += array_flip( array_column( $variant['inputs'], 'id' ) );
 			}
 
-			// `variants` cannot be empty: a product none of its identifiers reached is left out.
+			// `variants` cannot be empty: a product none of its identifiers reached, or the filters leave nothing of, is left out.
 			if ( ! empty( $product['variants'] ) ) {
 				$products[] = $product;
 			}

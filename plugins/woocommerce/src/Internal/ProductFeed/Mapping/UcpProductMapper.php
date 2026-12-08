@@ -3,6 +3,8 @@ declare( strict_types = 1 );
 
 namespace Automattic\WooCommerce\Internal\ProductFeed\Mapping;
 
+use Automattic\WooCommerce\Internal\AgentReadiness\ProductFields;
+use Automattic\WooCommerce\StoreApi\Formatters\MoneyFormatter;
 use Automattic\WooCommerce\StoreApi\SchemaController;
 use Automattic\WooCommerce\StoreApi\Schemas\V1\ProductSchema;
 use Automattic\WooCommerce\StoreApi\Schemas\V1\Ucp\UcpProductSchema;
@@ -74,6 +76,13 @@ class UcpProductMapper implements ProductShapeMapperInterface {
 	private $variant_budget = self::MAX_VARIANTS_PER_RESPONSE;
 
 	/**
+	 * Price filter of the response being built: optional `min` and `max` in minor units.
+	 *
+	 * @var array
+	 */
+	private $price_bounds = array();
+
+	/**
 	 * Constructor.
 	 *
 	 * @param string             $currency ISO 4217 currency code; '' uses the store currency.
@@ -86,10 +95,51 @@ class UcpProductMapper implements ProductShapeMapperInterface {
 
 	/**
 	 * Start a new response, clearing per-response state.
+	 *
+	 * @param array $price_bounds Optional `min` and `max` variant prices in minor units, both inclusive.
 	 */
-	public function begin_response(): void {
+	public function begin_response( array $price_bounds = array() ): void {
 		$this->truncations    = array();
 		$this->variant_budget = self::MAX_VARIANTS_PER_RESPONSE;
+		$this->price_bounds   = $price_bounds;
+	}
+
+	/**
+	 * Whether a price in minor units passes the response's price filter.
+	 *
+	 * @param int $amount Price in minor units.
+	 * @return bool
+	 */
+	private function in_price_range( int $amount ): bool {
+		return ( ! isset( $this->price_bounds['min'] ) || $amount >= $this->price_bounds['min'] )
+			&& ( ! isset( $this->price_bounds['max'] ) || $amount <= $this->price_bounds['max'] );
+	}
+
+	/**
+	 * Keep the variation ids whose displayed price passes the response's price filter.
+	 *
+	 * Reads the parent's cached price list, so no variation is loaded to be rejected.
+	 *
+	 * @param \WC_Product_Variable $product The variable product.
+	 * @param array                $variation_ids Variation ids, in the order to keep.
+	 * @return array
+	 */
+	private function filter_by_price( \WC_Product_Variable $product, array $variation_ids ): array {
+		if ( empty( $this->price_bounds ) ) {
+			return $variation_ids;
+		}
+
+		$prices    = $product->get_variation_prices( true )['price'] ?? array();
+		$formatter = new MoneyFormatter();
+
+		return array_values(
+			array_filter(
+				$variation_ids,
+				function ( $id ) use ( $prices, $formatter ) {
+					return isset( $prices[ $id ] ) && $this->in_price_range( (int) $formatter->format( $prices[ $id ] ) );
+				}
+			)
+		);
 	}
 
 	/**
@@ -227,7 +277,8 @@ class UcpProductMapper implements ProductShapeMapperInterface {
 	 * A selection narrows the variants to those matching every selected option.
 	 * One matching no variation is relaxed from its last option until one does,
 	 * and `selected` reports the options kept, as UCP requires. A request naming
-	 * a variation returns it first, with its own options as the selection.
+	 * a variation returns it first, with its own options as the selection. A
+	 * request naming neither gets the featured variation first, and its options.
 	 *
 	 * @param \WC_Product $product WooCommerce product.
 	 * @param array       $selected Selected option values, each `{ name, label, id? }`.
@@ -235,24 +286,37 @@ class UcpProductMapper implements ProductShapeMapperInterface {
 	 * @return array
 	 */
 	public function map_detail_product( \WC_Product $product, array $selected = array(), string $variant_id = '' ): array {
-		if ( ! $product instanceof \WC_Product_Variable || ( empty( $selected ) && '' === $variant_id ) ) {
+		if ( ! $product instanceof \WC_Product_Variable ) {
 			return $this->map_product( $product );
 		}
 
 		$item                      = $this->item( $product );
 		list( $axes, $attributes ) = $this->variation_data( $product, $item );
 
+		if ( empty( $selected ) && '' === $variant_id ) {
+			return $this->map_featured_selection( $product, $item, $axes, $attributes );
+		}
+
 		// UCP: a variant id fully determines the selection state, so the
 		// request's `selected` is ignored rather than merged.
 		if ( '' !== $variant_id ) {
 			list( $variation_id, $values ) = Utils::parse_variant_id( $variant_id );
-			$selected                      = $this->options( array_diff( array_merge( $attributes[ $variation_id ] ?? array(), $values ), array( '' ) ), $axes );
+
+			// A named variation the price filter excludes excludes the product:
+			// its siblings would come back under a selection describing it.
+			if ( empty( $this->filter_by_price( $product, array( $variation_id ) ) ) ) {
+				return $this->map_item( $product, $item, array(), false, array() );
+			}
+
+			$selected = $this->options( array_diff( array_merge( $attributes[ $variation_id ] ?? array(), $values ), array( '' ) ), $axes );
 		}
 
+		// Only matches inside the price filter stop the relaxation, as for the featured selection.
+		$in_range = $this->filter_by_price( $product, array_keys( $attributes ) );
 		$matching = array();
 
 		while ( ! empty( $selected ) ) {
-			$matching = $this->match_selection( $attributes, $this->selected_values( $selected, $axes ) );
+			$matching = array_values( array_intersect( $this->match_selection( $attributes, $this->selected_values( $selected, $axes ) ), $in_range ) );
 
 			if ( ! empty( $matching ) ) {
 				break;
@@ -301,6 +365,68 @@ class UcpProductMapper implements ProductShapeMapperInterface {
 		}
 
 		return $this->schema;
+	}
+
+	/**
+	 * Map a variable product with its featured variation first and `selected` set to its options.
+	 *
+	 * The featured variation is the first one matching the product's default
+	 * attributes, or the first visible one when they are unset or match nothing.
+	 * Only variations passing the price filter are considered.
+	 *
+	 * @param \WC_Product_Variable $product The variable product.
+	 * @param array                $item Its Store API item response.
+	 * @param array                $axes Variation attributes, from variation_data().
+	 * @param array                $attributes Values by attribute key for each variation id, from variation_data().
+	 * @return array
+	 */
+	private function map_featured_selection( \WC_Product_Variable $product, array $item, array $axes, array $attributes ): array {
+		$defaults = (array) $this->selected_values( $this->default_selection( $product, $item ), $axes );
+		$in_range = $this->filter_by_price( $product, array_keys( $attributes ) );
+		$matching = array_values( array_intersect( $this->match_selection( $attributes, $defaults ), $in_range ) );
+
+		// An attribute the first default match leaves as "Any" takes the default.
+		$required = empty( $matching ) ? array() : array( Utils::variant_id( $matching[0], $defaults ) );
+
+		// Default matches go first; the returned prices may still drop some, so the first variant built is featured.
+		$mapped = $this->map_item( $product, $item, $required, false, array_merge( $matching, array_diff( $in_range, $matching ) ) );
+
+		if ( ! empty( $mapped['variants'] ) ) {
+			$mapped['selected'] = $mapped['variants'][0]['options'] ?? array();
+		}
+
+		return $mapped;
+	}
+
+	/**
+	 * Read the product's default attributes as selected options.
+	 *
+	 * Read from the product, not the item's `default` term flags: those are
+	 * missing for custom attributes whose name has more than one word.
+	 *
+	 * @param \WC_Product_Variable $product The variable product.
+	 * @param array                $item Its Store API item response.
+	 * @return array List of `{ name, label }`.
+	 */
+	private function default_selection( \WC_Product_Variable $product, array $item ): array {
+		$attributes = $product->get_attributes();
+		$names      = $this->term_names( $item );
+		$defaults   = array();
+
+		foreach ( $product->get_default_attributes() as $key => $value ) {
+			$attribute = $attributes[ $key ] ?? null;
+			if ( '' === (string) $value || ! $attribute instanceof \WC_Product_Attribute || ! $attribute->get_variation() ) {
+				continue;
+			}
+
+			$name       = wc_attribute_label( $attribute->get_name(), $product );
+			$defaults[] = array(
+				'name'  => $name,
+				'label' => $names[ $name ][ (string) $value ] ?? (string) $value,
+			);
+		}
+
+		return $defaults;
 	}
 
 	/**
@@ -510,12 +636,24 @@ class UcpProductMapper implements ProductShapeMapperInterface {
 	 */
 	private function build_variants( \WC_Product $product, array $item, string $currency, array $required_variant_ids, bool $only_required, ?array $candidates, array $selected = array() ): array {
 		if ( ! $product instanceof \WC_Product_Variable ) {
-			return array( $this->build_simple_variant( $product, $item, $currency ) );
+			$variant = $this->build_simple_variant( $product, $item, $currency );
+
+			// As for variations, a product with no price set is outside any price filter.
+			if ( ! empty( $this->price_bounds ) && '' === (string) $product->get_price() ) {
+				return array();
+			}
+
+			return $this->in_price_range( $variant['price']['amount'] ) ? array( $variant ) : array();
 		}
 
-		list( $axes, $attributes ) = $this->variation_data( $product, $item );
-		if ( null !== $candidates ) {
-			$attributes = array_intersect_key( $attributes, array_flip( $candidates ) );
+		list( $axes, $all ) = $this->variation_data( $product, $item );
+
+		// Candidates keep their order. With a price filter the named variations may all be gone; nothing is built then.
+		$attributes = array();
+		foreach ( $this->filter_by_price( $product, $candidates ?? array_keys( $all ) ) as $id ) {
+			if ( isset( $all[ $id ] ) ) {
+				$attributes[ (int) $id ] = $all[ $id ];
+			}
 		}
 
 		// Only an "Any" variation can lose values to an earlier one, so only a product with one pays for the cart's rules.
@@ -616,7 +754,11 @@ class UcpProductMapper implements ProductShapeMapperInterface {
 
 			$variant       = $this->build_variation_variant( $loaded[ $variation_id ][0], $loaded[ $variation_id ][1], $spec['options'], $currency );
 			$variant['id'] = $spec['id'];
-			$variants[]    = $variant;
+
+			// The returned amount is the authority, should it differ from the cached price list.
+			if ( $this->in_price_range( $variant['price']['amount'] ) ) {
+				$variants[] = $variant;
+			}
 		}
 
 		return $variants;
@@ -936,8 +1078,10 @@ class UcpProductMapper implements ProductShapeMapperInterface {
 	}
 
 	/**
-	 * Build a variant's barcodes from its GTIN, normalized and validated by the product structured data,
-	 * so the catalog and the structured data never disagree on a GTIN.
+	 * Build a variant's barcodes from its GTIN, read as AI shopping health reads it (WooCommerce's GTIN
+	 * field, else a barcode plugin's). WooCommerce's own GTIN is cleaned and validated as the product
+	 * page structured data does, so both print the same value. A plugin's GTIN, which the page does not
+	 * print, needs a valid check digit.
 	 *
 	 * A variation's GTIN is its own: the parent's identifies a different item.
 	 *
@@ -949,8 +1093,16 @@ class UcpProductMapper implements ProductShapeMapperInterface {
 		if ( ! $structured_data instanceof \WC_Structured_Data ) {
 			return array();
 		}
-		$gtin = (string) $structured_data->prepare_gtin( (string) $product->get_global_unique_id() );
-		if ( ! $structured_data->is_valid_gtin( $gtin ) ) {
+		// A plugin's value is only stripped of separators, so a value readiness calls invalid is not exported.
+		$own = (string) $product->get_global_unique_id();
+		if ( '' !== ProductFields::normalise_gtin( $own ) ) {
+			$gtin  = (string) $structured_data->prepare_gtin( $own );
+			$valid = (bool) $structured_data->is_valid_gtin( $gtin );
+		} else {
+			$gtin  = ProductFields::gtin( $product );
+			$valid = ProductFields::is_valid_gtin( $gtin );
+		}
+		if ( ! $valid ) {
 			return array();
 		}
 

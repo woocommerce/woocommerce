@@ -4,6 +4,7 @@ declare( strict_types = 1 );
 namespace Automattic\WooCommerce\StoreApi\Utilities\Ucp;
 
 use Automattic\WooCommerce\Internal\ProductVariations\VariationMatcher;
+use Automattic\WooCommerce\StoreApi\Utilities\JsonWebToken;
 use Automattic\WooCommerce\Utilities\FeaturesUtil;
 
 /**
@@ -41,6 +42,85 @@ class Utils {
 	const CAPABILITY_CHECKOUT = 'dev.ucp.shopping.checkout';
 
 	/**
+	 * Extension of the cart and checkout capabilities that takes discount codes.
+	 */
+	const CAPABILITY_DISCOUNT = 'dev.ucp.shopping.discount';
+
+	/**
+	 * How long a cart or checkout id lasts from creation, in seconds.
+	 *
+	 * @return int
+	 */
+	public static function session_lifetime(): int {
+		/**
+		 * Filters how long a UCP cart or checkout id lasts from creation, in seconds.
+		 *
+		 * Keep it at or below the lifetime of the `continue_url` link, which is 48 hours from the response
+		 * that carried it unless `wc_session_expiration` changes it. Above that, a link the buyer was given
+		 * earlier stops opening the cart while the id still works.
+		 *
+		 * @since 11.4.0
+		 *
+		 * @param int $seconds Lifetime, raised to one minute if shorter. Default three hours.
+		 */
+		$lifetime = (int) apply_filters( 'woocommerce_ucp_session_lifetime', 3 * HOUR_IN_SECONDS );
+
+		// The floor keeps a token from expiring within the request that minted it.
+		return $lifetime > 0 ? max( MINUTE_IN_SECONDS, $lifetime ) : 3 * HOUR_IN_SECONDS;
+	}
+
+	/**
+	 * Mint the id of a cart or checkout session.
+	 *
+	 * Signed with a secret of its own, so it is no Store API `Cart-Token` and no `session` link token.
+	 *
+	 * @param string $customer_id Key of the WooCommerce session the id addresses.
+	 * @param int    $expiration Unix time the id stops working.
+	 * @return string
+	 */
+	public static function session_id( string $customer_id, int $expiration ): string {
+		return JsonWebToken::create(
+			array(
+				'user_id' => $customer_id,
+				'exp'     => $expiration,
+				'iss'     => 'ucp',
+			),
+			self::session_id_secret()
+		);
+	}
+
+	/**
+	 * Read the session key and expiry out of a cart or checkout id.
+	 *
+	 * @param string $id Cart or checkout id.
+	 * @return array{user_id: string, exp: int} Both empty unless the id is signed here and has not expired.
+	 */
+	public static function session_id_payload( string $id ): array {
+		$payload = JsonWebToken::validate( $id, self::session_id_secret() ) ? ( JsonWebToken::get_parts( $id )->payload ?? null ) : null;
+
+		if ( 'ucp' !== ( $payload->iss ?? '' ) ) {
+			return array(
+				'user_id' => '',
+				'exp'     => 0,
+			);
+		}
+
+		return array(
+			'user_id' => (string) ( $payload->user_id ?? '' ),
+			'exp'     => (int) ( $payload->exp ?? 0 ),
+		);
+	}
+
+	/**
+	 * Secret the cart and checkout ids are signed with.
+	 *
+	 * @return string
+	 */
+	private static function session_id_secret(): string {
+		return 'ucp@' . wp_salt();
+	}
+
+	/**
 	 * Whether the UCP routes are registered.
 	 *
 	 * @return bool
@@ -63,20 +143,27 @@ class Utils {
 	/**
 	 * Build the `ucp` envelope every UCP response carries.
 	 *
-	 * UCP requires `capabilities` to name only the capability relevant to the
-	 * operation being answered, so each response declares exactly one.
+	 * UCP requires `capabilities` to name only what is relevant to the operation being
+	 * answered: its own capability, and the extensions declared on it.
 	 *
 	 * @param string $capability One of the CAPABILITY_* constants.
 	 * @param string $status Response status, `success` or `error`.
 	 * @return array
 	 */
 	public static function response_metadata( string $capability, string $status ): array {
+		$declarations = self::capability_declarations();
+		$capabilities = array( $capability => array( $declarations[ $capability ] ?? array( 'version' => self::VERSION ) ) );
+
+		foreach ( $declarations as $name => $declaration ) {
+			if ( in_array( $capability, $declaration['extends'] ?? array(), true ) ) {
+				$capabilities[ $name ] = array( $declaration );
+			}
+		}
+
 		return array(
 			'version'      => self::VERSION,
 			'status'       => $status,
-			'capabilities' => array(
-				$capability => array( self::capability_declaration( $capability ) ),
-			),
+			'capabilities' => $capabilities,
 		);
 	}
 
@@ -113,17 +200,17 @@ class Utils {
 			unset( $declarations[ self::CAPABILITY_CHECKOUT ] );
 		}
 
-		return $declarations;
-	}
+		// A store with coupons turned off has no code to apply.
+		if ( wc_coupons_enabled() ) {
+			$declarations[ self::CAPABILITY_DISCOUNT ] = array(
+				'version' => self::VERSION,
+				'extends' => array_values( array_intersect( array( self::CAPABILITY_CART, self::CAPABILITY_CHECKOUT ), array_keys( $declarations ) ) ),
+				'spec'    => 'https://ucp.dev/' . self::VERSION . '/specification/discount',
+				'schema'  => 'https://ucp.dev/' . self::VERSION . '/schemas/shopping/discount.json',
+			);
+		}
 
-	/**
-	 * Spec and schema references for a capability.
-	 *
-	 * @param string $capability One of the CAPABILITY_* constants.
-	 * @return array
-	 */
-	private static function capability_declaration( string $capability ): array {
-		return self::capability_declarations()[ $capability ] ?? array( 'version' => self::VERSION );
+		return $declarations;
 	}
 
 	/**
@@ -183,6 +270,73 @@ class Utils {
 		}
 
 		return self::error_response( $capability, 'VALIDATION_ERROR', __( 'UCP requests must be sent as application/json.', 'woocommerce' ), 'recoverable', 415 );
+	}
+
+	/**
+	 * Refuse a request whose `UCP-Agent` header names a protocol version other than VERSION.
+	 *
+	 * No `supported_versions` are published, so only an exact match is served. A header without a version is not refused.
+	 * https://ucp.dev/2026-04-08/specification/overview/#request-time-validation
+	 *
+	 * @param \WP_REST_Request $request Request object.
+	 * @param string           $capability One of the CAPABILITY_* constants.
+	 *
+	 * @phpstan-param \WP_REST_Request<array<string, mixed>> $request
+	 *
+	 * @return \WP_REST_Response|null The 422 refusal, or null when the version is served.
+	 */
+	public static function refuse_unsupported_version( \WP_REST_Request $request, string $capability ): ?\WP_REST_Response {
+		$version = self::quoted_header_parameter( (string) $request->get_header( 'UCP-Agent' ), 'version' );
+
+		if ( '' === $version || self::VERSION === $version ) {
+			return null;
+		}
+
+		return self::error_response(
+			$capability,
+			'version_unsupported',
+			/* translators: 1: protocol version the agent asked for, 2: protocol version the store implements. */
+			sprintf( __( 'UCP version %1$s is not supported. This store implements version %2$s.', 'woocommerce' ), $version, self::VERSION ),
+			'unrecoverable',
+			422
+		);
+	}
+
+	/**
+	 * Unescaped value of one double-quoted parameter, matched by its exact name.
+	 *
+	 * A match counts only outside quotes, at the start of the header or after whitespace, a semicolon or a comma.
+	 * A repeated name resolves to its last occurrence, as RFC 8941 requires for a dictionary key.
+	 *
+	 * @param string $header Header value.
+	 * @param string $name   Parameter name.
+	 * @return string Empty when the parameter is absent.
+	 */
+	public static function quoted_header_parameter( string $header, string $name ): string {
+		// Each match is one whole quoted string, `\"` and `\\` escapes included, so text inside a value is never read as a parameter.
+		preg_match_all( '/"((?:[^"\\\\]++|\\\\.)*+)"/', $header, $strings, PREG_SET_ORDER | PREG_OFFSET_CAPTURE );
+
+		$prefix = $name . '=';
+		$value  = '';
+		foreach ( $strings as $string ) {
+			$start = $string[0][1] - strlen( $prefix );
+			if ( $start < 0 || substr( $header, $start, strlen( $prefix ) ) !== $prefix ) {
+				continue;
+			}
+
+			if ( 0 === $start || false !== strpos( " \t;,", $header[ $start - 1 ] ) ) {
+				// Keep scanning rather than return: the last matching occurrence wins.
+				$value = strtr(
+					$string[1][0],
+					array(
+						'\\"'  => '"',
+						'\\\\' => '\\',
+					)
+				);
+			}
+		}
+
+		return $value;
 	}
 
 	/**

@@ -1,6 +1,7 @@
 /**
  * External dependencies
  */
+import { mockBrowserLocation } from '@woocommerce/internal-js-tests';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { recordEvent } from '@woocommerce/tracks';
 import { TaskType } from '@woocommerce/data';
@@ -9,6 +10,8 @@ import { TaskType } from '@woocommerce/data';
  * Internal dependencies
  */
 import { Shipping, hasInstallableSlug } from '../index';
+
+const setHref = mockBrowserLocation( 'href' );
 
 jest.mock( '@woocommerce/tracks', () => ( {
 	recordEvent: jest.fn(),
@@ -68,22 +71,60 @@ describe( 'Shipping', () => {
 		const { isFeatureEnabled } = jest.requireMock( '~/utils/features' );
 		( isFeatureEnabled as jest.Mock ).mockReturnValue( true );
 
-		const mockLocation = {
-			href: 'test',
-		} as Location;
-
-		mockLocation.href = 'test';
-		Object.defineProperty( global.window, 'location', {
-			value: mockLocation,
-		} );
-
 		render( <Shipping { ...props } /> );
 
 		fireEvent.click( screen.getByText( 'the WooCommerce Marketplace' ) );
 
-		expect( mockLocation.href ).toContain(
-			'admin.php?page=wc-admin&tab=extensions&path=/extensions&category=shipping'
+		expect( setHref ).toHaveBeenCalledWith(
+			expect.stringContaining(
+				'admin.php?page=wc-admin&tab=extensions&path=/extensions&category=shipping'
+			)
 		);
+	} );
+
+	describe( 'connection flow', () => {
+		const getConnectFrom = ( installedSlug?: string ) => {
+			const component = new Shipping( {
+				...props,
+				shippingPartners: [
+					usShippingPartner,
+					{
+						id: 'woocommerce-shipstation-integration',
+						name: 'ShipStation',
+						slug: 'woocommerce-shipstation-integration',
+					},
+				],
+			} );
+			component.state = { ...component.state, step: 'label_printing' };
+			component.setState = ( update: Record< string, unknown > ) => {
+				component.state = { ...component.state, ...update };
+			};
+
+			if ( installedSlug ) {
+				component.onPartnerInstalled( installedSlug );
+			}
+
+			return component
+				.getSteps()
+				.find( ( step: { key: string } ) => step.key === 'connect' )
+				.content.props.from;
+		};
+
+		it( 'asks WordPress.com for the WooCommerce Shipping flow after WooCommerce Shipping is installed', () => {
+			expect( getConnectFrom( 'woocommerce-shipping' ) ).toBe(
+				'woocommerce-shipping'
+			);
+		} );
+
+		it( 'asks for no plugin-specific flow after another partner is installed', () => {
+			expect(
+				getConnectFrom( 'woocommerce-shipstation-integration' )
+			).toBeUndefined();
+		} );
+
+		it( 'asks for no plugin-specific flow when no partner was installed', () => {
+			expect( getConnectFrom() ).toBeUndefined();
+		} );
 	} );
 
 	it( 'treats US shipping partners with slugs as installable', () => {

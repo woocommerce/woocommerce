@@ -20,7 +20,7 @@ defined( 'ABSPATH' ) || exit;
  * Registers the WooCommerce order delete ability.
  *
  * The delete runs on the write pipeline of ActionableAbility, so the
- * validators of the order resource can refuse it, the syncs see the deleted
+ * validators of the order resource can refuse it, the after-save callbacks see the deleted
  * or trashed order, and a failure rolls everything back. A forced delete
  * also deletes the orders that the order store deletes with it, such as
  * refunds and, with HPOS, subscriptions, so they go through the same checks.
@@ -108,7 +108,7 @@ class OrderDelete extends ActionableAbility {
 				),
 				'annotations'  => array(
 					'readonly'    => false,
-					'idempotent'  => true,
+					'idempotent'  => false,
 					'destructive' => true,
 				),
 			),
@@ -168,6 +168,15 @@ class OrderDelete extends ActionableAbility {
 				'woocommerce_ability_order_trash_not_supported',
 				__( 'Trash is disabled on this site. Pass force: true to permanently delete.', 'woocommerce' ),
 				array( 'status' => 501 )
+			);
+		}
+
+		if ( ! $this->force && OrderStatus::TRASH === $order->get_status( 'edit' ) ) {
+			return new \WP_Error(
+				'woocommerce_ability_order_already_trashed',
+				/* translators: %d: order ID. */
+				sprintf( __( 'Order %d is already in the trash. Pass force: true to delete it permanently.', 'woocommerce' ), $order->get_id() ),
+				array( 'status' => 409 )
 			);
 		}
 

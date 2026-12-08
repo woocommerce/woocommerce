@@ -19,14 +19,18 @@ defined( 'ABSPATH' ) || exit;
  * The optional `store_checks` map changes store checks by id: `required`
  * (true or false) sets whether a setup step or output check is shown as
  * Required, and `"off": true` stops one running. An id the map leaves out
- * keeps its bundled behaviour. A check that keeps AI shopping from being
- * turned on (StoreConditions::LEVEL_REQUIRED) is always Required and can't be
+ * keeps its bundled behaviour. A check AI shopping needs
+ * (StoreConditions::LEVEL_REQUIRED) is always Required and can't be
  * turned off. `version` is the date of the file's last change (Y-m-d).
  *
  * The file is fetched before each background scan: the daily run and any
  * scan that is asked for. Only a GET is made; the request's user agent
  * includes the site URL, as other WooCommerce.com polls do. A failed fetch
  * keeps the last good copy, and with no copy the bundled checks apply.
+ * With marketplace suggestions turned off (woocommerce_show_marketplace_suggestions), the
+ * WooCommerce.com file is not fetched, as for the other WooCommerce.com polls. A URL set by the
+ * filter is still fetched. With the fetch turned off, by that setting or an empty URL, a copy
+ * stored earlier is removed at the next scan and the bundled checks apply.
  *
  * The file is fetched from PUBLISHED_URL, the same host as the payment gateway
  * suggestions; the woocommerce_agent_readiness_rules_url filter changes it.
@@ -48,7 +52,7 @@ class RemoteRules {
 	/**
 	 * Fetch the rules file and store it when at least one check entry is valid
 	 * (see is_valid_check()) and, when known ids are given, is one of them.
-	 * Anything less keeps the last good copy.
+	 * Anything less keeps the last good copy. With the fetch turned off, the copy is removed.
 	 *
 	 * @param array<int, string>|null $known_ids Check ids the code can run; null accepts any id.
 	 * @return bool Whether a new copy was stored.
@@ -62,7 +66,11 @@ class RemoteRules {
 		 * @param string $url Rules file URL.
 		 */
 		$url = apply_filters( 'woocommerce_agent_readiness_rules_url', self::PUBLISHED_URL );
-		if ( ! is_string( $url ) || '' === $url ) {
+		// The opt-out is about reaching WooCommerce.com. A URL a developer set is still fetched.
+		$opted_out = self::PUBLISHED_URL === $url && 'no' === get_option( 'woocommerce_show_marketplace_suggestions', 'yes' );
+		if ( ! is_string( $url ) || '' === $url || $opted_out ) {
+			// A copy stored earlier could never update, and would hide checks added in later releases.
+			delete_option( self::OPTION );
 			return false;
 		}
 

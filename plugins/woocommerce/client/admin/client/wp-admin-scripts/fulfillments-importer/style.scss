@@ -1,0 +1,223 @@
+@import "@wordpress/base-styles/_colors.scss";
+
+.woocommerce-fulfillment-importer-stepper {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: center;
+	gap: 32px;
+	list-style: none;
+	margin: 0;
+	padding: 0;
+
+	&__step {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		color: $gray-700;
+		font-size: 13px;
+
+		&.is-current {
+			color: $gray-900;
+			font-weight: 600;
+		}
+
+		// Completed steps stay neutral (check in an outlined circle) instead
+		// of turning green.
+		&.is-completed {
+			color: $gray-900;
+		}
+	}
+
+	&__bullet {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		width: 24px;
+		height: 24px;
+		border-radius: 50%;
+		border: 1px solid currentColor;
+		font-size: 12px;
+		font-weight: 600;
+
+		svg {
+			fill: currentColor;
+		}
+	}
+
+	&__step.is-current &__bullet {
+		background: $gray-900;
+		border-color: $gray-900;
+		color: $white;
+	}
+}
+
+.woocommerce-fulfillment-importer-step {
+	display: flex;
+	flex-direction: column;
+	gap: 24px;
+	max-width: 700px;
+	margin: 0 auto;
+
+	// Border, radius and padding are the @wordpress/ui card defaults; the
+	// Stack inside it sets the gaps. Text sets the type but not the margins.
+	&__card-body > h2,
+	&__card-body > p {
+		margin: 0;
+	}
+
+	&__status {
+		color: $gray-900;
+	}
+}
+
+.woocommerce-fulfillment-importer-dropzone {
+	position: relative;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: 12px;
+	padding: 32px 24px;
+	background: $gray-100;
+	border: 1px dashed $gray-300;
+	border-radius: 2px;
+
+	.components-button.is-secondary {
+		background: $white;
+	}
+}
+
+.woocommerce-fulfillment-importer-mapping-table {
+	width: 100%;
+	border-collapse: collapse;
+
+	th,
+	td {
+		text-align: start;
+		padding: 16px 12px;
+		border-bottom: 1px solid $gray-100;
+		vertical-align: middle;
+	}
+
+	th:first-child,
+	td:first-child {
+		padding-inline-start: 0;
+	}
+
+	th:last-child,
+	td:last-child {
+		width: 245px;
+		padding-inline-end: 0;
+	}
+
+	thead th {
+		font-weight: 600;
+		color: $gray-700;
+		font-size: 12px;
+		text-transform: uppercase;
+		letter-spacing: 0.04em;
+		padding-block: 8px;
+	}
+
+	tbody th[scope="row"] {
+		font-weight: 400;
+		width: 170px;
+	}
+
+	&__required {
+		display: block;
+		font-size: 12px;
+		color: $gray-700;
+	}
+
+	&__header-name {
+		display: block;
+		color: $gray-900;
+	}
+
+	td.is-error select.components-select-control__input {
+		border-color: $alert-red;
+	}
+
+	// The error message renders through the control's help slot.
+	td.is-error .components-base-control__help {
+		display: flex;
+		align-items: center;
+		gap: 4px;
+		margin: 6px 0 0;
+		font-size: 12px;
+		color: $alert-red;
+
+		svg {
+			fill: $alert-red;
+		}
+	}
+}
+
+.woocommerce-fulfillment-importer-mapping-help {
+	margin: 6px 0 0;
+}
+
+// The design system track defaults to a fixed width; the wizard uses the
+// full card width. The extra ancestor wins over the emotion-injected style.
+.woocommerce-fulfillment-importer-step .woocommerce-fulfillment-importer-progress {
+	width: 100%;
+}
+
+.woocommerce-fulfillment-importer-counts {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+	gap: 12px;
+	margin: 0;
+
+	&__item {
+		// Value above label, keeping dt before dd in the markup.
+		display: flex;
+		flex-direction: column-reverse;
+		justify-content: flex-end;
+		gap: 4px;
+		padding: 16px;
+		border: 1px solid $gray-200;
+		border-radius: 4px;
+	}
+
+	dt {
+		font-size: 12px;
+		line-height: 16px;
+		color: $gray-700;
+	}
+
+	dd {
+		font-size: 20px;
+		line-height: 24px;
+		font-weight: 600;
+		margin: 0;
+	}
+}
+
+.woocommerce-fulfillment-importer-summary__table {
+	width: 100%;
+	border-collapse: collapse;
+
+	th,
+	td {
+		text-align: start;
+		padding: 12px;
+		border-bottom: 1px solid $gray-100;
+		vertical-align: middle;
+	}
+
+	th:first-child,
+	td:first-child {
+		padding-inline-start: 0;
+	}
+
+	thead th {
+		font-weight: 600;
+		color: $gray-700;
+		font-size: 12px;
+		text-transform: uppercase;
+		letter-spacing: 0.04em;
+		padding-block: 8px;
+	}
+}
