@@ -216,7 +216,10 @@ class ExtensibleAbilities {
 	 *                                  the resource returns them, such as `simple` and `subscription` for a product,
 	 *                                  `line_item`, `shipping`, `fee` and `coupon` for an order item or `product_brand`
 	 *                                  for a term. The abilities leave the field out of the other objects, and an ability
-	 *                                  that writes the resource refuses a write to them. Omit it for every type: an
+	 *                                  that writes the resource refuses a write to them. The write is checked against the
+	 *                                  type after Core's changes and before any field is staged, so a type that a
+	 *                                  `stage_callback` sets does not count. A rule about the final type goes in a
+	 *                                  validator. Omit it for every type: an
 	 *                                  `order_item` field without it is then read on product, shipping, fee and coupon
 	 *                                  lines, so its `get_callback` must accept each of them.
 	 *     @type callable $get_callback Optional. Receives the object and the entry that the prime callback of the
