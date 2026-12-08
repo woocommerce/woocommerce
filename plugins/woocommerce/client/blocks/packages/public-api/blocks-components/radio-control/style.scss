@@ -194,7 +194,7 @@ $content-padding-left: calc($gap + 24px + $gap-smaller);
 		position: absolute;
 		left: $gap;
 		top: 50%;
-		transform: translate(0, -45%);
+		transform: translate(0, -50%);
 		margin: 0;
 
 		&:checked {
