@@ -124,6 +124,47 @@ class FilterDataTest extends AbstractProductFiltersTest {
 	}
 
 	/**
+	 * @testdox Should count a product priced at a range's end in both ranges, follow other selected filters, and ignore the selected price.
+	 */
+	public function test_get_price_range_counts(): void {
+		// The catalog has simple products at $10, $20, $30 (out of stock) and $40, and variable products at $50 and $60.
+		$query_vars = array(
+			'post_type' => 'product',
+			'post__in'  => array_map( fn( $product ) => $product->get_id(), $this->products ),
+		);
+		$ranges     = array(
+			array(
+				'min' => 0,
+				'max' => 20,
+			),
+			array(
+				'min' => 20,
+				'max' => 40,
+			),
+			array(
+				'min' => 40,
+				'max' => 0,
+			),
+		);
+
+		$this->assertSame( array( 2, 3, 3 ), $this->sut->get_price_range_counts( $query_vars, $ranges ) );
+
+		$query_vars['filter_stock_status'] = ProductStockStatus::IN_STOCK;
+		$this->assertSame( array( 1, 2, 3 ), $this->sut->get_price_range_counts( $query_vars, $ranges ) );
+
+		// A price the shopper already selected doesn't change the counts.
+		$query_vars['min_price'] = 15;
+		$query_vars['max_price'] = 20;
+		$this->assertSame( array( 1, 2, 3 ), $this->sut->get_price_range_counts( $query_vars, $ranges ) );
+
+		// A callback that returns nothing keeps the counts.
+		add_filter( 'woocommerce_product_filter_data', '__return_null' );
+		$query_vars['filter_stock_status'] = ProductStockStatus::OUT_OF_STOCK;
+		$this->assertSame( array( 0, 1, 0 ), $this->sut->get_price_range_counts( $query_vars, $ranges ) );
+		remove_filter( 'woocommerce_product_filter_data', '__return_null' );
+	}
+
+	/**
 	 * @testdox Changing the taxonomy URL map cannot reuse filter-data or product-ID cache entries.
 	 */
 	public function test_taxonomy_param_map_changes_filter_data_cache_keys(): void {
