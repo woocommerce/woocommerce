@@ -11,6 +11,7 @@ use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Enums\PaymentGatewayFeature;
 use Automattic\WooCommerce\Enums\ProductType;
 use Automattic\WooCommerce\Internal\Utilities\Users;
+use Automattic\WooCommerce\StoreApi\Utilities\OrderController;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -878,6 +879,8 @@ class WC_Form_Handler {
 						$payment_method->validate_fields();
 
 						if ( 0 === wc_notice_count( 'error' ) ) {
+
+							( new OrderController() )->reserve_stock_for_payment( $order );
 
 							$result = $payment_method->process_payment( $order_id );
 

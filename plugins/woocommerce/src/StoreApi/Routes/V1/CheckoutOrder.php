@@ -1,10 +1,10 @@
 <?php
 namespace Automattic\WooCommerce\StoreApi\Routes\V1;
 
+use Automattic\WooCommerce\Checkout\Helpers\ReserveStockException;
 use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\StoreApi\Payments\PaymentResult;
-use Automattic\WooCommerce\Internal\Orders\PaymentStock;
-use Automattic\WooCommerce\Checkout\Helpers\ReserveStockException;
+use Automattic\WooCommerce\StoreApi\Exceptions\InvalidStockLevelsInCartException;
 use Automattic\WooCommerce\StoreApi\Exceptions\RouteException;
 use Automattic\WooCommerce\StoreApi\Utilities\OrderAuthorizationTrait;
 use Automattic\WooCommerce\StoreApi\Utilities\CheckoutTrait;
@@ -215,10 +215,11 @@ class CheckoutOrder extends AbstractCartRoute {
 
 		if ( $needs_payment ) {
 			try {
-				wc_get_container()->get( PaymentStock::class )->reserve_stock_for_payment( $this->get_order_or_throw() );
+				$this->order_controller->reserve_stock_for_payment( $this->order );
 			} catch ( ReserveStockException $e ) {
-				throw new RouteException( esc_attr( $e->getErrorCode() ), esc_html( $e->getMessage() ), (int) $e->getCode() );
+				throw new RouteException( esc_html( $e->getErrorCode() ), esc_html( $e->getMessage() ), (int) $e->getCode() );
 			}
+
 			$this->process_payment( $request, $payment_result );
 		} else {
 			$this->process_without_payment( $request, $payment_result );

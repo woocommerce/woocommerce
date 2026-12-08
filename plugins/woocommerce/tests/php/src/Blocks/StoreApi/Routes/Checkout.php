@@ -3385,6 +3385,57 @@ class Checkout extends \WP_Test_REST_TestCase {
 	}
 
 	/**
+	 * @testdox Pay for Order should refuse the payment when a product in the order has sold out.
+	 */
+	public function test_checkout_order_refuses_payment_when_product_sold_out(): void {
+		update_option( 'woocommerce_manage_stock', 'yes' );
+
+		$product = \WC_Helper_Product::create_simple_product(
+			true,
+			array(
+				'manage_stock'   => true,
+				'stock_quantity' => 10,
+				'backorders'     => 'no',
+			)
+		);
+		$order   = \WC_Helper_Order::create_order( 0, $product );
+		wc_update_product_stock( $product->get_id(), 0, 'set' );
+
+		$address = array(
+			'first_name' => 'Test',
+			'last_name'  => 'User',
+			'address_1'  => '123 Test St',
+			'city'       => 'WooCity',
+			'state'      => 'NY',
+			'postcode'   => '12345',
+			'country'    => 'US',
+			'phone'      => '555-32123',
+		);
+
+		$request = new \WP_REST_Request( 'POST', '/wc/store/v1/checkout/' . $order->get_id() );
+		$request->set_header( 'Nonce', wp_create_nonce( 'wc_store_api' ) );
+		$request->set_query_params(
+			array(
+				'key'           => $order->get_order_key(),
+				'billing_email' => $order->get_billing_email(),
+			)
+		);
+		$request->set_body_params(
+			array(
+				'billing_address'  => array_merge( $address, array( 'email' => $order->get_billing_email() ) ),
+				'shipping_address' => $address,
+				'payment_method'   => WC_Gateway_BACS::ID,
+			)
+		);
+
+		$response = rest_get_server()->dispatch( $request );
+
+		$this->assertSame( 403, $response->get_status() );
+		$this->assertSame( 'woocommerce_rest_out_of_stock', $response->get_data()['code'] );
+		$this->assertSame( OrderStatus::PENDING, wc_get_order( $order->get_id() )->get_status(), 'The order should stay unpaid.' );
+	}
+
+	/**
 	 * @testdox Existing order payment should not persist address data when country validation fails.
 	 */
 	public function test_checkout_order_does_not_persist_invalid_country_address() {
