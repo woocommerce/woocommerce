@@ -69,6 +69,21 @@ const FulfillmentsImporterModal: React.FC< Props > = ( { onClose } ) => {
 		}
 	};
 
+	// Leaving the page stops a running import half way, so ask the browser
+	// to confirm. Only while it runs: the reload on close must not ask.
+	useEffect( () => {
+		if ( canClose ) {
+			return;
+		}
+		const warn = ( event: BeforeUnloadEvent ) => {
+			event.preventDefault();
+			// Older browsers show the prompt only when this is set.
+			event.returnValue = true;
+		};
+		window.addEventListener( 'beforeunload', warn );
+		return () => window.removeEventListener( 'beforeunload', warn );
+	}, [ canClose ] );
+
 	// A step change removes the button that was pressed, so move focus to the
 	// heading of the new step.
 	const bodyRef = useRef< HTMLDivElement >( null );

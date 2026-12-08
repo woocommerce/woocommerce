@@ -86,6 +86,9 @@ jest.mock(
 				>
 					Fail
 				</button>
+				<button onClick={ () => dispatch( { type: 'CLEAR_ERROR' } ) }>
+					Retry
+				</button>
 				<button
 					onClick={ () =>
 						dispatch( {
@@ -372,6 +375,56 @@ describe( 'FulfillmentsImporterModal', () => {
 			await finishClosingAnimation();
 
 			expect( reloadPage ).toHaveBeenCalledTimes( 1 );
+		} );
+	} );
+
+	describe( 'warning before the page is left', () => {
+		// True when a listener asked the browser to confirm leaving the page.
+		function leavingIsBlocked() {
+			const event = new Event( 'beforeunload', { cancelable: true } );
+			window.dispatchEvent( event );
+			return event.defaultPrevented;
+		}
+
+		it( 'does not warn before the import starts', () => {
+			render( <FulfillmentsImporterModal onClose={ jest.fn() } /> );
+			expect( leavingIsBlocked() ).toBe( false );
+
+			fireEvent.click(
+				screen.getByRole( 'button', { name: 'Go to mapping' } )
+			);
+			expect( leavingIsBlocked() ).toBe( false );
+		} );
+
+		it( 'warns while the import runs, and stops once it finishes', () => {
+			render( <FulfillmentsImporterModal onClose={ jest.fn() } /> );
+			goToImportStep();
+			expect( leavingIsBlocked() ).toBe( true );
+
+			fireEvent.click( screen.getByRole( 'button', { name: 'Finish' } ) );
+			expect( leavingIsBlocked() ).toBe( false );
+		} );
+
+		it( 'stops warning when the import fails, and warns again on retry', () => {
+			render( <FulfillmentsImporterModal onClose={ jest.fn() } /> );
+			goToImportStep();
+
+			fireEvent.click( screen.getByRole( 'button', { name: 'Fail' } ) );
+			expect( leavingIsBlocked() ).toBe( false );
+
+			fireEvent.click( screen.getByRole( 'button', { name: 'Retry' } ) );
+			expect( leavingIsBlocked() ).toBe( true );
+		} );
+
+		it( 'stops warning when the window goes away during an import', () => {
+			const { unmount } = render(
+				<FulfillmentsImporterModal onClose={ jest.fn() } />
+			);
+			goToImportStep();
+			expect( leavingIsBlocked() ).toBe( true );
+
+			unmount();
+			expect( leavingIsBlocked() ).toBe( false );
 		} );
 	} );
 } );
