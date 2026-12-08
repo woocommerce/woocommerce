@@ -15,6 +15,22 @@ use Automattic\WooCommerce\EmailEditor\Engine\Post_Lock;
  */
 class Post_Lock_Test extends \Email_Editor_Integration_Test_Case {
 	/**
+	 * Set up before each test.
+	 */
+	public function setUp(): void {
+		parent::setUp();
+		$this->swapEnqueueRegistries();
+	}
+
+	/**
+	 * Clean up after each test.
+	 */
+	public function tearDown(): void {
+		$this->restoreEnqueueRegistries();
+		parent::tearDown();
+	}
+
+	/**
 	 * Test it locks a free email for the current user and hands the lock to core's editor.
 	 */
 	public function testItLocksFreeEmailForCurrentUser(): void {
@@ -36,6 +52,8 @@ class Post_Lock_Test extends \Email_Editor_Integration_Test_Case {
 		);
 		$this->assertSame( admin_url( 'admin-ajax.php' ), $settings['postLockUtils']['ajaxUrl'] );
 		$this->assertSame( 1, wp_verify_nonce( $settings['postLockUtils']['unlockNonce'], 'update-post_' . $post->ID ) );
+		$this->assertTrue( wp_script_is( 'heartbeat', 'enqueued' ) );
+		$this->assertStringContainsString( 'wp.heartbeat.interval( 10 )', wp_scripts()->get_inline_script_data( 'heartbeat', 'after' ) );
 	}
 
 	/**

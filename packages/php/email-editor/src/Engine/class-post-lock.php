@@ -22,6 +22,9 @@ class Post_Lock {
 	 * Takes the lock of the email unless another user holds it, and returns the editor settings for it:
 	 * `postLock` and `postLockUtils` as wp-admin/edit-form-blocks.php builds them.
 	 *
+	 * Like that file, it also sets the heartbeat interval to 10 seconds. Core's editor releases the lock
+	 * when the person tries to leave the page, also if they then cancel, and the next heartbeat takes it again.
+	 *
 	 * @since 3.2.0
 	 *
 	 * @param \WP_Post $post The email post.
@@ -43,6 +46,15 @@ class Post_Lock {
 		} else {
 			$post_lock = $this->get_locked_post_lock( $post, $user_id );
 		}
+
+		wp_enqueue_script( 'heartbeat' );
+		wp_add_inline_script(
+			'heartbeat',
+			'jQuery( function() {
+				wp.heartbeat.interval( 10 );
+			} );',
+			'after'
+		);
 
 		return array(
 			'postLock'      => $post_lock,
