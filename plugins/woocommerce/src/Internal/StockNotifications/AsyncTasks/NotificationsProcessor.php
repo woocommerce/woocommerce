@@ -291,6 +291,12 @@ class NotificationsProcessor {
 		}
 
 		if ( count( $notifications ) === $this->get_batch_size() ) {
+			// The feature can be turned off while this batch sends; keep no state for the next restock.
+			if ( ! StockNotifications::is_enabled_before_init() ) {
+				$this->cycle_state_service->save_cycle_state( $product_id, array() );
+				return;
+			}
+
 			$this->cycle_state_service->save_cycle_state( $product_id, $cycle_state );
 			$this->job_manager->schedule_next_batch_for_product( $product_id );
 			return;
