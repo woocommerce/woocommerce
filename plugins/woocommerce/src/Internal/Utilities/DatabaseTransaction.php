@@ -74,25 +74,18 @@ final class DatabaseTransaction {
 	 * throws. Inside another run(), or inside a transaction that wc_transaction_query() started, the callback
 	 * runs in a savepoint.
 	 *
-	 * @param callable $callback       Callback to run.
-	 * @param bool     $read_committed Use a fresh view for each read in the transaction this call opens.
+	 * @param callable $callback Callback to run.
 	 * @return mixed What the callback returns, or a WP_Error when a query hit an error that lost the write.
 	 * @throws \Throwable What the callback throws, after the rollback.
 	 */
-	public static function run( callable $callback, bool $read_committed = false ) {
+	public static function run( callable $callback ) {
 		wc_maybe_define_constant( 'WC_USE_TRANSACTIONS', true );
 		if ( ! Constants::is_true( 'WC_USE_TRANSACTIONS' ) ) {
 			return $callback();
 		}
 
-		$joined         = 0 === self::$depth && self::$caller_open;
-		$level          = $joined ? 1 : self::$depth;
-		$read_committed = $read_committed && 0 === $level;
-		// An untracked transaction can refuse the isolation change. Leave its autocommit untouched.
-		if ( $read_committed && ! self::query( 'SET TRANSACTION ISOLATION LEVEL READ COMMITTED', true ) ) {
-			return new \WP_Error( 'woocommerce_transaction_isolation_unavailable' );
-		}
-
+		$joined      = 0 === self::$depth && self::$caller_open;
+		$level       = $joined ? 1 : self::$depth;
 		$outermost   = ! self::$watching;
 		$autocommit  = 0 === $level && self::is_autocommit_on();
 		self::$depth = $level;
@@ -101,14 +94,7 @@ final class DatabaseTransaction {
 			if ( $autocommit ) {
 				self::query( 'SET autocommit = 0' );
 			}
-			if ( $read_committed ) {
-				if ( ! self::query( 'START TRANSACTION' ) ) {
-					return new \WP_Error( 'woocommerce_transaction_unavailable' );
-				}
-				++self::$depth;
-			} else {
-				self::start();
-			}
+			self::start();
 			$started = true;
 			if ( $outermost ) {
 				self::$lost     = false;
@@ -154,17 +140,6 @@ final class DatabaseTransaction {
 	 */
 	public static function is_open(): bool {
 		return self::$depth > 0;
-	}
-
-	/**
-	 * Check whether WooCommerce already opened a transaction.
-	 *
-	 * @internal
-	 * @since 11.4.0
-	 * @return bool Whether an existing transaction owns the commit.
-	 */
-	public static function has_active_transaction(): bool {
-		return self::is_open() || self::$caller_open;
 	}
 
 	/**
@@ -262,16 +237,14 @@ final class DatabaseTransaction {
 	 *
 	 * @param string $sql   Statement. The only variable part is an integer level.
 	 * @param bool   $quiet Whether to keep an expected failure out of the output.
-	 * @return bool Whether the statement succeeded.
 	 */
-	private static function query( string $sql, bool $quiet = false ): bool {
+	private static function query( string $sql, bool $quiet = false ): void {
 		global $wpdb;
 
 		$suppress = $quiet ? $wpdb->suppress_errors() : null;
-		$result   = $wpdb->query( $sql ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- The only variable part is an integer level.
+		$wpdb->query( $sql ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- The only variable part is an integer level.
 		if ( null !== $suppress ) {
 			$wpdb->suppress_errors( $suppress );
 		}
-		return false !== $result;
 	}
 }
