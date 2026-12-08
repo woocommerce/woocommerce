@@ -1,7 +1,7 @@
 /**
  * External dependencies
  */
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { __ } from '@wordpress/i18n';
 import { createPortal, createRoot } from '@wordpress/element';
 
@@ -22,11 +22,29 @@ const FulfillmentsImporter: React.FC< Props > = ( { buttonSlot } ) => {
 		window.wcFulfillmentsImporterSettings?.autoOpen === '1'
 	);
 
+	// A closed wizard gives focus back to the button that opened it. A wizard
+	// that opened with the page has no such button, so focus is set here.
+	const buttonRef = useRef< HTMLButtonElement >( null );
+	const wasOpenRef = useRef( isOpen );
+	useEffect( () => {
+		const justClosed = wasOpenRef.current && ! isOpen;
+		wasOpenRef.current = isOpen;
+		const button = buttonRef.current;
+		if (
+			justClosed &&
+			button &&
+			button.ownerDocument.activeElement === button.ownerDocument.body
+		) {
+			button.focus();
+		}
+	}, [ isOpen ] );
+
 	return (
 		<>
 			{ buttonSlot
 				? createPortal(
 						<button
+							ref={ buttonRef }
 							type="button"
 							className="page-title-action wc-fulfillment-import-trigger"
 							onClick={ () => setIsOpen( true ) }

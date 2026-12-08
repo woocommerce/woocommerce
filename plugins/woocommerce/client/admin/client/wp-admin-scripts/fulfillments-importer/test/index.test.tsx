@@ -65,6 +65,9 @@ describe( 'fulfillments importer script', () => {
 		expect(
 			screen.queryByRole( 'button', { name: 'Import fulfillments' } )
 		).not.toBeInTheDocument();
+		expect(
+			screen.getByRole( 'link', { name: 'Add order' } ).nextElementSibling
+		).toHaveClass( 'wp-header-end' );
 	} );
 
 	it( 'opens the wizard from the button, and again after it is closed', () => {
@@ -93,6 +96,22 @@ describe( 'fulfillments importer script', () => {
 		loadScript();
 
 		expect( screen.getByRole( 'dialog' ) ).toBeInTheDocument();
+		expect( getImportButton() ).not.toHaveFocus();
+	} );
+
+	it( 'moves focus to the button when a wizard that opened on load is closed', () => {
+		window.wcFulfillmentsImporterSettings = {
+			importRoute: '/wc/v3/fulfillments/import',
+			autoOpen: '1',
+		};
+		document.body.innerHTML = ORDERS_HEADING + MOUNT_POINT;
+		const act = loadScript();
+
+		act( () =>
+			screen.getByRole( 'button', { name: 'Close wizard' } ).click()
+		);
+
+		expect( getImportButton() ).toHaveFocus();
 	} );
 
 	it( 'opens the wizard on load even when the screen has no "Add order" link', () => {
