@@ -714,8 +714,12 @@ AND status NOT IN ( 'wc-auto-draft', 'trash', 'auto-draft' )
 			self::unschedule_recurring_batch_processor();
 
 			// Schedule an immediate catchup batch to process all orders up to now.
-			// This ensures no orders are missed during the transition.
-			self::schedule_action( self::PROCESS_PENDING_ORDERS_BATCH_ACTION, array( null, null ) );
+			// It carries the current cursor: switching back to scheduled resets the cursor, possibly before this batch runs.
+			$cursor_date = get_option( self::LAST_PROCESSED_ORDER_DATE_OPTION );
+			$cursor      = is_string( $cursor_date ) && '' !== $cursor_date
+				? array( $cursor_date, (int) get_option( self::LAST_PROCESSED_ORDER_ID_OPTION, 0 ) )
+				: array( null, null );
+			self::schedule_action( self::PROCESS_PENDING_ORDERS_BATCH_ACTION, $cursor );
 		} elseif ( 'no' === $old_value && 'yes' === $new_value ) {
 			// Switching from immediate to scheduled import.
 			// Set the last processed order date to now with 1 minute buffer to ensure no orders are missed.
