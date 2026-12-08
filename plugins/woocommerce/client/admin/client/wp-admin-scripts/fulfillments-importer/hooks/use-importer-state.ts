@@ -48,6 +48,10 @@ export interface ImporterState {
 	rows: ImporterRowResult[];
 	// Summary step.
 	summary: ImporterSummary | null;
+	// True once any import in this window created or updated a fulfillment.
+	// RESET keeps it, so the orders list is refreshed on close even after
+	// "Import another file".
+	hasImported: boolean;
 	// Ambient.
 	error: string | null;
 	// True when the error ended the server-side session, so retrying cannot succeed.
@@ -123,6 +127,7 @@ export function createInitialState(): ImporterState {
 		},
 		rows: [],
 		summary: null,
+		hasImported: false,
 		error: null,
 		sessionEnded: false,
 		isBusy: false,
@@ -321,6 +326,11 @@ export function importerReducer(
 					notified: action.payload.counts.notified,
 				},
 				rows: mergeRowResults( state.rows, action.payload.rows ?? [] ),
+				hasImported:
+					state.hasImported ||
+					action.payload.counts.created +
+						action.payload.counts.updated >
+						0,
 				error: null,
 			};
 		case 'FINISH':
@@ -331,6 +341,9 @@ export function importerReducer(
 					...action.summary,
 					rows: state.rows,
 				},
+				hasImported:
+					state.hasImported ||
+					action.summary.created + action.summary.updated > 0,
 				isBusy: false,
 				error: null,
 			};
@@ -346,6 +359,7 @@ export function importerReducer(
 		case 'RESET':
 			return {
 				...createInitialState(),
+				hasImported: state.hasImported,
 				generation: state.generation + 1,
 			};
 		default:

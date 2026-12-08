@@ -16,6 +16,7 @@ import SummaryStep from './steps/summary-step';
 import type { StepComponentProps } from './steps/types';
 import { useImporterState } from '../hooks/use-importer-state';
 import type { ImporterStep } from '../hooks/use-importer-state';
+import { reloadPage } from '../utils/reload-page';
 
 interface Props {
 	onClose: () => void;
@@ -48,9 +49,23 @@ const FulfillmentsImporterModal: React.FC< Props > = ( { onClose } ) => {
 	useEffect( () => {
 		canCloseRef.current = canClose;
 	}, [ canClose ] );
+
+	// The orders list behind the window still shows the old fulfillment
+	// status of every imported order, so reload it once anything changed.
+	const hasImportedRef = useRef( state.hasImported );
+	useEffect( () => {
+		hasImportedRef.current = state.hasImported;
+	}, [ state.hasImported ] );
+	const close = () => {
+		onClose();
+		if ( hasImportedRef.current ) {
+			reloadPage();
+		}
+	};
+
 	const handleRequestClose = () => {
 		if ( canCloseRef.current ) {
-			onClose();
+			close();
 		}
 	};
 
@@ -88,7 +103,7 @@ const FulfillmentsImporterModal: React.FC< Props > = ( { onClose } ) => {
 				<StepComponent
 					state={ state }
 					dispatch={ dispatch }
-					onClose={ onClose }
+					onClose={ close }
 				/>
 			</div>
 		</Modal>

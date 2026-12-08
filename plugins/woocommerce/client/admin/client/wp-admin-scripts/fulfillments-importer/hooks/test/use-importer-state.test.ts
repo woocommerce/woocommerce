@@ -109,6 +109,76 @@ describe( 'importerReducer', () => {
 		expect( state ).toEqual( { ...createInitialState(), generation: 1 } );
 	} );
 
+	it( 'notes a created or updated fulfillment and keeps that through a new import', () => {
+		let state = createInitialState();
+		expect( state.hasImported ).toBe( false );
+
+		state = importerReducer( state, {
+			type: 'PREPARE_OK',
+			payload: prepareResponse,
+		} );
+		state = importerReducer( state, { type: 'GO_IMPORT' } );
+		state = importerReducer( state, {
+			type: 'CHUNK_OK',
+			payload: {
+				...chunkResponse,
+				counts: {
+					created: 0,
+					updated: 1,
+					skipped: 0,
+					failed: 0,
+					notified: 0,
+				},
+			},
+		} );
+		expect( state.hasImported ).toBe( true );
+
+		state = importerReducer( state, { type: 'RESET' } );
+		state = importerReducer( state, {
+			type: 'PREPARE_OK',
+			payload: prepareResponse,
+		} );
+		state = importerReducer( state, { type: 'GO_IMPORT' } );
+		expect( state.hasImported ).toBe( true );
+	} );
+
+	it( 'does not note an import in which no row was created or updated', () => {
+		let state = createInitialState();
+		state = importerReducer( state, {
+			type: 'PREPARE_OK',
+			payload: prepareResponse,
+		} );
+		state = importerReducer( state, { type: 'GO_IMPORT' } );
+		state = importerReducer( state, {
+			type: 'CHUNK_OK',
+			payload: {
+				...chunkResponse,
+				counts: {
+					created: 0,
+					updated: 0,
+					skipped: 4,
+					failed: 6,
+					notified: 0,
+				},
+			},
+		} );
+		state = importerReducer( state, {
+			type: 'FINISH',
+			summary: { ...summary, created: 0, updated: 0 },
+		} );
+
+		expect( state.hasImported ).toBe( false );
+	} );
+
+	it( 'notes an import whose summary reports a created fulfillment', () => {
+		const state = importerReducer( createInitialState(), {
+			type: 'FINISH',
+			summary,
+		} );
+
+		expect( state.hasImported ).toBe( true );
+	} );
+
 	it( 'RESET and BACK_TO_UPLOAD start a new generation', () => {
 		let state = createInitialState();
 		expect( state.generation ).toBe( 0 );
