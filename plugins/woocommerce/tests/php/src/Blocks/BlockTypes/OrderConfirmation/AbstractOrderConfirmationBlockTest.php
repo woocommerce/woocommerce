@@ -87,6 +87,25 @@ final class AbstractOrderConfirmationBlockTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox A user who can read private orders sees a guest order after the grace period without entering the email.
+	 */
+	public function test_store_staff_can_view_guest_order(): void {
+		$order = wc_create_order();
+		$order->set_billing_email( 'guest-staff@example.com' );
+		$order->set_date_created( time() - HOUR_IN_SECONDS );
+		$order->save();
+		$_GET['key'] = $order->get_order_key();
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'shop_manager' ) ) );
+
+		$permission = $this->sut->get_view_order_permissions_proxy( $order );
+
+		unset( $_GET['key'] );
+		wp_set_current_user( 0 );
+
+		$this->assertSame( 'full', $permission );
+	}
+
+	/**
 	 * @testdox The billing email never unlocks another customer's order, even when a subclass permits email verification.
 	 */
 	public function test_billing_email_does_not_unlock_customer_order_for_permissive_subclass(): void {

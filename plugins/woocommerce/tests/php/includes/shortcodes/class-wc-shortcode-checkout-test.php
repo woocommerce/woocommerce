@@ -336,37 +336,45 @@ class WC_Shortcode_Checkout_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox A wrong email, a missing nonce, or an admin visitor does not unlock a guest order after the grace period.
+	 * @testdox A wrong email or a missing nonce does not unlock a guest order after the grace period.
 	 *
-	 * @testWith ["wrong", true, false]
-	 *           ["right", false, false]
-	 *           ["none", false, true]
+	 * @testWith ["wrong", true]
+	 *           ["right", false]
 	 *
-	 * @param string $email      Which email to submit: the billing email, a wrong one, or none.
+	 * @param string $email      Which email to submit: the billing email or a wrong one.
 	 * @param bool   $with_nonce Whether to submit a valid nonce.
-	 * @param bool   $as_admin   Whether an administrator visits the page.
 	 */
-	public function test_order_received_keeps_guest_order_locked( string $email, bool $with_nonce, bool $as_admin ): void {
+	public function test_order_received_keeps_guest_order_locked( string $email, bool $with_nonce ): void {
 		update_option( 'woocommerce_enable_guest_checkout', 'yes' );
-		$order = WC_Helper_Order::create_order( 0 );
+		$order          = WC_Helper_Order::create_order( 0 );
+		$_POST['email'] = 'right' === $email ? $order->get_billing_email() : 'someone-else@example.com';
 
-		if ( $as_admin ) {
-			wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
-		}
-		if ( 'none' !== $email ) {
-			$_POST['email'] = 'right' === $email ? $order->get_billing_email() : 'someone-else@example.com';
-		}
 		if ( $with_nonce ) {
 			$_POST['check_submission'] = wp_create_nonce( 'wc_verify_email' );
 		}
 
 		$output = $this->render_old_order_received_page( $order );
 		unset( $_POST['check_submission'], $_POST['email'] );
-		wp_set_current_user( 0 );
 		delete_option( 'woocommerce_enable_guest_checkout' );
 
 		$this->assertStringNotContainsString( 'woocommerce-order-overview', $output );
 		$this->assertStringContainsString( 'check_submission', $output, 'The email form should show again.' );
+	}
+
+	/**
+	 * @testdox A user who can read private orders sees a guest order after the grace period without entering the email.
+	 */
+	public function test_order_received_shows_guest_order_to_store_staff(): void {
+		update_option( 'woocommerce_enable_guest_checkout', 'yes' );
+		$order = WC_Helper_Order::create_order( 0 );
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'shop_manager' ) ) );
+
+		$output = $this->render_old_order_received_page( $order );
+		wp_set_current_user( 0 );
+		delete_option( 'woocommerce_enable_guest_checkout' );
+
+		$this->assertStringContainsString( 'woocommerce-order-overview', $output );
+		$this->assertStringNotContainsString( 'check_submission', $output );
 	}
 
 	/**

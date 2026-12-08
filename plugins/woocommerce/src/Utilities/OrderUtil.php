@@ -334,8 +334,8 @@ final class OrderUtil {
 	 * Pass the order key from the request, never the key stored on the order: the key is what proves access. With a
 	 * matching key, this is true for the logged in owner, for any customer order when the
 	 * `woocommerce_order_received_verify_known_shoppers` filter returns false, and for a guest order that is within the
-	 * grace period, is the session's checkout draft, has no billing email, or when `woocommerce_order_email_verification_required`
-	 * returns false. It does not check an email address that a guest submitted.
+	 * grace period, is the session's checkout draft, has no billing email, is viewed by a user who can `read_private_shop_orders`,
+	 * or when `woocommerce_order_email_verification_required` returns false. It does not check an email address that a guest submitted.
 	 *
 	 * @since 11.5.0
 	 *

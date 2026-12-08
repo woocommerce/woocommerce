@@ -8,7 +8,8 @@ namespace Automattic\WooCommerce\Internal\Orders;
  *
  * The order received shortcode and the order confirmation blocks share these rules. Every visitor needs the order key.
  * A logged in owner then sees the order. Other orders that belong to a customer need a login. A guest sees a guest
- * order for a short time after checkout, and after that unlocks it by entering the billing email address.
+ * order for a short time after checkout, and after that unlocks it by entering the billing email address. Store staff
+ * who can read private orders see guest orders without the email step.
  *
  * @since 11.5.0
  */
@@ -41,6 +42,10 @@ class OrderReceivedAccess {
 
 		// An order without a billing email can never be unlocked, so there is nothing to ask for.
 		if ( '' === (string) $order->get_billing_email() || $this->is_session_order( $order ) || $this->is_within_grace_period( $order ) ) {
+			return true;
+		}
+
+		if ( current_user_can( 'read_private_shop_orders' ) ) {
 			return true;
 		}
 

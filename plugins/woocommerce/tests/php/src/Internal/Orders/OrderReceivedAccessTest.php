@@ -147,6 +147,31 @@ class OrderReceivedAccessTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox A user who can read private orders sees a guest order without the email step, but still needs the order key.
+	 */
+	public function test_store_staff_can_view_guest_order(): void {
+		$order = $this->create_old_order();
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'shop_manager' ) ) );
+
+		$this->assertTrue( $this->sut->current_user_can_view_order( $order, $order->get_order_key() ) );
+		$this->assertFalse( $this->sut->current_user_can_view_order( $order, 'wrong' ) );
+	}
+
+	/**
+	 * @testdox Reading private orders does not open another customer's order, and the customer role cannot skip the email step.
+	 */
+	public function test_store_staff_access_is_limited_to_guest_orders(): void {
+		$customer_order = $this->create_old_order( WC_Helper_Customer::create_customer()->get_id() );
+		$guest_order    = $this->create_old_order();
+
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$this->assertFalse( $this->sut->current_user_can_view_order( $customer_order, $customer_order->get_order_key() ), 'An admin must log in as the customer.' );
+
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'customer' ) ) );
+		$this->assertFalse( $this->sut->current_user_can_view_order( $guest_order, $guest_order->get_order_key() ), 'A customer must enter the email address.' );
+	}
+
+	/**
 	 * @testdox A guest order shows while the session still holds it as the checkout draft.
 	 */
 	public function test_guest_order_in_session_shows(): void {
