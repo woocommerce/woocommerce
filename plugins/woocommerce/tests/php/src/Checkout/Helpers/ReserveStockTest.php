@@ -4,6 +4,7 @@ declare( strict_types = 1 );
 namespace Automattic\WooCommerce\Tests\Checkout\Helpers;
 
 use Automattic\WooCommerce\Checkout\Helpers\ReserveStock;
+use Automattic\WooCommerce\Checkout\Helpers\ReserveStockException;
 use Automattic\WooCommerce\Enums\OrderStatus;
 use WC_Helper_Product;
 use WC_Order;
@@ -32,6 +33,57 @@ class ReserveStockTest extends WC_Unit_Test_Case {
 		update_option( 'woocommerce_schema_version', 430 );
 
 		$this->sut = new ReserveStock();
+	}
+
+	/**
+	 * @testdox Should keep the hold when it is renewed in the same second it was written.
+	 */
+	public function test_renewing_a_hold_in_the_same_second_keeps_it(): void {
+		$product = $this->create_product( 1 );
+		$order   = $this->create_order( $product, 1 );
+
+		global $wpdb;
+
+		// Freeze NOW() so the second write sets the values the row already has and changes no rows.
+		$wpdb->query( 'SET TIMESTAMP = UNIX_TIMESTAMP()' );
+
+		try {
+			$this->sut->reserve_stock_for_order( $order, 60 );
+			$this->sut->reserve_stock_for_order( $order, 60 );
+		} finally {
+			$wpdb->query( 'SET TIMESTAMP = DEFAULT' );
+		}
+
+		$this->assertSame( array( $product->get_id() => 1 ), $this->sut->get_held_stock_for_order( $order ), 'The hold should survive a renewal that changes no rows.' );
+	}
+
+	/**
+	 * @testdox Should refuse to renew a hold when stock no longer covers it, and release it.
+	 */
+	public function test_renewing_a_hold_fails_when_stock_no_longer_covers_it(): void {
+		global $wpdb;
+
+		$product = $this->create_product( 1 );
+		$order   = $this->create_order( $product, 1 );
+
+		// Freeze NOW() so the second write would set the values the row already has.
+		$wpdb->query( 'SET TIMESTAMP = UNIX_TIMESTAMP()' );
+
+		try {
+			$this->sut->reserve_stock_for_order( $order, 60 );
+
+			// Only the quantity is lowered. The stock status stays "in stock", so the refusal comes from the hold write.
+			update_post_meta( $product->get_id(), '_stock', 0 );
+
+			$this->sut->reserve_stock_for_order( $order, 60 );
+			$this->fail( 'Renewing the hold should have thrown.' );
+		} catch ( ReserveStockException $e ) {
+			$this->assertSame( 'woocommerce_product_not_enough_stock', $e->getErrorCode() );
+		} finally {
+			$wpdb->query( 'SET TIMESTAMP = DEFAULT' );
+		}
+
+		$this->assertSame( array(), $this->sut->get_held_stock_for_order( $order ), 'A refused renewal should release the hold.' );
 	}
 
 	/**

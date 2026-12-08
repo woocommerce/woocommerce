@@ -362,7 +362,11 @@ final class ReserveStock {
 			}
 		}
 
-		if ( ! $result ) {
+		// Renewing a hold within the second it was written sets the values the row already has, and
+		// the database reports no changed rows for that, the same as when stock is short.
+		$hold_is_unchanged = 0 === $result && $this->order_holds_available_stock( $product_id, $stock_quantity, $order );
+
+		if ( ! $result && ! $hold_is_unchanged ) {
 			$product = wc_get_product( $product_id );
 			throw new ReserveStockException(
 				'woocommerce_product_not_enough_stock',
@@ -374,6 +378,37 @@ final class ReserveStock {
 				403
 			);
 		}
+	}
+
+	/**
+	 * Check whether an order has an unexpired hold of a quantity that stock still covers.
+	 *
+	 * @param int       $product_id     Stock-managed product ID.
+	 * @param int       $stock_quantity Held quantity to look for.
+	 * @param \WC_Order $order          Order holding the stock.
+	 * @return bool
+	 */
+	private function order_holds_available_stock( $product_id, $stock_quantity, $order ): bool {
+		global $wpdb;
+
+		$query_for_stock          = \WC_Data_Store::load( 'product' )->get_query_for_stock( $product_id );
+		$query_for_reserved_stock = $this->get_query_for_reserved_stock( $product_id, $order->get_id() );
+
+		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Both subqueries are prepared where they are built.
+		return (bool) $wpdb->get_var(
+			$wpdb->prepare(
+				"
+				SELECT COUNT(*) FROM {$wpdb->wc_reserved_stock}
+				WHERE `order_id` = %d AND `product_id` = %d AND `stock_quantity` = %d AND `expires` > NOW()
+				AND ( $query_for_stock ) - ( $query_for_reserved_stock ) >= %d
+				",
+				$order->get_id(),
+				$product_id,
+				$stock_quantity,
+				$stock_quantity
+			)
+		);
+		// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 	}
 
 	/**
