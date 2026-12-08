@@ -808,9 +808,38 @@ class OrdersSchedulerTest extends WC_Unit_Test_Case {
 		$catch_up = $this->get_pending_one_off_batches();
 		$this->assertCount( 1, $catch_up, 'The catch-up batch should still be pending when switching back' );
 
-		OrdersScheduler::process_pending_batch( ...$catch_up[0]->get_args() );
+		OrdersScheduler::process_pending_batch( ...reset( $catch_up )->get_args() );
 
 		$this->assertContains( $order->get_id(), $this->get_imported_order_ids() );
+	}
+
+	/**
+	 * @testdox The catch-up batch is retried later when an order import is queued, instead of being dropped.
+	 */
+	public function test_catchup_batch_is_retried_when_an_order_import_is_queued(): void {
+		$this->clear_scheduled_batch_processor();
+		delete_option( OrdersScheduler::LAST_PROCESSED_ORDER_DATE_OPTION );
+		delete_option( OrdersScheduler::LAST_PROCESSED_ORDER_ID_OPTION );
+
+		OrdersScheduler::handle_scheduled_import_option_change( 'yes', 'no' );
+		as_schedule_single_action( time() + 5, OrdersScheduler::get_action( 'import' ), array( 123 ), OrdersScheduler::$group );
+		$catch_up_id = array_key_first( $this->get_pending_one_off_batches() );
+
+		\ActionScheduler::runner()->process_action( $catch_up_id );
+
+		$this->assertCount( 1, $this->get_pending_one_off_batches(), 'The skipped catch-up batch should be scheduled again' );
+	}
+
+	/**
+	 * @testdox The recurring import just stops when an order import is queued; it runs again on its own schedule.
+	 */
+	public function test_recurring_import_is_not_retried_when_an_order_import_is_queued(): void {
+		$this->clear_scheduled_batch_processor();
+		as_schedule_single_action( time() + 5, OrdersScheduler::get_action( 'import' ), array( 123 ), OrdersScheduler::$group );
+
+		OrdersScheduler::process_pending_batch();
+
+		$this->assertCount( 0, $this->get_pending_one_off_batches() );
 	}
 
 	/**
@@ -1899,7 +1928,7 @@ class OrdersSchedulerTest extends WC_Unit_Test_Case {
 	/**
 	 * Pending batch actions other than the recurring import: the catch-up and continuation batches.
 	 *
-	 * @return \ActionScheduler_Action[]
+	 * @return \ActionScheduler_Action[] Keyed by action ID.
 	 */
 	private function get_pending_one_off_batches(): array {
 		$actions = as_get_scheduled_actions(
@@ -1910,7 +1939,7 @@ class OrdersSchedulerTest extends WC_Unit_Test_Case {
 			)
 		);
 
-		return array_values( array_filter( $actions, fn( $action ) => array() !== $action->get_args() ) );
+		return array_filter( $actions, fn( $action ) => array() !== $action->get_args() );
 	}
 
 	/**
