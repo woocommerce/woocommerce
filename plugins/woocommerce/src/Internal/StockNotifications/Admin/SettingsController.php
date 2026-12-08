@@ -129,8 +129,8 @@ class SettingsController {
 				),
 
 				array(
-					'title'             => __( 'Delete unverified notification sign-ups after (in days)', 'woocommerce' ),
-					'desc'              => __( 'Controls how long unverified notification sign-ups are stored in the database. Enter zero, or leave this field empty, to store unverified sign-up requests indefinitely.', 'woocommerce' ),
+					'title'             => __( 'Delete unverified sign-ups (days)', 'woocommerce' ),
+					'desc'              => __( 'Delete sign-ups that are not verified within x days. Leave blank or enter 0 to keep them.', 'woocommerce' ),
 					'id'                => 'woocommerce_customer_stock_notifications_unverified_deletions_days_threshold',
 					'default'           => Config::get_unverified_deletion_days_threshold(),
 					'value'             => Config::get_unverified_deletion_days_threshold(),
