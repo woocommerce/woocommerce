@@ -1,0 +1,4 @@
+Significance: minor
+Type: add
+
+Add a "Fill height" setting to the Product Image block, so the image can stretch to fill a taller product card and crop to fit.

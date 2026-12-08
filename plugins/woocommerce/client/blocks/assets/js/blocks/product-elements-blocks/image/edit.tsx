@@ -10,6 +10,7 @@ import {
 	store as blockEditorStore,
 } from '@wordpress/block-editor';
 import { useEffect, useRef } from '@wordpress/element';
+import clsx from 'clsx';
 import { useProduct } from '@woocommerce/entities';
 import type { BlockEditProps } from '@wordpress/blocks';
 import { ProductQueryContext as Context } from '@woocommerce/blocks/product-query/types';
@@ -48,11 +49,15 @@ const Edit = ( {
 	context,
 	clientId,
 }: BlockEditProps< BlockAttributes > & { context: Context } ): JSX.Element => {
-	const { showProductLink, width, height, scale } = attributes;
+	const { showProductLink, width, height, scale, fillHeight } = attributes;
 
 	const ref = useRef< HTMLDivElement >( null );
 
-	const blockProps = useBlockProps();
+	const blockProps = useBlockProps( {
+		className: clsx( {
+			'wc-block-components-product-image--fill-height': fillHeight,
+		} ),
+	} );
 	const { wasBlockJustInserted, isInProductGallery } = useSelect(
 		( select ) => {
 			return {
@@ -110,14 +115,19 @@ const Edit = ( {
 		<div { ...blockProps }>
 			{ /* Don't show controls in product gallery as we rely on
 			core supports API (aspect ratio setting) */ }
-			{ showAllControls && ! isInProductGallery && (
+			{ ! isInProductGallery && (
 				<InspectorControls>
 					<ImageSizeSettings
 						scale={ scale }
 						width={ width }
 						height={ height }
+						fillHeight={ fillHeight }
 						setAttributes={ setAttributes }
 					/>
+				</InspectorControls>
+			) }
+			{ showAllControls && ! isInProductGallery && (
+				<InspectorControls>
 					<ToolsPanel
 						label={ __( 'Content', 'woocommerce' ) }
 						resetAll={ () =>

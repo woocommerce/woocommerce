@@ -188,6 +188,7 @@ export const Block = ( props: Props ): JSX.Element | null => {
 		aspectRatio,
 		children,
 		className,
+		fillHeight,
 		height,
 		imageId,
 		imageSizing,
@@ -262,6 +263,8 @@ export const Block = ( props: Props ): JSX.Element | null => {
 						'wc-block-components-product-image',
 						aspectRatioClass,
 						{
+							'wc-block-components-product-image--fill-height':
+								fillHeight,
 							[ `${ parentClassName }__product-image` ]:
 								parentClassName,
 						},
@@ -307,6 +310,8 @@ export const Block = ( props: Props ): JSX.Element | null => {
 					'wc-block-components-product-image',
 					aspectRatioClass,
 					{
+						'wc-block-components-product-image--fill-height':
+							fillHeight,
 						[ `${ parentClassName }__product-image` ]:
 							parentClassName,
 					},

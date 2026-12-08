@@ -12,7 +12,8 @@
 		"width": { "type": "string" },
 		"height": { "type": "string" },
 		"scale": { "type": "string", "default": "cover" },
-		"aspectRatio": { "type": "string" }
+		"aspectRatio": { "type": "string" },
+		"fillHeight": { "type": "boolean" }
 	},
 	"supports": {
 		"interactivity": {

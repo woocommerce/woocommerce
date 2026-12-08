@@ -374,6 +374,7 @@ class ProductImage extends AbstractBlock {
 				array(
 					'wc-block-components-product-image wc-block-grid__product-image',
 					$aspect_ratio_class,
+					empty( $attributes['fillHeight'] ) ? '' : 'wc-block-components-product-image--fill-height',
 					esc_attr( $classes_and_styles['classes'] ),
 				)
 			)

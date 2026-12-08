@@ -14,12 +14,14 @@ import {
 	__experimentalToolsPanelItem as ToolsPanelItem,
 	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
 	__experimentalUnitControl as UnitControl,
+	ToggleControl,
 } from '@wordpress/components';
 
 interface ImageSizeSettingProps {
 	scale: string;
 	width: string | undefined;
 	height: string | undefined;
+	fillHeight: boolean | undefined;
 	setAttributes: ( attrs: BlockAttributes ) => void;
 }
 
@@ -69,6 +71,7 @@ export const ImageSizeSettings = ( {
 	scale,
 	width,
 	height,
+	fillHeight,
 	setAttributes,
 }: ImageSizeSettingProps ) => {
 	return (
@@ -94,6 +97,25 @@ export const ImageSizeSettings = ( {
 				value={ width }
 				units={ sizeUnits }
 			/>
+			<ToolsPanelItem
+				hasValue={ () => !! fillHeight }
+				label={ __( 'Fill height', 'woocommerce' ) }
+				onDeselect={ () => setAttributes( { fillHeight: undefined } ) }
+				isShownByDefault
+			>
+				<ToggleControl
+					__nextHasNoMarginBottom
+					label={ __( 'Fill height', 'woocommerce' ) }
+					help={ __(
+						'Stretch the image to fill a taller space, such as a card set to grow, and crop it to fit.',
+						'woocommerce'
+					) }
+					checked={ !! fillHeight }
+					onChange={ ( value: boolean ) =>
+						setAttributes( { fillHeight: value || undefined } )
+					}
+				/>
+			</ToolsPanelItem>
 			{ height && (
 				<ToolsPanelItem
 					hasValue={ () => true }

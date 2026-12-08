@@ -38,6 +38,8 @@ export interface BlockAttributes {
 	scale: 'cover' | 'contain' | 'fill';
 	// Aspect ratio of the image.
 	aspectRatio: string;
+	// Whether the image stretches to fill its block's height, cropping to fit.
+	fillHeight?: boolean;
 	// Block style from dimensions support (not React CSSProperties).
 	style?: AspectRatioStyle;
 }

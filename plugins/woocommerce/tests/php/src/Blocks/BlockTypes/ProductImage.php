@@ -296,6 +296,20 @@ class ProductImage extends \WP_UnitTestCase {
 	}
 
 	/**
+	 * @testdox Should add the fill height class only when Fill height is on, and keep the aspect ratio.
+	 */
+	public function test_product_image_render_with_fill_height() {
+		$data = $this->create_product_with_image();
+
+		$markup = $this->render_product_image_block( $data['product'], '{"aspectRatio":"4/3","fillHeight":true}' );
+		$this->assertStringContainsString( 'wc-block-components-product-image--fill-height', $markup );
+		$this->assertStringContainsString( 'aspect-ratio:4/3', $markup );
+
+		$markup = $this->render_product_image_block( $data['product'], '{"aspectRatio":"4/3"}' );
+		$this->assertStringNotContainsString( 'fill-height', $markup );
+	}
+
+	/**
 	 * Test that the ProductImage block renders correctly with sale badge.
 	 */
 	public function test_product_image_render_with_sale_badge() {

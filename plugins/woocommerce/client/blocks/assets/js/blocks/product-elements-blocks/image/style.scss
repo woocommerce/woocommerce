@@ -76,6 +76,24 @@
 	}
 }
 
+// Fill height: the image grows with its block, for example when the block is set to
+// grow inside a taller card. Scale decides how it crops, and the aspect ratio stays its minimum height.
+.wc-block-components-product-image--fill-height {
+	display: flex;
+	flex-direction: column;
+
+	> .wc-block-components-product-image,
+	> a {
+		display: flex;
+		flex-direction: column;
+		flex: 1 1 auto;
+	}
+
+	img {
+		flex: 1 1 auto;
+	}
+}
+
 .wc-block-product-image__tools-panel .components-input-control {
 	margin-bottom: 8px;
 }
