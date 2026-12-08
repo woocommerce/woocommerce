@@ -278,6 +278,39 @@ class Universal_Test extends BaseTestCase {
 	}
 
 	/**
+	 * A cart line quantity change sends the units added or removed, not the quantity left in the cart.
+	 *
+	 * @testWith [1, 2, "woocommerceanalytics_add_to_cart", "1"]
+	 *           [2, 5, "woocommerceanalytics_add_to_cart", "3"]
+	 *           [3, 1, "woocommerceanalytics_remove_from_cart", "2"]
+	 *           [5, 4, "woocommerceanalytics_remove_from_cart", "1"]
+	 *
+	 * @param int    $old_quantity Quantity before the change.
+	 * @param int    $quantity     Quantity after the change.
+	 * @param string $event        Expected event name.
+	 * @param string $pq           Expected `pq`.
+	 */
+	public function test_capture_cart_quantity_update_sends_the_quantity_change( int $old_quantity, int $quantity, string $event, string $pq ): void {
+		$cart                = new \stdClass();
+		$cart->cart_contents = array( 'key_a' => array( 'product_id' => 10 ) );
+
+		$_COOKIE['tk_ai'] = 'test-visitor-id-1234567890ab';
+		$this->reset_pixel_batch_queue();
+
+		try {
+			( new Universal() )->capture_cart_quantity_update( 'key_a', $quantity, $old_quantity, $cart );
+			$props = $this->queued_pixel_props();
+		} finally {
+			unset( $_COOKIE['tk_ai'] );
+			$this->reset_pixel_batch_queue();
+		}
+
+		$this->assertCount( 1, $props );
+		$this->assertSame( $event, $props[0]['_en'] );
+		$this->assertSame( $pq, $props[0]['pq'] );
+	}
+
+	/**
 	 * Query params of each queued pixel.
 	 *
 	 * @return array[]

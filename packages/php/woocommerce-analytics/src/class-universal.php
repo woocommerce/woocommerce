@@ -219,7 +219,7 @@ class Universal {
 				$this->get_cart_checkout_event_properties(
 					array(
 						'pi' => $product_id,
-						'pq' => $quantity,
+						'pq' => $quantity - $old_quantity,
 					)
 				)
 			);
@@ -233,7 +233,7 @@ class Universal {
 				$this->get_cart_checkout_event_properties(
 					array(
 						'pi' => $product_id,
-						'pq' => $quantity,
+						'pq' => $old_quantity - $quantity,
 					)
 				)
 			);
