@@ -74,7 +74,7 @@ describe( 'CountryInput', () => {
 			.map( ( option ) => option.textContent );
 
 		expect( optionLabels ).toEqual( [
-			'Select a Country/Region',
+			'Select a country/region',
 			'Austria',
 			'United States (US)',
 			'United Kingdom (UK)',

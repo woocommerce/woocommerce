@@ -362,7 +362,7 @@ test.describe( 'Shopper → Additional Checkout Fields', () => {
 					order: {
 						'What is your favourite colour?': 'Red',
 						'How did you hear about us?':
-							'Select a How did you hear about us? (optional)',
+							'Select a how did you hear about us? (optional)',
 					},
 				}
 			);

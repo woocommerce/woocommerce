@@ -40,19 +40,19 @@ test.describe( 'Shopper → Checkout Form Errors (guest user)', () => {
 			page.getByText( 'Please enter a valid email address' )
 		).toBeVisible();
 		await expect(
-			page.getByText( 'Please enter a valid First name' )
+			page.getByText( 'Please enter a valid first name' )
 		).toBeVisible();
 		await expect(
-			page.getByText( 'Please enter a valid Last name' )
+			page.getByText( 'Please enter a valid last name' )
 		).toBeVisible();
 		await expect(
-			page.getByText( 'Please enter a valid Address' )
+			page.getByText( 'Please enter a valid address' )
 		).toBeVisible();
 		await expect(
-			page.getByText( 'Please enter a valid City' )
+			page.getByText( 'Please enter a valid city' )
 		).toBeVisible();
 		await expect(
-			page.getByText( 'Please enter a valid ZIP Code' )
+			page.getByText( 'Please enter a valid ZIP code' )
 		).toBeVisible();
 	} );
 } );
@@ -127,7 +127,7 @@ test.describe( 'Shopper → Billing Address Form (guest user)', () => {
 		).toHaveValue( '' );
 		await expect(
 			billingForm.getByRole( 'button', {
-				name: '+ Add Apartment, suite, etc.',
+				name: '+ Add apartment, suite, etc.',
 			} )
 		).toBeVisible();
 		await expect( billingForm.getByLabel( 'Country/Region' ) ).toHaveValue(

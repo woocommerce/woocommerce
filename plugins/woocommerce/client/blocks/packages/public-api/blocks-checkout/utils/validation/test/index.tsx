@@ -10,10 +10,27 @@ import userEvent from '@testing-library/user-event';
 import { getFieldLabel, getValidityMessageForInput } from '../index';
 
 describe( 'getFieldLabel', () => {
-	it( 'Returns the label as displayed', () => {
-		expect( getFieldLabel( 'First name' ) ).toBe( 'First name' );
-		expect( getFieldLabel( 'ZIP Code' ) ).toBe( 'ZIP Code' );
+	it( 'Lowercases a label without uppercase words', () => {
+		expect( getFieldLabel( 'First name' ) ).toBe( 'first name' );
+		expect( getFieldLabel( 'Town / City' ) ).toBe( 'town / city' );
+	} );
+	it( 'Keeps the casing of a label written entirely in uppercase', () => {
 		expect( getFieldLabel( 'CEP' ) ).toBe( 'CEP' );
+		expect( getFieldLabel( 'CPF / CNPJ' ) ).toBe( 'CPF / CNPJ' );
+	} );
+	it( 'Keeps uppercase words and lowercases the rest of the label', () => {
+		expect( getFieldLabel( 'ZIP Code' ) ).toBe( 'ZIP code' );
+		expect( getFieldLabel( 'VAT Number' ) ).toBe( 'VAT number' );
+		expect( getFieldLabel( 'Government ID' ) ).toBe( 'government ID' );
+		expect( getFieldLabel( 'CEP (optional)' ) ).toBe( 'CEP (optional)' );
+	} );
+	it( 'Treats a non-breaking space as a word separator and keeps it', () => {
+		expect( getFieldLabel( 'Government\u00a0ID' ) ).toBe(
+			'government\u00a0ID'
+		);
+	} );
+	it( 'Lowercases a single uppercase letter', () => {
+		expect( getFieldLabel( 'Plan A' ) ).toBe( 'plan a' );
 	} );
 	it( 'Returns a generic label when there is no label', () => {
 		expect( getFieldLabel( undefined ) ).toBe( 'field' );
@@ -47,32 +64,21 @@ describe( 'getValidityMessageForInput', () => {
 			textInputElement
 		);
 
-		expect( validityMessage ).toBe( 'Please enter a valid Test' );
+		expect( validityMessage ).toBe( 'Please enter a valid test' );
 	} );
-	it( 'Shows the label as displayed in the error message', async () => {
+	it( 'Keeps an uppercase label as displayed in the error message', async () => {
 		render( <input type="text" required data-testid="custom-input" /> );
 
 		const textInputElement = screen.getByTestId(
 			'custom-input'
 		) as HTMLInputElement;
 
-		expect( getValidityMessageForInput( 'CEP', textInputElement ) ).toBe(
-			'Please enter a valid CEP'
+		const validityMessage = getValidityMessageForInput(
+			'CEP',
+			textInputElement
 		);
-		expect(
-			getValidityMessageForInput( 'ZIP Code', textInputElement )
-		).toBe( 'Please enter a valid ZIP Code' );
-	} );
-	it( 'Uses a generic label when the field has no label', async () => {
-		render( <input type="text" required data-testid="custom-input" /> );
 
-		const textInputElement = screen.getByTestId(
-			'custom-input'
-		) as HTMLInputElement;
-
-		expect(
-			getValidityMessageForInput( undefined, textInputElement )
-		).toBe( 'Please enter a valid field' );
+		expect( validityMessage ).toBe( 'Please enter a valid CEP' );
 	} );
 	it( 'Returns a custom error if set, rather than a new message', async () => {
 		render(
