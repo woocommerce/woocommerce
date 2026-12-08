@@ -288,6 +288,21 @@ class SettingsControllerTests extends \WC_Settings_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox The deprecated settings methods still work and return their input unchanged.
+	 */
+	public function test_deprecated_settings_methods_still_work() {
+		$this->setExpectedDeprecated( SettingsController::class . '::add_customer_stock_notifications_section' );
+		$this->setExpectedDeprecated( SettingsController::class . '::add_customer_stock_notifications_settings' );
+		$this->setExpectedDeprecated( SettingsController::class . '::sanitize_unverified_deletion_days_threshold' );
+
+		$controller = new SettingsController();
+
+		$this->assertSame( array( 'inventory' => 'Inventory' ), $controller->add_customer_stock_notifications_section( array( 'inventory' => 'Inventory' ) ) );
+		$this->assertSame( array( 'a' ), $controller->add_customer_stock_notifications_settings( array( 'a' ), 'inventory' ) );
+		$this->assertSame( 0, $controller->sanitize_unverified_deletion_days_threshold( '-5' ) );
+	}
+
+	/**
 	 * @testdox A stored negative unverified sign-up deletion threshold renders as 0 so the settings form stays submittable.
 	 */
 	public function test_stored_negative_unverified_deletion_days_threshold_renders_as_zero() {
