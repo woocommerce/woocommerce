@@ -1,0 +1,125 @@
+/**
+ * External dependencies
+ */
+import { screen } from '@testing-library/react';
+
+// The factory requires React itself so the stub belongs to the same React
+// copy as the isolated script that renders it.
+jest.mock( '../components/fulfillments-importer-modal', () => {
+	const { createElement } = jest.requireActual( 'react' );
+	return ( { onClose }: { onClose: () => void } ) =>
+		createElement(
+			'div',
+			{ role: 'dialog' },
+			createElement( 'button', { onClick: onClose }, 'Close wizard' )
+		);
+} );
+
+const MOUNT_POINT = '<div id="wc_fulfillments_importer_panel_container"></div>';
+const ORDERS_HEADING =
+	'<div class="wrap"><h1>Orders</h1><a class="page-title-action" href="#">Add order</a><hr class="wp-header-end"></div>';
+
+/**
+ * The script runs when it is imported, so load it in a fresh module registry
+ * for every test and drive React through the act() of that same registry.
+ */
+function loadScript() {
+	let act!: typeof import( 'react' ).act;
+	jest.isolateModules( () => {
+		( { act } = jest.requireActual( 'react' ) );
+		act( () => {
+			jest.requireActual( '../index' );
+		} );
+	} );
+	return act;
+}
+
+function getImportButton() {
+	return screen.getByRole( 'button', { name: 'Import fulfillments' } );
+}
+
+describe( 'fulfillments importer script', () => {
+	afterEach( () => {
+		document.body.innerHTML = '';
+		delete window.wcFulfillmentsImporterSettings;
+	} );
+
+	it( 'adds the import button right after the "Add order" link, with the wizard closed', () => {
+		document.body.innerHTML = ORDERS_HEADING + MOUNT_POINT;
+
+		loadScript();
+
+		const addOrder = screen.getByRole( 'link', { name: 'Add order' } );
+		expect( addOrder.nextElementSibling ).toContainElement(
+			getImportButton()
+		);
+		expect( getImportButton() ).toHaveClass( 'page-title-action' );
+		expect( screen.queryByRole( 'dialog' ) ).not.toBeInTheDocument();
+	} );
+
+	it( 'does nothing on a page without the mount point', () => {
+		document.body.innerHTML = ORDERS_HEADING;
+
+		loadScript();
+
+		expect(
+			screen.queryByRole( 'button', { name: 'Import fulfillments' } )
+		).not.toBeInTheDocument();
+	} );
+
+	it( 'opens the wizard from the button, and again after it is closed', () => {
+		document.body.innerHTML = ORDERS_HEADING + MOUNT_POINT;
+		const act = loadScript();
+
+		act( () => getImportButton().click() );
+		expect( screen.getByRole( 'dialog' ) ).toBeInTheDocument();
+
+		act( () =>
+			screen.getByRole( 'button', { name: 'Close wizard' } ).click()
+		);
+		expect( screen.queryByRole( 'dialog' ) ).not.toBeInTheDocument();
+
+		act( () => getImportButton().click() );
+		expect( screen.getByRole( 'dialog' ) ).toBeInTheDocument();
+	} );
+
+	it( 'opens the wizard on load when the server asks for it', () => {
+		window.wcFulfillmentsImporterSettings = {
+			importRoute: '/wc/v3/fulfillments/import',
+			autoOpen: '1',
+		};
+		document.body.innerHTML = ORDERS_HEADING + MOUNT_POINT;
+
+		loadScript();
+
+		expect( screen.getByRole( 'dialog' ) ).toBeInTheDocument();
+	} );
+
+	it( 'opens the wizard on load even when the screen has no "Add order" link', () => {
+		window.wcFulfillmentsImporterSettings = {
+			importRoute: '/wc/v3/fulfillments/import',
+			autoOpen: '1',
+		};
+		document.body.innerHTML =
+			'<div class="wrap"><h1>Orders</h1></div>' + MOUNT_POINT;
+
+		loadScript();
+
+		expect( screen.getByRole( 'dialog' ) ).toBeInTheDocument();
+		expect(
+			screen.queryByRole( 'button', { name: 'Import fulfillments' } )
+		).not.toBeInTheDocument();
+	} );
+
+	it( 'keeps the wizard closed on load when the server sends an empty flag', () => {
+		window.wcFulfillmentsImporterSettings = {
+			importRoute: '/wc/v3/fulfillments/import',
+			autoOpen: '',
+		};
+		document.body.innerHTML = ORDERS_HEADING + MOUNT_POINT;
+
+		loadScript();
+
+		expect( screen.queryByRole( 'dialog' ) ).not.toBeInTheDocument();
+	} );
+} );

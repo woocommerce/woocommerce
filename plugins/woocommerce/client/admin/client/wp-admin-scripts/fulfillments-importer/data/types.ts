@@ -33,7 +33,8 @@ export interface ImporterSettings {
 	importRoute: string;
 	chunkSize?: number | string;
 	maxRows?: number | string;
-	autoOpen?: boolean | string;
+	// '1' when the wizard should open as the page loads.
+	autoOpen?: string;
 }
 
 export type CanonicalColumnKey =
