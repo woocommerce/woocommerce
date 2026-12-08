@@ -33,7 +33,7 @@ export const BIS_OPTIONS = {
 } as const;
 
 /**
- * Option behind the "Enable Back in Stock Notifications" setting under
+ * Option behind the "Enable back in stock notifications" setting under
  * Products > Inventory, which gates the whole feature.
  *
  * @see src/Internal/StockNotifications/StockNotifications.php
