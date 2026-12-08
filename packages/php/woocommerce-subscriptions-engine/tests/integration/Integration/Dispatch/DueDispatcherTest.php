@@ -20,6 +20,7 @@ use Automattic\WooCommerce\SubscriptionsEngine\Api\Contracts;
 use Automattic\WooCommerce\SubscriptionsEngine\Api\View\ContractView;
 use Automattic\WooCommerce\SubscriptionsEngine\Core\Entity\ContractStatus;
 use Automattic\WooCommerce\SubscriptionsEngine\Core\Entity\CycleStatus;
+use Automattic\WooCommerce\SubscriptionsEngine\Core\Entity\SnapshotType;
 use Automattic\WooCommerce\SubscriptionsEngine\Integration\Dispatch\DueDispatcher;
 use Automattic\WooCommerce\SubscriptionsEngine\Integration\Ownership\ConsumerRegistry;
 use Automattic\WooCommerce\SubscriptionsEngine\Integration\Storage\SchemaInstaller;
@@ -640,6 +641,54 @@ class DueDispatcherTest extends EngineIntegrationTestCase {
 
 		$this->assertSame( 1, $this->sut->run_batch( $this->now() ) );
 		$this->assertSame( ContractStatus::ON_HOLD, $this->calls[0]['contract']->get_status() );
+	}
+
+	/**
+	 * @testdox A due contract whose linked plan snapshot is missing or unreadable is dispatched to its handler, without the snapshot.
+	 */
+	public function test_a_due_contract_with_a_broken_snapshot_link_is_notified(): void {
+		global $wpdb;
+
+		$this->register_recording_handler();
+		$missing    = $this->create_due_contract( '2026-02-14 00:00:00' );
+		$unreadable = $this->create_due_contract( '2026-02-15 00:00:00' );
+		foreach ( array( $missing, $unreadable ) as $contract_id ) {
+			$lock     = $this->take_lock( $contract_id, 'test' );
+			$snapshot = Contracts::add_snapshot(
+				$contract_id,
+				array(
+					'extension_slug' => self::OWNER,
+					'type'           => SnapshotType::PLAN,
+					'schema_version' => 1,
+					'payload'        => array( 'name' => 'Monthly' ),
+				),
+				$lock
+			);
+			$linked   = Contracts::update(
+				$contract_id,
+				array(
+					'extension_slug'   => self::OWNER,
+					'plan_snapshot_id' => $snapshot->get_id(),
+				),
+				$lock
+			);
+			$this->assertInstanceOf( ContractView::class, $linked );
+			$this->assertNotNull( $linked->get_plan_snapshot() );
+			$lock->release();
+		}
+
+		$table = SchemaInstaller::get_table_name( SchemaInstaller::TABLE_SNAPSHOTS );
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
+		$deleted = $wpdb->delete( $table, array( 'contract_id' => $missing ) );
+		$broken  = $wpdb->update( $table, array( 'payload' => 'not json' ), array( 'contract_id' => $unreadable ) );
+		// phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
+		$this->assertSame( array( 1, 1 ), array( $deleted, $broken ) );
+
+		$this->assertSame( 2, $this->sut->run_batch( $this->now() ) );
+		$this->assertSame( array( $missing, $unreadable ), $this->notified_ids() );
+		foreach ( $this->calls as $call ) {
+			$this->assertNull( $call['contract']->get_plan_snapshot() );
+		}
 	}
 
 	/**
