@@ -1,10 +1,5 @@
 @import "@wordpress/base-styles/_colors.scss";
 
-// Space after the "Add order" link, so the two do not read as one control.
-.wc-fulfillment-import-trigger.page-title-action {
-	margin-inline-start: 8px;
-}
-
 // The wizard fills the screen next to the admin menu and below the admin bar,
 // so both stay in view. The offsets follow the sizes WordPress gives them.
 .woocommerce-fulfillment-importer-overlay.components-modal__screen-overlay {
