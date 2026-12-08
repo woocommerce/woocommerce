@@ -240,14 +240,9 @@ class BatchProcessingController {
 			 * that landed after this request first read the option. When the option does not yet exist (first
 			 * enqueue, or after a corrupted option was deleted), get_option() short-circuits on a stale
 			 * 'notoptions' hit and would otherwise return the default empty list even though a concurrent
-			 * request just created the row. 'notoptions' is shared by every missing option, so only this name is removed.
+			 * request just created the row.
 			 */
-			wp_cache_delete( self::ENQUEUED_PROCESSORS_OPTION_NAME, 'options' );
-			$notoptions = wp_cache_get( 'notoptions', 'options' );
-			if ( is_array( $notoptions ) && isset( $notoptions[ self::ENQUEUED_PROCESSORS_OPTION_NAME ] ) ) {
-				unset( $notoptions[ self::ENQUEUED_PROCESSORS_OPTION_NAME ] );
-				wp_cache_set( 'notoptions', $notoptions, 'options' );
-			}
+			$this->forget_cached_option( self::ENQUEUED_PROCESSORS_OPTION_NAME );
 			$current = $this->get_enqueued_processors();
 			$updated = $mutator( $current );
 			if ( $updated !== $current ) {
@@ -551,8 +546,25 @@ class BatchProcessingController {
 	 */
 	private function clear_processor_state( string $processor_class_name ): void {
 		$option_name = $this->get_processor_state_option_name( $processor_class_name );
+		$this->forget_cached_option( $option_name );
 		if ( false !== get_option( $option_name ) ) {
 			update_option( $option_name, array(), false );
+		}
+	}
+
+	/**
+	 * Drops this request's cached copy of an option so the next get_option() reads the database. 'notoptions' is shared
+	 * by every missing option, so it is only cleared when it lists this one, and never written back from a local copy.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @param string $option_name Option name.
+	 */
+	private function forget_cached_option( string $option_name ): void {
+		wp_cache_delete( $option_name, 'options' );
+		$notoptions = wp_cache_get( 'notoptions', 'options' );
+		if ( is_array( $notoptions ) && isset( $notoptions[ $option_name ] ) ) {
+			wp_cache_delete( 'notoptions', 'options' );
 		}
 	}
 
