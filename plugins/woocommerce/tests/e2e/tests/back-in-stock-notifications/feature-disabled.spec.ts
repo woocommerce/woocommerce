@@ -59,7 +59,9 @@ test.describe(
 
 				// The sub-options depend on stock management too.
 				await page
-					.getByRole( 'checkbox', { name: 'Enable stock management' } )
+					.getByRole( 'checkbox', {
+						name: 'Enable stock management',
+					} )
 					.uncheck();
 				await expect( enable ).toBeHidden();
 				await expect( allowSignups ).toBeHidden();
