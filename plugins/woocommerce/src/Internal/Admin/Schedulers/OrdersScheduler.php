@@ -718,7 +718,7 @@ AND status NOT IN ( 'wc-auto-draft', 'trash', 'auto-draft' )
 			$cursor_date = get_option( self::LAST_PROCESSED_ORDER_DATE_OPTION );
 			$cursor      = is_string( $cursor_date ) && '' !== $cursor_date
 				? array( $cursor_date, (int) get_option( self::LAST_PROCESSED_ORDER_ID_OPTION, 0 ) )
-				: array( null, null );
+				: array( self::get_default_cursor_date(), 0 );
 			self::schedule_action( self::PROCESS_PENDING_ORDERS_BATCH_ACTION, $cursor );
 		} elseif ( 'no' === $old_value && 'yes' === $new_value ) {
 			// Switching from immediate to scheduled import.
@@ -774,7 +774,7 @@ AND status NOT IN ( 'wc-auto-draft', 'trash', 'auto-draft' )
 	 * (compound cursor: date + ID) and imports them into the analytics tables.
 	 *
 	 * @internal
-	 * @param string|null $cursor_date Cursor date in 'Y-m-d H:i:s' format. Orders after this date will be processed.
+	 * @param string|null $cursor_date Cursor date in 'Y-m-d H:i:s' format. Orders after this date will be processed. Null for the recurring import, which reads the cursor from the options.
 	 * @param int|null    $cursor_id   Cursor order ID. Combined with $cursor_date to form compound cursor.
 	 * @return void
 	 */
@@ -783,14 +783,21 @@ AND status NOT IN ( 'wc-auto-draft', 'trash', 'auto-draft' )
 		$context = array( 'source' => 'wc-analytics-order-import' );
 
 		if ( self::is_importing() ) {
-			// No need to process if an import is already in progress.
+			// A one-off batch has no next run, so retry it rather than drop the orders it covers.
+			$action_hook = self::get_action( self::PROCESS_PENDING_ORDERS_BATCH_ACTION );
+			if ( null !== $cursor_date && null !== $action_hook ) {
+				$logger->info( 'Import is already in progress, retrying the batch in a minute.', $context );
+				ActionSchedulerUtil::schedule_single( time() + MINUTE_IN_SECONDS, $action_hook, array( $cursor_date, $cursor_id ), static::$group ?? '' );
+				return;
+			}
+
 			$logger->info( 'Import is already in progress, skipping batch import.', $context );
 			return;
 		}
 
 		// Load cursor position from options if not provided.
 		// If the cursor date is not provided, use the last 24 hours as the default since `action_scheduler_ensure_recurring_actions` runs daily so 24 hours is enough.
-		$default_cursor_date = gmdate( 'Y-m-d H:i:s', strtotime( '-24 hours' ) );
+		$default_cursor_date = self::get_default_cursor_date();
 		$cursor_date         = $cursor_date ?? get_option( self::LAST_PROCESSED_ORDER_DATE_OPTION, $default_cursor_date );
 		$cursor_id           = $cursor_id ?? (int) get_option( self::LAST_PROCESSED_ORDER_ID_OPTION, 0 );
 
@@ -874,6 +881,15 @@ AND status NOT IN ( 'wc-auto-draft', 'trash', 'auto-draft' )
 				array( $cursor_date, $cursor_id )
 			);
 		}
+	}
+
+	/**
+	 * Cursor date used when no import has recorded one yet: the last 24 hours.
+	 *
+	 * @return string Date in 'Y-m-d H:i:s' format, GMT.
+	 */
+	private static function get_default_cursor_date(): string {
+		return gmdate( 'Y-m-d H:i:s', strtotime( '-24 hours' ) );
 	}
 
 	/**
