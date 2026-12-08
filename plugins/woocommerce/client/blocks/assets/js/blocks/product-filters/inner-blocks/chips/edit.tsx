@@ -122,9 +122,17 @@ const Edit = ( props: EditProps ): JSX.Element => {
 		! hasVisualSwatches && borderProps.className,
 		! hasVisualSwatches && spacingProps.className
 	);
+	const { fontStyle, fontWeight, lineHeight } =
+		attributes.style?.typography ?? {};
 	const chipItemStyle = hasVisualSwatches
 		? undefined
-		: { ...borderProps.style, ...spacingProps.style };
+		: {
+				...borderProps.style,
+				...spacingProps.style,
+				fontStyle,
+				fontWeight,
+				lineHeight,
+			};
 	const loadingState = LOADING_WIDTHS.map( ( width, i ) => (
 		<div
 			className={ chipItemClassName }

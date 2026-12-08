@@ -4,6 +4,7 @@
  * Class WC_REST_Order_Refunds_Controller_Test.
  */
 
+use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Tests\Helpers\MetaDataAssertionTrait;
 
 /**
@@ -11,6 +12,84 @@ use Automattic\WooCommerce\Tests\Helpers\MetaDataAssertionTrait;
  */
 class WC_REST_Order_Refunds_V2_Controller_Test extends WC_REST_Unit_Test_Case {
 	use MetaDataAssertionTrait;
+
+	/**
+	 * @testdox Refund endpoints preserve the refund ID and payment outcome when a later callback fails.
+	 *
+	 * @dataProvider data_provider_refund_failure_endpoints
+	 * @param string $version        REST API version.
+	 * @param bool   $compute_totals Whether to compute line totals.
+	 */
+	public function test_create_refund_preserves_post_payment_error( string $version, bool $compute_totals ): void {
+		wp_set_current_user( 1 );
+		$order = WC_Helper_Order::create_order();
+		$order->set_payment_method( 'issue_71705' );
+		$order->set_status( OrderStatus::COMPLETED );
+		$order->save();
+
+		$gateway           = $this->getMockBuilder( WC_Payment_Gateway::class )->disableOriginalConstructor()->onlyMethods( array( 'supports', 'process_refund' ) )->getMock();
+		$gateway->id       = 'issue_71705';
+		$controller        = WC_Payment_Gateways::instance();
+		$original_gateways = $controller->payment_gateways();
+
+		$controller->payment_gateways[ $gateway->id ] = $gateway;
+		$gateway->method( 'supports' )->willReturn( true );
+		$gateway->expects( $this->once() )->method( 'process_refund' )->willReturn( true );
+		$failure = static function () {
+			throw new Exception( 'Notification service failed' );
+		};
+		add_action( 'woocommerce_order_partially_refunded', $failure );
+
+		try {
+			$request = new WP_REST_Request( 'POST', '/wc/' . $version . '/orders/' . $order->get_id() . '/refunds' );
+			$request->set_body_params(
+				array(
+					'amount'         => '1.00',
+					'api_refund'     => true,
+					'api_restock'    => false,
+					'compute_totals' => $compute_totals,
+				)
+			);
+			if ( $compute_totals ) {
+				$request->set_param(
+					'line_items',
+					array(
+						array(
+							'id'           => current( $order->get_items() )->get_id(),
+							'refund_total' => 1,
+						),
+					)
+				);
+			}
+			$response = $this->server->dispatch( $request );
+		} finally {
+			remove_action( 'woocommerce_order_partially_refunded', $failure );
+			$controller->payment_gateways = $original_gateways;
+		}
+
+		$this->assertSame( 500, $response->get_status(), wp_json_encode( $response->get_data() ) );
+		$data = $response->get_data();
+		$this->assertSame( 'woocommerce_refund_post_payment_error', $data['code'] );
+		$this->assertTrue( $data['data']['refunded_payment'] );
+		$refunds = wc_get_order( $order->get_id() )->get_refunds();
+		$this->assertCount( 1, $refunds );
+		$this->assertSame( $refunds[0]->get_id(), $data['data']['refund_id'] );
+		$this->assertStringContainsString( 'Do not refund again.', $data['message'] );
+	}
+
+	/**
+	 * Refund endpoint variants.
+	 *
+	 * @return array
+	 */
+	public static function data_provider_refund_failure_endpoints(): array {
+		return array(
+			'v1'                 => array( 'v1', false ),
+			'v2'                 => array( 'v2', false ),
+			'v3 legacy'          => array( 'v3', false ),
+			'v3 computed totals' => array( 'v3', true ),
+		);
+	}
 
 	/**
 	 * Test if line, fees and shipping items are all included in refund response.

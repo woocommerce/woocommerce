@@ -11,18 +11,23 @@ use WC_Unit_Test_Case;
 class ProductFilterChipsTest extends WC_Unit_Test_Case {
 
 	/**
-	 * @testdox Typography is applied to the wrapper and border radius to chip items.
+	 * @testdox Inherited typography is applied to the wrapper; border, font weight and line height to chip items.
 	 * @covers \Automattic\WooCommerce\Blocks\BlockTypes\ProductFilterChips::render
 	 */
-	public function test_renders_typography_on_wrapper_and_border_radius_on_items(): void {
+	public function test_renders_typography_on_wrapper_and_border_and_font_weight_on_items(): void {
 		$markup = $this->render_chips(
 			array(
 				'style' => array(
 					'border'     => array(
 						'radius' => '12px',
+						'width'  => '3px',
+						'style'  => 'dashed',
 					),
 					'typography' => array(
 						'textTransform' => 'uppercase',
+						'fontStyle'     => 'italic',
+						'fontWeight'    => '700',
+						'lineHeight'    => '1.8',
 					),
 				),
 			),
@@ -41,21 +46,33 @@ class ProductFilterChipsTest extends WC_Unit_Test_Case {
 
 		$this->assertStringContainsString( 'text-transform:uppercase', $wrapper_style, 'Wrapper should have text-transform: uppercase.' );
 		$this->assertStringContainsString( 'border-radius:12px', $item_style, 'Item should have border-radius: 12px.' );
-		$this->assertStringNotContainsString( 'border-radius', $wrapper_style, 'Wrapper should not have border-radius.' );
+		$this->assertStringContainsString( 'border-width:3px', $item_style, 'Item should have border-width: 3px.' );
+		$this->assertStringContainsString( 'border-style:dashed', $item_style, 'Item should have border-style: dashed.' );
+		$this->assertStringContainsString( 'font-style:italic', $item_style, 'Item should have font-style: italic, because buttons do not inherit it.' );
+		$this->assertStringContainsString( 'font-weight:700', $item_style, 'Item should have font-weight: 700, because buttons do not inherit it.' );
+		$this->assertStringContainsString( 'line-height:1.8', $item_style, 'Item should have line-height: 1.8, because buttons do not inherit it.' );
+		$this->assertStringNotContainsString( 'border', $wrapper_style, 'Wrapper should not have border styles.' );
+		$this->assertStringNotContainsString( 'font-weight', $wrapper_style, 'Wrapper should not have font-weight.' );
+		$this->assertStringNotContainsString( 'line-height', $wrapper_style, 'Wrapper should not have line-height.' );
 	}
 
 	/**
-	 * @testdox Padding and border radius are not applied to visual swatch chip items.
+	 * @testdox Padding, border, font weight and line height are not applied to visual swatch chip items.
 	 * @covers \Automattic\WooCommerce\Blocks\BlockTypes\ProductFilterChips::render
 	 */
 	public function test_does_not_apply_padding_or_border_radius_to_swatch_items(): void {
 		$markup = $this->render_chips(
 			array(
 				'style' => array(
-					'border'  => array(
+					'border'     => array(
 						'radius' => '0px',
+						'width'  => '3px',
 					),
-					'spacing' => array(
+					'typography' => array(
+						'fontWeight' => '700',
+						'lineHeight' => '1.8',
+					),
+					'spacing'    => array(
 						'padding' => array(
 							'top'    => '8px',
 							'right'  => '16px',
@@ -84,6 +101,9 @@ class ProductFilterChipsTest extends WC_Unit_Test_Case {
 		$this->assertStringContainsString( 'is-style-swatch', $markup, 'Visual items should use the swatch style.' );
 		$this->assertStringNotContainsString( 'border-radius', $item_style, 'Swatch items should not get an inline border radius.' );
 		$this->assertStringNotContainsString( 'padding-top', $item_style, 'Swatch items should not get inline padding.' );
+		$this->assertStringNotContainsString( 'border-width', $item_style, 'Swatch items should not get an inline border width.' );
+		$this->assertStringNotContainsString( 'font-weight', $item_style, 'Swatch items should not get an inline font weight.' );
+		$this->assertStringNotContainsString( 'line-height', $item_style, 'Swatch items should not get an inline line height.' );
 	}
 
 	/**
