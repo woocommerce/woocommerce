@@ -39,6 +39,9 @@
 			"aspectRatio": true,
 			"__experimentalSkipSerialization": true
 		},
+		"shadow": {
+			"__experimentalSkipSerialization": true
+		},
 		"email": true
 	},
 	"selectors": {

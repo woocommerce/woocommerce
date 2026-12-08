@@ -106,6 +106,11 @@ const Edit = ( {
 
 	const { product, isResolving } = useProduct( context.postId );
 
+	// The editor wrapper from useBlockProps already has the margin, so the
+	// inner image box must not get it again.
+	const { margin, ...spacingWithoutMargin } = attributes.style?.spacing ?? {};
+	const blockStyle = { ...attributes.style, spacing: spacingWithoutMargin };
+
 	return (
 		<div { ...blockProps }>
 			{ /* Don't show controls in product gallery as we rely on
@@ -167,6 +172,7 @@ const Edit = ( {
 			) }
 			<Block
 				{ ...{ ...attributes, ...context } }
+				style={ blockStyle }
 				showSaleBadge={ showSaleBadge }
 				isAdmin={ true }
 				product={ product }

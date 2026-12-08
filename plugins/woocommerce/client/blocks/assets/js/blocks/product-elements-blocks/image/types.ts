@@ -38,8 +38,11 @@ export interface BlockAttributes {
 	scale: 'cover' | 'contain' | 'fill';
 	// Aspect ratio of the image.
 	aspectRatio: string;
-	// Block style from dimensions support (not React CSSProperties).
-	style?: AspectRatioStyle;
+	// Block style from block supports (not React CSSProperties).
+	style?: AspectRatioStyle & {
+		shadow?: string;
+		spacing?: Record< string, unknown >;
+	};
 }
 
 export interface ProductImageContext extends ProductQueryContext {
