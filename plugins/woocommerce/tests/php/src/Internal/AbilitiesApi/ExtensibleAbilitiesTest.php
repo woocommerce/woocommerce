@@ -6213,8 +6213,8 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	 */
 	public function provider_object_types_for_simple_products(): array {
 		return array(
-			'include'       => array( array( 'include' => array( 'simple' ) ), 'Applies to: simple, and the types based on them.' ),
-			'exclude'       => array( array( 'exclude' => array( 'grouped', 'variable' ) ), 'Applies to every type except: grouped, variable, and the types based on them.' ),
+			'include'       => array( array( 'include' => array( 'simple' ) ), 'Applies to: simple.' ),
+			'exclude'       => array( array( 'exclude' => array( 'grouped', 'variable' ) ), 'Applies to every type except: grouped, variable.' ),
 			'exact include' => array(
 				array(
 					'include' => array( 'simple' ),

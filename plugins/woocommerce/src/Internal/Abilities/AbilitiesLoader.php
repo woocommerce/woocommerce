@@ -192,7 +192,7 @@ class AbilitiesLoader {
 			array(
 				'object_id_callback'    => $data_id,
 				'object_type_callback'  => $data_type,
-				'parent_types_callback' => array( __CLASS__, 'get_product_parent_types' ),
+				'parent_types_callback' => static fn( \WC_Product $product ): array => $product instanceof \WC_Product_Variation ? array( ProductType::VARIATION ) : array(),
 				'query_clauses'         => array( 'meta_query', 'tax_query', 'include_ids', 'exclude_ids' ),
 				'clean_cache_callback'  => array( __CLASS__, 'clean_product_cache' ),
 			)
@@ -284,35 +284,6 @@ class AbilitiesLoader {
 		$order->delete_meta_cache();
 		wc_get_container()->get( OrderCache::class )->remove( $id );
 		clean_post_cache( $id );
-	}
-
-	/**
-	 * The product types a product type is based on: the types whose class its class extends. A variation type
-	 * is based only on variation types, though `WC_Product_Variation` extends `WC_Product_Simple`, so a field
-	 * for simple products stays off variations. A candidate type without its own class is skipped, because
-	 * WooCommerce falls back to `WC_Product_Simple` for it.
-	 *
-	 * @internal
-	 *
-	 * @since 11.5.0
-	 *
-	 * @param string $product_type Product type, such as `subscription_variation`.
-	 * @return string[]
-	 */
-	public static function get_product_parent_types( string $product_type ): array {
-		$class        = \WC_Product_Factory::get_product_classname( 0, $product_type );
-		$is_variation = is_a( $class, \WC_Product_Variation::class, true );
-		$parents      = array();
-		foreach ( array_merge( array_keys( wc_get_product_types() ), array( ProductType::VARIATION ) ) as $candidate ) {
-			$candidate_class = \WC_Product_Factory::get_product_classname( 0, $candidate );
-			if ( $is_variation && ! is_a( $candidate_class, \WC_Product_Variation::class, true ) ) {
-				continue;
-			}
-			if ( ( ProductType::SIMPLE === $candidate || 'WC_Product_Simple' !== $candidate_class ) && is_subclass_of( $class, $candidate_class ) ) {
-				$parents[] = $candidate;
-			}
-		}
-		return $parents;
 	}
 
 	/**

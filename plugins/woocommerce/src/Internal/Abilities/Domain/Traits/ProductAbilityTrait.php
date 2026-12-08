@@ -2036,10 +2036,10 @@ trait ProductAbilityTrait {
 	 *
 	 * The variation schemas list a field for every `WC_Product_Variation`
 	 * subclass type, such as one from the `woocommerce_ability_variation_product_type`
-	 * filter. A field with an `exclude` list is listed unless it excludes the
-	 * `variation` type and the types based on it. With `exact`, a variation type
-	 * based on `variation` can still apply. A write still refuses the field when
-	 * it does not apply to the type of the variation.
+	 * filter. A field with an `exclude` list is listed unless it excludes
+	 * `variation`, which then covers every variation. With `exact`, a variation
+	 * of another type can still take it. A write still refuses the field when it
+	 * does not apply to the variation.
 	 *
 	 * @param array<string, mixed> $args Field arguments from `register_field()`.
 	 * @return bool
