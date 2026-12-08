@@ -45,6 +45,13 @@ class FulfillmentsCsvImporterControllerTest extends WC_Unit_Test_Case {
 	private $page_globals = array();
 
 	/**
+	 * Request URI before the test changed it.
+	 *
+	 * @var string|null
+	 */
+	private $request_uri;
+
+	/**
 	 * Create the fulfillments tables once, outside the test transaction.
 	 */
 	public static function setUpBeforeClass(): void {
@@ -62,6 +69,7 @@ class FulfillmentsCsvImporterControllerTest extends WC_Unit_Test_Case {
 			'pagenow'     => $GLOBALS['pagenow'] ?? null,
 			'plugin_page' => $GLOBALS['plugin_page'] ?? null,
 		);
+		$this->request_uri  = $_SERVER['REQUEST_URI'] ?? null; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput -- Kept as is and restored in tearDown().
 		$this->sut          = new FulfillmentsCsvImporterController();
 	}
 
@@ -71,6 +79,7 @@ class FulfillmentsCsvImporterControllerTest extends WC_Unit_Test_Case {
 	public function tearDown(): void {
 		try {
 			unset( $_GET['fulfillments_importer'], $_GET['action'], $GLOBALS['wp_importers'][ self::IMPORTER_ID ] );
+			$_SERVER['REQUEST_URI'] = $this->request_uri;
 			foreach ( $this->page_globals as $name => $value ) {
 				$GLOBALS[ $name ] = $value; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Restores the value from setUp().
 			}
@@ -282,7 +291,30 @@ class FulfillmentsCsvImporterControllerTest extends WC_Unit_Test_Case {
 
 		$settings = $this->enqueue_and_get_settings();
 
-		$this->assertSame( $expected, $settings['autoOpen'], 'Only the exact value "open" opens the wizard' );
+		$this->assertSame( $expected, $settings['autoOpen'], 'Only fulfillments_importer=open opens the wizard' );
+	}
+
+	/**
+	 * @testdox Should take the auto-open argument out of the request URI, which the list table builds its links from.
+	 */
+	public function test_enqueue_removes_the_auto_open_argument_from_the_request_uri(): void {
+		$_GET['fulfillments_importer'] = 'open';
+		$_SERVER['REQUEST_URI']        = '/wp-admin/admin.php?page=wc-orders&fulfillments_importer=open&paged=2';
+
+		$this->enqueue_and_get_settings();
+
+		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput -- Compared with the expected value only.
+		$this->assertSame( '/wp-admin/admin.php?page=wc-orders&paged=2', $_SERVER['REQUEST_URI'], 'Sort links and the bulk action referer must not open the wizard again' );
+	}
+
+	/**
+	 * @testdox Should load the right-to-left style file and the script translations.
+	 */
+	public function test_enqueue_sets_up_rtl_and_translations(): void {
+		$this->enqueue_and_get_settings();
+
+		$this->assertSame( 'replace', wp_styles()->get_data( self::HANDLE, 'rtl' ), 'A right-to-left site should get the -rtl style file' );
+		$this->assertSame( 'woocommerce', wp_scripts()->registered[ self::HANDLE ]->textdomain, 'The script strings should be translatable' );
 	}
 
 	/**
@@ -364,15 +396,20 @@ class FulfillmentsCsvImporterControllerTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should print a link to the orders list as the importer page body.
+	 * @testdox Should print a link to the orders list of the active order storage as the importer page body.
+	 * @testWith [true, "admin.php?page=wc-orders&fulfillments_importer=open"]
+	 *           [false, "edit.php?post_type=shop_order&fulfillments_importer=open"]
+	 *
+	 * @param bool   $hpos     Whether orders are stored in the HPOS tables.
+	 * @param string $expected Orders list path the page should link to.
 	 */
-	public function test_importer_page_links_to_the_orders_list(): void {
-		update_option( CustomOrdersTableController::CUSTOM_ORDERS_TABLE_USAGE_ENABLED_OPTION, 'yes' );
+	public function test_importer_page_links_to_the_orders_list( bool $hpos, string $expected ): void {
+		update_option( CustomOrdersTableController::CUSTOM_ORDERS_TABLE_USAGE_ENABLED_OPTION, $hpos ? 'yes' : 'no' );
 
 		ob_start();
 		$this->sut->render_importer_link();
 		$output = (string) ob_get_clean();
 
-		$this->assertStringContainsString( 'href="' . esc_url( admin_url( 'admin.php?page=wc-orders&fulfillments_importer=open' ) ) . '"', $output, 'The page should link to the orders list with the wizard open' );
+		$this->assertStringContainsString( 'href="' . esc_url( admin_url( $expected ) ) . '"', $output, 'The page should link to the orders list with the wizard open' );
 	}
 }

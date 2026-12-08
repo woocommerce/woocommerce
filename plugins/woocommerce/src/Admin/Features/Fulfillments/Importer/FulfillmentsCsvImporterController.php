@@ -85,6 +85,14 @@ class FulfillmentsCsvImporterController {
 		);
 		wp_style_add_data( self::ASSET_HANDLE, 'rtl', 'replace' );
 
+		$auto_open = $this->is_auto_open_requested();
+		if ( $auto_open && isset( $_SERVER['REQUEST_URI'] ) ) {
+			// The list table builds its sort links and the bulk action referer from the request URI.
+			// With the argument left in, the wizard would open again after a sort or a bulk action.
+			// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Written back as it came, minus one argument, like wp-admin/edit.php does for its notice arguments.
+			$_SERVER['REQUEST_URI'] = remove_query_arg( self::OPEN_QUERY_ARG, $_SERVER['REQUEST_URI'] );
+		}
+
 		WCAdminAssets::register_script( 'wp-admin-scripts', 'fulfillments-importer', true );
 		wp_localize_script(
 			self::ASSET_HANDLE,
@@ -93,7 +101,7 @@ class FulfillmentsCsvImporterController {
 				'importRoute' => '/wc/v3/fulfillments/import',
 				'chunkSize'   => FulfillmentsCsvImporter::resolve_chunk_size(),
 				'maxRows'     => FulfillmentsCsvImporter::MAX_IMPORT_ROWS,
-				'autoOpen'    => $this->is_auto_open_requested(),
+				'autoOpen'    => $auto_open,
 			)
 		);
 	}
@@ -145,7 +153,7 @@ class FulfillmentsCsvImporterController {
 	}
 
 	/**
-	 * Let WordPress strip the auto-open argument from the address bar and from the links it builds.
+	 * Let WordPress strip the auto-open argument from the address bar and from the pagination links.
 	 *
 	 * @internal
 	 *
