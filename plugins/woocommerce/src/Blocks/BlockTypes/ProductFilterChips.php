@@ -68,11 +68,14 @@ final class ProductFilterChips extends AbstractBlock {
 		$item_classes_and_styles = wp_parse_args(
 			$has_visual_swatches ? array() : wp_style_engine_get_styles(
 				array(
-					'border'  => array(
-						'radius' => $attributes['style']['border']['radius'] ?? null,
-					),
-					'spacing' => array(
+					'border'     => $attributes['style']['border'] ?? null,
+					'spacing'    => array(
 						'padding' => $attributes['style']['spacing']['padding'] ?? null,
+					),
+					'typography' => array(
+						'fontStyle'  => $attributes['style']['typography']['fontStyle'] ?? null,
+						'fontWeight' => $attributes['style']['typography']['fontWeight'] ?? null,
+						'lineHeight' => $attributes['style']['typography']['lineHeight'] ?? null,
 					),
 				)
 			),

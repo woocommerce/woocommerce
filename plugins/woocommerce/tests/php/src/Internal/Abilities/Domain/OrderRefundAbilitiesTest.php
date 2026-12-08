@@ -740,9 +740,9 @@ class OrderRefundAbilitiesTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should say not to refund again when a hook fails after the gateway refunded and wc_create_refund() deletes the refund.
+	 * @testdox Should keep the paid refund and say not to refund again when a hook fails after gateway success.
 	 */
-	public function test_reports_lost_refund_when_a_hook_fails_after_the_gateway(): void {
+	public function test_keeps_refund_when_a_hook_fails_after_the_gateway(): void {
 		$order = $this->create_order_without_lines();
 		add_action(
 			'woocommerce_order_partially_refunded',
@@ -760,12 +760,15 @@ class OrderRefundAbilitiesTest extends WC_Unit_Test_Case {
 		);
 
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_ability_order_refund_lost', $result->get_error_code() );
+		$this->assertSame( 'woocommerce_ability_order_refund_incomplete', $result->get_error_code() );
 		$this->assertStringContainsString( 'The payment gateway refunded the payment', $result->get_error_message() );
 		$this->assertStringContainsString( 'Do not refund again.', $result->get_error_message() );
 		$this->assertStringContainsString( 'Loyalty points service is down.', $result->get_error_message() );
 		$this->assertSame( array( '10' ), $this->gateway->refunded );
-		$this->assertCount( 0, wc_get_order( $order->get_id() )->get_refunds() );
+		$refunds = wc_get_order( $order->get_id() )->get_refunds();
+		$this->assertCount( 1, $refunds );
+		$this->assertSame( $refunds[0]->get_id(), $result->get_error_data()['refund_id'] );
+		$this->assertTrue( $result->get_error_data()['refunded_payment'] );
 	}
 
 	/**
@@ -1276,7 +1279,10 @@ class OrderRefundAbilitiesTest extends WC_Unit_Test_Case {
 		$this->assertWPError( $result );
 		$this->assertSame( 'woocommerce_ability_order_refund_incomplete', $result->get_error_code() );
 		$this->assertSame( $refunds[0]->get_id(), $result->get_error_data()['refund_id'] );
-		$this->assertStringContainsString( 'Refund ' . $refunds[0]->get_id() . ' is still on the order', $result->get_error_message() );
+		$this->assertStringContainsString(
+			$refund_payment ? 'processing refund ' . $refunds[0]->get_id() : 'Refund ' . $refunds[0]->get_id() . ' is still on the order',
+			$result->get_error_message()
+		);
 		$this->assertStringContainsString( 'Loyalty points service is down.', $result->get_error_message() );
 		$this->assertStringNotContainsString( 'manually', $result->get_error_message() );
 	}
