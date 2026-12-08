@@ -36,13 +36,6 @@ class ProductPageIntegration {
 	private array $rendered = array();
 
 	/**
-	 * Products whose add-to-cart form hook rendered the form, cleared by the simple product hook that follows it.
-	 *
-	 * @var array<int, bool>
-	 */
-	private array $rendered_by_form_hook = array();
-
-	/**
 	 * IDs from the template that a form on the page already uses.
 	 *
 	 * @var array<string, bool>
@@ -80,8 +73,7 @@ class ProductPageIntegration {
 	 * Constructor.
 	 */
 	public function __construct() {
-		// After the simple product template, at 30, so it can tell whether the template's form hook rendered the form.
-		add_action( 'woocommerce_simple_add_to_cart', array( $this, 'maybe_render_form' ), 31 );
+		add_action( 'woocommerce_simple_add_to_cart', array( $this, 'maybe_render_form' ), 30 );
 		add_action( 'woocommerce_after_add_to_cart_form', array( $this, 'maybe_render_form' ), 30 );
 		add_filter( 'render_block_' . self::ADD_TO_CART_WITH_OPTIONS_BLOCK, array( $this, 'render_form_after_add_to_cart_with_options' ), 10, 3 );
 	}
@@ -100,25 +92,18 @@ class ProductPageIntegration {
 			return;
 		}
 
+		// Each classic add-to-cart form gets its own form. Inside the simple product hook, that hook renders it
+		// after the template, whether or not the template printed an add-to-cart form.
+		if ( 'woocommerce_simple_add_to_cart' !== current_action() && doing_action( 'woocommerce_simple_add_to_cart' ) ) {
+			return;
+		}
+
 		global $product;
 		if ( ! is_a( $product, 'WC_Product' ) || ! $this->should_render_form( $product ) ) {
 			return;
 		}
 
-		// Each classic add-to-cart form gets its own form. The simple product hook only covers a template that
-		// printed no add-to-cart form, as otherwise the form hook inside it already rendered one.
-		$product_id = $product->get_id();
-		if ( 'woocommerce_simple_add_to_cart' === current_action() ) {
-			$rendered_by_form_hook = isset( $this->rendered_by_form_hook[ $product_id ] );
-			unset( $this->rendered_by_form_hook[ $product_id ] );
-			if ( $rendered_by_form_hook ) {
-				return;
-			}
-		} else {
-			$this->rendered_by_form_hook[ $product_id ] = true;
-		}
-
-		$this->rendered[ $product_id ] = true;
+		$this->rendered[ $product->get_id() ] = true;
 
 		wp_enqueue_script( 'wc-back-in-stock-form' );
 		$this->render_form( $product, $this->is_visible_on_load( $product ) );
