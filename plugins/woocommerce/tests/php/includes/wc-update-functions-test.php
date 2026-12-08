@@ -396,7 +396,7 @@ class WC_Update_Functions_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox wc_update_1150_enable_stock_notification_signups() turns sign-ups on only while Back in Stock Notifications is off.
+	 * @testdox wc_update_1150_enable_stock_notification_signups() turns sign-ups on only while back in stock notifications are off.
 	 *
 	 * @testWith ["no", "no", "yes"]
 	 *           [null, "no", "yes"]

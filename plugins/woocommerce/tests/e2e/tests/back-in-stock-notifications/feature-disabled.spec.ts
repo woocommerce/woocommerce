@@ -45,7 +45,7 @@ test.describe(
 				);
 
 				const enable = page.getByRole( 'checkbox', {
-					name: 'Enable Back in Stock Notifications',
+					name: 'Enable back in stock notifications',
 				} );
 				const allowSignups = page.getByRole( 'checkbox', {
 					name: 'Let customers sign up to be notified when products in your store are restocked.',

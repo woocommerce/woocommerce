@@ -460,7 +460,7 @@ class WC_Settings_Products extends WC_Settings_Page {
 				// Back in stock notifications, listed whether or not the feature is enabled, so it can be switched on here.
 				array(
 					'title'   => __( 'Back in stock notifications', 'woocommerce' ),
-					'desc'    => __( 'Enable Back in Stock Notifications', 'woocommerce' ),
+					'desc'    => __( 'Enable back in stock notifications', 'woocommerce' ),
 					'id'      => StockNotifications::ENABLE_OPTION_NAME,
 					'default' => 'no',
 					'type'    => 'checkbox',

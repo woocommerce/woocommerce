@@ -1371,7 +1371,7 @@ class WC_Install {
 	}
 
 	/**
-	 * Enable Back in Stock Notifications for new shops, with sign-ups, double opt-in and login required.
+	 * Enable back in stock notifications for new shops, with sign-ups, double opt-in and login required.
 	 *
 	 * @since 10.2.0
 	 *

@@ -122,7 +122,7 @@ class SettingsController {
 
 				array(
 					'title'   => __( 'Require double opt-in to sign up', 'woocommerce' ),
-					'desc'    => __( 'To complete the sign-up process, customers must follow a verification link sent to their e-mail after submitting the sign-up form.', 'woocommerce' ),
+					'desc'    => __( 'To complete the sign-up process, customers must follow a verification link sent to their email after submitting the sign-up form.', 'woocommerce' ),
 					'id'      => 'woocommerce_customer_stock_notifications_require_double_opt_in',
 					'default' => 'no',
 					'type'    => 'checkbox',
