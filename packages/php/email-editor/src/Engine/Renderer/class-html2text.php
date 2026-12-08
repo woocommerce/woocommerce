@@ -308,6 +308,64 @@ class Html2Text {
 		return $text;
 	}
 
+	// phpcs:disable WordPress.NamingConventions.ValidVariableName.UsedPropertyNotSnakeCase -- DOM properties.
+
+	/**
+	 * Get the first rendered text that follows a node within its parent.
+	 *
+	 * Steps into elements, so `<img><span> Text</span>` gives " Text", and back out
+	 * of them, but not past the node's own parent. Comments, text that renders to
+	 * nothing and whitespace the converter drops are skipped. The text is passed
+	 * through render_text(), so a non-breaking space comes back as a space.
+	 *
+	 * @param \DOMNode $node The node to look after.
+	 * @return string The following text, or '' when there is none.
+	 */
+	private static function text_after( \DOMNode $node ): string {
+		$cursor = $node;
+		$next   = $node->nextSibling;
+		while ( true ) {
+			while ( null === $next ) {
+				$cursor = $cursor->parentNode;
+				if ( null === $cursor || $cursor === $node->parentNode ) {
+					return '';
+				}
+				$next = $cursor->nextSibling;
+			}
+			if ( $next instanceof \DOMText && ! self::is_dropped_whitespace( $next ) ) {
+				$text = self::render_text( $next->wholeText );
+				if ( '' !== $text ) {
+					return $text;
+				}
+			}
+			$cursor = $next;
+			$next   = $next instanceof \DOMElement && $next->hasChildNodes() ? $next->firstChild : $next->nextSibling;
+		}
+	}
+
+	/**
+	 * Is this whitespace-only text dropped from the output?
+	 *
+	 * The converter drops whitespace-only text that has nothing but more
+	 * whitespace-only text after it in its parent.
+	 *
+	 * @param \DOMText $text The text node.
+	 * @return bool True if the text emits nothing.
+	 */
+	private static function is_dropped_whitespace( \DOMText $text ): bool {
+		if ( ! self::is_whitespace( $text->wholeText ) ) {
+			return false;
+		}
+		for ( $n = $text->nextSibling; null !== $n; $n = $n->nextSibling ) {
+			if ( ! ( $n instanceof \DOMText && self::is_whitespace( $n->wholeText ) ) ) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	// phpcs:enable WordPress.NamingConventions.ValidVariableName.UsedPropertyNotSnakeCase
+
 	/**
 	 * Get the next child name
 	 *
@@ -616,19 +674,11 @@ class Html2Text {
 
 			case 'img':
 				// Pad the [title]/[alt] token so it doesn't run into the text after it
-				// ("[Logo]Welcome"). Skip the pad when the next text already starts with
-				// whitespace or &nbsp;: whitespace is collapsed only within one text node,
-				// so padding there would leave a double space. Comments emit nothing, so
-				// look past them to the text that follows.
-				// phpcs:ignore WordPress.NamingConventions.ValidVariableName.UsedPropertyNotSnakeCase
-				$next = $node->nextSibling;
-				while ( $next instanceof \DOMComment ) {
-					// phpcs:ignore WordPress.NamingConventions.ValidVariableName.UsedPropertyNotSnakeCase
-					$next = $next->nextSibling;
-				}
-				// phpcs:ignore WordPress.NamingConventions.ValidVariableName.UsedPropertyNotSnakeCase
-				$next_text = $next instanceof \DOMText ? $next->wholeText : '';
-				$pad       = preg_match( '/^[\s\x{00A0}]/u', $next_text ) ? '' : ' ';
+				// ("[Logo]Welcome"). Skip the pad when that text already starts with
+				// whitespace: whitespace is collapsed only within one text node, so
+				// padding there would leave a double space.
+				$next_text = self::text_after( $node );
+				$pad       = strspn( $next_text, " \t\n\r\0\x0B\f", 0, 1 ) > 0 ? '' : ' ';
 				if ( $node instanceof \DOMElement && $node->getAttribute( 'title' ) ) {
 					$output = '[' . $node->getAttribute( 'title' ) . ']' . $pad;
 				} elseif ( $node instanceof \DOMElement && $node->getAttribute( 'alt' ) ) {
