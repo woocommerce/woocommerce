@@ -86,6 +86,8 @@ class OrderRestApi implements RegisterHooksInterface {
 			$is_unchanged = isset( $stored_values[ $field_id ] ) && $stored_values[ $field_id ] === $submitted_value;
 
 			if ( $is_unchanged ) {
+				// `meta_data` is written to the order before this filter runs, so a different value sent there for the same field is replaced.
+				$order->update_meta_data( $meta_key, $submitted_value );
 				continue;
 			}
 

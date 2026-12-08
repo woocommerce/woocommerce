@@ -156,6 +156,27 @@ class OrderRestApiTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should keep the stored value when regulatory_fields sends it unchanged and meta_data sends another value.
+	 */
+	public function test_update_unchanged_property_wins_over_meta(): void {
+		$order = $this->create_order_with_tax_id( '52998224725' );
+
+		$body     = array(
+			'meta_data'         => array(
+				array(
+					'key'   => self::META_KEY,
+					'value' => 'not-a-cpf',
+				),
+			),
+			'regulatory_fields' => array( 'br_tax_id' => '52998224725' ),
+		);
+		$response = $this->update_order( $order, $body );
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( '52998224725', wc_get_order( $order->get_id() )->get_meta( self::META_KEY ) );
+	}
+
+	/**
 	 * @testdox Should create an order delivered to Brazil with or without the value, which is not required over REST.
 	 *
 	 * @testWith [{}, ""]
