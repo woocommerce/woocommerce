@@ -80,7 +80,19 @@ class MappingResolverTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should still map an internal product meta key to meta when an override asks for it.
+	 * @testdox Should skip headers named after any product data key, whatever their case, when UNKNOWN_META is requested.
+	 */
+	public function test_resolve_skips_product_data_key_headers_in_meta_mode(): void {
+		$headers = array( '_name', '_status', '_catalog_visibility', '_REGULAR_PRICE', '_product_url' );
+		$result  = $this->sut->resolve( $headers, array(), MappingResolver::UNKNOWN_META );
+
+		$this->assertSame( $headers, $result['internal'] );
+		$this->assertSame( array(), $result['unknown'] );
+		$this->assertSame( array_fill_keys( $headers, '' ), $result['mapping'] );
+	}
+
+	/**
+	 * @testdox Should leave an explicit override that names an internal meta key as given.
 	 */
 	public function test_resolve_keeps_an_explicit_internal_meta_key_override(): void {
 		$result = $this->sut->resolve( array( '_regular_price' ), array( '_regular_price' => 'meta:_regular_price' ), MappingResolver::UNKNOWN_META );

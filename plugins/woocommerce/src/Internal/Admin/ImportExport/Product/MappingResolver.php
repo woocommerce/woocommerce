@@ -55,7 +55,7 @@ final class MappingResolver {
 	private ?array $valid_targets = null;
 
 	/**
-	 * Cache of the product data store's internal meta keys, such as `_regular_price`, keyed by meta key.
+	 * Cache of the lowercased meta keys that store product fields, such as `_regular_price`, keyed by meta key.
 	 *
 	 * @var array<string, bool>|null
 	 */
@@ -68,7 +68,7 @@ final class MappingResolver {
 	 * applies overrides on top, and resolves headers that neither auto-map
 	 * nor have an override according to `$unknown_mode`. In meta mode, a header that names an internal
 	 * product meta key, such as `_regular_price`, is skipped and listed in `internal`, because writing it as
-	 * meta would overwrite the product field it stores. An explicit `meta:` override still maps it.
+	 * meta would overwrite the product field it stores.
 	 *
 	 * @since 11.5.0
 	 *
@@ -296,7 +296,10 @@ final class MappingResolver {
 	}
 
 	/**
-	 * Whether a meta key is one the product data store keeps for a product field, such as `_regular_price`.
+	 * Whether a meta key stores a product field, such as `_regular_price`, so writing it as meta would set that field.
+	 *
+	 * Besides the data stores' fixed lists, `WC_Data` treats `_` plus any product data key (`_name`, `_status`) as
+	 * internal once a saved product is read, so those count too. The match ignores case.
 	 *
 	 * @param string $key Meta key.
 	 *
@@ -304,10 +307,21 @@ final class MappingResolver {
 	 */
 	private function is_internal_meta_key( string $key ): bool {
 		if ( null === $this->internal_meta_keys ) {
-			$this->internal_meta_keys = array_fill_keys( \WC_Data_Store::load( 'product' )->get_internal_meta_keys(), true );
+			$keys = array_merge(
+				\WC_Data_Store::load( 'product' )->get_internal_meta_keys(),
+				\WC_Data_Store::load( 'product-variation' )->get_internal_meta_keys()
+			);
+
+			foreach ( array( \WC_Product_Simple::class, \WC_Product_Variable::class, \WC_Product_Grouped::class, \WC_Product_External::class, \WC_Product_Variation::class ) as $class ) {
+				foreach ( ( new $class() )->get_data_keys() as $data_key ) {
+					$keys[] = '_' . $data_key;
+				}
+			}
+
+			$this->internal_meta_keys = array_fill_keys( array_map( 'strtolower', $keys ), true );
 		}
 
-		return isset( $this->internal_meta_keys[ $key ] );
+		return isset( $this->internal_meta_keys[ strtolower( $key ) ] );
 	}
 
 	/**

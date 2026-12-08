@@ -92,7 +92,7 @@ final class ImportCommand {
 	 * : Column overrides: `Header=target,...`, inline JSON, or `@file.json`. Target `-` skips a column. Headers must match the CSV exactly, including case. Use JSON for headers that contain a comma.
 	 *
 	 * [--map-unknown=<mode>]
-	 * : What to do with CSV columns that have no known target. With `meta`, a column named after an internal product meta key, such as `_regular_price`, is still skipped so it cannot overwrite a product field; map it with `--mapping` to import it anyway.
+	 * : What to do with CSV columns that have no known target. With `meta`, a column named after an internal product meta key, such as `_regular_price`, is still skipped so it cannot overwrite a product field; to import it, map it to its product field with `--mapping`, such as `_regular_price=regular_price`.
 	 * ---
 	 * default: skip
 	 * options:
@@ -396,7 +396,7 @@ final class ImportCommand {
 		}
 
 		if ( ! empty( $resolved['internal'] ) ) {
-			WP_CLI::warning( sprintf( 'Column(s) %s match internal product meta keys and were skipped, so they cannot overwrite product fields. Map them with --mapping to import them.', implode( ', ', $resolved['internal'] ) ) );
+			WP_CLI::warning( sprintf( 'Column(s) %s match internal product meta keys and were skipped, so they cannot overwrite product fields. To import them, map each to its product field with --mapping, such as _regular_price=regular_price.', implode( ', ', $resolved['internal'] ) ) );
 		}
 
 		if ( $options['show_mapping'] ) {
@@ -430,7 +430,7 @@ final class ImportCommand {
 	}
 
 	/**
-	 * Run the import with a progress bar and report the outcome.
+	 * Run the import, with a progress bar for the table format, and report the outcome.
 	 *
 	 * @param string $file    The validated (or spooled) CSV file path.
 	 * @param array  $mapping Header => target mapping.
