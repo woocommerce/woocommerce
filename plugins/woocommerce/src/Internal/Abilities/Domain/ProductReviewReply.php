@@ -10,6 +10,7 @@ namespace Automattic\WooCommerce\Internal\Abilities\Domain;
 use Automattic\WooCommerce\Abilities\ActionableAbility;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\DomainAbilityHelpers;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\ProductReviewAbilityTrait;
+use Automattic\Jetpack\Constants;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -174,10 +175,22 @@ class ProductReviewReply extends ActionableAbility {
 
 		$stored = get_comment( (int) $reply_id );
 		if ( ! $stored instanceof \WP_Comment ) {
+			if ( Constants::is_true( 'WC_USE_TRANSACTIONS' ) ) {
+				return new \WP_Error(
+					'woocommerce_ability_product_review_reply_failed',
+					__( 'The reply could not be read back after it was added, so it was not saved.', 'woocommerce' ),
+					array( 'status' => 500 )
+				);
+			}
 			return new \WP_Error(
 				'woocommerce_ability_product_review_reply_failed',
-				__( 'The reply was added, but it could not be read back.', 'woocommerce' ),
-				array( 'status' => 500 )
+				/* translators: %d: comment ID. */
+				sprintf( __( 'Reply %d was added, but it could not be read back.', 'woocommerce' ), (int) $reply_id ),
+				array(
+					'status' => 500,
+					'saved'  => true,
+					'id'     => (int) $reply_id,
+				)
 			);
 		}
 
@@ -188,8 +201,8 @@ class ProductReviewReply extends ActionableAbility {
 
 		// wp_new_comment() turns the reply into a top-level comment when the review left approved or held meanwhile.
 		if ( (int) $subject->comment_parent !== $review_id ) {
-			// Without WC_USE_TRANSACTIONS the rollback keeps the comment, so delete it here.
-			if ( ! wp_delete_comment( (int) $reply_id, true ) ) {
+			// Without WC_USE_TRANSACTIONS the error keeps the comment, so delete it here.
+			if ( ! Constants::is_true( 'WC_USE_TRANSACTIONS' ) && ! wp_delete_comment( (int) $reply_id, true ) ) {
 				return new \WP_Error(
 					'woocommerce_ability_product_review_reply_failed',
 					/* translators: %d: comment ID. */

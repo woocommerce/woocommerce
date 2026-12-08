@@ -155,6 +155,7 @@ class ProductReviewReplyTest extends \WC_Unit_Test_Case {
 	/**
 	 * @testdox Should keep no reply when the review is moderated during the reply, or report the reply it could not delete, with transactions $transactions.
 	 * @testWith [true, false]
+	 *           [true, true]
 	 *           [false, false]
 	 *           [false, true]
 	 *
@@ -183,11 +184,12 @@ class ProductReviewReplyTest extends \WC_Unit_Test_Case {
 			)
 		);
 
+		$kept = $delete_fails && ! $transactions;
 		$this->assertWPError( $result );
-		$this->assertSame( $delete_fails ? 'woocommerce_ability_product_review_reply_failed' : 'woocommerce_ability_product_review_not_approved', $result->get_error_code() );
-		$this->assertSame( $delete_fails, $result->get_error_data()['saved'] ?? false );
+		$this->assertSame( $kept ? 'woocommerce_ability_product_review_reply_failed' : 'woocommerce_ability_product_review_not_approved', $result->get_error_code() );
+		$this->assertSame( $kept, $result->get_error_data()['saved'] ?? false );
 		$this->assertSame(
-			$delete_fails ? 1 : 0,
+			$kept ? 1 : 0,
 			(int) get_comments(
 				array(
 					'post_id' => $this->product_id,
@@ -198,6 +200,38 @@ class ProductReviewReplyTest extends \WC_Unit_Test_Case {
 			),
 			'Only a reply that could not be deleted stays.'
 		);
+	}
+
+	/**
+	 * @testdox Should report the stored reply only when it stays after a failed read-back, with transactions $transactions.
+	 * @testWith [true]
+	 *           [false]
+	 *
+	 * @param bool $transactions Whether WC_USE_TRANSACTIONS is on.
+	 */
+	public function test_reply_not_read_back( bool $transactions ): void {
+		Constants::set_constant( 'WC_USE_TRANSACTIONS', $transactions );
+		$review = $this->review();
+		add_action( 'comment_post', static fn() => add_filter( 'get_comment', '__return_null' ), PHP_INT_MAX );
+
+		$result = $this->sut->execute(
+			array(
+				'id'      => $review,
+				'content' => 'Thanks!',
+			)
+		);
+		remove_all_filters( 'get_comment' );
+
+		$replies = get_comments(
+			array(
+				'parent' => $review,
+				'status' => 'all',
+				'fields' => 'ids',
+			)
+		);
+		$this->assertWPError( $result );
+		$this->assertCount( $transactions ? 0 : 1, $replies );
+		$this->assertSame( $transactions ? null : $replies[0], $result->get_error_data()['id'] ?? null );
 	}
 
 	/**
