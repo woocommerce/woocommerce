@@ -103,7 +103,8 @@ class McpEndpointRemovalTest extends WC_Unit_Test_Case {
 		$this->assertStringContainsString( 'WooCommerce MCP has been removed.', $output );
 		$this->assertStringContainsString( McpEndpointRemoval::DOCS_URL, $output );
 		$this->assertStringContainsString( 'Install MCP Adapter', $output, 'Should link to the installer when no MCP adapter is loaded' );
-		$this->assertStringContainsString( 'tab=plugin-information&amp;plugin=mcp-adapter', $output, 'Should link to the MCP Adapter plugin details, not a search' );
+		// The notice's KSES pass encodes & as &amp; before WordPress 7.2 and as &#38; from 7.2 on, so compare decoded HTML.
+		$this->assertStringContainsString( 'tab=plugin-information&plugin=mcp-adapter', html_entity_decode( $output, ENT_QUOTES | ENT_HTML401 ), 'Should link to the MCP Adapter plugin details, not a search' );
 		$this->assertStringContainsString( 'class="thickbox open-plugin-details-modal"', $output, 'Should open the plugin details in a modal' );
 		$this->assertStringContainsString( 'wc-hide-notice=' . McpEndpointRemoval::REMOVED_NOTICE, $output );
 	}
@@ -163,7 +164,8 @@ class McpEndpointRemovalTest extends WC_Unit_Test_Case {
 		$this->sut->handle_admin_enqueue_scripts();
 
 		$this->assertStringContainsString( 'Activate MCP Adapter', $output );
-		$this->assertStringContainsString( 'action=activate&amp;plugin=mcp-adapter%2Fmcp-adapter.php', $output );
+		// The notice's KSES pass encodes & as &amp; before WordPress 7.2 and as &#38; from 7.2 on, so compare decoded HTML.
+		$this->assertStringContainsString( 'action=activate&plugin=mcp-adapter%2Fmcp-adapter.php', html_entity_decode( $output, ENT_QUOTES | ENT_HTML401 ) );
 		$this->assertStringContainsString( '_wpnonce=', $output, 'The activation link should carry a nonce' );
 		$this->assertStringNotContainsString( 'Install MCP Adapter', $output );
 		$this->assertFalse( wp_script_is( 'plugin-install', 'enqueued' ), 'The modal scripts are only needed for the install link' );
