@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Import orders changed before switching Analytics Updates to Immediately and quickly back to Scheduled, instead of skipping them.
