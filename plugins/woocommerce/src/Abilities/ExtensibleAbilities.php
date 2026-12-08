@@ -138,6 +138,11 @@ class ExtensibleAbilities {
 	 *                                          returns `get_type()`, its `product_term` the taxonomy, its `coupon` the
 	 *                                          discount type, its `customer` the user role and its `product_review`
 	 *                                          the comment type.
+	 *     @type callable $parent_types_callback Optional. Receives an object type and returns the types it is based
+	 *                                          on, so a field that lists a type also matches the types based on it.
+	 *                                          Core's `product` returns the types whose class the type's class
+	 *                                          extends, such as `variation` for `subscription_variation`. Without it,
+	 *                                          types match only exactly.
 	 *     @type string[] $query_clauses        Optional. Clauses that the list ability of the resource runs, such as
 	 *                                          `meta_query`, `tax_query`, `include_ids` and `exclude_ids`. A query
 	 *                                          filter can return only these. Without it, a filter can return any clause.
@@ -171,9 +176,11 @@ class ExtensibleAbilities {
 			$args['query_clauses'] = array_values( $args['query_clauses'] );
 		}
 
-		if ( isset( $args['clean_cache_callback'] ) && ! is_callable( $args['clean_cache_callback'] ) ) {
-			wc_doing_it_wrong( __METHOD__, sprintf( 'The "clean_cache_callback" argument of the "%s" resource must be callable.', $resource_name ), '11.5.0' );
-			return;
+		foreach ( array( 'clean_cache_callback', 'parent_types_callback' ) as $callback ) {
+			if ( isset( $args[ $callback ] ) && ! is_callable( $args[ $callback ] ) ) {
+				wc_doing_it_wrong( __METHOD__, sprintf( 'The "%1$s" argument of the "%2$s" resource must be callable.', $callback, $resource_name ), '11.5.0' );
+				return;
+			}
 		}
 
 		self::$resources[ $resource_name ] = self::$resources[ $resource_name ] ?? $args;
@@ -219,7 +226,10 @@ class ExtensibleAbilities {
 	 *                                  - `array( 'include' => array( 'simple', 'subscription' ) )`: only these types.
 	 *                                  - `array( 'exclude' => array( 'variation' ) )`: every type except these,
 	 *                                    also the types that other extensions register later.
-	 *                                  A field with both `include` and `exclude` is refused. The abilities leave the
+	 *                                  A field with both `include` and `exclude` is refused. A listed type also
+	 *                                  matches the types based on it, as the `parent_types_callback` of the resource
+	 *                                  returns them: a product field that excludes `variation` also leaves out
+	 *                                  `subscription_variation`. Add `'exact' => true` to match the listed types only. The abilities leave the
 	 *                                  field out of the objects it does not apply to, and an ability that writes the
 	 *                                  resource refuses a write to them. The write is checked against the type after
 	 *                                  Core's changes and before any field is staged, so a type that a `stage_callback`
@@ -361,7 +371,12 @@ class ExtensibleAbilities {
 			}
 		}
 		if ( isset( $args['object_types'] ) ) {
-			$object_types = $args['object_types'];
+			$exact        = is_array( $args['object_types'] ) ? ( $args['object_types']['exact'] ?? false ) : false;
+			$object_types = is_array( $args['object_types'] ) ? array_diff_key( $args['object_types'], array( 'exact' => true ) ) : $args['object_types'];
+			if ( ! is_bool( $exact ) ) {
+				wc_doing_it_wrong( __METHOD__, 'The "exact" key of the "object_types" argument must be true or false.', '11.5.0' );
+				return;
+			}
 			if ( is_array( $object_types ) && isset( $object_types['include'], $object_types['exclude'] ) ) {
 				wc_doing_it_wrong( __METHOD__, 'The "object_types" argument has both "include" and "exclude". Use "include" to list the only types the field applies to, or "exclude" to list the types it does not apply to.', '11.5.0' );
 				return;
@@ -372,7 +387,10 @@ class ExtensibleAbilities {
 				wc_doing_it_wrong( __METHOD__, 'The "object_types" argument must be an array with an "include" or an "exclude" list of object types, such as array( "include" => array( "simple" ) ).', '11.5.0' );
 				return;
 			}
-			$args['object_types'] = array( $mode => array_values( $types ) );
+			$args['object_types'] = array(
+				$mode   => array_values( $types ),
+				'exact' => $exact,
+			);
 		}
 		if ( isset( self::$fields[ $args['resource'] ][ $args['namespace'] ][ $args['field'] ] ) ) {
 			wc_doing_it_wrong(
@@ -1176,10 +1194,28 @@ class ExtensibleAbilities {
 	 * @return bool
 	 */
 	public static function field_applies_to_type( array $args, string $object_type ): bool {
-		if ( isset( $args['object_types']['exclude'] ) ) {
-			return ! in_array( $object_type, $args['object_types']['exclude'], true );
+		if ( empty( $args['object_types'] ) ) {
+			return true;
 		}
-		return empty( $args['object_types']['include'] ) || in_array( $object_type, $args['object_types']['include'], true );
+		$types = empty( $args['object_types']['exact'] ) ? array_merge( array( $object_type ), self::get_parent_types( $args['resource'], $object_type ) ) : array( $object_type );
+		if ( isset( $args['object_types']['exclude'] ) ) {
+			return empty( array_intersect( $types, $args['object_types']['exclude'] ) );
+		}
+		return ! empty( array_intersect( $types, $args['object_types']['include'] ) );
+	}
+
+	/**
+	 * The types an object type is based on, from the `parent_types_callback` of its resource. Empty when the
+	 * resource has no such callback.
+	 *
+	 * @param string $resource_name Resource of the type.
+	 * @param string $object_type   Object type, as the `object_type_callback` of the resource returns it.
+	 * @return string[]
+	 */
+	private static function get_parent_types( string $resource_name, string $object_type ): array {
+		$callback = self::get_registered_resource( $resource_name )['parent_types_callback'] ?? null;
+		$parents  = null === $callback ? array() : call_user_func( $callback, $object_type );
+		return is_array( $parents ) ? array_filter( $parents, 'is_string' ) : array();
 	}
 
 	/**
@@ -1194,15 +1230,22 @@ class ExtensibleAbilities {
 	 * @return string
 	 */
 	public static function describe_object_types( array $args ): string {
+		if ( empty( $args['object_types'] ) ) {
+			return '';
+		}
+		$based_on = empty( $args['object_types']['exact'] ) && isset( self::get_registered_resource( $args['resource'] )['parent_types_callback'] );
 		if ( isset( $args['object_types']['exclude'] ) ) {
-			/* translators: %s: Comma-separated list of object types. */
-			return sprintf( __( 'Applies to every type except: %s.', 'woocommerce' ), implode( ', ', $args['object_types']['exclude'] ) );
+			return $based_on
+				/* translators: %s: Comma-separated list of object types. */
+				? sprintf( __( 'Applies to every type except: %s, and the types based on them.', 'woocommerce' ), implode( ', ', $args['object_types']['exclude'] ) )
+				/* translators: %s: Comma-separated list of object types. */
+				: sprintf( __( 'Applies to every type except: %s.', 'woocommerce' ), implode( ', ', $args['object_types']['exclude'] ) );
 		}
-		if ( isset( $args['object_types']['include'] ) ) {
+		return $based_on
 			/* translators: %s: Comma-separated list of object types. */
-			return sprintf( __( 'Applies to: %s.', 'woocommerce' ), implode( ', ', $args['object_types']['include'] ) );
-		}
-		return '';
+			? sprintf( __( 'Applies to: %s, and the types based on them.', 'woocommerce' ), implode( ', ', $args['object_types']['include'] ) )
+			/* translators: %s: Comma-separated list of object types. */
+			: sprintf( __( 'Applies to: %s.', 'woocommerce' ), implode( ', ', $args['object_types']['include'] ) );
 	}
 
 	/**

@@ -2192,6 +2192,14 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 			'exclude map'         => array( array( 'exclude' => array( 'type' => 'simple' ) ), $must ),
 			'empty array'         => array( array(), $must ),
 			'object'              => array( new \stdClass(), $must ),
+			'exact only'          => array( array( 'exact' => true ), $must ),
+			'exact not a boolean' => array(
+				array(
+					'include' => array( 'simple' ),
+					'exact'   => 'yes',
+				),
+				'"exact" key of the "object_types" argument must be true or false',
+			),
 		);
 	}
 
@@ -6205,8 +6213,15 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	 */
 	public function provider_object_types_for_simple_products(): array {
 		return array(
-			'include' => array( array( 'include' => array( 'simple' ) ), 'Applies to: simple.' ),
-			'exclude' => array( array( 'exclude' => array( 'grouped', 'variable' ) ), 'Applies to every type except: grouped, variable.' ),
+			'include'       => array( array( 'include' => array( 'simple' ) ), 'Applies to: simple, and the types based on them.' ),
+			'exclude'       => array( array( 'exclude' => array( 'grouped', 'variable' ) ), 'Applies to every type except: grouped, variable, and the types based on them.' ),
+			'exact include' => array(
+				array(
+					'include' => array( 'simple' ),
+					'exact'   => true,
+				),
+				'Applies to: simple.',
+			),
 		);
 	}
 
@@ -6636,6 +6651,52 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 
 		$this->assertInstanceOf( TestVariationProduct::class, wc_get_product( $variation->get_id() ) );
 		$this->assertSame( 'test_variation', $read['products'][0]['type'] );
+	}
+
+	/**
+	 * @testdox Should leave a field that excludes variation off a variation subclass, unless the field is exact.
+	 */
+	public function test_excluding_variation_covers_its_subclasses_unless_exact(): void {
+		$this->register_variation_subclass();
+		$this->add_test_action(
+			'woocommerce_extensible_abilities_init',
+			static function () {
+				$fields = array(
+					'not_on_variations'       => false,
+					'not_on_plain_variations' => true,
+				);
+				foreach ( $fields as $field => $exact ) {
+					ExtensibleAbilities::register_field(
+						array(
+							'resource'      => 'product',
+							'namespace'     => 'typed-ext',
+							'field'         => $field,
+							'output_schema' => array( 'type' => 'string' ),
+							'object_types'  => array(
+								'exclude' => array( 'variation' ),
+								'exact'   => $exact,
+							),
+							'get_callback'  => static fn() => 'value',
+						)
+					);
+				}
+			}
+		);
+		$this->reset_registries();
+
+		$parent_product = new TestVariableProduct();
+		$parent_product->set_name( 'Test variable' );
+		$parent_product->save();
+		$variation = new \WC_Product_Variation();
+		$variation->set_parent_id( $parent_product->get_id() );
+		$variation->save();
+
+		$read   = $this->run_ability( 'woocommerce/products-query', array( 'id' => $variation->get_id() ) );
+		$output = $this->get_ability( 'woocommerce/product-create' )['output_schema']['properties']['variations']['items']['properties']['extensions']['properties'];
+
+		$this->assertSame( array( 'not_on_plain_variations' => 'value' ), $read['products'][0]['extensions']['typed-ext'] );
+		$this->assertArrayNotHasKey( 'not_on_variations', $output['typed-ext']['properties'] );
+		$this->assertArrayHasKey( 'not_on_plain_variations', $output['typed-ext']['properties'] );
 	}
 
 	/**
