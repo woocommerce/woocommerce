@@ -242,6 +242,10 @@ class CheckoutSchema extends AbstractSchema {
 			'redirect_url'    => $payment_result->redirect_url,
 		] : null;
 
+		// Values typed after the order was created stay in the session until the order is placed again, so they win over the stored ones.
+		$regulatory_fields = wc_get_container()->get( RegulatoryFields::class );
+		$regulatory_values = array_merge( $regulatory_fields->get_order_values( $order ), $regulatory_fields->get_session_values() );
+
 		return [
 			'order_id'           => $order->get_id(),
 			'status'             => $order->get_status(),
@@ -254,7 +258,7 @@ class CheckoutSchema extends AbstractSchema {
 			'payment_method'     => $order->get_payment_method(),
 			'payment_result'     => $payment_result,
 			'additional_fields'  => (object) $this->get_additional_fields_response( $order ),
-			'regulatory_fields'  => (object) wc_get_container()->get( RegulatoryFields::class )->get_order_values( $order ),
+			'regulatory_fields'  => (object) $regulatory_values,
 			'__experimentalCart' => $cart ? (object) $this->cart_schema->get_item_response( $cart ) : null,
 			self::EXTENDING_KEY  => $this->get_extended_data( self::IDENTIFIER ),
 		];

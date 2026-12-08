@@ -7598,6 +7598,33 @@ class Checkout extends \WP_Test_REST_TestCase {
 	}
 
 	/**
+	 * @testdox While a failed order is retried, a PUT and a later GET return the CPF/CNPJ typed since, not the one stored on the order.
+	 */
+	public function test_retry_returns_tax_id_typed_after_order_was_created() {
+		$fail_payment = function () {
+			throw new \Automattic\WooCommerce\StoreApi\Exceptions\RouteException( 'woocommerce_rest_checkout_payment_failed', 'Payment failed.', 400 );
+		};
+		add_action( 'woocommerce_store_api_checkout_order_processed', $fail_payment );
+		$failed_response = rest_get_server()->dispatch( $this->build_brazil_checkout_post_request( array( 'regulatory_fields' => array( 'br_tax_id' => '529.982.247-25' ) ) ) );
+		remove_action( 'woocommerce_store_api_checkout_order_processed', $fail_payment );
+
+		$this->assertSame( 400, $failed_response->get_status(), print_r( $failed_response->get_data(), true ) );
+		$this->assertGreaterThan( 0, (int) WC()->session->get( 'store_api_draft_order' ), 'The failed order stays in the session to be retried.' );
+
+		$put_request = new \WP_REST_Request( 'PUT', '/wc/store/v1/checkout' );
+		$put_request->set_header( 'Nonce', wp_create_nonce( 'wc_store_api' ) );
+		$put_request->set_body_params( array( 'regulatory_fields' => array( 'br_tax_id' => '11.222.333/0001-81' ) ) );
+		$put_response = rest_get_server()->dispatch( $put_request );
+
+		$get_request = new \WP_REST_Request( 'GET', '/wc/store/v1/checkout' );
+		$get_request->set_header( 'Nonce', wp_create_nonce( 'wc_store_api' ) );
+		$get_response = rest_get_server()->dispatch( $get_request );
+
+		$this->assertSame( '11.222.333/0001-81', $put_response->get_data()['regulatory_fields']->br_tax_id );
+		$this->assertSame( '11.222.333/0001-81', $get_response->get_data()['regulatory_fields']->br_tax_id );
+	}
+
+	/**
 	 * @testdox An order shipped outside Brazil does not store a submitted CPF/CNPJ.
 	 */
 	public function test_post_outside_brazil_ignores_tax_id() {
