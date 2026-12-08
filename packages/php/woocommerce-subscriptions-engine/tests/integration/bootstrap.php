@@ -62,18 +62,13 @@ class SubscriptionsEngineTestsBootstrap {
 		require_once $this->wp_tests_dir . '/includes/functions.php';
 
 		tests_add_filter( 'muplugins_loaded', array( $this, 'load_dependencies' ) );
+		tests_add_filter( 'setup_theme', array( $this, 'install_woocommerce' ) );
 
 		if ( ! defined( 'WP_TESTS_PHPUNIT_POLYFILLS_PATH' ) ) {
 			define( 'WP_TESTS_PHPUNIT_POLYFILLS_PATH', __DIR__ . '/../../vendor/yoast/phpunit-polyfills/phpunitpolyfills-autoload.php' );
 		}
 
 		require_once $this->wp_tests_dir . '/includes/bootstrap.php';
-
-		// Install WooCommerce so its tables and runtime (order classes, logger)
-		// are available to the engine's integration layer.
-		if ( class_exists( \WC_Install::class ) ) {
-			\WC_Install::install();
-		}
 
 		// Install once, outside any test transaction, so the init-hook installer
 		// short-circuits during tests and DDL never breaks rollback isolation.
@@ -99,6 +94,26 @@ class SubscriptionsEngineTestsBootstrap {
 		// activating it as a WordPress plugin.
 		require_once $this->plugin_dir . '/vendor/autoload.php';
 		Package::init();
+	}
+
+	/**
+	 * Install WooCommerce so its tables, roles and runtime (order classes, logger) are
+	 * available to the engine's integration layer.
+	 *
+	 * Runs on `setup_theme`, during the WordPress test bootstrap, the same way WooCommerce's
+	 * own test suite installs it. Installing after the bootstrap leaves the test users
+	 * without the WooCommerce roles and capabilities on WordPress 7.2.
+	 */
+	public function install_woocommerce(): void {
+		if ( ! class_exists( \WC_Install::class ) ) {
+			return;
+		}
+
+		\WC_Install::install();
+
+		// Reload the roles so the capabilities added by the install apply, see https://core.trac.wordpress.org/ticket/28374.
+		$GLOBALS['wp_roles'] = null; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+		wp_roles();
 	}
 
 	/**
