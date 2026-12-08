@@ -54,7 +54,7 @@ class StockNotifications implements RegisterHooksInterface {
 		add_action( 'woocommerce_installed', array( $this, 'on_install_or_update' ) );
 		add_action( FeaturesController::FEATURE_ENABLED_CHANGED_ACTION, array( $this, 'on_feature_enabled_changed' ), 10, 2 );
 		add_action( 'update_option_woocommerce_manage_stock', array( $this, 'on_manage_stock_changed' ), 10, 2 );
-		add_filter( 'woocommerce_admin_settings_sanitize_option_woocommerce_customer_stock_notifications_unverified_deletions_days_threshold', array( SettingsController::class, 'sanitize_unverified_deletion_days_threshold' ) );
+		add_filter( 'woocommerce_admin_settings_sanitize_option_woocommerce_customer_stock_notifications_unverified_deletions_days_threshold', array( SettingsController::class, 'sanitize_deletion_days' ) );
 	}
 
 	/**

@@ -166,6 +166,49 @@ class SettingsController {
 	}
 
 	/**
+	 * Add a 'Customer stock notifications' section to Products settings.
+	 *
+	 * @deprecated 11.5.0 The settings moved to Products > Inventory, so there is no section to add.
+	 *
+	 * @param array $sections Products settings sections.
+	 * @return array Products settings sections, unchanged.
+	 */
+	public function add_customer_stock_notifications_section( $sections ) {
+		wc_deprecated_function( __METHOD__, '11.5.0' );
+		return $sections;
+	}
+
+	/**
+	 * Add the Customer Stock Notifications settings.
+	 *
+	 * @deprecated 11.5.0 Use SettingsController::get_inventory_settings() instead.
+	 *
+	 * @param array  $settings Original settings.
+	 * @param string $section_id Settings section identifier.
+	 * @return array Original settings, unchanged.
+	 */
+	public function add_customer_stock_notifications_settings( $settings, $section_id ) {
+		wc_deprecated_function( __METHOD__, '11.5.0', __CLASS__ . '::get_inventory_settings()' );
+		unset( $section_id ); // Kept for the original signature.
+		return $settings;
+	}
+
+	/**
+	 * Sanitize the unverified sign-up deletion threshold.
+	 *
+	 * @deprecated 11.5.0 Use SettingsController::sanitize_deletion_days() instead.
+	 *
+	 * @since 11.3.0
+	 *
+	 * @param mixed $value The value about to be saved.
+	 * @return mixed
+	 */
+	public function sanitize_unverified_deletion_days_threshold( $value ) {
+		wc_deprecated_function( __METHOD__, '11.5.0', __CLASS__ . '::sanitize_deletion_days()' );
+		return self::sanitize_deletion_days( $value );
+	}
+
+	/**
 	 * Store negative values of the unverified sign-up deletion threshold as 0, which turns the cleanup off.
 	 *
 	 * An empty value is kept as is, since it also means off. Hooked by StockNotifications::register(),
@@ -173,12 +216,12 @@ class SettingsController {
 	 *
 	 * @internal
 	 *
-	 * @since 11.3.0
+	 * @since 11.5.0
 	 *
 	 * @param mixed $value The value about to be saved.
 	 * @return mixed
 	 */
-	public static function sanitize_unverified_deletion_days_threshold( $value ) {
+	public static function sanitize_deletion_days( $value ) {
 		if ( null === $value || '' === $value ) {
 			return $value;
 		}
