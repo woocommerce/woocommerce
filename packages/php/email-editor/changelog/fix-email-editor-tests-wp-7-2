@@ -1,0 +1,4 @@
+Significance: patch
+Type: dev
+Comment: Update email editor integration tests for WordPress 7.2 HTML output; no production change.
+
