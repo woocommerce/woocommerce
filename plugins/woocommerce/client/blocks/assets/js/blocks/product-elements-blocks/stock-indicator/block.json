@@ -2,7 +2,7 @@
 	"name": "woocommerce/product-stock-indicator",
 	"icon": "info",
 	"title": "Product Stock Indicator",
-	"description": "Let shoppers know a product's stock status, such as in stock, low stock, out of stock, or on backorder.",
+	"description": "Display the stock status of a product.",
 	"category": "woocommerce-product-elements",
 	"attributes": {
 		"isDescendantOfAllProducts": {

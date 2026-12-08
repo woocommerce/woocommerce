@@ -1214,7 +1214,7 @@ Displays the SKU of a product.
 
 ## Product Stock Indicator - woocommerce/product-stock-indicator
 
-Let shoppers know a product's stock status, such as in stock, low stock, out of stock, or on backorder.
+Display the stock status of a product.
 
 - **Name:** woocommerce/product-stock-indicator
 - **Category:** woocommerce-product-elements
