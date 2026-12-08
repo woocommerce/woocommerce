@@ -215,7 +215,7 @@ class ProductPageIntegrationTest extends WC_Unit_Test_Case {
 	 */
 	public function test_form_is_rendered_after_each_variable_add_to_cart_form(): void {
 		wp_set_current_user( 0 ); // Guests get the email field and its label.
-		$this->create_and_visit_variable_product();
+		$product_id = $this->create_and_visit_variable_product();
 
 		ob_start();
 		woocommerce_template_single_add_to_cart();
@@ -224,10 +224,12 @@ class ProductPageIntegrationTest extends WC_Unit_Test_Case {
 
 		$this->assertSame( 2, substr_count( $markup, 'class="wc_bis_form"' ) );
 		$first_form = strpos( $markup, 'class="wc_bis_form"' );
-		$this->assertTrue( strpos( $markup, 'class="variations_form' ) < $first_form && $first_form < strrpos( $markup, 'class="variations_form' ) );
+		$this->assertLessThan( $first_form, strpos( $markup, 'class="variations_form' ) );
+		$this->assertLessThan( strrpos( $markup, 'class="variations_form' ), $first_form );
 
 		preg_match_all( '/\sid="(wc_bis_(?:form_heading|email)_[^"]+)"/', $markup, $ids );
 		preg_match_all( '/\s(?:aria-labelledby|for)="(wc_bis_(?:form_heading|email)_[^"]+)"/', $markup, $references );
+		$this->assertSame( "wc_bis_form_heading_{$product_id}", $ids[1][0], 'The first form should keep the template IDs.' );
 		$this->assertCount( 4, array_unique( $ids[1] ) );
 		$this->assertSame( $ids[1], $references[1] );
 	}

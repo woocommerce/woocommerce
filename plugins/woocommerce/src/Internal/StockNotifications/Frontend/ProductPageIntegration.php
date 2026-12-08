@@ -36,6 +36,20 @@ class ProductPageIntegration {
 	private array $rendered = array();
 
 	/**
+	 * Products whose add-to-cart form hook rendered the form, cleared by the simple product hook that follows it.
+	 *
+	 * @var array<int, bool>
+	 */
+	private array $rendered_by_form_hook = array();
+
+	/**
+	 * IDs from the template that a form on the page already uses.
+	 *
+	 * @var array<string, bool>
+	 */
+	private array $printed_ids = array();
+
+	/**
 	 * The eligibility service instance.
 	 *
 	 * @var EligibilityService
@@ -66,7 +80,8 @@ class ProductPageIntegration {
 	 * Constructor.
 	 */
 	public function __construct() {
-		add_action( 'woocommerce_simple_add_to_cart', array( $this, 'maybe_render_form' ), 30 );
+		// After the simple product template, at 30, so it can tell whether the template's form hook rendered the form.
+		add_action( 'woocommerce_simple_add_to_cart', array( $this, 'maybe_render_form' ), 31 );
 		add_action( 'woocommerce_after_add_to_cart_form', array( $this, 'maybe_render_form' ), 30 );
 		add_filter( 'render_block_' . self::ADD_TO_CART_WITH_OPTIONS_BLOCK, array( $this, 'render_form_after_add_to_cart_with_options' ), 10, 3 );
 	}
@@ -90,13 +105,20 @@ class ProductPageIntegration {
 			return;
 		}
 
-		// Each classic add-to-cart form gets its own form. The simple product template fires the add-to-cart form hooks
-		// for a product it can sell and the form renders after them, so the simple product hook only covers the rest.
-		if ( 'woocommerce_simple_add_to_cart' === current_action() && $product->is_purchasable() && $product->is_in_stock() ) {
-			return;
+		// Each classic add-to-cart form gets its own form. The simple product hook only covers a template that
+		// printed no add-to-cart form, as otherwise the form hook inside it already rendered one.
+		$product_id = $product->get_id();
+		if ( 'woocommerce_simple_add_to_cart' === current_action() ) {
+			$rendered_by_form_hook = isset( $this->rendered_by_form_hook[ $product_id ] );
+			unset( $this->rendered_by_form_hook[ $product_id ] );
+			if ( $rendered_by_form_hook ) {
+				return;
+			}
+		} else {
+			$this->rendered_by_form_hook[ $product_id ] = true;
 		}
 
-		$this->rendered[ $product->get_id() ] = true;
+		$this->rendered[ $product_id ] = true;
 
 		wp_enqueue_script( 'wc-back-in-stock-form' );
 		$this->render_form( $product, $this->is_visible_on_load( $product ) );
@@ -432,23 +454,35 @@ class ProductPageIntegration {
 				$html->set_attribute( 'data-bis-signed-up-variations', (string) wp_json_encode( $signed_up_variation_ids ) );
 			}
 
-			// A page can show a form per add-to-cart form, so the template's IDs and the references to them get a per-form suffix.
+			// A page can show a form per add-to-cart form, so an ID an earlier form used, and the references to it, get a suffix.
 			foreach ( array( 'id', 'for', 'aria-labelledby' ) as $attribute ) {
 				$value = $html->get_attribute( $attribute );
 				if ( ! is_string( $value ) || false === strpos( $value, 'wc_bis_' ) ) {
 					continue;
 				}
 
-				$tokens = explode( ' ', $value );
+				$tokens = preg_split( '/\s+/', trim( $value ) );
+				if ( ! is_array( $tokens ) ) {
+					continue;
+				}
+
+				$changed = false;
 				foreach ( $tokens as $index => $token ) {
 					if ( 0 === strpos( $token, 'wc_bis_' ) ) {
-						$ids[ $token ]    = $ids[ $token ] ?? wp_unique_id( $token . '_' );
+						$ids[ $token ]    = $ids[ $token ] ?? ( isset( $this->printed_ids[ $token ] ) ? wp_unique_id( $token . '_' ) : $token );
+						$changed          = $changed || $ids[ $token ] !== $token;
 						$tokens[ $index ] = $ids[ $token ];
 					}
 				}
-				$html->set_attribute( $attribute, implode( ' ', $tokens ) );
+
+				// Left as is unless an ID changed, so a page with one form gets the template's markup untouched.
+				if ( $changed ) {
+					$html->set_attribute( $attribute, implode( ' ', $tokens ) );
+				}
 			}
 		}
+
+		$this->printed_ids += array_fill_keys( array_keys( $ids ), true );
 
 		echo $html->get_updated_html(); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Template markup, the attributes are escaped by the tag processor.
 	}
