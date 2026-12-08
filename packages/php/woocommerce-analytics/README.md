@@ -139,7 +139,7 @@ When WP Consent API is not active, the package defaults to allowing all tracking
 
 ### Order References
 
-Purchase events carry `order_id`, a random reference stored only in the order's `_wc_analytics_order_ref` meta. They also still carry the order number as `oi`; the order confirmation view event carries the WooCommerce order ID as `oi` and no `order_id`. Tools > Erase Personal Data and order anonymization remove the reference while a plugin that loads this package is active, even when the store no longer tracks. To resolve a reference, match it against the `Order_Reference::META_KEY` order meta. Woo Ads replaces `order_id` with its own reference, stored under its own meta key.
+Purchase events carry `order_id`, a random reference stored only in the order's `_wc_analytics_order_ref` meta. They also still carry the order number as `oi`; the order confirmation view event carries the WooCommerce order ID as `oi` and no `order_id`. Tools > Erase Personal Data and order anonymization remove the reference while a plugin that loads this package is active, even when the store no longer tracks. To resolve a reference, match it against the `Order_Reference::META_KEY` order meta. On WooCommerce 10.3 and older, an HPOS copy of the order made before the erasure can keep the reference, because syncing from posts storage there does not delete meta. A plugin that replaces `order_id` through `jetpack_woocommerce_analytics_event_props` must erase its own value, since erasing this meta does not unlink events that carry it.
 
 ### Page Names
 

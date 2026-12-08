@@ -301,6 +301,9 @@ class WC_REST_Order_Refunds_V1_Controller extends WC_REST_Orders_V1_Controller {
 		) );
 
 		if ( is_wp_error( $refund ) ) {
+			if ( 'woocommerce_refund_post_payment_error' === $refund->get_error_code() ) {
+				return $refund;
+			}
 			return new WP_Error( 'woocommerce_rest_cannot_create_order_refund', $refund->get_error_message(), 500 );
 		}
 

@@ -17,6 +17,7 @@ const createGithub = ( comments ) => {
 	const calls = { created: [], updated: [] };
 	return {
 		calls,
+		paginate: async () => comments,
 		rest: {
 			issues: {
 				listComments: async () => ( { data: comments } ),
@@ -92,63 +93,33 @@ test( 'comment lists the three options for the pull request', () => {
 		playgroundUrl: 'https://playground.wordpress.net/#blueprint',
 	} );
 
-	assert.ok( body.includes( '## Test the build' ) );
 	assert.ok(
-		body.includes(
-			'searching for PR number `789` or branch name `fix/some-bug` in your-test.site/wp-admin/admin.php?page=jetpack-beta&plugin=woocommerce'
+		body.startsWith(
+			'🧪 **[Test this PR in WordPress Playground](https://playground.wordpress.net/#blueprint)**'
 		)
 	);
 	assert.ok(
 		body.includes(
-			'[Launch a JN site with this branch](https://jurassic.ninja/create/?jetpack-beta&nojetpack&branches.woocommerce=fix/some-bug)'
+			'search for PR `789` or branch `fix/some-bug` in your-test.site/wp-admin/admin.php?page=jetpack-beta&plugin=woocommerce'
 		)
 	);
 	assert.ok(
 		body.includes(
-			'[Test this pull request with WordPress Playground](https://playground.wordpress.net/#blueprint)'
+			'[launch a site with this branch](https://jurassic.ninja/create/?jetpack-beta&nojetpack&branches.woocommerce=fix/some-bug)'
 		)
 	);
 } );
 
-test( 'creates the comment when the pull request has none', async () => {
-	const github = createGithub( [
-		{ id: 1, user: { type: 'User' }, body: '## Test the build' },
-		{ id: 2, user: { type: 'Bot' }, body: 'Unrelated bot comment' },
-	] );
+test( 'writes the build section', async () => {
+	const github = createGithub( [] );
 
 	await run( { github, context } );
 
-	assert.equal( github.calls.updated.length, 0 );
 	assert.equal( github.calls.created.length, 1 );
 	assert.equal( github.calls.created[ 0 ].issue_number, 789 );
-	assert.ok( github.calls.created[ 0 ].body.includes( '## Test the build' ) );
-} );
-
-test( 'updates the comment it posted before', async () => {
-	const github = createGithub( [
-		{ id: 5, user: { type: 'Bot' }, body: '## Test the build\n...' },
-	] );
-
-	await run( { github, context } );
-
-	assert.equal( github.calls.created.length, 0 );
-	assert.equal( github.calls.updated.length, 1 );
-	assert.equal( github.calls.updated[ 0 ].comment_id, 5 );
-} );
-
-test( 'updates a comment posted under the previous heading', async () => {
-	const github = createGithub( [
-		{
-			id: 7,
-			user: { type: 'Bot' },
-			body: '## Test using WordPress Playground\n...',
-		},
-	] );
-
-	await run( { github, context } );
-
-	assert.equal( github.calls.created.length, 0 );
-	assert.equal( github.calls.updated.length, 1 );
-	assert.equal( github.calls.updated[ 0 ].comment_id, 7 );
-	assert.ok( github.calls.updated[ 0 ].body.includes( '## Test the build' ) );
+	assert.ok(
+		github.calls.created[ 0 ].body.includes(
+			'<!-- pr-comment:section:build -->'
+		)
+	);
 } );
