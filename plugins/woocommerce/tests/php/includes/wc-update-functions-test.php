@@ -398,30 +398,55 @@ class WC_Update_Functions_Test extends \WC_Unit_Test_Case {
 	/**
 	 * @testdox wc_update_1150_enable_stock_notification_signups() turns sign-ups on only while Back in Stock Notifications is off.
 	 *
-	 * @testWith ["no", false, "yes"]
-	 *           [null, false, "yes"]
-	 *           ["yes", false, "no"]
-	 *           ["no", true, "no"]
+	 * @testWith ["no", "no", "yes"]
+	 *           [null, "no", "yes"]
+	 *           ["no", null, "yes"]
+	 *           ["no", "yes", "yes"]
+	 *           ["yes", "no", "no"]
+	 *           ["yes", null, false]
 	 *
-	 * @param string|null $feature  The feature option, or null when unset.
-	 * @param bool        $alpha    Whether the alpha constant is on.
-	 * @param string      $expected The expected sign-ups option.
+	 * @param string|null  $feature  The feature option, or null when unset.
+	 * @param string|null  $signups  The sign-ups option, or null when unset.
+	 * @param string|false $expected The expected sign-ups option.
 	 */
-	public function test_wc_update_1150_enable_stock_notification_signups( ?string $feature, bool $alpha, string $expected ): void {
+	public function test_wc_update_1150_enable_stock_notification_signups( ?string $feature, ?string $signups, $expected ): void {
 		include_once WC_ABSPATH . 'includes/wc-update-functions.php';
 
 		null === $feature ? delete_option( 'woocommerce_feature_customer_stock_notifications_enabled' ) : update_option( 'woocommerce_feature_customer_stock_notifications_enabled', $feature );
-		update_option( 'woocommerce_customer_stock_notifications_allow_signups', 'no' );
-		if ( $alpha ) {
-			Constants::set_constant( 'WOOCOMMERCE_BIS_ALPHA_ENABLED', true );
-		}
+		null === $signups ? delete_option( 'woocommerce_customer_stock_notifications_allow_signups' ) : update_option( 'woocommerce_customer_stock_notifications_allow_signups', $signups );
 
 		wc_update_1150_enable_stock_notification_signups();
 
 		$this->assertSame( $expected, get_option( 'woocommerce_customer_stock_notifications_allow_signups' ) );
+	}
 
-		Constants::clear_single_constant( 'WOOCOMMERCE_BIS_ALPHA_ENABLED' );
-		delete_option( 'woocommerce_customer_stock_notifications_allow_signups' );
+	/**
+	 * @testdox wc_update_1150_enable_stock_notification_signups() ignores a leftover alpha constant, which the 11.2.0 update already copied into the option.
+	 */
+	public function test_wc_update_1150_enable_stock_notification_signups_ignores_alpha_constant(): void {
+		include_once WC_ABSPATH . 'includes/wc-update-functions.php';
+
+		update_option( 'woocommerce_feature_customer_stock_notifications_enabled', 'no' );
+		update_option( 'woocommerce_customer_stock_notifications_allow_signups', 'no' );
+		Constants::set_constant( 'WOOCOMMERCE_BIS_ALPHA_ENABLED', true );
+
+		try {
+			wc_update_1150_enable_stock_notification_signups();
+		} finally {
+			Constants::clear_single_constant( 'WOOCOMMERCE_BIS_ALPHA_ENABLED' );
+		}
+
+		$this->assertSame( 'yes', get_option( 'woocommerce_customer_stock_notifications_allow_signups' ) );
+	}
+
+	/**
+	 * @testdox wc_update_1150_enable_stock_notification_signups() is registered under the 11.5.0 db update.
+	 */
+	public function test_wc_update_1150_enable_stock_notification_signups_is_registered(): void {
+		$callbacks = \WC_Install::get_db_update_callbacks();
+
+		$this->assertArrayHasKey( '11.5.0', $callbacks );
+		$this->assertContains( 'wc_update_1150_enable_stock_notification_signups', $callbacks['11.5.0'] );
 	}
 
 	/**
