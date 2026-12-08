@@ -1,7 +1,6 @@
 <?php
 namespace Automattic\WooCommerce\Blocks\BlockTypes;
 
-use Automattic\WooCommerce\Blocks\Utils\StyleAttributesUtils;
 /**
  * ProductRating class.
  */
@@ -73,9 +72,6 @@ class ProductRating extends AbstractBlock {
 			$product_rating                           = $product->get_average_rating();
 			$is_descendent_of_single_product_template = ! isset( $block->context['queryId'] ) && is_product() && get_queried_object_id() === (int) $post_id;
 			$is_descendent_of_single_product_block    = ! isset( $block->context['queryId'] ) && ! $is_descendent_of_single_product_template;
-
-			$styles_and_classes            = StyleAttributesUtils::get_classes_and_styles_by_attributes( $attributes );
-			$text_align_styles_and_classes = StyleAttributesUtils::get_text_align_class_and_style( $attributes );
 
 			/**
 			 * Filter the output from wc_get_rating_html.
@@ -153,23 +149,16 @@ class ProductRating extends AbstractBlock {
 				10
 			);
 
-			$classes = implode(
-				' ',
-				array_filter(
-					array(
-						'wc-block-components-product-rating wc-block-grid__product-rating',
-						esc_attr( $text_align_styles_and_classes['class'] ?? '' ),
-						esc_attr( $styles_and_classes['classes'] ),
-					)
-				)
-			);
+			$classes = 'wc-block-components-product-rating wc-block-grid__product-rating';
+			if ( ! empty( $attributes['textAlign'] ) ) {
+				$classes .= ' has-text-align-' . $attributes['textAlign'];
+			}
+			if ( ! empty( $attributes['fontSize'] ) ) {
+				// Preserve the legacy class for backward compatibility.
+				$classes .= ' has-font-size';
+			}
 
-			$wrapper_attributes = get_block_wrapper_attributes(
-				array(
-					'class' => $classes,
-					'style' => esc_attr( $styles_and_classes['styles'] ?? '' ),
-				)
-			);
+			$wrapper_attributes = get_block_wrapper_attributes( array( 'class' => $classes ) );
 
 			return sprintf(
 				'<div %1$s>

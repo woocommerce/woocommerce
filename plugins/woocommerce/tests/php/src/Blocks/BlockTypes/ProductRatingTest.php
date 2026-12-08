@@ -265,6 +265,52 @@ class ProductRatingTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Product Rating puts its color, font size, spacing and alignment on the wrapper, each once.
+	 */
+	public function test_render_applies_style_settings_to_wrapper_once(): void {
+		$product = $this->create_rated_product();
+		$parsed  = parse_blocks( '<!-- wp:woocommerce/product-rating {"textAlign":"center","style":{"color":{"text":"#d00000"},"typography":{"fontSize":"30px"},"spacing":{"padding":{"left":"5px"}}}} /-->' )[0];
+
+		$markup = ( new \WP_Block(
+			$parsed,
+			array(
+				'postId'  => $product->get_id(),
+				'queryId' => 1,
+			)
+		) )->render();
+
+		$wrapper = new \WP_HTML_Tag_Processor( $markup );
+		$this->assertTrue( $wrapper->next_tag(), 'Product Rating should render a wrapper element.' );
+		$this->assertTrue( $wrapper->has_class( 'has-text-align-center' ), 'The wrapper should carry the text alignment class.' );
+
+		$style = (string) $wrapper->get_attribute( 'style' );
+		$this->assertSame( 1, substr_count( $style, 'color:#d00000' ), 'The text color should be set once on the wrapper.' );
+		$this->assertSame( 1, substr_count( $style, 'font-size:' ), 'The font size should be set once on the wrapper.' );
+		$this->assertSame( 1, substr_count( $style, 'padding-left:5px' ), 'The padding should be set once on the wrapper.' );
+	}
+
+	/**
+	 * @testdox Product Rating keeps the legacy has-font-size class when a font size preset is picked.
+	 */
+	public function test_render_keeps_legacy_font_size_class_for_presets(): void {
+		$product = $this->create_rated_product();
+		$parsed  = parse_blocks( '<!-- wp:woocommerce/product-rating {"fontSize":"large"} /-->' )[0];
+
+		$markup = ( new \WP_Block(
+			$parsed,
+			array(
+				'postId'  => $product->get_id(),
+				'queryId' => 1,
+			)
+		) )->render();
+
+		$wrapper = new \WP_HTML_Tag_Processor( $markup );
+		$this->assertTrue( $wrapper->next_tag(), 'Product Rating should render a wrapper element.' );
+		$this->assertTrue( $wrapper->has_class( 'has-large-font-size' ), 'The wrapper should carry the preset font size class.' );
+		$this->assertTrue( $wrapper->has_class( 'has-font-size' ), 'The wrapper should keep the legacy has-font-size class.' );
+	}
+
+	/**
 	 * Create a published product that has one approved review.
 	 *
 	 * @return \WC_Product
