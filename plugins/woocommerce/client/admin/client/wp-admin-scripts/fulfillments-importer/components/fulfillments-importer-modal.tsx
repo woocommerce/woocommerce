@@ -42,6 +42,18 @@ const FulfillmentsImporterModal: React.FC< Props > = ( { onClose } ) => {
 	// stays on the import step, so that case has to be closable.
 	const canClose = state.step !== 'import' || state.error !== null;
 
+	// The window asks to close only after its closing animation. An import
+	// that started in that moment must keep the window open.
+	const canCloseRef = useRef( canClose );
+	useEffect( () => {
+		canCloseRef.current = canClose;
+	}, [ canClose ] );
+	const handleRequestClose = () => {
+		if ( canCloseRef.current ) {
+			onClose();
+		}
+	};
+
 	// A step change removes the button that was pressed, so move focus to the
 	// heading of the new step.
 	const bodyRef = useRef< HTMLDivElement >( null );
@@ -65,8 +77,9 @@ const FulfillmentsImporterModal: React.FC< Props > = ( { onClose } ) => {
 			className="woocommerce-fulfillment-importer-modal"
 			overlayClassName="woocommerce-fulfillment-importer-overlay"
 			title={ __( 'Import fulfillments', 'woocommerce' ) }
-			onRequestClose={ onClose }
-			shouldCloseOnClickOutside={ canClose }
+			onRequestClose={ handleRequestClose }
+			// The window fills its overlay, so there is no outside to click.
+			shouldCloseOnClickOutside={ false }
 			shouldCloseOnEsc={ canClose }
 			isDismissible={ canClose }
 		>

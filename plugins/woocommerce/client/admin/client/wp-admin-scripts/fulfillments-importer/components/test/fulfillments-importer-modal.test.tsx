@@ -22,6 +22,15 @@ const PREPARED = {
 	delimiter: ',',
 };
 
+const SUMMARY = {
+	created: 1,
+	updated: 0,
+	skipped: 0,
+	failed: 0,
+	notified: 0,
+	rows: [],
+};
+
 // The step stubs carry the class and heading the real steps render, and
 // buttons that drive the reducer, so the window's own rules are tested alone.
 jest.mock(
@@ -65,10 +74,26 @@ jest.mock(
 				>
 					Fail
 				</button>
+				<button
+					onClick={ () =>
+						dispatch( { type: 'FINISH', summary: SUMMARY } )
+					}
+				>
+					Finish
+				</button>
 			</div>
 		)
 );
-jest.mock( '../steps/summary-step', () => () => <div>Summary stub</div> );
+jest.mock(
+	'../steps/summary-step',
+	() =>
+		( { onClose }: StepComponentProps ) => (
+			<div className="woocommerce-fulfillment-importer-step">
+				<h2 tabIndex={ -1 }>Summary stub</h2>
+				<button onClick={ onClose }>Done</button>
+			</div>
+		)
+);
 
 /**
  * Internal dependencies
@@ -119,6 +144,10 @@ describe( 'FulfillmentsImporterModal', () => {
 		).getAllByRole( 'listitem' );
 		expect( steps[ 0 ] ).toHaveAttribute( 'aria-current', 'step' );
 		expect( steps[ 0 ] ).toHaveTextContent( 'Upload' );
+		// The window sets the first focus itself. Only a step change moves it.
+		expect(
+			within( dialog ).getByRole( 'heading', { name: 'Upload stub' } )
+		).not.toHaveFocus();
 	} );
 
 	it( 'closes from the close button before the import starts', async () => {
@@ -155,6 +184,25 @@ describe( 'FulfillmentsImporterModal', () => {
 		expect( onClose ).not.toHaveBeenCalled();
 	} );
 
+	it( 'stays open when the import starts while the window is closing', async () => {
+		const onClose = jest.fn();
+		render( <FulfillmentsImporterModal onClose={ onClose } /> );
+		fireEvent.click(
+			screen.getByRole( 'button', { name: 'Go to mapping' } )
+		);
+
+		pressEscape();
+		fireEvent.click(
+			screen.getByRole( 'button', { name: 'Go to import' } )
+		);
+		await finishClosingAnimation();
+
+		expect( onClose ).not.toHaveBeenCalled();
+		expect(
+			screen.getByRole( 'heading', { name: 'Import stub' } )
+		).toBeInTheDocument();
+	} );
+
 	it( 'can be closed once the import stops with an error', async () => {
 		const onClose = jest.fn();
 		render( <FulfillmentsImporterModal onClose={ onClose } /> );
@@ -179,17 +227,17 @@ describe( 'FulfillmentsImporterModal', () => {
 		).toHaveFocus();
 	} );
 
-	it( 'starts again from the upload step when it is opened again', () => {
-		const { unmount } = render(
-			<FulfillmentsImporterModal onClose={ jest.fn() } />
-		);
-		goToImportStep();
-		unmount();
+	it( 'moves focus to the summary heading when the import finishes, and closes from the step button', () => {
+		const onClose = jest.fn();
+		render( <FulfillmentsImporterModal onClose={ onClose } /> );
 
-		render( <FulfillmentsImporterModal onClose={ jest.fn() } /> );
+		goToImportStep();
+		fireEvent.click( screen.getByRole( 'button', { name: 'Finish' } ) );
 
 		expect(
-			screen.getByRole( 'heading', { name: 'Upload stub' } )
-		).toBeInTheDocument();
+			screen.getByRole( 'heading', { name: 'Summary stub' } )
+		).toHaveFocus();
+		fireEvent.click( screen.getByRole( 'button', { name: 'Done' } ) );
+		expect( onClose ).toHaveBeenCalledTimes( 1 );
 	} );
 } );
