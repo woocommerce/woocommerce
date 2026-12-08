@@ -278,6 +278,36 @@ class CouponCodeLookupInvalidatorTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox A cached old code should stop resolving a coupon renamed without any hooks firing.
+	 */
+	public function test_renaming_a_coupon_without_hooks_rejects_the_old_code_entry(): void {
+		global $wpdb;
+
+		$old_code = 'rename-no-hooks-old';
+		$coupon   = WC_Helper_Coupon::create_coupon( $old_code );
+
+		wc_get_coupon_id_by_code( $old_code );
+		$this->assertNotFalse( wp_cache_get( $this->sut->get_cache_key( $old_code ), 'coupons' ), 'The coupon code lookup cache should be primed while the coupon is published' );
+
+		$wpdb->update( $wpdb->posts, array( 'post_title' => 'rename-no-hooks-new' ), array( 'ID' => $coupon->get_id() ) );
+		clean_post_cache( $coupon->get_id() );
+
+		$this->assertNotFalse( wp_cache_get( $this->sut->get_cache_key( $old_code ), 'coupons' ), 'No hook ran, so the entry under the old code should be left for the read-time check' );
+		$this->assertSame( 0, wc_get_coupon_id_by_code( $old_code ), 'The old code must not resolve the coupon once it is renamed' );
+	}
+
+	/**
+	 * @testdox Codes that differ only by an accent should each resolve to their own coupon.
+	 */
+	public function test_codes_differing_only_by_an_accent_resolve_to_their_own_coupons(): void {
+		$plain    = WC_Helper_Coupon::create_coupon( 'separate-cafe' );
+		$accented = WC_Helper_Coupon::create_coupon( 'separate-café' );
+
+		$this->assertSame( $plain->get_id(), wc_get_coupon_id_by_code( 'separate-cafe' ), 'The plain code should resolve its own coupon' );
+		$this->assertSame( $accented->get_id(), wc_get_coupon_id_by_code( 'separate-café' ), 'The accented code should resolve its own coupon' );
+	}
+
+	/**
 	 * @testdox Invalidating the 'coupons' cache group should still reach the lookup entries.
 	 */
 	public function test_invalidating_the_coupons_cache_group_busts_the_lookup_cache(): void {
@@ -686,6 +716,9 @@ class CouponCodeLookupInvalidatorTest extends WC_Unit_Test_Case {
 		$this->assertTrue( $this->sut->is_lookup_entry_stale( array( $page_id ) ), 'An entry pointing at a post that is not a coupon should be stale' );
 		$this->assertTrue( $this->sut->is_lookup_entry_stale( array() ), 'An empty entry should be stale' );
 		$this->assertTrue( $this->sut->is_lookup_entry_stale( array( 0 ) ), 'An entry with an invalid id should be stale' );
+		$this->assertFalse( $this->sut->is_lookup_entry_stale( array( $published->get_id() ), 'stale-check-published' ), 'An entry looked up by its coupon\'s code should be fresh' );
+		$this->assertFalse( $this->sut->is_lookup_entry_stale( array( $published->get_id() ), ' STALE-CHECK-PUBLISHED ' ), 'Case and surrounding whitespace should not make an entry stale' );
+		$this->assertTrue( $this->sut->is_lookup_entry_stale( array( $published->get_id() ), 'stale-check-other' ), 'An entry whose coupon no longer carries the looked-up code should be stale' );
 	}
 
 	/**
