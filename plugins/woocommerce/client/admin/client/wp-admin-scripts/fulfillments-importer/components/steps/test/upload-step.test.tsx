@@ -75,13 +75,18 @@ function renderStep( state = createInitialState() ) {
 	};
 }
 
-// jsdom's File lacks text(), so stub the parts the step uses.
-function stateWithFile(): ImporterState {
+// One byte per char code, so a test can hold bytes that are not UTF-8.
+function bytesOf( text: string ): ArrayBuffer {
+	return Uint8Array.from( text, ( char ) => char.charCodeAt( 0 ) ).buffer;
+}
+
+// jsdom's File lacks arrayBuffer(), so stub the parts the step uses.
+function stateWithFile( content = 'a,b,c\n1,2,3' ): ImporterState {
 	const state = createInitialState();
 	state.file = {
 		name: 'a.csv',
 		size: 11,
-		text: () => Promise.resolve( 'a,b,c\n1,2,3' ),
+		arrayBuffer: () => Promise.resolve( bytesOf( content ) ),
 	} as unknown as File;
 	return state;
 }
@@ -223,11 +228,31 @@ describe( 'UploadStep', () => {
 			).toBeTruthy();
 		} );
 
-		// The file content is cached for the failed-rows export.
-		const fileText = dispatched.find(
-			( a ) => a.type === 'SET_FILE_TEXT'
-		) as Extract< ImporterAction, { type: 'SET_FILE_TEXT' } > | undefined;
-		expect( fileText?.text ).toBe( 'a,b,c\n1,2,3' );
+		// The file bytes are cached for Back to mapping and the export.
+		const cached = dispatched.find(
+			( a ) => a.type === 'SET_FILE_BYTES'
+		) as Extract< ImporterAction, { type: 'SET_FILE_BYTES' } > | undefined;
+		expect( Array.from( new Uint8Array( cached!.bytes! ) ) ).toEqual(
+			Array.from( new Uint8Array( bytesOf( 'a,b,c\n1,2,3' ) ) )
+		);
+	} );
+
+	it( 'caches a Windows-1252 file byte for byte', async () => {
+		mockedPrepare.mockResolvedValue( PREPARED );
+		// "Kaefer Versand" with the a-umlaut as the Windows-1252 byte 0xE4.
+		const content = 'provider\nK\xe4fer Versand\n';
+		const { dispatched } = renderStep( stateWithFile( content ) );
+
+		await clickContinue();
+
+		const cached = dispatched.find(
+			( a ) => a.type === 'SET_FILE_BYTES'
+		) as Extract< ImporterAction, { type: 'SET_FILE_BYTES' } > | undefined;
+		const bytes = Array.from( new Uint8Array( cached!.bytes! ) );
+		expect( bytes ).toEqual(
+			Array.from( new Uint8Array( bytesOf( content ) ) )
+		);
+		expect( bytes ).toContain( 0xe4 );
 	} );
 
 	it( 'ignores a prepare response that arrives after the step unmounted', async () => {
@@ -445,21 +470,25 @@ describe( 'UploadStep', () => {
 	} );
 
 	it( 'stops when the step unmounts while the file is read', async () => {
-		let finishRead!: ( text: string ) => void;
-		const read = new Promise< string >( ( res ) => {
+		let finishRead!: ( bytes: ArrayBuffer ) => void;
+		const read = new Promise< ArrayBuffer >( ( res ) => {
 			finishRead = res;
 		} );
 		const state = stateWithFile();
-		state.file = { name: 'a.csv', size: 11, text: () => read } as File;
+		state.file = {
+			name: 'a.csv',
+			size: 11,
+			arrayBuffer: () => read,
+		} as unknown as File;
 		const { dispatched, unmount } = renderStep( state );
 
 		fireEvent.click( screen.getByRole( 'button', { name: /continue/i } ) );
 		unmount();
-		finishRead( 'a,b,c' );
+		finishRead( bytesOf( 'a,b,c' ) );
 		await settle( read );
 
 		expect(
-			dispatched.find( ( a ) => a.type === 'SET_FILE_TEXT' )
+			dispatched.find( ( a ) => a.type === 'SET_FILE_BYTES' )
 		).toBeUndefined();
 		expect( mockedPrepare ).not.toHaveBeenCalled();
 	} );

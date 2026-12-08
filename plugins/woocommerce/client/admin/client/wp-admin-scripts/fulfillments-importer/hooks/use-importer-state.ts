@@ -22,10 +22,11 @@ export interface ImporterState {
 	step: ImporterStep;
 	// Upload step.
 	file: File | null;
-	// Content of the staged file, read at upload time. The File handle only
+	// Bytes of the staged file, read at upload time. The File handle only
 	// references the on-disk file, so reading it later fails if the file was
-	// moved or edited; the failed-rows export works from this copy instead.
-	fileText: string | null;
+	// moved or edited; Back to mapping and the failed-rows export use this
+	// copy. Bytes rather than text, so a file that is not UTF-8 stays intact.
+	fileBytes: ArrayBuffer | null;
 	delimiter: string;
 	notifyCustomer: boolean;
 	updateExisting: boolean;
@@ -59,7 +60,7 @@ export interface ImporterState {
 
 export type ImporterAction =
 	| { type: 'SET_FILE'; file: File | null }
-	| { type: 'SET_FILE_TEXT'; text: string | null }
+	| { type: 'SET_FILE_BYTES'; bytes: ArrayBuffer | null }
 	| { type: 'SET_DELIMITER'; delimiter: string }
 	| { type: 'SET_NOTIFY'; value: boolean }
 	| { type: 'SET_UPDATE_EXISTING'; value: boolean }
@@ -103,7 +104,7 @@ export function createInitialState(): ImporterState {
 	return {
 		step: 'upload',
 		file: null,
-		fileText: null,
+		fileBytes: null,
 		delimiter: ',',
 		notifyCustomer: false,
 		updateExisting: true,
@@ -217,13 +218,13 @@ export function importerReducer(
 			return {
 				...state,
 				file: action.file,
-				fileText: null,
+				fileBytes: null,
 				error: null,
 				sessionEnded: false,
 				isBusy: false,
 			};
-		case 'SET_FILE_TEXT':
-			return { ...state, fileText: action.text };
+		case 'SET_FILE_BYTES':
+			return { ...state, fileBytes: action.bytes };
 		case 'SET_DELIMITER':
 			return { ...state, delimiter: action.delimiter };
 		case 'SET_NOTIFY':

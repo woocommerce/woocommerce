@@ -181,11 +181,12 @@ const UploadStep: React.FC< StepComponentProps > = ( { state, dispatch } ) => {
 
 		dispatch( { type: 'SET_BUSY', value: true } );
 		// Keep a copy of the content: the File handle references the on-disk
-		// file, so a later read fails if it was moved or edited, and the
-		// summary's failed-rows export needs the bytes that were uploaded.
-		let text: string | null = null;
+		// file, so a later read fails if it was moved or edited, and Back to
+		// mapping and the failed-rows export need the bytes that were
+		// uploaded. Bytes, not text(), which would decode them as UTF-8.
+		let bytes: ArrayBuffer | null = null;
 		try {
-			text = await state.file.text();
+			bytes = await state.file.arrayBuffer();
 		} catch ( error ) {
 			// Breadcrumb for a later export failure.
 			window.console?.warn?.(
@@ -196,7 +197,7 @@ const UploadStep: React.FC< StepComponentProps > = ( { state, dispatch } ) => {
 		if ( isStale() ) {
 			return;
 		}
-		dispatch( { type: 'SET_FILE_TEXT', text } );
+		dispatch( { type: 'SET_FILE_BYTES', bytes } );
 		try {
 			const response = await prepare( {
 				file: state.file,
