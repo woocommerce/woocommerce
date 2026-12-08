@@ -31,7 +31,7 @@ final class SchemaInstaller {
 	 * 1.0.0 - baseline plan and contract tables.
 	 * 2.0.0 - cycle-chain model: contract as live source of truth (schedule, snapshot
 	 *         references, totals, stamps); immutable cycle records keyed on
-	 *         `(contract_id, kind)`; per-contract snapshots deduped by copy-forward.
+	 *         `(contract_id, kind)`; per-contract snapshots.
 	 * 2.1.0 - rename `app_id` to `extension_slug` in plan_groups table.
 	 * 2.1.1 - add `status` and `sort_order` columns to plans table.
 	 * 2.2.0 - dispatcher columns: cycle `claimed_until` (crash-recovery claim) and
@@ -70,13 +70,17 @@ final class SchemaInstaller {
 	 *          newest first through the `contract` index. dbDelta creates it; nothing to recreate.
 	 * 2.11.0 - contract_addresses gain an `email` index for the owner-scoped address email read.
 	 *          dbDelta adds it; nothing to recreate.
+	 * 2.12.0 - snapshots written by the owning extension: contracts drop `items_snapshot_id` (only
+	 *          cycles link an items snapshot); snapshots name their `type` column as contract_history
+	 *          does, key it with `contract_type (contract_id, type)`, and have no `parent` index.
+	 *          Pre-freeze, recreate the tables.
 	 *
 	 * Pre-freeze, tables are recreated rather than migrated. dbDelta adds columns but
 	 * does not change an existing column's nullability or drop unused ones, so a dev box
 	 * on an earlier schema must drop and recreate the tables (and clear VERSION_OPTION)
 	 * to pick up such changes - in-place ALTERs and backfills arrive with the freeze.
 	 */
-	private const VERSION = '2.11.0';
+	private const VERSION = '2.12.0';
 
 	/**
 	 * Option key tracking the installed schema version.
@@ -306,7 +310,6 @@ final class SchemaInstaller {
   write_seq BIGINT UNSIGNED NOT NULL DEFAULT 0,
   creation_key VARCHAR(100){$binary_collate} NULL,
   plan_snapshot_id BIGINT UNSIGNED NULL,
-  items_snapshot_id BIGINT UNSIGNED NULL,
   billing_total DECIMAL(26,8) NOT NULL DEFAULT 0,
   discount_total DECIMAL(26,8) NOT NULL DEFAULT 0,
   shipping_total DECIMAL(26,8) NOT NULL DEFAULT 0,
@@ -407,22 +410,21 @@ final class SchemaInstaller {
   KEY contract_kind (contract_id, kind)
 ) {$collate};";
 
-		// Per-contract typed snapshot payloads, deduped by copy-forward (no content
-		// hash). `parent_id` is the weak link back to the source (the plan a plan
-		// snapshot was taken from). `schema_version` is the payload-FORMAT version a
-		// reader parses/upcasts by, not the plan's content version. LONGTEXT payload for
-		// the MySQL 5.6 floor (no JSON column type).
+		// Per-contract snapshots, written on the owning extension's command and never updated: an
+		// opaque JSON `payload` with the format version (`schema_version`) the extension sets and
+		// reads. `parent_id` is the extension's reference to the source (for example the plan).
+		// `contract_type` serves the newest-first read by type (InnoDB appends `id` to it). LONGTEXT
+		// payload for the MySQL 5.6 floor (no JSON column type).
 		$snapshots_sql = "CREATE TABLE {$snapshots} (
   id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
   contract_id BIGINT UNSIGNED NOT NULL,
-  snapshot_type VARCHAR(20) NOT NULL,
+  type VARCHAR(20) NOT NULL,
   parent_id BIGINT UNSIGNED NULL,
   schema_version SMALLINT UNSIGNED NOT NULL DEFAULT 1,
   payload LONGTEXT NOT NULL,
   date_created_gmt DATETIME NOT NULL,
   PRIMARY KEY  (id),
-  KEY contract_type (contract_id, snapshot_type),
-  KEY parent (parent_id)
+  KEY contract_type (contract_id, type)
 ) {$collate};";
 
 		// The engine's generic per-contract record store, written on the owning extension's command

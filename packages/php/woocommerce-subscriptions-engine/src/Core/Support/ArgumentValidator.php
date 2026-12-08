@@ -13,6 +13,7 @@ use DateTimeImmutable;
 use DateTimeInterface;
 use DateTimeZone;
 use Automattic\WooCommerce\SubscriptionsEngine\Core\Entity\Contract;
+use Automattic\WooCommerce\SubscriptionsEngine\Core\Entity\SnapshotType;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -35,6 +36,12 @@ final class ArgumentValidator {
 	 * entry types share it; 64 is the width of their columns.
 	 */
 	public const SLUG_PATTERN = '^[a-z0-9_-]{1,64}$';
+
+	/**
+	 * Highest snapshot schema version: the most its `SMALLINT UNSIGNED` column holds. Without strict
+	 * SQL mode MySQL would store a larger value as this one.
+	 */
+	private const MAX_SCHEMA_VERSION = 65535;
 
 	/**
 	 * Errors recorded by the collecting form, in recording order.
@@ -156,6 +163,35 @@ final class ArgumentValidator {
 	}
 
 	/**
+	 * Collecting {@see self::validate_snapshot_type()}: the type, or null when refused.
+	 *
+	 * @param string $key   Field name.
+	 * @param mixed  $value Caller value.
+	 */
+	public function get_snapshot_type( string $key, $value ): ?string {
+		try {
+			return self::validate_snapshot_type( $key, $value );
+		} catch ( InvalidInputException $e ) {
+			$this->add( $e );
+			return null;
+		}
+	}
+
+	/**
+	 * Collecting {@see self::validate_schema_version()}: the version, or null when refused.
+	 *
+	 * @param mixed $value Caller value.
+	 */
+	public function get_schema_version( $value ): ?int {
+		try {
+			return self::validate_schema_version( $value );
+		} catch ( InvalidInputException $e ) {
+			$this->add( $e );
+			return null;
+		}
+	}
+
+	/**
 	 * Collecting {@see self::validate_nullable_string()}: the value, or null when refused.
 	 *
 	 * @param string $key   Field name.
@@ -257,6 +293,22 @@ final class ArgumentValidator {
 	public function get_nullable_array( string $key, $value ): ?array {
 		try {
 			return self::validate_nullable_array( $key, $value );
+		} catch ( InvalidInputException $e ) {
+			$this->add( $e );
+			return null;
+		}
+	}
+
+	/**
+	 * Collecting {@see self::validate_required_array()}: the array, or null when refused.
+	 *
+	 * @param string $key   Field name.
+	 * @param mixed  $value Caller value.
+	 * @return array<int|string, mixed>|null
+	 */
+	public function get_required_array( string $key, $value ): ?array {
+		try {
+			return self::validate_required_array( $key, $value );
 		} catch ( InvalidInputException $e ) {
 			$this->add( $e );
 			return null;
@@ -442,6 +494,71 @@ final class ArgumentValidator {
 	}
 
 	/**
+	 * Validate and return an opaque payload, or null: an array that can be encoded as JSON.
+	 *
+	 * @param mixed $value Caller value.
+	 * @return array<int|string, mixed>|null
+	 * @throws InvalidInputException If the value is not null or a JSON-encodable array.
+	 */
+	public static function validate_payload( $value ): ?array {
+		$payload = self::validate_nullable_array( 'payload', $value );
+		// Core is WordPress-free, so PHP's encoder checks it, not wp_json_encode().
+		if ( null !== $payload && false === json_encode( $payload ) ) { // phpcs:ignore WordPress.WP.AlternativeFunctions.json_encode_json_encode
+			throw self::get_invalid_input( ValidationErrorCode::INVALID_VALUE, 'payload', 'cannot be encoded as JSON' );
+		}
+
+		return $payload;
+	}
+
+	/**
+	 * Validate and return a snapshot type: one of {@see SnapshotType}.
+	 *
+	 * @param string $key   Field name.
+	 * @param mixed  $value Caller value.
+	 * @throws InvalidInputException If the value is missing, empty, not a string or not a snapshot type.
+	 */
+	public static function validate_snapshot_type( string $key, $value ): string {
+		$type  = self::validate_non_empty_string( $key, $value );
+		$types = array( SnapshotType::PLAN, SnapshotType::ITEMS );
+		if ( ! in_array( $type, $types, true ) ) {
+			throw self::get_invalid_input( ValidationErrorCode::NOT_IN_ENUM, $key, 'is not a snapshot type; use "plan" or "items"', array( 'allowed' => $types ) );
+		}
+
+		return $type;
+	}
+
+	/**
+	 * Validate and return a snapshot's `schema_version` (a digit string is cast).
+	 *
+	 * @param mixed $value Caller value.
+	 * @throws InvalidInputException If the value is missing or not an integer from 1 to 65535.
+	 */
+	public static function validate_schema_version( $value ): int {
+		if ( null === $value ) {
+			throw self::get_invalid_input( ValidationErrorCode::REQUIRED, 'schema_version', 'is required' );
+		}
+
+		$version     = self::cast_digit_string( $value );
+		$requirement = sprintf( 'must be an integer from 1 to %d', self::MAX_SCHEMA_VERSION );
+		if ( ! is_int( $version ) ) {
+			throw self::get_invalid_input( ValidationErrorCode::INVALID_TYPE, 'schema_version', $requirement, array( 'type' => 'integer' ) );
+		}
+		if ( $version < 1 || $version > self::MAX_SCHEMA_VERSION ) {
+			throw self::get_invalid_input(
+				ValidationErrorCode::OUT_OF_BOUNDS,
+				'schema_version',
+				$requirement,
+				array(
+					'min' => 1,
+					'max' => self::MAX_SCHEMA_VERSION,
+				)
+			);
+		}
+
+		return $version;
+	}
+
+	/**
 	 * Whether a string matches {@see self::SLUG_PATTERN}.
 	 *
 	 * @param string $slug Possible slug.
@@ -564,6 +681,25 @@ final class ArgumentValidator {
 	public static function validate_nullable_array( string $key, $value ): ?array {
 		if ( null !== $value && ! is_array( $value ) ) {
 			throw self::get_invalid_input( ValidationErrorCode::INVALID_TYPE, $key, 'must be null or an array', array( 'type' => 'object' ) );
+		}
+
+		return $value;
+	}
+
+	/**
+	 * Validate and return an array, which may be empty.
+	 *
+	 * @param string $key   Field name.
+	 * @param mixed  $value Caller value.
+	 * @return array<int|string, mixed>
+	 * @throws InvalidInputException If the value is missing or not an array.
+	 */
+	public static function validate_required_array( string $key, $value ): array {
+		if ( null === $value ) {
+			throw self::get_invalid_input( ValidationErrorCode::REQUIRED, $key, 'is required' );
+		}
+		if ( ! is_array( $value ) ) {
+			throw self::get_invalid_input( ValidationErrorCode::INVALID_TYPE, $key, 'must be an array', array( 'type' => 'object' ) );
 		}
 
 		return $value;

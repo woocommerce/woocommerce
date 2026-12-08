@@ -3,7 +3,7 @@
  * Unit tests for the live Contract entity.
  *
  * Covers the live source-of-truth shape: stable identity plus the live schedule,
- * the latest/live snapshot references, and the live config values (the four totals
+ * the plan snapshot link, and the live config values (the four totals
  * and the four stamps). The contract holds no in-memory cycle graph and no generic
  * cycle_count (counters are per-chain and derived from the cycle rows), and
  * origin_order_id may be null.
@@ -18,9 +18,10 @@ namespace Automattic\WooCommerce\SubscriptionsEngine\Tests\Unit\Core\Entity;
 use PHPUnit\Framework\TestCase;
 use Automattic\WooCommerce\SubscriptionsEngine\Core\Entity\Contract;
 use Automattic\WooCommerce\SubscriptionsEngine\Core\Entity\ContractStatus;
+use Automattic\WooCommerce\SubscriptionsEngine\Core\Entity\Snapshot;
+use Automattic\WooCommerce\SubscriptionsEngine\Core\Entity\SnapshotType;
 use Automattic\WooCommerce\SubscriptionsEngine\Core\Entity\StatusRegistry;
 use Automattic\WooCommerce\SubscriptionsEngine\Core\ValueObject\PaymentInstrumentRef;
-use Automattic\WooCommerce\SubscriptionsEngine\Core\ValueObject\PlanSnapshot;
 use Automattic\WooCommerce\SubscriptionsEngine\Core\Support\InvalidInputException;
 use Automattic\WooCommerce\SubscriptionsEngine\Core\Support\ValidationErrorCode;
 use Automattic\WooCommerce\SubscriptionsEngine\Tests\Unit\AssertsInvalidInput;
@@ -44,26 +45,25 @@ class ContractTest extends TestCase {
 	 */
 	private function valid_row(): array {
 		return array(
-			'id'                => 10,
-			'status'            => ContractStatus::ACTIVE,
-			'customer_id'       => 1,
-			'currency'          => 'USD',
-			'selling_plan_id'   => 2,
-			'origin_order_id'   => 3,
-			'extension_slug'    => 'acme-subs',
-			'start_gmt'         => '2026-01-01 00:00:00',
-			'next_payment_gmt'  => '2026-02-01 00:00:00',
-			'plan_snapshot_id'  => 11,
-			'items_snapshot_id' => 22,
-			'billing_total'     => '20.00',
-			'discount_total'    => '0',
-			'shipping_total'    => '5.00',
-			'tax_total'         => '2.50',
-			'last_payment_gmt'  => '2026-01-01 00:00:00',
-			'last_attempt_gmt'  => '2026-01-01 00:00:00',
-			'trial_end_gmt'     => null,
-			'end_gmt'           => null,
-			'schedule_source'   => Contract::SCHEDULE_SOURCE_ENGINE,
+			'id'               => 10,
+			'status'           => ContractStatus::ACTIVE,
+			'customer_id'      => 1,
+			'currency'         => 'USD',
+			'selling_plan_id'  => 2,
+			'origin_order_id'  => 3,
+			'extension_slug'   => 'acme-subs',
+			'start_gmt'        => '2026-01-01 00:00:00',
+			'next_payment_gmt' => '2026-02-01 00:00:00',
+			'plan_snapshot_id' => 11,
+			'billing_total'    => '20.00',
+			'discount_total'   => '0',
+			'shipping_total'   => '5.00',
+			'tax_total'        => '2.50',
+			'last_payment_gmt' => '2026-01-01 00:00:00',
+			'last_attempt_gmt' => '2026-01-01 00:00:00',
+			'trial_end_gmt'    => null,
+			'end_gmt'          => null,
+			'schedule_source'  => Contract::SCHEDULE_SOURCE_ENGINE,
 		);
 	}
 
@@ -337,7 +337,6 @@ class ContractTest extends TestCase {
 		$this->assertNull( $contract->get_next_payment_gmt() );
 		$this->assertNull( $contract->get_origin_order_id() );
 		$this->assertNull( $contract->get_plan_snapshot_id() );
-		$this->assertNull( $contract->get_items_snapshot_id() );
 		$this->assertSame( '0.00000000', $contract->get_billing_total() );
 		$this->assertSame( '0.00000000', $contract->get_discount_total() );
 		$this->assertSame( '0.00000000', $contract->get_shipping_total() );
@@ -465,13 +464,12 @@ class ContractTest extends TestCase {
 	}
 
 	/**
-	 * @testdox The live snapshot references and stamps are settable over the contract's life.
+	 * @testdox The plan snapshot link and stamps are settable over the contract's life.
 	 */
-	public function test_live_snapshot_refs_and_stamps_are_settable(): void {
+	public function test_plan_snapshot_link_and_stamps_are_settable(): void {
 		$contract = $this->make_contract();
 
 		$contract->set_plan_snapshot_id( 11 );
-		$contract->set_items_snapshot_id( 22 );
 		$contract->set_billing_total( '49.00' );
 		$contract->set_discount_total( '1.00' );
 		$contract->set_shipping_total( '5.00' );
@@ -482,7 +480,6 @@ class ContractTest extends TestCase {
 		$contract->set_end_gmt( '2027-01-01 00:00:00' );
 
 		$this->assertSame( 11, $contract->get_plan_snapshot_id() );
-		$this->assertSame( 22, $contract->get_items_snapshot_id() );
 		$this->assertSame( '49.00000000', $contract->get_billing_total() );
 		$this->assertSame( '1.00000000', $contract->get_discount_total() );
 		$this->assertSame( '5.00000000', $contract->get_shipping_total() );
@@ -491,20 +488,6 @@ class ContractTest extends TestCase {
 		$this->assertSame( '2026-02-01 00:00:00', $contract->get_last_attempt_gmt() );
 		$this->assertSame( '2026-01-15 00:00:00', $contract->get_trial_end_gmt() );
 		$this->assertSame( '2027-01-01 00:00:00', $contract->get_end_gmt() );
-	}
-
-	/**
-	 * @testdox The live snapshot reference can be re-pointed (unlike a cycle's frozen ref).
-	 */
-	public function test_live_snapshot_ref_can_be_repointed(): void {
-		$contract = $this->make_contract();
-
-		// The contract holds the latest/live snapshot ref and re-points it when the
-		// plan changes; this is the intentional contrast with a cycle's write-once ref.
-		$contract->set_plan_snapshot_id( 11 );
-		$contract->set_plan_snapshot_id( 99 );
-
-		$this->assertSame( 99, $contract->get_plan_snapshot_id() );
 	}
 
 	/**
@@ -521,7 +504,6 @@ class ContractTest extends TestCase {
 		$this->assertSame( 'acme-subs', $contract->get_extension_slug() );
 		$this->assertSame( '2026-02-01 00:00:00', $contract->get_next_payment_gmt() );
 		$this->assertSame( 11, $contract->get_plan_snapshot_id() );
-		$this->assertSame( 22, $contract->get_items_snapshot_id() );
 		$this->assertSame( '20.00000000', $contract->get_billing_total() );
 		$this->assertSame( '0.00000000', $contract->get_discount_total() );
 		$this->assertSame( '5.00000000', $contract->get_shipping_total() );
@@ -549,7 +531,7 @@ class ContractTest extends TestCase {
 	 * @testdox from_storage() hydrates the plan snapshot, items, and addresses.
 	 */
 	public function test_from_storage_hydrates_children(): void {
-		$snapshot  = PlanSnapshot::from_array( array( 'selling_plan_id' => 7 ) );
+		$snapshot  = $this->make_plan_snapshot();
 		$items     = array( array( 'product_id' => 42 ) );
 		$addresses = array( 'billing' => array( 'first_name' => 'Ada' ) );
 
@@ -589,7 +571,6 @@ class ContractTest extends TestCase {
 				'start_gmt',
 				'next_payment_gmt',
 				'plan_snapshot_id',
-				'items_snapshot_id',
 				'billing_total',
 				'discount_total',
 				'shipping_total',
@@ -615,24 +596,49 @@ class ContractTest extends TestCase {
 	}
 
 	/**
-	 * @testdox the hydrated plan snapshot is null until set, then returns what was set.
+	 * @testdox create() ignores a plan snapshot and its id: a contract without an id has no snapshots.
+	 */
+	public function test_create_ignores_a_plan_snapshot(): void {
+		$contract = Contract::create(
+			array(
+				'extension_slug'   => 'acme-subs',
+				'plan_snapshot_id' => 11,
+				'plan_snapshot'    => $this->make_plan_snapshot(),
+			)
+		);
+
+		$this->assertNull( $contract->get_plan_snapshot_id() );
+		$this->assertNull( $contract->get_plan_snapshot() );
+	}
+
+	/**
+	 * A plan snapshot of the contract of {@see self::valid_row()}.
+	 */
+	private function make_plan_snapshot(): Snapshot {
+		return Snapshot::create(
+			array(
+				'contract_id'    => 10,
+				'type'           => SnapshotType::PLAN,
+				'schema_version' => 1,
+				'payload'        => array( 'name' => 'Monthly' ),
+			)
+		);
+	}
+
+	/**
+	 * @testdox the hydrated plan snapshot is null until set, returns what was set, and is dropped with a new id.
 	 */
 	public function test_plan_snapshot_hydration_round_trips(): void {
 		$contract = $this->make_contract();
 		$this->assertNull( $contract->get_plan_snapshot() );
 
-		$snapshot = PlanSnapshot::from_array(
-			array(
-				'selling_plan_id' => 2,
-				'billing_policy'  => array(
-					'period'   => 'month',
-					'interval' => 1,
-				),
-			)
-		);
+		$snapshot = $this->make_plan_snapshot();
 		$contract->set_plan_snapshot( $snapshot );
 
 		$this->assertSame( $snapshot, $contract->get_plan_snapshot() );
+
+		$contract->set_plan_snapshot_id( 99 );
+		$this->assertNull( $contract->get_plan_snapshot(), 'A new id drops the snapshot of the previous one.' );
 	}
 
 	/**
@@ -640,7 +646,7 @@ class ContractTest extends TestCase {
 	 */
 	public function test_plan_snapshot_is_not_in_to_storage(): void {
 		$contract = $this->make_contract();
-		$contract->set_plan_snapshot( PlanSnapshot::from_array( array( 'selling_plan_id' => 2 ) ) );
+		$contract->set_plan_snapshot( $this->make_plan_snapshot() );
 
 		$this->assertArrayNotHasKey( 'plan_snapshot', $contract->to_storage(), 'plan_snapshot is a hydrated read-only field, not a stored column.' );
 	}

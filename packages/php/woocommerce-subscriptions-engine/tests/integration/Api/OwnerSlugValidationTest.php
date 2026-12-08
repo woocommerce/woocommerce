@@ -18,7 +18,9 @@ use Automattic\WooCommerce\SubscriptionsEngine\Api\View\ContractView;
 use Automattic\WooCommerce\SubscriptionsEngine\Api\View\CycleView;
 use Automattic\WooCommerce\SubscriptionsEngine\Api\View\HistoryEntryView;
 use Automattic\WooCommerce\SubscriptionsEngine\Api\View\PlanView;
+use Automattic\WooCommerce\SubscriptionsEngine\Api\View\SnapshotView;
 use Automattic\WooCommerce\SubscriptionsEngine\Core\Entity\CycleStatus;
+use Automattic\WooCommerce\SubscriptionsEngine\Core\Entity\SnapshotType;
 use Automattic\WooCommerce\SubscriptionsEngine\Core\Support\ValidationErrorCode;
 
 /**
@@ -193,6 +195,10 @@ class OwnerSlugValidationTest extends EngineIntegrationTestCase {
 			case 'Contracts::delete_history':
 				$this->assertSame( 1, $result );
 				return;
+			case 'Contracts::add_snapshot':
+				$this->assertInstanceOf( SnapshotView::class, $result );
+				$this->assertSame( $this->contract_id, $result->get_contract_id() );
+				return;
 			case 'Contracts::list_for_customer':
 			case 'Contracts::list_for_address_email':
 				$this->assertSame( array( $this->contract_id ), self::get_ids( $result ) );
@@ -233,6 +239,7 @@ class OwnerSlugValidationTest extends EngineIntegrationTestCase {
 			'Contracts::delete_meta',
 			'Contracts::add_history_entry',
 			'Contracts::delete_history',
+			'Contracts::add_snapshot',
 			'Contracts::list_for_customer',
 			'Contracts::list_for_address_email',
 			'Plans::create',
@@ -334,6 +341,17 @@ class OwnerSlugValidationTest extends EngineIntegrationTestCase {
 				);
 			case 'Contracts::delete_history':
 				return Contracts::delete_history( $this->contract_id, array( 'extension_slug' => $slug ), $this->lock );
+			case 'Contracts::add_snapshot':
+				return Contracts::add_snapshot(
+					$this->contract_id,
+					array(
+						'extension_slug' => $slug,
+						'type'           => SnapshotType::PLAN,
+						'schema_version' => 1,
+						'payload'        => array( 'name' => 'Monthly' ),
+					),
+					$this->lock
+				);
 			case 'Contracts::list_for_customer':
 				return Contracts::list_for_customer( self::CUSTOMER_ID, 20, 0, array( 'extension_slug' => $slug ) );
 			case 'Contracts::list_for_address_email':
