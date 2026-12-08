@@ -208,6 +208,7 @@ class WC_Analytics_Tracking_Session_Cookie_Test extends BaseTestCase {
 	public function test_events_in_one_request_share_the_session(): void {
 		$sessions = array( $this->record_purchase(), $this->record_purchase(), $this->record_purchase() );
 
+		$this->assertCount( 3, $this->queued_ch_pixels() );
 		$this->assertCount( 1, array_unique( $sessions ) );
 		$this->assertCount( 1, $this->sent_cookies() );
 	}
