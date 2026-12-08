@@ -136,6 +136,18 @@ class WC_Settings_Accounts extends WC_Settings_Page {
 				'checkboxgroup' => 'end',
 				'autoload'      => false,
 			),
+			// Removed in 11.5.0: passwords are always generated. Shown as checked and disabled so merchants see the change. Remove in 11.8.0.
+			array(
+				'title'         => __( 'Account creation options', 'woocommerce' ),
+				'desc'          => __( 'Send password setup link', 'woocommerce' ),
+				'desc_tip'      => __( 'New accounts now always get an email link to set their password. This option can no longer be turned off.', 'woocommerce' ),
+				'id'            => 'woocommerce_registration_generate_password',
+				'type'          => 'checkbox',
+				'value'         => 'yes',
+				'disabled'      => true,
+				'is_option'     => false,
+				'checkboxgroup' => 'start',
+			),
 			array(
 				'title'             => __( 'Account creation options', 'woocommerce' ),
 				'desc'              => __( 'Generate account login (recommended)', 'woocommerce' ),
@@ -147,6 +159,7 @@ class WC_Settings_Accounts extends WC_Settings_Page {
 				),
 				'default'           => 'yes',
 				'type'              => 'checkbox',
+				'checkboxgroup'     => 'end',
 				'autoload'          => false,
 				'custom_attributes' => array(
 					'disabled-tooltip' => __( 'Enable an account creation method to use this feature.', 'woocommerce' ),
@@ -337,6 +350,15 @@ class WC_Settings_Accounts extends WC_Settings_Page {
 				function ( $setting ) {
 					return 'woocommerce_registration_generate_username' !== $setting['id'];
 				},
+			);
+			$account_settings = array_map(
+				function ( $setting ) {
+					if ( 'woocommerce_registration_generate_password' === $setting['id'] ) {
+						unset( $setting['checkboxgroup'] );
+					}
+					return $setting;
+				},
+				$account_settings
 			);
 		} else {
 			$account_settings = array_map(
