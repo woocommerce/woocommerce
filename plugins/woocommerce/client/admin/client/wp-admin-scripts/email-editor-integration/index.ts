@@ -7,6 +7,7 @@ import { dispatch } from '@wordpress/data';
 import { addFilter, addAction } from '@wordpress/hooks';
 import { registerPlugin } from '@wordpress/plugins';
 import {
+	experimentalInitializeEmailEditorPlugin,
 	experimentalRegisterEmailEditorPlugin,
 	initializeEditor,
 	registerEntityAction,
@@ -158,8 +159,13 @@ addAction(
 	registerResetNotificationEmailContentAction
 );
 
-if ( window.WooCommerceEmailEditor.editor_plugin_mode ) {
-	experimentalRegisterEmailEditorPlugin();
-} else {
+if ( ! window.WooCommerceEmailEditor.editor_plugin_mode ) {
 	initializeEditor( 'woocommerce-email-editor' );
+} else if (
+	window.WooCommerceEmailEditor.current_post_type === 'wp_template'
+) {
+	// The post editor screen can't open templates, so they open on the email editor page.
+	experimentalInitializeEmailEditorPlugin( 'woocommerce-email-editor' );
+} else {
+	experimentalRegisterEmailEditorPlugin();
 }

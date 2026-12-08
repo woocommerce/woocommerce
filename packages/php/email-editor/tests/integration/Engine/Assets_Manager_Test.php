@@ -108,6 +108,32 @@ class Assets_Manager_Test extends \Email_Editor_Integration_Test_Case {
 	}
 
 	/**
+	 * Test the editor plugin page passes the settings for starting the post editor with the email editor settings.
+	 */
+	public function testEditorPluginPageAssetsPassThePostEditorSettings(): void {
+		$assets_manager = $this->di_container->get( Assets_Manager::class );
+		$template       = new \WP_Block_Template();
+		$template->id   = 'theme//email-template';
+		$template->slug = 'email-template';
+		wp_register_script( 'email-editor-plugin-test', 'https://example.com/plugin.js', array(), '1.0', true );
+
+		$assets_manager->load_editor_plugin_page_assets( $template, 'email-editor-plugin-test' );
+
+		$this->assertTrue( wp_script_is( 'wp-edit-post', 'enqueued' ), 'The page starts the post editor' );
+		$data = wp_scripts()->get_data( 'email-editor-plugin-test', 'data' );
+		$this->assertIsString( $data );
+		$this->assertSame( 1, preg_match( '/^var WooCommerceEmailEditor = (.*);$/s', $data, $matches ) );
+		$localized = json_decode( $matches[1], true );
+		$this->assertIsArray( $localized );
+		$this->assertSame( 'wp_template', $localized['current_post_type'] );
+		$this->assertSame( 'theme//email-template', $localized['current_post_id'] );
+		$this->assertIsArray( $localized['post_editor_settings'] );
+		$this->assertArrayHasKey( 'richEditingEnabled', $localized['post_editor_settings'] );
+		$this->assertTrue( $localized['post_editor_settings']['supportsTemplateMode'] );
+		$this->assertFalse( $localized['post_editor_settings']['codeEditingEnabled'], 'The email editor settings apply on top of the post editor ones' );
+	}
+
+	/**
 	 * Create a post to edit.
 	 */
 	private function create_post(): \WP_Post {

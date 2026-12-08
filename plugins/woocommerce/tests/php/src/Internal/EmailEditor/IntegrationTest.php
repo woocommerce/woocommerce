@@ -641,19 +641,61 @@ class IntegrationTest extends WC_Unit_Test_Case {
 	 * @testdox Should keep the standard post editor and load the email editor plugin once in plugin mode.
 	 */
 	public function test_replace_editor_loads_editor_plugin_in_plugin_mode(): void {
-		$post = $this->create_woo_email_post( 'customer_processing_order', 'publish' );
+		$post                                = $this->create_woo_email_post( 'customer_processing_order', 'publish' );
+		list( $integration, $fake_renderer ) = $this->create_plugin_mode_integration( false );
+
+		$this->assertFalse( $integration->replace_editor( false, $post ), 'The standard post editor must load' );
+		$this->assertFalse( $integration->replace_editor( false, $post ), 'A re-entrant call must keep the standard post editor' );
+		$this->assertSame( array( $post->ID ), $fake_renderer->plugin_post_ids, 'The plugin must load once for the email post' );
+		$this->assertSame( 0, $fake_renderer->render_calls, 'The standalone editor must not render' );
+	}
+
+	/**
+	 * @testdox Should render the post editor page with the email editor plugin once for a template link in plugin mode.
+	 */
+	public function test_replace_editor_renders_editor_plugin_template_page_in_plugin_mode(): void {
+		$post                                = $this->create_woo_email_post( 'customer_processing_order', 'publish' );
+		list( $integration, $fake_renderer ) = $this->create_plugin_mode_integration( true );
+
+		// Rendering the page re-applies the `replace_editor` filter, like admin-header.php does.
+		$reentrant_result                  = null;
+		$fake_renderer->on_template_render = function () use ( $integration, $post, &$reentrant_result ) {
+			$reentrant_result = $integration->replace_editor( false, $post );
+		};
+
+		$this->assertTrue( $integration->replace_editor( false, $post ), 'The template page must replace the post editor screen' );
+		$this->assertTrue( $reentrant_result, 'The re-entrant call must report the editor as replaced' );
+		$this->assertSame( 1, $fake_renderer->template_page_renders, 'The template page must render once' );
+		$this->assertSame( array(), $fake_renderer->plugin_post_ids, 'The plugin must not load into the post editor screen' );
+		$this->assertSame( 0, $fake_renderer->render_calls, 'The standalone editor must not render' );
+	}
+
+	/**
+	 * Create an Integration in plugin mode with a fake page renderer that records what loads.
+	 *
+	 * @param bool $is_template_request Whether the request opens an email template.
+	 * @return array{0: Integration, 1: PageRenderer} The integration and the fake renderer.
+	 */
+	private function create_plugin_mode_integration( bool $is_template_request ): array {
 		set_current_screen( Integration::EMAIL_POST_TYPE );
 		add_filter( 'woocommerce_email_editor_experimental_plugin_mode', '__return_true' );
 
 		// A fresh instance keeps the fake renderer and the tripped guard off the container-cached one.
 		$integration       = new Integration();
-		$fake_renderer     = new class() extends PageRenderer {
+		$fake_renderer     = new class( $is_template_request ) extends PageRenderer {
 			/**
 			 * Number of render() calls.
 			 *
 			 * @var int
 			 */
 			public int $render_calls = 0;
+
+			/**
+			 * Number of rendered template pages.
+			 *
+			 * @var int
+			 */
+			public int $template_page_renders = 0;
 
 			/**
 			 * IDs of the posts passed to load_editor_plugin().
@@ -663,9 +705,26 @@ class IntegrationTest extends WC_Unit_Test_Case {
 			public array $plugin_post_ids = array();
 
 			/**
-			 * Constructor override skipping the container wiring.
+			 * Callback run once while the template page renders.
+			 *
+			 * @var \Closure|null
 			 */
-			public function __construct() {
+			public ?\Closure $on_template_render = null;
+
+			/**
+			 * Whether the request opens an email template.
+			 *
+			 * @var bool
+			 */
+			private bool $is_template_request;
+
+			/**
+			 * Constructor override skipping the container wiring.
+			 *
+			 * @param bool $is_template_request Whether the request opens an email template.
+			 */
+			public function __construct( bool $is_template_request ) {
+				$this->is_template_request = $is_template_request;
 			}
 
 			/**
@@ -683,15 +742,39 @@ class IntegrationTest extends WC_Unit_Test_Case {
 			public function load_editor_plugin( \WP_Post $post ): void {
 				$this->plugin_post_ids[] = $post->ID;
 			}
+
+			/**
+			 * Return a template for template requests.
+			 */
+			public function get_editor_plugin_template(): ?\WP_Block_Template {
+				if ( ! $this->is_template_request ) {
+					return null;
+				}
+				$template     = new \WP_Block_Template();
+				$template->id = 'theme//email-template';
+				return $template;
+			}
+
+			/**
+			 * Count template page renders and re-enter like admin-header.php does.
+			 *
+			 * @param \WP_Block_Template $template The email template to edit.
+			 */
+			public function render_editor_plugin_template( \WP_Block_Template $template ): void {
+				unset( $template ); // Avoid parameter not used PHPCS errors.
+				++$this->template_page_renders;
+				if ( $this->on_template_render ) {
+					$on_template_render       = $this->on_template_render;
+					$this->on_template_render = null;
+					$on_template_render();
+				}
+			}
 		};
 		$renderer_property = new \ReflectionProperty( Integration::class, 'editor_page_renderer' );
 		$renderer_property->setAccessible( true );
 		$renderer_property->setValue( $integration, $fake_renderer );
 
-		$this->assertFalse( $integration->replace_editor( false, $post ), 'The standard post editor must load' );
-		$this->assertFalse( $integration->replace_editor( false, $post ), 'A re-entrant call must keep the standard post editor' );
-		$this->assertSame( array( $post->ID ), $fake_renderer->plugin_post_ids, 'The plugin must load once for the email post' );
-		$this->assertSame( 0, $fake_renderer->render_calls, 'The standalone editor must not render' );
+		return array( $integration, $fake_renderer );
 	}
 
 	/**

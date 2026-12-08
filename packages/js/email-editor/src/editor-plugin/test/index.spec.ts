@@ -7,7 +7,11 @@ import { getPlugin, registerPlugin } from '@wordpress/plugins';
 /**
  * Internal dependencies
  */
-import { EDITOR_PLUGIN_NAME, experimentalRegisterEmailEditorPlugin } from '..';
+import {
+	EDITOR_PLUGIN_NAME,
+	experimentalInitializeEmailEditorPlugin,
+	experimentalRegisterEmailEditorPlugin,
+} from '..';
 import { EmailEditorPlugin } from '../email-editor-plugin';
 import { initBlocks } from '../../blocks';
 
@@ -102,5 +106,55 @@ describe( 'experimentalRegisterEmailEditorPlugin', () => {
 		experimentalRegisterEmailEditorPlugin();
 
 		expect( initBlocks ).toHaveBeenCalledTimes( 1 );
+	} );
+} );
+
+describe( 'experimentalInitializeEmailEditorPlugin', () => {
+	const initializeEditor = jest.fn();
+
+	beforeEach( () => {
+		jest.clearAllMocks();
+		( getPlugin as jest.Mock ).mockReturnValue( undefined );
+		( dispatch as jest.Mock ).mockReturnValue( {
+			setEditorConfig,
+			setEmailPost,
+		} );
+		window.WooCommerceEmailEditor = {
+			current_post_id: 'theme//email-template',
+			current_post_type: 'wp_template',
+			post_editor_settings: { richEditingEnabled: true },
+		} as typeof window.WooCommerceEmailEditor;
+		window.wp = { editPost: { initializeEditor } };
+		delete window._wpLoadBlockEditor;
+	} );
+
+	it( 'starts the post editor for the template with the plugin', async () => {
+		experimentalInitializeEmailEditorPlugin( 'editor-root' );
+		await window._wpLoadBlockEditor;
+
+		expect( initializeEditor ).toHaveBeenCalledWith(
+			'editor-root',
+			'wp_template',
+			'theme//email-template',
+			{ richEditingEnabled: true },
+			{}
+		);
+		expect( registerPlugin ).toHaveBeenCalledWith( EDITOR_PLUGIN_NAME, {
+			render: EmailEditorPlugin,
+		} );
+	} );
+
+	it( 'sets up the blocks after the post editor registers them', async () => {
+		const calls: string[] = [];
+		initializeEditor.mockImplementation( () => calls.push( 'editor' ) );
+		( initBlocks as jest.Mock ).mockImplementation( () =>
+			calls.push( 'blocks' )
+		);
+
+		experimentalInitializeEmailEditorPlugin( 'editor-root' );
+		await window._wpLoadBlockEditor;
+		await Promise.resolve();
+
+		expect( calls ).toEqual( [ 'editor', 'blocks' ] );
 	} );
 } );

@@ -173,6 +173,31 @@ class Assets_Manager {
 	 * @param string                      $script_name The name of the registered script.
 	 */
 	public function load_editor_assets( $edited_item, string $script_name ): void {
+		$this->load_editor_page_assets( $edited_item, $script_name, array() );
+	}
+
+	/**
+	 * Load the assets for starting the standard post editor with the email editor plugin on the email editor page.
+	 * The post editor screen can't open templates, because their IDs are strings, so templates open on this page.
+	 *
+	 * Experimental: the plugin covers only a part of the email editor.
+	 *
+	 * @param \WP_Block_Template $template    The edited email template.
+	 * @param string             $script_name The name of the registered script that calls experimentalInitializeEmailEditorPlugin().
+	 */
+	public function load_editor_plugin_page_assets( \WP_Block_Template $template, string $script_name ): void {
+		wp_enqueue_script( 'wp-edit-post' );
+		$this->load_editor_page_assets( $template, $script_name, array( 'post_editor_settings' => $this->get_post_editor_settings() ) );
+	}
+
+	/**
+	 * Load the assets for the email editor page.
+	 *
+	 * @param \WP_Post|\WP_Block_Template $edited_item The edited post or template.
+	 * @param string                      $script_name The name of the registered script.
+	 * @param array                       $extra_data  Data to pass to the script on top of the email editor data.
+	 */
+	private function load_editor_page_assets( $edited_item, string $script_name, array $extra_data ): void {
 		$post_type = $edited_item instanceof \WP_Post ? $edited_item->post_type : 'wp_template';
 		$post_id   = $edited_item instanceof \WP_Post ? $edited_item->ID : $edited_item->id;
 
@@ -204,7 +229,7 @@ class Assets_Manager {
 			sprintf( 'wp.blocks.unstable__bootstrapServerSideBlockDefinitions( %s );', wp_json_encode( get_block_editor_server_block_settings(), JSON_HEX_TAG | JSON_UNESCAPED_SLASHES ) )
 		);
 
-		$this->localize_editor_script( $script_name, $post_type, $post_id );
+		$this->localize_editor_script( $script_name, $post_type, $post_id, $extra_data );
 		$this->preload_rest_api_data( $post_id, $post_type );
 	}
 
@@ -255,6 +280,23 @@ class Assets_Manager {
 	}
 
 	/**
+	 * Build the settings for starting the post editor on the email editor page, the way the post editor screen
+	 * builds them, with the email editor settings on top.
+	 *
+	 * @return array
+	 */
+	private function get_post_editor_settings(): array {
+		$settings = get_block_editor_settings(
+			array(
+				'richEditingEnabled' => user_can_richedit(),
+				'autosaveInterval'   => 60,
+			),
+			new \WP_Block_Editor_Context( array( 'name' => 'core/edit-post' ) )
+		);
+		return $this->add_email_editor_settings( $settings );
+	}
+
+	/**
 	 * Enqueue the email editor stylesheet.
 	 */
 	private function enqueue_editor_style(): void {
@@ -278,9 +320,10 @@ class Assets_Manager {
 	 * @param string     $script_name The name of the registered script.
 	 * @param string     $post_type   The edited post type.
 	 * @param int|string $post_id     The edited post ID, or template ID.
+	 * @param array      $extra_data  Data to pass to the script on top of the email editor data.
 	 */
-	private function localize_editor_script( string $script_name, string $post_type, $post_id ): void {
-		$localization_data = array(
+	private function localize_editor_script( string $script_name, string $post_type, $post_id, array $extra_data = array() ): void {
+		$localization_data = $extra_data + array(
 			'current_post_type'     => $post_type,
 			'current_post_id'       => $post_id,
 			'current_wp_user_email' => wp_get_current_user()->user_email,

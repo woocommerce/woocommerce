@@ -191,7 +191,15 @@ export { ExperimentalEmailEditor } from './editor';
  * Call it from a script that loads only on the post editor screen of an email
  * post. It expects the same window.WooCommerceEmailEditor data as initializeEditor.
  */
-export { experimentalRegisterEmailEditorPlugin } from './editor-plugin';
+export {
+	experimentalRegisterEmailEditorPlugin,
+	/**
+	 * Experimental: starts the standard post editor with the email editor plugin
+	 * on the integration's own page, for templates, which the post editor screen
+	 * can't open. Expects window.WooCommerceEmailEditor.post_editor_settings.
+	 */
+	experimentalInitializeEmailEditorPlugin,
+} from './editor-plugin';
 
 export type {
 	EmailEditorSettings,

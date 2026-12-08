@@ -80,11 +80,11 @@ class Integration {
 	private ?\WC_Email $wc_email_instance = null;
 
 	/**
-	 * Whether the email editor page has been rendered.
+	 * Whether the email editor replaced the standard post editor, or null before the editor loads.
 	 *
-	 * @var bool
+	 * @var bool|null
 	 */
-	private bool $editor_rendered = false;
+	private ?bool $replaces_editor = null;
 
 	/**
 	 * Constructor.
@@ -312,19 +312,35 @@ class Integration {
 			// the `replace_editor` filter, and plugins call it from admin_enqueue_scripts,
 			// which admin-header.php fires mid-render. Rendering again would echo a second
 			// editor container inside <head> and break the page.
-			if ( $this->editor_rendered ) {
-				return ! $this->is_editor_plugin_mode();
+			if ( null === $this->replaces_editor ) {
+				$this->maybe_refresh_scratchpad( $post );
+				$this->load_editor( $post );
 			}
-			$this->editor_rendered = true;
-			$this->maybe_refresh_scratchpad( $post );
-			if ( $this->is_editor_plugin_mode() ) {
-				$this->editor_page_renderer->load_editor_plugin( $post );
-				return $replace;
-			}
-			$this->editor_page_renderer->render();
-			return true;
+			return (bool) $this->replaces_editor;
 		}
 		return $replace;
+	}
+
+	/**
+	 * Render the email editor page, or load the email editor plugin into the standard post editor.
+	 * Records whether the editor is replaced before rendering, so the re-entrant filter call gets the same answer.
+	 *
+	 * @param WP_Post $post The edited email post.
+	 */
+	private function load_editor( WP_Post $post ): void {
+		if ( ! $this->is_editor_plugin_mode() ) {
+			$this->replaces_editor = true;
+			$this->editor_page_renderer->render();
+			return;
+		}
+
+		$template              = $this->editor_page_renderer->get_editor_plugin_template();
+		$this->replaces_editor = null !== $template;
+		if ( null !== $template ) {
+			$this->editor_page_renderer->render_editor_plugin_template( $template );
+			return;
+		}
+		$this->editor_page_renderer->load_editor_plugin( $post );
 	}
 
 	/**

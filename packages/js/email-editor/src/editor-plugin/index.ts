@@ -74,3 +74,37 @@ export function experimentalRegisterEmailEditorPlugin() {
 
 	registerPlugin( EDITOR_PLUGIN_NAME, { render: EmailEditorPlugin } );
 }
+
+/**
+ * Starts the standard post editor with the email editor plugin in the element
+ * with the given ID. The post editor screen can't open templates, because their
+ * IDs are strings, so an integration renders its own page for them and calls this.
+ *
+ * Experimental, like experimentalRegisterEmailEditorPlugin(). The page must load
+ * the `wp-edit-post` script, and window.WooCommerceEmailEditor must include
+ * `post_editor_settings`.
+ *
+ * @param htmlId - The ID of the HTML element to start the editor in.
+ */
+export function experimentalInitializeEmailEditorPlugin( htmlId: string ) {
+	const { current_post_type, current_post_id, post_editor_settings } =
+		window.WooCommerceEmailEditor;
+
+	// The same promise core's post editor screen sets. The plugin waits for it
+	// before it changes the registered blocks, so set it before registering.
+	window._wpLoadBlockEditor = new Promise( ( resolve ) => {
+		domReady( () => {
+			resolve(
+				window.wp.editPost.initializeEditor(
+					htmlId,
+					current_post_type,
+					current_post_id,
+					post_editor_settings,
+					{}
+				)
+			);
+		} );
+	} );
+
+	experimentalRegisterEmailEditorPlugin();
+}
