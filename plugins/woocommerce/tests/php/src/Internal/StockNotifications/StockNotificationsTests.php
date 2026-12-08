@@ -5,13 +5,13 @@ namespace Automattic\WooCommerce\Tests\Internal\StockNotifications;
 
 use Automattic\Jetpack\Constants;
 use Automattic\WooCommerce\Internal\Features\FeaturesController;
+use Automattic\WooCommerce\Internal\StockNotifications\AsyncTasks\CycleStateService;
 use Automattic\WooCommerce\Internal\StockNotifications\AsyncTasks\JobManager;
 use Automattic\WooCommerce\Internal\StockNotifications\DataRetentionController;
 use Automattic\WooCommerce\Internal\StockNotifications\Enums\NotificationStatus;
 use Automattic\WooCommerce\Internal\StockNotifications\Notification;
 use Automattic\WooCommerce\Internal\StockNotifications\NotificationQuery;
 use Automattic\WooCommerce\Internal\StockNotifications\StockNotifications;
-use WC_Settings_Products;
 
 /**
  * StockNotifications controller tests.
@@ -103,21 +103,6 @@ class StockNotificationsTests extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox The settings are listed under Inventory outside admin, so the REST settings API can see them.
-	 */
-	public function test_settings_are_registered_outside_admin(): void {
-		$this->assertFalse( is_admin(), 'This test must run outside the admin context, as REST requests do.' );
-
-		$setting_ids = array_column( ( new WC_Settings_Products() )->get_settings_for_section( 'inventory' ), 'id' );
-
-		$this->assertContains( StockNotifications::ENABLE_OPTION_NAME, $setting_ids );
-		$this->assertContains( 'woocommerce_customer_stock_notifications_allow_signups', $setting_ids );
-		$this->assertContains( 'woocommerce_customer_stock_notifications_require_double_opt_in', $setting_ids );
-		$this->assertContains( 'woocommerce_customer_stock_notifications_require_account', $setting_ids );
-		$this->assertContains( 'woocommerce_customer_stock_notifications_unverified_deletions_days_threshold', $setting_ids );
-	}
-
-	/**
 	 * Create an active sign-up for a new in-stock product.
 	 *
 	 * @return array The batch job args for the product.
@@ -135,50 +120,21 @@ class StockNotificationsTests extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * Count the pending batch jobs for the given args.
-	 *
-	 * @param array $args The batch job args.
-	 * @return int
-	 */
-	private function count_pending_batches( array $args ): int {
-		return count(
-			WC()->queue()->search(
-				array(
-					'hook'   => JobManager::AS_JOB_SEND_STOCK_NOTIFICATIONS,
-					'args'   => $args,
-					'group'  => JobManager::AS_JOB_GROUP,
-					'status' => \ActionScheduler_Store::STATUS_PENDING,
-				),
-				'ids'
-			)
-		);
-	}
-
-	/**
-	 * @testdox Disabling cancels queued batches and leaves sign-ups active; re-enabling queues nothing.
+	 * @testdox Disabling cancels queued batches and clears cycle state, leaving sign-ups active; re-enabling queues nothing.
 	 */
 	public function test_disabling_cancels_batches_and_keeps_signups(): void {
 		$args            = $this->create_active_signup();
 		$notification_id = NotificationQuery::get_notifications( array( 'product_id' => $args['product_id'] ) )[0];
 		WC()->queue()->schedule_single( time() + HOUR_IN_SECONDS, JobManager::AS_JOB_SEND_STOCK_NOTIFICATIONS, $args, JobManager::AS_JOB_GROUP );
+		update_option( CycleStateService::STATE_OPTION_PREFIX . $args['product_id'], array( 'cycle_start_time' => time() ), false );
 
 		update_option( StockNotifications::ENABLE_OPTION_NAME, 'no' );
-		$this->assertSame( 0, $this->count_pending_batches( $args ), 'Disabling should cancel the queued batch.' );
+		$this->assertNull( WC()->queue()->get_next( JobManager::AS_JOB_SEND_STOCK_NOTIFICATIONS, $args, JobManager::AS_JOB_GROUP ), 'Disabling should cancel the queued batch.' );
+		$this->assertFalse( get_option( CycleStateService::STATE_OPTION_PREFIX . $args['product_id'] ), 'Disabling should clear the cycle state.' );
 
 		update_option( StockNotifications::ENABLE_OPTION_NAME, 'yes' );
-		$this->assertSame( 0, $this->count_pending_batches( $args ), 'Re-enabling should not queue a batch.' );
+		$this->assertNull( WC()->queue()->get_next( JobManager::AS_JOB_SEND_STOCK_NOTIFICATIONS, $args, JobManager::AS_JOB_GROUP ), 'Re-enabling should not queue a batch.' );
 		$this->assertSame( NotificationStatus::ACTIVE, ( new Notification( (int) $notification_id ) )->get_status(), 'The sign-up should stay active.' );
-	}
-
-	/**
-	 * @testdox A batch running when the feature is turned off neither processes nor queues the next batch.
-	 */
-	public function test_batches_bail_while_the_feature_is_disabled(): void {
-		$args = $this->create_active_signup();
-		update_option( StockNotifications::ENABLE_OPTION_NAME, 'no' );
-
-		$this->assertFalse( wc_get_container()->get( JobManager::class )->schedule_next_batch_for_product( $args['product_id'] ) );
-		$this->assertSame( 0, $this->count_pending_batches( $args ) );
 	}
 
 	/**

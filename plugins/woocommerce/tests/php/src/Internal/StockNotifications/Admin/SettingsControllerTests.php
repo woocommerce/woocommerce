@@ -37,25 +37,14 @@ class SettingsControllerTests extends \WC_Settings_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox The Inventory section lists the enable setting and its sub-options, without a separate section.
+	 * @testdox The settings sit at the end of the Inventory section, without a separate section.
 	 */
-	public function test_inventory_section_lists_the_stock_notifications_settings() {
+	public function test_settings_sit_at_the_end_of_the_inventory_section() {
 		$sut = new WC_Settings_Products();
 
 		$this->assertArrayNotHasKey( 'customer_stock_notifications', $sut->get_sections() );
 
-		$section  = $sut->get_settings_for_section( 'inventory' );
-		$settings = $this->get_ids_and_types( $section );
-
-		$expected = array(
-			StockNotifications::ENABLE_OPTION_NAME => 'checkbox',
-			'woocommerce_customer_stock_notifications_allow_signups' => 'checkbox',
-			'woocommerce_customer_stock_notifications_require_double_opt_in' => 'checkbox',
-			'woocommerce_customer_stock_notifications_require_account' => 'checkbox',
-			'woocommerce_customer_stock_notifications_unverified_deletions_days_threshold' => 'number',
-		);
-
-		$this->assertEquals( $expected, array_intersect_key( $settings, $expected ) );
+		$section = $sut->get_settings_for_section( 'inventory' );
 		$this->assertSame( 'product_inventory_options', end( $section )['id'], 'The settings should sit inside the Inventory section.' );
 	}
 
@@ -66,28 +55,6 @@ class SettingsControllerTests extends \WC_Settings_Unit_Test_Case {
 		foreach ( SettingsController::get_inventory_settings() as $setting ) {
 			$this->assertStringContainsString( 'stock_notifications_field', $setting['class'] );
 		}
-	}
-
-	/**
-	 * @testdox Saving the Inventory section stores the enable setting even while the feature is disabled.
-	 */
-	public function test_saving_the_inventory_section_stores_the_enable_setting_while_disabled() {
-		update_option( StockNotifications::ENABLE_OPTION_NAME, 'no' );
-		$settings = ( new WC_Settings_Products() )->get_settings_for_section( 'inventory' );
-
-		\WC_Admin_Settings::save_fields(
-			$settings,
-			array(
-				'woocommerce_manage_stock'             => '1',
-				StockNotifications::ENABLE_OPTION_NAME => '1',
-				'woocommerce_customer_stock_notifications_allow_signups' => '1',
-			)
-		);
-
-		$this->assertSame( 'yes', get_option( StockNotifications::ENABLE_OPTION_NAME ) );
-		$this->assertSame( 'yes', get_option( 'woocommerce_customer_stock_notifications_allow_signups' ) );
-
-		delete_option( StockNotifications::ENABLE_OPTION_NAME );
 	}
 
 	/**

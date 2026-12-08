@@ -457,30 +457,21 @@ class WC_Settings_Products extends WC_Settings_Page {
 					'desc_tip'  => true,
 				),
 
+				// Back in stock notifications, listed whether or not the feature is enabled, so it can be switched on here.
+				array(
+					'title'   => __( 'Back in stock notifications', 'woocommerce' ),
+					'desc'    => __( 'Enable Back in Stock Notifications', 'woocommerce' ),
+					'id'      => StockNotifications::ENABLE_OPTION_NAME,
+					'default' => 'no',
+					'type'    => 'checkbox',
+				),
+				...array_values( StockNotificationsSettingsController::get_inventory_settings() ),
+
 				array(
 					'type' => 'sectionend',
 					'id'   => 'product_inventory_options',
 				),
 			);
-
-		// Back in stock notifications, listed whether or not the feature is enabled, so it can be switched on here.
-		array_splice(
-			$settings,
-			-1,
-			0,
-			array_merge(
-				array(
-					array(
-						'title'   => __( 'Back in stock notifications', 'woocommerce' ),
-						'desc'    => __( 'Enable Back in Stock Notifications', 'woocommerce' ),
-						'id'      => StockNotifications::ENABLE_OPTION_NAME,
-						'default' => 'no',
-						'type'    => 'checkbox',
-					),
-				),
-				StockNotificationsSettingsController::get_inventory_settings()
-			)
-		);
 
 		return apply_filters( 'woocommerce_inventory_settings', $settings );
 	}

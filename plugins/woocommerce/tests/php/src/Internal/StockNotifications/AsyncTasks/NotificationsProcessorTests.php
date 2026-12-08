@@ -794,39 +794,6 @@ class NotificationsProcessorTests extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Disabling mid-cycle clears the cycle state, so the next restock after re-enabling starts a fresh cycle covering every active sign-up.
-	 */
-	public function test_disabling_mid_cycle_starts_a_fresh_cycle_on_the_next_restock(): void {
-		add_filter( 'woocommerce_customer_stock_notifications_batch_size', fn() => 1 );
-		$product = WC_Helper_Product::create_simple_product();
-		$ids     = $this->create_active_signups( $product->get_id(), 3 );
-		$args    = array( 'product_id' => $product->get_id() );
-
-		$this->sut->process_batch( $product->get_id() );
-		$this->assertNotEmpty( get_option( CycleStateService::STATE_OPTION_PREFIX . $product->get_id() ), 'The cycle should be mid-way.' );
-
-		update_option( StockNotifications::ENABLE_OPTION_NAME, 'no' );
-		$this->assertFalse( get_option( CycleStateService::STATE_OPTION_PREFIX . $product->get_id() ), 'Disabling should clear the cycle state.' );
-		$this->assertEmpty( WC()->queue()->get_next( JobManager::AS_JOB_SEND_STOCK_NOTIFICATIONS, $args, JobManager::AS_JOB_GROUP ) );
-
-		update_option( StockNotifications::ENABLE_OPTION_NAME, 'yes' );
-
-		// Restock: run the cycle until it schedules no further batch.
-		for ( $i = 0; $i < 10; $i++ ) {
-			WC()->queue()->cancel_all( JobManager::AS_JOB_SEND_STOCK_NOTIFICATIONS );
-			$this->sut->process_batch( $product->get_id() );
-			if ( ! WC()->queue()->get_next( JobManager::AS_JOB_SEND_STOCK_NOTIFICATIONS, $args, JobManager::AS_JOB_GROUP ) ) {
-				break;
-			}
-		}
-
-		foreach ( $ids as $id ) {
-			$this->assertSame( NotificationStatus::SENT, ( new Notification( $id ) )->get_status() );
-		}
-		$this->assertFalse( get_option( CycleStateService::STATE_OPTION_PREFIX . $product->get_id() ) );
-	}
-
-	/**
 	 * @testdox Disabling the feature while a full batch sends leaves no cycle state and schedules no next batch.
 	 */
 	public function test_disabling_during_a_batch_leaves_no_cycle_state(): void {

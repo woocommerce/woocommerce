@@ -10,7 +10,6 @@ use Automattic\WooCommerce\Internal\StockNotifications\Factory;
 use Automattic\WooCommerce\Internal\StockNotifications\Config;
 use Automattic\WooCommerce\Internal\StockNotifications\Notification;
 use Automattic\WooCommerce\Internal\StockNotifications\NotificationQuery;
-use Automattic\WooCommerce\Internal\StockNotifications\StockNotifications;
 use Automattic\WooCommerce\Internal\StockNotifications\Emails\EmailManager;
 use Automattic\WooCommerce\Internal\StockNotifications\Utilities\EligibilityService;
 use WC_Product;
@@ -117,11 +116,6 @@ class JobManager {
 	 * @return bool
 	 */
 	public function schedule_next_batch_for_product( int $product_id ): bool {
-
-		// A batch still running when the feature was turned off must not queue the next one.
-		if ( ! StockNotifications::is_enabled_before_init() ) {
-			return false;
-		}
 
 		$args = array( 'product_id' => $product_id );
 
