@@ -559,11 +559,12 @@ class BatchProcessingController {
 	 * @param string $option_name Option name.
 	 */
 	private function forget_cached_option( string $option_name ): void {
-		wp_cache_delete( $option_name, 'options' );
+		$keys       = array( $option_name );
 		$notoptions = wp_cache_get( 'notoptions', 'options' );
 		if ( is_array( $notoptions ) && isset( $notoptions[ $option_name ] ) ) {
-			wp_cache_delete( 'notoptions', 'options' );
+			$keys[] = 'notoptions';
 		}
+		wp_cache_delete_multiple( $keys, 'options' );
 	}
 
 	/**
