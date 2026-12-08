@@ -639,6 +639,28 @@ class OrdersSchedulerTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Switching back to scheduled import while the catch-up batch is pending still schedules the recurring import.
+	 */
+	public function test_switching_back_to_scheduled_while_catchup_batch_is_pending_schedules_recurring_import(): void {
+		$this->clear_scheduled_batch_processor();
+		$action_hook = OrdersScheduler::get_action( 'process_pending_batch' );
+
+		OrdersScheduler::schedule_recurring_batch_processor();
+		OrdersScheduler::handle_scheduled_import_option_change( 'yes', 'no' );
+		$this->assertTrue(
+			as_has_scheduled_action( $action_hook, array( null, null ), OrdersScheduler::$group ),
+			'The catch-up batch should still be pending when switching back'
+		);
+
+		OrdersScheduler::handle_scheduled_import_option_change( 'no', 'yes' );
+
+		$this->assertTrue(
+			$this->is_batch_processor_scheduled(),
+			'The recurring import should be scheduled even though the catch-up batch is pending'
+		);
+	}
+
+	/**
 	 * Test that handle_scheduled_import_option_change does nothing for other transitions.
 	 */
 	public function test_handle_scheduled_import_option_change_ignores_other_transitions() {

@@ -609,7 +609,8 @@ AND status NOT IN ( 'wc-auto-draft', 'trash', 'auto-draft' )
 		if ( null === $action_hook ) {
 			return;
 		}
-		if ( ActionSchedulerUtil::has_scheduled_action( $action_hook ) ) {
+		// Match empty args only: the one-off catch-up batch shares this hook and must not count as the recurring import.
+		if ( ActionSchedulerUtil::has_scheduled_action( $action_hook, array() ) ) {
 			return;
 		}
 
