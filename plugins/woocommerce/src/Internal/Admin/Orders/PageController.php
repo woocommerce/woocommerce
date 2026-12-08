@@ -227,7 +227,11 @@ class PageController {
 		$wp_order_type = get_post_type_object( $this->order_type );
 
 		if ( ! $wc_order_type || ! $wp_order_type || ! $wp_order_type->show_ui || ! current_user_can( $wp_order_type->cap->edit_posts ) ) {
-			wp_die();
+			wp_die(
+				esc_html__( 'Sorry, you are not allowed to access this page.', 'woocommerce' ),
+				'',
+				array( 'response' => 403 )
+			);
 		}
 	}
 
