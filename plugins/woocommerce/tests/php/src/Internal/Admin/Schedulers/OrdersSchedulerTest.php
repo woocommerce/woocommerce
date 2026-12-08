@@ -658,6 +658,86 @@ class OrdersSchedulerTest extends WC_Unit_Test_Case {
 			$this->is_batch_processor_scheduled(),
 			'The recurring import should be scheduled even though the catch-up batch is pending'
 		);
+		$this->assertEqualsWithDelta(
+			time() + OrdersScheduler::get_import_interval(),
+			as_next_scheduled_action( $action_hook, array(), OrdersScheduler::$group ),
+			5,
+			'The recurring import should first run one interval later, after the catch-up batch'
+		);
+	}
+
+	/**
+	 * @testdox Switching back to scheduled import while the catch-up batch is pending imports each order once.
+	 */
+	public function test_switching_back_to_scheduled_while_catchup_batch_is_pending_imports_each_order_once(): void {
+		$action_hook = OrdersScheduler::get_action( 'process_pending_batch' );
+		// Importing commits outside the test transaction, so batch actions from other tests can still be pending.
+		\ActionScheduler::store()->cancel_actions_by_hook( $action_hook );
+		add_filter(
+			'woocommerce_analytics_regenerate_batch_size',
+			function ( $size, $name, $action ) {
+				unset( $name );
+				return 'process_pending_batch' === $action ? 2 : $size;
+			},
+			10,
+			3
+		);
+		$import_counts = array();
+		add_action(
+			'woocommerce_order_scheduler_after_import_order',
+			function ( $order_id ) use ( &$import_counts ) {
+				$import_counts[ $order_id ] = ( $import_counts[ $order_id ] ?? 0 ) + 1;
+			}
+		);
+
+		try {
+			OrdersScheduler::schedule_recurring_batch_processor();
+			OrdersScheduler::handle_scheduled_import_option_change( 'yes', 'no' );
+			OrdersScheduler::handle_scheduled_import_option_change( 'no', 'yes' );
+			$order_ids = array();
+			for ( $i = 0; $i < 5; $i++ ) {
+				$order_ids[] = \WC_Helper_Order::create_order()->get_id();
+			}
+			as_unschedule_all_actions( OrdersScheduler::get_action( 'import' ), null, OrdersScheduler::$group );
+			$import_counts = array();
+
+			$this->run_due_actions( $action_hook, time() + 10 );
+
+			foreach ( $order_ids as $order_id ) {
+				$this->assertSame( 1, $import_counts[ $order_id ] ?? 0, "Order {$order_id} should be imported exactly once" );
+			}
+		} finally {
+			\ActionScheduler::store()->cancel_actions_by_hook( $action_hook );
+		}
+	}
+
+	/**
+	 * Run pending actions for a hook in Action Scheduler's order, including the ones they queue, until none is due.
+	 *
+	 * @param string $hook Action hook.
+	 * @param int    $now  Timestamp treated as the current time.
+	 */
+	private function run_due_actions( string $hook, int $now ): void {
+		for ( $guard = 0; $guard < 50; $guard++ ) {
+			$ids = as_get_scheduled_actions(
+				array(
+					'hook'         => $hook,
+					'group'        => OrdersScheduler::$group,
+					'status'       => \ActionScheduler_Store::STATUS_PENDING,
+					'date'         => gmdate( 'Y-m-d H:i:s', $now ),
+					'date_compare' => '<=',
+					'orderby'      => 'date',
+					'order'        => 'ASC',
+					'per_page'     => 1,
+				),
+				'ids'
+			);
+			if ( empty( $ids ) ) {
+				return;
+			}
+			\ActionScheduler::runner()->process_action( (int) reset( $ids ), 'PHPUnit' );
+		}
+		$this->fail( 'Batch actions kept queueing more actions' );
 	}
 
 	/**
