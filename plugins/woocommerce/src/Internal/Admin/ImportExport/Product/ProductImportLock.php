@@ -13,7 +13,7 @@ namespace Automattic\WooCommerce\Internal\Admin\ImportExport\Product;
  * of their run to keep their cleanup passes apart. Each run gets its own token, so a run that
  * loses the lock to a stale takeover finds out on its next refresh instead of touching the new run's state.
  *
- * @since 11.4.0
+ * @since 11.5.0
  */
 final class ProductImportLock {
 
