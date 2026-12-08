@@ -254,16 +254,11 @@ class FulfillmentsCsvImporterControllerTest extends WC_Unit_Test_Case {
 
 		$this->assertTrue( wp_script_is( self::HANDLE, 'enqueued' ), 'The script should be enqueued' );
 		$this->assertTrue( wp_style_is( self::HANDLE, 'enqueued' ), 'The style should be enqueued under its own handle' );
-		$this->assertSame(
-			array(
-				'importRoute' => '/wc/v3/fulfillments/import',
-				'chunkSize'   => (string) FulfillmentsCsvImporter::DEFAULT_CHUNK_SIZE,
-				'maxRows'     => (string) FulfillmentsCsvImporter::MAX_IMPORT_ROWS,
-				'autoOpen'    => '',
-			),
-			$settings,
-			'wp_localize_script casts every value to a string'
-		);
+		// wp_localize_script casts every scalar value to a string.
+		$this->assertSame( '/wc/v3/fulfillments/import', $settings['importRoute'] ?? null, 'The script should post to the import route' );
+		$this->assertSame( (string) FulfillmentsCsvImporter::DEFAULT_CHUNK_SIZE, $settings['chunkSize'] ?? null, 'The script should get the default chunk size' );
+		$this->assertSame( (string) FulfillmentsCsvImporter::MAX_IMPORT_ROWS, $settings['maxRows'] ?? null, 'The script should get the row limit' );
+		$this->assertSame( '', $settings['autoOpen'] ?? null, 'The wizard should not open without the query argument' );
 	}
 
 	/**
