@@ -228,40 +228,6 @@ class StockNotificationsTests extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Unsaved sign-ups stay off only for stores updating from before 11.5.0 with the experimental feature or alpha constant on.
-	 *
-	 * @testWith ["11.4.0", "yes", false, "no"]
-	 *           ["11.4.0", "no", true, "no"]
-	 *           ["11.4.0", "no", false, "yes"]
-	 *           ["11.5.0", "yes", false, "yes"]
-	 *           [null, "yes", false, "yes"]
-	 *
-	 * @param string|null $previous_version The version before the update; null for a new install.
-	 * @param string      $feature          The feature option before the update.
-	 * @param bool        $alpha            Whether the alpha constant is on.
-	 * @param string      $expected         The expected sign-ups option after it.
-	 */
-	public function test_create_options_keeps_signups_off_for_experimental_stores( ?string $previous_version, string $feature, bool $alpha, string $expected ): void {
-		$original_version = get_option( 'woocommerce_version' );
-		null === $previous_version ? delete_option( 'woocommerce_version' ) : update_option( 'woocommerce_version', $previous_version );
-		update_option( StockNotifications::ENABLE_OPTION_NAME, $feature );
-		delete_option( 'woocommerce_customer_stock_notifications_allow_signups' );
-		if ( $alpha ) {
-			Constants::set_constant( 'WOOCOMMERCE_BIS_ALPHA_ENABLED', true );
-		}
-
-		$create_options = new \ReflectionMethod( \WC_Install::class, 'create_options' );
-		$create_options->setAccessible( true );
-		$create_options->invoke( null );
-
-		$this->assertSame( $expected, get_option( 'woocommerce_customer_stock_notifications_allow_signups' ) );
-
-		Constants::clear_single_constant( 'WOOCOMMERCE_BIS_ALPHA_ENABLED' );
-		update_option( 'woocommerce_version', $original_version );
-		delete_option( 'woocommerce_customer_stock_notifications_allow_signups' );
-	}
-
-	/**
 	 * @testdox Toggling stock management leaves the feature alone while its setting is off.
 	 */
 	public function test_toggling_stock_management_is_ignored_while_the_setting_is_off(): void {
@@ -274,7 +240,7 @@ class StockNotificationsTests extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox New installs enable the feature only when they manage stock.
+	 * @testdox New installs turn sign-ups on, and the feature only when they manage stock.
 	 *
 	 * @testWith ["yes", "yes"]
 	 *           ["no", "no"]
@@ -285,10 +251,14 @@ class StockNotificationsTests extends \WC_Unit_Test_Case {
 	public function test_new_installs_enable_the_feature_when_managing_stock( string $manage_stock, string $expected ): void {
 		update_option( StockNotifications::ENABLE_OPTION_NAME, 'no' );
 		update_option( 'woocommerce_manage_stock', $manage_stock );
+		delete_option( 'woocommerce_customer_stock_notifications_allow_signups' );
 
 		\WC_Install::enable_customer_stock_notifications_for_newly_installed();
 
 		$this->assertSame( $expected, get_option( StockNotifications::ENABLE_OPTION_NAME ) );
+		$this->assertSame( 'yes', get_option( 'woocommerce_customer_stock_notifications_allow_signups' ) );
+
+		delete_option( 'woocommerce_customer_stock_notifications_allow_signups' );
 	}
 
 	/**

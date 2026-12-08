@@ -140,7 +140,7 @@ class Config {
 	 * @return bool
 	 */
 	public static function allows_signups(): bool {
-		return 'yes' === get_option( 'woocommerce_customer_stock_notifications_allow_signups', 'yes' );
+		return 'yes' === get_option( 'woocommerce_customer_stock_notifications_allow_signups', 'no' );
 	}
 
 	/**

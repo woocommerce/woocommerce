@@ -4466,3 +4466,18 @@ function wc_update_1131_invalidate_postcode_match_caches(): void {
 	WC_Cache_Helper::invalidate_cache_group( 'taxes' );
 	WC_Cache_Helper::get_transient_version( 'shipping', true );
 }
+
+/**
+ * Turn stock notification sign-ups on for stores that have not enabled Back in Stock
+ * Notifications yet, so the form works once they enable it from Products > Inventory.
+ * Stores that already run the feature keep their sign-ups setting.
+ *
+ * @since 11.5.0
+ */
+function wc_update_1150_enable_stock_notification_signups(): void {
+	if ( 'yes' === get_option( StockNotifications::ENABLE_OPTION_NAME ) || Constants::is_true( 'WOOCOMMERCE_BIS_ALPHA_ENABLED' ) ) {
+		return;
+	}
+
+	update_option( 'woocommerce_customer_stock_notifications_allow_signups', 'yes' );
+}

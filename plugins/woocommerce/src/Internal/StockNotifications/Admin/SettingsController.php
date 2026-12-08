@@ -113,7 +113,7 @@ class SettingsController {
 					'title'   => __( 'Allow sign-ups', 'woocommerce' ),
 					'desc'    => __( 'Let customers sign up to be notified when products in your store are restocked.', 'woocommerce' ),
 					'id'      => 'woocommerce_customer_stock_notifications_allow_signups',
-					'default' => 'yes',
+					'default' => 'no',
 					'type'    => 'checkbox',
 				),
 

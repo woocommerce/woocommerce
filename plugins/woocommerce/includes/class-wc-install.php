@@ -387,6 +387,9 @@ class WC_Install {
 			// Run again for stores whose database was already at 11.3.0 or later, as they skip the 11.2.2 key.
 			'wc_update_1122_remove_objects_from_default_attributes',
 		),
+		'11.5.0'   => array(
+			'wc_update_1150_enable_stock_notification_signups',
+		),
 	);
 
 	/**
@@ -1279,17 +1282,6 @@ class WC_Install {
 
 		$settings = WC_Admin_Settings::get_settings_pages();
 
-		// Stores updating from before 11.5.0 that turned the experimental feature (or its alpha
-		// constant) on without saving sign-ups had them off. Keep them off instead of seeding the
-		// newer 'yes' default below. woocommerce_version still holds the pre-update version here.
-		$previous_version = get_option( 'woocommerce_version' );
-		if (
-			$previous_version && version_compare( $previous_version, '11.5.0', '<' )
-			&& ( 'yes' === get_option( StockNotifications::ENABLE_OPTION_NAME ) || Constants::is_true( 'WOOCOMMERCE_BIS_ALPHA_ENABLED' ) )
-		) {
-			add_option( 'woocommerce_customer_stock_notifications_allow_signups', 'no' );
-		}
-
 		foreach ( $settings as $section ) {
 			if ( ! is_a( $section, 'WC_Settings_Page' ) || ! method_exists( $section, 'get_settings' ) ) {
 				continue;
@@ -1379,13 +1371,16 @@ class WC_Install {
 	}
 
 	/**
-	 * Enable Back in Stock Notifications for new shops that manage stock.
+	 * Enable stock notification sign-ups for new shops, and Back in Stock Notifications
+	 * itself when they manage stock.
 	 *
 	 * @since 11.5.0
 	 *
 	 * @return void
 	 */
 	public static function enable_customer_stock_notifications_for_newly_installed() {
+		update_option( 'woocommerce_customer_stock_notifications_allow_signups', 'yes' );
+
 		if ( StockNotifications::is_stock_management_enabled() ) {
 			update_option( StockNotifications::ENABLE_OPTION_NAME, 'yes' );
 		}
