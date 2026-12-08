@@ -11,7 +11,6 @@ use Automattic\WooCommerce\Internal\StockNotifications\Enums\NotificationStatus;
 use Automattic\WooCommerce\Internal\StockNotifications\Notification;
 use Automattic\WooCommerce\Internal\StockNotifications\NotificationQuery;
 use Automattic\WooCommerce\Internal\StockNotifications\StockNotifications;
-use Automattic\WooCommerce\Utilities\FeaturesUtil;
 use WC_Settings_Products;
 
 /**
@@ -119,37 +118,6 @@ class StockNotificationsTests extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox The feature is off while stock management is off, even with the setting on.
-	 */
-	public function test_feature_is_disabled_without_stock_management(): void {
-		$this->assertTrue( StockNotifications::is_enabled_before_init() );
-		$this->assertTrue( FeaturesUtil::feature_is_enabled( StockNotifications::FEATURE_NAME ) );
-
-		update_option( 'woocommerce_manage_stock', 'no' );
-
-		$this->assertFalse( StockNotifications::is_enabled_before_init() );
-		$this->assertFalse( FeaturesUtil::feature_is_enabled( StockNotifications::FEATURE_NAME ), 'The client-side feature flag should follow the effective state.' );
-	}
-
-	/**
-	 * @testdox Turning stock management off tears down the scheduled work, and turning it back on restores it.
-	 */
-	public function test_toggling_stock_management_applies_the_feature_side_effects(): void {
-		update_option( 'woocommerce_customer_stock_notifications_unverified_deletions_days_threshold', 30 );
-		$this->fire_feature_changed( true );
-		WC()->queue()->schedule_single( time() + HOUR_IN_SECONDS, JobManager::AS_JOB_SEND_STOCK_NOTIFICATIONS, array( 'product_id' => 1 ), JobManager::AS_JOB_GROUP );
-
-		update_option( 'woocommerce_manage_stock', 'no' );
-
-		$this->assertFalse( wp_get_schedule( DataRetentionController::DAILY_TASK_HOOK ) );
-		$this->assertNull( WC()->queue()->get_next( JobManager::AS_JOB_SEND_STOCK_NOTIFICATIONS, array( 'product_id' => 1 ), JobManager::AS_JOB_GROUP ), 'Queued notification jobs should be cancelled.' );
-
-		update_option( 'woocommerce_manage_stock', 'yes' );
-
-		$this->assertSame( 'daily', wp_get_schedule( DataRetentionController::DAILY_TASK_HOOK ) );
-	}
-
-	/**
 	 * Create an active sign-up for a new in-stock product.
 	 *
 	 * @return array The batch job args for the product.
@@ -187,20 +155,6 @@ class StockNotificationsTests extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Turning the setting on while stock management is off leaves the feature's daily task unscheduled.
-	 */
-	public function test_enabling_without_stock_management_schedules_nothing(): void {
-		update_option( 'woocommerce_customer_stock_notifications_unverified_deletions_days_threshold', 30 );
-		update_option( 'woocommerce_manage_stock', 'no' );
-		update_option( StockNotifications::ENABLE_OPTION_NAME, 'no' );
-		wc_get_container()->get( DataRetentionController::class )->clear_daily_task();
-
-		update_option( StockNotifications::ENABLE_OPTION_NAME, 'yes' );
-
-		$this->assertFalse( wp_get_schedule( DataRetentionController::DAILY_TASK_HOOK ) );
-	}
-
-	/**
 	 * @testdox Disabling cancels queued batches and leaves sign-ups active; re-enabling queues nothing.
 	 */
 	public function test_disabling_cancels_batches_and_keeps_signups(): void {
@@ -228,34 +182,22 @@ class StockNotificationsTests extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Toggling stock management leaves the feature alone while its setting is off.
-	 */
-	public function test_toggling_stock_management_is_ignored_while_the_setting_is_off(): void {
-		update_option( StockNotifications::ENABLE_OPTION_NAME, 'no' );
-		delete_option( 'woocommerce_queue_flush_rewrite_rules' );
-
-		update_option( 'woocommerce_manage_stock', 'no' );
-
-		$this->assertFalse( get_option( 'woocommerce_queue_flush_rewrite_rules' ) );
-	}
-
-	/**
-	 * @testdox New installs turn sign-ups on, and the feature only when they manage stock.
+	 * @testdox New installs turn the feature on, with sign-ups, double opt-in and login required, whatever the stock management setting.
 	 *
-	 * @testWith ["yes", "yes"]
-	 *           ["no", "no"]
+	 * @testWith ["yes"]
+	 *           ["no"]
 	 *
 	 * @param string $manage_stock The stock management setting at install time.
-	 * @param string $expected     The expected feature setting.
 	 */
-	public function test_new_installs_enable_the_feature_when_managing_stock( string $manage_stock, string $expected ): void {
+	public function test_new_installs_enable_the_feature_and_signups( string $manage_stock ): void {
 		update_option( StockNotifications::ENABLE_OPTION_NAME, 'no' );
 		update_option( 'woocommerce_manage_stock', $manage_stock );
 		delete_option( 'woocommerce_customer_stock_notifications_allow_signups' );
 
 		\WC_Install::enable_customer_stock_notifications_signups();
 
-		$this->assertSame( $expected, get_option( StockNotifications::ENABLE_OPTION_NAME ) );
+		$this->assertSame( 'yes', get_option( StockNotifications::ENABLE_OPTION_NAME ) );
+		$this->assertTrue( StockNotifications::is_enabled_before_init() );
 		$this->assertSame( 'yes', get_option( 'woocommerce_customer_stock_notifications_allow_signups' ) );
 		$this->assertSame( 'yes', get_option( 'woocommerce_customer_stock_notifications_require_double_opt_in' ) );
 		$this->assertSame( 'yes', get_option( 'woocommerce_customer_stock_notifications_require_account' ) );

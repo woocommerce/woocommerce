@@ -82,8 +82,7 @@ respective feature tickets:
 ## Prerequisites
 
 - BIS is gated by the "Enable Back in Stock Notifications" setting (WooCommerce
-  → Settings → Products → Inventory), off by default on existing stores and
-  only effective while stock management is on. Each spec
+  → Settings → Products → Inventory), off by default on existing stores. Each spec
   file sets it explicitly in a top-level `beforeAll` (`'yes'` for the enabled
   suites, `'no'` for `feature-disabled.spec.ts`), and the enabled suites reset
   it to `'no'` in `afterAll`, through `setOption()` (never `deleteOption()` —

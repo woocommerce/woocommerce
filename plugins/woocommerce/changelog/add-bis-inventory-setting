@@ -1,4 +1,4 @@
 Significance: minor
 Type: add
 
-Add an "Enable Back in Stock Notifications" setting under Products > Inventory, replacing the experimental feature toggle. It is on by default for new stores that manage stock.
+Add an "Enable Back in Stock Notifications" setting under Products > Inventory, replacing the experimental feature toggle. It is on by default for new stores.
