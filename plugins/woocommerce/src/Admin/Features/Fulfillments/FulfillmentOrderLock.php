@@ -117,20 +117,21 @@ final class FulfillmentOrderLock {
 	/**
 	 * Whether the lock row still holds the value of this lock.
 	 *
-	 * A read that fails counts as a lost lock: the caller cannot confirm it is alone.
-	 *
 	 * @since 11.5.0
 	 *
 	 * @param array $lock Lock acquire() returned.
-	 * @return bool
+	 * @return bool|null True while this lock is held, false once it was released or taken over, or null when the row cannot be read.
 	 *
 	 * @phpstan-param array{table:string, name:string, value:string} $lock
 	 */
-	public static function holds( array $lock ): bool {
+	public static function holds( array $lock ): ?bool {
 		global $wpdb;
 
 		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- The table is $wpdb->options as it was when the lock was taken.
 		$value = $wpdb->get_var( $wpdb->prepare( "SELECT option_value FROM {$lock['table']} WHERE option_name = %s", $lock['name'] ) );
+		if ( null === $value && '' !== $wpdb->last_error ) {
+			return null;
+		}
 		return $value === $lock['value'];
 	}
 
@@ -182,8 +183,18 @@ final class FulfillmentOrderLock {
 		if ( '' !== $wpdb->last_error ) {
 			return false;
 		}
-		// The value starts with its expiry. A row that is gone was released in the meantime, and the next attempt takes it.
-		if ( null === $current || (int) $current >= time() ) {
+		if ( null === $current ) {
+			// The holder released the lock after the insert found its row, so the order is free: insert once more.
+			$inserted = $wpdb->query(
+				$wpdb->prepare( "INSERT IGNORE INTO {$table} (option_name, option_value, autoload) VALUES (%s, %s, 'no')", $name, $value )
+			);
+			if ( false === $inserted ) {
+				return false;
+			}
+			return $inserted > 0 ? true : null;
+		}
+		// The value starts with its expiry.
+		if ( (int) $current >= time() ) {
 			return null;
 		}
 

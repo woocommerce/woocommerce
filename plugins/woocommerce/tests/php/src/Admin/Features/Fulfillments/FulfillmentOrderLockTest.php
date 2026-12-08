@@ -17,6 +17,40 @@ class FulfillmentOrderLockTest extends WC_Unit_Test_Case {
 	private const ORDER_ID = 4242;
 
 	/**
+	 * Locks the test took, released in tearDown.
+	 *
+	 * @var array<int, array{table:string, name:string, value:string}>
+	 */
+	private array $locks = array();
+
+	/**
+	 * Release the locks the test took, so none stays in the lock class for later tests.
+	 */
+	public function tearDown(): void {
+		try {
+			foreach ( $this->locks as $lock ) {
+				FulfillmentOrderLock::release( $lock );
+			}
+			$this->locks = array();
+		} finally {
+			parent::tearDown();
+		}
+	}
+
+	/**
+	 * Take the lock of the test order and remember it for tearDown.
+	 *
+	 * @return array|false|null What acquire() returned.
+	 */
+	private function acquire() {
+		$lock = FulfillmentOrderLock::acquire( self::ORDER_ID );
+		if ( is_array( $lock ) ) {
+			$this->locks[] = $lock;
+		}
+		return $lock;
+	}
+
+	/**
 	 * Read the lock row of the test order.
 	 *
 	 * @return string|null Null when there is no lock row.
@@ -48,7 +82,7 @@ class FulfillmentOrderLockTest extends WC_Unit_Test_Case {
 	 * @testdox acquire() writes a lock row the holder can check and release, and release() removes it.
 	 */
 	public function test_acquire_then_release_leaves_no_row(): void {
-		$lock = FulfillmentOrderLock::acquire( self::ORDER_ID );
+		$lock = $this->acquire();
 
 		$this->assertIsArray( $lock );
 		$this->assertSame( $lock['value'], $this->lock_row_value(), 'The row holds the value of this lock' );
@@ -58,17 +92,17 @@ class FulfillmentOrderLockTest extends WC_Unit_Test_Case {
 		FulfillmentOrderLock::release( $lock );
 
 		$this->assertNull( $this->lock_row_value() );
-		$this->assertFalse( FulfillmentOrderLock::holds( $lock ) );
+		$this->assertFalse( FulfillmentOrderLock::holds( $lock ), 'A released lock is reported as not held, not as a read error' );
 	}
 
 	/**
 	 * @testdox A second acquire() while the lock is held waits a short, bounded time and then reports the lock as held.
 	 */
 	public function test_second_acquire_while_held_reports_held(): void {
-		$first = FulfillmentOrderLock::acquire( self::ORDER_ID );
+		$first = $this->acquire();
 		$start = microtime( true );
 
-		$second = FulfillmentOrderLock::acquire( self::ORDER_ID );
+		$second = $this->acquire();
 
 		$waited = microtime( true ) - $start;
 		$this->assertNull( $second, 'Null means another request holds the lock' );
@@ -91,7 +125,7 @@ class FulfillmentOrderLockTest extends WC_Unit_Test_Case {
 			'value' => $old_value,
 		);
 
-		$lock = FulfillmentOrderLock::acquire( self::ORDER_ID );
+		$lock = $this->acquire();
 
 		$this->assertIsArray( $lock, 'An expired lock is taken over' );
 		$this->assertNotSame( $old_value, $lock['value'] );
@@ -116,7 +150,7 @@ class FulfillmentOrderLockTest extends WC_Unit_Test_Case {
 		);
 		$suppressed = $wpdb->suppress_errors( true );
 
-		$lock = FulfillmentOrderLock::acquire( self::ORDER_ID );
+		$lock = $this->acquire();
 
 		$wpdb->suppress_errors( $suppressed );
 		$this->assertFalse( $lock );
@@ -137,7 +171,7 @@ class FulfillmentOrderLockTest extends WC_Unit_Test_Case {
 		);
 		$suppressed = $wpdb->suppress_errors( true );
 
-		$lock = FulfillmentOrderLock::acquire( self::ORDER_ID );
+		$lock = $this->acquire();
 
 		$wpdb->suppress_errors( $suppressed );
 		$this->assertFalse( $lock );
@@ -148,7 +182,7 @@ class FulfillmentOrderLockTest extends WC_Unit_Test_Case {
 	 */
 	public function test_lock_is_released_in_the_table_it_was_taken_in(): void {
 		global $wpdb;
-		$lock          = FulfillmentOrderLock::acquire( self::ORDER_ID );
+		$lock          = $this->acquire();
 		$options_table = $wpdb->options;
 		$wpdb->options = $wpdb->prefix . 'options_of_another_site';
 
@@ -158,5 +192,81 @@ class FulfillmentOrderLockTest extends WC_Unit_Test_Case {
 		$wpdb->options = $options_table;
 		$this->assertTrue( $holds );
 		$this->assertNull( $this->lock_row_value() );
+	}
+
+	/**
+	 * @testdox holds() returns null when the lock row cannot be read, so a database error is not reported as a lost lock.
+	 */
+	public function test_holds_returns_null_when_the_read_fails(): void {
+		global $wpdb;
+		$lock = $this->acquire();
+		add_filter(
+			'query',
+			function ( $query ) {
+				$is_lock_read = 0 === strpos( $query, 'SELECT' ) && false !== strpos( $query, 'woocommerce_fulfillment_order_lock_' );
+				return $is_lock_read ? 'SELECT 1 FROM wc_no_such_table' : $query;
+			}
+		);
+		$suppressed = $wpdb->suppress_errors( true );
+
+		$holds = FulfillmentOrderLock::holds( $lock );
+
+		$wpdb->suppress_errors( $suppressed );
+		$this->assertNull( $holds );
+	}
+
+	/**
+	 * @testdox A lock released between the insert and the read is taken at once, without waiting for another attempt.
+	 */
+	public function test_lock_released_between_insert_and_read_is_taken_at_once(): void {
+		global $wpdb;
+		$this->set_lock_row( ( time() + 60 ) . ':00000000-0000-4000-8000-000000000000' );
+		$released = false;
+		// The holder releases its lock right after this request's insert found the row.
+		add_filter(
+			'query',
+			function ( $query ) use ( $wpdb, &$released ) {
+				if ( ! $released && 0 === strpos( $query, 'SELECT' ) && false !== strpos( $query, 'woocommerce_fulfillment_order_lock_' ) ) {
+					$released = true;
+					$wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->options} WHERE option_name = %s", 'woocommerce_fulfillment_order_lock_' . self::ORDER_ID ) );
+				}
+				return $query;
+			}
+		);
+		$start = microtime( true );
+
+		$lock = $this->acquire();
+
+		$this->assertTrue( $released, 'The row was released between the insert and the read' );
+		$this->assertIsArray( $lock, 'A free order is not reported as busy' );
+		$this->assertLessThan( 0.2, microtime( true ) - $start, 'The lock is taken without waiting for the next attempt' );
+		$this->assertSame( $lock['value'], $this->lock_row_value() );
+	}
+
+	/**
+	 * @testdox An expired lock that another request takes over first is not taken over a second time.
+	 */
+	public function test_expired_lock_taken_over_by_another_request_first_is_left_alone(): void {
+		global $wpdb;
+		$this->set_lock_row( ( time() - 10 ) . ':00000000-0000-4000-8000-000000000000' );
+		$other    = ( time() + 60 ) . ':11111111-1111-4111-8111-111111111111';
+		$replaced = false;
+		// Another request swaps in its own value just before this request's takeover runs.
+		add_filter(
+			'query',
+			function ( $query ) use ( $other, &$replaced ) {
+				if ( ! $replaced && 0 === strpos( $query, 'UPDATE' ) && false !== strpos( $query, 'woocommerce_fulfillment_order_lock_' ) ) {
+					$replaced = true;
+					$this->set_lock_row( $other );
+				}
+				return $query;
+			}
+		);
+
+		$lock = $this->acquire();
+
+		$this->assertTrue( $replaced, 'The takeover was attempted' );
+		$this->assertNull( $lock, 'The lock the other request took is held, not taken again' );
+		$this->assertSame( $other, $this->lock_row_value(), 'The value of the other request is kept' );
 	}
 }
