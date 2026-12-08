@@ -464,17 +464,34 @@ class Embed_Test extends \Email_Editor_Integration_Test_Case {
 	}
 
 	/**
-	 * Test that a YouTube Short gets a portrait box, narrowed to the 612px layout width tall,
-	 * so its thumbnail shows the vertical video instead of the bars around it.
+	 * Test that a YouTube Short gets a portrait box, narrowed to the 612px layout width tall, so its thumbnail shows
+	 * the vertical video instead of the bars around it, and that only the URL path marks a Short.
+	 *
+	 * @dataProvider provide_youtube_box_shapes
+	 *
+	 * @param string $url           YouTube URL.
+	 * @param string $expected_size Expected Outlook box size.
 	 */
-	public function test_youtube_short_gets_a_portrait_box(): void {
-		$short                 = $this->parsed_youtube_embed;
-		$short['attrs']['url'] = 'https://www.youtube.com/shorts/dQw4w9WgXcQ';
-		$short['innerHTML']    = '<figure class="wp-block-embed is-type-video is-provider-youtube"><div class="wp-block-embed__wrapper">https://www.youtube.com/shorts/dQw4w9WgXcQ</div></figure>';
+	public function test_youtube_short_gets_a_portrait_box( string $url, string $expected_size ): void {
+		$youtube                 = $this->parsed_youtube_embed;
+		$youtube['attrs']['url'] = $url;
+		$youtube['innerHTML']    = '<figure class="wp-block-embed is-type-video is-provider-youtube"><div class="wp-block-embed__wrapper">' . esc_url( $url ) . '</div></figure>';
 
-		$rendered = $this->embed_renderer->render( $short['innerHTML'], $short, $this->rendering_context );
+		$rendered = $this->embed_renderer->render( $youtube['innerHTML'], $youtube, $this->rendering_context );
 
-		$this->assertStringContainsString( 'style="width:344px;height:612px;"', $rendered );
+		$this->assertStringContainsString( 'style="' . $expected_size . ';"', $rendered );
+	}
+
+	/**
+	 * YouTube URLs and the box size each needs.
+	 *
+	 * @return array<string, array{0: string, 1: string}>
+	 */
+	public static function provide_youtube_box_shapes(): array {
+		return array(
+			'Short'                                => array( 'https://www.youtube.com/shorts/dQw4w9WgXcQ', 'width:344px;height:612px' ),
+			'video with a Shorts URL in its query' => array( 'https://www.youtube.com/watch?v=dQw4w9WgXcQ&ref=https://youtube.com/shorts/', 'width:612px;height:344px' ),
+		);
 	}
 
 	/**

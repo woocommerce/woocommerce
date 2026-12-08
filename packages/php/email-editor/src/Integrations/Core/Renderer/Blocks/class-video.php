@@ -94,11 +94,14 @@ class Video extends Cover {
 		$box_width  = (int) round( $block_width * $box_share );
 		$box_height = (int) round( $box_width / $aspect_ratio );
 
+		// The icon is 48px, smaller in a box too short for it, which it would otherwise stretch taller than its ratio.
+		$icon_size = max( 16, min( 48, (int) floor( $box_height * 0.6 ) ) );
 		$play_icon = sprintf(
-			'<img src="%s" width="48" height="48" alt="%s" style="display:inline-block;width:48px;height:48px;border:0;vertical-align:middle;" />',
+			'<img src="%1$s" width="%3$d" height="%3$d" alt="%2$s" style="display:inline-block;width:%3$dpx;height:%3$dpx;border:0;vertical-align:middle;" />',
 			esc_url( $this->get_play_icon_url() ),
 			// translators: Alt text for video play button icon.
-			esc_attr( __( 'Play', 'woocommerce' ) )
+			esc_attr( __( 'Play', 'woocommerce' ) ),
+			$icon_size
 		);
 
 		// A 1:32 spacer at 3.125 / ratio percent of the box width is as tall as the box should be.

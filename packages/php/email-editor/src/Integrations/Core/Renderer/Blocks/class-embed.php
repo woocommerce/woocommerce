@@ -656,7 +656,8 @@ class Embed extends Abstract_Block_Renderer {
 			if ( '' !== $thumbnail ) {
 				// Videos are 16:9, and Shorts are 9:16 (known only from /shorts/ URLs; others are taken as 16:9).
 				// YouTube thumbnails add bars to fit their own shape, and a box of the video's shape crops them off.
-				$is_short = (bool) preg_match( '#youtube\.com/shorts/#i', $url );
+				$path     = wp_parse_url( $url, PHP_URL_PATH );
+				$is_short = is_string( $path ) && 0 === strpos( strtolower( $path ), '/shorts/' );
 				return array(
 					'url'    => $thumbnail,
 					'width'  => $is_short ? 9 : 16,

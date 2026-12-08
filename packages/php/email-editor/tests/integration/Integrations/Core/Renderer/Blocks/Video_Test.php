@@ -214,6 +214,21 @@ class Video_Test extends \Email_Editor_Integration_Test_Case {
 	}
 
 	/**
+	 * Test the play icon shrinks in a box too short for 48px, so it can't stretch the box taller than the video's shape.
+	 * A 4:1 video in a 160px column has a 40px-tall box.
+	 */
+	public function test_play_icon_shrinks_in_a_short_box(): void {
+		$parsed_video                = $this->parsed_video;
+		$parsed_video['attrs']       = array_merge( $parsed_video['attrs'], array( 'aspectRatio' => '4/1' ) );
+		$parsed_video['email_attrs'] = array( 'width' => '160px' );
+
+		$rendered = $this->video_renderer->render( '', $parsed_video, $this->rendering_context );
+
+		$this->assertStringContainsString( 'width="24" height="24" alt="Play" style="display:inline-block;width:24px;height:24px;', $rendered );
+		$this->assertStringNotContainsString( 'width:48px', $rendered );
+	}
+
+	/**
 	 * Test it handles different video formats correctly
 	 */
 	public function testItHandlesDifferentVideoFormatsCorrectly(): void {
