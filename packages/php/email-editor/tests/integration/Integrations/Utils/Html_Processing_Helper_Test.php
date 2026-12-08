@@ -86,12 +86,17 @@ class Html_Processing_Helper_Test extends \Email_Editor_Integration_Test_Case {
 	 * but before WordPress 7.2 kses still cuts the tag span there, so an <em> falls
 	 * out of the split. What has to hold either way is that nothing keeps attributes
 	 * the allow-list rejects: the onclick is gone, the href below is gone, and the
-	 * disallowed <img> does not survive as markup.
+	 * leftover text is escaped rather than markup.
 	 */
 	public function test_sanitize_caption_html_neutralizes_tag_smuggling_via_attribute_values(): void {
 		$smuggled_handler = Html_Processing_Helper::sanitize_caption_html( '<img alt="a><em onclick=alert(1)>x">' );
+		if ( version_compare( $GLOBALS['wp_version'], '7.2-alpha', '<' ) ) {
+			$this->assertSame( '<em>x"&gt;', $smuggled_handler );
+		}
 		$this->assertStringNotContainsString( '<img', $smuggled_handler );
 		$this->assertNoEventHandlers( $smuggled_handler );
+		// Only bare allowed tags remain as markup; any other "<" or ">" must be escaped text.
+		$this->assertDoesNotMatchRegularExpression( '#[<>]#', (string) preg_replace( '#</?(?:em|strong)>#', '', $smuggled_handler ) );
 
 		$smuggled_link = Html_Processing_Helper::sanitize_caption_html( '<img alt="a><a href="javascript:alert(1)">click</a>">' );
 		$this->assertStringNotContainsString( 'href', $smuggled_link );
