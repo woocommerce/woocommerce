@@ -408,22 +408,44 @@ class WC_Coupon_Data_Store_CPT extends WC_Data_Store_WP implements WC_Coupon_Dat
 			return false;
 		}
 
-		$values   = array_values( array_map( 'strtolower', array_map( 'strval', $coupon->get_used_by( 'edit' ) ) ) );
-		$previous = (array) get_post_meta( $coupon->get_id(), '_used_by', false );
+		// Requested usage values, normalized for storage.
+		$values = array_values( array_map( 'strtolower', array_map( 'strval', $coupon->get_used_by( 'edit' ) ) ) );
+		// Stored usage rows, including their metadata IDs.
+		$records = $this->get_used_by_records( $coupon->get_id() );
+		// Stored values used to reconcile email records.
+		$previous = array_column( $records, 'meta_value' );
+		// Occurrences still needed after matching stored rows.
+		$to_add = array_count_values( $values );
+		// Metadata IDs of surplus rows to remove.
+		$to_delete = array();
 
-		if ( $values === $previous ) {
+		foreach ( $records as $record ) {
+			if ( ! empty( $to_add[ $record->meta_value ] ) ) {
+				--$to_add[ $record->meta_value ];
+			} else {
+				$to_delete[] = $record->meta_id;
+			}
+		}
+
+		if ( ! $to_delete && ! array_filter( $to_add ) ) {
 			$coupon->read_used_by();
 			return false;
 		}
 
-		if ( $previous && ! delete_post_meta( $coupon->get_id(), '_used_by' ) ) {
-			throw new WC_Data_Exception( 'coupon_usage_update_failed', esc_html__( 'Unable to remove coupon usage records.', 'woocommerce' ) );
+		foreach ( $to_delete as $meta_id ) {
+			if ( ! delete_metadata_by_mid( 'post', $meta_id ) ) {
+				throw new WC_Data_Exception( 'coupon_usage_update_failed', esc_html__( 'Unable to remove coupon usage records.', 'woocommerce' ) );
+			}
 		}
 
 		foreach ( $values as $value ) {
+			if ( empty( $to_add[ $value ] ) ) {
+				continue;
+			}
 			if ( ! add_post_meta( $coupon->get_id(), '_used_by', wp_slash( $value ) ) ) {
 				throw new WC_Data_Exception( 'coupon_usage_update_failed', esc_html__( 'Unable to add a coupon usage record.', 'woocommerce' ) );
 			}
+			--$to_add[ $value ];
 		}
 
 		foreach ( array_unique( array_diff( $values, $previous ) ) as $value ) {
@@ -438,6 +460,23 @@ class WC_Coupon_Data_Store_CPT extends WC_Data_Store_WP implements WC_Coupon_Dat
 		$coupon->read_used_by();
 
 		return true;
+	}
+
+	/**
+	 * Get usage records with their metadata IDs so duplicates can be removed individually.
+	 *
+	 * @param int $coupon_id Coupon ID.
+	 * @return stdClass[] Usage records with meta_id and meta_value properties.
+	 */
+	private function get_used_by_records( $coupon_id ) {
+		global $wpdb;
+
+		return $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT meta_id, meta_value FROM $wpdb->postmeta WHERE post_id = %d AND meta_key = '_used_by' ORDER BY meta_id;",
+				$coupon_id
+			)
+		);
 	}
 
 	/**

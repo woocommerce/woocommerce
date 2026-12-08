@@ -116,6 +116,59 @@ class WC_Coupon_Data_Store_CPT_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should reconcile duplicate usage counts without rewriting retained rows.
+	 */
+	public function test_set_used_by_reconciles_duplicate_records(): void {
+		$sut         = $this->create_settled_coupon();
+		$kept_ids    = array(
+			add_post_meta( $sut->get_id(), '_used_by', '45' ),
+			add_post_meta( $sut->get_id(), '_used_by', 'guest@example.com' ),
+		);
+		$removed_ids = array(
+			add_post_meta( $sut->get_id(), '_used_by', '45' ),
+			add_post_meta( $sut->get_id(), '_used_by', '50' ),
+		);
+		$this->capture_updated_props();
+
+		$sut->set_used_by( array( 45, 'Guest@Example.com', 'Guest@Example.com', 60 ) );
+		$sut->save();
+
+		$expected = array( '45', 'guest@example.com', 'guest@example.com', '60' );
+		$this->assertSame( $expected, $sut->get_used_by(), 'Only missing occurrences should be appended.' );
+		$this->assertSame( $expected, ( new WC_Coupon( $sut->get_id() ) )->get_used_by() );
+		foreach ( $kept_ids as $meta_id ) {
+			$this->assertNotFalse( get_metadata_by_mid( 'post', $meta_id ), 'Retained records should keep their metadata IDs.' );
+		}
+		foreach ( $removed_ids as $meta_id ) {
+			$this->assertFalse( get_metadata_by_mid( 'post', $meta_id ), 'Only surplus records should be removed.' );
+		}
+		$this->assertSame( array( array( 'used_by' ) ), $this->captured_payloads );
+	}
+
+	/**
+	 * @testdox Should ignore reordered usage records when their duplicate counts are unchanged.
+	 */
+	public function test_set_used_by_reordered_records(): void {
+		$sut      = $this->create_settled_coupon();
+		$meta_ids = array(
+			add_post_meta( $sut->get_id(), '_used_by', '45' ),
+			add_post_meta( $sut->get_id(), '_used_by', '45' ),
+			add_post_meta( $sut->get_id(), '_used_by', '50' ),
+		);
+		$this->capture_updated_props();
+
+		$sut->set_used_by( array( 50, 45, 45 ) );
+		$sut->save();
+
+		$this->assertSame( array( array() ), $this->captured_payloads, 'Reordering alone should not report an update.' );
+		$this->assertSame( array( '45', '45', '50' ), $sut->get_used_by(), 'The object should reflect the retained row order.' );
+		foreach ( $meta_ids as $meta_id ) {
+			$this->assertNotFalse( get_metadata_by_mid( 'post', $meta_id ), 'Reordering should not replace any records.' );
+		}
+		$this->assertArrayNotHasKey( 'used_by', $sut->get_changes() );
+	}
+
+	/**
 	 * @testdox Should not rewrite usage records during an unrelated save from a stale object.
 	 */
 	public function test_unrelated_save_preserves_new_usages(): void {
