@@ -19,43 +19,95 @@ jest.mock( '../task-completion', () => ( {
 	completeTaskThenNavigate: jest.fn( ( event ) => event.preventDefault() ),
 } ) );
 
-const mockThemeImages = ( images: string[] ) =>
-	( fetchSearchResults as jest.Mock ).mockResolvedValue( {
-		products: images.map( ( image, id ) => ( { id, image } ) ),
-		totalPages: 1,
-		totalProducts: images.length,
-	} );
+// Each search returns the theme it asks for, plus another theme.
+const mockThemeSearch = (
+	images: Record< string, string | Error > = {
+		'organic-goodness': 'https://example.com/organic-goodness.png',
+		heim: 'https://example.com/heim.png',
+		luminate: 'https://example.com/luminate.png',
+		'astra-pro': 'https://example.com/astra-pro.png',
+	}
+) =>
+	( fetchSearchResults as jest.Mock ).mockImplementation(
+		( params: URLSearchParams ) => {
+			const slug = ( params.get( 'term' ) ?? '' ).replace( / /g, '-' );
+			const image = images[ slug ];
+			if ( image instanceof Error ) {
+				return Promise.reject( image );
+			}
+			return Promise.resolve( {
+				products: [
+					{
+						id: 1,
+						slug: 'other-theme',
+						image: 'https://example.com/other.png',
+					},
+					{ id: 2, slug, image },
+				],
+				totalPages: 1,
+				totalProducts: 2,
+			} );
+		}
+	);
+
+const imageSources = (
+	container: ReturnType< typeof render >[ 'container' ]
+) =>
+	Array.from( container.querySelectorAll( 'img' ) ).map( ( { src } ) => src );
 
 describe( 'MarketplaceCard', () => {
 	beforeEach( () => {
 		jest.clearAllMocks();
 	} );
 
-	it( 'shows the first four themes that have an image', async () => {
-		mockThemeImages( [
-			'',
-			'https://example.com/2.png',
-			'https://example.com/3.png',
-			'https://example.com/4.png',
-			'https://example.com/5.png',
-			'https://example.com/6.png',
-		] );
+	it( 'shows the four picked themes, in order', async () => {
+		mockThemeSearch();
 		const { container } = render( <MarketplaceCard /> );
 
 		await waitFor( () =>
 			expect( container.querySelectorAll( 'img' ) ).toHaveLength( 4 )
 		);
 
-		const images = Array.from( container.querySelectorAll( 'img' ) );
-		expect( images.map( ( { src } ) => src ) ).toEqual( [
-			'https://example.com/2.png',
-			'https://example.com/3.png',
-			'https://example.com/4.png',
-			'https://example.com/5.png',
+		expect( imageSources( container ) ).toEqual( [
+			'https://example.com/organic-goodness.png',
+			'https://example.com/heim.png',
+			'https://example.com/luminate.png',
+			'https://example.com/astra-pro.png',
 		] );
-		expect( images.every( ( { alt } ) => alt === '' ) ).toBe( true );
-		const [ params ] = ( fetchSearchResults as jest.Mock ).mock.calls[ 0 ];
-		expect( params.get( 'category' ) ).toBe( 'themes' );
+		expect(
+			Array.from( container.querySelectorAll( 'img' ) ).every(
+				( { alt } ) => alt === ''
+			)
+		).toBe( true );
+		const params = ( fetchSearchResults as jest.Mock ).mock.calls.map(
+			( [ searchParams ] ) => searchParams.get( 'category' )
+		);
+		expect( params ).toEqual( [ 'themes', 'themes', 'themes', 'themes' ] );
+	} );
+
+	it( "leaves a gray tile where a theme isn't found", async () => {
+		mockThemeSearch( {
+			'organic-goodness': 'https://example.com/organic-goodness.png',
+			heim: new Error( 'Request failed' ),
+			luminate: '',
+			'astra-pro': 'https://example.com/astra-pro.png',
+		} );
+		const { container } = render( <MarketplaceCard /> );
+
+		await waitFor( () =>
+			expect( container.querySelectorAll( 'img' ) ).toHaveLength( 2 )
+		);
+
+		const tiles = container.querySelectorAll(
+			'.woocommerce-purple-intro-card__thumbnail'
+		);
+		expect( tiles ).toHaveLength( 4 );
+		expect( tiles[ 1 ].querySelector( 'img' ) ).toBeNull();
+		expect( tiles[ 2 ].querySelector( 'img' ) ).toBeNull();
+		expect( tiles[ 3 ].querySelector( 'img' ) ).toHaveAttribute(
+			'src',
+			'https://example.com/astra-pro.png'
+		);
 	} );
 
 	it( 'shows four gray tiles while the images load', () => {
@@ -92,7 +144,7 @@ describe( 'MarketplaceCard', () => {
 	} );
 
 	it( 'completes the task and opens the Marketplace', async () => {
-		mockThemeImages( [ 'https://example.com/1.png' ] );
+		mockThemeSearch();
 		const { container } = render( <MarketplaceCard /> );
 		await waitFor( () =>
 			expect( container.querySelector( 'img' ) ).not.toBeNull()
