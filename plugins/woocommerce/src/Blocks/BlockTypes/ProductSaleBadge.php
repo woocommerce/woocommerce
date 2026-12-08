@@ -64,6 +64,14 @@ class ProductSaleBadge extends AbstractBlock {
 
 		$classes_and_styles = StyleAttributesUtils::get_classes_and_styles_by_attributes( $attributes, array(), array( 'extra_classes' ) );
 
+		// StyleAttributesUtils only handles preset gradients, so add a custom one here.
+		$custom_gradient = $attributes['style']['color']['gradient'] ?? '';
+		if ( is_string( $custom_gradient ) && '' !== $custom_gradient ) {
+			$gradient_styles                = wp_style_engine_get_styles( array( 'color' => array( 'gradient' => $custom_gradient ) ) );
+			$classes_and_styles['styles']  .= ' ' . ( $gradient_styles['css'] ?? '' );
+			$classes_and_styles['classes'] .= ' has-background';
+		}
+
 		$classname = StyleAttributesUtils::get_classes_by_attributes( $attributes, array( 'extra_classes' ) );
 
 		$sale_text     = $attributes['saleText'] ?? '';
