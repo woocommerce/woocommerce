@@ -42,7 +42,8 @@ defined( 'ABSPATH' ) || exit;
  * more objects returns them from change(). These are the secondary objects. The field
  * writes of every object run first, then the validators of each object's own
  * resource, before the first save. The objects that get_objects_to_delete() lists get the
- * validators too.
+ * validators too. The validators of each saved object run again after save(), before
+ * the after-save callbacks, and a refusal there rolls the call back.
  *
  * Only save() saves, inside a database transaction. A WP_Error or an exception
  * from save() rolls back every row it wrote, so an ability that saves secondary
@@ -59,7 +60,8 @@ defined( 'ABSPATH' ) || exit;
  * back and fails with a WP_Error instead of reporting the write. A rollback drops the
  * object caches of the objects the call saved or deleted. It does nothing when
  * WC_USE_TRANSACTIONS is false or on a table engine without transactions. The other
- * steps must not save, send email or make HTTP requests.
+ * steps must not save, send email or write anywhere. A validator may read from an
+ * outside service.
  *
  * The API is experimental while the `extensible_abilities` feature exists.
  *
@@ -307,9 +309,18 @@ abstract class ActionableAbility extends Ability {
 		$id_before = ExtensibleAbilities::get_object_id( $subject, $this->get_resource() );
 		try {
 			$saved = DatabaseTransaction::run(
-				function () use ( $subject, $objects, $sent, $enabled ) {
+				function () use ( $subject, $objects, $sent, $enabled, $saving, $deleting ) {
 					$saved = $this->save( $subject );
-					return ! is_wp_error( $saved ) && $enabled ? $this->after_save( $objects, $sent ) : $saved;
+					if ( is_wp_error( $saved ) || ! $enabled ) {
+						return $saved;
+					}
+					$refused = new \WP_Error();
+					foreach ( $this->get_save_context( $objects )[0] as $resource_name => $resource_saved ) {
+						foreach ( $resource_saved as $object ) {
+							$this->validate( $object, $resource_name, $subject, $saving, $deleting, $sent, $refused );
+						}
+					}
+					return $refused->has_errors() ? self::join_refusals( $refused ) : $this->after_save( $objects, $sent );
 				}
 			);
 		} catch ( \Throwable $e ) {
