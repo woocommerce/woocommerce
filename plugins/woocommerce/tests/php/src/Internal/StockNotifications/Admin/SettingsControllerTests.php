@@ -7,6 +7,7 @@ use Automattic\WooCommerce\Internal\StockNotifications\Admin\SettingsController;
 use Automattic\WooCommerce\Internal\StockNotifications\Config;
 use Automattic\WooCommerce\Internal\StockNotifications\DataRetentionController;
 use Automattic\WooCommerce\Internal\StockNotifications\Frontend\MyAccountEndpoint;
+use Automattic\WooCommerce\Internal\StockNotifications\StockNotifications;
 use WC_Helper_Product;
 use WC_Settings_Advanced;
 use WC_Settings_Products;
@@ -36,46 +37,57 @@ class SettingsControllerTests extends \WC_Settings_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox The Customer stock notifications section is added to the Products tab right after Inventory.
+	 * @testdox The Inventory section lists the enable setting and its sub-options, without a separate section.
 	 */
-	public function test_customer_stock_notifications_section_is_added_after_inventory() {
+	public function test_inventory_section_lists_the_stock_notifications_settings() {
 		$sut = new WC_Settings_Products();
 
-		// Other features hook sections in too, so assert the position rather than the full list.
-		$section_ids = array_keys( $sut->get_sections() );
-		$inventory   = array_search( 'inventory', $section_ids, true );
+		$this->assertArrayNotHasKey( 'customer_stock_notifications', $sut->get_sections() );
 
-		$this->assertNotFalse( $inventory );
-		$this->assertSame( 'customer_stock_notifications', $section_ids[ $inventory + 1 ] );
-	}
-
-	/**
-	 * @testdox The Customer stock notifications section is appended when there is no Inventory section to follow.
-	 */
-	public function test_customer_stock_notifications_section_is_appended_without_inventory() {
-		$sections = $this->controller->add_customer_stock_notifications_section( array( '' => 'General' ) );
-
-		$this->assertSame( array( '', 'customer_stock_notifications' ), array_keys( $sections ) );
-	}
-
-	/**
-	 * @testdox get_settings('customer_stock_notifications') should return all the settings for the customer stock notifications section.
-	 */
-	public function test_get_customer_stock_notifications_settings_returns_all_settings() {
-		$sut = new WC_Settings_Products();
-
-		$settings              = $sut->get_settings_for_section( 'customer_stock_notifications' );
-		$setting_ids_and_types = $this->get_ids_and_types( $settings );
+		$section  = $sut->get_settings_for_section( 'inventory' );
+		$settings = $this->get_ids_and_types( $section );
 
 		$expected = array(
-			'product_customer_stock_notifications_options' => array( 'title', 'sectionend' ),
+			StockNotifications::ENABLE_OPTION_NAME => 'checkbox',
 			'woocommerce_customer_stock_notifications_allow_signups' => 'checkbox',
 			'woocommerce_customer_stock_notifications_require_double_opt_in' => 'checkbox',
 			'woocommerce_customer_stock_notifications_require_account' => 'checkbox',
 			'woocommerce_customer_stock_notifications_unverified_deletions_days_threshold' => 'number',
 		);
 
-		$this->assertEquals( $expected, $setting_ids_and_types );
+		$this->assertEquals( $expected, array_intersect_key( $settings, $expected ) );
+		$this->assertSame( 'product_inventory_options', end( $section )['id'], 'The settings should sit inside the Inventory section.' );
+	}
+
+	/**
+	 * @testdox The sub-options carry the class the Inventory section script toggles them by.
+	 */
+	public function test_sub_options_are_tagged_for_the_inventory_script() {
+		foreach ( SettingsController::get_inventory_settings() as $setting ) {
+			$this->assertStringContainsString( 'stock_notifications_field', $setting['class'] );
+		}
+	}
+
+	/**
+	 * @testdox Saving the Inventory section stores the enable setting even while the feature is disabled.
+	 */
+	public function test_saving_the_inventory_section_stores_the_enable_setting_while_disabled() {
+		update_option( StockNotifications::ENABLE_OPTION_NAME, 'no' );
+		$settings = ( new WC_Settings_Products() )->get_settings_for_section( 'inventory' );
+
+		\WC_Admin_Settings::save_fields(
+			$settings,
+			array(
+				'woocommerce_manage_stock'             => '1',
+				StockNotifications::ENABLE_OPTION_NAME => '1',
+				'woocommerce_customer_stock_notifications_allow_signups' => '1',
+			)
+		);
+
+		$this->assertSame( 'yes', get_option( StockNotifications::ENABLE_OPTION_NAME ) );
+		$this->assertSame( 'yes', get_option( 'woocommerce_customer_stock_notifications_allow_signups' ) );
+
+		delete_option( StockNotifications::ENABLE_OPTION_NAME );
 	}
 
 	/**
@@ -86,10 +98,7 @@ class SettingsControllerTests extends \WC_Settings_Unit_Test_Case {
 
 		$sut = new SettingsController();
 
-		$this->assertSame( 100, has_filter( 'woocommerce_get_sections_products', array( $sut, 'add_customer_stock_notifications_section' ) ) );
-		$this->assertSame( 100, has_filter( 'woocommerce_get_settings_products', array( $sut, 'add_customer_stock_notifications_settings' ) ) );
 		$this->assertSame( 100, has_filter( 'woocommerce_get_settings_advanced', array( $sut, 'add_my_account_endpoint_setting' ) ) );
-		$this->assertSame( 10, has_filter( 'woocommerce_admin_settings_sanitize_option_woocommerce_customer_stock_notifications_unverified_deletions_days_threshold', array( $sut, 'sanitize_unverified_deletion_days_threshold' ) ) );
 		$this->assertFalse( has_action( 'admin_notices', array( $sut, 'output_admin_notices' ) ) );
 		$this->assertFalse( has_action( 'woocommerce_product_options_stock_status', array( $sut, 'add_disable_stock_notifications_checkbox' ) ) );
 		$this->assertFalse( has_action( 'woocommerce_admin_process_product_object', array( $sut, 'process_product_object' ) ) );
@@ -104,8 +113,6 @@ class SettingsControllerTests extends \WC_Settings_Unit_Test_Case {
 
 		$sut = new SettingsController();
 
-		$this->assertSame( 100, has_filter( 'woocommerce_get_sections_products', array( $sut, 'add_customer_stock_notifications_section' ) ) );
-		$this->assertSame( 100, has_filter( 'woocommerce_get_settings_products', array( $sut, 'add_customer_stock_notifications_settings' ) ) );
 		$this->assertSame( 100, has_filter( 'woocommerce_get_settings_advanced', array( $sut, 'add_my_account_endpoint_setting' ) ) );
 		$this->assertSame( 10, has_action( 'admin_notices', array( $sut, 'output_admin_notices' ) ) );
 		$this->assertSame( 20, has_action( 'woocommerce_product_options_stock_status', array( $sut, 'add_disable_stock_notifications_checkbox' ) ) );
@@ -256,13 +263,36 @@ class SettingsControllerTests extends \WC_Settings_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox A negative unverified sign-up deletion threshold is stored as 0 even while the feature is off.
+	 */
+	public function test_negative_unverified_deletion_days_threshold_is_sanitized_while_disabled() {
+		$option_id = 'woocommerce_customer_stock_notifications_unverified_deletions_days_threshold';
+		update_option( StockNotifications::ENABLE_OPTION_NAME, 'no' );
+
+		\WC_Admin_Settings::save_fields(
+			array(
+				array(
+					'id'   => $option_id,
+					'type' => 'number',
+				),
+			),
+			array( $option_id => '-5' )
+		);
+
+		$this->assertSame( 0, (int) get_option( $option_id ) );
+
+		delete_option( $option_id );
+		delete_option( StockNotifications::ENABLE_OPTION_NAME );
+	}
+
+	/**
 	 * @testdox A stored negative unverified sign-up deletion threshold renders as 0 so the settings form stays submittable.
 	 */
 	public function test_stored_negative_unverified_deletion_days_threshold_renders_as_zero() {
 		$option_id = 'woocommerce_customer_stock_notifications_unverified_deletions_days_threshold';
 		update_option( $option_id, -5 );
 
-		$settings = ( new WC_Settings_Products() )->get_settings_for_section( 'customer_stock_notifications' );
+		$settings = ( new WC_Settings_Products() )->get_settings_for_section( 'inventory' );
 		$field    = current( array_filter( $settings, fn( $setting ) => ( $setting['id'] ?? '' ) === $option_id ) );
 
 		$this->assertSame( 0, $field['value'] );

@@ -9,6 +9,7 @@ use Automattic\WooCommerce\Internal\StockNotifications\AsyncTasks\CycleStateServ
 use Automattic\WooCommerce\Internal\StockNotifications\Utilities\EligibilityService;
 use Automattic\WooCommerce\Internal\StockNotifications\Utilities\StockManagementHelper;
 use Automattic\WooCommerce\Internal\StockNotifications\Notification;
+use Automattic\WooCommerce\Internal\StockNotifications\StockNotifications;
 use Automattic\WooCommerce\Internal\StockNotifications\Emails\EmailManager;
 use Automattic\WooCommerce\Internal\StockNotifications\Enums\NotificationStatus;
 use Automattic\WooCommerce\Internal\StockNotifications\Enums\NotificationCancellationSource;
@@ -742,6 +743,83 @@ class NotificationsProcessorTests extends \WC_Unit_Test_Case {
 				JobManager::AS_JOB_GROUP
 			)
 		);
+		$this->assertFalse( get_option( CycleStateService::STATE_OPTION_PREFIX . $product->get_id() ) );
+	}
+
+	/**
+	 * Create active sign-ups for a product.
+	 *
+	 * @param int $product_id The product ID.
+	 * @param int $count      How many sign-ups to create.
+	 * @return array<int> The notification IDs.
+	 */
+	private function create_active_signups( int $product_id, int $count ): array {
+		$ids = array();
+		for ( $i = 0; $i < $count; $i++ ) {
+			$notification = new Notification();
+			$notification->set_product_id( $product_id );
+			$notification->set_user_email( "shopper{$i}@example.com" );
+			$notification->set_status( NotificationStatus::ACTIVE );
+			$ids[] = $notification->save();
+		}
+		return $ids;
+	}
+
+	/**
+	 * @testdox process_batch() does nothing but drop the cycle state while the feature is off, whether through its setting or stock management.
+	 *
+	 * @testWith ["woocommerce_feature_customer_stock_notifications_enabled"]
+	 *           ["woocommerce_manage_stock"]
+	 *
+	 * @param string $option The option that turns the feature off.
+	 */
+	public function test_process_batch_bails_out_while_the_feature_is_disabled( string $option ): void {
+		$product = WC_Helper_Product::create_simple_product();
+		$ids     = $this->create_active_signups( $product->get_id(), 1 );
+		$state   = ( new CycleStateService() )->get_or_initialize_cycle_state( $product->get_id() );
+		update_option( CycleStateService::STATE_OPTION_PREFIX . $product->get_id(), $state, false );
+
+		update_option( $option, 'no' );
+		$this->sut->process_batch( $product->get_id() );
+
+		$this->assertEmpty( WC()->queue()->get_next( JobManager::AS_JOB_SEND_STOCK_NOTIFICATIONS, array( 'product_id' => $product->get_id() ), JobManager::AS_JOB_GROUP ), 'No next batch should be scheduled.' );
+		$this->assertFalse( get_option( CycleStateService::STATE_OPTION_PREFIX . $product->get_id() ), 'The cycle state should be cleared.' );
+
+		// The data store only loads while the feature is on.
+		update_option( $option, 'yes' );
+		$this->assertSame( NotificationStatus::ACTIVE, ( new Notification( $ids[0] ) )->get_status(), 'Nothing should be processed.' );
+	}
+
+	/**
+	 * @testdox Disabling mid-cycle clears the cycle state, so the next restock after re-enabling starts a fresh cycle covering every active sign-up.
+	 */
+	public function test_disabling_mid_cycle_starts_a_fresh_cycle_on_the_next_restock(): void {
+		add_filter( 'woocommerce_customer_stock_notifications_batch_size', fn() => 1 );
+		$product = WC_Helper_Product::create_simple_product();
+		$ids     = $this->create_active_signups( $product->get_id(), 3 );
+		$args    = array( 'product_id' => $product->get_id() );
+
+		$this->sut->process_batch( $product->get_id() );
+		$this->assertNotEmpty( get_option( CycleStateService::STATE_OPTION_PREFIX . $product->get_id() ), 'The cycle should be mid-way.' );
+
+		update_option( StockNotifications::ENABLE_OPTION_NAME, 'no' );
+		$this->assertFalse( get_option( CycleStateService::STATE_OPTION_PREFIX . $product->get_id() ), 'Disabling should clear the cycle state.' );
+		$this->assertEmpty( WC()->queue()->get_next( JobManager::AS_JOB_SEND_STOCK_NOTIFICATIONS, $args, JobManager::AS_JOB_GROUP ) );
+
+		update_option( StockNotifications::ENABLE_OPTION_NAME, 'yes' );
+
+		// Restock: run the cycle until it schedules no further batch.
+		for ( $i = 0; $i < 10; $i++ ) {
+			WC()->queue()->cancel_all( JobManager::AS_JOB_SEND_STOCK_NOTIFICATIONS );
+			$this->sut->process_batch( $product->get_id() );
+			if ( ! WC()->queue()->get_next( JobManager::AS_JOB_SEND_STOCK_NOTIFICATIONS, $args, JobManager::AS_JOB_GROUP ) ) {
+				break;
+			}
+		}
+
+		foreach ( $ids as $id ) {
+			$this->assertSame( NotificationStatus::SENT, ( new Notification( $id ) )->get_status() );
+		}
 		$this->assertFalse( get_option( CycleStateService::STATE_OPTION_PREFIX . $product->get_id() ) );
 	}
 

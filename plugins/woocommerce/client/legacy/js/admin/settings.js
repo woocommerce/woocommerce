@@ -47,6 +47,36 @@
 			} )
 			.trigger( 'change' );
 
+		// Back in stock notifications: sub-options show only while the feature and stock management are on.
+		$(
+			'input#woocommerce_manage_stock, input#woocommerce_feature_customer_stock_notifications_enabled, input#woocommerce_customer_stock_notifications_require_double_opt_in'
+		)
+			.on( 'change', function () {
+				const enabled =
+					$( 'input#woocommerce_manage_stock' ).is( ':checked' ) &&
+					$(
+						'input#woocommerce_feature_customer_stock_notifications_enabled'
+					).is( ':checked' );
+
+				$( '.stock_notifications_field' )
+					.closest( 'tr' )
+					.toggle( enabled );
+
+				// The unverified sign-up cleanup only applies with double opt-in.
+				$(
+					'input#woocommerce_customer_stock_notifications_unverified_deletions_days_threshold'
+				)
+					.closest( 'tr' )
+					.toggle(
+						enabled &&
+							$(
+								'input#woocommerce_customer_stock_notifications_require_double_opt_in'
+							).is( ':checked' )
+					);
+			} )
+			.last()
+			.trigger( 'change' );
+
 		// Color picker
 		$( '.colorpick' )
 			.iris( {

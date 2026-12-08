@@ -6,6 +6,8 @@
  * @version 2.4.0
  */
 
+use Automattic\WooCommerce\Internal\StockNotifications\Admin\SettingsController as StockNotificationsSettingsController;
+use Automattic\WooCommerce\Internal\StockNotifications\StockNotifications;
 use Automattic\WooCommerce\Utilities\I18nUtil;
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -448,6 +450,26 @@ class WC_Settings_Products extends WC_Settings_Page {
 					'id'   => 'product_inventory_options',
 				),
 			);
+
+		// Back in stock notifications, listed whether or not the feature is enabled, so it can be switched on here.
+		array_splice(
+			$settings,
+			-1,
+			0,
+			array_merge(
+				array(
+					array(
+						'title'   => __( 'Back in stock notifications', 'woocommerce' ),
+						'desc'    => __( 'Enable Back in Stock Notifications', 'woocommerce' ),
+						'id'      => StockNotifications::ENABLE_OPTION_NAME,
+						'default' => 'no',
+						'type'    => 'checkbox',
+						'class'   => 'manage_stock_field',
+					),
+				),
+				StockNotificationsSettingsController::get_inventory_settings()
+			)
+		);
 
 		return apply_filters( 'woocommerce_inventory_settings', $settings );
 	}

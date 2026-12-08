@@ -132,6 +132,23 @@ class CycleStateService {
 	}
 
 	/**
+	 * Delete the cycle state of every product.
+	 *
+	 * Goes through delete_option() for each, so the object cache stays correct.
+	 *
+	 * @return void
+	 */
+	public function clear_all_cycle_states(): void {
+		global $wpdb;
+
+		$option_names = $wpdb->get_col( $wpdb->prepare( "SELECT option_name FROM {$wpdb->options} WHERE option_name LIKE %s", $wpdb->esc_like( self::STATE_OPTION_PREFIX ) . '%' ) );
+
+		foreach ( $option_names as $option_name ) {
+			delete_option( $option_name );
+		}
+	}
+
+	/**
 	 * Get the option name.
 	 *
 	 * @param int $product_id The product ID.
