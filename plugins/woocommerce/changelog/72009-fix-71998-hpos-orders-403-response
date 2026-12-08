@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Return HTTP 403 with a standard permission message instead of HTTP 500 when users without order capabilities access HPOS order admin screens.
