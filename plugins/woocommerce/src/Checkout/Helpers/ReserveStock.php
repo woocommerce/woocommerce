@@ -111,6 +111,44 @@ final class ReserveStock {
 	}
 
 	/**
+	 * Get the unexpired stock holds of an order, keyed by stock-managed product ID.
+	 *
+	 * Returns nothing for an order in a status whose holds are not counted as held
+	 * stock, because other shoppers can still take those units.
+	 *
+	 * @internal
+	 * @since 11.5.0
+	 *
+	 * @param \WC_Order $order Order to get the holds of.
+	 * @return array<int, int|float> Held quantities keyed by product ID.
+	 */
+	public function get_held_stock_for_order( \WC_Order $order ): array {
+		global $wpdb;
+
+		$status_is_counted = in_array( 'wc-' . $order->get_status(), $this->get_counted_order_statuses(), true );
+
+		if ( ! $this->is_enabled() || ! $status_is_counted ) {
+			return array();
+		}
+
+		$rows = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT `product_id`, `stock_quantity` FROM {$wpdb->wc_reserved_stock} WHERE `order_id` = %d AND `expires` > NOW()",
+				$order->get_id()
+			),
+			ARRAY_A
+		);
+
+		$held_stock = array();
+
+		foreach ( (array) $rows as $row ) {
+			$held_stock[ (int) $row['product_id'] ] = wc_stock_amount( $row['stock_quantity'] );
+		}
+
+		return $held_stock;
+	}
+
+	/**
 	 * Put a temporary hold on stock for an order if enough is available.
 	 *
 	 * @throws ReserveStockException If stock cannot be reserved.
