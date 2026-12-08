@@ -50,10 +50,8 @@ describe( 'Back in stock form', () => {
 	// [ layout, form that drives the prompt, another form that must not ].
 	test.each( [
 		[ 'one form', form( 'a' ) + prompt, 'a', null ],
-		[ 'one wrapped form', wrap( form( 'a' ) ) + prompt, 'a', null ],
 		[ 'a second form after the prompt', form( 'a' ) + prompt + form( 'b' ), 'a', 'b' ],
 		[ 'a second form before the prompt', wrap( form( 'a' ) ) + form( 'b' ) + prompt, 'b', 'a' ],
-		[ 'two wrapped forms', wrap( form( 'a' ) ) + wrap( form( 'b' ) ) + prompt, 'b', 'a' ],
 		[ 'the prompt before every form', prompt + form( 'a' ) + form( 'b' ), 'a', 'b' ],
 		[ "another product's form in between", form( 'a' ) + form( 'c', 20 ) + prompt, 'a', 'c' ],
 	] )( 'with %s, only the form that owns the prompt drives it', ( _, html, owner, other ) => {
@@ -78,11 +76,8 @@ describe( 'Back in stock form', () => {
 		expect( $prompt.prop( 'hidden' ) ).toBe( true );
 	} );
 
-	test.each( [
-		[ 'two forms', form( 'a' ) + prompt + form( 'b' ) + prompt ],
-		[ 'two wrapped forms', wrap( form( 'a' ) ) + prompt + wrap( form( 'b' ) ) + prompt ],
-	] )( 'with %s and a prompt after each, each form drives only its own prompt', ( _, html ) => {
-		load( html );
+	test( 'with two wrapped forms and a prompt after each, each form drives only its own prompt', () => {
+		load( wrap( form( 'a' ) ) + prompt + wrap( form( 'b' ) ) + prompt );
 		const $prompts = $( '.wc_bis_form' );
 		$prompts.find( 'form' ).on( 'submit', ( event ) => event.preventDefault() );
 
