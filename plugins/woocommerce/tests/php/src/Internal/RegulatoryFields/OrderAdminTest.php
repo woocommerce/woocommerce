@@ -172,6 +172,18 @@ class OrderAdminTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should keep the stored value when the submitted value is not text.
+	 */
+	public function test_save_ignores_value_that_is_not_text(): void {
+		$order_id                = $this->create_brazil_order( '52998224725' );
+		$_POST[ self::META_KEY ] = array( '111.444.777-35' );
+
+		$this->sut->handle_woocommerce_process_shop_order_meta( $order_id );
+
+		$this->assertSame( '52998224725', wc_get_order( $order_id )->get_meta( self::META_KEY ) );
+	}
+
+	/**
 	 * @testdox Should keep the stored value when the save request does not include the input.
 	 */
 	public function test_save_keeps_value_when_input_is_not_submitted(): void {

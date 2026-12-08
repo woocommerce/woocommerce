@@ -119,9 +119,14 @@ class OrderAdmin implements RegisterHooksInterface {
 
 			// phpcs:ignore WordPress.Security.NonceVerification.Missing -- Nonce checked by the order screen before it fires this action.
 			$submitted_value = wc_clean( wp_unslash( $_POST[ $input_id ] ) );
-			$stored_value    = $order->get_meta( $input_id );
 
-			$this->update_order_value( $input_id, is_string( $submitted_value ) ? $submitted_value : '', $order );
+			if ( ! is_string( $submitted_value ) ) {
+				continue;
+			}
+
+			$stored_value = $order->get_meta( $input_id );
+
+			$this->update_order_value( $input_id, $submitted_value, $order );
 
 			$has_changed_value = $has_changed_value || $order->get_meta( $input_id ) !== $stored_value;
 		}
