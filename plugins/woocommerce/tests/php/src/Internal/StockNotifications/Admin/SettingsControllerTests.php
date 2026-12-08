@@ -243,6 +243,7 @@ class SettingsControllerTests extends \WC_Settings_Unit_Test_Case {
 	public function test_negative_unverified_deletion_days_threshold_is_saved_as_zero() {
 		$option_id            = 'woocommerce_customer_stock_notifications_unverified_deletions_days_threshold';
 		$retention_controller = new DataRetentionController();
+		update_option( StockNotifications::ENABLE_OPTION_NAME, 'yes' );
 		update_option( $option_id, 30 );
 		$this->assertSame( 'daily', wp_get_schedule( DataRetentionController::DAILY_TASK_HOOK ), 'A positive threshold should schedule the cleanup.' );
 
@@ -260,6 +261,7 @@ class SettingsControllerTests extends \WC_Settings_Unit_Test_Case {
 		$this->assertFalse( wp_get_schedule( DataRetentionController::DAILY_TASK_HOOK ), 'A negative threshold should turn the cleanup off.' );
 
 		$retention_controller->clear_daily_task();
+		delete_option( StockNotifications::ENABLE_OPTION_NAME );
 	}
 
 	/**

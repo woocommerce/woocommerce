@@ -140,6 +140,12 @@ class StockSyncController {
 		$product_ids = array_filter( array_keys( $this->queue ) );
 		$this->queue = array();
 
+		// The feature can be turned off later in the request that restocked the products.
+		if ( ! StockNotifications::is_enabled_before_init() ) {
+			$this->notice_product_ids = array();
+			return;
+		}
+
 		if ( ! empty( $product_ids ) ) {
 			foreach ( $product_ids as $product_id ) {
 				$this->job_manager->schedule_initial_job_for_product( $product_id );

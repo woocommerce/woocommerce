@@ -257,8 +257,12 @@ class StockNotificationsTests extends \WC_Unit_Test_Case {
 
 		$this->assertSame( $expected, get_option( StockNotifications::ENABLE_OPTION_NAME ) );
 		$this->assertSame( 'yes', get_option( 'woocommerce_customer_stock_notifications_allow_signups' ) );
+		$this->assertSame( 'yes', get_option( 'woocommerce_customer_stock_notifications_require_double_opt_in' ) );
+		$this->assertSame( 'yes', get_option( 'woocommerce_customer_stock_notifications_require_account' ) );
 
 		delete_option( 'woocommerce_customer_stock_notifications_allow_signups' );
+		delete_option( 'woocommerce_customer_stock_notifications_require_double_opt_in' );
+		delete_option( 'woocommerce_customer_stock_notifications_require_account' );
 	}
 
 	/**
