@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Stop a coupon from being applied twice after its code is changed. Codes that differ only by accents are now separate coupons.
