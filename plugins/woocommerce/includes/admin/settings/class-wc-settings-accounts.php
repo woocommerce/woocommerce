@@ -140,7 +140,7 @@ class WC_Settings_Accounts extends WC_Settings_Page {
 			array(
 				'title'         => __( 'Account creation options', 'woocommerce' ),
 				'desc'          => __( 'Send password setup link', 'woocommerce' ),
-				'desc_tip'      => __( 'New accounts now always get an email link to set their password. This option can no longer be turned off.', 'woocommerce' ),
+				'desc_tip'      => __( 'New accounts get an email link to set their password. This option cannot be turned off.', 'woocommerce' ),
 				'id'            => 'woocommerce_registration_generate_password',
 				'type'          => 'checkbox',
 				'value'         => 'yes',
