@@ -139,6 +139,7 @@ class SettingsController {
 						'min'  => 0,
 						'step' => 1,
 					),
+					'css'               => 'width: 80px;',
 				),
 
 				array(
