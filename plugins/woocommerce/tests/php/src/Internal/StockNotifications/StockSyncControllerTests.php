@@ -89,7 +89,7 @@ class StockSyncControllerTests extends \WC_Unit_Test_Case {
 	 * @testdox A restock queued before the feature is turned off in the same request schedules no batch.
 	 */
 	public function test_process_queue_schedules_nothing_once_disabled(): void {
-		$product = \WC_Helper_Product::create_simple_product( true, array( 'stock_status' => ProductStockStatus::OUT_OF_STOCK ) );
+		$product      = \WC_Helper_Product::create_simple_product( true, array( 'stock_status' => ProductStockStatus::OUT_OF_STOCK ) );
 		$notification = new Notification();
 		$notification->set_product_id( $product->get_id() );
 		$notification->set_user_id( 1 );

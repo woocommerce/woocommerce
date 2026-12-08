@@ -205,6 +205,7 @@ class StockNotifications implements RegisterHooksInterface {
 	 * menu item and data stores.
 	 *
 	 * @internal
+	 * @phpstan-impure
 	 * @return bool
 	 */
 	public static function is_enabled_before_init(): bool {
