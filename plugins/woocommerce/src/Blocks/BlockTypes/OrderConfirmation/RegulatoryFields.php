@@ -61,12 +61,12 @@ class RegulatoryFields extends AbstractOrderConfirmationBlock {
 			return $hooked_block_types;
 		}
 
-		if ( str_contains( $context->content, '<!-- wp:' . $this->get_full_block_name() . ' ' ) ) {
+		if ( has_block( $this->get_full_block_name(), $context->content ) ) {
 			return $hooked_block_types;
 		}
 
 		foreach ( self::HOOK_PLACEMENTS as list( $position, $anchor ) ) {
-			if ( ! str_contains( $context->content, '<!-- wp:' . $anchor . ' ' ) ) {
+			if ( ! has_block( $anchor, $context->content ) ) {
 				continue;
 			}
 
