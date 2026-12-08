@@ -235,7 +235,7 @@ class Universal {
 					)
 				)
 			);
-			$this->add_to_cart_recorded_keys[ $cart_item_key ] = true;
+			$this->add_to_cart_recorded_keys[ $cart_item_key ] = ( $this->add_to_cart_recorded_keys[ $cart_item_key ] ?? 0 ) + 1;
 			return;
 		}
 
@@ -485,7 +485,9 @@ class Universal {
 	 */
 	public function capture_add_to_cart( $cart_item_key, $product_id, $quantity, $variation_id, $variation, $cart_item_data ) { // phpcs:ignore VariableAnalysis.CodeAnalysis.VariableAnalysis.UnusedVariable
 		if ( isset( $this->add_to_cart_recorded_keys[ $cart_item_key ] ) ) {
-			unset( $this->add_to_cart_recorded_keys[ $cart_item_key ] );
+			if ( --$this->add_to_cart_recorded_keys[ $cart_item_key ] < 1 ) {
+				unset( $this->add_to_cart_recorded_keys[ $cart_item_key ] );
+			}
 			return;
 		}
 		WC_Analytics_Tracking::record_event(

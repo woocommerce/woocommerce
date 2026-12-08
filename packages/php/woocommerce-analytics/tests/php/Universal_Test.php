@@ -328,6 +328,26 @@ class Universal_Test extends BaseTestCase {
 	}
 
 	/**
+	 * A plugin that re-adds the same product from its woocommerce_add_to_cart callback makes two
+	 * adds of one cart item, each recorded once by its quantity update.
+	 */
+	public function test_add_to_cart_nested_for_the_same_item_is_recorded_once_per_add(): void {
+		$cart                = new \stdClass();
+		$cart->cart_contents = array( 'key_a' => array( 'product_id' => 10 ) );
+
+		$_COOKIE['tk_ai'] = 'test-visitor-id-1234567890ab';
+		$this->reset_pixel_batch_queue();
+
+		$universal = new Universal();
+		$universal->capture_cart_quantity_update( 'key_a', 2, 1, $cart );
+		$universal->capture_cart_quantity_update( 'key_a', 3, 2, $cart );
+		$universal->capture_add_to_cart( 'key_a', 10, 1, 0, array(), array() );
+		$universal->capture_add_to_cart( 'key_a', 10, 1, 0, array(), array() );
+
+		$this->assertSame( array( '10', '10' ), $this->get_queued_add_to_cart_product_ids() );
+	}
+
+	/**
 	 * Universal consumes Woo_Analytics_Trait, whose get_common_properties()
 	 * and get_page_common_properties() both fire
 	 * jetpack_woocommerce_analytics_event_props with three arguments. A
