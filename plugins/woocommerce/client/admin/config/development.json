@@ -7,6 +7,6 @@
 		"rest-api-v4": false,
 		"order-detail-redesign": false,
 		"experimental-admin-screens": true,
-		"customize-store-purple": true
+		"customize-store-purple": false
 	}
 }
