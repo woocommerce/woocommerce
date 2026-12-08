@@ -200,7 +200,7 @@ abstract class EngineIntegrationTestCase extends WP_UnitTestCase {
 	 * @param int                  $cycle_id    Cycle id.
 	 * @param string               $from_status Status the caller read.
 	 * @param string               $to_status   Status to write.
-	 * @param array<string, mixed> $changes     `order_id` / `reason` changes.
+	 * @param array<string, mixed> $changes     Values to write with the status.
 	 */
 	protected function transition_cycle_row_locked( int $cycle_id, string $from_status, string $to_status, array $changes = array() ): bool {
 		$lock = $this->take_lock( $this->get_cycle_contract_id( $cycle_id ), 'test' );
@@ -425,7 +425,7 @@ abstract class EngineIntegrationTestCase extends WP_UnitTestCase {
 
 	/**
 	 * Sign up a contract for a paid order on `$plan` through the contracts facade, the way an
-	 * extension maps its checkout: create a draft from explicit order fields and snapshots,
+	 * extension maps its checkout: create a draft from explicit order fields,
 	 * record cycle 1 (billed, linked to the order), then activate. An order without a
 	 * customer gets a new one.
 	 *
