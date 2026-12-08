@@ -511,6 +511,51 @@ class UcpCatalog extends ControllerTestCase {
 	}
 
 	/**
+	 * @testdox Amounts and price filters should be in the currency's minor unit, whatever the store's number of decimals.
+	 * @testWith ["USD", 0, 100]
+	 *           ["JPY", 2, 1]
+	 *           ["USD", 2, 100]
+	 *           ["KWD", 3, 1000]
+	 *
+	 * @param string $currency Store currency.
+	 * @param int    $decimals Store's number of decimals.
+	 * @param int    $unit Minor units in one unit of the currency.
+	 */
+	public function test_amounts_and_price_filters_use_the_currency_minor_unit( string $currency, int $decimals, int $unit ): void {
+		update_option( 'woocommerce_currency', $currency );
+		update_option( 'woocommerce_price_num_decimals', $decimals );
+		// Variations priced 10, 15, 16, 17, 18 and 19.
+		$id = (string) \WC_Helper_Product::create_variation_product()->get_id();
+
+		$lookup = $this->post(
+			'/catalog/lookup',
+			array(
+				'ids'     => array( $id ),
+				'filters' => array(
+					'price' => array(
+						'min' => 15 * $unit,
+						'max' => 15 * $unit,
+					),
+				),
+			)
+		)->get_data();
+		$this->assertSame( array( 15 * $unit ), array_column( array_column( $lookup['products'][0]['variants'], 'price' ), 'amount' ) );
+		$this->assertSame( 10 * $unit, $lookup['products'][0]['price_range']['min']['amount'] );
+
+		// Search filters on the lookup table, which a variable product made by the helper leaves empty.
+		$simple = (string) \WC_Helper_Product::create_simple_product( true, array( 'name' => 'UCP Minor Unit Mug' ) )->get_id();
+		$search = function ( int $max ): array {
+			$body = array(
+				'query'   => 'UCP Minor Unit Mug',
+				'filters' => array( 'price' => array( 'max' => $max ) ),
+			);
+			return wp_list_pluck( $this->post( '/catalog/search', $body )->get_data()['products'], 'id' );
+		};
+		$this->assertContains( $simple, $search( 10 * $unit ) );
+		$this->assertNotContains( $simple, $search( 10 * $unit - 1 ) );
+	}
+
+	/**
 	 * @testdox A selection matching only variants outside the price filter should be relaxed until one inside it matches.
 	 */
 	public function test_product_detail_relaxes_a_selection_the_price_filter_excludes(): void {

@@ -433,6 +433,45 @@ class UcpCart extends UcpCartTestCase {
 	}
 
 	/**
+	 * @testdox Cart amounts should be in the currency's minor unit, and still add up when the store has more decimals.
+	 * @testWith ["USD", 0, ["25"], [2500]]
+	 *           ["JPY", 2, ["1500"], [1500]]
+	 *           ["USD", 2, ["25"], [2500]]
+	 *           ["KWD", 3, ["1.5"], [1500]]
+	 *           ["USD", 3, ["1.005", "1.005"], [101, 100]]
+	 *
+	 * @param string $currency Store currency.
+	 * @param int    $decimals Store's number of decimals.
+	 * @param array  $prices Product prices, one line of each.
+	 * @param array  $expected Line subtotals expected back.
+	 */
+	public function test_cart_amounts_use_the_currency_minor_unit( string $currency, int $decimals, array $prices, array $expected ): void {
+		update_option( 'woocommerce_currency', $currency );
+		update_option( 'woocommerce_price_num_decimals', $decimals );
+		$line_items = array();
+		foreach ( $prices as $price ) {
+			$product      = \WC_Helper_Product::create_simple_product( true, array( 'regular_price' => $price ) );
+			$line_items[] = array(
+				'item'     => array( 'id' => (string) $product->get_id() ),
+				'quantity' => 1,
+			);
+		}
+
+		$data      = $this->create_cart( $line_items );
+		$subtotals = array_map(
+			function ( array $line ) {
+				return $this->total( $line['totals'], 'subtotal' );
+			},
+			$data['line_items']
+		);
+
+		$this->assertSame( $currency, $data['currency'] );
+		$this->assertSame( $expected, $subtotals );
+		$this->assertSame( array_sum( $expected ), $this->total( $data['totals'], 'subtotal' ) );
+		$this->assertSame( array_sum( $expected ), $this->total( $data['totals'], 'total' ) );
+	}
+
+	/**
 	 * @testdox The continue URL names the cart's session with a link token, which is not a cart token.
 	 */
 	public function test_continue_url_carries_a_link_token_not_the_cart_token(): void {

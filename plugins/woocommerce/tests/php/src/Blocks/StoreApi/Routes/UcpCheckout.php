@@ -510,9 +510,14 @@ class UcpCheckout extends ControllerTestCase {
 	}
 
 	/**
-	 * @testdox A paid checkout reads from its order, whatever happens to the product afterwards.
+	 * @testdox A paid checkout reads from its order, whatever happens to the product afterwards, in the currency's minor unit.
+	 * @testWith [2]
+	 *           [0]
+	 *
+	 * @param int $decimals Store's number of decimals.
 	 */
-	public function test_completed_checkout_reads_from_the_order(): void {
+	public function test_completed_checkout_reads_from_the_order( int $decimals ): void {
+		update_option( 'woocommerce_price_num_decimals', $decimals );
 		$product = \WC_Helper_Product::create_simple_product(
 			true,
 			array(
@@ -541,6 +546,7 @@ class UcpCheckout extends ControllerTestCase {
 		$paid = $this->request( 'GET', $path )->get_data();
 
 		$this->assertSame( 'completed', $paid['status'] );
+		$this->assertSame( 1000, $paid['line_items'][0]['item']['price'] );
 		$this->assertSame( $created['totals'], $paid['totals'] );
 		$this->assertSame( $created['line_items'][0]['item'], $paid['line_items'][0]['item'] );
 		$this->assertSame( $created['line_items'][0]['totals'], $paid['line_items'][0]['totals'] );
