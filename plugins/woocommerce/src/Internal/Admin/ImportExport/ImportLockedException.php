@@ -10,7 +10,7 @@ use RuntimeException;
  * Thrown when an importer cannot acquire its entity-wide import lock because another
  * import (admin or CLI) already holds it.
  *
- * @since 11.4.0
+ * @since 11.5.0
  */
 class ImportLockedException extends RuntimeException {
 

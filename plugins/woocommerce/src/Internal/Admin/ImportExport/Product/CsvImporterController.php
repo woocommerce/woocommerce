@@ -19,7 +19,7 @@ if ( ! class_exists( 'WC_Product_CSV_Importer_Controller' ) ) {
  * to its default state there. Runners with request parameters, such as REST, would pass
  * them through, including `map_preferences`, which changes the auto-mapped columns.
  *
- * @since 11.4.0
+ * @since 11.5.0
  */
 final class CsvImporterController extends WC_Product_CSV_Importer_Controller {
 

@@ -14,21 +14,21 @@ use InvalidArgumentException;
  * runners outside the admin UI (currently the WP-CLI product import command) can
  * build a `mapping` array for `WC_Product_CSV_Importer`.
  *
- * @since 11.4.0
+ * @since 11.5.0
  */
 final class MappingResolver {
 
 	/**
 	 * Unknown headers are skipped (mapped to an empty target).
 	 *
-	 * @since 11.4.0
+	 * @since 11.5.0
 	 */
 	public const UNKNOWN_SKIP = 'skip';
 
 	/**
 	 * Unknown headers are imported as product meta.
 	 *
-	 * @since 11.4.0
+	 * @since 11.5.0
 	 */
 	public const UNKNOWN_META = 'meta';
 
@@ -61,7 +61,7 @@ final class MappingResolver {
 	 * applies overrides on top, and resolves headers that neither auto-map
 	 * nor have an override according to `$unknown_mode`.
 	 *
-	 * @since 11.4.0
+	 * @since 11.5.0
 	 *
 	 * @param string[]              $raw_headers  Raw CSV header row.
 	 * @param array<string, string> $overrides    Header => target overrides. `''` or `'-'` skips the column.
@@ -131,7 +131,7 @@ final class MappingResolver {
 	 * object starting with `{`, or a comma-separated list of `Header=target`
 	 * pairs.
 	 *
-	 * @since 11.4.0
+	 * @since 11.5.0
 	 *
 	 * @param string $spec The override spec.
 	 *
@@ -189,7 +189,7 @@ final class MappingResolver {
 	/**
 	 * Check whether a mapping target is a valid `WC_Product_CSV_Importer` schema key.
 	 *
-	 * @since 11.4.0
+	 * @since 11.5.0
 	 *
 	 * @param string $target The mapping target to check.
 	 *

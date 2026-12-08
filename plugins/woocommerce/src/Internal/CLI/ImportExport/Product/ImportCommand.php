@@ -15,7 +15,7 @@ use WP_CLI;
 /**
  * The `wp wc product import` command.
  *
- * @since 11.4.0
+ * @since 11.5.0
  */
 final class ImportCommand {
 

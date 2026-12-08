@@ -10,7 +10,7 @@ use InvalidArgumentException;
 /**
  * Spools STDIN to a temporary CSV file so an importer can seek within it.
  *
- * @since 11.4.0
+ * @since 11.5.0
  */
 final class StdinSpooler {
 

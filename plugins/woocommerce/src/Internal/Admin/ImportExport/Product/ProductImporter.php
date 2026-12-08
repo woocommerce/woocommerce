@@ -33,7 +33,7 @@ use WP_Error;
  *     errors: array
  * }
  *
- * @since 11.4.0
+ * @since 11.5.0
  */
 final class ProductImporter {
 
