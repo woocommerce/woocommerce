@@ -4484,7 +4484,7 @@ function wc_update_1150_remove_ptk_patterns(): void {
  * @since 11.5.0
  */
 function wc_update_1150_enable_stock_notification_signups(): void {
-	if ( 'yes' === get_option( StockNotifications::ENABLE_OPTION_NAME ) || Constants::is_true( 'WOOCOMMERCE_BIS_ALPHA_ENABLED' ) ) {
+	if ( 'yes' === get_option( StockNotifications::ENABLE_OPTION_NAME ) ) {
 		return;
 	}
 
