@@ -6,7 +6,7 @@ import type { Page } from '@playwright/test';
 /**
  * Internal dependencies
  */
-import { expect, request, test, locks } from '../../fixtures/fixtures';
+import { expect, request, test, locks, tags } from '../../fixtures/fixtures';
 import { ADMIN_STATE_PATH } from '../../playwright.config';
 import {
 	deleteEmailPost,
@@ -39,9 +39,21 @@ const isWordPressAtLeast = async (
 	return siteMajor > major || ( siteMajor === major && siteMinor >= minor );
 };
 
+const isGutenbergPluginActive = async ( page: Page ) =>
+	page.evaluate( async () => {
+		try {
+			const plugin = await window.wp.apiFetch( {
+				path: '/wp/v2/plugins/gutenberg/gutenberg',
+			} );
+			return plugin.status === 'active';
+		} catch {
+			return false;
+		}
+	} );
+
 test.describe(
 	'WooCommerce Email Editor Core',
-	{ lock: locks.EMAIL_FEATURE_FLAGS },
+	{ tag: [ tags.GUTENBERG ], lock: locks.EMAIL_FEATURE_FLAGS },
 	() => {
 		test.use( { storageState: ADMIN_STATE_PATH } );
 
@@ -176,8 +188,9 @@ test.describe(
 		} ) => {
 			await accessAndTrackEmailPost( page );
 			test.skip(
-				! ( await isWordPressAtLeast( page, 7, 2 ) ),
-				'Core renders the Template panel from WordPress 7.2.'
+				! ( await isWordPressAtLeast( page, 7, 2 ) ) &&
+					! ( await isGutenbergPluginActive( page ) ),
+				'Core renders the Template panel from WordPress 7.2, or earlier with the Gutenberg plugin.'
 			);
 
 			const templatePanelToggle = page.getByRole( 'button', {
@@ -377,16 +390,16 @@ test.describe(
 				/v1(\/|%2F)personalization_tags/,
 				async ( route ) => {
 					const response = await route.fetch();
-					const tags = await response.json();
+					const registeredTags = await response.json();
 					const extraTags = extraCategories.map( ( category ) => ( {
-						...tags[ 0 ],
+						...registeredTags[ 0 ],
 						name: `${ category } tag`,
 						token: `[e2e/${ category.toLowerCase() }-tag]`,
 						category,
 					} ) );
 					await route.fulfill( {
 						response,
-						json: [ ...tags, ...extraTags ],
+						json: [ ...registeredTags, ...extraTags ],
 					} );
 				}
 			);
