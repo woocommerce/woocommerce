@@ -428,7 +428,7 @@ class WC_Install {
 		add_action( 'woocommerce_newly_installed', array( __CLASS__, 'maybe_enable_hpos' ), 20 );
 		add_action( 'woocommerce_newly_installed', array( __CLASS__, 'add_coming_soon_option' ), 20 );
 		add_action( 'woocommerce_newly_installed', array( __CLASS__, 'enable_email_improvements_for_newly_installed' ), 20 );
-		add_action( 'woocommerce_newly_installed', array( __CLASS__, 'enable_customer_stock_notifications_for_newly_installed' ), 20 );
+		add_action( 'woocommerce_newly_installed', array( __CLASS__, 'enable_customer_stock_notifications_signups' ), 20 );
 		add_action( 'woocommerce_newly_installed', array( __CLASS__, 'enable_analytics_scheduled_import' ), 20 );
 		add_action( 'woocommerce_newly_installed', array( __CLASS__, 'enable_product_instance_caching_for_newly_installed' ), 20 );
 		add_action( 'woocommerce_newly_installed', array( __CLASS__, 'disable_legacy_variation_price_hash_for_newly_installed' ), 20 );
@@ -1374,11 +1374,11 @@ class WC_Install {
 	 * Enable stock notification sign-ups for new shops, and Back in Stock Notifications
 	 * itself when they manage stock.
 	 *
-	 * @since 11.5.0
+	 * @since 10.2.0
 	 *
 	 * @return void
 	 */
-	public static function enable_customer_stock_notifications_for_newly_installed() {
+	public static function enable_customer_stock_notifications_signups() {
 		update_option( 'woocommerce_customer_stock_notifications_allow_signups', 'yes' );
 
 		if ( StockNotifications::is_stock_management_enabled() ) {

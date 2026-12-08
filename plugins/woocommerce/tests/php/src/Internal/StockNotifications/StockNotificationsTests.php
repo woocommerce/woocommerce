@@ -253,7 +253,7 @@ class StockNotificationsTests extends \WC_Unit_Test_Case {
 		update_option( 'woocommerce_manage_stock', $manage_stock );
 		delete_option( 'woocommerce_customer_stock_notifications_allow_signups' );
 
-		\WC_Install::enable_customer_stock_notifications_for_newly_installed();
+		\WC_Install::enable_customer_stock_notifications_signups();
 
 		$this->assertSame( $expected, get_option( StockNotifications::ENABLE_OPTION_NAME ) );
 		$this->assertSame( 'yes', get_option( 'woocommerce_customer_stock_notifications_allow_signups' ) );

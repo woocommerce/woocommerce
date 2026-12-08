@@ -6,6 +6,7 @@ namespace Automattic\WooCommerce\Tests\Internal\StockNotifications\AsyncTasks;
 use Automattic\WooCommerce\Internal\StockNotifications\AsyncTasks\NotificationsProcessor;
 use Automattic\WooCommerce\Internal\StockNotifications\AsyncTasks\JobManager;
 use Automattic\WooCommerce\Internal\StockNotifications\AsyncTasks\CycleStateService;
+use Automattic\WooCommerce\Internal\DataStores\StockNotifications\StockNotificationsDataStore;
 use Automattic\WooCommerce\Internal\StockNotifications\Utilities\EligibilityService;
 use Automattic\WooCommerce\Internal\StockNotifications\Utilities\StockManagementHelper;
 use Automattic\WooCommerce\Internal\StockNotifications\Notification;
@@ -777,17 +778,24 @@ class NotificationsProcessorTests extends \WC_Unit_Test_Case {
 		$product = WC_Helper_Product::create_simple_product();
 		$ids     = $this->create_active_signups( $product->get_id(), 1 );
 		$state   = ( new CycleStateService() )->get_or_initialize_cycle_state( $product->get_id() );
-		update_option( CycleStateService::STATE_OPTION_PREFIX . $product->get_id(), $state, false );
 
+		// Turning the feature off clears cycle state and jobs itself, so set the state up again
+		// afterwards, and keep the data store loadable, to reach the check in process_batch().
 		update_option( $option, 'no' );
+		update_option( CycleStateService::STATE_OPTION_PREFIX . $product->get_id(), $state, false );
+		$data_store = static function ( $stores ) {
+			$stores['stock_notification'] = wc_get_container()->get( StockNotificationsDataStore::class );
+			return $stores;
+		};
+		add_filter( 'woocommerce_data_stores', $data_store );
+
 		$this->sut->process_batch( $product->get_id() );
 
 		$this->assertEmpty( WC()->queue()->get_next( JobManager::AS_JOB_SEND_STOCK_NOTIFICATIONS, array( 'product_id' => $product->get_id() ), JobManager::AS_JOB_GROUP ), 'No next batch should be scheduled.' );
 		$this->assertFalse( get_option( CycleStateService::STATE_OPTION_PREFIX . $product->get_id() ), 'The cycle state should be cleared.' );
-
-		// The data store only loads while the feature is on.
-		update_option( $option, 'yes' );
 		$this->assertSame( NotificationStatus::ACTIVE, ( new Notification( $ids[0] ) )->get_status(), 'Nothing should be processed.' );
+
+		remove_filter( 'woocommerce_data_stores', $data_store );
 	}
 
 	/**
