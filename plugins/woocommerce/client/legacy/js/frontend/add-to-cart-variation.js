@@ -1110,6 +1110,15 @@
 				'sizes',
 				variation.image.sizes
 			);
+
+			// Let the variation img supply its own candidates while it is displayed.
+			$product_img
+				.parent( 'picture' )
+				.children( 'source[srcset]' )
+				.each( function () {
+					$( this ).wc_set_variation_attr( 'srcset', false );
+				} );
+
 			$product_img.wc_set_variation_attr(
 				'title',
 				variation.image.title
@@ -1185,6 +1194,12 @@
 		$product_img.wc_reset_variation_attr( 'height' );
 		$product_img.wc_reset_variation_attr( 'srcset' );
 		$product_img.wc_reset_variation_attr( 'sizes' );
+		$product_img
+			.parent( 'picture' )
+			.children( 'source[data-o_srcset]' )
+			.each( function () {
+				$( this ).wc_reset_variation_attr( 'srcset' );
+			} );
 		$product_img.wc_reset_variation_attr( 'title' );
 		$product_img.wc_reset_variation_attr( 'data-caption' );
 		$product_img.wc_reset_variation_attr( 'alt' );
