@@ -137,6 +137,10 @@ class SearchServiceTest extends \WC_Unit_Test_Case {
 		update_user_meta( $customer->get_id(), 'billing_email', '' );
 
 		$this->assertSame( array(), $this->service->find_user_ids_by_billing_email_for_coupons_usage_lookup( $emails ) );
+
+		if ( $hpos_enabled ) {
+			$order->delete( true );
+		}
 	}
 
 	/**
@@ -152,7 +156,7 @@ class SearchServiceTest extends \WC_Unit_Test_Case {
 
 		$customer = $this->create_customer( 'customer1', '', 'customer1@example.com' );
 		if ( $hpos_enabled ) {
-			$this->create_order_for( $customer );
+			$order = $this->create_order_for( $customer );
 		}
 
 		$this->assertSame(
@@ -164,6 +168,10 @@ class SearchServiceTest extends \WC_Unit_Test_Case {
 				)
 			)
 		);
+
+		if ( $hpos_enabled ) {
+			$order->delete( true );
+		}
 	}
 
 	/**
