@@ -337,13 +337,13 @@ class CouponsQueryTest extends \WC_Unit_Test_Case {
 			static function () {
 				ExtensibleAbilities::register_field(
 					array(
-						'resource'      => 'coupon',
-						'namespace'     => 'test-ext',
-						'field'         => 'limit',
-						'input_schema'  => array( 'type' => 'integer' ),
-						'output_schema' => array( 'type' => 'integer' ),
-						'get_callback'  => static fn( $coupon ) => (int) $coupon->get_meta( '_test_limit' ),
-						'set_callback'  => static function ( $coupon, $value ) {
+						'resource'       => 'coupon',
+						'namespace'      => 'test-ext',
+						'field'          => 'limit',
+						'input_schema'   => array( 'type' => 'integer' ),
+						'output_schema'  => array( 'type' => 'integer' ),
+						'get_callback'   => static fn( $coupon ) => (int) $coupon->get_meta( '_test_limit' ),
+						'stage_callback' => static function ( $coupon, $value ) {
 							$coupon->update_meta_data( '_test_limit', $value );
 						},
 					)
@@ -727,13 +727,13 @@ class CouponsQueryTest extends \WC_Unit_Test_Case {
 			static function () use ( &$synced ) {
 				ExtensibleAbilities::register_field(
 					array(
-						'resource'      => 'coupon',
-						'namespace'     => 'test-ext',
-						'field'         => 'credit',
-						'output_schema' => array( 'type' => 'integer' ),
-						'get_callback'  => static fn( \WC_Coupon $coupon ) => '' === $coupon->get_meta( 'test_credit' ) ? null : $coupon->get_meta( 'test_credit' ),
-						'input_schema'  => array( 'type' => 'integer' ),
-						'set_callback'  => static fn( \WC_Coupon $coupon, int $value ) => $coupon->update_meta_data( 'test_credit', $value ),
+						'resource'       => 'coupon',
+						'namespace'      => 'test-ext',
+						'field'          => 'credit',
+						'output_schema'  => array( 'type' => 'integer' ),
+						'get_callback'   => static fn( \WC_Coupon $coupon ) => '' === $coupon->get_meta( 'test_credit' ) ? null : $coupon->get_meta( 'test_credit' ),
+						'input_schema'   => array( 'type' => 'integer' ),
+						'stage_callback' => static fn( \WC_Coupon $coupon, int $value ) => $coupon->update_meta_data( 'test_credit', $value ),
 					)
 				);
 				ExtensibleAbilities::register_validator(

@@ -17,9 +17,9 @@ defined( 'ABSPATH' ) || exit;
  * and saves them in one call. Register it with a subclass as the
  * `ability_class`. The execute callback loads the primary object, checks the
  * `extensions` input against the field input schemas, changes the objects in memory,
- * writes the fields that have a `set_callback`, runs the validators that
- * ExtensibleAbilities::register_validator() adds, saves, and then prepares the
- * response. A rejection before the save saves nothing. When prepare_response()
+ * runs the `validate_callback` and then the `stage_callback` of each field, runs the
+ * validators that ExtensibleAbilities::register_validator() adds, saves, runs the
+ * `after_save_callback` of each field, and then prepares the response. A rejection before the save saves nothing. When prepare_response()
  * returns a WP_Error, the change is already saved, so the error message names
  * the saved object, and the error data gets `saved` set to true and the `id`
  * of the object.
@@ -47,12 +47,13 @@ defined( 'ABSPATH' ) || exit;
  * Only save() saves, inside a database transaction. A WP_Error or an exception
  * from save() rolls back every row it wrote, so an ability that saves secondary
  * objects leaves nothing behind when a later save fails. After the last save,
- * still inside the transaction, the callbacks that
- * ExtensibleAbilities::register_after_save() adds write what the saved objects
- * imply elsewhere, such as the price range a variable parent derives from its
- * variations, or a row in a table of the extension. They also see the objects the
- * call deleted and the field values the call sent. A refusal there rolls the call
- * back too. Once the change is final, the callbacks that
+ * still inside the transaction, the `after_save_callback` of each field writes the
+ * value Core does not save with the object, such as a row in a table of the
+ * extension. Then the callbacks that ExtensibleAbilities::register_after_save()
+ * adds write what the saved objects imply elsewhere, such as the price range a
+ * variable parent derives from its variations. They also see the objects the
+ * call deleted and the field values the call sent. A refusal in either step rolls
+ * the call back too. Once the change is final, the callbacks that
  * ExtensibleAbilities::register_after_complete() adds run, before prepare_response().
  * They may send email and make HTTP requests. When a query hits a
  * deadlock, a lock wait timeout or a snapshot conflict with a parallel call, the call rolls
@@ -283,6 +284,9 @@ abstract class ActionableAbility extends Ability {
 			$objects[] = array( $secondary[0], $fields, $resource_name );
 		}
 
+		foreach ( $objects as $index => list( $object, $fields ) ) {
+			$objects[ $index ][1] = self::validate_fields( $object, $fields, $refused );
+		}
 		$sent = array();
 		foreach ( $objects as list( $object, $fields ) ) {
 			$this->apply_fields( $object, $fields, $sent, $refused );
@@ -309,7 +313,10 @@ abstract class ActionableAbility extends Ability {
 			$saved = DatabaseTransaction::run(
 				function () use ( $subject, $objects, $sent, $enabled ) {
 					$saved = $this->save( $subject );
-					return ! is_wp_error( $saved ) && $enabled ? $this->after_save( $objects, $sent ) : $saved;
+					if ( is_wp_error( $saved ) || ! $enabled ) {
+						return $saved;
+					}
+					return $this->write_fields_after_save( $objects, $this->get_saved_objects( $objects ) ) ?? $this->after_save( $objects, $sent );
 				}
 			);
 		} catch ( \Throwable $e ) {
@@ -375,8 +382,53 @@ abstract class ActionableAbility extends Ability {
 	}
 
 	/**
+	 * The objects of the call that are saved after save(). A deleted or trashed
+	 * object is not in the list, even when it was the primary object.
+	 *
+	 * @param array<int, array{0: object, 1: array, 2: string}> $objects The primary object and the secondary objects, with their resources.
+	 * @return object[]
+	 */
+	private function get_saved_objects( array $objects ): array {
+		$gone  = array_map( fn( $item ) => $this->get_resource() . ':' . get_class( $item ) . ':' . ExtensibleAbilities::get_object_id( $item, $this->get_resource() ), array_merge( $this->get_deleted_objects(), $this->get_trashed_objects() ) );
+		$saved = array();
+		foreach ( $objects as list( $object, , $resource_name ) ) {
+			$id = ExtensibleAbilities::get_object_id( $object, $resource_name );
+			if ( $id > 0 && ! in_array( $resource_name . ':' . get_class( $object ) . ':' . $id, $gone, true ) ) {
+				$saved[] = $object;
+			}
+		}
+		return $saved;
+	}
+
+	/**
+	 * Run the `after_save_callback` of each sent field on its saved object, after
+	 * the last save and before the callbacks that ExtensibleAbilities::register_after_save()
+	 * adds. The first error stops the writes.
+	 *
+	 * @param array<int, array{0: object, 1: array, 2: string}> $objects The primary object and the secondary objects, with their checked fields.
+	 * @param object[]                                          $saved   The saved objects, from get_saved_objects().
+	 * @return \WP_Error|null A WP_Error when a write failed, and then the call rolls back.
+	 */
+	private function write_fields_after_save( array $objects, array $saved ): ?\WP_Error {
+		foreach ( $objects as list( $object, $fields ) ) {
+			if ( ! in_array( $object, $saved, true ) ) {
+				continue;
+			}
+			foreach ( $fields as $param => list( $args, $value ) ) {
+				if ( isset( $args['after_save_callback'] ) ) {
+					$failed = self::run_callback( $args['after_save_callback'], array( $object, $value ), array( 'field' => $param ) );
+					if ( null !== $failed ) {
+						return $failed;
+					}
+				}
+			}
+		}
+		return null;
+	}
+
+	/**
 	 * Run the after-save callbacks of each resource that the call saved or
-	 * deleted, once, after the last save and before the commit.
+	 * deleted, once, after the field writes and before the commit.
 	 *
 	 * @param array<int, array{0: object, 1: array, 2: string}>              $objects The primary object and the secondary objects, with their resources.
 	 * @param array<string, \SplObjectStorage<object, array<string, mixed>>> $sent    The sent field values of each namespace, from apply_fields().
@@ -437,22 +489,19 @@ abstract class ActionableAbility extends Ability {
 	 * @return array{0: array<string, object[]>, 1: array<string, mixed>}
 	 */
 	private function get_save_context( array $objects ): array {
-		$deleted = $this->get_deleted_objects();
-		$trashed = $this->get_trashed_objects();
-		$gone    = array_map( fn( $item ) => $this->get_resource() . ':' . get_class( $item ) . ':' . ExtensibleAbilities::get_object_id( $item, $this->get_resource() ), array_merge( $deleted, $trashed ) );
-		$own     = array();
+		$saved = $this->get_saved_objects( $objects );
+		$own   = array();
 		foreach ( $objects as list( $object, , $resource_name ) ) {
 			$own[ $resource_name ] ??= array();
-			$id                      = ExtensibleAbilities::get_object_id( $object, $resource_name );
-			if ( $id > 0 && ! in_array( $resource_name . ':' . get_class( $object ) . ':' . $id, $gone, true ) ) {
+			if ( in_array( $object, $saved, true ) ) {
 				$own[ $resource_name ][] = $object;
 			}
 		}
 		$call = array(
 			'ability' => $this->get_name(),
 			'primary' => $objects[0][0],
-			'deleted' => array_values( $deleted ),
-			'trashed' => array_values( $trashed ),
+			'deleted' => array_values( $this->get_deleted_objects() ),
+			'trashed' => array_values( $this->get_trashed_objects() ),
 		);
 		return array( $own, $call );
 	}
@@ -655,17 +704,16 @@ abstract class ActionableAbility extends Ability {
 	}
 
 	/**
-	 * Write the checked values to the object in memory with the set_callback
-	 * of each field that has one, also after one rejects its value. Each
-	 * rejection goes into the given errors, as add_refusal() describes. Each
-	 * value that was not rejected goes into the sent values of its namespace.
+	 * Check each value with the `validate_callback` of its field, also after one
+	 * refuses its value. Each refusal goes into the given errors, as add_refusal()
+	 * describes.
 	 *
-	 * @param object                                                         $subject Object to change.
-	 * @param array                                                          $updates Pairs of field arguments and value from prepare_fields().
-	 * @param array<string, \SplObjectStorage<object, array<string, mixed>>> $sent    Collects the sent values, as get_sent_fields() describes.
-	 * @param \WP_Error                                                      $refused Collects the refusals, including a field that does not apply to the object.
+	 * @param object    $subject Object to change.
+	 * @param array     $updates Pairs of field arguments and value from prepare_fields().
+	 * @param \WP_Error $refused Collects the refusals, including a field that does not apply to the object.
+	 * @return array The pairs that were not refused.
 	 */
-	private function apply_fields( $subject, array $updates, array &$sent, \WP_Error $refused ): void {
+	private static function validate_fields( $subject, array $updates, \WP_Error $refused ): array {
 		foreach ( $updates as $param => list( $args, $value ) ) {
 			if ( ! ExtensibleAbilities::field_applies_to( $args, $subject ) ) {
 				$rejected = new \WP_Error(
@@ -680,8 +728,30 @@ abstract class ActionableAbility extends Ability {
 					array( 'status' => 400 )
 				);
 			} else {
-				$rejected = isset( $args['set_callback'] ) ? self::run_callback( $args['set_callback'], array( $subject, $value ), array( 'field' => $param ) ) : null;
+				$rejected = isset( $args['validate_callback'] ) ? self::run_callback( $args['validate_callback'], array( $subject, $value ), array( 'field' => $param ) ) : null;
 			}
+			if ( null !== $rejected ) {
+				self::add_refusal( $rejected, explode( '.', $param, 3 )[1], $refused );
+				unset( $updates[ $param ] );
+			}
+		}
+		return $updates;
+	}
+
+	/**
+	 * Write the checked values to the object in memory with the `stage_callback`
+	 * of each field that has one, also after one refuses its value. Each
+	 * refusal goes into the given errors, as add_refusal() describes. Each
+	 * value that was not refused goes into the sent values of its namespace.
+	 *
+	 * @param object                                                         $subject Object to change.
+	 * @param array                                                          $updates Pairs of field arguments and value from validate_fields().
+	 * @param array<string, \SplObjectStorage<object, array<string, mixed>>> $sent    Collects the sent values, as get_sent_fields() describes.
+	 * @param \WP_Error                                                      $refused Collects the refusals.
+	 */
+	private function apply_fields( $subject, array $updates, array &$sent, \WP_Error $refused ): void {
+		foreach ( $updates as $param => list( $args, $value ) ) {
+			$rejected                    = isset( $args['stage_callback'] ) ? self::run_callback( $args['stage_callback'], array( $subject, $value ), array( 'field' => $param ) ) : null;
 			list( , $namespace, $field ) = explode( '.', $param, 3 );
 			if ( null !== $rejected ) {
 				self::add_refusal( $rejected, $namespace, $refused );
@@ -789,7 +859,7 @@ abstract class ActionableAbility extends Ability {
 	 * logged and becomes a 500 with a fixed message, so its text never reaches
 	 * the client.
 	 *
-	 * @param callable             $callback Field set_callback, validator or after-save callback.
+	 * @param callable             $callback Field callback, validator or after-save callback.
 	 * @param array                $args     Callback arguments.
 	 * @param array<string, mixed> $data     Data that names the field or the namespace.
 	 * @return \WP_Error|null
