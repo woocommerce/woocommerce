@@ -50,7 +50,9 @@ class OrderRestApiTest extends WC_Unit_Test_Case {
 	 *
 	 * @testWith [{"regulatory_fields": {"br_tax_id": "not-a-cpf"}}]
 	 *           [{"regulatory_fields": {"br_tax_id": "529.982.247-26"}}]
+	 *           [{"regulatory_fields": {"br_tax_id": "---"}}]
 	 *           [{"meta_data": [{"key": "_wc_regulatory_br_tax_id", "value": "not-a-cpf"}]}]
+	 *           [{"meta_data": [{"key": "_wc_regulatory_br_tax_id", "value": "./-"}]}]
 	 *           [{"meta_data": [{"key": "_wc_regulatory_br_tax_id", "value": ["529.982.247-25"]}]}]
 	 *
 	 * @param array<string, mixed> $body Request body.
@@ -83,6 +85,7 @@ class OrderRestApiTest extends WC_Unit_Test_Case {
 	 * @testdox Should clear the stored value when an empty value is sent in the given way.
 	 *
 	 * @testWith [{"regulatory_fields": {"br_tax_id": ""}}]
+	 *           [{"regulatory_fields": {"br_tax_id": "  "}}]
 	 *           [{"meta_data": [{"key": "_wc_regulatory_br_tax_id", "value": ""}]}]
 	 *
 	 * @param array<string, mixed> $body Request body.

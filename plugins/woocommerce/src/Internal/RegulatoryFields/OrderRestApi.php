@@ -102,6 +102,13 @@ class OrderRestApi implements RegisterHooksInterface {
 				return $this->get_error( $errors->get_error_message(), $field_id );
 			}
 
+			// The value was sent but nothing was left once separators such as dots and dashes were removed.
+			$is_empty_after_normalizing = '' !== trim( $submitted_value ) && ! isset( $valid_values[ $field_id ] );
+
+			if ( $is_empty_after_normalizing ) {
+				return $this->get_error( $this->regulatory_fields->get_format( $all_fields[ $field_id ] )->get_invalid_message(), $field_id );
+			}
+
 			if ( isset( $valid_values[ $field_id ] ) ) {
 				$order->update_meta_data( $meta_key, $valid_values[ $field_id ] );
 			} else {
