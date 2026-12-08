@@ -21,20 +21,18 @@
 		"color": {
 			"text": true,
 			"background": false,
-			"link": false,
-			"__experimentalSkipSerialization": true
+			"link": false
 		},
 		"spacing": {
 			"margin": true,
 			"padding": true
 		},
 		"typography": {
-			"fontSize": true,
-			"__experimentalSkipSerialization": true
+			"fontSize": true
 		}
 	},
 	"selectors": {
-		"root": ".wp-block-woocommerce-product-rating.wc-block-components-product-rating, .wp-block-woocommerce-product-rating .wc-block-components-product-rating"
+		"root": ".wp-block-woocommerce-product-rating"
 	},
 	"ancestor": [
 		"woocommerce/all-products",
