@@ -171,7 +171,12 @@ export const Channels = forwardRef< ChannelsRef, ChannelsProps >(
 										plugin={ el }
 										section={ section }
 										pendingAction={
-											pendingActions[ el.product ]
+											Object.hasOwn(
+												pendingActions,
+												el.product
+											)
+												? pendingActions[ el.product ]
+												: undefined
 										}
 										onInstalledAndActivated={
 											onInstalledAndActivated

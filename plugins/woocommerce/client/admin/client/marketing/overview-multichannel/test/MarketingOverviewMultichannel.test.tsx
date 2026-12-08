@@ -422,6 +422,36 @@ it( 'uses native activation and requests fresh channel data after success', asyn
 	);
 } );
 
+it.each( [ 'constructor', 'toString', 'valueOf' ] )(
+	'allows installation when the product name is %s',
+	async ( product ) => {
+		setChannels( [] );
+		setRecommendations( [
+			{ ...recommendation, product, direct_install: true },
+		] );
+		let finishInstall!: () => void;
+		const installAndActivatePlugins = jest.fn().mockReturnValue(
+			new Promise< void >( ( resolve ) => {
+				finishInstall = resolve;
+			} )
+		);
+		( useDispatch as jest.Mock ).mockReturnValue( {
+			installAndActivatePlugins,
+		} );
+
+		render( <MarketingOverviewMultichannel /> );
+		const button = screen.getByRole( 'button', {
+			name: 'Install extension',
+		} );
+		expect( button ).toBeEnabled();
+		fireEvent.click( button );
+		expect( installAndActivatePlugins ).toHaveBeenCalledWith( [ product ] );
+		expect( button ).toBeDisabled();
+		await act( async () => finishInstall() );
+		expect( button ).toBeEnabled();
+	}
+);
+
 it.each( [ 'cross-channels', 'channels' ] )(
 	'keeps the activating card visible until the registered channel arrives in %s',
 	async ( section ) => {
