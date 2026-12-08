@@ -16,7 +16,7 @@ Not all WooCommerce code is intended for use by extensions. Classes in the `Auto
 
 Join the WooCommerce Marketplace and get your extension in front of 4M+ active stores worldwide.
 
-Learn more about why extension developers are choosing the WooCommerce Marketplace, and how to [apply for a vendor account](https://woocommerce.com/partners/). Once you're approved, [submit your extension](../../woo-marketplace/submitting-your-product/).
+Learn more about why extension developers are choosing the WooCommerce Marketplace, and how to [apply for a vendor account](https://woocommerce.com/partners/). Once you're approved, [submit your extension](../../woo-marketplace/submitting-your-product.mdx).
 
 
 ### Quality Insights Toolkit (QIT)
