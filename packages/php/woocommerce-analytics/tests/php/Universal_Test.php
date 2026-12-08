@@ -235,10 +235,9 @@ class Universal_Test extends BaseTestCase {
 	}
 
 	/**
-	 * WC_Cart::empty_cart() fires no item-removed hook, so after a re-add, emptying the cart and
-	 * adding the product again in the same request must still count as a new add.
+	 * WC_Cart::add_to_cart() fires one add per quantity increase, so only that one add is skipped.
 	 */
-	public function test_add_to_cart_after_a_re_add_and_empty_cart_is_recorded(): void {
+	public function test_add_to_cart_is_recorded_once_the_skip_for_its_increase_is_used_up(): void {
 		$cart                = new \stdClass();
 		$cart->cart_contents = array( 'key_a' => array( 'product_id' => 10 ) );
 
@@ -264,9 +263,20 @@ class Universal_Test extends BaseTestCase {
 		$_COOKIE['tk_ai'] = 'test-visitor-id-1234567890ab';
 		$this->reset_pixel_batch_queue();
 
+		set_transient(
+			'jetpack_woocommerce_analytics_cart_checkout_content_sources',
+			array(
+				'cart_content_source'     => '<!-- wp:woocommerce/cart /-->',
+				'checkout_content_source' => '<!-- wp:woocommerce/checkout /-->',
+			)
+		);
+		set_transient( 'jetpack_woocommerce_analytics_additional_blocks_on_cart_page', array() );
+		set_transient( 'jetpack_woocommerce_analytics_additional_blocks_on_checkout_page', array() );
+
 		$universal = new Universal();
+		$universal->init_hooks();
 		$universal->capture_cart_quantity_update( 'key_a', 2, 1, $cart );
-		$universal->forget_recorded_add_to_cart_keys();
+		do_action( 'woocommerce_cart_emptied', true );
 		$universal->capture_add_to_cart( 'key_a', 10, 1, 0, array(), array() );
 
 		$this->assertSame( array( '10', '10' ), $this->get_queued_add_to_cart_product_ids() );
