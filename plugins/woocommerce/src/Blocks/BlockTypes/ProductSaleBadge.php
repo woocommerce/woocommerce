@@ -62,9 +62,8 @@ class ProductSaleBadge extends AbstractBlock {
 			return null;
 		}
 
-		$classes_and_styles = StyleAttributesUtils::get_classes_and_styles_by_attributes( $attributes, array(), array( 'extra_classes' ) );
-
-		$classname = StyleAttributesUtils::get_classes_by_attributes( $attributes, array( 'extra_classes' ) );
+		$classes_and_styles = StyleAttributesUtils::get_inner_element_styles( $attributes );
+		$classname          = $attributes['className'] ?? '';
 
 		$sale_text     = $attributes['saleText'] ?? '';
 		$sale_text     = '' === $sale_text ? __( 'Sale', 'woocommerce' ) : $sale_text;
