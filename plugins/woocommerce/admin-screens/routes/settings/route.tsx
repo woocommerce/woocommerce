@@ -8,7 +8,11 @@ import { notFound } from '@wordpress/route';
 /**
  * Internal dependencies
  */
-import { getCoreEntities, getEntityKind } from './entities';
+import {
+	getCoreEntities,
+	getCoreRelatedEntities,
+	getEntityKind,
+} from './entities';
 import type { SettingsEntityConfig } from './entities';
 
 interface RouteParams {
@@ -29,7 +33,10 @@ function getPageConfig( {
 
 export const route = {
 	beforeLoad: async ( context: RouteParams ) => {
-		await dispatch( coreStore ).addEntities( getCoreEntities() );
+		await dispatch( coreStore ).addEntities( [
+			...getCoreEntities(),
+			...getCoreRelatedEntities(),
+		] );
 		if ( ! getPageConfig( context ) ) {
 			throw notFound();
 		}
