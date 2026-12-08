@@ -328,6 +328,14 @@ final class WooCommerce {
 				'name' => 'WooCommerce',
 			)
 		);
+		// Lets merchants resolve a URL change (clone, staging, migration) with the connection package's Safe Mode notice.
+		$config->ensure(
+			'identity_crisis',
+			array(
+				'slug'       => 'woocommerce',
+				'admin_page' => wp_make_link_relative( admin_url( 'admin.php?page=wc-settings&tab=ai-tools' ) ),
+			)
+		);
 	}
 
 	/**

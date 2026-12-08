@@ -1,4 +1,0 @@
-Significance: patch
-Type: fix
-
-AI shopping health tells stores that make their own products to use the store name as the brand, and that barcode numbers are optional for them.

@@ -317,13 +317,13 @@ class OnboardingSetupWizardTest extends WC_Unit_Test_Case {
 	 */
 	public function test_confirmation_mentions_unsaved_store_location_only_when_flagged(): void {
 		$this->prepare_valid_request( self::$admin_id );
-		// wp_kses_post() turns esc_url()'s &#038; into &amp;, so the rendered link uses &amp;.
-		$settings_link = '<a href="' . admin_url( 'admin.php?page=wc-settings&amp;tab=general' ) . '">WooCommerce &gt; Settings &gt; General</a>';
+		$settings_link = '<a href="' . admin_url( 'admin.php?page=wc-settings&tab=general' ) . '">WooCommerce > Settings > General</a>';
 
 		$unflagged_page = $this->dispatch_request()->getMessage();
 
 		$_GET['store_location_not_saved'] = '1';
-		$flagged_page                     = $this->dispatch_request()->getMessage();
+		// wp_kses_post() encodes the link's & as &amp; before WordPress 7.2 and as &#38; from 7.2 on, so compare decoded HTML.
+		$flagged_page = html_entity_decode( $this->dispatch_request()->getMessage(), ENT_QUOTES | ENT_HTML401 );
 
 		$this->assertStringNotContainsString( 'store location', $unflagged_page, 'Without the flag, the confirmation should not mention the store location.' );
 		$this->assertStringContainsString(
