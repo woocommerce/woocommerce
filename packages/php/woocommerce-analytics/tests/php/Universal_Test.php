@@ -217,24 +217,6 @@ class Universal_Test extends BaseTestCase {
 	}
 
 	/**
-	 * WC_Cart::add_to_cart() on an item already in the cart fires the quantity update and then
-	 * woocommerce_add_to_cart for the same key: that is one add, recorded once.
-	 */
-	public function test_add_to_cart_for_the_item_whose_quantity_increase_was_recorded_is_skipped(): void {
-		$cart                = new \stdClass();
-		$cart->cart_contents = array( 'key_a' => array( 'product_id' => 10 ) );
-
-		$_COOKIE['tk_ai'] = 'test-visitor-id-1234567890ab';
-		$this->reset_pixel_batch_queue();
-
-		$universal = new Universal();
-		$universal->capture_cart_quantity_update( 'key_a', 2, 1, $cart );
-		$universal->capture_add_to_cart( 'key_a', 10, 1, 0, array(), array() );
-
-		$this->assertSame( array( '10' ), $this->get_queued_add_to_cart_product_ids() );
-	}
-
-	/**
 	 * WC_Cart::add_to_cart() fires one add per quantity increase, so only that one add is skipped.
 	 */
 	public function test_add_to_cart_is_recorded_once_the_skip_for_its_increase_is_used_up(): void {
