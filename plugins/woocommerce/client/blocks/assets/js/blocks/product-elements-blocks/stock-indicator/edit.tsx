@@ -5,10 +5,7 @@ import { __ } from '@wordpress/i18n';
 import EditProductLink from '@woocommerce/editor-components/edit-product-link';
 import { InspectorControls, useBlockProps } from '@wordpress/block-editor';
 import {
-	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
-	__experimentalToggleGroupControl as ToggleGroupControl,
-	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
-	__experimentalToggleGroupControlOption as ToggleGroupControlOption,
+	ToggleControl,
 	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
 	__experimentalToolsPanel as ToolsPanel,
 	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
@@ -55,46 +52,33 @@ const Edit = ( {
 					}
 				>
 					<ToolsPanelItem
-						label={ __( 'Show', 'woocommerce' ) }
+						label={ __(
+							'Only show low or no stock',
+							'woocommerce'
+						) }
 						hasValue={ () => !! attributes.hideWhenInStock }
 						onDeselect={ () =>
 							setAttributes( { hideWhenInStock: undefined } )
 						}
 						isShownByDefault
 					>
-						<ToggleGroupControl
-							__next40pxDefaultSize
+						<ToggleControl
 							__nextHasNoMarginBottom
-							label={ __( 'Show', 'woocommerce' ) }
-							help={
-								attributes.hideWhenInStock
-									? __(
-											'Shows low stock, out of stock, and backorder. Hides other in stock products.',
-											'woocommerce'
-										)
-									: __(
-											'Shows the stock status of every product.',
-											'woocommerce'
-										)
-							}
-							value={ attributes.hideWhenInStock ? 'low' : 'all' }
+							label={ __(
+								'Only show low or no stock',
+								'woocommerce'
+							) }
+							help={ __(
+								'Shows low stock, out of stock, and backorder. Hides other products.',
+								'woocommerce'
+							) }
+							checked={ !! attributes.hideWhenInStock }
 							onChange={ ( value ) =>
 								setAttributes( {
-									hideWhenInStock:
-										value === 'low' || undefined,
+									hideWhenInStock: value || undefined,
 								} )
 							}
-							isBlock
-						>
-							<ToggleGroupControlOption
-								value="all"
-								label={ __( 'All statuses', 'woocommerce' ) }
-							/>
-							<ToggleGroupControlOption
-								value="low"
-								label={ __( 'Low or no stock', 'woocommerce' ) }
-							/>
-						</ToggleGroupControl>
+						/>
 					</ToolsPanelItem>
 				</ToolsPanel>
 			</InspectorControls>
