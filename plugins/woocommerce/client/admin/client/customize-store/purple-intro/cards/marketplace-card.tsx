@@ -15,23 +15,37 @@ import { useMarketplaceThumbnails } from '../use-marketplace-thumbnails';
 import { CardImage } from './card-image';
 import { LinkButton, ThemeCard } from './theme-card';
 
+const TILES = [ 0, 1, 2, 3 ];
+
 export const MarketplaceCard = () => {
 	const thumbnails = useMarketplaceThumbnails();
 	const themesUrl = getMarketplaceThemesUrl();
 
 	const browseThemes = ( event: MouseEvent< HTMLElement > ) => {
 		recordEvent( 'customize_your_store_intro_browse_all_themes_click', {
-			screen: 'purple',
+			screen: 'task_page',
 		} );
 		void completeTaskThenNavigate( event, themesUrl );
 	};
 
 	return (
 		<ThemeCard
+			className="is-marketplace"
 			media={
 				<div className="woocommerce-purple-intro-card__thumbnails">
-					{ thumbnails.map( ( src ) => (
-						<CardImage key={ src } src={ src } />
+					{ /* Gray tiles show while the images load, and stay if they can't. */ }
+					{ TILES.map( ( tile ) => (
+						<div
+							key={ tile }
+							className="woocommerce-purple-intro-card__thumbnail"
+						>
+							{ thumbnails[ tile ] && (
+								<CardImage
+									key={ thumbnails[ tile ] }
+									src={ thumbnails[ tile ] }
+								/>
+							) }
+						</div>
 					) ) }
 				</div>
 			}

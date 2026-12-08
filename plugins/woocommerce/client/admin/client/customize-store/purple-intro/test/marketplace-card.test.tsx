@@ -58,7 +58,21 @@ describe( 'MarketplaceCard', () => {
 		expect( params.get( 'category' ) ).toBe( 'themes' );
 	} );
 
-	it( 'still works when the Marketplace request fails', async () => {
+	it( 'shows four gray tiles while the images load', () => {
+		( fetchSearchResults as jest.Mock ).mockReturnValue(
+			new Promise( () => {} )
+		);
+		const { container } = render( <MarketplaceCard /> );
+
+		expect(
+			container.querySelectorAll(
+				'.woocommerce-purple-intro-card__thumbnail'
+			)
+		).toHaveLength( 4 );
+		expect( container.querySelector( 'img' ) ).toBeNull();
+	} );
+
+	it( 'keeps the tiles and the button when the Marketplace request fails', async () => {
 		// The Marketplace request rejects without an error.
 		const request = Promise.reject();
 		( fetchSearchResults as jest.Mock ).mockReturnValue( request );
@@ -67,6 +81,11 @@ describe( 'MarketplaceCard', () => {
 		await expect( request ).rejects.toBeUndefined();
 
 		expect( container.querySelector( 'img' ) ).toBeNull();
+		expect(
+			container.querySelectorAll(
+				'.woocommerce-purple-intro-card__thumbnail'
+			)
+		).toHaveLength( 4 );
 		expect(
 			screen.getByRole( 'link', { name: 'Browse themes' } )
 		).toBeInTheDocument();
@@ -85,7 +104,7 @@ describe( 'MarketplaceCard', () => {
 
 		expect( recordEvent ).toHaveBeenCalledWith(
 			'customize_your_store_intro_browse_all_themes_click',
-			{ screen: 'purple' }
+			{ screen: 'task_page' }
 		);
 		expect( completeTaskThenNavigate ).toHaveBeenCalledWith(
 			expect.anything(),

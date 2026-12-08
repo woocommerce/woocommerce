@@ -4,6 +4,7 @@
 import { __, sprintf } from '@wordpress/i18n';
 import { Badge, Text } from '@wordpress/ui';
 import { useSelect } from '@wordpress/data';
+import { useState } from '@wordpress/element';
 import { store as coreStore } from '@wordpress/core-data';
 import { decodeEntities } from '@wordpress/html-entities';
 import { getSetting } from '@woocommerce/settings';
@@ -20,27 +21,34 @@ import { CardImage } from './card-image';
 import { LinkButton, ThemeCard } from './theme-card';
 
 export const CurrentThemeCard = () => {
-	// Empty until it loads, so the button doesn't depend on it.
 	const theme = useSelect(
 		( select ) => select( coreStore ).getCurrentTheme(),
 		[]
 	);
+	const [ hasScreenshotFailed, setHasScreenshotFailed ] = useState( false );
+	const screenshot = hasScreenshotFailed ? '' : theme?.screenshot;
+	// The button uses the server's block-theme setting, so it works before the theme loads.
 	const isBlockTheme = getSetting< boolean >( 'currentThemeIsFSETheme' );
 	const editorUrl = getCurrentThemeEditorUrl( isBlockTheme );
 
 	const openEditor = ( event: MouseEvent< HTMLElement > ) => {
 		recordEvent( 'customize_your_store_intro_customize_click', {
 			theme_type: isBlockTheme ? 'block' : 'classic',
-			screen: 'purple',
+			screen: 'task_page',
 		} );
 		void completeTaskThenNavigate( event, editorUrl );
 	};
 
 	return (
 		<ThemeCard
-			className={ clsx( { 'is-blank': theme && ! theme.screenshot } ) }
+			className={ clsx( { 'is-blank': theme && ! screenshot } ) }
 			media={
-				theme?.screenshot && <CardImage src={ theme.screenshot } />
+				screenshot && (
+					<CardImage
+						src={ screenshot }
+						onError={ () => setHasScreenshotFailed( true ) }
+					/>
+				)
 			}
 		>
 			<div className="woocommerce-purple-intro-card__header">
@@ -58,10 +66,15 @@ export const CurrentThemeCard = () => {
 					className="woocommerce-purple-intro-card__description"
 					render={ <p /> }
 				>
-					{ __(
-						'Stay with your current design and edit it in the Site Editor.',
-						'woocommerce'
-					) }
+					{ isBlockTheme
+						? __(
+								'Edit your current design in the Site Editor.',
+								'woocommerce'
+							)
+						: __(
+								'Edit your current design in the Customizer.',
+								'woocommerce'
+							) }
 				</Text>
 			</div>
 			<div className="woocommerce-purple-intro-card__actions">
@@ -71,7 +84,9 @@ export const CurrentThemeCard = () => {
 					href={ editorUrl }
 					onClick={ openEditor }
 				>
-					{ __( 'Open Site Editor', 'woocommerce' ) }
+					{ isBlockTheme
+						? __( 'Open Site Editor', 'woocommerce' )
+						: __( 'Open Customizer', 'woocommerce' ) }
 				</LinkButton>
 			</div>
 		</ThemeCard>

@@ -54,7 +54,7 @@ describe( 'PurpleIntro', () => {
 
 		expect( recordEvent ).toHaveBeenCalledTimes( 1 );
 		expect( recordEvent ).toHaveBeenCalledWith(
-			'customize_your_store_intro_purple_view'
+			'customize_your_store_intro_view'
 		);
 	} );
 } );

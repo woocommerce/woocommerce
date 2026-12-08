@@ -26,7 +26,7 @@
 		flex: 0 0 360px;
 		align-self: center;
 		aspect-ratio: 16 / 9;
-		border: 1px solid var(--wpds-color-stroke-surface-neutral);
+		border: var(--wpds-border-width-xs) solid var(--wpds-color-stroke-surface-neutral);
 		border-radius: var(--wpds-border-radius-md);
 		overflow: hidden;
 		background: var(--wpds-color-background-track-neutral-weak);
@@ -126,14 +126,24 @@
 		display: grid;
 		grid-template: repeat(2, minmax(0, 1fr)) / repeat(2, minmax(0, 1fr));
 		gap: var(--wpds-dimension-gap-sm);
+	}
+
+	&__thumbnail {
+		border-radius: var(--wpds-border-radius-sm);
+		overflow: hidden;
+		background: var(--wpds-color-background-track-neutral-weak);
 
 		img {
+			display: block;
 			width: 100%;
 			height: 100%;
 			object-fit: cover;
 			object-position: top;
-			border-radius: var(--wpds-border-radius-sm);
 		}
+	}
+
+	&.is-marketplace &__media {
+		background: var(--wpds-color-background-surface-neutral);
 	}
 
 	// The placeholder WordPress shows on Appearance > Themes (.theme-screenshot.blank in wp-admin/css/themes.css).

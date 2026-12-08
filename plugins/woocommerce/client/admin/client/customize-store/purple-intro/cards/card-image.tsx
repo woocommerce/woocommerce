@@ -6,12 +6,13 @@ import { useState } from '@wordpress/element';
 type CardImageProps = {
 	src: string;
 	alt?: string;
+	onError?: () => void;
 };
 
 /**
- * An image that disappears if it can't load, leaving the card's plain background.
+ * An image that disappears if it can't load, leaving the background behind it.
  */
-export const CardImage = ( { src, alt = '' }: CardImageProps ) => {
+export const CardImage = ( { src, alt = '', onError }: CardImageProps ) => {
 	const [ hasFailed, setHasFailed ] = useState( false );
 
 	if ( hasFailed ) {
@@ -19,6 +20,13 @@ export const CardImage = ( { src, alt = '' }: CardImageProps ) => {
 	}
 
 	return (
-		<img src={ src } alt={ alt } onError={ () => setHasFailed( true ) } />
+		<img
+			src={ src }
+			alt={ alt }
+			onError={ () => {
+				setHasFailed( true );
+				onError?.();
+			} }
+		/>
 	);
 };

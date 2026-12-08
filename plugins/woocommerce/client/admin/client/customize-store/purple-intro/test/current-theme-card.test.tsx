@@ -76,24 +76,47 @@ describe( 'CurrentThemeCard', () => {
 		expect( container.querySelector( '.is-blank' ) ).not.toBeNull();
 	} );
 
+	it( 'shows the checkerboard when the screenshot fails to load', () => {
+		const { container } = renderWithTheme( activeTheme );
+
+		const image = container.querySelector( 'img' );
+		fireEvent.error( image as NonNullable< typeof image > );
+
+		expect( container.querySelector( 'img' ) ).toBeNull();
+		expect( container.querySelector( '.is-blank' ) ).not.toBeNull();
+	} );
+
 	it.each( [
-		[ 'block', true, /site-editor\.php$/ ],
-		[ 'classic', false, /customize\.php\?return=/ ],
+		[
+			'block',
+			true,
+			'Edit your current design in the Site Editor.',
+			'Open Site Editor',
+			/site-editor\.php$/,
+		],
+		[
+			'classic',
+			false,
+			'Edit your current design in the Customizer.',
+			'Open Customizer',
+			/customize\.php\?return=/,
+		],
 	] )(
-		'opens the right editor for a %s theme, even if its details never load',
-		( themeType, isBlockTheme, url ) => {
+		'names and opens the right editor for a %s theme, even if its details never load',
+		( themeType, isBlockTheme, description, buttonLabel, url ) => {
 			jest.mocked( getSetting ).mockImplementation(
 				( name ) => name === 'currentThemeIsFSETheme' && isBlockTheme
 			);
 			renderWithTheme( undefined );
 
+			expect( screen.getByText( description ) ).toBeInTheDocument();
 			fireEvent.click(
-				screen.getByRole( 'link', { name: 'Open Site Editor' } )
+				screen.getByRole( 'link', { name: buttonLabel } )
 			);
 
 			expect( recordEvent ).toHaveBeenCalledWith(
 				'customize_your_store_intro_customize_click',
-				{ theme_type: themeType, screen: 'purple' }
+				{ theme_type: themeType, screen: 'task_page' }
 			);
 			expect( completeTaskThenNavigate ).toHaveBeenCalledWith(
 				expect.anything(),

@@ -15,7 +15,7 @@ import './style.scss';
 
 const PurpleIntro = () => {
 	useEffect( () => {
-		recordEvent( 'customize_your_store_intro_purple_view' );
+		recordEvent( 'customize_your_store_intro_view' );
 	}, [] );
 
 	return (
