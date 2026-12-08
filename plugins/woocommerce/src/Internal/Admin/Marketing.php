@@ -6,7 +6,6 @@
 namespace Automattic\WooCommerce\Internal\Admin;
 
 use Automattic\WooCommerce\Admin\Features\Features;
-use Automattic\WooCommerce\Admin\Marketing\InstalledExtensions;
 use Automattic\WooCommerce\Admin\PageController;
 
 /**
@@ -232,8 +231,7 @@ class Marketing {
 			return $settings;
 		}
 
-		$settings['marketing']['installedExtensions'] = InstalledExtensions::get_data();
-		$settings['marketing']['canInstallPlugins']   = current_user_can( 'install_plugins' );
+		$settings['marketing']['canInstallPlugins'] = current_user_can( 'install_plugins' );
 
 		return $settings;
 	}
