@@ -185,17 +185,26 @@ class Order_Reference_Test extends BaseTestCase {
 	 */
 	public function test_forget_marks_the_order_modified_only_where_sync_needs_it( string $version, bool $marks_modified ): void {
 		define( 'WC_VERSION', $version );
-		$order = $this->order( 1, array( Order_Reference::META_KEY => '11' ) );
+		$order   = $this->order( 1, array( Order_Reference::META_KEY => '11' ) );
+		$updates = $this->record_posts_updates();
 
-		$before = time();
+		$before = gmdate( 'Y-m-d H:i:s' );
 		Order_Reference::forget( $order );
+		$this->assertSame( array(), $updates->rows, 'The date is written only after the caller saves.' );
 		$order->save();
 
+		$this->assertFalse( $order->date_modified_set, 'A modified date on the order would make the save rewrite the whole post.' );
 		if ( $marks_modified ) {
-			$this->assertGreaterThanOrEqual( $before, $order->saved_date_modified );
+			$this->assertCount( 1, $updates->rows );
+			$this->assertSame( array( 'ID' => 1 ), $updates->rows[0]['where'] );
+			$this->assertSame( array( 'post_modified', 'post_modified_gmt' ), array_keys( $updates->rows[0]['data'] ) );
+			$this->assertGreaterThanOrEqual( $before, $updates->rows[0]['data']['post_modified_gmt'] );
 		} else {
-			$this->assertNull( $order->saved_date_modified );
+			$this->assertSame( array(), $updates->rows );
 		}
+
+		$order->save();
+		$this->assertCount( $marks_modified ? 1 : 0, $updates->rows, 'A later save of the same order writes no date.' );
 	}
 
 	/**
@@ -205,12 +214,72 @@ class Order_Reference_Test extends BaseTestCase {
 	 */
 	public function woocommerce_versions(): array {
 		return array(
-			'3.5, where rewriting the post takes a trashed order out of the Trash' => array( '3.5.10', false ),
-			'10.3, whose sync never deletes meta'                                   => array( '10.3.2', false ),
-			'10.4'                                                                  => array( '10.4.0', true ),
-			'11.3'                                                                  => array( '11.3.1', true ),
-			'11.4 beta, where a meta-only save marks the order modified itself'     => array( '11.4.0-beta.1', false ),
+			'10.3, whose sync never deletes meta'                               => array( '10.3.2', false ),
+			'10.4'                                                              => array( '10.4.0', true ),
+			'11.3'                                                              => array( '11.3.1', true ),
+			'11.4 beta, where a meta-only save marks the order modified itself' => array( '11.4.0-beta.1', false ),
 		);
+	}
+
+	/**
+	 * With HPOS authoritative, the posts copy is a placeholder, so forgetting leaves its modified date alone.
+	 *
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 */
+	public function test_forget_leaves_the_posts_copy_alone_when_hpos_is_authoritative(): void {
+		define( 'WC_VERSION', '11.3.1' );
+		\Automattic\WooCommerce\Utilities\OrderUtil::$hpos_enabled = true;
+		$order   = $this->order( 1, array( Order_Reference::META_KEY => '11' ) );
+		$updates = $this->record_posts_updates();
+
+		$this->assertTrue( Order_Reference::forget( $order ) );
+		$order->save();
+
+		$this->assertSame( array(), $updates->rows );
+	}
+
+	/**
+	 * An unsaved order has no post to mark modified.
+	 *
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 */
+	public function test_forget_does_not_mark_an_unsaved_order_modified(): void {
+		define( 'WC_VERSION', '11.3.1' );
+		$order   = $this->order( 0, array( Order_Reference::META_KEY => '11' ) );
+		$updates = $this->record_posts_updates();
+
+		$this->assertTrue( Order_Reference::forget( $order ) );
+		$order->save();
+
+		$this->assertSame( array(), $updates->rows );
+	}
+
+	/**
+	 * Record every $wpdb->update() on the posts table.
+	 *
+	 * @return object With `rows`, each holding the update's `data` and `where`.
+	 */
+	private function record_posts_updates() {
+		$updates = (object) array( 'rows' => array() );
+		add_filter(
+			'wordbless_wpdb_update',
+			function ( $result, $table, $data, $where ) use ( $updates ) {
+				global $wpdb;
+				if ( $wpdb->posts === $table ) {
+					$updates->rows[] = array(
+						'data'  => $data,
+						'where' => $where,
+					);
+				}
+				return $result;
+			},
+			10,
+			4
+		);
+
+		return $updates;
 	}
 
 	/**

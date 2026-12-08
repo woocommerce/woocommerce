@@ -120,37 +120,27 @@ if ( ! class_exists( 'WC_Order' ) ) {
 		}
 
 		/**
-		 * Modified date set since the last save, as a timestamp.
+		 * Whether set_date_modified() was called. Before WooCommerce 11.4, saving that change rewrites the whole post.
 		 *
-		 * @var int|null
+		 * @var bool
 		 */
-		private $pending_date_modified = null;
-
-		/**
-		 * Modified date written by the last save, as a timestamp.
-		 *
-		 * @var int|null
-		 */
-		public $saved_date_modified = null;
+		public $date_modified_set = false;
 
 		/**
 		 * Set the modified date.
 		 *
 		 * @param int $timestamp Timestamp.
 		 */
-		public function set_date_modified( $timestamp ) {
-			$this->pending_date_modified = (int) $timestamp;
+		public function set_date_modified( $timestamp ) { // phpcs:ignore VariableAnalysis.CodeAnalysis.VariableAnalysis.UnusedVariable
+			$this->date_modified_set = true;
 		}
 
 		/**
-		 * Count full saves and write a pending modified date, as posts storage did before WooCommerce 11.4.
+		 * Count full saves and fire the after-save hook, as WC_Order::save() does.
 		 */
 		public function save() {
 			++$this->saves;
-			if ( null !== $this->pending_date_modified ) {
-				$this->saved_date_modified   = $this->pending_date_modified;
-				$this->pending_date_modified = null;
-			}
+			do_action( 'woocommerce_after_order_object_save', $this, null );
 		}
 
 		/**
