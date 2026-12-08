@@ -8,6 +8,8 @@ use Automattic\WooCommerce\StoreApi\Schemas\V1\OrderSchema;
 use Automattic\WooCommerce\StoreApi\Utilities\OrderController;
 use Automattic\WooCommerce\StoreApi\Utilities\SessionConcurrencyGuard;
 use Automattic\WooCommerce\StoreApi\Utilities\Ucp\CheckoutMapper;
+use Automattic\WooCommerce\StoreApi\Utilities\Ucp\CheckoutSessionClaim;
+use Automattic\WooCommerce\StoreApi\Utilities\Ucp\IdempotencyClaim;
 use Automattic\WooCommerce\StoreApi\Utilities\Ucp\Utils;
 
 /**
@@ -58,6 +60,51 @@ abstract class AbstractCheckoutRoute extends AbstractCartRoute {
 	 */
 	protected function ucp_not_found(): \WP_REST_Response {
 		return $this->ucp_error( 'not_found', __( 'Checkout session not found.', 'woocommerce' ), 'unrecoverable', 404, '$.id' );
+	}
+
+	/**
+	 * Dispatch the request, letting only one request at a time change a checkout.
+	 *
+	 * @param \WP_REST_Request $request Request object.
+	 *
+	 * @phpstan-param \WP_REST_Request<array<string, mixed>> $request
+	 *
+	 * @return \WP_REST_Response|\WP_Error
+	 */
+	protected function get_response_by_request_method( \WP_REST_Request $request ) {
+		if ( 'GET' === $request->get_method() || '' === $this->route_cart_id( $request ) ) {
+			return parent::get_response_by_request_method( $request );
+		}
+
+		$claim = CheckoutSessionClaim::acquire( $this->bound_session_key() );
+
+		if ( false === $claim ) {
+			return $this->ucp_error( 'CONFLICT', __( 'This checkout session is being changed by another request. Please try again.', 'woocommerce' ), 'recoverable', 409, '$.status' );
+		}
+
+		if ( null === $claim ) {
+			$response = $this->ucp_error( 'TRANSPORT_ERROR', __( 'The checkout session could not be locked. Please try again.', 'woocommerce' ), 'recoverable', 503 );
+			$response->header( 'Retry-After', (string) IdempotencyClaim::RETRY_AFTER_SECONDS );
+
+			return $response;
+		}
+
+		try {
+			return parent::get_response_by_request_method( $request );
+		} finally {
+			$session  = WC()->session;
+			$saveable = ! $session || method_exists( $session, 'save_data' );
+
+			// Saved before the release, so the next request to take the claim loads what this one wrote.
+			if ( $session && $saveable ) {
+				$session->save_data();
+			}
+
+			// A session that cannot be saved on demand keeps the claim until shutdown, after it saves itself.
+			if ( $saveable ) {
+				$claim->release();
+			}
+		}
 	}
 
 	/**

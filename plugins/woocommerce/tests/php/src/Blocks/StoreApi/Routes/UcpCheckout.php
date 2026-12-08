@@ -9,7 +9,7 @@ namespace Automattic\WooCommerce\Tests\Blocks\StoreApi\Routes;
 
 use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\StoreApi\Routes\V1\Ucp\AbstractCheckoutRoute;
-use Automattic\WooCommerce\StoreApi\Utilities\Ucp\CheckoutCompletionClaim;
+use Automattic\WooCommerce\StoreApi\Utilities\Ucp\CheckoutSessionClaim;
 use Automattic\WooCommerce\StoreApi\Utilities\Ucp\Utils;
 
 /**
@@ -459,25 +459,74 @@ class UcpCheckout extends ControllerTestCase {
 	}
 
 	/**
-	 * @testdox A completion using another idempotency key is refused while the checkout-scoped completion claim is held.
+	 * @testdox A request using another idempotency key is refused while another request holds the checkout's claim.
+	 *
+	 * @dataProvider provide_claimed_requests
+	 *
+	 * @param string $method HTTP method.
+	 * @param string $suffix Path after the checkout id.
 	 */
-	public function test_complete_refuses_a_concurrent_checkout_claim(): void {
+	public function test_checkout_changes_are_refused_while_the_checkout_is_claimed( string $method, string $suffix ): void {
 		$created = $this->create_ready_checkout();
-		$claim   = CheckoutCompletionClaim::acquire( $created['id'] );
+		$claim   = CheckoutSessionClaim::acquire( Utils::session_id_payload( $created['id'] )['user_id'] );
 
-		if ( ! $claim instanceof CheckoutCompletionClaim ) {
-			$this->fail( 'The test must own the checkout completion claim.' );
+		if ( ! $claim instanceof CheckoutSessionClaim ) {
+			$this->fail( 'The test must own the checkout claim.' );
 		}
 
 		try {
-			$response = $this->request( 'POST', '/checkout-sessions/' . $created['id'] . '/complete' );
+			$response = $this->request( $method, '/checkout-sessions/' . $created['id'] . $suffix );
 
 			$this->assertSame( 409, $response->get_status() );
 			$this->assertSame( 'CONFLICT', $response->get_data()['messages'][0]['code'] );
 			$this->assertSame( 0, (int) WC()->session->get( 'store_api_draft_order' ), 'The refused worker must not create an order.' );
+			$this->assertSame( 200, $this->request( 'GET', '/checkout-sessions/' . $created['id'] )->get_status(), 'A read is not a change, so it needs no claim.' );
 		} finally {
 			$claim->release();
 		}
+	}
+
+	/**
+	 * Requests that change a checkout.
+	 *
+	 * @return array<string, array{string, string}>
+	 */
+	public function provide_claimed_requests(): array {
+		return array(
+			'complete' => array( 'POST', '/complete' ),
+			'update'   => array( 'PUT', '' ),
+			'cancel'   => array( 'POST', '/cancel' ),
+		);
+	}
+
+	/**
+	 * @testdox A completion that loaded its session before another request saved it is refused and makes no order.
+	 */
+	public function test_complete_refuses_a_session_another_request_changed_after_it_loaded(): void {
+		global $wpdb;
+
+		$created     = $this->create_ready_checkout();
+		$session_key = Utils::session_id_payload( $created['id'] )['user_id'];
+		$this->simulate_new_request();
+
+		// Fires once the request has loaded its session, where another request's save would land.
+		$other_request_saves = static function () use ( $wpdb, $session_key ): void {
+			// phpcs:disable WordPress.DB.DirectDatabaseQuery -- Simulates another request's session save.
+			$data = (array) maybe_unserialize( $wpdb->get_var( $wpdb->prepare( "SELECT session_value FROM {$wpdb->prefix}woocommerce_sessions WHERE session_key = %s", $session_key ) ) );
+			$wpdb->update( $wpdb->prefix . 'woocommerce_sessions', array( 'session_value' => maybe_serialize( array_merge( $data, array( 'store_api_draft_order' => 999999 ) ) ) ), array( 'session_key' => $session_key ) );
+			// phpcs:enable WordPress.DB.DirectDatabaseQuery
+		};
+		add_action( 'woocommerce_cart_loaded_from_session', $other_request_saves );
+
+		try {
+			$response = $this->request( 'POST', '/checkout-sessions/' . $created['id'] . '/complete' );
+		} finally {
+			remove_action( 'woocommerce_cart_loaded_from_session', $other_request_saves );
+		}
+
+		$this->assertSame( 409, $response->get_status() );
+		$this->assertSame( 'CONFLICT', $response->get_data()['messages'][0]['code'] );
+		$this->assertSame( 0, (int) WC()->session->get( 'store_api_draft_order' ), 'The refused request must not create an order.' );
 	}
 
 	/**

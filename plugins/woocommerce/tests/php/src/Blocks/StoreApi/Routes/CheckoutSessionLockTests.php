@@ -62,7 +62,7 @@ class CheckoutSessionLockTests extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox UCP checkout waits for the shared order lock and then refuses session state changed by another request.
+	 * @testdox UCP checkout takes the shared order lock and then refuses session state changed by another request.
 	 */
 	public function test_ucp_checkout_locks_the_order_and_rejects_changed_persisted_session(): void {
 		global $wpdb;
@@ -113,15 +113,16 @@ class CheckoutSessionLockTests extends \WC_Unit_Test_Case {
 			array( '%s', '%s', '%s' )
 		);
 
-		$started = microtime( true );
-
 		try {
 			$response = $open_checkout->invoke( $sut, true );
 
 			$this->assertInstanceOf( \WP_REST_Response::class, $response );
 			$this->assertSame( 409, $response->get_status() );
 			$this->assertSame( 'CONFLICT', $response->get_data()['messages'][0]['code'] );
-			$this->assertGreaterThanOrEqual( 0.08, microtime( true ) - $started, 'UCP must wait for the shared order lock before checking the session.' );
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Reads the lock row as another request would.
+			$holder = $wpdb->get_var( $wpdb->prepare( "SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", $option_name ) );
+			$this->assertNotNull( $holder );
+			$this->assertNotSame( $expiry, $holder, 'UCP must hold the shared order lock itself before checking the session.' );
 		} finally {
 			delete_option( $option_name );
 			WC()->session = $original_session;

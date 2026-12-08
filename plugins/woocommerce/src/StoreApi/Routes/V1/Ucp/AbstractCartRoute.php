@@ -452,7 +452,7 @@ abstract class AbstractCartRoute extends StoreApiCartRoute {
 	 *
 	 * @return string
 	 */
-	private function bound_session_key(): string {
+	protected function bound_session_key(): string {
 		return WC()->session ? (string) WC()->session->get_customer_id() : '';
 	}
 
