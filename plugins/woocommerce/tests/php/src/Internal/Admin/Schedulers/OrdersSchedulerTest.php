@@ -814,20 +814,46 @@ class OrdersSchedulerTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox The catch-up batch is retried later when an order import is queued, instead of being dropped.
+	 * @testdox The catch-up batch imports orders changed before the switch even while an order import is queued.
 	 */
-	public function test_catchup_batch_is_retried_when_an_order_import_is_queued(): void {
+	public function test_catchup_batch_imports_orders_while_an_order_import_is_queued(): void {
+		global $wpdb;
+		$this->clear_scheduled_batch_processor();
+		update_option( OrdersScheduler::LAST_PROCESSED_ORDER_DATE_OPTION, '2000-01-01 00:00:00', false );
+		update_option( OrdersScheduler::LAST_PROCESSED_ORDER_ID_OPTION, 0, false );
+		$order = \WC_Helper_Order::create_order();
+		$order->save();
+		$wpdb->delete( "{$wpdb->prefix}wc_order_stats", array( 'order_id' => $order->get_id() ) );
+
+		OrdersScheduler::handle_scheduled_import_option_change( 'yes', 'no' );
+		as_schedule_single_action( time() + 5, OrdersScheduler::get_action( 'import' ), array( 123 ), OrdersScheduler::$group );
+
+		\ActionScheduler::runner()->process_action( array_key_first( $this->get_pending_one_off_batches() ) );
+
+		$this->assertContains( $order->get_id(), $this->get_imported_order_ids() );
+	}
+
+	/**
+	 * @testdox The catch-up batch is retried a minute later with the same cursor while an order import is running, instead of being dropped.
+	 */
+	public function test_catchup_batch_is_retried_while_an_order_import_is_running(): void {
 		$this->clear_scheduled_batch_processor();
 		delete_option( OrdersScheduler::LAST_PROCESSED_ORDER_DATE_OPTION );
 		delete_option( OrdersScheduler::LAST_PROCESSED_ORDER_ID_OPTION );
 
 		OrdersScheduler::handle_scheduled_import_option_change( 'yes', 'no' );
-		as_schedule_single_action( time() + 5, OrdersScheduler::get_action( 'import' ), array( 123 ), OrdersScheduler::$group );
-		$catch_up_id = array_key_first( $this->get_pending_one_off_batches() );
+		$import_id = as_schedule_single_action( time(), OrdersScheduler::get_action( 'import' ), array( 123 ), OrdersScheduler::$group );
+		\ActionScheduler::store()->log_execution( $import_id );
+		$catch_up_id   = array_key_first( $this->get_pending_one_off_batches() );
+		$catch_up_args = $this->get_pending_one_off_batches()[ $catch_up_id ]->get_args();
 
 		\ActionScheduler::runner()->process_action( $catch_up_id );
 
-		$this->assertCount( 1, $this->get_pending_one_off_batches(), 'The skipped catch-up batch should be scheduled again' );
+		$retries = $this->get_pending_one_off_batches();
+		$this->assertCount( 1, $retries, 'The skipped catch-up batch should be scheduled again' );
+		$retry = reset( $retries );
+		$this->assertSame( $catch_up_args, $retry->get_args() );
+		$this->assertGreaterThanOrEqual( time() + 50, $retry->get_schedule()->get_date()->getTimestamp() );
 	}
 
 	/**
