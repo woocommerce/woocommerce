@@ -12,6 +12,20 @@
 		"interactivity": true,
 		"html": false
 	},
+	"attributes": {
+		"displayStyle": {
+			"type": "string"
+		},
+		"priceRanges": {
+			"type": "array",
+			"items": {
+				"type": "number"
+			}
+		},
+		"showCounts": {
+			"type": "boolean"
+		}
+	},
 	"usesContext": [
 		"query",
 		"queryId",
