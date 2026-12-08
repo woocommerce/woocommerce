@@ -1,0 +1,4 @@
+Significance: patch
+Type: add
+
+Allow email integrations to identify personalized values by tag without parsing email content.
