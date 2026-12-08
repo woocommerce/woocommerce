@@ -73,6 +73,10 @@ class SubscriptionsEngineTestsBootstrap {
 		// are available to the engine's integration layer.
 		if ( class_exists( \WC_Install::class ) ) {
 			\WC_Install::install();
+
+			// WP_Roles::add_cap() does not update the loaded role objects, so load the roles again.
+			$GLOBALS['wp_roles'] = null; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+			wp_roles();
 		}
 
 		// Install once, outside any test transaction, so the init-hook installer
