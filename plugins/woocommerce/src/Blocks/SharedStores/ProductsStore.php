@@ -126,7 +126,7 @@ class ProductsStore {
 			self::$store_namespace,
 			array(
 				'mainProductInContext'      => function () {
-					$context    = wp_interactivity_get_context();
+					$context    = wp_interactivity_get_context( self::$store_namespace );
 					$state      = wp_interactivity_state( self::$store_namespace );
 					$product_id = array_key_exists( 'productId', $context )
 						? $context['productId']
@@ -139,7 +139,7 @@ class ProductsStore {
 					return $state['products'][ $product_id ] ?? null;
 				},
 				'productVariationInContext' => function () {
-					$context      = wp_interactivity_get_context();
+					$context      = wp_interactivity_get_context( self::$store_namespace );
 					$state        = wp_interactivity_state( self::$store_namespace );
 					$variation_id = array_key_exists( 'variationId', $context )
 						? $context['variationId']
