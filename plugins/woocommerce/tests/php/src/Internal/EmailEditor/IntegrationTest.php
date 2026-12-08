@@ -3,6 +3,7 @@ declare( strict_types = 1 );
 
 namespace Automattic\WooCommerce\Tests\Internal\EmailEditor;
 
+use Automattic\WooCommerce\Internal\EmailEditor\EmailTemplates\WooEmailTemplate;
 use Automattic\WooCommerce\Internal\EmailEditor\Integration;
 use Automattic\WooCommerce\Internal\EmailEditor\Package;
 use Automattic\WooCommerce\Internal\EmailEditor\PageRenderer;
@@ -668,6 +669,75 @@ class IntegrationTest extends WC_Unit_Test_Case {
 		$this->assertSame( 1, $fake_renderer->template_page_renders, 'The template page must render once' );
 		$this->assertSame( array(), $fake_renderer->plugin_post_ids, 'The plugin must not load into the post editor screen' );
 		$this->assertSame( 0, $fake_renderer->render_calls, 'The standalone editor must not render' );
+	}
+
+	/**
+	 * @testdox In plugin mode the post.php link of a saved email template redirects to the email template page.
+	 */
+	public function test_redirects_saved_email_template_link_to_template_page_in_plugin_mode(): void {
+		$redirect_url = $this->request_template_edit_link( true, WooEmailTemplate::TEMPLATE_SLUG );
+
+		$this->assertNotNull( $redirect_url, 'The template link must redirect' );
+		$query = array();
+		wp_parse_str( (string) wp_parse_url( $redirect_url, PHP_URL_QUERY ), $query );
+		$this->assertStringStartsWith( admin_url( 'post.php' ), $redirect_url );
+		$this->assertSame( 'edit', $query['action'] );
+		$this->assertSame( Integration::EMAIL_POST_TYPE, get_post_type( (int) $query['post'] ), 'The template opens through an email post' );
+		$this->assertSame( get_stylesheet() . '//' . WooEmailTemplate::TEMPLATE_SLUG, $query['template'] );
+	}
+
+	/**
+	 * @testdox Should keep the post.php template link when plugin mode is off or the template is not an email template.
+	 * @testWith [false, "wooemailtemplate"]
+	 *           [true, "single"]
+	 *
+	 * @param bool   $is_plugin_mode Whether plugin mode is on.
+	 * @param string $template_slug  The slug of the saved template.
+	 */
+	public function test_keeps_template_link_outside_plugin_mode_or_for_other_templates( bool $is_plugin_mode, string $template_slug ): void {
+		$this->assertNull( $this->request_template_edit_link( $is_plugin_mode, $template_slug ) );
+	}
+
+	/**
+	 * Save a template and request its post.php edit link.
+	 *
+	 * @param bool   $is_plugin_mode Whether plugin mode is on.
+	 * @param string $template_slug  The slug of the saved template.
+	 * @return string|null The redirect location, or null when the request is not redirected.
+	 */
+	private function request_template_edit_link( bool $is_plugin_mode, string $template_slug ): ?string {
+		$this->skip_if_unsupported_environment();
+		$this->bootstrap_email_editor();
+		$this->create_woo_email_post( 'customer_processing_order', 'publish' );
+		$template_post_id = $this->factory()->post->create(
+			array(
+				'post_type'    => 'wp_template',
+				'post_name'    => $template_slug,
+				'post_status'  => 'publish',
+				'post_content' => '<!-- wp:paragraph --><p>Saved template</p><!-- /wp:paragraph -->',
+			)
+		);
+		wp_set_post_terms( $template_post_id, get_stylesheet(), 'wp_theme' );
+		add_filter( 'woocommerce_email_editor_experimental_plugin_mode', $is_plugin_mode ? '__return_true' : '__return_false' );
+
+		$redirect_url = null;
+		add_filter(
+			'wp_redirect',
+			function ( $location ) use ( &$redirect_url ) {
+				$redirect_url = $location;
+				return null;
+			}
+		);
+
+		$_GET['post']   = (string) $template_post_id;
+		$_GET['action'] = 'edit';
+		try {
+			wc_get_container()->get( Integration::class )->redirect_email_template_edit_link();
+		} finally {
+			unset( $_GET['post'], $_GET['action'] );
+		}
+
+		return $redirect_url;
 	}
 
 	/**

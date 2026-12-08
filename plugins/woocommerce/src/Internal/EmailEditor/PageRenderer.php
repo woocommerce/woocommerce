@@ -103,6 +103,44 @@ class PageRenderer {
 	}
 
 	/**
+	 * Get the template page link for a saved email template, or null when the post is not one.
+	 * The link opens the template through an email post, like the "Edit template" link on the email listing.
+	 *
+	 * @param \WP_Post $post The post the request asks to edit.
+	 * @return string|null The template page link.
+	 */
+	public function get_editor_plugin_template_url( \WP_Post $post ): ?string {
+		if ( 'wp_template' !== $post->post_type ) {
+			return null;
+		}
+		$template = $this->get_edited_item( get_stylesheet() . '//' . $post->post_name, 'wp_template' );
+		if ( ! $template instanceof \WP_Block_Template || $template->wp_id !== $post->ID ) {
+			return null;
+		}
+
+		$email_post_ids = get_posts(
+			array(
+				'post_type'   => Integration::EMAIL_POST_TYPE,
+				'post_status' => 'any',
+				'numberposts' => 1,
+				'fields'      => 'ids',
+			)
+		);
+		if ( empty( $email_post_ids ) ) {
+			return null;
+		}
+
+		return add_query_arg(
+			array(
+				'post'     => $email_post_ids[0],
+				'action'   => 'edit',
+				'template' => rawurlencode( $template->id ),
+			),
+			admin_url( 'post.php' )
+		);
+	}
+
+	/**
 	 * Render the standard post editor with the experimental email editor plugin for an email template.
 	 *
 	 * @param \WP_Block_Template $template The email template to edit.

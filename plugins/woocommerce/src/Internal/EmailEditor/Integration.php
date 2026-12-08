@@ -157,6 +157,7 @@ class Integration {
 		add_filter( 'woocommerce_email_editor_post_types', array( $this, 'add_email_post_type' ) );
 		add_filter( 'woocommerce_is_email_editor_page', array( $this, 'is_editor_page' ), 10, 1 );
 		add_filter( 'replace_editor', array( $this, 'replace_editor' ), 10, 2 );
+		add_action( 'load-post.php', array( $this, 'redirect_email_template_edit_link' ) );
 		add_filter( 'woocommerce_email_editor_send_preview_email_rendered_data', array( $this, 'update_send_preview_email_rendered_data' ), 10, 2 );
 		add_filter( 'woocommerce_email_editor_send_preview_email_personalizer_context', array( $this, 'update_send_preview_email_personalizer_context' ) );
 		add_filter( 'woocommerce_email_editor_preview_post_template_html', array( $this, 'update_preview_post_template_html_data' ), 100, 1 );
@@ -319,6 +320,31 @@ class Integration {
 			return (bool) $this->replaces_editor;
 		}
 		return $replace;
+	}
+
+	/**
+	 * In plugin mode the post editor writes `post.php?post=<template post ID>` into the address bar once
+	 * a template is saved, and post.php rejects templates. Send that link to the email template page.
+	 *
+	 * @internal
+	 */
+	public function redirect_email_template_edit_link(): void {
+		if ( ! $this->is_editor_plugin_mode() ) {
+			return;
+		}
+		// phpcs:disable WordPress.Security.NonceVerification.Recommended -- Read-only request to open the editor.
+		$post_id = isset( $_GET['post'] ) ? absint( $_GET['post'] ) : 0;
+		$action  = isset( $_GET['action'] ) ? sanitize_key( wp_unslash( $_GET['action'] ) ) : '';
+		// phpcs:enable WordPress.Security.NonceVerification.Recommended
+		$post = 'edit' === $action && $post_id ? get_post( $post_id ) : null;
+		if ( ! $post instanceof WP_Post ) {
+			return;
+		}
+
+		$url = $this->editor_page_renderer->get_editor_plugin_template_url( $post );
+		if ( null !== $url && wp_safe_redirect( $url ) ) {
+			exit;
+		}
 	}
 
 	/**
