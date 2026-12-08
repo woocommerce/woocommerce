@@ -447,7 +447,7 @@ class AnalyticsImports extends \WC_REST_Data_Controller {
 	/**
 	 * Check if a batch import is currently in progress or due to run soon.
 	 *
-	 * @return bool True if a batch import is in progress or scheduled to run within the next minute, false otherwise.
+	 * @return bool True if a batch import is in progress, a one-off batch is pending, or the recurring import runs within the next minute.
 	 */
 	private function is_import_in_progress_or_due() {
 		$hook = OrdersScheduler::get_action( OrdersScheduler::PROCESS_PENDING_ORDERS_BATCH_ACTION );
@@ -467,6 +467,21 @@ class AnalyticsImports extends \WC_REST_Data_Controller {
 
 		if ( ! empty( $in_progress_actions ) ) {
 			return true;
+		}
+
+		// A pending catch-up or continuation batch is an import already under way; triggering another would redo its work.
+		$pending_actions = WC()->queue()->search(
+			array(
+				'hook'     => $hook,
+				'status'   => 'pending',
+				'group'    => (string) OrdersScheduler::$group,
+				'per_page' => 10,
+			)
+		);
+		foreach ( $pending_actions as $action ) {
+			if ( array() !== $action->get_args() ) {
+				return true;
+			}
 		}
 
 		// Check if the next scheduled import is due within 1 minute.
