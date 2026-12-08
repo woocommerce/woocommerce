@@ -1,7 +1,7 @@
 /**
  * External dependencies
  */
-import { Modal, SearchControl } from '@wordpress/components';
+import { Modal } from '@wordpress/components';
 import { Link } from '@wordpress/ui';
 import { __ } from '@wordpress/i18n';
 import { useState } from '@wordpress/element';
@@ -10,11 +10,10 @@ import { useSelect } from '@wordpress/data';
 /**
  * Internal dependencies
  */
-import { CategoryMenu } from './category-menu';
-import { CategorySection } from './category-section';
 import { LinkModal } from './link-modal';
+import { PersonalizationTagsList } from './personalization-tags-list';
 import { recordEvent, recordEventOnce } from '../../events';
-import { PersonalizationTag, storeName } from '../../store';
+import { storeName } from '../../store';
 
 const PersonalizationTagsModal = ( {
 	onInsert,
@@ -23,8 +22,6 @@ const PersonalizationTagsModal = ( {
 	canInsertLink = false,
 	openedBy = '',
 } ) => {
-	const [ activeCategory, setActiveCategory ] = useState( null );
-	const [ searchQuery, setSearchQuery ] = useState( '' );
 	const [ selectedTag, setSelectedTag ] = useState( null );
 	const [ isLinkModalOpened, setIsLinkModalOpened ] = useState( false );
 
@@ -53,28 +50,9 @@ const PersonalizationTagsModal = ( {
 
 	recordEventOnce( 'personalization_tags_modal_opened', { openedBy } );
 
-	const groupedTags: Record< string, PersonalizationTag[] > = list.reduce(
-		( groups, item ) => {
-			const { category, name, token } = item;
-
-			if (
-				! searchQuery ||
-				name.toLowerCase().includes( searchQuery.toLowerCase() ) ||
-				token.toLowerCase().includes( searchQuery.toLowerCase() )
-			) {
-				if ( ! groups[ category ] ) {
-					groups[ category ] = [];
-				}
-				groups[ category ].push( item );
-			}
-			return groups;
-		},
-		{} as Record< string, PersonalizationTag[] >
-	);
-
 	return (
 		<Modal
-			size="medium"
+			size="large"
 			title={ __( 'Personalization Tags', __i18n_text_domain__ ) }
 			onRequestClose={ () => {
 				closeCallback();
@@ -103,50 +81,16 @@ const PersonalizationTagsModal = ( {
 					{ __( 'Learn more', __i18n_text_domain__ ) }
 				</Link>
 			</p>
-			<SearchControl
-				onChange={ ( theSearchQuery ) => {
-					setSearchQuery( theSearchQuery );
-					recordEventOnce(
-						'personalization_tags_modal_search_control_input_updated',
-						{ openedBy }
-					);
-				} }
-				value={ searchQuery }
-			/>
-			<CategoryMenu
-				groupedTags={ groupedTags }
-				activeCategory={ activeCategory }
-				onCategorySelect={ ( category ) => {
-					setActiveCategory( category );
-					recordEvent(
-						'personalization_tags_modal_category_menu_clicked',
-						{
-							category,
-							openedBy,
-						}
-					);
-				} }
-			/>
-			<CategorySection
-				groupedTags={ groupedTags }
-				activeCategory={ activeCategory }
-				onInsert={ ( insertedTag ) => {
-					onInsert( insertedTag );
-					recordEvent(
-						'personalization_tags_modal_tag_insert_button_clicked',
-						{
-							insertedTag,
-							activeCategory,
-							openedBy,
-						}
-					);
-				} }
-				closeCallback={ closeCallback }
+			<PersonalizationTagsList
+				tags={ list }
+				onInsert={ onInsert }
 				canInsertLink={ canInsertLink }
+				closeCallback={ closeCallback }
 				openLinkModal={ ( tag ) => {
 					setSelectedTag( tag );
 					setIsLinkModalOpened( true );
 				} }
+				openedBy={ openedBy }
 			/>
 		</Modal>
 	);
