@@ -111,7 +111,7 @@ describe( 'importerReducer', () => {
 
 	it( 'notes a created or updated fulfillment and keeps that through a new import', () => {
 		let state = createInitialState();
-		expect( state.hasImported ).toBe( false );
+		expect( state.mayHaveImported ).toBe( false );
 
 		state = importerReducer( state, {
 			type: 'PREPARE_OK',
@@ -131,7 +131,7 @@ describe( 'importerReducer', () => {
 				},
 			},
 		} );
-		expect( state.hasImported ).toBe( true );
+		expect( state.mayHaveImported ).toBe( true );
 
 		state = importerReducer( state, { type: 'RESET' } );
 		state = importerReducer( state, {
@@ -139,7 +139,7 @@ describe( 'importerReducer', () => {
 			payload: prepareResponse,
 		} );
 		state = importerReducer( state, { type: 'GO_IMPORT' } );
-		expect( state.hasImported ).toBe( true );
+		expect( state.mayHaveImported ).toBe( true );
 	} );
 
 	it( 'does not note an import in which no row was created or updated', () => {
@@ -167,7 +167,7 @@ describe( 'importerReducer', () => {
 			summary: { ...summary, created: 0, updated: 0 },
 		} );
 
-		expect( state.hasImported ).toBe( false );
+		expect( state.mayHaveImported ).toBe( false );
 	} );
 
 	it( 'notes an import whose summary reports a created fulfillment', () => {
@@ -176,7 +176,45 @@ describe( 'importerReducer', () => {
 			summary,
 		} );
 
-		expect( state.hasImported ).toBe( true );
+		expect( state.mayHaveImported ).toBe( true );
+	} );
+
+	it( 'notes an import that stopped with an error, and keeps that through Retry and RESET', () => {
+		let state = createInitialState();
+		state = importerReducer( state, {
+			type: 'PREPARE_OK',
+			payload: prepareResponse,
+		} );
+		state = importerReducer( state, { type: 'GO_IMPORT' } );
+		state = importerReducer( state, {
+			type: 'ERROR',
+			message: 'No response',
+		} );
+		expect( state.mayHaveImported ).toBe( true );
+
+		state = importerReducer( state, { type: 'CLEAR_ERROR' } );
+		expect( state.mayHaveImported ).toBe( true );
+
+		state = importerReducer( state, { type: 'RESET' } );
+		expect( state.mayHaveImported ).toBe( true );
+	} );
+
+	it( 'does not note an error before the import starts', () => {
+		let state = importerReducer( createInitialState(), {
+			type: 'ERROR',
+			message: 'Upload failed',
+		} );
+		expect( state.mayHaveImported ).toBe( false );
+
+		state = importerReducer( state, {
+			type: 'PREPARE_OK',
+			payload: prepareResponse,
+		} );
+		state = importerReducer( state, {
+			type: 'ERROR',
+			message: 'Mapping failed',
+		} );
+		expect( state.mayHaveImported ).toBe( false );
 	} );
 
 	it( 'RESET and BACK_TO_UPLOAD start a new generation', () => {

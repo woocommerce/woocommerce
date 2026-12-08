@@ -52,13 +52,13 @@ const FulfillmentsImporterModal: React.FC< Props > = ( { onClose } ) => {
 
 	// The orders list behind the window still shows the old fulfillment
 	// status of every imported order, so reload it once anything changed.
-	const hasImportedRef = useRef( state.hasImported );
+	const mayHaveImportedRef = useRef( state.mayHaveImported );
 	useEffect( () => {
-		hasImportedRef.current = state.hasImported;
-	}, [ state.hasImported ] );
+		mayHaveImportedRef.current = state.mayHaveImported;
+	}, [ state.mayHaveImported ] );
 	const close = () => {
 		onClose();
-		if ( hasImportedRef.current ) {
+		if ( mayHaveImportedRef.current ) {
 			reloadPage();
 		}
 	};

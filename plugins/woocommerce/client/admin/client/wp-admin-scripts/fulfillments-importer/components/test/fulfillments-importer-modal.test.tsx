@@ -363,6 +363,17 @@ describe( 'FulfillmentsImporterModal', () => {
 			expect( reloadPage ).toHaveBeenCalledTimes( 1 );
 		} );
 
+		it( 'reloads when an import stopped with an error before any chunk result arrived', async () => {
+			render( <FulfillmentsImporterModal onClose={ jest.fn() } /> );
+			goToImportStep();
+			fireEvent.click( screen.getByRole( 'button', { name: 'Fail' } ) );
+
+			fireEvent.click( screen.getByRole( 'button', { name: 'Close' } ) );
+			await finishClosingAnimation();
+
+			expect( reloadPage ).toHaveBeenCalledTimes( 1 );
+		} );
+
 		it( 'reloads when an import stopped with an error after it created a fulfillment', async () => {
 			render( <FulfillmentsImporterModal onClose={ jest.fn() } /> );
 			goToImportStep();

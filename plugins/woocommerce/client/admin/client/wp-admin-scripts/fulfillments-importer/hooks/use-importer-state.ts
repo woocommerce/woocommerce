@@ -48,10 +48,11 @@ export interface ImporterState {
 	rows: ImporterRowResult[];
 	// Summary step.
 	summary: ImporterSummary | null;
-	// True once any import in this window created or updated a fulfillment.
-	// RESET keeps it, so the orders list is refreshed on close even after
-	// "Import another file".
-	hasImported: boolean;
+	// True once any import in this window created or updated a fulfillment,
+	// or stopped with an error, since a failed request may still have written
+	// rows. RESET keeps it, so the orders list is refreshed on close even
+	// after "Import another file".
+	mayHaveImported: boolean;
 	// Ambient.
 	error: string | null;
 	// True when the error ended the server-side session, so retrying cannot succeed.
@@ -127,7 +128,7 @@ export function createInitialState(): ImporterState {
 		},
 		rows: [],
 		summary: null,
-		hasImported: false,
+		mayHaveImported: false,
 		error: null,
 		sessionEnded: false,
 		isBusy: false,
@@ -326,8 +327,8 @@ export function importerReducer(
 					notified: action.payload.counts.notified,
 				},
 				rows: mergeRowResults( state.rows, action.payload.rows ?? [] ),
-				hasImported:
-					state.hasImported ||
+				mayHaveImported:
+					state.mayHaveImported ||
 					action.payload.counts.created +
 						action.payload.counts.updated >
 						0,
@@ -341,8 +342,8 @@ export function importerReducer(
 					...action.summary,
 					rows: state.rows,
 				},
-				hasImported:
-					state.hasImported ||
+				mayHaveImported:
+					state.mayHaveImported ||
 					action.summary.created + action.summary.updated > 0,
 				isBusy: false,
 				error: null,
@@ -352,6 +353,8 @@ export function importerReducer(
 				...state,
 				error: action.message,
 				sessionEnded: action.sessionEnded === true,
+				mayHaveImported:
+					state.mayHaveImported || state.step === 'import',
 				isBusy: false,
 			};
 		case 'CLEAR_ERROR':
@@ -359,7 +362,7 @@ export function importerReducer(
 		case 'RESET':
 			return {
 				...createInitialState(),
-				hasImported: state.hasImported,
+				mayHaveImported: state.mayHaveImported,
 				generation: state.generation + 1,
 			};
 		default:
