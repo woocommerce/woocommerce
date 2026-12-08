@@ -10,6 +10,7 @@ declare( strict_types = 1 );
 namespace Automattic\WooCommerce\Admin\API;
 
 use Automattic\WooCommerce\Admin\WCAdminHelper;
+use Automattic\WooCommerce\Internal\ComingSoon\ComingSoonHelper;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -130,7 +131,7 @@ class LaunchYourStore {
 			return;
 		}
 
-		if ( 'yes' === get_option( 'woocommerce_coming_soon' ) && 'yes' !== get_option( 'woocommerce_store_pages_only' ) ) {
+		if ( wc_get_container()->get( ComingSoonHelper::class )->is_site_coming_soon() ) {
 			return true;
 		}
 
