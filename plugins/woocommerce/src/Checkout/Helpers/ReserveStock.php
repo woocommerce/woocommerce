@@ -5,13 +5,11 @@
 
 namespace Automattic\WooCommerce\Checkout\Helpers;
 
-use Automattic\Jetpack\Constants;
 use Automattic\WooCommerce\Enums\OrderInternalStatus;
 use Automattic\WooCommerce\Enums\OrderItemType;
 use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Utilities\OrderUtil;
 use Automattic\WooCommerce\Internal\Orders\OrderNoteGroup;
-use Automattic\WooCommerce\Internal\Utilities\DatabaseTransaction;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -35,6 +33,27 @@ final class ReserveStock {
 	 * oldest ids from the list, and those holds block again until they expire.
 	 */
 	private const MAX_OWN_ORDERS = 10;
+
+	/**
+	 * Internal statuses whose holds have always counted as held stock.
+	 *
+	 * The reserved stock query keeps them as a literal pair. See get_status_clause().
+	 */
+	private const LEGACY_COUNTED_ORDER_STATUSES = array(
+		'wc-' . OrderStatus::CHECKOUT_DRAFT,
+		OrderInternalStatus::PENDING,
+	);
+
+	/**
+	 * Internal statuses an order can still be resumed and paid from.
+	 *
+	 * Only holds on these orders are ever excluded as the shopper's own. A paid
+	 * order's hold keeps counting until wc_reduce_stock_levels() releases it.
+	 */
+	private const UNPAID_ORDER_STATUSES = array(
+		...self::LEGACY_COUNTED_ORDER_STATUSES,
+		OrderInternalStatus::FAILED,
+	);
 
 	/**
 	 * Is stock reservation enabled?
@@ -100,42 +119,8 @@ final class ReserveStock {
 	 * @param int       $minutes How long to reserve stock in minutes. Defaults to 60.
 	 */
 	public function reserve_stock_for_order( $order, $minutes = 60 ) {
-		$this->reserve_order_stock( $order, $minutes, null );
-	}
-
-	/**
-	 * Reserve the checked stock quantities before payment starts.
-	 *
-	 * Save the order and its holds together when given an order save callback.
-	 *
-	 * @internal
-	 * @since 11.4.0
-	 *
-	 * @param \WC_Order             $order            Order to reserve stock for.
-	 * @param int                   $minutes          Hold duration.
-	 * @param array<int, int|float> $stock_quantities Required quantities keyed by stock-managing product ID.
-	 * @param callable|null         $save_order       Callback that saves the order in the same transaction.
-	 * @return bool Whether a fresh reservation was created.
-	 * @throws ReserveStockException When stock cannot be reserved.
-	 */
-	public function reserve_stock_for_payment( $order, int $minutes, array $stock_quantities, ?callable $save_order = null ): bool {
-		return $this->reserve_order_stock( $order, $minutes, $stock_quantities, $save_order );
-	}
-
-	/**
-	 * Reserve the order's stock through the existing stock writer.
-	 *
-	 * @param \WC_Order                  $order            Order to reserve stock for.
-	 * @param int                        $minutes          Hold duration.
-	 * @param array<int, int|float>|null $stock_quantities Checked payment quantities, or null for regular checkout.
-	 * @param callable|null              $save_order       Callback that saves the payment order.
-	 * @return bool Whether a fresh reservation was created.
-	 * @throws ReserveStockException When stock cannot be reserved.
-	 */
-	private function reserve_order_stock( $order, $minutes, ?array $stock_quantities, ?callable $save_order = null ): bool {
-		$for_payment = null !== $stock_quantities;
 		if ( ! $this->is_enabled() ) {
-			return false;
+			return;
 		}
 
 		/**
@@ -150,7 +135,7 @@ final class ReserveStock {
 		 */
 		$minutes = (int) apply_filters( 'woocommerce_order_hold_stock_minutes', $minutes, $order );
 		if ( ! $minutes ) {
-			return false;
+			return;
 		}
 
 		$held_stock_notes = array();
@@ -163,21 +148,13 @@ final class ReserveStock {
 					continue;
 				}
 
-				if ( $for_payment && $item->get_meta( '_reduced_stock', true ) ) {
-					continue;
-				}
-
 				/** @var \WC_Order_Item_Product $item */ // phpcs:ignore Generic.Commenting.DocComment.MissingShort
 				$product = $item->get_product();
 				if ( ! $product instanceof \WC_Product ) {
 					continue;
 				}
 
-				if ( $for_payment && ! isset( $stock_quantities[ $product->get_stock_managed_by_id() ] ) ) {
-					continue;
-				}
-
-				if ( ! $for_payment && ! $product->is_in_stock() ) {
+				if ( ! $product->is_in_stock() ) {
 					throw new ReserveStockException(
 						'woocommerce_product_out_of_stock',
 						sprintf(
@@ -196,20 +173,17 @@ final class ReserveStock {
 
 				$managed_by_id = $product->get_stock_managed_by_id();
 
-				if ( $for_payment ) {
-					$rows[ $managed_by_id ] = $stock_quantities[ $managed_by_id ];
-				} else {
-					/**
-					 * Filter order item quantity.
-					 *
-					 * @since 4.5.0
-					 * @param int|float              $quantity Quantity.
-					 * @param \WC_Order              $order    Order data.
-					 * @param \WC_Order_Item_Product $item     Order item data.
-					 */
-					$item_quantity          = apply_filters( 'woocommerce_order_item_quantity', $item->get_quantity(), $order, $item );
-					$rows[ $managed_by_id ] = $item_quantity + ( $rows[ $managed_by_id ] ?? 0 );
-				}
+				/**
+				 * Filter order item quantity.
+				 *
+				 * @since 4.5.0
+				 * @param int|float              $quantity Quantity.
+				 * @param \WC_Order              $order    Order data.
+				 * @param \WC_Order_Item_Product $item     Order item data.
+				 */
+				$item_quantity = apply_filters( 'woocommerce_order_item_quantity', $item->get_quantity(), $order, $item );
+
+				$rows[ $managed_by_id ] = $item_quantity + ( $rows[ $managed_by_id ] ?? 0 );
 
 				if ( count( $held_stock_notes ) < 5 ) {
 					// translators: %1$s is a product's formatted name, %2$d: is the quantity of said product to which the stock hold applied.
@@ -218,14 +192,16 @@ final class ReserveStock {
 			}
 
 			if ( ! empty( $rows ) ) {
-				$this->write_order_holds( $order, $minutes, $rows, $for_payment, $save_order );
+				// Reliability: consistent lock order = no cross-product ordering deadlocks from concurrent orders with same products added in different sequences.
+				ksort( $rows );
+				foreach ( $rows as $product_id => $quantity ) {
+					$this->reserve_stock_for_product( $product_id, $quantity, $order, $minutes );
+				}
+
 				$this->remember_order_for_shopper( $order );
 			}
 		} catch ( ReserveStockException $e ) {
-			// Payment holds roll back together. A deadlock may already have rolled back their transaction.
-			if ( ! $for_payment || ( null === $save_order && ! DatabaseTransaction::is_open() ) ) {
-				$this->release_stock_for_order( $order );
-			}
+			$this->release_stock_for_order( $order );
 			throw $e;
 		}
 
@@ -254,175 +230,6 @@ final class ReserveStock {
 				)
 			);
 		}
-		return ! empty( $rows );
-	}
-
-	/**
-	 * Write holds in stock ID order and keep payment state in the same transaction.
-	 *
-	 * @param \WC_Order            $order       Order receiving the holds.
-	 * @param int                  $minutes     Hold duration in minutes.
-	 * @param array<int,int|float> $rows        Quantities by stock owner.
-	 * @param bool                 $for_payment Whether this is an existing order payment.
-	 * @param callable|null        $save_order  Order save callback.
-	 * @throws ReserveStockException If the transaction cannot save its changes.
-	 */
-	private function write_order_holds( $order, int $minutes, array $rows, bool $for_payment, ?callable $save_order ): void {
-		$store       = \WC_Data_Store::load( 'product' );
-		$exact_locks = $this->can_lock_product_stock( $store );
-		$can_renew   = $for_payment && $order->has_status( array( OrderStatus::PENDING, OrderStatus::CHECKOUT_DRAFT ) );
-		ksort( $rows );
-
-		$write = function ( bool $lock_product_stock ) use ( $store, $can_renew, $rows, $order, $minutes, $for_payment, $save_order ) {
-			// Emit failed-to-pending status hooks only after stock has been secured.
-			$save_first = $lock_product_stock && $save_order && ! $order->has_status( OrderStatus::FAILED );
-			if ( $save_first ) {
-				$save_order();
-			}
-
-			foreach ( $rows as $product_id => $quantity ) {
-				$quantity = $for_payment ? $quantity : (int) $quantity;
-				if ( $lock_product_stock ) {
-					$this->reserve_under_product_lock( $product_id, $quantity, $order, $minutes, $can_renew );
-				} else {
-					$this->reserve_stock_for_product( $product_id, $quantity, $order, $minutes, $for_payment, $store );
-				}
-			}
-
-			if ( $save_order && ! $save_first ) {
-				$save_order();
-			}
-		};
-
-		if ( $exact_locks ) {
-			$result = DatabaseTransaction::run( fn() => $write( true ), true );
-			if ( ! is_wp_error( $result ) ) {
-				return;
-			}
-			// A caller may own an untracked transaction. Normal checkout can use its original writer in it.
-			if ( $save_order || 'woocommerce_transaction_isolation_unavailable' !== $result->get_error_code() ) {
-				throw ReserveStockException::stock_check_failed();
-			}
-		}
-
-		if ( $save_order ) {
-			if ( is_wp_error( DatabaseTransaction::run( fn() => $write( false ) ) ) ) {
-				throw ReserveStockException::stock_check_failed();
-			}
-		} else {
-			$write( false );
-		}
-	}
-
-	/**
-	 * Check whether the checkout can own a READ COMMITTED transaction for core stock records.
-	 *
-	 * @param \WC_Data_Store $store Product data store.
-	 * @return bool Whether to lock the product stock rows directly.
-	 */
-	private function can_lock_product_stock( \WC_Data_Store $store ): bool {
-		global $wpdb;
-
-		if ( \WC_Product_Data_Store_CPT::class !== $store->get_current_class_name() || DatabaseTransaction::has_active_transaction()
-			|| ( Constants::is_defined( 'WC_USE_TRANSACTIONS' ) && ! Constants::is_true( 'WC_USE_TRANSACTIONS' ) ) ) {
-			return false;
-		}
-
-		// InnoDB writes at READ COMMITTED require row-based logging when binary logging is on.
-		$format = $wpdb->get_var( "SHOW SESSION VARIABLES LIKE 'binlog_format'", 1 );
-		return ! $wpdb->last_error && ( 'STATEMENT' !== $format || '0' === $wpdb->get_var( 'SELECT @@log_bin AND @@session.sql_log_bin' ) );
-	}
-
-	/**
-	 * Lock the stock rows by primary key, then use fresh, non-locking reservation reads.
-	 *
-	 * @param int       $product_id     Stock owner's product ID.
-	 * @param int|float $stock_quantity Quantity required.
-	 * @param \WC_Order $order          Order receiving the hold.
-	 * @param int       $minutes        Hold duration in minutes.
-	 * @param bool      $can_renew      Whether this order's existing hold still counts.
-	 * @throws ReserveStockException If stock is unavailable or a database operation fails.
-	 */
-	private function reserve_under_product_lock( int $product_id, $stock_quantity, $order, int $minutes, bool $can_renew ): void {
-		global $wpdb;
-
-		$reserved_query = $this->get_query_for_reserved_stock( $product_id, $order->get_id() );
-		$stock          = $this->lock_product_stock( $product_id );
-		if ( $can_renew && $this->has_sufficient_hold( $product_id, $stock_quantity, $order ) ) {
-			$this->renew_stock_hold( $product_id, $stock_quantity, $order, $minutes );
-			return;
-		}
-
-		// A competing hold for this product cannot be written before our stock lock is released.
-		$held = $wpdb->get_var( $reserved_query ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Prepared by get_query_for_reserved_stock().
-		if ( $wpdb->last_error ) {
-			throw ReserveStockException::stock_check_failed();
-		}
-		if ( null === $held || $stock - (float) $held < $stock_quantity ) {
-			$this->throw_insufficient_stock( $product_id );
-		}
-
-		$result = $wpdb->query(
-			$wpdb->prepare(
-				"INSERT INTO {$wpdb->wc_reserved_stock} (order_id, product_id, stock_quantity, timestamp, expires)
-				VALUES (%d, %d, %f, NOW(), NOW() + INTERVAL %d MINUTE)
-				ON DUPLICATE KEY UPDATE expires = VALUES(expires), stock_quantity = VALUES(stock_quantity)",
-				$order->get_id(),
-				$product_id,
-				$stock_quantity,
-				$minutes
-			)
-		);
-		if ( false === $result ) {
-			throw ReserveStockException::stock_check_failed();
-		}
-	}
-
-	/**
-	 * Lock the product's stock metadata by its primary keys and read its current quantity.
-	 *
-	 * @param int $product_id Stock owner's product ID.
-	 * @return float Current stock quantity.
-	 * @throws ReserveStockException If stock cannot be locked or read.
-	 */
-	private function lock_product_stock( int $product_id ): float {
-		global $wpdb;
-
-		$meta_ids = $wpdb->get_col( $wpdb->prepare( "SELECT meta_id FROM {$wpdb->postmeta} WHERE post_id = %d AND meta_key = '_stock' ORDER BY meta_id", $product_id ) );
-		if ( $wpdb->last_error ) {
-			throw ReserveStockException::stock_check_failed();
-		}
-		// A product without a stock row has no stock we can lock for this attempt.
-		if ( ! $meta_ids ) {
-			return 0;
-		}
-		$placeholders = implode( ', ', array_fill( 0, count( $meta_ids ), '%d' ) );
-		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Only generated %d placeholders are interpolated.
-		$sql   = $wpdb->prepare( "SELECT COALESCE(MAX(meta_value), 0) FROM {$wpdb->postmeta} FORCE INDEX (PRIMARY) WHERE meta_id IN ( $placeholders ) AND post_id = %d AND meta_key = '_stock' FOR UPDATE", array_merge( $meta_ids, array( $product_id ) ) );
-		$stock = $wpdb->get_var( $sql ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Prepared above.
-		if ( null === $stock ) {
-			throw ReserveStockException::stock_check_failed();
-		}
-		return (float) $stock;
-	}
-
-	/**
-	 * Read this order's own hold after getting the stock lock.
-	 *
-	 * @param int       $product_id     Stock owner's product ID.
-	 * @param int|float $stock_quantity Quantity required.
-	 * @param \WC_Order $order          Order owning the hold.
-	 * @return bool
-	 * @throws ReserveStockException If the hold cannot be read.
-	 */
-	private function has_sufficient_hold( int $product_id, $stock_quantity, $order ): bool {
-		global $wpdb;
-
-		$quantity = $wpdb->get_var( $wpdb->prepare( "SELECT stock_quantity FROM {$wpdb->wc_reserved_stock} WHERE order_id = %d AND product_id = %d AND expires > NOW() FOR UPDATE", $order->get_id(), $product_id ) );
-		if ( $wpdb->last_error ) {
-			throw ReserveStockException::stock_check_failed();
-		}
-		return null !== $quantity && (float) $quantity >= $stock_quantity;
 	}
 
 	/**
@@ -446,42 +253,57 @@ final class ReserveStock {
 	}
 
 	/**
-	 * Create a stock hold, or renew a valid hold before payment.
+	 * Lower an order's hold on one product by the quantity just taken from stock.
+	 *
+	 * Must run right after the decrement so the units are not counted twice.
+	 *
+	 * @internal
+	 * @since 11.3.1
+	 *
+	 * @param int       $order_id   Order holding the stock.
+	 * @param int       $product_id Stock-managed product ID.
+	 * @param int|float $quantity   Quantity that was taken from stock.
+	 */
+	public function lower_held_stock_for_product( int $order_id, int $product_id, $quantity ): void {
+		global $wpdb;
+
+		if ( ! $this->is_enabled() || $quantity <= 0 ) {
+			return;
+		}
+
+		$wpdb->query(
+			$wpdb->prepare(
+				"UPDATE {$wpdb->wc_reserved_stock} SET `stock_quantity` = GREATEST( 0, `stock_quantity` - %f ) WHERE `order_id` = %d AND `product_id` = %d",
+				$quantity,
+				$order_id,
+				$product_id
+			)
+		);
+	}
+
+	/**
+	 * Reserve stock for a product by inserting rows into the DB.
 	 *
 	 * @throws ReserveStockException If a row cannot be inserted.
 	 *
-	 * @param int            $product_id     Product ID which is having stock reserved.
-	 * @param int|float      $stock_quantity Stock amount to reserve.
-	 * @param \WC_Order      $order          Order object which contains the product.
-	 * @param int            $minutes        How long to reserve stock in minutes.
-	 * @param bool           $for_payment    Whether this is a payment attempt with checked quantities.
-	 * @param \WC_Data_Store $store          Product data store.
+	 * @param int       $product_id     Product ID which is having stock reserved.
+	 * @param int       $stock_quantity Stock amount to reserve.
+	 * @param \WC_Order $order          Order object which contains the product.
+	 * @param int       $minutes        How long to reserve stock in minutes.
 	 */
-	private function reserve_stock_for_product( $product_id, $stock_quantity, $order, $minutes, bool $for_payment, \WC_Data_Store $store ) {
+	private function reserve_stock_for_product( $product_id, $stock_quantity, $order, $minutes ) {
 		global $wpdb;
 
-		$query_for_stock          = $store->get_query_for_stock( $product_id );
+		$query_for_stock          = \WC_Data_Store::load( 'product' )->get_query_for_stock( $product_id );
 		$query_for_reserved_stock = $this->get_query_for_reserved_stock( $product_id, $order->get_id() );
-
-		if ( $for_payment ) {
-			// Lock before checking expiry: NOW() in a statement that waited for this lock can be stale.
-			$locked = $wpdb->query( $query_for_stock . ' FOR UPDATE' ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- The product data store prepares the query.
-			if ( false === $locked ) {
-				throw ReserveStockException::stock_check_failed();
-			}
-			if ( $order->has_status( array( OrderStatus::PENDING, OrderStatus::CHECKOUT_DRAFT ) ) && $this->has_sufficient_hold( $product_id, $stock_quantity, $order ) ) {
-				$this->renew_stock_hold( $product_id, $stock_quantity, $order, $minutes );
-				return;
-			}
-		}
 
 		// Performance note: this method uses pessimistic locking and requires InnoDB table types to function correctly.
 		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 		$sql = $wpdb->prepare(
 			"
 			INSERT INTO {$wpdb->wc_reserved_stock} ( `order_id`, `product_id`, `stock_quantity`, `timestamp`, `expires` )
-			SELECT %d, %d, %f, NOW(), ( NOW() + INTERVAL %d MINUTE ) FROM DUAL
-			WHERE ( $query_for_stock FOR UPDATE ) - ( $query_for_reserved_stock LOCK IN SHARE MODE ) >= %f
+			SELECT %d, %d, %d, NOW(), ( NOW() + INTERVAL %d MINUTE ) FROM DUAL
+			WHERE ( $query_for_stock FOR UPDATE ) - ( $query_for_reserved_stock LOCK IN SHARE MODE ) >= %d
 			ON DUPLICATE KEY UPDATE `expires` = VALUES( `expires` ), `stock_quantity` = VALUES( `stock_quantity` )
 			",
 			$order->get_id(),
@@ -495,66 +317,24 @@ final class ReserveStock {
 		// Retry operations in high-contention environments if error codes 1213, 1205, or 1020 occur. Since error
 		// messages may be localized and we cannot reliably identify these codes, we use a generalized approach. Do
 		// not remove this loop; it is required for the 'LOCK IN SHARE MODE' locking mode in the SQL above.
-		// A deadlock can roll back every earlier hold in a payment transaction. Let the caller retry the whole payment request.
-		$max_attempts = $for_payment ? 1 : 3;
-		for ( $attempt = 0; $attempt < $max_attempts; ++$attempt ) {
+		for ( $attempt = 0; $attempt < 3; ++$attempt ) {
 			$result = $wpdb->query( $sql ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
 			if ( false !== $result ) {
 				break;
 			}
 		}
 
-		if ( false === $result && $for_payment ) {
-			throw ReserveStockException::stock_check_failed();
-		}
-
 		if ( ! $result ) {
-			$this->throw_insufficient_stock( $product_id );
-		}
-	}
-
-	/**
-	 * Reject an order that needs more units than are available.
-	 *
-	 * @param int $product_id Stock owner's product ID.
-	 * @throws ReserveStockException When stock is insufficient.
-	 */
-	private function throw_insufficient_stock( int $product_id ): void {
-		$product = wc_get_product( $product_id );
-		throw new ReserveStockException(
-			'woocommerce_product_not_enough_stock',
-			sprintf(
-				/* translators: %s: product name */
-				esc_html__( 'Not enough units of %s are available in stock to fulfil this order.', 'woocommerce' ),
-				esc_html( $product ? $product->get_name() : '#' . $product_id )
-			),
-			403
-		);
-	}
-
-	/**
-	 * Renew a stock hold whose ownership and expiry were checked under lock.
-	 *
-	 * @param int       $product_id Stock-managing product ID.
-	 * @param int|float $stock_quantity Quantity to keep reserved.
-	 * @param \WC_Order $order Order that owns the hold.
-	 * @param int       $minutes Hold duration in minutes.
-	 * @throws ReserveStockException When the hold cannot be renewed.
-	 */
-	private function renew_stock_hold( $product_id, $stock_quantity, $order, $minutes ): void {
-		global $wpdb;
-
-		$result = $wpdb->query(
-			$wpdb->prepare(
-				"UPDATE {$wpdb->wc_reserved_stock} SET expires = NOW() + INTERVAL %d MINUTE, stock_quantity = %f WHERE order_id = %d AND product_id = %d",
-				$minutes,
-				$stock_quantity,
-				$order->get_id(),
-				$product_id
-			)
-		);
-		if ( false === $result ) {
-			throw ReserveStockException::stock_check_failed();
+			$product = wc_get_product( $product_id );
+			throw new ReserveStockException(
+				'woocommerce_product_not_enough_stock',
+				sprintf(
+					/* translators: %s: product name */
+					__( 'Not enough units of %s are available in stock to fulfil this order.', 'woocommerce' ),
+					$product ? $product->get_name() : '#' . $product_id
+				),
+				403
+			);
 		}
 	}
 
@@ -568,14 +348,14 @@ final class ReserveStock {
 	private function get_query_for_reserved_stock( $product_id, $exclude_order_id ): string {
 		global $wpdb;
 
-		$pending = OrderInternalStatus::PENDING;
 		if ( OrderUtil::custom_orders_table_usage_is_enabled() ) {
-			$join         = "{$wpdb->prefix}wc_orders orders ON stock_table.`order_id` = orders.id";
-			$where_status = "orders.status IN ( 'wc-checkout-draft', '$pending' )";
+			$join          = "{$wpdb->prefix}wc_orders orders ON stock_table.`order_id` = orders.id";
+			$status_column = 'orders.status';
 		} else {
-			$join         = "{$wpdb->posts} posts ON stock_table.`order_id` = posts.ID";
-			$where_status = "posts.post_status IN ( 'wc-checkout-draft', '$pending' )";
+			$join          = "{$wpdb->posts} posts ON stock_table.`order_id` = posts.ID";
+			$status_column = 'posts.post_status';
 		}
+		$where_status = $this->get_status_clause( $status_column, $this->get_counted_order_statuses() );
 
 		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 		$query = $wpdb->prepare(
@@ -592,13 +372,16 @@ final class ReserveStock {
 		);
 		// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 
-		$query .= $this->get_stale_own_holds_exclusion_clause( $product_id, $exclude_order_id );
+		$query .= $this->get_stale_own_holds_exclusion_clause( $product_id, $exclude_order_id, $status_column );
 
 		/**
 		 * Filter: woocommerce_query_for_reserved_stock
 		 * Allows to filter the query for getting reserved stock of a product.
 		 *
 		 * @since 4.5.0
+		 * @since 11.3.1 Holds are counted for failed, processing, on-hold and completed orders too, until
+		 *               the hold is released or expires. Use the woocommerce_reserved_stock_order_statuses
+		 *               filter to change the counted statuses instead of editing this query.
 		 * @param string $query            The query for getting reserved stock of a product.
 		 * @param int    $product_id       Product ID.
 		 * @param int    $exclude_order_id Order to exclude from the results.
@@ -607,13 +390,94 @@ final class ReserveStock {
 	}
 
 	/**
+	 * Builds the status condition of the reserved stock query.
+	 *
+	 * The two statuses counted before 11.3.1 are kept as the literal
+	 * `IN ( 'wc-checkout-draft', 'wc-pending' )`, with any further statuses in a
+	 * second IN list, because woocommerce_query_for_reserved_stock callbacks are
+	 * known to string-replace that literal to add their own statuses.
+	 *
+	 * @param string   $status_column Status column of the joined order table.
+	 * @param string[] $statuses      Internal order statuses to count.
+	 * @return string SQL condition.
+	 */
+	private function get_status_clause( string $status_column, array $statuses ): string {
+		$legacy_statuses = self::LEGACY_COUNTED_ORDER_STATUSES;
+		$extra_statuses  = array_values( array_diff( $statuses, $legacy_statuses ) );
+
+		if ( count( array_intersect( $legacy_statuses, $statuses ) ) !== count( $legacy_statuses ) ) {
+			return "$status_column IN ( " . $this->quote_status_list( $statuses ) . ' )';
+		}
+
+		$clause = "$status_column IN ( " . $this->quote_status_list( $legacy_statuses ) . ' )';
+
+		if ( empty( $extra_statuses ) ) {
+			return $clause;
+		}
+
+		return "( $clause OR $status_column IN ( " . $this->quote_status_list( $extra_statuses ) . ' ) )';
+	}
+
+	/**
+	 * Quotes and escapes a list of statuses for use inside an SQL IN list.
+	 *
+	 * @param string[] $statuses Statuses.
+	 * @return string Comma-separated quoted statuses.
+	 */
+	private function quote_status_list( array $statuses ): string {
+		return "'" . implode( "', '", array_map( 'esc_sql', $statuses ) ) . "'";
+	}
+
+	/**
+	 * Returns the internal order statuses whose stock holds count as held stock.
+	 *
+	 * Payment writes the new status before stock is reduced, so holds on paid statuses
+	 * stay counted until wc_reduce_stock_levels() releases them. Failed is counted because
+	 * checkout resumes a failed order and reserves again without changing its status.
+	 *
+	 * @return string[] Internal (prefixed) order statuses.
+	 */
+	private function get_counted_order_statuses(): array {
+		$default_statuses = array(
+			...self::LEGACY_COUNTED_ORDER_STATUSES,
+			OrderInternalStatus::FAILED,
+			OrderInternalStatus::PROCESSING,
+			OrderInternalStatus::ON_HOLD,
+			OrderInternalStatus::COMPLETED,
+		);
+
+		/**
+		 * Filters the internal order statuses whose stock holds count as held stock.
+		 *
+		 * A custom status that is paid before its stock is reduced should be added here so
+		 * its hold keeps counting until wc_reduce_stock_levels() releases it. Statuses not
+		 * listed stop counting as soon as the order enters them.
+		 *
+		 * @since 11.3.1
+		 *
+		 * @param string[] $statuses Internal order statuses, e.g. 'wc-processing'. Unprefixed slugs are accepted.
+		 */
+		$statuses = apply_filters( 'woocommerce_reserved_stock_order_statuses', $default_statuses );
+
+		if ( ! is_array( $statuses ) ) {
+			return $default_statuses;
+		}
+
+		$statuses = array_filter( array_map( 'strval', array_filter( $statuses, 'is_scalar' ) ) );
+		$statuses = array_values( array_unique( array_map( fn( $status ) => 0 === strpos( $status, 'wc-' ) ? $status : 'wc-' . $status, $statuses ) ) );
+
+		return empty( $statuses ) ? $default_statuses : $statuses;
+	}
+
+	/**
 	 * Builds a SQL clause excluding the current shopper's stale stock holds.
 	 *
-	 * @param int $product_id       Product whose reserved stock is being counted.
-	 * @param int $exclude_order_id Order already excluded by the caller.
+	 * @param int    $product_id       Product whose reserved stock is being counted.
+	 * @param int    $exclude_order_id Order already excluded by the caller.
+	 * @param string $status_column    Status column of the order table joined by the caller.
 	 * @return string SQL clause, or an empty string when no holds qualify.
 	 */
-	private function get_stale_own_holds_exclusion_clause( $product_id, $exclude_order_id ): string {
+	private function get_stale_own_holds_exclusion_clause( $product_id, $exclude_order_id, string $status_column ): string {
 		global $wpdb;
 
 		/**
@@ -644,15 +508,21 @@ final class ReserveStock {
 			return '';
 		}
 
-		$placeholders = implode( ',', array_fill( 0, count( $order_ids ), '%d' ) );
+		$placeholders    = implode( ',', array_fill( 0, count( $order_ids ), '%d' ) );
+		$unpaid_statuses = $this->quote_status_list( self::UNPAID_ORDER_STATUSES );
 
 		// The `timestamp` column records when the hold was first placed, so it
 		// measures the age of the shopper's attempt rather than of the last write.
-		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- The interpolated value contains only generated %d placeholders.
+		// The status check is applied here rather than when collecting the ids:
+		// the session list and the per-request customer memo can still name an
+		// order after it has been paid, and its hold must keep counting until
+		// wc_reduce_stock_levels() releases it.
+		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Interpolated values are generated %d placeholders, a column name and constant statuses.
 		return $wpdb->prepare(
 			"
 			AND NOT (
 				stock_table.`order_id` IN ( $placeholders )
+				AND $status_column IN ( $unpaid_statuses )
 				AND stock_table.`timestamp` < ( NOW() - INTERVAL %d MINUTE )
 			)
 			",
@@ -756,8 +626,8 @@ final class ReserveStock {
 	 * Returns order ids of a signed-in customer that could be holding stock, newest first.
 	 *
 	 * Covers a shopper whose session pointers were lost (new device, cleared
-	 * cookies, lapsed session). The statuses match the ones the reserved stock
-	 * query counts.
+	 * cookies, lapsed session). Only unpaid statuses are listed to keep the lookup
+	 * small; get_stale_own_holds_exclusion_clause() enforces the same rule in SQL.
 	 *
 	 * @param int $customer_id Customer ID.
 	 * @return int[]
@@ -771,7 +641,7 @@ final class ReserveStock {
 		$order_ids = wc_get_orders(
 			array(
 				'customer' => $customer_id,
-				'status'   => array( OrderStatus::CHECKOUT_DRAFT, OrderStatus::PENDING ),
+				'status'   => array( OrderStatus::CHECKOUT_DRAFT, OrderStatus::PENDING, OrderStatus::FAILED ),
 				'limit'    => self::MAX_OWN_ORDERS,
 				'orderby'  => 'date',
 				'order'    => 'DESC',

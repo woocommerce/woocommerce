@@ -163,11 +163,11 @@ class ProductsQueryTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should return the featured image first and then the gallery, without duplicates.
+	 * @testdox Should identify the main image and return each image once in display order.
 	 */
-	public function test_returns_images_in_order(): void {
-		$featured = $this->create_image( 'featured.jpg', 'Featured', 'Front view' );
+	public function test_returns_unique_images_in_display_order(): void {
 		$gallery  = $this->create_image( 'gallery.jpg', 'Gallery', '' );
+		$featured = $this->create_image( 'featured.jpg', 'Featured', 'Front view' );
 		$product  = WC_Helper_Product::create_simple_product();
 		$product->set_image_id( $featured );
 		$product->set_gallery_image_ids( array( $gallery, $featured ) );
@@ -175,10 +175,11 @@ class ProductsQueryTest extends WC_Unit_Test_Case {
 
 		$item = $this->query_single( $product->get_id() );
 
-		$this->assertSame( array( $featured, $gallery ), array_column( $item['images'], 'id' ) );
-		$this->assertSame( 'Featured', $item['images'][0]['name'] );
-		$this->assertSame( 'Front view', $item['images'][0]['alt'] );
-		$this->assertStringEndsWith( 'featured.jpg', $item['images'][0]['src'] );
+		$this->assertSame( $featured, $item['featured_image']['id'] );
+		$this->assertSame( array( $gallery, $featured ), array_column( $item['images'], 'id' ) );
+		$this->assertSame( 'Featured', $item['featured_image']['name'] );
+		$this->assertSame( 'Front view', $item['featured_image']['alt'] );
+		$this->assertStringEndsWith( 'featured.jpg', $item['featured_image']['src'] );
 	}
 
 	/**
@@ -192,7 +193,7 @@ class ProductsQueryTest extends WC_Unit_Test_Case {
 
 		$item = $this->query_single( $product->get_id() );
 
-		$this->assertSame( 'Bob\'s mug -- "x"', $item['images'][0]['name'] );
+		$this->assertSame( 'Bob\'s mug -- "x"', $item['featured_image']['name'] );
 	}
 
 	/**
@@ -205,6 +206,28 @@ class ProductsQueryTest extends WC_Unit_Test_Case {
 
 		$this->assertSame( array(), $item['images'], 'A product without images should get no placeholder.' );
 		$this->assertArrayNotHasKey( 'low_stock_amount', $item );
+	}
+
+	/**
+	 * @testdox Should find products and variations whose GTIN equals any of the GTINs sent, and nothing for GTINs nobody has.
+	 */
+	public function test_filters_by_global_unique_id(): void {
+		$product = WC_Helper_Product::create_simple_product();
+		$product->set_global_unique_id( '4006381333931' );
+		$product->save();
+		$longer = WC_Helper_Product::create_simple_product();
+		$longer->set_global_unique_id( '40063813339310' );
+		$longer->save();
+		$variation = wc_get_product( WC_Helper_Product::create_variation_product()->get_children()[0] );
+		$variation->set_global_unique_id( '0012345678912' );
+		$variation->save();
+
+		$find = static fn( array $gtins ): array => array_column( ProductsQuery::execute( array( 'global_unique_id' => $gtins ) )['products'], 'id' );
+
+		$this->assertSame( array( $product->get_id() ), $find( array( '4006381333931' ) ), 'A GTIN that only shares a prefix should not match.' );
+		$this->assertEqualsCanonicalizing( array( $product->get_id(), $variation->get_id() ), $find( array( '4006381333931', '0012345678912' ) ) );
+		$this->assertSame( array( $variation->get_id() ), $find( array( '0012345678912', '9999999999999' ) ) );
+		$this->assertSame( array(), $find( array( '9999999999999' ) ) );
 	}
 
 	/**

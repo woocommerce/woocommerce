@@ -8,9 +8,9 @@
 use Automattic\WooCommerce\Blocks\Domain\Services\CheckoutFields;
 use Automattic\WooCommerce\Blocks\Package;
 use Automattic\WooCommerce\Enums\OrderStatus;
-use Automattic\WooCommerce\Internal\Orders\PaymentStock;
 use Automattic\WooCommerce\Enums\PaymentGatewayFeature;
 use Automattic\WooCommerce\Enums\ProductType;
+use Automattic\WooCommerce\Internal\Utilities\Users;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -829,14 +829,15 @@ class WC_Form_Handler {
 
 			// Pay for existing order.
 			$order_key = is_string( $_GET['key'] ) ? wp_unslash( $_GET['key'] ) : ''; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
-			$order_id  = absint( $wp->query_vars['order-pay'] );
+			$order_id  = absint( $wp->query_vars['order-pay'] ?? 0 );
 			$order     = wc_get_order( $order_id );
 
-			if ( ! $order instanceof WC_Order ) {
-				return;
-			}
-
-			if ( $order_id === $order->get_id() && hash_equals( $order->get_order_key(), $order_key ) && $order->needs_payment() ) {
+			// needs_payment() is true for a checkout-draft, but a draft has not passed checkout validation yet.
+			if ( $order instanceof WC_Order && $order_id === $order->get_id() && hash_equals( $order->get_order_key(), $order_key ) && $order->needs_payment() && ! $order->has_status( OrderStatus::CHECKOUT_DRAFT ) ) {
+				// The order-pay page explains the refusal: login form, ownership error or email verification.
+				if ( ! current_user_can( 'pay_for_order', $order_id ) || Users::should_user_verify_order_email( $order_id, null, 'order-pay' ) ) {
+					return;
+				}
 
 				do_action( 'woocommerce_before_pay_action', $order );
 
@@ -877,8 +878,6 @@ class WC_Form_Handler {
 						$payment_method->validate_fields();
 
 						if ( 0 === wc_notice_count( 'error' ) ) {
-
-							wc_get_container()->get( PaymentStock::class )->reserve_stock_for_payment( $order );
 
 							$result = $payment_method->process_payment( $order_id );
 
@@ -1057,6 +1056,7 @@ class WC_Form_Handler {
 		} elseif ( ! empty( $_GET['remove_item'] ) && wp_verify_nonce( $nonce_value, 'woocommerce-cart' ) ) {
 			$cart_item_key = sanitize_text_field( wp_unslash( $_GET['remove_item'] ) );
 			$cart_item     = WC()->cart->get_cart_item( $cart_item_key );
+			$redirect_url  = remove_query_arg( array( 'remove_item', 'add-to-cart', 'added-to-cart', 'order_again', '_wpnonce' ), self::get_cart_action_redirect_base() );
 
 			if ( $cart_item ) {
 				$removed = WC()->cart->remove_cart_item( $cart_item_key );
@@ -1082,19 +1082,19 @@ class WC_Form_Handler {
 				if ( $product && $product->is_in_stock() && $product->has_enough_stock( $cart_item['quantity'] ) ) {
 					/* Translators: %s Product title. */
 					$removed_notice  = sprintf( __( '%s removed.', 'woocommerce' ), $item_removed_title );
-					$removed_notice .= ' <a href="' . esc_url( wc_get_cart_undo_url( $cart_item_key ) ) . '" class="restore-item">' . __( 'Undo?', 'woocommerce' ) . '</a>';
+					$removed_notice .= ' <a href="' . esc_url( wc_get_cart_undo_url( $cart_item_key ) ) . '" class="restore-item" rel="nofollow">' . __( 'Undo?', 'woocommerce' ) . '</a>';
 				} else {
 					/* Translators: %s Product title. */
 					$removed_notice = sprintf( __( '%s removed.', 'woocommerce' ), $item_removed_title );
 				}
 
 				wc_add_notice( $removed_notice, apply_filters( 'woocommerce_cart_item_removed_notice_type', 'success' ) );
+				$redirect_url = add_query_arg( 'removed_item', '1', $redirect_url );
 			}
 
-			if ( wp_get_referer() ) {
-				wp_safe_redirect( remove_query_arg( array( 'remove_item', 'add-to-cart', 'added-to-cart', 'order_again', '_wpnonce' ), add_query_arg( 'removed_item', '1', wp_get_referer() ) ) );
-				exit;
-			}
+			// Always redirect, so the action URL is never the page that renders (and never the base for links on it).
+			wp_safe_redirect( $redirect_url );
+			exit;
 		} elseif ( ! empty( $_GET['undo_item'] ) && isset( $_GET['_wpnonce'] ) && wp_verify_nonce( $nonce_value, 'woocommerce-cart' ) ) {
 
 			// Undo Cart Item.
@@ -1102,10 +1102,11 @@ class WC_Form_Handler {
 
 			WC()->cart->restore_cart_item( $cart_item_key );
 
-			if ( wp_get_referer() ) {
-				wp_safe_redirect( remove_query_arg( array( 'undo_item', '_wpnonce' ), wp_get_referer() ) );
-				exit;
-			}
+			wp_safe_redirect( remove_query_arg( array( 'undo_item', 'removed_item', '_wpnonce' ), self::get_cart_action_redirect_base() ) );
+			exit;
+		} elseif ( ! empty( $_GET['remove_item'] ) || ! empty( $_GET['undo_item'] ) ) {
+			// The nonce is invalid or expired. Other code may use these query args, so only redirect once the request is known to be for the cart page.
+			add_action( 'template_redirect', array( __CLASS__, 'redirect_invalid_cart_item_link' ) );
 		}
 
 		// Update Cart - checks apply_coupon too because they are in the same form.
@@ -1180,6 +1181,55 @@ class WC_Form_Handler {
 				}
 			}
 		}
+	}
+
+	/**
+	 * Get the URL to return to after a cart item is removed or restored: the referring page, or the requested page when there is no referer.
+	 *
+	 * Callers strip the action arguments from it. The requested page can be a cart shortcode page other than the configured cart page.
+	 *
+	 * @since 11.4.0
+	 *
+	 * @return string
+	 */
+	private static function get_cart_action_redirect_base(): string {
+		$referer = wp_get_referer();
+
+		return $referer ? $referer : self::get_requested_path();
+	}
+
+	/**
+	 * Get the requested path and query string, starting with a single slash.
+	 *
+	 * A request path such as //example.com/cart/ would otherwise read as a URL on another host. wp_safe_redirect() would reject it, but send the shopper to the admin URL instead of the page they asked for.
+	 *
+	 * @since 11.4.0
+	 *
+	 * @return string
+	 */
+	private static function get_requested_path(): string {
+		return '/' . ltrim( esc_url_raw( wp_unslash( $_SERVER['REQUEST_URI'] ?? '' ) ), '/\\' );
+	}
+
+	/**
+	 * Redirect a cart page request that carries a remove or undo link with an invalid or expired nonce to the same URL without the link's arguments.
+	 *
+	 * Hooked to template_redirect by update_cart_action() only when it rejects such a link.
+	 *
+	 * @internal
+	 *
+	 * @since 11.4.0
+	 */
+	public static function redirect_invalid_cart_item_link(): void {
+		$cart_page_id = wc_get_page_id( 'cart' );
+
+		// wc_get_page_id() returns -1 when no cart page is set.
+		if ( $cart_page_id < 1 || ! is_page( $cart_page_id ) ) {
+			return;
+		}
+
+		wp_safe_redirect( remove_query_arg( array( 'remove_item', 'undo_item', '_wpnonce', 'add-to-cart', 'added-to-cart' ), self::get_requested_path() ) );
+		exit;
 	}
 
 	/**
@@ -1416,8 +1466,9 @@ class WC_Form_Handler {
 			$quantity_set = false;
 
 			foreach ( $items as $item => $quantity ) {
+				$item     = absint( $item );
 				$quantity = wc_stock_amount( $quantity );
-				if ( $quantity <= 0 ) {
+				if ( ! $item || $quantity <= 0 ) {
 					continue;
 				}
 				$quantity_set = true;
@@ -1480,7 +1531,7 @@ class WC_Form_Handler {
 		}
 
 		// Prevent parent variable product from being added to cart.
-		if ( empty( $variation_id ) && $product && $product->is_type( ProductType::VARIABLE ) ) {
+		if ( empty( $variation_id ) && $product && $product->is_type( ProductType::VARIABLE ) && $product->is_viewable() ) {
 			$current_url        = isset( $_SERVER['REQUEST_URI'] ) ? wp_parse_url( sanitize_text_field( wp_unslash( $_SERVER['REQUEST_URI'] ) ), PHP_URL_PATH ) : '';
 			$product_url        = wp_parse_url( get_permalink( $product_id ), PHP_URL_PATH );
 			$is_in_product_page = $current_url && $product_url && untrailingslashit( $current_url ) === untrailingslashit( $product_url );
@@ -1659,6 +1710,11 @@ class WC_Form_Handler {
 		$nonce_value = isset( $_POST['woocommerce-register-nonce'] ) ? wp_unslash( $_POST['woocommerce-register-nonce'] ) : $nonce_value; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
 
 		if ( isset( $_POST['register'], $_POST['email'] ) && wp_verify_nonce( $nonce_value, 'woocommerce-register' ) ) {
+			if ( 'yes' !== get_option( 'woocommerce_enable_myaccount_registration' ) ) {
+				wc_add_notice( __( 'Registration is disabled.', 'woocommerce' ), 'error' );
+				return;
+			}
+
 			$username = 'no' === get_option( 'woocommerce_registration_generate_username' ) && isset( $_POST['username'] ) ? wp_unslash( $_POST['username'] ) : ''; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
 			$password = 'no' === get_option( 'woocommerce_registration_generate_password' ) && isset( $_POST['password'] ) ? $_POST['password'] : ''; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.MissingUnslash
 			$email    = wp_unslash( $_POST['email'] ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized

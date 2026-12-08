@@ -7,6 +7,8 @@ import { decodeEntities } from '@wordpress/html-entities';
 import { speak } from '@wordpress/a11y';
 import QuantitySelector from '@woocommerce/base-components/quantity-selector';
 import ProductPrice from '@woocommerce/base-components/product-price';
+import { Skeleton } from '@woocommerce/base-components/skeleton';
+import { DelayedContentWithSkeleton } from '@woocommerce/base-components/delayed-content-with-skeleton';
 import ProductName from '@woocommerce/base-components/product-name';
 import {
 	useStoreCartItemQuantity,
@@ -25,7 +27,13 @@ import { isBoolean, Currency } from '@woocommerce/types';
 import { getSetting, getSettingWithCoercion } from '@woocommerce/settings';
 import { Icon, trash } from '@wordpress/icons';
 import { calculateSaleAmount } from '@woocommerce/base-utils';
-import { dinero, transformScale, toSnapshot, type Dinero } from 'dinero.js';
+import {
+	dinero,
+	halfUp,
+	transformScale,
+	toSnapshot,
+	type Dinero,
+} from 'dinero.js';
 import { USD } from 'dinero.js/currencies'; // USD is used as a placeholder currency for arithmetic; actual formatting is handled elsewhere.
 
 /**
@@ -47,8 +55,10 @@ const getAmountFromRawPrice = (
 	priceObject: Dinero< number >,
 	currency: Currency
 ) => {
-	return toSnapshot( transformScale( priceObject, currency.minorUnit ) )
-		.amount;
+	// Round half up, like the classic cart and the Mini-Cart: £1.995 shows as £2.00, not £1.99.
+	return toSnapshot(
+		transformScale( priceObject, currency.minorUnit, halfUp )
+	).amount;
 };
 
 interface CartLineItemRowProps {
@@ -117,8 +127,13 @@ const CartLineItemRow: React.ForwardRefExoticComponent<
 			extensions,
 		} = lineItem;
 
-		const { quantity, setItemQuantity, removeItem, isPendingDelete } =
-			useStoreCartItemQuantity( lineItem );
+		const {
+			quantity,
+			setItemQuantity,
+			removeItem,
+			isPendingDelete,
+			isPendingQuantity,
+		} = useStoreCartItemQuantity( lineItem );
 		const { saveForLater, isSaving: isSavingForLater } = useSaveForLater();
 		const { dispatchStoreEvent } = useStoreEvents();
 		const isUserLoggedIn = !! getSetting< number >( 'currentUserId', 0 );
@@ -425,11 +440,34 @@ const CartLineItemRow: React.ForwardRefExoticComponent<
 				</td>
 				<td className="wc-block-cart-item__total">
 					<div className="wc-block-cart-item__total-price-and-sale-badge-wrapper">
-						<ProductPrice
-							currency={ totalsCurrency }
-							format={ productPriceFormat }
-							price={ toSnapshot( subtotalPrice ).amount }
-						/>
+						{ /* Only the server knows the price at a new quantity, for example with bulk pricing. */ }
+						<DelayedContentWithSkeleton
+							isLoading={ isPendingQuantity }
+							skeleton={
+								// The span keeps the line height of the price, so the row does not move.
+								<span>
+									<Skeleton
+										tag="span"
+										className="wc-block-cart-item__total-skeleton"
+										width="45px"
+										height="1em"
+										ariaMessage={
+											// eslint-disable-next-line @wordpress/i18n-no-flanking-whitespace
+											__(
+												'Loading price… ',
+												'woocommerce'
+											)
+										}
+									/>
+								</span>
+							}
+						>
+							<ProductPrice
+								currency={ totalsCurrency }
+								format={ productPriceFormat }
+								price={ toSnapshot( subtotalPrice ).amount }
+							/>
+						</DelayedContentWithSkeleton>
 
 						<ProductSaleBadge
 							currency={ priceCurrency }

@@ -11,7 +11,6 @@
 defined( 'ABSPATH' ) || exit;
 
 use Automattic\WooCommerce\Enums\OrderStatus;
-use Automattic\WooCommerce\Internal\Orders\PaymentStock;
 use Automattic\WooCommerce\Internal\Utilities\Users;
 use Automattic\WooCommerce\StoreApi\Utilities\PaymentUtils;
 
@@ -131,15 +130,59 @@ class WC_Shortcode_Checkout {
 					throw new Exception( __( 'This order cannot be paid for. Please contact us if you need assistance.', 'woocommerce' ) );
 				}
 
-				// Does not need payment.
-				if ( ! $order->needs_payment() ) {
+				// Does not need payment, or is a checkout-draft that has not passed checkout validation.
+				if ( ! $order->needs_payment() || $order->has_status( OrderStatus::CHECKOUT_DRAFT ) ) {
 					/* translators: %s: order status */
 					throw new Exception( sprintf( __( 'This order&rsquo;s status is &ldquo;%s&rdquo;&mdash;it cannot be paid for. Please contact us if you need assistance.', 'woocommerce' ), wc_get_order_status_name( $order->get_status() ) ) );
 				}
 
-				$stock_error = wc_get_container()->get( PaymentStock::class )->get_stock_error( $order );
-				if ( $stock_error ) {
-					throw new Exception( $stock_error['message'] );
+				// Ensure order items are still stocked if paying for a failed order. Pending orders do not need this check because stock is held.
+				if ( ! $order->has_status( wc_get_is_pending_statuses() ) ) {
+					$quantities = array();
+
+					foreach ( $order->get_items() as $item_key => $item ) {
+						if ( $item && is_callable( array( $item, 'get_product' ) ) ) {
+							$product = $item->get_product();
+
+							if ( ! $product ) {
+								continue;
+							}
+
+							$quantities[ $product->get_stock_managed_by_id() ] = isset( $quantities[ $product->get_stock_managed_by_id() ] ) ? $quantities[ $product->get_stock_managed_by_id() ] + $item->get_quantity() : $item->get_quantity();
+						}
+					}
+
+					// Stock levels may already have been adjusted for this order (in which case we don't need to worry about checking for low stock).
+					if ( ! $order->get_data_store()->get_stock_reduced( $order->get_id() ) ) {
+						foreach ( $order->get_items() as $item_key => $item ) {
+							if ( $item && is_callable( array( $item, 'get_product' ) ) ) {
+								$product = $item->get_product();
+
+								if ( ! $product ) {
+									continue;
+								}
+
+								if ( ! apply_filters( 'woocommerce_pay_order_product_in_stock', $product->is_in_stock(), $product, $order ) ) {
+									/* translators: %s: product name */
+									throw new Exception( sprintf( __( 'Sorry, "%s" is no longer in stock so this order cannot be paid for. We apologize for any inconvenience caused.', 'woocommerce' ), $product->get_name() ) );
+								}
+
+								// We only need to check products managing stock, with a limited stock qty.
+								if ( ! $product->managing_stock() || $product->backorders_allowed() ) {
+									continue;
+								}
+
+								// Check stock based on all items in the cart and consider any stock held by other orders.
+								$held_stock     = wc_get_held_stock_quantity( $product, $order->get_id() );
+								$required_stock = $quantities[ $product->get_stock_managed_by_id() ];
+
+								if ( ! apply_filters( 'woocommerce_pay_order_product_has_enough_stock', ( $product->get_stock_quantity() >= ( $held_stock + $required_stock ) ), $product, $order ) ) {
+									/* translators: 1: product name 2: quantity in stock */
+									throw new Exception( sprintf( __( 'Sorry, we do not have enough "%1$s" in stock to fulfill your order (%2$s available). We apologize for any inconvenience caused.', 'woocommerce' ), $product->get_name(), wc_format_stock_quantity_for_display( $product->get_stock_quantity() - $held_stock, $product ) ) );
+								}
+							}
+						}
+					}
 				}
 
 				// If we cannot match the order with the current user, ask that they verify their email address.
@@ -217,9 +260,9 @@ class WC_Shortcode_Checkout {
 			$order_key = isset( $_GET['key'] ) && is_string( $_GET['key'] ) ? wc_clean( wp_unslash( $_GET['key'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only flow selectors are cleaned; order access verifies key/ownership.
 			$order     = wc_get_order( $order_id );
 
-			if ( $order && $order->get_id() === $order_id && hash_equals( $order->get_order_key(), $order_key ) ) {
+			if ( $order instanceof WC_Order && $order->get_id() === $order_id && hash_equals( $order->get_order_key(), $order_key ) ) {
 
-				if ( $order->needs_payment() ) {
+				if ( $order->needs_payment() && ! $order->has_status( OrderStatus::CHECKOUT_DRAFT ) ) {
 
 					wc_get_template( 'checkout/order-receipt.php', array( 'order' => $order ) );
 
@@ -299,9 +342,6 @@ class WC_Shortcode_Checkout {
 			$order->set_customer_ip_address( WC_Geolocation::get_ip_address() );
 			$order->save();
 		}
-
-		// Empty current cart.
-		wc_empty_cart();
 
 		// If the specified order ID was invalid, we still render the default order received page (which will simply
 		// state that the order was received, but will not output any other details: this makes it harder to probe for
@@ -397,12 +437,13 @@ class WC_Shortcode_Checkout {
 	 */
 	private static function guest_should_verify_email( WC_Order $order, string $context ): bool {
 		// If we cannot match the order with the current user, ask that they verify their email address.
-		$nonce_is_valid = wp_verify_nonce( filter_input( INPUT_POST, 'check_submission' ), 'wc_verify_email' );
+		$nonce          = is_string( $_POST['check_submission'] ?? null ) ? sanitize_text_field( wp_unslash( $_POST['check_submission'] ) ) : '';
+		$nonce_is_valid = wp_verify_nonce( $nonce, 'wc_verify_email' );
 		$supplied_email = null;
 		$order_id       = $order->get_id();
 
-		if ( $nonce_is_valid ) {
-			$supplied_email = sanitize_email( wp_unslash( filter_input( INPUT_POST, 'email' ) ) );
+		if ( $nonce_is_valid && is_string( $_POST['email'] ?? null ) ) {
+			$supplied_email = sanitize_email( wp_unslash( $_POST['email'] ) );
 		}
 
 		return Users::should_user_verify_order_email( $order_id, $supplied_email, $context );

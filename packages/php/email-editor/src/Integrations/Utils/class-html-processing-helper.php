@@ -59,6 +59,35 @@ class Html_Processing_Helper {
 	}
 
 	/**
+	 * Scale the image's saved height attribute to the width the email renders it at.
+	 *
+	 * Outlook renders with Word's engine, which sizes an image from its width and height
+	 * attributes and ignores the inlined `height: auto`. A saved height left beside a rewritten
+	 * width therefore stretches the image, so the height is scaled by the same factor.
+	 *
+	 * The height is left alone when either saved dimension is missing or non-numeric, since there
+	 * is then no ratio to scale by.
+	 *
+	 * @param \WP_HTML_Tag_Processor $html Processor positioned on the img tag.
+	 * @param float                  $new_width Width in pixels the image is rendered at.
+	 */
+	public static function scale_height_attribute( \WP_HTML_Tag_Processor $html, float $new_width ): void {
+		$saved_width  = $html->get_attribute( 'width' );
+		$saved_height = $html->get_attribute( 'height' );
+
+		if ( ! is_string( $saved_width ) || ! is_numeric( $saved_width ) || ! is_string( $saved_height ) || ! is_numeric( $saved_height ) ) {
+			return;
+		}
+
+		if ( (float) $saved_width <= 0 ) {
+			return;
+		}
+
+		$scaled_height = max( 1, (int) round( (float) $saved_height * ( $new_width / (float) $saved_width ) ) );
+		$html->set_attribute( 'height', esc_attr( (string) $scaled_height ) );
+	}
+
+	/**
 	 * Remove from an element the class names whose styles the renderer applies to the wrapping table cell.
 	 *
 	 * Background and border classes are resolved by the CSS inliner wherever they appear. The wrapping
@@ -222,7 +251,7 @@ class Html_Processing_Helper {
 		$sanitized_value = self::sanitize_css_value( $value );
 
 		// Additional validation for dimension-specific units.
-		if ( ! empty( $sanitized_value ) && preg_match( '/^(\d+(?:\.\d+)?)(px|em|rem|%|vh|vw|ex|ch|in|cm|mm|pt|pc)$/', $sanitized_value ) ) {
+		if ( ! empty( $sanitized_value ) && preg_match( '/^(\d*\.?\d+)(px|em|rem|%|vh|vw|ex|ch|in|cm|mm|pt|pc)$/', $sanitized_value ) ) {
 			return $sanitized_value;
 		}
 
@@ -722,6 +751,24 @@ class Html_Processing_Helper {
 	}
 
 	/**
+	 * Convert HTML to plain text for single-line fields such as a subject or preheader. Unlike
+	 * wp_strip_all_tags(), a "<" that does not start a tag keeps the text after it, and entities are decoded.
+	 *
+	 * @param string $html HTML or text.
+	 * @return string Plain text.
+	 */
+	public static function get_plain_text( string $html ): string {
+		$processor = new \WP_HTML_Tag_Processor( $html );
+		$text      = '';
+		while ( $processor->next_token() ) {
+			if ( '#text' === $processor->get_token_type() ) {
+				$text .= $processor->get_modifiable_text();
+			}
+		}
+		return trim( $text );
+	}
+
+	/**
 	 * Sanitize inline styles for image elements - only allow safe properties for email rendering.
 	 *
 	 * @param string $style_value Raw style value.
@@ -756,5 +803,37 @@ class Html_Processing_Helper {
 		}
 
 		return implode( '; ', $sanitized_styles );
+	}
+
+	/**
+	 * Check whether HTML has anything an email shows: an element or non-whitespace text.
+	 *
+	 * Comments, doctypes, stray closing tags such as `</div>` or `</2>`, and `<style>`/`<script>` elements
+	 * don't count, since the email doesn't show them.
+	 *
+	 * @param string $html HTML to check.
+	 * @return bool
+	 */
+	public static function has_visible_content( string $html ): bool {
+		$processor = new \WP_HTML_Tag_Processor( $html );
+		while ( $processor->next_token() ) {
+			$token_type = $processor->get_token_type();
+			if ( in_array( $token_type, array( '#comment', '#doctype', '#funky-comment', '#presumptuous-tag' ), true ) ) {
+				continue;
+			}
+			if ( '#text' === $token_type ) {
+				if ( '' !== trim( $processor->get_modifiable_text() ) ) {
+					return true;
+				}
+				continue;
+			}
+			// A closer reached here has no opener before it, so the parser drops it.
+			if ( '#tag' === $token_type && ( $processor->is_tag_closer() || in_array( $processor->get_tag(), array( 'STYLE', 'SCRIPT' ), true ) ) ) {
+				continue;
+			}
+			return true;
+		}
+		// Keep HTML the processor couldn't finish reading rather than risk dropping content.
+		return $processor->paused_at_incomplete_token();
 	}
 }
