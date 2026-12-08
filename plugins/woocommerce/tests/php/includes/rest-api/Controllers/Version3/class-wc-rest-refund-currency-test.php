@@ -9,9 +9,13 @@ class WC_REST_Refund_Currency_Test extends WC_REST_Unit_Test_Case {
 	/** @var array Gateway amounts. */
 	private $gateway_amounts = array();
 
+	/** @var array Gateways registered before the test. */
+	private $original_gateways = array();
+
 	/** Set up a recording gateway. */
 	public function setUp(): void {
 		parent::setUp();
+		$this->original_gateways = WC()->payment_gateways()->payment_gateways;
 		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
 		$gateway           = $this->getMockBuilder( WC_Payment_Gateway::class )->onlyMethods( array( 'process_refund' ) )->getMock();
 		$gateway->id       = 'currency_test';
@@ -32,10 +36,13 @@ class WC_REST_Refund_Currency_Test extends WC_REST_Unit_Test_Case {
 		WC()->payment_gateways()->init();
 	}
 
-	/** Restore the gateway singleton after hook cleanup. */
+	/** Restore the registered gateways without registering new hooks. */
 	public function tearDown(): void {
-		parent::tearDown();
-		WC()->payment_gateways()->init();
+		try {
+			WC()->payment_gateways()->payment_gateways = $this->original_gateways;
+		} finally {
+			parent::tearDown();
+		}
 	}
 
 	/**
