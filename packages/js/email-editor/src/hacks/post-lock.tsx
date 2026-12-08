@@ -53,7 +53,7 @@ export function PostLock() {
 			return undefined;
 		}
 		// Core's dialog links "Exit editor" to the WordPress post list, which email post types don't use.
-		const goToListings = ( event: MouseEvent ) => {
+		const goToListings = ( event: Event ) => {
 			const link =
 				event.target instanceof Element
 					? event.target.closest< HTMLAnchorElement >(
@@ -68,11 +68,15 @@ export function PostLock() {
 			) {
 				return;
 			}
-			// The browser then opens the link as usual, also in a new tab on a modified click.
+			// The browser then opens the link as usual, also in a new tab or from its context menu.
 			link.href = listingsUrl;
 		};
+		// `pointerdown` fires for every mouse button, before a middle-click or the context menu
+		// opens the link, and `click` covers the keyboard.
+		document.addEventListener( 'pointerdown', goToListings, true );
 		document.addEventListener( 'click', goToListings, true );
 		return () => {
+			document.removeEventListener( 'pointerdown', goToListings, true );
 			document.removeEventListener( 'click', goToListings, true );
 		};
 	}, [ listingsUrl ] );

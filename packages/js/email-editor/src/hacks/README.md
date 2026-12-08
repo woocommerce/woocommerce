@@ -78,7 +78,7 @@ Each hack below represents functionality that should ideally be supported throug
 **What it does:**
 
 - Puts the email's ID in the heartbeat's `wp-refresh-post-lock` data, so the email stays locked while its template is edited.
-- Sends a click on the post list link in `.editor-post-locked-modal` to `urls.listings`.
+- Points the post list link in `.editor-post-locked-modal` to `urls.listings` on `pointerdown` and `click`, so a middle-click and "Open link in new tab" go there too.
 
 **Upstream solution needed:** A setting for the post list URL of the lock dialog, and a way to keep refreshing the lock of the post the lock belongs to.
 

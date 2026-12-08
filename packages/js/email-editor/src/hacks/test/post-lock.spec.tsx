@@ -72,4 +72,21 @@ describe( 'PostLock', () => {
 		);
 		unmount();
 	} );
+
+	it( 'sends "Exit editor" to the email listing before a middle-click or the context menu opens it', () => {
+		mockStores( '/wp-admin/admin.php?page=emails' );
+		const { unmount } = render( <PostLock /> );
+		document.body.innerHTML =
+			'<div class="editor-post-locked-modal"><a href="/wp-admin/edit.php?post_type=email">Exit editor</a></div>';
+		const [ exitEditor ] = Array.from( document.querySelectorAll( 'a' ) );
+
+		exitEditor.dispatchEvent(
+			new window.Event( 'pointerdown', { bubbles: true } )
+		);
+
+		expect( exitEditor.getAttribute( 'href' ) ).toBe(
+			'/wp-admin/admin.php?page=emails'
+		);
+		unmount();
+	} );
 } );
