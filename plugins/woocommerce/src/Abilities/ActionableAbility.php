@@ -316,7 +316,7 @@ abstract class ActionableAbility extends Ability {
 					if ( is_wp_error( $saved ) || ! $enabled ) {
 						return $saved;
 					}
-					return $this->write_fields_after_save( $objects, $this->get_saved_objects( $objects ) ) ?? $this->after_save( $objects, $sent );
+					return $this->write_fields_after_save( $objects, $this->get_saved_keys( $objects ) ) ?? $this->after_save( $objects, $sent );
 				}
 			);
 		} catch ( \Throwable $e ) {
@@ -382,19 +382,21 @@ abstract class ActionableAbility extends Ability {
 	}
 
 	/**
-	 * The objects of the call that are saved after save(). A deleted or trashed
-	 * object is not in the list, even when it was the primary object.
+	 * The keys of the entries of the call whose object is saved after save(). A
+	 * deleted or trashed object is left out, even when it was the primary object.
+	 * The check is by resource, so an object listed under two resources can be
+	 * saved under one and deleted under the other.
 	 *
 	 * @param array<int, array{0: object, 1: array, 2: string}> $objects The primary object and the secondary objects, with their resources.
-	 * @return object[]
+	 * @return int[]
 	 */
-	private function get_saved_objects( array $objects ): array {
+	private function get_saved_keys( array $objects ): array {
 		$gone  = array_map( fn( $item ) => $this->get_resource() . ':' . get_class( $item ) . ':' . ExtensibleAbilities::get_object_id( $item, $this->get_resource() ), array_merge( $this->get_deleted_objects(), $this->get_trashed_objects() ) );
 		$saved = array();
-		foreach ( $objects as list( $object, , $resource_name ) ) {
+		foreach ( $objects as $key => list( $object, , $resource_name ) ) {
 			$id = ExtensibleAbilities::get_object_id( $object, $resource_name );
 			if ( $id > 0 && ! in_array( $resource_name . ':' . get_class( $object ) . ':' . $id, $gone, true ) ) {
-				$saved[] = $object;
+				$saved[] = $key;
 			}
 		}
 		return $saved;
@@ -406,12 +408,12 @@ abstract class ActionableAbility extends Ability {
 	 * adds. The first error stops the writes.
 	 *
 	 * @param array<int, array{0: object, 1: array, 2: string}> $objects The primary object and the secondary objects, with their checked fields.
-	 * @param object[]                                          $saved   The saved objects, from get_saved_objects().
+	 * @param int[]                                             $saved   The keys of the saved entries, from get_saved_keys().
 	 * @return \WP_Error|null A WP_Error when a write failed, and then the call rolls back.
 	 */
 	private function write_fields_after_save( array $objects, array $saved ): ?\WP_Error {
-		foreach ( $objects as list( $object, $fields ) ) {
-			if ( ! in_array( $object, $saved, true ) ) {
+		foreach ( $objects as $key => list( $object, $fields ) ) {
+			if ( ! in_array( $key, $saved, true ) ) {
 				continue;
 			}
 			foreach ( $fields as $param => list( $args, $value ) ) {
@@ -489,11 +491,11 @@ abstract class ActionableAbility extends Ability {
 	 * @return array{0: array<string, object[]>, 1: array<string, mixed>}
 	 */
 	private function get_save_context( array $objects ): array {
-		$saved = $this->get_saved_objects( $objects );
+		$saved = $this->get_saved_keys( $objects );
 		$own   = array();
-		foreach ( $objects as list( $object, , $resource_name ) ) {
+		foreach ( $objects as $key => list( $object, , $resource_name ) ) {
 			$own[ $resource_name ] ??= array();
-			if ( in_array( $object, $saved, true ) ) {
+			if ( in_array( $key, $saved, true ) ) {
 				$own[ $resource_name ][] = $object;
 			}
 		}
