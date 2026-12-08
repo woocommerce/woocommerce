@@ -20,6 +20,11 @@ class OrderAdminTest extends WC_Unit_Test_Case {
 	private const META_KEY = '_wc_regulatory_br_tax_id';
 
 	/**
+	 * A customer ID with no user, which Users::get_user_in_current_site() rejects as it does a user of another site.
+	 */
+	private const MISSING_USER_ID = 999999;
+
+	/**
 	 * The System Under Test.
 	 *
 	 * @var OrderAdmin
@@ -103,6 +108,18 @@ class OrderAdminTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should output nothing when the order's customer is not a user of the current site, as Billing and Shipping hide their details.
+	 */
+	public function test_outputs_nothing_when_customer_is_not_in_current_site(): void {
+		$order = new WC_Order();
+		$order->set_billing_country( 'BR' );
+		$order->set_customer_id( self::MISSING_USER_ID );
+		$order->update_meta_data( self::META_KEY, '52998224725' );
+
+		$this->assertSame( '', $this->render_section( $order ) );
+	}
+
+	/**
 	 * @testdox Should store the submitted value when the order screen fires its save action, with orders in the HPOS tables and in the posts table.
 	 *
 	 * @testWith [true]
@@ -161,6 +178,20 @@ class OrderAdminTest extends WC_Unit_Test_Case {
 		$order_id = $this->create_brazil_order( '52998224725' );
 
 		$this->sut->handle_woocommerce_process_shop_order_meta( $order_id );
+
+		$this->assertSame( '52998224725', wc_get_order( $order_id )->get_meta( self::META_KEY ) );
+	}
+
+	/**
+	 * @testdox Should keep the stored value when the order's customer is not a user of the current site, as Billing and Shipping are not saved either.
+	 */
+	public function test_save_keeps_value_when_customer_is_not_in_current_site(): void {
+		$order_id = $this->create_brazil_order( '52998224725' );
+		$order    = wc_get_order( $order_id );
+		$order->set_customer_id( self::MISSING_USER_ID );
+		$order->save();
+
+		$this->save_order_with_submitted_value( $order_id, '111.444.777-35' );
 
 		$this->assertSame( '52998224725', wc_get_order( $order_id )->get_meta( self::META_KEY ) );
 	}

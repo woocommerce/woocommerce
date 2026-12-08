@@ -4,6 +4,7 @@ declare( strict_types = 1 );
 namespace Automattic\WooCommerce\Internal\RegulatoryFields;
 
 use Automattic\WooCommerce\Internal\RegisterHooksInterface;
+use Automattic\WooCommerce\Internal\Utilities\Users;
 use WC_Admin_Meta_Boxes;
 use WC_Order;
 use WP_Error;
@@ -50,11 +51,16 @@ class OrderAdmin implements RegisterHooksInterface {
 	/**
 	 * Output a column next to Billing and Shipping, built the same way: the values, and inputs behind the Edit link.
 	 *
-	 * Called by the order data meta box. Outputs nothing when the order has no regulatory fields.
+	 * Called by the order data meta box. Outputs nothing when the order has no regulatory fields, or when its
+	 * customer is not a user of the current site, as Billing and Shipping then hide their details.
 	 *
 	 * @param WC_Order $order Order being shown.
 	 */
 	public function render_column( WC_Order $order ): void {
+		if ( ! $this->is_guest_or_current_site_customer( $order ) ) {
+			return;
+		}
+
 		$fields = $this->get_order_fields( $order );
 
 		if ( empty( $fields ) ) {
@@ -86,7 +92,8 @@ class OrderAdmin implements RegisterHooksInterface {
 	/**
 	 * Store the values the merchant entered when the order is saved from the order screen.
 	 *
-	 * The order is saved again only when a value changed.
+	 * The order is saved again only when a value changed. Nothing is stored when the order's customer is not a
+	 * user of the current site, as Billing and Shipping are then not saved either.
 	 *
 	 * @internal
 	 *
@@ -95,7 +102,7 @@ class OrderAdmin implements RegisterHooksInterface {
 	public function handle_woocommerce_process_shop_order_meta( $order_id ): void {
 		$order = wc_get_order( $order_id );
 
-		if ( ! $order instanceof WC_Order ) {
+		if ( ! $order instanceof WC_Order || ! $this->is_guest_or_current_site_customer( $order ) ) {
 			return;
 		}
 
@@ -119,6 +126,18 @@ class OrderAdmin implements RegisterHooksInterface {
 		if ( $has_changed_value ) {
 			$order->save();
 		}
+	}
+
+	/**
+	 * Check that the order is a guest order, or that its customer is a user of the current site.
+	 *
+	 * @param WC_Order $order Order.
+	 * @return bool
+	 */
+	private function is_guest_or_current_site_customer( WC_Order $order ): bool {
+		$customer_id = $order->get_user_id();
+
+		return 0 === $customer_id || ! is_wp_error( Users::get_user_in_current_site( $customer_id ) );
 	}
 
 	/**
