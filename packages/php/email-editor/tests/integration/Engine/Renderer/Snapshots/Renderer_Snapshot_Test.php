@@ -137,7 +137,7 @@ class Renderer_Snapshot_Test extends \Email_Editor_Integration_Test_Case {
 		$html = (string) preg_replace_callback(
 			'/<img\b([^>]*)>/',
 			function ( array $matches ): string {
-				preg_match_all( '/\s+[^\s=>]+(?:="[^"]*")?/', $matches[1], $attributes );
+				preg_match_all( '/\s+[^\s=>\/]+(?:="[^"]*")?/', rtrim( $matches[1], ' /' ), $attributes );
 				$attributes = array_map( 'trim', $attributes[0] );
 				sort( $attributes );
 				return '<img ' . implode( ' ', $attributes ) . '>';

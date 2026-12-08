@@ -91,6 +91,8 @@ class Html_Processing_Helper_Test extends \Email_Editor_Integration_Test_Case {
 		$smuggled_handler = Html_Processing_Helper::sanitize_caption_html( '<img alt="a><em onclick=alert(1)>x">' );
 		$this->assertStringNotContainsString( '<img', $smuggled_handler );
 		$this->assertNoEventHandlers( $smuggled_handler );
+		$this->assertStringNotContainsString( '<em onclick', $smuggled_handler );
+		$this->assertStringNotContainsString( '">', $smuggled_handler );
 
 		$smuggled_link = Html_Processing_Helper::sanitize_caption_html( '<img alt="a><a href="javascript:alert(1)">click</a>">' );
 		$this->assertStringNotContainsString( 'href', $smuggled_link );
@@ -147,22 +149,33 @@ class Html_Processing_Helper_Test extends \Email_Editor_Integration_Test_Case {
 	 *
 	 * The executable-element pass matches lazily, so with the closing tag left to a
 	 * backreference every unclosed opening tag costs a scan to the end of the
-	 * caption, and a few hundred kilobytes take seconds. This caption is also large
-	 * enough to exhaust PCRE's backtrack limit, which must leave the author's text
-	 * alone rather than discard the caption.
+	 * caption, and a few hundred kilobytes take seconds.
 	 *
-	 * The void <input> is used because an unclosed <script> turns the rest of the
-	 * caption into script content, which kses drops from WordPress 7.2 on.
+	 * The text after the tags is not checked: an unclosed <script> turns the rest
+	 * of the caption into script content, which kses drops from WordPress 7.2 on.
 	 */
 	public function test_sanitize_caption_html_handles_many_unclosed_executable_tags(): void {
-		$caption = str_repeat( '<input>', 131072 ) . 'My <strong>caption</strong> text';
+		$caption = str_repeat( '<script>', 131072 ) . 'My <strong>caption</strong> text';
 
 		$started = microtime( true );
 		$result  = Html_Processing_Helper::sanitize_caption_html( $caption );
 		$elapsed = microtime( true ) - $started;
 
-		$this->assertSame( 'My <strong>caption</strong> text', $result );
+		$this->assertStringNotContainsStringIgnoringCase( '<script', $result );
 		$this->assertLessThan( 5, $elapsed, 'Sanitizing a caption of unclosed tags should not take seconds.' );
+	}
+
+	/**
+	 * A caption large enough to exhaust PCRE's backtrack limit in the
+	 * executable-element pass must keep the author's text rather than be discarded.
+	 *
+	 * The void <input> is used because, unlike <script>, it does not swallow the
+	 * text after it, so the text survives on every WordPress version.
+	 */
+	public function test_sanitize_caption_html_keeps_text_after_many_unclosed_executable_tags(): void {
+		$caption = str_repeat( '<input>', 131072 ) . 'My <strong>caption</strong> text';
+
+		$this->assertSame( 'My <strong>caption</strong> text', Html_Processing_Helper::sanitize_caption_html( $caption ) );
 	}
 
 	/**
