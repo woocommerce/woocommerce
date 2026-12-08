@@ -1243,32 +1243,33 @@ class OrderController {
 		}
 
 		if ( $stock['can_hold'] ) {
-			wc_reserve_stock_for_order( $order );
+			wc_reserve_stock_for_order( $order, $stock['skip_product_ids'] );
 		}
 	}
 
 	/**
 	 * Check that the items of an order awaiting payment are still in stock.
 	 *
-	 * `can_hold` is false when stock was already reduced for the order or one of its items, or when
-	 * the check only passed because of a filter or the order's own hold. A new hold would be refused
-	 * in those cases.
+	 * `can_hold` is false when stock was already reduced for the order. `skip_product_ids` lists the
+	 * stock-managing products to leave without a new hold: their stock was already reduced for an item,
+	 * or they only passed the check because of a filter or the order's own hold.
 	 *
 	 * @param \WC_Order $order Order to check.
-	 * @return array{error: array{code: string, message: string}|null, can_hold: bool}
+	 * @return array{error: array{code: string, message: string}|null, can_hold: bool, skip_product_ids: int[]}
 	 */
 	private function check_stock_for_payment( \WC_Order $order ): array {
 		// Stock levels may already have been adjusted for this order (in which case we don't need to worry about checking for low stock).
 		if ( $order->get_data_store()->get_stock_reduced( $order->get_id() ) ) {
 			return array(
-				'error'    => null,
-				'can_hold' => false,
+				'error'            => null,
+				'can_hold'         => false,
+				'skip_product_ids' => array(),
 			);
 		}
 
 		$products   = array();
 		$quantities = array();
-		$can_hold   = true;
+		$skip_ids   = array();
 
 		foreach ( $order->get_items() as $item ) {
 			$product = $item instanceof \WC_Order_Item_Product ? $item->get_product() : false;
@@ -1279,7 +1280,7 @@ class OrderController {
 
 			// wc_reduce_stock_levels() marks each item it has taken from stock, with or without the order flag.
 			if ( $item->get_meta( '_reduced_stock', true ) ) {
-				$can_hold = false;
+				$skip_ids[] = $product->get_stock_managed_by_id();
 				continue;
 			}
 
@@ -1308,16 +1309,19 @@ class OrderController {
 			 */
 			if ( ! apply_filters( 'woocommerce_pay_order_product_in_stock', $has_own_hold || $is_in_stock, $product, $order ) ) {
 				return array(
-					'error'    => array(
+					'error'            => array(
 						'code'    => 'woocommerce_rest_out_of_stock',
 						/* translators: %s: product name */
 						'message' => sprintf( __( 'Sorry, "%s" is no longer in stock so this order cannot be paid for. We apologize for any inconvenience caused.', 'woocommerce' ), $product->get_name() ),
 					),
-					'can_hold' => false,
+					'can_hold'         => false,
+					'skip_product_ids' => array(),
 				);
 			}
 
-			$can_hold = $can_hold && $is_in_stock;
+			if ( ! $is_in_stock ) {
+				$skip_ids[] = $managed_id;
+			}
 
 			// We only need to check products managing stock, with a limited stock qty.
 			if ( ! $has_limited_stock ) {
@@ -1339,21 +1343,25 @@ class OrderController {
 			 */
 			if ( ! apply_filters( 'woocommerce_pay_order_product_has_enough_stock', $has_own_hold || $has_enough_stock, $product, $order ) ) {
 				return array(
-					'error'    => array(
+					'error'            => array(
 						'code'    => 'woocommerce_rest_out_of_stock',
 						/* translators: 1: product name 2: quantity in stock */
 						'message' => sprintf( __( 'Sorry, we do not have enough "%1$s" in stock to fulfill your order (%2$s available). We apologize for any inconvenience caused.', 'woocommerce' ), $product->get_name(), wc_format_stock_quantity_for_display( $product->get_stock_quantity() - $held_stock, $product ) ),
 					),
-					'can_hold' => false,
+					'can_hold'         => false,
+					'skip_product_ids' => array(),
 				);
 			}
 
-			$can_hold = $can_hold && $has_enough_stock;
+			if ( ! $has_enough_stock ) {
+				$skip_ids[] = $managed_id;
+			}
 		}
 
 		return array(
-			'error'    => null,
-			'can_hold' => $can_hold,
+			'error'            => null,
+			'can_hold'         => true,
+			'skip_product_ids' => array_values( array_unique( $skip_ids ) ),
 		);
 	}
 

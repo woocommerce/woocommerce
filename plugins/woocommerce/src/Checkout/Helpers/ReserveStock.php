@@ -153,10 +153,13 @@ final class ReserveStock {
 	 *
 	 * @throws ReserveStockException If stock cannot be reserved.
 	 *
-	 * @param \WC_Order $order Order object.
-	 * @param int       $minutes How long to reserve stock in minutes. Defaults to 60.
+	 * @since 11.5.0 Added the `$skip_product_ids` parameter.
+	 *
+	 * @param \WC_Order $order            Order object.
+	 * @param int       $minutes          How long to reserve stock in minutes. Defaults to 60.
+	 * @param int[]     $skip_product_ids IDs of stock-managing products to leave unchecked and without a hold.
 	 */
-	public function reserve_stock_for_order( $order, $minutes = 60 ) {
+	public function reserve_stock_for_order( $order, $minutes = 60, $skip_product_ids = array() ) {
 		if ( ! $this->is_enabled() ) {
 			return;
 		}
@@ -176,6 +179,8 @@ final class ReserveStock {
 			return;
 		}
 
+		$skip_product_ids = array_map( 'intval', (array) $skip_product_ids );
+
 		$held_stock_notes = array();
 		try {
 			$rows = array();
@@ -189,6 +194,10 @@ final class ReserveStock {
 				/** @var \WC_Order_Item_Product $item */ // phpcs:ignore Generic.Commenting.DocComment.MissingShort
 				$product = $item->get_product();
 				if ( ! $product instanceof \WC_Product ) {
+					continue;
+				}
+
+				if ( in_array( $product->get_stock_managed_by_id(), $skip_product_ids, true ) ) {
 					continue;
 				}
 

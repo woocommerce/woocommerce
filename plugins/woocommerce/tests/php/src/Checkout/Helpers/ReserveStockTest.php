@@ -121,6 +121,24 @@ class ReserveStockTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should leave a skipped product unchecked and without a hold, and hold the other products.
+	 */
+	public function test_skipped_products_are_not_checked_or_held(): void {
+		$sold_out = $this->create_product( 0 );
+		$in_stock = $this->create_product( 3 );
+		$order    = $this->create_order( $sold_out, 1 );
+		$order->add_product( $in_stock, 2 );
+		$order->save();
+
+		$this->sut->reserve_stock_for_order( $order, 60, array( $sold_out->get_id() ) );
+
+		$holds = $this->sut->get_held_stock_for_order( $order );
+		$this->assertArrayHasKey( $in_stock->get_id(), $holds );
+		$this->assertEquals( 2, $holds[ $in_stock->get_id() ] );
+		$this->assertArrayNotHasKey( $sold_out->get_id(), $holds );
+	}
+
+	/**
 	 * Create a product with managed stock and no backorders.
 	 *
 	 * @param int $stock Stock quantity.

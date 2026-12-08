@@ -302,6 +302,47 @@ class OrderControllerPaymentStockTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should hold the other products of an order when the pay-for-order stock filters allow a sold out product.
+	 */
+	public function test_other_products_are_held_when_stock_filters_allow_a_sold_out_product(): void {
+		$sold_out = $this->create_product( 1 );
+		$in_stock = $this->create_product( 3 );
+		$order    = $this->create_order( $sold_out, 1 );
+		$order->add_product( $in_stock, 2 );
+		$order->save();
+		wc_update_product_stock( $sold_out->get_id(), 0, 'set' );
+		add_filter( 'woocommerce_pay_order_product_in_stock', '__return_true' );
+		add_filter( 'woocommerce_pay_order_product_has_enough_stock', '__return_true' );
+
+		$this->sut->reserve_stock_for_payment( wc_get_order( $order->get_id() ) );
+
+		$holds = $this->get_holds( $order );
+		$this->assertArrayHasKey( $in_stock->get_id(), $holds, 'The product that is in stock should be held.' );
+		$this->assertEquals( 2, $holds[ $in_stock->get_id() ] );
+		$this->assertArrayNotHasKey( $sold_out->get_id(), $holds, 'There is no stock to hold for the sold out product.' );
+	}
+
+	/**
+	 * @testdox Should hold the products of an order whose stock was not reduced yet when another item was already reduced.
+	 */
+	public function test_unreduced_products_are_held_when_another_item_was_reduced(): void {
+		$reduced   = $this->create_product( 1 );
+		$unreduced = $this->create_product( 3 );
+		$order     = $this->create_order( $reduced, 1 );
+		wc_reduce_stock_levels( $order->get_id() );
+		$order = wc_get_order( $order->get_id() );
+		$order->add_product( $unreduced, 2 );
+		$order->save();
+
+		$this->sut->reserve_stock_for_payment( wc_get_order( $order->get_id() ) );
+
+		$holds = $this->get_holds( $order );
+		$this->assertArrayHasKey( $unreduced->get_id(), $holds, 'The product whose stock was not reduced should be held.' );
+		$this->assertEquals( 2, $holds[ $unreduced->get_id() ] );
+		$this->assertArrayNotHasKey( $reduced->get_id(), $holds, 'Stock that was already taken should not be held again.' );
+	}
+
+	/**
 	 * Create a product with managed stock and no backorders.
 	 *
 	 * @param int $stock Stock quantity.
