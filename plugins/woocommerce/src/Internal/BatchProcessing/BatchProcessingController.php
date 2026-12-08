@@ -556,8 +556,6 @@ class BatchProcessingController {
 	 * Drops this request's cached copy of an option so the next get_option() reads the database. 'notoptions' is shared
 	 * by every missing option, so it is only cleared when it lists this one, and never written back from a local copy.
 	 *
-	 * @since 11.5.0
-	 *
 	 * @param string $option_name Option name.
 	 */
 	private function forget_cached_option( string $option_name ): void {
