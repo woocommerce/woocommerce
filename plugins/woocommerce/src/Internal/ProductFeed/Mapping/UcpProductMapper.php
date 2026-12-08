@@ -282,10 +282,13 @@ class UcpProductMapper implements ProductShapeMapperInterface {
 	 *
 	 * @param \WC_Product $product WooCommerce product.
 	 * @param array       $selected Selected option values, each `{ name, label, id? }`.
-	 * @param string      $variant_id Variant the request named, or '' when it named the product.
+	 * @param string|int  $variant_id Variant the request named, or '' when it named the product.
 	 * @return array
 	 */
-	public function map_detail_product( \WC_Product $product, array $selected = array(), string $variant_id = '' ): array {
+	public function map_detail_product( \WC_Product $product, array $selected = array(), $variant_id = '' ): array {
+		// The parameter was an integer variation id before, 0 when the request named the product.
+		$variant_id = is_int( $variant_id ) && $variant_id <= 0 ? '' : (string) $variant_id;
+
 		if ( ! $product instanceof \WC_Product_Variable ) {
 			return $this->map_product( $product );
 		}

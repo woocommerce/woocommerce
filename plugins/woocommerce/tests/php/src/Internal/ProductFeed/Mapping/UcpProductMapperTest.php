@@ -252,6 +252,10 @@ class UcpProductMapperTest extends \WC_Unit_Test_Case {
 		$this->assertSame( 'small', $mapped['selected'][0]['label'] );
 		$this->assertSame( (string) $ids['small'], $mapped['variants'][0]['id'] );
 
+		// An integer variation id, as the parameter used to be, still names the variation.
+		$mapped = $mapper->map_detail_product( wc_get_product( $parent_id ), array(), $ids['large'] );
+		$this->assertSame( (string) $ids['large'], $mapped['variants'][0]['id'] );
+
 		$product = wc_get_product( $parent_id );
 		$product->set_default_attributes( array( 'pa_size' => 'large' ) );
 		$product->save();
