@@ -117,7 +117,7 @@ class ShippingZoneMethodCreate extends ActionableAbility {
 	}
 
 	/**
-	 * Add the method to the zone and write its settings, then give the object its instance ID, enabled state and order, so syncs get them.
+	 * Add the method to the zone and write its settings, then give the object its instance ID, enabled state and order, so after-save callbacks get them.
 	 *
 	 * @param \WC_Shipping_Method $subject Method with no instance yet.
 	 * @return null|\WP_Error

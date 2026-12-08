@@ -107,12 +107,13 @@ class ShippingZonesQuery extends AbstractDomainAbility implements AbilityDefinit
 			);
 		}
 
-		$zones = array_values( $zones );
-		ExtensibleAbilities::prime( 'shipping_method', array_merge( array(), ...array_map( static fn( \WC_Shipping_Zone $zone ): array => array_values( $zone->get_shipping_methods() ), $zones ) ) );
+		$zones   = array_values( $zones );
+		$methods = array_map( static fn( \WC_Shipping_Zone $zone ): array => array_values( $zone->get_shipping_methods() ), $zones );
+		ExtensibleAbilities::prime( 'shipping_method', array_merge( array(), ...$methods ) );
 
 		$formatted = array();
-		foreach ( $zones as $zone ) {
-			$data = self::format_zone_for_response( $zone );
+		foreach ( $zones as $index => $zone ) {
+			$data = self::format_zone_for_response( $zone, $methods[ $index ] );
 			if ( is_wp_error( $data ) ) {
 				return $data;
 			}

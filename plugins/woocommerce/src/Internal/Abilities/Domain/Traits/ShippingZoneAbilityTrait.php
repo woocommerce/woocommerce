@@ -69,17 +69,18 @@ trait ShippingZoneAbilityTrait {
 	/**
 	 * Format a zone for ability output.
 	 *
-	 * @param \WC_Shipping_Zone $zone Zone.
+	 * @param \WC_Shipping_Zone          $zone    Zone.
+	 * @param \WC_Shipping_Method[]|null $methods Methods of the zone, so the objects that were primed are formatted. Null reads them from the zone.
 	 * @return array|\WP_Error A WP_Error when an extension field value does not match its schema.
 	 */
-	private static function format_zone_for_response( \WC_Shipping_Zone $zone ) {
-		$methods = array();
-		foreach ( array_values( $zone->get_shipping_methods() ) as $method ) {
+	private static function format_zone_for_response( \WC_Shipping_Zone $zone, ?array $methods = null ) {
+		$formatted_methods = array();
+		foreach ( $methods ?? array_values( $zone->get_shipping_methods() ) as $method ) {
 			$formatted = self::format_method( $method );
 			if ( is_wp_error( $formatted ) ) {
 				return $formatted;
 			}
-			$methods[] = $formatted;
+			$formatted_methods[] = $formatted;
 		}
 
 		return array(
@@ -95,7 +96,7 @@ trait ShippingZoneAbilityTrait {
 				},
 				array_values( $zone->get_zone_locations() )
 			),
-			'methods'   => $methods,
+			'methods'   => $formatted_methods,
 		);
 	}
 
