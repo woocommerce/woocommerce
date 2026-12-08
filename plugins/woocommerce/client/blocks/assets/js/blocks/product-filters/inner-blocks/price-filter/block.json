@@ -34,5 +34,6 @@
 		"filterParams",
 		"productFiltersKey"
 	],
-	"viewScriptModule": "woocommerce/product-filter-price"
+	"viewScriptModule": "woocommerce/product-filter-price",
+	"editorStyle": "file:../woocommerce/product-filter-price-editor.css"
 }
