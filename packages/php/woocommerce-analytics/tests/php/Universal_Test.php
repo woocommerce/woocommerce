@@ -235,6 +235,25 @@ class Universal_Test extends BaseTestCase {
 	}
 
 	/**
+	 * WC_Cart::empty_cart() fires no item-removed hook, so after a re-add, emptying the cart and
+	 * adding the product again in the same request must still count as a new add.
+	 */
+	public function test_add_to_cart_after_a_re_add_and_empty_cart_is_recorded(): void {
+		$cart                = new \stdClass();
+		$cart->cart_contents = array( 'key_a' => array( 'product_id' => 10 ) );
+
+		$_COOKIE['tk_ai'] = 'test-visitor-id-1234567890ab';
+		$this->reset_pixel_batch_queue();
+
+		$universal = new Universal();
+		$universal->capture_cart_quantity_update( 'key_a', 2, 1, $cart );
+		$universal->capture_add_to_cart( 'key_a', 10, 1, 0, array(), array() );
+		$universal->capture_add_to_cart( 'key_a', 10, 1, 0, array(), array() );
+
+		$this->assertSame( array( '10', '10' ), $this->get_queued_add_to_cart_product_ids() );
+	}
+
+	/**
 	 * After a quantity increase, removing the item and adding it back in the same request is a
 	 * new add, even though the cart item key is the same.
 	 */
