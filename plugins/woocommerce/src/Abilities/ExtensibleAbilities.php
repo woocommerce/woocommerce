@@ -64,6 +64,13 @@ class ExtensibleAbilities {
 	private static array $after_save = array();
 
 	/**
+	 * After-complete callbacks keyed by resource.
+	 *
+	 * @var array<string, array<int, array<string, mixed>>>
+	 */
+	private static array $after_complete = array();
+
+	/**
 	 * Prime callbacks keyed by resource.
 	 *
 	 * @var array<string, array<int, array<string, mixed>>>
@@ -737,6 +744,10 @@ class ExtensibleAbilities {
 	 *                               their old values. Rules:
 	 *                               1. It only reads. It does not change the object, save, send email or
 	 *                                  make HTTP requests.
+	 *                               2. It sees the object before the save. A listener that changes the object
+	 *                                  during the save, such as one on `woocommerce_before_product_object_save`,
+	 *                                  is outside its check. A register_after_save() callback sees the stored
+	 *                                  object and can still refuse the change.
 	 * }
 	 */
 	public static function register_validator( array $args ): void {
@@ -756,7 +767,7 @@ class ExtensibleAbilities {
 	 * the whole call, not of one object. Its writes are part of the save, and the
 	 * callback can refuse the change. The writes roll back with the change only
 	 * when WC_USE_TRANSACTIONS is not false and the tables they touch support
-	 * transactions.
+	 * transactions. For email, HTTP requests and charges, use register_after_complete().
 	 *
 	 * Call it inside the `woocommerce_extensible_abilities_init` action.
 	 * After-save callbacks run only when the `extensible_abilities` feature is on.
@@ -809,6 +820,46 @@ class ExtensibleAbilities {
 		}
 
 		self::$after_save[ $args['resource'] ][] = $args;
+	}
+
+	/**
+	 * Register a callback that dispatches a side effect after the save of an
+	 * ability call, such as an email, an HTTP request or a charge. It runs once
+	 * per call, only when the change is final, and before the ability prepares
+	 * its response. "Save" means the save of the whole call, not of one object.
+	 *
+	 * When the call runs inside a transaction that a caller opened, the callback
+	 * waits until that transaction commits. The ability then returns its response
+	 * first, without what the callback changes, and an exception reaches the code
+	 * that commits. When the change rolls back, the callback does not run.
+	 *
+	 * Call it inside the `woocommerce_extensible_abilities_init` action.
+	 * After-complete callbacks run only when the `extensible_abilities` feature is on,
+	 * on the same calls as after-save callbacks.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @param array $args {
+	 *     After-complete callback arguments.
+	 *
+	 *     @type string   $resource  Resource that an ActionableAbility saves, such as `product`.
+	 *     @type string   $namespace Slug of the extension that owns the callback, such as `subscriptions`.
+	 *     @type callable $callback  Receives the same `object[] $saved` and `array $context` as a
+	 *                               after-save callback, which register_after_save() describes. Core ignores
+	 *                               the return value, so it cannot refuse the change. It may save, send email
+	 *                               and make HTTP requests. A write commits on its own, as on a normal save.
+	 *                               When it throws, Core logs the exception and runs the next callback. The
+	 *                               change stays saved, and the ability returns a `woocommerce_after_complete_failed`
+	 *                               error that names each failed namespace, with `saved` set to true and the ID
+	 *                               of the object.
+	 * }
+	 */
+	public static function register_after_complete( array $args ): void {
+		if ( ! self::check_callback_args( $args, __METHOD__, 'after-complete callback', '11.5.0' ) ) {
+			return;
+		}
+
+		self::$after_complete[ $args['resource'] ][] = $args;
 	}
 
 	/**
@@ -1002,9 +1053,11 @@ class ExtensibleAbilities {
 	 * Log an error from an extension callback. A logger that throws does not
 	 * stop the ability.
 	 *
+	 * @internal
+	 *
 	 * @param string $message Message to log.
 	 */
-	private static function log_error( string $message ): void {
+	public static function log_error( string $message ): void {
 		try {
 			wc_get_logger()->error( $message, array( 'source' => 'extensible-abilities' ) );
 		} catch ( \Throwable $e ) {
@@ -1329,6 +1382,18 @@ class ExtensibleAbilities {
 	 */
 	public static function get_after_save( string $resource_name ): array {
 		return self::$after_save[ $resource_name ] ?? array();
+	}
+
+	/**
+	 * After-complete callbacks of a resource.
+	 *
+	 * @internal
+	 *
+	 * @param string $resource_name Resource.
+	 * @return array<int, array<string, mixed>>
+	 */
+	public static function get_after_complete( string $resource_name ): array {
+		return self::$after_complete[ $resource_name ] ?? array();
 	}
 
 	/**
