@@ -65,6 +65,7 @@ const Block = ( props: BlockProps ): JSX.Element | null => {
 		isDescendentOfSingleProductTemplate,
 		product: productEntity,
 		isAdmin,
+		children,
 	} = props;
 	const { parentClassName } = useInnerBlockLayoutContext();
 	const { product } = useProductDataContext( {
@@ -101,13 +102,17 @@ const Block = ( props: BlockProps ): JSX.Element | null => {
 
 	if ( isDescendentOfSingleProductTemplate ) {
 		return (
-			<div className={ summaryClassName }>
+			<div
+				className={ clsx( summaryClassName, styleProps.className ) }
+				style={ styleProps.style }
+			>
 				<p>
 					{ __(
 						'This block displays the product summary and all its customizations.',
 						'woocommerce'
 					) }
 				</p>
+				{ children }
 			</div>
 		);
 	}
@@ -127,8 +132,38 @@ const Block = ( props: BlockProps ): JSX.Element | null => {
 
 	if ( ! source ) {
 		return isDescendantOfAllProducts ? null : (
-			<div className={ summaryClassName }>
+			<div
+				className={ clsx( summaryClassName, styleProps.className ) }
+				style={ styleProps.style }
+			>
 				<p>{ __( 'No product summary to show.', 'woocommerce' ) }</p>
+				{ children }
+			</div>
+		);
+	}
+
+	const summaryProps = {
+		className: clsx( className, styleProps.className, summaryClassName, {
+			'wp-block-woocommerce-product-summary': isDescendantOfAllProducts,
+			[ `${ parentClassName }__product-summary` ]: parentClassName,
+		} ),
+		style: styleProps.style,
+	};
+	const summary = (
+		<Summary
+			source={ source }
+			maxLength={ maxLength }
+			countType={ blocksConfig.wordCountType || 'words' }
+		/>
+	);
+
+	// The editor passes the "Read more" link as children. It goes inside the
+	// styled element, as the storefront renders it.
+	if ( children ) {
+		return (
+			<div { ...summaryProps }>
+				{ summary }
+				{ children }
 			</div>
 		);
 	}
@@ -136,21 +171,10 @@ const Block = ( props: BlockProps ): JSX.Element | null => {
 	return (
 		<>
 			<Summary
-				className={ clsx(
-					className,
-					styleProps.className,
-					summaryClassName,
-					{
-						'wp-block-woocommerce-product-summary':
-							isDescendantOfAllProducts,
-						[ `${ parentClassName }__product-summary` ]:
-							parentClassName,
-					}
-				) }
+				{ ...summaryProps }
 				source={ source }
 				maxLength={ maxLength }
 				countType={ blocksConfig.wordCountType || 'words' }
-				style={ styleProps.style }
 			/>
 			{ isDescendantOfAllProducts &&
 			showLink &&

@@ -128,18 +128,16 @@ const LinkToDescription = ( {
 	setAttributes,
 }: ControlProps< 'linkText' > ) => {
 	return (
-		<p>
-			<RichText
-				identifier="linkToDescription"
-				className="wc-block-components-product-summary__more-link"
-				tagName="a"
-				aria-label={ __( '“Read more” link text', 'woocommerce' ) }
-				placeholder={ __( 'Add "read more" link text', 'woocommerce' ) }
-				value={ linkText }
-				onChange={ ( value ) => setAttributes( { linkText: value } ) }
-				withoutInteractiveFormatting
-			/>
-		</p>
+		<RichText
+			identifier="linkToDescription"
+			className="wc-block-components-product-summary__more-link"
+			tagName="a"
+			aria-label={ __( '“Read more” link text', 'woocommerce' ) }
+			placeholder={ __( 'Add "read more" link text', 'woocommerce' ) }
+			value={ linkText }
+			onChange={ ( value ) => setAttributes( { linkText: value } ) }
+			withoutInteractiveFormatting
+		/>
 	);
 };
 
@@ -177,7 +175,14 @@ const Edit = ( {
 					isDescendentOfSingleProductTemplate
 				}
 				product={ product }
-			/>
+			>
+				{ ! isDescendantOfAllProducts && showLink && (
+					<LinkToDescription
+						linkText={ linkText }
+						setAttributes={ setAttributes }
+					/>
+				) }
+			</Block>
 			<InspectorControls>
 				<ToolsPanel
 					label={ __( 'Settings', 'woocommerce' ) }
@@ -202,12 +207,6 @@ const Edit = ( {
 					) }
 				</ToolsPanel>
 			</InspectorControls>
-			{ ! isDescendantOfAllProducts && showLink && (
-				<LinkToDescription
-					linkText={ linkText }
-					setAttributes={ setAttributes }
-				/>
-			) }
 		</div>
 	);
 };
