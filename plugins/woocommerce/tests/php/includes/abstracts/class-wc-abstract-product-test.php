@@ -650,4 +650,50 @@ class WC_Abstract_Product_Test extends WC_Unit_Test_Case {
 		$this->assertSame( 'ZZ', $sut->get_customs_country_of_origin( 'edit' ), 'An invalid stored country should be read without throwing.' );
 		$this->assertSame( $description, $sut->get_customs_description( 'edit' ), 'An over-long stored description should be read without throwing.' );
 	}
+
+	/**
+	 * @testdox Shows a price without tax rounded like the cart total, not lowered by float noise, wherever it's shown.
+	 */
+	public function test_prices_without_tax_round_like_the_cart_total(): void {
+		update_option( 'woocommerce_calc_taxes', 'yes' );
+		update_option( 'woocommerce_prices_include_tax', 'yes' );
+		update_option( 'woocommerce_tax_display_shop', 'excl' );
+		update_option( 'woocommerce_tax_display_cart', 'excl' );
+		WC_Tax::_insert_tax_rate(
+			array(
+				'tax_rate_country'  => '',
+				'tax_rate'          => '20.0000',
+				'tax_rate_name'     => 'VAT',
+				'tax_rate_priority' => '1',
+				'tax_rate_order'    => '1',
+				'tax_rate_class'    => '',
+			)
+		);
+		// 1.41 less 20% VAT is 1.175, which floats store as 1.17499…; since PHP 8.4, wc_price() shows that as 1.17.
+		$product = WC_Helper_Product::create_simple_product( true, array( 'regular_price' => '1.41' ) );
+		$on_sale = WC_Helper_Product::create_simple_product(
+			true,
+			array(
+				'regular_price' => '1.50',
+				'sale_price'    => '1.41',
+			)
+		);
+
+		$price_html = $product->get_price_html();
+		$sale_html  = $on_sale->get_price_html();
+		$cart_price = WC()->cart->get_product_price( $product );
+		$cart_row   = WC()->cart->get_product_subtotal( $product, 1 );
+		update_option( 'woocommerce_price_display_suffix', '{price_excluding_tax}' );
+		$suffix = $product->get_price_suffix();
+
+		update_option( 'woocommerce_price_display_suffix', '' );
+		update_option( 'woocommerce_calc_taxes', 'no' );
+		update_option( 'woocommerce_prices_include_tax', 'no' );
+
+		$this->assertSame( wc_price( 1.18 ), $price_html, 'Product page price' );
+		$this->assertSame( wc_format_sale_price( 1.25, 1.18 ), $sale_html, 'Product page sale price' );
+		$this->assertSame( wc_price( 1.18 ), $cart_price, 'Cart unit price' );
+		$this->assertSame( wc_price( 1.18 ), $cart_row, 'Cart row total for 1' );
+		$this->assertSame( ' <small class="woocommerce-price-suffix">' . wc_price( 1.18 ) . '</small>', $suffix, 'Price suffix' );
+	}
 }
