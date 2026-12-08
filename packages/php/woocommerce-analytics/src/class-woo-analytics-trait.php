@@ -54,12 +54,12 @@ trait Woo_Analytics_Trait {
 	protected $additional_blocks_on_checkout_page;
 
 	/**
-	 *  Locks Add to Cart Events Tracking in the current request avoiding duplications.
-	 *  i.e. If update_cart and add_to_cart actions happens in the same request.
+	 * Cart item whose quantity increase was just recorded as add_to_cart. WC_Cart::add_to_cart()
+	 * fires woocommerce_add_to_cart for that same item right after, which must not count twice.
 	 *
-	 *  @var bool If true. Cart events are locked for the current request.
+	 * @var string|null
 	 */
-	protected $lock_add_to_cart_events = false;
+	protected $add_to_cart_recorded_key = null;
 
 	/**
 	 * Format Cart Items or Order Items to an array

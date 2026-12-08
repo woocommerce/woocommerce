@@ -26,6 +26,15 @@ class Universal_Test extends BaseTestCase {
 	}
 
 	/**
+	 * Drop the visitor cookie and any queued pixels a test left behind.
+	 */
+	public function tear_down(): void {
+		unset( $_COOKIE['tk_ai'] );
+		$this->reset_pixel_batch_queue();
+		parent::tear_down();
+	}
+
+	/**
 	 * @testdox Collects additional blocks outside the main WooCommerce block.
 	 *
 	 * @param string   $page             Page to scan.
@@ -186,6 +195,68 @@ class Universal_Test extends BaseTestCase {
 		$universal->capture_cart_quantity_update( 'unknown_key', 2, 1, $cart );
 
 		$this->assertSame( array(), $this->get_pixel_batch_queue(), 'No pixel should be queued when the cart item is missing.' );
+	}
+
+	/**
+	 * A grouped product form or Store API batch that adds A (already in the cart) and then B
+	 * in one request must record add_to_cart for both.
+	 */
+	public function test_add_to_cart_after_another_items_quantity_increase_is_recorded(): void {
+		$cart                = new \stdClass();
+		$cart->cart_contents = array( 'key_a' => array( 'product_id' => 10 ) );
+
+		$_COOKIE['tk_ai'] = 'test-visitor-id-1234567890ab';
+		$this->reset_pixel_batch_queue();
+
+		$universal = new Universal();
+		$universal->capture_cart_quantity_update( 'key_a', 2, 1, $cart );
+		$universal->capture_add_to_cart( 'key_a', 10, 1, 0, array(), array() );
+		$universal->capture_add_to_cart( 'key_b', 20, 1, 0, array(), array() );
+
+		$this->assertSame( array( '10', '20' ), $this->get_queued_add_to_cart_product_ids() );
+	}
+
+	/**
+	 * WC_Cart::add_to_cart() on an item already in the cart fires the quantity update and then
+	 * woocommerce_add_to_cart for the same key: that is one add, recorded once.
+	 */
+	public function test_add_to_cart_for_the_item_whose_quantity_increase_was_recorded_is_skipped(): void {
+		$cart                = new \stdClass();
+		$cart->cart_contents = array( 'key_a' => array( 'product_id' => 10 ) );
+
+		$_COOKIE['tk_ai'] = 'test-visitor-id-1234567890ab';
+		$this->reset_pixel_batch_queue();
+
+		$universal = new Universal();
+		$universal->capture_cart_quantity_update( 'key_a', 2, 1, $cart );
+		$universal->capture_add_to_cart( 'key_a', 10, 1, 0, array(), array() );
+
+		$this->assertSame( array( '10' ), $this->get_queued_add_to_cart_product_ids() );
+	}
+
+	/**
+	 * After a quantity increase, removing the item and adding it back in the same request is a
+	 * new add, even though the cart item key is the same.
+	 */
+	public function test_add_to_cart_after_the_increased_item_is_removed_is_recorded(): void {
+		$cart                        = new \stdClass();
+		$cart->cart_contents         = array( 'key_a' => array( 'product_id' => 10 ) );
+		$cart->removed_cart_contents = array(
+			'key_a' => array(
+				'product_id' => 10,
+				'quantity'   => 2,
+			),
+		);
+
+		$_COOKIE['tk_ai'] = 'test-visitor-id-1234567890ab';
+		$this->reset_pixel_batch_queue();
+
+		$universal = new Universal();
+		$universal->capture_cart_quantity_update( 'key_a', 2, 1, $cart );
+		$universal->capture_remove_from_cart( 'key_a', $cart );
+		$universal->capture_add_to_cart( 'key_a', 10, 1, 0, array(), array() );
+
+		$this->assertSame( array( '10', '10' ), $this->get_queued_add_to_cart_product_ids() );
 	}
 
 	/**
@@ -465,5 +536,20 @@ class Universal_Test extends BaseTestCase {
 		$property   = $reflection->getProperty( 'pixel_batch_queue' );
 		$property->setAccessible( true );
 		return $property->getValue();
+	}
+
+	/**
+	 * Product ids of the queued add_to_cart pixels, in the order they were recorded.
+	 *
+	 * @return string[]
+	 */
+	private function get_queued_add_to_cart_product_ids(): array {
+		$add_to_cart = array_filter(
+			$this->queued_pixel_props(),
+			static function ( $props ) {
+				return 'woocommerceanalytics_add_to_cart' === ( $props['_en'] ?? '' );
+			}
+		);
+		return array_values( array_column( $add_to_cart, 'pi' ) );
 	}
 }
