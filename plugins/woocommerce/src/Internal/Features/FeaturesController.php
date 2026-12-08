@@ -719,8 +719,9 @@ class FeaturesController {
 				),
 				'option_key'                   => StockNotifications::ENABLE_OPTION_NAME,
 				'enabled_by_default'           => false,
-				'is_experimental'              => true,
-				'disable_ui'                   => false,
+				'is_experimental'              => false,
+				// Toggled from Settings > Products > Inventory instead.
+				'disable_ui'                   => true,
 				'default_plugin_compatibility' => FeaturePluginCompatibility::COMPATIBLE,
 			),
 			BlockEditorUnifiedAssets::FEATURE_NAME => array(
@@ -923,6 +924,9 @@ class FeaturesController {
 		}
 		if ( 'email_improvements' === $feature_id && $this->is_preview_email_improvements_enabled() ) {
 			return true;
+		}
+		if ( StockNotifications::FEATURE_NAME === $feature_id ) {
+			return StockNotifications::is_enabled_before_init();
 		}
 
 		$default_value = ! empty( $definition['enabled_by_default'] ) ? 'yes' : 'no';

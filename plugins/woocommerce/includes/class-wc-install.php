@@ -15,6 +15,7 @@ use Automattic\WooCommerce\Internal\TransientFiles\TransientFilesEngine;
 use Automattic\WooCommerce\Internal\DataStores\Orders\{ CustomOrdersTableController, DataSynchronizer, OrdersTableDataStore };
 use Automattic\WooCommerce\Internal\DataStores\StockNotifications\StockNotificationsDataStore;
 use Automattic\WooCommerce\Internal\Features\FeaturesController;
+use Automattic\WooCommerce\Internal\StockNotifications\StockNotifications;
 use Automattic\WooCommerce\Internal\ProductAttributesLookup\DataRegenerator;
 use Automattic\WooCommerce\Internal\Ucp\UcpDiscovery;
 use Automattic\WooCommerce\Internal\ProductDownloads\ApprovedDirectories\Synchronize as Download_Directories_Sync;
@@ -424,7 +425,7 @@ class WC_Install {
 		add_action( 'woocommerce_newly_installed', array( __CLASS__, 'maybe_enable_hpos' ), 20 );
 		add_action( 'woocommerce_newly_installed', array( __CLASS__, 'add_coming_soon_option' ), 20 );
 		add_action( 'woocommerce_newly_installed', array( __CLASS__, 'enable_email_improvements_for_newly_installed' ), 20 );
-		add_action( 'woocommerce_newly_installed', array( __CLASS__, 'enable_customer_stock_notifications_signups' ), 20 );
+		add_action( 'woocommerce_newly_installed', array( __CLASS__, 'enable_customer_stock_notifications_for_newly_installed' ), 20 );
 		add_action( 'woocommerce_newly_installed', array( __CLASS__, 'enable_analytics_scheduled_import' ), 20 );
 		add_action( 'woocommerce_newly_installed', array( __CLASS__, 'enable_product_instance_caching_for_newly_installed' ), 20 );
 		add_action( 'woocommerce_newly_installed', array( __CLASS__, 'disable_legacy_variation_price_hash_for_newly_installed' ), 20 );
@@ -1278,6 +1279,17 @@ class WC_Install {
 
 		$settings = WC_Admin_Settings::get_settings_pages();
 
+		// Stores updating from before 11.5.0 that turned the experimental feature (or its alpha
+		// constant) on without saving sign-ups had them off. Keep them off instead of seeding the
+		// newer 'yes' default below. woocommerce_version still holds the pre-update version here.
+		$previous_version = get_option( 'woocommerce_version' );
+		if (
+			$previous_version && version_compare( $previous_version, '11.5.0', '<' )
+			&& ( 'yes' === get_option( StockNotifications::ENABLE_OPTION_NAME ) || Constants::is_true( 'WOOCOMMERCE_BIS_ALPHA_ENABLED' ) )
+		) {
+			add_option( 'woocommerce_customer_stock_notifications_allow_signups', 'no' );
+		}
+
 		foreach ( $settings as $section ) {
 			if ( ! is_a( $section, 'WC_Settings_Page' ) || ! method_exists( $section, 'get_settings' ) ) {
 				continue;
@@ -1367,14 +1379,16 @@ class WC_Install {
 	}
 
 	/**
-	 * Enable customer stock notifications signups by default for new shops.
+	 * Enable Back in Stock Notifications for new shops that manage stock.
 	 *
-	 * @since 0.0.0
+	 * @since 11.5.0
 	 *
 	 * @return void
 	 */
-	public static function enable_customer_stock_notifications_signups() {
-		update_option( 'woocommerce_customer_stock_notifications_allow_signups', 'yes' );
+	public static function enable_customer_stock_notifications_for_newly_installed() {
+		if ( StockNotifications::is_stock_management_enabled() ) {
+			update_option( StockNotifications::ENABLE_OPTION_NAME, 'yes' );
+		}
 	}
 
 	/**

@@ -127,6 +127,11 @@ class WC_Settings_Products_Test extends WC_Settings_Unit_Test_Case {
 			'woocommerce_notify_no_stock_amount'  => 'number',
 			'woocommerce_hide_out_of_stock_items' => 'checkbox',
 			'woocommerce_stock_format'            => 'select',
+			'woocommerce_feature_customer_stock_notifications_enabled' => 'checkbox',
+			'woocommerce_customer_stock_notifications_allow_signups' => 'checkbox',
+			'woocommerce_customer_stock_notifications_require_double_opt_in' => 'checkbox',
+			'woocommerce_customer_stock_notifications_unverified_deletions_days_threshold' => 'number',
+			'woocommerce_customer_stock_notifications_require_account' => 'checkbox',
 		);
 
 		$this->assertEquals( $expected, $setting_ids_and_types );

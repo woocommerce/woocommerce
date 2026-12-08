@@ -12,6 +12,8 @@ use Automattic\WooCommerce\Internal\StockNotifications\Emails\EmailActionControl
 use Automattic\WooCommerce\Internal\StockNotifications\StockSyncController;
 use Automattic\WooCommerce\Internal\StockNotifications\Privacy\PrivacyEraser;
 use Automattic\WooCommerce\Internal\StockNotifications\Emails\EmailManager;
+use Automattic\WooCommerce\Internal\StockNotifications\AsyncTasks\CycleStateService;
+use Automattic\WooCommerce\Internal\StockNotifications\AsyncTasks\JobManager;
 use Automattic\WooCommerce\Internal\StockNotifications\AsyncTasks\NotificationsProcessor;
 use Automattic\WooCommerce\Internal\StockNotifications\Admin\AdminManager;
 use Automattic\WooCommerce\Internal\StockNotifications\Admin\SettingsController;
@@ -19,7 +21,6 @@ use Automattic\WooCommerce\Internal\StockNotifications\Frontend\MyAccountEndpoin
 use Automattic\WooCommerce\Internal\StockNotifications\Frontend\ProductPageIntegration;
 use Automattic\WooCommerce\Internal\StockNotifications\Frontend\FormHandlerService;
 use Automattic\WooCommerce\Internal\StockNotifications\Frontend\NotificationManagementService;
-use Automattic\WooCommerce\Utilities\FeaturesUtil;
 
 /**
  * The controller for the stock notifications.
@@ -52,13 +53,15 @@ class StockNotifications implements RegisterHooksInterface {
 		add_action( 'init', array( $this, 'maybe_init_services' ), 1 );
 		add_action( 'woocommerce_installed', array( $this, 'on_install_or_update' ) );
 		add_action( FeaturesController::FEATURE_ENABLED_CHANGED_ACTION, array( $this, 'on_feature_enabled_changed' ), 10, 2 );
+		add_action( 'update_option_woocommerce_manage_stock', array( $this, 'on_manage_stock_changed' ), 10, 2 );
+		add_filter( 'woocommerce_admin_settings_sanitize_option_woocommerce_customer_stock_notifications_unverified_deletions_days_threshold', array( SettingsController::class, 'sanitize_unverified_deletion_days_threshold' ) );
 	}
 
 	/**
 	 * Set up the data retention tasks when WooCommerce is installed or updated.
 	 */
 	public function on_install_or_update() {
-		if ( ! self::is_enabled() ) {
+		if ( ! self::is_enabled_before_init() ) {
 			return;
 		}
 
@@ -68,8 +71,8 @@ class StockNotifications implements RegisterHooksInterface {
 	/**
 	 * Set up or tear down the feature's side effects when it is toggled.
 	 *
-	 * Toggling from the Features screen fires no install event, so the daily data
-	 * retention task and the rewrite rules have to be handled here.
+	 * Toggling the setting fires no install event, so the daily data retention task,
+	 * the rewrite rules and the queued notification jobs have to be handled here.
 	 *
 	 * Params are untyped and coerced in the body because any third-party code can
 	 * fire this action with fewer or differently-typed arguments.
@@ -84,8 +87,35 @@ class StockNotifications implements RegisterHooksInterface {
 			return;
 		}
 
-		$enabled = filter_var( $enabled, FILTER_VALIDATE_BOOLEAN );
+		$this->apply_enabled_state( filter_var( $enabled, FILTER_VALIDATE_BOOLEAN ) && self::is_stock_management_enabled() );
+	}
 
+	/**
+	 * Set up or tear down the feature's side effects when stock management is toggled,
+	 * since the feature only runs while stock is managed.
+	 *
+	 * @param mixed $old_value The previous option value.
+	 * @param mixed $value     The new option value.
+	 *
+	 * @internal
+	 */
+	public function on_manage_stock_changed( $old_value, $value ): void {
+		if ( 'yes' !== get_option( self::ENABLE_OPTION_NAME, 'no' ) ) {
+			return;
+		}
+
+		$this->apply_enabled_state( 'yes' === $value );
+	}
+
+	/**
+	 * Apply the side effects of the feature turning on or off.
+	 *
+	 * Sign-ups and notification data are kept on disable; only scheduled work is cleared.
+	 * Cancelled sends are not re-queued on enable: they go out on the next restock.
+	 *
+	 * @param bool $enabled Whether the feature is now effectively enabled.
+	 */
+	private function apply_enabled_state( bool $enabled ): void {
 		// The My Account endpoint appears or disappears with the feature.
 		update_option( 'woocommerce_queue_flush_rewrite_rules', 'yes' );
 
@@ -95,6 +125,8 @@ class StockNotifications implements RegisterHooksInterface {
 			$data_retention_controller->on_woo_install_or_update();
 		} else {
 			$data_retention_controller->clear_daily_task();
+			WC()->queue()->cancel_all( '', array(), JobManager::AS_JOB_GROUP );
+			wc_get_container()->get( CycleStateService::class )->clear_all_cycle_states();
 		}
 	}
 
@@ -107,7 +139,7 @@ class StockNotifications implements RegisterHooksInterface {
 	 * @internal
 	 */
 	public function maybe_init_services(): void {
-		if ( ! self::is_enabled() ) {
+		if ( ! self::is_enabled_before_init() ) {
 			return;
 		}
 
@@ -191,31 +223,29 @@ class StockNotifications implements RegisterHooksInterface {
 	}
 
 	/**
-	 * Check whether the feature is enabled.
-	 *
-	 * Must not run before `init`: feature_is_enabled() builds the translated feature
-	 * definitions on first use. Every caller is hooked at `init` or later.
-	 *
-	 * @return bool
-	 */
-	private static function is_enabled(): bool {
-		return FeaturesUtil::feature_is_enabled( self::FEATURE_NAME ) || self::is_alpha_enabled();
-	}
-
-	/**
 	 * Check whether the feature is enabled, without going through the features controller.
 	 *
-	 * Reads the feature option directly, so it is safe in callbacks that can run before
-	 * `init`, such as `woocommerce_data_stores`: feature_is_enabled() would build the
-	 * translated feature definitions too early. Also honours the alpha constant, so it is
-	 * the single gate for code outside this class, such as the Analytics report routes,
-	 * menu item and data stores.
+	 * Reads the options directly, so it is safe in callbacks that can run before `init`,
+	 * such as `woocommerce_data_stores`: feature_is_enabled() would build the translated
+	 * feature definitions too early. The feature only runs while stock is managed. Also
+	 * honours the alpha constant, so it is the single gate for code outside this class,
+	 * such as the Analytics report routes, menu item and data stores.
 	 *
 	 * @internal
 	 * @return bool
 	 */
 	public static function is_enabled_before_init(): bool {
-		return 'yes' === get_option( self::ENABLE_OPTION_NAME, 'no' ) || self::is_alpha_enabled();
+		return ( 'yes' === get_option( self::ENABLE_OPTION_NAME, 'no' ) || self::is_alpha_enabled() ) && self::is_stock_management_enabled();
+	}
+
+	/**
+	 * Check whether stock management is enabled, which the feature depends on.
+	 *
+	 * @internal
+	 * @return bool
+	 */
+	public static function is_stock_management_enabled(): bool {
+		return 'yes' === get_option( 'woocommerce_manage_stock', 'yes' );
 	}
 
 	/**
@@ -223,8 +253,8 @@ class StockNotifications implements RegisterHooksInterface {
 	 *
 	 * Only bridges the gap until wc_update_1120_migrate_stock_notifications_alpha_constant()
 	 * has copied the constant into the feature option. The database version is bumped
-	 * after every 11.2.0 callback has run, so once it reaches 11.2.0 the Features screen
-	 * toggle is the only switch.
+	 * after every 11.2.0 callback has run, so once it reaches 11.2.0 the Inventory setting
+	 * is the only switch.
 	 *
 	 * @return bool
 	 */
