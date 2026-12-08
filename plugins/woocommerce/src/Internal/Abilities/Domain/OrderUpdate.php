@@ -83,12 +83,12 @@ class OrderUpdate extends ActionableAbility {
 	}
 
 	/**
-	 * The ability writes no extension fields and runs no validators for now, with the feature on or off.
+	 * The call stages the order in memory and fires the phase-named actions.
 	 *
 	 * @return bool
 	 */
-	protected function is_extensible(): bool {
-		return false;
+	protected function stages_order(): bool {
+		return true;
 	}
 
 	/**

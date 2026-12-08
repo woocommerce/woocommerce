@@ -834,6 +834,7 @@ final class WooCommerce {
 		 * Core traits.
 		 */
 		include_once WC_ABSPATH . 'includes/traits/trait-wc-item-totals.php';
+		include_once WC_ABSPATH . 'includes/traits/trait-wc-order-phase-hooks.php';
 
 		/**
 		 * Abstract classes.
