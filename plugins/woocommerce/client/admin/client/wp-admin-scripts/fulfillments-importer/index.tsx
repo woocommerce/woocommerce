@@ -51,9 +51,9 @@ const container = document.getElementById(
 );
 
 if ( container ) {
-	// The button goes after the "Add order" link, like the Import and Export
-	// buttons on the products list. A user who cannot add orders has no link
-	// and gets no button.
+	// The button goes after the link that adds an order, like the Import and
+	// Export buttons on the products list. A user who cannot add orders has no
+	// link and gets no button.
 	const addOrderLink = document.querySelector( '.wrap .page-title-action' );
 	let buttonSlot: HTMLElement | null = null;
 	if ( addOrderLink ) {

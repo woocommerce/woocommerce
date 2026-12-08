@@ -33,15 +33,6 @@
 			inset-inline-start: 0;
 		}
 	}
-
-	// The admin bar scrolls away with the page, so cover the whole screen.
-	@media (max-width: $break-small) {
-		&,
-		.folded &,
-		.auto-fold & {
-			inset-block-start: 0;
-		}
-	}
 }
 
 .woocommerce-fulfillment-importer-modal.components-modal__frame {
