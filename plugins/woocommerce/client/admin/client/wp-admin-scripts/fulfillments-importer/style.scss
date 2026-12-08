@@ -5,6 +5,9 @@
 .woocommerce-fulfillment-importer-overlay.components-modal__screen-overlay {
 	inset-block-start: $adminbar-height;
 	inset-inline-start: $admin-menu-width;
+	// Under the admin menu (9990), so its submenus and the admin bar menus open
+	// over the wizard.
+	z-index: 9989;
 	background-color: transparent;
 
 	// The user collapsed the menu.
@@ -19,13 +22,15 @@
 		}
 	}
 
-	// The menu is hidden and the admin bar is taller.
+	// The menu is hidden and opens from the admin bar, where it would end up
+	// under the wizard. Fill the whole screen, as the modal does on its own.
 	@media (max-width: $break-medium) {
 		&,
 		.folded &,
 		.auto-fold & {
-			inset-block-start: $adminbar-height-mobile;
+			inset-block-start: 0;
 			inset-inline-start: 0;
+			z-index: 100000;
 		}
 	}
 }
