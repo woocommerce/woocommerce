@@ -4,6 +4,7 @@ declare( strict_types = 1 );
 namespace Automattic\WooCommerce\Tests\Internal\StockNotifications;
 
 use Automattic\WooCommerce\Internal\StockNotifications\Notification;
+use Automattic\WooCommerce\Internal\StockNotifications\StockNotifications;
 use Automattic\WooCommerce\Internal\StockNotifications\StockSyncController;
 use Automattic\WooCommerce\Internal\StockNotifications\Enums\NotificationStatus;
 use Automattic\WooCommerce\Enums\ProductStockStatus;
@@ -82,6 +83,28 @@ class StockSyncControllerTests extends \WC_Unit_Test_Case {
 		);
 		$this->sut->process_queue();
 		$this->assertContains( $product->get_id(), $run_product_ids );
+	}
+
+	/**
+	 * @testdox A restock queued before the feature is turned off in the same request schedules no batch.
+	 */
+	public function test_process_queue_schedules_nothing_once_disabled(): void {
+		$product = \WC_Helper_Product::create_simple_product( true, array( 'stock_status' => ProductStockStatus::OUT_OF_STOCK ) );
+		$notification = new Notification();
+		$notification->set_product_id( $product->get_id() );
+		$notification->set_user_id( 1 );
+		$notification->set_status( NotificationStatus::ACTIVE );
+		$notification->save();
+
+		$product->set_stock_status( ProductStockStatus::IN_STOCK );
+		$product->save();
+		$this->assertArrayHasKey( $product->get_id(), $this->get_private_property( $this->sut, 'queue' ) );
+
+		update_option( StockNotifications::ENABLE_OPTION_NAME, 'no' );
+		$this->sut->process_queue();
+
+		$this->assertEmpty( $this->get_private_property( $this->sut, 'queue' ) );
+		$this->assertNull( WC()->queue()->get_next( JobManager::AS_JOB_SEND_STOCK_NOTIFICATIONS, array( 'product_id' => $product->get_id() ), JobManager::AS_JOB_GROUP ) );
 	}
 
 	/**
