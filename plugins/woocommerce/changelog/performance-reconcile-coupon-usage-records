@@ -1,4 +1,0 @@
-Significance: minor
-Type: performance
-
-Avoid rewriting unchanged coupon usage records when updating usage history.
