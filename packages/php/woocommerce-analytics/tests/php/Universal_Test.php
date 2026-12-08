@@ -260,6 +260,36 @@ class Universal_Test extends BaseTestCase {
 	}
 
 	/**
+	 * Another plugin's woocommerce_add_to_cart callback that runs before ours and adds a product
+	 * (a gift, a bundled child) must not make the outer re-add count twice.
+	 *
+	 * @testWith ["new"]
+	 *           ["already in cart"]
+	 *
+	 * @param string $nested_item Whether the nested product is new or already in the cart.
+	 */
+	public function test_add_to_cart_nested_in_another_add_is_recorded_once_each( string $nested_item ): void {
+		$cart                = new \stdClass();
+		$cart->cart_contents = array(
+			'key_a' => array( 'product_id' => 10 ),
+			'key_c' => array( 'product_id' => 30 ),
+		);
+
+		$_COOKIE['tk_ai'] = 'test-visitor-id-1234567890ab';
+		$this->reset_pixel_batch_queue();
+
+		$universal = new Universal();
+		$universal->capture_cart_quantity_update( 'key_a', 2, 1, $cart );
+		if ( 'already in cart' === $nested_item ) {
+			$universal->capture_cart_quantity_update( 'key_c', 2, 1, $cart );
+		}
+		$universal->capture_add_to_cart( 'key_c', 30, 1, 0, array(), array() );
+		$universal->capture_add_to_cart( 'key_a', 10, 1, 0, array(), array() );
+
+		$this->assertSame( array( '10', '30' ), $this->get_queued_add_to_cart_product_ids() );
+	}
+
+	/**
 	 * Universal consumes Woo_Analytics_Trait, whose get_common_properties()
 	 * and get_page_common_properties() both fire
 	 * jetpack_woocommerce_analytics_event_props with three arguments. A

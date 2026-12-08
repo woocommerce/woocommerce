@@ -180,7 +180,7 @@ class Universal {
 	 * @return void
 	 */
 	public function capture_remove_from_cart( $cart_item_key, $cart ) {
-		$this->add_to_cart_recorded_key = null;
+		unset( $this->add_to_cart_recorded_keys[ $cart_item_key ] );
 
 		$item = $cart->removed_cart_contents[ $cart_item_key ] ?? null;
 
@@ -210,8 +210,6 @@ class Universal {
 	 * @return void
 	 */
 	public function capture_cart_quantity_update( $cart_item_key, $quantity, $old_quantity, $cart ) {
-		$this->add_to_cart_recorded_key = null;
-
 		if ( ! isset( $cart->cart_contents[ $cart_item_key ]['product_id'] ) ) {
 			return;
 		}
@@ -227,7 +225,7 @@ class Universal {
 					)
 				)
 			);
-			$this->add_to_cart_recorded_key = $cart_item_key;
+			$this->add_to_cart_recorded_keys[ $cart_item_key ] = true;
 			return;
 		}
 
@@ -476,9 +474,8 @@ class Universal {
 	 * @param array  $cart_item_data Other cart data.
 	 */
 	public function capture_add_to_cart( $cart_item_key, $product_id, $quantity, $variation_id, $variation, $cart_item_data ) { // phpcs:ignore VariableAnalysis.CodeAnalysis.VariableAnalysis.UnusedVariable
-		$already_recorded               = $cart_item_key === $this->add_to_cart_recorded_key;
-		$this->add_to_cart_recorded_key = null;
-		if ( $already_recorded ) {
+		if ( isset( $this->add_to_cart_recorded_keys[ $cart_item_key ] ) ) {
+			unset( $this->add_to_cart_recorded_keys[ $cart_item_key ] );
 			return;
 		}
 		WC_Analytics_Tracking::record_event(

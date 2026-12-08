@@ -54,12 +54,12 @@ trait Woo_Analytics_Trait {
 	protected $additional_blocks_on_checkout_page;
 
 	/**
-	 * Cart item whose quantity increase was just recorded as add_to_cart. WC_Cart::add_to_cart()
-	 * fires woocommerce_add_to_cart for that same item right after, which must not count twice.
+	 * Cart item keys whose quantity increase was recorded as add_to_cart. WC_Cart::add_to_cart()
+	 * then fires woocommerce_add_to_cart for the same key, which must not count twice.
 	 *
-	 * @var string|null
+	 * @var array<string, true>
 	 */
-	protected $add_to_cart_recorded_key = null;
+	protected $add_to_cart_recorded_keys = array();
 
 	/**
 	 * Format Cart Items or Order Items to an array
