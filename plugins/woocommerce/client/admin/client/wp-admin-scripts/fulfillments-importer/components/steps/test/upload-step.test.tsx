@@ -372,7 +372,6 @@ describe( 'UploadStep', () => {
 		window.wcFulfillmentsImporterSettings = {
 			importRoute: '/wc/v3/fulfillments/import',
 			maxRows: '2500',
-			providers: [],
 		};
 
 		renderStep();

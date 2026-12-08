@@ -121,7 +121,6 @@ describe( 'ImportStep mounted again with the wizard state', () => {
 			importRoute: '/wc/v3/fulfillments/import',
 			chunkSize: '2',
 			maxRows: '5000',
-			providers: [],
 		};
 	} );
 
