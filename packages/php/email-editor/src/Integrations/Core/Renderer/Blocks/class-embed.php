@@ -13,6 +13,7 @@ use Automattic\WooCommerce\EmailEditor\Integrations\Core\Renderer\Blocks\Audio;
 use Automattic\WooCommerce\EmailEditor\Integrations\Core\Renderer\Blocks\Video;
 use Automattic\WooCommerce\EmailEditor\Integrations\Utils\Dom_Document_Helper;
 use Automattic\WooCommerce\EmailEditor\Integrations\Utils\Html_Processing_Helper;
+use Automattic\WooCommerce\EmailEditor\Integrations\Utils\Styles_Helper;
 use Automattic\WooCommerce\EmailEditor\Integrations\Utils\Table_Wrapper_Helper;
 
 /**
@@ -268,12 +269,17 @@ class Embed extends Abstract_Block_Renderer {
 			return null;
 		}
 
-		$style = $html->get_attribute( 'style' );
-		if ( is_string( $style ) && preg_match( '/(?:^|;)\s*text-align\s*:\s*(left|center|right)\b/i', $style, $style_matches ) ) {
-			return strtolower( $style_matches[1] );
+		$alignments = array( 'left', 'center', 'right' );
+		$style      = $html->get_attribute( 'style' );
+		if ( is_string( $style ) ) {
+			$text_align = Styles_Helper::parse_styles_to_array( $style )['text-align'] ?? '';
+			$text_align = strtolower( trim( str_ireplace( '!important', '', $text_align ) ) );
+			if ( in_array( $text_align, $alignments, true ) ) {
+				return $text_align;
+			}
 		}
 
-		foreach ( array( 'left', 'center', 'right' ) as $alignment ) {
+		foreach ( $alignments as $alignment ) {
 			if ( $html->has_class( 'has-text-align-' . $alignment ) ) {
 				return $alignment;
 			}

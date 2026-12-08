@@ -689,6 +689,7 @@ class Embed_Test extends \Email_Editor_Integration_Test_Case {
 	 * Test that an embed caption keeps the text alignment it sets itself.
 	 *
 	 * @testWith ["class=\"wp-element-caption\" style=\"text-align:center\"", "center"]
+	 *           ["class=\"wp-element-caption\" style=\"text-align:left;text-align:center\"", "center"]
 	 *           ["class=\"wp-element-caption has-text-align-center\"", "center"]
 	 *           ["class=\"wp-element-caption has-text-align-right\"", "right"]
 	 *
