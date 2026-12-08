@@ -78,8 +78,12 @@
 		align-items: flex-end;
 	}
 
-	.wc-block-components-product-button__button {
+	// Zero specificity, so a border set in Global Styles still applies.
+	@at-root :where(.wp-block-button.wc-block-components-product-button .wc-block-components-product-button__button) {
 		border-style: none;
+	}
+
+	.wc-block-components-product-button__button {
 		display: inline-flex;
 		justify-content: center;
 		white-space: normal;
