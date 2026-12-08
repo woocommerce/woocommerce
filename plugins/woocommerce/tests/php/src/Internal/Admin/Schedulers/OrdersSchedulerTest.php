@@ -788,6 +788,48 @@ class OrdersSchedulerTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox The catch-up batch imports orders changed before the switch, even when switching back to scheduled resets the cursor first.
+	 */
+	public function test_catchup_batch_imports_orders_changed_before_a_quick_switch_back(): void {
+		global $wpdb;
+		$this->clear_scheduled_batch_processor();
+		update_option( OrdersScheduler::LAST_PROCESSED_ORDER_DATE_OPTION, '2000-01-01 00:00:00', false );
+		update_option( OrdersScheduler::LAST_PROCESSED_ORDER_ID_OPTION, 0, false );
+
+		$order = \WC_Helper_Order::create_order();
+		$order->save();
+		$changed_at = gmdate( 'Y-m-d H:i:s', time() - 10 * MINUTE_IN_SECONDS );
+		if ( OrderUtil::custom_orders_table_usage_is_enabled() ) {
+			$wpdb->update( "{$wpdb->prefix}wc_orders", array( 'date_updated_gmt' => $changed_at ), array( 'id' => $order->get_id() ) );
+		} else {
+			$wpdb->update( $wpdb->posts, array( 'post_modified_gmt' => $changed_at ), array( 'ID' => $order->get_id() ) );
+		}
+		$wpdb->delete( "{$wpdb->prefix}wc_order_stats", array( 'order_id' => $order->get_id() ) );
+
+		OrdersScheduler::handle_scheduled_import_option_change( 'yes', 'no' );
+		OrdersScheduler::handle_scheduled_import_option_change( 'no', 'yes' );
+
+		$action_hook = OrdersScheduler::get_action( 'process_pending_batch' );
+		$catch_up    = array_values(
+			array_filter(
+				as_get_scheduled_actions(
+					array(
+						'hook'   => $action_hook,
+						'status' => \ActionScheduler_Store::STATUS_PENDING,
+						'group'  => OrdersScheduler::$group,
+					)
+				),
+				fn( $action ) => array() !== $action->get_args()
+			)
+		);
+		$this->assertCount( 1, $catch_up, 'The catch-up batch should still be pending when switching back' );
+
+		OrdersScheduler::process_pending_batch( ...$catch_up[0]->get_args() );
+
+		$this->assertContains( $order->get_id(), $this->get_imported_order_ids() );
+	}
+
+	/**
 	 * Test that handle_scheduled_import_option_change does nothing for other transitions.
 	 */
 	public function test_handle_scheduled_import_option_change_ignores_other_transitions() {
