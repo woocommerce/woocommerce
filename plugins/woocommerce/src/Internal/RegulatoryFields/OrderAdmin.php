@@ -108,7 +108,10 @@ class OrderAdmin implements RegisterHooksInterface {
 
 		$has_changed_value = false;
 
-		foreach ( array_keys( $this->get_order_fields( $order ) ) as $input_id ) {
+		// All fields, not only the ones that apply: the address was saved first and may have moved the order to another country.
+		foreach ( array_keys( $this->regulatory_fields->get_all_fields() ) as $field_id ) {
+			$input_id = RegulatoryFields::META_PREFIX . $field_id;
+
 			// phpcs:ignore WordPress.Security.NonceVerification.Missing -- Nonce checked by the order screen before it fires this action.
 			if ( ! isset( $_POST[ $input_id ] ) ) {
 				continue;

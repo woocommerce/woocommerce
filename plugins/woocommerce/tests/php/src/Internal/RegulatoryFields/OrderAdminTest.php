@@ -183,6 +183,21 @@ class OrderAdminTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should store a submitted value when the address save before it moved the order away from Brazil.
+	 */
+	public function test_save_stores_value_after_country_changed_away_from_brazil(): void {
+		$order_id = $this->create_brazil_order();
+		$order    = wc_get_order( $order_id );
+		$order->set_billing_country( 'US' );
+		$order->save();
+
+		$this->save_order_with_submitted_value( $order_id, '529.982.247-25' );
+
+		$this->assertSame( '52998224725', wc_get_order( $order_id )->get_meta( self::META_KEY ) );
+		$this->assertSame( array(), WC_Admin_Meta_Boxes::$meta_box_errors );
+	}
+
+	/**
 	 * @testdox Should keep the stored value when the order's customer is not a user of the current site, as Billing and Shipping are not saved either.
 	 */
 	public function test_save_keeps_value_when_customer_is_not_in_current_site(): void {
