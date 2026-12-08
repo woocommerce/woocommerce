@@ -223,6 +223,13 @@ class WC_Coupon_Data_Store_CPT extends WC_Data_Store_WP implements WC_Coupon_Dat
 			if ( doing_action( 'save_post' ) ) {
 				$GLOBALS['wpdb']->update( $GLOBALS['wpdb']->posts, $post_data, array( 'ID' => $coupon->get_id() ) );
 				clean_post_cache( $coupon->get_id() );
+
+				// This write fires no `post_updated`, so clear the lookups CouponCodeLookupInvalidator would on a rename.
+				if ( isset( $changes['code'] ) ) {
+					$invalidator = wc_get_container()->get( CouponCodeLookupInvalidator::class );
+					$invalidator->invalidate( (string) $coupon->get_data()['code'] );
+					$invalidator->invalidate( (string) $changes['code'] );
+				}
 			} else {
 				wp_update_post( PostDataSlashing::slash( array_merge( array( 'ID' => $coupon->get_id() ), $post_data ) ) );
 			}
@@ -1053,17 +1060,30 @@ class WC_Coupon_Data_Store_CPT extends WC_Data_Store_WP implements WC_Coupon_Dat
 	 * Return an array of IDs for for a specific coupon code.
 	 * Can return multiple to check for existence.
 	 *
+	 * The database collation can match codes that only look alike (`cafe` and `café`), so the
+	 * rows are checked again with wc_is_same_coupon(), the comparison the cart uses.
+	 *
 	 * @since 3.0.0
 	 * @param string $code Coupon code.
 	 * @return array Array of IDs.
 	 */
 	public function get_ids_by_code( $code ) {
 		global $wpdb;
-		return $wpdb->get_col(
+		$code = wc_sanitize_coupon_code( $code );
+		$rows = $wpdb->get_results(
 			$wpdb->prepare(
-				"SELECT ID FROM $wpdb->posts WHERE LOWER(post_title) = LOWER(%s) AND post_type = 'shop_coupon' AND post_status = 'publish' ORDER BY post_date DESC",
-				wc_sanitize_coupon_code( $code )
+				"SELECT ID, post_title FROM $wpdb->posts WHERE LOWER(post_title) = LOWER(%s) AND post_type = 'shop_coupon' AND post_status = 'publish' ORDER BY post_date DESC",
+				$code
 			)
 		);
+
+		$ids = array();
+		foreach ( $rows as $row ) {
+			if ( wc_is_same_coupon( $row->post_title, $code ) ) {
+				$ids[] = $row->ID;
+			}
+		}
+
+		return $ids;
 	}
 }

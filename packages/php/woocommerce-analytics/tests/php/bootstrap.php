@@ -14,6 +14,7 @@ require_once __DIR__ . '/../../vendor/autoload.php';
 require_once __DIR__ . '/mocks/woocommerce-functions.php';
 require_once __DIR__ . '/mocks/class-wc-order.php';
 require_once __DIR__ . '/mocks/class-wc-tracks.php';
+require_once __DIR__ . '/mocks/class-order-util.php';
 
 // A @runInSeparateProcess test runs from stdin with an empty SCRIPT_FILENAME, so wp_guess_url() warns on PHP 7.4.
 if ( empty( $_SERVER['SCRIPT_FILENAME'] ) ) {
