@@ -140,8 +140,9 @@ class BlocksSharedState {
 	 * @return array|null
 	 */
 	private static function maybe_load_empty_cart_state(): ?array {
+		// Skip if detected possible geolocation invariants: built-in and via wc_get_customer_default_location's filters.
 		$geolocation_inactive = in_array( get_option( 'woocommerce_default_customer_address' ), array( DefaultCustomerAddress::NO_DEFAULT, DefaultCustomerAddress::BASE ), true );
-		if ( $geolocation_inactive ) {
+		if ( $geolocation_inactive  && ! has_filter( 'woocommerce_customer_default_location' ) ) {
 			$cache_key    = sprintf( 'woocommerce_shared_cart_empty_state_%s_%s', WC_VERSION, get_woocommerce_currency() );
 			$cached_state = wp_cache_get( $cache_key, 'woocommerce' );
 			if ( false === $cached_state ) {
@@ -159,8 +160,7 @@ class BlocksSharedState {
 				}
 				// Personal data, cart errors and extensions data (can carry translatable strings, session-based values, configs and more) are not cacheable.
 				if ( isset( $cached_state['items'] ) && empty( $cached_state['errors'] ) && empty( array_filter( (array) $cached_state['extensions'] ) ) ) {
-					// Cart data structure and customer default location customizations has unknow impact, hence treated as uncacheable.
-					$cacheable = array_keys( $cached_state ) === $original_keys && ! has_filter( 'woocommerce_customer_default_location' );
+					$cacheable = array_keys( $cached_state ) === $original_keys;
 					if ( $cacheable ) {
 						$default = wc_get_customer_default_location();
 						foreach ( array( 'billing_address', 'shipping_address' ) as $key ) {
