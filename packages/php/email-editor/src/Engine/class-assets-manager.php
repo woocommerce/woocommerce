@@ -235,6 +235,7 @@ class Assets_Manager {
 	private function preload_rest_api_data( $post_id, string $post_type ): void {
 		$is_template          = 'wp_template' === $post_type;
 		$post                 = is_numeric( $post_id ) ? get_post( (int) $post_id ) : null;
+		$has_empty_content    = $post instanceof \WP_Post && '' === $post->post_content;
 		$template_slug        = $post instanceof \WP_Post ? get_post_meta( $post->ID, '_wp_page_template', true ) : '';
 		$items_route          = rest_get_route_for_post_type_items( $post_type );
 		$edited_item_route    = $items_route . '/' . ( $is_template ? $post_id : intval( $post_id ) );
@@ -255,7 +256,6 @@ class Assets_Manager {
 			'/wp/v2/settings',
 			'/wp/v2/users/me',
 			'/wp/v2/themes?context=edit&status=active',
-			'/wp/v2/block-patterns/patterns',
 			'/wp/v2/block-patterns/categories',
 			"/wp/v2/global-styles/{$site_styles_post_id}?context={$theme_context}",
 			"/wp/v2/global-styles/themes/{$active_theme}?context=view",
@@ -282,8 +282,13 @@ class Assets_Manager {
 			$routes[] = "/wp/v2/templates/{$active_theme}//{$template_slug}?context={$theme_context}";
 		}
 
-		// Recent emails listed by the template selection modal, which opens on emails with no content.
-		if ( $post instanceof \WP_Post && '' === $post->post_content ) {
+		// Patterns are loaded with the editor only for templates and for the template selection modal, which opens on emails with no content.
+		if ( $is_template || $has_empty_content ) {
+			$routes[] = '/wp/v2/block-patterns/patterns';
+		}
+
+		// Recent emails listed by the template selection modal.
+		if ( $has_empty_content ) {
 			$routes[] = "{$items_route}?context=edit&per_page=30&status=publish,sent";
 		}
 

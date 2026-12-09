@@ -9,6 +9,7 @@ declare(strict_types = 1);
 namespace Automattic\WooCommerce\EmailEditor\Tests\Integration\Engine;
 
 use Automattic\WooCommerce\EmailEditor\Engine\Assets_Manager;
+use Automattic\WooCommerce\EmailEditor\Engine\Email_Editor;
 use Automattic\WooCommerce\EmailEditor\Engine\User_Theme;
 
 /**
@@ -78,6 +79,7 @@ class Assets_Manager_Test extends \Email_Editor_Integration_Test_Case {
 		$this->assertContains( "/wp/v2/global-styles/{$email_styles_id}?context=edit", $routes );
 		$this->assertContains( "/wp/v2/templates/{$theme}//my-email-template?context=edit", $routes );
 		$this->assertContains( '/wp/v2/templates/lookup?slug=email-general', $routes );
+		$this->assertNotContains( '/wp/v2/block-patterns/patterns', $routes, 'Patterns are not requested when the email has content' );
 		$this->assertNotContains( '/wp/v2/' . self::EMAIL_REST_BASE . '?context=edit&per_page=30&status=publish,sent', $routes );
 
 		$preloaded = $this->get_preloaded_data();
@@ -94,6 +96,25 @@ class Assets_Manager_Test extends \Email_Editor_Integration_Test_Case {
 		) {
 			$this->assertArrayHasKey( $route, $preloaded, 'The response must be in the data passed to the editor' );
 		}
+	}
+
+	/**
+	 * Test it preloads the data of the template selection modal for an email with no content.
+	 */
+	public function testItPreloadsPatternsAndRecentEmailsForEmptyEmail(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		// Registers the sent post status, which the recent emails request asks for.
+		$this->di_container->get( Email_Editor::class )->initialize();
+		$recent_email  = $this->create_email( 'Recent' );
+		$recent_emails = '/wp/v2/' . self::EMAIL_REST_BASE . '?context=edit&per_page=30&status=publish,sent';
+
+		$routes = $this->load_editor_and_get_routes( $this->create_email( '' ) );
+
+		$this->assertContains( '/wp/v2/block-patterns/patterns', $routes );
+		$this->assertContains( $recent_emails, $routes );
+		$preloaded = $this->get_preloaded_data();
+		$this->assertArrayHasKey( $recent_emails, $preloaded, 'The recent emails response must be in the data passed to the editor' );
+		$this->assertContains( $recent_email->ID, array_column( $preloaded[ $recent_emails ]['body'], 'id' ), 'The response must list the published email' );
 	}
 
 	/**
@@ -130,6 +151,7 @@ class Assets_Manager_Test extends \Email_Editor_Integration_Test_Case {
 		$preloaded = $this->get_preloaded_data();
 		$this->assertArrayHasKey( $template_route, $preloaded, 'The template response must be in the data passed to the editor' );
 		$this->assertSame( $template->id, $preloaded[ $template_route ]['body']['id'] );
+		$this->assertContains( '/wp/v2/block-patterns/patterns', $routes );
 		$this->assertSame( array(), preg_grep( '#wp_template/|/autosaves|personalization_tags#', $routes ), 'These routes are preloaded only when a post is edited' );
 	}
 
