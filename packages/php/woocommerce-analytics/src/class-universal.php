@@ -528,7 +528,7 @@ class Universal {
 
 	/**
 	 * Which entry point changed the cart in this request, so crawled `?add-to-cart=` links can be told
-	 * apart from shopper actions: `store_api`, `ajax`, `form` (POST), `link` (GET) or `other`.
+	 * apart from shopper actions: `store_api`, `ajax`, `form` (POST), `link` (GET `?add-to-cart=`) or `other`.
 	 *
 	 * @return string
 	 */
@@ -547,8 +547,8 @@ class Universal {
 			return 'form';
 		}
 
-		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Only checks which cart link was followed; nothing is read or acted on.
-		if ( 'GET' === $method && ( isset( $_GET['add-to-cart'] ) || isset( $_GET['remove_item'] ) ) ) {
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Only checks whether an add-to-cart link was followed; nothing is read or acted on.
+		if ( 'GET' === $method && isset( $_GET['add-to-cart'] ) ) {
 			return 'link';
 		}
 
