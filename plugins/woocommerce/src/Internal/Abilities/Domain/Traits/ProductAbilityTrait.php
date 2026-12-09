@@ -358,7 +358,7 @@ trait ProductAbilityTrait {
 			'brands'             => self::get_product_id_list_input_schema( __( 'Brand IDs, replacing the current ones.', 'woocommerce' ) ),
 			'featured_image_id'  => array(
 				'type'        => 'integer',
-				'description' => __( 'Featured image attachment ID. Set to 0 to clear it. Omit to keep it.', 'woocommerce' ),
+				'description' => __( 'Featured image attachment ID. Omit to keep the current image. Set to 0 to clear it. A variation can then display its parent’s image.', 'woocommerce' ),
 				'minimum'     => 0,
 			),
 			'images'             => self::get_product_id_list_input_schema( __( 'Gallery image attachment IDs in display order. Replaces the gallery. Use an empty list to clear it.', 'woocommerce' ) ),
@@ -2119,7 +2119,7 @@ trait ProductAbilityTrait {
 	}
 
 	/**
-	 * Get the featured image for editing. A variation's display image can come from its parent.
+	 * Get the featured image for editing. For variations, skip display filters and parent fallback so callers can write back the stored selection.
 	 *
 	 * @param \WC_Product $product Product object.
 	 * @return int
@@ -2290,7 +2290,7 @@ trait ProductAbilityTrait {
 				'featured'           => array( 'type' => 'boolean' ),
 				'description'        => array( 'type' => 'string' ),
 				'short_description'  => array( 'type' => 'string' ),
-				'featured_image'     => $image_schema + array( 'description' => __( 'Featured image. Omitted when none is set.', 'woocommerce' ) ),
+				'featured_image'     => $image_schema + array( 'description' => __( 'Featured image. Omitted when none is set on the product or variation, including when a variation displays only its parent’s image.', 'woocommerce' ) ),
 				'images'             => array(
 					'type'        => 'array',
 					'description' => __( 'Gallery images in stored order.', 'woocommerce' ),
