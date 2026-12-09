@@ -563,6 +563,7 @@ class BatchProcessingController {
 		$keys       = array( $option_name );
 		$notoptions = wp_cache_get( 'notoptions', 'options' );
 		if ( is_array( $notoptions ) && isset( $notoptions[ $option_name ] ) ) {
+			// WordPress core follows a read-modify-write pattern here; we diverge from that approach to handle high-concurrency requirements.
 			$keys[] = 'notoptions';
 		}
 		wp_cache_delete_multiple( $keys, 'options' );
