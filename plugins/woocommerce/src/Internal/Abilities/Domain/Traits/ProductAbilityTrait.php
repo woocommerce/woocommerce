@@ -1494,16 +1494,6 @@ trait ProductAbilityTrait {
 			implode( ', ', $supported )
 		);
 
-		if (
-			$product instanceof \WC_Product_Variation &&
-			'' !== ( $input['sale_price'] ?? '' ) &&
-			! empty( $input['date_on_sale_to'] ) &&
-			array( 'date_on_sale_to' ) === array_values( $unsupported ) &&
-			! $product->get_date_on_sale_to( 'edit' )
-		) {
-			$message .= ' ' . __( 'Ask the merchant whether to set the sale price without an end date and explain that they would need to end the sale manually. Only set the sale price if they agree.', 'woocommerce' );
-		}
-
 		$parent = in_array( 'attributes', $unsupported, true ) ? self::get_variable_parent( $product ) : null;
 		if ( null !== $parent && self::parent_route_takes_attributes( $parent, $product ) ) {
 			$message .= ' ' . sprintf(
@@ -1512,6 +1502,8 @@ trait ProductAbilityTrait {
 				$parent->get_id()
 			);
 		}
+
+		$message .= ' ' . __( 'No product changes were saved. If another supported operation fulfills the request, use it. If only a different result is possible, explain what would change and what the merchant would need to do. Ask whether to proceed before making changes, unless the merchant has already ruled out that alternative.', 'woocommerce' );
 
 		return new \WP_Error( 'woocommerce_product_field_unsupported', $message, array( 'status' => 400 ) );
 	}
