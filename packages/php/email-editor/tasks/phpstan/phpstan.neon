@@ -23,6 +23,10 @@ parameters:
 			message: '#^Parameter \#1 \$query of method WP_HTML_Tag_Processor::next_tag\(\) expects array{tag_name\?: string\|null, match_offset\?: int\|null, class_name\?: string\|null, tag_closers\?: string\|null\}\|null, string given\.$#'
 			path: ../../tests/integration/Engine/Renderer/ContentRenderer/Content_Renderer_Test.php
 			count: 1
+		- # WP Stubs type the path of rest_preload_api_request() as a string, but it also accepts array( $path, 'OPTIONS' )
+			message: '#^Parameter \#2 \$callback of function array_reduce expects callable\(.+\)\: array, ''rest_preload_api.+'' given\.$#'
+			path: ../../src/Engine/class-assets-manager.php
+			count: 1
 		- # We would need to specify all arrays. This matches now more than 100 errors.
 			identifier: missingType.iterableValue
 

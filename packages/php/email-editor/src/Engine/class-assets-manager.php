@@ -295,6 +295,8 @@ class Assets_Manager {
 		/**
 		 * Filters the REST API routes preloaded for the email editor.
 		 *
+		 * The permission checks the editor sends as OPTIONS requests are preloaded separately and are not part of this list.
+		 *
 		 * @param string[]   $routes    The routes to preload.
 		 * @param string     $post_type The edited post type.
 		 * @param int|string $post_id   The edited post ID.
@@ -306,6 +308,18 @@ class Assets_Manager {
 		if ( ! is_array( $routes ) ) {
 			$routes = array();
 		}
+
+		$routes = array_merge(
+			$routes,
+			array(
+				array( '/wp/v2/settings', 'OPTIONS' ),
+				array( rest_get_route_for_post_type_items( 'wp_template' ), 'OPTIONS' ),
+				array( rest_get_route_for_post_type_items( 'attachment' ), 'OPTIONS' ),
+				array( rest_get_route_for_post_type_items( 'page' ), 'OPTIONS' ),
+				array( "/wp/v2/global-styles/{$site_styles_post_id}", 'OPTIONS' ),
+				array( "/wp/v2/global-styles/{$email_styles_post_id}", 'OPTIONS' ),
+			)
+		);
 
 		// REST API controllers replace the global post while they prepare a response. Core also restores it in block_editor_rest_api_preload().
 		$original_post = $GLOBALS['post'] ?? null;

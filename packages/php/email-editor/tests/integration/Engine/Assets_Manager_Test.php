@@ -156,6 +156,28 @@ class Assets_Manager_Test extends \Email_Editor_Integration_Test_Case {
 	}
 
 	/**
+	 * Test it keeps the filtered list to GET routes and preloads the permission checks even when the filter returns no list.
+	 */
+	public function testItPreloadsPermissionChecksOutsideOfTheRoutesFilter(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$email_styles_id = $this->di_container->get( User_Theme::class )->get_user_theme_post()->ID;
+		$filtered_routes = array();
+		$filter          = function ( $routes ) use ( &$filtered_routes ) {
+			$filtered_routes = $routes;
+			return 'not-an-array';
+		};
+		add_filter( 'woocommerce_email_editor_preload_rest_api_routes', $filter );
+
+		$this->di_container->get( Assets_Manager::class )->load_editor_assets( $this->create_email( 'Hello' ), 'test-email-editor' );
+
+		$this->assertContainsOnly( 'string', $filtered_routes, true, 'Filter callbacks expect a list of paths' );
+		$preloaded = $this->get_preloaded_data();
+		$this->assertSame( array( 'OPTIONS' ), array_keys( $preloaded ), 'A non-array filter result must leave no GET routes' );
+		$this->assertArrayHasKey( '/wp/v2/settings', $preloaded['OPTIONS'] );
+		$this->assertArrayHasKey( "/wp/v2/global-styles/{$email_styles_id}", $preloaded['OPTIONS'] );
+	}
+
+	/**
 	 * Test it preloads a route added by the filter and restores the global post, which REST API controllers replace.
 	 */
 	public function testItPreloadsRouteAddedByTheFilterAndRestoresTheGlobalPost(): void {
