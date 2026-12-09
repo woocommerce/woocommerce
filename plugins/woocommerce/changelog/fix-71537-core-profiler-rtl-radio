@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Show the selected option's dot inside its radio circle in the setup wizard for right-to-left languages.
