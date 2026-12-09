@@ -119,17 +119,19 @@ export const FixFirstCard = ( { fixFirst }: { fixFirst: FixFirstData } ) => (
 			</Card.Title>
 		</Card.Header>
 		<Card.Content>
-			<Text variant="body-md" className="wc-sales-readiness__muted">
-				{ fixFirst.ranking }
-				{ fixFirst.link && (
-					<>
-						{ ' ' }
-						<Link href={ safeHref( fixFirst.link.href ) }>
-							{ fixFirst.link.text }
-						</Link>
-					</>
-				) }
-			</Text>
+			{ ( fixFirst.ranking || fixFirst.link ) && (
+				<Text variant="body-md" className="wc-sales-readiness__muted">
+					{ fixFirst.ranking }
+					{ fixFirst.link && (
+						<>
+							{ fixFirst.ranking && ' ' }
+							<Link href={ safeHref( fixFirst.link.href ) }>
+								{ fixFirst.link.text }
+							</Link>
+						</>
+					) }
+				</Text>
+			) }
 			<FixFirstList items={ fixFirst.items } surface="page" />
 		</Card.Content>
 	</Card.Root>

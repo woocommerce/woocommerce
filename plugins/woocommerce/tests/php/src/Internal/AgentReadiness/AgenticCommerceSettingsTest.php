@@ -664,14 +664,13 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 			)
 		);
 		$view = $this->view();
-		$this->assertSame( array( 'refund_returns_page' => 'Required for AI shopping' ), array_column( $view['fix_first']['items'], 'tier', 'id' ), 'A policy page is Required, so it leads Fix first' );
+		$this->assertSame( array( ReadinessCheckPage::SETUP_STEPS_ID => 'AI shopping' ), array_column( $view['fix_first']['items'], 'tier', 'id' ), 'A policy page is Required, so the setup steps row leads Fix first' );
 		$this->assertStringNotContainsString( 'Publish your refund and returns policy page', (string) wp_json_encode( $view['sections'] ), 'A setup step stays out of the cards' );
 		$copy = $this->step_copy( 'refund_returns_page' );
 		$this->assertStringContainsString( 'post=' . $draft . '&action=edit', $copy['url'], 'Readiness check links the step to the page editor' );
 		$this->assertSame( 'Edit page', $copy['link'], 'One short button text for every policy, as in the design' );
 		$this->assertSame( 'Edit your refund and returns policy page', $copy['sr'], 'screen readers also hear which policy' );
-		$link = array_column( $view['fix_first']['items'], 'link', 'id' )['refund_returns_page'];
-		$this->assertSame( array( 'Edit page', 'Edit your refund and returns policy page' ), array( $link['text'], $link['sr'] ), 'Fix first gets both' );
+		$this->assertSame( 'Continue setup', array_column( $view['fix_first']['items'], 'link', 'id' )[ ReadinessCheckPage::SETUP_STEPS_ID ]['text'], 'Fix first sends the merchant to the Setup checklist, where the step has Edit page' );
 		$this->assertSame( 'A refund policy needs to be published for AI assistants to share it with shoppers.', $copy['text'], 'The refund draft keeps its own line' );
 	}
 
@@ -1393,11 +1392,11 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 		$this->assertSame( 'Start with the fixes that affect the most sales. Sales figures are from the last 1 day.', $this->view()['fix_first']['ranking'], 'One day reads in the singular' );
 		update_option( AgentReadiness::REPORT_OPTION, $report );
 		$this->assertSame(
-			array( 'Use a secure connection (HTTPS)', 'Add a main image to 5 products', 'Add a brand to 2 products', 'Add barcode numbers to 30 products' ),
+			array( 'Finish 1 required step to get your store ready for AI shopping', 'Add a main image to 5 products', 'Add a brand to 2 products', 'Add barcode numbers to 30 products' ),
 			array_column( $fix_first['items'], 'title' ),
-			'The required step, then 3 issues: the not listable checks by share, then GTIN, a gap, despite its larger share; the title, a smaller gap, is left out'
+			'The setup steps row, then 3 issues: the not listable checks by share, then GTIN, a gap, despite its larger share; the title, a smaller gap, is left out'
 		);
-		$this->assertSame( array( 'Required for AI shopping', 'Needed to list products', 'Needed to list products', 'Helps shoppers find products' ), array_column( $fix_first['items'], 'tier' ) );
+		$this->assertSame( array( 'AI shopping', 'Needed to list products', 'Needed to list products', 'Helps shoppers find products' ), array_column( $fix_first['items'], 'tier' ) );
 		$this->assertSame( array( 'Required', null, null, null ), array_map( static fn( array $item ): ?string => $item['badge']['text'] ?? null, $fix_first['items'] ), 'Only the Required heading has a badge' );
 		$this->assertSame( 'Affects 18% of your sales.', $fix_first['items'][1]['impact'], 'What the issue affects is shown in bold before its line' );
 		$this->assertSame( 'AI shopping apps need a main image to list a product.', $fix_first['items'][1]['why'], 'The line is why the issue matters; the ranking line gives the period' );
@@ -1531,7 +1530,7 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 			array_column( $this->view()['fix_first']['items'], 'id' ),
 			'The rules file sets which output checks are Required, as for setup steps'
 		);
-		$this->assertSame( array( 'Required for AI shopping', 'Needed to list products' ), array_column( $this->view()['fix_first']['items'], 'tier' ) );
+		$this->assertSame( array( 'AI shopping', 'Needed to list products' ), array_column( $this->view()['fix_first']['items'], 'tier' ), 'A Required output check keeps its own row' );
 	}
 
 	/**
@@ -2050,14 +2049,25 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 			false
 		);
 
-		$items = array_column( $this->view()['fix_first']['items'], null, 'id' );
-		$this->assertSame( 'Required for AI shopping', $items['search_visible']['tier'] );
-		$this->assertSame( 'Required for AI shopping', $items['payment_method']['tier'] );
-		$this->assertSame( 'Required for AI shopping', $items['order_emails']['tier'] );
-		$this->assertSame( array(), wc_get_container()->get( StoreConditions::class )->failing_required(), 'None blocks the switch' );
 		$fix_first = $this->view()['fix_first'];
-		$this->assertSame( 'Finish 3 required steps to get your store ready for AI shopping.', $fix_first['ranking'], 'With only setup steps nothing is ranked, so the card counts them as the Setup checklist does' );
-		$this->assertNull( $fix_first['link'], 'and offers no way to rank by sales' );
+		$this->assertSame( array( ReadinessCheckPage::SETUP_STEPS_ID ), array_column( $fix_first['items'], 'id' ), 'The three steps share one row' );
+		$row = $fix_first['items'][0];
+		$this->assertSame( 'AI shopping', $row['tier'] );
+		$this->assertSame( 'Required', $row['badge']['text'] );
+		$this->assertSame( 'Finish 3 required steps to get your store ready for AI shopping', $row['title'], 'Counted as the Setup checklist counts them' );
+		$this->assertSame( '', $row['why'] );
+		$this->assertNull( $row['impact'] );
+		$this->assertSame(
+			array(
+				'href' => AgenticCommerceSettings::url( AgenticCommerceSettings::SHOPPING_SECTION ),
+				'text' => 'Continue setup',
+			),
+			$row['link'],
+			'It opens the Setup checklist on AI shopping'
+		);
+		$this->assertSame( array(), wc_get_container()->get( StoreConditions::class )->failing_required(), 'None blocks the switch' );
+		$this->assertSame( '', $fix_first['ranking'], 'With only the setup steps row nothing is ranked' );
+		$this->assertNull( $fix_first['link'], 'and there is no way to rank by sales to offer' );
 
 		update_option( 'woocommerce_enable_guest_checkout', 'no' );
 		$shopping = $this->shopping();
@@ -2078,7 +2088,7 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox A setup-only Fix first card counts the Required steps, and keeps the ranking line when the rules file marks the only one optional.
+	 * @testdox The setup steps row counts the Required steps only; a step the rules file marks optional keeps its own row and the ranking line.
 	 */
 	public function test_fix_first_setup_line_counts_required_steps_only(): void {
 		$this->make_every_step_pass();
@@ -2108,10 +2118,10 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 
 		$fix_first = $this->view()['fix_first'];
 		$items     = array_column( $fix_first['items'], null, 'id' );
-		$this->assertSame( 'Finish 1 required step to get your store ready for AI shopping.', $fix_first['ranking'], 'The optional search step is on the card and is not counted' );
-		$this->assertNull( $fix_first['link'], 'The required-steps line has no ranking link' );
-		$this->assertSame( 'Required', $items['payment_method']['badge']['text'] );
+		$this->assertSame( array( ReadinessCheckPage::SETUP_STEPS_ID, 'search_visible' ), array_keys( $items ) );
+		$this->assertSame( 'Finish 1 required step to get your store ready for AI shopping', $items[ ReadinessCheckPage::SETUP_STEPS_ID ]['title'], 'The optional search step is on the card and is not counted' );
 		$this->assertNull( $items['search_visible']['badge'], 'The rules file left this step off the Required list' );
+		$this->assertSame( 'Start with the fixes that affect the most products.', $fix_first['ranking'], 'With another row on the card, the ranking line stays' );
 		$this->assertStringStartsWith( 'Finish 1 required step', $this->shopping()['checklist']['summary'] );
 
 		$this->make_every_step_pass();
@@ -2138,10 +2148,10 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 
 		$view  = $this->view();
 		$items = $view['fix_first']['items'];
-		$this->assertSame( array( 'order_emails', 'missing_images' ), array_column( $items, 'id' ), 'The Required step comes before an issue with 90% of sales' );
-		$this->assertSame( 'Required for AI shopping', $items[0]['tier'] );
+		$this->assertSame( array( ReadinessCheckPage::SETUP_STEPS_ID, 'missing_images' ), array_column( $items, 'id' ), 'The Required step comes before an issue with 90% of sales' );
+		$this->assertSame( 'AI shopping', $items[0]['tier'] );
 		$this->assertSame( 'Required', $items[0]['badge']['text'] ?? null );
-		$this->assertSame( 'Turn on order confirmation emails', $items[0]['title'] );
+		$this->assertSame( 'Finish 1 required step to get your store ready for AI shopping', $items[0]['title'] );
 		$this->assertStringNotContainsString( '"order_emails"', (string) wp_json_encode( $view['sections'] ), 'It stays out of the buying card' );
 		$this->assertSame( array(), wc_get_container()->get( StoreConditions::class )->failing_required(), 'It doesn\'t block the switch' );
 
@@ -2194,7 +2204,8 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 		$rows = array_column( $buy['rows'], null, 'id' );
 		$this->assertSame( array( 'product_shipping_schema' ), array_keys( $rows ), 'The buying card holds only its scanned check' );
 		$this->assertSame( '1 issue', $buy['badge']['text'], 'and doesn\'t count the setup steps' );
-		$this->assertSame( array( 'payment_method', 'order_emails', 'missing_images' ), array_column( $view['fix_first']['items'], 'id' ), 'Required steps lead Fix first; the store check with no sales link stays out' );
+		$this->assertSame( array( ReadinessCheckPage::SETUP_STEPS_ID, 'missing_images' ), array_column( $view['fix_first']['items'], 'id' ), 'One row for the Required steps leads Fix first; the store check with no sales link stays out' );
+		$this->assertSame( 'Finish 2 required steps to get your store ready for AI shopping', $view['fix_first']['items'][0]['title'] );
 		$this->assertSame( 'Set up payments', $this->step( $this->shopping( $ucp_on ), 'payment_method' )['title'], 'And in the Setup checklist' );
 
 		$this->make_every_step_pass();
@@ -2249,7 +2260,7 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 
 		$view  = $this->view();
 		$items = array_column( $view['fix_first']['items'], 'tier', 'id' );
-		$this->assertSame( 'Required for AI shopping', $items['ucp_profile'] );
+		$this->assertSame( 'AI shopping', $items['ucp_profile'], 'A Required scanned check keeps its own row' );
 		$this->assertStringStartsNotWith( 'Finish', $view['fix_first']['ranking'], 'A required check the scan read is not a setup step, so the card keeps its ranking line' );
 		$this->assertArrayNotHasKey( 'ucp_endpoints_live', $items, 'Catalog search can fail now and then with nothing changed, so it is not Required' );
 		$this->assertArrayNotHasKey( 'ucp_profile_version', $items, 'A different version is likely another plugin, not a blocker' );
@@ -3281,7 +3292,7 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 		);
 
 		$titles = array_column( $this->view()['fix_first']['items'], 'title' );
-		$this->assertSame( array( 'Let search engines index your store' ), $titles );
+		$this->assertSame( array( 'Finish 1 required step to get your store ready for AI shopping' ), $titles, 'The setup steps row stands for it; the noindex it prints doesn\'t show again' );
 
 		update_option( 'blog_public', '1' );
 		$this->assertCount( 1, $this->view()['fix_first']['items'], 'A noindex from elsewhere, such as an SEO plugin, still shows' );
@@ -3320,9 +3331,9 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 		$rows     = array_column( $sections['access']['rows'], null, 'id' );
 		$this->assertSame( array(), array_keys( $rows ), 'The setup step stays out of Store access, and the noindex it prints doesn\'t show either' );
 		$this->assertSame( array(), $sections['find']['rows'], 'nor in the find card' );
-		$this->assertSame( array( 'search_visible', 'missing_images' ), array_column( $view['fix_first']['items'], 'id' ), 'It leads Fix first' );
-		$this->assertSame( 'Change Reading settings', $view['fix_first']['items'][0]['link']['text'] ?? null, 'linking to the setting' );
-		$this->assertSame( 'Required for AI shopping', $view['fix_first']['items'][0]['tier'] );
+		$this->assertSame( array( ReadinessCheckPage::SETUP_STEPS_ID, 'missing_images' ), array_column( $view['fix_first']['items'], 'id' ), 'The setup steps row leads Fix first' );
+		$this->assertSame( 'Continue setup', $view['fix_first']['items'][0]['link']['text'] ?? null, 'linking to the Setup checklist' );
+		$this->assertSame( 'AI shopping', $view['fix_first']['items'][0]['tier'] );
 		$this->assertSame( array(), wc_get_container()->get( StoreConditions::class )->failing_required(), 'It doesn\'t block the switch' );
 		$step = $this->step( $this->shopping( $ucp_on ), 'search_visible' );
 		$this->assertSame( array( 'Let search engines index your store', 'Required' ), array( $step['title'], $step['badge']['text'] ) );
@@ -3364,7 +3375,7 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 		$items = array_column( $view['fix_first']['items'], null, 'id' );
 		$this->assertSame( 'Needed to list products', $items['pages_public']['tier'], 'It keeps products from being listed, so it stays in Fix first, but not as Required' );
 		$this->assertNull( $items['pages_public']['badge'] );
-		$this->assertNotContains( 'Required for AI shopping', array_column( $view['fix_first']['items'], 'tier' ) );
+		$this->assertNotContains( 'AI shopping', array_column( $view['fix_first']['items'], 'tier' ) );
 		$row = array_column( array_column( $view['sections'], null, 'id' )['access']['rows'], null, 'id' )['pages_public'];
 		$this->assertSame( 'open', $row['state'] );
 		$this->assertNull( $row['badge'], 'No Required badge in Store access' );
@@ -3428,7 +3439,7 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 		};
 
 		$view = $this->view();
-		$this->assertSame( array( 'Let search engines index your store' ), array_column( $view['fix_first']['items'], 'title' ), 'Fix first names the box to untick' );
+		$this->assertSame( array( 'Finish 1 required step to get your store ready for AI shopping' ), array_column( $view['fix_first']['items'], 'title' ), 'Fix first counts the step; the Setup checklist names the box to untick' );
 		$this->assertNotContains( 'sitemap_lists_products', $row_ids( $view ), 'and no card shows the sitemap row' );
 		$this->assertNotContains( 'sitemap_lastmod', $row_ids( $view ), 'nor the sitemap dates row, which has no sitemap to read' );
 

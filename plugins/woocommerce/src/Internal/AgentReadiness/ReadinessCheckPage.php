@@ -920,7 +920,13 @@ class ReadinessCheckPage {
 	}
 
 	/**
-	 * Fix first: the required steps that fail, then the top FIX_FIRST_ISSUES other issues, ranked by
+	 * The id of the Fix first row that stands for the open required setup steps.
+	 */
+	public const SETUP_STEPS_ID = 'setup_steps';
+
+	/**
+	 * Fix first: one row for the required setup steps left, which the Setup checklist on AI shopping
+	 * lists, then the other required checks that fail, then the top FIX_FIRST_ISSUES other issues, ranked by
 	 * what they stop (listing, then findability) and, within that, by the share of sales on the
 	 * products they affect, then by how many products, then in page order. Missing barcode numbers
 	 * on mostly own-brand products rank after everything else.
@@ -932,6 +938,7 @@ class ReadinessCheckPage {
 	private function fix_first_items( array $checks, array $report ): array {
 		$required = array();
 		$issues   = array();
+		$steps    = 0;
 		foreach ( $checks as $check ) {
 			if ( false !== $check['ok'] ) {
 				continue;
@@ -939,9 +946,13 @@ class ReadinessCheckPage {
 			if ( ! self::joins_fix_first( $check ) ) {
 				continue;
 			}
-			$copy        = self::failing_copy( $check );
 			$is_required = self::is_required( $check );
-			$item        = array(
+			if ( $is_required && self::is_setup_step( $check ) ) {
+				++$steps;
+				continue;
+			}
+			$copy = self::failing_copy( $check );
+			$item = array(
 				'id'    => $check['id'],
 				'tier'  => $is_required ? 0 : 2,
 				'title' => $copy['title'],
@@ -987,7 +998,36 @@ class ReadinessCheckPage {
 		// Own-brand barcodes last, then tier, the larger share of sales, more products, and page order (usort isn't stable before PHP 8).
 		$order = array_flip( array_keys( $issues ) );
 		uksort( $issues, static fn( int $a, int $b ): int => array( $issues[ $a ]['last'], $issues[ $a ]['tier'], $issues[ $b ]['rank'], $issues[ $b ]['count'], $order[ $a ] ) <=> array( $issues[ $b ]['last'], $issues[ $b ]['tier'], $issues[ $a ]['rank'], $issues[ $a ]['count'], $order[ $b ] ) );
+		if ( $steps > 0 ) {
+			array_unshift( $required, self::setup_steps_item( $steps ) );
+		}
 		return array_merge( $required, array_slice( $issues, 0, self::FIX_FIRST_ISSUES ) );
+	}
+
+	/**
+	 * The Fix first row for the required setup steps left: how many, and Continue setup to the
+	 * Setup checklist on AI shopping, where each step has its own button.
+	 *
+	 * @param int $steps Number of failing required setup steps.
+	 * @return array{id:string,tier:int,title:string,why:string,link:array{href:string,text:string},share:null,store:bool,rank:float,count:int,last:bool}
+	 */
+	private static function setup_steps_item( int $steps ): array {
+		return array(
+			'id'    => self::SETUP_STEPS_ID,
+			'tier'  => 0,
+			/* translators: %d: number of failing required setup steps. */
+			'title' => sprintf( _n( 'Finish %d required step to get your store ready for AI shopping', 'Finish %d required steps to get your store ready for AI shopping', $steps, 'woocommerce' ), $steps ),
+			'why'   => '',
+			'link'  => array(
+				'href' => AgenticCommerceSettings::url( AgenticCommerceSettings::SHOPPING_SECTION ),
+				'text' => __( 'Continue setup', 'woocommerce' ),
+			),
+			'share' => null,
+			'store' => true,
+			'rank'  => 1.0,
+			'count' => PHP_INT_MAX,
+			'last'  => false,
+		);
 	}
 
 	/**
@@ -1017,7 +1057,8 @@ class ReadinessCheckPage {
 			return null;
 		}
 		$tiers = array(
-			0 => __( 'Required for AI shopping', 'woocommerce' ),
+			// The Required badge beside it says the rest.
+			0 => __( 'AI shopping', 'woocommerce' ),
 			2 => __( 'Needed to list products', 'woocommerce' ),
 			3 => __( 'Helps shoppers find products', 'woocommerce' ),
 		);
@@ -1036,22 +1077,18 @@ class ReadinessCheckPage {
 				'link'   => $item['link'],
 			);
 		}
-		// Count Required setup steps only, as the Setup checklist does. A step that blocks listing
-		// still joins when the rules file does not mark it Required, and a card with none of them
-		// keeps the ranking line. A scanned check is not a setup step and keeps that line too.
-		$setup_ids  = array_column( array_filter( $checks, array( self::class, 'is_setup_step' ) ), 'id' );
-		$setup_only = array() === array_diff( array_column( $items, 'id' ), $setup_ids );
-		$required   = $setup_only ? count( array_filter( $items, static fn( array $item ): bool => 0 === $item['tier'] ) ) : 0;
+		// With only the setup steps row, there is nothing to rank: its title already says how many are left.
+		$setup_only = array( self::SETUP_STEPS_ID ) === array_column( $items, 'id' );
 		return array(
 			'title'   => __( 'Fix first', 'woocommerce' ),
-			'ranking' => $required > 0 ? self::required_steps_summary( $required ) : self::ranking_text( $report, $items ),
-			'link'    => $required > 0 ? null : self::ranking_link( $report ),
+			'ranking' => $setup_only ? '' : self::ranking_text( $report, $items ),
+			'link'    => $setup_only ? null : self::ranking_link( $report ),
 			'items'   => $list,
 		);
 	}
 
 	/**
-	 * How many required setup steps are left, as the Setup checklist and a Fix first card with only setup steps say it.
+	 * How many required setup steps are left, as the Setup checklist says it.
 	 *
 	 * @param int $required Number of failing required setup steps.
 	 */
