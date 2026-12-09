@@ -1,0 +1,5 @@
+Significance: patch
+Type: dev
+Comment: Shard the PHP 8.x PHPUnit CI checks to avoid timeouts; no production change.
+
+
