@@ -608,6 +608,9 @@ importers:
       jest:
         specifier: catalog:tooling
         version: 30.5.2(@types/node@24.12.2)(babel-plugin-macros@3.1.0)(node-notifier@8.0.2)(supports-color@10.2.2)(ts-node@10.9.2(@swc/core@1.15.24)(@types/node@24.12.2)(typescript@5.7.3))
+      knip:
+        specifier: ^5.60.2
+        version: 5.88.1(@emnapi/core@1.11.0)(@emnapi/runtime@1.11.0)(@types/node@24.12.2)(typescript@5.7.3)
       lint-staged:
         specifier: 17.6.2
         version: 17.6.2
