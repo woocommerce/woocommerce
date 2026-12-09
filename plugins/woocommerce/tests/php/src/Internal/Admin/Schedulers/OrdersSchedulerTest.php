@@ -643,6 +643,7 @@ class OrdersSchedulerTest extends WC_Unit_Test_Case {
 	 */
 	public function test_switching_back_to_scheduled_while_catchup_batch_is_pending_schedules_recurring_import(): void {
 		$this->clear_scheduled_batch_processor();
+		$action_hook = OrdersScheduler::get_action( 'process_pending_batch' );
 
 		OrdersScheduler::schedule_recurring_batch_processor();
 		OrdersScheduler::handle_scheduled_import_option_change( 'yes', 'no' );
