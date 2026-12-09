@@ -25,7 +25,7 @@ defined( 'ABSPATH' ) || exit;
  * or trashed order, and a failure rolls everything back. A forced delete
  * also deletes the orders that the order store deletes with it, such as
  * refunds and, with HPOS, subscriptions, so they go through the same checks.
- * Syncs also get any other order that a plugin deletes at the same time.
+ * The after-save callbacks also get any other order that a plugin deletes at the same time.
  */
 class OrderDelete extends ActionableAbility {
 
@@ -211,11 +211,11 @@ class OrderDelete extends ActionableAbility {
 	 * @return null|\WP_Error
 	 */
 	protected function save( $subject ) {
-		$syncs_run = ExtensibleAbilities::is_enabled() && $this->is_extensible();
+		$callbacks_run = ExtensibleAbilities::is_enabled() && $this->is_extensible();
 
 		if ( ! $this->force ) {
 			$this->trashed = array( clone $subject );
-		} elseif ( $syncs_run ) {
+		} elseif ( $callbacks_run ) {
 			$this->deleted = array_map( static fn( \WC_Abstract_Order $order ) => self::copy_with_items( $order ), $this->deleting );
 		} else {
 			$this->deleted = array_map( static fn( \WC_Abstract_Order $order ) => clone $order, $this->deleting );
@@ -233,7 +233,7 @@ class OrderDelete extends ActionableAbility {
 		if ( ! $this->force ) {
 			$deleted = $subject->delete( false );
 		} else {
-			$deleted = $syncs_run ? $this->delete_recording_other_orders( $subject ) : $subject->delete( true );
+			$deleted = $callbacks_run ? $this->delete_recording_other_orders( $subject ) : $subject->delete( true );
 		}
 		$stored = wc_get_order( $this->order_id );
 
@@ -255,7 +255,7 @@ class OrderDelete extends ActionableAbility {
 
 	/**
 	 * Force delete the order. Orders that a plugin deletes from a delete hook
-	 * skip the validators, but the syncs still get them.
+	 * skip the validators, but the after-save callbacks still get them.
 	 *
 	 * @param \WC_Order $subject Order to delete.
 	 * @return bool Whether the order store deleted the order.
@@ -309,7 +309,7 @@ class OrderDelete extends ActionableAbility {
 	}
 
 	/**
-	 * Items load on first use, and the syncs read the copy after the item rows are gone.
+	 * Items load on first use, and the after-save callbacks read the copy after the item rows are gone.
 	 *
 	 * @param \WC_Abstract_Order $order Order about to be deleted.
 	 * @return \WC_Abstract_Order

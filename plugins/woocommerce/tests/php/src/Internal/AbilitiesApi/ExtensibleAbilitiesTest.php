@@ -5136,7 +5136,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should give the syncs each order deleted with the order once, with all its items and refunds, and leave out an order that survives.
+	 * @testdox Should give the after-save callbacks each order deleted with the order once, with all its items and refunds, and leave out an order that survives.
 	 *
 	 * @dataProvider provider_plugin_deletes
 	 *
@@ -5145,7 +5145,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	 * @param bool $with_store    Whether the plugin deletes through the order store, or with wp_delete_post().
 	 * @param bool $other_is_gone Whether the plugin's delete removes the other order.
 	 */
-	public function test_the_syncs_see_an_order_that_a_plugin_deletes_with_the_order( bool $hpos, bool $sync, bool $with_store, bool $other_is_gone ): void {
+	public function test_the_after_save_callbacks_see_an_order_that_a_plugin_deletes_with_the_order( bool $hpos, bool $sync, bool $with_store, bool $other_is_gone ): void {
 		$original = OrderUtil::custom_orders_table_usage_is_enabled();
 		add_filter( 'wc_allow_changing_orders_storage_while_sync_is_pending', '__return_true' );
 		$this->toggle_cot_feature_and_usage( $hpos );
@@ -5211,12 +5211,11 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 					}
 				}
 			);
-			$this->register_sync(
+			$this->register_after_save(
 				'order',
 				'test-ext',
-				static function ( array $saved, array $context ) use ( &$deleted, &$items ) {
-					unset( $saved );
-					foreach ( $context['deleted'] as $deleted_order ) {
+				static function ( AfterSaveContext $context ) use ( &$deleted, &$items ) {
+					foreach ( $context->deleted() as $deleted_order ) {
 						$deleted[]                         = $deleted_order->get_id();
 						$items[ $deleted_order->get_id() ] = self::get_item_ids( $deleted_order );
 					}
@@ -5236,7 +5235,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 			$this->assertSame( 'deleted', $result['status'] );
 			$this->assertSame( $other_is_gone, ! wc_get_order( $other_id ) );
 			$this->assertSame( array_keys( $expected_items ), $deleted );
-			$this->assertSame( $expected_items, $items, 'The syncs should read every item of each deleted order.' );
+			$this->assertSame( $expected_items, $items, 'The after-save callbacks should read every item of each deleted order.' );
 		} finally {
 			$this->toggle_cot_feature_and_usage( $original );
 			remove_filter( 'wc_allow_changing_orders_storage_while_sync_is_pending', '__return_true' );
@@ -5309,7 +5308,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	/**
 	 * With the feature off nothing reads the copies, so the delete must not load items for them or listen for other deletes.
 	 */
-	public function test_a_forced_order_delete_with_the_feature_off_skips_the_sync_copies(): void {
+	public function test_a_forced_order_delete_with_the_feature_off_skips_the_copies(): void {
 		global $wp_filter;
 
 		$this->set_feature( false );
