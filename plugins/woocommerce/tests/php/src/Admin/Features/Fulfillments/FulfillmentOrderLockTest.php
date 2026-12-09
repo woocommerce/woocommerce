@@ -205,7 +205,9 @@ class FulfillmentOrderLockTest extends WC_Unit_Test_Case {
 
 		$this->assertIsArray( $lock );
 		$this->assertSame( $lock['value'], $this->lock_row_value(), 'The row holds the value of this lock' );
-		$this->assertMatchesRegularExpression( '/^\d+:[0-9a-f-]{36}$/', $lock['value'], 'The value is the expiry and a random token' );
+		list( $expiry, $token ) = array_pad( explode( ':', $lock['value'], 2 ), 2, '' );
+		$this->assertTrue( ctype_digit( $expiry ), 'The value starts with the expiry' );
+		$this->assertTrue( wp_is_uuid( $token, 4 ), 'The expiry is followed by a random UUID v4 token' );
 		$this->assertEqualsWithDelta( time() + 2 * MINUTE_IN_SECONDS, (int) $lock['value'], 1, 'The lock expires two minutes after it is taken' );
 		$this->assertTrue( FulfillmentOrderLock::holds( $lock ) );
 
