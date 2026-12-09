@@ -142,7 +142,7 @@ class BlocksSharedState {
 	private static function maybe_load_empty_cart_state(): ?array {
 		// Skip if detected possible geolocation invariants: built-in and via wc_get_customer_default_location's filters.
 		$geolocation_inactive = in_array( get_option( 'woocommerce_default_customer_address' ), array( DefaultCustomerAddress::NO_DEFAULT, DefaultCustomerAddress::BASE ), true );
-		if ( $geolocation_inactive  && ! has_filter( 'woocommerce_customer_default_location' ) ) {
+		if ( $geolocation_inactive && ! has_filter( 'woocommerce_customer_default_location' ) ) {
 			$cache_key    = sprintf( 'woocommerce_shared_cart_empty_state_%s_%s', WC_VERSION, get_woocommerce_currency() );
 			$cached_state = wp_cache_get( $cache_key, 'woocommerce' );
 			if ( false === $cached_state ) {
