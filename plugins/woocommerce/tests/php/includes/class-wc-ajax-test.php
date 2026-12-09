@@ -3376,7 +3376,8 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		$stored_order = wc_get_order( $order->get_id() );
 		$this->assertCount( 1, $stored_order->get_items(), 'The product should appear on the order.' );
 		$item = current( $stored_order->get_items() );
-		$this->assertEqualsWithDelta( 24 / 1.09, (float) $item->get_total(), 0.0001, 'The line price should exclude the editor location tax rate.' );
+		// €24 less its €1.98 tax at the editor location's 9% rate.
+		$this->assertSame( '22.02', wc_format_decimal( $item->get_total(), 2 ), 'The line price should exclude the editor location tax rate.' );
 		$this->assertSame( '', $stored_order->get_billing_country(), 'The unsaved billing country must not be persisted.' );
 		$this->assertSame( '', $stored_order->get_shipping_country(), 'The unsaved shipping country must not be persisted.' );
 	}
@@ -3456,7 +3457,8 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 		$stored_order = wc_get_order( $order->get_id() );
 		$this->assertCount( 1, $stored_order->get_items(), 'The product should appear on the order.' );
 		$item = current( $stored_order->get_items() );
-		$this->assertEqualsWithDelta( 24 / 1.06, (float) $item->get_total(), 0.0001, 'The net price should use the customer’s Belgian rate rather than the Dutch base rate.' );
+		// €24 less its €1.36 tax at the customer's 6% rate.
+		$this->assertSame( '22.64', wc_format_decimal( $item->get_total(), 2 ), 'The net price should use the customer’s Belgian rate rather than the Dutch base rate.' );
 	}
 
 	/**

@@ -202,6 +202,38 @@ class WC_Tax_Rounding_Matrix_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should create an order line from a product already split, like the cart, and charge it like the cart once the order's taxes are calculated.
+	 *
+	 * @testWith ["GB", true, "8.32", "1.67", "9.99"]
+	 *           ["NL", true, "8.32", "1.67", "10.07"]
+	 *           ["FR", true, "8.32", "1.67", "9.99"]
+	 *           ["US", true, "8.32", "1.67", "8.32"]
+	 *           ["NL", false, "8.26", "1.73", "9.99"]
+	 *
+	 * @param string $country          Billing country: GB (the store's 20%), NL 21%, FR 20%, US no rate.
+	 * @param bool   $adjust_prices    Whether prices are adjusted for the customer's location.
+	 * @param string $price_before_tax Line price before tax as created: the price split at the store's rates, or at the
+	 *                                 order's when prices are not adjusted.
+	 * @param string $tax              Line tax as created.
+	 * @param string $total            Order total once its taxes are calculated.
+	 */
+	public function test_order_line_created_from_a_product( string $country, bool $adjust_prices, string $price_before_tax, string $tax, string $total ): void {
+		$this->set_up_store( array( 'adjust' => $adjust_prices ) );
+		$order = wc_create_order();
+		$order->set_billing_country( $country );
+		$product = WC_Helper_Product::create_simple_product( true, array( 'regular_price' => '9.99' ) );
+
+		$item = $order->get_item( $order->add_product( $product, 1, array( 'order' => $order ) ) );
+
+		$this->assertSame( $price_before_tax, $this->money( $item->get_total() ), 'Line price before tax as created' );
+		$this->assertSame( $tax, $this->money( $item->get_total_tax() ), 'Line tax as created' );
+
+		$order->calculate_totals( true );
+
+		$this->assertSame( $total, $this->money( $order->get_total() ), 'Total once taxes are calculated' );
+	}
+
+	/**
 	 * @testdox Should keep a line's price before tax and add the new rate when the store's rate changes after the order is placed.
 	 */
 	public function test_tax_rate_changed_after_the_order(): void {

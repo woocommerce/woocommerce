@@ -1639,7 +1639,7 @@ function wc_get_price_including_tax( $product, $args = array() ) {
  *
  * When prices include tax, the price before tax is the price, rounded to the price decimals, less its taxes, each
  * rounded: £9.99 with 20% tax is £8.32, as the cart charges it. When tax is rounded at subtotal level, it is the price
- * less its exact taxes (£8.325). Order lines need the exact amount: see InclusiveTaxSplit::get_order_line_price_before_tax().
+ * less its exact taxes (£8.325).
  *
  * @since  3.0.0
  * @since  11.5.0 Rounds the price before tax of a price that includes tax, unless tax is rounded at subtotal level.

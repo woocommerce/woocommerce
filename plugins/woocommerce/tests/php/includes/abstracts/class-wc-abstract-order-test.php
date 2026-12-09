@@ -6,6 +6,7 @@
  */
 
 use Automattic\WooCommerce\Internal\CostOfGoodsSold\CogsAwareUnitTestSuiteTrait;
+use Automattic\WooCommerce\Testing\Tools\CodeHacking\Hacks\FunctionsMockerHack;
 use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Enums\ProductTaxStatus;
 use Automattic\WooCommerce\Enums\TaxBasedOn;
@@ -566,43 +567,55 @@ class WC_Abstract_Order_Test extends WC_Unit_Test_Case {
 
 		$this->assertTrue( $order->apply_coupon( 'fixed-cart-25' ), 'The coupon should apply to the order' );
 		$coupon_items = array_values( $order->get_items( 'coupon' ) );
-		$this->assertEquals( 8.33, $coupon_items[0]->get_discount(), 'The coupon should record no more than the line price' );
+		// The customer, with no tax rate, pays £9.99 less its £1.67 VAT: £8.32.
+		$this->assertEquals( 8.32, $coupon_items[0]->get_discount(), 'The coupon should record no more than the line price' );
 		$this->assertEquals( 10, $order->get_total(), 'Only shipping should remain to pay' );
 	}
 
 	/**
-	 * @testdox 'add_product' prices the line before tax at the tax rate where the order supplied in '$args' is, when prices are not adjusted for location.
+	 * @testdox 'add_product' passes the order supplied in '$args' to 'wc_get_price_excluding_tax', and uses the obtained price as total and subtotal for the line item.
 	 */
-	public function test_add_product_prices_the_line_for_the_order_location() {
-		update_option( 'woocommerce_calc_taxes', 'yes' );
-		update_option( 'woocommerce_prices_include_tax', 'yes' );
-		update_option( 'woocommerce_default_country', 'BE' );
-		update_option( 'woocommerce_tax_based_on', 'billing' );
-		add_filter( 'woocommerce_adjust_non_base_location_prices', '__return_false' );
-		$rates = array(
-			'BE' => '6.0000',
-			'NL' => '9.0000',
+	public function test_add_product_passes_order_to_wc_get_price_excluding_tax() {
+		$product_passed_to_get_price = false;
+		$args_passed_to_get_price    = false;
+
+		FunctionsMockerHack::add_function_mocks(
+			array(
+				'wc_get_price_excluding_tax' => function ( $product, $args = array() ) use ( &$product_passed_to_get_price, &$args_passed_to_get_price ) {
+						$product_passed_to_get_price = $product;
+						$args_passed_to_get_price    = $args;
+
+						return 1234;
+				},
+			)
 		);
-		foreach ( $rates as $country => $rate ) {
-			WC_Tax::_insert_tax_rate(
-				array(
-					'tax_rate_country'  => $country,
-					'tax_rate'          => $rate,
-					'tax_rate_name'     => "$country VAT",
-					'tax_rate_priority' => '1',
-					'tax_rate_order'    => '1',
-				)
-			);
-		}
-		$product = WC_Helper_Product::create_simple_product( true, array( 'regular_price' => '24' ) );
-		$order   = wc_create_order();
-		$order->set_billing_country( 'NL' );
 
-		$item = $order->get_item( $order->add_product( $product, 1, array( 'order' => $order ) ) );
+		//phpcs:disable Squiz.Commenting
+		$order_item = new class() extends WC_Order_Item_Product {
+			public $passed_props;
 
-		// The line keeps the exact price before tax, so calculating the order's taxes gives back the price: €24 less 9%.
-		$this->assertEqualsWithDelta( 24 / 1.09, (float) $item->get_total(), 0.000001, 'Line total' );
-		$this->assertEqualsWithDelta( 24 / 1.09, (float) $item->get_subtotal(), 0.000001, 'Line subtotal' );
+			public function set_props( $args, $context = 'set' ) {
+				$this->passed_props = $args;
+			}
+		};
+		//phpcs:enable Squiz.Commenting
+
+		$this->register_legacy_proxy_class_mocks(
+			array( 'WC_Order_Item_Product' => $order_item )
+		);
+
+		$product = WC_Helper_Product::create_simple_product();
+		$product->set_regular_price( 100 );
+		$product->save();
+
+		$order = wc_create_order();
+
+		$order->add_product( $product, 1, array( 'order' => $order ) );
+
+		$this->assertSame( $product, $product_passed_to_get_price );
+		$this->assertSame( $order, $args_passed_to_get_price['order'] );
+		$this->assertEquals( 1234, $order_item->passed_props['total'] );
+		$this->assertEquals( 1234, $order_item->passed_props['subtotal'] );
 	}
 
 	/**

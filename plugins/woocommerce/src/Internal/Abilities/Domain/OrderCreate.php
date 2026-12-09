@@ -277,13 +277,12 @@ class OrderCreate extends ActionableAbility {
 	 */
 	private function attach_queued_products( \WC_Order $order ): void {
 		foreach ( $this->products_to_add as list( $product, $quantity ) ) {
-			$total = InclusiveTaxSplit::get_order_line_price_before_tax(
-				$product,
-				array(
-					'qty'   => $quantity,
-					'order' => $order,
-				)
+			$price_args = array(
+				'qty'   => $quantity,
+				'order' => $order,
 			);
+			$total      = wc_get_price_excluding_tax( $product, $price_args );
+			$taxes      = InclusiveTaxSplit::get_order_line_taxes( $product, $price_args );
 
 			$item = new \WC_Order_Item_Product();
 			$item->set_props(
@@ -292,6 +291,10 @@ class OrderCreate extends ActionableAbility {
 					'quantity' => $quantity,
 					'subtotal' => $total,
 					'total'    => $total,
+					'taxes'    => array(
+						'total'    => $taxes,
+						'subtotal' => $taxes,
+					),
 					'order'    => $order,
 				)
 			);

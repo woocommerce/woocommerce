@@ -92,17 +92,17 @@ final class InclusiveTaxSplit {
 	}
 
 	/**
-	 * Get a product's price before tax for a new order line, less its exact tax: £9.99 with 20% tax is £8.325.
+	 * Get the taxes in a product's price for a new order line, split like the cart splits it: £1.67 of £9.99 with 20% tax.
 	 *
-	 * An order works a line's price including tax back out of its price before tax when it calculates taxes, so the price
-	 * before tax must not be rounded: £8.325 gives back £9.99, where £8.32 would give £9.98. Takes the same arguments as
-	 * `wc_get_price_excluding_tax()`, which returns the rounded price before tax.
+	 * With them, the line's price before tax from `wc_get_price_excluding_tax()` (£8.32) adds up to the price, so the order
+	 * keeps the price when it calculates taxes. Empty when the product's price doesn't include tax or tax is rounded at
+	 * subtotal level: the order works the taxes out then.
 	 *
 	 * @param WC_Product $product Product.
-	 * @param array      $args    Optional quantity, price, order, and tax location arguments.
-	 * @return string The price before tax, as order lines store it.
+	 * @param array      $args    Optional quantity, price, order, and tax location, as `wc_get_price_excluding_tax()` takes them.
+	 * @return array Taxes keyed by tax rate ID.
 	 */
-	public static function get_order_line_price_before_tax( WC_Product $product, array $args = array() ): string {
+	public static function get_order_line_taxes( WC_Product $product, array $args = array() ): array {
 		$args  = wp_parse_args(
 			$args,
 			array(
@@ -113,18 +113,11 @@ final class InclusiveTaxSplit {
 		$price = '' !== $args['price'] ? max( 0.0, (float) $args['price'] ) : (float) $product->get_price();
 		$qty   = '' !== $args['qty'] ? max( 0.0, (float) $args['qty'] ) : 1;
 
-		if ( empty( $qty ) ) {
-			return '0';
+		if ( empty( $qty ) || ! $product->is_taxable() || ! wc_prices_include_tax() || 'yes' === get_option( 'woocommerce_tax_round_at_subtotal' ) ) {
+			return array();
 		}
 
-		$line_price = $price * $qty;
-
-		if ( $product->is_taxable() && wc_prices_include_tax() ) {
-			$line_price -= array_sum( WC_Tax::calc_tax( $line_price, self::get_product_tax_rates( $product, $args ), true ) );
-		}
-
-		/** This filter is documented in includes/wc-product-functions.php */
-		return wc_format_decimal( apply_filters( 'woocommerce_get_price_excluding_tax', $line_price, $qty, $product ) ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingSinceComment -- Documented where it is first applied.
+		return self::split( NumberUtil::round_amount( $price * $qty, wc_get_price_decimals() ), self::get_product_tax_rates( $product, $args ), wc_get_price_decimals() )[1];
 	}
 
 	/**
@@ -234,9 +227,9 @@ final class InclusiveTaxSplit {
 	 * Get the price including tax to work an order line's taxes out from.
 	 *
 	 * A line split from a price including tax keeps that price, charged like the cart charges it at the rates that apply
-	 * now (see `get_price_for_rates()`). So does a line stored before prices were split whose amounts add up to a whole
-	 * price: £8.325 + £1.665. A line that only has a price before tax, such as a product added on the order screen or a
-	 * price typed into it, gets its taxes added, and the result is rounded once.
+	 * now (see `get_price_for_rates()`). That covers lines from the cart and lines created from a product. So does a line
+	 * stored before prices were split whose amounts add up to a whole price: £8.325 + £1.665. A line that only has a price
+	 * before tax, such as a price typed into it, gets its taxes added, and the result is rounded once.
 	 *
 	 * When tax is rounded at subtotal level, lines keep unrounded amounts: only a line split before that setting was turned
 	 * on gets its price back.
@@ -260,13 +253,7 @@ final class InclusiveTaxSplit {
 		$taxes             = self::get_line_taxes( $item, $field );
 
 		if ( $taxes ) {
-			// The rates the stored taxes were worked out with: those recorded on the order, or else the rates to apply if
-			// they are for the same tax rate IDs.
-			$stored_rates = self::get_recorded_tax_rates( $order, $taxes );
-
-			if ( ! $stored_rates && count( $taxes ) === count( $tax_rates ) && ! array_diff_key( $taxes, $tax_rates ) ) {
-				$stored_rates = $tax_rates;
-			}
+			$stored_rates = self::get_stored_tax_rates( $order, $taxes );
 
 			if ( ! $stored_rates ) {
 				return null;
@@ -320,7 +307,7 @@ final class InclusiveTaxSplit {
 
 		foreach ( array( 'subtotal', 'total' ) as $field ) {
 			$taxes            = self::get_line_taxes( $item, $field );
-			$rates            = $taxes ? self::get_recorded_tax_rates( $order, $taxes ) : array();
+			$rates            = $taxes ? self::get_stored_tax_rates( $order, $taxes ) : array();
 			$price_before_tax = (float) ( 'subtotal' === $field ? $item->get_subtotal() : $item->get_total() );
 			$price            = $rates && self::is_unrounded( $price_before_tax, $taxes, $rates ) ? self::get_whole_price( $price_before_tax, $taxes, wc_get_price_decimals() ) : null;
 
@@ -356,7 +343,7 @@ final class InclusiveTaxSplit {
 
 		foreach ( array( 'subtotal', 'total' ) as $field ) {
 			$taxes = self::get_line_taxes( $item, $field );
-			$rates = $taxes ? self::get_recorded_tax_rates( $order, $taxes ) : array();
+			$rates = $taxes ? self::get_stored_tax_rates( $order, $taxes ) : array();
 			$price = $rates ? self::get_split_price( (float) ( 'subtotal' === $field ? $item->get_subtotal() : $item->get_total() ), $taxes, $rates, wc_get_price_decimals() ) : null;
 
 			if ( null !== $price ) {
@@ -388,7 +375,7 @@ final class InclusiveTaxSplit {
 		foreach ( $prices as $field => $price ) {
 			$field_taxes      = self::get_line_taxes( $item, $field );
 			$price_before_tax = (float) ( 'subtotal' === $field ? $item->get_subtotal() : $item->get_total() );
-			$rates            = $field_taxes ? self::get_recorded_tax_rates( $order, $field_taxes ) : array();
+			$rates            = $field_taxes ? self::get_stored_tax_rates( $order, $field_taxes ) : array();
 
 			if ( ! $rates || ! self::is_same_amount( NumberUtil::round_amount( $price_before_tax + NumberUtil::array_sum( $field_taxes ), $decimals ), $price ) ) {
 				continue;
@@ -427,16 +414,17 @@ final class InclusiveTaxSplit {
 	}
 
 	/**
-	 * Get the tax rates recorded on an order for the given taxes: the rates its lines' taxes were worked out with.
+	 * Get the tax rates a line's stored taxes were worked out with: those recorded on the order, or else the rates as they
+	 * are set up now.
 	 *
-	 * A rate recorded as 0% for a tax that isn't zero wasn't recorded: tax rows saved before WooCommerce 3.7 have no rate
-	 * and read as 0%.
+	 * A new line's rates aren't recorded until the order's taxes are calculated. Tax rows saved before WooCommerce 3.7
+	 * have no rate either, and read as 0%: a 0% rate for a tax that isn't zero counts as not recorded.
 	 *
 	 * @param WC_Order $order Order.
 	 * @param array    $taxes Taxes keyed by tax rate ID.
-	 * @return array Tax rates as `WC_Tax::calc_tax()` takes them, or an empty array if the order doesn't record them all.
+	 * @return array Tax rates as `WC_Tax::calc_tax()` takes them, or an empty array if a rate is neither recorded nor set up.
 	 */
-	private static function get_recorded_tax_rates( WC_Order $order, array $taxes ): array {
+	private static function get_stored_tax_rates( WC_Order $order, array $taxes ): array {
 		$recorded = array();
 		$rates    = array();
 
@@ -445,15 +433,21 @@ final class InclusiveTaxSplit {
 		}
 
 		foreach ( $taxes as $rate_id => $amount ) {
-			$percent = isset( $recorded[ $rate_id ] ) ? $recorded[ $rate_id ]->get_rate_percent() : null;
+			$percent  = isset( $recorded[ $rate_id ] ) ? $recorded[ $rate_id ]->get_rate_percent() : null;
+			$compound = isset( $recorded[ $rate_id ] ) && $recorded[ $rate_id ]->is_compound();
 
 			if ( null === $percent || ( ! $percent && (float) $amount ) ) {
+				$percent  = WC_Tax::get_rate_percent_value( $rate_id );
+				$compound = WC_Tax::is_compound( $rate_id );
+			}
+
+			if ( ! $percent && (float) $amount ) {
 				return array();
 			}
 
 			$rates[ $rate_id ] = array(
 				'rate'     => (float) $percent,
-				'compound' => $recorded[ $rate_id ]->is_compound() ? 'yes' : 'no',
+				'compound' => $compound ? 'yes' : 'no',
 			);
 		}
 
