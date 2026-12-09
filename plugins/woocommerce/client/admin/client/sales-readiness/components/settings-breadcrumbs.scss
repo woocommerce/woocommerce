@@ -1,0 +1,23 @@
+// The trail back to AI tools on the AI shopping and AI shopping health sections.
+.wc-ai-shopping-breadcrumbs {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+
+	li {
+		display: flex;
+		align-items: center;
+		margin: 0;
+	}
+
+	h1 {
+		margin: 0;
+		padding: 0;
+	}
+
+	&__separator {
+		margin-inline: var(--wpds-dimension-gap-sm);
+		color: var(--wpds-color-stroke-surface-neutral);
+		user-select: none;
+	}
+}

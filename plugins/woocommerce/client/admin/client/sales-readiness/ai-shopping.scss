@@ -73,29 +73,6 @@ body.woocommerce_page_wc-settings:has(.wc-ai-shopping) {
 	}
 }
 
-.wc-ai-shopping-breadcrumbs {
-	list-style: none;
-	margin: 0;
-	padding: 0;
-
-	li {
-		display: flex;
-		align-items: center;
-		margin: 0;
-	}
-
-	h1 {
-		margin: 0;
-		padding: 0;
-	}
-
-	&__separator {
-		margin-inline: var(--wpds-dimension-gap-sm);
-		color: var(--wpds-color-stroke-surface-neutral);
-		user-select: none;
-	}
-}
-
 // Product visibility: a label, its count and a link, side by side.
 .wc-ai-shopping-stats {
 	list-style: none;

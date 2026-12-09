@@ -130,7 +130,11 @@ describe( 'Sales readiness tracking', () => {
 
 	it( 'records one viewed event on the page, with the counts per state', async () => {
 		mockedApiFetch.mockResolvedValue( checkedView );
-		render( <SalesReadiness /> );
+		render(
+			<SalesReadiness
+				parent={ { href: 'http://example.org/', text: 'AI tools' } }
+			/>
+		);
 
 		await screen.findByText( 'Fix first' );
 		expect( mockedRecord ).toHaveBeenCalledTimes( 1 );
@@ -190,7 +194,11 @@ describe( 'Sales readiness tracking', () => {
 				method === 'POST' ? {} : { ...checkedView, checked: false }
 			)
 		);
-		render( <SalesReadiness /> );
+		render(
+			<SalesReadiness
+				parent={ { href: 'http://example.org/', text: 'AI tools' } }
+			/>
+		);
 
 		await userEvent.click(
 			await screen.findByRole( 'button', { name: 'Check again' } )
@@ -213,7 +221,11 @@ describe( 'Sales readiness tracking', () => {
 
 	it( 'records fix links with the check id, and the fold toggle', async () => {
 		mockedApiFetch.mockResolvedValue( checkedView );
-		render( <SalesReadiness /> );
+		render(
+			<SalesReadiness
+				parent={ { href: 'http://example.org/', text: 'AI tools' } }
+			/>
+		);
 
 		await userEvent.click(
 			await screen.findByRole( 'link', { name: 'View 3 products' } )
@@ -412,7 +424,11 @@ describe( 'Sales readiness tracking', () => {
 				? Promise.reject( new Error( 'nope' ) )
 				: Promise.resolve( checkedView )
 		);
-		render( <SalesReadiness /> );
+		render(
+			<SalesReadiness
+				parent={ { href: 'http://example.org/', text: 'AI tools' } }
+			/>
+		);
 
 		await userEvent.click(
 			await screen.findByRole( 'button', { name: 'Check again' } )
@@ -428,7 +444,11 @@ describe( 'Sales readiness tracking', () => {
 
 	it( 'records a load failure', async () => {
 		mockedApiFetch.mockRejectedValue( new Error( 'nope' ) );
-		render( <SalesReadiness /> );
+		render(
+			<SalesReadiness
+				parent={ { href: 'http://example.org/', text: 'AI tools' } }
+			/>
+		);
 
 		await waitFor( () =>
 			expect( mockedRecord ).toHaveBeenCalledWith(
@@ -471,7 +491,11 @@ describe( 'Sales readiness page', () => {
 
 	it( 'has no Fix first card when there is nothing to fix', async () => {
 		mockedApiFetch.mockResolvedValue( { ...checkedView, fix_first: null } );
-		render( <SalesReadiness /> );
+		render(
+			<SalesReadiness
+				parent={ { href: 'http://example.org/', text: 'AI tools' } }
+			/>
+		);
 
 		await screen.findByText( 'Can AI assistants find your store?' );
 		expect( screen.queryByText( 'Fix first' ) ).not.toBeInTheDocument();
@@ -491,7 +515,11 @@ describe( 'Sales readiness page', () => {
 				},
 			},
 		} );
-		render( <SalesReadiness /> );
+		render(
+			<SalesReadiness
+				parent={ { href: 'http://example.org/', text: 'AI tools' } }
+			/>
+		);
 
 		const notice = await screen.findByText(
 			'Your store is in coming soon mode.'

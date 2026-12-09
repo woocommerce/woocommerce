@@ -14,7 +14,7 @@ import { isRTL } from '@wordpress/i18n';
 import './settings-ui.scss';
 import { readJsonDataset } from './read-json-dataset';
 import type { ConnectView } from '~/sales-readiness/components/agent-connect';
-import type { ReadinessView } from '~/sales-readiness/types';
+import type { ReadinessView, ViewLink } from '~/sales-readiness/types';
 import { isFeatureEnabled } from '~/utils/features';
 import {
 	SettingsPaymentsBacsWrapper,
@@ -145,6 +145,30 @@ const renderAiShopping = () => {
 	}
 };
 
+const AiShoppingHealth = lazy(
+	() =>
+		import( /* webpackChunkName: "sales-readiness" */ '~/sales-readiness' )
+);
+
+/**
+ * AI tools > AI shopping health, which the PHP section leaves a root for with the breadcrumb link.
+ * The page loads its own view.
+ */
+const renderAiShoppingHealth = () => {
+	const root = document.getElementById( 'wc-ai-shopping-health' );
+	if ( ! root ) {
+		return;
+	}
+	const parent = readJsonDataset< ViewLink >( root.dataset.parent );
+	if ( parent ) {
+		createRoot( root ).render(
+			<Suspense fallback={ null }>
+				<AiShoppingHealth parent={ parent } />
+			</Suspense>
+		);
+	}
+};
+
 const registerSlotFills = () => {
 	possiblyRenderSettingsSlots();
 	registerTaxSettingsConflictErrorFill();
@@ -175,4 +199,5 @@ const registerSlotFills = () => {
 renderPaymentsSettings();
 renderSalesReadinessOverview();
 renderAiShopping();
+renderAiShoppingHealth();
 registerSlotFills();

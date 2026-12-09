@@ -4,7 +4,6 @@ declare( strict_types = 1 );
 namespace Automattic\WooCommerce\Internal\AgentReadiness;
 
 use Automattic\WooCommerce\Internal\Features\FeaturesController;
-use Automattic\WooCommerce\Internal\RegisterHooksInterface;
 use Automattic\WooCommerce\Internal\Ucp\UcpDiscovery;
 use Automattic\WooCommerce\StoreApi\Utilities\Ucp\Utils as UcpUtils;
 
@@ -12,31 +11,22 @@ defined( 'ABSPATH' ) || exit;
 
 /**
  * Sales readiness: when the store was last checked, Fix first,
- * then a card per merchant question with the checks from the last scan. It is a WooCommerce Admin page
- * under the WooCommerce menu, before Settings; the React page reads everything it shows from
+ * then a card per merchant question with the checks from the last scan. It is a section of
+ * WooCommerce > Settings > AI tools; the React page reads everything it shows from
  * wc/v3/agent-readiness/view, which this class builds. The same builder gives the AI tools tab its
  * Overview: the AI shopping card and the Sales readiness card with Fix first.
  *
  * @since 11.4.0
  */
-class ReadinessCheckPage implements RegisterHooksInterface {
+class ReadinessCheckPage {
 
 	use ReadinessMarkup;
-
-	public const PAGE_ID = 'woocommerce-sales-readiness';
-
-	public const PATH = '/sales-readiness';
 
 	/**
 	 * Setup steps by importance: what blocks AI shopping (live, HTTPS, readable permalinks), what
 	 * stops orders or is asked for by AI shopping channels, then the optional steps.
 	 */
 	private const SETUP_ORDER = array( 'launched', 'https', 'ucp_discovery', 'payment_method', 'privacy_page', 'terms_page', 'refund_returns_page', 'search_visible', 'order_emails', 'guest_checkout', 'shipping_policy_page' );
-
-	/**
-	 * The admin_menu priority: between WooCommerce's Reports (20) and Settings (50).
-	 */
-	public const MENU_PRIORITY = 30;
 
 	/**
 	 * Product checks that Sales readiness leaves out: product image alt text repeats the images_have_alt store check.
@@ -163,50 +153,10 @@ class ReadinessCheckPage implements RegisterHooksInterface {
 	}
 
 	/**
-	 * Register hooks. The feature check waits for init, since feature definitions load translations.
-	 */
-	public function register(): void {
-		add_action( 'init', array( $this, 'handle_init' ) );
-	}
-
-	/**
-	 * Add the page in the admin.
-	 *
-	 * @internal
-	 */
-	public function handle_init(): void {
-		if ( ! is_admin() ) {
-			return;
-		}
-		// After Reports (20) and before Settings (50), as WooCommerce adds them.
-		add_action( 'admin_menu', array( $this, 'handle_admin_menu' ), self::MENU_PRIORITY );
-	}
-
-	/**
-	 * Register the WooCommerce Admin page under WooCommerce.
-	 *
-	 * @internal
-	 */
-	public function handle_admin_menu(): void {
-		if ( ! function_exists( 'wc_admin_register_page' ) ) {
-			return;
-		}
-		wc_admin_register_page(
-			array(
-				'id'         => self::PAGE_ID,
-				'parent'     => 'woocommerce',
-				'title'      => __( 'AI shopping health', 'woocommerce' ),
-				'path'       => self::PATH,
-				'capability' => 'manage_woocommerce',
-			)
-		);
-	}
-
-	/**
 	 * Link to the page.
 	 */
 	public static function url(): string {
-		return admin_url( 'admin.php?page=wc-admin&path=' . self::PATH );
+		return AgenticCommerceSettings::url( AgenticCommerceSettings::HEALTH_SECTION );
 	}
 
 	/**

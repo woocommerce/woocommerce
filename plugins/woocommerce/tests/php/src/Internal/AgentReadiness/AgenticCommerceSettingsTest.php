@@ -107,28 +107,26 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Sales readiness is added as a WooCommerce Admin page under WooCommerce, before Settings.
+	 * @testdox AI shopping health is a section of the AI tools tab, with no menu item of its own.
 	 */
-	public function test_readiness_page_added(): void {
-		$page = wc_get_container()->get( ReadinessCheckPage::class );
-		remove_all_actions( 'admin_menu' );
-		$page->handle_init();
-		$this->assertSame( ReadinessCheckPage::MENU_PRIORITY, has_action( 'admin_menu', array( $page, 'handle_admin_menu' ) ), 'After Reports (20), before Settings (50)' );
+	public function test_readiness_page_is_an_ai_tools_section(): void {
+		$this->assertSame( admin_url( 'admin.php?page=wc-settings&tab=ai-tools&section=health' ), ReadinessCheckPage::url() );
 
-		// The menu globals aren't rolled back between tests, so put them back after.
-		$globals = array( 'menu', 'submenu', 'admin_page_hooks', '_registered_pages', '_parent_pages', '_wp_real_parent_file', '_wp_submenu_nopriv' );
-		$saved   = array_map( static fn( string $name ) => $GLOBALS[ $name ] ?? null, array_combine( $globals, $globals ) );
-		try {
-			$GLOBALS['submenu'] = array(); // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Start from an empty menu; restored below.
-			add_menu_page( 'WooCommerce', 'WooCommerce', 'manage_woocommerce', 'woocommerce' );
-			$page->handle_admin_menu();
-			$this->assertSame( array( 'AI shopping health', 'manage_woocommerce', 'wc-admin&path=/sales-readiness' ), array_slice( end( $GLOBALS['submenu']['woocommerce'] ), 0, 3 ) );
-		} finally {
-			foreach ( $saved as $name => $value ) {
-				$GLOBALS[ $name ] = $value; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Restoring what the test changed.
-			}
-		}
-		$this->assertSame( admin_url( 'admin.php?page=wc-admin&path=/sales-readiness' ), ReadinessCheckPage::url() );
+		$html      = $this->render_page( AgenticCommerceSettings::HEALTH_SECTION );
+		$processor = new \WP_HTML_Tag_Processor( $html );
+		$this->assertTrue( $processor->next_tag( array( 'tag_name' => 'div' ) ), 'The section renders a root for the page' );
+		$this->assertSame( 'wc-ai-shopping-health', $processor->get_attribute( 'id' ) );
+		$this->assertStringContainsString( 'wc-settings-prevent-change-event', (string) $processor->get_attribute( 'class' ), 'The daily checks switch adds no "Leave site?" prompt' );
+		$this->assertSame(
+			array(
+				'href' => AgenticCommerceSettings::url(),
+				'text' => 'AI tools',
+			),
+			json_decode( (string) $processor->get_attribute( 'data-parent' ), true ),
+			'The breadcrumb leads back to AI tools'
+		);
+		$this->assertTrue( $this->save_hidden, 'Nothing on the page saves with Save changes' );
+		$this->assertFalse( $processor->next_tag(), 'Only the page root, no Overview' );
 	}
 
 	/**
@@ -1960,7 +1958,7 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 			false
 		);
 
-		$this->assertSame( array( '', AgenticCommerceSettings::SHOPPING_SECTION ), array_keys( $this->page()->get_sections() ) );
+		$this->assertSame( array( '', AgenticCommerceSettings::SHOPPING_SECTION, AgenticCommerceSettings::HEALTH_SECTION ), array_keys( $this->page()->get_sections() ) );
 
 		$html = $this->render_page( '' );
 		$this->assertTrue( $this->save_hidden, 'Nothing on the Overview saves' );
@@ -1971,7 +1969,7 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 		$view = $this->view();
 		$this->assertSame( 'Set up AI shopping', $view['overview']['shopping']['button']['text'] );
 		$this->assertSame( 'View all checks', $view['overview']['view_all']['text'] );
-		$this->assertStringContainsString( 'path=/sales-readiness', $view['overview']['view_all']['href'] );
+		$this->assertSame( ReadinessCheckPage::url(), $view['overview']['view_all']['href'] );
 		$badges = array_column( $view['sections'], 'badge', 'id' );
 		$this->assertSame( '1 issue', $badges['find']['text'] );
 		$this->assertSame(
@@ -3147,10 +3145,18 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 					),
 					array(
 						array(
-							'page' => 'wc-admin',
-							'path' => ReadinessCheckPage::PATH,
+							'page'    => 'wc-settings',
+							'tab'     => AgenticCommerceSettings::TAB,
+							'section' => AgenticCommerceSettings::HEALTH_SECTION,
 						),
 						'',
+					),
+					array(
+						array(
+							'page' => 'wc-admin',
+							'path' => '/sales-readiness',
+						),
+						'Rate us',
 					),
 					array(
 						array(

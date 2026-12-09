@@ -1,0 +1,4 @@
+Significance: minor
+Type: update
+
+Move AI shopping health from the WooCommerce menu into Settings > AI tools, where View all checks opens it.
