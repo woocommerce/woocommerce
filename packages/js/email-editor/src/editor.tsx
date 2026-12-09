@@ -96,7 +96,6 @@ function Editor( {
 
 	return (
 		<StrictMode>
-			{ /* Mounted above the editor's loading state, so leaving the page while it loads still releases the lock. */ }
 			<PostLock />
 			<InnerEditor
 				postId={ postId }
