@@ -145,6 +145,35 @@ class WC_Form_Handler_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox process_registration() creates the account with a generated password, uses a chosen username only when the store asks for one, and does not log the customer in.
+	 *
+	 * @covers WC_Form_Handler::process_registration()
+	 */
+	public function test_process_registration_generates_the_password(): void {
+		wp_set_current_user( 0 );
+		update_option( 'woocommerce_registration_generate_username', 'no' );
+		$this->prepare_registration_request(
+			'register-new@example.test',
+			array(
+				'username' => 'chosen-username',
+				'password' => 'ignored-Password-123!',
+			)
+		);
+
+		$redirect = $this->process_registration_and_get_redirect();
+
+		$user = get_user_by( 'email', 'register-new@example.test' );
+		$this->assertInstanceOf( WP_User::class, $user, 'The account should be created.' );
+		$this->assertSame( 0, get_current_user_id(), 'The new customer should not be logged in.' );
+		$this->assertSame( 'chosen-username', $user->user_login, 'The store asks for a username, so the posted one should be used.' );
+		$this->assertFalse( wp_check_password( 'ignored-Password-123!', $user->user_pass, $user->ID ), 'A posted password should be ignored.' );
+		$this->assertTrue( (bool) get_user_option( 'default_password_nag', $user->ID ), 'The account should have a generated password.' );
+		$this->assertStringContainsString( 'for a link to set your password.', wp_json_encode( wc_get_notices( 'success' ) ), 'The customer should be told to check their email.' );
+		$this->assertSame( wc_get_page_permalink( 'myaccount' ), $redirect, 'The customer should be sent back to My account, so a refresh does not post the form again.' );
+		$this->assertTrue( WC()->session->has_session(), 'A session should start, so the notice shows on the next page.' );
+	}
+
+	/**
 	 * Order statuses when the pay form is posted, and whether pay_action() should take each one on.
 	 *
 	 * @return array<string, array{0: string, 1: bool}>
@@ -2274,34 +2303,6 @@ class WC_Form_Handler_Test extends WC_Unit_Test_Case {
 		$this->registered_checkout_fields[] = $args['id'];
 	}
 
-	/**
-	 * @testdox process_registration() creates the account with a generated password, uses a chosen username only when the store asks for one, and does not log the customer in.
-	 *
-	 * @covers WC_Form_Handler::process_registration()
-	 */
-	public function test_process_registration_creates_account_without_logging_in(): void {
-		wp_set_current_user( 0 );
-		update_option( 'woocommerce_registration_generate_username', 'no' );
-		$this->prepare_registration_request(
-			'register-new@example.test',
-			array(
-				'username' => 'chosen-username',
-				'password' => 'ignored-Password-123!',
-			)
-		);
-
-		$redirect = $this->process_registration_and_get_redirect();
-
-		$user = get_user_by( 'email', 'register-new@example.test' );
-		$this->assertInstanceOf( WP_User::class, $user, 'The account should be created.' );
-		$this->assertSame( 0, get_current_user_id(), 'The new customer should not be logged in.' );
-		$this->assertSame( 'chosen-username', $user->user_login, 'The store asks for a username, so the posted one should be used.' );
-		$this->assertFalse( wp_check_password( 'ignored-Password-123!', $user->user_pass, $user->ID ), 'A posted password should be ignored.' );
-		$this->assertTrue( (bool) get_user_option( 'default_password_nag', $user->ID ), 'The account should have a generated password.' );
-		$this->assertStringContainsString( 'for a link to set your password.', wp_json_encode( wc_get_notices( 'success' ) ), 'The customer should be told to check their email.' );
-		$this->assertSame( wc_get_page_permalink( 'myaccount' ), $redirect, 'The customer should be sent back to My account, so a refresh does not post the form again.' );
-		$this->assertTrue( WC()->session->has_session(), 'A session should start, so the notice shows on the next page.' );
-	}
 
 	/**
 	 * @testdox process_registration() fires the deprecated auth filter and ignores its return value.
