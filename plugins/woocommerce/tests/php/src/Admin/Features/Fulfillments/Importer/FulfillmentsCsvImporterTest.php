@@ -2188,7 +2188,7 @@ class FulfillmentsCsvImporterTest extends \WC_Unit_Test_Case {
 	 * @testdox A row whose order another import has locked fails as busy and writes nothing.
 	 */
 	public function test_row_of_an_order_locked_by_another_import_fails_as_busy(): void {
-		$order = wc_create_order();
+		$order = OrderHelper::create_order();
 		$other = ( time() + 60 ) . ':00000000-0000-4000-8000-000000000000';
 		$this->set_order_lock( $order->get_id(), $other );
 
@@ -2437,7 +2437,7 @@ class FulfillmentsCsvImporterTest extends \WC_Unit_Test_Case {
 	 * @testdox A row fails and writes nothing when the order lock cannot be taken because of a database error.
 	 */
 	public function test_row_fails_when_the_order_lock_query_fails(): void {
-		$order = wc_create_order();
+		$order = OrderHelper::create_order();
 		$log   = $this->record_log();
 		add_filter(
 			'query',
