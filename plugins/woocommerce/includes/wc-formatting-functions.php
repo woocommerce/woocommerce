@@ -632,8 +632,13 @@ function wc_price( $price, $args = array() ) {
 	 */
 	$price = apply_filters( 'raw_woocommerce_price', $negative ? $price * -1 : $price, $original_price );
 
+	// Round like the cart totals first, so float noise can't show 1.1749999… as 1.17 (number_format() does since PHP 8.4).
+	$rounded_price = NumberUtil::round_amount( $price, (int) $args['decimals'] );
+
 	/**
 	 * Filter formatted price.
+	 *
+	 * @since 2.1.0
 	 *
 	 * @param float        $formatted_price    Formatted price.
 	 * @param float        $price              Unformatted price.
@@ -642,7 +647,7 @@ function wc_price( $price, $args = array() ) {
 	 * @param string       $thousand_separator Thousand separator.
 	 * @param float|string $original_price     Original price as float, or empty string. Since 5.0.0.
 	 */
-	$price = apply_filters( 'formatted_woocommerce_price', number_format( $price, $args['decimals'], $args['decimal_separator'], $args['thousand_separator'] ), $price, $args['decimals'], $args['decimal_separator'], $args['thousand_separator'], $original_price );
+	$price = apply_filters( 'formatted_woocommerce_price', number_format( $rounded_price, $args['decimals'], $args['decimal_separator'], $args['thousand_separator'] ), $price, $args['decimals'], $args['decimal_separator'], $args['thousand_separator'], $original_price );
 
 	if ( apply_filters( 'woocommerce_price_trim_zeros', false ) && $args['decimals'] > 0 ) {
 		$price = wc_trim_zeros( $price );

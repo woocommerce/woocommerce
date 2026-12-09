@@ -19,6 +19,53 @@ use Automattic\WooCommerce\Proxies\LegacyProxy;
 class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 
 	/**
+	 * @testdox Refund errors expose the retained refund and warn that the gateway already returned the payment.
+	 */
+	public function test_refund_line_items_preserves_post_payment_error(): void {
+		$this->_setRole( 'administrator' );
+		$order = wc_create_order();
+		$order->set_total( 100 );
+		$order->set_payment_method( 'issue_71705' );
+		$order->save();
+
+		$gateway           = $this->getMockBuilder( WC_Payment_Gateway::class )->disableOriginalConstructor()->onlyMethods( array( 'supports', 'process_refund' ) )->getMock();
+		$gateway->id       = 'issue_71705';
+		$controller        = WC_Payment_Gateways::instance();
+		$original_gateways = $controller->payment_gateways();
+
+		$controller->payment_gateways[ $gateway->id ] = $gateway;
+		$gateway->method( 'supports' )->willReturn( true );
+		$gateway->expects( $this->once() )->method( 'process_refund' )->willReturn( true );
+		$failure = static function () {
+			throw new Exception( 'Notification service failed' );
+		};
+		add_action( 'woocommerce_order_partially_refunded', $failure );
+
+		$_POST['security']             = wp_create_nonce( 'order-item' );
+		$_POST['order_id']             = $order->get_id();
+		$_POST['refund_amount']        = '25';
+		$_POST['refunded_amount']      = '0';
+		$_POST['line_item_qtys']       = '{}';
+		$_POST['line_item_totals']     = '{}';
+		$_POST['line_item_tax_totals'] = '{}';
+		$_POST['api_refund']           = 'true';
+		try {
+			$response = $this->do_ajax( 'woocommerce_refund_line_items' );
+		} finally {
+			remove_action( 'woocommerce_order_partially_refunded', $failure );
+			$controller->payment_gateways = $original_gateways;
+		}
+
+		$this->assertFalse( $response['success'] );
+		$this->assertSame( 'woocommerce_refund_post_payment_error', $response['data']['code'] );
+		$this->assertTrue( $response['data']['refunded_payment'] );
+		$refunds = wc_get_order( $order->get_id() )->get_refunds();
+		$this->assertCount( 1, $refunds );
+		$this->assertSame( $refunds[0]->get_id(), $response['data']['refund_id'] );
+		$this->assertStringContainsString( 'Do not refund again.', $response['data']['error'] );
+	}
+
+	/**
 	 * Taxonomy that stores custom shipping providers.
 	 */
 	private const PROVIDER_TAXONOMY = 'wc_fulfillment_shipping_provider';

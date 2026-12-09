@@ -337,6 +337,25 @@ class StockNotificationsRestControllerTests extends WC_REST_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Filtering by many variations loads them and their parents in batches, not one by one.
+	 */
+	public function test_get_items_product_filter_primes_products(): void {
+		global $wpdb;
+
+		$product_ids = array();
+		for ( $i = 0; $i < 3; $i++ ) {
+			$product_ids = array_merge( $product_ids, array_slice( \WC_Helper_Product::create_variation_product()->get_children(), 0, 3 ) );
+		}
+		wp_cache_flush();
+
+		$before   = $wpdb->num_queries;
+		$response = $this->get_collection( array( 'product_id' => $product_ids ) );
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertLessThanOrEqual( 18, $wpdb->num_queries - $before, 'Nine variations from three parents should load in batches, not one by one.' );
+	}
+
+	/**
 	 * @testdox The orderby parameter sorts by the requested column.
 	 * @dataProvider provide_orderby_columns
 	 *

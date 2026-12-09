@@ -565,6 +565,8 @@ function wc_ship_to_billing_address_only() {
  * Create a new order refund programmatically.
  *
  * Returns a new refund object on success which can then be used to add additional data.
+ * If processing fails after the gateway refunds the payment, returns a
+ * woocommerce_refund_post_payment_error with the retained refund ID and refunded_payment set to true.
  *
  * @since 2.2
  * @throws Exception Throws exceptions when fail to create, but returns WP_Error instead.
@@ -572,7 +574,7 @@ function wc_ship_to_billing_address_only() {
  * @return WC_Order_Refund|WP_Error
  */
 function wc_create_refund( $args = array() ) {
-	$default_args = array(
+	$default_args     = array(
 		'amount'         => 0,
 		'reason'         => null,
 		'order_id'       => 0,
@@ -581,6 +583,7 @@ function wc_create_refund( $args = array() ) {
 		'refund_payment' => false,
 		'restock_items'  => false,
 	);
+	$payment_refunded = false;
 
 	try {
 		$args  = wp_parse_args( $args, $default_args );
@@ -707,8 +710,13 @@ function wc_create_refund( $args = array() ) {
 					return $result;
 				}
 
+				// A gateway refund cannot be rolled back, even if saving its local paid flag fails.
+				$payment_refunded = true;
 				$refund->set_refunded_payment( true );
 				$refund->save();
+				if ( $refund->get_last_save_error() ) {
+					throw $refund->get_last_save_error();
+				}
 			}
 
 			if ( $args['restock_items'] ) {
@@ -772,11 +780,42 @@ function wc_create_refund( $args = array() ) {
 			$order->calculate_cogs_total_value();
 		}
 		$order->save();
+		if ( $payment_refunded && $order->get_last_save_error() ) {
+			throw $order->get_last_save_error();
+		}
 
 		do_action( 'woocommerce_refund_created', $refund->get_id(), $args );
 		do_action( 'woocommerce_order_refunded', $order->get_id(), $refund->get_id() );
 
 	} catch ( Exception $e ) {
+		if ( $payment_refunded && isset( $refund ) ) {
+			$error = new WP_Error(
+				'woocommerce_refund_post_payment_error',
+				sprintf(
+					/* translators: 1: refund ID, 2: processing error message. */
+					__( 'The payment gateway refunded the payment, but processing refund %1$d could not be completed: %2$s Do not refund again. Check the order and the payment gateway instead.', 'woocommerce' ),
+					$refund->get_id(),
+					$e->getMessage()
+				),
+				array(
+					'status'           => 500,
+					'refund_id'        => $refund->get_id(),
+					'refunded_payment' => true,
+				)
+			);
+
+			try {
+				if ( isset( $order ) && $order instanceof WC_Order ) {
+					$order->add_order_note( $error->get_error_message() );
+				}
+			} catch ( Throwable $note_error ) {
+				// A failed note must not replace the original error or undo the gateway refund.
+				return $error;
+			}
+
+			return $error;
+		}
+
 		if ( isset( $refund ) && is_a( $refund, 'WC_Order_Refund' ) ) {
 			$refund->delete( true );
 		}

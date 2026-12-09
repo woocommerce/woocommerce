@@ -251,21 +251,12 @@ export default function AiShopping( { view }: { view: ShoppingView } ) {
 				window.location.assign(
 					window.location.href.split( '#' )[ 0 ]
 				);
-			} catch ( error ) {
+			} catch {
 				setValues( ( current ) => ( {
 					...current,
 					enabled: ! enable,
 				} ) );
-				// Only the required steps reason helps; offline and server errors get the plain line.
-				const failure = error as { code?: string; message?: string };
-				const fallback = enable ? ucp.error_on : ucp.error_off;
-				say(
-					failure?.code ===
-						'woocommerce_ucp_required_checks_failing' &&
-						failure.message
-						? failure.message
-						: fallback
-				);
+				say( enable ? ucp.error_on : ucp.error_off );
 				setBusy( false );
 			}
 		},
@@ -314,11 +305,32 @@ export default function AiShopping( { view }: { view: ShoppingView } ) {
 						>
 							{ ucp.learn_more.text }
 						</Link>
+						{ /* In the switch's help, so its aria-describedby reads them too. */ }
+						{ ucp.requirements.map( ( requirement ) => (
+							<span
+								key={ requirement.id }
+								className="wc-ai-shopping__requirement"
+							>
+								<strong>{ requirement.text }</strong>{ ' ' }
+								<Link
+									href={ safeHref( requirement.link.href ) }
+									onClick={ () =>
+										trackReadiness( 'link_clicked', {
+											surface: 'shopping',
+											area: 'requirement',
+											check_id: requirement.id,
+										} )
+									}
+								>
+									{ requirement.link.text }
+								</Link>
+							</span>
+						) ) }
 					</>
 				),
 				type: 'boolean',
 				Edit: 'toggle',
-				isDisabled: () => busy || ucp.blocked,
+				isDisabled: () => busy,
 			},
 			{
 				id: 'ucp_message',
@@ -339,7 +351,14 @@ export default function AiShopping( { view }: { view: ShoppingView } ) {
 				render: () =>
 					view.coming_soon && (
 						<ComingSoonNotice
-							notice={ view.coming_soon }
+							notice={ {
+								...view.coming_soon,
+								// AI assistants can use AI shopping in coming soon mode while it is on.
+								text:
+									values.enabled === true
+										? view.coming_soon.text_on
+										: view.coming_soon.text,
+							} }
 							surface="shopping"
 						/>
 					),
@@ -370,10 +389,15 @@ export default function AiShopping( { view }: { view: ShoppingView } ) {
 				id: 'connection',
 				label: view.connection.title,
 				readOnly: true,
-				render: () => <ConnectionUrl connection={ view.connection } />,
+				// With AI shopping off, the card's description says why there is no URL. The switch
+				// doesn't reload over unsaved fields, so check its state as well as the URL.
+				render: () =>
+					values.enabled === true && view.connection.url ? (
+						<ConnectionUrl connection={ view.connection } />
+					) : null,
 			},
 		],
-		[ view, ucp, policies, busy, message ]
+		[ view, ucp, policies, busy, message, values.enabled ]
 	);
 
 	const form = useMemo( (): Form => {

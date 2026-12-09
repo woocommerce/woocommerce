@@ -8,7 +8,6 @@ declare( strict_types=1 );
 namespace Automattic\WooCommerce\Abilities;
 
 use Automattic\WooCommerce\Internal\Abilities\Ability;
-use Automattic\WooCommerce\Internal\Caches\ProductCache;
 use Automattic\WooCommerce\Internal\Utilities\DatabaseTransaction;
 
 defined( 'ABSPATH' ) || exit;
@@ -48,16 +47,17 @@ defined( 'ABSPATH' ) || exit;
  * Only save() saves, inside a database transaction. A WP_Error or an exception
  * from save() rolls back every row it wrote, so an ability that saves secondary
  * objects leaves nothing behind when a later save fails. After the last save,
- * still inside the transaction, the syncs that ExtensibleAbilities::register_sync()
- * adds write what the saved objects imply elsewhere, such as the price range a
- * variable parent derives from its variations, or a row in a table of the
- * extension. A sync also sees the objects the call deleted and the field
- * values the call sent. A refusal there rolls the call back too. When a query hits a
+ * still inside the transaction, the callbacks that
+ * ExtensibleAbilities::register_after_save() adds write what the saved objects
+ * imply elsewhere, such as the price range a variable parent derives from its
+ * variations, or a row in a table of the extension. They also see the objects the
+ * call deleted and the field values the call sent. A refusal there rolls the call
+ * back too. When a query hits a
  * deadlock, a lock wait timeout or a snapshot conflict with a parallel call, the call rolls
  * back and fails with a WP_Error instead of reporting the write. A rollback drops the
- * object caches of the objects the call saved or deleted. It does not undo what a sync
- * did outside the database, such as an HTTP request, and it does nothing on a
- * table engine without transactions. The other steps must not save, send email
+ * object caches of the objects the call saved or deleted. It does not undo what an after-save callback
+ * did outside the database, such as an HTTP request, and it does nothing when
+ * WC_USE_TRANSACTIONS is false or on a table engine without transactions. The other steps must not save, send email
  * or make HTTP requests.
  *
  * The API is experimental while the `extensible_abilities` feature exists.
@@ -167,7 +167,7 @@ abstract class ActionableAbility extends Ability {
 	/**
 	 * Whether the ability runs the extensible abilities steps. When it returns
 	 * false, the ability runs as with the feature off: no `extensions` input,
-	 * no field writes, no validators and no syncs.
+	 * no field writes, no validators and no save callbacks.
 	 *
 	 * @internal
 	 * @since 11.4.0
@@ -179,7 +179,7 @@ abstract class ActionableAbility extends Ability {
 	}
 
 	/**
-	 * The objects that save() deleted for good, for the syncs. An ability that
+	 * The objects that save() deleted for good, for the save callbacks. An ability that
 	 * deletes objects collects them in save() and returns them here. Each object
 	 * belongs to the resource of the ability, which gives its ID.
 	 *
@@ -192,8 +192,8 @@ abstract class ActionableAbility extends Ability {
 	}
 
 	/**
-	 * The objects that save() moved to the trash, for the syncs. A trashed
-	 * object can be restored, so a sync keeps what a restore needs. Each object
+	 * The objects that save() moved to the trash, for the save callbacks. A trashed
+	 * object can be restored, so a callback keeps what a restore needs. Each object
 	 * belongs to the resource of the ability, which gives its ID.
 	 *
 	 * @since 11.4.0
@@ -232,7 +232,8 @@ abstract class ActionableAbility extends Ability {
 			return $this->unknown_resource_error( $this->get_resource(), 'get_resource' );
 		}
 
-		$input   = is_array( $input ) ? $input : array();
+		$input = is_array( $input ) ? $input : array();
+		ExtensibleAbilities::forget_primed();
 		$subject = $this->load( $input );
 		if ( is_wp_error( $subject ) ) {
 			return $subject;
@@ -317,15 +318,15 @@ abstract class ActionableAbility extends Ability {
 			$saved = DatabaseTransaction::run(
 				function () use ( $subject, $objects, $sent, $enabled ) {
 					$saved = $this->save( $subject );
-					return ! is_wp_error( $saved ) && $enabled ? $this->sync( $objects, $sent ) : $saved;
+					return ! is_wp_error( $saved ) && $enabled ? $this->after_save( $objects, $sent ) : $saved;
 				}
 			);
 		} catch ( \Throwable $e ) {
-			$this->forget_rolled_back_objects( $objects, array_merge( $this->get_deleted_objects(), $this->get_trashed_objects() ) );
+			$this->clean_rolled_back_objects( $objects, array_merge( $this->get_deleted_objects(), $this->get_trashed_objects() ) );
 			throw $e;
 		}
 		if ( is_wp_error( $saved ) ) {
-			$this->forget_rolled_back_objects( $objects, array_merge( $this->get_deleted_objects(), $this->get_trashed_objects() ) );
+			$this->clean_rolled_back_objects( $objects, array_merge( $this->get_deleted_objects(), $this->get_trashed_objects() ) );
 			return $saved;
 		}
 
@@ -371,25 +372,25 @@ abstract class ActionableAbility extends Ability {
 	}
 
 	/**
-	 * Run the syncs of each resource that the call saved or deleted, once,
-	 * after the last save and before the commit. A sync gets the saved objects
+	 * Run the after-save callbacks of each resource that the call saved or
+	 * deleted, once, after the last save and before the commit. A callback gets the saved objects
 	 * of its own resource. A deleted or trashed object is not in the saved
 	 * list, even when it was the primary object.
 	 *
 	 * @param array<int, array{0: object, 1: array, 2: string}>              $objects The primary object and the secondary objects, with their resources.
 	 * @param array<string, \SplObjectStorage<object, array<string, mixed>>> $sent    The sent field values of each namespace, from apply_fields().
-	 * @return \WP_Error|null A WP_Error when a sync refused, and then the call rolls back.
+	 * @return \WP_Error|null A WP_Error when a callback refused, and then the call rolls back.
 	 */
-	private function sync( array $objects, array $sent ): ?\WP_Error {
+	private function after_save( array $objects, array $sent ): ?\WP_Error {
 		$deleted = $this->get_deleted_objects();
 		$trashed = $this->get_trashed_objects();
-		$gone    = array_map( fn( $item ) => get_class( $item ) . ':' . ExtensibleAbilities::get_object_id( $item, $this->get_resource() ), array_merge( $deleted, $trashed ) );
+		$gone    = array_map( fn( $item ) => $this->get_resource() . ':' . get_class( $item ) . ':' . ExtensibleAbilities::get_object_id( $item, $this->get_resource() ), array_merge( $deleted, $trashed ) );
 		$saved   = array();
 		$own     = array();
 		foreach ( $objects as list( $object, , $resource_name ) ) {
 			$own[ $resource_name ] ??= array();
 			$id                      = ExtensibleAbilities::get_object_id( $object, $resource_name );
-			if ( $id > 0 && ! in_array( get_class( $object ) . ':' . $id, $gone, true ) ) {
+			if ( $id > 0 && ! in_array( $resource_name . ':' . get_class( $object ) . ':' . $id, $gone, true ) ) {
 				$saved[]                 = $object;
 				$own[ $resource_name ][] = $object;
 			}
@@ -402,7 +403,7 @@ abstract class ActionableAbility extends Ability {
 			'trashed' => array_values( $trashed ),
 		);
 		foreach ( $own as $resource_name => $resource_saved ) {
-			foreach ( ExtensibleAbilities::get_syncs( $resource_name ) as $args ) {
+			foreach ( ExtensibleAbilities::get_after_save( $resource_name ) as $args ) {
 				$context['fields'] = self::get_sent_fields( $sent, $args['namespace'] );
 				$rejected          = self::run_callback( $args['callback'], array( $resource_saved, $context ), array( 'namespace' => $args['namespace'] ) );
 				if ( null !== $rejected ) {
@@ -416,40 +417,28 @@ abstract class ActionableAbility extends Ability {
 	/**
 	 * Drop the object caches of the objects a rolled back save() touched. The
 	 * saves filled the caches with rows the rollback removed, so a read in the
-	 * same request would still see them. The `WC_Data` meta cache, the product type cache, the
-	 * product instance cache and the price lookup cache are separate from the post cache.
-	 * A term has its own object cache and meta cache.
+	 * same request would still see them. A failed cleanup is logged, so the
+	 * other objects are still cleaned and the caller gets the error of the call.
 	 *
 	 * @param array<int, array{0: object, 1: array, 2: string}> $objects The primary object and the secondary objects.
 	 * @param object[]                                          $deleted The objects the call deleted.
 	 */
-	private function forget_rolled_back_objects( array $objects, array $deleted = array() ): void {
-		$product_cache = wc_get_container()->get( ProductCache::class );
+	private function clean_rolled_back_objects( array $objects, array $deleted = array() ): void {
 		foreach ( array_merge( $objects, array_map( fn( $item ) => array( $item, array(), $this->get_resource() ), $deleted ) ) as list( $object, , $resource_name ) ) {
-			$id = ExtensibleAbilities::get_object_id( $object, $resource_name );
-			if ( $id > 0 && $object instanceof \WC_Data ) {
-				$object->delete_meta_cache();
-			}
-			if ( $id > 0 && $object instanceof \WC_Product ) {
-				clean_post_cache( $id );
-				wp_cache_delete( 'lookup_table', 'object_' . $id );
-				\WC_Cache_Helper::invalidate_cache_group( 'product_' . $id );
-				wc_delete_product_transients( $id );
-				$product_cache->remove( $id );
-				if ( $object->get_parent_id() > 0 ) {
-					clean_post_cache( $object->get_parent_id() );
-					wp_cache_delete( 'lookup_table', 'object_' . $object->get_parent_id() );
-					wc_delete_product_transients( $object->get_parent_id() );
-					$product_cache->remove( $object->get_parent_id() );
+			try {
+				$id = ExtensibleAbilities::get_object_id( $object, $resource_name );
+				if ( $id > 0 ) {
+					ExtensibleAbilities::clean_object_cache( $object, $id, $resource_name );
 				}
-			} elseif ( $id > 0 && $object instanceof \WC_Abstract_Order ) {
-				wc_get_container()->get( \Automattic\WooCommerce\Caches\OrderCache::class )->remove( $id );
-				clean_post_cache( $id );
-			} elseif ( $id > 0 && $object instanceof \WC_Customer ) {
-				clean_user_cache( $id );
-			} elseif ( $id > 0 && $object instanceof \WP_Term ) {
-				clean_term_cache( $id, $object->taxonomy );
-				wp_cache_delete( $id, 'term_meta' );
+			} catch ( \Throwable $e ) {
+				try {
+					wc_get_logger()->error(
+						sprintf( 'The cache cleanup of the "%s" resource failed after a rollback: %s', $resource_name, $e->getMessage() ),
+						array( 'source' => 'extensible-abilities' )
+					);
+				} catch ( \Throwable $logging_error ) {
+					unset( $logging_error );
+				}
 			}
 		}
 	}
@@ -755,7 +744,7 @@ abstract class ActionableAbility extends Ability {
 	 * logged and becomes a 500 with a fixed message, so its text never reaches
 	 * the client.
 	 *
-	 * @param callable             $callback Field set_callback, validator or sync.
+	 * @param callable             $callback Field set_callback, validator or after-save callback.
 	 * @param array                $args     Callback arguments.
 	 * @param array<string, mixed> $data     Data that names the field or the namespace.
 	 * @return \WP_Error|null

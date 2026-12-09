@@ -13,7 +13,7 @@ import {
 	resetWCTransactionalEmail,
 } from './helpers/enable-email-editor-feature';
 import { accessTheEmailEditor, waitForEditorSaved } from '../../utils/email';
-import { locks } from '../../fixtures/fixtures';
+import { locks, tags } from '../../fixtures/fixtures';
 
 /**
  * Helper function to switch from email editor to template editing mode.
@@ -56,7 +56,7 @@ async function switchToTemplateEditingMode( page: Page ) {
 
 test.describe(
 	'WooCommerce Email Editor Reset Template',
-	{ lock: locks.EMAIL_FEATURE_FLAGS },
+	{ tag: [ tags.GUTENBERG ], lock: locks.EMAIL_FEATURE_FLAGS },
 	() => {
 		test.use( { storageState: ADMIN_STATE_PATH } );
 
