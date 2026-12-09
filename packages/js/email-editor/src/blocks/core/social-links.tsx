@@ -49,7 +49,7 @@ const supportedVariations = [
 ];
 
 function unregisterBlockVariations() {
-	// Remove unsupported social links and disable layout support
+	// Remove unsupported social links
 	updateBlockSettings( 'core/social-link', ( current ) => ( {
 		...current,
 		variations:
@@ -58,10 +58,6 @@ function unregisterBlockVariations() {
 				( variation: { name: string } ) =>
 					supportedVariations.includes( variation.name )
 			),
-		supports: {
-			...current.supports,
-			layout: false,
-		},
 	} ) );
 }
 

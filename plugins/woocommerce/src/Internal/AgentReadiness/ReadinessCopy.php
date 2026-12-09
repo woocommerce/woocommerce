@@ -22,6 +22,11 @@ final class ReadinessCopy {
 	public const UCP_PLAYGROUND_URL = 'https://ucpplayground.com/';
 
 	/**
+	 * GS1's page on getting barcode numbers (GTINs), for stores that make their own products.
+	 */
+	public const GS1_URL = 'https://www.gs1.org/standards/get-barcodes';
+
+	/**
 	 * Up to how many failing products a fix title names; more are given as a count.
 	 */
 	public const NAMED_MAX = 3;
@@ -200,7 +205,7 @@ final class ReadinessCopy {
 	 * @param string   $id    Check id.
 	 * @param int      $count Number of products.
 	 * @param string[] $names Names of the failing products when known, or none.
-	 * @return array{action:string,why:string,fix:string}|null Null for a check without copy here.
+	 * @return array{action:string,why:string,fix:string,fix_link:array{href:string,text:string}|null}|null Null for a check without copy here. `fix_link` is a name in the fix line to link.
 	 */
 	public static function product_check( string $id, int $count, array $names = array() ): ?array {
 		$n = number_format_i18n( $count );
@@ -210,14 +215,23 @@ final class ReadinessCopy {
 					/* translators: %s: names of up to three products, such as "Blue hoodie and Red cap", or number of products. */
 					self::title( $count, $names, _n( 'Add a brand to %s', 'Add a brand to %s', $count, 'woocommerce' ), __( 'Add a brand to a product', 'woocommerce' ), sprintf( _n( 'Add a brand to %s product', 'Add a brand to %s products', $count, 'woocommerce' ), $n ) ),
 					__( 'ChatGPT only lists products that have a brand. In Google and Copilot, a brand makes products easier to find.', 'woocommerce' ),
-					$count > 1 ? __( 'Find them in Products, and add a brand to each one.', 'woocommerce' ) : ''
+					$count > 1 ? __( 'Find them in Products, and add a brand to each one. If you make your own products, use your store name as the brand.', 'woocommerce' ) : __( 'If you make your own products, use your store name as the brand.', 'woocommerce' )
 				);
 			case 'missing_gtin':
+				$gs1 = _x( 'GS1', 'organization that issues barcode numbers', 'woocommerce' );
 				return self::product(
 					/* translators: %s: names of up to three products, such as "Blue hoodie and Red cap", or number of products. */
 					self::title( $count, $names, _n( 'Add a barcode number to %s', 'Add barcode numbers to %s', $count, 'woocommerce' ), __( 'Add a barcode number to a product', 'woocommerce' ), sprintf( _n( 'Add a barcode number to %s product', 'Add barcode numbers to %s products', $count, 'woocommerce' ), $n ) ),
 					__( 'Barcode numbers, like a UPC, EAN, or ISBN, help AI assistants match your products to what shoppers search for.', 'woocommerce' ),
-					__( 'Use the number from the packaging or your supplier, not one you create yourself.', 'woocommerce' )
+					sprintf(
+						/* translators: %s: GS1, the organization that issues barcode numbers. */
+						__( 'Use the number from the packaging or your supplier, never one you make up. Barcode numbers are optional for products you make yourself. You can get them from %s.', 'woocommerce' ),
+						$gs1
+					),
+					array(
+						'href' => self::GS1_URL,
+						'text' => $gs1,
+					)
 				);
 			case 'invalid_gtin':
 				return self::product(
@@ -308,16 +322,18 @@ final class ReadinessCopy {
 	/**
 	 * A product check's copy.
 	 *
-	 * @param string $action What to do.
-	 * @param string $why    Why it matters.
-	 * @param string $fix    Fix line, or ''.
-	 * @return array{action:string,why:string,fix:string}
+	 * @param string                              $action   What to do.
+	 * @param string                              $why      Why it matters.
+	 * @param string                              $fix      Fix line, or ''.
+	 * @param array{href:string,text:string}|null $fix_link A name in the fix line to link, or null.
+	 * @return array{action:string,why:string,fix:string,fix_link:array{href:string,text:string}|null}
 	 */
-	private static function product( string $action, string $why, string $fix = '' ): array {
+	private static function product( string $action, string $why, string $fix = '', ?array $fix_link = null ): array {
 		return array(
-			'action' => $action,
-			'why'    => $why,
-			'fix'    => $fix,
+			'action'   => $action,
+			'why'      => $why,
+			'fix'      => $fix,
+			'fix_link' => $fix_link,
 		);
 	}
 

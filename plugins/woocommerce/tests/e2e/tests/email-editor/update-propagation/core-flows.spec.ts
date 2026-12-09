@@ -24,11 +24,11 @@ import {
 } from './helpers/simulate-plugin-update';
 import { resetFixtureState } from './helpers/reset-fixture-state';
 import { STATUS } from './helpers/classifications';
-import { locks } from '../../../fixtures/fixtures';
+import { locks, tags } from '../../../fixtures/fixtures';
 
 test.describe(
 	'Update propagation — core flows',
-	{ lock: locks.EMAIL_FEATURE_FLAGS },
+	{ tag: [ tags.GUTENBERG ], lock: locks.EMAIL_FEATURE_FLAGS },
 	() => {
 		test.use( { storageState: ADMIN_STATE_PATH } );
 		let seededPostId: number | null = null;
