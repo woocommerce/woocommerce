@@ -81,7 +81,7 @@ class Pullquote_Test extends \Email_Editor_Integration_Test_Case {
 				'<figure class="wp-block-pullquote" style="border-top-color:#cf2e2e;border-top-style:solid;border-top-width:3px;border-bottom-color:#cf2e2e;border-bottom-style:solid;border-bottom-width:3px"><blockquote><p>Quote text</p></blockquote></figure>',
 				array( 'style="border-top-color:#cf2e2e;border-top-style:solid;border-top-width:3px;border-bottom-color:#cf2e2e;border-bottom-style:solid;border-bottom-width:3px;border-collapse:separate;' ),
 			),
-			'text alignment from typography support'     => array(
+			'left text alignment kept'                   => array(
 				array( 'style' => array( 'typography' => array( 'textAlign' => 'left' ) ) ),
 				'<figure class="wp-block-pullquote has-text-align-left"><blockquote><p>Quote text</p></blockquote></figure>',
 				array( 'text-align:left;" align="left"' ),
