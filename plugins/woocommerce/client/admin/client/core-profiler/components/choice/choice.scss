@@ -46,6 +46,7 @@
 		border-radius: 16px;
 		margin-inline-end: $gap;
 		display: inline-block;
+		flex-shrink: 0;
 	}
 
 	input[data-selected] + label::before {
@@ -54,13 +55,13 @@
 
 	input[data-selected] + label::after {
 		background-color: var(--wp-admin-theme-color);
-		align-self: center;
 		border-radius: 50%;
 		content: "";
 		position: absolute;
 		width: 14px;
 		height: 14px;
 		inset-inline-start: 4px;
+		inset-block-start: 4px;
 	}
 }
 
