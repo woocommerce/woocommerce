@@ -1740,16 +1740,6 @@ class WC_Form_Handler {
 					throw new Exception( $new_customer->get_error_message() );
 				}
 
-				$customer = get_userdata( $new_customer );
-
-				wc_add_notice(
-					sprintf(
-						/* translators: %s: customer email address */
-						__( 'Your account has been created. Check %s for a link to set your password.', 'woocommerce' ),
-						'<strong>' . esc_html( $customer ? $customer->user_email : '' ) . '</strong>'
-					)
-				);
-
 				/**
 				 * Filters whether to log in a customer straight after registration.
 				 *
@@ -1770,13 +1760,8 @@ class WC_Form_Handler {
 					'New customers are no longer logged in after registration. They set a password from the new account email first. The return value is ignored.'
 				);
 
-				if ( ! empty( $_POST['redirect'] ) ) {
-					$redirect = wp_sanitize_redirect( wp_unslash( $_POST['redirect'] ) ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
-				} elseif ( wc_get_raw_referer() ) {
-					$redirect = wc_get_raw_referer();
-				} else {
-					$redirect = wc_get_page_permalink( 'myaccount' );
-				}
+				$form_page = wc_get_raw_referer() ? wc_get_raw_referer() : wc_get_page_permalink( 'myaccount' );
+				$redirect  = empty( $_POST['redirect'] ) ? $form_page : wp_sanitize_redirect( wp_unslash( $_POST['redirect'] ) ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
 
 				/**
 				 * Filters where to send a customer after registration. The customer is not logged in.
@@ -1786,6 +1771,17 @@ class WC_Form_Handler {
 				 * @param string $redirect Redirect URL.
 				 */
 				$redirect = apply_filters( 'woocommerce_registration_redirect', $redirect );
+
+				$customer       = get_userdata( $new_customer );
+				$customer_email = $customer ? $customer->user_email : '';
+
+				wc_add_notice(
+					sprintf(
+						/* translators: %s: customer email address */
+						__( 'Your account has been created. Check %s for a link to set your password.', 'woocommerce' ),
+						'<strong>' . esc_html( $customer_email ) . '</strong>'
+					)
+				);
 
 				// The customer is not logged in and may have no session yet, so start one to keep the notice for the next page.
 				if ( WC()->session instanceof WC_Session_Handler && ! WC()->session->has_session() ) {
