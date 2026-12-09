@@ -52,13 +52,18 @@ class Pullquote extends Abstract_Block_Renderer {
 		);
 
 		$cell_styles = Styles_Helper::get_block_styles( $block_attributes, $rendering_context, array( 'padding', 'color', 'typography' ) );
-		if ( empty( $block_attributes['style']['spacing']['padding'] ) ) {
+		$padding     = $block_attributes['style']['spacing']['padding'] ?? null;
+		if ( null === $padding || '' === $padding || array() === $padding ) {
 			$has_background = ! empty( $table_styles['declarations']['background-color'] ) || ! empty( $table_styles['declarations']['background-image'] );
 			$cell_styles    = Styles_Helper::extend_block_styles( $cell_styles, array( 'padding' => $has_background ? $gap : "{$gap} 0" ) );
 		}
 		$cell_styles = Styles_Helper::extend_block_styles( $cell_styles, array( 'text-align' => $text_align ) );
 
+		$figure = new \WP_HTML_Tag_Processor( $block_content );
+		$anchor = $figure->next_tag( array( 'tag_name' => 'figure' ) ) ? $figure->get_attribute( 'id' ) : null;
+
 		$table_attrs = array(
+			'id'    => is_string( $anchor ) ? $anchor : '',
 			'class' => trim( 'email-block-pullquote ' . implode( ' ', $figure_classes ) ),
 			'style' => $table_styles['css'],
 			'width' => '100%',

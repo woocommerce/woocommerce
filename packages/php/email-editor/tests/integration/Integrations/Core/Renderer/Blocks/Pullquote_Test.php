@@ -95,6 +95,21 @@ class Pullquote_Test extends \Email_Editor_Integration_Test_Case {
 				'<figure class="wp-block-pullquote has-background is-style-solid-color" style="background-color:#cf2e2e"><blockquote class="has-text-color" style="color:#ffffff"><p>Quote text</p></blockquote></figure>',
 				array( 'style="color:#ffffff;background-color:#cf2e2e;border-collapse:separate;' ),
 			),
+			'explicit zero padding kept'                 => array(
+				array( 'style' => array( 'spacing' => array( 'padding' => '0' ) ) ),
+				'<figure class="wp-block-pullquote" style="padding:0"><blockquote><p>Quote text</p></blockquote></figure>',
+				array( 'class="email-block-pullquote-content" style="padding:0;text-align:center;"' ),
+			),
+			'explicit zero padding with a unit kept'     => array(
+				array( 'style' => array( 'spacing' => array( 'padding' => '0px' ) ) ),
+				'<figure class="wp-block-pullquote" style="padding:0px"><blockquote><p>Quote text</p></blockquote></figure>',
+				array( 'class="email-block-pullquote-content" style="padding:0px;text-align:center;"' ),
+			),
+			'HTML anchor kept'                           => array(
+				array( 'anchor' => 'quote' ),
+				'<figure id="quote" class="wp-block-pullquote"><blockquote><p>Quote text</p></blockquote></figure>',
+				array( 'id="quote" class="email-block-pullquote wp-block-pullquote"' ),
+			),
 			'floated block renders full width, centered' => array(
 				array( 'align' => 'right' ),
 				'<figure class="wp-block-pullquote alignright"><blockquote><p>Quote text</p></blockquote></figure>',
