@@ -2196,7 +2196,7 @@ class FulfillmentsCsvImporterTest extends \WC_Unit_Test_Case {
 
 		$this->assertSame( FulfillmentsCsvImporter::STATUS_FAILED, $result['rows'][0]['status'] );
 		$this->assertSame( 'order_busy', $result['rows'][0]['code'] ?? null );
-		$this->assertSame( 'Another import is changing this order, or the lock on this order expired before the row was saved. Import this row again in a few minutes.', $result['rows'][0]['message'] );
+		$this->assertSame( 'Another import was changing this order, or saving this row took too long. Import this row again in a few minutes.', $result['rows'][0]['message'] );
 		$this->assertSame( $order->get_id(), $result['rows'][0]['order_id'] );
 		$this->assertCount( 0, $this->fulfillments_of( $order ) );
 		$this->assertSame( $other, $this->order_lock_value( $order->get_id() ), 'The lock of the other import is left alone' );
@@ -2395,6 +2395,45 @@ class FulfillmentsCsvImporterTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox A row whose own order lock has less than the margin left before the write fails as busy and writes nothing.
+	 */
+	public function test_row_whose_order_lock_is_close_to_its_expiry_fails_as_busy(): void {
+		$order = OrderHelper::create_order();
+		$id    = $order->get_id();
+		$held  = new \ReflectionProperty( FulfillmentOrderLock::class, 'held' );
+		$held->setAccessible( true );
+		$snapshot = $held->getValue();
+		// Runs before the importer's lock check at PHP_INT_MAX. The row and the tracked lock both get
+		// an expiry 5 seconds away, so the lock is still this row's but has too little time left.
+		$expire_soon = function ( $fulfillment ) use ( $id, $held ) {
+			$locks = $held->getValue();
+			foreach ( $locks as $key => $lock ) {
+				if ( 'woocommerce_fulfillment_order_lock_' . $id === $lock['name'] ) {
+					$value                  = ( time() + 5 ) . substr( $lock['value'], (int) strpos( $lock['value'], ':' ) );
+					$locks[ $key ]['value'] = $value;
+					$this->set_order_lock( $id, $value );
+				}
+			}
+			$held->setValue( null, $locks );
+			return $fulfillment;
+		};
+		add_filter( 'woocommerce_fulfillment_before_create', $expire_soon );
+
+		try {
+			$result = $this->import_csv( "order_number,tracking_number,shipment_provider\n{$id},TRK-1,ups\n" );
+		} finally {
+			remove_filter( 'woocommerce_fulfillment_before_create', $expire_soon );
+			// release() removes the row but drops the tracked entry under its new value, not its old key.
+			$held->setValue( null, $snapshot );
+		}
+
+		$this->assertSame( FulfillmentsCsvImporter::STATUS_FAILED, $result['rows'][0]['status'] );
+		$this->assertSame( 'order_busy', $result['rows'][0]['code'] ?? null );
+		$this->assertCount( 0, $this->fulfillments_of( $order ), 'Nothing is written' );
+		$this->assertNull( $this->order_lock_value( $id ), 'The row releases its lock' );
+	}
+
+	/**
 	 * @testdox A row fails and writes nothing when the order lock cannot be taken because of a database error.
 	 */
 	public function test_row_fails_when_the_order_lock_query_fails(): void {
@@ -2559,7 +2598,7 @@ class FulfillmentsCsvImporterTest extends \WC_Unit_Test_Case {
 
 		$this->assertSame( FulfillmentsCsvImporter::STATUS_CREATED, $first['rows'][0]['status'] );
 		$this->assertSame( array( 'order_busy', 'order_busy' ), array_column( $second['rows'], 'code' ), 'The same tracking number and a competitor with another one both fail' );
-		$this->assertSame( 'Another import is changing this order, or the lock on this order expired before the row was saved. Import this row again in a few minutes.', $second['rows'][0]['message'] );
+		$this->assertSame( 'Another import was changing this order, or saving this row took too long. Import this row again in a few minutes.', $second['rows'][0]['message'] );
 		$this->assertSame( $id, $second['rows'][1]['order_id'] );
 		$this->assertSame( 5, $inserts, 'The first busy row tries the lock five times; the next row of the order does not try again' );
 		$fulfillments = $this->fulfillments_of( $order );

@@ -359,15 +359,6 @@ class FulfillmentOrderLockTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox holds() requires a 10 second margin before the expiry.
-	 */
-	public function test_hold_margin_is_ten_seconds(): void {
-		$class = new \ReflectionClass( FulfillmentOrderLock::class );
-
-		$this->assertSame( 10, $class->getConstant( 'HOLD_MARGIN' ) );
-	}
-
-	/**
 	 * @testdox A lock with less than the margin left before its expiry is not held, so the caller does not write while it can be taken over.
 	 */
 	public function test_lock_close_to_its_expiry_is_not_held(): void {

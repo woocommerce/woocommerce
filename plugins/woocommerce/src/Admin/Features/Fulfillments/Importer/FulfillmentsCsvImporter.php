@@ -168,7 +168,7 @@ class FulfillmentsCsvImporter {
 
 	/**
 	 * Code of a row that was not imported because another import was changing its order,
-	 * or because the row's lock on the order expired before the write.
+	 * or because the row's lock on the order was taken over or had less than FulfillmentOrderLock::HOLD_MARGIN seconds left before the write.
 	 *
 	 * @since 11.5.0
 	 */
@@ -863,13 +863,14 @@ class FulfillmentsCsvImporter {
 	}
 
 	/**
-	 * Build the failed row result for an order that another import is changing, or whose lock expired before the write.
+	 * Build the failed row result for an order that another import is changing, or whose lock was taken over
+	 * or had less than FulfillmentOrderLock::HOLD_MARGIN seconds left before the write.
 	 *
 	 * @param int $order_id Order ID.
 	 * @return array<string, mixed>
 	 */
 	private static function order_busy( int $order_id ): array {
-		return self::fail( self::CODE_ORDER_BUSY, __( 'Another import is changing this order, or the lock on this order expired before the row was saved. Import this row again in a few minutes.', 'woocommerce' ), $order_id );
+		return self::fail( self::CODE_ORDER_BUSY, __( 'Another import was changing this order, or saving this row took too long. Import this row again in a few minutes.', 'woocommerce' ), $order_id );
 	}
 
 	/**
