@@ -306,6 +306,36 @@ describe( 'SearchBox', () => {
 		);
 	} );
 
+	it( 'opens a result that is still listed with the search it was found with, not with the new text', async () => {
+		render( <SearchBox /> );
+		await type( 'tax' );
+
+		// The results for the new text have not arrived yet.
+		fireEvent.change( getInput(), { target: { value: 'shipping' } } );
+		await userEvent.type( getInput(), '{arrowdown}{enter}' );
+
+		expect( mockGoTo ).toHaveBeenCalledTimes( 1 );
+		expect( mockGoTo.mock.calls[ 0 ][ 0 ] ).toContain(
+			'wc_settings_highlight=Enable%20taxes'
+		);
+		expect( mockGoTo.mock.calls[ 0 ][ 0 ] ).toContain(
+			'wc_settings_search=tax'
+		);
+	} );
+
+	it( 'does not announce the results of a search after the text changed', async () => {
+		render( <SearchBox /> );
+		await type( 'tax' );
+
+		mockApiFetch.mockReturnValue( new Promise( () => {} ) );
+		await type( 'shipping' );
+		await act( async () => {
+			jest.advanceTimersByTime( 500 );
+		} );
+
+		expect( mockSpeak ).not.toHaveBeenCalled();
+	} );
+
 	it( 'does not announce the results of a search that was cleared', async () => {
 		render( <SearchBox /> );
 

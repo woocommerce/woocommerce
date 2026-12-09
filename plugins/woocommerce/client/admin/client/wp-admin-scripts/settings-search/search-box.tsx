@@ -67,6 +67,8 @@ export const SearchBox = () => {
 	const [ value, setValue ] = useState( config.query );
 	const [ scope, setScope ] = useState( config.scope );
 	const [ response, setResponse ] = useState< SearchResponse | null >( null );
+	// The search that the shown results are for: while the next ones are on their way it's not the text in the box.
+	const [ shownSearch, setShownSearch ] = useState( { query: '', scope } );
 	const [ hasFailed, setHasFailed ] = useState( false );
 	const [ isOpen, setIsOpen ] = useState( false );
 	const [ activeIndex, setActiveIndex ] = useState( -1 );
@@ -119,6 +121,8 @@ export const SearchBox = () => {
 	);
 
 	useEffect( () => {
+		// The count of a search that is no longer the current one is not news.
+		clearTimeout( announceTimer.current );
 		if (
 			! config.previewEnabled ||
 			! hasTyped.current ||
@@ -128,8 +132,6 @@ export const SearchBox = () => {
 			setHasFailed( false );
 			// Typing the same search again announces it again.
 			lastAnnouncement.current = '';
-			// The count of a search that is no longer shown is not news.
-			clearTimeout( announceTimer.current );
 			return;
 		}
 
@@ -138,6 +140,7 @@ export const SearchBox = () => {
 
 		const show = ( found: SearchResponse ) => {
 			setResponse( found );
+			setShownSearch( { query, scope } );
 			setHasFailed( false );
 			setActiveIndex( -1 );
 			if ( ! isDismissed.current ) {
@@ -283,7 +286,11 @@ export const SearchBox = () => {
 
 	const getOptionUrl = ( index: number ) =>
 		index < results.length
-			? withSearch( results[ index ].url, query, scope )
+			? withSearch(
+					results[ index ].url,
+					shownSearch.query,
+					shownSearch.scope
+				)
 			: getResultsUrl();
 
 	const onKeyDown = ( event: ReactKeyboardEvent< HTMLInputElement > ) => {

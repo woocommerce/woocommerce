@@ -60,6 +60,14 @@ class SettingsSearchUITest extends WC_Unit_Test_Case {
 								'title'       => 'Flux & "capacitor"',
 								'description' => 'Needs 1.21 > gigawatts',
 							),
+							array(
+								'id'       => 'warp_core',
+								'tab'      => 'advanced',
+								'section'  => 'keys',
+								'title'    => 'Warp core',
+								'url'      => admin_url( 'admin.php?page=wc-settings&tab=advanced&section=webhooks&wc_settings_highlight=warp_core' ),
+								'selector' => '#warp-core',
+							),
 						);
 					}
 				);
@@ -77,7 +85,7 @@ class SettingsSearchUITest extends WC_Unit_Test_Case {
 	 * Tear down test fixtures.
 	 */
 	public function tearDown(): void {
-		unset( $_GET['page'], $_GET['tab'], $_GET[ SearchEntries::SEARCH_ARG ] );
+		unset( $_GET['page'], $_GET['tab'], $_GET['section'], $_GET[ SearchEntries::SEARCH_ARG ], $_GET[ SearchEntries::HIGHLIGHT_ARG ] );
 
 		parent::tearDown();
 	}
@@ -111,6 +119,24 @@ class SettingsSearchUITest extends WC_Unit_Test_Case {
 		$recent->init( new SearchOptions() );
 		$sut->init( $search, new SearchOptions(), $recent );
 		return $sut;
+	}
+
+	/**
+	 * @testdox Should give the selector of a provider's item to the screen that its link opens, not to the one it is listed under.
+	 */
+	public function test_selector_follows_the_link_of_the_item(): void {
+		$get_hints = new \ReflectionMethod( $this->sut, 'get_highlight_hints' );
+		$get_hints->setAccessible( true );
+		$_GET['tab']                          = 'advanced';
+		$_GET[ SearchEntries::HIGHLIGHT_ARG ] = 'warp_core';
+
+		$_GET['section'] = 'webhooks';
+		$opened          = $get_hints->invoke( $this->sut );
+		$_GET['section'] = 'keys';
+		$listed          = $get_hints->invoke( $this->sut );
+
+		$this->assertSame( '#warp-core', $opened['selector'] );
+		$this->assertSame( '', $listed['selector'] );
 	}
 
 	/**

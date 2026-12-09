@@ -661,7 +661,7 @@ class SettingsSearchUI {
 		$tab     = $this->get_query_arg( 'tab' );
 		$section = SearchEntries::get_section_of_request( $tab, $this->get_query_arg( 'section' ), $this->get_query_arg( 'path' ) );
 		foreach ( $this->settings_search->get_entries() as $entry ) {
-			if ( $entry['id'] !== $id || $entry['tab'] !== $tab || $entry['section'] !== $section || ( '' !== $entry['capability'] && ! current_user_can( $entry['capability'] ) ) ) {
+			if ( $entry['id'] !== $id || ! $this->opens_screen( $entry, $tab, $section ) || ( '' !== $entry['capability'] && ! current_user_can( $entry['capability'] ) ) ) {
 				continue;
 			}
 			if ( SettingsSearchResultKind::GROUP->value === $entry['kind'] ) {
@@ -673,6 +673,29 @@ class SettingsSearchUI {
 		}
 
 		return $hints;
+	}
+
+	/**
+	 * Check if the link of an entry opens the given settings screen.
+	 *
+	 * The link of a search provider's item can open another screen than the tab and section the item is listed under.
+	 *
+	 * @param array  $entry   An entry as built by SearchEntries::create().
+	 * @param string $tab     The tab id of the screen.
+	 * @param string $section The section id of the screen, empty for the default section.
+	 * @return bool
+	 */
+	private function opens_screen( array $entry, string $tab, string $section ): bool {
+		$args = array();
+		wp_parse_str( (string) wp_parse_url( $entry['url'], PHP_URL_QUERY ), $args );
+		if ( ! is_string( $args['tab'] ?? null ) ) {
+			return $entry['tab'] === $tab && $entry['section'] === $section;
+		}
+
+		$entry_section = is_string( $args['section'] ?? null ) ? $args['section'] : '';
+		$entry_path    = is_string( $args['path'] ?? null ) ? $args['path'] : '';
+
+		return $args['tab'] === $tab && SearchEntries::get_section_of_request( $args['tab'], $entry_section, $entry_path ) === $section;
 	}
 
 	/**

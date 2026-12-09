@@ -344,9 +344,9 @@ class SettingsPagesCrawler {
 			);
 			return null;
 		} finally {
-			// The code can have opened buffers of its own before failing.
-			while ( ob_get_level() > $buffers ) {
-				ob_end_clean();
+			// The code can have opened buffers of its own before failing. One that can't be removed is left open.
+			while ( ob_get_level() > $buffers && ( ob_get_status()['flags'] & PHP_OUTPUT_HANDLER_REMOVABLE ) && ob_end_clean() ) {
+				continue;
 			}
 			$current_tab     = $previous_tab;
 			$current_section = $previous_section;
