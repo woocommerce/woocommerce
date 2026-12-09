@@ -7,6 +7,7 @@
 
 namespace Automattic\Woocommerce_Analytics;
 
+use Automattic\WooCommerce\Internal\ComingSoon\ComingSoonRequestHandler;
 use WC_Product;
 use WorDBless\BaseTestCase;
 
@@ -154,15 +155,49 @@ class Universal_Product_View_Test extends BaseTestCase {
 	}
 
 	/**
-	 * @testdox Queues nothing from the footer while the store is in coming soon mode.
+	 * @testdox Queues nothing from the footer when WooCommerce shows the coming soon page instead of the product.
 	 */
-	public function test_footer_queues_nothing_in_coming_soon_mode(): void {
+	public function test_footer_queues_nothing_when_coming_soon_page_is_shown(): void {
+		require_once __DIR__ . '/mocks/class-coming-soon-request-handler.php';
+		update_option( 'woocommerce_coming_soon', 'yes' );
+		ComingSoonRequestHandler::$showing = true;
+
+		$this->universal->capture_product_page_view();
+
+		ComingSoonRequestHandler::$showing = false;
+		delete_option( 'woocommerce_coming_soon' );
+		$this->assertSame( array(), $this->universal->queued );
+	}
+
+	/**
+	 * @testdox Queues product_view in coming soon mode for a visitor WooCommerce shows the product to, such as an admin or a private link holder.
+	 */
+	public function test_footer_queues_product_view_when_coming_soon_lets_visitor_see_product(): void {
+		require_once __DIR__ . '/mocks/class-coming-soon-request-handler.php';
 		update_option( 'woocommerce_coming_soon', 'yes' );
 
 		$this->universal->capture_product_page_view();
 
 		delete_option( 'woocommerce_coming_soon' );
-		$this->assertSame( array(), $this->universal->queued );
+		$this->assertSame( array( array( 'product_view', self::MAIN_PRODUCT_ID ) ), $this->universal->queued );
+	}
+
+	/**
+	 * @testdox Queues nothing from the footer in coming soon mode on WooCommerce without the per-request coming soon check.
+	 *
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 */
+	public function test_footer_queues_nothing_in_coming_soon_mode_on_older_woocommerce(): void {
+		update_option( 'woocommerce_coming_soon', 'yes' );
+
+		$this->universal->capture_product_page_view();
+
+		// An isolated test serializes itself on failure, and an anonymous class cannot be serialized.
+		$queued          = $this->universal->queued;
+		$this->universal = null;
+		$this->assertFalse( class_exists( ComingSoonRequestHandler::class ) );
+		$this->assertSame( array(), $queued );
 	}
 
 	/**

@@ -8,6 +8,7 @@
 namespace Automattic\Woocommerce_Analytics;
 
 use Automattic\Jetpack\Constants;
+use Automattic\WooCommerce\Internal\ComingSoon\ComingSoonRequestHandler;
 use WC_Order;
 use WC_Product;
 
@@ -663,8 +664,7 @@ class Universal {
 			return;
 		}
 
-		// Coming soon mode swaps the template but keeps the product query, so visitors never see this product.
-		if ( 'yes' === get_option( 'woocommerce_coming_soon' ) ) {
+		if ( $this->is_showing_coming_soon() ) {
 			return;
 		}
 
@@ -680,6 +680,20 @@ class Universal {
 		}
 
 		$this->enqueue_event( 'product_view', array(), $product_id );
+	}
+
+	/**
+	 * Whether this request shows the coming soon page, which keeps the product query but hides the product.
+	 *
+	 * @return bool
+	 */
+	private function is_showing_coming_soon() {
+		// WooCommerce 11.4+ decides per request, so admins and private link visitors still see the product.
+		if ( method_exists( ComingSoonRequestHandler::class, 'is_showing_coming_soon' ) ) {
+			return ComingSoonRequestHandler::is_showing_coming_soon();
+		}
+
+		return 'yes' === get_option( 'woocommerce_coming_soon' );
 	}
 
 	/**
