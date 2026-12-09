@@ -198,8 +198,8 @@ final class DatabaseTransaction {
 
 	/**
 	 * Close the given level and every level that a caller left open inside it. After an error that lost the
-	 * write, roll back instead of committing. A COMMIT can fail too, when Galera finds a certification conflict,
-	 * or run on a new connection after a reconnect. Only these statements are checked for a new connection,
+	 * write, roll back instead of committing. A COMMIT that fails, for example on a Galera certification conflict
+	 * or a connection lost during it, counts as a lost write, as does one that runs on a new connection after a reconnect. Only these statements are checked for a new connection,
 	 * because drop-ins like HyperDB switch the handle to a replica for reads.
 	 *
 	 * @param int  $level  Level to close. 0 is the transaction itself.
@@ -210,7 +210,9 @@ final class DatabaseTransaction {
 		$commit = $commit && ! self::$lost;
 		$level  = max( 0, $level );
 		if ( 0 === $level ) {
-			self::query( $commit ? 'COMMIT' : 'ROLLBACK' );
+			if ( ! self::query( $commit ? 'COMMIT' : 'ROLLBACK' ) && $commit && self::$watching ) {
+				self::$lost = true;
+			}
 		} else {
 			// A deadlock already dropped the savepoint, so rolling back to it is expected to fail.
 			self::query( ( $commit ? 'RELEASE SAVEPOINT wc_' : 'ROLLBACK TO SAVEPOINT wc_' ) . $level, self::$lost );
@@ -230,7 +232,7 @@ final class DatabaseTransaction {
 	private static function connection() {
 		global $wpdb;
 
-		return isset( $wpdb->dbh ) ? $wpdb->dbh : null;
+		return $wpdb->dbh ?? null;
 	}
 
 	/**
@@ -244,7 +246,7 @@ final class DatabaseTransaction {
 			return;
 		}
 
-		$dbh        = $wpdb instanceof \wpdb ? $wpdb->__get( 'dbh' ) : null;
+		$dbh        = self::connection();
 		$errno      = $dbh instanceof \mysqli ? mysqli_errno( $dbh ) : 0; // phpcs:ignore WordPress.DB.RestrictedFunctions.mysql_mysqli_errno -- wpdb does not expose the error number.
 		self::$lost = in_array( $errno, self::LOST_WRITE_ERRNOS, true )
 			|| StringUtil::ends_with( rtrim( (string) $wpdb->last_error ), 'try restarting transaction' );
@@ -266,14 +268,16 @@ final class DatabaseTransaction {
 	 *
 	 * @param string $sql   Statement. The only variable part is an integer level.
 	 * @param bool   $quiet Whether to keep an expected failure out of the output.
+	 * @return bool Whether the statement succeeded.
 	 */
-	private static function query( string $sql, bool $quiet = false ): void {
+	private static function query( string $sql, bool $quiet = false ): bool {
 		global $wpdb;
 
 		$suppress = $quiet ? $wpdb->suppress_errors() : null;
-		$wpdb->query( $sql ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- The only variable part is an integer level.
+		$result   = $wpdb->query( $sql ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- The only variable part is an integer level.
 		if ( null !== $suppress ) {
 			$wpdb->suppress_errors( $suppress );
 		}
+		return false !== $result;
 	}
 }

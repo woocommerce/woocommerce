@@ -282,13 +282,17 @@ class DatabaseTransactionTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox run() should return a WP_Error when its COMMIT hits a conflict, as Galera reports a certification failure.
+	 * @testdox run() should return a WP_Error when its COMMIT fails, as on a Galera certification conflict or a lost connection.
+	 * @testWith ["Deadlock found when trying to get lock; try restarting transaction"]
+	 *           ["Lost connection to MySQL server during query"]
+	 *
+	 * @param string $error Database error of the failed COMMIT.
 	 */
-	public function test_run_fails_when_the_commit_hits_a_deadlock(): void {
+	public function test_run_fails_when_the_commit_fails( string $error ): void {
 		global $wpdb;
 		$real = $wpdb;
 		// phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- A real COMMIT cannot be made to fail here.
-		$wpdb = new class() {
+		$wpdb = new class( $error ) {
 			/**
 			 * Error of the latest query.
 			 *
@@ -297,15 +301,31 @@ class DatabaseTransactionTest extends WC_Unit_Test_Case {
 			public $last_error = '';
 
 			/**
-			 * Run the query filter first, as wpdb does, and fail COMMIT the way Galera does.
+			 * Error of the failed COMMIT.
+			 *
+			 * @var string
+			 */
+			private $error;
+
+			/**
+			 * Constructor.
+			 *
+			 * @param string $error Error of the failed COMMIT.
+			 */
+			public function __construct( string $error ) {
+				$this->error = $error;
+			}
+
+			/**
+			 * Run the query filter first, as wpdb does, and fail COMMIT with the given error.
 			 *
 			 * @param string $query Query.
 			 * @return bool
 			 */
 			public function query( $query ) {
 				apply_filters( 'query', $query );
-				$this->last_error = 'COMMIT' === $query ? 'Deadlock found when trying to get lock; try restarting transaction' : '';
-				return false;
+				$this->last_error = 'COMMIT' === $query ? $this->error : '';
+				return 'COMMIT' !== $query;
 			}
 
 			/**
