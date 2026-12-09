@@ -222,13 +222,12 @@ class WC_Analytics_Tracking {
 			return false;
 		}
 
-		// A server-side event (e.g. a `?add-to-cart=` GET) with no `tk_ai` is almost always a crawler. The rare real
-		// shopper is a cross-site landing, where the Strict cookie is withheld and an IP hash would not match it anyway.
+		// Server-side events without `tk_ai` (e.g. a `?add-to-cart=` GET) are almost always crawlers.
 		if ( ! $is_client_supplied && ! self::has_visitor_cookie() ) {
 			return false;
 		}
 
-		// No stable visitor id (e.g. no tk_ai cookie); see get_visitor_id().
+		// No stable visitor id; see get_visitor_id().
 		return ! empty( self::get_visitor_id() );
 	}
 
@@ -707,15 +706,14 @@ class WC_Analytics_Tracking {
 	}
 
 	/**
-	 * Whether a server-side event lacks a valid session id. Only for a browser that ran the
-	 * client (`tk_ai`): an IP-hash visitor with no cookies is usually a crawler.
+	 * Whether a server-side event lacks a valid session id.
 	 *
 	 * @param array $properties         Event properties.
 	 * @param bool  $is_client_supplied Whether the properties came from an untrusted client.
 	 * @return bool
 	 */
 	private static function needs_fallback_session_id( $properties, $is_client_supplied ) {
-		return ! $is_client_supplied && self::has_visitor_cookie() && ! self::is_uuid( $properties['session_id'] ?? null );
+		return ! $is_client_supplied && ! self::is_uuid( $properties['session_id'] ?? null );
 	}
 
 	/**
