@@ -24,20 +24,6 @@ class ReadinessCheckPage implements RegisterHooksInterface {
 	use ReadinessMarkup;
 
 	/**
-	 * The former WooCommerce Admin page id.
-	 *
-	 * @deprecated 11.5.0 The page is a tab on WooCommerce > Status (STATUS_TAB), not a WooCommerce Admin page.
-	 */
-	public const PAGE_ID = 'woocommerce-sales-readiness';
-
-	/**
-	 * The former WooCommerce Admin page path.
-	 *
-	 * @deprecated 11.5.0 The page is a tab on WooCommerce > Status (STATUS_TAB), not a WooCommerce Admin page.
-	 */
-	public const PATH = '/sales-readiness';
-
-	/**
 	 * The tab on WooCommerce > Status that shows the page.
 	 */
 	public const STATUS_TAB = 'ai-shopping-health';
@@ -47,13 +33,6 @@ class ReadinessCheckPage implements RegisterHooksInterface {
 	 * stops orders or is asked for by AI shopping channels, then the optional steps.
 	 */
 	private const SETUP_ORDER = array( 'launched', 'https', 'ucp_discovery', 'payment_method', 'privacy_page', 'terms_page', 'refund_returns_page', 'search_visible', 'order_emails', 'guest_checkout', 'shipping_policy_page' );
-
-	/**
-	 * The admin_menu priority: between WooCommerce's Reports (20) and Settings (50).
-	 *
-	 * @deprecated 11.5.0 The page no longer has a menu item.
-	 */
-	public const MENU_PRIORITY = 30;
 
 	/**
 	 * Product checks that Sales readiness leaves out: product image alt text repeats the images_have_alt store check.
