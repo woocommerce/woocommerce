@@ -273,7 +273,7 @@ class OrdersScheduler extends ImportScheduler {
 	 * @param int        $page  Page number.
 	 * @param int|bool   $days Number of days prior to current date to limit search results.
 	 * @param bool       $skip_existing Skip already imported orders.
-	 * @param array|null $after Creation date and ID to read after, skipping the count, or null to count the records and read page $page.
+	 * @param array|null $after Creation date and ID to read after, skipping the count, or null to count the records first.
 	 *
 	 * @return object{total: int, ids: array, last: array|null} Total count (0 when $after is given), IDs, and the creation date and ID of the last record (null when there are none).
 	 */
@@ -340,7 +340,7 @@ class OrdersScheduler extends ImportScheduler {
 	 * @param int        $page  Page number.
 	 * @param int|bool   $days Number of days prior to current date to limit search results.
 	 * @param bool       $skip_existing Skip already imported orders.
-	 * @param array|null $after Creation date and ID to read after, skipping the count, or null to count the records and read page $page.
+	 * @param array|null $after Creation date and ID to read after, skipping the count, or null to count the records first.
 	 *
 	 * @return object{total: int, ids: array, last: array|null} Total count (0 when $after is given), IDs, and the creation date and ID of the last record (null when there are none).
 	 */
@@ -615,7 +615,7 @@ AND status NOT IN ( 'wc-auto-draft', 'trash', 'auto-draft' )
 		for ( $attempt = 0; $attempt < $attempts; $attempt++ ) {
 			$stored = $wpdb->get_var( $wpdb->prepare( "SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", self::IMPORT_CURSOR_OPTION ) );
 			if ( self::log_last_db_error( 'Could not read the import position' ) ) {
-				continue;
+				return array();
 			}
 
 			$decoded = is_string( $stored ) ? json_decode( $stored, true ) : null;
