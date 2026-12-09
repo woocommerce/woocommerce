@@ -81,6 +81,8 @@ Filter the site theme data used for email style sync.
 
 This filter allows overriding the site theme used when syncing global styles for the email editor. Useful for environments where theme data is not directly accessible (e.g., wp.com Atomic and Jetpack sites).
 
+Note: The email editor keeps the filtered theme in memory for the rest of the request. On multisite, the filter runs again each time the email editor loads styles for a different site (A, B, A runs it three times). Keep the callback fast, or cache its result per site if it does slow work such as a remote request.
+
 ```php
 /**
  * Filter the site theme data used for email style sync.

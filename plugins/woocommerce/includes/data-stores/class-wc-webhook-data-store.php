@@ -131,8 +131,6 @@ class WC_Webhook_Data_Store implements WC_Webhook_Data_Store_Interface {
 		$data = array(
 			'status'            => $webhook->get_status( 'edit' ),
 			'name'              => $webhook->get_name( 'edit' ),
-			'user_id'           => $webhook->get_user_id( 'edit' ),
-			'delivery_url'      => $webhook->get_delivery_url( 'edit' ),
 			'secret'            => $webhook->get_secret( 'edit' ),
 			'topic'             => $webhook->get_topic( 'edit' ),
 			'date_modified'     => $date_modified,
@@ -141,6 +139,18 @@ class WC_Webhook_Data_Store implements WC_Webhook_Data_Store_Interface {
 			'failure_count'     => $webhook->get_failure_count( 'edit' ),
 			'pending_delivery'  => $webhook->get_pending_delivery( 'edit' ),
 		);
+
+		// The getter can return a filtered URL even when the URL was not edited,
+		// that's why we don't want to update it if it hasn't changed, so the filter
+		// isn't applied twice.
+		if ( $trigger ) {
+			$data['delivery_url'] = $webhook->get_delivery_url( 'edit' );
+		}
+
+		// Save the author with the URL. An unrelated save may hold an older author.
+		if ( $trigger || isset( $changes['user_id'] ) ) {
+			$data['user_id'] = $webhook->get_user_id( 'edit' );
+		}
 
 		$wpdb->update(
 			$wpdb->prefix . 'wc_webhooks',
@@ -233,7 +243,9 @@ class WC_Webhook_Data_Store implements WC_Webhook_Data_Store_Interface {
 	 * Search webhooks.
 	 *
 	 * @param  array $args Search arguments.
-	 * @return array|object
+	 * @return int[]|stdClass Webhook IDs, or an object with webhooks, total and max_num_pages when paginate is enabled.
+	 *
+	 * @phpstan-return ($args is array{paginate: true} ? stdClass : ($args is array{paginate: false|0|''|'0'|null} ? int[] : ($args is array{paginate: mixed} ? int[]|stdClass : int[])))
 	 */
 	public function search_webhooks( $args ) {
 		global $wpdb;

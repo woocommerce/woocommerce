@@ -4,6 +4,7 @@
 import { render, screen } from '@testing-library/react';
 import type { CartItem } from '@woocommerce/types';
 import { getSetting, getSettingWithCoercion } from '@woocommerce/settings';
+import { useStoreCartItemQuantity } from '@woocommerce/base-context/hooks';
 
 /**
  * Internal dependencies
@@ -163,12 +164,12 @@ const setSettings = ( {
 	);
 };
 
-const renderRow = () => {
+const renderRow = ( lineItem: CartItem = buildLineItem() ) => {
 	// Wrap in a table so the row's <td>s render in a valid context.
 	return render(
 		<table>
 			<tbody>
-				<CartLineItemRow lineItem={ buildLineItem() } />
+				<CartLineItemRow lineItem={ lineItem } />
 			</tbody>
 		</table>
 	);
@@ -243,5 +244,66 @@ describe( 'CartLineItemRow — Save for later visibility', () => {
 		expect(
 			screen.queryByRole( 'button', { name: /save for later/i } )
 		).not.toBeInTheDocument();
+	} );
+} );
+
+describe( 'CartLineItemRow — line total', () => {
+	const mockQuantity = ( isPendingQuantity: boolean ) =>
+		jest.mocked( useStoreCartItemQuantity ).mockReturnValue( {
+			quantity: 1,
+			setItemQuantity: jest.fn(),
+			removeItem: jest.fn(),
+			isPendingDelete: false,
+			isPendingQuantity,
+			cartItemQuantityErrors: [],
+		} );
+
+	beforeEach( () => {
+		setSettings( {} );
+	} );
+
+	it( 'shows the saved line total', () => {
+		mockQuantity( false );
+		const { container } = renderRow();
+
+		expect(
+			container.querySelector( '.wc-block-cart-item__total' )
+		).toHaveTextContent( '$10.00' );
+	} );
+
+	it( 'shows a skeleton instead of the line total while a new quantity saves', () => {
+		mockQuantity( true );
+		const { container } = renderRow();
+
+		expect(
+			container.querySelector( '.wc-block-cart-item__total' )
+		).not.toHaveTextContent( '$10.00' );
+		expect( screen.getByLabelText( /loading price/i ) ).toBeInTheDocument();
+	} );
+} );
+
+describe( 'CartLineItemRow — unit price', () => {
+	beforeEach( () => {
+		setSettings( {} );
+		jest.mocked( useStoreCartItemQuantity ).mockReturnValue( {
+			quantity: 1,
+			setItemQuantity: jest.fn(),
+			removeItem: jest.fn(),
+			isPendingDelete: false,
+			isPendingQuantity: false,
+			cartItemQuantityErrors: [],
+		} );
+	} );
+
+	it( 'rounds a price with more decimals than the currency half up, like the classic cart', () => {
+		const lineItem = buildLineItem();
+		lineItem.prices.raw_prices.price = '1995000';
+		lineItem.prices.raw_prices.regular_price = '1995000';
+
+		const { container } = renderRow( lineItem );
+
+		expect(
+			container.querySelector( '.wc-block-cart-item__prices' )
+		).toHaveTextContent( '$2.00' );
 	} );
 } );

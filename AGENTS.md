@@ -143,15 +143,7 @@ Use more characters when they identify the affected behavior, an important condi
 
 ### Pull Request Template
 
-When creating PRs, **always use the template** from `.github/PULL_REQUEST_TEMPLATE.md`. Key sections:
-
-- **Submission Review Guidelines**: Checkboxes confirming adherence to contributing guidelines
-- **Changes proposed in this Pull Request**: Description of changes and link to bug-introducing PR if applicable
-- **Screenshots or screen recordings**: UI changes screenshots (can be removed if not applicable)
-- **How to test the changes in this Pull Request**: Step-by-step testing instructions
-- **Testing that has already taken place**: What testing you've done
-- **Milestone**: Check the box to auto-assign milestone, or manually set to the first available milestone that is not in the past (unless otherwise specified)
-- **Changelog entry**: Note if changelog was created manually or check box to auto-create
+When creating PRs, **always use the template** from `.github/PULL_REQUEST_TEMPLATE.md`.
 
 For bug fixes, always reference the PR that introduced the bug using: `Bug introduced in PR #XXXXX.`
 
@@ -301,6 +293,10 @@ pnpm --filter=@woocommerce/theme-cli validate --all
 See [the theme CLI README](tools/theme-cli/README.md) and the selected theme's README for setup details. Validation lints CSS, Markdown, and JavaScript with wp-scripts, then runs the official WordPress Theme Check command in a separate Docker environment.
 
 ## Block Development
+
+### Motion
+
+Before adding or changing motion (transitions, animations, layout changes) in blocks or the components they share, read the [Motion guide](plugins/woocommerce/client/blocks/docs/contributors/motion.md). It has the rules, tokens, helpers, techniques, and how to test motion.
 
 ### Block Styling
 

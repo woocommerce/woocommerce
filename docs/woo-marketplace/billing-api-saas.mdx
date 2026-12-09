@@ -17,7 +17,7 @@ Follow this guide to get your billing powered by WooCommerce's world-class billi
 
 To complete integrating WooCommerce Billing into your SaaS app, you'll need a sandbox and the API reference. The various API flows are described below.
 
-To get started, please [submit your product](/docs/woo-marketplace/submitting-your-product/) to the WooCommerce Marketplace. Include details about your product and upload a zip file to test whether your product utilizes a WordPress plugin to connect to your app. We will review your product to determine if it is a good fit before granting sandbox access.
+To get started, please [submit your product](/docs/woo-marketplace/submitting-your-product/) to the WooCommerce Marketplace. Include details about your product and upload the zip file of the WordPress plugin that connects the merchant's store to your app. We will review your product to determine if it is a good fit before granting sandbox access.
 
 ### Sandbox for testing
 
@@ -377,7 +377,7 @@ Input any contract UUID you'd like to test webhook calls against in the form and
 <details>
 <summary>Is there support for multi-currency?</summary>
 
-Not at the moment. Only USD is currently supported. We're considering adding currencies like EUR or GBP, but there's no ETA.
+Only USD is currently supported. 
 
 </details>
 
@@ -424,6 +424,13 @@ These requirements don't apply to all your customers, only those from WooCommerc
 <summary>How do I apply a discount to a subscription?</summary>
 
 When initiating a contract sign-up via the API, you can set a price by specifying the lower amount in the price param when submitting the POST /subscriptions request.
+
+</details>
+
+<details>
+<summary>How and when am I paid?</summary>
+
+See [Payouts and revenue share](/docs/woo-marketplace/payouts-and-revenue-share/) for how payouts work.
 
 </details>
 

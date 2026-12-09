@@ -45,6 +45,67 @@ if ( ! function_exists( 'wc_get_order' ) ) {
 	}
 }
 
+/**
+ * Orders wc_get_orders() returns.
+ *
+ * @var array
+ */
+global $wc_get_orders_mock_return;
+$wc_get_orders_mock_return = array();
+
+/**
+ * Arguments of each wc_get_orders() call, under `args`.
+ *
+ * @var array
+ */
+global $wc_get_orders_calls;
+$wc_get_orders_calls = array();
+
+if ( ! function_exists( 'wc_get_orders' ) ) {
+	/**
+	 * Mock wc_get_orders function.
+	 *
+	 * @param array $args Query arguments.
+	 * @return array The mocked orders.
+	 */
+	function wc_get_orders( $args = array() ) {
+		global $wc_get_orders_mock_return, $wc_get_orders_calls;
+		$wc_get_orders_calls[] = array( 'args' => $args );
+		return $wc_get_orders_mock_return;
+	}
+}
+
+if ( ! function_exists( 'wc_get_order_statuses' ) ) {
+	/**
+	 * Mock wc_get_order_statuses function: WooCommerce's default statuses, without trash.
+	 *
+	 * @return array
+	 */
+	function wc_get_order_statuses() {
+		return array(
+			'wc-pending'    => 'Pending payment',
+			'wc-processing' => 'Processing',
+			'wc-on-hold'    => 'On hold',
+			'wc-completed'  => 'Completed',
+			'wc-cancelled'  => 'Cancelled',
+			'wc-refunded'   => 'Refunded',
+			'wc-failed'     => 'Failed',
+		);
+	}
+}
+
+if ( ! function_exists( 'wc_get_product' ) ) {
+	/**
+	 * Mock wc_get_product function: no product.
+	 *
+	 * @param mixed $the_product Product id or object.
+	 * @return null
+	 */
+	function wc_get_product( $the_product = false ) { // phpcs:ignore VariableAnalysis.CodeAnalysis.VariableAnalysis.UnusedVariable
+		return null;
+	}
+}
+
 if ( ! function_exists( 'WC' ) ) {
 	/**
 	 * Mock WC function.
@@ -120,5 +181,25 @@ if ( ! function_exists( 'is_account_page' ) ) {
 	 */
 	function is_account_page() {
 		return false;
+	}
+}
+
+/**
+ * Whether is_shop() reports the shop page.
+ *
+ * @var bool
+ */
+global $wc_is_shop;
+$wc_is_shop = false;
+
+if ( ! function_exists( 'is_shop' ) ) {
+	/**
+	 * Mock is_shop function.
+	 *
+	 * @return bool The `$wc_is_shop` global.
+	 */
+	function is_shop() {
+		global $wc_is_shop;
+		return (bool) $wc_is_shop;
 	}
 }
