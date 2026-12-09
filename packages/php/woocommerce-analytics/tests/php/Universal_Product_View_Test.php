@@ -154,6 +154,18 @@ class Universal_Product_View_Test extends BaseTestCase {
 	}
 
 	/**
+	 * @testdox Queues nothing from the footer while the store is in coming soon mode.
+	 */
+	public function test_footer_queues_nothing_in_coming_soon_mode(): void {
+		update_option( 'woocommerce_coming_soon', 'yes' );
+
+		$this->universal->capture_product_page_view();
+
+		delete_option( 'woocommerce_coming_soon' );
+		$this->assertSame( array(), $this->universal->queued );
+	}
+
+	/**
 	 * @testdox Queues nothing from the footer for a password-protected product, like the classic template.
 	 */
 	public function test_footer_queues_nothing_for_password_protected_product(): void {

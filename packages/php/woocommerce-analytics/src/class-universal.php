@@ -663,6 +663,11 @@ class Universal {
 			return;
 		}
 
+		// Coming soon mode swaps the template but keeps the product query, so visitors never see this product.
+		if ( 'yes' === get_option( 'woocommerce_coming_soon' ) ) {
+			return;
+		}
+
 		// The global $product may point at the last related or upsell product by now.
 		$product_id = get_queried_object_id();
 		if ( ! $product_id || in_array( $product_id, $this->viewed_product_ids, true ) ) {
