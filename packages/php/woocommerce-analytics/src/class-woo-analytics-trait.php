@@ -55,7 +55,7 @@ trait Woo_Analytics_Trait {
 
 	/**
 	 * Per cart item key, how many woocommerce_add_to_cart calls to skip, since WC_Cart::add_to_cart() fires
-	 * one after a quantity increase already recorded. Removing the item or emptying the cart clears it.
+	 * one after a quantity increase already recorded. Removing the item or emptying the cart clears it, except during that add.
 	 *
 	 * @var array<string, int>
 	 */

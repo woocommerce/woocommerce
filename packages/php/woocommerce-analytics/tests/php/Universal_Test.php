@@ -290,6 +290,50 @@ class Universal_Test extends BaseTestCase {
 	}
 
 	/**
+	 * A woocommerce_add_to_cart callback that runs before ours and removes the re-added item, or
+	 * empties the cart, must not make that re-add count twice.
+	 *
+	 * @testWith ["remove"]
+	 *           ["empty"]
+	 *
+	 * @param string $change How the earlier callback takes the item out of the cart.
+	 */
+	public function test_add_to_cart_whose_item_is_removed_by_an_earlier_callback_is_recorded_once( string $change ): void {
+		$cart                        = new \stdClass();
+		$cart->cart_contents         = array( 'key_a' => array( 'product_id' => 10 ) );
+		$cart->removed_cart_contents = array(
+			'key_a' => array(
+				'product_id' => 10,
+				'quantity'   => 2,
+			),
+		);
+
+		$_COOKIE['tk_ai'] = 'test-visitor-id-1234567890ab';
+		$this->reset_pixel_batch_queue();
+
+		$universal = new Universal();
+		$take_out  = function () use ( $universal, $cart, $change ) {
+			if ( 'empty' === $change ) {
+				$universal->clear_pending_add_to_cart_skips();
+			} else {
+				$universal->capture_remove_from_cart( 'key_a', $cart );
+			}
+		};
+		add_action( 'woocommerce_add_to_cart', $take_out, 5 );
+		add_action( 'woocommerce_add_to_cart', array( $universal, 'capture_add_to_cart' ), 10, 6 );
+
+		try {
+			$universal->capture_cart_quantity_update( 'key_a', 2, 1, $cart );
+			do_action( 'woocommerce_add_to_cart', 'key_a', 10, 1, 0, array(), array() );
+		} finally {
+			remove_action( 'woocommerce_add_to_cart', $take_out, 5 );
+			remove_action( 'woocommerce_add_to_cart', array( $universal, 'capture_add_to_cart' ), 10 );
+		}
+
+		$this->assertSame( array( '10' ), $this->get_queued_add_to_cart_product_ids() );
+	}
+
+	/**
 	 * Another plugin's woocommerce_add_to_cart callback that runs before ours and adds a product
 	 * (a gift, a bundled child) must not make the outer re-add count twice.
 	 *

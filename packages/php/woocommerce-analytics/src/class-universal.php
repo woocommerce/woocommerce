@@ -181,7 +181,9 @@ class Universal {
 	 * @return void
 	 */
 	public function capture_remove_from_cart( $cart_item_key, $cart ) {
-		unset( $this->pending_add_to_cart_skips[ $cart_item_key ] );
+		if ( ! doing_action( 'woocommerce_add_to_cart' ) ) {
+			unset( $this->pending_add_to_cart_skips[ $cart_item_key ] );
+		}
 
 		$item = $cart->removed_cart_contents[ $cart_item_key ] ?? null;
 
@@ -203,9 +205,15 @@ class Universal {
 	/**
 	 * Emptying the cart fires no item-removed action, so clear the pending skips here instead.
 	 *
+	 * Skips are kept while woocommerce_add_to_cart is firing: an earlier callback that takes the item out
+	 * of the cart must not make our own callback record that add a second time.
+	 *
 	 * @return void
 	 */
 	public function clear_pending_add_to_cart_skips() {
+		if ( doing_action( 'woocommerce_add_to_cart' ) ) {
+			return;
+		}
 		$this->pending_add_to_cart_skips = array();
 	}
 
