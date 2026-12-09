@@ -327,24 +327,64 @@ class FulfillmentOrderLockTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox A lock that ran past its expiry is not held, even while nobody has taken it over yet.
+	 * Track a lock that expires at the given time as taken by this process, and write its row.
+	 *
+	 * @param int $expiry Unix time at which the lock expires.
+	 * @return array{table:string, name:string, value:string} The lock.
 	 */
-	public function test_expired_lock_is_not_held(): void {
+	private function track_lock_expiring_at( int $expiry ): array {
 		global $wpdb;
-		$value = ( time() - 1 ) . ':' . self::OTHER_TOKEN;
+		$value = $expiry . ':' . self::OTHER_TOKEN;
 		$lock  = array(
 			'table' => $wpdb->options,
 			'name'  => self::LOCK_NAME,
 			'value' => $value,
 		);
-		// A lock this process took earlier and kept past its expiry.
-		$held = new \ReflectionProperty( FulfillmentOrderLock::class, 'held' );
+		$held  = new \ReflectionProperty( FulfillmentOrderLock::class, 'held' );
 		$held->setAccessible( true );
 		$held->setValue( null, $held->getValue() + array( $value => $lock ) );
 		$this->locks[] = $lock;
 		$this->set_lock_row( $value );
+		return $lock;
+	}
+
+	/**
+	 * @testdox A lock that ran past its expiry is not held, even while nobody has taken it over yet.
+	 */
+	public function test_expired_lock_is_not_held(): void {
+		// A lock this process took earlier and kept past its expiry.
+		$lock = $this->track_lock_expiring_at( time() - 1 );
 
 		$this->assertFalse( FulfillmentOrderLock::holds( $lock ) );
+	}
+
+	/**
+	 * @testdox holds() requires a 10 second margin before the expiry.
+	 */
+	public function test_hold_margin_is_ten_seconds(): void {
+		$class = new \ReflectionClass( FulfillmentOrderLock::class );
+
+		$this->assertSame( 10, $class->getConstant( 'HOLD_MARGIN' ) );
+	}
+
+	/**
+	 * @testdox A lock with less than the margin left before its expiry is not held, so the caller does not write while it can be taken over.
+	 */
+	public function test_lock_close_to_its_expiry_is_not_held(): void {
+		$lock = $this->track_lock_expiring_at( time() + 5 );
+
+		$this->assertFalse( FulfillmentOrderLock::holds( $lock ) );
+		$this->assertSame( $lock['value'], $this->lock_row_value(), 'The row is still this lock, only the time left is too short' );
+	}
+
+	/**
+	 * @testdox A lock with a little more than the margin left before its expiry is held.
+	 */
+	public function test_lock_just_above_the_margin_is_held(): void {
+		// Two seconds above the margin, so a second that passes during the test does not change the result.
+		$lock = $this->track_lock_expiring_at( time() + 12 );
+
+		$this->assertTrue( FulfillmentOrderLock::holds( $lock ) );
 	}
 
 	/**

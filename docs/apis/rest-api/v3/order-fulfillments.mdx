@@ -1211,7 +1211,7 @@ curl -X POST "https://example.com/wp-json/wc/v3/fulfillments/import/run" \
 
 Each entry of `rows` has `row` (the record number in the file, counting the header and blank lines), `order_number` (the cell from the file), `status` (`created`, `updated`, `skipped` or `failed`) and `message`. A failed row adds `code`. `order_id` and `order_edit_url` are set once the order is found, `fulfillment_id` when the row matched or saved a fulfillment, and `notified` on created and updated rows. `message` is plain text that can quote values from the file, so escape it before output.
 
-Each row takes a lock on its order while it is saved, so that two imports do not save the same order at the same time. A lock that was never released can be taken over after two minutes, so a save that runs longer than that is not protected. A row whose order another import is changing fails with the code `order_busy`, and a database error while taking the lock fails it with `order_lock_failed`. Nothing is written for such a row, and it can be imported again later from the failed rows.
+Each row takes a lock on its order while it is saved, so that two imports do not save the same order at the same time. A lock that was never released can be taken over after two minutes. Just before it writes, a row checks that its lock is still its own and has at least 10 seconds left; otherwise it writes nothing. A row whose order another import is changing, or whose lock failed that check, fails with the code `order_busy`, and a database error while taking the lock fails it with `order_lock_failed`. Nothing is written for such a row, and it can be imported again later from the failed rows.
 
 #### Sending a chunk again
 

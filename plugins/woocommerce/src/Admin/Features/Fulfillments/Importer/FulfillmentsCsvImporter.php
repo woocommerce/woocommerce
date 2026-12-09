@@ -167,7 +167,8 @@ class FulfillmentsCsvImporter {
 	public const CODE_ROW_FAILED              = 'row_failed';
 
 	/**
-	 * Code of a row whose order another import was changing, so the row was not imported.
+	 * Code of a row that was not imported because another import was changing its order,
+	 * or because the row's lock on the order expired before the write.
 	 *
 	 * @since 11.5.0
 	 */
@@ -862,13 +863,13 @@ class FulfillmentsCsvImporter {
 	}
 
 	/**
-	 * Build the failed row result for an order that another import is changing.
+	 * Build the failed row result for an order that another import is changing, or whose lock expired before the write.
 	 *
 	 * @param int $order_id Order ID.
 	 * @return array<string, mixed>
 	 */
 	private static function order_busy( int $order_id ): array {
-		return self::fail( self::CODE_ORDER_BUSY, __( 'Another import is changing this order. Import this row again in a few minutes.', 'woocommerce' ), $order_id );
+		return self::fail( self::CODE_ORDER_BUSY, __( 'Another import is changing this order, or the lock on this order expired before the row was saved. Import this row again in a few minutes.', 'woocommerce' ), $order_id );
 	}
 
 	/**

@@ -43,6 +43,14 @@ final class FulfillmentOrderLock {
 	private const TTL = 2 * MINUTE_IN_SECONDS;
 
 	/**
+	 * Seconds that must be left before the lock expires for holds() to report it as held.
+	 *
+	 * The caller writes right after holds() returns. Without this margin a holder that checks
+	 * just before the expiry could still be writing after another import took the lock over.
+	 */
+	private const HOLD_MARGIN = 10;
+
+	/**
 	 * Times acquire() tries to take a lock that another import holds before it gives up.
 	 */
 	private const ATTEMPTS = 5;
@@ -122,14 +130,16 @@ final class FulfillmentOrderLock {
 	}
 
 	/**
-	 * Whether this lock is still held: its row still has the lock's value and the lock has not expired.
+	 * Whether this lock is still held: its row still has the lock's value and at least
+	 * HOLD_MARGIN seconds are left before the lock expires.
 	 *
-	 * A lock this process did not take, or already released, is not held.
+	 * A lock this process did not take, or already released, is not held. A lock close to its
+	 * expiry is not held either, so the caller has time to write before another import can take it over.
 	 *
 	 * @since 11.5.0
 	 *
 	 * @param array $lock Lock acquire() returned.
-	 * @return bool|null True while this lock is held, false once it was released, expired or taken over, or null when the row cannot be read.
+	 * @return bool|null True while this lock is held, false once it was released, taken over, expired or close to its expiry, or null when the row cannot be read.
 	 *
 	 * @phpstan-param array{table:string, name:string, value:string} $lock
 	 */
@@ -145,8 +155,8 @@ final class FulfillmentOrderLock {
 		if ( null === $value && '' !== $wpdb->last_error ) {
 			return null;
 		}
-		// A holder that ran past its expiry may already be taken over by the next acquire().
-		return $value === $held['value'] && (int) $held['value'] >= time();
+		// A holder that runs past its expiry can be taken over by the next acquire(), so some time must be left for the write.
+		return $value === $held['value'] && (int) $held['value'] >= time() + self::HOLD_MARGIN;
 	}
 
 	/**

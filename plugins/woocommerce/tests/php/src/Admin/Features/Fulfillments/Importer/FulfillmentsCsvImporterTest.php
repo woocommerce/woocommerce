@@ -2196,7 +2196,7 @@ class FulfillmentsCsvImporterTest extends \WC_Unit_Test_Case {
 
 		$this->assertSame( FulfillmentsCsvImporter::STATUS_FAILED, $result['rows'][0]['status'] );
 		$this->assertSame( 'order_busy', $result['rows'][0]['code'] ?? null );
-		$this->assertSame( 'Another import is changing this order. Import this row again in a few minutes.', $result['rows'][0]['message'] );
+		$this->assertSame( 'Another import is changing this order, or the lock on this order expired before the row was saved. Import this row again in a few minutes.', $result['rows'][0]['message'] );
 		$this->assertSame( $order->get_id(), $result['rows'][0]['order_id'] );
 		$this->assertCount( 0, $this->fulfillments_of( $order ) );
 		$this->assertSame( $other, $this->order_lock_value( $order->get_id() ), 'The lock of the other import is left alone' );
@@ -2559,7 +2559,7 @@ class FulfillmentsCsvImporterTest extends \WC_Unit_Test_Case {
 
 		$this->assertSame( FulfillmentsCsvImporter::STATUS_CREATED, $first['rows'][0]['status'] );
 		$this->assertSame( array( 'order_busy', 'order_busy' ), array_column( $second['rows'], 'code' ), 'The same tracking number and a competitor with another one both fail' );
-		$this->assertSame( 'Another import is changing this order. Import this row again in a few minutes.', $second['rows'][0]['message'] );
+		$this->assertSame( 'Another import is changing this order, or the lock on this order expired before the row was saved. Import this row again in a few minutes.', $second['rows'][0]['message'] );
 		$this->assertSame( $id, $second['rows'][1]['order_id'] );
 		$this->assertSame( 5, $inserts, 'The first busy row tries the lock five times; the next row of the order does not try again' );
 		$fulfillments = $this->fulfillments_of( $order );
