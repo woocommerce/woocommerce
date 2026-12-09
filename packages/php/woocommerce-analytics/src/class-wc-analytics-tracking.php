@@ -1104,7 +1104,12 @@ class WC_Analytics_Tracking {
 			return array();
 		}
 
-		$decoded = json_decode( rawurldecode( $raw_cookie ), true );
+		// Base64url JSON; cookies written by earlier versions hold URI-encoded JSON, starting with `{`.
+		$json = ( 0 === strpos( $raw_cookie, '{' ) || 0 === strpos( $raw_cookie, '%7B' ) )
+			? rawurldecode( $raw_cookie )
+			: base64_decode( strtr( $raw_cookie, '-_', '+/' ), true ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_decode -- The client encodes the cookie this way.
+
+		$decoded = is_string( $json ) ? json_decode( $json, true ) : null;
 		return is_array( $decoded ) ? $decoded : array();
 	}
 

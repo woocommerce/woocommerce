@@ -5,6 +5,25 @@ import { COOKIE_NAME } from './constants';
 import { getCookie } from './utils';
 import type { SessionCookieData } from './types/shared';
 
+// UTF-8 bytes through the URI escapes, so page names outside Latin-1 survive btoa and atob.
+const toBase64Url = ( text: string ): string =>
+	btoa(
+		encodeURIComponent( text ).replace( /%([0-9A-F]{2})/g, ( _match, hex: string ) =>
+			String.fromCharCode( parseInt( hex, 16 ) )
+		)
+	)
+		.replace( /\+/g, '-' )
+		.replace( /\//g, '_' )
+		.replace( /=+$/, '' );
+
+const fromBase64Url = ( value: string ): string =>
+	decodeURIComponent(
+		Array.from(
+			atob( value.replace( /-/g, '+' ).replace( /_/g, '/' ) ),
+			char => '%' + char.charCodeAt( 0 ).toString( 16 ).padStart( 2, '0' )
+		).join( '' )
+	);
+
 /**
  * Session Manager for WooCommerce Analytics
  *
@@ -78,7 +97,9 @@ export default class SessionManager {
 			return null;
 		}
 		try {
-			return JSON.parse( decodeURIComponent( rawCookie ) ) as SessionCookieData;
+			// Cookies written by earlier versions hold URI-encoded JSON, which starts with `{`.
+			const json = /^(\{|%7B)/i.test( rawCookie ) ? decodeURIComponent( rawCookie ) : fromBase64Url( rawCookie );
+			return JSON.parse( json ) as SessionCookieData;
 		} catch ( _error ) {
 			// eslint-disable-next-line no-console
 			console.error( 'Error parsing session cookie', _error );
@@ -93,7 +114,9 @@ export default class SessionManager {
 	 * @return boolean
 	 */
 	setSessionCookie( sessionData: SessionCookieData ): boolean {
-		const encoded = encodeURIComponent( JSON.stringify( sessionData ) );
+		// Base64url, not URI-encoded JSON: quotes next to page names in the landing page trip
+		// OWASP CRS rules (942550, 942190), and hosts running ModSecurity block every request.
+		const encoded = toBase64Url( JSON.stringify( sessionData ) );
 		const expires = sessionData.expires || this.getSessionExpirationTime();
 
 		document.cookie = `${ COOKIE_NAME }=${ encoded }; expires=${ expires }; path=/; secure; samesite=strict`;

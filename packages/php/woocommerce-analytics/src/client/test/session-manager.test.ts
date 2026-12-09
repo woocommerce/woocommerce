@@ -73,6 +73,35 @@ describe( 'SessionManager', () => {
 		} );
 	} );
 
+	it( 'writes the session cookie with no quotes a firewall could read as SQL', () => {
+		window.wcAnalytics = {
+			trackEndpoint: '',
+			eventQueue: [],
+			commonProps: {},
+			features: {},
+			pages: {},
+			assets_url: '',
+			breadcrumbs: [ 'Select Grade Coffee', 'Niño' ],
+		};
+		jest.setSystemTime( tomorrowAt( '10:00:00' ) );
+		const sessionManager = startPageView();
+
+		expect( document.cookie ).toMatch( /woocommerceanalytics_session=[A-Za-z0-9_-]+(;|$)/ );
+		expect( readCookie()?.landing_page ).toBe( '["Select Grade Coffee","Niño"]' );
+		expect( startPageView().sessionId ).toBe( sessionManager.sessionId );
+	} );
+
+	it( 'keeps a session written by earlier versions as URI-encoded JSON', () => {
+		jest.setSystemTime( tomorrowAt( '10:00:00' ) );
+		const legacy = { session_id: 'earlier-session', landing_page: '["Shop"]', expires: tomorrowAt( '10:30:00' ).toUTCString() };
+		document.cookie = `woocommerceanalytics_session=${ encodeURIComponent( JSON.stringify( legacy ) ) }; path=/`;
+
+		const sessionManager = startPageView();
+
+		expect( sessionManager.sessionId ).toBe( 'earlier-session' );
+		expect( sessionManager.landingPage ).toBe( '["Shop"]' );
+	} );
+
 	it( 'moves the expiry 30 minutes past the latest page view, not the first', () => {
 		jest.setSystemTime( tomorrowAt( '10:00:00' ) );
 		startPageView();

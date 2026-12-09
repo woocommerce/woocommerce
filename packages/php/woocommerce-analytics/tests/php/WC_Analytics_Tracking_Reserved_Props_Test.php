@@ -924,6 +924,25 @@ class WC_Analytics_Tracking_Reserved_Props_Test extends BaseTestCase {
 	}
 
 	/**
+	 * @testdox Read the session from a base64url cookie, as the client writes it.
+	 */
+	public function test_a_base64url_session_cookie_is_read(): void {
+		$json = (string) wp_json_encode(
+			array(
+				'session_id'   => 'abc',
+				'landing_page' => '["Select Grade Coffee","Niño"]',
+			)
+		);
+
+		$_COOKIE['woocommerceanalytics_session'] = rtrim( strtr( base64_encode( $json ), '+/', '-_' ), '=' ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode -- Builds the cookie as the client does.
+
+		$properties = WC_Analytics_Tracking::get_common_properties();
+
+		$this->assertSame( 'abc', $properties['session_id'] );
+		$this->assertSame( '["Select Grade Coffee","Niño"]', $properties['landing_page'] );
+	}
+
+	/**
 	 * @testdox Strip long referrer query strings without dropping the event.
 	 */
 	public function test_a_long_referer_query_is_stripped_without_dropping_the_event(): void {

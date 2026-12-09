@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+Stop the session cookie from triggering common ModSecurity firewall rules that blocked shoppers on some hosts.

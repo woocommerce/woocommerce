@@ -269,7 +269,7 @@ The package uses a hierarchical approach to identify users for analytics:
 
 -   Session cookies (`woocommerceanalytics_session`) expire after 30 minutes without a page view
 -   Used for tracking user journey within a session (separate from user identification)
--   Contains session ID, landing page, and engagement status
+-   Contains session ID, landing page, and engagement status, as base64url-encoded JSON so firewall rules (such as ModSecurity's OWASP Core Rule Set) do not read page names as an attack
 
 ## Development
 
