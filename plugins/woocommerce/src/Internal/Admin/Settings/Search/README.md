@@ -142,6 +142,7 @@ The team that owns the screen should review the rows, since they have to keep th
 | `woocommerce_settings_search_filter_links` | tab | Filter links by tab, by kind or none (`SettingsSearchFilterLinks`) |
 | `woocommerce_settings_search_badges` | yes | Kind of each result |
 | `woocommerce_settings_search_source_badges` | no | Plugin name of each result |
+| `woocommerce_settings_search_result_marks` | yes | Marks on the searched text in the live results and in the results screen |
 | `woocommerce_settings_search_highlight` | yes | Outline and marks on arrival |
 | `woocommerce_settings_search_shortcut` | yes | The "/" shortcut |
 | `woocommerce_settings_search_network_requests` | yes | Results of WooCommerce that need a request to another site |

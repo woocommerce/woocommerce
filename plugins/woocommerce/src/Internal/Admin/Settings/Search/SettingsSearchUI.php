@@ -234,6 +234,7 @@ class SettingsSearchUI {
 			'showBadges'        => $this->options->are_badges_enabled(),
 			'showSourceBadges'  => $this->options->are_source_badges_enabled(),
 			'highlightEnabled'  => $this->options->is_highlight_enabled(),
+			'markResults'       => $this->options->are_result_marks_enabled(),
 			'shortcutEnabled'   => $this->options->is_shortcut_enabled(),
 			'kindLabels'        => $this->get_kind_labels(),
 			// After a change, the script asks an admin request to collect the settings screens again, so that the
@@ -461,8 +462,9 @@ class SettingsSearchUI {
 			// The scope goes along so the link back to the results gives the same results.
 			return SettingsSearchScope::ALL === $scope ? $url : add_query_arg( self::SCOPE_ARG, $scope->value, $url );
 		};
-		$marked     = function ( string $field ) use ( $result ): string {
-			return SearchEngine::format( $result[ $field ], $result['highlights'][ $field ] ?? array(), '<mark>', '</mark>' );
+		$has_marks  = $this->options->are_result_marks_enabled();
+		$marked     = function ( string $field ) use ( $result, $has_marks ): string {
+			return SearchEngine::format( $result[ $field ], $has_marks ? ( $result['highlights'][ $field ] ?? array() ) : array(), '<mark>', '</mark>' );
 		};
 
 		$location = array();

@@ -28,6 +28,7 @@ class SearchOptions {
 	public const LAYOUT_OPTION          = 'woocommerce_settings_search_layout';
 	public const FILTER_LINKS_OPTION    = 'woocommerce_settings_search_filter_links';
 	public const HIGHLIGHT_OPTION       = 'woocommerce_settings_search_highlight';
+	public const RESULT_MARKS_OPTION    = 'woocommerce_settings_search_result_marks';
 	public const BADGES_OPTION          = 'woocommerce_settings_search_badges';
 	public const SOURCE_BADGES_OPTION   = 'woocommerce_settings_search_source_badges';
 	public const RECENT_SEARCHES_OPTION = 'woocommerce_settings_search_recent_searches';
@@ -129,6 +130,17 @@ class SearchOptions {
 	 */
 	public function is_highlight_enabled(): bool {
 		return 'no' !== get_option( self::HIGHLIGHT_OPTION, 'yes' );
+	}
+
+	/**
+	 * Check if the searched text is marked in the results, below the search box and in the results screen.
+	 *
+	 * @since 11.6.0
+	 *
+	 * @return bool
+	 */
+	public function are_result_marks_enabled(): bool {
+		return 'no' !== get_option( self::RESULT_MARKS_OPTION, 'yes' );
 	}
 
 	/**
@@ -305,7 +317,14 @@ class SearchOptions {
 				'default' => 'no',
 			),
 			array(
-				'title'    => __( 'Highlighting', 'woocommerce' ),
+				'title'   => __( 'Highlighting in results', 'woocommerce' ),
+				'desc'    => __( 'Mark the searched text in the results, below the search box and in the results screen', 'woocommerce' ),
+				'id'      => self::RESULT_MARKS_OPTION,
+				'type'    => 'checkbox',
+				'default' => 'yes',
+			),
+			array(
+				'title'    => __( 'Highlighting in settings', 'woocommerce' ),
 				'desc'     => __( 'Mark the searched text and outline the result in the settings screen that a result opens', 'woocommerce' ),
 				'desc_tip' => __( 'When this is off the screen still scrolls to the result.', 'woocommerce' ),
 				'id'       => self::HIGHLIGHT_OPTION,

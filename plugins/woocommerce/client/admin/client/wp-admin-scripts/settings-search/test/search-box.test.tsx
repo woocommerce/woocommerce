@@ -107,6 +107,37 @@ describe( 'SearchBox', () => {
 		] );
 	} );
 
+	it.each( [
+		[ 'marks', true, 'MARK' ],
+		[ 'does not mark', false, 'SPAN' ],
+	] )(
+		'%s the searched text in the results when the marks option is %s',
+		async ( _name, markResults, tagName ) => {
+			config.markResults = markResults;
+			const response = createResponse( [ 'Tax options' ] );
+			mockApiFetch.mockResolvedValue( {
+				...response,
+				results: [
+					{
+						...response.results[ 0 ],
+						highlights: { title: [ [ 0, 3 ] ] },
+					},
+				],
+			} );
+			render( <SearchBox /> );
+
+			await type( 'tax' );
+
+			const option = within( screen.getByRole( 'listbox' ) ).getAllByRole(
+				'option'
+			)[ 0 ];
+			expect( option ).toHaveTextContent( 'Tax options' );
+			expect( within( option ).getByText( /^Tax/ ).tagName ).toBe(
+				tagName
+			);
+		}
+	);
+
 	it( 'places the results relative to the page, so that they scroll with the box', async () => {
 		const getRect = jest
 			.spyOn( window.Element.prototype, 'getBoundingClientRect' )

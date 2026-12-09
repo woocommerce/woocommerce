@@ -32,6 +32,7 @@ export type SettingsSearchConfig = {
 	showBadges: boolean;
 	showSourceBadges: boolean;
 	highlightEnabled: boolean;
+	markResults: boolean;
 	shortcutEnabled: boolean;
 	kindLabels: Record< string, string >;
 	needsCollection: boolean;
@@ -64,6 +65,7 @@ export const config: SettingsSearchConfig = {
 	showBadges: true,
 	showSourceBadges: false,
 	highlightEnabled: true,
+	markResults: true,
 	shortcutEnabled: true,
 	kindLabels: {},
 	needsCollection: false,

@@ -48,13 +48,17 @@ const Highlighted = ( {
 } ) => {
 	const pieces = [];
 	let position = 0;
-	ranges.forEach( ( [ start, length ], index ) => {
-		pieces.push( text.slice( position, start ) );
-		pieces.push(
-			<mark key={ index }>{ text.slice( start, start + length ) }</mark>
-		);
-		position = start + length;
-	} );
+	( config.markResults ? ranges : [] ).forEach(
+		( [ start, length ], index ) => {
+			pieces.push( text.slice( position, start ) );
+			pieces.push(
+				<mark key={ index }>
+					{ text.slice( start, start + length ) }
+				</mark>
+			);
+			position = start + length;
+		}
+	);
 	pieces.push( text.slice( position ) );
 	return <>{ pieces }</>;
 };

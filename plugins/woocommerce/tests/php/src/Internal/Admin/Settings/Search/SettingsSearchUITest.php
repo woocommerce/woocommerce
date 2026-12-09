@@ -114,6 +114,19 @@ class SettingsSearchUITest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should not mark the searched text in the results screen when the marks are turned off.
+	 */
+	public function test_results_screen_without_marks(): void {
+		update_option( SearchOptions::RESULT_MARKS_OPTION, 'no' );
+		$_GET[ SearchEntries::SEARCH_ARG ] = 'flux';
+
+		$found = (string) $this->sut->get_results_screen( self::TABS );
+
+		$this->assertStringContainsString( 'Flux &amp; &quot;capacitor&quot;', $found );
+		$this->assertStringNotContainsString( '<mark>', $found );
+	}
+
+	/**
 	 * @testdox Should escape the searched text and the texts of the results in the results screen.
 	 */
 	public function test_results_screen_escapes_texts(): void {
