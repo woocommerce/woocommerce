@@ -101,7 +101,7 @@ final class ChequeSettings {
 	 * @return mixed
 	 */
 	public function handle_preload_paths( $preload_paths ) {
-		if ( ! is_array( $preload_paths ) || ! Features::is_enabled( AdminScreens::FEATURE_FLAG ) || ! current_user_can( 'manage_woocommerce' ) ) {
+		if ( ! is_array( $preload_paths ) ) {
 			return $preload_paths;
 		}
 

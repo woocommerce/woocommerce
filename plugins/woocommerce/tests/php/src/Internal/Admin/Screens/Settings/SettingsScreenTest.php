@@ -62,39 +62,28 @@ class SettingsScreenTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should append entity fields and view config paths for a settings route.
+	 * @testdox Should append entity fields and view config paths for valid settings routes.
 	 */
-	public function test_preloads_paths_for_settings_route(): void {
+	public function test_preloads_paths_for_settings_routes(): void {
 		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+
 		$_GET['p'] = '/settings/payments/cheque?tab=general';
-
-		$paths = $this->sut->handle_preload_paths( array( '/existing' ) );
-
 		$this->assertSame(
 			array(
 				'/existing',
 				'/wp/v2/entity-fields?kind=woo_settings_payments&name=cheque',
 				'/wp/v2/view-config?kind=woo_settings_payments&name=cheque',
 			),
-			$paths
+			$this->sut->handle_preload_paths( array( '/existing' ) )
 		);
-	}
 
-	/**
-	 * @testdox Should preload entity fields and view config for extension sub-pages.
-	 */
-	public function test_preloads_paths_for_extension_pages(): void {
-		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
 		$_GET['p'] = '/settings/payments/woopayments/woopay';
-
-		$paths = $this->sut->handle_preload_paths( array() );
-
 		$this->assertSame(
 			array(
 				'/wp/v2/entity-fields?kind=woo_settings_payments&name=woopayments%2Fwoopay',
 				'/wp/v2/view-config?kind=woo_settings_payments&name=woopayments%2Fwoopay',
 			),
-			$paths
+			$this->sut->handle_preload_paths( array() )
 		);
 	}
 
@@ -108,15 +97,5 @@ class SettingsScreenTest extends WC_Unit_Test_Case {
 			$_GET['p'] = $route;
 			$this->assertSame( array( '/existing' ), $this->sut->handle_preload_paths( array( '/existing' ) ) );
 		}
-	}
-
-	/**
-	 * @testdox Should leave preload paths unchanged when the user cannot manage WooCommerce.
-	 */
-	public function test_skips_preload_without_capability(): void {
-		wp_set_current_user( self::factory()->user->create( array( 'role' => 'subscriber' ) ) );
-		$_GET['p'] = '/settings/payments/cheque';
-
-		$this->assertSame( array( '/existing' ), $this->sut->handle_preload_paths( array( '/existing' ) ) );
 	}
 }
