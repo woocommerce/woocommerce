@@ -31,7 +31,9 @@ class ReadinessCheckPage implements RegisterHooksInterface {
 	public const PAGE_ID = 'woocommerce-sales-readiness';
 
 	/**
-	 * The former WooCommerce Admin path, which now redirects to the Status tab.
+	 * The former WooCommerce Admin page path.
+	 *
+	 * @deprecated 11.5.0 The page is a tab on WooCommerce > Status (STATUS_TAB), not a WooCommerce Admin page.
 	 */
 	public const PATH = '/sales-readiness';
 
@@ -196,7 +198,6 @@ class ReadinessCheckPage implements RegisterHooksInterface {
 		}
 		add_filter( 'woocommerce_admin_status_tabs', array( $this, 'handle_status_tabs' ) );
 		add_action( 'woocommerce_admin_status_content_' . self::STATUS_TAB, static function (): void {} );
-		add_action( 'admin_init', array( $this, 'handle_old_url' ) );
 	}
 
 	/**
@@ -212,22 +213,6 @@ class ReadinessCheckPage implements RegisterHooksInterface {
 			$tabs[ self::STATUS_TAB ] = __( 'AI shopping health', 'woocommerce' );
 		}
 		return $tabs;
-	}
-
-	/**
-	 * Send the former WooCommerce Admin page's URL to the Status tab, so bookmarks keep working.
-	 *
-	 * @internal
-	 */
-	public function handle_old_url(): void {
-		// phpcs:disable WordPress.Security.NonceVerification.Recommended -- Only redirects.
-		$page = isset( $_GET['page'] ) && is_string( $_GET['page'] ) ? sanitize_key( wp_unslash( $_GET['page'] ) ) : '';
-		$path = isset( $_GET['path'] ) && is_string( $_GET['path'] ) ? sanitize_text_field( wp_unslash( $_GET['path'] ) ) : '';
-		// phpcs:enable WordPress.Security.NonceVerification.Recommended
-		if ( 'wc-admin' === $page && self::PATH === $path ) {
-			wp_safe_redirect( self::url() );
-			exit;
-		}
 	}
 
 	/**

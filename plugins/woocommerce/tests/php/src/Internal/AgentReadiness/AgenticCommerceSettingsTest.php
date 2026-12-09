@@ -107,7 +107,7 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox AI shopping health is a tab on WooCommerce > Status, and the former WooCommerce Admin URL redirects to it.
+	 * @testdox AI shopping health is a tab on WooCommerce > Status.
 	 */
 	public function test_readiness_page_is_a_status_tab(): void {
 		$page = wc_get_container()->get( ReadinessCheckPage::class );
@@ -117,26 +117,6 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 		$this->assertSame( 'AI shopping health', $tabs[ ReadinessCheckPage::STATUS_TAB ] ?? null );
 		$this->assertNotFalse( has_action( 'woocommerce_admin_status_content_' . ReadinessCheckPage::STATUS_TAB ), 'The tab prints no System status report' );
 		$this->assertSame( admin_url( 'admin.php?page=wc-status&tab=ai-shopping-health' ), ReadinessCheckPage::url() );
-
-		$get      = $_GET; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
-		$redirect = null;
-		$catch    = static function ( $location ) use ( &$redirect ) {
-			$redirect = $location;
-			throw new \RuntimeException( 'redirect' );
-		};
-		add_filter( 'wp_redirect', $catch );
-		try {
-			$_GET = array(
-				'page' => 'wc-admin',
-				'path' => ReadinessCheckPage::PATH,
-			);
-			$page->handle_old_url();
-		} catch ( \RuntimeException $e ) { // phpcs:ignore Generic.CodeAnalysis.EmptyStatement.DetectedCatch -- The handler exits after redirecting; the filter stops it there.
-		} finally {
-			$_GET = $get;
-			remove_filter( 'wp_redirect', $catch );
-		}
-		$this->assertSame( ReadinessCheckPage::url(), $redirect );
 	}
 
 	/**
