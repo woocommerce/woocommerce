@@ -862,9 +862,11 @@ class WC_Tax {
 	 *
 	 * Two spellings the pattern this replaced also matched keep resolving: a value differing from a
 	 * stored slug only in case, when it names no class itself, and a slug-shaped segment as sent
-	 * that sanitizes to a stored slug. A value that reaches a slug only once punctuation or markup
-	 * is stripped does not, so it cannot read or delete a class. A class created with an explicit
-	 * slug its name does not sanitize to is reachable by that slug only.
+	 * that sanitizes to a stored slug. So does the decoded form of a percent-encoded slug, which a
+	 * transport that decodes the path produces, again when it names no class itself. A value that
+	 * reaches a slug only once punctuation or markup is stripped does not, so it cannot read or
+	 * delete a class. A class created with an explicit slug its name does not sanitize to is
+	 * reachable by that slug only.
 	 *
 	 * @since 11.5.0
 	 * @param mixed $tax_class Tax class slug or name, as sent by a request.
@@ -905,12 +907,16 @@ class WC_Tax {
 				return $owner;
 			}
 
-			// Both arms exist because the pattern this replaced matched those spellings, and the
-			// case fold is also how upper-case escapes reach their class. It is refused for a
-			// value that names a class, so a name cannot reach another class's slug this way.
-			$folds_onto_slug = $case_variant && null === $owner;
+			// A percent-encoded slug arrives decoded when the transport decoded the path before the
+			// route matched it, and sanitize_title() re-encodes only what it did not lose.
+			$decodes_from_slug = rawurldecode( $slug ) === $candidate;
 
-			if ( ( $folds_onto_slug || ( $as_sent && $slug_shaped ) ) && isset( $slugs[ $slug ] ) ) {
+			// The case fold keeps the spellings the pattern this replaced matched, upper-case escapes
+			// among them; the decode is new, for a slug the transport already decoded. Neither applies
+			// to a value that names a class, so a name cannot reach another's slug this way.
+			$normalizes_onto_slug = ( $case_variant || $decodes_from_slug ) && null === $owner;
+
+			if ( ( $normalizes_onto_slug || ( $as_sent && $slug_shaped ) ) && isset( $slugs[ $slug ] ) ) {
 				return $slug;
 			}
 		}

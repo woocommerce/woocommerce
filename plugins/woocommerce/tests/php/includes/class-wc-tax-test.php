@@ -1109,6 +1109,51 @@ class WC_Tax_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox resolve_tax_class() takes the decoded form of a percent-encoded slug.
+	 *
+	 * A ?rest_route= path is decoded once before the route matches, so a store without pretty
+	 * permalinks hands the resolver these characters rather than the escapes the client sent.
+	 */
+	public function test_resolve_tax_class_takes_a_decoded_slug(): void {
+		$slug = WC_Tax::create_tax_class( 'Εσόδων' )['slug'];
+
+		$this->assertSame( 'εσόδων', rawurldecode( $slug ), 'The stored slug decodes to the lower-case name.' );
+		$this->assertSame( $slug, WC_Tax::resolve_tax_class( 'εσόδων' ), 'The decoded slug should name its own class.' );
+	}
+
+	/**
+	 * @testdox resolve_tax_class() refuses a non-Latin value that only sanitizes to the stored slug.
+	 *
+	 * These sanitize to the slug exactly, so the round trip is the only thing refusing them. Dropping
+	 * it would let a mistyped or marked-up value read or delete the class.
+	 *
+	 * @testWith ["εσόδων!"]
+	 *           ["<b>εσόδων</b>"]
+	 *
+	 * @param string $value Value to resolve.
+	 */
+	public function test_resolve_tax_class_refuses_a_non_latin_value_that_only_sanitizes_to_a_slug( string $value ): void {
+		$slug = WC_Tax::create_tax_class( 'Εσόδων' )['slug'];
+
+		$this->assertSame( $slug, sanitize_title( $value ), 'The value sanitizes to the stored slug, which is what this covers.' );
+		$this->assertNull( WC_Tax::resolve_tax_class( $value ), sprintf( '"%s" is neither the stored slug nor the class name.', $value ) );
+	}
+
+	/**
+	 * @testdox resolve_tax_class() refuses a decoded slug that another class names.
+	 *
+	 * The decoded spelling reaches a stored slug only when the value names no class itself, so a
+	 * class holding it as its name keeps that arm shut instead of reaching the other class.
+	 */
+	public function test_resolve_tax_class_refuses_a_decoded_slug_another_class_names(): void {
+		WC_Tax::create_tax_class( 'Εσόδων' );
+		WC_Tax::create_tax_class( 'εσόδων', 'revenue' );
+
+		$this->assertNull( WC_Tax::resolve_tax_class( 'εσόδων' ), 'A value another class names should not reach the encoded slug.' );
+		$this->assertSame( 'revenue', WC_Tax::resolve_tax_class( 'revenue' ), 'The class that names it stays reachable by its own slug.' );
+	}
+
+	/**
 	 * @testdox resolve_tax_class() refuses a malformed identifier that merely sanitizes to a slug.
 	 *
 	 * The widened route reaches the handler for these, so accepting them would let a mistyped or

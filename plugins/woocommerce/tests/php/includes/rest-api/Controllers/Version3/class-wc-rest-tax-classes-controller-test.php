@@ -93,6 +93,28 @@ class WC_REST_Tax_Classes_Controller_Test extends WC_REST_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox A non-Latin class reads and deletes by its decoded slug.
+	 *
+	 * WordPress decodes a ?rest_route= path once before matching, so on a plain-permalink store the
+	 * advertised slug arrives as the characters it encodes. Those are lower case where the class name
+	 * is not, so the name lookup cannot answer for them.
+	 */
+	public function test_can_read_and_delete_non_latin_tax_class_by_decoded_slug(): void {
+		$slug    = WC_Tax::create_tax_class( 'Εσόδων' )['slug'];
+		$decoded = rawurldecode( $slug );
+
+		$read = $this->do_rest_get_request( 'taxes/classes/' . $decoded );
+
+		$this->assertEquals( 200, $read->get_status(), 'A decoded slug should reach the route.' );
+		$this->assertSame( $slug, $read->get_data()[0]['slug'], 'The decoded slug should resolve to the stored one.' );
+
+		$deleted = $this->do_rest_request( 'taxes/classes/' . $decoded, 'DELETE', null, array( 'force' => true ) );
+
+		$this->assertEquals( 200, $deleted->get_status(), 'A decoded slug should be deletable.' );
+		$this->assertFalse( WC_Tax::get_tax_class_by( 'slug', $slug ), 'The class should no longer exist.' );
+	}
+
+	/**
 	 * @testdox A stored slug that sanitize_title() would alter still reads and deletes its own class.
 	 *
 	 * The handlers used to sanitize the slug again, which turned 'a+b' into another class's slug.
@@ -234,13 +256,14 @@ class WC_REST_Tax_Classes_Controller_Test extends WC_REST_Unit_Test_Case {
 	 * The class lookup filters with wp_list_filter(), which compares with ==, and PHP compares two
 	 * numeric strings numerically, so '1' and '01' match each other. The rate cleanup inside
 	 * delete_tax_class_by() and the class named in the response both still follow that loose
-	 * lookup, so this covers the class row only.
+	 * lookup, so this covers the class row only. The digit is sent percent-encoded, because a plain
+	 * '1' reaches the same class on the route this replaced and so would test nothing.
 	 */
 	public function test_delete_uses_the_resolved_slug_rather_than_a_loose_match(): void {
 		WC_Tax::create_tax_class( '01' );
 		WC_Tax::create_tax_class( '1' );
 
-		$response = $this->do_rest_request( 'taxes/classes/1', 'DELETE', null, array( 'force' => true ) );
+		$response = $this->do_rest_request( 'taxes/classes/%31', 'DELETE', null, array( 'force' => true ) );
 
 		$slugs      = WC_Tax::get_tax_class_slugs();
 		$kept_equal = in_array( '01', $slugs, true );
