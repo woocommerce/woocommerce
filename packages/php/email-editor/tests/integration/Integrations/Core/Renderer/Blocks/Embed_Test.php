@@ -691,6 +691,7 @@ class Embed_Test extends \Email_Editor_Integration_Test_Case {
 	 * @testWith ["class=\"wp-element-caption\" style=\"text-align:center\"", "center"]
 	 *           ["class=\"wp-element-caption\" style=\"text-align:left;text-align:center\"", "center"]
 	 *           ["class=\"wp-element-caption\" style=\"TEXT-ALIGN:center\"", "center"]
+	 *           ["class=\"wp-element-caption\" title=\"a > b\" style=\"text-align:center\"", "center"]
 	 *           ["class=\"wp-element-caption has-text-align-center\"", "center"]
 	 *           ["class=\"wp-element-caption has-text-align-right\"", "right"]
 	 *
