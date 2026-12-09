@@ -198,6 +198,13 @@ class SettingsSearchUI {
 			return;
 		}
 
+		// A settings screen with the searched text in its address was opened from a result. Results screens keep
+		// their search themselves, see get_results_screen().
+		$query = $this->get_query_arg( SearchEntries::SEARCH_ARG );
+		if ( '' !== $query && ! $this->is_results_request() ) {
+			$this->remember_search( $query );
+		}
+
 		try {
 			WCAdminAssets::register_script( 'wp-admin-scripts', 'settings-search', true );
 			// Not registered with WCAdminAssets::register_style(): it would get the same handle as the style of other scripts.
@@ -206,13 +213,6 @@ class SettingsSearchUI {
 		} catch ( \Throwable $e ) {
 			// The built files can be missing in the middle of an update: the settings screens work without the search box.
 			return;
-		}
-
-		// A settings screen with the searched text in its address was opened from a result. Results screens keep
-		// their search themselves, see get_results_screen().
-		$query = $this->get_query_arg( SearchEntries::SEARCH_ARG );
-		if ( '' !== $query && ! $this->is_results_request() ) {
-			$this->remember_search( $query );
 		}
 
 		$hints = $this->get_highlight_hints();

@@ -27,6 +27,16 @@ class SearchProviderRegistryTest extends WC_Unit_Test_Case {
 	public function setUp(): void {
 		parent::setUp();
 
+		// The payment extensions suggested in the Payments screen come with promotions that are fetched from WooCommerce.com.
+		add_filter(
+			'pre_http_request',
+			function ( $response, $args, $url ) {
+				return false === strpos( (string) $url, '/wcpay/incentives' ) ? $response : new \WP_Error( 'no_network', 'No network in tests.' );
+			},
+			10,
+			3
+		);
+
 		$this->sut = new SearchProviderRegistry();
 		$this->sut->init( new SearchOptions() );
 	}
