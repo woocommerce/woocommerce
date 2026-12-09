@@ -374,6 +374,7 @@ AND status NOT IN ( 'wc-auto-draft', 'trash', 'auto-draft' )
 
 		$where_clause .= self::get_after_clause( 'orders.date_created_gmt', 'orders.id', $after );
 
+		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- The orders table name comes from the data store.
 		$rows = absint( $count ) > 0 ? $wpdb->get_results(
 			$wpdb->prepare(
 				"SELECT id, date_created_gmt FROM {$order_table} AS orders
@@ -387,7 +388,8 @@ AND status NOT IN ( 'wc-auto-draft', 'trash', 'auto-draft' )
 				$offset
 			),
 			ARRAY_N
-		) : array(); // phpcs:ignore unprepared SQL ok.
+		) : array();
+		// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 		self::log_last_db_error( 'Could not query orders to import' );
 
 		return self::get_items_result( absint( $count ), $rows );

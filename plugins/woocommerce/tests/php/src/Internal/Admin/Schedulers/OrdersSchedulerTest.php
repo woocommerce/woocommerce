@@ -1711,7 +1711,7 @@ class OrdersSchedulerTest extends WC_Unit_Test_Case {
 		add_filter( 'woocommerce_analytics_disable_action_scheduling', '__return_true' );
 		if ( $earlier_run ) {
 			ReportsSync::regenerate_report_data( false, true );
-			$wpdb->query( $wpdb->prepare( 'DELETE FROM %i', OrdersStatsDataStore::get_db_table_name() ) );
+			$wpdb->query( 'DELETE FROM ' . OrdersStatsDataStore::get_db_table_name() ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Trusted table name.
 		}
 
 		$this->assertNotWPError( ReportsSync::regenerate_report_data( false, true ), 'The import should start.' );
