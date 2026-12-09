@@ -229,7 +229,7 @@ Tracks event: `agentic_commerce_ucp_toggled` (`enabled`), sent only when the sto
 
 ### Tracking
 
-The React views send Tracks events through `@woocommerce/tracks` (`client/admin/client/sales-readiness/tracks.ts`), so they get the `wcadmin_` prefix and are sent only when the store allows usage tracking. `surface` is `page` (AI shopping health), `overview` (AI tools) or `shopping` (AI shopping). Check ids are the report's ids (`refund_policy`, `image`, `llms_txt`), never translated titles; `ReadinessCheckPage::view()` adds an `id` to every row and Fix first item for this. Visits to the page are counted by `wcadmin_sales_readiness_viewed`; it isn't a WooCommerce Admin page, so `wcadmin_page_view` doesn't count them.
+The React views send Tracks events through `@woocommerce/tracks` (`client/admin/client/sales-readiness/tracks.ts`), so they get the `wcadmin_` prefix and are sent only when the store allows usage tracking. `surface` is `page` (AI shopping health), `overview` (AI tools) or `shopping` (AI shopping). Check ids are the report's ids (`refund_policy`, `image`, `llms_txt`), never translated titles; `ReadinessCheckPage::view()` adds an `id` to every row and Fix first item for this. Visits to the page send `wcadmin_sales_readiness_viewed` and, as on every screen with WooCommerce Admin's embedded layout, `wcadmin_page_view` with `is_embedded: true` and the admin URL as `path`.
 
 | Event | When | Properties |
 | --- | --- | --- |
