@@ -28,6 +28,9 @@ defined( 'ABSPATH' ) || exit;
  * is off while it runs, so the queries after a deadlock roll back too. Inside a transaction that a caller
  * started, they commit one by one, as on code without run().
  *
+ * When the connection drops and wpdb reconnects, the server rolls back the transaction, so run() returns the same
+ * WP_Error. The queries after the reconnect run on the new connection with autocommit on, so they are not undone.
+ *
  * Raw START TRANSACTION, COMMIT or ROLLBACK queries and DDL statements still end the transaction, because
  * MySQL commits before them. The queries after them commit or roll back when run() ends.
  *
@@ -70,6 +73,13 @@ final class DatabaseTransaction {
 	private static $lost = false;
 
 	/**
+	 * Connection handle that the outermost run() started its transaction or savepoint on.
+	 *
+	 * @var object|null
+	 */
+	private static $connection = null;
+
+	/**
 	 * Run the callback in a transaction. Commit when it returns, roll back when it returns a WP_Error or
 	 * throws. Inside another run(), or inside a transaction that wc_transaction_query() started, the callback
 	 * runs in a savepoint.
@@ -97,8 +107,10 @@ final class DatabaseTransaction {
 			self::start();
 			$started = true;
 			if ( $outermost ) {
-				self::$lost     = false;
-				self::$watching = true;
+				// Read after the start, because a reconnect on START TRANSACTION starts it on the new connection.
+				self::$connection = self::connection();
+				self::$lost       = false;
+				self::$watching   = true;
 				add_filter( 'query', array( self::class, 'watch' ) );
 			}
 			$result = $callback();
@@ -113,8 +125,9 @@ final class DatabaseTransaction {
 		} finally {
 			if ( $outermost ) {
 				remove_filter( 'query', array( self::class, 'watch' ) );
-				self::$watching = false;
-				self::$lost     = false;
+				self::$watching   = false;
+				self::$lost       = false;
+				self::$connection = null;
 			}
 			if ( $autocommit ) {
 				self::query( 'SET autocommit = 1' );
@@ -185,7 +198,9 @@ final class DatabaseTransaction {
 
 	/**
 	 * Close the given level and every level that a caller left open inside it. After an error that lost the
-	 * write, roll back instead of committing. A COMMIT can fail too, when Galera finds a certification conflict.
+	 * write, roll back instead of committing. A COMMIT can fail too, when Galera finds a certification conflict,
+	 * or run on a new connection after a reconnect. Only these statements are checked for a new connection,
+	 * because drop-ins like HyperDB switch the handle to a replica for reads.
 	 *
 	 * @param int  $level  Level to close. 0 is the transaction itself.
 	 * @param bool $commit Whether to keep the changes.
@@ -201,7 +216,21 @@ final class DatabaseTransaction {
 			self::query( ( $commit ? 'RELEASE SAVEPOINT wc_' : 'ROLLBACK TO SAVEPOINT wc_' ) . $level, self::$lost );
 		}
 		self::check_last_error();
+		if ( self::$watching && self::connection() !== self::$connection ) {
+			self::$lost = true;
+		}
 		self::$depth = $level;
+	}
+
+	/**
+	 * Handle of the connection that wpdb sent the latest query on.
+	 *
+	 * @return object|null
+	 */
+	private static function connection() {
+		global $wpdb;
+
+		return isset( $wpdb->dbh ) ? $wpdb->dbh : null;
 	}
 
 	/**

@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Report an error instead of success when an ability's save is lost because the database connection dropped mid-save.
