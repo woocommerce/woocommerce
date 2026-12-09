@@ -182,10 +182,8 @@ trait ShippingZoneAbilityTrait {
 				} catch ( \Exception $e ) {
 					return new \WP_Error( 'woocommerce_ability_shipping_method_setting_invalid', $e->getMessage(), array( 'status' => 400 ) );
 				}
-				if ( property_exists( $method, $key ) ) {
-					$method->$key = $method->instance_settings[ $key ];
-				}
 			}
+			self::copy_settings_to_properties( $method );
 		}
 
 		if ( isset( $data['enabled'] ) ) {
@@ -221,7 +219,23 @@ trait ShippingZoneAbilityTrait {
 			return new \WP_Error( $code, $result->get_error_message(), array( 'status' => 'woocommerce_ability_shipping_method_setting_invalid' === $code ? 400 : 500 ) );
 		}
 
+		if ( isset( $changes['settings'] ) ) {
+			self::copy_settings_to_properties( $method );
+		}
 		return null;
+	}
+
+	/**
+	 * Copy the instance settings of a method onto its properties of the same name, such as `title`, which its getters read.
+	 *
+	 * @param \WC_Shipping_Method $method Method.
+	 */
+	private static function copy_settings_to_properties( \WC_Shipping_Method $method ): void {
+		foreach ( array_intersect_key( $method->instance_settings, $method->get_instance_form_fields() ) as $key => $value ) {
+			if ( property_exists( $method, $key ) ) {
+				$method->$key = $value;
+			}
+		}
 	}
 
 	/**
