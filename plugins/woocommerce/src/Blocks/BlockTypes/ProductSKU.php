@@ -1,7 +1,8 @@
 <?php
+declare( strict_types = 1 );
+
 namespace Automattic\WooCommerce\Blocks\BlockTypes;
 
-use Automattic\WooCommerce\Blocks\Utils\StyleAttributesUtils;
 use Automattic\WooCommerce\Enums\ProductType;
 use WP_Block;
 
@@ -77,7 +78,11 @@ class ProductSKU extends AbstractBlock {
 			wp_enqueue_script_module( 'woocommerce/product-elements' );
 		}
 
-		$styles_and_classes = StyleAttributesUtils::get_classes_and_styles_by_attributes( $attributes );
+		$classes = 'wc-block-components-product-sku wc-block-grid__product-sku product_meta wp-block-post-terms';
+		if ( ! empty( $attributes['fontSize'] ) ) {
+			// Preserve the legacy class for backward compatibility.
+			$classes .= ' has-font-size';
+		}
 
 		$prefix = isset( $attributes['prefix'] ) ? wp_kses_post( ( $attributes['prefix'] ) ) : __( 'SKU: ', 'woocommerce' );
 		if ( ! empty( $prefix ) ) {
@@ -92,13 +97,12 @@ class ProductSKU extends AbstractBlock {
 		$interactive_attributes = $is_interactive ? 'data-wp-interactive="woocommerce/products" data-wp-text="state.productInContext.sku"' : '';
 
 		return sprintf(
-			'<div class="wc-block-components-product-sku wc-block-grid__product-sku wp-block-woocommerce-product-sku product_meta wp-block-post-terms %1$s" style="%2$s">
-				%3$s
-				<span class="sku" %4$s>%5$s</span>
-				%6$s
+			'<div %1$s>
+				%2$s
+				<span class="sku" %3$s>%4$s</span>
+				%5$s
 			</div>',
-			esc_attr( $styles_and_classes['classes'] ),
-			esc_attr( $styles_and_classes['styles'] ?? '' ),
+			get_block_wrapper_attributes( array( 'class' => $classes ) ),
 			$prefix,
 			$interactive_attributes,
 			$product_sku,
