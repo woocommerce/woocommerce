@@ -173,7 +173,8 @@ class ProductReviewReply extends ActionableAbility {
 			);
 		}
 
-		$stored = get_comment( (int) $reply_id );
+		$subject->comment_ID = (string) $reply_id;
+		$stored              = get_comment( (int) $reply_id );
 		if ( ! $stored instanceof \WP_Comment ) {
 			if ( Constants::is_true( 'WC_USE_TRANSACTIONS' ) ) {
 				return new \WP_Error(
