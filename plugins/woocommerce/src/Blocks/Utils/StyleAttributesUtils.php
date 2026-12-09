@@ -97,10 +97,11 @@ class StyleAttributesUtils {
 	 * The core style engine builds the CSS and preset classes, grouped the way core block supports do.
 	 * This adds the classes the engine leaves out: text align, align and the legacy has-font-size.
 	 * To keep a style off the inner element, remove it from the attributes before calling.
+	 * Use `declarations` to read single values, such as a color for a CSS variable; presets come back as CSS variables.
 	 *
 	 * @since 11.5.0
 	 * @param array $attributes Block attributes.
-	 * @return array{classes: string, styles: string}
+	 * @return array{classes: string, styles: string, declarations: array<string, string>}
 	 */
 	public static function get_inner_element_styles( $attributes ): array {
 		$style   = is_array( $attributes['style'] ?? null ) ? $attributes['style'] : array();
@@ -138,9 +139,15 @@ class StyleAttributesUtils {
 			$classes[] = 'align' . $attributes['align'];
 		}
 
+		// The style engine always turns a preset border color into a class, so pass it as a CSS variable to get its value.
+		if ( is_string( $style['border']['color'] ?? null ) ) {
+			$style['border']['color'] = preg_replace( '/^var:preset\|color\|(.+)$/', 'var(--wp--preset--color--$1)', $style['border']['color'] );
+		}
+
 		return array(
-			'classes' => implode( ' ', array_filter( $classes ) ),
-			'styles'  => ( $with_classes['css'] ?? '' ) . ( $with_vars['css'] ?? '' ),
+			'classes'      => implode( ' ', array_filter( $classes ) ),
+			'styles'       => ( $with_classes['css'] ?? '' ) . ( $with_vars['css'] ?? '' ),
+			'declarations' => wp_style_engine_get_styles( $style )['declarations'] ?? array(),
 		);
 	}
 

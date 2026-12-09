@@ -82,6 +82,23 @@ class StyleAttributesUtilsTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox get_inner_element_styles() returns preset values as CSS variables, including a preset border color.
+	 */
+	public function test_get_inner_element_styles_returns_declarations(): void {
+		$declarations = StyleAttributesUtils::get_inner_element_styles(
+			array(
+				'textColor'   => 'contrast',
+				'borderColor' => 'accent',
+				'style'       => array( 'color' => array( 'background' => '#eee' ) ),
+			)
+		)['declarations'];
+
+		$this->assertSame( 'var(--wp--preset--color--contrast)', $declarations['color'] ?? null );
+		$this->assertSame( '#eee', $declarations['background-color'] ?? null );
+		$this->assertSame( 'var(--wp--preset--color--accent)', $declarations['border-color'] ?? null );
+	}
+
+	/**
 	 * @return array<string, array{array, array<int, string>, array<int, string>}>
 	 */
 	public function provider_inner_element_styles(): array {
