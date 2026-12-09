@@ -437,8 +437,7 @@ class WC_Tax_Test extends WC_Unit_Test_Case {
 
 		update_option( 'woocommerce_shipping_tax_class', 'inherit' );
 
-		// WooCommerce only loads the cart on front-end requests, so WC()->cart is null
-		// during WP-Cron, REST API and non-AJAX admin requests.
+		// WC()->cart is null outside front-end requests (WP-Cron, REST API, non-AJAX admin).
 		$cart      = WC()->cart;
 		WC()->cart = null;
 

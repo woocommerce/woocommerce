@@ -3,6 +3,8 @@ declare( strict_types = 1 );
 
 // phpcs:disable Squiz.Classes.ClassFileName.NoMatch, Squiz.Classes.ValidClassName.NotCamelCaps -- backcompat nomenclature.
 
+use Automattic\WooCommerce\Enums\ProductTaxStatus;
+
 /**
  * Test for WC_Shipping_Flat_Rate class.
  */
@@ -579,14 +581,12 @@ class WC_Shipping_Flat_Rate_Test extends WC_Unit_Test_Case {
 			)
 		);
 
-		// Taxes are off at this point and WC_Shipping_Flat_Rate reads tax_status from instance_form_fields,
-		// which get_option() does not see, so both have to be set for add_rate() to calculate tax at all.
+		// Taxes are off here and get_option() skips instance_form_fields, so set both or add_rate() skips tax.
 		update_option( 'woocommerce_calc_taxes', 'yes' );
 		update_option( 'woocommerce_shipping_tax_class', 'inherit' );
-		$this->sut->tax_status = 'taxable';
+		$this->sut->tax_status = ProductTaxStatus::TAXABLE;
 
-		// WooCommerce only loads the cart on front-end requests, so WC()->cart is null
-		// during WP-Cron, REST API and non-AJAX admin requests.
+		// WC()->cart is null outside front-end requests (WP-Cron, REST API, non-AJAX admin).
 		$cart      = WC()->cart;
 		WC()->cart = null;
 
