@@ -183,15 +183,15 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		foreach ( $writable as list( $resource, $namespace, $field, $schema ) ) {
 			ExtensibleAbilities::register_field(
 				array(
-					'resource'      => $resource,
-					'namespace'     => $namespace,
-					'field'         => $field,
-					'output_schema' => $schema,
-					'input_schema'  => self::nullable( $schema ),
-					'get_callback'  => static function ( \WC_Data $data ) use ( $field ) {
+					'resource'       => $resource,
+					'namespace'      => $namespace,
+					'field'          => $field,
+					'output_schema'  => $schema,
+					'input_schema'   => self::nullable( $schema ),
+					'get_callback'   => static function ( \WC_Data $data ) use ( $field ) {
 						return $data->meta_exists( '_test_' . $field ) ? $data->get_meta( '_test_' . $field ) : null;
 					},
-					'set_callback'  => static function ( \WC_Data $data, $value ) use ( $field ) {
+					'stage_callback' => static function ( \WC_Data $data, $value ) use ( $field ) {
 						self::$received[ $field ] = $value;
 						if ( 'reject' === $value || -1 === $value ) {
 							return new \WP_Error( 'test_rejected', 'Rejected.' );
@@ -2122,13 +2122,13 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 
 		ExtensibleAbilities::register_field(
 			array(
-				'resource'      => 'order',
-				'namespace'     => 'refused',
-				'field'         => 'value',
-				'output_schema' => array( 'type' => 'string' ),
-				'get_callback'  => '__return_null',
-				'input_schema'  => $schema,
-				'set_callback'  => '__return_null',
+				'resource'       => 'order',
+				'namespace'      => 'refused',
+				'field'          => 'value',
+				'output_schema'  => array( 'type' => 'string' ),
+				'get_callback'   => '__return_null',
+				'input_schema'   => $schema,
+				'stage_callback' => '__return_null',
 			)
 		);
 		ExtensibleAbilities::register_query_filter(
@@ -2184,13 +2184,13 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 
 		ExtensibleAbilities::register_field(
 			array(
-				'resource'      => 'order',
-				'namespace'     => 'refused',
-				'field'         => 'value',
-				'output_schema' => array( 'type' => 'string' ),
-				'get_callback'  => '__return_null',
-				'input_schema'  => array( 'type' => $type ),
-				'set_callback'  => '__return_null',
+				'resource'       => 'order',
+				'namespace'      => 'refused',
+				'field'          => 'value',
+				'output_schema'  => array( 'type' => 'string' ),
+				'get_callback'   => '__return_null',
+				'input_schema'   => array( 'type' => $type ),
+				'stage_callback' => '__return_null',
 			)
 		);
 
@@ -2312,11 +2312,11 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 
 		ExtensibleAbilities::register_field(
 			array(
-				'resource'     => 'order',
-				'namespace'    => 'refused',
-				'field'        => 'value',
-				'input_schema' => $schema,
-				'set_callback' => '__return_null',
+				'resource'       => 'order',
+				'namespace'      => 'refused',
+				'field'          => 'value',
+				'input_schema'   => $schema,
+				'stage_callback' => '__return_null',
 			)
 		);
 
@@ -2371,10 +2371,10 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 
 		ExtensibleAbilities::register_field(
 			array(
-				'resource'      => 'order',
-				'namespace'     => 'nested',
-				'field'         => 'value',
-				'output_schema' => array(
+				'resource'       => 'order',
+				'namespace'      => 'nested',
+				'field'          => 'value',
+				'output_schema'  => array(
 					'type'       => 'object',
 					'properties' => array(
 						'tags' => array(
@@ -2383,12 +2383,12 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 						),
 					),
 				),
-				'get_callback'  => '__return_null',
-				'input_schema'  => array(
+				'get_callback'   => '__return_null',
+				'input_schema'   => array(
 					'type'       => 'object',
 					'properties' => array( 'note' => array( 'anyOf' => array( array( 'type' => 'string' ), array( 'type' => 'null' ) ) ) ),
 				),
-				'set_callback'  => '__return_null',
+				'stage_callback' => '__return_null',
 			)
 		);
 
@@ -2408,14 +2408,14 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 			static function () use ( $any_of ) {
 				ExtensibleAbilities::register_field(
 					array(
-						'resource'     => 'product',
-						'namespace'    => 'untyped',
-						'field'        => 'size',
-						'input_schema' => array(
+						'resource'       => 'product',
+						'namespace'      => 'untyped',
+						'field'          => 'size',
+						'input_schema'   => array(
 							'type'  => 'string',
 							'anyOf' => $any_of,
 						),
-						'set_callback' => '__return_null',
+						'stage_callback' => '__return_null',
 					)
 				);
 			}
@@ -2444,10 +2444,10 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 			static function () {
 				ExtensibleAbilities::register_field(
 					array(
-						'resource'     => 'product',
-						'namespace'    => 'shared',
-						'field'        => 'size',
-						'input_schema' => array(
+						'resource'       => 'product',
+						'namespace'      => 'shared',
+						'field'          => 'size',
+						'input_schema'   => array(
 							'anyOf' => array(
 								array(
 									'type' => 'string',
@@ -2460,7 +2460,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 								array( 'type' => 'null' ),
 							),
 						),
-						'set_callback' => '__return_null',
+						'stage_callback' => '__return_null',
 					)
 				);
 			}
@@ -2489,10 +2489,10 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 			static function () {
 				ExtensibleAbilities::register_field(
 					array(
-						'resource'     => 'product',
-						'namespace'    => 'probe',
-						'field'        => 'dims',
-						'input_schema' => array(
+						'resource'       => 'product',
+						'namespace'      => 'probe',
+						'field'          => 'dims',
+						'input_schema'   => array(
 							'type'       => 'object',
 							'properties' => array(
 								'metal' => array(
@@ -2502,7 +2502,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 								),
 							),
 						),
-						'set_callback' => '__return_null',
+						'stage_callback' => '__return_null',
 					)
 				);
 			}
@@ -2523,7 +2523,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should register a field whose input schema is an anyOf of single types, publish it as declared and pass null or a typed value to the set_callback.
+	 * @testdox Should register a field whose input schema is an anyOf of single types, publish it as declared and pass null or a typed value to the stage_callback.
 	 */
 	public function test_an_any_of_input_schema_takes_null_and_a_typed_value(): void {
 		$input_schema = array(
@@ -2536,11 +2536,11 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 			static function () use ( $input_schema, &$received ) {
 				ExtensibleAbilities::register_field(
 					array(
-						'resource'     => 'product',
-						'namespace'    => 'nullable',
-						'field'        => 'days',
-						'input_schema' => $input_schema,
-						'set_callback' => static function ( \WC_Data $data, $value ) use ( &$received ) {
+						'resource'       => 'product',
+						'namespace'      => 'nullable',
+						'field'          => 'days',
+						'input_schema'   => $input_schema,
+						'stage_callback' => static function ( \WC_Data $data, $value ) use ( &$received ) {
 							unset( $data );
 							$received[] = $value;
 						},
@@ -2653,13 +2653,13 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 				foreach ( $input_schemas as $field => $input_schema ) {
 					ExtensibleAbilities::register_field(
 						array(
-							'resource'      => 'product',
-							'namespace'     => 'declared',
-							'field'         => $field,
-							'output_schema' => $output_schema,
-							'get_callback'  => '__return_null',
-							'input_schema'  => $input_schema,
-							'set_callback'  => '__return_null',
+							'resource'       => 'product',
+							'namespace'      => 'declared',
+							'field'          => $field,
+							'output_schema'  => $output_schema,
+							'get_callback'   => '__return_null',
+							'input_schema'   => $input_schema,
+							'stage_callback' => '__return_null',
 						)
 					);
 				}
@@ -2714,13 +2714,13 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 				foreach ( array( 'product', 'order', 'order_item' ) as $resource ) {
 					ExtensibleAbilities::register_field(
 						array(
-							'resource'      => $resource,
-							'namespace'     => 'compiled',
-							'field'         => 'value',
-							'output_schema' => $schema,
-							'get_callback'  => '__return_null',
-							'input_schema'  => $schema,
-							'set_callback'  => '__return_null',
+							'resource'       => $resource,
+							'namespace'      => 'compiled',
+							'field'          => 'value',
+							'output_schema'  => $schema,
+							'get_callback'   => '__return_null',
+							'input_schema'   => $schema,
+							'stage_callback' => '__return_null',
 						)
 					);
 				}
@@ -2849,15 +2849,23 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 				'get_callback' => '__return_null',
 				'schema'       => array( 'type' => 'string' ),
 			),
-			array( 'set_callback' => '__return_null' ),
+			array( 'stage_callback' => '__return_null' ),
 			array(
-				'set_callback' => 'not_a_function',
-				'input_schema' => array( 'type' => 'string' ),
+				'stage_callback' => 'not_a_function',
+				'input_schema'   => array( 'type' => 'string' ),
 			),
-			$read + array( 'set_callback' => '__return_null' ),
+			$read + array( 'stage_callback' => '__return_null' ),
 			$read + array(
-				'input_schema' => array( 'type' => 'string' ),
-				'set_callback' => 'not_a_function',
+				'input_schema'   => array( 'type' => 'string' ),
+				'stage_callback' => 'not_a_function',
+			),
+			$read + array(
+				'input_schema'      => array( 'type' => 'string' ),
+				'validate_callback' => 'not_a_function',
+			),
+			$read + array(
+				'input_schema'        => array( 'type' => 'string' ),
+				'after_save_callback' => 'not_a_function',
 			),
 		);
 		foreach ( $sets as $args ) {
@@ -2899,11 +2907,11 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 			static function () use ( &$received ) {
 				ExtensibleAbilities::register_field(
 					array(
-						'resource'     => 'product',
-						'namespace'    => 'write-ext',
-						'field'        => 'secret',
-						'input_schema' => array( 'type' => 'string' ),
-						'set_callback' => static function ( $product, $value ) use ( &$received ) {
+						'resource'       => 'product',
+						'namespace'      => 'write-ext',
+						'field'          => 'secret',
+						'input_schema'   => array( 'type' => 'string' ),
+						'stage_callback' => static function ( $product, $value ) use ( &$received ) {
 							$received[] = $value;
 						},
 					)
@@ -2936,11 +2944,11 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$schema = array( 'type' => 'object' );
 		ExtensibleAbilities::register_field(
 			array(
-				'resource'     => 'order',
-				'namespace'    => 'write-ext',
-				'field'        => 'secret',
-				'input_schema' => array( 'type' => 'string' ),
-				'set_callback' => '__return_null',
+				'resource'       => 'order',
+				'namespace'      => 'write-ext',
+				'field'          => 'secret',
+				'input_schema'   => array( 'type' => 'string' ),
+				'stage_callback' => '__return_null',
 			)
 		);
 
@@ -2981,13 +2989,13 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 				foreach ( $fields as $field => $schema ) {
 					ExtensibleAbilities::register_field(
 						array(
-							'resource'      => 'product',
-							'namespace'     => 'nulls',
-							'field'         => $field,
-							'output_schema' => array( 'type' => 'string' ),
-							'get_callback'  => '__return_null',
-							'input_schema'  => $schema,
-							'set_callback'  => static function ( \WC_Data $data, $value ) use ( &$received, $field ) {
+							'resource'       => 'product',
+							'namespace'      => 'nulls',
+							'field'          => $field,
+							'output_schema'  => array( 'type' => 'string' ),
+							'get_callback'   => '__return_null',
+							'input_schema'   => $schema,
+							'stage_callback' => static function ( \WC_Data $data, $value ) use ( &$received, $field ) {
 								$received[ $field ] = $value;
 							},
 						)
@@ -3938,14 +3946,14 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 				foreach ( $fields as $field => $object_type ) {
 					ExtensibleAbilities::register_field(
 						array(
-							'resource'      => 'product',
-							'namespace'     => 'typed-ext',
-							'field'         => $field,
-							'output_schema' => array( 'type' => 'string' ),
-							'input_schema'  => array( 'type' => 'string' ),
-							'object_types'  => array( $object_type ),
-							'get_callback'  => static fn() => 'value',
-							'set_callback'  => static function () {},
+							'resource'       => 'product',
+							'namespace'      => 'typed-ext',
+							'field'          => $field,
+							'output_schema'  => array( 'type' => 'string' ),
+							'input_schema'   => array( 'type' => 'string' ),
+							'object_types'   => array( $object_type ),
+							'get_callback'   => static fn() => 'value',
+							'stage_callback' => static function () {},
 						)
 					);
 				}
@@ -4010,7 +4018,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	/**
 	 * @testdox Should refuse the change and save nothing when an update callback throws.
 	 */
-	public function test_a_set_callback_that_throws_saves_nothing(): void {
+	public function test_a_stage_callback_that_throws_saves_nothing(): void {
 		$product  = \WC_Helper_Product::create_simple_product( true, array( 'name' => 'Pen' ) );
 		$expected = array(
 			'throw' => array( 400, 'test-ext:test_thrown' ),
@@ -4036,7 +4044,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	/**
 	 * @testdox Should check every extension value before any update callback runs, when a later value fails its schema.
 	 */
-	public function test_a_value_that_fails_its_schema_runs_no_set_callback(): void {
+	public function test_a_value_that_fails_its_schema_runs_no_stage_callback(): void {
 		$product = \WC_Helper_Product::create_simple_product( true, array( 'name' => 'Pen' ) );
 
 		$response = $this->run_ability_response(
@@ -4170,21 +4178,114 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	}
 
 	/**
-	 * Register `test-ext.vendor` on a resource: a writable field with no set_callback, as a field kept outside the object has.
-	 *
-	 * @param string $resource_name Resource.
+	 * @testdox Should validate every field, then stage every field, then run each after_save_callback with the saved object before the after-save callbacks of the resource.
 	 */
-	private function register_vendor_field( string $resource_name ): void {
+	public function test_field_callbacks_run_in_order_around_the_save(): void {
+		$steps  = array();
+		$record = static function ( string $step ) use ( &$steps ) {
+			return static function ( \WC_Product $product, $value ) use ( $step, &$steps ) {
+				$steps[] = array( $step, $product->get_sku(), $product->get_id() > 0, $value );
+				return null;
+			};
+		};
+		$this->register_vendor_field(
+			'product',
+			array(
+				'validate_callback'   => $record( 'validate' ),
+				'stage_callback'      => $record( 'stage' ),
+				'after_save_callback' => $record( 'after_save' ),
+			)
+		);
+		$this->register_after_save(
+			'product',
+			'test-ext',
+			static function () use ( &$steps ) {
+				$steps[] = array( 'resource_after_save' );
+				return null;
+			}
+		);
+		$input                                = $this->get_shirt_input();
+		$input['sku']                         = 'shirt';
+		$input['extensions']                  = array( 'test-ext' => array( 'vendor' => 'acme' ) );
+		$input['variations'][0]['extensions'] = array( 'test-ext' => array( 'vendor' => null ) );
+
+		$this->run_ability( 'woocommerce/product-create', $input );
+
+		$expected = array(
+			array( 'validate', 'shirt', false, 'acme' ),
+			array( 'validate', 'shirt-s', false, null ),
+			array( 'stage', 'shirt', false, 'acme' ),
+			array( 'stage', 'shirt-s', false, null ),
+			array( 'after_save', 'shirt', true, 'acme' ),
+			array( 'after_save', 'shirt-s', true, null ),
+			array( 'resource_after_save' ),
+		);
+		$this->assertSame( $expected, $steps );
+	}
+
+	/**
+	 * @testdox Should skip the other callbacks of a field whose validate_callback refuses its value, and save nothing.
+	 */
+	public function test_a_validate_callback_refusal_skips_the_field_and_saves_nothing(): void {
+		$staged = false;
+		$this->register_vendor_field(
+			'product',
+			array(
+				'validate_callback' => static fn( \WC_Product $product, $value ) => 'bad' === $value ? new \WP_Error( 'test_bad_vendor', 'Bad vendor.' ) : null,
+				'stage_callback'    => static function () use ( &$staged ) {
+					$staged = true;
+				},
+			)
+		);
+		$input               = $this->get_shirt_input();
+		$input['sku']        = 'shirt';
+		$input['extensions'] = array( 'test-ext' => array( 'vendor' => 'bad' ) );
+
+		$response = $this->run_ability_response( 'woocommerce/product-create', $input );
+
+		$this->assertSame( 400, $response->get_status() );
+		$this->assertSame( 'test-ext:test_bad_vendor', $response->get_data()['code'] );
+		$this->assertFalse( $staged, 'A refused value is not staged.' );
+		$this->assertSame( 0, wc_get_product_id_by_sku( 'shirt' ) );
+	}
+
+	/**
+	 * @testdox Should roll back every save of the call when an after_save_callback fails.
+	 */
+	public function test_a_failed_after_save_callback_rolls_back_the_call(): void {
+		$this->register_vendor_field(
+			'product',
+			array( 'after_save_callback' => static fn() => new \WP_Error( 'test_write_failed', 'Write failed.', array( 'status' => 500 ) ) )
+		);
+		$input               = $this->get_shirt_input();
+		$input['sku']        = 'shirt';
+		$input['extensions'] = array( 'test-ext' => array( 'vendor' => 'acme' ) );
+
+		$response = $this->run_ability_response( 'woocommerce/product-create', $input );
+
+		$this->assertSame( 500, $response->get_status() );
+		$this->assertSame( 'test_write_failed', $response->get_data()['code'] );
+		$this->assertSame( 0, wc_get_product_id_by_sku( 'shirt' ) );
+		$this->assertSame( 0, wc_get_product_id_by_sku( 'shirt-s' ) );
+	}
+
+	/**
+	 * Register `test-ext.vendor` on a resource: a writable string field, with the given field callbacks.
+	 *
+	 * @param string                  $resource_name Resource.
+	 * @param array<string, callable> $callbacks     Field callbacks, such as `after_save_callback`.
+	 */
+	private function register_vendor_field( string $resource_name, array $callbacks = array() ): void {
 		$this->add_test_action(
 			'woocommerce_extensible_abilities_init',
-			static function () use ( $resource_name ) {
+			static function () use ( $resource_name, $callbacks ) {
 				ExtensibleAbilities::register_field(
 					array(
 						'resource'     => $resource_name,
 						'namespace'    => 'test-ext',
 						'field'        => 'vendor',
 						'input_schema' => self::nullable( array( 'type' => 'string' ) ),
-					)
+					) + $callbacks
 				);
 			}
 		);
@@ -4238,7 +4339,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should leave a value that its set_callback refused out of the sent fields.
+	 * @testdox Should leave a value that its stage_callback refused out of the sent fields.
 	 */
 	public function test_a_refused_value_is_not_in_the_sent_fields(): void {
 		$seen = null;
@@ -6049,14 +6150,14 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$register = static function () {
 			ExtensibleAbilities::register_field(
 				array(
-					'resource'      => 'product',
-					'namespace'     => 'test-ext',
-					'field'         => 'plan',
-					'output_schema' => array( 'type' => 'string' ),
-					'input_schema'  => array( 'type' => 'string' ),
-					'object_types'  => array( 'simple' ),
-					'get_callback'  => static fn() => 'monthly',
-					'set_callback'  => static function ( \WC_Product $product, $value ) {
+					'resource'       => 'product',
+					'namespace'      => 'test-ext',
+					'field'          => 'plan',
+					'output_schema'  => array( 'type' => 'string' ),
+					'input_schema'   => array( 'type' => 'string' ),
+					'object_types'   => array( 'simple' ),
+					'get_callback'   => static fn() => 'monthly',
+					'stage_callback' => static function ( \WC_Product $product, $value ) {
 						$product->update_meta_data( '_test_plan', $value );
 					},
 				)
@@ -6259,14 +6360,14 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 				foreach ( $fields as $field => $object_types ) {
 					ExtensibleAbilities::register_field(
 						array(
-							'resource'      => 'product',
-							'namespace'     => 'typed-ext',
-							'field'         => $field,
-							'output_schema' => array( 'type' => 'string' ),
-							'input_schema'  => array( 'type' => 'string' ),
-							'object_types'  => $object_types,
-							'get_callback'  => static fn() => 'value',
-							'set_callback'  => static function ( \WC_Product $product, $value ) use ( $field ) {
+							'resource'       => 'product',
+							'namespace'      => 'typed-ext',
+							'field'          => $field,
+							'output_schema'  => array( 'type' => 'string' ),
+							'input_schema'   => array( 'type' => 'string' ),
+							'object_types'   => $object_types,
+							'get_callback'   => static fn() => 'value',
+							'stage_callback' => static function ( \WC_Product $product, $value ) use ( $field ) {
 								$product->update_meta_data( '_test_' . $field, $value );
 							},
 						)
@@ -6313,14 +6414,14 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 			static function () {
 				ExtensibleAbilities::register_field(
 					array(
-						'resource'      => 'product',
-						'namespace'     => 'typed-ext',
-						'field'         => 'simple_only',
-						'output_schema' => array( 'type' => 'string' ),
-						'input_schema'  => array( 'type' => 'string' ),
-						'object_types'  => array( 'simple' ),
-						'get_callback'  => static fn() => 'value',
-						'set_callback'  => static function ( \WC_Product $product, $value ) {
+						'resource'       => 'product',
+						'namespace'      => 'typed-ext',
+						'field'          => 'simple_only',
+						'output_schema'  => array( 'type' => 'string' ),
+						'input_schema'   => array( 'type' => 'string' ),
+						'object_types'   => array( 'simple' ),
+						'get_callback'   => static fn() => 'value',
+						'stage_callback' => static function ( \WC_Product $product, $value ) {
 							$product->update_meta_data( '_test_simple_only', $value );
 						},
 					)
@@ -6356,14 +6457,14 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 				foreach ( $fields as $field => $object_type ) {
 					ExtensibleAbilities::register_field(
 						array(
-							'resource'      => 'product',
-							'namespace'     => 'typed-ext',
-							'field'         => $field,
-							'output_schema' => array( 'type' => 'string' ),
-							'input_schema'  => array( 'type' => 'string' ),
-							'object_types'  => array( $object_type ),
-							'get_callback'  => static fn() => 'value',
-							'set_callback'  => static function () {},
+							'resource'       => 'product',
+							'namespace'      => 'typed-ext',
+							'field'          => $field,
+							'output_schema'  => array( 'type' => 'string' ),
+							'input_schema'   => array( 'type' => 'string' ),
+							'object_types'   => array( $object_type ),
+							'get_callback'   => static fn() => 'value',
+							'stage_callback' => static function () {},
 						)
 					);
 				}
@@ -6427,14 +6528,14 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 			static function () {
 				ExtensibleAbilities::register_field(
 					array(
-						'resource'      => 'product',
-						'namespace'     => 'test-ext',
-						'field'         => 'plan',
-						'output_schema' => array( 'type' => 'string' ),
-						'input_schema'  => array( 'type' => 'string' ),
-						'object_types'  => array( 'test_variation' ),
-						'get_callback'  => static fn( \WC_Product $product ) => $product->get_meta( '_test_plan' ),
-						'set_callback'  => static function ( \WC_Product $product, $value ) {
+						'resource'       => 'product',
+						'namespace'      => 'test-ext',
+						'field'          => 'plan',
+						'output_schema'  => array( 'type' => 'string' ),
+						'input_schema'   => array( 'type' => 'string' ),
+						'object_types'   => array( 'test_variation' ),
+						'get_callback'   => static fn( \WC_Product $product ) => $product->get_meta( '_test_plan' ),
+						'stage_callback' => static function ( \WC_Product $product, $value ) {
 							$product->update_meta_data( '_test_plan', $value );
 						},
 					)
@@ -7340,7 +7441,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should name the field and keep the message when a set_callback rejects a value.
+	 * @testdox Should name the field and keep the message when a stage_callback rejects a value.
 	 */
 	public function test_a_rejected_value_names_the_field(): void {
 		$product = \WC_Helper_Product::create_simple_product();
@@ -7661,7 +7762,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should return a fixed message and the field or namespace when a set_callback or a validator throws, and save nothing.
+	 * @testdox Should return a fixed message and the field or namespace when a stage_callback or a validator throws, and save nothing.
 	 */
 	public function test_a_callback_that_throws_returns_a_clear_error(): void {
 		$product = \WC_Helper_Product::create_simple_product( true, array( 'name' => 'Pen' ) );
@@ -7670,13 +7771,13 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 			static function () {
 				ExtensibleAbilities::register_field(
 					array(
-						'resource'      => 'product',
-						'namespace'     => 'test-ext',
-						'field'         => 'broken',
-						'input_schema'  => array( 'type' => 'string' ),
-						'get_callback'  => '__return_null',
-						'output_schema' => array( 'type' => 'string' ),
-						'set_callback'  => static function () {
+						'resource'       => 'product',
+						'namespace'      => 'test-ext',
+						'field'          => 'broken',
+						'input_schema'   => array( 'type' => 'string' ),
+						'get_callback'   => '__return_null',
+						'output_schema'  => array( 'type' => 'string' ),
+						'stage_callback' => static function () {
 							throw new \RuntimeException( 'Field broke.' );
 						},
 					)
@@ -7732,13 +7833,13 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 				foreach ( array( 'first', 'second' ) as $field ) {
 					ExtensibleAbilities::register_field(
 						array(
-							'resource'      => 'product',
-							'namespace'     => 'test-ext',
-							'field'         => $field,
-							'output_schema' => array( 'type' => 'string' ),
-							'input_schema'  => array( 'type' => 'string' ),
-							'get_callback'  => '__return_null',
-							'set_callback'  => static function () use ( $field ) {
+							'resource'       => 'product',
+							'namespace'      => 'test-ext',
+							'field'          => $field,
+							'output_schema'  => array( 'type' => 'string' ),
+							'input_schema'   => array( 'type' => 'string' ),
+							'get_callback'   => '__return_null',
+							'stage_callback' => static function () use ( $field ) {
 								return new \WP_Error( 'test_bad_value', $field . ' refused.', array( 'status' => 422 ) );
 							},
 						)
@@ -7787,13 +7888,13 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 			static function () {
 				ExtensibleAbilities::register_field(
 					array(
-						'resource'      => 'product',
-						'namespace'     => 'test-ext',
-						'field'         => 'note',
-						'output_schema' => array( 'type' => 'string' ),
-						'input_schema'  => array( 'type' => 'string' ),
-						'get_callback'  => '__return_null',
-						'set_callback'  => static fn() => new \WP_Error( 'test_bad_note', 'Note refused.' ),
+						'resource'       => 'product',
+						'namespace'      => 'test-ext',
+						'field'          => 'note',
+						'output_schema'  => array( 'type' => 'string' ),
+						'input_schema'   => array( 'type' => 'string' ),
+						'get_callback'   => '__return_null',
+						'stage_callback' => static fn() => new \WP_Error( 'test_bad_note', 'Note refused.' ),
 					)
 				);
 			}
