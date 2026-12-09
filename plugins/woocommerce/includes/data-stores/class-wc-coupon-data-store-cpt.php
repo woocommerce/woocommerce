@@ -433,7 +433,7 @@ class WC_Coupon_Data_Store_CPT extends WC_Data_Store_WP implements WC_Coupon_Dat
 		}
 
 		foreach ( $to_delete as $meta_id ) {
-			if ( ! delete_metadata_by_mid( 'post', $meta_id ) ) {
+			if ( ! delete_metadata_by_mid( 'post', $meta_id ) && get_metadata_by_mid( 'post', $meta_id ) ) {
 				throw new WC_Data_Exception( 'coupon_usage_update_failed', esc_html__( 'Unable to remove coupon usage records.', 'woocommerce' ) );
 			}
 		}

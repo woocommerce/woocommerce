@@ -146,6 +146,64 @@ class WC_Coupon_Data_Store_CPT_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should continue replacement when another operation already removed a captured surplus row.
+	 */
+	public function test_set_used_by_tolerates_already_deleted_records(): void {
+		$sut         = $this->create_settled_coupon();
+		$retained_id = add_post_meta( $sut->get_id(), '_used_by', '45' );
+		$surplus_id  = add_post_meta( $sut->get_id(), '_used_by', '45' );
+		$removed_id  = add_post_meta( $sut->get_id(), '_used_by', '50' );
+		$removed     = false;
+		$hook        = function ( $meta_ids, $post_id, $meta_key ) use ( $sut, $surplus_id, $removed_id, &$removed ) {
+			if ( $removed || $post_id !== $sut->get_id() || '_used_by' !== $meta_key || ! in_array( $surplus_id, $meta_ids, true ) ) {
+				return;
+			}
+			$removed = true;
+			delete_metadata_by_mid( 'post', $removed_id );
+		};
+		add_action( 'delete_post_meta', $hook, 10, 3 );
+
+		try {
+			$sut->set_used_by( array( 45, 60, 60 ) );
+			$sut->save();
+		} finally {
+			remove_action( 'delete_post_meta', $hook, 10 );
+		}
+
+		$this->assertTrue( $removed, 'Another operation should remove a row from the captured snapshot.' );
+		$this->assertNotFalse( get_metadata_by_mid( 'post', $retained_id ), 'The retained usage should keep its metadata ID.' );
+		$this->assertFalse( get_metadata_by_mid( 'post', $surplus_id ), 'The other surplus occurrence should still be removed.' );
+		$this->assertFalse( get_metadata_by_mid( 'post', $removed_id ), 'The already removed row should remain absent.' );
+		$this->assertSame( array( '45', '60', '60' ), $sut->get_used_by(), 'Replacement should continue and preserve duplicate counts.' );
+		$this->assertSame( $sut->get_used_by(), ( new WC_Coupon( $sut->get_id() ) )->get_used_by() );
+	}
+
+	/**
+	 * @testdox Should report a deletion failure when the captured surplus row still exists.
+	 */
+	public function test_set_used_by_reports_failed_deletion(): void {
+		$sut     = $this->create_settled_coupon();
+		$meta_id = add_post_meta( $sut->get_id(), '_used_by', '45' );
+		$hook    = function ( $check, $candidate_id ) use ( $meta_id ) {
+			return (int) $candidate_id === $meta_id ? false : $check;
+		};
+		add_filter( 'delete_post_metadata_by_mid', $hook, 10, 2 );
+
+		try {
+			$sut->set_used_by( array( 60 ) );
+			$sut->save();
+			$this->fail( 'A failed deletion of an existing row should throw.' );
+		} catch ( WC_Data_Exception $exception ) {
+			$this->assertSame( 'coupon_usage_update_failed', $exception->getErrorCode() );
+		} finally {
+			remove_filter( 'delete_post_metadata_by_mid', $hook, 10 );
+		}
+
+		$this->assertNotFalse( get_metadata_by_mid( 'post', $meta_id ), 'The failed deletion should leave the original row intact.' );
+		$this->assertSame( array( '45' ), get_post_meta( $sut->get_id(), '_used_by', false ), 'Replacement should stop before adding new records.' );
+	}
+
+	/**
 	 * @testdox Should ignore reordered usage records when their duplicate counts are unchanged.
 	 */
 	public function test_set_used_by_reordered_records(): void {
