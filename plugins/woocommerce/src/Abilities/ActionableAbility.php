@@ -52,13 +52,14 @@ defined( 'ABSPATH' ) || exit;
  * imply elsewhere, such as the price range a variable parent derives from its
  * variations, or a row in a table of the extension. They also see the objects the
  * call deleted and the field values the call sent. A refusal there rolls the call
- * back too. When a query hits a
+ * back too. Once the change is final, the callbacks that
+ * ExtensibleAbilities::register_after_complete() adds run, before prepare_response().
+ * They may send email and make HTTP requests. When a query hits a
  * deadlock, a lock wait timeout or a snapshot conflict with a parallel call, the call rolls
  * back and fails with a WP_Error instead of reporting the write. A rollback drops the
- * object caches of the objects the call saved or deleted. It does not undo what an after-save callback
- * did outside the database, such as an HTTP request, and it does nothing when
- * WC_USE_TRANSACTIONS is false or on a table engine without transactions. The other steps must not save, send email
- * or make HTTP requests.
+ * object caches of the objects the call saved or deleted. It does nothing when
+ * WC_USE_TRANSACTIONS is false or on a table engine without transactions. The other
+ * steps must not save, send email or make HTTP requests.
  *
  * The API is experimental while the `extensible_abilities` feature exists.
  *
@@ -314,6 +315,7 @@ abstract class ActionableAbility extends Ability {
 			return self::join_refusals( $refused );
 		}
 
+		$id_before = ExtensibleAbilities::get_object_id( $subject, $this->get_resource() );
 		try {
 			$saved = DatabaseTransaction::run(
 				function () use ( $subject, $objects, $sent, $enabled ) {
@@ -329,10 +331,22 @@ abstract class ActionableAbility extends Ability {
 			$this->clean_rolled_back_objects( $objects, array_merge( $this->get_deleted_objects(), $this->get_trashed_objects() ) );
 			return $saved;
 		}
+		$id = max( ExtensibleAbilities::get_object_id( $subject, $this->get_resource() ), $id_before );
+		if ( $enabled ) {
+			list( $own, $context ) = $this->get_save_context( $objects );
+			$failed                = self::after_complete( $own, $context, $sent );
+			if ( ! empty( $failed ) ) {
+				return ExtensibleAbilities::saved_write_error(
+					new \WP_Error( 'woocommerce_after_complete_failed', implode( ' ', $failed ) ),
+					$this->get_resource(),
+					$id
+				);
+			}
+		}
 
 		$response = $this->prepare_response( $subject );
 		if ( is_wp_error( $response ) ) {
-			return ExtensibleAbilities::saved_write_error( $response, $this->get_resource(), ExtensibleAbilities::get_object_id( $subject, $this->get_resource() ) );
+			return ExtensibleAbilities::saved_write_error( $response, $this->get_resource(), $id );
 		}
 
 		return $response;
@@ -373,15 +387,68 @@ abstract class ActionableAbility extends Ability {
 
 	/**
 	 * Run the after-save callbacks of each resource that the call saved or
-	 * deleted, once, after the last save and before the commit. A callback gets the saved objects
-	 * of its own resource. A deleted or trashed object is not in the saved
-	 * list, even when it was the primary object.
+	 * deleted, once, after the last save and before the commit.
 	 *
 	 * @param array<int, array{0: object, 1: array, 2: string}>              $objects The primary object and the secondary objects, with their resources.
 	 * @param array<string, \SplObjectStorage<object, array<string, mixed>>> $sent    The sent field values of each namespace, from apply_fields().
 	 * @return \WP_Error|null A WP_Error when a callback refused, and then the call rolls back.
 	 */
 	private function after_save( array $objects, array $sent ): ?\WP_Error {
+		list( $own, $context ) = $this->get_save_context( $objects );
+		foreach ( $own as $resource_name => $resource_saved ) {
+			foreach ( ExtensibleAbilities::get_after_save( $resource_name ) as $args ) {
+				$context['fields'] = self::get_sent_fields( $sent, $args['namespace'] );
+				$rejected          = self::run_callback( $args['callback'], array( $resource_saved, $context ), array( 'namespace' => $args['namespace'] ) );
+				if ( null !== $rejected ) {
+					return $rejected;
+				}
+			}
+		}
+		return null;
+	}
+
+	/**
+	 * Run the after-complete callbacks of each resource that the call saved or
+	 * deleted, once the change is final. A callback that throws is logged and does
+	 * not stop the others, because the change is already saved and the callbacks of
+	 * other extensions still need to run.
+	 *
+	 * @param array<string, object[]>                                        $own     The saved objects of each resource, from get_save_context().
+	 * @param array<string, mixed>                                           $context The context, from get_save_context().
+	 * @param array<string, \SplObjectStorage<object, array<string, mixed>>> $sent    The sent field values of each namespace, from apply_fields().
+	 * @return string[] A message for each callback that threw.
+	 */
+	private static function after_complete( array $own, array $context, array $sent ): array {
+		$failed = array();
+		foreach ( $own as $resource_name => $resource_saved ) {
+			foreach ( ExtensibleAbilities::get_after_complete( $resource_name ) as $args ) {
+				$context['fields'] = self::get_sent_fields( $sent, $args['namespace'] );
+				try {
+					call_user_func( $args['callback'], $resource_saved, $context );
+				} catch ( \Throwable $e ) {
+					ExtensibleAbilities::log_error( sprintf( 'After-complete callback of "%s" for "%s" failed: %s', $args['namespace'], $resource_name, $e->getMessage() ) );
+					$failed[] = sprintf(
+						/* translators: 1: Extension namespace, such as subscriptions. 2: Resource, such as product. */
+						__( 'The after-complete callback of "%1$s" for "%2$s" failed.', 'woocommerce' ),
+						$args['namespace'],
+						$resource_name
+					);
+				}
+			}
+		}
+		return $failed;
+	}
+
+	/**
+	 * The saved objects of each resource that the call saved or deleted, and
+	 * the context of the call for the save callbacks, without `fields`. A
+	 * deleted or trashed object is not in the saved list, even when it was the
+	 * primary object.
+	 *
+	 * @param array<int, array{0: object, 1: array, 2: string}> $objects The primary object and the secondary objects, with their resources.
+	 * @return array{0: array<string, object[]>, 1: array<string, mixed>}
+	 */
+	private function get_save_context( array $objects ): array {
 		$deleted = $this->get_deleted_objects();
 		$trashed = $this->get_trashed_objects();
 		$gone    = array_map( fn( $item ) => $this->get_resource() . ':' . get_class( $item ) . ':' . ExtensibleAbilities::get_object_id( $item, $this->get_resource() ), array_merge( $deleted, $trashed ) );
@@ -402,16 +469,7 @@ abstract class ActionableAbility extends Ability {
 			'deleted' => array_values( $deleted ),
 			'trashed' => array_values( $trashed ),
 		);
-		foreach ( $own as $resource_name => $resource_saved ) {
-			foreach ( ExtensibleAbilities::get_after_save( $resource_name ) as $args ) {
-				$context['fields'] = self::get_sent_fields( $sent, $args['namespace'] );
-				$rejected          = self::run_callback( $args['callback'], array( $resource_saved, $context ), array( 'namespace' => $args['namespace'] ) );
-				if ( null !== $rejected ) {
-					return $rejected;
-				}
-			}
-		}
-		return null;
+		return array( $own, $context );
 	}
 
 	/**
