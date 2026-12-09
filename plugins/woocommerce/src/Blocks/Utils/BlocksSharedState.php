@@ -7,6 +7,7 @@ namespace Automattic\WooCommerce\Blocks\Utils;
 use InvalidArgumentException;
 use Automattic\WooCommerce\Blocks\Package;
 use Automattic\WooCommerce\Blocks\Domain\Services\Hydration;
+use Automattic\WooCommerce\Enums\DefaultCustomerAddress;
 use Automattic\WooCommerce\Internal\Utilities\CurrencySymbol;
 use Automattic\WooCommerce\Internal\Utilities\PriceSeparators;
 
@@ -104,9 +105,11 @@ class BlocksSharedState {
 		if ( null === self::$blocks_shared_cart_state ) {
 			$cart_exists       = isset( WC()->cart );
 			$cart_has_contents = $cart_exists && ! WC()->cart->is_empty();
+
 			if ( $cart_exists ) {
-				$cart_response                  = Package::container()->get( Hydration::class )->get_rest_api_response_data( '/wc/store/v1/cart' );
-				self::$blocks_shared_cart_state = $cart_response['body'] ?? array();
+				// Performance note: cache empty cart data for guest users (15-minute caching timeframe similar to active user tracking).
+				$cached_state                   = ( ! $cart_has_contents && ! is_user_logged_in() && wp_using_ext_object_cache() ) ? self::maybe_load_empty_cart_state() : null;
+				self::$blocks_shared_cart_state = $cached_state ?? Package::container()->get( Hydration::class )->get_rest_api_response_data( '/wc/store/v1/cart' )['body'] ?? array();
 			} else {
 				self::$blocks_shared_cart_state = array();
 			}
@@ -129,6 +132,55 @@ class BlocksSharedState {
 				)
 			);
 		}
+	}
+
+	/**
+	 * Serve a cached empty-cart hydration response for guest users when feasible.
+	 *
+	 * @return array|null
+	 */
+	private static function maybe_load_empty_cart_state(): ?array {
+		// Skip if detected possible geolocation invariants: built-in and via wc_get_customer_default_location's filters.
+		$geolocation_inactive = in_array( get_option( 'woocommerce_default_customer_address' ), array( DefaultCustomerAddress::NO_DEFAULT, DefaultCustomerAddress::BASE ), true );
+		if ( $geolocation_inactive && ! has_filter( 'woocommerce_customer_default_location' ) ) {
+			$cache_key    = sprintf( 'woocommerce_shared_cart_empty_state_%s_%s', WC_VERSION, get_woocommerce_currency() );
+			$cached_state = wp_cache_get( $cache_key, 'woocommerce' );
+			if ( false === $cached_state ) {
+				// Capture the original structure of cart data, and skip caching if it gets modified by extensions (overkill if you ask me, but the stakes are high).
+				$original_keys = null;
+				$capture_keys  = static function ( $response ) use ( &$original_keys ) {
+					$original_keys = ( $response instanceof \WP_REST_Response && is_array( $response->get_data() ) ) ? array_keys( $response->get_data() ) : null;
+					return $response;
+				};
+				add_filter( 'woocommerce_hydration_request_after_callbacks', $capture_keys, PHP_INT_MIN );
+				try {
+					$cached_state = Package::container()->get( Hydration::class )->get_rest_api_response_data( '/wc/store/v1/cart' )['body'] ?? array();
+				} finally {
+					remove_filter( 'woocommerce_hydration_request_after_callbacks', $capture_keys, PHP_INT_MIN );
+				}
+				// Personal data, cart errors and extensions data (can carry translatable strings, session-based values, configs and more) are not cacheable.
+				if ( isset( $cached_state['items'] ) && empty( $cached_state['errors'] ) && empty( array_filter( (array) $cached_state['extensions'] ) ) ) {
+					$cacheable = array_keys( $cached_state ) === $original_keys;
+					if ( $cacheable ) {
+						$default = wc_get_customer_default_location();
+						foreach ( array( 'billing_address', 'shipping_address' ) as $key ) {
+							$values            = array_filter( (array) ( $cached_state[ $key ] ?? array() ), static fn ( $value ) => '' !== $value );
+							$values['country'] = $values['country'] ?? $default['country'];
+							$values['state']   = $values['state'] ?? $default['state'];
+							$cacheable         = $cacheable && 2 === count( $values ) && $values['country'] === $default['country'] && $values['state'] === $default['state'];
+						}
+					}
+					if ( $cacheable ) {
+						wp_cache_set( $cache_key, $cached_state, 'woocommerce', 15 * MINUTE_IN_SECONDS );
+					}
+				}
+			}
+
+			// Cache hit or hydrated-but-not-cacheable: return whatever we have.
+			return is_array( $cached_state ) ? $cached_state : null;
+		}
+
+		return null;
 	}
 
 	/**
