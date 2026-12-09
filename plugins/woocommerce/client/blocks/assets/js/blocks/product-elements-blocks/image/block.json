@@ -53,7 +53,7 @@
 		"woocommerce/product-template",
 		"core/post-template"
 	],
-	"usesContext": [ "imageId", "postId", "query", "queryId" ],
+	"usesContext": [ "imageId", "postId", "query", "queryId", "displayLayout" ],
 	"style": [
 		"wc-blocks-style",
 		"file:../product-image.css"

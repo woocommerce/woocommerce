@@ -35,7 +35,7 @@ class ProductImage extends AbstractBlock {
 	 * Register the context.
 	 */
 	protected function get_block_type_uses_context() {
-		return [ 'query', 'queryId', 'postId' ];
+		return [ 'query', 'queryId', 'postId', 'displayLayout' ];
 	}
 
 	/**
@@ -186,11 +186,13 @@ class ProductImage extends AbstractBlock {
 	 * @param \WC_Product $product Product object.
 	 * @param array       $attributes Parsed attributes.
 	 * @param int|null    $image_id Optional image ID from context.
+	 * @param array       $context Block context.
 	 * @return string
 	 */
-	private function render_image( $product, $attributes, $image_id = null ) {
-		$image_size  = 'large';
-		$image_style = '';
+	private function render_image( $product, $attributes, $image_id = null, $context = array() ) {
+		$image_size      = 'large';
+		$image_style     = '';
+		$default_loading = $this->get_default_loading_attr( $context );
 
 		if ( ! empty( $attributes['height'] ) ) {
 			$image_style .= sprintf( 'height:%s;', $attributes['height'] );
@@ -243,13 +245,14 @@ class ProductImage extends AbstractBlock {
 		 * Allowed values are 'lazy', 'eager', and 'auto'. Any other value will result in default browser behavior.
 		 *
 		 * @since 10.6.0
+		 * @since 11.5.0 Defaults to 'eager' for the first row of images in a Product Collection that shows the main query.
 		 *
 		 * @param string $loading_attr The loading attribute. Default 'lazy'.
 		 * @param int    $image_id     Target image ID.
 		 */
 		$loading_attr = apply_filters(
 			'woocommerce_product_image_loading_attr',
-			'lazy',
+			$default_loading,
 			$target_image_id,
 		);
 
@@ -269,6 +272,14 @@ class ProductImage extends AbstractBlock {
 
 		if ( ! empty( $loading_attr ) ) {
 			$attr['loading'] = $loading_attr;
+		}
+
+		// Lazy images get `sizes="auto"` from core. Eager ones need a size that fits the grid, or the browser downloads the largest file.
+		if ( 'eager' === $loading_attr ) {
+			$grid_sizes = $this->get_grid_image_sizes( $context['displayLayout'] ?? array() );
+			if ( '' !== $grid_sizes ) {
+				$attr['sizes'] = $grid_sizes;
+			}
 		}
 
 		$srcset_aspect_ratio = $aspect_ratio;
@@ -340,6 +351,76 @@ class ProductImage extends AbstractBlock {
 	}
 
 	/**
+	 * Get the default loading attribute for a product image.
+	 *
+	 * Images in a Product Collection that shows the main query (shop, category pages) are counted with core's
+	 * content media counter, so the first row loads eagerly. Core then adds `fetchpriority="high"` to the first
+	 * eligible one. The collection loops over a copy of the main query, so core's own `in_the_loop()` check
+	 * never matches it.
+	 *
+	 * @param array $context Block context.
+	 * @return string 'eager' or 'lazy'.
+	 */
+	private function get_default_loading_attr( $context ) {
+		if ( empty( $context['query']['inherit'] ) || is_admin() || wp_is_serving_rest_request() ) {
+			return 'lazy';
+		}
+
+		$is_within_threshold = wp_increase_content_media_count( 0 ) < $this->get_eager_image_count( $context['displayLayout'] ?? array() );
+		wp_increase_content_media_count();
+
+		return $is_within_threshold ? 'eager' : 'lazy';
+	}
+
+	/**
+	 * Get how many images of a main query Product Collection load eagerly.
+	 *
+	 * A grid loads its first row. Other layouts, such as lists and carousels, use core's threshold.
+	 *
+	 * @param mixed $display_layout The `displayLayout` block context.
+	 * @return int Number of images to load eagerly.
+	 */
+	private function get_eager_image_count( $display_layout ) {
+		$columns = $this->get_grid_columns( $display_layout );
+
+		return $columns > 0 ? $columns : wp_omit_loading_attr_threshold();
+	}
+
+	/**
+	 * Get a `sizes` value matching the Product Template grid.
+	 *
+	 * The grid shows one column below 600px and the chosen number of columns above it.
+	 * `calc( 100vw / columns )` is an upper bound, so the chosen file is never too small.
+	 *
+	 * @param mixed $display_layout The `displayLayout` block context.
+	 * @return string The sizes value, or an empty string when the layout is not a multi-column grid.
+	 */
+	private function get_grid_image_sizes( $display_layout ) {
+		$columns = $this->get_grid_columns( $display_layout );
+		if ( $columns < 2 ) {
+			return '';
+		}
+
+		return sprintf( '(max-width: 599px) 100vw, calc(100vw / %d)', $columns );
+	}
+
+	/**
+	 * Get the number of columns of a Product Template grid.
+	 *
+	 * @param mixed $display_layout The `displayLayout` block context.
+	 * @return int Number of columns from 1 to 6, or 0 when the layout is not a grid.
+	 */
+	private function get_grid_columns( $display_layout ) {
+		if ( ! is_array( $display_layout ) || 'flex' !== ( $display_layout['type'] ?? '' ) ) {
+			return 0;
+		}
+
+		$columns = absint( $display_layout['columns'] ?? 0 );
+
+		return $columns <= 6 ? $columns : 0;
+	}
+
+	/**
 	 * Extra data passed through from server to client for block.
 	 *
 	 * @param array $attributes  Any attributes that currently are available from the block.
@@ -362,8 +443,9 @@ class ProductImage extends AbstractBlock {
 	protected function render( $attributes, $content, $block ) {
 		$parsed_attributes     = $this->parse_attributes( $attributes );
 		$classes_and_styles    = StyleAttributesUtils::get_classes_and_styles_by_attributes( $attributes, array(), array( 'extra_classes', 'padding' ) );
-		$post_id               = isset( $block->context['postId'] ) ? $block->context['postId'] : '';
-		$image_id              = isset( $block->context['imageId'] ) ? (int) $block->context['imageId'] : null;
+		$context               = $block->context;
+		$post_id               = isset( $context['postId'] ) ? $context['postId'] : '';
+		$image_id              = isset( $context['imageId'] ) ? (int) $context['imageId'] : null;
 		$product               = wc_get_product( $post_id );
 		$resolved_aspect_ratio = $this->resolve_aspect_ratio( $parsed_attributes );
 		$aspect_ratio_class    = 'wc-block-components-product-image--aspect-ratio-' . ( $resolved_aspect_ratio ? str_replace( '/', '-', $resolved_aspect_ratio ) : 'auto' );
@@ -390,7 +472,7 @@ class ProductImage extends AbstractBlock {
 			$inner_content = $this->render_anchor(
 				$product,
 				$this->render_on_sale_badge( $product, $parsed_attributes ),
-				$this->render_image( $product, $parsed_attributes, $image_id ),
+				$this->render_image( $product, $parsed_attributes, $image_id, $context ),
 				$attributes,
 				$content
 			);
