@@ -104,7 +104,6 @@ class ShippingZoneMethodCreate extends ActionableAbility {
 		$class      = get_class( $prototype );
 		$method     = new $class( 0 );
 		$method->init_instance_settings();
-		self::copy_settings_to_properties( $method );
 		add_filter(
 			'woocommerce_shipping_' . $method->id . '_option',
 			static function ( $value, $key, $option_method ) use ( $method ) {
@@ -113,6 +112,7 @@ class ShippingZoneMethodCreate extends ActionableAbility {
 			PHP_INT_MAX,
 			3
 		);
+		self::copy_settings_to_properties( $method );
 		return $method;
 	}
 
