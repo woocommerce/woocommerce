@@ -1684,15 +1684,17 @@ class OrdersSchedulerTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox A skip-existing historical import imports every real order, past older test orders and skipped IDs the query no longer returns.
-	 * @testWith [3, []]
-	 *           [1, []]
-	 *           [0, [999999991, 999999992]]
+	 * @testdox A skip-existing historical import imports every real order, past older test orders and an earlier run's claims.
+	 * @testWith [3, false]
+	 *           [1, false]
+	 *           [1, true]
 	 *
-	 * @param int   $test_order_count Number of test orders created before the three real ones.
-	 * @param int[] $skipped_ids      IDs already on the skipped list that the query does not return, as a batch whose stats lookup failed, or orders deleted since, leave.
+	 * @param int  $test_order_count Number of test orders created before the three real ones.
+	 * @param bool $earlier_run      Whether an earlier run claimed every order before Analytics data was deleted.
 	 */
-	public function test_skip_existing_import_imports_every_real_order( int $test_order_count, array $skipped_ids ): void {
+	public function test_skip_existing_import_imports_every_real_order( int $test_order_count, bool $earlier_run ): void {
+		global $wpdb;
+
 		$timestamp = strtotime( '2000-01-01 00:00:00' );
 		for ( $i = 0; $i < $test_order_count; $i++ ) {
 			$this->create_dated_order( $timestamp++, true );
@@ -1701,48 +1703,88 @@ class OrdersSchedulerTest extends WC_Unit_Test_Case {
 		for ( $i = 0; $i < 3; $i++ ) {
 			$real_order_ids[] = $this->create_dated_order( $timestamp++, false );
 		}
-
-		$batch_size = function ( $size, $name, $action ) {
-			unset( $name ); // Avoid parameter not used PHPCS errors.
-			return 'import' === $action ? 2 : $size;
-		};
-		add_filter( 'woocommerce_analytics_regenerate_batch_size', $batch_size, 10, 3 );
+		$this->set_import_batch_size( 2 );
 		add_filter( 'woocommerce_analytics_disable_action_scheduling', '__return_true' );
-		update_option(
-			OrdersScheduler::IMPORT_STATS_OPTION,
-			array(
-				OrdersScheduler::$name => array(
-					'imported' => 0,
-					'skipped'  => $skipped_ids,
-				),
-			)
-		);
+		if ( $earlier_run ) {
+			ReportsSync::regenerate_report_data( false, true );
+			$wpdb->query( $wpdb->prepare( 'DELETE FROM %i', OrdersStatsDataStore::get_db_table_name() ) );
+		}
 
-		OrdersScheduler::import_batch_init( false, true );
+		$this->assertNotWPError( ReportsSync::regenerate_report_data( false, true ), 'The import should start.' );
 
 		$this->assertSame( array(), array_values( array_diff( $real_order_ids, $this->get_imported_order_ids() ) ), 'Every real order should have an order stats row after the import.' );
 	}
 
 	/**
-	 * @testdox Starting a skip-existing import clears the IDs an earlier run passed over.
+	 * @testdox A skip-existing batch continues after the last claimed order, even when this process cached an older position.
 	 */
-	public function test_regenerate_report_data_clears_skipped_ids(): void {
-		add_filter( 'woocommerce_analytics_disable_action_scheduling', '__return_true' );
-		$order_id = $this->create_dated_order( strtotime( '2000-01-01 00:00:00' ), false );
-		update_option(
-			OrdersScheduler::IMPORT_STATS_OPTION,
-			array(
-				OrdersScheduler::$name => array(
-					'imported' => 0,
-					'skipped'  => array( $order_id ),
-				),
-			)
+	public function test_skip_existing_batch_reads_claim_position_from_database(): void {
+		global $wpdb;
+
+		$timestamp = strtotime( '2000-01-01 00:00:00' );
+		$this->create_dated_order( $timestamp++, false );
+		$this->create_dated_order( $timestamp++, true );
+		$last_id = $this->create_dated_order( $timestamp, false );
+		$this->set_import_batch_size( 1 );
+		ReportsSync::reset_import_stats( false, true );
+		$option = ( new \ReflectionClassConstant( OrdersScheduler::class, 'IMPORT_CURSOR_OPTION' ) )->getValue();
+		$select = $wpdb->prepare( "SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", $option );
+
+		OrdersScheduler::import_batch( 1, false, true );
+		$first_claim = $wpdb->get_var( $select ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Prepared above.
+		OrdersScheduler::import_batch( 2, false, true );
+		// As a runner that last saw the first claim would, while another runner claimed the test order.
+		wp_cache_set( $option, $first_claim, 'options' );
+		OrdersScheduler::import_batch( 3, false, true );
+
+		$this->assertContains( $last_id, $this->get_imported_order_ids(), 'The third batch should claim the order after the test order.' );
+	}
+
+	/**
+	 * @testdox Two skip-existing batches running at once claim different orders.
+	 */
+	public function test_concurrent_skip_existing_batches_claim_different_orders(): void {
+		$timestamp = strtotime( '2000-01-01 00:00:00' );
+		$order_ids = array();
+		for ( $i = 0; $i < 4; $i++ ) {
+			$order_ids[] = $this->create_dated_order( $timestamp++, false );
+		}
+		$this->set_import_batch_size( 2 );
+		ReportsSync::reset_import_stats( false, true );
+		$option = ( new \ReflectionClassConstant( OrdersScheduler::class, 'IMPORT_CURSOR_OPTION' ) )->getValue();
+
+		// The other batch claims and imports the first two orders between this batch's read and its claim.
+		$other_ran = false;
+		$filter    = function ( $query ) use ( &$other_ran, $option ) {
+			if ( ! $other_ran && preg_match( '/^\s*(INSERT|UPDATE)\b/i', $query ) && false !== strpos( $query, $option ) ) {
+				$other_ran = true;
+				OrdersScheduler::import_batch( 2, false, true );
+			}
+			return $query;
+		};
+		add_filter( 'query', $filter );
+		OrdersScheduler::import_batch( 1, false, true );
+		remove_filter( 'query', $filter );
+
+		$this->assertTrue( $other_ran, 'The other batch should run during this one.' );
+		$this->assertSame( array(), array_values( array_diff( $order_ids, $this->get_imported_order_ids() ) ), 'The two batches together should import all four orders.' );
+	}
+
+	/**
+	 * Set the batch size of analytics imports.
+	 *
+	 * @param int $size Batch size.
+	 */
+	private function set_import_batch_size( int $size ): void {
+		add_filter(
+			'woocommerce_analytics_regenerate_batch_size',
+			function ( $batch_size, $name, $action ) use ( $size ) {
+				unset( $name ); // Avoid parameter not used PHPCS errors.
+				return 'import' === $action ? $size : $batch_size;
+			},
+			10,
+			3
 		);
-
-		$this->assertNotContains( $order_id, $this->get_imported_order_ids(), 'The order should not be imported before the run starts.' );
-
-		$this->assertNotWPError( ReportsSync::regenerate_report_data( false, true ), 'The import should start.' );
-		$this->assertContains( $order_id, $this->get_imported_order_ids(), 'An order an earlier run passed over should be imported by the next run.' );
 	}
 
 	/**

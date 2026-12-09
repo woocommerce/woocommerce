@@ -138,15 +138,9 @@ abstract class ImportScheduler implements ImportInterface {
 		);
 		wc_admin_record_tracks_event( 'import_job_start', $properties );
 
-		if ( $skip_existing ) {
-			// Imported items drop out of the query, so always read from its start. Items import() leaves
-			// out (test orders, for example) stay there, so pass over the ones earlier batches left out.
-			$import_stats = get_option( self::IMPORT_STATS_OPTION, array() );
-			$skipped      = (array) ( $import_stats[ static::$name ]['skipped'] ?? array() );
-			$ids          = array_slice( array_diff( static::get_items( $batch_size + count( $skipped ), 1, $days, true )->ids, $skipped ), 0, $batch_size );
-		} else {
-			$ids = static::get_items( $batch_size, $batch_number, $days, false )->ids;
-		}
+		$ids = $skip_existing
+			? static::get_skip_existing_batch( $batch_size, $days )
+			: static::get_items( $batch_size, $batch_number, $days, false )->ids;
 
 		foreach ( $ids as $id ) {
 			try {
@@ -160,12 +154,6 @@ abstract class ImportScheduler implements ImportInterface {
 		$import_stats                              = get_option( self::IMPORT_STATS_OPTION, array() );
 		$imported_count                            = absint( $import_stats[ static::$name ]['imported'] ) + count( $ids );
 		$import_stats[ static::$name ]['imported'] = $imported_count;
-		$left_out                                  = $skip_existing ? static::get_skipped_import_ids( $ids ) : array();
-		if ( $left_out ) {
-			// Store IDs rather than a count: within a run, a batch reading an outdated copy of this option then
-			// passes over too few items, never items import() would store.
-			$import_stats[ static::$name ]['skipped'] = array_values( array_unique( array_merge( (array) ( $import_stats[ static::$name ]['skipped'] ?? array() ), $left_out ) ) );
-		}
 		update_option( self::IMPORT_STATS_OPTION, $import_stats );
 
 		$properties['imported_count'] = $imported_count;
@@ -174,18 +162,19 @@ abstract class ImportScheduler implements ImportInterface {
 	}
 
 	/**
-	 * Get the batch IDs that import() did not store, so later batches pass over them.
+	 * Get the IDs for the next batch of a skip-existing import.
 	 *
-	 * Schedulers whose import() can leave an item without a record override this. By default every item is stored.
+	 * Imported items drop out of the query, so by default every batch reads its first page. Schedulers whose
+	 * import() can leave an item without a record override this, or those items would fill every batch.
 	 *
 	 * @since 11.5.0
 	 *
-	 * @param array $ids Item IDs from the batch.
-	 * @return int[]
+	 * @param int      $batch_size Batch size.
+	 * @param int|bool $days       Number of days to import.
+	 * @return array Item IDs.
 	 */
-	protected static function get_skipped_import_ids( array $ids ): array {
-		unset( $ids ); // Avoid parameter not used PHPCS errors.
-		return array();
+	protected static function get_skip_existing_batch( int $batch_size, $days ): array {
+		return static::get_items( $batch_size, 1, $days, true )->ids;
 	}
 
 	/**
