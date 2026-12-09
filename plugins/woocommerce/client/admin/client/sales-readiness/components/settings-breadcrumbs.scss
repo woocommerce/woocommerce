@@ -48,8 +48,9 @@ body.woocommerce_page_wc-settings:has(.wc-settings-section-page) {
 		margin: 0;
 	}
 
-	// The page title is semibold in the design; the admin-ui Page header sets medium.
-	h1 {
+	// The page title is semibold in the design. @wordpress/ui's heading rules set medium with the same
+	// specificity as `.x h1` and load later, so this one needs the extra `li`.
+	li > h1 {
 		margin: 0;
 		padding: 0;
 		font-weight: 600;
