@@ -89,6 +89,7 @@ class Bootstrap {
 	 * Init the package - load the blocks library and define constants.
 	 */
 	protected function init() {
+		$this->register_cache_invalidation_routines();
 		$this->register_dependencies();
 		$this->register_payment_methods();
 
@@ -545,5 +546,28 @@ class Bootstrap {
 				return new CashOnDelivery( $asset_api );
 			}
 		);
+	}
+
+	/**
+	 * Register hooks that invalidate caches.
+	 */
+	private function register_cache_invalidation_routines(): void {
+		// See \Automattic\WooCommerce\Blocks\Utils\BlocksSharedState::maybe_load_empty_cart_state: empty cart state caching.
+		$invalidate = static function () {
+			wp_cache_delete_multiple(
+				array_map(
+					static fn ( $currency ) => sprintf( 'woocommerce_shared_cart_empty_state_%s_%s', WC_VERSION, $currency ),
+					array_keys( get_woocommerce_currencies() )
+				),
+				'woocommerce'
+			);
+		};
+
+		// 'woocommerce_update_options', 'upgrader_process_complete' are harmless overreach traded for simplicity.
+		add_action( 'woocommerce_update_options', $invalidate, 10, 0 );
+		add_action( 'woocommerce_settings_updated', $invalidate, 10, 0 );
+		add_action( 'upgrader_process_complete', $invalidate, 10, 0 );
+		add_action( 'activated_plugin', $invalidate, 10, 0 );
+		add_action( 'deactivated_plugin', $invalidate, 10, 0 );
 	}
 }
