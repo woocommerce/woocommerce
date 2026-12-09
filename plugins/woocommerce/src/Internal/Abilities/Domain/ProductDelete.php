@@ -18,7 +18,7 @@ defined( 'ABSPATH' ) || exit;
  * Registers the WooCommerce product delete ability.
  *
  * The delete runs on the write pipeline of ActionableAbility, so the
- * validators of the product resource can refuse it, the syncs see the deleted
+ * validators of the product resource can refuse it, the after-save callbacks see the deleted
  * objects, and a failure rolls everything back. A deleted variable product
  * deletes its variations, and a deleted variation syncs its parent.
  */

@@ -103,19 +103,12 @@ export default class SessionManager {
 	}
 
 	/**
-	 * Generate session expiration time
-	 * 30 minutes from now or at midnight UTC, whichever comes first
+	 * Generate session expiration time, 30 minutes from now
 	 *
 	 * @return string
 	 */
 	getSessionExpirationTime(): string {
-		const thirtyMinutesFromNow = Date.now() + 30 * 60 * 1000;
-		const midnightUTC = new Date();
-		midnightUTC.setUTCDate( midnightUTC.getUTCDate() + 1 );
-		midnightUTC.setUTCHours( 0, 0, 0, 0 );
-
-		const expirationTime = Math.min( thirtyMinutesFromNow, midnightUTC.getTime() );
-		return new Date( expirationTime ).toUTCString();
+		return new Date( Date.now() + 30 * 60 * 1000 ).toUTCString();
 	}
 
 	/**

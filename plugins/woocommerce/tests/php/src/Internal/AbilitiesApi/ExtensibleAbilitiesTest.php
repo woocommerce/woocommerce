@@ -1150,7 +1150,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should call the $resource_name prime callbacks of each extension once with the full list, in registration order.
+	 * @testdox Should call the $resource_name prime callbacks once with the full list, and pass each object its own entry.
 	 * @dataProvider provide_list_abilities
 	 *
 	 * @param string   $resource_name Resource the ability lists.
@@ -1160,18 +1160,17 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	 */
 	public function test_prime_callbacks_get_the_full_list_once( string $resource_name, string $ability, string $list_key, callable $create_input ): void {
 		$calls = array();
-		$cache = array();
 		$this->add_test_action(
 			'woocommerce_extensible_abilities_init',
-			static function () use ( $resource_name, &$cache ) {
+			static function () use ( $resource_name ) {
 				ExtensibleAbilities::register_field(
 					array(
 						'resource'      => $resource_name,
 						'namespace'     => 'test-ext',
 						'field'         => 'primed',
 						'output_schema' => array( 'type' => 'string' ),
-						'get_callback'  => static function ( $data_object ) use ( &$cache ) {
-							return $cache[ self::prime_object_id( $data_object ) ] ?? null;
+						'get_callback'  => static function ( $data_object, $entry ) {
+							return is_array( $entry ) ? 'no data' : $entry;
 						},
 					)
 				);
@@ -1181,12 +1180,10 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 			$this->register_prime(
 				$resource_name,
 				$extension_namespace,
-				static function ( array $objects ) use ( &$calls, &$cache, $extension_namespace ) {
+				static function ( array $objects ) use ( &$calls, $extension_namespace ) {
 					$ids     = array_map( array( self::class, 'prime_object_id' ), array_values( $objects ) );
 					$calls[] = array( $extension_namespace, $ids );
-					if ( 'test-ext' === $extension_namespace ) {
-						$cache = array_combine( $ids, array_map( static fn( int $id ) => 'primed-' . $id, $ids ) );
-					}
+					return array( $ids[0] => $extension_namespace . '-' . $ids[0] );
 				}
 			);
 		}
@@ -1198,9 +1195,8 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$ids    = array_column( $list, $id_key );
 		$this->assertCount( 2, $ids );
 		$this->assertSame( array( array( 'test-ext', $ids ), array( 'other_ext', $ids ) ), $calls );
-		foreach ( $list as $listed ) {
-			$this->assertSame( 'primed-' . $listed[ $id_key ], $listed['extensions']['test-ext']['primed'] );
-		}
+		$this->assertSame( 'test-ext-' . $ids[0], $list[0]['extensions']['test-ext']['primed'] );
+		$this->assertSame( 'no data', $list[1]['extensions']['test-ext']['primed'], 'An object the prime callback leaves out gets an empty array.' );
 	}
 
 	/**
@@ -1310,6 +1306,20 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 					return array( 'product_ids' => array( $product ) );
 				},
 			),
+			'coupon'         => array(
+				'coupon',
+				'woocommerce/coupons-query',
+				'coupons',
+				static function (): array {
+					$ids = array();
+					foreach ( array( 'prime-one', 'prime-two' ) as $code ) {
+						$coupon = new \WC_Coupon();
+						$coupon->set_code( $code );
+						$ids[] = $coupon->save();
+					}
+					return array( 'include' => $ids );
+				},
+			),
 			'order_refund'   => array(
 				'order_refund',
 				'woocommerce/order-refunds-query',
@@ -1340,7 +1350,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$resources = new \ReflectionProperty( ExtensibleAbilities::class, 'resources' );
 		$resources->setAccessible( true );
 
-		$covered = array_merge( array_keys( $this->provide_list_abilities() ), array( 'order', 'order_item', 'coupon' ) );
+		$covered = array_merge( array_keys( $this->provide_list_abilities() ), array( 'order', 'order_item' ) );
 
 		$this->assertEqualsCanonicalizing( array_keys( $resources->getValue() ), $covered, 'Add the new resource to provide_list_abilities().' );
 	}
@@ -1395,6 +1405,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 				'test-ext',
 				static function ( array $objects ) use ( &$calls, $resource_name ) {
 					$calls[ $resource_name ][] = array_map( static fn( $data_object ) => $data_object->get_id(), $objects );
+					return array();
 				}
 			);
 		}
@@ -1418,7 +1429,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should log a prime callback that throws, run the next one, and still return the fields.
+	 * @testdox Should log a prime callback that throws, run the next one, and pass null to its get_callbacks.
 	 */
 	public function test_a_prime_callback_that_throws_is_logged(): void {
 		$product = \WC_Helper_Product::create_simple_product( true, array( 'name' => 'Pen' ) );
@@ -1443,13 +1454,126 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 			'other_ext',
 			static function () use ( &$calls ) {
 				++$calls;
+				return array();
 			}
 		);
+
+		$this->register_entry_field();
 
 		$products = $this->run_ability( 'woocommerce/products-query', array( 'search' => 'Pen' ) )['products'];
 
 		$this->assertSame( 1, $calls );
-		$this->assertSame( array( 'code' => 'A1' ), $products[0]['extensions']['test-ext'] );
+		$this->assertSame(
+			array(
+				'code'  => 'A1',
+				'entry' => 'loaded',
+			),
+			$products[0]['extensions']['test-ext']
+		);
+	}
+
+	/**
+	 * @testdox Should report a prime callback that returns no array, and pass null to its get_callbacks.
+	 */
+	public function test_a_prime_callback_that_returns_no_array_is_reported(): void {
+		$this->setExpectedIncorrectUsage( ExtensibleAbilities::class . '::register_prime' );
+		\WC_Helper_Product::create_simple_product( true, array( 'name' => 'Pen' ) );
+		$this->register_prime( 'product', 'test-ext', static fn() => 'loaded' );
+		$this->register_entry_field();
+
+		$products = $this->run_ability( 'woocommerce/products-query', array( 'search' => 'Pen' ) )['products'];
+
+		$this->assertSame( 'loaded', $products[0]['extensions']['test-ext']['entry'] );
+	}
+
+	/**
+	 * @testdox Should pass a primed entry to one read of its object, and drop the unread entries when a write starts.
+	 */
+	public function test_a_primed_entry_is_read_once(): void {
+		$product = \WC_Helper_Product::create_simple_product();
+		$this->register_prime( 'product', 'test-ext', static fn( array $objects ) => array( $objects[0]->get_id() => 'primed' ) );
+		$this->register_entry_field();
+		$this->get_output_schema( 'woocommerce/products-query' );
+
+		ExtensibleAbilities::prime( 'product', array( $product ) );
+		$read    = ExtensibleAbilities::add_fields_to_object( array(), 'product', $product );
+		$re_read = ExtensibleAbilities::add_fields_to_object( array(), 'product', $product );
+
+		$this->assertSame( 'primed', $read['extensions']['test-ext']['entry'] );
+		$this->assertSame( 'loaded', $re_read['extensions']['test-ext']['entry'], 'A write that formats the same object must not get the old entry.' );
+
+		ExtensibleAbilities::prime( 'product', array( $product ) );
+		$this->run_ability(
+			'woocommerce/product-update',
+			array(
+				'id'   => $product->get_id(),
+				'name' => 'Renamed',
+			)
+		);
+		$after_write = ExtensibleAbilities::add_fields_to_object( array(), 'product', $product );
+
+		$this->assertSame( 'loaded', $after_write['extensions']['test-ext']['entry'], 'A write drops the entry of an object that no read formatted.' );
+	}
+
+	/**
+	 * @testdox Should key prime entries by the ID that the resource reads, for objects without get_id().
+	 */
+	public function test_a_prime_entry_uses_the_id_of_the_resource(): void {
+		$this->add_test_action(
+			'woocommerce_extensible_abilities_resources_init',
+			static function () {
+				ExtensibleAbilities::register_resource( 'ticket', self::get_ticket_resource_args() );
+			}
+		);
+		$this->enable_extensible_abilities(
+			static function () {
+				ExtensibleAbilities::register_field(
+					array(
+						'resource'      => 'ticket',
+						'namespace'     => 'test-ext',
+						'field'         => 'entry',
+						'output_schema' => array( 'type' => 'string' ),
+						'get_callback'  => static fn( $ticket, $entry ) => $entry ?? 'loaded',
+					)
+				);
+				ExtensibleAbilities::register_prime(
+					array(
+						'resource'  => 'ticket',
+						'namespace' => 'test-ext',
+						'callback'  => static fn( array $tickets ) => array( $tickets[0]->id => 'primed' ),
+					)
+				);
+			}
+		);
+		$ticket = (object) array( 'id' => 7 );
+
+		ExtensibleAbilities::prime( 'ticket', array( $ticket ) );
+		$read = ExtensibleAbilities::add_fields_to_object( array(), 'ticket', $ticket );
+
+		$this->assertSame( 'primed', $read['extensions']['test-ext']['entry'] );
+	}
+
+	/**
+	 * @testdox Should refuse a second prime callback for the same resource and namespace.
+	 */
+	public function test_a_second_prime_callback_of_a_namespace_is_refused(): void {
+		$this->setExpectedIncorrectUsage( ExtensibleAbilities::class . '::register_prime' );
+		\WC_Helper_Product::create_simple_product( true, array( 'name' => 'Pen' ) );
+		$calls = array();
+		foreach ( array( 'first', 'second' ) as $name ) {
+			$this->register_prime(
+				'product',
+				'test-ext',
+				static function () use ( &$calls, $name ) {
+					$calls[] = $name;
+					return array();
+				}
+			);
+		}
+
+		$this->run_ability( 'woocommerce/products-query', array( 'search' => 'Pen' ) );
+
+		$this->assertSame( array( 'first' ), $calls );
 	}
 
 	/**
@@ -1475,6 +1599,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 			'other_ext',
 			static function () use ( &$calls ) {
 				++$calls;
+				return array();
 			}
 		);
 
@@ -1495,6 +1620,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 			'test-ext',
 			static function () use ( &$calls ) {
 				++$calls;
+				return array();
 			}
 		);
 		$this->get_output_schema( 'woocommerce/products-query' );
@@ -3568,16 +3694,16 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should run no order validator and no order sync in order-create, order-update and order-update-status.
+	 * @testdox Should run no order validator and no after-save callback in order-create, order-update and order-update-status.
 	 */
-	public function test_order_write_abilities_run_no_validators_and_no_syncs(): void {
+	public function test_order_write_abilities_run_no_extension_callbacks(): void {
 		$calls = 0;
 		$count = static function () use ( &$calls ) {
 			++$calls;
 			return null;
 		};
 		$this->register_validator( 'order', 'test-ext', $count );
-		$this->register_sync( 'order', 'test-ext', $count );
+		$this->register_after_save( 'order', 'test-ext', $count );
 		$this->reset_registries();
 		AbilitiesLoader::init_extensions();
 		$product = \WC_Helper_Product::create_simple_product();
@@ -3947,11 +4073,11 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should run a sync once with every saved object, the primary object first, inside the transaction.
+	 * @testdox Should run an after-save callback once with every saved object, the primary object first, inside the transaction.
 	 */
-	public function test_a_sync_runs_once_with_every_saved_object(): void {
+	public function test_a_after_save_callback_runs_once_with_every_saved_object(): void {
 		$calls = array();
-		$this->register_sync(
+		$this->register_after_save(
 			'product',
 			'test-ext',
 			static function ( array $saved, array $context ) use ( &$calls ) {
@@ -3980,11 +4106,11 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should give a sync the deleted and the trashed objects of the call.
+	 * @testdox Should give an after-save callback the deleted and the trashed objects of the call.
 	 */
-	public function test_a_sync_gets_the_deleted_and_trashed_objects(): void {
+	public function test_a_after_save_callback_gets_the_deleted_and_trashed_objects(): void {
 		$contexts = array();
-		$this->register_sync(
+		$this->register_after_save(
 			'product',
 			'test-ext',
 			static function ( array $saved, array $context ) use ( &$contexts ) {
@@ -4059,9 +4185,9 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should give validators and syncs the sent fields of their own namespace for each object, with a sent null.
+	 * @testdox Should give validators and after-save callbacks the sent fields of their own namespace for each object, with a sent null.
 	 */
-	public function test_validators_and_syncs_get_the_sent_fields_of_each_object(): void {
+	public function test_extension_callbacks_get_the_sent_fields_of_each_object(): void {
 		$seen   = array();
 		$record = static function ( string $step, array $objects, array $context ) use ( &$seen ) {
 			foreach ( $objects as $object ) {
@@ -4071,7 +4197,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 			return null;
 		};
 		$this->register_validator( 'product', 'test-ext', static fn( \WC_Product $product, array $context ) => $record( 'validator', array( $product ), $context ) );
-		$this->register_sync( 'product', 'test-ext', static fn( array $saved, array $context ) => $record( 'sync', $saved, $context ) );
+		$this->register_after_save( 'product', 'test-ext', static fn( array $saved, array $context ) => $record( 'during', $saved, $context ) );
 		$this->register_vendor_field( 'product' );
 		$this->reset_registries();
 		$input                                = $this->get_shirt_input();
@@ -4097,9 +4223,9 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 			'shirt-m' => array(),
 		);
 		$this->assertEquals( $expected, $seen['validator'] );
-		$this->assertEquals( $expected, $seen['sync'] );
+		$this->assertEquals( $expected, $seen['during'] );
 		$this->assertNull( $seen['validator']['shirt-s']['vendor'] );
-		$this->assertNull( $seen['sync']['shirt-s']['vendor'] );
+		$this->assertNull( $seen['during']['shirt-s']['vendor'] );
 	}
 
 	/**
@@ -4137,12 +4263,12 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should give a sync the saved objects of its own resource, and the whole call in the context.
+	 * @testdox Should give an after-save callback the saved objects of its own resource, and the whole call in the context.
 	 */
-	public function test_a_sync_gets_the_saved_objects_of_its_own_resource(): void {
+	public function test_a_after_save_callback_gets_the_saved_objects_of_its_own_resource(): void {
 		$seen = array();
 		foreach ( array( 'product', 'order_item' ) as $resource_name ) {
-			$this->register_sync(
+			$this->register_after_save(
 				$resource_name,
 				'test-ext',
 				static function ( array $saved, array $context ) use ( &$seen, $resource_name ) {
@@ -4180,11 +4306,115 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should give a sync the parent that a variation update saves.
+	 * @testdox Should leave a deleted object out of its own after-save callbacks only, when an object of another resource has the same class and ID.
 	 */
-	public function test_a_sync_gets_the_parent_of_an_updated_variation(): void {
+	public function test_a_deleted_object_leaves_out_only_its_own_resource_in_the_after_save_callbacks(): void {
+		$this->add_test_action(
+			'woocommerce_extensible_abilities_resources_init',
+			static function () {
+				ExtensibleAbilities::register_resource( 'ticket', self::get_ticket_resource_args() );
+				ExtensibleAbilities::register_resource( 'gadget', self::get_ticket_resource_args() );
+			}
+		);
+		$seen = array();
+		foreach ( array( 'ticket', 'gadget' ) as $resource_name ) {
+			$this->register_after_save(
+				$resource_name,
+				'test-ext',
+				static function ( array $saved ) use ( &$seen, $resource_name ) {
+					$seen[ $resource_name ] = array_column( $saved, 'id' );
+					return null;
+				}
+			);
+		}
+		AbilitiesLoader::init_extensions();
+		$ability = new class(
+			'test-ext/ticket-delete',
+			array(
+				'label'               => 'Delete ticket',
+				'description'         => 'Deletes a ticket and saves a gadget with the same ID.',
+				'category'            => 'woocommerce',
+				'output_schema'       => array( 'type' => 'object' ),
+				'permission_callback' => '__return_true',
+			)
+		) extends ActionableAbility {
+			/**
+			 * The ticket resource.
+			 *
+			 * @return string
+			 */
+			public function get_resource(): string {
+				return 'ticket';
+			}
+
+			/**
+			 * Load the ticket.
+			 *
+			 * @param array $input Ability input.
+			 * @return object
+			 */
+			protected function load( array $input ) {
+				return (object) array( 'id' => 7 );
+			}
+
+			/**
+			 * Return a gadget with the ID of the ticket.
+			 *
+			 * @param object $subject Ticket.
+			 * @param array  $input   Ability input.
+			 * @return array
+			 */
+			protected function change( $subject, array $input ) {
+				return array( array( (object) array( 'id' => 7 ), array(), 'gadget' ) );
+			}
+
+			/**
+			 * Save nothing.
+			 *
+			 * @param object $subject Ticket.
+			 * @return null
+			 */
+			protected function save( $subject ) {
+				return null;
+			}
+
+			/**
+			 * The deleted ticket.
+			 *
+			 * @return object[]
+			 */
+			protected function get_deleted_objects(): array {
+				return array( (object) array( 'id' => 7 ) );
+			}
+
+			/**
+			 * An empty response.
+			 *
+			 * @param object $subject Ticket.
+			 * @return array
+			 */
+			protected function prepare_response( $subject ) {
+				return array();
+			}
+		};
+
+		$ability->execute_change( array() );
+
+		$this->assertSame(
+			array(
+				'ticket' => array(),
+				'gadget' => array( 7 ),
+			),
+			$seen
+		);
+	}
+
+	/**
+	 * @testdox Should give an after-save callback the parent that a variation update saves.
+	 */
+	public function test_a_after_save_callback_gets_the_parent_of_an_updated_variation(): void {
 		$saved = array();
-		$this->register_sync(
+		$this->register_after_save(
 			'product',
 			'test-ext',
 			static function ( array $objects ) use ( &$saved ) {
@@ -4284,16 +4514,16 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should drop the cache of an order when a sync refuses the change.
+	 * @testdox Should drop the cache of an order when an after-save callback refuses the change.
 	 */
-	public function test_a_sync_refusal_drops_the_cache_of_the_order(): void {
+	public function test_a_after_save_callback_refusal_drops_the_cache_of_the_order(): void {
 		$this->register_order_status_ability();
 		$order   = \WC_Helper_Order::create_order();
 		$cleaned = array();
 		$record  = static function ( $id ) use ( &$cleaned ) {
 			$cleaned[] = (int) $id;
 		};
-		$this->register_sync(
+		$this->register_after_save(
 			'order',
 			'test-ext',
 			static function () use ( $record ) {
@@ -4320,13 +4550,13 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should drop the meta cache of a product when a sync refuses the change.
+	 * @testdox Should drop the meta cache of a product when an after-save callback refuses the change.
 	 */
-	public function test_a_sync_refusal_drops_the_meta_cache_of_the_product(): void {
+	public function test_a_after_save_callback_refusal_drops_the_meta_cache_of_the_product(): void {
 		$product = \WC_Helper_Product::create_simple_product();
 		$product->update_meta_data( '_test_color', 'red' );
 		$product->save();
-		$this->register_sync(
+		$this->register_after_save(
 			'product',
 			'test-ext',
 			static function ( array $saved ) {
@@ -4346,6 +4576,90 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$this->assertSame( 400, $response->get_status() );
 		$this->assertSame( 'red', get_post_meta( $product->get_id(), '_test_color', true ) );
 		$this->assertSame( 'red', wc_get_product( $product->get_id() )->get_meta( '_test_color' ) );
+	}
+
+	/**
+	 * @testdox Should drop the cache of a coupon when an after-save callback refuses the change.
+	 */
+	public function test_a_sync_refusal_drops_the_cache_of_the_coupon(): void {
+		$coupon = new \WC_Coupon();
+		$coupon->set_code( 'rollback-code' );
+		$coupon->set_amount( 5 );
+		$coupon->save();
+		$this->register_after_save(
+			'coupon',
+			'test-ext',
+			static function ( array $saved ) {
+				( new \WC_Coupon( $saved[0]->get_id() ) )->get_amount();
+				return new \WP_Error( 'test_refused', 'Refused.' );
+			}
+		);
+
+		$response = $this->run_ability_response(
+			'woocommerce/coupon-update',
+			array(
+				'id'     => $coupon->get_id(),
+				'amount' => '20',
+			)
+		);
+
+		$this->assertSame( 400, $response->get_status() );
+		$this->assertSame( 5.0, (float) ( new \WC_Coupon( $coupon->get_id() ) )->get_amount() );
+	}
+
+	/**
+	 * @testdox Should return the after-save refusal when the cache cleanup of the resource throws.
+	 */
+	public function test_a_failed_cache_cleanup_keeps_the_sync_refusal(): void {
+		$cleanups = 0;
+		$clean    = static function () use ( &$cleanups ) {
+			++$cleanups;
+			throw new \RuntimeException( 'Cache server is down.' );
+		};
+		$this->add_test_action(
+			'woocommerce_extensible_abilities_resources_init',
+			static fn() => ExtensibleAbilities::register_resource(
+				'ticket',
+				array(
+					'object_id_callback'   => static fn( \WC_Product $product ): int => $product->get_id(),
+					'object_type_callback' => static fn(): string => 'ticket',
+					'clean_cache_callback' => $clean,
+				)
+			)
+		);
+		$this->register_after_save( 'ticket', 'test-ext', static fn() => new \WP_Error( 'test_refused', 'Refused.' ) );
+		$this->get_ability( 'woocommerce/products-query' );
+		$product = \WC_Helper_Product::create_simple_product( true, array( 'name' => 'Pen' ) );
+		$ability = new class(
+			'test-ext/ticket-rename',
+			array(
+				'label'               => 'Rename ticket',
+				'description'         => 'Renames a ticket product.',
+				'category'            => 'woocommerce',
+				'output_schema'       => array( 'type' => 'object' ),
+				'permission_callback' => '__return_true',
+			)
+		) extends TestProductRenameAbility {
+			/**
+			 * The resource of the extension.
+			 *
+			 * @return string
+			 */
+			public function get_resource(): string {
+				return 'ticket';
+			}
+		};
+
+		$result = $ability->execute_change(
+			array(
+				'id'   => $product->get_id(),
+				'name' => 'Pencil',
+			)
+		);
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'test_refused', $result->get_error_code() );
+		$this->assertSame( 1, $cleanups );
 	}
 
 	/**
@@ -4470,7 +4784,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should run validators on the variations that a type change deletes, and give them to the syncs as deleted.
+	 * @testdox Should run validators on the variations that a type change deletes, and give them to the after-save callbacks as deleted.
 	 */
 	public function test_a_type_change_reports_the_variations_it_deletes(): void {
 		$created = $this->run_ability( 'woocommerce/product-create', $this->get_shirt_input() );
@@ -4486,7 +4800,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 				return $refuse && $context['deleting'] ? new \WP_Error( 'test_keep', 'Keep them.' ) : null;
 			}
 		);
-		$this->register_sync(
+		$this->register_after_save(
 			'product',
 			'test-ext',
 			static function ( array $saved, array $context ) use ( &$deleted ) {
@@ -4558,7 +4872,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should let an order validator refuse a trash and a permanent delete, and give the syncs the removed order.
+	 * @testdox Should let an order validator refuse a trash and a permanent delete, and give the after-save callbacks the removed order.
 	 */
 	public function test_a_validator_can_refuse_deleting_an_order(): void {
 		$order    = \WC_Helper_Order::create_order();
@@ -4574,7 +4888,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 				return $refuse ? new \WP_Error( 'test_cancel_first', 'Cancel it first.' ) : null;
 			}
 		);
-		$this->register_sync(
+		$this->register_after_save(
 			'order',
 			'test-ext',
 			static function ( array $saved, array $context ) use ( &$synced ) {
@@ -4622,12 +4936,12 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 				array( 0, array(), array( $order_id ) ),
 			),
 			$synced,
-			'The syncs should see the removed order, with its ID, and no saved object.'
+			'The after-save callbacks should see the removed order, with its ID, and no saved object.'
 		);
 	}
 
 	/**
-	 * @testdox Should run validators on the refunds of a force-deleted order, delete nothing when one refuses, and give the syncs the deleted refunds.
+	 * @testdox Should run validators on the refunds of a force-deleted order, delete nothing when one refuses, and give the after-save callbacks the deleted refunds.
 	 */
 	public function test_a_validator_can_refuse_deleting_the_refunds_of_an_order(): void {
 		$order     = \WC_Helper_Order::create_order();
@@ -4649,7 +4963,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 				return $refuse && $refund_id === $order->get_id() ? new \WP_Error( 'test_keep_refund', 'Keep the refund.' ) : null;
 			}
 		);
-		$this->register_sync(
+		$this->register_after_save(
 			'order',
 			'test-ext',
 			static function ( array $saved, array $context ) use ( &$deleted ) {
@@ -4709,7 +5023,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 					return $refuse && $grandchild_id === $order->get_id() ? new \WP_Error( 'test_keep_child', 'Keep the refund of the child.' ) : null;
 				}
 			);
-			$this->register_sync(
+			$this->register_after_save(
 				'order',
 				'test-ext',
 				static function ( array $saved, array $context ) use ( &$deleted ) {
@@ -4810,7 +5124,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should restore a trashed or deleted order and its refund when a sync refuses, with HPOS and with posts storage, with and without sync.
+	 * @testdox Should restore a trashed or deleted order and its refund when an after-save callback refuses, with HPOS and with posts storage, with and without sync.
 	 * @testWith [true, false]
 	 *           [true, true]
 	 *           [false, false]
@@ -4819,7 +5133,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	 * @param bool $hpos Whether HPOS is on.
 	 * @param bool $sync Whether HPOS and posts storage sync.
 	 */
-	public function test_a_sync_refusal_restores_a_removed_order( bool $hpos, bool $sync ): void {
+	public function test_a_after_save_callback_refusal_restores_a_removed_order( bool $hpos, bool $sync ): void {
 		$original = OrderUtil::custom_orders_table_usage_is_enabled();
 		add_filter( 'wc_allow_changing_orders_storage_while_sync_is_pending', '__return_true' );
 		$this->toggle_cot_feature_and_usage( $hpos );
@@ -4838,7 +5152,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 					'amount'   => 1,
 				)
 			);
-			$this->register_sync(
+			$this->register_after_save(
 				'order',
 				'test-ext',
 				static fn() => new \WP_Error( 'test_ledger_down', 'Ledger is down.' )
@@ -4882,10 +5196,10 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should undo every save of the call when a sync returns a WP_Error.
+	 * @testdox Should undo every save of the call when an after-save callback returns a WP_Error.
 	 */
-	public function test_a_refusal_in_a_sync_rolls_back_the_call(): void {
-		$this->register_sync(
+	public function test_a_refusal_in_a_after_save_callback_rolls_back_the_call(): void {
+		$this->register_after_save(
 			'product',
 			'test-ext',
 			static function ( array $saved ) {
@@ -4914,17 +5228,14 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should not run a sync with the feature off.
+	 * @testdox Should not run an after-save callback with the feature off.
 	 */
-	public function test_a_sync_does_not_run_with_the_feature_off(): void {
+	public function test_save_callbacks_do_not_run_with_the_feature_off(): void {
 		$fired = 0;
-		$this->register_sync(
-			'product',
-			'test-ext',
-			static function () use ( &$fired ) {
-				++$fired;
-			}
-		);
+		$count = static function () use ( &$fired ) {
+			++$fired;
+		};
+		$this->register_after_save( 'product', 'test-ext', $count );
 		$this->reset_registries();
 		AbilitiesLoader::init_extensions();
 		$this->set_feature( false );
@@ -4938,17 +5249,17 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 			)
 		);
 
-		$this->assertNotEmpty( ExtensibleAbilities::get_syncs( 'product' ) );
+		$this->assertNotEmpty( ExtensibleAbilities::get_after_save( 'product' ) );
 		$this->assertSame( 'Pencil', $output['product']['name'] );
 		$this->assertSame( 0, $fired );
 	}
 
 	/**
-	 * @testdox Should not run a sync of a resource that the call did not save.
+	 * @testdox Should not run an after-save callback of a resource that the call did not save.
 	 */
-	public function test_a_sync_of_a_resource_that_was_not_saved_does_not_run(): void {
+	public function test_a_after_save_callback_of_a_resource_that_was_not_saved_does_not_run(): void {
 		$fired = 0;
-		$this->register_sync(
+		$this->register_after_save(
 			'order_item',
 			'test-ext',
 			static function () use ( &$fired ) {
@@ -4962,12 +5273,12 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should refuse to trash a product or an order that is already in the trash, and run no sync.
+	 * @testdox Should refuse to trash a product or an order that is already in the trash, and run no after-save callback.
 	 */
-	public function test_a_repeat_trash_is_refused_and_runs_no_sync(): void {
+	public function test_a_repeat_trash_is_refused_and_runs_no_after_save_callback(): void {
 		$synced = array();
 		foreach ( array( 'product', 'order' ) as $resource_name ) {
-			$this->register_sync(
+			$this->register_after_save(
 				$resource_name,
 				'test-ext',
 				static function ( array $saved, array $context ) use ( &$synced, $resource_name ) {
@@ -4995,20 +5306,20 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 				array( 'order', array( $order->get_id() ) ),
 			),
 			$synced,
-			'Only the first trash of each object should run the syncs.'
+			'Only the first trash of each object should run the after-save callbacks.'
 		);
 	}
 
 	/**
-	 * @testdox Should refuse a sync on a resource that is not registered.
+	 * @testdox Should refuse an after-save callback on a resource that is not registered.
 	 */
-	public function test_a_sync_on_an_unregistered_resource_is_refused(): void {
-		$this->setExpectedIncorrectUsage( ExtensibleAbilities::class . '::register_sync' );
-		$this->register_sync( 'refund', 'test-ext', '__return_null' );
+	public function test_a_save_callback_on_an_unregistered_resource_is_refused(): void {
+		$this->setExpectedIncorrectUsage( ExtensibleAbilities::class . '::register_after_save' );
+		$this->register_after_save( 'refund', 'test-ext', '__return_null' );
 		$this->reset_registries();
 		AbilitiesLoader::init_extensions();
 
-		$this->assertEmpty( ExtensibleAbilities::get_syncs( 'refund' ) );
+		$this->assertEmpty( ExtensibleAbilities::get_after_save( 'refund' ) );
 	}
 
 	/**
@@ -5691,8 +6002,8 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 			return ExtensibleAbilities::add_fields_to_object( array(), 'coupon', $coupon );
 		};
 
-		$this->assertSame( array( 'test-ext' => array( 'typed' => 'value' ) ), $read( 'percent' )['extensions'] );
-		$this->assertSame( array(), $read( 'fixed_cart' ) );
+		$this->assertSame( 'value', $read( 'percent' )['extensions']['test-ext']['typed'] );
+		$this->assertArrayNotHasKey( 'extensions', $read( 'fixed_cart' ) );
 	}
 
 	/**
@@ -5726,7 +6037,8 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$list = $this->run_ability( $ability, $create_input() )[ $list_key ];
 
 		$this->assertCount( 2, $list );
-		$this->assertSame( array( 'typed' => 'value' ), $list[0]['extensions']['test-ext'] );
+		$this->assertSame( 'value', $list[0]['extensions']['test-ext']['typed'] );
+		$this->assertArrayNotHasKey( 'other', $list[0]['extensions']['test-ext'] );
 	}
 
 	/**
@@ -6066,7 +6378,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$this->add_test_action( 'woocommerce_product_class', static fn( $classname, $product_type ) => 'test-plan' === $product_type ? $plan_class : $classname, 10, 2 );
 		$refuse  = false;
 		$deleted = array();
-		$this->register_sync(
+		$this->register_after_save(
 			'product',
 			'test-ext',
 			static function ( array $saved, array $context ) use ( &$deleted, &$refuse ) {
@@ -6311,13 +6623,13 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should write the cleared price to the price lookup when a type change runs again after a sync refused it.
+	 * @testdox Should write the cleared price to the price lookup when a type change runs again after an after-save callback refused it.
 	 */
 	public function test_a_type_change_after_a_rollback_clears_the_lookup_price(): void {
 		global $wpdb;
 
 		$refuse = true;
-		$this->register_sync(
+		$this->register_after_save(
 			'product',
 			'test-ext',
 			static function () use ( &$refuse ) {
@@ -6345,11 +6657,11 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should give the syncs a grouped product without the variation price when a variable product becomes grouped.
+	 * @testdox Should give the after-save callbacks a grouped product without the variation price when a variable product becomes grouped.
 	 */
-	public function test_a_variable_product_that_becomes_grouped_gives_the_syncs_its_new_price(): void {
+	public function test_a_variable_product_that_becomes_grouped_gives_the_after_save_callbacks_its_new_price(): void {
 		$price = null;
-		$this->register_sync(
+		$this->register_after_save(
 			'product',
 			'test-ext',
 			static function ( array $saved ) use ( &$price ) {
@@ -6625,6 +6937,95 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 
 
 
+
+	/**
+	 * @testdox Should return from order-update what a save hook stored without the changed order object.
+	 */
+	public function test_order_update_returns_what_a_save_hook_stored(): void {
+		$this->add_test_action(
+			'woocommerce_extensible_abilities_init',
+			static function () {
+				ExtensibleAbilities::register_field(
+					array(
+						'resource'      => 'order',
+						'namespace'     => 'test-ext',
+						'field'         => 'priority',
+						'output_schema' => array( 'type' => 'string' ),
+						'get_callback'  => static fn( \WC_Order $order ) => (string) $order->get_meta( '_test_priority' ),
+					)
+				);
+			}
+		);
+		$this->reset_registries();
+		AbilitiesLoader::init_extensions();
+		$order  = \WC_Helper_Order::create_order();
+		$hooked = false;
+		$this->add_test_action(
+			'woocommerce_update_order',
+			static function ( $order_id ) use ( &$hooked ) {
+				if ( $hooked ) {
+					return;
+				}
+				$hooked = true;
+				$stored = wc_get_order( $order_id );
+				$stored->update_meta_data( '_test_priority', 'hooked' );
+				$stored->save();
+			}
+		);
+
+		$output = $this->run_ability(
+			'woocommerce/order-update',
+			array(
+				'id'            => $order->get_id(),
+				'customer_note' => 'Leave at the door.',
+			)
+		);
+
+		$this->assertSame( 'hooked', $output['order']['extensions']['test-ext']['priority'] );
+		$this->assertSame( 'Leave at the door.', wc_get_order( $order->get_id() )->get_customer_note() );
+	}
+
+	/**
+	 * @testdox Should return from product-update what an after-save callback stored on the product and its variations without the changed objects.
+	 */
+	public function test_product_update_returns_what_a_sync_stored(): void {
+		// register_test_fields() registers the test-ext.code field, read from _test_code, for products and variations.
+		$created = $this->run_ability( 'woocommerce/product-create', $this->get_shirt_input() );
+		$this->register_after_save(
+			'product',
+			'test-ext',
+			static function ( array $saved ) {
+				foreach ( $saved as $object ) {
+					$stored = wc_get_product( $object->get_id() );
+					$stored->update_meta_data( '_test_code', 'synced-' . $object->get_id() );
+					$stored->save();
+				}
+				return null;
+			}
+		);
+		$this->reset_registries();
+		AbilitiesLoader::init_extensions();
+		$variation_id = $created['product']['variation_ids'][0];
+
+		// Writing a field loads each object's meta, so a response from the changed objects would miss the values of the after-save callback.
+		$output = $this->run_ability(
+			'woocommerce/product-update',
+			array(
+				'id'         => $created['product']['id'],
+				'extensions' => array( 'test-ext' => array( 'color' => 'red' ) ),
+				'variations' => array(
+					array(
+						'id'         => $variation_id,
+						'extensions' => array( 'test-ext' => array( 'color' => 'red' ) ),
+					),
+				),
+			)
+		);
+
+		$this->assertSame( 'synced-' . $created['product']['id'], $output['product']['extensions']['test-ext']['code'] );
+		$this->assertSame( $variation_id, $output['variations'][0]['id'] );
+		$this->assertSame( 'synced-' . $variation_id, $output['variations'][0]['extensions']['test-ext']['code'] );
+	}
 
 	/**
 	 * @testdox Should recalculate with calculate_totals() after the save when the feature is off.
@@ -7487,17 +7888,17 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	}
 
 	/**
-	 * Register a sync inside woocommerce_extensible_abilities_init, the way an extension does.
+	 * Register an after-save callback inside woocommerce_extensible_abilities_init, the way an extension does.
 	 *
 	 * @param string   $resource_name       Resource.
 	 * @param string   $extension_namespace Extension namespace.
-	 * @param callable $callback            Sync.
+	 * @param callable $callback            After-save callback.
 	 */
-	private function register_sync( string $resource_name, string $extension_namespace, callable $callback ): void {
+	private function register_after_save( string $resource_name, string $extension_namespace, callable $callback ): void {
 		$this->add_test_action(
 			'woocommerce_extensible_abilities_init',
 			static function () use ( $resource_name, $extension_namespace, $callback ) {
-				ExtensibleAbilities::register_sync(
+				ExtensibleAbilities::register_after_save(
 					array(
 						'resource'  => $resource_name,
 						'namespace' => $extension_namespace,
@@ -7524,6 +7925,26 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 						'resource'  => $resource_name,
 						'namespace' => $extension_namespace,
 						'callback'  => $callback,
+					)
+				);
+			}
+		);
+	}
+
+	/**
+	 * Register the test-ext.entry product field, which returns its prime entry, or `loaded` when it gets null.
+	 */
+	private function register_entry_field(): void {
+		$this->add_test_action(
+			'woocommerce_extensible_abilities_init',
+			static function () {
+				ExtensibleAbilities::register_field(
+					array(
+						'resource'      => 'product',
+						'namespace'     => 'test-ext',
+						'field'         => 'entry',
+						'output_schema' => array( 'type' => 'string' ),
+						'get_callback'  => static fn( \WC_Product $product, $entry ) => $entry ?? 'loaded',
 					)
 				);
 			}
@@ -7670,7 +8091,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	private function reset_registries(): void {
 		global $wp_actions;
 
-		foreach ( array( 'fields', 'validators', 'syncs', 'primes', 'filters', 'order_emails' ) as $property ) {
+		foreach ( array( 'fields', 'validators', 'after_save', 'primes', 'primed', 'filters', 'order_emails' ) as $property ) {
 			$reflection = new \ReflectionProperty( ExtensibleAbilities::class, $property );
 			$reflection->setAccessible( true );
 			$reflection->setValue( null, array() );
