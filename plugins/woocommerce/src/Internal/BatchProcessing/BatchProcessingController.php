@@ -242,7 +242,7 @@ class BatchProcessingController {
 			 * 'notoptions' hit and would otherwise return the default empty list even though a concurrent
 			 * request just created the row.
 			 */
-			$this->forget_cached_option( self::ENQUEUED_PROCESSORS_OPTION_NAME );
+			$this->clear_option_cache( self::ENQUEUED_PROCESSORS_OPTION_NAME );
 			$current = $this->get_enqueued_processors();
 			$updated = $mutator( $current );
 			if ( $updated !== $current ) {
@@ -546,8 +546,8 @@ class BatchProcessingController {
 	 */
 	private function clear_processor_state( string $processor_class_name ): void {
 		$option_name = $this->get_processor_state_option_name( $processor_class_name );
-		$this->forget_cached_option( $option_name );
-		// Only reset a row that exists: update_option() on a missing option calls add_option(), which this method avoids.
+		// Optimization note: refresh the option cache and, if applicable, perform an update to prevent wiping 'notoptions'.
+		$this->clear_option_cache( $option_name );
 		if ( false !== get_option( $option_name ) ) {
 			update_option( $option_name, array(), false );
 		}
@@ -559,7 +559,7 @@ class BatchProcessingController {
 	 *
 	 * @param string $option_name Option name.
 	 */
-	private function forget_cached_option( string $option_name ): void {
+	private function clear_option_cache( string $option_name ): void {
 		$keys       = array( $option_name );
 		$notoptions = wp_cache_get( 'notoptions', 'options' );
 		if ( is_array( $notoptions ) && isset( $notoptions[ $option_name ] ) ) {
