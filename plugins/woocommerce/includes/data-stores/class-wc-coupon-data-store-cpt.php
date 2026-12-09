@@ -7,6 +7,7 @@
 
 use Automattic\WooCommerce\Internal\Caches\CouponCodeLookupInvalidator;
 use Automattic\WooCommerce\Internal\DataStores\PostDataSlashing;
+use Automattic\WooCommerce\Internal\Utilities\DatabaseTransaction;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
@@ -408,6 +409,29 @@ class WC_Coupon_Data_Store_CPT extends WC_Data_Store_WP implements WC_Coupon_Dat
 			return false;
 		}
 
+		try {
+			$updated = DatabaseTransaction::run( fn() => $this->reconcile_used_by( $coupon ) );
+			if ( is_wp_error( $updated ) ) {
+				throw new WC_Data_Exception( 'coupon_usage_update_failed', $updated->get_error_message() );
+			}
+		} finally {
+			// A database rollback does not restore metadata caches.
+			$this->refresh_coupon_data( $coupon );
+		}
+
+		$coupon->read_used_by();
+
+		return $updated;
+	}
+
+	/**
+	 * Reconcile usage rows and email associations within the caller's transaction.
+	 *
+	 * @param WC_Coupon $coupon Coupon object.
+	 * @return bool Whether any usage records changed.
+	 * @throws WC_Data_Exception If a usage record or email association cannot be written.
+	 */
+	private function reconcile_used_by( $coupon ) {
 		// Requested usage values, normalized for storage.
 		$values = array_values( array_map( 'strtolower', array_map( 'strval', $coupon->get_used_by( 'edit' ) ) ) );
 		// Stored usage rows, including their metadata IDs.
@@ -428,7 +452,6 @@ class WC_Coupon_Data_Store_CPT extends WC_Data_Store_WP implements WC_Coupon_Dat
 		}
 
 		if ( ! $to_delete && ! array_filter( $to_add ) ) {
-			$coupon->read_used_by();
 			return false;
 		}
 
@@ -449,15 +472,16 @@ class WC_Coupon_Data_Store_CPT extends WC_Data_Store_WP implements WC_Coupon_Dat
 		}
 
 		foreach ( array_unique( array_diff( $values, $previous ) ) as $value ) {
-			$this->add_used_by_emails( $coupon, $value );
+			if ( ! $this->add_used_by_emails( $coupon, $value ) ) {
+				throw new WC_Data_Exception( 'coupon_usage_update_failed', esc_html__( 'Unable to add a coupon usage record.', 'woocommerce' ) );
+			}
 		}
 
 		foreach ( array_unique( array_diff( $previous, $values ) ) as $value ) {
-			$this->maybe_remove_used_by_emails( $coupon, $value );
+			if ( ! $this->maybe_remove_used_by_emails( $coupon, $value ) ) {
+				throw new WC_Data_Exception( 'coupon_usage_update_failed', esc_html__( 'Unable to remove coupon usage records.', 'woocommerce' ) );
+			}
 		}
-
-		$this->refresh_coupon_data( $coupon );
-		$coupon->read_used_by();
 
 		return true;
 	}
@@ -550,12 +574,12 @@ class WC_Coupon_Data_Store_CPT extends WC_Data_Store_WP implements WC_Coupon_Dat
 	 * @param WC_Coupon     $coupon  Coupon object.
 	 * @param string|int    $used_by User ID or billing email the use was counted under.
 	 * @param WC_Order|null $order   Order the use belongs to, if known.
-	 * @return void
+	 * @return bool Whether all email associations were saved successfully.
 	 */
 	private function add_used_by_emails( $coupon, $used_by, $order = null ) {
 		$user_id = is_numeric( $used_by ) ? (int) $used_by : 0;
 		if ( 0 >= $user_id || 0 >= $coupon->get_usage_limit_per_user() ) {
-			return;
+			return true;
 		}
 
 		$emails = array();
@@ -571,12 +595,14 @@ class WC_Coupon_Data_Store_CPT extends WC_Data_Store_WP implements WC_Coupon_Dat
 		$existing = (array) get_post_meta( $coupon->get_id(), '_used_by_email', false );
 		foreach ( $emails as $email ) {
 			$value = $user_id . ':' . $email;
-			if ( ! in_array( $value, $existing, true ) ) {
-				add_post_meta( $coupon->get_id(), '_used_by_email', $value );
+			if ( ! in_array( $value, $existing, true ) && ! add_post_meta( $coupon->get_id(), '_used_by_email', $value ) ) {
+				return false;
 			}
 		}
 
 		$this->refresh_coupon_data( $coupon );
+
+		return true;
 	}
 
 	/**
@@ -584,28 +610,31 @@ class WC_Coupon_Data_Store_CPT extends WC_Data_Store_WP implements WC_Coupon_Dat
 	 *
 	 * @param WC_Coupon  $coupon  Coupon object.
 	 * @param string|int $used_by User ID or billing email the use was counted under.
-	 * @return void
+	 * @return bool Whether email associations were retained or removed successfully.
 	 */
 	private function maybe_remove_used_by_emails( $coupon, $used_by ) {
 		global $wpdb;
 
 		$user_id = is_numeric( $used_by ) ? (int) $used_by : 0;
 		if ( 0 >= $user_id ) {
-			return;
+			return true;
 		}
 
-		$remaining_uses = (int) $wpdb->get_var(
+		$remaining_uses = $wpdb->get_var(
 			$wpdb->prepare(
 				"SELECT COUNT( meta_id ) FROM $wpdb->postmeta WHERE post_id = %d AND meta_key = '_used_by' AND meta_value = %s;",
 				$coupon->get_id(),
 				(string) $user_id
 			)
 		);
-		if ( 0 < $remaining_uses ) {
-			return;
+		if ( null === $remaining_uses ) {
+			return false;
+		}
+		if ( 0 < (int) $remaining_uses ) {
+			return true;
 		}
 
-		$wpdb->query(
+		$removed = $wpdb->query(
 			$wpdb->prepare(
 				"DELETE FROM $wpdb->postmeta WHERE post_id = %d AND meta_key = '_used_by_email' AND meta_value LIKE %s;",
 				$coupon->get_id(),
@@ -613,6 +642,8 @@ class WC_Coupon_Data_Store_CPT extends WC_Data_Store_WP implements WC_Coupon_Dat
 			)
 		);
 		$this->refresh_coupon_data( $coupon );
+
+		return false !== $removed;
 	}
 
 	/**
