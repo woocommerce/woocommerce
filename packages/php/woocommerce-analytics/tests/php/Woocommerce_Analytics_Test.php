@@ -716,6 +716,30 @@ class Woocommerce_Analytics_Test extends BaseTestCase {
 	}
 
 	/**
+	 * Below WooCommerce 7.5 the stored proxy state turns off, so the speed module stops serving.
+	 *
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 * @dataProvider woocommerce_versions
+	 *
+	 * @param string $version   WooCommerce version.
+	 * @param bool   $supported Whether the version passes the minimum version check.
+	 */
+	#[RunInSeparateProcess]
+	#[PreserveGlobalState( false )]
+	#[DataProvider( 'woocommerce_versions' )]
+	public function test_proxy_tracking_requires_woocommerce_7_5( string $version, bool $supported ): void {
+		define( 'WC_VERSION', $version );
+		update_option( Woocommerce_Analytics::PROXY_TRACKING_ENABLED_OPTION, 'yes' );
+		add_filter( 'woocommerce_analytics_experimental_proxy_tracking_enabled', '__return_true' );
+
+		Woocommerce_Analytics::sync_proxy_tracking_state();
+
+		$this->assertSame( $supported ? 'yes' : 'no', get_option( Woocommerce_Analytics::PROXY_TRACKING_ENABLED_OPTION ) );
+		$this->assertSame( $supported, false !== wp_next_scheduled( Woocommerce_Analytics::PROXY_SPEED_MODULE_EVENT_PROPS_HOOK ) );
+	}
+
+	/**
 	 * WooCommerce versions around the minimum.
 	 *
 	 * @return array
