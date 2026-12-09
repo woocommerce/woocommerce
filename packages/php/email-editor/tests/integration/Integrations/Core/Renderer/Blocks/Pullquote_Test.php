@@ -86,6 +86,15 @@ class Pullquote_Test extends \Email_Editor_Integration_Test_Case {
 				'<figure class="wp-block-pullquote has-text-align-left"><blockquote><p>Quote text</p></blockquote></figure>',
 				array( 'text-align:left;" align="left"' ),
 			),
+			'colors of a legacy solid color pullquote kept' => array(
+				array(
+					'customMainColor' => '#cf2e2e',
+					'customTextColor' => '#ffffff',
+					'className'       => 'is-style-solid-color',
+				),
+				'<figure class="wp-block-pullquote has-background is-style-solid-color" style="background-color:#cf2e2e"><blockquote class="has-text-color" style="color:#ffffff"><p>Quote text</p></blockquote></figure>',
+				array( 'style="color:#ffffff;background-color:#cf2e2e;border-collapse:separate;' ),
+			),
 			'floated block renders full width, centered' => array(
 				array( 'align' => 'right' ),
 				'<figure class="wp-block-pullquote alignright"><blockquote><p>Quote text</p></blockquote></figure>',

@@ -37,7 +37,7 @@ class Pullquote extends Abstract_Block_Renderer {
 		// Align left or right floats the block on the web. Email has no float, so it renders full width.
 		$figure_classes = array_diff( $figure_classes, array( 'alignleft', 'alignright' ) );
 
-		$block_attributes = $parsed_block['attrs'] ?? array();
+		$block_attributes = $this->migrate_legacy_colors( $parsed_block['attrs'] ?? array(), $figure_classes );
 		$text_align       = $this->get_text_align( $block_attributes, $figure_classes, $rendering_context );
 		$gap              = $rendering_context->get_theme_styles()['spacing']['blockGap'] ?? '16px';
 
@@ -75,6 +75,41 @@ class Pullquote extends Abstract_Block_Renderer {
 			$table_attrs,
 			$cell_attrs
 		);
+	}
+
+	/**
+	 * Moves the colors of pullquotes saved before color block supports into the attributes they use now,
+	 * the same way the editor's block deprecation does. The main color is the background of the
+	 * solid color style and the border color otherwise.
+	 *
+	 * @param array    $block_attributes Block attributes.
+	 * @param string[] $figure_classes Classes of the block's figure.
+	 * @return array
+	 */
+	private function migrate_legacy_colors( array $block_attributes, array $figure_classes ): array {
+		$is_solid_color = in_array( 'is-style-solid-color', $figure_classes, true );
+		$main_color     = $block_attributes['mainColor'] ?? null;
+		if ( is_string( $main_color ) && '' !== $main_color ) {
+			$block_attributes[ $is_solid_color ? 'backgroundColor' : 'borderColor' ] ??= $main_color;
+		}
+
+		$legacy_style      = array();
+		$custom_main_color = $block_attributes['customMainColor'] ?? null;
+		if ( is_string( $custom_main_color ) && '' !== $custom_main_color ) {
+			$legacy_style = $is_solid_color
+				? array( 'color' => array( 'background' => $custom_main_color ) )
+				: array( 'border' => array( 'color' => $custom_main_color ) );
+		}
+		$custom_text_color = $block_attributes['customTextColor'] ?? null;
+		if ( is_string( $custom_text_color ) && '' !== $custom_text_color ) {
+			$legacy_style['color']['text'] = $custom_text_color;
+		}
+
+		// The block's current style wins over the legacy colors.
+		$style                     = $block_attributes['style'] ?? array();
+		$block_attributes['style'] = array_replace_recursive( $legacy_style, is_array( $style ) ? $style : array() );
+
+		return $block_attributes;
 	}
 
 	/**
