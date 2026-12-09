@@ -41,6 +41,8 @@ function commit( directory ) {
 		directory,
 		'-c',
 		'core.hooksPath=/dev/null',
+		'-c',
+		'commit.gpgsign=false',
 		'commit',
 		'-qm',
 		'Fixture'
