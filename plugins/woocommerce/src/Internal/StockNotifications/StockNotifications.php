@@ -12,7 +12,6 @@ use Automattic\WooCommerce\Internal\StockNotifications\Emails\EmailActionControl
 use Automattic\WooCommerce\Internal\StockNotifications\StockSyncController;
 use Automattic\WooCommerce\Internal\StockNotifications\Privacy\PrivacyEraser;
 use Automattic\WooCommerce\Internal\StockNotifications\Emails\EmailManager;
-use Automattic\WooCommerce\Internal\StockNotifications\AsyncTasks\CycleStateService;
 use Automattic\WooCommerce\Internal\StockNotifications\AsyncTasks\JobManager;
 use Automattic\WooCommerce\Internal\StockNotifications\AsyncTasks\NotificationsProcessor;
 use Automattic\WooCommerce\Internal\StockNotifications\Admin\AdminManager;
@@ -98,7 +97,6 @@ class StockNotifications implements RegisterHooksInterface {
 			// Sign-ups are kept; queued sends are cancelled and not re-queued on enable.
 			$data_retention_controller->clear_daily_task();
 			WC()->queue()->cancel_all( '', array(), JobManager::AS_JOB_GROUP );
-			wc_get_container()->get( CycleStateService::class )->clear_all_cycle_states();
 		}
 	}
 

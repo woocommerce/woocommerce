@@ -5,7 +5,6 @@ namespace Automattic\WooCommerce\Tests\Internal\StockNotifications;
 
 use Automattic\Jetpack\Constants;
 use Automattic\WooCommerce\Internal\Features\FeaturesController;
-use Automattic\WooCommerce\Internal\StockNotifications\AsyncTasks\CycleStateService;
 use Automattic\WooCommerce\Internal\StockNotifications\AsyncTasks\JobManager;
 use Automattic\WooCommerce\Internal\StockNotifications\DataRetentionController;
 use Automattic\WooCommerce\Internal\StockNotifications\Enums\NotificationStatus;
@@ -120,17 +119,15 @@ class StockNotificationsTests extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Disabling cancels queued batches and clears cycle state, leaving sign-ups active; re-enabling queues nothing.
+	 * @testdox Disabling cancels queued batches, leaving sign-ups active; re-enabling queues nothing.
 	 */
 	public function test_disabling_cancels_batches_and_keeps_signups(): void {
 		$args            = $this->create_active_signup();
 		$notification_id = NotificationQuery::get_notifications( array( 'product_id' => $args['product_id'] ) )[0];
 		WC()->queue()->schedule_single( time() + HOUR_IN_SECONDS, JobManager::AS_JOB_SEND_STOCK_NOTIFICATIONS, $args, JobManager::AS_JOB_GROUP );
-		update_option( CycleStateService::STATE_OPTION_PREFIX . $args['product_id'], array( 'cycle_start_time' => time() ), false );
 
 		update_option( StockNotifications::ENABLE_OPTION_NAME, 'no' );
 		$this->assertNull( WC()->queue()->get_next( JobManager::AS_JOB_SEND_STOCK_NOTIFICATIONS, $args, JobManager::AS_JOB_GROUP ), 'Disabling should cancel the queued batch.' );
-		$this->assertFalse( get_option( CycleStateService::STATE_OPTION_PREFIX . $args['product_id'] ), 'Disabling should clear the cycle state.' );
 
 		update_option( StockNotifications::ENABLE_OPTION_NAME, 'yes' );
 		$this->assertNull( WC()->queue()->get_next( JobManager::AS_JOB_SEND_STOCK_NOTIFICATIONS, $args, JobManager::AS_JOB_GROUP ), 'Re-enabling should not queue a batch.' );
