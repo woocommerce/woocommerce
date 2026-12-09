@@ -39,7 +39,7 @@ export default function SalesReadiness( { parent }: { parent: ViewLink } ) {
 
 	return (
 		<Page
-			className="wc-sales-readiness"
+			className="wc-sales-readiness wc-settings-section-page"
 			breadcrumbs={
 				<SettingsBreadcrumbs
 					parent={ parent }

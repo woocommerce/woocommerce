@@ -415,7 +415,10 @@ export default function AiShopping( { view }: { view: ShoppingView } ) {
 	}, [ view, ucp, policies ] );
 
 	return (
-		<div ref={ root } className="wc-sales-readiness wc-ai-shopping">
+		<div
+			ref={ root }
+			className="wc-sales-readiness wc-ai-shopping wc-settings-section-page"
+		>
 			<Page
 				breadcrumbs={
 					<SettingsBreadcrumbs
