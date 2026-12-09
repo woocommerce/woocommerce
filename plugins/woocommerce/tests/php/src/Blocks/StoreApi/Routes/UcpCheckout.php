@@ -500,26 +500,41 @@ class UcpCheckout extends ControllerTestCase {
 	}
 
 	/**
-	 * @testdox A completion that loaded its session before another request saved it is refused and makes no order.
+	 * @testdox A request that loaded its session before another request saved it is refused and leaves that save alone.
+	 *
+	 * @dataProvider provide_stale_requests
+	 *
+	 * @param bool   $promoted Whether the cart is already a checkout when the request loads it.
+	 * @param string $suffix Path after `/checkout-sessions`, with `%s` for the id; none sends the id as `cart_id`.
 	 */
-	public function test_complete_refuses_a_session_another_request_changed_after_it_loaded(): void {
+	public function test_a_session_another_request_changed_after_it_loaded_is_refused( bool $promoted, string $suffix ): void {
 		global $wpdb;
 
-		$created     = $this->create_ready_checkout();
+		$created     = $promoted ? $this->create_ready_checkout() : $this->request( 'POST', '/carts', array( 'line_items' => array( $this->line_item( 0, 1 ) ) ) )->get_data();
 		$session_key = Utils::session_id_payload( $created['id'] )['user_id'];
+		$handed_off  = array(
+			'created_at' => time(),
+			'order_id'   => 999999,
+		);
 		$this->simulate_new_request();
 
-		// Fires once the request has loaded its session, where another request's save would land.
-		$other_request_saves = static function () use ( $wpdb, $session_key ): void {
-			// phpcs:disable WordPress.DB.DirectDatabaseQuery -- Simulates another request's session save.
-			$data = (array) maybe_unserialize( $wpdb->get_var( $wpdb->prepare( "SELECT session_value FROM {$wpdb->prefix}woocommerce_sessions WHERE session_key = %s", $session_key ) ) );
-			$wpdb->update( $wpdb->prefix . 'woocommerce_sessions', array( 'session_value' => maybe_serialize( array_merge( $data, array( 'store_api_draft_order' => 999999 ) ) ) ), array( 'session_key' => $session_key ) );
-			// phpcs:enable WordPress.DB.DirectDatabaseQuery
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery -- Reads and writes the session row as another request would.
+		$persisted = static function () use ( $wpdb, $session_key ): array {
+			return (array) maybe_unserialize( $wpdb->get_var( $wpdb->prepare( "SELECT session_value FROM {$wpdb->prefix}woocommerce_sessions WHERE session_key = %s", $session_key ) ) );
 		};
+
+		// Fires once the request has loaded its session, where another request's save would land.
+		$other_request_saves = static function () use ( $wpdb, $session_key, $persisted, $handed_off ): void {
+			$data = array_merge( $persisted(), array( AbstractCheckoutRoute::CHECKOUT_SESSION_KEY => $handed_off ) );
+			$wpdb->update( $wpdb->prefix . 'woocommerce_sessions', array( 'session_value' => maybe_serialize( $data ) ), array( 'session_key' => $session_key ) );
+		};
+		// phpcs:enable WordPress.DB.DirectDatabaseQuery
 		add_action( 'woocommerce_cart_loaded_from_session', $other_request_saves );
 
 		try {
-			$response = $this->request( 'POST', '/checkout-sessions/' . $created['id'] . '/complete' );
+			$response = '' === $suffix
+				? $this->request( 'POST', '/checkout-sessions', array( 'cart_id' => $created['id'] ) )
+				: $this->request( 'POST', '/checkout-sessions' . sprintf( $suffix, $created['id'] ) );
 		} finally {
 			remove_action( 'woocommerce_cart_loaded_from_session', $other_request_saves );
 		}
@@ -527,6 +542,19 @@ class UcpCheckout extends ControllerTestCase {
 		$this->assertSame( 409, $response->get_status() );
 		$this->assertSame( 'CONFLICT', $response->get_data()['messages'][0]['code'] );
 		$this->assertSame( 0, (int) WC()->session->get( 'store_api_draft_order' ), 'The refused request must not create an order.' );
+		$this->assertSame( $handed_off, $persisted()[ AbstractCheckoutRoute::CHECKOUT_SESSION_KEY ], 'The refused request must not overwrite the other request\'s hand-off.' );
+	}
+
+	/**
+	 * Requests that write to a checkout's session.
+	 *
+	 * @return array<string, array{bool, string}>
+	 */
+	public function provide_stale_requests(): array {
+		return array(
+			'complete'            => array( true, '/%s/complete' ),
+			'promotion of a cart' => array( false, '' ),
+		);
 	}
 
 	/**

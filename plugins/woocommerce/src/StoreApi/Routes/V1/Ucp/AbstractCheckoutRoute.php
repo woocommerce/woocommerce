@@ -90,7 +90,8 @@ abstract class AbstractCheckoutRoute extends AbstractCartRoute {
 		}
 
 		try {
-			return parent::get_response_by_request_method( $request );
+			// The session was loaded before the claim was held, and a route may write to it without opening the checkout.
+			return $this->refuse_changed_session() ?? parent::get_response_by_request_method( $request );
 		} finally {
 			$session  = WC()->session;
 			$saveable = ! $session || method_exists( $session, 'save_data' );
@@ -105,6 +106,19 @@ abstract class AbstractCheckoutRoute extends AbstractCartRoute {
 				$claim->release();
 			}
 		}
+	}
+
+	/**
+	 * Refuse a request whose session another request saved after this one loaded it.
+	 *
+	 * @return \WP_REST_Response|null The 409, or null when the session is as it was loaded.
+	 */
+	private function refuse_changed_session(): ?\WP_REST_Response {
+		if ( ! WC()->session || ! SessionConcurrencyGuard::has_changed( WC()->session ) ) {
+			return null;
+		}
+
+		return $this->ucp_error( 'CONFLICT', __( 'This checkout session was changed by another request. Please try again.', 'woocommerce' ), 'recoverable', 409, '$.status' );
 	}
 
 	/**
@@ -134,9 +148,11 @@ abstract class AbstractCheckoutRoute extends AbstractCartRoute {
 				}
 			}
 
-			// The session was loaded before the order locks were held.
-			if ( WC()->session && SessionConcurrencyGuard::has_changed( WC()->session ) ) {
-				return $this->ucp_error( 'CONFLICT', __( 'This checkout session was changed by another request. Please try again.', 'woocommerce' ), 'recoverable', 409, '$.status' );
+			// Checked again: the Store API checkout may have saved the session while this request waited for a lock.
+			$refusal = $this->refuse_changed_session();
+
+			if ( null !== $refusal ) {
+				return $refusal;
 			}
 		}
 
