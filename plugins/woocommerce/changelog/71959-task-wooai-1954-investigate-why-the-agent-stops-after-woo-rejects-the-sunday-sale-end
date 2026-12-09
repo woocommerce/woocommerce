@@ -1,0 +1,4 @@
+Significance: patch
+Type: enhancement
+
+Guide callers when a product ability refuses fields and fulfilling only part of the request would change the outcome.
