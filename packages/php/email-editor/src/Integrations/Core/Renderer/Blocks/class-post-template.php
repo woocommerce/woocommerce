@@ -8,7 +8,6 @@
 declare( strict_types = 1 );
 namespace Automattic\WooCommerce\EmailEditor\Integrations\Core\Renderer\Blocks;
 
-use Automattic\WooCommerce\EmailEditor\Engine\Renderer\ContentRenderer\Preset_Variable_Resolver;
 use Automattic\WooCommerce\EmailEditor\Engine\Renderer\ContentRenderer\Rendering_Context;
 use Automattic\WooCommerce\EmailEditor\Integrations\Utils\Dom_Document_Helper;
 use Automattic\WooCommerce\EmailEditor\Integrations\Utils\Html_Processing_Helper;
@@ -209,19 +208,18 @@ class Post_Template extends Abstract_Block_Renderer {
 	}
 
 	/**
-	 * Read the theme's block gap as a single length. A spacing preset reaches here as
-	 * `var(--wp--preset--spacing--40)`, which email clients can't resolve, so it's looked up in the
-	 * theme's presets. Falls back to 16px when the value isn't a usable length.
+	 * Read the theme's block gap as a single length. The theme stores a spacing preset as
+	 * `var(--wp--preset--spacing--40)`, which email clients drop, so the gap is read from a copy of
+	 * the theme with its variables resolved. Falls back to 16px when it isn't a usable length.
 	 *
 	 * @param Rendering_Context $rendering_context Rendering context.
 	 * @return string
 	 */
 	private function get_block_gap( Rendering_Context $rendering_context ): string {
-		$theme_styles = $rendering_context->get_theme_styles();
-		$block_gap    = $theme_styles['spacing']['blockGap'] ?? '';
-		if ( is_string( $block_gap ) && preg_match( '/^var\(\s*(--wp--preset--[a-z0-9-]+)\s*\)$/i', trim( $block_gap ), $matches ) ) {
-			$variables_map = Preset_Variable_Resolver::get_variables_map( $rendering_context->get_theme_json() );
-			$block_gap     = $variables_map[ $matches[1] ] ?? '';
+		$block_gap = '';
+		$theme     = clone $rendering_context->get_theme_json(); // resolve_variables() changes the theme it's given.
+		if ( isset( $theme->get_raw_data()['styles'] ) ) {
+			$block_gap = \WP_Theme_JSON::resolve_variables( $theme )->get_raw_data()['styles']['spacing']['blockGap'] ?? '';
 		}
 
 		$block_gap = Html_Processing_Helper::sanitize_dimension_value( $block_gap );
@@ -324,8 +322,10 @@ class Post_Template extends Abstract_Block_Renderer {
 	private function get_cell_content_width( \WP_HTML_Tag_Processor $html, int $parent_width ): int {
 		$raw_width = $html->get_attribute( 'width' );
 		$width     = $parent_width;
-		if ( is_string( $raw_width ) && preg_match( '/^\s*(\d+(?:\.\d+)?)\s*(px|%)?\s*$/i', $raw_width, $matches ) ) {
-			$width = '%' === ( $matches[2] ?? '' ) ? (int) floor( $parent_width * (float) $matches[1] / 100 ) : (int) $matches[1];
+		if ( is_string( $raw_width ) && '%' === substr( trim( $raw_width ), -1 ) ) {
+			$width = (int) floor( $parent_width * Styles_Helper::parse_value( trim( $raw_width ) ) / 100 );
+		} elseif ( is_string( $raw_width ) && Styles_Helper::parse_value( $raw_width ) > 0 ) {
+			$width = (int) Styles_Helper::parse_value( $raw_width );
 		}
 
 		$style = $html->get_attribute( 'style' );
@@ -336,8 +336,8 @@ class Post_Template extends Abstract_Block_Renderer {
 
 	/**
 	 * Sum the left and right padding, in px, declared in an inline style. Declarations apply in order,
-	 * so a longhand after the `padding` shorthand overrides its side. A side whose padding isn't in px
-	 * counts as 0.
+	 * so a longhand after the `padding` shorthand overrides its side. Lengths go through
+	 * {@see Styles_Helper::convert_to_px()}; a side it can't convert, or a percentage, counts as 0.
 	 *
 	 * @param string $style Inline style attribute value.
 	 * @return int
@@ -347,19 +347,12 @@ class Post_Template extends Abstract_Block_Renderer {
 			'left'  => '0',
 			'right' => '0',
 		);
-		foreach ( explode( ';', $style ) as $declaration ) {
-			$parts = explode( ':', $declaration, 2 );
-			if ( 2 !== count( $parts ) ) {
-				continue;
-			}
-
-			$property = strtolower( trim( $parts[0] ) );
-			$value    = trim( $parts[1] );
+		foreach ( Styles_Helper::parse_styles_to_array( $style ) as $property => $value ) {
+			$property = strtolower( $property );
 			if ( 'padding' === $property ) {
 				// One to four values: the second is the right side (or both sides), the fourth the left.
-				$values           = preg_split( '/\s+/', $value );
-				$values           = is_array( $values ) ? $values : array( $value );
-				$padding['right'] = $values[1] ?? $values[0];
+				$values           = array_values( array_filter( explode( ' ', $value ), static fn( string $part ): bool => '' !== $part ) );
+				$padding['right'] = $values[1] ?? $values[0] ?? '0';
 				$padding['left']  = $values[3] ?? $padding['right'];
 			} elseif ( 'padding-left' === $property || 'padding-right' === $property ) {
 				$padding[ substr( $property, 8 ) ] = $value;
@@ -368,8 +361,8 @@ class Post_Template extends Abstract_Block_Renderer {
 
 		$total = 0;
 		foreach ( $padding as $value ) {
-			if ( preg_match( '/^(\d+(?:\.\d+)?)px$/i', $value, $matches ) ) {
-				$total += (int) ceil( (float) $matches[1] );
+			if ( '%' !== substr( $value, -1 ) ) {
+				$total += (int) ceil( Styles_Helper::parse_value( (string) Styles_Helper::convert_to_px( $value, false ) ) );
 			}
 		}
 		return $total;
