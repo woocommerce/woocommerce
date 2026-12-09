@@ -319,7 +319,7 @@ class Post_Template_Test extends \Email_Editor_Integration_Test_Case {
 		$content      = $this->build_list(
 			array(
 				'<h2>First post</h2><figure class="wp-block-post-featured-image" style="margin-left: 10px;"><img src="https://example.com/large.jpg" width="1024" height="683" style="max-width: 100%;"></figure>',
-				'<h2>Second post</h2><img src="https://example.com/small.jpg" width="150" height="100"><table><tr><td width="300px" style="padding: 10px 20px;"><img src="https://example.com/nested.jpg" width="1024" height="683"></td><td width="40%"><table><tr><td style="padding-left: 12px; padding-right: 12px;"><img src="https://example.com/column.jpg" width="1024" height="683"></td></tr></table></td></tr></table>',
+				'<h2>Second post</h2><img src="https://example.com/small.jpg" width="150" height="100"><table><tr><td width="300px" style="padding: 10px var(--wp--preset--spacing--20);"><img src="https://example.com/nested.jpg" width="1024" height="683"></td><td width="40%"><table><tr><td style="padding-left: 12px; padding-right: 12px;"><img src="https://example.com/column.jpg" width="1024" height="683"></td></tr></table></td></tr></table>',
 			),
 			1,
 			false
@@ -345,7 +345,7 @@ class Post_Template_Test extends \Email_Editor_Integration_Test_Case {
 				<td><![endif]--><div class="email-block-layout" style=""><table border="0" cellpadding="0" cellspacing="0" role="presentation" class="email-block-post-template wp-block-post-template is-layout-flow wp-block-post-template-is-layout-flow columns-1" style="width: 100%; border-collapse: collapse;" width="100%">
 		<tbody>
 			<tr>
-				<td><table role="presentation" style="width: 100%; border-collapse: collapse;"><tr><td style="vertical-align: top;" valign="top"><h2>First post</h2><figure class="wp-block-post-featured-image" style="margin-left: 0; margin-right: 0; margin-left: 10px;"><img src="https://example.com/large.jpg" width="612" height="408" style="max-width: 100%;"></figure></td></tr><tr><td style="padding-top: 24px; vertical-align: top;" valign="top"><h2>Second post</h2><img src="https://example.com/small.jpg" width="150" height="100"><table><tr><td width="300px" style="padding: 10px 20px;"><img src="https://example.com/nested.jpg" width="260" height="173"></td><td width="40%"><table><tr><td style="padding-left: 12px; padding-right: 12px;"><img src="https://example.com/column.jpg" width="220" height="147"></td></tr></table></td></tr></table></td></tr></table></td>
+				<td><table role="presentation" style="width: 100%; border-collapse: collapse;"><tr><td style="vertical-align: top;" valign="top"><h2>First post</h2><figure class="wp-block-post-featured-image" style="margin-left: 0; margin-right: 0; margin-left: 10px;"><img src="https://example.com/large.jpg" width="612" height="408" style="max-width: 100%;"></figure></td></tr><tr><td style="padding-top: 24px; vertical-align: top;" valign="top"><h2>Second post</h2><img src="https://example.com/small.jpg" width="150" height="100"><table><tr><td width="300px" style="padding: 10px var(--wp--preset--spacing--20);"><img src="https://example.com/nested.jpg" width="252" height="168"></td><td width="40%"><table><tr><td style="padding-left: 12px; padding-right: 12px;"><img src="https://example.com/column.jpg" width="220" height="147"></td></tr></table></td></tr></table></td></tr></table></td>
 			</tr>
 		</tbody>
 	</table></div><!--[if mso | IE]></td>
@@ -358,7 +358,7 @@ class Post_Template_Test extends \Email_Editor_Integration_Test_Case {
 	/**
 	 * A list layout keeps the Post Template block's own styles on the rebuilt container (background
 	 * on the table, padding on its cell), narrows images to the padded width, and spaces posts by the
-	 * block's own gap, resolving its spacing preset.
+	 * block's own gap, resolving the spacing presets in both.
 	 */
 	public function testItAppliesListBlockStylesAndGap(): void {
 		$parsed_block = array(
@@ -368,8 +368,8 @@ class Post_Template_Test extends \Email_Editor_Integration_Test_Case {
 					'color'   => array( 'background' => '#f0f0f0' ),
 					'spacing' => array(
 						'padding'  => array(
-							'left'  => '20px',
-							'right' => '20px',
+							'left'  => 'var:preset|spacing|20',
+							'right' => 'var:preset|spacing|20',
 						),
 						'blockGap' => 'var:preset|spacing|30',
 					),
@@ -394,7 +394,7 @@ class Post_Template_Test extends \Email_Editor_Integration_Test_Case {
 				<td><![endif]--><div class="email-block-layout" style=""><table border="0" cellpadding="0" cellspacing="0" role="presentation" class="email-block-post-template wp-block-post-template is-layout-flow wp-block-post-template-is-layout-flow columns-1" style="width: 100%; border-collapse: collapse; background-color:#f0f0f0;" width="100%">
 		<tbody>
 			<tr>
-				<td style="padding-left:20px;padding-right:20px;"><table role="presentation" style="width: 100%; border-collapse: collapse;"><tr><td style="vertical-align: top;" valign="top"><h2>First post</h2><img src="https://example.com/large.jpg" width="572" height="382"></td></tr><tr><td style="padding-top: 30px; vertical-align: top;" valign="top"><h2>Second post</h2></td></tr></table></td>
+				<td style="padding-left:var(--wp--preset--spacing--20);padding-right:var(--wp--preset--spacing--20);"><table role="presentation" style="width: 100%; border-collapse: collapse;"><tr><td style="vertical-align: top;" valign="top"><h2>First post</h2><img src="https://example.com/large.jpg" width="564" height="376"></td></tr><tr><td style="padding-top: 30px; vertical-align: top;" valign="top"><h2>Second post</h2></td></tr></table></td>
 			</tr>
 		</tbody>
 	</table></div><!--[if mso | IE]></td>

@@ -210,33 +210,43 @@ class Post_Template extends Abstract_Block_Renderer {
 
 	/**
 	 * Read the space between posts as a single length: the block's own gap when the author set one,
-	 * otherwise the theme's. Both can be spacing presets, which email clients can't read: the block
-	 * stores `var:preset|spacing|40`, resolved as the preprocessors do, and the theme stores
-	 * `var(--wp--preset--spacing--40)`, read from a copy of the theme with its variables resolved.
-	 * Falls back to 16px when the gap isn't a usable length.
+	 * otherwise the theme's, with a spacing preset resolved to its length. Falls back to 16px when the
+	 * gap isn't a usable length.
 	 *
 	 * @param array             $parsed_block Parsed block.
 	 * @param Rendering_Context $rendering_context Rendering context.
+	 * @param array             $variables_map Theme CSS variables, from {@see Preset_Variable_Resolver::get_variables_map()}.
 	 * @return string
 	 */
-	private function get_block_gap( array $parsed_block, Rendering_Context $rendering_context ): string {
+	private function get_block_gap( array $parsed_block, Rendering_Context $rendering_context, array $variables_map ): string {
 		$block_gap = $parsed_block['attrs']['style']['spacing']['blockGap'] ?? null;
 		if ( is_array( $block_gap ) ) {
 			$block_gap = $block_gap['top'] ?? null;
 		}
-
-		if ( is_string( $block_gap ) && '' !== $block_gap ) {
-			$block_gap = Preset_Variable_Resolver::resolve( $block_gap, Preset_Variable_Resolver::get_variables_map( $rendering_context->get_theme_json() ) );
-		} else {
-			$block_gap = '';
-			$theme     = clone $rendering_context->get_theme_json(); // resolve_variables() changes the theme it's given.
-			if ( isset( $theme->get_raw_data()['styles'] ) ) {
-				$block_gap = \WP_Theme_JSON::resolve_variables( $theme )->get_raw_data()['styles']['spacing']['blockGap'] ?? '';
-			}
+		if ( ! is_string( $block_gap ) || '' === $block_gap ) {
+			$theme_styles = $rendering_context->get_theme_styles();
+			$block_gap    = $theme_styles['spacing']['blockGap'] ?? '';
 		}
 
-		$block_gap = Html_Processing_Helper::sanitize_dimension_value( $block_gap );
+		$block_gap = Html_Processing_Helper::sanitize_dimension_value( is_string( $block_gap ) ? $this->resolve_preset( $block_gap, $variables_map ) : '' );
 		return '' !== $block_gap ? $block_gap : '16px';
+	}
+
+	/**
+	 * Resolve a spacing preset to its length, which email clients can read. Block attributes store a
+	 * preset as `var:preset|spacing|40` (resolved as the preprocessors do), while the theme and
+	 * compiled block styles hold `var(--wp--preset--spacing--40)`. Any other value is returned as is.
+	 *
+	 * @param string $value CSS value.
+	 * @param array  $variables_map Theme CSS variables, from {@see Preset_Variable_Resolver::get_variables_map()}.
+	 * @return string
+	 */
+	private function resolve_preset( string $value, array $variables_map ): string {
+		$value = trim( $value );
+		if ( 0 === strpos( $value, 'var(--' ) && ')' === substr( $value, -1 ) ) {
+			return $variables_map[ trim( substr( $value, 4, -1 ) ) ] ?? $value;
+		}
+		return Preset_Variable_Resolver::resolve( $value, $variables_map );
 	}
 
 	/**
@@ -259,8 +269,9 @@ class Post_Template extends Abstract_Block_Renderer {
 		$block_attributes = $parsed_block['attrs'] ?? array();
 		$table_styles     = Styles_Helper::get_block_styles( $block_attributes, $rendering_context, array( 'border', 'background', 'background-color', 'color' ) );
 		$cell_styles      = Styles_Helper::get_block_styles( $block_attributes, $rendering_context, array( 'padding', 'typography' ) );
-		$block_gap        = $this->get_block_gap( $parsed_block, $rendering_context );
-		$content_width    = $layout_width - $this->get_side_padding( $cell_styles['css'] );
+		$variables_map    = Preset_Variable_Resolver::get_variables_map( $rendering_context->get_theme_json() );
+		$block_gap        = $this->get_block_gap( $parsed_block, $rendering_context, $variables_map );
+		$content_width    = $layout_width - $this->get_side_padding( $cell_styles['css'], $variables_map );
 
 		$rows = '';
 		foreach ( $items as $index => $item ) {
@@ -268,7 +279,7 @@ class Post_Template extends Abstract_Block_Renderer {
 				'style'  => 0 === $index ? 'vertical-align: top;' : sprintf( 'padding-top: %s; vertical-align: top;', $block_gap ),
 				'valign' => 'top',
 			);
-			$rows      .= '<tr>' . Table_Wrapper_Helper::render_table_cell( $this->prepare_list_item( $item, $content_width ), $cell_attrs ) . '</tr>';
+			$rows      .= '<tr>' . Table_Wrapper_Helper::render_table_cell( $this->prepare_list_item( $item, $content_width, $variables_map ), $cell_attrs ) . '</tr>';
 		}
 
 		return $this->render_container_table(
@@ -289,9 +300,10 @@ class Post_Template extends Abstract_Block_Renderer {
 	 *
 	 * @param string $item_html Inner HTML of a single list item.
 	 * @param int    $max_width Widest an image may be, in px.
+	 * @param array  $variables_map Theme CSS variables, for padding set with a spacing preset.
 	 * @return string
 	 */
-	private function prepare_list_item( string $item_html, int $max_width ): string {
+	private function prepare_list_item( string $item_html, int $max_width, array $variables_map ): string {
 		$html = new \WP_HTML_Tag_Processor( $item_html );
 		// Content width of each open `<td>`, innermost last, so an image inside a padded group or a
 		// column is held to that cell rather than the full layout width.
@@ -304,7 +316,7 @@ class Post_Template extends Abstract_Block_Renderer {
 						array_pop( $cell_widths );
 					}
 				} else {
-					$cell_widths[] = $this->get_cell_content_width( $html, (int) end( $cell_widths ) );
+					$cell_widths[] = $this->get_cell_content_width( $html, (int) end( $cell_widths ), $variables_map );
 				}
 				continue;
 			}
@@ -341,9 +353,10 @@ class Post_Template extends Abstract_Block_Renderer {
 	 *
 	 * @param \WP_HTML_Tag_Processor $html Processor positioned on a `<td>` opener.
 	 * @param int                    $parent_width Content width of the enclosing cell, in px.
+	 * @param array                  $variables_map Theme CSS variables, for padding set with a spacing preset.
 	 * @return int
 	 */
-	private function get_cell_content_width( \WP_HTML_Tag_Processor $html, int $parent_width ): int {
+	private function get_cell_content_width( \WP_HTML_Tag_Processor $html, int $parent_width, array $variables_map ): int {
 		$raw_width = $html->get_attribute( 'width' );
 		$width     = $parent_width;
 		if ( is_string( $raw_width ) && '%' === substr( trim( $raw_width ), -1 ) ) {
@@ -353,20 +366,22 @@ class Post_Template extends Abstract_Block_Renderer {
 		}
 
 		$style = $html->get_attribute( 'style' );
-		$width = $width - ( is_string( $style ) ? $this->get_side_padding( $style ) : 0 );
+		$width = $width - ( is_string( $style ) ? $this->get_side_padding( $style, $variables_map ) : 0 );
 
 		return max( 1, min( $parent_width, $width ) );
 	}
 
 	/**
 	 * Sum the left and right padding, in px, declared in an inline style. Declarations apply in order,
-	 * so a longhand after the `padding` shorthand overrides its side. Lengths go through
-	 * {@see Styles_Helper::convert_to_px()}; a side it can't convert, or a percentage, counts as 0.
+	 * so a longhand after the `padding` shorthand overrides its side. Spacing presets are resolved, then
+	 * lengths go through {@see Styles_Helper::convert_to_px()}; a side it can't convert, or a
+	 * percentage, counts as 0.
 	 *
 	 * @param string $style Inline style attribute value.
+	 * @param array  $variables_map Theme CSS variables, from {@see Preset_Variable_Resolver::get_variables_map()}.
 	 * @return int
 	 */
-	private function get_side_padding( string $style ): int {
+	private function get_side_padding( string $style, array $variables_map ): int {
 		$padding = array(
 			'left'  => '0',
 			'right' => '0',
@@ -385,6 +400,7 @@ class Post_Template extends Abstract_Block_Renderer {
 
 		$total = 0;
 		foreach ( $padding as $value ) {
+			$value = $this->resolve_preset( $value, $variables_map );
 			if ( '%' !== substr( $value, -1 ) ) {
 				$total += (int) ceil( Styles_Helper::parse_value( (string) Styles_Helper::convert_to_px( $value, false ) ) );
 			}
