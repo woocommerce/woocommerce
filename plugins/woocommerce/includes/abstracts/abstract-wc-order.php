@@ -19,6 +19,7 @@ use Automattic\WooCommerce\Enums\TaxDisplayMode;
 use Automattic\WooCommerce\Internal\CostOfGoodsSold\CogsAwareTrait;
 use Automattic\WooCommerce\Internal\Customers\SearchService as CustomersSearchService;
 use Automattic\WooCommerce\Internal\Orders\PaymentInfo;
+use Automattic\WooCommerce\Internal\Tax\InclusiveTaxSplit;
 use Automattic\WooCommerce\Internal\Tax\TaxRateDataStore;
 use Automattic\WooCommerce\Proxies\LegacyProxy;
 use Automattic\WooCommerce\Utilities\ArrayUtil;
@@ -2150,10 +2151,16 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	 * @return void
 	 */
 	public function recalculate_coupons() {
-		// Reset line item totals.
+		// Reset line item totals and their taxes, so a line left without coupons is taxed again from its full price.
 		foreach ( $this->get_items() as $item ) {
 			$item->set_total( $item->get_subtotal() );
 			$item->set_total_tax( $item->get_subtotal_tax() );
+
+			if ( $item instanceof WC_Order_Item_Product ) {
+				$taxes          = $item->get_taxes();
+				$taxes['total'] = $taxes['subtotal'];
+				$item->set_taxes( $taxes );
+			}
 		}
 
 		$discounts = new WC_Discounts( $this );
@@ -2254,10 +2261,19 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 
 				// If the prices include tax, discounts should be taken off the tax inclusive prices like in the cart.
 				if ( ! $is_vat_exempt && $this->get_prices_include_tax() && wc_tax_enabled() && ProductTaxStatus::TAXABLE === $item->get_tax_status() ) {
-					$taxes = WC_Tax::calc_tax( $amount, $this->get_tax_rates( $item->get_tax_class(), $tax_location ), true );
+					$tax_rates = $this->get_tax_rates( $item->get_tax_class(), $tax_location );
+					$price     = $item instanceof WC_Order_Item_Product ? InclusiveTaxSplit::get_line_price( $item, 'subtotal', $tax_rates ) : null;
+
+					if ( null !== $price ) {
+						// Take the discount off the line's price including tax. The total holds that price before tax until the
+						// order's taxes are calculated, which splits it into whole amounts.
+						$price = max( 0, $price - $amount );
+						$item->set_total( (string) ( $price - array_sum( WC_Tax::calc_tax( $price, $tax_rates, true ) ) ) );
+						continue;
+					}
 
 					// Use unrounded taxes so totals will be re-calculated accurately, like in cart.
-					$amount = $amount - array_sum( $taxes );
+					$amount = $amount - array_sum( WC_Tax::calc_tax( $amount, $tax_rates, true ) );
 				}
 
 				$item->set_total( max( 0, $item->get_total() - $amount ) );
@@ -2286,6 +2302,32 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			$tax_location['postcode'],
 			$tax_location['city'],
 		);
+
+		// Like in the cart, a coupon takes off the difference between the product lines' rounded tax before and after it, so
+		// the coupon lines add up to the order's discount totals. Lines that keep unrounded amounts are left out, as are all
+		// lines when tax is rounded at subtotal level: their discount is taxed on its own, as before.
+		$lines = array();
+
+		if ( $coupon_discounts && ! $is_vat_exempt && wc_tax_enabled() && ! self::round_at_subtotal() ) {
+			foreach ( $this->get_items() as $item_id => $item ) {
+				if ( ! $item instanceof WC_Order_Item_Product || ProductTaxStatus::TAXABLE !== $item->get_tax_status() ) {
+					continue;
+				}
+
+				$tax_rates = $this->get_tax_rates( $item->get_tax_class(), $tax_location );
+				$price     = $this->get_prices_include_tax() ? InclusiveTaxSplit::get_line_price( $item, 'subtotal', $tax_rates ) : (float) $item->get_subtotal();
+
+				if ( null !== $price ) {
+					$lines[ $item_id ] = array(
+						'price'        => $price,
+						'tax_rates'    => $tax_rates,
+						'includes_tax' => $this->get_prices_include_tax(),
+					);
+				}
+			}
+		}
+
+		$previous_tax = $this->get_lines_tax( $lines );
 
 		if ( $coupon_discounts ) {
 			foreach ( $coupon_discounts as $coupon_code => $amount ) {
@@ -2320,6 +2362,11 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 						continue;
 					}
 
+					if ( isset( $lines[ $item_id ] ) ) {
+						$lines[ $item_id ]['price'] -= $item_discount_amount;
+						continue;
+					}
+
 					$taxes = array_sum( WC_Tax::calc_tax( $item_discount_amount, $this->get_tax_rates( $item->get_tax_class(), $tax_location ), $this->get_prices_include_tax() ) );
 					if ( 'yes' !== get_option( 'woocommerce_tax_round_at_subtotal' ) ) {
 						$taxes = wc_round_tax_total( $taxes );
@@ -2331,6 +2378,15 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 						$amount = $amount - $taxes;
 					}
 				}
+
+				$lines_tax     = $this->get_lines_tax( $lines );
+				$discount_tax += $previous_tax - $lines_tax;
+
+				if ( $this->get_prices_include_tax() ) {
+					$amount = $amount - ( $previous_tax - $lines_tax );
+				}
+
+				$previous_tax = $lines_tax;
 
 				$coupon_item->set_discount( $amount );
 				$coupon_item->set_discount_tax( $discount_tax );
@@ -2370,7 +2426,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	public function add_product( $product, $qty = 1, $args = array() ) {
 		if ( $product ) {
 			$order = ArrayUtil::get_value_or_default( $args, 'order' );
-			$total = wc_get_price_excluding_tax(
+			$total = InclusiveTaxSplit::get_order_line_price_before_tax(
 				$product,
 				array(
 					'qty'          => $qty,
@@ -2684,6 +2740,10 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		$saved_rate_ids = array();
 
 		foreach ( $this->get_items( array( 'line_item', 'fee' ) ) as $item_id => $item ) {
+			if ( $item instanceof WC_Order_Item_Product ) {
+				InclusiveTaxSplit::split_unrounded_line( $item );
+			}
+
 			$taxes = $item->get_taxes();
 			foreach ( $taxes['total'] as $tax_rate_id => $tax ) {
 				$tax_amount = (float) $this->round_line_tax( $tax, false );
@@ -2781,6 +2841,25 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	}
 
 	/**
+	 * Get the tax on product lines at the given prices, with each line's taxes rounded the way the line rounds them.
+	 *
+	 * @param array $lines Each line's price (`price`), tax rates (`tax_rates`) and whether the price includes tax
+	 *                     (`includes_tax`).
+	 * @return float
+	 */
+	private function get_lines_tax( array $lines ): float {
+		$tax = 0;
+
+		foreach ( $lines as $line ) {
+			$tax += $line['includes_tax']
+				? array_sum( InclusiveTaxSplit::split( $line['price'], $line['tax_rates'], wc_get_price_decimals() )[1] )
+				: NumberUtil::array_sum( array_map( 'wc_round_tax_total', WC_Tax::calc_tax( $line['price'], $line['tax_rates'], false ) ) );
+		}
+
+		return (float) $tax;
+	}
+
+	/**
 	 * Calculate totals by looking at the contents of the order. Stores the totals and returns the orders final total.
 	 *
 	 * @since 2.2
@@ -2823,18 +2902,27 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		// Calculate taxes for items, shipping, discounts. Note; this also triggers save().
 		if ( $and_taxes ) {
 			$this->calculate_taxes();
+
+			// A line whose price includes tax is split into whole amounts, which can move a fraction of a penny out of its
+			// price before tax, so sum the lines again.
+			$cart_subtotal = $this->get_cart_subtotal_for_order();
+			$cart_total    = (float) $this->get_cart_total_for_order();
 		}
 
-		// Sum taxes again so we can work out how much tax was discounted. This uses original values, not those possibly rounded to 2dp.
+		// Sum taxes again so we can work out how much tax was discounted. Like the coupons' tax, that is the drop in each
+		// line's rounded tax. Lines whose prices include tax hold whole amounts, or unrounded ones that are summed as before,
+		// as all lines are when tax is rounded at subtotal level.
+		$round_line_taxes = ! $this->get_prices_include_tax() && ! self::round_at_subtotal();
+
 		foreach ( $this->get_items() as $item ) {
 			$taxes = $item->get_taxes();
 
 			foreach ( $taxes['total'] as $tax_rate_id => $tax ) {
-				$cart_total_tax += (float) $tax;
+				$cart_total_tax += (float) ( $round_line_taxes ? wc_round_tax_total( $tax ) : $tax );
 			}
 
 			foreach ( $taxes['subtotal'] as $tax_rate_id => $tax ) {
-				$cart_subtotal_tax += (float) $tax;
+				$cart_subtotal_tax += (float) ( $round_line_taxes ? wc_round_tax_total( $tax ) : $tax );
 			}
 		}
 
@@ -2873,7 +2961,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 
 		if ( is_callable( array( $item, 'get_subtotal' ) ) && $item->get_quantity() ) {
 			if ( $inc_tax ) {
-				$subtotal = ( (float) $item->get_subtotal() + (float) $item->get_subtotal_tax() ) / $item->get_quantity();
+				$subtotal = ( (float) $item->get_subtotal() + $this->get_item_tax_for_price( $item, 'subtotal' ) ) / $item->get_quantity();
 			} else {
 				$subtotal = ( (float) $item->get_subtotal() ) / $item->get_quantity();
 			}
@@ -2897,7 +2985,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 
 		if ( is_callable( array( $item, 'get_subtotal' ) ) ) {
 			if ( $inc_tax ) {
-				$subtotal = (float) $item->get_subtotal() + (float) $item->get_subtotal_tax();
+				$subtotal = (float) $item->get_subtotal() + $this->get_item_tax_for_price( $item, 'subtotal' );
 			} else {
 				$subtotal = (float) $item->get_subtotal();
 			}
@@ -2921,7 +3009,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 
 		if ( is_callable( array( $item, 'get_total' ) ) && $item->get_quantity() ) {
 			if ( $inc_tax ) {
-				$total = ( (float) $item->get_total() + (float) $item->get_total_tax() ) / $item->get_quantity();
+				$total = ( (float) $item->get_total() + $this->get_item_tax_for_price( $item, 'total' ) ) / $item->get_quantity();
 			} else {
 				$total = ( (float) $item->get_total() ) / $item->get_quantity();
 			}
@@ -2945,13 +3033,41 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 
 		if ( is_callable( array( $item, 'get_total' ) ) ) {
 			// Check if we need to add line tax to the line total.
-			$total = $inc_tax ? (float) $item->get_total() + (float) $item->get_total_tax() : (float) $item->get_total();
+			$total = $inc_tax ? (float) $item->get_total() + $this->get_item_tax_for_price( $item, 'total' ) : (float) $item->get_total();
 
 			// Check if we need to round.
 			$total = $round ? NumberUtil::round( $total, wc_get_price_decimals() ) : $total;
 		}
 
 		return apply_filters( 'woocommerce_order_amount_line_total', $total, $this, $item, $inc_tax, $round );
+	}
+
+	/**
+	 * Get the tax to add to an item's amount for its amount including tax.
+	 *
+	 * When the order's prices include tax, a product line whose amounts add up to a whole price gets its taxes added
+	 * unrounded. Lines stored before prices were split hold unrounded amounts (£8.325 + £1.665), and their rounded tax would
+	 * show the £9.99 they were charged as £10.00. Other lines keep their stored tax.
+	 *
+	 * @param object $item  Order item.
+	 * @param string $field Amount the tax is on: `subtotal` or `total`.
+	 * @return float
+	 */
+	private function get_item_tax_for_price( $item, string $field ): float {
+		$tax = (float) ( 'subtotal' === $field ? $item->get_subtotal_tax() : $item->get_total_tax() );
+
+		if ( ! $item instanceof WC_Order_Item_Product || ! $this->get_prices_include_tax() ) {
+			return $tax;
+		}
+
+		$taxes            = $item->get_taxes()[ $field ] ?? array();
+		$price_before_tax = (float) ( 'subtotal' === $field ? $item->get_subtotal() : $item->get_total() );
+
+		if ( $taxes && null !== InclusiveTaxSplit::get_whole_price( $price_before_tax, $taxes, wc_get_price_decimals() ) ) {
+			return (float) NumberUtil::array_sum( $taxes );
+		}
+
+		return $tax;
 	}
 
 	/**
@@ -3032,7 +3148,14 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 
 		if ( ! $compound ) {
 
-			if ( TaxDisplayMode::INCLUSIVE === $tax_display ) {
+			if ( TaxDisplayMode::INCLUSIVE === $tax_display && $this->get_prices_include_tax() ) {
+				// The prices the lines were charged at. Lines stored before prices were split hold unrounded amounts
+				// (£8.325 + £1.665) that don't add up to the price once each is rounded.
+				$subtotal = 0;
+				foreach ( $this->get_items() as $item ) {
+					$subtotal += $this->get_line_subtotal( $item, true, ! self::round_at_subtotal() );
+				}
+			} elseif ( TaxDisplayMode::INCLUSIVE === $tax_display ) {
 				$subtotal_taxes = 0;
 				foreach ( $this->get_items() as $item ) {
 					$subtotal_taxes += self::round_line_tax( (float) $item->get_subtotal_tax(), false );

@@ -13,6 +13,7 @@ defined( 'ABSPATH' ) || exit;
 use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Internal\RestApi\OrderLineItemValidationTrait;
 use Automattic\WooCommerce\Internal\RestApi\Routes\V4\Orders\OrderLineMetaValidator;
+use Automattic\WooCommerce\Internal\Tax\InclusiveTaxSplit;
 use Automattic\WooCommerce\Internal\Utilities\Users;
 use Automattic\WooCommerce\Enums\ProductType;
 use Automattic\WooCommerce\Utilities\ArrayUtil;
@@ -1032,7 +1033,7 @@ class WC_REST_Orders_V2_Controller extends WC_REST_CRUD_Controller {
 			if ( 'create' === $action ) {
 				$quantity = isset( $posted['quantity'] ) ? $posted['quantity'] : 1;
 				$order    = $this->order_for_item;
-				$total    = wc_get_price_excluding_tax(
+				$total    = InclusiveTaxSplit::get_order_line_price_before_tax(
 					$product,
 					array(
 						'qty'          => $quantity,

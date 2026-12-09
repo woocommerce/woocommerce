@@ -429,11 +429,11 @@ class WC_REST_Orders_Controller_Tests extends WC_REST_Unit_Test_Case {
 	 * @testdox Creating an order keeps the entered tax-inclusive price when non-base price adjustment is off.
 	 * @dataProvider orders_create_non_base_location_cases
 	 *
-	 * @param array $extra_params  Extra order params to send.
-	 * @param bool  $has_customer  Whether the order has a customer with a saved base-country address.
-	 * @param float $expected_rate Tax rate the line price should exclude.
+	 * @param array  $extra_params             Extra order params to send.
+	 * @param bool   $has_customer             Whether the order has a customer with a saved base-country address.
+	 * @param string $expected_price_before_tax Line price before tax: €24 less its tax at the order location's rate, rounded.
 	 */
-	public function test_orders_create_keeps_tax_inclusive_price_when_non_base_prices_are_not_adjusted( array $extra_params, bool $has_customer, float $expected_rate ): void {
+	public function test_orders_create_keeps_tax_inclusive_price_when_non_base_prices_are_not_adjusted( array $extra_params, bool $has_customer, string $expected_price_before_tax ): void {
 		update_option( 'woocommerce_calc_taxes', 'yes' );
 		update_option( 'woocommerce_prices_include_tax', 'yes' );
 		update_option( 'woocommerce_default_country', 'BE' );
@@ -488,19 +488,19 @@ class WC_REST_Orders_Controller_Tests extends WC_REST_Unit_Test_Case {
 
 		$order = wc_get_order( $response->get_data()['id'] );
 		$item  = current( $order->get_items() );
-		$this->assertEqualsWithDelta( 24 / ( 1 + $expected_rate ), (float) $item->get_subtotal(), 0.0001, 'The line price should exclude the tax rate for the order location.' );
+		$this->assertSame( $expected_price_before_tax, wc_format_decimal( $item->get_subtotal(), 2 ), 'The line price should exclude the tax rate for the order location.' );
 		$this->assertEquals( 24, (float) $order->get_total(), 'The order total should match the entered tax-inclusive price.' );
 	}
 
 	/**
-	 * Cases for the non-base location price test. Billing is NL (9%), the store base is BE (6%).
+	 * Cases for the non-base location price test. Billing is NL (9%: €1.98 of €24), the store base is BE (6%: €1.36).
 	 *
 	 * @return array
 	 */
 	public function orders_create_non_base_location_cases(): array {
 		return array(
-			'guest'                  => array( array(), false, 0.09 ),
-			'customer saved in BE'   => array( array(), true, 0.09 ),
+			'guest'                  => array( array(), false, '22.02' ),
+			'customer saved in BE'   => array( array(), true, '22.02' ),
 			'local pickup uses base' => array(
 				array(
 					'shipping_lines' => array(
@@ -512,7 +512,7 @@ class WC_REST_Orders_Controller_Tests extends WC_REST_Unit_Test_Case {
 					),
 				),
 				false,
-				0.06,
+				'22.64',
 			),
 		);
 	}

@@ -286,10 +286,10 @@ class WC_Order_Item extends WC_Data implements ArrayAccess {
 		if ( '0' !== $this->get_tax_class() && ProductTaxStatus::TAXABLE === $this->get_tax_status() && wc_tax_enabled() ) {
 			$calculate_tax_for['tax_class'] = $this->get_tax_class();
 			$tax_rates                      = WC_Tax::find_rates( $calculate_tax_for );
-			$taxes                          = WC_Tax::calc_tax( $this->get_total(), $tax_rates, false );
+			$taxes                          = $this->calculate_line_taxes( 'total', $tax_rates );
 
 			if ( method_exists( $this, 'get_subtotal' ) ) {
-				$subtotal_taxes = WC_Tax::calc_tax( $this->get_subtotal(), $tax_rates, false );
+				$subtotal_taxes = $this->calculate_line_taxes( 'subtotal', $tax_rates );
 				$this->set_taxes(
 					array(
 						'total'    => $taxes,
@@ -306,6 +306,20 @@ class WC_Order_Item extends WC_Data implements ArrayAccess {
 		do_action( 'woocommerce_order_item_after_calculate_taxes', $this, $calculate_tax_for );
 
 		return true;
+	}
+
+	/**
+	 * Work out the taxes on the line total or subtotal, treating the stored amount as excluding tax.
+	 *
+	 * @since 11.5.0
+	 * @param string $field     Amount to tax: `total` or `subtotal`.
+	 * @param array  $tax_rates Tax rates to apply.
+	 * @return array Taxes keyed by tax rate ID.
+	 */
+	protected function calculate_line_taxes( $field, $tax_rates ) {
+		$amount = 'subtotal' === $field && method_exists( $this, 'get_subtotal' ) ? $this->get_subtotal() : $this->get_total();
+
+		return WC_Tax::calc_tax( $amount, $tax_rates, false );
 	}
 
 	/*

@@ -8,6 +8,7 @@
 
 use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Internal\Orders\OrderNoteGroup;
+use Automattic\WooCommerce\Internal\Tax\InclusiveTaxSplit;
 use Automattic\WooCommerce\Internal\Utilities\OrderItemMetaUtil;
 use Automattic\WooCommerce\Utilities\OrderUtil;
 
@@ -368,6 +369,10 @@ function wc_save_order_items( $order_id, $items ) {
 				continue;
 			}
 
+			// The order screen multiplies a line's amounts by a change in quantity. A price that includes tax doesn't split
+			// that way, so work out what the line's prices come to at the new quantity and split them again below.
+			$prices_at_quantity = $item instanceof WC_Order_Item_Product ? InclusiveTaxSplit::get_line_prices_at_quantity( $item, $item_data['order_item_qty'] ) : array();
+
 			$item->set_props(
 				array(
 					'name'      => $item_data['order_item_name'],
@@ -381,6 +386,10 @@ function wc_save_order_items( $order_id, $items ) {
 					),
 				)
 			);
+
+			if ( $prices_at_quantity ) {
+				InclusiveTaxSplit::set_line_prices( $item, $prices_at_quantity );
+			}
 
 			if ( 'fee' === $item->get_type() ) {
 				$item->set_amount( $item_data['line_total'] );

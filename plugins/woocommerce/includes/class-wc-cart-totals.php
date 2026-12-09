@@ -7,6 +7,8 @@
  *
  * Rounding guide:
  * - if something is being stored e.g. item total, store unrounded. This is so taxes can be recalculated later accurately.
+ * - a line price that includes tax is the exception: it is split into whole amounts (see InclusiveTaxSplit), so the parts add
+ *   up to the price the customer pays. They stay unrounded when tax is rounded at subtotal level.
  * - if calculating a total, round (if settings allow).
  *
  * @package WooCommerce\Classes
@@ -14,6 +16,7 @@
  */
 
 use Automattic\WooCommerce\Enums\ProductTaxStatus;
+use Automattic\WooCommerce\Internal\Tax\InclusiveTaxSplit;
 use Automattic\WooCommerce\Utilities\NumberUtil;
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -456,11 +459,18 @@ final class WC_Cart_Totals {
 				$base_tax_rates = $item->tax_rates;
 			}
 
-			// Work out a new base price without the shop's base tax.
-			$taxes = WC_Tax::calc_tax( $item->price, $base_tax_rates, true );
+			$price = $item->price;
+
+			if ( self::round_at_subtotal() ) {
+				// Work out a new base price without the shop's base tax.
+				$price = NumberUtil::round( $price - array_sum( WC_Tax::calc_tax( $price, $base_tax_rates, true ) ) );
+			} else {
+				// The price less its rounded tax: £9.99 with 20% tax is £8.32.
+				$price = InclusiveTaxSplit::get_price_for_rates( NumberUtil::round_amount( $price, 0 ), $base_tax_rates, array(), 0 );
+			}
 
 			// Now we have a new item price (excluding TAX).
-			$item->price              = NumberUtil::round( $item->price - array_sum( $taxes ) );
+			$item->price              = $price;
 			$item->price_includes_tax = false;
 		}
 		return $item;
@@ -482,16 +492,41 @@ final class WC_Cart_Totals {
 		if ( $item->price_includes_tax && $item->taxable ) {
 			$base_tax_rates = WC_Tax::get_base_tax_rates( $item->product->get_tax_class( 'unfiltered' ) );
 
-			if ( $item->tax_rates !== $base_tax_rates ) {
-				// Work out a new base price without the shop's base tax.
-				$taxes     = WC_Tax::calc_tax( $item->price, $base_tax_rates, true );
-				$new_taxes = WC_Tax::calc_tax( $item->price - array_sum( $taxes ), $item->tax_rates, false );
+			$tax_rates = $item->tax_rates;
 
-				// Now we have a new item price.
-				$item->price = $item->price - array_sum( $taxes ) + array_sum( $new_taxes );
+			if ( $tax_rates !== $base_tax_rates ) {
+				$price = $item->price;
+
+				if ( self::round_at_subtotal() ) {
+					// Work out a new base price without the shop's base tax.
+					$taxes     = WC_Tax::calc_tax( $price, $base_tax_rates, true );
+					$new_taxes = WC_Tax::calc_tax( $price - array_sum( $taxes ), $tax_rates, false );
+
+					// Now we have a new item price.
+					$item->price = $price - array_sum( $taxes ) + array_sum( $new_taxes );
+				} else {
+					// The price before tax plus the customer's own tax, or the price if their rates are the same as the store's.
+					$item->price = InclusiveTaxSplit::get_price_for_rates( NumberUtil::round_amount( $price, 0 ), $base_tax_rates, $tax_rates, 0 );
+				}
 			}
 		}
 		return $item;
+	}
+
+	/**
+	 * Round the taxes in a line price that includes tax, so the line splits into whole amounts.
+	 *
+	 * A line price that includes tax is what the customer pays, so its price before tax is the price less these taxes:
+	 * £6.03 with 20% tax is £1.01 tax and £5.02 before tax. Taking out the unrounded tax leaves £5.025, which rounds up on
+	 * its own and charges £6.04. Taxes stay unrounded when tax is rounded at subtotal level.
+	 *
+	 * @since 11.5.0
+	 * @param array $taxes              Taxes in cents, keyed by tax rate ID.
+	 * @param bool  $price_includes_tax Whether prices include tax.
+	 * @return array
+	 */
+	protected function round_tax_inclusive_taxes( $taxes, $price_includes_tax ) {
+		return $price_includes_tax && ! self::round_at_subtotal() ? InclusiveTaxSplit::round_taxes( (array) $taxes, 0 ) : $taxes;
 	}
 
 	/**
@@ -573,7 +608,7 @@ final class WC_Cart_Totals {
 	 *
 	 * @since  3.2.0
 	 * @param string $key Total name you want to set.
-	 * @param int    $total Total to set.
+	 * @param float|int $total Total to set.
 	 */
 	protected function set_total( $key, $total ) {
 		$this->totals[ $key ] = $total;
@@ -707,11 +742,10 @@ final class WC_Cart_Totals {
 
 			if ( $this->calculate_tax && $item->product->is_taxable() ) {
 				$total_taxes     = apply_filters( 'woocommerce_calculate_item_totals_taxes', WC_Tax::calc_tax( $item->total, $item->tax_rates, $item->price_includes_tax ), $item, $this );
-				$item->taxes     = $total_taxes;
+				$item->taxes     = $this->round_tax_inclusive_taxes( $total_taxes, $item->price_includes_tax );
 				$item->total_tax = array_sum( array_map( array( $this, 'round_line_tax' ), $item->taxes ) );
 
 				if ( $item->price_includes_tax ) {
-					// Use unrounded taxes so we can re-calculate from the orders screen accurately later.
 					$item->total = $item->total - array_sum( $item->taxes );
 				}
 			}
@@ -729,6 +763,28 @@ final class WC_Cart_Totals {
 		$this->cart->set_cart_contents_total( $this->get_total( 'items_total' ) );
 		$this->cart->set_cart_contents_tax( array_sum( $this->get_merged_taxes( false, 'items' ) ) );
 		$this->cart->set_cart_contents_taxes( $this->get_merged_taxes( false, 'items' ) );
+	}
+
+	/**
+	 * Get the tax on the items at the given line prices, rounded the way each line's taxes are.
+	 *
+	 * @since 11.5.0
+	 * @param array $line_prices Line prices in cents, keyed by cart item key. They include tax if the item's price does.
+	 * @return float Tax in cents.
+	 */
+	protected function get_items_tax( $line_prices ) {
+		$tax = 0;
+
+		foreach ( $line_prices as $item_key => $price ) {
+			$item = $this->items[ $item_key ];
+
+			if ( $item->product->is_taxable() ) {
+				$taxes = $this->round_tax_inclusive_taxes( WC_Tax::calc_tax( $price, $item->tax_rates, $item->price_includes_tax ), $item->price_includes_tax );
+				$tax  += array_sum( array_map( array( $this, 'round_line_tax' ), $taxes ) );
+			}
+		}
+
+		return $tax;
 	}
 
 	/**
@@ -761,14 +817,18 @@ final class WC_Cart_Totals {
 				}
 			}
 
+			// The customer pays the line price rounded once, so split that into tax and the price before tax.
+			if ( $item->price_includes_tax && ! self::round_at_subtotal() ) {
+				$item->price = NumberUtil::round_amount( $item->price, 0 );
+			}
+
 			$item->subtotal = $item->price;
 
 			if ( $this->calculate_tax && $item->product->is_taxable() ) {
-				$item->subtotal_taxes = WC_Tax::calc_tax( $item->subtotal, $item->tax_rates, $item->price_includes_tax );
+				$item->subtotal_taxes = $this->round_tax_inclusive_taxes( WC_Tax::calc_tax( $item->subtotal, $item->tax_rates, $item->price_includes_tax ), $item->price_includes_tax );
 				$item->subtotal_tax   = array_sum( array_map( array( $this, 'round_line_tax' ), $item->subtotal_taxes ) );
 
 				if ( $item->price_includes_tax ) {
-					// Use unrounded taxes so we can re-calculate from the orders screen accurately later.
 					$item->subtotal = $item->subtotal - array_sum( $item->subtotal_taxes );
 				}
 
@@ -818,25 +878,30 @@ final class WC_Cart_Totals {
 
 		// See how much tax was 'discounted' per item and per coupon.
 		if ( $this->calculate_tax ) {
+			// A coupon takes off the difference between the items' rounded tax before and after it, so the discount and its
+			// tax add up to the totals: 100% off £9.99 (with 20% tax) takes off £8.32 and £1.67 tax, not £8.325 and £1.665.
+			$line_prices  = wp_list_pluck( $this->items, 'price' );
+			$previous_tax = $this->get_items_tax( $line_prices );
+
 			foreach ( $discounts->get_discounts( true ) as $coupon_code => $coupon_discounts ) {
-				$coupon_discount_tax_amounts[ $coupon_code ] = 0;
+				$includes_tax = false;
 
 				foreach ( $coupon_discounts as $item_key => $coupon_discount ) {
-					$item = $this->items[ $item_key ];
-
-					if ( $item->product->is_taxable() ) {
-						// Item subtotals were sent, so set 3rd param.
-						$item_tax = array_sum( WC_Tax::calc_tax( $coupon_discount, $item->tax_rates, $item->price_includes_tax ) );
-
-						// Sum total tax.
-						$coupon_discount_tax_amounts[ $coupon_code ] += $item_tax;
-
-						// Remove tax from discount total.
-						if ( $item->price_includes_tax ) {
-							$coupon_discount_amounts[ $coupon_code ] -= $item_tax;
-						}
-					}
+					$item                      = $this->items[ $item_key ];
+					$line_prices[ $item_key ] -= $coupon_discount;
+					$includes_tax              = $includes_tax || ( $item->price_includes_tax && $item->product->is_taxable() );
 				}
+
+				$tax = $this->get_items_tax( $line_prices );
+
+				$coupon_discount_tax_amounts[ $coupon_code ] = $previous_tax - $tax;
+
+				// Remove tax from discount total.
+				if ( $includes_tax ) {
+					$coupon_discount_amounts[ $coupon_code ] -= $previous_tax - $tax;
+				}
+
+				$previous_tax = $tax;
 			}
 		}
 

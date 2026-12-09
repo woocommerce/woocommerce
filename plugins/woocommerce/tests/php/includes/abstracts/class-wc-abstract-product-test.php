@@ -669,7 +669,8 @@ class WC_Abstract_Product_Test extends WC_Unit_Test_Case {
 				'tax_rate_class'    => '',
 			)
 		);
-		// 1.41 less 20% VAT is 1.175, which floats store as 1.17499…; since PHP 8.4, wc_price() shows that as 1.17.
+		// 1.41 with 20% VAT is 0.235 VAT, rounded half up to 0.24, so 1.17 before tax, like the cart total. Taking the exact
+		// VAT off instead leaves 1.175, which floats store as 1.17499….
 		$product = WC_Helper_Product::create_simple_product( true, array( 'regular_price' => '1.41' ) );
 		$on_sale = WC_Helper_Product::create_simple_product(
 			true,
@@ -690,10 +691,10 @@ class WC_Abstract_Product_Test extends WC_Unit_Test_Case {
 		update_option( 'woocommerce_calc_taxes', 'no' );
 		update_option( 'woocommerce_prices_include_tax', 'no' );
 
-		$this->assertSame( wc_price( 1.18 ), $price_html, 'Product page price' );
-		$this->assertSame( wc_format_sale_price( 1.25, 1.18 ), $sale_html, 'Product page sale price' );
-		$this->assertSame( wc_price( 1.18 ), $cart_price, 'Cart unit price' );
-		$this->assertSame( wc_price( 1.18 ), $cart_row, 'Cart row total for 1' );
-		$this->assertSame( ' <small class="woocommerce-price-suffix">' . wc_price( 1.18 ) . '</small>', $suffix, 'Price suffix' );
+		$this->assertSame( wc_price( 1.17 ), $price_html, 'Product page price' );
+		$this->assertSame( wc_format_sale_price( 1.25, 1.17 ), $sale_html, 'Product page sale price' );
+		$this->assertSame( wc_price( 1.17 ), $cart_price, 'Cart unit price' );
+		$this->assertSame( wc_price( 1.17 ), $cart_row, 'Cart row total for 1' );
+		$this->assertSame( ' <small class="woocommerce-price-suffix">' . wc_price( 1.17 ) . '</small>', $suffix, 'Price suffix' );
 	}
 }

@@ -8,7 +8,6 @@
 declare( strict_types = 1 );
 
 use Automattic\WooCommerce\Testing\Tools\CodeHacking\Hacks\FunctionsMockerHack;
-use Automattic\WooCommerce\Testing\Tools\CodeHacking\Hacks\StaticMockerHack;
 
 // phpcs:disable Squiz.Classes.ClassFileName.NoMatch, Squiz.Classes.ValidClassName.NotCamelCaps -- Backward compatibility.
 /**
@@ -109,19 +108,17 @@ class WC_Product_Functions_Tests extends \WC_Unit_Test_Case {
 			)
 		);
 
-		StaticMockerHack::add_method_mocks(
+		$this->register_legacy_proxy_static_mocks(
 			array(
 				'WC_Tax' =>
 				array(
 					'get_rates'          => function ( $tax_class, $customer ) use ( &$customer_passed_to_get_rates ) {
 						$customer_passed_to_get_rates = $customer;
+						return array();
 					},
 					'get_base_tax_rates' => function () use ( &$get_base_rates_invoked ) {
 						$get_base_rates_invoked = true;
-						return 0;
-					},
-					'calc_tax'           => function () {
-						return array( 0 );
+						return array();
 					},
 				),
 			)

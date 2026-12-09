@@ -1228,45 +1228,66 @@ jQuery( function ( $ ) {
 			// When the refund qty is changed, increase or decrease costs
 			refund_quantity_changed: function() {
 				var $row              = $( this ).closest( 'tr.item' );
-				var qty               = $row.find( 'input.quantity' ).val();
-				var refund_qty        = $( this ).val();
+				var qty               = parseFloat( $row.find( 'input.quantity' ).val() );
+				var refund_qty        = parseFloat( $( this ).val() ) || 0;
 				var line_total        = $( 'input.line_total', $row );
 				var refund_line_total = $( 'input.refund_line_total', $row );
-
-				// Totals
-				var unit_total = accounting.unformat( line_total.attr( 'data-total' ), woocommerce_admin.mon_decimal_point ) / qty;
-
-				refund_line_total.val(
-					parseFloat( accounting.formatNumber( unit_total * refund_qty, woocommerce_admin_meta_boxes.rounding_precision, '' ) )
-						.toString()
-						.replace( '.', woocommerce_admin.mon_decimal_point )
-				).trigger( 'change' );
-
-				// Taxes
-				$( '.refund_line_tax', $row ).each( function() {
-					var $refund_line_total_tax = $( this );
-					var tax_id                 = $refund_line_total_tax.data( 'tax_id' );
-					var line_total_tax         = $( 'input.line_tax[data-tax_id="' + tax_id + '"]', $row );
-					var unit_total_tax         = accounting.unformat(
-						line_total_tax.data( 'total_tax' ),
+				var $refund_taxes     = $( '.refund_line_tax', $row );
+				var line_tax_amount   = function( $refund_tax ) {
+					return accounting.unformat(
+						$( 'input.line_tax[data-tax_id="' + $refund_tax.data( 'tax_id' ) + '"]', $row ).data( 'total_tax' ),
 						woocommerce_admin.mon_decimal_point
-					) / qty;
+					);
+				};
+				var set_amount        = function( $field, amount ) {
+					$field.val( amount.toString().replace( '.', woocommerce_admin.mon_decimal_point ) ).trigger( 'change' );
+				};
+				var line_amount       = accounting.unformat( line_total.attr( 'data-total' ), woocommerce_admin.mon_decimal_point );
+				var line_taxes        = $refund_taxes.map( function() {
+					return line_tax_amount( $( this ) );
+				} ).get();
 
-					if ( 0 < unit_total_tax ) {
+				// Refund these units' share of the line as charged, in whole minor units. Each share is worked out for all
+				// units refunded so far less those already refunded, so refunding part of a line and then the rest adds up
+				// to the line. Taxes are shared the same way, unrounded when tax is rounded at subtotal level. A line split
+				// from a price including tax shares that price, and its price before tax is the rest of the share. Other
+				// lines share their price before tax on its own.
+				var refunded_qty  = parseFloat( $( this ).data( 'refunded_qty' ) ) || 0;
+				var includes_tax  = 'yes' === woocommerce_admin_meta_boxes.order_prices_include_tax;
+				var money_power   = Math.pow( 10, woocommerce_admin_meta_boxes.currency_format_num_decimals );
+				var tax_power     = 'yes' === woocommerce_admin_meta_boxes.round_at_subtotal ?
+					Math.pow( 10, woocommerce_admin_meta_boxes.rounding_precision ) :
+					money_power;
+				// A line tax stored unrounded was charged rounded half down if that is the tax rounding mode (2).
+				var round_tax     = 2 === parseInt( woocommerce_admin_meta_boxes.tax_rounding_mode, 10 ) ?
+					function( units ) {
+						return Math.ceil( units - 0.5 );
+					} :
+					Math.round;
+				var share         = function( amount, power, round ) {
+					// Like PHP, round off float noise first so it can't decide a half (1.005 * 100 is 100.49999999999999).
+					var units = round( parseFloat( ( amount * power ).toFixed( 4 ) ) );
 
-						$refund_line_total_tax.val(
-							parseFloat( accounting.formatNumber(
-								unit_total_tax * refund_qty,
-								woocommerce_admin_meta_boxes.rounding_precision,
-								''
-							) )
-								.toString()
-								.replace( '.', woocommerce_admin.mon_decimal_point )
-						).trigger( 'change' );
-					} else {
-						$refund_line_total_tax.val( 0 ).trigger( 'change' );
-					}
+					return ( Math.round( units * ( refunded_qty + refund_qty ) / qty ) - Math.round( units * refunded_qty / qty ) ) / power;
+				};
+				var refund_tax    = 0;
+
+				$refund_taxes.each( function( index ) {
+					var tax_share = 0 < line_taxes[ index ] ? share( line_taxes[ index ], tax_power, round_tax ) : 0;
+
+					refund_tax += tax_share;
+					set_amount( $( this ), tax_share );
 				});
+
+				var line_price = line_taxes.reduce( function( sum, tax ) {
+					return sum + tax;
+				}, line_amount );
+				var price_units = parseFloat( ( line_price * money_power ).toFixed( 4 ) );
+				var refund_net  = includes_tax && price_units === Math.round( price_units ) ?
+					share( line_price, money_power, Math.round ) - refund_tax :
+					share( line_amount, tax_power, Math.round );
+
+				set_amount( refund_line_total, parseFloat( refund_net.toFixed( woocommerce_admin_meta_boxes.rounding_precision ) ) );
 
 				wc_meta_boxes_order_items.refunds.update_restock_checkbox();
 

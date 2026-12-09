@@ -1915,14 +1915,18 @@ function wc_asort_by_locale( &$data, $locale = '' ) {
 /**
  * Get rounding mode for internal tax calculations.
  *
+ * Half up by default, also when the `WC_TAX_ROUNDING_MODE` constant is `'auto'`. Before 11.5.0, `'auto'` and the default
+ * rounded half down when prices include tax.
+ *
  * @since 3.2.4
+ * @since 11.5.0 Half up by default and for `'auto'`.
  * @return int
  */
 function wc_get_tax_rounding_mode() {
 	$constant = WC_TAX_ROUNDING_MODE;
 
 	if ( 'auto' === $constant ) {
-		return 'yes' === get_option( 'woocommerce_prices_include_tax', 'no' ) ? PHP_ROUND_HALF_DOWN : PHP_ROUND_HALF_UP;
+		return PHP_ROUND_HALF_UP;
 	}
 
 	return intval( $constant );

@@ -13,6 +13,7 @@ use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\DomainAbilityHelpers
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\OrderAbilityTrait;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\OrderEditTrait;
 use Automattic\WooCommerce\Internal\Email\HeldEmails;
+use Automattic\WooCommerce\Internal\Tax\InclusiveTaxSplit;
 use Automattic\WooCommerce\Internal\Utilities\DatabaseTransaction;
 use Automattic\WooCommerce\Internal\Utilities\Users;
 
@@ -276,7 +277,7 @@ class OrderCreate extends ActionableAbility {
 	 */
 	private function attach_queued_products( \WC_Order $order ): void {
 		foreach ( $this->products_to_add as list( $product, $quantity ) ) {
-			$total = wc_get_price_excluding_tax(
+			$total = InclusiveTaxSplit::get_order_line_price_before_tax(
 				$product,
 				array(
 					'qty'   => $quantity,

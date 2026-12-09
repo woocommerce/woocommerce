@@ -301,7 +301,8 @@ class WC_Tests_Discounts extends WC_Unit_Test_Case {
 			$discount_total += array_sum( $discounts_by_coupon );
 		}
 
-		$this->assertEquals( $test_data['expected_total_discount'], $discount_total, 'Failed (' . print_r( $test_data, true ) . ' - ' . print_r( $discounts->get_discounts(), true ) . ')' );
+		// The discounts are floats, so their sum can carry float noise: 16.759999999999998 for 16.76.
+		$this->assertEqualsWithDelta( $test_data['expected_total_discount'], $discount_total, 0.0001, 'Failed (' . print_r( $test_data, true ) . ' - ' . print_r( $discounts->get_discounts(), true ) . ')' ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_print_r -- Prints the failing data set.
 	}
 
 	/**
@@ -831,7 +832,8 @@ class WC_Tests_Discounts extends WC_Unit_Test_Case {
 							'amount'        => '20',
 						),
 					),
-					'expected_total_discount' => 16.75,
+					// 10% off 13.95 × 3 is 4.185, rounded half up to 4.19.
+					'expected_total_discount' => 16.76,
 				),
 			),
 			array(
@@ -986,7 +988,8 @@ class WC_Tests_Discounts extends WC_Unit_Test_Case {
 							'amount'        => '20',
 						),
 					),
-					'expected_total_discount' => 20.35,
+					// 30% off 13.95 × 3 is 12.555, rounded half up to 12.56.
+					'expected_total_discount' => 20.36,
 				),
 			),
 			array(

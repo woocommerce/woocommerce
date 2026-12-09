@@ -16,9 +16,8 @@ use Automattic\WooCommerce\Enums\TaxDisplayMode;
 use Automattic\WooCommerce\Internal\Caches\ProductTransientsDeferrer;
 use Automattic\WooCommerce\Internal\ProductGallery\ProductMediaGallery;
 use Automattic\WooCommerce\Internal\ScheduledSaleRun;
+use Automattic\WooCommerce\Internal\Tax\InclusiveTaxSplit;
 use Automattic\WooCommerce\Internal\Utilities\ProductUtil;
-use Automattic\WooCommerce\Proxies\LegacyProxy;
-use Automattic\WooCommerce\Utilities\ArrayUtil;
 use Automattic\WooCommerce\Utilities\NumberUtil;
 use Automattic\WooCommerce\Internal\ProductImage\MatchImageBySKU;
 
@@ -1605,15 +1604,15 @@ function wc_get_price_including_tax( $product, $args = array() ) {
 			 * Either remove the base or the user taxes depending on woocommerce_adjust_non_base_location_prices setting.
 			 */
 			if ( ! empty( WC()->customer ) && WC()->customer->get_is_vat_exempt() ) { // @codingStandardsIgnoreLine.
-				$remove_taxes = apply_filters( 'woocommerce_adjust_non_base_location_prices', true ) ? WC_Tax::calc_tax( $line_price, $base_tax_rates, true ) : WC_Tax::calc_tax( $line_price, $tax_rates, true );
+				/** This filter is documented in includes/admin/settings/class-wc-settings-tax.php */
+				$remove_rates = apply_filters( 'woocommerce_adjust_non_base_location_prices', true ) ? $base_tax_rates : $tax_rates; // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingSinceComment -- Documented where it is first applied.
 
 				if ( 'yes' === get_option( 'woocommerce_tax_round_at_subtotal' ) ) {
-					$remove_taxes_total = array_sum( $remove_taxes );
+					$return_price = NumberUtil::round( $line_price - array_sum( WC_Tax::calc_tax( $line_price, $remove_rates, true ) ), wc_get_price_decimals() );
 				} else {
-					$remove_taxes_total = array_sum( array_map( 'wc_round_tax_total', $remove_taxes ) );
+					// Like the cart: the price, rounded, less its rounded taxes.
+					$return_price = InclusiveTaxSplit::get_price_for_rates( NumberUtil::round_amount( $line_price, wc_get_price_decimals() ), $remove_rates, array(), wc_get_price_decimals() );
 				}
-
-				$return_price = NumberUtil::round( $line_price - $remove_taxes_total, wc_get_price_decimals() );
 
 				/**
 			 * The woocommerce_adjust_non_base_location_prices filter can stop base taxes being taken off when dealing with out of base locations.
@@ -1621,18 +1620,14 @@ function wc_get_price_including_tax( $product, $args = array() ) {
 			 * This feature is experimental @since 2.4.7 and may change in the future. Use at your risk.
 			 */
 			} elseif ( $tax_rates !== $base_tax_rates && apply_filters( 'woocommerce_adjust_non_base_location_prices', true ) ) {
-				$base_taxes   = WC_Tax::calc_tax( $line_price, $base_tax_rates, true );
-				$modded_taxes = WC_Tax::calc_tax( $line_price - array_sum( $base_taxes ), $tax_rates, false );
-
 				if ( 'yes' === get_option( 'woocommerce_tax_round_at_subtotal' ) ) {
-					$base_taxes_total   = array_sum( $base_taxes );
-					$modded_taxes_total = array_sum( $modded_taxes );
+					$base_taxes   = WC_Tax::calc_tax( $line_price, $base_tax_rates, true );
+					$modded_taxes = WC_Tax::calc_tax( $line_price - array_sum( $base_taxes ), $tax_rates, false );
+					$return_price = NumberUtil::round( $line_price - array_sum( $base_taxes ) + array_sum( $modded_taxes ), wc_get_price_decimals() );
 				} else {
-					$base_taxes_total   = array_sum( array_map( 'wc_round_tax_total', $base_taxes ) );
-					$modded_taxes_total = array_sum( array_map( 'wc_round_tax_total', $modded_taxes ) );
+					// Like the cart: the price before tax plus the customer's own taxes, or the price if their rates are the same.
+					$return_price = InclusiveTaxSplit::get_price_for_rates( NumberUtil::round_amount( $line_price, wc_get_price_decimals() ), $base_tax_rates, $tax_rates, wc_get_price_decimals() );
 				}
-
-				$return_price = NumberUtil::round( $line_price - $base_taxes_total + $modded_taxes_total, wc_get_price_decimals() );
 			}
 		}
 	}
@@ -1642,7 +1637,12 @@ function wc_get_price_including_tax( $product, $args = array() ) {
 /**
  * For a given product, and optionally price/qty, work out the price with tax excluded, based on store settings.
  *
+ * When prices include tax, the price before tax is the price, rounded to the price decimals, less its taxes, each
+ * rounded: £9.99 with 20% tax is £8.32, as the cart charges it. When tax is rounded at subtotal level, it is the price
+ * less its exact taxes (£8.325). Order lines need the exact amount: see InclusiveTaxSplit::get_order_line_price_before_tax().
+ *
  * @since  3.0.0
+ * @since  11.5.0 Rounds the price before tax of a price that includes tax, unless tax is rounded at subtotal level.
  * @param  WC_Product $product WC_Product object.
  * @param  array      $args Optional quantity, price, order, and tax location arguments.
  * @return float|string Price with tax excluded, or an empty string if price calculation failed.
@@ -1670,50 +1670,26 @@ function wc_get_price_excluding_tax( $product, $args = array() ) {
 	$line_price = $price * $qty;
 
 	if ( $product->is_taxable() && wc_prices_include_tax() ) {
-		$order       = ArrayUtil::get_value_or_default( $args, 'order' );
-		$customer_id = $order ? $order->get_customer_id() : 0;
-		$tax_rates   = false;
+		$tax_rates = InclusiveTaxSplit::get_product_tax_rates( $product, $args );
 
-		if ( apply_filters( 'woocommerce_adjust_non_base_location_prices', true ) ) {
-			$tax_rates = WC_Tax::get_base_tax_rates( $product->get_tax_class( 'unfiltered' ) );
-		} elseif ( $customer_id && empty( $args['tax_location']['country'] ) ) {
-			$customer  = wc_get_container()->get( LegacyProxy::class )->get_instance_of( WC_Customer::class, $customer_id );
-			$tax_rates = WC_Tax::get_rates( $product->get_tax_class(), $customer );
-		} elseif ( is_object( $order ) && method_exists( $order, 'get_taxable_location' ) ) {
-			$tax_location = $order->get_taxable_location( ! empty( $args['tax_location']['country'] ) ? $args['tax_location'] : array() );
-			if ( is_array( $tax_location ) && isset( $tax_location['country'] ) ) {
-				if ( $customer_id ) {
-					$customer  = wc_get_container()->get( LegacyProxy::class )->get_instance_of( WC_Customer::class, $customer_id );
-					$tax_rates = WC_Tax::get_rates_from_location(
-						$product->get_tax_class(),
-						array( $tax_location['country'], $tax_location['state'] ?? '', $tax_location['postcode'] ?? '', $tax_location['city'] ?? '' ),
-						$customer
-					);
-				} else {
-					$tax_rates = WC_Tax::find_rates(
-						array(
-							'country'   => $tax_location['country'],
-							'state'     => $tax_location['state'] ?? '',
-							'postcode'  => $tax_location['postcode'] ?? '',
-							'city'      => $tax_location['city'] ?? '',
-							'tax_class' => $product->get_tax_class(),
-						)
-					);
-				}
-			}
+		if ( 'yes' === get_option( 'woocommerce_tax_round_at_subtotal' ) ) {
+			$remove_taxes = WC_Tax::calc_tax( $line_price, $tax_rates, true );
+			$return_price = $line_price - array_sum( $remove_taxes ); // Unrounded since we're dealing with tax inclusive prices. Matches logic in cart-totals class. @see adjust_non_base_location_price.
+		} else {
+			$return_price = InclusiveTaxSplit::split( NumberUtil::round_amount( $line_price, wc_get_price_decimals() ), $tax_rates, wc_get_price_decimals() )[0];
 		}
-
-		// Fallback if no tax rates were determined.
-		if ( false === $tax_rates ) {
-			$tax_rates = WC_Tax::get_rates( $product->get_tax_class(), null );
-		}
-
-		$remove_taxes = WC_Tax::calc_tax( $line_price, $tax_rates, true );
-		$return_price = $line_price - array_sum( $remove_taxes ); // Unrounded since we're dealing with tax inclusive prices. Matches logic in cart-totals class. @see adjust_non_base_location_price.
 	} else {
 		$return_price = $line_price;
 	}
 
+	/**
+	 * Filters a product's price before tax.
+	 *
+	 * @since 3.0.0
+	 * @param float|int  $return_price Price before tax, for the quantity.
+	 * @param float|int  $qty          Quantity.
+	 * @param WC_Product $product      Product.
+	 */
 	return apply_filters( 'woocommerce_get_price_excluding_tax', $return_price, $qty, $product );
 }
 
