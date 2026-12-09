@@ -210,8 +210,10 @@ final class DatabaseTransaction {
 		$commit = $commit && ! self::$lost;
 		$level  = max( 0, $level );
 		if ( 0 === $level ) {
-			if ( ! self::query( $commit ? 'COMMIT' : 'ROLLBACK' ) && $commit && self::$watching ) {
-				self::$lost = true;
+			if ( ! self::query( $commit ? 'COMMIT' : 'ROLLBACK' ) && $commit ) {
+				// A failed COMMIT can leave the transaction open, and the next SET autocommit = 1 would commit it.
+				self::query( 'ROLLBACK', true );
+				self::$lost = self::$lost || self::$watching;
 			}
 		} else {
 			// A deadlock already dropped the savepoint, so rolling back to it is expected to fail.

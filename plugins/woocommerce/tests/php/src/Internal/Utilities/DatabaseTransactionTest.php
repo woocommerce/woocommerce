@@ -357,7 +357,7 @@ class DatabaseTransactionTest extends WC_Unit_Test_Case {
 
 		$this->assertWPError( $result );
 		$this->assertSame( 'woocommerce_transaction_rolled_back', $result->get_error_code() );
-		$this->assertSame( array( 'SELECT @@autocommit', 'SET autocommit = 0', 'START TRANSACTION', 'COMMIT', 'SET autocommit = 1' ), $this->statements );
+		$this->assertSame( array( 'SELECT @@autocommit', 'SET autocommit = 0', 'START TRANSACTION', 'COMMIT', 'ROLLBACK', 'SET autocommit = 1' ), $this->statements );
 	}
 
 	/**
