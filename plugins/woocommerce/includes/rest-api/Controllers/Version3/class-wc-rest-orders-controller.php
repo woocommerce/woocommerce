@@ -598,7 +598,7 @@ class WC_REST_Orders_Controller extends WC_REST_Orders_V2_Controller {
 	 * @since 11.5.0
 	 *
 	 * @param WC_Order $order The order.
-	 * @return array<string, list<array{id: string, label: string, type: string, value: string, raw_value: mixed}>>
+	 * @return array<string, list<array{id: string, label: string, type: string, value: string, raw_value: string|bool}>>
 	 */
 	private function get_additional_checkout_fields_for_response( WC_Order $order ): array {
 		/**
@@ -632,12 +632,40 @@ class WC_REST_Orders_Controller extends WC_REST_Orders_V2_Controller {
 					'label'     => (string) ( $field['label'] ?? '' ),
 					'type'      => (string) ( $field['type'] ?? '' ),
 					'value'     => is_scalar( $display_value ) ? (string) $display_value : '',
-					'raw_value' => $field['value'],
+					'raw_value' => $this->get_saved_additional_field_value( $order, $group, (string) $key, $field ),
 				);
 			}
 			$response[ $response_group ] = $items;
 		}
 
 		return $response;
+	}
+
+	/**
+	 * Get the value saved on the order for an additional checkout field, ignoring the order meta get filter.
+	 *
+	 * Checkbox values are returned as booleans. A missing or non-scalar saved value is returned as an empty string.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @param WC_Order $order The order.
+	 * @param string   $group The field group (billing|shipping|other).
+	 * @param string   $key   The field ID.
+	 * @param array    $field The field definition.
+	 * @return string|bool
+	 */
+	private function get_saved_additional_field_value( WC_Order $order, string $group, string $key, array $field ) {
+		$value = $order->get_meta( CheckoutFields::get_group_key( $group ) . $key, true, 'edit' );
+
+		if ( ! is_scalar( $value ) || '' === $value ) {
+			return '';
+		}
+
+		// Same conversion as CheckboxFieldType::from_storage(), which CheckoutFields doesn't expose.
+		if ( 'checkbox' === ( $field['type'] ?? '' ) ) {
+			return '1' === $value;
+		}
+
+		return (string) $value;
 	}
 }

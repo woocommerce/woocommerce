@@ -3322,4 +3322,61 @@ class WC_REST_Orders_Controller_Tests extends WC_REST_Unit_Test_Case {
 		$this->assertSame( array(), $fields['billing'], 'A field with an array value should not be listed.' );
 		$this->assertSame( 'Ground', $fields['shipping'][0]['value'], 'Fields with valid values should still be listed.' );
 	}
+
+	/**
+	 * Data provider for the filtered field value test, run with HPOS on and off.
+	 *
+	 * @return array[] Cases of HPOS enabled, value saved on the order and expected raw_value.
+	 */
+	public function provide_filtered_additional_field_cases(): array {
+		$saved_values = array(
+			'value saved'       => array( 'Leave at door', 'Leave at door' ),
+			'no value saved'    => array( null, '' ),
+			'array value saved' => array( array( 'x' ), '' ),
+		);
+
+		$hpos_modes = array(
+			'HPOS on'  => true,
+			'HPOS off' => false,
+		);
+
+		$cases = array();
+		foreach ( $hpos_modes as $hpos_label => $hpos_enabled ) {
+			foreach ( $saved_values as $saved_label => $saved_value ) {
+				$cases[ "$hpos_label, $saved_label" ] = array_merge( array( $hpos_enabled ), $saved_value );
+			}
+		}
+
+		return $cases;
+	}
+
+	/**
+	 * @testdox The value shows the filtered order meta, while raw_value keeps the value saved on the order.
+	 *
+	 * @dataProvider provide_filtered_additional_field_cases
+	 *
+	 * @param bool              $hpos_enabled       Whether HPOS is enabled.
+	 * @param string|array|null $saved_value        Value saved for the text field, or null to save nothing.
+	 * @param string            $expected_raw_value Expected raw_value in the response.
+	 */
+	public function test_additional_checkout_fields_raw_value_ignores_meta_filter( bool $hpos_enabled, $saved_value, string $expected_raw_value ): void {
+		$this->toggle_cot_feature_and_usage( $hpos_enabled );
+		$this->register_additional_checkout_fields();
+		$order = OrderHelper::create_order( $this->user );
+		if ( is_array( $saved_value ) ) {
+			$order->update_meta_data( CheckoutFields::get_group_key( 'other' ) . 'test/rest-notes', $saved_value );
+			$order->save();
+		} elseif ( null !== $saved_value ) {
+			Package::container()->get( CheckoutFields::class )->persist_field_for_order( 'test/rest-notes', $saved_value, $order, 'other', false );
+			$order->save();
+		}
+
+		add_filter( 'woocommerce_order_get_' . CheckoutFields::get_group_key( 'other' ) . 'test/rest-notes', fn() => 'Filtered note' );
+
+		$response = $this->server->dispatch( new WP_REST_Request( 'GET', '/wc/v3/orders/' . $order->get_id() ) );
+
+		$fields = $response->get_data()['additional_checkout_fields'];
+		$this->assertSame( 'Filtered note', $fields['order'][0]['value'], 'The value should show the filtered text.' );
+		$this->assertSame( $expected_raw_value, $fields['order'][0]['raw_value'], 'The raw_value should be the value saved on the order.' );
+	}
 }
