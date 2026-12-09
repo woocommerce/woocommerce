@@ -825,13 +825,8 @@ class ExtensibleAbilities {
 	/**
 	 * Register a callback that dispatches a side effect after the save of an
 	 * ability call, such as an email, an HTTP request or a charge. It runs once
-	 * per call, only when the change is final, and before the ability prepares
-	 * its response. "Save" means the save of the whole call, not of one object.
-	 *
-	 * When the call runs inside a transaction that a caller opened, the callback
-	 * waits until that transaction commits. The ability then returns its response
-	 * first, without what the callback changes, and an exception reaches the code
-	 * that commits. When the change rolls back, the callback does not run.
+	 * per call, after the ability commits its transaction, and before the ability
+	 * prepares its response. "Save" means the save of the whole call, not of one object.
 	 *
 	 * Call it inside the `woocommerce_extensible_abilities_init` action.
 	 * After-complete callbacks run only when the `extensible_abilities` feature is on,
