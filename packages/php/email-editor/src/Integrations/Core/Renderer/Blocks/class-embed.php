@@ -243,10 +243,7 @@ class Embed extends Abstract_Block_Renderer {
 	 * @return string Caption HTML or empty string.
 	 */
 	private function render_caption( string $block_content, Rendering_Context $rendering_context ): string {
-		// Quoted attribute values may contain ">", so the opening tag skips over them. Malformed quoting
-		// falls back to the first ">", so the caption is still kept.
-		if ( ! preg_match( '/(<figcaption\b(?:[^>"\']|"[^"]*"|\'[^\']*\')*>)(.*?)<\/figcaption>/is', $block_content, $matches )
-			&& ! preg_match( '/(<figcaption\b[^>]*>)(.*?)<\/figcaption>/is', $block_content, $matches ) ) {
+		if ( ! preg_match( '/(<figcaption[^>]*>)(.*?)<\/figcaption>/is', $block_content, $matches ) ) {
 			return '';
 		}
 
@@ -255,7 +252,7 @@ class Embed extends Abstract_Block_Renderer {
 			return '';
 		}
 
-		$text_align = $this->get_caption_text_align( $matches[1] ) ?? $rendering_context->get_default_text_align();
+		$text_align = $this->get_caption_text_align( $matches[1], $rendering_context ) ?? $rendering_context->get_default_text_align();
 
 		return '<div class="wp-element-caption" style="text-align: ' . esc_attr( $text_align ) . '; margin-top: 8px;">' . Html_Processing_Helper::sanitize_caption_html( $caption ) . '</div>';
 	}
@@ -263,26 +260,23 @@ class Embed extends Abstract_Block_Renderer {
 	/**
 	 * Get the text alignment the figcaption sets itself, from its inline style or a has-text-align-* class.
 	 *
-	 * @param string $figcaption_tag The figcaption opening tag.
+	 * @param string            $figcaption_tag The figcaption opening tag.
+	 * @param Rendering_Context $rendering_context Rendering context.
 	 * @return string|null Text alignment (left, center or right), or null when the caption sets none.
 	 */
-	private function get_caption_text_align( string $figcaption_tag ): ?string {
+	private function get_caption_text_align( string $figcaption_tag, Rendering_Context $rendering_context ): ?string {
 		$html = new \WP_HTML_Tag_Processor( $figcaption_tag );
 		if ( ! $html->next_tag( array( 'tag_name' => 'figcaption' ) ) ) {
 			return null;
 		}
 
-		$alignments = array( 'left', 'center', 'right' );
 		$style      = $html->get_attribute( 'style' );
-		if ( is_string( $style ) ) {
-			$text_align = array_change_key_case( Styles_Helper::parse_styles_to_array( $style ) )['text-align'] ?? '';
-			$text_align = strtolower( trim( str_ireplace( '!important', '', $text_align ) ) );
-			if ( in_array( $text_align, $alignments, true ) ) {
-				return $text_align;
-			}
+		$text_align = is_string( $style ) ? $rendering_context->sanitize_text_align( Styles_Helper::parse_styles_to_array( $style )['text-align'] ?? null ) : null;
+		if ( null !== $text_align ) {
+			return $text_align;
 		}
 
-		foreach ( $alignments as $alignment ) {
+		foreach ( array( 'left', 'center', 'right' ) as $alignment ) {
 			if ( $html->has_class( 'has-text-align-' . $alignment ) ) {
 				return $alignment;
 			}

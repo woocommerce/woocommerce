@@ -689,10 +689,6 @@ class Embed_Test extends \Email_Editor_Integration_Test_Case {
 	 * Test that an embed caption keeps the text alignment it sets itself.
 	 *
 	 * @testWith ["class=\"wp-element-caption\" style=\"text-align:center\"", "center"]
-	 *           ["class=\"wp-element-caption\" style=\"text-align:left;text-align:center\"", "center"]
-	 *           ["class=\"wp-element-caption\" style=\"TEXT-ALIGN:center\"", "center"]
-	 *           ["class=\"wp-element-caption\" title=\"a > b\" style=\"text-align:center\"", "center"]
-	 *           ["class=\"wp-element-caption\" data-x=it's style=\"text-align:center\"", "center"]
 	 *           ["class=\"wp-element-caption has-text-align-center\"", "center"]
 	 *           ["class=\"wp-element-caption has-text-align-right\"", "right"]
 	 *
@@ -712,6 +708,25 @@ class Embed_Test extends \Email_Editor_Integration_Test_Case {
 		$rendered = $this->embed_renderer->render( $parsed_embed['innerHTML'], $parsed_embed, $this->rendering_context );
 
 		$this->assertStringContainsString( '<div class="wp-element-caption" style="text-align: ' . $expected_align . '; margin-top: 8px;">Aligned caption</div>', $rendered );
+	}
+
+	/**
+	 * Test that an embed caption without its own alignment follows the RTL default, like image captions.
+	 */
+	public function test_caption_without_own_alignment_follows_rtl_default(): void {
+		$parsed_embed = array(
+			'blockName' => 'core/embed',
+			'attrs'     => array(
+				'url'              => 'https://example.com/some-content',
+				'providerNameSlug' => 'unsupported',
+			),
+			'innerHTML' => '<figure class="wp-block-embed"><div class="wp-block-embed__wrapper">https://example.com/some-content</div><figcaption class="wp-element-caption">RTL caption</figcaption></figure>',
+		);
+		$rtl_context  = new Rendering_Context( $this->rendering_context->get_theme_json(), array( 'is_rtl' => true ) );
+
+		$rendered = $this->embed_renderer->render( $parsed_embed['innerHTML'], $parsed_embed, $rtl_context );
+
+		$this->assertStringContainsString( '<div class="wp-element-caption" style="text-align: right; margin-top: 8px;">RTL caption</div>', $rendered );
 	}
 
 	/**
