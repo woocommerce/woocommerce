@@ -441,6 +441,7 @@ class Post_Template extends Abstract_Block_Renderer {
 	 * Set the `<img>` the processor is on to the given width, scaling its stored height to keep the
 	 * aspect ratio in clients that read the attributes (Outlook). Without a usable stored width and
 	 * height there's no ratio to scale by, so the height is dropped and left to `height: auto`.
+	 * A fixed px size in the inline style (a resized Image block saves one) is narrowed to match.
 	 *
 	 * @param \WP_HTML_Tag_Processor $html Processor positioned on an `<img>`.
 	 * @param int                    $width Target width in px.
@@ -448,6 +449,7 @@ class Post_Template extends Abstract_Block_Renderer {
 	private function set_image_width( \WP_HTML_Tag_Processor $html, int $width ): void {
 		$raw_width  = $html->get_attribute( 'width' );
 		$raw_height = $html->get_attribute( 'height' );
+		$this->scale_style_size( $html, is_string( $raw_width ) ? Styles_Helper::parse_value( $raw_width ) : 0.0, $width );
 		if ( is_string( $raw_width ) && is_numeric( $raw_width ) && (float) $raw_width > 0 && is_string( $raw_height ) && is_numeric( $raw_height ) && (float) $raw_height > 0 ) {
 			Html_Processing_Helper::scale_height_attribute( $html, (float) $width );
 		} else {
@@ -455,6 +457,43 @@ class Post_Template extends Abstract_Block_Renderer {
 		}
 
 		$html->set_attribute( 'width', (string) $width );
+	}
+
+	/**
+	 * Narrow a px `width` in the inline style of the `<img>` the processor is on to the target width,
+	 * and scale a px `height` by the same factor so CSS clients agree with the attributes. The factor
+	 * comes from the style's width, else the stored `width` attribute. Other styles are left alone.
+	 *
+	 * @param \WP_HTML_Tag_Processor $html Processor positioned on an `<img>`.
+	 * @param float                  $stored_width The image's stored `width` attribute, or 0.
+	 * @param int                    $width Target width in px.
+	 */
+	private function scale_style_size( \WP_HTML_Tag_Processor $html, float $stored_width, int $width ): void {
+		$style = $html->get_attribute( 'style' );
+		if ( ! is_string( $style ) || '' === $style ) {
+			return;
+		}
+
+		$styles      = Styles_Helper::parse_styles_to_array( $style );
+		$is_px       = static fn( $value ): bool => is_string( $value ) && 'px' === substr( trim( $value ), -2 );
+		$style_width = $is_px( $styles['width'] ?? null ) ? Styles_Helper::parse_value( $styles['width'] ) : 0.0;
+		$from_width  = $style_width > 0 ? $style_width : $stored_width;
+		if ( $from_width <= $width || ( $style_width <= 0 && ! $is_px( $styles['height'] ?? null ) ) ) {
+			return;
+		}
+
+		if ( $style_width > 0 ) {
+			$styles['width'] = $width . 'px';
+		}
+		if ( $is_px( $styles['height'] ?? null ) ) {
+			$styles['height'] = max( 1, (int) round( Styles_Helper::parse_value( $styles['height'] ) * $width / $from_width ) ) . 'px';
+		}
+
+		$updated = '';
+		foreach ( $styles as $property => $value ) {
+			$updated .= $property . ':' . $value . ';';
+		}
+		$html->set_attribute( 'style', $updated );
 	}
 
 	/**
