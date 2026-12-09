@@ -685,4 +685,47 @@ class Woocommerce_Analytics_Test extends BaseTestCase {
 		);
 	}
 
+	/**
+	 * Tracking starts only on WooCommerce 7.5 or later.
+	 *
+	 * The version constants cannot be undefined, so each case runs in its own process.
+	 *
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 * @dataProvider woocommerce_versions
+	 *
+	 * @param string $version  WooCommerce version.
+	 * @param bool   $supported Whether the version passes the minimum version check.
+	 */
+	#[RunInSeparateProcess]
+	#[PreserveGlobalState( false )]
+	#[DataProvider( 'woocommerce_versions' )]
+	public function test_should_track_store_requires_woocommerce_7_5( string $version, bool $supported ): void {
+		define( 'WC_PLUGIN_FILE', WP_PLUGIN_DIR . '/woocommerce/woocommerce.php' );
+		define( 'WC_VERSION', $version );
+		class_alias( WooCommerce_Test_Double::class, 'WooCommerce' );
+		update_option( 'active_plugins', array( 'woocommerce/woocommerce.php' ) );
+
+		Woocommerce_Analytics::should_track_store();
+
+		// The speed module check is registered right after the version check passes.
+		$this->assertSame(
+			$supported,
+			false !== has_action( 'admin_init', array( Woocommerce_Analytics::class, 'maybe_update_proxy_speed_module' ) )
+		);
+	}
+
+	/**
+	 * WooCommerce versions around the minimum.
+	 *
+	 * @return array
+	 */
+	public static function woocommerce_versions(): array {
+		return array(
+			'3.0'   => array( '3.0', false ),
+			'7.4.1' => array( '7.4.1', false ),
+			'7.5.0' => array( '7.5.0', true ),
+			'10.4'  => array( '10.4', true ),
+		);
+	}
 }

@@ -132,7 +132,7 @@ class Woocommerce_Analytics {
 
 	/**
 	 * WooCommerce Analytics is only available to Jetpack connected WooCommerce stores
-	 * with WooCommerce version 3.0 or higher
+	 * with WooCommerce version 7.5 or higher
 	 *
 	 * @return bool
 	 */
@@ -155,7 +155,7 @@ class Woocommerce_Analytics {
 			return false;
 		}
 		// Ensure the WooCommerce class exists and is a valid version.
-		$minimum_woocommerce_active = class_exists( 'WooCommerce' ) && version_compare( \WC_VERSION, '3.0', '>=' );
+		$minimum_woocommerce_active = class_exists( 'WooCommerce' ) && version_compare( \WC_VERSION, '7.5', '>=' );
 		if ( ! $minimum_woocommerce_active ) {
 			return false;
 		}

@@ -31,14 +31,14 @@ add_action(
 
 The package only starts tracking when:
 
--   WooCommerce 3.0 or higher is active and installed
+-   WooCommerce 7.5 or higher is active and installed
 -   Jetpack is connected (Phase 1 requirement — will be decoupled in Phase 2)
 -   In site page context (not admin, ajax, xmlrpc, login, feed, cli, etc.)
 
 ### Requirements
 
 -   WordPress 5.0+
--   WooCommerce 3.0+
+-   WooCommerce 7.5+
 -   PHP 7.4+
 
 ### Package Installation
