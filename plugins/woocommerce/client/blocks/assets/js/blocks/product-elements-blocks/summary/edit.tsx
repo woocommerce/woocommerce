@@ -146,7 +146,9 @@ const Edit = ( {
 	context,
 	setAttributes,
 }: EditProps ): JSX.Element => {
-	const blockProps = useBlockProps();
+	const blockProps = useBlockProps( {
+		className: 'wc-block-components-product-summary',
+	} );
 	const {
 		showDescriptionIfEmpty,
 		showLink,
@@ -175,14 +177,7 @@ const Edit = ( {
 					isDescendentOfSingleProductTemplate
 				}
 				product={ product }
-			>
-				{ ! isDescendantOfAllProducts && showLink && (
-					<LinkToDescription
-						linkText={ linkText }
-						setAttributes={ setAttributes }
-					/>
-				) }
-			</Block>
+			/>
 			<InspectorControls>
 				<ToolsPanel
 					label={ __( 'Settings', 'woocommerce' ) }
@@ -207,6 +202,12 @@ const Edit = ( {
 					) }
 				</ToolsPanel>
 			</InspectorControls>
+			{ ! isDescendantOfAllProducts && showLink && (
+				<LinkToDescription
+					linkText={ linkText }
+					setAttributes={ setAttributes }
+				/>
+			) }
 		</div>
 	);
 };

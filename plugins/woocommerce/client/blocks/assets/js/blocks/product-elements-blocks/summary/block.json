@@ -34,16 +34,22 @@
 		"interactivity": {
 			"clientNavigation": true
 		},
+		"__experimentalStyle": {
+			"spacing": {
+				"margin": {
+					"bottom": "12px"
+				}
+			}
+		},
 		"color": {
 			"text": true,
 			"background": true,
 			"link": true,
-			"__experimentalSkipSerialization": [ "text", "background" ]
+			"gradients": true
 		},
 		"spacing": {
 			"margin": true,
-			"padding": true,
-			"__experimentalSkipSerialization": true
+			"padding": true
 		},
 		"typography": {
 			"fontSize": true,
@@ -55,7 +61,6 @@
 			"__experimentalTextTransform": true,
 			"__experimentalTextDecoration": true,
 			"__experimentalLetterSpacing": true,
-			"__experimentalSkipSerialization": true,
 			"__experimentalDefaultControls": {
 				"fontSize": true
 			}
@@ -65,7 +70,6 @@
 			"radius": true,
 			"style": true,
 			"width": true,
-			"__experimentalSkipSerialization": true,
 			"__experimentalDefaultControls": {
 				"color": true,
 				"radius": true,

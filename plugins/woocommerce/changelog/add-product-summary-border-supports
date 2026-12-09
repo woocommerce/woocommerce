@@ -1,4 +1,4 @@
 Significance: minor
 Type: enhancement
 
-Add border settings to the Product Summary block, and show its spacing and other styles once in the editor, as on the store.
+Add border and gradient settings to the Product Summary block, show its styles once in the editor, and fix border radius presets not showing on the store.

@@ -4,7 +4,6 @@
 import type { BlockEditProps } from '@wordpress/blocks';
 import type { ProductQueryContext as Context } from '@woocommerce/blocks/product-query/types';
 import type { CSSProperties } from '@wordpress/element';
-import type { ReactNode } from 'react';
 import type { ProductEntityResponse } from '@woocommerce/entities';
 
 export interface Attributes {
@@ -34,5 +33,4 @@ export type BlockProps = Attributes & {
 	product?: ProductEntityResponse | null | undefined;
 	isAdmin?: boolean;
 	isDescendentOfSingleProductTemplate?: boolean;
-	children?: ReactNode;
 };

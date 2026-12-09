@@ -65,14 +65,15 @@ const Block = ( props: BlockProps ): JSX.Element | null => {
 		isDescendentOfSingleProductTemplate,
 		product: productEntity,
 		isAdmin,
-		children,
 	} = props;
 	const { parentClassName } = useInnerBlockLayoutContext();
 	const { product } = useProductDataContext( {
 		product: productEntity,
 		isAdmin,
 	} );
-	const styleProps = useStyleProps( props );
+	// In the editor, the block wrapper is the styled summary element, as on
+	// the store, so the content inside it gets no classes or styles of its own.
+	const styleProps = useStyleProps( isAdmin ? {} : props );
 
 	// The attributes of this block have been updated. There's migration
 	// implemented with Deprecation API but it doesn't have an effect
@@ -98,21 +99,20 @@ const Block = ( props: BlockProps ): JSX.Element | null => {
 	const source = product ? getSource( product, showDescriptionIfEmpty ) : '';
 	const maxLength = summaryLength || Infinity;
 
-	const summaryClassName = 'wc-block-components-product-summary';
+	const summaryClassName = isAdmin
+		? undefined
+		: 'wc-block-components-product-summary';
+	const ownClassName = isAdmin ? undefined : className;
 
 	if ( isDescendentOfSingleProductTemplate ) {
 		return (
-			<div
-				className={ clsx( summaryClassName, styleProps.className ) }
-				style={ styleProps.style }
-			>
+			<div className={ summaryClassName }>
 				<p>
 					{ __(
 						'This block displays the product summary and all its customizations.',
 						'woocommerce'
 					) }
 				</p>
-				{ children }
 			</div>
 		);
 	}
@@ -120,7 +120,7 @@ const Block = ( props: BlockProps ): JSX.Element | null => {
 	if ( ! product ) {
 		return (
 			<div
-				className={ clsx( className, summaryClassName, {
+				className={ clsx( ownClassName, summaryClassName, {
 					'wp-block-woocommerce-product-summary':
 						isDescendantOfAllProducts,
 					[ `${ parentClassName }__product-summary` ]:
@@ -132,38 +132,8 @@ const Block = ( props: BlockProps ): JSX.Element | null => {
 
 	if ( ! source ) {
 		return isDescendantOfAllProducts ? null : (
-			<div
-				className={ clsx( summaryClassName, styleProps.className ) }
-				style={ styleProps.style }
-			>
+			<div className={ summaryClassName }>
 				<p>{ __( 'No product summary to show.', 'woocommerce' ) }</p>
-				{ children }
-			</div>
-		);
-	}
-
-	const summaryProps = {
-		className: clsx( className, styleProps.className, summaryClassName, {
-			'wp-block-woocommerce-product-summary': isDescendantOfAllProducts,
-			[ `${ parentClassName }__product-summary` ]: parentClassName,
-		} ),
-		style: styleProps.style,
-	};
-	const summary = (
-		<Summary
-			source={ source }
-			maxLength={ maxLength }
-			countType={ blocksConfig.wordCountType || 'words' }
-		/>
-	);
-
-	// The editor passes the "Read more" link as children. It goes inside the
-	// styled element, as the storefront renders it.
-	if ( children ) {
-		return (
-			<div { ...summaryProps }>
-				{ summary }
-				{ children }
 			</div>
 		);
 	}
@@ -171,10 +141,21 @@ const Block = ( props: BlockProps ): JSX.Element | null => {
 	return (
 		<>
 			<Summary
-				{ ...summaryProps }
+				className={ clsx(
+					ownClassName,
+					styleProps.className,
+					summaryClassName,
+					{
+						'wp-block-woocommerce-product-summary':
+							isDescendantOfAllProducts,
+						[ `${ parentClassName }__product-summary` ]:
+							parentClassName,
+					}
+				) }
 				source={ source }
 				maxLength={ maxLength }
 				countType={ blocksConfig.wordCountType || 'words' }
+				style={ styleProps.style }
 			/>
 			{ isDescendantOfAllProducts &&
 			showLink &&
