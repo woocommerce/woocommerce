@@ -1,0 +1,4 @@
+Significance: minor
+Type: changed
+
+Require WooCommerce 7.5 or later; stores on older versions no longer send WooCommerce Analytics events.
