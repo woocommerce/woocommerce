@@ -12,6 +12,8 @@ use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\DomainAbilityHelpers;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\OrderAbilityTrait;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\OrderEditTrait;
+use Automattic\WooCommerce\Internal\Email\HeldEmails;
+use Automattic\WooCommerce\Internal\Utilities\DatabaseTransaction;
 use Automattic\WooCommerce\Internal\Utilities\Users;
 
 defined( 'ABSPATH' ) || exit;
@@ -104,6 +106,38 @@ class OrderCreate extends ActionableAbility {
 	 */
 	protected function is_extensible(): bool {
 		return false;
+	}
+
+	/**
+	 * Create the order and hold the transactional emails its save triggers until the order is saved, so a rollback
+	 * drops them. Without a transaction nothing rolls back, so the emails go out at once.
+	 *
+	 * @param mixed $input Ability input.
+	 * @return mixed The ability output, or a WP_Error.
+	 * @throws \Throwable What the call throws, after its emails are dropped.
+	 */
+	public function execute_change( $input = null ) {
+		if ( ! DatabaseTransaction::is_enabled() ) {
+			return parent::execute_change( $input );
+		}
+
+		$held_emails = wc_get_container()->get( HeldEmails::class );
+		$held_emails->start();
+		try {
+			$result = parent::execute_change( $input );
+		} catch ( \Throwable $e ) {
+			$held_emails->drop();
+			throw $e;
+		}
+
+		$error_data = is_wp_error( $result ) ? $result->get_error_data() : null;
+		if ( is_wp_error( $result ) && empty( $error_data['saved'] ) ) {
+			$held_emails->drop();
+		} else {
+			$held_emails->release();
+		}
+
+		return $result;
 	}
 
 	/**
