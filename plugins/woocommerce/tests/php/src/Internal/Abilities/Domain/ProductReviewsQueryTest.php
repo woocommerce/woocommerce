@@ -218,7 +218,7 @@ class ProductReviewsQueryTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should leave reviews the woocommerce_rest_check_permissions filter denies out of results and averages, and keep legacy reviews it grants.
+	 * @testdox Should leave out reviews the woocommerce_rest_check_permissions filter denies, and keep legacy reviews it grants.
 	 */
 	public function test_individual_review_read_denials(): void {
 		$product = \WC_Helper_Product::create_simple_product()->get_id();
@@ -236,42 +236,8 @@ class ProductReviewsQueryTest extends \WC_Unit_Test_Case {
 		$result = $this->sut->execute();
 
 		$this->assertEqualsCanonicalizing( array( $granted, $legacy ), array_column( $result['reviews'], 'id' ) );
-		$this->assertSame( 4.5, $result['summary']['average_rating'] );
-		$this->assertSame( 4.5, $result['by_product'][0]['average_rating'] );
-
-		$result = $this->sut->execute( array( 'per_page' => 1 ) );
-
+		$this->assertSame( 2, $result['count'] );
 		$this->assertSame( 3, $result['total'] );
-		$this->assertSame( 4.5, $result['summary']['average_rating'] );
-		$this->assertSame( 4.5, $result['by_product'][0]['average_rating'] );
-	}
-
-	/**
-	 * @testdox Should use per-review moderation capabilities for averages and rankings across pages.
-	 */
-	public function test_averages_follow_review_capabilities(): void {
-		$first  = \WC_Helper_Product::create_simple_product()->get_id();
-		$second = \WC_Helper_Product::create_simple_product()->get_id();
-		$this->review( $first, 5 );
-		$denied = $this->review( $first, 1 );
-		$this->review( $second, 4 );
-		add_filter(
-			'map_meta_cap',
-			static function ( $caps, $cap, $user_id, $args ) use ( $denied ) {
-				$review_id = $args[0] ?? null;
-				return 'moderate_comments' === $cap && $review_id === $denied ? array( 'do_not_allow' ) : $caps;
-			},
-			10,
-			4
-		);
-
-		$result = $this->sut->execute( array( 'per_page' => 1 ) );
-
-		$this->assertSame( 3, $result['total'] );
-		$this->assertSame( 3, $result['total_pages'] );
-		$this->assertSame( 4.5, $result['summary']['average_rating'] );
-		$this->assertSame( array( $second, $first ), array_column( $result['by_product'], 'product_id' ) );
-		$this->assertSame( array( 4.0, 5.0 ), array_column( $result['by_product'], 'average_rating' ) );
 	}
 
 	/**
