@@ -3,6 +3,7 @@ declare( strict_types = 1 );
 
 namespace Automattic\WooCommerce\StoreApi\Utilities\Ucp;
 
+use Automattic\WooCommerce\StoreApi\Utilities\JsonWebToken;
 use Automattic\WooCommerce\Utilities\FeaturesUtil;
 
 /**
@@ -43,6 +44,80 @@ class Utils {
 	 * Extension of the cart and checkout capabilities that takes discount codes.
 	 */
 	const CAPABILITY_DISCOUNT = 'dev.ucp.shopping.discount';
+
+	/**
+	 * How long a cart or checkout id lasts from creation, in seconds.
+	 *
+	 * @return int
+	 */
+	public static function session_lifetime(): int {
+		/**
+		 * Filters how long a UCP cart or checkout id lasts from creation, in seconds.
+		 *
+		 * Keep it at or below the lifetime of the `continue_url` link, which is 48 hours from the response
+		 * that carried it unless `wc_session_expiration` changes it. Above that, a link the buyer was given
+		 * earlier stops opening the cart while the id still works.
+		 *
+		 * @since 11.4.0
+		 *
+		 * @param int $seconds Lifetime, raised to one minute if shorter. Default three hours.
+		 */
+		$lifetime = (int) apply_filters( 'woocommerce_ucp_session_lifetime', 3 * HOUR_IN_SECONDS );
+
+		// The floor keeps a token from expiring within the request that minted it.
+		return $lifetime > 0 ? max( MINUTE_IN_SECONDS, $lifetime ) : 3 * HOUR_IN_SECONDS;
+	}
+
+	/**
+	 * Mint the id of a cart or checkout session.
+	 *
+	 * Signed with a secret of its own, so it is no Store API `Cart-Token` and no `session` link token.
+	 *
+	 * @param string $customer_id Key of the WooCommerce session the id addresses.
+	 * @param int    $expiration Unix time the id stops working.
+	 * @return string
+	 */
+	public static function session_id( string $customer_id, int $expiration ): string {
+		return JsonWebToken::create(
+			array(
+				'user_id' => $customer_id,
+				'exp'     => $expiration,
+				'iss'     => 'ucp',
+			),
+			self::session_id_secret()
+		);
+	}
+
+	/**
+	 * Read the session key and expiry out of a cart or checkout id.
+	 *
+	 * @param string $id Cart or checkout id.
+	 * @return array{user_id: string, exp: int} Both empty unless the id is signed here and has not expired.
+	 */
+	public static function session_id_payload( string $id ): array {
+		$payload = JsonWebToken::validate( $id, self::session_id_secret() ) ? ( JsonWebToken::get_parts( $id )->payload ?? null ) : null;
+
+		if ( 'ucp' !== ( $payload->iss ?? '' ) ) {
+			return array(
+				'user_id' => '',
+				'exp'     => 0,
+			);
+		}
+
+		return array(
+			'user_id' => (string) ( $payload->user_id ?? '' ),
+			'exp'     => (int) ( $payload->exp ?? 0 ),
+		);
+	}
+
+	/**
+	 * Secret the cart and checkout ids are signed with.
+	 *
+	 * @return string
+	 */
+	private static function session_id_secret(): string {
+		return 'ucp@' . wp_salt();
+	}
 
 	/**
 	 * Whether the UCP routes are registered.

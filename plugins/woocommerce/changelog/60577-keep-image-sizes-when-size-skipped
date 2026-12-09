@@ -1,4 +1,0 @@
-Significance: patch
-Type: fix
-
-Stop product images from losing their stored sizes on stores where a plugin or theme skips WooCommerce image sizes.

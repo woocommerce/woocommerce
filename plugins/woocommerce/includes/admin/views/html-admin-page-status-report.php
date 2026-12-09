@@ -1107,7 +1107,7 @@ if ( 0 < $mu_plugins_count ) :
 			<td class="help"><?php echo wc_help_tip( esc_html__( 'The installed version of the current active theme.', 'woocommerce' ) ); ?></td>
 			<td>
 				<?php
-				if ( version_compare( $theme['version'], $theme['version_latest'], '<' ) ) {
+				if ( ! empty( $theme['version_latest'] ) && version_compare( $theme['version'], $theme['version_latest'], '<' ) ) {
 					/* translators: 1: current version. 2: latest version */
 					echo esc_html( sprintf( __( '%1$s (update to version %2$s is available)', 'woocommerce' ), $theme['version'], $theme['version_latest'] ) );
 				} else {
@@ -1147,7 +1147,7 @@ if ( 0 < $mu_plugins_count ) :
 				<td>
 					<?php
 					echo esc_html( $theme['parent_version'] );
-					if ( version_compare( $theme['parent_version'], $theme['parent_version_latest'], '<' ) ) {
+					if ( ! empty( $theme['parent_version_latest'] ) && version_compare( $theme['parent_version'], $theme['parent_version_latest'], '<' ) ) {
 						/* translators: %s: parent theme latest version */
 						echo ' &ndash; <strong style="color:red;">' . sprintf( esc_html__( '%s is available', 'woocommerce' ), esc_html( $theme['parent_version_latest'] ) ) . '</strong>';
 					}
@@ -1180,7 +1180,9 @@ if ( 0 < $mu_plugins_count ) :
 			<td class="help"><?php echo wc_help_tip( esc_html__( 'Displays whether or not the current active theme declares WooCommerce support.', 'woocommerce' ) ); ?></td>
 			<td>
 				<?php
-				if ( ! $theme['has_woocommerce_support'] ) {
+				if ( isset( $theme['is_block_theme'] ) && $theme['is_block_theme'] ) {
+					echo '<mark class="yes"><span class="dashicons dashicons-yes"></span> ' . esc_html__( 'Block themes support WooCommerce', 'woocommerce' ) . '</mark>';
+				} elseif ( ! $theme['has_woocommerce_support'] ) {
 					echo '<mark class="error"><span class="dashicons dashicons-warning"></span> ' . esc_html__( 'Not declared', 'woocommerce' ) . '</mark>';
 				} else {
 					echo '<mark class="yes"><span class="dashicons dashicons-yes"></span></mark>';

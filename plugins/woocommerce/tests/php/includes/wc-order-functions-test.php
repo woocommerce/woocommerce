@@ -18,6 +18,134 @@ use Automattic\WooCommerce\Utilities\OrderUtil;
  */
 class WC_Order_Functions_Test extends \WC_Unit_Test_Case {
 	/**
+	 * @testdox Gateway refunds survive subsequent processing failures without another gateway call.
+	 *
+	 * @dataProvider data_provider_refund_payment_failures
+	 * @param string $stage Failure stage.
+	 */
+	public function test_wc_create_refund_payment_failures( string $stage ): void {
+		$order = WC_Helper_Order::create_order();
+		$order->set_total( 100 );
+		$order->set_payment_method( 'issue_71705' );
+		$order->save();
+
+		$gateway           = $this->getMockBuilder( WC_Payment_Gateway::class )->disableOriginalConstructor()->onlyMethods( array( 'supports', 'process_refund' ) )->getMock();
+		$gateway->id       = 'issue_71705';
+		$controller        = WC_Payment_Gateways::instance();
+		$original_gateways = $controller->payment_gateways();
+
+		$controller->payment_gateways[ $gateway->id ] = $gateway;
+		$gateway->method( 'supports' )->willReturn( true );
+		$manual = 'manual' === $stage;
+		$gateway->expects( $manual ? $this->never() : $this->once() )
+			->method( 'process_refund' )
+			->willReturn( 'rejected' === $stage ? new WP_Error( 'rejected', 'Gateway rejected refund' ) : true );
+
+		$hooks   = array(
+			'paid_save'    => 'woocommerce_before_order_refund_object_save',
+			'parent_save'  => 'woocommerce_before_order_object_save',
+			'notification' => 'woocommerce_order_partially_refunded',
+			'manual'       => 'woocommerce_order_partially_refunded',
+			'note_error'   => 'woocommerce_order_partially_refunded',
+		);
+		$failure = static function ( $value ) use ( $stage ) {
+			if ( 'paid_save' === $stage && ! $value->get_refunded_payment( 'edit' ) ) {
+				return;
+			}
+			throw new Exception( 'Synthetic refund processing failure' );
+		};
+		if ( isset( $hooks[ $stage ] ) ) {
+			add_filter( $hooks[ $stage ], $failure );
+		}
+		$note_failure = static function ( $data ) {
+			if ( false !== strpos( $data['comment_content'], 'Do not refund again.' ) ) {
+				throw new Error( 'Synthetic order note error' );
+			}
+			return $data;
+		};
+		if ( 'note_error' === $stage ) {
+			add_filter( 'woocommerce_new_order_note_data', $note_failure );
+		}
+
+		try {
+			$result = wc_create_refund(
+				array(
+					'order_id'       => $order->get_id(),
+					'amount'         => 25,
+					'refund_payment' => ! $manual,
+				)
+			);
+		} finally {
+			if ( isset( $hooks[ $stage ] ) ) {
+				remove_filter( $hooks[ $stage ], $failure );
+			}
+			$controller->payment_gateways = $original_gateways;
+			remove_filter( 'woocommerce_new_order_note_data', $note_failure );
+		}
+
+		$fresh_order = wc_get_order( $order->get_id() );
+		$refunds     = $fresh_order->get_refunds();
+		$warnings    = array_values(
+			array_filter(
+				wc_get_order_notes( array( 'order_id' => $order->get_id() ) ),
+				static function ( $note ) {
+					return false !== strpos( $note->content, 'Do not refund again.' );
+				}
+			)
+		);
+		if ( $manual || 'rejected' === $stage ) {
+			$this->assertWPError( $result );
+			$this->assertNotSame( 'woocommerce_refund_post_payment_error', $result->get_error_code() );
+			$this->assertCount( 0, $refunds, 'A failed or manual refund must retain the existing cleanup behavior.' );
+			$this->assertEquals( 0, $fresh_order->get_total_refunded() );
+			$this->assertCount( 0, $warnings, 'Unpaid refunds must not leave a gateway-success warning.' );
+			return;
+		}
+
+		$this->assertCount( 1, $refunds, 'Exactly one refund must remain after the gateway accepts it.' );
+		$refund = reset( $refunds );
+		$this->assertEquals( 25, $fresh_order->get_total_refunded() );
+		$this->assertEquals( 75, $fresh_order->get_remaining_refund_amount() );
+		$this->assertSame( 'paid_save' !== $stage, $refund->get_refunded_payment( 'edit' ) );
+		if ( 'success' === $stage ) {
+			$this->assertInstanceOf( WC_Order_Refund::class, $result );
+			$this->assertCount( 0, $warnings, 'Successful processing must not leave a failure warning.' );
+			return;
+		}
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'woocommerce_refund_post_payment_error', $result->get_error_code() );
+		$this->assertSame( $refund->get_id(), $result->get_error_data()['refund_id'] );
+		$this->assertTrue( $result->get_error_data()['refunded_payment'] );
+		$this->assertStringContainsString( 'Do not refund again.', $result->get_error_message() );
+		$this->assertStringContainsString( 'Synthetic refund processing failure', $result->get_error_message(), 'A note failure must not replace the original error.' );
+		if ( 'note_error' === $stage ) {
+			$this->assertCount( 0, $warnings, 'The simulated note failure must not prevent returning the payment outcome.' );
+		} else {
+			$this->assertCount( 1, $warnings, 'The order must retain exactly one warning for the failed refund processing.' );
+			$this->assertSame( $result->get_error_message(), $warnings[0]->content );
+			$this->assertFalse( $warnings[0]->customer_note, 'The failure warning must be private, not sent to the customer.' );
+		}
+	}
+
+	/**
+	 * Refund processing outcomes.
+	 *
+	 * @return array
+	 */
+	public static function data_provider_refund_payment_failures(): array {
+		return array(
+			'success'                    => array( 'success' ),
+			'gateway rejection'          => array( 'rejected' ),
+			'paid save fails'            => array( 'paid_save' ),
+			'parent save fails'          => array( 'parent_save' ),
+			'notification fails'         => array( 'notification' ),
+			'manual refund'              => array( 'manual' ),
+			'note callback throws error' => array( 'note_error' ),
+		);
+	}
+
+	/**
 	 * Test that wc_restock_refunded_items() preserves order item stock metadata.
 	 */
 	public function test_wc_restock_refunded_items_stock_metadata() {
@@ -65,7 +193,7 @@ class WC_Order_Functions_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * Test update_total_sales_counts and check total_sales after order reflection.
+	 * @testdox Should update total sales exactly once across order status transitions.
 	 *
 	 * Tests the fix for issue #23796
 	 */
@@ -73,7 +201,7 @@ class WC_Order_Functions_Test extends \WC_Unit_Test_Case {
 
 		$product_id = WC_Helper_Product::create_simple_product()->get_id();
 
-		WC()->cart->add_to_cart( $product_id );
+		WC()->cart->add_to_cart( $product_id, 2 );
 
 		$order_id = WC_Checkout::instance()->create_order(
 			array(
@@ -87,22 +215,48 @@ class WC_Order_Functions_Test extends \WC_Unit_Test_Case {
 		$order = new WC_Order( $order_id );
 
 		$order->update_status( OrderStatus::PROCESSING );
-		$this->assertEquals( 1, wc_get_product( $product_id )->get_total_sales() );
+		$this->assertEquals( 2, wc_get_product( $product_id )->get_total_sales() );
+
+		$order->update_status( OrderStatus::FAILED );
+		$order->update_status( OrderStatus::FAILED );
+		$this->assertEquals( 0, wc_get_product( $product_id )->get_total_sales() );
+
+		$order->update_status( OrderStatus::PROCESSING );
+		$order->update_status( OrderStatus::PROCESSING );
+		$this->assertEquals( 2, wc_get_product( $product_id )->get_total_sales() );
+
+		$order->update_status( OrderStatus::ON_HOLD );
+		$order->update_status( OrderStatus::FAILED );
+		$order->update_status( OrderStatus::FAILED );
+		$this->assertEquals( 0, wc_get_product( $product_id )->get_total_sales() );
+
+		$order->update_status( OrderStatus::ON_HOLD );
+		$order->update_status( OrderStatus::ON_HOLD );
+		$this->assertEquals( 2, wc_get_product( $product_id )->get_total_sales() );
+
+		$order->update_status( OrderStatus::COMPLETED );
+		$order->update_status( OrderStatus::FAILED );
+		$order->update_status( OrderStatus::FAILED );
+		$this->assertEquals( 0, wc_get_product( $product_id )->get_total_sales() );
+
+		$order->update_status( OrderStatus::COMPLETED );
+		$order->update_status( OrderStatus::COMPLETED );
+		$this->assertEquals( 2, wc_get_product( $product_id )->get_total_sales() );
 
 		$order->update_status( OrderStatus::CANCELLED );
 		$this->assertEquals( 0, wc_get_product( $product_id )->get_total_sales() );
 
 		$order->update_status( OrderStatus::PROCESSING );
-		$this->assertEquals( 1, wc_get_product( $product_id )->get_total_sales() );
+		$this->assertEquals( 2, wc_get_product( $product_id )->get_total_sales() );
 
 		$order->update_status( OrderStatus::COMPLETED );
-		$this->assertEquals( 1, wc_get_product( $product_id )->get_total_sales() );
+		$this->assertEquals( 2, wc_get_product( $product_id )->get_total_sales() );
 
 		$order->update_status( OrderStatus::REFUNDED );
-		$this->assertEquals( 1, wc_get_product( $product_id )->get_total_sales() );
+		$this->assertEquals( 2, wc_get_product( $product_id )->get_total_sales() );
 
 		$order->update_status( OrderStatus::PROCESSING );
-		$this->assertEquals( 1, wc_get_product( $product_id )->get_total_sales() );
+		$this->assertEquals( 2, wc_get_product( $product_id )->get_total_sales() );
 
 		// Test trashing the order.
 		$order->delete( false );
@@ -110,7 +264,7 @@ class WC_Order_Functions_Test extends \WC_Unit_Test_Case {
 
 		// To successfully untrash, we need to grab a new instance of the order.
 		wc_get_order( $order_id )->untrash();
-		$this->assertEquals( 1, wc_get_product( $product_id )->get_total_sales() );
+		$this->assertEquals( 2, wc_get_product( $product_id )->get_total_sales() );
 
 		// Test full deletion of the order (again, we need to grab a new instance of the order).
 		wc_get_order( $order_id )->delete( true );
@@ -1373,6 +1527,16 @@ class WC_Order_Functions_Test extends \WC_Unit_Test_Case {
 		WC_Data_Store::load( 'customer-download' )->delete_by_order_id( $order->get_id() );
 		wc_downloadable_product_permissions( $order->get_id(), true );
 		$this->assertSame( array( $products['kept']->get_id() ), $this->get_download_permission_product_ids( $order ), 'Regenerating the downloads should give a download only for the line that was not refunded.' );
+	}
+
+	/**
+	 * @testdox wc_order_search() returns no orders for a term that is empty after sanitizing, including a term that is not a string.
+	 */
+	public function test_wc_order_search_returns_no_orders_for_empty_term(): void {
+		WC_Helper_Order::create_order();
+
+		$this->assertSame( array(), wc_order_search( '<br>' ), 'A term with only a tag should match no orders' );
+		$this->assertSame( array(), wc_order_search( array( 'foo' ) ), 'An array term should match no orders' );
 	}
 
 	/**

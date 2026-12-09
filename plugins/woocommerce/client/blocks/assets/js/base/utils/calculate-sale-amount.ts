@@ -2,11 +2,20 @@
  * External dependencies
  */
 import type { CartItem } from '@woocommerce/types';
-import { dinero, subtract, transformScale, toSnapshot } from 'dinero.js';
+import {
+	dinero,
+	halfUp,
+	subtract,
+	transformScale,
+	toSnapshot,
+} from 'dinero.js';
 import { USD } from 'dinero.js/currencies'; // USD is used as a placeholder currency for arithmetic; actual formatting is handled elsewhere.
 
 /**
  * Calculate the per-unit sale amount from raw prices.
+ *
+ * Rounds each price half up to the target precision before subtracting, so the amount saved is the difference between
+ * the prices shown.
  *
  * @param prices          Cart item prices containing raw_prices.
  * @param targetPrecision The target currency minor unit precision.
@@ -21,19 +30,21 @@ export function calculateSaleAmount(
 			? parseInt( prices.raw_prices.precision, 10 )
 			: prices.raw_prices.precision;
 
-	const regular = dinero( {
-		amount: parseInt( prices.raw_prices.regular_price, 10 ),
-		currency: USD,
-		scale: rawPrecision,
-	} );
-
-	const purchase = dinero( {
-		amount: parseInt( prices.raw_prices.price, 10 ),
-		currency: USD,
-		scale: rawPrecision,
-	} );
+	const toTargetPrecision = ( amount: string ) =>
+		transformScale(
+			dinero( {
+				amount: parseInt( amount, 10 ),
+				currency: USD,
+				scale: rawPrecision,
+			} ),
+			targetPrecision,
+			halfUp
+		);
 
 	return toSnapshot(
-		transformScale( subtract( regular, purchase ), targetPrecision )
+		subtract(
+			toTargetPrecision( prices.raw_prices.regular_price ),
+			toTargetPrecision( prices.raw_prices.price )
+		)
 	).amount;
 }
