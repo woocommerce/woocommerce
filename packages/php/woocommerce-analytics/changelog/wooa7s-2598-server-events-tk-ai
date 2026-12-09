@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+With proxy tracking on, stop recording server-side events from requests without a visitor cookie, mostly crawlers.
