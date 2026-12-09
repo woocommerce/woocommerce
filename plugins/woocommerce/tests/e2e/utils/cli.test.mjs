@@ -7,7 +7,7 @@ import { test } from 'node:test';
 /**
  * Internal dependencies
  */
-import { createWpCLI } from './cli.ts';
+import { createWpCLI, wpCLI } from './cli.ts';
 
 const createRecorder = () => {
 	const calls = [];
@@ -250,7 +250,7 @@ test( 'with IS_QIT, a command the bridge rejects rejects with its reason', async
 
 	await assert.rejects(
 		bridge.wpCLI( "wp eval 'echo 1;'" ),
-		/wp eval 'echo 1;'.*Unsupported WP-CLI command/s
+		/wp eval 'echo 1;'.*HTTP 400 Unsupported WP-CLI command/s
 	);
 } );
 
@@ -265,7 +265,7 @@ test( 'with IS_QIT, a failed command in a 200 response rejects like a non-zero e
 
 	await assert.rejects(
 		bridge.wpCLI( 'wp plugin activate missing-plugin' ),
-		/wp plugin activate missing-plugin.*Plugin file does not exist/s
+		/wp plugin activate missing-plugin.*exit code 1: Error: Plugin file does not exist/s
 	);
 } );
 
@@ -307,4 +307,28 @@ test( 'with IS_QIT, a request context that cannot be created rejects naming the 
 		wpCLI( 'wp core version' ),
 		/wpCLI failed for "wp core version".*Invalid URL/s
 	);
+} );
+
+test( 'the exported wpCLI reads IS_QIT and the site credentials from process.env', async () => {
+	const keys = [ 'IS_QIT', 'BASE_URL', 'ADMIN_USER', 'ADMIN_PASSWORD' ];
+	const saved = Object.fromEntries( keys.map( ( key ) => [ key, process.env[ key ] ] ) );
+	process.env.IS_QIT = 'true';
+	for ( const key of keys.slice( 1 ) ) {
+		delete process.env[ key ];
+	}
+
+	try {
+		await assert.rejects(
+			wpCLI( 'wp core version' ),
+			/IS_QIT needs BASE_URL, ADMIN_USER and ADMIN_PASSWORD/
+		);
+	} finally {
+		for ( const key of keys ) {
+			if ( saved[ key ] === undefined ) {
+				delete process.env[ key ];
+			} else {
+				process.env[ key ] = saved[ key ];
+			}
+		}
+	}
 } );

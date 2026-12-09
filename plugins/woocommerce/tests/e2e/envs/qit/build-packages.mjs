@@ -68,7 +68,8 @@ const INSTALLED_DEPENDENCIES = [
 	'dotenv',
 	'playwright-ctrf-json-reporter',
 ];
-// Not a plugins/woocommerce dependency: only the QIT config loads it. The version QIT's packages lock.
+// Not a plugins/woocommerce dependency: only the QIT config loads it, because QIT reads the run's `allure-dir`.
+// Pinned so every published package installs the same reporter; bump it with `@playwright/test`.
 const ALLURE_PLAYWRIGHT_VERSION = '3.7.1';
 
 const fail = ( message ) => {

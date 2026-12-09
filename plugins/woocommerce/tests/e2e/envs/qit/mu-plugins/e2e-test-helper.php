@@ -1,7 +1,7 @@
 <?php
 /**
  * Plugin Name: WooCommerce E2E Test Helper
- * Description: Port of WooCommerce Core's always-on E2E helper: cookie-driven filter overrides, synchronous Action Scheduler processing, and REST routes for feature flags, options, environment info and theme switching.
+ * Description: Port of WooCommerce Core's always-on E2E helper: cookie-driven filter overrides, synchronous Action Scheduler processing, and REST routes for feature flags, options and theme switching.
  *
  * Ported from `tests/e2e/test-plugins/woocommerce-e2e-test-helper`, which
  * wp-env auto-activates for every run through the `.wp-env.e2e.json` "plugins"
@@ -231,30 +231,6 @@ add_action(
 					}
 
 					return new WP_REST_Response( 'Delete option FAILED: ' . $option_name, 400 );
-				},
-				'permission_callback' => 'qit_e2e_helper_is_allowed',
-			)
-		);
-
-		register_rest_route(
-			'e2e-environment',
-			'/info',
-			array(
-				'methods'             => 'GET',
-				'callback'            => function () {
-					require_once ABSPATH . 'wp-admin/includes/plugin.php';
-
-					$data         = array();
-					$data['Core'] = get_bloginfo( 'version' );
-					$data['PHP']  = sprintf( '%s.%s', PHP_MAJOR_VERSION, PHP_MINOR_VERSION );
-
-					foreach ( get_plugins() as $plugin_file => $plugin_data ) {
-						if ( is_plugin_active( $plugin_file ) ) {
-							$data[ $plugin_data['Name'] ] = $plugin_data['Version'];
-						}
-					}
-
-					return new WP_REST_Response( $data, 200 );
 				},
 				'permission_callback' => 'qit_e2e_helper_is_allowed',
 			)

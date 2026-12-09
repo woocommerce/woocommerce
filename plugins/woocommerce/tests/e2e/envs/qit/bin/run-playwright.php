@@ -19,6 +19,7 @@ namespace Automattic\WooCommerce\E2EPlaywright\Qit;
  * Runs Playwright for one QIT project with a soft timeout.
  */
 final class PlaywrightRunner {
+	// With KILL_AFTER_SECONDS it must stay under the manifests' run `timeout` (3600), so the report is written before QIT stops the run.
 	const DEFAULT_TIMEOUT_SECONDS = 3300;
 	const KILL_AFTER_SECONDS      = 240;
 	const TIMEOUT_EXIT_CODE       = 124;

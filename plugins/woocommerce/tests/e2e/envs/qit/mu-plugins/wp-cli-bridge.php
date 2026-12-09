@@ -181,9 +181,9 @@ function qit_e2e_cli_execute( array $argv ): array {
 		if ( '--format=json' === $arg ) {
 			$json_format = true;
 		} elseif ( 0 === strpos( $arg, '--' ) ) {
-			// `--skip-plugins`, `--skip-themes` and `--user=` only shape a real WP-CLI bootstrap, which is not
-			// what runs here; any other flag would change the command's meaning, so it is refused.
-			if ( ! in_array( $arg, array( '--skip-plugins', '--skip-themes' ), true ) && 0 !== strpos( $arg, '--user=' ) ) {
+			// `--skip-plugins` and `--skip-themes` only shape a real WP-CLI bootstrap, which is not what runs
+			// here; any other flag would change the command's meaning, so it is refused.
+			if ( ! in_array( $arg, array( '--skip-plugins', '--skip-themes' ), true ) ) {
 				throw $unsupported;
 			}
 		} else {
