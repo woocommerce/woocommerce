@@ -273,7 +273,7 @@ class OrdersScheduler extends ImportScheduler {
 	 * @param int      $page  Page number.
 	 * @param int|bool $days Number of days prior to current date to limit search results.
 	 * @param bool     $skip_existing Skip already imported orders.
-	 * @param array    $after Creation date and ID to read after, or null to read from the start.
+	 * @param array|null $after Creation date and ID to read after, skipping the count, or null to read from the start.
 	 *
 	 * @return object{total: int, ids: array, last: array|null} Total count, IDs, and the creation date and ID of the last record (null when there are none).
 	 */
@@ -296,19 +296,24 @@ class OrdersScheduler extends ImportScheduler {
 
 		$where_clause .= self::get_import_where_clause( $wpdb->posts );
 
-		$count = $wpdb->get_var(
-			"SELECT COUNT(*) FROM {$wpdb->posts}
-			WHERE post_type IN ( 'shop_order', 'shop_order_refund' )
-			AND post_status NOT IN ( 'wc-auto-draft', 'auto-draft', 'trash' )
-			{$where_clause}" // phpcs:ignore unprepared,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQL.InterpolatedNotPrepared SQL ok.
-		);
-		if ( self::log_last_db_error( 'Could not count the orders to import' ) ) {
-			return self::get_items_result( 0, array() );
+		$count = 0;
+		if ( null === $after ) {
+			$count = absint(
+				$wpdb->get_var(
+					"SELECT COUNT(*) FROM {$wpdb->posts}
+					WHERE post_type IN ( 'shop_order', 'shop_order_refund' )
+					AND post_status NOT IN ( 'wc-auto-draft', 'auto-draft', 'trash' )
+					{$where_clause}" // phpcs:ignore unprepared,WordPress.DB.PreparedSQL.InterpolatedNotPrepared,WordPress.DB.PreparedSQL.InterpolatedNotPrepared SQL ok.
+				)
+			);
+			if ( self::log_last_db_error( 'Could not count the orders to import' ) ) {
+				return self::get_items_result( 0, array() );
+			}
 		}
 
 		$where_clause .= self::get_after_clause( 'post_date_gmt', 'ID', $after );
 
-		$rows = absint( $count ) > 0 ? $wpdb->get_results(
+		$rows = $count || $after ? $wpdb->get_results(
 			$wpdb->prepare(
 				"SELECT ID, post_date_gmt FROM {$wpdb->posts}
 				WHERE post_type IN ( 'shop_order', 'shop_order_refund' )
@@ -324,7 +329,7 @@ class OrdersScheduler extends ImportScheduler {
 		) : array(); // phpcs:ignore unprepared SQL ok.
 		self::log_last_db_error( 'Could not query orders to import' );
 
-		return self::get_items_result( absint( $count ), $rows );
+		return self::get_items_result( $count, $rows );
 	}
 
 	/**
@@ -335,7 +340,7 @@ class OrdersScheduler extends ImportScheduler {
 	 * @param int      $page  Page number.
 	 * @param int|bool $days Number of days prior to current date to limit search results.
 	 * @param bool     $skip_existing Skip already imported orders.
-	 * @param array    $after Creation date and ID to read after, or null to read from the start.
+	 * @param array|null $after Creation date and ID to read after, skipping the count, or null to read from the start.
 	 *
 	 * @return object{total: int, ids: array, last: array|null} Total count, IDs, and the creation date and ID of the last record (null when there are none).
 	 */
@@ -360,22 +365,29 @@ class OrdersScheduler extends ImportScheduler {
 
 		$where_clause .= self::get_import_where_clause( 'orders' );
 
-		$count = $wpdb->get_var(
-			"
+		$count = 0;
+		if ( null === $after ) {
+			// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- The orders table name comes from the data store.
+			$count = absint(
+				$wpdb->get_var(
+					"
 SELECT COUNT(*) FROM {$order_table} AS orders
 WHERE type in ( 'shop_order', 'shop_order_refund' )
 AND status NOT IN ( 'wc-auto-draft', 'trash', 'auto-draft' )
 {$where_clause}
 "
-		); // phpcs:ignore unprepared SQL ok.
-		if ( self::log_last_db_error( 'Could not count the orders to import' ) ) {
-			return self::get_items_result( 0, array() );
+				)
+			);
+			// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			if ( self::log_last_db_error( 'Could not count the orders to import' ) ) {
+				return self::get_items_result( 0, array() );
+			}
 		}
 
 		$where_clause .= self::get_after_clause( 'orders.date_created_gmt', 'orders.id', $after );
 
 		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- The orders table name comes from the data store.
-		$rows = absint( $count ) > 0 ? $wpdb->get_results(
+		$rows = $count || $after ? $wpdb->get_results(
 			$wpdb->prepare(
 				"SELECT id, date_created_gmt FROM {$order_table} AS orders
 				WHERE type IN ( 'shop_order', 'shop_order_refund' )
@@ -392,7 +404,7 @@ AND status NOT IN ( 'wc-auto-draft', 'trash', 'auto-draft' )
 		// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 		self::log_last_db_error( 'Could not query orders to import' );
 
-		return self::get_items_result( absint( $count ), $rows );
+		return self::get_items_result( $count, $rows );
 	}
 
 	/**
@@ -473,7 +485,7 @@ AND status NOT IN ( 'wc-auto-draft', 'trash', 'auto-draft' )
 
 	/**
 	 * Imports a single order or refund to update lookup tables for.
-	 * An order whose tax lookup rows could not be written, or whose exclusion check fails, stays on
+	 * An order whose stats or tax lookup rows could not be written, or whose exclusion check fails, stays on
 	 * the failed imports list.
 	 *
 	 * @internal
@@ -599,10 +611,12 @@ AND status NOT IN ( 'wc-auto-draft', 'trash', 'auto-draft' )
 	protected static function get_skip_existing_batch( int $batch_size, $days ): array {
 		global $wpdb;
 
-		for ( $attempt = 0; $attempt < 5; $attempt++ ) {
+		$attempts = 10;
+		for ( $attempt = 0; $attempt < $attempts; $attempt++ ) {
 			$stored  = $wpdb->get_var( $wpdb->prepare( "SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", self::IMPORT_CURSOR_OPTION ) );
 			$decoded = is_string( $stored ) ? json_decode( $stored, true ) : null;
-			$after   = is_array( $decoded ) && isset( $decoded[1] ) ? array( $decoded[0] ?? null, (int) $decoded[1] ) : null;
+			// No stored position reads from the start: a NULL date sorts first and every ID is above 0.
+			$after = is_array( $decoded ) && isset( $decoded[1] ) ? array( $decoded[0] ?? null, (int) $decoded[1] ) : array( null, 0 );
 			$items   = OrderUtil::custom_orders_table_usage_is_enabled()
 				? self::get_items_from_orders_table( $batch_size, 1, $days, true, $after )
 				: self::get_items_from_posts_table( $batch_size, 1, $days, true, $after );
@@ -619,7 +633,12 @@ AND status NOT IN ( 'wc-auto-draft', 'trash', 'auto-draft' )
 			}
 		}
 
-		self::log_last_db_error( 'Could not claim the next orders to import' );
+		if ( ! self::log_last_db_error( 'Could not claim the next orders to import' ) ) {
+			wc_get_logger()->warning(
+				sprintf( 'Could not claim the next orders to import: other batches claimed them first %d times. If orders are missing from Analytics, import historical data again.', $attempts ),
+				array( 'source' => 'wc-analytics-order-import' )
+			);
+		}
 		return array();
 	}
 

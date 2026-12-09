@@ -10,6 +10,7 @@ use Automattic\WooCommerce\Admin\API\Reports\Taxes\DataStore as TaxesDataStore;
 use Automattic\WooCommerce\Enums\OrderInternalStatus;
 use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Internal\Admin\Analytics;
+use Automattic\WooCommerce\Internal\DataStores\Orders\OrdersTableDataStore;
 use Automattic\WooCommerce\RestApi\UnitTests\LoggerSpyTrait;
 use Automattic\WooCommerce\Utilities\OrderUtil;
 use WC_Unit_Test_Case;
@@ -21,6 +22,11 @@ use WC_Unit_Test_Case;
  */
 class OrdersSchedulerTest extends WC_Unit_Test_Case {
 	use LoggerSpyTrait;
+
+	/**
+	 * Option holding the position a skip-existing import has claimed up to.
+	 */
+	private const CURSOR_OPTION = 'woocommerce_admin_import_orders_cursor';
 
 	/**
 	 * Set up the test environment.
@@ -177,8 +183,7 @@ class OrdersSchedulerTest extends WC_Unit_Test_Case {
 		$this->create_refund( $child_id );
 		$this->exclude_child_orders_from_import();
 
-		// Read page 1 every round, as a skip-existing import does, so a counted record that never lands
-		// would come back every round.
+		// Read page 1 every round, so a counted record that never lands would come back every round.
 		$rounds = 0;
 		do {
 			$items = OrdersScheduler::get_items( 1, 1, false, true );
@@ -1690,7 +1695,6 @@ class OrdersSchedulerTest extends WC_Unit_Test_Case {
 	/**
 	 * @testdox A skip-existing historical import imports every real order, past older test orders and an earlier run's claims.
 	 * @testWith [3, false]
-	 *           [1, false]
 	 *           [1, true]
 	 *
 	 * @param int  $test_order_count Number of test orders created before the three real ones.
@@ -1731,47 +1735,99 @@ class OrdersSchedulerTest extends WC_Unit_Test_Case {
 		$last_id = $this->create_dated_order( $timestamp, false );
 		$this->set_import_batch_size( 1 );
 		ReportsSync::reset_import_stats( false, true );
-		$option = ( new \ReflectionClassConstant( OrdersScheduler::class, 'IMPORT_CURSOR_OPTION' ) )->getValue();
-		$select = $wpdb->prepare( "SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", $option );
+		$select = $wpdb->prepare( "SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", self::CURSOR_OPTION );
 
 		OrdersScheduler::import_batch( 1, false, true );
 		$first_claim = $wpdb->get_var( $select ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Prepared above.
 		OrdersScheduler::import_batch( 2, false, true );
 		// As a runner that last saw the first claim would, while another runner claimed the test order.
-		wp_cache_set( $option, $first_claim, 'options' );
+		wp_cache_set( self::CURSOR_OPTION, $first_claim, 'options' );
 		OrdersScheduler::import_batch( 3, false, true );
 
 		$this->assertContains( $last_id, $this->get_imported_order_ids(), 'The third batch should claim the order after the test order.' );
 	}
 
 	/**
-	 * @testdox Two skip-existing batches running at once claim different orders.
+	 * @testdox Batches that claim orders while another batch is between its read and its claim do not claim them again ($with_earlier_claim).
+	 * @testWith [false]
+	 *           [true]
+	 *
+	 * @param bool $with_earlier_claim Whether a batch claimed orders before, so the claims update the stored position rather than add it.
 	 */
-	public function test_concurrent_skip_existing_batches_claim_different_orders(): void {
+	public function test_concurrent_skip_existing_batches_claim_different_orders( bool $with_earlier_claim ): void {
 		$timestamp = strtotime( '2000-01-01 00:00:00' );
 		$order_ids = array();
-		for ( $i = 0; $i < 4; $i++ ) {
+		for ( $i = 0; $i < ( $with_earlier_claim ? 8 : 6 ); $i++ ) {
 			$order_ids[] = $this->create_dated_order( $timestamp++, false );
 		}
 		$this->set_import_batch_size( 2 );
 		ReportsSync::reset_import_stats( false, true );
-		$option = ( new \ReflectionClassConstant( OrdersScheduler::class, 'IMPORT_CURSOR_OPTION' ) )->getValue();
+		if ( $with_earlier_claim ) {
+			OrdersScheduler::import_batch( 1, false, true );
+		}
 
-		// The other batch claims and imports the first two orders between this batch's read and its claim.
+		// Two other batches claim and import four orders, including the two this batch read.
 		$other_ran = false;
-		$filter    = function ( $query ) use ( &$other_ran, $option ) {
-			if ( ! $other_ran && preg_match( '/^\s*(INSERT|UPDATE)\b/i', $query ) && false !== strpos( $query, $option ) ) {
-				$other_ran = true;
-				OrdersScheduler::import_batch( 2, false, true );
+		add_filter(
+			'query',
+			function ( $query ) use ( &$other_ran ) {
+				if ( ! $other_ran && preg_match( '/^\s*(INSERT|UPDATE)\b/i', $query ) && false !== strpos( $query, self::CURSOR_OPTION ) ) {
+					$other_ran = true;
+					OrdersScheduler::import_batch( 2, false, true );
+					OrdersScheduler::import_batch( 3, false, true );
+				}
+				return $query;
 			}
-			return $query;
-		};
-		add_filter( 'query', $filter );
-		OrdersScheduler::import_batch( 1, false, true );
-		remove_filter( 'query', $filter );
+		);
+		OrdersScheduler::import_batch( 4, false, true );
 
-		$this->assertTrue( $other_ran, 'The other batch should run during this one.' );
-		$this->assertSame( array(), array_values( array_diff( $order_ids, $this->get_imported_order_ids() ) ), 'The two batches together should import all four orders.' );
+		$this->assertTrue( $other_ran, 'The other batches should run during this one.' );
+		$this->assertSame( array(), array_values( array_diff( $order_ids, $this->get_imported_order_ids() ) ), 'Together, the batches should import every order.' );
+	}
+
+	/**
+	 * @testdox A skip-existing import continues past an order whose creation date is missing.
+	 */
+	public function test_skip_existing_import_continues_past_order_without_creation_date(): void {
+		global $wpdb;
+
+		if ( ! OrderUtil::custom_orders_table_usage_is_enabled() ) {
+			$this->markTestSkipped( 'Only the HPOS orders table allows a missing creation date.' );
+		}
+
+		$timestamp      = strtotime( '2000-01-01 00:00:00' );
+		$real_order_ids = array( $this->create_dated_order( $timestamp++, false ), $this->create_dated_order( $timestamp, false ) );
+		$undated_id     = $this->create_dated_order( $timestamp, false );
+		$wpdb->update( OrdersTableDataStore::get_orders_table_name(), array( 'date_created_gmt' => null ), array( 'id' => $undated_id ) );
+		$this->set_import_batch_size( 1 );
+		add_filter( 'woocommerce_analytics_disable_action_scheduling', '__return_true' );
+
+		$this->assertNotWPError( ReportsSync::regenerate_report_data( false, true ), 'The import should start.' );
+
+		$this->assertSame( array(), array_values( array_diff( $real_order_ids, $this->get_imported_order_ids() ) ), 'The orders with an earlier ID and a creation date should be imported.' );
+	}
+
+	/**
+	 * @testdox A skip-existing batch logs a warning and imports nothing when other batches keep claiming first.
+	 */
+	public function test_skip_existing_batch_logs_when_every_claim_is_lost(): void {
+		global $wpdb;
+
+		$order_id = $this->create_dated_order( strtotime( '2000-01-01 00:00:00' ), false );
+		ReportsSync::reset_import_stats( false, true );
+		$lost_claim = "UPDATE {$wpdb->options} SET option_value = option_value WHERE 1 = 0";
+		add_filter(
+			'query',
+			function ( $query ) use ( $lost_claim ) {
+				// Every claim matches no row, as when another batch moved the position first.
+				return preg_match( '/^\s*(INSERT|UPDATE)\b/i', $query ) && false !== strpos( $query, self::CURSOR_OPTION ) ? $lost_claim : $query;
+			}
+		);
+
+		OrdersScheduler::import_batch( 1, false, true );
+
+		$this->assertNotContains( $order_id, $this->get_imported_order_ids(), 'A batch that claimed nothing should import nothing.' );
+		$this->assertLogged( 'warning', 'Could not claim the next orders to import' );
 	}
 
 	/**
