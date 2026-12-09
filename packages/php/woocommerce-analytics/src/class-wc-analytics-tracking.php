@@ -59,7 +59,7 @@ class WC_Analytics_Tracking {
 	 *
 	 * @var string[]
 	 */
-	const RESERVED_IDENTITY_PROPERTIES = array( '_ui', '_ut', '_en', '_ts', 'browser_type' );
+	const RESERVED_IDENTITY_PROPERTIES = array( '_ui', '_ut', '_en', '_ts', 'browser_type', 'visitor_id_source' );
 
 	/**
 	 * Event property names only the server sets, such as the order reference on purchase events.
@@ -68,7 +68,7 @@ class WC_Analytics_Tracking {
 	 *
 	 * @var string[]
 	 */
-	const SERVER_EVENT_PROPERTIES = array( 'order_id', Found_From::PROPERTY );
+	const SERVER_EVENT_PROPERTIES = array( 'order_id', Found_From::PROPERTY, 'trigger' );
 
 	/**
 	 * Maximum number of events a single client request may record.
@@ -637,10 +637,11 @@ class WC_Analytics_Tracking {
 
 		$required_properties = $event_name
 			? array(
-				'_en' => $event_name,
-				'_ts' => Pixel_Builder::build_timestamp(),
-				'_ut' => 'anon',
-				'_ui' => self::get_visitor_id(),
+				'_en'               => $event_name,
+				'_ts'               => Pixel_Builder::build_timestamp(),
+				'_ut'               => 'anon',
+				'_ui'               => self::get_visitor_id(),
+				'visitor_id_source' => self::get_visitor_id_source(),
 			)
 			: array();
 
@@ -1246,6 +1247,22 @@ class WC_Analytics_Tracking {
 
 		// No stable id arrived with the request. Do not mint one (see method doc).
 		return null;
+	}
+
+	/**
+	 * Where get_visitor_id() took the visitor id from: `tk_ai` (the cookie) or `ip_hash` (proxy tracking).
+	 *
+	 * @since 0.20.0
+	 *
+	 * @return string|null Null when there is no visitor id.
+	 */
+	private static function get_visitor_id_source() {
+		if ( empty( self::get_visitor_id() ) ) {
+			return null;
+		}
+
+		// Same precedence as get_visitor_id(): the cookie wins over the IP hash.
+		return ! empty( $_COOKIE['tk_ai'] ) ? 'tk_ai' : 'ip_hash';
 	}
 
 	/**
