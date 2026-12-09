@@ -405,6 +405,54 @@ class Post_Template_Test extends \Email_Editor_Integration_Test_Case {
 	}
 
 	/**
+	 * A list layout narrows an oversized image to the width left inside the Post Template block's
+	 * own padding and side borders, so the image can't widen the container in Outlook.
+	 *
+	 * @dataProvider provide_list_block_box_styles
+	 * @param array  $block_style    The block's `style` attribute.
+	 * @param string $expected_width Expected `width` attribute of the image.
+	 */
+	public function testItSizesListImagesInsideTheBlockBox( array $block_style, string $expected_width ): void {
+		$parsed_block = array(
+			'blockName'   => 'core/post-template',
+			'attrs'       => array( 'style' => $block_style ),
+			'innerBlocks' => array(),
+		);
+		$content      = $this->build_list( array( '<img src="https://example.com/large.jpg" width="1024" height="683">' ), 1, false );
+
+		$rendered = $this->renderer->render( $content, $parsed_block, $this->rendering_context );
+
+		$this->assertSame( 1, preg_match( '/<img src="https:\/\/example.com\/large.jpg" width="(\d+)"/', $rendered, $matches ) );
+		$this->assertSame( $expected_width, $matches[1] );
+	}
+
+	/**
+	 * Post Template block styles that take width from the list container.
+	 *
+	 * @return array<string, array{0: array, 1: string}>
+	 */
+	public function provide_list_block_box_styles(): array {
+		return array(
+			// The full 612px layout width.
+			'no padding or border' => array( array(), '612' ),
+			// 612 - 2 * 3px.
+			'side borders'         => array( array( 'border' => array( 'width' => '3px' ) ), '606' ),
+			// 5% of 612px is 30.6px, rounded up per side: 612 - 2 * 31.
+			'percentage padding'   => array(
+				array(
+					'spacing' => array(
+						'padding' => array(
+							'left'  => '5%',
+							'right' => '5%',
+						),
+					),
+				),
+				'550',
+			),
+		);
+	}
+
+	/**
 	 * A grid sizes every cell to an equal share of the row and fits each hoisted image to its cell,
 	 * padding a partial final row with an empty cell.
 	 */

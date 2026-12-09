@@ -271,7 +271,7 @@ class Post_Template extends Abstract_Block_Renderer {
 		$cell_styles      = Styles_Helper::get_block_styles( $block_attributes, $rendering_context, array( 'padding', 'typography' ) );
 		$variables_map    = Preset_Variable_Resolver::get_variables_map( $rendering_context->get_theme_json() );
 		$block_gap        = $this->get_block_gap( $parsed_block, $rendering_context, $variables_map );
-		$content_width    = $layout_width - $this->get_side_padding( $cell_styles['css'], $variables_map );
+		$content_width    = $layout_width - $this->get_side_padding( $cell_styles['css'], $variables_map, $layout_width ) - $this->get_side_border_width( $block_attributes );
 
 		$rows = '';
 		foreach ( $items as $index => $item ) {
@@ -366,22 +366,23 @@ class Post_Template extends Abstract_Block_Renderer {
 		}
 
 		$style = $html->get_attribute( 'style' );
-		$width = $width - ( is_string( $style ) ? $this->get_side_padding( $style, $variables_map ) : 0 );
+		$width = $width - ( is_string( $style ) ? $this->get_side_padding( $style, $variables_map, $parent_width ) : 0 );
 
 		return max( 1, min( $parent_width, $width ) );
 	}
 
 	/**
 	 * Sum the left and right padding, in px, declared in an inline style. Declarations apply in order,
-	 * so a longhand after the `padding` shorthand overrides its side. Spacing presets are resolved, then
-	 * lengths go through {@see Styles_Helper::convert_to_px()}; a side it can't convert, or a
-	 * percentage, counts as 0.
+	 * so a longhand after the `padding` shorthand overrides its side. Spacing presets are resolved, a
+	 * percentage is taken of the containing width as CSS padding is, and other lengths go through
+	 * {@see Styles_Helper::convert_to_px()}; a side it can't convert counts as 0.
 	 *
 	 * @param string $style Inline style attribute value.
 	 * @param array  $variables_map Theme CSS variables, from {@see Preset_Variable_Resolver::get_variables_map()}.
+	 * @param int    $containing_width Width a percentage padding resolves against, in px.
 	 * @return int
 	 */
-	private function get_side_padding( string $style, array $variables_map ): int {
+	private function get_side_padding( string $style, array $variables_map, int $containing_width ): int {
 		$padding = array(
 			'left'  => '0',
 			'right' => '0',
@@ -401,8 +402,35 @@ class Post_Template extends Abstract_Block_Renderer {
 		$total = 0;
 		foreach ( $padding as $value ) {
 			$value = $this->resolve_preset( $value, $variables_map );
-			if ( '%' !== substr( $value, -1 ) ) {
-				$total += (int) ceil( Styles_Helper::parse_value( (string) Styles_Helper::convert_to_px( $value, false ) ) );
+			if ( '%' === substr( $value, -1 ) ) {
+				$total += (int) ceil( $containing_width * Styles_Helper::parse_value( $value ) / 100 );
+				continue;
+			}
+			$total += (int) ceil( Styles_Helper::parse_value( (string) Styles_Helper::convert_to_px( $value, false ) ) );
+		}
+		return $total;
+	}
+
+	/**
+	 * Sum the left and right border widths, in px, the block applies to the list container: each
+	 * side's own width, else the shared one. Read from the block attributes, as the Media & Text
+	 * renderer reads them.
+	 *
+	 * @param array $block_attributes Block attributes.
+	 * @return int
+	 */
+	private function get_side_border_width( array $block_attributes ): int {
+		$border = $block_attributes['style']['border'] ?? array();
+		if ( ! is_array( $border ) ) {
+			return 0;
+		}
+
+		$total = 0;
+		foreach ( array( 'left', 'right' ) as $side ) {
+			$side_border = is_array( $border[ $side ] ?? null ) ? $border[ $side ] : array();
+			$width       = $side_border['width'] ?? $border['width'] ?? '0px';
+			if ( is_string( $width ) || is_numeric( $width ) ) {
+				$total += (int) ceil( Styles_Helper::parse_value( (string) Styles_Helper::convert_to_px( (string) $width, false ) ) );
 			}
 		}
 		return $total;
