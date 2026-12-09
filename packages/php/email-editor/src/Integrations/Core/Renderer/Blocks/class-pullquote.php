@@ -39,7 +39,8 @@ class Pullquote extends Abstract_Block_Renderer {
 
 		$block_attributes = $this->migrate_legacy_colors( $parsed_block['attrs'] ?? array(), $figure_classes );
 		$text_align       = $this->get_text_align( $block_attributes, $figure_classes, $rendering_context );
-		$gap              = $rendering_context->get_theme_styles()['spacing']['blockGap'] ?? '16px';
+		$gap              = $rendering_context->get_theme_styles()['spacing']['blockGap'] ?? null;
+		$gap              = is_string( $gap ) && '' !== $gap ? $gap : '16px';
 
 		$table_styles = Styles_Helper::get_block_styles( $block_attributes, $rendering_context, array( 'border', 'background', 'background-color', 'color' ) );
 		$table_styles = Styles_Helper::extend_block_styles(
