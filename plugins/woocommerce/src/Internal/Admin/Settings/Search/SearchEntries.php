@@ -44,7 +44,7 @@ class SearchEntries {
 	);
 
 	/**
-	 * Names of the plugins, keyed by plugin directory, null until they are needed.
+	 * Names of the plugins, keyed by plugin directory or by file for single file plugins, null until they are needed.
 	 *
 	 * @var array<string, string>|null
 	 */
@@ -156,9 +156,11 @@ class SearchEntries {
 		if ( is_null( self::$plugin_names ) ) {
 			self::$plugin_names = array();
 			foreach ( get_plugins() as $file => $data ) {
-				$directory = dirname( $file );
-				if ( '.' !== $directory && is_string( $data['Name'] ?? null ) ) {
-					self::$plugin_names[ $directory ] = $data['Name'];
+				if ( is_string( $data['Name'] ?? null ) ) {
+					// A plugin that is a single file in the plugins directory has its file as source.
+					$directory                            = dirname( $file );
+					$plugin_source                        = '.' === $directory ? $file : $directory;
+					self::$plugin_names[ $plugin_source ] = $data['Name'];
 				}
 			}
 		}
@@ -242,5 +244,21 @@ class SearchEntries {
 		}
 
 		return add_query_arg( array_map( 'rawurlencode', $args ), admin_url( 'admin.php' ) );
+	}
+
+	/**
+	 * Get the section that a request for a settings screen shows, from the arguments that get_url() gives to it.
+	 *
+	 * @since 11.6.0
+	 *
+	 * @param string $tab     The 'tab' argument.
+	 * @param string $section The 'section' argument.
+	 * @param string $path    The 'path' argument.
+	 * @return string The section id, empty for the default section.
+	 */
+	public static function get_section_of_request( string $tab, string $section, string $path ): string {
+		$route_section = 'checkout' === $tab ? array_search( $path, self::PAYMENTS_ROUTES, true ) : false;
+
+		return false === $route_section ? $section : $route_section;
 	}
 }

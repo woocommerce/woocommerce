@@ -36,6 +36,11 @@ class SettingsSearch {
 	private const SETTINGS_EXPIRATION = DAY_IN_SECONDS;
 
 	/**
+	 * Seconds until they expire when a settings page or a form fields object could not be read, so it's tried again sooner.
+	 */
+	private const INCOMPLETE_SETTINGS_EXPIRATION = HOUR_IN_SECONDS;
+
+	/**
 	 * Cache name of the settings screens collected in an admin screen.
 	 */
 	private const ADMIN_SETTINGS = 'settings-admin';
@@ -91,6 +96,13 @@ class SettingsSearch {
 	 * @var array{build: string, tabs: array<string, string>, section_labels: array<string, string>, entries: array[]}|null
 	 */
 	private ?array $settings = null;
+
+	/**
+	 * What the entries and settings kept in this request were collected for, see forget_outdated().
+	 *
+	 * @var string
+	 */
+	private string $collected_for = '';
 
 	/**
 	 * Initialize the class with its dependencies.
@@ -186,12 +198,14 @@ class SettingsSearch {
 			}
 		);
 
-		$total = count( $hits );
+		$total       = count( $hits );
+		$total_pages = (int) ceil( $total / $per_page );
 
 		return array(
-			'results'     => array_map( array( $this, 'get_result' ), array_slice( array_values( $hits ), ( $page - 1 ) * $per_page, $per_page ) ),
+			// A page past the last one has nothing, and its offset could be too big for an integer.
+			'results'     => $page > $total_pages ? array() : array_map( array( $this, 'get_result' ), array_slice( array_values( $hits ), ( $page - 1 ) * $per_page, $per_page ) ),
 			'total'       => $total,
-			'total_pages' => (int) ceil( $total / $per_page ),
+			'total_pages' => $total_pages,
 			'page'        => $page,
 			'per_page'    => $per_page,
 			'tabs'        => $tabs,
@@ -335,6 +349,7 @@ class SettingsSearch {
 	 * @return array[] Entries as built by SearchEntries::create().
 	 */
 	public function get_entries(): array {
+		$this->forget_outdated();
 		if ( ! is_null( $this->entries ) ) {
 			return $this->entries;
 		}
@@ -397,6 +412,7 @@ class SettingsSearch {
 	 *               'build' identifies each time they are collected, and 'entries' are keyed by SearchEntries::get_key().
 	 */
 	private function get_settings(): array {
+		$this->forget_outdated();
 		if ( ! is_null( $this->settings ) ) {
 			return $this->settings;
 		}
@@ -406,10 +422,24 @@ class SettingsSearch {
 		$this->settings = $this->read_stored_settings( array_unique( array( self::ADMIN_SETTINGS, $own ) ), $key );
 		if ( is_null( $this->settings ) ) {
 			$this->settings = $this->collect_settings();
-			$this->cache->set( $own, $key, $this->settings, self::SETTINGS_EXPIRATION );
+			$is_complete    = ! $this->pages_crawler->has_failed() && ! $this->api_crawler->has_failed();
+			$this->cache->set( $own, $key, $this->settings, $is_complete ? self::SETTINGS_EXPIRATION : self::INCOMPLETE_SETTINGS_EXPIRATION );
 		}
 
 		return $this->settings;
+	}
+
+	/**
+	 * Forget what was collected earlier in this request when it's out of date, or was collected in another language
+	 * or for a user with other capabilities.
+	 */
+	private function forget_outdated(): void {
+		$collected_for = $this->cache->get_settings_key() . '|' . $this->cache->get_context();
+		if ( $collected_for !== $this->collected_for ) {
+			$this->collected_for = $collected_for;
+			$this->entries       = null;
+			$this->settings      = null;
+		}
 	}
 
 	/**

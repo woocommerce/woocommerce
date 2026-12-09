@@ -38,4 +38,37 @@ class SearchEntriesTest extends WC_Unit_Test_Case {
 		$this->assertSame( 'time-machine.php', SearchEntries::get_source_name( 'mu-plugin:time-machine.php' ) );
 		$this->assertArrayNotHasKey( 'source_name', SearchEntries::create( array() ), 'The name is only looked up for results' );
 	}
+
+	/**
+	 * @testdox Should give the name of a plugin that is a single file in the plugins directory.
+	 */
+	public function test_source_name_of_single_file_plugin(): void {
+		$names = new \ReflectionProperty( SearchEntries::class, 'plugin_names' );
+		$names->setAccessible( true );
+		$names->setValue( null, null );
+		$plugins = array(
+			'flux-capacitor.php'    => array( 'Name' => 'Flux Capacitor' ),
+			'hoverboard/loader.php' => array( 'Name' => 'Hoverboard' ),
+		);
+		wp_cache_set( 'plugins', array( '' => $plugins ), 'plugins' );
+
+		try {
+			$this->assertSame( 'Flux Capacitor', SearchEntries::get_source_name( 'flux-capacitor.php' ) );
+			$this->assertSame( 'Hoverboard', SearchEntries::get_source_name( 'hoverboard' ) );
+		} finally {
+			wp_cache_delete( 'plugins', 'plugins' );
+			$names->setValue( null, null );
+		}
+	}
+
+	/**
+	 * @testdox Should tell the section of a request from its section, or from its path in the Payments screen.
+	 */
+	public function test_get_section_of_request(): void {
+		$this->assertSame( 'tax', SearchEntries::get_section_of_request( 'email', 'tax', '' ) );
+		$this->assertSame( '', SearchEntries::get_section_of_request( 'checkout', '', '' ) );
+		$this->assertSame( 'bacs', SearchEntries::get_section_of_request( 'checkout', '', '/offline/bacs' ) );
+		$this->assertSame( 'stripe', SearchEntries::get_section_of_request( 'checkout', 'stripe', '/no-such-route' ) );
+		$this->assertSame( '', SearchEntries::get_section_of_request( 'general', '', '/offline' ), 'Only the Payments screen has routes' );
+	}
 }

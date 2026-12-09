@@ -238,6 +238,52 @@ describe( 'SearchBox', () => {
 		expect( mockSpeak.mock.calls[ 1 ][ 0 ] ).toBe( '2 results found.' );
 	} );
 
+	it( 'opens the results screen on Enter when the text changed after choosing a result', async () => {
+		render( <SearchBox /> );
+		await type( 'tax' );
+		await userEvent.type( getInput(), '{arrowdown}' );
+
+		// The results for the new text have not arrived yet.
+		fireEvent.change( getInput(), { target: { value: 'shipping' } } );
+		await userEvent.type( getInput(), '{enter}' );
+
+		expect( mockGoTo ).toHaveBeenCalledWith(
+			'admin.php?page=wc-settings&wc_settings_search=shipping'
+		);
+	} );
+
+	it( 'does not announce the results of a search that was cleared', async () => {
+		render( <SearchBox /> );
+
+		await type( 'tax' );
+		await type( '' );
+		await act( async () => {
+			jest.advanceTimersByTime( 500 );
+		} );
+
+		expect( mockSpeak ).not.toHaveBeenCalled();
+	} );
+
+	it( 'keeps the results closed when they arrive after Escape, until the user types again', async () => {
+		render( <SearchBox /> );
+
+		fireEvent.change( getInput(), { target: { value: 'tax' } } );
+		fireEvent.keyDown( getInput(), { key: 'Escape' } );
+		await act( async () => {
+			jest.advanceTimersByTime( 250 );
+		} );
+		await act( async () => {
+			await Promise.resolve();
+		} );
+
+		expect( mockApiFetch ).toHaveBeenCalledTimes( 1 );
+		expect( screen.queryByRole( 'listbox' ) ).not.toBeInTheDocument();
+
+		await type( 'taxes' );
+
+		expect( screen.getByRole( 'listbox' ) ).toBeInTheDocument();
+	} );
+
 	it( 'closes the results on Escape', async () => {
 		render( <SearchBox /> );
 		await type( 'tax' );

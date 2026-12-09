@@ -657,12 +657,12 @@ class SettingsSearchUI {
 		}
 
 		$tab     = $this->get_query_arg( 'tab' );
-		$section = $this->get_query_arg( 'section' );
+		$section = SearchEntries::get_section_of_request( $tab, $this->get_query_arg( 'section' ), $this->get_query_arg( 'path' ) );
 		foreach ( $this->settings_search->get_entries() as $entry ) {
-			if ( $entry['id'] !== $id || $entry['tab'] !== $tab || ( '' !== $entry['capability'] && ! current_user_can( $entry['capability'] ) ) ) {
+			if ( $entry['id'] !== $id || $entry['tab'] !== $tab || $entry['section'] !== $section || ( '' !== $entry['capability'] && ! current_user_can( $entry['capability'] ) ) ) {
 				continue;
 			}
-			if ( SettingsSearchResultKind::GROUP->value === $entry['kind'] && $entry['section'] === $section ) {
+			if ( SettingsSearchResultKind::GROUP->value === $entry['kind'] ) {
 				$hints['title'] = $entry['title'];
 			}
 			if ( '' !== $entry['selector'] ) {

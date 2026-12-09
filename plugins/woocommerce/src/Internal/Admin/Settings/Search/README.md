@@ -63,7 +63,9 @@ The generation number (the `woocommerce_settings_search_cache_generation` option
 - `woocommerce_feature_enabled_changed`;
 - `SettingsSearch::invalidate()` in the facade.
 
-While the feature is off, only switching the feature changes it. Everything else, such as options changed through the REST API or plugins updated outside the WordPress updater, is covered by the expiry: a day.
+While the feature is off, the three hooks do nothing, except when the switched feature is the search itself. A call to `invalidate()` always works. Everything else, such as options changed through the REST API or plugins updated outside the WordPress updater, is covered by the expiry: a day, or an hour when a settings page or a form fields object failed while collecting, so that it's tried again sooner.
+
+The service keeps what it collected for the rest of the request, and forgets it when the key, the language or the capabilities of the current user change.
 
 ### Admin screens and other requests
 
@@ -146,6 +148,6 @@ The team that owns the screen should review the rows, since they have to keep th
 
 ## Tests
 
-- PHP: `tests/php/src/Internal/Admin/Settings/Search/`, `tests/php/src/Admin/Settings/Search/`, `tests/php/src/Internal/Abilities/Domain/SettingsSearchTest.php`, and the settings view tests in `tests/php/includes/admin/views/class-wc-admin-settings-view-test.php`. Run them with `pnpm test:php:env -- --filter 'Settings.Search|SettingsSearch|SearchCache|SearchEntries|RecentSearches|SearchProviderRegistry|CoreSearchProviders|WC_Admin_Settings_View_Test'`.
+- PHP: `tests/php/src/Internal/Admin/Settings/Search/`, `tests/php/src/Admin/Settings/Search/`, `tests/php/src/Internal/Abilities/Domain/SettingsSearchTest.php`, and the settings view tests in `tests/php/includes/admin/views/class-wc-admin-settings-view-test.php`. Run them from `plugins/woocommerce` with `pnpm test:php:env -- --filter 'Settings.Search|SettingsSearch|SearchCache|SearchEntries|RecentSearches|SearchProviderRegistry|CoreSearchProviders|WC_Admin_Settings_View_Test'`.
 - Scripts: `client/admin/client/wp-admin-scripts/settings-search/test/`, run from `client/admin` with `npx jest --config client/jest.config.js client/wp-admin-scripts/settings-search`. The element markers are tested in `packages/js/settings-ui/src/test/element-markers.test.tsx`.
 - Each test that simulates a new request builds new instances of the service, the cache and the provider classes. The container keeps one instance of each for the whole test run.

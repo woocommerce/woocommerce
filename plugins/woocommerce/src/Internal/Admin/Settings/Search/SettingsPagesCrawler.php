@@ -26,6 +26,24 @@ defined( 'ABSPATH' ) || exit;
 class SettingsPagesCrawler {
 
 	/**
+	 * Whether reading a settings page failed, so that what was collected is not complete.
+	 *
+	 * @var bool
+	 */
+	private bool $has_failed = false;
+
+	/**
+	 * Check if reading a settings page has failed since this crawler was created.
+	 *
+	 * @since 11.6.0
+	 *
+	 * @return bool
+	 */
+	public function has_failed(): bool {
+		return $this->has_failed;
+	}
+
+	/**
 	 * Get the settings tabs that the current store shows.
 	 *
 	 * @since 11.6.0
@@ -314,17 +332,22 @@ class SettingsPagesCrawler {
 		$current_tab      = $tab;
 		$current_section  = $section;
 
+		$buffers = ob_get_level();
 		ob_start();
 		try {
 			return $callback();
 		} catch ( \Throwable $e ) {
+			$this->has_failed = true;
 			wc_get_logger()->warning(
 				sprintf( 'Settings search could not read the settings of tab "%1$s", section "%2$s": %3$s: %4$s', $tab, $section, get_class( $e ), $e->getMessage() ),
 				array( 'source' => 'settings-search' )
 			);
 			return null;
 		} finally {
-			ob_end_clean();
+			// The code can have opened buffers of its own before failing.
+			while ( ob_get_level() > $buffers ) {
+				ob_end_clean();
+			}
 			$current_tab     = $previous_tab;
 			$current_section = $previous_section;
 		}

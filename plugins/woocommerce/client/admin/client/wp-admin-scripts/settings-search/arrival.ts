@@ -134,7 +134,7 @@ const findTarget = ( root: Element ): HTMLElement[] => {
 	const id = config.highlight;
 	const escapedId = window.CSS.escape( id );
 	const control = root.querySelector< HTMLElement >(
-		`#${ escapedId }, [name="${ escapedId }"]:not([type="hidden"]), [name="${ escapedId }[]"]`
+		`#${ escapedId }, [name="${ escapedId }"]:not([type="hidden"]), [name="${ escapedId }[]"]:not([type="hidden"])`
 	);
 	if ( control ) {
 		return [ control.closest< HTMLElement >( 'tr' ) ?? control ];
@@ -151,12 +151,21 @@ const findTarget = ( root: Element ): HTMLElement[] => {
 
 	// Groups of settings have no id in the page: they are located by the text of their heading.
 	if ( config.highlightTitle ) {
-		// In the new settings UI a group is one element, that starts with its title.
-		const group = Array.from(
+		// In the new settings UI a group is one element, marked with its id, that starts with its title.
+		// The id goes first: the title of a group can be the start of the title of another.
+		const groups = Array.from(
 			root.querySelectorAll< HTMLElement >( '[data-settings-group-id]' )
-		).find( ( candidate ) =>
-			candidate.textContent?.trim().startsWith( config.highlightTitle )
 		);
+		const group =
+			groups.find(
+				( candidate ) =>
+					candidate.dataset.settingsGroupId === config.highlight
+			) ??
+			groups.find( ( candidate ) =>
+				candidate.textContent
+					?.trim()
+					.startsWith( config.highlightTitle )
+			);
 		if ( group ) {
 			return [ group ];
 		}
@@ -287,12 +296,12 @@ const showTarget = (
 
 	// The outline is not announced to assistive technology, moving the focus is. A heading or a block of text
 	// can't take the focus on its own, so it's made able to for as long as it's the target.
+	// The element with the id of the setting can be a heading, as the titles of the groups of a payment gateway.
+	const controls = 'input:not([type="hidden"]), select, textarea, button';
 	const control =
-		first.id === config.highlight
+		first.id === config.highlight && first.matches( controls )
 			? first
-			: first.querySelector< HTMLElement >(
-					'input:not([type="hidden"]), select, textarea, button'
-				);
+			: first.querySelector< HTMLElement >( controls );
 	const focusable = control ?? first;
 	const hasTemporaryTabIndex =
 		! control && ! first.hasAttribute( 'tabindex' );

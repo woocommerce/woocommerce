@@ -466,4 +466,135 @@ class SettingsSearchTest extends WC_Unit_Test_Case {
 		$this->assertSame( 'my-tab', $tab_after );
 		$this->assertSame( 'my-section', $section_after );
 	}
+
+	/**
+	 * @testdox Should return no results, and not fail, for a page far past the last one.
+	 */
+	public function test_page_past_the_last_one(): void {
+		$found = $this->sut->search( 'stock', array( 'page' => PHP_INT_MAX ) );
+
+		$this->assertSame( array(), $found['results'] );
+		$this->assertGreaterThan( 0, $found['total'] );
+		$this->assertSame( PHP_INT_MAX, $found['page'] );
+	}
+
+	/**
+	 * @testdox Should collect the settings again in the same request after they are made out of date.
+	 */
+	public function test_invalidated_in_the_same_request(): void {
+		$sut = $this->create_sut();
+		$this->assertSame( 0, $sut->search( 'flux capacitor' )['total'] );
+
+		add_filter(
+			'woocommerce_get_settings_general',
+			function ( $settings ) {
+				$settings[] = array(
+					'id'    => 'woocommerce_flux_capacitor',
+					'title' => 'Flux capacitor',
+					'type'  => 'text',
+				);
+				return $settings;
+			}
+		);
+		$this->assertSame( 0, $sut->search( 'flux capacitor' )['total'], 'What was collected is kept during the request' );
+		( new SearchCache() )->invalidate();
+
+		$this->assertSame( 1, $sut->search( 'flux capacitor' )['total'] );
+	}
+
+	/**
+	 * @testdox Should keep the other shipping methods, leave no output buffer open and try again sooner when a shipping method fails.
+	 */
+	public function test_broken_shipping_method(): void {
+		$broken   = new class() extends \WC_Shipping_Method {
+			/**
+			 * Set the id and the title.
+			 */
+			public function __construct() {
+				parent::__construct();
+				$this->id           = 'broken_drone';
+				$this->method_title = 'Broken drone';
+			}
+
+			/**
+			 * Fail, leaving an output buffer open.
+			 *
+			 * @throws \RuntimeException Always.
+			 */
+			public function has_settings() {
+				ob_start();
+				throw new \RuntimeException( 'The drone crashed.' );
+			}
+		};
+		$healthy  = new class() extends \WC_Shipping_Method {
+			/**
+			 * Set the id, the title and one setting.
+			 */
+			public function __construct() {
+				parent::__construct();
+				$this->id           = 'hoverboard_delivery';
+				$this->method_title = 'Hoverboard delivery';
+				$this->form_fields  = array(
+					'speed' => array(
+						'title' => 'Hoverboard speed',
+						'type'  => 'text',
+					),
+				);
+			}
+
+			/**
+			 * Say that the method has global settings.
+			 *
+			 * @return bool
+			 */
+			public function has_settings() {
+				return true;
+			}
+		};
+		$cache    = new class() extends SearchCache {
+			/**
+			 * The expiration of each stored item, by name.
+			 *
+			 * @var array<string, int>
+			 */
+			public array $expirations = array();
+
+			/**
+			 * Keep the expiration and store the item.
+			 *
+			 * @param string $name       The name of the item.
+			 * @param string $key        The key of the item.
+			 * @param array  $data       The data to store.
+			 * @param int    $expiration Seconds until the item expires.
+			 */
+			public function set( string $name, string $key, array $data, int $expiration ): void {
+				$this->expirations[ $name ] = $expiration;
+				parent::set( $name, $key, $data, $expiration );
+			}
+		};
+		$registry = new SearchProviderRegistry();
+		$registry->init( new SearchOptions() );
+		$providers = new SearchProviderEntries();
+		$providers->init( $cache, $registry );
+		$sut = new SettingsSearch();
+		$sut->init( new SettingsPagesCrawler(), new SettingsApiCrawler(), $providers, $cache );
+		WC()->shipping()->get_shipping_methods();
+		WC()->shipping()->register_shipping_method( $broken );
+		WC()->shipping()->register_shipping_method( $healthy );
+		$buffers = ob_get_level();
+
+		try {
+			$titles        = array_column( $sut->search( 'hoverboard speed' )['results'], 'title' );
+			$buffers_after = ob_get_level();
+		} finally {
+			while ( ob_get_level() > $buffers ) {
+				ob_end_clean();
+			}
+			WC()->shipping()->unregister_shipping_methods();
+		}
+
+		$this->assertContains( 'Hoverboard speed', $titles );
+		$this->assertSame( $buffers, $buffers_after );
+		$this->assertSame( HOUR_IN_SECONDS, $cache->expirations['settings-other'] );
+	}
 }

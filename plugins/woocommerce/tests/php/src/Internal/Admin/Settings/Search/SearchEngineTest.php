@@ -240,4 +240,13 @@ class SearchEngineTest extends WC_Unit_Test_Case {
 		$this->assertSame( array( 'Tax rate' ), $this->search_titles( $entries, 'tax' . $padding . 'hoverboard' ) );
 		$this->assertSame( array(), $this->search_titles( $entries, 'tax hoverboard' ) );
 	}
+
+	/**
+	 * @testdox Should find a phrase that starts a word right after the same text inside another word.
+	 */
+	public function test_phrase_after_a_match_inside_a_word(): void {
+		$entries = array( $this->entry( 'setting', 'Pretax tax tax' ) );
+
+		$this->assertSame( array( 'Pretax tax tax' ), $this->search_titles( $entries, '"tax tax"' ) );
+	}
 }

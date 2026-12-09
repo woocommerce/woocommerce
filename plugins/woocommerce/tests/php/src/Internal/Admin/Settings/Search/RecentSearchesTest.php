@@ -104,4 +104,13 @@ class RecentSearchesTest extends WC_Unit_Test_Case {
 
 		$this->assertSame( array(), $this->sut->get() );
 	}
+
+	/**
+	 * @testdox Should take searches that only differ in the case of accented letters as the same one.
+	 */
+	public function test_accented_repeats(): void {
+		$this->add( 'ENVÍO', 'tax', 'envío' );
+
+		$this->assertSame( array( 'envío', 'tax' ), $this->sut->get() );
+	}
 }

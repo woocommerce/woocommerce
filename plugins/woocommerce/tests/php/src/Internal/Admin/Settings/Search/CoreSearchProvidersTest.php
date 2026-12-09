@@ -3,6 +3,8 @@ declare( strict_types = 1 );
 
 namespace Automattic\WooCommerce\Tests\Internal\Admin\Settings\Search;
 
+use Automattic\WooCommerce\Admin\Settings\Search\SearchProviderRegistry;
+use Automattic\WooCommerce\Internal\Admin\Settings\Payments;
 use Automattic\WooCommerce\Internal\Admin\Settings\Search\CoreSearchProviders;
 use Automattic\WooCommerce\Internal\Admin\Settings\Search\SearchEntries;
 use Automattic\WooCommerce\Internal\Admin\Settings\Search\SearchOptions;
@@ -169,5 +171,27 @@ class CoreSearchProvidersTest extends WC_Unit_Test_Case {
 			$this->assertArrayHasKey( 'path', $args );
 			$this->assertStringContainsString( 'path="' . $args['path'] . '"', $sources );
 		}
+	}
+
+	/**
+	 * @testdox Should give the Payments provider another cache key when the user hides a suggested payment extension.
+	 */
+	public function test_payments_cache_key_follows_hidden_suggestions(): void {
+		update_option( SearchOptions::NETWORK_OPTION, 'yes' );
+		$user = $this->factory->user->create( array( 'role' => 'administrator' ) );
+		wp_set_current_user( $user );
+		$get_key = function (): string {
+			$registry = new SearchProviderRegistry();
+			$registry->init( new SearchOptions() );
+			$this->sut->handle_woocommerce_settings_search_register_providers( $registry );
+			return (string) $registry->get_providers()['woocommerce-payments-settings']['cache_key'];
+		};
+
+		$before = $get_key();
+		$this->assertSame( $before, $get_key(), 'The key is the same while nothing changes' );
+		update_user_meta( $user, Payments::PAYMENTS_NOX_PROFILE_KEY, array( 'hidden_suggestions' => array( array( 'id' => 'paypal_full_stack' ) ) ) );
+		$after = $get_key();
+
+		$this->assertNotSame( $before, $after );
 	}
 }

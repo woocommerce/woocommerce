@@ -67,11 +67,18 @@ class CoreSearchProviders {
 
 		// Besides their texts, which change with the version of WooCommerce, the rows of the Payments screen include
 		// the payment extensions suggested for the country of the business, when network requests are allowed.
-		$country = $this->options->are_network_requests_allowed() ? wc_get_container()->get( Payments::class )->get_country() : '';
+		// Each user chooses that country, and can hide suggestions, which changes the ones that are shown.
+		$suggestions_key = '';
+		if ( $this->options->are_network_requests_allowed() ) {
+			$profile = get_user_meta( get_current_user_id(), Payments::PAYMENTS_NOX_PROFILE_KEY, true );
+			$hidden  = is_array( $profile ) && is_array( $profile['hidden_suggestions'] ?? null ) ? array_map( 'strval', array_column( $profile['hidden_suggestions'], 'id' ) ) : array();
+			sort( $hidden );
+			$suggestions_key = wc_get_container()->get( Payments::class )->get_country() . '|' . implode( ',', $hidden );
+		}
 		$registry->register(
 			'woocommerce-payments-settings',
 			array( $this, 'get_payments_rows' ),
-			array( 'cache_key' => WC()->version . '|' . $country )
+			array( 'cache_key' => WC()->version . '|' . $suggestions_key )
 		);
 		$registry->register( 'woocommerce-site-visibility', array( $this, 'get_site_visibility_rows' ), array( 'cache_key' => WC()->version ) );
 	}

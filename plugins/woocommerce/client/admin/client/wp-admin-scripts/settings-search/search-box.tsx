@@ -70,6 +70,8 @@ export const SearchBox = () => {
 	const hasTyped = useRef( false );
 	const isScopeSetWithKeyboard = useRef( false );
 	const isDropdownPressed = useRef( false );
+	// Whether the user closed the dropdown or left the search box: results that arrive later don't open it again.
+	const isDismissed = useRef( false );
 	const announceTimer = useRef< ReturnType< typeof setTimeout > >();
 	const lastAnnouncement = useRef( '' );
 	const isHintAnnounced = useRef( false );
@@ -122,6 +124,8 @@ export const SearchBox = () => {
 			setHasFailed( false );
 			// Typing the same search again announces it again.
 			lastAnnouncement.current = '';
+			// The count of a search that is no longer shown is not news.
+			clearTimeout( announceTimer.current );
 			return;
 		}
 
@@ -132,7 +136,9 @@ export const SearchBox = () => {
 			setResponse( found );
 			setHasFailed( false );
 			setActiveIndex( -1 );
-			setIsOpen( true );
+			if ( ! isDismissed.current ) {
+				setIsOpen( true );
+			}
 			announce(
 				found.total
 					? sprintf(
@@ -183,7 +189,9 @@ export const SearchBox = () => {
 					// The results of an earlier search would be for another text.
 					setResponse( null );
 					setHasFailed( true );
-					setIsOpen( true );
+					if ( ! isDismissed.current ) {
+						setIsOpen( true );
+					}
 					announce( getUnavailableMessage(), false, key );
 				} );
 		}, DEBOUNCE_MS );
@@ -221,6 +229,7 @@ export const SearchBox = () => {
 				! wrapperRef.current?.contains( target ) &&
 				! isDropdownPressed.current
 			) {
+				isDismissed.current = true;
 				setIsOpen( false );
 			}
 		};
@@ -277,6 +286,7 @@ export const SearchBox = () => {
 			return;
 		}
 		if ( event.key === 'Escape' ) {
+			isDismissed.current = true;
 			setIsOpen( false );
 			return;
 		}
@@ -286,6 +296,7 @@ export const SearchBox = () => {
 		if ( event.key === 'ArrowDown' || event.key === 'ArrowUp' ) {
 			event.preventDefault();
 			const step = event.key === 'ArrowDown' ? 1 : -1;
+			isDismissed.current = false;
 			setIsOpen( true );
 			// Position -1 is the text field itself: Enter there opens the full results screen.
 			setActiveIndex(
@@ -323,6 +334,9 @@ export const SearchBox = () => {
 			return;
 		}
 		hasTyped.current = true;
+		// The option that was chosen is of the results of the previous place.
+		setActiveIndex( -1 );
+		isDismissed.current = false;
 		setIsOpen( true );
 	};
 
@@ -352,6 +366,7 @@ export const SearchBox = () => {
 		) {
 			return;
 		}
+		isDismissed.current = true;
 		setIsOpen( false );
 	};
 
@@ -392,10 +407,15 @@ export const SearchBox = () => {
 				value={ value }
 				onChange={ ( event ) => {
 					hasTyped.current = true;
+					isDismissed.current = false;
+					// The option that was chosen is of the results of the previous text: until the new ones
+					// arrive, Enter opens the full results screen.
+					setActiveIndex( -1 );
 					setValue( event.target.value );
 				} }
 				onFocus={ () => {
 					isHintAnnounced.current = false;
+					isDismissed.current = false;
 					setIsOpen( true );
 				} }
 				onKeyDown={ onKeyDown }

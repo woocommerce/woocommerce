@@ -98,7 +98,7 @@ class RecentSearches {
 		$others = array_filter(
 			$previous,
 			function ( string $earlier ) use ( $search ): bool {
-				return 0 !== strcasecmp( $earlier, $search );
+				return mb_strtolower( $earlier, 'UTF-8' ) !== mb_strtolower( $search, 'UTF-8' );
 			}
 		);
 		update_user_option( $user, self::USER_OPTION, array_slice( array_merge( array( $search ), $others ), 0, $limit ) );

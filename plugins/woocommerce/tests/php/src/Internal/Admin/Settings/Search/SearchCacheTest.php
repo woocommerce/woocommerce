@@ -41,6 +41,13 @@ class SearchCacheTest extends WC_Unit_Test_Case {
 	private string $cache_key = 'v1';
 
 	/**
+	 * The title of the row that the "plain" provider gives directly.
+	 *
+	 * @var string
+	 */
+	private string $plain_title = 'Mr. Fusion';
+
+	/**
 	 * Set up test fixtures.
 	 */
 	public function setUp(): void {
@@ -69,7 +76,7 @@ class SearchCacheTest extends WC_Unit_Test_Case {
 						array(
 							'id'    => 'mr_fusion',
 							'tab'   => 'advanced',
-							'title' => 'Mr. Fusion',
+							'title' => $this->plain_title,
 						),
 					)
 				);
@@ -243,6 +250,9 @@ class SearchCacheTest extends WC_Unit_Test_Case {
 		$cache->set( 'test', 'v1', array( 'title' => 'Flux capacitor' ), HOUR_IN_SECONDS );
 		$name = (string) array_key_first( $this->get_stored_transients() );
 		if ( 'object' === $compressed ) {
+			if ( ! function_exists( 'gzcompress' ) ) {
+				$this->markTestSkipped( 'zlib is not available, so a compressed object can\'t be stored.' );
+			}
 			// phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.serialize_serialize, WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode
 			$compressed = base64_encode( (string) gzcompress( serialize( new \stdClass() ) ) );
 		}
@@ -289,9 +299,13 @@ class SearchCacheTest extends WC_Unit_Test_Case {
 	 * @testdox Should use the rows given directly to register() in every request.
 	 */
 	public function test_rows_given_directly(): void {
-		$this->create_search()->get_entries();
-
 		$this->assertContains( 'Mr. Fusion', $this->get_titles( $this->create_search() ) );
+
+		$this->plain_title = 'Mr. Fusion II';
+		$titles            = $this->get_titles( $this->create_search() );
+
+		$this->assertContains( 'Mr. Fusion II', $titles );
+		$this->assertNotContains( 'Mr. Fusion', $titles );
 	}
 
 	/**

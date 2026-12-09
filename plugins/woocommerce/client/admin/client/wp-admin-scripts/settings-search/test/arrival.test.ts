@@ -152,6 +152,56 @@ describe( 'handleArrival', () => {
 		);
 	} );
 
+	it( 'locates a group of the new settings UI by its id before its title', () => {
+		document
+			.getElementById( 'mainform' )
+			?.insertAdjacentHTML(
+				'beforeend',
+				'<div data-settings-group-id="tax_calculations">Tax calculations</div><div data-settings-group-id="tax">Tax</div>'
+			);
+		Object.assign( config, { highlight: 'tax', highlightTitle: 'Tax' } );
+
+		handleArrival();
+
+		expect(
+			document.querySelector( '[data-settings-group-id="tax"]' )
+		).toHaveFocus();
+	} );
+
+	it( 'skips the hidden field of a setting with several values', () => {
+		document.querySelector( 'table' )?.remove();
+		document
+			.getElementById( 'mainform' )
+			?.insertAdjacentHTML(
+				'beforeend',
+				'<input type="hidden" name="woocommerce_calc_taxes[]" /><div data-setting-id="woocommerce_calc_taxes"><select multiple></select></div>'
+			);
+
+		handleArrival();
+
+		expect( document.querySelector( 'select' ) ).toHaveFocus();
+	} );
+
+	it( 'lets a heading that has the id of a group take the focus', () => {
+		document
+			.getElementById( 'mainform' )
+			?.insertAdjacentHTML(
+				'beforeend',
+				'<h3 id="woocommerce_bacs_account_details">Account details</h3>'
+			);
+		Object.assign( config, {
+			highlight: 'woocommerce_bacs_account_details',
+		} );
+
+		handleArrival();
+
+		const heading = screen.getByRole( 'heading', {
+			name: 'Account details',
+		} );
+		expect( heading ).toHaveAttribute( 'tabindex', '-1' );
+		expect( heading ).toHaveFocus();
+	} );
+
 	it( 'locates the item of a search provider by its selector first', () => {
 		document
 			.getElementById( 'mainform' )

@@ -401,8 +401,11 @@ class SearchEngine {
 			if ( isset( $field['starts'][ $at ] ) ) {
 				$ranges[] = array( $at, $length );
 				$best     = max( $best, isset( $field['ends'][ $at + $length ] ) ? 3.0 : 2.0 );
+				$from     = $at + $length;
+			} else {
+				// A match that starts inside a word can overlap one that starts a word.
+				$from = $at + 1;
 			}
-			$from = $at + $length;
 		}
 
 		if ( $best > 0 || $term['phrase'] || $term['length'] < 4 ) {

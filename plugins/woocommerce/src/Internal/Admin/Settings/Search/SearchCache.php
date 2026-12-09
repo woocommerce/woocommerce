@@ -298,9 +298,11 @@ class SearchCache {
 	 * Get what the collected settings depend on besides the store: the language the texts are collected in, which
 	 * can be the user's or the site's depending on the request, and the capabilities of the user, roles included.
 	 *
+	 * @since 11.6.0
+	 *
 	 * @return string
 	 */
-	private function get_context(): string {
+	public function get_context(): string {
 		$user         = wp_get_current_user();
 		$capabilities = array_keys( array_filter( $user->allcaps ) );
 		sort( $capabilities );

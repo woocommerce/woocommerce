@@ -21,6 +21,24 @@ defined( 'ABSPATH' ) || exit;
 class SettingsApiCrawler {
 
 	/**
+	 * Whether reading an object failed, so that what was collected is not complete.
+	 *
+	 * @var bool
+	 */
+	private bool $has_failed = false;
+
+	/**
+	 * Check if reading an object has failed since this crawler was created.
+	 *
+	 * @since 11.6.0
+	 *
+	 * @return bool
+	 */
+	public function has_failed(): bool {
+		return $this->has_failed;
+	}
+
+	/**
 	 * Build the entries for the settings screens of all the form fields objects.
 	 *
 	 * @since 11.6.0
@@ -40,12 +58,7 @@ class SettingsApiCrawler {
 				return WC()->integrations ? WC()->integrations->get_integrations() : array();
 			},
 			'shipping'    => function (): array {
-				return array_filter(
-					WC()->shipping()->get_shipping_methods(),
-					function ( $method ): bool {
-						return is_callable( array( $method, 'has_settings' ) ) && $method->has_settings();
-					}
-				);
+				return WC()->shipping()->get_shipping_methods();
 			},
 		);
 
@@ -70,6 +83,10 @@ class SettingsApiCrawler {
 				$section = strtolower( 'email' === $tab ? (string) $key : (string) $instance->id );
 				$found   = $this->call_guarded(
 					function () use ( $instance, $tab, $section, $tab_crumb ): array {
+						// Only the shipping methods with global settings have a screen of their own.
+						if ( 'shipping' === $tab && ! ( is_callable( array( $instance, 'has_settings' ) ) && $instance->has_settings() ) ) {
+							return array();
+						}
 						return $this->crawl_object( $instance, $tab, $section, $tab_crumb );
 					},
 					$tab,
@@ -92,17 +109,22 @@ class SettingsApiCrawler {
 	 * @return mixed The value returned by the callback, null on error.
 	 */
 	private function call_guarded( callable $callback, string $tab, string $section ): mixed {
+		$buffers = ob_get_level();
 		ob_start();
 		try {
 			return $callback();
 		} catch ( \Throwable $e ) {
+			$this->has_failed = true;
 			wc_get_logger()->warning(
 				sprintf( 'Settings search could not read the form fields of tab "%1$s", section "%2$s": %3$s: %4$s', $tab, $section, get_class( $e ), $e->getMessage() ),
 				array( 'source' => 'settings-search' )
 			);
 			return null;
 		} finally {
-			ob_end_clean();
+			// The code can have opened buffers of its own before failing.
+			while ( ob_get_level() > $buffers ) {
+				ob_end_clean();
+			}
 		}
 	}
 
