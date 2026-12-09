@@ -67,7 +67,8 @@ class SystemStatusToolsAbilitiesTest extends \WC_Unit_Test_Case {
 		$this->assertSame( $expected_ids, array_column( $result['tools'], 'id' ) );
 
 		$runnable = array_column( $result['tools'], 'runnable', 'id' );
-		$this->assertTrue( $runnable['recount_terms'] );
+		$this->assertTrue( $runnable['clear_transients'] );
+		$this->assertFalse( $runnable['recount_terms'], 'Recounting terms should not be runnable.' );
 		$this->assertFalse( $runnable['delete_taxes'], 'A tool that deletes store data should not be runnable.' );
 		$this->assertSame( array( 'id', 'name', 'description', 'runnable' ), array_keys( $result['tools'][0] ) );
 	}
@@ -124,10 +125,10 @@ class SystemStatusToolsAbilitiesTest extends \WC_Unit_Test_Case {
 			}
 		);
 
-		$this->run->execute( array( 'id' => 'recount_terms' ) );
+		$this->run->execute( array( 'id' => 'clear_transients' ) );
 
 		$this->assertCount( 1, $executed );
-		$this->assertSame( 'recount_terms', $executed[0]['id'] );
+		$this->assertSame( 'clear_transients', $executed[0]['id'] );
 		$this->assertTrue( $executed[0]['success'] );
 	}
 
@@ -198,18 +199,28 @@ class SystemStatusToolsAbilitiesTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should refuse to recount terms.
+	 */
+	public function test_recount_terms_is_refused(): void {
+		$result = $this->run->execute( array( 'id' => 'recount_terms' ) );
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'ability_invalid_input', $result->get_error_code() );
+	}
+
+	/**
 	 * @testdox Should refuse an allowlisted tool that a filter removed from the Tools screen.
 	 */
 	public function test_tool_removed_by_filter_is_not_found(): void {
 		add_filter(
 			'woocommerce_debug_tools',
 			static function ( array $tools ): array {
-				unset( $tools['recount_terms'] );
+				unset( $tools['clear_transients'] );
 				return $tools;
 			}
 		);
 
-		$result = $this->run->execute( array( 'id' => 'recount_terms' ) );
+		$result = $this->run->execute( array( 'id' => 'clear_transients' ) );
 
 		$this->assertWPError( $result );
 		$this->assertSame( 'woocommerce_ability_system_status_tool_not_found', $result->get_error_code() );
@@ -222,7 +233,7 @@ class SystemStatusToolsAbilitiesTest extends \WC_Unit_Test_Case {
 		wp_set_current_user( $this->factory->user->create( array( 'role' => 'customer' ) ) );
 
 		$query = $this->query->execute();
-		$run   = $this->run->execute( array( 'id' => 'recount_terms' ) );
+		$run   = $this->run->execute( array( 'id' => 'clear_transients' ) );
 
 		$this->assertSame( 'ability_invalid_permissions', $query->get_error_code() );
 		$this->assertSame( 'ability_invalid_permissions', $run->get_error_code() );

@@ -1320,7 +1320,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 			),
 			'status-tool-run'             => array(
 				'woocommerce/system-status-tool-run',
-				array( 'id' => 'recount_terms' ),
+				array( 'id' => 'clear_transients' ),
 			),
 			'payment-gateway-update'      => array(
 				'woocommerce/payment-gateway-update',
@@ -1435,7 +1435,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 				$missing_id + array( 'content' => 'Thanks!' ),
 			),
 			'system-status-tools-query'      => array( 'woocommerce/system-status-tools-query', array() ),
-			'system-status-tool-run'         => array( 'woocommerce/system-status-tool-run', array( 'id' => 'recount_terms' ) ),
+			'system-status-tool-run'         => array( 'woocommerce/system-status-tool-run', array( 'id' => 'clear_transients' ) ),
 		);
 	}
 
