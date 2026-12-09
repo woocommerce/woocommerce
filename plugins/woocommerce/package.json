@@ -153,8 +153,18 @@
 					"name": "PHP: 8.5 WP: latest",
 					"testType": "unit:php",
 					"command": "test:php:env",
+<<<<<<< HEAD
 					"shardingArguments": [],
 					"onlyForDependencies": [],
+=======
+					"shardingArguments": [
+						"--testsuite=wc-phpunit-legacy,wc-phpunit-main-includes",
+						"--testsuite=wc-phpunit-main-other"
+					],
+					"onlyForDependencies": [
+						"@woocommerce/email-editor-config"
+					],
+>>>>>>> 1cc62e8796 (Shard the PHP 8.x WooCommerce PHPUnit jobs (#72056))
 					"changes": [
 						"client/admin/config/*.json",
 						"client/blocks/packages/public-api/blocks-checkout/utils/validation/test/postcode-validation-fixtures.json",
@@ -185,8 +195,18 @@
 					"name": "PHP: 8.3 WP: latest",
 					"testType": "unit:php",
 					"command": "test:php:env",
+<<<<<<< HEAD
 					"shardingArguments": [],
 					"onlyForDependencies": [],
+=======
+					"shardingArguments": [
+						"--testsuite=wc-phpunit-legacy,wc-phpunit-main-includes",
+						"--testsuite=wc-phpunit-main-other"
+					],
+					"onlyForDependencies": [
+						"@woocommerce/email-editor-config"
+					],
+>>>>>>> 1cc62e8796 (Shard the PHP 8.x WooCommerce PHPUnit jobs (#72056))
 					"changes": [
 						"client/admin/config/*.json",
 						"client/blocks/packages/public-api/blocks-checkout/utils/validation/test/postcode-validation-fixtures.json",
@@ -811,7 +831,10 @@
 					"name": "PHP: 8.5 WP: latest (HPOS:off)",
 					"testType": "unit:php",
 					"command": "test:php:env:hpos-off",
-					"shardingArguments": [],
+					"shardingArguments": [
+						"--testsuite=wc-phpunit-legacy,wc-phpunit-main-includes",
+						"--testsuite=wc-phpunit-main-other"
+					],
 					"onlyForDependencies": [],
 					"changes": [
 						"client/admin/config/*.json",
