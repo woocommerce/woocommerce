@@ -8,7 +8,6 @@ declare( strict_types=1 );
 namespace Automattic\WooCommerce\Internal\Abilities\Domain;
 
 use Automattic\WooCommerce\Abilities\AbilityDefinition;
-use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
 use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\OrderAbilityTrait;
 use Automattic\WooCommerce\Utilities\OrderUtil;
@@ -47,17 +46,12 @@ class OrderSendEmail extends AbstractDomainAbility implements AbilityDefinition 
 			),
 		);
 
-		if ( ! ExtensibleAbilities::is_enabled() ) {
-			return $core_emails;
-		}
-
 		/**
 		 * Filter the order emails that the `woocommerce/order-send-email` ability can send.
 		 *
 		 * Add an email of an extension under a `<namespace>:<email>` key, such as
 		 * `deposits:payment-reminder`. The ability lists it with its description and
 		 * statuses in its input schema, so add the callback before the abilities register.
-		 * Applies only when the `extensible_abilities` feature is on.
 		 *
 		 * @since 11.5.0
 		 *
