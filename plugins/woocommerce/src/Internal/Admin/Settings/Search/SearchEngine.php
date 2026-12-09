@@ -33,6 +33,11 @@ class SearchEngine {
 	);
 
 	/**
+	 * How many characters of a query are used. The rest is ignored.
+	 */
+	public const MAX_QUERY_LENGTH = 200;
+
+	/**
 	 * Get the names of the supported search scopes.
 	 *
 	 * @since 11.6.0
@@ -151,7 +156,8 @@ class SearchEngine {
 			$text      = (string) preg_replace( '/\s+/u', ' ', $text );
 			$text      = (string) preg_replace( '/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/u', '', $text );
 			if ( '' !== $text ) {
-				$terms[] = array(
+				// Keyed so that a repeated term is only searched once.
+				$terms[ ( $is_phrase ? 'p:' : 'w:' ) . $text ] = array(
 					'text'   => $text,
 					'phrase' => $is_phrase,
 					'length' => mb_strlen( $text, 'UTF-8' ),
@@ -159,7 +165,7 @@ class SearchEngine {
 			}
 		}
 
-		return $terms;
+		return array_values( $terms );
 	}
 
 	/**
@@ -171,13 +177,14 @@ class SearchEngine {
 	 * @since 11.6.0
 	 *
 	 * @param array  $entries Entries as built by SearchEntries::create().
-	 * @param string $query   The search query.
+	 * @param string $query   The search query. Only its first MAX_QUERY_LENGTH characters are used.
 	 * @param array  $options 'scope' (a SettingsSearchScope, everything by default) and 'fuzzy' (whether to accept words with a typo).
 	 * @return array[] Sorted by relevance. Each item has 'entry', 'score', 'highlights' (ranges per field) and 'matched' (field names).
 	 */
 	public static function search( array $entries, string $query, array $options = array() ): array {
 		$scope = self::get_scope_rules( ( $options['scope'] ?? null ) instanceof SettingsSearchScope ? $options['scope'] : SettingsSearchScope::ALL );
 		$fuzzy = (bool) ( $options['fuzzy'] ?? false );
+		$query = mb_substr( $query, 0, self::MAX_QUERY_LENGTH, 'UTF-8' );
 		$terms = self::parse_query( $query );
 		if ( empty( $terms ) ) {
 			return array();

@@ -213,4 +213,31 @@ class SearchEngineTest extends WC_Unit_Test_Case {
 	public function test_empty_queries( string $query ): void {
 		$this->assertSame( array(), SearchEngine::search( array( $this->entry( 'tab', 'General' ) ), $query ) );
 	}
+
+	/**
+	 * @testdox Should search a repeated term only once, keeping a word and the same word in quotes apart.
+	 */
+	public function test_repeated_terms(): void {
+		$this->assertSame(
+			array( 'tax', 'rate', 'tax' ),
+			array_column( SearchEngine::parse_query( 'tax TAX rate "tax" tax' ), 'text' )
+		);
+
+		$entries = array( $this->entry( 'setting', 'Tax rate' ) );
+		$this->assertSame(
+			SearchEngine::search( $entries, 'tax' )[0]['highlights'],
+			SearchEngine::search( $entries, 'tax tax tax' )[0]['highlights']
+		);
+	}
+
+	/**
+	 * @testdox Should ignore what comes after the maximum length of a query.
+	 */
+	public function test_long_queries(): void {
+		$entries = array( $this->entry( 'setting', 'Tax rate' ) );
+		$padding = str_repeat( ' ', SearchEngine::MAX_QUERY_LENGTH - 3 );
+
+		$this->assertSame( array( 'Tax rate' ), $this->search_titles( $entries, 'tax' . $padding . 'hoverboard' ) );
+		$this->assertSame( array(), $this->search_titles( $entries, 'tax hoverboard' ) );
+	}
 }
