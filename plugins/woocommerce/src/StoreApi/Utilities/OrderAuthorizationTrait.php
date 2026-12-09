@@ -1,7 +1,7 @@
 <?php
 namespace Automattic\WooCommerce\StoreApi\Utilities;
 
-use Automattic\WooCommerce\Internal\Customers\NewCustomerSession;
+use Automattic\WooCommerce\Internal\Customers\UnverifiedAccounts;
 use Automattic\WooCommerce\StoreApi\Exceptions\RouteException;
 
 /**
@@ -38,8 +38,8 @@ trait OrderAuthorizationTrait {
 					return true;
 				}
 
-				// The shopper has no password for an unclaimed new account, so its order gets the guest order checks below.
-				if ( ! wc_get_container()->get( NewCustomerSession::class )->is_unclaimed_customer_order( $order ) ) {
+				// The shopper has no password for an unverified new account, so its order gets the guest order checks below.
+				if ( ! wc_get_container()->get( UnverifiedAccounts::class )->is_unverified_account_order( $order ) ) {
 					throw new RouteException( 'woocommerce_rest_invalid_user', esc_html__( 'This order belongs to a different customer.', 'woocommerce' ), 403 );
 				}
 			}

@@ -7,7 +7,7 @@ use WC_Helper_Customer;
 use WC_Helper_Order;
 use WC_Helper_Product;
 use Automattic\WooCommerce\Enums\OrderStatus;
-use Automattic\WooCommerce\Internal\Customers\NewCustomerSession;
+use Automattic\WooCommerce\Internal\Customers\NewAccountSession;
 use Automattic\WooCommerce\StoreApi\Exceptions\RouteException;
 use Automattic\WooCommerce\StoreApi\Utilities\OrderController;
 use Automattic\WooCommerce\RestApi\UnitTests\Helpers\CouponHelper;
@@ -803,7 +803,7 @@ class OrderControllerTests extends \WC_Unit_Test_Case {
 	 */
 	public function test_update_order_from_cart_keeps_the_session_account(): void {
 		wp_set_current_user( 0 );
-		$customer_id = wc_get_container()->get( NewCustomerSession::class )->create_customer( 'order-controller-retry@example.com' );
+		$customer_id = wc_get_container()->get( NewAccountSession::class )->create_or_reuse_account( 'order-controller-retry@example.com' );
 		$order       = WC_Helper_Order::create_order( $customer_id );
 		$other_order = WC_Helper_Order::create_order( WC_Helper_Customer::create_customer( 'occother', 'password', 'occother@example.com' )->get_id() );
 
@@ -817,7 +817,7 @@ class OrderControllerTests extends \WC_Unit_Test_Case {
 		} finally {
 			WC()->cart->empty_cart();
 			// The session object is shared across tests and the base class does not reset its data.
-			WC()->session->set( 'new_customer', null );
+			WC()->session->set( 'new_account', null );
 		}
 	}
 

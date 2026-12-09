@@ -3,7 +3,7 @@ declare( strict_types = 1 );
 
 namespace Automattic\WooCommerce\Internal\Orders;
 
-use Automattic\WooCommerce\Internal\Customers\NewCustomerSession;
+use Automattic\WooCommerce\Internal\Customers\UnverifiedAccounts;
 
 /**
  * Decides who can see an order on the order received page.
@@ -11,7 +11,7 @@ use Automattic\WooCommerce\Internal\Customers\NewCustomerSession;
  * The order received shortcode and the order confirmation blocks share these rules. Every visitor needs the order key.
  * A logged in owner then sees the order. Other orders that belong to a customer need a login. A guest sees a guest
  * order for a short time after checkout, and after that unlocks it by entering the billing email address. The shopper
- * has no password for a new account until they claim it, so its order is treated like a guest order until then.
+ * has no password for a new account until it is verified, so its order is treated like a guest order until then.
  * Store staff who can read private orders see guest orders without the email step.
  *
  * @since 11.5.0
@@ -24,21 +24,21 @@ class OrderReceivedAccess {
 	private const CONTEXT = 'order-received';
 
 	/**
-	 * Tracks the account created at checkout.
+	 * Tracks unverified accounts.
 	 *
-	 * @var NewCustomerSession
+	 * @var UnverifiedAccounts
 	 */
-	private NewCustomerSession $new_customer_session;
+	private UnverifiedAccounts $unverified_accounts;
 
 	/**
 	 * Initialize the class with its dependencies.
 	 *
 	 * @internal
 	 *
-	 * @param NewCustomerSession $new_customer_session Tracks the account created at checkout.
+	 * @param UnverifiedAccounts $unverified_accounts Tracks unverified accounts.
 	 */
-	final public function init( NewCustomerSession $new_customer_session ): void {
-		$this->new_customer_session = $new_customer_session;
+	final public function init( UnverifiedAccounts $unverified_accounts ): void {
+		$this->unverified_accounts = $unverified_accounts;
 	}
 
 	/**
@@ -57,12 +57,9 @@ class OrderReceivedAccess {
 
 		$customer_id = $order->get_customer_id();
 
-		if ( $customer_id && get_current_user_id() === $customer_id ) {
-			return true;
-		}
-
-		if ( $this->needs_login( $order ) ) {
-			return ! $this->verify_known_shoppers();
+		// The shopper has no password for an unverified new account, so its order does not need a login.
+		if ( $customer_id && ! $this->unverified_accounts->is_unverified_account_order( $order ) ) {
+			return get_current_user_id() === $customer_id || ! $this->verify_known_shoppers();
 		}
 
 		// An order without a billing email can never be unlocked, so there is nothing to ask for.
@@ -90,9 +87,9 @@ class OrderReceivedAccess {
 	/**
 	 * Whether a guest can unlock the order details by entering the order's billing email address.
 	 *
-	 * Guests can unlock guest orders while guest checkout is on. They can also unlock the order of a new account the
-	 * shopper has not claimed yet, because stores without guest checkout create these accounts too. Other customer
-	 * orders need a login.
+	 * Guests can unlock guest orders while guest checkout is on. They can also unlock the order of a new account that is
+	 * not verified yet, because stores without guest checkout create these accounts too. Other customer orders need a
+	 * login.
 	 *
 	 * @since 11.5.0
 	 *
@@ -106,7 +103,7 @@ class OrderReceivedAccess {
 		}
 
 		if ( $order->get_customer_id() ) {
-			return $this->new_customer_session->is_unclaimed_customer_order( $order );
+			return $this->unverified_accounts->is_unverified_account_order( $order );
 		}
 
 		return 'yes' === get_option( 'woocommerce_enable_guest_checkout' );
@@ -165,18 +162,6 @@ class OrderReceivedAccess {
 	 */
 	private function key_matches( \WC_Order $order, string $order_key ): bool {
 		return '' !== $order_key && $order->key_is_valid( $order_key );
-	}
-
-	/**
-	 * Whether the order belongs to a customer account that a visitor has to log in to.
-	 *
-	 * The shopper has no password for a new account until they claim it, so its order does not need a login.
-	 *
-	 * @param \WC_Order $order Order object.
-	 * @return bool
-	 */
-	private function needs_login( \WC_Order $order ): bool {
-		return $order->get_customer_id() > 0 && ! $this->new_customer_session->is_unclaimed_customer_order( $order );
 	}
 
 	/**

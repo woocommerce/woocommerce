@@ -9,7 +9,7 @@ namespace Automattic\WooCommerce\Internal\OrderReviews;
 
 use Automattic\Jetpack\Constants;
 use Automattic\WooCommerce\Enums\OrderStatus;
-use Automattic\WooCommerce\Internal\Customers\NewCustomerSession;
+use Automattic\WooCommerce\Internal\Customers\UnverifiedAccounts;
 use WC_Order;
 use WP_Post;
 
@@ -832,7 +832,7 @@ class Endpoint {
 	/**
 	 * Whether the visitor has to sign in before the form is shown, because the
 	 * order belongs to a registered customer. `order_received` and the Store API
-	 * ask the same of those orders. The shopper has no password for an unclaimed
+	 * ask the same of those orders. The shopper has no password for an unverified
 	 * new account, so its order is reviewed like a guest order.
 	 *
 	 * @since 11.4.0
@@ -845,7 +845,7 @@ class Endpoint {
 			return false;
 		}
 
-		if ( wc_get_container()->get( NewCustomerSession::class )->is_unclaimed_customer_order( $order ) ) {
+		if ( wc_get_container()->get( UnverifiedAccounts::class )->is_unverified_account_order( $order ) ) {
 			return false;
 		}
 

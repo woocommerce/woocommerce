@@ -10,7 +10,7 @@ declare( strict_types = 1 );
 use Automattic\WooCommerce\Blocks\Domain\Services\CheckoutFields;
 use Automattic\WooCommerce\Blocks\Package;
 use Automattic\WooCommerce\Enums\OrderStatus;
-use Automattic\WooCommerce\Internal\Customers\NewCustomerSession;
+use Automattic\WooCommerce\Internal\Customers\UnverifiedAccounts;
 use Automattic\WooCommerce\Internal\Utilities\Users;
 
 /**
@@ -1834,17 +1834,15 @@ class WC_Form_Handler_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox A logged out shopper can pay for the order of an unclaimed new account after confirming the billing email, like a guest order.
+	 * @testdox A logged out shopper can pay for the order of an unverified new account after confirming the billing email, like a guest order.
 	 */
-	public function test_pay_action_allows_unclaimed_new_account_order_after_email_check(): void {
+	public function test_pay_action_allows_unverified_new_account_order_after_email_check(): void {
 		wp_set_current_user( 0 );
-		WC()->session         = new WC_Mock_Session_Handler();
-		$new_customer_session = wc_get_container()->get( NewCustomerSession::class );
-		$customer_id          = $new_customer_session->create_customer( 'payer@example.org' );
-		// Pay from another session, as when the payment link is opened later.
-		WC()->session->set( 'new_customer', null );
-		$order = $this->create_payment_order( $customer_id );
-		$new_customer_session->mark_order_created_customer( $order, $customer_id );
+		WC()->session        = new WC_Mock_Session_Handler();
+		$unverified_accounts = wc_get_container()->get( UnverifiedAccounts::class );
+		$customer_id         = $unverified_accounts->create_account( 'payer@example.org' );
+		$order               = $this->create_payment_order( $customer_id );
+		$unverified_accounts->link_order_to_account( $order, $customer_id );
 		$order->save();
 
 		$this->assertTrue( Users::should_user_verify_order_email( $order->get_id(), null, 'order-pay' ), 'Without the billing email, the order should ask for it.' );

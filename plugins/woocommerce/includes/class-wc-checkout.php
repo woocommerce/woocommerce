@@ -14,7 +14,8 @@ use Automattic\WooCommerce\Enums\ProductTaxStatus;
 use Automattic\WooCommerce\Enums\ProductType;
 use Automattic\WooCommerce\Internal\Checkout\PaymentRecovery;
 use Automattic\WooCommerce\Internal\CostOfGoodsSold\CogsAwareTrait;
-use Automattic\WooCommerce\Internal\Customers\NewCustomerSession;
+use Automattic\WooCommerce\Internal\Customers\NewAccountSession;
+use Automattic\WooCommerce\Internal\Customers\UnverifiedAccounts;
 use Automattic\WooCommerce\Internal\ProductVariations\SelectedVariationName;
 use Automattic\WooCommerce\Internal\Tax\TaxRateDataStore;
 use Automattic\WooCommerce\StoreApi\Utilities\OrderController;
@@ -122,11 +123,11 @@ class WC_Checkout {
 	private $kept_order_item_types = array();
 
 	/**
-	 * ID of the customer account created during this checkout. The shopper stays logged out, so this is the default customer for the order.
+	 * ID of the new account created during this checkout. The shopper stays logged out, so this is the default customer for the order.
 	 *
 	 * @var int
 	 */
-	private $new_customer_id = 0;
+	private $new_account_id = 0;
 
 	/**
 	 * Gets the main WC_Checkout Instance.
@@ -250,7 +251,7 @@ class WC_Checkout {
 				 *
 				 * @param int $customer_id The current user's ID, or the ID of the account created during checkout (this may be 0 for guests).
 				 */
-				return apply_filters( 'woocommerce_checkout_customer_id', $this->get_default_customer_id() );
+				return apply_filters( 'woocommerce_checkout_customer_id', $this->get_checkout_customer_id() );
 			case 'shipping_methods':
 				return (array) WC()->session->get( 'chosen_shipping_methods' );
 		}
@@ -358,7 +359,7 @@ class WC_Checkout {
 		}
 
 		// A username cannot change once the account exists, so a retry in the same session does not ask for it.
-		if ( 'no' === get_option( 'woocommerce_registration_generate_username' ) && ! wc_get_container()->get( NewCustomerSession::class )->has_unclaimed_customer() ) {
+		if ( 'no' === get_option( 'woocommerce_registration_generate_username' ) && ! wc_get_container()->get( NewAccountSession::class )->has_new_account() ) {
 			$this->fields['account']['account_username'] = array(
 				'type'         => 'text',
 				'label'        => __( 'Account username', 'woocommerce' ),
@@ -558,9 +559,9 @@ class WC_Checkout {
 			 *
 			 * @since 3.0.0 or earlier
 			 */
-			$order->set_customer_id( apply_filters( 'woocommerce_checkout_customer_id', $this->get_default_customer_id() ) );
+			$order->set_customer_id( apply_filters( 'woocommerce_checkout_customer_id', $this->get_checkout_customer_id() ) );
 			if ( $order instanceof WC_Order ) {
-				wc_get_container()->get( NewCustomerSession::class )->mark_order_created_customer( $order, $this->new_customer_id );
+				wc_get_container()->get( UnverifiedAccounts::class )->link_order_to_account( $order, $this->new_account_id );
 			}
 			$order->set_currency( get_woocommerce_currency() );
 			$order->set_prices_include_tax( wc_prices_include_tax() );
@@ -1740,12 +1741,12 @@ class WC_Checkout {
 	}
 
 	/**
-	 * Get the default customer ID for the order: the account created during this checkout, or the current user.
+	 * Get the customer ID for the order: the new account created during this checkout, or the current user.
 	 *
 	 * @return int
 	 */
-	private function get_default_customer_id(): int {
-		return $this->new_customer_id ? $this->new_customer_id : get_current_user_id();
+	private function get_checkout_customer_id(): int {
+		return $this->new_account_id ? $this->new_account_id : get_current_user_id();
 	}
 
 	/**
@@ -1755,7 +1756,7 @@ class WC_Checkout {
 	 * @param array $data Posted data.
 	 */
 	protected function process_customer( $data ) {
-		$this->new_customer_id = 0;
+		$this->new_account_id = 0;
 
 		/**
 		 * This action is documented in woocommerce/includes/class-wc-checkout.php
@@ -1765,7 +1766,7 @@ class WC_Checkout {
 		$customer_id = apply_filters( 'woocommerce_checkout_customer_id', get_current_user_id() );
 
 		if ( ! is_user_logged_in() && ( $this->is_registration_required() || ! empty( $data['createaccount'] ) ) ) {
-			$customer_id = wc_get_container()->get( NewCustomerSession::class )->create_customer(
+			$customer_id = wc_get_container()->get( NewAccountSession::class )->create_or_reuse_account(
 				(string) ( $data['billing_email'] ?? '' ),
 				array(
 					'first_name' => ! empty( $data['billing_first_name'] ) ? $data['billing_first_name'] : '',
@@ -1794,7 +1795,7 @@ class WC_Checkout {
 			}
 
 			// The shopper stays logged out until they set a password from the new account email. Link the order to the account by ID instead.
-			$this->new_customer_id = $customer_id;
+			$this->new_account_id = $customer_id;
 
 			// The username field goes away once the account exists, so reload the form if the payment fails.
 			if ( ! empty( $data['account_username'] ) ) {

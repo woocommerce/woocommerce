@@ -4,7 +4,7 @@ declare( strict_types = 1 );
 namespace Automattic\WooCommerce\Tests\Blocks\BlockTypes\OrderConfirmation;
 
 use Automattic\WooCommerce\Blocks\BlockTypes\OrderConfirmation\AbstractOrderConfirmationBlock;
-use Automattic\WooCommerce\Internal\Customers\NewCustomerSession;
+use Automattic\WooCommerce\Internal\Customers\UnverifiedAccounts;
 use WC_Order;
 use WC_Unit_Test_Case;
 
@@ -149,16 +149,16 @@ final class AbstractOrderConfirmationBlockTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Email verification is offered for an account created in this session even when guest checkout is off.
+	 * @testdox Email verification is offered for an unverified new account even when guest checkout is off.
 	 */
-	public function test_email_verification_permitted_for_session_account_without_guest_checkout(): void {
+	public function test_email_verification_permitted_for_unverified_account_without_guest_checkout(): void {
 		update_option( 'woocommerce_enable_guest_checkout', 'no' );
 		wp_set_current_user( 0 );
-		$new_customer_session = wc_get_container()->get( NewCustomerSession::class );
-		$customer_id          = $new_customer_session->create_customer( 'confirmation-no-guest@example.com' );
-		$new_order            = wc_create_order( array( 'customer_id' => $customer_id ) );
+		$unverified_accounts = wc_get_container()->get( UnverifiedAccounts::class );
+		$customer_id         = $unverified_accounts->create_account( 'confirmation-no-guest@example.com' );
+		$new_order           = wc_create_order( array( 'customer_id' => $customer_id ) );
 		$new_order->set_billing_email( 'confirmation-no-guest@example.com' );
-		$new_customer_session->mark_order_created_customer( $new_order, $customer_id );
+		$unverified_accounts->link_order_to_account( $new_order, $customer_id );
 		$new_order->save();
 		$guest_order = wc_create_order();
 		$guest_order->set_billing_email( 'guest-no-guest-checkout@example.com' );
@@ -172,8 +172,6 @@ final class AbstractOrderConfirmationBlockTest extends WC_Unit_Test_Case {
 			$this->assertFalse( $this->sut->email_verification_permitted_proxy( $guest_order ), 'Guest orders still need guest checkout.' );
 		} finally {
 			unset( $_GET['key'] );
-			// The session object is shared across tests and the base class does not reset its data.
-			WC()->session->set( 'new_customer', null );
 		}
 	}
 }
