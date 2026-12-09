@@ -542,30 +542,6 @@ class WC_Checkout_Test extends \WC_Unit_Test_Case {
 		$this->assertSame( '456 Classic Road', $reloaded_customer->get_billing_address_1(), 'The address should come from the saved account.' );
 	}
 
-	/**
-	 * @testdox Creating an account at checkout keeps the shopper logged out and makes the new account the order customer.
-	 */
-	public function test_process_customer_creates_account_without_logging_in(): void {
-		wp_set_current_user( 0 );
-		WC()->session->set( 'new_customer', null );
-
-		$this->sut->process_customer(
-			array(
-				'createaccount'      => 1,
-				'billing_email'      => 'classic-new@example.com',
-				'billing_first_name' => 'Classic',
-				'account_password'   => 'ignored-password',
-			)
-		);
-
-		$customer = get_user_by( 'email', 'classic-new@example.com' );
-
-		$this->assertInstanceOf( WP_User::class, $customer, 'The account should be created.' );
-		$this->assertSame( 0, get_current_user_id(), 'The shopper should stay logged out.' );
-		$this->assertFalse( wp_check_password( 'ignored-password', $customer->user_pass, $customer->ID ), 'A posted password should be ignored.' );
-		$this->assertSame( $customer->ID, $this->sut->customer_id, 'The new account should be the default order customer.' );
-		$this->assertNull( WC()->session->get( 'reload_checkout' ), 'Checkout should not reload as the shopper is not logged in.' );
-	}
 
 	/**
 	 * @testdox An email that already has an account offers a login and a link to set a password, because a new account may not have one yet.
@@ -4459,5 +4435,31 @@ class WC_Checkout_Test extends \WC_Unit_Test_Case {
 			$errors->get_error_messages( 'billing_country_validation' )
 		);
 		$this->assertSame( array(), $errors->get_error_messages( 'shipping' ), 'One missing country should raise one notice.' );
+	}
+
+	/**
+	 * @testdox Classic checkout never asks for a password. A new account gets a generated one, even if a password is posted, and the shopper stays logged out.
+	 */
+	public function test_process_customer_creates_account_with_generated_password(): void {
+		wp_set_current_user( 0 );
+		WC()->session->set( 'new_customer', null );
+		add_filter( 'pre_wp_mail', '__return_true' );
+
+		$this->assertArrayNotHasKey( 'account_password', (array) $this->sut->get_checkout_fields( 'account' ), 'The form should not ask for a password.' );
+
+		$this->sut->process_customer(
+			array(
+				'createaccount'    => 1,
+				'billing_email'    => 'classic-generated@example.com',
+				'account_password' => 'chosen-Password-123',
+			)
+		);
+
+		$customer = get_user_by( 'email', 'classic-generated@example.com' );
+		$this->assertInstanceOf( WP_User::class, $customer, 'The account should be created.' );
+		$this->assertFalse( wp_check_password( 'chosen-Password-123', $customer->user_pass, $customer->ID ), 'A posted password should be ignored.' );
+		$this->assertSame( 0, get_current_user_id(), 'The shopper should stay logged out.' );
+		$this->assertSame( $customer->ID, $this->sut->customer_id, 'The new account should be the default order customer.' );
+		$this->assertNull( WC()->session->get( 'reload_checkout' ), 'Checkout should not reload as the shopper is not logged in.' );
 	}
 }
