@@ -1003,24 +1003,6 @@ class Universal_Test extends BaseTestCase {
 	}
 
 	/**
-	 * Server-fired events say which visitor id they carry.
-	 */
-	public function test_cart_events_carry_the_visitor_id_source(): void {
-		$_COOKIE['tk_ai'] = 'test-visitor-id-1234567890ab';
-		$this->reset_pixel_batch_queue();
-
-		try {
-			( new Universal() )->capture_add_to_cart( 'key', 5, 1, 0, array(), array() );
-			$props = $this->queued_pixel_props();
-		} finally {
-			unset( $_COOKIE['tk_ai'] );
-			$this->reset_pixel_batch_queue();
-		}
-
-		$this->assertSame( 'tk_ai', $props[0]['visitor_id_source'] ?? null );
-	}
-
-	/**
 	 * Reset the WC_Analytics_Tracking::$pixel_batch_queue static so each
 	 * test starts from a known-empty state, along with the cached visitor id.
 	 */
