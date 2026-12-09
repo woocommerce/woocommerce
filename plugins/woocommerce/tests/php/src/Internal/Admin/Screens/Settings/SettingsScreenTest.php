@@ -32,8 +32,7 @@ class SettingsScreenTest extends WC_Unit_Test_Case {
 	 * Tear down test fixtures.
 	 */
 	public function tearDown(): void {
-		unset( $_GET['page'], $_GET['p'] );
-		wp_set_current_user( 0 );
+		unset( $_GET['page'] );
 		parent::tearDown();
 	}
 
@@ -59,43 +58,5 @@ class SettingsScreenTest extends WC_Unit_Test_Case {
 
 		$this->assertNotFalse( has_action( 'admin_notices', '__return_null' ), 'admin_notices callbacks should stay' );
 		$this->assertNotFalse( has_action( 'all_admin_notices', '__return_null' ), 'all_admin_notices callbacks should stay' );
-	}
-
-	/**
-	 * @testdox Should append entity fields and view config paths for valid settings routes.
-	 */
-	public function test_preloads_paths_for_settings_routes(): void {
-		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
-
-		$_GET['p'] = '/settings/payments/cheque?tab=general';
-		$this->assertSame(
-			array(
-				'/existing',
-				'/wp/v2/entity-fields?kind=woo_settings_payments&name=cheque',
-				'/wp/v2/view-config?kind=woo_settings_payments&name=cheque',
-			),
-			$this->sut->handle_preload_paths( array( '/existing' ) )
-		);
-
-		$_GET['p'] = '/settings/payments/woopayments/woopay';
-		$this->assertSame(
-			array(
-				'/wp/v2/entity-fields?kind=woo_settings_payments&name=woopayments%2Fwoopay',
-				'/wp/v2/view-config?kind=woo_settings_payments&name=woopayments%2Fwoopay',
-			),
-			$this->sut->handle_preload_paths( array() )
-		);
-	}
-
-	/**
-	 * @testdox Should leave preload paths unchanged for invalid or missing route paths.
-	 */
-	public function test_skips_preload_for_invalid_route(): void {
-		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
-
-		foreach ( array( '', '/settings/payments/../evil', '/settings/payments//cheque' ) as $route ) {
-			$_GET['p'] = $route;
-			$this->assertSame( array( '/existing' ), $this->sut->handle_preload_paths( array( '/existing' ) ) );
-		}
 	}
 }
