@@ -92,11 +92,12 @@ final class InclusiveTaxSplit {
 	}
 
 	/**
-	 * Get the taxes in a product's price for a new order line, split like the cart splits it: £1.67 of £9.99 with 20% tax.
+	 * Get the taxes for a new order line from a product whose price includes tax, as the order charges them when it
+	 * calculates taxes: £1.67 of £9.99 with 20% tax. A customer at other rates gets the price before tax plus their own
+	 * taxes (£1.75 at 21%), and a customer with no rate or exempt from VAT gets none (see `get_price_for_rates()`).
 	 *
-	 * With them, the line's price before tax from `wc_get_price_excluding_tax()` (£8.32) adds up to the price, so the order
-	 * keeps the price when it calculates taxes. Empty when the product's price doesn't include tax or tax is rounded at
-	 * subtotal level: the order works the taxes out then.
+	 * With them, the line's price before tax from `wc_get_price_excluding_tax()` (£8.32) adds up to what the order charges.
+	 * Empty when the product's price doesn't include tax or tax is rounded at subtotal level: the order works the taxes out then.
 	 *
 	 * @param WC_Product $product Product.
 	 * @param array      $args    Optional quantity, price, order, and tax location, as `wc_get_price_excluding_tax()` takes them.
@@ -117,7 +118,54 @@ final class InclusiveTaxSplit {
 			return array();
 		}
 
-		return self::split( NumberUtil::round_amount( $price * $qty, wc_get_price_decimals() ), self::get_product_tax_rates( $product, $args ), wc_get_price_decimals() )[1];
+		$decimals      = wc_get_price_decimals();
+		$price         = NumberUtil::round_amount( $price * $qty, $decimals );
+		$product_rates = self::get_product_tax_rates( $product, $args );
+		$order_rates   = self::get_order_tax_rates( $product, $args ) ?? $product_rates;
+
+		if ( self::are_same_rates( $product_rates, $order_rates ) ) {
+			return self::split( $price, $order_rates, $decimals )[1];
+		}
+
+		$price_before_tax = self::split( $price, $product_rates, $decimals )[0];
+
+		return self::round_taxes( (array) WC_Tax::calc_tax( $price_before_tax, $order_rates, false ), $decimals );
+	}
+
+	/**
+	 * Get the tax rates an order charges on a product, as it finds them when it calculates taxes.
+	 *
+	 * @param WC_Product $product Product.
+	 * @param array      $args    Optional order and tax location, as `wc_get_price_excluding_tax()` takes them.
+	 * @return array|null Tax rates as `WC_Tax::calc_tax()` takes them, empty if the order is exempt from VAT. Null without
+	 *                    an order, or when prices aren't adjusted for location: the rates in the product's price apply then.
+	 */
+	private static function get_order_tax_rates( WC_Product $product, array $args ): ?array {
+		$order = ArrayUtil::get_value_or_default( $args, 'order' );
+
+		/** This filter is documented in includes/admin/settings/class-wc-settings-tax.php */
+		if ( ! $order instanceof WC_Order || ! apply_filters( 'woocommerce_adjust_non_base_location_prices', true ) ) { // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingSinceComment -- Documented where it is first applied.
+			return null;
+		}
+
+		/** This filter is documented in includes/abstracts/abstract-wc-order.php */
+		if ( apply_filters( 'woocommerce_order_is_vat_exempt', 'yes' === $order->get_meta( 'is_vat_exempt' ), $order ) ) { // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingSinceComment -- Documented where it is first applied.
+			return array();
+		}
+
+		$location = $order->get_taxable_location( ! empty( $args['tax_location']['country'] ) ? $args['tax_location'] : array() );
+
+		return (array) wc_get_container()->get( LegacyProxy::class )->call_static(
+			WC_Tax::class,
+			'find_rates',
+			array(
+				'country'   => $location['country'] ?? '',
+				'state'     => $location['state'] ?? '',
+				'postcode'  => $location['postcode'] ?? '',
+				'city'      => $location['city'] ?? '',
+				'tax_class' => $product->get_tax_class(),
+			)
+		);
 	}
 
 	/**
@@ -224,23 +272,40 @@ final class InclusiveTaxSplit {
 	}
 
 	/**
-	 * Get the price including tax to work an order line's taxes out from.
-	 *
-	 * A line split from a price including tax keeps that price, charged like the cart charges it at the rates that apply
-	 * now (see `get_price_for_rates()`). That covers lines from the cart and lines created from a product. So does a line
-	 * stored before prices were split whose amounts add up to a whole price: £8.325 + £1.665. A line that only has a price
-	 * before tax, such as a price typed into it, gets its taxes added, and the result is rounded once.
-	 *
-	 * When tax is rounded at subtotal level, lines keep unrounded amounts: only a line split before that setting was turned
-	 * on gets its price back.
+	 * Get the price including tax an order line's taxes are worked out from: its price before tax plus its taxes, from
+	 * `get_line_amounts()`.
 	 *
 	 * @param WC_Order_Item_Product $item      Order line.
 	 * @param string                $field     Amount to get the price for: `subtotal` or `total`.
 	 * @param array                 $tax_rates Tax rates to apply, as `WC_Tax::calc_tax()` takes them.
-	 * @return float|null The price, or null for a line that keeps its amounts: the order's prices don't include tax, or
-	 *                    the line stores unrounded taxes that don't add up to a whole price.
+	 * @return float|null The price, or null for a line that keeps its amounts.
 	 */
 	public static function get_line_price( WC_Order_Item_Product $item, string $field, array $tax_rates ): ?float {
+		$amounts = self::get_line_amounts( $item, $field, $tax_rates );
+
+		return null === $amounts ? null : NumberUtil::round( $amounts[0] + NumberUtil::array_sum( $amounts[1] ), wc_get_rounding_precision() );
+	}
+
+	/**
+	 * Work out an order line's price before tax and taxes at the tax rates to apply.
+	 *
+	 * A line split from a price including tax keeps that price, charged like the cart charges it at the rates that apply
+	 * now (see `get_price_for_rates()`), and is split again. That covers lines from the cart and lines created from a
+	 * product. So does a line stored before prices were split whose amounts add up to a whole price: £8.325 + £1.665.
+	 * A price before tax typed into a line is kept, and each of its taxes is rounded. A price before tax with more
+	 * decimals gets its taxes added, and the result is rounded once and split.
+	 *
+	 * When tax is rounded at subtotal level, lines keep unrounded amounts: only a line split before that setting was turned
+	 * on gets its price back, split without rounding.
+	 *
+	 * @param WC_Order_Item_Product $item      Order line.
+	 * @param string                $field     Amounts to work out: `subtotal` or `total`.
+	 * @param array                 $tax_rates Tax rates to apply, as `WC_Tax::calc_tax()` takes them.
+	 * @return array|null The price before tax, and the taxes keyed by tax rate ID. Null for a line that keeps its amounts:
+	 *                    the order's prices don't include tax, or the line stores unrounded taxes that don't add up to a
+	 *                    whole price.
+	 */
+	public static function get_line_amounts( WC_Order_Item_Product $item, string $field, array $tax_rates ): ?array {
 		$order = $item->get_order();
 
 		if ( ! $order instanceof WC_Order || ! $order->get_prices_include_tax() ) {
@@ -276,11 +341,15 @@ final class InclusiveTaxSplit {
 				}
 
 				/** This filter is documented in includes/admin/settings/class-wc-settings-tax.php */
-				if ( ! apply_filters( 'woocommerce_adjust_non_base_location_prices', true ) ) { // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingSinceComment -- Documented where it is first applied.
-					return $split_price;
+				$price = apply_filters( 'woocommerce_adjust_non_base_location_prices', true ) ? self::get_price_for_rates( $split_price, $stored_rates, $tax_rates, $decimals ) : $split_price; // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingSinceComment -- Documented where it is first applied.
+
+				if ( $round_at_subtotal ) {
+					$taxes = (array) WC_Tax::calc_tax( $price, $tax_rates, true );
+
+					return array( NumberUtil::round( $price - array_sum( $taxes ), wc_get_rounding_precision() ), $taxes );
 				}
 
-				return self::get_price_for_rates( $split_price, $stored_rates, $tax_rates, $decimals );
+				return self::split( $price, $tax_rates, $decimals );
 			}
 		}
 
@@ -288,7 +357,13 @@ final class InclusiveTaxSplit {
 			return null;
 		}
 
-		return NumberUtil::round_amount( $price_before_tax + NumberUtil::array_sum( WC_Tax::calc_tax( $price_before_tax, $tax_rates, false ) ), $decimals );
+		$taxes = (array) WC_Tax::calc_tax( $price_before_tax, $tax_rates, false );
+
+		if ( null !== self::get_whole_price( $price_before_tax, array(), $decimals ) ) {
+			return array( $price_before_tax, self::round_taxes( $taxes, $decimals ) );
+		}
+
+		return self::split( NumberUtil::round_amount( $price_before_tax + array_sum( $taxes ), $decimals ), $tax_rates, $decimals );
 	}
 
 	/**

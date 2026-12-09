@@ -249,7 +249,7 @@ class WC_Order_Item_Product extends WC_Order_Item {
 	 *
 	 * When the order's prices include tax, the line keeps its price including tax: the taxes come out of that price and the
 	 * price before tax becomes the price less them, so £6.03 with 20% tax stays £5.02 + £1.01. Taxing the stored price
-	 * before tax instead gives £6.02. The taxes stay unrounded when tax is rounded at subtotal level.
+	 * before tax instead gives £6.02. A price before tax typed into the line is kept. See InclusiveTaxSplit::get_line_amounts().
 	 *
 	 * @since 11.5.0
 	 * @param string $field     Amount to tax: `total` or `subtotal`.
@@ -257,19 +257,13 @@ class WC_Order_Item_Product extends WC_Order_Item {
 	 * @return array Taxes keyed by tax rate ID.
 	 */
 	protected function calculate_line_taxes( $field, $tax_rates ) {
-		$tax_rates = (array) $tax_rates;
-		$price     = InclusiveTaxSplit::get_line_price( $this, $field, $tax_rates );
+		$amounts = InclusiveTaxSplit::get_line_amounts( $this, $field, (array) $tax_rates );
 
-		if ( null === $price ) {
+		if ( null === $amounts ) {
 			return parent::calculate_line_taxes( $field, $tax_rates );
 		}
 
-		if ( 'yes' === get_option( 'woocommerce_tax_round_at_subtotal' ) ) {
-			$taxes            = WC_Tax::calc_tax( $price, $tax_rates, true );
-			$price_before_tax = NumberUtil::round( $price - array_sum( $taxes ), wc_get_rounding_precision() );
-		} else {
-			list( $price_before_tax, $taxes ) = InclusiveTaxSplit::split( $price, $tax_rates, wc_get_price_decimals() );
-		}
+		list( $price_before_tax, $taxes ) = $amounts;
 
 		// Set the prop directly: set_total() would also raise the subtotal before the subtotal is split.
 		$this->set_prop( 'subtotal' === $field ? 'subtotal' : 'total', wc_format_decimal( $price_before_tax ) );

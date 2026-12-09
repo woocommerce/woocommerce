@@ -1383,6 +1383,10 @@ class WC_AJAX {
 				if ( $use_editor_tax_location ) {
 					remove_filter( 'woocommerce_order_get_tax_location', $use_editor_tax_location, PHP_INT_MAX );
 				}
+			} elseif ( ! empty( $added_items ) && $order instanceof WC_Order && $order->get_prices_include_tax() ) {
+				// The new lines hold the taxes in their prices. Record them on the order, so the items table shows them and
+				// posts them back when the order is saved or recalculated.
+				$order->update_taxes();
 			}
 
 			// Get HTML to return.

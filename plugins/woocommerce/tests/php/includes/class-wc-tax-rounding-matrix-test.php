@@ -1,6 +1,7 @@
 <?php
 declare( strict_types = 1 );
 
+use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Enums\TaxBasedOn;
 use Automattic\WooCommerce\StoreApi\SchemaController;
 use Automattic\WooCommerce\StoreApi\StoreApi;
@@ -161,6 +162,35 @@ class WC_Tax_Rounding_Matrix_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should keep a price before tax typed into an order line with two taxes, and round each tax.
+	 *
+	 * @testWith ["0.55", "0.06", "0.67"]
+	 *           ["4.15", "0.42", "4.99"]
+	 *
+	 * @param string $typed    Price before tax typed into the line.
+	 * @param string $each_tax Each 10% tax: half a penny or more rounds up.
+	 * @param string $total    Order total.
+	 */
+	public function test_typed_price_before_tax_with_two_rates_is_kept( string $typed, string $each_tax, string $total ): void {
+		$order = $this->create_order(
+			array(
+				'items'       => array( array( '0.66', 1 ) ),
+				'store_rates' => array( array( '10', false ), array( '10', false ) ),
+			)
+		);
+		$item  = current( $order->get_items() );
+		$item->set_subtotal( $typed );
+		$item->set_total( $typed );
+		$item->set_taxes( false );
+
+		$order->calculate_totals( true );
+
+		$this->assertSame( $typed, $this->money( $item->get_total() ), 'Typed price before tax' );
+		$this->assertSame( array( $each_tax, $each_tax ), array_map( array( $this, 'money' ), array_values( $item->get_taxes()['total'] ) ), 'Each tax' );
+		$this->assertSame( $total, $this->money( $order->get_total() ), 'Total' );
+	}
+
+	/**
 	 * @testdox Should split a line's price including tax again when the order screen changes its quantity, and keep amounts typed by hand.
 	 *
 	 * @testWith ["16.64", "16.65", "3.33", "19.98"]
@@ -202,31 +232,37 @@ class WC_Tax_Rounding_Matrix_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should create an order line from a product already split, like the cart, and charge it like the cart once the order's taxes are calculated.
+	 * @testdox Should create an order line from a product already split, and charge it like the cart: once created, and once the order's taxes are calculated.
 	 *
-	 * @testWith ["GB", true, "8.32", "1.67", "9.99"]
-	 *           ["NL", true, "8.32", "1.67", "10.07"]
-	 *           ["FR", true, "8.32", "1.67", "9.99"]
-	 *           ["US", true, "8.32", "1.67", "8.32"]
-	 *           ["NL", false, "8.26", "1.73", "9.99"]
+	 * @testWith ["GB", true, false, "8.32", "1.67", "9.99"]
+	 *           ["NL", true, false, "8.32", "1.75", "10.07"]
+	 *           ["FR", true, false, "8.32", "1.67", "9.99"]
+	 *           ["US", true, false, "8.32", "0.00", "8.32"]
+	 *           ["GB", true, true, "8.32", "0.00", "8.32"]
+	 *           ["NL", false, false, "8.26", "1.73", "9.99"]
 	 *
 	 * @param string $country          Billing country: GB (the store's 20%), NL 21%, FR 20%, US no rate.
 	 * @param bool   $adjust_prices    Whether prices are adjusted for the customer's location.
+	 * @param bool   $exempt           Whether the order is exempt from VAT.
 	 * @param string $price_before_tax Line price before tax as created: the price split at the store's rates, or at the
 	 *                                 order's when prices are not adjusted.
-	 * @param string $tax              Line tax as created.
-	 * @param string $total            Order total once its taxes are calculated.
+	 * @param string $tax              Line tax as created: at the order's rates.
+	 * @param string $total            Order total, as created and once its taxes are calculated.
 	 */
-	public function test_order_line_created_from_a_product( string $country, bool $adjust_prices, string $price_before_tax, string $tax, string $total ): void {
+	public function test_order_line_created_from_a_product( string $country, bool $adjust_prices, bool $exempt, string $price_before_tax, string $tax, string $total ): void {
 		$this->set_up_store( array( 'adjust' => $adjust_prices ) );
 		$order = wc_create_order();
 		$order->set_billing_country( $country );
+		if ( $exempt ) {
+			$order->update_meta_data( 'is_vat_exempt', 'yes' );
+		}
 		$product = WC_Helper_Product::create_simple_product( true, array( 'regular_price' => '9.99' ) );
 
 		$item = $order->get_item( $order->add_product( $product, 1, array( 'order' => $order ) ) );
 
 		$this->assertSame( $price_before_tax, $this->money( $item->get_total() ), 'Line price before tax as created' );
 		$this->assertSame( $tax, $this->money( $item->get_total_tax() ), 'Line tax as created' );
+		$this->assertSame( $total, $this->money( (float) $item->get_total() + (float) $item->get_total_tax() ), 'Line price as created' );
 
 		$order->calculate_totals( true );
 
@@ -391,6 +427,37 @@ class WC_Tax_Rounding_Matrix_Test extends WC_Unit_Test_Case {
 
 		$this->assertSame( '9.99', $this->money( $order->get_total() ), 'Total' );
 		$this->assertSame( '1.67', $this->money( $order->get_total_tax() ), 'Tax: £1.665 rounded half up' );
+	}
+
+	/**
+	 * @testdox Should keep an old order that can't be edited as it was charged when the order screen saves its items.
+	 */
+	public function test_old_order_that_cannot_be_edited_saved_on_the_order_screen(): void {
+		$order = $this->create_old_order( '9.99', '8.325', '1.665', '1.66' );
+		$order->set_status( OrderStatus::COMPLETED );
+		$order->save();
+		$id      = current( $order->get_items() )->get_id();
+		$rate_id = current( $order->get_taxes() )->get_rate_id();
+
+		// The order screen posts the stored amounts as they are.
+		wc_save_order_items(
+			$order->get_id(),
+			array(
+				'order_item_id'        => array( $id ),
+				'order_item_name'      => array( $id => 'Old line' ),
+				'order_item_qty'       => array( $id => '1' ),
+				'order_item_tax_class' => array( $id => '' ),
+				'line_total'           => array( $id => '8.325' ),
+				'line_subtotal'        => array( $id => '8.325' ),
+				'line_tax'             => array( $id => array( $rate_id => '1.665' ) ),
+				'line_subtotal_tax'    => array( $id => array( $rate_id => '1.665' ) ),
+			)
+		);
+
+		$order = wc_get_order( $order->get_id() );
+		$this->assertSame( '8.325', wc_format_decimal( current( $order->get_items() )->get_total() ), 'Line price before tax' );
+		$this->assertSame( '1.66', $this->money( $order->get_total_tax() ), 'Tax charged' );
+		$this->assertSame( '9.99', $this->money( $order->get_total() ), 'Total' );
 	}
 
 	/**

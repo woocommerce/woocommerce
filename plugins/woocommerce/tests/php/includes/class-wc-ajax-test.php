@@ -3383,6 +3383,104 @@ class WC_AJAX_Test extends \WP_Ajax_UnitTestCase {
 	}
 
 	/**
+	 * @testdox Adding a product on the order screen taxes it at the editor's country, and recalculating the items the screen posts keeps the price including tax.
+	 *
+	 * @testWith ["GB", 1, "1.67", "8.32", "1.67", "9.99"]
+	 *           ["GB", 2, "1.67", "16.65", "3.33", "19.98"]
+	 *           ["NL", 1, "1.75", "8.32", "1.75", "10.07"]
+	 *
+	 * @param string $country     Billing country typed in the editor, not saved: GB (the store's 20%) or NL 21%.
+	 * @param int    $quantity    Quantity the screen posts for the line, changed from 1.
+	 * @param string $added_tax   Expected line tax once added.
+	 * @param string $line_total  Expected line price before tax once recalculated.
+	 * @param string $line_tax    Expected line tax once recalculated.
+	 * @param string $order_total Expected order total once recalculated.
+	 */
+	public function test_add_order_item_then_recalculate_keeps_the_price_including_tax( string $country, int $quantity, string $added_tax, string $line_total, string $line_tax, string $order_total ): void {
+		$this->_setRole( 'administrator' );
+		update_option( 'woocommerce_calc_taxes', 'yes' );
+		update_option( 'woocommerce_prices_include_tax', 'yes' );
+		update_option( 'woocommerce_tax_round_at_subtotal', 'no' );
+		update_option( 'woocommerce_default_country', 'GB' );
+		update_option( 'woocommerce_tax_based_on', 'billing' );
+		$rates = array(
+			'GB' => '20.0000',
+			'NL' => '21.0000',
+		);
+		foreach ( $rates as $rate_country => $rate ) {
+			WC_Tax::_insert_tax_rate(
+				array(
+					'tax_rate_country'  => $rate_country,
+					'tax_rate'          => $rate,
+					'tax_rate_name'     => 'VAT',
+					'tax_rate_priority' => 1,
+					'tax_rate_class'    => '',
+				)
+			);
+		}
+		$product = WC_Helper_Product::create_simple_product( true, array( 'regular_price' => '9.99' ) );
+		$order   = wc_create_order();
+
+		$_POST['order_id'] = $order->get_id();
+		$_POST['security'] = wp_create_nonce( 'order-item' );
+		$_POST['data']     = array(
+			array(
+				'id'  => $product->get_id(),
+				'qty' => 1,
+			),
+		);
+		$_POST['country']  = $country;
+		$response          = $this->do_ajax( 'woocommerce_add_order_item' );
+
+		$this->assertSame( $added_tax, wc_format_decimal( current( wc_get_order( $order->get_id() )->get_items() )->get_total_tax(), 2 ), 'Line tax once added' );
+
+		wc_get_container()->get( TaxesController::class )->calc_line_taxes(
+			array(
+				'order_id' => $order->get_id(),
+				'items'    => $this->get_posted_order_items( $response['data']['html'], $quantity ),
+				'country'  => $country,
+			)
+		);
+
+		$order = wc_get_order( $order->get_id() );
+		$item  = current( $order->get_items() );
+		$this->assertSame( $line_total, wc_format_decimal( $item->get_total(), 2 ), 'Line price before tax' );
+		$this->assertSame( $line_tax, wc_format_decimal( $item->get_total_tax(), 2 ), 'Line tax' );
+		$this->assertSame( $order_total, wc_format_decimal( $order->get_total(), 2 ), 'Order total' );
+	}
+
+	/**
+	 * Get the items the order screen posts from its items table, serialised as jQuery does. Like the screen, a changed
+	 * quantity multiplies the line's amounts by the change.
+	 *
+	 * @param string $html     Items table HTML.
+	 * @param int    $quantity Quantity to post for each line, changed from 1.
+	 * @return string
+	 */
+	private function get_posted_order_items( string $html, int $quantity ): string {
+		$dom = new DOMDocument();
+		libxml_use_internal_errors( true );
+		$dom->loadHTML( '<?xml encoding="utf-8"?>' . $html );
+		libxml_clear_errors();
+		$fields = array();
+
+		foreach ( ( new DOMXPath( $dom ) )->query( '//input[@name]' ) as $input ) {
+			$name  = $input->getAttribute( 'name' );
+			$value = $input->getAttribute( 'value' );
+
+			if ( 0 === strpos( $name, 'order_item_qty[' ) ) {
+				$value = (string) $quantity;
+			} elseif ( 0 === strpos( $name, 'line_' ) && '' !== $value ) {
+				$value = wc_format_decimal( (float) $value * $quantity, 2 );
+			}
+
+			$fields[] = rawurlencode( $name ) . '=' . rawurlencode( $value );
+		}
+
+		return implode( '&', $fields );
+	}
+
+	/**
 	 * Editor address cases for the Add product request.
 	 *
 	 * @return array
