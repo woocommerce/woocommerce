@@ -138,7 +138,7 @@ class BlocksSharedStateTest extends \WC_Unit_Test_Case {
 
 			$cache_key = sprintf( 'woocommerce_shared_cart_empty_state_%s_%s', WC_VERSION, get_woocommerce_currency() );
 			$cached    = wp_cache_get( $cache_key, 'woocommerce' );
-			$this->assertSame( 0, $cached['items_count'] ?? null, 'Cache should contain the hydrated response. ' . $debug_context );
+			$this->assertSame( 0, $cached['items_count'] ?? null, 'Cache should contain the hydrated response.' );
 			$this->assertSame( 1, $hydration_count, 'Hydration should run once on the first call.' );
 
 			$this->reset_shared_state();
