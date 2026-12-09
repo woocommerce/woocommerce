@@ -144,11 +144,13 @@ module.exports = {
 	],
 	resolver: '<rootDir>/tests/js/scripts/resolver.js',
 	transform: {
-		'^.+\\.(js|ts|tsx)$': '<rootDir>/tests/js/scripts/babel-transformer.js',
+		'^.+\\.(js|mjs|ts|tsx)$':
+			'<rootDir>/tests/js/scripts/babel-transformer.js',
 	},
 	transformIgnorePatterns: [
 		// temporal-polyfill and its deps are ESM-only, so they need transforming too.
-		'/node_modules/(?!\\.pnpm/dinero\\.js|dinero\\.js|\\.pnpm/temporal-|temporal-)',
+		// So is @wordpress/theme, which @woocommerce/email-editor pulls in through @wordpress/dataviews.
+		'/node_modules/(?!\\.pnpm/dinero\\.js|dinero\\.js|\\.pnpm/temporal-|temporal-|\\.pnpm/@wordpress\\+theme|@wordpress/theme/)',
 	],
 	verbose: true,
 	cacheDirectory: '<rootDir>/../../node_modules/.cache/jest',
