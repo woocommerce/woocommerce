@@ -161,6 +161,21 @@ class StockNotificationsTests extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox The Inventory settings filter appends the section and keeps the existing rows and keys.
+	 */
+	public function test_inventory_settings_are_appended_as_a_section(): void {
+		$settings = array( 'manage_stock' => array( 'id' => 'woocommerce_manage_stock' ) );
+
+		$result = ( new StockNotifications() )->add_inventory_settings( $settings );
+		$ids    = array_column( $result, 'id' );
+
+		$this->assertSame( $settings['manage_stock'], $result['manage_stock'], 'Existing rows and keys should be kept.' );
+		$this->assertSame( array( 'woocommerce_manage_stock', 'product_customer_stock_notifications_options', StockNotifications::ENABLE_OPTION_NAME ), array_slice( $ids, 0, 3 ) );
+		$this->assertSame( 'sectionend', end( $result )['type'] );
+		$this->assertSame( 'not an array', ( new StockNotifications() )->add_inventory_settings( 'not an array' ) );
+	}
+
+	/**
 	 * @testdox Changes to unrelated features are ignored.
 	 */
 	public function test_other_features_are_ignored(): void {

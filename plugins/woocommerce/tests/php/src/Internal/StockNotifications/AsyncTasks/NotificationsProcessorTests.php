@@ -6,11 +6,9 @@ namespace Automattic\WooCommerce\Tests\Internal\StockNotifications\AsyncTasks;
 use Automattic\WooCommerce\Internal\StockNotifications\AsyncTasks\NotificationsProcessor;
 use Automattic\WooCommerce\Internal\StockNotifications\AsyncTasks\JobManager;
 use Automattic\WooCommerce\Internal\StockNotifications\AsyncTasks\CycleStateService;
-use Automattic\WooCommerce\Internal\DataStores\StockNotifications\StockNotificationsDataStore;
 use Automattic\WooCommerce\Internal\StockNotifications\Utilities\EligibilityService;
 use Automattic\WooCommerce\Internal\StockNotifications\Utilities\StockManagementHelper;
 use Automattic\WooCommerce\Internal\StockNotifications\Notification;
-use Automattic\WooCommerce\Internal\StockNotifications\StockNotifications;
 use Automattic\WooCommerce\Internal\StockNotifications\Emails\EmailManager;
 use Automattic\WooCommerce\Internal\StockNotifications\Enums\NotificationStatus;
 use Automattic\WooCommerce\Internal\StockNotifications\Enums\NotificationCancellationSource;
@@ -745,74 +743,6 @@ class NotificationsProcessorTests extends \WC_Unit_Test_Case {
 			)
 		);
 		$this->assertFalse( get_option( CycleStateService::STATE_OPTION_PREFIX . $product->get_id() ) );
-	}
-
-	/**
-	 * Create active sign-ups for a product.
-	 *
-	 * @param int $product_id The product ID.
-	 * @param int $count      How many sign-ups to create.
-	 * @return array<int> The notification IDs.
-	 */
-	private function create_active_signups( int $product_id, int $count ): array {
-		$ids = array();
-		for ( $i = 0; $i < $count; $i++ ) {
-			$notification = new Notification();
-			$notification->set_product_id( $product_id );
-			$notification->set_user_email( "shopper{$i}@example.com" );
-			$notification->set_status( NotificationStatus::ACTIVE );
-			$ids[] = $notification->save();
-		}
-		return $ids;
-	}
-
-	/**
-	 * @testdox process_batch() does nothing but drop the cycle state while the feature is off.
-	 */
-	public function test_process_batch_bails_out_while_the_feature_is_disabled(): void {
-		$product = WC_Helper_Product::create_simple_product();
-		$ids     = $this->create_active_signups( $product->get_id(), 1 );
-		$state   = ( new CycleStateService() )->get_or_initialize_cycle_state( $product->get_id() );
-
-		// Turning the feature off clears cycle state and jobs itself, so set the state up again
-		// afterwards, and keep the data store loadable, to reach the check in process_batch().
-		update_option( StockNotifications::ENABLE_OPTION_NAME, 'no' );
-		update_option( CycleStateService::STATE_OPTION_PREFIX . $product->get_id(), $state, false );
-		$data_store = static function ( $stores ) {
-			$stores['stock_notification'] = wc_get_container()->get( StockNotificationsDataStore::class );
-			return $stores;
-		};
-		add_filter( 'woocommerce_data_stores', $data_store );
-
-		$this->sut->process_batch( $product->get_id() );
-
-		$this->assertFalse( get_option( CycleStateService::STATE_OPTION_PREFIX . $product->get_id() ), 'The cycle state should be cleared.' );
-		$this->assertSame( NotificationStatus::ACTIVE, ( new Notification( $ids[0] ) )->get_status(), 'Nothing should be processed.' );
-
-		remove_filter( 'woocommerce_data_stores', $data_store );
-	}
-
-	/**
-	 * @testdox Disabling the feature while a full batch sends leaves no cycle state and schedules no next batch.
-	 */
-	public function test_disabling_during_a_batch_leaves_no_cycle_state(): void {
-		add_filter( 'woocommerce_customer_stock_notifications_batch_size', fn() => 1 );
-		add_action(
-			'woocommerce_customer_stock_notification_sent',
-			fn() => update_option( StockNotifications::ENABLE_OPTION_NAME, 'no' )
-		);
-		$product = WC_Helper_Product::create_simple_product();
-		$ids     = $this->create_active_signups( $product->get_id(), 2 );
-
-		$this->sut->process_batch( $product->get_id() );
-
-		$this->assertFalse( get_option( CycleStateService::STATE_OPTION_PREFIX . $product->get_id() ), 'No cycle state should be left.' );
-		$this->assertEmpty( WC()->queue()->get_next( JobManager::AS_JOB_SEND_STOCK_NOTIFICATIONS, array( 'product_id' => $product->get_id() ), JobManager::AS_JOB_GROUP ), 'No next batch should be scheduled.' );
-
-		// The data store only loads while the feature is on.
-		update_option( StockNotifications::ENABLE_OPTION_NAME, 'yes' );
-		$this->assertSame( NotificationStatus::SENT, ( new Notification( $ids[0] ) )->get_status(), 'The running batch should finish.' );
-		$this->assertSame( NotificationStatus::ACTIVE, ( new Notification( $ids[1] ) )->get_status(), 'The second sign-up should not be sent.' );
 	}
 
 	/**

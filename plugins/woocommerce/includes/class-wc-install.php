@@ -389,7 +389,6 @@ class WC_Install {
 		),
 		'11.5.0'   => array(
 			'wc_update_1150_remove_ptk_patterns',
-			'wc_update_1150_enable_stock_notification_signups',
 		),
 	);
 

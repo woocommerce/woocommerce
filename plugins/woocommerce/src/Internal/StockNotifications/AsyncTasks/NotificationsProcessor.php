@@ -11,7 +11,6 @@ use Automattic\WooCommerce\Internal\StockNotifications\Emails\EmailManager;
 use Automattic\WooCommerce\Internal\StockNotifications\Factory;
 use Automattic\WooCommerce\Internal\StockNotifications\Notification;
 use Automattic\WooCommerce\Internal\StockNotifications\NotificationQuery;
-use Automattic\WooCommerce\Internal\StockNotifications\StockNotifications;
 use Automattic\WooCommerce\Internal\StockNotifications\Enums\NotificationStatus;
 use Automattic\WooCommerce\Internal\StockNotifications\Enums\NotificationCancellationSource;
 use WC_Product;
@@ -164,13 +163,6 @@ class NotificationsProcessor {
 	 * @return void
 	 */
 	public function process_batch( $product_id ) {
-		// Stop a batch already running when the feature was turned off, and drop its cycle
-		// state so the next restock starts a fresh cycle.
-		if ( ! StockNotifications::is_enabled_before_init() ) {
-			$this->cycle_state_service->save_cycle_state( (int) $product_id, array() );
-			return;
-		}
-
 		// Sanity checks.
 		try {
 			$product_id  = $this->parse_args( $product_id );
@@ -291,12 +283,6 @@ class NotificationsProcessor {
 		}
 
 		if ( count( $notifications ) === $this->get_batch_size() ) {
-			// The feature can be turned off while this batch sends; keep no state for the next restock.
-			if ( ! StockNotifications::is_enabled_before_init() ) {
-				$this->cycle_state_service->save_cycle_state( $product_id, array() );
-				return;
-			}
-
 			$this->cycle_state_service->save_cycle_state( $product_id, $cycle_state );
 			$this->job_manager->schedule_next_batch_for_product( $product_id );
 			return;
