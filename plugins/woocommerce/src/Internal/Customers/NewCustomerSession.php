@@ -3,8 +3,6 @@ declare( strict_types = 1 );
 
 namespace Automattic\WooCommerce\Internal\Customers;
 
-use Automattic\WooCommerce\Internal\CustomerEmailVerification\EmailVerificationService;
-
 /**
  * Tracks the customer account that a guest created during the current session.
  *
@@ -34,34 +32,15 @@ class NewCustomerSession {
 	private const UNCLAIMED_META_KEY = '_woocommerce_unclaimed_account';
 
 	/**
-	 * Email verification service.
-	 *
-	 * @var EmailVerificationService
-	 */
-	private EmailVerificationService $email_verification_service;
-
-	/**
 	 * Register hooks.
 	 */
 	public function __construct() {
 		add_action( 'woocommerce_new_payment_token', array( $this, 'assign_guest_payment_token' ), 10, 2 );
-		add_filter( 'woocommerce_create_account_default_checked', array( $this, 'keep_create_account_checked' ) );
 		add_action( 'set_auth_cookie', array( $this, 'record_login' ), 10, 4 );
 		add_action( 'woocommerce_customer_email_verified', array( $this, 'record_verification' ) );
 		add_filter( 'woocommerce_rest_prepare_shop_order_object', array( $this, 'remove_fingerprint_from_response' ) );
 		add_filter( 'woocommerce_rest_prepare_shop_subscription_object', array( $this, 'remove_fingerprint_from_response' ) );
 		add_filter( 'woocommerce_rest_api_v4_orders_item_response', array( $this, 'remove_fingerprint_from_response' ) );
-	}
-
-	/**
-	 * Initialize the class with its dependencies.
-	 *
-	 * @internal
-	 *
-	 * @param EmailVerificationService $email_verification_service Email verification service.
-	 */
-	final public function init( EmailVerificationService $email_verification_service ): void {
-		$this->email_verification_service = $email_verification_service;
 	}
 
 	/**
@@ -86,20 +65,11 @@ class NewCustomerSession {
 			return $customer_id;
 		}
 
-		// Mark the account first thing, so a plugin that logs the new customer in while the account is created claims it.
-		// A nested call leaves the callback to the outer call, which still needs it for its own account.
-		$owns_callback = false === has_action( 'user_register', array( $this, 'mark_unclaimed' ) );
-		if ( $owns_callback ) {
-			add_action( 'user_register', array( $this, 'mark_unclaimed' ), PHP_INT_MIN );
-		}
+		// WordPress saves meta_input before user_register fires, so a plugin that logs the new customer in then claims it.
+		$args['meta_input']                             = (array) ( $args['meta_input'] ?? array() );
+		$args['meta_input'][ self::UNCLAIMED_META_KEY ] = '1';
 
-		try {
-			$customer_id = wc_create_new_customer( $email, $username, '', $args );
-		} finally {
-			if ( $owns_callback ) {
-				remove_action( 'user_register', array( $this, 'mark_unclaimed' ), PHP_INT_MIN );
-			}
-		}
+		$customer_id = wc_create_new_customer( $email, $username, '', $args );
 
 		if ( $link_session && ! is_wp_error( $customer_id ) ) {
 			$this->remember_customer( $customer_id );
@@ -242,30 +212,6 @@ class NewCustomerSession {
 	}
 
 	/**
-	 * Keep "Create an account" ticked while this session has an unclaimed account, so a retry reuses it instead of
-	 * placing a guest order.
-	 *
-	 * @internal
-	 *
-	 * @param mixed $checked Whether the box is ticked by default.
-	 * @return mixed
-	 */
-	public function keep_create_account_checked( $checked ) {
-		return $this->has_unclaimed_customer() ? true : $checked;
-	}
-
-	/**
-	 * Mark a new account as unclaimed.
-	 *
-	 * @internal
-	 *
-	 * @param mixed $user_id User ID.
-	 */
-	public function mark_unclaimed( $user_id ): void {
-		update_user_meta( absint( $user_id ), self::UNCLAIMED_META_KEY, '1' );
-	}
-
-	/**
 	 * Claim a new account when someone logs in to it, so the links to it end.
 	 *
 	 * This covers logins that do not use the password, such as social login or single sign-on. A login does not verify
@@ -376,8 +322,7 @@ class NewCustomerSession {
 	private function is_unclaimed( int $customer_id, string $fingerprint, string $order_key = '' ): bool {
 		return '' !== $fingerprint
 			&& hash_equals( $this->get_password_fingerprint( $customer_id, $order_key ), $fingerprint )
-			&& get_user_meta( $customer_id, self::UNCLAIMED_META_KEY, true )
-			&& ! $this->email_verification_service->is_verified( $customer_id );
+			&& get_user_meta( $customer_id, self::UNCLAIMED_META_KEY, true );
 	}
 
 	/**
