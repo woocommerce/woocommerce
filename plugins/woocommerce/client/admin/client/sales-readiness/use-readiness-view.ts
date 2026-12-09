@@ -171,6 +171,7 @@ export function useReadinessView(
 					method: 'POST',
 					data: { enabled },
 				} );
+				trackReadiness( 'daily_checks_toggled', { surface, enabled } );
 				await load();
 			} catch {
 				if ( ! mounted.current ) {

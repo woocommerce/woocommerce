@@ -209,8 +209,22 @@ describe( 'useReadinessView', () => {
 		} );
 		expect( result.current.view?.daily_checks ).toBe( false );
 		expect( result.current.error ).toBeNull();
+		const { recordEvent } = jest.requireMock( '@woocommerce/tracks' );
+		expect( recordEvent ).toHaveBeenCalledWith(
+			'sales_readiness_daily_checks_toggled',
+			{ surface: 'page', enabled: false }
+		);
+		recordEvent.mockClear();
 
 		await act( async () => result.current.setDailyChecks( true ) );
+		expect( recordEvent ).not.toHaveBeenCalledWith(
+			'sales_readiness_daily_checks_toggled',
+			expect.anything()
+		);
+		expect( recordEvent ).toHaveBeenCalledWith( 'sales_readiness_error', {
+			surface: 'page',
+			action: 'daily_checks',
+		} );
 		expect( result.current.view?.daily_checks ).toBe( false );
 		expect( result.current.error ).toBe(
 			'Automatic daily checks weren’t turned on. Try again in a few minutes.'

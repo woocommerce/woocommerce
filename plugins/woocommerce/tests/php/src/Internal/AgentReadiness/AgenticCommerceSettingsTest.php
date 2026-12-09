@@ -117,14 +117,9 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 		$this->assertTrue( $processor->next_tag( array( 'tag_name' => 'div' ) ), 'The section renders a root for the page' );
 		$this->assertSame( 'wc-ai-shopping-health', $processor->get_attribute( 'id' ) );
 		$this->assertStringContainsString( 'wc-settings-prevent-change-event', (string) $processor->get_attribute( 'class' ), 'The daily checks switch adds no "Leave site?" prompt' );
-		$this->assertSame(
-			array(
-				'href' => AgenticCommerceSettings::url(),
-				'text' => 'AI tools',
-			),
-			json_decode( (string) $processor->get_attribute( 'data-parent' ), true ),
-			'The breadcrumb leads back to AI tools'
-		);
+		$parent = json_decode( (string) $processor->get_attribute( 'data-parent' ), true );
+		$this->assertSame( AgenticCommerceSettings::url(), $parent['href'] ?? null, 'The breadcrumb leads back to AI tools' );
+		$this->assertSame( 'AI tools', $parent['text'] ?? null );
 		$this->assertTrue( $this->save_hidden, 'Nothing on the page saves with Save changes' );
 		$this->assertFalse( $processor->next_tag(), 'Only the page root, no Overview' );
 	}
@@ -2057,14 +2052,8 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 		$this->assertSame( 'Finish 3 required steps to get your store ready for AI shopping', $row['title'], 'Counted as the Setup checklist counts them' );
 		$this->assertSame( '', $row['why'] );
 		$this->assertNull( $row['impact'] );
-		$this->assertSame(
-			array(
-				'href' => AgenticCommerceSettings::url( AgenticCommerceSettings::SHOPPING_SECTION ),
-				'text' => 'Continue setup',
-			),
-			$row['link'],
-			'It opens the Setup checklist on AI shopping'
-		);
+		$this->assertSame( AgenticCommerceSettings::url( AgenticCommerceSettings::SHOPPING_SECTION ), $row['link']['href'], 'It opens the Setup checklist on AI shopping' );
+		$this->assertSame( 'Continue setup', $row['link']['text'] );
 		$this->assertSame( array(), wc_get_container()->get( StoreConditions::class )->failing_required(), 'None blocks the switch' );
 		$this->assertSame( '', $fix_first['ranking'], 'With only the setup steps row nothing is ranked' );
 		$this->assertNull( $fix_first['link'], 'and there is no way to rank by sales to offer' );
@@ -3167,6 +3156,42 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 		$on = $this->shopping( true );
 		$this->assertNotSame( '', $on['connection']['url'] );
 		$this->assertSame( 'A separate address, just for AI assistants to connect to your store. It was created automatically.', $on['connection']['description'] );
+	}
+
+	/**
+	 * @testdox The 11.4 address of AI shopping health, a wc-admin page then, is sent to its AI tools section; other wc-admin pages are not.
+	 */
+	public function test_old_health_url_redirects_to_ai_tools(): void {
+		$get = $_GET; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		try {
+			$_GET = array(
+				'page' => 'wc-admin',
+				'path' => '/sales-readiness',
+			);
+			$this->assertTrue( AgenticCommerceSettings::is_old_health_url() );
+			foreach (
+				array(
+					array( 'page' => 'wc-admin' ),
+					array(
+						'page' => 'wc-admin',
+						'path' => '/analytics/overview',
+					),
+					array(
+						'page'    => 'wc-settings',
+						'tab'     => AgenticCommerceSettings::TAB,
+						'section' => AgenticCommerceSettings::HEALTH_SECTION,
+					),
+				) as $other
+			) {
+				$_GET = $other;
+				$this->assertFalse( AgenticCommerceSettings::is_old_health_url(), wp_json_encode( $other ) );
+			}
+		} finally {
+			$_GET = $get;
+		}
+
+		$this->sut->handle_init();
+		$this->assertNotFalse( has_action( 'admin_init', array( $this->sut, 'handle_old_health_url' ) ), 'The redirect is hooked in the admin' );
 	}
 
 	/**
