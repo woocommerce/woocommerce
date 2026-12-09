@@ -432,6 +432,7 @@ class Post_Template_Test extends \Email_Editor_Integration_Test_Case {
 	/**
 	 * A resized Image block saves a fixed size in its inline style. When a list image is narrowed, that
 	 * size is narrowed with it, so CSS clients show the same size as Outlook reads from the attributes.
+	 * A height on its own is a crop the author chose (a Featured Image height), so it stays.
 	 */
 	public function testItNarrowsFixedInlineImageSizeInListLayout(): void {
 		$parsed_block = array(
@@ -448,7 +449,14 @@ class Post_Template_Test extends \Email_Editor_Integration_Test_Case {
 			),
 			'innerBlocks' => array(),
 		);
-		$content      = $this->build_list( array( '<img src="https://example.com/resized.jpg" width="600" height="400" style="width:600px;height:400px">' ), 1, false );
+		$content      = $this->build_list(
+			array(
+				'<img src="https://example.com/resized.jpg" width="600" height="400" style="width:600px;height:400px">'
+				. '<img src="https://example.com/cropped.jpg" width="1024" height="683" style="height:300px;object-fit:cover;">',
+			),
+			1,
+			false
+		);
 
 		$rendered = $this->renderer->render( $content, $parsed_block, $this->rendering_context );
 
@@ -456,6 +464,11 @@ class Post_Template_Test extends \Email_Editor_Integration_Test_Case {
 		$this->assertTrue( $html->next_tag( array( 'tag_name' => 'img' ) ) );
 		$this->assertSame(
 			array( '550', '367', 'width:550px;height:367px;' ),
+			array( $html->get_attribute( 'width' ), $html->get_attribute( 'height' ), $html->get_attribute( 'style' ) )
+		);
+		$this->assertTrue( $html->next_tag( array( 'tag_name' => 'img' ) ) );
+		$this->assertSame(
+			array( '550', '367', 'height:300px;object-fit:cover;' ),
 			array( $html->get_attribute( 'width' ), $html->get_attribute( 'height' ), $html->get_attribute( 'style' ) )
 		);
 	}
