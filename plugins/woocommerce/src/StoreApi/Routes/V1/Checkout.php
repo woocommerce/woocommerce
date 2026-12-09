@@ -1200,7 +1200,8 @@ class Checkout extends AbstractCartRoute {
 			$new_customer_session->mark_order_created_customer( $order, $customer_id );
 			wc_log_order_step( '[Store API #6::process_customer] Created new customer', array( 'customer_id' => $customer_id ) );
 		} else {
-			// A retry can untick "Create an account", so drop the account an earlier attempt put on the order.
+			// The order belongs to the current user, or to nobody for a guest. This also drops an account that an
+			// earlier attempt put on the order, if the shopper unticks "Create an account" on retry.
 			$order->set_customer_id( get_current_user_id() );
 		}
 
