@@ -350,6 +350,7 @@ class Post_Template extends Abstract_Block_Renderer {
 	 * Read the content width of the `<td>` the processor is on: its `width` attribute (px, or a
 	 * percentage of the enclosing cell, as Columns emit for author-set widths) minus its side padding,
 	 * capped at the enclosing cell's width. A cell without such a width starts from the enclosing width.
+	 * A width below 1 means the space is unknown (or used up by padding), so images in it aren't sized.
 	 *
 	 * @param \WP_HTML_Tag_Processor $html Processor positioned on a `<td>` opener.
 	 * @param int                    $parent_width Content width of the enclosing cell, in px.
@@ -368,7 +369,7 @@ class Post_Template extends Abstract_Block_Renderer {
 		$style = $html->get_attribute( 'style' );
 		$width = $width - ( is_string( $style ) ? $this->get_side_padding( $style, $variables_map, $parent_width ) : 0 );
 
-		return max( 1, min( $parent_width, $width ) );
+		return min( $parent_width, $width );
 	}
 
 	/**

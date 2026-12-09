@@ -406,7 +406,8 @@ class Post_Template_Test extends \Email_Editor_Integration_Test_Case {
 
 	/**
 	 * A list layout narrows an oversized image to the width left inside the Post Template block's
-	 * own padding and side borders, so the image can't widen the container in Outlook.
+	 * own padding and side borders, so the image can't widen the container in Outlook. When the
+	 * padding leaves no width, the image is left as it is rather than shrunk to nothing.
 	 *
 	 * @dataProvider provide_list_block_box_styles
 	 * @param array  $block_style    The block's `style` attribute.
@@ -418,7 +419,8 @@ class Post_Template_Test extends \Email_Editor_Integration_Test_Case {
 			'attrs'       => array( 'style' => $block_style ),
 			'innerBlocks' => array(),
 		);
-		$content      = $this->build_list( array( '<img src="https://example.com/large.jpg" width="1024" height="683">' ), 1, false );
+		// The image sits in a table cell, as Group, Columns and Image render it inside a post.
+		$content = $this->build_list( array( '<table><tr><td><img src="https://example.com/large.jpg" width="1024" height="683"></td></tr></table>' ), 1, false );
 
 		$rendered = $this->renderer->render( $content, $parsed_block, $this->rendering_context );
 
@@ -434,11 +436,11 @@ class Post_Template_Test extends \Email_Editor_Integration_Test_Case {
 	public function provide_list_block_box_styles(): array {
 		return array(
 			// The full 612px layout width.
-			'no padding or border' => array( array(), '612' ),
+			'no padding or border'      => array( array(), '612' ),
 			// 612 - 2 * 3px.
-			'side borders'         => array( array( 'border' => array( 'width' => '3px' ) ), '606' ),
+			'side borders'              => array( array( 'border' => array( 'width' => '3px' ) ), '606' ),
 			// 5% of 612px is 30.6px, rounded up per side: 612 - 2 * 31.
-			'percentage padding'   => array(
+			'percentage padding'        => array(
 				array(
 					'spacing' => array(
 						'padding' => array(
@@ -448,6 +450,18 @@ class Post_Template_Test extends \Email_Editor_Integration_Test_Case {
 					),
 				),
 				'550',
+			),
+			// 50% on each side leaves no width to size against.
+			'padding filling the width' => array(
+				array(
+					'spacing' => array(
+						'padding' => array(
+							'left'  => '50%',
+							'right' => '50%',
+						),
+					),
+				),
+				'1024',
 			),
 		);
 	}
