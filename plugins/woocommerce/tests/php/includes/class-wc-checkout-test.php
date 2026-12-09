@@ -548,7 +548,7 @@ class WC_Checkout_Test extends \WC_Unit_Test_Case {
 	 */
 	public function test_process_customer_existing_email_offers_password_link(): void {
 		wp_set_current_user( 0 );
-		WC()->session->set( 'new_customer', null );
+		WC()->session->set( 'new_account', null );
 		self::factory()->user->create(
 			array(
 				'user_email' => 'classic-existing@example.com',
@@ -575,7 +575,7 @@ class WC_Checkout_Test extends \WC_Unit_Test_Case {
 	 */
 	public function test_create_order_marks_order_that_created_the_account(): void {
 		wp_set_current_user( 0 );
-		WC()->session->set( 'new_customer', null );
+		WC()->session->set( 'new_account', null );
 		WC()->cart->add_to_cart( WC_Helper_Product::create_simple_product()->get_id() );
 		$data = array(
 			'createaccount'  => 1,
@@ -589,7 +589,7 @@ class WC_Checkout_Test extends \WC_Unit_Test_Case {
 		} finally {
 			WC()->cart->empty_cart();
 			// The session object is shared across tests and the base class does not reset its data.
-			WC()->session->set( 'new_customer', null );
+			WC()->session->set( 'new_account', null );
 		}
 
 		$customer = get_user_by( 'email', 'classic-marked@example.com' );
@@ -597,7 +597,7 @@ class WC_Checkout_Test extends \WC_Unit_Test_Case {
 		$this->assertInstanceOf( WP_User::class, $customer, 'The account should be created.' );
 		$order = wc_get_order( $order_id );
 		$this->assertSame( $customer->ID, $order->get_customer_id(), 'The order should belong to the new account.' );
-		$this->assertTrue( wc_get_container()->get( \Automattic\WooCommerce\Internal\Customers\NewCustomerSession::class )->is_unclaimed_customer_order( $order ), 'The order should record that it created the account.' );
+		$this->assertTrue( wc_get_container()->get( \Automattic\WooCommerce\Internal\Customers\UnverifiedAccounts::class )->is_unverified_account_order( $order ), 'The order should record that it created the account.' );
 	}
 
 	/**
@@ -605,7 +605,7 @@ class WC_Checkout_Test extends \WC_Unit_Test_Case {
 	 */
 	public function test_process_customer_reuses_account_on_retry(): void {
 		wp_set_current_user( 0 );
-		WC()->session->set( 'new_customer', null );
+		WC()->session->set( 'new_account', null );
 		$data = array(
 			'createaccount' => 1,
 			'billing_email' => 'classic-retry@example.com',
@@ -625,7 +625,7 @@ class WC_Checkout_Test extends \WC_Unit_Test_Case {
 	public function test_chosen_username_reloads_form_and_is_not_asked_for_again(): void {
 		wp_set_current_user( 0 );
 		update_option( 'woocommerce_registration_generate_username', 'no' );
-		WC()->session->set( 'new_customer', null );
+		WC()->session->set( 'new_account', null );
 
 		$this->sut->process_customer(
 			array(
@@ -641,7 +641,7 @@ class WC_Checkout_Test extends \WC_Unit_Test_Case {
 			$this->assertArrayNotHasKey( 'account_username', (array) $this->sut->get_checkout_fields( 'account' ), 'The username cannot change, so it should not be asked for again.' );
 		} finally {
 			// The session object is shared across tests and the base class does not reset its data.
-			WC()->session->set( 'new_customer', null );
+			WC()->session->set( 'new_account', null );
 			WC()->session->set( 'reload_checkout', null );
 		}
 	}
@@ -4442,7 +4442,7 @@ class WC_Checkout_Test extends \WC_Unit_Test_Case {
 	 */
 	public function test_process_customer_creates_account_with_generated_password(): void {
 		wp_set_current_user( 0 );
-		WC()->session->set( 'new_customer', null );
+		WC()->session->set( 'new_account', null );
 		add_filter( 'pre_wp_mail', '__return_true' );
 
 		$this->assertArrayNotHasKey( 'account_password', (array) $this->sut->get_checkout_fields( 'account' ), 'The form should not ask for a password.' );

@@ -9,7 +9,7 @@
  */
 
 use Automattic\WooCommerce\Enums\OrderInternalStatus;
-use Automattic\WooCommerce\Internal\Customers\NewCustomerSession;
+use Automattic\WooCommerce\Internal\Customers\UnverifiedAccounts;
 use Automattic\WooCommerce\Internal\DataStores\Orders\OrdersTableDataStore;
 use Automattic\WooCommerce\Internal\Utilities\Users;
 use Automattic\WooCommerce\Utilities\OrderUtil;
@@ -636,8 +636,8 @@ function wc_customer_has_capability( $allcaps, $caps, $args ) {
 					break;
 				}
 
-				// The shopper has no password for an unclaimed new account, so a logged out shopper can pay for its order like a guest order.
-				if ( 0 === $user_id && $order instanceof WC_Order && wc_get_container()->get( NewCustomerSession::class )->is_unclaimed_customer_order( $order ) ) {
+				// The shopper has no password for an unverified new account, so a logged out shopper can pay for its order like a guest order.
+				if ( 0 === $user_id && $order instanceof WC_Order && wc_get_container()->get( UnverifiedAccounts::class )->is_unverified_account_order( $order ) ) {
 					$allcaps['pay_for_order'] = true;
 				}
 				break;
@@ -658,8 +658,8 @@ function wc_customer_has_capability( $allcaps, $caps, $args ) {
 					break;
 				}
 
-				// Like paying, a logged out shopper can cancel an unclaimed new account's order the way they would a guest order.
-				if ( 0 === $user_id && $order instanceof WC_Order && wc_get_container()->get( NewCustomerSession::class )->is_unclaimed_customer_order( $order ) ) {
+				// Like paying, a logged out shopper can cancel an unverified new account's order the way they would a guest order.
+				if ( 0 === $user_id && $order instanceof WC_Order && wc_get_container()->get( UnverifiedAccounts::class )->is_unverified_account_order( $order ) ) {
 					$allcaps['cancel_order'] = true;
 				}
 				break;
@@ -672,9 +672,9 @@ function wc_customer_has_capability( $allcaps, $caps, $args ) {
 					break;
 				}
 
-				// Like a guest order, a logged out shopper can download from an unclaimed new account's order.
+				// Like a guest order, a logged out shopper can download from an unverified new account's order.
 				$order = 0 === $user_id && $download instanceof WC_Customer_Download ? wc_get_order( $download->get_order_id() ) : false;
-				if ( $order instanceof WC_Order && wc_get_container()->get( NewCustomerSession::class )->is_unclaimed_customer_order( $order ) ) {
+				if ( $order instanceof WC_Order && wc_get_container()->get( UnverifiedAccounts::class )->is_unverified_account_order( $order ) ) {
 					$allcaps['download_file'] = true;
 				}
 				break;

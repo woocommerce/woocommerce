@@ -54,7 +54,7 @@ class WC_Shortcode_Checkout_Test extends WC_Unit_Test_Case {
 
 		WC()->customer->set_props( $this->original_customer_billing );
 		WC()->customer->save();
-		WC()->session->set( 'new_customer', null );
+		WC()->session->set( 'new_account', null );
 
 		foreach ( $this->original_gateway_enabled as $gateway_id => $enabled ) {
 			WC()->payment_gateways()->payment_gateways()[ $gateway_id ]->enabled = $enabled;
@@ -532,13 +532,11 @@ class WC_Shortcode_Checkout_Test extends WC_Unit_Test_Case {
 		global $wp;
 
 		wp_set_current_user( 0 );
-		$new_customer_session = wc_get_container()->get( \Automattic\WooCommerce\Internal\Customers\NewCustomerSession::class );
-		$customer_id          = $new_customer_session->create_customer( 'thankyou-other-session@example.com' );
-		$order                = WC_Helper_Order::create_order( $customer_id );
-		$new_customer_session->mark_order_created_customer( $order, $customer_id );
+		$unverified_accounts = wc_get_container()->get( \Automattic\WooCommerce\Internal\Customers\UnverifiedAccounts::class );
+		$customer_id         = $unverified_accounts->create_account( 'thankyou-other-session@example.com' );
+		$order               = WC_Helper_Order::create_order( $customer_id );
+		$unverified_accounts->link_order_to_account( $order, $customer_id );
 		$order->save();
-		// The order received page loads in a session that did not create the account.
-		WC()->session->set( 'new_customer', null );
 
 		$wp->query_vars['order-received'] = $order->get_id();
 		$_GET['key']                      = $order->get_order_key();
@@ -557,10 +555,10 @@ class WC_Shortcode_Checkout_Test extends WC_Unit_Test_Case {
 	public function test_order_pay_shows_payment_form_for_new_customer(): void {
 		wp_set_current_user( 0 );
 		$this->enable_gateways( array( WC_Gateway_BACS::ID ) );
-		$new_customer_session = wc_get_container()->get( \Automattic\WooCommerce\Internal\Customers\NewCustomerSession::class );
-		$customer_id          = $new_customer_session->create_customer( 'pay-new@example.com' );
-		$order                = WC_Helper_Order::create_order( $customer_id );
-		$new_customer_session->mark_order_created_customer( $order, $customer_id );
+		$unverified_accounts = wc_get_container()->get( \Automattic\WooCommerce\Internal\Customers\UnverifiedAccounts::class );
+		$customer_id         = $unverified_accounts->create_account( 'pay-new@example.com' );
+		$order               = WC_Helper_Order::create_order( $customer_id );
+		$unverified_accounts->link_order_to_account( $order, $customer_id );
 		$order->save();
 
 		$output = $this->render_pay_page( $order );

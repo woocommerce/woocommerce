@@ -10,7 +10,8 @@ use Automattic\WooCommerce\StoreApi\Utilities\DraftOrderTrait;
 use Automattic\WooCommerce\StoreApi\Utilities\OrderController;
 use Automattic\WooCommerce\StoreApi\Utilities\SessionConcurrencyGuard;
 use Automattic\WooCommerce\Checkout\Helpers\ReserveStockException;
-use Automattic\WooCommerce\Internal\Customers\NewCustomerSession;
+use Automattic\WooCommerce\Internal\Customers\NewAccountSession;
+use Automattic\WooCommerce\Internal\Customers\UnverifiedAccounts;
 use Automattic\WooCommerce\StoreApi\Utilities\CheckoutTrait;
 use Automattic\WooCommerce\StoreApi\Schemas\V1\AbstractAddressSchema;
 use Automattic\WooCommerce\StoreApi\Schemas\V1\BillingAddressSchema;
@@ -1177,8 +1178,7 @@ class Checkout extends AbstractCartRoute {
 		$order = $this->get_order_or_throw();
 
 		if ( $this->should_create_customer_account( $request ) ) {
-			$new_customer_session = wc_get_container()->get( NewCustomerSession::class );
-			$customer_id          = $new_customer_session->create_customer(
+			$customer_id = wc_get_container()->get( NewAccountSession::class )->create_or_reuse_account(
 				(string) ( $request['billing_address']['email'] ?? '' ),
 				[
 					'first_name' => $request['billing_address']['first_name'],
@@ -1197,7 +1197,7 @@ class Checkout extends AbstractCartRoute {
 
 			// Associate customer with the order. The shopper stays logged out until they set a password.
 			$order->set_customer_id( $customer_id );
-			$new_customer_session->mark_order_created_customer( $order, $customer_id );
+			wc_get_container()->get( UnverifiedAccounts::class )->link_order_to_account( $order, $customer_id );
 			wc_log_order_step( '[Store API #6::process_customer] Created new customer', array( 'customer_id' => $customer_id ) );
 		} else {
 			// The order belongs to the current user, or to nobody for a guest. This also drops an account that an

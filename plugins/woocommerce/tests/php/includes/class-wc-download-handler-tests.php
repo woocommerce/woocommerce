@@ -1,7 +1,7 @@
 <?php
 
 use Automattic\WooCommerce\Enums\OrderStatus;
-use Automattic\WooCommerce\Internal\Customers\NewCustomerSession;
+use Automattic\WooCommerce\Internal\Customers\UnverifiedAccounts;
 use Automattic\WooCommerce\Internal\ProductDownloads\ApprovedDirectories\Register as Approved_Directories;
 
 /**
@@ -1012,14 +1012,14 @@ class WC_Download_Handler_Tests extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox With "Downloads require login" on, a logged out shopper can download from a new account they haven't claimed yet, like a guest, and must log in once they have.
+	 * @testdox With "Downloads require login" on, a logged out shopper can download from an unverified new account, like a guest, and must log in once it is verified.
 	 */
-	public function test_downloads_require_login_follows_guest_rules_for_unclaimed_account(): void {
+	public function test_downloads_require_login_follows_guest_rules_for_unverified_account(): void {
 		update_option( 'woocommerce_downloads_require_login', 'yes' );
 		wp_set_current_user( 0 );
-		$new_customer_session = wc_get_container()->get( NewCustomerSession::class );
-		$customer_id          = $new_customer_session->create_customer( 'download-new@example.com' );
-		$product              = WC_Helper_Product::create_downloadable_product(
+		$unverified_accounts = wc_get_container()->get( UnverifiedAccounts::class );
+		$customer_id         = $unverified_accounts->create_account( 'download-new@example.com' );
+		$product             = WC_Helper_Product::create_downloadable_product(
 			array(
 				array(
 					'name' => 'New account download',
@@ -1027,8 +1027,8 @@ class WC_Download_Handler_Tests extends \WC_Unit_Test_Case {
 				),
 			)
 		);
-		$order                = WC_Helper_Order::create_order( $customer_id, $product );
-		$new_customer_session->mark_order_created_customer( $order, $customer_id );
+		$order               = WC_Helper_Order::create_order( $customer_id, $product );
+		$unverified_accounts->link_order_to_account( $order, $customer_id );
 		$order->set_status( OrderStatus::COMPLETED );
 		$order->save();
 		$download_url = current( $order->get_items() )->get_item_download_url( current( array_keys( $product->get_downloads() ) ) );
@@ -1048,7 +1048,7 @@ class WC_Download_Handler_Tests extends \WC_Unit_Test_Case {
 
 		try {
 			WC_Download_Handler::download_product();
-			$this->fail( 'A claimed account should need a login to download.' );
+			$this->fail( 'A verified account should need a login to download.' );
 		} catch ( UnexpectedValueException $e ) {
 			$this->assertStringContainsString( 'wc_error=', $location, 'The shopper should be sent to log in.' );
 		} finally {

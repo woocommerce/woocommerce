@@ -21,7 +21,8 @@ use Automattic\WooCommerce\Blocks\Package;
 use Automattic\WooCommerce\Blocks\Domain\Services\CheckoutFields;
 use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Enums\ProductStockStatus;
-use Automattic\WooCommerce\Internal\Customers\NewCustomerSession;
+use Automattic\WooCommerce\Internal\Customers\NewAccountSession;
+use Automattic\WooCommerce\Internal\Customers\UnverifiedAccounts;
 use Mockery\Adapter\Phpunit\MockeryPHPUnitIntegration;
 use WC_Gateway_BACS;
 use WC_Tax;
@@ -2827,7 +2828,7 @@ class Checkout extends \WP_Test_REST_TestCase {
 		$this->assertInstanceOf( \WP_User::class, $customer );
 		$this->assertSame( 0, get_current_user_id(), 'Checkout should not log the new customer in.' );
 		$this->assertFalse( wp_check_password( 'ignored-password', $customer->user_pass, $customer->ID ), 'The deprecated customer_password should be ignored.' );
-		$this->assertTrue( wc_get_container()->get( NewCustomerSession::class )->is_unclaimed_customer_order( wc_get_order( $data['order_id'] ) ), 'The order should record that it created the account.' );
+		$this->assertTrue( wc_get_container()->get( UnverifiedAccounts::class )->is_unverified_account_order( wc_get_order( $data['order_id'] ) ), 'The order should record that it created the account.' );
 	}
 
 	/**
@@ -2836,7 +2837,7 @@ class Checkout extends \WP_Test_REST_TestCase {
 	public function test_checkout_create_account_reuses_session_account_on_retry(): void {
 		WC()->session->set_customer_session_cookie( true );
 		WC()->session->save_data();
-		$customer_id = wc_get_container()->get( NewCustomerSession::class )->create_customer( 'testaccount@test.com' );
+		$customer_id = wc_get_container()->get( NewAccountSession::class )->create_or_reuse_account( 'testaccount@test.com' );
 		$request     = $this->build_checkout_post_request();
 		$request->set_param( 'create_account', true );
 
@@ -2853,7 +2854,7 @@ class Checkout extends \WP_Test_REST_TestCase {
 	public function test_checkout_without_create_account_drops_session_account_from_order(): void {
 		WC()->session->set_customer_session_cookie( true );
 		WC()->session->save_data();
-		$customer_id = wc_get_container()->get( NewCustomerSession::class )->create_customer( 'earlier-attempt@example.com' );
+		$customer_id = wc_get_container()->get( NewAccountSession::class )->create_or_reuse_account( 'earlier-attempt@example.com' );
 		$order       = $this->create_session_order_from_cart( 'checkout-draft' );
 		$order->set_customer_id( $customer_id );
 		$order->save();
@@ -2867,16 +2868,15 @@ class Checkout extends \WP_Test_REST_TestCase {
 	}
 
 	/**
-	 * @testdox A logged out visitor can pay for an unclaimed new account's order, but the request does not change the account's addresses.
+	 * @testdox A logged out visitor can pay for an unverified new account's order, but the request does not change the account's addresses.
 	 */
-	public function test_paying_unclaimed_account_order_does_not_change_the_account(): void {
+	public function test_paying_unverified_account_order_does_not_change_the_account(): void {
 		wp_set_current_user( 0 );
-		$new_customer_session = wc_get_container()->get( NewCustomerSession::class );
-		$customer_id          = $new_customer_session->create_customer( 'unclaimed-pay@example.com' );
-		$order                = \WC_Helper_Order::create_order( $customer_id );
-		$new_customer_session->mark_order_created_customer( $order, $customer_id );
+		$unverified_accounts = wc_get_container()->get( UnverifiedAccounts::class );
+		$customer_id         = $unverified_accounts->create_account( 'unverified-pay@example.com' );
+		$order               = \WC_Helper_Order::create_order( $customer_id );
+		$unverified_accounts->link_order_to_account( $order, $customer_id );
 		$order->save();
-		WC()->session->set( 'new_customer', null );
 		$name_before = ( new \WC_Customer( $customer_id ) )->get_billing_first_name();
 
 		$request = new \WP_REST_Request( 'POST', '/wc/store/v1/checkout/' . $order->get_id() );

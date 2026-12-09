@@ -7,7 +7,7 @@ declare( strict_types = 1 );
 
 namespace Automattic\WooCommerce\Tests\Blocks\StoreApi\Routes;
 
-use Automattic\WooCommerce\Internal\Customers\NewCustomerSession;
+use Automattic\WooCommerce\Internal\Customers\UnverifiedAccounts;
 use Automattic\WooCommerce\Tests\Blocks\Helpers\ValidateSchema;
 
 /**
@@ -800,16 +800,14 @@ class Order extends ControllerTestCase {
 	}
 
 	/**
-	 * @testdox A logged out shopper opens the order of an unclaimed new account with the key and billing email, like a guest order, until the account is claimed.
+	 * @testdox A logged out shopper opens the order of an unverified new account with the key and billing email, like a guest order, until the account is verified.
 	 */
-	public function test_guest_can_access_unclaimed_new_account_order_with_valid_credentials(): void {
-		$new_customer_session = wc_get_container()->get( NewCustomerSession::class );
-		$customer_id          = $new_customer_session->create_customer( 'unclaimed-order@example.com' );
-		$order                = $this->create_customer_order( $customer_id );
-		$new_customer_session->mark_order_created_customer( $order, $customer_id );
+	public function test_guest_can_access_unverified_new_account_order_with_valid_credentials(): void {
+		$unverified_accounts = wc_get_container()->get( UnverifiedAccounts::class );
+		$customer_id         = $unverified_accounts->create_account( 'unverified-order@example.com' );
+		$order               = $this->create_customer_order( $customer_id );
+		$unverified_accounts->link_order_to_account( $order, $customer_id );
 		$order->save();
-		// Use the order marker alone, as in a separate express checkout session.
-		WC()->session->set( 'new_customer', null );
 
 		$request = new \WP_REST_Request( 'GET', '/wc/store/v1/order/' . $order->get_id() );
 		$request->set_param( 'key', $order->get_order_key() );
@@ -823,7 +821,7 @@ class Order extends ControllerTestCase {
 
 		wp_set_current_user( 0 );
 		wp_set_password( 'chosen-Password-123', $customer_id );
-		$this->assertSame( 403, rest_get_server()->dispatch( $request )->get_status(), 'Once claimed, the owner must log in.' );
+		$this->assertSame( 403, rest_get_server()->dispatch( $request )->get_status(), 'Once verified, the owner must log in.' );
 	}
 
 	/**
