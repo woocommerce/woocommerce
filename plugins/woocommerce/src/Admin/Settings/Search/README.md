@@ -187,6 +187,72 @@ Texts can contain HTML: the search strips it. Invalid rows are dropped and logge
 
 Merchants can stop the search from making requests to other sites. A provider whose rows need such a request must check `$registry->are_network_requests_allowed()` and leave those rows out when it returns `false`.
 
+### Keeping the rows and the screen in step
+
+A provider describes a screen in PHP, and a screen drawn with JavaScript has its texts in JavaScript, so the same texts end up written twice. When someone rewords the screen and forgets the provider, the search keeps finding the old wording, and nothing reports it.
+
+To write them once, keep the texts in one PHP method that belongs to the screen, and use it for both:
+
+```php
+class My_Plugin_Settings_Texts {
+	/**
+	 * The parts of the settings screen: used to draw the screen and to make it searchable.
+	 */
+	public static function get_rows(): array {
+		return array(
+			'api_key' => array(
+				'id'          => 'my_plugin_api_key',
+				'tab'         => 'my_plugin',
+				'kind'        => 'setting',
+				'title'       => __( 'API key', 'my-plugin' ),
+				'description' => __( 'The key to connect to the My Plugin service.', 'my-plugin' ),
+				'selector'    => '#my-plugin-api-key',
+			),
+		);
+	}
+}
+
+// The search reads them, only when it collects what can be found.
+add_action(
+	'woocommerce_settings_search_register_providers',
+	function ( $registry ) {
+		$registry->register(
+			'my-plugin',
+			fn() => array_values( My_Plugin_Settings_Texts::get_rows() ),
+			array( 'cache_key' => MY_PLUGIN_VERSION )
+		);
+	}
+);
+
+// The screen gets them with the rest of its data, whether or not the search is enabled.
+add_action(
+	'admin_enqueue_scripts',
+	function () {
+		wp_add_inline_script(
+			'my-plugin-settings',
+			'window.myPluginSettingsTexts = ' . wp_json_encode( My_Plugin_Settings_Texts::get_rows() ) . ';',
+			'before'
+		);
+	}
+);
+```
+
+```js
+const { api_key: apiKey } = window.myPluginSettingsTexts;
+
+<TextControl id="my-plugin-api-key" label={ apiKey.title } help={ apiKey.description } />;
+```
+
+Things to keep in mind:
+
+- **The screen owns the texts, not the search.** The registration action only fires while the search is enabled and collecting, so a screen can't take its texts from there: pass them to the script yourself, in the way the screen already gets its data from the server.
+- **The texts are translated in PHP,** so their translations come from the plugin's PHP translation files.
+- **Texts with markup:** the search strips HTML from the rows, so a description can carry the placeholders the screen needs for links, such as `<a>Learn more</a>`.
+- **Only the searchable texts move.** Button labels, notices and other texts that are not rows can stay in JavaScript.
+- **Scripts can be older or newer than the PHP code** while a plugin is being updated or its files are cached. Don't let the screen break when a text is missing.
+
+Where moving the texts isn't practical, test for drift instead: WooCommerce's own providers copy the texts of their screens, and a test checks that every copied text, selector and route is still in the screens' scripts (`CoreSearchProvidersTest`).
+
 ## Arriving at a result
 
 A result's URL opens its settings screen with two query arguments, available as constants of `SettingsSearch`:
