@@ -19,10 +19,10 @@ Third-party plugins can register additional abilities using the WordPress Abilit
 
 ### Adding Custom Abilities
 
-Register an ability category first, then register the ability during the WordPress Abilities API init hook:
+This example registers a read-only ability that checks whether a WooCommerce product exists. Register the category first, then register the ability during the WordPress Abilities API init hook.
 
 ```php
-add_action( 'wp_abilities_api_categories_init', function() {
+add_action( 'wp_abilities_api_categories_init', function () {
     if ( ! function_exists( 'wp_register_ability_category' ) ) {
         return;
     }
@@ -40,42 +40,51 @@ add_action( 'wp_abilities_api_categories_init', function() {
     );
 });
 
-add_action( 'wp_abilities_api_init', function() {
+add_action( 'wp_abilities_api_init', function () {
     if ( ! function_exists( 'wp_register_ability' ) ) {
         return;
     }
 
     wp_register_ability(
-        'your-plugin/custom-operation',
+        'your-plugin/check-product',
         array(
-            'label'               => __( 'Custom Store Operation', 'your-plugin' ),
-            'description'         => __( 'Performs a custom store operation.', 'your-plugin' ),
+            'label'               => __( 'Check product', 'your-plugin' ),
+            'description'         => __( 'Checks whether a WooCommerce product exists by ID.', 'your-plugin' ),
             'category'            => 'your-plugin',
-            'execute_callback'    => 'your_custom_ability_handler',
+            'execute_callback'    => function ( array $input ): array {
+                return array(
+                    'exists' => wc_get_product( $input['product_id'] ) instanceof WC_Product,
+                );
+            },
             'permission_callback' => function () {
                 return current_user_can( 'manage_woocommerce' );
             },
             'input_schema'        => array(
                 'type'       => 'object',
                 'properties' => array(
-                    'store_id' => array(
+                    'product_id' => array(
                         'type'        => 'integer',
-                        'description' => 'Store identifier',
+                        'minimum'     => 1,
+                        'description' => 'Product ID',
                     ),
                 ),
-                'required' => array( 'store_id' ),
+                'required' => array( 'product_id' ),
             ),
             'output_schema' => array(
                 'type'       => 'object',
                 'properties' => array(
-                    'success' => array(
+                    'exists' => array(
                         'type'        => 'boolean',
-                        'description' => 'Operation result',
+                        'description' => 'Whether the product exists',
                     ),
                 ),
+                'required' => array( 'exists' ),
             ),
             'meta'                => array(
                 'show_in_rest' => true,
+                'annotations'  => array(
+                    'readonly' => true,
+                ),
                 'mcp'          => array(
                     'public' => true,
                     'type'   => 'tool',
