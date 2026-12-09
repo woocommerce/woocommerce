@@ -102,7 +102,9 @@ class ShippingZoneMethodCreate extends ActionableAbility {
 
 		$this->zone = $zone;
 		$class      = get_class( $prototype );
-		return new $class( 0 );
+		$method     = new $class( 0 );
+		$method->init_instance_settings();
+		return $method;
 	}
 
 	/**
@@ -141,6 +143,7 @@ class ShippingZoneMethodCreate extends ActionableAbility {
 		$subject->instance_id  = $instance_id;
 		$subject->enabled      = $method->enabled;
 		$subject->method_order = $method->method_order;
+		$subject->init_instance_settings();
 		return null;
 	}
 
