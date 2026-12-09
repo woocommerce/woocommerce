@@ -16,6 +16,7 @@ import QueryString, { parse } from 'qs';
 import { PaymentRecommendations } from '../payments';
 import { ShippingRecommendations } from '../shipping';
 import { TaxRecommendations } from '../tax';
+import { SalesReadinessStatusTab } from '../sales-readiness/status-tab';
 import { EmbeddedBodyProps } from './embedded-body-props';
 import './style.scss';
 
@@ -31,6 +32,7 @@ const EMBEDDED_BODY_COMPONENT_LIST: React.ElementType[] = [
 	PaymentRecommendations,
 	ShippingRecommendations,
 	TaxRecommendations,
+	SalesReadinessStatusTab,
 ];
 
 /**

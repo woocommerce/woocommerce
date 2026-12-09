@@ -42,6 +42,11 @@ jest.mock( '../../payments', () => ( {
 	),
 } ) );
 
+jest.mock( '../../sales-readiness/index', () => ( {
+	__esModule: true,
+	default: () => <div>sales_readiness_page</div>,
+} ) );
+
 describe( 'Embedded layout', () => {
 	const originalUrl = window.location.href;
 
@@ -60,6 +65,22 @@ describe( 'Embedded layout', () => {
 		expect( queryByText( 'page:settings' ) ).toBeInTheDocument();
 		expect( queryByText( 'tab:test' ) ).toBeInTheDocument();
 		expect( queryByText( 'section:' ) ).toBeInTheDocument();
+	} );
+
+	it( 'should render AI shopping health only on its Status tab', async () => {
+		const { queryByText, unmount } = render( <EmbeddedBodyLayout /> );
+		expect( queryByText( 'sales_readiness_page' ) ).not.toBeInTheDocument();
+		unmount();
+
+		window.history.replaceState(
+			null,
+			'',
+			'?page=wc-status&tab=ai-shopping-health'
+		);
+		const { findByText } = render( <EmbeddedBodyLayout /> );
+		expect(
+			await findByText( 'sales_readiness_page' )
+		).toBeInTheDocument();
 	} );
 
 	it( 'should render a component added through the filter - woocommerce_admin_embedded_layout_components', () => {
