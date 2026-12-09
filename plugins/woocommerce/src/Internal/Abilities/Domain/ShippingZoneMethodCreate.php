@@ -108,7 +108,7 @@ class ShippingZoneMethodCreate extends ActionableAbility {
 		add_filter(
 			'woocommerce_shipping_' . $method->id . '_option',
 			static function ( $value, $key, $option_method ) use ( $method ) {
-				return $option_method === $method && array_key_exists( $key, $method->instance_settings ) ? $method->instance_settings[ $key ] : $value;
+				return $option_method === $method && array_key_exists( $key, $method->get_instance_form_fields() ) ? $method->get_instance_option( $key ) : $value;
 			},
 			PHP_INT_MAX,
 			3

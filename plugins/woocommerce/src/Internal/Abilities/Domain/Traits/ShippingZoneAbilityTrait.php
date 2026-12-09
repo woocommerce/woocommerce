@@ -220,21 +220,20 @@ trait ShippingZoneAbilityTrait {
 		}
 
 		if ( isset( $changes['settings'] ) ) {
+			$method->init_instance_settings();
 			self::copy_settings_to_properties( $method );
 		}
 		return null;
 	}
 
 	/**
-	 * Copy the instance settings of a method onto its properties of the same name, such as `title`, which its getters read.
+	 * Set the public properties of a method that share a name with an instance setting, such as `title`, from get_option(), as the method's own init() does.
 	 *
 	 * @param \WC_Shipping_Method $method Method.
 	 */
 	private static function copy_settings_to_properties( \WC_Shipping_Method $method ): void {
-		foreach ( array_intersect_key( $method->instance_settings, $method->get_instance_form_fields() ) as $key => $value ) {
-			if ( property_exists( $method, $key ) ) {
-				$method->$key = $value;
-			}
+		foreach ( array_intersect_key( get_object_vars( $method ), $method->get_instance_form_fields() ) as $key => $value ) {
+			$method->$key = $method->get_option( $key );
 		}
 	}
 
