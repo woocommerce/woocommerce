@@ -259,13 +259,13 @@ The package uses a hierarchical approach to identify users for analytics:
 **Anonymous User Identification (in order of preference):**
 
 1. **`tk_ai` Cookie**: Primary method using Tracks anonymous identifier cookie
-2. **IP-based ID** (when proxy tracking enabled): Generates visitor ID from:
+2. **IP-based ID** (when proxy tracking enabled, only for events the browser posts to the proxy): Generates visitor ID from:
     - Daily rotating salt (privacy-focused, changes daily)
     - Domain name
     - User IP address
     - User agent string
     - Creates SHA256 hash (16-char substring) for anonymous but consistent identification
-3. If no `tk_ai` cookie and proxy tracking disabled: `null` (no visitor tracking)
+3. Otherwise no visitor ID, and the event is skipped. Events the server fires itself (add to cart, purchase) always need the `tk_ai` cookie.
 
 **Session Management:**
 

@@ -204,6 +204,7 @@ class WC_Analytics_Tracking {
 
 	/**
 	 * Whether record_event() sends events for this request: the shopper consented, is not a bot, and has a stable visitor id.
+	 * Server-side events need the `tk_ai` cookie; the IP-hash id covers only events posted to the proxy.
 	 *
 	 * @internal Not for use outside this package; the contract may change.
 	 *
@@ -221,8 +222,8 @@ class WC_Analytics_Tracking {
 			return false;
 		}
 
-		// The IP-hash visitor id is only for browsers posting to the proxy. A server-side
-		// event (e.g. a `?add-to-cart=` GET) with no `tk_ai` is almost always a crawler.
+		// A server-side event (e.g. a `?add-to-cart=` GET) with no `tk_ai` is almost always a crawler. The rare real
+		// shopper is a cross-site landing, where the Strict cookie is withheld and an IP hash would not match it anyway.
 		if ( ! $is_client_supplied && ! self::has_visitor_cookie() ) {
 			return false;
 		}
