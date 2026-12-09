@@ -9,6 +9,9 @@ namespace Automattic\WooCommerce\Tests\Internal\AbilitiesApi;
 
 use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
 use Automattic\WooCommerce\Abilities\ActionableAbility;
+use Automattic\WooCommerce\Abilities\AfterCompleteContext;
+use Automattic\WooCommerce\Abilities\AfterSaveContext;
+use Automattic\WooCommerce\Abilities\ValidationContext;
 use Automattic\WooCommerce\Admin\API\Reports\Customers\DataStore as CustomersDataStore;
 use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Enums\ProductStatus;
@@ -4081,8 +4084,9 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$this->register_after_save(
 			'product',
 			'test-ext',
-			static function ( array $saved, array $context ) use ( &$calls ) {
-				$calls[] = array( $context['ability'], array_map( 'get_class', $saved ), array_map( static fn( \WC_Data $saved_object ) => $saved_object->get_id(), $saved ) );
+			static function ( AfterSaveContext $context ) use ( &$calls ) {
+				$saved   = $context->saved();
+				$calls[] = array( $context->ability(), array_map( 'get_class', $saved ), array_map( static fn( \WC_Data $saved_object ) => $saved_object->get_id(), $saved ) );
 				$prices  = array();
 				foreach ( $saved as $object ) {
 					if ( $object instanceof \WC_Product_Variation ) {
@@ -4114,11 +4118,12 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$this->register_after_save(
 			'product',
 			'test-ext',
-			static function ( array $saved, array $context ) use ( &$contexts ) {
+			static function ( AfterSaveContext $context ) use ( &$contexts ) {
+				$saved      = $context->saved();
 				$contexts[] = array(
 					'saved'   => array_map( static fn( \WC_Data $item ) => $item->get_id(), $saved ),
-					'deleted' => array_map( static fn( \WC_Data $item ) => $item->get_id(), $context['deleted'] ),
-					'trashed' => array_map( static fn( \WC_Data $item ) => $item->get_id(), $context['trashed'] ),
+					'deleted' => array_map( static fn( \WC_Data $item ) => $item->get_id(), $context->deleted() ),
+					'trashed' => array_map( static fn( \WC_Data $item ) => $item->get_id(), $context->trashed() ),
 				);
 				return null;
 			}
@@ -4190,16 +4195,16 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	 */
 	public function test_extension_callbacks_get_the_sent_fields_of_each_object(): void {
 		$seen   = array();
-		$record = static function ( string $step, array $objects, array $context ) use ( &$seen ) {
+		$record = static function ( string $step, array $objects, $context ) use ( &$seen ) {
 			foreach ( $objects as $object ) {
-				$seen[ $step ][ $object->get_sku() ] = $context['fields'][ $object ];
+				$seen[ $step ][ $object->get_sku() ] = $context->sent( $object );
 			}
-			$seen[ $step ]['other'] = $context['fields'][ new \WC_Product() ];
+			$seen[ $step ]['other'] = $context->sent( new \WC_Product() );
 			return null;
 		};
-		$this->register_validator( 'product', 'test-ext', static fn( \WC_Product $product, array $context ) => $record( 'validator', array( $product ), $context ) );
-		$this->register_after_save( 'product', 'test-ext', static fn( array $saved, array $context ) => $record( 'during', $saved, $context ) );
-		$this->register_after_complete( 'product', 'test-ext', static fn( array $saved, array $context ) => $record( 'after', $saved, $context ) );
+		$this->register_validator( 'product', 'test-ext', static fn( ValidationContext $context ) => $record( 'validator', array( $context->object() ), $context ) );
+		$this->register_after_save( 'product', 'test-ext', static fn( AfterSaveContext $context ) => $record( 'during', $context->saved(), $context ) );
+		$this->register_after_complete( 'product', 'test-ext', static fn( AfterCompleteContext $context ) => $record( 'after', $context->saved(), $context ) );
 		$this->register_vendor_field( 'product' );
 		$this->reset_registries();
 		$input                                = $this->get_shirt_input();
@@ -4240,8 +4245,9 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$this->register_validator(
 			'product',
 			'test-ext',
-			static function ( \WC_Product $product, array $context ) use ( &$seen ) {
-				$seen = $context['fields'][ $product ];
+			static function ( ValidationContext $context ) use ( &$seen ) {
+				$product = $context->object();
+				$seen    = $context->sent( $product );
 				return null;
 			}
 		);
@@ -4267,7 +4273,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should give an after-save callback the saved objects of its own resource, and the whole call in the context.
+	 * @testdox Should give an after-save callback the saved objects of its own resource, the primary object and the sent fields.
 	 */
 	public function test_a_after_save_callback_gets_the_saved_objects_of_its_own_resource(): void {
 		$seen = array();
@@ -4275,12 +4281,11 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 			$this->register_after_save(
 				$resource_name,
 				'test-ext',
-				static function ( array $saved, array $context ) use ( &$seen, $resource_name ) {
+				static function ( AfterSaveContext $context ) use ( &$seen, $resource_name ) {
 					$seen[ $resource_name ] = array(
-						'saved'   => array_map( 'get_class', $saved ),
-						'objects' => array_map( 'get_class', $context['objects'] ),
-						'primary' => get_class( $context['primary'] ),
-						'fields'  => array_map( static fn( \WC_Data $item ) => $context['fields'][ $item ], $context['objects'] ),
+						'saved'   => array_map( 'get_class', $context->saved() ),
+						'primary' => get_class( $context->primary() ),
+						'fields'  => array_map( static fn( \WC_Data $item ) => $context->sent( $item ), $context->saved() ),
 					);
 					return null;
 				}
@@ -4300,13 +4305,12 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 			)
 		);
 
-		$whole_call = array(
-			'objects' => array( 'WC_Product_Simple', 'WC_Order_Item_Product' ),
-			'primary' => 'WC_Product_Simple',
-			'fields'  => array( array(), array( 'vendor' => 'acme' ) ),
-		);
-		$this->assertSame( array( 'saved' => array( 'WC_Product_Simple' ) ) + $whole_call, $seen['product'] );
-		$this->assertSame( array( 'saved' => array( 'WC_Order_Item_Product' ) ) + $whole_call, $seen['order_item'] );
+		$this->assertSame( array( 'WC_Product_Simple' ), $seen['product']['saved'] );
+		$this->assertSame( 'WC_Product_Simple', $seen['product']['primary'] );
+		$this->assertSame( array( array() ), $seen['product']['fields'] );
+		$this->assertSame( array( 'WC_Order_Item_Product' ), $seen['order_item']['saved'] );
+		$this->assertSame( 'WC_Product_Simple', $seen['order_item']['primary'] );
+		$this->assertSame( array( array( 'vendor' => 'acme' ) ), $seen['order_item']['fields'] );
 	}
 
 	/**
@@ -4325,7 +4329,8 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 			$this->register_after_save(
 				$resource_name,
 				'test-ext',
-				static function ( array $saved ) use ( &$seen, $resource_name ) {
+				static function ( AfterSaveContext $context ) use ( &$seen, $resource_name ) {
+					$saved                  = $context->saved();
 					$seen[ $resource_name ] = array_column( $saved, 'id' );
 					return null;
 				}
@@ -4421,8 +4426,9 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$this->register_after_save(
 			'product',
 			'test-ext',
-			static function ( array $objects ) use ( &$saved ) {
-				$saved = array_map( static fn( \WC_Data $item ) => $item->get_id(), $objects );
+			static function ( AfterSaveContext $context ) use ( &$saved ) {
+				$objects = $context->saved();
+				$saved   = array_map( static fn( \WC_Data $item ) => $item->get_id(), $objects );
 				return null;
 			}
 		);
@@ -4448,9 +4454,10 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$this->register_validator(
 			'product',
 			'test-ext',
-			static function ( \WC_Product $product, array $context ) use ( &$seen ) {
+			static function ( ValidationContext $context ) use ( &$seen ) {
+				$product = $context->object();
 				if ( $product instanceof \WC_Product_Variation ) {
-					$seen[ $product->get_sku() ] = array_map( static fn( \WC_Product $item ) => $item->get_meta( '_test_color' ), $context['objects'] );
+					$seen[ $product->get_sku() ] = array_map( static fn( \WC_Product $item ) => $item->get_meta( '_test_color' ), $context->objects() );
 				}
 				return null;
 			}
@@ -4563,7 +4570,8 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$this->register_after_save(
 			'product',
 			'test-ext',
-			static function ( array $saved ) {
+			static function ( AfterSaveContext $context ) {
+				$saved = $context->saved();
 				wc_get_product( $saved[0]->get_id() )->get_meta( '_test_color' );
 				return new \WP_Error( 'test_refused', 'Refused.' );
 			}
@@ -4593,7 +4601,8 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$this->register_after_save(
 			'coupon',
 			'test-ext',
-			static function ( array $saved ) {
+			static function ( AfterSaveContext $context ) {
+				$saved = $context->saved();
 				( new \WC_Coupon( $saved[0]->get_id() ) )->get_amount();
 				return new \WP_Error( 'test_refused', 'Refused.' );
 			}
@@ -4670,12 +4679,16 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	 * @testdox Should let a validator refuse a delete, and then delete nothing.
 	 */
 	public function test_a_validator_can_refuse_a_delete(): void {
+		$saving = null;
 		$this->register_validator(
 			'product',
 			'test-ext',
-			static fn( \WC_Product $product, array $context ) => 'woocommerce/product-delete' === $context['ability'] && 'keep' === $product->get_sku()
-				? new \WP_Error( 'test_keep', 'Keep it.' )
-				: null
+			static function ( ValidationContext $context ) use ( &$saving ) {
+				$saving = $context->objects();
+				return $context->deleting() && 'keep' === $context->object()->get_sku()
+					? new \WP_Error( 'test_keep', 'Keep it.' )
+					: null;
+			}
 		);
 		$created = $this->run_ability( 'woocommerce/product-create', $this->get_shirt_input() );
 		$kept    = \WC_Helper_Product::create_simple_product( true, array( 'sku' => 'keep' ) );
@@ -4695,6 +4708,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 			)
 		);
 
+		$this->assertEmpty( $saving );
 		$this->assertSame( 400, $refused->get_status() );
 		$this->assertStringEndsWith( 'test_keep', $refused->get_data()['code'] );
 		$this->assertInstanceOf( \WC_Product::class, wc_get_product( $kept->get_id() ) );
@@ -4711,9 +4725,10 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$this->register_validator(
 			'product',
 			'test-ext',
-			static function ( \WC_Product $product, array $context ) use ( &$seen ) {
+			static function ( ValidationContext $context ) use ( &$seen ) {
+				$product = $context->object();
 				if ( $product instanceof \WC_Product_Variation ) {
-					$seen[] = array( $product->get_parent_id(), $context['primary']->get_name(), $context['deleting'] );
+					$seen[] = array( $product->get_parent_id(), $context->primary()->get_name(), $context->deleting() );
 				}
 				return null;
 			}
@@ -4741,9 +4756,10 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$this->register_validator(
 			'product',
 			'test-ext',
-			static function ( \WC_Product $product, array $context ) use ( &$seen, $kept ) {
-				$seen[ $product->get_id() ] = $context['deleting'];
-				return $context['deleting'] && $kept === $product->get_id()
+			static function ( ValidationContext $context ) use ( &$seen, $kept ) {
+				$product                    = $context->object();
+				$seen[ $product->get_id() ] = $context->deleting();
+				return $context->deleting() && $kept === $product->get_id()
 					? new \WP_Error( 'test_keep', 'Keep it.' )
 					: null;
 			}
@@ -4799,17 +4815,17 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$this->register_validator(
 			'product',
 			'test-ext',
-			static function ( \WC_Product $product, array $context ) use ( &$seen, &$refuse ) {
-				$seen[ $product->get_id() ] = $context['deleting'];
-				return $refuse && $context['deleting'] ? new \WP_Error( 'test_keep', 'Keep them.' ) : null;
+			static function ( ValidationContext $context ) use ( &$seen, &$refuse ) {
+				$product                    = $context->object();
+				$seen[ $product->get_id() ] = $context->deleting();
+				return $refuse && $context->deleting() ? new \WP_Error( 'test_keep', 'Keep them.' ) : null;
 			}
 		);
 		$this->register_after_save(
 			'product',
 			'test-ext',
-			static function ( array $saved, array $context ) use ( &$deleted ) {
-				unset( $saved, $ability );
-				$deleted = array_map( static fn( \WC_Data $item ) => $item->get_id(), $context['deleted'] );
+			static function ( AfterSaveContext $context ) use ( &$deleted ) {
+				$deleted = array_map( static fn( \WC_Data $item ) => $item->get_id(), $context->deleted() );
 				return null;
 			}
 		);
@@ -4846,8 +4862,9 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$this->register_validator(
 			'product',
 			'test-ext',
-			static function ( \WC_Product $product, array $context ) use ( &$seen, &$refuse, $kept ) {
-				$seen[ $product->get_id() ] = array( $context['ability'], $context['deleting'] );
+			static function ( ValidationContext $context ) use ( &$seen, &$refuse, $kept ) {
+				$product                    = $context->object();
+				$seen[ $product->get_id() ] = $context->deleting();
 				return $refuse && $kept === $product->get_id()
 					? new \WP_Error( 'test_keep', 'Keep it.' )
 					: null;
@@ -4870,9 +4887,9 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$this->assertInstanceOf( \WC_Product_Variable::class, $after );
 		$this->assertSame( 'deleted', $deleted['status'] );
 		foreach ( $created['product']['variation_ids'] as $variation_id ) {
-			$this->assertSame( array( 'woocommerce/product-delete', true ), $seen[ $variation_id ] );
+			$this->assertTrue( $seen[ $variation_id ] );
 		}
-		$this->assertSame( array( 'woocommerce/product-delete', true ), $seen[ $created['product']['id'] ] );
+		$this->assertTrue( $seen[ $created['product']['id'] ] );
 	}
 
 	/**
@@ -4887,19 +4904,21 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$this->register_validator(
 			'order',
 			'test-ext',
-			static function ( \WC_Order $order, array $context ) use ( &$seen, &$refuse ) {
-				$seen[] = array( $order->get_id(), $context['ability'], $context['deleting'] );
+			static function ( ValidationContext $context ) use ( &$seen, &$refuse ) {
+				$order  = $context->object();
+				$seen[] = array( $order->get_id(), $context->deleting() );
 				return $refuse ? new \WP_Error( 'test_cancel_first', 'Cancel it first.' ) : null;
 			}
 		);
 		$this->register_after_save(
 			'order',
 			'test-ext',
-			static function ( array $saved, array $context ) use ( &$synced ) {
+			static function ( AfterSaveContext $context ) use ( &$synced ) {
+				$saved    = $context->saved();
 				$synced[] = array(
 					count( $saved ),
-					array_map( static fn( \WC_Order $order ) => $order->get_id(), $context['trashed'] ),
-					array_map( static fn( \WC_Order $order ) => $order->get_id(), $context['deleted'] ),
+					array_map( static fn( \WC_Order $order ) => $order->get_id(), $context->trashed() ),
+					array_map( static fn( \WC_Order $order ) => $order->get_id(), $context->deleted() ),
 				);
 			}
 		);
@@ -4930,7 +4949,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 			$this->assertSame( 'test-ext:test_cancel_first', $refused->get_data()['code'] );
 		}
 		$this->assertNotSame( 'trash', $after_refusals, 'A refused call should leave the order where it was.' );
-		$this->assertSame( array( $order_id, 'woocommerce/order-delete', true ), $seen[0] );
+		$this->assertSame( array( $order_id, true ), $seen[0] );
 		$this->assertSame( 'trash', $trashed['status'] );
 		$this->assertSame( 'deleted', $deleted['status'] );
 		$this->assertFalse( wc_get_order( $order_id ) );
@@ -4962,17 +4981,17 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$this->register_validator(
 			'order',
 			'test-ext',
-			static function ( \WC_Abstract_Order $order, array $context ) use ( &$seen, &$refuse, $refund_id ) {
-				$seen[ $order->get_id() ] = $context['deleting'];
+			static function ( ValidationContext $context ) use ( &$seen, &$refuse, $refund_id ) {
+				$order                    = $context->object();
+				$seen[ $order->get_id() ] = $context->deleting();
 				return $refuse && $refund_id === $order->get_id() ? new \WP_Error( 'test_keep_refund', 'Keep the refund.' ) : null;
 			}
 		);
 		$this->register_after_save(
 			'order',
 			'test-ext',
-			static function ( array $saved, array $context ) use ( &$deleted ) {
-				unset( $saved, $ability );
-				$deleted = array_map( static fn( \WC_Abstract_Order $order ) => $order->get_id(), $context['deleted'] );
+			static function ( AfterSaveContext $context ) use ( &$deleted ) {
+				$deleted = array_map( static fn( \WC_Abstract_Order $order ) => $order->get_id(), $context->deleted() );
 			}
 		);
 		$this->reset_registries();
@@ -5022,17 +5041,17 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 			$this->register_validator(
 				'order',
 				'test-ext',
-				static function ( \WC_Abstract_Order $order, array $context ) use ( &$seen, &$refuse, $grandchild_id ) {
-					$seen[ $order->get_id() ] = $context['deleting'];
+				static function ( ValidationContext $context ) use ( &$seen, &$refuse, $grandchild_id ) {
+					$order                    = $context->object();
+					$seen[ $order->get_id() ] = $context->deleting();
 					return $refuse && $grandchild_id === $order->get_id() ? new \WP_Error( 'test_keep_child', 'Keep the refund of the child.' ) : null;
 				}
 			);
 			$this->register_after_save(
 				'order',
 				'test-ext',
-				static function ( array $saved, array $context ) use ( &$deleted ) {
-					unset( $saved, $ability );
-					$deleted = array_map( static fn( \WC_Abstract_Order $order ) => $order->get_id(), $context['deleted'] );
+				static function ( AfterSaveContext $context ) use ( &$deleted ) {
+					$deleted = array_map( static fn( \WC_Abstract_Order $order ) => $order->get_id(), $context->deleted() );
 				}
 			);
 			$this->reset_registries();
@@ -5082,7 +5101,8 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 			$this->register_validator(
 				'order',
 				'test-ext',
-				static function ( \WC_Abstract_Order $order ) use ( &$refund_id, $order_id ) {
+				static function ( ValidationContext $context ) use ( &$refund_id, $order_id ) {
+					$order = $context->object();
 					if ( 0 === $refund_id && $order_id === $order->get_id() ) {
 						$refund_id = wc_create_refund(
 							array(
@@ -5206,7 +5226,8 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$this->register_after_save(
 			'product',
 			'test-ext',
-			static function ( array $saved ) {
+			static function ( AfterSaveContext $context ) {
+				$saved = $context->saved();
 				return $saved[0] instanceof \WC_Product_Variable
 					? new \WP_Error( 'test_range_refused', 'The range is not allowed.', array( 'status' => 409 ) )
 					: null;
@@ -5287,9 +5308,8 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 			$this->register_after_save(
 				$resource_name,
 				'test-ext',
-				static function ( array $saved, array $context ) use ( &$synced, $resource_name ) {
-					unset( $saved );
-					$synced[] = array( $resource_name, array_map( static fn( \WC_Data $item ) => $item->get_id(), $context['trashed'] ) );
+				static function ( AfterSaveContext $context ) use ( &$synced, $resource_name ) {
+					$synced[] = array( $resource_name, array_map( static fn( \WC_Data $item ) => $item->get_id(), $context->trashed() ) );
 					return null;
 				}
 			);
@@ -5338,7 +5358,8 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$this->register_after_complete(
 			'product',
 			'test-ext',
-			static function ( array $saved ) {
+			static function ( AfterCompleteContext $context ) {
+				$saved = $context->saved();
 				$saved[0]->set_name( 'Marker' );
 				$saved[0]->save();
 			}
@@ -5441,7 +5462,8 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 			$this->register_validator(
 				$resource_name,
 				'test-ext',
-				static function ( \WC_Data $subject ) use ( &$checked, $resource_name ) {
+				static function ( ValidationContext $context ) use ( &$checked, $resource_name ) {
+					$subject                     = $context->object();
 					$checked[ $resource_name ][] = get_class( $subject );
 					return null;
 				}
@@ -5574,7 +5596,8 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$this->register_validator(
 			'product',
 			'other_ext',
-			static function ( \WC_Product $subject ) {
+			static function ( ValidationContext $context ) {
+				$subject = $context->object();
 				return $subject instanceof \WC_Product_Variation && 'red' === $subject->get_meta( '_test_color' )
 					? new \WP_Error( 'test_red_variation', 'No red variations.' )
 					: null;
@@ -6488,9 +6511,8 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$this->register_after_save(
 			'product',
 			'test-ext',
-			static function ( array $saved, array $context ) use ( &$deleted, &$refuse ) {
-				unset( $saved, $ability );
-				$deleted = array_map( static fn( \WC_Data $item ) => $item->get_id(), $context['deleted'] );
+			static function ( AfterSaveContext $context ) use ( &$deleted, &$refuse ) {
+				$deleted = array_map( static fn( \WC_Data $item ) => $item->get_id(), $context->deleted() );
 				return $refuse ? new \WP_Error( 'test_refused', 'Refused.' ) : null;
 			}
 		);
@@ -6631,7 +6653,8 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$this->register_validator(
 			'product',
 			'test-ext',
-			static function ( \WC_Product $product ) use ( $id, &$added ) {
+			static function ( ValidationContext $context ) use ( $id, &$added ) {
+				$product = $context->object();
 				if ( $id === $product->get_id() && ! $added ) {
 					$variation = new \WC_Product_Variation();
 					$variation->set_parent_id( $id );
@@ -6771,7 +6794,8 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$this->register_after_save(
 			'product',
 			'test-ext',
-			static function ( array $saved ) use ( &$price ) {
+			static function ( AfterSaveContext $context ) use ( &$price ) {
+				$saved = $context->saved();
 				$price = $saved[0]->get_price( 'edit' );
 				return null;
 			}
@@ -7101,7 +7125,8 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$this->register_after_save(
 			'product',
 			'test-ext',
-			static function ( array $saved ) {
+			static function ( AfterSaveContext $context ) {
+				$saved = $context->saved();
 				foreach ( $saved as $object ) {
 					$stored = wc_get_product( $object->get_id() );
 					$stored->update_meta_data( '_test_code', 'synced-' . $object->get_id() );
@@ -7343,12 +7368,11 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$order = \WC_Helper_Order::create_order();
 		$order->update_meta_data( '_test_locked', 'yes' );
 		$order->save();
-		$ability = null;
 		$this->register_validator(
 			'order',
 			'test-ext',
-			static function ( \WC_Order $subject, array $context ) use ( &$ability ) {
-				$ability = $context['ability'];
+			static function ( ValidationContext $context ) {
+				$subject = $context->object();
 				if ( 'yes' === $subject->get_meta( '_test_locked' ) && 'completed' === $subject->get_status() ) {
 					return new \WP_Error( 'test_locked', 'Use test-ext/order-unlock first.' );
 				}
@@ -7378,7 +7402,6 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$this->assertSame( 'test-ext', $response->get_data()['data']['namespace'] );
 		$this->assertSame( 1, did_action( 'woocommerce_order_status_changed' ) - $changes );
 		$this->assertSame( 'on-hold', $allowed['status'] );
-		$this->assertSame( 'test-ext/order-status', $ability );
 	}
 
 
@@ -7395,7 +7418,8 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$this->register_validator(
 			'product',
 			'other_ext',
-			static function ( \WC_Product $subject ) {
+			static function ( ValidationContext $context ) {
+				$subject = $context->object();
 				if ( 'Pencil' === $subject->get_name() && 'red' === $subject->get_meta( '_test_color' ) ) {
 					return new \WP_Error( 'test_red_pencil', 'No red pencils.', array( 'status' => 409 ) );
 				}
@@ -7611,7 +7635,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should run a validator in an ActionableAbility of an extension, with that ability.
+	 * @testdox Should run a validator in an ActionableAbility of an extension.
 	 */
 	public function test_a_validator_runs_in_an_extension_actionable_ability(): void {
 		$product = \WC_Helper_Product::create_simple_product( true, array( 'name' => 'Pen' ) );
@@ -7619,11 +7643,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$this->register_validator(
 			'product',
 			'other_ext',
-			static function ( \WC_Product $subject, array $context ) {
-				return 'test-ext/product-rename' === $context['ability']
-					? new \WP_Error( 'test_rename_refused', 'Rename refused.' )
-					: null;
-			}
+			static fn() => new \WP_Error( 'test_rename_refused', 'Rename refused.' )
 		);
 
 		$response = $this->run_ability_response(
@@ -7666,7 +7686,8 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$this->register_validator(
 			'product',
 			'other_ext',
-			static function ( \WC_Product $subject ) {
+			static function ( ValidationContext $context ) {
+				$subject = $context->object();
 				if ( 'Boom' === $subject->get_name() ) {
 					throw new \RuntimeException( 'Validator broke.' );
 				}
@@ -7781,7 +7802,8 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$this->register_validator(
 			'product',
 			'other_ext',
-			static function ( \WC_Product $subject ) use ( &$seen_name ) {
+			static function ( ValidationContext $context ) use ( &$seen_name ) {
+				$subject   = $context->object();
 				$seen_name = $subject->get_name();
 				return new \WP_Error( 'test_refused', 'Validator refused.' );
 			}

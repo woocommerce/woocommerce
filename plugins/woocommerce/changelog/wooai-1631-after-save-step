@@ -1,4 +1,4 @@
-Significance: minor
+Significance: patch
 Type: dev
 Comment: Add an after-complete step to the extensible abilities, which runs once the change is final; the feature is experimental.
 
