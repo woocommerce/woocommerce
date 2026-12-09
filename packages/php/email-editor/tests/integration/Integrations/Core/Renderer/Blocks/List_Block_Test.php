@@ -182,6 +182,10 @@ class List_Block_Test extends \Email_Editor_Integration_Test_Case {
 				'<ol reversed start="10" class="wp-block-list"><li>One</li><li>Two</li><li>Three</li></ol>',
 				array( '10', '9', '8' ),
 			),
+			'counts down from a start of 0 instead of the item count' => array(
+				'<ol reversed start="0" class="wp-block-list"><li>One</li><li>Two</li><li>Three</li></ol>',
+				array( '0', '-1', '-2' ),
+			),
 		);
 	}
 
