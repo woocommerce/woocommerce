@@ -211,8 +211,16 @@ class ProductReviewReplyTest extends \WC_Unit_Test_Case {
 	 */
 	public function test_reply_not_read_back( bool $transactions ): void {
 		Constants::set_constant( 'WC_USE_TRANSACTIONS', $transactions );
-		$review = $this->review();
-		add_action( 'comment_post', static fn() => add_filter( 'get_comment', '__return_null' ), PHP_INT_MAX );
+		$review   = $this->review();
+		$inserted = 0;
+		add_action(
+			'comment_post',
+			static function ( $id ) use ( &$inserted ): void {
+				$inserted = (int) $id;
+				add_filter( 'get_comment', '__return_null' );
+			},
+			PHP_INT_MAX
+		);
 
 		$result = $this->sut->execute(
 			array(
@@ -232,6 +240,7 @@ class ProductReviewReplyTest extends \WC_Unit_Test_Case {
 		$this->assertWPError( $result );
 		$this->assertCount( $transactions ? 0 : 1, $replies );
 		$this->assertSame( $transactions ? null : $replies[0], $result->get_error_data()['id'] ?? null );
+		$this->assertSame( ! $transactions, get_comment( $inserted ) instanceof \WP_Comment, 'A rolled-back reply should not stay in the comment cache.' );
 	}
 
 	/**
