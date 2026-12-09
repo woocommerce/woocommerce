@@ -182,6 +182,9 @@ trait ShippingZoneAbilityTrait {
 				} catch ( \Exception $e ) {
 					return new \WP_Error( 'woocommerce_ability_shipping_method_setting_invalid', $e->getMessage(), array( 'status' => 400 ) );
 				}
+				if ( property_exists( $method, $key ) ) {
+					$method->$key = $method->instance_settings[ $key ];
+				}
 			}
 		}
 

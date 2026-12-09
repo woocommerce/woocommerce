@@ -489,7 +489,7 @@ class ShippingWritesTest extends \WC_Unit_Test_Case {
 						'namespace' => 'test-ext',
 						'callback'  => static function ( ValidationContext $context ) use ( &$validated ): void {
 							$method      = $context->object();
-							$validated[] = array( $method->enabled, (int) $method->method_order, $method->instance_settings['cost'] ?? null );
+							$validated[] = array( $method->enabled, (int) $method->method_order, $method->get_option( 'cost' ), $method->get_title() );
 						},
 					)
 				);
@@ -542,7 +542,10 @@ class ShippingWritesTest extends \WC_Unit_Test_Case {
 				'zone_id'   => 0,
 				'method_id' => 'flat_rate',
 				'enabled'   => false,
-				'settings'  => array( 'cost' => '3' ),
+				'settings'  => array(
+					'cost'  => '3',
+					'title' => 'Express',
+				),
 			)
 		);
 		$query  = $this->run_ability( 'woocommerce/shipping-zones-query', array( 'include' => array( 0 ) ) );
@@ -550,7 +553,7 @@ class ShippingWritesTest extends \WC_Unit_Test_Case {
 		$this->assertNotWPError( $update );
 		$this->assertNotWPError( $create );
 		$this->assertSame( array( 'no', 5 ), array_slice( $validated[0], 0, 2 ), 'The validator should see the new enabled state and order.' );
-		$this->assertSame( array( 'no', '3' ), array( $validated[1][0], $validated[1][2] ), 'The validator should see the new enabled state and settings of a new method.' );
+		$this->assertSame( array( 'no', '3', 'Express' ), array( $validated[1][0], $validated[1][2], $validated[1][3] ), 'The validator should read the new enabled state and settings of a new method through its getters.' );
 		$this->assertSame( array( $create['method']['instance_id'], 'no', $create['method']['order'] ), $after_saved[1], 'The after-save callback should see the saved new method.' );
 		$this->assertSame( '7', $update['method']['extensions']['test-ext']['fee'] );
 		$this->assertEqualsCanonicalizing( array( $instance_id, $flat_rate, $create['method']['instance_id'] ), $primed );
