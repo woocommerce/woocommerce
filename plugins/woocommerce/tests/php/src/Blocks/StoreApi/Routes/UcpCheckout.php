@@ -500,6 +500,57 @@ class UcpCheckout extends ControllerTestCase {
 	}
 
 	/**
+	 * @testdox A request whose stale claim was taken over cannot release its new owner's claim.
+	 */
+	public function test_a_claim_taken_over_is_not_released_by_its_first_owner(): void {
+		global $wpdb;
+
+		$first = CheckoutSessionClaim::acquire( 't_stale_owner' );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Ages the claim past the takeover window.
+		$wpdb->query( $wpdb->prepare( "UPDATE {$wpdb->prefix}wc_ucp_idempotency_keys SET created_at = %s WHERE idempotency_key LIKE %s", gmdate( 'Y-m-d H:i:s', time() - DAY_IN_SECONDS ), 'ucp-checkout:%' ) );
+		$second = CheckoutSessionClaim::acquire( 't_stale_owner' );
+
+		$this->assertInstanceOf( CheckoutSessionClaim::class, $first );
+		$this->assertInstanceOf( CheckoutSessionClaim::class, $second, 'A stale claim can be taken over.' );
+
+		$first->release();
+
+		$this->assertFalse( $first->is_held() );
+		$this->assertFalse( CheckoutSessionClaim::acquire( 't_stale_owner' ), 'The first owner must not free the claim its new owner holds.' );
+
+		$second->release();
+	}
+
+	/**
+	 * @testdox A completion that lost its claim to another request before writing the order is refused and makes no order.
+	 */
+	public function test_complete_refuses_to_write_an_order_after_losing_its_claim(): void {
+		global $wpdb;
+
+		$created = $this->create_ready_checkout();
+
+		// Runs after the claim is taken and before the order is written, where a takeover would land.
+		$other_request_takes_over = static function ( $needs_payment ) use ( $wpdb ) {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Rewrites the claim's owner as a takeover would.
+			$wpdb->query( $wpdb->prepare( "UPDATE {$wpdb->prefix}wc_ucp_idempotency_keys SET request_fingerprint = %s WHERE idempotency_key LIKE %s", str_repeat( 'a', 64 ), 'ucp-checkout:%' ) );
+
+			return $needs_payment;
+		};
+		add_filter( 'woocommerce_cart_needs_payment', $other_request_takes_over );
+
+		try {
+			$response = $this->request( 'POST', '/checkout-sessions/' . $created['id'] . '/complete' );
+		} finally {
+			remove_filter( 'woocommerce_cart_needs_payment', $other_request_takes_over );
+			$wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->prefix}wc_ucp_idempotency_keys WHERE idempotency_key LIKE %s", 'ucp-checkout:%' ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Drops the simulated owner's claim.
+		}
+
+		$this->assertSame( 409, $response->get_status() );
+		$this->assertSame( 'CONFLICT', $response->get_data()['messages'][0]['code'] );
+		$this->assertSame( 0, (int) WC()->session->get( 'store_api_draft_order' ), 'The request that lost its claim must not create an order.' );
+	}
+
+	/**
 	 * @testdox A request that loaded its session before another request saved it is refused and leaves that save alone.
 	 *
 	 * @dataProvider provide_stale_requests

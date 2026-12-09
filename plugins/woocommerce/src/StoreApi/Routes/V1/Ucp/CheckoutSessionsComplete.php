@@ -133,6 +133,11 @@ class CheckoutSessionsComplete extends AbstractCheckoutRoute {
 			return $this->checkout_response( $checkout_id, $state, 200, $cart );
 		}
 
+		// A request slow enough to lose its claim must not write an order beside its new owner's.
+		if ( ! $this->owns_checkout() ) {
+			return $this->ucp_error( 'CONFLICT', __( 'This checkout session was taken over by another request. Please try again.', 'woocommerce' ), 'recoverable', 409, '$.status' );
+		}
+
 		if ( $order ) {
 			$this->order_controller->update_order_from_cart( $order );
 		} else {

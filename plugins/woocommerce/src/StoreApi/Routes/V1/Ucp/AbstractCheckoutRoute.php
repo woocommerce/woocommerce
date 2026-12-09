@@ -63,6 +63,22 @@ abstract class AbstractCheckoutRoute extends AbstractCartRoute {
 	}
 
 	/**
+	 * The claim the request in progress holds on its checkout, if it took one.
+	 *
+	 * @var CheckoutSessionClaim|null
+	 */
+	private $claim = null;
+
+	/**
+	 * Whether the request still owns its checkout, which one that outlived its claim does not.
+	 *
+	 * @return bool
+	 */
+	protected function owns_checkout(): bool {
+		return null !== $this->claim && $this->claim->is_held();
+	}
+
+	/**
 	 * Dispatch the request, letting only one request at a time change a checkout.
 	 *
 	 * @param \WP_REST_Request $request Request object.
@@ -89,6 +105,8 @@ abstract class AbstractCheckoutRoute extends AbstractCartRoute {
 			return $response;
 		}
 
+		$this->claim = $claim;
+
 		try {
 			// The session was loaded before the claim was held, and a route may write to it without opening the checkout.
 			return $this->refuse_changed_session() ?? parent::get_response_by_request_method( $request );
@@ -105,6 +123,9 @@ abstract class AbstractCheckoutRoute extends AbstractCartRoute {
 			if ( $saveable ) {
 				$claim->release();
 			}
+
+			// The route instance outlives the request.
+			$this->claim = null;
 		}
 	}
 
