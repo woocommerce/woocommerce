@@ -311,7 +311,9 @@ test( 'with IS_QIT, a request context that cannot be created rejects naming the 
 
 test( 'the exported wpCLI reads IS_QIT and the site credentials from process.env', async () => {
 	const keys = [ 'IS_QIT', 'BASE_URL', 'ADMIN_USER', 'ADMIN_PASSWORD' ];
-	const saved = Object.fromEntries( keys.map( ( key ) => [ key, process.env[ key ] ] ) );
+	const saved = Object.fromEntries(
+		keys.map( ( key ) => [ key, process.env[ key ] ] )
+	);
 	process.env.IS_QIT = 'true';
 	for ( const key of keys.slice( 1 ) ) {
 		delete process.env[ key ];
