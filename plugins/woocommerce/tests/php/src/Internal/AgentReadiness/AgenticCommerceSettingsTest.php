@@ -107,28 +107,36 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Sales readiness is added as a WooCommerce Admin page under WooCommerce, before Settings.
+	 * @testdox AI shopping health is a tab on WooCommerce > Status, and the former WooCommerce Admin URL redirects to it.
 	 */
-	public function test_readiness_page_added(): void {
+	public function test_readiness_page_is_a_status_tab(): void {
 		$page = wc_get_container()->get( ReadinessCheckPage::class );
-		remove_all_actions( 'admin_menu' );
 		$page->handle_init();
-		$this->assertSame( ReadinessCheckPage::MENU_PRIORITY, has_action( 'admin_menu', array( $page, 'handle_admin_menu' ) ), 'After Reports (20), before Settings (50)' );
 
-		// The menu globals aren't rolled back between tests, so put them back after.
-		$globals = array( 'menu', 'submenu', 'admin_page_hooks', '_registered_pages', '_parent_pages', '_wp_real_parent_file', '_wp_submenu_nopriv' );
-		$saved   = array_map( static fn( string $name ) => $GLOBALS[ $name ] ?? null, array_combine( $globals, $globals ) );
+		$tabs = apply_filters( 'woocommerce_admin_status_tabs', array( 'status' => 'System status' ) );
+		$this->assertSame( 'AI shopping health', $tabs[ ReadinessCheckPage::STATUS_TAB ] ?? null );
+		$this->assertNotFalse( has_action( 'woocommerce_admin_status_content_' . ReadinessCheckPage::STATUS_TAB ), 'The tab prints no System status report' );
+		$this->assertSame( admin_url( 'admin.php?page=wc-status&tab=ai-shopping-health' ), ReadinessCheckPage::url() );
+
+		$get      = $_GET; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		$redirect = null;
+		$catch    = static function ( $location ) use ( &$redirect ) {
+			$redirect = $location;
+			throw new \RuntimeException( 'redirect' );
+		};
+		add_filter( 'wp_redirect', $catch );
 		try {
-			$GLOBALS['submenu'] = array(); // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Start from an empty menu; restored below.
-			add_menu_page( 'WooCommerce', 'WooCommerce', 'manage_woocommerce', 'woocommerce' );
-			$page->handle_admin_menu();
-			$this->assertSame( array( 'AI shopping health', 'manage_woocommerce', 'wc-admin&path=/sales-readiness' ), array_slice( end( $GLOBALS['submenu']['woocommerce'] ), 0, 3 ) );
+			$_GET = array(
+				'page' => 'wc-admin',
+				'path' => ReadinessCheckPage::PATH,
+			);
+			$page->handle_old_url();
+		} catch ( \RuntimeException $e ) { // phpcs:ignore Generic.CodeAnalysis.EmptyStatement.DetectedCatch -- The handler exits after redirecting; the filter stops it there.
 		} finally {
-			foreach ( $saved as $name => $value ) {
-				$GLOBALS[ $name ] = $value; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Restoring what the test changed.
-			}
+			$_GET = $get;
+			remove_filter( 'wp_redirect', $catch );
 		}
-		$this->assertSame( admin_url( 'admin.php?page=wc-admin&path=/sales-readiness' ), ReadinessCheckPage::url() );
+		$this->assertSame( ReadinessCheckPage::url(), $redirect );
 	}
 
 	/**
@@ -1971,7 +1979,7 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 		$view = $this->view();
 		$this->assertSame( 'Set up AI shopping', $view['overview']['shopping']['button']['text'] );
 		$this->assertSame( 'View all checks', $view['overview']['view_all']['text'] );
-		$this->assertStringContainsString( 'path=/sales-readiness', $view['overview']['view_all']['href'] );
+		$this->assertSame( ReadinessCheckPage::url(), $view['overview']['view_all']['href'] );
 		$badges = array_column( $view['sections'], 'badge', 'id' );
 		$this->assertSame( '1 issue', $badges['find']['text'] );
 		$this->assertSame(
@@ -3147,10 +3155,17 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 					),
 					array(
 						array(
-							'page' => 'wc-admin',
-							'path' => ReadinessCheckPage::PATH,
+							'page' => 'wc-status',
+							'tab'  => ReadinessCheckPage::STATUS_TAB,
 						),
 						'',
+					),
+					array(
+						array(
+							'page' => 'wc-status',
+							'tab'  => 'logs',
+						),
+						'Rate us',
 					),
 					array(
 						array(

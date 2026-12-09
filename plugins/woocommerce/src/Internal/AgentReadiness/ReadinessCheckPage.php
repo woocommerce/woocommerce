@@ -12,8 +12,8 @@ defined( 'ABSPATH' ) || exit;
 
 /**
  * Sales readiness: when the store was last checked, Fix first,
- * then a card per merchant question with the checks from the last scan. It is a WooCommerce Admin page
- * under the WooCommerce menu, before Settings; the React page reads everything it shows from
+ * then a card per merchant question with the checks from the last scan. It is a tab on
+ * WooCommerce > Status; the React page reads everything it shows from
  * wc/v3/agent-readiness/view, which this class builds. The same builder gives the AI tools tab its
  * Overview: the AI shopping card and the Sales readiness card with Fix first.
  *
@@ -23,9 +23,22 @@ class ReadinessCheckPage implements RegisterHooksInterface {
 
 	use ReadinessMarkup;
 
+	/**
+	 * The former WooCommerce Admin page id.
+	 *
+	 * @deprecated 11.5.0 The page is a tab on WooCommerce > Status (STATUS_TAB), not a WooCommerce Admin page.
+	 */
 	public const PAGE_ID = 'woocommerce-sales-readiness';
 
+	/**
+	 * The former WooCommerce Admin path, which now redirects to the Status tab.
+	 */
 	public const PATH = '/sales-readiness';
+
+	/**
+	 * The tab on WooCommerce > Status that shows the page.
+	 */
+	public const STATUS_TAB = 'ai-shopping-health';
 
 	/**
 	 * Setup steps by importance: what blocks AI shopping (live, HTTPS, readable permalinks), what
@@ -35,6 +48,8 @@ class ReadinessCheckPage implements RegisterHooksInterface {
 
 	/**
 	 * The admin_menu priority: between WooCommerce's Reports (20) and Settings (50).
+	 *
+	 * @deprecated 11.5.0 The page no longer has a menu item.
 	 */
 	public const MENU_PRIORITY = 30;
 
@@ -170,7 +185,8 @@ class ReadinessCheckPage implements RegisterHooksInterface {
 	}
 
 	/**
-	 * Add the page in the admin.
+	 * Add the page in the admin, as a tab on WooCommerce > Status. The React page mounts below the tabs
+	 * from WooCommerce Admin's embedded layout, so the tab itself prints nothing.
 	 *
 	 * @internal
 	 */
@@ -178,35 +194,47 @@ class ReadinessCheckPage implements RegisterHooksInterface {
 		if ( ! is_admin() ) {
 			return;
 		}
-		// After Reports (20) and before Settings (50), as WooCommerce adds them.
-		add_action( 'admin_menu', array( $this, 'handle_admin_menu' ), self::MENU_PRIORITY );
+		add_filter( 'woocommerce_admin_status_tabs', array( $this, 'handle_status_tabs' ) );
+		add_action( 'woocommerce_admin_status_content_' . self::STATUS_TAB, static function (): void {} );
+		add_action( 'admin_init', array( $this, 'handle_old_url' ) );
 	}
 
 	/**
-	 * Register the WooCommerce Admin page under WooCommerce.
+	 * Add the AI shopping health tab to WooCommerce > Status.
+	 *
+	 * @internal
+	 *
+	 * @param mixed $tabs Status tabs.
+	 * @return mixed
+	 */
+	public function handle_status_tabs( $tabs ) {
+		if ( is_array( $tabs ) ) {
+			$tabs[ self::STATUS_TAB ] = __( 'AI shopping health', 'woocommerce' );
+		}
+		return $tabs;
+	}
+
+	/**
+	 * Send the former WooCommerce Admin page's URL to the Status tab, so bookmarks keep working.
 	 *
 	 * @internal
 	 */
-	public function handle_admin_menu(): void {
-		if ( ! function_exists( 'wc_admin_register_page' ) ) {
-			return;
+	public function handle_old_url(): void {
+		// phpcs:disable WordPress.Security.NonceVerification.Recommended -- Only redirects.
+		$page = isset( $_GET['page'] ) && is_string( $_GET['page'] ) ? sanitize_key( wp_unslash( $_GET['page'] ) ) : '';
+		$path = isset( $_GET['path'] ) && is_string( $_GET['path'] ) ? sanitize_text_field( wp_unslash( $_GET['path'] ) ) : '';
+		// phpcs:enable WordPress.Security.NonceVerification.Recommended
+		if ( 'wc-admin' === $page && self::PATH === $path ) {
+			wp_safe_redirect( self::url() );
+			exit;
 		}
-		wc_admin_register_page(
-			array(
-				'id'         => self::PAGE_ID,
-				'parent'     => 'woocommerce',
-				'title'      => __( 'AI shopping health', 'woocommerce' ),
-				'path'       => self::PATH,
-				'capability' => 'manage_woocommerce',
-			)
-		);
 	}
 
 	/**
 	 * Link to the page.
 	 */
 	public static function url(): string {
-		return admin_url( 'admin.php?page=wc-admin&path=' . self::PATH );
+		return admin_url( 'admin.php?page=wc-status&tab=' . self::STATUS_TAB );
 	}
 
 	/**

@@ -248,9 +248,8 @@ class AgenticCommerceSettings implements RegisterHooksInterface {
 		// phpcs:disable WordPress.Security.NonceVerification.Recommended -- Only picks what the footer shows.
 		$page = isset( $_GET['page'] ) && is_string( $_GET['page'] ) ? sanitize_key( wp_unslash( $_GET['page'] ) ) : '';
 		$tab  = isset( $_GET['tab'] ) && is_string( $_GET['tab'] ) ? sanitize_key( wp_unslash( $_GET['tab'] ) ) : '';
-		$path = isset( $_GET['path'] ) && is_string( $_GET['path'] ) ? sanitize_text_field( wp_unslash( $_GET['path'] ) ) : '';
 		// phpcs:enable WordPress.Security.NonceVerification.Recommended
-		return ( 'wc-settings' === $page && self::TAB === $tab ) || ( 'wc-admin' === $page && ReadinessCheckPage::PATH === $path );
+		return ( 'wc-settings' === $page && self::TAB === $tab ) || ( 'wc-status' === $page && ReadinessCheckPage::STATUS_TAB === $tab );
 	}
 
 	/**
