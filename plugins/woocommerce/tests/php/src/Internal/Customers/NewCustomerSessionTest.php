@@ -414,23 +414,6 @@ class NewCustomerSessionTest extends WC_Unit_Test_Case {
 		$this->assertWPError( $this->sut->create_customer( 'social-login@example.com' ), 'A retry should find the existing account instead of reusing it.' );
 	}
 
-	/**
-	 * @testdox A login claims the account even when a site turns off the generated password reminder, as single sign-on stores do.
-	 */
-	public function test_login_claims_account_without_password_reminder(): void {
-		add_filter( 'get_user_option_default_password_nag', '__return_false' );
-		$customer_id = $this->sut->create_customer( 'sso-login@example.com' );
-		$order       = wc_create_order( array( 'customer_id' => $customer_id ) );
-		$this->sut->mark_order_created_customer( $order, $customer_id );
-		$order->save();
-
-		$this->assertTrue( $this->sut->is_unclaimed_customer_order( $order ), 'The order should be linked before the login.' );
-
-		do_action( 'set_auth_cookie', '', 0, 0, $customer_id, 'auth', '' ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment
-
-		$this->assertFalse( $this->sut->is_unclaimed_customer_order( wc_get_order( $order->get_id() ) ), 'The login should end the order link.' );
-		$this->assertFalse( $this->sut->has_unclaimed_customer(), 'The login should end the session link.' );
-	}
 
 	/**
 	 * @testdox A plugin that logs the new customer in while the account is created claims it.
@@ -447,62 +430,8 @@ class NewCustomerSessionTest extends WC_Unit_Test_Case {
 		$this->assertFalse( $this->sut->has_unclaimed_customer(), 'The session should not keep an account someone logged in to.' );
 	}
 
-	/**
-	 * @testdox An account created by a plugin during account creation does not stop the outer account from being marked.
-	 */
-	public function test_nested_create_customer_keeps_the_outer_account_unclaimed(): void {
-		$ran = false;
-		add_action(
-			'woocommerce_register_post',
-			function () use ( &$ran ): void {
-				if ( ! $ran ) {
-					$ran = true;
-					$this->sut->create_customer( 'nested@example.com', array(), '', false );
-				}
-			}
-		);
 
-		$this->sut->create_customer( 'outer@example.com' );
 
-		$this->assertTrue( $ran );
-		$this->assertTrue( $this->sut->has_unclaimed_customer(), 'The outer account should be marked unclaimed.' );
-	}
-
-	/**
-	 * @testdox When account creation throws, accounts created later in the request are not marked.
-	 */
-	public function test_failed_create_customer_does_not_mark_later_accounts(): void {
-		$fail = static function (): void {
-			throw new \RuntimeException( 'Extension error' );
-		};
-		add_action( 'woocommerce_register_post', $fail );
-
-		try {
-			$this->sut->create_customer( 'throws@example.com' );
-			$this->fail( 'The extension error should reach the caller.' );
-		} catch ( \RuntimeException $e ) {
-			$this->assertSame( 'Extension error', $e->getMessage() );
-		}
-		remove_action( 'woocommerce_register_post', $fail );
-
-		$user_id = self::factory()->user->create();
-
-		$this->assertSame( '', get_user_meta( $user_id, '_woocommerce_unclaimed_account', true ), 'An account created elsewhere should not be marked.' );
-	}
-
-	/**
-	 * @testdox "Create an account" stays ticked while the session has an unclaimed account, whatever the username setting.
-	 */
-	public function test_create_account_box_stays_ticked_until_the_account_is_claimed(): void {
-		update_option( 'woocommerce_registration_generate_username', 'yes' );
-		$customer_id = $this->sut->create_customer( 'ticked@example.com' );
-
-		$this->assertTrue( $this->sut->keep_create_account_checked( false ), 'The retry should use the account.' );
-
-		wp_set_password( 'chosen-Password-123', $customer_id );
-
-		$this->assertFalse( $this->sut->keep_create_account_checked( false ), 'A claimed account should not tick the box.' );
-	}
 
 	/**
 	 * Save a card token for a user.

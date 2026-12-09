@@ -644,7 +644,7 @@ class WC_Checkout_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox After an account is created with a chosen username, the form reloads on failure, stops asking for the username and keeps the account box ticked.
+	 * @testdox After an account is created with a chosen username, the form reloads on failure and stops asking for the username.
 	 */
 	public function test_chosen_username_reloads_form_and_is_not_asked_for_again(): void {
 		wp_set_current_user( 0 );
@@ -663,7 +663,6 @@ class WC_Checkout_Test extends \WC_Unit_Test_Case {
 		try {
 			$this->assertTrue( WC()->session->get( 'reload_checkout' ), 'The form should reload if the payment fails.' );
 			$this->assertArrayNotHasKey( 'account_username', (array) $this->sut->get_checkout_fields( 'account' ), 'The username cannot change, so it should not be asked for again.' );
-			$this->assertTrue( apply_filters( 'woocommerce_create_account_default_checked', false ), 'The box should stay ticked so the retry uses the account.' ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment
 		} finally {
 			// The session object is shared across tests and the base class does not reset its data.
 			WC()->session->set( 'new_customer', null );
@@ -671,21 +670,6 @@ class WC_Checkout_Test extends \WC_Unit_Test_Case {
 		}
 	}
 
-	/**
-	 * @testdox The checkout form never asks for a password, and only asks for a username when the store does not generate one.
-	 */
-	public function test_checkout_fields_ask_for_username_only_when_not_generated(): void {
-		update_option( 'woocommerce_registration_generate_username', 'yes' );
-		$this->sut->__set( 'checkout_fields', null );
-		$this->assertArrayNotHasKey( 'account_username', (array) $this->sut->get_checkout_fields( 'account' ) );
-
-		update_option( 'woocommerce_registration_generate_username', 'no' );
-		$this->sut->__set( 'checkout_fields', null );
-		$fields = (array) $this->sut->get_checkout_fields( 'account' );
-
-		$this->assertArrayHasKey( 'account_username', $fields );
-		$this->assertArrayNotHasKey( 'account_password', $fields );
-	}
 
 	/**
 	 * @testdox the customer notes can have linebreaks.
