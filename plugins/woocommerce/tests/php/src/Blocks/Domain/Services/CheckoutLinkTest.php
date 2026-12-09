@@ -410,6 +410,9 @@ class CheckoutLinkTest extends \WC_Unit_Test_Case {
 			'Spanish name'          => [ 'Tamaño', 'Tamaño', 'attribute_tamano', null ],
 			'Name with a space'     => [ 'Color Name', 'Color Name', 'attribute_color-name', null ],
 			'Lowercase ASCII label' => [ 'Color Name', 'color name', 'attribute_color-name', null ],
+			'Prefix in bare name'   => [ 'attribute_Color Name', 'attribute_Color Name', 'attribute_attribute_color-name', null ],
+			'Prefix in full key'    => [ 'attribute_Color Name', 'attribute_attribute_Color Name', 'attribute_attribute_color-name', null ],
+			'Chinese prefix name'   => [ 'attribute_尺寸', 'attribute_尺寸', 'attribute_attribute_%e5%b0%ba%e5%af%b8', null ],
 		];
 	}
 
@@ -450,20 +453,36 @@ class CheckoutLinkTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Adds an "Any" variation when the checkout link uses a non-ASCII attribute name.
+	 * Attribute names and expected cart item keys for "Any" variations.
+	 *
+	 * @return array<string, array{string, string}>
 	 */
-	public function test_any_variation_with_non_ascii_attribute_name_is_added(): void {
-		list( , $variation ) = $this->create_custom_attribute_variation( '尺寸', '' );
+	public function any_non_ascii_attribute_provider(): array {
+		return [
+			'Chinese name'           => [ '尺寸', 'attribute_%e5%b0%ba%e5%af%b8' ],
+			'Prefix in Chinese name' => [ 'attribute_尺寸', 'attribute_attribute_%e5%b0%ba%e5%af%b8' ],
+		];
+	}
 
-		$_GET['products'] = $variation->get_id() . ':1:尺寸=L';
+	/**
+	 * @testdox Adds an "Any" variation when the checkout link uses a non-ASCII attribute name.
+	 * @dataProvider any_non_ascii_attribute_provider
+	 *
+	 * @param string $attribute_name Custom attribute name.
+	 * @param string $expected_key   Expected cart item variation key.
+	 */
+	public function test_any_variation_with_non_ascii_attribute_name_is_added( string $attribute_name, string $expected_key ): void {
+		list( , $variation ) = $this->create_custom_attribute_variation( $attribute_name, '' );
+
+		$_GET['products'] = $variation->get_id() . ':1:' . $attribute_name . '=L';
 
 		$this->get_checkout_link_service()->get_checkout_link_test();
 		$items = array_values( WC()->cart->get_cart() );
 
 		$this->assertCount( 1, $items, 'The "Any" variation should be added to the cart.' );
 		$this->assertSame( $variation->get_id(), $items[0]['variation_id'], 'The "Any" variation should be added.' );
-		$this->assertArrayHasKey( 'attribute_%e5%b0%ba%e5%af%b8', $items[0]['variation'], 'The "Any" attribute should be stored under its variation name.' );
-		$this->assertSame( 'L', $items[0]['variation']['attribute_%e5%b0%ba%e5%af%b8'], 'The chosen value should be stored for the "Any" attribute.' );
+		$this->assertArrayHasKey( $expected_key, $items[0]['variation'], 'The "Any" attribute should be stored under its variation name.' );
+		$this->assertSame( 'L', $items[0]['variation'][ $expected_key ], 'The chosen value should be stored for the "Any" attribute.' );
 	}
 
 	/**
@@ -487,7 +506,7 @@ class CheckoutLinkTest extends \WC_Unit_Test_Case {
 
 		$variation = new \WC_Product_Variation();
 		$variation->set_parent_id( $product->get_id() );
-		$variation->set_attributes( [ sanitize_title( $attribute_name ) => $variation_value ] );
+		$variation->set_attributes( [ wc_variation_attribute_name( $attribute_name ) => $variation_value ] );
 		$variation->set_regular_price( '20' );
 		$variation->set_status( ProductStatus::PUBLISH );
 		$variation->save();

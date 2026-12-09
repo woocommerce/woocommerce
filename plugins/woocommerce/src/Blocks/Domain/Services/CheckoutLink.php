@@ -115,7 +115,6 @@ class CheckoutLink {
 			$segments           = $this->split_escaped( $raw_product, ':', 4 );
 			$product_identifier = $segments[0] ?? '';
 			$quantity           = '' !== ( $segments[1] ?? '' ) ? absint( $segments[1] ) : 1;
-			$variation_data     = $this->parse_key_value_pairs( $segments[2] ?? '', true );
 			$cart_item_data     = $this->parse_product_data( $segments[3] ?? '' );
 
 			if ( ! $product_identifier || ! $quantity ) {
@@ -134,7 +133,9 @@ class CheckoutLink {
 				continue;
 			}
 
-			$product = wc_get_product( $product_id );
+			$product           = wc_get_product( $product_id );
+			$attribute_product = $product instanceof \WC_Product_Variation ? wc_get_product( $product->get_parent_id() ) : $product;
+			$variation_data    = $this->parse_key_value_pairs( $segments[2] ?? '', true, $attribute_product ? $attribute_product->get_attributes() : [] );
 
 			if ( $product && $product->is_sold_individually() ) {
 				/**
@@ -192,11 +193,12 @@ class CheckoutLink {
 	 * Variation keys are matched against attribute names and labels, which may contain non-ASCII characters, so they
 	 * are not passed through sanitize_key(). Cart item data keys keep using sanitize_key().
 	 *
-	 * @param string $raw_data     Raw data from the checkout link.
-	 * @param bool   $is_variation Whether the data holds variation attributes.
+	 * @param string                  $raw_data     Raw data from the checkout link.
+	 * @param bool                    $is_variation Whether the data holds variation attributes.
+	 * @param \WC_Product_Attribute[] $attributes Product attributes used to resolve variation keys.
 	 * @return array<string, string> Sanitized data.
 	 */
-	private function parse_key_value_pairs( $raw_data, bool $is_variation ) {
+	private function parse_key_value_pairs( $raw_data, bool $is_variation, array $attributes = [] ) {
 		$data = [];
 
 		foreach ( $this->split_escaped( $raw_data, ';' ) as $pair ) {
@@ -205,7 +207,7 @@ class CheckoutLink {
 			}
 
 			list( $key, $value ) = explode( '=', $pair, 2 );
-			$key                 = $is_variation ? $this->sanitize_variation_attribute_key( $key ) : sanitize_key( $key );
+			$key                 = $is_variation ? $this->sanitize_variation_attribute_key( $key, $attributes ) : sanitize_key( $key );
 
 			if ( '' !== $key ) {
 				$data[ $key ] = sanitize_text_field( $value );
@@ -218,16 +220,23 @@ class CheckoutLink {
 	/**
 	 * Normalize a variation attribute key from a checkout link.
 	 *
-	 * Keys with the `attribute_` prefix are converted to the attribute's variation name, e.g. `attribute_尺寸` becomes
-	 * `attribute_%e5%b0%ba%e5%af%b8`. Other keys are kept so CartController can match them to attribute names or labels.
+	 * Match bare attribute names before treating `attribute_` as a prefix, since custom names may include it.
+	 * Other keys are kept so CartController can match them to attribute names or labels.
 	 *
-	 * @param string $key Raw key from the checkout link.
+	 * @param string                  $key        Raw key from the checkout link.
+	 * @param \WC_Product_Attribute[] $attributes Product attributes used to resolve variation keys.
 	 * @return string Normalized key.
 	 */
-	private function sanitize_variation_attribute_key( $key ) {
+	private function sanitize_variation_attribute_key( $key, array $attributes ) {
 		$key = strtolower( trim( $key ) );
 
 		if ( 0 === strpos( $key, 'attribute_' ) ) {
+			foreach ( $attributes as $attribute ) {
+				if ( $attribute->get_variation() && strtolower( $attribute->get_name() ) === $key ) {
+					return wc_variation_attribute_name( $attribute->get_name() );
+				}
+			}
+
 			$key = wc_variation_attribute_name( (string) substr( $key, strlen( 'attribute_' ) ) );
 		}
 
