@@ -138,7 +138,7 @@ final class DatabaseTransaction {
 		if ( $lost && ! is_wp_error( $result ) ) {
 			return new \WP_Error(
 				'woocommerce_transaction_rolled_back',
-				__( 'The change might not have been saved because another change ran at the same time. Check it and try again.', 'woocommerce' ),
+				__( 'The change might not have been saved. Check it and try again.', 'woocommerce' ),
 				array( 'status' => 409 )
 			);
 		}
