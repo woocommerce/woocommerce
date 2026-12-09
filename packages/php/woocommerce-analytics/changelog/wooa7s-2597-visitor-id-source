@@ -1,0 +1,4 @@
+Significance: minor
+Type: added
+
+Say on analytics events whether the visitor was identified by cookie or IP hash, and on cart events which entry point changed the cart.
