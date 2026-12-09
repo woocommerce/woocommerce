@@ -13,6 +13,7 @@ require_once __DIR__ . '/../../vendor/autoload.php';
 // Include WooCommerce mocks before initializing test environment.
 require_once __DIR__ . '/mocks/woocommerce-functions.php';
 require_once __DIR__ . '/mocks/class-wc-order.php';
+require_once __DIR__ . '/mocks/class-wc-product.php';
 require_once __DIR__ . '/mocks/class-wc-tracks.php';
 require_once __DIR__ . '/mocks/class-order-util.php';
 

@@ -1,0 +1,159 @@
+<?php
+/**
+ * Tests for the product_view event in the Universal class.
+ *
+ * @package automattic/woocommerce-analytics
+ */
+
+namespace Automattic\Woocommerce_Analytics;
+
+use WC_Product;
+use WorDBless\BaseTestCase;
+
+/**
+ * Tests for the product_view event in the Universal class.
+ */
+class Universal_Product_View_Test extends BaseTestCase {
+
+	/**
+	 * Product ID of the single product page under test.
+	 */
+	const MAIN_PRODUCT_ID = 10;
+
+	/**
+	 * Universal with enqueue_event() recording its calls.
+	 *
+	 * @var Universal
+	 */
+	private $universal;
+
+	/**
+	 * Set up a single product page for MAIN_PRODUCT_ID.
+	 */
+	public function set_up(): void {
+		parent::set_up();
+		global $wc_is_product, $wp_query;
+		$wc_is_product = true;
+
+		$wp_query                    = new \WP_Query();
+		$wp_query->queried_object    = (object) array( 'ID' => self::MAIN_PRODUCT_ID );
+		$wp_query->queried_object_id = self::MAIN_PRODUCT_ID;
+
+		$this->universal = new class() extends Universal {
+			/**
+			 * Calls to enqueue_event(), as array( event name, product ID ).
+			 *
+			 * @var array
+			 */
+			public $queued = array();
+
+			/**
+			 * Record the event instead of queueing it.
+			 *
+			 * @param string   $event_name Event name.
+			 * @param array    $properties Event properties.
+			 * @param int|null $product_id Product ID.
+			 */
+			public function enqueue_event( $event_name, $properties = array(), $product_id = null ) {
+				$this->queued[] = array( $event_name, $product_id );
+			}
+		};
+	}
+
+	/**
+	 * Reset the page globals.
+	 */
+	public function tear_down(): void {
+		global $wc_is_product, $product, $wp_query;
+		$wc_is_product = false;
+		$product       = null;
+		$wp_query      = new \WP_Query();
+		parent::tear_down();
+	}
+
+	/**
+	 * @testdox Queues product_view for the page's product when the template never ran the single product hook.
+	 */
+	public function test_footer_queues_product_view_when_template_skips_hook(): void {
+		$this->universal->capture_product_page_view();
+
+		$this->assertSame( array( array( 'product_view', self::MAIN_PRODUCT_ID ) ), $this->universal->queued );
+	}
+
+	/**
+	 * @testdox Queues one product_view when the template ran the single product hook for the page's product.
+	 */
+	public function test_footer_does_not_duplicate_product_view_from_hook(): void {
+		global $product;
+		$product = new WC_Product( self::MAIN_PRODUCT_ID );
+
+		$this->universal->capture_product_view();
+		$this->universal->capture_product_page_view();
+
+		$this->assertSame( array( array( 'product_view', self::MAIN_PRODUCT_ID ) ), $this->universal->queued );
+	}
+
+	/**
+	 * @testdox Queues the page's product, not the global product a related products loop left behind.
+	 */
+	public function test_footer_uses_queried_product_not_global_product(): void {
+		global $product;
+		$product = new WC_Product( 42 );
+
+		$this->universal->capture_product_page_view();
+
+		$this->assertSame( array( array( 'product_view', self::MAIN_PRODUCT_ID ) ), $this->universal->queued );
+	}
+
+	/**
+	 * @testdox Still queues the page's product when the hook ran only for another product.
+	 */
+	public function test_footer_queues_main_product_when_hook_ran_for_another_product(): void {
+		global $product;
+		$product = new WC_Product( 42 );
+
+		$this->universal->capture_product_view();
+		$this->universal->capture_product_page_view();
+
+		$this->assertSame(
+			array(
+				array( 'product_view', 42 ),
+				array( 'product_view', self::MAIN_PRODUCT_ID ),
+			),
+			$this->universal->queued
+		);
+	}
+
+	/**
+	 * @testdox Queues nothing from the footer outside a single product page.
+	 */
+	public function test_footer_queues_nothing_off_product_pages(): void {
+		global $wc_is_product;
+		$wc_is_product = false;
+
+		$this->universal->capture_product_page_view();
+
+		$this->assertSame( array(), $this->universal->queued );
+	}
+
+	/**
+	 * @testdox Queues nothing from the footer for a password-protected product, like the classic template.
+	 */
+	public function test_footer_queues_nothing_for_password_protected_product(): void {
+		global $wp_query;
+		$protected_id = wp_insert_post(
+			array(
+				'post_type'     => 'post',
+				'post_status'   => 'publish',
+				'post_title'    => 'Protected',
+				'post_password' => 'secret',
+			)
+		);
+		$wp_query->queried_object    = get_post( $protected_id );
+		$wp_query->queried_object_id = $protected_id;
+
+		$this->universal->capture_product_page_view();
+
+		$this->assertSame( array(), $this->universal->queued );
+	}
+}

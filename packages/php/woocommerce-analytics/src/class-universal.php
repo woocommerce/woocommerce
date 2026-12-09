@@ -21,6 +21,13 @@ class Universal {
 	use Woo_Analytics_Trait;
 
 	/**
+	 * Products the template hook queued a product_view for in this request.
+	 *
+	 * @var int[]
+	 */
+	private $viewed_product_ids = array();
+
+	/**
 	 * Constructor.
 	 */
 	public function init_hooks() {
@@ -55,6 +62,7 @@ class Universal {
 
 		// single product page view.
 		add_action( 'woocommerce_after_single_product', array( $this, 'capture_product_view' ) );
+		add_action( 'wp_footer', array( $this, 'capture_product_page_view' ), 11 );
 
 		// order confirmed page view
 		add_action( 'woocommerce_thankyou', array( $this, 'capture_order_confirmation_view' ), 10, 1 );
@@ -637,11 +645,36 @@ class Universal {
 			return;
 		}
 
+		$this->viewed_product_ids[] = $product->get_id();
+
 		$this->enqueue_event(
 			'product_view',
 			array(),
 			$product->get_id()
 		);
+	}
+
+	/**
+	 * Track a single product page view whose template never ran woocommerce_after_single_product,
+	 * as page builder templates often do not.
+	 */
+	public function capture_product_page_view() {
+		if ( ! is_product() ) {
+			return;
+		}
+
+		// The global $product may point at the last related or upsell product by now.
+		$product_id = get_queried_object_id();
+		if ( ! $product_id || in_array( $product_id, $this->viewed_product_ids, true ) ) {
+			return;
+		}
+
+		// The classic template shows only the password form, and runs no hook, for a protected product.
+		if ( post_password_required( $product_id ) ) {
+			return;
+		}
+
+		$this->enqueue_event( 'product_view', array(), $product_id );
 	}
 
 	/**
