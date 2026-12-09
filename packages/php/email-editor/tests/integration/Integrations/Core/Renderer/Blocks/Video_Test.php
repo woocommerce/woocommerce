@@ -368,6 +368,7 @@ class Video_Test extends \Email_Editor_Integration_Test_Case {
 			),
 			'16:9 in a 300px column'                      => array( array( 'aspectRatio' => 16 / 9 ), null, '300px', '100%', '1.7578%', 'width:300px;height:169px' ),
 			'extremely tall ratio is clamped to 1:2, narrowed' => array( array( 'aspectRatio' => '1/100' ), null, null, '50%', '6.25%', 'width:306px;height:612px' ),
+			'tiny numeric ratio is clamped to 1:2, narrowed' => array( array( 'aspectRatio' => 0.0000001 ), null, null, '50%', '6.25%', 'width:306px;height:612px' ),
 			'invalid value falls back to 16:9'            => array( array( 'aspectRatio' => 'abc' ), null, null, '100%', '1.7578%', 'width:612px;height:344px' ),
 			'very wide ratio is clamped to 4:1'           => array( array( 'aspectRatio' => '8/1' ), null, null, '100%', '0.7813%', 'width:612px;height:153px' ),
 			'aspectRatio attribute wins over attachment metadata' => array(
