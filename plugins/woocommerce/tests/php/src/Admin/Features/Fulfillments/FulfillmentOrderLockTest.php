@@ -192,7 +192,8 @@ class FulfillmentOrderLockTest extends WC_Unit_Test_Case {
 		$class = new \ReflectionClass( FulfillmentOrderLock::class );
 
 		$this->assertSame( 5, $class->getConstant( 'ATTEMPTS' ) );
-		$this->assertSame( 250000, $this->retry_delay_property()->getDefaultValue() );
+		// setUp() keeps the delay it found before setting it to 0; every test class that changes it puts it back.
+		$this->assertSame( 250000, $this->retry_delay, 'The retry delay outside tests' );
 		$this->assertSame( 2 * MINUTE_IN_SECONDS, $class->getConstant( 'TTL' ) );
 	}
 
