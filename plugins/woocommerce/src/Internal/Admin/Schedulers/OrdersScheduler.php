@@ -269,10 +269,10 @@ class OrdersScheduler extends ImportScheduler {
 	 * Helper method to ger order/refund IDS and total count that needs to be synced.
 	 *
 	 * @internal
-	 * @param int      $limit Number of records to retrieve.
-	 * @param int      $page  Page number.
-	 * @param int|bool $days Number of days prior to current date to limit search results.
-	 * @param bool     $skip_existing Skip already imported orders.
+	 * @param int        $limit Number of records to retrieve.
+	 * @param int        $page  Page number.
+	 * @param int|bool   $days Number of days prior to current date to limit search results.
+	 * @param bool       $skip_existing Skip already imported orders.
 	 * @param array|null $after Creation date and ID to read after, skipping the count, or null to read from the start.
 	 *
 	 * @return object{total: int, ids: array, last: array|null} Total count, IDs, and the creation date and ID of the last record (null when there are none).
@@ -336,10 +336,10 @@ class OrdersScheduler extends ImportScheduler {
 	 * Helper method to ger order/refund IDS and total count that needs to be synced from HPOS.
 	 *
 	 * @internal
-	 * @param int      $limit Number of records to retrieve.
-	 * @param int      $page  Page number.
-	 * @param int|bool $days Number of days prior to current date to limit search results.
-	 * @param bool     $skip_existing Skip already imported orders.
+	 * @param int        $limit Number of records to retrieve.
+	 * @param int        $page  Page number.
+	 * @param int|bool   $days Number of days prior to current date to limit search results.
+	 * @param bool       $skip_existing Skip already imported orders.
 	 * @param array|null $after Creation date and ID to read after, skipping the count, or null to read from the start.
 	 *
 	 * @return object{total: int, ids: array, last: array|null} Total count, IDs, and the creation date and ID of the last record (null when there are none).
@@ -617,7 +617,7 @@ AND status NOT IN ( 'wc-auto-draft', 'trash', 'auto-draft' )
 			$decoded = is_string( $stored ) ? json_decode( $stored, true ) : null;
 			// No stored position reads from the start: a NULL date sorts first and every ID is above 0.
 			$after = is_array( $decoded ) && isset( $decoded[1] ) ? array( $decoded[0] ?? null, (int) $decoded[1] ) : array( null, 0 );
-			$items   = OrderUtil::custom_orders_table_usage_is_enabled()
+			$items = OrderUtil::custom_orders_table_usage_is_enabled()
 				? self::get_items_from_orders_table( $batch_size, 1, $days, true, $after )
 				: self::get_items_from_posts_table( $batch_size, 1, $days, true, $after );
 			if ( ! $items->last ) {
