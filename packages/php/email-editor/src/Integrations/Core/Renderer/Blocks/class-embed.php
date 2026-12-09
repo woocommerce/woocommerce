@@ -243,8 +243,10 @@ class Embed extends Abstract_Block_Renderer {
 	 * @return string Caption HTML or empty string.
 	 */
 	private function render_caption( string $block_content, Rendering_Context $rendering_context ): string {
-		// Quoted attribute values may contain ">", so the opening tag skips over them.
-		if ( ! preg_match( '/(<figcaption\b(?:[^>"\']|"[^"]*"|\'[^\']*\')*>)(.*?)<\/figcaption>/is', $block_content, $matches ) ) {
+		// Quoted attribute values may contain ">", so the opening tag skips over them. Malformed quoting
+		// falls back to the first ">", so the caption is still kept.
+		if ( ! preg_match( '/(<figcaption\b(?:[^>"\']|"[^"]*"|\'[^\']*\')*>)(.*?)<\/figcaption>/is', $block_content, $matches )
+			&& ! preg_match( '/(<figcaption\b[^>]*>)(.*?)<\/figcaption>/is', $block_content, $matches ) ) {
 			return '';
 		}
 
