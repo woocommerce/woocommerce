@@ -546,7 +546,7 @@ class BatchProcessingController {
 	 */
 	private function clear_processor_state( string $processor_class_name ): void {
 		$option_name = $this->get_processor_state_option_name( $processor_class_name );
-		// Optimization note: refresh the option cache and, if applicable, perform an update to prevent wiping 'notoptions'.
+		// Performance note: refresh the option cache and, if applicable, perform an update to prevent wiping 'notoptions'.
 		$this->clear_option_cache( $option_name );
 		if ( false !== get_option( $option_name ) ) {
 			update_option( $option_name, array(), false );
