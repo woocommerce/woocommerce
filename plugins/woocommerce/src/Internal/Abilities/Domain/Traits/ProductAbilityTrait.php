@@ -766,6 +766,13 @@ trait ProductAbilityTrait {
 			'shipping_class'     => 'set_shipping_class_id',
 		);
 
+		// Read both fields before either setter runs so a request can swap the featured image with a gallery image.
+		$current_image_ids = array();
+		if ( $product->get_id() && ( isset( $input['featured_image_id'] ) || isset( $input['images'] ) ) ) {
+			$current_image_ids   = $product->get_gallery_image_ids( 'edit' );
+			$current_image_ids[] = (int) $product->get_image_id( 'edit' );
+		}
+
 		foreach ( $setters as $field => $setter ) {
 			if (
 				! in_array( $field, $product_config['fields'], true )
@@ -777,7 +784,7 @@ trait ProductAbilityTrait {
 
 			$prepared_value = 'attributes' === $field
 				? self::prepare_product_attributes( $product, $input[ $field ] )
-				: self::prepare_product_field_value( $field, $input[ $field ] );
+				: self::prepare_product_field_value( $field, $input[ $field ], $current_image_ids );
 			if ( is_wp_error( $prepared_value ) ) {
 				$refused->merge_from( $prepared_value );
 				continue;
@@ -1526,11 +1533,12 @@ trait ProductAbilityTrait {
 	/**
 	 * Prepare a product field value before passing it to the product setter.
 	 *
-	 * @param string $field Field name.
-	 * @param mixed  $value Field value.
+	 * @param string $field             Field name.
+	 * @param mixed  $value             Field value.
+	 * @param int[]  $current_image_ids Image IDs already assigned to the product.
 	 * @return mixed|\WP_Error
 	 */
-	private static function prepare_product_field_value( string $field, $value ) {
+	private static function prepare_product_field_value( string $field, $value, array $current_image_ids ) {
 		if ( in_array( $field, array( 'name', 'description', 'short_description' ), true ) && is_string( $value ) ) {
 			return wp_kses_post( $value );
 		}
@@ -1553,14 +1561,14 @@ trait ProductAbilityTrait {
 		}
 
 		if ( 'images' === $field ) {
-			return self::prepare_product_image_ids( $value );
+			return self::prepare_product_image_ids( $value, $current_image_ids );
 		}
 
 		if ( 'featured_image_id' === $field ) {
 			if ( 0 === $value ) {
 				return '';
 			}
-			$image_ids = self::prepare_product_image_ids( array( $value ) );
+			$image_ids = self::prepare_product_image_ids( array( $value ), $current_image_ids );
 
 			return is_wp_error( $image_ids ) ? $image_ids : $value;
 		}
@@ -1614,15 +1622,20 @@ trait ProductAbilityTrait {
 	}
 
 	/**
-	 * Check that every ID is an image attachment the caller can read.
+	 * Validate image attachments and require read access for new assignments.
 	 *
-	 * @param int[] $value Attachment IDs.
+	 * @param int[] $value       Requested attachment IDs.
+	 * @param int[] $current_ids Featured and gallery IDs already assigned to this product.
 	 * @return array<int, int>|\WP_Error
 	 */
-	private static function prepare_product_image_ids( array $value ) {
-		$image_ids = array_values( array_unique( $value ) );
-
-		$invalid_ids = array_filter( $image_ids, static fn( int $image_id ): bool => ! wp_attachment_is_image( $image_id ) || ! current_user_can( 'read_post', $image_id ) );
+	private static function prepare_product_image_ids( array $value, array $current_ids ) {
+		$image_ids   = array_values( array_unique( $value ) );
+		$current_ids = array_fill_keys( $current_ids, true );
+		$invalid_ids = array_filter(
+			$image_ids,
+			static fn( int $image_id ): bool => ! wp_attachment_is_image( $image_id )
+				|| ( ! isset( $current_ids[ $image_id ] ) && ! current_user_can( 'read_post', $image_id ) )
+		);
 
 		if ( ! empty( $invalid_ids ) ) {
 			return new \WP_Error(

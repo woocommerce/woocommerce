@@ -1,4 +1,4 @@
 Significance: minor
 Type: add
 
-Product abilities can set a variation’s featured image and require read access to images assigned to products or variations.
+Product abilities can set a variation’s featured image and require read access when assigning a new featured or gallery image.
