@@ -27,6 +27,7 @@ use Automattic\WooCommerce\EmailEditor\Integrations\Core\Renderer\Blocks\List_It
 use Automattic\WooCommerce\EmailEditor\Integrations\Core\Renderer\Blocks\Media_Text;
 use Automattic\WooCommerce\EmailEditor\Integrations\Core\Renderer\Blocks\Post_Content;
 use Automattic\WooCommerce\EmailEditor\Integrations\Core\Renderer\Blocks\Post_Template;
+use Automattic\WooCommerce\EmailEditor\Integrations\Core\Renderer\Blocks\Pullquote;
 use Automattic\WooCommerce\EmailEditor\Integrations\Core\Renderer\Blocks\Quote;
 use Automattic\WooCommerce\EmailEditor\Integrations\Core\Renderer\Blocks\Separator;
 use Automattic\WooCommerce\EmailEditor\Integrations\Core\Renderer\Blocks\Video;
@@ -81,6 +82,7 @@ class Initializer {
 		'core/video',
 		'core/post-title',
 		'core/post-template',
+		'core/pullquote',
 	);
 
 	/**
@@ -297,6 +299,9 @@ class Initializer {
 				break;
 			case 'core/group':
 				$renderer = new Group();
+				break;
+			case 'core/pullquote':
+				$renderer = new Pullquote();
 				break;
 			case 'core/quote':
 				$renderer = new Quote();

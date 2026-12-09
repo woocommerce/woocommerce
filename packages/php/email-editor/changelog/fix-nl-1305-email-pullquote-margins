@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Show pullquotes full width in emails, without the extra side margins that squeezed them into a narrow column on phones.
