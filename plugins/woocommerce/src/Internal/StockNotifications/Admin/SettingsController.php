@@ -6,6 +6,7 @@ namespace Automattic\WooCommerce\Internal\StockNotifications\Admin;
 
 use Automattic\WooCommerce\Internal\StockNotifications\Config;
 use Automattic\WooCommerce\Internal\StockNotifications\Frontend\MyAccountEndpoint;
+use Automattic\WooCommerce\Internal\StockNotifications\StockNotifications;
 
 /**
  * Settings controller for Customer Stock Notifications.
@@ -93,7 +94,7 @@ class SettingsController {
 	}
 
 	/**
-	 * Get the stock notifications sub-settings shown under Settings > Products > Inventory.
+	 * Get the stock notifications section shown under Settings > Products > Inventory.
 	 *
 	 * Static because the Inventory section lists them whether or not the feature is enabled,
 	 * while this controller only loads with the feature.
@@ -104,8 +105,8 @@ class SettingsController {
 		/**
 		 * Filter the Customer Stock Notifications settings.
 		 *
-		 * Since 11.5.0 the rows are listed inside Products > Inventory, whether or not the feature
-		 * is enabled, without their own title or section end rows.
+		 * Since 11.5.0 the section is listed under Products > Inventory, whether or not the feature
+		 * is enabled, and starts with the enable checkbox.
 		 *
 		 * @since 10.2.0
 		 *
@@ -114,6 +115,21 @@ class SettingsController {
 		$stock_notification_settings = apply_filters(
 			'woocommerce_customer_stock_notifications_settings',
 			array(
+				array(
+					'title' => __( 'Back in stock notifications', 'woocommerce' ),
+					'type'  => 'title',
+					'desc'  => '',
+					'id'    => 'product_customer_stock_notifications_options',
+				),
+
+				array(
+					'title'   => __( 'Enable notifications', 'woocommerce' ),
+					'desc'    => __( 'Enable back in stock notifications', 'woocommerce' ),
+					'id'      => StockNotifications::ENABLE_OPTION_NAME,
+					'default' => 'no',
+					'type'    => 'checkbox',
+				),
+
 				array(
 					'title'   => __( 'Allow sign-ups', 'woocommerce' ),
 					'desc'    => __( 'Let customers sign up to be notified when products in your store are restocked.', 'woocommerce' ),
@@ -152,6 +168,11 @@ class SettingsController {
 					'type'     => 'checkbox',
 					'desc_tip' => __( 'When enabled, guests see a login prompt instead of the sign-up form.', 'woocommerce' ),
 				),
+
+				array(
+					'type' => 'sectionend',
+					'id'   => 'product_customer_stock_notifications_options',
+				),
 			)
 		);
 
@@ -159,10 +180,10 @@ class SettingsController {
 			return array();
 		}
 
-		// Tag every row so the Inventory section script shows them only while the feature is enabled.
+		// Tag the sub-settings so the Inventory section script shows them only while the feature is enabled.
 		return array_map(
 			function ( $setting ) {
-				if ( is_array( $setting ) ) {
+				if ( is_array( $setting ) && StockNotifications::ENABLE_OPTION_NAME !== ( $setting['id'] ?? '' ) ) {
 					$setting['class'] = trim( ( $setting['class'] ?? '' ) . ' stock_notifications_field' );
 				}
 				return $setting;

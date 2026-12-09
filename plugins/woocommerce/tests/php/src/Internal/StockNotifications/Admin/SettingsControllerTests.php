@@ -37,35 +37,38 @@ class SettingsControllerTests extends \WC_Settings_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox The settings sit at the end of the Inventory section, without a separate section.
+	 * @testdox The settings sit in their own section after the Inventory options, without a separate tab section.
 	 */
-	public function test_settings_sit_at_the_end_of_the_inventory_section() {
+	public function test_settings_sit_after_the_inventory_options() {
 		$sut = new WC_Settings_Products();
 
 		$this->assertArrayNotHasKey( 'customer_stock_notifications', $sut->get_sections() );
 
-		$last_ids = array_column( array_slice( $sut->get_settings_for_section( 'inventory' ), -6 ), 'id' );
+		$last_ids = array_column( array_slice( $sut->get_settings_for_section( 'inventory' ), -8 ), 'id' );
 		$this->assertSame(
 			array(
+				'product_inventory_options',
+				'product_customer_stock_notifications_options',
 				StockNotifications::ENABLE_OPTION_NAME,
 				'woocommerce_customer_stock_notifications_allow_signups',
 				'woocommerce_customer_stock_notifications_require_double_opt_in',
 				'woocommerce_customer_stock_notifications_unverified_deletions_days_threshold',
 				'woocommerce_customer_stock_notifications_require_account',
-				'product_inventory_options',
+				'product_customer_stock_notifications_options',
 			),
 			$last_ids
 		);
 	}
 
 	/**
-	 * @testdox The sub-options carry the class the Inventory section script toggles them by.
+	 * @testdox The sub-options carry the class the Inventory section script toggles them by, and the enable checkbox does not.
 	 */
 	public function test_sub_options_are_tagged_for_the_inventory_script() {
-		$this->assertNotEmpty( SettingsController::get_inventory_settings() );
-		foreach ( SettingsController::get_inventory_settings() as $setting ) {
-			$this->assertStringContainsString( 'stock_notifications_field', $setting['class'] );
-		}
+		$settings = array_column( SettingsController::get_inventory_settings(), null, 'id' );
+
+		$this->assertArrayNotHasKey( 'class', $settings[ StockNotifications::ENABLE_OPTION_NAME ] );
+		$this->assertStringContainsString( 'stock_notifications_field', $settings['woocommerce_customer_stock_notifications_allow_signups']['class'] );
+		$this->assertStringContainsString( 'stock_notifications_field', $settings['woocommerce_customer_stock_notifications_require_account']['class'] );
 	}
 
 	/**

@@ -52,6 +52,26 @@ class StockNotifications implements RegisterHooksInterface {
 		add_action( 'init', array( $this, 'maybe_init_services' ), 1 );
 		add_action( 'woocommerce_installed', array( $this, 'on_install_or_update' ) );
 		add_action( FeaturesController::FEATURE_ENABLED_CHANGED_ACTION, array( $this, 'on_feature_enabled_changed' ), 10, 2 );
+		add_filter( 'woocommerce_inventory_settings', array( $this, 'add_inventory_settings' ) );
+	}
+
+	/**
+	 * Add the back in stock notifications section to Products > Inventory, after the Inventory options.
+	 *
+	 * Hooked here rather than in the settings controller, since the enable checkbox must show
+	 * while the feature is off so it can be switched on.
+	 *
+	 * @internal
+	 *
+	 * @param mixed $settings The Inventory section settings.
+	 * @return mixed
+	 */
+	public function add_inventory_settings( $settings ) {
+		if ( ! is_array( $settings ) ) {
+			return $settings;
+		}
+
+		return array_merge( $settings, SettingsController::get_inventory_settings() );
 	}
 
 	/**
@@ -94,7 +114,6 @@ class StockNotifications implements RegisterHooksInterface {
 		if ( $enabled ) {
 			$data_retention_controller->on_woo_install_or_update();
 		} else {
-			// Sign-ups are kept; queued sends are cancelled and not re-queued on enable.
 			$data_retention_controller->clear_daily_task();
 			WC()->queue()->cancel_all( '', array(), JobManager::AS_JOB_GROUP );
 		}
@@ -202,7 +221,6 @@ class StockNotifications implements RegisterHooksInterface {
 	 * menu item and data stores.
 	 *
 	 * @internal
-	 * @phpstan-impure
 	 * @return bool
 	 */
 	public static function is_enabled_before_init(): bool {

@@ -133,6 +133,7 @@ class WC_Settings_Products_Test extends WC_Settings_Unit_Test_Case {
 			'woocommerce_customer_stock_notifications_unverified_deletions_days_threshold' => 'number',
 			'woocommerce_customer_stock_notifications_require_account' => 'checkbox',
 		);
+		$expected['product_customer_stock_notifications_options'] = array( 'title', 'sectionend' );
 
 		$this->assertEquals( $expected, $setting_ids_and_types );
 	}
