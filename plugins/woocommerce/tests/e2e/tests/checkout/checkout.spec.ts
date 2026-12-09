@@ -95,8 +95,7 @@ async function placeOrder( page: Page ) {
 
 		// Leaving an address field sends the address to the server straight away.
 		// Place order does not wait for that request, and a checkout that overlaps
-		// it can be refused with "Your cart changed during checkout". Wait for it
-		// as CheckoutPage does in waitForCheckoutToFinishUpdating().
+		// it can be refused with "Your cart changed during checkout".
 		await page.evaluate( 'document.activeElement.blur()' );
 		await page.waitForFunction( () => {
 			return (
