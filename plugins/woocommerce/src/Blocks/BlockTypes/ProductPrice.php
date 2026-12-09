@@ -57,8 +57,11 @@ class ProductPrice extends AbstractBlock {
 		$product = wc_get_product( $post_id );
 
 		if ( $product ) {
-			$wrapper_class      = StyleAttributesUtils::get_classes_by_attributes( $attributes, array( 'extra_classes' ) );
-			$styles_and_classes = StyleAttributesUtils::get_classes_and_styles_by_attributes( $attributes, array(), array( 'extra_classes', 'margin' ) );
+			// Margin stays on the wrapper, where core block supports print it.
+			$inner_attributes = $attributes;
+			unset( $inner_attributes['style']['spacing']['margin'] );
+			$wrapper_class      = esc_attr( $attributes['className'] ?? '' );
+			$styles_and_classes = StyleAttributesUtils::get_inner_element_styles( $inner_attributes );
 
 			$is_descendant_of_product_collection       = isset( $block->context['query']['isProductCollectionBlock'] );
 			$is_descendant_of_grouped_product_selector = isset( $block->context['isDescendantOfGroupedProductSelector'] );

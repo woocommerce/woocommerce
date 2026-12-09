@@ -43,4 +43,16 @@ class ProductPriceTest extends WC_Unit_Test_Case {
 
 		$this->assertSame( $expected_interactive, str_contains( $markup, 'data-wp-watch="callbacks.updateValue"' ) );
 	}
+	/**
+	 * @testdox Product Price prints a preset corner radius as a CSS variable on the price, and keeps margin on the outer wrapper.
+	 */
+	public function test_styles_land_on_the_price_and_margin_on_the_wrapper(): void {
+		$product = WC_Helper_Product::create_simple_product();
+
+		$markup = do_blocks( '<!-- wp:woocommerce/single-product {"productId":' . $product->get_id() . '} --><!-- wp:woocommerce/product-price {"style":{"border":{"radius":"var:preset|border-radius|md","width":"1px","style":"solid"},"spacing":{"margin":{"top":"8px"}}}} /--><!-- /wp:woocommerce/single-product -->' );
+
+		$this->assertMatchesRegularExpression( '/<div(?=[^>]*class="wp-block-woocommerce-product-price")[^>]*style="margin-top:8px"/', $markup );
+		$this->assertMatchesRegularExpression( '/<div class="wc-block-components-product-price[^>]*style="[^"]*border-radius:var\(--wp--preset--border-radius--md\)/', $markup );
+		$this->assertDoesNotMatchRegularExpression( '/<div class="wc-block-components-product-price[^>]*style="[^"]*margin/', $markup );
+	}
 }
