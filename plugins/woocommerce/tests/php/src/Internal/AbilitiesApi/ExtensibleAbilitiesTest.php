@@ -3694,7 +3694,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should run no order validator and no after-save callback in order-create, order-update and order-update-status.
+	 * @testdox Should run no order validator, after-save callback or after-complete callback in order-create, order-update and order-update-status.
 	 */
 	public function test_order_write_abilities_run_no_extension_callbacks(): void {
 		$calls = 0;
@@ -3704,6 +3704,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		};
 		$this->register_validator( 'order', 'test-ext', $count );
 		$this->register_after_save( 'order', 'test-ext', $count );
+		$this->register_after_complete( 'order', 'test-ext', $count );
 		$this->reset_registries();
 		AbilitiesLoader::init_extensions();
 		$product = \WC_Helper_Product::create_simple_product();
@@ -4185,7 +4186,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should give validators and after-save callbacks the sent fields of their own namespace for each object, with a sent null.
+	 * @testdox Should give validators, after-save and after-complete callbacks the sent fields of their own namespace for each object, with a sent null.
 	 */
 	public function test_extension_callbacks_get_the_sent_fields_of_each_object(): void {
 		$seen   = array();
@@ -4198,6 +4199,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		};
 		$this->register_validator( 'product', 'test-ext', static fn( \WC_Product $product, array $context ) => $record( 'validator', array( $product ), $context ) );
 		$this->register_after_save( 'product', 'test-ext', static fn( array $saved, array $context ) => $record( 'during', $saved, $context ) );
+		$this->register_after_complete( 'product', 'test-ext', static fn( array $saved, array $context ) => $record( 'after', $saved, $context ) );
 		$this->register_vendor_field( 'product' );
 		$this->reset_registries();
 		$input                                = $this->get_shirt_input();
@@ -4224,8 +4226,10 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		);
 		$this->assertEquals( $expected, $seen['validator'] );
 		$this->assertEquals( $expected, $seen['during'] );
+		$this->assertEquals( $expected, $seen['after'] );
 		$this->assertNull( $seen['validator']['shirt-s']['vendor'] );
 		$this->assertNull( $seen['during']['shirt-s']['vendor'] );
+		$this->assertNull( $seen['after']['shirt-s']['vendor'] );
 	}
 
 	/**
@@ -5228,7 +5232,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should not run an after-save callback with the feature off.
+	 * @testdox Should not run an after-save or after-complete callback with the feature off.
 	 */
 	public function test_save_callbacks_do_not_run_with_the_feature_off(): void {
 		$fired = 0;
@@ -5236,6 +5240,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 			++$fired;
 		};
 		$this->register_after_save( 'product', 'test-ext', $count );
+		$this->register_after_complete( 'product', 'test-ext', $count );
 		$this->reset_registries();
 		AbilitiesLoader::init_extensions();
 		$this->set_feature( false );
@@ -5250,6 +5255,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		);
 
 		$this->assertNotEmpty( ExtensibleAbilities::get_after_save( 'product' ) );
+		$this->assertNotEmpty( ExtensibleAbilities::get_after_complete( 'product' ) );
 		$this->assertSame( 'Pencil', $output['product']['name'] );
 		$this->assertSame( 0, $fired );
 	}
@@ -5311,15 +5317,116 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should refuse an after-save callback on a resource that is not registered.
+	 * @testdox Should refuse an after-save or after-complete callback on a resource that is not registered.
 	 */
 	public function test_a_save_callback_on_an_unregistered_resource_is_refused(): void {
 		$this->setExpectedIncorrectUsage( ExtensibleAbilities::class . '::register_after_save' );
+		$this->setExpectedIncorrectUsage( ExtensibleAbilities::class . '::register_after_complete' );
 		$this->register_after_save( 'refund', 'test-ext', '__return_null' );
+		$this->register_after_complete( 'refund', 'test-ext', '__return_null' );
 		$this->reset_registries();
 		AbilitiesLoader::init_extensions();
 
 		$this->assertEmpty( ExtensibleAbilities::get_after_save( 'refund' ) );
+		$this->assertEmpty( ExtensibleAbilities::get_after_complete( 'refund' ) );
+	}
+
+	/**
+	 * @testdox Should run an after-complete callback before the ability prepares its response.
+	 */
+	public function test_an_after_complete_callback_runs_before_the_response(): void {
+		$this->register_after_complete(
+			'product',
+			'test-ext',
+			static function ( array $saved ) {
+				$saved[0]->set_name( 'Marker' );
+				$saved[0]->save();
+			}
+		);
+		$this->reset_registries();
+		$product = \WC_Helper_Product::create_simple_product( true, array( 'name' => 'Pen' ) );
+
+		$output = $this->run_ability(
+			'woocommerce/product-update',
+			array(
+				'id'   => $product->get_id(),
+				'name' => 'Pencil',
+			)
+		);
+
+		$this->assertSame( 'Marker', $output['product']['name'] );
+	}
+
+	/**
+	 * @testdox Should not run an after-complete callback when an after-save callback refuses the change.
+	 */
+	public function test_an_after_complete_callback_does_not_run_after_a_refusal(): void {
+		$fired = 0;
+		$this->register_after_save( 'product', 'test-ext', static fn() => new \WP_Error( 'refused', 'Refused.' ) );
+		$this->register_after_complete(
+			'product',
+			'test-ext',
+			static function () use ( &$fired ) {
+				++$fired;
+			}
+		);
+		$this->reset_registries();
+		$product = \WC_Helper_Product::create_simple_product();
+
+		$response = $this->run_ability_response(
+			'woocommerce/product-update',
+			array(
+				'id'   => $product->get_id(),
+				'name' => 'Pencil',
+			)
+		);
+
+		$this->assertSame( 400, $response->get_status() );
+		$this->assertSame( 0, $fired );
+	}
+
+	/**
+	 * @testdox Should run the other after-complete callbacks when one throws, and return an error that says the change is saved.
+	 */
+	public function test_an_after_complete_exception_returns_a_saved_write_error(): void {
+		$this->register_after_complete(
+			'product',
+			'test-ext',
+			static function () {
+				throw new \RuntimeException( 'Charge failed.' );
+			}
+		);
+		$fired = 0;
+		$this->register_after_complete(
+			'product',
+			'other-ext',
+			static function () use ( &$fired ) {
+				++$fired;
+			}
+		);
+		$this->reset_registries();
+		$product = \WC_Helper_Product::create_simple_product( true, array( 'name' => 'Pen' ) );
+
+		$response = $this->run_ability_response(
+			'woocommerce/product-update',
+			array(
+				'id'   => $product->get_id(),
+				'name' => 'Pencil',
+			)
+		);
+
+		$this->assertSame( 'woocommerce_after_complete_failed', $response->get_data()['code'] );
+		$this->assertStringContainsString( '"test-ext" for "product" failed.', $response->get_data()['message'] );
+		$this->assertStringNotContainsString( 'Charge failed.', $response->get_data()['message'] );
+		$this->assertSame( 1, $fired );
+		$this->assertTrue( $response->get_data()['data']['saved'] );
+		$this->assertSame( $product->get_id(), $response->get_data()['data']['id'] );
+		$this->assertSame( 'Pencil', wc_get_product( $product->get_id() )->get_name() );
+
+		$response = $this->run_ability_response( 'woocommerce/product-delete', array( 'id' => $product->get_id() ) );
+
+		$this->assertSame( 'woocommerce_after_complete_failed', $response->get_data()['code'] );
+		$this->assertSame( $product->get_id(), $response->get_data()['data']['id'] );
 	}
 
 	/**
@@ -7910,6 +8017,28 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	}
 
 	/**
+	 * Register an after-complete callback inside woocommerce_extensible_abilities_init, the way an extension does.
+	 *
+	 * @param string   $resource_name       Resource.
+	 * @param string   $extension_namespace Extension namespace.
+	 * @param callable $callback            After-complete callback.
+	 */
+	private function register_after_complete( string $resource_name, string $extension_namespace, callable $callback ): void {
+		$this->add_test_action(
+			'woocommerce_extensible_abilities_init',
+			static function () use ( $resource_name, $extension_namespace, $callback ) {
+				ExtensibleAbilities::register_after_complete(
+					array(
+						'resource'  => $resource_name,
+						'namespace' => $extension_namespace,
+						'callback'  => $callback,
+					)
+				);
+			}
+		);
+	}
+
+	/**
 	 * Register a prime callback inside woocommerce_extensible_abilities_init, the way an extension does.
 	 *
 	 * @param string   $resource_name       Resource.
@@ -8091,7 +8220,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	private function reset_registries(): void {
 		global $wp_actions;
 
-		foreach ( array( 'fields', 'validators', 'after_save', 'primes', 'primed', 'filters', 'order_emails' ) as $property ) {
+		foreach ( array( 'fields', 'validators', 'after_save', 'after_complete', 'primes', 'primed', 'filters', 'order_emails' ) as $property ) {
 			$reflection = new \ReflectionProperty( ExtensibleAbilities::class, $property );
 			$reflection->setAccessible( true );
 			$reflection->setValue( null, array() );

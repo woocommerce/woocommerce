@@ -132,12 +132,12 @@ export const Inspector = ( {
 				</ToolsPanelItem>
 				<ToolsPanelItem
 					hasValue={ () => showCounts === true }
-					label={ __( 'Product counts', 'woocommerce' ) }
+					label={ __( 'Show product counts', 'woocommerce' ) }
 					onDeselect={ () => setAttributes( { showCounts: false } ) }
 					isShownByDefault
 				>
 					<ToggleControl
-						label={ __( 'Product counts', 'woocommerce' ) }
+						label={ __( 'Show product counts', 'woocommerce' ) }
 						checked={ showCounts }
 						onChange={ setCountVisibility }
 						__nextHasNoMarginBottom

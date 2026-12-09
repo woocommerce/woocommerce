@@ -3,6 +3,8 @@ declare( strict_types = 1 );
 
 // phpcs:disable Squiz.Classes.ClassFileName.NoMatch, Squiz.Classes.ValidClassName.NotCamelCaps -- backcompat nomenclature.
 
+use Automattic\WooCommerce\Enums\ProductTaxStatus;
+
 /**
  * Test for WC_Shipping_Flat_Rate class.
  */
@@ -585,5 +587,56 @@ class WC_Shipping_Flat_Rate_Test extends WC_Unit_Test_Case {
 
 		$this->expectException( InvalidArgumentException::class );
 		$this->call_sanitize_cost->call( $this->sut, $value );
+	}
+
+	/**
+	 * @testDox Per-item shipping tax does not fatal when the cart is not loaded.
+	 */
+	public function test_add_rate_per_item_tax_without_cart(): void {
+		$tax_rate_id = WC_Tax::_insert_tax_rate(
+			array(
+				'tax_rate_country'  => '',
+				'tax_rate_state'    => '',
+				'tax_rate'          => '10.0000',
+				'tax_rate_name'     => 'Test Sales Tax',
+				'tax_rate_priority' => '1',
+				'tax_rate_compound' => '0',
+				'tax_rate_shipping' => '1',
+				'tax_rate_order'    => '1',
+				'tax_rate_class'    => '',
+			)
+		);
+
+		// Taxes are off here and get_option() skips instance_form_fields, so set both or add_rate() skips tax.
+		update_option( 'woocommerce_calc_taxes', 'yes' );
+		update_option( 'woocommerce_shipping_tax_class', 'inherit' );
+		$this->sut->tax_status = ProductTaxStatus::TAXABLE;
+
+		// WC()->cart is null outside front-end requests (WP-Cron, REST API, non-AJAX admin).
+		$cart      = WC()->cart;
+		WC()->cart = null;
+
+		try {
+			$this->sut->add_rate(
+				array(
+					'id'       => 'flat_rate_no_cart',
+					'label'    => 'Flat rate',
+					'cost'     => array(
+						'item_key' => 10,
+						'order'    => 5,
+					),
+					'calc_tax' => 'per_item',
+				)
+			);
+		} finally {
+			WC()->cart = $cart;
+		}
+
+		$this->assertArrayHasKey( 'flat_rate_no_cart', $this->sut->rates, 'The rate should be added without a cart' );
+
+		$taxes = $this->sut->rates['flat_rate_no_cart']->get_taxes();
+		$this->assertArrayHasKey( $tax_rate_id, $taxes, 'The order cost should be taxed at the standard tax class' );
+		$this->assertEqualsWithDelta( 0.5, $taxes[ $tax_rate_id ], 0.0001, 'The order cost of 5 should be taxed at 10 percent' );
+		$this->assertCount( 1, $taxes, 'The item cost has no cart item to read a tax class from, so it is skipped' );
 	}
 }
