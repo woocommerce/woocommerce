@@ -86,8 +86,10 @@
 	},
 	"peerDependencies": {
 		"@wordpress/data": "^10.19.0",
+		"jest-environment-jsdom": "catalog:tooling",
 		"react": "18.3.x",
-		"react-dom": "18.3.x"
+		"react-dom": "18.3.x",
+		"ts-jest": "catalog:tooling"
 	},
 	"publishConfig": {
 		"exports": {
