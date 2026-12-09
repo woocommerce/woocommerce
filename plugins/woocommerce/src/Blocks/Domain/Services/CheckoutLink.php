@@ -228,7 +228,7 @@ class CheckoutLink {
 		$key = strtolower( trim( $key ) );
 
 		if ( 0 === strpos( $key, 'attribute_' ) ) {
-			$key = wc_variation_attribute_name( substr( $key, strlen( 'attribute_' ) ) );
+			$key = wc_variation_attribute_name( (string) substr( $key, strlen( 'attribute_' ) ) );
 		}
 
 		return $key;
