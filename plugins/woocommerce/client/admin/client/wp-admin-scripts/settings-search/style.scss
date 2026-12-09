@@ -61,8 +61,9 @@ $border: #c3c4c7;
 
 // Dropdown with the first results, rendered in the body.
 .wc-settings-search-dropdown {
-	position: fixed;
-	z-index: 100000;
+	position: absolute;
+	// Just below the WordPress admin bar, so that the dropdown goes behind it when the page scrolls.
+	z-index: 99998;
 	width: 420px;
 	max-width: calc(100vw - 16px);
 	max-height: 70vh;

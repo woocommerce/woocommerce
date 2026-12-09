@@ -107,6 +107,29 @@ describe( 'SearchBox', () => {
 		] );
 	} );
 
+	it( 'places the results relative to the page, so that they scroll with the box', async () => {
+		const getRect = jest
+			.spyOn( window.Element.prototype, 'getBoundingClientRect' )
+			.mockReturnValue( {
+				bottom: 50,
+				right: 900,
+			} as ReturnType< typeof document.body.getBoundingClientRect > );
+		const scrollY = jest.replaceProperty( window, 'scrollY', 300 );
+		const pageWidth = jest
+			.spyOn( document.documentElement, 'clientWidth', 'get' )
+			.mockReturnValue( 1000 );
+		render( <SearchBox /> );
+
+		await type( 'tax' );
+
+		const dropdown = screen.getByRole( 'listbox' ).parentElement;
+		expect( dropdown ).toHaveStyle( { top: '354px', right: '100px' } );
+
+		getRect.mockRestore();
+		scrollY.restore();
+		pageWidth.mockRestore();
+	} );
+
 	it( 'waits for two characters and for a pause in typing before asking the server', async () => {
 		render( <SearchBox /> );
 

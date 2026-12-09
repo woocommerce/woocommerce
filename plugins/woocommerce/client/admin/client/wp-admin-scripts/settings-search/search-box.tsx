@@ -205,12 +205,14 @@ export const SearchBox = () => {
 	useEffect( () => () => clearTimeout( announceTimer.current ), [] );
 
 	// The header can clip its content, so the dropdown is rendered in the body, below the search box.
+	// Its position is relative to the page, so that it scrolls with the search box.
 	const updatePosition = useCallback( () => {
 		const rect = wrapperRef.current?.getBoundingClientRect();
 		if ( rect ) {
+			const pageWidth = document.documentElement.clientWidth;
 			setPosition( {
-				top: rect.bottom + 4,
-				right: Math.max( 8, window.innerWidth - rect.right ),
+				top: rect.bottom + window.scrollY + 4,
+				right: Math.max( 8, pageWidth - rect.right - window.scrollX ),
 			} );
 		}
 	}, [] );
