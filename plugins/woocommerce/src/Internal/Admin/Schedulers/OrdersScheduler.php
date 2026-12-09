@@ -723,8 +723,7 @@ AND status NOT IN ( 'wc-auto-draft', 'trash', 'auto-draft' )
 		} elseif ( 'no' === $old_value && 'yes' === $new_value ) {
 			// Switching from immediate to scheduled import.
 			// Set the last processed order date to now with 1 minute buffer to ensure no orders are missed.
-			update_option( self::LAST_PROCESSED_ORDER_DATE_OPTION, gmdate( 'Y-m-d H:i:s', time() - MINUTE_IN_SECONDS ) );
-			update_option( self::LAST_PROCESSED_ORDER_ID_OPTION, 0 );
+			self::save_cursor( gmdate( 'Y-m-d H:i:s', time() - MINUTE_IN_SECONDS ), 0 );
 
 			// Schedule the recurring batch processor.
 			self::schedule_recurring_batch_processor();
@@ -829,8 +828,7 @@ AND status NOT IN ( 'wc-auto-draft', 'trash', 'auto-draft' )
 		if ( empty( $orders ) ) {
 			$logger->info( 'No orders to process', $context );
 			// Update the cursor position to the start time of the batch so that the next batch will start from that point.
-			update_option( self::LAST_PROCESSED_ORDER_DATE_OPTION, gmdate( 'Y-m-d H:i:s', (int) $start_time ), false );
-			update_option( self::LAST_PROCESSED_ORDER_ID_OPTION, 0, false );
+			self::save_cursor( gmdate( 'Y-m-d H:i:s', (int) $start_time ), 0 );
 			return;
 		}
 
@@ -856,8 +854,7 @@ AND status NOT IN ( 'wc-auto-draft', 'trash', 'auto-draft' )
 		}
 
 		// Save the updated cursor position.
-		update_option( self::LAST_PROCESSED_ORDER_DATE_OPTION, $cursor_date, false );
-		update_option( self::LAST_PROCESSED_ORDER_ID_OPTION, $cursor_id, false );
+		self::save_cursor( $cursor_date, (int) $cursor_id );
 
 		$elapsed_time = microtime( true ) - $start_time;
 		$logger->info(
@@ -891,6 +888,19 @@ AND status NOT IN ( 'wc-auto-draft', 'trash', 'auto-draft' )
 	 */
 	private static function get_default_cursor_date(): string {
 		return gmdate( 'Y-m-d H:i:s', strtotime( '-24 hours' ) );
+	}
+
+	/**
+	 * Save the import cursor.
+	 *
+	 * The ID goes first: a reader between the two writes then gets the old date with the new ID, which at worst re-imports orders, instead of the new date with the old ID, which can skip one.
+	 *
+	 * @param string $cursor_date Cursor date in 'Y-m-d H:i:s' format, GMT.
+	 * @param int    $cursor_id   Cursor order ID.
+	 */
+	private static function save_cursor( string $cursor_date, int $cursor_id ): void {
+		update_option( self::LAST_PROCESSED_ORDER_ID_OPTION, $cursor_id, false );
+		update_option( self::LAST_PROCESSED_ORDER_DATE_OPTION, $cursor_date, false );
 	}
 
 	/**
