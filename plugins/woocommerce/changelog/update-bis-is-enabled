@@ -1,0 +1,4 @@
+Significance: patch
+Type: dev
+Comment: Rename the internal Back in Stock Notifications enabled check; no merchant-facing change.
+

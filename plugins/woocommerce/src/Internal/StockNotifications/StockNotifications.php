@@ -78,7 +78,7 @@ class StockNotifications implements RegisterHooksInterface {
 	 * Set up the data retention tasks when WooCommerce is installed or updated.
 	 */
 	public function on_install_or_update() {
-		if ( ! self::is_enabled_before_init() ) {
+		if ( ! self::is_enabled() ) {
 			return;
 		}
 
@@ -128,7 +128,7 @@ class StockNotifications implements RegisterHooksInterface {
 	 * @internal
 	 */
 	public function maybe_init_services(): void {
-		if ( ! self::is_enabled_before_init() ) {
+		if ( ! self::is_enabled() ) {
 			return;
 		}
 
@@ -199,7 +199,7 @@ class StockNotifications implements RegisterHooksInterface {
 		// WC_Data_Store::__construct() re-applies this filter on every data store load,
 		// so re-check the feature: it can be switched off after this callback was
 		// attached at `init`.
-		if ( ! self::is_enabled_before_init() ) {
+		if ( ! self::is_enabled() ) {
 			return $data_stores;
 		}
 
@@ -212,19 +212,31 @@ class StockNotifications implements RegisterHooksInterface {
 	}
 
 	/**
-	 * Check whether the feature is enabled, without going through the features controller.
+	 * Check whether the feature is enabled.
 	 *
-	 * Reads the feature option directly, so it is safe in callbacks that can run before
-	 * `init`, such as `woocommerce_data_stores`: feature_is_enabled() would build the
-	 * translated feature definitions too early. Also honours the alpha constant, so it is
-	 * the single gate for code outside this class, such as the Analytics report routes,
-	 * menu item and data stores.
+	 * Reads the option directly, so it is safe before `init`. Also honours the alpha
+	 * constant, so it is the single check for code outside this class, such as the
+	 * Analytics report routes, menu item and data stores.
 	 *
 	 * @internal
 	 * @return bool
 	 */
-	public static function is_enabled_before_init(): bool {
+	public static function is_enabled(): bool {
 		return 'yes' === get_option( self::ENABLE_OPTION_NAME, 'no' ) || self::is_alpha_enabled();
+	}
+
+	/**
+	 * Check whether the feature is enabled.
+	 *
+	 * @deprecated 11.5.0 Use StockNotifications::is_enabled() instead.
+	 *
+	 * @internal
+	 *
+	 * @return bool
+	 */
+	public static function is_enabled_before_init(): bool {
+		wc_deprecated_function( __METHOD__, '11.5.0', __CLASS__ . '::is_enabled()' );
+		return self::is_enabled();
 	}
 
 	/**

@@ -284,7 +284,7 @@ class ReportCSVExporter extends \WC_CSV_Batch_Exporter {
 			'revenue'    => 'Automattic\WooCommerce\Admin\API\Reports\Revenue\Stats\Controller',
 		);
 
-		if ( StockNotifications::is_enabled_before_init() ) {
+		if ( StockNotifications::is_enabled() ) {
 			$controller_map['stock-notifications'] = 'Automattic\WooCommerce\Admin\API\Reports\StockNotifications\Controller';
 		}
 
