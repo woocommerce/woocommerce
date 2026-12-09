@@ -32,6 +32,7 @@ class Universal {
 		add_action( 'template_redirect', array( $this, 'capture_search_query' ), 11 );
 
 		// Capture cart events.
+		add_action( 'woocommerce_add_to_cart', array( $this, 'claim_add_to_cart_skip' ), PHP_INT_MIN, 1 );
 		add_action( 'woocommerce_add_to_cart', array( $this, 'capture_add_to_cart' ), 10, 6 );
 		add_action( 'woocommerce_after_cart_item_quantity_update', array( $this, 'capture_cart_quantity_update' ), 10, 4 );
 		add_action( 'woocommerce_cart_item_removed', array( $this, 'capture_remove_from_cart' ), 10, 2 );
@@ -181,9 +182,7 @@ class Universal {
 	 * @return void
 	 */
 	public function capture_remove_from_cart( $cart_item_key, $cart ) {
-		if ( ! doing_action( 'woocommerce_add_to_cart' ) ) {
-			unset( $this->pending_add_to_cart_skips[ $cart_item_key ] );
-		}
+		unset( $this->pending_add_to_cart_skips[ $cart_item_key ] );
 
 		$item = $cart->removed_cart_contents[ $cart_item_key ] ?? null;
 
@@ -205,16 +204,28 @@ class Universal {
 	/**
 	 * Emptying the cart fires no item-removed action, so clear the pending skips here instead.
 	 *
-	 * Skips are kept while woocommerce_add_to_cart is firing: an earlier callback that takes the item out
-	 * of the cart must not make our own callback record that add a second time.
-	 *
 	 * @return void
 	 */
 	public function clear_pending_add_to_cart_skips() {
-		if ( doing_action( 'woocommerce_add_to_cart' ) ) {
+		$this->pending_add_to_cart_skips = array();
+	}
+
+	/**
+	 * Move the pending skip of the item being added to claimed before other callbacks run, so one
+	 * that removes the item or empties the cart cannot make capture_add_to_cart() record the add twice.
+	 *
+	 * @param string $cart_item_key Cart item key.
+	 *
+	 * @return void
+	 */
+	public function claim_add_to_cart_skip( $cart_item_key ) {
+		if ( empty( $this->pending_add_to_cart_skips[ $cart_item_key ] ) ) {
 			return;
 		}
-		$this->pending_add_to_cart_skips = array();
+		if ( --$this->pending_add_to_cart_skips[ $cart_item_key ] < 1 ) {
+			unset( $this->pending_add_to_cart_skips[ $cart_item_key ] );
+		}
+		$this->claimed_add_to_cart_skips[ $cart_item_key ] = ( $this->claimed_add_to_cart_skips[ $cart_item_key ] ?? 0 ) + 1;
 	}
 
 	/**
@@ -492,9 +503,9 @@ class Universal {
 	 * @param array  $cart_item_data Other cart data.
 	 */
 	public function capture_add_to_cart( $cart_item_key, $product_id, $quantity, $variation_id, $variation, $cart_item_data ) { // phpcs:ignore VariableAnalysis.CodeAnalysis.VariableAnalysis.UnusedVariable
-		if ( isset( $this->pending_add_to_cart_skips[ $cart_item_key ] ) ) {
-			if ( --$this->pending_add_to_cart_skips[ $cart_item_key ] < 1 ) {
-				unset( $this->pending_add_to_cart_skips[ $cart_item_key ] );
+		if ( isset( $this->claimed_add_to_cart_skips[ $cart_item_key ] ) ) {
+			if ( --$this->claimed_add_to_cart_skips[ $cart_item_key ] < 1 ) {
+				unset( $this->claimed_add_to_cart_skips[ $cart_item_key ] );
 			}
 			return;
 		}

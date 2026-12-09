@@ -210,8 +210,8 @@ class Universal_Test extends BaseTestCase {
 
 		$universal = new Universal();
 		$universal->capture_cart_quantity_update( 'key_a', 2, 1, $cart );
-		$universal->capture_add_to_cart( 'key_a', 10, 1, 0, array(), array() );
-		$universal->capture_add_to_cart( 'key_b', 20, 1, 0, array(), array() );
+		$this->add_to_cart( $universal, 'key_a', 10 );
+		$this->add_to_cart( $universal, 'key_b', 20 );
 
 		$this->assertSame( array( '10', '20' ), $this->get_queued_add_to_cart_product_ids() );
 	}
@@ -228,8 +228,8 @@ class Universal_Test extends BaseTestCase {
 
 		$universal = new Universal();
 		$universal->capture_cart_quantity_update( 'key_a', 2, 1, $cart );
-		$universal->capture_add_to_cart( 'key_a', 10, 1, 0, array(), array() );
-		$universal->capture_add_to_cart( 'key_a', 10, 1, 0, array(), array() );
+		$this->add_to_cart( $universal, 'key_a', 10 );
+		$this->add_to_cart( $universal, 'key_a', 10 );
 
 		$this->assertSame( array( '10', '10' ), $this->get_queued_add_to_cart_product_ids() );
 	}
@@ -259,7 +259,7 @@ class Universal_Test extends BaseTestCase {
 		$universal->init_hooks();
 		$universal->capture_cart_quantity_update( 'key_a', 2, 1, $cart );
 		do_action( 'woocommerce_cart_emptied', true );
-		$universal->capture_add_to_cart( 'key_a', 10, 1, 0, array(), array() );
+		$this->add_to_cart( $universal, 'key_a', 10 );
 
 		$this->assertSame( array( '10', '10' ), $this->get_queued_add_to_cart_product_ids() );
 	}
@@ -284,7 +284,7 @@ class Universal_Test extends BaseTestCase {
 		$universal = new Universal();
 		$universal->capture_cart_quantity_update( 'key_a', 2, 1, $cart );
 		$universal->capture_remove_from_cart( 'key_a', $cart );
-		$universal->capture_add_to_cart( 'key_a', 10, 1, 0, array(), array() );
+		$this->add_to_cart( $universal, 'key_a', 10 );
 
 		$this->assertSame( array( '10', '10' ), $this->get_queued_add_to_cart_product_ids() );
 	}
@@ -319,6 +319,7 @@ class Universal_Test extends BaseTestCase {
 				$universal->capture_remove_from_cart( 'key_a', $cart );
 			}
 		};
+		add_action( 'woocommerce_add_to_cart', array( $universal, 'claim_add_to_cart_skip' ), PHP_INT_MIN, 1 );
 		add_action( 'woocommerce_add_to_cart', $take_out, 5 );
 		add_action( 'woocommerce_add_to_cart', array( $universal, 'capture_add_to_cart' ), 10, 6 );
 
@@ -326,11 +327,65 @@ class Universal_Test extends BaseTestCase {
 			$universal->capture_cart_quantity_update( 'key_a', 2, 1, $cart );
 			do_action( 'woocommerce_add_to_cart', 'key_a', 10, 1, 0, array(), array() );
 		} finally {
+			remove_action( 'woocommerce_add_to_cart', array( $universal, 'claim_add_to_cart_skip' ), PHP_INT_MIN );
 			remove_action( 'woocommerce_add_to_cart', $take_out, 5 );
 			remove_action( 'woocommerce_add_to_cart', array( $universal, 'capture_add_to_cart' ), 10 );
 		}
 
 		$this->assertSame( array( '10' ), $this->get_queued_add_to_cart_product_ids() );
+	}
+
+	/**
+	 * A Store API add of B (already in the cart) leaves a skip no add uses. A callback that removes
+	 * B, or empties the cart, while A is added must clear it, so adding B back is recorded.
+	 *
+	 * @testWith ["remove"]
+	 *           ["empty"]
+	 *
+	 * @param string $change How the callback takes B out of the cart.
+	 */
+	public function test_add_to_cart_of_an_item_removed_during_another_add_is_recorded( string $change ): void {
+		$cart                        = new \stdClass();
+		$cart->cart_contents         = array(
+			'key_a' => array( 'product_id' => 10 ),
+			'key_b' => array( 'product_id' => 20 ),
+		);
+		$cart->removed_cart_contents = array(
+			'key_b' => array(
+				'product_id' => 20,
+				'quantity'   => 2,
+			),
+		);
+
+		$_COOKIE['tk_ai'] = 'test-visitor-id-1234567890ab';
+		$this->reset_pixel_batch_queue();
+
+		$universal = new Universal();
+		$take_out  = function ( $cart_item_key ) use ( $universal, $cart, $change ) {
+			if ( 'key_a' !== $cart_item_key ) {
+				return;
+			}
+			if ( 'empty' === $change ) {
+				$universal->clear_pending_add_to_cart_skips();
+			} else {
+				$universal->capture_remove_from_cart( 'key_b', $cart );
+			}
+		};
+		add_action( 'woocommerce_add_to_cart', array( $universal, 'claim_add_to_cart_skip' ), PHP_INT_MIN, 1 );
+		add_action( 'woocommerce_add_to_cart', $take_out, 5 );
+		add_action( 'woocommerce_add_to_cart', array( $universal, 'capture_add_to_cart' ), 10, 6 );
+
+		try {
+			$universal->capture_cart_quantity_update( 'key_b', 2, 1, $cart );
+			do_action( 'woocommerce_add_to_cart', 'key_a', 10, 1, 0, array(), array() );
+			do_action( 'woocommerce_add_to_cart', 'key_b', 20, 1, 0, array(), array() );
+		} finally {
+			remove_action( 'woocommerce_add_to_cart', array( $universal, 'claim_add_to_cart_skip' ), PHP_INT_MIN );
+			remove_action( 'woocommerce_add_to_cart', $take_out, 5 );
+			remove_action( 'woocommerce_add_to_cart', array( $universal, 'capture_add_to_cart' ), 10 );
+		}
+
+		$this->assertSame( array( '20', '10', '20' ), $this->get_queued_add_to_cart_product_ids() );
 	}
 
 	/**
@@ -354,10 +409,11 @@ class Universal_Test extends BaseTestCase {
 
 		$universal = new Universal();
 		$universal->capture_cart_quantity_update( 'key_a', 2, 1, $cart );
+		$universal->claim_add_to_cart_skip( 'key_a' );
 		if ( 'already in cart' === $nested_item ) {
 			$universal->capture_cart_quantity_update( 'key_c', 2, 1, $cart );
 		}
-		$universal->capture_add_to_cart( 'key_c', 30, 1, 0, array(), array() );
+		$this->add_to_cart( $universal, 'key_c', 30 );
 		$universal->capture_add_to_cart( 'key_a', 10, 1, 0, array(), array() );
 
 		$this->assertSame( array( '10', '30' ), $this->get_queued_add_to_cart_product_ids() );
@@ -376,8 +432,9 @@ class Universal_Test extends BaseTestCase {
 
 		$universal = new Universal();
 		$universal->capture_cart_quantity_update( 'key_a', 2, 1, $cart );
+		$universal->claim_add_to_cart_skip( 'key_a' );
 		$universal->capture_cart_quantity_update( 'key_a', 3, 2, $cart );
-		$universal->capture_add_to_cart( 'key_a', 10, 1, 0, array(), array() );
+		$this->add_to_cart( $universal, 'key_a', 10 );
 		$universal->capture_add_to_cart( 'key_a', 10, 1, 0, array(), array() );
 
 		$this->assertSame( array( '10', '10' ), $this->get_queued_add_to_cart_product_ids() );
@@ -660,6 +717,18 @@ class Universal_Test extends BaseTestCase {
 		$property   = $reflection->getProperty( 'pixel_batch_queue' );
 		$property->setAccessible( true );
 		return $property->getValue();
+	}
+
+	/**
+	 * Run Universal's woocommerce_add_to_cart callbacks in hook order, with nothing else in between.
+	 *
+	 * @param Universal $universal     The instance under test.
+	 * @param string    $cart_item_key Cart item key.
+	 * @param int       $product_id    Product id.
+	 */
+	private function add_to_cart( Universal $universal, string $cart_item_key, int $product_id ): void {
+		$universal->claim_add_to_cart_skip( $cart_item_key );
+		$universal->capture_add_to_cart( $cart_item_key, $product_id, 1, 0, array(), array() );
 	}
 
 	/**
