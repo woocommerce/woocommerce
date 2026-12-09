@@ -708,7 +708,7 @@ class Woocommerce_Analytics_Test extends BaseTestCase {
 
 		Woocommerce_Analytics::should_track_store();
 
-		// The speed module check is registered right after the version check passes.
+		// admin_init is registered only after the version and WC_Tracks checks pass; the bootstrap mocks WC_Tracks.
 		$this->assertSame(
 			$supported,
 			false !== has_action( 'admin_init', array( Woocommerce_Analytics::class, 'maybe_update_proxy_speed_module' ) )
