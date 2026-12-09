@@ -1,6 +1,8 @@
 <?php
 namespace Automattic\WooCommerce\StoreApi\Formatters;
 
+use Automattic\WooCommerce\Utilities\NumberUtil;
+
 /**
  * Money Formatter.
  *
@@ -41,11 +43,12 @@ class MoneyFormatter implements FormatterInterface {
 			$options['rounding_mode'] = PHP_ROUND_HALF_UP;
 		}
 
-		$value = floatval( $value );
+		$decimals = absint( $options['decimals'] );
 
-		// Remove the price decimal points for rounding purposes.
-		$value = $value * pow( 10, absint( $options['decimals'] ) );
-		$value = round( $value, 0, $options['rounding_mode'] );
+		// Round like the cart totals, so float noise can't decide the result, then remove the decimal points. The last
+		// round() only drops noise the multiplication adds (2.01 * 100 is 200.99999…).
+		$value = NumberUtil::round_amount( $value, $decimals, $options['rounding_mode'] );
+		$value = round( $value * pow( 10, $decimals ) );
 
 		// This ensures returning the value as a string without decimal points ready for price parsing.
 		return wc_format_decimal( $value, 0, true );

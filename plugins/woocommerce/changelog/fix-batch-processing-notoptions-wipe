@@ -1,0 +1,4 @@
+Significance: patch
+Type: performance
+
+Stop batch processing from clearing the whole notoptions cache when it updates its queue or clears processor state.
