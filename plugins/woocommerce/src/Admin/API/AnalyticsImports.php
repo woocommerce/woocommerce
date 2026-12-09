@@ -469,8 +469,8 @@ class AnalyticsImports extends \WC_REST_Data_Controller {
 			return true;
 		}
 
-		// A pending catch-up or continuation batch is an import already under way; triggering another would redo its work.
-		if ( OrdersScheduler::has_pending_one_off_batch() ) {
+		// A queued catch-up or continuation batch is an import already under way; triggering another would redo its work.
+		if ( OrdersScheduler::has_active_one_off_batch() ) {
 			return true;
 		}
 

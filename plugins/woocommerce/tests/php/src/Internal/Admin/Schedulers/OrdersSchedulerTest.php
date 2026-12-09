@@ -712,6 +712,52 @@ class OrdersSchedulerTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Switching back to scheduled import while the catch-up batch is running imports each order once.
+	 */
+	public function test_switching_back_to_scheduled_while_catchup_batch_is_running_imports_each_order_once(): void {
+		$action_hook = OrdersScheduler::get_action( 'process_pending_batch' );
+		\ActionScheduler::store()->cancel_actions_by_hook( $action_hook );
+		add_filter(
+			'woocommerce_analytics_regenerate_batch_size',
+			function ( $size, $name, $action ) {
+				unset( $name );
+				return 'process_pending_batch' === $action ? 2 : $size;
+			},
+			10,
+			3
+		);
+		$import_counts = array();
+		add_action(
+			'woocommerce_order_scheduler_after_import_order',
+			function ( $order_id ) use ( &$import_counts ) {
+				$import_counts[ $order_id ] = ( $import_counts[ $order_id ] ?? 0 ) + 1;
+				if ( 1 === array_sum( $import_counts ) ) {
+					OrdersScheduler::handle_scheduled_import_option_change( 'no', 'yes' );
+				}
+			}
+		);
+
+		try {
+			OrdersScheduler::schedule_recurring_batch_processor();
+			OrdersScheduler::handle_scheduled_import_option_change( 'yes', 'no' );
+			$order_ids = array();
+			for ( $i = 0; $i < 5; $i++ ) {
+				$order_ids[] = \WC_Helper_Order::create_order()->get_id();
+			}
+			as_unschedule_all_actions( OrdersScheduler::get_action( 'import' ), null, OrdersScheduler::$group );
+			$import_counts = array();
+
+			$this->run_due_actions( $action_hook, time() + 10 );
+
+			foreach ( $order_ids as $order_id ) {
+				$this->assertSame( 1, $import_counts[ $order_id ] ?? 0, "Order {$order_id} should be imported exactly once" );
+			}
+		} finally {
+			\ActionScheduler::store()->cancel_actions_by_hook( $action_hook );
+		}
+	}
+
+	/**
 	 * Run pending actions for a hook in Action Scheduler's order, including the ones they queue, until none is due.
 	 *
 	 * @param string $hook Action hook.
