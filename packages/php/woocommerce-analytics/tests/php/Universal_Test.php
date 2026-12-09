@@ -991,6 +991,7 @@ class Universal_Test extends BaseTestCase {
 	public function provide_cart_trigger_requests(): array {
 		return array(
 			'add-to-cart link'        => array( 'GET', array( 'add-to-cart' => '5' ), null, false, 'link' ),
+			'add-to-cart link (HEAD)' => array( 'HEAD', array( 'add-to-cart' => '5' ), null, false, 'link' ),
 			'classic cart remove'     => array( 'GET', array( 'remove_item' => 'gone' ), null, false, 'other' ),
 			'add-to-cart form'        => array( 'POST', array(), null, false, 'form' ),
 			'wc-ajax add to cart'     => array( 'POST', array( 'wc-ajax' => 'add_to_cart' ), null, true, 'ajax' ),

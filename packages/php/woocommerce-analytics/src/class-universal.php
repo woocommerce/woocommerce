@@ -527,8 +527,9 @@ class Universal {
 	}
 
 	/**
-	 * Which entry point changed the cart in this request, so crawled `?add-to-cart=` links can be told
-	 * apart from shopper actions: `store_api`, `ajax`, `form` (POST), `link` (GET `?add-to-cart=`) or `other`.
+	 * Which entry point changed the cart in this request: `store_api`, `ajax`, `form` (POST),
+	 * `link` (a non-POST `?add-to-cart=` request, HEAD included) or `other`. Shoppers also follow
+	 * `link`s; a crawler is a `link` with an `ip_hash` visitor id.
 	 *
 	 * @return string
 	 */
@@ -548,7 +549,7 @@ class Universal {
 		}
 
 		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Only checks whether an add-to-cart link was followed; nothing is read or acted on.
-		if ( 'GET' === $method && isset( $_GET['add-to-cart'] ) ) {
+		if ( isset( $_GET['add-to-cart'] ) ) {
 			return 'link';
 		}
 
