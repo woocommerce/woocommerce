@@ -505,6 +505,8 @@ class Styles_Helper {
 	 *
 	 * The block's email width includes these, so its content gets what's left. Percentages resolve against the block's email width, as CSS padding does.
 	 *
+	 * @internal Only for this package's own block renderers; not a public API, so it can change without a deprecation.
+	 *
 	 * @param array             $block_attrs Block attributes.
 	 * @param float             $email_width Block's email width in pixels.
 	 * @param Rendering_Context $rendering_context Rendering context.

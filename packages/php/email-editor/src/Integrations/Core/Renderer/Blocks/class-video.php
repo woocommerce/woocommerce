@@ -292,22 +292,21 @@ class Video extends Cover {
 	}
 
 	/**
-	 * Parse an aspect ratio given as a number (1.7778) or as "width/height" or "width:height" (16/9).
+	 * Parse an aspect ratio given as a number (1.7778) or a "width/height" string (16/9),
+	 * with the rules images and galleries use. Numbers are formatted without the locale, so the "." survives.
 	 *
 	 * @param mixed $value Aspect ratio value.
 	 * @return float Aspect ratio, or 0 when the value isn't a positive ratio.
 	 */
 	private function parse_aspect_ratio( $value ): float {
 		if ( is_int( $value ) || is_float( $value ) ) {
-			$aspect_ratio = (float) $value;
-		} elseif ( is_string( $value ) && preg_match( '#^\s*(\d+(?:\.\d+)?)\s*(?:[/:]\s*(\d+(?:\.\d+)?)\s*)?$#', $value, $matches ) ) {
-			$denominator  = isset( $matches[2] ) ? (float) $matches[2] : 1.0;
-			$aspect_ratio = $denominator > 0 ? (float) $matches[1] / $denominator : 0.0;
-		} else {
+			$value = is_finite( (float) $value ) ? number_format( (float) $value, 6, '.', '' ) : '';
+		}
+		if ( ! is_string( $value ) ) {
 			return 0.0;
 		}
 
-		return is_finite( $aspect_ratio ) && $aspect_ratio > 0 ? $aspect_ratio : 0.0;
+		return Html_Processing_Helper::parse_aspect_ratio( $value ) ?? 0.0;
 	}
 
 	/**
