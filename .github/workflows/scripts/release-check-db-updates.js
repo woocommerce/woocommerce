@@ -71,10 +71,10 @@ const readDbUpdatesFromString = ( fileContent ) => {
     const dbUpdates = new Map();
     for ( const m of versionMatch ) {
         // Strip comments first so a comma inside one (or the comment text itself) isn't mistaken for a callback.
-        // Block comments go first: a // inside one (e.g. a URL) would otherwise eat its closing */.
+        // Matched in one pass so whichever delimiter occurs first in the text wins; two separate
+        // passes would let either style's marker, appearing inside the other's text, eat past it.
         const callbacksWithoutComments = m.groups.callbacks
-          .replace( /\/\*[\s\S]*?\*\//g, '' )
-          .replace( /\/\/.*$/gm, '' );
+          .replace( /\/\*[\s\S]*?\*\/|\/\/.*$/gm, '' );
 
         dbUpdates.set(
           m.groups.version,
