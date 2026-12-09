@@ -2,7 +2,6 @@
 namespace Automattic\WooCommerce\Blocks\BlockTypes;
 
 use Automattic\WooCommerce\Blocks\Utils\ProductGalleryUtils;
-use Automattic\WooCommerce\Blocks\Utils\StyleAttributesUtils;
 
 /**
  * ProductImage class.
@@ -361,7 +360,6 @@ class ProductImage extends AbstractBlock {
 	 */
 	protected function render( $attributes, $content, $block ) {
 		$parsed_attributes     = $this->parse_attributes( $attributes );
-		$classes_and_styles    = StyleAttributesUtils::get_classes_and_styles_by_attributes( $attributes, array(), array( 'extra_classes', 'padding' ) );
 		$post_id               = isset( $block->context['postId'] ) ? $block->context['postId'] : '';
 		$image_id              = isset( $block->context['imageId'] ) ? (int) $block->context['imageId'] : null;
 		$product               = wc_get_product( $post_id );
@@ -374,17 +372,13 @@ class ProductImage extends AbstractBlock {
 				array(
 					'wc-block-components-product-image wc-block-grid__product-image',
 					$aspect_ratio_class,
-					esc_attr( $classes_and_styles['classes'] ),
+					// Core block supports don't add this legacy class, which themes may target.
+					empty( $attributes['fontSize'] ) ? '' : 'has-font-size',
 				)
 			)
 		);
 
-		$wrapper_attributes = get_block_wrapper_attributes(
-			array(
-				'class' => esc_attr( $classes ),
-				'style' => esc_attr( $classes_and_styles['styles'] ),
-			)
-		);
+		$wrapper_attributes = get_block_wrapper_attributes( array( 'class' => esc_attr( $classes ) ) );
 
 		if ( $product ) {
 			$inner_content = $this->render_anchor(

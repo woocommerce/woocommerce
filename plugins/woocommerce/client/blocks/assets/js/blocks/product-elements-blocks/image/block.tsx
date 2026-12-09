@@ -10,7 +10,6 @@ import {
 	useProductDataContext,
 } from '@woocommerce/shared-context';
 import { useStyleProps } from '@woocommerce/base-hooks';
-import { getShadowClassesAndStyles } from '@woocommerce/base-utils';
 import { withProductDataContext } from '@woocommerce/shared-hocs';
 import { useStoreEvents } from '@woocommerce/base-context/hooks';
 import type { CSSProperties, HTMLAttributes } from 'react';
@@ -209,13 +208,8 @@ export const Block = ( props: Props ): JSX.Element | null => {
 		paddingRight,
 		paddingBottom,
 		paddingLeft,
-		...wrapperStyle
+		...imageStyle
 	} = styleProps.style;
-	// Shadow skips serialization so it lands on the image box, with its border radius.
-	const imageStyle = {
-		...wrapperStyle,
-		...getShadowClassesAndStyles( { style } ).style,
-	};
 	const innerBlocks = isValidElement< { style?: CSSProperties } >( children )
 		? cloneElement( children, {
 				style: {

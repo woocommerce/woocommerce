@@ -411,36 +411,4 @@ describe( 'Product Image Block', () => {
 			).not.toBeNull();
 		} );
 	} );
-
-	describe( 'shadow', () => {
-		test( 'puts a preset shadow on the image box, not on the image', () => {
-			const component = render(
-				<ProductDataContextProvider
-					product={ productWithImages }
-					isLoading={ false }
-				>
-					<Block
-						showProductLink={ true }
-						productId={ productWithImages.id }
-						showSaleBadge={ false }
-						saleBadgeAlign={ 'left' }
-						imageSizing={ ImageSizing.SINGLE }
-						scale="cover"
-						aspectRatio=""
-						style={ { shadow: 'var:preset|shadow|natural' } }
-					/>
-				</ProductDataContextProvider>
-			);
-
-			const imageBox = component.container.querySelector(
-				'.wc-block-components-product-image'
-			) as HTMLElement;
-			expect( imageBox.style.boxShadow ).toBe(
-				'var(--wp--preset--shadow--natural)'
-			);
-			expect(
-				component.getByTestId( 'product-image' ).style.boxShadow
-			).toBe( '' );
-		} );
-	} );
 } );

@@ -106,10 +106,22 @@ const Edit = ( {
 
 	const { product, isResolving } = useProduct( context.postId );
 
-	// The editor wrapper from useBlockProps already has the margin, so the
-	// inner image box must not get it again.
-	const { margin, ...spacingWithoutMargin } = attributes.style?.spacing ?? {};
-	const blockStyle = { ...attributes.style, spacing: spacingWithoutMargin };
+	// Core block supports style the editor wrapper from useBlockProps, as on the
+	// store. The inner image box only gets the inner container padding and the
+	// aspect ratio, so border, font size, shadow and margin are not drawn twice.
+	const {
+		fontSize,
+		borderColor,
+		style: blockStyle,
+		...imageAttributes
+	} = attributes as BlockAttributes & {
+		fontSize?: string;
+		borderColor?: string;
+	};
+	const imageStyle = {
+		dimensions: blockStyle?.dimensions,
+		spacing: { padding: blockStyle?.spacing?.padding },
+	};
 
 	return (
 		<div { ...blockProps }>
@@ -171,8 +183,8 @@ const Edit = ( {
 				</InspectorControls>
 			) }
 			<Block
-				{ ...{ ...attributes, ...context } }
-				style={ blockStyle }
+				{ ...{ ...imageAttributes, ...context } }
+				style={ imageStyle }
 				showSaleBadge={ showSaleBadge }
 				isAdmin={ true }
 				product={ product }

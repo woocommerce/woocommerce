@@ -126,17 +126,6 @@ export function getBorderClassesAndStyles( props: {
 }
 
 /**
- * Provides the inline styles for a block's shadow support attributes.
- */
-export function getShadowClassesAndStyles( props: {
-	style?: { shadow?: string } | undefined;
-} ) {
-	return {
-		style: getInlineStyles( { shadow: props.style?.shadow } ),
-	};
-}
-
-/**
  * Provides the CSS class names and inline styles for a block's spacing support
  * attributes.
  */

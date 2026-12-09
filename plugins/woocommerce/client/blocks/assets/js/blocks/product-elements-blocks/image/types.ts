@@ -40,8 +40,7 @@ export interface BlockAttributes {
 	aspectRatio: string;
 	// Block style from block supports (not React CSSProperties).
 	style?: AspectRatioStyle & {
-		shadow?: string;
-		spacing?: Record< string, unknown >;
+		spacing?: { padding?: unknown };
 	};
 }
 
