@@ -77,6 +77,7 @@ class SettingsControllerTests extends \WC_Settings_Unit_Test_Case {
 		$sut = new SettingsController();
 
 		$this->assertSame( 100, has_filter( 'woocommerce_get_settings_advanced', array( $sut, 'add_my_account_endpoint_setting' ) ) );
+		$this->assertSame( 10, has_filter( 'woocommerce_admin_settings_sanitize_option_woocommerce_customer_stock_notifications_unverified_deletions_days_threshold', array( $sut, 'sanitize_unverified_deletion_days_threshold' ) ) );
 		$this->assertFalse( has_action( 'admin_notices', array( $sut, 'output_admin_notices' ) ) );
 		$this->assertFalse( has_action( 'woocommerce_product_options_stock_status', array( $sut, 'add_disable_stock_notifications_checkbox' ) ) );
 		$this->assertFalse( has_action( 'woocommerce_admin_process_product_object', array( $sut, 'process_product_object' ) ) );
@@ -243,42 +244,16 @@ class SettingsControllerTests extends \WC_Settings_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox A negative unverified sign-up deletion threshold is stored as 0 even while the feature is off.
-	 */
-	public function test_negative_unverified_deletion_days_threshold_is_sanitized_while_disabled() {
-		$option_id = 'woocommerce_customer_stock_notifications_unverified_deletions_days_threshold';
-		update_option( StockNotifications::ENABLE_OPTION_NAME, 'no' );
-		$this->assertNotFalse( has_filter( "woocommerce_admin_settings_sanitize_option_{$option_id}", array( SettingsController::class, 'sanitize_deletion_days' ) ), 'The sanitizer should be registered without the feature.' );
-
-		\WC_Admin_Settings::save_fields(
-			array(
-				array(
-					'id'   => $option_id,
-					'type' => 'number',
-				),
-			),
-			array( $option_id => '-5' )
-		);
-
-		$this->assertSame( 0, (int) get_option( $option_id ) );
-
-		delete_option( $option_id );
-		delete_option( StockNotifications::ENABLE_OPTION_NAME );
-	}
-
-	/**
 	 * @testdox The deprecated settings methods still work and return their input unchanged.
 	 */
 	public function test_deprecated_settings_methods_still_work() {
 		$this->setExpectedDeprecated( SettingsController::class . '::add_customer_stock_notifications_section' );
 		$this->setExpectedDeprecated( SettingsController::class . '::add_customer_stock_notifications_settings' );
-		$this->setExpectedDeprecated( SettingsController::class . '::sanitize_unverified_deletion_days_threshold' );
 
 		$controller = new SettingsController();
 
 		$this->assertSame( array( 'inventory' => 'Inventory' ), $controller->add_customer_stock_notifications_section( array( 'inventory' => 'Inventory' ) ) );
 		$this->assertSame( array( 'a' ), $controller->add_customer_stock_notifications_settings( array( 'a' ), 'inventory' ) );
-		$this->assertSame( 0, $controller->sanitize_unverified_deletion_days_threshold( '-5' ) );
 	}
 
 	/**

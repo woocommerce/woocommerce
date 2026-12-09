@@ -20,6 +20,8 @@ class SettingsController {
 		// Add the My Account endpoint setting to the Advanced tab.
 		add_filter( 'woocommerce_get_settings_advanced', array( $this, 'add_my_account_endpoint_setting' ), 100, 2 );
 
+		add_filter( 'woocommerce_admin_settings_sanitize_option_woocommerce_customer_stock_notifications_unverified_deletions_days_threshold', array( $this, 'sanitize_unverified_deletion_days_threshold' ) );
+
 		// The product edit hooks stay admin-only: process_product_object() reads $_POST and
 		// checks an admin nonce, so it must not run for cron or CLI code that fires the hook.
 		if ( ! is_admin() ) {
@@ -198,9 +200,11 @@ class SettingsController {
 	}
 
 	/**
-	 * Sanitize the unverified sign-up deletion threshold.
+	 * Store negative values of the unverified sign-up deletion threshold as 0, which turns the cleanup off.
 	 *
-	 * @deprecated 11.5.0 Use SettingsController::sanitize_deletion_days() instead.
+	 * An empty value is kept as is, since it also means off.
+	 *
+	 * @internal
 	 *
 	 * @since 11.3.0
 	 *
@@ -208,24 +212,6 @@ class SettingsController {
 	 * @return mixed
 	 */
 	public function sanitize_unverified_deletion_days_threshold( $value ) {
-		wc_deprecated_function( __METHOD__, '11.5.0', __CLASS__ . '::sanitize_deletion_days()' );
-		return self::sanitize_deletion_days( $value );
-	}
-
-	/**
-	 * Store negative values of the unverified sign-up deletion threshold as 0, which turns the cleanup off.
-	 *
-	 * An empty value is kept as is, since it also means off. Hooked by StockNotifications::register(),
-	 * since the field is saved from Inventory even while the feature is off.
-	 *
-	 * @internal
-	 *
-	 * @since 11.5.0
-	 *
-	 * @param mixed $value The value about to be saved.
-	 * @return mixed
-	 */
-	public static function sanitize_deletion_days( $value ) {
 		if ( null === $value || '' === $value ) {
 			return $value;
 		}
