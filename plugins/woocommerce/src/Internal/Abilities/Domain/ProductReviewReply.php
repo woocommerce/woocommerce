@@ -140,7 +140,7 @@ class ProductReviewReply extends ActionableAbility {
 	}
 
 	/**
-	 * Add the reply, then give the object its stored values, so syncs get the reply ID.
+	 * Add the reply, then give the object its stored values, so the after-save callbacks get the reply ID.
 	 *
 	 * @param \WP_Comment $subject New reply.
 	 * @return null|\WP_Error

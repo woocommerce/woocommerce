@@ -7,7 +7,9 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Tests\Internal\Abilities\Domain;
 
+use Automattic\WooCommerce\Abilities\AfterSaveContext;
 use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
+use Automattic\WooCommerce\Abilities\ValidationContext;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ProductReviewUpdate;
 use Automattic\WooCommerce\Tests\Internal\Abilities\ExtensibleAbilitiesTestTrait;
 
@@ -440,7 +442,7 @@ class ProductReviewUpdateTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should write a sent extension field in a sync, roll back the status and the cache when a validator or a sync refuses, and report a trash move like a delete.
+	 * @testdox Should write a sent extension field after the save, roll back the status and the cache when the field refuses or its write fails, and report a trash move like a delete.
 	 */
 	public function test_writes_extension_fields(): void {
 		$id  = $this->review( 'approved' );
@@ -449,14 +451,23 @@ class ProductReviewUpdateTest extends \WC_Unit_Test_Case {
 			static function () use ( &$log ) {
 				ExtensibleAbilities::register_field(
 					array(
-						'resource'      => 'product_review',
-						'namespace'     => 'test-ext',
-						'field'         => 'label',
-						'output_schema' => array( 'type' => 'string' ),
-						'input_schema'  => array( 'type' => 'string' ),
-						'get_callback'  => static function ( \WP_Comment $review ) {
+						'resource'            => 'product_review',
+						'namespace'           => 'test-ext',
+						'field'               => 'label',
+						'output_schema'       => array( 'type' => 'string' ),
+						'input_schema'        => array( 'type' => 'string' ),
+						'get_callback'        => static function ( \WP_Comment $review ) {
 							$label = get_comment_meta( $review->comment_ID, '_test_label', true );
 							return '' === $label ? null : $label;
+						},
+						'validate_callback'   => static fn( \WP_Comment $review, string $label ) => 'refused' === $label ? new \WP_Error( 'refused', 'Refused.' ) : null,
+						'after_save_callback' => static function ( \WP_Comment $review, string $label ) {
+							update_comment_meta( (int) $review->comment_ID, '_test_label', $label );
+							if ( 'fail' === get_comment_meta( $review->comment_ID, '_test_label', true ) ) {
+								wp_count_comments( (int) $review->comment_post_ID );
+								return new \WP_Error( 'write_failed', 'The write failed.' );
+							}
+							return null;
 						},
 					)
 				);
@@ -464,29 +475,21 @@ class ProductReviewUpdateTest extends \WC_Unit_Test_Case {
 					array(
 						'resource'  => 'product_review',
 						'namespace' => 'test-ext',
-						'callback'  => static function ( \WP_Comment $review, array $context ) use ( &$log ) {
-							if ( $context['deleting'] ) {
+						'callback'  => static function ( ValidationContext $context ) use ( &$log ) {
+							if ( $context->deleting() ) {
 								$log[] = 'deleting';
 							}
-							return 'refused' === ( $context['fields'][ $review ]['label'] ?? null ) ? new \WP_Error( 'refused', 'Refused.' ) : null;
+							return null;
 						},
 					)
 				);
-				ExtensibleAbilities::register_sync(
+				ExtensibleAbilities::register_after_save(
 					array(
 						'resource'  => 'product_review',
 						'namespace' => 'test-ext',
-						'callback'  => static function ( array $saved, array $context ) use ( &$log ) {
-							foreach ( $context['trashed'] as $review ) {
+						'callback'  => static function ( AfterSaveContext $context ) use ( &$log ) {
+							foreach ( $context->trashed() as $review ) {
 								$log[] = 'trashed ' . $review->comment_ID;
-							}
-							foreach ( $saved as $review ) {
-								$label = $context['fields'][ $review ]['label'] ?? null;
-								update_comment_meta( $review->comment_ID, '_test_label', $label );
-								if ( 'fail' === get_comment_meta( $review->comment_ID, '_test_label', true ) ) {
-									wp_count_comments( (int) $review->comment_post_ID );
-									return new \WP_Error( 'sync_failed', 'The sync failed.' );
-								}
 							}
 							return null;
 						},
@@ -511,10 +514,10 @@ class ProductReviewUpdateTest extends \WC_Unit_Test_Case {
 		$this->assertSame( 'kept', $saved['review']['extensions']['test-ext']['label'] );
 		$this->assertSame( 'kept', get_comment_meta( $id, '_test_label', true ) );
 		$this->assertSame( 'test-ext:refused', $refused->get_error_code() );
-		$this->assertSame( 'sync_failed', $failed->get_error_code() );
+		$this->assertSame( 'write_failed', $failed->get_error_code() );
 		$this->assertSame( '0', get_comment( $id )->comment_approved, 'The refused calls changed no status, also in the cache.' );
 		$this->assertSame( $pending, \WC_Comments::get_products_reviews_pending_moderation_counter(), 'The rollback keeps the count of reviews pending moderation.' );
-		$this->assertSame( get_comment_count( $this->product_id )['awaiting_moderation'], wp_count_comments( $this->product_id )->moderated, 'The rollback drops the comment counts that the sync cached.' );
+		$this->assertSame( get_comment_count( $this->product_id )['awaiting_moderation'], wp_count_comments( $this->product_id )->moderated, 'The rollback drops the comment counts that the field write cached.' );
 		$this->assertSame( 'kept', get_comment_meta( $id, '_test_label', true ) );
 
 		$mixed   = $call( 'trash', 'kept' );
@@ -526,6 +529,6 @@ class ProductReviewUpdateTest extends \WC_Unit_Test_Case {
 		);
 		$this->assertSame( 'woocommerce_ability_product_review_trash_with_extensions', $mixed->get_error_code() );
 		$this->assertTrue( $trashed['changed'] );
-		$this->assertSame( array( 'deleting', 'trashed ' . $id ), $log, 'The validator sees the trash move as a delete, and the sync gets the review as trashed, not saved.' );
+		$this->assertSame( array( 'deleting', 'trashed ' . $id ), $log, 'The validator sees the trash move as a delete, and the after-save callback gets the review as trashed, not saved.' );
 	}
 }

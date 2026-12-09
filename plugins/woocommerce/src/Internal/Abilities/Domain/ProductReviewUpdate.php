@@ -54,7 +54,7 @@ class ProductReviewUpdate extends ActionableAbility {
 	private array $trashing = array();
 
 	/**
-	 * The review when the call moved it to the trash, for the syncs.
+	 * The review when the call moved it to the trash, for the after-save callbacks.
 	 *
 	 * @var \WP_Comment[]
 	 */
@@ -205,7 +205,7 @@ class ProductReviewUpdate extends ActionableAbility {
 	}
 
 	/**
-	 * Move the review to its new status, then give the object its stored values, so syncs get the stored state.
+	 * Move the review to its new status, then give the object its stored values, so the after-save callbacks get the stored state.
 	 * A review leaves the trash or spam through WordPress's untrash and unspam first, so the trash metadata is
 	 * cleared and spam filters such as Akismet learn from the correction.
 	 *
