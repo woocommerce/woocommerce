@@ -172,7 +172,7 @@ export const Inspector = ( {
 						/>
 					</ToolsPanelItem>
 					<ToolsPanelItem
-						label={ __( 'Product counts', 'woocommerce' ) }
+						label={ __( 'Show product counts', 'woocommerce' ) }
 						hasValue={ () =>
 							showCounts !==
 							metadata.attributes.showCounts.default
@@ -186,7 +186,7 @@ export const Inspector = ( {
 						isShownByDefault={ true }
 					>
 						<ToggleControl
-							label={ __( 'Product counts', 'woocommerce' ) }
+							label={ __( 'Show product counts', 'woocommerce' ) }
 							checked={ showCounts }
 							onChange={ ( value ) =>
 								setAttributes( { showCounts: value } )
