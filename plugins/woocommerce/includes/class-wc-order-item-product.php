@@ -578,15 +578,13 @@ class WC_Order_Item_Product extends WC_Order_Item {
 	 * @return string
 	 */
 	private function get_tax_status_from_paid_order( WC_Order $order ): string {
-		$taxes = $this->get_taxes();
-		if ( ! empty( $taxes['total'] ) ) {
+		if ( ! empty( $this->get_charged_rate_ids( $this->get_taxes() ) ) ) {
 			return ProductTaxStatus::TAXABLE;
 		}
 
 		$shipping_rate_ids = array();
 		foreach ( $order->get_shipping_methods() as $shipping_item ) {
-			$shipping_taxes    = $shipping_item->get_taxes();
-			$shipping_rate_ids = array_merge( $shipping_rate_ids, array_map( 'absint', array_keys( $shipping_taxes['total'] ?? array() ) ) );
+			$shipping_rate_ids = array_merge( $shipping_rate_ids, $this->get_charged_rate_ids( $shipping_item->get_taxes() ) );
 		}
 		if ( empty( $shipping_rate_ids ) ) {
 			return ProductTaxStatus::NONE;
@@ -610,13 +608,33 @@ class WC_Order_Item_Product extends WC_Order_Item {
 			if ( ! ( $item instanceof self ) || $tax_class !== $item->get_tax_class() ) {
 				continue;
 			}
-			$item_taxes = $item->get_taxes();
-			if ( ! empty( $item_taxes['total'] ) ) {
+			if ( ! empty( $this->get_charged_rate_ids( $item->get_taxes() ) ) ) {
 				return ProductTaxStatus::NONE;
 			}
 		}
 
 		return ProductTaxStatus::SHIPPING;
+	}
+
+	/**
+	 * Get the IDs of the tax rates an order item was charged.
+	 *
+	 * The admin order screen saves an empty amount under every rate of the order on the items that
+	 * were not charged that rate, so a rate counts only when it has an amount. A 0% rate has "0".
+	 *
+	 * @param array $taxes Taxes of a product or shipping item, as returned by its get_taxes().
+	 * @return int[]
+	 */
+	private function get_charged_rate_ids( array $taxes ): array {
+		$rate_ids = array();
+		$amounts  = is_array( $taxes['total'] ?? null ) ? $taxes['total'] : array();
+		foreach ( $amounts as $rate_id => $amount ) {
+			if ( is_scalar( $amount ) && '' !== (string) $amount ) {
+				$rate_ids[] = absint( $rate_id );
+			}
+		}
+
+		return $rate_ids;
 	}
 
 	/**

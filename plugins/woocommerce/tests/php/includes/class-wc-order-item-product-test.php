@@ -1117,6 +1117,53 @@ class WC_Order_Item_Product_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox On a paid order, an older untaxed line stays untaxed when the admin order screen saves the items before recalculating.
+	 */
+	public function test_paid_order_older_untaxed_line_stays_untaxed_after_admin_items_save(): void {
+		require_once WC_ABSPATH . 'includes/admin/wc-admin-functions.php';
+
+		$rates   = $this->enable_taxes();
+		$product = $this->create_taxed_product( ProductTaxStatus::SHIPPING, '' );
+		$order   = wc_create_order();
+		$this->add_older_line( $order, $product, array() );
+		$this->add_shipping_line( $order, 5, array( $rates['standard'] => '1' ) );
+		$order       = $this->save_and_reload( $order, OrderStatus::PROCESSING );
+		$item_id     = $this->get_line_for_product( $order, $product )->get_id();
+		$shipping_id = current( $order->get_shipping_methods() )->get_id();
+
+		// The screen has one tax input per rate of the order on every row, so the line posts an empty amount for the shipping rate.
+		wc_save_order_items(
+			$order->get_id(),
+			array(
+				'order_item_id'        => array( $item_id ),
+				'order_item_name'      => array( $item_id => $product->get_name() ),
+				'order_item_qty'       => array( $item_id => '1' ),
+				'order_item_tax_class' => array( $item_id => '' ),
+				'line_total'           => array( $item_id => '100' ),
+				'line_subtotal'        => array( $item_id => '100' ),
+				'line_tax'             => array( $item_id => array( $rates['standard'] => '' ) ),
+				'line_subtotal_tax'    => array( $item_id => array( $rates['standard'] => '' ) ),
+				'shipping_method_id'   => array( $shipping_id ),
+				'shipping_method'      => array( $shipping_id => 'flat_rate' ),
+				'shipping_cost'        => array( $shipping_id => '5' ),
+				'shipping_taxes'       => array( $shipping_id => array( $rates['standard'] => '1' ) ),
+			)
+		);
+
+		$order = wc_get_order( $order->get_id() );
+		$item  = $this->get_line_for_product( $order, $product );
+		$this->assertSame( array( $rates['standard'] => '' ), $item->get_taxes()['total'], 'Precondition: the save stores the empty amount under the shipping rate.' );
+
+		$order->calculate_taxes();
+		$order->calculate_totals( false );
+
+		$item = $this->get_line_for_product( $order, $product );
+		$this->assertSame( ProductTaxStatus::SHIPPING, $item->get_tax_status(), 'A rate with an empty amount should not make the line taxable.' );
+		$this->assertEquals( 0, $item->get_total_tax(), 'The line should still have no tax.' );
+		$this->assertEquals( 1, $order->get_shipping_tax(), 'The shipping tax should be kept.' );
+	}
+
+	/**
 	 * @testdox On an unpaid order, an older line follows the product's tax status on every recalculation.
 	 */
 	public function test_unpaid_order_older_line_follows_product_on_every_recalculation(): void {
