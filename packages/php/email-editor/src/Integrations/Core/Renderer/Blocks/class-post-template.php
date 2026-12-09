@@ -8,6 +8,7 @@
 declare( strict_types = 1 );
 namespace Automattic\WooCommerce\EmailEditor\Integrations\Core\Renderer\Blocks;
 
+use Automattic\WooCommerce\EmailEditor\Engine\Renderer\ContentRenderer\Preset_Variable_Resolver;
 use Automattic\WooCommerce\EmailEditor\Engine\Renderer\ContentRenderer\Rendering_Context;
 use Automattic\WooCommerce\EmailEditor\Integrations\Utils\Dom_Document_Helper;
 use Automattic\WooCommerce\EmailEditor\Integrations\Utils\Html_Processing_Helper;
@@ -92,7 +93,7 @@ class Post_Template extends Abstract_Block_Renderer {
 		$layout_width = (int) Styles_Helper::parse_value( $rendering_context->get_layout_width_without_padding() );
 
 		if ( $columns < 2 ) {
-			return $this->build_list_table( $items, $dom, $list_element, $layout_width, $this->get_block_gap( $rendering_context ) );
+			return $this->build_list_table( $items, $dom, $list_element, $parsed_block, $rendering_context, $layout_width );
 		}
 
 		return $this->build_grid_table( $items, $columns, $dom, $list_element, $layout_width );
@@ -208,18 +209,30 @@ class Post_Template extends Abstract_Block_Renderer {
 	}
 
 	/**
-	 * Read the theme's block gap as a single length. The theme stores a spacing preset as
-	 * `var(--wp--preset--spacing--40)`, which email clients drop, so the gap is read from a copy of
-	 * the theme with its variables resolved. Falls back to 16px when it isn't a usable length.
+	 * Read the space between posts as a single length: the block's own gap when the author set one,
+	 * otherwise the theme's. Both can be spacing presets, which email clients can't read: the block
+	 * stores `var:preset|spacing|40`, resolved as the preprocessors do, and the theme stores
+	 * `var(--wp--preset--spacing--40)`, read from a copy of the theme with its variables resolved.
+	 * Falls back to 16px when the gap isn't a usable length.
 	 *
+	 * @param array             $parsed_block Parsed block.
 	 * @param Rendering_Context $rendering_context Rendering context.
 	 * @return string
 	 */
-	private function get_block_gap( Rendering_Context $rendering_context ): string {
-		$block_gap = '';
-		$theme     = clone $rendering_context->get_theme_json(); // resolve_variables() changes the theme it's given.
-		if ( isset( $theme->get_raw_data()['styles'] ) ) {
-			$block_gap = \WP_Theme_JSON::resolve_variables( $theme )->get_raw_data()['styles']['spacing']['blockGap'] ?? '';
+	private function get_block_gap( array $parsed_block, Rendering_Context $rendering_context ): string {
+		$block_gap = $parsed_block['attrs']['style']['spacing']['blockGap'] ?? null;
+		if ( is_array( $block_gap ) ) {
+			$block_gap = $block_gap['top'] ?? null;
+		}
+
+		if ( is_string( $block_gap ) && '' !== $block_gap ) {
+			$block_gap = Preset_Variable_Resolver::resolve( $block_gap, Preset_Variable_Resolver::get_variables_map( $rendering_context->get_theme_json() ) );
+		} else {
+			$block_gap = '';
+			$theme     = clone $rendering_context->get_theme_json(); // resolve_variables() changes the theme it's given.
+			if ( isset( $theme->get_raw_data()['styles'] ) ) {
+				$block_gap = \WP_Theme_JSON::resolve_variables( $theme )->get_raw_data()['styles']['spacing']['blockGap'] ?? '';
+			}
 		}
 
 		$block_gap = Html_Processing_Helper::sanitize_dimension_value( $block_gap );
@@ -229,30 +242,41 @@ class Post_Template extends Abstract_Block_Renderer {
 	/**
 	 * Build a single-column (list) layout as a table with one row per post, inside the container table.
 	 *
-	 * Each post keeps its rendered markup in order, separated by the theme's block gap like the flow
-	 * layout's spacing between list items.
+	 * Each post keeps its rendered markup in order, separated by the block gap like the flow layout's
+	 * spacing between list items. The block's own styles move from the `<ul>` to the container, split
+	 * the way the Group renderer splits them: border, background and color on the table, padding and
+	 * typography on its cell.
 	 *
 	 * @param array<int, string>  $items Inner HTML of each list item.
 	 * @param Dom_Document_Helper $dom Parsed block content.
 	 * @param \DOMElement         $list_element The post-template list element (for wrapper classes).
+	 * @param array               $parsed_block Parsed block.
+	 * @param Rendering_Context   $rendering_context Rendering context.
 	 * @param int                 $layout_width Available layout width in px.
-	 * @param string              $block_gap Theme block gap (a sanitized length), used as the space between posts.
 	 * @return string List table HTML.
 	 */
-	private function build_list_table( array $items, Dom_Document_Helper $dom, \DOMElement $list_element, int $layout_width, string $block_gap ): string {
+	private function build_list_table( array $items, Dom_Document_Helper $dom, \DOMElement $list_element, array $parsed_block, Rendering_Context $rendering_context, int $layout_width ): string {
+		$block_attributes = $parsed_block['attrs'] ?? array();
+		$table_styles     = Styles_Helper::get_block_styles( $block_attributes, $rendering_context, array( 'border', 'background', 'background-color', 'color' ) );
+		$cell_styles      = Styles_Helper::get_block_styles( $block_attributes, $rendering_context, array( 'padding', 'typography' ) );
+		$block_gap        = $this->get_block_gap( $parsed_block, $rendering_context );
+		$content_width    = $layout_width - $this->get_side_padding( $cell_styles['css'] );
+
 		$rows = '';
 		foreach ( $items as $index => $item ) {
 			$cell_attrs = array(
 				'style'  => 0 === $index ? 'vertical-align: top;' : sprintf( 'padding-top: %s; vertical-align: top;', $block_gap ),
 				'valign' => 'top',
 			);
-			$rows      .= '<tr>' . Table_Wrapper_Helper::render_table_cell( $this->prepare_list_item( $item, $layout_width ), $cell_attrs ) . '</tr>';
+			$rows      .= '<tr>' . Table_Wrapper_Helper::render_table_cell( $this->prepare_list_item( $item, $content_width ), $cell_attrs ) . '</tr>';
 		}
 
 		return $this->render_container_table(
 			'<table role="presentation" style="width: 100%; border-collapse: collapse;">' . $rows . '</table>',
 			$dom,
-			$list_element
+			$list_element,
+			$table_styles['css'],
+			$cell_styles['css']
 		);
 	}
 
@@ -394,18 +418,20 @@ class Post_Template extends Abstract_Block_Renderer {
 	 * @param string              $content Row tables HTML.
 	 * @param Dom_Document_Helper $dom Parsed block content.
 	 * @param \DOMElement         $list_element The post-template list element.
+	 * @param string              $table_style Extra CSS for the container table.
+	 * @param string              $cell_style CSS for the container table's cell.
 	 * @return string
 	 */
-	private function render_container_table( string $content, Dom_Document_Helper $dom, \DOMElement $list_element ): string {
+	private function render_container_table( string $content, Dom_Document_Helper $dom, \DOMElement $list_element, string $table_style = '', string $cell_style = '' ): string {
 		$original_class = $dom->get_attribute_value( $list_element, 'class' );
 
 		$table_attrs = array(
 			'class' => trim( 'email-block-post-template ' . Html_Processing_Helper::clean_css_classes( $original_class ) ),
-			'style' => 'width: 100%; border-collapse: collapse;',
+			'style' => trim( 'width: 100%; border-collapse: collapse; ' . $table_style ),
 			'width' => '100%',
 		);
 
-		return Table_Wrapper_Helper::render_table_wrapper( $content, $table_attrs );
+		return Table_Wrapper_Helper::render_table_wrapper( $content, $table_attrs, '' !== $cell_style ? array( 'style' => $cell_style ) : array() );
 	}
 
 	/**

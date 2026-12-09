@@ -356,6 +356,55 @@ class Post_Template_Test extends \Email_Editor_Integration_Test_Case {
 	}
 
 	/**
+	 * A list layout keeps the Post Template block's own styles on the rebuilt container (background
+	 * on the table, padding on its cell), narrows images to the padded width, and spaces posts by the
+	 * block's own gap, resolving its spacing preset.
+	 */
+	public function testItAppliesListBlockStylesAndGap(): void {
+		$parsed_block = array(
+			'blockName'   => 'core/post-template',
+			'attrs'       => array(
+				'style' => array(
+					'color'   => array( 'background' => '#f0f0f0' ),
+					'spacing' => array(
+						'padding'  => array(
+							'left'  => '20px',
+							'right' => '20px',
+						),
+						'blockGap' => 'var:preset|spacing|30',
+					),
+				),
+			),
+			'innerBlocks' => array(),
+		);
+		$content      = $this->build_list(
+			array(
+				'<h2>First post</h2><img src="https://example.com/large.jpg" width="1024" height="683">',
+				'<h2>Second post</h2>',
+			),
+			1,
+			false
+		);
+
+		$rendered = $this->renderer->render( $content, $parsed_block, $this->rendering_context );
+
+		$expected = '<!--[if mso | IE]><table border="0" cellpadding="0" cellspacing="0" role="presentation" align="left" width="100%">
+		<tbody>
+			<tr>
+				<td><![endif]--><div class="email-block-layout" style=""><table border="0" cellpadding="0" cellspacing="0" role="presentation" class="email-block-post-template wp-block-post-template is-layout-flow wp-block-post-template-is-layout-flow columns-1" style="width: 100%; border-collapse: collapse; background-color:#f0f0f0;" width="100%">
+		<tbody>
+			<tr>
+				<td style="padding-left:20px;padding-right:20px;"><table role="presentation" style="width: 100%; border-collapse: collapse;"><tr><td style="vertical-align: top;" valign="top"><h2>First post</h2><img src="https://example.com/large.jpg" width="572" height="382"></td></tr><tr><td style="padding-top: 30px; vertical-align: top;" valign="top"><h2>Second post</h2></td></tr></table></td>
+			</tr>
+		</tbody>
+	</table></div><!--[if mso | IE]></td>
+			</tr>
+		</tbody>
+	</table><![endif]-->';
+		$this->assertSame( $expected, $rendered );
+	}
+
+	/**
 	 * A grid sizes every cell to an equal share of the row and fits each hoisted image to its cell,
 	 * padding a partial final row with an empty cell.
 	 */
