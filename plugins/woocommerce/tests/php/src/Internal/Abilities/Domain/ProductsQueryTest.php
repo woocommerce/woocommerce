@@ -3,8 +3,10 @@ declare( strict_types = 1 );
 
 namespace Automattic\WooCommerce\Tests\Internal\Abilities\Domain;
 
+use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
 use Automattic\WooCommerce\Enums\ProductTaxStatus;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ProductsQuery;
+use Automattic\WooCommerce\Tests\Internal\Abilities\ExtensibleAbilitiesTestTrait;
 use WC_Helper_Product;
 use WC_Unit_Test_Case;
 
@@ -12,6 +14,8 @@ use WC_Unit_Test_Case;
  * Tests for the products-query ability.
  */
 class ProductsQueryTest extends WC_Unit_Test_Case {
+
+	use ExtensibleAbilitiesTestTrait;
 
 	/**
 	 * User with permission to query products.
@@ -35,6 +39,43 @@ class ProductsQueryTest extends WC_Unit_Test_Case {
 	public function setUp(): void {
 		parent::setUp();
 		wp_set_current_user( self::$shop_manager_id );
+	}
+
+	/**
+	 * @testdox Should pass only readable products to extension prime callbacks.
+	 */
+	public function test_products_query_primes_only_readable_products(): void {
+		$readable_id = WC_Helper_Product::create_simple_product()->get_id();
+		$excluded_id = WC_Helper_Product::create_simple_product()->get_id();
+		$primed_ids  = array();
+
+		$this->enable_extensible_abilities(
+			static function () use ( &$primed_ids ) {
+				ExtensibleAbilities::register_prime(
+					array(
+						'resource'  => 'product',
+						'namespace' => 'test-ext',
+						'callback'  => static function ( array $products ) use ( &$primed_ids ) {
+							foreach ( $products as $product ) {
+								$primed_ids[] = $product->get_id();
+							}
+							return array();
+						},
+					)
+				);
+			}
+		);
+
+		$can_read = static fn( $allowed, $context, $id, $type ) => $allowed && ! ( 'product' === $type && 'read' === $context && $excluded_id === $id );
+		add_filter( 'woocommerce_rest_check_permissions', $can_read, 10, 4 );
+		try {
+			$result = ProductsQuery::execute( array() );
+		} finally {
+			remove_filter( 'woocommerce_rest_check_permissions', $can_read );
+		}
+
+		$this->assertSame( 2, $result['total'] );
+		$this->assertSame( array( $readable_id ), $primed_ids );
 	}
 
 	/**
