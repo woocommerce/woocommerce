@@ -1654,9 +1654,13 @@ class OrdersSchedulerTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox import keeps the failed record of an order whose tax lookup rows could not be written.
+	 * @testdox import keeps the failed record of an order whose $table rows could not be written.
+	 * @testWith ["stats"]
+	 *           ["taxes"]
+	 *
+	 * @param string $table Lookup table whose write fails.
 	 */
-	public function test_import_keeps_failed_order_when_the_tax_sync_does_not_land(): void {
+	public function test_import_keeps_failed_order_when_a_sync_does_not_land( string $table ): void {
 		global $wpdb;
 
 		$tax_item = new \WC_Order_Item_Tax();
@@ -1674,13 +1678,13 @@ class OrdersSchedulerTest extends WC_Unit_Test_Case {
 		OrdersScheduler::record_failed_order_import( $order->get_id() );
 
 		$suppress = $wpdb->suppress_errors( true );
-		$restore  = $this->break_next_lookup_write();
+		$restore  = $this->break_next_write( 'stats' === $table ? OrdersStatsDataStore::get_db_table_name() : TaxesDataStore::get_db_table_name() );
 		OrdersScheduler::import( $order->get_id() );
 		$restore();
 		$wpdb->suppress_errors( $suppress );
 
 		$failed = OrdersScheduler::get_failed_order_imports();
-		$this->assertContains( $order->get_id(), $failed['ids'], 'A retry whose tax sync failed again should stay on the failed imports list.' );
+		$this->assertContains( $order->get_id(), $failed['ids'], 'A retry whose sync failed again should stay on the failed imports list.' );
 	}
 
 	/**
@@ -1805,16 +1809,16 @@ class OrdersSchedulerTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * Make the next write to the tax lookup table fail, the way a database error would.
+	 * Make the next write to a lookup table fail, the way a database error would.
 	 *
+	 * @param string $table_name Lookup table name.
 	 * @return callable Restores normal writes.
 	 */
-	private function break_next_lookup_write(): callable {
-		$table_name = TaxesDataStore::get_db_table_name();
-		$broken     = false;
+	private function break_next_write( string $table_name ): callable {
+		$broken = false;
 
 		$filter = function ( $query ) use ( &$broken, $table_name ) {
-			if ( $broken || 0 !== strpos( $query, "REPLACE INTO {$table_name}" ) ) {
+			if ( $broken || ! preg_match( '/^REPLACE INTO `?' . preg_quote( $table_name, '/' ) . '`? /', $query ) ) {
 				return $query;
 			}
 
