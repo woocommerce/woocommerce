@@ -68,7 +68,7 @@ class WC_Analytics_Tracking {
 	 *
 	 * @var string[]
 	 */
-	const SERVER_EVENT_PROPERTIES = array( 'order_id', Found_From::PROPERTY, 'trigger' );
+	const SERVER_EVENT_PROPERTIES = array( 'order_id', Found_From::PROPERTY, 'cart_trigger' );
 
 	/**
 	 * Maximum number of events a single client request may record.

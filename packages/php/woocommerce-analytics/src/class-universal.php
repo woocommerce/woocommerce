@@ -195,9 +195,9 @@ class Universal {
 			'remove_from_cart',
 			$this->get_cart_checkout_event_properties(
 				array(
-					'pi'      => (int) $item['product_id'],
-					'pq'      => (int) $item['quantity'],
-					'trigger' => $this->get_cart_trigger(),
+					'pi'           => (int) $item['product_id'],
+					'pq'           => (int) $item['quantity'],
+					'cart_trigger' => $this->get_cart_trigger(),
 				)
 			)
 		);
@@ -251,9 +251,9 @@ class Universal {
 				'add_to_cart',
 				$this->get_cart_checkout_event_properties(
 					array(
-						'pi'      => $product_id,
-						'pq'      => round( $quantity - $old_quantity, WC_ROUNDING_PRECISION ),
-						'trigger' => $this->get_cart_trigger(),
+						'pi'           => $product_id,
+						'pq'           => round( $quantity - $old_quantity, WC_ROUNDING_PRECISION ),
+						'cart_trigger' => $this->get_cart_trigger(),
 					) + Found_From::cart_item_props( $cart, $cart_item_key )
 				)
 			);
@@ -266,9 +266,9 @@ class Universal {
 				'remove_from_cart',
 				$this->get_cart_checkout_event_properties(
 					array(
-						'pi'      => $product_id,
-						'pq'      => round( $old_quantity - $quantity, WC_ROUNDING_PRECISION ),
-						'trigger' => $this->get_cart_trigger(),
+						'pi'           => $product_id,
+						'pq'           => round( $old_quantity - $quantity, WC_ROUNDING_PRECISION ),
+						'cart_trigger' => $this->get_cart_trigger(),
 					)
 				)
 			);
@@ -518,9 +518,9 @@ class Universal {
 			'add_to_cart',
 			$this->get_cart_checkout_event_properties(
 				array(
-					'pi'      => $product_id,
-					'pq'      => $quantity,
-					'trigger' => $this->get_cart_trigger(),
+					'pi'           => $product_id,
+					'pq'           => $quantity,
+					'cart_trigger' => $this->get_cart_trigger(),
 				) + Found_From::cart_item_props( WC()->cart, $cart_item_key )
 			)
 		);

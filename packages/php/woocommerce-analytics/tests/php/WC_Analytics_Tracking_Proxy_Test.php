@@ -328,14 +328,14 @@ class WC_Analytics_Tracking_Proxy_Test extends BaseTestCase {
 			'add_to_cart',
 			array(
 				'visitor_id_source' => 'tk_ai',
-				'trigger'           => 'form',
+				'cart_trigger'      => 'form',
 			)
 		);
 		$props = $this->get_queued_pixel_props();
 
 		$this->assertMatchesRegularExpression( '/^[0-9a-f]{16}$/', $props['_ui'] ?? '' );
 		$this->assertSame( 'ip_hash', $props['visitor_id_source'] ?? null );
-		$this->assertArrayNotHasKey( 'trigger', $props, 'Only server-fired cart events set `trigger`.' );
+		$this->assertArrayNotHasKey( 'cart_trigger', $props, 'Only server-fired cart events set `cart_trigger`.' );
 	}
 
 	/**

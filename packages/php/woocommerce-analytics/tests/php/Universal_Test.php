@@ -940,7 +940,7 @@ class Universal_Test extends BaseTestCase {
 	 * @param array       $get        Query args.
 	 * @param string|null $rest_route REST route, or null for a non-REST request.
 	 * @param bool        $ajax       Whether the request is an AJAX request.
-	 * @param string      $expected   Expected `trigger`.
+	 * @param string      $expected   Expected `cart_trigger`.
 	 */
 	public function test_cart_events_carry_the_trigger( string $method, array $get, ?string $rest_route, bool $ajax, string $expected ): void {
 		$_COOKIE['tk_ai']          = 'test-visitor-id-1234567890ab';
@@ -980,7 +980,7 @@ class Universal_Test extends BaseTestCase {
 			),
 			array_column( $props, '_en' )
 		);
-		$this->assertSame( array( $expected, $expected, $expected, $expected ), array_column( $props, 'trigger' ) );
+		$this->assertSame( array( $expected, $expected, $expected, $expected ), array_column( $props, 'cart_trigger' ) );
 	}
 
 	/**
