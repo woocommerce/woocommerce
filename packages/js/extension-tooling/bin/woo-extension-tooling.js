@@ -18,7 +18,21 @@ const commands = [
 ];
 const [ command, ...args ] = process.argv.slice( 2 );
 
-if ( commands.includes( command ) ) {
+if ( command === 'local-ci-plan' || command === 'local-ci-run' ) {
+	const localCi = require( '../src/local-ci' );
+	try {
+		if ( command === 'local-ci-plan' ) {
+			process.stdout.write(
+				JSON.stringify( localCi.plan( args ) ) + '\n'
+			);
+		} else {
+			localCi.run( args );
+		}
+	} catch ( error ) {
+		process.stderr.write( `${ error.message }\n` );
+		process.exitCode = 1;
+	}
+} else if ( commands.includes( command ) ) {
 	const result = spawnSync(
 		'bash',
 		[ path.join( __dirname, `${ command }.sh` ), ...args ],
@@ -33,7 +47,11 @@ if ( commands.includes( command ) ) {
 			result.status ?? 128 + constants.signals[ result.signal ];
 	}
 } else {
-	const output = `Usage: woo-extension-tooling <${ commands.join( ' | ' ) }> [args]\n`;
+	const output = `Usage: woo-extension-tooling <${ [
+		...commands,
+		'local-ci-plan',
+		'local-ci-run',
+	].join( ' | ' ) }> [args]\n`;
 	if ( ! command || command === '--help' || command === '-h' ) {
 		process.stdout.write( output );
 	} else {

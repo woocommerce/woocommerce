@@ -62,6 +62,14 @@ Set `EXTENSION_TOOLING_BIN` to the absolute path of that `bin` directory. The in
 
 The Bash ZIP command works without Node.js when `config.woo.zip.build` is empty and the extension's staging hook and Composer scripts, if present, also work on that host.
 
+## Local CI
+
+The shared PR workflows and `gh local-ci` use the same job names. From the extension root, `woo-extension-tooling local-ci-plan --base-ref <merge-base-sha> --base-sha <pr-base-sha>` prints the supported jobs for the committed diff. Omit the ref arguments to list all eligible jobs. The planner uses `.github/paths-filter.yml` and the normalized `config.woo`. Install the tooling before invoking it with `pnpm exec`, or use `pnpm dlx --package=@woocommerce/extension-tooling@<pinned-version> woo-extension-tooling` on a clean checkout.
+
+Use the JSON output format in `.github/local-ci.json`. Each job has `name`, `type`, `project`, `path`, and `command`, plus `phpVersion` for jobs that require PHP. Map `phpVersion` to `/phpVersion` in `plan.fields.attributes` and match it in the rules for each PHP runtime. Pass the planner's `{command}` as one argument to `woo-extension-tooling local-ci-run` using array-form commands. Put jobs that install Composer dependencies in the same `serial` group so they do not install to the same vendor directory concurrently.
+
+Enable a rule only when its job environment has the required tools, using a pinned Docker image for PHP matrices with different versions. JavaScript uses the extension's Node and pnpm pins. Spelling and workflow lint require typos 1.51.1 and actionlint 1.7.12. Keep `--coverage` in the extension's `test:js` script when it publishes a coverage report so the planner leaves that frontend job to GitHub Actions. PHPStan jobs that use private stubs also stay in Actions.
+
 ## Playwright configuration defaults
 
 Use the shared defaults in `tests/e2e/playwright.config.js` with the extension's installed Playwright. The helper supplies the browser site URL, CI retries, focused-test checks, failure artifacts, timeouts, and reporters. Pass paths relative to your Playwright config or absolute paths. Omit `jsonReport` for suites that produce only HTML reports.
