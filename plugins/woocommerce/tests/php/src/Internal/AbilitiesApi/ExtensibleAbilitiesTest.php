@@ -5136,7 +5136,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should give the syncs each order deleted with the order once, with all its items, and leave out an order that survives.
+	 * @testdox Should give the syncs each order deleted with the order once, with all its items and refunds, and leave out an order that survives.
 	 *
 	 * @dataProvider provider_plugin_deletes
 	 *
@@ -5168,15 +5168,28 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 			$child  = self::create_order_with_every_item_type();
 			$child->set_parent_id( $order->get_id() );
 			$child->save();
-			$other    = self::create_order_with_every_item_type();
-			$order_id = $order->get_id();
-			$other_id = $other->get_id();
-			$expected = array( $order, $refund );
+			$other        = self::create_order_with_every_item_type();
+			$other_refund = wc_create_refund(
+				array(
+					'order_id'   => $other->get_id(),
+					'amount'     => 1,
+					'line_items' => array(
+						array_key_first( $other->get_items() ) => array(
+							'qty'          => 1,
+							'refund_total' => 1,
+						),
+					),
+				)
+			);
+			$order_id     = $order->get_id();
+			$other_id     = $other->get_id();
+			$expected     = array( $order, $refund );
 			if ( $hpos ) {
 				$expected[] = $child;
 			}
 			if ( $other_is_gone ) {
 				$expected[] = $other;
+				$expected[] = $other_refund;
 			}
 			$expected_items = array();
 			foreach ( $expected as $expected_order ) {

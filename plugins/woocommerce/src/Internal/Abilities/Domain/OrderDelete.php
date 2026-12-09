@@ -269,8 +269,18 @@ class OrderDelete extends ActionableAbility {
 			if ( get_current_blog_id() !== $blog_id ) {
 				return;
 			}
-			if ( $order instanceof \WC_Abstract_Order && $order->get_id() > 0 && ! array_key_exists( $order->get_id(), $before ) ) {
-				$before[ $order->get_id() ] = self::copy_with_items( $order );
+			if ( ! $order instanceof \WC_Abstract_Order || $order->get_id() <= 0 || array_key_exists( $order->get_id(), $before ) ) {
+				return;
+			}
+			// The HPOS refund store fires no hook, so take the children while they still exist.
+			$children = $order instanceof \WC_Order ? array_filter( array_map( 'wc_get_order', self::get_child_ids( $order ) ) ) : array();
+			foreach ( array_merge( array( $order ), $children ) as $other ) {
+				$id = $other->get_id();
+				if ( ! array_key_exists( $id, $before ) ) {
+					$copy = self::copy_with_items( $other );
+					// An item filter can delete the order again, so keep the copy a nested call took first.
+					$before[ $id ] = $before[ $id ] ?? $copy;
+				}
 			}
 		};
 		// wp_delete_post() on an order post skips the order store hooks.
