@@ -7,6 +7,8 @@ interface Window {
 	WooCommerceEmailEditor: {
 		current_post_type: string;
 		current_post_id: string;
+		/** Set when the email opens in the standard post editor with the experimental email editor plugin. */
+		editor_plugin_mode?: boolean;
 		email_types: {
 			value: string;
 			label: string;

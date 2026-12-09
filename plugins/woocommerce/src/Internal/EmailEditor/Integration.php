@@ -80,11 +80,11 @@ class Integration {
 	private ?\WC_Email $wc_email_instance = null;
 
 	/**
-	 * Whether the email editor page has been rendered.
+	 * Whether the email editor replaced the standard post editor, or null before the editor loads.
 	 *
-	 * @var bool
+	 * @var bool|null
 	 */
-	private bool $editor_rendered = false;
+	private ?bool $replaces_editor = null;
 
 	/**
 	 * Constructor.
@@ -157,6 +157,7 @@ class Integration {
 		add_filter( 'woocommerce_email_editor_post_types', array( $this, 'add_email_post_type' ) );
 		add_filter( 'woocommerce_is_email_editor_page', array( $this, 'is_editor_page' ), 10, 1 );
 		add_filter( 'replace_editor', array( $this, 'replace_editor' ), 10, 2 );
+		add_action( 'load-post.php', array( $this, 'redirect_email_template_edit_link' ) );
 		add_filter( 'woocommerce_email_editor_send_preview_email_rendered_data', array( $this, 'update_send_preview_email_rendered_data' ), 10, 2 );
 		add_filter( 'woocommerce_email_editor_send_preview_email_personalizer_context', array( $this, 'update_send_preview_email_personalizer_context' ) );
 		add_filter( 'woocommerce_email_editor_preview_post_template_html', array( $this, 'update_preview_post_template_html_data' ), 100, 1 );
@@ -312,15 +313,77 @@ class Integration {
 			// the `replace_editor` filter, and plugins call it from admin_enqueue_scripts,
 			// which admin-header.php fires mid-render. Rendering again would echo a second
 			// editor container inside <head> and break the page.
-			if ( $this->editor_rendered ) {
-				return true;
+			if ( null === $this->replaces_editor ) {
+				$this->maybe_refresh_scratchpad( $post );
+				$this->load_editor( $post );
 			}
-			$this->editor_rendered = true;
-			$this->maybe_refresh_scratchpad( $post );
-			$this->editor_page_renderer->render();
-			return true;
+			return (bool) $this->replaces_editor;
 		}
 		return $replace;
+	}
+
+	/**
+	 * In plugin mode the post editor writes `post.php?post=<template post ID>` into the address bar once
+	 * a template is saved, and post.php rejects templates. Send that link to the email template page.
+	 *
+	 * @internal
+	 */
+	public function redirect_email_template_edit_link(): void {
+		if ( ! $this->is_editor_plugin_mode() ) {
+			return;
+		}
+		// phpcs:disable WordPress.Security.NonceVerification.Recommended -- Read-only request to open the editor.
+		$post_id = isset( $_GET['post'] ) ? absint( $_GET['post'] ) : 0;
+		$action  = isset( $_GET['action'] ) ? sanitize_key( wp_unslash( $_GET['action'] ) ) : '';
+		// phpcs:enable WordPress.Security.NonceVerification.Recommended
+		$post = 'edit' === $action && $post_id ? get_post( $post_id ) : null;
+		if ( ! $post instanceof WP_Post ) {
+			return;
+		}
+
+		$url = $this->editor_page_renderer->get_editor_plugin_template_url( $post );
+		if ( null !== $url && wp_safe_redirect( $url ) ) {
+			exit;
+		}
+	}
+
+	/**
+	 * Render the email editor page, or load the email editor plugin into the standard post editor.
+	 * Records whether the editor is replaced before rendering, so the re-entrant filter call gets the same answer.
+	 *
+	 * @param WP_Post $post The edited email post.
+	 */
+	private function load_editor( WP_Post $post ): void {
+		if ( ! $this->is_editor_plugin_mode() ) {
+			$this->replaces_editor = true;
+			$this->editor_page_renderer->render();
+			return;
+		}
+
+		$template              = $this->editor_page_renderer->get_editor_plugin_template();
+		$this->replaces_editor = null !== $template;
+		if ( null !== $template ) {
+			$this->editor_page_renderer->render_editor_plugin_template( $template );
+			return;
+		}
+		$this->editor_page_renderer->load_editor_plugin( $post );
+	}
+
+	/**
+	 * Whether emails open in the standard post editor with the email editor plugin instead of the standalone email editor.
+	 */
+	private function is_editor_plugin_mode(): bool {
+		/**
+		 * Filters whether emails open in the standard post editor with the experimental email editor plugin.
+		 *
+		 * The plugin covers only a part of the email editor. This filter is for testing it and will be removed.
+		 *
+		 * @internal
+		 * @since 11.5.0
+		 *
+		 * @param bool $is_plugin_mode Whether to use the email editor plugin. Default false.
+		 */
+		return true === apply_filters( 'woocommerce_email_editor_experimental_plugin_mode', false );
 	}
 
 	/**

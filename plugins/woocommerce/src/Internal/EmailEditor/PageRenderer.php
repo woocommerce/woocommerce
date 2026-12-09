@@ -75,6 +75,111 @@ class PageRenderer {
 	}
 
 	/**
+	 * Load the experimental email editor plugin into the standard post editor.
+	 *
+	 * @param \WP_Post $post The edited email post.
+	 */
+	public function load_editor_plugin( \WP_Post $post ): void {
+		$this->with_editor_plugin_data(
+			function () use ( $post ) {
+				$this->assets_manager->load_editor_plugin_assets( $post, 'wc-admin-email-editor-integration' );
+			}
+		);
+	}
+
+	/**
+	 * Get the email template the request asks to edit. The post editor screen can't open templates,
+	 * because their IDs are strings, so in plugin mode they open on the email editor page.
+	 *
+	 * @return \WP_Block_Template|null The requested email template, or null when the request is for the email.
+	 */
+	public function get_editor_plugin_template(): ?\WP_Block_Template {
+		$template_id = isset( $_GET['template'] ) ? sanitize_text_field( wp_unslash( $_GET['template'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only request to open the editor; WP-admin checks the user can edit the post.
+		if ( '' === $template_id ) {
+			return null;
+		}
+		$template = $this->get_edited_item( $template_id, 'wp_template' );
+		return $template instanceof \WP_Block_Template ? $template : null;
+	}
+
+	/**
+	 * Get the template page link for a saved email template, or null when the post is not one.
+	 * The link opens the template through an email post, like the "Edit template" link on the email listing.
+	 *
+	 * @param \WP_Post $post The post the request asks to edit.
+	 * @return string|null The template page link.
+	 */
+	public function get_editor_plugin_template_url( \WP_Post $post ): ?string {
+		if ( 'wp_template' !== $post->post_type ) {
+			return null;
+		}
+		$template = $this->get_edited_item( get_stylesheet() . '//' . $post->post_name, 'wp_template' );
+		if ( ! $template instanceof \WP_Block_Template || $template->wp_id !== $post->ID ) {
+			return null;
+		}
+
+		$email_post_ids = get_posts(
+			array(
+				'post_type'   => Integration::EMAIL_POST_TYPE,
+				'post_status' => 'any',
+				'numberposts' => 1,
+				'fields'      => 'ids',
+			)
+		);
+		if ( empty( $email_post_ids ) ) {
+			return null;
+		}
+
+		return add_query_arg(
+			array(
+				'post'     => $email_post_ids[0],
+				'action'   => 'edit',
+				'template' => rawurlencode( $template->id ),
+			),
+			admin_url( 'post.php' )
+		);
+	}
+
+	/**
+	 * Render the standard post editor with the experimental email editor plugin for an email template.
+	 *
+	 * @param \WP_Block_Template $template The email template to edit.
+	 */
+	public function render_editor_plugin_template( \WP_Block_Template $template ): void {
+		$this->with_editor_plugin_data(
+			function () use ( $template ) {
+				$this->assets_manager->load_editor_plugin_page_assets( $template, 'wc-admin-email-editor-integration' );
+				$this->assets_manager->render_email_editor_html();
+			}
+		);
+	}
+
+	/**
+	 * Register the integration script and run the callback with the Woo editor data, and with
+	 * the flag that tells the integration script to start the email editor plugin.
+	 *
+	 * @param callable $load_assets Loads the email editor plugin assets.
+	 */
+	private function with_editor_plugin_data( callable $load_assets ): void {
+		$add_plugin_mode_flag = static function ( $localized_data ) {
+			if ( is_array( $localized_data ) ) {
+				$localized_data['editor_plugin_mode'] = true;
+			}
+			return $localized_data;
+		};
+		add_filter( 'woocommerce_email_editor_script_localization_data', array( $this, 'update_localized_data' ) );
+		add_filter( 'woocommerce_email_editor_script_localization_data', $add_plugin_mode_flag );
+		// The JS file is located in plugins/woocommerce/client/admin/client/wp-admin-scripts/email-editor-integration/index.ts.
+		WCAdminAssets::register_script( 'wp-admin-scripts', 'email-editor-integration', true );
+		WCAdminAssets::register_style( 'email-editor-integration', 'style' );
+
+		$load_assets();
+
+		remove_filter( 'woocommerce_email_editor_script_localization_data', $add_plugin_mode_flag );
+		remove_filter( 'woocommerce_email_editor_script_localization_data', array( $this, 'update_localized_data' ) );
+	}
+
+	/**
 	 * Update localized script data.
 	 *
 	 * @param array $localized_data Original localized data.

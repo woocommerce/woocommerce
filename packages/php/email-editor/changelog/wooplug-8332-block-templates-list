@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Return email templates from `get_block_templates()` slug lookups as a list, so the post editor reads an uncustomized email template without PHP warnings.

@@ -1,5 +1,17 @@
 interface Window {
 	_wpCollaborationEnabled?: boolean;
+	_wpLoadBlockEditor?: Promise< unknown >;
+	wp: {
+		editPost: {
+			initializeEditor: (
+				id: string,
+				postType: string,
+				postId: string,
+				settings: unknown,
+				initialEdits: Record< string, unknown >
+			) => unknown;
+		};
+	};
 	WooCommerceEmailEditor: {
 		current_wp_user_email: string;
 		user_theme_post_id: number;
@@ -11,6 +23,7 @@ interface Window {
 		editor_theme: unknown; // Can't import type in global.d.ts. Typed in getEditorTheme() in store/settings.ts
 		current_post_type: string;
 		current_post_id: string;
+		post_editor_settings?: Record< string, unknown >; // Set on pages that start the post editor with the email editor plugin.
 	};
 	__i18n_text_domain__?: string;
 }
