@@ -272,7 +272,7 @@ class Embed extends Abstract_Block_Renderer {
 		$alignments = array( 'left', 'center', 'right' );
 		$style      = $html->get_attribute( 'style' );
 		if ( is_string( $style ) ) {
-			$text_align = Styles_Helper::parse_styles_to_array( $style )['text-align'] ?? '';
+			$text_align = array_change_key_case( Styles_Helper::parse_styles_to_array( $style ) )['text-align'] ?? '';
 			$text_align = strtolower( trim( str_ireplace( '!important', '', $text_align ) ) );
 			if ( in_array( $text_align, $alignments, true ) ) {
 				return $text_align;
