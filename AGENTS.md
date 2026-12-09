@@ -314,7 +314,7 @@ In `block.json`, declare styling options such as `fontSize`, `borderColor`, and 
 
 ### `block.json` Styling Attribute Defaults
 
-Keep `default` values for styling attributes out of `block.json`. Use `theme.json` for theme-level style defaults.
+Keep `default` values for styling attributes out of `block.json`.
 
 - WordPress can omit default-valued styling attributes from saved block markup, making an explicit style choice indistinguishable from an omitted value when the block is parsed.
 - Styling attribute defaults can conflict with `theme.json`, block supports, and editor controls. They can also affect block deprecations and migrations.
