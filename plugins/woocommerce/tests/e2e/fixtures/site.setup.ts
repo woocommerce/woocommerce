@@ -7,12 +7,13 @@ import { WC_API_PATH, WP_API_PATH } from '@woocommerce/e2e-utils-playwright';
 /**
  * Internal dependencies
  */
-import { test as setup } from './fixtures';
+import { test as setup, expect } from './fixtures';
 import { setComingSoon } from '../utils/coming-soon';
 import { skipOnboardingWizard } from '../utils/onboarding';
 import { setOption } from '../utils/options';
+import { ADMIN_STATE_PATH } from '../playwright.config';
 
-setup( 'setup site', async ( { baseURL, restApi } ) => {
+setup( 'setup site', async ( { baseURL, browser, restApi } ) => {
 	await setup.step( 'configure HPOS', async () => {
 		const { DISABLE_HPOS } = process.env;
 		console.log( `DISABLE_HPOS: ${ DISABLE_HPOS }` );
@@ -89,6 +90,31 @@ setup( 'setup site', async ( { baseURL, restApi } ) => {
 			'woocommerce_admin_dismissed_try_email_improvements_modal',
 			'yes'
 		);
+	} );
+
+	await setup.step( 'dismiss PHP version notice', async () => {
+		// On PHP below 8.1, WooCommerce shows a notice about the upcoming PHP
+		// requirement on its admin screens. The notice loads an extra script, so
+		// the JS file count spec would see one more file on those PHP versions.
+		const context = await browser.newContext( {
+			baseURL,
+			storageState: ADMIN_STATE_PATH,
+		} );
+		const page = await context.newPage();
+		await page.goto( 'wp-admin/plugins.php' );
+
+		const notice = page
+			.locator( '.woocommerce-message' )
+			.filter( {
+				hasText: 'PHP version requirements will change soon',
+			} );
+
+		if ( ( await notice.count() ) > 0 ) {
+			await notice.getByRole( 'link', { name: 'Dismiss' } ).click();
+			await expect( notice ).toBeHidden();
+		}
+
+		await context.close();
 	} );
 
 	await setup.step( 'disable coming soon', async () => {
