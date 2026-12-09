@@ -51,6 +51,11 @@ class ReadinessCheckPage {
 	}
 
 	/**
+	 * The id of the Fix first row that stands for the open required setup steps.
+	 */
+	public const SETUP_STEPS_ID = 'setup_steps';
+
+	/**
 	 * How many issues Fix first lists after the required steps.
 	 */
 	private const FIX_FIRST_ISSUES = 3;
@@ -918,11 +923,6 @@ class ReadinessCheckPage {
 			'fix_link'  => $fix_link,
 		);
 	}
-
-	/**
-	 * The id of the Fix first row that stands for the open required setup steps.
-	 */
-	public const SETUP_STEPS_ID = 'setup_steps';
 
 	/**
 	 * Fix first: one row for the required setup steps left, which the Setup checklist on AI shopping

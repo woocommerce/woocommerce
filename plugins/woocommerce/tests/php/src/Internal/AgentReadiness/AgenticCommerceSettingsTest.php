@@ -2271,6 +2271,44 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox With a required setup step and a Required scanned check failing, Fix first starts with the setup steps row, then the scanned check, both under AI shopping.
+	 */
+	public function test_fix_first_setup_steps_row_comes_before_required_scanned_check(): void {
+		$this->make_every_step_pass();
+		update_option( 'woocommerce_feature_ucp_enabled', 'yes' );
+		update_option( 'blog_public', '0' );
+		update_option(
+			AgentReadiness::REPORT_OPTION,
+			array(
+				'generated_at' => gmdate( 'c' ),
+				'store_checks' => array(
+					array(
+						'id'       => 'ucp_profile',
+						'ok'       => false,
+						'blocks'   => 'ucp',
+						'group'    => 'access',
+						'name'     => 'name',
+						'label'    => 'label',
+						'why'      => 'why',
+						'fix'      => 'fix',
+						'fix_url'  => '',
+						'conflict' => false,
+						'pending'  => false,
+					),
+				),
+			),
+			false
+		);
+
+		$items = $this->view()['fix_first']['items'];
+
+		$this->assertSame( array( ReadinessCheckPage::SETUP_STEPS_ID, 'ucp_profile' ), array_slice( array_column( $items, 'id' ), 0, 2 ), 'The setup steps row leads, then the Required scanned check' );
+		$this->assertSame( array( 'AI shopping', 'AI shopping' ), array_slice( array_column( $items, 'tier' ), 0, 2 ) );
+		$this->assertSame( 'Finish 1 required step to get your store ready for AI shopping', $items[0]['title'] );
+		$this->assertNotContains( 'search_visible', array_column( $items, 'id' ), 'The failing step is counted in the setup steps row, not repeated' );
+	}
+
+	/**
 	 * @testdox A missing returns policy in the product details shows once, as the refund and returns page step, while no page is chosen.
 	 */
 	public function test_returns_policy_shows_once_with_the_refund_page_step(): void {
@@ -3132,9 +3170,9 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox The admin footer is empty on the AI tools tab and on Sales readiness, and left alone elsewhere.
+	 * @testdox The admin footer is empty on the AI tools tab, AI shopping health included, and left alone elsewhere, including the old wc-admin address.
 	 */
-	public function test_admin_footer_only_hidden_on_ai_tools_and_sales_readiness(): void {
+	public function test_admin_footer_only_hidden_on_ai_tools(): void {
 		$get = $_GET; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
 		try {
 			foreach (
