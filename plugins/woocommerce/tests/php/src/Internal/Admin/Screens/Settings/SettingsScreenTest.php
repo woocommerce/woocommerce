@@ -32,7 +32,8 @@ class SettingsScreenTest extends WC_Unit_Test_Case {
 	 * Tear down test fixtures.
 	 */
 	public function tearDown(): void {
-		unset( $_GET['page'] );
+		unset( $_GET['page'], $_GET['p'] );
+		wp_set_current_user( 0 );
 		parent::tearDown();
 	}
 
@@ -61,35 +62,61 @@ class SettingsScreenTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should preload entity fields, view config, and gateway data for the cheque page.
+	 * @testdox Should append entity fields and view config paths for a settings route.
 	 */
-	public function test_preloads_paths_for_cheque_page(): void {
-		$paths = $this->sut->get_preload_paths( '/settings/payments/cheque' );
+	public function test_preloads_paths_for_settings_route(): void {
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$_GET['p'] = '/settings/payments/cheque?tab=general';
 
-		$this->assertCount( 4, $paths );
-		$this->assertStringStartsWith( '/?_fields=description,generate_animated_image_subsizes,', $paths[0] );
-		$this->assertSame( '/wp/v2/entity-fields?kind=woo_settings_payments&name=cheque', $paths[1] );
-		$this->assertSame( '/wp/v2/view-config?kind=woo_settings_payments&name=cheque', $paths[2] );
-		$this->assertSame( '/wc/v3/payment_gateways/cheque', $paths[3] );
+		$paths = $this->sut->handle_preload_paths( array( '/existing' ) );
+
+		$this->assertSame(
+			array(
+				'/existing',
+				'/wp/v2/entity-fields?kind=woo_settings_payments&name=cheque',
+				'/wp/v2/view-config?kind=woo_settings_payments&name=cheque',
+			),
+			$paths
+		);
 	}
 
 	/**
-	 * @testdox Should preload entity fields and view config for extension pages and sub-pages.
+	 * @testdox Should preload entity fields and view config for extension sub-pages.
 	 */
 	public function test_preloads_paths_for_extension_pages(): void {
-		$paths = $this->sut->get_preload_paths( '/settings/payments/woopayments/woopay' );
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$_GET['p'] = '/settings/payments/woopayments/woopay';
 
-		$this->assertCount( 3, $paths );
-		$this->assertSame( '/wp/v2/entity-fields?kind=woo_settings_payments&name=woopayments%2Fwoopay', $paths[1] );
-		$this->assertSame( '/wp/v2/view-config?kind=woo_settings_payments&name=woopayments%2Fwoopay', $paths[2] );
+		$paths = $this->sut->handle_preload_paths( array() );
+
+		$this->assertSame(
+			array(
+				'/wp/v2/entity-fields?kind=woo_settings_payments&name=woopayments%2Fwoopay',
+				'/wp/v2/view-config?kind=woo_settings_payments&name=woopayments%2Fwoopay',
+			),
+			$paths
+		);
 	}
 
 	/**
-	 * @testdox Should only preload the root index path for invalid or missing route paths.
+	 * @testdox Should leave preload paths unchanged for invalid or missing route paths.
 	 */
-	public function test_preloads_only_root_path_for_invalid_route(): void {
-		$this->assertCount( 1, $this->sut->get_preload_paths( '' ) );
-		$this->assertCount( 1, $this->sut->get_preload_paths( '/settings/payments/../evil' ) );
-		$this->assertCount( 1, $this->sut->get_preload_paths( '/settings/payments//cheque' ) );
+	public function test_skips_preload_for_invalid_route(): void {
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+
+		foreach ( array( '', '/settings/payments/../evil', '/settings/payments//cheque' ) as $route ) {
+			$_GET['p'] = $route;
+			$this->assertSame( array( '/existing' ), $this->sut->handle_preload_paths( array( '/existing' ) ) );
+		}
+	}
+
+	/**
+	 * @testdox Should leave preload paths unchanged when the user cannot manage WooCommerce.
+	 */
+	public function test_skips_preload_without_capability(): void {
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'subscriber' ) ) );
+		$_GET['p'] = '/settings/payments/cheque';
+
+		$this->assertSame( array( '/existing' ), $this->sut->handle_preload_paths( array( '/existing' ) ) );
 	}
 }
