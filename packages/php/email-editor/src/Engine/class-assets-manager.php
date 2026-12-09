@@ -273,11 +273,19 @@ class Assets_Manager {
 			$routes = array();
 		}
 
+		// REST API controllers replace the global post while they prepare a response. Core also restores it in block_editor_rest_api_preload().
+		$original_post = $GLOBALS['post'] ?? null;
+
 		$preload_data = array_reduce(
 			$routes,
 			'rest_preload_api_request',
 			array()
 		);
+
+		$GLOBALS['post'] = $original_post; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Restores the value from before the preload.
+		if ( $original_post instanceof \WP_Post ) {
+			setup_postdata( $original_post );
+		}
 
 		// Add inline script to set up preloading middleware.
 		wp_add_inline_script(
