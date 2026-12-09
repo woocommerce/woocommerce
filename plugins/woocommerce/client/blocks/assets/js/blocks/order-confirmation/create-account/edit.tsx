@@ -2,7 +2,6 @@
  * External dependencies
  */
 import { __, sprintf } from '@wordpress/i18n';
-import clsx from 'clsx';
 import type { TemplateArray } from '@wordpress/blocks';
 import {
 	InnerBlocks,
@@ -66,18 +65,9 @@ const defaultTemplate = [
 	],
 ] as TemplateArray;
 
-type EditProps = {
-	attributes: {
-		hasDarkControls: boolean;
-	};
-};
-
-export const Edit = ( { attributes }: EditProps ): JSX.Element | null => {
-	const className = clsx( 'wc-block-order-confirmation-create-account', {
-		'has-dark-controls': attributes.hasDarkControls,
-	} );
+export const Edit = (): JSX.Element | null => {
 	const blockProps = useBlockProps( {
-		className,
+		className: 'wc-block-order-confirmation-create-account',
 	} );
 	const isEnabled = getSetting( 'delayedAccountCreationEnabled', true );
 
