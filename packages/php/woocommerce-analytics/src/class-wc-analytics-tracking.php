@@ -209,14 +209,21 @@ class WC_Analytics_Tracking {
 	 *
 	 * @since 0.20.0
 	 *
+	 * @param bool $is_client_supplied Whether the event was posted by the browser to the tracking proxy.
 	 * @return bool
 	 */
-	public static function can_record_events() {
+	public static function can_record_events( $is_client_supplied = false ) {
 		if ( ! Consent_Manager::has_analytics_consent() ) {
 			return false;
 		}
 
 		if ( User_Agent_Info::is_bot() ) {
+			return false;
+		}
+
+		// The IP-hash visitor id is only for browsers posting to the proxy. A server-side
+		// event (e.g. a `?add-to-cart=` GET) with no `tk_ai` is almost always a crawler.
+		if ( ! $is_client_supplied && ! self::has_visitor_cookie() ) {
 			return false;
 		}
 
@@ -241,7 +248,7 @@ class WC_Analytics_Tracking {
 	 *                       event name, or if the pixel could not be built or fired.
 	 */
 	public static function record_event( $event_name, $event_properties = array(), $is_client_supplied = false ) {
-		if ( ! self::can_record_events() ) {
+		if ( ! self::can_record_events( $is_client_supplied ) ) {
 			return true; // Skip recording.
 		}
 
@@ -707,7 +714,16 @@ class WC_Analytics_Tracking {
 	 * @return bool
 	 */
 	private static function needs_fallback_session_id( $properties, $is_client_supplied ) {
-		return ! $is_client_supplied && ! empty( $_COOKIE['tk_ai'] ) && ! self::is_uuid( $properties['session_id'] ?? null );
+		return ! $is_client_supplied && self::has_visitor_cookie() && ! self::is_uuid( $properties['session_id'] ?? null );
+	}
+
+	/**
+	 * Whether the request carries the `tk_ai` visitor cookie the client sets.
+	 *
+	 * @return bool
+	 */
+	private static function has_visitor_cookie() {
+		return ! empty( $_COOKIE['tk_ai'] );
 	}
 
 	/**
