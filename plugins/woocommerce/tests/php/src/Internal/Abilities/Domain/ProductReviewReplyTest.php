@@ -235,39 +235,24 @@ class ProductReviewReplyTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should write a sent extension field of the reply in a sync, and save no reply when a validator or a sync refuses.
+	 * @testdox Should write a sent extension field of the reply after the save, and save no reply when the field refuses or its write fails.
 	 */
 	public function test_writes_extension_fields(): void {
 		$review = $this->review();
 		$this->enable_extensible_abilities(
 			static function () {
-				ExtensibleAbilities::register_validator(
-					array(
-						'resource'  => 'product_review',
-						'namespace' => 'test-ext',
-						'callback'  => static fn( \WP_Comment $reply, array $context ) => 'refused' === ( $context['fields'][ $reply ]['label'] ?? null ) ? new \WP_Error( 'refused', 'Refused.' ) : null,
-					)
-				);
 				ExtensibleAbilities::register_field(
 					array(
-						'resource'     => 'product_review',
-						'namespace'    => 'test-ext',
-						'field'        => 'label',
-						'input_schema' => array( 'type' => 'string' ),
-					)
-				);
-				ExtensibleAbilities::register_sync(
-					array(
-						'resource'  => 'product_review',
-						'namespace' => 'test-ext',
-						'callback'  => static function ( array $saved, array $context ) {
-							foreach ( $saved as $reply ) {
-								$label = $context['fields'][ $reply ]['label'] ?? null;
-								if ( 'fail' === $label ) {
-									return new \WP_Error( 'sync_failed', 'The sync failed.' );
-								}
-								update_comment_meta( $reply->comment_ID, '_test_label', $label );
+						'resource'            => 'product_review',
+						'namespace'           => 'test-ext',
+						'field'               => 'label',
+						'input_schema'        => array( 'type' => 'string' ),
+						'validate_callback'   => static fn( \WP_Comment $reply, string $label ) => 'refused' === $label ? new \WP_Error( 'refused', 'Refused.' ) : null,
+						'after_save_callback' => static function ( \WP_Comment $reply, string $label ) {
+							if ( 'fail' === $label ) {
+								return new \WP_Error( 'write_failed', 'The write failed.' );
 							}
+							update_comment_meta( (int) $reply->comment_ID, '_test_label', $label );
 							return null;
 						},
 					)
@@ -287,7 +272,7 @@ class ProductReviewReplyTest extends \WC_Unit_Test_Case {
 
 		$this->assertSame( 'kept', get_comment_meta( $saved['id'], '_test_label', true ) );
 		$this->assertSame( 'test-ext:refused', $refused->get_error_code() );
-		$this->assertSame( 'sync_failed', $failed->get_error_code() );
+		$this->assertSame( 'write_failed', $failed->get_error_code() );
 		$this->assertCount( 1, get_comments( array( 'parent' => $review ) ), 'Only the first reply is stored.' );
 	}
 
