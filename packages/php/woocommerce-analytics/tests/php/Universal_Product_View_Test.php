@@ -57,6 +57,11 @@ class Universal_Product_View_Test extends BaseTestCase {
 			public function enqueue_event( $event_name, $properties = array(), $product_id = null ) {
 				$this->queued[] = array( $event_name, $product_id );
 			}
+
+			/**
+			 * Skip the cart and checkout page lookup, which needs WooCommerce.
+			 */
+			public function find_cart_checkout_content_sources() {}
 		};
 	}
 
@@ -69,6 +74,18 @@ class Universal_Product_View_Test extends BaseTestCase {
 		$product       = null;
 		$wp_query      = new \WP_Query();
 		parent::tear_down();
+	}
+
+	/**
+	 * @testdox Registers the footer fallback before the event queue is printed.
+	 */
+	public function test_footer_fallback_runs_before_queue_is_printed(): void {
+		$this->universal->init_hooks();
+
+		$fallback_priority = has_action( 'wp_footer', array( $this->universal, 'capture_product_page_view' ) );
+
+		$this->assertIsInt( $fallback_priority );
+		$this->assertLessThan( has_action( 'wp_footer', array( $this->universal, 'inject_analytics_data' ) ), $fallback_priority );
 	}
 
 	/**
