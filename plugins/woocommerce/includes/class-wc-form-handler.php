@@ -1778,19 +1778,14 @@ class WC_Form_Handler {
 
 				$customer       = get_userdata( $new_customer );
 				$customer_email = $customer ? $customer->user_email : '';
+				$confirmation   = wc_get_container()->get( AccountCreatedConfirmation::class );
 
 				if ( $redirect === $form_page ) {
 					// Back on the registration page, the confirmation shows above the forms, the same as on the order received page.
-					wc_get_container()->get( AccountCreatedConfirmation::class )->show_after_registration( $customer_email );
+					$confirmation->show_after_registration( $customer_email );
 				} else {
 					// The confirmation box only shows on the registration page, so a notice carries the message to the next one.
-					wc_add_notice(
-						sprintf(
-							/* translators: %s: customer email address */
-							__( 'Your account has been created. Check %s for a link to set your password.', 'woocommerce' ),
-							'<strong>' . esc_html( $customer_email ) . '</strong>'
-						)
-					);
+					wc_add_notice( $confirmation->get_notice( $customer_email ) );
 				}
 
 				// The customer is not logged in and may have no session yet, so start one to keep the message for the next page.

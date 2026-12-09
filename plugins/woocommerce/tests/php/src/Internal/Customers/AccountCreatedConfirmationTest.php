@@ -124,6 +124,33 @@ class AccountCreatedConfirmationTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Nothing is shown above the My Account forms once the new account's password is set.
+	 */
+	public function test_output_after_registration_skips_account_with_password(): void {
+		$customer_id = wc_create_new_customer( 'password-set@example.test' );
+		$this->sut->show_after_registration( 'password-set@example.test' );
+		update_user_option( $customer_id, 'default_password_nag', false, true );
+
+		ob_start();
+		$this->sut->output_after_registration();
+
+		$this->assertSame( '', ob_get_clean(), 'The shopper set the password from the email, so there is nothing left to do.' );
+	}
+
+	/**
+	 * @testdox The notice matches the confirmation, including when the New account email is off.
+	 */
+	public function test_get_notice_follows_new_account_email_setting(): void {
+		$this->assertStringContainsString( 'Your account has been created. Check <strong>shopper@example.test</strong>', $this->sut->get_notice( 'shopper@example.test' ) );
+
+		$this->email->enabled = 'no';
+		$notice               = $this->sut->get_notice( 'shopper@example.test' );
+
+		$this->assertStringNotContainsString( 'Check', $notice, 'No email is sent, so the shopper should not wait for one.' );
+		$this->assertStringContainsString( 'get a link to set your password', $notice );
+	}
+
+	/**
 	 * Capture the confirmation output for the order received page.
 	 *
 	 * @param int $order_id Order ID.

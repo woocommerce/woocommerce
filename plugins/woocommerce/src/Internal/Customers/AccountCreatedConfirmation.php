@@ -94,10 +94,19 @@ class AccountCreatedConfirmation {
 		$session = WC()->session;
 		$email   = $session instanceof \WC_Session ? (string) $session->get( self::SESSION_KEY, '' ) : '';
 
-		if ( '' !== $email ) {
-			$session->set( self::SESSION_KEY, null );
-			$this->output( $email );
+		if ( '' === $email ) {
+			return;
 		}
+
+		$session->set( self::SESSION_KEY, null );
+
+		// The shopper may have set the password from the email before this page loaded.
+		$customer = get_user_by( 'email', $email );
+		if ( $customer && ! get_user_option( 'default_password_nag', $customer->ID ) ) {
+			return;
+		}
+
+		$this->output( $email );
 	}
 
 	/**
@@ -107,6 +116,31 @@ class AccountCreatedConfirmation {
 	 * @return string
 	 */
 	public function render( string $email ): string {
+		$html = '<p class="wc-block-order-confirmation-create-account-success__title">' . esc_html__( 'Your account has been created.', 'woocommerce' ) . '</p>';
+		foreach ( $this->get_details( $email ) as $detail ) {
+			$html .= '<p class="wc-block-order-confirmation-create-account-success__detail">' . $detail . '</p>';
+		}
+
+		return '<div class="wc-block-order-confirmation-create-account-success" id="create-account" role="status">' . $html . '</div>';
+	}
+
+	/**
+	 * Get the confirmation as one line, for a notice on a page that cannot show the confirmation box.
+	 *
+	 * @param string $email Email address of the new account.
+	 * @return string
+	 */
+	public function get_notice( string $email ): string {
+		return implode( ' ', array_merge( array( esc_html__( 'Your account has been created.', 'woocommerce' ) ), $this->get_details( $email ) ) );
+	}
+
+	/**
+	 * Get the lines that tell the shopper how to set the password.
+	 *
+	 * @param string $email Email address of the new account.
+	 * @return string[]
+	 */
+	private function get_details( string $email ): array {
 		$lost_password_link = '<a href="' . esc_url( wc_lostpassword_url() ) . '">';
 
 		if ( $this->new_account_email->is_email_enabled() ) {
@@ -134,12 +168,7 @@ class AccountCreatedConfirmation {
 			);
 		}
 
-		$html = '<p class="wc-block-order-confirmation-create-account-success__title">' . esc_html__( 'Your account has been created.', 'woocommerce' ) . '</p>';
-		foreach ( $details as $detail ) {
-			$html .= '<p class="wc-block-order-confirmation-create-account-success__detail">' . $detail . '</p>';
-		}
-
-		return '<div class="wc-block-order-confirmation-create-account-success" id="create-account" role="status">' . $html . '</div>';
+		return $details;
 	}
 
 	/**
