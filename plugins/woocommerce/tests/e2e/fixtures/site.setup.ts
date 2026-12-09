@@ -103,11 +103,9 @@ setup( 'setup site', async ( { baseURL, browser, restApi } ) => {
 		const page = await context.newPage();
 		await page.goto( 'wp-admin/plugins.php' );
 
-		const notice = page
-			.locator( '.woocommerce-message' )
-			.filter( {
-				hasText: 'PHP version requirements will change soon',
-			} );
+		const notice = page.locator( '.woocommerce-message' ).filter( {
+			hasText: 'PHP version requirements will change soon',
+		} );
 
 		if ( ( await notice.count() ) > 0 ) {
 			await notice.getByRole( 'link', { name: 'Dismiss' } ).click();
