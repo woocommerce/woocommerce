@@ -98,7 +98,8 @@
 		margin-top: $gap-smallest;
 	}
 
-	.wc-block-order-confirmation-create-account-success__title + .wc-block-order-confirmation-create-account-success__detail {
+	.wc-block-order-confirmation-create-account-success__title
+		+ .wc-block-order-confirmation-create-account-success__detail {
 		margin-top: $gap-smaller;
 	}
 

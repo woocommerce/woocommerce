@@ -5,6 +5,8 @@
  * @package WooCommerce\Emails
  */
 
+use Automattic\WooCommerce\Internal\Customers\NewAccountEmailWarning;
+
 if ( ! defined( 'ABSPATH' ) ) {
 	exit; // Exit if accessed directly.
 }
@@ -225,7 +227,7 @@ if ( ! class_exists( 'WC_Email_Customer_New_Account', false ) ) {
 		public function init_form_fields() {
 			parent::init_form_fields();
 
-			$this->form_fields['enabled']['description'] = wc_get_container()->get( \Automattic\WooCommerce\Internal\Customers\NewAccountEmailWarning::class )->get_status_message();
+			$this->form_fields['enabled']['description'] = wc_get_container()->get( NewAccountEmailWarning::class )->get_status_message();
 		}
 
 		/**
