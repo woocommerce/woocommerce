@@ -50,7 +50,6 @@
 	"devDependencies": {
 		"@babel/core": "catalog:tooling",
 		"eslint": "catalog:tooling",
-		"rimraf": "catalog:tooling",
 		"typescript": "catalog:tooling"
 	},
 	"lint-staged": {
