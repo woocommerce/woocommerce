@@ -832,7 +832,6 @@ class WC_Tests_Discounts extends WC_Unit_Test_Case {
 							'amount'        => '20',
 						),
 					),
-					// 10% off 13.95 × 3 is 4.185, rounded half up to 4.19.
 					'expected_total_discount' => 16.76,
 				),
 			),
@@ -988,7 +987,6 @@ class WC_Tests_Discounts extends WC_Unit_Test_Case {
 							'amount'        => '20',
 						),
 					),
-					// 30% off 13.95 × 3 is 12.555, rounded half up to 12.56.
 					'expected_total_discount' => 20.36,
 				),
 			),

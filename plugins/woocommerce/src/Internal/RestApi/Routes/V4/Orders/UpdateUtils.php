@@ -364,21 +364,9 @@ class UpdateUtils {
 		if ( $product && $product !== $item->get_product() ) {
 			$item->set_product( $product );
 
-			if ( 'create' === $action ) {
+			if ( 'create' === $action && $item instanceof WC_Order_Item_Product ) {
 				$quantity = isset( $request_data['quantity'] ) ? $request_data['quantity'] : 1;
-				$total    = wc_get_price_excluding_tax( $product, array( 'qty' => $quantity ) );
-				$taxes    = InclusiveTaxSplit::get_order_line_taxes( $product, array( 'qty' => $quantity ) );
-				$item->set_total( $total );
-				$item->set_subtotal( $total );
-
-				if ( $taxes && $item instanceof WC_Order_Item_Product ) {
-					$item->set_taxes(
-						array(
-							'total'    => $taxes,
-							'subtotal' => $taxes,
-						)
-					);
-				}
+				$item->set_props( InclusiveTaxSplit::get_order_line_props( $product, array( 'qty' => $quantity ) ) );
 			}
 		}
 

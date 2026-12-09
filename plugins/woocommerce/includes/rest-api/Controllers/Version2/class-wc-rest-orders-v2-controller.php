@@ -1030,27 +1030,19 @@ class WC_REST_Orders_V2_Controller extends WC_REST_CRUD_Controller {
 				}
 			}
 
-			if ( 'create' === $action ) {
+			if ( 'create' === $action && $product_item ) {
 				$quantity = isset( $posted['quantity'] ) ? $posted['quantity'] : 1;
 				$order    = $this->order_for_item;
-				$args     = array(
-					'qty'          => $quantity,
-					'order'        => $order,
-					'tax_location' => $order ? $order->get_taxable_location() : array(),
-				);
-				$total    = wc_get_price_excluding_tax( $product, $args );
-				$taxes    = InclusiveTaxSplit::get_order_line_taxes( $product, $args );
-				$item->set_total( $total );
-				$item->set_subtotal( $total );
-
-				if ( $taxes && $product_item ) {
-					$product_item->set_taxes(
+				$product_item->set_props(
+					InclusiveTaxSplit::get_order_line_props(
+						$product,
 						array(
-							'total'    => $taxes,
-							'subtotal' => $taxes,
+							'qty'          => $quantity,
+							'order'        => $order,
+							'tax_location' => $order ? $order->get_taxable_location() : array(),
 						)
-					);
-				}
+					)
+				);
 			}
 		}
 		if ( $clear_variation_id && $product_item ) {

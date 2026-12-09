@@ -175,15 +175,11 @@ abstract class WC_Abstract_Legacy_Order extends WC_Data {
 
 				$item->add_meta_data( WC_Order_Item_Product::BACKORDER_META_KEY, (string) ( $args['qty'] - max( 0, $product->get_stock_quantity() ) ), true );
 			}
-			$taxes            = empty( $args['subtotal'] ) && empty( $args['total'] ) && ! isset( $args['taxes'] ) ? InclusiveTaxSplit::get_order_line_taxes( $product, array( 'qty' => $args['qty'] ) ) : array();
+			if ( empty( $args['subtotal'] ) && empty( $args['total'] ) && ! isset( $args['taxes'] ) ) {
+				$args = InclusiveTaxSplit::get_order_line_props( $product, array( 'qty' => $args['qty'] ) ) + $args;
+			}
 			$args['subtotal'] = $args['subtotal'] ? $args['subtotal'] : wc_get_price_excluding_tax( $product, array( 'qty' => $args['qty'] ) );
 			$args['total']	= $args['total'] ? $args['total'] : wc_get_price_excluding_tax( $product, array( 'qty' => $args['qty'] ) );
-			if ( $taxes ) {
-				$args['taxes'] = array(
-					'total'    => $taxes,
-					'subtotal' => $taxes,
-				);
-			}
 		}
 
 		$item->set_order_id( $this->get_id() );

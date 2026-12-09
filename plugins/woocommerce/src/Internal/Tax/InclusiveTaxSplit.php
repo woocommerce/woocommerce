@@ -92,18 +92,39 @@ final class InclusiveTaxSplit {
 	}
 
 	/**
-	 * Get the taxes for a new order line from a product whose price includes tax, as the order charges them when it
-	 * calculates taxes: £1.67 of £9.99 with 20% tax. A customer at other rates gets the price before tax plus their own
-	 * taxes (£1.75 at 21%), and a customer with no rate or exempt from VAT gets none (see `get_price_for_rates()`).
+	 * Get the amounts for a new order line from a product, as the order charges them when it calculates taxes: £9.99 with
+	 * 20% tax is £8.32 + £1.67. A customer at other rates gets the price before tax plus their own taxes (£1.75 at 21%),
+	 * and a customer with no rate or exempt from VAT gets none (see `get_price_for_rates()`).
 	 *
-	 * With them, the line's price before tax from `wc_get_price_excluding_tax()` (£8.32) adds up to what the order charges.
-	 * Empty when the product's price doesn't include tax or tax is rounded at subtotal level: the order works the taxes out then.
+	 * The taxes are empty when the product's price doesn't include tax or tax is rounded at subtotal level: the order works
+	 * them out then.
+	 *
+	 * @param WC_Product $product Product.
+	 * @param array      $args    Optional quantity, price, order, and tax location, as `wc_get_price_excluding_tax()` takes them.
+	 * @return array Line props for `set_props()`: `subtotal`, `total` and `taxes`.
+	 */
+	public static function get_order_line_props( WC_Product $product, array $args = array() ): array {
+		$price_before_tax = wc_get_container()->get( LegacyProxy::class )->call_function( 'wc_get_price_excluding_tax', $product, $args );
+		$taxes            = self::get_order_line_taxes( $product, $args );
+
+		return array(
+			'subtotal' => $price_before_tax,
+			'total'    => $price_before_tax,
+			'taxes'    => array(
+				'total'    => $taxes,
+				'subtotal' => $taxes,
+			),
+		);
+	}
+
+	/**
+	 * Get the taxes for a new order line from a product whose price includes tax. See `get_order_line_props()`.
 	 *
 	 * @param WC_Product $product Product.
 	 * @param array      $args    Optional quantity, price, order, and tax location, as `wc_get_price_excluding_tax()` takes them.
 	 * @return array Taxes keyed by tax rate ID.
 	 */
-	public static function get_order_line_taxes( WC_Product $product, array $args = array() ): array {
+	private static function get_order_line_taxes( WC_Product $product, array $args ): array {
 		$args  = wp_parse_args(
 			$args,
 			array(

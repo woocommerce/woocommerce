@@ -465,7 +465,6 @@ final class WC_Cart_Totals {
 				// Work out a new base price without the shop's base tax.
 				$price = NumberUtil::round( $price - array_sum( WC_Tax::calc_tax( $price, $base_tax_rates, true ) ) );
 			} else {
-				// The price less its rounded tax: £9.99 with 20% tax is £8.32.
 				$price = InclusiveTaxSplit::get_price_for_rates( NumberUtil::round_amount( $price, 0 ), $base_tax_rates, array(), 0 );
 			}
 
@@ -505,7 +504,6 @@ final class WC_Cart_Totals {
 					// Now we have a new item price.
 					$item->price = $price - array_sum( $taxes ) + array_sum( $new_taxes );
 				} else {
-					// The price before tax plus the customer's own tax, or the price if their rates are the same as the store's.
 					$item->price = InclusiveTaxSplit::get_price_for_rates( NumberUtil::round_amount( $price, 0 ), $base_tax_rates, $tax_rates, 0 );
 				}
 			}

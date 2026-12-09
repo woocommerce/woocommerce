@@ -1610,7 +1610,6 @@ function wc_get_price_including_tax( $product, $args = array() ) {
 				if ( 'yes' === get_option( 'woocommerce_tax_round_at_subtotal' ) ) {
 					$return_price = NumberUtil::round( $line_price - array_sum( WC_Tax::calc_tax( $line_price, $remove_rates, true ) ), wc_get_price_decimals() );
 				} else {
-					// Like the cart: the price, rounded, less its rounded taxes.
 					$return_price = InclusiveTaxSplit::get_price_for_rates( NumberUtil::round_amount( $line_price, wc_get_price_decimals() ), $remove_rates, array(), wc_get_price_decimals() );
 				}
 
@@ -1625,7 +1624,6 @@ function wc_get_price_including_tax( $product, $args = array() ) {
 					$modded_taxes = WC_Tax::calc_tax( $line_price - array_sum( $base_taxes ), $tax_rates, false );
 					$return_price = NumberUtil::round( $line_price - array_sum( $base_taxes ) + array_sum( $modded_taxes ), wc_get_price_decimals() );
 				} else {
-					// Like the cart: the price before tax plus the customer's own taxes, or the price if their rates are the same.
 					$return_price = InclusiveTaxSplit::get_price_for_rates( NumberUtil::round_amount( $line_price, wc_get_price_decimals() ), $base_tax_rates, $tax_rates, wc_get_price_decimals() );
 				}
 			}

@@ -1247,11 +1247,8 @@ jQuery( function ( $ ) {
 					return line_tax_amount( $( this ) );
 				} ).get();
 
-				// Refund these units' share of the line as charged, in whole minor units. Each share is worked out for all
-				// units refunded so far less those already refunded, so refunding part of a line and then the rest adds up
-				// to the line. Taxes are shared the same way, unrounded when tax is rounded at subtotal level. A line split
-				// from a price including tax shares that price, and its price before tax is the rest of the share. Other
-				// lines share their price before tax on its own.
+				// Refund each share as all units refunded so far less those already refunded, in whole minor units, so
+				// refunding a line in parts adds up to the line.
 				var refunded_qty  = parseFloat( $( this ).data( 'refunded_qty' ) ) || 0;
 				var includes_tax  = 'yes' === woocommerce_admin_meta_boxes.order_prices_include_tax;
 				var money_power   = Math.pow( 10, woocommerce_admin_meta_boxes.currency_format_num_decimals );

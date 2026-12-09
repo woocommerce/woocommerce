@@ -669,8 +669,6 @@ class WC_Abstract_Product_Test extends WC_Unit_Test_Case {
 				'tax_rate_class'    => '',
 			)
 		);
-		// 1.41 with 20% VAT is 0.235 VAT, rounded half up to 0.24, so 1.17 before tax, like the cart total. Taking the exact
-		// VAT off instead leaves 1.175, which floats store as 1.17499….
 		$product = WC_Helper_Product::create_simple_product( true, array( 'regular_price' => '1.41' ) );
 		$on_sale = WC_Helper_Product::create_simple_product(
 			true,

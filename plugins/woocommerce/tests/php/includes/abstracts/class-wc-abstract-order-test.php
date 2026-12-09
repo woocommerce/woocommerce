@@ -6,7 +6,6 @@
  */
 
 use Automattic\WooCommerce\Internal\CostOfGoodsSold\CogsAwareUnitTestSuiteTrait;
-use Automattic\WooCommerce\Testing\Tools\CodeHacking\Hacks\FunctionsMockerHack;
 use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Enums\ProductTaxStatus;
 use Automattic\WooCommerce\Enums\TaxBasedOn;
@@ -567,7 +566,6 @@ class WC_Abstract_Order_Test extends WC_Unit_Test_Case {
 
 		$this->assertTrue( $order->apply_coupon( 'fixed-cart-25' ), 'The coupon should apply to the order' );
 		$coupon_items = array_values( $order->get_items( 'coupon' ) );
-		// The customer, with no tax rate, pays £9.99 less its £1.67 VAT: £8.32.
 		$this->assertEquals( 8.32, $coupon_items[0]->get_discount(), 'The coupon should record no more than the line price' );
 		$this->assertEquals( 10, $order->get_total(), 'Only shipping should remain to pay' );
 	}
@@ -579,7 +577,7 @@ class WC_Abstract_Order_Test extends WC_Unit_Test_Case {
 		$product_passed_to_get_price = false;
 		$args_passed_to_get_price    = false;
 
-		FunctionsMockerHack::add_function_mocks(
+		$this->register_legacy_proxy_function_mocks(
 			array(
 				'wc_get_price_excluding_tax' => function ( $product, $args = array() ) use ( &$product_passed_to_get_price, &$args_passed_to_get_price ) {
 						$product_passed_to_get_price = $product;

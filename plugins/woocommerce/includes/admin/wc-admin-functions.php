@@ -524,11 +524,8 @@ function wc_save_order_items( $order_id, $items ) {
 		$order->add_order_note( sprintf( __( 'Adjusted stock: %s', 'woocommerce' ), implode( ', ', $qty_change_order_notes ) ), false, true, array( 'note_group' => OrderNoteGroup::PRODUCT_STOCK ) );
 	}
 
-	// An order that can't be edited keeps the taxes and total it was charged.
-	if ( $order instanceof WC_Order && $order->is_editable() ) {
-		$order->update_taxes();
-		$order->calculate_totals( false );
-	}
+	$order->update_taxes();
+	$order->calculate_totals( false );
 
 	// Inform other plugins that the items have been saved.
 	/* phpcs:disable WooCommerce.Commenting.CommentHooks.MissingHookComment */

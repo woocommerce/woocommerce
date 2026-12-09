@@ -66,7 +66,6 @@ class WC_Tests_Cart extends WC_Unit_Test_Case {
 		WC()->cart->calculate_totals();
 
 		$this->assertEquals( '13.58', WC()->cart->get_total( 'edit' ) );
-		// £8.99 less the £5 coupon is £3.99, which holds £0.665 VAT, rounded half up.
 		$this->assertEquals( 0.67, WC()->cart->get_total_tax() );
 		$this->assertEquals( 0.83, wc_format_decimal( WC()->cart->get_discount_tax(), 2 ) );
 		$this->assertEquals( 4.17, wc_format_decimal( WC()->cart->get_discount_total(), 2 ) );
@@ -474,7 +473,7 @@ class WC_Tests_Cart extends WC_Unit_Test_Case {
 		add_filter( 'woocommerce_customer_get_shipping_postcode', array( $this, 'force_customer_gb_postcode' ) );
 		WC()->cart->add_to_cart( $product->get_id(), 1 );
 
-		// Test in store location with no coupon. £9.99 holds £1.67 VAT (£1.665 rounded half up), so £8.32 before tax.
+		// Test in store location with no coupon.
 		WC()->cart->calculate_totals();
 		$this->assertEquals( '8.32', wc_format_decimal( WC()->cart->get_subtotal(), 2 ) );
 		$this->assertEquals( '0.00', wc_format_decimal( WC()->cart->get_discount_total(), 2 ) );
@@ -490,7 +489,7 @@ class WC_Tests_Cart extends WC_Unit_Test_Case {
 		$this->assertEquals( '8.99', wc_format_decimal( WC()->cart->get_total( 'edit' ), 2 ) );
 		WC()->cart->remove_coupons();
 
-		// Test in store location with 50% coupon. Half of £9.99 is £4.995, rounded half up to £5.00 off.
+		// Test in store location with 50% coupon.
 		WC()->cart->add_discount( $half_coupon->get_code() );
 		WC()->cart->calculate_totals();
 		$this->assertEquals( '8.32', wc_format_decimal( WC()->cart->get_subtotal(), 2 ) );
@@ -513,7 +512,7 @@ class WC_Tests_Cart extends WC_Unit_Test_Case {
 		WC_Helper_Shipping::force_customer_us_address();
 		WC()->cart->add_to_cart( $product->get_id(), 1 );
 
-		// Test out of store location with no coupon. The customer's 20% is the store's rate, so they pay the same price.
+		// Test out of store location with no coupon.
 		WC()->cart->calculate_totals();
 		$this->assertEquals( '8.32', wc_format_decimal( WC()->cart->get_subtotal(), 2 ) );
 		$this->assertEquals( '0.00', wc_format_decimal( WC()->cart->get_discount_total(), 2 ) );
@@ -619,7 +618,7 @@ class WC_Tests_Cart extends WC_Unit_Test_Case {
 		add_filter( 'woocommerce_customer_get_shipping_postcode', array( $this, 'force_customer_gb_postcode' ) );
 		WC()->cart->add_to_cart( $product->get_id(), 1 );
 
-		// Test in store location with no coupon. The customer pays £8.32: £9.99 less its £1.67 VAT. Coupons come off that.
+		// Test in store location with no coupon.
 		WC()->cart->calculate_totals();
 		$this->assertEquals( '8.32', wc_format_decimal( WC()->cart->get_subtotal(), 2 ) );
 		$this->assertEquals( '0.00', wc_format_decimal( WC()->cart->get_discount_total(), 2 ) );
@@ -761,7 +760,7 @@ class WC_Tests_Cart extends WC_Unit_Test_Case {
 		WC_Helper_Shipping::force_customer_us_address();
 		WC()->cart->add_to_cart( $product->get_id(), 1 );
 
-		// Test out of store location with no coupon. £24.99 less its £4.17 VAT (£4.165 rounded half up) is £20.82.
+		// Test out of store location with no coupon.
 		WC()->cart->calculate_totals();
 		$this->assertEquals( '20.82', wc_format_decimal( WC()->cart->get_subtotal(), 2 ) );
 		$this->assertEquals( '0.00', wc_format_decimal( WC()->cart->get_discount_total(), 2 ) );
@@ -2032,7 +2031,6 @@ class WC_Tests_Cart extends WC_Unit_Test_Case {
 		WC()->cart->calculate_totals();
 		remove_action( 'woocommerce_cart_calculate_fees', array( $this, 'add_fee_1_5_to_cart' ) );
 
-		// 3% off £71.50 is £2.145, rounded half up to £2.15. Plus the £1.50 fee.
 		$this->assertEquals( 70.85, WC()->cart->get_total( 'edit' ) );
 	}
 

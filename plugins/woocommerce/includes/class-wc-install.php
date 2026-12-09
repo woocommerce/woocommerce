@@ -744,7 +744,6 @@ class WC_Install {
 		self::maybe_create_pages();
 		self::maybe_set_activation_transients();
 		self::set_paypal_standard_load_eligibility();
-		self::clear_caches();
 		self::update_wc_version();
 		self::maybe_update_db_version();
 		self::maybe_set_store_id();
@@ -1159,15 +1158,6 @@ class WC_Install {
 		wp_clear_scheduled_hook( 'woocommerce_geoip_updater' );
 		wp_clear_scheduled_hook( 'woocommerce_tracker_send_event' );
 		wp_clear_scheduled_hook( 'woocommerce_cleanup_rate_limits' );
-	}
-
-	/**
-	 * Clears caches that hold values worked out by the previous version, such as product price ranges.
-	 *
-	 * @return void
-	 */
-	private static function clear_caches() {
-		WC_Cache_Helper::get_transient_version( 'product', true );
 	}
 
 	/**

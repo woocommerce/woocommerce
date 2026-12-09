@@ -493,7 +493,7 @@ class WC_REST_Orders_Controller_Tests extends WC_REST_Unit_Test_Case {
 	}
 
 	/**
-	 * Cases for the non-base location price test. Billing is NL (9%: €1.98 of €24), the store base is BE (6%: €1.36).
+	 * Cases for the non-base location price test. Billing is NL (9%), the store base is BE (6%).
 	 *
 	 * @return array
 	 */

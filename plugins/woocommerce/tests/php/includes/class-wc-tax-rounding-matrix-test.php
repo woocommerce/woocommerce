@@ -1,7 +1,6 @@
 <?php
 declare( strict_types = 1 );
 
-use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Enums\TaxBasedOn;
 use Automattic\WooCommerce\StoreApi\SchemaController;
 use Automattic\WooCommerce\StoreApi\StoreApi;
@@ -430,37 +429,6 @@ class WC_Tax_Rounding_Matrix_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should keep an old order that can't be edited as it was charged when the order screen saves its items.
-	 */
-	public function test_old_order_that_cannot_be_edited_saved_on_the_order_screen(): void {
-		$order = $this->create_old_order( '9.99', '8.325', '1.665', '1.66' );
-		$order->set_status( OrderStatus::COMPLETED );
-		$order->save();
-		$id      = current( $order->get_items() )->get_id();
-		$rate_id = current( $order->get_taxes() )->get_rate_id();
-
-		// The order screen posts the stored amounts as they are.
-		wc_save_order_items(
-			$order->get_id(),
-			array(
-				'order_item_id'        => array( $id ),
-				'order_item_name'      => array( $id => 'Old line' ),
-				'order_item_qty'       => array( $id => '1' ),
-				'order_item_tax_class' => array( $id => '' ),
-				'line_total'           => array( $id => '8.325' ),
-				'line_subtotal'        => array( $id => '8.325' ),
-				'line_tax'             => array( $id => array( $rate_id => '1.665' ) ),
-				'line_subtotal_tax'    => array( $id => array( $rate_id => '1.665' ) ),
-			)
-		);
-
-		$order = wc_get_order( $order->get_id() );
-		$this->assertSame( '8.325', wc_format_decimal( current( $order->get_items() )->get_total() ), 'Line price before tax' );
-		$this->assertSame( '1.66', $this->money( $order->get_total_tax() ), 'Tax charged' );
-		$this->assertSame( '9.99', $this->money( $order->get_total() ), 'Total' );
-	}
-
-	/**
 	 * @testdox Should take a coupon applied again to an old order off the line's price including tax.
 	 */
 	public function test_old_order_coupon_applied_again(): void {
@@ -556,7 +524,6 @@ class WC_Tax_Rounding_Matrix_Test extends WC_Unit_Test_Case {
 		$order->set_billing_country( 'US' );
 		$order->calculate_totals( true );
 
-		// Each £10.00 line before tax gets £0.725 tax, rounded once on the order's total tax.
 		$this->assertSame( '21.45', $this->money( $order->get_total() ), 'Total' );
 	}
 

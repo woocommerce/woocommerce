@@ -199,7 +199,6 @@ class WC_Tests_Order_Coupons extends WC_Unit_Test_Case {
 		 */
 		$order->apply_coupon( 'test-coupon-2' );
 		$this->assertEquals( 401, NumberUtil::round( $order->get_total_discount( false ), 2 ), $order->get_total_discount( false ) );
-		// £1,000 less £401 of coupons is £599.00 including tax. The tax comes out of that, so the total stays £599.00.
 		$this->assertEquals( 599.00, $order->get_total(), $order->get_total() );
 	}
 

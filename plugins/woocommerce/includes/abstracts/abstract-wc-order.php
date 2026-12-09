@@ -2425,13 +2425,15 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	 */
 	public function add_product( $product, $qty = 1, $args = array() ) {
 		if ( $product ) {
-			$order      = ArrayUtil::get_value_or_default( $args, 'order' );
-			$price_args = array(
-				'qty'          => $qty,
-				'order'        => $order,
-				'tax_location' => ArrayUtil::get_value_or_default( $args, 'tax_location' ),
+			$order = ArrayUtil::get_value_or_default( $args, 'order' );
+			$line  = InclusiveTaxSplit::get_order_line_props(
+				$product,
+				array(
+					'qty'          => $qty,
+					'order'        => $order,
+					'tax_location' => ArrayUtil::get_value_or_default( $args, 'tax_location' ),
+				)
 			);
-			$total      = wc_get_price_excluding_tax( $product, $price_args );
 
 			$default_args = array(
 				'name'         => $product->get_name(),
@@ -2439,19 +2441,14 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 				'product_id'   => $product->is_type( ProductType::VARIATION ) ? $product->get_parent_id() : $product->get_id(),
 				'variation_id' => $product->is_type( ProductType::VARIATION ) ? $product->get_id() : 0,
 				'variation'    => $product->is_type( ProductType::VARIATION ) ? $product->get_attributes() : array(),
-				'subtotal'     => $total,
-				'total'        => $total,
+				'subtotal'     => $line['subtotal'],
+				'total'        => $line['total'],
 				'quantity'     => $qty,
 			);
 
-			// A price that includes tax is split into whole amounts, like in the cart, so the line keeps its price when the
-			// order's taxes are calculated. Lines whose amounts the caller sets keep them.
-			$taxes = InclusiveTaxSplit::get_order_line_taxes( $product, $price_args );
-			if ( $taxes && ! array_intersect_key( $args, array_flip( array( 'subtotal', 'total', 'taxes', 'totals' ) ) ) ) {
-				$default_args['taxes'] = array(
-					'total'    => $taxes,
-					'subtotal' => $taxes,
-				);
+			// Lines whose amounts the caller sets keep them, without taxes split from the product's price.
+			if ( ! array_intersect_key( $args, array_flip( array( 'subtotal', 'total', 'taxes', 'totals' ) ) ) ) {
+				$default_args['taxes'] = $line['taxes'];
 			}
 		} else {
 			$default_args = array(
