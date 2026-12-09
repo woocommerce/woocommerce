@@ -374,6 +374,99 @@ describe( 'Sales readiness tracking', () => {
 		).toBeInTheDocument();
 	} );
 
+	describe( 'the setup steps row on the Overview', () => {
+		const setupRow = {
+			id: 'setup_steps',
+			tier: 'AI shopping',
+			title: 'Finish 2 required steps to get your store ready for AI shopping',
+			why: '',
+			link: link( 'Continue setup' ),
+		};
+		const withSetup = (
+			items: NonNullable< ReadinessView[ 'fix_first' ] >[ 'items' ]
+		): ReadinessView => ( {
+			...checkedView,
+			fix_first: { ...checkedView.fix_first!, items },
+		} );
+		const allPassed = ( view: ReadinessView ): ReadinessView => ( {
+			...view,
+			sections: [
+				{
+					...checkedView.sections[ 0 ],
+					rows: [
+						{
+							...checkedView.sections[ 0 ].rows[ 0 ],
+							state: 'pass' as const,
+						},
+					],
+					folded: [],
+				},
+			],
+		} );
+
+		it( 'leaves the row out on the Overview, which has the AI shopping card, and counts only what it shows', () => {
+			render(
+				<SalesReadinessOverview
+					initialView={ withSetup( [
+						setupRow,
+						...checkedView.fix_first!.items,
+					] ) }
+				/>
+			);
+			expect(
+				screen.queryByText( setupRow.title )
+			).not.toBeInTheDocument();
+			expect(
+				screen.getByText( 'Publish your refund policy' )
+			).toBeInTheDocument();
+			expect( mockedRecord ).toHaveBeenCalledWith(
+				'sales_readiness_viewed',
+				expect.objectContaining( {
+					surface: 'overview',
+					fix_first_count: 2,
+				} )
+			);
+		} );
+
+		it( 'keeps the row on the AI shopping health page, where the checklist is not shown', async () => {
+			mockedApiFetch.mockResolvedValue(
+				withSetup( [ setupRow, ...checkedView.fix_first!.items ] )
+			);
+			render(
+				<SalesReadiness
+					parent={ { href: 'http://example.org/', text: 'AI tools' } }
+				/>
+			);
+			expect(
+				await screen.findByText( setupRow.title )
+			).toBeInTheDocument();
+			expect( mockedRecord ).toHaveBeenCalledWith(
+				'sales_readiness_viewed',
+				expect.objectContaining( {
+					surface: 'page',
+					fix_first_count: 3,
+				} )
+			);
+		} );
+
+		it( 'does not claim full readiness while a required setup step is open', () => {
+			render(
+				<SalesReadinessOverview
+					initialView={ allPassed( withSetup( [ setupRow ] ) ) }
+				/>
+			);
+			expect(
+				screen.queryByText( setupRow.title )
+			).not.toBeInTheDocument();
+			expect(
+				screen.getByText( /Nothing ranked to fix right now/ )
+			).toBeInTheDocument();
+			expect(
+				screen.queryByText( /everything AI assistants need/ )
+			).not.toBeInTheDocument();
+		} );
+	} );
+
 	it( 'keeps the Overview cards when starting a check fails', async () => {
 		const first = {
 			...checkedView,
