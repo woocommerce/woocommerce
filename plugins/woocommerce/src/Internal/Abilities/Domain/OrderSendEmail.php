@@ -11,6 +11,7 @@ use Automattic\WooCommerce\Abilities\AbilityDefinition;
 use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
 use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Internal\Abilities\Domain\Traits\OrderAbilityTrait;
+use Automattic\WooCommerce\Utilities\OrderUtil;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -22,8 +23,8 @@ class OrderSendEmail extends AbstractDomainAbility implements AbilityDefinition 
 	use OrderAbilityTrait;
 
 	/**
-	 * Get the emails that the ability can send: Core's emails, then the order
-	 * emails that extensions register with ExtensibleAbilities::register_order_email().
+	 * Get the emails that the ability can send: Core's emails, then the order emails
+	 * that extensions add with the `woocommerce_ability_order_send_email_emails` filter.
 	 *
 	 * @return array<string, array{email_class: string, description: string, statuses: array<int, string>, trigger_callback?: callable|null}>
 	 */
@@ -46,7 +47,86 @@ class OrderSendEmail extends AbstractDomainAbility implements AbilityDefinition 
 			),
 		);
 
-		return array_merge( $core_emails, ExtensibleAbilities::get_order_emails() );
+		if ( ! ExtensibleAbilities::is_enabled() ) {
+			return $core_emails;
+		}
+
+		/**
+		 * Filter the order emails that the `woocommerce/order-send-email` ability can send.
+		 *
+		 * Add an email of an extension under a `<namespace>:<email>` key, such as
+		 * `deposits:payment-reminder`. The ability lists it with its description and
+		 * statuses in its input schema, so add the callback before the abilities register.
+		 * Applies only when the `extensible_abilities` feature is on.
+		 *
+		 * @since 11.5.0
+		 *
+		 * @param array $emails {
+		 *     Emails keyed by name.
+		 *
+		 *     @type string   $email_class      Key of the email in WC()->mailer()->get_emails(), usually its class name.
+		 *     @type string   $description      One sentence on what the email says and who gets it, for agents.
+		 *     @type string[] $statuses         Optional. Order statuses in which the email can be sent. The ability
+		 *                                      refuses the email for an order with another status. Leave it out or
+		 *                                      empty when the email can be sent in any status.
+		 *     @type callable $trigger_callback Optional. Receives the WC_Email and the order, and sends the email.
+		 *                                      Leave it out when `$email->trigger( $order_id, $order )` sends it.
+		 *                                      The ability checks that the email was sent through the
+		 *                                      `woocommerce_email_sent` action of that WC_Email.
+		 * }
+		 */
+		$emails = apply_filters( 'woocommerce_ability_order_send_email_emails', $core_emails );
+
+		if ( ! is_array( $emails ) ) {
+			return $core_emails;
+		}
+
+		$valid = array();
+		foreach ( $emails as $name => $args ) {
+			$error = self::get_email_args_error( $name, $args );
+			if ( null !== $error ) {
+				wc_doing_it_wrong( 'woocommerce_ability_order_send_email_emails', $error, '11.5.0' );
+				continue;
+			}
+			$valid[ $name ] = array(
+				'email_class'      => $args['email_class'],
+				'description'      => $args['description'],
+				'statuses'         => array_values( array_unique( array_map( array( OrderUtil::class, 'remove_status_prefix' ), $args['statuses'] ?? array() ) ) ),
+				'trigger_callback' => $args['trigger_callback'] ?? null,
+			);
+		}
+
+		return $valid;
+	}
+
+	/**
+	 * Check an email that a `woocommerce_ability_order_send_email_emails` callback returned.
+	 *
+	 * @param mixed $name Email name.
+	 * @param mixed $args Email arguments.
+	 * @return string|null Why the email is invalid, or null when it is valid.
+	 */
+	private static function get_email_args_error( $name, $args ): ?string {
+		if ( ! is_string( $name ) || '' === $name ) {
+			return 'Every order email needs a name as its key, such as "deposits:payment-reminder".';
+		}
+		if ( ! is_array( $args ) ) {
+			return sprintf( 'The order email "%s" must be an array of arguments.', $name );
+		}
+		foreach ( array( 'email_class', 'description' ) as $key ) {
+			if ( ! is_string( $args[ $key ] ?? null ) || '' === trim( $args[ $key ] ) ) {
+				return sprintf( 'The "%1$s" argument of the order email "%2$s" must be a non-empty string.', $key, $name );
+			}
+		}
+		$statuses = $args['statuses'] ?? array();
+		if ( ! is_array( $statuses ) || count( array_filter( $statuses, 'is_string' ) ) !== count( $statuses ) ) {
+			return sprintf( 'The "statuses" argument of the order email "%s" must be a list of order statuses.', $name );
+		}
+		if ( isset( $args['trigger_callback'] ) && ! is_callable( $args['trigger_callback'] ) ) {
+			return sprintf( 'The "trigger_callback" argument of the order email "%s" must be callable.', $name );
+		}
+
+		return null;
 	}
 
 	/**

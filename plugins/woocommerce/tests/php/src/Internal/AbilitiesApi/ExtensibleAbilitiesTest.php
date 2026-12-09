@@ -1821,20 +1821,17 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	 * @testdox Should point to the logs, not the mail setup, when the trigger callback of an order email throws.
 	 */
 	public function test_order_send_email_reports_a_throwing_trigger_callback(): void {
-		$this->add_test_action(
-			'woocommerce_extensible_abilities_init',
-			static function () {
-				ExtensibleAbilities::register_order_email(
-					array(
-						'namespace'        => 'test-ext',
-						'email'            => 'broken',
-						'email_class'      => 'WC_Email_Customer_Note',
-						'description'      => 'Throws before it sends.',
-						'trigger_callback' => static function () {
-							throw new \RuntimeException( 'Broken template.' );
-						},
-					)
+		$this->add_test_filter(
+			'woocommerce_ability_order_send_email_emails',
+			static function ( $emails ) {
+				$emails['test-ext:broken'] = array(
+					'email_class'      => 'WC_Email_Customer_Note',
+					'description'      => 'Throws before it sends.',
+					'trigger_callback' => static function () {
+						throw new \RuntimeException( 'Broken template.' );
+					},
 				);
+				return $emails;
 			}
 		);
 
@@ -1851,28 +1848,22 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should refuse an order email that is already registered, and keep the first one.
+	 * @testdox Should drop an invalid order email from the filter and keep the valid ones.
 	 */
-	public function test_an_order_email_registered_twice_is_refused(): void {
-		$this->setExpectedIncorrectUsage( ExtensibleAbilities::class . '::register_order_email' );
+	public function test_order_send_email_drops_an_invalid_filtered_email(): void {
+		$this->setExpectedIncorrectUsage( 'woocommerce_ability_order_send_email_emails' );
 		$this->register_order_emails();
-		$this->add_test_action(
-			'woocommerce_extensible_abilities_init',
-			static function () {
-				ExtensibleAbilities::register_order_email(
-					array(
-						'namespace'   => 'test-ext',
-						'email'       => 'on-hold',
-						'email_class' => 'WC_Email_Customer_Invoice',
-						'description' => 'Another email.',
-					)
-				);
+		$this->add_test_filter(
+			'woocommerce_ability_order_send_email_emails',
+			static function ( $emails ) {
+				$emails['test-ext:no-class'] = array( 'description' => 'Has no email class.' );
+				return $emails;
 			}
 		);
 
-		$this->get_ability( 'woocommerce/order-send-email' );
+		$enum = $this->get_ability( 'woocommerce/order-send-email' )['input_schema']['properties']['email']['enum'];
 
-		$this->assertSame( 'WC_Email_Customer_On_Hold_Order', ExtensibleAbilities::get_order_emails()['test-ext:on-hold']['email_class'] );
+		$this->assertSame( array( 'invoice', 'processing', 'completed', 'test-ext:on-hold', 'test-ext:note', 'test-ext:new-order' ), $enum );
 	}
 
 	/**
@@ -1880,42 +1871,31 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	 * one whose trigger takes other arguments, sent in any status, and a store email sent in any status.
 	 */
 	private function register_order_emails(): void {
-		$this->add_test_action(
-			'woocommerce_extensible_abilities_init',
-			static function () {
-				ExtensibleAbilities::register_order_email(
-					array(
-						'namespace'   => 'test-ext',
-						'email'       => 'on-hold',
-						'email_class' => 'WC_Email_Customer_On_Hold_Order',
-						'description' => 'Tells the customer that the order is on hold.',
-						'statuses'    => array( 'wc-on-hold', OrderStatus::FAILED ),
-					)
+		$this->add_test_filter(
+			'woocommerce_ability_order_send_email_emails',
+			static function ( $emails ) {
+				$emails['test-ext:on-hold']   = array(
+					'email_class' => 'WC_Email_Customer_On_Hold_Order',
+					'description' => 'Tells the customer that the order is on hold.',
+					'statuses'    => array( 'wc-on-hold', OrderStatus::FAILED ),
 				);
-				ExtensibleAbilities::register_order_email(
-					array(
-						'namespace'        => 'test-ext',
-						'email'            => 'note',
-						'email_class'      => 'WC_Email_Customer_Note',
-						'description'      => 'Sends a reminder note.',
-						'trigger_callback' => static function ( \WC_Email $email, \WC_Order $order ) {
-							$email->trigger(
-								array(
-									'order_id'      => $order->get_id(),
-									'customer_note' => 'Pay the second payment.',
-								)
-							);
-						},
-					)
+				$emails['test-ext:note']      = array(
+					'email_class'      => 'WC_Email_Customer_Note',
+					'description'      => 'Sends a reminder note.',
+					'trigger_callback' => static function ( \WC_Email $email, \WC_Order $order ) {
+						$email->trigger(
+							array(
+								'order_id'      => $order->get_id(),
+								'customer_note' => 'Pay the second payment.',
+							)
+						);
+					},
 				);
-				ExtensibleAbilities::register_order_email(
-					array(
-						'namespace'   => 'test-ext',
-						'email'       => 'new-order',
-						'email_class' => 'WC_Email_New_Order',
-						'description' => 'Tells the store about the order.',
-					)
+				$emails['test-ext:new-order'] = array(
+					'email_class' => 'WC_Email_New_Order',
+					'description' => 'Tells the store about the order.',
 				);
+				return $emails;
 			}
 		);
 	}
@@ -8343,7 +8323,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	private function reset_registries(): void {
 		global $wp_actions;
 
-		foreach ( array( 'fields', 'validators', 'after_save', 'after_complete', 'primes', 'primed', 'filters', 'order_emails' ) as $property ) {
+		foreach ( array( 'fields', 'validators', 'after_save', 'after_complete', 'primes', 'primed', 'filters' ) as $property ) {
 			$reflection = new \ReflectionProperty( ExtensibleAbilities::class, $property );
 			$reflection->setAccessible( true );
 			$reflection->setValue( null, array() );
