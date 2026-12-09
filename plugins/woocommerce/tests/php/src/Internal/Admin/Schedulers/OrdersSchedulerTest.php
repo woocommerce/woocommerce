@@ -1748,7 +1748,7 @@ class OrdersSchedulerTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Batches that claim orders while another batch is between its read and its claim do not claim them again ($with_earlier_claim).
+	 * @testdox A batch does not claim orders that other batches claimed between its read and its claim ($with_earlier_claim).
 	 * @testWith [false]
 	 *           [true]
 	 *

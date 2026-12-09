@@ -273,9 +273,9 @@ class OrdersScheduler extends ImportScheduler {
 	 * @param int        $page  Page number.
 	 * @param int|bool   $days Number of days prior to current date to limit search results.
 	 * @param bool       $skip_existing Skip already imported orders.
-	 * @param array|null $after Creation date and ID to read after, skipping the count, or null to read from the start.
+	 * @param array|null $after Creation date and ID to read after, skipping the count, or null to count the records and read page $page.
 	 *
-	 * @return object{total: int, ids: array, last: array|null} Total count, IDs, and the creation date and ID of the last record (null when there are none).
+	 * @return object{total: int, ids: array, last: array|null} Total count (0 when $after is given), IDs, and the creation date and ID of the last record (null when there are none).
 	 */
 	private static function get_items_from_posts_table( $limit, $page, $days, $skip_existing, ?array $after = null ) {
 		global $wpdb;
@@ -340,9 +340,9 @@ class OrdersScheduler extends ImportScheduler {
 	 * @param int        $page  Page number.
 	 * @param int|bool   $days Number of days prior to current date to limit search results.
 	 * @param bool       $skip_existing Skip already imported orders.
-	 * @param array|null $after Creation date and ID to read after, skipping the count, or null to read from the start.
+	 * @param array|null $after Creation date and ID to read after, skipping the count, or null to count the records and read page $page.
 	 *
-	 * @return object{total: int, ids: array, last: array|null} Total count, IDs, and the creation date and ID of the last record (null when there are none).
+	 * @return object{total: int, ids: array, last: array|null} Total count (0 when $after is given), IDs, and the creation date and ID of the last record (null when there are none).
 	 */
 	private static function get_items_from_orders_table( $limit, $page, $days, $skip_existing, ?array $after = null ) {
 		global $wpdb;
@@ -613,7 +613,11 @@ AND status NOT IN ( 'wc-auto-draft', 'trash', 'auto-draft' )
 
 		$attempts = 10;
 		for ( $attempt = 0; $attempt < $attempts; $attempt++ ) {
-			$stored  = $wpdb->get_var( $wpdb->prepare( "SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", self::IMPORT_CURSOR_OPTION ) );
+			$stored = $wpdb->get_var( $wpdb->prepare( "SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", self::IMPORT_CURSOR_OPTION ) );
+			if ( self::log_last_db_error( 'Could not read the import position' ) ) {
+				continue;
+			}
+
 			$decoded = is_string( $stored ) ? json_decode( $stored, true ) : null;
 			// No stored position reads from the start: a NULL date sorts first and every ID is above 0.
 			$after = is_array( $decoded ) && isset( $decoded[1] ) ? array( $decoded[0] ?? null, (int) $decoded[1] ) : array( null, 0 );
@@ -631,14 +635,13 @@ AND status NOT IN ( 'wc-auto-draft', 'trash', 'auto-draft' )
 			if ( 1 === $claimed ) {
 				return $items->ids;
 			}
+			self::log_last_db_error( 'Could not claim the next orders to import' );
 		}
 
-		if ( ! self::log_last_db_error( 'Could not claim the next orders to import' ) ) {
-			wc_get_logger()->warning(
-				sprintf( 'Could not claim the next orders to import: other batches claimed them first %d times. If orders are missing from Analytics, import historical data again.', $attempts ),
-				array( 'source' => 'wc-analytics-order-import' )
-			);
-		}
+		wc_get_logger()->warning(
+			sprintf( 'Could not claim the next orders to import after %d attempts. If orders are missing from Analytics, import historical data again.', $attempts ),
+			array( 'source' => 'wc-analytics-order-import' )
+		);
 		return array();
 	}
 
