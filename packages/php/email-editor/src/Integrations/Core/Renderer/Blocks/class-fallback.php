@@ -68,7 +68,7 @@ class Fallback extends Abstract_Block_Renderer {
 	 */
 	private function get_block_alignment( string $block_content, array $block_attrs, Rendering_Context $rendering_context ): ?string {
 		$align = $rendering_context->sanitize_text_align( $block_attrs['align'] ?? null );
-		if ( 'center' === $align || '' === trim( wp_strip_all_tags( $block_content ) ) ) {
+		if ( null === $align || 'center' === $align || '' === trim( wp_strip_all_tags( $block_content ) ) ) {
 			return $align;
 		}
 		return null;
