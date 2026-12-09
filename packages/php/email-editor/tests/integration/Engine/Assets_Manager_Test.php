@@ -9,12 +9,14 @@ declare(strict_types = 1);
 namespace Automattic\WooCommerce\EmailEditor\Tests\Integration\Engine;
 
 use Automattic\WooCommerce\EmailEditor\Engine\Assets_Manager;
+use Automattic\WooCommerce\EmailEditor\Engine\User_Theme;
 
 /**
  * Integration test for Assets_Manager class
  */
 class Assets_Manager_Test extends \Email_Editor_Integration_Test_Case {
 	private const EMAIL_POST_TYPE = 'test_email';
+	private const EMAIL_REST_BASE = 'test-emails';
 
 	/**
 	 * Set up before each test
@@ -29,6 +31,7 @@ class Assets_Manager_Test extends \Email_Editor_Integration_Test_Case {
 			array(
 				'public'       => true,
 				'show_in_rest' => true,
+				'rest_base'    => self::EMAIL_REST_BASE,
 			)
 		);
 	}
@@ -58,12 +61,85 @@ class Assets_Manager_Test extends \Email_Editor_Integration_Test_Case {
 	}
 
 	/**
+	 * Test it preloads the data the editor requests for an email with content.
+	 */
+	public function testItPreloadsRoutesForEmailWithContent(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$post = $this->create_email( 'Hello' );
+		update_post_meta( $post->ID, '_wp_page_template', 'my-email-template' );
+		$email_styles_id = $this->di_container->get( User_Theme::class )->get_user_theme_post()->ID;
+		$theme           = get_stylesheet();
+
+		$routes = $this->load_editor_and_get_routes( $post );
+
+		$this->assertContains( '/wp/v2/' . self::EMAIL_REST_BASE . "/{$post->ID}?context=edit", $routes );
+		$this->assertContains( '/wp/v2/' . self::EMAIL_REST_BASE . "/{$post->ID}/autosaves?context=edit", $routes );
+		$this->assertContains( "/woocommerce-email-editor/v1/personalization_tags?context=view&per_page=-1&post_id={$post->ID}", $routes );
+		$this->assertContains( "/wp/v2/global-styles/{$email_styles_id}?context=edit", $routes );
+		$this->assertContains( "/wp/v2/templates/{$theme}//my-email-template?context=edit", $routes );
+		$this->assertContains( '/wp/v2/templates/lookup?slug=email-general', $routes );
+		$this->assertNotContains( '/wp/v2/' . self::EMAIL_REST_BASE . '?context=edit&per_page=30&status=publish,sent', $routes );
+
+		$preloaded = $this->get_preloaded_data();
+		foreach (
+			array(
+				'/wp/v2/' . self::EMAIL_REST_BASE . "/{$post->ID}?context=edit",
+				'/wp/v2/types/' . self::EMAIL_POST_TYPE . '?context=edit',
+				'/wp/v2/types?context=view',
+				'/wp/v2/settings',
+				'/wp/v2/users/me',
+				'/wp/v2/templates?context=view',
+				"/wp/v2/global-styles/{$email_styles_id}?context=edit",
+			) as $route
+		) {
+			$this->assertArrayHasKey( $route, $preloaded, 'The response must be in the data passed to the editor' );
+		}
+	}
+
+	/**
+	 * Test it preloads theme data in the view context for a user who cannot edit theme options.
+	 */
+	public function testItPreloadsViewContextForUserWhoCannotEditThemeOptions(): void {
+		wp_set_current_user( $this->create_user( 'editor' ) );
+		$post = $this->create_email( 'Hello' );
+		update_post_meta( $post->ID, '_wp_page_template', 'my-email-template' );
+		$email_styles_id = $this->di_container->get( User_Theme::class )->get_user_theme_post()->ID;
+		$site_styles_id  = \WP_Theme_JSON_Resolver::get_user_global_styles_post_id();
+		$theme           = get_stylesheet();
+
+		$routes = $this->load_editor_and_get_routes( $post );
+
+		$this->assertContains( "/wp/v2/global-styles/{$email_styles_id}?context=view", $routes );
+		$this->assertContains( "/wp/v2/global-styles/{$site_styles_id}?context=view", $routes );
+		$this->assertContains( "/wp/v2/templates/{$theme}//my-email-template?context=view", $routes );
+	}
+
+	/**
+	 * Test it preloads the edited template when the editor opens a template.
+	 */
+	public function testItPreloadsEditedTemplateInTemplateMode(): void {
+		wp_set_current_user( $this->create_user( 'administrator' ) );
+		$template = register_block_template( 'test-plugin//my-email-template', array( 'content' => '<!-- wp:paragraph --><p>Template</p><!-- /wp:paragraph -->' ) );
+		$this->assertInstanceOf( \WP_Block_Template::class, $template );
+		$template_route = "/wp/v2/templates/{$template->id}?context=edit";
+
+		$routes = $this->load_editor_and_get_routes( $template );
+		unregister_block_template( 'test-plugin//my-email-template' );
+
+		$this->assertContains( $template_route, $routes );
+		$preloaded = $this->get_preloaded_data();
+		$this->assertArrayHasKey( $template_route, $preloaded, 'The template response must be in the data passed to the editor' );
+		$this->assertSame( $template->id, $preloaded[ $template_route ]['body']['id'] );
+		$this->assertSame( array(), preg_grep( '#wp_template/|/autosaves|personalization_tags#', $routes ), 'These routes are preloaded only when a post is edited' );
+	}
+
+	/**
 	 * Test it preloads a route added by the filter and restores the global post, which REST API controllers replace.
 	 */
 	public function testItPreloadsRouteAddedByTheFilterAndRestoresTheGlobalPost(): void {
 		wp_set_current_user( $this->create_user( 'administrator' ) );
 		$post            = $this->create_email( 'Hello' );
-		$other_route     = '/wp/v2/' . self::EMAIL_POST_TYPE . '/' . $this->create_email( 'Other' )->ID . '?context=edit';
+		$other_route     = '/wp/v2/' . self::EMAIL_REST_BASE . '/' . $this->create_email( 'Other' )->ID . '?context=edit';
 		$GLOBALS['post'] = $post; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- The editor page sets the global post before it loads the assets.
 		add_filter(
 			'woocommerce_email_editor_preload_rest_api_routes',
@@ -106,6 +182,26 @@ class Assets_Manager_Test extends \Email_Editor_Integration_Test_Case {
 		);
 		$this->assertInstanceOf( \WP_Post::class, $post );
 		return $post;
+	}
+
+	/**
+	 * Load the editor assets and return the routes passed to the preload routes filter.
+	 *
+	 * @param \WP_Post|\WP_Block_Template $edited_item The edited post or template.
+	 * @return string[]
+	 */
+	private function load_editor_and_get_routes( $edited_item ): array {
+		$routes = array();
+		$filter = function ( $filtered_routes ) use ( &$routes ) {
+			$routes = $filtered_routes;
+			return $filtered_routes;
+		};
+		add_filter( 'woocommerce_email_editor_preload_rest_api_routes', $filter );
+
+		$this->di_container->get( Assets_Manager::class )->load_editor_assets( $edited_item, 'test-email-editor' );
+
+		remove_filter( 'woocommerce_email_editor_preload_rest_api_routes', $filter );
+		return $routes;
 	}
 
 	/**
