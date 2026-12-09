@@ -1,4 +1,4 @@
 Significance: patch
 Type: fix
 
-Remove "Recount terms" from the status tools AI agents can run, since it could leave stale category and tag counts on multilingual stores.
+Stop AI agents from recounting terms or changing out of stock visibility, which could leave stale category and tag counts on multilingual stores.
