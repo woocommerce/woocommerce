@@ -857,6 +857,28 @@ class OrdersSchedulerTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox A switch to immediate import that lands while an empty batch saves the cursor never pairs the new cursor date with the old order ID.
+	 */
+	public function test_catchup_cursor_never_pairs_new_date_with_old_id(): void {
+		$this->clear_scheduled_batch_processor();
+		update_option( OrdersScheduler::LAST_PROCESSED_ORDER_DATE_OPTION, gmdate( 'Y-m-d H:i:s', time() + HOUR_IN_SECONDS ), false );
+		update_option( OrdersScheduler::LAST_PROCESSED_ORDER_ID_OPTION, 42, false );
+		$switch_to_immediate = function () use ( &$switch_to_immediate ) {
+			remove_action( 'update_option_' . OrdersScheduler::LAST_PROCESSED_ORDER_DATE_OPTION, $switch_to_immediate );
+			OrdersScheduler::handle_scheduled_import_option_change( 'yes', 'no' );
+		};
+		add_action( 'update_option_' . OrdersScheduler::LAST_PROCESSED_ORDER_DATE_OPTION, $switch_to_immediate );
+
+		OrdersScheduler::process_pending_batch();
+
+		$catch_up = $this->get_pending_one_off_batches();
+		$this->assertCount( 1, $catch_up );
+		$args = reset( $catch_up )->get_args();
+		$this->assertSame( get_option( OrdersScheduler::LAST_PROCESSED_ORDER_DATE_OPTION ), $args[0] );
+		$this->assertSame( 0, $args[1], 'The catch-up batch should not carry the order ID from the previous cursor' );
+	}
+
+	/**
 	 * @testdox The recurring import just stops when an order import is queued; it runs again on its own schedule.
 	 */
 	public function test_recurring_import_is_not_retried_when_an_order_import_is_queued(): void {
