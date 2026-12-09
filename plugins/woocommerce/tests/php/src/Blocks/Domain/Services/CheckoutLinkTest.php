@@ -453,6 +453,42 @@ class CheckoutLinkTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Canonical variation keys take priority over matching bare attribute names.
+	 */
+	public function test_canonical_variation_key_takes_priority_over_bare_name(): void {
+		list( $product, $variation ) = $this->create_custom_attribute_variation( 'Color', 'L' );
+
+		$attribute = new \WC_Product_Attribute();
+		$attribute->set_name( 'attribute_Color' );
+		$attribute->set_options( [ 'L', 'M' ] );
+		$attribute->set_variation( true );
+		$product->set_attributes( array_merge( [ $attribute ], array_values( $product->get_attributes() ) ) );
+		$product->save();
+
+		$variation->set_attributes(
+			[
+				'attribute_color'           => 'L',
+				'attribute_attribute_color' => 'M',
+			]
+		);
+		$variation->save();
+		\WC_Product_Variable::sync( $product->get_id() );
+
+		$_GET['products'] = $product->get_id() . ':1:attribute_color=L;attribute_attribute_color=M';
+
+		$url   = $this->get_checkout_link_service()->get_checkout_link_test();
+		$items = array_values( WC()->cart->get_cart() );
+
+		$this->assertCount( 1, $items, 'Both attributes should retain their distinct keys.' );
+		$this->assertSame( $variation->get_id(), $items[0]['variation_id'] );
+		$this->assertArrayHasKey( 'attribute_color', $items[0]['variation'] );
+		$this->assertSame( 'L', $items[0]['variation']['attribute_color'] );
+		$this->assertArrayHasKey( 'attribute_attribute_color', $items[0]['variation'] );
+		$this->assertSame( 'M', $items[0]['variation']['attribute_attribute_color'] );
+		$this->assertStringStartsWith( wc_get_checkout_url(), $url );
+	}
+
+	/**
 	 * Attribute names and expected cart item keys for "Any" variations.
 	 *
 	 * @return array<string, array{string, string}>

@@ -220,7 +220,8 @@ class CheckoutLink {
 	/**
 	 * Normalize a variation attribute key from a checkout link.
 	 *
-	 * Match bare attribute names before treating `attribute_` as a prefix, since custom names may include it.
+	 * Prefer canonical keys, then match bare attribute names before treating `attribute_` as a prefix.
+	 * Custom attribute names may themselves include that prefix.
 	 * Other keys are kept so CartController can match them to attribute names or labels.
 	 *
 	 * @param string                  $key        Raw key from the checkout link.
@@ -231,6 +232,12 @@ class CheckoutLink {
 		$key = strtolower( trim( $key ) );
 
 		if ( 0 === strpos( $key, 'attribute_' ) ) {
+			foreach ( $attributes as $attribute ) {
+				if ( $attribute->get_variation() && wc_variation_attribute_name( $attribute->get_name() ) === $key ) {
+					return $key;
+				}
+			}
+
 			foreach ( $attributes as $attribute ) {
 				if ( $attribute->get_variation() && strtolower( $attribute->get_name() ) === $key ) {
 					return wc_variation_attribute_name( $attribute->get_name() );
