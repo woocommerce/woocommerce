@@ -22,7 +22,8 @@ class WC_Analytics_Tracking_Session_Fallback_Test extends BaseTestCase {
 	const UUID_V5 = '/^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/';
 
 	/**
-	 * Start each test with a visitor cookie, no session cookie and ClickHouse on.
+	 * Start each test with a visitor cookie, no session cookie and ClickHouse on. Over HTTP the session
+	 * cookie cannot be written, so events get the daily fallback.
 	 */
 	public function set_up(): void {
 		parent::set_up();
