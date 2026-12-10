@@ -152,20 +152,22 @@ class InclusiveTaxSplitTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should keep the taxes a woocommerce_price_inc_tax_amount filter set when a price has three or more rates.
+	 * @testdox Should keep the taxes a woocommerce_price_inc_tax_amount filter sets when a price has three or more rates.
 	 */
 	public function test_split_keeps_taxes_a_filter_set(): void {
+		$extra = 0.0;
 		add_filter(
 			'woocommerce_price_inc_tax_amount',
-			function ( $tax, $key ) {
+			function ( $tax, $key ) use ( &$extra ) {
 				if ( 1 === $key ) {
 					return 0;
 				}
-				return 2 === $key ? $tax * 2 : $tax;
+				return 2 === $key ? $tax * 2 + $extra : $tax;
 			},
 			10,
 			2
 		);
+		$rates = $this->get_rates( array( 10, 10, 10 ) );
 
 		$this->assertSame(
 			array(
@@ -176,7 +178,23 @@ class InclusiveTaxSplitTest extends WC_Unit_Test_Case {
 					3 => 10.0,
 				),
 			),
-			InclusiveTaxSplit::split( 130.0, $this->get_rates( array( 10, 10, 10 ) ), 0 )
+			InclusiveTaxSplit::split( 130.0, $rates, 0 ),
+			'Filtered taxes that add up to the same'
+		);
+
+		$extra = 0.01;
+
+		$this->assertSame(
+			array(
+				99.99,
+				array(
+					1 => 0.0,
+					2 => 20.01,
+					3 => 10.0,
+				),
+			),
+			InclusiveTaxSplit::split( 130.0, $rates, 2 ),
+			'Filtered taxes that add up to more'
 		);
 	}
 

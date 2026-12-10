@@ -119,7 +119,7 @@ final class InclusiveTaxSplit {
 	 *
 	 * With three or more rates, a price built as a price before tax plus each tax rounded (see `get_price_for_rates()`)
 	 * can split back with taxes a unit or more out. So step from the plain split's price before tax towards the price,
-	 * and use the price before tax whose taxes add back up to it, if there is one.
+	 * and use the price before tax whose taxes add back up to it, if there is one. Taxes a filter works out are kept.
 	 *
 	 * @param float $price     Price including tax, rounded to the decimals.
 	 * @param array $tax_rates Tax rates in the price, as `WC_Tax::calc_tax()` takes them.
@@ -131,7 +131,7 @@ final class InclusiveTaxSplit {
 		$price_before_tax = NumberUtil::round( $price - array_sum( $taxes ), $decimals );
 		$rate_count       = count( $tax_rates );
 
-		if ( $rate_count < 3 ) {
+		if ( $rate_count < 3 || has_filter( 'woocommerce_price_inc_tax_amount' ) || has_filter( 'woocommerce_calc_tax' ) ) {
 			return array( $price_before_tax, $taxes );
 		}
 
@@ -144,8 +144,7 @@ final class InclusiveTaxSplit {
 			$total           = NumberUtil::round( $candidate + array_sum( $candidate_taxes ), $decimals );
 
 			if ( self::is_same_amount( $total, $price ) ) {
-				// When the plain split's price before tax adds up, keep its taxes: a filter may have set them.
-				return 0.0 === $direction ? array( $price_before_tax, $taxes ) : array( $candidate, $candidate_taxes );
+				return array( $candidate, $candidate_taxes );
 			}
 
 			$step = ( $total > $price ? -1.0 : 1.0 ) / pow( 10, $decimals );
