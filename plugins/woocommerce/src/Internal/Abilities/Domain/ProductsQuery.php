@@ -58,7 +58,7 @@ class ProductsQuery extends AbstractDomainAbility implements AbilityDefinition {
 		return array(
 			'label'               => __( 'Query products', 'woocommerce' ),
 			'description'         => __(
-				'Find a product by ID or list matches by newest creation date first, with highest ID first for ties. To scan the live catalog, start on page 1. Pass each next_cursor unchanged as cursor with the same filters until next_cursor is absent. The totals cover all current matches on each request. Products that match throughout the scan appear once if their creation dates stay the same. Changing a creation date can cause a product to be skipped or repeated.',
+				'Find a product by ID or list products that match catalog filters, newest first. To scan the live catalog, start on page 1 and follow next_cursor until it is absent.',
 				'woocommerce'
 			),
 			'category'            => 'woocommerce',
@@ -489,7 +489,7 @@ class ProductsQuery extends AbstractDomainAbility implements AbilityDefinition {
 				'cursor'           => array(
 					'type'        => 'string',
 					'maxLength'   => 64,
-					'description' => __( 'Pass next_cursor from the previous response exactly as received. Treat it as an opaque identifier. Do not decode, modify, or construct it. Repeat the same filters and omit page and id. The scan resumes even if the last returned product was deleted. New matches in the part already scanned are skipped. New matches in the part still to scan can appear.', 'woocommerce' ),
+					'description' => __( 'Pass the opaque next_cursor from the previous response unchanged. Do not decode or construct it. Repeat the same filters and omit page and id. The scan resumes even if the last returned product was deleted. New matches can appear only in the part still to scan. Products that match throughout appear once if their creation dates stay the same. Editing a creation date can cause a product to be skipped or repeated.', 'woocommerce' ),
 				),
 				'page'             => array(
 					'type'        => 'integer',
