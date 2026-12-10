@@ -8,6 +8,7 @@
 namespace Automattic\Woocommerce_Analytics;
 
 use Automattic\Jetpack\Constants;
+use Automattic\WooCommerce\Internal\ComingSoon\ComingSoonRequestHandler;
 use WC_Order;
 use WC_Product;
 
@@ -21,6 +22,13 @@ class Universal {
 	use Woo_Analytics_Trait;
 
 	/**
+	 * Products the template hook queued a product_view for in this request.
+	 *
+	 * @var int[]
+	 */
+	private $viewed_product_ids = array();
+
+	/**
 	 * Constructor.
 	 */
 	public function init_hooks() {
@@ -32,10 +40,13 @@ class Universal {
 		add_action( 'template_redirect', array( $this, 'capture_search_query' ), 11 );
 
 		// Capture cart events.
+		add_action( 'woocommerce_add_to_cart', array( $this, 'claim_add_to_cart_skip' ), PHP_INT_MIN, 1 );
 		add_action( 'woocommerce_add_to_cart', array( $this, 'capture_add_to_cart' ), 10, 6 );
 		add_action( 'woocommerce_after_cart_item_quantity_update', array( $this, 'capture_cart_quantity_update' ), 10, 4 );
 		add_action( 'woocommerce_cart_item_removed', array( $this, 'capture_remove_from_cart' ), 10, 2 );
+		add_action( 'woocommerce_cart_emptied', array( $this, 'clear_pending_add_to_cart_skips' ), 10, 0 );
 		add_filter( 'woocommerce_cart_item_remove_link', array( $this, 'remove_from_cart_attributes' ), 10, 2 );
+		Found_From::init_cart_hooks();
 
 		// Checkout.
 		// Send events after checkout template (shortcode).
@@ -55,6 +66,7 @@ class Universal {
 
 		// single product page view.
 		add_action( 'woocommerce_after_single_product', array( $this, 'capture_product_view' ) );
+		add_action( 'wp_footer', array( $this, 'capture_product_page_view' ), 11 );
 
 		// order confirmed page view
 		add_action( 'woocommerce_thankyou', array( $this, 'capture_order_confirmation_view' ), 10, 1 );
@@ -180,6 +192,8 @@ class Universal {
 	 * @return void
 	 */
 	public function capture_remove_from_cart( $cart_item_key, $cart ) {
+		unset( $this->pending_add_to_cart_skips[ $cart_item_key ] );
+
 		$item = $cart->removed_cart_contents[ $cart_item_key ] ?? null;
 
 		if ( ! is_array( $item ) || ! isset( $item['product_id'], $item['quantity'] ) ) {
@@ -195,6 +209,33 @@ class Universal {
 				)
 			)
 		);
+	}
+
+	/**
+	 * Emptying the cart fires no item-removed action, so clear the pending skips here instead.
+	 *
+	 * @return void
+	 */
+	public function clear_pending_add_to_cart_skips() {
+		$this->pending_add_to_cart_skips = array();
+	}
+
+	/**
+	 * Move the pending skip of the item being added to claimed before other callbacks run, so one
+	 * that removes the item or empties the cart cannot make capture_add_to_cart() record the add twice.
+	 *
+	 * @param string $cart_item_key Cart item key.
+	 *
+	 * @return void
+	 */
+	public function claim_add_to_cart_skip( $cart_item_key ) {
+		if ( empty( $this->pending_add_to_cart_skips[ $cart_item_key ] ) ) {
+			return;
+		}
+		if ( --$this->pending_add_to_cart_skips[ $cart_item_key ] < 1 ) {
+			unset( $this->pending_add_to_cart_skips[ $cart_item_key ] );
+		}
+		$this->claimed_add_to_cart_skips[ $cart_item_key ] = ( $this->claimed_add_to_cart_skips[ $cart_item_key ] ?? 0 ) + 1;
 	}
 
 	/**
@@ -220,10 +261,10 @@ class Universal {
 					array(
 						'pi' => $product_id,
 						'pq' => round( $quantity - $old_quantity, WC_ROUNDING_PRECISION ),
-					)
+					) + Found_From::cart_item_props( $cart, $cart_item_key )
 				)
 			);
-			$this->lock_add_to_cart_events = true;
+			$this->pending_add_to_cart_skips[ $cart_item_key ] = ( $this->pending_add_to_cart_skips[ $cart_item_key ] ?? 0 ) + 1;
 			return;
 		}
 
@@ -403,6 +444,7 @@ class Universal {
 		// Set before the event props filter runs, so a callback (Woo Ads) can still replace it.
 		$order_reference       = WC_Analytics_Tracking::can_record_events() ? Order_Reference::for_order( $order ) : null;
 		$order_reference_props = null === $order_reference ? array() : array( 'order_id' => (string) $order_reference );
+		$found_from_cart       = Found_From::cart_for_order( $order );
 
 		// loop through products in the order and queue a purchase event.
 		foreach ( $order->get_items() as $order_item ) {
@@ -438,7 +480,7 @@ class Universal {
 						'from_checkout'            => $checkout_page_used,
 						'checkout_page_contains_checkout_block' => $checkout_page_contains_checkout_block,
 						'checkout_page_contains_checkout_shortcode' => $checkout_page_contains_checkout_shortcode,
-					) + $order_reference_props
+					) + Found_From::order_line_props( $order_item, $found_from_cart ) + $order_reference_props
 				)
 			);
 		}
@@ -472,7 +514,10 @@ class Universal {
 	 * @param array  $cart_item_data Other cart data.
 	 */
 	public function capture_add_to_cart( $cart_item_key, $product_id, $quantity, $variation_id, $variation, $cart_item_data ) { // phpcs:ignore VariableAnalysis.CodeAnalysis.VariableAnalysis.UnusedVariable
-		if ( $this->lock_add_to_cart_events ) {
+		if ( isset( $this->claimed_add_to_cart_skips[ $cart_item_key ] ) ) {
+			if ( --$this->claimed_add_to_cart_skips[ $cart_item_key ] < 1 ) {
+				unset( $this->claimed_add_to_cart_skips[ $cart_item_key ] );
+			}
 			return;
 		}
 		WC_Analytics_Tracking::record_event(
@@ -481,7 +526,7 @@ class Universal {
 				array(
 					'pi' => $product_id,
 					'pq' => $quantity,
-				)
+				) + Found_From::cart_item_props( WC()->cart, $cart_item_key )
 			)
 		);
 	}
@@ -637,11 +682,54 @@ class Universal {
 			return;
 		}
 
+		$this->viewed_product_ids[] = $product->get_id();
+
 		$this->enqueue_event(
 			'product_view',
 			array(),
 			$product->get_id()
 		);
+	}
+
+	/**
+	 * Track a single product page view whose template never ran woocommerce_after_single_product,
+	 * as page builder templates often do not.
+	 */
+	public function capture_product_page_view() {
+		if ( ! is_product() ) {
+			return;
+		}
+
+		if ( $this->is_showing_coming_soon() ) {
+			return;
+		}
+
+		// The global $product may point at the last related or upsell product by now.
+		$product_id = get_queried_object_id();
+		if ( ! $product_id || in_array( $product_id, $this->viewed_product_ids, true ) ) {
+			return;
+		}
+
+		// The classic template shows only the password form, and runs no hook, for a protected product.
+		if ( post_password_required( $product_id ) ) {
+			return;
+		}
+
+		$this->enqueue_event( 'product_view', array(), $product_id );
+	}
+
+	/**
+	 * Whether this request shows the coming soon page, which keeps the product query but hides the product.
+	 *
+	 * @return bool
+	 */
+	private function is_showing_coming_soon() {
+		// WooCommerce 11.4+ decides per request, so admins and private link visitors still see the product.
+		if ( method_exists( ComingSoonRequestHandler::class, 'is_showing_coming_soon' ) ) {
+			return ComingSoonRequestHandler::is_showing_coming_soon();
+		}
+
+		return 'yes' === get_option( 'woocommerce_coming_soon' );
 	}
 
 	/**

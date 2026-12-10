@@ -26,6 +26,15 @@ class Universal_Test extends BaseTestCase {
 	}
 
 	/**
+	 * Drop the visitor cookie and any queued pixels a test left behind.
+	 */
+	public function tear_down(): void {
+		unset( $_COOKIE['tk_ai'] );
+		$this->reset_pixel_batch_queue();
+		parent::tear_down();
+	}
+
+	/**
 	 * @testdox Collects additional blocks outside the main WooCommerce block.
 	 *
 	 * @param string   $page             Page to scan.
@@ -189,6 +198,249 @@ class Universal_Test extends BaseTestCase {
 	}
 
 	/**
+	 * A grouped product form or Store API batch that adds A (already in the cart) and then B
+	 * in one request must record add_to_cart for both.
+	 */
+	public function test_add_to_cart_after_another_items_quantity_increase_is_recorded(): void {
+		$cart                = new \stdClass();
+		$cart->cart_contents = array( 'key_a' => array( 'product_id' => 10 ) );
+
+		$_COOKIE['tk_ai'] = 'test-visitor-id-1234567890ab';
+		$this->reset_pixel_batch_queue();
+
+		$universal = new Universal();
+		$universal->capture_cart_quantity_update( 'key_a', 2, 1, $cart );
+		$this->add_to_cart( $universal, 'key_a', 10 );
+		$this->add_to_cart( $universal, 'key_b', 20 );
+
+		$this->assertSame( array( '10', '20' ), $this->get_queued_add_to_cart_product_ids() );
+	}
+
+	/**
+	 * WC_Cart::add_to_cart() fires one add per quantity increase, so only that one add is skipped.
+	 */
+	public function test_add_to_cart_is_recorded_once_the_skip_for_its_increase_is_used_up(): void {
+		$cart                = new \stdClass();
+		$cart->cart_contents = array( 'key_a' => array( 'product_id' => 10 ) );
+
+		$_COOKIE['tk_ai'] = 'test-visitor-id-1234567890ab';
+		$this->reset_pixel_batch_queue();
+
+		$universal = new Universal();
+		$universal->capture_cart_quantity_update( 'key_a', 2, 1, $cart );
+		$this->add_to_cart( $universal, 'key_a', 10 );
+		$this->add_to_cart( $universal, 'key_a', 10 );
+
+		$this->assertSame( array( '10', '10' ), $this->get_queued_add_to_cart_product_ids() );
+	}
+
+	/**
+	 * A Store API add of an item already in the cart fires only the quantity update. Emptying the
+	 * cart and adding the product again in the same request must still count as a new add.
+	 */
+	public function test_add_to_cart_after_a_quantity_increase_and_empty_cart_is_recorded(): void {
+		$cart                = new \stdClass();
+		$cart->cart_contents = array( 'key_a' => array( 'product_id' => 10 ) );
+
+		$_COOKIE['tk_ai'] = 'test-visitor-id-1234567890ab';
+		$this->reset_pixel_batch_queue();
+
+		set_transient(
+			'jetpack_woocommerce_analytics_cart_checkout_content_sources',
+			array(
+				'cart_content_source'     => '<!-- wp:woocommerce/cart /-->',
+				'checkout_content_source' => '<!-- wp:woocommerce/checkout /-->',
+			)
+		);
+		set_transient( 'jetpack_woocommerce_analytics_additional_blocks_on_cart_page', array() );
+		set_transient( 'jetpack_woocommerce_analytics_additional_blocks_on_checkout_page', array() );
+
+		$universal = new Universal();
+		$universal->init_hooks();
+		$universal->capture_cart_quantity_update( 'key_a', 2, 1, $cart );
+		do_action( 'woocommerce_cart_emptied', true );
+		$this->add_to_cart( $universal, 'key_a', 10 );
+
+		$this->assertSame( array( '10', '10' ), $this->get_queued_add_to_cart_product_ids() );
+	}
+
+	/**
+	 * After a quantity increase, removing the item and adding it back in the same request is a
+	 * new add, even though the cart item key is the same.
+	 */
+	public function test_add_to_cart_after_the_increased_item_is_removed_is_recorded(): void {
+		$cart                        = new \stdClass();
+		$cart->cart_contents         = array( 'key_a' => array( 'product_id' => 10 ) );
+		$cart->removed_cart_contents = array(
+			'key_a' => array(
+				'product_id' => 10,
+				'quantity'   => 2,
+			),
+		);
+
+		$_COOKIE['tk_ai'] = 'test-visitor-id-1234567890ab';
+		$this->reset_pixel_batch_queue();
+
+		$universal = new Universal();
+		$universal->capture_cart_quantity_update( 'key_a', 2, 1, $cart );
+		$universal->capture_remove_from_cart( 'key_a', $cart );
+		$this->add_to_cart( $universal, 'key_a', 10 );
+
+		$this->assertSame( array( '10', '10' ), $this->get_queued_add_to_cart_product_ids() );
+	}
+
+	/**
+	 * A woocommerce_add_to_cart callback that runs before ours and removes the re-added item, or
+	 * empties the cart, must not make that re-add count twice.
+	 *
+	 * @testWith ["remove"]
+	 *           ["empty"]
+	 *
+	 * @param string $change How the earlier callback takes the item out of the cart.
+	 */
+	public function test_add_to_cart_whose_item_is_removed_by_an_earlier_callback_is_recorded_once( string $change ): void {
+		$cart                        = new \stdClass();
+		$cart->cart_contents         = array( 'key_a' => array( 'product_id' => 10 ) );
+		$cart->removed_cart_contents = array(
+			'key_a' => array(
+				'product_id' => 10,
+				'quantity'   => 2,
+			),
+		);
+
+		$_COOKIE['tk_ai'] = 'test-visitor-id-1234567890ab';
+		$this->reset_pixel_batch_queue();
+
+		$universal = new Universal();
+		$take_out  = function () use ( $universal, $cart, $change ) {
+			if ( 'empty' === $change ) {
+				$universal->clear_pending_add_to_cart_skips();
+			} else {
+				$universal->capture_remove_from_cart( 'key_a', $cart );
+			}
+		};
+		add_action( 'woocommerce_add_to_cart', array( $universal, 'claim_add_to_cart_skip' ), PHP_INT_MIN, 1 );
+		add_action( 'woocommerce_add_to_cart', $take_out, 5 );
+		add_action( 'woocommerce_add_to_cart', array( $universal, 'capture_add_to_cart' ), 10, 6 );
+
+		try {
+			$universal->capture_cart_quantity_update( 'key_a', 2, 1, $cart );
+			do_action( 'woocommerce_add_to_cart', 'key_a', 10, 1, 0, array(), array() );
+		} finally {
+			remove_action( 'woocommerce_add_to_cart', array( $universal, 'claim_add_to_cart_skip' ), PHP_INT_MIN );
+			remove_action( 'woocommerce_add_to_cart', $take_out, 5 );
+			remove_action( 'woocommerce_add_to_cart', array( $universal, 'capture_add_to_cart' ), 10 );
+		}
+
+		$this->assertSame( array( '10' ), $this->get_queued_add_to_cart_product_ids() );
+	}
+
+	/**
+	 * A Store API add of B (already in the cart) leaves a skip no add uses. A callback that removes
+	 * B, or empties the cart, while A is added must clear it, so adding B back is recorded.
+	 *
+	 * @testWith ["remove"]
+	 *           ["empty"]
+	 *
+	 * @param string $change How the callback takes B out of the cart.
+	 */
+	public function test_add_to_cart_of_an_item_removed_during_another_add_is_recorded( string $change ): void {
+		$cart                        = new \stdClass();
+		$cart->cart_contents         = array(
+			'key_a' => array( 'product_id' => 10 ),
+			'key_b' => array( 'product_id' => 20 ),
+		);
+		$cart->removed_cart_contents = array(
+			'key_b' => array(
+				'product_id' => 20,
+				'quantity'   => 2,
+			),
+		);
+
+		$_COOKIE['tk_ai'] = 'test-visitor-id-1234567890ab';
+		$this->reset_pixel_batch_queue();
+
+		$universal = new Universal();
+		$take_out  = function ( $cart_item_key ) use ( $universal, $cart, $change ) {
+			if ( 'key_a' !== $cart_item_key ) {
+				return;
+			}
+			if ( 'empty' === $change ) {
+				$universal->clear_pending_add_to_cart_skips();
+			} else {
+				$universal->capture_remove_from_cart( 'key_b', $cart );
+			}
+		};
+		add_action( 'woocommerce_add_to_cart', array( $universal, 'claim_add_to_cart_skip' ), PHP_INT_MIN, 1 );
+		add_action( 'woocommerce_add_to_cart', $take_out, 5 );
+		add_action( 'woocommerce_add_to_cart', array( $universal, 'capture_add_to_cart' ), 10, 6 );
+
+		try {
+			$universal->capture_cart_quantity_update( 'key_b', 2, 1, $cart );
+			do_action( 'woocommerce_add_to_cart', 'key_a', 10, 1, 0, array(), array() );
+			do_action( 'woocommerce_add_to_cart', 'key_b', 20, 1, 0, array(), array() );
+		} finally {
+			remove_action( 'woocommerce_add_to_cart', array( $universal, 'claim_add_to_cart_skip' ), PHP_INT_MIN );
+			remove_action( 'woocommerce_add_to_cart', $take_out, 5 );
+			remove_action( 'woocommerce_add_to_cart', array( $universal, 'capture_add_to_cart' ), 10 );
+		}
+
+		$this->assertSame( array( '20', '10', '20' ), $this->get_queued_add_to_cart_product_ids() );
+	}
+
+	/**
+	 * Another plugin's woocommerce_add_to_cart callback that runs before ours and adds a product
+	 * (a gift, a bundled child) must not make the outer re-add count twice.
+	 *
+	 * @testWith ["new"]
+	 *           ["already in cart"]
+	 *
+	 * @param string $nested_item Whether the nested product is new or already in the cart.
+	 */
+	public function test_add_to_cart_nested_in_another_add_is_recorded_once_each( string $nested_item ): void {
+		$cart                = new \stdClass();
+		$cart->cart_contents = array(
+			'key_a' => array( 'product_id' => 10 ),
+			'key_c' => array( 'product_id' => 30 ),
+		);
+
+		$_COOKIE['tk_ai'] = 'test-visitor-id-1234567890ab';
+		$this->reset_pixel_batch_queue();
+
+		$universal = new Universal();
+		$universal->capture_cart_quantity_update( 'key_a', 2, 1, $cart );
+		$universal->claim_add_to_cart_skip( 'key_a' );
+		if ( 'already in cart' === $nested_item ) {
+			$universal->capture_cart_quantity_update( 'key_c', 2, 1, $cart );
+		}
+		$this->add_to_cart( $universal, 'key_c', 30 );
+		$universal->capture_add_to_cart( 'key_a', 10, 1, 0, array(), array() );
+
+		$this->assertSame( array( '10', '30' ), $this->get_queued_add_to_cart_product_ids() );
+	}
+
+	/**
+	 * A plugin that re-adds the same product from its woocommerce_add_to_cart callback makes two
+	 * adds of one cart item, each recorded once by its quantity update.
+	 */
+	public function test_add_to_cart_nested_for_the_same_item_is_recorded_once_per_add(): void {
+		$cart                = new \stdClass();
+		$cart->cart_contents = array( 'key_a' => array( 'product_id' => 10 ) );
+
+		$_COOKIE['tk_ai'] = 'test-visitor-id-1234567890ab';
+		$this->reset_pixel_batch_queue();
+
+		$universal = new Universal();
+		$universal->capture_cart_quantity_update( 'key_a', 2, 1, $cart );
+		$universal->claim_add_to_cart_skip( 'key_a' );
+		$universal->capture_cart_quantity_update( 'key_a', 3, 2, $cart );
+		$this->add_to_cart( $universal, 'key_a', 10 );
+		$universal->capture_add_to_cart( 'key_a', 10, 1, 0, array(), array() );
+
+		$this->assertSame( array( '10', '10' ), $this->get_queued_add_to_cart_product_ids() );
+	}
+
+	/**
 	 * Universal consumes Woo_Analytics_Trait, whose get_common_properties()
 	 * and get_page_common_properties() both fire
 	 * jetpack_woocommerce_analytics_event_props with three arguments. A
@@ -334,18 +586,28 @@ class Universal_Test extends BaseTestCase {
 	}
 
 	/**
-	 * Query params of each queued pixel.
+	 * Query params of each queued pixel, only of pixels to the given URL when one is given.
 	 *
+	 * @param string $pixel_url Pixel URL the queued URL starts with, or empty for all.
 	 * @return array[]
 	 */
-	private function queued_pixel_props(): array {
-		return array_map(
-			static function ( $url ) {
-				$props = array();
-				parse_str( (string) wp_parse_url( $url, PHP_URL_QUERY ), $props );
-				return $props;
-			},
-			$this->get_pixel_batch_queue()
+	private function queued_pixel_props( string $pixel_url = '' ): array {
+		$urls = array_filter(
+			$this->get_pixel_batch_queue(),
+			static function ( $url ) use ( $pixel_url ) {
+				return '' === $pixel_url || 0 === strpos( (string) $url, $pixel_url );
+			}
+		);
+
+		return array_values(
+			array_map(
+				static function ( $url ) {
+					$props = array();
+					parse_str( (string) wp_parse_url( $url, PHP_URL_QUERY ), $props );
+					return $props;
+				},
+				$urls
+			)
 		);
 	}
 
@@ -406,6 +668,233 @@ class Universal_Test extends BaseTestCase {
 		$this->assertNotSame( '', $reference );
 		$this->assertSame( array( $reference, $reference ), $seen, 'The filter sees the reference already set.' );
 		$this->assertSame( array( '42', '42' ), array_column( $props, 'order_id' ) );
+	}
+
+	/**
+	 * Each purchase line sends the page stored on its cart item, read when checkout fires the event.
+	 */
+	public function test_order_process_sends_each_lines_found_from_page_from_the_cart(): void {
+		global $wc_get_order_mock_return, $wc_cart_mock;
+		$_COOKIE['tk_ai'] = 'test-visitor-id-1234567890ab';
+		add_filter( 'woocommerce_analytics_clickhouse_enabled', '__return_true' );
+		$this->reset_pixel_batch_queue();
+		$line = static function ( $product_id ) {
+			return new class( $product_id ) {
+				/**
+				 * Product id.
+				 *
+				 * @var int
+				 */
+				private $product_id;
+
+				/**
+				 * Constructor.
+				 *
+				 * @param int $product_id Product id.
+				 */
+				public function __construct( $product_id ) {
+					$this->product_id = $product_id;
+				}
+
+				/**
+				 * Product id.
+				 *
+				 * @return int
+				 */
+				public function get_product_id() {
+					return $this->product_id;
+				}
+
+				/**
+				 * Variation id.
+				 *
+				 * @return int
+				 */
+				public function get_variation_id() {
+					return 0;
+				}
+
+				/**
+				 * Quantity.
+				 *
+				 * @return int
+				 */
+				public function get_quantity() {
+					return 1;
+				}
+			};
+		};
+		$order = new WC_Order();
+		$order->set_id( 78 );
+		$order->set_items( array( $line( 5 ), $line( 6 ) ) );
+		$order->set_cart_hash( 'cart-hash' );
+		$wc_get_order_mock_return    = $order;
+		$wc_cart_mock                = $this->cart_mock();
+		$wc_cart_mock->cart_contents = array(
+			'key1' => array(
+				'product_id'              => 5,
+				Found_From::CART_ITEM_KEY => 'term:45',
+			),
+			'key2' => array( 'product_id' => 6 ),
+		);
+
+		try {
+			( new Universal() )->order_process( 78 );
+			$props = $this->queued_pixel_props( Pixel_Builder::CH_PIXEL_URL );
+		} finally {
+			$wc_cart_mock = null;
+			remove_all_filters( 'woocommerce_analytics_clickhouse_enabled' );
+			unset( $_COOKIE['tk_ai'] );
+			$this->reset_pixel_batch_queue();
+		}
+
+		$this->assertSame( array( 'term:45', '' ), array_column( $props, 'found_from' ) );
+	}
+
+	/**
+	 * Adding to the cart, or raising a quantity on the cart page, sends the page stored on the cart item.
+	 */
+	public function test_add_to_cart_events_send_the_cart_items_found_from_page(): void {
+		global $wc_cart_mock;
+		$_COOKIE['tk_ai'] = 'test-visitor-id-1234567890ab';
+		add_filter( 'woocommerce_analytics_clickhouse_enabled', '__return_true' );
+		$this->reset_pixel_batch_queue();
+		$wc_cart_mock                = $this->cart_mock();
+		$wc_cart_mock->cart_contents = array(
+			'key1' => array(
+				'product_id'               => 5,
+				Found_From::CART_ITEM_KEY => 'shop',
+			),
+			'key2' => array( 'product_id' => 6 ),
+		);
+
+		try {
+			( new Universal() )->capture_add_to_cart( 'key1', 5, 1, 0, array(), array() );
+			( new Universal() )->capture_add_to_cart( 'key2', 6, 1, 0, array(), array() );
+			( new Universal() )->capture_cart_quantity_update( 'key1', 3, 2, $wc_cart_mock );
+			$props = $this->queued_pixel_props( Pixel_Builder::CH_PIXEL_URL );
+		} finally {
+			$wc_cart_mock = null;
+			remove_all_filters( 'woocommerce_analytics_clickhouse_enabled' );
+			unset( $_COOKIE['tk_ai'] );
+			$this->reset_pixel_batch_queue();
+		}
+
+		$this->assertSame( array( 'woocommerceanalytics_add_to_cart' ), array_unique( array_column( $props, '_en' ) ) );
+		$this->assertSame( array( 'shop', '', 'shop' ), array_column( $props, 'found_from' ) );
+	}
+
+	/**
+	 * Through the tracker's own hooks, a new cart item stores the page and the add to cart event sends it, while an
+	 * item already in the cart without one keeps none, so its add and its purchase agree.
+	 */
+	public function test_add_to_cart_hooks_store_the_page_on_new_items_only(): void {
+		global $wc_cart_mock;
+		$wc_cart_mock                = $this->cart_mock();
+		$wc_cart_mock->cart_contents = array( 'old' => array( 'product_id' => 6 ) );
+		$_COOKIE['tk_ai']            = 'test-visitor-id-1234567890ab';
+		$_SERVER['HTTP_REFERER']     = home_url( '/shop/' );
+		$hash                        = ( new \ReflectionClass( Found_From::class ) )->getMethod( 'hash' );
+		$hash->setAccessible( true );
+		$_COOKIE[ Found_From::RECENT_PAGES_COOKIE ] = $hash->invoke( null, Page_Name::site() . ' ' . home_url( '/shop/' ) ) . '~shop~front';
+		add_filter( 'woocommerce_analytics_clickhouse_enabled', '__return_true' );
+		$this->reset_pixel_batch_queue();
+
+		try {
+			$this->with_tracker_hooks(
+				static function () use ( $wc_cart_mock ) {
+					// As WC_Cart::add_to_cart() and the Store API add a new item.
+					$wc_cart_mock->cart_contents['key1'] = apply_filters( 'woocommerce_add_cart_item', array( 'product_id' => 5 ), 'key1' );
+					do_action( 'woocommerce_add_to_cart', 'key1', 5, 1, 0, array(), array() );
+
+					// As WC_Cart::add_to_cart() adds to an item already in the cart: no woocommerce_add_cart_item.
+					do_action( 'woocommerce_add_to_cart', 'old', 6, 1, 0, array(), array() );
+				}
+			);
+			$props = $this->queued_pixel_props( Pixel_Builder::CH_PIXEL_URL );
+			$items = $wc_cart_mock->cart_contents;
+		} finally {
+			$wc_cart_mock = null;
+			remove_all_filters( 'woocommerce_analytics_clickhouse_enabled' );
+			unset( $_COOKIE['tk_ai'], $_COOKIE[ Found_From::RECENT_PAGES_COOKIE ], $_SERVER['HTTP_REFERER'] );
+			$this->reset_pixel_batch_queue();
+		}
+
+		$this->assertSame( 'shop', $items['key1'][ Found_From::CART_ITEM_KEY ] );
+		$this->assertArrayNotHasKey( Found_From::CART_ITEM_KEY, $items['old'] );
+		$this->assertSame( array( 'shop', '' ), array_column( $props, 'found_from' ) );
+	}
+
+	/**
+	 * Run a callback with the tracker's hooks registered. BaseTestCase restores the hooks after each test.
+	 *
+	 * @param callable $callback Callback.
+	 */
+	private function with_tracker_hooks( callable $callback ): void {
+		// Cached cart and checkout scans, so registering the hooks does not look the pages up.
+		$transients = array(
+			'jetpack_woocommerce_analytics_cart_checkout_content_sources' => array(
+				'cart_content_source'     => '<!-- wp:woocommerce/cart /-->',
+				'checkout_content_source' => '<!-- wp:woocommerce/checkout /-->',
+			),
+			'jetpack_woocommerce_analytics_additional_blocks_on_cart_page' => array(),
+			'jetpack_woocommerce_analytics_additional_blocks_on_checkout_page' => array(),
+		);
+		foreach ( $transients as $name => $value ) {
+			set_transient( $name, $value );
+		}
+
+		try {
+			( new Universal() )->init_hooks();
+			$callback();
+		} finally {
+			array_map( 'delete_transient', array_keys( $transients ) );
+		}
+	}
+
+	/**
+	 * A cart mock whose totals all read as zero.
+	 *
+	 * @return object
+	 */
+	private function cart_mock(): object {
+		return new class() {
+			/**
+			 * Cart items, by key.
+			 *
+			 * @var array
+			 */
+			public $cart_contents = array();
+
+			/**
+			 * Cart items.
+			 *
+			 * @return array
+			 */
+			public function get_cart() {
+				return $this->cart_contents;
+			}
+
+			/**
+			 * Cart hash.
+			 *
+			 * @return string
+			 */
+			public function get_cart_hash() {
+				return 'cart-hash';
+			}
+
+			/**
+			 * Totals the event properties read, all zero.
+			 *
+			 * @param string $name      Method name.
+			 * @param array  $arguments Arguments.
+			 * @return int
+			 */
+			public function __call( $name, $arguments ) { // phpcs:ignore VariableAnalysis.CodeAnalysis.VariableAnalysis.UnusedVariable
+				return 0;
+			}
+		};
 	}
 
 	/**
@@ -491,5 +980,32 @@ class Universal_Test extends BaseTestCase {
 		$property   = $reflection->getProperty( 'pixel_batch_queue' );
 		$property->setAccessible( true );
 		return $property->getValue();
+	}
+
+	/**
+	 * Run Universal's woocommerce_add_to_cart callbacks in hook order, with nothing else in between.
+	 *
+	 * @param Universal $universal     The instance under test.
+	 * @param string    $cart_item_key Cart item key.
+	 * @param int       $product_id    Product id.
+	 */
+	private function add_to_cart( Universal $universal, string $cart_item_key, int $product_id ): void {
+		$universal->claim_add_to_cart_skip( $cart_item_key );
+		$universal->capture_add_to_cart( $cart_item_key, $product_id, 1, 0, array(), array() );
+	}
+
+	/**
+	 * Product ids of the queued add_to_cart pixels, in the order they were recorded.
+	 *
+	 * @return string[]
+	 */
+	private function get_queued_add_to_cart_product_ids(): array {
+		$add_to_cart = array_filter(
+			$this->queued_pixel_props(),
+			static function ( $props ) {
+				return 'woocommerceanalytics_add_to_cart' === ( $props['_en'] ?? '' );
+			}
+		);
+		return array_values( array_column( $add_to_cart, 'pi' ) );
 	}
 }

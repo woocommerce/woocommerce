@@ -139,13 +139,30 @@ If an optimization plugin delays the WP Consent API script, for example until th
 
 When WP Consent API is not active, the package defaults to allowing all tracking to maintain backward compatibility.
 
+### Found-From Pages
+
+Only stores with ClickHouse enabled (`woocommerce_analytics_clickhouse_enabled`) record found-from pages, since only the ClickHouse events use them. Adding a product to the cart stores on the cart item the name of the page it was found on:
+
+-   On the product's own page, or a grouped product page that lists it: the page that led there. A grouped product page that is not published, or is password protected, counts as anywhere else, so the cart never reveals which products it lists.
+-   Anywhere else, such as a product grid or another product's related products: the page the button was pressed on.
+
+The first add wins: adding the same item again keeps its page.
+
+Cart items that other code adds get a page too, from the same request. A product bundle's child items get the bundle's own page, `product:<bundle id>`, while the bundle gets the page that led to it. Items added by gift plugins or Order again get a page from the request that added them.
+
+The page is part of the cart item, so it is part of the cart hash: when a shopper whose payment failed removes the cart's last line and adds the product back from another page, checkout starts a new order instead of resuming the pending one. Removing and re-adding any other line already does that.
+
+The server finds that page by hashing the request's referrer the way the browser hashes its pages in the `woocommerceanalytics_pages` cookie (see Page Names). A request with no referrer, or from a page without analytics, stores no page, and the events send an empty one. The cookie keeps one entry per URL, so when the same product page is open in two tabs reached from different pages, an add from either tab credits the page that led to the tab loaded last. A store whose `Referrer-Policy` sends only the origin credits adds the way it fills `from_page`. Nothing is stored for shoppers without statistics consent, for bots, or for shoppers without a stable visitor ID (the `tk_ai` cookie, or an IP-based ID with proxy tracking), as no events are recorded for them.
+
+Nothing is stored on orders. Checkout sends the purchase events before it empties the cart, so each order line takes the page of the cart item for the same product and variation. When the cart holds that product and variation more than once with different pages, the purchase line sends an empty page. So does paying an order made from a cart that has since changed, such as an existing order paid later.
+
 ### Order References
 
 Purchase events carry `order_id`, a random reference stored only in the order's `_wc_analytics_order_ref` meta. They also still carry the order number as `oi`; the order confirmation view event carries the WooCommerce order ID as `oi` and no `order_id`. Tools > Erase Personal Data and order anonymization remove the reference while a plugin that loads this package is active, even when the store no longer tracks. To resolve a reference, match it against the `Order_Reference::META_KEY` order meta. On WooCommerce 10.3 and older, an HPOS copy of the order made before the erasure can keep the reference, because syncing from posts storage there does not delete meta. A plugin that replaces `order_id` through `jetpack_woocommerce_analytics_event_props` must erase its own value, since erasing this meta does not unlink events that carry it.
 
 ### Page Names
 
-To name the page before, the browser keeps the last 10 pages in the `woocommerceanalytics_pages` cookie (about 300 bytes, two days). Each entry is a hash of the page's URL, its page name, and the name of the page that led to it; the URL itself is never stored. The cookie is kept under the store's path, so stores in other directories of the domain never receive it. A store under another one, such as one under a store at the domain root, receives both cookies and reads its own, which browsers send first. The hash includes the store's home URL as set in its settings, so stores never read each other's pages, and a language plugin's directory does not change it. When block pagination or filters change the URL without loading a page, the new URL is kept too, and a URL replaced in place is dropped. A URL on another path shows another page, so it is not kept, and events sent after moving to it carry no page names. It is written only with statistics consent, and removed when consent is withdrawn or denied. `from_page` is empty when the shopper came from a page without analytics. A page reached from itself, as through pagination or a product form posting back, gets the page that first led to it. A store whose `Referrer-Policy` sends only the origin (`origin` or `strict-origin`) gives every page its domain root as the referrer: at the root of its domain, `from_page` reads `front` once the shopper has visited the home page; installed in a subdirectory, it stays empty.
+To name the page before, and so the server can credit an add to the cart to the page it was made on, the browser keeps the last 10 pages in the `woocommerceanalytics_pages` cookie (about 300 bytes, two days). Each entry is a hash of the page's URL, its page name, and the name of the page that led to it; the URL itself is never stored. The cookie is kept under the store's path, so stores in other directories of the domain never receive it. A store under another one, such as one under a store at the domain root, receives both cookies and reads its own, which browsers send first. The hash includes the store's home URL as set in its settings, so stores never read each other's pages, and a language plugin's directory does not change it. When block pagination or filters change the URL without loading a page, the new URL is kept too, and a URL replaced in place is dropped. A URL on another path shows another page, so it is not kept, and events sent after moving to it carry no page names. It is written only with statistics consent, and removed when consent is withdrawn or denied. `from_page` is empty when the shopper came from a page without analytics. A page reached from itself, as through pagination or a product form posting back, gets the page that first led to it. A store whose `Referrer-Policy` sends only the origin (`origin` or `strict-origin`) gives every page its domain root as the referrer: at the root of its domain, `from_page` reads `front` once the shopper has visited the home page; installed in a subdirectory, it stays empty.
 
 ## Tracked Events
 
@@ -211,6 +228,7 @@ Each event includes contextual data such as:
 -   **Page Context**: URL, referrer, breadcrumbs
 -   **Store Data**: Order number or ID (`oi`), payment method, shipping info
 -   **Order Reference**: `order_id` on purchase events, a random number saved in the order's `_wc_analytics_order_ref` meta, not the WooCommerce order ID
+-   **Found From**: `found_from` on add to cart and purchase events when ClickHouse is enabled, the name of the store page the product was found on, or empty when unknown. Only the server sets it
 -   **Page Names**: with ClickHouse enabled, every event the browser sends carries `page`, the page it comes from, and `from_page`, the store page the shopper came from or empty. A page is named by what it shows, not its URL: `front`, `shop`, `search`, `product:<id>`, `post:<id>`, `term:<term_id>` or `other`, so its name survives a slug or permalink change and never holds personal data
 
 ## Architecture
@@ -223,6 +241,7 @@ Each event includes contextual data such as:
 -   **`WC_Analytics_Tracking`** - Event queuing and processing
 -   **`Order_Reference`** - Random per-order reference on purchase events, and its privacy eraser
 -   **`Page_Name`** - Names the current page for the `page` and `from_page` event properties
+-   **`Found_From`** - Page a product was found on, kept on the cart item for the cart and purchase events
 -   **`Features`** - Feature flag management
 
 ### Frontend
