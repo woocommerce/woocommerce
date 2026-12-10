@@ -279,7 +279,7 @@ The package uses a hierarchical approach to identify users for analytics:
 
 **Anonymous User Identification (in order of preference):**
 
-1. **`tk_ai` Cookie**: Primary method using Tracks anonymous identifier cookie
+1. **`tk_ai` Cookie**: Primary method using Tracks anonymous identifier cookie. The client writes it for one year with `SameSite=Lax`, so a link from another site, such as an email, still sends it. A `tk_ai` it wrote earlier with `SameSite=Strict` is rewritten once with the same value, which restarts its year once
 2. **IP-based ID** (when proxy tracking enabled): Generates visitor ID from:
     - Daily rotating salt (privacy-focused, changes daily)
     - Domain name
@@ -294,6 +294,7 @@ The package uses a hierarchical approach to identify users for analytics:
 -   Used for tracking user journey within a session (separate from user identification)
 -   Contains session ID, landing page, and engagement status, except a cookie the server writes, which has only the session ID
 -   When a server-side event (such as a purchase) fires after the cookie expired, the server writes a cookie with only the session ID, which also expires after 30 minutes. The next page adopts that ID as a new session: it sets the landing page, sends `session_started` and restarts the 30 minutes
+-   Like `tk_ai`, the cookie is `SameSite=Lax`, so a page loaded from a link on another site continues the session. On a form post from another site the browser leaves the cookie out, so the server does not write one there
 -   When a consent plugin sets the consent type in the browser, the server writes that cookie only after the shopper allowed statistics, since PHP cannot tell whether consent was given
 
 ## Development
