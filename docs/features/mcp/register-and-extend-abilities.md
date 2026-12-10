@@ -19,7 +19,7 @@ Third-party plugins can register additional abilities using the WordPress Abilit
 
 ### Adding Custom Abilities
 
-This example registers a read-only ability that checks whether a WooCommerce product exists. Register the category first, then register the ability during the WordPress Abilities API init hook.
+This example shows how to register a read-only product check. Register the category first, then the ability. Add the product lookup where indicated in the execute callback.
 
 ```php
 add_action( 'wp_abilities_api_categories_init', function () {
@@ -51,10 +51,9 @@ add_action( 'wp_abilities_api_init', function () {
             'label'               => __( 'Check product', 'your-plugin' ),
             'description'         => __( 'Checks whether a WooCommerce product exists by ID.', 'your-plugin' ),
             'category'            => 'your-plugin',
-            'execute_callback'    => function ( array $input ): array {
-                return array(
-                    'exists' => wc_get_product( $input['product_id'] ) instanceof WC_Product,
-                );
+            'execute_callback'    => function ( $input ) {
+                // Add your product lookup here and return an array with a boolean 'exists' field.
+                return new WP_Error( 'your_plugin_callback_not_implemented', __( 'Add your product lookup to the execute callback.', 'your-plugin' ) );
             },
             'permission_callback' => function () {
                 return current_user_can( 'manage_woocommerce' );
