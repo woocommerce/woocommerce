@@ -6,7 +6,7 @@ namespace Automattic\WooCommerce\Tests\Internal\StoreApi\Predictability\Harness;
 /**
  * Code the static check reads in its tests: hook and setting names written as a class constant, also with a fully
  * qualified class name, built from literal parts and a variable, and built from no literal part, and calls written over
- * several lines, one nested in another's arguments.
+ * several lines, one nested in another's arguments, and two setting reads on one line, through one function or two.
  */
 class BuiltNames {
 
@@ -52,6 +52,24 @@ class BuiltNames {
 				'woocommerce_traced_legacy_setting'
 			) : 'yes'
 		);
+	}
+
+	/**
+	 * Reads a second setting on the same line as a first, only when the first does not decide.
+	 *
+	 * @return bool
+	 */
+	public function either(): bool {
+		return 'yes' === get_option( 'woocommerce_manage_stock' ) || 'yes' === get_option( 'woocommerce_traced_second_setting' );
+	}
+
+	/**
+	 * Reads a network setting on the same line as a setting, only when the setting does not decide.
+	 *
+	 * @return bool
+	 */
+	public function either_network(): bool {
+		return 'yes' === get_option( 'woocommerce_manage_stock' ) || 'yes' === get_site_option( 'woocommerce_traced_network_setting' );
 	}
 
 	/**

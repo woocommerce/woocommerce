@@ -205,12 +205,7 @@ class Checks {
 			);
 			foreach ( $groups as $group => $names ) {
 				foreach ( $names as $name => $lines ) {
-					$unreached = array_filter(
-						$lines,
-						function ( $line ) use ( $recorder, $file ) {
-							return ! isset( $recorder->reached[ $file . ':' . $line ] );
-						}
-					);
+					$unreached = $this->unreached( $recorder, $file, $lines );
 					if ( ! $unreached ) {
 						continue;
 					}
@@ -225,12 +220,7 @@ class Checks {
 			}
 			foreach ( $references['built'] as $group => $expressions ) {
 				foreach ( $expressions as $expression => $call ) {
-					$unreached = array_filter(
-						$call['lines'],
-						function ( $line ) use ( $recorder, $file ) {
-							return ! isset( $recorder->reached[ $file . ':' . $line ] );
-						}
-					);
+					$unreached = $this->unreached( $recorder, $file, $call['lines'] );
 					if ( ! $unreached ) {
 						continue;
 					}
@@ -753,6 +743,24 @@ class Checks {
 			$check_values( 'line_rules', (string) $rule, $model['line_rules'][ $rule ] );
 		}
 		return $messages;
+	}
+
+	/**
+	 * The lines of a file whose call no traced request reached, from the lines and the function each calls.
+	 *
+	 * @param TraceRecorder      $recorder Recorder holding the trace.
+	 * @param string             $file     File.
+	 * @param array<int, string> $lines    Line => called function.
+	 * @return int[]
+	 */
+	private function unreached( TraceRecorder $recorder, string $file, array $lines ): array {
+		$unreached = array();
+		foreach ( $lines as $line => $callee ) {
+			if ( ! isset( $recorder->reached[ $file . ':' . $line . ':' . $callee ] ) ) {
+				$unreached[] = (int) $line;
+			}
+		}
+		return $unreached;
 	}
 
 	/**

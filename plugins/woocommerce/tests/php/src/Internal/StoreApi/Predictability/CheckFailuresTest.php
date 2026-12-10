@@ -253,11 +253,29 @@ class CheckFailuresTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox The static check names a setting read in another call's arguments when the line a backtrace gives for the outer call, as PHP 8.1 and earlier give it, falls inside the inner call too.
+	 * Calls the trace notes as reached from a backtrace line that does not tell which of several setting reads ran.
+	 *
+	 * @return array[] Fixture method, the backtrace line's offset from the method's first line, and the setting that may not have been read.
 	 */
-	public function test_static_check_names_a_setting_read_inside_a_reached_call(): void {
+	public function ambiguous_reached_lines(): array {
+		return array(
+			'a read nested in another read\'s arguments, at the line PHP 8.1 and earlier give for the outer read' => array( 'nested', 5, 'woocommerce_traced_legacy_setting' ),
+			'a second read short-circuited on the line of the first'                                          => array( 'either', 1, 'woocommerce_traced_second_setting' ),
+			'a network read short-circuited on the line of a read'                                            => array( 'either_network', 1, 'woocommerce_traced_network_setting' ),
+		);
+	}
+
+	/**
+	 * @testdox The static check names a setting read where the trace's line could belong to another read that ran: $_dataName.
+	 * @dataProvider ambiguous_reached_lines
+	 *
+	 * @param string $fixture BuiltNames method.
+	 * @param int    $offset  The backtrace line's offset from the method's first line.
+	 * @param string $setting The setting that may not have been read.
+	 */
+	public function test_static_check_names_a_setting_the_trace_cannot_tell_ran( string $fixture, int $offset, string $setting ): void {
 		$scanner  = new SourceScanner();
-		$method   = new \ReflectionMethod( BuiltNames::class, 'nested' );
+		$method   = new \ReflectionMethod( BuiltNames::class, $fixture );
 		$file     = (string) $method->getFileName();
 		$recorder = new TraceRecorder( $scanner );
 
@@ -268,11 +286,11 @@ class CheckFailuresTest extends \WC_Unit_Test_Case {
 			'kinds' => array(),
 		);
 		$recorder->functions[ $scanner->function_at( $file, $method->getStartLine() + 1 ) ] = array( 'probe' => true );
-		$recorder->reach( $file, $method->getStartLine() + 5, 'get_option' );
+		$recorder->reach( $file, $method->getStartLine() + $offset, 'get_option' );
 
 		$messages = $this->checks()->source( $recorder, array() );
 
-		$this->assertStringContainsString( 'cart/update-item (update)', $this->message_about( $messages, 'Setting "woocommerce_traced_legacy_setting"' ) );
+		$this->assertStringContainsString( 'cart/update-item (update)', $this->message_about( $messages, sprintf( 'Setting "%s"', $setting ) ) );
 	}
 
 	/**

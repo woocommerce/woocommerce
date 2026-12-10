@@ -145,7 +145,8 @@ class SourceScanner {
 	/**
 	 * The line a call starts on, from the line a backtrace gives for it, or null when that line could belong to
 	 * several calls. PHP 8.2 and later give the line of the function's name, the call's own line. PHP 8.1 and earlier
-	 * give a line inside the arguments of a call written over several lines (see only_call_holding()).
+	 * give a line inside the arguments of a call written over several lines (see only_call_holding()). A line that
+	 * starts more than one call to the function is null too, as only one of them may have run.
 	 *
 	 * @param string $file   File.
 	 * @param int    $line   Line the backtrace gives.
@@ -153,7 +154,15 @@ class SourceScanner {
 	 * @return int|null
 	 */
 	public function call_line( string $file, int $line, string $callee ): ?int {
-		return PHP_VERSION_ID >= 80200 ? $line : $this->only_call_holding( $file, $line, $callee );
+		$start = PHP_VERSION_ID >= 80200 ? $line : $this->only_call_holding( $file, $line, $callee );
+		if ( null === $start ) {
+			return null;
+		}
+		$calls = 0;
+		foreach ( $this->spans( $file )[ strtolower( $callee ) ] ?? array() as list( $first ) ) {
+			$calls += (int) ( $first === $start );
+		}
+		return $calls > 1 ? null : $start;
 	}
 
 	/**
@@ -166,11 +175,8 @@ class SourceScanner {
 	 * @return int|null
 	 */
 	public function only_call_holding( string $file, int $line, string $callee ): ?int {
-		if ( ! isset( $this->call_spans[ $file ] ) ) {
-			$this->call_spans[ $file ] = $this->call_spans_of( $file );
-		}
 		$starts = array();
-		foreach ( $this->call_spans[ $file ][ strtolower( $callee ) ] ?? array() as list( $first, $last ) ) {
+		foreach ( $this->spans( $file )[ strtolower( $callee ) ] ?? array() as list( $first, $last ) ) {
 			if ( $first <= $line && $line <= $last ) {
 				$starts[] = $first;
 			}
@@ -179,6 +185,19 @@ class SourceScanner {
 			return null;
 		}
 		return $starts ? $starts[0] : $line;
+	}
+
+	/**
+	 * The function calls a file makes, read once.
+	 *
+	 * @param string $file File.
+	 * @return array<string, array<int, int[]>> See call_spans_of().
+	 */
+	private function spans( string $file ): array {
+		if ( ! isset( $this->call_spans[ $file ] ) ) {
+			$this->call_spans[ $file ] = $this->call_spans_of( $file );
+		}
+		return $this->call_spans[ $file ];
 	}
 
 	/**
@@ -241,13 +260,14 @@ class SourceScanner {
 	 * The hooks, setting reads and calls in a function's body. A hook or setting whose name is a literal or a class
 	 * constant is listed by name. One whose name is built at run time is listed under "built", by its name expression
 	 * as written, such as "$this->get_option_key()", with the pattern of its literal parts, with "*" for each other
-	 * part, such as "woocommerce_*_settings", or null when it has no literal part.
+	 * part, such as "woocommerce_*_settings", or null when it has no literal part. Each is listed with the lines that
+	 * write it, each with the function called there, such as "get_option".
 	 *
 	 * A call that runs a deprecated name in place of a hook is also listed under "deprecated", with the hook named as
 	 * its replacement when that is a literal.
 	 *
 	 * @param string $function_id Function id.
-	 * @return array{hooks: array<string, int[]>, settings: array<string, int[]>, built: array{hooks: array<string, array{pattern: string|null, lines: int[]}>, settings: array<string, array{pattern: string|null, lines: int[]}>}, deprecated: array<string, array{replacement: string|null, lines: int[]}>, calls: array<string, int[]>} Names and expressions, each with the lines that write it.
+	 * @return array{hooks: array<string, array<int, string>>, settings: array<string, array<int, string>>, built: array{hooks: array<string, array{pattern: string|null, lines: array<int, string>}>, settings: array<string, array{pattern: string|null, lines: array<int, string>}>}, deprecated: array<string, array{replacement: string|null, lines: int[]}>, calls: array<string, int[]>} Names and expressions, each with its lines (line => called function), and calls by function with their lines.
 	 */
 	public function references( string $function_id ): array {
 		list( $file ) = $this->split_id( $function_id );
@@ -295,10 +315,10 @@ class SourceScanner {
 			$group = in_array( $name, self::HOOK_FUNCTIONS, true ) ? 'hooks' : 'settings';
 			if ( in_array( null, $parts, true ) ) {
 				$expression = $this->expression( $argument );
-				$found['built'][ $group ][ $expression ]['pattern'] = array_filter( $parts, 'is_string' ) ? implode( '', array_map( fn( $part ) => $part ?? '*', $parts ) ) : null;
-				$found['built'][ $group ][ $expression ]['lines'][] = $line;
+				$found['built'][ $group ][ $expression ]['pattern']        = array_filter( $parts, 'is_string' ) ? implode( '', array_map( fn( $part ) => $part ?? '*', $parts ) ) : null;
+				$found['built'][ $group ][ $expression ]['lines'][ $line ] = $name;
 			} else {
-				$found[ $group ][ implode( '', $parts ) ][] = $line;
+				$found[ $group ][ implode( '', $parts ) ][ $line ] = $name;
 			}
 			if ( in_array( $name, self::DEPRECATED_FUNCTIONS, true ) && ! in_array( null, $parts, true ) ) {
 				$replacement_argument                              = $this->argument_tokens( $tokens, $i, 3 );

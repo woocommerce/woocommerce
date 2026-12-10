@@ -53,7 +53,8 @@ class TraceRecorder {
 	public $functions = array();
 
 	/**
-	 * Calls of hook and setting functions that ran in WooCommerce's files: "file:line" => true.
+	 * Calls of hook and setting functions that ran in WooCommerce's files: "file:line:function" => true, by the line
+	 * the call starts on.
 	 *
 	 * @var array
 	 */
@@ -190,8 +191,9 @@ class TraceRecorder {
 	}
 
 	/**
-	 * Notes a hook call or setting read as reached, from the line a backtrace gives for it. A line that could belong to
-	 * several calls notes none, so they stay with the static check.
+	 * Notes a hook call or setting read as reached, by its line and the function called, from the line a backtrace
+	 * gives for it. A line that could belong to several calls to that function notes none, so they stay with the
+	 * static check.
 	 *
 	 * @param string $file   File.
 	 * @param int    $line   Line the backtrace gives.
@@ -200,7 +202,7 @@ class TraceRecorder {
 	public function reach( string $file, int $line, string $callee ): void {
 		$call = $this->scanner->call_line( $file, $line, $callee );
 		if ( null !== $call ) {
-			$this->reached[ $file . ':' . $call ] = true;
+			$this->reached[ $file . ':' . $call . ':' . strtolower( $callee ) ] = true;
 		}
 	}
 
