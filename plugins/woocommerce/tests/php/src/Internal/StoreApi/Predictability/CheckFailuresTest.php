@@ -235,18 +235,44 @@ class CheckFailuresTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox The trace counts a call written over several lines as reached from any of its lines, as PHP 8.1 and earlier give a backtrace a line inside the call's arguments.
+	 * @testdox On PHP 8.1 and earlier, the trace maps a line inside a call written over several lines to the call's first line when only that call holds it, and to none when a call nested in its arguments holds it too.
 	 */
-	public function test_a_call_written_over_several_lines_is_reached_from_any_of_its_lines(): void {
+	public function test_a_line_inside_a_call_maps_to_the_only_call_holding_it(): void {
 		$scanner = new SourceScanner();
-		$method  = new \ReflectionMethod( BuiltNames::class, 'spread' );
-		$file    = (string) $method->getFileName();
-		$call    = $method->getStartLine() + 1;
+		$spread  = new \ReflectionMethod( BuiltNames::class, 'spread' );
+		$nested  = new \ReflectionMethod( BuiltNames::class, 'nested' );
+		$file    = (string) $spread->getFileName();
+		$call    = $spread->getStartLine() + 1;
 
-		foreach ( range( $call, $method->getEndLine() - 1 ) as $line ) {
-			$this->assertSame( $call, $scanner->call_line( $file, $line, 'apply_filters' ), "Line $line." );
+		foreach ( range( $call, $spread->getEndLine() - 1 ) as $line ) {
+			$this->assertSame( $call, $scanner->only_call_holding( $file, $line, 'apply_filters' ), "Line $line." );
 		}
-		$this->assertSame( $method->getStartLine(), $scanner->call_line( $file, $method->getStartLine(), 'apply_filters' ), 'A line outside every call stays as it is.' );
+		$this->assertSame( $spread->getStartLine(), $scanner->only_call_holding( $file, $spread->getStartLine(), 'apply_filters' ), 'A line outside every call stays as it is.' );
+		$this->assertSame( $nested->getStartLine() + 1, $scanner->only_call_holding( $file, $nested->getStartLine() + 2, 'get_option' ), 'Only the outer call holds its first argument.' );
+		$this->assertNull( $scanner->only_call_holding( $file, $nested->getStartLine() + 5, 'get_option' ), 'The inner call holds the line too, and may not have run.' );
+	}
+
+	/**
+	 * @testdox The static check names a setting read in another call's arguments when the line a backtrace gives for the outer call, as PHP 8.1 and earlier give it, falls inside the inner call too.
+	 */
+	public function test_static_check_names_a_setting_read_inside_a_reached_call(): void {
+		$scanner  = new SourceScanner();
+		$method   = new \ReflectionMethod( BuiltNames::class, 'nested' );
+		$file     = (string) $method->getFileName();
+		$recorder = new TraceRecorder( $scanner );
+
+		$recorder->contexts['probe'] = array(
+			'cart'  => 'probe',
+			'route' => 'cart/update-item',
+			'kind'  => 'update',
+			'kinds' => array(),
+		);
+		$recorder->functions[ $scanner->function_at( $file, $method->getStartLine() + 1 ) ] = array( 'probe' => true );
+		$recorder->reach( $file, $method->getStartLine() + 5, 'get_option' );
+
+		$messages = $this->checks()->source( $recorder, array() );
+
+		$this->assertStringContainsString( 'cart/update-item (update)', $this->message_about( $messages, 'Setting "woocommerce_traced_legacy_setting"' ) );
 	}
 
 	/**

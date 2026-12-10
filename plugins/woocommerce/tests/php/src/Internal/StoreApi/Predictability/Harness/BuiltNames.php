@@ -5,8 +5,8 @@ namespace Automattic\WooCommerce\Tests\Internal\StoreApi\Predictability\Harness;
 
 /**
  * Code the static check reads in its tests: hook and setting names written as a class constant, also with a fully
- * qualified class name, built from literal parts and a variable, and built from no literal part, and a hook call
- * written over several lines.
+ * qualified class name, built from literal parts and a variable, and built from no literal part, and calls written over
+ * several lines, one nested in another's arguments.
  */
 class BuiltNames {
 
@@ -37,6 +37,21 @@ class BuiltNames {
 			return get_option( $type );
 		}
 		return apply_filters( "woocommerce_traced_{$type}_filter", 1 );
+	}
+
+	/**
+	 * Reads a setting whose default, when asked for, comes from reading another setting in the same call's arguments.
+	 *
+	 * @param bool $legacy Whether the default comes from the other setting.
+	 * @return mixed
+	 */
+	public function nested( bool $legacy ) {
+		return get_option(
+			'woocommerce_manage_stock',
+			$legacy ? get_option(
+				'woocommerce_traced_legacy_setting'
+			) : 'yes'
+		);
 	}
 
 	/**

@@ -143,26 +143,42 @@ class SourceScanner {
 	}
 
 	/**
-	 * The line a call starts on, from the line a backtrace gives for it. PHP 8.2 and later give the line of the
-	 * function's name; earlier versions give a line inside a call written over several lines, which this maps to the
-	 * line of the innermost call to that function that spans it.
+	 * The line a call starts on, from the line a backtrace gives for it, or null when that line could belong to
+	 * several calls. PHP 8.2 and later give the line of the function's name, the call's own line. PHP 8.1 and earlier
+	 * give a line inside the arguments of a call written over several lines (see only_call_holding()).
 	 *
-	 * @param string $file     File.
-	 * @param int    $line     Line the backtrace gives.
-	 * @param string $callee   Name of the called function.
-	 * @return int
+	 * @param string $file   File.
+	 * @param int    $line   Line the backtrace gives.
+	 * @param string $callee Name of the called function.
+	 * @return int|null
 	 */
-	public function call_line( string $file, int $line, string $callee ): int {
+	public function call_line( string $file, int $line, string $callee ): ?int {
+		return PHP_VERSION_ID >= 80200 ? $line : $this->only_call_holding( $file, $line, $callee );
+	}
+
+	/**
+	 * The first line of the only call to a function whose text holds a line: the line itself when no call holds it,
+	 * and null when several do, as a call nested in another's arguments may not have run.
+	 *
+	 * @param string $file   File.
+	 * @param int    $line   Line inside a call.
+	 * @param string $callee Name of the called function.
+	 * @return int|null
+	 */
+	public function only_call_holding( string $file, int $line, string $callee ): ?int {
 		if ( ! isset( $this->call_spans[ $file ] ) ) {
 			$this->call_spans[ $file ] = $this->call_spans_of( $file );
 		}
-		$start = null;
+		$starts = array();
 		foreach ( $this->call_spans[ $file ][ strtolower( $callee ) ] ?? array() as list( $first, $last ) ) {
-			if ( $first <= $line && $line <= $last && ( null === $start || $first > $start ) ) {
-				$start = $first;
+			if ( $first <= $line && $line <= $last ) {
+				$starts[] = $first;
 			}
 		}
-		return $start ?? $line;
+		if ( count( $starts ) > 1 ) {
+			return null;
+		}
+		return $starts ? $starts[0] : $line;
 	}
 
 	/**

@@ -180,12 +180,27 @@ class TraceRecorder {
 				continue;
 			}
 			if ( isset( self::CALLS[ $frame['function'] ] ) ) {
-				$this->reached[ $file . ':' . $this->scanner->call_line( $file, (int) $frame['line'], $frame['function'] ) ] = true;
+				$this->reach( $file, (int) $frame['line'], $frame['function'] );
 			}
 			$function = $this->scanner->function_at( $file, (int) $frame['line'] );
 			if ( '' !== $function ) {
 				$this->functions[ $function ][ $this->current ] = true;
 			}
+		}
+	}
+
+	/**
+	 * Notes a hook call or setting read as reached, from the line a backtrace gives for it. A line that could belong to
+	 * several calls notes none, so they stay with the static check.
+	 *
+	 * @param string $file   File.
+	 * @param int    $line   Line the backtrace gives.
+	 * @param string $callee Name of the called function.
+	 */
+	public function reach( string $file, int $line, string $callee ): void {
+		$call = $this->scanner->call_line( $file, $line, $callee );
+		if ( null !== $call ) {
+			$this->reached[ $file . ':' . $call ] = true;
 		}
 	}
 
