@@ -587,6 +587,35 @@ class UcpCheckout extends ControllerTestCase {
 	}
 
 	/**
+	 * @testdox A completion that lost its claim after making its order payable cancels that order.
+	 */
+	public function test_complete_cancels_its_order_after_losing_its_claim_once_payable(): void {
+		global $wpdb;
+
+		$created = $this->create_ready_checkout();
+
+		// Runs once the order is payable and before the session that records it is saved.
+		$order_id                 = 0;
+		$other_request_takes_over = static function ( $order ) use ( $wpdb, &$order_id ): void {
+			$order_id = $order->get_id();
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Rewrites the claim's owner as a takeover would.
+			$wpdb->query( $wpdb->prepare( "UPDATE {$wpdb->prefix}wc_ucp_idempotency_keys SET request_fingerprint = %s WHERE idempotency_key LIKE %s", str_repeat( 'a', 64 ), 'ucp-checkout:%' ) );
+		};
+		add_action( 'woocommerce_store_api_checkout_order_processed', $other_request_takes_over );
+
+		try {
+			$response = $this->request( 'POST', '/checkout-sessions/' . $created['id'] . '/complete' );
+		} finally {
+			remove_action( 'woocommerce_store_api_checkout_order_processed', $other_request_takes_over );
+			$wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->prefix}wc_ucp_idempotency_keys WHERE idempotency_key LIKE %s", 'ucp-checkout:%' ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Drops the simulated owner's claim.
+		}
+
+		$this->assertSame( 409, $response->get_status() );
+		$this->assertSame( 'CONFLICT', $response->get_data()['messages'][0]['code'] );
+		$this->assertTrue( wc_get_order( $order_id )->has_status( OrderStatus::CANCELLED ), 'An order no session records must not stay payable.' );
+	}
+
+	/**
 	 * @testdox A completion whose order lock another request took while it ran leaves the order a draft.
 	 */
 	public function test_complete_leaves_a_draft_after_losing_its_order_lock(): void {

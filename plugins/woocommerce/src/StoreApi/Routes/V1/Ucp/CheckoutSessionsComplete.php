@@ -250,6 +250,16 @@ class CheckoutSessionsComplete extends AbstractCheckoutRoute {
 			throw $error;
 		}
 
+		// The hook may have stalled this request past its claim, and its session, which alone records the order, is then not saved.
+		if ( ! $this->owns_checkout() ) {
+			// Only an order made here: the request that took over may have handed off a draft it reused.
+			if ( $created ) {
+				$this->cancel_handed_off_order( $state, __( 'UCP checkout session was taken over by another request.', 'woocommerce' ) );
+			}
+
+			return $this->taken_over_response();
+		}
+
 		$this->save_checkout_state( $state );
 
 		return $this->checkout_response( $checkout_id, $this->checkout_state() ?? $state, 200, $cart );
