@@ -75,27 +75,13 @@ trait WC_Order_Staged_Hooks {
 	}
 
 	/**
-	 * Apply an order filter. Outside a staged change the name applies as before. On a staged order its staged twin
-	 * applies instead, with the same arguments. A listener of a staged filter returns a value and does nothing else.
+	 * The staged twin of an order hook name.
 	 *
-	 * @param string $name    Filter name outside a staged change.
-	 * @param mixed  $value   Value to filter.
-	 * @param mixed  ...$args Other filter arguments.
-	 * @return mixed
-	 */
-	protected function apply_staged_filters( string $name, $value, ...$args ) {
-		// phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment -- The caller documents the filter.
-		return apply_filters( $this->is_staged() ? self::staged_hook_name( $name ) : $name, $value, ...$args );
-	}
-
-	/**
-	 * The staged twin of an order hook name: woocommerce_staged_ followed by the name without its woocommerce_ prefix.
-	 *
-	 * @param string $name Hook name.
+	 * @param string $name Hook name. It starts with woocommerce_.
 	 * @return string
 	 */
 	protected static function staged_hook_name( string $name ): string {
-		return 'woocommerce_staged_' . ( str_starts_with( $name, 'woocommerce_' ) ? substr( $name, strlen( 'woocommerce_' ) ) : $name );
+		return 'woocommerce_staged_' . substr( $name, strlen( 'woocommerce_' ) );
 	}
 
 	/**
