@@ -551,6 +551,47 @@ class UcpCheckout extends ControllerTestCase {
 	}
 
 	/**
+	 * @testdox A request that lost its claim saves nothing over what the claim's new owner saved.
+	 */
+	public function test_a_request_that_lost_its_claim_does_not_save_its_session(): void {
+		global $wpdb;
+
+		$created     = $this->create_ready_checkout();
+		$session_key = Utils::session_id_payload( $created['id'] )['user_id'];
+		$handed_off  = array(
+			'created_at' => time(),
+			'order_id'   => 999999,
+		);
+		$this->simulate_new_request();
+
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery -- Reads and writes the claim and session rows as another request would.
+		$persisted = static function () use ( $wpdb, $session_key ): array {
+			return (array) maybe_unserialize( $wpdb->get_var( $wpdb->prepare( "SELECT session_value FROM {$wpdb->prefix}woocommerce_sessions WHERE session_key = %s", $session_key ) ) );
+		};
+
+		// Runs once the cancel has changed its session, where a takeover and the new owner's save would land.
+		$other_request_takes_over = static function ( $needs_payment ) use ( $wpdb, $session_key, $persisted, $handed_off ) {
+			$wpdb->query( $wpdb->prepare( "UPDATE {$wpdb->prefix}wc_ucp_idempotency_keys SET request_fingerprint = %s WHERE idempotency_key LIKE %s", str_repeat( 'a', 64 ), 'ucp-checkout:%' ) );
+			$data = array_merge( $persisted(), array( AbstractCheckoutRoute::CHECKOUT_SESSION_KEY => $handed_off ) );
+			$wpdb->update( $wpdb->prefix . 'woocommerce_sessions', array( 'session_value' => maybe_serialize( $data ) ), array( 'session_key' => $session_key ) );
+
+			return $needs_payment;
+		};
+		add_filter( 'woocommerce_cart_needs_payment', $other_request_takes_over );
+
+		try {
+			$this->request( 'POST', '/checkout-sessions/' . $created['id'] . '/cancel' );
+		} finally {
+			remove_filter( 'woocommerce_cart_needs_payment', $other_request_takes_over );
+			$wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->prefix}wc_ucp_idempotency_keys WHERE idempotency_key LIKE %s", 'ucp-checkout:%' ) );
+		}
+		// phpcs:enable WordPress.DB.DirectDatabaseQuery
+
+		$this->assertSame( $handed_off, $persisted()[ AbstractCheckoutRoute::CHECKOUT_SESSION_KEY ], 'The request must not save over the new owner\'s state.' );
+		$this->assertFalse( has_action( 'shutdown', array( WC()->session, 'save_data' ) ), 'Nor may it save at shutdown.' );
+	}
+
+	/**
 	 * @testdox A request that loaded its session before another request saved it is refused and leaves that save alone.
 	 *
 	 * @dataProvider provide_stale_requests

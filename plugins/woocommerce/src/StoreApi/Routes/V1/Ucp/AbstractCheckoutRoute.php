@@ -114,9 +114,14 @@ abstract class AbstractCheckoutRoute extends AbstractCartRoute {
 			$session  = WC()->session;
 			$saveable = ! $session || method_exists( $session, 'save_data' );
 
-			// Saved before the release, so the next request to take the claim loads what this one wrote.
 			if ( $session && $saveable ) {
-				$session->save_data();
+				if ( $claim->is_held() ) {
+					// Saved before the release, so the next request to take the claim loads what this one wrote.
+					$session->save_data();
+				} else {
+					// The claim's new owner may have saved the session since: neither save may write over it.
+					remove_action( 'shutdown', array( $session, 'save_data' ), 20 );
+				}
 			}
 
 			// A session that cannot be saved on demand keeps the claim until shutdown, after it saves itself.
