@@ -175,6 +175,7 @@ class Html2Text_Test extends \Email_Editor_Unit_Test {
 			'end of a Malayalam word' => array( '<p>&#x0D28;&#x0D4D;&zwnj;</p>', "\u{0D28}\u{0D4D}\u{200C}" ),
 			'two between letters'     => array( '<p>a&zwnj;&zwnj;b</p>', "a\u{200C}\u{200C}b" ),
 			'spacer paragraph'        => array( '<p>Above</p><p>&zwnj;</p><p>Below</p>', "Above\n\nBelow" ),
+			'spacer between blocks'   => array( '<div>Above</div>&zwnj;<div>Below</div>', "Above\nBelow" ),
 			'preheader padding'       => array( '<div>&zwnj;&nbsp;&zwnj;&nbsp;</div><p>Hi</p>', 'Hi' ),
 		);
 	}

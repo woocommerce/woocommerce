@@ -149,11 +149,6 @@ class Html2Text {
 	 */
 	public static function process_whitespace_newlines( string $text ): string {
 
-		// Remove zero-width non-joiners with no visible character on either side, such as spacers.
-		// Next to a letter they change how it is written, so those stay.
-		$result = preg_replace( '/(?<![^\s\x{200C}])\x{200C}(?![^\s\x{200C}])/u', '', $text );
-		$text   = null !== $result ? $result : $text;
-
 		// Remove excess spaces around tabs.
 		$result = preg_replace( '/ *\t */im', "\t", $text );
 		$text   = null !== $result ? $result : $text;
@@ -295,14 +290,17 @@ class Html2Text {
 	/**
 	 * Replace any special characters with simple text versions
 	 *
-	 * Convert non-breaking spaces to regular spaces to prevent output issues.
-	 * Zero-width non-joiners are kept: some scripts, such as Persian, need them to spell words.
+	 * Convert non-breaking spaces to regular spaces to prevent output issues, and remove zero-width
+	 * non-joiners with no visible character on either side, such as spacers. Next to a letter they
+	 * change how it is written (Persian and Malayalam need them), so those stay.
 	 *
 	 * @param string $text The text to process.
 	 * @return string The processed text.
 	 */
 	private static function render_text( string $text ): string {
-		return str_replace( self::nbsp_codes(), ' ', $text );
+		$text   = str_replace( self::nbsp_codes(), ' ', $text );
+		$result = preg_replace( '/(?<![^\s\x{200C}])\x{200C}(?![^\s\x{200C}])/u', '', $text );
+		return null !== $result ? $result : $text;
 	}
 
 	/**
