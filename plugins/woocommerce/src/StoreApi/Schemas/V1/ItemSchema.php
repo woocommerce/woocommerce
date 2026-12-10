@@ -249,7 +249,7 @@ abstract class ItemSchema extends ProductSchema {
 							],
 						],
 						'raw_prices'    => [
-							'description' => __( 'Raw unrounded product prices used in calculations. Provided using a higher unit of precision than the currency.', 'woocommerce' ),
+							'description' => __( 'Raw product prices used in calculations, with any tax in them rounded as the cart rounds it. Provided using a higher unit of precision than the currency.', 'woocommerce' ),
 							'type'        => [ 'object', 'null' ],
 							'context'     => [ 'view', 'edit' ],
 							'readonly'    => true,

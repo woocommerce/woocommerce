@@ -917,13 +917,8 @@ final class WC_Cart_Totals {
 		$this->coupon_discount_totals     = (array) $discounts->get_discounts_by_item( true );
 		$this->coupon_discount_tax_totals = $coupon_discount_tax_amounts;
 
-		if ( wc_prices_include_tax() ) {
-			$this->set_total( 'discounts_total', array_sum( $this->coupon_discount_totals ) - array_sum( $this->coupon_discount_tax_totals ) );
-			$this->set_total( 'discounts_tax_total', array_sum( $this->coupon_discount_tax_totals ) );
-		} else {
-			$this->set_total( 'discounts_total', array_sum( $this->coupon_discount_totals ) );
-			$this->set_total( 'discounts_tax_total', array_sum( $this->coupon_discount_tax_totals ) );
-		}
+		$this->set_total( 'discounts_total', array_sum( $coupon_discount_amounts ) );
+		$this->set_total( 'discounts_tax_total', array_sum( $this->coupon_discount_tax_totals ) );
 
 		$this->cart->set_coupon_discount_totals( wc_remove_number_precision_deep( $coupon_discount_amounts ) );
 		$this->cart->set_coupon_discount_tax_totals( wc_remove_number_precision_deep( $coupon_discount_tax_amounts ) );

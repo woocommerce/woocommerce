@@ -3065,7 +3065,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		$taxes            = $item->get_taxes()[ $field ] ?? array();
 		$price_before_tax = (float) ( 'subtotal' === $field ? $item->get_subtotal() : $item->get_total() );
 
-		if ( $taxes && null !== InclusiveTaxSplit::get_whole_price( $price_before_tax, $taxes, wc_get_price_decimals() ) ) {
+		if ( null !== InclusiveTaxSplit::get_unsplit_line_price( $price_before_tax, $taxes, wc_get_price_decimals() ) ) {
 			return (float) NumberUtil::array_sum( $taxes );
 		}
 

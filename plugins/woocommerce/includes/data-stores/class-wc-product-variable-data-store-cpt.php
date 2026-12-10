@@ -671,7 +671,7 @@ class WC_Product_Variable_Data_Store_CPT extends WC_Product_Data_Store_CPT imple
 
 			// A price including tax shows without tax as the cart splits it, which depends on where tax is rounded.
 			if ( wc_prices_include_tax() ) {
-				$price_hash[] = 'yes' === get_option( 'woocommerce_tax_round_at_subtotal' ) ? 'tax_rounded_at_subtotal' : 'tax_rounded_per_line';
+				$price_hash[] = 'yes' === get_option( 'woocommerce_tax_round_at_subtotal' ) ? 'tax_rounded_at_subtotal' : 'tax_rounded_per_line_' . wc_get_tax_rounding_mode();
 			}
 		}
 

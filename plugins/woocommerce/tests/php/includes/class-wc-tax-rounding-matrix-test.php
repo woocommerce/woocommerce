@@ -156,6 +156,7 @@ class WC_Tax_Rounding_Matrix_Test extends WC_Unit_Test_Case {
 
 		$this->assertSame( '0.50', $this->money( $discount ), 'Coupon discount: the line price excludes tax, so no tax is taken off it' );
 		$this->assertSame( '0.10', $this->money( $discount_tax ), 'Coupon discount tax' );
+		$this->assertSame( '0.50', $this->money( WC()->cart->get_discount_total() ), 'Cart discount total, as the coupon\'s' );
 	}
 
 	/**
@@ -590,21 +591,25 @@ class WC_Tax_Rounding_Matrix_Test extends WC_Unit_Test_Case {
 	/**
 	 * @testdox Should charge the entered price when an order created for a customer at other rates moves to the store's rates.
 	 *
-	 * @testWith ["add_product", "NL", false]
-	 *           ["checkout", "NL", false]
-	 *           ["checkout", "GB", true]
+	 * @testWith ["add_product", "NL", false, true, "10.07"]
+	 *           ["checkout", "NL", false, true, "10.07"]
+	 *           ["checkout", "GB", true, true, "8.32"]
+	 *           ["checkout", "NL", true, false, "8.26"]
 	 *
-	 * @param string $how     How the order is created: on the order screen with add_product(), or through checkout.
-	 * @param string $country Customer country: NL 21%, or GB (the store's 20%).
-	 * @param bool   $exempt  Whether the customer is exempt from VAT, and the order stops being exempt.
+	 * @param string $how           How the order is created: on the order screen with add_product(), or through checkout.
+	 * @param string $country       Customer country: NL 21%, or GB (the store's 20%).
+	 * @param bool   $exempt        Whether the customer is exempt from VAT, and the order stops being exempt.
+	 * @param bool   $adjust        Whether prices are adjusted for the customer's location.
+	 * @param string $created_total Expected total as created.
 	 */
-	public function test_order_created_at_other_rates_moved_to_the_store_rates( string $how, string $country, bool $exempt ): void {
+	public function test_order_created_at_other_rates_moved_to_the_store_rates( string $how, string $country, bool $exempt, bool $adjust, string $created_total ): void {
 		if ( 'checkout' === $how ) {
 			$this->set_up_cart(
 				array(
 					'items'    => array( array( '9.99', 1 ) ),
 					'customer' => $country,
 					'exempt'   => $exempt,
+					'adjust'   => $adjust,
 				)
 			);
 			$order = wc_get_order(
@@ -617,20 +622,96 @@ class WC_Tax_Rounding_Matrix_Test extends WC_Unit_Test_Case {
 				)
 			);
 		} else {
-			$this->set_up_store( array() );
+			$this->set_up_store( array( 'adjust' => $adjust ) );
 			$order = wc_create_order();
 			$order->set_billing_country( $country );
 			$order->add_product( WC_Helper_Product::create_simple_product( true, array( 'regular_price' => '9.99' ) ), 1, array( 'order' => $order ) );
 			$order->calculate_totals( true );
 		}
-		$created_total = $this->money( $order->get_total() );
+		$this->assertSame( $created_total, $this->money( $order->get_total() ), 'Total as created' );
 
 		$order->set_billing_country( 'GB' );
 		$order->update_meta_data( 'is_vat_exempt', 'no' );
 		$order->calculate_totals( true );
 
-		$this->assertSame( $exempt ? '8.32' : '10.07', $created_total, 'Total as created' );
 		$this->assertSame( '9.99', $this->money( $order->get_total() ), 'Total at the store\'s rate' );
+	}
+
+	/**
+	 * @testdox Should take out the tax of the country an order is in when it becomes exempt, without location price adjustment.
+	 */
+	public function test_order_made_exempt_without_location_price_adjustment(): void {
+		$order = $this->create_order(
+			array(
+				'items'  => array( array( '9.99', 1 ) ),
+				'adjust' => false,
+			)
+		);
+		$order->set_billing_country( 'NL' );
+		$order->calculate_totals( true );
+		$order->update_meta_data( 'is_vat_exempt', 'yes' );
+		$order->calculate_totals( true );
+		$exempt_total = $this->money( $order->get_total() );
+
+		$order->update_meta_data( 'is_vat_exempt', 'no' );
+		$order->calculate_totals( true );
+
+		$this->assertSame( '8.26', $exempt_total, 'Exempt in NL: £9.99 less 21%, as the cart charges' );
+		$this->assertSame( '9.99', $this->money( $order->get_total() ), 'No longer exempt: the entered price' );
+	}
+
+	/**
+	 * @testdox Should split each tax again when the order screen changes the quantity of a line with two taxes.
+	 */
+	public function test_quantity_change_on_a_line_with_two_rates(): void {
+		$order = $this->create_order(
+			array(
+				'items'       => array( array( '0.18', 1 ) ),
+				'store_rates' => array( array( '9', false ), array( '10', false ) ),
+			)
+		);
+		$order->save();
+		$item_id = current( $order->get_items() )->get_id();
+
+		// £0.18 is £0.15 + 1p + 2p. The order screen doubles each amount: £0.30 + 2p + 4p.
+		wc_save_order_items( $order->get_id(), $this->post_order_items( $order, array( $item_id => 2 ) ) );
+		$taxes = current( wc_get_order( $order->get_id() )->get_items() )->get_taxes()['total'];
+
+		$this->assertSame( array( '0.03', '0.03' ), array_map( array( $this, 'money' ), array_values( $taxes ) ), 'Taxes split from £0.36' );
+	}
+
+	/**
+	 * @testdox Should show an order line placed before the update with a whole price before tax as that price plus its rounded taxes.
+	 */
+	public function test_old_order_line_with_a_whole_price_before_tax(): void {
+		$order = $this->create_order(
+			array(
+				'items'       => array( array( '0.66', 1 ) ),
+				'store_rates' => array( array( '10', false ), array( '10', false ) ),
+			)
+		);
+		$item  = current( $order->get_items() );
+		$taxes = array();
+
+		foreach ( $order->get_taxes() as $tax_item ) {
+			$taxes[ $tax_item->get_rate_id() ] = '0.055';
+		}
+
+		// Rounded half down, as before the update, £0.66 with two 10% taxes charged £0.55 + 5p + 5p.
+		$item->set_subtotal( '0.55' );
+		$item->set_total( '0.55' );
+		$item->set_taxes(
+			array(
+				'total'    => $taxes,
+				'subtotal' => $taxes,
+			)
+		);
+		$item->set_subtotal_tax( '0.10' );
+		$item->set_total_tax( '0.10' );
+		$item->delete_meta_data( InclusiveTaxSplit::SPLIT_META_KEY );
+		$item->save();
+
+		$this->assertSame( wc_price( 0.65 ), $order->get_formatted_line_subtotal( $item, 'incl' ) );
 	}
 
 	/**

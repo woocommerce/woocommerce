@@ -346,6 +346,23 @@ final class InclusiveTaxSplit {
 	}
 
 	/**
+	 * Get the price a line stored before prices were split was charged: its unrounded amounts add up to it (£8.325 + £1.665
+	 * is £9.99). A line with a whole price before tax was charged that price plus its rounded taxes, so it has none.
+	 *
+	 * @param float $price_before_tax Line price before tax.
+	 * @param array $taxes            Line taxes keyed by tax rate ID.
+	 * @param int   $decimals         Price decimals.
+	 * @return float|null
+	 */
+	public static function get_unsplit_line_price( float $price_before_tax, array $taxes, int $decimals ): ?float {
+		if ( ! $taxes || null !== self::get_whole_price( $price_before_tax, array(), $decimals ) ) {
+			return null;
+		}
+
+		return self::get_whole_price( $price_before_tax, $taxes, $decimals );
+	}
+
+	/**
 	 * Get the value of the meta that records the prices including tax an order line was split from. See `get_line_split()`.
 	 *
 	 * @param array $prices   Prices including tax keyed by `subtotal` and `total`.
@@ -632,10 +649,8 @@ final class InclusiveTaxSplit {
 			$split = self::get_line_split( $item, $field );
 
 			if ( null !== $split ) {
-				$stored = self::get_line_amount( $item, $field );
-
 				// Only after a change in quantity: amounts edited by hand at the same quantity are kept.
-				if ( (float) $meta[ $field ]['quantity'] !== (float) $item->get_quantity() && ! self::is_same_amount( $stored, self::split( $split[0], $split[1], $decimals )[0] ) ) {
+				if ( (float) $meta[ $field ]['quantity'] !== (float) $item->get_quantity() ) {
 					list( $prices[ $field ], $split_rates, $entered_price, $entered_rates ) = $split;
 					$field_rates[ $field ] = $split_rates;
 					$entered[ $field ]     = array( $entered_price, $entered_rates );
@@ -649,7 +664,7 @@ final class InclusiveTaxSplit {
 
 			$price_before_tax = self::get_line_amount( $item, $field );
 			$taxes            = self::get_line_taxes( $item, $field );
-			$price            = $taxes && null === self::get_whole_price( $price_before_tax, array(), $decimals ) ? self::get_whole_price( $price_before_tax, $taxes, $decimals ) : null;
+			$price            = self::get_unsplit_line_price( $price_before_tax, $taxes, $decimals );
 			$rates            = null !== $price ? self::get_tax_rates_by_id( array_keys( $taxes ) ) : array();
 
 			// Only a line whose taxes are the unrounded taxes in its price, at the rates it was taxed at.
@@ -668,7 +683,7 @@ final class InclusiveTaxSplit {
 	/**
 	 * Take the taxes out of a split order line for an order that is exempt from VAT, and keep its entered price, so the line
 	 * charges that price again if the order stops being exempt. The line is charged its price before tax: £9.99 with 20%
-	 * tax becomes £8.32.
+	 * tax becomes £8.32. Without location price adjustment, as in the cart, the taxes come out of the price it was charged.
 	 *
 	 * @param WC_Order_Item_Product $item Order line.
 	 */
@@ -681,14 +696,17 @@ final class InclusiveTaxSplit {
 
 		$prices  = array();
 		$entered = array();
+		/** This filter is documented in includes/admin/settings/class-wc-settings-tax.php */
+		$adjust = apply_filters( 'woocommerce_adjust_non_base_location_prices', true ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingSinceComment -- Documented where it is first applied.
 
 		foreach ( array( 'subtotal', 'total' ) as $field ) {
 			$split = self::get_line_split( $item, $field );
 
 			if ( null !== $split ) {
-				list( , , $entered_price, $entered_rates ) = $split;
-				$prices[ $field ]                          = self::get_price_for_rates( $entered_price, $entered_rates, array(), wc_get_price_decimals() );
-				$entered[ $field ]                         = array( $entered_price, $entered_rates );
+				list( $price, $rates, $entered_price, $entered_rates ) = $split;
+
+				$prices[ $field ]  = $adjust ? self::get_price_for_rates( $entered_price, $entered_rates, array(), wc_get_price_decimals() ) : self::get_price_for_rates( $price, $rates, array(), wc_get_price_decimals() );
+				$entered[ $field ] = array( $entered_price, $entered_rates );
 			}
 		}
 
