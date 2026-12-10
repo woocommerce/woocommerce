@@ -2200,6 +2200,13 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 				),
 				'"exact" key of the "object_types" argument must be true or false',
 			),
+			'exact null'          => array(
+				array(
+					'include' => array( 'simple' ),
+					'exact'   => null,
+				),
+				'"exact" key of the "object_types" argument must be true or false',
+			),
 		);
 	}
 

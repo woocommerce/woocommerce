@@ -371,7 +371,7 @@ class ExtensibleAbilities {
 			}
 		}
 		if ( isset( $args['object_types'] ) ) {
-			$exact        = is_array( $args['object_types'] ) ? ( $args['object_types']['exact'] ?? false ) : false;
+			$exact        = is_array( $args['object_types'] ) && array_key_exists( 'exact', $args['object_types'] ) ? $args['object_types']['exact'] : false;
 			$object_types = is_array( $args['object_types'] ) ? array_diff_key( $args['object_types'], array( 'exact' => true ) ) : $args['object_types'];
 			if ( ! is_bool( $exact ) ) {
 				wc_doing_it_wrong( __METHOD__, 'The "exact" key of the "object_types" argument must be true or false.', '11.5.0' );
