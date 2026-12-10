@@ -52,6 +52,13 @@ export class ConsentManager {
 			return true;
 		}
 
+		// Some plugins set an `optin` consent type in the browser as a fallback when no consent plugin sets one, so
+		// wp_has_consent() would refuse a consent nobody can give. Answer as the server does without a consent type.
+		if ( window.wcAnalytics?.consentManaged === false ) {
+			debug( 'No consent plugin decides, ignoring a consent type set in the browser' );
+			return true;
+		}
+
 		const hasConsent = window.wp_has_consent!( WP_CONSENT_API_STATISTICS_TYPE );
 		debug( 'Analytics consent status:', hasConsent );
 		return hasConsent;

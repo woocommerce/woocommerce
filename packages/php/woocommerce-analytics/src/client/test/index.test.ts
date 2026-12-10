@@ -210,6 +210,38 @@ describe( 'client entry point', () => {
 		expect( mockInitAnalytics ).toHaveBeenCalledTimes( 1 );
 	} );
 
+	it( 'loads s.js and analytics when a plugin set an opt-in consent type in the browser and no consent plugin decides', async () => {
+		// Google for WooCommerce and Google Analytics for WooCommerce set this fallback when no consent plugin sets a type.
+		window.wp_consent_type = 'optin';
+		window.wp_has_consent = () => false;
+
+		await loadPage( 'held', false, 'wp_consent_statistics' );
+
+		expect( isTrackingScriptLoaded() ).toBe( true );
+		expect( mockInitAnalytics ).toHaveBeenCalledTimes( 1 );
+	} );
+
+	it( 'loads neither s.js nor analytics under an opt-in fallback consent type when the shopper denied statistics', async () => {
+		window.wp_consent_type = 'optin';
+		window.wp_has_consent = () => false;
+		document.cookie = 'wp_consent_statistics=deny; path=/';
+
+		await loadPage( 'held', false, 'wp_consent_statistics' );
+
+		expect( isTrackingScriptLoaded() ).toBe( false );
+		expect( mockInitAnalytics ).not.toHaveBeenCalled();
+	} );
+
+	it( 'loads neither s.js nor analytics under an opt-in consent type the server registered', async () => {
+		window.wp_consent_type = 'optin';
+		window.wp_has_consent = () => false;
+
+		await loadPage( 'held', true, 'wp_consent_statistics' );
+
+		expect( isTrackingScriptLoaded() ).toBe( false );
+		expect( mockInitAnalytics ).not.toHaveBeenCalled();
+	} );
+
 	it( 'waits for the consent type after a delayed WP Consent API script loads', async () => {
 		await loadPage();
 

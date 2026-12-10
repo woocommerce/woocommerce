@@ -176,7 +176,8 @@ describe( 'ConsentManager.hasAnalyticsConsent with a stored statistics choice', 
 		expect( new ConsentManager().hasAnalyticsConsent() ).toBe( true );
 	} );
 
-	it( 'reports no consent when the shopper allowed statistics but wp_has_consent() refuses it', () => {
+	it( 'reports no consent when the shopper allowed statistics but the consent plugin refuses it', () => {
+		window.wcAnalytics!.consentManaged = true;
 		setStoredChoice( 'allow' );
 		window.wp_has_consent = () => false;
 
@@ -205,5 +206,74 @@ describe( 'ConsentManager.hasAnalyticsConsent with a stored statistics choice', 
 		);
 
 		expect( listener ).toHaveBeenCalledWith( true );
+	} );
+} );
+
+describe( 'ConsentManager.hasAnalyticsConsent with an opt-in consent type in the browser', () => {
+	const setUp = ( consentManaged: boolean ) => {
+		window.wcAnalytics = {
+			trackEndpoint: '',
+			eventQueue: [],
+			commonProps: {},
+			features: {},
+			pages: {},
+			assets_url: '',
+			consentManaged,
+			statisticsConsentCookie: 'wp_consent_statistics',
+		};
+		window.wp_consent_type = 'optin';
+		// Like the WP Consent API under `optin` with no stored choice.
+		window.wp_has_consent = () => document.cookie.includes( 'wp_consent_statistics=allow' );
+	};
+
+	afterEach( () => {
+		document.cookie = 'wp_consent_statistics=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT';
+		delete window.wcAnalytics;
+		delete window.wp_has_consent;
+		delete window.wp_consent_type;
+		delete window.waitfor_consent_hook;
+	} );
+
+	it( 'reports consent when a plugin set the type as a fallback and no consent plugin decides', () => {
+		setUp( false );
+
+		expect( new ConsentManager().hasAnalyticsConsent() ).toBe( true );
+	} );
+
+	it( 'follows only a stored deny when a consent plugin sets the type in the browser without telling the server', () => {
+		// The page looks like the fallback case, so the client tracks until the shopper denies statistics in the banner.
+		setUp( false );
+		const consentManager = new ConsentManager();
+
+		expect( consentManager.hasAnalyticsConsent() ).toBe( true );
+
+		document.cookie = 'wp_consent_statistics=deny; path=/';
+
+		expect( consentManager.hasAnalyticsConsent() ).toBe( false );
+	} );
+
+	it( 'reports no consent when no consent plugin decides but the shopper denied statistics', () => {
+		setUp( false );
+		document.cookie = 'wp_consent_statistics=deny; path=/';
+
+		expect( new ConsentManager().hasAnalyticsConsent() ).toBe( false );
+	} );
+
+	it( 'reports no consent until the shopper allows statistics when the server registered the consent type', () => {
+		setUp( true );
+
+		expect( new ConsentManager().hasAnalyticsConsent() ).toBe( false );
+
+		document.cookie = 'wp_consent_statistics=allow; path=/';
+
+		expect( new ConsentManager().hasAnalyticsConsent() ).toBe( true );
+	} );
+
+	it( 'reports no consent when a consent plugin that sets the type later asks to wait for it', () => {
+		// The server reports consent managed when the wait hook is on.
+		setUp( true );
+		window.waitfor_consent_hook = '1';
+
+		expect( new ConsentManager().hasAnalyticsConsent() ).toBe( false );
 	} );
 } );
