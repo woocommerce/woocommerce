@@ -157,17 +157,12 @@ function createProductScope(
 		return drafts.length === 1 ? drafts[ 0 ] : undefined;
 	};
 
-	// A record holds a field when its value is not `undefined`. The value is
-	// read, not tested with `in`, so elements that read the scope before the
-	// field was added update when it is.
-	const getProductId = (): number | null => {
-		const draft = getRecordDraft();
-		if ( draft?.id !== undefined ) {
-			return draft.id;
-		}
-		return source.productId ?? state.template.productId;
-	};
+	const getProductId = (): number | null =>
+		getRecordDraft()?.id ?? source.productId ?? state.template.productId;
 
+	// A record holds a selection when the value is not `undefined`: `null` is
+	// an emptied selection. The value is read, not tested with `in`, so
+	// elements that read the scope before it was added update when it is.
 	const getVariation = (): SelectedAttributes[] | null => {
 		const draft = getRecordDraft();
 		if ( draft?.variation !== undefined ) {
@@ -198,8 +193,14 @@ function createProductScope(
 			Object.assign( record.draftCartItem, props );
 			return;
 		}
+		// A scope with no product yet gets a record without one, so it still
+		// takes the product its context or the template names later.
+		const id = getProductId();
 		state.productScopes[ scopeName ] = {
-			draftCartItem: { id: getProductId(), ...props } as DraftRecord,
+			draftCartItem: {
+				...( id !== null && { id } ),
+				...props,
+			} as DraftRecord,
 		};
 	};
 
