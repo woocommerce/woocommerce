@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Stop a PHP warning, and wrong fee tax, when a negative fee is split over untaxed shipping because no product is taxable.

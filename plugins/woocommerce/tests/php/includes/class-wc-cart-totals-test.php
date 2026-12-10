@@ -682,4 +682,45 @@ class WC_Cart_Totals_Tests extends WC_Unit_Test_Case {
 		$this->assertEqualsWithDelta( -5.0, WC()->cart->get_cart()[ $negative_item_key ]['line_total'], 0.001, 'The negative-priced line should keep its price' );
 		$this->assertEquals( $expected_total, wc_format_decimal( WC()->cart->get_total( 'edit' ), 2 ), 'The coupon should discount only the positive line' );
 	}
+
+	/**
+	 * @testdox A negative fee takes no tax off inherit shipping when no product in the cart is taxable.
+	 */
+	public function test_negative_fee_takes_no_tax_off_inherit_shipping_without_taxable_products(): void {
+		update_option( 'woocommerce_calc_taxes', 'yes' );
+		update_option( 'woocommerce_shipping_tax_class', 'inherit' );
+		WC_Tax::_insert_tax_rate(
+			array(
+				'tax_rate_country'  => '',
+				'tax_rate_state'    => '',
+				'tax_rate'          => '20.0000',
+				'tax_rate_name'     => 'VAT',
+				'tax_rate_priority' => '1',
+				'tax_rate_compound' => '0',
+				'tax_rate_shipping' => '1',
+				'tax_rate_order'    => '1',
+				'tax_rate_class'    => '',
+			)
+		);
+		WC()->shipping()->enabled = true;
+		WC_Helper_Shipping::create_simple_flat_rate( 10 );
+		add_action( 'woocommerce_cart_calculate_fees', fn( $cart ) => $cart->add_fee( 'Discount', -5, true ) );
+
+		$product = WC_Helper_Product::create_simple_product( true, array( 'regular_price' => 10 ) );
+		$product->set_tax_status( \Automattic\WooCommerce\Enums\ProductTaxStatus::NONE );
+		$product->save();
+
+		try {
+			WC()->cart->empty_cart();
+			WC()->cart->add_to_cart( $product->get_id(), 1 );
+			WC()->session->set( 'chosen_shipping_methods', array( 'flat_rate' ) );
+			WC()->cart->calculate_totals();
+		} finally {
+			WC_Helper_Shipping::delete_simple_flat_rate();
+		}
+
+		$this->assertEquals( '10.00', wc_format_decimal( WC()->cart->get_shipping_total(), 2 ), 'Shipping should be added to the cart' );
+		$this->assertEquals( '0.00', wc_format_decimal( WC()->cart->get_shipping_tax(), 2 ), 'Shipping should not be taxed' );
+		$this->assertEquals( '0.00', wc_format_decimal( WC()->cart->get_fee_tax(), 2 ), 'The fee should take no tax off untaxed shipping' );
+	}
 }

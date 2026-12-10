@@ -66,6 +66,14 @@ class WC_Order_Item_Fee extends WC_Order_Item {
 		$costs                  = array_fill_keys( $order_item_tax_classes, 0 );
 		$costs['non-taxable']   = 0;
 
+		// Resolve inherit like WC_Abstract_Order::calculate_taxes(): with no taxable product line shipping is not taxed,
+		// and an order with no product lines at all uses the standard class.
+		if ( $order_item_tax_classes ) {
+			$inherit_class = reset( $order_item_tax_classes );
+		} else {
+			$inherit_class = count( $order->get_items() ) ? 'non-taxable' : '';
+		}
+
 		foreach ( $order->get_items( array( 'line_item', 'fee', 'shipping' ) ) as $item ) {
 			if ( 0 > $item->get_total() ) {
 				continue;
@@ -73,8 +81,7 @@ class WC_Order_Item_Fee extends WC_Order_Item {
 			if ( ProductTaxStatus::TAXABLE !== $item->get_tax_status() ) {
 				$costs['non-taxable'] += $item->get_total();
 			} elseif ( 'inherit' === $item->get_tax_class() ) {
-				$inherit_class            = reset( $order_item_tax_classes );
-				$costs[ $inherit_class ] += $item->get_total();
+				$costs[ $inherit_class ] = ( $costs[ $inherit_class ] ?? 0 ) + $item->get_total();
 			} else {
 				// Shipping and fee lines can use a tax class that no product line uses.
 				$tax_class           = $item->get_tax_class();

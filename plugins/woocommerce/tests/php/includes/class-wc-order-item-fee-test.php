@@ -428,6 +428,60 @@ class WC_Order_Item_Fee_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox calculate_taxes spreads a negative fee over inherit shipping as $shipping_counts_as when the order has $product_lines.
+	 * @testWith ["untaxed product lines", "non-taxable", 0.0]
+	 *           ["no product lines", "standard", -0.1]
+	 *
+	 * @param string $product_lines      Which product lines the order has.
+	 * @param string $shipping_counts_as How the inherit shipping line is expected to be taxed.
+	 * @param float  $expected_fee_tax   Expected fee tax.
+	 */
+	public function test_calculate_taxes_negative_fee_with_inherit_shipping_and_no_product_tax_class( string $product_lines, string $shipping_counts_as, float $expected_fee_tax ): void {
+		update_option( 'woocommerce_calc_taxes', 'yes' );
+		update_option( 'woocommerce_shipping_tax_class', 'inherit' );
+		WC_Tax::_insert_tax_rate(
+			array(
+				'tax_rate_country'  => '',
+				'tax_rate'          => '20.0000',
+				'tax_rate_name'     => 'VAT',
+				'tax_rate_priority' => '1',
+				'tax_rate_compound' => '0',
+				'tax_rate_shipping' => '1',
+				'tax_rate_order'    => '1',
+				'tax_rate_class'    => '',
+			)
+		);
+
+		$order = wc_create_order();
+		$order->set_billing_country( 'US' );
+
+		if ( 'untaxed product lines' === $product_lines ) {
+			$product = WC_Helper_Product::create_simple_product( true, array( 'regular_price' => 10 ) );
+			$product->set_tax_status( \Automattic\WooCommerce\Enums\ProductTaxStatus::NONE );
+			$product->save();
+			$order->add_product( $product, 1 );
+		}
+
+		$shipping = new WC_Order_Item_Shipping();
+		$shipping->set_method_title( 'Flat rate' );
+		$shipping->set_total( '4.99' );
+		$order->add_item( $shipping );
+
+		$fee = new WC_Order_Item_Fee();
+		$fee->set_name( 'Discount' );
+		$fee->set_total( '-0.50' );
+		$fee->set_tax_status( \Automattic\WooCommerce\Enums\ProductTaxStatus::TAXABLE );
+		$order->add_item( $fee );
+		$order->save();
+
+		// Before the fix, untaxed product lines logged "Undefined array key 0".
+		$order->calculate_taxes();
+
+		$this->assertSame( 'non-taxable' === $shipping_counts_as, empty( $shipping->get_taxes()['total'] ), "Shipping should be taxed as $shipping_counts_as" );
+		$this->assertEqualsWithDelta( $expected_fee_tax, (float) $fee->get_total_tax(), 0.0001, 'The fee tax should match how the shipping line is taxed' );
+	}
+
+	/**
 	 * @testdox set_taxes handles empty/null values gracefully.
 	 */
 	public function test_set_taxes_with_empty_values() {

@@ -257,6 +257,15 @@ final class WC_Cart_Totals {
 		$costs                = array_fill_keys( $item_tax_classes + $shipping_tax_classes + $fee_tax_classes, 0 );
 		$costs['non-taxable'] = 0;
 
+		// Resolve inherit like WC_Tax::get_shipping_tax_rates(): with no shipping-taxable product shipping is not taxed,
+		// and an empty cart uses the standard class.
+		$inherit_class = reset( $item_tax_classes );
+		if ( false === $inherit_class ) {
+			$inherit_class = '';
+		} elseif ( ! $this->cart->get_cart_item_tax_classes_for_shipping() ) {
+			$inherit_class = 'non-taxable';
+		}
+
 		foreach ( $this->items + $this->fees + $this->shipping as $item ) {
 			if ( 0 > $item->total ) {
 				continue;
@@ -264,7 +273,7 @@ final class WC_Cart_Totals {
 			if ( ! $item->taxable ) {
 				$costs['non-taxable'] += $item->total;
 			} elseif ( 'inherit' === $item->tax_class ) {
-				$costs[ reset( $item_tax_classes ) ] += $item->total;
+				$costs[ $inherit_class ] = ( $costs[ $inherit_class ] ?? 0 ) + $item->total;
 			} else {
 				$costs[ $item->tax_class ] += $item->total;
 			}
