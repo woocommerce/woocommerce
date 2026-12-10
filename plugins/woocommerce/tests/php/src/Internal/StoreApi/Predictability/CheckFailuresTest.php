@@ -187,6 +187,35 @@ class CheckFailuresTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox The callback check fails on a WordPress callback that is not reviewed on a hook that can change a line value, naming the callback, its hook and its priority.
+	 */
+	public function test_callback_check_names_an_unreviewed_wordpress_callback(): void {
+		$model              = ( new Model() )->get();
+		$model['callbacks'] = array_values(
+			array_filter(
+				$model['callbacks'],
+				function ( $entry ) {
+					return 'rest_filter_response_fields' !== ( $entry['function'] ?? null );
+				}
+			)
+		);
+
+		$messages = array();
+		$this->trace(
+			null,
+			array( 'add' ),
+			function () use ( $model, &$messages ) {
+				$messages = $this->checks( $model )->callbacks( 'the request ended' );
+			}
+		);
+
+		$message = $this->message_about( $messages, 'WordPress callback rest_filter_response_fields' );
+
+		$this->assertStringContainsString( 'on "rest_post_dispatch" at priority 10 matches no reviewed callback', $message );
+		$this->assertStringContainsString( "array( 'hook' => 'rest_post_dispatch', 'priority' => 10, 'function' => 'rest_filter_response_fields', 'unchanged' => array( 'items', 'items.*.quantity', 'items_count', 'items.*.parent_item_key' ) )", $message );
+	}
+
+	/**
 	 * @testdox The callback check fails on a WooCommerce callback that no entry names on a hook that changes no value, proposing a registration entry.
 	 */
 	public function test_callback_check_names_an_unlisted_woocommerce_callback_on_a_hook_that_changes_no_value(): void {
