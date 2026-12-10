@@ -58,6 +58,20 @@ class ProductButton extends AbstractBlock {
 	}
 
 	/**
+	 * Get the classes and inline styles of the inner button.
+	 *
+	 * Margin stays on the block wrapper, and the wrapper prints its own `align-*` class for text alignment.
+	 *
+	 * @param array $attributes Block attributes.
+	 * @return array{classes: string, styles: string}
+	 */
+	private function get_button_classes_and_styles( array $attributes ): array {
+		unset( $attributes['style']['spacing']['margin'], $attributes['textAlign'] );
+
+		return StyleAttributesUtils::get_inner_element_styles( $attributes );
+	}
+
+	/**
 	 * Include and render the block.
 	 *
 	 * @param array    $attributes Block attributes. Default empty array.
@@ -100,8 +114,8 @@ class ProductButton extends AbstractBlock {
 		$ajax_add_to_cart_enabled = get_option( 'woocommerce_enable_ajax_add_to_cart' ) === 'yes';
 		$is_ajax_button           = ( ( $ajax_add_to_cart_enabled && $product->supports( 'ajax_add_to_cart' ) ) || $is_descendant_of_add_to_cart_form ) && $is_product_purchasable && ! $cart_redirect_after_add;
 		$html_element             = $is_ajax_button || ( $is_descendant_of_add_to_cart_form && ! $product->is_type( ProductType::EXTERNAL ) ) ? 'button' : 'a';
-		$styles_and_classes       = StyleAttributesUtils::get_classes_and_styles_by_attributes( $attributes, array(), array( 'extra_classes', 'margin' ) );
-		$classname                = StyleAttributesUtils::get_classes_by_attributes( $attributes, array( 'extra_classes' ) );
+		$styles_and_classes       = $this->get_button_classes_and_styles( $attributes );
+		$classname                = $attributes['className'] ?? '';
 		$custom_width_classes     = isset( $attributes['width'] ) ? 'has-custom-width wp-block-button__width-' . $attributes['width'] : '';
 		$custom_align_classes     = isset( $attributes['textAlign'] ) ? 'align-' . $attributes['textAlign'] : '';
 		$html_classes             = implode(

@@ -14,6 +14,7 @@ import {
 	getColorClassesAndStyles,
 	getBorderClassesAndStyles,
 	getSpacingClassesAndStyles,
+	getShadowClassesAndStyles,
 } from '../utils';
 
 export type StyleProps = {
@@ -69,6 +70,7 @@ export const useStyleProps = ( props: BlockAttributes ): StyleProps => {
 	const colorProps = getColorClassesAndStyles( styleAttributes );
 	const borderProps = getBorderClassesAndStyles( styleAttributes );
 	const spacingProps = getSpacingClassesAndStyles( styleAttributes );
+	const shadowProps = getShadowClassesAndStyles( styleAttributes );
 	const typographyProps = useTypographyProps( styleAttributes );
 
 	return {
@@ -83,6 +85,7 @@ export const useStyleProps = ( props: BlockAttributes ): StyleProps => {
 			...colorProps.style,
 			...borderProps.style,
 			...spacingProps.style,
+			...shadowProps.style,
 		},
 	};
 };
