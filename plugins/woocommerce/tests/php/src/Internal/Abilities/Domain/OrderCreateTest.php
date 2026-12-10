@@ -18,13 +18,29 @@ class OrderCreateTest extends WC_Unit_Test_Case {
 	use ExtensibleAbilitiesTestTrait;
 
 	/**
+	 * An administrator, who may create orders.
+	 *
+	 * @var int
+	 */
+	private static $acting_user_id;
+
+	/**
+	 * The user outlives each test's rollback; WordPress deletes it after the class.
+	 *
+	 * @param \WP_UnitTest_Factory $factory WordPress unit test factory.
+	 */
+	public static function wpSetUpBeforeClass( $factory ): void {
+		self::$acting_user_id = $factory->user->create( array( 'role' => 'administrator' ) );
+	}
+
+	/**
 	 * Log in as an administrator, who may create orders.
 	 */
 	public function setUp(): void {
 		parent::setUp();
 
 		$this->isolate_extensible_abilities();
-		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		wp_set_current_user( self::$acting_user_id );
 	}
 
 	/**
@@ -67,7 +83,7 @@ class OrderCreateTest extends WC_Unit_Test_Case {
 				'stock_quantity' => 10,
 			)
 		);
-		$variation = wc_get_product( WC_Helper_Product::create_variation_product()->get_children()[0] );
+		$variation = $this->create_variable_product()[1];
 		$paid      = did_action( 'woocommerce_order_status_pending_to_processing' );
 		$edits     = did_action( 'woocommerce_order_edit_status' );
 
@@ -201,7 +217,7 @@ class OrderCreateTest extends WC_Unit_Test_Case {
 	public function test_refuses_bad_input_and_creates_nothing( bool $enabled ): void {
 		$this->set_feature( $enabled );
 		$this->enable_gateway( 'bacs', 'Bank transfer' );
-		$variable = WC_Helper_Product::create_variation_product();
+		$variable = $this->create_variable_product()[0];
 		$before   = $this->get_order_ids();
 
 		$error = $this->execute_error(
@@ -524,6 +540,19 @@ class OrderCreateTest extends WC_Unit_Test_Case {
 			return;
 		}
 		update_option( 'woocommerce_feature_' . ExtensibleAbilities::FEATURE_ID . '_enabled', 'no' );
+	}
+
+	/**
+	 * Create a variable product with one variation priced at 10.
+	 *
+	 * @return array{0: \WC_Product_Variable, 1: \WC_Product_Variation}
+	 */
+	private function create_variable_product(): array {
+		return WC_Helper_Product::create_variation_product_with_global_attributes(
+			'Variable product',
+			array( 'pa_size' => 'small' ),
+			array( 'size' => array( 'small' ) )
+		);
 	}
 
 	/**
