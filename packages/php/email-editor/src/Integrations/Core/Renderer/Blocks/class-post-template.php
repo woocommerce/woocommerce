@@ -88,9 +88,10 @@ class Post_Template extends Abstract_Block_Renderer {
 
 		$columns = $this->get_column_count( $parsed_block, $dom, $list_element );
 
-		// The layout width (minus the email's root padding) is what each cell's images are sized to,
-		// so an image CDN / Outlook get a concrete pixel width rather than the intrinsic file width.
-		$layout_width = (int) Styles_Helper::parse_value( $rendering_context->get_layout_width_without_padding() );
+		// The width available to the block (inside a Column or a padded Group when nested, otherwise the
+		// layout width minus the email's root padding) is what each cell's images are sized to, so an
+		// image CDN / Outlook get a concrete pixel width rather than the intrinsic file width.
+		$layout_width = (int) Styles_Helper::parse_value( $parsed_block['email_attrs']['width'] ?? $rendering_context->get_layout_width_without_padding() );
 
 		if ( $columns < 2 ) {
 			return $this->build_list_table( $items, $dom, $list_element, $parsed_block, $rendering_context, $layout_width );
@@ -506,9 +507,12 @@ class Post_Template extends Abstract_Block_Renderer {
 	private function render_container_table( string $content, Dom_Document_Helper $dom, \DOMElement $list_element, string $table_style = '', string $cell_style = '' ): string {
 		$original_class = $dom->get_attribute_value( $list_element, 'class' );
 
-		$table_attrs = array(
+		// `separate` when the block has its own styles, as the Group renderer does: a collapsed table
+		// ignores `border-radius`.
+		$border_collapse = '' !== $table_style ? 'separate' : 'collapse';
+		$table_attrs     = array(
 			'class' => trim( 'email-block-post-template ' . Html_Processing_Helper::clean_css_classes( $original_class ) ),
-			'style' => trim( 'width: 100%; border-collapse: collapse; ' . $table_style ),
+			'style' => trim( 'width: 100%; border-collapse: ' . $border_collapse . '; ' . $table_style ),
 			'width' => '100%',
 		);
 

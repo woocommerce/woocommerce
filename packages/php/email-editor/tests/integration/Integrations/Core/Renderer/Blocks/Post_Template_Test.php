@@ -391,7 +391,7 @@ class Post_Template_Test extends \Email_Editor_Integration_Test_Case {
 		$expected = '<!--[if mso | IE]><table border="0" cellpadding="0" cellspacing="0" role="presentation" align="left" width="100%">
 		<tbody>
 			<tr>
-				<td><![endif]--><div class="email-block-layout" style=""><table border="0" cellpadding="0" cellspacing="0" role="presentation" class="email-block-post-template wp-block-post-template is-layout-flow wp-block-post-template-is-layout-flow columns-1" style="width: 100%; border-collapse: collapse; background-color:#f0f0f0;" width="100%">
+				<td><![endif]--><div class="email-block-layout" style=""><table border="0" cellpadding="0" cellspacing="0" role="presentation" class="email-block-post-template wp-block-post-template is-layout-flow wp-block-post-template-is-layout-flow columns-1" style="width: 100%; border-collapse: separate; background-color:#f0f0f0;" width="100%">
 		<tbody>
 			<tr>
 				<td style="padding-left:var(--wp--preset--spacing--20);padding-right:var(--wp--preset--spacing--20);"><table role="presentation" style="width: 100%; border-collapse: collapse;"><tr><td style="vertical-align: top;" valign="top"><h2>First post</h2><img src="https://example.com/large.jpg" width="564" height="376"></td></tr><tr><td style="padding-top: 30px; vertical-align: top;" valign="top"><h2>Second post</h2></td></tr></table></td>
@@ -471,6 +471,55 @@ class Post_Template_Test extends \Email_Editor_Integration_Test_Case {
 			array( '550', '367', 'height:300px;object-fit:cover;' ),
 			array( $html->get_attribute( 'width' ), $html->get_attribute( 'height' ), $html->get_attribute( 'style' ) )
 		);
+	}
+
+	/**
+	 * A border radius set on the Post Template stays visible: the container table is `separate`, since
+	 * a collapsed table ignores `border-radius`.
+	 */
+	public function testItKeepsListBorderRadius(): void {
+		$parsed_block = array(
+			'blockName'   => 'core/post-template',
+			'attrs'       => array(
+				'style' => array(
+					'border' => array(
+						'radius' => '24px',
+						'width'  => '3px',
+						'style'  => 'solid',
+					),
+				),
+			),
+			'innerBlocks' => array(),
+		);
+		$content      = $this->build_list( array( '<h2>First post</h2>' ), 1, false );
+
+		$rendered = $this->renderer->render( $content, $parsed_block, $this->rendering_context );
+
+		$html = new \WP_HTML_Tag_Processor( $rendered );
+		$this->assertTrue( $html->next_tag( array( 'class_name' => 'email-block-post-template' ) ) );
+		$style = (string) $html->get_attribute( 'style' );
+		$this->assertStringContainsString( 'border-collapse: separate;', $style );
+		$this->assertStringContainsString( 'border-radius:24px;', $style );
+	}
+
+	/**
+	 * Nested in a Column or a padded Group, list images are sized to the width the block gets there
+	 * (`email_attrs.width`), not the full layout width.
+	 */
+	public function testItSizesListImagesToTheNestedBlockWidth(): void {
+		$parsed_block = array(
+			'blockName'   => 'core/post-template',
+			'attrs'       => array(),
+			'email_attrs' => array( 'width' => '306px' ),
+			'innerBlocks' => array(),
+		);
+		$content      = $this->build_list( array( '<img src="https://example.com/large.jpg" width="1024" height="683">' ), 1, false );
+
+		$rendered = $this->renderer->render( $content, $parsed_block, $this->rendering_context );
+
+		$html = new \WP_HTML_Tag_Processor( $rendered );
+		$this->assertTrue( $html->next_tag( array( 'tag_name' => 'img' ) ) );
+		$this->assertSame( array( '306', '204' ), array( $html->get_attribute( 'width' ), $html->get_attribute( 'height' ) ) );
 	}
 
 	/**
