@@ -1,0 +1,134 @@
+---
+post_title: Order fulfillments CSV import
+sidebar_label: CSV import
+---
+
+# Order fulfillments CSV import
+
+The fulfillments CSV importer adds tracking information to many orders at once. Each row of the file names an order, a tracking number, and a carrier. The importer creates a fulfilled fulfillment on that order, or updates the order's fulfillment that has the same tracking number.
+
+The importer is part of [order fulfillments](./README.md) and is only available while the `fulfillments` feature is enabled. The wizard runs on the [import endpoints of the REST API](/docs/apis/rest-api/v3/order-fulfillments#prepare-a-fulfillments-import), which you can also call from your own code. Extensions can change the importer with the [CSV importer hooks](./hooks.md#csv-importer-filters).
+
+## Open the importer
+
+There are two ways to open the import wizard:
+
+- On the orders list, select **Import fulfillments** next to **Add order**.
+- Go to **Tools > Import** and select **Run Importer** under **WooCommerce fulfillments (CSV)**. This opens the orders list with the wizard already open.
+
+The user needs the `manage_woocommerce` capability and access to the orders list. The REST endpoints check `manage_woocommerce` too.
+
+The wizard has four steps:
+
+1. **Upload**: choose the file. The **Update existing fulfillments when the tracking number matches** option is on by default. The delimiter is under **Advanced options**.
+2. **Mapping**: check which field each column holds. The **Send shipment notification emails to customers** option is off by default.
+3. **Import**: the browser sends the rows to the server in chunks. Leaving the page stops the import part way, so keep it open until the import finishes.
+4. **Summary**: the counts of created, updated, skipped, and failed rows, and a file of the failed rows.
+
+## File format
+
+| Rule | Detail |
+| --- | --- |
+| File type | A `.csv` file, or a `.txt` file with plain text content. |
+| Size | Up to the site's upload size limit. |
+| Rows | Up to 5,000 data rows per file. Split a larger file and import it in parts. |
+| Header row | The first row that is not blank is the header. |
+| Delimiter | A comma by default. Any other single ASCII character works, except a double quote or a line break. Enter `tab` for a tab-separated file. |
+| Blank rows | Skipped. A row of empty cells, such as `,,,`, counts as blank. |
+| Spaces | Removed from the start and end of every cell. |
+| Encoding | UTF-8, with or without a byte order mark. A cell that is not valid UTF-8 is read as Windows-1252. UTF-16 files are refused. |
+| Line endings | LF or CRLF. A file with only CR line endings (old Mac format) is refused. |
+
+The upload step has a **Download a sample CSV file** link with a two-row example.
+
+## Columns
+
+The wizard detects each column from its header. Before matching, a header is changed to lowercase, and each run of other characters becomes `_`, so `Tracking No.` matches `tracking_no`. When two columns match the same field, the first one is used. You can change any column on the **Mapping** step.
+
+| Field | Required | Headers detected by default |
+| --- | --- | --- |
+| Order number | Yes | `order_number`, `order`, `order_id`, `order_no`, `order_num` |
+| Tracking number | Yes | `tracking_number`, `tracking`, `tracking_no`, `tracking_num` |
+| Carrier | Yes | `shipment_provider`, `provider`, `carrier`, `shipping_provider`, `shipping_carrier` |
+| Tracking URL | No | `tracking_url`, `url` |
+| Items | No | `items`, `line_items` |
+
+To detect other header names, such as the ones a warehouse export uses, add them with the `woocommerce_fulfillments_csv_importer_column_aliases` filter. See [CSV importer filters](./hooks.md#csv-importer-filters).
+
+What each field accepts:
+
+- **Order number**: the order ID. Trashed orders and checkout drafts are not found. For other order numbers, such as the ones a sequential order numbers plugin shows, use the `woocommerce_fulfillments_csv_importer_resolve_order` filter.
+- **Carrier**: the key or the name of a shipping provider, in any case, such as `ups` or `UPS`. Any other value is saved as a custom provider with that name.
+- **Tracking URL**: a full URL that starts with `http://` or `https://`.
+
+## Items column
+
+The items column says which order items the shipment holds. Each entry is one of these:
+
+- `<line item ID>:<quantity>`, for example `57:1`.
+- `sku:<SKU>:<quantity>`, for example `sku:HOODIE-M:2`. The SKU match ignores case.
+
+Separate entries with `|` or `;`. The rules are:
+
+- The quantity is a whole number above 0.
+- When an item appears twice in one cell, its quantities are added.
+- The total of an item cannot be more than the quantity left to fulfill. Refunded quantities and the order's other fulfillments are not left to fulfill.
+- A SKU that two line items of the order share is refused. Use the line item ID for those items.
+
+When the cell is blank, or the column is not mapped:
+
+- A new fulfillment gets every item that is left to fulfill.
+- An updated fulfillment keeps its items.
+
+## How each row is imported
+
+Each row is imported on its own. A row that fails does not stop the other rows.
+
+1. The order number, tracking number, and carrier must not be blank. A tracking URL, when given, must be valid.
+2. The importer finds the order.
+3. When an earlier row of the same file with the same order and tracking number was imported or skipped, the row is skipped. The comparison ignores case.
+4. The importer looks for a fulfillment on the order with the same tracking number, ignoring case.
+5. If none is found, it creates a fulfilled fulfillment.
+6. If one is found, the result depends on **Update existing fulfillments when the tracking number matches**:
+    - Off: the row is skipped.
+    - On: the fulfillment is updated and marked as fulfilled. When nothing would change, the row is skipped as unchanged. A blank tracking URL cell keeps the stored URL. A locked fulfillment is not changed and the row fails.
+
+When **Send shipment notification emails to customers** is on, each created or updated row fires a customer notification. A fulfillment that was not fulfilled before the row fires the "created" notification; one that was already fulfilled fires the "updated" notification. Skipped and failed rows send nothing. See [Notification actions](./hooks.md#notification-actions).
+
+### Example
+
+```csv
+order_number,tracking_number,shipment_provider,tracking_url,items
+1001,1Z999AA10123456784,UPS,https://www.ups.com/track?tracknum=1Z999AA10123456784,
+1002,9400100000000000000000,usps,,57:1|sku:HOODIE-M:2
+1003,LP00123456789,Local Courier,,
+1001,1z999aa10123456784,UPS,,
+```
+
+- Order 1001 gets a fulfillment with all of its items that are left to fulfill, with the UPS provider and the given URL.
+- Order 1002 gets a fulfillment with one unit of line item 57 and two units of the line item with the SKU `HOODIE-M`, with the USPS provider. If line item 57 or that SKU is not on the order, the row fails.
+- Order 1003 gets a fulfillment with all items left to fulfill. `Local Courier` is not a known provider, so it is saved as a custom provider with that name.
+- The last row repeats the order and tracking number of the first row in a different case, so it is skipped.
+
+## Failed rows
+
+The **Summary** step lists the result of each row with a message. When rows failed, **Download failed rows** saves a CSV file that holds:
+
+- The original header and the failed rows as they were in the uploaded file.
+- An extra **Import error** column with the reason for each row.
+
+The file uses the same delimiter as the upload and is saved as UTF-8. A cell that a spreadsheet could run as a formula, such as one that starts with `=`, gets a leading `'`. Fix the rows and import the file again. If you import the whole original file again instead, the rows that were already imported match their fulfillments by tracking number, so they are skipped or updated, not added twice.
+
+Each failed row has a code. The REST API reference lists [every row failure code](/docs/apis/rest-api/v3/order-fulfillments#row-failure-codes) and when it happens. Two common cases:
+
+- A fully refunded or fully fulfilled order has nothing left to fulfill, so a new fulfillment for it fails.
+- Another import that changes the same order at the same time makes the row fail with `order_busy`. Import that row again a few minutes later.
+
+## Limits and long imports
+
+- **Chunk size**: each request imports 200 rows by default, and at most 25 while customers are notified, because each notified row can send an email. Change it with the `woocommerce_fulfillments_csv_importer_chunk_size` filter.
+- **One import per user**: each user has one import at a time. Uploading a new file replaces the user's earlier import.
+- **Session lifetime**: an import that is not used for one hour expires, and its uploaded file is removed. Each chunk extends the time.
+- **Multisite**: each site keeps its own imports and uploaded files.
+
+The [REST API reference](/docs/apis/rest-api/v3/order-fulfillments#run-a-fulfillments-import) explains the order lock, how to send a chunk again after a lost response, and what happens when a chunk stops part way.
