@@ -794,6 +794,23 @@ class WC_Tracker_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Tracker data includes tax configuration settings.
+	 */
+	public function test_get_tracking_data_tax_settings(): void {
+		update_option( 'woocommerce_prices_include_tax', 'yes' );
+		update_option( 'woocommerce_tax_display_shop', 'excl' );
+		update_option( 'woocommerce_tax_display_cart', 'incl' );
+		update_option( 'woocommerce_tax_round_at_subtotal', 'yes' );
+
+		$settings = WC_Tracker::get_tracking_data()['settings'];
+
+		$this->assertSame( 'yes', $settings['prices_include_tax'] );
+		$this->assertSame( 'excl', $settings['tax_display_shop'] );
+		$this->assertSame( 'incl', $settings['tax_display_cart'] );
+		$this->assertSame( 'yes', $settings['tax_round_at_subtotal'] );
+	}
+
+	/**
 	 * @testdox Tracker data includes the number of customers with stored Application Passwords.
 	 */
 	public function test_customer_application_password_user_count(): void {
