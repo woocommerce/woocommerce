@@ -5,7 +5,7 @@ namespace Automattic\WooCommerce\Tests\Internal\Customers;
 
 use Automattic\WooCommerce\Internal\Customers\AccountCreatedConfirmation;
 use Automattic\WooCommerce\Internal\Customers\NewAccountEmailWarning;
-use Automattic\WooCommerce\Internal\Customers\UnverifiedAccounts;
+use Automattic\WooCommerce\Internal\Customers\NewAccounts;
 use WC_Unit_Test_Case;
 
 /**
@@ -42,7 +42,7 @@ class AccountCreatedConfirmationTest extends WC_Unit_Test_Case {
 		// The session object is shared across tests, and registration tests leave the email in it.
 		WC()->session->set( 'account_created_email', null );
 		$this->sut = new AccountCreatedConfirmation();
-		$this->sut->init( wc_get_container()->get( UnverifiedAccounts::class ), new NewAccountEmailWarning() );
+		$this->sut->init( wc_get_container()->get( NewAccounts::class ), new NewAccountEmailWarning() );
 		$this->email            = WC()->mailer()->get_emails()['WC_Email_Customer_New_Account'];
 		$this->original_enabled = $this->email->enabled;
 		$this->email->enabled   = 'yes';
@@ -87,15 +87,15 @@ class AccountCreatedConfirmationTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox The order received page shows the confirmation only for an order whose new account is unverified.
+	 * @testdox The order received page shows the confirmation only for an order whose account is still new.
 	 */
-	public function test_order_received_shows_confirmation_only_for_unverified_account(): void {
+	public function test_order_received_shows_confirmation_only_for_new_account(): void {
 		wp_set_current_user( 0 );
-		$unverified_accounts = wc_get_container()->get( UnverifiedAccounts::class );
-		$customer_id         = $unverified_accounts->create_account( 'order-received-new@example.test' );
-		$new_order           = wc_create_order( array( 'customer_id' => $customer_id ) );
+		$new_accounts = wc_get_container()->get( NewAccounts::class );
+		$customer_id  = $new_accounts->create_account( 'order-received-new@example.test' );
+		$new_order    = wc_create_order( array( 'customer_id' => $customer_id ) );
 		$new_order->set_billing_email( 'order-received-new@example.test' );
-		$unverified_accounts->link_order_to_account( $new_order, $customer_id );
+		$new_accounts->link_order_to_account( $new_order, $customer_id );
 		$new_order->save();
 		$guest_order = wc_create_order();
 
@@ -151,14 +151,14 @@ class AccountCreatedConfirmationTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox The download notice explains how to set a password, only for an order whose new account is unverified.
+	 * @testdox The download notice explains how to set a password, only for an order whose account is still new.
 	 */
-	public function test_get_download_notice_only_for_unverified_account(): void {
+	public function test_get_download_notice_only_for_new_account(): void {
 		wp_set_current_user( 0 );
-		$unverified_accounts = wc_get_container()->get( UnverifiedAccounts::class );
-		$customer_id         = $unverified_accounts->create_account( 'download-new@example.test' );
-		$new_order           = wc_create_order( array( 'customer_id' => $customer_id ) );
-		$unverified_accounts->link_order_to_account( $new_order, $customer_id );
+		$new_accounts = wc_get_container()->get( NewAccounts::class );
+		$customer_id  = $new_accounts->create_account( 'download-new@example.test' );
+		$new_order    = wc_create_order( array( 'customer_id' => $customer_id ) );
+		$new_accounts->link_order_to_account( $new_order, $customer_id );
 		$new_order->save();
 		$new_link = '<a href="' . esc_url( wc_lostpassword_url() ) . '">';
 
