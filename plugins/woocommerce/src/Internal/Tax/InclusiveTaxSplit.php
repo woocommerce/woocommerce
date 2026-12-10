@@ -392,9 +392,10 @@ final class InclusiveTaxSplit {
 			return;
 		}
 
-		$decimals = wc_get_price_decimals();
-		$prices   = array();
-		$rates    = array();
+		$decimals    = wc_get_price_decimals();
+		$prices      = array();
+		$field_rates = array();
+		$split_rates = array();
 
 		foreach ( array( 'subtotal', 'total' ) as $field ) {
 			$taxes = self::get_line_taxes( $item, $field );
@@ -402,12 +403,14 @@ final class InclusiveTaxSplit {
 			$price = $rates ? self::get_whole_price( self::get_line_amount( $item, $field ), $taxes, $decimals ) : null;
 
 			if ( null !== $price && array_map( 'floatval', self::split( $price, $rates, $decimals )[1] ) === array_map( 'floatval', $taxes ) ) {
-				$prices[ $field ] = $price;
+				$prices[ $field ]      = $price;
+				$field_rates[ $field ] = $rates;
+				$split_rates           = $rates;
 			}
 		}
 
-		if ( $prices ) {
-			self::set_line_split( $item, $prices, $rates );
+		if ( $prices && self::have_same_rate_ids( $field_rates ) ) {
+			self::set_line_split( $item, $prices, $split_rates );
 		}
 	}
 
@@ -518,9 +521,9 @@ final class InclusiveTaxSplit {
 
 	/**
 	 * Split an order line again where its amounts no longer match its split: a line stored before prices were split whose
-	 * amounts add up to a whole price (£8.325 + £1.665 becomes £8.32 + £1.67), and a split line whose amounts add up to its
-	 * price but are not its split, such as after a change in quantity on the order screen (two at £9.99 posted as
-	 * £16.64 + £3.34 becomes £16.65 + £3.33).
+	 * amounts add up to a whole price (£8.325 + £1.665 becomes £8.32 + £1.67), and a split line whose quantity changed on
+	 * the order screen, whose amounts add up to its price but are not its split (two at £9.99 posted as £16.64 + £3.34
+	 * becomes £16.65 + £3.33). Amounts edited by hand at the same quantity are kept.
 	 *
 	 * @param WC_Order_Item_Product $item Order line.
 	 */
@@ -531,10 +534,11 @@ final class InclusiveTaxSplit {
 			return;
 		}
 
-		$decimals = wc_get_price_decimals();
-		$meta     = $item->get_meta( self::SPLIT_META_KEY, true, 'edit' );
-		$prices   = array();
-		$rates    = array();
+		$decimals    = wc_get_price_decimals();
+		$meta        = $item->get_meta( self::SPLIT_META_KEY, true, 'edit' );
+		$prices      = array();
+		$field_rates = array();
+		$split_rates = array();
 
 		foreach ( array( 'subtotal', 'total' ) as $field ) {
 			$split = self::get_line_split( $item, $field );
@@ -542,8 +546,10 @@ final class InclusiveTaxSplit {
 			if ( null !== $split ) {
 				$stored = self::get_line_amount( $item, $field );
 
-				if ( ! self::is_same_amount( $stored, self::split( $split[0], $split[1], $decimals )[0] ) ) {
-					list( $prices[ $field ], $rates ) = $split;
+				// Only after a change in quantity: amounts edited by hand at the same quantity are kept.
+				if ( (float) $meta[ $field ]['quantity'] !== (float) $item->get_quantity() && ! self::is_same_amount( $stored, self::split( $split[0], $split[1], $decimals )[0] ) ) {
+					list( $prices[ $field ], $split_rates ) = $split;
+					$field_rates[ $field ]                  = $split_rates;
 				}
 				continue;
 			}
@@ -555,17 +561,18 @@ final class InclusiveTaxSplit {
 			$price_before_tax = self::get_line_amount( $item, $field );
 			$taxes            = self::get_line_taxes( $item, $field );
 			$price            = $taxes && null === self::get_whole_price( $price_before_tax, array(), $decimals ) ? self::get_whole_price( $price_before_tax, $taxes, $decimals ) : null;
-			$field_rates      = null !== $price ? self::get_tax_rates_by_id( array_keys( $taxes ) ) : array();
+			$rates            = null !== $price ? self::get_tax_rates_by_id( array_keys( $taxes ) ) : array();
 
 			// Only a line whose taxes are the unrounded taxes in its price, at the rates it was taxed at.
-			if ( $field_rates && self::is_same_amount( NumberUtil::array_sum( $taxes ), array_sum( (array) WC_Tax::calc_tax( $price, $field_rates, true ) ) ) ) {
-				$prices[ $field ] = $price;
-				$rates            = $field_rates;
+			if ( $rates && self::is_same_amount( NumberUtil::array_sum( $taxes ), array_sum( (array) WC_Tax::calc_tax( $price, $rates, true ) ) ) ) {
+				$prices[ $field ]      = $price;
+				$field_rates[ $field ] = $rates;
+				$split_rates           = $rates;
 			}
 		}
 
-		if ( $prices ) {
-			self::set_line_price( $item, $prices, $rates );
+		if ( $prices && self::have_same_rate_ids( $field_rates ) ) {
+			self::set_line_price( $item, $prices, $split_rates );
 		}
 	}
 
@@ -631,6 +638,16 @@ final class InclusiveTaxSplit {
 	 */
 	private static function are_same_rates( array $rates, array $other ): bool {
 		return array_values( self::normalise_rates( $rates ) ) === array_values( self::normalise_rates( $other ) );
+	}
+
+	/**
+	 * Whether the subtotal and total use the same tax rates, with the same tax rate IDs, so one split can record both.
+	 *
+	 * @param array $field_rates Tax rates keyed by `subtotal` and `total`.
+	 * @return bool
+	 */
+	private static function have_same_rate_ids( array $field_rates ): bool {
+		return count( array_unique( array_map( 'wp_json_encode', array_map( array( self::class, 'normalise_rates' ), $field_rates ) ) ) ) <= 1;
 	}
 
 	/**

@@ -668,6 +668,11 @@ class WC_Product_Variable_Data_Store_CPT extends WC_Product_Data_Store_CPT imple
 				WC_Tax::get_rates(),
 				! empty( WC()->customer ) && WC()->customer->is_vat_exempt(),
 			);
+
+			// A price including tax shows without tax as the cart splits it, which depends on where tax is rounded.
+			if ( wc_prices_include_tax() ) {
+				$price_hash[] = 'yes' === get_option( 'woocommerce_tax_round_at_subtotal' ) ? 'tax_rounded_at_subtotal' : 'tax_rounded_per_line';
+			}
 		}
 
 		$filter_names         = array( 'woocommerce_variation_prices_price', 'woocommerce_variation_prices_regular_price', 'woocommerce_variation_prices_sale_price' );

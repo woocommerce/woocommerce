@@ -873,15 +873,16 @@ final class WC_Cart_Totals {
 
 		$coupon_discount_amounts     = $discounts->get_discounts_by_coupon( true );
 		$coupon_discount_tax_amounts = array();
+		$coupon_item_discounts       = $discounts->get_discounts( true );
 
 		// See how much tax was 'discounted' per item and per coupon.
-		if ( $this->calculate_tax ) {
+		if ( $this->calculate_tax && $coupon_item_discounts ) {
 			// A coupon takes off the difference between the items' rounded tax before and after it, so the discount and its
 			// tax add up to the totals: 100% off £9.99 (with 20% tax) takes off £8.32 and £1.67 tax, not £8.325 and £1.665.
 			$line_prices  = wp_list_pluck( $this->items, 'price' );
 			$previous_tax = $this->get_items_tax( $line_prices );
 
-			foreach ( $discounts->get_discounts( true ) as $coupon_code => $coupon_discounts ) {
+			foreach ( $coupon_item_discounts as $coupon_code => $coupon_discounts ) {
 				$includes_tax = false;
 
 				foreach ( $coupon_discounts as $item_key => $coupon_discount ) {

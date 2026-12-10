@@ -1668,12 +1668,13 @@ function wc_get_price_excluding_tax( $product, $args = array() ) {
 	$line_price = $price * $qty;
 
 	if ( $product->is_taxable() && wc_prices_include_tax() ) {
-		$tax_rates    = InclusiveTaxSplit::get_product_tax_rates( $product, $args );
-		$remove_taxes = WC_Tax::calc_tax( $line_price, $tax_rates, true );
-		$return_price = $line_price - array_sum( $remove_taxes ); // Unrounded since we're dealing with tax inclusive prices. Matches logic in cart-totals class. @see adjust_non_base_location_price.
+		$tax_rates = InclusiveTaxSplit::get_product_tax_rates( $product, $args );
 
 		if ( $args['round_tax'] && 'yes' !== get_option( 'woocommerce_tax_round_at_subtotal' ) ) {
 			$return_price = InclusiveTaxSplit::split( NumberUtil::round_amount( $line_price, wc_get_price_decimals() ), $tax_rates, wc_get_price_decimals() )[0];
+		} else {
+			$remove_taxes = WC_Tax::calc_tax( $line_price, $tax_rates, true );
+			$return_price = $line_price - array_sum( $remove_taxes ); // Unrounded since we're dealing with tax inclusive prices. Matches logic in cart-totals class. @see adjust_non_base_location_price.
 		}
 	} else {
 		$return_price = $line_price;
