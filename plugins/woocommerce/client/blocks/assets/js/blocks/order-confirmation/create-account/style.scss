@@ -89,18 +89,17 @@
 		}
 	}
 
-	.wc-block-order-confirmation-create-account-success__title {
-		font-weight: 600;
-	}
-
 	.wc-block-order-confirmation-create-account-success__detail {
 		@include font-size(small);
 		margin-top: $gap-smallest;
 	}
 
-	.wc-block-order-confirmation-create-account-success__title
+	.wc-block-order-confirmation-create-account-success__title {
+		font-weight: 600;
+
 		+ .wc-block-order-confirmation-create-account-success__detail {
-		margin-top: $gap-smaller;
+			margin-top: $gap-smaller;
+		}
 	}
 
 	.wc-block-order-confirmation-create-account-button {
