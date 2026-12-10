@@ -74,7 +74,7 @@ Put `woo-extension-tooling local-ci-prepare <job-type> [PHP version]` in each ru
 
 The planner emits `.` for the project path. For a standalone extension, this makes preparation run for every push so it checks the current toolchain and dependency files. Package managers can still reuse cached downloads. Composer rules sharing one checkout must use the same locked dependencies and compatible install hooks because every rule prepares before any job runs.
 
-Enable a rule only when its job environment has the required tools, using a pinned Docker image for PHP matrices with different versions. JavaScript uses the extension's Node and pnpm pins. Spelling requires typos 1.51.1. PHPStan jobs that use private stubs stay in Actions.
+Enable a rule only when its job environment has the required tools, using a pinned Docker image for PHP matrices with different versions. JavaScript preparation requires a full Node.js version in `.nvmrc` and the pnpm version pinned in `package.json`. A Node major version or LTS alias leaves the checks to GitHub Actions. Spelling requires typos 1.51.1. PHPStan jobs that use private stubs stay in Actions.
 
 Frontend jobs that run JavaScript unit tests stay in GitHub Actions by default so they can publish coverage. For a test suite that produces no coverage report, set `config.wooLocalCi.jsCoverage` to `false` in `package.json` to allow local receipts. Docs-only jobs and frontend lint without unit tests can run locally without this setting.
 

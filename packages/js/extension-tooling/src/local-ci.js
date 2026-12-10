@@ -221,6 +221,11 @@ function prepare( args ) {
 				.readFileSync( '.nvmrc', 'utf8' )
 				.trim()
 				.replace( /^v/, '' );
+			if ( ! /^\d+\.\d+\.\d+(?:[-+]|$)/.test( node ) ) {
+				throw new Error(
+					'Pin a full Node.js version in .nvmrc for local CI.'
+				);
+			}
 			const pnpm = readJSON( 'package.json' ).packageManager?.match(
 				/^pnpm@([^+]+)(?:\+.*)?$/
 			)?.[ 1 ];

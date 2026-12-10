@@ -304,6 +304,23 @@ test( 'prepares JavaScript dependencies separately from the planned checks', ( c
 	);
 } );
 
+test( 'requires a full Node version pin before preparing JavaScript', ( context ) => {
+	const { directory } = plugin( context );
+	for ( const nodeVersion of [
+		process.versions.node.split( '.' )[ 0 ],
+		'lts/*',
+	] ) {
+		write( directory, '.nvmrc', `${ nodeVersion }\n` );
+		const result = command( directory, process.execPath, [
+			cli,
+			'local-ci-prepare',
+			'js',
+		] );
+		assert.equal( result.status, 1 );
+		assert.match( result.stderr, /Pin a full Node\.js version in \.nvmrc/ );
+	}
+} );
+
 test( 'checks the PHP toolchain and installs before running the PHP gate', ( context ) => {
 	const { directory, base } = plugin( context );
 	write( directory, 'plugin.php', '<?php\n' );
