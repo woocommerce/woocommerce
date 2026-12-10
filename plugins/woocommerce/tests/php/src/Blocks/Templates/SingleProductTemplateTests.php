@@ -3,6 +3,7 @@ declare( strict_types = 1 );
 
 namespace Automattic\WooCommerce\Tests\Blocks\Templates;
 
+use Automattic\WooCommerce\Blocks\SharedStores\ProductsStore;
 use Automattic\WooCommerce\Blocks\Templates\SingleProductTemplate;
 use WP_UnitTestCase;
 
@@ -28,15 +29,36 @@ class SingleProductTemplateTests extends WP_UnitTestCase {
 		$product = \WC_Helper_Product::create_simple_product();
 		$this->go_to( get_permalink( $product->get_id() ) );
 
-		( new SingleProductTemplate() )->render_block_template();
+		try {
+			( new SingleProductTemplate() )->render_block_template();
 
-		$this->assertSame(
-			array(
-				'productId' => $product->get_id(),
-				'variation' => null,
-			),
-			wp_interactivity_state( 'woocommerce' )['template'] ?? null
+			$this->assertSame(
+				array(
+					'productId' => $product->get_id(),
+					'variation' => null,
+				),
+				wp_interactivity_state( 'woocommerce' )['template'] ?? null
+			);
+		} finally {
+			$this->reset_published_product_state();
+		}
+	}
+
+	/**
+	 * Forget the product data and the Interactivity API state the template published,
+	 * which are held in static and global properties that no base class resets.
+	 */
+	private function reset_published_product_state(): void {
+		$resets = array(
+			array( ProductsStore::class, null, 'products', array() ),
+			array( ProductsStore::class, null, 'getters_registered', false ),
+			array( \WP_Interactivity_API::class, wp_interactivity(), 'state_data', array() ),
 		);
+		foreach ( $resets as list( $class_name, $instance, $name, $value ) ) {
+			$property = new \ReflectionProperty( $class_name, $name );
+			$property->setAccessible( true );
+			$property->setValue( $instance, $value );
+		}
 	}
 
 	/**
