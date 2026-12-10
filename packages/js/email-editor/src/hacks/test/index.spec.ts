@@ -17,6 +17,9 @@ jest.mock( '../../private-apis', () => ( {
 		return mockEntityActionApi.unregisterEntityAction;
 	},
 } ) );
+// The store barrel pulls in `@wordpress/components` through the events module,
+// which Jest cannot transform.
+jest.mock( '../../store', () => ( { storeName: 'email-editor/editor' } ) );
 jest.mock( '../../components/header/trash-email-post', () => jest.fn() );
 jest.mock( '../../components/sidebar/reset-email-template', () => jest.fn() );
 
