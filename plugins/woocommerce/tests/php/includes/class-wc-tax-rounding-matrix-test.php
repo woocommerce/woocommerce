@@ -634,6 +634,50 @@ class WC_Tax_Rounding_Matrix_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should store the taxes a customer at three other rates pays, in the cart, the placed order and the order screen.
+	 */
+	public function test_customer_at_three_other_rates(): void {
+		foreach ( array( '5.0000', '7.0000', '0.5000' ) as $index => $rate ) {
+			$this->insert_rate( 'US', $rate, $index + 1, false );
+		}
+
+		// £1.08 with 20% is £0.90 before tax. The US customer adds 4.5p, 6.3p and 0.45p, rounded to 5p, 6p and 0p.
+		$this->set_up_cart(
+			array(
+				'items'    => array( array( '1.08', 1 ) ),
+				'customer' => 'US',
+			)
+		);
+		$item  = current( WC()->cart->get_cart() );
+		$order = wc_get_order(
+			WC()->checkout()->create_order(
+				array(
+					'billing_country' => 'US',
+					'payment_method'  => '',
+				)
+			)
+		);
+
+		$this->assertSame( '0.90', $this->money( $item['line_subtotal'] ), 'Cart line price before tax' );
+		$this->assertSame( array( '0.05', '0.06', '0.00' ), array_map( array( $this, 'money' ), array_values( $item['line_tax_data']['total'] ) ), 'Cart line taxes' );
+		$this->assertSame( '1.01', $this->money( WC()->cart->get_total( 'edit' ) ), 'Cart total' );
+
+		$order->calculate_totals( true );
+		$order_item = current( $order->get_items() );
+
+		$this->assertSame( '0.90', $this->money( $order_item->get_total() ), 'Recalculated order line price before tax' );
+		$this->assertSame( '1.01', $this->money( $order->get_total() ), 'Recalculated order total' );
+
+		$admin_order = wc_create_order();
+		$admin_order->set_billing_country( 'US' );
+		$admin_order->add_product( $order_item->get_product(), 1 );
+		$admin_order->calculate_totals( true );
+
+		$this->assertSame( '0.90', $this->money( current( $admin_order->get_items() )->get_total() ), 'Order screen line price before tax' );
+		$this->assertSame( '1.01', $this->money( $admin_order->get_total() ), 'Order screen total' );
+	}
+
+	/**
 	 * @testdox Should keep an order line's entered price when its quantity changes in another country, and charge it again back in GB.
 	 */
 	public function test_quantity_changed_in_another_country(): void {

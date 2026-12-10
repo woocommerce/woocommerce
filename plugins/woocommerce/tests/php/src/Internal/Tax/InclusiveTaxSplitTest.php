@@ -99,6 +99,78 @@ class InclusiveTaxSplitTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should split a price built from a price before tax and each tax rounded back into those parts.
+	 *
+	 * @testWith [[20]]
+	 *           [[10, 10]]
+	 *           [[5, 7, 0.5]]
+	 *           [[6.25, 1.75, 1.25, 1]]
+	 *           [[4.5, 4.5, 4.49, 4.49, 4.49]]
+	 *           [["10c", 5, 7, 0.5]]
+	 *
+	 * @param array $percentages Tax rates on the price. A "c" marks a compound rate.
+	 */
+	public function test_split_gives_back_the_parts_of_a_price( array $percentages ): void {
+		$rates      = $this->get_rates( $percentages );
+		$mismatches = array();
+
+		for ( $price_before_tax = 1.0; $price_before_tax <= 3000; $price_before_tax++ ) {
+			$taxes = InclusiveTaxSplit::round_taxes( \WC_Tax::calc_tax( $price_before_tax, $rates, false ), 0 );
+			$taxes = array_replace( array_fill_keys( array_keys( $rates ), 0.0 ), $taxes );
+			$price = $price_before_tax + array_sum( $taxes );
+
+			if ( array( $price_before_tax, $taxes ) !== InclusiveTaxSplit::split( $price, $rates, 0 ) ) {
+				$mismatches[] = $price;
+			}
+		}
+
+		$this->assertSame( array(), $mismatches, 'Each price should split back into the price before tax and taxes it was built from' );
+	}
+
+	/**
+	 * @testdox Should split a price with one or two tax rates as it did before, by rounding each tax in it.
+	 *
+	 * @testWith [[20]]
+	 *           [[10, 10]]
+	 *           [[9, 9]]
+	 *
+	 * @param array $percentages Tax rates on the price.
+	 */
+	public function test_split_with_one_or_two_rates_rounds_each_tax_in_the_price( array $percentages ): void {
+		$rates      = $this->get_rates( $percentages );
+		$mismatches = array();
+
+		for ( $price = 0.0; $price <= 3000; $price++ ) {
+			$taxes = InclusiveTaxSplit::round_taxes( \WC_Tax::calc_tax( $price, $rates, true ), 0 );
+
+			if ( array( $price - array_sum( $taxes ), $taxes ) !== InclusiveTaxSplit::split( $price, $rates, 0 ) ) {
+				$mismatches[] = $price;
+			}
+		}
+
+		$this->assertSame( array(), $mismatches );
+	}
+
+	/**
+	 * Get tax rates, as `WC_Tax::calc_tax()` takes them.
+	 *
+	 * @param array $percentages Rate percentages. A "c" marks a compound rate.
+	 * @return array
+	 */
+	private function get_rates( array $percentages ): array {
+		$rates = array();
+
+		foreach ( array_values( $percentages ) as $index => $percentage ) {
+			$rates[ $index + 1 ] = array(
+				'rate'     => (float) $percentage,
+				'compound' => str_ends_with( (string) $percentage, 'c' ) ? 'yes' : 'no',
+			);
+		}
+
+		return $rates;
+	}
+
+	/**
 	 * @testdox Should let the wc_round_tax_total filter round the tax, and still add up to the price.
 	 */
 	public function test_split_runs_the_tax_rounding_filter(): void {

@@ -85,15 +85,48 @@ final class InclusiveTaxSplit {
 	/**
 	 * Split a price that includes tax.
 	 *
+	 * With three or more rates, a price built as a price before tax plus each tax rounded (see `get_price_for_rates()`)
+	 * can split back with taxes a unit or more out. So step from the plain split's price before tax towards the price,
+	 * and use the price before tax whose taxes add back up to it, if there is one.
+	 *
 	 * @param float $price     Price including tax, rounded to the decimals.
 	 * @param array $tax_rates Tax rates in the price, as `WC_Tax::calc_tax()` takes them.
 	 * @param int   $decimals  Decimals to round to: the price decimals, or 0 for an amount in cents.
 	 * @return array The price before tax, and the taxes keyed by tax rate ID.
 	 */
 	public static function split( float $price, array $tax_rates, int $decimals ): array {
-		$taxes = self::round_taxes( (array) WC_Tax::calc_tax( $price, $tax_rates, true ), $decimals );
+		$taxes            = self::round_taxes( (array) WC_Tax::calc_tax( $price, $tax_rates, true ), $decimals );
+		$price_before_tax = NumberUtil::round( $price - array_sum( $taxes ), $decimals );
+		$rate_count       = count( $tax_rates );
 
-		return array( NumberUtil::round( $price - array_sum( $taxes ), $decimals ), $taxes );
+		if ( $rate_count < 3 ) {
+			return array( $price_before_tax, $taxes );
+		}
+
+		$candidate = $price_before_tax;
+		$direction = 0.0;
+
+		for ( $steps = 0; $steps <= $rate_count; $steps++ ) {
+			$candidate_taxes = self::round_taxes( (array) WC_Tax::calc_tax( $candidate, $tax_rates, false ), $decimals );
+			$total           = NumberUtil::round( $candidate + array_sum( $candidate_taxes ), $decimals );
+
+			if ( self::is_same_amount( $total, $price ) ) {
+				// Exclusive taxes list compound rates last, so keep the order the rates came in.
+				return array( $candidate, array_replace( $taxes, $candidate_taxes ) );
+			}
+
+			$step = ( $total > $price ? -1.0 : 1.0 ) / pow( 10, $decimals );
+
+			// Stepping back means no price before tax adds up to the price.
+			if ( 0.0 !== $direction && $step !== $direction ) {
+				break;
+			}
+
+			$direction = $step;
+			$candidate = NumberUtil::round( $candidate + $step, $decimals );
+		}
+
+		return array( $price_before_tax, $taxes );
 	}
 
 	/**
