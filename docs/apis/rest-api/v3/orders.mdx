@@ -193,9 +193,12 @@ The orders API allows you to create, view, update, and delete individual, or a b
 All four groups are always present, as empty arrays when nothing is saved. The fields listed follow the same rules as the order admin screen, which differ from the Store API:
 
 - Only fields with a saved value are listed. The Store API lists every address field, with `""` or `false` when nothing is saved.
-- Optional contact and order checkboxes the shopper left unticked aren't saved at checkout, so they're left out too.
 - The `woocommerce_get_default_value_for_{field}` filter isn't applied, so a field with no saved value stays out even when it has a default.
-- A checkbox hidden by a conditional rule is saved as unchecked, so it returns `false` and "No" even though the shopper never saw it. Don't read it as the shopper's answer.
+
+#### Known limitations
+
+- Optional contact and order fields the shopper didn't change, checkboxes included, aren't saved at checkout, so they're left out. An unticked contact or order checkbox looks the same as one the shopper never answered. See [#72049](https://github.com/woocommerce/woocommerce/issues/72049).
+- A field hidden by a conditional rule can still be saved. A hidden checkbox may come back as `false` and "No" for a question the shopper never saw, or be left out. Don't read "No" as the shopper's answer. See [#72105](https://github.com/woocommerce/woocommerce/issues/72105).
 
 ### Order - Additional checkout field item properties
 
