@@ -7,7 +7,6 @@ import type { GroupedProductAddToCartWithOptionsStore } from '../frontend';
 const mockClearErrors = jest.fn();
 const mockAddError = jest.fn();
 const mockBatchAddCartItems = jest.fn();
-const mockGetConfig = jest.fn();
 
 let mockContext: Context;
 let mockRegisteredStore: GroupedProductAddToCartWithOptionsStore | null;
@@ -49,7 +48,6 @@ jest.mock(
 	() => ( {
 		store: mockStore,
 		getContext: jest.fn( () => mockContext ),
-		getConfig: mockGetConfig,
 	} ),
 	{ virtual: true }
 );
@@ -94,12 +92,6 @@ describe( 'Add to Cart + Options grouped product selector store', () => {
 			callbacks:
 				{} as GroupedProductAddToCartWithOptionsStore[ 'callbacks' ],
 		};
-		mockGetConfig.mockReturnValue( {
-			errorMessages: {
-				groupedProductAddToCartMissingItems: 'Choose products.',
-				invalidQuantities: 'Choose valid quantities.',
-			},
-		} );
 		mockProductsState.findProduct.mockReturnValue( null );
 
 		jest.isolateModules( () => {
@@ -115,7 +107,6 @@ describe( 'Add to Cart + Options grouped product selector store', () => {
 		expect( mockClearErrors ).toHaveBeenCalledWith( 'invalid-quantities' );
 		expect( mockAddError ).toHaveBeenCalledWith( {
 			code: 'groupedProductAddToCartMissingItems',
-			message: 'Choose products.',
 			group: 'invalid-quantities',
 		} );
 	} );
@@ -131,7 +122,6 @@ describe( 'Add to Cart + Options grouped product selector store', () => {
 
 		expect( mockAddError ).toHaveBeenCalledWith( {
 			code: 'invalidQuantities',
-			message: 'Choose valid quantities.',
 			group: 'invalid-quantities',
 		} );
 	} );
@@ -147,7 +137,6 @@ describe( 'Add to Cart + Options grouped product selector store', () => {
 
 		expect( mockAddError ).toHaveBeenCalledWith( {
 			code: 'invalidQuantities',
-			message: 'Choose valid quantities.',
 			group: 'invalid-quantities',
 		} );
 	} );

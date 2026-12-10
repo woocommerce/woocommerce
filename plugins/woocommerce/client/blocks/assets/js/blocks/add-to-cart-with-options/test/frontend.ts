@@ -143,7 +143,7 @@ describe( 'Add to Cart + Options interactivity store', () => {
 		} );
 	} );
 
-	it( 'validates zero and out-of-range quantities with the configured message', () => {
+	it( 'validates zero and out-of-range quantities', () => {
 		const registeredStore = getRegisteredStore();
 		mockProductsState.productInContext = {
 			...mockProductsState.productInContext,
@@ -158,7 +158,6 @@ describe( 'Add to Cart + Options interactivity store', () => {
 		expect( registeredStore.state.validationErrors ).toEqual( [
 			{
 				code: 'invalidQuantities',
-				message: 'Choose a valid quantity.',
 				group: 'invalid-quantities',
 			},
 		] );
@@ -186,7 +185,6 @@ describe( 'Add to Cart + Options interactivity store', () => {
 		expect( getRegisteredStore().state.validationErrors ).toEqual( [
 			{
 				code: 'invalidQuantities',
-				message: 'Choose a valid quantity.',
 				group: 'invalid-quantities',
 			},
 		] );
@@ -239,9 +237,8 @@ describe( 'Add to Cart + Options interactivity store', () => {
 	it( 'surfaces validation errors without sending a cart request', async () => {
 		const registeredStore = getRegisteredStore();
 		registeredStore.actions.addError( {
-			code: 'missingVariation',
-			group: 'variable-product',
-			message: 'Choose product options.',
+			code: 'invalidQuantities',
+			group: 'invalid-quantities',
 		} );
 		mockAddNotice.mockReturnValue( 'notice-1' );
 
@@ -252,11 +249,40 @@ describe( 'Add to Cart + Options interactivity store', () => {
 		);
 
 		expect( mockAddNotice ).toHaveBeenCalledWith( {
-			notice: 'Choose product options.',
+			notice: 'Choose a valid quantity.',
 			type: 'error',
 			dismissible: true,
 		} );
 		expect( registeredStore.state.noticeIds ).toEqual( [ 'notice-1' ] );
+		expect( mockAddCartItem ).not.toHaveBeenCalled();
+	} );
+
+	it( 'uses the configured message of each validation error code', async () => {
+		const registeredStore = getRegisteredStore();
+		mockContext.validationErrors = [
+			{
+				code: 'invalidQuantities',
+				group: 'invalid-quantities',
+			},
+			{
+				code: 'notAConfiguredCode',
+				group: 'invalid-quantities',
+			},
+		];
+		mockAddNotice.mockReturnValue( 'notice-1' );
+
+		await runGenerator(
+			registeredStore.actions.addToCart( {
+				preventDefault: jest.fn(),
+			} as unknown as SubmitEvent )
+		);
+
+		expect( mockAddNotice ).toHaveBeenCalledTimes( 1 );
+		expect( mockAddNotice ).toHaveBeenCalledWith( {
+			notice: 'Choose a valid quantity.',
+			type: 'error',
+			dismissible: true,
+		} );
 		expect( mockAddCartItem ).not.toHaveBeenCalled();
 	} );
 } );

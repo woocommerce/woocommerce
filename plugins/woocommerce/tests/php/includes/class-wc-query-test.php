@@ -8,6 +8,20 @@ declare( strict_types = 1 );
 class WC_Query_Test extends \WC_Unit_Test_Case {
 
 	/**
+	 * @testdox Query string errors are escaped before being added as notices.
+	 */
+	public function test_get_errors_escapes_query_parameter(): void {
+		$_GET['wc_error'] = '< a href="https://example.com">Verify payment</a>';
+		$sut              = new WC_Query();
+
+		$sut->get_errors();
+		unset( $_GET['wc_error'] );
+
+		$notices = wc_get_notices( 'error' );
+		$this->assertSame( '&lt; a href=&quot;https://example.com&quot;&gt;Verify payment', $notices[0]['notice'], 'Query string errors should not create notice markup.' );
+	}
+
+	/**
 	 * @testdox 'price_filter_post_clauses' generates the proper 'where' clause when there are 'max_price' and 'min_price' arguments in the query.
 	 */
 	public function test_price_filter_post_clauses_creates_the_proper_where_clause() {

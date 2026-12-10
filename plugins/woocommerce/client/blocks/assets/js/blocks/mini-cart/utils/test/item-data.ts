@@ -8,6 +8,7 @@ import {
 	isItemDataEntryVisible,
 	isLastVisibleEntry,
 	buildCartItemDataAttr,
+	resolveCartItemDataEntry,
 } from '../item-data';
 
 /**
@@ -77,6 +78,43 @@ describe( 'getEntryFieldRaw tests', () => {
 
 	test( 'value: falls back to an empty string when nothing usable is present', () => {
 		expect( getEntryFieldRaw( { key: 'k' }, 'value' ) ).toBe( '' );
+	} );
+} );
+
+describe( 'resolveCartItemDataEntry tests', () => {
+	test( 'returns the iteration entry when it is one of the cart item entries', () => {
+		const first = entry( 'Color', 'Blue' );
+		const second = entry( 'Size', 'L' );
+
+		expect( resolveCartItemDataEntry( [ first, second ], second ) ).toBe(
+			second
+		);
+	} );
+
+	test( 'ignores an entry that is not one of the cart item entries', () => {
+		const stored = entry( 'Color', 'Blue' );
+		// Same values, but a different object.
+		const copy = entry( 'Color', 'Blue' );
+		const other = entry( 'Size', 'L' );
+
+		expect( resolveCartItemDataEntry( [ stored ], copy ) ).toBeUndefined();
+		expect( resolveCartItemDataEntry( [ stored ], other ) ).toBeUndefined();
+	} );
+
+	test( 'returns the first entry when there is no context entry', () => {
+		const first = entry( 'Color', 'Blue' );
+
+		expect(
+			resolveCartItemDataEntry( [ first, entry( 'Size' ) ], undefined )
+		).toBe( first );
+	} );
+
+	test( 'returns undefined when the cart item has no entries', () => {
+		const other = entry( 'Color', 'Blue' );
+
+		expect( resolveCartItemDataEntry( undefined, other ) ).toBeUndefined();
+		expect( resolveCartItemDataEntry( [], other ) ).toBeUndefined();
+		expect( resolveCartItemDataEntry( [], undefined ) ).toBeUndefined();
 	} );
 } );
 
