@@ -118,6 +118,7 @@ describe( 'client entry point', () => {
 		delete window.wp_has_consent;
 		delete window.waitfor_consent_hook;
 		delete window.wp_consent_type;
+		delete window.wp_fallback_consent_type;
 		delete window._wca;
 		document.cookie = 'tk_or=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT';
 		document.cookie = `${ RECENT_PAGES_COOKIE }=; path=/store-a/; expires=Thu, 01 Jan 1970 00:00:00 GMT`;
@@ -212,6 +213,7 @@ describe( 'client entry point', () => {
 
 	it( 'loads s.js and analytics when a plugin set an opt-in consent type in the browser and no consent plugin decides', async () => {
 		// Google for WooCommerce and Google Analytics for WooCommerce set this fallback when no consent plugin sets a type.
+		window.wp_fallback_consent_type = '';
 		window.wp_consent_type = 'optin';
 		window.wp_has_consent = () => false;
 
@@ -222,6 +224,7 @@ describe( 'client entry point', () => {
 	} );
 
 	it( 'loads neither s.js nor analytics under an opt-in fallback consent type when the shopper denied statistics', async () => {
+		window.wp_fallback_consent_type = '';
 		window.wp_consent_type = 'optin';
 		window.wp_has_consent = () => false;
 		document.cookie = 'wp_consent_statistics=deny; path=/';
@@ -233,6 +236,7 @@ describe( 'client entry point', () => {
 	} );
 
 	it( 'loads neither s.js nor analytics under an opt-in consent type the server registered', async () => {
+		window.wp_fallback_consent_type = 'optin';
 		window.wp_consent_type = 'optin';
 		window.wp_has_consent = () => false;
 
