@@ -1801,6 +1801,9 @@ class WC_Checkout {
 			if ( ! empty( $data['account_username'] ) ) {
 				WC()->session->set( 'reload_checkout', true );
 			}
+		} elseif ( ! is_user_logged_in() ) {
+			// The shopper unticked "Create an account", so a card saved later must not go to an account from an earlier attempt.
+			wc_get_container()->get( NewAccountSession::class )->forget_new_account();
 		}
 
 		// On multisite, ensure user exists on current site, if not add them before allowing login.
