@@ -18,10 +18,11 @@ class ModelCoverageTest extends \WC_Unit_Test_Case {
 	 * @var array<string, string>
 	 */
 	const SAMPLES = array(
-		'{id}'         => '42',
-		'{attribute}'  => 'size',
-		'{block}'      => 'core/paragraph',
-		'{field_type}' => 'fancy_dropdown',
+		'{id}'          => '42',
+		'{attribute}'   => 'size',
+		'{block}'       => 'core/paragraph',
+		'{field_type}'  => 'fancy_dropdown',
+		'{hook_prefix}' => 'woocommerce_product_variation_get_',
 	);
 
 	/**

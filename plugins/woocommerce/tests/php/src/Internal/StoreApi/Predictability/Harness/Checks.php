@@ -183,10 +183,9 @@ class Checks {
 	/**
 	 * The static check: every hook and setting whose name the source gives, as a literal or a class constant, in a
 	 * WooCommerce function that the traced requests ran, at a call site no traced request reached, is known in every
-	 * route and kind in which the function ran. A name built at run time from literal and other parts must be fitted
-	 * there by a hook, setting or family the model knows. A deprecated name such a function runs in place of a hook the
-	 * model knows is listed with that hook. Every pluggable function WooCommerce defines that such a function calls is
-	 * known there too.
+	 * route and kind in which the function ran. A name built at run time from literal and other parts must be covered
+	 * there by a family the model knows. A deprecated name such a function runs in place of a hook the model knows is
+	 * listed with that hook. Every pluggable function WooCommerce defines that such a function calls is known there too.
 	 *
 	 * @param TraceRecorder $recorder  Recorder holding the trace.
 	 * @param array         $pluggable The pluggable functions WooCommerce defines: name => "file:line".
@@ -317,7 +316,7 @@ class Checks {
 			if ( false !== strpos( $group, ' pattern' ) ) {
 				$group      = strtok( $group, ' ' );
 				$messages[] = sprintf(
-					"%s named like \"%s\" (\"*\" is a part only known at run time) is written in %s. No traced request reached it there, and the model knows no %s that fits it in those routes and kinds.\n  Add the names the code builds there to \"%s\" in %s, or a family that covers them, with these routes and kinds:\n    '<name>' => array( 'in' => %s ),\n  %s",
+					"%s named like \"%s\" (\"*\" is a part only known at run time) is written in %s. No traced request reached it there, and no %s family of the model covers it in those routes and kinds.\n  Add a family to \"%s\" in %s with a placeholder where each \"*\" is, with these routes and kinds:\n    '<name>' => array( 'in' => %s ),\n  A name without a placeholder covers one name only.\n  %s",
 					'hooks' === $group ? 'A hook' : 'A setting',
 					$name,
 					implode( '; ', $seen ),
@@ -659,18 +658,18 @@ class Checks {
 	}
 
 	/**
-	 * The entries of a section whose name fits a pattern of a name's literal parts, such as "woocommerce_*_settings".
-	 * A name with placeholders fits when its written form does: a placeholder stands for a part known at run time.
+	 * The entries of a section that cover every name a pattern of literal parts can build, such as
+	 * "woocommerce_*_settings": the families whose placeholders stand exactly where the pattern's run-time parts are.
+	 * A name without a placeholder covers one name only, so it never covers a pattern.
 	 *
 	 * @param string $group   "hooks" or "settings".
 	 * @param string $pattern Pattern, with "*" for each part only known at run time.
 	 * @return array[] Entries.
 	 */
 	private function fitting_entries( string $group, string $pattern ): array {
-		$regex   = '#^' . implode( '.+', array_map( fn( $part ) => preg_quote( $part, '#' ), explode( '*', $pattern ) ) ) . '$#';
 		$entries = array();
 		foreach ( $this->model[ $group ] as $name => $entry ) {
-			if ( preg_match( $regex, (string) $name ) ) {
+			if ( preg_replace( '/\{[a-z_]+\}/', '*', (string) $name ) === $pattern ) {
 				$entries[] = 'hooks' === $group ? $this->hook_entry( (string) $name ) : $this->reader->setting_entry( $this->model, (string) $name );
 			}
 		}

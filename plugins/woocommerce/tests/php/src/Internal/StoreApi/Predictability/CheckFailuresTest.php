@@ -170,7 +170,7 @@ class CheckFailuresTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox The static check reads a name held in a class constant, and a name built from literal parts as a pattern that a known hook, setting or family must fit; a name with no literal part is not read.
+	 * @testdox The static check reads a name held in a class constant, and a name built from literal parts as a pattern that a family of the model must cover, which no single name does; a name with no literal part is not read.
 	 */
 	public function test_static_check_reads_names_built_at_run_time(): void {
 		$scanner  = new SourceScanner();
@@ -198,7 +198,12 @@ class CheckFailuresTest extends \WC_Unit_Test_Case {
 
 		$fitted = $this->checks( $model )->source( $recorder, array() );
 
-		$this->assertCount( 2, $fitted, 'A family the model knows fits the setting built from literal parts, even one that can change every value.' );
+		$this->assertCount( 2, $fitted, 'A family the model knows covers the setting built from literal parts, even one that can change every value.' );
+
+		$model = ( new Model() )->get();
+		$model['settings']['woocommerce_traced_red_setting'] = array( 'values' => array() );
+
+		$this->message_about( $this->checks( $model )->source( $recorder, array() ), 'A setting named like "woocommerce_traced_*_setting"' );
 	}
 
 	/**

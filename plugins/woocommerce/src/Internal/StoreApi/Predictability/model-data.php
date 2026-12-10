@@ -38,8 +38,9 @@
  * Choosing values: a filter can change the value it returns and every line value worked out from it. A hook can
  * change every line value when it hands its callbacks the cart object, fires inside a cart change so callbacks can
  * act on the cart, or hands them the REST request or response. Objects a filter passes only as context for its
- * value do not widen what it can change. Names that carry store data, such as product IDs, or a name an extension
- * chooses, such as a settings field type, are written as families with a placeholder for that part only.
+ * value do not widen what it can change. Names that carry store data, such as product IDs, a name an extension
+ * chooses, such as a settings field type, or the prefix a data object's getters name their hooks with, are written as
+ * families with a placeholder for that part only.
  *
  * @package WooCommerce\Internal\StoreApi\Predictability
  */
@@ -73,10 +74,11 @@ return array(
 		'batch',
 	),
 	'placeholders'    => array(
-		'{id}'         => '[0-9]+',
-		'{attribute}'  => '[a-z0-9_\-%]+',
-		'{block}'      => '[a-z0-9_\-]+/[a-z0-9_\-]+',
-		'{field_type}' => '[a-z0-9_\-]+',
+		'{id}'          => '[0-9]+',
+		'{attribute}'   => '[a-z0-9_\-%]+',
+		'{block}'       => '[a-z0-9_\-]+/[a-z0-9_\-]+',
+		'{field_type}'  => '[a-z0-9_\-]+',
+		'{hook_prefix}' => 'woocommerce_[a-z0-9_]+_get_',
 	),
 	'formulas'        => array(
 		'add_new'      => array( 'items.*.quantity', 'items_count', 'items.*.parent_item_key' ),
@@ -724,6 +726,8 @@ return array(
 		'wp_kses_force_legacy_parser'                      => array( 'values' => array() ),
 		'wp_kses_uri_attributes'                           => array( 'values' => array() ),
 		'wp_parse_str'                                     => array( 'values' => array( 'items', 'items.*.quantity', 'items_count' ) ),
+		'{hook_prefix}backorders'                          => array( 'values' => array( 'items.*.quantity', 'items_count' ) ),
+		'{hook_prefix}stock_quantity'                      => array( 'values' => array( 'items.*.quantity', 'items_count' ) ),
 	),
 	'settings'        => array(
 		'blog_charset'                                     => array( 'values' => array() ),
