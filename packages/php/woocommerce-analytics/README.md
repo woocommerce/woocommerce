@@ -208,7 +208,7 @@ Each event includes contextual data such as:
 -   **Cart Details**: Item quantities, totals, currency
 -   **User Data**: Customer ID (when available and permitted)
 -   **Session Information**: Session ID, engagement metrics
--   **Page Context**: URL, referrer, breadcrumbs
+-   **Page Context**: URL, referrer
 -   **Store Data**: Order number or ID (`oi`), payment method, shipping info
 -   **Order Reference**: `order_id` on purchase events, a random number saved in the order's `_wc_analytics_order_ref` meta, not the WooCommerce order ID
 -   **Page Names**: with ClickHouse enabled, every event the browser sends carries `page`, the page it comes from, and `from_page`, the store page the shopper came from or empty. A page is named by what it shows, not its URL: `front`, `shop`, `search`, `product:<id>`, `post:<id>`, `term:<term_id>` or `other`, so its name survives a slug or permalink change and never holds personal data
@@ -271,7 +271,7 @@ The package uses a hierarchical approach to identify users for analytics:
 
 -   Session cookies (`woocommerceanalytics_session`) expire after 30 minutes without a page view
 -   Used for tracking user journey within a session (separate from user identification)
--   Contains session ID, landing page, and engagement status, except a cookie the server writes, which has only the session ID
+-   Contains session ID, landing page, and engagement status, except a cookie the server writes, which has only the session ID. The landing page is the page name of the session's first page, never page titles, since store text in a cookie sent with every request can trip firewall rules such as the OWASP Core Rule Set
 -   When a server-side event (such as a purchase) fires after the cookie expired, the server writes a cookie with only the session ID, which also expires after 30 minutes. The next page adopts that ID as a new session: it sets the landing page, sends `session_started` and restarts the 30 minutes
 -   When a consent plugin sets the consent type in the browser, the server writes that cookie only after the shopper allowed statistics, since PHP cannot tell whether consent was given
 

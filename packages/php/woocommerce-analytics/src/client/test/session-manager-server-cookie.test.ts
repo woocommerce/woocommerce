@@ -5,14 +5,7 @@
 /**
  * External dependencies
  */
-import {
-	afterEach,
-	beforeEach,
-	describe,
-	expect,
-	it,
-	jest,
-} from '@jest/globals';
+import { afterEach, beforeEach, describe, expect, it } from '@jest/globals';
 
 /**
  * Internal dependencies
@@ -48,7 +41,7 @@ describe( 'SessionManager with a cookie the server wrote', () => {
 			features: {},
 			pages: {},
 			assets_url: '',
-			breadcrumbs: [ 'Checkout', 'Order received' ],
+			page: 'post:12',
 		};
 	} );
 
@@ -64,12 +57,10 @@ describe( 'SessionManager with a cookie the server wrote', () => {
 
 		expect( sessionManager.sessionId ).toBe( SERVER_SESSION );
 		expect( sessionManager.isNewSession ).toBe( true );
-		expect( sessionManager.landingPage ).toBe(
-			'["Checkout","Order received"]'
-		);
+		expect( sessionManager.landingPage ).toBe( 'post:12' );
 		expect( sessionManager.getSessionCookie() ).toMatchObject( {
 			session_id: SERVER_SESSION,
-			landing_page: '["Checkout","Order received"]',
+			landing_page: 'post:12',
 		} );
 	} );
 
@@ -81,7 +72,7 @@ describe( 'SessionManager with a cookie the server wrote', () => {
 
 		expect( next.sessionId ).toBe( SERVER_SESSION );
 		expect( next.isNewSession ).toBe( false );
-		expect( next.landingPage ).toBe( '["Checkout","Order received"]' );
+		expect( next.landingPage ).toBe( 'post:12' );
 	} );
 
 	it( 'still loads a cookie the client wrote as an existing session', () => {
@@ -97,75 +88,16 @@ describe( 'SessionManager with a cookie the server wrote', () => {
 		expect( sessionManager.landingPage ).toBe( '["Shop"]' );
 	} );
 
-	it( 'keeps a landing page of an empty breadcrumb trail, which a client session can have', () => {
-		window.wcAnalytics!.breadcrumbs = undefined;
-		startPageView();
+	it.each( [ undefined, 'cart:1' ] )(
+		'lands a page named %s on other, so the next page continues the session',
+		( page ) => {
+			window.wcAnalytics!.page = page;
+			const first = startPageView();
 
-		const next = startPageView();
+			const next = startPageView();
 
-		expect( next.isNewSession ).toBe( false );
-	} );
-} );
-
-describe( 'SessionManager when the full cookie is too big for the browser', () => {
-	const cookieProperty = Object.getOwnPropertyDescriptor(
-		window.Document.prototype,
-		'cookie'
-	) as PropertyDescriptor;
-
-	beforeEach( () => {
-		window.wcAnalytics = {
-			trackEndpoint: '',
-			eventQueue: [],
-			commonProps: {},
-			features: {},
-			pages: {},
-			assets_url: '',
-			// Long titles in a non-Latin script, which encode to several bytes a character.
-			breadcrumbs: [
-				'Shop',
-				'商'.repeat( 200 ),
-				'商'.repeat( 200 ),
-				'商'.repeat( 200 ),
-			],
-		};
-		// Like Chromium, drop a cookie whose name and value exceed 4096 bytes. jsdom has no limit.
-		jest.spyOn( document, 'cookie', 'set' ).mockImplementation(
-			( value: string ) => {
-				if ( value.split( ';' )[ 0 ].length <= 4096 ) {
-					cookieProperty.set!.call( document, value );
-				}
-			}
-		);
-	} );
-
-	afterEach( () => {
-		jest.restoreAllMocks();
-		new SessionManager().clearSession();
-		delete window.wcAnalytics;
-	} );
-
-	it( 'still starts the server’s session, without the landing page', () => {
-		writeServerCookie();
-
-		const sessionManager = startPageView();
-
-		expect( sessionManager.sessionId ).toBe( SERVER_SESSION );
-		expect( sessionManager.isNewSession ).toBe( true );
-		expect( sessionManager.getSessionCookie() ).toMatchObject( {
-			session_id: SERVER_SESSION,
-			landing_page: '[]',
-		} );
-		expect( startPageView().isNewSession ).toBe( false );
-	} );
-
-	it( 'still starts a new session, without the landing page', () => {
-		const sessionManager = startPageView();
-
-		expect( sessionManager.sessionId ).toMatch( /^[0-9a-f-]{36}$/ );
-		expect( sessionManager.getSessionCookie() ).toMatchObject( {
-			session_id: sessionManager.sessionId,
-			landing_page: '[]',
-		} );
-	} );
+			expect( first.landingPage ).toBe( 'other' );
+			expect( next.isNewSession ).toBe( false );
+		}
+	);
 } );

@@ -2,6 +2,7 @@
  * Internal dependencies
  */
 import { COOKIE_NAME } from './constants';
+import { isPageName } from './page-name';
 import { getCookie } from './utils';
 import type { SessionCookieData } from './types/shared';
 
@@ -59,18 +60,17 @@ export default class SessionManager {
 	createNewSession( sessionId: string = this.generateRandomUuid() ) {
 		this.isNewSession = true;
 
+		const page = window.wcAnalytics?.page;
 		const sessionData = {
 			session_id: sessionId,
-			landing_page: JSON.stringify( window.wcAnalytics?.breadcrumbs || [] ),
+			// A page name, not page titles: store text in this cookie trips firewall rules such as OWASP CRS 942550.
+			// Never empty, since a cookie without a landing page is one the server wrote.
+			landing_page: isPageName( page ) ? page : 'other',
 			expires: this.getSessionExpirationTime(),
 		};
 
-		// A long breadcrumb trail can push the cookie past the browser's size limit. Keep the session without it.
 		if ( ! this.setSessionCookie( sessionData ) ) {
-			sessionData.landing_page = '[]';
-			if ( ! this.setSessionCookie( sessionData ) ) {
-				return;
-			}
+			return;
 		}
 
 		this.sessionId = sessionData.session_id;

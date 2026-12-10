@@ -544,7 +544,7 @@ class WC_Analytics_Tracking {
 		// The client-writable cookie also affects first-party events.
 		return array(
 			'session_id'   => self::cap_property_value( $session_details['session_id'] ?? null ),
-			'landing_page' => self::cap_json_list_value( $session_details['landing_page'] ?? null ),
+			'landing_page' => self::cap_property_value( $session_details['landing_page'] ?? null ),
 			'is_engaged'   => self::cap_property_value( $session_details['is_engaged'] ?? null ),
 		);
 	}
@@ -989,39 +989,6 @@ class WC_Analytics_Tracking {
 		}
 
 		return $members;
-	}
-
-	/**
-	 * Bound a value that carries a JSON list, without invalidating the JSON.
-	 *
-	 * Preserve valid JSON by removing trailing list entries instead of cutting text.
-	 *
-	 * @since 0.18.0
-	 *
-	 * @param mixed $value Caller-influenced value.
-	 * @return mixed Bounded value, still valid JSON when it arrived as JSON.
-	 */
-	private static function cap_json_list_value( $value ) {
-		if ( ! is_string( $value ) || mb_strlen( $value ) <= self::MAX_CLIENT_PROPERTY_LENGTH ) {
-			return self::cap_property_value( $value );
-		}
-
-		$decoded = json_decode( $value, true );
-		if ( ! is_array( $decoded ) ) {
-			return self::cap_property_value( $value );
-		}
-
-		while ( ! empty( $decoded ) ) {
-			$encoded = wp_json_encode( $decoded );
-
-			if ( is_string( $encoded ) && mb_strlen( $encoded ) <= self::MAX_CLIENT_PROPERTY_LENGTH ) {
-				return $encoded;
-			}
-
-			array_pop( $decoded );
-		}
-
-		return '[]';
 	}
 
 	/**

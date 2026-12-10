@@ -902,28 +902,6 @@ class WC_Analytics_Tracking_Reserved_Props_Test extends BaseTestCase {
 	}
 
 	/**
-	 * Keep oversized landing-page trails valid JSON.
-	 */
-	public function test_an_oversized_landing_page_stays_valid_json(): void {
-		$trail = array_fill( 0, 200, 'Category' );
-
-		$_COOKIE['woocommerceanalytics_session'] = wp_slash(
-			(string) wp_json_encode( array( 'landing_page' => wp_json_encode( $trail ) ) )
-		);
-
-		$properties = WC_Analytics_Tracking::get_common_properties();
-		$decoded    = json_decode( $properties['landing_page'], true );
-
-		$this->assertLessThanOrEqual(
-			WC_Analytics_Tracking::MAX_CLIENT_PROPERTY_LENGTH,
-			mb_strlen( $properties['landing_page'] )
-		);
-		$this->assertIsArray( $decoded, 'A trimmed trail must still parse as JSON.' );
-		$this->assertNotEmpty( $decoded );
-		$this->assertSame( 'Category', $decoded[0], 'The leading entries are the ones kept.' );
-	}
-
-	/**
 	 * @testdox Strip long referrer query strings without dropping the event.
 	 */
 	public function test_a_long_referer_query_is_stripped_without_dropping_the_event(): void {
