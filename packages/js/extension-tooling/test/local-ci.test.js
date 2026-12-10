@@ -50,7 +50,7 @@ function commit( directory ) {
 	return git( directory, 'rev-parse', 'HEAD' );
 }
 
-function plugin( context, { capabilities, phpLint, testJS } = {} ) {
+function plugin( context, { capabilities, phpLint, jsCoverage } = {} ) {
 	const directory = fs.mkdtempSync(
 		path.join( os.tmpdir(), 'woo-local-ci-' )
 	);
@@ -70,9 +70,12 @@ function plugin( context, { capabilities, phpLint, testJS } = {} ) {
 			scripts: {
 				'check:js': 'lint',
 				'lint:md:docs': 'lint-md',
-				'test:js': testJS ?? 'vitest',
+				'test:js': 'vitest',
 			},
-			config: { woo: { capabilities, phpLint } },
+			config: {
+				woo: { capabilities, phpLint },
+				wooLocalCi: { jsCoverage },
+			},
 		} )
 	);
 	write( directory, '.nvmrc', `${ process.versions.node }\n` );
@@ -109,6 +112,7 @@ test( 'selects the same job contexts as the shared PR workflow', ( context ) => 
 	const { directory, base } = plugin( context, {
 		capabilities: { jsTests: true, isolated: true },
 		phpLint: { php: [ '7.4', '8.3' ], isolatedPhp: [ '7.4', '8.4' ] },
+		jsCoverage: false,
 	} );
 	write( directory, 'docs/README.md', 'text' );
 	const docs = commit( directory );
@@ -179,29 +183,50 @@ test( 'gates private stubs and disabled suites while keeping ordinary PHP matche
 	);
 } );
 
-test( 'retains a docs-only local JS check when frontend tests create coverage', ( context ) => {
-	const { directory, base } = plugin( context, {
-		capabilities: { jsTests: true },
-		testJS: 'vitest --coverage',
-	} );
-	write( directory, 'README.md', 'text' );
-	const docs = commit( directory );
-	assert.deepEqual(
-		plan( directory, base ).map( ( job ) => job.name ),
-		[ spelling, js ]
-	);
+for ( const [ label, jsTests, jsCoverage, expected ] of [
+	[
+		'docs and frontend lint without unit tests',
+		false,
+		undefined,
+		[ spelling, js ],
+	],
+	[ 'unit tests with unknown coverage', true, undefined, [ spelling ] ],
+	[ 'unit tests with coverage', true, true, [ spelling ] ],
+	[
+		'unit tests with an invalid coverage setting',
+		true,
+		'false',
+		[ spelling ],
+	],
+	[ 'unit tests without coverage', true, false, [ spelling, js ] ],
+] ) {
+	test( `plans local JS work for ${ label }`, ( context ) => {
+		const { directory, base } = plugin( context, {
+			capabilities: { jsTests },
+			jsCoverage,
+		} );
+		write( directory, 'README.md', 'text' );
+		const docs = commit( directory );
+		const docsJobs = plan( directory, base );
+		assert.deepEqual(
+			docsJobs.map( ( job ) => job.name ),
+			[ spelling, js ]
+		);
+		assert.equal( JSON.parse( docsJobs[ 1 ].command ).jsTests, false );
 
-	write( directory, 'font.css', 'text' );
-	commit( directory );
-	assert.deepEqual(
-		plan( directory, docs ).map( ( job ) => job.name ),
-		[ spelling ]
-	);
-} );
+		write( directory, 'font.css', 'text' );
+		commit( directory );
+		assert.deepEqual(
+			plan( directory, docs ).map( ( job ) => job.name ),
+			expected
+		);
+	} );
+}
 
 test( 'applies the planned JS steps in CI order without argument interpolation', ( context ) => {
 	const { directory, base } = plugin( context, {
 		capabilities: { jsTests: true },
+		jsCoverage: false,
 	} );
 	write( directory, 'README.md', 'text' );
 	write( directory, 'view.js', '' );

@@ -68,7 +68,9 @@ The shared PR workflows and `gh local-ci` use the same job names. From the exten
 
 Use the JSON output format in `.github/local-ci.json`. Each job has `name`, `type`, `project`, `path`, and `command`, plus `phpVersion` for jobs that require PHP. Map `phpVersion` to `/phpVersion` in `plan.fields.attributes` and match it in the rules for each PHP runtime. Pass the planner's `{command}` as one argument to `woo-extension-tooling local-ci-run` using array-form commands. Put jobs that install Composer dependencies in the same `serial` group so they do not install to the same vendor directory concurrently.
 
-Enable a rule only when its job environment has the required tools, using a pinned Docker image for PHP matrices with different versions. JavaScript uses the extension's Node and pnpm pins. Spelling and workflow lint require typos 1.51.1 and actionlint 1.7.12. Keep `--coverage` in the extension's `test:js` script when it publishes a coverage report so the planner leaves that frontend job to GitHub Actions. PHPStan jobs that use private stubs also stay in Actions.
+Enable a rule only when its job environment has the required tools, using a pinned Docker image for PHP matrices with different versions. JavaScript uses the extension's Node and pnpm pins. Spelling and workflow lint require typos 1.51.1 and actionlint 1.7.12. PHPStan jobs that use private stubs stay in Actions.
+
+Frontend jobs that run JavaScript unit tests stay in GitHub Actions by default so they can publish coverage. For a test suite that produces no coverage report, set `config.wooLocalCi.jsCoverage` to `false` in `package.json` to allow local receipts. Docs-only jobs and frontend lint without unit tests can run locally without this setting.
 
 ## Playwright configuration defaults
 

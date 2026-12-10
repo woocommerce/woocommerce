@@ -132,11 +132,10 @@ function plan( args ) {
 		}
 	}
 	const jsTests = frontend && capabilities.jsTests;
-	const tests = readJSON( 'package.json' ).scripts?.[ 'test:js' ];
-	// A receipt cannot supply the coverage report uploaded by the GitHub job.
-	const coverage =
-		jsTests && /(?:^|\s)--coverage(?:\s|=|$)/.test( tests ?? '' );
-	if ( capabilities.js && ( frontend || docs ) && ! coverage ) {
+	const coverageFree =
+		! jsTests ||
+		readJSON( 'package.json' ).config?.wooLocalCi?.jsCoverage === false;
+	if ( capabilities.js && ( frontend || docs ) && coverageFree ) {
 		add( 'JS Linting / JavaScript', 'js', { frontend, docs, jsTests } );
 	}
 	if ( workflows ) {
