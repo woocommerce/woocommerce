@@ -264,7 +264,7 @@ class WCAdminAssets {
 
 		if ( PageController::is_settings_page() ) {
 			$this->register_script( 'wp-admin-scripts', 'settings-embed', true );
-			$this->register_style( 'settings-embed', 'style', array( 'wp-components', $this->get_design_tokens_handle() ) );
+			$this->register_style( 'settings-embed', 'style', array( 'wp-components', 'wp-theme' ) );
 		}
 
 		// Preload our assets.
@@ -406,9 +406,6 @@ class WCAdminAssets {
 			array(
 				'handle' => 'wc-onboarding',
 			),
-			array(
-				'handle' => 'wc-design-tokens',
-			),
 		);
 
 		$css_file_version = self::get_file_version( 'css' );
@@ -434,20 +431,16 @@ class WCAdminAssets {
 			);
 			wp_style_add_data( $handle, 'rtl', 'replace' );
 		}
+
+		$this->register_deprecated_style_aliases();
 	}
 
 	/**
-	 * Get the handle of the WordPress Design System tokens stylesheet.
-	 *
-	 * Uses the `wp-theme` style registered by WordPress 7.1+ or the Gutenberg plugin when available,
-	 * and falls back to the copy of the tokens bundled with WooCommerce otherwise. The caller lists
-	 * the handle as a style dependency, so WordPress enqueues it.
-	 *
-	 * @return string The style handle.
+	 * Register deprecated style handles as aliases of their replacements, for consumers that list them as dependencies.
 	 */
-	private function get_design_tokens_handle(): string {
-		// The bundled fallback (and the `design-tokens` wp-admin-script) can be removed once WP 7.1 is the minimum supported version.
-		return wp_style_is( 'wp-theme', 'registered' ) ? 'wp-theme' : 'wc-design-tokens';
+	private function register_deprecated_style_aliases(): void {
+		// Deprecated in 11.5.0: WordPress 7.1+ registers the design tokens as `wp-theme`.
+		wp_register_style( 'wc-design-tokens', false, array( 'wp-theme' ), WC_VERSION );
 	}
 
 	/**
