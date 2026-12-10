@@ -4,6 +4,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { __ } from '@wordpress/i18n';
 import { createPortal, createRoot } from '@wordpress/element';
+import { recordEvent } from '@woocommerce/tracks';
 
 /**
  * Internal dependencies
@@ -41,6 +42,18 @@ const FulfillmentsImporter: React.FC< Props > = ( { buttonSlot } ) => {
 	// return to, and a drawer closed on open leaves it on the order row.
 	const buttonRef = useRef< HTMLButtonElement >( null );
 	const wasOpenRef = useRef( isOpen );
+
+	// The first value of isOpen never changes, so this counts the open on load
+	// once. The button counts its own opens.
+	const openedOnLoad = useRef( isOpen ).current;
+	useEffect( () => {
+		if ( openedOnLoad ) {
+			recordEvent( 'fulfillment_import_opened', {
+				source: 'tools_import',
+			} );
+		}
+	}, [ openedOnLoad ] );
+
 	useEffect( () => {
 		const justClosed = wasOpenRef.current && ! isOpen;
 		wasOpenRef.current = isOpen;
@@ -60,6 +73,9 @@ const FulfillmentsImporter: React.FC< Props > = ( { buttonSlot } ) => {
 							onClick={ () => {
 								closeFulfillmentDrawer();
 								setIsOpen( true );
+								recordEvent( 'fulfillment_import_opened', {
+									source: 'orders_list',
+								} );
 							} }
 						>
 							{ __( 'Import fulfillments', 'woocommerce' ) }

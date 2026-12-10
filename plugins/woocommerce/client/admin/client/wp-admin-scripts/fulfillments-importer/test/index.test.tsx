@@ -15,6 +15,13 @@ jest.mock( '../components/fulfillments-importer-modal', () => {
 		);
 } );
 
+// Every isolated registry gets its own copy of the mock module, so they all
+// report to this one function.
+const mockRecordEvent = jest.fn();
+jest.mock( '@woocommerce/tracks', () => ( {
+	recordEvent: ( ...args: unknown[] ) => mockRecordEvent( ...args ),
+} ) );
+
 const MOUNT_POINT = '<div id="wc_fulfillments_importer_panel_container"></div>';
 const ORDERS_HEADING =
 	'<div class="wrap"><h1>Orders</h1><a class="page-title-action" href="#">Add order</a><hr class="wp-header-end"></div>';
@@ -42,6 +49,63 @@ describe( 'fulfillments importer script', () => {
 	afterEach( () => {
 		document.body.innerHTML = '';
 		delete window.wcFulfillmentsImporterSettings;
+		mockRecordEvent.mockClear();
+	} );
+
+	it( 'records one opened event from the orders list for each click on the button', () => {
+		document.body.innerHTML = ORDERS_HEADING + MOUNT_POINT;
+		const act = loadScript();
+		expect( mockRecordEvent ).not.toHaveBeenCalled();
+
+		act( () => getImportButton().click() );
+		act( () =>
+			screen.getByRole( 'button', { name: 'Close wizard' } ).click()
+		);
+		act( () => getImportButton().click() );
+
+		expect( mockRecordEvent ).toHaveBeenCalledTimes( 2 );
+		expect( mockRecordEvent ).toHaveBeenNthCalledWith(
+			1,
+			'fulfillment_import_opened',
+			{ source: 'orders_list' }
+		);
+		expect( mockRecordEvent ).toHaveBeenNthCalledWith(
+			2,
+			'fulfillment_import_opened',
+			{ source: 'orders_list' }
+		);
+	} );
+
+	it( 'records one opened event from Tools > Import when the wizard opens on load', () => {
+		window.wcFulfillmentsImporterSettings = {
+			importRoute: '/wc/v3/fulfillments/import',
+			autoOpen: '1',
+		};
+		document.body.innerHTML = ORDERS_HEADING + MOUNT_POINT;
+		const act = loadScript();
+
+		// Closing re-renders the script, which must not count as another open.
+		act( () =>
+			screen.getByRole( 'button', { name: 'Close wizard' } ).click()
+		);
+
+		expect( mockRecordEvent ).toHaveBeenCalledTimes( 1 );
+		expect( mockRecordEvent ).toHaveBeenCalledWith(
+			'fulfillment_import_opened',
+			{ source: 'tools_import' }
+		);
+	} );
+
+	it( 'records no opened event when the wizard stays closed on load', () => {
+		window.wcFulfillmentsImporterSettings = {
+			importRoute: '/wc/v3/fulfillments/import',
+			autoOpen: '',
+		};
+		document.body.innerHTML = ORDERS_HEADING + MOUNT_POINT;
+
+		loadScript();
+
+		expect( mockRecordEvent ).not.toHaveBeenCalled();
 	} );
 
 	it( 'adds the import button right after the "Add order" link, with the wizard closed', () => {
