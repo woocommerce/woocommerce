@@ -26,7 +26,7 @@ class CallbackMatcher {
 	 * - WC()->shipping()->shipping_methods and WC()->integrations->integrations, for the objects of those lists;
 	 * - $name, for a global variable;
 	 * - wc_get_container()->get(Class), StoreApi::container()->get(Class) and Package::container()->get(Class);
-	 * - Class::instance(), Class::init() and Class::get_instance(), for a singleton;
+	 * - Class::instance(), Class::init() and Class::get_instance(), for the object a singleton keeps in its class;
 	 * - "Store API routes", for the route objects of the current REST server.
 	 *
 	 * @var string[]
@@ -225,12 +225,40 @@ class CallbackMatcher {
 			return array( 'StoreApi::container' === $match[1] ? StoreApi::container()->get( $class ) : Package::container()->get( $class ) );
 		}
 		if ( preg_match( '/^([\w\\\\]+)::(instance|init|get_instance)\(\)$/', $accessor, $match ) ) {
-			if ( ! $candidate instanceof $match[1] || ! is_callable( array( $match[1], $match[2] ) ) ) {
+			if ( ! class_exists( $match[1] ) || ! $candidate instanceof $match[1] ) {
 				return null;
 			}
-			return array( call_user_func( array( $match[1], $match[2] ) ) );
+			return $this->held_by_singleton( $match[1], $match[2] );
 		}
 		return array();
+	}
+
+	/**
+	 * The objects of a class that its singleton keeps: in the class's static properties, or in the static variables of
+	 * its accessor method. They are read without calling the accessor, which would create the instance when there is
+	 * none.
+	 *
+	 * @param string $class_name Class.
+	 * @param string $method     The singleton's accessor method.
+	 * @return object[]
+	 */
+	private function held_by_singleton( string $class_name, string $method ): array {
+		$class  = new \ReflectionClass( $class_name );
+		$values = $class->hasMethod( $method ) ? array_values( (array) $class->getMethod( $method )->getStaticVariables() ) : array();
+		foreach ( $class->getProperties( \ReflectionProperty::IS_STATIC ) as $property ) {
+			if ( PHP_VERSION_ID < 80100 ) {
+				$property->setAccessible( true );
+			}
+			$values[] = $property->getValue();
+		}
+		return array_values(
+			array_filter(
+				$values,
+				function ( $value ) use ( $class_name ) {
+					return $value instanceof $class_name;
+				}
+			)
+		);
 	}
 
 	/**
