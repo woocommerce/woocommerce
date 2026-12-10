@@ -125,7 +125,7 @@ class CartTokenUtils {
 	 * Guest tokens work for anyone. A token for a registered customer only works while that customer is logged in, so it
 	 * stops working on logout, the same as the session cookie.
 	 *
-	 * @since 11.4.0
+	 * @since 11.5.0
 	 * @param string $cart_token The cart token.
 	 * @return bool
 	 */
