@@ -187,7 +187,6 @@ class FeaturesControllerTest extends \WC_Unit_Test_Case {
 	 * Runs after each test.
 	 */
 	public function tearDown(): void {
-		Constants::clear_single_constant( 'WP_DEBUG' );
 		$this->reset_container_replacements();
 		$this->reset_container_resolutions();
 
@@ -497,7 +496,7 @@ class FeaturesControllerTest extends \WC_Unit_Test_Case {
 	/**
 	 * @testdox 'declare_compatibility' raises a notice naming an invalid feature id and the plugin, only when WP_DEBUG is on.
 	 */
-	public function test_declare_compatibility_notice_for_non_existing_feature() {
+	public function test_declare_compatibility_notice_for_non_existing_feature(): void {
 		$this->simulate_inside_before_woocommerce_init_hook();
 
 		$notices = array();
@@ -511,18 +510,18 @@ class FeaturesControllerTest extends \WC_Unit_Test_Case {
 		);
 
 		Constants::set_constant( 'WP_DEBUG', false );
-		$this->assertFalse( $this->sut->declare_compatibility( 'NON_EXISTING', 'the_plugin' ) );
-		$this->assertSame( array(), $notices );
+		$this->assertFalse( $this->sut->declare_compatibility( 'NON_EXISTING', 'the_plugin' ), 'With WP_DEBUG off, declaring an unknown feature should return false' );
+		$this->assertSame( array(), $notices, 'With WP_DEBUG off, no notice should be raised' );
 
 		Constants::set_constant( 'WP_DEBUG', true );
-		$this->assertFalse( $this->sut->declare_compatibility( 'NON_EXISTING', 'the_plugin' ) );
-		$this->assertCount( 1, $notices );
+		$this->assertFalse( $this->sut->declare_compatibility( 'NON_EXISTING', 'the_plugin' ), 'With WP_DEBUG on, declaring an unknown feature should return false' );
+		$this->assertCount( 1, $notices, 'With WP_DEBUG on, exactly one notice should be raised' );
 
 		list( $function, $message, $version ) = $notices[0];
-		$this->assertSame( 'FeaturesController::declare_compatibility', $function );
-		$this->assertStringContainsString( 'unknown feature "NON_EXISTING"', $message );
-		$this->assertStringContainsString( 'The plugin "the_plugin"', $message );
-		$this->assertSame( '11.5.0', $version );
+		$this->assertSame( 'FeaturesController::declare_compatibility', $function, 'With WP_DEBUG on, the notice should name the called method' );
+		$this->assertStringContainsString( 'unknown feature "NON_EXISTING"', $message, 'With WP_DEBUG on, the notice message should name the unknown feature' );
+		$this->assertStringContainsString( 'The plugin "the_plugin"', $message, 'With WP_DEBUG on, the notice message should name the declaring plugin' );
+		$this->assertSame( '11.5.0', $version, 'With WP_DEBUG on, the notice version should be 11.5.0' );
 	}
 
 	/**
