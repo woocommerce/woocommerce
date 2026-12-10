@@ -63,6 +63,7 @@ export interface FixFirstItem {
 
 export interface FixFirst {
 	title: string;
+	/** How the items are ranked; empty when the card holds only the setup steps row. */
 	ranking: string;
 	/** Where to turn on Analytics, while it is off. */
 	link: ViewLink | null;
