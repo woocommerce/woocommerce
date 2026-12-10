@@ -5444,6 +5444,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$this->disable_cot_sync();
 
 		try {
+			$bystander_id   = \WC_Helper_Order::create_order()->get_id();
 			$order_id       = \WC_Helper_Order::create_order()->get_id();
 			$other          = self::create_order_with_every_item_type();
 			$other_id       = $other->get_id();
@@ -5510,6 +5511,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 
 			$this->assertSame( 'deleted', $result['status'] );
 			$this->assertFalse( wc_get_order( $other_id ) );
+			$this->assertInstanceOf( \WC_Order::class, wc_get_order( $bystander_id ), 'An unrelated order should survive.' );
 			$this->assertSame( array( $order_id, $other_id ), $deleted );
 			$this->assertSame( $expected_items, $items );
 			$this->assertSame(
