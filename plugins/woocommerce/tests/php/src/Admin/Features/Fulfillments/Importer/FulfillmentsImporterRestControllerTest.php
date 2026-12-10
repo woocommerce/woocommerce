@@ -62,6 +62,20 @@ class FulfillmentsImporterRestControllerTest extends WC_REST_Unit_Test_Case {
 	private ?\WC_Product $product = null;
 
 	/**
+	 * Tracks events recorded during the test, in order, as event name and properties.
+	 *
+	 * @var array<int, array{0: string, 1: array<string, mixed>}>
+	 */
+	private array $tracked = array();
+
+	/**
+	 * Capabilities key of the signed-in user before capture_tracks_events() changed it.
+	 *
+	 * @var string|null
+	 */
+	private ?string $original_cap_key = null;
+
+	/**
 	 * Mapping of the three-column CSV the run tests stage.
 	 */
 	private const RUN_MAPPING = array(
@@ -137,6 +151,12 @@ class FulfillmentsImporterRestControllerTest extends WC_REST_Unit_Test_Case {
 			}
 		}
 		$this->temp_files = array();
+		// wp_set_current_user() keeps the same user object for the same ID, so the next test would get the changed key.
+		if ( null !== $this->original_cap_key ) {
+			wp_get_current_user()->cap_key = $this->original_cap_key;
+			$this->original_cap_key        = null;
+		}
+		$this->tracked = array();
 		$this->reset_container_replacements();
 		$this->reset_container_resolutions();
 		parent::tearDown();
@@ -326,14 +346,79 @@ class FulfillmentsImporterRestControllerTest extends WC_REST_Unit_Test_Case {
 	/**
 	 * Run handle_prepare against a staged file and return the handler result.
 	 *
-	 * @param string        $file          Staged file path.
-	 * @param int           $attachment_id Attachment ID for the staged file.
-	 * @param callable|null $on_stage      Runs while the upload is being staged.
+	 * @param string               $file          Staged file path.
+	 * @param int                  $attachment_id Attachment ID for the staged file.
+	 * @param callable|null        $on_stage      Runs while the upload is being staged.
+	 * @param WP_REST_Request|null $request       Request to send; a prepare request with the default parameters when null.
 	 * @return mixed
 	 */
-	private function prepare_with_staged_file( string $file, int $attachment_id = 0, ?callable $on_stage = null ) {
+	private function prepare_with_staged_file( string $file, int $attachment_id = 0, ?callable $on_stage = null, ?WP_REST_Request $request = null ) {
 		$sut = $this->make_controller_with_staged_file( $file, $attachment_id, $on_stage );
-		return $this->invoke( 'handle_prepare', $this->make_prepare_request(), $sut );
+		return $this->invoke( 'handle_prepare', $request ?? $this->make_prepare_request(), $sut );
+	}
+
+	/**
+	 * Turn tracking on and collect every Tracks event the test records, without sending any.
+	 *
+	 * @param bool $tracking_allowed Value of the store's tracking opt-in.
+	 */
+	private function capture_tracks_events( bool $tracking_allowed = true ): void {
+		update_option( 'woocommerce_allow_tracking', $tracking_allowed ? 'yes' : 'no' );
+
+		// WC_Tracks skips the users of the test suite by their capabilities key. Import sessions
+		// belong to the signed-in user, so the key is changed instead of the user.
+		$user                   = wp_get_current_user();
+		$this->original_cap_key = $user->cap_key;
+		$user->cap_key          = 'fulfillments_import_tracks_test_capabilities';
+
+		// Runs first, so it sees the properties of the event before site-wide ones are added.
+		add_filter(
+			'woocommerce_tracks_event_properties',
+			function ( $properties, $event_name ) {
+				$this->tracked[] = array( $event_name, $properties );
+				return $properties;
+			},
+			PHP_INT_MIN,
+			2
+		);
+		add_filter(
+			'pre_http_request',
+			static function ( $response, $args, $url ) {
+				unset( $args );
+				return 0 === strpos( $url, 'https://pixel.wp.com/' ) ? array( 'response' => array( 'code' => 200 ) ) : $response;
+			},
+			10,
+			3
+		);
+	}
+
+	/**
+	 * Get the properties of each recorded Tracks event with the given name.
+	 *
+	 * @param string $event_name Event name without the wcadmin_ prefix.
+	 * @return array<int, array<string, mixed>>
+	 */
+	private function tracked_events( string $event_name ): array {
+		$events = array();
+		foreach ( $this->tracked as $event ) {
+			if ( 'wcadmin_' . $event_name === $event[0] ) {
+				$events[] = $event[1];
+			}
+		}
+		return $events;
+	}
+
+	/**
+	 * Assert the properties of a recorded event one key at a time.
+	 *
+	 * @param array<string, mixed> $expected   Expected properties.
+	 * @param array<string, mixed> $properties Recorded properties.
+	 */
+	private function assert_tracked_properties( array $expected, array $properties ): void {
+		foreach ( $expected as $key => $value ) {
+			$this->assertArrayHasKey( $key, $properties, "The event should send {$key}" );
+			$this->assertSame( $value, $properties[ $key ], "The event should send the expected {$key}" );
+		}
 	}
 
 	/**
@@ -412,14 +497,18 @@ class FulfillmentsImporterRestControllerTest extends WC_REST_Unit_Test_Case {
 	/**
 	 * Call handle_run with the three-column mapping.
 	 *
-	 * @param string               $token  Session token.
-	 * @param int                  $offset Offset to send.
-	 * @param int|null             $limit  Limit to send; null leaves it out.
-	 * @param array<string, mixed> $params Parameters that replace or add to the defaults.
+	 * @param string               $token       Session token.
+	 * @param int                  $offset      Offset to send.
+	 * @param int|null             $limit       Limit to send; null leaves it out.
+	 * @param array<string, mixed> $params      Parameters that replace or add to the defaults.
+	 * @param bool                 $from_wizard Whether to send the header of the import wizard.
 	 * @return mixed
 	 */
-	private function run_chunk( string $token, int $offset, ?int $limit = null, array $params = array() ) {
+	private function run_chunk( string $token, int $offset, ?int $limit = null, array $params = array(), bool $from_wizard = false ) {
 		$request = new WP_REST_Request( 'POST', '/wc/v3/fulfillments/import/run' );
+		if ( $from_wizard ) {
+			$request->set_header( 'X-WC-Fulfillments-UI', 'true' );
+		}
 		$request->set_param( 'token', $token );
 		$request->set_param( 'offset', $offset );
 		$request->set_param( 'mapping', self::RUN_MAPPING );
@@ -2092,5 +2181,257 @@ class FulfillmentsImporterRestControllerTest extends WC_REST_Unit_Test_Case {
 		$this->assertIsArray( $next, 'A prepare after a completed import is accepted although the old staged file is already gone' );
 		$this->assertSame( $next['token'], ImportSession::active_for_user( get_current_user_id() )->token() );
 		$this->assert_run_error( 'woocommerce_fulfillments_import_token_invalid', 400, $this->run_chunk( $prepared['token'], 1, 1 ) );
+	}
+
+	/**
+	 * Files and requests for the prepared event, with the properties it must send.
+	 *
+	 * @return array<string, array{string, string, bool, array<string, mixed>}>
+	 */
+	public function prepared_event_provider(): array {
+		return array(
+			'wizard, comma, every required column found' => array(
+				"Order ID,Tracking Number,Carrier\n1001,TRK-1,ups\n\n1002,TRK-2,ups\n",
+				',',
+				true,
+				array(
+					'source'                => 'import_wizard',
+					'total_rows'            => 2,
+					'column_count'          => 3,
+					'all_required_detected' => true,
+					'is_default_delimiter'  => true,
+				),
+			),
+			'API client, tab, a required column missing' => array(
+				"order_number\ttracking_number\tnote\tweight\n1001\tTRK-1\tfragile\t2\n",
+				'tab',
+				false,
+				array(
+					'source'                => 'api',
+					'total_rows'            => 1,
+					'column_count'          => 4,
+					'all_required_detected' => false,
+					'is_default_delimiter'  => false,
+				),
+			),
+		);
+	}
+
+	/**
+	 * @testdox handle_prepare records one prepared event with counts and flags of the file, and the source from the request header.
+	 *
+	 * @dataProvider prepared_event_provider
+	 *
+	 * @param string               $csv         Content of the staged file.
+	 * @param string               $delimiter   Delimiter sent with the request.
+	 * @param bool                 $from_wizard Whether the request carries the header of the import wizard.
+	 * @param array<string, mixed> $expected    Expected event properties.
+	 */
+	public function test_prepare_records_the_prepared_event( string $csv, string $delimiter, bool $from_wizard, array $expected ): void {
+		$this->capture_tracks_events();
+		$request = $this->make_prepare_request();
+		$request->set_param( 'delimiter', $delimiter );
+		if ( $from_wizard ) {
+			$request->set_header( 'X-WC-Fulfillments-UI', 'true' );
+		}
+
+		$response = $this->prepare_with_staged_file( $this->make_staged_file( $csv ), 0, null, $request );
+
+		$this->assertIsArray( $response, 'Tracking does not change the result of the prepare step' );
+		$this->assertArrayHasKey( 'token', $response );
+		$events = $this->tracked_events( 'fulfillment_import_prepared' );
+		$this->assertCount( 1, $events, 'One prepared event is recorded per staged file' );
+		$this->assert_tracked_properties( $expected, $events[0] );
+		$this->assertEqualsCanonicalizing( array_keys( $expected ), array_keys( $events[0] ), 'The prepared event sends nothing from the file itself' );
+		$this->assertSame( array(), $this->tracked_events( 'fulfillment_import_failed' ) );
+	}
+
+	/**
+	 * Files the prepare step rejects, with the error code and reason the failed event must send.
+	 *
+	 * @return array<string, array{string, string, string}>
+	 */
+	public function prepare_failure_provider(): array {
+		return array(
+			'empty file'       => array( '', 'woocommerce_fulfillments_csv_parse_error', 'empty_csv' ),
+			'UTF-16 file'      => array( "\xFF\xFEo\x00r\x00d\x00e\x00r\x00\n\x00", 'woocommerce_fulfillments_csv_parse_error', 'utf16_encoding' ),
+			'header-only file' => array( "order_number,tracking_number,shipment_provider\n", 'woocommerce_fulfillments_csv_parse_error', '' ),
+		);
+	}
+
+	/**
+	 * @testdox handle_prepare records one failed event with the error code and the importer's reason when it rejects a file.
+	 *
+	 * @dataProvider prepare_failure_provider
+	 *
+	 * @param string $csv        Content of the staged file.
+	 * @param string $error_code Expected error code.
+	 * @param string $reason     Expected reason.
+	 */
+	public function test_prepare_records_the_failed_event( string $csv, string $error_code, string $reason ): void {
+		$this->capture_tracks_events();
+		$request = $this->make_prepare_request();
+		$request->set_header( 'X-WC-Fulfillments-UI', 'true' );
+
+		$response = $this->prepare_with_staged_file( $this->make_staged_file( $csv ), 0, null, $request );
+
+		$this->assertInstanceOf( \WP_Error::class, $response );
+		$this->assertSame( $error_code, $response->get_error_code(), 'Tracking does not change the error of the prepare step' );
+		$events = $this->tracked_events( 'fulfillment_import_failed' );
+		$this->assertCount( 1, $events, 'One failed event is recorded per failed request' );
+		$this->assert_tracked_properties(
+			array(
+				'source'     => 'import_wizard',
+				'step'       => 'prepare',
+				'error_code' => $error_code,
+				'reason'     => $reason,
+			),
+			$events[0]
+		);
+		$this->assertSame( array(), $this->tracked_events( 'fulfillment_import_prepared' ) );
+	}
+
+	/**
+	 * @testdox handle_prepare records a failed event when a chunk holds the run lock, because the wizard does not send the file again by itself.
+	 */
+	public function test_prepare_records_the_failed_event_while_a_chunk_is_being_imported(): void {
+		$this->capture_tracks_events();
+		$this->set_run_lock( time() + MINUTE_IN_SECONDS );
+
+		$response = $this->prepare_with_staged_file( $this->make_staged_file( $this->csv_with_rows( 1 ) ) );
+
+		$this->assert_run_error( 'woocommerce_fulfillments_import_chunk_in_progress', 409, $response );
+		$events = $this->tracked_events( 'fulfillment_import_failed' );
+		$this->assertCount( 1, $events );
+		$this->assert_tracked_properties(
+			array(
+				'source'     => 'api',
+				'error_code' => 'woocommerce_fulfillments_import_chunk_in_progress',
+			),
+			$events[0]
+		);
+	}
+
+	/**
+	 * @testdox handle_run records the completed event once with the counts and options of the import, also when the last chunk is sent again.
+	 */
+	public function test_run_records_the_completed_event_once(): void {
+		$this->capture_tracks_events();
+		list( $session, ) = $this->make_run_session( 3, false, true, false );
+
+		$first = $this->run_chunk( $session->token(), 0, 2 );
+		$this->assertSame( array(), $this->tracked_events( 'fulfillment_import_completed' ), 'Nothing is recorded before the last chunk' );
+		$last     = $this->run_chunk( $session->token(), $first['processed'], 2, array(), true );
+		$repeated = $this->run_chunk( $session->token(), $first['processed'], 2, array(), true );
+
+		$this->assertTrue( $last['done'], 'Tracking does not change the result of the last chunk' );
+		$this->assertSame( $last['summary'], $repeated['summary'] );
+		$events = $this->tracked_events( 'fulfillment_import_completed' );
+		$this->assertCount( 1, $events, 'The completed event is recorded once, not again for a resent last chunk' );
+		$this->assert_tracked_properties(
+			array(
+				'source'          => 'import_wizard',
+				'created'         => 3,
+				'updated'         => 0,
+				'skipped'         => 0,
+				'failed'          => 0,
+				'notified'        => 3,
+				'total_rows'      => 3,
+				'notify_customer' => true,
+				'update_existing' => false,
+			),
+			$events[0]
+		);
+		$this->assertSame( array(), $this->tracked_events( 'fulfillment_import_failed' ) );
+	}
+
+	/**
+	 * @testdox handle_run records the completed event with the same counts the response reports, failed rows included.
+	 */
+	public function test_run_records_the_counts_of_the_response_in_the_completed_event(): void {
+		$this->capture_tracks_events();
+		$order_id = $this->make_order();
+		$file     = $this->make_staged_file( "order_number,tracking_number,shipment_provider\n{$order_id},MIX-1,ups\n999999999,MISSING-1,ups\n" );
+		$session  = ImportSession::create( get_current_user_id(), $file, ',', array( 'order_number', 'tracking_number', 'shipment_provider' ), 2, false, true );
+
+		$last = $this->run_chunk( $session->token(), 0 );
+
+		$this->assertTrue( $last['done'] );
+		$this->assertSame( 1, $last['counts']['failed'], 'The row of an unknown order fails' );
+		$events = $this->tracked_events( 'fulfillment_import_completed' );
+		$this->assertCount( 1, $events );
+		$this->assert_tracked_properties(
+			array_merge( array( 'source' => 'api' ), $last['counts'] ),
+			$events[0]
+		);
+	}
+
+	/**
+	 * @testdox handle_run records a failed event with the error code, and none for a chunk the wizard sends again after a 409.
+	 */
+	public function test_run_records_the_failed_event_except_for_a_chunk_in_progress(): void {
+		$this->capture_tracks_events();
+		list( $session, ) = $this->make_run_session( 2 );
+
+		$this->set_run_lock( time() + MINUTE_IN_SECONDS );
+		$busy = $this->run_chunk( $session->token(), 0, 1, array(), true );
+		$this->assert_run_error( 'woocommerce_fulfillments_import_chunk_in_progress', 409, $busy );
+		$this->assertSame( array(), $this->tracked_events( 'fulfillment_import_failed' ), 'A chunk in progress is not a failure' );
+
+		$this->set_run_lock( time() - 1 );
+		$mismatch = $this->run_chunk( $session->token(), 1, 1, array(), true );
+
+		$this->assert_run_error( 'woocommerce_fulfillments_import_offset_mismatch', 409, $mismatch );
+		$events = $this->tracked_events( 'fulfillment_import_failed' );
+		$this->assertCount( 1, $events );
+		$this->assert_tracked_properties(
+			array(
+				'source'     => 'import_wizard',
+				'step'       => 'run',
+				'error_code' => 'woocommerce_fulfillments_import_offset_mismatch',
+				'reason'     => '',
+			),
+			$events[0]
+		);
+	}
+
+	/**
+	 * @testdox handle_run records the importer's reason when it cannot read a chunk.
+	 */
+	public function test_run_records_the_reason_of_a_chunk_the_importer_could_not_read(): void {
+		$this->capture_tracks_events();
+		// The prepare step refuses CR-only line endings, so only a session opened by hand has such a file.
+		$session = $this->make_session( $this->make_staged_file( "order_number,tracking_number,shipment_provider\r1,CR-1,ups\r" ) );
+
+		$response = $this->run_chunk( $session->token(), 0 );
+
+		$this->assert_run_error( 'woocommerce_fulfillments_import_chunk_failed', 500, $response );
+		$events = $this->tracked_events( 'fulfillment_import_failed' );
+		$this->assertCount( 1, $events );
+		$this->assert_tracked_properties(
+			array(
+				'source'     => 'api',
+				'step'       => 'run',
+				'error_code' => 'woocommerce_fulfillments_import_chunk_failed',
+				'reason'     => 'cr_line_endings',
+			),
+			$events[0]
+		);
+	}
+
+	/**
+	 * @testdox Neither the prepare step nor the run step records anything while tracking is off.
+	 */
+	public function test_nothing_is_recorded_while_tracking_is_off(): void {
+		$this->capture_tracks_events( false );
+		$order_id = $this->make_order();
+		$file     = $this->make_staged_file( "order_number,tracking_number,shipment_provider\n{$order_id},OFF-1,ups\n" );
+
+		$prepared = $this->prepare_with_staged_file( $file );
+		$this->run_chunk( $prepared['token'], 5 );
+		$last = $this->run_chunk( $prepared['token'], 0 );
+
+		$this->assertTrue( $last['done'] );
+		$this->assertSame( array(), $this->tracked, 'No event is recorded while tracking is off' );
 	}
 }

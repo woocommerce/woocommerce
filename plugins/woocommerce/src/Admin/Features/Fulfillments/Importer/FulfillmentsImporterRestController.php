@@ -9,6 +9,7 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Admin\Features\Fulfillments\Importer;
 
+use Automattic\WooCommerce\Admin\Features\Fulfillments\FulfillmentsTracker;
 use Automattic\WooCommerce\Internal\Admin\ImportExport\CSVUploadHelper;
 use Automattic\WooCommerce\Internal\RestApiControllerBase;
 use Automattic\WooCommerce\Internal\Utilities\FilesystemUtil;
@@ -383,7 +384,26 @@ class FulfillmentsImporterRestController extends RestApiControllerBase {
 	}
 
 	/**
-	 * Prepare step: validate and stage the upload, parse the headers, open a session.
+	 * Prepare step: stage the upload and open a session.
+	 *
+	 * A failed request is tracked here, in one place for all its errors. prepare_import() tracks a successful one.
+	 *
+	 * @since 11.4.0
+	 *
+	 * @phpstan-param \WP_REST_Request<array<string, mixed>> $request
+	 * @param WP_REST_Request $request The incoming multipart request.
+	 * @return array|WP_Error
+	 */
+	protected function handle_prepare( WP_REST_Request $request ) {
+		$result = $this->prepare_import( $request );
+		if ( $result instanceof WP_Error ) {
+			$this->track_failure( $result, 'prepare', $request );
+		}
+		return $result;
+	}
+
+	/**
+	 * Validate and stage the upload, parse the headers, open a session.
 	 *
 	 * The prior session of the user is kept until the new upload is stored and parsed, so
 	 * a rejected upload (400 or 413) leaves it intact. ImportSession::create() decides which
@@ -393,13 +413,11 @@ class FulfillmentsImporterRestController extends RestApiControllerBase {
 	 * The replacement takes the run lock of the user, so a session is never replaced while
 	 * one of its chunks is being imported: that prepare gets a 409 and its upload is dropped.
 	 *
-	 * @since 11.4.0
-	 *
 	 * @phpstan-param \WP_REST_Request<array<string, mixed>> $request
 	 * @param WP_REST_Request $request The incoming multipart request.
 	 * @return array|WP_Error
 	 */
-	protected function handle_prepare( WP_REST_Request $request ) {
+	private function prepare_import( WP_REST_Request $request ) {
 		$delimiter_param = (string) $request->get_param( 'delimiter' );
 		$notify          = (bool) $request->get_param( 'notify_customer' );
 		$update          = (bool) $request->get_param( 'update_existing' );
@@ -490,6 +508,16 @@ class FulfillmentsImporterRestController extends RestApiControllerBase {
 			);
 		}
 
+		$headers          = (array) ( $parsed['headers'] ?? array() );
+		$detected_mapping = (array) ( $parsed['detected_mapping'] ?? array() );
+		FulfillmentsTracker::track_fulfillment_import_prepared(
+			$this->request_source( $request ),
+			$total,
+			count( $headers ),
+			array() === FulfillmentsCsvImporter::find_missing_required_columns( FulfillmentsCsvImporter::mapping_to_header_map( $detected_mapping ) ),
+			',' === ( $parsed['delimiter'] ?? ',' )
+		);
+
 		return array(
 			'token'            => $session->token(),
 			'headers'          => $parsed['headers'] ?? array(),
@@ -519,9 +547,47 @@ class FulfillmentsImporterRestController extends RestApiControllerBase {
 	protected function handle_run( WP_REST_Request $request ) {
 		$user_id = get_current_user_id();
 
-		return $this->with_run_lock(
+		$result = $this->with_run_lock(
 			$user_id,
 			fn( array $lock ) => $this->handle_run_locked( $request, $user_id, $lock )
+		);
+		// The wizard sends a chunk again by itself after a 409 for a chunk in progress.
+		if ( $result instanceof WP_Error && 'woocommerce_fulfillments_import_chunk_in_progress' !== $result->get_error_code() ) {
+			$this->track_failure( $result, 'run', $request );
+		}
+		return $result;
+	}
+
+	/**
+	 * Tell the import wizard from an API client by the header the wizard sends.
+	 *
+	 * Only the presence of the header is used, never its value.
+	 *
+	 * @phpstan-param \WP_REST_Request<array<string, mixed>> $request
+	 * @param WP_REST_Request $request The incoming request.
+	 * @return string "import_wizard" or "api".
+	 */
+	private function request_source( WP_REST_Request $request ): string {
+		return $request->get_header( 'X-WC-Fulfillments-UI' ) ? 'import_wizard' : 'api';
+	}
+
+	/**
+	 * Record the Tracks event for a prepare or run request that failed.
+	 *
+	 * The reason is the importer's code from the error data. The message is not sent: it can quote the file.
+	 *
+	 * @phpstan-param \WP_REST_Request<array<string, mixed>> $request
+	 * @param WP_Error        $error   The error the request returns.
+	 * @param string          $step    "prepare" or "run".
+	 * @param WP_REST_Request $request The incoming request.
+	 */
+	private function track_failure( WP_Error $error, string $step, WP_REST_Request $request ): void {
+		$data = $error->get_error_data();
+		FulfillmentsTracker::track_fulfillment_import_failed(
+			$this->request_source( $request ),
+			$step,
+			(string) $error->get_error_code(),
+			is_array( $data ) && isset( $data['reason'] ) ? (string) $data['reason'] : ''
 		);
 	}
 
@@ -597,7 +663,7 @@ class FulfillmentsImporterRestController extends RestApiControllerBase {
 		$offset = (int) $request->get_param( 'offset' );
 		$last   = $session->last_chunk();
 		if ( null !== $last && $offset === $last['offset'] ) {
-			return $this->complete_finished_import( $session ) ?? $this->build_run_response( $session, $last['rows'] );
+			return $this->complete_finished_import( $session, $this->request_source( $request ) ) ?? $this->build_run_response( $session, $last['rows'] );
 		}
 		if ( $session->done() || $offset !== $session->processed() ) {
 			return $this->offset_mismatch_error();
@@ -654,7 +720,7 @@ class FulfillmentsImporterRestController extends RestApiControllerBase {
 			);
 		}
 
-		return $this->complete_finished_import( $session ) ?? $this->build_run_response( $session, (array) ( $chunk['rows'] ?? array() ) );
+		return $this->complete_finished_import( $session, $this->request_source( $request ) ) ?? $this->build_run_response( $session, (array) ( $chunk['rows'] ?? array() ) );
 	}
 
 	/**
@@ -702,14 +768,16 @@ class FulfillmentsImporterRestController extends RestApiControllerBase {
 	/**
 	 * Complete a session whose last row has been processed, once.
 	 *
-	 * Releases the staged file and fires the completed action. A callback that throws is
-	 * logged: the rows are imported and recorded, so it cannot turn the request into an error.
+	 * Releases the staged file, fires the completed action and records the completed Tracks event.
+	 * A callback that throws is logged: the rows are imported and recorded, so it cannot turn the
+	 * request into an error.
 	 *
 	 * @param ImportSession $session Session after its chunk was recorded.
+	 * @param string        $source  Where the request came from ("import_wizard" or "api").
 	 * @return WP_Error|null The error when a finished import could not be marked completed. The
 	 *                       chunk is recorded, so the same offset can be sent again to complete it.
 	 */
-	private function complete_finished_import( ImportSession $session ): ?WP_Error {
+	private function complete_finished_import( ImportSession $session, string $source ): ?WP_Error {
 		if ( ! $session->complete() ) {
 			if ( $session->done() && ! $session->completed() ) {
 				return new WP_Error(
@@ -741,6 +809,14 @@ class FulfillmentsImporterRestController extends RestApiControllerBase {
 				array( 'source' => 'fulfillments-importer' )
 			);
 		}
+
+		FulfillmentsTracker::track_fulfillment_import_completed(
+			$source,
+			$session->counts(),
+			$session->total(),
+			$session->notify_customer(),
+			$session->update_existing()
+		);
 		return null;
 	}
 
