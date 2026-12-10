@@ -4872,6 +4872,40 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should omit unreadable products and their variations while keeping the query totals.
+	 */
+	public function test_products_query_filters_each_page_by_read_permission(): void {
+		$readable_id  = \WC_Helper_Product::create_simple_product()->get_id();
+		$variation_id = $this->create_variation_product_id_for_test();
+		$parent_id    = wp_get_post_parent_id( $variation_id );
+		$ability      = wp_get_ability( 'woocommerce/products-query' );
+
+		$can_read = static function ( $allowed, $context, $id, $type ) use ( $parent_id ) {
+			return $allowed && ! ( 'product' === $type && 'read' === $context && $parent_id === $id );
+		};
+		add_filter( 'woocommerce_rest_check_permissions', $can_read, 10, 4 );
+		try {
+			$first      = $ability->execute( array( 'per_page' => 1 ) );
+			$second     = $ability->execute(
+				array(
+					'per_page' => 1,
+					'page'     => 2,
+				)
+			);
+			$variations = $ability->execute( array( 'parent_id' => $parent_id ) );
+		} finally {
+			remove_filter( 'woocommerce_rest_check_permissions', $can_read );
+		}
+
+		$this->assertSame( array(), $first['products'] );
+		$this->assertSame( 2, $first['total'] );
+		$this->assertSame( 2, $first['total_pages'] );
+		$this->assertSame( array( $readable_id ), array_column( $second['products'], 'id' ) );
+		$this->assertSame( array(), $variations['products'] );
+		$this->assertSame( 1, $variations['total'] );
+	}
+
+	/**
 	 * @testdox Should return a product variation by ID with its parent and attributes.
 	 */
 	public function test_products_query_accepts_variation_ids(): void {
