@@ -313,6 +313,27 @@ class Universal_Test extends BaseTestCase {
 	}
 
 	/**
+	 * Core fires the quantity update action even when the quantity stays the same.
+	 */
+	public function test_capture_cart_quantity_update_sends_nothing_when_the_quantity_is_unchanged(): void {
+		$cart                = new \stdClass();
+		$cart->cart_contents = array( 'key_a' => array( 'product_id' => 10 ) );
+
+		$_COOKIE['tk_ai'] = 'test-visitor-id-1234567890ab';
+		$this->reset_pixel_batch_queue();
+
+		try {
+			( new Universal() )->capture_cart_quantity_update( 'key_a', 2, 2, $cart );
+			$props = $this->queued_pixel_props();
+		} finally {
+			unset( $_COOKIE['tk_ai'] );
+			$this->reset_pixel_batch_queue();
+		}
+
+		$this->assertSame( array(), $props );
+	}
+
+	/**
 	 * Query params of each queued pixel.
 	 *
 	 * @return array[]
