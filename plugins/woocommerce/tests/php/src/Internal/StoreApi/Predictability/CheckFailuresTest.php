@@ -253,15 +253,17 @@ class CheckFailuresTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * Calls the trace notes as reached from a backtrace line that does not tell which of several setting reads ran.
+	 * Calls the trace notes as reached from a backtrace line of get_option() that does not tell which of several
+	 * setting reads ran.
 	 *
-	 * @return array[] Fixture method, the backtrace line's offset from the method's first line, and the setting that may not have been read.
+	 * @return array[] Fixture method, the backtrace line's offset from the method's first line, and the start of the diagnostic for the read that may not have run.
 	 */
 	public function ambiguous_reached_lines(): array {
 		return array(
-			'a read nested in another read\'s arguments, at the line PHP 8.1 and earlier give for the outer read' => array( 'nested', 5, 'woocommerce_traced_legacy_setting' ),
-			'a second read short-circuited on the line of the first'                                          => array( 'either', 1, 'woocommerce_traced_second_setting' ),
-			'a network read short-circuited on the line of a read'                                            => array( 'either_network', 1, 'woocommerce_traced_network_setting' ),
+			'a read nested in another read\'s arguments, at the line PHP 8.1 and earlier give for the outer read' => array( 'nested', 5, 'Setting "woocommerce_traced_legacy_setting"' ),
+			'a second read short-circuited on the line of the first'                                          => array( 'either', 1, 'Setting "woocommerce_traced_second_setting"' ),
+			'a network read short-circuited on the line of a read'                                            => array( 'either_network', 1, 'Setting "woocommerce_traced_network_setting"' ),
+			'one name read as a network setting or as a site setting'                                         => array( 'network_or_site', 1, 'A setting built by the expression "$key"' ),
 		);
 	}
 
@@ -269,11 +271,11 @@ class CheckFailuresTest extends \WC_Unit_Test_Case {
 	 * @testdox The static check names a setting read where the trace's line could belong to another read that ran: $_dataName.
 	 * @dataProvider ambiguous_reached_lines
 	 *
-	 * @param string $fixture BuiltNames method.
-	 * @param int    $offset  The backtrace line's offset from the method's first line.
-	 * @param string $setting The setting that may not have been read.
+	 * @param string $fixture    BuiltNames method.
+	 * @param int    $offset     The backtrace line's offset from the method's first line.
+	 * @param string $diagnostic The start of the diagnostic for the read that may not have run.
 	 */
-	public function test_static_check_names_a_setting_the_trace_cannot_tell_ran( string $fixture, int $offset, string $setting ): void {
+	public function test_static_check_names_a_setting_the_trace_cannot_tell_ran( string $fixture, int $offset, string $diagnostic ): void {
 		$scanner  = new SourceScanner();
 		$method   = new \ReflectionMethod( BuiltNames::class, $fixture );
 		$file     = (string) $method->getFileName();
@@ -290,8 +292,9 @@ class CheckFailuresTest extends \WC_Unit_Test_Case {
 
 		$messages = $this->checks()->source( $recorder, array() );
 
-		$this->assertStringContainsString( 'cart/update-item (update)', $this->message_about( $messages, sprintf( 'Setting "%s"', $setting ) ) );
+		$this->assertStringContainsString( 'cart/update-item (update)', $this->message_about( $messages, $diagnostic ) );
 	}
+
 
 	/**
 	 * @testdox The source scanner reads WooCommerce's files as written while the test suite's code hacker rewrites calls in them, and names a function that returns by reference alike on every PHP version.

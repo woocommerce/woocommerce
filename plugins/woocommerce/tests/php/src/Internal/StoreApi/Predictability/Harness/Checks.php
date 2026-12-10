@@ -746,18 +746,21 @@ class Checks {
 	}
 
 	/**
-	 * The lines of a file whose call no traced request reached, from the lines and the function each calls.
+	 * The lines of a file with a call no traced request reached, from the lines and the functions each calls.
 	 *
-	 * @param TraceRecorder      $recorder Recorder holding the trace.
-	 * @param string             $file     File.
-	 * @param array<int, string> $lines    Line => called function.
+	 * @param TraceRecorder        $recorder Recorder holding the trace.
+	 * @param string               $file     File.
+	 * @param array<int, string[]> $lines    Line => called functions.
 	 * @return int[]
 	 */
 	private function unreached( TraceRecorder $recorder, string $file, array $lines ): array {
 		$unreached = array();
-		foreach ( $lines as $line => $callee ) {
-			if ( ! isset( $recorder->reached[ $file . ':' . $line . ':' . $callee ] ) ) {
-				$unreached[] = (int) $line;
+		foreach ( $lines as $line => $callees ) {
+			foreach ( $callees as $callee ) {
+				if ( ! isset( $recorder->reached[ $file . ':' . $line . ':' . $callee ] ) ) {
+					$unreached[] = (int) $line;
+					break;
+				}
 			}
 		}
 		return $unreached;
