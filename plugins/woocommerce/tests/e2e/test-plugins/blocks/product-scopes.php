@@ -16,7 +16,8 @@
  *
  * A spec describes the panel in the `product-scopes` query parameter, as JSON:
  * `scopes` is a list of `woocommerce` contexts, one per card, and `seeds` is
- * what the page seeds as `state.productScopes`.
+ * what the page seeds as `state.productScopes`. A context's `children` are not
+ * part of it: they are the contexts of the cards nested in its card.
  */
 
 declare(strict_types=1);
@@ -40,9 +41,14 @@ add_action(
 		BlocksSharedState::load_cart_state( 'I acknowledge that using private APIs means my theme or plugin will inevitably break in the next version of WooCommerce' );
 
 		$consent     = 'I acknowledge that using experimental APIs means my theme or plugin will inevitably break in the next version of WooCommerce';
-		$product_ids = array_merge(
-			array_column( $scopes, 'productId' ),
-			array_column( array_column( $seeds, 'draftCartItem' ), 'id' )
+		$product_ids = array_column( array_column( $seeds, 'draftCartItem' ), 'id' );
+		array_walk_recursive(
+			$scopes,
+			function ( $value, $key ) use ( &$product_ids ) {
+				if ( 'productId' === $key ) {
+					$product_ids[] = $value;
+				}
+			}
 		);
 		foreach ( array_unique( array_filter( $product_ids, 'is_int' ) ) as $product_id ) {
 			ProductsStore::load_product( $consent, $product_id );
@@ -73,13 +79,14 @@ add_action(
 			(string) filemtime( __DIR__ . '/product-scopes.js' )
 		);
 
-		$test  = 'wc-product-scopes-test::';
-		$cards = '';
-		foreach ( $scopes as $index => $context ) {
+		$test        = 'wc-product-scopes-test::';
+		$render_card = function ( array $scope, string $id ) use ( &$render_card, $test ): string {
+			$children = is_array( $scope['children'] ?? null ) ? $scope['children'] : array();
+			$context  = array_diff_key( $scope, array( 'children' => true ) );
 			// The key makes a card with another context a new element after client-side
 			// navigation. The runtime keeps the context of an element it keeps.
-			$key    = 'scope-' . (int) $index . '-' . md5( (string) wp_json_encode( $context ) );
-			$cards .= '<div data-testid="scope-' . (int) $index . '" data-wp-key="' . esc_attr( $key ) . '" ' . wp_interactivity_data_wp_context( $context ) . '>'
+			$key  = $id . '-' . md5( (string) wp_json_encode( $context ) );
+			$card = '<div data-testid="' . esc_attr( $id ) . '" data-wp-key="' . esc_attr( $key ) . '" ' . wp_interactivity_data_wp_context( $context ) . '>'
 				// Resolved on the server and in the browser.
 				. '<span data-testid="scope-name" data-wp-text="state.productScope.scopeName"></span>'
 				. '<span data-testid="product-id" data-wp-text="state.productScope.productId"></span>'
@@ -99,8 +106,17 @@ add_action(
 				. '<input data-testid="set-gift-message" type="text" data-wp-on--change="' . $test . 'actions.setGiftMessage" />'
 				. '<input data-testid="set-selection" type="text" data-wp-on--change="' . $test . 'actions.setSelection" />'
 				. '<input data-testid="set-product" type="number" data-wp-on--change="' . $test . 'actions.setProduct" />'
-				. '<button data-testid="clear-selection" data-wp-on--click="' . $test . 'actions.clearSelection">Clear selection</button>'
-				. '</div>';
+				. '<button data-testid="clear-selection" data-wp-on--click="' . $test . 'actions.clearSelection">Clear selection</button>';
+			foreach ( array_values( $children ) as $index => $child ) {
+				$card .= $render_card( (array) $child, $id . '-' . $index );
+			}
+
+			return $card . '</div>';
+		};
+
+		$cards = '';
+		foreach ( array_values( $scopes ) as $index => $scope ) {
+			$cards .= $render_card( (array) $scope, 'scope-' . $index );
 		}
 
 		$panel = wp_interactivity_process_directives(

@@ -18,7 +18,10 @@ import {
 type Scope = {
 	productId?: number;
 	scopeName?: string;
-	variation?: { attribute: string; value: string }[];
+	variation?: { attribute: string; value: string }[] | null;
+	cartItemKey?: string | null;
+	// The scopes of the cards nested in this scope's card.
+	children?: Scope[];
 };
 type Panel = {
 	scopes: Scope[];
@@ -41,7 +44,8 @@ const panelUrl = ( path: string, panel: Panel ) =>
 		JSON.stringify( panel )
 	) }`;
 
-const card = ( page: Page, index: number ) =>
+// A nested card is addressed by its path, such as '0-1'.
+const card = ( page: Page, index: number | string ) =>
 	page.getByTestId( `scope-${ index }` );
 
 const goToPanel = async ( page: Page, url: string ) => {
@@ -60,20 +64,20 @@ const readResolvedScopes = ( page: Page ) =>
 				...Object.fromEntries(
 					Array.from(
 						element.querySelectorAll< HTMLElement >(
-							'[data-wp-text^="state.productScope."]'
+							':scope > [data-wp-text^="state.productScope."]'
 						),
 						( bound ) => [ bound.dataset.testid, bound.textContent ]
 					)
 				),
 				addDisabled: element
-					.querySelector( '[data-testid="add-draft"]' )
+					.querySelector( ':scope > [data-testid="add-draft"]' )
 					?.hasAttribute( 'disabled' ),
 			} ) )
 		);
 
 const write = async (
 	page: Page,
-	index: number,
+	index: number | string,
 	control:
 		'set-quantity' | 'set-gift-message' | 'set-selection' | 'set-product',
 	value: string
@@ -242,6 +246,88 @@ test.describe( 'woocommerce store product scopes', () => {
 				quantity: 3,
 			} )
 		);
+	} );
+
+	test( 'a nested scope that declares all its props reads and writes its own', async ( {
+		page,
+		browser,
+	} ) => {
+		const url = panelUrl( HOODIE.path, {
+			scopes: [
+				{
+					productId: HOODIE.id,
+					scopeName: 'outer',
+					variation: BLUE_HOODIE_WITH_LOGO.selection,
+					children: [
+						{ productId: BEANIE.id },
+						{
+							productId: BEANIE.id,
+							scopeName: 'inner',
+							variation: null,
+							cartItemKey: null,
+						},
+					],
+				},
+			],
+		} );
+
+		const noJsContext = await browser.newContext( {
+			javaScriptEnabled: false,
+		} );
+		let served;
+		try {
+			await noJsContext.addCookies( await page.context().cookies() );
+			const noJsPage = await noJsContext.newPage();
+			await noJsPage.goto( url, { waitUntil: 'domcontentloaded' } );
+			served = await readResolvedScopes( noJsPage );
+		} finally {
+			await noJsContext.close();
+		}
+		await goToPanel( page, url );
+
+		expect( await readResolvedScopes( page ) ).toEqual( served );
+		// A nested context inherits the props it does not declare.
+		await expect(
+			card( page, '0-0' ).getByTestId( 'scope-name' )
+		).toHaveText( 'outer' );
+		await expect(
+			card( page, '0-0' ).getByTestId( 'selection' )
+		).toHaveText( JSON.stringify( BLUE_HOODIE_WITH_LOGO.selection ) );
+		await expect(
+			card( page, '0-1' ).getByTestId( 'scope-name' )
+		).toHaveText( 'inner' );
+		await expect(
+			card( page, '0-1' ).getByTestId( 'product-name' )
+		).toHaveText( BEANIE.name );
+		await expect(
+			card( page, '0-1' ).getByTestId( 'selection' )
+		).toHaveText( 'null' );
+
+		await write( page, '0-1', 'set-quantity', '3' );
+		await write( page, '0-1', 'set-product', String( HOODIE.id ) );
+		await write(
+			page,
+			'0-1',
+			'set-selection',
+			JSON.stringify( [ { attribute: 'Color', value: 'red' } ] )
+		);
+
+		await expect( card( page, '0-1' ).getByTestId( 'record' ) ).toHaveText(
+			JSON.stringify( {
+				draftCartItem: {
+					id: HOODIE.id,
+					quantity: 3,
+					variation: [ { attribute: 'Color', value: 'red' } ],
+				},
+			} )
+		);
+		// The outer scope, and the nested one that shares its name, are untouched.
+		await expect( card( page, '0-0' ).getByTestId( 'record' ) ).toHaveText(
+			'null'
+		);
+		await expect(
+			card( page, '0-0' ).getByTestId( 'selection' )
+		).toHaveText( JSON.stringify( BLUE_HOODIE_WITH_LOGO.selection ) );
 	} );
 
 	test( 'a record survives client-side navigation and not a page load', async ( {
