@@ -22,7 +22,10 @@ const ORDERS_LIST_PATH =
 const CSV_HEADER =
 	'order_number,tracking_number,shipment_provider,tracking_url';
 
+const BOM = String.fromCharCode( 0xfeff );
+
 type Fulfillment = {
+	status: string;
 	meta_data: Array< { key: string; value: unknown } >;
 };
 
@@ -89,8 +92,8 @@ test.describe(
 					}
 				);
 				ids.push( response.data.id );
+				orderIds.push( response.data.id );
 			}
-			orderIds.push( ...ids );
 			return ids;
 		};
 
@@ -107,19 +110,23 @@ test.describe(
 
 		test.afterAll( async ( { baseURL, restApi } ) => {
 			// Deleting an order deletes its fulfillments only while the
-			// feature is on, so the option goes last.
-			for ( const id of orderIds ) {
-				await restApi.delete( `${ WC_API_PATH }/orders/${ id }`, {
-					force: true,
-				} );
+			// feature is on, so the option goes last. It is removed even
+			// when a delete fails, so other specs never run with the feature on.
+			try {
+				for ( const id of orderIds ) {
+					await restApi.delete( `${ WC_API_PATH }/orders/${ id }`, {
+						force: true,
+					} );
+				}
+				if ( productId ) {
+					await restApi.delete(
+						`${ WC_API_PATH }/products/${ productId }`,
+						{ force: true }
+					);
+				}
+			} finally {
+				await deleteOption( request, baseURL || '', FEATURE_OPTION );
 			}
-			if ( productId ) {
-				await restApi.delete(
-					`${ WC_API_PATH }/products/${ productId }`,
-					{ force: true }
-				);
-			}
-			await deleteOption( request, baseURL || '', FEATURE_OPTION );
 		} );
 
 		test( 'imports a file from the orders list and reports the failed row', async ( {
@@ -184,26 +191,32 @@ test.describe(
 			expect( download.suggestedFilename() ).toBe(
 				'fulfillments-failed-rows.csv'
 			);
-			// TextDecoder drops the byte order mark the file starts with.
-			const failedRows = new TextDecoder().decode(
-				await readFile( await download.path() )
-			);
+			// The file starts with a byte order mark, so spreadsheets read it as UTF-8.
+			const failedRows = new TextDecoder( 'utf-8', {
+				ignoreBOM: true,
+			} ).decode( await readFile( await download.path() ) );
 			expect( failedRows.split( '\r\n' ) ).toEqual( [
-				`${ CSV_HEADER },Import error`,
+				`${ BOM }${ CSV_HEADER },Import error`,
 				'missing-order,TRACK-MISSING,UPS,,"Order not found for order number ""missing-order""."',
 			] );
 
 			// Closing after an import reloads the orders list.
 			const reload = page.waitForEvent( 'load' );
-			await dialog.getByRole( 'button', { name: 'Close' } ).click();
+			await dialog
+				.getByRole( 'button', { name: 'Close', exact: true } )
+				.click();
 			await reload;
 
 			for ( const [ index, id ] of ids.entries() ) {
 				const fulfillments = await getFulfillments( restApi, id );
 				expect( fulfillments ).toHaveLength( 1 );
+				expect( fulfillments[ 0 ].status ).toBe( 'fulfilled' );
 				expect(
 					metaValue( fulfillments[ 0 ], '_tracking_number' )
 				).toBe( `TRACK-${ index + 1 }` );
+				expect(
+					metaValue( fulfillments[ 0 ], '_shipment_provider' )
+				).toBe( 'ups' );
 			}
 		} );
 
