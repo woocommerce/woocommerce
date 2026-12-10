@@ -88,9 +88,12 @@ describe( 'SessionManager with a cookie the server wrote', () => {
 		expect( sessionManager.landingPage ).toBe( '["Shop"]' );
 	} );
 
-	it.each( [ undefined, 'cart:1' ] )(
-		'lands a page named %s on other, so the next page continues the session',
-		( page ) => {
+	it.each( [
+		[ 'no page name', undefined ],
+		[ 'an unknown page name', 'cart:1' ],
+	] )(
+		'lands on other with %s, so the next page continues the session',
+		( _case, page ) => {
 			window.wcAnalytics!.page = page;
 			const first = startPageView();
 

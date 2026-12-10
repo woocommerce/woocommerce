@@ -64,7 +64,7 @@ export default class SessionManager {
 		const sessionData = {
 			session_id: sessionId,
 			// A page name, not page titles: store text in this cookie trips firewall rules such as OWASP CRS 942550.
-			// Never empty, since a cookie without a landing page is one the server wrote.
+			// Falls back to 'other': a cookie without a landing page is one the server wrote.
 			landing_page: isPageName( page ) ? page : 'other',
 			expires: this.getSessionExpirationTime(),
 		};

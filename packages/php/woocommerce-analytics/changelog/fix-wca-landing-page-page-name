@@ -1,4 +1,4 @@
 Significance: patch
 Type: fixed
 
-Record the landing page as a page name instead of page titles, so the session cookie no longer gets shoppers blocked by firewalls such as ModSecurity.
+Stop the analytics session cookie from getting shoppers blocked by firewalls such as ModSecurity.
