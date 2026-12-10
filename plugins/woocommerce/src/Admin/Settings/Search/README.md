@@ -93,14 +93,50 @@ Search providers don't need this: they give a cache key when they register.
 ## Searching through the REST API
 
 ```http
-GET /wp-json/wc-admin/settings/search?search=lost%20password&per_page=10
+GET /wp-json/wc/v3/settings-search/search?search=lost%20password&per_page=10
 ```
 
-The endpoint is only registered while the feature is enabled. It needs the permission to read the settings (`manage_woocommerce`), and it takes the same arguments as the PHP method: `search` (required), `scope`, `tab`, `kind`, `page`, `per_page` (up to 100) and `fuzzy`.
+The endpoint is only registered while the feature is enabled. It is authenticated like the rest of the WooCommerce REST API, needs the permission to read the settings (`manage_woocommerce`, or an API key with read access), and takes the same arguments as the PHP method: `search` (required), `scope`, `tab`, `kind`, `page`, `per_page` (up to 100) and `fuzzy`.
 
-The response body is the result described above, and the totals are also in the `X-WP-Total` and `X-WP-TotalPages` headers. Add `_locale=user` to get the texts in the language of the user instead of the language of the site (`@wordpress/api-fetch` adds it by itself).
+The response body is the list of results of the requested page, and the totals are in the `X-WP-Total` and `X-WP-TotalPages` headers. Each result has the keys described above, with these differences:
 
-The `wc-admin` namespace is meant for WooCommerce's own screens. A stable route may come later.
+- There are no `highlights` and no `abilities`.
+- `fuzzy` says whether the result was found by words similar to the searched ones, because nothing matched them exactly.
+- The settings of settings pages whose ids the REST settings API accepts have a `setting` link in `_links`, to `/wc/v3/settings/{settings_group}/{setting_id}`: follow it to read or change the setting.
+
+```json
+[
+	{
+		"id": "woocommerce_manage_stock",
+		"kind": "setting",
+		"tab": "products",
+		"section": "inventory",
+		"title": "Manage stock",
+		"description": "Enable stock management",
+		"tip": "",
+		"keywords": [],
+		"url": "https://example.com/wp-admin/admin.php?page=wc-settings&tab=products&section=inventory&wc_settings_highlight=woocommerce_manage_stock",
+		"breadcrumb": [
+			{ "label": "Products", "url": "https://example.com/wp-admin/admin.php?page=wc-settings&tab=products" },
+			{ "label": "Inventory", "url": "https://example.com/wp-admin/admin.php?page=wc-settings&tab=products&section=inventory" },
+			{ "label": "Manage stock", "url": "https://example.com/wp-admin/admin.php?page=wc-settings&tab=products&section=inventory&wc_settings_highlight=woocommerce_manage_stock" }
+		],
+		"source": "core",
+		"source_name": "",
+		"matched": [ "title", "description" ],
+		"settings_group": "products",
+		"setting_id": "woocommerce_manage_stock",
+		"fuzzy": false,
+		"_links": {
+			"setting": [ { "href": "https://example.com/wp-json/wc/v3/settings/products/woocommerce_manage_stock" } ]
+		}
+	}
+]
+```
+
+The texts are in the language of the site. Add `_locale=user` to get them in the language of the user.
+
+Some plugins only add their settings pages in admin screens. A REST request finds those once a user with the same capabilities has opened a settings screen since the settings last changed.
 
 ## Searching through the abilities API
 

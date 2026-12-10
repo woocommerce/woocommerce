@@ -10,7 +10,7 @@ This is for WooCommerce developers working on the settings search. What plugin d
 |---|---|
 | Public API (experimental) | `src/Admin/Settings/Search/`: `SettingsSearch` (facade) and `SearchProviderRegistry` (what providers register in) |
 | Service, engine, crawlers, cache | This directory |
-| REST endpoint | `SettingsSearchRestController` here: `GET /wc-admin/settings/search` |
+| REST endpoints | `SettingsSearchRestController` here, with two routes for the same search. `GET /wc/v3/settings-search/search` is the public one: a list of results with links to the REST settings API. `GET /wc-admin/settings/search` is for the search box and not for public use: its response follows what the box needs |
 | Ability | `src/Internal/Abilities/Domain/SettingsSearch.php`, listed in `AbilitiesLoader` |
 | Enums | `src/Enums/SettingsSearch*.php`: result kinds, scopes, layouts, filter links |
 | Search box and arrival scripts | `client/admin/client/wp-admin-scripts/settings-search/`, built as the `wc-admin-settings-search` script |

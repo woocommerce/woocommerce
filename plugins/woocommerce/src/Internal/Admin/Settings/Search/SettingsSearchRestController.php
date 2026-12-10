@@ -7,6 +7,7 @@ declare( strict_types = 1 );
 
 namespace Automattic\WooCommerce\Internal\Admin\Settings\Search;
 
+use Automattic\WooCommerce\Enums\SettingsSearchResultKind;
 use Automattic\WooCommerce\Enums\SettingsSearchScope;
 use Automattic\WooCommerce\Internal\RestApiControllerBase;
 use WP_Error;
@@ -17,25 +18,31 @@ use WP_REST_Server;
 defined( 'ABSPATH' ) || exit;
 
 /**
- * Controller for the REST endpoint that searches in the WooCommerce settings: GET /wc-admin/settings/search.
+ * Controller for the REST endpoints that search in the WooCommerce settings. Both run the same search:
+ *
+ * - GET /wc/v3/settings-search/search is the public one. It returns a list of results, as other wc/v3
+ *   collections do, each with a link to its setting in the REST settings API when it has one.
+ * - GET /wc-admin/settings/search is for the search box of the settings screens, and returns what the box needs.
  *
  * @internal
  */
 class SettingsSearchRestController extends RestApiControllerBase {
 
 	/**
-	 * The root namespace for the JSON REST API endpoints.
-	 *
-	 * @var string
+	 * Namespace and route of the endpoint of the search box.
 	 */
-	protected string $route_namespace = 'wc-admin';
+	private const ADMIN_NAMESPACE = 'wc-admin';
+	private const ADMIN_ROUTE     = '/settings/search';
 
 	/**
-	 * Route base.
-	 *
-	 * @var string
+	 * Route of the public endpoint, in the namespace of the class.
 	 */
-	protected string $rest_base = 'settings/search';
+	private const PUBLIC_ROUTE = '/settings-search/search';
+
+	/**
+	 * The keys of a search result that the public endpoint returns as they are.
+	 */
+	private const PUBLIC_RESULT_KEYS = array( 'id', 'kind', 'tab', 'section', 'title', 'description', 'tip', 'keywords', 'url', 'breadcrumb', 'source', 'source_name', 'matched', 'settings_group', 'setting_id' );
 
 	/**
 	 * The settings search service.
@@ -61,7 +68,7 @@ class SettingsSearchRestController extends RestApiControllerBase {
 	 * @return string
 	 */
 	protected function get_rest_api_namespace(): string {
-		return 'wc-admin-settings-search';
+		return 'settings-search';
 	}
 
 	/**
@@ -74,11 +81,25 @@ class SettingsSearchRestController extends RestApiControllerBase {
 
 		register_rest_route(
 			$this->route_namespace,
-			'/' . $this->rest_base,
+			self::PUBLIC_ROUTE,
 			array(
 				array(
 					'methods'             => WP_REST_Server::READABLE,
 					'callback'            => fn( $request ) => $this->run( $request, 'search' ),
+					'permission_callback' => fn( $request ) => $this->check_permissions( $request ),
+					'args'                => $this->get_args_for_search(),
+				),
+				'schema' => fn() => $this->get_result_schema(),
+			)
+		);
+
+		register_rest_route(
+			self::ADMIN_NAMESPACE,
+			self::ADMIN_ROUTE,
+			array(
+				array(
+					'methods'             => WP_REST_Server::READABLE,
+					'callback'            => fn( $request ) => $this->run( $request, 'search_for_box' ),
 					'permission_callback' => fn( $request ) => $this->check_permissions( $request ),
 					'args'                => $this->get_args_for_search(),
 				),
@@ -87,14 +108,57 @@ class SettingsSearchRestController extends RestApiControllerBase {
 	}
 
 	/**
-	 * Search the settings.
+	 * Search the settings, for the public endpoint.
 	 *
 	 * @param WP_REST_Request $request The request.
 	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
 	 * @return WP_REST_Response
 	 */
 	protected function search( WP_REST_Request $request ): WP_REST_Response {
-		$found = $this->settings_search->search(
+		$found  = $this->find( $request );
+		$server = rest_get_server();
+
+		$items = array();
+		foreach ( $found['results'] as $result ) {
+			$item          = array_intersect_key( $result, array_flip( self::PUBLIC_RESULT_KEYS ) );
+			$item['fuzzy'] = $found['fuzzy'];
+
+			$response = new WP_REST_Response( $item );
+			$group    = $result['settings_group'] ?? '';
+			$id       = $result['setting_id'] ?? '';
+			// Ids with other characters, like the ones of options kept in an array, have no route in the REST settings API.
+			if ( 1 === preg_match( '/^[\w-]+$/', $group ) && 1 === preg_match( '/^[\w-]+$/', $id ) ) {
+				$response->add_link( 'setting', rest_url( sprintf( '/%s/settings/%s/%s', $this->route_namespace, $group, $id ) ) );
+			}
+
+			$items[] = $server->response_to_data( $response, false );
+		}
+
+		return $this->with_totals( new WP_REST_Response( $items ), $found );
+	}
+
+	/**
+	 * Search the settings, for the search box.
+	 *
+	 * @param WP_REST_Request $request The request.
+	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
+	 * @return WP_REST_Response
+	 */
+	protected function search_for_box( WP_REST_Request $request ): WP_REST_Response {
+		$found = $this->find( $request );
+
+		return $this->with_totals( new WP_REST_Response( $found ), $found );
+	}
+
+	/**
+	 * Run the search that a request asks for.
+	 *
+	 * @param WP_REST_Request $request The request.
+	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
+	 * @return array What SettingsSearch::search() returns.
+	 */
+	private function find( WP_REST_Request $request ): array {
+		return $this->settings_search->search(
 			(string) $request->get_param( 'search' ),
 			array(
 				'scope'    => $request->get_param( 'scope' ),
@@ -105,8 +169,16 @@ class SettingsSearchRestController extends RestApiControllerBase {
 				'fuzzy'    => $request->get_param( 'fuzzy' ),
 			)
 		);
+	}
 
-		$response = new WP_REST_Response( $found );
+	/**
+	 * Add the headers with the number of results and of pages to a response.
+	 *
+	 * @param WP_REST_Response $response The response.
+	 * @param array            $found    What SettingsSearch::search() returned.
+	 * @return WP_REST_Response
+	 */
+	private function with_totals( WP_REST_Response $response, array $found ): WP_REST_Response {
 		$response->header( 'X-WP-Total', (string) $found['total'] );
 		$response->header( 'X-WP-TotalPages', (string) $found['total_pages'] );
 
@@ -182,6 +254,79 @@ class SettingsSearchRestController extends RestApiControllerBase {
 				'description' => __( 'Whether to look for words with a typo when nothing is found.', 'woocommerce' ),
 				'type'        => 'boolean',
 				'default'     => true,
+			),
+		);
+	}
+
+	/**
+	 * Get the schema of a search result.
+	 *
+	 * @return array
+	 */
+	private function get_result_schema(): array {
+		$text = fn( string $description ): array => array(
+			'description' => $description,
+			'type'        => 'string',
+			'context'     => array( 'view' ),
+			'readonly'    => true,
+		);
+
+		return array(
+			'$schema'    => 'http://json-schema.org/draft-04/schema#',
+			'title'      => 'settings_search_result',
+			'type'       => 'object',
+			'properties' => array(
+				'id'             => $text( __( 'Id of the result. For settings, the id of the setting.', 'woocommerce' ) ),
+				'kind'           => array_merge(
+					$text( __( 'What the result is.', 'woocommerce' ) ),
+					array( 'enum' => array_column( SettingsSearchResultKind::cases(), 'value' ) )
+				),
+				'tab'            => $text( __( 'Id of the settings tab where the result is.', 'woocommerce' ) ),
+				'section'        => $text( __( 'Id of the section of the tab where the result is. Empty for the default section.', 'woocommerce' ) ),
+				'title'          => $text( __( 'Name of the result, as plain text.', 'woocommerce' ) ),
+				'description'    => $text( __( 'Description of the result, as plain text.', 'woocommerce' ) ),
+				'tip'            => $text( __( 'Help text of the result, as plain text.', 'woocommerce' ) ),
+				'keywords'       => array(
+					'description' => __( 'Other words the result is found by.', 'woocommerce' ),
+					'type'        => 'array',
+					'items'       => array( 'type' => 'string' ),
+					'context'     => array( 'view' ),
+					'readonly'    => true,
+				),
+				'url'            => array_merge(
+					$text( __( 'URL of the admin screen that shows the result.', 'woocommerce' ) ),
+					array( 'format' => 'uri' )
+				),
+				'breadcrumb'     => array(
+					'description' => __( 'Where the result is, from its settings tab down to the result itself.', 'woocommerce' ),
+					'type'        => 'array',
+					'items'       => array(
+						'type'       => 'object',
+						'properties' => array(
+							'label' => array( 'type' => 'string' ),
+							'url'   => array( 'type' => 'string' ),
+						),
+					),
+					'context'     => array( 'view' ),
+					'readonly'    => true,
+				),
+				'source'         => $text( __( 'Where the result comes from: "core", the directory of a plugin, "theme:" and the directory of a theme, or "mu-plugin:" and the file of a must-use plugin.', 'woocommerce' ) ),
+				'source_name'    => $text( __( 'Name of the plugin or theme the result comes from. Empty for WooCommerce.', 'woocommerce' ) ),
+				'matched'        => array(
+					'description' => __( 'The fields where the searched words were found.', 'woocommerce' ),
+					'type'        => 'array',
+					'items'       => array( 'type' => 'string' ),
+					'context'     => array( 'view' ),
+					'readonly'    => true,
+				),
+				'fuzzy'          => array(
+					'description' => __( 'Whether the result was found by words similar to the searched ones, because nothing matched them exactly.', 'woocommerce' ),
+					'type'        => 'boolean',
+					'context'     => array( 'view' ),
+					'readonly'    => true,
+				),
+				'settings_group' => $text( __( 'Only for settings of settings pages: the id of the group of the setting in the REST settings API.', 'woocommerce' ) ),
+				'setting_id'     => $text( __( 'Only for settings of settings pages: the id of the setting in the REST settings API.', 'woocommerce' ) ),
 			),
 		);
 	}
