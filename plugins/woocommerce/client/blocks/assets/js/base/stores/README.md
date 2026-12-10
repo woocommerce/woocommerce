@@ -279,7 +279,7 @@ For now the `woocommerce` store reads this data from `woocommerce/products` inst
 
 ### Product scopes
 
-A _product scope_ is a piece of markup about one product: a product form, a tile in a collection, a row of a grouped product. It declares its product in the `woocommerce` context, and the elements inside it read `state.productScope`: the product, its selected variation, its cart line and what the shopper has changed but not added to the cart yet. A directive bound to it renders the same value on the server and in the browser.
+A *product scope* is a piece of markup about one product: a product form, a tile in a collection, a row of a grouped product. It declares its product in the `woocommerce` context, and the elements inside it read `state.productScope`: the product, its selected variation, its cart line and what the shopper has changed but not added to the cart yet. A directive bound to it renders the same value on the server and in the browser.
 
 ```html
 <div data-wp-interactive="woocommerce">
