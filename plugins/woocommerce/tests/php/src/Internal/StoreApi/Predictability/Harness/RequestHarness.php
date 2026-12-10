@@ -467,9 +467,9 @@ class RequestHarness {
 
 	/**
 	 * Makes WC() hold the hooked object of each class it holds, as in a request, and drops the callbacks of any other
-	 * object of those classes. Tests that fire init again or replace WC()'s objects, such as its query, leave the
-	 * earlier objects hooked: the test framework restores its hook backup afterwards, while WC() holds the new ones.
-	 * The cart, session and customer are left out: each request loads its own.
+	 * object of those classes. Tests that fire init again or replace WC()'s objects, such as its query with a mock of a
+	 * subclass, leave the earlier objects hooked: the test framework restores its hook backup afterwards, while WC()
+	 * holds the new ones. The cart, session and customer are left out: each request loads its own.
 	 */
 	private function restore_wc_objects(): void {
 		global $wp_filter;
@@ -486,7 +486,12 @@ class RequestHarness {
 			}
 		}
 		$pick = function ( $held ) use ( $hooked ) {
-			$instances = is_object( $held ) ? array_values( $hooked[ get_class( $held ) ] ?? array() ) : array();
+			$instances = array();
+			foreach ( is_object( $held ) ? $hooked : array() as $class => $objects ) {
+				if ( $held instanceof $class || is_subclass_of( $class, get_class( $held ) ) ) {
+					$instances = array_merge( $instances, array_values( $objects ) );
+				}
+			}
 			if ( 1 === count( $instances ) ) {
 				return $instances[0];
 			}
