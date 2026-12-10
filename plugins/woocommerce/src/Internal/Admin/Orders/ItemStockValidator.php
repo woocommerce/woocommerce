@@ -127,7 +127,30 @@ class ItemStockValidator {
 			}
 		}
 
-		return $errors;
+		/**
+		 * Filters item stock errors before displaying warnings or validating admin order status changes.
+		 *
+		 * Extensions with custom stock calculations, including fractional quantities, can replace
+		 * these errors. Return an empty array to allow the order without changing stock reduction.
+		 * Not applied when stock management or reduction is disabled, or stock was already reduced.
+		 *
+		 * @param array<int, string> $errors Stock error messages keyed by order line item ID.
+		 * @param WC_Order           $order  Order being checked.
+		 *
+		 * @since 11.5.0
+		 */
+		$filtered_errors = apply_filters( 'woocommerce_admin_order_item_stock_errors', $errors, $order );
+		if ( ! is_array( $filtered_errors ) ) {
+			return $errors;
+		}
+
+		foreach ( $filtered_errors as $item_id => $message ) {
+			if ( ! is_int( $item_id ) || ! is_string( $message ) ) {
+				return $errors;
+			}
+		}
+
+		return $filtered_errors;
 	}
 
 	/**
