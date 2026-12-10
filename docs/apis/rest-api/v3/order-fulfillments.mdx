@@ -1120,7 +1120,7 @@ Error codes specific to this endpoint:
 -   `woocommerce_fulfillments_import_no_file` (`400`) - No file was uploaded.
 -   `woocommerce_fulfillments_import_file_too_large` (`413`) - The file exceeds the upload size limit, including a file PHP itself refused for its size, or the site has no upload space left (multisite quota).
 -   `woocommerce_fulfillments_import_upload_failed` (`400` or `500`) - The file could not be staged, is not a CSV, or was stored outside the import directory.
--   `woocommerce_fulfillments_csv_parse_error` (`400`) - The file is empty, unreadable, saved as UTF-16 or with CR-only line endings, or has no data rows. A cell that is not valid UTF-8 is read as Windows-1252; the file is refused only when such a cell cannot be converted, which can happen when the mbstring extension is not loaded. The error `data.reason` carries the importer's code.
+-   `woocommerce_fulfillments_csv_parse_error` (`400`) - The file is empty, unreadable, saved as UTF-16 or with CR-only line endings, or has no data rows. A cell that is not valid UTF-8 is read as Windows-1252; the file is refused only when such a cell cannot be converted, which happens only when the mbstring extension is not loaded and iconv cannot convert the cell. The error `data.reason` carries the importer's code.
 -   `woocommerce_fulfillments_import_too_many_rows` (`413`) - The file has more than 5,000 data rows.
 -   `woocommerce_fulfillments_import_chunk_in_progress` (`409`) - Another request of the caller's import is being processed: a chunk, or another upload. The upload is dropped and the current session is kept; send the file again in a moment.
 -   `woocommerce_fulfillments_import_lock_failed` (`500`) - The import could not be locked because of a database error. The upload is dropped and the current session is kept.
@@ -1224,7 +1224,7 @@ A failed row has one of these codes in `code`. The `message` says what to fix.
 | `order_not_found` | No order matches the order number. Trashed orders and checkout drafts are not found. |
 | `invalid_items` | The items cell has no entries, an entry that cannot be read, an item that is not on the order, a SKU that is not on the order or that two line items share, a quantity that is not a whole number above 0, or more than the quantity left to fulfill. |
 | `store_read_failed` | The order's fulfillments could not be read because of a database error. |
-| `fulfillment_locked` | The fulfillment with the row's tracking number is locked. |
+| `fulfillment_locked` | The `update_existing` option is on and the fulfillment with the row's tracking number is locked. |
 | `no_items` | The row creates a fulfillment with a blank items cell, and the order has nothing left to fulfill. |
 | `save_failed` | The fulfillment could not be saved. When a `woocommerce_fulfillment_before_*` listener throws a `FulfillmentException`, `message` is the exception message. |
 | `row_failed` | An unexpected error stopped the row, for example an exception in a `woocommerce_fulfillments_csv_importer_resolve_order` callback. The error is logged under the `fulfillments-importer` source. |
