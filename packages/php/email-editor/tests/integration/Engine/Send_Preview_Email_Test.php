@@ -220,7 +220,7 @@ class Send_Preview_Email_Test extends \Email_Editor_Integration_Test_Case {
 	 * Test that preview post context does not leak into direct calls.
 	 */
 	public function testPreviewPostContextIsReset(): void {
-		$post           = $this->factory->post->create_and_get();
+		$post = $this->factory->post->create_and_get();
 		$this->assertInstanceOf( \WP_Post::class, $post );
 		/**
 		 * Email post used for preview testing.
@@ -259,7 +259,7 @@ class Send_Preview_Email_Test extends \Email_Editor_Integration_Test_Case {
 	 * Test the preview personalizer context filter receives the email post.
 	 */
 	public function testPreviewPersonalizerContextReceivesPost(): void {
-		$post          = $this->factory->post->create_and_get();
+		$post = $this->factory->post->create_and_get();
 		$this->assertInstanceOf( \WP_Post::class, $post );
 		/**
 		 * Email post used for preview testing.

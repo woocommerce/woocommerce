@@ -304,8 +304,10 @@ The `woocommerce_email_editor_send_preview_email_personalizer_context` filter re
 
 | Hook | Arguments | Purpose |
 | --- | --- | --- |
-| `woocommerce_email_editor_rendering_email_context` | `$email_context` (array) | Provide context to block renderers. |
+| `woocommerce_email_editor_rendering_email_context` | `$email_context` (array), `$post` (WP_Post or null), `$template` (WP_Block_Template or null) | Provide context to block renderers. |
+| `woocommerce_email_editor_send_preview_email` | `$post_data` (array) | Process or override sending a preview email. |
 | `woocommerce_email_editor_send_preview_email_subject` | `$subject` (string), `$post` (WP_Post) | Customize the preview subject. |
+| `woocommerce_email_editor_preview_post_template_html` | `$post` (WP_Post) | Generate HTML for the preview template. |
 | `woocommerce_email_editor_send_preview_email_rendered_data` | `$rendered_data` (array), `$post` (WP_Post) | Modify rendered email data. |
 | `woocommerce_email_editor_send_preview_email_personalizer_context` | `$personalizer_context` (array), `$post` (WP_Post or null) | Supply personalization data. |
 | `woocommerce_email_editor_send_preview_email_before_wp_mail` | `$to`, `$subject`, `$body` (strings) | Run actions before sending. |
@@ -318,7 +320,11 @@ Consumers can extend the personalizer context with their own sample data:
 ```php
 add_filter(
     'woocommerce_email_editor_send_preview_email_personalizer_context',
-    function ( array $context, ?WP_Post $post = null ): array {
+    function ( $context, $post = null ) {
+        if ( ! is_array( $context ) ) {
+            return $context;
+        }
+
         $context['customer_first_name'] = 'Sample Customer';
 
         if ( $post instanceof WP_Post ) {

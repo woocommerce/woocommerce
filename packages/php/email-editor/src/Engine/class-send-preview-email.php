@@ -165,6 +165,14 @@ class Send_Preview_Email {
 			'recipient_email' => $subscriber ? $subscriber->user_email : null,
 			'is_user_preview' => true,
 		);
+		/**
+		 * Filters personalization context for an email preview.
+		 *
+		 * @since 2.20.1 Added the email post argument.
+		 *
+		 * @param array         $personalizer_context Preview personalization data.
+		 * @param \WP_Post|null $post                 Preview email post or null.
+		 */
 		$personalizer_context = apply_filters( 'woocommerce_email_editor_send_preview_email_personalizer_context', $personalizer_context, $this->preview_post );
 
 		$this->personalizer->set_context( $personalizer_context );
