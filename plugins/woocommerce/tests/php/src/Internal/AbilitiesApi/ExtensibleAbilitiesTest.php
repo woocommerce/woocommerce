@@ -1098,7 +1098,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 						'namespace'     => 'test-ext',
 						'field'         => 'fee_reason',
 						'output_schema' => array( 'type' => 'string' ),
-						'object_types'  => array( 'fee' ),
+						'object_types'  => array( 'include' => array( 'fee' ) ),
 						'get_callback'  => static fn() => 'packaging',
 					)
 				);
@@ -2169,6 +2169,76 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 				),
 			),
 		);
+	}
+
+	/**
+	 * Malformed object_types arguments, with part of the message that names the fix.
+	 *
+	 * @return array<string, array{0: mixed, 1: string}>
+	 */
+	public function provider_invalid_object_types(): array {
+		$must = 'must be an array with an "include" or an "exclude" list';
+		return array(
+			'include and exclude' => array(
+				array(
+					'include' => array( 'simple' ),
+					'exclude' => array( 'grouped' ),
+				),
+				'has both "include" and "exclude"',
+			),
+			'plain list'          => array( array( 'simple' ), $must ),
+			'unknown key'         => array( array( 'only' => array( 'simple' ) ), $must ),
+			'empty exclude'       => array( array( 'exclude' => array() ), $must ),
+			'exclude map'         => array( array( 'exclude' => array( 'type' => 'simple' ) ), $must ),
+			'empty array'         => array( array(), $must ),
+			'object'              => array( new \stdClass(), $must ),
+			'exact only'          => array( array( 'exact' => true ), $must ),
+			'exact not a boolean' => array(
+				array(
+					'include' => array( 'simple' ),
+					'exact'   => 'yes',
+				),
+				'"exact" key of the "object_types" argument must be true or false',
+			),
+			'exact null'          => array(
+				array(
+					'include' => array( 'simple' ),
+					'exact'   => null,
+				),
+				'"exact" key of the "object_types" argument must be true or false',
+			),
+		);
+	}
+
+	/**
+	 * @testdox Should refuse a field whose object_types is not an include list or an exclude list, and name the fix.
+	 * @dataProvider provider_invalid_object_types
+	 *
+	 * @param mixed  $object_types The object_types argument of the field.
+	 * @param string $message      Part of the message that names the fix.
+	 */
+	public function test_invalid_object_types_are_refused( $object_types, string $message ): void {
+		$messages = array();
+		$capture  = static function ( $function_name, $message ) use ( &$messages ) {
+			$messages[] = $message;
+		};
+		$this->add_test_action( 'doing_it_wrong_run', $capture, 10, 2 );
+		$this->setExpectedIncorrectUsage( ExtensibleAbilities::class . '::register_field' );
+		AbilitiesLoader::register_core_resources();
+
+		ExtensibleAbilities::register_field(
+			array(
+				'resource'      => 'product',
+				'namespace'     => 'refused',
+				'field'         => 'value',
+				'output_schema' => array( 'type' => 'string' ),
+				'get_callback'  => '__return_null',
+				'object_types'  => $object_types,
+			)
+		);
+
+		$this->assertArrayNotHasKey( 'refused', ExtensibleAbilities::get_fields( 'product' ) );
+		$this->assertStringContainsString( $message, $messages[0] ?? '' );
 	}
 
 	/**
@@ -3951,7 +4021,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 							'field'          => $field,
 							'output_schema'  => array( 'type' => 'string' ),
 							'input_schema'   => array( 'type' => 'string' ),
-							'object_types'   => array( $object_type ),
+							'object_types'   => array( 'include' => array( $object_type ) ),
 							'get_callback'   => static fn() => 'value',
 							'stage_callback' => static function () {},
 						)
@@ -6144,10 +6214,33 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should leave a field with object_types out of the other objects and refuse a write to them.
+	 * Forms of object_types that limit a field to simple products, with the sentence that describes each.
+	 *
+	 * @return array<string, array{0: array, 1: string}>
 	 */
-	public function test_object_types_limit_a_field_to_some_objects(): void {
-		$register = static function () {
+	public function provider_object_types_for_simple_products(): array {
+		return array(
+			'include'       => array( array( 'include' => array( 'simple' ) ), 'Applies to: simple.' ),
+			'exclude'       => array( array( 'exclude' => array( 'grouped', 'variable' ) ), 'Applies to every type except: grouped, variable.' ),
+			'exact include' => array(
+				array(
+					'include' => array( 'simple' ),
+					'exact'   => true,
+				),
+				'Applies to: simple.',
+			),
+		);
+	}
+
+	/**
+	 * @testdox Should leave a field with object_types out of the other objects and refuse a write to them.
+	 * @dataProvider provider_object_types_for_simple_products
+	 *
+	 * @param array  $object_types The object_types argument of the field.
+	 * @param string $applies_to   The sentence that describes the object types.
+	 */
+	public function test_object_types_limit_a_field_to_some_objects( array $object_types, string $applies_to ): void {
+		$register = static function () use ( $object_types ) {
 			ExtensibleAbilities::register_field(
 				array(
 					'resource'       => 'product',
@@ -6155,7 +6248,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 					'field'          => 'plan',
 					'output_schema'  => array( 'type' => 'string' ),
 					'input_schema'   => array( 'type' => 'string' ),
-					'object_types'   => array( 'simple' ),
+					'object_types'   => $object_types,
 					'get_callback'   => static fn() => 'monthly',
 					'stage_callback' => static function ( \WC_Product $product, $value ) {
 						$product->update_meta_data( '_test_plan', $value );
@@ -6188,11 +6281,11 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 			remove_action( 'woocommerce_extensible_abilities_init', $register );
 		}
 
-		$this->assertSame( 'Applies to: simple.', $schema['properties']['extensions']['properties']['test-ext']['properties']['plan']['description'] );
+		$this->assertSame( $applies_to, $schema['properties']['extensions']['properties']['test-ext']['properties']['plan']['description'] );
 		$this->assertArrayHasKey( 'plan', $schema['properties']['extensions']['properties']['test-ext']['properties'] );
 		$this->assertSame( 400, $rejected->get_status() );
 		$this->assertSame( 'test-ext:woocommerce_ability_field_object_type', $rejected->get_data()['code'] );
-		$this->assertSame( 'The extensions.test-ext.plan field does not apply to the grouped type. It applies to simple.', $rejected->get_data()['message'] );
+		$this->assertSame( 'The extensions.test-ext.plan field does not apply to the grouped type. ' . $applies_to, $rejected->get_data()['message'] );
 		$this->assertSame( '', wc_get_product( $grouped->get_id() )->get_meta( '_test_plan' ) );
 		$this->assertSame( 'monthly', $updated['product']['extensions']['test-ext']['plan'] );
 		$this->assertSame( 'yearly', wc_get_product( $simple->get_id() )->get_meta( '_test_plan' ) );
@@ -6258,7 +6351,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 						'namespace'     => 'test-ext',
 						'field'         => 'other',
 						'output_schema' => array( 'type' => 'string' ),
-						'object_types'  => array( 'another-type' ),
+						'object_types'  => array( 'include' => array( 'another-type' ) ),
 						'get_callback'  => static fn() => 'value',
 					)
 				);
@@ -6338,7 +6431,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 						'namespace'     => 'test-ext',
 						'field'         => 'typed',
 						'output_schema' => array( 'type' => 'string' ),
-						'object_types'  => $object_types,
+						'object_types'  => array( 'include' => $object_types ),
 						'get_callback'  => static fn() => 'value',
 					)
 				);
@@ -6354,8 +6447,10 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 			'woocommerce_extensible_abilities_init',
 			static function () {
 				$fields = array(
-					'simple_only'    => array( 'simple' ),
-					'variation_only' => array( 'variation' ),
+					'simple_only'       => array( 'include' => array( 'simple' ) ),
+					'variation_only'    => array( 'include' => array( 'variation' ) ),
+					'not_on_variations' => array( 'exclude' => array( 'variation' ) ),
+					'not_on_grouped'    => array( 'exclude' => array( 'grouped' ) ),
 				);
 				foreach ( $fields as $field => $object_types ) {
 					ExtensibleAbilities::register_field(
@@ -6379,7 +6474,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 						'namespace'     => 'simple-only-ext',
 						'field'         => 'plan',
 						'output_schema' => array( 'type' => 'string' ),
-						'object_types'  => array( 'simple' ),
+						'object_types'  => array( 'include' => array( 'simple' ) ),
 						'get_callback'  => static fn() => 'value',
 					)
 				);
@@ -6398,6 +6493,8 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 		$this->assertFalse( $ability['input_schema']['properties']['variations']['items']['properties']['extensions']['additionalProperties'] );
 		$this->assertFalse( $input_namespaces['typed-ext']['additionalProperties'] );
 		$this->assertArrayNotHasKey( 'simple_only', $input_namespaces['typed-ext']['properties'] );
+		$this->assertArrayNotHasKey( 'not_on_variations', $input_namespaces['typed-ext']['properties'] );
+		$this->assertArrayHasKey( 'not_on_grouped', $input_namespaces['typed-ext']['properties'] );
 		$this->assertArrayHasKey( 'color', $input_namespaces['test-ext']['properties'], 'A field without object_types stays.' );
 		$this->assertArrayHasKey( 'variation_only', $output_namespaces['typed-ext']['properties'] );
 		$this->assertArrayNotHasKey( 'simple_only', $output_namespaces['typed-ext']['properties'] );
@@ -6419,7 +6516,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 						'field'          => 'simple_only',
 						'output_schema'  => array( 'type' => 'string' ),
 						'input_schema'   => array( 'type' => 'string' ),
-						'object_types'   => array( 'simple' ),
+						'object_types'   => array( 'include' => array( 'simple' ) ),
 						'get_callback'   => static fn() => 'value',
 						'stage_callback' => static function ( \WC_Product $product, $value ) {
 							$product->update_meta_data( '_test_simple_only', $value );
@@ -6462,7 +6559,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 							'field'          => $field,
 							'output_schema'  => array( 'type' => 'string' ),
 							'input_schema'   => array( 'type' => 'string' ),
-							'object_types'   => array( $object_type ),
+							'object_types'   => array( 'include' => array( $object_type ) ),
 							'get_callback'   => static fn() => 'value',
 							'stage_callback' => static function () {},
 						)
@@ -6533,7 +6630,7 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 						'field'          => 'plan',
 						'output_schema'  => array( 'type' => 'string' ),
 						'input_schema'   => array( 'type' => 'string' ),
-						'object_types'   => array( 'test_variation' ),
+						'object_types'   => array( 'include' => array( 'test_variation' ) ),
 						'get_callback'   => static fn( \WC_Product $product ) => $product->get_meta( '_test_plan' ),
 						'stage_callback' => static function ( \WC_Product $product, $value ) {
 							$product->update_meta_data( '_test_plan', $value );
@@ -6561,6 +6658,52 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 
 		$this->assertInstanceOf( TestVariationProduct::class, wc_get_product( $variation->get_id() ) );
 		$this->assertSame( 'test_variation', $read['products'][0]['type'] );
+	}
+
+	/**
+	 * @testdox Should leave a field that excludes variation off a variation subclass, unless the field is exact.
+	 */
+	public function test_excluding_variation_covers_its_subclasses_unless_exact(): void {
+		$this->register_variation_subclass();
+		$this->add_test_action(
+			'woocommerce_extensible_abilities_init',
+			static function () {
+				$fields = array(
+					'not_on_variations'       => false,
+					'not_on_plain_variations' => true,
+				);
+				foreach ( $fields as $field => $exact ) {
+					ExtensibleAbilities::register_field(
+						array(
+							'resource'      => 'product',
+							'namespace'     => 'typed-ext',
+							'field'         => $field,
+							'output_schema' => array( 'type' => 'string' ),
+							'object_types'  => array(
+								'exclude' => array( 'variation' ),
+								'exact'   => $exact,
+							),
+							'get_callback'  => static fn() => 'value',
+						)
+					);
+				}
+			}
+		);
+		$this->reset_registries();
+
+		$parent_product = new TestVariableProduct();
+		$parent_product->set_name( 'Test variable' );
+		$parent_product->save();
+		$variation = new \WC_Product_Variation();
+		$variation->set_parent_id( $parent_product->get_id() );
+		$variation->save();
+
+		$read   = $this->run_ability( 'woocommerce/products-query', array( 'id' => $variation->get_id() ) );
+		$output = $this->get_ability( 'woocommerce/product-create' )['output_schema']['properties']['variations']['items']['properties']['extensions']['properties'];
+
+		$this->assertSame( array( 'not_on_plain_variations' => 'value' ), $read['products'][0]['extensions']['typed-ext'] );
+		$this->assertArrayNotHasKey( 'not_on_variations', $output['typed-ext']['properties'] );
+		$this->assertArrayHasKey( 'not_on_plain_variations', $output['typed-ext']['properties'] );
 	}
 
 	/**
