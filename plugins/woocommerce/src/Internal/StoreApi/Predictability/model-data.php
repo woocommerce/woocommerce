@@ -580,6 +580,7 @@ return array(
 		'woocommerce_product_variation_get_description'    => array( 'values' => array() ),
 		'woocommerce_product_variation_get_gallery_image_ids' => array( 'values' => array() ),
 		'woocommerce_product_variation_get_image_id'       => array( 'values' => array() ),
+		'woocommerce_product_variation_get_low_stock_amount' => array( 'values' => array() ),
 		'woocommerce_product_variation_get_manage_stock'   => array( 'values' => array( 'items.*.quantity', 'items_count' ) ),
 		'woocommerce_product_variation_get_name'           => array( 'values' => array() ),
 		'woocommerce_product_variation_get_parent_id'      => array( 'values' => array( 'items', 'items.*.quantity', 'items_count' ) ),
