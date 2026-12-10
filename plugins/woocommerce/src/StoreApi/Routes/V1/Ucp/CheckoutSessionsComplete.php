@@ -138,6 +138,8 @@ class CheckoutSessionsComplete extends AbstractCheckoutRoute {
 			return $this->taken_over_response();
 		}
 
+		$created = ! $order;
+
 		if ( $order ) {
 			$this->order_controller->update_order_from_cart( $order );
 		} else {
@@ -195,8 +197,11 @@ class CheckoutSessionsComplete extends AbstractCheckoutRoute {
 		// Checked again before the order becomes payable: the hooks above may have stalled this request past its claim.
 		// The order stays a draft, which the payment page refuses.
 		if ( ! $this->owns_checkout() ) {
-			wc_release_coupons_for_order( $order );
-			wc_release_stock_for_order( $order );
+			// Only an order made here: the new owner may hold coupons and stock on a draft it reused, and this request's own holds on that draft expire.
+			if ( $created ) {
+				wc_release_coupons_for_order( $order );
+				wc_release_stock_for_order( $order );
+			}
 
 			return $this->taken_over_response();
 		}
