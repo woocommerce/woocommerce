@@ -1506,7 +1506,7 @@ trait ProductAbilityTrait {
 		$message .= ' ' . __( 'No product changes were saved.', 'woocommerce' );
 
 		/* translators: Suggested next steps for the caller, usually an agent acting on behalf of the merchant, when omitting a field would change the requested result. */
-		$message .= ' ' . __( 'Use another supported method if it can fulfill the request. Before making a partial change, offer to do the supported part and explain what the merchant must do. Proceed only if they agree. Honor any explicit conditions.', 'woocommerce' );
+		$message .= ' ' . __( 'If you can fulfill the request another way, do so. If you can do only part and the merchant’s conditions allow it, explain what they would need to do and ask whether they want you to do your part. Wait for their agreement.', 'woocommerce' );
 
 		return new \WP_Error( 'woocommerce_product_field_unsupported', $message, array( 'status' => 400 ) );
 	}
