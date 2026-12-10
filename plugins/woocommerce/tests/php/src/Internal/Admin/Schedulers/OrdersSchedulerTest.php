@@ -696,7 +696,7 @@ class OrdersSchedulerTest extends WC_Unit_Test_Case {
 			OrdersScheduler::handle_scheduled_import_option_change( 'no', 'yes' );
 			$order_ids = array();
 			for ( $i = 0; $i < 5; $i++ ) {
-				$order_ids[] = \WC_Helper_Order::create_order()->get_id();
+				$order_ids[] = wc_create_order()->get_id();
 			}
 			as_unschedule_all_actions( OrdersScheduler::get_action( 'import' ), null, OrdersScheduler::$group );
 			$import_counts = array();
@@ -742,7 +742,7 @@ class OrdersSchedulerTest extends WC_Unit_Test_Case {
 			OrdersScheduler::handle_scheduled_import_option_change( 'yes', 'no' );
 			$order_ids = array();
 			for ( $i = 0; $i < 5; $i++ ) {
-				$order_ids[] = \WC_Helper_Order::create_order()->get_id();
+				$order_ids[] = wc_create_order()->get_id();
 			}
 			as_unschedule_all_actions( OrdersScheduler::get_action( 'import' ), null, OrdersScheduler::$group );
 			$import_counts = array();
