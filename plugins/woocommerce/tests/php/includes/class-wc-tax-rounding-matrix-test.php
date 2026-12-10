@@ -185,7 +185,7 @@ class WC_Tax_Rounding_Matrix_Test extends WC_Unit_Test_Case {
 		$price   = wc_get_price_excluding_tax( $product, array( 'qty' => $quantity ) );
 
 		$this->assertEqualsWithDelta( $exact, $price, 0.0001, 'Exact price before tax' );
-		$this->assertSame( $shown, $this->money( InclusiveTaxSplit::get_price_excluding_tax( $product, array( 'qty' => $quantity ) ) ), 'Price before tax shown' );
+		$this->assertSame( $shown, $this->money( wc_get_price_excluding_tax( $product, array( 'qty' => $quantity ) + array( 'round_tax' => true ) ) ), 'Price before tax shown' );
 	}
 
 	/**
@@ -233,6 +233,60 @@ class WC_Tax_Rounding_Matrix_Test extends WC_Unit_Test_Case {
 
 		$this->assertSame( $total, $this->money( $order->get_total() ), 'add_product()' );
 		$this->assertSame( $total, $this->money( $data['total'] ), 'REST API' );
+	}
+
+	/**
+	 * @testdox Should charge a line copied to a new order with its meta, as Subscriptions copies lines to renewal orders, like the line it was copied from.
+	 */
+	public function test_order_line_copied_to_a_new_order(): void {
+		$order     = $this->create_order( array( 'items' => array( array( '9.99', 3 ) ) ) );
+		$from_item = current( $order->get_items() );
+		$renewal   = wc_create_order();
+		$renewal->set_billing_country( 'GB' );
+		$to_item = new WC_Order_Item_Product();
+
+		foreach ( $from_item->get_meta_data() as $meta ) {
+			$to_item->update_meta_data( $meta->key, $meta->value );
+		}
+		$to_item->set_props(
+			array(
+				'product_id' => $from_item->get_product_id(),
+				'quantity'   => $from_item->get_quantity(),
+				'subtotal'   => $from_item->get_subtotal(),
+				'total'      => $from_item->get_total(),
+				'taxes'      => $from_item->get_taxes(),
+			)
+		);
+		$renewal->add_item( $to_item );
+		$renewal->calculate_totals( true );
+
+		$this->assertSame( '29.97', $this->money( $renewal->get_total() ), 'Total' );
+		$this->assertSame( '5.00', $this->money( $renewal->get_total_tax() ), 'Tax' );
+	}
+
+	/**
+	 * @testdox Should take a coupon off a line's price including tax when other code set the exact price before tax over its split amounts, as Subscriptions does when switching.
+	 */
+	public function test_exact_price_set_over_a_split_line(): void {
+		$order = $this->create_order( array( 'items' => array( array( '9.99', 1 ) ) ) );
+		$item  = current( $order->get_items() );
+		$exact = wc_get_price_excluding_tax( $item->get_product() );
+
+		$item->set_props(
+			array(
+				'subtotal' => $exact,
+				'total'    => $exact,
+			)
+		);
+		$item->save();
+		$this->create_coupon( 'percent', '10' );
+
+		$order->apply_coupon( 'matrix-coupon' );
+		$coupon_line = current( $order->get_items( 'coupon' ) );
+
+		$this->assertSame( '8.99', $this->money( $order->get_total() ), 'Total' );
+		$this->assertSame( '0.83', $this->money( $coupon_line->get_discount() ), 'Coupon line discount' );
+		$this->assertSame( '0.17', $this->money( $coupon_line->get_discount_tax() ), 'Coupon line discount tax' );
 	}
 
 	/**
