@@ -148,6 +148,63 @@ class WC_Analytics_Tracking_Reserved_Props_Test extends BaseTestCase {
 	}
 
 	/**
+	 * @testdox Document location falls back to the request's SSL state when REQUEST_SCHEME is missing.
+	 *
+	 * @dataProvider provide_missing_request_scheme_cases
+	 *
+	 * @param string|null $https       The HTTPS server variable, or null to leave it unset.
+	 * @param string      $expected_dl The expected document location.
+	 */
+	public function test_server_details_document_location_without_request_scheme( $https, string $expected_dl ): void {
+		unset( $_SERVER['REQUEST_SCHEME'], $_SERVER['HTTPS'], $_SERVER['SERVER_PORT'] );
+		if ( null !== $https ) {
+			$_SERVER['HTTPS'] = $https;
+		}
+		$_SERVER['HTTP_HOST']   = 'example.com';
+		$_SERVER['REQUEST_URI'] = '/checkout/?utm_source=google&secret=drop';
+
+		$this->assertSame( $expected_dl, WC_Analytics_Tracking::get_server_details()['_dl'] );
+	}
+
+	/**
+	 * Cases for test_server_details_document_location_without_request_scheme.
+	 *
+	 * @return array<string, array{0: string|null, 1: string}>
+	 */
+	public function provide_missing_request_scheme_cases(): array {
+		return array(
+			'https request' => array( 'on', 'https://example.com/checkout/?utm_source=google' ),
+			'http request'  => array( null, 'http://example.com/checkout/?utm_source=google' ),
+		);
+	}
+
+	/**
+	 * @testdox Document location uses the site's https scheme when a proxy ends TLS and the request looks like http.
+	 */
+	public function test_server_details_document_location_uses_home_url_scheme_behind_proxy(): void {
+		unset( $_SERVER['REQUEST_SCHEME'], $_SERVER['HTTPS'], $_SERVER['SERVER_PORT'] );
+		update_option( 'home', 'https://example.com' );
+		$_SERVER['HTTP_HOST']   = 'example.com';
+		$_SERVER['REQUEST_URI'] = '/checkout/';
+
+		$dl = WC_Analytics_Tracking::get_server_details()['_dl'];
+
+		delete_option( 'home' );
+		$this->assertSame( 'https://example.com/checkout/', $dl );
+	}
+
+	/**
+	 * @testdox Document location stays empty when the request has no host.
+	 */
+	public function test_server_details_document_location_is_empty_without_host(): void {
+		unset( $_SERVER['HTTP_HOST'] );
+		$_SERVER['REQUEST_SCHEME'] = 'https';
+		$_SERVER['REQUEST_URI']    = '/wp-cron.php';
+
+		$this->assertSame( '', WC_Analytics_Tracking::get_server_details()['_dl'] );
+	}
+
+	/**
 	 * The strip removes reserved names and leaves everything else — including
 	 * arbitrary event-specific properties — untouched.
 	 */
