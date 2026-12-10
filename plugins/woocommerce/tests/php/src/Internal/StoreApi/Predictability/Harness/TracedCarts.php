@@ -706,6 +706,16 @@ class TracedCarts {
 					),
 					array( 'update the simple line', 'POST', '/cart/update-item', $update( $simple, 3 ), array( 'kind' => 'update' ) ),
 					array( 'remove the simple line', 'POST', '/cart/remove-item', $remove( $simple ), array( 'kind' => 'remove' ) ),
+					array(
+						'add 10,000 of a product that does not manage stock, above its maximum',
+						'POST',
+						'/cart/add-item',
+						array(
+							'id'       => $simple_b,
+							'quantity' => 10000,
+						),
+						array( 'kind' => 'add_new' ),
+					),
 				),
 			),
 			'guest, a line whose product is unpublished' => array(

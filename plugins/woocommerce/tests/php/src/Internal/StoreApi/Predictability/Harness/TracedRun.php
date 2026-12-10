@@ -4,6 +4,7 @@ declare( strict_types=1 );
 namespace Automattic\WooCommerce\Tests\Internal\StoreApi\Predictability\Harness;
 
 use Automattic\WooCommerce\Internal\StoreApi\Predictability\Model;
+use Automattic\WooCommerce\StoreApi\Utilities\QuantityLimits;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -44,10 +45,10 @@ class TracedRun {
 	public $exchanges = array();
 
 	/**
-	 * The data a client has of each product of the store, by product ID: whether it is sold individually, the product
-	 * it belongs to, and for a variation, its attributes.
+	 * The data a client has of each product of the store, by product ID, as the Store API's product data gives it: its
+	 * add-to-cart limits, the product it belongs to, and for a variation, its attributes.
 	 *
-	 * @var array<int, array{sold_individually: bool, parent: int, attributes: array<string, string>}>
+	 * @var array<int, array{add_to_cart: array{minimum: int|float, maximum: int|float, multiple_of: int|float}, parent: int, attributes: array<string, string>}>
 	 */
 	public $products = array();
 
@@ -150,20 +151,22 @@ class TracedRun {
 	}
 
 	/**
-	 * The data a client has of each product and variation, as the Store API's product responses give it.
+	 * The data a client has of each product and variation, as the Store API's product responses give it: the
+	 * add-to-cart limits come from the same QuantityLimits the product schema reads.
 	 *
 	 * @param \WC_Product[] $products The store's products.
 	 * @return array
 	 */
 	private function product_data( array $products ): array {
-		$data = array();
+		$limits = new QuantityLimits();
+		$data   = array();
 		foreach ( $products as $product ) {
 			foreach ( array_merge( array( $product->get_id() ), $product->get_children() ) as $id ) {
 				$item        = wc_get_product( $id );
 				$data[ $id ] = array(
-					'sold_individually' => $item->is_sold_individually(),
-					'parent'            => $item->get_parent_id(),
-					'attributes'        => $item instanceof \WC_Product_Variation ? $item->get_variation_attributes( false ) : array(),
+					'add_to_cart' => $limits->get_add_to_cart_limits( $item ),
+					'parent'      => $item->get_parent_id(),
+					'attributes'  => $item instanceof \WC_Product_Variation ? $item->get_variation_attributes( false ) : array(),
 				);
 			}
 		}

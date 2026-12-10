@@ -91,7 +91,7 @@ class ModelChecksTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Each change of each kind, alone and inside a batch, returns the line values the model's formulas compute from the previous response, the posted change and the posted product's data, or fails.
+	 * @testdox Each change of each kind, alone and inside a batch, adds above a product's maximum included, returns the line values the model's formulas compute from the previous response, the posted change and the posted product's data, or fails.
 	 * @depends test_serves_the_traced_carts
 	 *
 	 * @param array $traced The traced run.
@@ -189,8 +189,7 @@ class ModelChecksTest extends \WC_Unit_Test_Case {
 		$lines = $this->lines( $before );
 		switch ( $kind ) {
 			case 'add_new':
-				$added                 = $this->posted_product( $request, $products );
-				$lines['items_count'] += ( $products[ $added ]['sold_individually'] ?? false ) ? 1 : (int) $request['quantity'];
+				$lines['items_count'] += $this->within_limits( (int) $request['quantity'], $products[ $this->posted_product( $request, $products ) ]['add_to_cart'] );
 				break;
 			case 'add_existing':
 				$key                                 = $this->line_of( $before, $this->posted_product( $request, $products ) );
@@ -207,6 +206,22 @@ class ModelChecksTest extends \WC_Unit_Test_Case {
 				break;
 		}
 		return $lines;
+	}
+
+	/**
+	 * A posted quantity brought within a product's add-to-cart limits: at most the maximum, at least the minimum, and
+	 * rounded to the multiple. A product sold individually has a maximum of 1.
+	 *
+	 * @param int   $quantity Posted quantity.
+	 * @param array $limits   The product's "add_to_cart" data: minimum, maximum and multiple_of.
+	 * @return int
+	 */
+	private function within_limits( int $quantity, array $limits ): int {
+		if ( $limits['maximum'] ) {
+			$quantity = min( $quantity, $limits['maximum'] );
+		}
+		$quantity = max( $quantity, $limits['minimum'] );
+		return $limits['multiple_of'] > 0 ? (int) ( round( $quantity / $limits['multiple_of'] ) * $limits['multiple_of'] ) : $quantity;
 	}
 
 	/**
