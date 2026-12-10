@@ -2253,6 +2253,152 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should continue through a live catalog across insertions and deletion of the cursor product, counting all current matches.
+	 */
+	public function test_products_query_cursor_scan_of_changing_catalog(): void {
+		$ability     = wp_get_ability( 'woocommerce/products-query' );
+		$add_product = static function ( string $date ): int {
+			$product = \WC_Helper_Product::create_simple_product();
+			$product->set_name( 'Cursor scan product' );
+			$product->set_date_created( $date );
+			return $product->save();
+		};
+
+		$ids = array();
+		for ( $i = 0; $i < 5; ++$i ) {
+			$ids[] = $add_product( '2026-01-02T10:00:00' );
+		}
+		\WC_Helper_Product::create_simple_product();
+		$input = array(
+			'search'   => 'Cursor scan product',
+			'per_page' => 2,
+		);
+
+		$first = $ability->execute( $input );
+		$this->assertSame( array( $ids[4], $ids[3] ), array_column( $first['products'], 'id' ) );
+		$this->assertSame( 5, $first['total'] );
+		$this->assertSame( 3, $first['total_pages'] );
+
+		$add_product( '2026-01-03T10:00:00' );
+		$older  = $add_product( '2026-01-01T10:00:00' );
+		$second = $ability->execute( $input + array( 'cursor' => $first['next_cursor'] ) );
+		$this->assertSame( array( $ids[2], $ids[1] ), array_column( $second['products'], 'id' ) );
+		$this->assertSame( 7, $second['total'] );
+		$this->assertSame( 4, $second['total_pages'] );
+		$this->assertArrayNotHasKey( 'page', $second );
+
+		wc_get_product( $ids[1] )->delete( true );
+		$last = $ability->execute( $input + array( 'cursor' => $second['next_cursor'] ) );
+		$this->assertSame( array( $ids[0], $older ), array_column( $last['products'], 'id' ) );
+		$this->assertSame( 6, $last['total'] );
+		$this->assertSame( 3, $last['total_pages'] );
+		$this->assertArrayNotHasKey( 'next_cursor', $last );
+
+		wc_get_product( $ids[0] )->delete( true );
+		wc_get_product( $older )->delete( true );
+		$empty = $ability->execute( $input + array( 'cursor' => $second['next_cursor'] ) );
+		$this->assertSame( array(), $empty['products'] );
+		$this->assertSame( 4, $empty['total'] );
+		$this->assertArrayNotHasKey( 'next_cursor', $empty );
+	}
+
+	/**
+	 * @testdox Should resume when the last product is deleted before its batch is returned.
+	 */
+	public function test_products_query_cursor_survives_deletion_while_building_response(): void {
+		$ability = wp_get_ability( 'woocommerce/products-query' );
+		$ids     = array();
+		for ( $i = 0; $i < 4; ++$i ) {
+			$ids[] = \WC_Helper_Product::create_simple_product()->get_id();
+		}
+		$delete_anchor = static function ( $result ) use ( $ids ) {
+			wp_delete_post( $ids[2], true );
+			return $result;
+		};
+		add_filter( 'woocommerce_product_object_query', $delete_anchor );
+		try {
+			$first = $ability->execute( array( 'per_page' => 2 ) );
+		} finally {
+			remove_filter( 'woocommerce_product_object_query', $delete_anchor );
+		}
+
+		$this->assertSame( array( $ids[3], $ids[2] ), array_column( $first['products'], 'id' ) );
+		$second = $ability->execute(
+			array(
+				'per_page' => 2,
+				'cursor'   => $first['next_cursor'],
+			)
+		);
+		$this->assertIsArray( $second );
+		$this->assertSame( array( $ids[1], $ids[0] ), array_column( $second['products'], 'id' ) );
+		$this->assertArrayNotHasKey( 'next_cursor', $second );
+	}
+
+	/**
+	 * @testdox Should count all matches just once when continuing a scan.
+	 */
+	public function test_products_query_cursor_counts_only_the_full_catalog(): void {
+		$ability = wp_get_ability( 'woocommerce/products-query' );
+		for ( $i = 0; $i < 4; ++$i ) {
+			$product = \WC_Helper_Product::create_simple_product();
+			$product->set_name( 'Cursor count test' );
+			$product->save();
+		}
+		$input  = array(
+			'search'   => 'Cursor count test',
+			'per_page' => 1,
+		);
+		$first  = $ability->execute( $input );
+		$counts = array();
+		$record = static function ( $sql, $query ) use ( &$counts, $input ) {
+			if ( $input['search'] === $query->get( 's' ) ) {
+				$counts[] = $query->get( 'fields' );
+			}
+			return $sql;
+		};
+		add_filter( 'found_posts_query', $record, 10, 2 );
+		try {
+			$input['per_page'] = 2;
+			$second            = $ability->execute( $input + array( 'cursor' => $first['next_cursor'] ) );
+		} finally {
+			remove_filter( 'found_posts_query', $record );
+		}
+
+		$this->assertSame( array( 'ids' ), $counts );
+		$this->assertCount( 2, $second['products'] );
+		$this->assertSame( 4, $second['total'] );
+		$this->assertSame( 2, $second['total_pages'] );
+		$this->assertArrayHasKey( 'next_cursor', $second );
+	}
+
+	/**
+	 * @testdox Should reject invalid cursors and conflicting paging or single-product requests.
+	 */
+	public function test_products_query_rejects_invalid_cursor_requests(): void {
+		$ability = wp_get_ability( 'woocommerce/products-query' );
+		$product = \WC_Helper_Product::create_simple_product();
+		\WC_Helper_Product::create_simple_product();
+		$first = $ability->execute( array( 'per_page' => 1 ) );
+		foreach ( array(
+			array( 'cursor' => 'invalid' ),
+			array( 'cursor' => str_repeat( 'A', strlen( $first['next_cursor'] ) ) ),
+			array( 'cursor' => base64_encode( '2026-02-31 10:00:00|1' ) ), // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode
+			array(
+				'cursor' => $first['next_cursor'],
+				'page'   => 2,
+			),
+			array(
+				'cursor' => $first['next_cursor'],
+				'id'     => $product->get_id(),
+			),
+		) as $input ) {
+			$error = $ability->execute( $input );
+			$this->assertWPError( $error );
+			$this->assertSame( 400, $error->get_error_data()['status'] );
+		}
+	}
+
+	/**
 	 * @testdox Should return drafts when explicitly filtered by status=draft.
 	 */
 	public function test_products_query_returns_drafts_when_explicitly_requested(): void {
@@ -4886,6 +5032,12 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 		add_filter( 'woocommerce_rest_check_permissions', $can_read, 10, 4 );
 		try {
 			$first      = $ability->execute( array( 'per_page' => 1 ) );
+			$continued  = $ability->execute(
+				array(
+					'per_page' => 1,
+					'cursor'   => $first['next_cursor'],
+				)
+			);
 			$second     = $ability->execute(
 				array(
 					'per_page' => 1,
@@ -4900,6 +5052,8 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 		$this->assertSame( array(), $first['products'] );
 		$this->assertSame( 2, $first['total'] );
 		$this->assertSame( 2, $first['total_pages'] );
+		$this->assertSame( array( $readable_id ), array_column( $continued['products'], 'id' ) );
+		$this->assertArrayNotHasKey( 'next_cursor', $continued );
 		$this->assertSame( array( $readable_id ), array_column( $second['products'], 'id' ) );
 		$this->assertSame( array(), $variations['products'] );
 		$this->assertSame( 1, $variations['total'] );
