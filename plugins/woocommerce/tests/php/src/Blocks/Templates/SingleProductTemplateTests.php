@@ -22,6 +22,24 @@ class SingleProductTemplateTests extends WP_UnitTestCase {
 	}
 
 	/**
+	 * @testdox Should publish the product a product page renders as the woocommerce store's template.
+	 */
+	public function test_render_block_template_publishes_the_product_as_template(): void {
+		$product = \WC_Helper_Product::create_simple_product();
+		$this->go_to( get_permalink( $product->get_id() ) );
+
+		( new SingleProductTemplate() )->render_block_template();
+
+		$this->assertSame(
+			array(
+				'productId' => $product->get_id(),
+				'variation' => null,
+			),
+			wp_interactivity_state( 'woocommerce' )['template'] ?? null
+		);
+	}
+
+	/**
 	 * @testdox Should not update Product Catalog template content so Single Product template logic does not leak into other templates.
 	 */
 	public function test_dont_update_single_product_content_for_other_templates() {
