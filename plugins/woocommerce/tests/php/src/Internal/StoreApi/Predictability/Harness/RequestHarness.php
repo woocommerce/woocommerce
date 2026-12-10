@@ -14,6 +14,10 @@ use Automattic\WooCommerce\Internal\StoreApi\Predictability\Model;
  * when REST requests start are registered again. The request then goes through the REST server's whole serving path,
  * loads the session and cart from storage, and saves them at its end, as WooCommerce does on shutdown.
  *
+ * In a PHP process of its own, the harness also defines REST_REQUEST, so code that reads the constant, such as
+ * wp_is_serving_rest_request(), sees a REST request. Elsewhere it sets the constant only through Constants, because a
+ * PHP constant would stay defined for every later test in the process.
+ *
  * A client keeps what a browser or a headless client keeps between requests: cookies, the Store API nonce or the cart
  * token, and the logged-in user.
  */
@@ -69,18 +73,29 @@ class RequestHarness {
 	private $cookies = array();
 
 	/**
+	 * Whether the harness runs in a PHP process of its own.
+	 *
+	 * @var bool
+	 */
+	private $own_process;
+
+	/**
 	 * Constructor.
 	 *
-	 * @param TraceRecorder|null $recorder Recorder that traces the requests.
+	 * @param TraceRecorder|null $recorder    Recorder that traces the requests.
+	 * @param bool               $own_process Whether the harness runs in a PHP process of its own, which nothing
+	 *                                        else uses after it.
 	 */
-	public function __construct( ?TraceRecorder $recorder = null ) {
-		$this->recorder = $recorder;
+	public function __construct( ?TraceRecorder $recorder = null, bool $own_process = false ) {
+		$this->recorder    = $recorder;
+		$this->own_process = $own_process;
 		$this->new_client( 'none' );
 	}
 
 	/**
 	 * Captures the site's state after bootstrap. A REST request starts without the cart, session and customer that
-	 * the test bootstrap loaded, so those and their callbacks are set aside.
+	 * the test bootstrap loaded, so those and their callbacks are set aside. In a process of its own, it defines
+	 * REST_REQUEST, which WordPress defines before it serves a REST request.
 	 */
 	public function begin(): void {
 		global $wp_filter, $wp_actions, $wp_filters;
@@ -102,6 +117,9 @@ class RequestHarness {
 			'raw'         => $GLOBALS['HTTP_RAW_POST_DATA'] ?? null,
 		);
 
+		if ( $this->own_process && ! defined( 'REST_REQUEST' ) ) {
+			define( 'REST_REQUEST', true );
+		}
 		$this->remove_request_objects_callbacks();
 		$this->remove_test_callbacks();
 		$this->restore_container_instances();
@@ -208,13 +226,13 @@ class RequestHarness {
 		$route = '/wc/store/v1' . $path;
 		$this->start_request();
 
+		$_SERVER['REQUEST_METHOD'] = $method;
+		$_SERVER['REQUEST_URI']    = '/wp-json' . $route;
+		$_SERVER['CONTENT_TYPE']   = 'application/json';
 		foreach ( $this->site_code as $code ) {
 			$code();
 		}
 
-		$_SERVER['REQUEST_METHOD'] = $method;
-		$_SERVER['REQUEST_URI']    = '/wp-json' . $route;
-		$_SERVER['CONTENT_TYPE']   = 'application/json';
 		if ( '' !== $this->client['nonce'] ) {
 			$_SERVER['HTTP_NONCE'] = $this->client['nonce'];
 		}

@@ -1642,6 +1642,10 @@ return array(
 			'file'   => 'includes/wc-conditional-functions.php',
 			'values' => array(),
 		),
+		'is_wc_endpoint_url'            => array(
+			'file'   => 'includes/wc-conditional-functions.php',
+			'values' => array(),
+		),
 		'taxonomy_is_product_attribute' => array(
 			'file'   => 'includes/wc-conditional-functions.php',
 			'values' => array(),

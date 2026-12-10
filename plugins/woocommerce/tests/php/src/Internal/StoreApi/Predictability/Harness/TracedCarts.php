@@ -11,7 +11,9 @@ use Automattic\WooCommerce\Tests\Blocks\Helpers\FixtureData;
  * over carts with simple and variable products, managed stock, products sold individually, taxes off and on, a
  * coupon, calculated shipping, failing requests, a logged-in customer, and a line the server drops when the cart
  * loads. The checkout page holds the checkout block, which makes WooCommerce offer local pickup, and the tax rate
- * has no label, so tax totals fall back to "Tax" or "VAT".
+ * has no label, so tax totals fall back to "Tax" or "VAT". The cart with a coupon and shipping runs on a block theme,
+ * where WooCommerce looks for the checkout block in the theme's templates. Bank transfer, check and cash on delivery
+ * are enabled, so each response works out the payment methods available.
  */
 class TracedCarts {
 
@@ -73,7 +75,7 @@ class TracedCarts {
 		$category    = $fixtures->get_product_category( array( 'name' => 'Traced category' ) );
 		$tag         = $fixtures->get_product_tag( array( 'name' => 'Traced tag' ) );
 		$brand       = $fixtures->get_product_brand( array( 'name' => 'Traced brand' ) );
-		$description = '<!-- wp:paragraph --><p>A <strong>traced</strong> product.</p><!-- /wp:paragraph -->';
+		$description = "<!-- wp:paragraph --><p>A <strong>traced</strong> product.</p><!-- /wp:paragraph -->\n<p>Written in the classic editor.</p>";
 		$common      = array(
 			'description'       => $description,
 			'short_description' => $description,
@@ -204,6 +206,9 @@ class TracedCarts {
 				'amount'        => 1,
 			)
 		);
+		foreach ( array( 'bacs', 'cheque', 'cod' ) as $gateway ) {
+			update_option( 'woocommerce_' . $gateway . '_settings', array( 'enabled' => 'yes' ) );
+		}
 		$fixtures->shipping_add_flat_rate();
 		$fixtures->shipping_add_flat_rate_instance();
 		$default_zone = \WC_Shipping_Zones::get_zone( 0 );
@@ -247,27 +252,39 @@ class TracedCarts {
 	}
 
 	/**
-	 * Serves every traced cart through a harness.
+	 * Serves the traced carts through a harness, each on its theme, and switches back to the site's theme.
 	 *
 	 * @param RequestHarness $harness Harness.
 	 * @param callable|null  $after   Called at the end of each request, before it ends, with its cart and label.
+	 * @param string[]|null  $names   The names of the carts to serve; all of them by default.
 	 */
-	public function run( RequestHarness $harness, ?callable $after = null ): void {
+	public function run( RequestHarness $harness, ?callable $after = null, ?array $names = null ): void {
 		$this->after = $after;
+		$site_theme  = get_stylesheet();
 		foreach ( $this->carts() as $name => $cart ) {
+			if ( null !== $names && ! in_array( $name, $names, true ) ) {
+				continue;
+			}
 			update_option( 'woocommerce_calc_taxes', $cart['taxes'] ? 'yes' : 'no' );
 			update_option( 'woocommerce_tax_display_cart', $cart['taxes'] ? 'incl' : 'excl' );
 			update_option( 'woocommerce_tax_total_display', $cart['taxes'] ? 'itemized' : 'single' );
+			if ( get_stylesheet() !== ( $cart['theme'] ?? $site_theme ) ) {
+				switch_theme( $cart['theme'] ?? $site_theme );
+			}
 			$harness->new_client( $cart['client'], $cart['user'] ? $this->customer_id : 0, $name );
 			$this->cart = null;
 			foreach ( $cart['requests'] as $request ) {
 				$this->serve( $harness, $name, $request );
 			}
 		}
+		if ( get_stylesheet() !== $site_theme ) {
+			switch_theme( $site_theme );
+		}
 	}
 
 	/**
-	 * The traced carts, each with its client, whether its user is logged in, whether taxes are on, and its requests.
+	 * The traced carts, each with its client, whether its user is logged in, whether taxes are on, the theme it runs on
+	 * when not the site's, and its requests.
 	 *
 	 * Each request is a list: label, method, path, body (an array, or a callable that receives the last cart and
 	 * returns the body), and options: "kind", "parts" (the kind of each batch part), or "between" (code run before the
@@ -472,6 +489,7 @@ class TracedCarts {
 				'client'   => 'token',
 				'user'     => false,
 				'taxes'    => true,
+				'theme'    => 'twentytwentytwo',
 				'requests' => array(
 					array( 'read the empty cart', 'GET', '/cart', null ),
 					array(

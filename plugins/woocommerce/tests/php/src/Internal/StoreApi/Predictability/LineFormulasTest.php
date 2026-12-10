@@ -13,9 +13,11 @@ class LineFormulasTest extends \WC_Unit_Test_Case {
 
 	/**
 	 * @testdox Each change of each kind, alone and inside a batch, returns the line values the formulas compute from the previous response, or fails.
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
 	 */
 	public function test_responses_hold_the_values_the_formulas_compute(): void {
-		$run        = TracedRun::get();
+		$run        = TracedRun::get( $this );
 		$mismatches = array();
 		$checked    = array();
 

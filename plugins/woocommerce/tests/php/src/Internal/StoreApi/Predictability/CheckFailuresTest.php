@@ -9,7 +9,6 @@ use Automattic\WooCommerce\Tests\Internal\StoreApi\Predictability\Harness\Reques
 use Automattic\WooCommerce\Tests\Internal\StoreApi\Predictability\Harness\SourceScanner;
 use Automattic\WooCommerce\Tests\Internal\StoreApi\Predictability\Harness\TraceRecorder;
 use Automattic\WooCommerce\Tests\Internal\StoreApi\Predictability\Harness\TracedCarts;
-use Automattic\WooCommerce\Tests\Internal\StoreApi\Predictability\Harness\TracedRun;
 
 /**
  * Each check fails on each kind of unknown it covers, and its message says what is unknown, where it was seen, and
@@ -90,7 +89,7 @@ class CheckFailuresTest extends \WC_Unit_Test_Case {
 		$model = ( new Model() )->get();
 		$model['hooks']['woocommerce_add_cart_item']['in'] = array( 'update' );
 
-		$message = $this->message_about( $this->checks( $model )->trace( TracedRun::get()->recorder ), 'Hook "woocommerce_add_cart_item"' );
+		$message = $this->message_about( $this->checks( $model )->trace( $this->trace( null, array( 'add' ) ) ), 'Hook "woocommerce_add_cart_item"' );
 
 		$this->assertStringContainsString( 'cart/add-item (add_new)', $message );
 	}
@@ -102,7 +101,7 @@ class CheckFailuresTest extends \WC_Unit_Test_Case {
 		$model = ( new Model() )->get();
 		unset( $model['hooks']['woocommerce_remove_cart_item_from_session'] );
 
-		$message = $this->message_about( $this->checks( $model )->trace( TracedRun::get()->recorder ), 'Hook "woocommerce_remove_cart_item_from_session"' );
+		$message = $this->message_about( $this->checks( $model )->trace( $this->trace_carts( array( 'guest, taxes off', 'guest, a line whose product is unpublished' ) ) ), 'Hook "woocommerce_remove_cart_item_from_session"' );
 
 		$this->assertStringContainsString( 'cart/update-item (update) for the cart "guest, a line whose product is unpublished"', $message );
 		$this->assertTellsHowToFix( $message, "'woocommerce_remove_cart_item_from_session' => array( 'in' => array( 'update' ) )" );
@@ -137,7 +136,7 @@ class CheckFailuresTest extends \WC_Unit_Test_Case {
 		$model = ( new Model() )->get();
 		unset( $model['hooks']['woocommerce_before_cart_item_quantity_zero'] );
 
-		$message = $this->message_about( $this->checks( $model )->source( TracedRun::get()->recorder, $this->pluggable() ), 'Hook "woocommerce_before_cart_item_quantity_zero"' );
+		$message = $this->message_about( $this->checks( $model )->source( $this->trace( null, array( 'add', 'update' ) ), $this->pluggable() ), 'Hook "woocommerce_before_cart_item_quantity_zero"' );
 
 		$this->assertStringContainsString( 'WC_Cart::set_quantity() at includes/class-wc-cart.php:', $message );
 		$this->assertStringContainsString( 'cart/update-item (update)', $message );
@@ -151,7 +150,7 @@ class CheckFailuresTest extends \WC_Unit_Test_Case {
 		$model = ( new Model() )->get();
 		unset( $model['pluggable']['wc_tax_enabled'] );
 
-		$message = $this->message_about( $this->checks( $model )->source( TracedRun::get()->recorder, $this->pluggable() ), 'Pluggable function "wc_tax_enabled"' );
+		$message = $this->message_about( $this->checks( $model )->source( $this->trace( null, array( 'add' ) ), $this->pluggable() ), 'Pluggable function "wc_tax_enabled"' );
 
 		$this->assertStringContainsString( 'includes/wc-conditional-functions.php', $message );
 		$this->assertStringContainsString( "'wc_tax_enabled' => array( 'file' => 'includes/wc-conditional-functions.php', 'in' => array(", $message );
@@ -318,6 +317,26 @@ class CheckFailuresTest extends \WC_Unit_Test_Case {
 					$harness->request( 'POST', '/cart/apply-coupon', array( 'code' => $store->coupon ), $options );
 				}
 			}
+		} finally {
+			$harness->end();
+		}
+		return $recorder;
+	}
+
+	/**
+	 * Serves some of the traced carts through a traced harness.
+	 *
+	 * @param string[] $names The names of the carts.
+	 * @return TraceRecorder
+	 */
+	private function trace_carts( array $names ): TraceRecorder {
+		$store = new TracedCarts();
+		$store->create_store();
+		$recorder = new TraceRecorder( new SourceScanner() );
+		$harness  = new RequestHarness( $recorder );
+		$harness->begin();
+		try {
+			$store->run( $harness, null, $names );
 		} finally {
 			$harness->end();
 		}

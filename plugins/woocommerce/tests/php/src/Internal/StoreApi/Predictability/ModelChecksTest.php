@@ -7,6 +7,7 @@ use Automattic\WooCommerce\Internal\StoreApi\Predictability\Model;
 use Automattic\WooCommerce\StoreApi\Schemas\ExtendSchema;
 use Automattic\WooCommerce\StoreApi\StoreApi;
 use Automattic\WooCommerce\Tests\Internal\StoreApi\Predictability\Harness\Checks;
+use Automattic\WooCommerce\Tests\Internal\StoreApi\Predictability\Harness\SourceScanner;
 use Automattic\WooCommerce\Tests\Internal\StoreApi\Predictability\Harness\TracedRun;
 
 /**
@@ -17,29 +18,35 @@ class ModelChecksTest extends \WC_Unit_Test_Case {
 
 	/**
 	 * @testdox Every hook and setting the Store API cart routes run over the traced carts is in the model.
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
 	 */
 	public function test_trace_check(): void {
-		$messages = $this->checks()->trace( TracedRun::get()->recorder );
+		$messages = $this->checks()->trace( TracedRun::get( $this )->recorder );
 
 		$this->assertSame( array(), $messages, Checks::report( 'trace check', $messages ) );
 	}
 
 	/**
 	 * @testdox Every hook, setting and pluggable function written in the WooCommerce code the cart routes run is in the model.
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
 	 */
 	public function test_static_check(): void {
-		$run       = TracedRun::get();
+		$run       = TracedRun::get( $this );
 		$pluggable = $run->scanner->pluggable_functions( $run->scanner->php_files( array( 'includes', 'src' ) ) );
-		$messages  = $this->checks()->source( $run->recorder, $pluggable );
+		$messages  = ( new Checks( ( new Model() )->get(), $run->scanner ) )->source( $run->recorder, $pluggable );
 
 		$this->assertSame( array(), $messages, Checks::report( 'static check', $messages ) );
 	}
 
 	/**
 	 * @testdox Every WooCommerce callback on a hook the model knows, and every WordPress callback on one that can change a line value, is reviewed.
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
 	 */
 	public function test_callback_check(): void {
-		$messages = array_values( TracedRun::get()->callback_findings );
+		$messages = array_values( TracedRun::get( $this )->callback_findings );
 
 		$this->assertSame( array(), $messages, Checks::report( 'callback check', $messages ) );
 	}
@@ -66,7 +73,7 @@ class ModelChecksTest extends \WC_Unit_Test_Case {
 	 * @testdox The model lists exactly the product classes WooCommerce declares.
 	 */
 	public function test_product_class_check(): void {
-		$scanner  = TracedRun::get()->scanner;
+		$scanner  = new SourceScanner();
 		$messages = $this->checks()->product_classes( $scanner->class_parents( $scanner->php_files( array( 'includes', 'src' ) ) ) );
 
 		$this->assertSame( array(), $messages, Checks::report( 'product-class check', $messages ) );
@@ -87,7 +94,7 @@ class ModelChecksTest extends \WC_Unit_Test_Case {
 	 * @return Checks
 	 */
 	private function checks(): Checks {
-		return new Checks( ( new Model() )->get(), TracedRun::get()->scanner );
+		return new Checks( ( new Model() )->get(), new SourceScanner() );
 	}
 
 	/**
