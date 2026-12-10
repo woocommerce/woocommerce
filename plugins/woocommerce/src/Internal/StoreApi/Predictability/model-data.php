@@ -1862,6 +1862,10 @@ return array(
 			'file'   => 'includes/wc-conditional-functions.php',
 			'values' => array(),
 		),
+		'wc_prices_include_tax'         => array(
+			'file'   => 'includes/wc-conditional-functions.php',
+			'values' => array(),
+		),
 		'wc_shipping_enabled'           => array(
 			'file'   => 'includes/wc-conditional-functions.php',
 			'values' => array(),
