@@ -23,6 +23,7 @@ final class PlaywrightRunner {
 	const DEFAULT_TIMEOUT_SECONDS = 3300;
 	const KILL_AFTER_SECONDS      = 240;
 	const TIMEOUT_EXIT_CODE       = 124;
+	const KILLED_EXIT_CODE        = 137;
 	const TIMEOUT_TEST_NAME       = 'WooCommerce core test suite exceeded its execution limit';
 	const PROJECTS                = array( 'qit-e2e', 'qit-api' );
 
@@ -59,9 +60,10 @@ final class PlaywrightRunner {
 
 		echo "Running command: {$command}\n";
 
+		$started_at = time();
 		passthru( $command, $exit_code );
 
-		if ( $execution_plan['soft_timeout'] && self::TIMEOUT_EXIT_CODE === $exit_code ) {
+		if ( $execution_plan['soft_timeout'] && self::is_timeout( $exit_code, time() - $started_at, $timeout_seconds ) ) {
 			$ctrf_path = dirname( __DIR__, 3 ) . '/test-results/ctrf-report.json';
 			self::mark_timeout( $ctrf_path, $timeout_seconds );
 			printf(
@@ -71,6 +73,20 @@ final class PlaywrightRunner {
 		}
 
 		return $exit_code;
+	}
+
+	/**
+	 * Whether `timeout` stopped Playwright: 124 after SIGINT, or 137 when Playwright ignored it and `--kill-after`
+	 * sent SIGKILL. A 137 before the limit is some other kill, such as the OOM killer, not a timeout.
+	 *
+	 * @param int $exit_code       Exit code of the `timeout` command.
+	 * @param int $elapsed_seconds Seconds the command ran.
+	 * @param int $timeout_seconds Seconds before the soft timeout stops Playwright.
+	 * @return bool
+	 */
+	public static function is_timeout( int $exit_code, int $elapsed_seconds, int $timeout_seconds ): bool {
+		return self::TIMEOUT_EXIT_CODE === $exit_code
+			|| ( self::KILLED_EXIT_CODE === $exit_code && $elapsed_seconds >= $timeout_seconds );
 	}
 
 	/**

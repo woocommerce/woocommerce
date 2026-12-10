@@ -1,7 +1,7 @@
 <?php
 /**
  * Plugin Name: WooCommerce E2E Test Helper
- * Description: Port of WooCommerce Core's always-on E2E helper: cookie-driven filter overrides, synchronous Action Scheduler processing, and REST routes for feature flags, options and theme switching.
+ * Description: Port of WooCommerce Core's always-on E2E helper: synchronous Action Scheduler processing, and REST routes for feature flags, options and theme switching.
  *
  * Ported from `tests/e2e/test-plugins/woocommerce-e2e-test-helper`, which
  * wp-env auto-activates for every run through the `.wp-env.e2e.json` "plugins"
@@ -16,7 +16,9 @@
  * extension alongside this, mu-plugins load first, and a name collision would
  * fatal the extension under test and be reported as its fault. It also leaves
  * out parts of that plugin, such as the Back in Stock mail short-circuit; port
- * them when a listed spec needs them.
+ * them when a listed spec needs them. The `e2e-filters` cookie setter is left out
+ * on purpose: it lets any visitor add filters, so it needs a hook allowlist
+ * before a listed spec can use `setFilterValue()`.
  *
  * Includes the `e2e-options` routes of `test-helper-apis.php`, which only the
  * API package loads.
@@ -27,71 +29,6 @@
  */
 
 declare(strict_types=1);
-
-/*
- * -----------------------------------------------------------------------------
- * Filter setter
- * -----------------------------------------------------------------------------
- *
- * Registers WordPress filters from an 'e2e-filters' cookie, so a spec can override
- * filtered values on the fly. The cookie is a JSON map of hook => spec:
- *
- *     { "woocommerce_system_timeout": 10 }
- *
- * A spec may instead name a callback and/or priority:
- *
- *     { "woocommerce_enable_deathray": { "callback": "__return_false", "priority": 20 } }
- *
- * or a literal value with a priority:
- *
- *     { "woocommerce_default_username": { "value": "Geoffrey", "priority": 20 } }
- */
-
-/**
- * Read the `e2e-filters` cookie and register the filters it describes.
- */
-function qit_e2e_apply_cookie_filters(): void {
-	if ( ! isset( $_COOKIE['e2e-filters'] ) ) {
-		return;
-	}
-
-	// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.MissingUnslash
-	$filters = json_decode( $_COOKIE['e2e-filters'], true );
-
-	if ( ! is_array( $filters ) ) {
-		return;
-	}
-
-	foreach ( $filters as $hook => $spec ) {
-		$priority = isset( $spec['priority'] ) && is_int( $spec['priority'] )
-			? $spec['priority']
-			: 10;
-
-		unset( $value, $callback );
-
-		if ( ! is_array( $spec ) ) {
-			$value = $spec;
-		} elseif ( isset( $spec['value'] ) ) {
-			$value = $spec['value'];
-		}
-
-		if ( isset( $value ) ) {
-			$callback = function () use ( $value ) {
-				return $value;
-			};
-		}
-
-		if ( is_array( $spec ) && isset( $spec['callback'] ) && is_string( $spec['callback'] ) ) {
-			$callback = $spec['callback'];
-		}
-
-		if ( isset( $callback ) ) {
-			add_filter( $hook, $callback, $priority );
-		}
-	}
-}
-
-qit_e2e_apply_cookie_filters();
 
 /*
  * -----------------------------------------------------------------------------

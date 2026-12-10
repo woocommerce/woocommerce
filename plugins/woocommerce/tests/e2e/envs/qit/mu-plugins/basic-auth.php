@@ -18,10 +18,10 @@ declare(strict_types=1);
  * @param int|false $user The user ID found so far, if any.
  * @return int|false|null
  */
-function json_basic_auth_handler( $user ) {
-	global $wp_json_basic_auth_error;
+function qit_e2e_json_basic_auth_handler( $user ) {
+	global $wp_qit_e2e_json_basic_auth_error;
 
-	$wp_json_basic_auth_error = null;
+	$wp_qit_e2e_json_basic_auth_error = null;
 
 	// Don't authenticate twice.
 	if ( ! empty( $user ) ) {
@@ -45,22 +45,22 @@ function json_basic_auth_handler( $user ) {
 	 * recursion and a stack overflow unless the current function is removed from the determine_current_user
 	 * filter during authentication.
 	 */
-	remove_filter( 'determine_current_user', 'json_basic_auth_handler', 20 );
+	remove_filter( 'determine_current_user', 'qit_e2e_json_basic_auth_handler', 20 );
 
 	$user = wp_authenticate( $username, $password );
 
-	add_filter( 'determine_current_user', 'json_basic_auth_handler', 20 );
+	add_filter( 'determine_current_user', 'qit_e2e_json_basic_auth_handler', 20 );
 
 	if ( is_wp_error( $user ) ) {
-		$wp_json_basic_auth_error = $user;
+		$wp_qit_e2e_json_basic_auth_error = $user;
 		return null;
 	}
 
-	$wp_json_basic_auth_error = true;
+	$wp_qit_e2e_json_basic_auth_error = true;
 
 	return $user->ID;
 }
-add_filter( 'determine_current_user', 'json_basic_auth_handler', 20 );
+add_filter( 'determine_current_user', 'qit_e2e_json_basic_auth_handler', 20 );
 
 /**
  * Report the Basic Authentication result to the REST API.
@@ -68,14 +68,14 @@ add_filter( 'determine_current_user', 'json_basic_auth_handler', 20 );
  * @param WP_Error|null|true $error The authentication error so far, if any.
  * @return WP_Error|null|true
  */
-function json_basic_auth_error( $error ) {
+function qit_e2e_json_basic_auth_error( $error ) {
 	// Passthrough other errors.
 	if ( ! empty( $error ) ) {
 		return $error;
 	}
 
-	global $wp_json_basic_auth_error;
+	global $wp_qit_e2e_json_basic_auth_error;
 
-	return $wp_json_basic_auth_error;
+	return $wp_qit_e2e_json_basic_auth_error;
 }
-add_filter( 'rest_authentication_errors', 'json_basic_auth_error' );
+add_filter( 'rest_authentication_errors', 'qit_e2e_json_basic_auth_error' );

@@ -27,6 +27,11 @@ add_action(
 			return;
 		}
 
+		// Without GD, imagecreatetruecolor() would fatal every request and the extension under test would get the blame.
+		if ( ! function_exists( 'imagecreatetruecolor' ) ) {
+			return;
+		}
+
 		require_once ABSPATH . 'wp-admin/includes/image.php';
 
 		$uploads = wp_upload_dir();
