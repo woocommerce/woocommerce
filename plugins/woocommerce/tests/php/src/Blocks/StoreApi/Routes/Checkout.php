@@ -3654,14 +3654,42 @@ class Checkout extends \WP_Test_REST_TestCase {
 		wc_get_order( $order->get_id() );
 		\WC_Helper_Order::set_status_behind_cache( $order->get_id(), $status );
 		$payments_before = did_action( 'woocommerce_store_api_checkout_order_processed' );
+		$paid_status     = null;
+		add_action(
+			'woocommerce_store_api_checkout_order_processed',
+			function ( $paid_order ) use ( &$paid_status ) {
+				$paid_status = $paid_order->get_status();
+			},
+			1
+		);
 
 		$response = $this->dispatch_pay_for_order_request( $order );
 
 		$this->assertSame( $expect_paid, did_action( 'woocommerce_store_api_checkout_order_processed' ) > $payments_before, 'Payment step reached: ' . print_r( $response->get_data(), true ) );
-		if ( ! $expect_paid ) {
+		if ( $expect_paid ) {
+			$this->assertSame( $status, $paid_status, 'The payment step should get the order as read after the wait, not the stale copy.' );
+		} else {
 			$this->assertSame( 400, $response->get_status() );
 			$this->assertSame( 'invalid_order_update_status', $response->get_data()['code'] );
 		}
+	}
+
+	/**
+	 * @testdox Existing order payment takes no payment when the order was deleted while it waited.
+	 */
+	public function test_checkout_order_stops_when_order_was_deleted_while_waiting(): void {
+		global $wpdb;
+
+		$order = $this->create_pay_for_order_with_shipping_address();
+		wc_get_order( $order->get_id() );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$wpdb->delete( \Automattic\WooCommerce\Utilities\OrderUtil::get_table_for_orders(), array( \Automattic\WooCommerce\Utilities\OrderUtil::custom_orders_table_usage_is_enabled() ? 'id' : 'ID' => $order->get_id() ) );
+		$payments_before = did_action( 'woocommerce_store_api_checkout_order_processed' );
+
+		$response = $this->dispatch_pay_for_order_request( $order );
+
+		$this->assertTrue( $response->is_error(), 'A deleted order cannot be paid: ' . print_r( $response->get_data(), true ) );
+		$this->assertSame( $payments_before, did_action( 'woocommerce_store_api_checkout_order_processed' ), 'A deleted order must not reach the payment step.' );
 	}
 
 	/**

@@ -251,6 +251,28 @@ class WC_Form_Handler_Test extends WC_Unit_Test_Case {
 
 		$this->assertNull( $result['redirect'], 'Only an order that moved past payment goes to the order received page.' );
 		$this->assertSame( $expect_paid, $result['processed'] );
+		if ( $expect_paid ) {
+			$this->assertSame( $status, $result['paid_status'], 'The payment step should get the order as read after the wait, not the stale copy.' );
+		}
+	}
+
+	/**
+	 * @testdox pay_action() takes no payment when the order was deleted while it waited.
+	 *
+	 * @covers WC_Form_Handler::pay_action()
+	 */
+	public function test_pay_action_stops_when_order_was_deleted_while_waiting(): void {
+		global $wpdb;
+
+		$order = $this->create_customer_order_for_pay_action();
+		wc_get_order( $order->get_id() );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$wpdb->delete( Automattic\WooCommerce\Utilities\OrderUtil::get_table_for_orders(), array( Automattic\WooCommerce\Utilities\OrderUtil::custom_orders_table_usage_is_enabled() ? 'id' : 'ID' => $order->get_id() ) );
+
+		$result = $this->run_pay_action( $order, $order->get_order_key() );
+
+		$this->assertNull( $result['redirect'] );
+		$this->assertFalse( $result['processed'], 'A deleted order must not reach the payment step.' );
 	}
 
 	/**
@@ -267,6 +289,21 @@ class WC_Form_Handler_Test extends WC_Unit_Test_Case {
 
 		$this->assertNull( $result['redirect'] );
 		$this->assertFalse( $result['processed'], 'A shopper who no longer owns the order must not pay it.' );
+	}
+
+	/**
+	 * @testdox pay_action() takes no order lock when the order belongs to another customer.
+	 *
+	 * @covers WC_Form_Handler::pay_action()
+	 */
+	public function test_pay_action_takes_no_lock_for_another_customers_order(): void {
+		$order = $this->create_customer_order_for_pay_action();
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'customer' ) ) );
+
+		$result = $this->run_pay_action( $order, $order->get_order_key() );
+
+		$this->assertFalse( $result['processed'] );
+		$this->assertFalse( get_option( OrderController::ORDER_LOCK_OPTION_PREFIX . $order->get_id() ), 'Another customer must not lock the order.' );
 	}
 
 	/**
@@ -1994,7 +2031,7 @@ class WC_Form_Handler_Test extends WC_Unit_Test_Case {
 	 *
 	 * @param WC_Order $order     Order to pay.
 	 * @param string   $order_key Order key to post.
-	 * @return array{redirect: string|null, processed: bool} Where pay_action() redirected, and whether it reached the payment step.
+	 * @return array{redirect: string|null, processed: bool, paid_status: string|null} Where pay_action() redirected, whether it reached the payment step, and the status of the order it went on with.
 	 */
 	private function run_pay_action( WC_Order $order, string $order_key ): array {
 		global $wp;
@@ -2004,9 +2041,11 @@ class WC_Form_Handler_Test extends WC_Unit_Test_Case {
 		$_REQUEST['woocommerce-pay-nonce'] = wp_create_nonce( 'woocommerce-pay' );
 		$wp->query_vars['order-pay']       = $order->get_id();
 
-		$processed = false;
-		$on_pay    = function () use ( &$processed ) {
-			$processed = true;
+		$processed   = false;
+		$paid_status = null;
+		$on_pay      = function ( $paid_order ) use ( &$processed, &$paid_status ) {
+			$processed   = true;
+			$paid_status = $paid_order->get_status();
 		};
 		add_action( 'woocommerce_before_pay_action', $on_pay );
 
@@ -2035,8 +2074,9 @@ class WC_Form_Handler_Test extends WC_Unit_Test_Case {
 		}
 
 		return array(
-			'redirect'  => $redirect,
-			'processed' => $processed,
+			'redirect'    => $redirect,
+			'processed'   => $processed,
+			'paid_status' => $paid_status,
 		);
 	}
 
