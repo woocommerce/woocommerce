@@ -302,15 +302,15 @@ Before adding or changing motion (transitions, animations, layout changes) in bl
 
 Prefer Core Block Supports. For explicit style generation, use `wp_style_engine_get_styles()`. Avoid new `StyleAttributesUtils` usages; migrate existing ones when touched, preserving rendered styles.
 
-### `block.json` Attribute Defaults
+In `block.json`, declare styling options such as `fontSize`, `borderColor`, and `textColor` only under `supports`.
 
-Never include styling options such as `fontSize`, `borderColor`, `textColor`... as block attributes. They should only be listed under `supports`.
+### `block.json` Styling Attribute Defaults
 
-Do not add `default` values to block attributes in `block.json`.
+Keep `default` values for styling attributes out of `block.json`.
 
-- Default attribute values can be indistinguishable from missing attributes when parsed, especially when the default value is not serialized into saved block markup.
-- Defaults can create subtle conflicts with `theme.json`, block supports, editor controls, deprecations, and migrations.
-- During implementation or review, flag any newly inserted `default` in `block.json`.
+- WordPress can omit default-valued styling attributes from saved block markup, making an explicit style choice indistinguishable from an omitted value when the block is parsed.
+- Styling attribute defaults can conflict with `theme.json`, block supports, and editor controls. They can also affect block deprecations and migrations.
+- During implementation or review, flag new `default` values for styling attributes in `block.json`.
 
 ### `block.json` Field Types
 

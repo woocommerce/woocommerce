@@ -8,6 +8,8 @@ declare( strict_types=1 );
 namespace Automattic\WooCommerce\Tests\Internal\Abilities\Domain;
 
 use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
+use Automattic\WooCommerce\Abilities\AfterSaveContext;
+use Automattic\WooCommerce\Abilities\ValidationContext;
 use Automattic\WooCommerce\Internal\Abilities\Ability;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ProductAttributeCreate;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ProductTermCreate;
@@ -842,16 +844,17 @@ class ProductTermWritesTest extends WC_Unit_Test_Case {
 					array(
 						'resource'  => 'product_term',
 						'namespace' => 'test-ext',
-						'callback'  => static fn( \WP_Term $term ) => 'Refused' === $term->name ? new \WP_Error( 'refused', 'This name is refused.' ) : null,
+						'callback'  => static fn( ValidationContext $context ) => 'Refused' === $context->object()->name ? new \WP_Error( 'refused', 'This name is refused.' ) : null,
 					)
 				);
 				ExtensibleAbilities::register_after_save(
 					array(
 						'resource'  => 'product_term',
 						'namespace' => 'test-ext',
-						'callback'  => static function ( array $saved, array $context ) {
+						'callback'  => static function ( AfterSaveContext $context ) {
+							$saved = $context->saved();
 							foreach ( $saved as $term ) {
-								$label = $context['fields'][ $term ]['label'] ?? null;
+								$label = $context->sent( $term )['label'] ?? null;
 								if ( 'fail' === $label ) {
 									return new \WP_Error( 'sync_failed', 'The after-save callback failed.' );
 								}

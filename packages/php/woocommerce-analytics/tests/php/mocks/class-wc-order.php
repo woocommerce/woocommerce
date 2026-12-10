@@ -60,6 +60,13 @@ if ( ! class_exists( 'WC_Order' ) ) {
 		public $saves = 0;
 
 		/**
+		 * Hash of the cart the order was made from.
+		 *
+		 * @var string
+		 */
+		private $cart_hash = '';
+
+		/**
 		 * Set order ID for testing.
 		 *
 		 * @param int $id Order ID.
@@ -204,6 +211,24 @@ if ( ! class_exists( 'WC_Order' ) ) {
 		 */
 		public function set_items( $items ) {
 			$this->items = $items;
+		}
+
+		/**
+		 * Get the hash of the cart the order was made from.
+		 *
+		 * @return string
+		 */
+		public function get_cart_hash() {
+			return $this->cart_hash;
+		}
+
+		/**
+		 * Set the hash of the cart the order was made from.
+		 *
+		 * @param string $cart_hash Cart hash.
+		 */
+		public function set_cart_hash( $cart_hash ) {
+			$this->cart_hash = $cart_hash;
 		}
 
 		/**

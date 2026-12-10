@@ -20,9 +20,9 @@ defined( 'ABSPATH' ) || exit;
  * `woocommerce_extensible_abilities_init` action, which fires after. An ability that formats an
  * object of that resource returns the field values under
  * `extensions.<namespace>.<field>`, and lists the fields in its output schema.
- * An ActionableAbility writes the same `extensions` input to the fields that
- * have an `input_schema`, runs the validators of the resource, and saves
- * the object one time.
+ * An ActionableAbility checks and stages the same `extensions` input on the fields
+ * that have an `input_schema`, runs the validators of the resource, saves
+ * the object one time, and then runs the after-save writes of the fields.
  * An extension also registers a query filter, which the list ability of the
  * resource accepts under `filters.extensions.<namespace>.<filter>`.
  * And it registers an order email that the order-send-email ability can send.
@@ -62,6 +62,13 @@ class ExtensibleAbilities {
 	 * @var array<string, array<int, array<string, mixed>>>
 	 */
 	private static array $after_save = array();
+
+	/**
+	 * After-complete callbacks keyed by resource.
+	 *
+	 * @var array<string, array<int, array<string, mixed>>>
+	 */
+	private static array $after_complete = array();
 
 	/**
 	 * Prime callbacks keyed by resource.
@@ -178,12 +185,13 @@ class ExtensibleAbilities {
 	 * Call it inside the `woocommerce_extensible_abilities_init` action. A call after that action is refused.
 	 * The resource must be registered with `register_resource()` in the earlier `woocommerce_extensible_abilities_resources_init` action.
 	 * A field declares `get_callback` and `output_schema` to be readable, and `input_schema` to be writable.
-	 * A `set_callback` is optional on a writable field, and it is refused without `input_schema`.
+	 * A writable field can have three callbacks, which run in this order: `validate_callback` checks the
+	 * value, `stage_callback` puts it on the object in memory, and `after_save_callback` writes it after
+	 * the save. Each one is optional, and each one is refused without `input_schema`.
 	 *
-	 * There are two kinds of writable field. A field kept on a `WC_Data` object, such as a meta value, has a
-	 * `set_callback` that stages the value, and Core saves it with the object. A field kept elsewhere, such
-	 * as a row in a table of the extension or the meta of a term, has no `set_callback`: an after-save
-	 * callback that register_after_save() adds writes the value from `$context['fields']`.
+	 * A field kept on the object, such as a meta value of a `WC_Data` object, has a `stage_callback`, and
+	 * Core saves the value with the object. A field kept elsewhere, such as a row in a table of the
+	 * extension or the meta of a term, has an `after_save_callback`, which gets the saved object and its ID.
 	 *
 	 * @since 11.3.0
 	 *
@@ -208,7 +216,10 @@ class ExtensibleAbilities {
 	 *                                  the resource returns them, such as `simple` and `subscription` for a product,
 	 *                                  `line_item`, `shipping`, `fee` and `coupon` for an order item or `product_brand`
 	 *                                  for a term. The abilities leave the field out of the other objects, and an ability
-	 *                                  that writes the resource refuses a write to them. Omit it for every type: an
+	 *                                  that writes the resource refuses a write to them. The write is checked against the
+	 *                                  type after Core's changes and before any field is staged, so a type that a
+	 *                                  `stage_callback` sets does not count. A rule about the final type goes in a
+	 *                                  validator. Omit it for every type: an
 	 *                                  `order_item` field without it is then read on product, shipping, fee and coupon
 	 *                                  lines, so its `get_callback` must accept each of them.
 	 *     @type callable $get_callback Optional. Receives the object and the entry that the prime callback of the
@@ -238,24 +249,38 @@ class ExtensibleAbilities {
 	 *                                  nullable value uses `[{"type":"string"},{"type":"null"}]` as its `anyOf`.
 	 *                                  Core publishes it as declared. A value can be null only where it declares
 	 *                                  null.
-	 *     @type callable $set_callback Optional. Receives the object and the value, and changes the object
-	 *                                  in memory, when an ability creates or updates the object. It returns a
-	 *                                  WP_Error to reject the value, and then nothing is saved. It also runs
-	 *                                  after Core refuses another value of the primary object. It needs
-	 *                                  `input_schema`. Without it, Core only checks the value against
-	 *                                  `input_schema`, and validators and after-save callbacks read it from
-	 *                                  `$context['fields']`. Rules:
+	 *     @type callable $validate_callback Optional. Receives the object and the value, before any field is
+	 *                                  staged and before the validators of the resource, when an ability
+	 *                                  creates or updates the object. It returns a WP_Error to refuse the
+	 *                                  value, and then nothing is saved and the field's other callbacks do not
+	 *                                  run. It holds every rule on the value of the field. It only reads: it
+	 *                                  does not change the object, save, send email or make HTTP requests.
+	 *     @type callable $stage_callback Optional. Receives the object and the value, and changes the object in
+	 *                                  memory, after the `validate_callback` of every field. It also runs after
+	 *                                  Core refuses another value of the primary object. It can return a
+	 *                                  WP_Error to refuse the value, but a rule on the value belongs in
+	 *                                  `validate_callback`. Without a `stage_callback` or an `after_save_callback`,
+	 *                                  Core only checks the value against `input_schema`, and validators and save callbacks
+	 *                                  read it with the `sent()` method of their context. Rules:
 	 *                                  1. It only sets values in memory. It does not save, send email
 	 *                                     or make HTTP requests.
-	 *                                  2. It receives the value already cast to `input_schema`.
-	 *                                  3. A null value, where `input_schema` declares null, deletes the value
+	 *                                  2. A null value, where `input_schema` declares null, deletes the value
 	 *                                     of the field.
-	 *                                  4. It writes one object: the one it receives. Data that a
+	 *                                  3. It writes one object: the one it receives. Data that a
 	 *                                     write must keep on another object, such as a price range
 	 *                                     that a variable parent derives from its variations, is
-	 *                                     written by an after-save callback that register_after_save()
-	 *                                     adds. It runs once per call, after every object is saved,
-	 *                                     still inside the save of the ability.
+	 *                                     written by a callback that register_after_save() adds.
+	 *     @type callable $after_save_callback Optional. Receives the saved object and the value, after every
+	 *                                  object of the call is saved, inside the transaction of the ability and
+	 *                                  before the callbacks that register_after_save() adds. The object has its ID, also on a create. It writes the
+	 *                                  value where Core does not save it with the object. It does not validate,
+	 *                                  because the save hooks have already fired. A WP_Error or a thrown
+	 *                                  exception rolls back every save of the call, so it is for a failed
+	 *                                  write, such as a database error. It must not send email or make HTTP
+	 *                                  requests, because a rollback does not reach outside the database. It
+	 *                                  does not run for an object that the call deleted or trashed.
+	 *
+	 *                                  Every callback receives the value already cast to `input_schema`.
 	 * }
 	 */
 	public static function register_field( array $args ): void {
@@ -291,8 +316,9 @@ class ExtensibleAbilities {
 			);
 			return;
 		}
-		$readable = isset( $args['get_callback'] ) || isset( $args['output_schema'] );
-		$writable = isset( $args['set_callback'] ) || isset( $args['input_schema'] );
+		$readable  = isset( $args['get_callback'] ) || isset( $args['output_schema'] );
+		$callbacks = array_intersect_key( $args, array_flip( array( 'validate_callback', 'stage_callback', 'after_save_callback' ) ) );
+		$writable  = ! empty( $callbacks ) || isset( $args['input_schema'] );
 		if ( ! $readable && ! $writable ) {
 			wc_doing_it_wrong( __METHOD__, 'A field needs "get_callback" and "output_schema", "input_schema", or both.', '11.4.0' );
 			return;
@@ -312,12 +338,14 @@ class ExtensibleAbilities {
 			}
 		}
 		if ( $writable ) {
-			if ( isset( $args['set_callback'] ) && ! is_callable( $args['set_callback'] ) ) {
-				wc_doing_it_wrong( __METHOD__, 'The "set_callback" argument must be callable.', '11.4.0' );
-				return;
+			foreach ( $callbacks as $key => $callback ) {
+				if ( ! is_callable( $callback ) ) {
+					wc_doing_it_wrong( __METHOD__, sprintf( 'The "%s" argument must be callable.', $key ), '11.5.0' );
+					return;
+				}
 			}
 			if ( ! is_array( $args['input_schema'] ?? null ) || ! self::input_schema_has_type( $args['input_schema'] ) ) {
-				wc_doing_it_wrong( __METHOD__, 'A field with a "set_callback" needs an "input_schema". The "input_schema" argument must be an array with one "type" name, or with an "anyOf" where each branch has one "type" name. For a nullable field, use an "anyOf" with a {"type":"null"} branch instead of a list of types.', '11.4.0' );
+				wc_doing_it_wrong( __METHOD__, 'A field with a "validate_callback", "stage_callback" or "after_save_callback" needs an "input_schema". The "input_schema" argument must be an array with one "type" name, or with an "anyOf" where each branch has one "type" name. For a nullable field, use an "anyOf" with a {"type":"null"} branch instead of a list of types.', '11.4.0' );
 				return;
 			}
 		}
@@ -690,7 +718,7 @@ class ExtensibleAbilities {
 	 * Call it inside the `woocommerce_extensible_abilities_init` action. Validators
 	 * run only when the `extensible_abilities` feature is on.
 	 *
-	 * Use a field `set_callback` to refuse a bad value of one field. It runs
+	 * Use a field `validate_callback` to refuse a bad value of one field. It runs
 	 * only when the input sends that field. Use a validator to refuse a change as
 	 * a whole. It runs on every change of the resource, also when the input sends
 	 * no extension fields. For example, a validator refuses a product change that
@@ -706,27 +734,12 @@ class ExtensibleAbilities {
 	 *
 	 *     @type string   $resource  Resource that an ActionableAbility changes, such as `product`.
 	 *     @type string   $namespace Slug of the extension that owns the validator, such as `subscriptions`.
-	 *     @type callable $callback  Receives the changed object and `array $context`, after Core's changes and
-	 *                               the field callbacks, before the one save.
-	 *                               `$context['ability']` is the name of the ability, such as
-	 *                               `woocommerce/product-update`.
-	 *                               `$context['primary']` is the primary object of the call. It differs from the
-	 *                               changed object when the object is a variation that the call saves through
-	 *                               its parent. On product-create that parent is not saved yet, so the variation
-	 *                               has no parent ID and a rule reads the parent from here.
-	 *                               `$context['deleting']` is true when the call deletes or trashes the object,
-	 *                               such as a variation of a deleted parent, or an item with `delete` in the
-	 *                               `variations` input. `$context['objects']` is every object the call saves,
-	 *                               the primary object first, with the field writes of all of them applied, so
-	 *                               a rule can compare a variation with the other variations of the same call.
-	 *                               `$context['objects_to_delete']` is every object the call deletes or
-	 *                               trashes. `$context['fields']` is keyed by object: `$context['fields'][ $object ]`
-	 *                               is the `field => value` pairs that the call sent for that object, as
-	 *                               register_after_save() describes. Read it for a value that no `set_callback`
-	 *                               stores on the object. A validator checks the final state of the object,
-	 *                               also when the call sent none of its fields. It returns a WP_Error to refuse the change, and then nothing is
-	 *                               saved. The other validators still run, and the client gets every refusal in
-	 *                               one error. The client sees the code prefixed with the namespace, as
+	 *     @type callable $callback  Receives a ValidationContext, after Core's changes and the field callbacks,
+	 *                               before the one save. The context gives the changed object, the call it
+	 *                               belongs to and the fields the call sent. A validator checks the final state of
+	 *                               the object, also when the call sent none of its fields. It returns a WP_Error
+	 *                               to refuse the change, and then nothing is saved. The other validators still
+	 *                               run, and the client gets every refusal in one error. The client sees the code prefixed with the namespace, as
 	 *                               `<namespace>:<code>`. A code that another validator in the same namespace
 	 *                               already used gets a numeric suffix, as `<namespace>:<code>:2`. The error
 	 *                               gets the namespace in its data, and the 400 status when it has no status.
@@ -737,6 +750,10 @@ class ExtensibleAbilities {
 	 *                               their old values. Rules:
 	 *                               1. It only reads. It does not change the object, save, send email or
 	 *                                  make HTTP requests.
+	 *                               2. It sees the object before the save. A listener that changes the object
+	 *                                  during the save, such as one on `woocommerce_before_product_object_save`,
+	 *                                  is outside its check. A register_after_save() callback sees the stored
+	 *                                  object and can still refuse the change.
 	 * }
 	 */
 	public static function register_validator( array $args ): void {
@@ -752,11 +769,12 @@ class ExtensibleAbilities {
 	 * objects, still inside the save. It runs once per call, after every object
 	 * of the call is saved and has an ID, and writes what the saved objects imply
 	 * elsewhere, such as the price range a variable parent derives from its
-	 * variations, or a row in a table of the extension. "Save" means the save of
+	 * variations. A value of one field kept outside the object goes in the
+	 * `after_save_callback` of the field instead. "Save" means the save of
 	 * the whole call, not of one object. Its writes are part of the save, and the
 	 * callback can refuse the change. The writes roll back with the change only
 	 * when WC_USE_TRANSACTIONS is not false and the tables they touch support
-	 * transactions.
+	 * transactions. For email, HTTP requests and charges, use register_after_complete().
 	 *
 	 * Call it inside the `woocommerce_extensible_abilities_init` action.
 	 * After-save callbacks run only when the `extensible_abilities` feature is on.
@@ -773,31 +791,11 @@ class ExtensibleAbilities {
 	 *
 	 *     @type string   $resource  Resource that an ActionableAbility saves, such as `product`.
 	 *     @type string   $namespace Slug of the extension that owns the callback, such as `subscriptions`.
-	 *     @type callable $callback  Receives `object[] $saved` and `array $context`.
-	 *                               `$saved` is every saved object of the callback's own resource. The context
-	 *                               describes the whole call.
-	 *                               `$context['ability']` is the name of the ability, such as
-	 *                               `woocommerce/product-update`.
-	 *                               `$context['primary']` is the primary object of the call, also when it
-	 *                               belongs to another resource or the call deleted it.
-	 *                               `$context['objects']` is every saved object of the call, of every
-	 *                               resource, the primary object first unless the call deleted it.
-	 *                               `$context['deleted']` is every object the call deleted for good, as it
-	 *                               was before the delete, with its ID. `$context['trashed']` is every object
-	 *                               the call moved to the trash; it can be restored, so a callback keeps what a
-	 *                               restore needs.
-	 *                               `$context['fields']` is keyed by object: `$context['fields'][ $object ]`
-	 *                               is the `field => value` pairs that the call sent for that object. It
-	 *                               holds only the fields of the callback's own namespace. Each value is the
-	 *                               sent value, cast to `input_schema` as the `set_callback` receives it, and
-	 *                               not what the `set_callback` stored. A sent null is kept, so use
-	 *                               `array_key_exists()` to tell "clear the value" from "not sent". A value
-	 *                               that was refused is left out. An object that got no fields, or is not in
-	 *                               the call, gives an empty array. A callback writes the data kept outside the
-	 *                               object from here, for every saved object and not only the first.
-	 *                               It returns a WP_Error to
-	 *                               refuse, and then every save of the call is undone. A thrown exception
-	 *                               refuses it too. The error gets the namespace in its data, and the 400
+	 *     @type callable $callback  Receives an AfterSaveContext: the saved objects of the callback's own
+	 *                               resource, the call they belong to and the fields the call sent. A callback
+	 *                               writes the data kept outside the object from AfterSaveContext::sent(), for
+	 *                               every saved object and not only the first. It returns a WP_Error to refuse,
+	 *                               and then every save of the call is undone. A thrown exception refuses it too. The error gets the namespace in its data, and the 400
 	 *                               status when it has no status, as a validator's error does. It must not
 	 *                               send email or make HTTP requests, because an undo does not reach outside
 	 *                               the database.
@@ -809,6 +807,40 @@ class ExtensibleAbilities {
 		}
 
 		self::$after_save[ $args['resource'] ][] = $args;
+	}
+
+	/**
+	 * Register a callback that dispatches a side effect after the save of an
+	 * ability call, such as an email, an HTTP request or a charge. It runs once
+	 * per call, after the save succeeds, and before the ability prepares its
+	 * response. "Save" means the save of the whole call, not of one object.
+	 *
+	 * Call it inside the `woocommerce_extensible_abilities_init` action.
+	 * After-complete callbacks run only when the `extensible_abilities` feature is on,
+	 * on the same calls as after-save callbacks.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @param array $args {
+	 *     After-complete callback arguments.
+	 *
+	 *     @type string   $resource  Resource that an ActionableAbility saves, such as `product`.
+	 *     @type string   $namespace Slug of the extension that owns the callback, such as `subscriptions`.
+	 *     @type callable $callback  Receives an AfterCompleteContext, with the same data as the AfterSaveContext of
+	 *                               an after-save callback. Core ignores the return value, so it cannot refuse the
+	 *                               change. It may save, send email and make HTTP requests. A write commits on its own, as on a normal save.
+	 *                               When it throws, Core logs the exception and runs the next callback. The
+	 *                               change stays saved, and the ability returns a `woocommerce_after_complete_failed`
+	 *                               error that names each failed namespace, with `saved` set to true and the ID
+	 *                               of the object.
+	 * }
+	 */
+	public static function register_after_complete( array $args ): void {
+		if ( ! self::check_callback_args( $args, __METHOD__, 'after-complete callback', '11.5.0' ) ) {
+			return;
+		}
+
+		self::$after_complete[ $args['resource'] ][] = $args;
 	}
 
 	/**
@@ -899,7 +931,7 @@ class ExtensibleAbilities {
 				if ( 0 === $id ) {
 					continue;
 				}
-				$entries                       = $primed->contains( $subject ) ? $primed[ $subject ] : array();
+				$entries                       = $primed->offsetExists( $subject ) ? $primed[ $subject ] : array();
 				$entries[ $args['namespace'] ] = $data[ $id ] ?? array();
 				$primed[ $subject ]            = $entries;
 			}
@@ -1002,9 +1034,11 @@ class ExtensibleAbilities {
 	 * Log an error from an extension callback. A logger that throws does not
 	 * stop the ability.
 	 *
+	 * @internal
+	 *
 	 * @param string $message Message to log.
 	 */
-	private static function log_error( string $message ): void {
+	public static function log_error( string $message ): void {
 		try {
 			wc_get_logger()->error( $message, array( 'source' => 'extensible-abilities' ) );
 		} catch ( \Throwable $e ) {
@@ -1070,7 +1104,7 @@ class ExtensibleAbilities {
 		$extensions = array();
 		$primed     = self::$primed[ $resource_name ] ?? null;
 		$entries    = array();
-		if ( null !== $primed && $primed->contains( $subject ) ) {
+		if ( null !== $primed && $primed->offsetExists( $subject ) ) {
 			$entries = $primed[ $subject ];
 			$primed->detach( $subject );
 		}
@@ -1329,6 +1363,18 @@ class ExtensibleAbilities {
 	 */
 	public static function get_after_save( string $resource_name ): array {
 		return self::$after_save[ $resource_name ] ?? array();
+	}
+
+	/**
+	 * After-complete callbacks of a resource.
+	 *
+	 * @internal
+	 *
+	 * @param string $resource_name Resource.
+	 * @return array<int, array<string, mixed>>
+	 */
+	public static function get_after_complete( string $resource_name ): array {
+		return self::$after_complete[ $resource_name ] ?? array();
 	}
 
 	/**

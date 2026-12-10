@@ -25,7 +25,7 @@ trait ExtensibleAbilitiesTestTrait {
 	 */
 	private function isolate_extensible_abilities(): void {
 		$registries = array();
-		foreach ( array( 'resources', 'fields', 'validators', 'after_save', 'primes', 'filters' ) as $name ) {
+		foreach ( array( 'resources', 'fields', 'validators', 'after_save', 'after_complete', 'primes', 'filters' ) as $name ) {
 			$property = new \ReflectionProperty( ExtensibleAbilities::class, $name );
 			$property->setAccessible( true );
 			$registries[ $name ] = $property->getValue();

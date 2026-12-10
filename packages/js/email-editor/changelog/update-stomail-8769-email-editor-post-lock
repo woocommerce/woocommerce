@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Keep an email locked while its template is edited, and send "Exit editor" to the email list.
