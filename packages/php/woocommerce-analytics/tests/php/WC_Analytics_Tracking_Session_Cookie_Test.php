@@ -345,7 +345,7 @@ class WC_Analytics_Tracking_Session_Cookie_Test extends BaseTestCase {
 	}
 
 	/**
-	 * A cookie-less visitor that proxy tracking records by IP is usually a crawler, so it gets no session cookie.
+	 * A cookie-less server-side visitor is usually a crawler, so even with proxy tracking it gets no event and no session cookie.
 	 */
 	public function test_no_session_cookie_without_tk_ai_cookie(): void {
 		unset( $_COOKIE['tk_ai'] );
@@ -355,7 +355,7 @@ class WC_Analytics_Tracking_Session_Cookie_Test extends BaseTestCase {
 
 		$this->record_purchase();
 
-		$this->assertNotEmpty( $this->queued_ch_pixels(), 'Proxy tracking records the event with an IP-hash visitor id.' );
+		$this->assertSame( array(), $this->queued_ch_pixels() );
 		$this->assertSame( array(), $this->sent_cookies() );
 	}
 
