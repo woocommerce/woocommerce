@@ -204,8 +204,9 @@ class Universal {
 			'remove_from_cart',
 			$this->get_cart_checkout_event_properties(
 				array(
-					'pi' => (int) $item['product_id'],
-					'pq' => (int) $item['quantity'],
+					'pi'           => (int) $item['product_id'],
+					'pq'           => (int) $item['quantity'],
+					'cart_trigger' => $this->get_cart_trigger( false ),
 				)
 			)
 		);
@@ -259,8 +260,9 @@ class Universal {
 				'add_to_cart',
 				$this->get_cart_checkout_event_properties(
 					array(
-						'pi' => $product_id,
-						'pq' => round( $quantity - $old_quantity, WC_ROUNDING_PRECISION ),
+						'pi'           => $product_id,
+						'pq'           => round( $quantity - $old_quantity, WC_ROUNDING_PRECISION ),
+						'cart_trigger' => $this->get_cart_trigger(),
 					) + Found_From::cart_item_props( $cart, $cart_item_key )
 				)
 			);
@@ -273,8 +275,9 @@ class Universal {
 				'remove_from_cart',
 				$this->get_cart_checkout_event_properties(
 					array(
-						'pi' => $product_id,
-						'pq' => round( $old_quantity - $quantity, WC_ROUNDING_PRECISION ),
+						'pi'           => $product_id,
+						'pq'           => round( $old_quantity - $quantity, WC_ROUNDING_PRECISION ),
+						'cart_trigger' => $this->get_cart_trigger( false ),
 					)
 				)
 			);
@@ -524,11 +527,44 @@ class Universal {
 			'add_to_cart',
 			$this->get_cart_checkout_event_properties(
 				array(
-					'pi' => $product_id,
-					'pq' => $quantity,
+					'pi'           => $product_id,
+					'pq'           => $quantity,
+					'cart_trigger' => $this->get_cart_trigger(),
 				) + Found_From::cart_item_props( WC()->cart, $cart_item_key )
 			)
 		);
+	}
+
+	/**
+	 * Which entry point changed the cart in this request: `store_api`, `ajax`, `form` (POST),
+	 * `link` (a non-POST `?add-to-cart=` request, HEAD included) or `other`. Shoppers also follow
+	 * `link`s; a crawler is a `link` with an `ip_hash` visitor id.
+	 *
+	 * @param bool $is_add False for a removal, which an add-to-cart link never causes, even when a remove URL carries `add-to-cart`.
+	 *
+	 * @return string
+	 */
+	private function get_cart_trigger( $is_add = true ) {
+		if ( defined( 'REST_REQUEST' ) && REST_REQUEST ) {
+			$route = isset( $GLOBALS['wp']->query_vars['rest_route'] ) ? (string) $GLOBALS['wp']->query_vars['rest_route'] : '';
+			return 0 === strpos( ltrim( $route, '/' ), 'wc/store/' ) ? 'store_api' : 'other';
+		}
+
+		if ( wp_doing_ajax() ) {
+			return 'ajax';
+		}
+
+		$method = isset( $_SERVER['REQUEST_METHOD'] ) ? strtoupper( sanitize_text_field( wp_unslash( $_SERVER['REQUEST_METHOD'] ) ) ) : '';
+		if ( 'POST' === $method ) {
+			return 'form';
+		}
+
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Only checks whether an add-to-cart link was followed; nothing is read or acted on.
+		if ( $is_add && isset( $_GET['add-to-cart'] ) ) {
+			return 'link';
+		}
+
+		return 'other';
 	}
 
 	/**

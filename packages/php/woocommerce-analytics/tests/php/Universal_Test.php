@@ -929,6 +929,93 @@ class Universal_Test extends BaseTestCase {
 	}
 
 	/**
+	 * Each cart event names the entry point that changed the cart. A separate process per row,
+	 * because REST_REQUEST cannot be undefined once a row defines it.
+	 *
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
+	 * @dataProvider provide_cart_trigger_requests
+	 *
+	 * @param string      $method     Request method.
+	 * @param array       $get        Query args.
+	 * @param string|null $rest_route REST route, or null for a non-REST request.
+	 * @param bool        $ajax       Whether the request is an AJAX request.
+	 * @param string      $expected   Expected `cart_trigger`.
+	 * @param string|null $expected_removal Expected `cart_trigger` on removals, when it differs.
+	 */
+	public function test_cart_events_carry_the_trigger( string $method, array $get, ?string $rest_route, bool $ajax, string $expected, ?string $expected_removal = null ): void {
+		$_COOKIE['tk_ai']          = 'test-visitor-id-1234567890ab';
+		$_SERVER['REQUEST_METHOD'] = $method;
+		$_GET                      = $get;
+		if ( null !== $rest_route ) {
+			define( 'REST_REQUEST', true );
+			$GLOBALS['wp']->query_vars['rest_route'] = $rest_route;
+		}
+		if ( $ajax ) {
+			add_filter( 'wp_doing_ajax', '__return_true' );
+		}
+		$this->reset_pixel_batch_queue();
+
+		$cart                        = new \stdClass();
+		$cart->cart_contents         = array( 'key' => array( 'product_id' => 5 ) );
+		$cart->removed_cart_contents = array(
+			'gone' => array(
+				'product_id' => 6,
+				'quantity'   => 1,
+			),
+		);
+
+		$universal = new Universal();
+		$universal->capture_add_to_cart( 'key', 5, 1, 0, array(), array() );
+		$universal->capture_remove_from_cart( 'gone', $cart );
+		$universal->capture_cart_quantity_update( 'key', 1, 3, $cart );
+		$universal->capture_cart_quantity_update( 'key', 4, 1, $cart );
+		$props = $this->queued_pixel_props();
+
+		$this->assertSame(
+			array(
+				'woocommerceanalytics_add_to_cart',
+				'woocommerceanalytics_remove_from_cart',
+				'woocommerceanalytics_remove_from_cart',
+				'woocommerceanalytics_add_to_cart',
+			),
+			array_column( $props, '_en' )
+		);
+		$expected_removal = $expected_removal ?? $expected;
+		$this->assertSame( array( $expected, $expected_removal, $expected_removal, $expected ), array_column( $props, 'cart_trigger' ) );
+	}
+
+	/**
+	 * Request shapes for test_cart_events_carry_the_trigger().
+	 *
+	 * @return array[]
+	 */
+	public function provide_cart_trigger_requests(): array {
+		return array(
+			'add-to-cart link'        => array( 'GET', array( 'add-to-cart' => '5' ), null, false, 'link', 'other' ),
+			'add-to-cart link (HEAD)' => array( 'HEAD', array( 'add-to-cart' => '5' ), null, false, 'link', 'other' ),
+			'classic cart remove'     => array( 'GET', array( 'remove_item' => 'gone' ), null, false, 'other' ),
+			'remove URL with add-to-cart' => array(
+				'GET',
+				array(
+					'remove_item' => 'gone',
+					'add-to-cart' => '5',
+				),
+				null,
+				false,
+				'link',
+				'other',
+			),
+			'add-to-cart form'        => array( 'POST', array(), null, false, 'form' ),
+			'wc-ajax add to cart'     => array( 'POST', array( 'wc-ajax' => 'add_to_cart' ), null, true, 'ajax' ),
+			'Store API add item'      => array( 'POST', array(), '/wc/store/v1/cart/add-item', false, 'store_api' ),
+			'Store API batch'         => array( 'POST', array(), '/wc/store/v1/batch', false, 'store_api' ),
+			'other REST route'        => array( 'POST', array(), '/wc/v3/orders', false, 'other' ),
+			'GET without a cart link' => array( 'GET', array(), null, false, 'other' ),
+		);
+	}
+
+	/**
 	 * Reset the WC_Analytics_Tracking::$pixel_batch_queue static so each
 	 * test starts from a known-empty state, along with the cached visitor id.
 	 */

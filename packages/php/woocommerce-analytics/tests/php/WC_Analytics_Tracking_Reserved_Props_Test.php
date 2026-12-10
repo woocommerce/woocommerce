@@ -105,9 +105,11 @@ class WC_Analytics_Tracking_Reserved_Props_Test extends BaseTestCase {
 			'_en',
 			'_ts',
 			'browser_type',
+			'visitor_id_source',
 			// SERVER_EVENT_PROPERTIES.
 			'order_id',
 			'found_from',
+			'cart_trigger',
 		);
 
 		$actual = WC_Analytics_Tracking::get_reserved_property_names();

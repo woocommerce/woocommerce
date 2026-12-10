@@ -59,7 +59,7 @@ class WC_Analytics_Tracking {
 	 *
 	 * @var string[]
 	 */
-	const RESERVED_IDENTITY_PROPERTIES = array( '_ui', '_ut', '_en', '_ts', 'browser_type' );
+	const RESERVED_IDENTITY_PROPERTIES = array( '_ui', '_ut', '_en', '_ts', 'browser_type', 'visitor_id_source' );
 
 	/**
 	 * Event property names only the server sets, such as the order reference on purchase events.
@@ -68,7 +68,7 @@ class WC_Analytics_Tracking {
 	 *
 	 * @var string[]
 	 */
-	const SERVER_EVENT_PROPERTIES = array( 'order_id', Found_From::PROPERTY );
+	const SERVER_EVENT_PROPERTIES = array( 'order_id', Found_From::PROPERTY, 'cart_trigger' );
 
 	/**
 	 * Maximum number of events a single client request may record.
@@ -186,6 +186,13 @@ class WC_Analytics_Tracking {
 	 * @var string|null
 	 */
 	private static $cached_visitor_id = null;
+
+	/**
+	 * Where the cached visitor ID came from: `tk_ai` or `ip_hash`.
+	 *
+	 * @var string|null
+	 */
+	private static $cached_visitor_id_source = null;
 
 	/**
 	 * Session id this request put in the session cookie. Later events in the request reuse it and
@@ -637,10 +644,11 @@ class WC_Analytics_Tracking {
 
 		$required_properties = $event_name
 			? array(
-				'_en' => $event_name,
-				'_ts' => Pixel_Builder::build_timestamp(),
-				'_ut' => 'anon',
-				'_ui' => self::get_visitor_id(),
+				'_en'               => $event_name,
+				'_ts'               => Pixel_Builder::build_timestamp(),
+				'_ut'               => 'anon',
+				'_ui'               => self::get_visitor_id(),
+				'visitor_id_source' => self::get_visitor_id_source(),
 			)
 			: array();
 
@@ -1228,7 +1236,8 @@ class WC_Analytics_Tracking {
 
 		// Prefer the tk_ai cookie if present.
 		if ( ! empty( $_COOKIE['tk_ai'] ) ) {
-			self::$cached_visitor_id = sanitize_text_field( wp_unslash( $_COOKIE['tk_ai'] ) );
+			self::$cached_visitor_id        = sanitize_text_field( wp_unslash( $_COOKIE['tk_ai'] ) );
+			self::$cached_visitor_id_source = 'tk_ai';
 			return self::$cached_visitor_id;
 		}
 
@@ -1241,12 +1250,24 @@ class WC_Analytics_Tracking {
 
 		// Proxy tracking provides a stable id from daily_salt + domain + ip + user_agent.
 		if ( Features::is_proxy_tracking_enabled() ) {
-			self::$cached_visitor_id = self::get_ip_based_visitor_id();
+			self::$cached_visitor_id        = self::get_ip_based_visitor_id();
+			self::$cached_visitor_id_source = 'ip_hash';
 			return self::$cached_visitor_id;
 		}
 
 		// No stable id arrived with the request. Do not mint one (see method doc).
 		return null;
+	}
+
+	/**
+	 * Where get_visitor_id() took the visitor id from: `tk_ai` (the cookie) or `ip_hash` (proxy tracking).
+	 *
+	 * @since 0.20.0
+	 *
+	 * @return string|null Null when there is no visitor id.
+	 */
+	private static function get_visitor_id_source() {
+		return empty( self::get_visitor_id() ) ? null : self::$cached_visitor_id_source;
 	}
 
 	/**
