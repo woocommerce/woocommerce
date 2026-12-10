@@ -171,9 +171,11 @@ class Html2Text_Test extends \Email_Editor_Unit_Test {
 	 */
 	public static function zero_width_non_joiner_provider(): array {
 		return array(
-			'inside a Persian word' => array( "<p>\u{0645}\u{06CC}\u{200C}\u{062E}\u{0648}\u{0627}\u{0647}\u{0645}</p>", "\u{0645}\u{06CC}\u{200C}\u{062E}\u{0648}\u{0627}\u{0647}\u{0645}" ),
-			'spacer paragraph'      => array( '<p>Above</p><p>&zwnj;</p><p>Below</p>', "Above\n\nBelow" ),
-			'preheader padding'     => array( '<div>&zwnj;&nbsp;&zwnj;&nbsp;</div><p>Hi</p>', 'Hi' ),
+			'inside a Persian word'   => array( "<p>\u{0645}\u{06CC}\u{200C}\u{062E}\u{0648}\u{0627}\u{0647}\u{0645}</p>", "\u{0645}\u{06CC}\u{200C}\u{062E}\u{0648}\u{0627}\u{0647}\u{0645}" ),
+			'end of a Malayalam word' => array( '<p>&#x0D28;&#x0D4D;&zwnj;</p>', "\u{0D28}\u{0D4D}\u{200C}" ),
+			'two between letters'     => array( '<p>a&zwnj;&zwnj;b</p>', "a\u{200C}\u{200C}b" ),
+			'spacer paragraph'        => array( '<p>Above</p><p>&zwnj;</p><p>Below</p>', "Above\n\nBelow" ),
+			'preheader padding'       => array( '<div>&zwnj;&nbsp;&zwnj;&nbsp;</div><p>Hi</p>', 'Hi' ),
 		);
 	}
 

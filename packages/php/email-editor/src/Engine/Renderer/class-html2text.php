@@ -149,8 +149,9 @@ class Html2Text {
 	 */
 	public static function process_whitespace_newlines( string $text ): string {
 
-		// Keep zero-width non-joiners only between two visible characters, where they join letters.
-		$result = preg_replace( '/(?<![^\s\x{200C}])\x{200C}|\x{200C}(?![^\s\x{200C}])/u', '', $text );
+		// Remove zero-width non-joiners with no visible character on either side, such as spacers.
+		// Next to a letter they change how it is written, so those stay.
+		$result = preg_replace( '/(?<![^\s\x{200C}])\x{200C}(?![^\s\x{200C}])/u', '', $text );
 		$text   = null !== $result ? $result : $text;
 
 		// Remove excess spaces around tabs.
