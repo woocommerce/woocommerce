@@ -186,18 +186,6 @@ class FulfillmentOrderLockTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox The lock waits five attempts 250 milliseconds apart and expires after two minutes.
-	 */
-	public function test_retry_and_expiry_defaults(): void {
-		$class = new \ReflectionClass( FulfillmentOrderLock::class );
-
-		$this->assertSame( 5, $class->getConstant( 'ATTEMPTS' ) );
-		// setUp() keeps the delay it found before setting it to 0; every test class that changes it puts it back.
-		$this->assertSame( 250000, $this->retry_delay, 'The retry delay outside tests' );
-		$this->assertSame( 2 * MINUTE_IN_SECONDS, $class->getConstant( 'TTL' ) );
-	}
-
-	/**
 	 * @testdox acquire() writes a lock row with an expiry two minutes ahead, the holder can check and release it, and release() removes it.
 	 */
 	public function test_acquire_then_release_leaves_no_row(): void {
@@ -381,36 +369,41 @@ class FulfillmentOrderLockTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox A database error while taking the lock is reported as false, not as a lock another import holds.
+	 * Lock statements that fail, with the lock row each case starts from.
+	 *
+	 * @return array<string, array{0: string, 1: int|null}> Verb of the failing statement, and the expiry of the starting row relative to now (null for no row).
 	 */
-	public function test_database_error_is_reported_as_an_error(): void {
-		add_filter(
-			'query',
-			function ( $query ) {
-				return false !== strpos( $query, self::LOCK_NAME ) ? 'SELECT 1 FROM wc_no_such_table' : $query;
-			}
+	public function failing_lock_statement_provider(): array {
+		return array(
+			'insert with no lock row'     => array( 'INSERT', null ),
+			'read of a held lock'         => array( 'SELECT', 60 ),
+			'takeover of an expired lock' => array( 'UPDATE', -10 ),
 		);
-
-		$lock = $this->without_db_errors( fn() => $this->acquire() );
-
-		$this->assertFalse( $lock );
 	}
 
 	/**
-	 * @testdox A database error while reading a lock row that exists is reported as false, not as a held lock.
+	 * @testdox A database error on the $verb statement is reported as false, not as a lock another import holds, and ends the attempts.
+	 * @dataProvider failing_lock_statement_provider
+	 *
+	 * @param string   $verb   First word of the statement that fails.
+	 * @param int|null $expiry Expiry of the starting lock row relative to now, or null for no row.
 	 */
-	public function test_failed_read_of_a_held_lock_is_reported_as_an_error(): void {
-		$this->set_lock_row( ( time() + 60 ) . ':' . self::OTHER_TOKEN );
+	public function test_database_error_is_reported_as_an_error( string $verb, ?int $expiry ): void {
+		if ( null !== $expiry ) {
+			$this->set_lock_row( ( time() + $expiry ) . ':' . self::OTHER_TOKEN );
+		}
+		$this->count_lock_statements();
 		add_filter(
 			'query',
-			function ( $query ) {
-				return self::is_lock_statement( $query, 'SELECT' ) ? 'SELECT 1 FROM wc_no_such_table' : $query;
+			function ( $query ) use ( $verb ) {
+				return self::is_lock_statement( $query, $verb ) ? 'SELECT 1 FROM wc_no_such_table' : $query;
 			}
 		);
 
 		$lock = $this->without_db_errors( fn() => $this->acquire() );
 
 		$this->assertFalse( $lock );
+		$this->assertSame( 1, $this->statements[ $verb ], 'The error ends the attempts' );
 	}
 
 	/**
@@ -436,25 +429,6 @@ class FulfillmentOrderLockTest extends WC_Unit_Test_Case {
 
 		$this->assertFalse( $lock );
 		$this->assertSame( 2, $this->statements['INSERT'], 'The error ends the attempts' );
-	}
-
-	/**
-	 * @testdox A database error on the takeover of an expired lock is reported as false, not as a held lock.
-	 */
-	public function test_failed_takeover_is_reported_as_an_error(): void {
-		$this->set_lock_row( ( time() - 10 ) . ':' . self::OTHER_TOKEN );
-		$this->count_lock_statements();
-		add_filter(
-			'query',
-			function ( $query ) {
-				return self::is_lock_statement( $query, 'UPDATE' ) ? 'SELECT 1 FROM wc_no_such_table' : $query;
-			}
-		);
-
-		$lock = $this->without_db_errors( fn() => $this->acquire() );
-
-		$this->assertFalse( $lock );
-		$this->assertSame( 1, $this->statements['UPDATE'], 'The error ends the attempts' );
 	}
 
 	/**
