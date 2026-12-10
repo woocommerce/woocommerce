@@ -277,10 +277,9 @@ class AnalyticsImportsTest extends WC_REST_Unit_Test_Case {
 
 	/**
 	 * @testdox Trigger reports an import in progress, and keeps the recurring import, while a one-off batch is pending.
-	 * @testWith [[null, null]]
-	 *           [["2026-01-01 00:00:00", 5]]
+	 * @testWith [["2026-01-01 00:00:00", 5]]
 	 *
-	 * @param array $one_off_args Args of the pending one-off batch: the catch-up batch or a continuation batch.
+	 * @param array $one_off_args Args of the pending one-off batch: a catch-up or continuation batch, both carrying a cursor.
 	 */
 	public function test_trigger_reports_import_in_progress_while_one_off_batch_is_pending( array $one_off_args ): void {
 		wp_set_current_user( $this->admin_user );

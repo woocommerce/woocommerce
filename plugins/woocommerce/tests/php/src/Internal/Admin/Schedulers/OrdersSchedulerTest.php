@@ -894,6 +894,91 @@ class OrdersSchedulerTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox The recurring import skips its run while a continuation batch is pending, so each order is imported once.
+	 */
+	public function test_recurring_import_skips_while_a_continuation_batch_is_pending(): void {
+		$action_hook = OrdersScheduler::get_action( 'process_pending_batch' );
+		// Importing commits outside the test transaction, so batch actions from other tests can still be pending.
+		\ActionScheduler::store()->cancel_actions_by_hook( $action_hook );
+		add_filter(
+			'woocommerce_analytics_regenerate_batch_size',
+			function ( $size, $name, $action ) {
+				unset( $name );
+				return 'process_pending_batch' === $action ? 2 : $size;
+			},
+			10,
+			3
+		);
+		$import_counts = array();
+		add_action(
+			'woocommerce_order_scheduler_after_import_order',
+			function ( $order_id ) use ( &$import_counts ) {
+				$import_counts[ $order_id ] = ( $import_counts[ $order_id ] ?? 0 ) + 1;
+			}
+		);
+
+		try {
+			update_option( OrdersScheduler::LAST_PROCESSED_ORDER_DATE_OPTION, gmdate( 'Y-m-d H:i:s', time() - HOUR_IN_SECONDS ), false );
+			update_option( OrdersScheduler::LAST_PROCESSED_ORDER_ID_OPTION, 0, false );
+			$order_ids = array();
+			for ( $i = 0; $i < 3; $i++ ) {
+				$order_ids[] = wc_create_order()->get_id();
+			}
+			as_unschedule_all_actions( OrdersScheduler::get_action( 'import' ), null, OrdersScheduler::$group );
+			$import_counts = array();
+
+			OrdersScheduler::process_pending_batch();
+			$this->assertCount( 1, $this->get_pending_one_off_batches(), 'The first run should queue a continuation batch' );
+			OrdersScheduler::process_pending_batch();
+			$this->run_due_actions( $action_hook, time() + 10 );
+
+			foreach ( $order_ids as $order_id ) {
+				$this->assertSame( 1, $import_counts[ $order_id ] ?? 0, "Order {$order_id} should be imported exactly once" );
+			}
+		} finally {
+			\ActionScheduler::store()->cancel_actions_by_hook( $action_hook );
+		}
+	}
+
+	/**
+	 * @testdox The recurring import skips its run while a catch-up or continuation batch is running.
+	 */
+	public function test_recurring_import_skips_while_a_one_off_batch_is_running(): void {
+		$action_hook = OrdersScheduler::get_action( 'process_pending_batch' );
+		\ActionScheduler::store()->cancel_actions_by_hook( $action_hook );
+		update_option( OrdersScheduler::LAST_PROCESSED_ORDER_DATE_OPTION, '2000-01-01 00:00:00', false );
+		$action_id = as_schedule_single_action( time(), $action_hook, array( '2000-01-01 00:00:00', 0 ), OrdersScheduler::$group );
+		\ActionScheduler::store()->log_execution( $action_id );
+
+		try {
+			OrdersScheduler::process_pending_batch();
+
+			$this->assertSame( '2000-01-01 00:00:00', get_option( OrdersScheduler::LAST_PROCESSED_ORDER_DATE_OPTION ), 'The recurring import should not run while a one-off batch is running' );
+		} finally {
+			\ActionScheduler::store()->mark_complete( $action_id );
+		}
+	}
+
+	/**
+	 * @testdox A catch-up batch queued by an older version, with no cursor in its args, still runs instead of skipping itself.
+	 */
+	public function test_catchup_batch_queued_without_a_cursor_still_runs(): void {
+		$action_hook = OrdersScheduler::get_action( 'process_pending_batch' );
+		\ActionScheduler::store()->cancel_actions_by_hook( $action_hook );
+		update_option( OrdersScheduler::LAST_PROCESSED_ORDER_DATE_OPTION, '2000-01-01 00:00:00', false );
+		$action_id = as_schedule_single_action( time(), $action_hook, array( null, null ), OrdersScheduler::$group );
+		\ActionScheduler::store()->log_execution( $action_id );
+
+		try {
+			OrdersScheduler::process_pending_batch( null, null );
+
+			$this->assertNotSame( '2000-01-01 00:00:00', get_option( OrdersScheduler::LAST_PROCESSED_ORDER_DATE_OPTION ), 'The catch-up batch should run and move the cursor' );
+		} finally {
+			\ActionScheduler::store()->mark_complete( $action_id );
+		}
+	}
+
+	/**
 	 * Test that handle_scheduled_import_option_change does nothing for other transitions.
 	 */
 	public function test_handle_scheduled_import_option_change_ignores_other_transitions() {

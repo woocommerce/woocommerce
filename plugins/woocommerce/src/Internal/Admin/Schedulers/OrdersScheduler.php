@@ -643,7 +643,8 @@ AND status NOT IN ( 'wc-auto-draft', 'trash', 'auto-draft' )
 			)
 		);
 		foreach ( $active_actions as $action ) {
-			if ( array() !== $action->get_args() ) {
+			// A catch-up queued before the cursor moved into its args has none and runs as a recurring import, so it must not count, or it would skip itself.
+			if ( isset( $action->get_args()[0] ) ) {
 				return true;
 			}
 		}
@@ -792,6 +793,12 @@ AND status NOT IN ( 'wc-auto-draft', 'trash', 'auto-draft' )
 			}
 
 			$logger->info( 'Import is already in progress, skipping batch import.', $context );
+			return;
+		}
+
+		// A pending or running one-off batch covers the same orders, so running now would import them twice.
+		if ( ! $is_one_off && self::has_active_one_off_batch() ) {
+			$logger->info( 'A catch-up or continuation batch is still importing, skipping this scheduled run.', $context );
 			return;
 		}
 
