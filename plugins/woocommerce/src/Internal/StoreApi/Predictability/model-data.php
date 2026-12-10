@@ -99,6 +99,7 @@ return array(
 		'determine_locale'                                 => array( 'values' => array() ),
 		'editor_max_image_size'                            => array( 'values' => array() ),
 		'esc_html'                                         => array( 'values' => array() ),
+		'extra_theme_headers'                              => array( 'values' => array() ),
 		'formatted_woocommerce_price'                      => array( 'values' => array() ),
 		'get_ancestors'                                    => array( 'values' => array() ),
 		'get_attached_file'                                => array( 'values' => array() ),
@@ -242,6 +243,7 @@ return array(
 		'terms_clauses'                                    => array( 'values' => array( 'items', 'items.*.quantity', 'items_count' ) ),
 		'terms_pre_query'                                  => array( 'values' => array( 'items', 'items.*.quantity', 'items_count' ) ),
 		'the_title'                                        => array( 'values' => array() ),
+		'theme_file_path'                                  => array( 'values' => array() ),
 		'update_option'                                    => array( 'values' => array() ),
 		'update_post_metadata_cache'                       => array( 'values' => array() ),
 		'update_term_metadata_cache'                       => array( 'values' => array() ),
@@ -875,6 +877,12 @@ return array(
 			'unchanged' => array( 'items', 'items.*.quantity', 'items_count' ),
 		),
 		array(
+			'hook'      => 'extra_theme_headers',
+			'priority'  => 10,
+			'function'  => 'wc_enable_wc_plugin_headers',
+			'unchanged' => array(),
+		),
+		array(
 			'hook'      => 'get_terms',
 			'priority'  => 10,
 			'function'  => '_post_format_get_terms',
@@ -1306,6 +1314,13 @@ return array(
 			'object'    => 'WC()->cart',
 			'method'    => 'calculate_totals',
 			'unchanged' => array( 'items', 'items.*.quantity', 'items_count', 'items.*.parent_item_key' ),
+		),
+		array(
+			'hook'      => 'woocommerce_attribute_label',
+			'priority'  => 10,
+			'object'    => 'WC()->shipping()->shipping_methods',
+			'method'    => 'translate_meta_data',
+			'unchanged' => array(),
 		),
 		array(
 			'hook'      => 'woocommerce_cart_emptied',

@@ -10,7 +10,8 @@ use Automattic\WooCommerce\Tests\Blocks\Helpers\FixtureData;
  * The store and the carts the checks trace: every Store API cart route, each kind of change alone and in batches,
  * over carts with simple and variable products, managed stock, products sold individually, taxes off and on, a
  * coupon, calculated shipping, failing requests, a logged-in customer, and a line the server drops when the cart
- * loads.
+ * loads. The checkout page holds the checkout block, which makes WooCommerce offer local pickup, and the tax rate
+ * has no label, so tax totals fall back to "Tax" or "VAT".
  */
 class TracedCarts {
 
@@ -100,6 +101,7 @@ class TracedCarts {
 							'name'          => 'Traced simple B',
 							'regular_price' => 5,
 							'sale_price'    => 4,
+							'featured'      => true,
 							'stock_status'  => ProductStockStatus::IN_STOCK,
 						)
 					),
@@ -207,7 +209,7 @@ class TracedCarts {
 		$default_zone = \WC_Shipping_Zones::get_zone( 0 );
 		$default_zone->add_shipping_method( 'free_shipping' );
 		$default_zone->save();
-		\WC_Tax::_insert_tax_rate(
+		$tax_rate = \WC_Tax::_insert_tax_rate(
 			array(
 				'tax_rate_country'  => 'US',
 				'tax_rate_state'    => '',
@@ -220,6 +222,18 @@ class TracedCarts {
 				'tax_rate_class'    => '',
 			)
 		);
+		// WooCommerce names a rate saved without a name, but imported rates can have none.
+		$GLOBALS['wpdb']->update( $GLOBALS['wpdb']->prefix . 'woocommerce_tax_rates', array( 'tax_rate_name' => '' ), array( 'tax_rate_id' => $tax_rate ) );
+		\WC_Cache_Helper::invalidate_cache_group( 'taxes' );
+		$checkout = wp_insert_post(
+			array(
+				'post_type'    => 'page',
+				'post_status'  => 'publish',
+				'post_title'   => 'Traced checkout',
+				'post_content' => '<!-- wp:woocommerce/checkout /-->',
+			)
+		);
+		update_option( 'woocommerce_checkout_page_id', $checkout );
 		update_option( 'permalink_structure', '/%postname%/' );
 		$GLOBALS['wp_rewrite']->init();
 		$this->customer_id = wp_insert_user(
@@ -243,6 +257,7 @@ class TracedCarts {
 		foreach ( $this->carts() as $name => $cart ) {
 			update_option( 'woocommerce_calc_taxes', $cart['taxes'] ? 'yes' : 'no' );
 			update_option( 'woocommerce_tax_display_cart', $cart['taxes'] ? 'incl' : 'excl' );
+			update_option( 'woocommerce_tax_total_display', $cart['taxes'] ? 'itemized' : 'single' );
 			$harness->new_client( $cart['client'], $cart['user'] ? $this->customer_id : 0, $name );
 			$this->cart = null;
 			foreach ( $cart['requests'] as $request ) {
@@ -252,7 +267,7 @@ class TracedCarts {
 	}
 
 	/**
-	 * The traced carts, each with its client and its requests.
+	 * The traced carts, each with its client, whether its user is logged in, whether taxes are on, and its requests.
 	 *
 	 * Each request is a list: label, method, path, body (an array, or a callable that receives the last cart and
 	 * returns the body), and options: "kind", "parts" (the kind of each batch part), or "between" (code run before the
