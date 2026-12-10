@@ -1,0 +1,4 @@
+Significance: minor
+Type: add
+
+Record how the fulfillments CSV importer is used in usage tracking, for stores that share usage data.
