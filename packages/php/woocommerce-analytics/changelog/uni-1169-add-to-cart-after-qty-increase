@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+Fix analytics missing add-to-cart events when several products are added at once and one was already in the cart.
