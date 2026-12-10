@@ -5,8 +5,9 @@
 	@include font-size(small);
 
 	// A variable product has no label until a variation is picked.
-	// Hide the empty block so its border and background don't show.
+	// Hide the empty box from sight but keep it for screen readers,
+	// so they read out the first label once a variation is picked.
 	&:empty {
-		display: none;
+		@include visually-hidden;
 	}
 }
