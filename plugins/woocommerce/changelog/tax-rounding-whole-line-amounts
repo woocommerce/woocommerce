@@ -1,0 +1,4 @@
+Significance: minor
+Type: fix
+
+When prices include tax, order lines store whole-penny amounts, so recalculating an order keeps the price the customer paid.
