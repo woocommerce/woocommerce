@@ -84,6 +84,12 @@ class WC_Tax_Rounding_Matrix_Test extends WC_Unit_Test_Case {
 			$this->assertSame( $this->minor_units( $expected['line_tax'] ), (int) $totals['line_subtotal_tax'], 'Store API line tax' );
 		}
 
+		if ( isset( $expected['total'] ) ) {
+			$cart_totals = (array) StoreApi::container()->get( SchemaController::class )->get( 'cart' )->get_item_response( $cart )['totals'];
+
+			$this->assertSame( $this->minor_units( $expected['total'] ), (int) $cart_totals['total_price'], 'Store API total' );
+		}
+
 		$country = $setup['customer'] ?? 'GB';
 		$order   = wc_get_order(
 			WC()->checkout()->create_order(
