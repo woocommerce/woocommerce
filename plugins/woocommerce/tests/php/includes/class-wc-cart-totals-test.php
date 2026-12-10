@@ -584,6 +584,33 @@ class WC_Cart_Totals_Tests extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox A fee's taxes are rounded per line, so the order's tax rows match its fee lines.
+	 */
+	public function test_fee_taxes_are_rounded_per_line(): void {
+		update_option( 'woocommerce_calc_taxes', 'yes' );
+		update_option( 'woocommerce_tax_round_at_subtotal', 'no' );
+		$rate_id = WC_Tax::_insert_tax_rate(
+			array(
+				'tax_rate_country'  => '',
+				'tax_rate'          => '5.0000',
+				'tax_rate_name'     => 'Tax',
+				'tax_rate_priority' => '1',
+				'tax_rate_order'    => '1',
+			)
+		);
+		// 5% of 1.11 is 0.0555.
+		add_action( 'woocommerce_cart_calculate_fees', fn( $cart ) => $cart->add_fee( 'Handling', 1.11, true ) );
+		$product = WC_Helper_Product::create_simple_product( true, array( 'regular_price' => '10' ) );
+
+		WC()->cart->empty_cart();
+		WC()->cart->add_to_cart( $product->get_id(), 1 );
+		WC()->cart->calculate_totals();
+
+		$this->assertEqualsWithDelta( 0.06, WC()->cart->get_fee_taxes()[ $rate_id ], 0.000001, 'Fee tax rounded to a whole cent' );
+		$this->assertEqualsWithDelta( 0.06, current( WC()->cart->get_fees() )->tax_data[ $rate_id ], 0.000001, 'Fee line tax rounded to a whole cent' );
+	}
+
+	/**
 	 * @testdox A fixed cart coupon larger than the cart stops at the line price when removing the base tax leaves half a cent.
 	 */
 	public function test_fixed_cart_coupon_stops_at_line_price_with_half_cent_price(): void {
