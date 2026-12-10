@@ -188,6 +188,13 @@ class WC_Analytics_Tracking {
 	private static $cached_visitor_id = null;
 
 	/**
+	 * Where the cached visitor ID came from: `tk_ai` or `ip_hash`.
+	 *
+	 * @var string|null
+	 */
+	private static $cached_visitor_id_source = null;
+
+	/**
 	 * Session id this request put in the session cookie. Later events in the request reuse it and
 	 * do not write the cookie again.
 	 *
@@ -1228,7 +1235,8 @@ class WC_Analytics_Tracking {
 
 		// Prefer the tk_ai cookie if present.
 		if ( ! empty( $_COOKIE['tk_ai'] ) ) {
-			self::$cached_visitor_id = sanitize_text_field( wp_unslash( $_COOKIE['tk_ai'] ) );
+			self::$cached_visitor_id        = sanitize_text_field( wp_unslash( $_COOKIE['tk_ai'] ) );
+			self::$cached_visitor_id_source = 'tk_ai';
 			return self::$cached_visitor_id;
 		}
 
@@ -1241,7 +1249,8 @@ class WC_Analytics_Tracking {
 
 		// Proxy tracking provides a stable id from daily_salt + domain + ip + user_agent.
 		if ( Features::is_proxy_tracking_enabled() ) {
-			self::$cached_visitor_id = self::get_ip_based_visitor_id();
+			self::$cached_visitor_id        = self::get_ip_based_visitor_id();
+			self::$cached_visitor_id_source = 'ip_hash';
 			return self::$cached_visitor_id;
 		}
 
@@ -1257,12 +1266,7 @@ class WC_Analytics_Tracking {
 	 * @return string|null Null when there is no visitor id.
 	 */
 	private static function get_visitor_id_source() {
-		if ( empty( self::get_visitor_id() ) ) {
-			return null;
-		}
-
-		// Same precedence as get_visitor_id(): the cookie wins over the IP hash.
-		return ! empty( $_COOKIE['tk_ai'] ) ? 'tk_ai' : 'ip_hash';
+		return empty( self::get_visitor_id() ) ? null : self::$cached_visitor_id_source;
 	}
 
 	/**
