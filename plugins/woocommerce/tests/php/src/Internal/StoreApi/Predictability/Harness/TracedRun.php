@@ -47,11 +47,10 @@ class TracedRun {
 	/**
 	 * The data a client has of each product of the store, by product ID, as the Store API's product data gives it: its
 	 * add-to-cart limits, the product it belongs to, for a variation its attributes ("" for any value), and for a
-	 * variable product the name of each attribute term by taxonomy and slug, the attributes its variations use (the key
-	 * a variation's attributes use, the label, the name, and whether it is a taxonomy) and the variations a shopper can
-	 * choose, in order.
+	 * variable product the attributes its variations use (the key a variation's attributes use, the label, the name, and
+	 * whether it is a taxonomy) and the variations a shopper can choose, in order.
 	 *
-	 * @var array<int, array{add_to_cart: array{minimum: int|float, maximum: int|float, multiple_of: int|float}, parent: int, attributes: array<string, string>, terms: array<string, array<string, string>>, variation_attributes: array<int, array{key: string, label: string, name: string, taxonomy: bool}>, variations: int[]}>
+	 * @var array<int, array{add_to_cart: array{minimum: int|float, maximum: int|float, multiple_of: int|float}, parent: int, attributes: array<string, string>, variation_attributes: array<int, array{key: string, label: string, name: string, taxonomy: bool}>, variations: int[]}>
 	 */
 	public $products = array();
 
@@ -166,16 +165,9 @@ class TracedRun {
 		foreach ( $products as $product ) {
 			foreach ( array_merge( array( $product->get_id() ), $product->get_children() ) as $id ) {
 				$item                 = wc_get_product( $id );
-				$terms                = array();
 				$variation_attributes = array();
-				foreach ( $item instanceof \WC_Product_Variation ? array() : $item->get_attributes() as $taxonomy => $attribute ) {
-					if ( ! $attribute instanceof \WC_Product_Attribute ) {
-						continue;
-					}
-					foreach ( $attribute->get_terms() ?? array() as $term ) {
-						$terms[ $taxonomy ][ $term->slug ] = $term->name;
-					}
-					if ( $attribute->get_variation() ) {
+				foreach ( $item instanceof \WC_Product_Variation ? array() : $item->get_attributes() as $attribute ) {
+					if ( $attribute instanceof \WC_Product_Attribute && $attribute->get_variation() ) {
 						$variation_attributes[] = array(
 							'key'      => sanitize_title( $attribute->get_name() ),
 							'label'    => wc_attribute_label( $attribute->get_name() ),
@@ -188,7 +180,6 @@ class TracedRun {
 					'add_to_cart'          => $limits->get_add_to_cart_limits( $item ),
 					'parent'               => $item->get_parent_id(),
 					'attributes'           => $item instanceof \WC_Product_Variation ? $item->get_variation_attributes( false ) : array(),
-					'terms'                => $terms,
 					'variation_attributes' => $variation_attributes,
 					'variations'           => $item instanceof \WC_Product_Variable ? array_map( 'intval', $item->get_visible_children() ) : array(),
 				);

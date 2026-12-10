@@ -126,7 +126,7 @@ class ModelChecksTest extends \WC_Unit_Test_Case {
 					}
 					continue;
 				}
-				$expected = $this->predict( $kind, $before, $request, $run->products );
+				$expected = $this->predict( $kind, $before, $request, $run->products, $exchange['grows'] );
 				if ( $expected !== $this->lines( $after, $kind, $before ) ) {
 					$mismatches[] = sprintf( '%s / %s (%s): expected %s, got %s.', $exchange['cart'], $exchange['label'], $kind, wp_json_encode( $expected ), wp_json_encode( $this->lines( $after, $kind, $before ) ) );
 				}
@@ -182,20 +182,21 @@ class ModelChecksTest extends \WC_Unit_Test_Case {
 	 * The line values a client computes for a change from what it knows before sending it: each line's key, quantity
 	 * and parent in order, and the item count. The line an add creates is not predicted, so it is left out.
 	 *
-	 * @param string $kind     Kind of change.
-	 * @param array  $before   The previous response's cart.
-	 * @param array  $request  The posted change.
-	 * @param array  $products The data a client has of each product, by ID.
+	 * @param string      $kind     Kind of change.
+	 * @param array       $before   The previous response's cart.
+	 * @param array       $request  The posted change.
+	 * @param array       $products The data a client has of each product, by ID.
+	 * @param string|null $grows    The key of the line an add grows, where the traced request names it.
 	 * @return array
 	 */
-	private function predict( string $kind, array $before, array $request, array $products ): array {
+	private function predict( string $kind, array $before, array $request, array $products, ?string $grows ): array {
 		$lines = $this->lines( $before );
 		switch ( $kind ) {
 			case 'add_new':
 				$lines['items_count'] += $this->within_limits( (int) $request['quantity'], $products[ $this->posted_product( $request, $products ) ]['add_to_cart'] );
 				break;
 			case 'add_existing':
-				$key                                 = $this->line_of( $before, $request, $products );
+				$key                                 = $grows ?? $this->line_of( $before, $this->posted_product( $request, $products ) );
 				$lines['items'][ $key ]['quantity'] += (int) $request['quantity'];
 				$lines['items_count']               += (int) $request['quantity'];
 				break;
@@ -292,37 +293,26 @@ class ModelChecksTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * The key of the line of a cart that an add grows: the line of the product it posts, or of the variation the
-	 * posted attributes select, whose attributes have the names of the posted terms or the posted values. A variation
-	 * for any value of an attribute holds one line per value. The cart's values are compared without HTML entities.
+	 * The key of the only line of a cart that holds a product, or "missing". The check fails when several do: a traced
+	 * add to one of them names the line it grows.
 	 *
-	 * @param array $cart     Cart from a response.
-	 * @param array $request  The posted add.
-	 * @param array $products The data a client has of each product, by ID.
+	 * @param array $cart       Cart from a response.
+	 * @param int   $product_id Product or variation ID.
 	 * @return string
 	 */
-	private function line_of( array $cart, array $request, array $products ): string {
-		$product_id = $this->posted_product( $request, $products );
-		$terms      = $products[ $this->variable_product( $request, $products ) ]['terms'] ?? array();
-		$names      = array();
-		foreach ( $this->selected_attributes( $request, $products ) as $key => $value ) {
-			$names[ 'attribute_' . $key ] = $terms[ $key ][ $value ] ?? $value;
-		}
-		ksort( $names );
+	private function line_of( array $cart, int $product_id ): string {
+		$keys = array();
 		foreach ( $cart['items'] ?? array() as $item ) {
-			$attributes = array_map(
-				function ( $value ) {
-					return html_entity_decode( (string) $value, ENT_QUOTES, get_bloginfo( 'charset' ) );
-				},
-				array_column( $item['variation'] ?? array(), 'value', 'raw_attribute' )
-			);
-			ksort( $attributes );
-			if ( (int) $item['id'] === $product_id && $attributes === $names ) {
-				return (string) $item['key'];
+			if ( (int) $item['id'] === $product_id ) {
+				$keys[] = (string) $item['key'];
 			}
 		}
-		return 'missing';
+		if ( count( $keys ) > 1 ) {
+			$this->fail( sprintf( 'Several lines hold product %d. Name the line the traced add grows with "creates" and "grows".', $product_id ) );
+		}
+		return $keys ? $keys[0] : 'missing';
 	}
+
 
 	/**
 	 * A cart's line values: key => quantity and parent, in order, and the item count. For an add of a new line, the
