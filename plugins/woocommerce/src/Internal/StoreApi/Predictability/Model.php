@@ -61,12 +61,22 @@ class Model {
 	);
 
 	/**
-	 * Loads the model, with the patterns of its families of names compiled.
+	 * The model, once loaded.
+	 *
+	 * @var array|null
+	 */
+	private $model = null;
+
+	/**
+	 * Loads the model, with the patterns of its families of names compiled. It is loaded once per reader.
 	 *
 	 * @return array
 	 */
 	public function get(): array {
-		return $this->compile( require __DIR__ . '/model-data.php' );
+		if ( null === $this->model ) {
+			$this->model = $this->compile( require __DIR__ . '/model-data.php' );
+		}
+		return $this->model;
 	}
 
 	/**
