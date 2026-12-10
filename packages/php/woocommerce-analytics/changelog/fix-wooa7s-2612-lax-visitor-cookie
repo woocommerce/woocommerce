@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+Recognize returning shoppers who arrive from an email or ad link, and keep that visit in one analytics session.
