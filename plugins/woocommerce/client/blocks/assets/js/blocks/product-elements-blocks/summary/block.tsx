@@ -11,7 +11,6 @@ import {
 	useInnerBlockLayoutContext,
 	useProductDataContext,
 } from '@woocommerce/shared-context';
-import { useStyleProps } from '@woocommerce/base-hooks';
 import { withProductDataContext } from '@woocommerce/shared-hocs';
 import { ProductEntityResponse } from '@woocommerce/entities';
 
@@ -71,9 +70,6 @@ const Block = ( props: BlockProps ): JSX.Element | null => {
 		product: productEntity,
 		isAdmin,
 	} );
-	// In the editor, the block wrapper is the styled summary element, as on
-	// the store, so the content inside it gets no classes or styles of its own.
-	const styleProps = useStyleProps( isAdmin ? {} : props );
 
 	// The attributes of this block have been updated. There's migration
 	// implemented with Deprecation API but it doesn't have an effect
@@ -99,10 +95,12 @@ const Block = ( props: BlockProps ): JSX.Element | null => {
 	const source = product ? getSource( product, showDescriptionIfEmpty ) : '';
 	const maxLength = summaryLength || Infinity;
 
-	const summaryClassName = isAdmin
-		? undefined
-		: 'wc-block-components-product-summary';
-	const ownClassName = isAdmin ? undefined : className;
+	// The editor and the store put the summary class and the block styles on
+	// the block wrapper. Only the legacy All Products block needs the class here.
+	const summaryClassName = isDescendantOfAllProducts
+		? 'wc-block-components-product-summary'
+		: undefined;
+	const ownClassName = isDescendantOfAllProducts ? className : undefined;
 
 	if ( isDescendentOfSingleProductTemplate ) {
 		return (
@@ -141,21 +139,15 @@ const Block = ( props: BlockProps ): JSX.Element | null => {
 	return (
 		<>
 			<Summary
-				className={ clsx(
-					ownClassName,
-					styleProps.className,
-					summaryClassName,
-					{
-						'wp-block-woocommerce-product-summary':
-							isDescendantOfAllProducts,
-						[ `${ parentClassName }__product-summary` ]:
-							parentClassName,
-					}
-				) }
+				className={ clsx( ownClassName, summaryClassName, {
+					'wp-block-woocommerce-product-summary':
+						isDescendantOfAllProducts,
+					[ `${ parentClassName }__product-summary` ]:
+						parentClassName,
+				} ) }
 				source={ source }
 				maxLength={ maxLength }
 				countType={ blocksConfig.wordCountType || 'words' }
-				style={ styleProps.style }
 			/>
 			{ isDescendantOfAllProducts &&
 			showLink &&
