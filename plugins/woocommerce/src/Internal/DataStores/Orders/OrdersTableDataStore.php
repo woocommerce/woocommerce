@@ -3805,7 +3805,7 @@ CREATE TABLE $meta_table (
 		if ( $can_backfill_post && isset( $meta->id ) ) {
 			// Read the previous value before updating so we can break ties if postmeta has multiple unmatched rows.
 			$db_meta = $this->data_store_meta->get_metadata_by_id( $meta->id );
-			if ( $db_meta ) {
+			if ( $db_meta instanceof \stdClass ) {
 				$prev_serialized = (string) maybe_serialize( $db_meta->meta_value );
 			}
 		}
@@ -3829,7 +3829,7 @@ CREATE TABLE $meta_table (
 	 * and empty-like previous values (`'0'`, `''`) only replace the remaining unmatched row.
 	 *
 	 * @param WC_Abstract_Order $order           Order object.
-	 * @param object            $meta            Updated metadata object (containing ->id, ->key, ->value).
+	 * @param \stdClass         $meta            Updated metadata object (containing ->id, ->key, ->value).
 	 * @param bool              $was_updated     Whether the HPOS row update succeeded.
 	 * @param string|null       $prev_serialized Serialized previous HPOS value before the update, if available.
 	 */
