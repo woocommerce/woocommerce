@@ -635,6 +635,115 @@ class WC_Tests_Formatting_Functions extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * Data for the right-to-left page tests: currency, position, price, expected markup.
+	 *
+	 * @return array
+	 */
+	public function data_wc_price_on_rtl_page(): array {
+		$toman  = '<span class="woocommerce-Price-currencySymbol" translate="no">&#x062A;&#x0648;&#x0645;&#x0627;&#x0646;</span>';
+		$rial   = '<span class="woocommerce-Price-currencySymbol" translate="no">&#xfdfc;</span>';
+		$dollar = '<span class="woocommerce-Price-currencySymbol" translate="no">&#36;</span>';
+		$shekel = '<span class="woocommerce-Price-currencySymbol" translate="no">&#8362;</span>';
+		$rtl    = '<span class="woocommerce-Price-amount amount" dir="rtl"><bdi>';
+		$none   = '<span class="woocommerce-Price-amount amount"><bdi>';
+		$end    = '</bdi></span>';
+
+		return array(
+			'toman, left'              => array( 'IRT', 'left', 15, $rtl . $toman . '15.00' . $end ),
+			'toman, right'             => array( 'IRT', 'right', 15, $rtl . '15.00' . $toman . $end ),
+			'toman, left with space'   => array( 'IRT', 'left_space', 15, $rtl . $toman . '&nbsp;15.00' . $end ),
+			'toman, right with space'  => array( 'IRT', 'right_space', 15, $rtl . '15.00&nbsp;' . $toman . $end ),
+			'toman, negative'          => array( 'IRT', 'left', -15, $rtl . '-' . $toman . '15.00' . $end ),
+			'rial sign, right'         => array( 'IRR', 'right', 15, $rtl . '15.00' . $rial . $end ),
+			'dollar, left'             => array( 'USD', 'left', 15, $none . $dollar . '15.00' . $end ),
+			'dollar, right with space' => array( 'USD', 'right_space', 15, $none . '15.00&nbsp;' . $dollar . $end ),
+			'dollar, negative'         => array( 'USD', 'left', -15, $none . '-' . $dollar . '15.00' . $end ),
+			'shekel, left'             => array( 'ILS', 'left', 15, $none . $shekel . '15.00' . $end ),
+		);
+	}
+
+	/**
+	 * @testdox On a right-to-left page wc_price() takes dir off the symbol and gives a price that starts with a right-to-left character dir="rtl".
+	 *
+	 * @dataProvider data_wc_price_on_rtl_page
+	 *
+	 * @param string $currency Currency code.
+	 * @param string $position Currency position setting.
+	 * @param float  $price    Price to format.
+	 * @param string $expected Expected markup.
+	 */
+	public function test_wc_price_on_rtl_page( string $currency, string $position, float $price, string $expected ) {
+		update_option( 'woocommerce_currency_pos', $position );
+		$original_direction                   = $GLOBALS['wp_locale']->text_direction;
+		$GLOBALS['wp_locale']->text_direction = 'rtl';
+
+		try {
+			$actual = wc_price( $price, array( 'currency' => $currency ) );
+		} finally {
+			$GLOBALS['wp_locale']->text_direction = $original_direction;
+		}
+
+		$this->assertSame( $expected, $actual );
+	}
+
+	/**
+	 * @testdox On a right-to-left page wc_price() keeps aria-hidden on the span and adds no markup to the plain-text price.
+	 */
+	public function test_wc_price_on_rtl_page_other_arguments() {
+		$original_direction                   = $GLOBALS['wp_locale']->text_direction;
+		$GLOBALS['wp_locale']->text_direction = 'rtl';
+
+		try {
+			$aria_hidden = wc_price( 15, array( 'aria-hidden' => true ) );
+			$plain       = wc_price(
+				15,
+				array(
+					'currency' => 'IRT',
+					'in_span'  => false,
+				)
+			);
+		} finally {
+			$GLOBALS['wp_locale']->text_direction = $original_direction;
+		}
+
+		$this->assertSame( '<span class="woocommerce-Price-amount amount" aria-hidden="true"><bdi><span class="woocommerce-Price-currencySymbol" translate="no">&#36;</span>15.00</bdi></span>', $aria_hidden );
+		$this->assertSame( '&#x062A;&#x0648;&#x0645;&#x0627;&#x0646;15.00', $plain );
+	}
+
+	/**
+	 * @testdox On a right-to-left page only a filtered symbol whose first strong character is right-to-left gives the price dir="rtl".
+	 */
+	public function test_wc_price_on_rtl_page_with_filtered_symbol() {
+		$symbol = '';
+		add_filter(
+			'woocommerce_currency_symbol',
+			function () use ( &$symbol ) {
+				return $symbol;
+			}
+		);
+		$original_direction                   = $GLOBALS['wp_locale']->text_direction;
+		$GLOBALS['wp_locale']->text_direction = 'rtl';
+
+		try {
+			$symbol     = 'IRT &#x062A;';
+			$latin      = wc_price( 15 );
+			$symbol     = '&lrm;&#x644;.&#x644;';
+			$left_mark  = wc_price( 15 );
+			$symbol     = '(&#x644;.&#x644;)';
+			$bracketed  = wc_price( 15 );
+			$symbol     = '<img src="coin.png" alt="">';
+			$image_only = wc_price( 15 );
+		} finally {
+			$GLOBALS['wp_locale']->text_direction = $original_direction;
+		}
+
+		$this->assertStringContainsString( 'amount"><bdi><span class="woocommerce-Price-currencySymbol" translate="no">IRT', $latin );
+		$this->assertStringContainsString( 'amount"><bdi><span class="woocommerce-Price-currencySymbol" translate="no">&lrm;', $left_mark );
+		$this->assertStringContainsString( 'amount" dir="rtl"><bdi><span class="woocommerce-Price-currencySymbol" translate="no">(', $bracketed );
+		$this->assertStringContainsString( 'amount"><bdi><span class="woocommerce-Price-currencySymbol" translate="no"><img', $image_only );
+	}
+
+	/**
 	 * Test wc_let_to_num().
 	 *
 	 * @since 2.2
