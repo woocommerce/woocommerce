@@ -654,8 +654,8 @@ class OrdersTableDataStore extends \Abstract_WC_Order_Data_Store_CPT implements 
 		}
 
 		if ( is_callable( array( $this->data_store_meta, 'clear_cached_data' ) ) ) {
-			$successfully_deleted_cache_order_ids = array_keys( array_filter( $return_values ) );
-			$cache_deletion_results               = $this->data_store_meta->clear_cached_data( $successfully_deleted_cache_order_ids );
+			// Clear meta for every order: a data entry another request already deleted returns false here, but its meta can still be cached.
+			$cache_deletion_results = $this->data_store_meta->clear_cached_data( $order_ids );
 			foreach ( $cache_deletion_results as $order_id => $meta_cache_was_deleted ) {
 				$return_values[ $order_id ] = $return_values[ $order_id ] && $meta_cache_was_deleted;
 			}

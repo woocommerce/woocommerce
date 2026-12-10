@@ -10,7 +10,6 @@ namespace Automattic\WooCommerce\Internal\Checkout;
 use Automattic\WooCommerce\Caches\OrderCache;
 use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Internal\DataStores\Orders\OrdersTableDataStore;
-use Automattic\WooCommerce\Internal\DataStores\Orders\OrdersTableDataStoreMeta;
 use Automattic\WooCommerce\Utilities\OrderUtil;
 use Throwable;
 use WC_Cart;
@@ -187,8 +186,6 @@ final class PaymentRecovery {
 
 		if ( OrderUtil::custom_orders_table_usage_is_enabled() ) {
 			wc_get_container()->get( OrdersTableDataStore::class )->clear_cached_data( array( $order_id ) );
-			// The data store skips the meta entry when its data entry was already gone, as after another request's save.
-			wc_get_container()->get( OrdersTableDataStoreMeta::class )->clear_cached_data( array( $order_id ) );
 		}
 
 		$order = wc_get_order( $order_id );
