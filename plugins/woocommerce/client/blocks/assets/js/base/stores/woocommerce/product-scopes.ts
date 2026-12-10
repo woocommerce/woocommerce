@@ -147,12 +147,15 @@ function createProductScope(
 				?.draftCartItem;
 		}
 		// A ref without a name reads the only record about its product.
-		const { variation } = source;
+		const { productId, variation } = source;
+		if ( ! productId ) {
+			return undefined;
+		}
 		const drafts = Object.values( state.productScopes )
 			.map( ( record ) => record?.draftCartItem )
 			.filter(
 				( draft ) =>
-					draft?.id === source.productId &&
+					draft?.id === productId &&
 					( ! variation ||
 						isSameSelection( variation, draft.variation ?? [] ) )
 			);

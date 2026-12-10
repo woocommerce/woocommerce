@@ -396,6 +396,17 @@ describe( 'woocommerce store – product scopes', () => {
 			).toBe( 1 );
 		} );
 
+		it( 'reads no record for a ref that names neither a scope nor a product', () => {
+			state.productScopes = {
+				'wc:': { draftCartItem: { quantity: 4 } },
+			} as unknown as State[ 'productScopes' ];
+
+			expect(
+				state.findProductScope( { cartItemKey: 'beanie-line' } )
+					.draftCartItem.quantity
+			).toBe( 1 );
+		} );
+
 		it( 'returns a read-only scope', () => {
 			const found = state.findProductScope( {
 				productId: BEANIE,
