@@ -1072,8 +1072,12 @@ jQuery( function ( $ ) {
 			do_refund: function() {
 				wc_meta_boxes_order_items.block();
 
-				if ( window.confirm( woocommerce_admin_meta_boxes.i18n_do_refund ) ) {
-					var refund_amount   = $( 'input#refund_amount' ).val();
+				var confirm_message = wc_meta_boxes_order_items.refunds.has_amount_without_quantity() ?
+					woocommerce_admin_meta_boxes.i18n_do_refund_without_quantity :
+					woocommerce_admin_meta_boxes.i18n_do_refund;
+
+				if ( window.confirm( confirm_message ) ) {
+					var refund_amount  = $( 'input#refund_amount' ).val();
 					var refund_reason   = $( 'input#refund_reason' ).val();
 					var refunded_amount = $( 'input#refunded_amount' ).val();
 
@@ -1157,6 +1161,21 @@ jQuery( function ( $ ) {
 				} else {
 					wc_meta_boxes_order_items.unblock();
 				}
+			},
+
+			// Whether any item has a refund amount or tax but no quantity, while it still has a quantity left to refund.
+			has_amount_without_quantity: function() {
+				return $( '.woocommerce_order_items tr.item' ).toArray().some( function( row ) {
+					var $qty = $( row ).find( 'input.refund_order_item_qty' );
+
+					if ( parseFloat( $qty.val() ) || 0 === parseFloat( $qty.attr( 'max' ) ) ) {
+						return false;
+					}
+
+					return $( row ).find( 'input.refund_line_total, input.refund_line_tax' ).toArray().some( function( input ) {
+						return 0 !== accounting.unformat( input.value, woocommerce_admin.mon_decimal_point );
+					} );
+				} );
 			},
 
 			delete_refund: function() {

@@ -669,6 +669,7 @@ if ( ! class_exists( 'WC_Admin_Assets', false ) ) :
 					'remove_shipping_notice'                          => $remove_shipping_notice,
 					'i18n_select_items'                               => __( 'Please select some items.', 'woocommerce' ),
 					'i18n_do_refund'                                  => __( 'Are you sure you wish to process this refund? This action cannot be undone.', 'woocommerce' ),
+					'i18n_do_refund_without_quantity'                 => __( "Were any items returned? You entered a refund amount without a quantity.\n\nIf items were returned, click Cancel and enter the quantity.\n\nIf not, click OK to process this refund with no items returned. This action cannot be undone.", 'woocommerce' ),
 					'i18n_restock_enter_quantity'                     => __( 'Enter a quantity above to return items to stock', 'woocommerce' ),
 					'i18n_restock_none'                               => __( 'No items will be restocked', 'woocommerce' ),
 					'i18n_restock_items_not_reduced'                  => __( 'Stock was not reduced for these items', 'woocommerce' ),
