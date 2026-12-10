@@ -84,36 +84,19 @@ class CartUpdateCustomer extends ControllerTestCase {
 		wc_empty_cart();
 		WC()->cart->add_to_cart( $product->get_id(), 1 );
 
-		WC()->customer->set_props(
-			array(
-				'billing_first_name'  => $this->initial_billing['first_name'],
-				'billing_last_name'   => $this->initial_billing['last_name'],
-				'billing_company'     => $this->initial_billing['company'],
-				'billing_address_1'   => $this->initial_billing['address_1'],
-				'billing_address_2'   => $this->initial_billing['address_2'],
-				'billing_city'        => $this->initial_billing['city'],
-				'billing_state'       => $this->initial_billing['state'],
-				'billing_postcode'    => $this->initial_billing['postcode'],
-				'billing_country'     => $this->initial_billing['country'],
-				'billing_email'       => $this->initial_billing['email'],
-				'billing_phone'       => $this->initial_billing['phone'],
-				'shipping_first_name' => $this->initial_shipping['first_name'],
-				'shipping_last_name'  => $this->initial_shipping['last_name'],
-				'shipping_company'    => $this->initial_shipping['company'],
-				'shipping_address_1'  => $this->initial_shipping['address_1'],
-				'shipping_address_2'  => $this->initial_shipping['address_2'],
-				'shipping_city'       => $this->initial_shipping['city'],
-				'shipping_state'      => $this->initial_shipping['state'],
-				'shipping_postcode'   => $this->initial_shipping['postcode'],
-				'shipping_country'    => $this->initial_shipping['country'],
-				'shipping_phone'      => $this->initial_shipping['phone'],
-			)
-		);
+		$props = array();
+		foreach ( $this->initial_billing as $key => $value ) {
+			$props[ 'billing_' . $key ] = $value;
+		}
+		foreach ( $this->initial_shipping as $key => $value ) {
+			$props[ 'shipping_' . $key ] = $value;
+		}
+		WC()->customer->set_props( $props );
 		WC()->customer->save();
 	}
 
 	/**
-	 * Tear down test fixtures and clean up registered checkout fields.
+	 * Deregister checkout fields and reset the guest customer, which the base class does not do.
 	 */
 	protected function tearDown(): void {
 		try {
@@ -121,6 +104,8 @@ class CartUpdateCustomer extends ControllerTestCase {
 				__internal_woocommerce_blocks_deregister_checkout_field( $field_id );
 			}
 			$this->registered_field_ids = array();
+			WC()->session->set( 'customer', null );
+			WC()->customer = new \WC_Customer( 0, true );
 		} finally {
 			parent::tearDown();
 		}
@@ -199,12 +184,9 @@ class CartUpdateCustomer extends ControllerTestCase {
 		$this->assertSame( $new_billing, array_intersect_key( $response_billing, $new_billing ) );
 		$this->assertSame( $new_shipping, array_intersect_key( $response_shipping, $new_shipping ) );
 
-		$this->assertSame( $new_billing['first_name'], WC()->customer->get_billing_first_name() );
-		$this->assertSame( $new_billing['city'], WC()->customer->get_billing_city() );
-		$this->assertSame( $new_billing['email'], WC()->customer->get_billing_email() );
-		$this->assertSame( $new_shipping['first_name'], WC()->customer->get_shipping_first_name() );
-		$this->assertSame( $new_shipping['city'], WC()->customer->get_shipping_city() );
-		$this->assertSame( $new_shipping['postcode'], WC()->customer->get_shipping_postcode() );
+		$saved = new \WC_Customer( 0, true );
+		$this->assertSame( 'Gotham', $saved->get_billing_city(), 'The update should be saved to the session, not only applied in memory.' );
+		$this->assertSame( 'Metropolis', $saved->get_shipping_city() );
 	}
 
 	/**
@@ -233,18 +215,18 @@ class CartUpdateCustomer extends ControllerTestCase {
 		$response_billing  = (array) $result['data']['billing_address'];
 		$response_shipping = (array) $result['data']['shipping_address'];
 
-		$expected_billing  = array_merge( $this->initial_billing, $partial_billing );
-		$expected_shipping = array_merge( $this->initial_shipping, $partial_shipping );
+		$this->assertSame( $partial_billing, array_intersect_key( $response_billing, $partial_billing ) );
+		$this->assertSame( $partial_shipping, array_intersect_key( $response_shipping, $partial_shipping ) );
 
-		$this->assertSame( $expected_billing, array_intersect_key( $response_billing, $expected_billing ) );
-		$this->assertSame( $expected_shipping, array_intersect_key( $response_shipping, $expected_shipping ) );
+		$untouched_billing  = array_diff_key( $this->initial_billing, $partial_billing );
+		$untouched_shipping = array_diff_key( $this->initial_shipping, $partial_shipping );
 
-		$this->assertSame( '789 Updated Boulevard', WC()->customer->get_billing_address_1() );
-		$this->assertSame( 'San Francisco', WC()->customer->get_billing_city() );
-		$this->assertSame( $this->initial_billing['email'], WC()->customer->get_billing_email() );
-		$this->assertSame( 'Updated Express Carriers', WC()->customer->get_shipping_company() );
-		$this->assertSame( '555-9876', WC()->customer->get_shipping_phone() );
-		$this->assertSame( $this->initial_shipping['city'], WC()->customer->get_shipping_city() );
+		$this->assertSame( $untouched_billing, array_intersect_key( $response_billing, $untouched_billing ) );
+		$this->assertSame( $untouched_shipping, array_intersect_key( $response_shipping, $untouched_shipping ) );
+
+		$saved = new \WC_Customer( 0, true );
+		$this->assertSame( 'San Francisco', $saved->get_billing_city(), 'The update should be saved to the session, not only applied in memory.' );
+		$this->assertSame( 'Updated Express Carriers', $saved->get_shipping_company() );
 	}
 
 	/**
