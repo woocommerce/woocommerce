@@ -181,6 +181,34 @@ class OrderCreateEmailsTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should send the customer email when the response fails after the order is saved.
+	 */
+	public function test_sends_the_email_when_the_response_fails_after_the_save(): void {
+		$this->arrange( false, OrderUtil::custom_orders_table_usage_is_enabled(), false );
+		add_filter(
+			'woocommerce_get_order_address',
+			static function ( $address ) {
+				$status_changed = did_action( 'woocommerce_order_status_pending_to_processing' );
+				if ( $status_changed && ! doing_action( 'woocommerce_order_status_pending_to_processing_notification' ) ) {
+					throw new \RuntimeException( 'Forced failure while formatting the response' );
+				}
+				return $address;
+			}
+		);
+		$before = $this->get_order_ids();
+
+		try {
+			$result = wp_get_ability( OrderCreate::ABILITY_NAME )->execute( $this->get_input() );
+		} catch ( \RuntimeException $e ) {
+			$result = new \WP_Error( 'thrown', $e->getMessage() );
+		}
+
+		$this->assertWPError( $result, 'The response should fail.' );
+		$this->assertCount( count( $before ) + 1, $this->get_order_ids(), 'The order should stay saved.' );
+		$this->assertSame( 1, count( array_keys( $this->mails, self::CUSTOMER_EMAIL, true ) ), 'The customer should get the email of the saved order.' );
+	}
+
+	/**
 	 * @testdox Should send the email of an order that stays saved when transactions are off and the call then fails.
 	 */
 	public function test_sends_at_once_when_transactions_are_off(): void {

@@ -44,7 +44,7 @@ final class HeldEmails {
 
 	/**
 	 * Close the innermost frame and keep its emails. They move to the frame around it, or go out when it was the
-	 * outermost one. A send that throws is logged, and the others still go out.
+	 * outermost one. Every send runs, and the sends that threw are logged after the last one.
 	 */
 	public function release(): void {
 		$sends = array_pop( $this->frames ) ?? array();
@@ -54,15 +54,16 @@ final class HeldEmails {
 			return;
 		}
 
+		$failures = array();
 		foreach ( $sends as $send ) {
 			try {
 				$send();
 			} catch ( \Throwable $e ) {
-				wc_get_logger()->critical(
-					'Held transactional email failed: ' . $e->getMessage(),
-					array( 'source' => 'transactional-emails' )
-				);
+				$failures[] = $e->getMessage();
 			}
+		}
+		foreach ( $failures as $message ) {
+			wc_get_logger()->critical( 'Held transactional email failed: ' . $message, array( 'source' => 'transactional-emails' ) );
 		}
 	}
 

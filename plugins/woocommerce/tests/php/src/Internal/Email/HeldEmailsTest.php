@@ -134,6 +134,31 @@ class HeldEmailsTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should send every held email before a logger that throws can stop the release.
+	 */
+	public function test_sends_every_email_before_logging_failures(): void {
+		$logger = $this->createMock( \WC_Logger_Interface::class );
+		$logger->method( 'critical' )->willThrowException( new \RuntimeException( 'Logger exploded' ) );
+		add_filter( 'woocommerce_logging_class', fn() => $logger );
+
+		$this->sut->start();
+		$this->sut->hold(
+			static function (): void {
+				throw new \RuntimeException( 'Template exploded' );
+			}
+		);
+		$this->sut->hold( $this->send( 'b' ) );
+
+		try {
+			$this->sut->release();
+		} catch ( \RuntimeException $e ) {
+			$this->assertSame( 'Logger exploded', $e->getMessage() );
+		}
+
+		$this->assertSame( array( 'b' ), $this->sent );
+	}
+
+	/**
 	 * Send that records the name of its email.
 	 *
 	 * @param string $name Name of the email.
