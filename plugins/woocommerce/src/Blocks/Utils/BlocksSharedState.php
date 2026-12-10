@@ -207,16 +207,16 @@ class BlocksSharedState {
 	}
 
 	/**
-	 * Get cart errors formatted as notices for the store-notices interactivity store.
+	 * Load the cart errors as notices for the store-notices interactivity store.
 	 *
-	 * Returns errors from the hydrated cart state in the format expected by
-	 * the store-notices store context.
+	 * Registers each notice's HTML in the `woocommerce/store-notices` state and
+	 * returns the notices without it, ready for a notices context.
 	 *
 	 * @param string $consent_statement The consent statement string.
-	 * @return array Array of notices with id, notice, type, and dismissible keys.
+	 * @return array Array of notices with id, type, and dismissible keys.
 	 * @throws InvalidArgumentException If consent statement doesn't match.
 	 */
-	public static function get_cart_error_notices( string $consent_statement ): array {
+	public static function load_cart_error_notices( string $consent_statement ): array {
 		self::check_consent( $consent_statement );
 
 		// Ensure cart state is loaded so this method works independently.
@@ -224,15 +224,32 @@ class BlocksSharedState {
 			self::load_cart_state( $consent_statement );
 		}
 
-		$errors  = self::$blocks_shared_cart_state['errors'] ?? array();
-		$notices = array();
+		$errors       = self::$blocks_shared_cart_state['errors'] ?? array();
+		$notices_html = array();
+		$notices      = array();
 
 		foreach ( $errors as $error ) {
-			$notices[] = array(
-				'id'          => wp_unique_id( 'store-notice-' ),
-				'notice'      => $error['message'] ?? '',
+			$message = $error['message'] ?? '';
+
+			// Derive the ID from the message: client-side navigations keep the
+			// state of the previous page, so an ID must always mean one message.
+			$id = 'store-notice-' . md5( $message );
+			if ( isset( $notices_html[ $id ] ) ) {
+				continue;
+			}
+
+			$notices_html[ $id ] = $message;
+			$notices[]           = array(
+				'id'          => $id,
 				'type'        => 'error',
 				'dismissible' => true,
+			);
+		}
+
+		if ( ! empty( $notices_html ) ) {
+			wp_interactivity_state(
+				'woocommerce/store-notices',
+				array( 'noticesHtml' => $notices_html )
 			);
 		}
 
