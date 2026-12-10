@@ -193,12 +193,12 @@ class WC_Download_Handler {
 	}
 
 	/**
-	 * Get the set-password message for a download from an unverified account's order.
+	 * Get the set-password message for a download from a new account's order.
 	 *
 	 * @param WC_Customer_Download $download Download instance.
-	 * @return string Empty when the order has no unverified account.
+	 * @return string Empty when the order has no new account.
 	 */
-	private static function get_unverified_account_notice( $download ): string {
+	private static function get_new_account_notice( $download ): string {
 		$order = wc_get_order( $download->get_order_id() );
 
 		return $order instanceof WC_Order ? wc_get_container()->get( AccountCreatedConfirmation::class )->get_download_notice( $order ) : '';
@@ -234,7 +234,7 @@ class WC_Download_Handler {
 	private static function check_download_login_required( $download ) {
 		if ( $download->get_user_id() && 'yes' === get_option( 'woocommerce_downloads_require_login' ) ) {
 			if ( ! is_user_logged_in() ) {
-				$account_notice = self::get_unverified_account_notice( $download );
+				$account_notice = self::get_new_account_notice( $download );
 
 				if ( wc_get_page_id( 'myaccount' ) ) {
 					if ( '' !== $account_notice && WC()->session instanceof WC_Session ) {

@@ -24,11 +24,11 @@ class AccountCreatedConfirmation {
 	private const SESSION_KEY = 'account_created_email';
 
 	/**
-	 * Tracks unverified accounts.
+	 * Tracks new accounts.
 	 *
-	 * @var UnverifiedAccounts
+	 * @var NewAccounts
 	 */
-	private UnverifiedAccounts $unverified_accounts;
+	private NewAccounts $new_accounts;
 
 	/**
 	 * Checks whether the store sends the New account email.
@@ -50,12 +50,12 @@ class AccountCreatedConfirmation {
 	 *
 	 * @internal
 	 *
-	 * @param UnverifiedAccounts     $unverified_accounts Tracks unverified accounts.
+	 * @param NewAccounts            $new_accounts Tracks new accounts.
 	 * @param NewAccountEmailWarning $new_account_email   Checks whether the store sends the New account email.
 	 */
-	final public function init( UnverifiedAccounts $unverified_accounts, NewAccountEmailWarning $new_account_email ): void {
-		$this->unverified_accounts = $unverified_accounts;
-		$this->new_account_email   = $new_account_email;
+	final public function init( NewAccounts $new_accounts, NewAccountEmailWarning $new_account_email ): void {
+		$this->new_accounts      = $new_accounts;
+		$this->new_account_email = $new_account_email;
 	}
 
 	/**
@@ -70,7 +70,7 @@ class AccountCreatedConfirmation {
 	}
 
 	/**
-	 * Output the confirmation on the order received page while the order's new account is unverified.
+	 * Output the confirmation on the order received page while the order's account is still new.
 	 *
 	 * @internal
 	 *
@@ -79,7 +79,7 @@ class AccountCreatedConfirmation {
 	public function output_on_order_received( $order_id ): void {
 		$order = wc_get_order( absint( $order_id ) );
 
-		if ( $order instanceof \WC_Order && $this->unverified_accounts->is_unverified_account_order( $order ) ) {
+		if ( $order instanceof \WC_Order && $this->new_accounts->is_new_account_order( $order ) ) {
 			$customer = get_userdata( $order->get_customer_id() );
 			$this->output( $customer ? $customer->user_email : '' );
 		}
@@ -135,15 +135,15 @@ class AccountCreatedConfirmation {
 	}
 
 	/**
-	 * Get the message for a logged out visitor who opens a download from an unverified account's order.
+	 * Get the message for a logged out visitor who opens a download from a new account's order.
 	 *
 	 * When downloads require login, the shopper has to set a password first, so the message says how.
 	 *
 	 * @param \WC_Order $order Order the download belongs to.
-	 * @return string Empty when the order has no unverified account.
+	 * @return string Empty when the order has no new account.
 	 */
 	public function get_download_notice( \WC_Order $order ): string {
-		if ( ! $this->unverified_accounts->is_unverified_account_order( $order ) ) {
+		if ( ! $this->new_accounts->is_new_account_order( $order ) ) {
 			return '';
 		}
 

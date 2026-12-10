@@ -1,7 +1,7 @@
 <?php
 
 use Automattic\WooCommerce\Enums\OrderStatus;
-use Automattic\WooCommerce\Internal\Customers\UnverifiedAccounts;
+use Automattic\WooCommerce\Internal\Customers\NewAccounts;
 use Automattic\WooCommerce\Internal\ProductDownloads\ApprovedDirectories\Register as Approved_Directories;
 
 /**
@@ -1012,14 +1012,14 @@ class WC_Download_Handler_Tests extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox When downloads require login, a download from an unverified account's order explains how to set a password.
+	 * @testdox When downloads require login, a download from a new account's order explains how to set a password.
 	 */
-	public function test_download_product_explains_how_to_set_password_for_unverified_account(): void {
+	public function test_download_product_explains_how_to_set_password_for_new_account(): void {
 		update_option( 'woocommerce_downloads_require_login', 'yes' );
 		wp_set_current_user( 0 );
-		$unverified_accounts = wc_get_container()->get( UnverifiedAccounts::class );
-		$customer_id         = $unverified_accounts->create_account( 'download-handler-new@example.test' );
-		$product             = WC_Helper_Product::create_downloadable_product(
+		$new_accounts = wc_get_container()->get( NewAccounts::class );
+		$customer_id  = $new_accounts->create_account( 'download-handler-new@example.test' );
+		$product      = WC_Helper_Product::create_downloadable_product(
 			array(
 				array(
 					'name' => 'Protected download',
@@ -1027,15 +1027,17 @@ class WC_Download_Handler_Tests extends \WC_Unit_Test_Case {
 				),
 			)
 		);
-		$order               = WC_Helper_Order::create_order( $customer_id, $product );
-		$unverified_accounts->link_order_to_account( $order, $customer_id );
+		$order        = WC_Helper_Order::create_order( $customer_id, $product );
+		$new_accounts->link_order_to_account( $order, $customer_id );
 		$order->set_status( OrderStatus::COMPLETED );
 		$order->save();
 
 		$download_key = current( array_keys( $product->get_downloads() ) );
 		$download_url = current( $order->get_items() )->get_item_download_url( $download_key );
-		$redirect     = function ( $location ) {
-			throw new RuntimeException( $location );
+		$redirected   = '';
+		$redirect     = function ( $location ) use ( &$redirected ) {
+			$redirected = $location;
+			throw new RuntimeException( 'redirected' );
 		};
 		add_filter( 'wp_redirect', $redirect );
 		wc_clear_notices();
@@ -1048,7 +1050,7 @@ class WC_Download_Handler_Tests extends \WC_Unit_Test_Case {
 			WC_Download_Handler::download_product();
 			$this->fail( 'The visitor should be sent to My Account.' );
 		} catch ( RuntimeException $e ) {
-			$this->assertSame( wc_get_page_permalink( 'myaccount' ), $e->getMessage(), 'The login error should not show for an account that has no password yet.' );
+			$this->assertSame( wc_get_page_permalink( 'myaccount' ), $redirected, 'The login error should not show for an account that has no password yet.' );
 		} finally {
 			remove_filter( 'wp_redirect', $redirect );
 			$_GET = array();
