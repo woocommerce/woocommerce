@@ -167,7 +167,8 @@ final class SessionHandler extends WC_Session {
 		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Only searched for a fixed string.
 		$request_uri = rawurldecode( (string) wp_unslash( $_SERVER['REQUEST_URI'] ?? '' ) );
 
-		return WC()->is_store_api_request() && false === strpos( $request_uri, 'wc/ucp/' );
+		// Case-insensitive, as WordPress matches REST routes: /wc/UCP/v1/carts still reaches UCP.
+		return WC()->is_store_api_request() && false === stripos( $request_uri, 'wc/ucp/' );
 	}
 
 	/**

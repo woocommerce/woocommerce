@@ -451,6 +451,8 @@ class CartMergeTest extends WC_Unit_Test_Case {
 	 * @testdox A guest cart id on a UCP route stays a separate cart when the shopper is logged in.
 	 * @testWith ["/wp-json/wc/ucp/v1/carts", ""]
 	 *           ["/?rest_route=%2Fwc%2Fucp%2Fv1%2Fcarts", "/wc/ucp/v1/carts"]
+	 *           ["/wp-json/wc/UCP/v1/carts", ""]
+	 *           ["/?rest_route=%2FWC%2FUcp%2Fv1%2Fcarts", "/WC/Ucp/v1/carts"]
 	 *
 	 * @param string $request_uri Request URI.
 	 * @param string $rest_route  The rest_route query parameter, if any.
