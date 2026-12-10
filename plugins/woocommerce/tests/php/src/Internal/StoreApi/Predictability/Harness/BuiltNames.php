@@ -6,7 +6,8 @@ namespace Automattic\WooCommerce\Tests\Internal\StoreApi\Predictability\Harness;
 /**
  * Code the static check reads in its tests: hook and setting names written as a class constant, also with a fully
  * qualified class name, built from literal parts and a variable, and built from no literal part, and calls written over
- * several lines, one nested in another's arguments, and setting reads sharing a line.
+ * several lines, one nested in another's arguments, setting reads sharing a line, and a method named like a
+ * function that reads a setting.
  */
 class BuiltNames {
 
@@ -81,6 +82,25 @@ class BuiltNames {
 	 */
 	public function network_or_site( bool $network, string $key ) {
 		return $network ? get_site_option( $key ) : get_option( $key );
+	}
+
+	/**
+	 * An option of this object, through a filter, as a settings API object's get_option() reads one.
+	 *
+	 * @param string $key Option key.
+	 * @return mixed
+	 */
+	public function get_option( string $key ) {
+		return apply_filters( 'woocommerce_traced_object_option', 'Traced title', $key );
+	}
+
+	/**
+	 * Whether this object has a title or, only when it has none, a setting is set.
+	 *
+	 * @return bool
+	 */
+	public function titled(): bool {
+		return (bool) $this->get_option( 'title' ) || (bool) get_option( 'woocommerce_traced_fallback_setting' );
 	}
 
 	/**

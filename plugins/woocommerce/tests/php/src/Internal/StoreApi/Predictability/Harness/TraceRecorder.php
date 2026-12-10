@@ -180,7 +180,8 @@ class TraceRecorder {
 			if ( ! $this->woocommerce_files[ $file ] ) {
 				continue;
 			}
-			if ( isset( self::CALLS[ $frame['function'] ] ) ) {
+			// A method of the same name, such as a settings API object's get_option(), is not the function.
+			if ( isset( self::CALLS[ $frame['function'] ] ) && ! isset( $frame['class'] ) ) {
 				$this->reach( $file, (int) $frame['line'], $frame['function'] );
 			}
 			$function = $this->scanner->function_at( $file, (int) $frame['line'] );

@@ -295,6 +295,20 @@ class CheckFailuresTest extends \WC_Unit_Test_Case {
 		$this->assertStringContainsString( 'cart/update-item (update)', $this->message_about( $messages, $diagnostic ) );
 	}
 
+	/**
+	 * @testdox The trace marks no setting read as reached from a method of the same name: a read after a settings object's get_option() on one line stays with the static check.
+	 */
+	public function test_a_method_of_the_same_name_marks_no_setting_read(): void {
+		$recorder = new TraceRecorder( new SourceScanner( WC_ABSPATH . 'tests/php/' ) );
+
+		$recorder->begin( 'probe', 'titled', 'cart/update-item', 'update' );
+		( new BuiltNames() )->titled();
+		$recorder->end();
+
+		$messages = $this->checks()->source( $recorder, array() );
+
+		$this->assertStringContainsString( 'cart/update-item (update)', $this->message_about( $messages, 'Setting "woocommerce_traced_fallback_setting"' ) );
+	}
 
 	/**
 	 * @testdox The source scanner reads WooCommerce's files as written while the test suite's code hacker rewrites calls in them, and names a function that returns by reference alike on every PHP version.
