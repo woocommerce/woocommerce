@@ -87,8 +87,16 @@
 	}
 }
 
+.woocommerce-fulfillment-importer-mapping-table-scroll {
+	max-width: 100%;
+	min-width: 0;
+	overflow-x: auto;
+}
+
 .woocommerce-fulfillment-importer-mapping-table {
 	width: 100%;
+	min-width: 560px;
+	table-layout: fixed;
 	border-collapse: collapse;
 
 	th,
@@ -133,6 +141,12 @@
 	&__header-name {
 		display: block;
 		color: $gray-900;
+		overflow-wrap: anywhere;
+	}
+
+	// Long tracking numbers and URLs must wrap rather than widen the sample column.
+	tbody td:nth-child(2) {
+		overflow-wrap: anywhere;
 	}
 
 	td.is-error select.components-select-control__input {

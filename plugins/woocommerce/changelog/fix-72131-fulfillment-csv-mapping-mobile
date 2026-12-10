@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Keep fulfillment CSV mapping dropdowns accessible on narrow screens by making the mapping table horizontally scrollable.
