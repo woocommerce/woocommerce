@@ -403,7 +403,7 @@ class OrdersTableDataStoreCacheCrossBleedTest extends \HposTestCase {
 
 		$cache_engine = wc_get_container()->get( WPCacheEngine::class );
 		$this->assertNotNull( $cache_engine->get_cached_object( (string) $order_id, 'orders_meta' ), 'Baseline: reading the order caches its meta.' );
-		// Another request's save already removed the data entry, so deleting it again returns false.
+		// Code that wrote the order directly already cleared the data entry from a persistent cache, so deleting it again returns false.
 		$cache_engine->delete_cached_object( (string) $order_id, 'orders_data' );
 
 		$this->sut->clear_cached_data( array( $order_id ) );

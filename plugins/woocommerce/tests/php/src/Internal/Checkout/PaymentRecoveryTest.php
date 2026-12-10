@@ -319,7 +319,7 @@ class PaymentRecoveryTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox get_uncached_order() sees meta saved by another request when HPOS data caching is on and the order's data cache entry is already gone.
+	 * @testdox get_uncached_order() sees meta written directly to the database when HPOS data caching is on and the order's data cache entry is already gone.
 	 */
 	public function test_get_uncached_order_reads_meta_with_hpos_data_caching_after_data_entry_was_evicted(): void {
 		if ( ! OrderUtil::custom_orders_table_usage_is_enabled() ) {
@@ -330,7 +330,7 @@ class PaymentRecoveryTest extends WC_Unit_Test_Case {
 		try {
 			$order_id = WC_Helper_Order::create_order()->get_id();
 			wc_get_order( $order_id )->get_meta( '_proof_intent_id' );
-			// Another request's save already removed the data entry from a persistent cache, so deleting it here returns false.
+			// Code that wrote the order directly already cleared the data entry from a persistent cache, so deleting it here returns false.
 			wc_get_container()->get( WPCacheEngine::class )->delete_cached_object( (string) $order_id, 'orders_data' );
 
 			WC_Helper_Order::add_meta_behind_cache( $order_id, '_proof_intent_id', 'pi_first_request' );
