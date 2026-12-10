@@ -22,10 +22,10 @@ export type ProductScopeRef = {
 	productId?: number | null;
 	/** The selected attributes. */
 	variation?: SelectedAttributes[] | null;
-	/** The key of the scope's record in `state.productScopes`. */
-	scopeName?: string;
-	/** The key of the cart line the scope is paired with. */
-	cartItemKey?: string;
+	/** The key of the scope's record in `state.productScopes`. `null` is none. */
+	scopeName?: string | null;
+	/** The key of the cart line the scope is paired with. `null` is none. */
+	cartItemKey?: string | null;
 };
 
 /**
@@ -145,7 +145,7 @@ function createProductScope(
 	context?: ProductScopeRef
 ): ProductScope {
 	const getRecordDraft = (): DraftRecord | undefined => {
-		if ( ! isRef || source.scopeName !== undefined ) {
+		if ( ! isRef || ( source.scopeName ?? null ) !== null ) {
 			return state.productScopes[ source.scopeName ?? DEFAULT_SCOPE_NAME ]
 				?.draftCartItem;
 		}
