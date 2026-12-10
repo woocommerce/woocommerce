@@ -64,7 +64,7 @@ function changedCategories( baseRef ) {
 			globs.some( ( glob ) => typeof glob !== 'string' )
 		) {
 			throw new Error(
-				`Expected a list of path globs for ${ category }.`
+				`Expected a flat list of path globs for ${ category }.`
 			);
 		}
 		const matchPath = picomatch( globs, { dot: true } );

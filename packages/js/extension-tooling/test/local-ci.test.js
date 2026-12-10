@@ -185,6 +185,37 @@ test( 'gates private stubs and disabled suites while keeping ordinary PHP matche
 	);
 } );
 
+for ( const [ form, phpFilter ] of [
+	[ 'a status-qualified glob', '  - added|modified: "**/*.php"' ],
+	[ 'a nested list from an alias', '  - *common' ],
+] ) {
+	test( `rejects ${ form } without printing a partial plan`, ( context ) => {
+		const { directory } = plugin( context );
+		write(
+			directory,
+			'.github/paths-filter.yml',
+			[
+				'common: &common ["**/*.php"]',
+				'php:',
+				phpFilter,
+				'frontend: ["**/*.js"]',
+				'docs: ["**/*.md"]',
+				'workflows: [".github/**"]',
+			].join( '\n' )
+		);
+		const result = command( directory, process.execPath, [
+			cli,
+			'local-ci-plan',
+		] );
+		assert.equal( result.status, 1 );
+		assert.equal( result.stdout, '' );
+		assert.match(
+			result.stderr,
+			/Expected a flat list of path globs for php/
+		);
+	} );
+}
+
 for ( const [ label, jsTests, jsCoverage, expected ] of [
 	[
 		'docs and frontend lint without unit tests',
