@@ -1794,6 +1794,7 @@ class WC_Checkout {
 
 			// The shopper stays logged out until they set a password from the new account email. Link the order to the account by ID instead.
 			$this->new_account_id = $customer_id;
+			wc_get_container()->get( NewAccountSession::class )->set_current_user_for_order( $customer_id );
 
 			// The username field goes away once the account exists, so reload the form if the payment fails.
 			if ( ! empty( $data['account_username'] ) ) {
@@ -2016,6 +2017,8 @@ class WC_Checkout {
 					array( 'order_object' => $order )
 				);
 
+				wc_get_container()->get( NewAccountSession::class )->reset_current_user_before_payment();
+
 				/**
 				 * Note that woocommerce_cart_needs_payment is only used in
 				 * WC_Checkout::process_checkout() to keep backwards compatibility.
@@ -2052,6 +2055,7 @@ class WC_Checkout {
 			wc_log_order_step( '[Shortcode #EXPECTEDFAIL] ' . $e->getMessage(), array( 'error_code' => $e->getCode() ), true );
 			wc_add_notice( $e->getMessage(), 'error' );
 		}
+		wc_get_container()->get( NewAccountSession::class )->reset_current_user_before_payment();
 		$this->send_ajax_failure_response();
 	}
 

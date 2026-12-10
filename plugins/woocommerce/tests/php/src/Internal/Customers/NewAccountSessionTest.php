@@ -48,6 +48,7 @@ class NewAccountSessionTest extends WC_Unit_Test_Case {
 		try {
 			// The session object is shared across tests and the base class does not reset its data.
 			WC()->session->set( 'new_account', null );
+			$this->sut->reset_current_user_before_payment();
 		} finally {
 			parent::tearDown();
 		}
@@ -217,5 +218,51 @@ class NewAccountSessionTest extends WC_Unit_Test_Case {
 		$token->save();
 
 		return $token;
+	}
+
+	/**
+	 * @testdox Should make the new account the current user without a login cookie, and make the visitor logged out again before payment.
+	 */
+	public function test_set_current_user_for_order_switches_without_login(): void {
+		$account_id   = self::factory()->user->create( array( 'role' => 'customer' ) );
+		$auth_cookies = did_action( 'set_auth_cookie' );
+
+		$this->sut->set_current_user_for_order( $account_id );
+
+		$this->assertSame( $account_id, get_current_user_id(), 'The new account should be the current user.' );
+		$this->assertSame( $auth_cookies, did_action( 'set_auth_cookie' ), 'No login cookie should be set.' );
+
+		$this->sut->reset_current_user_before_payment();
+
+		$this->assertSame( 0, get_current_user_id(), 'The visitor should be logged out again.' );
+	}
+
+	/**
+	 * @testdox Should not change the current user when someone is logged in.
+	 */
+	public function test_set_current_user_for_order_keeps_logged_in_user(): void {
+		$logged_in_id = self::factory()->user->create( array( 'role' => 'customer' ) );
+		$account_id   = self::factory()->user->create( array( 'role' => 'customer' ) );
+		wp_set_current_user( $logged_in_id );
+
+		$this->sut->set_current_user_for_order( $account_id );
+		$this->assertSame( $logged_in_id, get_current_user_id(), 'The logged in user should stay the current user.' );
+
+		$this->sut->reset_current_user_before_payment();
+		$this->assertSame( $logged_in_id, get_current_user_id(), 'The reset should not log out a logged in user.' );
+	}
+
+	/**
+	 * @testdox Should leave the current user alone when something else changed it after the switch.
+	 */
+	public function test_reset_current_user_before_payment_keeps_user_set_by_others(): void {
+		$account_id = self::factory()->user->create( array( 'role' => 'customer' ) );
+		$other_id   = self::factory()->user->create( array( 'role' => 'customer' ) );
+
+		$this->sut->set_current_user_for_order( $account_id );
+		wp_set_current_user( $other_id );
+		$this->sut->reset_current_user_before_payment();
+
+		$this->assertSame( $other_id, get_current_user_id(), 'The reset should only undo its own switch.' );
 	}
 }
