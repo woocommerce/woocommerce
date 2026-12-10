@@ -16,6 +16,7 @@ import SummaryStep from './steps/summary-step';
 import type { StepComponentProps } from './steps/types';
 import { useImporterState } from '../hooks/use-importer-state';
 import type { ImporterStep } from '../hooks/use-importer-state';
+import { reloadPage } from '../utils/reload-page';
 
 interface Props {
 	onClose: () => void;
@@ -48,11 +49,40 @@ const FulfillmentsImporterModal: React.FC< Props > = ( { onClose } ) => {
 	useEffect( () => {
 		canCloseRef.current = canClose;
 	}, [ canClose ] );
-	const handleRequestClose = () => {
-		if ( canCloseRef.current ) {
-			onClose();
+
+	// The orders list behind the window still shows the old fulfillment
+	// status of every imported order, so reload it once anything changed.
+	const mayHaveImportedRef = useRef( state.mayHaveImported );
+	useEffect( () => {
+		mayHaveImportedRef.current = state.mayHaveImported;
+	}, [ state.mayHaveImported ] );
+	const close = () => {
+		onClose();
+		if ( mayHaveImportedRef.current ) {
+			reloadPage();
 		}
 	};
+
+	const handleRequestClose = () => {
+		if ( canCloseRef.current ) {
+			close();
+		}
+	};
+
+	// Leaving the page stops a running import half way, so ask the browser
+	// to confirm. Only while it runs: the reload on close must not ask.
+	useEffect( () => {
+		if ( canClose ) {
+			return;
+		}
+		const warn = ( event: BeforeUnloadEvent ) => {
+			event.preventDefault();
+			// Older browsers show the prompt only when this is set.
+			event.returnValue = true;
+		};
+		window.addEventListener( 'beforeunload', warn );
+		return () => window.removeEventListener( 'beforeunload', warn );
+	}, [ canClose ] );
 
 	// A step change removes the button that was pressed, so move focus to the
 	// heading of the new step.
@@ -88,7 +118,7 @@ const FulfillmentsImporterModal: React.FC< Props > = ( { onClose } ) => {
 				<StepComponent
 					state={ state }
 					dispatch={ dispatch }
-					onClose={ onClose }
+					onClose={ close }
 				/>
 			</div>
 		</Modal>

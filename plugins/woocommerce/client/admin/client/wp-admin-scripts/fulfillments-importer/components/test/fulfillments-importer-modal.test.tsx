@@ -31,6 +31,18 @@ const SUMMARY = {
 	rows: [],
 };
 
+const NOTHING_IMPORTED = { ...SUMMARY, created: 0, failed: 1 };
+
+const ONE_ROW_CREATED = {
+	processed: 1,
+	total: 2,
+	done: false,
+	counts: { created: 1, updated: 0, skipped: 0, failed: 0, notified: 0 },
+	rows: [],
+};
+
+jest.mock( '../../utils/reload-page' );
+
 // The step stubs carry the class and heading the real steps render, and
 // buttons that drive the reducer, so the window's own rules are tested alone.
 jest.mock(
@@ -74,6 +86,19 @@ jest.mock(
 				>
 					Fail
 				</button>
+				<button onClick={ () => dispatch( { type: 'CLEAR_ERROR' } ) }>
+					Retry
+				</button>
+				<button
+					onClick={ () =>
+						dispatch( {
+							type: 'CHUNK_OK',
+							payload: ONE_ROW_CREATED,
+						} )
+					}
+				>
+					Import a row
+				</button>
 				<button
 					onClick={ () =>
 						dispatch( { type: 'FINISH', summary: SUMMARY } )
@@ -81,15 +106,28 @@ jest.mock(
 				>
 					Finish
 				</button>
+				<button
+					onClick={ () =>
+						dispatch( {
+							type: 'FINISH',
+							summary: NOTHING_IMPORTED,
+						} )
+					}
+				>
+					Finish with nothing imported
+				</button>
 			</div>
 		)
 );
 jest.mock(
 	'../steps/summary-step',
 	() =>
-		( { onClose }: StepComponentProps ) => (
+		( { dispatch, onClose }: StepComponentProps ) => (
 			<div className="woocommerce-fulfillment-importer-step">
 				<h2 tabIndex={ -1 }>Summary stub</h2>
+				<button onClick={ () => dispatch( { type: 'RESET' } ) }>
+					Import another file
+				</button>
 				<button onClick={ onClose }>Done</button>
 			</div>
 		)
@@ -99,6 +137,7 @@ jest.mock(
  * Internal dependencies
  */
 import FulfillmentsImporterModal from '../fulfillments-importer-modal';
+import { reloadPage } from '../../utils/reload-page';
 
 function goToImportStep() {
 	fireEvent.click( screen.getByRole( 'button', { name: 'Go to mapping' } ) );
@@ -239,5 +278,164 @@ describe( 'FulfillmentsImporterModal', () => {
 		).toHaveFocus();
 		fireEvent.click( screen.getByRole( 'button', { name: 'Done' } ) );
 		expect( onClose ).toHaveBeenCalledTimes( 1 );
+	} );
+
+	describe( 'refreshing the orders list on close', () => {
+		beforeEach( () => {
+			jest.mocked( reloadPage ).mockClear();
+		} );
+
+		it( 'does not reload when the window closes before an import', async () => {
+			const onClose = jest.fn();
+			render( <FulfillmentsImporterModal onClose={ onClose } /> );
+			fireEvent.click(
+				screen.getByRole( 'button', { name: 'Go to mapping' } )
+			);
+
+			fireEvent.click( screen.getByRole( 'button', { name: 'Close' } ) );
+			await finishClosingAnimation();
+
+			expect( onClose ).toHaveBeenCalledTimes( 1 );
+			expect( reloadPage ).not.toHaveBeenCalled();
+		} );
+
+		it( 'does not reload after an import that created and updated nothing', () => {
+			const onClose = jest.fn();
+			render( <FulfillmentsImporterModal onClose={ onClose } /> );
+			goToImportStep();
+			fireEvent.click(
+				screen.getByRole( 'button', {
+					name: 'Finish with nothing imported',
+				} )
+			);
+
+			fireEvent.click( screen.getByRole( 'button', { name: 'Done' } ) );
+
+			expect( onClose ).toHaveBeenCalledTimes( 1 );
+			expect( reloadPage ).not.toHaveBeenCalled();
+		} );
+
+		it( 'reloads after an import, closed with Done', () => {
+			const onClose = jest.fn();
+			render( <FulfillmentsImporterModal onClose={ onClose } /> );
+			goToImportStep();
+			fireEvent.click( screen.getByRole( 'button', { name: 'Finish' } ) );
+
+			fireEvent.click( screen.getByRole( 'button', { name: 'Done' } ) );
+
+			expect( onClose ).toHaveBeenCalledTimes( 1 );
+			expect( reloadPage ).toHaveBeenCalledTimes( 1 );
+		} );
+
+		it( 'reloads after an import, closed with the close button', async () => {
+			render( <FulfillmentsImporterModal onClose={ jest.fn() } /> );
+			goToImportStep();
+			fireEvent.click( screen.getByRole( 'button', { name: 'Finish' } ) );
+
+			fireEvent.click( screen.getByRole( 'button', { name: 'Close' } ) );
+			await finishClosingAnimation();
+
+			expect( reloadPage ).toHaveBeenCalledTimes( 1 );
+		} );
+
+		it( 'reloads after an import, closed with Escape', async () => {
+			render( <FulfillmentsImporterModal onClose={ jest.fn() } /> );
+			goToImportStep();
+			fireEvent.click( screen.getByRole( 'button', { name: 'Finish' } ) );
+
+			pressEscape();
+			await finishClosingAnimation();
+
+			expect( reloadPage ).toHaveBeenCalledTimes( 1 );
+		} );
+
+		it( 'reloads when the merchant chose to import another file and then closed', async () => {
+			render( <FulfillmentsImporterModal onClose={ jest.fn() } /> );
+			goToImportStep();
+			fireEvent.click( screen.getByRole( 'button', { name: 'Finish' } ) );
+			fireEvent.click(
+				screen.getByRole( 'button', { name: 'Import another file' } )
+			);
+
+			fireEvent.click( screen.getByRole( 'button', { name: 'Close' } ) );
+			await finishClosingAnimation();
+
+			expect( reloadPage ).toHaveBeenCalledTimes( 1 );
+		} );
+
+		it( 'reloads when an import stopped with an error before any chunk result arrived', async () => {
+			render( <FulfillmentsImporterModal onClose={ jest.fn() } /> );
+			goToImportStep();
+			fireEvent.click( screen.getByRole( 'button', { name: 'Fail' } ) );
+
+			fireEvent.click( screen.getByRole( 'button', { name: 'Close' } ) );
+			await finishClosingAnimation();
+
+			expect( reloadPage ).toHaveBeenCalledTimes( 1 );
+		} );
+
+		it( 'reloads when an import stopped with an error after it created a fulfillment', async () => {
+			render( <FulfillmentsImporterModal onClose={ jest.fn() } /> );
+			goToImportStep();
+			fireEvent.click(
+				screen.getByRole( 'button', { name: 'Import a row' } )
+			);
+			fireEvent.click( screen.getByRole( 'button', { name: 'Fail' } ) );
+
+			fireEvent.click( screen.getByRole( 'button', { name: 'Close' } ) );
+			await finishClosingAnimation();
+
+			expect( reloadPage ).toHaveBeenCalledTimes( 1 );
+		} );
+	} );
+
+	describe( 'warning before the page is left', () => {
+		// True when a listener asked the browser to confirm leaving the page.
+		function leavingIsBlocked() {
+			const event = new Event( 'beforeunload', { cancelable: true } );
+			window.dispatchEvent( event );
+			return event.defaultPrevented;
+		}
+
+		it( 'does not warn before the import starts', () => {
+			render( <FulfillmentsImporterModal onClose={ jest.fn() } /> );
+			expect( leavingIsBlocked() ).toBe( false );
+
+			fireEvent.click(
+				screen.getByRole( 'button', { name: 'Go to mapping' } )
+			);
+			expect( leavingIsBlocked() ).toBe( false );
+		} );
+
+		it( 'warns while the import runs, and stops once it finishes', () => {
+			render( <FulfillmentsImporterModal onClose={ jest.fn() } /> );
+			goToImportStep();
+			expect( leavingIsBlocked() ).toBe( true );
+
+			fireEvent.click( screen.getByRole( 'button', { name: 'Finish' } ) );
+			expect( leavingIsBlocked() ).toBe( false );
+		} );
+
+		it( 'stops warning when the import fails, and warns again on retry', () => {
+			render( <FulfillmentsImporterModal onClose={ jest.fn() } /> );
+			goToImportStep();
+
+			fireEvent.click( screen.getByRole( 'button', { name: 'Fail' } ) );
+			expect( leavingIsBlocked() ).toBe( false );
+
+			fireEvent.click( screen.getByRole( 'button', { name: 'Retry' } ) );
+			expect( leavingIsBlocked() ).toBe( true );
+		} );
+
+		it( 'stops warning when the window goes away during an import', () => {
+			const { unmount } = render(
+				<FulfillmentsImporterModal onClose={ jest.fn() } />
+			);
+			goToImportStep();
+			expect( leavingIsBlocked() ).toBe( true );
+
+			unmount();
+			expect( leavingIsBlocked() ).toBe( false );
+		} );
 	} );
 } );

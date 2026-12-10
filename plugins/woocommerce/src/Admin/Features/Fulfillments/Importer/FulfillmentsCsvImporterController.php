@@ -109,13 +109,19 @@ class FulfillmentsCsvImporterController {
 	/**
 	 * List the importer under Tools > Import, next to the product and tax rate importers.
 	 *
-	 * Only for users who can run the import, so "Run Importer" never leads to an orders list
-	 * without the wizard.
+	 * Only for users who can run the import and open the orders list, so "Run Importer" never
+	 * leads to an orders list without the wizard or to a permission error. Both order lists check
+	 * the `edit_posts` capability of the `shop_order` post type.
 	 *
 	 * @internal
 	 */
 	public function handle_admin_init(): void {
 		if ( ! Constants::is_defined( 'WP_LOAD_IMPORTERS' ) || ! current_user_can( 'manage_woocommerce' ) ) {
+			return;
+		}
+
+		$orders_type = get_post_type_object( 'shop_order' );
+		if ( ! $orders_type instanceof \WP_Post_Type || ! current_user_can( $orders_type->cap->edit_posts ) ) {
 			return;
 		}
 
