@@ -3866,19 +3866,40 @@ CREATE TABLE $meta_table (
 		$found_updated_hpos = false;
 		$hpos_rows          = $this->data_store_meta->get_metadata_by_key( $order, $meta->key );
 
-		// Reserve one postmeta row for every other HPOS meta row sharing the same key.
+		// Reserve one postmeta row per other HPOS row; match earlier IDs forward and later IDs in reverse to keep duplicates aligned.
 		if ( is_array( $hpos_rows ) ) {
+			usort(
+				$hpos_rows,
+				static function ( $a, $b ) {
+					return (int) $a->id <=> (int) $b->id;
+				}
+			);
+
+			$before_updated = array();
+			$after_updated  = array();
 			foreach ( $hpos_rows as $hpos_row ) {
-				if ( $updated_meta_id && (int) $hpos_row->id === $updated_meta_id ) {
+				$hpos_id = (int) $hpos_row->id;
+				if ( $updated_meta_id && $hpos_id === $updated_meta_id ) {
 					$found_updated_hpos = true;
 					continue;
 				}
+				if ( $updated_meta_id && $hpos_id > $updated_meta_id ) {
+					$after_updated[] = $hpos_row;
+				} else {
+					$before_updated[] = $hpos_row;
+				}
+			}
 
-				$hpos_serialized = (string) maybe_serialize( $hpos_row->meta_value );
-				foreach ( $post_rows as $index => $post_row ) {
-					if ( (string) $post_row->meta_value === $hpos_serialized ) {
-						unset( $post_rows[ $index ] );
-						break;
+			foreach ( array( array( $before_updated, false ), array( array_reverse( $after_updated ), true ) ) as $match_pass ) {
+				list( $rows_to_match, $from_end ) = $match_pass;
+				foreach ( $rows_to_match as $hpos_row ) {
+					$hpos_serialized = (string) maybe_serialize( $hpos_row->meta_value );
+					$candidates      = $from_end ? array_reverse( $post_rows, true ) : $post_rows;
+					foreach ( $candidates as $index => $post_row ) {
+						if ( (string) $post_row->meta_value === $hpos_serialized ) {
+							unset( $post_rows[ $index ] );
+							break;
+						}
 					}
 				}
 			}

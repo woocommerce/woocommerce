@@ -3798,40 +3798,41 @@ class OrdersTableDataStoreTests extends \HposTestCase {
 	}
 
 	/**
-	 * @testdox Updating metadata by ID preserves sibling values when the previous value is ambiguous.
+	 * @testdox Updating metadata by ID preserves sibling values and order when the previous value is ambiguous.
 	 *
-	 * @testWith [["a", "a"], "a", ["a", "c"]]
-	 *           [["0", "b"], "0", ["b", "c"]]
-	 *           [["", "b"], "", ["b", "c"]]
+	 * @testWith [["a", "a"], 0, ["c", "a"]]
+	 *           [["a", "a"], 1, ["a", "c"]]
+	 *           [["0", "b"], 0, ["c", "b"]]
+	 *           [["", "b"], 0, ["c", "b"]]
 	 *
 	 * @param string[] $initial_values Initial metadata values.
-	 * @param string   $value_to_update Value of the row to update.
-	 * @param string[] $expected_values Expected values after the update.
+	 * @param int      $index_to_update Index of the metadata row to update.
+	 * @param string[] $expected_values Expected ordered values after the update.
 	 */
 	public function test_update_meta_by_id_preserves_sibling_values_when_previous_value_is_ambiguous(
 		array $initial_values,
-		string $value_to_update,
+		int $index_to_update,
 		array $expected_values
 	): void {
 		$this->toggle_cot_authoritative( true );
 		$this->enable_cot_sync();
 
-		$order = WC_Helper_Order::create_order();
+		$order = wc_create_order();
 
 		foreach ( $initial_values as $value ) {
 			$order->add_meta_data( 'test_key', $value, false );
 		}
 
 		$order->save();
-		$order = wc_get_order( $order->get_id() );
-
-		$meta_id = null;
-		foreach ( $order->get_meta( 'test_key', false ) as $meta ) {
-			if ( $value_to_update === $meta->value ) {
-				$meta_id = $meta->id;
-				break;
+		$order     = wc_get_order( $order->get_id() );
+		$meta_rows = $order->get_meta( 'test_key', false );
+		usort(
+			$meta_rows,
+			static function ( $a, $b ) {
+				return (int) $a->id <=> (int) $b->id;
 			}
-		}
+		);
+		$meta_id = $meta_rows[ $index_to_update ]->id ?? null;
 
 		$this->assertNotNull( $meta_id, 'The metadata row to update should have an ID.' );
 
@@ -3844,15 +3845,15 @@ class OrdersTableDataStoreTests extends \HposTestCase {
 			remove_filter( 'woocommerce_orders_table_datastore_should_save_after_meta_change', '__return_false' );
 		}
 
-		$hpos_values = wp_list_pluck(
-			wc_get_order( $order->get_id() )->get_meta( 'test_key', false ),
-			'value'
+		$hpos_meta = wc_get_order( $order->get_id() )->get_meta( 'test_key', false );
+		usort(
+			$hpos_meta,
+			static function ( $a, $b ) {
+				return (int) $a->id <=> (int) $b->id;
+			}
 		);
+		$hpos_values = wp_list_pluck( $hpos_meta, 'value' );
 		$post_values = get_post_meta( $order->get_id(), 'test_key', false );
-
-		sort( $expected_values );
-		sort( $hpos_values );
-		sort( $post_values );
 
 		$this->assertSame( $expected_values, $hpos_values );
 		$this->assertSame( $expected_values, $post_values );
