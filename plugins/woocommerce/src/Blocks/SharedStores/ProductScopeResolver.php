@@ -8,11 +8,8 @@ use Automattic\WooCommerce\Enums\ProductType;
 /**
  * Resolves `state.productScope` of the `woocommerce` Interactivity API store
  * during server rendering, for the element whose directive is being processed.
- *
- * It applies the rule of the client store
- * (client/blocks/assets/js/base/stores/woocommerce/product-scopes.ts) to the data
- * the page publishes, so a directive renders the value the browser resolves.
- * Change both together.
+ * It mirrors client/blocks/assets/js/base/stores/woocommerce/product-scopes.ts,
+ * so a directive renders the value the browser resolves. Change both together.
  *
  * @internal
  * @since 11.5.0
