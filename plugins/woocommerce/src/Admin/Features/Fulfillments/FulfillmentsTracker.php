@@ -356,7 +356,7 @@ class FulfillmentsTracker {
 	/**
 	 * Track when a CSV is staged for a fulfillments import.
 	 *
-	 * Tracked from: FulfillmentsImporterRestController::handle_prepare().
+	 * Tracked from: FulfillmentsImporterRestController::prepare_import(), once the session is stored.
 	 * Measures: How large imported files are and how often the column auto-detection finds every
 	 *           required column. "Back to mapping" stages the same file again, so one file can be
 	 *           counted more than once.
@@ -387,8 +387,8 @@ class FulfillmentsTracker {
 	/**
 	 * Track when a fulfillments import processes its last row.
 	 *
-	 * Tracked from: FulfillmentsImporterRestController, once per import, with the
-	 *               woocommerce_fulfillments_csv_import_completed action.
+	 * Tracked from: FulfillmentsImporterRestController::complete_finished_import(), once per import,
+	 *               after the woocommerce_fulfillments_csv_import_completed action.
 	 * Measures: How many rows imports create, update, skip and fail, and which run options merchants use.
 	 *
 	 * @since 11.5.0
@@ -423,6 +423,7 @@ class FulfillmentsTracker {
 	 * Track when a fulfillments import request returns an error.
 	 *
 	 * Tracked from: FulfillmentsImporterRestController::handle_prepare() and handle_run().
+	 *               A run request refused because a chunk is in progress is not tracked.
 	 * Measures: Where imports fail and why, to find problems with files and with the importer.
 	 *
 	 * @since 11.5.0

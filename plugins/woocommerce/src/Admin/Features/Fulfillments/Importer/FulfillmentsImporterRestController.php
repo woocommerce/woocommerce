@@ -508,14 +508,14 @@ class FulfillmentsImporterRestController extends RestApiControllerBase {
 			);
 		}
 
-		$headers          = (array) ( $parsed['headers'] ?? array() );
-		$detected_mapping = (array) ( $parsed['detected_mapping'] ?? array() );
-		FulfillmentsTracker::track_fulfillment_import_prepared(
-			$this->request_source( $request ),
-			$total,
-			count( $headers ),
-			array() === FulfillmentsCsvImporter::find_missing_required_columns( FulfillmentsCsvImporter::mapping_to_header_map( $detected_mapping ) ),
-			',' === ( $parsed['delimiter'] ?? ',' )
+		$source            = $this->request_source( $request );
+		$column_count      = count( (array) ( $parsed['headers'] ?? array() ) );
+		$all_detected      = array() === FulfillmentsCsvImporter::find_missing_required_columns(
+			FulfillmentsCsvImporter::mapping_to_header_map( (array) ( $parsed['detected_mapping'] ?? array() ) )
+		);
+		$default_delimiter = ',' === ( $parsed['delimiter'] ?? ',' );
+		$this->track_safely(
+			fn() => FulfillmentsTracker::track_fulfillment_import_prepared( $source, $total, $column_count, $all_detected, $default_delimiter )
 		);
 
 		return array(
@@ -568,7 +568,29 @@ class FulfillmentsImporterRestController extends RestApiControllerBase {
 	 * @return string "import_wizard" or "api".
 	 */
 	private function request_source( WP_REST_Request $request ): string {
-		return $request->get_header( 'X-WC-Fulfillments-UI' ) ? 'import_wizard' : 'api';
+		return null !== $request->get_header( 'X-WC-Fulfillments-UI' ) ? 'import_wizard' : 'api';
+	}
+
+	/**
+	 * Run a Tracks call so that a callback that throws cannot change the response.
+	 *
+	 * WC_Tracks runs the callbacks of woocommerce_tracks_event_properties. The request has done
+	 * its work by then, so a callback that throws is logged.
+	 *
+	 * @param callable $track Calls one FulfillmentsTracker method.
+	 */
+	private function track_safely( callable $track ): void {
+		$hook_depth = count( $GLOBALS['wp_current_filter'] );
+		try {
+			$track();
+		} catch ( \Throwable $e ) {
+			// WordPress leaves the hook on the stack when a callback throws.
+			array_splice( $GLOBALS['wp_current_filter'], $hook_depth );
+			wc_get_logger()->error(
+				'A Tracks event of the fulfillments importer failed: ' . $e->getMessage(),
+				array( 'source' => 'fulfillments-importer' )
+			);
+		}
 	}
 
 	/**
@@ -582,12 +604,12 @@ class FulfillmentsImporterRestController extends RestApiControllerBase {
 	 * @param WP_REST_Request $request The incoming request.
 	 */
 	private function track_failure( WP_Error $error, string $step, WP_REST_Request $request ): void {
-		$data = $error->get_error_data();
-		FulfillmentsTracker::track_fulfillment_import_failed(
-			$this->request_source( $request ),
-			$step,
-			(string) $error->get_error_code(),
-			is_array( $data ) && isset( $data['reason'] ) ? (string) $data['reason'] : ''
+		$source = $this->request_source( $request );
+		$code   = (string) $error->get_error_code();
+		$data   = $error->get_error_data();
+		$reason = is_array( $data ) && isset( $data['reason'] ) ? (string) $data['reason'] : '';
+		$this->track_safely(
+			fn() => FulfillmentsTracker::track_fulfillment_import_failed( $source, $step, $code, $reason )
 		);
 	}
 
@@ -769,8 +791,8 @@ class FulfillmentsImporterRestController extends RestApiControllerBase {
 	 * Complete a session whose last row has been processed, once.
 	 *
 	 * Releases the staged file, fires the completed action and records the completed Tracks event.
-	 * A callback that throws is logged: the rows are imported and recorded, so it cannot turn the
-	 * request into an error.
+	 * A callback of either that throws is logged: the rows are imported and recorded, so it cannot
+	 * turn the request into an error.
 	 *
 	 * @param ImportSession $session Session after its chunk was recorded.
 	 * @param string        $source  Where the request came from ("import_wizard" or "api").
@@ -810,12 +832,14 @@ class FulfillmentsImporterRestController extends RestApiControllerBase {
 			);
 		}
 
-		FulfillmentsTracker::track_fulfillment_import_completed(
-			$source,
-			$session->counts(),
-			$session->total(),
-			$session->notify_customer(),
-			$session->update_existing()
+		$this->track_safely(
+			fn() => FulfillmentsTracker::track_fulfillment_import_completed(
+				$source,
+				$session->counts(),
+				$session->total(),
+				$session->notify_customer(),
+				$session->update_existing()
+			)
 		);
 		return null;
 	}

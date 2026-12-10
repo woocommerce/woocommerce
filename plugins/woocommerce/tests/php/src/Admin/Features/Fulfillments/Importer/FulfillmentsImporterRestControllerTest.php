@@ -157,6 +157,7 @@ class FulfillmentsImporterRestControllerTest extends WC_REST_Unit_Test_Case {
 			$this->original_cap_key        = null;
 		}
 		$this->tracked = array();
+		$this->clear_tracks_events();
 		$this->reset_container_replacements();
 		$this->reset_container_resolutions();
 		parent::tearDown();
@@ -358,12 +359,16 @@ class FulfillmentsImporterRestControllerTest extends WC_REST_Unit_Test_Case {
 	}
 
 	/**
-	 * Turn tracking on and collect every Tracks event the test records, without sending any.
+	 * Turn tracking on and collect every Tracks event the test records.
+	 *
+	 * The handlers run outside a REST request here, so WC_Tracks queues each event for the footer
+	 * pixel instead of sending it. tearDown() clears that queue.
 	 *
 	 * @param bool $tracking_allowed Value of the store's tracking opt-in.
 	 */
 	private function capture_tracks_events( bool $tracking_allowed = true ): void {
 		update_option( 'woocommerce_allow_tracking', $tracking_allowed ? 'yes' : 'no' );
+		$this->clear_tracks_events();
 
 		// WC_Tracks skips the users of the test suite by their capabilities key. Import sessions
 		// belong to the signed-in user, so the key is changed instead of the user.
@@ -380,15 +385,6 @@ class FulfillmentsImporterRestControllerTest extends WC_REST_Unit_Test_Case {
 			},
 			PHP_INT_MIN,
 			2
-		);
-		add_filter(
-			'pre_http_request',
-			static function ( $response, $args, $url ) {
-				unset( $args );
-				return 0 === strpos( $url, 'https://pixel.wp.com/' ) ? array( 'response' => array( 'code' => 200 ) ) : $response;
-			},
-			10,
-			3
 		);
 	}
 
@@ -2186,14 +2182,14 @@ class FulfillmentsImporterRestControllerTest extends WC_REST_Unit_Test_Case {
 	/**
 	 * Files and requests for the prepared event, with the properties it must send.
 	 *
-	 * @return array<string, array{string, string, bool, array<string, mixed>}>
+	 * @return array<string, array{string, string, string|null, array<string, mixed>}>
 	 */
 	public function prepared_event_provider(): array {
 		return array(
 			'wizard, comma, every required column found' => array(
 				"Order ID,Tracking Number,Carrier\n1001,TRK-1,ups\n\n1002,TRK-2,ups\n",
 				',',
-				true,
+				'true',
 				array(
 					'source'                => 'import_wizard',
 					'total_rows'            => 2,
@@ -2205,12 +2201,24 @@ class FulfillmentsImporterRestControllerTest extends WC_REST_Unit_Test_Case {
 			'API client, tab, a required column missing' => array(
 				"order_number\ttracking_number\tnote\tweight\n1001\tTRK-1\tfragile\t2\n",
 				'tab',
-				false,
+				null,
 				array(
 					'source'                => 'api',
 					'total_rows'            => 1,
 					'column_count'          => 4,
 					'all_required_detected' => false,
+					'is_default_delimiter'  => false,
+				),
+			),
+			'header with the value 0 still counts as the wizard' => array(
+				"order_number;tracking_number;shipment_provider\n1001;TRK-1;ups\n",
+				';',
+				'0',
+				array(
+					'source'                => 'import_wizard',
+					'total_rows'            => 1,
+					'column_count'          => 3,
+					'all_required_detected' => true,
 					'is_default_delimiter'  => false,
 				),
 			),
@@ -2222,17 +2230,17 @@ class FulfillmentsImporterRestControllerTest extends WC_REST_Unit_Test_Case {
 	 *
 	 * @dataProvider prepared_event_provider
 	 *
-	 * @param string               $csv         Content of the staged file.
-	 * @param string               $delimiter   Delimiter sent with the request.
-	 * @param bool                 $from_wizard Whether the request carries the header of the import wizard.
-	 * @param array<string, mixed> $expected    Expected event properties.
+	 * @param string               $csv       Content of the staged file.
+	 * @param string               $delimiter Delimiter sent with the request.
+	 * @param string|null          $header    Value of the import wizard header; null sends no header.
+	 * @param array<string, mixed> $expected  Expected event properties.
 	 */
-	public function test_prepare_records_the_prepared_event( string $csv, string $delimiter, bool $from_wizard, array $expected ): void {
+	public function test_prepare_records_the_prepared_event( string $csv, string $delimiter, ?string $header, array $expected ): void {
 		$this->capture_tracks_events();
 		$request = $this->make_prepare_request();
 		$request->set_param( 'delimiter', $delimiter );
-		if ( $from_wizard ) {
-			$request->set_header( 'X-WC-Fulfillments-UI', 'true' );
+		if ( null !== $header ) {
+			$request->set_header( 'X-WC-Fulfillments-UI', $header );
 		}
 
 		$response = $this->prepare_with_staged_file( $this->make_staged_file( $csv ), 0, null, $request );
@@ -2417,6 +2425,74 @@ class FulfillmentsImporterRestControllerTest extends WC_REST_Unit_Test_Case {
 			),
 			$events[0]
 		);
+	}
+
+	/**
+	 * Make every Tracks event of the importer fail in a callback of the properties filter.
+	 *
+	 * Other events, such as the one an onboarding task records when a product is created, are left alone.
+	 */
+	private function make_tracks_callbacks_throw(): void {
+		add_filter(
+			'woocommerce_tracks_event_properties',
+			static function ( $properties, $event_name ) {
+				if ( 0 === strpos( (string) $event_name, 'wcadmin_fulfillment_import_' ) ) {
+					throw new \RuntimeException( 'A Tracks callback failed.' );
+				}
+				return $properties;
+			},
+			10,
+			2
+		);
+	}
+
+	/**
+	 * @testdox handle_prepare still returns the session when a Tracks callback throws.
+	 */
+	public function test_prepare_returns_the_session_when_a_tracks_callback_throws(): void {
+		$this->capture_tracks_events();
+		$this->make_tracks_callbacks_throw();
+
+		$response = $this->prepare_with_staged_file( $this->make_staged_file( $this->csv_with_rows( 1 ) ) );
+
+		$this->assertIsArray( $response, 'The session is stored, so the prepare step succeeds' );
+		$this->assertArrayHasKey( 'token', $response );
+		$this->assertInstanceOf( ImportSession::class, ImportSession::load( get_current_user_id(), (string) $response['token'] ) );
+		$this->assertFalse( doing_filter( 'woocommerce_tracks_event_properties' ), 'The filter the callback threw from is taken off the stack' );
+	}
+
+	/**
+	 * @testdox handle_run still answers the last chunk, with the import completed once, when a Tracks callback throws.
+	 */
+	public function test_run_answers_the_last_chunk_when_a_tracks_callback_throws(): void {
+		$this->capture_tracks_events();
+		$this->make_tracks_callbacks_throw();
+		list( $session, $order_ids ) = $this->make_run_session( 1 );
+
+		$last = $this->run_chunk( $session->token(), 0, null, array(), true );
+
+		$this->assertIsArray( $last, 'The rows are imported and recorded, so the request succeeds' );
+		$this->assertTrue( $last['done'] );
+		$this->assertSame( 1, $last['summary']['created'] );
+		$this->assertCount( 1, $this->fulfillments_of( $order_ids[0] ) );
+		$this->assertTrue( ImportSession::load( get_current_user_id(), $session->token() )->completed() );
+		$this->assertSame( 1, did_action( 'woocommerce_fulfillments_csv_import_completed' ), 'The completed action fires once' );
+		$this->assertNull( $this->run_lock_value(), 'The lock is released' );
+	}
+
+	/**
+	 * @testdox A failed prepare or run request returns its own error when a Tracks callback throws.
+	 */
+	public function test_failed_requests_return_their_error_when_a_tracks_callback_throws(): void {
+		$this->capture_tracks_events();
+		$this->make_tracks_callbacks_throw();
+		list( $session, ) = $this->make_run_session( 2 );
+
+		$prepare = $this->prepare_with_staged_file( $this->make_staged_file( '' ) );
+		$run     = $this->run_chunk( $session->token(), 1 );
+
+		$this->assert_run_error( 'woocommerce_fulfillments_csv_parse_error', 400, $prepare );
+		$this->assert_run_error( 'woocommerce_fulfillments_import_offset_mismatch', 409, $run );
 	}
 
 	/**

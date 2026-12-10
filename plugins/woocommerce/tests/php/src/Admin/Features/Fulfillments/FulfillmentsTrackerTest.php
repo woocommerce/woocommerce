@@ -27,6 +27,7 @@ class FulfillmentsTrackerTest extends WC_Unit_Test_Case {
 		// WC_Tracks skips events for the users of the test suite.
 		wp_set_current_user( 0 );
 
+		$this->clear_tracks_events();
 		$this->recorded = array();
 		// Runs first, so it sees the properties of the event before site-wide ones are added.
 		add_filter(
@@ -38,6 +39,14 @@ class FulfillmentsTrackerTest extends WC_Unit_Test_Case {
 			PHP_INT_MIN,
 			2
 		);
+	}
+
+	/**
+	 * Drop the events this test queued for the footer pixel, which outlives the test.
+	 */
+	public function tearDown(): void {
+		$this->clear_tracks_events();
+		parent::tearDown();
 	}
 
 	/**
