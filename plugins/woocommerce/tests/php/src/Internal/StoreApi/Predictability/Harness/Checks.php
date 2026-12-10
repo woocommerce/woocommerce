@@ -250,7 +250,7 @@ class Checks {
 			foreach ( $hook->callbacks as $priority => $callbacks ) {
 				foreach ( $callbacks as $callback ) {
 					list( $origin, $description, $definition ) = $this->describe_callback( $callback['function'] );
-					if ( 'woocommerce' !== $origin && ( 'WordPress' !== $origin || ! $values ) ) {
+					if ( 'woocommerce' !== $origin && ( 'wordpress' !== $origin || ! $values ) ) {
 						continue;
 					}
 					$unchanged = $matcher->unchanged( $hook_name, $priority, $callback['function'] );
