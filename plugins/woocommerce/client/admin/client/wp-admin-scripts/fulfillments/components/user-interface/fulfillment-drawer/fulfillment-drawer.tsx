@@ -41,12 +41,12 @@ const FulfillmentDrawer: React.FC< Props > = ( {
 				previousFocusRef.current = drawerElement.ownerDocument
 					.activeElement as HTMLElement;
 
-				// Focus the drawer container itself after it's fully rendered
-				// This allows natural scrolling and keyboard navigation within
+				// Focus the drawer after rendering without scrolling its
+				// off-screen panel into view.
 				rafId1 = requestAnimationFrame( () => {
 					rafId2 = requestAnimationFrame( () => {
 						if ( drawerElement ) {
-							drawerElement.focus();
+							drawerElement.focus( { preventScroll: true } );
 						}
 					} );
 				} );

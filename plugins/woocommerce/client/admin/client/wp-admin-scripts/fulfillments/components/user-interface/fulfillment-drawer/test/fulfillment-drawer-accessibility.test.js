@@ -98,6 +98,22 @@ describe( 'FulfillmentDrawer Accessibility', () => {
 		expect( dialog ).toHaveAttribute( 'aria-hidden', 'false' );
 	} );
 
+	it( 'should focus the drawer without scrolling it into view', () => {
+		const focusSpy = jest.spyOn( HTMLElement.prototype, 'focus' );
+
+		try {
+			render( <FulfillmentDrawer { ...defaultProps } /> );
+
+			const dialog = screen.getByRole( 'dialog' );
+			expect( dialog ).toHaveFocus();
+			expect( focusSpy ).toHaveBeenCalledWith( {
+				preventScroll: true,
+			} );
+		} finally {
+			focusSpy.mockRestore();
+		}
+	} );
+
 	it( 'should be properly hidden when closed', () => {
 		render( <FulfillmentDrawer { ...defaultProps } isOpen={ false } /> );
 
