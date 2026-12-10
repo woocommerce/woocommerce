@@ -152,6 +152,57 @@ class InclusiveTaxSplitTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should keep the taxes a woocommerce_price_inc_tax_amount filter set when a price has three or more rates.
+	 */
+	public function test_split_keeps_taxes_a_filter_set(): void {
+		add_filter(
+			'woocommerce_price_inc_tax_amount',
+			function ( $tax, $key ) {
+				if ( 1 === $key ) {
+					return 0;
+				}
+				return 2 === $key ? $tax * 2 : $tax;
+			},
+			10,
+			2
+		);
+
+		$this->assertSame(
+			array(
+				100.0,
+				array(
+					1 => 0.0,
+					2 => 20.0,
+					3 => 10.0,
+				),
+			),
+			InclusiveTaxSplit::split( 130.0, $this->get_rates( array( 10, 10, 10 ) ), 0 )
+		);
+	}
+
+	/**
+	 * @testdox Should split a price into parts that add up to it when a woocommerce_calc_tax filter drops a rate from exclusive taxes.
+	 */
+	public function test_split_adds_up_when_a_filter_drops_an_exclusive_tax(): void {
+		add_filter(
+			'woocommerce_calc_tax',
+			function ( $taxes, $price, $rates, $price_includes_tax ) {
+				unset( $price, $rates );
+				if ( ! $price_includes_tax ) {
+					unset( $taxes[3] );
+				}
+				return $taxes;
+			},
+			10,
+			4
+		);
+
+		list( $price_before_tax, $taxes ) = InclusiveTaxSplit::split( 13.0, $this->get_rates( array( 10, 10, 10 ) ), 0 );
+
+		$this->assertSame( 13.0, $price_before_tax + array_sum( $taxes ) );
+	}
+
+	/**
 	 * Get tax rates, as `WC_Tax::calc_tax()` takes them.
 	 *
 	 * @param array $percentages Rate percentages. A "c" marks a compound rate.

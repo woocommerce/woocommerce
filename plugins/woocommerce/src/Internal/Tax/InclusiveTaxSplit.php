@@ -139,12 +139,13 @@ final class InclusiveTaxSplit {
 		$direction = 0.0;
 
 		for ( $steps = 0; $steps <= $rate_count; $steps++ ) {
-			$candidate_taxes = self::get_exclusive_taxes( $candidate, $tax_rates, $decimals );
+			// Exclusive taxes list compound rates last, so keep the order the rates came in.
+			$candidate_taxes = array_replace( $taxes, self::get_exclusive_taxes( $candidate, $tax_rates, $decimals ) );
 			$total           = NumberUtil::round( $candidate + array_sum( $candidate_taxes ), $decimals );
 
 			if ( self::is_same_amount( $total, $price ) ) {
-				// Exclusive taxes list compound rates last, so keep the order the rates came in.
-				return array( $candidate, array_replace( $taxes, $candidate_taxes ) );
+				// When the plain split's price before tax adds up, keep its taxes: a filter may have set them.
+				return 0.0 === $direction ? array( $price_before_tax, $taxes ) : array( $candidate, $candidate_taxes );
 			}
 
 			$step = ( $total > $price ? -1.0 : 1.0 ) / pow( 10, $decimals );
