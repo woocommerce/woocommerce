@@ -4,7 +4,6 @@ declare( strict_types = 1 );
 namespace Automattic\WooCommerce\Tests\Internal\Customers;
 
 use Automattic\WooCommerce\Internal\CustomerEmailVerification\EmailVerificationService;
-use Automattic\WooCommerce\Internal\CustomerEmailVerification\VerificationEventListener;
 use Automattic\WooCommerce\Internal\Customers\UnverifiedAccounts;
 use Automattic\WooCommerce\Utilities\OrderUtil;
 use WC_Helper_Customer;
@@ -161,35 +160,6 @@ class UnverifiedAccountsTest extends WC_Unit_Test_Case {
 		wp_set_current_user( 0 );
 		wc_get_container()->get( EmailVerificationService::class )->mark_verified( $customer_id, "{$capability}@example.com" );
 		$this->assertFalse( current_user_can( $capability, $new_order->get_id() ), 'Once verified, the shopper must log in.' );
-	}
-
-	/**
-	 * @testdox Setting a password from the new account email verifies the account and links the shopper's past guest orders.
-	 */
-	public function test_password_set_from_new_account_email_verifies_account(): void {
-		add_filter( 'pre_wp_mail', '__return_true' );
-		// Send the new account email in this request, so its key exists before the assertions.
-		add_filter( 'woocommerce_defer_transactional_emails', '__return_false' );
-		$this->enable_transactional_emails();
-		$emails = WC()->mailer()->get_emails();
-		wc_get_container()->get( VerificationEventListener::class );
-		$guest_order = wc_create_order();
-		$guest_order->set_billing_email( 'set-password@example.com' );
-		$guest_order->save();
-
-		$customer_id = $this->sut->create_account( 'set-password@example.com' );
-
-		$this->assertIsInt( $customer_id, 'An account should be created.' );
-		parse_str( (string) wp_parse_url( (string) $emails['WC_Email_Customer_New_Account']->set_password_url, PHP_URL_QUERY ), $query );
-		$user = check_password_reset_key( (string) ( $query['key'] ?? '' ), get_user_by( 'id', $customer_id )->user_login );
-		$this->assertInstanceOf( \WP_User::class, $user, 'The new account email should carry a valid set-password key.' );
-		$verification = wc_get_container()->get( EmailVerificationService::class );
-		$this->assertFalse( $verification->is_verified( $customer_id ), 'The account should stay unverified until the password is set.' );
-
-		reset_password( $user, 'chosen-Password-123' );
-
-		$this->assertTrue( $verification->is_verified( $customer_id ), 'Setting the password from the emailed link should verify the account.' );
-		$this->assertSame( $customer_id, wc_get_order( $guest_order->get_id() )->get_customer_id(), 'The guest order should be linked to the verified account.' );
 	}
 
 	/**

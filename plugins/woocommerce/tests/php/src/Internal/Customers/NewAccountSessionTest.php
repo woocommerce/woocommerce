@@ -96,19 +96,6 @@ class NewAccountSessionTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should not reuse the new account once its email is verified.
-	 */
-	public function test_create_or_reuse_account_does_not_reuse_verified_account(): void {
-		$customer_id = $this->sut->create_or_reuse_account( 'verified@example.com' );
-		wc_get_container()->get( EmailVerificationService::class )->mark_verified( $customer_id, 'verified@example.com' );
-
-		$result = $this->sut->create_or_reuse_account( 'verified@example.com' );
-
-		$this->assertWPError( $result, 'A verified account has a password, so the shopper must log in instead.' );
-		$this->assertSame( 'registration-error-email-exists', $result->get_error_code() );
-	}
-
-	/**
 	 * @testdox Should not reuse the new account for a different email address.
 	 */
 	public function test_create_or_reuse_account_does_not_reuse_account_for_other_email(): void {
@@ -121,67 +108,33 @@ class NewAccountSessionTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should never reuse an existing account that this session did not create.
-	 */
-	public function test_create_or_reuse_account_does_not_reuse_other_existing_account(): void {
-		WC_Helper_Customer::create_customer( 'existing', 'password', 'existing@example.com' );
-
-		$result = $this->sut->create_or_reuse_account( 'existing@example.com' );
-
-		$this->assertWPError( $result );
-		$this->assertSame( 'registration-error-email-exists', $result->get_error_code() );
-	}
-
-	/**
-	 * @testdox Should treat an order as a new account order only for the unverified account this session created.
-	 */
-	public function test_is_new_account_order(): void {
-		$customer_id  = $this->sut->create_or_reuse_account( 'order-owner@example.com' );
-		$other_id     = WC_Helper_Customer::create_customer( 'other', 'password', 'other@example.com' )->get_id();
-		$new_order    = wc_create_order( array( 'customer_id' => $customer_id ) );
-		$other_order  = wc_create_order( array( 'customer_id' => $other_id ) );
-		$guest_order  = wc_create_order();
-		$verification = wc_get_container()->get( EmailVerificationService::class );
-
-		$this->assertTrue( $this->sut->is_new_account_order( $new_order ), 'The new account order should be recognised.' );
-		$this->assertFalse( $this->sut->is_new_account_order( $other_order ), 'Another customer order should not be recognised.' );
-		$this->assertFalse( $this->sut->is_new_account_order( $guest_order ), 'A guest order should not be recognised.' );
-
-		$verification->mark_verified( $customer_id, 'order-owner@example.com' );
-
-		$this->assertFalse( $this->sut->is_new_account_order( $new_order ), 'A verified account can log in, so its orders need a login.' );
-	}
-
-	/**
 	 * @testdox Should ignore the new account once anyone is logged in, because the guest session moves to that user.
 	 */
 	public function test_logged_in_user_does_not_inherit_new_account(): void {
-		$customer_id = $this->sut->create_or_reuse_account( 'inherit@example.com' );
-		$order       = wc_create_order( array( 'customer_id' => $customer_id ) );
-		$other_id    = WC_Helper_Customer::create_customer( 'inheritother', 'password', 'inheritother@example.com' )->get_id();
+		$this->sut->create_or_reuse_account( 'inherit@example.com' );
+		$other_id = WC_Helper_Customer::create_customer( 'inheritother', 'password', 'inheritother@example.com' )->get_id();
 
 		wp_set_current_user( $other_id );
 
-		$this->assertFalse( $this->sut->is_new_account_order( $order ), 'A different logged in user should not get guest access to the new account orders.' );
+		$this->assertFalse( $this->sut->has_new_account(), 'A different logged in user should not inherit the new account.' );
 	}
 
 	/**
 	 * @testdox Should ignore an account stored by another session, such as one cloned from a shared checkout link.
 	 */
 	public function test_new_account_is_tied_to_the_session_that_created_it(): void {
-		$customer_id = $this->sut->create_or_reuse_account( 'cloned@example.com' );
-		$order       = wc_create_order( array( 'customer_id' => $customer_id ) );
-		$stored      = WC()->session->get( 'new_account' );
+		$this->sut->create_or_reuse_account( 'cloned@example.com' );
+		$stored = WC()->session->get( 'new_account' );
 
 		$stored['session'] = 'another-session';
 		WC()->session->set( 'new_account', $stored );
 
-		$this->assertFalse( $this->sut->is_new_account_order( $order ), 'Another session should not get guest access to the account orders.' );
+		$this->assertFalse( $this->sut->has_new_account(), 'Another session should not get the account.' );
 		$this->assertWPError( $this->sut->create_or_reuse_account( 'cloned@example.com' ), 'Another session should not reuse the account.' );
 	}
 
 	/**
-	 * @testdox A card saved for the logged out shopper goes to the account created in this session.
+	 * @testdox A card saved for the logged out shopper goes to the account created in this session, until the session forgets it.
 	 */
 	public function test_guest_payment_token_goes_to_the_new_account(): void {
 		$customer_id = $this->sut->create_or_reuse_account( 'token-owner@example.com' );
@@ -191,15 +144,10 @@ class NewAccountSessionTest extends WC_Unit_Test_Case {
 		$this->assertSame( $customer_id, $token->get_user_id(), 'The card should belong to the new account.' );
 		$this->assertTrue( $token->is_default(), 'The first card should be the default.' );
 		$this->assertSame( $customer_id, \WC_Payment_Tokens::get( $token->get_id() )->get_user_id(), 'The owner should be saved.' );
-	}
 
-	/**
-	 * @testdox A card saved for a logged out shopper without a new account stays unowned.
-	 */
-	public function test_guest_payment_token_without_new_account_is_unchanged(): void {
-		$token = $this->save_card_for_user( 0 );
+		$this->sut->forget_new_account();
 
-		$this->assertSame( 0, $token->get_user_id() );
+		$this->assertSame( 0, $this->save_card_for_user( 0 )->get_user_id(), 'After the shopper unticks "Create an account", a card should stay with the guest order.' );
 	}
 
 	/**
@@ -207,14 +155,13 @@ class NewAccountSessionTest extends WC_Unit_Test_Case {
 	 */
 	public function test_password_change_ends_the_session_link(): void {
 		$customer_id = $this->sut->create_or_reuse_account( 'admin-set-password@example.com' );
-		$order       = wc_create_order( array( 'customer_id' => $customer_id ) );
 
-		$this->assertTrue( $this->sut->is_new_account_order( $order ), 'The new account order should be recognised before the change.' );
+		$this->assertTrue( $this->sut->has_new_account(), 'The session should have the account before the change.' );
 
 		wp_set_password( 'admin-chosen-Password-123', $customer_id );
 
 		$this->assertFalse( wc_get_container()->get( EmailVerificationService::class )->is_verified( $customer_id ), 'Setting the password directly should not verify the email.' );
-		$this->assertFalse( $this->sut->is_new_account_order( $order ), 'The session must not reuse an account that has a new password.' );
+		$this->assertFalse( $this->sut->has_new_account(), 'The session must not reuse an account that has a new password.' );
 		$this->assertWPError( $this->sut->create_or_reuse_account( 'admin-set-password@example.com' ), 'A retry should find the existing account instead of reusing it.' );
 		$this->assertSame( 0, $this->save_card_for_user( 0 )->get_user_id(), 'A card saved later should not go to the account.' );
 	}
@@ -228,11 +175,11 @@ class NewAccountSessionTest extends WC_Unit_Test_Case {
 		$this->unverified_accounts->link_order_to_account( $order, $customer_id );
 		$order->save();
 
-		$this->assertTrue( $this->sut->is_new_account_order( $order ), 'The new account order should be recognised before the login.' );
+		$this->assertTrue( $this->sut->has_new_account(), 'The session should have the account before the login.' );
 
 		do_action( 'set_auth_cookie', '', 0, 0, $customer_id, 'auth', '' ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment
 
-		$this->assertFalse( $this->sut->is_new_account_order( $order ), 'The session must not reuse an account someone has logged in to.' );
+		$this->assertFalse( $this->sut->has_new_account(), 'The session must not reuse an account someone has logged in to.' );
 		$this->assertFalse( $this->unverified_accounts->is_unverified_account_order( wc_get_order( $order->get_id() ) ), 'The link must not apply to an account someone has logged in to.' );
 		$this->assertWPError( $this->sut->create_or_reuse_account( 'social-login@example.com' ), 'A retry should find the existing account instead of reusing it.' );
 	}

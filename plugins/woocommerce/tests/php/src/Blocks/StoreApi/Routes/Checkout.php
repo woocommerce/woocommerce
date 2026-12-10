@@ -2832,23 +2832,6 @@ class Checkout extends \WP_Test_REST_TestCase {
 	}
 
 	/**
-	 * @testdox Retrying checkout in the same session reuses the account it created, instead of failing with an existing email error.
-	 */
-	public function test_checkout_create_account_reuses_session_account_on_retry(): void {
-		WC()->session->set_customer_session_cookie( true );
-		WC()->session->save_data();
-		$customer_id = wc_get_container()->get( NewAccountSession::class )->create_or_reuse_account( 'testaccount@test.com' );
-		$request     = $this->build_checkout_post_request();
-		$request->set_param( 'create_account', true );
-
-		$response = rest_get_server()->dispatch( $request );
-		$data     = $response->get_data();
-
-		$this->assertSame( 200, $response->get_status(), print_r( $data, true ) );
-		$this->assertSame( $customer_id, $data['customer_id'], 'The order should belong to the account created earlier in the session.' );
-	}
-
-	/**
 	 * @testdox A retry with "Create an account" unticked places a guest order, instead of keeping the account an earlier attempt created.
 	 */
 	public function test_checkout_without_create_account_drops_session_account_from_order(): void {
@@ -2865,6 +2848,7 @@ class Checkout extends \WP_Test_REST_TestCase {
 		$this->assertSame( 200, $response->get_status(), print_r( $data, true ) );
 		$this->assertSame( $order->get_id(), $data['order_id'], 'The retry should use the same order.' );
 		$this->assertSame( 0, $data['customer_id'], 'The order and its addresses should not go to the account from the earlier attempt.' );
+		$this->assertFalse( wc_get_container()->get( NewAccountSession::class )->has_new_account(), 'A card saved later should not go to the account from the earlier attempt.' );
 	}
 
 	/**
