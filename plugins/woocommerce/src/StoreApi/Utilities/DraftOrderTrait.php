@@ -220,12 +220,12 @@ trait DraftOrderTrait {
 	}
 
 	/**
-	 * Returns a location without the state the customer session fills in by default.
+	 * Returns a location without a default state left over from before 11.5.0.
 	 *
-	 * The session gives a customer with no billing state the default customer location's state, whatever their
-	 * country (WC_Customer_Data_Store_Session::set_defaults()), and saves it. A shopper who left an optional state
-	 * empty has it on later requests while the order they placed has none. On another country, where it is not
-	 * one of that country's states, such a state is read as empty so the same address still compares as equal.
+	 * Until 11.5.0 the session gave a customer with no billing state the default customer location's state, whatever
+	 * their country (WC_Customer_Data_Store_Session::set_defaults()), and saved it. Sessions and accounts saved back
+	 * then still carry it while the order they placed has none. On another country, where it is not one of that
+	 * country's states, such a state is read as empty so the same address still compares as equal.
 	 *
 	 * @param array $location Location with country and state keys.
 	 * @return array

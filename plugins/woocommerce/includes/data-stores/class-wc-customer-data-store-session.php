@@ -174,7 +174,9 @@ class WC_Customer_Data_Store_Session extends WC_Data_Store_WP implements WC_Cust
 				$customer->set_shipping_country( $customer->get_billing_country() );
 			}
 
-			if ( ! $customer->get_billing_state() ) {
+			$is_default_country = strtoupper( (string) $customer->get_billing_country() ) === strtoupper( (string) $default['country'] );
+
+			if ( ! $customer->get_billing_state() && $is_default_country ) {
 				$customer->set_billing_state( $default['state'] );
 			}
 
