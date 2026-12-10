@@ -24,10 +24,11 @@ const test = base.extend< { productCollectionPage: ProductCollectionPage } >( {
 } );
 
 test.describe( 'Shopper → Notices', () => {
-	test( 'Shopper sees SSR error notice in mini cart when product goes out of stock', async ( {
+	test( 'Shopper sees an error notice in mini cart when product goes out of stock', async ( {
 		page,
 		browser,
 		frontendUtils,
+		miniCartUtils,
 	} ) => {
 		const productName = 'Limited Stock Product';
 
@@ -81,6 +82,16 @@ test.describe( 'Shopper → Notices', () => {
 		} finally {
 			await noJsContext.close();
 		}
+
+		// With JavaScript enabled, the notice also shows its text.
+		await page.reload();
+		await miniCartUtils.openMiniCart();
+
+		const miniCartNoticeContent = page.locator(
+			'.wp-block-woocommerce-filled-mini-cart-contents-block .wc-block-components-notice-banner__content'
+		);
+		await expect( miniCartNoticeContent ).toContainText( productName );
+		await expect( miniCartNoticeContent ).toContainText( 'out of stock' );
 	} );
 
 	test( 'Shopper can add item to cart, and will not see a notice in the mini cart', async ( {
