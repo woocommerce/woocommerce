@@ -498,7 +498,7 @@ class WC_Checkout {
 			 * different items or cost, create a new order. We use a hash to
 			 * detect changes which is based on cart items + order total.
 			 */
-			if ( $order && $order->has_cart_hash( $cart_hash ) && $order->has_status( array( OrderStatus::PENDING, OrderStatus::FAILED ) ) ) {
+			if ( $order instanceof WC_Order && $order->has_cart_hash( $cart_hash ) && $order->has_status( array( OrderStatus::PENDING, OrderStatus::FAILED ) ) && wc_get_container()->get( NewAccounts::class )->can_resume_order( $order ) ) {
 				/**
 				 * Indicates that we are resuming checkout for an existing order (which is pending payment, and which
 				 * has not changed since it was added to the current shopping session).
@@ -521,7 +521,7 @@ class WC_Checkout {
 				 */
 				$keep_items = apply_filters( 'woocommerce_checkout_keep_order_items_on_resume', true, $order );
 
-				if ( true === $keep_items && $order instanceof WC_Order && ! $this->has_order_item_callbacks() ) {
+				if ( true === $keep_items && ! $this->has_order_item_callbacks() ) {
 					// The rest of the items are added again from the cart later.
 					$this->kept_order_item_types = $this->remove_changed_order_items( $order, $cart_hashes );
 				} else {
@@ -560,9 +560,7 @@ class WC_Checkout {
 			 * @since 3.0.0 or earlier
 			 */
 			$order->set_customer_id( apply_filters( 'woocommerce_checkout_customer_id', $this->get_checkout_customer_id() ) );
-			if ( $order instanceof WC_Order ) {
-				wc_get_container()->get( NewAccounts::class )->link_order_to_account( $order, $this->new_account_id );
-			}
+			wc_get_container()->get( NewAccounts::class )->link_order_to_account( $order, $this->new_account_id );
 			$order->set_currency( get_woocommerce_currency() );
 			$order->set_prices_include_tax( wc_prices_include_tax() );
 			$order->set_customer_ip_address( WC_Geolocation::get_ip_address() );
