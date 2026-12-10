@@ -71,6 +71,7 @@ class OrderSendEmailTest extends WC_Unit_Test_Case {
 		$order->save();
 		$mails   = array();
 		$capture = static function ( $short_circuit, $atts ) use ( &$mails ) {
+			unset( $short_circuit );
 			$mails[] = $atts;
 			return true;
 		};
@@ -84,13 +85,10 @@ class OrderSendEmailTest extends WC_Unit_Test_Case {
 		);
 		remove_filter( 'pre_wp_mail', $capture );
 
-		$this->assertSame(
-			array(
-				'order_id' => $order->get_id(),
-				'email'    => $email,
-			),
-			$result
-		);
+		$this->assertArrayHasKey( 'order_id', $result );
+		$this->assertSame( $order->get_id(), $result['order_id'] );
+		$this->assertArrayHasKey( 'email', $result );
+		$this->assertSame( $email, $result['email'] );
 		$this->assertCount( 1, $mails );
 		$this->assertSame( 'customer@example.com', $mails[0]['to'] );
 		$this->assertSame( $status, wc_get_order( $order->get_id() )->get_status() );
@@ -181,6 +179,7 @@ class OrderSendEmailTest extends WC_Unit_Test_Case {
 		$ability       = wp_get_ability( 'woocommerce/order-send-email' );
 		$mails         = array();
 		$capture       = static function ( $short_circuit, $atts ) use ( &$mails ) {
+			unset( $short_circuit );
 			$mails[] = $atts;
 			return true;
 		};
@@ -289,12 +288,33 @@ class OrderSendEmailTest extends WC_Unit_Test_Case {
 			)
 		);
 
-		$result = wp_get_ability( 'woocommerce/order-send-email' )->execute(
-			array(
-				'id'    => $this->create_order( 'pending' )->get_id(),
-				'email' => 'test-ext/broken',
-			)
-		);
+		$logger        = $this->getMockBuilder( \WC_Logger_Interface::class )->getMock();
+		$logger_filter = static function () use ( $logger ) {
+			return $logger;
+		};
+		$logger
+			->expects( $this->once() )
+			->method( 'error' )
+			->with(
+				$this->stringContains( 'Broken template.' ),
+				$this->callback(
+					static function ( $context ): bool {
+						return 'extensible-abilities' === ( $context['source'] ?? null );
+					}
+				)
+			);
+		add_filter( 'woocommerce_logging_class', $logger_filter );
+
+		try {
+			$result = wp_get_ability( 'woocommerce/order-send-email' )->execute(
+				array(
+					'id'    => $this->create_order( 'pending' )->get_id(),
+					'email' => 'test-ext/broken',
+				)
+			);
+		} finally {
+			remove_filter( 'woocommerce_logging_class', $logger_filter );
+		}
 
 		$this->assertSame( 'woocommerce_ability_order_email_send_failed', $result->get_error_code() );
 		$this->assertStringContainsString( 'WooCommerce > Status > Logs', $result->get_error_message() );
