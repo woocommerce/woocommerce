@@ -102,11 +102,7 @@ class RequestHarness {
 			'raw'         => $GLOBALS['HTTP_RAW_POST_DATA'] ?? null,
 		);
 
-		$objects = array( WC()->cart, WC()->session, WC()->customer );
-		if ( WC()->cart instanceof \WC_Cart ) {
-			$objects[] = $this->cart_session( WC()->cart );
-		}
-		$this->remove_callbacks_of( array_filter( $objects ) );
+		$this->remove_request_objects_callbacks();
 		$this->remove_test_callbacks();
 		$this->restore_container_instances();
 		WC()->cart     = null;
@@ -416,6 +412,32 @@ class RequestHarness {
 		$property = new \ReflectionProperty( \WC_Cart::class, 'session' );
 		$property->setAccessible( true );
 		return $property->getValue( $cart );
+	}
+
+	/**
+	 * Removes the callbacks of every cart, cart session, session and customer object. A REST request creates its own
+	 * when it loads the cart, so none of the objects an earlier load created, such as the test bootstrap's or those a
+	 * test that fires init again creates, has callbacks then.
+	 */
+	private function remove_request_objects_callbacks(): void {
+		global $wp_filter;
+		$classes = array( \WC_Cart::class, \WC_Cart_Session::class, \WC_Session::class, \WC_Customer::class );
+		foreach ( $wp_filter as $hook_name => $hook ) {
+			foreach ( $hook->callbacks as $priority => $callbacks ) {
+				foreach ( $callbacks as $callback ) {
+					$function = $callback['function'];
+					if ( ! is_array( $function ) || ! isset( $function[0] ) || ! is_object( $function[0] ) ) {
+						continue;
+					}
+					foreach ( $classes as $class ) {
+						if ( $function[0] instanceof $class ) {
+							$hook->remove_filter( $hook_name, $function, $priority );
+							break;
+						}
+					}
+				}
+			}
+		}
 	}
 
 	/**
