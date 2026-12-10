@@ -941,8 +941,9 @@ class Universal_Test extends BaseTestCase {
 	 * @param string|null $rest_route REST route, or null for a non-REST request.
 	 * @param bool        $ajax       Whether the request is an AJAX request.
 	 * @param string      $expected   Expected `cart_trigger`.
+	 * @param string|null $expected_removal Expected `cart_trigger` on removals, when it differs.
 	 */
-	public function test_cart_events_carry_the_trigger( string $method, array $get, ?string $rest_route, bool $ajax, string $expected ): void {
+	public function test_cart_events_carry_the_trigger( string $method, array $get, ?string $rest_route, bool $ajax, string $expected, ?string $expected_removal = null ): void {
 		$_COOKIE['tk_ai']          = 'test-visitor-id-1234567890ab';
 		$_SERVER['REQUEST_METHOD'] = $method;
 		$_GET                      = $get;
@@ -980,7 +981,8 @@ class Universal_Test extends BaseTestCase {
 			),
 			array_column( $props, '_en' )
 		);
-		$this->assertSame( array( $expected, $expected, $expected, $expected ), array_column( $props, 'cart_trigger' ) );
+		$expected_removal = $expected_removal ?? $expected;
+		$this->assertSame( array( $expected, $expected_removal, $expected_removal, $expected ), array_column( $props, 'cart_trigger' ) );
 	}
 
 	/**
@@ -990,9 +992,20 @@ class Universal_Test extends BaseTestCase {
 	 */
 	public function provide_cart_trigger_requests(): array {
 		return array(
-			'add-to-cart link'        => array( 'GET', array( 'add-to-cart' => '5' ), null, false, 'link' ),
-			'add-to-cart link (HEAD)' => array( 'HEAD', array( 'add-to-cart' => '5' ), null, false, 'link' ),
+			'add-to-cart link'        => array( 'GET', array( 'add-to-cart' => '5' ), null, false, 'link', 'other' ),
+			'add-to-cart link (HEAD)' => array( 'HEAD', array( 'add-to-cart' => '5' ), null, false, 'link', 'other' ),
 			'classic cart remove'     => array( 'GET', array( 'remove_item' => 'gone' ), null, false, 'other' ),
+			'remove URL with add-to-cart' => array(
+				'GET',
+				array(
+					'remove_item' => 'gone',
+					'add-to-cart' => '5',
+				),
+				null,
+				false,
+				'link',
+				'other',
+			),
 			'add-to-cart form'        => array( 'POST', array(), null, false, 'form' ),
 			'wc-ajax add to cart'     => array( 'POST', array( 'wc-ajax' => 'add_to_cart' ), null, true, 'ajax' ),
 			'Store API add item'      => array( 'POST', array(), '/wc/store/v1/cart/add-item', false, 'store_api' ),
