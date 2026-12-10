@@ -382,7 +382,11 @@ describe( 'MappingStep', () => {
 			1: 'tracking_number',
 			2: 'shipment_provider',
 		} );
-		state.sample = [ '1001', '1Z999AA10123456784', 'https://example.com/t' ];
+		state.sample = [
+			'1001',
+			'1Z999AA10123456784',
+			'https://example.com/t',
+		];
 
 		render(
 			<MappingStep

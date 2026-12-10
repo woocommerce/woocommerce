@@ -174,7 +174,8 @@
 
 // The design system track defaults to a fixed width; the wizard uses the
 // full card width. The extra ancestor wins over the emotion-injected style.
-.woocommerce-fulfillment-importer-step .woocommerce-fulfillment-importer-progress {
+.woocommerce-fulfillment-importer-step
+	.woocommerce-fulfillment-importer-progress {
 	width: 100%;
 }
 

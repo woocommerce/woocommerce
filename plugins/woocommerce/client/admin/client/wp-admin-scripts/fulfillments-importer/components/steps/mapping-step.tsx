@@ -160,7 +160,10 @@ const MappingStep: React.FC< StepComponentProps > = ( { state, dispatch } ) => {
 						<div
 							className="woocommerce-fulfillment-importer-mapping-table-scroll"
 							role="region"
-							aria-label={ __( 'Column mapping table', 'woocommerce' ) }
+							aria-label={ __(
+								'Column mapping table',
+								'woocommerce'
+							) }
 							tabIndex={ 0 }
 						>
 							<table className="woocommerce-fulfillment-importer-mapping-table">
@@ -170,13 +173,22 @@ const MappingStep: React.FC< StepComponentProps > = ( { state, dispatch } ) => {
 								<thead>
 									<tr>
 										<th scope="col">
-											{ __( 'CSV column', 'woocommerce' ) }
+											{ __(
+												'CSV column',
+												'woocommerce'
+											) }
 										</th>
 										<th scope="col">
-											{ __( 'Sample value', 'woocommerce' ) }
+											{ __(
+												'Sample value',
+												'woocommerce'
+											) }
 										</th>
 										<th scope="col">
-											{ __( 'Map to field', 'woocommerce' ) }
+											{ __(
+												'Map to field',
+												'woocommerce'
+											) }
 										</th>
 									</tr>
 								</thead>
@@ -186,7 +198,8 @@ const MappingStep: React.FC< StepComponentProps > = ( { state, dispatch } ) => {
 										// unassigned and a required field is missing;
 										// columns set to "Do not import" are left alone.
 										const isUnassignedCandidate =
-											row.mapped === '' && hasMissingRequired;
+											row.mapped === '' &&
+											hasMissingRequired;
 										const isRequiredMapping =
 											REQUIRED_COLUMNS.includes(
 												row.mapped as CanonicalColumnKey
@@ -239,7 +252,9 @@ const MappingStep: React.FC< StepComponentProps > = ( { state, dispatch } ) => {
 																		icon={
 																			caution
 																		}
-																		size={ 16 }
+																		size={
+																			16
+																		}
 																	/>
 																	{ __(
 																		'Not mapped.',
@@ -252,7 +267,9 @@ const MappingStep: React.FC< StepComponentProps > = ( { state, dispatch } ) => {
 															row.mapped,
 															hasMissingRequired
 														) }
-														options={ MAPPING_OPTIONS }
+														options={
+															MAPPING_OPTIONS
+														}
 														onChange={ (
 															value: string
 														) =>
