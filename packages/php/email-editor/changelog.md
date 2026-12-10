@@ -2,6 +2,17 @@
 
 This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.2.0](https://github.com/woocommerce/email-editor/releases/tag/3.2.0) - 2026-12-10 
+
+-   Patch - Align embed captions in emails like image captions, or as the caption itself sets, instead of always centering them. [#71944]
+-   Patch - Show blocks set to Align left or right as ordinary blocks in emails, instead of aligning their text to that side. [#72058]
+-   Patch - Show pullquotes full width in emails, without the extra side margins that squeezed them into a narrow column on phones. [#72073]
+-   Patch - Show Query Loop posts in list layout without bullets or an indent in emails, and keep their images within the email width. [#71951]
+-   Patch - Show reversed numbered lists in the right order in Gmail and Outlook. [#72057]
+-   Patch - Show video thumbnails in emails whole and sharp, including core/video posters, and keep videos that have no poster. [#71823]
+-   Minor - Add Post_Lock, which an integration can call to lock an email when the email editor opens. [#71818]
+-   Minor - Pass the email post to the preview personalizer context filter and document the preview context and hooks. [#71618]
+
 ## [3.1.0](https://github.com/woocommerce/email-editor/releases/tag/3.1.0) - 2026-12-07 
 
 -   Minor - Offer background images only on Group, Columns, Column and Quote, and hide options that have no effect in emails. Other blocks can turn background images on with the `woocommerce_email_editor_theme_json` filter. [#71718]

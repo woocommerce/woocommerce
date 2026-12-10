@@ -1,4 +1,0 @@
-Significance: patch
-Type: fix
-
-Show Query Loop posts in list layout without bullets or an indent in emails, and keep their images within the email width.
