@@ -228,9 +228,10 @@ class ModelChecksTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * The attribute values an add posts, by the key a variation's attributes use, read as the Store API reads them: a
-	 * posted name may be the prefixed name ("attribute_pa_size"), the label, the label in lower case, or the name, and
-	 * a taxonomy's value is a term slug.
+	 * The attribute values an add posts, by the key a variation's attributes use, read as the Store API reads them
+	 * through the variable product's attributes, whether the add posts it or one of its variations: a posted name may be
+	 * the prefixed name ("attribute_pa_size"), the label, the label in lower case, or the name. A taxonomy's value is a
+	 * term slug, and another value is stored without tags or HTML entities.
 	 *
 	 * @param array $request  The posted add.
 	 * @param array $products The data a client has of each product, by ID.
@@ -239,10 +240,10 @@ class ModelChecksTest extends \WC_Unit_Test_Case {
 	private function selected_attributes( array $request, array $products ): array {
 		$posted   = array_column( $request['variation'] ?? array(), 'value', 'attribute' );
 		$selected = array();
-		foreach ( $products[ (int) $request['id'] ]['variation_attributes'] ?? array() as $attribute ) {
+		foreach ( $products[ $this->variable_product( $request, $products ) ]['variation_attributes'] ?? array() as $attribute ) {
 			foreach ( array( 'attribute_' . $attribute['key'], $attribute['label'], strtolower( $attribute['label'] ), $attribute['name'] ) as $name ) {
 				if ( isset( $posted[ $name ] ) ) {
-					$selected[ $attribute['key'] ] = $attribute['taxonomy'] ? sanitize_title( $posted[ $name ] ) : (string) $posted[ $name ];
+					$selected[ $attribute['key'] ] = $attribute['taxonomy'] ? sanitize_title( $posted[ $name ] ) : wp_strip_all_tags( html_entity_decode( (string) $posted[ $name ], ENT_QUOTES, get_bloginfo( 'charset' ) ) );
 					break;
 				}
 			}
@@ -251,8 +252,23 @@ class ModelChecksTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * The product an add posts: the product itself or, for a variable product, the variation the posted attributes
-	 * select. The check fails when no variation matches, rather than reading the variable product's data.
+	 * The product whose attributes an add's posted attributes name: the variable product it posts, or the one the
+	 * variation it posts belongs to.
+	 *
+	 * @param array $request  The posted add.
+	 * @param array $products The data a client has of each product, by ID.
+	 * @return int Product ID.
+	 */
+	private function variable_product( array $request, array $products ): int {
+		$id     = (int) $request['id'];
+		$parent = (int) ( $products[ $id ]['parent'] ?? 0 );
+		return $parent ? $parent : $id;
+	}
+
+	/**
+	 * The product an add posts: the product or variation itself or, for a variable product, the first variation a
+	 * shopper can choose that the posted attributes select. The check fails when none matches, rather than reading the
+	 * variable product's data.
 	 *
 	 * @param array $request  The posted add.
 	 * @param array $products The data a client has of each product, by ID.
@@ -264,24 +280,21 @@ class ModelChecksTest extends \WC_Unit_Test_Case {
 			return $id;
 		}
 		$selected = $this->selected_attributes( $request, $products );
-		foreach ( $products as $product_id => $product ) {
-			if ( $product['parent'] !== $id ) {
-				continue;
-			}
-			foreach ( $product['attributes'] as $key => $value ) {
+		foreach ( $products[ $id ]['variations'] as $variation_id ) {
+			foreach ( $products[ $variation_id ]['attributes'] as $key => $value ) {
 				if ( '' !== $value && ( $selected[ $key ] ?? null ) !== $value ) {
 					continue 2;
 				}
 			}
-			return (int) $product_id;
+			return $variation_id;
 		}
 		$this->fail( sprintf( 'No variation of product %d matches the posted attributes %s.', $id, wp_json_encode( $request['variation'] ?? array() ) ) );
 	}
 
 	/**
 	 * The key of the line of a cart that an add grows: the line of the product it posts, or of the variation the
-	 * posted attributes select, whose attributes have the names of the posted terms. A variation for any value of an
-	 * attribute holds one line per value.
+	 * posted attributes select, whose attributes have the names of the posted terms or the posted values. A variation
+	 * for any value of an attribute holds one line per value. The cart's values are compared without HTML entities.
 	 *
 	 * @param array $cart     Cart from a response.
 	 * @param array $request  The posted add.
@@ -290,14 +303,19 @@ class ModelChecksTest extends \WC_Unit_Test_Case {
 	 */
 	private function line_of( array $cart, array $request, array $products ): string {
 		$product_id = $this->posted_product( $request, $products );
-		$terms      = $products[ (int) $request['id'] ]['terms'] ?? array();
+		$terms      = $products[ $this->variable_product( $request, $products ) ]['terms'] ?? array();
 		$names      = array();
 		foreach ( $this->selected_attributes( $request, $products ) as $key => $value ) {
 			$names[ 'attribute_' . $key ] = $terms[ $key ][ $value ] ?? $value;
 		}
 		ksort( $names );
 		foreach ( $cart['items'] ?? array() as $item ) {
-			$attributes = array_column( $item['variation'] ?? array(), 'value', 'raw_attribute' );
+			$attributes = array_map(
+				function ( $value ) {
+					return html_entity_decode( (string) $value, ENT_QUOTES, get_bloginfo( 'charset' ) );
+				},
+				array_column( $item['variation'] ?? array(), 'value', 'raw_attribute' )
+			);
 			ksort( $attributes );
 			if ( (int) $item['id'] === $product_id && $attributes === $names ) {
 				return (string) $item['key'];

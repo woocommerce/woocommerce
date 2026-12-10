@@ -19,15 +19,18 @@ class TracedCarts {
 
 	/**
 	 * Products by role: simple, simple_b, variable, any_size (one variation for any size, with a stock of 10 of its own
-	 * under a parent with a stock of 1), managed, sold_individually, unpublished.
+	 * under a parent with a stock of 1, after a disabled one with a stock of 1), any_colour (one variation for any value
+	 * of a custom attribute with an option written with "&"), managed, sold_individually, unpublished.
 	 *
 	 * @var \WC_Product[]
 	 */
 	public $products = array();
 
 	/**
-	 * Variation attribute values of the variable products, keyed by variation role: posted by the attribute's taxonomy,
-	 * or, for "small_by_label" and "large_by_label", by its label, as the variation selector block posts them.
+	 * Variation attribute values of the variable products, keyed by variation role: posted by the attribute's taxonomy;
+	 * for "small_by_label", "large_by_label" and "red_and_blue_by_label", by the attribute's label, as the variation
+	 * selector block posts them; and for "small_raw" and "large_raw", by the prefixed name, as the wishlist and
+	 * saved-for-later blocks post them with the variation's own ID.
 	 *
 	 * @var array
 	 */
@@ -155,15 +158,30 @@ class TracedCarts {
 					),
 					array( $attribute )
 				);
-				$fixtures->get_variation_product(
-					$products['any_size']->get_id(),
-					array( $attribute['attribute_taxonomy'] => '' ),
-					array(
-						'regular_price'  => 14,
-						'manage_stock'   => true,
-						'stock_quantity' => 10,
-					)
-				);
+				foreach ( array(
+					'private' => 1,
+					'publish' => 10,
+				) as $status => $stock ) {
+					$fixtures->get_variation_product(
+						$products['any_size']->get_id(),
+						array( $attribute['attribute_taxonomy'] => '' ),
+						array(
+							'status'         => $status,
+							'regular_price'  => 14,
+							'manage_stock'   => true,
+							'stock_quantity' => $stock,
+						)
+					);
+				}
+				$colour = new \WC_Product_Attribute();
+				$colour->set_name( 'Colour' );
+				$colour->set_options( array( 'Red & Blue', 'Green' ) );
+				$colour->set_visible( true );
+				$colour->set_variation( true );
+				$products['any_colour'] = $fixtures->get_variable_product( array( 'name' => 'Traced variable of any colour' ) );
+				$products['any_colour']->set_attributes( array( $colour ) );
+				$products['any_colour']->save();
+				$fixtures->get_variation_product( $products['any_colour']->get_id(), array( 'colour' => '' ), array( 'regular_price' => 9 ) );
 				foreach ( $products as $product ) {
 					$image = $fixtures->create_image_attachment( $product->get_id() );
 					wp_update_attachment_metadata(
@@ -217,7 +235,19 @@ class TracedCarts {
 					'value'     => $size . '-slug',
 				),
 			);
+			$this->variations[ $size . '_raw' ]      = array(
+				array(
+					'attribute' => 'attribute_' . $attribute['attribute_taxonomy'],
+					'value'     => $size . '-slug',
+				),
+			);
 		}
+		$this->variations['red_and_blue_by_label'] = array(
+			array(
+				'attribute' => 'Colour',
+				'value'     => 'Red & Blue',
+			),
+		);
 
 		$fixtures->get_coupon(
 			array(
@@ -320,19 +350,21 @@ class TracedCarts {
 	 * @return array
 	 */
 	public function carts(): array {
-		$simple   = $this->products['simple']->get_id();
-		$simple_b = $this->products['simple_b']->get_id();
-		$managed  = $this->products['managed']->get_id();
-		$single   = $this->products['sold_individually']->get_id();
-		$variable = $this->products['variable']->get_id();
-		$any_size = $this->products['any_size']->get_id();
-		$dropped  = $this->products['unpublished']->get_id();
-		$key      = function ( int $product_id ) {
+		$simple     = $this->products['simple']->get_id();
+		$simple_b   = $this->products['simple_b']->get_id();
+		$managed    = $this->products['managed']->get_id();
+		$single     = $this->products['sold_individually']->get_id();
+		$variable   = $this->products['variable']->get_id();
+		$any_size   = $this->products['any_size']->get_id();
+		$any_one    = (int) current( $this->products['any_size']->get_visible_children() );
+		$any_colour = $this->products['any_colour']->get_id();
+		$dropped    = $this->products['unpublished']->get_id();
+		$key        = function ( int $product_id ) {
 			return function ( array $cart ) use ( $product_id ) {
 				return $this->key_of( $cart, $product_id );
 			};
 		};
-		$update   = function ( int $product_id, int $quantity ) use ( $key ) {
+		$update     = function ( int $product_id, int $quantity ) use ( $key ) {
 			return function ( array $cart ) use ( $key, $product_id, $quantity ) {
 				return array(
 					'key'      => $key( $product_id )( $cart ),
@@ -340,12 +372,12 @@ class TracedCarts {
 				);
 			};
 		};
-		$remove   = function ( int $product_id ) use ( $key ) {
+		$remove     = function ( int $product_id ) use ( $key ) {
 			return function ( array $cart ) use ( $key, $product_id ) {
 				return array( 'key' => $key( $product_id )( $cart ) );
 			};
 		};
-		$address  = array(
+		$address    = array(
 			'first_name' => 'A',
 			'last_name'  => 'B',
 			'address_1'  => '1 Main St',
@@ -428,7 +460,18 @@ class TracedCarts {
 						array( 'kind' => 'add_new' ),
 					),
 					array(
-						'add the same variation as large, a second line',
+						'add the same variation as large, by its own ID and the prefixed name, a second line',
+						'POST',
+						'/cart/add-item',
+						array(
+							'id'        => $any_one,
+							'quantity'  => 1,
+							'variation' => $this->variations['large_raw'],
+						),
+						array( 'kind' => 'add_new' ),
+					),
+					array(
+						'add to the large line of that variation, by the attribute label',
 						'POST',
 						'/cart/add-item',
 						array(
@@ -436,16 +479,38 @@ class TracedCarts {
 							'quantity'  => 1,
 							'variation' => $this->variations['large_by_label'],
 						),
-						array( 'kind' => 'add_new' ),
+						array( 'kind' => 'add_existing' ),
 					),
 					array(
-						'add to the large line of that variation',
+						'add to the small line of that variation, by its own ID and the prefixed name',
 						'POST',
 						'/cart/add-item',
 						array(
-							'id'        => $any_size,
+							'id'        => $any_one,
 							'quantity'  => 1,
-							'variation' => $this->variations['large_by_label'],
+							'variation' => $this->variations['small_raw'],
+						),
+						array( 'kind' => 'add_existing' ),
+					),
+					array(
+						'add a variation for any colour, as "Red & Blue", by the attribute label',
+						'POST',
+						'/cart/add-item',
+						array(
+							'id'        => $any_colour,
+							'quantity'  => 1,
+							'variation' => $this->variations['red_and_blue_by_label'],
+						),
+						array( 'kind' => 'add_new' ),
+					),
+					array(
+						'add to the "Red & Blue" line',
+						'POST',
+						'/cart/add-item',
+						array(
+							'id'        => $any_colour,
+							'quantity'  => 1,
+							'variation' => $this->variations['red_and_blue_by_label'],
 						),
 						array( 'kind' => 'add_existing' ),
 					),
