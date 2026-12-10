@@ -1120,7 +1120,7 @@ Error codes specific to this endpoint:
 -   `woocommerce_fulfillments_import_no_file` (`400`) - No file was uploaded.
 -   `woocommerce_fulfillments_import_file_too_large` (`413`) - The file exceeds the upload size limit, including a file PHP itself refused for its size, or the site has no upload space left (multisite quota).
 -   `woocommerce_fulfillments_import_upload_failed` (`400` or `500`) - The file could not be staged, is not a CSV, or was stored outside the import directory.
--   `woocommerce_fulfillments_csv_parse_error` (`400`) - The file is empty, unreadable, not valid UTF-8, saved as UTF-16 or with CR-only line endings, or has no data rows. The error `data.reason` carries the importer's code.
+-   `woocommerce_fulfillments_csv_parse_error` (`400`) - The file is empty, unreadable, saved as UTF-16 or with CR-only line endings, or has no data rows. A cell that is not valid UTF-8 is read as Windows-1252; the file is refused only when such a cell cannot be converted, which can happen when the mbstring extension is not loaded. The error `data.reason` carries the importer's code.
 -   `woocommerce_fulfillments_import_too_many_rows` (`413`) - The file has more than 5,000 data rows.
 -   `woocommerce_fulfillments_import_chunk_in_progress` (`409`) - Another request of the caller's import is being processed: a chunk, or another upload. The upload is dropped and the current session is kept; send the file again in a moment.
 -   `woocommerce_fulfillments_import_lock_failed` (`500`) - The import could not be locked because of a database error. The upload is dropped and the current session is kept.
@@ -1194,7 +1194,7 @@ curl -X POST "https://example.com/wp-json/wc/v3/fulfillments/import/run" \
 | --------- | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `token`   | string  | Required. The `token` a prepare call returned.                                                                                                                                                            |
 | `offset`  | integer | Number of data rows processed so far: `0` for the first chunk, then the `processed` value of the previous response. Defaults to `0`.                                                                      |
-| `limit`   | integer | Most data rows to import in this request, from 1 to 1000. Defaults to, and is capped by, the store's chunk size: 200 rows, or 25 while customers are notified.                                            |
+| `limit`   | integer | Most data rows to import in this request, from 1 to 1000. Defaults to, and is capped by, the store's chunk size: 200 rows by default, or 25 while customers are notified. The `woocommerce_fulfillments_csv_importer_chunk_size` filter can change the chunk size within 1 to 1000 rows, and at most 25 while customers are notified. |
 | `mapping` | object  | Required. Canonical column (`order_number`, `tracking_number`, `shipment_provider`, `tracking_url` or `items`) for each CSV column index. The first three are required, and a column can be used once.   |
 | `options` | object  | `notify_customer` and `update_existing` booleans. An option left out keeps the value sent to the prepare call.                                                                                            |
 
@@ -1210,6 +1210,26 @@ curl -X POST "https://example.com/wp-json/wc/v3/fulfillments/import/run" \
 | `summary`   | object  | Present once `done` is `true`: the final counts and an empty `rows` list.                                                                                |
 
 Each entry of `rows` has `row` (the record number in the file, counting the header and blank lines), `order_number` (the cell from the file), `status` (`created`, `updated`, `skipped` or `failed`) and `message`. A failed row adds `code`. `order_id` and `order_edit_url` are set once the order is found, `fulfillment_id` when the row matched or saved a fulfillment, and `notified` on created and updated rows. `message` is plain text that can quote values from the file, so escape it before output.
+
+#### Row failure codes
+
+A failed row has one of these codes in `code`. The `message` says what to fix.
+
+| Code | When the row fails |
+| --- | --- |
+| `missing_order_number` | The order number cell is blank. |
+| `missing_tracking_number` | The tracking number cell is blank. |
+| `missing_provider` | The shipment provider cell is blank. |
+| `invalid_tracking_url` | The tracking URL cell is not blank and is not an `http` or `https` URL with a host. |
+| `order_not_found` | No order matches the order number. Trashed orders and checkout drafts are not found. |
+| `invalid_items` | The items cell has no entries, an entry that cannot be read, an item that is not on the order, a SKU that is not on the order or that two line items share, a quantity that is not a whole number above 0, or more than the quantity left to fulfill. |
+| `store_read_failed` | The order's fulfillments could not be read because of a database error. |
+| `fulfillment_locked` | The fulfillment with the row's tracking number is locked. |
+| `no_items` | The row creates a fulfillment with a blank items cell, and the order has nothing left to fulfill. |
+| `save_failed` | The fulfillment could not be saved. When a `woocommerce_fulfillment_before_*` listener throws a `FulfillmentException`, `message` is the exception message. |
+| `row_failed` | An unexpected error stopped the row, for example an exception in a `woocommerce_fulfillments_csv_importer_resolve_order` callback. The error is logged under the `fulfillments-importer` source. |
+| `order_busy` | Another import holds the lock of the order, or the row's lock was taken over or ran short of time. See below. |
+| `order_lock_failed` | The order lock could not be taken or checked because of a database error. See below. |
 
 Each row takes a lock on its order while it is saved, so that two imports do not save the same order at the same time. A lock that was never released can be taken over after two minutes. Just before it writes, a row checks that its lock is still its own and has at least 10 seconds left; otherwise it writes nothing. The row fails with the code `order_busy` when another import holds the lock, when the lock was taken over, or when it had less than 10 seconds left. It fails with `order_lock_failed` when the database returns an error while the lock is taken or while it is checked before the write. The importer does not save the fulfillment of such a row, and the row can be imported again later from the failed rows. Changes that a `woocommerce_fulfillment_before_create`, `woocommerce_fulfillment_before_update` or `woocommerce_fulfillment_before_fulfill` listener saved before the final check are not rolled back. The check runs once, just before the write, so a save that takes longer than 10 seconds after that check is not protected.
 
