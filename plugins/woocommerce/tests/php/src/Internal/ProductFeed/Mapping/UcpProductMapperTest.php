@@ -424,10 +424,40 @@ class UcpProductMapperTest extends \WC_Unit_Test_Case {
 			$mapper->map_product( $product )['variants'][0]['barcodes']
 		);
 
+		$product->set_global_unique_id( '4006381333932' );
+		$product->save();
+
+		$this->assertSame( '4006381333932', $mapper->map_product( $product )['variants'][0]['barcodes'][0]['value'], 'WooCommerce\'s own GTIN is sent as the product page prints it, check digit or not' );
+
 		$product->set_global_unique_id( '12345' );
 		$product->save();
 
 		$this->assertArrayNotHasKey( 'barcodes', $mapper->map_product( $product )['variants'][0] );
+	}
+
+	/**
+	 * @testdox A GTIN kept by a barcode plugin should be sent when WooCommerce's GTIN field is empty, and WooCommerce's should win when both are set.
+	 */
+	public function test_barcode_plugin_gtin_is_sent(): void {
+		$mapper  = new UcpProductMapper( 'USD' );
+		$product = WC_Helper_Product::create_simple_product();
+		$product->update_meta_data( '_alg_ean', '4006381333931' );
+		$product->save();
+
+		$this->assertSame( '4006381333931', $mapper->map_product( $product )['variants'][0]['barcodes'][0]['value'] );
+
+		$product->update_meta_data( '_alg_ean', '4006381333932' );
+		$product->save();
+		$this->assertArrayNotHasKey( 'barcodes', $mapper->map_product( $product )['variants'][0], 'A plugin barcode with a bad check digit is left out' );
+
+		$product->update_meta_data( '_alg_ean', 'EAN:4006381333931' );
+		$product->save();
+		$this->assertArrayNotHasKey( 'barcodes', $mapper->map_product( $product )['variants'][0], 'A plugin barcode with letters is left out, as readiness calls it invalid' );
+
+		$product->set_global_unique_id( '036000291452' );
+		$product->save();
+
+		$this->assertSame( '036000291452', $mapper->map_product( $product )['variants'][0]['barcodes'][0]['value'] );
 	}
 
 	/**

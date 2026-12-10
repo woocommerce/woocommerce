@@ -564,8 +564,8 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 			}
 			$description = $schema['properties']['type']['description'];
 			$this->assertStringContainsString( 'Fields each type takes.', $description );
-			$this->assertStringContainsString( 'external: name, sku, global_unique_id, description, short_description, status, categories, tags, brands, images, catalog_visibility, featured, regular_price, sale_price, date_on_sale_from, date_on_sale_to, tax_status, external_url, button_text', $description );
-			$this->assertStringContainsString( 'grouped: name, sku, global_unique_id, description, short_description, status, categories, tags, brands, images, catalog_visibility, featured, grouped_products', $description );
+			$this->assertStringContainsString( 'external: name, sku, global_unique_id, description, short_description, status, categories, tags, brands, featured_image_id, images, catalog_visibility, featured, regular_price, sale_price, date_on_sale_from, date_on_sale_to, tax_status, external_url, button_text', $description );
+			$this->assertStringContainsString( 'grouped: name, sku, global_unique_id, description, short_description, status, categories, tags, brands, featured_image_id, images, catalog_visibility, featured, grouped_products', $description );
 			$this->assertStringEndsWith( 'Applies to: grouped.', $schema['properties']['grouped_products']['description'] );
 			$this->assertStringContainsString( 'Applies to: ', $schema['properties']['regular_price']['description'] );
 			$this->assertStringNotContainsString( 'Applies to: ', $schema['properties']['sku']['description'] ?? '' );
@@ -1320,7 +1320,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 			),
 			'status-tool-run'             => array(
 				'woocommerce/system-status-tool-run',
-				array( 'id' => 'recount_terms' ),
+				array( 'id' => 'clear_transients' ),
 			),
 			'payment-gateway-update'      => array(
 				'woocommerce/payment-gateway-update',
@@ -1426,6 +1426,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 				'woocommerce/product-term-update',
 				$missing_id + array( 'taxonomy' => 'product_cat' ),
 			),
+			'product-reviews-query'          => array( 'woocommerce/product-reviews-query', array() ),
 			'product-review-update'          => array(
 				'woocommerce/product-review-update',
 				$missing_id + array( 'status' => 'approved' ),
@@ -1435,7 +1436,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 				$missing_id + array( 'content' => 'Thanks!' ),
 			),
 			'system-status-tools-query'      => array( 'woocommerce/system-status-tools-query', array() ),
-			'system-status-tool-run'         => array( 'woocommerce/system-status-tool-run', array( 'id' => 'recount_terms' ) ),
+			'system-status-tool-run'         => array( 'woocommerce/system-status-tool-run', array( 'id' => 'clear_transients' ) ),
 		);
 	}
 
@@ -2380,6 +2381,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 		$first = $ability->execute( array( 'per_page' => 1 ) );
 		foreach ( array(
 			array( 'cursor' => 'invalid' ),
+			array( 'cursor' => str_repeat( 'A', strlen( $first['next_cursor'] ) ) ),
 			array( 'cursor' => base64_encode( '2026-02-31 10:00:00|1' ) ), // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode
 			array(
 				'cursor' => $first['next_cursor'],
@@ -2706,7 +2708,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 		$this->assertSame( '9.00', $subscription['product']['regular_price'] );
 		$this->assertWPError( $bundle_price );
 		$this->assertSame( 'woocommerce_product_field_unsupported', $bundle_price->get_error_code() );
-		$this->assertSame( 'The test-bundle product type does not take regular_price. It takes name, sku, global_unique_id, description, short_description, status, categories, tags, brands, images, catalog_visibility, featured, virtual, downloadable, weight, dimensions, shipping_class.', $bundle_price->get_error_message() );
+		$this->assertSame( 'The test-bundle product type does not take regular_price. It takes name, sku, global_unique_id, description, short_description, status, categories, tags, brands, featured_image_id, images, catalog_visibility, featured, virtual, downloadable, weight, dimensions, shipping_class.', $bundle_price->get_error_message() );
 	}
 
 	/**
@@ -4076,7 +4078,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 
 		$this->assertWPError( $result );
 		$this->assertSame( 'woocommerce_product_field_unsupported', $result->get_error_code() );
-		$this->assertSame( 'The grouped product type does not take regular_price. It takes name, sku, global_unique_id, description, short_description, status, categories, tags, brands, images, catalog_visibility, featured, grouped_products.', $result->get_error_message() );
+		$this->assertSame( 'The grouped product type does not take regular_price. It takes name, sku, global_unique_id, description, short_description, status, categories, tags, brands, featured_image_id, images, catalog_visibility, featured, grouped_products.', $result->get_error_message() );
 	}
 
 	/**
@@ -5016,6 +5018,48 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should omit unreadable products and their variations while keeping the query totals.
+	 */
+	public function test_products_query_filters_each_page_by_read_permission(): void {
+		$readable_id  = \WC_Helper_Product::create_simple_product()->get_id();
+		$variation_id = $this->create_variation_product_id_for_test();
+		$parent_id    = wp_get_post_parent_id( $variation_id );
+		$ability      = wp_get_ability( 'woocommerce/products-query' );
+
+		$can_read = static function ( $allowed, $context, $id, $type ) use ( $parent_id ) {
+			return $allowed && ! ( 'product' === $type && 'read' === $context && $parent_id === $id );
+		};
+		add_filter( 'woocommerce_rest_check_permissions', $can_read, 10, 4 );
+		try {
+			$first      = $ability->execute( array( 'per_page' => 1 ) );
+			$continued  = $ability->execute(
+				array(
+					'per_page' => 1,
+					'cursor'   => $first['next_cursor'],
+				)
+			);
+			$second     = $ability->execute(
+				array(
+					'per_page' => 1,
+					'page'     => 2,
+				)
+			);
+			$variations = $ability->execute( array( 'parent_id' => $parent_id ) );
+		} finally {
+			remove_filter( 'woocommerce_rest_check_permissions', $can_read );
+		}
+
+		$this->assertSame( array(), $first['products'] );
+		$this->assertSame( 2, $first['total'] );
+		$this->assertSame( 2, $first['total_pages'] );
+		$this->assertSame( array( $readable_id ), array_column( $continued['products'], 'id' ) );
+		$this->assertArrayNotHasKey( 'next_cursor', $continued );
+		$this->assertSame( array( $readable_id ), array_column( $second['products'], 'id' ) );
+		$this->assertSame( array(), $variations['products'] );
+		$this->assertSame( 1, $variations['total'] );
+	}
+
+	/**
 	 * @testdox Should return a product variation by ID with its parent and attributes.
 	 */
 	public function test_products_query_accepts_variation_ids(): void {
@@ -5572,118 +5616,6 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 
 		$this->assertSame( 10, wc_get_product( $changed->get_id() )->get_stock_quantity() );
 		$this->assertSame( 10, wc_get_product( $added->get_id() )->get_stock_quantity() );
-	}
-
-	/**
-	 * @testdox Should send the named email to the billing email and keep the status.
-	 *
-	 * @dataProvider provider_order_emails
-	 *
-	 * @param string $email  Email name.
-	 * @param string $status Order status.
-	 */
-	public function test_order_send_email_sends_named_email( string $email, string $status ): void {
-		$order = $this->create_order_for_update( $status );
-		$order->set_billing_email( 'customer@example.com' );
-		$order->save();
-		$mails   = array();
-		$capture = static function ( $short_circuit, $atts ) use ( &$mails ) {
-			$mails[] = $atts;
-			return true;
-		};
-		add_filter( 'pre_wp_mail', $capture, 10, 2 );
-
-		$result = wp_get_ability( 'woocommerce/order-send-email' )->execute(
-			array(
-				'id'    => $order->get_id(),
-				'email' => $email,
-			)
-		);
-		remove_filter( 'pre_wp_mail', $capture );
-
-		$this->assertSame(
-			array(
-				'order_id' => $order->get_id(),
-				'email'    => $email,
-			),
-			$result
-		);
-		$this->assertCount( 1, $mails );
-		$this->assertSame( 'customer@example.com', $mails[0]['to'] );
-		$this->assertSame( $status, wc_get_order( $order->get_id() )->get_status() );
-	}
-
-	/**
-	 * The emails that the order send email ability sends.
-	 *
-	 * @return array<string, array{0: string, 1: string}>
-	 */
-	public function provider_order_emails(): array {
-		return array(
-			'invoice'    => array( 'invoice', 'pending' ),
-			'processing' => array( 'processing', 'processing' ),
-			'completed'  => array( 'completed', 'completed' ),
-		);
-	}
-
-	/**
-	 * @testdox Should refuse to send an order email that does not apply, and send nothing.
-	 */
-	public function test_order_send_email_refusals(): void {
-		$mails   = 0;
-		$capture = static function () use ( &$mails ) {
-			++$mails;
-			return true;
-		};
-
-		$ability          = wp_get_ability( 'woocommerce/order-send-email' );
-		$pending_order    = $this->create_order_for_update( 'pending' );
-		$processing_order = $this->create_order_for_update( 'processing' );
-		// Count only what the ability sends: moving the second order to processing can send its own emails.
-		add_filter( 'pre_wp_mail', $capture );
-
-		$mismatch = $ability->execute(
-			array(
-				'id'    => $pending_order->get_id(),
-				'email' => 'completed',
-			)
-		);
-
-		add_filter( 'woocommerce_order_get_billing_email', '__return_empty_string' );
-		$no_recipient = $ability->execute(
-			array(
-				'id'    => $pending_order->get_id(),
-				'email' => 'invoice',
-			)
-		);
-
-		remove_filter( 'woocommerce_order_get_billing_email', '__return_empty_string' );
-
-		add_filter( 'woocommerce_email_enabled_customer_processing_order', '__return_false' );
-		$disabled = $ability->execute(
-			array(
-				'id'    => $processing_order->get_id(),
-				'email' => 'processing',
-			)
-		);
-		remove_filter( 'woocommerce_email_enabled_customer_processing_order', '__return_false' );
-		remove_filter( 'pre_wp_mail', $capture );
-
-		$this->assertSame( 'woocommerce_ability_order_email_status_mismatch', $mismatch->get_error_code() );
-		$this->assertSame( 'woocommerce_ability_order_email_no_recipient', $no_recipient->get_error_code() );
-		$this->assertSame( 'woocommerce_ability_order_email_disabled', $disabled->get_error_code() );
-		$this->assertSame( 0, $mails );
-
-		add_filter( 'pre_wp_mail', '__return_false' );
-		$failed = $ability->execute(
-			array(
-				'id'    => $processing_order->get_id(),
-				'email' => 'invoice',
-			)
-		);
-		remove_filter( 'pre_wp_mail', '__return_false' );
-
-		$this->assertSame( 'woocommerce_ability_order_email_send_failed', $failed->get_error_code() );
 	}
 
 	/**

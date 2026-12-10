@@ -58,7 +58,7 @@ class ProductsQuery extends AbstractDomainAbility implements AbilityDefinition {
 		return array(
 			'label'               => __( 'Query products', 'woocommerce' ),
 			'description'         => __(
-				'Find a product by ID or list products that match catalog filters, newest first. To scan the live catalog, start on page 1 and follow next_cursor until it is absent.',
+				'Find a product by ID or list readable products that match catalog filters, newest first. To scan the live catalog, start on page 1 and follow next_cursor until it is absent, even if a batch is empty.',
 				'woocommerce'
 			),
 			'category'            => 'woocommerce',
@@ -239,6 +239,11 @@ class ProductsQuery extends AbstractDomainAbility implements AbilityDefinition {
 			remove_filter( 'posts_where', array( __CLASS__, 'limit_to_parent_types' ) );
 		}
 
+		$products = array_filter(
+			$products,
+			static fn( $product ) => self::can_query_products( array( 'id' => $product->get_id() ) )
+		);
+
 		$image_ids = array_unique( array_merge( array(), ...array_map( array( __CLASS__, 'get_product_image_ids' ), $products ) ) );
 		if ( ! empty( $image_ids ) ) {
 			_prime_post_caches( $image_ids );
@@ -266,6 +271,28 @@ class ProductsQuery extends AbstractDomainAbility implements AbilityDefinition {
 	}
 
 	/**
+	 * Derive a site-specific key for product scan cursors.
+	 *
+	 * @return string
+	 */
+	private static function get_cursor_key(): string {
+		return hash_hmac( 'sha256', 'woocommerce/products-query/cursor/' . get_current_blog_id(), wp_salt( 'auth' ), true );
+	}
+
+	/**
+	 * Protect the scan position because the last selected row can be unreadable.
+	 *
+	 * @param string $date Stored creation date of the last selected row.
+	 * @param int    $id   Product ID of that row.
+	 * @return string
+	 */
+	private static function encode_cursor( string $date, int $id ): string {
+		$nonce = random_bytes( SODIUM_CRYPTO_SECRETBOX_NONCEBYTES );
+		$box   = sodium_crypto_secretbox( $date . '|' . $id, $nonce, self::get_cursor_key() );
+		return base64_encode( $nonce . $box ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode
+	}
+
+	/**
 	 * Read the stored local post date and positive product ID from a continuation token.
 	 *
 	 * @param string $token Input cursor.
@@ -273,17 +300,18 @@ class ProductsQuery extends AbstractDomainAbility implements AbilityDefinition {
 	 */
 	private static function decode_cursor( string $token ): ?array {
 		$decoded = base64_decode( $token, true ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_decode
-		if ( false === $decoded || ! preg_match( '/^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})\|([1-9]\d*)$/D', $decoded, $parts ) ) {
+		if ( false === $decoded || strlen( $decoded ) < SODIUM_CRYPTO_SECRETBOX_NONCEBYTES + SODIUM_CRYPTO_SECRETBOX_MACBYTES ) {
 			return null;
 		}
 
-		$date = date_parse_from_format( 'Y-m-d H:i:s', $parts[1] );
-		$id   = (int) $parts[2];
-		if ( $date['warning_count'] || $date['error_count'] || (string) $id !== $parts[2] ) {
+		$nonce    = substr( $decoded, 0, SODIUM_CRYPTO_SECRETBOX_NONCEBYTES );
+		$position = sodium_crypto_secretbox_open( substr( $decoded, SODIUM_CRYPTO_SECRETBOX_NONCEBYTES ), $nonce, self::get_cursor_key() );
+		if ( false === $position ) {
 			return null;
 		}
 
-		return array( $parts[1], $id );
+		list( $date, $id ) = explode( '|', $position, 2 );
+		return array( $date, (int) $id );
 	}
 
 	/**
@@ -324,7 +352,7 @@ class ProductsQuery extends AbstractDomainAbility implements AbilityDefinition {
 			}
 
 			$last        = end( $posts );
-			$next_cursor = base64_encode( $last->post_date . '|' . $last->ID ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode
+			$next_cursor = self::encode_cursor( $last->post_date, $last->ID );
 			return $posts;
 		};
 
@@ -418,7 +446,7 @@ class ProductsQuery extends AbstractDomainAbility implements AbilityDefinition {
 		$schema                        = self::get_collection_output_schema( 'products', self::get_product_output_schema() );
 		$schema['properties']['total'] = array(
 			'type'        => 'integer',
-			'description' => __( 'Number of matching products across the entire live catalog at the time of this request, including products before the cursor. This can change between requests.', 'woocommerce' ),
+			'description' => __( 'Number of matching products across the entire live catalog at the time of this request, including products before the cursor and matches you cannot read. This can change between requests.', 'woocommerce' ),
 		);
 
 		$schema['properties']['products']['description']    = __( 'Matching products in this batch. A cursor request can return an empty batch even when total is positive.', 'woocommerce' );
@@ -488,12 +516,12 @@ class ProductsQuery extends AbstractDomainAbility implements AbilityDefinition {
 				'brand'            => self::get_term_filter_input_schema( __( 'Only products of any of these brand IDs, including their child brands.', 'woocommerce' ) ),
 				'cursor'           => array(
 					'type'        => 'string',
-					'maxLength'   => 64,
+					'maxLength'   => 108,
 					'description' => __( 'Pass the opaque next_cursor from the previous response. Keep the same filters and omit page and id.', 'woocommerce' ),
 				),
 				'page'             => array(
 					'type'        => 'integer',
-					'description' => __( 'Request a numbered page. Adding or removing products can shift items between numbered pages. For a full scan, start on page 1 and omit page when continuing with a cursor.', 'woocommerce' ),
+					'description' => __( 'Request a numbered page. Continue while page is less than total_pages, even if a page is empty. Adding or removing products can shift items between numbered pages. For a full scan, start on page 1 and omit page when continuing with a cursor.', 'woocommerce' ),
 					'default'     => 1,
 					'minimum'     => 1,
 				),

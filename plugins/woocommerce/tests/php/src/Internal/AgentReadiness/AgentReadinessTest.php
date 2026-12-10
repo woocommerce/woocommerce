@@ -7,6 +7,7 @@ use Automattic\WooCommerce\Internal\AgentReadiness\AgentReadiness;
 use Automattic\WooCommerce\Internal\AgentReadiness\ProductScan;
 use Automattic\WooCommerce\Internal\AgentReadiness\ReadinessRule;
 use Automattic\WooCommerce\Internal\AgentReadiness\RemoteRules;
+use Automattic\WooCommerce\Internal\AgentReadiness\RunCheckAbility;
 use Automattic\WooCommerce\Internal\AgentReadiness\StoreConditions;
 use Automattic\WooCommerce\Internal\AgentReadiness\StoreOutputChecks;
 use Automattic\WooCommerce\Internal\AgentReadiness\StoreResponses;
@@ -395,7 +396,7 @@ class AgentReadinessTest extends WC_Unit_Test_Case {
 		delete_post_meta( $second_id, '_global_unique_id' );
 		$queries = 0;
 		$count   = static function ( $query ) use ( &$queries ) {
-			$queries += false !== strpos( (string) $query, 'HAVING COUNT(*) > 1' ) ? 1 : 0;
+			$queries += false !== strpos( (string) $query, "pm.meta_key IN ( '_global_unique_id'" ) ? 1 : 0;
 			return $query;
 		};
 		add_filter( 'query', $count );
@@ -404,6 +405,38 @@ class AgentReadinessTest extends WC_Unit_Test_Case {
 
 		$this->assertArrayHasKey( 'duplicate_gtin', $checks, 'A GTIN change on another product waits for the next scan' );
 		$this->assertSame( 0, $queries );
+	}
+
+	/**
+	 * @testdox When the shared-barcode lookup fails, checking one product throws, failing check ids still come back, and the run-check ability returns an error.
+	 */
+	public function test_failed_shared_barcode_lookup(): void {
+		$product = WC_Helper_Product::create_simple_product();
+		$product->set_global_unique_id( '4006381333931' );
+		$product->save();
+		delete_option( AgentReadiness::REPORT_OPTION );
+
+		$fail = static function ( $query ) {
+			return is_string( $query ) && false !== strpos( $query, "pm.meta_key IN ( '_global_unique_id'" ) ? 'SELECT 1 FROM wc_ar_missing_gtin_table' : $query;
+		};
+		add_filter( 'query', $fail );
+		global $wpdb;
+		$suppress = $wpdb->suppress_errors( true );
+		try {
+			$ids = $this->sut->get_failing_check_ids( $product );
+			$this->assertContains( 'missing_images', $ids, 'The other checks still run' );
+			$this->assertNotContains( 'duplicate_gtin', $ids );
+
+			$error = RunCheckAbility::execute( array( 'product_id' => $product->get_id() ) );
+			$this->assertInstanceOf( \WP_Error::class, $error );
+			$this->assertSame( 'woocommerce_agent_readiness_check_failed', $error->get_error_code() );
+
+			$this->expectException( \RuntimeException::class );
+			$this->sut->check_product( $product );
+		} finally {
+			remove_filter( 'query', $fail );
+			$wpdb->suppress_errors( $suppress );
+		}
 	}
 
 	/**

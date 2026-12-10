@@ -46,7 +46,7 @@ jobs:
                   fi
 
             - name: Push to mirror
-              uses: Automattic/action-push-to-mirrors@4dfc139699dff77d96af45b2aaf70888c8cd963d #v2.2.2
+              uses: Automattic/action-push-to-mirrors@46d3281e79fa9536bf735d78016b33e27b319fa2 #v2.3.3
               with:
                   token: ${{ env.mirror_org == 'Automattic' && secrets.API_TOKEN_GITHUB || secrets.PR_ASSIGN_TOKEN }}
                   username: ${{ env.mirror_org == 'Automattic' && 'matticbot' || 'woocommercebot' }}

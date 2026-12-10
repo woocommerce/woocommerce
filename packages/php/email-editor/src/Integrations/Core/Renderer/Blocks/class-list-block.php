@@ -64,6 +64,10 @@ class List_Block extends Abstract_Block_Renderer {
 			$block_content = $html->get_updated_html();
 		}
 
+		if ( 'ol' === $tag_name && ( $parsed_block['attrs']['reversed'] ?? false ) ) {
+			$block_content = $this->number_reversed_list_items( $block_content );
+		}
+
 		$wrapper_style = \WP_Style_Engine::compile_css(
 			array(
 				'margin-top' => $parsed_block['email_attrs']['margin-top'] ?? '0px',
@@ -79,5 +83,59 @@ class List_Block extends Abstract_Block_Renderer {
 			esc_attr( $wrapper_style ),
 			$block_content
 		);
+	}
+
+	/**
+	 * Sets an explicit `value` on each item of a reversed ordered list.
+	 *
+	 * Gmail and Outlook ignore `<ol reversed>` and count up, but they honor `<li value>`.
+	 * Items of nested lists are left alone; their own list block numbers them.
+	 *
+	 * @param string $block_content Block content containing the `<ol>` tag.
+	 * @return string
+	 */
+	private function number_reversed_list_items( string $block_content ): string {
+		$html = new \WP_HTML_Tag_Processor( $block_content );
+		if ( ! $html->next_tag( array( 'tag_name' => 'ol' ) ) || ! $html->set_bookmark( 'list' ) ) {
+			return $block_content;
+		}
+
+		// Like browsers, a reversed list without `start` counts down from its number of items.
+		$start = $html->get_attribute( 'start' );
+		$value = 0;
+		if ( is_string( $start ) && is_numeric( $start ) ) {
+			$value = (int) $start;
+		} else {
+			$depth = 1;
+			while ( $this->next_top_level_item( $html, $depth ) ) {
+				++$value;
+			}
+			$html->seek( 'list' );
+		}
+
+		$depth = 1;
+		while ( $this->next_top_level_item( $html, $depth ) ) {
+			$html->set_attribute( 'value', (string) $value-- );
+		}
+		return $html->get_updated_html();
+	}
+
+	/**
+	 * Moves to the next `<li>` that belongs to the current list, skipping items of nested lists.
+	 *
+	 * @param \WP_HTML_Tag_Processor $html  Processor positioned inside the list.
+	 * @param int                    $depth List nesting depth, 1 for the current list. Updated as lists open and close.
+	 * @return bool Whether an item was found.
+	 */
+	private function next_top_level_item( \WP_HTML_Tag_Processor $html, int &$depth ): bool {
+		while ( $depth > 0 && $html->next_tag( array( 'tag_closers' => 'visit' ) ) ) {
+			$tag = $html->get_tag();
+			if ( 'OL' === $tag || 'UL' === $tag ) {
+				$depth += $html->is_tag_closer() ? -1 : 1;
+			} elseif ( 'LI' === $tag && 1 === $depth && ! $html->is_tag_closer() ) {
+				return true;
+			}
+		}
+		return false;
 	}
 }

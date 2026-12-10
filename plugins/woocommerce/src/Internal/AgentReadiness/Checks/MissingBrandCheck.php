@@ -43,7 +43,7 @@ class MissingBrandCheck extends AbstractReadinessCheck {
 	 * What to do about it.
 	 */
 	public function fix(): string {
-		return __( 'Add a brand. Google allows an empty brand only when the product truly has none.', 'woocommerce' );
+		return __( 'Add a brand. For products the store makes itself, use the store name as the brand. Google allows an empty brand only when the product truly has none.', 'woocommerce' );
 	}
 
 	/**

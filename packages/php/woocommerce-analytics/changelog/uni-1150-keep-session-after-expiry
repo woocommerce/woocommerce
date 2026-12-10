@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+Keep the pages after a purchase or add to cart in the same analytics session when the session cookie had expired.

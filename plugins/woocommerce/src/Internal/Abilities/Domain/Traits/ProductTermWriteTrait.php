@@ -44,7 +44,8 @@ trait ProductTermWriteTrait {
 	}
 
 	/**
-	 * Create or update the term, then give the object its stored values, so syncs get the term ID and the final slug.
+	 * Create or update the term, then give the object its stored values, so the after-save callbacks get the term ID and the final slug.
+	 * A new term gets its ID when WordPress inserts it, before other `create_term` hooks run, so a rollback cleans its cache.
 	 *
 	 * @param \WP_Term $subject Term.
 	 * @return null|\WP_Error
@@ -55,11 +56,24 @@ trait ProductTermWriteTrait {
 		if ( 0 === $subject->term_id ) {
 			$name = $args['name'] ?? '';
 			unset( $args['name'] );
-			$result = wp_insert_term( wp_slash( $name ), $subject->taxonomy, wp_slash( $args ) );
+			$marker                             = wp_generate_uuid4();
+			$args['woocommerce_ability_insert'] = $marker;
+			$track                              = static function ( $term_id, $tt_id, $taxonomy, $insert_args ) use ( $subject, $marker, &$track ) {
+				if ( ( $insert_args['woocommerce_ability_insert'] ?? null ) === $marker ) {
+					$subject->term_id = (int) $term_id;
+					remove_action( 'create_term', $track, PHP_INT_MIN );
+				}
+			};
+			add_action( 'create_term', $track, PHP_INT_MIN, 4 );
+			try {
+				$result = wp_insert_term( wp_slash( $name ), $subject->taxonomy, wp_slash( $args ) );
+			} finally {
+				remove_action( 'create_term', $track, PHP_INT_MIN );
+			}
 		} elseif ( ! empty( $args ) ) {
 			$result = wp_update_term( $subject->term_id, $subject->taxonomy, wp_slash( $args ) );
 		} else {
-			// The call only sent extension fields, which the syncs write.
+			// The call only sent extension fields, which the after-save callbacks write.
 			$result = array( 'term_id' => $subject->term_id );
 		}
 		if ( is_wp_error( $result ) ) {

@@ -63,12 +63,19 @@ const BLOCK_SUPPORTS = {
 	'test/no-border': {},
 };
 
-function renderWithSelectedBlock( name: string, editingMode = 'default' ) {
+const BACKGROUND_IMAGE_WARNING =
+	'Select a background color for email clients that do not support background images.';
+
+function renderWithSelectedBlock(
+	name: string,
+	{ editingMode = 'default', features = {} } = {}
+) {
 	( useSelect as jest.Mock ).mockImplementation( ( selector ) =>
 		selector( () => ( {
 			getSelectedBlock: () => ( { name } ),
 			getSelectedBlockClientId: () => 'block',
 			getBlockEditingMode: () => editingMode,
+			getSettings: () => ( { __experimentalFeatures: features } ),
 		} ) )
 	);
 	render( <BlockCompatibilityWarnings /> );
@@ -114,10 +121,41 @@ describe( 'BlockCompatibilityWarnings', () => {
 	} );
 
 	it( 'shows no warnings for a block whose styles cannot be changed', () => {
-		renderWithSelectedBlock( 'test/border', 'contentOnly' );
+		renderWithSelectedBlock( 'test/border', {
+			editingMode: 'contentOnly',
+		} );
 
 		expect(
 			screen.queryByText( BORDER_WARNING, { exact: false } )
 		).not.toBeInTheDocument();
 	} );
+
+	it.each( [
+		[ 'on for the block', false, true, true ],
+		[ 'off for the block', true, false, false ],
+		[ 'on for all blocks', true, undefined, true ],
+		[ 'off for all blocks', false, undefined, false ],
+	] )(
+		'handles background images turned %s in theme.json',
+		( _case, rootSetting, blockSetting, isShown ) => {
+			( getBlockSupport as jest.Mock ).mockReturnValue( {
+				backgroundImage: true,
+			} );
+
+			renderWithSelectedBlock( 'test/no-border', {
+				features: {
+					background: { backgroundImage: rootSetting },
+					blocks: {
+						'test/no-border': {
+							background: { backgroundImage: blockSetting },
+						},
+					},
+				},
+			} );
+
+			expect(
+				screen.queryAllByText( BACKGROUND_IMAGE_WARNING )
+			).toHaveLength( isShown ? 1 : 0 );
+		}
+	);
 } );

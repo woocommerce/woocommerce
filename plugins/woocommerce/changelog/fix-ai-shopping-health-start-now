@@ -1,4 +1,0 @@
-Significance: patch
-Type: fix
-
-Check the store as soon as AI shopping health is first opened, and start a requested check right away instead of after a minute.

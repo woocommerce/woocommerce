@@ -17,6 +17,7 @@ import { AgentConnect, type ConnectView } from './components/agent-connect';
 import { ErrorNotice } from './components/error-notice';
 import { RunStatus } from './components/run-status';
 import { trackReadiness } from './tracks';
+import { overviewFixFirst, setupStepsOpen } from './overview-fix-first';
 
 /**
  * Whether every check on the view passed. Empty sections (no products yet) and unknown or
@@ -59,6 +60,7 @@ export default function SalesReadinessOverview( {
 		);
 	}
 	const { shopping, view_all: viewAll } = view.overview;
+	const fixFirst = overviewFixFirst( view );
 	// A rejected URL is not a link: the button stays, disabled, and does not record a click.
 	const linkProps = ( href: string | undefined, area: string ) =>
 		href
@@ -127,15 +129,22 @@ export default function SalesReadinessOverview( {
 					</Text>
 					{ ! view.checked ? (
 						<>
-							{ ! ( view.run.pending && ! view.run.stalled ) && (
-								<Text
-									variant="body-sm"
-									className="wc-sales-readiness__muted"
-								>
-									{ view.last_checked }
-								</Text>
+							{ view.run.pending && ! view.run.stalled ? (
+								<div className="wc-sales-readiness-card__status">
+									<RunStatus run={ view.run } />
+								</div>
+							) : (
+								<>
+									<Text
+										variant="body-md"
+										render={ <div /> }
+										className="wc-sales-readiness-card__status"
+									>
+										{ view.last_checked }
+									</Text>
+									<RunStatus run={ view.run } />
+								</>
 							) }
-							<RunStatus run={ view.run } />
 							<div className="wc-sales-readiness-card__actions">
 								<Button
 									variant="secondary"
@@ -150,14 +159,15 @@ export default function SalesReadinessOverview( {
 						</>
 					) : (
 						<>
-							{ view.fix_first?.items.length ? (
+							{ fixFirst.length ? (
 								<FixFirstList
-									items={ view.fix_first.items }
+									items={ fixFirst }
 									surface="overview"
 								/>
 							) : (
 								<Text variant="body-md">
-									{ everyCheckPassed( view )
+									{ everyCheckPassed( view ) &&
+									! setupStepsOpen( view )
 										? __(
 												'Nothing to fix right now. Your store has everything AI assistants need to find and shop your products.',
 												'woocommerce'
