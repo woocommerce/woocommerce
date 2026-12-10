@@ -4,8 +4,9 @@ declare( strict_types=1 );
 namespace Automattic\WooCommerce\Tests\Internal\StoreApi\Predictability\Harness;
 
 /**
- * Code the static check reads in its tests: hook and setting names written as a class constant, built from literal
- * parts and a variable, and built from no literal part.
+ * Code the static check reads in its tests: hook and setting names written as a class constant, also with a fully
+ * qualified class name, built from literal parts and a variable, and built from no literal part, and a hook call
+ * written over several lines.
  */
 class BuiltNames {
 
@@ -26,6 +27,9 @@ class BuiltNames {
 		if ( 'constant' === $type ) {
 			return get_option( self::SETTING );
 		}
+		if ( 'qualified' === $type ) {
+			return get_option( \Automattic\WooCommerce\Internal\DataStores\Orders\CustomOrdersTableController::CUSTOM_ORDERS_TABLE_USAGE_ENABLED_OPTION );
+		}
 		if ( 'concatenated' === $type ) {
 			return get_option( 'woocommerce_traced_' . $type . '_setting' );
 		}
@@ -33,5 +37,19 @@ class BuiltNames {
 			return get_option( $type );
 		}
 		return apply_filters( "woocommerce_traced_{$type}_filter", 1 );
+	}
+
+	/**
+	 * Fires a hook from a call written over several lines.
+	 *
+	 * @return mixed
+	 */
+	public function spread() {
+		return apply_filters(
+			'woocommerce_traced_spread_filter',
+			array(
+				'part' => 1,
+			)
+		);
 	}
 }

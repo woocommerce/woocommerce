@@ -65,6 +65,13 @@ class SourceScanner {
 	private $lines = array();
 
 	/**
+	 * The calls each file makes, read once: file => lowercase function name => the first and last line of each call.
+	 *
+	 * @var array<string, array<string, array<int, int[]>>>
+	 */
+	private $call_spans = array();
+
+	/**
 	 * The WooCommerce plugin folder, with a trailing slash.
 	 *
 	 * @var string
@@ -131,6 +138,58 @@ class SourceScanner {
 		}
 		$this->lines[ $key ] = $found;
 		return $found;
+	}
+
+	/**
+	 * The line a call starts on, from the line a backtrace gives for it. PHP 8.2 and later give the line of the
+	 * function's name; earlier versions give a line inside a call written over several lines, which this maps to the
+	 * line of the innermost call to that function that spans it.
+	 *
+	 * @param string $file     File.
+	 * @param int    $line     Line the backtrace gives.
+	 * @param string $callee   Name of the called function.
+	 * @return int
+	 */
+	public function call_line( string $file, int $line, string $callee ): int {
+		if ( ! isset( $this->call_spans[ $file ] ) ) {
+			$this->call_spans[ $file ] = $this->call_spans_of( $file );
+		}
+		$start = null;
+		foreach ( $this->call_spans[ $file ][ strtolower( $callee ) ] ?? array() as list( $first, $last ) ) {
+			if ( $first <= $line && $line <= $last && ( null === $start || $first > $start ) ) {
+				$start = $first;
+			}
+		}
+		return $start ?? $line;
+	}
+
+	/**
+	 * The function calls a file makes, by lowercase function name, each as the line of its name and the line of its
+	 * closing parenthesis.
+	 *
+	 * @param string $file File.
+	 * @return array<string, array<int, int[]>>
+	 */
+	private function call_spans_of( string $file ): array {
+		$tokens = $this->parse( $file )['tokens'];
+		$kinds  = array( T_STRING, defined( 'T_NAME_FULLY_QUALIFIED' ) ? constant( 'T_NAME_FULLY_QUALIFIED' ) : T_STRING );
+		$count  = count( $tokens );
+		$spans  = array();
+		for ( $i = 0; $i < $count; $i++ ) {
+			if ( ! is_array( $tokens[ $i ] ) || ! in_array( $tokens[ $i ][0], $kinds, true ) || ! $this->is_function_call( $tokens, $i ) ) {
+				continue;
+			}
+			$depth = 0;
+			for ( $j = (int) $this->next_code_index( $tokens, $i ); $j < $count; $j++ ) {
+				if ( $this->opens( $tokens[ $j ] ) ) {
+					++$depth;
+				} elseif ( in_array( $tokens[ $j ], array( ')', ']', '}' ), true ) && 0 === --$depth ) {
+					break;
+				}
+			}
+			$spans[ strtolower( ltrim( $tokens[ $i ][1], '\\' ) ) ][] = array( $tokens[ $i ][2], $this->line_of( $tokens, min( $j, $count - 1 ) ) );
+		}
+		return $spans;
 	}
 
 	/**
@@ -631,9 +690,18 @@ class SourceScanner {
 		if ( 1 === count( $part ) && is_array( $part[0] ) && T_CONSTANT_ENCAPSED_STRING === $part[0][0] ) {
 			return array( stripcslashes( substr( $part[0][1], 1, -1 ) ) );
 		}
-		if ( 3 === count( $part ) && is_array( $part[0] ) && '::' === ( is_array( $part[1] ) ? $part[1][1] : $part[1] ) && is_array( $part[2] ) && T_STRING === $part[2][0] ) {
-			$holder = in_array( strtolower( $part[0][1] ), array( 'self', 'static' ), true ) ? $owner : ltrim( $part[0][1], '\\' );
-			$name   = $holder . '::' . $part[2][1];
+		$last = count( $part ) - 1;
+		if ( $last >= 2 && '::' === ( is_array( $part[ $last - 1 ] ) ? $part[ $last - 1 ][1] : $part[ $last - 1 ] ) && is_array( $part[ $last ] ) && T_STRING === $part[ $last ][0] ) {
+			// PHP 7.4 splits a qualified class name into name parts and separators; PHP 8 gives one name token.
+			$written = '';
+			foreach ( array_slice( $part, 0, $last - 1 ) as $token ) {
+				if ( ! is_array( $token ) || ! in_array( $token[0], array_merge( $this->name_kinds(), array( T_STATIC ) ), true ) ) {
+					return array( null );
+				}
+				$written .= $token[1];
+			}
+			$holder = in_array( strtolower( $written ), array( 'self', 'static' ), true ) ? $owner : ltrim( $written, '\\' );
+			$name   = $holder . '::' . $part[ $last ][1];
 			if ( '' !== $holder && defined( $name ) && is_string( constant( $name ) ) ) {
 				return array( constant( $name ) );
 			}
@@ -713,12 +781,7 @@ class SourceScanner {
 	 * @return string The name, or '' when no name starts there.
 	 */
 	private function read_name( array $tokens, int $index ): string {
-		$kinds = array( T_STRING, T_NS_SEPARATOR );
-		foreach ( array( 'T_NAME_QUALIFIED', 'T_NAME_FULLY_QUALIFIED', 'T_NAME_RELATIVE' ) as $constant ) {
-			if ( defined( $constant ) ) {
-				$kinds[] = constant( $constant );
-			}
-		}
+		$kinds = $this->name_kinds();
 		$name  = '';
 		$count = count( $tokens );
 		for ( $i = $index; $i < $count; $i++ ) {
@@ -728,6 +791,21 @@ class SourceScanner {
 			$name .= $tokens[ $i ][1];
 		}
 		return $name;
+	}
+
+	/**
+	 * The kinds of token a name is written with: name parts and separators on PHP 7.4, and name tokens on PHP 8.
+	 *
+	 * @return int[]
+	 */
+	private function name_kinds(): array {
+		$kinds = array( T_STRING, T_NS_SEPARATOR );
+		foreach ( array( 'T_NAME_QUALIFIED', 'T_NAME_FULLY_QUALIFIED', 'T_NAME_RELATIVE' ) as $constant ) {
+			if ( defined( $constant ) ) {
+				$kinds[] = constant( $constant );
+			}
+		}
+		return $kinds;
 	}
 
 	/**

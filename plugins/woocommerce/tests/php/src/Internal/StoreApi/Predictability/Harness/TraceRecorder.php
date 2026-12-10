@@ -180,7 +180,7 @@ class TraceRecorder {
 				continue;
 			}
 			if ( isset( self::CALLS[ $frame['function'] ] ) ) {
-				$this->reached[ $file . ':' . $frame['line'] ] = true;
+				$this->reached[ $file . ':' . $this->scanner->call_line( $file, (int) $frame['line'], $frame['function'] ) ] = true;
 			}
 			$function = $this->scanner->function_at( $file, (int) $frame['line'] );
 			if ( '' !== $function ) {

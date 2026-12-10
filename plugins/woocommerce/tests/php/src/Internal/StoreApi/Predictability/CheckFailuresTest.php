@@ -234,6 +234,21 @@ class CheckFailuresTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox The trace counts a call written over several lines as reached from any of its lines, as PHP 8.1 and earlier give a backtrace a line inside the call's arguments.
+	 */
+	public function test_a_call_written_over_several_lines_is_reached_from_any_of_its_lines(): void {
+		$scanner = new SourceScanner();
+		$method  = new \ReflectionMethod( BuiltNames::class, 'spread' );
+		$file    = (string) $method->getFileName();
+		$call    = $method->getStartLine() + 1;
+
+		foreach ( range( $call, $method->getEndLine() - 1 ) as $line ) {
+			$this->assertSame( $call, $scanner->call_line( $file, $line, 'apply_filters' ), "Line $line." );
+		}
+		$this->assertSame( $method->getStartLine(), $scanner->call_line( $file, $method->getStartLine(), 'apply_filters' ), 'A line outside every call stays as it is.' );
+	}
+
+	/**
 	 * @testdox The static check fails on a deprecated name WooCommerce runs in place of a known hook when the model does not list it with that hook, or when the name's own entry takes out less than the hook's where its call runs.
 	 */
 	public function test_static_check_names_a_deprecated_name_run_in_place_of_a_known_hook(): void {
