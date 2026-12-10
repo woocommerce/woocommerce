@@ -71,6 +71,13 @@ const CustomizeStore = lazy(
 		import( /* webpackChunkName: "customize-store" */ '../customize-store' )
 );
 
+const PurpleIntro = lazy(
+	() =>
+		import(
+			/* webpackChunkName: "customize-store-purple" */ '../customize-store/purple-intro'
+		)
+);
+
 const LaunchStore = lazy(
 	() =>
 		import(
@@ -256,22 +263,35 @@ export const getPages = ( reports = [] ) => {
 		capability: 'manage_woocommerce',
 	} );
 
-	pages.push( {
-		container: CustomizeStore,
-		path: '/customize-store/*',
-		breadcrumbs: [
-			...initialBreadcrumbs,
-			__( 'Customize Your Store', 'woocommerce' ),
-		],
-		layout: {
-			header: false,
-			footer: true,
-			showNotices: true,
-			showStoreAlerts: false,
-			showPluginArea: false,
-		},
-		capability: 'manage_woocommerce',
-	} );
+	if ( window.wcAdminFeatures[ 'customize-store-purple' ] ) {
+		pages.push( {
+			container: PurpleIntro,
+			path: '/customize-store/*',
+			breadcrumbs: [
+				...initialBreadcrumbs,
+				__( 'Customize your store', 'woocommerce' ),
+			],
+			wpOpenMenu: 'toplevel_page_woocommerce',
+			capability: 'manage_woocommerce',
+		} );
+	} else {
+		pages.push( {
+			container: CustomizeStore,
+			path: '/customize-store/*',
+			breadcrumbs: [
+				...initialBreadcrumbs,
+				__( 'Customize Your Store', 'woocommerce' ),
+			],
+			layout: {
+				header: false,
+				footer: true,
+				showNotices: true,
+				showStoreAlerts: false,
+				showPluginArea: false,
+			},
+			capability: 'manage_woocommerce',
+		} );
+	}
 
 	pages.push( {
 		container: LaunchStore,

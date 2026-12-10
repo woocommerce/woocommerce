@@ -1,0 +1,177 @@
+.woocommerce-purple-intro {
+	display: flex;
+	flex-direction: column;
+	gap: var(--wpds-dimension-gap-lg);
+	max-width: var(--wpds-dimension-surface-width-2xl);
+	margin: var(--wpds-dimension-gap-2xl) auto;
+}
+
+.woocommerce-purple-intro-card {
+	border-color: var(--wpds-color-stroke-surface-neutral);
+
+	h2,
+	p {
+		margin: 0;
+	}
+
+	&__content {
+		display: flex;
+		// Same as the card padding, so the image looks evenly framed.
+		gap: var(--wpds-dimension-padding-2xl);
+		align-items: stretch;
+	}
+
+	&__media {
+		position: relative;
+		flex: 0 0 360px;
+		align-self: center;
+		aspect-ratio: 16 / 9;
+		border: var(--wpds-border-width-xs) solid var(--wpds-color-stroke-surface-neutral);
+		border-radius: var(--wpds-border-radius-md);
+		overflow: hidden;
+		background: var(--wpds-color-background-track-neutral-weak);
+
+		> img {
+			position: absolute;
+			inset: 0;
+			width: 100%;
+			height: 100%;
+			object-fit: cover;
+			object-position: top;
+		}
+	}
+
+	&__body {
+		flex: 1;
+		min-width: 0;
+		display: flex;
+		flex-direction: column;
+		justify-content: center;
+		align-items: flex-start;
+		gap: var(--wpds-dimension-gap-xl);
+	}
+
+	&__header,
+	&__intro,
+	&__footer {
+		display: flex;
+		flex-direction: column;
+		align-items: flex-start;
+	}
+
+	&__header {
+		gap: var(--wpds-dimension-gap-xs);
+
+		// A badge above the title gets more room than the description below it.
+		> h2:not(:first-child) {
+			margin-block-start: var(--wpds-dimension-gap-sm);
+		}
+	}
+
+	&__intro {
+		gap: var(--wpds-dimension-gap-lg);
+	}
+
+	&__footer {
+		gap: var(--wpds-dimension-gap-sm);
+	}
+
+	&__actions {
+		display: flex;
+		align-items: center;
+		gap: var(--wpds-dimension-gap-md);
+	}
+
+	&__benefits {
+		display: flex;
+		flex-direction: column;
+		gap: var(--wpds-dimension-gap-sm);
+		margin: 0;
+		padding: 0;
+		list-style: none;
+
+		li {
+			display: flex;
+			align-items: flex-start;
+			gap: var(--wpds-dimension-gap-md);
+			margin: 0;
+		}
+
+		svg {
+			flex-shrink: 0;
+			fill: currentColor;
+		}
+	}
+
+	&__description,
+	&__helper {
+		color: var(--wpds-color-foreground-content-neutral-weak);
+	}
+
+	// Keeps lines short, but wide enough for Purple's description to fit on one line.
+	&__header,
+	&__benefits,
+	&__helper {
+		max-width: 480px;
+	}
+
+	// Purple's screenshot is 4:3, so it shows in full.
+	&.is-purple &__media {
+		aspect-ratio: 4 / 3;
+	}
+
+	&__thumbnails {
+		position: absolute;
+		inset: var(--wpds-dimension-padding-lg);
+		display: grid;
+		grid-template: repeat(2, minmax(0, 1fr)) / repeat(2, minmax(0, 1fr));
+		gap: var(--wpds-dimension-gap-sm);
+	}
+
+	&__thumbnail {
+		border-radius: var(--wpds-border-radius-sm);
+		overflow: hidden;
+		background: var(--wpds-color-background-track-neutral-weak);
+
+		img {
+			display: block;
+			width: 100%;
+			height: 100%;
+			object-fit: cover;
+			object-position: top;
+		}
+	}
+
+	&.is-marketplace &__media {
+		background: var(--wpds-color-background-surface-neutral);
+	}
+
+	// The placeholder WordPress shows on Appearance > Themes (.theme-screenshot.blank in wp-admin/css/themes.css).
+	&.is-blank &__media {
+		background-image: url(data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAYAAADED76LAAAALElEQVQYGWO8d+/efwYkoKioiMRjYGBC4WHhUK6A8T8QIJt8//59ZC493AAAQssKpBK4F5AAAAAASUVORK5CYII=);
+	}
+
+	@media (max-width: 782px) {
+		&__content {
+			flex-direction: column;
+		}
+
+		&__media {
+			flex-basis: auto;
+			align-self: stretch;
+		}
+	}
+}
+
+// wp-admin's link styles would otherwise override the button's own.
+a.woocommerce-purple-intro-link-button {
+	&,
+	&:hover,
+	&:active,
+	&:focus {
+		color: revert-layer;
+		box-shadow: revert-layer;
+		outline: revert-layer;
+		text-decoration: revert-layer;
+	}
+}

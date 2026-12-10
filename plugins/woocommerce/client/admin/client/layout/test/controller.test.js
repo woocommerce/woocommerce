@@ -58,6 +58,41 @@ describe( 'getPages', () => {
 
 		expect( page.fallback() ).toBeNull();
 	} );
+
+	describe( 'the Customize your store page', () => {
+		const originalFeatures = window.wcAdminFeatures;
+		const getCustomizeStorePages = ( isPurpleOn ) => {
+			window.wcAdminFeatures = {
+				...originalFeatures,
+				'customize-store-purple': isPurpleOn,
+			};
+			return getPages().filter(
+				( { path } ) => path === '/customize-store/*'
+			);
+		};
+
+		afterEach( () => {
+			window.wcAdminFeatures = originalFeatures;
+		} );
+
+		it( 'keeps the current full-screen page when the flag is off', () => {
+			const pages = getCustomizeStorePages( false );
+
+			expect( pages ).toHaveLength( 1 );
+			expect( pages[ 0 ].layout.header ).toBe( false );
+			expect( pages[ 0 ].wpOpenMenu ).toBeUndefined();
+			expect( pages[ 0 ].capability ).toBe( 'manage_woocommerce' );
+		} );
+
+		it( 'shows the WooCommerce header when the flag is on', () => {
+			const pages = getCustomizeStorePages( true );
+
+			expect( pages ).toHaveLength( 1 );
+			expect( pages[ 0 ].layout ).toBeUndefined();
+			expect( pages[ 0 ].wpOpenMenu ).toBe( 'toplevel_page_woocommerce' );
+			expect( pages[ 0 ].capability ).toBe( 'manage_woocommerce' );
+		} );
+	} );
 } );
 
 describe( 'updateLinkHref', () => {
