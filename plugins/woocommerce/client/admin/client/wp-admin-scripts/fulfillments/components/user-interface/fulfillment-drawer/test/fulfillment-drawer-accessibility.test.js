@@ -99,7 +99,10 @@ describe( 'FulfillmentDrawer Accessibility', () => {
 	} );
 
 	it( 'should focus the drawer without scrolling it into view', () => {
-		const focusSpy = jest.spyOn( globalThis.HTMLElement.prototype, 'focus' );
+		const focusSpy = jest.spyOn(
+			globalThis.HTMLElement.prototype,
+			'focus'
+		);
 
 		try {
 			render( <FulfillmentDrawer { ...defaultProps } /> );
