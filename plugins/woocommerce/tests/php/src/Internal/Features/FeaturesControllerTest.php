@@ -7,6 +7,7 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Tests\Internal\Features;
 
+use Automattic\Jetpack\Constants;
 use Automattic\WooCommerce\Internal\Admin\Analytics;
 use Automattic\WooCommerce\Internal\CostOfGoodsSold\CostOfGoodsSoldController;
 use Automattic\WooCommerce\Internal\DataStores\Orders\CustomOrdersTableController;
@@ -186,6 +187,7 @@ class FeaturesControllerTest extends \WC_Unit_Test_Case {
 	 * Runs after each test.
 	 */
 	public function tearDown(): void {
+		Constants::clear_single_constant( 'WP_DEBUG' );
 		$this->reset_container_replacements();
 		$this->reset_container_resolutions();
 
@@ -481,13 +483,54 @@ class FeaturesControllerTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox 'declare_compatibility' returns false for invalid feature ids.
+	 * @testdox 'declare_compatibility' returns false for invalid feature ids, with a notice naming the feature and the plugin.
 	 */
 	public function test_declare_compatibility_for_non_existing_feature() {
 		$this->simulate_inside_before_woocommerce_init_hook();
+		Constants::set_constant( 'WP_DEBUG', true );
+
+		$function = null;
+		$message  = null;
+		$version  = null;
+
+		$this->register_legacy_proxy_function_mocks(
+			array(
+				'wc_doing_it_wrong' => function ( $f, $m, $v ) use ( &$function, &$message, &$version ) {
+					$function = $f;
+					$message  = $m;
+					$version  = $v;
+				},
+			)
+		);
 
 		$result = $this->sut->declare_compatibility( 'NON_EXISTING', 'the_plugin' );
 		$this->assertFalse( $result );
+
+		$this->assertSame( 'FeaturesController::declare_compatibility', $function );
+		$this->assertStringContainsString( 'unknown feature "NON_EXISTING"', $message );
+		$this->assertStringContainsString( 'The plugin "the_plugin"', $message );
+		$this->assertSame( '11.5.0', $version );
+	}
+
+	/**
+	 * @testdox 'declare_compatibility' raises no notice for invalid feature ids when WP_DEBUG is off.
+	 */
+	public function test_declare_compatibility_for_non_existing_feature_without_wp_debug() {
+		$this->simulate_inside_before_woocommerce_init_hook();
+		Constants::set_constant( 'WP_DEBUG', false );
+
+		$notice_raised = false;
+
+		$this->register_legacy_proxy_function_mocks(
+			array(
+				'wc_doing_it_wrong' => function () use ( &$notice_raised ) {
+					$notice_raised = true;
+				},
+			)
+		);
+
+		$this->assertFalse( $this->sut->declare_compatibility( 'NON_EXISTING', 'the_plugin' ) );
+		$this->assertFalse( $notice_raised );
 	}
 
 	/**

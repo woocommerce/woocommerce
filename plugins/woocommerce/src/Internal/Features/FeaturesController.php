@@ -973,12 +973,22 @@ class FeaturesController {
 	 * @throws \Exception A plugin attempted to declare itself as compatible and incompatible with a given feature at the same time.
 	 */
 	public function declare_compatibility( string $feature_id, string $plugin_file, bool $positive_compatibility = true ): bool {
+		$class_and_method = ( new \ReflectionClass( $this ) )->getShortName() . '::' . __FUNCTION__;
+
 		if ( ! $this->proxy->call_function( 'doing_action', 'before_woocommerce_init' ) ) {
-			$class_and_method = ( new \ReflectionClass( $this ) )->getShortName() . '::' . __FUNCTION__;
 			$this->proxy->call_function( 'wc_doing_it_wrong', $class_and_method, sprintf( '%1$s should be called inside the %2$s action.', $class_and_method, 'before_woocommerce_init' ), '7.0' );
 			return false;
 		}
 		if ( ! $this->feature_exists( $feature_id ) ) {
+			// wc_doing_it_wrong writes to the error log on AJAX and REST requests even when WP_DEBUG is off.
+			if ( Constants::is_true( 'WP_DEBUG' ) ) {
+				$message = sprintf(
+					'The plugin "%1$s" declared compatibility information for the unknown feature "%2$s", so the declaration was ignored. Check the feature ID for typos, or remove the declaration if the feature no longer exists.',
+					esc_html( plugin_basename( $plugin_file ) ),
+					esc_html( $feature_id )
+				);
+				$this->proxy->call_function( 'wc_doing_it_wrong', $class_and_method, $message, '11.5.0' );
+			}
 			return false;
 		}
 
