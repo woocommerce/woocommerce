@@ -1,6 +1,6 @@
 <?php
 /**
- * Tests that every action a stage method fires about the marked order fires its phase name, and that an order ability
+ * Tests that every action a stage method fires about the marked order fires its staged name, and that an order ability
  * that stages is refused while an active WooCommerce plugin has not declared compatibility with order_phase_hooks.
  *
  * @package WooCommerce\Tests\Abstracts
@@ -56,7 +56,7 @@ class WC_Data_Staged_Actions_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Every action that the staged order or one of its items fires about itself fires its phase name, and never its old name.
+	 * @testdox Every action that the staged order or one of its items fires about itself fires its staged name, and never its old name.
 	 * @dataProvider provide_rows
 	 *
 	 * @param string $method Stage method or ability.
@@ -76,7 +76,7 @@ class WC_Data_Staged_Actions_Test extends WC_Unit_Test_Case {
 				$wrong[ $key ] = $hook;
 			}
 		}
-		$this->assertSame( array(), $wrong, 'These actions of the staged order fire without their phase name: ' . wp_json_encode( $wrong ) );
+		$this->assertSame( array(), $wrong, 'These actions of the staged order fire without their staged name: ' . wp_json_encode( $wrong ) );
 	}
 
 	/**
@@ -135,13 +135,13 @@ class WC_Data_Staged_Actions_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox A staged payment fires its phase-named action first, and the next save adds the note and fires woocommerce_payment_complete once, after the status hooks.
+	 * @testdox A staged payment fires its staged action first, and the next save adds the note and fires woocommerce_payment_complete once, after the status hooks.
 	 */
 	public function test_staged_payment_complete(): void {
 		$order = $this->create_order( 'existing' );
 		$fired = array();
 		$spy   = static function ( string $hook ) use ( &$fired ) {
-			if ( in_array( $hook, array( 'woocommerce_order_complete_payment_start', 'woocommerce_valid_order_statuses_for_payment_complete', 'woocommerce_payment_complete_order_status', 'woocommerce_pre_payment_complete', 'woocommerce_payment_complete', 'woocommerce_order_status_processing' ), true ) ) {
+			if ( in_array( $hook, array( 'woocommerce_staged_pre_payment_complete', 'woocommerce_valid_order_statuses_for_payment_complete', 'woocommerce_payment_complete_order_status', 'woocommerce_pre_payment_complete', 'woocommerce_payment_complete', 'woocommerce_order_status_processing' ), true ) ) {
 				$fired[] = $hook;
 			}
 		};
@@ -156,7 +156,7 @@ class WC_Data_Staged_Actions_Test extends WC_Unit_Test_Case {
 		remove_action( 'all', $spy );
 
 		$this->assertTrue( $completes );
-		$this->assertSame( array( 'woocommerce_order_complete_payment_start', 'woocommerce_valid_order_statuses_for_payment_complete', 'woocommerce_payment_complete_order_status', 'save', 'woocommerce_order_status_processing', 'woocommerce_payment_complete' ), $fired );
+		$this->assertSame( array( 'woocommerce_staged_pre_payment_complete', 'woocommerce_valid_order_statuses_for_payment_complete', 'woocommerce_payment_complete_order_status', 'save', 'woocommerce_order_status_processing', 'woocommerce_payment_complete' ), $fired );
 		$stored = wc_get_order( $order->get_id() );
 		$this->assertSame( OrderStatus::PROCESSING, $stored->get_status() );
 		$this->assertSame( 'txn-1', $stored->get_transaction_id() );

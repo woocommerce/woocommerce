@@ -8,8 +8,7 @@ declare( strict_types=1 );
 namespace Automattic\WooCommerce\Abilities;
 
 use Automattic\WooCommerce\Internal\Abilities\Ability;
-use Automattic\WooCommerce\Internal\Features\FeaturesController;
-use Automattic\WooCommerce\Utilities\PluginUtil;
+use Automattic\WooCommerce\Internal\Abilities\StagedOrdersCompatibility;
 use Automattic\WooCommerce\Internal\Utilities\DatabaseTransaction;
 
 defined( 'ABSPATH' ) || exit;
@@ -169,9 +168,8 @@ abstract class ActionableAbility extends Ability {
 	}
 
 	/**
-	 * Whether change() stages its changes on the order in memory. Such a call fires the phase-named actions
-	 * instead of the old ones, so it is refused while an active WooCommerce plugin has not declared
-	 * compatibility with the order_phase_hooks feature.
+	 * Whether change() stages its changes on the order in memory. Such a call fires the staged order hooks
+	 * instead of the usual ones, so StagedOrdersCompatibility decides whether it can run.
 	 *
 	 * @internal
 	 * @since 11.5.0
@@ -266,7 +264,7 @@ abstract class ActionableAbility extends Ability {
 
 		$stages = $enabled && $this->stages_order() && $subject instanceof \WC_Abstract_Order;
 		if ( $stages ) {
-			$undeclared = self::undeclared_plugins_error();
+			$undeclared = wc_get_container()->get( StagedOrdersCompatibility::class )->get_refusal();
 			if ( null !== $undeclared ) {
 				return $undeclared;
 			}
@@ -383,37 +381,6 @@ abstract class ActionableAbility extends Ability {
 		}
 
 		return $response;
-	}
-
-	/**
-	 * Refuse a staged order call while an active WooCommerce plugin has not declared compatibility with the
-	 * order_phase_hooks feature. The plugins are counted as for HPOS: active plugins with a "WC tested up to"
-	 * header. A plugin that declares promises that each of its listeners on an old action that fires on a staged
-	 * order has a matching listener on the phase-named action where needed, and that its filter listeners that
-	 * run during a staged order call do not write.
-	 *
-	 * @return \WP_Error|null
-	 */
-	private static function undeclared_plugins_error(): ?\WP_Error {
-		$plugin_util = wc_get_container()->get( PluginUtil::class );
-		$info        = wc_get_container()->get( FeaturesController::class )->get_compatible_plugins_for_feature( 'order_phase_hooks', true );
-		$plugins     = $plugin_util->get_items_considered_incompatible( 'order_phase_hooks', $info );
-		if ( empty( $plugins ) ) {
-			return null;
-		}
-
-		return new \WP_Error(
-			'woocommerce_order_phase_hooks_undeclared',
-			sprintf(
-				/* translators: %s: comma-separated list of plugin names. */
-				__( 'The order was not changed. These active plugins have not confirmed that they support order changes made through abilities: %s. Update them, or deactivate them, and try again.', 'woocommerce' ),
-				implode( ', ', array_map( array( $plugin_util, 'get_plugin_name' ), $plugins ) )
-			),
-			array(
-				'status'  => 409,
-				'plugins' => array_values( $plugins ),
-			)
-		);
 	}
 
 	/**

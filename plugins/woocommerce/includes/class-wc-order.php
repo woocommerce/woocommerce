@@ -225,14 +225,14 @@ class WC_Order extends WC_Abstract_Order {
 	private function prepare_payment_complete( $transaction_id ) {
 		/**
 		 * Fires before the payment of an order is completed. On the saving path the name is woocommerce_pre_payment_complete.
-		 * On an order staged in memory, woocommerce_order_complete_payment_start fires instead, with the same arguments: its listener changes the order in memory only, and does not save, write to the database, or read the order from the database.
+		 * On an order staged in memory, woocommerce_staged_pre_payment_complete fires instead, with the same arguments: its listener changes the order in memory only, and does not save, write to the database, or read the order from the database.
 		 *
 		 * @param int    $order_id       Order ID.
 		 * @param string $transaction_id Transaction ID passed to payment_complete().
 		 * @since 2.1.0 As woocommerce_pre_payment_complete.
-		 * @since 11.5.0 As woocommerce_order_complete_payment_start.
+		 * @since 11.5.0 As woocommerce_staged_pre_payment_complete.
 		 */
-		$this->do_phase_action( 'woocommerce_pre_payment_complete', 'woocommerce_order_complete_payment_start', $this->get_id(), $transaction_id );
+		$this->do_staged_action( 'woocommerce_pre_payment_complete', $this->get_id(), $transaction_id );
 
 		if ( WC()->session ) {
 			WC()->session->set( 'order_awaiting_payment', false );
@@ -250,14 +250,14 @@ class WC_Order extends WC_Abstract_Order {
 			$status = $this->get_status();
 			/**
 			 * Fires when payment completes for an order whose status does not let the payment complete. The status is the last part of the name. On the saving path the name is woocommerce_payment_complete_order_status_{status}.
-			 * On an order staged in memory, woocommerce_order_complete_payment_in_{status} fires instead, with the same arguments: its listener changes the order in memory only, and does not save, write to the database, or read the order from the database.
+			 * On an order staged in memory, woocommerce_staged_payment_complete_order_status_{status} fires instead, with the same arguments: its listener changes the order in memory only, and does not save, write to the database, or read the order from the database.
 			 *
 			 * @param int    $order_id       Order ID.
 			 * @param string $transaction_id Transaction ID passed to payment_complete().
 			 * @since 2.1.0 As woocommerce_payment_complete_order_status_{status}.
-			 * @since 11.5.0 As woocommerce_order_complete_payment_in_{status}.
+			 * @since 11.5.0 As woocommerce_staged_payment_complete_order_status_{status}.
 			 */
-			$this->do_phase_action( 'woocommerce_payment_complete_order_status_' . $status, 'woocommerce_order_complete_payment_in_' . $status, $this->get_id(), $transaction_id );
+			$this->do_staged_action( 'woocommerce_payment_complete_order_status_' . $status, $this->get_id(), $transaction_id );
 			return null;
 		}
 
@@ -441,14 +441,14 @@ class WC_Order extends WC_Abstract_Order {
 			if ( $manual_update ) {
 				/**
 				 * Fires for a manual status change of an order, before the change is written. On the saving path the name is woocommerce_order_edit_status.
-				 * On an order staged in memory, woocommerce_order_set_status_manually fires instead, with the same arguments: its listener changes the order in memory only, and does not save, write to the database, or read the order from the database.
+				 * On an order staged in memory, woocommerce_staged_order_edit_status fires instead, with the same arguments: its listener changes the order in memory only, and does not save, write to the database, or read the order from the database.
 				 *
 				 * @param int    $order_id Order ID.
 				 * @param string $status   New status, without the wc- prefix.
 				 * @since 3.0.0 As woocommerce_order_edit_status.
-				 * @since 11.5.0 As woocommerce_order_set_status_manually.
+				 * @since 11.5.0 As woocommerce_staged_order_edit_status.
 				 */
-				$this->do_phase_action( 'woocommerce_order_edit_status', 'woocommerce_order_set_status_manually', $this->get_id(), $result['to'] );
+				$this->do_staged_action( 'woocommerce_order_edit_status', $this->get_id(), $result['to'] );
 			}
 
 			$this->maybe_set_date_paid();

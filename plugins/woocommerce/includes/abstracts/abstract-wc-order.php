@@ -35,7 +35,7 @@ require_once WC_ABSPATH . 'includes/legacy/abstract-wc-legacy-order.php';
  */
 abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	use WC_Item_Totals;
-	use WC_Order_Phase_Hooks;
+	use WC_Order_Staged_Hooks;
 	use CogsAwareTrait;
 
 	/**
@@ -1226,14 +1226,14 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 
 		/**
 		 * Fires before the order line items are removed. On the saving path the name is woocommerce_remove_order_items.
-		 * On an order staged in memory, woocommerce_order_remove_items fires instead, with the same arguments: its listener changes the order in memory only, and does not save, write to the database, or read the order from the database.
+		 * On an order staged in memory, woocommerce_staged_remove_order_items fires instead, with the same arguments: its listener changes the order in memory only, and does not save, write to the database, or read the order from the database.
 		 *
 		 * @param WC_Order    $this The current order object.
 		 * @param string|null $type Order item type. Default null.
 		 * @since 7.8.0 As woocommerce_remove_order_items.
-		 * @since 11.5.0 As woocommerce_order_remove_items.
+		 * @since 11.5.0 As woocommerce_staged_remove_order_items.
 		 */
-		$this->do_phase_action( 'woocommerce_remove_order_items', 'woocommerce_order_remove_items', $this, $type );
+		$this->do_staged_action( 'woocommerce_remove_order_items', $this, $type );
 
 		// Unsaved orders (id 0) have no persisted items — there's nothing to defer for deletion.
 		$has_persisted_items  = $this->get_id() > 0;
@@ -1896,14 +1896,14 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 
 		/**
 		 * Fires when a coupon has been applied to an order. On the saving path the name is woocommerce_order_applied_coupon.
-		 * On an order staged in memory, woocommerce_order_apply_coupon fires instead, with the same arguments: its listener changes the order in memory only, and does not save, write to the database, or read the order from the database.
+		 * On an order staged in memory, woocommerce_staged_order_applied_coupon fires instead, with the same arguments: its listener changes the order in memory only, and does not save, write to the database, or read the order from the database.
 		 *
 		 * @param WC_Coupon $coupon The applied coupon object.
 		 * @param WC_Order  $order  The current order object.
 		 * @since 7.3 As woocommerce_order_applied_coupon.
-		 * @since 11.5.0 As woocommerce_order_apply_coupon.
+		 * @since 11.5.0 As woocommerce_staged_order_applied_coupon.
 		 */
-		$this->do_phase_action( 'woocommerce_order_applied_coupon', 'woocommerce_order_apply_coupon', $coupon, $this );
+		$this->do_staged_action( 'woocommerce_order_applied_coupon', $coupon, $this );
 
 		$this->set_coupon_discount_amounts( $discounts );
 
@@ -2574,7 +2574,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		$this->add_item( $item );
 		if ( has_action( 'woocommerce_order_add_product' ) ) {
 			if ( $this->is_staged() ) {
-				throw new WC_Data_Exception( 'woocommerce_data_staging_unsupported', __( 'This change cannot be staged, because code listens on the deprecated woocommerce_order_add_product hook, which has no phase-named action. Use the woocommerce_new_order_item action instead.', 'woocommerce' ), 400 ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- A plain text message for a client.
+				throw new WC_Data_Exception( 'woocommerce_data_staging_unsupported', __( 'This change cannot be staged, because code listens on the deprecated woocommerce_order_add_product hook, which has no staged action. Use the woocommerce_new_order_item action instead.', 'woocommerce' ), 400 ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- A plain text message for a client.
 			}
 			wc_do_deprecated_action( 'woocommerce_order_add_product', array( $this->get_id(), $item->get_id(), $product, $qty, $args ), '3.0', 'woocommerce_new_order_item action instead' );
 		}
@@ -2885,13 +2885,13 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	private function calculate_item_taxes( $args ) {
 		/**
 		 * Fires before the taxes of the order items are calculated. On the saving path the name is woocommerce_order_before_calculate_taxes.
-		 * On an order staged in memory, woocommerce_order_calculate_taxes_start fires instead, with the same arguments: its listener changes the order in memory only, and does not save, write to the database, or read the order from the database.
+		 * On an order staged in memory, woocommerce_staged_order_before_calculate_taxes fires instead, with the same arguments: its listener changes the order in memory only, and does not save, write to the database, or read the order from the database.
 		 *
 		 * @param array             $args  Tax location override.
 		 * @param WC_Abstract_Order $order Order object.
-		 * @since 11.5.0 As woocommerce_order_calculate_taxes_start.
+		 * @since 11.5.0 As woocommerce_staged_order_before_calculate_taxes.
 		 */
-		$this->do_phase_action( 'woocommerce_order_before_calculate_taxes', 'woocommerce_order_calculate_taxes_start', $args, $this );
+		$this->do_staged_action( 'woocommerce_order_before_calculate_taxes', $args, $this );
 
 		$calculate_tax_for  = $this->get_tax_location( $args );
 		$shipping_tax_class = get_option( 'woocommerce_shipping_tax_class' );
@@ -3124,13 +3124,13 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	private function sum_totals_before_taxes( $and_taxes ): array {
 		/**
 		 * Fires before the order totals are calculated. On the saving path the name is woocommerce_order_before_calculate_totals.
-		 * On an order staged in memory, woocommerce_order_calculate_totals_start fires instead, with the same arguments: its listener changes the order in memory only, and does not save, write to the database, or read the order from the database.
+		 * On an order staged in memory, woocommerce_staged_order_before_calculate_totals fires instead, with the same arguments: its listener changes the order in memory only, and does not save, write to the database, or read the order from the database.
 		 *
 		 * @param bool              $and_taxes Whether the taxes are calculated too.
 		 * @param WC_Abstract_Order $order     Order object.
-		 * @since 11.5.0 As woocommerce_order_calculate_totals_start.
+		 * @since 11.5.0 As woocommerce_staged_order_before_calculate_totals.
 		 */
-		$this->do_phase_action( 'woocommerce_order_before_calculate_totals', 'woocommerce_order_calculate_totals_start', $and_taxes, $this );
+		$this->do_staged_action( 'woocommerce_order_before_calculate_totals', $and_taxes, $this );
 
 		$fees_total     = 0;
 		$shipping_total = 0;
@@ -3207,14 +3207,14 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 
 		/**
 		 * Fires after the order totals are calculated. On the saving path the name is woocommerce_order_after_calculate_totals.
-		 * On an order staged in memory, woocommerce_order_calculate_totals fires instead, with the same arguments: its listener changes the order in memory only, and does not save, write to the database, or read the order from the database.
+		 * On an order staged in memory, woocommerce_staged_order_after_calculate_totals fires instead, with the same arguments: its listener changes the order in memory only, and does not save, write to the database, or read the order from the database.
 		 *
 		 * @param bool              $and_taxes Whether the taxes were calculated too.
 		 * @param WC_Abstract_Order $order     Order object.
 		 * @since 3.3.0 As woocommerce_order_after_calculate_totals.
-		 * @since 11.5.0 As woocommerce_order_calculate_totals.
+		 * @since 11.5.0 As woocommerce_staged_order_after_calculate_totals.
 		 */
-		$this->do_phase_action( 'woocommerce_order_after_calculate_totals', 'woocommerce_order_calculate_totals', $and_taxes, $this );
+		$this->do_staged_action( 'woocommerce_order_after_calculate_totals', $and_taxes, $this );
 	}
 
 	/**

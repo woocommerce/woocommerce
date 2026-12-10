@@ -1,6 +1,6 @@
 <?php
 /**
- * The staged mark of an order or an order item, and the phase-named actions that fire while it is set.
+ * The staged mark of an order or an order item, and the staged hooks that fire while it is set.
  *
  * @package WooCommerce\Traits
  */
@@ -12,14 +12,14 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 /**
- * Trait WC_Order_Phase_Hooks.
+ * Trait WC_Order_Staged_Hooks.
  *
  * An order ability marks the order before it stages a change in memory, and removes the mark right before the save.
- * While the mark is set, the order and its items fire each order action under its phase name instead of its old name.
+ * While the mark is set, the order and its items fire the staged twin of each order hook instead of its usual name.
  *
  * @since 11.5.0
  */
-trait WC_Order_Phase_Hooks {
+trait WC_Order_Staged_Hooks {
 
 	/**
 	 * Whether the order holds staged changes that are not saved yet.
@@ -58,21 +58,30 @@ trait WC_Order_Phase_Hooks {
 	}
 
 	/**
-	 * Fire an order action. Outside a staged change the old name fires, as before. On a staged order the
-	 * phase-named action fires instead, with the same arguments, and the old name does not fire.
+	 * Fire an order action. Outside a staged change the name fires as before. On a staged order its staged twin
+	 * fires instead, with the same arguments: woocommerce_staged_ followed by the rest of the name, for example
+	 * woocommerce_staged_order_after_calculate_totals.
 	 *
-	 * Contract of a phase-named action: it fires on an order in memory, during a step that the save has not reached
-	 * yet. A listener changes the order in memory only. It does not save the order, does not write to the database,
-	 * and does not read the order from the database. A write belongs in an action that fires after the save, such as
-	 * woocommerce_after_order_object_save.
+	 * Contract of a staged action: it fires on an order in memory that is not saved yet. A listener changes the
+	 * order in memory only. It does not save the order, write to the database, charge, send, or read the order from
+	 * the database. That work belongs after the save, for example in woocommerce_after_order_object_save.
 	 *
-	 * @param string $old_name   Action name outside a staged change.
-	 * @param string $phase_name Action name on a staged order.
-	 * @param mixed  ...$args    Action arguments.
+	 * @param string $name    Action name outside a staged change. It starts with woocommerce_.
+	 * @param mixed  ...$args Action arguments.
 	 */
-	protected function do_phase_action( string $old_name, string $phase_name, ...$args ): void {
+	protected function do_staged_action( string $name, ...$args ): void {
 		// phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment -- The caller documents both names.
-		do_action( $this->is_staged() ? $phase_name : $old_name, ...$args );
+		do_action( $this->is_staged() ? self::staged_hook_name( $name ) : $name, ...$args );
+	}
+
+	/**
+	 * The staged twin of an order hook name.
+	 *
+	 * @param string $name Hook name. It starts with woocommerce_.
+	 * @return string
+	 */
+	protected static function staged_hook_name( string $name ): string {
+		return 'woocommerce_staged_' . substr( $name, strlen( 'woocommerce_' ) );
 	}
 
 	/**

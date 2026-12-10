@@ -341,12 +341,10 @@ class FeaturesController {
 				'disable_ui'                   => true,
 				'default_plugin_compatibility' => FeaturePluginCompatibility::COMPATIBLE,
 			),
-			// Compatibility only, with no setting. A plugin declares it with FeaturesUtil::declare_compatibility( 'order_phase_hooks', __FILE__, true ).
-			// It promises that the plugin's listeners on the old order actions have a matching listener on the phase-named
-			// action where needed, and that its filter listeners that run during a staged order call do not write.
-			'order_phase_hooks'                    => array(
-				'name'                         => __( 'Order phase hooks', 'woocommerce' ),
-				'description'                  => __( 'Order changes made in memory by abilities, which fire the phase-named order actions.', 'woocommerce' ),
+			// Compatibility only, with no setting. See StagedOrdersCompatibility.
+			'staged_orders'                        => array(
+				'name'                         => __( 'Staged orders', 'woocommerce' ),
+				'description'                  => __( 'Order changes by AI agents, which stage the order in memory and fire the staged order hooks.', 'woocommerce' ),
 				'is_experimental'              => false,
 				'disable_ui'                   => true,
 				'skip_compatibility_checks'    => true,
