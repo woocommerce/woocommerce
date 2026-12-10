@@ -225,7 +225,10 @@ class ProductsQuery extends AbstractDomainAbility implements AbilityDefinition {
 		add_filter( 'posts_where', array( __CLASS__, 'limit_to_parent_types' ), 10, 2 );
 		try {
 			list( $result, $next_cursor ) = self::query_product_batch( $args, $cursor );
-			$products                     = null === $cursor ? ( $result->products ?? array() ) : $result;
+			if ( is_wp_error( $result ) ) {
+				return $result;
+			}
+			$products = null === $cursor ? ( $result->products ?? array() ) : $result;
 
 			// A continuation needs a catalog-wide count. Empty numbered pages can also lose their count.
 			if ( null !== $cursor || ( empty( $result->total ) && empty( $products ) && $page > 1 ) ) {
@@ -291,7 +294,7 @@ class ProductsQuery extends AbstractDomainAbility implements AbilityDefinition {
 	 *
 	 * @param array                   $args   Product query arguments.
 	 * @param array{string, int}|null $cursor Date and ID from the previous page, if any.
-	 * @return array{array|\stdClass, string|null} Product query result and next cursor.
+	 * @return array{array|\stdClass|\WP_Error, string|null} Product query result and next cursor.
 	 */
 	private static function query_product_batch( array $args, ?array $cursor ): array {
 		$per_page = $args['limit'];
@@ -308,11 +311,14 @@ class ProductsQuery extends AbstractDomainAbility implements AbilityDefinition {
 		$split_query      = static function ( $split, $query ) use ( $batch_id ) {
 			return $batch_id === $query->get( 'woocommerce_products_query_batch' ) ? false : $split;
 		};
+		$batch_query      = null;
 		$next_cursor      = null;
-		$capture_boundary = static function ( $posts, $query ) use ( $batch_id, $cursor, $per_page, &$next_cursor ) {
+		$capture_boundary = static function ( $posts, $query ) use ( $batch_id, $cursor, $per_page, &$next_cursor, &$batch_query ) {
 			if ( $batch_id !== $query->get( 'woocommerce_products_query_batch' ) || ! $posts ) {
 				return $posts;
 			}
+
+			$batch_query = $query;
 
 			if ( null !== $cursor ) {
 				if ( count( $posts ) <= $per_page ) {
@@ -342,15 +348,50 @@ class ProductsQuery extends AbstractDomainAbility implements AbilityDefinition {
 			);
 		};
 
+		// Compare the data store's loaded objects with its final WP_Query rows before extensions filter the result.
+		$missing_ids  = array();
+		$check_loaded = static function ( $result, $query_args ) use ( $batch_id, &$batch_query, &$missing_ids ) {
+			if ( ! $batch_query || ( $query_args['woocommerce_products_query_batch'] ?? null ) !== $batch_id ) {
+				return $result;
+			}
+			$products = $result->products ?? $result;
+			if ( count( $products ) < count( $batch_query->posts ) ) {
+				$missing_ids = array_diff( wp_list_pluck( $batch_query->posts, 'ID' ), wc_list_pluck( $products, 'get_id' ) );
+			}
+			return $result;
+		};
+
 		add_filter( 'split_the_query', $split_query, 10, 2 );
 		add_filter( 'posts_results', $capture_boundary, 10, 2 );
 		add_filter( 'posts_where', $where_after_cursor, 10, 2 );
+		add_filter( 'woocommerce_product_object_query', $check_loaded, PHP_INT_MIN, 2 );
 		try {
 			$result = wc_get_products( $args );
 		} finally {
+			remove_filter( 'woocommerce_product_object_query', $check_loaded, PHP_INT_MIN );
 			remove_filter( 'posts_where', $where_after_cursor );
 			remove_filter( 'posts_results', $capture_boundary );
 			remove_filter( 'split_the_query', $split_query );
+		}
+
+		if ( $missing_ids ) {
+			// A deleted product or one that no longer matches can safely drop out of a live scan.
+			unset( $args['woocommerce_products_query_batch'] );
+			$args[ AbilitiesLoader::EXTENSION_QUERY_VAR ]['post__in'] = array_values( $missing_ids );
+			$args['return']   = 'ids';
+			$args['paginate'] = false;
+			$args['page']     = 1;
+			$args['limit']    = 1;
+			if ( wc_get_products( $args ) ) {
+				return array(
+					new \WP_Error(
+						'woocommerce_ability_product_load_failed',
+						__( 'A matching product could not be loaded. Retry this batch with the same input.', 'woocommerce' ),
+						array( 'status' => 500 )
+					),
+					null,
+				);
+			}
 		}
 
 		return array( $result, $next_cursor );

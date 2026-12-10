@@ -2334,6 +2334,86 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should fail the batch if a matching product cannot load and allow the same cursor to be retried.
+	 */
+	public function test_products_query_can_retry_product_load_failure(): void {
+		$ids = array();
+		for ( $i = 0; $i < 5; ++$i ) {
+			$ids[] = \WC_Helper_Product::create_simple_product()->get_id();
+		}
+		$ability         = wp_get_ability( 'woocommerce/products-query' );
+		$input           = array( 'per_page' => 2 );
+		$first           = $ability->execute( $input );
+		$input['cursor'] = $first['next_cursor'];
+		$fail            = static function ( $id ) use ( $ids ) {
+			if ( $ids[1] === $id ) {
+				throw new \RuntimeException( 'Product failed to load.' );
+			}
+		};
+		wp_cache_flush();
+		add_action( 'woocommerce_product_read', $fail );
+		try {
+			$result = $ability->execute( $input );
+		} finally {
+			remove_action( 'woocommerce_product_read', $fail );
+		}
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'woocommerce_ability_product_load_failed', $result->get_error_code() );
+		$retry = $ability->execute( $input );
+		$this->assertSame( array( $ids[2], $ids[1] ), array_column( $retry['products'], 'id' ) );
+		$last = $ability->execute( array_merge( $input, array( 'cursor' => $retry['next_cursor'] ) ) );
+		$this->assertSame( array( $ids[0] ), array_column( $last['products'], 'id' ) );
+		$this->assertArrayNotHasKey( 'next_cursor', $last );
+	}
+
+	/**
+	 * @testdox Should continue when a product that failed to load no longer matches the query.
+	 * @testWith ["delete"]
+	 *           ["unpublish"]
+	 *
+	 * @param string $change Catalog change during the product read.
+	 */
+	public function test_products_query_can_continue_after_match_disappears( string $change ): void {
+		$older   = \WC_Helper_Product::create_simple_product()->get_id();
+		$newer   = \WC_Helper_Product::create_simple_product()->get_id();
+		$input   = array(
+			'status'   => 'publish',
+			'per_page' => 1,
+		);
+		$ability = wp_get_ability( 'woocommerce/products-query' );
+		$fail    = static function ( $id ) use ( $newer, $change, &$fail ) {
+			if ( $id === $newer ) {
+				remove_action( 'woocommerce_product_read', $fail );
+				if ( 'delete' === $change ) {
+					wp_delete_post( $id, true );
+				} else {
+					wp_update_post(
+						array(
+							'ID'          => $id,
+							'post_status' => 'draft',
+						)
+					);
+				}
+				throw new \RuntimeException( 'Product failed to load.' );
+			}
+		};
+		wp_cache_flush();
+		add_action( 'woocommerce_product_read', $fail );
+		try {
+			$first = $ability->execute( $input );
+		} finally {
+			remove_action( 'woocommerce_product_read', $fail );
+		}
+
+		$this->assertNotWPError( $first );
+		$this->assertSame( array(), $first['products'] );
+		$second = $ability->execute( $input + array( 'cursor' => $first['next_cursor'] ) );
+		$this->assertSame( array( $older ), array_column( $second['products'], 'id' ) );
+		$this->assertArrayNotHasKey( 'next_cursor', $second );
+	}
+
+	/**
 	 * @testdox Should count all matches just once when continuing a scan.
 	 */
 	public function test_products_query_cursor_counts_only_the_full_catalog(): void {
