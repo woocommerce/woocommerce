@@ -123,6 +123,42 @@ class WC_Tax_Rounding_Matrix_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should take only the tax in prices that include it off a coupon's discount, when a filter makes one line's price exclude tax.
+	 */
+	public function test_coupon_on_a_line_whose_price_a_filter_makes_exclude_tax(): void {
+		$this->set_up_store( array() );
+		$included = WC_Helper_Product::create_simple_product( true, array( 'regular_price' => '9.99' ) );
+		$excluded = WC_Helper_Product::create_simple_product( true, array( 'regular_price' => '10.00' ) );
+		$exclude  = function ( $rates, $item ) use ( $excluded ) {
+			if ( $item->product->get_id() === $excluded->get_id() ) {
+				$item->price_includes_tax = false;
+			}
+			return $rates;
+		};
+		add_filter( 'woocommerce_cart_totals_get_item_tax_rates', $exclude, 10, 2 );
+		WC_Helper_Coupon::create_coupon(
+			'matrix-coupon',
+			array(
+				'discount_type' => 'fixed_product',
+				'coupon_amount' => '0.50',
+				'product_ids'   => array( $excluded->get_id() ),
+			)
+		);
+
+		WC()->cart->add_to_cart( $included->get_id(), 1 );
+		WC()->cart->add_to_cart( $excluded->get_id(), 1 );
+		WC()->cart->apply_coupon( 'matrix-coupon' );
+		WC()->cart->calculate_totals();
+		$discount     = WC()->cart->get_coupon_discount_amount( 'matrix-coupon' );
+		$discount_tax = WC()->cart->get_coupon_discount_tax_amount( 'matrix-coupon' );
+
+		remove_filter( 'woocommerce_cart_totals_get_item_tax_rates', $exclude, 10 );
+
+		$this->assertSame( '0.50', $this->money( $discount ), 'Coupon discount: the line price excludes tax, so no tax is taken off it' );
+		$this->assertSame( '0.10', $this->money( $discount_tax ), 'Coupon discount tax' );
+	}
+
+	/**
 	 * @testdox Should keep an order line's price including tax when it holds two taxes that each round up.
 	 */
 	public function test_order_screen_line_with_two_rates(): void {

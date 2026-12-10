@@ -768,17 +768,21 @@ final class WC_Cart_Totals {
 	 *
 	 * @since 11.5.0
 	 * @param array $line_prices Line prices in cents, keyed by cart item key. They include tax if the item's price does.
-	 * @return float Tax in cents.
+	 * @return array Tax in cents on items whose prices include tax (`inclusive`) and on the other items (`exclusive`).
 	 */
 	protected function get_items_tax( $line_prices ) {
-		$tax = 0;
+		$tax = array(
+			'inclusive' => 0,
+			'exclusive' => 0,
+		);
 
 		foreach ( $line_prices as $item_key => $price ) {
 			$item = $this->items[ $item_key ];
 
 			if ( $item->product->is_taxable() ) {
 				$taxes = $this->round_tax_inclusive_taxes( WC_Tax::calc_tax( $price, $item->tax_rates, $item->price_includes_tax ), $item->price_includes_tax );
-				$tax  += array_sum( array_map( array( $this, 'round_line_tax' ), $taxes ) );
+
+				$tax[ $item->price_includes_tax ? 'inclusive' : 'exclusive' ] += array_sum( array_map( array( $this, 'round_line_tax' ), $taxes ) );
 			}
 		}
 
@@ -883,22 +887,16 @@ final class WC_Cart_Totals {
 			$previous_tax = $this->get_items_tax( $line_prices );
 
 			foreach ( $coupon_item_discounts as $coupon_code => $coupon_discounts ) {
-				$includes_tax = false;
-
 				foreach ( $coupon_discounts as $item_key => $coupon_discount ) {
-					$item                      = $this->items[ $item_key ];
 					$line_prices[ $item_key ] -= $coupon_discount;
-					$includes_tax              = $includes_tax || ( $item->price_includes_tax && $item->product->is_taxable() );
 				}
 
 				$tax = $this->get_items_tax( $line_prices );
 
-				$coupon_discount_tax_amounts[ $coupon_code ] = $previous_tax - $tax;
+				$coupon_discount_tax_amounts[ $coupon_code ] = array_sum( $previous_tax ) - array_sum( $tax );
 
-				// Remove tax from discount total.
-				if ( $includes_tax ) {
-					$coupon_discount_amounts[ $coupon_code ] -= $previous_tax - $tax;
-				}
+				// Remove from the discount total the tax it took off prices that include tax.
+				$coupon_discount_amounts[ $coupon_code ] -= $previous_tax['inclusive'] - $tax['inclusive'];
 
 				$previous_tax = $tax;
 			}
