@@ -152,7 +152,9 @@ class Assets_Manager_Test extends \Email_Editor_Integration_Test_Case {
 		$this->assertArrayHasKey( $template_route, $preloaded, 'The template response must be in the data passed to the editor' );
 		$this->assertSame( $template->id, $preloaded[ $template_route ]['body']['id'] );
 		$this->assertContains( '/wp/v2/block-patterns/patterns', $routes );
-		$this->assertSame( array(), preg_grep( '#wp_template/|/autosaves|personalization_tags#', $routes ), 'These routes are preloaded only when a post is edited' );
+		foreach ( array( 'wp_template/', '/autosaves', 'personalization_tags' ) as $post_only_route ) {
+			$this->assertStringNotContainsString( $post_only_route, implode( "\n", $routes ), 'This route is preloaded only when a post is edited' );
+		}
 	}
 
 	/**
@@ -254,10 +256,12 @@ class Assets_Manager_Test extends \Email_Editor_Integration_Test_Case {
 	 * @return array
 	 */
 	private function get_preloaded_data(): array {
+		$prefix = 'wp.apiFetch.use( wp.apiFetch.createPreloadingMiddleware( ';
+		$suffix = ' ) );';
 		foreach ( wp_scripts()->registered as $script ) {
 			foreach ( (array) ( $script->extra['after'] ?? array() ) as $inline_script ) {
-				if ( is_string( $inline_script ) && preg_match( '/createPreloadingMiddleware\( (.*) \) \);$/s', $inline_script, $matches ) ) {
-					return (array) json_decode( $matches[1], true );
+				if ( is_string( $inline_script ) && 0 === strpos( $inline_script, $prefix ) ) {
+					return (array) json_decode( substr( $inline_script, strlen( $prefix ), -strlen( $suffix ) ), true );
 				}
 			}
 		}
