@@ -3,7 +3,6 @@
  */
 import { readFile } from 'node:fs/promises';
 import type { Locator, Page } from '@playwright/test';
-// eslint-disable-next-line import/no-unresolved -- The E2E runner resolves this workspace package through its wc-source export.
 import { ApiClient, WC_API_PATH } from '@woocommerce/e2e-utils-playwright';
 
 /**
@@ -114,9 +113,12 @@ test.describe(
 					force: true,
 				} );
 			}
-			await restApi.delete( `${ WC_API_PATH }/products/${ productId }`, {
-				force: true,
-			} );
+			if ( productId ) {
+				await restApi.delete(
+					`${ WC_API_PATH }/products/${ productId }`,
+					{ force: true }
+				);
+			}
 			await deleteOption( request, baseURL || '', FEATURE_OPTION );
 		} );
 
