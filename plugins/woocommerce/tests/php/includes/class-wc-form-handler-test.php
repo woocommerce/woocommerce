@@ -254,6 +254,22 @@ class WC_Form_Handler_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox pay_action() takes no payment when the order was given to another customer while it waited.
+	 *
+	 * @covers WC_Form_Handler::pay_action()
+	 */
+	public function test_pay_action_stops_when_order_changed_owner_while_waiting(): void {
+		$order = $this->create_customer_order_for_pay_action();
+		wc_get_order( $order->get_id() );
+		WC_Helper_Order::set_customer_behind_cache( $order->get_id(), self::factory()->user->create( array( 'role' => 'customer' ) ) );
+
+		$result = $this->run_pay_action( $order, $order->get_order_key() );
+
+		$this->assertNull( $result['redirect'] );
+		$this->assertFalse( $result['processed'], 'A shopper who no longer owns the order must not pay it.' );
+	}
+
+	/**
 	 * @testdox pay_action() pays an order that an extension makes payable through woocommerce_order_needs_payment.
 	 *
 	 * @covers WC_Form_Handler::pay_action()

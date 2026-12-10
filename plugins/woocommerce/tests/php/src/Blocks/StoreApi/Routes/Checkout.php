@@ -3665,6 +3665,22 @@ class Checkout extends \WP_Test_REST_TestCase {
 	}
 
 	/**
+	 * @testdox Existing order payment refuses a guest whose order was given to a registered customer while the request waited.
+	 */
+	public function test_checkout_order_refuses_guest_when_order_changed_owner_while_waiting(): void {
+		$order = $this->create_pay_for_order_with_shipping_address();
+		wc_get_order( $order->get_id() );
+		\WC_Helper_Order::set_customer_behind_cache( $order->get_id(), self::factory()->user->create( array( 'role' => 'customer' ) ) );
+		$payments_before = did_action( 'woocommerce_store_api_checkout_order_processed' );
+
+		$response = $this->dispatch_pay_for_order_request( $order );
+
+		$this->assertSame( 403, $response->get_status(), 'The request no longer owns the order: ' . print_r( $response->get_data(), true ) );
+		$this->assertSame( 'woocommerce_rest_invalid_user', $response->get_data()['code'] );
+		$this->assertSame( $payments_before, did_action( 'woocommerce_store_api_checkout_order_processed' ), 'The order must not reach the payment step.' );
+	}
+
+	/**
 	 * @testdox Existing order payment pays an order that an extension makes payable through woocommerce_order_needs_payment.
 	 */
 	public function test_checkout_order_pays_order_made_payable_by_needs_payment_filter(): void {

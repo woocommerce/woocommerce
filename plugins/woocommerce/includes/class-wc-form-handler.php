@@ -837,7 +837,7 @@ class WC_Form_Handler {
 			// needs_payment() is true for a checkout-draft, but a draft has not passed checkout validation yet.
 			if ( $order instanceof WC_Order && $order_id === $order->get_id() && hash_equals( $order->get_order_key(), $order_key ) && $order->needs_payment() && ! $order->has_status( OrderStatus::CHECKOUT_DRAFT ) ) {
 				// The order-pay page explains the refusal: login form, ownership error or email verification.
-				if ( ! current_user_can( 'pay_for_order', $order_id ) || Users::should_user_verify_order_email( $order_id, null, 'order-pay' ) ) {
+				if ( ! self::current_user_may_pay_order( $order_id ) ) {
 					return;
 				}
 
@@ -849,13 +849,18 @@ class WC_Form_Handler {
 
 				$order = PaymentRecovery::get_uncached_order( $order_id );
 
+				// Check access again: while this request waited, the order may have gone, or moved to a customer who registered at checkout.
+				if ( ! $order || ! hash_equals( $order->get_order_key(), $order_key ) || ! self::current_user_may_pay_order( $order_id ) ) {
+					return;
+				}
+
 				// woocommerce_order_needs_payment can keep an order payable in a status order_moved_past_payment() counts as paid.
-				if ( $order && ! $order->needs_payment() && PaymentRecovery::order_moved_past_payment( $order ) ) {
+				if ( ! $order->needs_payment() && PaymentRecovery::order_moved_past_payment( $order ) ) {
 					wp_safe_redirect( $order->get_checkout_order_received_url() );
 					exit;
 				}
 
-				if ( ! $order || ! $order->needs_payment() || $order->has_status( OrderStatus::CHECKOUT_DRAFT ) ) {
+				if ( ! $order->needs_payment() || $order->has_status( OrderStatus::CHECKOUT_DRAFT ) ) {
 					return;
 				}
 
@@ -925,6 +930,21 @@ class WC_Form_Handler {
 
 			}
 		}
+	}
+
+	/**
+	 * Whether the current visitor may pay an order from the order-pay page.
+	 *
+	 * When not, the order-pay page explains why: login form, ownership error or email verification.
+	 * The answer reads the stored order, so it can change while a request waits on the order lock.
+	 *
+	 * @phpstan-impure
+	 *
+	 * @param int $order_id Order ID.
+	 * @return bool
+	 */
+	private static function current_user_may_pay_order( int $order_id ): bool {
+		return current_user_can( 'pay_for_order', $order_id ) && ! Users::should_user_verify_order_email( $order_id, null, 'order-pay' );
 	}
 
 	/**

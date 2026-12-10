@@ -57,6 +57,33 @@ class WC_Helper_Order {
 	}
 
 	/**
+	 * Change an order's customer in the database without touching this request's cached copy of the order.
+	 *
+	 * Simulates another request saving the order for a customer, such as one registered during checkout.
+	 *
+	 * @param int $order_id    Order ID.
+	 * @param int $customer_id New customer ID.
+	 */
+	public static function set_customer_behind_cache( int $order_id, int $customer_id ): void {
+		global $wpdb;
+
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		if ( OrderUtil::custom_orders_table_usage_is_enabled() ) {
+			$wpdb->update( OrderUtil::get_table_for_orders(), array( 'customer_id' => $customer_id ), array( 'id' => $order_id ) );
+		} else {
+			$wpdb->update(
+				$wpdb->postmeta,
+				array( 'meta_value' => $customer_id ), // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value
+				array(
+					'post_id'  => $order_id,
+					'meta_key' => '_customer_user', // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
+				)
+			);
+		}
+		// phpcs:enable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+	}
+
+	/**
 	 * Add order meta in the database without touching this request's cached copy of the order.
 	 *
 	 * Simulates another request saving meta, such as a gateway's payment reference, while this one holds an earlier copy.

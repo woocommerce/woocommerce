@@ -161,6 +161,12 @@ class CheckoutOrder extends AbstractCartRoute {
 
 		$order = PaymentRecovery::get_uncached_order( $order_id );
 
+		// Check access again: while this request waited, the order may have gone, or moved to a customer who registered at checkout.
+		$authorized = $this->is_authorized( $request );
+		if ( is_wp_error( $authorized ) ) {
+			return $authorized;
+		}
+
 		// woocommerce_order_needs_payment can keep an order payable in a status order_moved_past_payment() counts as paid.
 		if ( $order && ! $order->needs_payment() && PaymentRecovery::order_moved_past_payment( $order ) ) {
 			$payment_result = new PaymentResult( 'success' );
