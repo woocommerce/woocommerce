@@ -170,15 +170,10 @@ class OrderSendEmailTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should send the order emails that extensions add with the filter in their statuses only, drop an invalid one, and send a store email without a billing email.
+	 * @testdox Should send the order emails that extensions add with the filter in their statuses only, and send a store email without a billing email.
 	 */
 	public function test_sends_the_order_emails_of_extensions(): void {
-		$this->setExpectedIncorrectUsage( 'woocommerce_ability_order_send_email_emails' );
-		$this->add_extension_order_emails(
-			array(
-				'test-ext:no-class' => array( 'description' => 'Has no email class.' ),
-			)
-		);
+		$this->add_extension_order_emails();
 		$on_hold_order = $this->create_order( 'on-hold' );
 		$on_hold_order->set_billing_email( 'customer@example.com' );
 		$on_hold_order->save();
@@ -194,50 +189,88 @@ class OrderSendEmailTest extends WC_Unit_Test_Case {
 		$on_hold = $ability->execute(
 			array(
 				'id'    => $on_hold_order->get_id(),
-				'email' => 'test-ext:on-hold',
+				'email' => 'test-ext/on-hold',
 			)
 		);
 		$note    = $ability->execute(
 			array(
 				'id'    => $pending_order->get_id(),
-				'email' => 'test-ext:note',
+				'email' => 'test-ext/note',
 			)
 		);
 		add_filter( 'woocommerce_order_get_billing_email', '__return_empty_string' );
 		$new_order = $ability->execute(
 			array(
 				'id'    => $pending_order->get_id(),
-				'email' => 'test-ext:new-order',
+				'email' => 'test-ext/new-order',
 			)
 		);
 		remove_filter( 'woocommerce_order_get_billing_email', '__return_empty_string' );
 		$mismatch = $ability->execute(
 			array(
 				'id'    => $pending_order->get_id(),
-				'email' => 'test-ext:on-hold',
-			)
-		);
-		$unknown  = $ability->execute(
-			array(
-				'id'    => $pending_order->get_id(),
-				'email' => 'test-ext:no-class',
+				'email' => 'test-ext/on-hold',
 			)
 		);
 		remove_filter( 'pre_wp_mail', $capture );
 
 		$schema = $ability->get_input_schema()['properties']['email'];
-		$this->assertSame( array( 'invoice', 'processing', 'completed', 'test-ext:on-hold', 'test-ext:note', 'test-ext:new-order' ), $schema['enum'] );
-		$this->assertStringContainsString( 'test-ext:on-hold: Tells the customer that the order is on hold. Statuses: on-hold, failed.', $schema['description'] );
-		$this->assertSame( 'test-ext:on-hold', $on_hold['email'] );
-		$this->assertSame( 'test-ext:note', $note['email'] );
-		$this->assertSame( 'test-ext:new-order', $new_order['email'] );
+		$this->assertSame( array( 'invoice', 'processing', 'completed', 'test-ext/on-hold', 'test-ext/note', 'test-ext/new-order' ), $schema['enum'] );
+		$this->assertStringContainsString( 'test-ext/on-hold: Tells the customer that the order is on hold. Statuses: on-hold, failed.', $schema['description'] );
+		$this->assertSame( 'test-ext/on-hold', $on_hold['email'] );
+		$this->assertSame( 'test-ext/note', $note['email'] );
+		$this->assertSame( 'test-ext/new-order', $new_order['email'] );
 		$this->assertCount( 3, $mails );
 		$this->assertSame( 'customer@example.com', $mails[0]['to'] );
 		$this->assertStringContainsString( 'Pay the second payment.', $mails[1]['message'] );
 		$this->assertSame( get_option( 'admin_email' ), $mails[2]['to'] );
 		$this->assertSame( 'woocommerce_ability_order_email_status_mismatch', $mismatch->get_error_code() );
 		$this->assertStringContainsString( 'on-hold, failed', $mismatch->get_error_message() );
-		$this->assertSame( 'ability_invalid_input', $unknown->get_error_code() );
+		$this->assertStringContainsString( '(invoice, test-ext/note, test-ext/new-order)', $mismatch->get_error_message() );
+	}
+
+	/**
+	 * @testdox Should drop an order email with invalid arguments from the filter, with a notice: $_dataName.
+	 *
+	 * @dataProvider provider_invalid_order_emails
+	 *
+	 * @param mixed $emails What the filter callback returns next to Core's emails, or instead of them when it is not an array.
+	 */
+	public function test_drops_an_invalid_order_email( $emails ): void {
+		$this->setExpectedIncorrectUsage( 'woocommerce_ability_order_send_email_emails' );
+		add_filter(
+			'woocommerce_ability_order_send_email_emails',
+			static function ( $core_emails ) use ( $emails ) {
+				return is_array( $emails ) ? $core_emails + $emails : $emails;
+			}
+		);
+		$this->register_ability_again();
+
+		$schema = wp_get_ability( 'woocommerce/order-send-email' )->get_input_schema()['properties']['email'];
+
+		$this->assertSame( array( 'invoice', 'processing', 'completed' ), $schema['enum'] );
+	}
+
+	/**
+	 * Invalid returns of the order emails filter.
+	 *
+	 * @return array<string, array{0: mixed}>
+	 */
+	public function provider_invalid_order_emails(): array {
+		$args = array(
+			'email_class' => 'WC_Email_Customer_Note',
+			'description' => 'Sends a note.',
+		);
+
+		return array(
+			'integer key'             => array( array( $args ) ),
+			'key without a namespace' => array( array( 'on-hold' => $args ) ),
+			'arguments not an array'  => array( array( 'test-ext/note' => 'note' ) ),
+			'no email class'          => array( array( 'test-ext/note' => array( 'description' => 'Sends a note.' ) ) ),
+			'statuses not strings'    => array( array( 'test-ext/note' => $args + array( 'statuses' => array( 1 ) ) ) ),
+			'trigger not callable'    => array( array( 'test-ext/note' => $args + array( 'trigger_callback' => 'not_a_function' ) ) ),
+			'filter returns no array' => array( 'test-ext/note' ),
+		);
 	}
 
 	/**
@@ -246,7 +279,7 @@ class OrderSendEmailTest extends WC_Unit_Test_Case {
 	public function test_reports_a_throwing_trigger_callback(): void {
 		$this->add_extension_order_emails(
 			array(
-				'test-ext:broken' => array(
+				'test-ext/broken' => array(
 					'email_class'      => 'WC_Email_Customer_Note',
 					'description'      => 'Throws before it sends.',
 					'trigger_callback' => static function () {
@@ -259,7 +292,7 @@ class OrderSendEmailTest extends WC_Unit_Test_Case {
 		$result = wp_get_ability( 'woocommerce/order-send-email' )->execute(
 			array(
 				'id'    => $this->create_order( 'pending' )->get_id(),
-				'email' => 'test-ext:broken',
+				'email' => 'test-ext/broken',
 			)
 		);
 
@@ -276,12 +309,12 @@ class OrderSendEmailTest extends WC_Unit_Test_Case {
 	 */
 	private function add_extension_order_emails( array $emails = array() ): void {
 		$emails += array(
-			'test-ext:on-hold'   => array(
+			'test-ext/on-hold'   => array(
 				'email_class' => 'WC_Email_Customer_On_Hold_Order',
 				'description' => 'Tells the customer that the order is on hold.',
 				'statuses'    => array( 'wc-on-hold', OrderStatus::FAILED ),
 			),
-			'test-ext:note'      => array(
+			'test-ext/note'      => array(
 				'email_class'      => 'WC_Email_Customer_Note',
 				'description'      => 'Sends a reminder note.',
 				'trigger_callback' => static function ( \WC_Email $email, \WC_Order $order ) {
@@ -293,7 +326,7 @@ class OrderSendEmailTest extends WC_Unit_Test_Case {
 					);
 				},
 			),
-			'test-ext:new-order' => array(
+			'test-ext/new-order' => array(
 				'email_class' => 'WC_Email_New_Order',
 				'description' => 'Tells the store about the order.',
 			),

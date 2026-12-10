@@ -49,8 +49,9 @@ class OrderSendEmail extends AbstractDomainAbility implements AbilityDefinition 
 		/**
 		 * Filter the order emails that the `woocommerce/order-send-email` ability can send.
 		 *
-		 * Add an email of an extension under a `<namespace>:<email>` key, such as
-		 * `deposits:payment-reminder`. The ability lists it with its description and
+		 * Add an email of an extension under a `<namespace>/<email>` key, such as
+		 * `deposits/payment-reminder`. Core's emails keep their plain keys, and a callback
+		 * can change or remove them. The ability lists every email with its description and
 		 * statuses in its input schema, so add the callback before the abilities register.
 		 *
 		 * @since 11.5.0
@@ -72,12 +73,13 @@ class OrderSendEmail extends AbstractDomainAbility implements AbilityDefinition 
 		$emails = apply_filters( 'woocommerce_ability_order_send_email_emails', $core_emails );
 
 		if ( ! is_array( $emails ) ) {
-			return $core_emails;
+			wc_doing_it_wrong( 'woocommerce_ability_order_send_email_emails', 'The filter must return an array of order emails.', '11.5.0' );
+			$emails = $core_emails;
 		}
 
 		$valid = array();
 		foreach ( $emails as $name => $args ) {
-			$error = self::get_email_args_error( $name, $args );
+			$error = self::get_email_args_error( $name, $args, array_keys( $core_emails ) );
 			if ( null !== $error ) {
 				wc_doing_it_wrong( 'woocommerce_ability_order_send_email_emails', $error, '11.5.0' );
 				continue;
@@ -96,13 +98,14 @@ class OrderSendEmail extends AbstractDomainAbility implements AbilityDefinition 
 	/**
 	 * Check an email that a `woocommerce_ability_order_send_email_emails` callback returned.
 	 *
-	 * @param mixed $name Email name.
-	 * @param mixed $args Email arguments.
+	 * @param mixed    $name       Email name.
+	 * @param mixed    $args       Email arguments.
+	 * @param string[] $core_names Names of Core's emails, which have no namespace.
 	 * @return string|null Why the email is invalid, or null when it is valid.
 	 */
-	private static function get_email_args_error( $name, $args ): ?string {
-		if ( ! is_string( $name ) || '' === $name ) {
-			return 'Every order email needs a name as its key, such as "deposits:payment-reminder".';
+	private static function get_email_args_error( $name, $args, array $core_names ): ?string {
+		if ( ! is_string( $name ) || ( ! in_array( $name, $core_names, true ) && ! preg_match( '#^[a-z0-9_-]+/[a-z0-9_-]+$#D', $name ) ) ) {
+			return sprintf( 'The order email "%s" needs a key of the form namespace/name, such as "deposits/payment-reminder".', $name );
 		}
 		if ( ! is_array( $args ) ) {
 			return sprintf( 'The order email "%s" must be an array of arguments.', $name );
@@ -142,6 +145,8 @@ class OrderSendEmail extends AbstractDomainAbility implements AbilityDefinition 
 	 * @since 11.4.0
 	 */
 	public static function get_registration_args(): array {
+		$emails = self::get_emails();
+
 		return array(
 			'label'               => __( 'Send order email', 'woocommerce' ),
 			'description'         => __(
@@ -149,8 +154,8 @@ class OrderSendEmail extends AbstractDomainAbility implements AbilityDefinition 
 				'woocommerce'
 			),
 			'category'            => 'woocommerce',
-			'input_schema'        => self::get_input_schema(),
-			'output_schema'       => self::get_output_schema(),
+			'input_schema'        => self::get_input_schema( $emails ),
+			'output_schema'       => self::get_output_schema( $emails ),
 			'execute_callback'    => array( __CLASS__, 'execute' ),
 			'permission_callback' => array( __CLASS__, 'can_edit_order' ),
 			'meta'                => array(
@@ -184,8 +189,9 @@ class OrderSendEmail extends AbstractDomainAbility implements AbilityDefinition 
 		}
 
 		$email_name = $input['email'];
-		$email_args = self::get_emails()[ $email_name ];
-		$refusal    = self::get_status_refusal( $order, $email_name, $email_args['statuses'] );
+		$emails     = self::get_emails();
+		$email_args = $emails[ $email_name ];
+		$refusal    = self::get_status_refusal( $order, $email_name, $emails );
 
 		if ( is_wp_error( $refusal ) ) {
 			return $refusal;
@@ -271,24 +277,37 @@ class OrderSendEmail extends AbstractDomainAbility implements AbilityDefinition 
 	 * Refuse an email when the order does not have one of the statuses of the
 	 * email. The email would say something about the order that is not true.
 	 *
-	 * @param \WC_Order          $order      Order.
-	 * @param string             $email_name Email name from the input.
-	 * @param array<int, string> $statuses   Statuses of the email. Empty for any status.
+	 * @param \WC_Order $order      Order.
+	 * @param string    $email_name Email name from the input.
+	 * @param array     $emails     Emails from get_emails().
 	 * @return null|\WP_Error
 	 */
-	private static function get_status_refusal( \WC_Order $order, string $email_name, array $statuses ): ?\WP_Error {
+	private static function get_status_refusal( \WC_Order $order, string $email_name, array $emails ): ?\WP_Error {
+		$statuses = $emails[ $email_name ]['statuses'];
 		if ( empty( $statuses ) || $order->has_status( $statuses ) ) {
 			return null;
 		}
 
+		$applicable = array_keys(
+			array_filter(
+				$emails,
+				static fn( array $args ): bool => empty( $args['statuses'] ) || $order->has_status( $args['statuses'] )
+			)
+		);
+		$hint       = empty( $applicable )
+			? __( 'Change the status with the woocommerce/order-update-status ability first.', 'woocommerce' )
+			/* translators: %s: comma-separated email names. */
+			: sprintf( __( 'Send an email that applies to this status (%s), or change the status with the woocommerce/order-update-status ability first.', 'woocommerce' ), implode( ', ', $applicable ) );
+
 		return new \WP_Error(
 			'woocommerce_ability_order_email_status_mismatch',
 			sprintf(
-				/* translators: 1: email name, 2: comma-separated order status slugs, 3: order status slug. */
-				__( 'The %1$s email only applies to an order with the status %2$s, and this order has the "%3$s" status. Send the invoice email, or change the status with the woocommerce/order-update-status ability first.', 'woocommerce' ),
+				/* translators: 1: email name, 2: comma-separated order status slugs, 3: order status slug, 4: what to do instead. */
+				__( 'The %1$s email only applies to an order with the status %2$s, and this order has the "%3$s" status. %4$s', 'woocommerce' ),
 				$email_name,
 				implode( ', ', $statuses ),
-				$order->get_status()
+				$order->get_status(),
+				$hint
 			),
 			array( 'status' => 400 )
 		);
@@ -297,11 +316,12 @@ class OrderSendEmail extends AbstractDomainAbility implements AbilityDefinition 
 	/**
 	 * Get the ability input schema.
 	 *
+	 * @param array $emails Emails from get_emails().
 	 * @return array
 	 */
-	private static function get_input_schema(): array {
+	private static function get_input_schema( array $emails ): array {
 		$lines = array();
-		foreach ( self::get_emails() as $email_name => $email_args ) {
+		foreach ( $emails as $email_name => $email_args ) {
 			$lines[] = sprintf(
 				/* translators: 1: email name, 2: email description, 3: comma-separated order status slugs. */
 				__( '%1$s: %2$s Statuses: %3$s.', 'woocommerce' ),
@@ -321,7 +341,7 @@ class OrderSendEmail extends AbstractDomainAbility implements AbilityDefinition 
 				'email' => array(
 					'type'        => 'string',
 					'description' => __( 'The email to send, from the emails of WooCommerce and extensions. An email is refused for an order without one of its statuses.', 'woocommerce' ) . ' ' . implode( ' ', $lines ),
-					'enum'        => array_keys( self::get_emails() ),
+					'enum'        => array_keys( $emails ),
 				),
 			),
 			'required'             => array( 'id', 'email' ),
@@ -332,16 +352,17 @@ class OrderSendEmail extends AbstractDomainAbility implements AbilityDefinition 
 	/**
 	 * Get the ability output schema.
 	 *
+	 * @param array $emails Emails from get_emails().
 	 * @return array
 	 */
-	private static function get_output_schema(): array {
+	private static function get_output_schema( array $emails ): array {
 		return array(
 			'type'                 => 'object',
 			'properties'           => array(
 				'order_id' => array( 'type' => 'integer' ),
 				'email'    => array(
 					'type' => 'string',
-					'enum' => array_keys( self::get_emails() ),
+					'enum' => array_keys( $emails ),
 				),
 			),
 			'additionalProperties' => false,
