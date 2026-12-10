@@ -250,15 +250,18 @@ class PredictableValuesTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Callbacks in the extension registry and a site's own pluggable functions take nothing out, as none feeds a line value.
+	 * @testdox Callbacks in the extension registry, even one that changes the cart while it returns its data, and a site's own pluggable functions take nothing out, as none feeds a line value.
 	 */
 	public function test_extension_registry_and_pluggable_functions_take_nothing_out(): void {
-		$extend = StoreApi::container()->get( ExtendSchema::class );
+		$changed = false;
+		$extend  = StoreApi::container()->get( ExtendSchema::class );
 		$extend->register_endpoint_data(
 			array(
 				'endpoint'        => CartItemSchema::IDENTIFIER,
 				'namespace'       => 'traced-extension',
-				'data_callback'   => function () {
+				'data_callback'   => function ( array $cart_item ) use ( &$changed ) {
+					// Misuse, outside the guarantee: a data callback that changes the cart.
+					$changed = WC()->cart->set_quantity( $cart_item['key'], 2, false ) || $changed;
 					return array( 'note' => 'x' );
 				},
 				'schema_callback' => function () {
@@ -283,6 +286,7 @@ class PredictableValuesTest extends \WC_Unit_Test_Case {
 
 		$answer = $this->answer( $service );
 
+		$this->assertTrue( $changed, 'The data callback changed the cart.' );
 		$this->assertSame( $this->formula_values(), $this->simple_product_lists( $answer ) );
 	}
 
