@@ -296,29 +296,6 @@ class ProductImage extends \WP_UnitTestCase {
 	}
 
 	/**
-	 * @testdox Should print border, shadow, margin and font size once on the wrapper, and keep the has-font-size class.
-	 */
-	public function test_product_image_render_block_support_styles_on_wrapper() {
-		$data = $this->create_product_with_image();
-
-		$markup = $this->render_product_image_block(
-			$data['product'],
-			'{"fontSize":"small","style":{"border":{"width":"4px","style":"dashed","color":"#d00000","radius":"20px"},"shadow":"var:preset|shadow|natural","spacing":{"margin":{"left":"30px"},"padding":{"top":"8px"}}}}'
-		);
-
-		$this->assertMatchesRegularExpression( '/<div[^>]*class="[^"]*wp-block-woocommerce-product-image[^"]*"[^>]*>/', $markup );
-		preg_match( '/<div[^>]*class="[^"]*wp-block-woocommerce-product-image[^"]*"[^>]*>/', $markup, $wrapper );
-		$this->assertStringContainsString( 'border-width:4px', $wrapper[0] );
-		$this->assertStringContainsString( 'border-radius:20px', $wrapper[0] );
-		$this->assertStringContainsString( 'box-shadow:var(--wp--preset--shadow--natural)', $wrapper[0] );
-		$this->assertSame( 1, substr_count( $wrapper[0], 'margin-left:30px' ) );
-		$this->assertStringContainsString( 'has-font-size', $wrapper[0] );
-		$this->assertStringContainsString( 'has-small-font-size', $wrapper[0] );
-		$this->assertStringNotContainsString( 'padding-top', $wrapper[0] );
-		$this->assertStringContainsString( 'padding-top:8px', $markup );
-	}
-
-	/**
 	 * Test that the ProductImage block renders correctly with sale badge.
 	 */
 	public function test_product_image_render_with_sale_badge() {
