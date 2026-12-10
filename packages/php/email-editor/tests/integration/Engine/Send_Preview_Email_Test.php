@@ -148,7 +148,11 @@ class Send_Preview_Email_Test extends \Email_Editor_Integration_Test_Case {
 			)
 		);
 		$this->assertInstanceOf( \WP_Post::class, $post );
-		/** @var \WP_Post $post */
+		/**
+		 * Email post used for preview testing.
+		 *
+		 * @var \WP_Post $post
+		 */
 
 		$result = $this->send_preview_email->get_preview_email_subject( $post );
 
@@ -165,7 +169,11 @@ class Send_Preview_Email_Test extends \Email_Editor_Integration_Test_Case {
 			)
 		);
 		$this->assertInstanceOf( \WP_Post::class, $post );
-		/** @var \WP_Post $post */
+		/**
+		 * Email post used for preview testing.
+		 *
+		 * @var \WP_Post $post
+		 */
 
 		$filter = function ( $subject, $filter_post ) use ( $post ) {
 			$this->assertInstanceOf( \WP_Post::class, $filter_post );
@@ -199,7 +207,11 @@ class Send_Preview_Email_Test extends \Email_Editor_Integration_Test_Case {
 
 		$post = $this->factory->post->create_and_get();
 		$this->assertInstanceOf( \WP_Post::class, $post );
-		/** @var \WP_Post $post */
+		/**
+		 * Email post used for preview testing.
+		 *
+		 * @var \WP_Post $post
+		 */
 
 		$this->assertSame( 'Overridden: test html', $preview->render_html( $post ) );
 	}
@@ -210,7 +222,11 @@ class Send_Preview_Email_Test extends \Email_Editor_Integration_Test_Case {
 	public function testPreviewPostContextIsReset(): void {
 		$post           = $this->factory->post->create_and_get();
 		$this->assertInstanceOf( \WP_Post::class, $post );
-		/** @var \WP_Post $post */
+		/**
+		 * Email post used for preview testing.
+		 *
+		 * @var \WP_Post $post
+		 */
 		$received_posts = array();
 
 		$filter = function ( $context, $email_post = null ) use ( &$received_posts ) {
@@ -229,7 +245,11 @@ class Send_Preview_Email_Test extends \Email_Editor_Integration_Test_Case {
 
 		$this->assertCount( 2, $received_posts );
 		$this->assertInstanceOf( \WP_Post::class, $received_posts[0] );
-		/** @var \WP_Post $first_received_post */
+		/**
+		 * First post received by the filter.
+		 *
+		 * @var \WP_Post $first_received_post
+		 */
 		$first_received_post = $received_posts[0];
 		$this->assertSame( $post->ID, $first_received_post->ID );
 		$this->assertNull( $received_posts[1] );
@@ -241,7 +261,11 @@ class Send_Preview_Email_Test extends \Email_Editor_Integration_Test_Case {
 	public function testPreviewPersonalizerContextReceivesPost(): void {
 		$post          = $this->factory->post->create_and_get();
 		$this->assertInstanceOf( \WP_Post::class, $post );
-		/** @var \WP_Post $post */
+		/**
+		 * Email post used for preview testing.
+		 *
+		 * @var \WP_Post $post
+		 */
 		$received_post = null;
 
 		$filter = function ( $context, $email_post = null ) use ( &$received_post ) {
@@ -258,7 +282,11 @@ class Send_Preview_Email_Test extends \Email_Editor_Integration_Test_Case {
 		}
 
 		$this->assertInstanceOf( \WP_Post::class, $received_post );
-		/** @var \WP_Post $received_post */
+		/**
+		 * Email post received by the filter.
+		 *
+		 * @var \WP_Post $received_post
+		 */
 		$this->assertSame( $post->ID, $received_post->ID );
 	}
 
