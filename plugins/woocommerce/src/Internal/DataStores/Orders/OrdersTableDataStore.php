@@ -2380,6 +2380,10 @@ FROM $order_meta_table
 				throw new \Exception( esc_html__( 'Could not create order in posts table.', 'woocommerce' ) );
 			}
 
+			if ( $this->order_exists( $post_id ) ) {
+				$post_id = $this->replace_backup_post_with_unused_id( $order, $post_id );
+			}
+
 			$order->set_id( $post_id );
 		}
 
@@ -2486,6 +2490,42 @@ FROM $order_meta_table
 		}
 
 		return wp_insert_post( $data );
+	}
+
+	/**
+	 * Replaces a new order's backup post when its ID already belongs to another order, which happens if the posts table auto-increment falls behind the orders table.
+	 *
+	 * @param \WC_Abstract_Order $order    The order being created.
+	 * @param int                $taken_id ID of the backup post to replace.
+	 * @return int ID of the new backup post.
+	 * @throws \Exception If a backup post with an unused ID can't be created.
+	 */
+	private function replace_backup_post_with_unused_id( \WC_Abstract_Order $order, int $taken_id ): int {
+		global $wpdb;
+
+		// Not wp_delete_post(), as that would also delete the existing order's notes and items.
+		$wpdb->delete( $wpdb->posts, array( 'ID' => $taken_id ), array( '%d' ) );
+		clean_post_cache( $taken_id );
+
+		$orders_table = self::get_orders_table_name();
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table names are hardcoded.
+		$highest_id = (int) $wpdb->get_var( "SELECT GREATEST( COALESCE( ( SELECT MAX(id) FROM {$orders_table} ), 0 ), COALESCE( ( SELECT MAX(ID) FROM {$wpdb->posts} ), 0 ) )" );
+
+		// The 'backfill' context creates the post with the order's ID, which also moves the auto-increment forward.
+		$order->set_id( $highest_id + 1 );
+		$post_id = $this->maybe_create_backup_post( $order, 'backfill' );
+		$order->set_id( 0 );
+
+		if ( ! $post_id || $this->order_exists( $post_id ) ) {
+			throw new \Exception( esc_html__( 'Could not create order in posts table.', 'woocommerce' ) );
+		}
+
+		wc_get_logger()->warning(
+			sprintf( 'Order ID %1$d is already in use, so the new order was given ID %2$d. Check the auto-increment value of the %3$s table.', $taken_id, $post_id, $wpdb->posts ),
+			array( 'source' => 'hpos' )
+		);
+
+		return $post_id;
 	}
 
 	/**
