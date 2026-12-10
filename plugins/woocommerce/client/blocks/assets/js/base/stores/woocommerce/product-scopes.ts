@@ -254,6 +254,21 @@ function createProductScope(
 			}
 			return true;
 		},
+		deleteProperty: ( _target, key: string ) => {
+			if ( key === 'id' ) {
+				setProductId( null );
+			} else if ( key === 'variation' ) {
+				setVariation( null );
+			} else {
+				assertWritable();
+				const record =
+					state.productScopes[
+						source.scopeName ?? DEFAULT_SCOPE_NAME
+					];
+				delete record?.draftCartItem[ key ];
+			}
+			return true;
+		},
 		has: ( _target, key ) => key in getDraftCartItem(),
 		ownKeys: () => Reflect.ownKeys( getDraftCartItem() ),
 		getOwnPropertyDescriptor: ( _target, key ) =>

@@ -381,6 +381,7 @@ state.productScope.draftCartItem[ 'wc-gift-demo/message' ] = 'Happy birthday!';
 -   The first write to a scope creates its record, `{ draftCartItem: { id, … } }`, at `state.productScopes[ scopeName ]`, with the `id` of the product the scope reads, and without `id` when it reads none.
 -   Every element with the same `scopeName`, and `state.findProductScope( { scopeName } )`, reads the write at once.
 -   Writing another `productId` empties the selection and keeps the quantity and the extension props. An emptied selection is kept in the record as `variation: null`.
+-   `delete state.productScope.draftCartItem[ key ]` removes a prop from the record, so the scope reads its default again.
 -   The object `findProductScope` returns throws on a write.
 -   To point an element at another record, as a product switcher does, change its context with `getContext( 'woocommerce' )` instead: set `scopeName` together with `productId` and `variation`. No record changes.
 

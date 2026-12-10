@@ -274,6 +274,18 @@ describe( 'woocommerce store – product scopes', () => {
 			} );
 		} );
 
+		it( 'removes a deleted prop from the record', () => {
+			mockContext = { productId: BEANIE, scopeName: 'form' };
+			state.productScope.draftCartItem.quantity = 2;
+			state.productScope.draftCartItem[ 'wc-gift-demo/message' ] = 'Hi';
+
+			delete state.productScope.draftCartItem[ 'wc-gift-demo/message' ];
+
+			expect( state.productScopes.form ).toEqual( {
+				draftCartItem: { id: BEANIE, quantity: 2 },
+			} );
+		} );
+
 		it( 'drops the selection and keeps the rest when another product is written', () => {
 			mockContext = { productId: HOODIE, scopeName: 'form' };
 			state.productScope.variation = blueWithLogo;
