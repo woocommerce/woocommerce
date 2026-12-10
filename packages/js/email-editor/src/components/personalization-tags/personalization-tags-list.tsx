@@ -79,6 +79,12 @@ const PersonalizationTagsList = ( {
 					</code>
 				),
 			},
+			// Not displayed. Keeps a tag findable by its token when the inserted text adds attributes.
+			{
+				id: 'token',
+				enableGlobalSearch: true,
+				filterBy: false,
+			},
 			{
 				id: 'category',
 				label: __( 'Category', __i18n_text_domain__ ),
