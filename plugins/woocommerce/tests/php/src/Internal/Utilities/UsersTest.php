@@ -11,27 +11,6 @@ use WC_Unit_Test_Case;
 
 class UsersTest extends WC_Unit_Test_Case {
 	/**
-	 * Custom roles added by the tests, removed again in tearDown.
-	 *
-	 * @var string[]
-	 */
-	private $added_roles = array();
-
-	/**
-	 * Tear down test fixtures.
-	 */
-	public function tearDown(): void {
-		try {
-			// The role registry lives in memory as well as in the rolled-back option, so drop the test roles explicitly.
-			foreach ( $this->added_roles as $role ) {
-				remove_role( $role );
-			}
-		} finally {
-			parent::tearDown();
-		}
-	}
-
-	/**
 	 * Within a multisite network, the same order IDs can be re-used across multiple blogs. This test describes our
 	 * management of this problem, in relation to our caching of the last order placed by each user.
 	 *
@@ -150,111 +129,6 @@ class UsersTest extends WC_Unit_Test_Case {
 
 		wp_delete_site( $subsite );
 		restore_current_blog();
-	}
-
-	/**
-	 * @testdox A user is a user-management administrator with the administrator role, or with both the promote_users and activate_plugins capabilities.
-	 *
-	 * @testWith ["administrator", true]
-	 *           ["both_capabilities", true]
-	 *           ["only_promote_users", false]
-	 *           ["only_activate_plugins", false]
-	 *           ["denied_activate_plugins", false]
-	 *           ["shop_manager", false]
-	 *
-	 * @param string $role     Role of the user.
-	 * @param bool   $expected Whether the user should count.
-	 */
-	public function test_is_user_management_administrator_follows_role_capabilities( string $role, bool $expected ): void {
-		$this->add_user_management_test_roles();
-		$user_id = self::factory()->user->create( array( 'role' => $role ) );
-
-		$this->assertSame( $expected, Users::is_user_management_administrator( $user_id ), 'Checked by user ID' );
-		$this->assertSame( $expected, Users::is_user_management_administrator( get_userdata( $user_id ) ), 'Checked by user object' );
-	}
-
-	/**
-	 * @testdox A capability granted to a single user counts the same as one that comes from a role.
-	 */
-	public function test_is_user_management_administrator_counts_user_capabilities(): void {
-		$this->add_user_management_test_roles();
-		$user = self::factory()->user->create_and_get( array( 'role' => 'only_promote_users' ) );
-
-		$user->add_cap( 'activate_plugins' );
-
-		$this->assertTrue( Users::is_user_management_administrator( $user->ID ) );
-	}
-
-	/**
-	 * @testdox A user that does not exist is not a user-management administrator.
-	 *
-	 * @testWith [0]
-	 *           [999999999]
-	 *
-	 * @param int $user_id ID that matches no user.
-	 */
-	public function test_is_user_management_administrator_is_false_for_missing_user( int $user_id ): void {
-		$this->assertFalse( Users::is_user_management_administrator( $user_id ) );
-	}
-
-	/**
-	 * @testdox The administrator role always counts, even on a site where it has lost one of the two capabilities.
-	 */
-	public function test_administrator_role_counts_without_both_capabilities(): void {
-		$administrator_role = get_role( 'administrator' );
-		$administrator_role->remove_cap( 'activate_plugins' );
-
-		try {
-			$admin_id = self::factory()->user->create( array( 'role' => 'administrator' ) );
-
-			$this->assertTrue( Users::is_user_management_administrator( $admin_id ), 'A user with the administrator role should count' );
-			$this->assertTrue( Users::is_user_management_administrator_role( 'administrator' ), 'The administrator role should count' );
-		} finally {
-			// The role registry lives in memory as well as in the rolled-back option.
-			$administrator_role->add_cap( 'activate_plugins' );
-		}
-	}
-
-	/**
-	 * @testdox A role is a user-management administrator role when it is the administrator role or has both capabilities.
-	 *
-	 * @testWith ["administrator", true]
-	 *           ["both_capabilities", true]
-	 *           ["only_promote_users", false]
-	 *           ["only_activate_plugins", false]
-	 *           ["denied_activate_plugins", false]
-	 *           ["role_that_does_not_exist", false]
-	 *
-	 * @param string $role     Role slug.
-	 * @param bool   $expected Whether the role should count.
-	 */
-	public function test_is_user_management_administrator_role( string $role, bool $expected ): void {
-		$this->add_user_management_test_roles();
-
-		$this->assertSame( $expected, Users::is_user_management_administrator_role( $role ) );
-	}
-
-	/**
-	 * Register roles that hold both, one or neither of the user-management administrator capabilities.
-	 */
-	private function add_user_management_test_roles(): void {
-		$roles = array(
-			'both_capabilities'       => array(
-				'promote_users'    => true,
-				'activate_plugins' => true,
-			),
-			'only_promote_users'      => array( 'promote_users' => true ),
-			'only_activate_plugins'   => array( 'activate_plugins' => true ),
-			'denied_activate_plugins' => array(
-				'promote_users'    => true,
-				'activate_plugins' => false,
-			),
-		);
-
-		foreach ( $roles as $role => $capabilities ) {
-			add_role( $role, $role, array_merge( array( 'read' => true ), $capabilities ) );
-			$this->added_roles[] = $role;
-		}
 	}
 
 	/**

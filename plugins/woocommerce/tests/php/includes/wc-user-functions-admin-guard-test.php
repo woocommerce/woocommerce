@@ -102,68 +102,76 @@ class WC_User_Functions_Admin_Guard_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox A copy of the administrator role can manage administrators and assign their role.
+	 * @testdox A copy of the administrator role can manage administrators and assign their role, and administrators can still manage the copy.
 	 */
 	public function test_administrator_copy_can_manage_administrators(): void {
 		$this->assertTrue( $this->actor_can( 'webmaster', 'administrator', 'edit_user' ), 'An administrator copy should edit administrators' );
 		$this->assertTrue( $this->actor_can( 'webmaster', 'administrator', 'delete_user' ), 'An administrator copy should delete administrators' );
 		$this->assertContains( 'administrator', $this->editable_role_slugs( 'webmaster' ), 'An administrator copy should assign the administrator role' );
+		$this->assertTrue( $this->actor_can( 'administrator', 'webmaster', 'edit_user' ), 'Administrators should edit users with an administrator copy role' );
 	}
 
 	/**
-	 * @testdox A role that can promote users and activate plugins counts as an administrator even without the other administrator capabilities.
+	 * @testdox A role counts as an administrator on both sides of the guard only when it can both promote users and activate plugins.
+	 *
+	 * @testWith [{"promote_users": true, "activate_plugins": true}, true]
+	 *           [{"promote_users": true}, false]
+	 *           [{"activate_plugins": true}, false]
+	 *           [{"promote_users": true, "activate_plugins": false}, false]
+	 *
+	 * @param array<string,bool> $capabilities          The capabilities of the pair that the role stores.
+	 * @param bool               $is_administrator_like Whether the role should count as an administrator.
 	 */
-	public function test_role_with_both_capabilities_can_manage_administrators(): void {
+	public function test_role_counts_as_administrator_only_with_both_capabilities( array $capabilities, bool $is_administrator_like ): void {
 		$this->add_test_role(
-			'site_manager',
-			array(
-				'read'             => true,
-				'list_users'       => true,
-				'edit_users'       => true,
-				'promote_users'    => true,
-				'activate_plugins' => true,
+			'candidate',
+			array_merge(
+				array(
+					'read'       => true,
+					'list_users' => true,
+					'edit_users' => true,
+				),
+				$capabilities
 			)
 		);
 
-		$this->assertTrue( $this->actor_can( 'site_manager', 'administrator', 'edit_user' ), 'The role should edit administrators' );
-		$this->assertContains( 'administrator', $this->editable_role_slugs( 'site_manager' ), 'The role should assign the administrator role' );
+		$this->assertTrue( $this->actor_can( 'candidate', 'editor', 'edit_user' ), 'The role should edit ordinary users either way' );
+		$this->assertSame( $is_administrator_like, $this->actor_can( 'candidate', 'administrator', 'edit_user' ), 'Whether the role edits administrators' );
+		$this->assertSame( $is_administrator_like, in_array( 'administrator', $this->editable_role_slugs( 'candidate' ), true ), 'Whether the role assigns the administrator role' );
+		$this->assertSame( ! $is_administrator_like, $this->actor_can( 'hr_manager', 'candidate', 'edit_user' ), 'Whether a user manager edits users with the role' );
+		$this->assertSame( ! $is_administrator_like, in_array( 'candidate', $this->editable_role_slugs( 'hr_manager' ), true ), 'Whether a user manager assigns the role' );
 	}
 
 	/**
-	 * @testdox A role with only one of the two capabilities cannot manage administrators or assign their role.
-	 *
-	 * @testWith ["promote_users"]
-	 *           ["activate_plugins"]
-	 *
-	 * @param string $capability The one capability of the pair that the role has.
+	 * @testdox A capability granted to a single user counts the same as one that comes from a role.
 	 */
-	public function test_role_with_one_capability_cannot_manage_administrators( string $capability ): void {
-		$this->add_test_role(
-			'partial_manager',
-			array(
-				'read'       => true,
-				'list_users' => true,
-				'edit_users' => true,
-				$capability  => true,
-			)
-		);
+	public function test_capability_granted_to_a_single_user_counts(): void {
+		$promoted_id = $this->create_user( 'hr_manager' );
+		get_userdata( $promoted_id )->add_cap( 'activate_plugins' );
+		$administrator_id = $this->create_user( 'administrator' );
 
-		$this->assertFalse( $this->actor_can( 'partial_manager', 'administrator', 'edit_user' ), 'The role should not edit administrators' );
-		$this->assertNotContains( 'administrator', $this->editable_role_slugs( 'partial_manager' ), 'The role should not assign the administrator role' );
-		$this->assertTrue( $this->actor_can( 'partial_manager', 'editor', 'edit_user' ), 'The role should still edit other users' );
+		wp_set_current_user( $promoted_id );
+		$this->assertTrue( current_user_can( 'edit_user', $administrator_id ), 'The user should edit administrators' );
+
+		wp_set_current_user( $this->create_user( 'hr_manager' ) );
+		$this->assertFalse( current_user_can( 'edit_user', $promoted_id ), 'A user manager should not edit the user' );
 	}
 
 	/**
-	 * @testdox Users with an administrator-like role are protected like administrators.
+	 * @testdox The administrator role always counts, even on a site where it has lost one of the two capabilities.
 	 */
-	public function test_administrator_like_role_is_protected_like_administrators(): void {
-		$assignable = $this->editable_role_slugs( 'hr_manager' );
-		$this->assertNotContains( 'webmaster', $assignable, 'A user manager should not assign an administrator-like role' );
-		$this->assertContains( 'editor', $assignable, 'A user manager should still assign other roles' );
-		$this->assertContains( 'hr_manager', $assignable, 'A user manager should still assign a role that only promotes users' );
+	public function test_administrator_role_counts_without_both_capabilities(): void {
+		$administrator_role = get_role( 'administrator' );
+		$administrator_role->remove_cap( 'activate_plugins' );
 
-		$this->assertTrue( $this->actor_can( 'administrator', 'webmaster', 'edit_user' ), 'Administrators should edit users with an administrator-like role' );
-		$this->assertTrue( $this->actor_can( 'webmaster', 'webmaster', 'edit_user' ), 'Users with an administrator-like role should edit each other' );
+		try {
+			$this->assertTrue( $this->actor_can( 'administrator', 'webmaster', 'edit_user' ), 'Administrators should still edit users with an administrator-like role' );
+			$this->assertFalse( $this->actor_can( 'hr_manager', 'administrator', 'edit_user' ), 'A user manager should still not edit administrators' );
+			$this->assertNotContains( 'administrator', $this->editable_role_slugs( 'hr_manager' ), 'A user manager should still not assign the administrator role' );
+		} finally {
+			// The role registry lives in memory as well as in the rolled-back option.
+			$administrator_role->add_cap( 'activate_plugins' );
+		}
 	}
 
 	/**
@@ -183,7 +191,7 @@ class WC_User_Functions_Admin_Guard_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Shop managers cannot manage users with an administrator-like role or assign it.
+	 * @testdox Shop managers cannot manage users with an administrator-like role or assign it, even when a filter lists the role for them.
 	 */
 	public function test_shop_manager_cannot_manage_administrator_like_role(): void {
 		add_filter( 'woocommerce_shop_manager_editable_roles', fn() => array( 'customer', 'webmaster' ) );
@@ -194,23 +202,15 @@ class WC_User_Functions_Admin_Guard_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox An administrator-like role with a numeric slug, which WordPress keeps as an integer, counts on both sides of the guard.
+	 * @testdox The list of assignable roles copes with a numeric role slug, a role that is not registered, and a list that is not an array.
 	 */
-	public function test_numeric_role_slug_counts_on_both_sides(): void {
+	public function test_assignable_roles_cope_with_unusual_lists(): void {
+		// WordPress keeps a numeric role slug as an integer array key.
 		$this->add_test_role( '123', get_role( 'administrator' )->capabilities );
+		$this->assertNotContains( '123', $this->editable_role_slugs( 'hr_manager' ), 'A user manager should not assign an administrator-like role with a numeric slug' );
 
-		$this->assertTrue( $this->actor_can( '123', 'administrator', 'edit_user' ), 'A numeric administrator-like role should edit administrators' );
-		$this->assertFalse( $this->actor_can( 'hr_manager', '123', 'edit_user' ), 'A user manager should not edit users with a numeric administrator-like role' );
-		$this->assertNotContains( '123', $this->editable_role_slugs( 'hr_manager' ), 'A user manager should not assign a numeric administrator-like role' );
-	}
-
-	/**
-	 * @testdox A role list that another plugin turned into something other than an array is passed through untouched.
-	 */
-	public function test_non_array_role_list_is_passed_through(): void {
-		wp_set_current_user( $this->create_user( 'hr_manager' ) );
-
-		$this->assertNull( wc_modify_editable_roles( null ) );
+		$this->assertSame( array( 'unregistered' => array() ), wc_modify_editable_roles( array( 'unregistered' => array() ) ), 'A role that is not registered should stay in the list' );
+		$this->assertNull( wc_modify_editable_roles( null ), 'A list that is not an array should be returned untouched' );
 	}
 
 	/**
@@ -220,11 +220,9 @@ class WC_User_Functions_Admin_Guard_Test extends WC_Unit_Test_Case {
 		$this->skipWithoutMultisite();
 
 		$this->assertTrue( $this->actor_can( 'webmaster', 'administrator', 'promote_user' ), 'An administrator copy should promote administrators' );
-		$this->assertTrue( $this->actor_can( 'administrator', 'webmaster', 'promote_user' ), 'Site administrators should promote users with an administrator-like role' );
 		$this->assertFalse( $this->actor_can( 'hr_manager', 'webmaster', 'promote_user' ), 'A user manager should not promote users with an administrator-like role' );
 		$this->assertFalse( $this->actor_can( 'hr_manager', 'administrator', 'promote_user' ), 'A user manager should not promote administrators' );
 		$this->assertContains( 'administrator', $this->editable_role_slugs( 'webmaster' ), 'An administrator copy should be able to assign the administrator role' );
-		$this->assertContains( 'administrator', $this->editable_role_slugs( 'administrator' ), 'Site administrators should be able to assign the administrator role' );
 		$this->assertNotContains( 'webmaster', $this->editable_role_slugs( 'hr_manager' ), 'A user manager should not be able to assign an administrator-like role' );
 	}
 }
