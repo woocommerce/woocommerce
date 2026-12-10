@@ -11,6 +11,27 @@ use WC_Unit_Test_Case;
 
 class UsersTest extends WC_Unit_Test_Case {
 	/**
+	 * Custom roles added by the tests, removed again in tearDown.
+	 *
+	 * @var string[]
+	 */
+	private $added_roles = array();
+
+	/**
+	 * Tear down test fixtures.
+	 */
+	public function tearDown(): void {
+		try {
+			// The role registry lives in memory as well as in the rolled-back option, so drop the test roles explicitly.
+			foreach ( $this->added_roles as $role ) {
+				remove_role( $role );
+			}
+		} finally {
+			parent::tearDown();
+		}
+	}
+
+	/**
 	 * Within a multisite network, the same order IDs can be re-used across multiple blogs. This test describes our
 	 * management of this problem, in relation to our caching of the last order placed by each user.
 	 *
@@ -132,76 +153,108 @@ class UsersTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Only the administrator role is a user-management administrator role by default.
+	 * @testdox A user is a user-management administrator with the administrator role, or with both the promote_users and activate_plugins capabilities.
+	 *
+	 * @testWith ["administrator", true]
+	 *           ["both_capabilities", true]
+	 *           ["only_promote_users", false]
+	 *           ["only_activate_plugins", false]
+	 *           ["denied_activate_plugins", false]
+	 *           ["shop_manager", false]
+	 *
+	 * @param string $role     Role of the user.
+	 * @param bool   $expected Whether the user should count.
 	 */
-	public function test_get_user_management_administrator_roles_defaults_to_administrator(): void {
-		$this->assertSame( array( 'administrator' ), Users::get_user_management_administrator_roles() );
+	public function test_is_user_management_administrator_follows_role_capabilities( string $role, bool $expected ): void {
+		$this->add_user_management_test_roles();
+		$user_id = self::factory()->user->create( array( 'role' => $role ) );
+
+		$this->assertSame( $expected, Users::is_user_management_administrator( $user_id ), 'Checked by user ID' );
+		$this->assertSame( $expected, Users::is_user_management_administrator( get_userdata( $user_id ) ), 'Checked by user object' );
 	}
 
 	/**
-	 * @testdox The user-management administrator roles filter adds roles, ignores invalid entries and always keeps administrator.
+	 * @testdox A capability granted to a single user counts the same as one that comes from a role.
 	 */
-	public function test_get_user_management_administrator_roles_cleans_filtered_list(): void {
-		add_filter(
-			'woocommerce_user_management_administrator_roles',
-			fn() => array( 'editor', 'editor', 42, null, array( 'author' ), '' )
+	public function test_is_user_management_administrator_counts_user_capabilities(): void {
+		$this->add_user_management_test_roles();
+		$user = self::factory()->user->create_and_get( array( 'role' => 'only_promote_users' ) );
+
+		$user->add_cap( 'activate_plugins' );
+
+		$this->assertTrue( Users::is_user_management_administrator( $user->ID ) );
+	}
+
+	/**
+	 * @testdox A user that does not exist is not a user-management administrator.
+	 *
+	 * @testWith [0]
+	 *           [999999999]
+	 *
+	 * @param int $user_id ID that matches no user.
+	 */
+	public function test_is_user_management_administrator_is_false_for_missing_user( int $user_id ): void {
+		$this->assertFalse( Users::is_user_management_administrator( $user_id ) );
+	}
+
+	/**
+	 * @testdox The administrator role always counts, even on a site where it has lost one of the two capabilities.
+	 */
+	public function test_administrator_role_counts_without_both_capabilities(): void {
+		$administrator_role = get_role( 'administrator' );
+		$administrator_role->remove_cap( 'activate_plugins' );
+
+		try {
+			$admin_id = self::factory()->user->create( array( 'role' => 'administrator' ) );
+
+			$this->assertTrue( Users::is_user_management_administrator( $admin_id ), 'A user with the administrator role should count' );
+			$this->assertTrue( Users::is_user_management_administrator_role( 'administrator' ), 'The administrator role should count' );
+		} finally {
+			// The role registry lives in memory as well as in the rolled-back option.
+			$administrator_role->add_cap( 'activate_plugins' );
+		}
+	}
+
+	/**
+	 * @testdox A role is a user-management administrator role when it is the administrator role or has both capabilities.
+	 *
+	 * @testWith ["administrator", true]
+	 *           ["both_capabilities", true]
+	 *           ["only_promote_users", false]
+	 *           ["only_activate_plugins", false]
+	 *           ["denied_activate_plugins", false]
+	 *           ["role_that_does_not_exist", false]
+	 *
+	 * @param string $role     Role slug.
+	 * @param bool   $expected Whether the role should count.
+	 */
+	public function test_is_user_management_administrator_role( string $role, bool $expected ): void {
+		$this->add_user_management_test_roles();
+
+		$this->assertSame( $expected, Users::is_user_management_administrator_role( $role ) );
+	}
+
+	/**
+	 * Register roles that hold both, one or neither of the user-management administrator capabilities.
+	 */
+	private function add_user_management_test_roles(): void {
+		$roles = array(
+			'both_capabilities'       => array(
+				'promote_users'    => true,
+				'activate_plugins' => true,
+			),
+			'only_promote_users'      => array( 'promote_users' => true ),
+			'only_activate_plugins'   => array( 'activate_plugins' => true ),
+			'denied_activate_plugins' => array(
+				'promote_users'    => true,
+				'activate_plugins' => false,
+			),
 		);
 
-		$this->assertSame( array( 'administrator', 'editor' ), Users::get_user_management_administrator_roles(), 'Duplicates, non-strings and empty strings should be dropped, and administrator kept' );
-	}
-
-	/**
-	 * @testdox A filter that returns something other than an array leaves only administrator.
-	 */
-	public function test_get_user_management_administrator_roles_ignores_invalid_filter_result(): void {
-		add_filter( 'woocommerce_user_management_administrator_roles', fn() => 'editor' );
-
-		$this->assertSame( array( 'administrator' ), Users::get_user_management_administrator_roles() );
-	}
-
-	/**
-	 * @testdox A filter callback that checks the user-management administrator roles again gets the default list instead of recursing.
-	 */
-	public function test_get_user_management_administrator_roles_does_not_recurse(): void {
-		$depth       = 0;
-		$nested_seen = null;
-		add_filter(
-			'woocommerce_user_management_administrator_roles',
-			function ( $roles ) use ( &$depth, &$nested_seen ) {
-				++$depth;
-				if ( $depth > 3 ) {
-					return $roles;
-				}
-				$nested_seen = Users::get_user_management_administrator_roles();
-				$roles[]     = 'editor';
-				return $roles;
-			}
-		);
-
-		$outer = Users::get_user_management_administrator_roles();
-
-		$this->assertSame( 1, $depth, 'The filter should run once, not again from inside its own callback' );
-		$this->assertSame( array( 'administrator' ), $nested_seen, 'The nested call should get the default list' );
-		$this->assertSame( array( 'administrator', 'editor' ), $outer, 'The outer call should get the filtered list' );
-
-		$depth = 0;
-		Users::get_user_management_administrator_roles();
-		$this->assertSame( 1, $depth, 'The filter should run again on the next call, so the guard was released' );
-	}
-
-	/**
-	 * @testdox User-management administrator role checks follow the filtered role list.
-	 */
-	public function test_has_user_management_administrator_role(): void {
-		$admin  = self::factory()->user->create( array( 'role' => 'administrator' ) );
-		$editor = self::factory()->user->create( array( 'role' => 'editor' ) );
-
-		$this->assertTrue( Users::has_user_management_administrator_role( $admin ), 'Administrator' );
-		$this->assertFalse( Users::has_user_management_administrator_role( $editor ), 'Unlisted role' );
-
-		add_filter( 'woocommerce_user_management_administrator_roles', fn( $roles ) => array_merge( $roles, array( 'editor' ) ) );
-
-		$this->assertTrue( Users::has_user_management_administrator_role( $editor ), 'Listed role' );
+		foreach ( $roles as $role => $capabilities ) {
+			add_role( $role, $role, array_merge( array( 'read' => true ), $capabilities ) );
+			$this->added_roles[] = $role;
+		}
 	}
 
 	/**

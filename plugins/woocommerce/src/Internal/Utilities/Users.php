@@ -11,67 +11,11 @@ use WP_Error, WP_User;
  */
 class Users {
 	/**
-	 * Whether the user-management administrator roles filter is running, to stop callbacks that check user capabilities from recursing.
+	 * Check whether WooCommerce treats a user as an administrator when it protects administrator accounts.
 	 *
-	 * @var bool
-	 */
-	private static bool $filtering_user_management_administrator_roles = false;
-
-	/**
-	 * Get the roles that WooCommerce treats as administrators when it protects administrator accounts.
-	 *
-	 * Users with one of these roles can edit, delete and promote administrators and assign these roles. Other users
-	 * cannot do any of that to them. The list always includes `administrator`. Only user management is affected.
-	 *
-	 * @since 11.5.0
-	 *
-	 * @return string[] Role slugs.
-	 */
-	public static function get_user_management_administrator_roles(): array {
-		$default = array( 'administrator' );
-		if ( self::$filtering_user_management_administrator_roles ) {
-			return $default;
-		}
-
-		self::$filtering_user_management_administrator_roles = true;
-		try {
-			/**
-			 * Filters the roles that WooCommerce treats as administrators when it protects administrator accounts.
-			 *
-			 * By default, only administrators can edit, delete or promote administrators, or assign the administrator
-			 * role. Add a role here, such as a copy of the administrator role, to give its users the same rights and the
-			 * same protection: other users cannot edit or delete them, or assign the role. This only affects the user
-			 * management checks in `wc_modify_map_meta_cap()` and `wc_modify_editable_roles()`.
-			 *
-			 * The administrator role is always included. A callback that checks user capabilities while this filter
-			 * runs gets the default list.
-			 *
-			 * @since 11.5.0
-			 *
-			 * @param string[] $roles Role slugs. Default `array( 'administrator' )`.
-			 */
-			$roles = apply_filters( 'woocommerce_user_management_administrator_roles', $default );
-		} finally {
-			self::$filtering_user_management_administrator_roles = false;
-		}
-
-		if ( ! is_array( $roles ) ) {
-			return $default;
-		}
-
-		$roles = array_filter(
-			$roles,
-			fn( $role ) => is_string( $role ) && '' !== $role
-		);
-
-		return array_values( array_unique( array_merge( $default, $roles ) ) );
-	}
-
-	/**
-	 * Check whether a user has one of the user-management administrator roles.
-	 *
-	 * Accepts the same input as `wc_user_has_role()`. Unlike it, a numeric role slug such as `'123'` also matches,
-	 * because WordPress keeps it as the integer `123` in the user's roles.
+	 * True for users with the `administrator` role, and for users who can both promote users and activate plugins,
+	 * such as users with a copy of the administrator role. Only user management is affected. This reads the stored
+	 * capabilities, not `user_can()`, so it cannot recurse from inside a capability filter.
 	 *
 	 * @since 11.5.0
 	 *
@@ -79,23 +23,51 @@ class Users {
 	 *
 	 * @return bool
 	 */
-	public static function has_user_management_administrator_role( $user ): bool {
-		if ( ! is_object( $user ) ) {
+	public static function is_user_management_administrator( $user ): bool {
+		if ( ! $user instanceof WP_User ) {
 			$user = get_userdata( $user );
 		}
 
-		if ( ! $user || ! $user->exists() ) {
+		if ( ! $user instanceof WP_User || ! $user->exists() ) {
 			return false;
 		}
 
-		$user_roles = array_map( 'strval', $user->roles );
-		foreach ( self::get_user_management_administrator_roles() as $role ) {
-			if ( in_array( $role, $user_roles, true ) ) {
-				return true;
-			}
+		return in_array( 'administrator', $user->roles, true ) || self::has_user_management_administrator_capabilities( $user->allcaps );
+	}
+
+	/**
+	 * Check whether a role makes its users user-management administrators.
+	 *
+	 * True for the `administrator` role and for roles that can both promote users and activate plugins.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @param string $role Role slug.
+	 *
+	 * @return bool
+	 */
+	public static function is_user_management_administrator_role( string $role ): bool {
+		if ( 'administrator' === $role ) {
+			return true;
 		}
 
-		return false;
+		$role_object = get_role( $role );
+
+		return null !== $role_object && self::has_user_management_administrator_capabilities( $role_object->capabilities );
+	}
+
+	/**
+	 * Check whether a set of capabilities includes both promoting users and activating plugins.
+	 *
+	 * A role that can activate plugins can already turn WooCommerce off, so it loses nothing by the user-management
+	 * guard not applying to it. Promoting users alone is not enough: user manager roles keep the guard.
+	 *
+	 * @param array<string,bool> $capabilities Capabilities, as stored on a role or user.
+	 *
+	 * @return bool
+	 */
+	private static function has_user_management_administrator_capabilities( array $capabilities ): bool {
+		return ! empty( $capabilities['promote_users'] ) && ! empty( $capabilities['activate_plugins'] );
 	}
 
 	/**

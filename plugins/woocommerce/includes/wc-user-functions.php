@@ -690,18 +690,21 @@ add_filter( 'user_has_cap', 'wc_shop_manager_has_capability', 10, 4 );
 /**
  * Modify the list of editable roles to prevent non-admin adding admin users.
  *
- * The user-management administrator roles (see `Users::get_user_management_administrator_roles()`) are only assignable by users who have one of them.
+ * The administrator role, and roles that can both promote users and activate plugins, are only assignable by
+ * users who count as administrators here (see `Users::is_user_management_administrator()`).
  *
  * @param  array $roles Roles.
  * @return array
  */
 function wc_modify_editable_roles( $roles ) {
-	if ( is_multisite() && is_super_admin() ) {
+	if ( ! is_array( $roles ) || ( is_multisite() && is_super_admin() ) ) {
 		return $roles;
 	}
-	if ( ! Users::has_user_management_administrator_role( wp_get_current_user() ) ) {
-		foreach ( Users::get_user_management_administrator_roles() as $administrator_role ) {
-			unset( $roles[ $administrator_role ] );
+	if ( ! Users::is_user_management_administrator( wp_get_current_user() ) ) {
+		foreach ( array_keys( $roles ) as $role ) {
+			if ( Users::is_user_management_administrator_role( (string) $role ) ) {
+				unset( $roles[ $role ] );
+			}
 		}
 
 		if ( wc_current_user_has_role( 'shop_manager' ) ) {
@@ -717,8 +720,8 @@ add_filter( 'editable_roles', 'wc_modify_editable_roles' );
 /**
  * Modify capabilities to prevent non-admin users editing admin users.
  *
- * $args[0] will be the user being edited in this case. Users with a user-management administrator role
- * (see `Users::get_user_management_administrator_roles()`) count as administrators on both sides of the check.
+ * $args[0] will be the user being edited in this case. Users who can both promote users and activate plugins
+ * count as administrators on both sides of the check (see `Users::is_user_management_administrator()`).
  *
  * @param  array  $caps    Array of caps.
  * @param  string $cap     Name of the cap we are checking.
@@ -737,8 +740,8 @@ function wc_modify_map_meta_cap( $caps, $cap, $user_id, $args ) {
 		case 'delete_user':
 			if ( ! isset( $args[0] ) || $args[0] === $user_id ) {
 				break;
-			} elseif ( ! Users::has_user_management_administrator_role( wp_get_current_user() ) ) {
-				if ( Users::has_user_management_administrator_role( $args[0] ) ) {
+			} elseif ( ! Users::is_user_management_administrator( wp_get_current_user() ) ) {
+				if ( Users::is_user_management_administrator( $args[0] ) ) {
 					$caps[] = 'do_not_allow';
 				} elseif ( wc_current_user_has_role( 'shop_manager' ) ) {
 					// Shop managers can only edit customer info.

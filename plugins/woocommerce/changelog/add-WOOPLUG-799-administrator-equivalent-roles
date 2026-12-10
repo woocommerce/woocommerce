@@ -1,4 +1,4 @@
 Significance: minor
-Type: add
+Type: fix
 
-Add a filter that lets custom roles, such as a copy of the administrator role, manage administrator accounts.
+Let custom roles that can promote users and activate plugins, such as a copy of the administrator role, manage administrator accounts.
