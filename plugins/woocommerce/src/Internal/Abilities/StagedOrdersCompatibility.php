@@ -148,7 +148,7 @@ class StagedOrdersCompatibility implements RegisterHooksInterface {
 			$this->render_notice(
 				'warning',
 				__( 'AI agents can’t change orders', 'woocommerce' ),
-				__( 'These active extensions haven’t confirmed that they support order changes by AI agents. You can turn order changes on anyway: when an agent changes an order, these extensions won’t take part, so anything they add to an order, like fees or store credit, won’t be applied.', 'woocommerce' ),
+				__( 'These active extensions haven’t confirmed that they support order changes by AI agents. You can turn order changes on anyway, but these extensions may not work as expected when an agent changes an order. Anything they add while the order is calculated, like fees or store credit, won’t be applied, and other parts of them may not handle the change correctly.', 'woocommerce' ),
 				$plugins['unknown'],
 				__( 'Compatibility not declared', 'woocommerce' ),
 				true
@@ -160,7 +160,7 @@ class StagedOrdersCompatibility implements RegisterHooksInterface {
 			$this->render_notice(
 				'info',
 				__( 'AI agents can change orders', 'woocommerce' ),
-				__( 'You turned order changes on anyway. When an agent changes an order, these extensions don’t take part, so anything they add to an order, like fees or store credit, isn’t applied.', 'woocommerce' ),
+				__( 'You turned order changes on anyway. These extensions may not work as expected when an agent changes an order. Anything they add while the order is calculated, like fees or store credit, isn’t applied.', 'woocommerce' ),
 				$plugins['unknown'],
 				__( 'Compatibility not declared', 'woocommerce' ),
 				false
