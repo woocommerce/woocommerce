@@ -3,6 +3,7 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Tests\Internal\StoreApi\Predictability;
 
+use Automattic\WooCommerce\Enums\ProductStatus;
 use Automattic\WooCommerce\Internal\StoreApi\Predictability\Model;
 use Automattic\WooCommerce\Internal\StoreApi\Predictability\PredictableValues;
 use Automattic\WooCommerce\StoreApi\Schemas\ExtendSchema;
@@ -130,6 +131,7 @@ class PredictableValuesTest extends \WC_Unit_Test_Case {
 			'a filter of every setting read'               => array( 'pre_option', $unchanged, array( 'items', 'items.*.quantity', 'items_count' ), self::ALL_KINDS ),
 			'a response filter that acts on other routes'  => array( 'rest_post_dispatch', $unchanged, $all, self::ALL_KINDS ),
 			'floatval in place of intval on stock amounts' => array( 'woocommerce_stock_amount', 'floatval', $quantity, self::ALL_KINDS ),
+			'a capability filter, as membership plugins add' => array( 'map_meta_cap', $unchanged, array(), self::ALL_KINDS ),
 		);
 	}
 
@@ -302,6 +304,61 @@ class PredictableValuesTest extends \WC_Unit_Test_Case {
 		$answer = $this->answer();
 
 		$stripped = array( 'items', 'items.*.quantity', 'items_count' );
+		$this->assertSame( $this->formula_values( self::ALL_KINDS, $stripped, self::ALL_KINDS ), $this->normalize( $answer['properties'] ) );
+		$this->assertSame( $this->formula_values( self::ADD_KINDS, $stripped, self::ADD_KINDS ), $this->normalize( $answer['productTypes']['simple'] ) );
+		$this->assertSame( array( $key ), array_keys( $answer['lines'] ) );
+		$expected = $this->formula_values( self::ALL_KINDS, $stripped, array( 'add_new', 'add_existing', 'update' ) );
+		$this->assertSame( $expected, $this->normalize( $answer['lines'][ $key ] ) );
+	}
+
+	/**
+	 * Lines that a user who can edit products keeps in their cart although the product is not published.
+	 *
+	 * @return array
+	 */
+	public function provide_unpublished_lines(): array {
+		return array(
+			'a draft product'                         => array( 'unpublished', null ),
+			'a variation of a draft variable product' => array( 'variable', 'small' ),
+		);
+	}
+
+	/**
+	 * @testdox A line whose product, or the product it belongs to, is not published takes items and items_count out of every change except its own removal: $role.
+	 * @dataProvider provide_unpublished_lines
+	 *
+	 * @param string      $role      The store's product that is not published.
+	 * @param string|null $variation The variation of it the line holds, if any.
+	 */
+	public function test_a_line_of_an_unpublished_product_lists_only_its_own_removal( string $role, ?string $variation ): void {
+		$product = $this->store->products[ $role ];
+		$product->set_status( ProductStatus::DRAFT );
+		$product->save();
+		$this->harness->new_client( 'cookie', self::factory()->user->create( array( 'role' => 'shop_manager' ) ) );
+		$this->harness->request( 'GET', '/cart' );
+		$this->harness->request(
+			'POST',
+			'/cart/add-item',
+			array(
+				'id'       => $this->store->products['simple']->get_id(),
+				'quantity' => 1,
+			)
+		);
+		$this->harness->request(
+			'POST',
+			'/cart/add-item',
+			array(
+				'id'       => $product->get_id(),
+				'quantity' => 1,
+			) + ( $variation ? array( 'variation' => $this->store->variations[ $variation ] ) : array() )
+		);
+		$cart = $this->harness_cart();
+		$key  = current( array_diff( array_column( $cart['items'], 'key' ), array( $this->store->key_of( $cart, $this->store->products['simple']->get_id() ) ) ) );
+
+		$answer = $this->answer();
+
+		$this->assertCount( 2, $cart['items'], 'The cart keeps the line of the product that is not published.' );
+		$stripped = array( 'items', 'items_count' );
 		$this->assertSame( $this->formula_values( self::ALL_KINDS, $stripped, self::ALL_KINDS ), $this->normalize( $answer['properties'] ) );
 		$this->assertSame( $this->formula_values( self::ADD_KINDS, $stripped, self::ADD_KINDS ), $this->normalize( $answer['productTypes']['simple'] ) );
 		$this->assertSame( array( $key ), array_keys( $answer['lines'] ) );
