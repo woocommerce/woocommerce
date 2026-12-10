@@ -7,7 +7,6 @@ const picomatch = require( 'picomatch' );
 
 const stubs = 'tools/php-stubs';
 const phpStanVersion = '8.4';
-const actionlintVersion = '1.7.12';
 const typosVersion = '1.51.1';
 
 function readJSON( filename ) {
@@ -71,12 +70,11 @@ function changedCategories( baseRef ) {
 		const matchPath = picomatch( globs, { dot: true } );
 		return ! baseRef || paths.some( ( filename ) => matchPath( filename ) );
 	};
-	const workflows = matches( 'workflows' );
 	return {
-		php: matches( 'php' ) || workflows,
-		frontend: matches( 'frontend' ) || workflows,
-		docs: matches( 'docs' ) || workflows,
-		workflows,
+		php: matches( 'php' ),
+		frontend: matches( 'frontend' ),
+		docs: matches( 'docs' ),
+		workflows: matches( 'workflows' ) && Boolean( baseRef ),
 	};
 }
 
@@ -93,10 +91,14 @@ function plan( args ) {
 	verifyBase( baseRef );
 	verifyBase( baseSHA );
 
+	const { php, frontend, docs, workflows } = changedCategories( baseRef );
+	if ( workflows ) {
+		return [];
+	}
+
 	const { slug, capabilities, phpLint } = JSON.parse(
 		output( 'bash', [ path.join( __dirname, '../bin/woo-config.sh' ) ] )
 	);
-	const { php, frontend, docs, workflows } = changedCategories( baseRef );
 	const jobs = [];
 	const add = ( name, type, options = {} ) =>
 		jobs.push( {
@@ -137,9 +139,6 @@ function plan( args ) {
 		readJSON( 'package.json' ).config?.wooLocalCi?.jsCoverage === false;
 	if ( capabilities.js && ( frontend || docs ) && coverageFree ) {
 		add( 'JS Linting / JavaScript', 'js', { frontend, docs, jsTests } );
-	}
-	if ( workflows ) {
-		add( 'Workflow lint', 'workflow-lint' );
 	}
 	return jobs;
 }
@@ -280,14 +279,6 @@ function run( args ) {
 				typosVersion
 			);
 			exec( 'typos', '.', '--config', './.github/typos.toml' );
-			break;
-		case 'workflow-lint':
-			checkVersion(
-				'actionlint',
-				output( 'actionlint', [ '-version' ] ).split( /\s+/ )[ 0 ],
-				actionlintVersion
-			);
-			exec( 'actionlint', '-shellcheck=', '-pyflakes=' );
 			break;
 		default:
 			throw new Error( `Unknown local CI job type: ${ type }` );

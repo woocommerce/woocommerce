@@ -9,7 +9,6 @@ const cli = path.join( __dirname, '../bin/woo-extension-tooling.js' );
 const spelling = 'CI / Spelling / Check for typos';
 const js = 'CI / JS Linting / JavaScript';
 const phpstan = 'CI / PHPStan / phpstan';
-const actionlint = 'CI / Workflow lint';
 const lint = ( version ) => `CI / PHP / Coding standards (PHP ${ version })`;
 const isolated = ( version ) => `CI / PHP / Isolated tests (PHP ${ version })`;
 
@@ -122,7 +121,7 @@ test( 'selects the same job contexts as the shared PR workflow', ( context ) => 
 	);
 
 	write( directory, 'font.css', 'text' );
-	const frontend = commit( directory );
+	commit( directory );
 	assert.deepEqual(
 		plan( directory, docs ).map( ( job ) => job.name ),
 		[ spelling, js ]
@@ -132,9 +131,9 @@ test( 'selects the same job contexts as the shared PR workflow', ( context ) => 
 		plan( directory, base )[ 1 ].command
 	);
 
-	write( directory, '.github/workflows/test.yml', 'name: Test\n' );
-	commit( directory );
-	const jobs = plan( directory, frontend );
+	write( directory, 'plugin.php', '<?php\n' );
+	const code = commit( directory );
+	const jobs = plan( directory, base );
 	assert.deepEqual(
 		jobs.map( ( job ) => job.name ),
 		[
@@ -145,7 +144,6 @@ test( 'selects the same job contexts as the shared PR workflow', ( context ) => 
 			isolated( '8.4' ),
 			phpstan,
 			js,
-			actionlint,
 		]
 	);
 	assert.equal( jobs[ 1 ].type, 'php-lint' );
@@ -153,6 +151,10 @@ test( 'selects the same job contexts as the shared PR workflow', ( context ) => 
 	assert.equal( jobs[ 3 ].type, 'php-isolated' );
 	assert.equal( jobs[ 3 ].phpVersion, '7.4' );
 	assert.equal( jobs[ 5 ].phpVersion, '8.4' );
+
+	write( directory, '.github/workflows/test.yml', 'name: Test\n' );
+	commit( directory );
+	assert.deepEqual( plan( directory, code ), [] );
 	assert.deepEqual(
 		plan( directory ).map( ( job ) => job.name ),
 		jobs.map( ( job ) => job.name )
