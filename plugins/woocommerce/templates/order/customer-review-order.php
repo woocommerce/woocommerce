@@ -6,7 +6,7 @@
  *
  * @see https://woocommerce.com/document/template-structure/
  * @package WooCommerce\Templates
- * @version 11.4.0
+ * @version 11.5.0
  *
  * @var WC_Order $order Order being reviewed.
  */
@@ -117,7 +117,7 @@ $meta_tag = wp_is_block_theme() ? 'address' : 'p';
 					<?php esc_html_e( "Don't see all your products?", 'woocommerce' ); ?>
 				</p>
 				<p class="woocommerce-review-order__notice-text">
-					<?php esc_html_e( 'Some products may not be available for review because the store has disabled reviews for them.', 'woocommerce' ); ?>
+					<?php esc_html_e( 'Some products are not open for reviews right now.', 'woocommerce' ); ?>
 				</p>
 			</div>
 			<button
@@ -133,8 +133,8 @@ $meta_tag = wp_is_block_theme() ? 'address' : 'p';
 	<form
 		class="woocommerce-review-order__form"
 		method="post"
-		action="<?php echo esc_url( admin_url( 'admin-ajax.php' ) ); ?>"
-		data-ajax-url="<?php echo esc_url( admin_url( 'admin-ajax.php' ) ); ?>"
+		action="<?php echo esc_url( WC_AJAX::get_endpoint( 'woocommerce_submit_order_reviews' ) ); ?>"
+		data-ajax-url="<?php echo esc_url( WC_AJAX::get_endpoint( 'woocommerce_submit_order_reviews' ) ); ?>"
 		novalidate
 	>
 		<input type="hidden" name="action" value="<?php echo esc_attr( 'woocommerce_submit_order_reviews' ); ?>" />

@@ -265,6 +265,18 @@ class ItemEligibility {
 	}
 
 	/**
+	 * Whether `wp_handle_comment_submission()` would accept a new review for the product.
+	 *
+	 * @param int $product_id Parent product id.
+	 * @return bool
+	 */
+	private static function accepts_reviews( int $product_id ): bool {
+		return comments_open( $product_id )
+			&& 'publish' === get_post_status( $product_id )
+			&& ! post_password_required( $product_id );
+	}
+
+	/**
 	 * Decide how an order line item should render on the Review Order page.
 	 *
 	 * Returns one of the STATUS_* constants plus the matched comment (when
@@ -286,7 +298,7 @@ class ItemEligibility {
 			'variation_id' => $variation_id,
 		);
 
-		if ( $product_id <= 0 || ! comments_open( $product_id ) ) {
+		if ( $product_id <= 0 || ! self::accepts_reviews( $product_id ) ) {
 			$result['status'] = self::STATUS_SKIP;
 			return $result;
 		}
