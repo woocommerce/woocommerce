@@ -1468,6 +1468,40 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should recheck a variation whose post parent is not a product against the variation itself.
+	 */
+	public function test_update_rechecks_a_variation_with_a_non_product_parent_against_itself(): void {
+		$user_id   = $this->create_user_with_caps( array( 'read_private_products', 'edit_products', 'edit_published_products', 'edit_pages', 'edit_published_pages' ) );
+		$page_id   = self::factory()->post->create(
+			array(
+				'post_type'   => 'page',
+				'post_status' => 'publish',
+				'post_author' => $user_id,
+			)
+		);
+		$variation = WC_Helper_Product::create_variation_product()->get_children()[0];
+		wp_update_post(
+			array(
+				'ID'          => $variation,
+				'post_parent' => $page_id,
+				'post_author' => self::$administrator_id,
+			)
+		);
+		wp_set_current_user( $user_id );
+
+		$result = wp_get_ability( 'woocommerce/product-update' )->execute(
+			array(
+				'id'            => $variation,
+				'regular_price' => '12',
+			)
+		);
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'woocommerce_ability_product_forbidden', $result->get_error_code() );
+		$this->assertNotSame( '12', wc_get_product( $variation )->get_regular_price(), 'The variation should not be changed.' );
+	}
+
+	/**
 	 * Reserve an ID that is no product yet, and create a published product of
 	 * another author there once the permission check has passed. A variable
 	 * product gets one variation, at the next ID.

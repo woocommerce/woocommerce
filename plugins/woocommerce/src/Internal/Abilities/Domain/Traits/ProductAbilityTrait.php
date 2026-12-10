@@ -893,7 +893,11 @@ trait ProductAbilityTrait {
 	 * @return null|\WP_Error
 	 */
 	protected static function recheck_product_permission( \WC_Product $product, string $context ): ?\WP_Error {
-		if ( wc_rest_check_post_permissions( 'product', $context, self::get_product_permission_id( $product->get_id() ) ) ) {
+		// The data store clears a variation's parent ID when its post parent is not a product.
+		$parent_id     = $product instanceof \WC_Product_Variation ? $product->get_parent_id( 'edit' ) : 0;
+		$permission_id = $parent_id > 0 ? $parent_id : $product->get_id();
+
+		if ( wc_rest_check_post_permissions( 'product', $context, $permission_id ) ) {
 			return null;
 		}
 
