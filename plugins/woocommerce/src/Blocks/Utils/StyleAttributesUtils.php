@@ -115,6 +115,9 @@ class StyleAttributesUtils {
 		);
 		foreach ( $presets as $attribute => list( $group, $property, $preset ) ) {
 			if ( ! empty( $attributes[ $attribute ] ) && is_string( $attributes[ $attribute ] ) ) {
+				if ( ! is_array( $style[ $group ] ?? null ) ) {
+					$style[ $group ] = array();
+				}
 				$style[ $group ][ $property ] = 'var:preset|' . $preset . '|' . $attributes[ $attribute ];
 			}
 		}

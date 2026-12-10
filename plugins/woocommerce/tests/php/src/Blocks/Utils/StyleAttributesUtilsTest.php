@@ -157,6 +157,20 @@ class StyleAttributesUtilsTest extends WC_Unit_Test_Case {
 				array( 'has-text-align-center', 'alignwide' ),
 				array(),
 			),
+			'presets with malformed style groups'        => array(
+				array(
+					'textColor'   => 'contrast',
+					'fontSize'    => 'small',
+					'borderColor' => 'contrast',
+					'style'       => array(
+						'color'      => 'invalid',
+						'typography' => 'invalid',
+						'border'     => 'invalid',
+					),
+				),
+				array( 'has-text-color', 'has-contrast-color', 'has-small-font-size', 'has-font-size', 'has-border-color', 'has-contrast-border-color' ),
+				array(),
+			),
 		);
 	}
 }
