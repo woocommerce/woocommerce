@@ -86,6 +86,45 @@ describe( 'fulfillments importer script', () => {
 		expect( screen.getByRole( 'dialog' ) ).toBeInTheDocument();
 	} );
 
+	it.each( [
+		[ 'is-open', 1 ],
+		[ 'is-closed', 0 ],
+	] )(
+		'opens the wizard, sending Escape to the drawer only when it is open (%s)',
+		( drawerState, escapes ) => {
+			document.body.innerHTML =
+				ORDERS_HEADING +
+				MOUNT_POINT +
+				`<div class="woocommerce-fulfillment-drawer__panel ${ drawerState }"></div>`;
+			const act = loadScript();
+			const onKeyDown = jest.fn();
+			document.addEventListener( 'keydown', onKeyDown );
+
+			act( () => getImportButton().click() );
+			document.removeEventListener( 'keydown', onKeyDown );
+
+			expect( onKeyDown ).toHaveBeenCalledTimes( escapes );
+			if ( escapes ) {
+				expect( onKeyDown.mock.calls[ 0 ][ 0 ].key ).toBe( 'Escape' );
+			}
+			expect( screen.getByRole( 'dialog' ) ).toBeInTheDocument();
+		}
+	);
+
+	it( 'focuses the button on close, even when focus was returned elsewhere', () => {
+		document.body.innerHTML =
+			ORDERS_HEADING + MOUNT_POINT + '<button>Order row</button>';
+		const act = loadScript();
+		act( () => getImportButton().click() );
+		screen.getByRole( 'button', { name: 'Order row' } ).focus();
+
+		act( () =>
+			screen.getByRole( 'button', { name: 'Close wizard' } ).click()
+		);
+
+		expect( getImportButton() ).toHaveFocus();
+	} );
+
 	it( 'opens the wizard on load when the server asks for it', () => {
 		window.wcFulfillmentsImporterSettings = {
 			importRoute: '/wc/v3/fulfillments/import',

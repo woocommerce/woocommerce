@@ -1,0 +1,4 @@
+Significance: minor
+Type: add
+
+Pass the email post to the preview personalizer context filter and document the preview context and hooks.
