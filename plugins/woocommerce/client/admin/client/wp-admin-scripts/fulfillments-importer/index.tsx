@@ -15,6 +15,20 @@ interface Props {
 	buttonSlot: HTMLElement | null;
 }
 
+// The fulfillments drawer sits above the wizard, so close it first. Escape
+// closes it even while its order is still loading.
+function closeFulfillmentDrawer(): void {
+	if (
+		document.querySelector(
+			'.woocommerce-fulfillment-drawer__panel.is-open'
+		)
+	) {
+		document.dispatchEvent(
+			new KeyboardEvent( 'keydown', { key: 'Escape' } )
+		);
+	}
+}
+
 const FulfillmentsImporter: React.FC< Props > = ( { buttonSlot } ) => {
 	// "Run Importer" under Tools > Import lands on the orders list with the
 	// wizard open. wp_localize_script sends that flag as '1'.
@@ -22,20 +36,16 @@ const FulfillmentsImporter: React.FC< Props > = ( { buttonSlot } ) => {
 		window.wcFulfillmentsImporterSettings?.autoOpen === '1'
 	);
 
-	// A closed wizard gives focus back to the button that opened it. A wizard
-	// that opened with the page has no such button, so focus is set here.
+	// A closed wizard always gives focus to the button. The window's own focus
+	// return is not enough: a wizard that opened with the page has nowhere to
+	// return to, and a drawer closed on open leaves it on the order row.
 	const buttonRef = useRef< HTMLButtonElement >( null );
 	const wasOpenRef = useRef( isOpen );
 	useEffect( () => {
 		const justClosed = wasOpenRef.current && ! isOpen;
 		wasOpenRef.current = isOpen;
-		const button = buttonRef.current;
-		if (
-			justClosed &&
-			button &&
-			button.ownerDocument.activeElement === button.ownerDocument.body
-		) {
-			button.focus();
+		if ( justClosed ) {
+			buttonRef.current?.focus();
 		}
 	}, [ isOpen ] );
 
@@ -47,7 +57,10 @@ const FulfillmentsImporter: React.FC< Props > = ( { buttonSlot } ) => {
 							ref={ buttonRef }
 							type="button"
 							className="page-title-action wc-fulfillment-import-trigger"
-							onClick={ () => setIsOpen( true ) }
+							onClick={ () => {
+								closeFulfillmentDrawer();
+								setIsOpen( true );
+							} }
 						>
 							{ __( 'Import fulfillments', 'woocommerce' ) }
 						</button>,
