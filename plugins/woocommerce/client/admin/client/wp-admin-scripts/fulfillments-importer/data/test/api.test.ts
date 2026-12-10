@@ -101,7 +101,6 @@ describe( 'request source header', () => {
 		mockedApiFetch.mockResolvedValue( {} );
 	} );
 
-	// The server reads this header to tell the wizard from other API clients in its Tracks events.
 	it.each( [
 		[
 			'prepare',

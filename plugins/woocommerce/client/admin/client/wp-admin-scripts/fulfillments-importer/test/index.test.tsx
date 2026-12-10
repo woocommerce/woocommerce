@@ -94,6 +94,15 @@ describe( 'fulfillments importer script', () => {
 			'fulfillment_import_opened',
 			{ source: 'tools_import' }
 		);
+
+		// A later click is counted as a click, not as another open on load.
+		act( () => getImportButton().click() );
+
+		expect( mockRecordEvent ).toHaveBeenCalledTimes( 2 );
+		expect( mockRecordEvent ).toHaveBeenLastCalledWith(
+			'fulfillment_import_opened',
+			{ source: 'orders_list' }
+		);
 	} );
 
 	it( 'records no opened event when the wizard stays closed on load', () => {

@@ -14,6 +14,7 @@ import './style.scss';
 
 interface Props {
 	buttonSlot: HTMLElement | null;
+	openOnLoad: boolean;
 }
 
 // The fulfillments drawer sits above the wizard, so close it first. Escape
@@ -30,30 +31,17 @@ function closeFulfillmentDrawer(): void {
 	}
 }
 
-const FulfillmentsImporter: React.FC< Props > = ( { buttonSlot } ) => {
-	// "Run Importer" under Tools > Import lands on the orders list with the
-	// wizard open. wp_localize_script sends that flag as '1'.
-	const [ isOpen, setIsOpen ] = useState(
-		window.wcFulfillmentsImporterSettings?.autoOpen === '1'
-	);
+const FulfillmentsImporter: React.FC< Props > = ( {
+	buttonSlot,
+	openOnLoad,
+} ) => {
+	const [ isOpen, setIsOpen ] = useState( openOnLoad );
 
 	// A closed wizard always gives focus to the button. The window's own focus
 	// return is not enough: a wizard that opened with the page has nowhere to
 	// return to, and a drawer closed on open leaves it on the order row.
 	const buttonRef = useRef< HTMLButtonElement >( null );
 	const wasOpenRef = useRef( isOpen );
-
-	// The first value of isOpen never changes, so this counts the open on load
-	// once. The button counts its own opens.
-	const openedOnLoad = useRef( isOpen ).current;
-	useEffect( () => {
-		if ( openedOnLoad ) {
-			recordEvent( 'fulfillment_import_opened', {
-				source: 'tools_import',
-			} );
-		}
-	}, [ openedOnLoad ] );
-
 	useEffect( () => {
 		const justClosed = wasOpenRef.current && ! isOpen;
 		wasOpenRef.current = isOpen;
@@ -108,7 +96,17 @@ if ( container ) {
 		addOrderLink.after( buttonSlot );
 	}
 
+	// "Run Importer" under Tools > Import lands on the orders list with the
+	// wizard open. wp_localize_script sends that flag as '1'.
+	const openOnLoad = window.wcFulfillmentsImporterSettings?.autoOpen === '1';
+	if ( openOnLoad ) {
+		recordEvent( 'fulfillment_import_opened', { source: 'tools_import' } );
+	}
+
 	createRoot( container ).render(
-		<FulfillmentsImporter buttonSlot={ buttonSlot } />
+		<FulfillmentsImporter
+			buttonSlot={ buttonSlot }
+			openOnLoad={ openOnLoad }
+		/>
 	);
 }
