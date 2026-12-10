@@ -803,9 +803,7 @@ class Checkout extends AbstractCartRoute {
 	private function get_repeat_submit_response( \WC_Order $order, \WP_REST_Request $request ) { // phpcs:ignore Squiz.Commenting.FunctionComment.IncorrectTypeHint
 		PaymentRecovery::record_repeat_submit( $order );
 
-		$payment_result = new PaymentResult( 'success' );
-		$payment_result->set_redirect_url( $order->get_checkout_order_received_url() );
-		$payment_result->set_payment_details( array( 'redirect' => $payment_result->get_redirect_url() ) );
+		$payment_result = $this->get_order_received_payment_result( $order );
 
 		wc_log_order_step(
 			'[Store API #2A] Repeat submit for an order that moved past payment, sending to the order received page',
