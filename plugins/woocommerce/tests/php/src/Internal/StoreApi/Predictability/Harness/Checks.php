@@ -20,6 +20,21 @@ class Checks {
 	const MODEL_FILE = 'plugins/woocommerce/src/Internal/StoreApi/Predictability/model-data.php';
 
 	/**
+	 * The extension registry's endpoints that cart responses run.
+	 *
+	 * @var string[]
+	 */
+	const REGISTRY_ENDPOINTS = array( 'cart', 'cart-item' );
+
+	/**
+	 * The kinds of line the model's line rules name: a line of another product class, and a line whose product, or
+	 * the product it belongs to, is not published.
+	 *
+	 * @var string[]
+	 */
+	const LINE_RULES = array( 'other_class', 'unpublished' );
+
+	/**
 	 * How to choose values, for messages.
 	 *
 	 * @var string
@@ -166,9 +181,11 @@ class Checks {
 	}
 
 	/**
-	 * The static check: every hook and setting written with a literal name in a WooCommerce function that the traced
-	 * requests ran, at a call site no traced request reached, is known in every route and kind in which the function
-	 * ran; and every pluggable function WooCommerce defines that such a function calls is known there.
+	 * The static check: every hook and setting whose name the source gives, as a literal or a class constant, in a
+	 * WooCommerce function that the traced requests ran, at a call site no traced request reached, is known in every
+	 * route and kind in which the function ran. A name built at run time from literal and other parts must be fitted
+	 * there by a hook, setting or family the model knows. Every pluggable function WooCommerce defines that such a
+	 * function calls is known there too.
 	 *
 	 * @param TraceRecorder $recorder  Recorder holding the trace.
 	 * @param array         $pluggable The pluggable functions WooCommerce defines: name => "file:line".
@@ -200,6 +217,33 @@ class Checks {
 						if ( ! $this->knows( $entry, $context ) ) {
 							$unknown[ $group . '|' . $name ][ $function ]['lines']      = $unreached;
 							$unknown[ $group . '|' . $name ][ $function ]['contexts'][] = $context;
+						}
+					}
+				}
+			}
+			foreach ( array(
+				'hooks'    => $references['hook_patterns'],
+				'settings' => $references['setting_patterns'],
+			) as $group => $patterns ) {
+				foreach ( $patterns as $pattern => $lines ) {
+					$unreached = array_filter(
+						$lines,
+						function ( $line ) use ( $recorder, $file ) {
+							return ! isset( $recorder->reached[ $file . ':' . $line ] );
+						}
+					);
+					if ( ! $unreached ) {
+						continue;
+					}
+					$fitting = $this->fitting_entries( $group, (string) $pattern );
+					foreach ( $contexts as $context ) {
+						$known = false;
+						foreach ( $fitting as $entry ) {
+							$known = $known || $this->knows( $entry, $context );
+						}
+						if ( ! $known ) {
+							$unknown[ $group . ' pattern|' . $pattern ][ $function ]['lines']      = $unreached;
+							$unknown[ $group . ' pattern|' . $pattern ][ $function ]['contexts'][] = $context;
 						}
 					}
 				}
@@ -243,6 +287,21 @@ class Checks {
 					$name,
 					substr( $pluggable[ $name ], 0, (int) strrpos( $pluggable[ $name ], ':' ) ),
 					$this->php_list( $where )
+				);
+				continue;
+			}
+			if ( false !== strpos( $group, ' pattern' ) ) {
+				$group      = strtok( $group, ' ' );
+				$messages[] = sprintf(
+					"%s named like \"%s\" (\"*\" is a part only known at run time) is written in %s. No traced request reached it there, and the model knows no %s that fits it in those routes and kinds.\n  Add the names the code builds there to \"%s\" in %s, or a family that covers them, with these routes and kinds:\n    '<name>' => array( 'in' => %s ),\n  %s",
+					'hooks' === $group ? 'A hook' : 'A setting',
+					$name,
+					implode( '; ', $seen ),
+					'hooks' === $group ? 'hook' : 'setting',
+					$group,
+					self::MODEL_FILE,
+					$this->php_list( $where ),
+					self::VALUES_HELP
 				);
 				continue;
 			}
@@ -338,7 +397,7 @@ class Checks {
 	 */
 	public function registry( array $registrations ): array {
 		$messages = array();
-		foreach ( array_keys( $this->model['registry']['endpoints'] ) as $endpoint ) {
+		foreach ( self::REGISTRY_ENDPOINTS as $endpoint ) {
 			foreach ( $registrations[ $endpoint ] ?? array() as $namespace => $registration ) {
 				$callbacks = array_filter( array( $registration['data_callback'] ?? null, $registration['schema_callback'] ?? null ) );
 				$origins   = array_map(
@@ -356,7 +415,7 @@ class Checks {
 					}
 				}
 				$messages[] = sprintf(
-					"WooCommerce registers data for the \"%s\" endpoint of the Store API's extension registry under the namespace \"%s\", and the model does not list it.\n  Add it to \"registry\" \"registrations\" in %s:\n    array( 'endpoint' => '%s', 'namespace' => '%s' ),\n  Its callbacks feed only the \"extensions\" field. If they come to feed a line value, list that value in the endpoint's entry under \"endpoints\".",
+					"WooCommerce registers data for the \"%s\" endpoint of the Store API's extension registry under the namespace \"%s\", and the model does not list it.\n  Add it to \"registry\" \"registrations\" in %s:\n    array( 'endpoint' => '%s', 'namespace' => '%s' ),\n  Its callbacks feed only the \"extensions\" field, which no list holds.",
 					$endpoint,
 					$namespace,
 					self::MODEL_FILE,
@@ -450,7 +509,7 @@ class Checks {
 	/**
 	 * The model check: every entry names only values, kinds, routes and placeholders of the vocabulary, every reviewed
 	 * callback uses one identity form, every registration entry names one callback on a hook that changes no value,
-	 * and every deprecated name points to a hook in the model.
+	 * every deprecated name points to a hook in the model, and the line rules are the two the answer applies.
 	 *
 	 * @return string[]
 	 */
@@ -560,18 +619,38 @@ class Checks {
 				$bad( 'product_classes', (string) $class, 'needs the product type it reports' );
 			}
 		}
-		foreach ( $model['registry']['endpoints'] as $endpoint => $names ) {
-			if ( ! in_array( $endpoint, array( 'cart', 'cart-item' ), true ) ) {
-				$bad( 'registry', (string) $endpoint, 'is not a cart endpoint of the extension registry' );
-			}
-			$check_values( 'registry', (string) $endpoint, $names );
-		}
 		foreach ( $model['registry']['registrations'] as $index => $registration ) {
-			if ( ! isset( $registration['endpoint'], $registration['namespace'], $model['registry']['endpoints'][ $registration['endpoint'] ] ) ) {
-				$bad( 'registry', 'registration #' . $index, 'needs an endpoint of "endpoints" and a namespace' );
+			if ( ! isset( $registration['endpoint'], $registration['namespace'] ) || ! in_array( $registration['endpoint'], self::REGISTRY_ENDPOINTS, true ) ) {
+				$bad( 'registry', 'registration #' . $index, sprintf( 'needs an endpoint, one of %s, and a namespace', implode( ', ', self::REGISTRY_ENDPOINTS ) ) );
 			}
+		}
+		foreach ( array_merge( array_keys( $model['line_rules'] ), self::LINE_RULES ) as $rule ) {
+			if ( ! in_array( $rule, self::LINE_RULES, true ) || ! isset( $model['line_rules'][ $rule ] ) ) {
+				$bad( 'line_rules', (string) $rule, sprintf( 'is not one of the line rules %s, or is missing', implode( ', ', self::LINE_RULES ) ) );
+				continue;
+			}
+			$check_values( 'line_rules', (string) $rule, $model['line_rules'][ $rule ] );
 		}
 		return $messages;
+	}
+
+	/**
+	 * The entries of a section whose name fits a pattern of a name's literal parts, such as "woocommerce_*_settings".
+	 * A name with placeholders fits when its written form does: a placeholder stands for a part known at run time.
+	 *
+	 * @param string $group   "hooks" or "settings".
+	 * @param string $pattern Pattern, with "*" for each part only known at run time.
+	 * @return array[] Entries.
+	 */
+	private function fitting_entries( string $group, string $pattern ): array {
+		$regex   = '#^' . implode( '.+', array_map( fn( $part ) => preg_quote( $part, '#' ), explode( '*', $pattern ) ) ) . '$#';
+		$entries = array();
+		foreach ( $this->model[ $group ] as $name => $entry ) {
+			if ( preg_match( $regex, (string) $name ) ) {
+				$entries[] = 'hooks' === $group ? $this->hook_entry( (string) $name ) : $this->reader->setting_entry( $this->model, (string) $name );
+			}
+		}
+		return array_filter( $entries );
 	}
 
 	/**

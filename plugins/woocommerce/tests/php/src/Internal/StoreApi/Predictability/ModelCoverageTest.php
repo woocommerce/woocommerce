@@ -18,9 +18,10 @@ class ModelCoverageTest extends \WC_Unit_Test_Case {
 	 * @var array<string, string>
 	 */
 	const SAMPLES = array(
-		'{id}'        => '42',
-		'{attribute}' => 'size',
-		'{block}'     => 'core/paragraph',
+		'{id}'         => '42',
+		'{attribute}'  => 'size',
+		'{block}'      => 'core/paragraph',
+		'{field_type}' => 'fancy_dropdown',
 	);
 
 	/**
@@ -84,7 +85,7 @@ class ModelCoverageTest extends \WC_Unit_Test_Case {
 			$answer = $this->answer();
 			remove_filter( $hook, '__return_null' );
 
-			$removed = $this->removed( $answer['properties'] );
+			$removed = $this->removed( $answer );
 			if ( $removed !== $expected ) {
 				$mismatches[] = sprintf( '%s (%s): expected %s out, got %s out.', $case, $hook, wp_json_encode( $expected ), wp_json_encode( $removed ) );
 			}
@@ -102,9 +103,36 @@ class ModelCoverageTest extends \WC_Unit_Test_Case {
 			$model                               = $this->model;
 			$model['pluggable'][ $name ]['file'] = 'woocommerce.php';
 
-			$removed = $this->removed( $this->answer( $model )['properties'] );
+			$removed = $this->removed( $this->answer( $model ) );
 
 			$this->assertSame( $this->per_kind( $entry ), $removed, "Replacing $name." );
+		}
+	}
+
+	/**
+	 * @testdox A line each line rule applies to takes exactly that rule's values out of every other list, and its own removal keeps them.
+	 */
+	public function test_every_line_rule_takes_out_exactly_its_values(): void {
+		$draft = \WC_Helper_Product::create_simple_product( true, array( 'status' => 'draft' ) );
+		$lines = array(
+			'other_class' => new class() extends \WC_Product_Simple {},
+			'unpublished' => $draft,
+		);
+		$this->assertSame( array_keys( $lines ), array_keys( $this->model['line_rules'] ) );
+
+		foreach ( $this->model['line_rules'] as $rule => $values ) {
+			// A cart that holds only the line; constructing one would hook its own methods, which no entry reviews.
+			$cart                = ( new \ReflectionClass( \WC_Cart::class ) )->newInstanceWithoutConstructor();
+			$cart->cart_contents = array( 'line' => array( 'data' => $lines[ $rule ] ) );
+
+			$answer = $this->answer( null, $cart );
+
+			$expected = array();
+			foreach ( $this->model['formulas'] as $kind => $formula ) {
+				$expected[ $kind ] = array_values( array_intersect( $formula, $values ) );
+			}
+			$this->assertSame( $this->normalize( array_filter( $expected ) ), $this->removed( $answer ), "The $rule rule." );
+			$this->assertSame( array(), $this->removed( array( 'properties' => $answer['lines']['line'] ) )['remove'] ?? array(), "Removing the line of the $rule rule." );
 		}
 	}
 
@@ -118,12 +146,13 @@ class ModelCoverageTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * The answer for the bootstrap cart, from a model.
+	 * The answer for a cart, from a model.
 	 *
-	 * @param array|null $model The model; the model file by default.
+	 * @param array|null    $model The model; the model file by default.
+	 * @param \WC_Cart|null $cart  The cart; the bootstrap cart by default.
 	 * @return array
 	 */
-	private function answer( ?array $model = null ): array {
+	private function answer( ?array $model = null, ?\WC_Cart $cart = null ): array {
 		$service = new PredictableValues();
 		$service->init(
 			new class( $model ) extends Model {
@@ -153,20 +182,26 @@ class ModelCoverageTest extends \WC_Unit_Test_Case {
 				}
 			}
 		);
-		return $service->get_for_cart( WC()->cart );
+		return $service->get_for_cart( $cart ?? WC()->cart );
 	}
 
 	/**
-	 * The values an answer takes out of the formulas, by kind.
+	 * The values an answer takes out of the formulas, by kind, from the lists a client reads for a simple product:
+	 * "properties" for updates and removals, the simple type's entry in "productTypes" for adds.
 	 *
-	 * @param array $properties Value => kinds, as the answer lists them.
+	 * @param array $answer The answer, or a list of a line as "properties".
 	 * @return array Kind => values.
 	 */
-	private function removed( array $properties ): array {
+	private function removed( array $answer ): array {
+		$listed = $answer['properties'];
+		foreach ( $answer['productTypes']['simple'] ?? array() as $value => $kinds ) {
+			$listed[ $value ] = array_merge( $listed[ $value ] ?? array(), $kinds );
+		}
+		$kinds   = isset( $answer['productTypes'] ) ? array_keys( $this->model['formulas'] ) : array( 'update', 'remove' );
 		$removed = array();
-		foreach ( $this->model['formulas'] as $kind => $values ) {
+		foreach ( array_intersect_key( $this->model['formulas'], array_flip( $kinds ) ) as $kind => $values ) {
 			foreach ( $values as $value ) {
-				if ( ! in_array( $kind, $properties[ $value ] ?? array(), true ) ) {
+				if ( ! in_array( $kind, $listed[ $value ] ?? array(), true ) ) {
 					$removed[ $kind ][] = $value;
 				}
 			}

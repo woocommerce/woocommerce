@@ -147,10 +147,13 @@ class SourceScanner {
 	}
 
 	/**
-	 * The hooks, setting reads and calls written with a literal name in a function's body.
+	 * The hooks, setting reads and calls in a function's body. A hook or setting whose name is a literal or a class
+	 * constant is listed by name. One whose name is built at run time from literal and other parts is listed by the
+	 * pattern of its literal parts, with "*" for each other part, such as "woocommerce_*_settings". A name with no
+	 * literal part is not listed.
 	 *
 	 * @param string $function_id Function id.
-	 * @return array{hooks: array<string, int[]>, settings: array<string, int[]>, calls: array<string, int[]>} Names, each with the lines that write it.
+	 * @return array{hooks: array<string, int[]>, settings: array<string, int[]>, hook_patterns: array<string, int[]>, setting_patterns: array<string, int[]>, calls: array<string, int[]>} Names and patterns, each with the lines that write it.
 	 */
 	public function references( string $function_id ): array {
 		list( $file ) = $this->split_id( $function_id );
@@ -163,9 +166,11 @@ class SourceScanner {
 			}
 		}
 		$found = array(
-			'hooks'    => array(),
-			'settings' => array(),
-			'calls'    => array(),
+			'hooks'            => array(),
+			'settings'         => array(),
+			'hook_patterns'    => array(),
+			'setting_patterns' => array(),
+			'calls'            => array(),
 		);
 		if ( ! $range ) {
 			return $found;
@@ -182,15 +187,20 @@ class SourceScanner {
 			}
 			$line                      = $tokens[ $i ][2];
 			$found['calls'][ $name ][] = $line;
-			$literal                   = null;
-			if ( in_array( $name, self::HOOK_FUNCTIONS, true ) || in_array( $name, self::SETTING_FUNCTIONS, true ) ) {
-				$literal = $this->literal_argument( $tokens, $i, 'get_network_option' === $name ? 1 : 0 );
-			}
-			if ( null === $literal ) {
+			if ( ! in_array( $name, self::HOOK_FUNCTIONS, true ) && ! in_array( $name, self::SETTING_FUNCTIONS, true ) ) {
 				continue;
 			}
-			$group                         = in_array( $name, self::HOOK_FUNCTIONS, true ) ? 'hooks' : 'settings';
-			$found[ $group ][ $literal ][] = $line;
+			$parts = $this->argument_parts( $tokens, $i, 'get_network_option' === $name ? 1 : 0, $range['class'] );
+			if ( null === $parts || ! array_filter( $parts, 'is_string' ) ) {
+				continue;
+			}
+			$group = in_array( $name, self::HOOK_FUNCTIONS, true ) ? 'hooks' : 'settings';
+			if ( in_array( null, $parts, true ) ) {
+				$pattern = implode( '', array_map( fn( $part ) => $part ?? '*', $parts ) );
+				$found[ rtrim( $group, 's' ) . '_patterns' ][ $pattern ][] = $line;
+			} else {
+				$found[ $group ][ implode( '', $parts ) ][] = $line;
+			}
 		}
 		return $found;
 	}
@@ -213,9 +223,9 @@ class SourceScanner {
 					continue;
 				}
 				if ( T_STRING === $tokens[ $i ][0] && 'function_exists' === strtolower( $tokens[ $i ][1] ) && '!' === $this->previous_code( $tokens, $i ) ) {
-					$literal = $this->literal_argument( $tokens, $i, 0 );
-					if ( null !== $literal ) {
-						$guarded[ strtolower( $literal ) ] = true;
+					$parts = $this->argument_parts( $tokens, $i, 0, '' );
+					if ( $parts && ! in_array( null, $parts, true ) ) {
+						$guarded[ strtolower( implode( '', $parts ) ) ] = true;
 					}
 				}
 				if ( T_FUNCTION === $tokens[ $i ][0] ) {
@@ -319,14 +329,20 @@ class SourceScanner {
 		if ( isset( $this->files[ $file ] ) ) {
 			return $this->files[ $file ];
 		}
-		$tokens = $this->tokens( $file );
-		$ranges = array();
-		$count  = count( $tokens );
-		$class  = '';
-		$depth  = 0;
-		$scopes = array();
+		$tokens    = $this->tokens( $file );
+		$ranges    = array();
+		$count     = count( $tokens );
+		$class     = '';
+		$namespace = '';
+		$depth     = 0;
+		$scopes    = array();
 		for ( $i = 0; $i < $count; $i++ ) {
 			$token = $tokens[ $i ];
+			if ( is_array( $token ) && T_NAMESPACE === $token[0] && 0 === $depth ) {
+				$name_index = $this->next_code_index( $tokens, $i );
+				$namespace  = null !== $name_index && is_array( $tokens[ $name_index ] ) ? ltrim( $this->read_name( $tokens, $name_index ), '\\' ) : '';
+				continue;
+			}
 			if ( '{' === $token || ( is_array( $token ) && in_array( $token[0], array( T_CURLY_OPEN, T_DOLLAR_OPEN_CURLY_BRACES ), true ) ) ) {
 				++$depth;
 				continue;
@@ -370,6 +386,7 @@ class SourceScanner {
 			$ranges[] = array(
 				'id'    => $file . ':' . $start . '-' . $last,
 				'name'  => $name,
+				'class' => '' !== $class ? ( '' !== $namespace ? $namespace . '\\' : '' ) . $class : '',
 				'start' => $start,
 				'end'   => $last,
 				'first' => $i,
@@ -466,41 +483,95 @@ class SourceScanner {
 	}
 
 	/**
-	 * The value of a call's argument when it is a single string literal.
+	 * The parts of a call's argument that names a hook or setting: a string for each literal part, and null for each
+	 * part only known at run time, in order. A quoted string or a class constant is one literal part. Parts joined
+	 * with "." and the pieces of an interpolated string are read one by one.
 	 *
-	 * @param array $tokens   Tokens.
-	 * @param int   $index    Index of the function name token.
-	 * @param int   $position Zero-based position of the argument.
-	 * @return string|null
+	 * @param array  $tokens   Tokens.
+	 * @param int    $index    Index of the function name token.
+	 * @param int    $position Position of the argument, from 0.
+	 * @param string $owner    The class whose method holds the call, for self:: and static::.
+	 * @return array|null The parts, or null when there is no such argument.
 	 */
-	private function literal_argument( array $tokens, int $index, int $position ): ?string {
-		$open  = $this->next_code_index( $tokens, $index );
-		$i     = $open;
+	private function argument_parts( array $tokens, int $index, int $position, string $owner ): ?array {
+		$i     = $this->next_code_index( $tokens, $index );
 		$count = count( $tokens );
-		for ( $skipped = 0; $skipped < $position; $skipped++ ) {
-			$depth = 0;
-			for ( ++$i; $i < $count; $i++ ) {
-				if ( in_array( $tokens[ $i ], array( '(', '[', '{' ), true ) ) {
-					++$depth;
-				} elseif ( in_array( $tokens[ $i ], array( ')', ']', '}' ), true ) ) {
-					if ( 0 === $depth ) {
-						return null;
-					}
-					--$depth;
-				} elseif ( ',' === $tokens[ $i ] && 0 === $depth ) {
+		$parts = array( array() );
+		$depth = 0;
+		$found = 0;
+		for ( ++$i; $i < $count; $i++ ) {
+			$token = $tokens[ $i ];
+			if ( in_array( $token, array( '(', '[', '{' ), true ) || ( is_array( $token ) && in_array( $token[0], array( T_CURLY_OPEN, T_DOLLAR_OPEN_CURLY_BRACES ), true ) ) ) {
+				++$depth;
+			} elseif ( in_array( $token, array( ')', ']', '}' ), true ) ) {
+				if ( 0 === $depth ) {
 					break;
 				}
+				--$depth;
+			} elseif ( ',' === $token && 0 === $depth ) {
+				if ( $found === $position ) {
+					break;
+				}
+				++$found;
+				continue;
+			}
+			if ( $found !== $position || ( is_array( $token ) && in_array( $token[0], array( T_WHITESPACE, T_COMMENT, T_DOC_COMMENT ), true ) ) ) {
+				continue;
+			}
+			if ( '.' === $token && 0 === $depth ) {
+				$parts[] = array();
+				continue;
+			}
+			$parts[ count( $parts ) - 1 ][] = $token;
+		}
+		if ( $found !== $position || array( array() ) === $parts ) {
+			return null;
+		}
+
+		$read = array();
+		foreach ( $parts as $part ) {
+			foreach ( $this->read_part( $part, $owner ) as $piece ) {
+				if ( null === $piece && $read && null === end( $read ) ) {
+					continue;
+				}
+				$read[] = $piece;
 			}
 		}
-		$value = $this->next_code_index( $tokens, $i );
-		if ( null === $value || ! is_array( $tokens[ $value ] ) || T_CONSTANT_ENCAPSED_STRING !== $tokens[ $value ][0] ) {
-			return null;
+		return $read;
+	}
+
+	/**
+	 * Reads one part of a name: a quoted string, a class constant that holds a string, an interpolated string, or
+	 * anything else, which is only known at run time.
+	 *
+	 * @param array  $part  The part's tokens, without whitespace.
+	 * @param string $owner The class whose method holds the call.
+	 * @return array Strings for literal pieces, null for pieces known only at run time.
+	 */
+	private function read_part( array $part, string $owner ): array {
+		if ( 1 === count( $part ) && is_array( $part[0] ) && T_CONSTANT_ENCAPSED_STRING === $part[0][0] ) {
+			return array( stripcslashes( substr( $part[0][1], 1, -1 ) ) );
 		}
-		$after = $this->next_code_index( $tokens, $value );
-		if ( null === $after || ! in_array( $tokens[ $after ], array( ',', ')' ), true ) ) {
-			return null;
+		if ( 3 === count( $part ) && is_array( $part[0] ) && '::' === ( is_array( $part[1] ) ? $part[1][1] : $part[1] ) && is_array( $part[2] ) && T_STRING === $part[2][0] ) {
+			$holder = in_array( strtolower( $part[0][1] ), array( 'self', 'static' ), true ) ? $owner : ltrim( $part[0][1], '\\' );
+			$name   = $holder . '::' . $part[2][1];
+			if ( '' !== $holder && defined( $name ) && is_string( constant( $name ) ) ) {
+				return array( constant( $name ) );
+			}
+			return array( null );
 		}
-		return stripslashes( substr( $tokens[ $value ][1], 1, -1 ) );
+		if ( $part && '"' === $part[0] ) {
+			$pieces = array();
+			foreach ( array_slice( $part, 1, -1 ) as $token ) {
+				if ( is_array( $token ) && T_ENCAPSED_AND_WHITESPACE === $token[0] ) {
+					$pieces[] = stripcslashes( $token[1] );
+				} elseif ( ! $pieces || null !== end( $pieces ) ) {
+					$pieces[] = null;
+				}
+			}
+			return $pieces;
+		}
+		return array( null );
 	}
 
 	/**

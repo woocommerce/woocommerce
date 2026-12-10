@@ -9,8 +9,8 @@
  * Sections:
  * - values, kinds, routes, placeholders: the vocabulary. Values are paths in the cart response. Each kind of change
  *   belongs to one route; an entry that names a route takes part in every kind of that route.
- * - formulas: for each kind, the values a client computes from the previous response and the posted change on a
- *   store where nothing else takes part. Only these values are ever listed.
+ * - formulas: for each kind, the values a client computes from the previous response, the posted change and the
+ *   added product's data on a store where nothing else takes part. Only these values are ever listed.
  * - hooks: every hook the cart routes fire, or that the code they run writes. "in" lists the routes and kinds where
  *   it takes part (absent: everywhere). "values" lists the values its callbacks can change (absent: all of them;
  *   an empty list: none). "every_setting" marks a hook that runs for every setting read, whose values are those of
@@ -26,15 +26,18 @@
  *   or the "class" that declares a closure. It only tells the checks that WooCommerce registers that callback; the
  *   answer never reads it. It names callbacks whose object only WordPress's callback registry holds.
  * - product_classes: WooCommerce's product classes, each with the product type it reports.
+ * - line_rules: the values a line takes out of every other list while the cart holds it: "other_class" for a line
+ *   whose product's class is not one of product_classes, "unpublished" for a line whose product, or the product it
+ *   belongs to, is not published.
  * - pluggable: the pluggable functions the cart code calls, each with the file of WooCommerce's definition.
- * - registry: the Store API extension registry's cart endpoints, with the values their callbacks feed, and
- *   WooCommerce's own registrations on them.
+ * - registry: WooCommerce's own registrations on the Store API extension registry's cart and cart-item endpoints.
+ *   Callbacks there feed only the "extensions" field, which no list holds, so the answer does not read them.
  *
  * Choosing values: a filter can change the value it returns and every line value worked out from it. A hook can
  * change every line value when it hands its callbacks the cart object, fires inside a cart change so callbacks can
  * act on the cart, or hands them the REST request or response. Objects a filter passes only as context for its
- * value do not widen what it can change. Names that carry store data, such as product IDs, are written as
- * families with a placeholder for that part only.
+ * value do not widen what it can change. Names that carry store data, such as product IDs, or a name an extension
+ * chooses, such as a settings field type, are written as families with a placeholder for that part only.
  *
  * @package WooCommerce\Internal\StoreApi\Predictability
  */
@@ -68,9 +71,10 @@ return array(
 		'batch',
 	),
 	'placeholders'    => array(
-		'{id}'        => '[0-9]+',
-		'{attribute}' => '[a-z0-9_\-%]+',
-		'{block}'     => '[a-z0-9_\-]+/[a-z0-9_\-]+',
+		'{id}'         => '[0-9]+',
+		'{attribute}'  => '[a-z0-9_\-%]+',
+		'{block}'      => '[a-z0-9_\-]+/[a-z0-9_\-]+',
+		'{field_type}' => '[a-z0-9_\-]+',
 	),
 	'formulas'        => array(
 		'add_new'      => array( 'items.*.quantity', 'items_count', 'items.*.parent_item_key' ),
@@ -458,6 +462,7 @@ return array(
 		'woocommerce_format_sale_price'                    => array( 'values' => array() ),
 		'woocommerce_format_stock_quantity'                => array( 'values' => array() ),
 		'woocommerce_format_weight'                        => array( 'values' => array() ),
+		'woocommerce_generate_{field_type}_html'           => array( 'values' => array() ),
 		'woocommerce_get_availability'                     => array( 'values' => array() ),
 		'woocommerce_get_availability_class'               => array( 'values' => array() ),
 		'woocommerce_get_availability_text'                => array( 'values' => array() ),
@@ -1815,6 +1820,10 @@ return array(
 		'WC_Product_Grouped'   => 'grouped',
 		'WC_Product_External'  => 'external',
 	),
+	'line_rules'      => array(
+		'other_class' => array( 'items', 'items.*.quantity', 'items_count' ),
+		'unpublished' => array( 'items', 'items_count' ),
+	),
 	'pluggable'       => array(
 		'is_add_payment_method_page'    => array(
 			'file'   => 'includes/wc-conditional-functions.php',
@@ -1838,10 +1847,6 @@ return array(
 		),
 	),
 	'registry'        => array(
-		'endpoints'     => array(
-			'cart'      => array(),
-			'cart-item' => array(),
-		),
 		'registrations' => array(),
 	),
 );

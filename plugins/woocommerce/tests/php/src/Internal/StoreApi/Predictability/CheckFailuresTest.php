@@ -4,6 +4,7 @@ declare( strict_types=1 );
 namespace Automattic\WooCommerce\Tests\Internal\StoreApi\Predictability;
 
 use Automattic\WooCommerce\Internal\StoreApi\Predictability\Model;
+use Automattic\WooCommerce\Tests\Internal\StoreApi\Predictability\Harness\BuiltNames;
 use Automattic\WooCommerce\Tests\Internal\StoreApi\Predictability\Harness\Checks;
 use Automattic\WooCommerce\Tests\Internal\StoreApi\Predictability\Harness\RequestHarness;
 use Automattic\WooCommerce\Tests\Internal\StoreApi\Predictability\Harness\SourceScanner;
@@ -166,6 +167,38 @@ class CheckFailuresTest extends \WC_Unit_Test_Case {
 		$this->assertStringContainsString( 'WC_Cart::set_quantity() at includes/class-wc-cart.php:', $message );
 		$this->assertStringContainsString( 'cart/update-item (update)', $message );
 		$this->assertTellsHowToFix( $message, "'woocommerce_before_cart_item_quantity_zero' => array( 'in' => array(" );
+	}
+
+	/**
+	 * @testdox The static check reads a name held in a class constant, and a name built from literal parts as a pattern that a known hook, setting or family must fit; a name with no literal part is not read.
+	 */
+	public function test_static_check_reads_names_built_at_run_time(): void {
+		$scanner  = new SourceScanner();
+		$method   = new \ReflectionMethod( BuiltNames::class, 'read' );
+		$function = $scanner->function_at( (string) $method->getFileName(), $method->getStartLine() + 1 );
+		$recorder = new TraceRecorder( $scanner );
+
+		$recorder->contexts['probe']      = array(
+			'cart'  => 'probe',
+			'route' => 'cart/update-item',
+			'kind'  => 'update',
+			'kinds' => array(),
+		);
+		$recorder->functions[ $function ] = array( 'probe' => true );
+
+		$messages = $this->checks()->source( $recorder, array() );
+
+		$this->assertStringContainsString( 'cart/update-item (update)', $this->message_about( $messages, 'Setting "woocommerce_traced_constant_setting"' ) );
+		$this->assertStringContainsString( 'cart/update-item (update)', $this->message_about( $messages, 'A setting named like "woocommerce_traced_*_setting"' ) );
+		$this->assertStringContainsString( "'<name>' => array( 'in' => array( 'update' ) )", $this->message_about( $messages, 'A hook named like "woocommerce_traced_*_filter"' ) );
+		$this->assertCount( 3, $messages, 'The name with no literal part is not read.' );
+
+		$model = ( new Model() )->get();
+		$model['settings']['woocommerce_traced_{id}_setting'] = array( 'values' => array() );
+
+		$fitted = $this->checks( $model )->source( $recorder, array() );
+
+		$this->assertCount( 2, $fitted, 'A family the model knows fits the setting built from literal parts.' );
 	}
 
 	/**

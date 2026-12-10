@@ -12,26 +12,12 @@ use Automattic\WooCommerce\Enums\ProductStatus;
  * store can change: callbacks on the hooks and settings the model knows, unless they are reviewed callbacks reviewed
  * for those values; replaced pluggable functions; lines and product types of classes that are not WooCommerce's
  * own; and lines whose product is not published, which the cart drops when the shopper cannot edit that product.
- * It reads the callbacks registered when it is called and keeps nothing between calls.
+ * The values such lines take out are the model's line rules. It reads the callbacks registered when it is called
+ * and keeps nothing between calls.
  *
  * @internal Just for internal use.
  */
 class PredictableValues {
-
-	/**
-	 * Values a line whose product's class is not WooCommerce's own takes out of the answer for the other lines.
-	 *
-	 * @var string[]
-	 */
-	const CLASS_VALUES = array( 'items', 'items.*.quantity', 'items_count' );
-
-	/**
-	 * Values a line whose product, or the product it belongs to, is not published takes out of the answer for the
-	 * other lines: whether it stays in the cart depends on the shopper's capabilities.
-	 *
-	 * @var string[]
-	 */
-	const UNPUBLISHED_VALUES = array( 'items', 'items_count' );
 
 	/**
 	 * The model reader.
@@ -54,14 +40,16 @@ class PredictableValues {
 	 * Works out the answer for the cart a Store API cart response describes.
 	 *
 	 * The answer has three keys:
-	 * - "properties": for a change to a line that "lines" does not list, each value with the kinds in which it is
-	 *   predictable;
+	 * - "properties": for an update or a removal of a line that "lines" does not list, each value with the kinds in
+	 *   which it is predictable;
 	 * - "lines": for each line whose product's class is not WooCommerce's own, or whose product or the product it
-	 *   belongs to is not published, by cart item key, its values and kinds;
+	 *   belongs to is not published, by cart item key, its values and kinds for an update or a removal of that line;
 	 * - "productTypes": for each product type whose class is WooCommerce's own, the values and add kinds of an add of
 	 *   a product of that type.
 	 *
-	 * A value predictable in no kind is left out. Whatever cannot be established lists less; it never throws.
+	 * An add reads the entry of the added product's type in "productTypes" and nothing else: a type it does not list
+	 * lists nothing. An update or a removal reads the line's entry in "lines", or "properties". A value predictable in
+	 * no kind is left out. Whatever cannot be established lists less; it never throws.
 	 *
 	 * @param \WC_Cart $cart The cart the response describes.
 	 * @return array{properties: array, lines: array, productTypes: array}
@@ -70,7 +58,7 @@ class PredictableValues {
 		try {
 			$model   = $this->model->get();
 			$removed = $this->removed_by_callbacks( $model );
-			foreach ( $this->removed_by_functions_and_registry( $model ) as $kind => $values ) {
+			foreach ( $this->removed_by_pluggable_functions( $model ) as $kind => $values ) {
 				$removed[ $kind ] = array_merge( $removed[ $kind ] ?? array(), $values );
 			}
 
@@ -79,25 +67,26 @@ class PredictableValues {
 				$general[ $kind ] = array_values( array_diff( $values, $removed[ $kind ] ?? array() ) );
 			}
 
-			$taking_out = $this->lines_taking_out( $model, $cart );
-			$listed     = $this->without( $general, $this->joined( $taking_out ) );
+			$taking_out   = $this->lines_taking_out( $model, $cart );
+			$listed       = $this->without( $general, $this->joined( $taking_out ) );
+			$add_kinds    = array_flip( array_keys( array_intersect( $model['kinds'], array( $model['kinds']['add_new'] ) ) ) );
+			$change_kinds = array_diff_key( $listed, $add_kinds );
 
 			$lines = array();
 			foreach ( array_keys( $taking_out ) as $key ) {
 				$others             = array_diff_key( $taking_out, array( $key => true ) );
-				$per_kind           = $listed;
+				$per_kind           = $change_kinds;
 				$per_kind['remove'] = $this->without( $general, $this->joined( $others ) )['remove'];
 				$lines[ $key ]      = $this->by_value( $per_kind );
 			}
 
-			$add_kinds     = array_keys( array_intersect( $model['kinds'], array( $model['kinds']['add_new'] ) ) );
 			$product_types = array();
 			foreach ( $model['product_classes'] as $type ) {
-				$product_types[ $type ] = $this->by_value( array_intersect_key( $listed, array_flip( $add_kinds ) ) );
+				$product_types[ $type ] = $this->by_value( array_intersect_key( $listed, $add_kinds ) );
 			}
 
 			return array(
-				'properties'   => $this->by_value( $listed ),
+				'properties'   => $this->by_value( $change_kinds ),
 				'lines'        => $lines,
 				'productTypes' => $product_types,
 			);
@@ -206,13 +195,12 @@ class PredictableValues {
 	}
 
 	/**
-	 * The values taken out by pluggable functions whose definition in effect is not WooCommerce's, and by the
-	 * extension registry's endpoints.
+	 * The values taken out by pluggable functions whose definition in effect is not WooCommerce's.
 	 *
 	 * @param array $model The model.
 	 * @return array<string, string[]> Kind => values.
 	 */
-	private function removed_by_functions_and_registry( array $model ): array {
+	private function removed_by_pluggable_functions( array $model ): array {
 		$removed = array();
 		foreach ( $model['pluggable'] as $name => $entry ) {
 			$function = (string) $name;
@@ -230,11 +218,6 @@ class PredictableValues {
 				}
 			}
 		}
-		foreach ( $model['registry']['endpoints'] as $values ) {
-			foreach ( $this->kinds( $model ) as $kind ) {
-				$removed[ $kind ] = array_merge( $removed[ $kind ] ?? array(), $values );
-			}
-		}
 		return $removed;
 	}
 
@@ -249,9 +232,10 @@ class PredictableValues {
 	}
 
 	/**
-	 * The lines that take values out of the answer for the other lines, each with those values: a line whose
-	 * product's class is not exactly one of WooCommerce's own, and a line whose product, or the product it belongs to,
-	 * is not published. It reads the cart's lines and their products' stored status, without running filters.
+	 * The lines that take values out of the answer for the other lines, each with the values its line rule gives: a
+	 * line whose product's class is not exactly one of WooCommerce's own, and a line whose product, or the product it
+	 * belongs to, is not published. It reads the cart's lines and their products' stored status, without running
+	 * filters.
 	 *
 	 * @param array    $model The model.
 	 * @param \WC_Cart $cart  Cart.
@@ -262,9 +246,9 @@ class PredictableValues {
 		foreach ( (array) $cart->cart_contents as $key => $item ) {
 			$product = $item['data'] ?? null;
 			if ( ! $product instanceof \WC_Product || ! isset( $model['product_classes'][ get_class( $product ) ] ) ) {
-				$lines[ (string) $key ] = self::CLASS_VALUES;
+				$lines[ (string) $key ] = $model['line_rules']['other_class'];
 			} elseif ( ! $this->is_published( $product ) ) {
-				$lines[ (string) $key ] = self::UNPUBLISHED_VALUES;
+				$lines[ (string) $key ] = $model['line_rules']['unpublished'];
 			}
 		}
 		return $lines;

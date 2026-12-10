@@ -23,6 +23,8 @@ class PredictableValuesTest extends \WC_Unit_Test_Case {
 
 	const ADD_KINDS = array( 'add_new', 'add_existing' );
 
+	const LINE_KINDS = array( 'update', 'remove' );
+
 	/**
 	 * The store's products.
 	 *
@@ -99,7 +101,7 @@ class PredictableValuesTest extends \WC_Unit_Test_Case {
 		$answer = $this->answer();
 
 		$this->assertCount( 4, $this->harness_cart()['items'], 'The cart holds the four lines.' );
-		$this->assertSame( $this->formula_values(), $this->normalize( $answer['properties'] ) );
+		$this->assertSame( $this->formula_values( self::LINE_KINDS ), $this->normalize( $answer['properties'] ) );
 		$this->assertSame( array(), $answer['lines'] );
 		foreach ( array( 'simple', 'variable', 'variation', 'grouped', 'external' ) as $type ) {
 			$this->assertSame( $this->formula_values( self::ADD_KINDS ), $this->normalize( $answer['productTypes'][ $type ] ), "Adds of $type products." );
@@ -170,7 +172,7 @@ class PredictableValuesTest extends \WC_Unit_Test_Case {
 			ini_set( 'error_log', (string) $error_log ); // phpcs:ignore WordPress.PHP.IniSet.Risky -- Restores the log set above.
 		}
 
-		$this->assertSame( $this->formula_values( self::ALL_KINDS, $values, $kinds ), $this->normalize( $answer['properties'] ) );
+		$this->assertSame( $this->formula_values( self::ALL_KINDS, $values, $kinds ), $this->simple_product_lists( $answer ) );
 	}
 
 	/**
@@ -179,7 +181,7 @@ class PredictableValuesTest extends \WC_Unit_Test_Case {
 	public function test_a_deprecated_name_without_callbacks_takes_nothing_out(): void {
 		$this->assertFalse( has_filter( 'woocommerce_get_stock_quantity' ) );
 
-		$this->assertSame( $this->formula_values(), $this->normalize( $this->answer()['properties'] ) );
+		$this->assertSame( $this->formula_values(), $this->simple_product_lists( $this->answer() ) );
 	}
 
 	/**
@@ -206,8 +208,8 @@ class PredictableValuesTest extends \WC_Unit_Test_Case {
 		$this->harness->remove_site_code( $plugin );
 		$without_plugin = $this->answer();
 
-		$this->assertSame( $this->formula_values( self::ALL_KINDS, array( 'items_count' ), self::ALL_KINDS ), $this->normalize( $with_plugin['properties'] ) );
-		$this->assertSame( $this->formula_values(), $this->normalize( $without_plugin['properties'] ) );
+		$this->assertSame( $this->formula_values( self::ALL_KINDS, array( 'items_count' ), self::ALL_KINDS ), $this->simple_product_lists( $with_plugin ) );
+		$this->assertSame( $this->formula_values(), $this->simple_product_lists( $without_plugin ) );
 	}
 
 	/**
@@ -222,7 +224,7 @@ class PredictableValuesTest extends \WC_Unit_Test_Case {
 
 		$answer = $this->answer();
 
-		$this->assertSame( $this->formula_values( self::ALL_KINDS, array( 'items', 'items.*.quantity', 'items_count' ), self::ALL_KINDS ), $this->normalize( $answer['properties'] ) );
+		$this->assertSame( $this->formula_values( self::ALL_KINDS, array( 'items', 'items.*.quantity', 'items_count' ), self::ALL_KINDS ), $this->simple_product_lists( $answer ) );
 	}
 
 	/**
@@ -238,7 +240,7 @@ class PredictableValuesTest extends \WC_Unit_Test_Case {
 
 		$answer = $this->answer();
 
-		$this->assertSame( $this->formula_values( self::ALL_KINDS, array( 'items', 'items.*.quantity', 'items_count', 'items.*.parent_item_key' ), array( 'add_new' ) ), $this->normalize( $answer['properties'] ) );
+		$this->assertSame( $this->formula_values( self::ALL_KINDS, array( 'items', 'items.*.quantity', 'items_count', 'items.*.parent_item_key' ), array( 'add_new' ) ), $this->simple_product_lists( $answer ) );
 	}
 
 	/**
@@ -275,7 +277,7 @@ class PredictableValuesTest extends \WC_Unit_Test_Case {
 
 		$answer = $this->answer( $service );
 
-		$this->assertSame( $this->formula_values(), $this->normalize( $answer['properties'] ) );
+		$this->assertSame( $this->formula_values(), $this->simple_product_lists( $answer ) );
 	}
 
 	/**
@@ -288,8 +290,7 @@ class PredictableValuesTest extends \WC_Unit_Test_Case {
 		$answer = $this->answer();
 
 		$this->assertArrayNotHasKey( CustomProduct::TYPE, $answer['productTypes'] );
-		$this->assertSame( $this->formula_values( self::ADD_KINDS ), $this->normalize( $answer['productTypes']['simple'] ) );
-		$this->assertSame( $this->formula_values(), $this->normalize( $answer['properties'] ) );
+		$this->assertSame( $this->formula_values(), $this->simple_product_lists( $answer ) );
 	}
 
 	/**
@@ -311,11 +312,9 @@ class PredictableValuesTest extends \WC_Unit_Test_Case {
 		$answer = $this->answer();
 
 		$stripped = array( 'items', 'items.*.quantity', 'items_count' );
-		$this->assertSame( $this->formula_values( self::ALL_KINDS, $stripped, self::ALL_KINDS ), $this->normalize( $answer['properties'] ) );
-		$this->assertSame( $this->formula_values( self::ADD_KINDS, $stripped, self::ADD_KINDS ), $this->normalize( $answer['productTypes']['simple'] ) );
+		$this->assertSame( $this->formula_values( self::ALL_KINDS, $stripped, self::ALL_KINDS ), $this->simple_product_lists( $answer ) );
 		$this->assertSame( array( $key ), array_keys( $answer['lines'] ) );
-		$expected = $this->formula_values( self::ALL_KINDS, $stripped, array( 'add_new', 'add_existing', 'update' ) );
-		$this->assertSame( $expected, $this->normalize( $answer['lines'][ $key ] ) );
+		$this->assertSame( $this->formula_values( self::LINE_KINDS, $stripped, array( 'update' ) ), $this->normalize( $answer['lines'][ $key ] ) );
 	}
 
 	/**
@@ -366,11 +365,9 @@ class PredictableValuesTest extends \WC_Unit_Test_Case {
 
 		$this->assertCount( 2, $cart['items'], 'The cart keeps the line of the product that is not published.' );
 		$stripped = array( 'items', 'items_count' );
-		$this->assertSame( $this->formula_values( self::ALL_KINDS, $stripped, self::ALL_KINDS ), $this->normalize( $answer['properties'] ) );
-		$this->assertSame( $this->formula_values( self::ADD_KINDS, $stripped, self::ADD_KINDS ), $this->normalize( $answer['productTypes']['simple'] ) );
+		$this->assertSame( $this->formula_values( self::ALL_KINDS, $stripped, self::ALL_KINDS ), $this->simple_product_lists( $answer ) );
 		$this->assertSame( array( $key ), array_keys( $answer['lines'] ) );
-		$expected = $this->formula_values( self::ALL_KINDS, $stripped, array( 'add_new', 'add_existing', 'update' ) );
-		$this->assertSame( $expected, $this->normalize( $answer['lines'][ $key ] ) );
+		$this->assertSame( $this->formula_values( self::LINE_KINDS, $stripped, array( 'update' ) ), $this->normalize( $answer['lines'][ $key ] ) );
 	}
 
 	/**
@@ -406,6 +403,26 @@ class PredictableValuesTest extends \WC_Unit_Test_Case {
 			)
 		);
 		return $answer;
+	}
+
+	/**
+	 * The lists a client reads for a simple product's line and for an add of a simple product, as value => kinds:
+	 * "properties" for updates and removals, the simple type's entry in "productTypes" for adds. Neither may hold the
+	 * other's kinds.
+	 *
+	 * @param array $answer The answer.
+	 * @return array
+	 */
+	private function simple_product_lists( array $answer ): array {
+		$lists = array();
+		foreach ( array( $answer['properties'], $answer['productTypes']['simple'] ?? array() ) as $list ) {
+			foreach ( $list as $value => $kinds ) {
+				$lists[ $value ] = array_merge( $lists[ $value ] ?? array(), $kinds );
+			}
+		}
+		$this->assertSame( array(), array_intersect( self::ADD_KINDS, array_merge( array(), ...array_values( $answer['properties'] ) ) ), 'No list for lines holds an add kind.' );
+		$this->assertSame( array(), array_intersect( self::LINE_KINDS, array_merge( array(), ...array_values( $answer['productTypes']['simple'] ?? array() ) ) ), 'No list for adds holds an update or removal.' );
+		return $this->normalize( $lists );
 	}
 
 	/**
