@@ -721,11 +721,11 @@ abstract class ActionableAbility extends Ability {
 				$rejected = new \WP_Error(
 					'woocommerce_ability_field_object_type',
 					sprintf(
-						/* translators: 1: extension field, 2: object type, 3: comma-separated list of object types. */
-						__( 'The %1$s field does not apply to the %2$s type. It applies to %3$s.', 'woocommerce' ),
+						/* translators: 1: extension field, 2: object type, 3: sentence that lists the object types the field applies to. */
+						__( 'The %1$s field does not apply to the %2$s type. %3$s', 'woocommerce' ),
 						$param,
 						ExtensibleAbilities::get_object_type( $subject, $args['resource'] ),
-						implode( ', ', $args['object_types'] )
+						ExtensibleAbilities::describe_object_types( $args )
 					),
 					array( 'status' => 400 )
 				);
