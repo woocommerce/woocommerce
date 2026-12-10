@@ -31,6 +31,12 @@ Set `'readonly' => true` in the `annotations` meta of every ability that does no
 
 Do not use `destructive` for this. An ability with `destructive: false`, such as a create or an email send, still changes the store.
 
+## Suggested next steps in ability errors
+
+Describe the failure and, when known, what was saved. Append any suggested next steps as a separate translatable sentence or paragraph in the error message. Keep the guidance short and specific to the failure. Name an equivalent supported operation when one exists. If a partial write would change the result, ask for agreement before making it.
+
+Use a translator comment when the intended reader or the reason for the suggestion would otherwise be unclear. Clients identify the failure by its error code.
+
 ## Use `ExtensibleAbilitiesTestTrait` in tests
 
 A test that needs the `extensible_abilities` feature on uses `Automattic\WooCommerce\Tests\Internal\Abilities\ExtensibleAbilitiesTestTrait`. Do not turn the feature on with `update_option()` alone, fire the init actions by hand, or reach into the registries of `ExtensibleAbilities` with reflection.

@@ -1503,7 +1503,10 @@ trait ProductAbilityTrait {
 			);
 		}
 
-		$message .= ' ' . __( 'No product changes were saved. If another supported operation fulfills the request, use it. If only a different result is possible, explain what would change and what the merchant would need to do. Ask whether to proceed before making changes, unless the merchant has already ruled out that alternative.', 'woocommerce' );
+		$message .= ' ' . __( 'No product changes were saved.', 'woocommerce' );
+
+		/* translators: Suggested next steps for the caller when omitting a field would change the merchant's request. */
+		$message .= ' ' . __( 'Use another supported method if it can fulfill the request. Before making a partial change, offer to do the supported part and explain what the merchant must do. Proceed only if they agree. Honor any explicit conditions.', 'woocommerce' );
 
 		return new \WP_Error( 'woocommerce_product_field_unsupported', $message, array( 'status' => 400 ) );
 	}
