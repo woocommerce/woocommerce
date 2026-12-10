@@ -24,6 +24,7 @@ declare(strict_types=1);
 
 use Automattic\WooCommerce\Blocks\SharedStores\ProductsStore;
 use Automattic\WooCommerce\Blocks\Utils\BlocksSharedState;
+use Automattic\WooCommerce\Enums\ProductType;
 
 // Only requests from specs that enable this plugin send the cookie.
 if ( ! isset( $_COOKIE['woocommerce-blocks-test-product-scopes'] ) ) {
@@ -56,7 +57,7 @@ add_action(
 		// The template's product is in the state too, and a scope may read it.
 		$products_state = wp_interactivity_state( 'woocommerce/products' );
 		foreach ( $products_state['products'] ?? array() as $product_id => $product ) {
-			if ( 'variable' === ( $product['type'] ?? '' ) ) {
+			if ( ProductType::VARIABLE === ( $product['type'] ?? '' ) ) {
 				ProductsStore::load_variations( $consent, $product_id );
 			}
 		}
