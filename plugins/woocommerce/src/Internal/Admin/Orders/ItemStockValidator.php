@@ -107,8 +107,11 @@ class ItemStockValidator {
 					: null;
 			}
 
-			$stock = $available[ $stock_id ];
-			if ( $product->is_in_stock() && ( null === $stock || $quantities[ $stock_id ] <= $stock ) ) {
+			$stock    = $available[ $stock_id ];
+			$required = $quantities[ $stock_id ];
+			// Ignore binary floating-point noise without rounding fractional stock to a fixed precision.
+			$tolerance = 8 * PHP_FLOAT_EPSILON * max( abs( $required ), abs( $stock ?? 0.0 ) );
+			if ( $product->is_in_stock() && ( null === $stock || $required - $stock <= $tolerance ) ) {
 				continue;
 			}
 
