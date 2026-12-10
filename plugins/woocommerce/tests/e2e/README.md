@@ -169,7 +169,7 @@ If you need to create a new pre-defined environment, you can follow these steps:
 - `bin/run-playwright.php` is what QIT runs. It maps the QIT site's URL and admin credentials to `BASE_URL`, `ADMIN_USER` and `ADMIN_PASSWORD`, and sets `IS_QIT=true`.
 - With `IS_QIT=true`, `wpCLI()` sends commands to the site's REST bridge (`mu-plugins/wp-cli-bridge.php`) instead of `wp-env`, because QIT sites have no `wp-env`. The bridge supports only the commands the listed specs use and rejects any other.
 
-Tag a test `@skip-on-qit` when it is in a listed spec but can't pass on a QIT site, for example because it needs a WP-CLI command the bridge doesn't support or a site set up the way `wp-env` sets it up. When you add a spec to a list, check that its `wpCLI()` calls are ones the bridge supports, and add any it needs.
+Tag a test `@skip-on-qit` when it is in a listed spec but can't pass on a QIT site, for example because it needs a WP-CLI command the bridge doesn't support or a site set up the way `wp-env` sets it up. When you add a spec to a list, check that its `wpCLI()` calls are ones the bridge supports, and add any it needs. Tag a test that uses `setFilterValue()` (`utils/filters.ts`) too: QIT sites don't read the `e2e-filters` cookie, so its filters wouldn't take effect.
 
 To check which tests a list selects, against the local E2E environment (there is no `env-setup.sh`, so pass `-x`):
 
