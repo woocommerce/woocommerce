@@ -397,9 +397,11 @@ class WC_Product_Data_Store_CPT extends WC_Data_Store_WP implements WC_Object_Da
 			 * or an update purely from CRUD.
 			 */
 			if ( doing_action( 'save_post' ) ) {
-				$GLOBALS['wpdb']->update( $GLOBALS['wpdb']->posts, $post_data, array( 'ID' => $product->get_id() ) );
+				$updated = $GLOBALS['wpdb']->update( $GLOBALS['wpdb']->posts, $post_data, array( 'ID' => $product->get_id() ) );
 				clean_post_cache( $product->get_id() );
-				$this->sync_date_modified( $product, $post_data['post_modified_gmt'] );
+				if ( false !== $updated ) {
+					$this->sync_date_modified( $product, $post_data['post_modified_gmt'] );
+				}
 			} else {
 				wp_update_post( PostDataSlashing::slash( array_merge( array( 'ID' => $product->get_id() ), $post_data ) ) );
 
@@ -414,7 +416,7 @@ class WC_Product_Data_Store_CPT extends WC_Data_Store_WP implements WC_Object_Da
 
 		} else { // Only update post modified time to record this save event.
 			$post_modified_gmt = current_time( 'mysql', 1 );
-			$GLOBALS['wpdb']->update(
+			$updated           = $GLOBALS['wpdb']->update(
 				$GLOBALS['wpdb']->posts,
 				array(
 					'post_modified'     => current_time( 'mysql' ),
@@ -425,7 +427,9 @@ class WC_Product_Data_Store_CPT extends WC_Data_Store_WP implements WC_Object_Da
 				)
 			);
 			clean_post_cache( $product->get_id() );
-			$this->sync_date_modified( $product, $post_modified_gmt );
+			if ( false !== $updated ) {
+				$this->sync_date_modified( $product, $post_modified_gmt );
+			}
 		}
 
 		$this->update_post_meta( $product );

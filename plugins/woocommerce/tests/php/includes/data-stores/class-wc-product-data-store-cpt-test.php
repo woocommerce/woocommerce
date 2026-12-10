@@ -1337,6 +1337,58 @@ class WC_Product_Data_Store_CPT_Test extends WC_Unit_Test_Case {
 		$this->assertSame( $stored_modified(), $object_modified( $product ), 'A save inside save_post should put the stored modified date on the object' );
 		$this->assertSame( array(), $product->get_changes(), 'A saved product should have no pending changes' );
 	}
+
+	/**
+	 * @testdox Saving an existing product keeps the loaded modified date on the object when the direct post write fails.
+	 */
+	public function test_product_update_keeps_loaded_date_modified_when_direct_post_write_fails(): void {
+		global $wpdb;
+
+		$product_id = WC_Helper_Product::create_simple_product()->get_id();
+		$wpdb->update(
+			$wpdb->posts,
+			array(
+				'post_modified'     => '2020-01-01 00:00:00',
+				'post_modified_gmt' => '2020-01-01 00:00:00',
+			),
+			array( 'ID' => $product_id )
+		);
+		clean_post_cache( $product_id );
+		$loaded_modified = wc_string_to_timestamp( '2020-01-01 00:00:00' );
+
+		// Point the product's posts row update at a missing table, so $wpdb->update() returns false.
+		$fail_post_write = function ( $query ) use ( $wpdb, $product_id ) {
+			if ( 0 === strpos( $query, "UPDATE `{$wpdb->posts}` SET" ) && false !== strpos( $query, "WHERE `ID` = {$product_id}" ) ) {
+				return str_replace( "UPDATE `{$wpdb->posts}`", "UPDATE `{$wpdb->posts}_missing`", $query );
+			}
+			return $query;
+		};
+		add_filter( 'query', $fail_post_write );
+		$suppress_errors = $wpdb->suppress_errors( true );
+
+		$product = new WC_Product_Simple( $product_id );
+		$product->set_regular_price( '12' );
+		$product->save();
+		$meta_only_modified = $product->get_date_modified( 'edit' );
+
+		$product           = new WC_Product_Simple( $product_id );
+		$save_in_save_post = function ( $post_id ) use ( $product, $product_id ) {
+			if ( $product_id === $post_id ) {
+				$product->set_menu_order( 3 );
+				$product->save();
+			}
+		};
+		add_action( 'save_post', $save_in_save_post );
+		do_action( 'save_post', $product_id, get_post( $product_id ), true );
+		$save_post_modified = $product->get_date_modified( 'edit' );
+
+		$wpdb->suppress_errors( $suppress_errors );
+		remove_filter( 'query', $fail_post_write );
+
+		$this->assertSame( $loaded_modified, wc_string_to_timestamp( get_post_field( 'post_modified_gmt', $product_id ) ), 'The failed writes should leave the stored date unchanged' );
+		$this->assertSame( $loaded_modified, $meta_only_modified ? $meta_only_modified->getTimestamp() : null, 'A failed meta-only save should keep the loaded modified date' );
+		$this->assertSame( $loaded_modified, $save_post_modified ? $save_post_modified->getTimestamp() : null, 'A failed save inside save_post should keep the loaded modified date' );
+	}
 }
 
 // phpcs:disable Generic.Files.OneObjectStructurePerFile.MultipleFound -- Test double.
