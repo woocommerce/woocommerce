@@ -345,6 +345,15 @@ class OrderUpdate extends ActionableAbility {
 
 		$item->set_subtotal( (string) ( (float) $item->get_subtotal() * $ratio ) );
 		$item->set_total( (string) ( (float) $item->get_total() * $ratio ) );
+		// Scale the taxes too, as the order screen does, so a line split from its entered price is split again at the new quantity.
+		$taxes = $item->get_taxes();
+		$scale = fn( $tax ) => '' === $tax ? $tax : (string) ( (float) $tax * $ratio );
+		$item->set_taxes(
+			array(
+				'subtotal' => array_map( $scale, (array) ( $taxes['subtotal'] ?? array() ) ),
+				'total'    => array_map( $scale, (array) ( $taxes['total'] ?? array() ) ),
+			)
+		);
 		$item->set_quantity( $line['quantity'] );
 
 		$this->changed_product_lines[] = $item;

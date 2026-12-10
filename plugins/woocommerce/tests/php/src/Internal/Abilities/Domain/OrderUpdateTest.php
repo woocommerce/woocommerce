@@ -320,6 +320,47 @@ class OrderUpdateTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should split a line priced including tax again at a new quantity, so the customer pays the price × quantity.
+	 */
+	public function test_splits_a_tax_inclusive_line_at_a_new_quantity(): void {
+		update_option( 'woocommerce_prices_include_tax', 'yes' );
+		update_option( 'woocommerce_calc_taxes', 'yes' );
+		update_option( 'woocommerce_tax_round_at_subtotal', 'no' );
+		update_option( 'woocommerce_default_country', 'GB' );
+		update_option( 'woocommerce_tax_based_on', 'billing' );
+		\WC_Tax::_insert_tax_rate(
+			array(
+				'tax_rate_country'  => 'GB',
+				'tax_rate'          => '20.0000',
+				'tax_rate_name'     => 'VAT',
+				'tax_rate_priority' => '1',
+				'tax_rate_order'    => '1',
+				'tax_rate_class'    => '',
+			)
+		);
+		$product = WC_Helper_Product::create_simple_product( true, array( 'regular_price' => '9.99' ) );
+		$order   = wc_create_order();
+		$order->set_billing_country( 'GB' );
+		$order->save();
+		$order->add_product( $product, 1, array( 'order' => $order ) );
+		$order->calculate_totals( true );
+
+		$this->execute(
+			array(
+				'id'         => $order->get_id(),
+				'line_items' => array(
+					array(
+						'id'       => array_key_first( $order->get_items() ),
+						'quantity' => 3,
+					),
+				),
+			)
+		);
+
+		$this->assertSame( '29.97', wc_get_order( $order->get_id() )->get_total() );
+	}
+
+	/**
 	 * @testdox Should refuse every bad product line in one error and save nothing.
 	 */
 	public function test_refuses_bad_product_lines(): void {
