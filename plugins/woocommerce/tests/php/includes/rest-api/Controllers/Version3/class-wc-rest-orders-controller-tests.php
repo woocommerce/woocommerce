@@ -3401,4 +3401,70 @@ class WC_REST_Orders_Controller_Tests extends WC_REST_Unit_Test_Case {
 		$this->assertSame( "Tom & Jerry's", $fields['order'][0]['value'], 'The value should have HTML entities decoded.' );
 		$this->assertSame( 'Tom &amp; Jerry&#039;s', $fields['order'][0]['raw_value'], 'The raw_value should keep the value as saved.' );
 	}
+
+	/**
+	 * @testdox Updating an order ignores additional checkout fields sent in the request.
+	 *
+	 * @testWith [true]
+	 *           [false]
+	 *
+	 * @param bool $hpos_enabled Whether HPOS is enabled.
+	 */
+	public function test_order_update_ignores_additional_checkout_fields( bool $hpos_enabled ): void {
+		$this->toggle_cot_feature_and_usage( $hpos_enabled );
+		$this->register_additional_checkout_fields();
+		$order        = $this->create_order_with_additional_checkout_fields( true );
+		$shipping_key = CheckoutFields::get_group_key( 'shipping' ) . 'test/rest-floor';
+		$order->delete_meta_data( $shipping_key );
+		$order->save();
+		$meta_keys     = array(
+			CheckoutFields::get_group_key( 'billing' ) . 'test/rest-floor',
+			$shipping_key,
+			CheckoutFields::get_group_key( 'other' ) . 'test/rest-gift-wrap',
+			CheckoutFields::get_group_key( 'other' ) . 'test/rest-notes',
+		);
+		$stored_before = array_map( fn( $key ) => $order->get_meta( $key ), $meta_keys );
+		$fields_before = $this->server->dispatch( new WP_REST_Request( 'GET', '/wc/v3/orders/' . $order->get_id() ) )->get_data()['additional_checkout_fields'];
+
+		$request = new WP_REST_Request( 'PUT', '/wc/v3/orders/' . $order->get_id() );
+		$request->set_body_params(
+			array(
+				'customer_note'              => 'Updated note',
+				'additional_checkout_fields' => array(
+					'billing'  => array(
+						array(
+							'id'    => 'test/rest-floor',
+							'value' => 'g',
+						),
+					),
+					'shipping' => array(
+						array(
+							'id'    => 'test/rest-floor',
+							'value' => '1',
+						),
+					),
+					'contact'  => array(
+						array(
+							'id'    => 'test/rest-gift-wrap',
+							'value' => false,
+						),
+					),
+					'order'    => array(
+						array(
+							'id'    => 'test/rest-notes',
+							'value' => 'Changed note',
+						),
+					),
+				),
+			)
+		);
+		$response = $this->server->dispatch( $request );
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( 'Updated note', $response->get_data()['customer_note'], 'Writable fields should still be updated.' );
+		$this->assertSame( $fields_before, $response->get_data()['additional_checkout_fields'], 'The response should show the fields as they were before the update.' );
+		$reloaded_order = wc_get_order( $order->get_id() );
+		$this->assertSame( $stored_before, array_map( fn( $key ) => $reloaded_order->get_meta( $key ), $meta_keys ), 'The stored field values should not change.' );
+		$this->assertSame( '', $reloaded_order->get_meta( $shipping_key ), 'A field without a value should not get one.' );
+	}
 }
