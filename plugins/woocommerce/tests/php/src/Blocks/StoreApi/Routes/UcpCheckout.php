@@ -506,8 +506,16 @@ class UcpCheckout extends ControllerTestCase {
 		global $wpdb;
 
 		$first = CheckoutSessionClaim::acquire( 't_stale_owner' );
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Ages the claim past the takeover window.
-		$wpdb->query( $wpdb->prepare( "UPDATE {$wpdb->prefix}wc_ucp_idempotency_keys SET created_at = %s WHERE idempotency_key LIKE %s", gmdate( 'Y-m-d H:i:s', time() - DAY_IN_SECONDS ), 'ucp-checkout:%' ) );
+		$age   = static function () use ( $wpdb ): void {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Ages the claim past the takeover window.
+			$wpdb->query( $wpdb->prepare( "UPDATE {$wpdb->prefix}wc_ucp_idempotency_keys SET created_at = %s WHERE idempotency_key LIKE %s", gmdate( 'Y-m-d H:i:s', time() - DAY_IN_SECONDS ), 'ucp-checkout:%' ) );
+		};
+
+		$age();
+		$this->assertTrue( $first->is_held() );
+		$this->assertFalse( CheckoutSessionClaim::acquire( 't_stale_owner' ), 'A claim its owner proved it holds is renewed, not stale.' );
+
+		$age();
 		$second = CheckoutSessionClaim::acquire( 't_stale_owner' );
 
 		$this->assertInstanceOf( CheckoutSessionClaim::class, $first );
@@ -548,6 +556,33 @@ class UcpCheckout extends ControllerTestCase {
 		$this->assertSame( 409, $response->get_status() );
 		$this->assertSame( 'CONFLICT', $response->get_data()['messages'][0]['code'] );
 		$this->assertSame( 0, (int) WC()->session->get( 'store_api_draft_order' ), 'The request that lost its claim must not create an order.' );
+	}
+
+	/**
+	 * @testdox A completion that lost its claim while writing the order leaves it a draft the payment page refuses.
+	 */
+	public function test_complete_leaves_a_draft_after_losing_its_claim_while_writing_the_order(): void {
+		global $wpdb;
+
+		$created = $this->create_ready_checkout();
+
+		// Runs once the order is written and before it is made payable.
+		$other_request_takes_over = static function () use ( $wpdb ): void {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Rewrites the claim's owner as a takeover would.
+			$wpdb->query( $wpdb->prepare( "UPDATE {$wpdb->prefix}wc_ucp_idempotency_keys SET request_fingerprint = %s WHERE idempotency_key LIKE %s", str_repeat( 'a', 64 ), 'ucp-checkout:%' ) );
+		};
+		add_action( 'woocommerce_store_api_checkout_update_order_meta', $other_request_takes_over );
+
+		try {
+			$response = $this->request( 'POST', '/checkout-sessions/' . $created['id'] . '/complete' );
+		} finally {
+			remove_action( 'woocommerce_store_api_checkout_update_order_meta', $other_request_takes_over );
+			$wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->prefix}wc_ucp_idempotency_keys WHERE idempotency_key LIKE %s", 'ucp-checkout:%' ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Drops the simulated owner's claim.
+		}
+
+		$this->assertSame( 409, $response->get_status() );
+		$this->assertSame( 'CONFLICT', $response->get_data()['messages'][0]['code'] );
+		$this->assertTrue( wc_get_order( (int) WC()->session->get( 'store_api_draft_order' ) )->has_status( OrderStatus::CHECKOUT_DRAFT ), 'The order must not be left payable.' );
 	}
 
 	/**

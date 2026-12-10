@@ -135,7 +135,7 @@ class CheckoutSessionsComplete extends AbstractCheckoutRoute {
 
 		// A request slow enough to lose its claim must not write an order beside its new owner's.
 		if ( ! $this->owns_checkout() ) {
-			return $this->ucp_error( 'CONFLICT', __( 'This checkout session was taken over by another request. Please try again.', 'woocommerce' ), 'recoverable', 409, '$.status' );
+			return $this->taken_over_response();
 		}
 
 		if ( $order ) {
@@ -192,6 +192,15 @@ class CheckoutSessionsComplete extends AbstractCheckoutRoute {
 			throw $e;
 		}
 
+		// Checked again before the order becomes payable: the hooks above may have stalled this request past its claim.
+		// The order stays a draft, which the payment page refuses.
+		if ( ! $this->owns_checkout() ) {
+			wc_release_coupons_for_order( $order );
+			wc_release_stock_for_order( $order );
+
+			return $this->taken_over_response();
+		}
+
 		// The payment page only takes an order awaiting payment, which a checkout draft is not.
 		$order->set_status( OrderStatus::PENDING );
 		$order->save();
@@ -231,6 +240,15 @@ class CheckoutSessionsComplete extends AbstractCheckoutRoute {
 		$this->save_checkout_state( $state );
 
 		return $this->checkout_response( $checkout_id, $this->checkout_state() ?? $state, 200, $cart );
+	}
+
+	/**
+	 * Build the response refusing a request that lost its claim to another.
+	 *
+	 * @return \WP_REST_Response
+	 */
+	private function taken_over_response(): \WP_REST_Response {
+		return $this->ucp_error( 'CONFLICT', __( 'This checkout session was taken over by another request. Please try again.', 'woocommerce' ), 'recoverable', 409, '$.status' );
 	}
 
 	/**

@@ -103,7 +103,7 @@ final class CheckoutSessionClaim {
 	}
 
 	/**
-	 * Whether this request still owns the claim, which a request that outlived it may not.
+	 * Whether this request still owns the claim, which a request that outlived it may not. An owned claim is renewed.
 	 *
 	 * @return bool
 	 */
@@ -113,6 +113,18 @@ final class CheckoutSessionClaim {
 		if ( $this->released ) {
 			return false;
 		}
+
+		// Restarts the stale countdown, so a claim proven held now cannot be taken over for STALE_CLAIM_SECONDS.
+		// Ownership is read separately: an update within the same second changes nothing and reports no rows.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- A mutex: the write must reach the database.
+		$wpdb->update(
+			$wpdb->prefix . 'wc_ucp_idempotency_keys',
+			array( 'created_at' => gmdate( 'Y-m-d H:i:s' ) ),
+			array(
+				'idempotency_key'     => $this->key,
+				'request_fingerprint' => $this->token,
+			)
+		);
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Another request may have just taken the claim over; a cache would answer stale.
 		$owned = $wpdb->get_var(
