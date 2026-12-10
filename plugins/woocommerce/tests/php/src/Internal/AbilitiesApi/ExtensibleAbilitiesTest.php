@@ -5996,6 +5996,50 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should return an error that says the change is saved when the response throws after the save.
+	 */
+	public function test_a_response_that_throws_returns_a_saved_write_error(): void {
+		$this->isolate_extensible_abilities();
+		$product = \WC_Helper_Product::create_simple_product( true, array( 'name' => 'Pen' ) );
+		$ability = new class(
+			'test-ext/product-rename',
+			array(
+				'label'               => 'Rename product',
+				'description'         => 'Renames a product.',
+				'category'            => 'woocommerce',
+				'output_schema'       => array( 'type' => 'object' ),
+				'permission_callback' => '__return_true',
+			)
+		) extends TestProductRenameAbility {
+			/**
+			 * Throw while the response is built.
+			 *
+			 * @param \WC_Product $subject Saved product.
+			 * @throws \RuntimeException Always.
+			 */
+			protected function prepare_response( $subject ) {
+				unset( $subject );
+				throw new \RuntimeException( 'Type lookup failed.' );
+			}
+		};
+
+		$result = $ability->execute_change(
+			array(
+				'id'   => $product->get_id(),
+				'name' => 'Pencil',
+			)
+		);
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'woocommerce_ability_response_failed', $result->get_error_code() );
+		$this->assertStringNotContainsString( 'Type lookup failed.', $result->get_error_message() );
+		$this->assertSame( 500, $result->get_error_data()['status'] );
+		$this->assertTrue( $result->get_error_data()['saved'] );
+		$this->assertSame( $product->get_id(), $result->get_error_data()['id'] );
+		$this->assertSame( 'Pencil', wc_get_product( $product->get_id() )->get_name() );
+	}
+
+	/**
 	 * Change failures with a working or failing logger.
 	 *
 	 * @return array
