@@ -3,6 +3,7 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Tests\Internal\StoreApi\Predictability\Harness;
 
+use Automattic\WooCommerce\Enums\ProductStatus;
 use Automattic\WooCommerce\Enums\ProductStockStatus;
 use Automattic\WooCommerce\Tests\Blocks\Helpers\FixtureData;
 
@@ -159,8 +160,8 @@ class TracedCarts {
 					array( $attribute )
 				);
 				foreach ( array(
-					'private' => 1,
-					'publish' => 10,
+					ProductStatus::PRIVATE => 1,
+					ProductStatus::PUBLISH => 10,
 				) as $status => $stock ) {
 					$fixtures->get_variation_product(
 						$products['any_size']->get_id(),
