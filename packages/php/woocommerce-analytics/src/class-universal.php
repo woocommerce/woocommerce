@@ -219,7 +219,7 @@ class Universal {
 				$this->get_cart_checkout_event_properties(
 					array(
 						'pi' => $product_id,
-						'pq' => $quantity,
+						'pq' => round( $quantity - $old_quantity, WC_ROUNDING_PRECISION ),
 					)
 				)
 			);
@@ -233,7 +233,7 @@ class Universal {
 				$this->get_cart_checkout_event_properties(
 					array(
 						'pi' => $product_id,
-						'pq' => $quantity,
+						'pq' => round( $old_quantity - $quantity, WC_ROUNDING_PRECISION ),
 					)
 				)
 			);

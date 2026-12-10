@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+Send the quantity added or removed in analytics cart events when a cart quantity changes, not the quantity left in the cart.
