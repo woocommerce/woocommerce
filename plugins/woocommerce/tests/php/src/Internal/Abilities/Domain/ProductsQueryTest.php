@@ -248,6 +248,20 @@ class ProductsQueryTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should omit an inherited featured image when reading a variation for editing.
+	 */
+	public function test_omits_inherited_variation_featured_image(): void {
+		$parent_image = $this->create_image( 'shirt.jpg', 'Shirt', '' );
+		$parent       = WC_Helper_Product::create_variation_product();
+		$parent->set_image_id( $parent_image );
+		$parent->save();
+		$variation = wc_get_product( $parent->get_children()[0] );
+
+		$this->assertSame( $parent_image, (int) $variation->get_image_id(), 'The storefront inherits the parent image.' );
+		$this->assertArrayNotHasKey( 'featured_image', $this->query_single( $variation->get_id() ) );
+	}
+
+	/**
 	 * @testdox Should return the image title as stored, without texturized quotes and dashes.
 	 */
 	public function test_returns_plain_image_names(): void {
