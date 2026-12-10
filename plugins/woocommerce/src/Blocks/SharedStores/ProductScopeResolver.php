@@ -24,7 +24,7 @@ final class ProductScopeResolver {
 	/**
 	 * The name of the scope of a context that declares none.
 	 */
-	private const DEFAULT_SCOPE_NAME = '_default';
+	private const DEFAULT_SCOPE_NAME = 'wc:';
 
 	/**
 	 * Add `productScope` to the `woocommerce` server state as derived state.

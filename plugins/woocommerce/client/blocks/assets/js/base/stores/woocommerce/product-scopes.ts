@@ -95,7 +95,9 @@ export type ProductScopesState = {
 
 type DraftRecord = ProductScopeRecord[ 'draftCartItem' ];
 
-const DEFAULT_SCOPE_NAME = '_default';
+// The name of a scope that declares none: the global scope name of the PHP
+// helper that names scopes, so both name the same record.
+const DEFAULT_SCOPE_NAME = 'wc:';
 
 // Stores are locked to prevent 3PD usage until the API is stable.
 const universalLock =

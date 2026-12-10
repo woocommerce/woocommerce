@@ -141,16 +141,21 @@ describe( 'woocommerce store – product scopes', () => {
 			expect( state.productScopes ).toEqual( {} );
 		} );
 
-		it( 'uses the _default name when the context declares none', () => {
+		it( 'uses the wc: name when the context declares none', () => {
 			mockContext = { productId: BEANIE };
 
-			expect( state.productScope.scopeName ).toBe( '_default' );
+			expect( state.productScope.scopeName ).toBe( 'wc:' );
 
 			state.productScope.draftCartItem.quantity = 2;
 
 			expect( state.productScopes ).toEqual( {
-				_default: { draftCartItem: { id: BEANIE, quantity: 2 } },
+				'wc:': { draftCartItem: { id: BEANIE, quantity: 2 } },
 			} );
+
+			// A scope that declares the name shares the record.
+			mockContext = { productId: BEANIE, scopeName: 'wc:' };
+
+			expect( state.productScope.draftCartItem.quantity ).toBe( 2 );
 		} );
 
 		it( 'reads the record first, then the context, then the template', () => {
@@ -304,7 +309,7 @@ describe( 'woocommerce store – product scopes', () => {
 			state.productScope.draftCartItem.quantity = 2;
 
 			expect( state.productScopes ).toEqual( {
-				_default: { draftCartItem: { quantity: 2 } },
+				'wc:': { draftCartItem: { quantity: 2 } },
 			} );
 
 			// The scope takes the product of the next page's template.
@@ -324,7 +329,7 @@ describe( 'woocommerce store – product scopes', () => {
 			state.productScope.variation = blueWithLogo;
 
 			expect( state.productScopes ).toEqual( {
-				_default: {
+				'wc:': {
 					draftCartItem: { id: HOODIE, variation: blueWithLogo },
 				},
 			} );

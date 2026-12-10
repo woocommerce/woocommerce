@@ -307,7 +307,7 @@ All four props are optional.
 | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `productId`   | The product the scope is about. A scope without it is about the product of `state.template`.                                                                    |
 | `variation`   | The selected attributes, as `[ { attribute, value } ]`, where `value` is the term's slug.                                                                       |
-| `scopeName`   | The key of the scope's record in `state.productScopes`; `_default` when omitted. Scopes with the same name share one record, so a scope must render the same name every time. |
+| `scopeName`   | The key of the scope's record in `state.productScopes`; `wc:` when omitted. Scopes with the same name share one record, so a scope must render the same name every time. |
 | `cartItemKey` | Pairs the scope with the cart line that has this key. The product still comes from `productId`, or from `state.template`, not from the line.                    |
 
 #### State
