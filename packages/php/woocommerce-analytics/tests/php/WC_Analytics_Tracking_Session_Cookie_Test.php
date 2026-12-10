@@ -359,6 +359,44 @@ class WC_Analytics_Tracking_Session_Cookie_Test extends BaseTestCase {
 	}
 
 	/**
+	 * Only a page load the browser marks as cross-site sends the cookie, not one with no site header.
+	 */
+	public function test_page_load_without_a_site_header_keeps_the_daily_fallback(): void {
+		$this->come_from_another_site( 'GET', 'document' );
+		unset( $_SERVER['HTTP_SEC_FETCH_SITE'] );
+
+		$this->assertPurchaseKeepsTheDailyFallback();
+	}
+
+	/**
+	 * A sibling subdomain, or an address typed or bookmarked, sends the cookie too.
+	 *
+	 * @dataProvider provide_same_site_requests
+	 *
+	 * @param string $site `Sec-Fetch-Site` header.
+	 */
+	public function test_same_site_request_starts_a_session_in_the_cookie( string $site ): void {
+		$_SERVER['HTTP_SEC_FETCH_SITE'] = $site;
+
+		$purchase = $this->record_purchase();
+
+		$this->assertMatchesRegularExpression( self::UUID_V4, (string) $purchase );
+		$this->assertCount( 1, $this->sent_cookies() );
+	}
+
+	/**
+	 * `Sec-Fetch-Site` values besides the `same-origin` every test starts with.
+	 *
+	 * @return array<string, array{string}>
+	 */
+	public static function provide_same_site_requests(): array {
+		return array(
+			'sibling subdomain' => array( 'same-site' ),
+			'typed or bookmarked' => array( 'none' ),
+		);
+	}
+
+	/**
 	 * After output has started the cookie cannot be written, so the event keeps the daily fallback.
 	 */
 	public function test_request_after_output_keeps_the_daily_fallback(): void {

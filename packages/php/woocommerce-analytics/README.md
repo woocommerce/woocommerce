@@ -279,7 +279,7 @@ The package uses a hierarchical approach to identify users for analytics:
 
 **Anonymous User Identification (in order of preference):**
 
-1. **`tk_ai` Cookie**: Primary method using Tracks anonymous identifier cookie. The client writes it for one year with `SameSite=Lax`, so a link from another site, such as an email, still sends it. A `tk_ai` it wrote earlier with `SameSite=Strict` is rewritten once with the same value, which restarts its year once
+1. **`tk_ai` Cookie**: Primary method using Tracks anonymous identifier cookie. The client writes it for one year with `SameSite=Lax`, so a link from another site, such as an email, still sends it. A `tk_ai` it wrote earlier with `SameSite=Strict` is rewritten once with the same value, which restarts its one-year expiry.
 2. **IP-based ID** (when proxy tracking enabled): Generates visitor ID from:
     - Daily rotating salt (privacy-focused, changes daily)
     - Domain name

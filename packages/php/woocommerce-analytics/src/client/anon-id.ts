@@ -63,7 +63,7 @@ export function maybeSetAnonId(): void {
 	}
 
 	writeAnonId( anonId );
-	// Two `tk_ai` now means the original is on a parent domain, where s.js writes it with no SameSite, which is Lax already.
+	// `getCookie()` returns null when s.js also wrote `tk_ai` on a parent domain. Keep that one: links from other sites already send it.
 	if ( getCookie( 'tk_ai' ) === null ) {
 		document.cookie = 'tk_ai=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT';
 	}
