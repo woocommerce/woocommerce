@@ -501,6 +501,7 @@ return array(
 		'woocommerce_get_variation_regular_price'          => array( 'values' => array() ),
 		'woocommerce_get_variation_sale_price'             => array( 'values' => array() ),
 		'woocommerce_get_zone_criteria'                    => array( 'values' => array() ),
+		'woocommerce_hide_invisible_variations'            => array( 'values' => array() ),
 		'woocommerce_image_sizes_to_resize'                => array( 'values' => array() ),
 		'woocommerce_internal_rounding_precision'          => array( 'values' => array() ),
 		'woocommerce_is_purchasable'                       => array( 'values' => array( 'items', 'items_count' ) ),
