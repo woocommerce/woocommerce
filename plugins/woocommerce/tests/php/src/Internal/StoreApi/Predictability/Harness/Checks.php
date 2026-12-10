@@ -229,9 +229,10 @@ class Checks {
 	}
 
 	/**
-	 * The callback check, on the callbacks registered now: every WooCommerce callback on a hook the model knows, and
-	 * every WordPress callback on a known hook that can change a line value, matches a reviewed callback reviewed
-	 * for every value that hook can change. Callbacks the test environment defines are left out.
+	 * The callback check, on the callbacks registered now. On a known hook that can change a line value, every
+	 * WooCommerce and WordPress callback matches, by identity, a reviewed callback reviewed for every value that hook
+	 * can change. On a known hook that changes no value, every WooCommerce callback matches a reviewed callback or a
+	 * registration entry. Callbacks the test environment defines are left out.
 	 *
 	 * @param string $seen Where the callbacks are registered, for messages, such as the request just served.
 	 * @return array<string, string> Messages keyed by hook, priority and callback, so repeated checks can be merged.
@@ -255,6 +256,23 @@ class Checks {
 					$unchanged = $matcher->unchanged( $hook_name, $priority, $callback['function'] );
 					$missing   = array_values( array_diff( $values, $unchanged ?? array() ) );
 					if ( null !== $unchanged && ! $missing ) {
+						continue;
+					}
+					if ( ! $values ) {
+						if ( ! $this->registered( $hook_name, (int) $priority, $callback['function'] ) ) {
+							$messages[ $hook_name . '|' . $priority . '|' . $description ] = sprintf(
+								"WooCommerce callback %s (defined at %s) on \"%s\" at priority %d matches no entry; it was registered when %s.\n  Add it to \"callbacks\" in %s:\n    array( 'hook' => '%s', 'priority' => %d, %s ),\n  The model says this hook changes no line value, so the entry only records that WooCommerce registers this callback there. If the callback can change a line value, list those values in the hook's entry under \"hooks\" instead; its callbacks then need reviewed entries.",
+								$description,
+								$definition,
+								$hook_name,
+								$priority,
+								$seen,
+								self::MODEL_FILE,
+								$hook_name,
+								$priority,
+								$this->registration_form( $callback['function'] )
+							);
+						}
 						continue;
 					}
 					$messages[ $hook_name . '|' . $priority . '|' . $description ] = sprintf(
@@ -398,7 +416,8 @@ class Checks {
 
 	/**
 	 * The model check: every entry names only values, kinds, routes and placeholders of the vocabulary, every reviewed
-	 * callback uses one identity form, and every deprecated name points to a hook in the model.
+	 * callback uses one identity form, every registration entry names one callback on a hook that changes no value,
+	 * and every deprecated name points to a hook in the model.
 	 *
 	 * @return string[]
 	 */
@@ -466,7 +485,24 @@ class Checks {
 			}
 		}
 		foreach ( $model['callbacks'] as $index => $entry ) {
-			$name  = sprintf( '#%d (%s at %s)', $index, $entry['hook'] ?? '?', $entry['priority'] ?? '?' );
+			$name = sprintf( '#%d (%s at %s)', $index, $entry['hook'] ?? '?', $entry['priority'] ?? '?' );
+			if ( ! isset( $entry['hook'], $entry['priority'] ) || ! is_int( $entry['priority'] ) ) {
+				$bad( 'callbacks', $name, 'needs a hook and an integer priority' );
+				continue;
+			}
+			$hook_values = $this->hook_values( $entry['hook'] );
+			if ( null === $hook_values ) {
+				$bad( 'callbacks', $name, 'is on a hook the model does not know' );
+			}
+			if ( ! array_key_exists( 'unchanged', $entry ) ) {
+				if ( isset( $entry['object'] ) || isset( $entry['closure'] ) || isset( $entry['function'] ) === isset( $entry['class'] ) || ( isset( $entry['method'] ) && ! isset( $entry['class'] ) ) ) {
+					$bad( 'callbacks', $name, 'is a registration entry, as it has no "unchanged", and needs exactly one name: a "function"; a "class" and a "method"; or the "class" that declares a closure' );
+				}
+				if ( $hook_values ) {
+					$bad( 'callbacks', $name, sprintf( 'is a registration entry on a hook that can change %s. Callbacks there need a reviewed entry, with an identity and the values it leaves unchanged', implode( ', ', $hook_values ) ) );
+				}
+				continue;
+			}
 			$forms = array_filter(
 				array(
 					isset( $entry['function'] ),
@@ -477,10 +513,6 @@ class Checks {
 			if ( isset( $entry['object'] ) !== isset( $entry['method'] ) || isset( $entry['closure'] ) !== isset( $entry['class'] ) ) {
 				$forms[] = true;
 			}
-			if ( ! isset( $entry['hook'], $entry['priority'], $entry['unchanged'] ) || ! is_int( $entry['priority'] ) ) {
-				$bad( 'callbacks', $name, 'needs a hook, an integer priority and the values it leaves unchanged' );
-				continue;
-			}
 			if ( 1 !== count( $forms ) ) {
 				$bad( 'callbacks', $name, 'needs exactly one identity: a "function"; an "object" accessor and a "method"; or a "closure" accessor and a "class"' );
 			}
@@ -489,9 +521,6 @@ class Checks {
 				$bad( 'callbacks', $name, sprintf( 'names the accessor "%s", which is not one of CallbackMatcher\'s', $accessor ) );
 			}
 			$check_values( 'callbacks', $name, $entry['unchanged'] );
-			if ( null === $this->hook_values( $entry['hook'] ) ) {
-				$bad( 'callbacks', $name, 'is on a hook the model does not know' );
-			}
 		}
 		foreach ( $model['product_classes'] as $class => $type ) {
 			if ( ! is_string( $type ) || '' === $type ) {
@@ -643,6 +672,87 @@ class Checks {
 		}
 		$tests = getenv( 'WP_TESTS_DIR' );
 		return array( $tests && 0 === strpos( $file, (string) $tests ) ? 'test' : 'other', $description, $definition );
+	}
+
+	/**
+	 * Whether a callback is named by a registration entry at a hook and priority: a function or static method by its
+	 * name, a method of an object by the object's class and the method, a closure by the class that declares it.
+	 *
+	 * @param string $hook     Hook name.
+	 * @param int    $priority Priority.
+	 * @param mixed  $callback The callback WordPress holds.
+	 * @return bool
+	 */
+	private function registered( string $hook, int $priority, $callback ): bool {
+		$name = $this->registration_name( $callback );
+		if ( null === $name ) {
+			return false;
+		}
+		$name = array_map( 'strtolower', $name );
+		ksort( $name );
+		foreach ( $this->model['callbacks'] as $entry ) {
+			if ( array_key_exists( 'unchanged', $entry ) || ( $entry['hook'] ?? null ) !== $hook || ( $entry['priority'] ?? null ) !== $priority ) {
+				continue;
+			}
+			$entry_name = array_map( 'strtolower', array_intersect_key( $entry, array_flip( array( 'function', 'class', 'method' ) ) ) );
+			ksort( $entry_name );
+			if ( $entry_name === $name ) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * How a registration entry names a callback: "function", "class" and "method", or the "class" that declares a
+	 * closure.
+	 *
+	 * @param mixed $callback Callback.
+	 * @return array<string, string>|null The name's fields, in the order an entry has them, or null for a closure
+	 *                                    declared outside a class.
+	 */
+	private function registration_name( $callback ): ?array {
+		if ( is_string( $callback ) ) {
+			return array( 'function' => ltrim( $callback, '\\' ) );
+		}
+		if ( is_array( $callback ) && isset( $callback[0], $callback[1] ) && is_string( $callback[1] ) ) {
+			if ( is_string( $callback[0] ) ) {
+				return array( 'function' => ltrim( $callback[0], '\\' ) . '::' . $callback[1] );
+			}
+			return array(
+				'class'  => get_class( $callback[0] ),
+				'method' => $callback[1],
+			);
+		}
+		if ( $callback instanceof \Closure ) {
+			$scope = ( new \ReflectionFunction( $callback ) )->getClosureScopeClass();
+			return $scope ? array( 'class' => $scope->getName() ) : null;
+		}
+		if ( is_object( $callback ) ) {
+			return array(
+				'class'  => get_class( $callback ),
+				'method' => '__invoke',
+			);
+		}
+		return null;
+	}
+
+	/**
+	 * The registration entry's name a message proposes for a callback.
+	 *
+	 * @param mixed $callback Callback.
+	 * @return string
+	 */
+	private function registration_form( $callback ): string {
+		$name = $this->registration_name( $callback );
+		if ( null === $name ) {
+			return "'function' => '<a named function in place of the closure>'";
+		}
+		$fields = array();
+		foreach ( $name as $field => $value ) {
+			$fields[] = sprintf( "'%s' => '%s'", $field, $value );
+		}
+		return implode( ', ', $fields );
 	}
 
 	/**

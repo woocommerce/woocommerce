@@ -187,6 +187,27 @@ class CheckFailuresTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox The callback check fails on a WooCommerce callback that no entry names on a hook that changes no value, proposing a registration entry.
+	 */
+	public function test_callback_check_names_an_unlisted_woocommerce_callback_on_a_hook_that_changes_no_value(): void {
+		$model              = ( new Model() )->get();
+		$model['callbacks'] = array_values(
+			array_filter(
+				$model['callbacks'],
+				function ( $entry ) {
+					return 'woocommerce_coupon_is_valid' !== $entry['hook'];
+				}
+			)
+		);
+
+		$message = $this->message_about( $this->checks( $model )->callbacks( 'the test ran' ), 'callback WC_Brands_Coupons->is_coupon_valid' );
+
+		$this->assertStringContainsString( 'on "woocommerce_coupon_is_valid" at priority 10 matches no entry', $message );
+		$this->assertStringContainsString( "array( 'hook' => 'woocommerce_coupon_is_valid', 'priority' => 10, 'class' => 'WC_Brands_Coupons', 'method' => 'is_coupon_valid' )", $message );
+		$this->assertStringContainsString( Checks::MODEL_FILE, $message );
+	}
+
+	/**
 	 * @testdox The registry check fails on a WooCommerce registration in the extension registry, naming the endpoint and namespace.
 	 */
 	public function test_registry_check_names_a_woocommerce_registration(): void {
@@ -235,7 +256,7 @@ class CheckFailuresTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox The model check fails on entries that name a value, kind, route, placeholder or identity outside the vocabulary, and on deprecated names of unknown hooks.
+	 * @testdox The model check fails on entries that name a value, kind, route, placeholder or identity outside the vocabulary, on registration entries on hooks that can change a value, and on deprecated names of unknown hooks.
 	 */
 	public function test_model_check_names_entries_it_cannot_read(): void {
 		$model                                       = ( new Model() )->get();
@@ -258,6 +279,11 @@ class CheckFailuresTest extends \WC_Unit_Test_Case {
 			'method'    => 'intval',
 			'unchanged' => array(),
 		);
+		$model['callbacks'][]                          = array(
+			'hook'     => 'woocommerce_stock_amount',
+			'priority' => 10,
+			'function' => 'floatval',
+		);
 
 		$messages = $this->checks( $model )->model();
 
@@ -267,6 +293,7 @@ class CheckFailuresTest extends \WC_Unit_Test_Case {
 		$this->assertStringContainsString( 'stands in for "woocommerce_traced_missing"', $this->message_about( $messages, '"woocommerce_traced_old"' ) );
 		$this->assertStringContainsString( 'needs exactly one identity', implode( "\n", $messages ) );
 		$this->assertStringContainsString( 'names the accessor "somewhere"', implode( "\n", $messages ) );
+		$this->assertStringContainsString( 'is a registration entry on a hook that can change items.*.quantity, items_count', implode( "\n", $messages ) );
 	}
 
 	/**

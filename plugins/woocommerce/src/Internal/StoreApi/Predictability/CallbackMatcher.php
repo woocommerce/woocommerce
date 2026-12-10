@@ -60,11 +60,14 @@ class CallbackMatcher {
 	/**
 	 * Constructor.
 	 *
-	 * @param array $model The model.
+	 * @param array $model The model. Of its callbacks, only reviewed entries, which state the values they leave
+	 *                     unchanged, are matched; registration entries decide nothing.
 	 */
 	public function __construct( array $model ) {
 		foreach ( $model['callbacks'] ?? array() as $entry ) {
-			$this->reviewed[ $entry['hook'] . '|' . $entry['priority'] ][] = $entry;
+			if ( isset( $entry['unchanged'] ) ) {
+				$this->reviewed[ $entry['hook'] . '|' . $entry['priority'] ][] = $entry;
+			}
 		}
 	}
 

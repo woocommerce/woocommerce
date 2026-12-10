@@ -18,9 +18,13 @@
  * - settings: every option and transient the cart code reads, with "in" and "values" as for hooks. An entry covers
  *   every hook WordPress names after the setting.
  * - deprecated: deprecated hook names that WooCommerce runs in place of a known hook, each with that hook.
- * - callbacks: the reviewed callbacks of WooCommerce and WordPress, each with its hook, priority, identity and the
- *   values it is reviewed as leaving unchanged. Identity is a "function" (or "Class::method"), an "object" accessor
- *   with a "method", or a "closure" accessor with the "class" whose method created the closure.
+ * - callbacks: the callbacks WooCommerce registers on known hooks, and WordPress's on hooks that can change a value.
+ *   A reviewed entry has a hook, a priority, an identity and the values the callback is reviewed as leaving
+ *   unchanged ("unchanged"). Identity is a "function" (or "Class::method"), an "object" accessor with a "method", or a
+ *   "closure" accessor with the "class" whose method created the closure. On a hook that changes no value, a
+ *   registration entry may instead name the callback, without "unchanged": a "function", a "class" and a "method",
+ *   or the "class" that declares a closure. It only tells the checks that WooCommerce registers that callback; the
+ *   answer never reads it. It names callbacks whose object only WordPress's callback registry holds.
  * - product_classes: WooCommerce's product classes, each with the product type it reports.
  * - pluggable: the pluggable functions the cart code calls, each with the file of WooCommerce's definition.
  * - registry: the Store API extension registry's cart endpoints, with the values their callbacks feed, and
@@ -920,6 +924,12 @@ return array(
 			'unchanged' => array( 'items', 'items_count' ),
 		),
 		array(
+			'hook'     => 'map_meta_cap',
+			'priority' => 1,
+			'class'    => 'Automattic\\Jetpack\\Connection\\Manager',
+			'method'   => 'jetpack_connection_custom_caps',
+		),
+		array(
 			'hook'      => 'map_meta_cap',
 			'priority'  => 10,
 			'function'  => 'wc_modify_map_meta_cap',
@@ -959,6 +969,17 @@ return array(
 			'unchanged' => array(),
 		),
 		array(
+			'hook'     => 'posts_clauses',
+			'priority' => 10,
+			'class'    => 'Automattic\\WooCommerce\\Blocks\\BlockTypes\\ProductCollection\\QueryBuilder',
+		),
+		array(
+			'hook'     => 'posts_clauses',
+			'priority' => 10,
+			'class'    => 'Automattic\\WooCommerce\\Blocks\\BlockTypes\\ProductCollection\\QueryBuilder',
+			'method'   => 'add_price_range_filter_posts_clauses',
+		),
+		array(
 			'hook'      => 'posts_join',
 			'priority'  => 10,
 			'function'  => 'Automattic\\WooCommerce\\Internal\\Abilities\\Domain\\OrdersQuery::join_search_matches',
@@ -990,6 +1011,24 @@ return array(
 			'priority'  => 10,
 			'function'  => 'wc_change_pre_get_terms',
 			'unchanged' => array( 'items', 'items.*.quantity', 'items_count' ),
+		),
+		array(
+			'hook'     => 'pre_render_block',
+			'priority' => 10,
+			'class'    => 'Automattic\\WooCommerce\\Blocks\\BlockTypes\\ProductCollection\\Controller',
+			'method'   => 'add_support_for_filter_blocks',
+		),
+		array(
+			'hook'     => 'pre_render_block',
+			'priority' => 10,
+			'class'    => 'Automattic\\WooCommerce\\Blocks\\BlockTypes\\ProductQuery',
+			'method'   => 'update_query',
+		),
+		array(
+			'hook'     => 'pre_render_block',
+			'priority' => 10,
+			'class'    => 'Automattic\\WooCommerce\\Blocks\\BlockTypes\\RelatedProducts',
+			'method'   => 'update_query',
 		),
 		array(
 			'hook'      => 'pre_update_option',
@@ -1025,6 +1064,123 @@ return array(
 			'object'    => 'Package::container()->get(Automattic\\WooCommerce\\Blocks\\BlockTypesController)',
 			'method'    => 'add_data_attributes',
 			'unchanged' => array(),
+		),
+		array(
+			'hook'     => 'render_block',
+			'priority' => 10,
+			'class'    => 'Automattic\\WooCommerce\\Blocks\\BlockTypes\\ClassicTemplate',
+			'method'   => 'add_alignment_class_to_wrapper',
+		),
+		array(
+			'hook'     => 'render_block',
+			'priority' => 10,
+			'class'    => 'Automattic\\WooCommerce\\Blocks\\BlockTypes\\RelatedProducts',
+			'method'   => 'render_block',
+		),
+		array(
+			'hook'     => 'render_block_context',
+			'priority' => 10,
+			'class'    => 'Automattic\\WooCommerce\\Blocks\\BlockTypes\\FeaturedCategory',
+			'method'   => 'update_context',
+		),
+		array(
+			'hook'     => 'render_block_context',
+			'priority' => 10,
+			'class'    => 'Automattic\\WooCommerce\\Blocks\\BlockTypes\\FeaturedProduct',
+			'method'   => 'update_context',
+		),
+		array(
+			'hook'     => 'render_block_context',
+			'priority' => 10,
+			'class'    => 'Automattic\\WooCommerce\\Blocks\\BlockTypes\\MiniCart',
+			'method'   => 'handle_render_block_context',
+		),
+		array(
+			'hook'     => 'render_block_context',
+			'priority' => 10,
+			'class'    => 'Automattic\\WooCommerce\\Blocks\\BlockTypes\\SingleProduct',
+			'method'   => 'update_context',
+		),
+		array(
+			'hook'     => 'render_block_context',
+			'priority' => 11,
+			'class'    => 'Automattic\\WooCommerce\\Blocks\\BlockTypes\\ProductCollection\\Renderer',
+			'method'   => 'handle_render_block_context',
+		),
+		array(
+			'hook'     => 'render_block_core/post-excerpt',
+			'priority' => 10,
+			'class'    => 'Automattic\\WooCommerce\\Blocks\\BlockTypes\\SingleProduct',
+			'method'   => 'restore_global_post',
+		),
+		array(
+			'hook'     => 'render_block_core/post-template',
+			'priority' => 10,
+			'class'    => 'Automattic\\WooCommerce\\Blocks\\BlockTypes\\ProductQuery',
+			'method'   => 'add_iapi_context',
+		),
+		array(
+			'hook'     => 'render_block_core/post-title',
+			'priority' => 10,
+			'class'    => 'Automattic\\WooCommerce\\Blocks\\BlockTypes\\FeaturedCategory',
+			'method'   => 'restore_global_post',
+		),
+		array(
+			'hook'     => 'render_block_core/post-title',
+			'priority' => 10,
+			'class'    => 'Automattic\\WooCommerce\\Blocks\\BlockTypes\\FeaturedProduct',
+			'method'   => 'restore_global_post',
+		),
+		array(
+			'hook'     => 'render_block_core/post-title',
+			'priority' => 10,
+			'class'    => 'Automattic\\WooCommerce\\Blocks\\BlockTypes\\ProductCollection\\Controller',
+			'method'   => 'add_product_title_click_event_directives',
+		),
+		array(
+			'hook'     => 'render_block_core/post-title',
+			'priority' => 10,
+			'class'    => 'Automattic\\WooCommerce\\Blocks\\BlockTypes\\SingleProduct',
+			'method'   => 'restore_global_post',
+		),
+		array(
+			'hook'     => 'render_block_core/query',
+			'priority' => 10,
+			'class'    => 'Automattic\\WooCommerce\\Blocks\\BlockTypes\\ProductQuery',
+			'method'   => 'enqueue_styles',
+		),
+		array(
+			'hook'     => 'render_block_core/query-pagination',
+			'priority' => 10,
+			'class'    => 'Automattic\\WooCommerce\\Blocks\\BlockTypes\\ProductCollection\\Renderer',
+			'method'   => 'add_navigation_link_directives',
+		),
+		array(
+			'hook'     => 'render_block_data',
+			'priority' => 10,
+			'class'    => 'Automattic\\WooCommerce\\Blocks\\BlockTypes\\ProductCollection\\Controller',
+			'method'   => 'disable_enhanced_pagination',
+		),
+		array(
+			'hook'     => 'render_block_woocommerce/product-collection',
+			'priority' => 10,
+			'class'    => 'Automattic\\WooCommerce\\Blocks\\BlockTypes\\ProductCollection\\Renderer',
+			'method'   => 'handle_rendering',
+		),
+		array(
+			'hook'     => 'render_block_woocommerce/product-collection-no-results',
+			'priority' => 100,
+			'class'    => 'Automattic\\WooCommerce\\Blocks\\BlockTypes\\ProductCollection\\Renderer',
+		),
+		array(
+			'hook'     => 'render_block_woocommerce/product-filters',
+			'priority' => 10,
+			'class'    => 'Automattic\\WooCommerce\\Blocks\\BlockTypes\\ProductCollection\\Renderer',
+		),
+		array(
+			'hook'     => 'render_block_woocommerce/product-template',
+			'priority' => 100,
+			'class'    => 'Automattic\\WooCommerce\\Blocks\\BlockTypes\\ProductCollection\\Renderer',
 		),
 		array(
 			'hook'      => 'rest_allowed_cors_headers',
@@ -1245,6 +1401,12 @@ return array(
 			'unchanged' => array(),
 		),
 		array(
+			'hook'     => 'upload_dir',
+			'priority' => 10,
+			'class'    => 'WC_Admin_Upload_Downloadable_Product',
+			'method'   => 'upload_dir',
+		),
+		array(
 			'hook'      => 'user_has_cap',
 			'priority'  => 1,
 			'function'  => 'wp_maybe_grant_install_languages_cap',
@@ -1316,11 +1478,10 @@ return array(
 			'unchanged' => array( 'items', 'items.*.quantity', 'items_count', 'items.*.parent_item_key' ),
 		),
 		array(
-			'hook'      => 'woocommerce_attribute_label',
-			'priority'  => 10,
-			'object'    => 'WC()->shipping()->shipping_methods',
-			'method'    => 'translate_meta_data',
-			'unchanged' => array(),
+			'hook'     => 'woocommerce_attribute_label',
+			'priority' => 10,
+			'class'    => 'Automattic\\WooCommerce\\Blocks\\Shipping\\PickupLocation',
+			'method'   => 'translate_meta_data',
 		),
 		array(
 			'hook'      => 'woocommerce_cart_emptied',
@@ -1377,6 +1538,24 @@ return array(
 			'unchanged' => array(),
 		),
 		array(
+			'hook'     => 'woocommerce_coupon_error',
+			'priority' => 10,
+			'class'    => 'WC_Brands_Coupons',
+			'method'   => 'brand_exclusion_error',
+		),
+		array(
+			'hook'     => 'woocommerce_coupon_is_valid',
+			'priority' => 10,
+			'class'    => 'WC_Brands_Coupons',
+			'method'   => 'is_coupon_valid',
+		),
+		array(
+			'hook'     => 'woocommerce_coupon_is_valid_for_product',
+			'priority' => 10,
+			'class'    => 'WC_Brands_Coupons',
+			'method'   => 'is_valid_for_product',
+		),
+		array(
 			'hook'      => 'woocommerce_customer_allowed_session_meta_keys',
 			'priority'  => 10,
 			'object'    => 'Package::container()->get(Automattic\\WooCommerce\\Blocks\\Domain\\Services\\CheckoutFields)',
@@ -1411,11 +1590,10 @@ return array(
 			'unchanged' => array( 'items', 'items.*.quantity', 'items_count' ),
 		),
 		array(
-			'hook'      => 'woocommerce_flat_rate_shipping_add_rate',
-			'priority'  => 10,
-			'object'    => 'WC()->shipping()->shipping_methods',
-			'method'    => 'calculate_extra_shipping',
-			'unchanged' => array(),
+			'hook'     => 'woocommerce_flat_rate_shipping_add_rate',
+			'priority' => 10,
+			'class'    => 'WC_Shipping_Legacy_Flat_Rate',
+			'method'   => 'calculate_extra_shipping',
 		),
 		array(
 			'hook'      => 'woocommerce_load_shipping_methods',
