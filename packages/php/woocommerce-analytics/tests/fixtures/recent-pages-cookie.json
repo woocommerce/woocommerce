@@ -24,7 +24,8 @@
 			"other",
 			"product:1",
 			"post:42",
-			"term:12345"
+			"term:12345",
+			"product:1234567890123456789"
 		],
 		"invalid": [
 			"",
@@ -37,7 +38,8 @@
 			"Product:1",
 			"shop ",
 			"front\n",
-			"<b>"
+			"<b>",
+			"product:12345678901234567890"
 		]
 	}
 }

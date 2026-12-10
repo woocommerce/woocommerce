@@ -22,7 +22,7 @@ type RecentPage = { urlHash: string; page: string; fromPage: string };
 /**
  * The page names `Page_Name::current()` gives, so a stored value can't carry anything else. Same as `Page_Name::is_valid()`.
  */
-const PAGE_NAME = /^(?:front|shop|search|other|(?:product|post|term):[1-9][0-9]*)$/;
+const PAGE_NAME = /^(?:front|shop|search|other|(?:product|post|term):[1-9][0-9]{0,18})$/;
 
 /**
  * Whether a value is a page name `Page_Name::current()` gives.

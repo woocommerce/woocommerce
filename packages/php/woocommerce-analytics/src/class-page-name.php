@@ -80,6 +80,6 @@ class Page_Name {
 	 * @return bool
 	 */
 	public static function is_valid( $value ) {
-		return is_string( $value ) && 1 === preg_match( '/^(?:front|shop|search|other|(?:product|post|term):[1-9][0-9]*)$/D', $value );
+		return is_string( $value ) && 1 === preg_match( '/^(?:front|shop|search|other|(?:product|post|term):[1-9][0-9]{0,18})$/D', $value );
 	}
 }
