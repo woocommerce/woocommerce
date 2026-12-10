@@ -8,6 +8,7 @@
 
 namespace Automattic\Woocommerce_Analytics;
 
+use PHPUnit\Framework\Attributes\DataProvider;
 use WorDBless\BaseTestCase;
 
 /**
@@ -899,6 +900,36 @@ class WC_Analytics_Tracking_Reserved_Props_Test extends BaseTestCase {
 		restore_error_handler();
 
 		$this->assertSame( array(), $warnings, 'A cookie value must not be able to write PHP warnings.' );
+	}
+
+	/**
+	 * Test that a session cookie value is capped, since the client can write any length.
+	 *
+	 * @dataProvider session_cookie_properties
+	 *
+	 * @param string $property The session cookie key, the same name as the event property.
+	 */
+	#[DataProvider( 'session_cookie_properties' )]
+	public function test_an_oversized_session_cookie_value_is_capped( string $property ): void {
+		$_COOKIE['woocommerceanalytics_session'] = wp_slash(
+			(string) wp_json_encode( array( $property => str_repeat( 'a', WC_Analytics_Tracking::MAX_CLIENT_PROPERTY_LENGTH + 100 ) ) )
+		);
+
+		$properties = WC_Analytics_Tracking::get_common_properties();
+
+		$this->assertSame( WC_Analytics_Tracking::MAX_CLIENT_PROPERTY_LENGTH, mb_strlen( $properties[ $property ] ) );
+	}
+
+	/**
+	 * Session cookie values that become event properties.
+	 *
+	 * @return array<string, array{string}>
+	 */
+	public static function session_cookie_properties(): array {
+		return array(
+			'session_id'   => array( 'session_id' ),
+			'landing_page' => array( 'landing_page' ),
+		);
 	}
 
 	/**
