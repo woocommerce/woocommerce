@@ -121,7 +121,7 @@ class RequestHarness {
 			define( 'REST_REQUEST', true );
 		}
 		$this->remove_request_objects_callbacks();
-		$this->restore_init_objects();
+		$this->restore_wc_objects();
 		$this->remove_test_callbacks();
 		$this->restore_container_instances();
 		WC()->cart     = null;
@@ -159,7 +159,9 @@ class RequestHarness {
 		$_GET          = $this->saved['get'];
 		$_POST         = $this->saved['post'];
 
-		list( WC()->integrations, WC()->structured_data, WC()->deprecated_hook_handlers ) = $this->saved['init_objects'];
+		foreach ( $this->saved['wc_objects'] as $property => $value ) {
+			WC()->$property = $value;
+		}
 		wp_set_current_user( $this->saved['user'] );
 		$GLOBALS['wp_rest_server'] = $this->saved['rest_server'];
 		$this->set_rest_route( $this->saved['rest_route'] );
@@ -464,11 +466,12 @@ class RequestHarness {
 	}
 
 	/**
-	 * Makes WC() hold the hooked objects WooCommerce::init() creates, as in a request, and drops the callbacks of any
-	 * other object of their classes. A test that fires init again makes WooCommerce create them again; the hooks the
-	 * test framework restores afterwards keep the earlier ones hooked, while WC() holds the new ones.
+	 * Makes WC() hold the hooked object of each class it holds, as in a request, and drops the callbacks of any other
+	 * object of those classes. Tests that fire init again or replace WC()'s objects, such as its query, leave the
+	 * earlier objects hooked: the test framework restores its hook backup afterwards, while WC() holds the new ones.
+	 * The cart, session and customer are left out: each request loads its own.
 	 */
-	private function restore_init_objects(): void {
+	private function restore_wc_objects(): void {
 		global $wp_filter;
 		$wc     = WC();
 		$hooked = array();
@@ -491,11 +494,13 @@ class RequestHarness {
 			return $held;
 		};
 
-		$this->saved['init_objects'] = array( $wc->integrations, $wc->structured_data, $wc->deprecated_hook_handlers );
-		$wc->integrations            = $pick( $wc->integrations );
-		$wc->structured_data         = $pick( $wc->structured_data );
-		foreach ( $wc->deprecated_hook_handlers as $type => $handler ) {
-			$wc->deprecated_hook_handlers[ $type ] = $pick( $handler );
+		$this->saved['wc_objects'] = array();
+		foreach ( get_object_vars( $wc ) as $property => $value ) {
+			if ( in_array( $property, array( 'cart', 'session', 'customer' ), true ) || ( ! is_object( $value ) && ! is_array( $value ) ) ) {
+				continue;
+			}
+			$this->saved['wc_objects'][ $property ] = $value;
+			$wc->$property                          = is_object( $value ) ? $pick( $value ) : array_map( $pick, $value );
 		}
 	}
 
