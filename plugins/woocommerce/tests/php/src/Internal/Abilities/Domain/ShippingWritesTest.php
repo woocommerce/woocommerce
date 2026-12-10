@@ -471,7 +471,7 @@ class ShippingWritesTest extends \WC_Unit_Test_Case {
 						'resource'            => 'shipping_method',
 						'namespace'           => 'test-ext',
 						'field'               => 'fee',
-						'object_types'        => array( 'test_carrier' ),
+						'object_types'        => array( 'include' => array( 'test_carrier' ) ),
 						'output_schema'       => array( 'type' => 'string' ),
 						'input_schema'        => array( 'type' => 'string' ),
 						'get_callback'        => static function ( \WC_Shipping_Method $method, $entry ) use ( &$entries ) {
