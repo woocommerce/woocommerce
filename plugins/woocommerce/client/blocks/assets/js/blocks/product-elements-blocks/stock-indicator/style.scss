@@ -3,4 +3,10 @@
 	margin-bottom: em($gap-small);
 	display: block;
 	@include font-size(small);
+
+	// A variable product has no label until a variation is picked.
+	// Hide the empty block so its border and background don't show.
+	&:empty {
+		display: none;
+	}
 }
