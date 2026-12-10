@@ -44,7 +44,7 @@ const metaValue = ( fulfillment: Fulfillment, key: string ) =>
 const counter = ( dialog: Locator, label: string ) =>
 	dialog
 		.getByRole( 'term' )
-		.filter( { hasText: new RegExp( `^${ label }$` ) } )
+		.and( dialog.getByText( label, { exact: true } ) )
 		.locator( 'xpath=following-sibling::dd[1]' );
 
 const uploadCsv = async (
@@ -109,23 +109,26 @@ test.describe(
 		} );
 
 		test.afterAll( async ( { baseURL, restApi } ) => {
+			const paths = orderIds.map(
+				( id ) => `${ WC_API_PATH }/orders/${ id }`
+			);
+			if ( productId ) {
+				paths.push( `${ WC_API_PATH }/products/${ productId }` );
+			}
+			// Every delete is tried, even when another one fails.
+			const results = await Promise.allSettled(
+				paths.map( ( path ) => restApi.delete( path, { force: true } ) )
+			);
 			// Deleting an order deletes its fulfillments only while the
-			// feature is on, so the option goes last. It is removed even
-			// when a delete fails, so other specs never run with the feature on.
-			try {
-				for ( const id of orderIds ) {
-					await restApi.delete( `${ WC_API_PATH }/orders/${ id }`, {
-						force: true,
-					} );
-				}
-				if ( productId ) {
-					await restApi.delete(
-						`${ WC_API_PATH }/products/${ productId }`,
-						{ force: true }
-					);
-				}
-			} finally {
-				await deleteOption( request, baseURL || '', FEATURE_OPTION );
+			// feature is on, so the option goes last.
+			await deleteOption( request, baseURL || '', FEATURE_OPTION );
+
+			const failed = results.find(
+				( result ): result is PromiseRejectedResult =>
+					result.status === 'rejected'
+			);
+			if ( failed ) {
+				throw failed.reason;
 			}
 		} );
 
