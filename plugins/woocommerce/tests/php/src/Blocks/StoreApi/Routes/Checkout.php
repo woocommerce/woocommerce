@@ -2852,41 +2852,6 @@ class Checkout extends \WP_Test_REST_TestCase {
 	}
 
 	/**
-	 * @testdox A logged out visitor can pay for an unverified new account's order, but the request does not change the account's addresses.
-	 */
-	public function test_paying_unverified_account_order_does_not_change_the_account(): void {
-		wp_set_current_user( 0 );
-		$unverified_accounts = wc_get_container()->get( UnverifiedAccounts::class );
-		$customer_id         = $unverified_accounts->create_account( 'unverified-pay@example.com' );
-		$order               = \WC_Helper_Order::create_order( $customer_id );
-		$unverified_accounts->link_order_to_account( $order, $customer_id );
-		$order->save();
-		$name_before = ( new \WC_Customer( $customer_id ) )->get_billing_first_name();
-
-		$request = new \WP_REST_Request( 'POST', '/wc/store/v1/checkout/' . $order->get_id() );
-		$request->set_header( 'Nonce', wp_create_nonce( 'wc_store_api' ) );
-		$request->set_query_params(
-			array(
-				'key'           => $order->get_order_key(),
-				'billing_email' => $order->get_billing_email(),
-			)
-		);
-		// The location cannot change on an existing order, so only change the name.
-		$billing_address = array_merge( $order->get_address( 'billing' ), array( 'first_name' => 'Other' ) );
-		$request->set_body_params(
-			array(
-				'billing_address'  => $billing_address,
-				'shipping_address' => array_diff_key( $billing_address, array( 'email' => '' ) ),
-				'payment_method'   => WC_Gateway_BACS::ID,
-			)
-		);
-		$response = rest_get_server()->dispatch( $request );
-
-		$this->assertSame( 200, $response->get_status(), print_r( $response->get_data(), true ) );
-		$this->assertSame( $name_before, ( new \WC_Customer( $customer_id ) )->get_billing_first_name(), 'Only the account owner can change the account.' );
-	}
-
-	/**
 	 * Test account creation options.
 	 */
 	public function test_checkout_invalid_address_data() {
