@@ -489,7 +489,7 @@ class ProductsQuery extends AbstractDomainAbility implements AbilityDefinition {
 				'cursor'           => array(
 					'type'        => 'string',
 					'maxLength'   => 64,
-					'description' => __( 'Pass the opaque next_cursor from the previous response unchanged. Do not decode or construct it. Repeat the same filters and omit page and id. The scan resumes even if the last returned product was deleted. New matches can appear only in the part still to scan. Products that match throughout appear once if their creation dates stay the same. Editing a creation date can cause a product to be skipped or repeated.', 'woocommerce' ),
+					'description' => __( 'Pass the opaque next_cursor from the previous response. Keep the same filters and omit page and id.', 'woocommerce' ),
 				),
 				'page'             => array(
 					'type'        => 'integer',
