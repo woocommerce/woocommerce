@@ -2483,7 +2483,13 @@ class WC_Cart extends WC_Legacy_Cart {
 					$product_subtotal .= ' <small class="tax_label">' . WC()->countries->inc_tax_or_vat() . '</small>';
 				}
 			} else {
-				$row_price        = wc_get_price_excluding_tax( $product, array( 'qty' => $quantity ) + array( 'round_tax' => true ) );
+				$row_price        = wc_get_price_excluding_tax(
+					$product,
+					array(
+						'qty'       => $quantity,
+						'round_tax' => true,
+					)
+				);
 				$product_subtotal = wc_price( $row_price );
 
 				if ( wc_prices_include_tax() && $this->get_subtotal_tax() > 0 ) {

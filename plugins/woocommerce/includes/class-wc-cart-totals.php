@@ -512,31 +512,24 @@ final class WC_Cart_Totals {
 	}
 
 	/**
-	 * Round the taxes in a line price that includes tax, so the line splits into whole amounts.
+	 * Get an item's taxes on a line price, in cents.
 	 *
-	 * A line price that includes tax is what the customer pays, so its price before tax is the price less these taxes:
-	 * £6.03 with 20% tax is £1.01 tax and £5.02 before tax. Taking out the unrounded tax leaves £5.025, which rounds up on
-	 * its own and charges £6.04. Taxes stay unrounded when tax is rounded at subtotal level.
-	 *
-	 * Taxes worked out from the price come from `InclusiveTaxSplit::split()`, so a price built for a customer at other
-	 * rates splits back into the taxes it was built from. Taxes a filter changed are only rounded.
+	 * A line price that includes tax is what the customer pays, so `InclusiveTaxSplit::split()` splits it into whole taxes
+	 * and the price before tax: £6.03 with 20% tax is £1.01 tax and £5.02 before tax. Taking out the unrounded tax leaves
+	 * £5.025, which rounds up on its own and charges £6.04. Taxes stay unrounded when tax is rounded at subtotal level.
 	 *
 	 * @since 11.5.0
-	 * @param array    $taxes Taxes in cents, keyed by tax rate ID.
-	 * @param stdClass $item  Cart item.
-	 * @param float    $price Line price in cents the taxes were worked out from.
-	 * @return array
+	 * @param stdClass   $item  Cart item.
+	 * @param float      $price Line price in cents.
+	 * @param array|null $taxes Optional unrounded taxes already worked out from the price.
+	 * @return array Taxes keyed by tax rate ID.
 	 */
-	protected function round_tax_inclusive_taxes( $taxes, $item, $price ) {
-		if ( ! $item->price_includes_tax || self::round_at_subtotal() ) {
-			return $taxes;
-		}
-
-		if ( WC_Tax::calc_tax( $price, $item->tax_rates, true ) === $taxes ) {
+	protected function get_item_taxes( $item, $price, $taxes = null ) {
+		if ( $item->price_includes_tax && ! self::round_at_subtotal() ) {
 			return InclusiveTaxSplit::split( (float) $price, $item->tax_rates, 0 )[1];
 		}
 
-		return InclusiveTaxSplit::round_taxes( (array) $taxes, 0 );
+		return $taxes ?? WC_Tax::calc_tax( $price, $item->tax_rates, $item->price_includes_tax );
 	}
 
 	/**
@@ -751,8 +744,16 @@ final class WC_Cart_Totals {
 			}
 
 			if ( $this->calculate_tax && $item->product->is_taxable() ) {
-				$total_taxes     = apply_filters( 'woocommerce_calculate_item_totals_taxes', WC_Tax::calc_tax( $item->total, $item->tax_rates, $item->price_includes_tax ), $item, $this );
-				$item->taxes     = $this->round_tax_inclusive_taxes( $total_taxes, $item, $item->total );
+				$taxes       = WC_Tax::calc_tax( $item->total, $item->tax_rates, $item->price_includes_tax );
+				$total_taxes = apply_filters( 'woocommerce_calculate_item_totals_taxes', $taxes, $item, $this );
+
+				// Taxes a filter changed are only rounded.
+				if ( $total_taxes === $taxes ) {
+					$item->taxes = $this->get_item_taxes( $item, $item->total, $taxes );
+				} else {
+					$item->taxes = $item->price_includes_tax && ! self::round_at_subtotal() ? InclusiveTaxSplit::round_taxes( (array) $total_taxes, 0 ) : $total_taxes;
+				}
+
 				$item->total_tax = array_sum( array_map( array( $this, 'round_line_tax' ), $item->taxes ) );
 
 				if ( $item->price_includes_tax ) {
@@ -792,7 +793,7 @@ final class WC_Cart_Totals {
 			$item = $this->items[ $item_key ];
 
 			if ( $item->product->is_taxable() ) {
-				$taxes = $this->round_tax_inclusive_taxes( WC_Tax::calc_tax( $price, $item->tax_rates, $item->price_includes_tax ), $item, $price );
+				$taxes = $this->get_item_taxes( $item, $price );
 
 				$tax[ $item->price_includes_tax ? 'inclusive' : 'exclusive' ] += array_sum( array_map( array( $this, 'round_line_tax' ), $taxes ) );
 			}
@@ -839,7 +840,7 @@ final class WC_Cart_Totals {
 			$item->subtotal = $item->price;
 
 			if ( $this->calculate_tax && $item->product->is_taxable() ) {
-				$item->subtotal_taxes = $this->round_tax_inclusive_taxes( WC_Tax::calc_tax( $item->subtotal, $item->tax_rates, $item->price_includes_tax ), $item, $item->subtotal );
+				$item->subtotal_taxes = $this->get_item_taxes( $item, $item->subtotal );
 				$item->subtotal_tax   = array_sum( array_map( array( $this, 'round_line_tax' ), $item->subtotal_taxes ) );
 
 				if ( $item->price_includes_tax ) {

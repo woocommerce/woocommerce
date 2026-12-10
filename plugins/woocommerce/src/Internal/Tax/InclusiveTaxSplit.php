@@ -77,9 +77,41 @@ final class InclusiveTaxSplit {
 			return $price;
 		}
 
+		list( $price_before_tax, $taxes ) = self::split_for_rates( $price, $base_rates, $rates, $decimals );
+
+		return $price_before_tax + array_sum( $taxes );
+	}
+
+	/**
+	 * Split a price that includes tax for a customer: at the same rates it is split as it is, otherwise its price before
+	 * tax gets the customer's own rounded taxes. See `get_price_for_rates()`.
+	 *
+	 * @param float $price      Price including tax, rounded to the decimals.
+	 * @param array $base_rates Tax rates in the price, as `WC_Tax::calc_tax()` takes them.
+	 * @param array $rates      The customer's tax rates. Empty if they pay no tax.
+	 * @param int   $decimals   Decimals to round to: the price decimals, or 0 for an amount in cents.
+	 * @return array The price before tax, and the taxes keyed by tax rate ID.
+	 */
+	private static function split_for_rates( float $price, array $base_rates, array $rates, int $decimals ): array {
+		if ( self::are_same_rates( $base_rates, $rates ) ) {
+			return self::split( $price, $rates, $decimals );
+		}
+
 		$price_before_tax = self::split( $price, $base_rates, $decimals )[0];
 
-		return $price_before_tax + array_sum( self::round_taxes( (array) WC_Tax::calc_tax( $price_before_tax, $rates, false ), $decimals ) );
+		return array( $price_before_tax, self::get_exclusive_taxes( $price_before_tax, $rates, $decimals ) );
+	}
+
+	/**
+	 * Get the rounded taxes on a price before tax.
+	 *
+	 * @param float $price_before_tax Price before tax.
+	 * @param array $rates            Tax rates, as `WC_Tax::calc_tax()` takes them.
+	 * @param int   $decimals         Decimals to round to: the price decimals, or 0 for an amount in cents.
+	 * @return array Taxes keyed by tax rate ID.
+	 */
+	private static function get_exclusive_taxes( float $price_before_tax, array $rates, int $decimals ): array {
+		return self::round_taxes( (array) WC_Tax::calc_tax( $price_before_tax, $rates, false ), $decimals );
 	}
 
 	/**
@@ -107,7 +139,7 @@ final class InclusiveTaxSplit {
 		$direction = 0.0;
 
 		for ( $steps = 0; $steps <= $rate_count; $steps++ ) {
-			$candidate_taxes = self::round_taxes( (array) WC_Tax::calc_tax( $candidate, $tax_rates, false ), $decimals );
+			$candidate_taxes = self::get_exclusive_taxes( $candidate, $tax_rates, $decimals );
 			$total           = NumberUtil::round( $candidate + array_sum( $candidate_taxes ), $decimals );
 
 			if ( self::is_same_amount( $total, $price ) ) {
@@ -156,43 +188,53 @@ final class InclusiveTaxSplit {
 	 */
 	public static function get_order_line_props( WC_Product $product, array $args = array(), bool $amounts_set = false ): array {
 		$price_before_tax = wc_get_container()->get( LegacyProxy::class )->call_function( 'wc_get_price_excluding_tax', $product, $args + array( 'round_tax' => ! $amounts_set ) );
-
-		if ( $amounts_set ) {
-			return array(
-				'subtotal' => $price_before_tax,
-				'total'    => $price_before_tax,
-			);
-		}
-
-		list( $taxes, $rates, $split_price_before_tax, $entered ) = self::get_order_line_taxes( $product, $args );
-
-		// A `woocommerce_get_price_excluding_tax` filter changed the price before tax: keep it, and let the order tax it.
-		if ( null !== $entered && ! self::is_same_amount( (float) $price_before_tax, $split_price_before_tax ) ) {
-			return array(
-				'subtotal' => $price_before_tax,
-				'total'    => $price_before_tax,
-			);
-		}
-
-		$props = array(
+		$props            = array(
 			'subtotal' => $price_before_tax,
 			'total'    => $price_before_tax,
-			'taxes'    => array(
-				'total'    => $taxes,
-				'subtotal' => $taxes,
-			),
+		);
+
+		if ( $amounts_set ) {
+			return $props;
+		}
+
+		list( $price, $qty ) = self::get_product_line_price( $product, $args );
+
+		if ( empty( $qty ) || ! $product->is_taxable() || ! wc_prices_include_tax() || self::round_at_subtotal() ) {
+			return $props + array(
+				'taxes' => array(
+					'total'    => array(),
+					'subtotal' => array(),
+				),
+			);
+		}
+
+		$decimals      = wc_get_price_decimals();
+		$product_rates = self::get_product_tax_rates( $product, $args );
+		$order_rates   = self::get_order_tax_rates( $product, $args ) ?? $product_rates;
+
+		list( $split_price_before_tax, $taxes ) = self::split_for_rates( $price, $product_rates, $order_rates, $decimals );
+
+		// A `woocommerce_get_price_excluding_tax` filter changed the price before tax: keep it, and let the order tax it.
+		if ( ! self::is_same_amount( (float) $price_before_tax, $split_price_before_tax ) ) {
+			return $props;
+		}
+
+		$props['taxes'] = array(
+			'total'    => $taxes,
+			'subtotal' => $taxes,
 		);
 
 		// Record the split, and the entered price when the order charges other rates (or none), so it can be charged again.
-		if ( null !== $entered && ( $taxes || $entered[1] ) ) {
-			$price              = NumberUtil::round( (float) $price_before_tax + array_sum( $taxes ), wc_get_price_decimals() );
+		if ( $taxes || $product_rates ) {
+			$line_price         = NumberUtil::round( (float) $price_before_tax + array_sum( $taxes ), $decimals );
+			$entered            = array( $price, $product_rates );
 			$props['tax_split'] = self::get_split_meta(
 				array(
-					'subtotal' => $price,
-					'total'    => $price,
+					'subtotal' => $line_price,
+					'total'    => $line_price,
 				),
-				$rates,
-				(float) self::get_product_line_price( $product, $args )[1],
+				$order_rates,
+				(float) $qty,
 				array(
 					'subtotal' => $entered,
 					'total'    => $entered,
@@ -201,37 +243,6 @@ final class InclusiveTaxSplit {
 		}
 
 		return $props;
-	}
-
-	/**
-	 * Get the taxes for a new order line from a product whose price includes tax. See `get_order_line_props()`.
-	 *
-	 * @param WC_Product $product Product.
-	 * @param array      $args    Optional quantity, price, order, and tax location, as `wc_get_price_excluding_tax()` takes them.
-	 * @return array Taxes keyed by tax rate ID, the tax rates they were worked out with, the price before tax they are on, and
-	 *               the entered price with the tax rates in it (null for a line whose price isn't split).
-	 */
-	private static function get_order_line_taxes( WC_Product $product, array $args ): array {
-		list( $price, $qty ) = self::get_product_line_price( $product, $args );
-
-		if ( empty( $qty ) || ! $product->is_taxable() || ! wc_prices_include_tax() || 'yes' === get_option( 'woocommerce_tax_round_at_subtotal' ) ) {
-			return array( array(), array(), 0.0, null );
-		}
-
-		$decimals      = wc_get_price_decimals();
-		$product_rates = self::get_product_tax_rates( $product, $args );
-		$order_rates   = self::get_order_tax_rates( $product, $args ) ?? $product_rates;
-
-		if ( self::are_same_rates( $product_rates, $order_rates ) ) {
-			list( $price_before_tax, $taxes ) = self::split( $price, $order_rates, $decimals );
-
-			return array( $taxes, $order_rates, $price_before_tax, array( $price, $product_rates ) );
-		}
-
-		$price_before_tax = self::split( $price, $product_rates, $decimals )[0];
-		$taxes            = self::round_taxes( (array) WC_Tax::calc_tax( $price_before_tax, $order_rates, false ), $decimals );
-
-		return array( $taxes, $order_rates, $price_before_tax, array( $price, $product_rates ) );
 	}
 
 	/**
@@ -254,8 +265,7 @@ final class InclusiveTaxSplit {
 			return array();
 		}
 
-		/** This filter is documented in includes/admin/settings/class-wc-settings-tax.php */
-		if ( ! apply_filters( 'woocommerce_adjust_non_base_location_prices', true ) ) { // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingSinceComment -- Documented where it is first applied.
+		if ( ! self::adjusts_non_base_location_prices() ) {
 			return null;
 		}
 
@@ -288,8 +298,7 @@ final class InclusiveTaxSplit {
 		$customer_id = $order ? $order->get_customer_id() : 0;
 		$tax_rates   = false;
 
-		/** This filter is documented in includes/admin/settings/class-wc-settings-tax.php */
-		if ( apply_filters( 'woocommerce_adjust_non_base_location_prices', true ) ) { // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingSinceComment -- Documented where it is first applied.
+		if ( self::adjusts_non_base_location_prices() ) {
 			$tax_rates = $legacy->call_static( WC_Tax::class, 'get_base_tax_rates', $product->get_tax_class( 'unfiltered' ) );
 		} elseif ( $customer_id && empty( $args['tax_location']['country'] ) ) {
 			$customer  = $legacy->get_instance_of( WC_Customer::class, $customer_id );
@@ -338,7 +347,7 @@ final class InclusiveTaxSplit {
 	 * @param int   $decimals         Price decimals.
 	 * @return float|null The price, or null if it has more decimals.
 	 */
-	public static function get_whole_price( float $price_before_tax, array $taxes, int $decimals ): ?float {
+	private static function get_whole_price( float $price_before_tax, array $taxes, int $decimals ): ?float {
 		$price   = $price_before_tax + NumberUtil::array_sum( $taxes );
 		$rounded = NumberUtil::round( $price, $decimals );
 
@@ -372,7 +381,7 @@ final class InclusiveTaxSplit {
 	 *                        other rates: £9.99 with 20% tax charged as £10.07 at 21%.
 	 * @return array The price, rates and quantity of each field, and the entered price and rates if they differ.
 	 */
-	public static function get_split_meta( array $prices, array $rates, float $quantity, array $entered = array() ): array {
+	private static function get_split_meta( array $prices, array $rates, float $quantity, array $entered = array() ): array {
 		$rates = self::normalise_rates( $rates );
 		$meta  = array();
 
@@ -410,7 +419,7 @@ final class InclusiveTaxSplit {
 	 * @return array|null The price and tax rates, and the entered price and the tax rates in it (the same unless the line is
 	 *                    charged at other rates), or null if the line has no split that still adds up.
 	 */
-	public static function get_line_split( WC_Order_Item_Product $item, string $field ): ?array {
+	private static function get_line_split( WC_Order_Item_Product $item, string $field ): ?array {
 		$meta     = $item->get_meta( self::SPLIT_META_KEY, true, 'edit' );
 		$split    = is_array( $meta ) && isset( $meta[ $field ] ) && is_array( $meta[ $field ] ) ? $meta[ $field ] : array();
 		$quantity = (float) $item->get_quantity();
@@ -420,20 +429,17 @@ final class InclusiveTaxSplit {
 		}
 
 		$decimals = wc_get_price_decimals();
-		$price    = NumberUtil::round_amount( (float) $split['price'] * $quantity / (float) $split['quantity'], $decimals );
+		$scale    = static fn( $price ) => NumberUtil::round_amount( (float) $price * $quantity / (float) $split['quantity'], $decimals );
+		$price    = $scale( $split['price'] );
 		$stored   = self::get_line_amount( $item, $field ) + NumberUtil::array_sum( self::get_line_taxes( $item, $field ) );
 
 		if ( ! self::is_same_amount( $stored, $price ) ) {
 			return null;
 		}
 
-		if ( ! isset( $split['entered']['price'], $split['entered']['rates'] ) ) {
-			return array( $price, (array) $split['rates'], $price, (array) $split['rates'] );
-		}
+		$entered = isset( $split['entered']['price'], $split['entered']['rates'] ) ? $split['entered'] : $split;
 
-		$entered_price = NumberUtil::round_amount( (float) $split['entered']['price'] * $quantity / (float) $split['quantity'], $decimals );
-
-		return array( $price, (array) $split['rates'], $entered_price, (array) $split['entered']['rates'] );
+		return array( $price, (array) $split['rates'], $scale( $entered['price'] ), (array) $entered['rates'] );
 	}
 
 	/**
@@ -446,16 +452,9 @@ final class InclusiveTaxSplit {
 	 *                                       charged at other rates. See `get_split_meta()`.
 	 */
 	public static function set_line_split( WC_Order_Item_Product $item, array $prices, array $rates, array $entered = array() ): void {
-		$meta = $item->get_meta( self::SPLIT_META_KEY, true, 'edit' );
-		$meta = is_array( $meta ) ? $meta : array();
-
-		foreach ( $prices as $field => $price ) {
-			unset( $meta[ $field ] );
-
-			if ( null !== $price ) {
-				$meta += self::get_split_meta( array( $field => $price ), $rates, (float) $item->get_quantity(), array_intersect_key( $entered, array( $field => true ) ) );
-			}
-		}
+		$meta  = $item->get_meta( self::SPLIT_META_KEY, true, 'edit' );
+		$meta  = array_diff_key( is_array( $meta ) ? $meta : array(), $prices );
+		$meta += self::get_split_meta( array_filter( $prices, static fn( $price ) => null !== $price ), $rates, (float) $item->get_quantity(), $entered );
 
 		if ( isset( $meta['subtotal'] ) || isset( $meta['total'] ) ) {
 			$item->update_meta_data( self::SPLIT_META_KEY, $meta );
@@ -475,8 +474,8 @@ final class InclusiveTaxSplit {
 	 *                                         the product's price at the store's rates. It is recorded where the line is that
 	 *                                         price charged at the line's rates, or without tax.
 	 */
-	public static function record_line_split( WC_Order_Item_Product $item, ?array $tax_rates = null, ?array $entered = null ): void {
-		if ( 'yes' === get_option( 'woocommerce_tax_round_at_subtotal' ) ) {
+	private static function record_line_split( WC_Order_Item_Product $item, ?array $tax_rates = null, ?array $entered = null ): void {
+		if ( self::round_at_subtotal() ) {
 			return;
 		}
 
@@ -489,7 +488,12 @@ final class InclusiveTaxSplit {
 		foreach ( array( 'subtotal', 'total' ) as $field ) {
 			$taxes = self::get_line_taxes( $item, $field );
 			$rates = $taxes ? ( $tax_rates ?? self::get_tax_rates_by_id( array_keys( $taxes ) ) ) : array();
-			$price = $taxes && ! $rates ? null : self::get_whole_price( self::get_line_amount( $item, $field ), $taxes, $decimals );
+
+			if ( $taxes && ! $rates ) {
+				continue;
+			}
+
+			$price = self::get_whole_price( self::get_line_amount( $item, $field ), $taxes, $decimals );
 
 			if ( null === $price || array_map( 'floatval', self::split( $price, $rates, $decimals )[1] ) !== array_map( 'floatval', $taxes ) ) {
 				continue;
@@ -579,7 +583,7 @@ final class InclusiveTaxSplit {
 		}
 
 		$decimals          = wc_get_price_decimals();
-		$round_at_subtotal = 'yes' === get_option( 'woocommerce_tax_round_at_subtotal' );
+		$round_at_subtotal = self::round_at_subtotal();
 		$split             = self::get_line_split( $item, $field );
 
 		if ( null !== $split ) {
@@ -590,8 +594,7 @@ final class InclusiveTaxSplit {
 				return null;
 			}
 
-			/** This filter is documented in includes/admin/settings/class-wc-settings-tax.php */
-			$price = apply_filters( 'woocommerce_adjust_non_base_location_prices', true ) ? self::get_price_for_rates( $entered_price, $entered_rates, $tax_rates, $decimals ) : $entered_price; // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingSinceComment -- Documented where it is first applied.
+			$price = self::adjusts_non_base_location_prices() ? self::get_price_for_rates( $entered_price, $entered_rates, $tax_rates, $decimals ) : $entered_price;
 
 			if ( $round_at_subtotal ) {
 				$taxes = (array) WC_Tax::calc_tax( $price, $tax_rates, true );
@@ -632,9 +635,7 @@ final class InclusiveTaxSplit {
 	 * @param WC_Order_Item_Product $item Order line.
 	 */
 	public static function refresh_line( WC_Order_Item_Product $item ): void {
-		$order = $item->get_order();
-
-		if ( ! $order instanceof WC_Order || ! $order->get_prices_include_tax() || 'yes' === get_option( 'woocommerce_tax_round_at_subtotal' ) ) {
+		if ( ! self::splits_line_prices( $item ) ) {
 			return;
 		}
 
@@ -688,24 +689,22 @@ final class InclusiveTaxSplit {
 	 * @param WC_Order_Item_Product $item Order line.
 	 */
 	public static function remove_line_taxes( WC_Order_Item_Product $item ): void {
-		$order = $item->get_order();
-
-		if ( ! $order instanceof WC_Order || ! $order->get_prices_include_tax() || 'yes' === get_option( 'woocommerce_tax_round_at_subtotal' ) ) {
+		if ( ! self::splits_line_prices( $item ) ) {
 			return;
 		}
 
 		$prices  = array();
 		$entered = array();
-		/** This filter is documented in includes/admin/settings/class-wc-settings-tax.php */
-		$adjust = apply_filters( 'woocommerce_adjust_non_base_location_prices', true ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingSinceComment -- Documented where it is first applied.
+		$adjust  = self::adjusts_non_base_location_prices();
 
 		foreach ( array( 'subtotal', 'total' ) as $field ) {
 			$split = self::get_line_split( $item, $field );
 
 			if ( null !== $split ) {
 				list( $price, $rates, $entered_price, $entered_rates ) = $split;
+				list( $from_price, $from_rates )                       = $adjust ? array( $entered_price, $entered_rates ) : array( $price, $rates );
 
-				$prices[ $field ]  = $adjust ? self::get_price_for_rates( $entered_price, $entered_rates, array(), wc_get_price_decimals() ) : self::get_price_for_rates( $price, $rates, array(), wc_get_price_decimals() );
+				$prices[ $field ]  = self::get_price_for_rates( $from_price, $from_rates, array(), wc_get_price_decimals() );
 				$entered[ $field ] = array( $entered_price, $entered_rates );
 			}
 		}
@@ -744,6 +743,83 @@ final class InclusiveTaxSplit {
 		// Set both fields' taxes at once: set_taxes() won't let the subtotal's tax drop below the total's.
 		$item->set_taxes( $taxes );
 		self::set_line_split( $item, $prices, $rates, $entered );
+	}
+
+	/**
+	 * Record the split of an order line from the cart, and the product's price it was worked out from, so the order can
+	 * split it again at other rates. Without location price adjustment, the cart treats the product's price as including
+	 * the customer's own taxes.
+	 *
+	 * @param WC_Order_Item_Product $item     Order line.
+	 * @param WC_Product|null       $product  The line's product.
+	 * @param float                 $quantity Line quantity.
+	 * @param WC_Customer|null      $customer The cart's customer.
+	 */
+	public static function record_cart_line_split( WC_Order_Item_Product $item, ?WC_Product $product, float $quantity, ?WC_Customer $customer ): void {
+		$tax_rates = $product ? WC_Tax::get_rates( $product->get_tax_class(), $customer ) : null;
+		$entered   = null;
+
+		if ( $product && $product->is_taxable() ) {
+			$entered = array(
+				self::get_product_line_price( $product, array( 'qty' => $quantity ) )[0],
+				self::adjusts_non_base_location_prices() ? WC_Tax::get_base_tax_rates( $product->get_tax_class( 'unfiltered' ) ) : $tax_rates,
+			);
+		}
+
+		self::record_line_split( $item, $tax_rates, $entered );
+	}
+
+	/**
+	 * Give an order line's total the subtotal's taxes and split again, so a line left without coupons is charged its full
+	 * price.
+	 *
+	 * @param WC_Order_Item_Product $item Order line.
+	 */
+	public static function reset_line_total( WC_Order_Item_Product $item ): void {
+		$taxes          = $item->get_taxes();
+		$taxes['total'] = $taxes['subtotal'];
+		$item->set_taxes( $taxes );
+
+		$split = self::get_line_split( $item, 'subtotal' );
+
+		if ( null === $split ) {
+			self::set_line_split( $item, array( 'total' => null ), array() );
+			return;
+		}
+
+		list( $price, $rates, $entered_price, $entered_rates ) = $split;
+		self::set_line_split( $item, array( 'total' => $price ), $rates, array( 'total' => array( $entered_price, $entered_rates ) ) );
+	}
+
+	/**
+	 * Whether an order line's prices are split: its order's prices include tax and tax is rounded per line.
+	 *
+	 * @param WC_Order_Item_Product $item Order line.
+	 * @return bool
+	 */
+	private static function splits_line_prices( WC_Order_Item_Product $item ): bool {
+		$order = $item->get_order();
+
+		return $order instanceof WC_Order && $order->get_prices_include_tax() && ! self::round_at_subtotal();
+	}
+
+	/**
+	 * Whether tax is rounded at subtotal level, so prices that include tax aren't split.
+	 *
+	 * @return bool
+	 */
+	private static function round_at_subtotal(): bool {
+		return 'yes' === get_option( 'woocommerce_tax_round_at_subtotal' );
+	}
+
+	/**
+	 * Whether prices that include tax are adjusted for a customer outside the store's base location.
+	 *
+	 * @return bool
+	 */
+	private static function adjusts_non_base_location_prices(): bool {
+		/** This filter is documented in includes/admin/settings/class-wc-settings-tax.php */
+		return (bool) apply_filters( 'woocommerce_adjust_non_base_location_prices', true ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingSinceComment -- Documented where it is first applied.
 	}
 
 	/**
