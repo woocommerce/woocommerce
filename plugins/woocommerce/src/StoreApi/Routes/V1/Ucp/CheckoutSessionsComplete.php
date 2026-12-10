@@ -7,6 +7,7 @@ use Automattic\WooCommerce\Checkout\Helpers\ReserveStockException;
 use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Internal\Orders\OrderAttributionController;
 use Automattic\WooCommerce\StoreApi\Exceptions\RouteException;
+use Automattic\WooCommerce\StoreApi\Utilities\OrderController;
 use Automattic\WooCommerce\StoreApi\Utilities\Ucp\CartMapper;
 use Automattic\WooCommerce\StoreApi\Utilities\Ucp\CheckoutMapper;
 use Automattic\WooCommerce\StoreApi\Utilities\Ucp\Utils;
@@ -196,14 +197,21 @@ class CheckoutSessionsComplete extends AbstractCheckoutRoute {
 
 		// Checked again before the order becomes payable: the hooks above may have stalled this request past its claim.
 		// The order stays a draft, which the payment page refuses.
-		if ( ! $this->owns_checkout() ) {
-			// Only an order made here: the new owner may hold coupons and stock on a draft it reused, and this request's own holds on that draft expire.
+		$refusal = $this->owns_checkout() ? null : $this->taken_over_response();
+
+		// The order lock too, as the Store API checkout does: it may have lapsed since, and an order made here has none yet.
+		if ( null === $refusal && ! OrderController::lock_order( $order->get_id() ) ) {
+			$refusal = $this->ucp_error( 'CONFLICT', OrderController::get_order_lock_error_message(), 'recoverable', 409, '$.status' );
+		}
+
+		if ( null !== $refusal ) {
+			// Only an order made here: the request that took over may hold coupons and stock on a draft it reused, and this request's own holds on that draft expire.
 			if ( $created ) {
 				wc_release_coupons_for_order( $order );
 				wc_release_stock_for_order( $order );
 			}
 
-			return $this->taken_over_response();
+			return $refusal;
 		}
 
 		// The payment page only takes an order awaiting payment, which a checkout draft is not.

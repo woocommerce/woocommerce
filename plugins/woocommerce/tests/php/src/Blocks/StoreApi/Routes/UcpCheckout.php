@@ -9,6 +9,7 @@ namespace Automattic\WooCommerce\Tests\Blocks\StoreApi\Routes;
 
 use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\StoreApi\Routes\V1\Ucp\AbstractCheckoutRoute;
+use Automattic\WooCommerce\StoreApi\Utilities\OrderController;
 use Automattic\WooCommerce\StoreApi\Utilities\Ucp\CheckoutSessionClaim;
 use Automattic\WooCommerce\StoreApi\Utilities\Ucp\Utils;
 
@@ -578,6 +579,43 @@ class UcpCheckout extends ControllerTestCase {
 		} finally {
 			remove_action( 'woocommerce_store_api_checkout_update_order_meta', $other_request_takes_over );
 			$wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->prefix}wc_ucp_idempotency_keys WHERE idempotency_key LIKE %s", 'ucp-checkout:%' ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Drops the simulated owner's claim.
+		}
+
+		$this->assertSame( 409, $response->get_status() );
+		$this->assertSame( 'CONFLICT', $response->get_data()['messages'][0]['code'] );
+		$this->assertTrue( wc_get_order( (int) WC()->session->get( 'store_api_draft_order' ) )->has_status( OrderStatus::CHECKOUT_DRAFT ), 'The order must not be left payable.' );
+	}
+
+	/**
+	 * @testdox A completion whose order lock another request took while it ran leaves the order a draft.
+	 */
+	public function test_complete_leaves_a_draft_after_losing_its_order_lock(): void {
+		global $wpdb;
+
+		$created = $this->create_ready_checkout();
+
+		// A refused first attempt leaves the draft the second one reuses, and so locks as it opens the checkout.
+		$refuse = static function ( $order, $errors ) {
+			$errors->add( 'refused', 'Refused by an extension.' );
+		};
+		add_action( 'woocommerce_checkout_validate_order_before_payment', $refuse, 10, 2 );
+		$this->request( 'POST', '/checkout-sessions/' . $created['id'] . '/complete' );
+		remove_action( 'woocommerce_checkout_validate_order_before_payment', $refuse, 10 );
+
+		$lock = OrderController::ORDER_LOCK_OPTION_PREFIX . (int) WC()->session->get( 'store_api_draft_order' );
+
+		// Runs once the order is written and before it is made payable.
+		$other_request_takes_the_lock = static function () use ( $wpdb, $lock ): void {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Rewrites the lock's owner as a takeover of a lapsed lock would.
+			$wpdb->update( $wpdb->options, array( 'option_value' => number_format( microtime( true ) + 60, 6, '.', '' ) ), array( 'option_name' => $lock ) );
+		};
+		add_action( 'woocommerce_store_api_checkout_update_order_meta', $other_request_takes_the_lock );
+
+		try {
+			$response = $this->request( 'POST', '/checkout-sessions/' . $created['id'] . '/complete' );
+		} finally {
+			remove_action( 'woocommerce_store_api_checkout_update_order_meta', $other_request_takes_the_lock );
+			$wpdb->delete( $wpdb->options, array( 'option_name' => $lock ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Drops the simulated owner's lock.
 		}
 
 		$this->assertSame( 409, $response->get_status() );
