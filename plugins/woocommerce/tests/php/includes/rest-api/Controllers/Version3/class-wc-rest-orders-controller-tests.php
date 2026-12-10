@@ -488,7 +488,7 @@ class WC_REST_Orders_Controller_Tests extends WC_REST_Unit_Test_Case {
 
 		$order = wc_get_order( $response->get_data()['id'] );
 		$item  = current( $order->get_items() );
-		$this->assertSame( $expected_price_before_tax, wc_format_decimal( $item->get_subtotal(), 2 ), 'The line price should exclude the tax rate for the order location.' );
+		$this->assertSame( $expected_price_before_tax, $item->get_subtotal(), 'The line price should exclude the tax rate for the order location.' );
 		$this->assertEquals( 24, (float) $order->get_total(), 'The order total should match the entered tax-inclusive price.' );
 	}
 

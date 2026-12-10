@@ -12,7 +12,7 @@ use Automattic\WooCommerce\StoreApi\StoreApi;
  * Rules: prices entered with tax are rounded once per line and each tax is rounded half up, so £9.99 with 20% tax is
  * £8.32 + £1.67. A customer at another rate pays the store's price before tax plus their own tax; a customer at the same
  * rate pays the entered price; a VAT-exempt customer, or one with no tax rate, pays the store's price before tax.
- * Prices entered without tax round their price before tax and each tax. Discounts round half up.
+ * Prices entered without tax round their price before tax and each tax. Discounts round half down.
  */
 class WC_Tax_Rounding_Matrix_Test extends WC_Unit_Test_Case {
 
@@ -106,6 +106,21 @@ class WC_Tax_Rounding_Matrix_Test extends WC_Unit_Test_Case {
 		$this->assertSame( $this->money( $cart->get_total_tax() ), $this->money( $order->get_total_tax() ), 'Recalculated order tax' );
 	}
 
+
+	/**
+	 * @testdox Should give the Store API a unit price before tax that matches the line, for a price entered with tax.
+	 */
+	public function test_store_api_unit_price_before_tax_matches_the_line(): void {
+		$this->set_up_cart( array( 'items' => array( array( '9.99', 1 ) ) ) );
+		update_option( 'woocommerce_tax_display_cart', 'excl' );
+
+		$line = StoreApi::container()->get( SchemaController::class )->get( 'cart-item' )->get_item_response( current( WC()->cart->get_cart() ) );
+		$raw  = ( (array) $line['prices'] )['raw_prices'];
+
+		$this->assertSame( '832', ( (array) $line['totals'] )['line_subtotal'], 'Line price before tax' );
+		$this->assertSame( '832', ( (array) $line['prices'] )['price'], 'Unit price before tax' );
+		$this->assertSame( 832 * 10 ** ( $raw['precision'] - 2 ), (int) $raw['price'], 'Raw unit price before tax' );
+	}
 
 	/**
 	 * @testdox Should keep an order line's price including tax when it holds two taxes that each round up.
@@ -346,6 +361,35 @@ class WC_Tax_Rounding_Matrix_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should keep a line's price before tax and tax edited by hand on the order screen when they add up to its price and its quantity is the same.
+	 */
+	public function test_split_edited_by_hand_on_the_order_screen(): void {
+		$order   = $this->create_order( array( 'items' => array( array( '9.99', 1 ) ) ) );
+		$item    = current( $order->get_items() );
+		$item_id = $item->get_id();
+		$rate_id = current( $order->get_taxes() )->get_rate_id();
+
+		wc_save_order_items(
+			$order->get_id(),
+			array(
+				'order_item_id'        => array( $item_id ),
+				'order_item_name'      => array( $item_id => $item->get_name() ),
+				'order_item_qty'       => array( $item_id => '1' ),
+				'order_item_tax_class' => array( $item_id => '' ),
+				'line_total'           => array( $item_id => '8.33' ),
+				'line_subtotal'        => array( $item_id => '8.33' ),
+				'line_tax'             => array( $item_id => array( $rate_id => '1.66' ) ),
+				'line_subtotal_tax'    => array( $item_id => array( $rate_id => '1.66' ) ),
+			)
+		);
+
+		$saved = new WC_Order_Item_Product( $item_id );
+		$this->assertSame( '8.33', $this->money( $saved->get_total() ), 'Line total as edited' );
+		$this->assertSame( '1.66', $this->money( $saved->get_total_tax() ), 'Line tax as edited' );
+		$this->assertSame( '9.99', $this->money( wc_get_order( $order->get_id() )->get_total() ), 'Order total' );
+	}
+
+	/**
 	 * @testdox Should create an order line from a product already split, and charge it like the cart: once created, and once the order's taxes are calculated.
 	 *
 	 * @testWith ["9.99", "GB", true, false, "8.32", "1.67", "9.99"]
@@ -356,6 +400,7 @@ class WC_Tax_Rounding_Matrix_Test extends WC_Unit_Test_Case {
 	 *           ["9.99", "US", true, false, "8.32", "0.00", "8.32"]
 	 *           ["9.99", "GB", true, true, "8.32", "0.00", "8.32"]
 	 *           ["9.99", "NL", false, false, "8.26", "1.73", "9.99"]
+	 *           ["9.99", "NL", false, true, "8.26", "0.00", "8.26"]
 	 *
 	 * @param string $price            Product price entered with tax.
 	 * @param string $country          Billing country: GB (the store's 20%), NL 21%, FR 20%, US no rate.
@@ -384,6 +429,30 @@ class WC_Tax_Rounding_Matrix_Test extends WC_Unit_Test_Case {
 		$order->calculate_totals( true );
 
 		$this->assertSame( $total, $this->money( $order->get_total() ), 'Total once taxes are calculated' );
+	}
+
+	/**
+	 * @testdox Should tax the price before tax a woocommerce_get_price_excluding_tax filter returns, when an order line is created from a product.
+	 */
+	public function test_order_line_created_with_a_filtered_price_before_tax(): void {
+		$this->set_up_store( array() );
+		$order = wc_create_order();
+		$order->set_billing_country( 'GB' );
+		$product = WC_Helper_Product::create_simple_product( true, array( 'regular_price' => '120.00' ) );
+		$halve   = function ( $price ) {
+			return $price / 2;
+		};
+		add_filter( 'woocommerce_get_price_excluding_tax', $halve );
+
+		$item = $order->get_item( $order->add_product( $product, 1, array( 'order' => $order ) ) );
+		$order->calculate_totals( true );
+
+		remove_filter( 'woocommerce_get_price_excluding_tax', $halve );
+
+		$this->assertSame( '50.00', $this->money( $item->get_total() ), 'Line price before tax, as the filter returns it' );
+		$this->assertSame( '', $item->get_meta( InclusiveTaxSplit::SPLIT_META_KEY ), 'No split of the product price recorded' );
+		$this->assertSame( '10.00', $this->money( $order->get_total_tax() ), 'Tax on the filtered price' );
+		$this->assertSame( '60.00', $this->money( $order->get_total() ), 'Total' );
 	}
 
 	/**
@@ -512,11 +581,37 @@ class WC_Tax_Rounding_Matrix_Test extends WC_Unit_Test_Case {
 		$this->create_coupon( 'percent', '50' );
 
 		$order->apply_coupon( 'matrix-coupon' );
+
+		$this->assertSame( '5.00', $this->money( $order->get_total() ), 'Total with the coupon' );
+
 		$order->remove_coupon( 'matrix-coupon' );
 
 		$this->assertSame( '1.67', $this->money( $order->get_total_tax() ), 'Tax on the full price' );
 		$this->assertSame( '9.99', $this->money( $order->get_total() ), 'Full price' );
 		$this->assertSame( '0.00', $this->money( $order->get_discount_tax() ), 'No discount tax left behind' );
+	}
+
+	/**
+	 * @testdox Should keep a line's subtotal when a coupon leaves it with two taxes that round down, and charge its full price once the coupon is removed.
+	 */
+	public function test_removing_a_coupon_from_a_line_with_two_rates(): void {
+		$order = $this->create_order(
+			array(
+				'items'       => array( array( '0.99', 1 ) ),
+				'store_rates' => array( array( '9', false ), array( '9', false ) ),
+			)
+		);
+		$this->create_coupon( 'fixed_cart', '0.01' );
+
+		$order->apply_coupon( 'matrix-coupon' );
+		$item = current( $order->get_items() );
+
+		$this->assertSame( '0.98', $this->money( $order->get_total() ), 'Total with the coupon' );
+		$this->assertSame( '0.83', $this->money( $item->get_subtotal() ), 'Line subtotal, as split from £0.99' );
+
+		$order->remove_coupon( 'matrix-coupon' );
+
+		$this->assertSame( '0.99', $this->money( $order->get_total() ), 'Full price once the coupon is removed' );
 	}
 
 	/**
@@ -623,6 +718,7 @@ class WC_Tax_Rounding_Matrix_Test extends WC_Unit_Test_Case {
 		$order->calculate_totals( true );
 
 		$this->assertSame( '4.99', $this->money( $order->get_total() ), 'Total as charged' );
+		$this->assertSame( '4.1625', wc_format_decimal( current( wc_get_order( $order->get_id() )->get_items() )->get_total(), 4 ), 'Line price before tax kept' );
 	}
 
 	/**
@@ -636,6 +732,7 @@ class WC_Tax_Rounding_Matrix_Test extends WC_Unit_Test_Case {
 		$order->calculate_totals( true );
 
 		$this->assertSame( '4.99', $this->money( $order->get_total() ), 'Total as charged' );
+		$this->assertSame( '4.1625', wc_format_decimal( current( wc_get_order( $order->get_id() )->get_items() )->get_total(), 4 ), 'Line price before tax kept' );
 	}
 
 	/**
@@ -1087,6 +1184,7 @@ class WC_Tax_Rounding_Matrix_Test extends WC_Unit_Test_Case {
 			'£51.86 without tax at 8.25%, 40% off'       => array( array( 'prices_include_tax' => false, 'items' => array( array( '51.86', 1 ) ), 'store_rates' => array( array( '8.25', false ) ), 'coupons' => array( array( 'percent', '40' ) ) ), array( 'items_total' => '31.12', 'items_tax' => '2.57', 'total' => '33.69' ) ),
 			'£9.99 × 2 + £0.99 × 3 without tax, 50% off' => array( array( 'prices_include_tax' => false, 'items' => array( array( '9.99', 2 ), array( '0.99', 3 ) ), 'coupons' => array( array( 'percent', '50' ) ) ), array( 'discount' => '11.47', 'discount_tax' => '2.29', 'total' => '13.78' ) ),
 			'£9.99 × 2 + £0.99 × 3 with tax, 50% off'    => array( array( 'items' => array( array( '9.99', 2 ), array( '0.99', 3 ) ), 'coupons' => array( array( 'percent', '50' ) ) ), array( 'discount' => '9.56', 'discount_tax' => '1.91', 'total' => '11.48' ) ),
+			'₹480 at 9% + 9%, ₹50 off the cart'          => array( array( 'items' => array( array( '480', 1 ) ), 'store_rates' => array( array( '9', false ), array( '9', false ) ), 'coupons' => array( array( 'fixed_cart', '50' ) ), 'currency' => 'INR' ), array( 'discount' => '42.38', 'discount_tax' => '7.62', 'total' => '430.00' ) ),
 			'£237.18 at 9% + 9%, 50% off'                => array( array( 'items' => array( array( '237.18', 1 ) ), 'store_rates' => array( array( '9', false ), array( '9', false ) ), 'coupons' => array( array( 'percent', '50' ) ) ), array( 'total' => '118.59' ) ),
 		);
 		// phpcs:enable WordPress.Arrays.ArrayDeclarationSpacing.AssociativeArrayFound
