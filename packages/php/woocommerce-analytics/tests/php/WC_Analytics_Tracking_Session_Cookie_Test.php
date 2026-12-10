@@ -399,16 +399,35 @@ class WC_Analytics_Tracking_Session_Cookie_Test extends BaseTestCase {
 	 */
 	public function test_session_cookie_under_an_opt_out_consent_type(): void {
 		require_once __DIR__ . '/mocks/wp-consent-api-cookie-functions.php';
-		add_filter( 'wp_consent_api_waitfor_consent_hook', '__return_true' );
-		add_filter(
-			'wp_get_consent_type',
-			static function () {
-				return 'optout';
-			}
-		);
+		$this->filter_consent_type( 'optout' );
 
 		$this->record_purchase();
 
 		$this->assertCount( 1, $this->sent_cookies() );
+	}
+
+	/**
+	 * When the browser can replace the consent type, an opt-out fallback type does not decide, so the cookie waits for `allow`.
+	 */
+	public function test_no_session_cookie_under_an_opt_out_fallback_consent_type(): void {
+		require_once __DIR__ . '/mocks/wp-consent-api-cookie-functions.php';
+		add_filter( 'wp_consent_api_waitfor_consent_hook', '__return_true' );
+		$this->filter_consent_type( 'optout' );
+
+		$this->assertPurchaseKeepsTheDailyFallback();
+	}
+
+	/**
+	 * Return the given consent type from wp_get_consent_type().
+	 *
+	 * @param string $consent_type Consent type.
+	 */
+	private function filter_consent_type( string $consent_type ): void {
+		add_filter(
+			'wp_get_consent_type',
+			static function () use ( $consent_type ) {
+				return $consent_type;
+			}
+		);
 	}
 }

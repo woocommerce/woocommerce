@@ -45,11 +45,16 @@ class Consent_Manager {
 			return false;
 		}
 
-		if ( \wp_get_consent_type() ) {
-			return true;
-		}
+		return \wp_get_consent_type() || self::is_consent_type_set_in_browser();
+	}
 
-		// A consent plugin that sets the consent type in the browser, for example from the visitor's region, sets this instead.
+	/**
+	 * Check if the consent plugin sets the consent type in the browser, for example from the visitor's region.
+	 * The type PHP reads is then only a fallback the browser can replace.
+	 *
+	 * @return bool
+	 */
+	private static function is_consent_type_set_in_browser() {
 		return (bool) apply_filters( 'wp_consent_api_waitfor_consent_hook', false ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment -- Reads a WP Consent API filter.
 	}
 
@@ -74,14 +79,14 @@ class Consent_Manager {
 
 	/**
 	 * Check if the consent plugin sets the consent type in the browser and the shopper has not allowed statistics yet.
-	 * has_analytics_consent() still grants consent then, because the WP Consent API grants every category without a consent type.
+	 * has_analytics_consent() can still grant consent then, from an empty or fallback consent type.
 	 *
 	 * @since 0.20.0
 	 *
 	 * @return bool
 	 */
 	public static function is_waiting_for_statistics_consent() {
-		if ( ! self::is_consent_managed() || \wp_get_consent_type() ) {
+		if ( ! self::is_consent_managed() || ! self::is_consent_type_set_in_browser() ) {
 			return false;
 		}
 
