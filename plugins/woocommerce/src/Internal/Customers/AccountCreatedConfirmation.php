@@ -135,14 +135,44 @@ class AccountCreatedConfirmation {
 	}
 
 	/**
+	 * Get the message for a logged out visitor who opens a download from an unverified account's order.
+	 *
+	 * When downloads require login, the shopper has to set a password first, so the message says how.
+	 *
+	 * @param \WC_Order $order Order the download belongs to.
+	 * @return string Empty when the order has no unverified account.
+	 */
+	public function get_download_notice( \WC_Order $order ): string {
+		if ( ! $this->unverified_accounts->is_unverified_account_order( $order ) ) {
+			return '';
+		}
+
+		if ( ! $this->new_account_email->is_email_enabled() ) {
+			return sprintf(
+				/* translators: 1: opening link tag to the lost password page, 2: closing link tag */
+				esc_html__( 'To download your files, %1$sget a link to set your password%2$s.', 'woocommerce' ),
+				'<a href="' . esc_url( wc_lostpassword_url() ) . '">',
+				'</a>'
+			);
+		}
+
+		return implode(
+			' ',
+			array(
+				esc_html__( 'To download your files, set your password first.', 'woocommerce' ),
+				esc_html__( 'We emailed you a link when you created your account.', 'woocommerce' ),
+				$this->get_new_link_prompt(),
+			)
+		);
+	}
+
+	/**
 	 * Get the lines that tell the shopper how to set the password.
 	 *
 	 * @param string $email Email address of the new account.
 	 * @return string[]
 	 */
 	private function get_details( string $email ): array {
-		$lost_password_link = '<a href="' . esc_url( wc_lostpassword_url() ) . '">';
-
 		if ( $this->new_account_email->is_email_enabled() ) {
 			$details = array(
 				sprintf(
@@ -150,11 +180,7 @@ class AccountCreatedConfirmation {
 					esc_html__( 'Check %s for a link to set your password.', 'woocommerce' ),
 					'<strong>' . esc_html( $email ) . '</strong>'
 				),
-				sprintf(
-					/* translators: %s: link to request a new set-password email */
-					esc_html__( 'Didn’t receive it? %s', 'woocommerce' ),
-					$lost_password_link . esc_html__( 'Get a new link', 'woocommerce' ) . '</a>'
-				),
+				$this->get_new_link_prompt(),
 			);
 		} else {
 			// The store does not send the New account email, so the shopper has to ask for a link.
@@ -162,13 +188,26 @@ class AccountCreatedConfirmation {
 				sprintf(
 					/* translators: 1: opening link tag to the lost password page, 2: closing link tag */
 					esc_html__( 'To log in, %1$sget a link to set your password%2$s.', 'woocommerce' ),
-					$lost_password_link,
+					'<a href="' . esc_url( wc_lostpassword_url() ) . '">',
 					'</a>'
 				),
 			);
 		}
 
 		return $details;
+	}
+
+	/**
+	 * Get the line that links to the page for requesting a new set-password email.
+	 *
+	 * @return string
+	 */
+	private function get_new_link_prompt(): string {
+		return sprintf(
+			/* translators: %s: link to request a new set-password email */
+			esc_html__( 'Didn’t receive it? %s', 'woocommerce' ),
+			'<a href="' . esc_url( wc_lostpassword_url() ) . '">' . esc_html__( 'Get a new link', 'woocommerce' ) . '</a>'
+		);
 	}
 
 	/**
