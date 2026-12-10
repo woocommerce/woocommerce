@@ -1,7 +1,7 @@
 <?php
 /**
  * Tests that every action a stage method fires about the marked order fires its staged name, and that an order ability
- * that stages is refused while an active WooCommerce plugin has not declared compatibility with order_phase_hooks.
+ * that stages is refused while an active WooCommerce plugin has not declared compatibility with staged_orders.
  *
  * @package WooCommerce\Tests\Abstracts
  */
@@ -10,6 +10,7 @@ declare( strict_types = 1 );
 
 use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
 use Automattic\WooCommerce\Enums\OrderStatus;
+use Automattic\WooCommerce\Internal\Abilities\StagedOrdersCompatibility;
 use Automattic\WooCommerce\Internal\Features\FeaturesController;
 use Automattic\WooCommerce\Utilities\FeaturesUtil;
 use Automattic\WooCommerce\Utilities\PluginUtil;
@@ -22,8 +23,8 @@ use Automattic\WooCommerce\Tests\Internal\Abilities\ExtensibleAbilitiesTestTrait
  * The boundary: an action that WooCommerce fires (the do_action() call is in a file of the plugin) while the order
  * is marked, and that is about the staged order. It is about the staged order when the code that calls do_action()
  * runs on the order or on one of its items, or when an argument of the action is the order, one of its items, the
- * order ID or an item ID. Every action inside the boundary must go through do_phase_action() and fire its phase
- * name, never its old name. Filters keep their names. There is no list.
+ * order ID or an item ID. Every action inside the boundary must go through do_staged_action() and fire its staged
+ * name, never its old name. There is no list.
  */
 class WC_Data_Staged_Actions_Test extends WC_Unit_Test_Case {
 
@@ -62,7 +63,7 @@ class WC_Data_Staged_Actions_Test extends WC_Unit_Test_Case {
 	 * @param string $method Stage method or ability.
 	 * @param string $state  new or existing.
 	 */
-	public function test_every_action_of_a_staged_call_fires_its_phase_name( string $method, string $state ): void {
+	public function test_every_action_of_a_staged_call_fires_its_staged_name( string $method, string $state ): void {
 		$hooks = $this->record( $method, $state );
 
 		self::log_row( $method, $state, $hooks );
@@ -107,30 +108,45 @@ class WC_Data_Staged_Actions_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox An order ability that stages is refused while an active WooCommerce plugin has not declared order_phase_hooks, the error names the plugin, and the call passes once it declares.
+	 * @testdox An order ability that stages is refused while an active plugin declared nothing, passes once the merchant turns order changes on anyway, is refused again for a new undeclared plugin, and is always refused for an incompatible plugin.
 	 */
-	public function test_undeclared_plugin_refuses_a_staged_call(): void {
+	public function test_compatibility_decides_a_staged_call(): void {
 		$plugin = $this->activate_test_plugin( false );
 		$order  = $this->create_order( 'existing' );
 
 		$this->enable_extensible_abilities();
 		wp_set_current_user( 1 );
-		$input  = array(
-			'id'     => $order->get_id(),
-			'status' => OrderStatus::ON_HOLD,
-		);
-		$result = wp_get_ability( 'woocommerce/order-update-status' )->execute( $input );
+		$run = static function ( string $status ) use ( $order ) {
+			return wp_get_ability( 'woocommerce/order-update-status' )->execute(
+				array(
+					'id'     => $order->get_id(),
+					'status' => $status,
+				)
+			);
+		};
 
+		$result = $run( OrderStatus::ON_HOLD );
 		$this->assertWPError( $result );
-		$this->assertSame( 'woocommerce_order_phase_hooks_undeclared', $result->get_error_code() );
-		$this->assertStringContainsString( 'Phase Hooks Probe', $result->get_error_message() );
+		$this->assertSame( 'woocommerce_staged_orders_undeclared', $result->get_error_code() );
+		$this->assertStringContainsString( 'Staged Hooks Probe', $result->get_error_message() );
 		$this->assertSame( array( $plugin ), $result->get_error_data()['plugins'] );
 		$this->assertSame( OrderStatus::PENDING, wc_get_order( $order->get_id() )->get_status() );
 
-		$this->declare_test_plugin( $plugin );
-		$result = wp_get_ability( 'woocommerce/order-update-status' )->execute( $input );
+		update_option( StagedOrdersCompatibility::ACCEPTED_OPTION, array( $plugin ) );
+		$this->assertNotWPError( $run( OrderStatus::ON_HOLD ) );
+		$this->assertSame( OrderStatus::ON_HOLD, wc_get_order( $order->get_id() )->get_status() );
 
-		$this->assertNotWPError( $result );
+		$second = $this->activate_test_plugin( false, 'staged-hooks-probe-2' );
+		$result = $run( OrderStatus::PROCESSING );
+		$this->assertWPError( $result );
+		$this->assertSame( array( $second ), $result->get_error_data()['plugins'] );
+
+		update_option( StagedOrdersCompatibility::ACCEPTED_OPTION, array( $plugin, $second ) );
+		$this->declare_test_plugin( $second, false );
+		$result = $run( OrderStatus::PROCESSING );
+		$this->assertWPError( $result );
+		$this->assertSame( 'woocommerce_staged_orders_incompatible', $result->get_error_code() );
+		$this->assertSame( array( $second ), $result->get_error_data()['plugins'] );
 		$this->assertSame( OrderStatus::ON_HOLD, wc_get_order( $order->get_id() )->get_status() );
 	}
 
@@ -141,7 +157,7 @@ class WC_Data_Staged_Actions_Test extends WC_Unit_Test_Case {
 		$order = $this->create_order( 'existing' );
 		$fired = array();
 		$spy   = static function ( string $hook ) use ( &$fired ) {
-			if ( in_array( $hook, array( 'woocommerce_staged_pre_payment_complete', 'woocommerce_valid_order_statuses_for_payment_complete', 'woocommerce_payment_complete_order_status', 'woocommerce_pre_payment_complete', 'woocommerce_payment_complete', 'woocommerce_order_status_processing' ), true ) ) {
+			if ( in_array( $hook, array( 'woocommerce_staged_pre_payment_complete', 'woocommerce_staged_valid_order_statuses_for_payment_complete', 'woocommerce_staged_payment_complete_order_status', 'woocommerce_valid_order_statuses_for_payment_complete', 'woocommerce_payment_complete_order_status', 'woocommerce_pre_payment_complete', 'woocommerce_payment_complete', 'woocommerce_order_status_processing' ), true ) ) {
 				$fired[] = $hook;
 			}
 		};
@@ -156,7 +172,7 @@ class WC_Data_Staged_Actions_Test extends WC_Unit_Test_Case {
 		remove_action( 'all', $spy );
 
 		$this->assertTrue( $completes );
-		$this->assertSame( array( 'woocommerce_staged_pre_payment_complete', 'woocommerce_valid_order_statuses_for_payment_complete', 'woocommerce_payment_complete_order_status', 'save', 'woocommerce_order_status_processing', 'woocommerce_payment_complete' ), $fired );
+		$this->assertSame( array( 'woocommerce_staged_pre_payment_complete', 'woocommerce_staged_valid_order_statuses_for_payment_complete', 'woocommerce_staged_payment_complete_order_status', 'save', 'woocommerce_order_status_processing', 'woocommerce_payment_complete' ), $fired );
 		$stored = wc_get_order( $order->get_id() );
 		$this->assertSame( OrderStatus::PROCESSING, $stored->get_status() );
 		$this->assertSame( 'txn-1', $stored->get_transaction_id() );
@@ -298,7 +314,7 @@ class WC_Data_Staged_Actions_Test extends WC_Unit_Test_Case {
 				}
 				$type    = 0 === strpos( $frame['function'], 'do_action' ) ? 'action' : 'filter';
 				$caller  = $frames[ $index + 1 ] ?? array();
-				$wrapped = 'do_phase_action' === ( $caller['function'] ?? '' );
+				$wrapped = 'do_staged_action' === ( $caller['function'] ?? '' );
 				$method  = $wrapped ? ( $frames[ $index + 2 ] ?? array() ) : $caller;
 				$site_fr = $wrapped ? ( $frames[ $index + 1 ] ?? array() ) : $frame;
 				$object  = $method['object'] ?? null;
@@ -350,7 +366,7 @@ class WC_Data_Staged_Actions_Test extends WC_Unit_Test_Case {
 				$entry['unlinked']   = $entry['unlinked'] || $unlinked;
 				if ( $wrapped ) {
 					$entry['wrapped'] = true;
-					if ( ( $caller['args'][1] ?? null ) === $hook ) {
+					if ( 'woocommerce_staged_' . substr( (string) ( $caller['args'][0] ?? '' ), strlen( 'woocommerce_' ) ) === $hook ) {
 						$entry['marked'] = true;
 					} elseif ( ! $unlinked && $inside ) {
 						$entry['old_name_fired'] = true;
@@ -435,14 +451,15 @@ class WC_Data_Staged_Actions_Test extends WC_Unit_Test_Case {
 	/**
 	 * Add an active plugin with a "WC tested up to" header, so WooCommerce counts it as it counts plugins for HPOS.
 	 *
-	 * @param bool $declares Whether the plugin declares compatibility with order_phase_hooks.
+	 * @param bool   $declares Whether the plugin declares compatibility with staged_orders.
+	 * @param string $slug     Plugin folder and file name.
 	 * @return string Plugin ID.
 	 */
-	private function activate_test_plugin( bool $declares ): string {
-		$dir = WP_PLUGIN_DIR . '/phase-hooks-probe';
+	private function activate_test_plugin( bool $declares, string $slug = 'staged-hooks-probe' ): string {
+		$dir = WP_PLUGIN_DIR . '/' . $slug;
 		wp_mkdir_p( $dir );
-		file_put_contents( "$dir/phase-hooks-probe.php", "<?php\n/**\n * Plugin Name: Phase Hooks Probe\n * WC tested up to: 11.5\n */\n" ); // phpcs:ignore WordPress.WP.AlternativeFunctions
-		$plugin = 'phase-hooks-probe/phase-hooks-probe.php';
+		file_put_contents( "$dir/$slug.php", "<?php\n/**\n * Plugin Name: Staged Hooks Probe $slug\n * WC tested up to: 11.5\n */\n" ); // phpcs:ignore WordPress.WP.AlternativeFunctions
+		$plugin = "$slug/$slug.php";
 		wp_cache_delete( 'plugins', 'plugins' );
 		update_option( 'active_plugins', array_merge( (array) get_option( 'active_plugins', array() ), array( $plugin ) ) );
 		wc_get_container()->get( PluginUtil::class )->handle_plugin_de_activation();
@@ -453,15 +470,16 @@ class WC_Data_Staged_Actions_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * Declare the test plugin compatible with order_phase_hooks, as a plugin does inside before_woocommerce_init.
+	 * Declare the test plugin compatible or incompatible with staged_orders, as a plugin does inside before_woocommerce_init.
 	 *
-	 * @param string $plugin Plugin ID.
+	 * @param string $plugin     Plugin ID.
+	 * @param bool   $compatible Whether it declares itself compatible.
 	 */
-	private function declare_test_plugin( string $plugin ): void {
+	private function declare_test_plugin( string $plugin, bool $compatible = true ): void {
 		global $wp_current_filter;
 		$wp_current_filter[] = 'before_woocommerce_init'; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- declare_compatibility() only runs inside this action.
 		try {
-			FeaturesUtil::declare_compatibility( 'order_phase_hooks', WP_PLUGIN_DIR . '/' . $plugin, true );
+			FeaturesUtil::declare_compatibility( StagedOrdersCompatibility::FEATURE, WP_PLUGIN_DIR . '/' . $plugin, $compatible );
 		} finally {
 			array_pop( $wp_current_filter );
 		}
@@ -475,17 +493,20 @@ class WC_Data_Staged_Actions_Test extends WC_Unit_Test_Case {
 	public function forget_test_plugin(): void {
 		wc_get_container()->get( PluginUtil::class )->handle_plugin_de_activation();
 		$controller = wc_get_container()->get( FeaturesController::class );
-		$plugin     = 'phase-hooks-probe/phase-hooks-probe.php';
+		$plugins    = array( 'staged-hooks-probe/staged-hooks-probe.php', 'staged-hooks-probe-2/staged-hooks-probe-2.php' );
 		foreach ( array( 'compatibility_info_by_plugin', 'compatibility_info_by_feature' ) as $name ) {
 			$property = new ReflectionProperty( FeaturesController::class, $name );
 			$property->setAccessible( true );
 			$info = $property->getValue( $controller );
-			unset( $info[ $plugin ] );
-			if ( isset( $info['order_phase_hooks'] ) ) {
-				$info['order_phase_hooks'] = array_map( static fn( $ids ) => array_values( array_diff( $ids, array( $plugin ) ) ), $info['order_phase_hooks'] );
+			foreach ( $plugins as $plugin ) {
+				unset( $info[ $plugin ] );
+			}
+			if ( isset( $info[ StagedOrdersCompatibility::FEATURE ] ) ) {
+				$info[ StagedOrdersCompatibility::FEATURE ] = array_map( static fn( $ids ) => array_values( array_diff( $ids, $plugins ) ), $info[ StagedOrdersCompatibility::FEATURE ] );
 			}
 			$property->setValue( $controller, $info );
 		}
+		delete_option( StagedOrdersCompatibility::ACCEPTED_OPTION );
 	}
 
 	/**

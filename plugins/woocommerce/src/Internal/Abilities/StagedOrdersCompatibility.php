@@ -231,7 +231,7 @@ class StagedOrdersCompatibility implements RegisterHooksInterface {
 	 */
 	private function render_notice( string $type, string $title, string $message, array $plugins, string $state, bool $accept ): void {
 		?>
-		<div class="notice notice-<?php echo esc_attr( $type ); ?>">
+		<div class="notice notice-<?php echo esc_attr( $type ); ?> woocommerce-staged-orders-notice">
 			<p><strong><?php echo esc_html( $title ); ?></strong></p>
 			<p><?php echo esc_html( $message ); ?></p>
 			<ul style="list-style: disc; padding-inline-start: 2em;">
