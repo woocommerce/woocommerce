@@ -23,6 +23,7 @@ use Automattic\WooCommerce\Enums\ProductStockStatus;
 use Automattic\WooCommerce\Enums\TaxDisplayMode;
 use Automattic\WooCommerce\Internal\Utilities\ProductUtil;
 use Automattic\WooCommerce\Internal\StructuredData\ShippingDestinations;
+use Automattic\WooCommerce\Internal\Tax\InclusiveTaxSplit;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -401,7 +402,7 @@ class WC_Structured_Data {
 				_prime_post_caches( $child_ids );
 				/** @var WC_Product[] $children */ // phpcs:ignore Generic.Commenting.DocComment.MissingShort
 				$children       = array_filter( array_map( 'wc_get_product', $child_ids ), 'wc_products_array_filter_visible_grouped' );
-				$price_function = TaxDisplayMode::INCLUSIVE === $tax_display_mode ? 'wc_get_price_including_tax' : 'wc_get_price_excluding_tax';
+				$price_function = TaxDisplayMode::INCLUSIVE === $tax_display_mode ? 'wc_get_price_including_tax' : array( InclusiveTaxSplit::class, 'get_price_excluding_tax' );
 
 				foreach ( $children as $child ) {
 					if ( '' !== $child->get_regular_price() ) {
@@ -466,7 +467,7 @@ class WC_Structured_Data {
 				$tax_display_mode         = get_option( 'woocommerce_tax_display_shop' );
 				$regular_price            = TaxDisplayMode::INCLUSIVE === $tax_display_mode
 					? wc_get_price_including_tax( $offer_source, array( 'price' => $offer_source->get_regular_price() ) )
-					: wc_get_price_excluding_tax( $offer_source, array( 'price' => $offer_source->get_regular_price() ) );
+					: InclusiveTaxSplit::get_price_excluding_tax( $offer_source, array( 'price' => $offer_source->get_regular_price() ) );
 				$unit_price_specification = array(
 					'@type'         => 'UnitPriceSpecification',
 					'price'         => wc_format_decimal( $regular_price, wc_get_price_decimals() ),
@@ -491,7 +492,7 @@ class WC_Structured_Data {
 				if ( $offer_source->is_on_sale() ) {
 					$sale_price = TaxDisplayMode::INCLUSIVE === $tax_display_mode
 						? wc_get_price_including_tax( $offer_source, array( 'price' => $offer_source->get_sale_price() ) )
-						: wc_get_price_excluding_tax( $offer_source, array( 'price' => $offer_source->get_sale_price() ) );
+						: InclusiveTaxSplit::get_price_excluding_tax( $offer_source, array( 'price' => $offer_source->get_sale_price() ) );
 					if ( $offer_source->get_date_on_sale_to() ) {
 						$sale_date_to           = clone $offer_source->get_date_on_sale_to();
 						$sale_price_valid_until = (string) $sale_date_to->setTimezone( wp_timezone() )->format( 'Y-m-d' );

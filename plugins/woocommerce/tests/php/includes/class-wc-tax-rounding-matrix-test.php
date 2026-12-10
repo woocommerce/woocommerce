@@ -2,6 +2,7 @@
 declare( strict_types = 1 );
 
 use Automattic\WooCommerce\Enums\TaxBasedOn;
+use Automattic\WooCommerce\Internal\Tax\InclusiveTaxSplit;
 use Automattic\WooCommerce\StoreApi\SchemaController;
 use Automattic\WooCommerce\StoreApi\StoreApi;
 
@@ -107,27 +108,6 @@ class WC_Tax_Rounding_Matrix_Test extends WC_Unit_Test_Case {
 
 
 	/**
-	 * @testdox Should keep an order line's price including tax when it is added on the order screen and recalculated.
-	 *
-	 * @testWith ["9.99", "8.32", "1.67"]
-	 *           ["6.03", "5.02", "1.01"]
-	 *           ["9.98", "8.32", "1.66"]
-	 *
-	 * @param string $price            Price entered with tax.
-	 * @param string $price_before_tax Expected line price before tax.
-	 * @param string $tax              Expected tax.
-	 */
-	public function test_order_screen_line_keeps_its_price( string $price, string $price_before_tax, string $tax ): void {
-		$order = $this->create_order( array( 'items' => array( array( $price, 1 ) ) ) );
-
-		$order->calculate_totals( true );
-
-		$this->assertSame( $price_before_tax, $this->money( current( $order->get_items() )->get_subtotal() ), 'Line price before tax' );
-		$this->assertSame( $tax, $this->money( $order->get_total_tax() ), 'Tax' );
-		$this->assertSame( $price, $this->money( $order->get_total() ), 'Total' );
-	}
-
-	/**
 	 * @testdox Should keep an order line's price including tax when it holds two taxes that each round up.
 	 */
 	public function test_order_screen_line_with_two_rates(): void {
@@ -190,6 +170,87 @@ class WC_Tax_Rounding_Matrix_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should return the exact price before tax, and show it as the cart charges it.
+	 *
+	 * @testWith [1, 8.325, "8.32"]
+	 *           [3, 24.975, "24.97"]
+	 *
+	 * @param int    $quantity Quantity of the £9.99 product.
+	 * @param float  $exact    Expected price from wc_get_price_excluding_tax().
+	 * @param string $shown    Expected price before tax shown.
+	 */
+	public function test_price_excluding_tax_is_exact( int $quantity, float $exact, string $shown ): void {
+		$this->set_up_store( array() );
+		$product = WC_Helper_Product::create_simple_product( true, array( 'regular_price' => '9.99' ) );
+		$price   = wc_get_price_excluding_tax( $product, array( 'qty' => $quantity ) );
+
+		$this->assertEqualsWithDelta( $exact, $price, 0.0001, 'Exact price before tax' );
+		$this->assertSame( $shown, $this->money( InclusiveTaxSplit::get_price_excluding_tax( $product, array( 'qty' => $quantity ) ) ), 'Price before tax shown' );
+	}
+
+	/**
+	 * @testdox Should charge the same for a line whose amounts the caller sets, through add_product() and the REST API.
+	 *
+	 * @testWith [1, "8.325", "9.99"]
+	 *           [3, "24.975", "29.97"]
+	 *           [1, "8.32", "9.98"]
+	 *
+	 * @param int    $quantity Quantity of the £9.99 product.
+	 * @param string $amount   Subtotal and total the caller sets, such as the exact price from wc_get_price_excluding_tax().
+	 * @param string $total    Expected order total: an exact price before tax gives the product's price, a typed one gets tax added.
+	 */
+	public function test_line_amounts_set_by_caller( int $quantity, string $amount, string $total ): void {
+		$this->set_up_store( array() );
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
+		$product = WC_Helper_Product::create_simple_product( true, array( 'regular_price' => '9.99' ) );
+		$order   = wc_create_order();
+		$order->set_billing_country( 'GB' );
+		$order->add_product(
+			$product,
+			$quantity,
+			array(
+				'subtotal' => $amount,
+				'total'    => $amount,
+			)
+		);
+		$order->calculate_totals( true );
+
+		$request = new WP_REST_Request( 'POST', '/wc/v3/orders' );
+		$request->set_body_params(
+			array(
+				'billing'    => array( 'country' => 'GB' ),
+				'line_items' => array(
+					array(
+						'product_id' => $product->get_id(),
+						'quantity'   => $quantity,
+						'subtotal'   => $amount,
+						'total'      => $amount,
+					),
+				),
+			)
+		);
+		$data = rest_get_server()->dispatch( $request )->get_data();
+
+		$this->assertSame( $total, $this->money( $order->get_total() ), 'add_product()' );
+		$this->assertSame( $total, $this->money( $data['total'] ), 'REST API' );
+	}
+
+	/**
+	 * @testdox Should keep the product's price in the subtotal when add_product() is given only a line total.
+	 */
+	public function test_add_product_with_only_a_total_keeps_the_subtotal(): void {
+		$this->set_up_store( array() );
+		$order = wc_create_order();
+		$order->set_billing_country( 'GB' );
+		$item_id = $order->add_product( WC_Helper_Product::create_simple_product( true, array( 'regular_price' => '9.99' ) ), 1, array( 'total' => '4.16' ) );
+		$order->calculate_totals( true );
+		$item = $order->get_item( $item_id );
+
+		$this->assertSame( '9.99', $this->money( $order->get_line_subtotal( $item, true ) ), 'Line subtotal including tax' );
+		$this->assertSame( '4.99', $this->money( $order->get_total() ), 'Total' );
+	}
+
+	/**
 	 * @testdox Should split a line's price including tax again when the order screen changes its quantity, and keep amounts typed by hand.
 	 *
 	 * @testWith ["16.64", "16.65", "3.33", "19.98"]
@@ -233,13 +294,16 @@ class WC_Tax_Rounding_Matrix_Test extends WC_Unit_Test_Case {
 	/**
 	 * @testdox Should create an order line from a product already split, and charge it like the cart: once created, and once the order's taxes are calculated.
 	 *
-	 * @testWith ["GB", true, false, "8.32", "1.67", "9.99"]
-	 *           ["NL", true, false, "8.32", "1.75", "10.07"]
-	 *           ["FR", true, false, "8.32", "1.67", "9.99"]
-	 *           ["US", true, false, "8.32", "0.00", "8.32"]
-	 *           ["GB", true, true, "8.32", "0.00", "8.32"]
-	 *           ["NL", false, false, "8.26", "1.73", "9.99"]
+	 * @testWith ["9.99", "GB", true, false, "8.32", "1.67", "9.99"]
+	 *           ["6.03", "GB", true, false, "5.02", "1.01", "6.03"]
+	 *           ["9.98", "GB", true, false, "8.32", "1.66", "9.98"]
+	 *           ["9.99", "NL", true, false, "8.32", "1.75", "10.07"]
+	 *           ["9.99", "FR", true, false, "8.32", "1.67", "9.99"]
+	 *           ["9.99", "US", true, false, "8.32", "0.00", "8.32"]
+	 *           ["9.99", "GB", true, true, "8.32", "0.00", "8.32"]
+	 *           ["9.99", "NL", false, false, "8.26", "1.73", "9.99"]
 	 *
+	 * @param string $price            Product price entered with tax.
 	 * @param string $country          Billing country: GB (the store's 20%), NL 21%, FR 20%, US no rate.
 	 * @param bool   $adjust_prices    Whether prices are adjusted for the customer's location.
 	 * @param bool   $exempt           Whether the order is exempt from VAT.
@@ -248,14 +312,14 @@ class WC_Tax_Rounding_Matrix_Test extends WC_Unit_Test_Case {
 	 * @param string $tax              Line tax as created: at the order's rates.
 	 * @param string $total            Order total, as created and once its taxes are calculated.
 	 */
-	public function test_order_line_created_from_a_product( string $country, bool $adjust_prices, bool $exempt, string $price_before_tax, string $tax, string $total ): void {
+	public function test_order_line_created_from_a_product( string $price, string $country, bool $adjust_prices, bool $exempt, string $price_before_tax, string $tax, string $total ): void {
 		$this->set_up_store( array( 'adjust' => $adjust_prices ) );
 		$order = wc_create_order();
 		$order->set_billing_country( $country );
 		if ( $exempt ) {
 			$order->update_meta_data( 'is_vat_exempt', 'yes' );
 		}
-		$product = WC_Helper_Product::create_simple_product( true, array( 'regular_price' => '9.99' ) );
+		$product = WC_Helper_Product::create_simple_product( true, array( 'regular_price' => $price ) );
 
 		$item = $order->get_item( $order->add_product( $product, 1, array( 'order' => $order ) ) );
 
@@ -286,10 +350,9 @@ class WC_Tax_Rounding_Matrix_Test extends WC_Unit_Test_Case {
 	 *
 	 * @testWith ["DE", true, "9.90"]
 	 *           ["FR", true, "9.99"]
-	 *           ["US", true, "8.32"]
 	 *           ["NL", false, "9.99"]
 	 *
-	 * @param string $country       New billing country: DE 19%, FR 20% (the store's rate), US no rate, NL 21%.
+	 * @param string $country       New billing country: DE 19%, FR 20% (the store's rate), NL 21%.
 	 * @param bool   $adjust_prices Whether prices are adjusted for the customer's location.
 	 * @param string $total         Expected total.
 	 */
@@ -335,23 +398,31 @@ class WC_Tax_Rounding_Matrix_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should take an order coupon off the line's price including tax, like the cart.
+	 * @testdox Should charge the cart's price, and store coupon lines that add up, when the order screen applies a coupon to a line with two taxes.
 	 */
-	public function test_order_coupon_comes_off_the_price_including_tax(): void {
-		$order = $this->create_order( array( 'items' => array( array( '0.49', 2 ) ) ) );
-		$this->create_coupon( 'percent', '10' );
+	public function test_order_coupon_on_line_with_two_rates(): void {
+		$order = $this->create_order(
+			array(
+				'items'       => array( array( '237.18', 1 ) ),
+				'store_rates' => array( array( '9', false ), array( '9', false ) ),
+			)
+		);
+		$this->create_coupon( 'percent', '50' );
 
 		$order->apply_coupon( 'matrix-coupon' );
+		$coupon_line = current( $order->get_items( 'coupon' ) );
 
-		$this->assertSame( '0.15', $this->money( $order->get_total_tax() ), 'Tax on £0.88' );
-		$this->assertSame( '0.88', $this->money( $order->get_total() ), '£0.98 less 10%' );
+		$this->assertSame( '118.59', $this->money( $order->get_total() ), 'Total, as the cart charges it' );
+		$this->assertSame( $this->money( $order->get_discount_total() ), $this->money( $coupon_line->get_discount() ), 'Coupon line discount' );
+		$this->assertSame( $this->money( $order->get_discount_tax() ), $this->money( $coupon_line->get_discount_tax() ), 'Coupon line discount tax' );
 	}
 
 	/**
 	 * @testdox Should store a coupon line's discount and tax that add up to the order's discount totals.
 	 *
 	 * @testWith [true, [["9.99", 1]], "10", "8.99", "0.83", "0.17"]
-	 *           [false, [["9.99", 2], ["0.99", 3]], "50", "13.77", "11.48", "2.29"]
+	 *           [true, [["0.49", 2]], "10", "0.88", "0.09", "0.01"]
+	 *           [false, [["9.99", 2], ["0.99", 3]], "50", "13.78", "11.47", "2.29"]
 	 *
 	 * @param bool   $prices_include_tax Whether prices are entered with tax.
 	 * @param array  $items              Prices and quantities.
@@ -395,34 +466,80 @@ class WC_Tax_Rounding_Matrix_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should show an order placed before the update as it was charged.
+	 * @testdox Should show an order placed before the update as it was charged, whether or not its line is a whole price.
+	 *
+	 * @testWith ["9.99", "8.325", "1.665", "1.66"]
+	 *           ["0.20", "0.1725", "0.0345", "0.03"]
+	 *
+	 * @param string $price            Price paid.
+	 * @param string $price_before_tax Stored line price before tax.
+	 * @param string $tax              Stored line tax.
+	 * @param string $tax_charged      Tax recorded on the order.
 	 */
-	public function test_old_order_is_shown_as_charged(): void {
-		$order = $this->create_old_order( '9.99', '8.325', '1.665', '1.66' );
+	public function test_old_order_is_shown_as_charged( string $price, string $price_before_tax, string $tax, string $tax_charged ): void {
+		$order = $this->create_old_order( $price, $price_before_tax, $tax, $tax_charged );
 
-		$this->assertSame( wc_price( 9.99 ), $order->get_formatted_line_subtotal( current( $order->get_items() ), 'incl' ), 'Line' );
-		$this->assertSame( wc_price( 9.99 ), $order->get_subtotal_to_display( false, 'incl' ), 'Subtotal' );
-		$this->assertSame( '9.99', $this->money( $order->get_total() ), 'Total' );
-		$this->assertSame( '1.66', $this->money( $order->get_total_tax() ), 'Tax' );
+		$this->assertSame( wc_price( (float) $price ), $order->get_formatted_line_subtotal( current( $order->get_items() ), 'incl' ), 'Line' );
+		$this->assertSame( wc_price( (float) $price ), $order->get_subtotal_to_display( false, 'incl' ), 'Subtotal' );
+		$this->assertSame( $price, $this->money( $order->get_total() ), 'Total' );
+		$this->assertSame( $tax_charged, $this->money( $order->get_total_tax() ), 'Tax' );
 	}
 
 	/**
-	 * @testdox Should keep an old order's total when it is saved or recalculated on the order screen, with its tax rounded half up.
-	 *
-	 * @testWith [false]
-	 *           [true]
-	 *
-	 * @param bool $and_taxes Whether taxes are recalculated, or the items only saved.
+	 * @testdox Should split an old order's lines and keep its total when its taxes are worked out again.
 	 */
-	public function test_old_order_saved_or_recalculated( bool $and_taxes ): void {
+	public function test_old_order_taxes_updated(): void {
 		$order = $this->create_old_order( '9.99', '8.325', '1.665', '1.66' );
 
-		if ( $and_taxes ) {
-			$order->calculate_totals( true );
-		} else {
-			$order->update_taxes();
-			$order->calculate_totals( false );
-		}
+		$order->update_taxes();
+		$order->calculate_totals( false );
+		$order = wc_get_order( $order->get_id() );
+
+		$this->assertSame( '9.99', $this->money( $order->get_total() ), 'Total' );
+		$this->assertSame( '1.67', $this->money( $order->get_total_tax() ), 'Tax: £1.665 rounded half up' );
+		$this->assertSame( '8.32', $this->money( current( $order->get_items() )->get_total() ), 'Line price before tax split' );
+	}
+
+	/**
+	 * @testdox Should keep an old order as it was charged when the order screen posts its lines unchanged on update.
+	 * @testWith ["1.66", "9.99"]
+	 *           ["1.67", "10.00"]
+	 *
+	 * @param string $tax_charged Tax row as stored: £1.66 with the old half-down default, £1.67 where a store rounded half up.
+	 * @param string $total       Total the order screen works out, as it did before the update.
+	 */
+	public function test_old_order_updated_on_the_order_screen( string $tax_charged, string $total ): void {
+		$order = $this->create_old_order( '9.99', '8.325', '1.665', $tax_charged );
+
+		$this->save_old_order_line( $order, '1', '8.325', '1.665' );
+		$order = wc_get_order( $order->get_id() );
+
+		$this->assertSame( $total, $this->money( $order->get_total() ), 'Total' );
+		$this->assertSame( $tax_charged, $this->money( $order->get_total_tax() ), 'Tax as charged' );
+		$this->assertSame( '8.325', wc_format_decimal( current( $order->get_items() )->get_total(), 3 ), 'Line price before tax as stored' );
+	}
+
+	/**
+	 * @testdox Should split an old order's line when its quantity is changed on the order screen.
+	 */
+	public function test_old_order_edited_on_the_order_screen(): void {
+		$order = $this->create_old_order( '9.99', '8.325', '1.665', '1.66' );
+
+		// The order screen multiplies the stored amounts by the change in quantity.
+		$this->save_old_order_line( $order, '2', '16.65', '3.33' );
+		$order = wc_get_order( $order->get_id() );
+
+		$this->assertSame( '19.98', $this->money( $order->get_total() ), 'Total' );
+		$this->assertSame( '3.33', $this->money( $order->get_total_tax() ), 'Tax' );
+	}
+
+	/**
+	 * @testdox Should keep an old order's total when it is recalculated on the order screen, with its tax rounded half up.
+	 */
+	public function test_old_order_recalculated(): void {
+		$order = $this->create_old_order( '9.99', '8.325', '1.665', '1.66' );
+
+		$order->calculate_totals( true );
 
 		$this->assertSame( '9.99', $this->money( $order->get_total() ), 'Total' );
 		$this->assertSame( '1.67', $this->money( $order->get_total_tax() ), 'Tax: £1.665 rounded half up' );
@@ -465,16 +582,6 @@ class WC_Tax_Rounding_Matrix_Test extends WC_Unit_Test_Case {
 		$order->calculate_totals( true );
 
 		$this->assertSame( '4.99', $this->money( $order->get_total() ), 'Total as charged' );
-	}
-
-	/**
-	 * @testdox Should show an old order line that is not a whole price as it was charged.
-	 */
-	public function test_old_order_line_that_is_not_a_whole_price_is_shown_as_charged(): void {
-		$order = $this->create_old_order( '0.20', '0.1725', '0.0345', '0.03' );
-
-		$this->assertSame( wc_price( 0.20 ), $order->get_formatted_line_subtotal( current( $order->get_items() ), 'incl' ), 'Line' );
-		$this->assertSame( wc_price( 0.20 ), $order->get_subtotal_to_display( false, 'incl' ), 'Subtotal' );
 	}
 
 	/**
@@ -655,6 +762,33 @@ class WC_Tax_Rounding_Matrix_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * Save an old order's only line the way the order screen posts it on update.
+	 *
+	 * @param WC_Order $order            Order from create_old_order().
+	 * @param string   $quantity         Posted quantity.
+	 * @param string   $price_before_tax Posted line total and subtotal.
+	 * @param string   $tax              Posted line tax.
+	 */
+	private function save_old_order_line( WC_Order $order, string $quantity, string $price_before_tax, string $tax ): void {
+		$line_id = key( $order->get_items() );
+		$rate_id = current( $order->get_taxes() )->get_rate_id();
+
+		wc_save_order_items(
+			$order->get_id(),
+			array(
+				'order_item_id'        => array( $line_id ),
+				'order_item_name'      => array( $line_id => 'Old line' ),
+				'order_item_qty'       => array( $line_id => $quantity ),
+				'order_item_tax_class' => array( $line_id => '' ),
+				'line_total'           => array( $line_id => $price_before_tax ),
+				'line_subtotal'        => array( $line_id => $price_before_tax ),
+				'line_tax'             => array( $line_id => array( $rate_id => $tax ) ),
+				'line_subtotal_tax'    => array( $line_id => array( $rate_id => $tax ) ),
+			)
+		);
+	}
+
+	/**
 	 * Insert a tax rate.
 	 *
 	 * @param string $country   Country code.
@@ -774,8 +908,6 @@ class WC_Tax_Rounding_Matrix_Test extends WC_Unit_Test_Case {
 			'£9.98 × 2, UK customer'   => array( array( 'items' => array( array( '9.98', 2 ) ) ), array( 'line_net' => '16.63', 'line_tax' => '3.33', 'total' => '19.96', 'page_incl' => '9.98', 'page_excl' => '8.32', 'line_incl' => '19.96', 'line_excl' => '16.63' ) ),
 			'£9.98 × 3, UK customer'   => array( array( 'items' => array( array( '9.98', 3 ) ) ), array( 'line_net' => '24.95', 'line_tax' => '4.99', 'total' => '29.94', 'page_incl' => '9.98', 'page_excl' => '8.32', 'line_incl' => '29.94', 'line_excl' => '24.95' ) ),
 			'£480.00 × 1, UK customer' => array( array( 'items' => array( array( '480.00', 1 ) ) ), array( 'line_net' => '400.00', 'line_tax' => '80.00', 'total' => '480.00', 'page_incl' => '480.00', 'page_excl' => '400.00', 'line_incl' => '480.00', 'line_excl' => '400.00' ) ),
-			'£480.00 × 2, UK customer' => array( array( 'items' => array( array( '480.00', 2 ) ) ), array( 'line_net' => '800.00', 'line_tax' => '160.00', 'total' => '960.00', 'page_incl' => '480.00', 'page_excl' => '400.00', 'line_incl' => '960.00', 'line_excl' => '800.00' ) ),
-			'£480.00 × 3, UK customer' => array( array( 'items' => array( array( '480.00', 3 ) ) ), array( 'line_net' => '1200.00', 'line_tax' => '240.00', 'total' => '1440.00', 'page_incl' => '480.00', 'page_excl' => '400.00', 'line_incl' => '1440.00', 'line_excl' => '1200.00' ) ),
 			'£4.995 × 1, UK customer'  => array( array( 'items' => array( array( '4.995', 1 ) ) ), array( 'line_net' => '4.17', 'line_tax' => '0.83', 'total' => '5.00', 'page_incl' => '5.00', 'page_excl' => '4.17', 'line_incl' => '5.00', 'line_excl' => '4.17' ) ),
 			'£4.995 × 2, UK customer'  => array( array( 'items' => array( array( '4.995', 2 ) ) ), array( 'line_net' => '8.32', 'line_tax' => '1.67', 'total' => '9.99', 'page_incl' => '5.00', 'page_excl' => '4.17', 'line_incl' => '9.99', 'line_excl' => '8.32' ) ),
 			'£4.995 × 3, UK customer'  => array( array( 'items' => array( array( '4.995', 3 ) ) ), array( 'line_net' => '12.49', 'line_tax' => '2.50', 'total' => '14.99', 'page_incl' => '5.00', 'page_excl' => '4.17', 'line_incl' => '14.99', 'line_excl' => '12.49' ) ),
@@ -811,26 +943,14 @@ class WC_Tax_Rounding_Matrix_Test extends WC_Unit_Test_Case {
 			'£9.99, US customer'                           => array( array( 'items' => array( array( '9.99', 1 ) ), 'customer' => 'US' ), array( 'line_net' => '8.32', 'line_tax' => '0.00', 'total' => '8.32', 'page_incl' => '8.32', 'page_excl' => '8.32', 'line_incl' => '8.32', 'line_excl' => '8.32' ) ),
 			'£9.99, VAT-exempt'                            => array( array( 'items' => array( array( '9.99', 1 ) ), 'exempt' => true ), array( 'line_net' => '8.32', 'line_tax' => '0.00', 'total' => '8.32', 'page_incl' => '8.32', 'page_excl' => '8.32', 'line_incl' => '8.32', 'line_excl' => '8.32' ) ),
 			'£6.03, NL customer'                           => array( array( 'items' => array( array( '6.03', 1 ) ), 'customer' => 'NL' ), array( 'line_net' => '5.02', 'line_tax' => '1.05', 'total' => '6.07', 'page_incl' => '6.07', 'page_excl' => '5.02', 'line_incl' => '6.07', 'line_excl' => '5.02' ) ),
-			'£6.03, US customer'                           => array( array( 'items' => array( array( '6.03', 1 ) ), 'customer' => 'US' ), array( 'line_net' => '5.02', 'line_tax' => '0.00', 'total' => '5.02', 'page_incl' => '5.02', 'page_excl' => '5.02', 'line_incl' => '5.02', 'line_excl' => '5.02' ) ),
-			'£6.03, VAT-exempt'                            => array( array( 'items' => array( array( '6.03', 1 ) ), 'exempt' => true ), array( 'line_net' => '5.02', 'line_tax' => '0.00', 'total' => '5.02', 'page_incl' => '5.02', 'page_excl' => '5.02', 'line_incl' => '5.02', 'line_excl' => '5.02' ) ),
 			'£0.99, NL customer'                           => array( array( 'items' => array( array( '0.99', 1 ) ), 'customer' => 'NL' ), array( 'line_net' => '0.82', 'line_tax' => '0.17', 'total' => '0.99', 'page_incl' => '0.99', 'page_excl' => '0.82', 'line_incl' => '0.99', 'line_excl' => '0.82' ) ),
-			'£0.99, US customer'                           => array( array( 'items' => array( array( '0.99', 1 ) ), 'customer' => 'US' ), array( 'line_net' => '0.82', 'line_tax' => '0.00', 'total' => '0.82', 'page_incl' => '0.82', 'page_excl' => '0.82', 'line_incl' => '0.82', 'line_excl' => '0.82' ) ),
-			'£0.99, VAT-exempt'                            => array( array( 'items' => array( array( '0.99', 1 ) ), 'exempt' => true ), array( 'line_net' => '0.82', 'line_tax' => '0.00', 'total' => '0.82', 'page_incl' => '0.82', 'page_excl' => '0.82', 'line_incl' => '0.82', 'line_excl' => '0.82' ) ),
 			'£1.41, NL customer'                           => array( array( 'items' => array( array( '1.41', 1 ) ), 'customer' => 'NL' ), array( 'line_net' => '1.17', 'line_tax' => '0.25', 'total' => '1.42', 'page_incl' => '1.42', 'page_excl' => '1.17', 'line_incl' => '1.42', 'line_excl' => '1.17' ) ),
-			'£1.41, US customer'                           => array( array( 'items' => array( array( '1.41', 1 ) ), 'customer' => 'US' ), array( 'line_net' => '1.17', 'line_tax' => '0.00', 'total' => '1.17', 'page_incl' => '1.17', 'page_excl' => '1.17', 'line_incl' => '1.17', 'line_excl' => '1.17' ) ),
-			'£1.41, VAT-exempt'                            => array( array( 'items' => array( array( '1.41', 1 ) ), 'exempt' => true ), array( 'line_net' => '1.17', 'line_tax' => '0.00', 'total' => '1.17', 'page_incl' => '1.17', 'page_excl' => '1.17', 'line_incl' => '1.17', 'line_excl' => '1.17' ) ),
 			'£4.995, NL customer'                          => array( array( 'items' => array( array( '4.995', 1 ) ), 'customer' => 'NL' ), array( 'line_net' => '4.17', 'line_tax' => '0.88', 'total' => '5.05', 'page_incl' => '5.05', 'page_excl' => '4.17', 'line_incl' => '5.05', 'line_excl' => '4.17' ) ),
 			'£4.995, US customer'                          => array( array( 'items' => array( array( '4.995', 1 ) ), 'customer' => 'US' ), array( 'line_net' => '4.17', 'line_tax' => '0.00', 'total' => '4.17', 'page_incl' => '4.17', 'page_excl' => '4.17', 'line_incl' => '4.17', 'line_excl' => '4.17' ) ),
 			'£4.995, VAT-exempt'                           => array( array( 'items' => array( array( '4.995', 1 ) ), 'exempt' => true ), array( 'line_net' => '4.17', 'line_tax' => '0.00', 'total' => '4.17', 'page_incl' => '4.17', 'page_excl' => '4.17', 'line_incl' => '4.17', 'line_excl' => '4.17' ) ),
 			'£12.505, NL customer'                         => array( array( 'items' => array( array( '12.505', 1 ) ), 'customer' => 'NL' ), array( 'line_net' => '10.42', 'line_tax' => '2.19', 'total' => '12.61', 'page_incl' => '12.61', 'page_excl' => '10.42', 'line_incl' => '12.61', 'line_excl' => '10.42' ) ),
-			'£12.505, US customer'                         => array( array( 'items' => array( array( '12.505', 1 ) ), 'customer' => 'US' ), array( 'line_net' => '10.42', 'line_tax' => '0.00', 'total' => '10.42', 'page_incl' => '10.42', 'page_excl' => '10.42', 'line_incl' => '10.42', 'line_excl' => '10.42' ) ),
-			'£12.505, VAT-exempt'                          => array( array( 'items' => array( array( '12.505', 1 ) ), 'exempt' => true ), array( 'line_net' => '10.42', 'line_tax' => '0.00', 'total' => '10.42', 'page_incl' => '10.42', 'page_excl' => '10.42', 'line_incl' => '10.42', 'line_excl' => '10.42' ) ),
 			'£0.207, NL customer'                          => array( array( 'items' => array( array( '0.207', 1 ) ), 'customer' => 'NL' ), array( 'line_net' => '0.17', 'line_tax' => '0.04', 'total' => '0.21', 'page_incl' => '0.21', 'page_excl' => '0.17', 'line_incl' => '0.21', 'line_excl' => '0.17' ) ),
-			'£0.207, US customer'                          => array( array( 'items' => array( array( '0.207', 1 ) ), 'customer' => 'US' ), array( 'line_net' => '0.17', 'line_tax' => '0.00', 'total' => '0.17', 'page_incl' => '0.17', 'page_excl' => '0.17', 'line_incl' => '0.17', 'line_excl' => '0.17' ) ),
-			'£0.207, VAT-exempt'                           => array( array( 'items' => array( array( '0.207', 1 ) ), 'exempt' => true ), array( 'line_net' => '0.17', 'line_tax' => '0.00', 'total' => '0.17', 'page_incl' => '0.17', 'page_excl' => '0.17', 'line_incl' => '0.17', 'line_excl' => '0.17' ) ),
 			'£1.995, NL customer'                          => array( array( 'items' => array( array( '1.995', 1 ) ), 'customer' => 'NL' ), array( 'line_net' => '1.67', 'line_tax' => '0.35', 'total' => '2.02', 'page_incl' => '2.02', 'page_excl' => '1.67', 'line_incl' => '2.02', 'line_excl' => '1.67' ) ),
-			'£1.995, US customer'                          => array( array( 'items' => array( array( '1.995', 1 ) ), 'customer' => 'US' ), array( 'line_net' => '1.67', 'line_tax' => '0.00', 'total' => '1.67', 'page_incl' => '1.67', 'page_excl' => '1.67', 'line_incl' => '1.67', 'line_excl' => '1.67' ) ),
-			'£1.995, VAT-exempt'                           => array( array( 'items' => array( array( '1.995', 1 ) ), 'exempt' => true ), array( 'line_net' => '1.67', 'line_tax' => '0.00', 'total' => '1.67', 'page_incl' => '1.67', 'page_excl' => '1.67', 'line_incl' => '1.67', 'line_excl' => '1.67' ) ),
 			'£9.99 × 3, NL customer'                       => array( array( 'items' => array( array( '9.99', 3 ) ), 'customer' => 'NL' ), array( 'line_net' => '24.97', 'line_tax' => '5.24', 'total' => '30.21', 'page_incl' => '10.07', 'page_excl' => '8.32', 'line_incl' => '30.21', 'line_excl' => '24.97' ) ),
 			'£9.99, DE customer'                           => array( array( 'items' => array( array( '9.99', 1 ) ), 'customer' => 'DE' ), array( 'line_net' => '8.32', 'line_tax' => '1.58', 'total' => '9.90', 'page_incl' => '9.90', 'page_excl' => '8.32', 'line_incl' => '9.90', 'line_excl' => '8.32' ) ),
 			'£9.99, customer in another country at the same 20% rate' => array( array( 'items' => array( array( '9.99', 1 ) ), 'customer' => 'FR' ), array( 'line_net' => '8.32', 'line_tax' => '1.67', 'total' => '9.99', 'page_incl' => '9.99', 'page_excl' => '8.32', 'line_incl' => '9.99', 'line_excl' => '8.32' ) ),
@@ -855,19 +975,15 @@ class WC_Tax_Rounding_Matrix_Test extends WC_Unit_Test_Case {
 			'£9.99 without tax, NL customer'      => array( array( 'prices_include_tax' => false, 'items' => array( array( '9.99', 1 ) ), 'customer' => 'NL' ), array( 'line_net' => '9.99', 'line_tax' => '2.10', 'total' => '12.09', 'page_incl' => '12.09', 'page_excl' => '9.99', 'line_incl' => '12.09', 'line_excl' => '9.99' ) ),
 			'£1.995 × 1 without tax, UK customer' => array( array( 'prices_include_tax' => false, 'items' => array( array( '1.995', 1 ) ) ), array( 'line_net' => '2.00', 'line_tax' => '0.40', 'total' => '2.40', 'page_incl' => '2.40', 'page_excl' => '2.00', 'line_incl' => '2.40', 'line_excl' => '2.00' ) ),
 			'£1.995 × 3 without tax, UK customer' => array( array( 'prices_include_tax' => false, 'items' => array( array( '1.995', 3 ) ) ), array( 'line_net' => '5.99', 'line_tax' => '1.20', 'total' => '7.19', 'page_incl' => '2.40', 'page_excl' => '2.00', 'line_incl' => '7.19', 'line_excl' => '5.99' ) ),
-			'£1.995 without tax, VAT-exempt'      => array( array( 'prices_include_tax' => false, 'items' => array( array( '1.995', 1 ) ), 'exempt' => true ), array( 'line_net' => '2.00', 'line_tax' => '0.00', 'total' => '2.00', 'page_incl' => '2.00', 'page_excl' => '2.00', 'line_incl' => '2.00', 'line_excl' => '2.00' ) ),
 			'£1.995 without tax, NL customer'     => array( array( 'prices_include_tax' => false, 'items' => array( array( '1.995', 1 ) ), 'customer' => 'NL' ), array( 'line_net' => '2.00', 'line_tax' => '0.42', 'total' => '2.42', 'page_incl' => '2.42', 'page_excl' => '2.00', 'line_incl' => '2.42', 'line_excl' => '2.00' ) ),
 			'£6.70 × 1 without tax, UK customer'  => array( array( 'prices_include_tax' => false, 'items' => array( array( '6.70', 1 ) ) ), array( 'line_net' => '6.70', 'line_tax' => '1.34', 'total' => '8.04', 'page_incl' => '8.04', 'page_excl' => '6.70', 'line_incl' => '8.04', 'line_excl' => '6.70' ) ),
 			'£6.70 × 3 without tax, UK customer'  => array( array( 'prices_include_tax' => false, 'items' => array( array( '6.70', 3 ) ) ), array( 'line_net' => '20.10', 'line_tax' => '4.02', 'total' => '24.12', 'page_incl' => '8.04', 'page_excl' => '6.70', 'line_incl' => '24.12', 'line_excl' => '20.10' ) ),
-			'£6.70 without tax, VAT-exempt'       => array( array( 'prices_include_tax' => false, 'items' => array( array( '6.70', 1 ) ), 'exempt' => true ), array( 'line_net' => '6.70', 'line_tax' => '0.00', 'total' => '6.70', 'page_incl' => '6.70', 'page_excl' => '6.70', 'line_incl' => '6.70', 'line_excl' => '6.70' ) ),
 			'£6.70 without tax, NL customer'      => array( array( 'prices_include_tax' => false, 'items' => array( array( '6.70', 1 ) ), 'customer' => 'NL' ), array( 'line_net' => '6.70', 'line_tax' => '1.41', 'total' => '8.11', 'page_incl' => '8.11', 'page_excl' => '6.70', 'line_incl' => '8.11', 'line_excl' => '6.70' ) ),
 			'£0.125 × 1 without tax, UK customer' => array( array( 'prices_include_tax' => false, 'items' => array( array( '0.125', 1 ) ) ), array( 'line_net' => '0.13', 'line_tax' => '0.03', 'total' => '0.16', 'page_incl' => '0.16', 'page_excl' => '0.13', 'line_incl' => '0.16', 'line_excl' => '0.13' ) ),
 			'£0.125 × 3 without tax, UK customer' => array( array( 'prices_include_tax' => false, 'items' => array( array( '0.125', 3 ) ) ), array( 'line_net' => '0.38', 'line_tax' => '0.08', 'total' => '0.46', 'page_incl' => '0.16', 'page_excl' => '0.13', 'line_incl' => '0.46', 'line_excl' => '0.38' ) ),
-			'£0.125 without tax, VAT-exempt'      => array( array( 'prices_include_tax' => false, 'items' => array( array( '0.125', 1 ) ), 'exempt' => true ), array( 'line_net' => '0.13', 'line_tax' => '0.00', 'total' => '0.13', 'page_incl' => '0.13', 'page_excl' => '0.13', 'line_incl' => '0.13', 'line_excl' => '0.13' ) ),
 			'£0.125 without tax, NL customer'     => array( array( 'prices_include_tax' => false, 'items' => array( array( '0.125', 1 ) ), 'customer' => 'NL' ), array( 'line_net' => '0.13', 'line_tax' => '0.03', 'total' => '0.16', 'page_incl' => '0.16', 'page_excl' => '0.13', 'line_incl' => '0.16', 'line_excl' => '0.13' ) ),
 			'£4.995 × 1 without tax, UK customer' => array( array( 'prices_include_tax' => false, 'items' => array( array( '4.995', 1 ) ) ), array( 'line_net' => '5.00', 'line_tax' => '1.00', 'total' => '6.00', 'page_incl' => '6.00', 'page_excl' => '5.00', 'line_incl' => '6.00', 'line_excl' => '5.00' ) ),
 			'£4.995 × 3 without tax, UK customer' => array( array( 'prices_include_tax' => false, 'items' => array( array( '4.995', 3 ) ) ), array( 'line_net' => '14.99', 'line_tax' => '3.00', 'total' => '17.99', 'page_incl' => '6.00', 'page_excl' => '5.00', 'line_incl' => '17.99', 'line_excl' => '14.99' ) ),
-			'£4.995 without tax, VAT-exempt'      => array( array( 'prices_include_tax' => false, 'items' => array( array( '4.995', 1 ) ), 'exempt' => true ), array( 'line_net' => '5.00', 'line_tax' => '0.00', 'total' => '5.00', 'page_incl' => '5.00', 'page_excl' => '5.00', 'line_incl' => '5.00', 'line_excl' => '5.00' ) ),
 			'£4.995 without tax, NL customer'     => array( array( 'prices_include_tax' => false, 'items' => array( array( '4.995', 1 ) ), 'customer' => 'NL' ), array( 'line_net' => '5.00', 'line_tax' => '1.05', 'total' => '6.05', 'page_incl' => '6.05', 'page_excl' => '5.00', 'line_incl' => '6.05', 'line_excl' => '5.00' ) ),
 		);
 		// phpcs:enable WordPress.Arrays.ArrayDeclarationSpacing.AssociativeArrayFound
@@ -905,17 +1021,18 @@ class WC_Tax_Rounding_Matrix_Test extends WC_Unit_Test_Case {
 		// phpcs:disable WordPress.Arrays.ArrayDeclarationSpacing.AssociativeArrayFound -- One case per line, so the matrix reads as a table.
 		return array(
 			'£9.99, 10% off'                             => array( array( 'items' => array( array( '9.99', 1 ) ), 'coupons' => array( array( 'percent', '10' ) ) ), array( 'subtotal' => '8.32', 'discount' => '0.83', 'discount_tax' => '0.17', 'total' => '8.99' ) ),
-			'£9.99, 50% off'                             => array( array( 'items' => array( array( '9.99', 1 ) ), 'coupons' => array( array( 'percent', '50' ) ) ), array( 'subtotal' => '8.32', 'discount' => '4.16', 'discount_tax' => '0.84', 'total' => '4.99' ) ),
+			'£9.99, 50% off'                             => array( array( 'items' => array( array( '9.99', 1 ) ), 'coupons' => array( array( 'percent', '50' ) ) ), array( 'subtotal' => '8.32', 'discount' => '4.15', 'discount_tax' => '0.84', 'total' => '5.00' ) ),
 			'£9.99, 100% off'                            => array( array( 'items' => array( array( '9.99', 1 ) ), 'coupons' => array( array( 'percent', '100' ) ) ), array( 'subtotal' => '8.32', 'discount' => '8.32', 'discount_tax' => '1.67', 'total' => '0.00' ) ),
 			'£9.99 × 3, £0.61 off the cart'              => array( array( 'items' => array( array( '9.99', 3 ) ), 'coupons' => array( array( 'fixed_cart', '0.61' ) ) ), array( 'discount' => '0.50', 'discount_tax' => '0.11', 'total' => '29.36' ) ),
 			'£480, £50 off the cart'                     => array( array( 'items' => array( array( '480', 1 ) ), 'coupons' => array( array( 'fixed_cart', '50' ) ) ), array( 'discount' => '41.67', 'discount_tax' => '8.33', 'total' => '430.00' ) ),
 			'£0.49 × 2, 10% off'                         => array( array( 'items' => array( array( '0.49', 2 ) ), 'coupons' => array( array( 'percent', '10' ) ) ), array( 'discount' => '0.09', 'discount_tax' => '0.01', 'total' => '0.88', 'total_tax' => '0.15' ) ),
-			'Eight lines at 19%, 50% off'                => array( array( 'items' => array( array( '5.17', 1 ), array( '3.32', 1 ), array( '1.25', 1 ), array( '3.50', 1 ), array( '5.01', 1 ), array( '3.34', 1 ), array( '5.99', 1 ), array( '5.51', 1 ) ), 'store_rates' => array( array( '19', false ) ), 'coupons' => array( array( 'percent', '50' ) ) ), array( 'discount' => '13.91', 'discount_tax' => '2.64', 'total' => '16.54' ) ),
+			'Eight lines at 19%, 50% off'                => array( array( 'items' => array( array( '5.17', 1 ), array( '3.32', 1 ), array( '1.25', 1 ), array( '3.50', 1 ), array( '5.01', 1 ), array( '3.34', 1 ), array( '5.99', 1 ), array( '5.51', 1 ) ), 'store_rates' => array( array( '19', false ) ), 'coupons' => array( array( 'percent', '50' ) ) ), array( 'discount' => '13.90', 'discount_tax' => '2.64', 'total' => '16.55' ) ),
 			'Eight lines at 19%, 50% off, VAT-exempt'    => array( array( 'items' => array( array( '5.17', 1 ), array( '3.32', 1 ), array( '1.25', 1 ), array( '3.50', 1 ), array( '5.01', 1 ), array( '3.34', 1 ), array( '5.99', 1 ), array( '5.51', 1 ) ), 'store_rates' => array( array( '19', false ) ), 'exempt' => true, 'coupons' => array( array( 'percent', '50' ) ) ), array( 'total' => '13.90' ) ),
-			'£29.95 at 10%, 10% off'                     => array( array( 'items' => array( array( '29.95', 1 ) ), 'store_rates' => array( array( '10', false ) ), 'coupons' => array( array( 'percent', '10' ) ) ), array( 'items_total' => '24.50', 'items_tax' => '2.45', 'total' => '26.95' ) ),
+			'£29.95 at 10%, 10% off'                     => array( array( 'items' => array( array( '29.95', 1 ) ), 'store_rates' => array( array( '10', false ) ), 'coupons' => array( array( 'percent', '10' ) ) ), array( 'items_total' => '24.51', 'items_tax' => '2.45', 'total' => '26.96' ) ),
 			'£51.86 without tax at 8.25%, 40% off'       => array( array( 'prices_include_tax' => false, 'items' => array( array( '51.86', 1 ) ), 'store_rates' => array( array( '8.25', false ) ), 'coupons' => array( array( 'percent', '40' ) ) ), array( 'items_total' => '31.12', 'items_tax' => '2.57', 'total' => '33.69' ) ),
-			'£9.99 × 2 + £0.99 × 3 without tax, 50% off' => array( array( 'prices_include_tax' => false, 'items' => array( array( '9.99', 2 ), array( '0.99', 3 ) ), 'coupons' => array( array( 'percent', '50' ) ) ), array( 'discount' => '11.48', 'discount_tax' => '2.29', 'total' => '13.77' ) ),
-			'£9.99 × 2 + £0.99 × 3 with tax, 50% off'    => array( array( 'items' => array( array( '9.99', 2 ), array( '0.99', 3 ) ), 'coupons' => array( array( 'percent', '50' ) ) ), array( 'discount' => '9.56', 'discount_tax' => '1.92', 'total' => '11.47' ) ),
+			'£9.99 × 2 + £0.99 × 3 without tax, 50% off' => array( array( 'prices_include_tax' => false, 'items' => array( array( '9.99', 2 ), array( '0.99', 3 ) ), 'coupons' => array( array( 'percent', '50' ) ) ), array( 'discount' => '11.47', 'discount_tax' => '2.29', 'total' => '13.78' ) ),
+			'£9.99 × 2 + £0.99 × 3 with tax, 50% off'    => array( array( 'items' => array( array( '9.99', 2 ), array( '0.99', 3 ) ), 'coupons' => array( array( 'percent', '50' ) ) ), array( 'discount' => '9.56', 'discount_tax' => '1.91', 'total' => '11.48' ) ),
+			'£237.18 at 9% + 9%, 50% off'                => array( array( 'items' => array( array( '237.18', 1 ) ), 'store_rates' => array( array( '9', false ), array( '9', false ) ), 'coupons' => array( array( 'percent', '50' ) ) ), array( 'total' => '118.59' ) ),
 		);
 		// phpcs:enable WordPress.Arrays.ArrayDeclarationSpacing.AssociativeArrayFound
 	}

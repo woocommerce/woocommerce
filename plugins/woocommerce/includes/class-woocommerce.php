@@ -607,7 +607,7 @@ final class WooCommerce {
 		$this->define( 'WC_VERSION', $this->version );
 		$this->define( 'WOOCOMMERCE_VERSION', $this->version );
 		$this->define( 'WC_ROUNDING_PRECISION', 6 );
-		$this->define( 'WC_DISCOUNT_ROUNDING_MODE', PHP_ROUND_HALF_UP );
+		$this->define( 'WC_DISCOUNT_ROUNDING_MODE', 2 );
 		$this->define( 'WC_TAX_ROUNDING_MODE', PHP_ROUND_HALF_UP );
 		$this->define( 'WC_DELIMITER', '|' );
 		$this->define( 'WC_SESSION_CACHE_GROUP', 'wc_session_id' );

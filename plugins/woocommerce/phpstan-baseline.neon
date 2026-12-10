@@ -22916,18 +22916,6 @@ parameters:
 			path: includes/rest-api/Controllers/Version1/class-wc-rest-orders-v1-controller.php
 
 		-
-			message: '#^Parameter \#1 \$value of method WC_Order_Item_Product\:\:set_subtotal\(\) expects string, float\|string given\.$#'
-			identifier: argument.type
-			count: 1
-			path: includes/rest-api/Controllers/Version1/class-wc-rest-orders-v1-controller.php
-
-		-
-			message: '#^Parameter \#1 \$value of method WC_Order_Item_Product\:\:set_total\(\) expects string, float\|string given\.$#'
-			identifier: argument.type
-			count: 1
-			path: includes/rest-api/Controllers/Version1/class-wc-rest-orders-v1-controller.php
-
-		-
 			message: '#^Method WC_REST_Product_Attribute_Terms_V1_Controller\:\:prepare_item_for_response\(\) has parameter \$request with generic class WP_REST_Request but does not specify its types\: T$#'
 			identifier: missingType.generics
 			count: 1
@@ -65001,12 +64989,6 @@ parameters:
 			path: src/StoreApi/Schemas/V1/CartItemSchema.php
 
 		-
-			message: '#^Trying to invoke string but it might not be a callable\.$#'
-			identifier: callable.nonCallable
-			count: 3
-			path: src/StoreApi/Schemas/V1/CartItemSchema.php
-
-		-
 			message: '#^Access to an undefined property WooCommerce\:\:\$payment_gateways\.$#'
 			identifier: property.notFound
 			count: 1
@@ -65184,12 +65166,6 @@ parameters:
 			message: '#^Parameter \#1 \$order_item \(WC_Order_Item_Product\) of method Automattic\\WooCommerce\\StoreApi\\Schemas\\V1\\OrderItemSchema\:\:get_item_response\(\) should be compatible with parameter \$product \(WC_Product\) of method Automattic\\WooCommerce\\StoreApi\\Schemas\\V1\\ProductSchema\:\:get_item_response\(\)$#'
 			identifier: method.childParameterType
 			count: 1
-			path: src/StoreApi/Schemas/V1/OrderItemSchema.php
-
-		-
-			message: '#^Trying to invoke string but it might not be a callable\.$#'
-			identifier: callable.nonCallable
-			count: 3
 			path: src/StoreApi/Schemas/V1/OrderItemSchema.php
 
 		-
@@ -65424,12 +65400,6 @@ parameters:
 			message: '#^Property Automattic\\WooCommerce\\StoreApi\\Schemas\\V1\\ProductSchema\:\:\$image_attachment_schema \(Automattic\\WooCommerce\\StoreApi\\Schemas\\V1\\ImageAttachmentSchema\) does not accept Automattic\\WooCommerce\\StoreApi\\Schemas\\V1\\AbstractSchema\.$#'
 			identifier: assign.propertyType
 			count: 1
-			path: src/StoreApi/Schemas/V1/ProductSchema.php
-
-		-
-			message: '#^Trying to invoke string but it might not be a callable\.$#'
-			identifier: callable.nonCallable
-			count: 3
 			path: src/StoreApi/Schemas/V1/ProductSchema.php
 
 		-

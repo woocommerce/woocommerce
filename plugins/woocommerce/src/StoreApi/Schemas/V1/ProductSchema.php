@@ -10,6 +10,7 @@ use Automattic\WooCommerce\Blocks\Utils\ProductDescriptionUtils;
 use Automattic\WooCommerce\Enums\ProductStockStatus;
 use Automattic\WooCommerce\Enums\StockDisplayFormat;
 use Automattic\WooCommerce\Enums\TaxDisplayMode;
+use Automattic\WooCommerce\Internal\Tax\InclusiveTaxSplit;
 
 /**
  * ProductSchema class.
@@ -1030,10 +1031,10 @@ class ProductSchema extends AbstractSchema {
 	 * WooCommerce can return prices including or excluding tax; choose the correct method based on tax display mode.
 	 *
 	 * @param string $tax_display_mode If returned prices are incl or excl of tax.
-	 * @return string Function name.
+	 * @return callable Function that returns the price.
 	 */
 	protected function get_price_function_from_tax_display_mode( $tax_display_mode ) {
-		return TaxDisplayMode::INCLUSIVE === $tax_display_mode ? 'wc_get_price_including_tax' : 'wc_get_price_excluding_tax';
+		return TaxDisplayMode::INCLUSIVE === $tax_display_mode ? 'wc_get_price_including_tax' : array( InclusiveTaxSplit::class, 'get_price_excluding_tax' );
 	}
 
 	/**
@@ -1059,7 +1060,7 @@ class ProductSchema extends AbstractSchema {
 
 		if ( $product->is_type( ProductType::GROUPED ) ) {
 			$children       = $product->get_visible_children();
-			$price_function = TaxDisplayMode::INCLUSIVE === $tax_display_mode ? 'wc_get_price_including_tax' : 'wc_get_price_excluding_tax';
+			$price_function = $this->get_price_function_from_tax_display_mode( $tax_display_mode );
 
 			foreach ( $children as $child ) {
 				if ( '' !== $child->get_price() ) {

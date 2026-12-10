@@ -92,19 +92,69 @@ final class InclusiveTaxSplit {
 	}
 
 	/**
+	 * Get a product's price before tax as the cart charges it, for display: £9.99 with 20% tax is £8.32.
+	 *
+	 * `wc_get_price_excluding_tax()` returns the exact price before tax (£8.325), which code may multiply or pass to an order
+	 * line. Show this price instead, so it matches the cart. Both are the same when the price doesn't include tax or tax
+	 * is rounded at subtotal level.
+	 *
+	 * @param WC_Product|mixed $product Product.
+	 * @param array            $args    Optional quantity, price, order, and tax location, as `wc_get_price_excluding_tax()` takes them.
+	 * @return float|string Price before tax, or an empty string if price calculation failed.
+	 */
+	public static function get_price_excluding_tax( $product, array $args = array() ) {
+		$legacy = wc_get_container()->get( LegacyProxy::class );
+
+		if ( ! $product instanceof WC_Product || ! $product->is_taxable() || ! wc_prices_include_tax() || 'yes' === get_option( 'woocommerce_tax_round_at_subtotal' ) ) {
+			return $legacy->call_function( 'wc_get_price_excluding_tax', $product, $args );
+		}
+
+		$args  = wp_parse_args(
+			$args,
+			array(
+				'qty'   => '',
+				'price' => '',
+			)
+		);
+		$price = '' !== $args['price'] ? max( 0.0, (float) $args['price'] ) : (float) $product->get_price();
+		$qty   = '' !== $args['qty'] ? max( 0.0, (float) $args['qty'] ) : 1;
+
+		if ( empty( $qty ) ) {
+			return 0.0;
+		}
+
+		$decimals         = wc_get_price_decimals();
+		$price_before_tax = self::split( NumberUtil::round_amount( $price * $qty, $decimals ), self::get_product_tax_rates( $product, $args ), $decimals )[0];
+
+		/** This filter is documented in includes/wc-product-functions.php */
+		return apply_filters( 'woocommerce_get_price_excluding_tax', $price_before_tax, $qty, $product ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingSinceComment -- Documented where it is first applied.
+	}
+
+	/**
 	 * Get the amounts for a new order line from a product, as the order charges them when it calculates taxes: £9.99 with
 	 * 20% tax is £8.32 + £1.67. A customer at other rates gets the price before tax plus their own taxes (£1.75 at 21%),
 	 * and a customer with no rate or exempt from VAT gets none (see `get_price_for_rates()`).
 	 *
 	 * The taxes are empty when the product's price doesn't include tax or tax is rounded at subtotal level: the order works
-	 * them out then.
+	 * them out then. When the caller sets the line's amounts itself, the props hold the exact price before tax (£8.325) and
+	 * no taxes, as before prices were split: split taxes would no longer match the amounts it sets.
 	 *
-	 * @param WC_Product $product Product.
-	 * @param array      $args    Optional quantity, price, order, and tax location, as `wc_get_price_excluding_tax()` takes them.
-	 * @return array Line props for `set_props()`: `subtotal`, `total` and `taxes`.
+	 * @param WC_Product $product     Product.
+	 * @param array      $args        Optional quantity, price, order, and tax location, as `wc_get_price_excluding_tax()` takes them.
+	 * @param bool       $amounts_set Whether the caller sets the line's subtotal, total or taxes itself.
+	 * @return array Line props for `set_props()`: `subtotal` and `total`, and `taxes` unless the caller sets the amounts.
 	 */
-	public static function get_order_line_props( WC_Product $product, array $args = array() ): array {
-		$price_before_tax = wc_get_container()->get( LegacyProxy::class )->call_function( 'wc_get_price_excluding_tax', $product, $args );
+	public static function get_order_line_props( WC_Product $product, array $args = array(), bool $amounts_set = false ): array {
+		if ( $amounts_set ) {
+			$price_before_tax = wc_get_container()->get( LegacyProxy::class )->call_function( 'wc_get_price_excluding_tax', $product, $args );
+
+			return array(
+				'subtotal' => $price_before_tax,
+				'total'    => $price_before_tax,
+			);
+		}
+
+		$price_before_tax = self::get_price_excluding_tax( $product, $args );
 		$taxes            = self::get_order_line_taxes( $product, $args );
 
 		return array(

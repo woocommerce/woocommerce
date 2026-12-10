@@ -366,7 +366,7 @@ class UpdateUtils {
 
 			if ( 'create' === $action && $item instanceof WC_Order_Item_Product ) {
 				$quantity = isset( $request_data['quantity'] ) ? $request_data['quantity'] : 1;
-				$item->set_props( InclusiveTaxSplit::get_order_line_props( $product, array( 'qty' => $quantity ) ) );
+				$item->set_props( InclusiveTaxSplit::get_order_line_props( $product, array( 'qty' => $quantity ), isset( $request_data['subtotal'] ) || isset( $request_data['total'] ) ) );
 			}
 		}
 

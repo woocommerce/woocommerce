@@ -335,6 +335,29 @@ function wc_save_order_items( $order_id, $items ) {
 
 	$qty_change_order_notes = array();
 	$order                  = wc_get_order( $order_id );
+	$amounts_changed        = false;
+
+	// The amounts, quantity and tax class of an item, to tell whether saving changed any of them.
+	$get_item_amounts = static function ( WC_Order_Item $item ): array {
+		$taxes   = is_callable( array( $item, 'get_taxes' ) ) ? $item->get_taxes() : array();
+		$amounts = array(
+			'quantity'  => (float) $item->get_quantity(),
+			'tax_class' => (string) $item->get_tax_class(),
+			'total'     => is_callable( array( $item, 'get_total' ) ) ? (float) $item->get_total() : 0.0,
+			'subtotal'  => is_callable( array( $item, 'get_subtotal' ) ) ? (float) $item->get_subtotal() : 0.0,
+		);
+
+		foreach ( array( 'total', 'subtotal' ) as $field ) {
+			foreach ( (array) ( $taxes[ $field ] ?? array() ) as $tax_rate_id => $tax ) {
+				if ( '' !== $tax ) {
+					$amounts[ "{$field}_tax_{$tax_rate_id}" ] = (float) $tax;
+				}
+			}
+		}
+
+		ksort( $amounts );
+		return $amounts;
+	};
 
 	// Line items and fees.
 	if ( isset( $items['order_item_id'] ) ) {
@@ -361,7 +384,8 @@ function wc_save_order_items( $order_id, $items ) {
 			}
 
 			if ( '0' === $item_data['order_item_qty'] ) {
-				$changed_stock = wc_maybe_adjust_line_item_product_stock( $item, 0 );
+				$amounts_changed = true;
+				$changed_stock   = wc_maybe_adjust_line_item_product_stock( $item, 0 );
 				if ( $changed_stock && ! is_wp_error( $changed_stock ) ) {
 					$qty_change_order_notes[] = $item->get_name() . ' &ndash; ' . $changed_stock['from'] . '&rarr;' . $changed_stock['to'];
 				}
@@ -372,6 +396,7 @@ function wc_save_order_items( $order_id, $items ) {
 			// The order screen multiplies a line's amounts by a change in quantity. A price that includes tax doesn't split
 			// that way, so work out what the line's prices come to at the new quantity and split them again below.
 			$prices_at_quantity = $item instanceof WC_Order_Item_Product ? InclusiveTaxSplit::get_line_prices_at_quantity( $item, $item_data['order_item_qty'] ) : array();
+			$amounts_before     = $get_item_amounts( $item );
 
 			$item->set_props(
 				array(
@@ -424,6 +449,8 @@ function wc_save_order_items( $order_id, $items ) {
 			do_action( 'woocommerce_before_save_order_item', $item );
 			/* phpcs: enable */
 
+			$amounts_changed = $amounts_changed || $get_item_amounts( $item ) !== $amounts_before;
+
 			$item->save();
 
 			if ( in_array( $order->get_status(), array( OrderStatus::PROCESSING, OrderStatus::COMPLETED, OrderStatus::ON_HOLD ), true ) ) {
@@ -452,7 +479,8 @@ function wc_save_order_items( $order_id, $items ) {
 				continue;
 			}
 
-			$item_data = array();
+			$item_data      = array();
+			$amounts_before = $get_item_amounts( $item );
 
 			foreach ( $data_keys as $key => $default ) {
 				$item_data[ $key ] = isset( $items[ $key ][ $item_id ] ) ? wc_clean( wp_unslash( $items[ $key ][ $item_id ] ) ) : $default;
@@ -513,6 +541,8 @@ function wc_save_order_items( $order_id, $items ) {
 				}
 			}
 
+			$amounts_changed = $amounts_changed || $get_item_amounts( $item ) !== $amounts_before;
+
 			$item->save();
 		}
 	}
@@ -524,7 +554,11 @@ function wc_save_order_items( $order_id, $items ) {
 		$order->add_order_note( sprintf( __( 'Adjusted stock: %s', 'woocommerce' ), implode( ', ', $qty_change_order_notes ) ), false, true, array( 'note_group' => OrderNoteGroup::PRODUCT_STOCK ) );
 	}
 
-	$order->update_taxes();
+	// Only work out the tax rows again when an item changed. An order stored before prices were split has unrounded line
+	// taxes, so rounding them again would change the tax it was charged.
+	if ( $amounts_changed ) {
+		$order->update_taxes();
+	}
 	$order->calculate_totals( false );
 
 	// Inform other plugins that the items have been saved.

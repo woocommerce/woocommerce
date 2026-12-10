@@ -9,6 +9,7 @@ use Automattic\WooCommerce\Enums\ProductType;
 use Automattic\WooCommerce\Internal\ComingSoon\ComingSoonHelper;
 use Automattic\WooCommerce\Internal\LlmsTxt\LlmsTxt;
 use Automattic\WooCommerce\Internal\StructuredData\ShippingDestinations;
+use Automattic\WooCommerce\Internal\Tax\InclusiveTaxSplit;
 use Automattic\WooCommerce\StoreApi\Utilities\Ucp\Utils as UcpUtils;
 
 defined( 'ABSPATH' ) || exit;
@@ -2246,7 +2247,7 @@ class StoreOutputChecks {
 		if ( array() === $prices ) {
 			return $unparsed ? null : true;
 		}
-		$excl     = (float) wc_get_price_excluding_tax( $product );
+		$excl     = (float) InclusiveTaxSplit::get_price_excluding_tax( $product );
 		$expected = array( (float) $product->get_price(), (float) wc_get_price_including_tax( $product ), $excl );
 		// The page was served to one location; its tax may differ from the store's base rate.
 		$rates = $product->is_taxable() ? \WC_Tax::get_rates_for_tax_class( $product->get_tax_class() ) : array();

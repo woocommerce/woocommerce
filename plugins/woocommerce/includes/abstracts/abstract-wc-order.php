@@ -2265,10 +2265,17 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 					$price     = $item instanceof WC_Order_Item_Product ? InclusiveTaxSplit::get_line_price( $item, 'subtotal', $tax_rates ) : null;
 
 					if ( null !== $price ) {
-						// Take the discount off the line's price including tax. The total holds that price before tax until the
-						// order's taxes are calculated, which splits it into whole amounts.
-						$price = max( 0, $price - $amount );
-						$item->set_total( (string) ( $price - array_sum( WC_Tax::calc_tax( $price, $tax_rates, true ) ) ) );
+						// Take the discount off the line's price including tax and split what is left, like the cart does. Store the
+						// split taxes too: a price before tax without them reads as a typed price, and gets tax added on top.
+						$decimals = wc_get_price_decimals();
+						$price    = NumberUtil::round_amount( max( 0, $price - $amount ), $decimals );
+
+						list( $price_before_tax, $line_taxes ) = InclusiveTaxSplit::split( $price, $tax_rates, $decimals );
+
+						$taxes          = $item->get_taxes();
+						$taxes['total'] = $line_taxes;
+						$item->set_total( (string) $price_before_tax );
+						$item->set_taxes( $taxes );
 						continue;
 					}
 
@@ -2432,7 +2439,8 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 					'qty'          => $qty,
 					'order'        => $order,
 					'tax_location' => ArrayUtil::get_value_or_default( $args, 'tax_location' ),
-				)
+				),
+				(bool) array_intersect_key( $args, array_flip( array( 'subtotal', 'total', 'taxes', 'totals' ) ) )
 			);
 
 			$default_args = array(
@@ -2446,8 +2454,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 				'quantity'     => $qty,
 			);
 
-			// Lines whose amounts the caller sets keep them, without taxes split from the product's price.
-			if ( ! array_intersect_key( $args, array_flip( array( 'subtotal', 'total', 'taxes', 'totals' ) ) ) ) {
+			if ( isset( $line['taxes'] ) ) {
 				$default_args['taxes'] = $line['taxes'];
 			}
 		} else {

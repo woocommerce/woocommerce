@@ -1040,7 +1040,8 @@ class WC_REST_Orders_V2_Controller extends WC_REST_CRUD_Controller {
 							'qty'          => $quantity,
 							'order'        => $order,
 							'tax_location' => $order ? $order->get_taxable_location() : array(),
-						)
+						),
+						isset( $posted['subtotal'] ) || isset( $posted['total'] )
 					)
 				);
 			}

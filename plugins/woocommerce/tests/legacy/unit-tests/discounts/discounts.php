@@ -832,7 +832,7 @@ class WC_Tests_Discounts extends WC_Unit_Test_Case {
 							'amount'        => '20',
 						),
 					),
-					'expected_total_discount' => 16.76,
+					'expected_total_discount' => 16.75,
 				),
 			),
 			array(
@@ -987,7 +987,7 @@ class WC_Tests_Discounts extends WC_Unit_Test_Case {
 							'amount'        => '20',
 						),
 					),
-					'expected_total_discount' => 20.36,
+					'expected_total_discount' => 20.35,
 				),
 			),
 			array(

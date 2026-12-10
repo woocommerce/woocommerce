@@ -760,7 +760,7 @@ class WC_REST_Orders_V1_Controller extends WC_REST_Posts_Controller {
 
 			if ( 'create' === $action ) {
 				$quantity = isset( $posted['quantity'] ) ? $posted['quantity'] : 1;
-				$item->set_props( InclusiveTaxSplit::get_order_line_props( $product, array( 'qty' => $quantity ) ) );
+				$item->set_props( InclusiveTaxSplit::get_order_line_props( $product, array( 'qty' => $quantity ), isset( $posted['subtotal'] ) || isset( $posted['total'] ) ) );
 			}
 		}
 		if ( $clear_variation_id ) {
