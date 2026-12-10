@@ -158,7 +158,6 @@ class Universal_Product_View_Test extends BaseTestCase {
 	 * @testdox Queues nothing from the footer when WooCommerce shows the coming soon page instead of the product.
 	 */
 	public function test_footer_queues_nothing_when_coming_soon_page_is_shown(): void {
-		require_once __DIR__ . '/mocks/class-coming-soon-request-handler.php';
 		update_option( 'woocommerce_coming_soon', 'yes' );
 		ComingSoonRequestHandler::$showing = true;
 
@@ -173,7 +172,6 @@ class Universal_Product_View_Test extends BaseTestCase {
 	 * @testdox Queues product_view in coming soon mode for a visitor WooCommerce shows the product to, such as an admin or a private link holder.
 	 */
 	public function test_footer_queues_product_view_when_coming_soon_lets_visitor_see_product(): void {
-		require_once __DIR__ . '/mocks/class-coming-soon-request-handler.php';
 		update_option( 'woocommerce_coming_soon', 'yes' );
 
 		$this->universal->capture_product_page_view();
@@ -189,6 +187,7 @@ class Universal_Product_View_Test extends BaseTestCase {
 	 * @preserveGlobalState disabled
 	 */
 	public function test_footer_queues_nothing_in_coming_soon_mode_on_older_woocommerce(): void {
+		require_once __DIR__ . '/mocks/class-coming-soon-request-handler-legacy.php';
 		update_option( 'woocommerce_coming_soon', 'yes' );
 
 		$this->universal->capture_product_page_view();
@@ -196,7 +195,7 @@ class Universal_Product_View_Test extends BaseTestCase {
 		// An isolated test serializes itself on failure, and an anonymous class cannot be serialized.
 		$queued          = $this->universal->queued;
 		$this->universal = null;
-		$this->assertFalse( class_exists( ComingSoonRequestHandler::class ) );
+		$this->assertFalse( method_exists( ComingSoonRequestHandler::class, 'is_showing_coming_soon' ) );
 		$this->assertSame( array(), $queued );
 	}
 

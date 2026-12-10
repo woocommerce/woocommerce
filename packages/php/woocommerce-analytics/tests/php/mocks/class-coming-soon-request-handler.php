@@ -7,7 +7,7 @@
 
 namespace Automattic\WooCommerce\Internal\ComingSoon;
 
-if ( ! class_exists( ComingSoonRequestHandler::class ) ) {
+if ( ! class_exists( ComingSoonRequestHandler::class, false ) ) {
 	/**
 	 * Mock ComingSoonRequestHandler class for testing.
 	 */
