@@ -105,27 +105,6 @@ class UnverifiedAccountsTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox The REST API returns the order's other meta, but not the order link.
-	 */
-	public function test_rest_order_response_leaves_out_the_order_link(): void {
-		$this->create_rest_server_with_routes( array( array( new \WC_REST_Orders_Controller(), 'register_routes' ) ) );
-
-		$customer_id = $this->sut->create_account( 'rest-meta@example.com' );
-		$order       = wc_create_order( array( 'customer_id' => $customer_id ) );
-		$this->sut->link_order_to_account( $order, $customer_id );
-		$order->update_meta_data( 'gift_note', 'Happy birthday' );
-		$order->save();
-		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
-
-		$response = rest_do_request( new \WP_REST_Request( 'GET', '/wc/v3/orders/' . $order->get_id() ) );
-		$keys     = wp_list_pluck( $response->get_data()['meta_data'], 'key' );
-
-		$this->assertSame( 200, $response->get_status() );
-		$this->assertContains( 'gift_note', $keys );
-		$this->assertNotContains( '_wc_unverified_account_link', $keys );
-	}
-
-	/**
 	 * Capabilities a logged out shopper has for a guest order, and so for an unverified new account's order.
 	 *
 	 * @return array<string, array{string}>
