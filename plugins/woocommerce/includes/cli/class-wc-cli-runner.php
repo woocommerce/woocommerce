@@ -71,7 +71,7 @@ class WC_CLI_Runner {
 	 *
 	 * @since 11.5.0
 	 */
-	public static function maybe_register_rest_commands() {
+	public static function maybe_register_rest_commands(): void {
 		if ( self::command_needs_rest_commands( WP_CLI::get_runner()->arguments ) ) {
 			self::register_rest_commands();
 			return;
@@ -89,7 +89,7 @@ class WC_CLI_Runner {
 	 *
 	 * @param array $args Positional arguments of the command about to run.
 	 */
-	public static function register_rest_commands_for_command( $args = array() ) {
+	public static function register_rest_commands_for_command( $args = array() ): void {
 		if ( self::$rest_commands_registered || ! self::command_needs_rest_commands( (array) $args ) ) {
 			return;
 		}
@@ -110,7 +110,7 @@ class WC_CLI_Runner {
 	 *
 	 * @since 11.5.0
 	 */
-	public static function register_rest_commands() {
+	public static function register_rest_commands(): void {
 		if ( self::$rest_commands_registered ) {
 			return;
 		}
