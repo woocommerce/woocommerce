@@ -37,7 +37,7 @@ The package only starts tracking when:
 
 ### Requirements
 
--   WordPress 5.0+
+-   WordPress 6.1+
 -   WooCommerce 7.5+
 -   PHP 7.4+
 
@@ -76,6 +76,8 @@ This registers the unauthenticated `POST /wp-json/woocommerce-analytics/v1/track
 endpoint. Sites that have never enabled proxy tracking do not get it. After it
 has been enabled, the route returns `403 proxy_tracking_disabled` while the
 filter is `false`, so cached pages fail visibly instead of receiving a `404`.
+Below WooCommerce 7.5 the package does not start, so the route is not
+registered and returns a `404`.
 
 Events arriving through it are untrusted. Server-derived properties replace
 client values; the reserved set is

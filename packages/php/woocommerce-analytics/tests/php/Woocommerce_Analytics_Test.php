@@ -705,14 +705,10 @@ class Woocommerce_Analytics_Test extends BaseTestCase {
 		define( 'WC_VERSION', $version );
 		class_alias( WooCommerce_Test_Double::class, 'WooCommerce' );
 		update_option( 'active_plugins', array( 'woocommerce/woocommerce.php' ) );
+		\Jetpack_Options::update_option( 'id', 1234 );
+		\Jetpack_Options::update_option( 'blog_token', 'blog-token.secret' );
 
-		Woocommerce_Analytics::should_track_store();
-
-		// admin_init is registered only after the version and WC_Tracks checks pass; the bootstrap mocks WC_Tracks.
-		$this->assertSame(
-			$supported,
-			false !== has_action( 'admin_init', array( Woocommerce_Analytics::class, 'maybe_update_proxy_speed_module' ) )
-		);
+		$this->assertSame( $supported, Woocommerce_Analytics::should_track_store() );
 	}
 
 	/**
