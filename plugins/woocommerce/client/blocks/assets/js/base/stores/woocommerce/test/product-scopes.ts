@@ -191,6 +191,17 @@ describe( 'woocommerce store – product scopes', () => {
 			expect( state.productScope.variation ).toBeNull();
 		} );
 
+		it( 'reads a selection that is not a list as none', () => {
+			mockContext = {
+				productId: HOODIE,
+				variation: 'blue',
+			} as unknown as ProductScopeRef;
+
+			expect( state.productScope.variation ).toBeNull();
+			expect( state.productScope.product ).toBe( hoodie );
+			expect( state.productScope.cartItem ).toBeNull();
+		} );
+
 		it( 'names no template product on a page that publishes none', () => {
 			expect( state.template ).toEqual( {
 				productId: null,

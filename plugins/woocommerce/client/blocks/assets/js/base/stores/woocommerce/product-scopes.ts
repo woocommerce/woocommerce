@@ -173,15 +173,16 @@ function createProductScope(
 	// elements that read the scope before it was added update when it is.
 	const getVariation = (): SelectedAttributes[] | null => {
 		const draft = getRecordDraft();
+		let variation: unknown = null;
 		if ( draft?.variation !== undefined ) {
-			return draft.variation;
+			variation = draft.variation;
+		} else if ( source.variation !== undefined ) {
+			variation = source.variation;
+		} else if ( ( source.productId ?? null ) === null ) {
+			variation = state.template.variation;
 		}
-		if ( source.variation !== undefined ) {
-			return source.variation;
-		}
-		return ( source.productId ?? null ) === null
-			? state.template.variation
-			: null;
+		// As on the server, a selection that is not a list is none.
+		return Array.isArray( variation ) ? variation : null;
 	};
 
 	const getDraftCartItem = (): DraftCartItem => {
