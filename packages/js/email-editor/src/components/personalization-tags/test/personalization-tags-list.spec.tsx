@@ -152,6 +152,20 @@ describe( 'PersonalizationTagsList', () => {
 		expect( screen.getByText( 'Order Date' ) ).toBeInTheDocument();
 	} );
 
+	it( 'does not offer the search-only token as a column', async () => {
+		renderList();
+
+		await userEvent.click(
+			screen.getByRole( 'button', { name: 'Category' } )
+		);
+
+		expect(
+			await screen.findByRole( 'menuitem', { name: 'Hide column' } )
+		).toBeInTheDocument();
+		expect( screen.queryByText( 'Insert left' ) ).not.toBeInTheDocument();
+		expect( screen.queryByText( 'Insert right' ) ).not.toBeInTheDocument();
+	} );
+
 	it( 'narrows the list by category and records the active category', async () => {
 		renderList();
 

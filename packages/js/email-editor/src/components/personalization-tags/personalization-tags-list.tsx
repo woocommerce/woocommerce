@@ -80,9 +80,11 @@ const PersonalizationTagsList = ( {
 				),
 			},
 			// Not displayed. Keeps a tag findable by its token when the inserted text adds attributes.
+			// `enableHiding: false` keeps it out of the column header's "Insert left/right" menus.
 			{
 				id: 'token',
 				enableGlobalSearch: true,
+				enableHiding: false,
 				filterBy: false,
 			},
 			{
