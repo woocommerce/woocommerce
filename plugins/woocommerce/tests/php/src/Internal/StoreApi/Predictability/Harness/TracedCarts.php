@@ -18,15 +18,16 @@ use Automattic\WooCommerce\Tests\Blocks\Helpers\FixtureData;
 class TracedCarts {
 
 	/**
-	 * Products by role: simple, simple_b, variable, any_size (one variation for any size), managed, sold_individually,
-	 * unpublished.
+	 * Products by role: simple, simple_b, variable, any_size (one variation for any size, with a stock of 10 of its own
+	 * under a parent with a stock of 1), managed, sold_individually, unpublished.
 	 *
 	 * @var \WC_Product[]
 	 */
 	public $products = array();
 
 	/**
-	 * Variation attribute values of the variable product, keyed by variation role.
+	 * Variation attribute values of the variable products, keyed by variation role: posted by the attribute's taxonomy,
+	 * or, for "small_by_label" and "large_by_label", by its label, as the variation selector block posts them.
 	 *
 	 * @var array
 	 */
@@ -72,7 +73,7 @@ class TracedCarts {
 	 */
 	public function create_store(): void {
 		$fixtures    = new FixtureData();
-		$attribute   = FixtureData::get_product_attribute( 'size', array( 'small', 'large' ) );
+		$attribute   = FixtureData::get_product_attribute( 'Size', array( 'small', 'large' ) );
 		$category    = $fixtures->get_product_category( array( 'name' => 'Traced category' ) );
 		$tag         = $fixtures->get_product_tag( array( 'name' => 'Traced tag' ) );
 		$brand       = $fixtures->get_product_brand( array( 'name' => 'Traced brand' ) );
@@ -147,13 +148,21 @@ class TracedCarts {
 					);
 				}
 				$products['any_size'] = $fixtures->get_variable_product(
-					array( 'name' => 'Traced variable of any size' ),
+					array(
+						'name'           => 'Traced variable of any size',
+						'manage_stock'   => true,
+						'stock_quantity' => 1,
+					),
 					array( $attribute )
 				);
 				$fixtures->get_variation_product(
 					$products['any_size']->get_id(),
 					array( $attribute['attribute_taxonomy'] => '' ),
-					array( 'regular_price' => 14 )
+					array(
+						'regular_price'  => 14,
+						'manage_stock'   => true,
+						'stock_quantity' => 10,
+					)
 				);
 				foreach ( $products as $product ) {
 					$image = $fixtures->create_image_attachment( $product->get_id() );
@@ -201,6 +210,14 @@ class TracedCarts {
 				),
 			),
 		);
+		foreach ( array( 'small', 'large' ) as $size ) {
+			$this->variations[ $size . '_by_label' ] = array(
+				array(
+					'attribute' => wc_attribute_label( $attribute['attribute_taxonomy'] ),
+					'value'     => $size . '-slug',
+				),
+			);
+		}
 
 		$fixtures->get_coupon(
 			array(
@@ -400,13 +417,13 @@ class TracedCarts {
 						array( 'kind' => 'add_existing' ),
 					),
 					array(
-						'add a variation for any size, as small',
+						'add 3 of a variation for any size, as small, by the attribute label',
 						'POST',
 						'/cart/add-item',
 						array(
 							'id'        => $any_size,
-							'quantity'  => 1,
-							'variation' => $this->variations['small'],
+							'quantity'  => 3,
+							'variation' => $this->variations['small_by_label'],
 						),
 						array( 'kind' => 'add_new' ),
 					),
@@ -417,7 +434,7 @@ class TracedCarts {
 						array(
 							'id'        => $any_size,
 							'quantity'  => 1,
-							'variation' => $this->variations['large'],
+							'variation' => $this->variations['large_by_label'],
 						),
 						array( 'kind' => 'add_new' ),
 					),
@@ -428,7 +445,7 @@ class TracedCarts {
 						array(
 							'id'        => $any_size,
 							'quantity'  => 1,
-							'variation' => $this->variations['large'],
+							'variation' => $this->variations['large_by_label'],
 						),
 						array( 'kind' => 'add_existing' ),
 					),

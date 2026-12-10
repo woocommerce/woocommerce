@@ -91,7 +91,7 @@ class ModelChecksTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Each change of each kind, alone and inside a batch, adds above a product's maximum and to a line of a variation for any size included, returns the line values the model's formulas compute from the previous response, the posted change and the posted product's data; only a change meant to fail fails, and it changes no line.
+	 * @testdox Each change of each kind, alone and inside a batch, adds above a product's maximum and adds of a variation for any size posted by the attribute label included, returns the line values the model's formulas compute from the previous response, the posted change and the posted product's data; only a change meant to fail fails, and it changes no line.
 	 * @depends test_serves_the_traced_carts
 	 *
 	 * @param array $traced The traced run.
@@ -228,31 +228,54 @@ class ModelChecksTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * The attribute values an add posts, by the key a variation's attributes use, read as the Store API reads them: a
+	 * posted name may be the prefixed name ("attribute_pa_size"), the label, the label in lower case, or the name, and
+	 * a taxonomy's value is a term slug.
+	 *
+	 * @param array $request  The posted add.
+	 * @param array $products The data a client has of each product, by ID.
+	 * @return array<string, string>
+	 */
+	private function selected_attributes( array $request, array $products ): array {
+		$posted   = array_column( $request['variation'] ?? array(), 'value', 'attribute' );
+		$selected = array();
+		foreach ( $products[ (int) $request['id'] ]['variation_attributes'] ?? array() as $attribute ) {
+			foreach ( array( 'attribute_' . $attribute['key'], $attribute['label'], strtolower( $attribute['label'] ), $attribute['name'] ) as $name ) {
+				if ( isset( $posted[ $name ] ) ) {
+					$selected[ $attribute['key'] ] = $attribute['taxonomy'] ? sanitize_title( $posted[ $name ] ) : (string) $posted[ $name ];
+					break;
+				}
+			}
+		}
+		return $selected;
+	}
+
+	/**
 	 * The product an add posts: the product itself or, for a variable product, the variation the posted attributes
-	 * select.
+	 * select. The check fails when no variation matches, rather than reading the variable product's data.
 	 *
 	 * @param array $request  The posted add.
 	 * @param array $products The data a client has of each product, by ID.
 	 * @return int Product ID.
 	 */
 	private function posted_product( array $request, array $products ): int {
-		$id     = (int) $request['id'];
-		$posted = array_column( $request['variation'] ?? array(), 'value', 'attribute' );
-		if ( ! $posted ) {
+		$id = (int) $request['id'];
+		if ( empty( $products[ $id ]['variation_attributes'] ) ) {
 			return $id;
 		}
+		$selected = $this->selected_attributes( $request, $products );
 		foreach ( $products as $product_id => $product ) {
-			if ( $product['parent'] !== $id || ! $product['attributes'] ) {
+			if ( $product['parent'] !== $id ) {
 				continue;
 			}
-			foreach ( $product['attributes'] as $attribute => $value ) {
-				if ( '' !== $value && ( $posted[ $attribute ] ?? null ) !== $value ) {
+			foreach ( $product['attributes'] as $key => $value ) {
+				if ( '' !== $value && ( $selected[ $key ] ?? null ) !== $value ) {
 					continue 2;
 				}
 			}
 			return (int) $product_id;
 		}
-		return $id;
+		$this->fail( sprintf( 'No variation of product %d matches the posted attributes %s.', $id, wp_json_encode( $request['variation'] ?? array() ) ) );
 	}
 
 	/**
@@ -269,8 +292,8 @@ class ModelChecksTest extends \WC_Unit_Test_Case {
 		$product_id = $this->posted_product( $request, $products );
 		$terms      = $products[ (int) $request['id'] ]['terms'] ?? array();
 		$names      = array();
-		foreach ( $request['variation'] ?? array() as $attribute ) {
-			$names[ 'attribute_' . $attribute['attribute'] ] = $terms[ $attribute['attribute'] ][ $attribute['value'] ] ?? $attribute['value'];
+		foreach ( $this->selected_attributes( $request, $products ) as $key => $value ) {
+			$names[ 'attribute_' . $key ] = $terms[ $key ][ $value ] ?? $value;
 		}
 		ksort( $names );
 		foreach ( $cart['items'] ?? array() as $item ) {
