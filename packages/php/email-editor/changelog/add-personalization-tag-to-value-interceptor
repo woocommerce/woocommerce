@@ -1,4 +1,4 @@
-Significance: patch
+Significance: minor
 Type: add
 
-Allow email integrations to identify personalized values by tag without parsing email content.
+Pass the personalization tag to the `Personalizer::set_value_interceptor()` callback as a fourth argument.

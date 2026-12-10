@@ -183,7 +183,7 @@ The Personalizer offers an advanced extension point that intercepts every resolv
 
 ```php
 $previous = $personalizer->set_value_interceptor(
-    function ( string $value, string $source, string $rendering_context ): string {
+    function ( string $value, string $source, string $rendering_context, Personalization_Tag $tag ): string {
         // Record the value externally, substitute a placeholder, etc.
         return $value;
     }
@@ -195,6 +195,9 @@ The interceptor receives:
 -   `$value` — the resolved value, after any context-driven escaping or plain-text conversion (e.g. `esc_html()` for `VALUE_TYPE_TEXT` tags in HTML content, or the conversion of `VALUE_TYPE_HTML` values in the `text` rendering context).
 -   `$source` — the raw source text being replaced: the trimmed tag token including arguments, the raw `data-link-href` attribute value, or the tag token found inside a plain `href`.
 -   `$rendering_context` — the `RENDERING_CONTEXT_*` constant of the replacement site.
+-   `$tag` — the registered `Personalization_Tag` instance for the resolved value.
+
+Callbacks that declare only the first three parameters continue to work.
 
 Its return value is written instead of the resolved value and must be a string — anything else throws a `TypeError`. In the `html` and `text` rendering contexts it is written verbatim. In the `href` rendering context it ends up in the `href` attribute, which WordPress escapes with `esc_url()`: characters not allowed in URLs (such as curly braces) are stripped and a missing scheme is prepended, so a `{{placeholder}}` return comes out as `http://placeholder`. An empty return in the `href` rendering context means no replacement — the link is left untouched, just like an empty resolved value.
 
