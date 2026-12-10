@@ -201,7 +201,7 @@ final class WC_Cart_Totals {
 	 * Get default blank set of props used per fee.
 	 *
 	 * @since  3.2.0
-	 * @return array
+	 * @return \stdClass
 	 */
 	protected function get_default_fee_props() {
 		return (object) array(
@@ -340,8 +340,20 @@ final class WC_Cart_Totals {
 				}
 			}
 
-			$fee->taxes     = apply_filters( 'woocommerce_cart_totals_get_fees_from_cart_taxes', $fee->taxes, $fee, $this );
-			$fee->total_tax = array_sum( array_map( array( $this, 'round_line_tax' ), $fee->taxes ) );
+			/**
+			 * Filters the taxes of a cart fee before they are rounded.
+			 *
+			 * @since 3.3.0
+			 *
+			 * @param array          $taxes       Fee taxes keyed by rate ID.
+			 * @param object         $fee         Fee data.
+			 * @param WC_Cart_Totals $cart_totals This object.
+			 */
+			$taxes = apply_filters( 'woocommerce_cart_totals_get_fees_from_cart_taxes', $fee->taxes, $fee, $this );
+
+			// Round each tax as the order does, so the order's tax rows match its fee lines.
+			$fee->taxes     = array_map( array( $this, 'round_line_tax' ), is_array( $taxes ) ? $taxes : array() );
+			$fee->total_tax = array_sum( $fee->taxes );
 
 			// Set totals within object.
 			$fee->object->total    = wc_remove_number_precision_deep( $fee->total );
