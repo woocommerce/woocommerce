@@ -55,6 +55,7 @@ The orders API allows you to create, view, update, and delete individual, or a b
 | `fee_lines`            | array     | Fee lines data. See [Order - Fee lines properties](#order---fee-lines-properties)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | `coupon_lines`         | array     | Coupons line data. See [Order - Coupon lines properties](#order---coupon-lines-properties)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `refunds`              | array     | List of refunds. See [Order - Refunds properties](#order---refunds-properties) `READ-ONLY`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `additional_checkout_fields` | object    | Additional checkout fields saved on the order, grouped by location. Available since WooCommerce 11.5. See [Order - Additional checkout fields properties](#order---additional-checkout-fields-properties) `READ-ONLY`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `set_paid`             | boolean   | Define if the order is paid. It will set the status to processing and reduce stock items. Default is `false`. `WRITE-ONLY`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 
 ### Order - Billing properties
@@ -179,6 +180,32 @@ The orders API allows you to create, view, update, and delete individual, or a b
 | `id`      | integer | Refund ID. `READ-ONLY`     |
 | `reason`  | string  | Refund reason. `READ-ONLY` |
 | `total`   | string  | Refund total. `READ-ONLY`  |
+
+### Order - Additional checkout fields properties
+
+| Attribute  | Type  | Description                                                                                                                                                 |
+| ---------- | ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `billing`  | array | Additional billing address fields. See [Order - Additional checkout field item properties](#order---additional-checkout-field-item-properties) `READ-ONLY`  |
+| `shipping` | array | Additional shipping address fields. See [Order - Additional checkout field item properties](#order---additional-checkout-field-item-properties) `READ-ONLY` |
+| `contact`  | array | Additional contact fields. See [Order - Additional checkout field item properties](#order---additional-checkout-field-item-properties) `READ-ONLY`          |
+| `order`    | array | Additional order fields. See [Order - Additional checkout field item properties](#order---additional-checkout-field-item-properties) `READ-ONLY`            |
+
+All four groups are always present, as empty arrays when nothing is saved. The fields listed follow the same rules as the order admin screen, which differ from the Store API:
+
+- Only fields with a saved value are listed. The Store API lists every address field, with `""` or `false` when nothing is saved.
+- Optional contact and order checkboxes the shopper left unticked aren't saved at checkout, so they're left out too.
+- The `woocommerce_get_default_value_for_{field}` filter isn't applied, so a field with no saved value stays out even when it has a default.
+- A checkbox hidden by a conditional rule is saved as unchecked, so it returns `false` and "No" even though the shopper never saw it. Don't read it as the shopper's answer.
+
+### Order - Additional checkout field item properties
+
+| Attribute   | Type              | Description                                                                                                                              |
+| ----------- | ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`        | string            | Field ID, such as `namespace/field-name`. `READ-ONLY`                                                                                    |
+| `label`     | string            | Field label. `READ-ONLY`                                                                                                                 |
+| `type`      | string            | Field type, such as `text`, `select` or `checkbox`. New types may be added. `READ-ONLY`                                                  |
+| `value`     | string            | Value formatted for display: the option label for selects, `Yes` or `No` for checkboxes, and dates in the store date format. `READ-ONLY` |
+| `raw_value` | string or boolean | Saved value. A string, or a boolean for checkboxes. `READ-ONLY`                                                                          |
 
 ## Create an order
 
@@ -834,6 +861,27 @@ woocommerce.get("orders/727").parsed_response
 	"fee_lines": [],
 	"coupon_lines": [],
 	"refunds": [],
+	"additional_checkout_fields": {
+		"billing": [],
+		"shipping": [],
+		"contact": [],
+		"order": [
+			{
+				"id": "my-plugin/gift-message",
+				"label": "Gift message",
+				"type": "text",
+				"value": "Happy birthday!",
+				"raw_value": "Happy birthday!"
+			},
+			{
+				"id": "my-plugin/gift-wrap",
+				"label": "Gift wrap",
+				"type": "checkbox",
+				"value": "Yes",
+				"raw_value": true
+			}
+		]
+	},
 	"_links": {
 		"self": [
 			{
