@@ -29,3 +29,16 @@ reviews:
         sufficient checks in place to prevent accidental data loss. As an example, if deleting a draft order, check that
         the order status is indeed `draft` or `checkout-draft`. Also think about whether race conditions could occur and
         delete orders that don't belong to the current customer. When in doubt, ask for clarification in the PR comments.
+    - path: 'plugins/woocommerce/tests/php/**/*.php'
+      instructions: |
+        Flag tests that add bloat without catching regressions.
+        Full rules: `.ai/skills/woocommerce-backend-dev/unit-tests.md`.
+        Performative tests: ask "if the code had a bug, would this test fail?" Flag tests that:
+        - Assert what PHP or WordPress already guarantees, such as a setter with no validation storing its input, or an
+          internal constant (retry count, TTL) equal to the literal the class defines.
+        - Use weak assertions (`assertNotNull`, bare `assertTrue`) where a specific expected value would catch a bug.
+        - Mock so much that they check the mock's return value instead of the code under test.
+        Near-duplicate tests: when several tests differ only in input values or one setup step and share the same
+        assertions, suggest one test with `@testWith` (literal inputs) or a data provider (inputs built with logic).
+        If a case reaches no new code path, suggest removing it. Expected values must be hardcoded, not recomputed with
+        the same logic as the code under test.
