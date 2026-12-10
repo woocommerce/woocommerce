@@ -35,6 +35,15 @@ class ItemStockValidator {
 	 * @return array<int, string>
 	 */
 	public function get_item_stock_errors( WC_Order $order ): array {
+		/**
+		 * This filter is documented in includes/wc-stock-functions.php.
+		 *
+		 * @since 11.5.0
+		 */
+		if ( ! apply_filters( 'woocommerce_can_reduce_order_stock', true, $order ) ) {
+			return array();
+		}
+
 		if ( 'yes' !== get_option( 'woocommerce_manage_stock' ) || WC_Data_Store::load( 'order' )->get_stock_reduced( $order->get_id() ) ) {
 			return array();
 		}
@@ -132,11 +141,6 @@ class ItemStockValidator {
 	public function validate_status_change( WC_Order $order, string $new_status ): bool {
 		$new_status = str_replace( 'wc-', '', $new_status );
 		if ( $order->has_status( $new_status ) || ! in_array( $new_status, array( OrderStatus::ON_HOLD, OrderStatus::PROCESSING, OrderStatus::COMPLETED ), true ) ) {
-			return true;
-		}
-
-		// Stock is not deducted when an extension disables reduction, so the stock gate does not apply.
-		if ( ! apply_filters( 'woocommerce_can_reduce_order_stock', true, $order ) ) {
 			return true;
 		}
 
