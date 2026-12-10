@@ -126,6 +126,8 @@ class PredictableValuesTest extends \WC_Unit_Test_Case {
 			'an action on removals'                        => array( 'woocommerce_cart_item_removed', $unchanged, $all, array( 'remove' ) ),
 			'a filter of the added quantity'               => array( 'woocommerce_add_to_cart_quantity', $unchanged, $quantity, self::ADD_KINDS ),
 			'a validation of adds, as one-product-cart snippets use' => array( 'woocommerce_add_to_cart_validation', $unchanged, $all, self::ADD_KINDS ),
+			'a Store API add validation'                   => array( 'woocommerce_store_api_validate_add_to_cart', $unchanged, $all, self::ADD_KINDS ),
+			'the same validation on its misspelled deprecated name' => array( 'wooocommerce_store_api_validate_add_to_cart', $unchanged, $all, self::ADD_KINDS ),
 			'a filter of whether a variation is visible'   => array( 'woocommerce_variation_is_visible', $unchanged, array( 'items', 'items_count' ), self::ALL_KINDS ),
 			'an action before totals are calculated'       => array( 'woocommerce_before_calculate_totals', $unchanged, $all, self::ALL_KINDS ),
 			'a filter of the parent line'                  => array( 'woocommerce_store_api_cart_item_parent_item_key', $unchanged, array( 'items.*.parent_item_key' ), self::ALL_KINDS ),

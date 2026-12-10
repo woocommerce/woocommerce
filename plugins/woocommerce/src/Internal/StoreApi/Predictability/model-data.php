@@ -703,7 +703,7 @@ return array(
 		'woocommerce_variation_prices_regular_price'       => array( 'values' => array() ),
 		'woocommerce_variation_prices_sale_price'          => array( 'values' => array() ),
 		'woocommerce_vat_countries'                        => array( 'values' => array() ),
-		'wooocommerce_store_api_validate_add_to_cart'      => array( 'values' => array() ),
+		'wooocommerce_store_api_validate_add_to_cart'      => array( 'in' => array( 'add_new', 'add_existing', 'cart/items' ) ),
 		'wooocommerce_store_api_validate_cart_item'        => array( 'values' => array() ),
 		'wp_allow_query_attachment_by_filename'            => array( 'values' => array() ),
 		'wp_autoload_values_to_autoload'                   => array( 'values' => array() ),
