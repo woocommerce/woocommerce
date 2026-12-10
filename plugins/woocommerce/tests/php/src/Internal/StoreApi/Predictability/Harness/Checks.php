@@ -186,8 +186,9 @@ class Checks {
 	 * route and kind in which the function ran. A name built at run time from literal and other parts must be covered
 	 * there by a family the model knows. A name with no literal part needs a built-name entry, matched by the function
 	 * and the name expression, whose names and families are known there. A deprecated name such a function runs in
-	 * place of a hook the model knows is listed with that hook. Every pluggable function WooCommerce defines that such a
-	 * function calls is known there too.
+	 * place of a hook the model knows is listed with that hook in "deprecated_calls", and its own entry takes out at
+	 * least that hook's values there. Every pluggable function WooCommerce defines that such a function calls is known
+	 * there too.
 	 *
 	 * @param TraceRecorder $recorder  Recorder holding the trace.
 	 * @param array         $pluggable The pluggable functions WooCommerce defines: name => "file:line".
@@ -280,12 +281,31 @@ class Checks {
 			}
 			foreach ( $references['deprecated'] as $name => $call ) {
 				$replacement = $call['replacement'];
-				if ( null === $replacement || null === $this->reader->hook_entry( $this->model, $replacement ) || ( $this->model['deprecated'][ $name ] ?? null ) === $replacement ) {
+				$hook        = null === $replacement ? null : $this->reader->hook_entry( $this->model, $replacement );
+				if ( null === $hook ) {
 					continue;
 				}
-				$unknown[ 'deprecated|' . $name ][ $function ]['lines']       = $call['lines'];
-				$unknown[ 'deprecated|' . $name ][ $function ]['replacement'] = $replacement;
-				$unknown[ 'deprecated|' . $name ][ $function ]['contexts']    = array_values( $contexts );
+				if ( ( $this->model['deprecated_calls'][ $name ] ?? null ) !== $replacement ) {
+					$unknown[ 'deprecated|' . $name ][ $function ]['lines']       = $call['lines'];
+					$unknown[ 'deprecated|' . $name ][ $function ]['replacement'] = $replacement;
+					$unknown[ 'deprecated|' . $name ][ $function ]['contexts']    = array_values( $contexts );
+					continue;
+				}
+				$own = $this->reader->hook_entry( $this->model, (string) $name );
+				foreach ( $contexts as $context ) {
+					if ( ! $this->knows( $hook, $context ) ) {
+						continue;
+					}
+					$taken_out = null !== $own && $this->knows( $own, $context ) ? $this->reader->values_of( $this->model, $own ) : array();
+					$missing   = array_diff( $this->reader->values_of( $this->model, $hook ), $taken_out );
+					if ( ! $missing ) {
+						continue;
+					}
+					$unknown[ 'narrower|' . $name ][ $function ]['lines']       = $call['lines'];
+					$unknown[ 'narrower|' . $name ][ $function ]['replacement'] = $replacement;
+					$unknown[ 'narrower|' . $name ][ $function ]['contexts'][]  = $context;
+					$unknown[ 'narrower|' . $name ][ $function ]['missing']     = array_merge( $unknown[ 'narrower|' . $name ][ $function ]['missing'] ?? array(), $missing );
+				}
 			}
 			foreach ( $references['calls'] as $name => $lines ) {
 				if ( ! isset( $pluggable[ $name ] ) ) {
@@ -332,7 +352,7 @@ class Checks {
 			if ( 'deprecated' === $group ) {
 				$replacement = current( $functions )['replacement'];
 				$messages[]  = sprintf(
-					"WooCommerce runs the deprecated name \"%s\" in place of \"%s\", a hook the model knows, in %s, and the model does not list it with that hook.\n  Add it to \"deprecated\" in %s:\n    '%s' => '%s',\n  A callback on the deprecated name then takes out what a callback on \"%s\" would.",
+					"WooCommerce runs the deprecated name \"%s\" in place of \"%s\", a hook the model knows, in %s, and the model does not list it with that hook.\n  Add it to \"deprecated_calls\" in %s:\n    '%s' => '%s',\n  The name takes values out through its own entry in \"hooks\", which must take out at least what \"%s\"'s entry does wherever its call runs.",
 					$name,
 					$replacement,
 					implode( '; ', $seen ),
@@ -340,6 +360,26 @@ class Checks {
 					$name,
 					$replacement,
 					$replacement
+				);
+				continue;
+			}
+			if ( 'narrower' === $group ) {
+				$replacement = current( $functions )['replacement'];
+				$missing     = array();
+				foreach ( $functions as $sighting ) {
+					$missing = array_merge( $missing, $sighting['missing'] );
+				}
+				$messages[] = sprintf(
+					"WooCommerce runs the deprecated name \"%s\" in place of \"%s\" in %s, and the name's entry takes out less than \"%s\"'s entry there: it misses %s.\n  Give \"%s\" in \"hooks\" in %s at least those values in these routes and kinds:\n    '%s' => array( 'in' => %s ),",
+					$name,
+					$replacement,
+					implode( '; ', $seen ),
+					$replacement,
+					implode( ', ', array_unique( $missing ) ),
+					$name,
+					self::MODEL_FILE,
+					$name,
+					$this->php_list( $where )
 				);
 				continue;
 			}
@@ -582,8 +622,9 @@ class Checks {
 	/**
 	 * The model check: every entry names only values, kinds, routes and placeholders of the vocabulary, every reviewed
 	 * callback uses one identity form, every registration entry names one callback on a hook that changes no value,
-	 * every deprecated name points to a hook in the model, every built-name entry lists names or families the model
-	 * knows, and the line rules are the two the answer applies.
+	 * every deprecated name points to a hook in the model and every deprecated name WooCommerce fires itself also has an
+	 * entry of its own, every built-name entry lists names or families the model knows, and the line rules are the two
+	 * the answer applies.
 	 *
 	 * @return string[]
 	 */
@@ -648,6 +689,14 @@ class Checks {
 		foreach ( $model['deprecated'] as $old => $new ) {
 			if ( ! isset( $model['hooks'][ $new ] ) ) {
 				$bad( 'deprecated', (string) $old, sprintf( 'stands in for "%s", which is not in "hooks"', $new ) );
+			}
+		}
+		foreach ( $model['deprecated_calls'] as $old => $new ) {
+			if ( ! isset( $model['hooks'][ $new ] ) ) {
+				$bad( 'deprecated_calls', (string) $old, sprintf( 'stands in for "%s", which is not in "hooks"', $new ) );
+			}
+			if ( ! isset( $model['hooks'][ $old ] ) ) {
+				$bad( 'deprecated_calls', (string) $old, 'has no entry of its own in "hooks", which is what takes its values out' );
 			}
 		}
 		foreach ( $model['built_names'] as $index => $entry ) {

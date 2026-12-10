@@ -136,7 +136,7 @@ class PredictableValues {
 
 	/**
 	 * The values a hook's callbacks could change in each kind, from every entry that names the hook: its own, the
-	 * hook a deprecated name stands in for, and the setting it is named after.
+	 * hook WooCommerce's deprecated-hook handlers run a deprecated name in place of, and the setting it is named after.
 	 *
 	 * @param array  $model     The model.
 	 * @param string $hook_name Hook name.

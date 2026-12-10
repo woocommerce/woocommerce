@@ -218,13 +218,11 @@ class CheckFailuresTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox The static check fails on a deprecated name WooCommerce runs in place of a known hook when the model does not list it with that hook, and once listed the name is known where its own entry or its hook is.
+	 * @testdox The static check fails on a deprecated name WooCommerce runs in place of a known hook when the model does not list it with that hook, or when the name's own entry takes out less than the hook's where its call runs.
 	 */
 	public function test_static_check_names_a_deprecated_name_run_in_place_of_a_known_hook(): void {
 		$model = ( new Model() )->get();
-		unset( $model['deprecated']['wooocommerce_store_api_validate_add_to_cart'] );
-		$model['hooks']['wooocommerce_store_api_validate_add_to_cart'] = array( 'values' => array() );
-
+		unset( $model['deprecated_calls']['wooocommerce_store_api_validate_add_to_cart'] );
 		$recorder = $this->trace( null, array( 'add' ) );
 
 		$message = $this->message_about( $this->checks( $model )->source( $recorder, $this->pluggable() ), 'deprecated name "wooocommerce_store_api_validate_add_to_cart"' );
@@ -233,16 +231,16 @@ class CheckFailuresTest extends \WC_Unit_Test_Case {
 		$this->assertStringContainsString( "'wooocommerce_store_api_validate_add_to_cart' => 'woocommerce_store_api_validate_add_to_cart',", $message );
 		$this->assertStringContainsString( 'cart/add-item (add_new)', $message );
 
-		$model['deprecated']['wooocommerce_store_api_validate_add_to_cart'] = 'woocommerce_store_api_validate_add_to_cart';
-		$model['hooks']['wooocommerce_store_api_validate_add_to_cart']      = array( 'in' => array( 'cart' ) );
-		$messages = array_filter(
-			$this->checks( $model )->source( $recorder, $this->pluggable() ),
-			function ( $message ) {
-				return false !== strpos( $message, 'wooocommerce_store_api_validate_add_to_cart' );
-			}
+		$model['deprecated_calls']['wooocommerce_store_api_validate_add_to_cart'] = 'woocommerce_store_api_validate_add_to_cart';
+		$model['hooks']['wooocommerce_store_api_validate_add_to_cart']            = array(
+			'in'     => array( 'add_new', 'add_existing', 'cart/items' ),
+			'values' => array( 'items_count' ),
 		);
 
-		$this->assertSame( array(), $messages, 'Listed with its hook, the name is known where its own entry or its hook is.' );
+		$message = $this->message_about( $this->checks( $model )->source( $recorder, $this->pluggable() ), 'takes out less than "woocommerce_store_api_validate_add_to_cart"' );
+
+		$this->assertStringContainsString( 'it misses items, items.*.quantity, items.*.parent_item_key', $message );
+		$this->assertStringContainsString( 'cart/add-item (add_new)', $message );
 	}
 
 	/**
@@ -379,20 +377,21 @@ class CheckFailuresTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox The model check fails on entries that name a value, kind, route, placeholder or identity outside the vocabulary, on registration entries on hooks that can change a value, on deprecated names of unknown hooks, and on built-name entries that name what the model does not know.
+	 * @testdox The model check fails on entries that name a value, kind, route, placeholder or identity outside the vocabulary, on registration entries on hooks that can change a value, on deprecated names of unknown hooks or, when WooCommerce fires them itself, without an entry of their own, and on built-name entries that name what the model does not know.
 	 */
 	public function test_model_check_names_entries_it_cannot_read(): void {
 		$model                                       = ( new Model() )->get();
 		$model['hooks']['woocommerce_traced_value']  = array( 'values' => array( 'items_total' ) );
 		$model['hooks']['woocommerce_traced_route']  = array( 'in' => array( 'checkout' ) );
 		$model['hooks']['woocommerce_traced_{nope}'] = array();
-		$model['deprecated']['woocommerce_traced_old'] = 'woocommerce_traced_missing';
-		$model['built_names'][]                        = array(
+		$model['deprecated']['woocommerce_traced_old']         = 'woocommerce_traced_missing';
+		$model['deprecated_calls']['woocommerce_traced_fired'] = 'woocommerce_traced_missing';
+		$model['built_names'][]                                = array(
 			'function'   => 'WC_Traced::read',
 			'expression' => '$key',
 			'names'      => array( 'woocommerce_traced_unknown' ),
 		);
-		$model['callbacks'][]                          = array(
+		$model['callbacks'][]                                  = array(
 			'hook'      => 'woocommerce_stock_amount',
 			'priority'  => 10,
 			'function'  => 'intval',
@@ -400,14 +399,14 @@ class CheckFailuresTest extends \WC_Unit_Test_Case {
 			'method'    => 'intval',
 			'unchanged' => array(),
 		);
-		$model['callbacks'][]                          = array(
+		$model['callbacks'][]                                  = array(
 			'hook'      => 'woocommerce_stock_amount',
 			'priority'  => 10,
 			'object'    => 'somewhere',
 			'method'    => 'intval',
 			'unchanged' => array(),
 		);
-		$model['callbacks'][]                          = array(
+		$model['callbacks'][]                                  = array(
 			'hook'     => 'woocommerce_stock_amount',
 			'priority' => 10,
 			'function' => 'floatval',
@@ -419,6 +418,8 @@ class CheckFailuresTest extends \WC_Unit_Test_Case {
 		$this->assertStringContainsString( 'names "checkout" in "in"', $this->message_about( $messages, '"woocommerce_traced_route"' ) );
 		$this->assertStringContainsString( 'uses the placeholder "{nope}"', $this->message_about( $messages, '"woocommerce_traced_{nope}"' ) );
 		$this->assertStringContainsString( 'stands in for "woocommerce_traced_missing"', $this->message_about( $messages, '"woocommerce_traced_old"' ) );
+		$this->assertStringContainsString( 'stands in for "woocommerce_traced_missing"', $this->message_about( $messages, '"deprecated_calls" entry "woocommerce_traced_fired" stands' ) );
+		$this->message_about( $messages, '"deprecated_calls" entry "woocommerce_traced_fired" has no entry of its own' );
 		$this->assertStringContainsString( 'names "woocommerce_traced_unknown", which is neither in "hooks" nor in "settings"', $this->message_about( $messages, '($key in WC_Traced::read)' ) );
 		$this->assertStringContainsString( 'needs exactly one identity', implode( "\n", $messages ) );
 		$this->assertStringContainsString( 'names the accessor "somewhere"', implode( "\n", $messages ) );

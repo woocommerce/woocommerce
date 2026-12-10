@@ -128,6 +128,7 @@ class PredictableValuesTest extends \WC_Unit_Test_Case {
 			'a validation of adds, as one-product-cart snippets use' => array( 'woocommerce_add_to_cart_validation', $unchanged, $all, self::ADD_KINDS ),
 			'a Store API add validation'                   => array( 'woocommerce_store_api_validate_add_to_cart', $unchanged, $all, self::ADD_KINDS ),
 			'the same validation on its misspelled deprecated name' => array( 'wooocommerce_store_api_validate_add_to_cart', $unchanged, $all, self::ADD_KINDS ),
+			'the deprecated action WooCommerce fires when a quantity goes to 0' => array( 'woocommerce_before_cart_item_quantity_zero', $unchanged, $all, array( 'add_existing', 'update' ) ),
 			'a callback on every hook, as debugging tools add' => array( 'all', $unchanged, $all, self::ALL_KINDS ),
 			'a filter of whether a variation is visible'   => array( 'woocommerce_variation_is_visible', $unchanged, array( 'items', 'items_count' ), self::ALL_KINDS ),
 			'an action before totals are calculated'       => array( 'woocommerce_before_calculate_totals', $unchanged, $all, self::ALL_KINDS ),
