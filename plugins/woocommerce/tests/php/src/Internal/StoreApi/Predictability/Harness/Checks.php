@@ -133,6 +133,39 @@ class Checks {
 	}
 
 	/**
+	 * The route check: the traced carts request every cart route the Store API registers, and the batch route, with a
+	 * method of each of its handlers, so the trace check sees what each one runs.
+	 *
+	 * @param array<string, string[][]> $registered Route identifier => methods of each handler.
+	 * @param array                     $exchanges  The traced requests, as TracedCarts records them.
+	 * @return string[]
+	 */
+	public function routes( array $registered, array $exchanges ): array {
+		$traced = array();
+		foreach ( $exchanges as $exchange ) {
+			$traced[ Routes::identify( $exchange['path'] ) ][ strtoupper( $exchange['method'] ) ] = true;
+			foreach ( $exchange['body']['requests'] ?? array() as $part ) {
+				$traced[ Routes::identify( (string) ( $part['path'] ?? '' ) ) ][ strtoupper( $part['method'] ?? 'POST' ) ] = true;
+			}
+		}
+		$messages = array();
+		foreach ( $registered as $route => $handlers ) {
+			foreach ( $handlers as $methods ) {
+				if ( array_intersect_key( $traced[ $route ] ?? array(), array_flip( $methods ) ) ) {
+					continue;
+				}
+				$messages[] = sprintf(
+					"The Store API registers the cart route \"%s\" for %s, and no traced cart requests it, so the trace check cannot see what it runs.\n  Add a request for it to a cart in tests/php/src/Internal/StoreApi/Predictability/Harness/TracedCarts.php. For a new route, also add its path to Routes::PATTERNS in tests/php/src/Internal/StoreApi/Predictability/Harness/Routes.php and the route to \"routes\" in %s.",
+					$route,
+					implode( ' or ', $methods ),
+					self::MODEL_FILE
+				);
+			}
+		}
+		return $messages;
+	}
+
+	/**
 	 * The static check: every hook and setting written with a literal name in a WooCommerce function that the traced
 	 * requests ran, at a call site no traced request reached, is known in every route and kind in which the function
 	 * ran; and every pluggable function WooCommerce defines that such a function calls is known there.
@@ -250,7 +283,7 @@ class Checks {
 			foreach ( $hook->callbacks as $priority => $callbacks ) {
 				foreach ( $callbacks as $callback ) {
 					list( $origin, $description, $definition ) = $this->describe_callback( $callback['function'] );
-					if ( 'woocommerce' !== $origin && ( 'wordpress' !== $origin || ! $values ) ) {
+					if ( 'woocommerce' !== $origin && ( 'WordPress' !== $origin || ! $values ) ) {
 						continue;
 					}
 					$unchanged = $matcher->unchanged( $hook_name, $priority, $callback['function'] );

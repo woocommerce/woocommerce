@@ -367,6 +367,28 @@ class TracedCarts {
 						array( 'kind' => 'add_new' ),
 					),
 					array(
+						'add a second variation of the same product',
+						'POST',
+						'/cart/add-item',
+						array(
+							'id'        => $variable,
+							'quantity'  => 2,
+							'variation' => $this->variations['large'],
+						),
+						array( 'kind' => 'add_new' ),
+					),
+					array(
+						'add to the first variation line',
+						'POST',
+						'/cart/add-item',
+						array(
+							'id'        => $variable,
+							'quantity'  => 1,
+							'variation' => $this->variations['small'],
+						),
+						array( 'kind' => 'add_existing' ),
+					),
+					array(
 						'add a new managed-stock line',
 						'POST',
 						'/cart/add-item',

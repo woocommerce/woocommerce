@@ -130,6 +130,31 @@ class CheckFailuresTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox The route check fails on a cart route the Store API registers and no traced cart requests, naming the route, its methods and where to add a request.
+	 */
+	public function test_route_check_names_a_route_no_traced_cart_requests(): void {
+		$registered = array(
+			'cart'            => array( array( 'GET' ) ),
+			'cart/new-action' => array( array( 'POST', 'PUT', 'PATCH' ) ),
+		);
+		$exchanges  = array(
+			array(
+				'method' => 'GET',
+				'path'   => '/cart',
+				'body'   => null,
+			),
+		);
+
+		$messages = $this->checks()->routes( $registered, $exchanges );
+
+		$this->assertCount( 1, $messages );
+		$message = $this->message_about( $messages, '"cart/new-action" for POST or PUT or PATCH' );
+		$this->assertStringContainsString( 'Harness/TracedCarts.php', $message );
+		$this->assertStringContainsString( 'Routes::PATTERNS', $message );
+		$this->assertStringContainsString( Checks::MODEL_FILE, $message );
+	}
+
+	/**
 	 * @testdox The static check fails on a filter on a branch no traced cart takes, naming the filter, the function and where it ran.
 	 */
 	public function test_static_check_names_a_hook_on_a_branch_no_traced_cart_takes(): void {
