@@ -386,6 +386,34 @@ class ItemStockValidatorTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Disabling stock reduction suppresses item warnings and allows stock-deducting transitions.
+	 *
+	 * @dataProvider stock_deducting_statuses
+	 * @param string $status Requested status.
+	 */
+	public function test_stock_reduction_disabled( string $status ): void {
+		$order = $this->create_order( $this->create_product( 0 ) );
+		add_filter( 'woocommerce_can_reduce_order_stock', '__return_false' );
+
+		ob_start();
+		try {
+			$this->assertEmpty( $this->sut->get_item_stock_errors( $order ) );
+			$this->assertTrue( $this->sut->validate_status_change( $order, $status ) );
+
+			include WC_ABSPATH . 'includes/admin/meta-boxes/views/html-order-items.php';
+			$html = ob_get_contents();
+		} finally {
+			ob_end_clean();
+			remove_filter( 'woocommerce_can_reduce_order_stock', '__return_false' );
+		}
+
+		$this->assertStringNotContainsString( 'Remove this item from the order', $html );
+		$this->assertStringNotContainsString( 'replenish its stock', $html );
+		$this->assertCount( 1, $this->sut->get_item_stock_errors( $order ), 'Warnings must return when stock reduction is enabled again.' );
+		$this->assertFalse( $this->sut->validate_status_change( $order, $status ) );
+	}
+
+	/**
 	 * @testdox Stock sold after being released prevents the original order from deducting it again.
 	 *
 	 * @dataProvider stock_deducting_transitions
