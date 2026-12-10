@@ -170,7 +170,7 @@ class CheckFailuresTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox The static check reads a name held in a class constant; a name built from literal parts as a pattern that a family of the model must cover, which no single name does; and a name with no literal part through a built-name entry for its function and expression, whose names the model must know.
+	 * @testdox The static check reads a name held in a class constant, and a name built at run time through a built-name entry for its function and expression, whose names the model must know and, where the name has literal parts, must be families that fit them; a known family alone covers no call.
 	 */
 	public function test_static_check_reads_names_built_at_run_time(): void {
 		$scanner  = new SourceScanner();
@@ -189,13 +189,29 @@ class CheckFailuresTest extends \WC_Unit_Test_Case {
 		$messages = $this->checks()->source( $recorder, array() );
 
 		$this->assertStringContainsString( 'cart/update-item (update)', $this->message_about( $messages, 'Setting "woocommerce_traced_constant_setting"' ) );
-		$this->assertStringContainsString( 'cart/update-item (update)', $this->message_about( $messages, 'A setting named like "woocommerce_traced_*_setting"' ) );
-		$this->assertStringContainsString( "'<name>' => array( 'in' => array( 'update' ) )", $this->message_about( $messages, 'A hook named like "woocommerce_traced_*_filter"' ) );
-		$this->assertStringContainsString( "BuiltNames::read', 'expression' => '\$type', 'names' => array( '<name or family>' ) ),", $this->message_about( $messages, 'A setting named by the expression "$type"' ) );
+		$this->assertStringContainsString( "BuiltNames::read', 'expression' => '\\'woocommerce_traced_\\' . \$type . \\'_setting\\'', 'names' => array( '<name or family>' ) ),", $this->message_about( $messages, 'named like "woocommerce_traced_*_setting"' ) );
+		$this->assertStringContainsString( "'<name or family>' => array( 'in' => array( 'update' ) )", $this->message_about( $messages, 'named like "woocommerce_traced_*_filter"' ) );
+		$this->assertStringContainsString( "BuiltNames::read', 'expression' => '\$type', 'names' => array( '<name or family>' ) ),", $this->message_about( $messages, 'A setting built by the expression "$type", which has no literal part' ) );
 		$this->assertCount( 4, $messages );
 
 		$model = ( new Model() )->get();
+		$model['settings']['woocommerce_traced_{id}_setting'] = array();
+
+		$this->message_about( $this->checks( $model )->source( $recorder, array() ), 'named like "woocommerce_traced_*_setting"' );
+
+		$model = ( new Model() )->get();
 		$model['settings']['woocommerce_traced_{field_type}_setting'] = array();
+		$model['hooks']['woocommerce_traced_{field_type}_filter']     = array( 'values' => array() );
+		$model['built_names'][]                                       = array(
+			'function'   => BuiltNames::class . '::read',
+			'expression' => "'woocommerce_traced_' . \$type . '_setting'",
+			'names'      => array( 'woocommerce_traced_{field_type}_setting' ),
+		);
+		$model['built_names'][]                                       = array(
+			'function'   => BuiltNames::class . '::read',
+			'expression' => '"woocommerce_traced_{$type}_filter"',
+			'names'      => array( 'woocommerce_traced_{field_type}_filter' ),
+		);
 		$model['built_names'][]                                       = array(
 			'function'   => BuiltNames::class . '::read',
 			'expression' => '$type',
@@ -205,16 +221,16 @@ class CheckFailuresTest extends \WC_Unit_Test_Case {
 		$messages = $this->checks( $model )->source( $recorder, array() );
 
 		$this->assertStringContainsString( 'cart/update-item (update)', $this->message_about( $messages, 'Setting "woocommerce_traced_unknown"' ) );
-		$this->assertCount( 2, $messages, 'A family the model knows covers the setting built from literal parts, and the constant one it fits, even when it can change every value.' );
+		$this->assertCount( 1, $messages, 'Entries whose families fit and are known, even one that can change every value, cover their calls, and the family covers the constant setting it fits.' );
 
-		$model['settings']['woocommerce_traced_unknown'] = array( 'values' => array() );
+		$model['settings']['woocommerce_traced_unknown']                     = array( 'values' => array() );
+		$model['settings']['woocommerce_traced_red_setting']                 = array( 'values' => array() );
+		$model['built_names'][ count( $model['built_names'] ) - 3 ]['names'] = array( 'woocommerce_traced_red_setting' );
 
-		$this->assertCount( 1, $this->checks( $model )->source( $recorder, array() ), 'A built-name entry whose names the model knows covers the call.' );
+		$messages = $this->checks( $model )->source( $recorder, array() );
 
-		$model = ( new Model() )->get();
-		$model['settings']['woocommerce_traced_red_setting'] = array( 'values' => array() );
-
-		$this->message_about( $this->checks( $model )->source( $recorder, array() ), 'A setting named like "woocommerce_traced_*_setting"' );
+		$this->message_about( $messages, 'lists "woocommerce_traced_red_setting", which does not fit "woocommerce_traced_*_setting"' );
+		$this->assertCount( 1, $messages, 'A single name covers one name only.' );
 	}
 
 	/**

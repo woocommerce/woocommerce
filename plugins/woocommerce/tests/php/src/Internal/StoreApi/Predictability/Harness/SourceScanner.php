@@ -162,15 +162,15 @@ class SourceScanner {
 
 	/**
 	 * The hooks, setting reads and calls in a function's body. A hook or setting whose name is a literal or a class
-	 * constant is listed by name. One whose name is built at run time from literal and other parts is listed by the
-	 * pattern of its literal parts, with "*" for each other part, such as "woocommerce_*_settings". One whose name has
-	 * no literal part is listed under "built", by its name expression as written, such as "$this->get_option_key()".
+	 * constant is listed by name. One whose name is built at run time is listed under "built", by its name expression
+	 * as written, such as "$this->get_option_key()", with the pattern of its literal parts, with "*" for each other
+	 * part, such as "woocommerce_*_settings", or null when it has no literal part.
 	 *
 	 * A call that runs a deprecated name in place of a hook is also listed under "deprecated", with the hook named as
 	 * its replacement when that is a literal.
 	 *
 	 * @param string $function_id Function id.
-	 * @return array{hooks: array<string, int[]>, settings: array<string, int[]>, hook_patterns: array<string, int[]>, setting_patterns: array<string, int[]>, built: array{hooks: array<string, int[]>, settings: array<string, int[]>}, deprecated: array<string, array{replacement: string|null, lines: int[]}>, calls: array<string, int[]>} Names, patterns and expressions, each with the lines that write it.
+	 * @return array{hooks: array<string, int[]>, settings: array<string, int[]>, built: array{hooks: array<string, array{pattern: string|null, lines: int[]}>, settings: array<string, array{pattern: string|null, lines: int[]}>}, deprecated: array<string, array{replacement: string|null, lines: int[]}>, calls: array<string, int[]>} Names and expressions, each with the lines that write it.
 	 */
 	public function references( string $function_id ): array {
 		list( $file ) = $this->split_id( $function_id );
@@ -183,16 +183,14 @@ class SourceScanner {
 			}
 		}
 		$found = array(
-			'hooks'            => array(),
-			'settings'         => array(),
-			'hook_patterns'    => array(),
-			'setting_patterns' => array(),
-			'built'            => array(
+			'hooks'      => array(),
+			'settings'   => array(),
+			'built'      => array(
 				'hooks'    => array(),
 				'settings' => array(),
 			),
-			'deprecated'       => array(),
-			'calls'            => array(),
+			'deprecated' => array(),
+			'calls'      => array(),
 		);
 		if ( ! $range ) {
 			return $found;
@@ -218,11 +216,10 @@ class SourceScanner {
 				continue;
 			}
 			$group = in_array( $name, self::HOOK_FUNCTIONS, true ) ? 'hooks' : 'settings';
-			if ( ! array_filter( $parts, 'is_string' ) ) {
-				$found['built'][ $group ][ $this->expression( $argument ) ][] = $line;
-			} elseif ( in_array( null, $parts, true ) ) {
-				$pattern = implode( '', array_map( fn( $part ) => $part ?? '*', $parts ) );
-				$found[ rtrim( $group, 's' ) . '_patterns' ][ $pattern ][] = $line;
+			if ( in_array( null, $parts, true ) ) {
+				$expression = $this->expression( $argument );
+				$found['built'][ $group ][ $expression ]['pattern'] = array_filter( $parts, 'is_string' ) ? implode( '', array_map( fn( $part ) => $part ?? '*', $parts ) ) : null;
+				$found['built'][ $group ][ $expression ]['lines'][] = $line;
 			} else {
 				$found[ $group ][ implode( '', $parts ) ][] = $line;
 			}

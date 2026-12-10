@@ -36,9 +36,10 @@
  *   whose product's class is not one of product_classes, "unpublished" for a line whose product, or the product it
  *   belongs to, is not published.
  * - pluggable: the pluggable functions the cart code calls, each with the file of WooCommerce's definition.
- * - built_names: hook calls and setting reads whose name has no literal part, at call sites no traced request reaches,
- *   in functions the cart routes run. Each names its "function" (class and method, or function), its name "expression"
- *   as written, and the hook or setting "names" and families it can build, which the hooks and settings sections hold.
+ * - built_names: hook calls and setting reads whose name is built at run time, at call sites no traced request
+ *   reaches, in functions the cart routes run. Each names its "function" (class and method, or function), its name
+ *   "expression" as written, and the hook or setting "names" and families it can build, which the hooks and settings
+ *   sections hold. When the name has literal parts, each is a family that fits them.
  * - registry: WooCommerce's own registrations on the Store API extension registry's cart and cart-item endpoints.
  *   Callbacks there feed only the "extensions" field, which no list holds, so the answer does not read them.
  *
@@ -1871,9 +1872,24 @@ return array(
 	),
 	'built_names'      => array(
 		array(
+			'function'   => 'WC_Product_Variation::get_backorders',
+			'expression' => '$this->get_hook_prefix() . \'backorders\'',
+			'names'      => array( '{hook_prefix}backorders' ),
+		),
+		array(
+			'function'   => 'WC_Product_Variation::get_stock_quantity',
+			'expression' => '$this->get_hook_prefix() . \'stock_quantity\'',
+			'names'      => array( '{hook_prefix}stock_quantity' ),
+		),
+		array(
 			'function'   => 'WC_Session_Handler::set_session_expiration',
 			'expression' => '$transient_key',
 			'names'      => array( 'wc_session_handler_warning' ),
+		),
+		array(
+			'function'   => 'WC_Settings_API::generate_settings_html',
+			'expression' => '\'woocommerce_generate_\' . $type . \'_html\'',
+			'names'      => array( 'woocommerce_generate_{field_type}_html' ),
 		),
 	),
 	'registry'         => array(

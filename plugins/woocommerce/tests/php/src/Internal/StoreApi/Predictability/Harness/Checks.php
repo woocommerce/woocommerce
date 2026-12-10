@@ -183,12 +183,11 @@ class Checks {
 	/**
 	 * The static check: every hook and setting whose name the source gives, as a literal or a class constant, in a
 	 * WooCommerce function that the traced requests ran, at a call site no traced request reached, is known in every
-	 * route and kind in which the function ran. A name built at run time from literal and other parts must be covered
-	 * there by a family the model knows. A name with no literal part needs a built-name entry, matched by the function
-	 * and the name expression, whose names and families are known there. A deprecated name such a function runs in
-	 * place of a hook the model knows is listed with that hook in "deprecated_calls", and its own entry takes out at
-	 * least that hook's values there. Every pluggable function WooCommerce defines that such a function calls is known
-	 * there too.
+	 * route and kind in which the function ran. A name built at run time needs a built-name entry, matched by the
+	 * function and the name expression, whose names and families are known there; when the name has literal parts,
+	 * each must be a family that fits them. A deprecated name such a function runs in place of a hook the model knows
+	 * is listed with that hook in "deprecated_calls", and its own entry takes out at least that hook's values there.
+	 * Every pluggable function WooCommerce defines that such a function calls is known there too.
 	 *
 	 * @param TraceRecorder $recorder  Recorder holding the trace.
 	 * @param array         $pluggable The pluggable functions WooCommerce defines: name => "file:line".
@@ -224,37 +223,10 @@ class Checks {
 					}
 				}
 			}
-			foreach ( array(
-				'hooks'    => $references['hook_patterns'],
-				'settings' => $references['setting_patterns'],
-			) as $group => $patterns ) {
-				foreach ( $patterns as $pattern => $lines ) {
-					$unreached = array_filter(
-						$lines,
-						function ( $line ) use ( $recorder, $file ) {
-							return ! isset( $recorder->reached[ $file . ':' . $line ] );
-						}
-					);
-					if ( ! $unreached ) {
-						continue;
-					}
-					$fitting = $this->fitting_entries( $group, (string) $pattern );
-					foreach ( $contexts as $context ) {
-						$known = false;
-						foreach ( $fitting as $entry ) {
-							$known = $known || $this->knows( $entry, $context );
-						}
-						if ( ! $known ) {
-							$unknown[ $group . ' pattern|' . $pattern ][ $function ]['lines']      = $unreached;
-							$unknown[ $group . ' pattern|' . $pattern ][ $function ]['contexts'][] = $context;
-						}
-					}
-				}
-			}
 			foreach ( $references['built'] as $group => $expressions ) {
-				foreach ( $expressions as $expression => $lines ) {
+				foreach ( $expressions as $expression => $call ) {
 					$unreached = array_filter(
-						$lines,
+						$call['lines'],
 						function ( $line ) use ( $recorder, $file ) {
 							return ! isset( $recorder->reached[ $file . ':' . $line ] );
 						}
@@ -266,9 +238,17 @@ class Checks {
 					if ( null === $names ) {
 						$unknown[ 'built ' . $group . '|' . $expression ][ $function ]['lines']    = $unreached;
 						$unknown[ 'built ' . $group . '|' . $expression ][ $function ]['contexts'] = array_values( $contexts );
+						$unknown[ 'built ' . $group . '|' . $expression ][ $function ]['pattern']  = $call['pattern'];
 						continue;
 					}
 					foreach ( $names as $name ) {
+						if ( null !== $call['pattern'] && preg_replace( '/\{[a-z_]+\}/', '*', (string) $name ) !== $call['pattern'] ) {
+							$unknown[ 'unfit ' . $group . '|' . $name ][ $function ]['lines']      = $unreached;
+							$unknown[ 'unfit ' . $group . '|' . $name ][ $function ]['contexts']   = array_values( $contexts );
+							$unknown[ 'unfit ' . $group . '|' . $name ][ $function ]['pattern']    = $call['pattern'];
+							$unknown[ 'unfit ' . $group . '|' . $name ][ $function ]['expression'] = $expression;
+							continue;
+						}
 						$entry = 'hooks' === $group ? $this->hook_entry( (string) $name ) : $this->reader->setting_entry( $this->model, (string) $name );
 						foreach ( $contexts as $context ) {
 							if ( ! $this->knows( $entry, $context ) ) {
@@ -385,17 +365,20 @@ class Checks {
 			}
 			if ( 0 === strpos( $group, 'built ' ) ) {
 				$group   = substr( $group, 6 );
+				$pattern = current( $functions )['pattern'];
 				$entries = array();
 				foreach ( array_keys( $functions ) as $function ) {
 					$entries[] = sprintf( "    array( 'function' => '%s', 'expression' => '%s', 'names' => array( '<name or family>' ) ),", addcslashes( $this->scanner->describe( $function )['key'], "'\\" ), addcslashes( $name, "'\\" ) );
 				}
 				$messages[] = sprintf(
-					"%s named by the expression \"%s\", which has no literal part, is written in %s. No traced request reached it there, and the model has no built-name entry for it.\n  Add an entry to \"built_names\" in %s that lists every %s name or family the expression can build:\n%s\n  Each name or family must be in \"%s\" with these routes and kinds:\n    '<name or family>' => array( 'in' => %s ),\n  %s",
+					"%s built by the expression \"%s\", %s, is written in %s. No traced request reached it there, and the model has no built-name entry for it.\n  Add an entry to \"built_names\" in %s that lists every %s name or family the expression can build%s:\n%s\n  Each must be in \"%s\" with these routes and kinds:\n    '<name or family>' => array( 'in' => %s ),\n  %s",
 					'hooks' === $group ? 'A hook' : 'A setting',
 					$name,
+					null === $pattern ? 'which has no literal part' : sprintf( 'named like "%s" ("*" is a part only known at run time)', $pattern ),
 					implode( '; ', $seen ),
 					self::MODEL_FILE,
 					'hooks' === $group ? 'hook' : 'setting',
+					null === $pattern ? '' : sprintf( '; each must be a family that fits "%s", with a placeholder where each "*" is', $pattern ),
 					implode( "\n", $entries ),
 					$group,
 					$this->php_list( $where ),
@@ -403,18 +386,15 @@ class Checks {
 				);
 				continue;
 			}
-			if ( false !== strpos( $group, ' pattern' ) ) {
-				$group      = strtok( $group, ' ' );
+			if ( 0 === strpos( $group, 'unfit ' ) ) {
+				$sighting   = current( $functions );
 				$messages[] = sprintf(
-					"%s named like \"%s\" (\"*\" is a part only known at run time) is written in %s. No traced request reached it there, and no %s family of the model covers it in those routes and kinds.\n  Add a family to \"%s\" in %s with a placeholder where each \"*\" is, with these routes and kinds:\n    '<name>' => array( 'in' => %s ),\n  A name without a placeholder covers one name only.\n  %s",
-					'hooks' === $group ? 'A hook' : 'A setting',
-					$name,
+					"The built-name entry for the expression \"%s\" in %s lists \"%s\", which does not fit \"%s\", the name's literal parts with \"*\" for each part only known at run time.\n  In \"built_names\" in %s, list families with a placeholder where each \"*\" is. A name without a placeholder covers one name only.",
+					$sighting['expression'],
 					implode( '; ', $seen ),
-					'hooks' === $group ? 'hook' : 'setting',
-					$group,
-					self::MODEL_FILE,
-					$this->php_list( $where ),
-					self::VALUES_HELP
+					$name,
+					$sighting['pattern'],
+					self::MODEL_FILE
 				);
 				continue;
 			}
@@ -773,32 +753,6 @@ class Checks {
 			$check_values( 'line_rules', (string) $rule, $model['line_rules'][ $rule ] );
 		}
 		return $messages;
-	}
-
-	/**
-	 * The entries of a section that cover every name a pattern of literal parts can build, such as
-	 * "woocommerce_*_settings": the families whose placeholders stand exactly where the pattern's run-time parts are.
-	 * A name without a placeholder covers one name only, so it never covers a pattern.
-	 *
-	 * @param string $group   "hooks" or "settings".
-	 * @param string $pattern Pattern, with "*" for each part only known at run time.
-	 * @return array[] Entries.
-	 */
-	private function fitting_entries( string $group, string $pattern ): array {
-		$entries = array();
-		foreach ( $this->model[ $group ] as $name => $entry ) {
-			if ( preg_replace( '/\{[a-z_]+\}/', '*', (string) $name ) === $pattern ) {
-				$entries[] = 'hooks' === $group ? $this->hook_entry( (string) $name ) : $this->reader->setting_entry( $this->model, (string) $name );
-			}
-		}
-		return array_values(
-			array_filter(
-				$entries,
-				function ( $entry ) {
-					return null !== $entry;
-				}
-			)
-		);
 	}
 
 	/**
