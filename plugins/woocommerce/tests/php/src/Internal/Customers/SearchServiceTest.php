@@ -112,29 +112,32 @@ class SearchServiceTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Input without a valid email matches no users, even when blank billing emails are stored.
+	 * @testdox Input without a valid email matches no users, even when blank or invalid billing emails are stored.
 	 *
 	 * @testWith [true, []]
 	 *           [true, [""]]
 	 *           [true, ["not-an-email"]]
+	 *           [true, ["alice@%-example.com"], "alice@-example.com"]
 	 *           [false, []]
 	 *           [false, [""]]
 	 *           [false, ["not-an-email"]]
+	 *           [false, ["alice@%-example.com"], "alice@-example.com"]
 	 *
-	 * @param bool     $hpos_enabled Whether HPOS is enabled.
-	 * @param string[] $emails       Emails to search for.
+	 * @param bool     $hpos_enabled         Whether HPOS is enabled.
+	 * @param string[] $emails               Emails to search for.
+	 * @param string   $stored_billing_email Billing email stored for the customer and order.
 	 */
-	public function test_find_user_ids_by_billing_email_without_valid_emails( bool $hpos_enabled, array $emails ): void {
+	public function test_find_user_ids_by_billing_email_without_valid_emails( bool $hpos_enabled, array $emails, string $stored_billing_email = '' ): void {
 		global $wpdb;
 		$this->toggle_cot_feature_and_usage( $hpos_enabled );
 
 		$customer = $this->create_customer( 'customer1', '', 'customer1@example.com' );
 		if ( $hpos_enabled ) {
-			// Saving an order fills a blank billing email from the account, so blank it directly.
+			// Saving an order fills a blank billing email from the account, so set it directly.
 			$order = $this->create_order_for( $customer );
-			$wpdb->update( OrdersTableDataStore::get_orders_table_name(), array( 'billing_email' => '' ), array( 'id' => $order->get_id() ) );
+			$wpdb->update( OrdersTableDataStore::get_orders_table_name(), array( 'billing_email' => $stored_billing_email ), array( 'id' => $order->get_id() ) );
 		}
-		update_user_meta( $customer->get_id(), 'billing_email', '' );
+		update_user_meta( $customer->get_id(), 'billing_email', $stored_billing_email );
 
 		$this->assertSame( array(), $this->service->find_user_ids_by_billing_email_for_coupons_usage_lookup( $emails ) );
 
