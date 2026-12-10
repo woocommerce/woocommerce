@@ -12,7 +12,7 @@ import {
 	disableEmailEditor,
 } from './helpers/enable-email-editor-feature';
 import { accessTheEmailEditor } from '../../utils/email';
-import { locks } from '../../fixtures/fixtures';
+import { locks, tags } from '../../fixtures/fixtures';
 
 /**
  * Confirms the "used by multiple emails" warning.
@@ -42,7 +42,7 @@ function getOpenPostType( page: Page ) {
 
 test.describe(
 	'WooCommerce Email Editor template areas',
-	{ lock: locks.EMAIL_FEATURE_FLAGS },
+	{ tag: [ tags.GUTENBERG ], lock: locks.EMAIL_FEATURE_FLAGS },
 	() => {
 		test.use( { storageState: ADMIN_STATE_PATH } );
 

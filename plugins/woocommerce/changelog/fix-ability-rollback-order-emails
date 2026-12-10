@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Don't send order emails for an order change that rolls back, such as an order an AI agent failed to create.

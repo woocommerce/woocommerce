@@ -25,7 +25,7 @@ trait ExtensibleAbilitiesTestTrait {
 	 */
 	private function isolate_extensible_abilities(): void {
 		$registries = array();
-		foreach ( array( 'resources', 'fields', 'validators', 'syncs', 'primes', 'filters' ) as $name ) {
+		foreach ( array( 'resources', 'fields', 'validators', 'after_save', 'after_complete', 'primes', 'filters' ) as $name ) {
 			$property = new \ReflectionProperty( ExtensibleAbilities::class, $name );
 			$property->setAccessible( true );
 			$registries[ $name ] = $property->getValue();
@@ -41,7 +41,7 @@ trait ExtensibleAbilitiesTestTrait {
 	/**
 	 * Turn the feature on with Core's resources registered, as a request does that starts with the feature on.
 	 *
-	 * @param callable|null $register Registers fields, validators, syncs or filters inside woocommerce_extensible_abilities_init.
+	 * @param callable|null $register Registers fields, validators, save callbacks or filters inside woocommerce_extensible_abilities_init.
 	 */
 	private function enable_extensible_abilities( ?callable $register = null ): void {
 		$this->isolate_extensible_abilities();

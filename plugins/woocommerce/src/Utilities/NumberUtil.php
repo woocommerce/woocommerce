@@ -56,6 +56,33 @@ final class NumberUtil {
 	}
 
 	/**
+	 * Round a money amount to the given decimals the way cart totals do: first to WooCommerce's rounding precision,
+	 * so float noise can't decide the result (4.975 calculated as 4.97499999… still rounds to 4.98), then to the decimals.
+	 *
+	 * Unlike round(), this uses wc_get_rounding_precision(), which keeps two extra digits for stores with many decimals,
+	 * instead of always rounding to WC_ROUNDING_PRECISION first. Non-numeric values count as 0.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @param mixed $val      The amount to round.
+	 * @param int   $decimals Decimals to round to.
+	 * @param int   $mode     Rounding mode for the final step, such as PHP_ROUND_HALF_UP.
+	 * @phpstan-param 1|2|3|4 $mode
+	 * @return float
+	 */
+	public static function round_amount( $val, int $decimals, int $mode = PHP_ROUND_HALF_UP ): float {
+		$val       = is_numeric( is_string( $val ) ? trim( $val ) : $val ) ? (float) $val : 0.0;
+		$precision = wc_get_rounding_precision();
+
+		// Skip the first step when the precision has no digits past the decimals, so the rounding mode still decides ties.
+		if ( $precision > $decimals ) {
+			$val = round( $val, $precision );
+		}
+
+		return round( $val, $decimals, $mode );
+	}
+
+	/**
 	 * Floor a number using the built-in `floor` function.
 	 *
 	 * @param mixed $val The value to floor.

@@ -6,7 +6,7 @@ import { createClient, WP_API_PATH } from '@woocommerce/e2e-utils-playwright';
 /**
  * Internal dependencies
  */
-import { expect, request, test, locks } from '../../fixtures/fixtures';
+import { expect, request, test, locks, tags } from '../../fixtures/fixtures';
 import { ADMIN_STATE_PATH } from '../../playwright.config';
 import {
 	deleteEmailPost,
@@ -31,7 +31,7 @@ const getSiteTitle = async ( baseURL: string ): Promise< string > => {
 
 test.describe(
 	'WooCommerce Email Editor site identity blocks',
-	{ lock: locks.EMAIL_FEATURE_FLAGS },
+	{ tag: [ tags.GUTENBERG ], lock: locks.EMAIL_FEATURE_FLAGS },
 	() => {
 		test.use( { storageState: ADMIN_STATE_PATH } );
 

@@ -105,7 +105,7 @@ describe( 'DiscoverTools component', () => {
 			).toBeInTheDocument();
 		} );
 
-		it( 'should render `direct_install: false` plugins with "View details" button', () => {
+		it( 'should render `direct_install: false` plugins with "Get extension" button', () => {
 			(
 				useRecommendedPluginsWithoutChannels as jest.Mock
 			 ).mockReturnValue( {
@@ -134,12 +134,14 @@ describe( 'DiscoverTools component', () => {
 			} );
 			render( <DiscoverTools /> );
 
-			// Assert that we have the CRM tab, plugin name, and "View details" button.
+			// Assert that we have the CRM tab, plugin name, and "Get extension" button.
 			expect( screen.getByText( 'CRM' ) ).toBeInTheDocument();
 			expect(
 				screen.getByText( 'WooCommerce Zapier' )
 			).toBeInTheDocument();
-			expect( screen.getByText( 'View details' ) ).toBeInTheDocument();
+			expect(
+				screen.getByRole( 'link', { name: 'Get extension' } )
+			).toBeInTheDocument();
 		} );
 	} );
 } );

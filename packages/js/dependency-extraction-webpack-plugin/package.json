@@ -35,7 +35,6 @@
 		"@woocommerce/eslint-config": "workspace:*",
 		"eslint": "catalog:tooling",
 		"jest": "catalog:tooling",
-		"rimraf": "catalog:tooling",
 		"ts-jest": "catalog:tooling",
 		"typescript": "catalog:tooling",
 		"webpack": "catalog:tooling",

@@ -611,9 +611,6 @@ importers:
       lint-staged:
         specifier: 17.6.2
         version: 17.6.2
-      mkdirp:
-        specifier: ^1.0.4
-        version: 1.0.4
       moment:
         specifier: ^2.29.4
         version: 2.31.0
@@ -681,9 +678,6 @@ importers:
       react-dom:
         specifier: 18.3.x
         version: 18.3.1(react@18.3.1)
-      rimraf:
-        specifier: catalog:tooling
-        version: 5.0.5
       ts-jest:
         specifier: catalog:tooling
         version: 29.4.15(@babel/core@7.29.7(supports-color@10.2.2))(@jest/transform@30.5.2(supports-color@10.2.2))(@jest/types@30.5.1)(babel-jest@30.5.2(@babel/core@7.29.7(supports-color@10.2.2))(supports-color@10.2.2))(esbuild@0.28.2)(jest-util@30.5.1)(jest@30.5.2(@types/node@24.12.2)(babel-plugin-macros@3.1.0)(node-notifier@8.0.2)(supports-color@10.2.2)(ts-node@10.9.2(@swc/core@1.15.24)(@types/node@24.12.2)(typescript@5.7.3)))(typescript@5.7.3)
@@ -922,9 +916,6 @@ importers:
       redux:
         specifier: 4.2.1
         version: 4.2.1
-      rimraf:
-        specifier: catalog:tooling
-        version: 5.0.5
       sass-loader:
         specifier: catalog:tooling
         version: 10.5.2(cssnano@6.1.2(postcss@8.5.26))(esbuild@0.27.7)(postcss@8.5.26)(sass@1.69.5)(webpack-cli@5.1.4)(webpack-dev-server@6.1.0)(webpack@5.112.2)
@@ -975,9 +966,6 @@ importers:
       jest-environment-jsdom:
         specifier: catalog:tooling
         version: 30.5.2(supports-color@10.2.2)
-      rimraf:
-        specifier: catalog:tooling
-        version: 5.0.5
       ts-jest:
         specifier: catalog:tooling
         version: 29.4.15(@babel/core@7.29.7(supports-color@10.2.2))(@jest/transform@30.5.2(supports-color@10.2.2))(@jest/types@30.5.1)(babel-jest@30.5.2(@babel/core@7.29.7(supports-color@10.2.2))(supports-color@10.2.2))(esbuild@0.28.2)(jest-util@30.5.1)(jest@30.5.2(@types/node@24.12.2)(babel-plugin-macros@3.1.0)(node-notifier@8.0.2)(supports-color@10.2.2)(ts-node@10.9.2(@swc/core@1.15.24)(@types/node@24.12.2)(typescript@5.7.3)))(typescript@5.7.3)
@@ -1033,9 +1021,6 @@ importers:
       jest-environment-jsdom:
         specifier: catalog:tooling
         version: 30.5.2(supports-color@10.2.2)
-      rimraf:
-        specifier: catalog:tooling
-        version: 5.0.5
       ts-jest:
         specifier: catalog:tooling
         version: 29.4.15(@babel/core@7.29.7(supports-color@10.2.2))(@jest/transform@30.5.2(supports-color@10.2.2))(@jest/types@30.5.1)(babel-jest@30.5.2(@babel/core@7.29.7(supports-color@10.2.2))(supports-color@10.2.2))(esbuild@0.28.2)(jest-util@30.5.1)(jest@30.5.2(@types/node@24.12.2)(babel-plugin-macros@3.1.0)(node-notifier@8.0.2)(supports-color@10.2.2)(ts-node@10.9.2(@swc/core@1.15.24)(@types/node@24.12.2)(typescript@5.7.3)))(typescript@5.7.3)
@@ -1124,9 +1109,6 @@ importers:
       react-dom:
         specifier: 18.3.x
         version: 18.3.1(react@18.3.1)
-      rimraf:
-        specifier: catalog:tooling
-        version: 5.0.5
       sass-loader:
         specifier: catalog:tooling
         version: 10.5.2(cssnano@6.1.2(postcss@8.5.26))(esbuild@0.27.7)(postcss@8.5.26)(sass@1.69.5)(webpack-cli@5.1.4)(webpack-dev-server@6.1.0)(webpack@5.112.2)
@@ -1254,9 +1236,6 @@ importers:
       react-dom:
         specifier: 18.3.x
         version: 18.3.1(react@18.3.1)
-      rimraf:
-        specifier: catalog:tooling
-        version: 5.0.5
       ts-jest:
         specifier: catalog:tooling
         version: 29.4.15(@babel/core@7.29.7(supports-color@10.2.2))(@jest/transform@30.5.2(supports-color@10.2.2))(@jest/types@30.5.1)(babel-jest@30.5.2(@babel/core@7.29.7(supports-color@10.2.2))(supports-color@10.2.2))(esbuild@0.27.7)(jest-util@30.5.1)(jest@30.5.2(@types/node@24.12.2)(babel-plugin-macros@3.1.0)(node-notifier@8.0.2)(supports-color@10.2.2)(ts-node@10.9.2(@swc/core@1.15.24)(@types/node@24.12.2)(typescript@5.7.3)))(typescript@5.7.3)
@@ -1324,9 +1303,6 @@ importers:
       jest-environment-jsdom:
         specifier: catalog:tooling
         version: 30.5.2(supports-color@10.2.2)
-      rimraf:
-        specifier: catalog:tooling
-        version: 5.0.5
       ts-jest:
         specifier: catalog:tooling
         version: 29.4.15(@babel/core@7.29.7(supports-color@10.2.2))(@jest/transform@30.5.2(supports-color@10.2.2))(@jest/types@30.5.1)(babel-jest@30.5.2(@babel/core@7.29.7(supports-color@10.2.2))(supports-color@10.2.2))(esbuild@0.28.2)(jest-util@30.5.1)(jest@30.5.2(@types/node@24.12.2)(babel-plugin-macros@3.1.0)(node-notifier@8.0.2)(supports-color@10.2.2)(ts-node@10.9.2(@swc/core@1.15.24)(@types/node@24.12.2)(typescript@5.7.3)))(typescript@5.7.3)
@@ -1352,9 +1328,6 @@ importers:
       jest:
         specifier: catalog:tooling
         version: 30.5.2(@types/node@24.12.2)(babel-plugin-macros@3.1.0)(node-notifier@8.0.2)(supports-color@10.2.2)(ts-node@10.9.2(@swc/core@1.15.24)(@types/node@24.12.2)(typescript@5.7.3))
-      rimraf:
-        specifier: catalog:tooling
-        version: 5.0.5
       ts-jest:
         specifier: catalog:tooling
         version: 29.4.15(@babel/core@7.29.7(supports-color@10.2.2))(@jest/transform@30.5.2(supports-color@10.2.2))(@jest/types@30.5.1)(babel-jest@30.5.2(@babel/core@7.29.7(supports-color@10.2.2))(supports-color@10.2.2))(esbuild@0.27.7)(jest-util@30.5.1)(jest@30.5.2(@types/node@24.12.2)(babel-plugin-macros@3.1.0)(node-notifier@8.0.2)(supports-color@10.2.2)(ts-node@10.9.2(@swc/core@1.15.24)(@types/node@24.12.2)(typescript@5.7.3)))(typescript@5.7.3)
@@ -1588,9 +1561,6 @@ importers:
       react-dom:
         specifier: 18.3.x
         version: 18.3.1(react@18.3.1)
-      rimraf:
-        specifier: catalog:tooling
-        version: 5.0.5
       stylelint:
         specifier: catalog:tooling
         version: 16.26.1(supports-color@10.2.2)(typescript@5.7.3)
@@ -1631,9 +1601,6 @@ importers:
       eslint:
         specifier: catalog:tooling
         version: 10.7.0(jiti@2.6.1)(supports-color@10.2.2)
-      rimraf:
-        specifier: catalog:tooling
-        version: 5.0.5
       typescript:
         specifier: catalog:tooling
         version: 5.7.3
@@ -1737,9 +1704,6 @@ importers:
       react-dom:
         specifier: 18.3.x
         version: 18.3.1(react@18.3.1)
-      rimraf:
-        specifier: catalog:tooling
-        version: 5.0.5
       sass-loader:
         specifier: catalog:tooling
         version: 10.5.2(cssnano@6.1.2(postcss@8.5.26))(esbuild@0.27.7)(postcss@8.5.26)(sass@1.69.5)(webpack-cli@5.1.4)(webpack-dev-server@6.1.0)(webpack@5.112.2)
@@ -1816,9 +1780,6 @@ importers:
       jest-environment-jsdom:
         specifier: catalog:tooling
         version: 30.5.2(supports-color@10.2.2)
-      rimraf:
-        specifier: catalog:tooling
-        version: 5.0.5
       ts-jest:
         specifier: catalog:tooling
         version: 29.4.15(@babel/core@7.29.7(supports-color@10.2.2))(@jest/transform@30.5.2(supports-color@10.2.2))(@jest/types@30.5.1)(babel-jest@30.5.2(@babel/core@7.29.7(supports-color@10.2.2))(supports-color@10.2.2))(esbuild@0.28.2)(jest-util@30.5.1)(jest@30.5.2(@types/node@24.12.2)(babel-plugin-macros@3.1.0)(node-notifier@8.0.2)(supports-color@10.2.2)(ts-node@10.9.2(@swc/core@1.15.24)(@types/node@24.12.2)(typescript@5.7.3)))(typescript@5.7.3)
@@ -1859,9 +1820,6 @@ importers:
       jest-environment-jsdom:
         specifier: catalog:tooling
         version: 30.5.2(supports-color@10.2.2)
-      rimraf:
-        specifier: catalog:tooling
-        version: 5.0.5
       ts-jest:
         specifier: catalog:tooling
         version: 29.4.15(@babel/core@7.29.7(supports-color@10.2.2))(@jest/transform@30.5.2(supports-color@10.2.2))(@jest/types@30.5.1)(babel-jest@30.5.2(@babel/core@7.29.7(supports-color@10.2.2))(supports-color@10.2.2))(esbuild@0.28.2)(jest-util@30.5.1)(jest@30.5.2(@types/node@24.12.2)(babel-plugin-macros@3.1.0)(node-notifier@8.0.2)(supports-color@10.2.2)(ts-node@10.9.2(@swc/core@1.15.24)(@types/node@24.12.2)(typescript@5.7.3)))(typescript@5.7.3)
@@ -2029,9 +1987,6 @@ importers:
       resize-observer-polyfill:
         specifier: 1.5.1
         version: 1.5.1
-      rimraf:
-        specifier: catalog:tooling
-        version: 5.0.5
       ts-jest:
         specifier: catalog:tooling
         version: 29.4.15(@babel/core@7.29.7(supports-color@10.2.2))(@jest/transform@30.5.2(supports-color@10.2.2))(@jest/types@30.5.1)(babel-jest@30.5.2(@babel/core@7.29.7(supports-color@10.2.2))(supports-color@10.2.2))(esbuild@0.27.7)(jest-util@30.5.1)(jest@30.5.2(@types/node@24.12.2)(babel-plugin-macros@3.1.0)(node-notifier@8.0.2)(supports-color@10.2.2)(ts-node@10.9.2(@swc/core@1.15.24)(@types/node@24.12.2)(typescript@5.7.3)))(typescript@5.7.3)
@@ -2099,9 +2054,6 @@ importers:
       react-dom:
         specifier: 18.3.x
         version: 18.3.1(react@18.3.1)
-      rimraf:
-        specifier: catalog:tooling
-        version: 5.0.5
       ts-jest:
         specifier: catalog:tooling
         version: 29.4.15(@babel/core@7.29.7(supports-color@10.2.2))(@jest/transform@30.5.2(supports-color@10.2.2))(@jest/types@30.5.1)(babel-jest@30.5.2(@babel/core@7.29.7(supports-color@10.2.2))(supports-color@10.2.2))(esbuild@0.28.2)(jest-util@30.5.1)(jest@30.5.2(@types/node@24.12.2)(babel-plugin-macros@3.1.0)(node-notifier@8.0.2)(supports-color@10.2.2)(ts-node@10.9.2(@swc/core@1.15.24)(@types/node@24.12.2)(typescript@5.7.3)))(typescript@5.7.3)
@@ -2154,9 +2106,6 @@ importers:
       redux:
         specifier: ^4.2.1
         version: 4.2.1
-      rimraf:
-        specifier: catalog:tooling
-        version: 5.0.5
       ts-jest:
         specifier: catalog:tooling
         version: 29.4.15(@babel/core@7.29.7(supports-color@10.2.2))(@jest/transform@30.5.2(supports-color@10.2.2))(@jest/types@30.5.1)(babel-jest@30.5.2(@babel/core@7.29.7(supports-color@10.2.2))(supports-color@10.2.2))(esbuild@0.28.2)(jest-util@30.5.1)(jest@30.5.2(@types/node@24.12.2)(babel-plugin-macros@3.1.0)(node-notifier@8.0.2)(supports-color@10.2.2)(ts-node@10.9.2(@swc/core@1.15.24)(@types/node@24.12.2)(typescript@5.7.3)))(typescript@5.7.3)
@@ -2200,9 +2149,6 @@ importers:
       jest-environment-jsdom:
         specifier: catalog:tooling
         version: 30.5.2(supports-color@10.2.2)
-      rimraf:
-        specifier: catalog:tooling
-        version: 5.0.5
       ts-jest:
         specifier: catalog:tooling
         version: 29.4.15(@babel/core@7.29.7(supports-color@10.2.2))(@jest/transform@30.5.2(supports-color@10.2.2))(@jest/types@30.5.1)(babel-jest@30.5.2(@babel/core@7.29.7(supports-color@10.2.2))(supports-color@10.2.2))(esbuild@0.28.2)(jest-util@30.5.1)(jest@30.5.2(@types/node@24.12.2)(babel-plugin-macros@3.1.0)(node-notifier@8.0.2)(supports-color@10.2.2)(ts-node@10.9.2(@swc/core@1.15.24)(@types/node@24.12.2)(typescript@5.7.3)))(typescript@5.7.3)
@@ -2285,9 +2231,6 @@ importers:
       postcss-loader:
         specifier: catalog:tooling
         version: 4.3.0(cssnano@6.1.2(postcss@8.5.26))(esbuild@0.27.7)(postcss@8.5.26)(webpack-cli@5.1.4)(webpack-dev-server@6.1.0)(webpack@5.112.2)
-      rimraf:
-        specifier: catalog:tooling
-        version: 5.0.5
       sass-loader:
         specifier: catalog:tooling
         version: 10.5.2(cssnano@6.1.2(postcss@8.5.26))(esbuild@0.27.7)(postcss@8.5.26)(sass@1.69.5)(webpack-cli@5.1.4)(webpack-dev-server@6.1.0)(webpack@5.112.2)
@@ -2355,9 +2298,6 @@ importers:
       jest-environment-jsdom:
         specifier: catalog:tooling
         version: 30.5.2(supports-color@10.2.2)
-      rimraf:
-        specifier: catalog:tooling
-        version: 5.0.5
       ts-jest:
         specifier: catalog:tooling
         version: 29.4.15(@babel/core@7.29.7(supports-color@10.2.2))(@jest/transform@30.5.2(supports-color@10.2.2))(@jest/types@30.5.1)(babel-jest@30.5.2(@babel/core@7.29.7(supports-color@10.2.2))(supports-color@10.2.2))(esbuild@0.28.2)(jest-util@30.5.1)(jest@30.5.2(@types/node@24.12.2)(babel-plugin-macros@3.1.0)(node-notifier@8.0.2)(supports-color@10.2.2)(ts-node@10.9.2(@swc/core@1.15.24)(@types/node@24.12.2)(typescript@5.7.3)))(typescript@5.7.3)
@@ -2398,9 +2338,6 @@ importers:
       jest-environment-jsdom:
         specifier: catalog:tooling
         version: 30.5.2(supports-color@10.2.2)
-      rimraf:
-        specifier: catalog:tooling
-        version: 5.0.5
       ts-jest:
         specifier: catalog:tooling
         version: 29.4.15(@babel/core@7.29.7(supports-color@10.2.2))(@jest/transform@30.5.2(supports-color@10.2.2))(@jest/types@30.5.1)(babel-jest@30.5.2(@babel/core@7.29.7(supports-color@10.2.2))(supports-color@10.2.2))(esbuild@0.28.2)(jest-util@30.5.1)(jest@30.5.2(@types/node@24.12.2)(babel-plugin-macros@3.1.0)(node-notifier@8.0.2)(supports-color@10.2.2)(ts-node@10.9.2(@swc/core@1.15.24)(@types/node@24.12.2)(typescript@5.7.3)))(typescript@5.7.3)
@@ -2465,9 +2402,6 @@ importers:
       react-dom:
         specifier: 18.3.x
         version: 18.3.1(react@18.3.1)
-      rimraf:
-        specifier: catalog:tooling
-        version: 5.0.5
       stylelint:
         specifier: catalog:tooling
         version: 16.26.1(supports-color@10.2.2)(typescript@5.7.3)
@@ -2514,9 +2448,6 @@ importers:
       jest-environment-jsdom:
         specifier: catalog:tooling
         version: 30.5.2(supports-color@10.2.2)
-      rimraf:
-        specifier: catalog:tooling
-        version: 5.0.5
       ts-jest:
         specifier: catalog:tooling
         version: 29.4.15(@babel/core@7.29.7(supports-color@10.2.2))(@jest/transform@30.5.2(supports-color@10.2.2))(@jest/types@30.5.1)(babel-jest@30.5.2(@babel/core@7.29.7(supports-color@10.2.2))(supports-color@10.2.2))(esbuild@0.28.2)(jest-util@30.5.1)(jest@30.5.2(@types/node@24.12.2)(babel-plugin-macros@3.1.0)(node-notifier@8.0.2)(supports-color@10.2.2)(ts-node@10.9.2(@swc/core@1.15.24)(@types/node@24.12.2)(typescript@5.7.3)))(typescript@5.7.3)
@@ -2535,9 +2466,6 @@ importers:
       '@wordpress/env':
         specifier: catalog:tooling
         version: 12.0.0(@types/node@24.12.2)(supports-color@10.2.2)
-      rimraf:
-        specifier: catalog:tooling
-        version: 5.0.5
 
   packages/php/extension-tooling: {}
 
@@ -3322,9 +3250,6 @@ importers:
       replace:
         specifier: ^1.2.2
         version: 1.2.2
-      rimraf:
-        specifier: catalog:tooling
-        version: 5.0.5
       rtlcss:
         specifier: 4.3.x
         version: 4.3.0
@@ -16214,11 +16139,6 @@ packages:
 
   mkdirp@0.5.6:
     resolution: {integrity: sha512-FP+p8RB8OWpF3YZBCrP5gtADmtXApB5AMLn+vdyA+PyxCjrCs00mjyUozssO33cwDeT3wNGdLxJ5M//YqtHAJw==}
-    hasBin: true
-
-  mkdirp@1.0.4:
-    resolution: {integrity: sha512-vVqVZQyf3WLx2Shd0qJ9xuvqgAyKPLAiqITEtqW0oIUjzo3PePDd6fW9iFz30ef7Ysp/oiWqbhszeGWW2T6Gzw==}
-    engines: {node: '>=10'}
     hasBin: true
 
   modern-tar@0.8.6:
@@ -40138,8 +40058,6 @@ snapshots:
   mkdirp@0.5.6:
     dependencies:
       minimist: 1.2.8
-
-  mkdirp@1.0.4: {}
 
   modern-tar@0.8.6: {}
 

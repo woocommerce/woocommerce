@@ -588,6 +588,207 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should set and clear a variation's featured image directly or through its parent while preserving its gallery.
+	 */
+	public function test_edit_variation_featured_image(): void {
+		$parent_image = $this->create_image( 'shirt.jpg' );
+		$blue_image   = $this->create_image( 'blue.jpg' );
+		$gallery      = $this->create_image( 'back.jpg' );
+		$created      = $this->execute(
+			'woocommerce/product-create',
+			array(
+				'type'              => 'variable',
+				'name'              => 'Shirt',
+				'featured_image_id' => $parent_image,
+				'attributes'        => array(
+					array(
+						'name'    => 'Color',
+						'options' => array( 'Blue' ),
+					),
+				),
+				'variations'        => array(
+					array(
+						'attributes'        => array(
+							array(
+								'name'   => 'Color',
+								'option' => 'Blue',
+							),
+						),
+						'featured_image_id' => $blue_image,
+					),
+				),
+			)
+		);
+		$variation_id = $created['variations'][0]['id'];
+		$this->assertSame( $blue_image, $created['variations'][0]['featured_image']['id'] );
+
+		$variation = wc_get_product( $variation_id );
+		$variation->set_gallery_image_ids( array( $gallery ) );
+		$variation->save();
+		$updated = $this->execute(
+			'woocommerce/product-update',
+			array(
+				'id'            => $variation_id,
+				'regular_price' => '10',
+			)
+		);
+		$this->assertSame( $blue_image, $updated['product']['featured_image']['id'] );
+
+		$cleared = $this->execute(
+			'woocommerce/product-update',
+			array(
+				'id'         => $created['product']['id'],
+				'variations' => array(
+					array(
+						'id'                => $variation_id,
+						'featured_image_id' => 0,
+					),
+				),
+			)
+		);
+		$this->assertArrayNotHasKey( 'featured_image', $cleared['variations'][0] );
+		$this->assertSame( array( $gallery ), array_column( $cleared['variations'][0]['images'], 'id' ) );
+		$this->assertSame( $parent_image, (int) wc_get_product( $variation_id )->get_image_id() );
+
+		$updated = $this->execute(
+			'woocommerce/product-update',
+			array(
+				'id'                => $variation_id,
+				'featured_image_id' => $parent_image,
+			)
+		);
+		$this->assertSame( $parent_image, $updated['product']['featured_image']['id'], 'A variation can explicitly select the same image as its parent.' );
+		$this->assertSame( array( $gallery ), array_column( $this->query_product( $variation_id )['images'], 'id' ) );
+	}
+
+	/**
+	 * @testdox Should require read access to newly assigned product or variation images.
+	 */
+	public function test_image_writes_require_read_access_to_the_attachment(): void {
+		$featured  = $this->create_image( 'front.jpg' );
+		$gallery   = $this->create_image( 'back.jpg' );
+		$private   = self::factory()->attachment->create_object(
+			array(
+				'file'           => 'private.jpg',
+				'post_mime_type' => 'image/jpeg',
+				'post_status'    => 'private',
+				'post_author'    => self::$administrator_id,
+			)
+		);
+		$parent    = WC_Helper_Product::create_variation_product();
+		$variation = wc_get_product( $parent->get_children()[0] );
+		foreach ( array( $parent, $variation ) as $product ) {
+			$product->set_image_id( $featured );
+			$product->set_gallery_image_ids( array( $gallery ) );
+			$product->save();
+		}
+
+		$manager = self::factory()->user->create_and_get( array( 'role' => 'shop_manager' ) );
+		$manager->add_cap( 'read_private_posts', false );
+		wp_set_current_user( $manager->ID );
+		$this->assertTrue( current_user_can( 'edit_post', $parent->get_id() ) );
+		$this->assertFalse( current_user_can( 'read_post', $private ) );
+		$this->assertTrue( current_user_can( 'read_post', $gallery ) );
+
+		$parent_input     = array( 'id' => $parent->get_id() );
+		$variation_input  = array( 'id' => $variation->get_id() );
+		$restricted_field = array( 'featured_image_id' => $private );
+		$inputs           = array(
+			$variation_input + $restricted_field,
+			$parent_input + array( 'variations' => array( $variation_input + $restricted_field ) ),
+			$parent_input + $restricted_field,
+			$parent_input + array( 'images' => array( $featured, $private ) ),
+		);
+		foreach ( $inputs as $input ) {
+			$result = wp_get_ability( 'woocommerce/product-update' )->execute( $input );
+			$this->assertWPError( $result );
+			$this->assertSame( 'woocommerce_ability_product_image_invalid', $result->get_error_code() );
+		}
+		foreach ( array( $parent, $variation ) as $product ) {
+			$stored = wc_get_product( $product->get_id() );
+			$this->assertSame( $featured, (int) $stored->get_image_id( 'edit' ) );
+			$this->assertSame( array( $gallery ), array_map( 'intval', $stored->get_gallery_image_ids( 'edit' ) ) );
+		}
+
+		$updated = $this->execute( 'woocommerce/product-update', $variation_input + array( 'featured_image_id' => $gallery ) );
+		$this->assertSame( $gallery, $updated['product']['featured_image']['id'] );
+		$cleared = $this->execute( 'woocommerce/product-update', $variation_input + array( 'featured_image_id' => 0 ) );
+		$this->assertArrayNotHasKey( 'featured_image', $cleared['product'] );
+		$this->assertSame( array( $gallery ), array_column( $cleared['product']['images'], 'id' ) );
+	}
+
+	/**
+	 * @testdox A product editor can reorder or swap images already assigned to the same product.
+	 */
+	public function test_existing_image_permissions_are_scoped_to_the_product(): void {
+		$parent = WC_Helper_Product::create_variation_product();
+		$parent->set_status( 'draft' );
+		$parent->save();
+
+		$attachment = array(
+			'post_mime_type' => 'image/jpeg',
+			'post_parent'    => $parent->get_id(),
+			'post_status'    => 'inherit',
+			'post_author'    => self::$administrator_id,
+		);
+		$featured   = self::factory()->attachment->create_object( array( 'file' => 'featured.jpg' ) + $attachment );
+		$gallery    = self::factory()->attachment->create_object( array( 'file' => 'gallery.jpg' ) + $attachment );
+		$public     = $this->create_image( 'public.jpg' );
+		$parent->set_image_id( $featured );
+		$parent->set_gallery_image_ids( array( $gallery, $public ) );
+		$parent->save();
+
+		$manager = self::factory()->user->create_and_get( array( 'role' => 'shop_manager' ) );
+		$manager->add_cap( 'edit_others_posts', false );
+		wp_set_current_user( $manager->ID );
+		$this->assertTrue( current_user_can( 'edit_post', $parent->get_id() ) );
+		$this->assertFalse( current_user_can( 'read_post', $featured ) );
+		$this->assertFalse( current_user_can( 'read_post', $gallery ) );
+
+		$input     = array( 'id' => $parent->get_id() );
+		$product   = $this->query_product( $parent->get_id() );
+		$reordered = array_reverse( array_column( $product['images'], 'id' ) );
+		$this->execute(
+			'woocommerce/product-update',
+			$input + array(
+				'featured_image_id' => $product['featured_image']['id'],
+				'images'            => $reordered,
+			)
+		);
+		$stored = wc_get_product( $parent->get_id() );
+		$this->assertSame( $featured, (int) $stored->get_image_id( 'edit' ) );
+		$this->assertSame( array( $public, $gallery ), array_map( 'intval', $stored->get_gallery_image_ids( 'edit' ) ) );
+
+		$variation_id = $parent->get_children()[0];
+		$variation    = wc_get_product( $variation_id );
+		$this->assertSame( $featured, (int) $variation->get_image_id() );
+		$this->assertSame( 0, (int) $variation->get_image_id( 'edit' ) );
+		$child_input = array(
+			'id'                => $variation_id,
+			'featured_image_id' => $featured,
+		);
+		foreach ( array(
+			$child_input,
+			$input + array( 'variations' => array( $child_input ) ),
+		) as $update ) {
+			$result = wp_get_ability( 'woocommerce/product-update' )->execute( $update );
+			$this->assertWPError( $result );
+			$this->assertSame( 'woocommerce_ability_product_image_invalid', $result->get_error_code() );
+		}
+
+		$this->execute(
+			'woocommerce/product-update',
+			$input + array(
+				'featured_image_id' => $gallery,
+				'images'            => array( $public, $featured ),
+			)
+		);
+		$stored = wc_get_product( $parent->get_id() );
+		$this->assertSame( $gallery, (int) $stored->get_image_id( 'edit' ) );
+		$this->assertSame( array( $public, $featured ), array_map( 'intval', $stored->get_gallery_image_ids( 'edit' ) ) );
+	}
+
+	/**
 	 * @testdox Should set and read back the GTIN of a product and of its variations.
 	 */
 	public function test_global_unique_id_round_trips(): void {
