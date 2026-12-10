@@ -1,6 +1,6 @@
 <?php
 /**
- * The staged mark of an order or an order item, and the staged hooks that fire while it is set.
+ * The staged mark of an order or an order item, which decides whether the order hooks fire under their staged names.
  *
  * @package WooCommerce\Traits
  */
@@ -15,7 +15,7 @@ if ( ! defined( 'ABSPATH' ) ) {
  * Trait WC_Order_Staged_Hooks.
  *
  * An order ability marks the order before it stages a change in memory, and removes the mark right before the save.
- * While the mark is set, the order and its items fire the staged twin of each order hook instead of its usual name.
+ * While the mark is set, the order and its items fire the staged twin of each order action that runs before the save, woocommerce_staged_ followed by the rest of the usual name, instead of the usual name.
  *
  * @since 11.5.0
  */
@@ -55,33 +55,6 @@ trait WC_Order_Staged_Hooks {
 	 */
 	public function is_staged(): bool {
 		return $this->staged;
-	}
-
-	/**
-	 * Fire an order action. Outside a staged change the name fires as before. On a staged order its staged twin
-	 * fires instead, with the same arguments: woocommerce_staged_ followed by the rest of the name, for example
-	 * woocommerce_staged_order_after_calculate_totals.
-	 *
-	 * Contract of a staged action: it fires on an order in memory that is not saved yet. A listener changes the
-	 * order in memory only. It does not save the order, write to the database, charge, send, or read the order from
-	 * the database. That work belongs after the save, for example in woocommerce_after_order_object_save.
-	 *
-	 * @param string $name    Action name outside a staged change. It starts with woocommerce_.
-	 * @param mixed  ...$args Action arguments.
-	 */
-	protected function do_staged_action( string $name, ...$args ): void {
-		// phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment -- The caller documents both names.
-		do_action( $this->is_staged() ? self::staged_hook_name( $name ) : $name, ...$args );
-	}
-
-	/**
-	 * The staged twin of an order hook name.
-	 *
-	 * @param string $name Hook name. It starts with woocommerce_.
-	 * @return string
-	 */
-	protected static function staged_hook_name( string $name ): string {
-		return 'woocommerce_staged_' . substr( $name, strlen( 'woocommerce_' ) );
 	}
 
 	/**

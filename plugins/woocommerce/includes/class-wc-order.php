@@ -223,16 +223,25 @@ class WC_Order extends WC_Abstract_Order {
 	 * @return array{note: string, transaction_id: string}|null The payment note and the transaction ID, or null when the status does not let the payment complete.
 	 */
 	private function prepare_payment_complete( $transaction_id ) {
-		/**
-		 * Fires before the payment of an order is completed. On the saving path the name is woocommerce_pre_payment_complete.
-		 * On an order staged in memory, woocommerce_staged_pre_payment_complete fires instead, with the same arguments: its listener changes the order in memory only, and does not save, write to the database, or read the order from the database.
-		 *
-		 * @param int    $order_id       Order ID.
-		 * @param string $transaction_id Transaction ID passed to payment_complete().
-		 * @since 2.1.0 As woocommerce_pre_payment_complete.
-		 * @since 11.5.0 As woocommerce_staged_pre_payment_complete.
-		 */
-		$this->do_staged_action( 'woocommerce_pre_payment_complete', $this->get_id(), $transaction_id );
+		if ( $this->is_staged() ) {
+			/**
+			 * Fires before the payment of an order is completed, on an order staged in memory that is not saved yet. A listener changes the order in memory only. It does not save, write to the database, charge, send, or read the order from the database.
+			 *
+			 * @param WC_Order $order          Order, not saved yet.
+			 * @param string   $transaction_id Transaction ID passed to payment_complete().
+			 * @since 11.5.0
+			 */
+			do_action( 'woocommerce_staged_pre_payment_complete', $this, $transaction_id );
+		} else {
+			/**
+			 * Fires before the payment of an order is completed.
+			 *
+			 * @param int    $order_id       Order ID.
+			 * @param string $transaction_id Transaction ID passed to payment_complete().
+			 * @since 2.1.0
+			 */
+			do_action( 'woocommerce_pre_payment_complete', $this->get_id(), $transaction_id );
+		}
 
 		if ( WC()->session ) {
 			WC()->session->set( 'order_awaiting_payment', false );
@@ -248,16 +257,25 @@ class WC_Order extends WC_Abstract_Order {
 		$valid_completed_statuses = apply_filters( 'woocommerce_valid_order_statuses_for_payment_complete', OrderStatus::PAYMENT_COMPLETE_STATUSES, $this );
 		if ( ! $this->has_status( $valid_completed_statuses ) ) {
 			$status = $this->get_status();
-			/**
-			 * Fires when payment completes for an order whose status does not let the payment complete. The status is the last part of the name. On the saving path the name is woocommerce_payment_complete_order_status_{status}.
-			 * On an order staged in memory, woocommerce_staged_payment_complete_order_status_{status} fires instead, with the same arguments: its listener changes the order in memory only, and does not save, write to the database, or read the order from the database.
-			 *
-			 * @param int    $order_id       Order ID.
-			 * @param string $transaction_id Transaction ID passed to payment_complete().
-			 * @since 2.1.0 As woocommerce_payment_complete_order_status_{status}.
-			 * @since 11.5.0 As woocommerce_staged_payment_complete_order_status_{status}.
-			 */
-			$this->do_staged_action( 'woocommerce_payment_complete_order_status_' . $status, $this->get_id(), $transaction_id );
+			if ( $this->is_staged() ) {
+				/**
+				 * Fires when payment completes for an order whose status does not let the payment complete. The status is the last part of the name, on an order staged in memory that is not saved yet. A listener changes the order in memory only. It does not save, write to the database, charge, send, or read the order from the database.
+				 *
+				 * @param WC_Order $order          Order, not saved yet.
+				 * @param string   $transaction_id Transaction ID passed to payment_complete().
+				 * @since 11.5.0
+				 */
+				do_action( 'woocommerce_staged_payment_complete_order_status_' . $status, $this, $transaction_id );
+			} else {
+				/**
+				 * Fires when payment completes for an order whose status does not let the payment complete. The status is the last part of the name.
+				 *
+				 * @param int    $order_id       Order ID.
+				 * @param string $transaction_id Transaction ID passed to payment_complete().
+				 * @since 2.1.0
+				 */
+				do_action( 'woocommerce_payment_complete_order_status_' . $status, $this->get_id(), $transaction_id );
+			}
 			return null;
 		}
 
@@ -439,16 +457,25 @@ class WC_Order extends WC_Abstract_Order {
 			);
 
 			if ( $manual_update ) {
-				/**
-				 * Fires for a manual status change of an order, before the change is written. On the saving path the name is woocommerce_order_edit_status.
-				 * On an order staged in memory, woocommerce_staged_order_edit_status fires instead, with the same arguments: its listener changes the order in memory only, and does not save, write to the database, or read the order from the database.
-				 *
-				 * @param int    $order_id Order ID.
-				 * @param string $status   New status, without the wc- prefix.
-				 * @since 3.0.0 As woocommerce_order_edit_status.
-				 * @since 11.5.0 As woocommerce_staged_order_edit_status.
-				 */
-				$this->do_staged_action( 'woocommerce_order_edit_status', $this->get_id(), $result['to'] );
+				if ( $this->is_staged() ) {
+					/**
+					 * Fires for a manual status change of an order, before the change is written, on an order staged in memory that is not saved yet. A listener changes the order in memory only. It does not save, write to the database, charge, send, or read the order from the database.
+					 *
+					 * @param WC_Order $order  Order, not saved yet.
+					 * @param string   $status New status, without the wc- prefix.
+					 * @since 11.5.0
+					 */
+					do_action( 'woocommerce_staged_order_edit_status', $this, $result['to'] );
+				} else {
+					/**
+					 * Fires for a manual status change of an order, before the change is written.
+					 *
+					 * @param int    $order_id Order ID.
+					 * @param string $status   New status, without the wc- prefix.
+					 * @since 3.0.0
+					 */
+					do_action( 'woocommerce_order_edit_status', $this->get_id(), $result['to'] );
+				}
 			}
 
 			$this->maybe_set_date_paid();

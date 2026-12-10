@@ -128,15 +128,24 @@ class WC_Order_Item_Fee extends WC_Order_Item {
 			$this->set_taxes( false );
 		}
 
-		/**
-		 * Fires after the taxes of a fee item are calculated. On the saving path the name is woocommerce_order_item_fee_after_calculate_taxes.
-		 * On an order staged in memory, woocommerce_staged_order_item_fee_after_calculate_taxes fires instead, with the same arguments: its listener changes the order in memory only, and does not save, write to the database, or read the order from the database.
-		 *
-		 * @param WC_Order_Item_Fee $item              Fee item.
-		 * @param array             $calculate_tax_for Tax location.
-		 * @since 11.5.0 As woocommerce_staged_order_item_fee_after_calculate_taxes.
-		 */
-		$this->do_staged_action( 'woocommerce_order_item_fee_after_calculate_taxes', $this, $calculate_tax_for );
+		if ( $this->is_staged() ) {
+			/**
+			 * Fires after the taxes of a fee item are calculated, on an order staged in memory that is not saved yet. A listener changes the order in memory only. It does not save, write to the database, charge, send, or read the order from the database.
+			 *
+			 * @param WC_Order_Item_Fee $item              Fee item.
+			 * @param array             $calculate_tax_for Tax location.
+			 * @since 11.5.0
+			 */
+			do_action( 'woocommerce_staged_order_item_fee_after_calculate_taxes', $this, $calculate_tax_for );
+		} else {
+			/**
+			 * Fires after the taxes of a fee item are calculated.
+			 *
+			 * @param WC_Order_Item_Fee $item              Fee item.
+			 * @param array             $calculate_tax_for Tax location.
+			 */
+			do_action( 'woocommerce_order_item_fee_after_calculate_taxes', $this, $calculate_tax_for );
+		}
 
 		return true;
 	}

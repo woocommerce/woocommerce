@@ -23,7 +23,7 @@ use Automattic\WooCommerce\Tests\Internal\Abilities\ExtensibleAbilitiesTestTrait
  * The boundary: an action that WooCommerce fires (the do_action() call is in a file of the plugin) while the order
  * is marked, and that is about the staged order. It is about the staged order when the code that calls do_action()
  * runs on the order or on one of its items, or when an argument of the action is the order, one of its items, the
- * order ID or an item ID. Every action inside the boundary must go through do_staged_action() and fire its staged
+ * order ID or an item ID. Every action inside the boundary must fire its staged
  * name, never its old name. There is no list.
  */
 class WC_Data_Staged_Actions_Test extends WC_Unit_Test_Case {
@@ -70,10 +70,7 @@ class WC_Data_Staged_Actions_Test extends WC_Unit_Test_Case {
 
 		$wrong = array();
 		foreach ( $hooks as $key => $hook ) {
-			if ( 'action' === $hook['type'] && $hook['inside'] && ! $hook['wrapped'] && ! $hook['getter'] ) {
-				$wrong[ $key ] = $hook;
-			}
-			if ( $hook['wrapped'] && $hook['old_name_fired'] ) {
+			if ( 'action' === $hook['type'] && $hook['inside'] && ! $hook['getter'] && 0 !== strpos( $hook['hook'], 'woocommerce_staged_' ) ) {
 				$wrong[ $key ] = $hook;
 			}
 		}
