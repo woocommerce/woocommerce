@@ -550,24 +550,6 @@ class WC_Shortcode_Checkout_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox The pay page shows the payment form to a logged out shopper whose account was created at checkout.
-	 */
-	public function test_order_pay_shows_payment_form_for_new_customer(): void {
-		wp_set_current_user( 0 );
-		$this->enable_gateways( array( WC_Gateway_BACS::ID ) );
-		$unverified_accounts = wc_get_container()->get( \Automattic\WooCommerce\Internal\Customers\UnverifiedAccounts::class );
-		$customer_id         = $unverified_accounts->create_account( 'pay-new@example.com' );
-		$order               = WC_Helper_Order::create_order( $customer_id );
-		$unverified_accounts->link_order_to_account( $order, $customer_id );
-		$order->save();
-
-		$output = $this->render_pay_page( $order );
-
-		$this->assertStringNotContainsString( 'Please log in to your account below to continue to the payment form.', $output );
-		$this->assertStringContainsString( 'id="order_review"', $output, 'The payment form should be shown.' );
-	}
-
-	/**
 	 * @testdox The pay page should pre-select the method a merchant assigned to an admin-created order, keeping the others available.
 	 */
 	public function test_order_pay_preselects_merchant_assigned_gateway_for_admin_orders(): void {

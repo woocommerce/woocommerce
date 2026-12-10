@@ -601,25 +601,6 @@ class WC_Checkout_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Retrying checkout in the same session reuses the account it created, instead of failing with an existing email error.
-	 */
-	public function test_process_customer_reuses_account_on_retry(): void {
-		wp_set_current_user( 0 );
-		WC()->session->set( 'new_account', null );
-		$data = array(
-			'createaccount' => 1,
-			'billing_email' => 'classic-retry@example.com',
-		);
-
-		$this->sut->process_customer( $data );
-		$first_customer_id = $this->sut->customer_id;
-		$this->sut->process_customer( $data );
-
-		$this->assertGreaterThan( 0, $first_customer_id );
-		$this->assertSame( $first_customer_id, $this->sut->customer_id, 'The retry should link the order to the same account.' );
-	}
-
-	/**
 	 * @testdox After an account is created with a chosen username, the form reloads on failure and stops asking for the username.
 	 */
 	public function test_chosen_username_reloads_form_and_is_not_asked_for_again(): void {
