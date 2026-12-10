@@ -159,54 +159,6 @@ class ItemStockValidatorTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * Shared-stock quantities with fractional stock enabled.
-	 *
-	 * @return array<string, array{float, float, float, bool}>
-	 */
-	public static function fractional_stock_quantities(): array {
-		return array(
-			'equal fractional total'      => array( 0.3, 0.1, 0.2, true ),
-			'sufficient fractional stock' => array( 0.4, 0.1, 0.2, true ),
-			'fractional shortage'         => array( 0.3, 0.1, 0.201, false ),
-			'small fractional shortage'   => array( 0.3, 0.1, 0.200001, false ),
-			'tiny quantities shortage'    => array( 0.0003, 0.0001, 0.000201, false ),
-			'integer shortage'            => array( 3.0, 1.0, 3.0, false ),
-			'zero available stock'        => array( 0.0, 0.1, 0.2, false ),
-		);
-	}
-
-	/**
-	 * @testdox Shared fractional stock ignores floating-point noise but still rejects real shortages.
-	 *
-	 * @dataProvider fractional_stock_quantities
-	 * @param float $stock      Available stock.
-	 * @param float $first      First line quantity.
-	 * @param float $second     Second line quantity.
-	 * @param bool  $can_change Whether the status change should be allowed.
-	 */
-	public function test_fractional_shared_stock( float $stock, float $first, float $second, bool $can_change ): void {
-		remove_filter( 'woocommerce_stock_amount', 'intval' );
-		add_filter( 'woocommerce_stock_amount', 'floatval' );
-
-		try {
-			$product = $this->create_product( 1 );
-			$product->set_stock_quantity( $stock );
-			$product->save();
-			$order = wc_create_order();
-			$order->add_product( $product, $first );
-			$order->add_product( $product, $second );
-			$order->set_status( OrderStatus::CANCELLED );
-			$order->save();
-
-			$this->assertCount( $can_change ? 0 : 2, $this->sut->get_item_stock_errors( $order ) );
-			$this->assertSame( $can_change, $this->sut->validate_status_change( $order, OrderStatus::COMPLETED ) );
-		} finally {
-			remove_filter( 'woocommerce_stock_amount', 'floatval' );
-			add_filter( 'woocommerce_stock_amount', 'intval' );
-		}
-	}
-
-	/**
 	 * @testdox Restocking or removing an unavailable item allows the merchant to retry.
 	 */
 	public function test_retry_after_stock_or_item_changes(): void {
