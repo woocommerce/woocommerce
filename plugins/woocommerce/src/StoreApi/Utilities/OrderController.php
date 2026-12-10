@@ -136,8 +136,6 @@ class OrderController {
 		$this->update_addresses_from_cart( $order );
 		$order->set_currency( get_woocommerce_currency() );
 		$order->set_prices_include_tax( wc_prices_include_tax() );
-		// A shopper who created an account at checkout stays logged out, so keep that account on the order, also after it
-		// is verified elsewhere. Checkout removes it if the shopper unticks "Create an account".
 		if ( is_user_logged_in() ) {
 			$order->set_customer_id( get_current_user_id() );
 		}
