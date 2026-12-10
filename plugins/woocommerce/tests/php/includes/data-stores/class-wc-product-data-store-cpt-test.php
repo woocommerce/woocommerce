@@ -1130,7 +1130,8 @@ class WC_Product_Data_Store_CPT_Test extends WC_Unit_Test_Case {
 		add_filter(
 			'pre_option_default_product_cat',
 			function () use ( $default_category_id ) {
-				return $default_category_id;
+				// Stored options come back from the database as strings.
+				return (string) $default_category_id;
 			}
 		);
 		$created_category_ids = null;
