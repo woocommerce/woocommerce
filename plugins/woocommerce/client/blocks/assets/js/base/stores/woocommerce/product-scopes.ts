@@ -65,11 +65,14 @@ export type ProductScope = {
 };
 
 /**
- * A scope's unsaved input, stored in `state.productScopes` under its name.
+ * A scope's unsaved input, stored in `state.productScopes` under its name. It
+ * holds only what was written or seeded, so it is not the item to add to the
+ * cart: that is the scope's `draftCartItem`.
  */
 export type ProductScopeRecord = {
 	draftCartItem: {
-		id: number;
+		/** The product, when the scope read one at its first write. */
+		id?: number | null;
 		variation?: SelectedAttributes[] | null;
 		quantity?: number;
 		[ extensionProp: string ]: unknown;
@@ -205,7 +208,7 @@ function createProductScope(
 			draftCartItem: {
 				...( id !== null && { id } ),
 				...props,
-			} as DraftRecord,
+			},
 		};
 	};
 
@@ -223,10 +226,7 @@ function createProductScope(
 		// removed, so the next page's seed does not bring it back.
 		const selection =
 			productId === getProductId() ? {} : { variation: null };
-		writeRecord( {
-			id: productId,
-			...selection,
-		} as Partial< DraftRecord > );
+		writeRecord( { id: productId, ...selection } );
 		if ( context ) {
 			Object.assign( context, { productId, ...selection } );
 		}

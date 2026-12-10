@@ -399,7 +399,7 @@ describe( 'woocommerce store – product scopes', () => {
 		it( 'reads no record for a ref that names neither a scope nor a product', () => {
 			state.productScopes = {
 				'wc:': { draftCartItem: { quantity: 4 } },
-			} as unknown as State[ 'productScopes' ];
+			};
 
 			expect(
 				state.findProductScope( { cartItemKey: 'beanie-line' } )
@@ -461,21 +461,18 @@ describe( 'woocommerce store – product scopes', () => {
 		} );
 	} );
 
-	it( 'gives drafts that addCartItem accepts as a payload', () => {
+	it( 'gives a draft whose props addCartItem accepts in a payload', () => {
 		mockContext = { productId: BEANIE, scopeName: 'form' };
 		state.productScope.draftCartItem.quantity = 2;
 
 		const { id, quantity, variation } = state.productScope.draftCartItem;
-		const payloads: AddCartItemPayload[] = [
-			state.productScopes.form.draftCartItem,
-		];
-		if ( id !== null ) {
-			payloads.push( { id, quantity, variation } );
-		}
+		const payload: AddCartItemPayload | null =
+			id === null ? null : { id, quantity, variation };
 
-		expect( payloads ).toEqual( [
-			{ id: BEANIE, quantity: 2 },
-			{ id: BEANIE, quantity: 2, variation: null },
-		] );
+		expect( payload ).toEqual( {
+			id: BEANIE,
+			quantity: 2,
+			variation: null,
+		} );
 	} );
 } );
