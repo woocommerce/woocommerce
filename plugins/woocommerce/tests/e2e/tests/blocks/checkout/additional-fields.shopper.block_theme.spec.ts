@@ -1,12 +1,17 @@
 /**
  * External dependencies
  */
-import { expect, test as base, customerFile } from '@woocommerce/e2e-utils';
+import { randomUUID } from 'crypto';
+import {
+	expect,
+	test as base,
+	enableTestPlugin,
+	guestFile,
+} from '@woocommerce/e2e-utils';
 
 /**
  * Internal dependencies
  */
-import { REGULAR_PRICED_PRODUCT_NAME } from './constants';
 import { CheckoutPage } from './checkout.page';
 
 const test = base.extend< { checkoutPageObject: CheckoutPage } >( {
@@ -21,20 +26,587 @@ const test = base.extend< { checkoutPageObject: CheckoutPage } >( {
 
 test.describe( 'Shopper → Additional Checkout Fields', () => {
 	test.describe( 'Logged in shopper', () => {
-		test.use( { storageState: customerFile } );
+		test.use( { storageState: guestFile } );
 
-		test.beforeEach( async ( { requestUtils } ) => {
-			await requestUtils.activatePlugin(
-				'woocommerce-blocks-test-additional-checkout-fields'
+		// Each test logs in as a new customer. The shared customer's cart and
+		// saved checkout values would carry over between tests, because
+		// `blocks-parallel` does not reset the database.
+		test.beforeEach( async ( { context, page, requestUtils, cleanup } ) => {
+			await enableTestPlugin( context, 'additional-checkout-fields' );
+
+			const username = `additional-fields-${ randomUUID().slice( 0, 8 ) }`;
+			const password = 'password';
+			const { id } = await requestUtils.rest< { id: number } >( {
+				method: 'POST',
+				path: 'wc/v3/customers',
+				data: {
+					username,
+					password,
+					email: `${ username }@example.com`,
+				},
+			} );
+			cleanup( () =>
+				requestUtils.rest( {
+					method: 'DELETE',
+					path: `wc/v3/customers/${ id }`,
+					params: { force: true },
+				} )
 			);
+
+			const login = await page.request.post( 'wp-login.php', {
+				form: { log: username, pwd: password },
+			} );
+			// A failed login shows the form again instead of redirecting.
+			expect( login.url() ).not.toContain( 'wp-login.php' );
+		} );
+
+		test( 'Shopper can fill in the checkout form with additional fields and can have different value for same field in shipping and billing address', async ( {
+			checkoutPageObject,
+			frontendUtils,
+			page,
+			createHiddenProduct,
+		} ) => {
+			const { id: productId } = await createHiddenProduct( {
+				name: 'Additional fields product',
+				regular_price: '20',
+			} );
+			await page.goto( `/?add-to-cart=${ productId }` );
+			await frontendUtils.goToCheckout();
+
+			await checkoutPageObject.editShippingDetails();
+			await checkoutPageObject.unsyncBillingWithShipping();
+			await checkoutPageObject.editBillingDetails();
+			await checkoutPageObject.fillInCheckoutWithTestData(
+				{},
+				{
+					contact: {
+						'Alternative Email': 'test@test.com',
+						'Enter a gift message to include in the package':
+							'This is for you!',
+						'Is this a personal purchase or a business purchase?':
+							'business',
+					},
+					address: {
+						shipping: {
+							'Government ID': '12345',
+							'Confirm government ID': '12345',
+							'How wide is your road? (optional)': 'wide',
+						},
+						billing: {
+							'Government ID': '54321',
+							'Confirm government ID': '54321',
+							'How wide is your road? (optional)': 'narrow',
+						},
+					},
+					order: {
+						'How did you hear about us?': 'Other',
+						'What is your favourite colour?': 'Blue',
+					},
+				}
+			);
+
+			await checkoutPageObject.page
+				.getByLabel( 'Would you like a free gift with your order?' )
+				.check();
+			await checkoutPageObject.page
+				.getByLabel( 'Do you want to subscribe to our newsletter?' )
+				.check();
+			await checkoutPageObject.page
+				.getByRole( 'group', {
+					name: 'Shipping address',
+				} )
+				.getByLabel( 'Can a truck fit down your road?' )
+				.check();
+
+			await checkoutPageObject.page
+				.getByRole( 'group', {
+					name: 'Billing address',
+				} )
+				.getByLabel( 'Can a truck fit down your road?' )
+				.uncheck();
+
+			await checkoutPageObject.page
+				.getByLabel( 'Test required checkbox' )
+				.check();
+
+			await checkoutPageObject.placeOrder();
+
+			expect(
+				await checkoutPageObject.verifyAdditionalFieldsDetails( [
+					[ 'Government ID', '12345' ],
+					[ 'Government ID', '54321' ],
+					[ 'What is your favourite colour?', 'Blue' ],
+					[
+						'Enter a gift message to include in the package',
+						'This is for you!',
+					],
+					[ 'Do you want to subscribe to our newsletter?', 'Yes' ],
+					[ 'Would you like a free gift with your order?', 'Yes' ],
+					[ 'Can a truck fit down your road?', 'Yes' ],
+					[ 'Can a truck fit down your road?', 'No' ],
+					[ 'How wide is your road?', 'Wide' ],
+					[ 'How wide is your road?', 'Narrow' ],
+					[
+						'Is this a personal purchase or a business purchase?',
+						'business',
+					],
+				] )
+			).toBe( true );
+
+			await frontendUtils.emptyCart();
+			await page.goto( `/?add-to-cart=${ productId }` );
+			await frontendUtils.goToCheckout();
+
+			await checkoutPageObject.editShippingDetails();
+			await checkoutPageObject.editBillingDetails();
+
+			// Now check all the fields previously filled are still filled on a fresh checkout.
+			await expect(
+				checkoutPageObject.page
+					.getByRole( 'group', {
+						name: 'Contact information',
+					} )
+					.getByLabel(
+						'Enter a gift message to include in the package'
+					)
+			).toHaveValue( 'This is for you!' );
+			await expect(
+				checkoutPageObject.page
+					.getByRole( 'group', {
+						name: 'Contact information',
+					} )
+					.getByLabel(
+						'Is this a personal purchase or a business purchase?'
+					)
+			).toHaveValue( 'business' );
+			await expect(
+				checkoutPageObject.page
+					.getByRole( 'group', {
+						name: 'Contact information',
+					} )
+					.getByLabel( 'Do you want to subscribe to our newsletter?' )
+			).toBeChecked();
+			await expect(
+				checkoutPageObject.page
+					.getByRole( 'group', {
+						name: 'Shipping address',
+					} )
+					.getByLabel( 'Government ID', { exact: true } )
+			).toHaveValue( '12345' );
+			await expect(
+				checkoutPageObject.page
+					.getByRole( 'group', {
+						name: 'Shipping address',
+					} )
+					.getByLabel( 'Confirm Government ID' )
+			).toHaveValue( '12345' );
+			await expect(
+				checkoutPageObject.page
+					.getByRole( 'group', {
+						name: 'Shipping address',
+					} )
+					.getByLabel( 'Can a truck fit down your road?' )
+			).toBeChecked();
+			await expect(
+				checkoutPageObject.page
+					.getByRole( 'group', {
+						name: 'Shipping address',
+					} )
+					.getByLabel( 'How wide is your road? (optional)' )
+			).toHaveValue( 'wide' );
+			await expect(
+				checkoutPageObject.page
+					.getByRole( 'group', {
+						name: 'Billing address',
+					} )
+					.getByLabel( 'Government ID', { exact: true } )
+			).toHaveValue( '54321' );
+			await expect(
+				checkoutPageObject.page
+					.getByRole( 'group', {
+						name: 'Billing address',
+					} )
+					.getByLabel( 'Confirm Government ID' )
+			).toHaveValue( '54321' );
+			await expect(
+				checkoutPageObject.page
+					.getByRole( 'group', {
+						name: 'Billing address',
+					} )
+					.getByLabel( 'Can a truck fit down your road?' )
+			).not.toBeChecked();
+			await expect(
+				checkoutPageObject.page
+					.getByRole( 'group', {
+						name: 'Billing address',
+					} )
+					.getByLabel( 'How wide is your road? (optional)' )
+			).toHaveValue( 'narrow' );
+		} );
+
+		test( 'Shopper can change the values of fields multiple times and place the order', async ( {
+			checkoutPageObject,
+			frontendUtils,
+			page,
+			createHiddenProduct,
+		} ) => {
+			const { id: productId } = await createHiddenProduct( {
+				name: 'Additional fields product',
+				regular_price: '20',
+			} );
+			await page.goto( `/?add-to-cart=${ productId }` );
+			await frontendUtils.goToCheckout();
+
+			await checkoutPageObject.editShippingDetails();
+			await checkoutPageObject.unsyncBillingWithShipping();
+			await checkoutPageObject.editBillingDetails();
+			await checkoutPageObject.fillInCheckoutWithTestData(
+				{},
+				{
+					contact: {
+						'Alternative Email': 'test@test.com',
+						'Enter a gift message to include in the package':
+							'This is for you!',
+						'Is this a personal purchase or a business purchase?':
+							'business',
+					},
+					address: {
+						shipping: {
+							'Government ID': '12345',
+							'Confirm government ID': '12345',
+							'How wide is your road? (optional)': 'wide',
+						},
+						billing: {
+							'Government ID': '54321',
+							'Confirm government ID': '54321',
+							'How wide is your road? (optional)': 'narrow',
+						},
+					},
+					order: {
+						'How did you hear about us?': 'Other',
+						'What is your favourite colour?': 'Blue',
+					},
+				}
+			);
+
+			// Change the shipping and billing select fields again.
+			await checkoutPageObject.fillInCheckoutWithTestData(
+				{},
+				{
+					address: {
+						shipping: {
+							'How wide is your road? (optional)': 'super-wide',
+						},
+						billing: {
+							'How wide is your road? (optional)': 'wide',
+						},
+					},
+				}
+			);
+
+			await checkoutPageObject.page
+				.getByLabel( 'Would you like a free gift with your order?' )
+				.check();
+			await checkoutPageObject.page
+				.getByLabel( 'Do you want to subscribe to our newsletter?' )
+				.check();
+
+			// Check both "Can a truck fit down your road?" checkboxes (one in shipping, one in billing).
+			await checkoutPageObject.page
+				.getByRole( 'group', {
+					name: 'Shipping address',
+				} )
+				.getByLabel( 'Can a truck fit down your road?' )
+				.check();
+			// Check this one here, but don't uncheck it later.
+			await checkoutPageObject.page
+				.getByRole( 'group', {
+					name: 'Billing address',
+				} )
+				.getByLabel( 'Can a truck fit down your road?' )
+				.check();
+
+			await checkoutPageObject.page
+				.getByLabel( 'Would you like a free gift with your order?' )
+				.uncheck();
+			await checkoutPageObject.page
+				.getByLabel( 'Do you want to subscribe to our newsletter?' )
+				.uncheck();
+			await checkoutPageObject.page
+				.getByRole( 'group', {
+					name: 'Shipping address',
+				} )
+				.getByLabel( 'Can a truck fit down your road?' )
+				.uncheck();
+
+			await checkoutPageObject.fillInCheckoutWithTestData(
+				{},
+				{
+					contact: {
+						'Alternative Email': 'test@test.com',
+						'Enter a gift message to include in the package':
+							'This is for you, from me!',
+						'Is this a personal purchase or a business purchase?':
+							'personal',
+					},
+					address: {
+						shipping: {
+							'Government ID': '98765',
+							'Confirm government ID': '98765',
+						},
+						billing: {
+							'Government ID': '43210',
+							'Confirm government ID': '43210',
+						},
+					},
+					order: {
+						'What is your favourite colour?': 'Red',
+						'How did you hear about us?':
+							'Select a how did you hear about us? (optional)',
+					},
+				}
+			);
+			await checkoutPageObject.page
+				.getByLabel( 'Test required checkbox' )
+				.check();
+			await checkoutPageObject.placeOrder();
+
+			expect(
+				await checkoutPageObject.verifyAdditionalFieldsDetails( [
+					[ 'Government ID', '98765' ],
+					[ 'Government ID', '43210' ],
+					[ 'What is your favourite colour?', 'Red' ],
+					[ 'Would you like a free gift with your order?', 'No' ],
+					// One checkbox is checked, the other is unchecked.
+					[ 'Can a truck fit down your road?', 'No' ],
+					[ 'Can a truck fit down your road?', 'Yes' ],
+					// Different values in different address types.
+					[ 'How wide is your road?', 'Wide' ],
+					[ 'How wide is your road?', 'Super wide' ],
+					[
+						'Enter a gift message to include in the package',
+						'This is for you, from me!',
+					],
+					[ 'Do you want to subscribe to our newsletter?', 'No' ],
+				] )
+			).toBe( true );
+
+			// This optional select field was unset, so it should not be visible on the confirmation. Can't check this
+			// with the above function so we will check it "manually".
+			await expect(
+				checkoutPageObject.page.getByText(
+					'How did you hear about us?'
+				)
+			).toBeHidden();
+
+			// Checking that one of the boxes is checked, and one is unchecked
+			await expect(
+				checkoutPageObject.page.getByText(
+					'Can a truck fit down your road?No'
+				)
+			).toBeVisible();
+			await expect(
+				checkoutPageObject.page.getByText(
+					'Can a truck fit down your road?Yes'
+				)
+			).toBeVisible();
+		} );
+
+		test( 'Shopper can input unsanitized values that become sanitized after checkout', async ( {
+			checkoutPageObject,
+			frontendUtils,
+			page,
+			createHiddenProduct,
+		} ) => {
+			const { id: productId } = await createHiddenProduct( {
+				name: 'Additional fields product',
+				regular_price: '20',
+			} );
+			await page.goto( `/?add-to-cart=${ productId }` );
+			await frontendUtils.goToCheckout();
+
+			await checkoutPageObject.editShippingDetails();
+			await checkoutPageObject.unsyncBillingWithShipping();
+			await checkoutPageObject.editBillingDetails();
+			await checkoutPageObject.fillInCheckoutWithTestData(
+				{},
+				{
+					contact: {
+						'Alternative Email': 'test@test.com',
+						'Enter a gift message to include in the package':
+							'This is for you!',
+						'Is this a personal purchase or a business purchase?':
+							'business',
+					},
+					address: {
+						shipping: {
+							'Government ID': ' 1. 2 3 4 5 ',
+							'Confirm government ID': '1      2345',
+							'How wide is your road? (optional)': 'wide',
+						},
+						billing: {
+							'Government ID': ' 5. 4 3 2 1 ',
+							'Confirm government ID': '543 21',
+							'How wide is your road? (optional)': 'narrow',
+						},
+					},
+					order: {
+						'How did you hear about us?': 'Other',
+						'What is your favourite colour?': 'Blue',
+					},
+				}
+			);
+
+			await checkoutPageObject.page
+				.getByLabel( 'Would you like a free gift with your order?' )
+				.check();
+			await checkoutPageObject.page
+				.getByLabel( 'Do you want to subscribe to our newsletter?' )
+				.check();
+			await checkoutPageObject.page
+				.getByRole( 'group', {
+					name: 'Shipping address',
+				} )
+				.getByLabel( 'Can a truck fit down your road?' )
+				.check();
+
+			await checkoutPageObject.page
+				.getByRole( 'group', {
+					name: 'Billing address',
+				} )
+				.getByLabel( 'Can a truck fit down your road?' )
+				.uncheck();
+
+			await checkoutPageObject.page
+				.getByLabel( 'Test required checkbox' )
+				.check();
+
+			await checkoutPageObject.placeOrder();
+
+			expect(
+				await checkoutPageObject.verifyAdditionalFieldsDetails( [
+					[ 'Government ID', '12345' ],
+					[ 'Government ID', '54321' ],
+					[ 'What is your favourite colour?', 'Blue' ],
+					[
+						'Enter a gift message to include in the package',
+						'This is for you!',
+					],
+					[ 'Do you want to subscribe to our newsletter?', 'Yes' ],
+					[ 'Would you like a free gift with your order?', 'Yes' ],
+					[ 'Can a truck fit down your road?', 'Yes' ],
+					[ 'Can a truck fit down your road?', 'No' ],
+					[ 'How wide is your road?', 'Wide' ],
+					[ 'How wide is your road?', 'Narrow' ],
+					[
+						'Is this a personal purchase or a business purchase?',
+						'business',
+					],
+				] )
+			).toBe( true );
+
+			await frontendUtils.emptyCart();
+			await page.goto( `/?add-to-cart=${ productId }` );
+			await frontendUtils.goToCheckout();
+
+			await checkoutPageObject.editShippingDetails();
+			await checkoutPageObject.editBillingDetails();
+
+			// Now check all the fields previously filled are still filled on a fresh checkout.
+			await expect(
+				checkoutPageObject.page
+					.getByRole( 'group', {
+						name: 'Contact information',
+					} )
+					.getByLabel(
+						'Enter a gift message to include in the package'
+					)
+			).toHaveValue( 'This is for you!' );
+			await expect(
+				checkoutPageObject.page
+					.getByRole( 'group', {
+						name: 'Contact information',
+					} )
+					.getByLabel(
+						'Is this a personal purchase or a business purchase?'
+					)
+			).toHaveValue( 'business' );
+			await expect(
+				checkoutPageObject.page
+					.getByRole( 'group', {
+						name: 'Contact information',
+					} )
+					.getByLabel( 'Do you want to subscribe to our newsletter?' )
+			).toBeChecked();
+			await expect(
+				checkoutPageObject.page
+					.getByRole( 'group', {
+						name: 'Shipping address',
+					} )
+					.getByLabel( 'Government ID', { exact: true } )
+			).toHaveValue( '12345' );
+			await expect(
+				checkoutPageObject.page
+					.getByRole( 'group', {
+						name: 'Shipping address',
+					} )
+					.getByLabel( 'Confirm Government ID' )
+			).toHaveValue( '12345' );
+			await expect(
+				checkoutPageObject.page
+					.getByRole( 'group', {
+						name: 'Shipping address',
+					} )
+					.getByLabel( 'Can a truck fit down your road?' )
+			).toBeChecked();
+			await expect(
+				checkoutPageObject.page
+					.getByRole( 'group', {
+						name: 'Shipping address',
+					} )
+					.getByLabel( 'How wide is your road? (optional)' )
+			).toHaveValue( 'wide' );
+			await expect(
+				checkoutPageObject.page
+					.getByRole( 'group', {
+						name: 'Billing address',
+					} )
+					.getByLabel( 'Government ID', { exact: true } )
+			).toHaveValue( '54321' );
+			await expect(
+				checkoutPageObject.page
+					.getByRole( 'group', {
+						name: 'Billing address',
+					} )
+					.getByLabel( 'Confirm Government ID' )
+			).toHaveValue( '54321' );
+			await expect(
+				checkoutPageObject.page
+					.getByRole( 'group', {
+						name: 'Billing address',
+					} )
+					.getByLabel( 'Can a truck fit down your road?' )
+			).not.toBeChecked();
+			await expect(
+				checkoutPageObject.page
+					.getByRole( 'group', {
+						name: 'Billing address',
+					} )
+					.getByLabel( 'How wide is your road? (optional)' )
+			).toHaveValue( 'narrow' );
 		} );
 
 		test( 'Shopper can see server-side validation errors', async ( {
 			checkoutPageObject,
 			frontendUtils,
+			page,
+			createHiddenProduct,
 		} ) => {
-			await frontendUtils.goToShop();
-			await frontendUtils.addToCart( REGULAR_PRICED_PRODUCT_NAME );
+			const { id: productId } = await createHiddenProduct( {
+				name: 'Additional fields product',
+				regular_price: '20',
+			} );
+			await page.goto( `/?add-to-cart=${ productId }` );
 			await frontendUtils.goToCheckout();
 
 			await checkoutPageObject.editShippingDetails();
@@ -171,9 +743,14 @@ test.describe( 'Shopper → Additional Checkout Fields', () => {
 		test( 'Shopper can see and edit submitted fields in my account area. Values are also sanitized and validated in my account area.', async ( {
 			checkoutPageObject,
 			frontendUtils,
+			page,
+			createHiddenProduct,
 		} ) => {
-			await frontendUtils.goToShop();
-			await frontendUtils.addToCart( REGULAR_PRICED_PRODUCT_NAME );
+			const { id: productId } = await createHiddenProduct( {
+				name: 'Additional fields product',
+				regular_price: '20',
+			} );
+			await page.goto( `/?add-to-cart=${ productId }` );
 			await frontendUtils.goToCheckout();
 
 			await checkoutPageObject.editShippingDetails();
@@ -442,9 +1019,14 @@ test.describe( 'Shopper → Additional Checkout Fields', () => {
 		test( 'Shopper can refresh the page, and not lose any entered data', async ( {
 			checkoutPageObject,
 			frontendUtils,
+			page,
+			createHiddenProduct,
 		} ) => {
-			await frontendUtils.goToShop();
-			await frontendUtils.addToCart( REGULAR_PRICED_PRODUCT_NAME );
+			const { id: productId } = await createHiddenProduct( {
+				name: 'Additional fields product',
+				regular_price: '20',
+			} );
+			await page.goto( `/?add-to-cart=${ productId }` );
 			await frontendUtils.goToCheckout();
 
 			await checkoutPageObject.editShippingDetails();

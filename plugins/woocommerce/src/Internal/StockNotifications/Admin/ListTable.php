@@ -4,6 +4,7 @@ declare( strict_types = 1 );
 
 namespace Automattic\WooCommerce\Internal\StockNotifications\Admin;
 
+use Automattic\WooCommerce\Enums\ProductType;
 use Automattic\WooCommerce\Internal\DataStores\StockNotifications\StockNotificationsDataStore;
 use Automattic\WooCommerce\Internal\StockNotifications\Enums\NotificationStatus;
 use Automattic\WooCommerce\Internal\StockNotifications\Notification;
@@ -62,14 +63,16 @@ class ListTable extends \WP_List_Table {
 	/**
 	 * Data store.
 	 *
-	 * @var StockNotificationsDataStore
+	 * @var \WC_Data_Store<StockNotificationsDataStore>
 	 */
 	public $data_store;
 
 	/**
 	 * Eligibility service.
 	 *
-	 * @var EligibilityService
+	 * @deprecated 11.3.0 No longer used by this class. Will be removed in a future version.
+	 *
+	 * @var EligibilityService|null
 	 */
 	public $eligibility_service;
 
@@ -77,6 +80,8 @@ class ListTable extends \WP_List_Table {
 	 * Init.
 	 *
 	 * @internal
+	 *
+	 * @deprecated 11.3.0 No longer used by this class. Will be removed in a future version.
 	 *
 	 * @param EligibilityService $eligibility_service Eligibility service.
 	 */
@@ -200,8 +205,8 @@ class ListTable extends \WP_List_Table {
 			return;
 		}
 
-		$name                     = $product->get_name();
-		$formatted_variation_list = $this->get_product_formatted_variation_list( true );
+		$name                     = $product->get_title();
+		$formatted_variation_list = $notification->get_product_formatted_variation_list( true );
 
 		if ( $formatted_variation_list ) {
 			/* translators: product name, identifier */
@@ -377,8 +382,10 @@ class ListTable extends \WP_List_Table {
 			$filter  = absint( wp_unslash( $_GET['customer_stock_notifications_product_filter'] ) ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
 			$product = wc_get_product( $filter );
 			if ( $product instanceof \WC_Product ) {
-				$target_ids               = $this->eligibility_service->get_target_product_ids( $product );
-				$query_args['product_id'] = $target_ids;
+				$children                 = $product->get_children();
+				$query_args['product_id'] = $product->is_type( ProductType::VARIABLE )
+					? array_merge( array( $product->get_id() ), is_array( $children ) ? $children : array() )
+					: array( $product->get_id() );
 			} else {
 				NotificationsPage::add_notice( __( 'Invalid product selected.', 'woocommerce' ), 'error' );
 			}
@@ -418,7 +425,7 @@ class ListTable extends \WP_List_Table {
 			array(
 				'total_items' => $this->total_items, // Total items defined above.
 				'per_page'    => $per_page, // Per page constant defined at top of method.
-				'total_pages' => ceil( $this->total_items / $per_page ), // Calculate pages count.
+				'total_pages' => (int) ceil( $this->total_items / $per_page ), // Calculate pages count.
 			)
 		);
 	}
@@ -719,11 +726,14 @@ class ListTable extends \WP_List_Table {
 		try {
 
 			$notification = Factory::get_notification( $notification_id );
-			$this->data_store->delete( $notification );
+			if ( $notification instanceof Notification ) {
+				$this->data_store->delete( $notification );
 
-			$notice_message = __( 'Notification deleted.', 'woocommerce' );
-			NotificationsPage::add_notice( $notice_message, 'success' );
-
+				$notice_message = __( 'Notification deleted.', 'woocommerce' );
+				NotificationsPage::add_notice( $notice_message, 'success' );
+			} else {
+				NotificationsPage::add_notice( __( 'Notification not found.', 'woocommerce' ), 'error' );
+			}
 		} catch ( \Exception $e ) {
 
 			$notice_message = __( 'Notification not found.', 'woocommerce' );
@@ -754,68 +764,87 @@ class ListTable extends \WP_List_Table {
 
 		$redirect_url = NotificationsPage::PAGE_URL;
 
+		$processed = 0;
+
 		if ( 'enable' === $this->current_action() ) {
 			foreach ( $notifications as $id ) {
 
 				$notification = Factory::get_notification( $id );
+				if ( ! $notification instanceof Notification ) {
+					continue;
+				}
 				$notification->set_status( NotificationStatus::ACTIVE );
 				$this->data_store->update( $notification );
+				++$processed;
 
 			}
-			$notice_message = sprintf(
-				/* translators: %s: Notifications count */
-				_nx(
-					'%s notification updated.',
-					'%s notifications updated.',
-					count( $notifications ),
-					'notifications_status',
-					'woocommerce'
-				),
-				count( $notifications )
-			);
 
-			NotificationsPage::add_notice( $notice_message, 'success' );
+			if ( $processed > 0 ) {
+				$notice_message = sprintf(
+					/* translators: %s: Notifications count */
+					_nx(
+						'%s notification updated.',
+						'%s notifications updated.',
+						$processed,
+						'notifications_status',
+						'woocommerce'
+					),
+					$processed
+				);
 
+				NotificationsPage::add_notice( $notice_message, 'success' );
+			}
 		} elseif ( 'cancel' === $this->current_action() ) {
 			foreach ( $notifications as $id ) {
 				$notification = Factory::get_notification( $id );
+				if ( ! $notification instanceof Notification ) {
+					continue;
+				}
 				$notification->set_status( NotificationStatus::CANCELLED );
 				$this->data_store->update( $notification );
+				++$processed;
 			}
 
-			$notice_message = sprintf(
-				/* translators: %s: Notifications count */
-				_nx(
-					'%s notification updated.',
-					'%s notifications updated.',
-					count( $notifications ),
-					'notifications_status',
-					'woocommerce'
-				),
-				count( $notifications )
-			);
+			if ( $processed > 0 ) {
+				$notice_message = sprintf(
+					/* translators: %s: Notifications count */
+					_nx(
+						'%s notification updated.',
+						'%s notifications updated.',
+						$processed,
+						'notifications_status',
+						'woocommerce'
+					),
+					$processed
+				);
 
-			NotificationsPage::add_notice( $notice_message, 'success' );
-
+				NotificationsPage::add_notice( $notice_message, 'success' );
+			}
 		} elseif ( 'delete' === $this->current_action() ) {
 			foreach ( $notifications as $id ) {
 				$notification = Factory::get_notification( $id );
+				if ( ! $notification instanceof Notification ) {
+					continue;
+				}
 				$this->data_store->delete( $notification );
+				++$processed;
 			}
 
-			$notice_message = sprintf(
-				/* translators: %s: Notifications count */
-				_nx(
-					'%s notification deleted.',
-					'%s notifications deleted.',
-					count( $notifications ),
-					'notifications_status',
-					'woocommerce'
-				),
-				count( $notifications )
-			);
+			if ( $processed > 0 ) {
+				$notice_message = sprintf(
+					/* translators: %s: Notifications count */
+					_nx(
+						'%s notification deleted.',
+						'%s notifications deleted.',
+						$processed,
+						'notifications_status',
+						'woocommerce'
+					),
+					$processed
+				);
 
-			NotificationsPage::add_notice( $notice_message, 'success' );
+				NotificationsPage::add_notice( $notice_message, 'success' );
+			}
 		}
 
 		wp_safe_redirect( $redirect_url );

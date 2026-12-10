@@ -10,6 +10,7 @@
 
 use Automattic\WooCommerce\Enums\WeightUnit;
 use Automattic\WooCommerce\Internal\Settings\OptionSanitizer;
+use Automattic\WooCommerce\Internal\Utilities\ActionSchedulerUtil;
 use Automattic\WooCommerce\Utilities\I18nUtil;
 use Automattic\WooCommerce\Utilities\NumberUtil;
 
@@ -377,24 +378,27 @@ function wc_format_coupon_code( $value ) {
 /**
  * Sanitize a coupon code.
  *
- * Uses sanitize_post_field since coupon codes are stored as post_titles - the sanitization and escaping must match.
+ * Coupon codes are plain text, but are stored as post titles with `&`, `<` and `>` encoded the same way wp_kses() did,
+ * so codes saved by earlier versions still match. Kses and the post title filters aren't used, so the result doesn't
+ * depend on the current user or on how wp_kses() parses HTML. Use the woocommerce_coupon_code filter to change codes.
  *
- * Due to the unfiltered_html capability that some (admin) users have, we need to account for slashes.
- *
- * The html_entity_decode() call handles coupon codes that contain special characters like ampersands (&), quotes ("),
- * and other HTML entities. Without this decoding step, coupon codes with special characters would fail to match
- * during application, causing legitimate coupons to be rejected.
- *
+ * @see WC_Formatting_Functions_Test::test_wc_sanitize_coupon_code
  * @see WC_Cart_Test::test_coupon_codes_with_special_characters
  *
  * @since  3.6.0
  * @since  10.0.0 Decode HTML entities here instead of via woocommerce_coupon_code filter.
- * @param  string $value Coupon code to format.
+ * @since  11.3.0 Encode special characters without kses or the post title filters, so the result no longer depends on the current user.
+ * @param  string|null $value Coupon code to format.
  * @return string
  */
 function wc_sanitize_coupon_code( $value ) {
-	$value = wp_kses( sanitize_post_field( 'post_title', html_entity_decode( $value ?? '', ENT_COMPAT, get_bloginfo( 'charset' ) ), 0, 'db' ), 'entities' );
-	return current_user_can( 'unfiltered_html' ) ? $value : stripslashes( $value );
+	if ( null === $value ) {
+		return '';
+	}
+
+	$value = html_entity_decode( $value, ENT_COMPAT, get_bloginfo( 'charset' ) );
+	$value = trim( wp_kses_no_null( $value, array( 'slash_zero' => 'keep' ) ) );
+	return str_replace( array( '<', '>' ), array( '&lt;', '&gt;' ), wp_kses_normalize_entities( $value ) );
 }
 
 /**
@@ -628,8 +632,13 @@ function wc_price( $price, $args = array() ) {
 	 */
 	$price = apply_filters( 'raw_woocommerce_price', $negative ? $price * -1 : $price, $original_price );
 
+	// Round like the cart totals first, so float noise can't show 1.1749999… as 1.17 (number_format() does since PHP 8.4).
+	$rounded_price = NumberUtil::round_amount( $price, (int) $args['decimals'] );
+
 	/**
 	 * Filter formatted price.
+	 *
+	 * @since 2.1.0
 	 *
 	 * @param float        $formatted_price    Formatted price.
 	 * @param float        $price              Unformatted price.
@@ -638,7 +647,7 @@ function wc_price( $price, $args = array() ) {
 	 * @param string       $thousand_separator Thousand separator.
 	 * @param float|string $original_price     Original price as float, or empty string. Since 5.0.0.
 	 */
-	$price = apply_filters( 'formatted_woocommerce_price', number_format( $price, $args['decimals'], $args['decimal_separator'], $args['thousand_separator'] ), $price, $args['decimals'], $args['decimal_separator'], $args['thousand_separator'], $original_price );
+	$price = apply_filters( 'formatted_woocommerce_price', number_format( $rounded_price, $args['decimals'], $args['decimal_separator'], $args['thousand_separator'] ), $price, $args['decimals'], $args['decimal_separator'], $args['thousand_separator'], $original_price );
 
 	if ( apply_filters( 'woocommerce_price_trim_zeros', false ) && $args['decimals'] > 0 ) {
 		$price = wc_trim_zeros( $price );
@@ -1233,7 +1242,6 @@ add_filter( 'woocommerce_admin_settings_sanitize_option_woocommerce_price_num_de
 /**
  * Formats hold stock option and sets cron event up.
  *
- * @codeCoverageIgnore
  * @param  string $value     Option value.
  * @param  array  $option    Option name.
  * @param  string $raw_value Raw value.
@@ -1242,14 +1250,20 @@ add_filter( 'woocommerce_admin_settings_sanitize_option_woocommerce_price_num_de
 function wc_format_option_hold_stock_minutes( $value, $option, $raw_value ) {
 	$value = ! empty( $raw_value ) ? absint( $raw_value ) : ''; // Allow > 0 or set to ''.
 
+	$value_changed         = (string) get_option( 'woocommerce_hold_stock_minutes', '60' ) !== (string) $value;
+	$use_action_scheduler  = ActionSchedulerUtil::is_ready();
+	$next_scheduled_action = $use_action_scheduler
+		? as_next_scheduled_action( 'woocommerce_cancel_unpaid_orders', array(), 'woocommerce' )
+		: wp_next_scheduled( 'woocommerce_cancel_unpaid_orders' );
+
 	// Clear existing scheduled events.
-	if ( function_exists( 'as_unschedule_all_actions' ) ) {
+	if ( $value_changed && $use_action_scheduler ) {
 		as_unschedule_all_actions( 'woocommerce_cancel_unpaid_orders' );
-	} else {
+	} elseif ( $value_changed ) {
 		wp_clear_scheduled_hook( 'woocommerce_cancel_unpaid_orders' );
 	}
 
-	if ( '' !== $value ) {
+	if ( '' !== $value && ( $value_changed || false === $next_scheduled_action ) ) {
 		/**
 		 * Filters the interval at which to cancel unpaid orders in minutes.
 		 *
@@ -1259,8 +1273,8 @@ function wc_format_option_hold_stock_minutes( $value, $option, $raw_value ) {
 		 */
 		$cancel_unpaid_interval = apply_filters( 'woocommerce_cancel_unpaid_orders_interval_minutes', absint( $value ) );
 
-		if ( function_exists( 'as_schedule_single_action' ) ) {
-			as_schedule_single_action( time() + ( absint( $cancel_unpaid_interval ) * 60 ), 'woocommerce_cancel_unpaid_orders', array(), 'woocommerce', true );
+		if ( $use_action_scheduler ) {
+			ActionSchedulerUtil::schedule_single( time() + ( absint( $cancel_unpaid_interval ) * 60 ), 'woocommerce_cancel_unpaid_orders', array(), 'woocommerce', true );
 		} else {
 			wp_schedule_single_event( time() + ( absint( $cancel_unpaid_interval ) * 60 ), 'woocommerce_cancel_unpaid_orders' );
 		}

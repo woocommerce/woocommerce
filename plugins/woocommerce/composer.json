@@ -2,7 +2,7 @@
 	"name": "woocommerce/woocommerce",
 	"description": "An eCommerce toolkit that helps you sell anything. Beautifully.",
 	"homepage": "https://woocommerce.com/",
-	"version": "11.3.0",
+	"version": "11.5.0",
 	"type": "wordpress-plugin",
 	"license": "GPL-2.0-or-later",
 	"prefer-stable": true,
@@ -16,7 +16,10 @@
 			"type": "path",
 			"url": "../../packages/php/monorepo-plugin",
 			"options": {
-				"symlink": false
+				"symlink": false,
+				"versions": {
+					"woocommerce/monorepo-plugin": "dev-trunk"
+				}
 			}
 		},
 		{
@@ -30,12 +33,11 @@
 			"type": "path",
 			"url": "../../packages/php/email-editor",
 			"options": {
-				"symlink": false
+				"symlink": false,
+				"versions": {
+					"woocommerce/email-editor": "3.1.0.1"
+				}
 			}
-		},
-		{
-			"type": "vcs",
-			"url": "https://github.com/WordPress/mcp-adapter.git"
 		},
 		{
 			"type": "vcs",
@@ -45,19 +47,18 @@
 	"require": {
 		"php": ">=7.4",
 		"automattic/block-delimiter": "0.3.4",
-		"automattic/jetpack-a8c-mc-stats": "^3.0.0",
+		"automattic/jetpack-a8c-mc-stats": "^4.0.1",
 		"automattic/jetpack-autoloader": "5.0.0",
 		"automattic/jetpack-config": "3.0.0",
-		"automattic/jetpack-connection": "^6.11.1",
-		"automattic/jetpack-constants": "^3.0.1",
+		"automattic/jetpack-connection": "^9.13.0",
+		"automattic/jetpack-constants": "^4.0.1",
+		"automattic/tracks-shared-utils": "^1.1",
 		"composer/installers": "^1.9",
 		"maxmind-db/reader": "^1.11",
 		"opis/json-schema": "*",
-		"woocommerce/action-scheduler": "4.1.0",
+		"woocommerce/action-scheduler": "4.2.0",
 		"woocommerce/blueprint": "*",
-		"woocommerce/email-editor": "*",
-		"wordpress/abilities-api": "^0.4.0",
-		"wordpress/mcp-adapter": "^0.3.0"
+		"woocommerce/email-editor": "*"
 	},
 	"require-dev": {
 		"automattic/jetpack-changelogger": "^3.3.0",
@@ -66,12 +67,13 @@
 		"johnkary/phpunit-speedtrap": "*",
 		"mockery/mockery": "^1.6.10",
 		"php-stubs/wordpress-stubs": "^6.8",
-		"phpstan/phpstan": "^2.1",
+		"phpstan/phpstan": "^2.3.4",
 		"phpunit/phpunit": "^9.6",
 		"sebastian/comparator": "^4.0",
 		"spatie/phpunit-watcher": "^1.23",
 		"szepeviktor/phpstan-wordpress": "^2.0",
 		"woocommerce/monorepo-plugin": "*",
+		"wordpress/abilities-api": "^0.4.0",
 		"yoast/phpunit-polyfills": "^2.0"
 	},
 	"config": {
@@ -118,6 +120,9 @@
 		},
 		"classmap": [
 			"tests/legacy/unit-tests/rest-api/Helpers"
+		],
+		"exclude-from-classmap": [
+			"tests/Tools/phpstan/data/"
 		]
 	},
 	"scripts": {
@@ -145,7 +150,11 @@
 		"phpcbf": [
 			"phpcbf -p"
 		],
+		"generate-pattern-translations": [
+			"@php bin/generate-pattern-translations.php"
+		],
 		"makepot-audit": [
+			"@generate-pattern-translations",
 			"wp --allow-root i18n make-pot . --include=\"woocommerce.php,assets,i18n,includes,lib,packages,patterns,src,templates\" --slug=woocommerce"
 		],
 		"makepot": [
@@ -162,6 +171,9 @@
 		],
 		"phpstan:baseline": [
 			"vendor/bin/phpstan analyse --configuration=phpstan.neon --memory-limit=4G --generate-baseline=phpstan-baseline.neon"
+		],
+		"test:phpstan-rules": [
+			"phpunit -c tests/Tools/phpstan/phpunit.xml"
 		]
 	},
 	"extra": {

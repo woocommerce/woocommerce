@@ -7,7 +7,7 @@ import {
 	getConfig,
 	getElement,
 } from '@wordpress/interactivity';
-import { SelectedAttributes } from '@woocommerce/stores/woocommerce/cart';
+import type { SelectedAttributes } from '@woocommerce/stores/woocommerce';
 import '@woocommerce/stores/woocommerce/products';
 import type { ProductsStore } from '@woocommerce/stores/woocommerce/products';
 import type { ProductResponseItem, SelectableItem } from '@woocommerce/types';
@@ -145,6 +145,70 @@ const isAttributeValueValid = ( {
 	} );
 };
 
+type AttributeValueCheck = {
+	attributeName: string;
+	attributeValue: string;
+	selectedAttributes: SelectedAttributes[];
+};
+
+/**
+ * Whether every variation with this attribute value and the shopper's other
+ * selected values is out of stock. Unlike the validity check, the other
+ * selections must match exactly, so a selected value is checked against the
+ * current combination. Variations without loaded data aren't out of stock.
+ */
+const isAttributeValueOutOfStock = ( {
+	attributeName,
+	attributeValue,
+	selectedAttributes,
+}: AttributeValueCheck ): boolean => {
+	const { mainProductInContext: product } = productsState;
+
+	if (
+		! attributeName ||
+		! attributeValue ||
+		! Array.isArray( selectedAttributes ) ||
+		! product?.variations?.length
+	) {
+		return false;
+	}
+
+	const otherSelectedAttributes = selectedAttributes.filter(
+		( selectedAttribute ) =>
+			! attributeNamesMatch( selectedAttribute.attribute, attributeName )
+	);
+
+	const matchingVariations = product.variations.filter( ( variation ) => {
+		const variationAttrValue = getVariationAttributeValue(
+			variation,
+			attributeName
+		);
+		if (
+			variationAttrValue !== attributeValue &&
+			variationAttrValue !== null // null is used for "any".
+		) {
+			return false;
+		}
+
+		return otherSelectedAttributes.every( ( selectedAttribute ) => {
+			const value = getVariationAttributeValue(
+				variation,
+				selectedAttribute.attribute
+			);
+			return value === selectedAttribute.value || value === null;
+		} );
+	} );
+
+	return (
+		matchingVariations.length > 0 &&
+		matchingVariations.every(
+			( variation ) =>
+				productsState.productVariations[ variation.id ]?.is_in_stock ===
+				false
+		)
+	);
+};
+
 /**
  * Return the product attributes and options from Store API format.
  *
@@ -230,31 +294,47 @@ const { actions, state } = store< VariableProductAddToCartWithOptionsStore >(
 				} = context;
 				const { selectedAttributes } = state;
 				const hideInvalid = disabledAttributesAction === 'hide';
+				const outOfStockLabel: string =
+					getConfig()?.variationOptionLabels?.outOfStock ?? '';
 
 				if ( ! Array.isArray( variationAttributeOptions ) ) {
 					return [];
 				}
 
 				return variationAttributeOptions.map( ( row, index ) => {
-					const disabled = ! isAttributeValueValid( {
+					const check = {
 						attributeName: name,
 						attributeValue: row.value,
 						selectedAttributes,
-					} );
+					};
+					const disabled = ! isAttributeValueValid( check );
+					const outOfStock =
+						! disabled && isAttributeValueOutOfStock( check );
 					const selected = selectedAttributes.some(
 						( attrObject ) =>
 							attributeNamesMatch( attrObject.attribute, name ) &&
 							attrObject.value === row.value
 					);
+					const ariaLabel = row.ariaLabel || row.label;
 					return {
 						id: row.id,
 						label: row.label,
 						value: row.value,
-						ariaLabel: row.ariaLabel || row.label,
+						// The stock status goes in the accessible name, e.g.
+						// "Small, out of stock". A replacer function keeps "$"
+						// in option names literal.
+						ariaLabel:
+							outOfStock && outOfStockLabel
+								? outOfStockLabel.replace(
+										/%(?:1\$)?s/,
+										() => ariaLabel
+									)
+								: ariaLabel,
 						index,
 						selected,
 						disabled,
 						hidden: hideInvalid && disabled,
+						looksDisabled: outOfStock,
 						...( row.visual !== undefined && {
 							visual: row.visual,
 						} ),
@@ -307,8 +387,7 @@ const { actions, state } = store< VariableProductAddToCartWithOptionsStore >(
 			},
 			toggle(
 				itemArg?:
-					| SelectableItem< { visual?: VisualAttributeTerm } >
-					| Event
+					SelectableItem< { visual?: VisualAttributeTerm } > | Event
 			) {
 				const context = getContext< ToggleContext >();
 				const item =

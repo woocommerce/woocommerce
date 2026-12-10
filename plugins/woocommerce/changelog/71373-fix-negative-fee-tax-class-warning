@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Stop a PHP warning when an order's negative fee is split over a shipping tax class that no product on the order uses.

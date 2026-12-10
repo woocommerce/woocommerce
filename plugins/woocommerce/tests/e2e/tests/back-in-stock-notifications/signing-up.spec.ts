@@ -1,7 +1,7 @@
 /**
  * Internal dependencies
  */
-import { expect, request, tags } from '../../fixtures/fixtures';
+import { expect, request, tags, locks } from '../../fixtures/fixtures';
 import { CUSTOMER_STATE_PATH } from '../../playwright.config';
 import { customer } from '../../test-data/data';
 import {
@@ -17,7 +17,6 @@ import {
 	test,
 	uniqueGuestEmail,
 } from '../../utils/back-in-stock-notifications';
-import { clearFilters, setFilterValue } from '../../utils/filters';
 import { setOption } from '../../utils/options';
 
 /**
@@ -29,7 +28,10 @@ const trimSlash = ( path: string ) => path.replace( /\/$/, '' );
 
 test.describe(
 	'Back in Stock Notifications — signing up',
-	{ tag: [ tags.SKIP_ON_EXTERNAL_ENV ] },
+	{
+		tag: [ tags.SKIP_ON_EXTERNAL_ENV ],
+		lock: [ locks.STOCK_NOTIFICATIONS, locks.EMAIL_FEATURE_FLAGS ],
+	},
 	() => {
 		test.beforeAll( async ( { baseURL } ) => {
 			await setOption( request, baseURL!, BIS_FEATURE_OPTION, 'yes' );
@@ -73,9 +75,9 @@ test.describe(
 				await page.goto( product.permalink );
 				await expect( bisFormLocator( page ) ).toHaveCount( 0 );
 				await expect(
-					page.getByRole( 'heading', {
-						name: /Want to be notified when this product is back in stock\?/i,
-					} )
+					page.getByText(
+						'Want to be notified when this product is back in stock?'
+					)
 				).toHaveCount( 0 );
 			} );
 		} );
@@ -98,8 +100,17 @@ test.describe(
 				await page.goto( product.permalink );
 
 				await expect(
-					page.getByRole( 'heading', {
+					page.getByRole( 'form', {
 						name: /Want to be notified when this product is back in stock\?/i,
+					} )
+				).toBeVisible();
+
+				// The prompt is a paragraph, not a heading, so it stays out of
+				// the document outline.
+				await expect(
+					page.getByRole( 'paragraph' ).filter( {
+						hasText:
+							'Want to be notified when this product is back in stock?',
 					} )
 				).toBeVisible();
 
@@ -132,7 +143,7 @@ test.describe(
 				).toHaveAttribute( 'href', /stock-notifications/ );
 			} );
 
-			test( 'a repeated signup surfaces the "already joined" notice', async ( {
+			test( 'a signed-up shopper sees the "already joined" notice instead of the form on load', async ( {
 				page,
 				product,
 			} ) => {
@@ -146,32 +157,22 @@ test.describe(
 					page.getByText( bisNotice.success( product.name ) )
 				).toBeVisible();
 
-				// Submitting the form a second time (the "already joined"
-				// notice only renders as a form-submit response; the cached
-				// state shown on page reload is behind the off-by-default
-				// `woocommerce_customer_stock_notifications_personalization_enabled`
-				// filter).
 				await page.goto( product.permalink );
-				await signUpOnProductPage( page );
 				await expect(
 					page.getByText( bisNotice.alreadyJoined )
 				).toBeVisible();
+				await expect(
+					page.getByRole( 'button', { name: /Notify me/i } )
+				).toHaveCount( 0 );
 			} );
 
 			test( 'a missing nonce is rejected once nonce checks are on', async ( {
 				page,
 				product,
 			} ) => {
-				// Core only verifies the signup nonce when personalization is
-				// on and the shopper is logged in (or an account is required),
-				// so guest forms survive HTML caching. Turn personalization on
-				// through the test helper's filter cookie to reach that branch.
-				await setFilterValue(
-					page,
-					'woocommerce_customer_stock_notifications_personalization_enabled',
-					true
-				);
-
+				// Core verifies the signup nonce for logged-in shoppers while
+				// personalization is on, the default, so guest forms survive
+				// HTML caching.
 				await page.goto( product.permalink );
 
 				// Blank the nonce the form posts, the way a stale cached page
@@ -194,8 +195,6 @@ test.describe(
 				await expect(
 					page.getByText( bisNotice.success( product.name ) )
 				).toBeVisible();
-
-				await clearFilters( page );
 			} );
 		} );
 

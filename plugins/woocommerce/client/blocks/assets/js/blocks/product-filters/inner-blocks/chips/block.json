@@ -20,20 +20,59 @@
 		},
 		"typography": {
 			"fontSize": true,
+			"lineHeight": true,
+			"__experimentalFontFamily": true,
+			"__experimentalFontWeight": true,
+			"__experimentalFontStyle": true,
 			"__experimentalLetterSpacing": true,
-			"__experimentalTextTransform": true
+			"__experimentalTextTransform": true,
+			"__experimentalSkipSerialization": [
+				"fontWeight",
+				"fontStyle",
+				"lineHeight"
+			]
 		},
 		"__experimentalBorder": {
 			"radius": true,
+			"width": true,
+			"style": true,
 			"__experimentalSkipSerialization": true
+		},
+		"layout": {
+			"default": {
+				"type": "flex",
+				"flexWrap": "wrap",
+				"orientation": "horizontal"
+			},
+			"allowSwitching": false,
+			"allowInheriting": false,
+			"allowEditing": false,
+			"allowJustification": false,
+			"allowVerticalAlignment": false,
+			"allowOrientation": false,
+			"allowSizingOnChildren": false
 		},
 		"spacing": {
 			"padding": true,
-			"__experimentalSkipSerialization": true
+			"blockGap": true,
+			"__experimentalSkipSerialization": [ "padding" ],
+			"__experimentalDefaultControls": {
+				"blockGap": true
+			}
+		},
+		"__experimentalStyle": {
+			"spacing": {
+				"blockGap": "0.5em"
+			}
 		}
 	},
 	"selectors": {
 		"border": ".wp-block-woocommerce-product-filter-chips:not(.is-style-swatch) .wc-block-product-filter-chips__item",
+		"typography": {
+			"fontWeight": ".wp-block-woocommerce-product-filter-chips:not(.is-style-swatch) .wc-block-product-filter-chips__item",
+			"fontStyle": ".wp-block-woocommerce-product-filter-chips:not(.is-style-swatch) .wc-block-product-filter-chips__item",
+			"lineHeight": ".wp-block-woocommerce-product-filter-chips:not(.is-style-swatch) .wc-block-product-filter-chips__item"
+		},
 		"spacing": {
 			"padding": ".wp-block-woocommerce-product-filter-chips:not(.is-style-swatch) .wc-block-product-filter-chips__item"
 		}

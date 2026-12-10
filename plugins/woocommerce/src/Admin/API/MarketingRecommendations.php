@@ -8,6 +8,8 @@
 namespace Automattic\WooCommerce\Admin\API;
 
 use Automattic\WooCommerce\Admin\Features\MarketingRecommendations\Init as MarketingRecommendationsInit;
+use Automattic\WooCommerce\Enums\MarketingChannelSection;
+use Automattic\WooCommerce\Internal\Admin\Marketing\MarketingChannelMetadata;
 use WC_REST_Controller;
 use WP_Error;
 use WP_REST_Request;
@@ -20,7 +22,7 @@ defined( 'ABSPATH' ) || exit;
  *
  * @internal
  * @extends WC_REST_Controller
- * @since x.x.x
+ * @since 7.4.0
  */
 class MarketingRecommendations extends WC_REST_Controller {
 
@@ -45,23 +47,23 @@ class MarketingRecommendations extends WC_REST_Controller {
 		register_rest_route(
 			$this->namespace,
 			'/' . $this->rest_base,
-			[
-				[
+			array(
+				array(
 					'methods'             => \WP_REST_Server::READABLE,
-					'callback'            => [ $this, 'get_items' ],
-					'permission_callback' => [ $this, 'get_items_permissions_check' ],
-					'args'                => [
-						'category' => [
+					'callback'            => array( $this, 'get_items' ),
+					'permission_callback' => array( $this, 'get_items_permissions_check' ),
+					'args'                => array(
+						'category' => array(
 							'type'              => 'string',
 							'validate_callback' => 'rest_validate_request_arg',
 							'sanitize_callback' => 'sanitize_title_with_dashes',
-							'enum'              => [ 'channels', 'extensions' ],
+							'enum'              => array( 'channels', 'extensions' ),
 							'required'          => true,
-						],
-					],
-				],
-				'schema' => [ $this, 'get_public_item_schema' ],
-			]
+						),
+					),
+				),
+				'schema' => array( $this, 'get_public_item_schema' ),
+			)
 		);
 	}
 
@@ -97,7 +99,7 @@ class MarketingRecommendations extends WC_REST_Controller {
 			return new WP_Error( 'woocommerce_rest_invalid_category', __( 'The specified category for recommendations is invalid. Allowed values: "channels", "extensions".', 'woocommerce' ), array( 'status' => 400 ) );
 		}
 
-		$responses = [];
+		$responses = array();
 		foreach ( $items as $item ) {
 			$response    = $this->prepare_item_for_response( $item, $request );
 			$responses[] = $this->prepare_response_for_collection( $response );
@@ -116,10 +118,24 @@ class MarketingRecommendations extends WC_REST_Controller {
 	 */
 	public function prepare_item_for_response( $item, $request ) {
 		$context = ! empty( $request['context'] ) ? $request['context'] : 'view';
-		$data    = $this->add_additional_fields_to_object( $item, $request );
+		$data    = self::normalize_optional_fields( $item );
+		$data    = $this->add_additional_fields_to_object( $data, $request );
 		$data    = $this->filter_response_by_context( $data, $context );
 
 		return rest_ensure_response( $data );
+	}
+
+	/**
+	 * Fill missing optional fields and normalize their values.
+	 *
+	 * @param array $item Recommendation data.
+	 * @return array
+	 */
+	private static function normalize_optional_fields( array $item ): array {
+		$item['section']        = MarketingChannelMetadata::normalize_section( $item['section'] ?? null );
+		$item['learn_more_url'] = MarketingChannelMetadata::normalize_learn_more_url( $item['learn_more_url'] ?? null );
+
+		return $item;
 	}
 
 	/**
@@ -128,100 +144,114 @@ class MarketingRecommendations extends WC_REST_Controller {
 	 * @return array Item schema data.
 	 */
 	public function get_item_schema() {
-		$schema = [
+		$schema = array(
 			'$schema'    => 'http://json-schema.org/draft-04/schema#',
 			'title'      => 'marketing_recommendation',
 			'type'       => 'object',
-			'properties' => [
-				'title'          => [
+			'properties' => array(
+				'learn_more_url' => array(
+					'description' => __( 'URL to learn more about the channel before completing setup.', 'woocommerce' ),
+					'type'        => 'string',
+					'default'     => '',
+					'context'     => array( 'view' ),
+					'readonly'    => true,
+				),
+				'section'        => array(
 					'type'     => 'string',
-					'context'  => [ 'view' ],
+					'enum'     => array( MarketingChannelSection::CHANNELS, MarketingChannelSection::CROSS_CHANNELS ),
+					'default'  => MarketingChannelSection::CHANNELS,
+					'context'  => array( 'view' ),
 					'readonly' => true,
-				],
-				'description'    => [
+				),
+				'title'          => array(
 					'type'     => 'string',
-					'context'  => [ 'view' ],
+					'context'  => array( 'view' ),
 					'readonly' => true,
-				],
-				'url'            => [
+				),
+				'description'    => array(
 					'type'     => 'string',
-					'context'  => [ 'view' ],
+					'context'  => array( 'view' ),
 					'readonly' => true,
-				],
-				'direct_install' => [
+				),
+				'url'            => array(
 					'type'     => 'string',
-					'context'  => [ 'view' ],
+					'context'  => array( 'view' ),
 					'readonly' => true,
-				],
-				'icon'           => [
+				),
+				'direct_install' => array(
 					'type'     => 'string',
-					'context'  => [ 'view' ],
+					'context'  => array( 'view' ),
 					'readonly' => true,
-				],
-				'product'        => [
+				),
+				'icon'           => array(
 					'type'     => 'string',
-					'context'  => [ 'view' ],
+					'context'  => array( 'view' ),
 					'readonly' => true,
-				],
-				'plugin'         => [
+				),
+				'product'        => array(
 					'type'     => 'string',
-					'context'  => [ 'view' ],
+					'context'  => array( 'view' ),
 					'readonly' => true,
-				],
-				'categories'     => [
+				),
+				'plugin'         => array(
+					'type'     => 'string',
+					'context'  => array( 'view' ),
+					'readonly' => true,
+				),
+				'categories'     => array(
 					'type'     => 'array',
-					'context'  => [ 'view' ],
+					'context'  => array( 'view' ),
 					'readonly' => true,
-					'items'    => [
+					'items'    => array(
 						'type' => 'string',
-					],
-				],
-				'subcategories'  => [
+					),
+				),
+				'subcategories'  => array(
 					'type'     => 'array',
-					'context'  => [ 'view' ],
+					'context'  => array( 'view' ),
 					'readonly' => true,
-					'items'    => [
+					'items'    => array(
 						'type'       => 'object',
-						'context'    => [ 'view' ],
+						'context'    => array( 'view' ),
 						'readonly'   => true,
-						'properties' => [
-							'slug' => [
+						'properties' => array(
+							'slug' => array(
 								'type'     => 'string',
-								'context'  => [ 'view' ],
+								'context'  => array( 'view' ),
 								'readonly' => true,
-							],
-							'name' => [
+							),
+							'name' => array(
 								'type'     => 'string',
-								'context'  => [ 'view' ],
+								'context'  => array( 'view' ),
 								'readonly' => true,
-							],
-						],
-					],
-				],
-				'tags'           => [
+							),
+						),
+					),
+				),
+				'tags'           => array(
 					'type'     => 'array',
-					'context'  => [ 'view' ],
+					'context'  => array( 'view' ),
 					'readonly' => true,
-					'items'    => [
+					'items'    => array(
 						'type'       => 'object',
-						'context'    => [ 'view' ],
+						'context'    => array( 'view' ),
 						'readonly'   => true,
-						'properties' => [
-							'slug' => [
+						'properties' => array(
+							'slug' => array(
 								'type'     => 'string',
-								'context'  => [ 'view' ],
+								'context'  => array( 'view' ),
 								'readonly' => true,
-							],
-							'name' => [
+							),
+							'name' => array(
 								'type'     => 'string',
-								'context'  => [ 'view' ],
+								'context'  => array( 'view' ),
 								'readonly' => true,
-							],
-						],
-					],
-				],
-			],
-		];
+							),
+						),
+					),
+				),
+			),
+		);
 
 		return $this->add_additional_fields_schema( $schema );
 	}

@@ -1,7 +1,7 @@
 /**
  * Internal dependencies
  */
-import { expect, request, tags } from '../../fixtures/fixtures';
+import { expect, request, tags, locks } from '../../fixtures/fixtures';
 import { ADMIN_STATE_PATH } from '../../playwright.config';
 import { customer } from '../../test-data/data';
 import {
@@ -29,7 +29,10 @@ import { setOption } from '../../utils/options';
 
 test.describe(
 	'Back in Stock Notifications — receiving confirmations',
-	{ tag: [ tags.SKIP_ON_EXTERNAL_ENV ] },
+	{
+		tag: [ tags.SKIP_ON_EXTERNAL_ENV ],
+		lock: [ locks.STOCK_NOTIFICATIONS, locks.EMAIL_FEATURE_FLAGS ],
+	},
 	() => {
 		test.use( { storageState: ADMIN_STATE_PATH } );
 
@@ -152,8 +155,7 @@ test.describe(
 				'email'
 			);
 
-			// A guest signup gets the unsubscribe wording in the footer, not
-			// the account-management one.
+			// A guest can cancel the active signup in one click.
 			await openEmailInMailLog(
 				page,
 				email,
@@ -161,7 +163,7 @@ test.describe(
 			);
 			await expect(
 				bisEmailBody( page ).locator( 'body' )
-			).toContainText( BIS_EMAIL_FOOTER.guest );
+			).toContainText( BIS_EMAIL_FOOTER.unsubscribe );
 		} );
 
 		test( 'following the unsubscribe link cancels the notification', async ( {
@@ -203,7 +205,56 @@ test.describe(
 			await expect( row.getByText( /Cancelled/i ) ).toBeVisible();
 		} );
 
-		test( "a logged-in customer's confirmation email offers account management instead of unsubscribing", async ( {
+		test( 'an unsubscribe link with a tampered key changes nothing', async ( {
+			page,
+			product,
+			browser,
+		} ) => {
+			const email = uniqueGuestEmail( 'bis-confirm-bad-key' );
+
+			await signUpAsGuest( browser, product.permalink, email );
+
+			const verifyLink = await getEmailLinkById(
+				page,
+				email,
+				bisEmailSubject.verify( product.name ),
+				BIS_EMAIL_LINKS.actionButton
+			);
+			await page.goto( verifyLink );
+
+			const unsubscribeLink = await getEmailLinkById(
+				page,
+				email,
+				bisEmailSubject.verified( product.name ),
+				BIS_EMAIL_LINKS.unsubscribe
+			);
+
+			await page.goto( corruptEmailLinkKey( unsubscribeLink ) );
+
+			// A rejected key changes nothing, but the shopper is told why.
+			await expect(
+				page.getByText( bisNotice.unsubscribeLinkInvalid, {
+					exact: true,
+				} )
+			).toBeVisible();
+
+			await page.goto( bisAdminListUrl( product.id ) );
+			const row = page
+				.getByRole( 'row' )
+				.filter( { has: page.getByText( email, { exact: true } ) } );
+			await expect( row ).toHaveCount( 1 );
+			await expect( row.getByText( /Cancelled/i ) ).toHaveCount( 0 );
+
+			// Positive control: the untouched link is accepted, so the page
+			// above rejected the link because of the key and not because the
+			// link is broken.
+			await page.goto( unsubscribeLink );
+			await expect(
+				page.getByText( bisNotice.unsubscribed( email, product.name ) )
+			).toBeVisible();
+		} );
+
+		test( "a logged-in customer's signed-up email offers account management instead of unsubscribing", async ( {
 			page,
 			product,
 			browser,
@@ -229,15 +280,23 @@ test.describe(
 			// The templates fork on whether the signup belongs to an account;
 			// every other email test signs up as a guest, so this is the only
 			// place the account branch renders.
-			await expect( body ).toContainText( BIS_EMAIL_FOOTER.loggedIn );
-			await expect( body ).not.toContainText( BIS_EMAIL_FOOTER.guest );
+			await expect( body ).toContainText( BIS_EMAIL_FOOTER.manage );
+			await expect( body ).not.toContainText(
+				BIS_EMAIL_FOOTER.unsubscribe
+			);
 
-			// The wording changes; the link it wraps still has to be there.
-			await expect(
-				bisEmailBody( page ).locator(
-					`a${ BIS_EMAIL_LINKS.unsubscribe }`
-				)
-			).toHaveAttribute( 'href', /email_link_action=unsubscribe/ );
+			// Account management must not cancel the notification.
+			const accountLink = bisEmailBody( page ).locator(
+				`a${ BIS_EMAIL_LINKS.manage }`
+			);
+			await expect( accountLink ).toHaveAttribute(
+				'href',
+				/\/my-account\/stock-notifications\//
+			);
+			await expect( accountLink ).not.toHaveAttribute(
+				'href',
+				/email_link_action=unsubscribe/
+			);
 		} );
 
 		test( 'a verify link with a tampered key leaves the signup pending', async ( {
@@ -258,8 +317,10 @@ test.describe(
 
 			await page.goto( corruptEmailLinkKey( verifyLink ) );
 
-			// A rejected key is a no-op: no redirect to the shop, no notice.
-			await expect( page ).toHaveURL( /notification_id=/ );
+			// A rejected key changes nothing, but the shopper is told why.
+			await expect(
+				page.getByText( bisNotice.verifyLinkInvalid, { exact: true } )
+			).toBeVisible();
 			await expect(
 				page.getByText( bisNotice.verified( product.name ) )
 			).toHaveCount( 0 );
@@ -298,7 +359,9 @@ test.describe(
 			await expireVerificationLinks( page );
 			await page.goto( verifyLink );
 
-			await expect( page ).toHaveURL( /notification_id=/ );
+			await expect(
+				page.getByText( bisNotice.verifyLinkExpired, { exact: true } )
+			).toBeVisible();
 			await expect(
 				page.getByText( bisNotice.verified( product.name ) )
 			).toHaveCount( 0 );

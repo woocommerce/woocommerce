@@ -51,6 +51,7 @@ class WC_REST_Webhooks_Controller_Tests extends WC_REST_Unit_Test_Case {
 			'hooks'        => array(
 				'woocommerce_update_order',
 				'woocommerce_order_refunded',
+				'woocommerce_order_refund_deleted',
 			),
 			'delivery_url' => $delivery_url,
 		);
@@ -230,6 +231,286 @@ class WC_REST_Webhooks_Controller_Tests extends WC_REST_Unit_Test_Case {
 		$this->assertNull( wc_get_webhook( $third_id ) );
 		$this->assertSame( 404, $this->do_rest_get_request( 'webhooks/' . $first_id )->get_status() );
 		$this->assertSame( 404, $this->do_rest_get_request( 'webhooks/' . $third_id )->get_status() );
+	}
+
+	/**
+	 * @testdox The offset parameter skips that many webhooks.
+	 */
+	public function test_offset_skips_the_given_number_of_webhooks(): void {
+		wp_set_current_user( 1 );
+		$webhook_ids = $this->create_webhooks( 5 );
+
+		$this->assertSame(
+			array_slice( $webhook_ids, 2, 2 ),
+			$this->listed_webhook_ids(
+				array(
+					'per_page' => 2,
+					'offset'   => 2,
+				)
+			)
+		);
+	}
+
+	/**
+	 * @testdox An offset takes precedence over the page parameter.
+	 */
+	public function test_offset_takes_precedence_over_page(): void {
+		wp_set_current_user( 1 );
+		$webhook_ids = $this->create_webhooks( 5 );
+
+		$this->assertSame(
+			array_slice( $webhook_ids, 2, 2 ),
+			$this->listed_webhook_ids(
+				array(
+					'per_page' => 2,
+					'offset'   => 2,
+					'page'     => 1,
+				)
+			)
+		);
+	}
+
+	/**
+	 * @testdox An offset of zero leaves the page parameter in charge.
+	 */
+	public function test_zero_offset_leaves_paging_to_the_page_parameter(): void {
+		wp_set_current_user( 1 );
+		$webhook_ids = $this->create_webhooks( 5 );
+
+		$this->assertSame(
+			array_slice( $webhook_ids, 2, 2 ),
+			$this->listed_webhook_ids(
+				array(
+					'per_page' => 2,
+					'offset'   => 0,
+					'page'     => 2,
+				)
+			)
+		);
+	}
+
+	/**
+	 * @testdox An offset past the last webhook returns nothing.
+	 */
+	public function test_offset_past_the_end_returns_no_webhooks(): void {
+		wp_set_current_user( 1 );
+		$webhook_ids = $this->create_webhooks( 5 );
+
+		$this->assertSame(
+			array(),
+			$this->listed_webhook_ids(
+				array(
+					'per_page' => 2,
+					'offset'   => count( $webhook_ids ),
+				)
+			)
+		);
+	}
+
+	/**
+	 * @testdox An offset request reports the whole result set in its pagination headers.
+	 */
+	public function test_offset_reports_the_full_total_in_its_headers(): void {
+		wp_set_current_user( 1 );
+		$this->create_webhooks( 5 );
+
+		$headers = $this->request_webhooks(
+			array(
+				'per_page' => 2,
+				'offset'   => 2,
+			)
+		)->get_headers();
+
+		$this->assertEquals( 5, $headers['X-WP-Total'] );
+		$this->assertEquals( 3, $headers['X-WP-TotalPages'] );
+	}
+
+	/**
+	 * @testdox The links an offset request advertises lead to the webhooks either side of it, even when the offset is not a multiple of per_page.
+	 *
+	 * @testWith [2, 0, 4]
+	 *           [1, 0, 3]
+	 *
+	 * @param int $offset     The offset to request, over pages of 2.
+	 * @param int $prev_start Position of the first webhook the prev link should return.
+	 * @param int $next_start Position of the first webhook the next link should return.
+	 */
+	public function test_offset_pagination_links_lead_to_the_adjacent_pages( int $offset, int $prev_start, int $next_start ): void {
+		wp_set_current_user( 1 );
+		$webhook_ids = $this->create_webhooks( 5 );
+
+		$headers = $this->request_webhooks(
+			array(
+				'per_page' => 2,
+				'offset'   => $offset,
+			)
+		)->get_headers();
+
+		$this->assertSame( array_slice( $webhook_ids, $prev_start, 2 ), $this->follow_link( $headers['Link'], 'prev' ) );
+		$this->assertSame( array_slice( $webhook_ids, $next_start, 2 ), $this->follow_link( $headers['Link'], 'next' ) );
+	}
+
+	/**
+	 * @testdox Changing another user's webhook delivery URL makes the editor its author, while other edits keep the original author.
+	 *
+	 * @testWith [{"delivery_url": "https://example.com/shop-manager-receiver"}, true]
+	 *           [{"name": "Renamed by the shop manager"}, false]
+	 *           [{"name": "Sent back whole", "delivery_url": "https://example.com/admin-integration"}, false]
+	 *
+	 * @param array $changes          The fields the shop manager updates.
+	 * @param bool  $editor_is_author Whether the shop manager should become the author.
+	 */
+	public function test_payload_is_built_as_whoever_set_the_delivery_url( array $changes, bool $editor_is_author ): void {
+		$admin_id        = self::factory()->user->create( array( 'role' => 'administrator' ) );
+		$shop_manager_id = self::factory()->user->create( array( 'role' => 'shop_manager' ) );
+		$customer_id     = self::factory()->user->create( array( 'role' => 'customer' ) );
+		update_user_meta( $customer_id, 'loyalty_token', 'fixture-value' );
+
+		$webhook = new WC_Webhook();
+		$webhook->set_user_id( $admin_id );
+		$webhook->set_status( 'active' );
+		$webhook->set_topic( 'customer.created' );
+		$webhook->set_delivery_url( self::PING_URL_PREFIX . 'admin-integration' );
+		$webhook->save();
+
+		wp_set_current_user( $shop_manager_id );
+		$response = $this->do_rest_request( 'webhooks/' . $webhook->get_id(), 'PUT', $changes );
+		$this->assertSame( 200, $response->get_status() );
+
+		$webhook   = wc_get_webhook( $webhook->get_id() );
+		$meta_keys = wp_list_pluck( $webhook->build_payload( $customer_id )['meta_data'] ?? array(), 'key' );
+
+		$this->assertSame( $editor_is_author ? $shop_manager_id : $admin_id, $webhook->get_user_id(), 'Unexpected webhook author after the edit.' );
+		$this->assertSame( ! $editor_is_author, in_array( 'loyalty_token', $meta_keys, true ), 'The payload should be built as the current author of the webhook.' );
+	}
+
+	/**
+	 * @testdox Sending back the filtered URL preserves the stored URL and author.
+	 */
+	public function test_filtered_delivery_url_round_trip_keeps_author(): void {
+		$admin_id        = self::factory()->user->create( array( 'role' => 'administrator' ) );
+		$shop_manager_id = self::factory()->user->create( array( 'role' => 'shop_manager' ) );
+		$stored_url      = self::PING_URL_PREFIX . 'admin-integration';
+		$webhook         = new WC_Webhook();
+		$webhook->set_user_id( $admin_id );
+		$webhook->set_topic( 'customer.created' );
+		$webhook->set_delivery_url( $stored_url );
+		$webhook->save();
+
+		wp_set_current_user( $shop_manager_id );
+		$path = 'webhooks/' . $webhook->get_id();
+		add_filter( 'woocommerce_webhook_delivery_url', static fn( $url ) => add_query_arg( 'source', 'store', $url ) );
+		$read = $this->do_rest_get_request( $path );
+		$this->assertSame( 200, $read->get_status() );
+		$delivery_url = $read->get_data()['delivery_url'];
+		$this->assertSame( $stored_url . '?source=store', $delivery_url );
+
+		$response = $this->do_rest_request( $path, 'PUT', array( 'delivery_url' => $delivery_url ) );
+		$this->assertSame( 200, $response->get_status() );
+		$saved = wc_get_webhook( $webhook->get_id() );
+		$this->assertSame( $stored_url, $saved->get_data()['delivery_url'] );
+		$this->assertSame( $admin_id, $saved->get_user_id() );
+	}
+
+	/**
+	 * @testdox Changing the delivery URL without a logged-in user keeps the existing author.
+	 */
+	public function test_delivery_url_change_without_a_user_keeps_the_author(): void {
+		$admin_id = self::factory()->user->create( array( 'role' => 'administrator' ) );
+
+		$webhook = new WC_Webhook();
+		$webhook->set_user_id( $admin_id );
+		$webhook->set_topic( 'customer.created' );
+		$webhook->set_delivery_url( self::PING_URL_PREFIX . 'admin-integration' );
+		$webhook->save();
+
+		// Code that grants REST access to scheduled tasks lets a request through with no user.
+		wp_set_current_user( 0 );
+		add_filter( 'woocommerce_rest_check_permissions', '__return_true' );
+
+		$response = $this->do_rest_request( 'webhooks/' . $webhook->get_id(), 'PUT', array( 'delivery_url' => self::PING_URL_PREFIX . 'scheduled-task' ) );
+		$this->assertSame( 200, $response->get_status() );
+
+		$this->assertSame( $admin_id, wc_get_webhook( $webhook->get_id() )->get_user_id() );
+	}
+
+	/**
+	 * Create webhooks, returning their IDs in creation order.
+	 *
+	 * @param int $count How many webhooks to create.
+	 * @return int[]
+	 */
+	private function create_webhooks( int $count ): array {
+		$webhook_ids = array();
+
+		for ( $i = 1; $i <= $count; $i++ ) {
+			$webhook = new WC_Webhook();
+			$webhook->set_name( 'paginated webhook ' . $i );
+			$webhook->set_status( 'active' );
+			$webhook->set_topic( 'order.created' );
+			$webhook->set_delivery_url( self::PING_URL_PREFIX . 'paginated-' . $i );
+			$webhook->save();
+			$webhook_ids[] = $webhook->get_id();
+		}
+
+		return $webhook_ids;
+	}
+
+	/**
+	 * List webhooks oldest first, so a slice of the created IDs is the expected result.
+	 *
+	 * @param array $query_params Query parameters to add to the request.
+	 * @return WP_REST_Response
+	 */
+	private function request_webhooks( array $query_params ) {
+		return $this->do_rest_get_request(
+			'webhooks',
+			array_merge(
+				array(
+					'orderby' => 'id',
+					'order'   => 'asc',
+				),
+				$query_params
+			)
+		);
+	}
+
+	/**
+	 * The IDs a webhook list request returns.
+	 *
+	 * @param array $query_params Query parameters to add to the request.
+	 * @return int[]
+	 */
+	private function listed_webhook_ids( array $query_params ): array {
+		$response = $this->request_webhooks( $query_params );
+
+		$this->assertSame( 200, $response->get_status() );
+
+		return wp_list_pluck( $response->get_data(), 'id' );
+	}
+
+	/**
+	 * Request a pagination link and return the webhook IDs it yields.
+	 *
+	 * The header holds one or more `<url>; rel="name"` entries separated by commas.
+	 *
+	 * @param string $link_header The Link header of a list response.
+	 * @param string $rel The link relation to follow, such as `prev` or `next`.
+	 * @return int[]
+	 */
+	private function follow_link( string $link_header, string $rel ): array {
+		$matched = preg_match( '/<(?P<url>[^>]+)>; rel="' . preg_quote( $rel, '/' ) . '"/', $link_header, $matches );
+
+		$this->assertSame( 1, $matched, "The Link header advertises no {$rel} link." );
+
+		$request = new WP_REST_Request( 'GET', '/wc/v3/webhooks' );
+		$request->set_query_params( wp_parse_args( (string) wp_parse_url( $matches['url'], PHP_URL_QUERY ) ) );
+
+		$response = $this->server->dispatch( $request );
+
+		$this->assertSame( 200, $response->get_status() );
+
+		return wp_list_pluck( $response->get_data(), 'id' );
 	}
 
 	/**

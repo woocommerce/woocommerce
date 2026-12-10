@@ -1,18 +1,53 @@
 {
-	"extends": "@wordpress/stylelint-config/scss",
+	"extends": "@wordpress/stylelint-config/scss-stylistic",
+	"plugins": [
+		"@wordpress/theme/stylelint-plugins/no-token-fallback-values",
+		"./bin/stylelint-plugins/motion.js"
+	],
+	"reportNeedlessDisables": true,
 	"rules": {
+		"plugin-wpds/no-token-fallback-values": true,
+		"no-descending-specificity": null,
+		"no-duplicate-selectors": null,
+		"selector-class-pattern": null,
 		"at-rule-empty-line-before": null,
 		"at-rule-no-unknown": null,
 		"comment-empty-line-before": null,
 		"font-weight-notation": null,
-		"no-descending-specificity": null,
-		"no-duplicate-selectors": null,
 		"rule-empty-line-before": null,
-		"selector-class-pattern": null,
 		"value-keyword-case": null,
+		"@stylistic/declaration-colon-newline-after": null,
+		"@stylistic/function-parentheses-space-inside": null,
+		"@stylistic/function-comma-space-after": null,
+		"@stylistic/indentation": null,
+		"@stylistic/max-line-length": null,
 		"length-zero-no-unit": [
 			true,
 			{ "ignoreFunctions": [ "calc", "var" ] }
 		]
-	}
+	},
+	"overrides": [
+		{
+			"files": [
+				"assets/js/blocks/{cart,checkout,cart-checkout-shared,order-confirmation}/**/*.scss",
+				"assets/js/base/components/{button,notice-banner,loading-mask,rolling-price,cart-checkout,skeleton,quantity-selector,snackbar-list}/**/*.scss",
+				"packages/public-api/blocks-components/**/*.scss",
+				"assets/css/abstracts/_mixins.scss",
+				"assets/css/abstracts/_motion.scss"
+			],
+			"rules": {
+				"woocommerce/motion-safe": true,
+				"declaration-property-value-disallowed-list": [
+					{
+						"/^(-(webkit|moz|ms|o)-)?transition/": [
+							"/(^|[\\s,])all(?![\\w-])/i"
+						]
+					},
+					{
+						"message": "List transitioned properties instead of \"all\". See docs/contributors/motion.md."
+					}
+				]
+			}
+		}
+	]
 }

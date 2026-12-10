@@ -8,6 +8,11 @@ import { test, expect } from '@playwright/test';
  */
 import { ADMIN_STATE_PATH } from '../../playwright.config';
 
+// On PHP below 8.1, WooCommerce shows the PHP 8.1 requirement admin notice, which
+// enqueues wc-admin-notices.js. Remove this once that notice is removed in WooCommerce 11.6.
+const phpVersion = process.env.WP_ENV_PHP_VERSION;
+const php81NoticeScripts = phpVersion && parseFloat( phpVersion ) < 8.1 ? 1 : 0;
+
 const pageGroups = [
 	{
 		name: 'shopper pages',
@@ -49,7 +54,9 @@ const pageGroups = [
 			{
 				name: 'Add new product',
 				url: 'wp-admin/post-new.php?post_type=product',
-				expectedCount: 151,
+				// WP 7.2 disables admin script concatenation by default.
+				// https://github.com/WordPress/wordpress-develop/pull/13090
+				expectedCount: 154 + php81NoticeScripts,
 			},
 			{
 				name: 'Analytics page',
@@ -73,12 +80,20 @@ for ( const group of pageGroups ) {
 			test( `${ name } should load at most ${ expectedCount } JS files`, async ( {
 				page,
 			} ) => {
-				// networkidle is needed to ensure all JS files are loaded and avoid race conditions
-				// eslint-disable-next-line playwright/no-networkidle
-				await page.goto( url, { waitUntil: 'networkidle' } );
-				const javascriptFiles = await page.$$eval(
-					'script[src]',
-					( scripts ) => scripts.map( ( s ) => s.src )
+				// Count the scripts in the server HTML, not the live DOM. Loaders such as
+				// TinyMCE and webpack add a script tag per lazy file and remove it once loaded,
+				// so a DOM count depends on what is still in flight at that moment.
+				const response = await page.goto( url );
+				expect( response?.ok() ).toBe( true );
+				const javascriptFiles = await page.evaluate(
+					( html ) =>
+						Array.from(
+							new DOMParser()
+								.parseFromString( html, 'text/html' )
+								.querySelectorAll( 'script[src]' ),
+							( s ) => s.getAttribute( 'src' )
+						),
+					await response!.text()
 				);
 
 				expect

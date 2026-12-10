@@ -248,6 +248,44 @@ class BatchProcessingControllerTests extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Enqueuing sees a list created by a concurrent request even when this request cached the option as missing.
+	 */
+	public function test_enqueue_processor_ignores_stale_notoptions_entry(): void {
+		global $wpdb;
+
+		delete_option( BatchProcessingController::ENQUEUED_PROCESSORS_OPTION_NAME );
+		// Caches the option as missing in 'notoptions' for this request.
+		$this->assertSame( array(), $this->sut->get_enqueued_processors() );
+
+		// A concurrent request created the option after this request cached it as missing.
+		$wpdb->insert(
+			$wpdb->options,
+			array(
+				'option_name'  => BatchProcessingController::ENQUEUED_PROCESSORS_OPTION_NAME,
+				'option_value' => maybe_serialize( array( 'Processor\\B' ) ),
+				'autoload'     => 'off',
+			)
+		);
+
+		$this->sut->enqueue_processor( 'Processor\\A' );
+
+		$this->assertSame( array( 'Processor\\B', 'Processor\\A' ), $this->sut->get_enqueued_processors() );
+	}
+
+	/**
+	 * @testdox Enqueuing and removing a processor leaves other options' notoptions entries in place.
+	 */
+	public function test_mutations_keep_unrelated_notoptions_entries(): void {
+		$unrelated = 'wc_test_unrelated_missing_option';
+		get_option( $unrelated );
+
+		$this->sut->enqueue_processor( 'Processor\\A' );
+		$this->sut->remove_processor( 'Processor\\A' );
+
+		$this->assertArrayHasKey( $unrelated, (array) wp_cache_get( 'notoptions', 'options' ) );
+	}
+
+	/**
 	 * @testdox Removing a processor re-reads the freshest list, so a concurrently-added processor is not dropped.
 	 */
 	public function test_remove_processor_uses_fresh_state(): void {
@@ -349,7 +387,7 @@ class BatchProcessingControllerTests extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Removing the last processor deletes that processor's stored state.
+	 * @testdox Removing the last processor clears that processor's stored state.
 	 */
 	public function test_remove_processor_clears_state_when_no_others_remain(): void {
 		$processor = get_class( $this->test_process );
@@ -362,10 +400,60 @@ class BatchProcessingControllerTests extends \WC_Unit_Test_Case {
 
 		$this->sut->remove_processor( $processor );
 
-		$this->assertFalse(
+		$this->assertSame(
+			array(),
 			get_option( $state_option ),
-			'Removing the last processor must delete its stored state, not leave it orphaned.'
+			'Removing the last processor must clear its stored state, not leave it orphaned.'
 		);
+	}
+
+	/**
+	 * @testdox Dequeuing a processor resets its state without marking the option missing, and creates no state for a processor that had none.
+	 */
+	public function test_dequeue_processor_resets_state_without_notoptions_entry(): void {
+		$processor    = get_class( $this->test_process );
+		$state_option = $this->get_processor_state_option_name( $processor );
+		$stateless    = $this->get_processor_state_option_name( 'Processor\\Stateless' );
+		update_option( BatchProcessingController::ENQUEUED_PROCESSORS_OPTION_NAME, array( $processor, 'Processor\\Stateless' ), false );
+		update_option( $state_option, array( 'recent_failures' => 2 ), false );
+
+		$dequeue = new \ReflectionMethod( $this->sut, 'dequeue_processor' );
+		$dequeue->setAccessible( true );
+		$dequeue->invoke( $this->sut, $processor );
+		$this->assertArrayNotHasKey( $state_option, (array) wp_cache_get( 'notoptions', 'options' ) );
+
+		$dequeue->invoke( $this->sut, 'Processor\\Stateless' );
+
+		$details = new \ReflectionMethod( $this->sut, 'get_process_details' );
+		$details->setAccessible( true );
+		$this->assertSame( 0, $details->invoke( $this->sut, $this->test_process )['recent_failures'] );
+		$this->assertFalse( get_option( $stateless ), 'Clearing must not create state for a processor that never had any.' );
+	}
+
+	/**
+	 * @testdox Removing a processor resets state written by a concurrent request after this request cached it as missing.
+	 */
+	public function test_remove_processor_resets_state_created_after_cached_miss(): void {
+		global $wpdb;
+
+		$processor    = get_class( $this->test_process );
+		$state_option = $this->get_processor_state_option_name( $processor );
+		$this->sut->enqueue_processor( $processor );
+		$this->assertFalse( get_option( $state_option ) );
+
+		// A concurrent request stored failure state after this request cached the option as missing.
+		$wpdb->insert(
+			$wpdb->options,
+			array(
+				'option_name'  => $state_option,
+				'option_value' => maybe_serialize( array( 'recent_failures' => 2 ) ),
+				'autoload'     => 'off',
+			)
+		);
+
+		$this->sut->remove_processor( $processor );
+
+		$this->assertSame( array(), get_option( $state_option ) );
 	}
 
 	/**
@@ -737,5 +825,155 @@ class BatchProcessingControllerTests extends \WC_Unit_Test_Case {
 			'A still-enqueued sibling processor must not have its scheduled action swept.'
 		);
 		$this->assertTrue( $this->sut->is_enqueued( get_class( $second_processor ) ), 'The sibling processor should remain enqueued.' );
+	}
+	/**
+	 * @testdox Shutdown cleanup does not query Action Scheduler for an empty queue.
+	 */
+	public function test_shutdown_skips_scheduler_for_empty_queue(): void {
+		$lookups = 0;
+		$filter  = function ( $query ) use ( &$lookups ) {
+			if ( false !== strpos( $query, 'actionscheduler_actions' ) ) {
+				++$lookups;
+			}
+			return $query;
+		};
+		add_filter( 'query', $filter );
+		try {
+			$this->run_shutdown_cleanup();
+		} finally {
+			remove_filter( 'query', $filter );
+		}
+
+		$this->assertSame( 0, $lookups );
+	}
+
+	/**
+	 * @testdox A failed scheduler lookup leaves every processor's state and schedule untouched.
+	 * @dataProvider failed_shutdown_lookup_provider
+	 * @param int $failed_lookup The lookup to fail, starting with the watchdog.
+	 */
+	public function test_shutdown_preserves_processors_on_failed_lookup( int $failed_lookup ): void {
+		global $wpdb;
+
+		$processors = array( get_class( $this->test_process ), get_class( $this->get_processor_stub() ) );
+		update_option( BatchProcessingController::ENQUEUED_PROCESSORS_OPTION_NAME, $processors, false );
+		$lookups         = 0;
+		$filter          = function ( $query ) use ( &$lookups, $failed_lookup ) {
+			if ( false !== strpos( $query, 'SELECT a.action_id' ) && false !== strpos( $query, 'actionscheduler_actions' ) ) {
+				++$lookups;
+				if ( $failed_lookup === $lookups ) {
+					return 'SELECT * FROM wooplug_7791_missing_table';
+				}
+			}
+			return $query;
+		};
+		$suppress_errors = $wpdb->suppress_errors( true );
+		add_filter( 'query', $filter );
+		try {
+			$this->run_shutdown_cleanup();
+		} finally {
+			remove_filter( 'query', $filter );
+			$wpdb->suppress_errors( $suppress_errors );
+			$wpdb->flush();
+		}
+
+		$this->assertSame( $failed_lookup, $lookups, 'The failing lookup must run, with no further lookups after it.' );
+		$this->assertSame( $processors, $this->sut->get_enqueued_processors() );
+		foreach ( $processors as $processor ) {
+			$this->assertFalse( get_option( $this->get_processor_state_option_name( $processor ) ), 'A failed lookup must not record a processor failure.' );
+			$this->assertFalse( $this->sut->is_scheduled( $processor ), 'A failed lookup must not schedule a retry.' );
+		}
+	}
+
+	/**
+	 * Scheduler lookup failures to exercise.
+	 *
+	 * @return array
+	 */
+	public function failed_shutdown_lookup_provider(): array {
+		return array(
+			'watchdog'         => array( 1 ),
+			'first processor'  => array( 2 ),
+			'second processor' => array( 3 ),
+		);
+	}
+
+	/**
+	 * @testdox Shutdown cleanup still retries an unscheduled processor after successful lookups.
+	 */
+	public function test_shutdown_retries_unscheduled_processor(): void {
+		$processor = get_class( $this->test_process );
+		update_option( BatchProcessingController::ENQUEUED_PROCESSORS_OPTION_NAME, array( $processor ), false );
+
+		$this->run_shutdown_cleanup();
+
+		$this->assertTrue( $this->sut->is_scheduled( $processor ) );
+		$details = get_option( $this->get_processor_state_option_name( $processor ) );
+		$this->assertSame( 1, $details['recent_failures'] );
+	}
+
+	/**
+	 * @testdox A database error from before the lookups does not block cleanup when the lookups never reach $wpdb.
+	 */
+	public function test_shutdown_ignores_stale_db_error(): void {
+		global $wpdb;
+
+		$processor = get_class( $this->test_process );
+		update_option( BatchProcessingController::ENQUEUED_PROCESSORS_OPTION_NAME, array( $processor ), false );
+		// Emptied lookup queries (both hybrid store tables) return before $wpdb->flush(), like a custom store that
+		// bypasses $wpdb, so an error left by an earlier query in the request is still set during the lookups.
+		$filter = function ( $query ) {
+			return str_starts_with( $query, 'SELECT p.ID FROM' ) || str_starts_with( $query, 'SELECT a.action_id FROM' ) ? '' : $query;
+		};
+		add_filter( 'query', $filter );
+		try {
+			$wpdb->last_error = 'Stale error from an unrelated query.';
+			$this->run_shutdown_cleanup();
+		} finally {
+			remove_filter( 'query', $filter );
+			$wpdb->flush();
+		}
+
+		$details = get_option( $this->get_processor_state_option_name( $processor ) );
+		$this->assertSame( 1, $details['recent_failures'], 'A stale error must not be treated as a failed lookup.' );
+	}
+
+	/**
+	 * @testdox A failed reconnect during a lookup leaves the processor's state and schedule untouched.
+	 */
+	public function test_shutdown_preserves_processors_on_failed_reconnect(): void {
+		global $wpdb;
+
+		$processor = get_class( $this->test_process );
+		update_option( BatchProcessingController::ENQUEUED_PROCESSORS_OPTION_NAME, array( $processor ), false );
+		$dbh = $wpdb->dbh;
+		// A failed reconnect returns false without an error and discards the handle; the next query reconnects.
+		$filter = function ( $query ) use ( $wpdb ) {
+			if ( false === strpos( $query, 'SELECT a.action_id' ) ) {
+				return $query;
+			}
+			$wpdb->dbh = null;
+			return '';
+		};
+		add_filter( 'query', $filter );
+		try {
+			$this->run_shutdown_cleanup();
+		} finally {
+			remove_filter( 'query', $filter );
+			$wpdb->dbh = $dbh;
+		}
+
+		$this->assertSame( array( $processor ), $this->sut->get_enqueued_processors() );
+		$this->assertFalse( get_option( $this->get_processor_state_option_name( $processor ) ), 'A failed lookup must not record a processor failure.' );
+		$this->assertFalse( $this->sut->is_scheduled( $processor ), 'A failed lookup must not schedule a retry.' );
+	}
+
+	/**
+	 * Run only this controller's shutdown callback, avoiding unrelated shutdown handlers.
+	 */
+	private function run_shutdown_cleanup(): void {
+		$method = new \ReflectionMethod( $this->sut, 'remove_or_retry_failed_processors' );
+		$method->setAccessible( true );
+		$method->invoke( $this->sut );
 	}
 }

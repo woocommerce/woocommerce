@@ -7,6 +7,8 @@
 
 declare( strict_types = 1 );
 
+use Automattic\WooCommerce\Blocks\Domain\Services\CheckoutFields;
+use Automattic\WooCommerce\Blocks\Package;
 use Automattic\WooCommerce\Enums\OrderStatus;
 
 /**
@@ -20,13 +22,6 @@ class WC_Form_Handler_Test extends WC_Unit_Test_Case {
 	 * @var array<string,mixed>
 	 */
 	private array $original_get = array();
-
-	/**
-	 * Original request URI.
-	 *
-	 * @var string|null
-	 */
-	private ?string $original_request_uri = null;
 
 	/**
 	 * Original POST data.
@@ -43,6 +38,13 @@ class WC_Form_Handler_Test extends WC_Unit_Test_Case {
 	private array $original_request = array();
 
 	/**
+	 * Original SERVER data.
+	 *
+	 * @var array<string,mixed>
+	 */
+	private array $original_server = array();
+
+	/**
 	 * Original WooCommerce session.
 	 *
 	 * @var WC_Session|null
@@ -50,16 +52,22 @@ class WC_Form_Handler_Test extends WC_Unit_Test_Case {
 	private $original_session;
 
 	/**
+	 * IDs of additional checkout fields registered by the current test.
+	 *
+	 * @var string[]
+	 */
+	private array $registered_checkout_fields = array();
+
+	/**
 	 * Set up test fixtures.
 	 */
 	public function setUp(): void {
 		parent::setUp();
 
-		$this->original_request_uri = isset( $_SERVER['REQUEST_URI'] ) ? sanitize_url( wp_unslash( $_SERVER['REQUEST_URI'] ) ) : null;
-
 		$this->original_get     = $_GET; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
 		$this->original_post    = $_POST; // phpcs:ignore WordPress.Security.NonceVerification.Missing
 		$this->original_request = $_REQUEST; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		$this->original_server  = $_SERVER;
 		$this->original_session = WC()->session;
 
 		if ( ! WC()->session ) {
@@ -74,21 +82,19 @@ class WC_Form_Handler_Test extends WC_Unit_Test_Case {
 	 * Clean up test fixtures.
 	 */
 	public function tearDown(): void {
-		remove_filter( 'wp_redirect', array( $this, 'intercept_redirect' ) );
 		$this->reset_cancel_order_handled_flag();
 
-		$_GET = $this->original_get;
-		if ( null === $this->original_request_uri ) {
-			unset( $_SERVER['REQUEST_URI'] );
-		} else {
-			$_SERVER['REQUEST_URI'] = $this->original_request_uri;
-		}
+		$_GET     = $this->original_get;
 		$_POST    = $this->original_post;
 		$_REQUEST = $this->original_request;
+		$_SERVER  = $this->original_server;
 
 		wp_set_current_user( 0 );
-		wc_clear_notices();
 		WC()->session = $this->original_session;
+
+		foreach ( $this->registered_checkout_fields as $field_id ) {
+			__internal_woocommerce_blocks_deregister_checkout_field( $field_id );
+		}
 
 		parent::tearDown();
 	}
@@ -102,6 +108,108 @@ class WC_Form_Handler_Test extends WC_Unit_Test_Case {
 	 */
 	public function intercept_redirect( string $location ): void {
 		throw new RuntimeException( esc_url_raw( $location ) );
+	}
+
+	/**
+	 * @testdox My Account registration honors its own merchant setting even when checkout registration is enabled.
+	 *
+	 * @testWith ["no", false]
+	 *           ["yes", true]
+	 *
+	 * @param string $registration_enabled Whether My Account registration is enabled.
+	 * @param bool   $expected_customer Whether a customer should be created.
+	 */
+	public function test_process_registration_respects_myaccount_setting( string $registration_enabled, bool $expected_customer ): void {
+		wp_set_current_user( 0 );
+		update_option( 'woocommerce_enable_myaccount_registration', $registration_enabled );
+		update_option( 'woocommerce_enable_signup_and_login_from_checkout', 'yes' );
+		add_filter( 'woocommerce_registration_auth_new_customer', '__return_false' );
+		add_filter( 'pre_wp_mail', '__return_true' );
+
+		$_POST             = array(
+			'register'                   => 'Register',
+			'email'                      => 'registration-policy@example.com',
+			'woocommerce-register-nonce' => wp_create_nonce( 'woocommerce-register' ),
+		);
+		$created_customers = did_action( 'woocommerce_created_customer' );
+
+		WC_Form_Handler::process_registration();
+
+		$this->assertSame( $expected_customer, get_user_by( 'email', 'registration-policy@example.com' ) instanceof WP_User, 'The stored customer must reflect the My Account registration setting.' );
+		$this->assertSame( $created_customers + ( $expected_customer ? 1 : 0 ), did_action( 'woocommerce_created_customer' ), 'Disabled registration must not notify customer-creation consumers.' );
+		$this->assertSame( $expected_customer ? 0 : 1, wc_notice_count( 'error' ), 'Only disabled registration should produce an error.' );
+		if ( ! $expected_customer ) {
+			$this->assertTrue( wc_has_notice( 'Registration is disabled.', 'error' ), 'The registration policy error should be shown.' );
+		}
+	}
+
+	/**
+	 * Order statuses when the pay form is posted, and whether pay_action() should take each one on.
+	 *
+	 * @return array<string, array{0: string, 1: bool}>
+	 */
+	public function provider_pay_action_order_statuses(): array {
+		return array(
+			'pending order is processed'      => array( OrderStatus::PENDING, true ),
+			'checkout-draft order is refused' => array( OrderStatus::CHECKOUT_DRAFT, false ),
+		);
+	}
+
+	/**
+	 * @testdox pay_action() takes on a pending order but not a checkout-draft, which has not passed checkout validation.
+	 *
+	 * @dataProvider provider_pay_action_order_statuses
+	 * @covers WC_Form_Handler::pay_action()
+	 *
+	 * @param string $status           Order status when the form is posted.
+	 * @param bool   $expect_processed Whether pay_action() should start processing the order.
+	 */
+	public function test_pay_action_processes_payable_orders_but_not_checkout_drafts( string $status, bool $expect_processed ): void {
+		global $wp;
+
+		$customer_id = self::factory()->user->create( array( 'role' => 'customer' ) );
+		wp_set_current_user( $customer_id );
+		$order = WC_Helper_Order::create_order( $customer_id );
+		$order->set_status( $status );
+		$order->save();
+
+		$this->assertTrue( $order->needs_payment(), 'Baseline: needs_payment() is true for both, so only the draft check can tell them apart.' );
+
+		// No payment method is posted, so a processed order stops at "Invalid payment method" instead of redirecting.
+		$_GET['key']                       = $order->get_order_key();
+		$_POST['woocommerce_pay']          = '1';
+		$_REQUEST['woocommerce-pay-nonce'] = wp_create_nonce( 'woocommerce-pay' );
+		$wp->query_vars['order-pay']       = $order->get_id();
+
+		$processed = false;
+		add_action(
+			'woocommerce_before_pay_action',
+			function () use ( &$processed ) {
+				$processed = true;
+			}
+		);
+
+		$customer_billing = array(
+			'billing_country'  => WC()->customer->get_billing_country(),
+			'billing_state'    => WC()->customer->get_billing_state(),
+			'billing_postcode' => WC()->customer->get_billing_postcode(),
+			'billing_city'     => WC()->customer->get_billing_city(),
+		);
+		$ob_level         = ob_get_level();
+
+		try {
+			WC_Form_Handler::pay_action();
+		} finally {
+			// pay_action() copies the order's billing location (country, state, postcode, city) onto the shared customer and leaves its output buffer open.
+			WC()->customer->set_props( $customer_billing );
+			WC()->customer->save();
+			while ( ob_get_level() > $ob_level ) {
+				ob_end_clean();
+			}
+			unset( $wp->query_vars['order-pay'], $_GET['key'], $_POST['woocommerce_pay'], $_REQUEST['woocommerce-pay-nonce'] );
+		}
+
+		$this->assertSame( $expect_processed, $processed, 'pay_action() must take on a pending order and leave a draft alone.' );
 	}
 
 	/**
@@ -495,6 +603,576 @@ class WC_Form_Handler_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox copy_address() copies the saved $source_type address into the empty $target_type address.
+	 *
+	 * @testWith ["billing", "shipping"]
+	 *           ["shipping", "billing"]
+	 * @covers WC_Form_Handler::copy_address()
+	 *
+	 * @param string $source_type Address type copied from.
+	 * @param string $target_type Address type copied into.
+	 */
+	public function test_copy_address_copies_saved_address_into_empty_address( string $source_type, string $target_type ): void {
+		$customer  = $this->create_customer_with_address( $source_type );
+		$hook_args = null;
+		add_action(
+			'woocommerce_customer_copy_address',
+			function ( ...$args ) use ( &$hook_args ) {
+				$hook_args = $args;
+			},
+			10,
+			4
+		);
+
+		$this->prepare_copy_address_request( $target_type );
+		$this->dispatch_copy_address_expecting_redirect();
+
+		$customer = new WC_Customer( $customer->get_id() );
+
+		$this->assertEmpty( wc_get_notices( 'error' ), 'Copying a saved address should not add error notices.' );
+		$this->assertSame( 'Address copied successfully.', wc_get_notices( 'success' )[0]['notice'] ?? null );
+		foreach ( array( 'first_name', 'last_name', 'company', 'address_1', 'address_2', 'city', 'state', 'postcode', 'country', 'phone' ) as $field ) {
+			$this->assertSame(
+				$customer->{"get_{$source_type}_{$field}"}(),
+				$customer->{"get_{$target_type}_{$field}"}(),
+				"The {$target_type}_{$field} value should match the copied {$source_type} address."
+			);
+		}
+		$this->assertSame( array( $customer->get_id(), $target_type, $source_type ), array_slice( $hook_args ?? array(), 0, 3 ), 'The copy hook should fire with the user ID and address types.' );
+	}
+
+	/**
+	 * @testdox copy_address() fires woocommerce_before_copy_address_save with the copied address set on the customer.
+	 *
+	 * @covers WC_Form_Handler::copy_address()
+	 */
+	public function test_copy_address_fires_before_save_action_with_copied_address(): void {
+		$customer  = $this->create_customer_with_address( 'billing' );
+		$hook_args = null;
+		add_action(
+			'woocommerce_before_copy_address_save',
+			function ( $user_id, $target_type, $source_type, $hook_customer ) use ( &$hook_args ) {
+				$hook_args = array( $user_id, $target_type, $source_type, $hook_customer->get_shipping_address_1( 'edit' ) );
+			},
+			10,
+			4
+		);
+
+		$this->prepare_copy_address_request( 'shipping' );
+		$this->dispatch_copy_address_expecting_redirect();
+
+		$this->assertSame( array( $customer->get_id(), 'shipping', 'billing', $customer->get_billing_address_1() ), $hook_args );
+	}
+
+	/**
+	 * @testdox copy_address() doesn't save the copied address when woocommerce_before_copy_address_save adds an error notice.
+	 *
+	 * @covers WC_Form_Handler::copy_address()
+	 */
+	public function test_copy_address_is_rejected_by_error_in_before_save_action(): void {
+		$customer = $this->create_customer_with_address( 'billing' );
+		add_action(
+			'woocommerce_before_copy_address_save',
+			function () {
+				wc_add_notice( 'Extension rejected the address.', 'error' );
+			}
+		);
+
+		$this->prepare_copy_address_request( 'shipping' );
+		$this->dispatch_copy_address_expecting_redirect( $this->get_copy_address_form_url( 'shipping', 'billing' ) );
+
+		$this->assertSame( 'Extension rejected the address.', wc_get_notices( 'error' )[0]['notice'] ?? null );
+		$this->assertEmpty( wc_get_notices( 'success' ), 'A rejected copy should not show a success notice.' );
+		$this->assertSame( '', ( new WC_Customer( $customer->get_id() ) )->get_shipping_address_1(), 'A rejected copy should not be saved.' );
+	}
+
+	/**
+	 * @testdox copy_address() uses the account email when copying a shipping address into billing.
+	 *
+	 * @covers WC_Form_Handler::copy_address()
+	 */
+	public function test_copy_address_uses_account_email_for_billing(): void {
+		$customer = $this->create_customer_with_address( 'shipping' );
+
+		$this->prepare_copy_address_request( 'billing' );
+		$this->dispatch_copy_address_expecting_redirect();
+
+		$this->assertSame( 'copy-address-customer@example.test', ( new WC_Customer( $customer->get_id() ) )->get_billing_email() );
+	}
+
+	/**
+	 * @testdox copy_address() keeps the billing email and phone already saved on an empty billing address when the shipping address has none.
+	 *
+	 * @covers WC_Form_Handler::copy_address()
+	 */
+	public function test_copy_address_keeps_target_email_and_phone(): void {
+		$customer = $this->create_customer_with_address( 'shipping' );
+		$customer->set_shipping_phone( '' );
+		$customer->set_billing_email( 'invoices@example.test' );
+		$customer->set_billing_phone( '4155550199' );
+		$customer->save();
+
+		$this->prepare_copy_address_request( 'billing' );
+		$this->dispatch_copy_address_expecting_redirect();
+
+		$saved = new WC_Customer( $customer->get_id() );
+		$this->assertSame( '456 Madison Avenue', $saved->get_billing_address_1(), 'The shipping address should be copied.' );
+		$this->assertSame( 'invoices@example.test', $saved->get_billing_email(), 'The saved billing email should not be replaced by the account email.' );
+		$this->assertSame( '4155550199', $saved->get_billing_phone(), 'The saved billing phone should not be cleared.' );
+	}
+
+	/**
+	 * @testdox copy_address() leaves an address that is already set up untouched.
+	 *
+	 * @covers WC_Form_Handler::copy_address()
+	 */
+	public function test_copy_address_does_not_overwrite_existing_address(): void {
+		$customer = $this->create_customer_with_address( 'billing' );
+		$customer->set_shipping_address_1( '1 Existing Road' );
+		$customer->set_shipping_country( 'US' );
+		$customer->save();
+
+		$this->prepare_copy_address_request( 'shipping' );
+		$this->dispatch_copy_address_expecting_redirect();
+
+		$this->assertSame( '1 Existing Road', ( new WC_Customer( $customer->get_id() ) )->get_shipping_address_1(), 'An existing shipping address should not be overwritten.' );
+		$this->assertEmpty( wc_get_notices( 'success' ), 'No success notice should be shown when nothing was copied.' );
+	}
+
+	/**
+	 * @testdox copy_address() rejects a request with an invalid nonce.
+	 *
+	 * @covers WC_Form_Handler::copy_address()
+	 */
+	public function test_copy_address_rejects_invalid_nonce(): void {
+		$customer = $this->create_customer_with_address( 'billing' );
+
+		$this->prepare_copy_address_request( 'shipping' );
+		$_REQUEST['_wpnonce'] = 'invalid';
+		$this->dispatch_copy_address_expecting_redirect();
+
+		$notices = wc_get_notices( 'error' );
+		$this->assertCount( 1, $notices, 'An invalid nonce should add an error notice.' );
+		$this->assertSame( 'The address could not be copied because the link you followed may have expired. Please try again.', $notices[0]['notice'], 'An invalid nonce should say the link may have expired.' );
+		$this->assertSame( '', ( new WC_Customer( $customer->get_id() ) )->get_shipping_address_1(), 'An invalid nonce should not copy the address.' );
+	}
+
+	/**
+	 * @testdox copy_address() refuses to copy a billing address whose country the store does not ship to.
+	 *
+	 * @covers WC_Form_Handler::copy_address()
+	 */
+	public function test_copy_address_rejects_country_not_available_for_shipping(): void {
+		$customer = $this->create_customer_with_address( 'billing' );
+		add_filter(
+			'woocommerce_countries_shipping_countries',
+			function () {
+				return array( 'CA' => 'Canada' );
+			}
+		);
+
+		$this->prepare_copy_address_request( 'shipping' );
+		$this->dispatch_copy_address_expecting_redirect();
+
+		$this->assertCount( 1, wc_get_notices( 'error' ), 'A country the store does not ship to should add an error notice.' );
+		$this->assertSame( '', ( new WC_Customer( $customer->get_id() ) )->get_shipping_address_1(), 'The address should not be copied to an unavailable country.' );
+	}
+
+	/**
+	 * @testdox copy_address() copies the stored address values, not the values returned by getter filters.
+	 *
+	 * @covers WC_Form_Handler::copy_address()
+	 */
+	public function test_copy_address_ignores_getter_filters(): void {
+		$customer = $this->create_customer_with_address( 'billing' );
+		add_filter(
+			'woocommerce_customer_get_billing_address_1',
+			function () {
+				return 'Filtered street';
+			}
+		);
+
+		$this->prepare_copy_address_request( 'shipping' );
+		$this->dispatch_copy_address_expecting_redirect();
+
+		$this->assertSame( '123 Market Street', ( new WC_Customer( $customer->get_id() ) )->get_shipping_address_1( 'edit' ), 'The stored billing street should be copied, not the filtered one.' );
+	}
+
+	/**
+	 * @testdox copy_address() refuses a $header prefetch request so a hovered link does not copy the address.
+	 *
+	 * @testWith ["HTTP_SEC_PURPOSE", "prefetch"]
+	 *           ["HTTP_SEC_PURPOSE", "prefetch;prerender"]
+	 *           ["HTTP_PURPOSE", "prefetch"]
+	 *           ["HTTP_X_MOZ", "prefetch"]
+	 * @covers WC_Form_Handler::copy_address()
+	 *
+	 * @param string $header Server variable of the request header.
+	 * @param string $value  Header value.
+	 */
+	public function test_copy_address_rejects_prefetch_request( string $header, string $value ): void {
+		$customer = $this->create_customer_with_address( 'billing' );
+		$this->prepare_copy_address_request( 'shipping' );
+		$_SERVER[ $header ] = $value;
+
+		try {
+			WC_Form_Handler::copy_address();
+			$this->fail( 'Expected copy_address() to stop a prefetch request.' );
+		} catch ( WPDieException $e ) {
+			$this->assertSame( '', ( new WC_Customer( $customer->get_id() ) )->get_shipping_address_1(), 'A prefetch request should not copy the address.' );
+		}
+	}
+
+	/**
+	 * @testdox copy_address() does nothing for a logged-out visitor.
+	 *
+	 * @covers WC_Form_Handler::copy_address()
+	 */
+	public function test_copy_address_ignores_logged_out_request(): void {
+		$this->prepare_copy_address_request( 'shipping' );
+
+		WC_Form_Handler::copy_address();
+
+		$this->assertEmpty( wc_get_notices(), 'A logged-out request should not add notices.' );
+	}
+
+	/**
+	 * @testdox copy_address() rejects an address type other than billing or shipping.
+	 *
+	 * @covers WC_Form_Handler::copy_address()
+	 */
+	public function test_copy_address_rejects_unknown_address_type(): void {
+		$this->create_customer_with_address( 'billing' );
+
+		$this->prepare_copy_address_request( 'other' );
+		$this->dispatch_copy_address_expecting_redirect();
+
+		$this->assertSame( 'The address could not be copied. Please try again.', wc_get_notices( 'error' )[0]['notice'] ?? null );
+		$this->assertEmpty( wc_get_notices( 'success' ), 'An unknown address type should not show a success notice.' );
+	}
+
+	/**
+	 * @testdox copy_address() does nothing when there is no saved address to copy from.
+	 *
+	 * @covers WC_Form_Handler::copy_address()
+	 */
+	public function test_copy_address_does_nothing_without_source_address(): void {
+		$user_id = self::factory()->user->create( array( 'role' => 'customer' ) );
+		wp_set_current_user( $user_id );
+
+		$this->prepare_copy_address_request( 'shipping' );
+		$this->dispatch_copy_address_expecting_redirect();
+
+		$this->assertEmpty( wc_get_notices(), 'Nothing to copy should not add notices.' );
+		$this->assertSame( '', ( new WC_Customer( $user_id ) )->get_shipping_country(), 'No shipping address should be saved.' );
+	}
+
+	/**
+	 * @testdox copy_address() refuses to copy when the target address requires a field the source address lacks.
+	 *
+	 * @covers WC_Form_Handler::copy_address()
+	 */
+	public function test_copy_address_rejects_missing_required_target_field(): void {
+		$customer = $this->create_customer_with_address( 'shipping' );
+		$customer->set_shipping_phone( '' );
+		$customer->save();
+		add_filter(
+			'woocommerce_billing_fields',
+			function ( $fields ) {
+				$fields['billing_phone']['required'] = true;
+				return $fields;
+			}
+		);
+
+		$this->prepare_copy_address_request( 'billing' );
+		$this->dispatch_copy_address_expecting_redirect( $this->get_copy_address_form_url( 'billing', 'shipping' ) );
+
+		$this->assertSame( 'Phone is a required field.', wc_get_notices( 'error' )[0]['notice'] ?? null );
+		$this->assert_copy_address_rejected( $customer->get_id(), 'billing' );
+	}
+
+	/**
+	 * @testdox copy_address() refuses to copy a postcode that is not valid for the address country.
+	 *
+	 * @covers WC_Form_Handler::copy_address()
+	 */
+	public function test_copy_address_rejects_invalid_postcode(): void {
+		$customer = $this->create_customer_with_address( 'billing' );
+		$customer->set_billing_postcode( 'NOT-A-ZIP' );
+		$customer->save();
+
+		$this->prepare_copy_address_request( 'shipping' );
+		$this->dispatch_copy_address_expecting_redirect( $this->get_copy_address_form_url( 'shipping', 'billing' ) );
+
+		$this->assertSame( 'Please enter a valid postcode / ZIP.', wc_get_notices( 'error' )[0]['notice'] ?? null );
+		$this->assert_copy_address_rejected( $customer->get_id(), 'shipping' );
+	}
+
+	/**
+	 * @testdox copy_address() copies additional address fields registered through the Checkout block.
+	 *
+	 * @covers WC_Form_Handler::copy_address()
+	 */
+	public function test_copy_address_copies_additional_checkout_fields(): void {
+		$this->register_checkout_field(
+			array(
+				'id'       => 'test-namespace/gate-code',
+				'label'    => 'Gate code',
+				'location' => 'address',
+			)
+		);
+		$customer        = $this->create_customer_with_address( 'billing' );
+		$checkout_fields = Package::container()->get( CheckoutFields::class );
+		$checkout_fields->persist_field_for_customer( 'test-namespace/gate-code', '1234', $customer, 'billing' );
+		$customer->save();
+
+		$this->prepare_copy_address_request( 'shipping' );
+		$this->dispatch_copy_address_expecting_redirect();
+
+		$this->assertEmpty( wc_get_notices( 'error' ), 'Copying additional fields should not add error notices.' );
+		$this->assertSame( '1234', $checkout_fields->get_field_from_object( 'test-namespace/gate-code', new WC_Customer( $customer->get_id() ), 'shipping' ) );
+	}
+
+	/**
+	 * @testdox copy_address() keeps a Checkout block address field already saved on the empty target address when the copied address has no value.
+	 *
+	 * @covers WC_Form_Handler::copy_address()
+	 */
+	public function test_copy_address_keeps_target_additional_checkout_field(): void {
+		$this->register_checkout_field(
+			array(
+				'id'       => 'test-namespace/gate-code',
+				'label'    => 'Gate code',
+				'location' => 'address',
+			)
+		);
+		$customer        = $this->create_customer_with_address( 'billing' );
+		$checkout_fields = Package::container()->get( CheckoutFields::class );
+		$checkout_fields->persist_field_for_customer( 'test-namespace/gate-code', '5678', $customer, 'shipping' );
+		$customer->save();
+
+		$this->prepare_copy_address_request( 'shipping' );
+		$this->dispatch_copy_address_expecting_redirect();
+
+		$this->assertSame( '5678', $checkout_fields->get_field_from_object( 'test-namespace/gate-code', new WC_Customer( $customer->get_id() ), 'shipping' ), 'The saved shipping gate code should not be cleared.' );
+	}
+
+	/**
+	 * @testdox copy_address() refuses to copy when a required Checkout block address field is empty.
+	 *
+	 * @covers WC_Form_Handler::copy_address()
+	 */
+	public function test_copy_address_rejects_missing_required_additional_checkout_field(): void {
+		$this->register_checkout_field(
+			array(
+				'id'       => 'test-namespace/gate-code',
+				'label'    => 'Gate code',
+				'location' => 'address',
+				'required' => true,
+			)
+		);
+		$customer = $this->create_customer_with_address( 'billing' );
+
+		$this->prepare_copy_address_request( 'shipping' );
+		$this->dispatch_copy_address_expecting_redirect( $this->get_copy_address_form_url( 'shipping', 'billing' ) );
+
+		$this->assertSame( '<strong>Gate code</strong> is required', wc_get_notices( 'error' )[0]['notice'] ?? null );
+		$this->assert_copy_address_rejected( $customer->get_id(), 'shipping' );
+	}
+
+	/**
+	 * @testdox The edit address form for an empty billing address is filled from the shipping address after a refused copy.
+	 *
+	 * @covers WC_Shortcode_My_Account::edit_address()
+	 * @covers WC_Form_Handler::get_copy_address_form_source()
+	 */
+	public function test_edit_address_form_is_filled_from_copy_source(): void {
+		$customer = $this->create_customer_with_address( 'shipping' );
+		$customer->set_shipping_phone( '' );
+		$customer->save();
+
+		$fields = $this->get_edit_address_form_fields( 'billing', 'shipping' );
+
+		foreach ( array( 'first_name', 'last_name', 'company', 'address_1', 'address_2', 'city', 'state', 'postcode', 'country' ) as $field ) {
+			$this->assertSame( $customer->{"get_shipping_{$field}"}(), $fields[ "billing_{$field}" ]['value'] ?? null, "billing_{$field} should be filled from the shipping address." );
+		}
+		$this->assertSame( '', $fields['billing_phone']['value'] ?? null, 'The missing phone should stay empty for the customer to fill in.' );
+		$this->assertSame( 'copy-address-customer@example.test', $fields['billing_email']['value'] ?? null, 'The email should fall back to the account email.' );
+		$this->assertSame( '', ( new WC_Customer( $customer->get_id() ) )->get_billing_address_1(), 'Filling the form should not save the billing address.' );
+	}
+
+	/**
+	 * @testdox The edit address form keeps the billing email and phone already saved on an empty billing address when the shipping address has none.
+	 *
+	 * @covers WC_Shortcode_My_Account::edit_address()
+	 */
+	public function test_edit_address_form_keeps_edited_address_email_and_phone(): void {
+		$customer = $this->create_customer_with_address( 'shipping' );
+		$customer->set_shipping_phone( '' );
+		$customer->set_billing_email( 'invoices@example.test' );
+		$customer->set_billing_phone( '4155550199' );
+		$customer->save();
+
+		$fields = $this->get_edit_address_form_fields( 'billing', 'shipping' );
+
+		$this->assertSame( '456 Madison Avenue', $fields['billing_address_1']['value'] ?? null, 'The form should be filled from the shipping address.' );
+		$this->assertSame( 'invoices@example.test', $fields['billing_email']['value'] ?? null, 'The saved billing email should be shown, not the account email.' );
+		$this->assertSame( '4155550199', $fields['billing_phone']['value'] ?? null, 'The saved billing phone should be shown.' );
+	}
+
+	/**
+	 * @testdox The edit address form keeps its saved values when $scenario.
+	 *
+	 * @testWith ["the copy-address-from arg is missing", ""]
+	 *           ["the copy-address-from arg names the edited address type", "billing"]
+	 *           ["the copy-address-from arg is unknown", "contact"]
+	 * @covers WC_Form_Handler::get_copy_address_form_source()
+	 *
+	 * @param string $scenario    Scenario description.
+	 * @param string $source_type Value of the copy-address-from query arg.
+	 */
+	public function test_edit_address_form_ignores_invalid_copy_source( string $scenario, string $source_type ): void {
+		$this->create_customer_with_address( 'shipping' );
+
+		$fields = $this->get_edit_address_form_fields( 'billing', $source_type );
+
+		$this->assertSame( '', $fields['billing_address_1']['value'] ?? null, "The billing form should not be filled when {$scenario}." );
+	}
+
+	/**
+	 * @testdox The edit address form isn't filled from the other address when the edited address is already saved.
+	 *
+	 * @covers WC_Form_Handler::get_copy_address_form_source()
+	 */
+	public function test_edit_address_form_is_not_filled_over_a_saved_address(): void {
+		$customer = $this->create_customer_with_address( 'shipping' );
+		foreach ( self::provide_address_types()['billing'][1] as $field => $value ) {
+			$customer->{"set_billing_{$field}"}( $value );
+		}
+		$customer->save();
+
+		$fields = $this->get_edit_address_form_fields( 'billing', 'shipping' );
+
+		$this->assertSame( '123 Market Street', $fields['billing_address_1']['value'] ?? null, 'A saved billing address should be shown as is.' );
+	}
+
+	/**
+	 * @testdox The edit address form isn't filled from the other address when its country isn't available for the edited address type.
+	 *
+	 * @covers WC_Form_Handler::get_copy_address_form_source()
+	 */
+	public function test_edit_address_form_is_not_filled_from_country_not_available(): void {
+		$this->create_customer_with_address( 'billing' );
+		add_filter(
+			'woocommerce_countries_shipping_countries',
+			function () {
+				return array( 'CA' => 'Canada' );
+			}
+		);
+
+		$fields = $this->get_edit_address_form_fields( 'shipping', 'billing' );
+
+		$this->assertSame( '', $fields['shipping_address_1']['value'] ?? null, 'A billing address in a country the store does not ship to should not fill the shipping form.' );
+	}
+
+	/**
+	 * @testdox The edit address form fills Checkout block address fields from the other address after a refused copy.
+	 *
+	 * @covers \Automattic\WooCommerce\Blocks\Domain\Services\CheckoutFieldsFrontend::edit_address_fields()
+	 */
+	public function test_edit_address_form_fills_additional_checkout_fields_from_copy_source(): void {
+		$this->register_checkout_field(
+			array(
+				'id'       => 'test-namespace/gate-code',
+				'label'    => 'Gate code',
+				'location' => 'address',
+			)
+		);
+		$customer        = $this->create_customer_with_address( 'billing' );
+		$checkout_fields = Package::container()->get( CheckoutFields::class );
+		$checkout_fields->persist_field_for_customer( 'test-namespace/gate-code', '1234', $customer, 'billing' );
+		$customer->save();
+
+		$fields = $this->get_edit_address_form_fields( 'shipping', 'billing' );
+
+		$this->assertSame( '1234', $fields['_wc_shipping/test-namespace/gate-code']['value'] ?? null, 'The additional field should be filled from the billing address.' );
+	}
+
+	/**
+	 * @testdox The copied edit form evaluates conditional fields against its displayed values in the destination context.
+	 *
+	 * @testWith ["shipping", "billing", "country", "US"]
+	 *           ["billing", "shipping", "country", "US"]
+	 *           ["shipping", "billing", "test-namespace/gate-code", "1234"]
+	 *           ["billing", "shipping", "test-namespace/gate-code", "1234"]
+	 * @covers \Automattic\WooCommerce\Blocks\Domain\Services\CheckoutFieldsFrontend::edit_address_fields()
+	 *
+	 * @param string $source_type Address type copied from.
+	 * @param string $target_type Address type being edited.
+	 * @param string $condition_field Field controlling visibility and whether the field is required.
+	 * @param string $condition_value Value that makes the field visible and required.
+	 */
+	public function test_edit_address_form_evaluates_conditions_against_copied_values( string $source_type, string $target_type, string $condition_field, string $condition_value ): void {
+		$this->register_checkout_field(
+			array(
+				'id'       => 'test-namespace/gate-code',
+				'label'    => 'Gate code',
+				'location' => 'address',
+			)
+		);
+		$condition = array( 'properties' => array( $condition_field => array( 'const' => $condition_value ) ) );
+		$this->register_checkout_field(
+			array(
+				'id'       => 'test-namespace/tax-id',
+				'label'    => 'Tax ID',
+				'location' => 'address',
+				'hidden'   => array( 'customer' => array( 'properties' => array( 'address' => array( 'not' => $condition ) ) ) ),
+				'required' => array( 'customer' => array( 'properties' => array( $target_type . '_address' => $condition ) ) ),
+			)
+		);
+		$customer        = $this->create_customer_with_address( $source_type );
+		$checkout_fields = Package::container()->get( CheckoutFields::class );
+		$checkout_fields->persist_field_for_customer( 'test-namespace/gate-code', '1234', $customer, $source_type );
+		$customer->save();
+
+		$fields    = $this->get_edit_address_form_fields( $target_type, $source_type );
+		$field_key = CheckoutFields::get_group_key( $target_type ) . 'test-namespace/tax-id';
+
+		$this->assertArrayHasKey( $field_key, $fields, 'A conditional field matching the copied values should be visible.' );
+		$this->assertTrue( $fields[ $field_key ]['required'], 'Required rules should use the copied values in the destination address context.' );
+		$this->assertSame( '', $fields[ $field_key ]['value'], 'The missing value should be left for the customer to fill in.' );
+		$this->assertSame( '', ( new WC_Customer( $customer->get_id() ) )->{"get_{$target_type}_country"}(), 'Rendering the copied form should not save the destination address.' );
+	}
+
+	/**
+	 * @testdox The edit address form gives a Checkout block address field the edited address's default when the copied address has no value.
+	 *
+	 * @covers \Automattic\WooCommerce\Blocks\Domain\Services\CheckoutFieldsFrontend::edit_address_fields()
+	 */
+	public function test_edit_address_form_uses_edited_address_default_for_empty_copied_field(): void {
+		$this->register_checkout_field(
+			array(
+				'id'       => 'test-namespace/gate-code',
+				'label'    => 'Gate code',
+				'location' => 'address',
+			)
+		);
+		add_filter(
+			'woocommerce_get_default_value_for_test-namespace/gate-code',
+			function ( $value, $group ) {
+				return "{$group} default";
+			},
+			10,
+			2
+		);
+		$this->create_customer_with_address( 'billing' );
+
+		$fields = $this->get_edit_address_form_fields( 'shipping', 'billing' );
+
+		$this->assertSame( 'shipping default', $fields['_wc_shipping/test-namespace/gate-code']['value'] ?? null, 'The default should be computed for the shipping address being edited.' );
+	}
+
+	/**
 	 * @testdox save_account_details() saves other account fields when an email-like display name is unchanged.
 	 *
 	 * @covers WC_Form_Handler::save_account_details()
@@ -645,6 +1323,633 @@ class WC_Form_Handler_Test extends WC_Unit_Test_Case {
 
 		$this->assertEmpty( wc_get_notices( 'error' ), 'A non-email display name should not add error notices.' );
 		$this->assertSame( 'Updated Customer', $updated_user->display_name, 'Display name should save when changed to a non-email value.' );
+	}
+
+	/**
+	 * @testdox An add-to-cart link that WordPress redirects to its canonical URL adds the product once.
+	 *
+	 * @covers WC_Form_Handler::remove_add_to_cart_from_canonical_redirect()
+	 */
+	public function test_add_to_cart_link_with_canonical_redirect_adds_product_once(): void {
+		global $wp_rewrite;
+
+		$original_permalink_structure = (string) $wp_rewrite->permalink_structure;
+		$this->set_permalink_structure( '/%postname%/' );
+
+		try {
+			$product = WC_Helper_Product::create_simple_product();
+			self::factory()->post->create(
+				array(
+					'post_type'   => 'page',
+					'post_name'   => 'add-to-cart-landing',
+					'post_status' => 'publish',
+				)
+			);
+			$requested_url = home_url( '/add-to-cart-landing?add-to-cart=' . $product->get_id() );
+
+			$this->go_to( $requested_url );
+			$_REQUEST = $_GET; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Mirrors PHP building the request from the query string.
+			WC_Form_Handler::add_to_cart_action();
+
+			$redirect_url = redirect_canonical( $requested_url, false );
+			$this->assertIsString( $redirect_url, 'WordPress should redirect to the trailing-slash URL.' );
+
+			$this->go_to( $redirect_url );
+			$_REQUEST = $_GET; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Mirrors PHP building the request from the query string.
+			WC_Form_Handler::add_to_cart_action();
+		} finally {
+			$this->set_permalink_structure( $original_permalink_structure );
+		}
+
+		$this->assertSame( 1, WC()->cart->get_cart_contents_count(), 'The redirected request should not add the product again.' );
+		$this->assertSame( home_url( '/add-to-cart-landing/' ), $redirect_url, 'The canonical redirect should drop add-to-cart.' );
+	}
+
+	/**
+	 * @testdox remove_add_to_cart_from_canonical_redirect() only drops add-to-cart from same-host redirects of add-to-cart requests that do not downgrade to HTTP.
+	 *
+	 * @testWith ["12", "http://example.org/shop/?add-to-cart=12&quantity=2", "http://example.org/shop?add-to-cart=12&quantity=2", "http://example.org/shop/?quantity=2"]
+	 *           [null, "http://example.org/shop/?add-to-cart=12", "http://example.org/shop?add-to-cart=12", "http://example.org/shop/?add-to-cart=12"]
+	 *           ["abc", "http://example.org/shop/?add-to-cart=abc", "http://example.org/shop?add-to-cart=abc", "http://example.org/shop/?add-to-cart=abc"]
+	 *           ["12", "http://www.example.org/shop/?add-to-cart=12", "http://example.org/shop?add-to-cart=12", "http://www.example.org/shop/?add-to-cart=12"]
+	 *           ["12", "http://example.org/shop/?add-to-cart=12", "https://example.org/shop?add-to-cart=12", "http://example.org/shop/?add-to-cart=12"]
+	 *           ["12", "https://example.org/shop/?add-to-cart=12", "http://example.org/shop?add-to-cart=12", "https://example.org/shop/"]
+	 *           ["12", false, "http://example.org/shop?add-to-cart=12", false]
+	 *
+	 * @covers WC_Form_Handler::remove_add_to_cart_from_canonical_redirect()
+	 *
+	 * @param string|null  $add_to_cart   The request's add-to-cart value, or null when absent.
+	 * @param string|false $redirect_url  Canonical redirect URL.
+	 * @param string       $requested_url Requested URL.
+	 * @param string|false $expected      Expected redirect URL.
+	 */
+	public function test_remove_add_to_cart_from_canonical_redirect( ?string $add_to_cart, $redirect_url, string $requested_url, $expected ): void {
+		unset( $_REQUEST['add-to-cart'] );
+		if ( null !== $add_to_cart ) {
+			$_REQUEST['add-to-cart'] = $add_to_cart;
+		}
+
+		$this->assertSame( $expected, WC_Form_Handler::remove_add_to_cart_from_canonical_redirect( $redirect_url, $requested_url ) );
+	}
+
+	/**
+	 * The request is for a cart shortcode page other than the configured cart page, as remove links point at the page they are shown on.
+	 *
+	 * @testdox update_cart_action() removes the item and redirects to a clean URL, with or without a referer ("$referer_path", "$request_path").
+	 *
+	 * @testWith ["", "/other-cart/", "/other-cart/?removed_item=1"]
+	 *           ["/shop/?remove_item=stale&add-to-cart=12", "/other-cart/", "/shop/?removed_item=1"]
+	 *           ["", "//example.net/other-cart/", "/example.net/other-cart/?removed_item=1"]
+	 *
+	 * @covers WC_Form_Handler::update_cart_action()
+	 *
+	 * @param string $referer_path  Referer path, or an empty string for no referer.
+	 * @param string $request_path  Path of the remove link that was followed.
+	 * @param string $expected_path Expected redirect path.
+	 */
+	public function test_update_cart_action_redirects_after_removing_item( string $referer_path, string $request_path, string $expected_path ): void {
+		$this->create_cart_page();
+		$product       = WC_Helper_Product::create_simple_product();
+		$cart_item_key = WC()->cart->add_to_cart( $product->get_id() );
+		$nonce         = wp_create_nonce( 'woocommerce-cart' );
+
+		unset( $_SERVER['HTTP_REFERER'], $_REQUEST['_wp_http_referer'] );
+		if ( '' !== $referer_path ) {
+			$_SERVER['HTTP_REFERER'] = home_url( $referer_path );
+		}
+		$_SERVER['REQUEST_URI'] = "{$request_path}?remove_item={$cart_item_key}&_wpnonce={$nonce}";
+		$_GET                   = array( 'remove_item' => $cart_item_key );
+		$_REQUEST               = array(
+			'remove_item' => $cart_item_key,
+			'_wpnonce'    => $nonce,
+		);
+
+		$redirect = $this->dispatch_update_cart_action_expecting_redirect();
+
+		// A referer is absolute, while the requested URI is relative to the host.
+		$expected = '' === $referer_path ? $expected_path : home_url( $expected_path );
+		$this->assertSame( $expected, $redirect, 'Removing an item should redirect to a URL without the remove link arguments.' );
+		$this->assertEmpty( WC()->cart->get_cart_item( $cart_item_key ), 'The item should be removed from the cart.' );
+		$this->assertStringContainsString( 'class="restore-item" rel="nofollow"', wc_get_notices( 'success' )[0]['notice'] ?? '', 'The undo link should tell crawlers not to follow it.' );
+	}
+
+	/**
+	 * @testdox update_cart_action() redirects a remove link for an item that is no longer in the cart without flagging a removal.
+	 *
+	 * @covers WC_Form_Handler::update_cart_action()
+	 */
+	public function test_update_cart_action_redirects_stale_remove_link_without_removed_flag(): void {
+		$this->create_cart_page();
+		$nonce = wp_create_nonce( 'woocommerce-cart' );
+
+		unset( $_SERVER['HTTP_REFERER'], $_REQUEST['_wp_http_referer'] );
+		$_SERVER['REQUEST_URI'] = "/other-cart/?remove_item=unknown&_wpnonce={$nonce}";
+		$_GET                   = array( 'remove_item' => 'unknown' );
+		$_REQUEST               = array(
+			'remove_item' => 'unknown',
+			'_wpnonce'    => $nonce,
+		);
+
+		$redirect = $this->dispatch_update_cart_action_expecting_redirect();
+
+		$this->assertSame( '/other-cart/', $redirect, 'A remove link for an unknown item should redirect to the page without the removed_item flag.' );
+		$this->assertSame( 0, wc_notice_count(), 'No notice should be queued when nothing was removed.' );
+	}
+
+	/**
+	 * @testdox update_cart_action() restores the item and redirects to a clean URL, with or without a referer ("$referer_path", "$expected_path").
+	 *
+	 * @testWith ["", "/other-cart/"]
+	 *           ["/cart/?removed_item=1", "/cart/"]
+	 *
+	 * @covers WC_Form_Handler::update_cart_action()
+	 *
+	 * @param string $referer_path  Referer path, or an empty string for no referer.
+	 * @param string $expected_path Expected redirect path.
+	 */
+	public function test_update_cart_action_redirects_after_undo( string $referer_path, string $expected_path ): void {
+		$this->create_cart_page();
+		$product       = WC_Helper_Product::create_simple_product();
+		$cart_item_key = WC()->cart->add_to_cart( $product->get_id() );
+		WC()->cart->remove_cart_item( $cart_item_key );
+
+		unset( $_SERVER['HTTP_REFERER'], $_REQUEST['_wp_http_referer'] );
+		if ( '' !== $referer_path ) {
+			$_SERVER['HTTP_REFERER'] = home_url( $referer_path );
+		}
+		$query                  = array(
+			'undo_item' => $cart_item_key,
+			'_wpnonce'  => wp_create_nonce( 'woocommerce-cart' ),
+		);
+		$_GET                   = $query;
+		$_REQUEST               = $query;
+		$_SERVER['REQUEST_URI'] = '/other-cart/?' . http_build_query( $query );
+
+		$redirect = $this->dispatch_update_cart_action_expecting_redirect();
+
+		// A referer is absolute, while the requested URI is relative to the host.
+		$expected = '' === $referer_path ? $expected_path : home_url( $expected_path );
+		$this->assertSame( $expected, $redirect, 'Undoing a removal should redirect to a URL without the undo link arguments or the removed_item flag.' );
+		$this->assertNotEmpty( WC()->cart->get_cart_item( $cart_item_key ), 'The item should be back in the cart.' );
+	}
+
+	/**
+	 * @testdox A $link_arg link with an invalid nonce is redirected to a clean URL on the cart page ($on_cart_page) and left alone elsewhere.
+	 *
+	 * @testWith ["remove_item", true]
+	 *           ["remove_item", false]
+	 *           ["undo_item", true]
+	 *
+	 * @covers WC_Form_Handler::update_cart_action()
+	 * @covers WC_Form_Handler::redirect_invalid_cart_item_link()
+	 *
+	 * @param string $link_arg     Query argument of the cart item link: remove_item or undo_item.
+	 * @param bool   $on_cart_page Whether the request is for the cart page.
+	 */
+	public function test_invalid_cart_item_link_is_redirected_only_on_cart_page( string $link_arg, bool $on_cart_page ): void {
+		$cart_page_url = $this->create_cart_page();
+		$page_url      = $on_cart_page ? $cart_page_url : get_permalink( self::factory()->post->create( array( 'post_type' => 'page' ) ) );
+
+		$this->go_to(
+			add_query_arg(
+				array(
+					$link_arg     => 'stale',
+					'_wpnonce'    => 'invalid',
+					'add-to-cart' => '12',
+				),
+				$page_url
+			)
+		);
+		$_REQUEST = $_GET; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Mirrors PHP building the request from the query string.
+
+		// Only the handler under test should react to template_redirect; the hook snapshot is restored on teardown.
+		remove_all_actions( 'template_redirect' );
+		WC_Form_Handler::update_cart_action();
+
+		$redirect = null;
+		try {
+			do_action( 'template_redirect' );
+		} catch ( RuntimeException $e ) {
+			$redirect = $e->getMessage();
+		}
+
+		$this->assertSame( $on_cart_page ? wp_make_link_relative( $cart_page_url ) : null, $redirect, 'Only cart page requests should be redirected to a URL without the link arguments.' );
+	}
+
+	/**
+	 * Creates a page and sets it as the cart page.
+	 *
+	 * @return string Cart page URL.
+	 */
+	private function create_cart_page(): string {
+		$page_id = self::factory()->post->create( array( 'post_type' => 'page' ) );
+		update_option( 'woocommerce_cart_page_id', $page_id );
+
+		return (string) get_permalink( $page_id );
+	}
+
+	/**
+	 * Runs update_cart_action() and returns the URL it redirects to.
+	 *
+	 * @return string Redirect URL.
+	 */
+	private function dispatch_update_cart_action_expecting_redirect(): string {
+		try {
+			WC_Form_Handler::update_cart_action();
+		} catch ( RuntimeException $e ) {
+			return $e->getMessage();
+		}
+
+		$this->fail( 'Expected update_cart_action() to redirect.' );
+	}
+
+	/**
+	 * @testdox Payment authorization rejects other customers before any payment side effects.
+	 * @testWith ["owner", true]
+	 *           ["other", false]
+	 *           ["guest", false]
+	 * @param string $visitor Visitor identity.
+	 * @param bool   $allowed Whether payment should reach the gateway.
+	 */
+	public function test_pay_action_checks_order_owner( string $visitor, bool $allowed ): void {
+		$owner = self::factory()->user->create( array( 'role' => 'customer' ) );
+		$order = $this->create_payment_order( $owner );
+		wp_set_current_user( 'owner' === $visitor ? $owner : ( 'other' === $visitor ? self::factory()->user->create( array( 'role' => 'customer' ) ) : 0 ) );
+
+		$this->assert_payment_authorization( $order, $allowed );
+	}
+
+	/**
+	 * @testdox A denied payment shows only the order-pay page's own reason.
+	 * @testWith ["other", "This order cannot be paid for", 1]
+	 *           ["logged_out", "Please log in to your account below", 0]
+	 *           ["unverified_guest", "verify the email address associated with the order", 0]
+	 * @param string $visitor Visitor identity.
+	 * @param string $reason Text the page shows for this refusal.
+	 * @param int    $refusals Times "This order cannot be paid for" should appear.
+	 */
+	public function test_denied_payment_page_shows_one_reason( string $visitor, string $reason, int $refusals ): void {
+		$owner = self::factory()->user->create( array( 'role' => 'customer' ) );
+		$order = $this->create_payment_order( 'unverified_guest' === $visitor ? 0 : $owner );
+		wp_set_current_user( 'other' === $visitor ? self::factory()->user->create( array( 'role' => 'customer' ) ) : 0 );
+		if ( 'unverified_guest' === $visitor ) {
+			WC()->session = new WC_Mock_Session_Handler();
+		}
+
+		$this->assert_payment_authorization( $order, false );
+
+		$original_query_vars                    = $GLOBALS['wp']->query_vars;
+		$GLOBALS['wp']->query_vars['order-pay'] = $order->get_id();
+		$_GET                                   = array(
+			'pay_for_order' => 'true',
+			'key'           => $order->get_order_key(),
+		);
+		try {
+			ob_start();
+			WC_Shortcode_Checkout::output( array() );
+			$page = ob_get_clean();
+		} finally {
+			$GLOBALS['wp']->query_vars = $original_query_vars;
+		}
+
+		$this->assertStringContainsString( $reason, $page );
+		$this->assertSame( $refusals, substr_count( $page, 'This order cannot be paid for' ) );
+	}
+
+	/**
+	 * @testdox Verified payment proof survives storage and restoration through the production session handler.
+	 */
+	public function test_pay_action_restores_verified_guest_session(): void {
+		wp_set_current_user( 0 );
+		$original_cookies = $_COOKIE;
+		$order            = $this->create_payment_order();
+		$cookie_name      = '';
+		$cookie_value     = '';
+		$capture_cookie   = static function ( $enabled, $name, $value ) use ( &$cookie_name, &$cookie_value ) {
+			if ( false !== strpos( $name, 'woocommerce_session' ) ) {
+				$cookie_name  = $name;
+				$cookie_value = $value;
+			}
+			return false;
+		};
+		add_filter( 'woocommerce_set_cookie_enabled', $capture_cookie, 10, 3 );
+
+		try {
+			$_COOKIE      = array();
+			WC()->session = new WC_Session_Handler();
+			WC()->session->init_session_cookie();
+			WC()->session->set_customer_session_cookie( true );
+			$this->assertNotSame( '', $cookie_value, 'The production handler should issue a signed session cookie.' );
+			$this->assertFalse( \Automattic\WooCommerce\Internal\Utilities\Users::should_user_verify_order_email( $order->get_id(), $order->get_billing_email(), 'order-pay' ) );
+			$customer_id = WC()->session->get_customer_id();
+			WC()->session->save_data();
+			wp_cache_delete( WC_Cache_Helper::get_cache_prefix( WC_SESSION_CACHE_GROUP ) . $customer_id, WC_SESSION_CACHE_GROUP );
+
+			// Emulate the next request with the signed cookie and a fresh handler loading the database.
+			$_COOKIE[ $cookie_name ] = $cookie_value;
+			WC()->session            = new WC_Session_Handler();
+			WC()->session->init_session_cookie();
+			$this->assertSame( $customer_id, WC()->session->get_customer_id() );
+			$this->assertIsArray( WC()->session->get( 'order_pay_email_verification' ) );
+			$this->assert_payment_authorization( $order, true );
+		} finally {
+			WC()->session->destroy_session();
+			$_COOKIE = $original_cookies;
+			remove_filter( 'woocommerce_set_cookie_enabled', $capture_cookie );
+		}
+	}
+
+	/**
+	 * @testdox Guest payment requires a valid challenge carried forward to the separate payment form.
+	 * @testWith ["verified", true]
+	 *           ["unverified", false]
+	 *           ["wrong_email", false]
+	 *           ["wrong_nonce", false]
+	 *           ["changed_key", false]
+	 *           ["changed_email", false]
+	 *           ["other_order", false]
+	 *           ["expired", false]
+	 *           ["invalid_proof", false]
+	 *           ["other_session", false]
+	 *           ["required_filter", false]
+	 *           ["grace_period", true]
+	 *           ["grace_disabled", false]
+	 *           ["no_email", true]
+	 *           ["verification_disabled", true]
+	 *           ["session_email", true]
+	 * @param string $scenario Verification scenario.
+	 * @param bool   $allowed Whether payment should reach the gateway.
+	 */
+	public function test_pay_action_checks_guest_verification( string $scenario, bool $allowed ): void {
+		wp_set_current_user( 0 );
+		WC()->session = new WC_Mock_Session_Handler();
+		$order        = $this->create_payment_order();
+
+		if ( ! in_array( $scenario, array( 'unverified', 'grace_period', 'grace_disabled', 'no_email', 'verification_disabled', 'session_email' ), true ) ) {
+			$_POST                     = array(
+				'check_submission' => 'wrong_nonce' === $scenario ? 'invalid' : wp_create_nonce( 'wc_verify_email' ),
+				'email'            => 'wrong_email' === $scenario ? 'other@example.org' : strtoupper( $order->get_billing_email() ),
+			);
+			$original_query_vars       = $GLOBALS['wp']->query_vars;
+			$original_customer         = WC()->customer;
+			WC()->customer             = new WC_Customer( 0, true );
+			$GLOBALS['wp']->query_vars = array( 'order-pay' => $order->get_id() );
+			$_GET                      = array(
+				'pay_for_order' => 'true',
+				'key'           => $order->get_order_key(),
+			);
+			ob_start();
+			try {
+				WC_Shortcode_Checkout::output( array() );
+				$output = (string) ob_get_contents();
+			} finally {
+				ob_end_clean();
+				$GLOBALS['wp']->query_vars = $original_query_vars;
+				WC()->customer             = $original_customer;
+			}
+			if ( in_array( $scenario, array( 'wrong_email', 'wrong_nonce' ), true ) ) {
+				$this->assertStringContainsString( 'woocommerce-verify-email', $output );
+				$this->assertNull( WC()->session->get( 'order_pay_email_verification' ) );
+			} else {
+				$this->assertStringContainsString( 'id="order_review"', $output );
+				$this->assertIsArray( WC()->session->get( 'order_pay_email_verification' ) );
+			}
+		}
+
+		switch ( $scenario ) {
+			case 'no_email':
+				$order->set_billing_email( '' );
+				break;
+			case 'invalid_proof':
+				WC()->session->set(
+					'order_pay_email_verification',
+					array(
+						'hash'    => 'invalid',
+						'expires' => time() + HOUR_IN_SECONDS,
+					)
+				);
+				break;
+			case 'changed_key':
+				$order->set_order_key( 'wc_order_replaced_key' );
+				break;
+			case 'changed_email':
+				$order->set_billing_email( 'changed@example.org' );
+				break;
+			case 'other_order':
+				$order = $this->create_payment_order();
+				break;
+			case 'expired':
+				$proof            = WC()->session->get( 'order_pay_email_verification' );
+				$proof['expires'] = time() - 1;
+				WC()->session->set( 'order_pay_email_verification', $proof );
+				break;
+			case 'other_session':
+				$proof        = WC()->session->get( 'order_pay_email_verification' );
+				WC()->session = $this->getMockBuilder( WC_Mock_Session_Handler::class )->onlyMethods( array( 'get_customer_id' ) )->getMock();
+				WC()->session->method( 'get_customer_id' )->willReturn( 'different-session' );
+				WC()->session->set( 'order_pay_email_verification', $proof );
+				break;
+			case 'required_filter':
+				add_filter( 'woocommerce_order_email_verification_required', '__return_true' );
+				break;
+			case 'grace_disabled':
+				add_filter(
+					'woocommerce_order_email_verification_grace_period',
+					static function () {
+						return -1;
+					}
+				);
+				// Fall through to create a new order with verification still required.
+			case 'grace_period':
+				$order->set_date_created( time() );
+				break;
+			case 'verification_disabled':
+				add_filter( 'woocommerce_order_email_verification_required', '__return_false' );
+				break;
+			case 'session_email':
+				WC()->session->set(
+					'customer',
+					array(
+						'id'            => '0',
+						'date_modified' => '',
+						'email'         => $order->get_billing_email(),
+					)
+				);
+				break;
+		}
+		$order->save();
+
+		if ( 'verified' === $scenario ) {
+			$this->assertTrue( \Automattic\WooCommerce\Internal\Utilities\Users::should_user_verify_order_email( $order->get_id(), null, 'order-received' ), 'Payment proof must not authorize another context.' );
+		}
+		$this->assert_payment_authorization( $order, $allowed );
+	}
+
+	/**
+	 * @testdox Invalid order identifiers, keys and payment states never reach payment hooks or gateways.
+	 * @testWith ["missing_id"]
+	 *           ["zero_id"]
+	 *           ["invalid_id"]
+	 *           ["invalid_key"]
+	 *           ["paid"]
+	 * @param string $scenario Invalid payment request.
+	 */
+	public function test_pay_action_rejects_invalid_orders( string $scenario ): void {
+		$order = $this->create_payment_order();
+		if ( 'paid' === $scenario ) {
+			$order->set_status( OrderStatus::COMPLETED );
+			$order->save();
+		}
+		$this->assert_payment_authorization( $order, false, $scenario );
+	}
+
+	/**
+	 * Create a payable order outside the email verification grace period.
+	 *
+	 * @param int $customer_id Order owner, or zero for a guest.
+	 * @return WC_Order
+	 */
+	private function create_payment_order( int $customer_id = 0 ): WC_Order {
+		$order = new WC_Order();
+		$order->set_customer_id( $customer_id );
+		$order->set_billing_email( 'payer@example.org' );
+		$order->set_billing_country( 'US' );
+		$order->set_billing_state( 'NY' );
+		$order->set_billing_city( 'New York' );
+		$order->set_billing_postcode( '10001' );
+		$order->set_date_created( time() - DAY_IN_SECONDS );
+		$order->set_payment_method( 'bacs' );
+		$product = WC_Helper_Product::create_simple_product();
+		$product->set_manage_stock( true );
+		$product->set_stock_quantity( 10 );
+		$product->save();
+		$order->add_product( $product, 1 );
+		$order->set_total( 10 );
+		$order->save();
+		return $order;
+	}
+
+	/**
+	 * Dispatch a payment POST and assert the gateway boundary and denied-request state.
+	 *
+	 * @param WC_Order $order Order to pay.
+	 * @param bool     $allowed Whether payment is authorized.
+	 * @param string   $scenario Optional invalid request scenario.
+	 */
+	private function assert_payment_authorization( WC_Order $order, bool $allowed, string $scenario = '' ): void {
+		$gateway     = $this->getMockBuilder( WC_Payment_Gateway::class )
+			->onlyMethods( array( 'validate_fields', 'process_payment' ) )
+			->getMockForAbstractClass();
+		$gateway->id = 'authorization_test';
+		$gateway->expects( $allowed ? $this->once() : $this->never() )->method( 'validate_fields' );
+		$gateway->expects( $allowed ? $this->once() : $this->never() )->method( 'process_payment' )
+			->with( $order->get_id() )->willReturn( array( 'result' => 'failure' ) );
+		$gateway_selections = 0;
+		add_filter(
+			'woocommerce_available_payment_gateways',
+			static function () use ( $gateway, &$gateway_selections ) {
+				++$gateway_selections;
+				return array( $gateway->id => $gateway );
+			}
+		);
+
+		$original_customer   = WC()->customer;
+		$original_query_vars = $GLOBALS['wp']->query_vars;
+		WC()->customer       = new WC_Customer( 0, true );
+		WC()->customer->set_billing_country( 'CA' );
+		WC()->customer->set_billing_state( 'ON' );
+		WC()->customer->set_billing_city( 'Toronto' );
+		WC()->customer->set_billing_postcode( 'M5V 1A1' );
+		WC()->customer->save();
+		$customer_before  = WC()->session->get( 'customer' );
+		$before_actions   = did_action( 'woocommerce_before_pay_action' );
+		$after_actions    = did_action( 'woocommerce_after_pay_action' );
+		$status           = $order->get_status();
+		$stock_reduced    = $order->get_data_store()->get_stock_reduced( $order->get_id() );
+		$stock_quantities = array();
+		foreach ( $order->get_items() as $item ) {
+			$stock_quantities[ $item->get_product_id() ] = $item->get_product()->get_stock_quantity();
+		}
+
+		$GLOBALS['wp']->query_vars['order-pay'] = $order->get_id();
+		if ( 'missing_id' === $scenario ) {
+			unset( $GLOBALS['wp']->query_vars['order-pay'] );
+		} elseif ( 'zero_id' === $scenario ) {
+			$GLOBALS['wp']->query_vars['order-pay'] = 0;
+		} elseif ( 'invalid_id' === $scenario ) {
+			$GLOBALS['wp']->query_vars['order-pay'] = PHP_INT_MAX;
+		}
+		$_GET         = array( 'key' => 'invalid_key' === $scenario ? 'invalid' : $order->get_order_key() );
+		$_POST        = array(
+			'woocommerce_pay' => '1',
+			'payment_method'  => $gateway->id,
+		);
+		$_REQUEST     = array( 'woocommerce-pay-nonce' => wp_create_nonce( 'woocommerce-pay' ) );
+		$buffer_level = ob_get_level();
+		try {
+			WC_Form_Handler::pay_action();
+			$this->assertSame( $allowed ? 1 : 0, $gateway_selections );
+			$this->assertSame( $before_actions + ( $allowed ? 1 : 0 ), did_action( 'woocommerce_before_pay_action' ) );
+			$this->assertSame( $after_actions + ( $allowed ? 1 : 0 ), did_action( 'woocommerce_after_pay_action' ) );
+			if ( ! $allowed ) {
+				$this->assertSame( 0, wc_notice_count( 'error' ), 'The order-pay page explains a denied payment; the handler must not queue a second notice.' );
+				$this->assertSame( $customer_before, WC()->session->get( 'customer' ), 'Denied payment must not copy the order billing location into the session.' );
+				$saved_order = wc_get_order( $order->get_id() );
+				$this->assertSame( 'bacs', $saved_order->get_payment_method() );
+				$this->assertSame( $status, $saved_order->get_status() );
+				$this->assertSame( $stock_reduced, $saved_order->get_data_store()->get_stock_reduced( $order->get_id() ) );
+				foreach ( $saved_order->get_items() as $item ) {
+					$this->assertSame( $stock_quantities[ $item->get_product_id() ], $item->get_product()->get_stock_quantity() );
+				}
+			}
+		} finally {
+			while ( ob_get_level() > $buffer_level ) {
+				ob_end_clean();
+			}
+			WC()->customer             = $original_customer;
+			$GLOBALS['wp']->query_vars = $original_query_vars;
+		}
+	}
+
+	/**
+	 * @testdox add_to_cart_action() validates the same product ID it adds for each item of a grouped product form.
+	 *
+	 * @covers WC_Form_Handler::add_to_cart_action()
+	 * @testWith ["%d"]
+	 *           ["-%d"]
+	 *           ["%dabc"]
+	 *
+	 * @param string $key_format Format of the quantity[] key naming the product.
+	 */
+	public function test_add_to_cart_action_rejects_protected_product_in_grouped_form( string $key_format ): void {
+		$grouped   = WC_Helper_Product::create_grouped_product();
+		$protected = WC_Helper_Product::create_simple_product();
+		wp_update_post(
+			array(
+				'ID'            => $protected->get_id(),
+				'post_password' => 'secret',
+			)
+		);
+		WC()->cart->empty_cart();
+
+		$validated_ids = array();
+		$validation    = function ( $passed, $product_id ) use ( &$validated_ids ) {
+			$validated_ids[] = $product_id;
+			return $passed;
+		};
+		add_filter( 'woocommerce_add_to_cart_validation', $validation, 10, 2 );
+
+		$_REQUEST = array(
+			'add-to-cart' => (string) $grouped->get_id(),
+			'quantity'    => array( sprintf( $key_format, $protected->get_id() ) => '1' ),
+		);
+		WC_Form_Handler::add_to_cart_action();
+
+		remove_filter( 'woocommerce_add_to_cart_validation', $validation, 10 );
+
+		$this->assertSame( array( $protected->get_id() ), $validated_ids, 'Validation should see the ID WC_Cart::add_to_cart() would add.' );
+		$this->assertCount( 0, WC()->cart->get_cart(), 'The protected product should not be added to the cart.' );
+		$this->assertSame( 1, wc_notice_count( 'error' ), 'The form should display the protected-product notice.' );
 	}
 
 	/**
@@ -828,5 +2133,162 @@ class WC_Form_Handler_Test extends WC_Unit_Test_Case {
 		WC_Form_Handler::update_cart_action();
 
 		$this->assertFalse( WC()->cart->has_discount( $coupon->get_code() ), 'String remove_coupon must remove the coupon.' );
+	}
+
+	/**
+	 * Creates the current customer with only one saved address type.
+	 *
+	 * @param string $address_type Address type to save.
+	 * @return WC_Customer
+	 */
+	private function create_customer_with_address( string $address_type ): WC_Customer {
+		$user_id = self::factory()->user->create(
+			array(
+				'user_login' => 'copy-address-customer',
+				'user_email' => 'copy-address-customer@example.test',
+				'role'       => 'customer',
+			)
+		);
+		wp_set_current_user( $user_id );
+
+		$customer = new WC_Customer( $user_id );
+		foreach ( self::provide_address_types()[ $address_type ][1] as $field => $value ) {
+			$customer->{"set_{$address_type}_{$field}"}( $value );
+		}
+		$customer->save();
+
+		return $customer;
+	}
+
+	/**
+	 * Prepares a copy address request for the given target address type.
+	 *
+	 * @param string $target_type Address type to copy into.
+	 */
+	private function prepare_copy_address_request( string $target_type ): void {
+		$_GET     = array( 'copy-address' => $target_type );
+		$_REQUEST = array( '_wpnonce' => wp_create_nonce( 'woocommerce-copy-address-' . $target_type ) );
+	}
+
+	/**
+	 * Dispatches the copy address handler and expects a redirect, by default back to Addresses.
+	 *
+	 * @param string $expected_url Expected redirect URL; Addresses when empty.
+	 */
+	private function dispatch_copy_address_expecting_redirect( string $expected_url = '' ): void {
+		try {
+			WC_Form_Handler::copy_address();
+		} catch ( RuntimeException $e ) {
+			$this->assertSame(
+				esc_url_raw( $expected_url ? $expected_url : wc_get_endpoint_url( 'edit-address', '', wc_get_page_permalink( 'myaccount' ) ) ),
+				$e->getMessage(),
+				'Copying an address should redirect to the expected page.'
+			);
+			return;
+		}
+
+		$this->fail( 'Expected copy_address() to redirect. Notices: ' . wp_json_encode( wc_get_notices() ) );
+	}
+
+	/**
+	 * Gets the edit address form URL that a refused copy redirects to.
+	 *
+	 * @param string $target_type Address type the copy targeted.
+	 * @param string $source_type Address type the copy read from.
+	 * @return string
+	 */
+	private function get_copy_address_form_url( string $target_type, string $source_type ): string {
+		return add_query_arg( 'copy-address-from', $source_type, wc_get_endpoint_url( 'edit-address', $target_type, wc_get_page_permalink( 'myaccount' ) ) );
+	}
+
+	/**
+	 * Renders the edit address form and returns the fields it was given.
+	 *
+	 * @param string $address_type Address type to edit.
+	 * @param string $source_type  Value of the copy-address-from query arg, or an empty string to leave it out.
+	 * @return array<string,array<string,mixed>>
+	 */
+	private function get_edit_address_form_fields( string $address_type, string $source_type ): array {
+		$_GET   = $source_type ? array( 'copy-address-from' => $source_type ) : array();
+		$fields = array();
+		add_filter(
+			'woocommerce_address_to_edit',
+			function ( $address ) use ( &$fields ) {
+				$fields = $address;
+				return $address;
+			},
+			PHP_INT_MAX
+		);
+
+		ob_start();
+		WC_Shortcode_My_Account::edit_address( $address_type );
+		ob_end_clean();
+
+		return $fields;
+	}
+
+	/**
+	 * @testdox pay_action() names the payment problem: no method on offer, none selected, or one that isn't available.
+	 * @testWith [[], "", "Invalid payment method."]
+	 *           [["cod"], "", "Please select a payment method."]
+	 *           [["cod"], "bacs", "Invalid payment method."]
+	 *
+	 * @param string[] $available Gateway ids available for the order.
+	 * @param string   $posted    The payment method the shopper submitted.
+	 * @param string   $expected  Expected error notice.
+	 */
+	public function test_pay_action_names_the_payment_problem( array $available, string $posted, string $expected ): void {
+		global $wp;
+
+		$customer_id = self::factory()->user->create( array( 'role' => 'customer' ) );
+		wp_set_current_user( $customer_id );
+		$order = WC_Helper_Order::create_order( $customer_id );
+		add_filter(
+			'woocommerce_available_payment_gateways',
+			function () use ( $available ) {
+				return array_intersect_key( WC()->payment_gateways()->payment_gateways(), array_flip( $available ) );
+			}
+		);
+
+		$_POST['woocommerce_pay']          = '1';
+		$_POST['payment_method']           = $posted;
+		$_REQUEST['woocommerce-pay-nonce'] = wp_create_nonce( 'woocommerce-pay' );
+		$_GET['key']                       = $order->get_order_key();
+		$wp->query_vars['order-pay']       = $order->get_id();
+		$buffer_level                      = ob_get_level();
+
+		try {
+			WC_Form_Handler::pay_action();
+		} finally {
+			// pay_action() opens an output buffer and leaves it to the page render to close.
+			while ( ob_get_level() > $buffer_level ) {
+				ob_end_clean();
+			}
+			unset( $wp->query_vars['order-pay'] );
+		}
+
+		$this->assertSame( array( $expected ), wp_list_pluck( wc_get_notices( 'error' ), 'notice' ) );
+	}
+
+	/**
+	 * Asserts that a copy was refused: no success notice and the target address is still empty.
+	 *
+	 * @param int    $customer_id Customer ID.
+	 * @param string $target_type Address type the copy targeted.
+	 */
+	private function assert_copy_address_rejected( int $customer_id, string $target_type ): void {
+		$this->assertSame( 'Review the copied address below, then save it.', wc_get_notices( 'notice' )[0]['notice'] ?? null, 'A refused copy should ask the customer to review the edit form.' );
+		$this->assertEmpty( wc_get_notices( 'success' ), 'A refused copy should not show a success notice.' );
+		$this->assertSame( '', ( new WC_Customer( $customer_id ) )->{"get_{$target_type}_address_1"}(), "The {$target_type} address should not be saved." );
+	}
+
+	/**
+	 * Registers an additional checkout field for the current test.
+	 *
+	 * @param array $args Field arguments.
+	 */
+	private function register_checkout_field( array $args ): void {
+		woocommerce_register_additional_checkout_field( $args );
+		$this->registered_checkout_fields[] = $args['id'];
 	}
 }

@@ -4,6 +4,7 @@
 import { render, screen } from '@testing-library/react';
 import type { CartItem } from '@woocommerce/types';
 import { getSetting, getSettingWithCoercion } from '@woocommerce/settings';
+import { useStoreCartItemQuantity } from '@woocommerce/base-context/hooks';
 
 /**
  * Internal dependencies
@@ -60,14 +61,7 @@ const mockGetSettingWithCoercion = getSettingWithCoercion as jest.Mock;
  * preview module's transitive imports (which expect `wcBlocksConfig` to be
  * populated at module-load time).
  */
-type RawPriceOverrides = Partial< {
-	precision: number;
-	price: string;
-	regular_price: string;
-	sale_price: string;
-} >;
-
-const buildLineItem = ( rawPriceOverrides: RawPriceOverrides = {} ): CartItem =>
+const buildLineItem = (): CartItem =>
 	( {
 		key: 'test-key',
 		id: 1,
@@ -109,7 +103,6 @@ const buildLineItem = ( rawPriceOverrides: RawPriceOverrides = {} ): CartItem =>
 				price: '10000000',
 				regular_price: '10000000',
 				sale_price: '10000000',
-				...rawPriceOverrides,
 			},
 		},
 		totals: {
@@ -171,81 +164,16 @@ const setSettings = ( {
 	);
 };
 
-const renderRow = ( rawPriceOverrides?: RawPriceOverrides ) => {
+const renderRow = ( lineItem: CartItem = buildLineItem() ) => {
 	// Wrap in a table so the row's <td>s render in a valid context.
 	return render(
 		<table>
 			<tbody>
-				<CartLineItemRow
-					lineItem={ buildLineItem( rawPriceOverrides ) }
-				/>
+				<CartLineItemRow lineItem={ lineItem } />
 			</tbody>
 		</table>
 	);
 };
-
-describe( 'renders cart row price', () => {
-	it.each( [
-		{
-			name: 'sale price with its regular price',
-			rawPrices: {
-				precision: 6,
-				price: '8000000',
-				regular_price: '10000000',
-			},
-			currentPrice: '$8.00',
-			regularPrice: '$10.00',
-		},
-		{
-			name: 'ordinary price without sale markup',
-			rawPrices: {
-				price: '10000000',
-				regular_price: '10000000',
-			},
-			currentPrice: '$10.00',
-			regularPrice: undefined,
-		},
-		{
-			name: 'extension-filtered price above its regular price without sale markup',
-			rawPrices: {
-				price: '50000000',
-				regular_price: '10000000',
-			},
-			currentPrice: '$50.00',
-			regularPrice: undefined,
-		},
-	] )( '$name', ( { rawPrices, currentPrice, regularPrice } ) => {
-		const { container } = renderRow( rawPrices );
-		const price = container.querySelector( '.wc-block-cart-item__prices' );
-		const currentPriceElement = price?.querySelector(
-			'.wc-block-components-product-price__value'
-		);
-		const regularPriceElement = price?.querySelector(
-			'del.wc-block-components-product-price__regular'
-		);
-		const discountedPriceElement =
-			price?.querySelector( 'ins.is-discounted' );
-
-		expect( price ).toBeInTheDocument();
-		expect(
-			price?.querySelectorAll(
-				'.wc-block-components-product-price__value'
-			)
-		).toHaveLength( 1 );
-		expect( currentPriceElement?.textContent ).toBe( currentPrice );
-
-		expect( Boolean( regularPriceElement ) ).toBe(
-			Boolean( regularPrice )
-		);
-		expect( Boolean( discountedPriceElement ) ).toBe(
-			Boolean( regularPrice )
-		);
-		expect( regularPriceElement?.textContent ).toBe( regularPrice );
-		expect( discountedPriceElement?.textContent ).toBe(
-			regularPrice ? currentPrice : undefined
-		);
-	} );
-} );
 
 describe( 'CartLineItemRow — Save for later visibility', () => {
 	beforeEach( () => {
@@ -316,5 +244,66 @@ describe( 'CartLineItemRow — Save for later visibility', () => {
 		expect(
 			screen.queryByRole( 'button', { name: /save for later/i } )
 		).not.toBeInTheDocument();
+	} );
+} );
+
+describe( 'CartLineItemRow — line total', () => {
+	const mockQuantity = ( isPendingQuantity: boolean ) =>
+		jest.mocked( useStoreCartItemQuantity ).mockReturnValue( {
+			quantity: 1,
+			setItemQuantity: jest.fn(),
+			removeItem: jest.fn(),
+			isPendingDelete: false,
+			isPendingQuantity,
+			cartItemQuantityErrors: [],
+		} );
+
+	beforeEach( () => {
+		setSettings( {} );
+	} );
+
+	it( 'shows the saved line total', () => {
+		mockQuantity( false );
+		const { container } = renderRow();
+
+		expect(
+			container.querySelector( '.wc-block-cart-item__total' )
+		).toHaveTextContent( '$10.00' );
+	} );
+
+	it( 'shows a skeleton instead of the line total while a new quantity saves', () => {
+		mockQuantity( true );
+		const { container } = renderRow();
+
+		expect(
+			container.querySelector( '.wc-block-cart-item__total' )
+		).not.toHaveTextContent( '$10.00' );
+		expect( screen.getByLabelText( /loading price/i ) ).toBeInTheDocument();
+	} );
+} );
+
+describe( 'CartLineItemRow — unit price', () => {
+	beforeEach( () => {
+		setSettings( {} );
+		jest.mocked( useStoreCartItemQuantity ).mockReturnValue( {
+			quantity: 1,
+			setItemQuantity: jest.fn(),
+			removeItem: jest.fn(),
+			isPendingDelete: false,
+			isPendingQuantity: false,
+			cartItemQuantityErrors: [],
+		} );
+	} );
+
+	it( 'rounds a price with more decimals than the currency half up, like the classic cart', () => {
+		const lineItem = buildLineItem();
+		lineItem.prices.raw_prices.price = '1995000';
+		lineItem.prices.raw_prices.regular_price = '1995000';
+
+		const { container } = renderRow( lineItem );
+
+		expect(
+			container.querySelector( '.wc-block-cart-item__prices' )
+		).toHaveTextContent( '$2.00' );
 	} );
 } );

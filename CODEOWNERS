@@ -3,13 +3,11 @@
 
 # Monorepo tooling folders.
 /packages/js/e2e-utils-playwright/ @woocommerce/monorepo
+/tools/theme-cli/ @woocommerce/monorepo
 
 # Files in root of repository
 /changelog.txt @woocommerce/monorepo
 /pnpm-lock.yaml @woocommerce/monorepo
-
-# Docs resources, which gets published to https://developer.woocommerce.com
-/docs/ @woocommerce/developer-advocacy
 
 # Interactivity API - public stores
 /plugins/woocommerce/client/blocks/assets/js/base/stores/ @woocommerce/billow
@@ -49,6 +47,18 @@
 /plugins/woocommerce/src/StoreApi/Schemas/V1/Product*.php @woocommerce/kirigami
 /plugins/woocommerce/src/StoreApi/Utilities/ProductQuery.php @woocommerce/kirigami
 /plugins/woocommerce/src/StoreApi/Utilities/ProductQueryFilters.php @woocommerce/kirigami
+
+# Store API UCP routes, schemas, and utilities
+/plugins/woocommerce/src/StoreApi/Routes/V1/Ucp/ @woocommerce/big-ocean
+/plugins/woocommerce/src/StoreApi/Schemas/V1/Ucp/ @woocommerce/big-ocean
+/plugins/woocommerce/src/StoreApi/Utilities/Ucp/ @woocommerce/big-ocean
+/plugins/woocommerce/src/StoreApi/Utilities/UcpUtils.php @woocommerce/big-ocean
+
+# UCP and Abilities
+/plugins/woocommerce/src/Internal/Ucp/ @woocommerce/big-ocean
+/plugins/woocommerce/src/Abilities/ @woocommerce/big-ocean
+/plugins/woocommerce/src/Internal/Abilities/ @woocommerce/big-ocean
+/plugins/woocommerce/src/Internal/AbilitiesApi/ @woocommerce/big-ocean
 
 # Legacy REST API order controllers
 /plugins/woocommerce/includes/rest-api/Controllers/Version*/class-wc-rest-order*.php @woocommerce/rubik
@@ -137,10 +147,6 @@
 /plugins/woocommerce/client/blocks/assets/js/blocks/saved-for-later @woocommerce/rubik
 /plugins/woocommerce/client/blocks/assets/js/blocks/shopper-lists @woocommerce/rubik
 
-# Stock notifications (back-in-stock)
-/plugins/woocommerce/src/Internal/StockNotifications/ @woocommerce/somewherewarm
-/plugins/woocommerce/src/Internal/DataStores/StockNotifications/ @woocommerce/somewherewarm
-
 # Customer email verification
 /plugins/woocommerce/src/Internal/CustomerEmailVerification/ @woocommerce/rubik
 
@@ -154,3 +160,6 @@
 
 # Subscriptions Engine packages
 /packages/php/woocommerce-subscriptions-engine/ @woocommerce/chronos
+
+# Themes.
+/themes/ @woocommerce/kirigami

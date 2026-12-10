@@ -54,12 +54,19 @@ trait Woo_Analytics_Trait {
 	protected $additional_blocks_on_checkout_page;
 
 	/**
-	 *  Locks Add to Cart Events Tracking in the current request avoiding duplications.
-	 *  i.e. If update_cart and add_to_cart actions happens in the same request.
+	 * Per cart item key, how many woocommerce_add_to_cart calls to skip, since WC_Cart::add_to_cart() fires
+	 * one after a quantity increase already recorded. Removing the item or emptying the cart clears it.
 	 *
-	 *  @var bool If true. Cart events are locked for the current request.
+	 * @var array<string, int>
 	 */
-	protected $lock_add_to_cart_events = false;
+	protected $pending_add_to_cart_skips = array();
+
+	/**
+	 * Skips taken from $pending_add_to_cart_skips by a woocommerce_add_to_cart call that is still firing.
+	 *
+	 * @var array<string, int>
+	 */
+	protected $claimed_add_to_cart_skips = array();
 
 	/**
 	 * Format Cart Items or Order Items to an array
@@ -345,13 +352,20 @@ trait Woo_Analytics_Trait {
 	 * @return array
 	 */
 	public function get_product_details( $product ) {
-		return array(
+		$details = array(
 			'pi' => $product->get_id(),
 			'pn' => $product->get_title(),
 			'pc' => $this->get_product_categories_concatenated( $product ),
-			'pp' => $product->get_price(),
 			'pt' => $product->get_type(),
 		);
+
+		// Only a numeric price is sent: get_price() is '' for a product without one, and a filter can return a label.
+		$price = $product->get_price();
+		if ( is_numeric( $price ) ) {
+			$details['pp'] = (string) wc_float_to_string( $price );
+		}
+
+		return $details;
 	}
 
 	/**
@@ -620,7 +634,7 @@ trait Woo_Analytics_Trait {
 	}
 
 	/**
-	 * Get number of items in the cart
+	 * Get the number of products in the cart, not the sum of their quantities, which can be fractional.
 	 *
 	 * @return int
 	 */
@@ -629,7 +643,18 @@ trait Woo_Analytics_Trait {
 		if ( $cart === null ) {
 			return 0;
 		}
-		return $cart->get_cart_contents_count();
+		return count( $cart->get_cart() );
+	}
+
+	/**
+	 * Get the number of products in an order, counted the same way as get_cart_items_count().
+	 * Unlike WC_Order::get_item_count(), this does not sum quantities.
+	 *
+	 * @param \WC_Order $order Order.
+	 * @return int
+	 */
+	public function get_order_items_count( $order ) {
+		return count( $order->get_items() );
 	}
 
 	/**

@@ -14,6 +14,7 @@ import {
 import { deleteOption, setOption } from './options';
 import { expectEmail } from './email';
 import { setFilterValue } from './filters';
+import { quotedPattern } from './helpers';
 import { wpCLI } from './cli';
 import { expect, test as baseTest } from '../fixtures/fixtures';
 import { admin } from '../test-data/data';
@@ -272,7 +273,7 @@ export async function createOutOfStockVariableProduct(
 						{ name: BIS_VARIATION_ATTRIBUTE, option: '' },
 					],
 				},
-		  ]
+			]
 		: [
 				{
 					regular_price: '9.99',
@@ -290,7 +291,7 @@ export async function createOutOfStockVariableProduct(
 						{ name: BIS_VARIATION_ATTRIBUTE, option: 'White' },
 					],
 				},
-		  ];
+			];
 
 	const { data: batch } = await restApi.post< {
 		create: Array< { id: number; stock_status: string } >;
@@ -325,7 +326,7 @@ export async function createOutOfStockVariableProduct(
 				id: created[ 0 ].id,
 				option: 'Blue',
 				notificationName: notificationName( 'Blue' ),
-		  };
+			};
 
 	return {
 		id: product.id,
@@ -554,8 +555,8 @@ export async function signUpInNewContext(
 	} );
 	const page = await context.newPage();
 
-	// Closed in `finally`: these specs run on a single worker, so a context
-	// left open by a failed signup would otherwise outlive the test.
+	// Closed in `finally` so a context left open by a failed signup does not
+	// outlive the test.
 	try {
 		await page.goto( permalink );
 
@@ -655,15 +656,17 @@ export function corruptEmailLinkKey( link: string ): string {
 }
 
 /**
- * Text the email footer renders for a signup bound to an account.
+ * Footer text in the signed-up and back-in-stock emails.
+ *
+ * `unsubscribe` only renders in the signed-up email, for guests or when the account page can't be reached.
  *
  * @see templates/emails/customer-stock-notification.php
  * @see templates/emails/customer-stock-notification-verified.php
  */
 export const BIS_EMAIL_FOOTER = {
-	loggedIn:
-		/To manage your notifications, click here to log in to your account\./,
-	guest: /To stop receiving these messages, click here to unsubscribe\./,
+	manage: /Manage notifications/,
+	unsubscribe:
+		/To stop receiving these messages, click here to unsubscribe\./,
 } as const;
 
 /**
@@ -797,6 +800,7 @@ export const BIS_EMAIL_LINKS = {
 	// Product CTA in the back-in-stock email; verification link in the verify email.
 	actionButton: '#notification__action_button',
 	unsubscribe: '#notification__unsubscribe_link',
+	manage: '#notification__manage_link',
 } as const;
 
 /**
@@ -849,9 +853,9 @@ export const bisNotice = {
 	 */
 	success: ( productName: string ): RegExp =>
 		new RegExp(
-			`You have successfully signed up! You will be notified when "${ escapeRegExp(
-				productName
-			) }" is back in stock\\.`
+			`You have successfully signed up! You will be notified when ${ quotedPattern(
+				escapeRegExp( productName )
+			) } is back in stock\\.`
 		),
 	doubleOptIn:
 		/Thanks for signing up! Please complete the sign-up process by following the verification link sent to your e-mail\./,
@@ -864,9 +868,9 @@ export const bisNotice = {
 	 */
 	verified: ( productName: string ): RegExp =>
 		new RegExp(
-			`Successfully verified stock notifications for "${ escapeRegExp(
-				productName
-			) }"\\.`
+			`Successfully verified stock notifications for ${ quotedPattern(
+				escapeRegExp( productName )
+			) }\\.`
 		),
 	/**
 	 * Printed on the shop page after an unsubscribe link is followed.
@@ -878,10 +882,32 @@ export const bisNotice = {
 		new RegExp(
 			`Successfully unsubscribed ${ escapeRegExp(
 				email
-			) }\\. You will not receive a notification when "${ escapeRegExp(
-				productName
-			) }" becomes available\\.`
+			) }\\. You will not receive a notification when ${ quotedPattern(
+				escapeRegExp( productName )
+			) } becomes available\\.`
 		),
+	/**
+	 * Printed on the shop page after an unsubscribe link is followed for a
+	 * notification that was already sent.
+	 */
+	alreadySent:
+		'This notification has already been sent, so there is nothing to unsubscribe from.',
+	/**
+	 * Printed on the shop page after a verify link whose key does not match
+	 * the stored one (tampered, or superseded by a resend) is followed.
+	 */
+	verifyLinkInvalid:
+		'This verification link is no longer valid. Please use the link in the most recent verification email.',
+	/**
+	 * Printed on the shop page after an expired verify link is followed.
+	 */
+	verifyLinkExpired:
+		'This verification link has expired. Sign up again to request a new one.',
+	/**
+	 * Printed on the shop page after an unsubscribe link with a rejected key
+	 * is followed.
+	 */
+	unsubscribeLinkInvalid: 'This unsubscribe link is no longer valid.',
 	errors: {
 		invalidEmail: /Invalid email address\./,
 		invalidProduct: /Invalid product\./,
@@ -1059,6 +1085,9 @@ export async function getEmailLinkById(
 
 /**
  * Run any pending Action Scheduler jobs via the process-waiting-actions mu-plugin.
+ *
+ * The E2E test helper plugin makes the batch's emails report as sent, so the
+ * sign-up is marked sent whichever request runs the batch.
  *
  * @param {Page} page Playwright page (can be on any URL).
  */

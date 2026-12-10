@@ -6,6 +6,18 @@ $gap-vertical: 2px;
 	align-items: center;
 	gap: $gap;
 
+	&--has-learn-more {
+		@include breakpoint( "<600px" ) {
+			display: grid;
+			grid-template-columns: $image-size minmax(0, 1fr);
+
+			> .components-button {
+				grid-column: 2;
+				justify-self: start;
+			}
+		}
+	}
+
 	&__icon {
 		flex-shrink: 0;
 
@@ -41,6 +53,12 @@ $gap-vertical: 2px;
 			font-weight: 400;
 			line-height: 16px;
 			color: $gray-700;
+		}
+
+		&-learn-more {
+			margin: $gap-smaller 0 0;
+			font-size: 13px;
+			line-height: 16px;
 		}
 	}
 }

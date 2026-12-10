@@ -1,0 +1,4 @@
+Significance: minor
+Type: added
+
+Add a random order reference to purchase events, and remove it when a shopper's data is erased.

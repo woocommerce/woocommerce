@@ -6,6 +6,7 @@ import { __, sprintf } from '@wordpress/i18n';
 import { dispatch } from '@wordpress/data';
 import { store as coreNoticesStore } from '@wordpress/notices';
 import { Icon } from '@wordpress/components';
+import { decodeEntities } from '@wordpress/html-entities';
 
 /**
  * Internal dependencies
@@ -27,7 +28,7 @@ import {
 	SearchAPIJSONType,
 	SearchAPIProductType,
 } from '../components/product-list/types';
-import { NoticeOptions, NoticeStatus } from '../contexts/types';
+import { NoticeAction, NoticeOptions, NoticeStatus } from '../contexts/types';
 import { noticeStore } from '../contexts/notice-store';
 
 interface ProductGroup {
@@ -177,6 +178,8 @@ async function fetchSearchResults(
 								product.billing_period_interval,
 							currency: product.currency,
 							hasQualityBadge: product.has_quality_badge ?? false,
+							freeTrialLengthDays:
+								product.free_trial_length_days ?? null,
 						};
 					}
 				);
@@ -333,6 +336,23 @@ function setProductAutoUpdate(
 	} );
 }
 
+/**
+ * Ask the store for the WooCommerce.com link where the admin can review a subscribed product.
+ */
+function getReviewUrl( subscription: Subscription ): Promise< string > {
+	const data = new URLSearchParams();
+	data.append( 'product_key', subscription.product_key );
+
+	return apiFetch< { url: string } >( {
+		path: '/wc/v3/marketplace/subscriptions/review-url',
+		method: 'POST',
+		headers: {
+			'Content-Type': 'application/x-www-form-urlencoded',
+		},
+		body: data,
+	} ).then( ( response ) => response.url );
+}
+
 function disconnectProduct( subscription: Subscription ): Promise< void > {
 	if ( subscription.active === false ) {
 		return Promise.resolve();
@@ -356,9 +376,29 @@ type WpAjaxResponse = {
 };
 
 type WpAjaxResponseData = {
+	errorCode?: string;
 	errorMessage?: string;
 	activateUrl?: string;
 };
+
+type WpAjaxError = {
+	success: false;
+	data: { message?: string; code?: string };
+};
+
+/** The message and error code of a rejected wpAjax() call, keeping only string values. */
+const getWpAjaxErrorData = ( error: unknown ): WpAjaxError[ 'data' ] => {
+	const data = ( error as { data?: { message?: unknown; code?: unknown } } )
+		?.data;
+
+	return {
+		message: typeof data?.message === 'string' ? data.message : undefined,
+		code: typeof data?.code === 'string' ? data.code : undefined,
+	};
+};
+
+/** Core's error code for a package that needs a newer PHP than the site runs. */
+const PHP_REQUIREMENT_ERROR_CODE = 'incompatible_php_required_version';
 
 function wpAjax(
 	action: string,
@@ -384,12 +424,14 @@ function wpAjax(
 				} );
 			},
 			error: ( error: WpAjaxResponseData ) => {
-				reject( {
+				const rejection: WpAjaxError = {
 					success: false,
 					data: {
 						message: error.errorMessage,
+						code: error.errorCode,
 					},
-				} );
+				};
+				reject( rejection );
 			},
 		} );
 	} );
@@ -478,7 +520,8 @@ function addNotice(
 	status?: NoticeStatus,
 	options?: Partial< NoticeOptions >
 ) {
-	if ( status === NoticeStatus.Error ) {
+	// Success notices are snackbars; the others stay on the page until dismissed.
+	if ( status && status !== NoticeStatus.Success ) {
 		void dispatch( noticeStore ).addNotice(
 			productKey,
 			message,
@@ -517,14 +560,136 @@ function addNotice(
  */
 const getRefreshErrorMessage = ( error: unknown ): string => {
 	const candidate = error as
-		| { data?: { message?: unknown }; message?: unknown }
-		| undefined;
+		{ data?: { message?: unknown }; message?: unknown } | undefined;
 
 	const message = [ candidate?.data?.message, candidate?.message ].find(
 		( value ): value is string => typeof value === 'string' && value !== ''
 	);
 
 	return message ?? __( 'Unexpected error.', 'woocommerce' );
+};
+
+/**
+ * Build the notice for an install or update that failed because the extension needs a newer WordPress or PHP.
+ *
+ * @return The notice, or null when the failure is for another reason.
+ */
+const getRequirementErrorNotice = (
+	operation: 'install' | 'update',
+	productName: string,
+	error: unknown
+): { message: string; actions: NoticeAction[] } | null => {
+	const { code } = getWpAjaxErrorData( error );
+	const wccomSettings = getAdminSetting( 'wccomHelper', {} );
+
+	const isInstall = operation === 'install';
+
+	switch ( code ) {
+		case 'incompatible_wp_required_version': {
+			const message = isInstall
+				? sprintf(
+						// translators: %s is the product name.
+						__(
+							'%s couldn’t be installed. It requires a newer version of WordPress.',
+							'woocommerce'
+						),
+						productName
+					)
+				: sprintf(
+						// translators: %s is the product name.
+						__(
+							'%s couldn’t be updated. This version requires a newer version of WordPress.',
+							'woocommerce'
+						),
+						productName
+					);
+
+			return {
+				message,
+				actions: wccomSettings.updateCoreUrl
+					? [
+							{
+								label: __( 'Update WordPress', 'woocommerce' ),
+								url: wccomSettings.updateCoreUrl,
+							},
+						]
+					: [],
+			};
+		}
+		case PHP_REQUIREMENT_ERROR_CODE: {
+			const message = isInstall
+				? sprintf(
+						// translators: %s is the product name.
+						__(
+							'%s couldn’t be installed. It requires a newer version of PHP.',
+							'woocommerce'
+						),
+						productName
+					)
+				: sprintf(
+						// translators: %s is the product name.
+						__(
+							'%s couldn’t be updated. This version requires a newer version of PHP.',
+							'woocommerce'
+						),
+						productName
+					);
+
+			return {
+				message,
+				actions: wccomSettings.updatePhpUrl
+					? [
+							{
+								label: __( 'Learn more', 'woocommerce' ),
+								url: wccomSettings.updatePhpUrl,
+								openInNewTab: true,
+							},
+						]
+					: [],
+			};
+		}
+	}
+
+	return null;
+};
+
+/**
+ * Build the notice for a failed My Subscriptions update, explaining WordPress and PHP requirement failures by error code.
+ */
+const getUpdateErrorNotice = (
+	productName: string,
+	error: unknown,
+	onRetry: () => void
+): { message: string; actions: NoticeAction[] } => {
+	const requirementNotice = getRequirementErrorNotice(
+		'update',
+		productName,
+		error
+	);
+	if ( requirementNotice ) {
+		return requirementNotice;
+	}
+
+	const { message: wpMessage } = getWpAjaxErrorData( error );
+
+	let message = sprintf(
+		// translators: %s is the product name.
+		__( '%s couldn’t be updated.', 'woocommerce' ),
+		productName
+	);
+	if ( wpMessage ) {
+		message += ' ' + decodeEntities( wpMessage );
+	}
+
+	return {
+		message,
+		actions: [
+			{
+				label: __( 'Try again', 'woocommerce' ),
+				onClick: onRetry,
+			},
+		],
+	};
 };
 
 const removeNotice = ( productKey: string ) => {
@@ -627,6 +792,7 @@ export {
 	connectProduct,
 	activateProductPlugin,
 	setProductAutoUpdate,
+	getReviewUrl,
 	enableAutorenewalUrl,
 	fetchCategories,
 	fetchDiscoverPageData,
@@ -642,6 +808,10 @@ export {
 	updateProduct,
 	addNotice,
 	getRefreshErrorMessage,
+	getRequirementErrorNotice,
+	getUpdateErrorNotice,
+	getWpAjaxErrorData,
+	PHP_REQUIREMENT_ERROR_CODE,
 	removeNotice,
 	renewUrl,
 	subscribeUrl,

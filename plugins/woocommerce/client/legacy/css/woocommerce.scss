@@ -1106,6 +1106,13 @@ p.demo_store,
 	}
 
 	table.woocommerce-MyAccount-customerStockNotifications {
+		font-size: 0.85em;
+
+		th,
+		td {
+			padding: 4px 8px;
+			vertical-align: middle;
+		}
 
 		.woocommerce-customer-stock-notifications-table__cell-actions {
 
@@ -1326,7 +1333,7 @@ p.demo_store,
 			display: flex;
 			flex-wrap: wrap;
 			flex-direction: row;
-			align-items: center;
+			align-items: stretch;
 			justify-content: flex-start;
 			gap: 0.7em;
 			margin: 0.7em 0;

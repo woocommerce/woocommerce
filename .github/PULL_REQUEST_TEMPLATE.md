@@ -1,12 +1,7 @@
-### Submission Review Guidelines:
-
--   I have followed the [WooCommerce Contributing Guidelines](https://github.com/woocommerce/woocommerce/blob/trunk/.github/CONTRIBUTING.md) and the [WordPress Coding Standards](https://make.wordpress.org/core/handbook/best-practices/coding-standards/).
--   I have checked to ensure there aren't other open [Pull Requests](https://github.com/woocommerce/woocommerce/pulls) for the same update/change.
--   I have reviewed my code for [security best practices](https://developer.wordpress.org/apis/security/).
--   I have assessed the impact of this change and followed the applicable [review requirements](https://github.com/woocommerce/woocommerce/blob/trunk/docs/contribution/contributing/deciding-pr-high-impact.md#review-requirements).
--   Following the above guidelines will result in quick merges and clear and detailed feedback when appropriate.
-
-<!-- You can erase any parts of this template not applicable to your Pull Request. -->
+<!--
+Before you open this PR, read the Contributing Guidelines (https://github.com/woocommerce/woocommerce/blob/trunk/.github/CONTRIBUTING.md) and the review requirements (https://github.com/woocommerce/woocommerce/blob/trunk/docs/contribution/contributing/deciding-pr-high-impact.md#review-requirements).
+Don't share API keys, passwords or user data anywhere in this PR. Erase any parts of this template that don't apply.
+-->
 
 ### Changes proposed in this Pull Request:
 
@@ -45,13 +40,6 @@ Using the [WooCommerce Testing Instructions Guide](https://developer.woocommerce
 3.
 
 <!-- End testing instructions -->
-
-### Testing that has already taken place:
-
-<!-- Detail any testing that has already been conducted. -->
-<!-- Include environment details such as hosting type, plugins, theme, store size, store age, and relevant settings. -->
-<!-- Mention any analysis performed, such as assessing potential impacts on environment attributes and other plugins, performance profiling, or LLM/AI-based analysis. -->
-<!-- Within the testing details you provide, please ensure that no sensitive information (such as API keys, passwords, user data, etc.) is included in this public pull request. -->
 
 ### Milestone
 

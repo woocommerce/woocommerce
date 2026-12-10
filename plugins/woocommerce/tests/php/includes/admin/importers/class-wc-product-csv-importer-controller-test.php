@@ -1,5 +1,7 @@
 <?php
 
+use Automattic\WooCommerce\Internal\Admin\ImportExport\Product\ProductImportLock;
+
 /**
  * Class WC_Product_CSV_Importer_Controller_Test
  *
@@ -13,6 +15,13 @@ class WC_Product_CSV_Importer_Controller_Test extends WC_Unit_Test_Case {
 	private const MARKER_CSV = "ID,Type,SKU,Name,Parent\n4242,variable,marker-parent,Marker parent,\n4243,variation,marker-variation,Marker variation,id:4242\n";
 
 	/**
+	 * Lock token the last successful request returned, sent back like the import screen does.
+	 *
+	 * @var string
+	 */
+	private $lock_token = '';
+
+	/**
 	 * Load up the importer classes since they aren't loaded by default.
 	 */
 	public function setUp(): void {
@@ -21,6 +30,19 @@ class WC_Product_CSV_Importer_Controller_Test extends WC_Unit_Test_Case {
 		$bootstrap = WC_Unit_Tests_Bootstrap::instance();
 		require_once $bootstrap->plugin_dir . '/includes/import/class-wc-product-csv-importer.php';
 		require_once $bootstrap->plugin_dir . '/includes/admin/importers/class-wc-product-csv-importer-controller.php';
+	}
+
+	/**
+	 * @testdox The CSV importer automatically maps the MPN column.
+	 */
+	public function test_mpn_csv_header_mapping(): void {
+		$sut    = new WC_Product_CSV_Importer_Controller();
+		$method = new ReflectionMethod( $sut, 'auto_map_columns' );
+		$method->setAccessible( true );
+
+		$mapping = $method->invoke( $sut, array( 'ID', 'MPN' ), false );
+
+		$this->assertSame( 'mpn', $mapping['MPN'] );
 	}
 
 	/**
@@ -61,6 +83,41 @@ class WC_Product_CSV_Importer_Controller_Test extends WC_Unit_Test_Case {
 			),
 			$columns
 		);
+	}
+
+	/**
+	 * @testdox Should map exported global unique ID headers in English and translated stores.
+	 * @testWith ["en_US", "GTIN, UPC, EAN, or ISBN"]
+	 *           ["es_ES", "GTIN, UPC, EAN o ISBN"]
+	 *           ["es_ES", "GTIN, UPC, EAN, or ISBN"]
+	 *
+	 * @param string $locale Store locale.
+	 * @param string $header CSV column header.
+	 */
+	public function test_auto_mapping_global_unique_id( string $locale, string $header ): void {
+		wp_set_current_user( 0 );
+		add_filter(
+			'locale',
+			static function () use ( $locale ) {
+				return $locale;
+			}
+		);
+		add_filter(
+			'gettext_woocommerce',
+			static function ( $translation, $text ) use ( $locale ) {
+				return 'es_ES' === $locale && 'GTIN, UPC, EAN, or ISBN' === $text ? 'GTIN, UPC, EAN o ISBN' : $translation;
+			},
+			10,
+			2
+		);
+
+		$sut = new WC_Product_CSV_Importer_Controller();
+		// Mappings are included once, but the test framework restores hooks between datasets.
+		add_filter( 'woocommerce_csv_product_import_mapping_default_columns', 'wc_importer_default_english_mappings', 100 );
+		$method = new ReflectionMethod( WC_Product_CSV_Importer_Controller::class, 'auto_map_columns' );
+		$method->setAccessible( true );
+
+		$this->assertSame( array( 'global_unique_id' ), $method->invoke( $sut, array( $header ) ), 'The exported identifier column should be selected for import.' );
 	}
 
 	/**
@@ -325,10 +382,7 @@ class WC_Product_CSV_Importer_Controller_Test extends WC_Unit_Test_Case {
 			)
 		);
 
-		$class  = new ReflectionClass( WC_Product_CSV_Importer_Controller::class );
-		$method = $class->getMethod( 'release_stranded_cleanup_claims' );
-		$method->setAccessible( true );
-		$method->invoke( null );
+		( new \Automattic\WooCommerce\Internal\Admin\ImportExport\Product\ImportPlaceholders() )->release_stranded_cleanup_claims();
 
 		// The importer only treats the placeholder status as absent, so the row has to read that way again.
 		$this->assertSame( 'importing', get_post_status( $stranded_id ) );
@@ -491,29 +545,84 @@ class WC_Product_CSV_Importer_Controller_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox A cleanup request should delete placeholders and finish the import.
+	 */
+	public function test_cleanup_request_deletes_placeholders_and_finishes(): void {
+		$placeholder = new WC_Product_Simple();
+		$placeholder->set_status( 'importing' );
+		$placeholder->save();
+
+		$import_lock = wc_get_container()->get( ProductImportLock::class );
+		$import_lock->acquire( ProductImportLock::HOLDER_ADMIN );
+		$this->lock_token = (string) $import_lock->get_token();
+
+		$response = $this->dispatch_import_request( 'cleanup:0' );
+
+		$this->assertSame( 'done', $response['data']['position'] );
+		$this->assertArrayHasKey( 'url', $response['data'] );
+		$this->assertNull( get_post( $placeholder->get_id() ) );
+	}
+
+	/**
 	 * @testdox A resumed request should leave the markers of the run in progress alone.
 	 */
 	public function test_resumed_request_keeps_the_markers_of_the_run_in_progress(): void {
 		add_filter( 'woocommerce_product_import_batch_size', array( $this, 'return_one' ) );
 
+		$response = $this->dispatch_import_request( '0' );
+
+		// A batch size of one leaves the second row for a resumed request.
+		$this->assertIsNumeric( $response['data']['position'] );
+
+		$parent_id = wc_get_product_id_by_sku( 'marker-parent' );
+		$this->assertSame( 1, $response['data']['imported'] );
+		$this->assertSame( '4242', get_post_meta( $parent_id, '_original_id', true ) );
+
+		$response     = $this->dispatch_import_request( (string) $response['data']['position'] );
+		$variation_id = wc_get_product_id_by_sku( 'marker-variation' );
+
+		$this->assertSame( 1, $response['data']['imported_variations'] );
+		$this->assertSame( $parent_id, wp_get_post_parent_id( $variation_id ) );
+	}
+
+	/**
+	 * @testdox The import log shows warnings from earlier batches without counting the rows as skipped.
+	 */
+	public function test_import_log_shows_warnings_for_updated_products(): void {
+		$user_id = self::factory()->user->create( array( 'role' => 'administrator' ) );
+		$this->assertIsInt( $user_id );
+		wp_set_current_user( $user_id );
+
+		$first  = WC_Helper_Product::create_simple_product();
+		$second = WC_Helper_Product::create_simple_product();
+		$csv    = "ID,Name,Upsells\n{$first->get_id()},First update,missing-upsell\n{$second->get_id()},Second update,\n";
+
+		add_filter( 'woocommerce_product_import_batch_size', array( $this, 'return_one' ) );
+		$response = $this->dispatch_import_request( '0', $csv, true );
+		$this->assertSame( 1, $response['data']['updated'] );
+		$this->assertSame( 0, $response['data']['skipped'] );
+
+		$response = $this->dispatch_import_request( (string) $response['data']['position'], $csv, true );
+		$this->assertSame( 'cleanup:0', $response['data']['position'] );
+		$this->assertSame( 1, $response['data']['updated'] );
+		$this->assertSame( 0, $response['data']['skipped'] );
+
+		$sut                  = new WC_Product_CSV_Importer_Controller();
+		$done                 = new ReflectionMethod( $sut, 'done' );
+		$_REQUEST['_wpnonce'] = wp_create_nonce( 'woocommerce-csv-importer' );
+		$done->setAccessible( true );
+		ob_start();
 		try {
-			$response = $this->dispatch_import_request( '0' );
-
-			// A batch size of one leaves the second row for a resumed request.
-			$this->assertIsNumeric( $response['data']['position'] );
-
-			$parent_id = wc_get_product_id_by_sku( 'marker-parent' );
-			$this->assertSame( 1, $response['data']['imported'] );
-			$this->assertSame( '4242', get_post_meta( $parent_id, '_original_id', true ) );
-
-			$response     = $this->dispatch_import_request( (string) $response['data']['position'] );
-			$variation_id = wc_get_product_id_by_sku( 'marker-variation' );
-
-			$this->assertSame( 1, $response['data']['imported_variations'] );
-			$this->assertSame( $parent_id, wp_get_post_parent_id( $variation_id ) );
+			$done->invoke( $sut );
 		} finally {
-			remove_filter( 'woocommerce_product_import_batch_size', array( $this, 'return_one' ) );
+			$html = (string) ob_get_clean();
+			unset( $_REQUEST['_wpnonce'] );
 		}
+
+		$this->assertStringContainsString( 'Some linked product fields were skipped', $html );
+		$this->assertStringContainsString( 'View import log', $html );
+		$this->assertStringContainsString( 'First update, ID ' . $first->get_id(), $html );
+		$this->assertStringContainsString( 'missing-upsell', $html );
 	}
 
 	/**
@@ -534,6 +643,8 @@ class WC_Product_CSV_Importer_Controller_Test extends WC_Unit_Test_Case {
 		$this->assertIsNumeric( $response['data']['position'] );
 		$this->assertSame( 1, $response['data']['imported'] );
 
+		$this->age_import_lock( 2 * MINUTE_IN_SECONDS + 1 );
+
 		$response = $this->dispatch_import_request( '0', $csv );
 
 		$first_products = wc_get_products(
@@ -549,6 +660,306 @@ class WC_Product_CSV_Importer_Controller_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox The first import batch should take the import lock and keep it until cleanup hands over.
+	 */
+	public function test_first_batch_takes_the_import_lock(): void {
+		$this->dispatch_import_request( '0' );
+
+		$this->assertNotNull( wc_get_container()->get( ProductImportLock::class )->get_age() );
+	}
+
+	/**
+	 * @testdox An admin import should not start while a CLI import holds the lock, and should say how long until it can take the lock over, rounded up.
+	 * @testWith [180, "7 minutes"]
+	 *           [250, "6 minutes"]
+	 *           [570, "1 minute"]
+	 *
+	 * @param int    $age  How long ago the CLI lock was last refreshed.
+	 * @param string $wait The wait the message should state.
+	 */
+	public function test_first_batch_is_refused_while_a_cli_import_holds_the_lock( int $age, string $wait ): void {
+		$this->assertTrue( wc_get_container()->get( ProductImportLock::class )->acquire( ProductImportLock::HOLDER_CLI ) );
+		$this->age_import_lock( $age );
+
+		$response = $this->send_import_request( '0' );
+
+		$this->assertFalse( $response['success'] );
+		$this->assertSame(
+			"Another product import is running. Wait for it to finish, or if it has stopped, try again in {$wait}.",
+			$response['data']['message']
+		);
+		$this->assertSame( 0, wc_get_product_id_by_sku( 'marker-parent' ) );
+		$this->assertNotNull( wc_get_container()->get( ProductImportLock::class )->get_age() );
+	}
+
+	/**
+	 * @testdox A first batch that fails should release the lock it took, so the merchant can retry straight away.
+	 */
+	public function test_failed_first_batch_releases_the_import_lock(): void {
+		$fail_batch = static function (): void {
+			throw new \Exception( 'Batch failed' );
+		};
+		add_action( 'woocommerce_product_import_before_import', $fail_batch );
+
+		try {
+			$response = $this->send_import_request( '0' );
+		} finally {
+			remove_action( 'woocommerce_product_import_before_import', $fail_batch );
+		}
+
+		$this->assertFalse( $response['success'] );
+		$this->assertSame( 'Batch failed', $response['data']['message'] );
+		$this->assertNull( wc_get_container()->get( ProductImportLock::class )->get_age() );
+	}
+
+	/**
+	 * @testdox A refused import should report its message as plain text, because the import screen does not decode HTML entities.
+	 */
+	public function test_refused_batch_reports_a_plain_text_message(): void {
+		$this->assertTrue( wc_get_container()->get( ProductImportLock::class )->acquire( ProductImportLock::HOLDER_CLI ) );
+
+		$translate = static function ( $translation, $text ) {
+			return 0 === strpos( $text, 'Another product import' ) ? "Can't start" : $translation;
+		};
+		add_filter( 'ngettext', $translate, 10, 2 );
+
+		try {
+			$response = $this->send_import_request( '0' );
+		} finally {
+			remove_filter( 'ngettext', $translate, 10 );
+		}
+
+		$this->assertSame( "Can't start", $response['data']['message'] );
+	}
+
+	/**
+	 * @testdox An admin import should not start while another admin import holds the lock, so two runs cannot overlap.
+	 */
+	public function test_first_batch_is_refused_while_an_admin_import_holds_the_lock(): void {
+		$this->assertTrue( wc_get_container()->get( ProductImportLock::class )->acquire( ProductImportLock::HOLDER_ADMIN ) );
+
+		$response = $this->send_import_request( '0' );
+
+		$this->assertFalse( $response['success'] );
+		$this->assertSame( 0, wc_get_product_id_by_sku( 'marker-parent' ) );
+	}
+
+	/**
+	 * @testdox An admin import should start over an abandoned admin import's lock after 2 minutes, so a merchant can retry after closing the tab.
+	 */
+	public function test_first_batch_takes_over_an_abandoned_admin_lock(): void {
+		$this->assertTrue( wc_get_container()->get( ProductImportLock::class )->acquire( ProductImportLock::HOLDER_ADMIN ) );
+		$this->age_import_lock( 2 * MINUTE_IN_SECONDS + 1 );
+
+		$this->dispatch_import_request( '0' );
+
+		$this->assertNotSame( 0, wc_get_product_id_by_sku( 'marker-parent' ) );
+	}
+
+	/**
+	 * @testdox An admin import should take over a stale CLI lock.
+	 */
+	public function test_first_batch_takes_over_a_stale_cli_lock(): void {
+		$import_lock = wc_get_container()->get( ProductImportLock::class );
+		$this->assertTrue( $import_lock->acquire( ProductImportLock::HOLDER_CLI ) );
+		$this->age_import_lock( 11 * MINUTE_IN_SECONDS );
+
+		$this->dispatch_import_request( '0' );
+
+		$this->assertLessThan( MINUTE_IN_SECONDS, $import_lock->get_age() );
+	}
+
+	/**
+	 * @testdox A batch should refresh the import lock between rows, so a slow batch is not seen as abandoned.
+	 */
+	public function test_batch_refreshes_the_import_lock_between_rows(): void {
+		$age_lock = function (): void {
+			$this->age_import_lock( 2 * MINUTE_IN_SECONDS );
+		};
+		add_action( 'woocommerce_product_import_before_import', $age_lock, 5 );
+
+		try {
+			$this->dispatch_import_request( '0' );
+		} finally {
+			remove_action( 'woocommerce_product_import_before_import', $age_lock, 5 );
+		}
+
+		$this->assertLessThan( MINUTE_IN_SECONDS, wc_get_container()->get( ProductImportLock::class )->get_age() );
+		$this->assertFalse( has_action( 'woocommerce_product_import_before_import' ) );
+	}
+
+	/**
+	 * @testdox A resumed batch should refresh the import lock so a long import is not seen as stale.
+	 */
+	public function test_resumed_batch_refreshes_the_import_lock(): void {
+		add_filter( 'woocommerce_product_import_batch_size', array( $this, 'return_one' ) );
+
+		try {
+			$response = $this->dispatch_import_request( '0' );
+			$this->age_import_lock( 5 * MINUTE_IN_SECONDS );
+
+			$this->dispatch_import_request( (string) $response['data']['position'] );
+
+			$this->assertLessThan( MINUTE_IN_SECONDS, wc_get_container()->get( ProductImportLock::class )->get_age() );
+		} finally {
+			remove_filter( 'woocommerce_product_import_batch_size', array( $this, 'return_one' ) );
+		}
+	}
+
+	/**
+	 * @testdox The final cleanup request should release the import lock.
+	 */
+	public function test_final_cleanup_request_releases_the_import_lock(): void {
+		$response = $this->dispatch_import_request( '0' );
+
+		$response = $this->dispatch_import_request( $response['data']['position'] );
+
+		$this->assertSame( 'done', $response['data']['position'] );
+		$this->assertNull( wc_get_container()->get( ProductImportLock::class )->get_age() );
+	}
+
+	/**
+	 * @testdox A later batch should stop, and leave the lock alone, once another import has taken the lock over.
+	 */
+	public function test_resumed_batch_stops_after_another_import_takes_over(): void {
+		add_filter( 'woocommerce_product_import_batch_size', array( $this, 'return_one' ) );
+
+		try {
+			$response = $this->dispatch_import_request( '0' );
+			$this->age_import_lock( 2 * MINUTE_IN_SECONDS + 1 );
+
+			$other_run = new ProductImportLock();
+			$this->assertTrue( $other_run->acquire( ProductImportLock::HOLDER_ADMIN ) );
+
+			$response = $this->send_import_request( (string) $response['data']['position'] );
+		} finally {
+			remove_filter( 'woocommerce_product_import_batch_size', array( $this, 'return_one' ) );
+		}
+
+		$this->assertFalse( $response['success'] );
+		$this->assertStringContainsString( 'another product import took over', $response['data']['message'] );
+		$this->assertSame( 0, wc_get_product_id_by_sku( 'marker-variation' ) );
+		$this->assertTrue( $other_run->refresh(), 'The other run should still hold the lock' );
+	}
+
+	/**
+	 * @testdox A cleanup request from a run that lost the lock should neither delete placeholders nor release the other run's lock.
+	 */
+	public function test_cleanup_request_stops_after_another_import_takes_over(): void {
+		$placeholder = new WC_Product_Simple();
+		$placeholder->set_status( 'importing' );
+		$placeholder->save();
+
+		$other_run = new ProductImportLock();
+		$this->assertTrue( $other_run->acquire( ProductImportLock::HOLDER_CLI ) );
+		$this->lock_token = 'a-run-that-lost-the-lock';
+
+		$response = $this->send_import_request( 'cleanup:0' );
+
+		$this->assertFalse( $response['success'] );
+		$this->assertNotNull( get_post( $placeholder->get_id() ) );
+		$this->assertTrue( $other_run->refresh(), 'The other run should still hold the lock' );
+	}
+
+	/**
+	 * @testdox A later batch that fails should release the run's lock, so the merchant can retry straight away.
+	 */
+	public function test_failed_later_batch_releases_the_import_lock(): void {
+		$fail_batch = static function (): void {
+			throw new \Exception( 'Batch failed' );
+		};
+		add_filter( 'woocommerce_product_import_batch_size', array( $this, 'return_one' ) );
+
+		try {
+			$response = $this->dispatch_import_request( '0' );
+			add_action( 'woocommerce_product_import_before_import', $fail_batch );
+			$response = $this->send_import_request( (string) $response['data']['position'] );
+		} finally {
+			remove_action( 'woocommerce_product_import_before_import', $fail_batch );
+			remove_filter( 'woocommerce_product_import_batch_size', array( $this, 'return_one' ) );
+		}
+
+		$this->assertFalse( $response['success'] );
+		$this->assertSame( 'Batch failed', $response['data']['message'] );
+		$this->assertNull( wc_get_container()->get( ProductImportLock::class )->get_age() );
+	}
+
+	/**
+	 * @testdox A batch should stop before its next row once the run's lock is taken over or deleted mid-batch.
+	 * @testWith [true]
+	 *           [false]
+	 *
+	 * @param bool $take_over Whether another run takes the lock over, rather than the lock being deleted.
+	 */
+	public function test_batch_stops_when_the_lock_is_lost_mid_batch( bool $take_over ): void {
+		global $wpdb;
+
+		$rows      = 0;
+		$new_value = time() . ':admin:another-run';
+		$lose_lock = static function () use ( &$rows, $take_over, $new_value, $wpdb ): void {
+			if ( 2 !== ++$rows ) {
+				return;
+			}
+
+			if ( $take_over ) {
+				$wpdb->update( $wpdb->options, array( 'option_value' => $new_value ), array( 'option_name' => 'wc_product_importing' ) );
+			} else {
+				$wpdb->delete( $wpdb->options, array( 'option_name' => 'wc_product_importing' ) );
+			}
+		};
+		add_action( 'woocommerce_product_import_before_import', $lose_lock, 5 );
+
+		try {
+			$response = $this->send_import_request( '0' );
+		} finally {
+			remove_action( 'woocommerce_product_import_before_import', $lose_lock, 5 );
+		}
+
+		$this->assertFalse( $response['success'] );
+		$this->assertStringContainsString( 'another product import took over', $response['data']['message'] );
+		$this->assertSame( 'publish', get_post_status( wc_get_product_id_by_sku( 'marker-parent' ) ) );
+		$this->assertSame( 'importing', get_post_status( wc_get_product_id_by_sku( 'marker-variation' ) ), 'The row after the lock was lost should not be imported' );
+		$this->assertSame( $take_over ? $new_value : null, $wpdb->get_var( "SELECT option_value FROM {$wpdb->options} WHERE option_name = 'wc_product_importing'" ) );
+	}
+
+	/**
+	 * @testdox A first batch that hits a PHP error should still release the lock it took.
+	 */
+	public function test_first_batch_error_releases_the_import_lock(): void {
+		$fail_batch = static function (): void {
+			throw new Error( 'Batch crashed' );
+		};
+		add_action( 'woocommerce_product_import_before_import', $fail_batch );
+
+		try {
+			$this->send_import_request( '0' );
+			$this->fail( 'The error should reach the caller' );
+		} catch ( Error $e ) {
+			$this->assertSame( 'Batch crashed', $e->getMessage() );
+		} finally {
+			remove_action( 'woocommerce_product_import_before_import', $fail_batch );
+		}
+
+		$this->assertNull( wc_get_container()->get( ProductImportLock::class )->get_age() );
+	}
+
+	/**
+	 * Rewrite the import lock so it looks like it was last refreshed in the past, keeping its holder and token.
+	 *
+	 * @param int $seconds How long ago the lock should appear to have been refreshed.
+	 */
+	private function age_import_lock( int $seconds ): void {
+		global $wpdb;
+
+		$wpdb->query(
+			$wpdb->prepare(
+				"UPDATE {$wpdb->options} SET option_value = CONCAT( %d, SUBSTRING( option_value, LOCATE( ':', option_value ) ) ) WHERE option_name = 'wc_product_importing'",
+				time() - $seconds
+			)
+		);
+	}
+
+	/**
 	 * Filter callback that shrinks the import batch to a single row.
 	 *
 	 * @return int
@@ -558,25 +969,48 @@ class WC_Product_CSV_Importer_Controller_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * Run one import request that must succeed and return the decoded response.
+	 *
+	 * @param string $position        Import position to request.
+	 * @param string $csv             CSV contents to import.
+	 * @param bool   $update_existing Whether to update existing products.
+	 * @return array
+	 */
+	private function dispatch_import_request( string $position, string $csv = self::MARKER_CSV, bool $update_existing = false ): array {
+		$decoded = $this->send_import_request( $position, $csv, $update_existing );
+
+		$this->assertTrue( $decoded['success'], (string) wp_json_encode( $decoded ) );
+		$this->assertSame( 0, $decoded['data']['failed'], (string) wp_json_encode( $decoded ) );
+
+		return $decoded;
+	}
+
+	/**
 	 * Run one import request against the test CSV and return the decoded response.
 	 *
 	 * The AJAX wp_die() handler throws an Error because dispatch_ajax() catches Exception.
 	 *
-	 * @param string $position Import position to request.
-	 * @param string $csv      CSV contents to import.
+	 * @param string $position        Import position to request.
+	 * @param string $csv             CSV contents to import.
+	 * @param bool   $update_existing Whether to update existing products.
 	 * @return array
 	 */
-	private function dispatch_import_request( string $position, string $csv = self::MARKER_CSV ): array {
+	private function send_import_request( string $position, string $csv = self::MARKER_CSV, bool $update_existing = false ): array {
+		// A fresh lock instance per request, like a real AJAX request, so the run must resume from $_POST['lock'].
+		wc_get_container()->reset_all_resolved();
+
 		$nonce = wp_create_nonce( 'wc-product-import' );
 		$file  = $this->write_import_csv( $csv );
 
-		$_REQUEST['security'] = $nonce;
-		$_POST['security']    = $nonce;
-		$_POST['file']        = $file;
-		$_POST['position']    = $position;
-		$_POST['mapping']     = array(
-			'from' => array( 'ID', 'Type', 'SKU', 'Name', 'Parent' ),
-			'to'   => array( 'id', 'type', 'sku', 'name', 'parent_id' ),
+		$_REQUEST['security']     = $nonce;
+		$_POST['security']        = $nonce;
+		$_POST['file']            = $file;
+		$_POST['position']        = $position;
+		$_POST['update_existing'] = $update_existing;
+		$_POST['lock']            = $this->lock_token;
+		$_POST['mapping']         = array(
+			'from' => array( 'ID', 'Type', 'SKU', 'Name', 'Parent', 'Upsells' ),
+			'to'   => array( 'id', 'type', 'sku', 'name', 'parent_id', 'upsell_ids' ),
 		);
 
 		add_filter( 'wp_doing_ajax', '__return_true' );
@@ -587,7 +1021,9 @@ class WC_Product_CSV_Importer_Controller_Test extends WC_Unit_Test_Case {
 		try {
 			WC_Product_CSV_Importer_Controller::dispatch_ajax();
 		} catch ( Error $e ) {
-			$this->assertSame( 'wp_die', $e->getMessage() );
+			if ( 'wp_die' !== $e->getMessage() ) {
+				throw $e;
+			}
 		} finally {
 			$response = (string) ob_get_clean();
 
@@ -595,13 +1031,15 @@ class WC_Product_CSV_Importer_Controller_Test extends WC_Unit_Test_Case {
 			remove_filter( 'wp_die_ajax_handler', array( $this, 'get_throwing_die_handler' ) );
 
 			wp_delete_file( $file );
-			unset( $_POST['file'], $_POST['position'], $_POST['mapping'], $_POST['security'], $_REQUEST['security'] );
+			unset( $_POST['file'], $_POST['position'], $_POST['mapping'], $_POST['security'], $_POST['update_existing'], $_POST['lock'], $_REQUEST['security'] );
 		}
 
 		$decoded = json_decode( $response, true );
 		$this->assertIsArray( $decoded, $response );
-		$this->assertTrue( $decoded['success'], $response );
-		$this->assertSame( 0, $decoded['data']['failed'], $response );
+
+		if ( ! empty( $decoded['data']['lock'] ) ) {
+			$this->lock_token = $decoded['data']['lock'];
+		}
 
 		return $decoded;
 	}
@@ -639,11 +1077,7 @@ class WC_Product_CSV_Importer_Controller_Test extends WC_Unit_Test_Case {
 	 * @return int|null ID to resume from, or null once no placeholders are left.
 	 */
 	private function invoke_cleanup_after_import( int $cursor = 0 ): ?int {
-		$class  = new ReflectionClass( WC_Product_CSV_Importer_Controller::class );
-		$method = $class->getMethod( 'cleanup_after_import' );
-		$method->setAccessible( true );
-
-		return $method->invoke( null, $cursor );
+		return ( new \Automattic\WooCommerce\Internal\Admin\ImportExport\Product\ImportPlaceholders() )->cleanup_after_import( $cursor );
 	}
 
 	/**
@@ -656,5 +1090,131 @@ class WC_Product_CSV_Importer_Controller_Test extends WC_Unit_Test_Case {
 		global $wpdb;
 
 		return (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$wpdb->wc_product_meta_lookup} WHERE product_id = %d", $product_id ) );
+	}
+
+	/**
+	 * @testdox Customs CSV headers map to product properties regardless of case.
+	 */
+	public function test_customs_headers_are_mapped(): void {
+		$method = new ReflectionMethod( WC_Product_CSV_Importer_Controller::class, 'auto_map_columns' );
+		$method->setAccessible( true );
+		$sut = new WC_Product_CSV_Importer_Controller();
+
+		$expected = array( 'customs_commodity_code', 'customs_country_of_origin', 'customs_description' );
+
+		$this->assertSame(
+			$expected,
+			$method->invoke( $sut, array( 'Commodity code (HS code)', 'COUNTRY OF ORIGIN', 'Customs description' ) ),
+			'Exported customs labels should map to the customs setters.'
+		);
+		$this->assertSame(
+			$expected,
+			$method->invoke( $sut, array( 'CUSTOMS_COMMODITY_CODE', 'Customs_Country_Of_Origin', 'customs_description' ) ),
+			'Canonical customs headers should map to the customs setters.'
+		);
+
+		// The controller has loaded the mappings; an empty list skips the en_US early return.
+		$english = wc_importer_default_english_mappings( array() );
+		foreach ( array( 'Commodity code (HS code)', 'Country of origin', 'Customs description' ) as $index => $label ) {
+			$this->assertSame( $expected[ $index ], $english[ $label ] ?? null, "Translated stores should still map the English {$label} header." );
+		}
+	}
+
+	/**
+	 * @testdox Customs fields are available in the CSV mapping selector.
+	 */
+	public function test_customs_fields_are_mapping_options(): void {
+		$method = new ReflectionMethod( WC_Product_CSV_Importer_Controller::class, 'get_mapping_options' );
+		$method->setAccessible( true );
+		$options = $method->invoke( new WC_Product_CSV_Importer_Controller() );
+
+		foreach ( array( 'customs_commodity_code', 'customs_country_of_origin', 'customs_description' ) as $property ) {
+			$this->assertArrayHasKey( $property, $options, 'Merchants should be able to map each customs field manually.' );
+		}
+		$this->assertSame( 'Commodity code (HS code)', $options['customs_commodity_code'], 'The commodity code option should match the export label.' );
+	}
+
+	/**
+	 * Path to the sample CSV used by the server-path tests.
+	 *
+	 * @return string
+	 */
+	private function sample_csv(): string {
+		return WC_Unit_Tests_Bootstrap::instance()->plugin_dir . '/tests/php/includes/importer/sample.csv';
+	}
+
+	/**
+	 * Test importing a file located in the uploads directory by entering a path
+	 * relative to the uploads directory (e.g. on hosts where wp-content lives
+	 * outside of ABSPATH).
+	 *
+	 * @return void
+	 */
+	public function test_server_file_in_uploads_dir() {
+		$upload_dir = wp_get_upload_dir();
+		$file       = trailingslashit( $upload_dir['basedir'] ) . 'sample-53676.csv';
+		self::file_copy( $this->sample_csv(), $file );
+
+		$_POST['file_url'] = 'sample-53676.csv';
+		$import_controller = new WC_Product_CSV_Importer_Controller();
+		try {
+			$this->assertEquals( $file, $import_controller->handle_upload() );
+		} finally {
+			wp_delete_file( $file );
+		}
+	}
+
+	/**
+	 * Test importing a file by entering its absolute path.
+	 *
+	 * @return void
+	 */
+	public function test_server_file_absolute_path() {
+		$upload_dir = wp_get_upload_dir();
+		$file       = trailingslashit( $upload_dir['basedir'] ) . 'sample-53676-absolute.csv';
+		self::file_copy( $this->sample_csv(), $file );
+
+		$_POST['file_url'] = $file;
+		$import_controller = new WC_Product_CSV_Importer_Controller();
+		try {
+			$this->assertEquals( $file, $import_controller->handle_upload() );
+		} finally {
+			wp_delete_file( $file );
+		}
+	}
+
+	/**
+	 * Test that an absolute path outside of ABSPATH and the uploads directory is rejected.
+	 *
+	 * @return void
+	 */
+	public function test_server_file_absolute_path_outside_allowed_locations() {
+		$file = sys_get_temp_dir() . '/sample-53676-outside.csv';
+		self::file_copy( $this->sample_csv(), $file );
+
+		$_POST['file_url'] = $file;
+		$import_controller = new WC_Product_CSV_Importer_Controller();
+		try {
+			$import_result = $import_controller->handle_upload();
+
+			$this->assertTrue( is_wp_error( $import_result ) );
+			$this->assertEquals( 'woocommerce_product_csv_importer_upload_invalid_file', $import_result->get_error_code() );
+		} finally {
+			wp_delete_file( $file );
+		}
+	}
+
+	/**
+	 * Test that a non-string file_url value is treated as empty rather than resolved.
+	 *
+	 * @return void
+	 */
+	public function test_server_file_non_string_file_url() {
+		$_POST['file_url'] = array( 'sample.csv' );
+		$import_controller = new WC_Product_CSV_Importer_Controller();
+		$import_result     = $import_controller->handle_upload();
+
+		$this->assertTrue( is_wp_error( $import_result ) );
+		$this->assertEquals( 'woocommerce_product_csv_importer_upload_invalid_file', $import_result->get_error_code() );
 	}
 }

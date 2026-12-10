@@ -7,6 +7,7 @@
  */
 
 use Automattic\WooCommerce\Enums\OrderStatus;
+use Automattic\WooCommerce\Enums\PaymentMode;
 use Automattic\WooCommerce\Enums\TaxDisplayMode;
 use Automattic\WooCommerce\Utilities\FeaturesUtil;
 use Automattic\WooCommerce\StoreApi\Utilities\LocalPickupUtils;
@@ -28,6 +29,13 @@ class WC_Order extends WC_Abstract_Order {
 	 * @var bool|array
 	 */
 	protected $status_transition = false;
+
+	/**
+	 * Whether set_payment_mode() was called on this object since the last gateway switch was saved.
+	 *
+	 * @var bool
+	 */
+	private $payment_mode_recorded = false;
 
 	/**
 	 * Order Data array. This is the core order data exposed in APIs since 3.0.0.
@@ -141,6 +149,13 @@ class WC_Order extends WC_Abstract_Order {
 		}
 
 		try {
+			/**
+			 * Fires before the payment of an order is completed.
+			 *
+			 * @param int    $order_id       Order ID.
+			 * @param string $transaction_id Transaction ID passed to payment_complete().
+			 * @since 2.1.0
+			 */
 			do_action( 'woocommerce_pre_payment_complete', $this->get_id(), $transaction_id );
 
 			if ( WC()->session ) {
@@ -183,8 +198,23 @@ class WC_Order extends WC_Abstract_Order {
 				$this->add_order_note( $payment_complete_note, false, false, array( 'note_group' => OrderNoteGroup::PAYMENT ) );
 				$this->save();
 
+				/**
+				 * Fires after the payment of an order is completed and the order is saved.
+				 *
+				 * @param int    $order_id       Order ID.
+				 * @param string $transaction_id Transaction ID of the order.
+				 * @since 1.2.2
+				 * @since 6.8.0 Passes $transaction_id.
+				 */
 				do_action( 'woocommerce_payment_complete', $this->get_id(), $transaction_id );
 			} else {
+				/**
+				 * Fires when payment completes for an order whose status payment cannot complete.
+				 *
+				 * @param int    $order_id       Order ID.
+				 * @param string $transaction_id Transaction ID passed to payment_complete().
+				 * @since 2.1.0
+				 */
 				do_action( 'woocommerce_payment_complete_order_status_' . $this->get_status(), $this->get_id(), $transaction_id );
 			}
 		} catch ( Exception $e ) {
@@ -282,10 +312,29 @@ class WC_Order extends WC_Abstract_Order {
 	 */
 	public function save() {
 		$this->maybe_set_user_billing_email();
+		$this->maybe_clear_payment_mode();
 		parent::save();
 		$this->status_transition();
 
 		return $this->get_id();
+	}
+
+	/**
+	 * Clear the payment mode when a saved order moves to another gateway, so a mode from a failed attempt doesn't
+	 * carry over to a retry. A mode set on this object covers one switch, since gateways such as WooPayments move
+	 * the order to another of their own IDs after charging.
+	 */
+	private function maybe_clear_payment_mode(): void {
+		if ( ! $this->get_id() || ! array_key_exists( 'payment_method', $this->changes ) || $this->changes['payment_method'] === $this->data['payment_method'] ) {
+			return;
+		}
+
+		if ( $this->payment_mode_recorded ) {
+			$this->payment_mode_recorded = false;
+			return;
+		}
+
+		$this->delete_meta_data( '_wc_payment_mode' );
 	}
 
 	/**
@@ -328,6 +377,13 @@ class WC_Order extends WC_Abstract_Order {
 			);
 
 			if ( $manual_update ) {
+				/**
+				 * Fires for a manual status change of an order, before the change is written.
+				 *
+				 * @since 3.0.0
+				 * @param int    $order_id Order ID.
+				 * @param string $status   New status, without the wc- prefix.
+				 */
 				do_action( 'woocommerce_order_edit_status', $this->get_id(), $result['to'] );
 			}
 
@@ -397,7 +453,7 @@ class WC_Order extends WC_Abstract_Order {
 	 * @param string $new_status    Status to change the order to. No internal wc- prefix is required.
 	 * @param string $note          Optional note to add.
 	 * @param bool   $manual        Is this a manual order status change?.
-	 * @return bool
+	 * @return bool Whether the order was saved with the new status.
 	 */
 	public function update_status( $new_status, $note = '', $manual = false ) {
 		if ( ! $this->get_id() ) { // Order must exist.
@@ -422,7 +478,9 @@ class WC_Order extends WC_Abstract_Order {
 			$this->add_order_note( __( 'Update status event failed.', 'woocommerce' ) . ' ' . $e->getMessage(), false, false, array( 'note_group' => OrderNoteGroup::ERROR ) );
 			return false;
 		}
-		return true;
+
+		// save() swallows its own exceptions, so check whether it could persist the order.
+		return null === $this->get_last_save_error();
 	}
 
 	/**
@@ -1511,7 +1569,7 @@ class WC_Order extends WC_Abstract_Order {
 	/**
 	 * Set the payment method.
 	 *
-	 * @param string $payment_method Supports WC_Payment_Gateway for bw compatibility with < 3.0.
+	 * @param string|WC_Payment_Gateway $payment_method Gateway id, or a gateway object (also sets the title).
 	 * @throws WC_Data_Exception Throws exception when invalid data is found.
 	 * @return void
 	 */
@@ -2071,11 +2129,11 @@ class WC_Order extends WC_Abstract_Order {
 	/**
 	 * Adds a note (comment) to the order. Order must exist.
 	 *
-	 * @param  string $note              Note to add.
-	 * @param  int    $is_customer_note  Is this a note for the customer?.
-	 * @param  bool   $added_by_user     Was the note added by a user?.
-	 * @param  array  $meta_data         Optional meta data to add to the note. Key value pairs.
-	 * @return int                       Comment ID.
+	 * @param  string   $note              Note to add.
+	 * @param  int|bool $is_customer_note  Is this a note for the customer?.
+	 * @param  bool     $added_by_user     Was the note added by a user?.
+	 * @param  array    $meta_data         Optional meta data to add to the note. Key value pairs.
+	 * @return int                         Comment ID.
 	 */
 	public function add_order_note( $note, $is_customer_note = 0, $added_by_user = false, $meta_data = array() ) {
 		if ( ! $this->get_id() ) {
@@ -2591,6 +2649,43 @@ class WC_Order extends WC_Abstract_Order {
 	 */
 	public function is_created_via( $modus ) {
 		return apply_filters( 'woocommerce_order_is_created_via', $modus === $this->get_created_via(), $this, $modus );
+	}
+
+	/**
+	 * Get whether the order was paid in test or live mode, as recorded by its payment gateway.
+	 *
+	 * @since 11.5.0
+	 * @return string One of the PaymentMode constants, or an empty string when the gateway didn't record it.
+	 */
+	public function get_payment_mode() {
+		$mode = $this->get_meta( '_wc_payment_mode' );
+		return in_array( $mode, array( PaymentMode::TEST, PaymentMode::LIVE ), true ) ? $mode : '';
+	}
+
+	/**
+	 * Record whether the order is paid in test or live mode.
+	 *
+	 * Payment gateways should call this when they choose test or live credentials for a charge, before saving the order.
+	 * WooCommerce never sets it, so an order whose gateway doesn't call it has no payment mode. Saving the order with
+	 * another gateway clears the mode, unless this was called on the same object before that switch. That includes
+	 * changes after payment, such as an admin edit or a REST update, so a cleared mode can only count a test order as live.
+	 *
+	 * @since 11.5.0
+	 * @param string $mode One of the PaymentMode constants, or an empty string to clear it.
+	 * @throws WC_Data_Exception When the mode is not valid.
+	 * @return void
+	 */
+	public function set_payment_mode( $mode ) {
+		if ( '' === $mode ) {
+			$this->delete_meta_data( '_wc_payment_mode' );
+			$this->payment_mode_recorded = true;
+			return;
+		}
+		if ( ! in_array( $mode, array( PaymentMode::TEST, PaymentMode::LIVE ), true ) ) {
+			$this->error( 'order_invalid_payment_mode', __( 'Invalid payment mode.', 'woocommerce' ) );
+		}
+		$this->update_meta_data( '_wc_payment_mode', $mode );
+		$this->payment_mode_recorded = true;
 	}
 
 	/**

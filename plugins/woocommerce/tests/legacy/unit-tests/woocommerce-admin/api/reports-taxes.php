@@ -21,13 +21,6 @@ class WC_Admin_Tests_API_Reports_Taxes extends WC_REST_Unit_Test_Case {
 	protected $endpoint = '/wc-analytics/reports/taxes';
 
 	/**
-	 * Tax option.
-	 *
-	 * @var string
-	 */
-	protected $original_tax_option;
-
-	/**
 	 * Setup test reports taxes data.
 	 *
 	 * @since 3.5.0
@@ -35,22 +28,12 @@ class WC_Admin_Tests_API_Reports_Taxes extends WC_REST_Unit_Test_Case {
 	public function setUp(): void {
 		parent::setUp();
 
-		$this->original_tax_option = get_option( 'woocommerce_calc_taxes' );
 		update_option( 'woocommerce_calc_taxes', 'yes' );
 		$this->user = $this->factory->user->create(
 			array(
 				'role' => 'administrator',
 			)
 		);
-	}
-
-	/**
-	 * Clean up after each test. DB changes are reverted in parent::tearDown().
-	 */
-	public function tearDown(): void {
-		parent::tearDown();
-
-		update_option( 'woocommerce_calc_taxes', $this->original_tax_option );
 	}
 
 	/**
@@ -385,6 +368,8 @@ class WC_Admin_Tests_API_Reports_Taxes extends WC_REST_Unit_Test_Case {
 			'order_tax',
 			'shipping_tax',
 			'taxable_amount',
+			'order_taxable_amount',
+			'shipping_taxable_amount',
 			'orders_count',
 		);
 
@@ -406,7 +391,7 @@ class WC_Admin_Tests_API_Reports_Taxes extends WC_REST_Unit_Test_Case {
 		$data       = $response->get_data();
 		$properties = $data['schema']['properties'];
 
-		$this->assertEquals( 11, count( $properties ) );
+		$this->assertEquals( 13, count( $properties ) );
 		$this->assertArrayHasKey( 'tax_rate_id', $properties );
 		$this->assertArrayHasKey( 'name', $properties );
 		$this->assertArrayHasKey( 'tax_rate', $properties );
@@ -417,6 +402,8 @@ class WC_Admin_Tests_API_Reports_Taxes extends WC_REST_Unit_Test_Case {
 		$this->assertArrayHasKey( 'order_tax', $properties );
 		$this->assertArrayHasKey( 'shipping_tax', $properties );
 		$this->assertArrayHasKey( 'taxable_amount', $properties );
+		$this->assertArrayHasKey( 'order_taxable_amount', $properties );
+		$this->assertArrayHasKey( 'shipping_taxable_amount', $properties );
 		$this->assertArrayHasKey( 'orders_count', $properties );
 	}
 

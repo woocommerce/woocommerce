@@ -107,7 +107,7 @@ interface TestJobEnv {
 interface TestJobReport {
 	resultsBlobName: string;
 	resultsPath: string;
-	allure: boolean;
+	publish: boolean;
 }
 
 /**
@@ -378,7 +378,7 @@ async function createJobsForProject(
 		dependencyInfos.push( {
 			name: dependency.name,
 			changedFiles:
-				changes === true ? [] : changes[ dependency.name ] ?? [],
+				changes === true ? [] : ( changes[ dependency.name ] ?? [] ),
 			spawnsJobs:
 				dependencyJobs.test.length + dependencyJobs.lint.length > 0,
 		} );
@@ -398,13 +398,21 @@ async function createJobsForProject(
 		// Do not create a job if:
 		// - there is an event argument in ci-job cli,
 		// - a non-empty list of events is defined in the job config,
-		// - the event argument is not in the defined list of events.
+		// - none of the events in the argument are in the defined list of events.
+		// The argument can be a comma-separated list, so a merge queue run can select
+		// the jobs of more than one event (for example `pull_request,push`).
 		if (
 			options.commandVars?.event &&
 			jobConfig.events.length > 0 &&
 			! jobConfig.events
 				.map( ( e ) => e.toLowerCase() )
-				.includes( options.commandVars.event.toLowerCase() )
+				.some( ( e ) =>
+					options.commandVars.event
+						.toLowerCase()
+						.split( ',' )
+						.map( ( arg ) => arg.trim() )
+						.includes( e )
+				)
 		) {
 			continue;
 		}

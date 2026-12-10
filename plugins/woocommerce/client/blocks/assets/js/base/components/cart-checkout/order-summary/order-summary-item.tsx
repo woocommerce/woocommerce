@@ -3,6 +3,8 @@
  */
 import clsx from 'clsx';
 import { sprintf, _n } from '@wordpress/i18n';
+// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
+import { __unstableStripHTML as stripHTML } from '@wordpress/dom';
 import { Label } from '@woocommerce/blocks-components';
 import ProductPrice from '@woocommerce/base-components/product-price';
 import ProductName from '@woocommerce/base-components/product-name';
@@ -20,7 +22,7 @@ import { useMemo } from '@wordpress/element';
 import { useStoreCart } from '@woocommerce/base-context/hooks';
 import { CartItem, isString } from '@woocommerce/types';
 import { calculateSaleAmount } from '@woocommerce/base-utils';
-import { dinero, transformScale, toSnapshot } from 'dinero.js';
+import { dinero, halfUp, transformScale, toSnapshot } from 'dinero.js';
 import { USD } from 'dinero.js/currencies'; // USD is used as a placeholder currency for arithmetic; actual formatting is handled elsewhere.
 
 /**
@@ -57,7 +59,7 @@ const OrderSummaryItem = ( {
 
 	// Prepare props to pass to the applyCheckoutFilter filter.
 	// We need to pluck out receiveCart.
-	// eslint-disable-next-line no-unused-vars
+
 	const { receiveCart, ...cart } = useStoreCart();
 
 	const arg = useMemo(
@@ -82,6 +84,7 @@ const OrderSummaryItem = ( {
 		? parseInt( prices.raw_prices.precision, 10 )
 		: prices.raw_prices.precision;
 
+	// Round half up, like the classic cart and the Mini-Cart: £1.995 shows as £2.00, not £1.99.
 	const regularPriceSingle = toSnapshot(
 		transformScale(
 			dinero( {
@@ -89,7 +92,8 @@ const OrderSummaryItem = ( {
 				currency: USD,
 				scale: rawPrecision,
 			} ),
-			priceCurrency.minorUnit
+			priceCurrency.minorUnit,
+			halfUp
 		)
 	).amount;
 	const priceSingle = toSnapshot(
@@ -99,7 +103,8 @@ const OrderSummaryItem = ( {
 				currency: USD,
 				scale: rawPrecision,
 			} ),
-			priceCurrency.minorUnit
+			priceCurrency.minorUnit,
+			halfUp
 		)
 	).amount;
 	const totalsCurrency = getCurrencyFromPriceResponse( totals );
@@ -171,7 +176,8 @@ const OrderSummaryItem = ( {
 				case 'quantity':
 					return String( quantity );
 				case 'productName':
-					return name;
+					// `name` is HTML; stripHTML removes tags and decodes entities once, matching the visible name.
+					return stripHTML( name );
 				case 'price':
 					return formatPrice( subtotalPrice, totalsCurrency );
 			}
@@ -190,13 +196,13 @@ const OrderSummaryItem = ( {
 		? {
 				itemData,
 				variation,
-		  }
+			}
 		: {
 				itemData,
 				variation,
 				shortDescription,
 				fullDescription,
-		  };
+			};
 
 	return (
 		<div

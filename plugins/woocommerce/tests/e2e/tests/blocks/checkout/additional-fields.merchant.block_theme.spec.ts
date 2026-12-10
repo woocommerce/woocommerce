@@ -1,345 +1,439 @@
 /**
  * External dependencies
  */
-import { expect, test as base } from '@woocommerce/e2e-utils';
+import type { Page } from '@playwright/test';
+import {
+	expect,
+	test as base,
+	adminFile,
+	enableTestPlugin,
+	guestFile,
+} from '@woocommerce/e2e-utils';
 
 /**
  * Internal dependencies
  */
-import { REGULAR_PRICED_PRODUCT_NAME } from './constants';
 import { CheckoutPage } from './checkout.page';
 
-const test = base.extend< { checkoutPageObject: CheckoutPage } >( {
+const test = base.extend< {
+	checkoutPageObject: CheckoutPage;
+	adminPage: Page;
+} >( {
 	checkoutPageObject: async ( { page }, use ) => {
 		const pageObject = new CheckoutPage( {
 			page,
 		} );
 		await use( pageObject );
 	},
+	// The order is placed as a guest, because all workers share the admin
+	// cart. The merchant views it in a separate admin context.
+	adminPage: async ( { browser }, use ) => {
+		const context = await browser.newContext( {
+			storageState: adminFile,
+		} );
+		await enableTestPlugin( context, 'additional-checkout-fields' );
+		await use( await context.newPage() );
+		await context.close();
+	},
 } );
 
 test.describe( 'Merchant → Additional Checkout Fields', () => {
-	test.beforeEach( async ( { requestUtils, frontendUtils } ) => {
-		await requestUtils.activatePlugin(
-			'woocommerce-blocks-test-additional-checkout-fields'
+	test.use( { storageState: guestFile } );
+
+	test.beforeEach(
+		async ( { context, page, createHiddenProduct, frontendUtils } ) => {
+			await enableTestPlugin( context, 'additional-checkout-fields' );
+
+			const { id } = await createHiddenProduct( {
+				name: 'Additional fields merchant product',
+				regular_price: '20',
+			} );
+			await page.goto( `/?add-to-cart=${ id }` );
+			await frontendUtils.goToCheckout();
+		}
+	);
+
+	test( 'Merchant can see additional fields in the order admin page', async ( {
+		checkoutPageObject,
+		adminPage,
+	} ) => {
+		await checkoutPageObject.editShippingDetails();
+		await checkoutPageObject.unsyncBillingWithShipping();
+		await checkoutPageObject.editBillingDetails();
+		await checkoutPageObject.fillInCheckoutWithTestData(
+			{},
+			{
+				contact: {
+					'Alternative Email': 'test@test.com',
+					'Enter a gift message to include in the package':
+						'This is for you!',
+					'Is this a personal purchase or a business purchase?':
+						'business',
+				},
+				address: {
+					shipping: {
+						'Government ID': '12345',
+						'Confirm government ID': '12345',
+					},
+					billing: {
+						'Government ID': '54321',
+						'Confirm government ID': '54321',
+					},
+				},
+				order: {
+					'How did you hear about us?': 'Other',
+					'What is your favourite colour?': 'Blue',
+				},
+			}
 		);
 
-		await frontendUtils.goToShop();
-		await frontendUtils.addToCart( REGULAR_PRICED_PRODUCT_NAME );
-		await frontendUtils.goToCheckout();
+		// Fill select fields "manually" (Not part of "fillInCheckoutWithTestData"). This is a workaround for select
+		// fields until we recreate th Combobox component. This is because the aria-label includes the value so getting
+		// by label alone is not reliable unless we know the value.
+		await checkoutPageObject.page
+			.getByRole( 'group', {
+				name: 'Shipping address',
+			} )
+			.getByLabel( 'How wide is your road?' )
+			.selectOption( 'wide' );
+		await checkoutPageObject.page
+			.getByRole( 'group', {
+				name: 'Billing address',
+			} )
+			.getByLabel( 'How wide is your road?' )
+			.selectOption( 'narrow' );
+
+		await checkoutPageObject.page.evaluate(
+			'document.activeElement.blur()'
+		);
+
+		await checkoutPageObject.page
+			.getByLabel( 'Would you like a free gift with your order?' )
+			.check();
+		await checkoutPageObject.page
+			.getByLabel( 'Do you want to subscribe to our newsletter?' )
+			.check();
+		await checkoutPageObject.page
+			.getByRole( 'group', {
+				name: 'Shipping address',
+			} )
+			.getByLabel( 'Can a truck fit down your road?' )
+			.check();
+
+		await checkoutPageObject.page
+			.getByRole( 'group', {
+				name: 'Billing address',
+			} )
+			.getByLabel( 'Can a truck fit down your road?' )
+			.uncheck();
+
+		await checkoutPageObject.page
+			.getByLabel( 'Test required checkbox' )
+			.check();
+
+		await checkoutPageObject.placeOrder();
+
+		const orderId = checkoutPageObject.getOrderId();
+		await adminPage.goto(
+			`wp-admin/post.php?post=${ orderId }&action=edit`
+		);
+
+		await expect(
+			adminPage.getByText( 'Government ID: 12345', { exact: true } )
+		).toBeVisible();
+		await expect(
+			adminPage.getByText( 'Confirm government ID: 12345', {
+				exact: true,
+			} )
+		).toBeVisible();
+		await expect(
+			adminPage.getByText( 'Government ID: 54321', { exact: true } )
+		).toBeVisible();
+		await expect(
+			adminPage.getByText( 'Confirm government ID: 54321', {
+				exact: true,
+			} )
+		).toBeVisible();
+		await expect(
+			adminPage.getByText( 'What is your favourite colour?: Blue' )
+		).toBeVisible();
+		await expect(
+			adminPage.getByText(
+				'Enter a gift message to include in the package: This is for you!'
+			)
+		).toBeVisible();
+		await expect(
+			adminPage.getByText(
+				'Do you want to subscribe to our newsletter?: Yes'
+			)
+		).toBeVisible();
+		await expect(
+			adminPage.getByText(
+				'Would you like a free gift with your order?: Yes'
+			)
+		).toBeVisible();
+		await expect(
+			adminPage.getByText( 'Can a truck fit down your road?: Yes' )
+		).toBeVisible();
+		await expect(
+			adminPage.getByText( 'Can a truck fit down your road?: No' )
+		).toBeVisible();
+		await expect(
+			adminPage.getByText( 'How wide is your road?: Wide' )
+		).toBeVisible();
+		await expect(
+			adminPage.getByText( 'How wide is your road?: Narrow' )
+		).toBeVisible();
+		await expect(
+			adminPage.getByText(
+				'Is this a personal purchase or a business purchase?: Business'
+			)
+		).toBeVisible();
+		await expect(
+			adminPage.getByText( 'How did you hear about us?: Other' )
+		).toBeVisible();
 	} );
 
-	test( 'Merchant can view and edit additional fields in the order admin page', async ( {
+	test( 'Merchant can edit custom fields from the order admin page', async ( {
 		checkoutPageObject,
-		admin,
+		adminPage,
 	} ) => {
-		await test.step( 'Merchant can see additional fields in the order admin page', async () => {
-			await checkoutPageObject.editShippingDetails();
-			await checkoutPageObject.unsyncBillingWithShipping();
-			await checkoutPageObject.editBillingDetails();
-			await checkoutPageObject.fillInCheckoutWithTestData(
-				{},
-				{
-					contact: {
-						'Alternative Email': 'test@test.com',
-						'Enter a gift message to include in the package':
-							'This is for you!',
-						'Is this a personal purchase or a business purchase?':
-							'business',
+		await checkoutPageObject.editShippingDetails();
+		await checkoutPageObject.unsyncBillingWithShipping();
+		await checkoutPageObject.editBillingDetails();
+		await checkoutPageObject.fillInCheckoutWithTestData(
+			{},
+			{
+				contact: {
+					'Alternative Email': 'test@test.com',
+					'Enter a gift message to include in the package':
+						'This is for you!',
+					'Is this a personal purchase or a business purchase?':
+						'business',
+				},
+				address: {
+					shipping: {
+						'Government ID': '12345',
+						'Confirm government ID': '12345',
 					},
-					address: {
-						shipping: {
-							'Government ID': '12345',
-							'Confirm government ID': '12345',
-						},
-						billing: {
-							'Government ID': '54321',
-							'Confirm government ID': '54321',
-						},
+					billing: {
+						'Government ID': '54321',
+						'Confirm government ID': '54321',
 					},
-					order: {
-						'How did you hear about us?': 'Other',
-						'What is your favourite colour?': 'Blue',
-					},
-				}
-			);
+				},
+				order: {
+					'How did you hear about us?': 'Other',
+					'What is your favourite colour?': 'Blue',
+				},
+			}
+		);
 
-			// Fill select fields "manually" (Not part of "fillInCheckoutWithTestData"). This is a workaround for select
-			// fields until we recreate th Combobox component. This is because the aria-label includes the value so getting
-			// by label alone is not reliable unless we know the value.
-			await checkoutPageObject.page
-				.getByRole( 'group', {
-					name: 'Shipping address',
-				} )
-				.getByLabel( 'How wide is your road?' )
-				.selectOption( 'wide' );
-			await checkoutPageObject.page
-				.getByRole( 'group', {
-					name: 'Billing address',
-				} )
-				.getByLabel( 'How wide is your road?' )
-				.selectOption( 'narrow' );
+		// Fill select fields "manually" (Not part of "fillInCheckoutWithTestData"). This is a workaround for select
+		// fields until we recreate th Combobox component. This is because the aria-label includes the value so getting
+		// by label alone is not reliable unless we know the value.
+		await checkoutPageObject.page
+			.getByRole( 'group', {
+				name: 'Shipping address',
+			} )
+			.getByLabel( 'How wide is your road?' )
+			.selectOption( 'wide' );
+		await checkoutPageObject.page
+			.getByRole( 'group', {
+				name: 'Billing address',
+			} )
+			.getByLabel( 'How wide is your road?' )
+			.selectOption( 'narrow' );
 
-			await checkoutPageObject.page.evaluate(
-				'document.activeElement.blur()'
-			);
+		await checkoutPageObject.page.evaluate(
+			'document.activeElement.blur()'
+		);
 
-			await checkoutPageObject.page
-				.getByLabel( 'Would you like a free gift with your order?' )
-				.check();
-			await checkoutPageObject.page
-				.getByLabel( 'Do you want to subscribe to our newsletter?' )
-				.check();
-			await checkoutPageObject.page
-				.getByRole( 'group', {
-					name: 'Shipping address',
-				} )
-				.getByLabel( 'Can a truck fit down your road?' )
-				.check();
+		await checkoutPageObject.page
+			.getByLabel( 'Would you like a free gift with your order?' )
+			.check();
+		await checkoutPageObject.page
+			.getByLabel( 'Do you want to subscribe to our newsletter?' )
+			.check();
+		await checkoutPageObject.page
+			.getByRole( 'group', {
+				name: 'Shipping address',
+			} )
+			.getByLabel( 'Can a truck fit down your road?' )
+			.check();
 
-			await checkoutPageObject.page
-				.getByRole( 'group', {
-					name: 'Billing address',
-				} )
-				.getByLabel( 'Can a truck fit down your road?' )
-				.uncheck();
+		await checkoutPageObject.page
+			.getByRole( 'group', {
+				name: 'Billing address',
+			} )
+			.getByLabel( 'Can a truck fit down your road?' )
+			.uncheck();
 
-			await checkoutPageObject.page
-				.getByLabel( 'Test required checkbox' )
-				.check();
+		await checkoutPageObject.page
+			.getByLabel( 'Test required checkbox' )
+			.check();
 
-			await checkoutPageObject.placeOrder();
+		await checkoutPageObject.placeOrder();
 
-			const orderId = checkoutPageObject.getOrderId();
-			await admin.page.goto(
-				`wp-admin/admin.php?page=wc-orders&action=edit&id=${ orderId }`
-			);
-			await expect( admin.page ).toHaveURL(
-				new RegExp(
-					`admin\\.php\\?page=wc-orders&action=edit&id=${ orderId }$`
-				)
-			);
+		const orderId = checkoutPageObject.getOrderId();
+		await adminPage.goto(
+			`wp-admin/post.php?post=${ orderId }&action=edit`
+		);
 
-			await expect(
-				admin.page.getByText( 'Government ID: 12345', { exact: true } )
-			).toBeVisible();
-			await expect(
-				admin.page.getByText( 'Confirm government ID: 12345', {
-					exact: true,
-				} )
-			).toBeVisible();
-			await expect(
-				admin.page.getByText( 'Government ID: 54321', { exact: true } )
-			).toBeVisible();
-			await expect(
-				admin.page.getByText( 'Confirm government ID: 54321', {
-					exact: true,
-				} )
-			).toBeVisible();
-			await expect(
-				admin.page.getByText( 'What is your favourite colour?: Blue' )
-			).toBeVisible();
-			await expect(
-				admin.page.getByText(
-					'Enter a gift message to include in the package: This is for you!'
-				)
-			).toBeVisible();
-			await expect(
-				admin.page.getByText(
-					'Do you want to subscribe to our newsletter?: Yes'
-				)
-			).toBeVisible();
-			await expect(
-				admin.page.getByText(
-					'Would you like a free gift with your order?: Yes'
-				)
-			).toBeVisible();
-			await expect(
-				admin.page.getByText( 'Can a truck fit down your road?: Yes' )
-			).toBeVisible();
-			await expect(
-				admin.page.getByText( 'Can a truck fit down your road?: No' )
-			).toBeVisible();
-			await expect(
-				admin.page.getByText( 'How wide is your road?: Wide' )
-			).toBeVisible();
-			await expect(
-				admin.page.getByText( 'How wide is your road?: Narrow' )
-			).toBeVisible();
-			await expect(
-				admin.page.getByText(
-					'Is this a personal purchase or a business purchase?: Business'
-				)
-			).toBeVisible();
-			await expect(
-				admin.page.getByText( 'How did you hear about us?: Other' )
-			).toBeVisible();
-		} );
+		await adminPage
+			.getByRole( 'heading', { name: 'Billing Edit' } )
+			.getByRole( 'link' )
+			.click();
 
-		const orderAdminUrl = admin.page.url();
+		// Change all the billing details
+		await adminPage
+			.getByRole( 'textbox', {
+				name: 'Government ID',
+				exact: true,
+			} )
+			.fill( '99999' );
+		await adminPage
+			.getByRole( 'textbox', {
+				name: 'Confirm government ID',
+				exact: true,
+			} )
+			.fill( '99999' );
+		await adminPage
+			.getByRole( 'checkbox', {
+				name: 'Can a truck fit down your road?',
+			} )
+			.check();
 
-		await test.step( 'Merchant can edit custom fields from the order admin page', async () => {
-			await admin.page.goto( orderAdminUrl );
+		// Use Locator here because the select2 box is duplicated in shipping.
+		await adminPage
+			.locator(
+				'[id="\\_wc_billing\\/first-plugin-namespace\\/road-size"]'
+			)
+			.selectOption( 'wide' );
 
-			await admin.page
-				.getByRole( 'heading', { name: 'Billing Edit' } )
-				.getByRole( 'link' )
-				.click();
+		// Handle changing the contact fields.
+		await adminPage
+			.getByLabel( 'Do you want to subscribe to our newsletter?' )
+			.uncheck();
+		await adminPage
+			.getByLabel( 'Enter a gift message to include in the package' )
+			.fill( 'Some other message' );
+		await adminPage
+			.getByLabel( 'Is this a personal purchase or a business purchase?' )
+			.selectOption( 'personal' );
 
-			// Change all the billing details
-			await admin.page
-				.getByRole( 'textbox', {
-					name: 'Government ID',
-					exact: true,
-				} )
-				.fill( '99999' );
-			await admin.page
-				.getByRole( 'textbox', {
-					name: 'Confirm government ID',
-					exact: true,
-				} )
-				.fill( '99999' );
-			await admin.page
-				.getByRole( 'checkbox', {
-					name: 'Can a truck fit down your road?',
-				} )
-				.check();
+		const clickPromise = adminPage
+			.getByRole( 'button', { name: 'Update' } )
+			.first()
+			.click();
 
-			// Use Locator here because the select2 box is duplicated in shipping.
-			await admin.page
-				.locator(
-					'[id="\\_wc_billing\\/first-plugin-namespace\\/road-size"]'
-				)
-				.selectOption( 'wide' );
+		const navigationPromise = adminPage.waitForEvent( 'domcontentloaded' );
 
-			// Handle changing the contact fields.
-			await admin.page
-				.getByLabel( 'Do you want to subscribe to our newsletter?' )
-				.uncheck();
-			await admin.page
-				.getByLabel( 'Enter a gift message to include in the package' )
-				.fill( 'Some other message' );
-			await admin.page
-				.getByLabel(
-					'Is this a personal purchase or a business purchase?'
-				)
-				.selectOption( 'personal' );
+		// When update is clicked without waiting for DOMContentLoaded the page becomes
+		// available before click handlers are attached to the shipping edit link.
+		await Promise.all( [ clickPromise, navigationPromise ] );
 
-			const clickPromise = admin.page
-				.getByRole( 'button', { name: 'Update' } )
-				.first()
-				.click();
+		await adminPage
+			.getByRole( 'heading', { name: 'Shipping Edit' } )
+			.getByRole( 'link' )
+			.click();
 
-			const navigationPromise =
-				admin.page.waitForEvent( 'domcontentloaded' );
+		// Change all the shipping details
+		await adminPage
+			.getByRole( 'textbox', {
+				name: 'Government ID',
+				exact: true,
+			} )
+			.fill( '88888' );
+		await adminPage
+			.getByRole( 'textbox', {
+				name: 'Confirm government ID',
+				exact: true,
+			} )
+			.fill( '88888' );
+		await adminPage
+			.getByRole( 'checkbox', {
+				name: 'Can a truck fit down your road?',
+			} )
+			.uncheck();
 
-			// When update is clicked without waiting for DOMContentLoaded the page becomes
-			// available before click handlers are attached to the shipping edit link.
-			await Promise.all( [ clickPromise, navigationPromise ] );
+		// Use Locator here because the select2 box is duplicated in billing.
+		await adminPage
+			.locator(
+				'[id="\\_wc_shipping\\/first-plugin-namespace\\/road-size"]'
+			)
+			.selectOption( 'super-wide' );
 
-			await admin.page
-				.getByRole( 'heading', { name: 'Shipping Edit' } )
-				.getByRole( 'link' )
-				.click();
+		// Handle changing the additional information fields.
+		await adminPage
+			.getByLabel( 'Would you like a free gift with your order?' )
+			.uncheck();
+		await adminPage
+			.getByLabel( 'What is your favourite colour?' )
+			.fill( 'Green' );
+		await adminPage
+			.getByLabel( 'How did you hear about us?' )
+			.selectOption( 'google' );
 
-			// Change all the shipping details
-			await admin.page
-				.getByRole( 'textbox', {
-					name: 'Government ID',
-					exact: true,
-				} )
-				.fill( '88888' );
-			await admin.page
-				.getByRole( 'textbox', {
-					name: 'Confirm government ID',
-					exact: true,
-				} )
-				.fill( '88888' );
-			await admin.page
-				.getByRole( 'checkbox', {
-					name: 'Can a truck fit down your road?',
-				} )
-				.uncheck();
+		await adminPage
+			.getByRole( 'button', { name: 'Update' } )
+			.first()
+			.click();
 
-			// Use Locator here because the select2 box is duplicated in billing.
-			await admin.page
-				.locator(
-					'[id="\\_wc_shipping\\/first-plugin-namespace\\/road-size"]'
-				)
-				.selectOption( 'super-wide' );
+		await adminPage.waitForLoadState( 'domcontentloaded' );
 
-			// Handle changing the additional information fields.
-			await admin.page
-				.getByLabel( 'Would you like a free gift with your order?' )
-				.uncheck();
-			await admin.page
-				.getByLabel( 'What is your favourite colour?' )
-				.fill( 'Green' );
-			await admin.page
-				.getByLabel( 'How did you hear about us?' )
-				.selectOption( 'google' );
-
-			await admin.page
-				.getByRole( 'button', { name: 'Update' } )
-				.first()
-				.click();
-
-			await admin.page.waitForLoadState( 'domcontentloaded' );
-
-			await expect(
-				admin.page.getByText( 'Government ID: 88888', { exact: true } )
-			).toBeVisible();
-			await expect(
-				admin.page.getByText( 'Confirm government ID: 88888', {
-					exact: true,
-				} )
-			).toBeVisible();
-			await expect(
-				admin.page.getByText( 'Government ID: 99999', { exact: true } )
-			).toBeVisible();
-			await expect(
-				admin.page.getByText( 'Confirm government ID: 99999', {
-					exact: true,
-				} )
-			).toBeVisible();
-			await expect(
-				admin.page.getByText( 'What is your favourite colour?: Green' )
-			).toBeVisible();
-			await expect(
-				admin.page.getByText(
-					'Enter a gift message to include in the package: Some other message'
-				)
-			).toBeVisible();
-			await expect(
-				admin.page.getByText(
-					'Do you want to subscribe to our newsletter?: No'
-				)
-			).toBeVisible();
-			await expect(
-				admin.page.getByText(
-					'Would you like a free gift with your order?: No'
-				)
-			).toBeVisible();
-			await expect(
-				admin.page.getByText( 'Can a truck fit down your road?: Yes' )
-			).toBeVisible();
-			await expect(
-				admin.page.getByText( 'Can a truck fit down your road?: No' )
-			).toBeVisible();
-			await expect(
-				admin.page.getByText( 'How wide is your road?: Super wide' )
-			).toBeVisible();
-			await expect(
-				admin.page.getByText( 'How wide is your road?: Wide' )
-			).toBeVisible();
-			await expect(
-				admin.page.getByText(
-					'Is this a personal purchase or a business purchase?: Personal'
-				)
-			).toBeVisible();
-			await expect(
-				admin.page.getByText( 'How did you hear about us?: Google' )
-			).toBeVisible();
-		} );
+		await expect(
+			adminPage.getByText( 'Government ID: 88888', { exact: true } )
+		).toBeVisible();
+		await expect(
+			adminPage.getByText( 'Confirm government ID: 88888', {
+				exact: true,
+			} )
+		).toBeVisible();
+		await expect(
+			adminPage.getByText( 'Government ID: 99999', { exact: true } )
+		).toBeVisible();
+		await expect(
+			adminPage.getByText( 'Confirm government ID: 99999', {
+				exact: true,
+			} )
+		).toBeVisible();
+		await expect(
+			adminPage.getByText( 'What is your favourite colour?: Green' )
+		).toBeVisible();
+		await expect(
+			adminPage.getByText(
+				'Enter a gift message to include in the package: Some other message'
+			)
+		).toBeVisible();
+		await expect(
+			adminPage.getByText(
+				'Do you want to subscribe to our newsletter?: No'
+			)
+		).toBeVisible();
+		await expect(
+			adminPage.getByText(
+				'Would you like a free gift with your order?: No'
+			)
+		).toBeVisible();
+		await expect(
+			adminPage.getByText( 'Can a truck fit down your road?: Yes' )
+		).toBeVisible();
+		await expect(
+			adminPage.getByText( 'Can a truck fit down your road?: No' )
+		).toBeVisible();
+		await expect(
+			adminPage.getByText( 'How wide is your road?: Super wide' )
+		).toBeVisible();
+		await expect(
+			adminPage.getByText( 'How wide is your road?: Wide' )
+		).toBeVisible();
+		await expect(
+			adminPage.getByText(
+				'Is this a personal purchase or a business purchase?: Personal'
+			)
+		).toBeVisible();
+		await expect(
+			adminPage.getByText( 'How did you hear about us?: Google' )
+		).toBeVisible();
 	} );
 } );

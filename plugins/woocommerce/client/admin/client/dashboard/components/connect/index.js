@@ -2,12 +2,18 @@
  * External dependencies
  */
 import { __ } from '@wordpress/i18n';
+import { speak } from '@wordpress/a11y';
 import { Button } from '@wordpress/components';
 import { Component, Fragment } from '@wordpress/element';
 import { compose } from '@wordpress/compose';
 import PropTypes from 'prop-types';
 import { withDispatch, withSelect } from '@wordpress/data';
 import { onboardingStore } from '@woocommerce/data';
+
+const getAuthUrlQuery = ( { redirectUrl, from } ) => ( {
+	redirectUrl: redirectUrl || window.location.href,
+	from,
+} );
 
 /**
  * Button redirecting to Jetpack auth flow.
@@ -22,16 +28,29 @@ export class Connect extends Component {
 		this.state = {
 			isAwaitingRedirect: false,
 			isRedirecting: false,
+			isRetrying: false,
 		};
 
+		// Counts Retry requests; Skip and Abort bump it so a pending Retry's result is ignored.
+		this.retryRequest = 0;
+		this.isUnmounted = false;
+
 		this.connectJetpack = this.connectJetpack.bind( this );
+		this.retryConnection = this.retryConnection.bind( this );
+		this.skip = this.skip.bind( this );
+		this.abort = this.abort.bind( this );
 		props.setIsPending( false );
+	}
+
+	componentWillUnmount() {
+		this.isUnmounted = true;
 	}
 
 	componentDidUpdate( prevProps ) {
 		const { createNotice, error, onError, isRequesting } = this.props;
 
-		if ( error && error !== prevProps.error ) {
+		// A retry reports its own outcome.
+		if ( error && error !== prevProps.error && ! this.state.isRetrying ) {
 			if ( onError ) {
 				onError();
 			}
@@ -60,15 +79,74 @@ export class Connect extends Component {
 		this.setState( { isAwaitingRedirect: true } );
 	}
 
+	skip() {
+		this.retryRequest++;
+		this.props.onSkip();
+	}
+
+	abort() {
+		this.retryRequest++;
+		this.props.onAbort();
+	}
+
+	async retryConnection() {
+		const { requestJetpackAuthUrl, onConnect, onError, createNotice } =
+			this.props;
+		const request = ++this.retryRequest;
+
+		this.setState( { isRetrying: true } );
+		// The busy button is only visual; the wait can take seconds.
+		speak( __( 'Connecting to WordPress.com…', 'woocommerce' ) );
+		// Only a click forces registration; the URL fetched on render stays unforced.
+		const response = await requestJetpackAuthUrl( {
+			...getAuthUrlQuery( this.props ),
+			force: true,
+		} );
+
+		if ( this.isUnmounted ) {
+			return;
+		}
+		// The merchant chose Skip or Abort while the request was pending: don't connect or redirect.
+		if ( request !== this.retryRequest ) {
+			this.setState( { isRetrying: false } );
+			return;
+		}
+
+		if ( response?.success && response.url ) {
+			if ( onConnect ) {
+				onConnect();
+			}
+			this.setState( { isRedirecting: true } );
+			window.location = response.url;
+			return;
+		}
+
+		this.setState( { isRetrying: false } );
+		if ( onError ) {
+			onError();
+		}
+		createNotice(
+			'error',
+			response?.errors?.[ 0 ] ||
+				__( 'Error requesting connection URL.', 'woocommerce' )
+		);
+	}
+
 	render() {
 		const { error, onSkip, skipText, onAbort, abortText } = this.props;
+		const { isRetrying } = this.state;
 
 		return (
 			<Fragment>
-				{ error ? (
+				{ /* A successful retry clears the error before the page navigates away. */ }
+				{ error || isRetrying ? (
 					<Button
+						// Each click forces a registration, so a second one must wait for the first.
+						accessibleWhenDisabled
+						disabled={ isRetrying }
+						isBusy={ isRetrying }
 						isPrimary
-						onClick={ () => window.location.reload() }
+						onClick={ this.retryConnection }
 					>
 						{ __( 'Retry', 'woocommerce' ) }
 					</Button>
@@ -82,12 +160,12 @@ export class Connect extends Component {
 					</Button>
 				) }
 				{ onSkip && (
-					<Button onClick={ onSkip }>
+					<Button onClick={ this.skip }>
 						{ skipText || __( 'No thanks', 'woocommerce' ) }
 					</Button>
 				) }
 				{ onAbort && (
-					<Button onClick={ onAbort }>
+					<Button onClick={ this.abort }>
 						{ abortText || __( 'Abort', 'woocommerce' ) }
 					</Button>
 				) }
@@ -151,33 +229,42 @@ Connect.propTypes = {
 	 * Source identifier for the connection.
 	 */
 	from: PropTypes.string,
+	/**
+	 * Requests a new authorization URL; Retry uses it to force a fresh registration.
+	 */
+	requestJetpackAuthUrl: PropTypes.func.isRequired,
 };
 
+// No `from` default: withSelect sees only the caller's props, so a default here would make Retry ask for a different flow than Connect.
 Connect.defaultProps = {
 	setIsPending: () => {},
-	from: 'woocommerce-services',
 };
 
 export default compose(
 	withSelect( ( select, props ) => {
-		const { getJetpackAuthUrl, isResolving } = select( onboardingStore );
+		const { getJetpackAuthUrl, isResolving, hasFinishedResolution } =
+			select( onboardingStore );
 
-		const queryArgs = {
-			redirectUrl: props.redirectUrl || window.location.href,
-			from: props.from,
-		};
+		const queryArgs = getAuthUrlQuery( props );
 
 		const jetpackAuthUrlResponse = getJetpackAuthUrl( queryArgs );
 		const isRequesting = isResolving( 'getJetpackAuthUrl', [ queryArgs ] );
 
 		let error;
 
-		if ( ! isResolving && ! jetpackAuthUrlResponse ) {
+		// The resolver keeps no response when the request itself fails.
+		if (
+			hasFinishedResolution( 'getJetpackAuthUrl', [ queryArgs ] ) &&
+			! jetpackAuthUrlResponse
+		) {
 			error = __( 'Error requesting connection URL.', 'woocommerce' );
 		}
 
 		if ( jetpackAuthUrlResponse?.errors?.length ) {
-			error = jetpackAuthUrlResponse?.errors[ 0 ];
+			// A registration held back after a 5xx failure reports an empty message.
+			error =
+				jetpackAuthUrlResponse.errors[ 0 ] ||
+				__( 'Error requesting connection URL.', 'woocommerce' );
 		}
 
 		return {
@@ -186,11 +273,19 @@ export default compose(
 			jetpackAuthUrl: jetpackAuthUrlResponse.url,
 		};
 	} ),
-	withDispatch( ( dispatch ) => {
+	withDispatch( ( dispatch, ownProps, { resolveSelect } ) => {
 		const { createNotice } = dispatch( 'core/notices' );
+		const { invalidateResolution } = dispatch( onboardingStore );
 
 		return {
 			createNotice,
+			// Drops the cached result first, so every Retry sends a new request.
+			requestJetpackAuthUrl: async ( query ) => {
+				await invalidateResolution( 'getJetpackAuthUrl', [ query ] );
+				return resolveSelect( onboardingStore ).getJetpackAuthUrl(
+					query
+				);
+			},
 		};
 	} )
 )( Connect );

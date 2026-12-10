@@ -8,6 +8,7 @@
 namespace Automattic\Woocommerce_Analytics;
 
 use Automattic\Jetpack\Constants;
+use Automattic\WooCommerce\Internal\ComingSoon\ComingSoonRequestHandler;
 use WC_Order;
 use WC_Product;
 
@@ -21,6 +22,13 @@ class Universal {
 	use Woo_Analytics_Trait;
 
 	/**
+	 * Products the template hook queued a product_view for in this request.
+	 *
+	 * @var int[]
+	 */
+	private $viewed_product_ids = array();
+
+	/**
 	 * Constructor.
 	 */
 	public function init_hooks() {
@@ -32,10 +40,13 @@ class Universal {
 		add_action( 'template_redirect', array( $this, 'capture_search_query' ), 11 );
 
 		// Capture cart events.
+		add_action( 'woocommerce_add_to_cart', array( $this, 'claim_add_to_cart_skip' ), PHP_INT_MIN, 1 );
 		add_action( 'woocommerce_add_to_cart', array( $this, 'capture_add_to_cart' ), 10, 6 );
 		add_action( 'woocommerce_after_cart_item_quantity_update', array( $this, 'capture_cart_quantity_update' ), 10, 4 );
 		add_action( 'woocommerce_cart_item_removed', array( $this, 'capture_remove_from_cart' ), 10, 2 );
+		add_action( 'woocommerce_cart_emptied', array( $this, 'clear_pending_add_to_cart_skips' ), 10, 0 );
 		add_filter( 'woocommerce_cart_item_remove_link', array( $this, 'remove_from_cart_attributes' ), 10, 2 );
+		Found_From::init_cart_hooks();
 
 		// Checkout.
 		// Send events after checkout template (shortcode).
@@ -55,6 +66,7 @@ class Universal {
 
 		// single product page view.
 		add_action( 'woocommerce_after_single_product', array( $this, 'capture_product_view' ) );
+		add_action( 'wp_footer', array( $this, 'capture_product_page_view' ), 11 );
 
 		// order confirmed page view
 		add_action( 'woocommerce_thankyou', array( $this, 'capture_order_confirmation_view' ), 10, 1 );
@@ -114,7 +126,24 @@ class Universal {
 					proxy: <?php echo $is_proxy_tracking_enabled ? 'true' : 'false'; ?>,
 				};
 
+				// A delay-JS plugin can hold back the consent API script, so the client cannot rely on its functions to know it has to wait.
+				wcAnalytics.consentManaged = <?php echo Consent_Manager::is_consent_managed() ? 'true' : 'false'; ?>;
+
+				// Read in the browser even before a delayed consent API script loads.
+				wcAnalytics.statisticsConsentCookie = <?php echo wp_json_encode( Consent_Manager::get_statistics_consent_cookie_name(), JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP ); ?>;
+
 				wcAnalytics.breadcrumbs = <?php echo wp_json_encode( $this->get_breadcrumb_titles(), JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP ); ?>;
+
+				// Printed even without ClickHouse, so withdrawing consent can still remove the recent pages cookie under this path.
+				wcAnalytics.cookiePath = <?php echo wp_json_encode( $this->get_cookie_path(), JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP ); ?>;
+
+				<?php if ( $is_clickhouse_enabled ) : ?>
+				wcAnalytics.page = <?php echo wp_json_encode( Page_Name::current(), JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP ); ?>;
+				// Read with the page name: a theme may swap in another page and its URL before tracking starts.
+				wcAnalytics.loadedUrl = window.location.href;
+				wcAnalytics.site = <?php echo wp_json_encode( Page_Name::site(), JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP ); ?>;
+				wcAnalytics.paginationBase = <?php echo wp_json_encode( $this->get_pagination_base(), JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP ); ?>;
+				<?php endif; ?>
 
 				// Page context flags.
 				wcAnalytics.pages = {
@@ -127,6 +156,34 @@ class Universal {
 	}
 
 	/**
+	 * The store's path, so stores in other directories of its domain never receive its recent pages cookie.
+	 *
+	 * @return string The path with a trailing slash, such as `/` or `/store-a/`.
+	 */
+	private function get_cookie_path() {
+		$path = trailingslashit( (string) wp_parse_url( Page_Name::site(), PHP_URL_PATH ) );
+		// Browsers match the cookie path against the percent-encoded URL path, which a non-ASCII directory is not.
+		return (string) preg_replace_callback(
+			'/[^\x21-\x7E]/',
+			static function ( $byte ) {
+				return rawurlencode( $byte[0] );
+			},
+			$path
+		);
+	}
+
+	/**
+	 * The path segment before a page number in paginated URLs, `page` unless the store renamed it, so the browser can
+	 * tell block pagination from a move to another page.
+	 *
+	 * @return string
+	 */
+	private function get_pagination_base() {
+		global $wp_rewrite;
+		return isset( $wp_rewrite->pagination_base ) && is_string( $wp_rewrite->pagination_base ) && '' !== $wp_rewrite->pagination_base ? $wp_rewrite->pagination_base : 'page';
+	}
+
+	/**
 	 * Capture remove from cart events in mini-cart and cart blocks
 	 *
 	 * @param string   $cart_item_key The cart item removed.
@@ -135,6 +192,8 @@ class Universal {
 	 * @return void
 	 */
 	public function capture_remove_from_cart( $cart_item_key, $cart ) {
+		unset( $this->pending_add_to_cart_skips[ $cart_item_key ] );
+
 		$item = $cart->removed_cart_contents[ $cart_item_key ] ?? null;
 
 		if ( ! is_array( $item ) || ! isset( $item['product_id'], $item['quantity'] ) ) {
@@ -145,11 +204,39 @@ class Universal {
 			'remove_from_cart',
 			$this->get_cart_checkout_event_properties(
 				array(
-					'pi' => (int) $item['product_id'],
-					'pq' => (int) $item['quantity'],
+					'pi'           => (int) $item['product_id'],
+					'pq'           => (int) $item['quantity'],
+					'cart_trigger' => $this->get_cart_trigger( false ),
 				)
 			)
 		);
+	}
+
+	/**
+	 * Emptying the cart fires no item-removed action, so clear the pending skips here instead.
+	 *
+	 * @return void
+	 */
+	public function clear_pending_add_to_cart_skips() {
+		$this->pending_add_to_cart_skips = array();
+	}
+
+	/**
+	 * Move the pending skip of the item being added to claimed before other callbacks run, so one
+	 * that removes the item or empties the cart cannot make capture_add_to_cart() record the add twice.
+	 *
+	 * @param string $cart_item_key Cart item key.
+	 *
+	 * @return void
+	 */
+	public function claim_add_to_cart_skip( $cart_item_key ) {
+		if ( empty( $this->pending_add_to_cart_skips[ $cart_item_key ] ) ) {
+			return;
+		}
+		if ( --$this->pending_add_to_cart_skips[ $cart_item_key ] < 1 ) {
+			unset( $this->pending_add_to_cart_skips[ $cart_item_key ] );
+		}
+		$this->claimed_add_to_cart_skips[ $cart_item_key ] = ( $this->claimed_add_to_cart_skips[ $cart_item_key ] ?? 0 ) + 1;
 	}
 
 	/**
@@ -173,12 +260,13 @@ class Universal {
 				'add_to_cart',
 				$this->get_cart_checkout_event_properties(
 					array(
-						'pi' => $product_id,
-						'pq' => $quantity,
-					)
+						'pi'           => $product_id,
+						'pq'           => round( $quantity - $old_quantity, WC_ROUNDING_PRECISION ),
+						'cart_trigger' => $this->get_cart_trigger(),
+					) + Found_From::cart_item_props( $cart, $cart_item_key )
 				)
 			);
-			$this->lock_add_to_cart_events = true;
+			$this->pending_add_to_cart_skips[ $cart_item_key ] = ( $this->pending_add_to_cart_skips[ $cart_item_key ] ?? 0 ) + 1;
 			return;
 		}
 
@@ -187,8 +275,9 @@ class Universal {
 				'remove_from_cart',
 				$this->get_cart_checkout_event_properties(
 					array(
-						'pi' => $product_id,
-						'pq' => $quantity,
+						'pi'           => $product_id,
+						'pq'           => round( $old_quantity - $quantity, WC_ROUNDING_PRECISION ),
+						'cart_trigger' => $this->get_cart_trigger( false ),
 					)
 				)
 			);
@@ -355,16 +444,17 @@ class Universal {
 			$checkout_page_contains_checkout_shortcode = '1';
 		}
 
+		// Set before the event props filter runs, so a callback (Woo Ads) can still replace it.
+		$order_reference       = WC_Analytics_Tracking::can_record_events() ? Order_Reference::for_order( $order ) : null;
+		$order_reference_props = null === $order_reference ? array() : array( 'order_id' => (string) $order_reference );
+		$found_from_cart       = Found_From::cart_for_order( $order );
+
 		// loop through products in the order and queue a purchase event.
 		foreach ( $order->get_items() as $order_item ) {
 			// @phan-suppress-next-line PhanUndeclaredMethod -- Checked before being called. See also https://github.com/phan/phan/issues/1204.
 			$product_id = is_callable( array( $order_item, 'get_product_id' ) ) ? $order_item->get_product_id() : -1;
 
-			$order_items       = $order->get_items();
-			$order_items_count = 0;
-			if ( is_array( $order_items ) ) {
-				$order_items_count = count( $order_items );
-			}
+			$order_items_count   = $this->get_order_items_count( $order );
 			$order_coupons       = $order->get_coupons();
 			$order_coupons_count = 0;
 			if ( is_array( $order_coupons ) ) {
@@ -393,7 +483,7 @@ class Universal {
 						'from_checkout'            => $checkout_page_used,
 						'checkout_page_contains_checkout_block' => $checkout_page_contains_checkout_block,
 						'checkout_page_contains_checkout_shortcode' => $checkout_page_contains_checkout_shortcode,
-					)
+					) + Found_From::order_line_props( $order_item, $found_from_cart ) + $order_reference_props
 				)
 			);
 		}
@@ -427,18 +517,54 @@ class Universal {
 	 * @param array  $cart_item_data Other cart data.
 	 */
 	public function capture_add_to_cart( $cart_item_key, $product_id, $quantity, $variation_id, $variation, $cart_item_data ) { // phpcs:ignore VariableAnalysis.CodeAnalysis.VariableAnalysis.UnusedVariable
-		if ( $this->lock_add_to_cart_events ) {
+		if ( isset( $this->claimed_add_to_cart_skips[ $cart_item_key ] ) ) {
+			if ( --$this->claimed_add_to_cart_skips[ $cart_item_key ] < 1 ) {
+				unset( $this->claimed_add_to_cart_skips[ $cart_item_key ] );
+			}
 			return;
 		}
 		WC_Analytics_Tracking::record_event(
 			'add_to_cart',
 			$this->get_cart_checkout_event_properties(
 				array(
-					'pi' => $product_id,
-					'pq' => $quantity,
-				)
+					'pi'           => $product_id,
+					'pq'           => $quantity,
+					'cart_trigger' => $this->get_cart_trigger(),
+				) + Found_From::cart_item_props( WC()->cart, $cart_item_key )
 			)
 		);
+	}
+
+	/**
+	 * Which entry point changed the cart in this request: `store_api`, `ajax`, `form` (POST),
+	 * `link` (a non-POST `?add-to-cart=` request, HEAD included) or `other`. Shoppers also follow
+	 * `link`s; a crawler is a `link` with an `ip_hash` visitor id.
+	 *
+	 * @param bool $is_add False for a removal, which an add-to-cart link never causes, even when a remove URL carries `add-to-cart`.
+	 *
+	 * @return string
+	 */
+	private function get_cart_trigger( $is_add = true ) {
+		if ( defined( 'REST_REQUEST' ) && REST_REQUEST ) {
+			$route = isset( $GLOBALS['wp']->query_vars['rest_route'] ) ? (string) $GLOBALS['wp']->query_vars['rest_route'] : '';
+			return 0 === strpos( ltrim( $route, '/' ), 'wc/store/' ) ? 'store_api' : 'other';
+		}
+
+		if ( wp_doing_ajax() ) {
+			return 'ajax';
+		}
+
+		$method = isset( $_SERVER['REQUEST_METHOD'] ) ? strtoupper( sanitize_text_field( wp_unslash( $_SERVER['REQUEST_METHOD'] ) ) ) : '';
+		if ( 'POST' === $method ) {
+			return 'form';
+		}
+
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Only checks whether an add-to-cart link was followed; nothing is read or acted on.
+		if ( $is_add && isset( $_GET['add-to-cart'] ) ) {
+			return 'link';
+		}
+
+		return 'other';
 	}
 
 	/**
@@ -592,11 +718,54 @@ class Universal {
 			return;
 		}
 
+		$this->viewed_product_ids[] = $product->get_id();
+
 		$this->enqueue_event(
 			'product_view',
 			array(),
 			$product->get_id()
 		);
+	}
+
+	/**
+	 * Track a single product page view whose template never ran woocommerce_after_single_product,
+	 * as page builder templates often do not.
+	 */
+	public function capture_product_page_view() {
+		if ( ! is_product() ) {
+			return;
+		}
+
+		if ( $this->is_showing_coming_soon() ) {
+			return;
+		}
+
+		// The global $product may point at the last related or upsell product by now.
+		$product_id = get_queried_object_id();
+		if ( ! $product_id || in_array( $product_id, $this->viewed_product_ids, true ) ) {
+			return;
+		}
+
+		// The classic template shows only the password form, and runs no hook, for a protected product.
+		if ( post_password_required( $product_id ) ) {
+			return;
+		}
+
+		$this->enqueue_event( 'product_view', array(), $product_id );
+	}
+
+	/**
+	 * Whether this request shows the coming soon page, which keeps the product query but hides the product.
+	 *
+	 * @return bool
+	 */
+	private function is_showing_coming_soon() {
+		// WooCommerce 11.4+ decides per request, so admins and private link visitors still see the product.
+		if ( method_exists( ComingSoonRequestHandler::class, 'is_showing_coming_soon' ) ) {
+			return ComingSoonRequestHandler::is_showing_coming_soon();
+		}
+
+		return 'yes' === get_option( 'woocommerce_coming_soon' );
 	}
 
 	/**
@@ -651,7 +820,7 @@ class Universal {
 					'oi'                       => $order->get_id(),
 					'order_value'              => $order->get_subtotal(),
 					'order_total'              => $order->get_total(),
-					'products_count'           => $order->get_item_count(),
+					'products_count'           => $this->get_order_items_count( $order ),
 					'total_discount'           => $order->get_discount_total(),
 					'total_shipping'           => $order->get_shipping_total(),
 					'total_tax'                => $order->get_total_tax(),

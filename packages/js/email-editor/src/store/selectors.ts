@@ -135,8 +135,7 @@ export const hasEmptyContent = createRegistrySelector(
 		}
 
 		// @ts-expect-error Missing property in type
-		const { content } = post;
-		return ! content.raw;
+		return ! post.content?.raw;
 	}
 );
 
@@ -175,8 +174,7 @@ export const getEditedEmailContent = createRegistrySelector(
 			postType,
 			postId
 		) as unknown as
-			| { content: string | unknown; blocks: BlockInstance[] }
-			| undefined;
+			{ content: string | unknown; blocks: BlockInstance[] } | undefined;
 
 		if ( record ) {
 			return getContentFromEntity( record );
@@ -332,7 +330,7 @@ export const getCurrentTemplate = createRegistrySelector( ( select ) => () => {
 		return select( coreDataStore ).getEditedEntityRecord(
 			'postType',
 			'wp_template',
-			// eslint-disable-next-line @typescript-eslint/no-unsafe-argument
+
 			templateId
 		) as unknown as EmailTemplate;
 	}
@@ -403,7 +401,7 @@ export const getEmailTemplates = createRegistrySelector( ( select ) => {
 				// ignoring the post_type filter in the query
 				?.filter( ( template ) =>
 					// @ts-expect-error Missing property in type
-					template.post_types.includes( postType )
+					template.post_types?.includes( postType )
 				),
 		() => [
 			select( coreDataStore ).getEntityRecords(
@@ -436,7 +434,6 @@ export function getInitialEditorSettings(
 export function getPaletteColors(
 	state: State
 ): State[ 'editorSettings' ][ '__experimentalFeatures' ][ 'color' ][ 'palette' ] {
-	// eslint-disable-next-line no-underscore-dangle
 	return state.editorSettings?.__experimentalFeatures?.color?.palette;
 }
 

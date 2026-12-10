@@ -205,6 +205,115 @@ class CheckoutFieldsTest extends WP_UnitTestCase {
 	}
 
 	/**
+	 * @testdox Missing checkboxes stay hidden while saved answers are shown.
+	 * @testWith [null, "", null]
+	 *           [false, false, "No"]
+	 *           [true, true, "Yes"]
+	 *
+	 * @param bool|null   $saved_value Checkbox answer, or null for a missing value.
+	 * @param bool|string $expected_value Expected raw value.
+	 * @param string|null $expected_display Expected display value, or null for a hidden field.
+	 */
+	public function test_order_checkbox_values( ?bool $saved_value, $expected_value, ?string $expected_display ): void {
+		$order = new \WC_Order();
+		$key   = 'plugin-namespace/leave-on-porch';
+
+		if ( null !== $saved_value ) {
+			$this->controller->persist_field_for_order( $key, $saved_value, $order, 'other', false );
+		}
+
+		$this->assertSame( $expected_value, $this->controller->get_field_from_object( $key, $order ), 'Missing values must remain distinct from saved unchecked answers.' );
+
+		$fields = $this->controller->get_order_additional_fields_with_values( $order, 'order', 'other', 'view' );
+		if ( null === $expected_display ) {
+			$this->assertArrayNotHasKey( $key, $fields, 'A missing checkbox must not appear on the order.' );
+		} else {
+			$this->assertArrayHasKey( $key, $fields, 'A saved checkbox must appear on the order.' );
+			$this->assertSame( $expected_display, $fields[ $key ]['value'] );
+		}
+	}
+
+	/**
+	 * @testdox Order fields use saved values and never apply checkout defaults.
+	 * @testWith ["text", null, null, null]
+	 *           ["text", "", null, null]
+	 *           ["text", "Saved answer", "Saved answer", "Saved answer"]
+	 *           ["text", "0", "0", "0"]
+	 *           ["checkbox", null, null, null]
+	 *           ["checkbox", "", null, null]
+	 *           ["checkbox", "0", false, "No"]
+	 *           ["checkbox", "1", true, "Yes"]
+	 *
+	 * @param string           $type Field type.
+	 * @param string|null      $saved_value Saved answer, or null for a missing value.
+	 * @param bool|string|null $expected_edit Expected edit value, or null for an omitted field.
+	 * @param string|null      $expected_view Expected display value, or null for an omitted field.
+	 */
+	public function test_order_fields_do_not_use_defaults( string $type, ?string $saved_value, $expected_edit, ?string $expected_view ): void {
+		$key = 'plugin-namespace/default-address-field';
+		woocommerce_register_additional_checkout_field(
+			array(
+				'id'       => $key,
+				'label'    => 'Default address field',
+				'location' => 'address',
+				'type'     => $type,
+			)
+		);
+
+		$default_calls = 0;
+		add_filter(
+			"woocommerce_get_default_value_for_{$key}",
+			static function () use ( &$default_calls ) {
+				++$default_calls;
+				return '1';
+			}
+		);
+
+		$order = new \WC_Order();
+		if ( null !== $saved_value ) {
+			$this->controller->persist_field_for_order( $key, $saved_value, $order, 'billing', false );
+		}
+
+		$this->assertSame( $expected_edit ?? '', $this->controller->get_field_from_object( $key, $order, 'billing', false ), 'The reader must preserve saved values when defaults are disabled.' );
+
+		$expected_values = array(
+			'edit' => $expected_edit,
+			'view' => $expected_view,
+		);
+		foreach ( $expected_values as $context => $expected ) {
+			$fields = $this->controller->get_order_additional_fields_with_values( $order, 'address', 'billing', $context );
+			if ( null === $expected ) {
+				$this->assertArrayNotHasKey( $key, $fields, 'Missing and empty answers must not be replaced by defaults.' );
+			} else {
+				$this->assertArrayHasKey( $key, $fields, 'Saved answers must remain available.' );
+				$this->assertSame( $expected, $fields[ $key ]['value'] );
+			}
+		}
+
+		$this->assertSame( 0, $default_calls, 'Reading order fields must not call the default-value filter.' );
+	}
+
+	/**
+	 * @testdox Checkbox defaults still apply when no value is saved.
+	 * @testWith ["0", false]
+	 *           ["1", true]
+	 *
+	 * @param string $default_value Filtered default value.
+	 * @param bool   $expected_value Expected checkbox value.
+	 */
+	public function test_missing_checkbox_uses_filtered_default( string $default_value, bool $expected_value ): void {
+		$key = 'plugin-namespace/leave-on-porch';
+		add_filter(
+			"woocommerce_get_default_value_for_{$key}",
+			static function () use ( $default_value ) {
+				return $default_value;
+			}
+		);
+
+		$this->assertSame( $expected_value, $this->controller->get_field_from_object( $key, new \WC_Order() ), 'The default-value filter must still supply checkbox values.' );
+	}
+
+	/**
 	 * @testdox Date fields can be registered, with their constraints stored as registered.
 	 */
 	public function test_date_fields_can_be_registered() {
@@ -319,6 +428,116 @@ class CheckoutFieldsTest extends WP_UnitTestCase {
 		$this->register_stay_dates();
 
 		$this->assertArrayHasKey( 'plugin-namespace/check-out', $this->controller->get_additional_fields(), 'A $data reference in a validation rule should not be rejected as an invalid schema.' );
+	}
+
+	/**
+	 * @testdox A field whose pattern JavaScript cannot compile is registered with a warning and keeps its rules.
+	 *
+	 * @testWith ["^[0-9]{3}\\-[0-9]{4}$"]
+	 *           ["(?i)^abc$"]
+	 *           ["^\\@x$"]
+	 *           ["\\Aabc\\z"]
+	 *           ["^a++$"]
+	 *           ["^[[:alpha:]]+$"]
+	 *           ["^A\\-", "required"]
+	 *           ["^A\\-", "hidden"]
+	 *
+	 * @param string $pattern    The pattern the browser cannot compile.
+	 * @param string $rule_field The field option containing the pattern.
+	 */
+	public function test_field_with_pattern_javascript_rejects_is_registered( string $pattern, string $rule_field = 'validation' ): void {
+		$this->setExpectedIncorrectUsage( 'woocommerce_register_additional_checkout_field' );
+		$rules = array(
+			'type'    => 'string',
+			'pattern' => $pattern,
+		);
+		if ( 'validation' !== $rule_field ) {
+			$rules = array(
+				'checkout' => array(
+					'properties' => array(
+						'customer_note' => $rules,
+					),
+				),
+			);
+		}
+
+		woocommerce_register_additional_checkout_field(
+			array(
+				'id'        => 'plugin-namespace/unsupported-pattern',
+				'label'     => 'Unsupported pattern',
+				'location'  => 'order',
+				$rule_field => $rules,
+			)
+		);
+
+		$fields = $this->controller->get_additional_fields();
+		$this->assertArrayHasKey( 'plugin-namespace/unsupported-pattern', $fields, 'A pattern the browser cannot compile must not block registration.' );
+		$registered_pattern = 'validation' === $rule_field
+			? $fields['plugin-namespace/unsupported-pattern']['validation']['pattern']
+			: $fields['plugin-namespace/unsupported-pattern'][ $rule_field ]['checkout']['properties']['customer_note']['pattern'];
+		$this->assertSame( $pattern, $registered_pattern, 'The original pattern must remain available for server-side validation.' );
+	}
+
+	/**
+	 * @testdox A pattern both engines accept does not block registration.
+	 */
+	public function test_field_with_pattern_both_engines_accept_is_registered(): void {
+		woocommerce_register_additional_checkout_field(
+			array(
+				'id'         => 'plugin-namespace/supported-pattern',
+				'label'      => 'Supported pattern',
+				'location'   => 'order',
+				'validation' => array(
+					'type'    => 'string',
+					'pattern' => '^[A-Z]{2}[0-9]{8,12}$',
+				),
+			)
+		);
+
+		$this->assertArrayHasKey( 'plugin-namespace/supported-pattern', $this->controller->get_additional_fields(), 'A pattern both engines accept must remain registered.' );
+	}
+
+	/**
+	 * @testdox An unsupported pattern in a $data reference is not read as a pattern.
+	 */
+	public function test_unsupported_pattern_behind_data_reference_is_ignored(): void {
+		woocommerce_register_additional_checkout_field(
+			array(
+				'id'         => 'plugin-namespace/pattern-from-field',
+				'label'      => 'Pattern from another field',
+				'location'   => 'order',
+				'validation' => array(
+					'type'    => 'string',
+					'pattern' => array( '$data' => '1/plugin~1other-field' ),
+				),
+			)
+		);
+
+		$this->assertArrayHasKey( 'plugin-namespace/pattern-from-field', $this->controller->get_additional_fields(), 'A $data pointer must not be checked as a literal pattern.' );
+	}
+
+	/**
+	 * @testdox Schema instance data with a property named pattern does not block registration.
+	 */
+	public function test_pattern_in_instance_data_does_not_block_registration(): void {
+		$value = array( 'pattern' => '\\@' );
+
+		woocommerce_register_additional_checkout_field(
+			array(
+				'id'         => 'plugin-namespace/pattern-in-data',
+				'label'      => 'Pattern in data',
+				'location'   => 'order',
+				'validation' => array(
+					'type'     => 'object',
+					'const'    => $value,
+					'enum'     => array( $value ),
+					'default'  => $value,
+					'examples' => array( $value ),
+				),
+			)
+		);
+
+		$this->assertArrayHasKey( 'plugin-namespace/pattern-in-data', $this->controller->get_additional_fields(), 'Instance data must not be checked as a regular expression.' );
 	}
 
 	/**

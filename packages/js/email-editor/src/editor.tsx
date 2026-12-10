@@ -29,6 +29,8 @@ import {
 } from './events';
 import { initContentValidationMiddleware } from './middleware/content-validation';
 import { initHacks } from './hacks';
+import { PostLock } from './hacks/post-lock';
+import { initEntityActions } from './entity-actions';
 import {
 	useContentValidation,
 	useFilterEditorContentStylesheets,
@@ -94,6 +96,7 @@ function Editor( {
 
 	return (
 		<StrictMode>
+			<PostLock />
 			<InnerEditor
 				postId={ postId }
 				postType={ postType }
@@ -138,6 +141,7 @@ function onInit() {
 	initContentValidationMiddleware();
 	initBlocks();
 	initHacks();
+	initEntityActions();
 	initTextHooks();
 	initializeLayout();
 }

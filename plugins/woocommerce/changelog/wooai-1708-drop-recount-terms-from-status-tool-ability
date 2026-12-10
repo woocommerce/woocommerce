@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+AI agents can no longer recount terms or change out of stock visibility through the WooCommerce abilities, which could leave stale category and tag counts on multilingual stores.

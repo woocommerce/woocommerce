@@ -262,4 +262,146 @@ class Post_Content_Test extends \Email_Editor_Integration_Test_Case {
 		wp_delete_post( $post_id, true );
 		wp_delete_post( $original_post_id, true );
 	}
+
+	/**
+	 * Test that WordPress adds no web-only image attributes to post content while an email renders.
+	 */
+	public function testItAddsNoWebOnlyImageAttributesDuringEmailRender(): void {
+		$attachment_id = self::factory()->attachment->create_object(
+			array(
+				'file'           => '2026/11/image.jpg',
+				'post_mime_type' => 'image/jpeg',
+			)
+		);
+		$this->assertIsInt( $attachment_id );
+		wp_update_attachment_metadata(
+			$attachment_id,
+			array(
+				'width'  => 1200,
+				'height' => 600,
+				'file'   => '2026/11/image.jpg',
+				'sizes'  => array(
+					'medium' => array(
+						'file'      => 'image-300x150.jpg',
+						'width'     => 300,
+						'height'    => 150,
+						'mime-type' => 'image/jpeg',
+					),
+				),
+			)
+		);
+		$image_url = (string) wp_get_attachment_url( $attachment_id );
+		$image     = sprintf( '<p><img class="wp-image-%d" src="%s" width="1200" height="600" alt=""></p>', $attachment_id, $image_url );
+		$post_id   = self::factory()->post->create( array( 'post_content' => str_repeat( $image, 4 ) ) );
+		$block     = new \WP_Block(
+			array(
+				'blockName' => 'core/post-content',
+				'attrs'     => array(),
+			),
+			array( 'postId' => $post_id )
+		);
+
+		do_action( 'woocommerce_email_editor_render_start' );
+		$rendered         = ( new Post_Content() )->render_stateless( array(), '', $block );
+		$attachment_image = wp_get_attachment_image( $attachment_id, 'full' );
+		do_action( 'woocommerce_email_editor_render_end' );
+
+		$this->assertSame( 4, substr_count( $rendered, '<img' ) );
+		$this->assertStringContainsString( '<img', $attachment_image );
+		$this->assertStringNotContainsString( 'srcset=', $attachment_image );
+		$this->assertStringNotContainsString( 'sizes=', $attachment_image );
+		$this->assertStringNotContainsString( 'loading=', $attachment_image );
+		$this->assertStringNotContainsString( 'loading=', $rendered );
+		$this->assertStringNotContainsString( 'decoding=', $rendered );
+		$this->assertStringNotContainsString( 'srcset=', $rendered );
+		$this->assertStringNotContainsString( 'sizes=', $rendered );
+
+		$after_render = wp_filter_content_tags( sprintf( '<img class="wp-image-%d" src="%s" width="1200" height="600" alt="">', $attachment_id, $image_url ) );
+		$this->assertStringContainsString( 'srcset=', $after_render, 'Web pages rendered after the email keep responsive images.' );
+		$this->assertStringContainsString( 'decoding=', $after_render, 'Web pages rendered after the email keep loading attributes.' );
+	}
+
+	/**
+	 * Test that web-only attributes already saved in the post content are removed from every image.
+	 */
+	public function testItRemovesSavedWebOnlyImageAttributes(): void {
+		$image   = '<img src="https://test.com/image.jpg" alt="Alt" width="600" height="300" loading="lazy" decoding="async" fetchpriority="low" srcset="https://test.com/image.jpg 600w" sizes="100vw">';
+		$post_id = self::factory()->post->create( array( 'post_content' => $image . $image ) );
+		$block   = new \WP_Block(
+			array(
+				'blockName' => 'core/post-content',
+				'attrs'     => array(),
+			),
+			array( 'postId' => $post_id )
+		);
+
+		$rendered = ( new Post_Content() )->render_stateless( array(), '', $block );
+
+		$this->assertSame( 2, substr_count( $rendered, '<img' ) );
+		foreach ( array( 'loading=', 'decoding=', 'fetchpriority=', 'srcset=', 'sizes=' ) as $attribute ) {
+			$this->assertStringNotContainsString( $attribute, $rendered );
+		}
+		$this->assertStringContainsString( 'src="https://test.com/image.jpg"', $rendered );
+		$this->assertStringContainsString( 'width="600"', $rendered );
+	}
+
+	/**
+	 * Test that ending the render keeps a filter another plugin registered with a shared WordPress callback.
+	 */
+	public function testItKeepsAnotherPluginsImageFilterAfterRender(): void {
+		add_filter( 'wp_calculate_image_srcset_meta', '__return_empty_array', PHP_INT_MAX );
+
+		do_action( 'woocommerce_email_editor_render_start' );
+		do_action( 'woocommerce_email_editor_render_end' );
+		$priority = has_filter( 'wp_calculate_image_srcset_meta', '__return_empty_array' );
+		remove_filter( 'wp_calculate_image_srcset_meta', '__return_empty_array', PHP_INT_MAX );
+
+		$this->assertSame( PHP_INT_MAX, $priority );
+	}
+
+	/**
+	 * Rendering Classic content takes wpautop off the_content for that render only, so it is put back
+	 * at the priority the site gave it. It and the global post and query are restored even when another
+	 * the_content callback throws.
+	 *
+	 * @testWith [false]
+	 *           [true]
+	 *
+	 * @param bool $a_callback_throws Whether a the_content callback throws during the render.
+	 * @throws \RuntimeException When the render fails for any other reason.
+	 */
+	public function testItRestoresWpautopAndGlobalsAfterRenderingClassicContent( bool $a_callback_throws ): void {
+		remove_filter( 'the_content', 'wpautop' );
+		add_filter( 'the_content', 'wpautop', 12 );
+		if ( $a_callback_throws ) {
+			add_filter(
+				'the_content',
+				static function ( string $content ): string {
+					if ( false !== strpos( $content, 'Second' ) ) {
+						throw new \RuntimeException( 'the_content failed' );
+					}
+					return $content;
+				}
+			);
+		}
+		$post_id      = $this->factory->post->create( array( 'post_content' => "First\n\nSecond" ) );
+		$block        = new \WP_Block( array( 'blockName' => 'core/post-content' ), array( 'postId' => $post_id ) );
+		$global_post  = $GLOBALS['post'] ?? null;
+		$global_query = $GLOBALS['wp_query'];
+		$threw        = false;
+
+		try {
+			( new Post_Content() )->render_stateless( array(), '', $block );
+		} catch ( \RuntimeException $e ) {
+			if ( 'the_content failed' !== $e->getMessage() ) {
+				throw $e;
+			}
+			$threw = true;
+		}
+
+		$this->assertSame( $a_callback_throws, $threw );
+		$this->assertSame( 12, has_filter( 'the_content', 'wpautop' ) );
+		$this->assertSame( $global_post, $GLOBALS['post'] ?? null );
+		$this->assertSame( $global_query, $GLOBALS['wp_query'] );
+	}
 }

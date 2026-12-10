@@ -1,0 +1,4 @@
+Significance: patch
+Type: dev
+Comment: Fix the guest footer in the block back-in-stock email; the bug never shipped in a release.
+

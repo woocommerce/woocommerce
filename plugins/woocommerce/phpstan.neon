@@ -1,6 +1,7 @@
 includes:
 	- phpstan-baseline.neon
 	- vendor/szepeviktor/phpstan-wordpress/extension.neon
+	- tests/Tools/phpstan/extensions.neon
 
 parameters:
 	tmpDir: tmp
@@ -16,6 +17,8 @@ parameters:
 		- includes/react-admin/feature-config.php (?)
 	bootstrapFiles:
 		- vendor/autoload.php
+		- tests/Tools/phpstan/AbilityClassRule.php
+		- tests/Tools/phpstan/AbilityRegistrationRule.php
 	scanDirectories:
 		- vendor/wordpress/abilities-api
 		- packages/action-scheduler
@@ -43,5 +46,26 @@ parameters:
 		-
 			message: '#Call to an undefined static method Automattic\\WooCommerce\\StoreApi\\Schemas\\V1\\AbstractSchema::prepare_product_price_response\(\)#'
 			path: src/StoreApi/Utilities/ProductItemTrait.php
+		# WP_Ability::prepare_input() and sanitize_input() exist from WordPress 7.2, and Ability calls them only when they exist. Remove when WooCommerce requires WordPress 7.2.
+		-
+			identifier: staticMethod.notFound
+			message: '#^Call to an undefined static method WP_Ability::(prepare|sanitize)_input\(\)\.$#'
+			path: src/Internal/Abilities/Ability.php
+		# PHPStan has no WP-CLI stubs, so it cannot see WP_CLI or its helper functions. Remove once stubs are added.
+		-
+			message: '#unknown class WP_CLI|Function WP_CLI\\Utils\\\w+ not found#'
+			paths:
+				- src/Internal/CLI/ImportExport/Product/ImportCommand.php
+				- src/Internal/CLI/ImportExport/Product/ExportCommand.php
 	parallel:
 		maximumNumberOfProcesses: 4
+
+services:
+	-
+		class: Automattic\WooCommerce\Testing\Tools\phpstan\AbilityClassRule
+		tags:
+			- phpstan.rules.rule
+	-
+		class: Automattic\WooCommerce\Testing\Tools\phpstan\AbilityRegistrationRule
+		tags:
+			- phpstan.rules.rule

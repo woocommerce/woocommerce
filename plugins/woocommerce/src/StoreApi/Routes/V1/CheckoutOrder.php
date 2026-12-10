@@ -1,6 +1,7 @@
 <?php
 namespace Automattic\WooCommerce\StoreApi\Routes\V1;
 
+use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\StoreApi\Payments\PaymentResult;
 use Automattic\WooCommerce\StoreApi\Exceptions\InvalidStockLevelsInCartException;
 use Automattic\WooCommerce\StoreApi\Exceptions\RouteException;
@@ -31,7 +32,7 @@ class CheckoutOrder extends AbstractCartRoute {
 	/**
 	 * Holds the current order being processed.
 	 *
-	 * @var \WC_Order|null
+	 * @var \WC_Order
 	 */
 	private $order = null;
 
@@ -91,6 +92,46 @@ class CheckoutOrder extends AbstractCartRoute {
 	}
 
 	/**
+	 * Process an order as a request to its order-pay endpoint.
+	 *
+	 * Gateways decide whether they can pay an order from the order-pay endpoint, e.g. the shipping
+	 * method restrictions of offline gateways, and fall back to the cart otherwise. This request
+	 * pays an order and not the cart, so the endpoint is set for the order while it is processed.
+	 * It is restored afterwards because batched requests share it.
+	 *
+	 * @throws RouteException On error.
+	 * @throws InvalidStockLevelsInCartException On error.
+	 *
+	 * @param \WP_REST_Request $request Request object.
+	 *
+	 * @return \WP_REST_Response|\WP_Error
+	 */
+	protected function get_route_post_response( \WP_REST_Request $request ) {
+		global $wp, $wp_query;
+
+		$order_id      = absint( $request['id'] );
+		$wp_query_vars = $wp->query_vars;
+		$had_query_var = isset( $wp_query->query_vars['order-pay'] );
+		$old_query_var = $had_query_var ? $wp_query->query_vars['order-pay'] : null;
+
+		// is_wc_endpoint_url() looks the endpoint up under its configured slug, get_query_var() under 'order-pay'.
+		$wp->query_vars[ WC()->query->get_query_vars()['order-pay'] ?? 'order-pay' ] = $order_id;
+		$wp->query_vars['order-pay'] = $order_id;
+		set_query_var( 'order-pay', $order_id );
+
+		try {
+			return $this->pay_for_order( $request );
+		} finally {
+			$wp->query_vars = $wp_query_vars;
+			if ( $had_query_var ) {
+				set_query_var( 'order-pay', $old_query_var );
+			} else {
+				unset( $wp_query->query_vars['order-pay'] );
+			}
+		}
+	}
+
+	/**
 	 * Process an order.
 	 *
 	 * 1. Process Request
@@ -102,17 +143,19 @@ class CheckoutOrder extends AbstractCartRoute {
 	 * @throws InvalidStockLevelsInCartException On error.
 	 *
 	 * @param \WP_REST_Request $request Request object.
+	 * @phpstan-param \WP_REST_Request<array<string, mixed>> $request
 	 *
-	 * @return \WP_REST_Response
+	 * @return \WP_REST_Response|\WP_Error
 	 */
-	protected function get_route_post_response( \WP_REST_Request $request ) {
+	private function pay_for_order( \WP_REST_Request $request ) {
 		$order_id = absint( $request['id'] );
 		$order    = wc_get_order( $order_id );
 
-		if ( ! $order instanceof \WC_Order || ! $order->needs_payment() ) {
+		if ( ! $order instanceof \WC_Order || ! $order->needs_payment() || $order->has_status( OrderStatus::CHECKOUT_DRAFT ) ) {
 			return new \WP_Error(
 				'invalid_order_update_status',
-				__( 'This order cannot be paid for.', 'woocommerce' )
+				__( 'This order cannot be paid for.', 'woocommerce' ),
+				array( 'status' => 400 )
 			);
 		}
 		$this->order = $order;
@@ -165,8 +208,12 @@ class CheckoutOrder extends AbstractCartRoute {
 		 * Process the payment and return the results.
 		 */
 		$payment_result = new PaymentResult();
+		$needs_payment  = $this->order->needs_payment();
 
-		if ( $this->order->needs_payment() ) {
+		// Callbacks on the action above, or on the needs_payment() filters, may have saved the order.
+		$this->validate_order_was_saved();
+
+		if ( $needs_payment ) {
 			$this->process_payment( $request, $payment_result );
 		} else {
 			$this->process_without_payment( $request, $payment_result );
@@ -201,18 +248,12 @@ class CheckoutOrder extends AbstractCartRoute {
 	 * @param \WP_REST_Request $request Full details about the request.
 	 */
 	private function update_billing_address( \WP_REST_Request $request ) {
-		$order    = $this->get_order_or_throw();
 		$customer = wc()->customer;
 
 		// Billing address is a required field.
 		$billing = $request['billing_address'];
 
-		// If shipping address (optional field) was not provided, set it to the given billing address (required field).
-		$shipping = $request['shipping_address'] ?? $billing;
-
-		$order->set_billing_address( $billing );
-		$order->set_shipping_address( $shipping );
-		$this->order_controller->validate_existing_order_before_update( $order );
+		$shipping = $this->order_controller->update_existing_order_addresses( $this->order, $billing, $request['shipping_address'] );
 
 		// Update customer object with validated order addresses.
 		foreach ( $billing as $key => $value ) {
@@ -221,7 +262,8 @@ class CheckoutOrder extends AbstractCartRoute {
 			}
 		}
 
-		foreach ( $shipping as $key => $value ) {
+		// When the order keeps its own shipping address, the customer's shipping follows billing.
+		foreach ( $shipping ?? $billing as $key => $value ) {
 			if ( is_callable( [ $customer, "set_shipping_$key" ] ) ) {
 				$customer->{"set_shipping_$key"}( $value );
 			}
@@ -238,8 +280,9 @@ class CheckoutOrder extends AbstractCartRoute {
 		do_action( 'woocommerce_store_api_checkout_update_customer_from_request', $customer, $request );
 
 		$customer->save();
-		$order->save();
-		$order->calculate_totals();
+		$this->order->save();
+		$this->order->calculate_totals();
+		$this->validate_order_was_saved();
 	}
 
 	/**
@@ -253,7 +296,7 @@ class CheckoutOrder extends AbstractCartRoute {
 		$request_payment_method = wc_clean( wp_unslash( $request['payment_method'] ?? '' ) );
 
 		if ( empty( $request_payment_method ) ) {
-			if ( $this->get_order_or_throw()->needs_payment() ) {
+			if ( $this->order->needs_payment() ) {
 				throw new RouteException(
 					'woocommerce_rest_checkout_missing_payment_method',
 					__( 'No payment method provided.', 'woocommerce' ),
@@ -287,6 +330,6 @@ class CheckoutOrder extends AbstractCartRoute {
 	 * @param \WP_REST_Request $request Request object.
 	 */
 	private function process_customer( \WP_REST_Request $request ) {
-		$this->order_controller->sync_customer_data_with_order( $this->get_order_or_throw() );
+		$this->order_controller->sync_customer_data_with_order( $this->order );
 	}
 }
