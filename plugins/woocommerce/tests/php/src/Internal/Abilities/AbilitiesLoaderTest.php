@@ -1426,6 +1426,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 				'woocommerce/product-term-update',
 				$missing_id + array( 'taxonomy' => 'product_cat' ),
 			),
+			'product-reviews-query'          => array( 'woocommerce/product-reviews-query', array() ),
 			'product-review-update'          => array(
 				'woocommerce/product-review-update',
 				$missing_id + array( 'status' => 'approved' ),
