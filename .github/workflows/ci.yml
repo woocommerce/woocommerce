@@ -81,6 +81,7 @@ jobs:
       needs-changelog-validation: ${{ steps.target-changes.outputs.needs-changelog-validation }}
       needs-markdown-validation:  ${{ steps.target-changes.outputs.needs-markdown-validation }}
       needs-syncpack-validation:  ${{ steps.target-changes.outputs.needs-syncpack-validation }}
+      needs-unused-dependencies-validation: ${{ steps.target-changes.outputs.needs-unused-dependencies-validation }}
       # 'true' when every PR in a merge group was opened by woocommercebot. A merge group
       # event carries no PR author, so later jobs read this to keep release PRs on the
       # release runner group in the merge queue.
@@ -156,6 +157,14 @@ jobs:
               - '.github/workflows/scripts/install-lychee.sh'
             needs-syncpack-validation:
               - '(.syncpackrc)|(package.json)|(pnpm-lock.yaml)|(pnpm-workspace.yaml)|(.nvmrc)'
+            # A dependency goes unused when a package.json changes or when the last import of it is removed.
+            needs-unused-dependencies-validation:
+              - '**/package.json'
+              - 'pnpm-lock.yaml'
+              - 'pnpm-workspace.yaml'
+              - 'knip.config.ts'
+              - '**/*.{js,jsx,mjs,cjs,ts,tsx}'
+              - '.github/workflows/ci.yml'
 
   phpstan:
     needs: 'identify-jobs-to-run'
@@ -649,7 +658,7 @@ jobs:
     name: 'Evaluate Project Job Statuses'
     runs-on: ${{ ( github.event.pull_request.user.login == 'woocommercebot' || needs.identify-jobs-to-run.outputs.release-pr == 'true' ) && fromJSON('{"group":"WooCommerce Release Checks"}') || 'ubuntu-latest' }}
     timeout-minutes: 5
-    needs: [ 'identify-jobs-to-run', 'project-jobs', 'woocommerce-plugin-build-artifact', 'project-lint-jobs', 'project-test-jobs', 'validate-changelog', 'validate-markdown', 'validate-syncpack', 'phpstan' ]
+    needs: [ 'identify-jobs-to-run', 'project-jobs', 'woocommerce-plugin-build-artifact', 'project-lint-jobs', 'project-test-jobs', 'validate-changelog', 'validate-markdown', 'validate-syncpack', 'validate-unused-dependencies', 'phpstan' ]
     # This job must run for all trigger types (not just PRs) so that alert-on-failure can access its outputs
     if: ${{ !cancelled() }}
     outputs:
@@ -799,6 +808,41 @@ jobs:
         if: ${{ !cancelled() && steps.syncpack.outcome == 'failure' }}
         run: |
           echo "Dependency version mismatch detected. This can usually be fixed automatically by updating the dependency version in \`.syncpackrc\` or \`pnpm-workspace.yaml\`, then running: \`pnpm sync-dependencies\`"
+          exit 1
+
+  validate-unused-dependencies:
+    name: 'Validate unused dependencies'
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.identify-jobs-to-run.outputs.needs-unused-dependencies-validation == 'true' }}
+    needs: [ 'identify-jobs-to-run' ]
+    runs-on: ${{ github.event.pull_request.user.login == 'woocommercebot' && fromJSON('{"group":"WooCommerce Release Checks"}') || 'ubuntu-latest' }}
+    timeout-minutes: 10
+    permissions:
+      contents: read
+
+    steps:
+      - uses: 'actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0' # v7.0.0
+        with:
+          persist-credentials: false
+
+      - uses: './.github/actions/setup-woocommerce-monorepo'
+        name: 'Setup - node and pnpm'
+        with:
+          php-version: 'false'
+          pull-package-deps: 'unused-dependencies'
+
+      # Knip loads the config files of the tools it knows about, so it needs every workspace's
+      # dependencies installed. It does not need builds, and lifecycle scripts only add PHP work.
+      - name: 'Setup - install dependencies'
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: 'Validate - unused dependencies'
+        id: knip
+        run: pnpm lint:unused-dependencies
+
+      - name: 'Validate - prompt mitigation on failed validation'
+        if: ${{ !cancelled() && steps.knip.outcome == 'failure' }}
+        run: |
+          echo "A dependency is declared in a package.json but not used. Remove it with \`pnpm remove\`. If Knip is wrong because the dependency is used in a way it can't see, add it to \`hidden\` in \`knip.config.ts\`. Run \`pnpm lint:unused-dependencies\` to check."
           exit 1
 
   validate-changelog:
