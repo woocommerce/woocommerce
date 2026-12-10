@@ -43,6 +43,20 @@ describe( 'SessionManager', () => {
 		jest.useRealTimers();
 	} );
 
+	it( 'rewrites a live session cookie as Lax on the next page view, so a link from another site sends it', () => {
+		document.cookie = `woocommerceanalytics_session=${ encodeURIComponent(
+			JSON.stringify( { session_id: 'd58f2527-b6a6-47e3-a27e-95a574a616de' } )
+		) }; path=/; secure; samesite=strict`;
+		const setCookie = jest.spyOn( Document.prototype, 'cookie', 'set' );
+
+		startPageView();
+
+		expect( setCookie ).toHaveBeenLastCalledWith(
+			expect.stringMatching( /^woocommerceanalytics_session=[^;]+; expires=[^;]+; path=\/; secure; samesite=lax$/ )
+		);
+		expect( readCookie()?.session_id ).toBe( 'd58f2527-b6a6-47e3-a27e-95a574a616de' );
+	} );
+
 	it( 'keeps the session and moves its expiry 30 minutes past each page view', () => {
 		window.wcAnalytics = {
 			trackEndpoint: '',

@@ -79,6 +79,20 @@ describe( 'maybeSetAnonId', () => {
 		expect( anonIdCookies() ).toEqual( [] );
 	} );
 
+	it( 'does not rewrite an existing visitor ID on every page when storage is full', () => {
+		document.cookie = 'tk_ai=existing; path=/';
+		jest.spyOn( Storage.prototype, 'setItem' ).mockImplementation( () => {
+			throw new Error( 'QuotaExceededError' );
+		} );
+		setCookie.mockClear();
+
+		maybeSetAnonId();
+		maybeSetAnonId();
+
+		expect( setCookie ).not.toHaveBeenCalled();
+		expect( anonIdCookies() ).toEqual( [ 'tk_ai=existing' ] );
+	} );
+
 	it( 'does not rewrite an existing visitor ID when storage cannot remember the rewrite', () => {
 		document.cookie = 'tk_ai=existing; path=/';
 		jest.spyOn( Storage.prototype, 'getItem' ).mockImplementation( () => {

@@ -34,12 +34,15 @@ function isRewrittenAsLax(): boolean {
 
 /**
  * Remember that the Lax rewrite ran.
+ *
+ * @return Whether it was stored. When not, as with full storage, the rewrite would run on every page.
  */
-function markRewrittenAsLax(): void {
+function markRewrittenAsLax(): boolean {
 	try {
 		window.localStorage.setItem( LAX_MARKER_KEY, '1' );
+		return true;
 	} catch {
-		// Without storage, the rewrite is skipped next time too.
+		return false;
 	}
 }
 
@@ -55,15 +58,13 @@ export function maybeSetAnonId(): void {
 		return;
 	}
 
-	if ( isRewrittenAsLax() ) {
+	if ( isRewrittenAsLax() || ! markRewrittenAsLax() ) {
 		return;
 	}
 
 	writeAnonId( anonId );
 	// Two `tk_ai` now means the original is on a parent domain, where s.js writes it with no SameSite, which is Lax already.
 	if ( getCookie( 'tk_ai' ) === null ) {
-		document.cookie =
-			'tk_ai=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT';
+		document.cookie = 'tk_ai=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT';
 	}
-	markRewrittenAsLax();
 }
