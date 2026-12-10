@@ -1222,7 +1222,7 @@ A failed row has one of these codes in `code`. The `message` says what to fix.
 | `missing_provider` | The shipment provider cell is blank. |
 | `invalid_tracking_url` | The tracking URL cell is not blank and is not an `http` or `https` URL with a host. |
 | `order_not_found` | No order matches the order number. Trashed orders and checkout drafts are not found. |
-| `invalid_items` | The items cell has no entries, an entry that cannot be read, an item that is not on the order, a SKU that is not on the order or that two line items share, a quantity that is not a whole number above 0, or more than the quantity left to fulfill. |
+| `invalid_items` | The items cell is not blank and has only separators, an entry that cannot be read, an item that is not on the order, a SKU that is not on the order or that two line items share, a quantity that is not a whole number above 0, or more than the quantity left to fulfill. |
 | `store_read_failed` | The order's fulfillments could not be read because of a database error. |
 | `fulfillment_locked` | The `update_existing` option is on and the fulfillment with the row's tracking number is locked. |
 | `no_items` | The row creates a fulfillment with a blank items cell, and the order has nothing left to fulfill. |

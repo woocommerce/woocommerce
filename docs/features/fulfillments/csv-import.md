@@ -86,7 +86,7 @@ Each row is imported on its own. A row that fails does not stop the other rows.
 
 1. The order number, tracking number, and carrier must not be blank. A tracking URL, when given, must be valid.
 2. The importer finds the order.
-3. When an earlier row of the same file with the same order and tracking number was imported or skipped, the row is skipped. The comparison ignores case.
+3. When an earlier row of the same file with the same order and tracking number created or updated a fulfillment, or was skipped as unchanged, the row is skipped as a duplicate. The comparison ignores case.
 4. The importer looks for a fulfillment on the order with the same tracking number, ignoring case.
 5. An items cell that is not blank is checked. A bad items cell fails the row, even when the row would be skipped in step 7.
 6. If no fulfillment is found, the importer creates a fulfilled fulfillment.
@@ -118,7 +118,7 @@ The **Summary** step lists the result of each row with a message. When rows fail
 - The original header and the failed rows as they were in the uploaded file.
 - An extra **Import error** column with the reason for each row.
 
-The file uses the same delimiter as the upload and is saved as UTF-8. A cell that a spreadsheet could run as a formula, such as one that starts with `=`, gets a leading `'`. Fix the rows and import the file again. If you import the whole original file again instead, the rows that were already imported match their fulfillments by tracking number, so they are skipped or updated, not added twice. With **Update existing fulfillments when the tracking number matches** on, those rows overwrite changes made to the fulfillments since the first import.
+The file uses the same delimiter as the upload and is saved as UTF-8. A cell that a spreadsheet could run as a formula, such as one that starts with `=`, gets a leading `'`. Remove that `'` before you import the file again, or it is saved as part of the value. Fix the rows and import the file again. If you import the whole original file again instead, the rows that were already imported match their fulfillments by tracking number, so they are skipped or updated, not added twice. With **Update existing fulfillments when the tracking number matches** on, those rows overwrite changes made to the fulfillments since the first import.
 
 Each failed row has a code. The REST API reference lists [every row failure code](/docs/apis/rest-api/v3/order-fulfillments#row-failure-codes) and when it happens. Two common cases:
 
@@ -129,7 +129,7 @@ Each failed row has a code. The REST API reference lists [every row failure code
 
 - **Chunk size**: each request imports 200 rows by default, and at most 25 while customers are notified, because each notified row can send an email. Change it with the [`woocommerce_fulfillments_csv_importer_chunk_size` filter](./hooks.md#csv-importer-filters).
 - **One import per user**: each user has one import at a time. Uploading a new file replaces the user's earlier import.
-- **Session lifetime**: an import that is not used for one hour expires. Each chunk extends the time. The uploaded file is removed when the import finishes, when the user uploads a new file, or shortly after the import expires.
+- **Session lifetime**: an import that is not used for one hour expires. Each chunk extends the time. The uploaded file is deleted when the import finishes, when the user uploads a new file, or shortly after the import expires. A delete that fails is tried again later.
 - **Multisite**: each site keeps its own imports and uploaded files.
 
 The [REST API reference](/docs/apis/rest-api/v3/order-fulfillments#run-a-fulfillments-import) explains the order lock, how to send a chunk again after a lost response, and what happens when a chunk stops part way.
