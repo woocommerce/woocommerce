@@ -483,54 +483,46 @@ class FeaturesControllerTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox 'declare_compatibility' returns false for invalid feature ids, with a notice naming the feature and the plugin.
+	 * @testdox 'declare_compatibility' returns false for invalid feature ids.
 	 */
 	public function test_declare_compatibility_for_non_existing_feature() {
 		$this->simulate_inside_before_woocommerce_init_hook();
 		Constants::set_constant( 'WP_DEBUG', true );
+		$this->setExpectedIncorrectUsage( 'FeaturesController::declare_compatibility' );
 
-		$function = null;
-		$message  = null;
-		$version  = null;
+		$result = $this->sut->declare_compatibility( 'NON_EXISTING', 'the_plugin' );
+		$this->assertFalse( $result );
+	}
+
+	/**
+	 * @testdox 'declare_compatibility' raises a notice naming an invalid feature id and the plugin, only when WP_DEBUG is on.
+	 */
+	public function test_declare_compatibility_notice_for_non_existing_feature() {
+		$this->simulate_inside_before_woocommerce_init_hook();
+
+		$notices = array();
 
 		$this->register_legacy_proxy_function_mocks(
 			array(
-				'wc_doing_it_wrong' => function ( $f, $m, $v ) use ( &$function, &$message, &$version ) {
-					$function = $f;
-					$message  = $m;
-					$version  = $v;
+				'wc_doing_it_wrong' => function ( $f, $m, $v ) use ( &$notices ) {
+					$notices[] = array( $f, $m, $v );
 				},
 			)
 		);
 
-		$result = $this->sut->declare_compatibility( 'NON_EXISTING', 'the_plugin' );
-		$this->assertFalse( $result );
+		Constants::set_constant( 'WP_DEBUG', false );
+		$this->assertFalse( $this->sut->declare_compatibility( 'NON_EXISTING', 'the_plugin' ) );
+		$this->assertSame( array(), $notices );
 
+		Constants::set_constant( 'WP_DEBUG', true );
+		$this->assertFalse( $this->sut->declare_compatibility( 'NON_EXISTING', 'the_plugin' ) );
+		$this->assertCount( 1, $notices );
+
+		list( $function, $message, $version ) = $notices[0];
 		$this->assertSame( 'FeaturesController::declare_compatibility', $function );
 		$this->assertStringContainsString( 'unknown feature "NON_EXISTING"', $message );
 		$this->assertStringContainsString( 'The plugin "the_plugin"', $message );
 		$this->assertSame( '11.5.0', $version );
-	}
-
-	/**
-	 * @testdox 'declare_compatibility' raises no notice for invalid feature ids when WP_DEBUG is off.
-	 */
-	public function test_declare_compatibility_for_non_existing_feature_without_wp_debug() {
-		$this->simulate_inside_before_woocommerce_init_hook();
-		Constants::set_constant( 'WP_DEBUG', false );
-
-		$notice_raised = false;
-
-		$this->register_legacy_proxy_function_mocks(
-			array(
-				'wc_doing_it_wrong' => function () use ( &$notice_raised ) {
-					$notice_raised = true;
-				},
-			)
-		);
-
-		$this->assertFalse( $this->sut->declare_compatibility( 'NON_EXISTING', 'the_plugin' ) );
-		$this->assertFalse( $notice_raised );
 	}
 
 	/**
