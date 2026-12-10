@@ -216,3 +216,23 @@ if ( ! function_exists( 'is_shop' ) ) {
 		return (bool) $wc_is_shop;
 	}
 }
+
+/**
+ * Whether is_product() reports a single product page.
+ *
+ * @var bool
+ */
+global $wc_is_product;
+$wc_is_product = false;
+
+if ( ! function_exists( 'is_product' ) ) {
+	/**
+	 * Mock is_product function.
+	 *
+	 * @return bool The `$wc_is_product` global.
+	 */
+	function is_product() {
+		global $wc_is_product;
+		return (bool) $wc_is_product;
+	}
+}

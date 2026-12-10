@@ -8,6 +8,7 @@
 namespace Automattic\Woocommerce_Analytics;
 
 use Automattic\Jetpack\Constants;
+use Automattic\WooCommerce\Internal\ComingSoon\ComingSoonRequestHandler;
 use WC_Order;
 use WC_Product;
 
@@ -19,6 +20,13 @@ class Universal {
 	 * Trait to handle common analytics functions.
 	 */
 	use Woo_Analytics_Trait;
+
+	/**
+	 * Products the template hook queued a product_view for in this request.
+	 *
+	 * @var int[]
+	 */
+	private $viewed_product_ids = array();
 
 	/**
 	 * Constructor.
@@ -58,6 +66,7 @@ class Universal {
 
 		// single product page view.
 		add_action( 'woocommerce_after_single_product', array( $this, 'capture_product_view' ) );
+		add_action( 'wp_footer', array( $this, 'capture_product_page_view' ), 11 );
 
 		// order confirmed page view
 		add_action( 'woocommerce_thankyou', array( $this, 'capture_order_confirmation_view' ), 10, 1 );
@@ -673,11 +682,54 @@ class Universal {
 			return;
 		}
 
+		$this->viewed_product_ids[] = $product->get_id();
+
 		$this->enqueue_event(
 			'product_view',
 			array(),
 			$product->get_id()
 		);
+	}
+
+	/**
+	 * Track a single product page view whose template never ran woocommerce_after_single_product,
+	 * as page builder templates often do not.
+	 */
+	public function capture_product_page_view() {
+		if ( ! is_product() ) {
+			return;
+		}
+
+		if ( $this->is_showing_coming_soon() ) {
+			return;
+		}
+
+		// The global $product may point at the last related or upsell product by now.
+		$product_id = get_queried_object_id();
+		if ( ! $product_id || in_array( $product_id, $this->viewed_product_ids, true ) ) {
+			return;
+		}
+
+		// The classic template shows only the password form, and runs no hook, for a protected product.
+		if ( post_password_required( $product_id ) ) {
+			return;
+		}
+
+		$this->enqueue_event( 'product_view', array(), $product_id );
+	}
+
+	/**
+	 * Whether this request shows the coming soon page, which keeps the product query but hides the product.
+	 *
+	 * @return bool
+	 */
+	private function is_showing_coming_soon() {
+		// WooCommerce 11.4+ decides per request, so admins and private link visitors still see the product.
+		if ( method_exists( ComingSoonRequestHandler::class, 'is_showing_coming_soon' ) ) {
+			return ComingSoonRequestHandler::is_showing_coming_soon();
+		}
+
+		return 'yes' === get_option( 'woocommerce_coming_soon' );
 	}
 
 	/**
