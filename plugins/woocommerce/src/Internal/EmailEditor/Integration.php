@@ -325,6 +325,7 @@ class Integration {
 	/**
 	 * In plugin mode the post editor writes `post.php?post=<template post ID>` into the address bar once
 	 * a template is saved, and post.php rejects templates. Send that link to the email template page.
+	 * Remove once the minimum supported WordPress version includes https://github.com/WordPress/gutenberg/pull/79742.
 	 *
 	 * @internal
 	 */
