@@ -10,7 +10,6 @@ use Automattic\WooCommerce\Blocks\Utils\ProductDescriptionUtils;
 use Automattic\WooCommerce\Enums\ProductStockStatus;
 use Automattic\WooCommerce\Enums\StockDisplayFormat;
 use Automattic\WooCommerce\Enums\TaxDisplayMode;
-use Automattic\WooCommerce\Internal\Tax\InclusiveTaxSplit;
 
 /**
  * ProductSchema class.
@@ -1009,9 +1008,9 @@ class ProductSchema extends AbstractSchema {
 			$sale_price    = $product->is_on_sale() ? $product->get_sale_price() : '';
 		}
 
-		$prices['price']         = $this->prepare_money_response( $price_function( $product ), $price_decimals );
-		$prices['regular_price'] = $this->prepare_money_response( $price_function( $product, [ 'price' => $regular_price ] ), $price_decimals );
-		$prices['sale_price']    = $this->prepare_money_response( $price_function( $product, [ 'price' => $sale_price ] ), $price_decimals );
+		$prices['price']         = $this->prepare_money_response( $price_function( $product, [ 'round_tax' => true ] ), $price_decimals );
+		$prices['regular_price'] = $this->prepare_money_response( $price_function( $product, [ 'price' => $regular_price ] + [ 'round_tax' => true ] ), $price_decimals );
+		$prices['sale_price']    = $this->prepare_money_response( $price_function( $product, [ 'price' => $sale_price ] + [ 'round_tax' => true ] ), $price_decimals );
 		$prices['price_range']   = $this->get_price_range( $product, $tax_display_mode );
 
 		return $this->prepare_currency_response( $prices );
@@ -1034,7 +1033,7 @@ class ProductSchema extends AbstractSchema {
 	 * @return callable Function that returns the price.
 	 */
 	protected function get_price_function_from_tax_display_mode( $tax_display_mode ) {
-		return TaxDisplayMode::INCLUSIVE === $tax_display_mode ? 'wc_get_price_including_tax' : array( InclusiveTaxSplit::class, 'get_price_excluding_tax' );
+		return TaxDisplayMode::INCLUSIVE === $tax_display_mode ? 'wc_get_price_including_tax' : 'wc_get_price_excluding_tax';
 	}
 
 	/**
@@ -1060,11 +1059,11 @@ class ProductSchema extends AbstractSchema {
 
 		if ( $product->is_type( ProductType::GROUPED ) ) {
 			$children       = $product->get_visible_children();
-			$price_function = $this->get_price_function_from_tax_display_mode( $tax_display_mode );
+			$price_function = TaxDisplayMode::INCLUSIVE === $tax_display_mode ? 'wc_get_price_including_tax' : 'wc_get_price_excluding_tax';
 
 			foreach ( $children as $child ) {
 				if ( '' !== $child->get_price() ) {
-					$child_prices[] = $price_function( $child );
+					$child_prices[] = $price_function( $child, [ 'round_tax' => true ] );
 				}
 			}
 

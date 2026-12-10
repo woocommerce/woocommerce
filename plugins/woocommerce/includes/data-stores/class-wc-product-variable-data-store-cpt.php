@@ -10,7 +10,6 @@ use Automattic\WooCommerce\Enums\ProductStockStatus;
 use Automattic\WooCommerce\Enums\TaxDisplayMode;
 use Automattic\WooCommerce\Internal\Caches\ProductVersionStringInvalidator;
 use Automattic\WooCommerce\Internal\Utilities\ProductUtil;
-use Automattic\WooCommerce\Internal\Tax\InclusiveTaxSplit;
 use Automattic\WooCommerce\Utilities\CallbackUtil;
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -503,9 +502,9 @@ class WC_Product_Variable_Data_Store_CPT extends WC_Product_Data_Store_CPT imple
 							$regular_price = '' === $regular_price ? '' : wc_get_price_including_tax( $variation, array( 'price' => $regular_price ) );
 							$sale_price    = '' === $sale_price ? '' : wc_get_price_including_tax( $variation, array( 'price' => $sale_price ) );
 						} else {
-							$price         = '' === $price ? '' : InclusiveTaxSplit::get_price_excluding_tax( $variation, array( 'price' => $price ) );
-							$regular_price = '' === $regular_price ? '' : InclusiveTaxSplit::get_price_excluding_tax( $variation, array( 'price' => $regular_price ) );
-							$sale_price    = '' === $sale_price ? '' : InclusiveTaxSplit::get_price_excluding_tax( $variation, array( 'price' => $sale_price ) );
+							$price         = '' === $price ? '' : wc_get_price_excluding_tax( $variation, array( 'price' => $price ) + array( 'round_tax' => true ) );
+							$regular_price = '' === $regular_price ? '' : wc_get_price_excluding_tax( $variation, array( 'price' => $regular_price ) + array( 'round_tax' => true ) );
+							$sale_price    = '' === $sale_price ? '' : wc_get_price_excluding_tax( $variation, array( 'price' => $sale_price ) + array( 'round_tax' => true ) );
 						}
 
 						$display_prices_array['price'][ $variation_id ]         = wc_format_decimal( $price, $price_decimals );

@@ -15,7 +15,6 @@ use Automattic\WooCommerce\Enums\ProductType;
 use Automattic\WooCommerce\Enums\TaxDisplayMode;
 use Automattic\WooCommerce\Internal\ProductVariations\SelectedVariationName;
 use Automattic\WooCommerce\Internal\ProductVariations\VariationMatcher;
-use Automattic\WooCommerce\Internal\Tax\InclusiveTaxSplit;
 use Automattic\WooCommerce\Internal\Tax\TaxRateDataStore;
 use Automattic\WooCommerce\StoreApi\Utilities\LocalPickupUtils;
 use Automattic\WooCommerce\Utilities\DiscountsUtil;
@@ -2455,7 +2454,7 @@ class WC_Cart extends WC_Legacy_Cart {
 		if ( $this->display_prices_including_tax() ) {
 			$product_price = wc_get_price_including_tax( $product );
 		} else {
-			$product_price = InclusiveTaxSplit::get_price_excluding_tax( $product );
+			$product_price = wc_get_price_excluding_tax( $product, array( 'round_tax' => true ) );
 		}
 		return apply_filters( 'woocommerce_cart_product_price', wc_price( $product_price ), $product );
 	}
@@ -2484,7 +2483,7 @@ class WC_Cart extends WC_Legacy_Cart {
 					$product_subtotal .= ' <small class="tax_label">' . WC()->countries->inc_tax_or_vat() . '</small>';
 				}
 			} else {
-				$row_price        = InclusiveTaxSplit::get_price_excluding_tax( $product, array( 'qty' => $quantity ) );
+				$row_price        = wc_get_price_excluding_tax( $product, array( 'qty' => $quantity ) + array( 'round_tax' => true ) );
 				$product_subtotal = wc_price( $row_price );
 
 				if ( wc_prices_include_tax() && $this->get_subtotal_tax() > 0 ) {

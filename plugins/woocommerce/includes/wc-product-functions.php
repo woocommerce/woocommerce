@@ -1635,9 +1635,13 @@ function wc_get_price_including_tax( $product, $args = array() ) {
 /**
  * For a given product, and optionally price/qty, work out the price with tax excluded, based on store settings.
  *
+ * Set `$args['round_tax']` to get the price the cart charges: each tax in the price is rounded before it is taken off,
+ * so £9.99 with 20% tax is £8.32, not £8.325. It has no effect when tax is rounded at subtotal level.
+ *
  * @since  3.0.0
+ * @since  11.5.0 Added the `round_tax` argument.
  * @param  WC_Product $product WC_Product object.
- * @param  array      $args Optional quantity, price, order, and tax location arguments.
+ * @param  array      $args Optional quantity, price, order, tax location, and round_tax arguments.
  * @return float|string Price with tax excluded, or an empty string if price calculation failed.
  */
 function wc_get_price_excluding_tax( $product, $args = array() ) {
@@ -1648,8 +1652,9 @@ function wc_get_price_excluding_tax( $product, $args = array() ) {
 	$args = wp_parse_args(
 		$args,
 		array(
-			'qty'   => '',
-			'price' => '',
+			'qty'       => '',
+			'price'     => '',
+			'round_tax' => false,
 		)
 	);
 
@@ -1666,6 +1671,10 @@ function wc_get_price_excluding_tax( $product, $args = array() ) {
 		$tax_rates    = InclusiveTaxSplit::get_product_tax_rates( $product, $args );
 		$remove_taxes = WC_Tax::calc_tax( $line_price, $tax_rates, true );
 		$return_price = $line_price - array_sum( $remove_taxes ); // Unrounded since we're dealing with tax inclusive prices. Matches logic in cart-totals class. @see adjust_non_base_location_price.
+
+		if ( $args['round_tax'] && 'yes' !== get_option( 'woocommerce_tax_round_at_subtotal' ) ) {
+			$return_price = InclusiveTaxSplit::split( NumberUtil::round_amount( $line_price, wc_get_price_decimals() ), $tax_rates, wc_get_price_decimals() )[0];
+		}
 	} else {
 		$return_price = $line_price;
 	}
@@ -1718,11 +1727,12 @@ function wc_get_price_to_display( $product, $args = array() ) {
 				'price' => $price,
 			)
 		) :
-		InclusiveTaxSplit::get_price_excluding_tax(
+		wc_get_price_excluding_tax(
 			$product,
 			array(
-				'qty'   => $qty,
-				'price' => $price,
+				'qty'       => $qty,
+				'price'     => $price,
+				'round_tax' => true,
 			)
 		);
 }
