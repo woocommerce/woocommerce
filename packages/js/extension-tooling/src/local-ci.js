@@ -100,14 +100,14 @@ function plan( args ) {
 		output( 'bash', [ path.join( __dirname, '../bin/woo-config.sh' ) ] )
 	);
 	const jobs = [];
-	const add = ( name, type, options = {} ) =>
+	const add = ( name, type, { phpVersion, ...options } = {} ) =>
 		jobs.push( {
 			name: `CI / ${ name }`,
 			project: slug,
 			type,
 			command: JSON.stringify( { type, ...options } ),
 			path: '.',
-			phpVersion: options.phpVersion,
+			phpVersion,
 		} );
 
 	add( 'Spelling / Check for typos', 'spelling' );
@@ -151,37 +151,36 @@ function checkVersion( executable, actual, expected ) {
 	}
 }
 
-function run( args ) {
-	if ( args.length !== 1 ) {
+function execute( program, args, overrides = {} ) {
+	const { error, status, signal } = spawnSync( program, args, {
+		stdio: 'inherit',
+		env: { ...process.env, CI: 'true', ...overrides },
+	} );
+	if ( error ) {
+		throw error;
+	}
+	if ( status !== 0 ) {
 		throw new Error(
-			'Usage: woo-extension-tooling local-ci-run <planned command>'
+			`${ program } exited with ${ signal ?? `status ${ status }` }.`
 		);
 	}
-	const { type, phpVersion, baseSHA, frontend, docs, jsTests } = JSON.parse(
-		args[ 0 ]
-	);
-	const env = { ...process.env, CI: 'true' };
-	const exec = ( program, ...argv ) => {
-		const { error, status, signal } = spawnSync( program, argv, {
-			stdio: 'inherit',
-			env,
-		} );
-		if ( error ) {
-			throw error;
-		}
-		if ( status !== 0 ) {
-			throw new Error(
-				`${ program } exited with ${ signal ?? `status ${ status }` }.`
-			);
-		}
-	};
+}
+
+function prepare( args ) {
+	const [ type, phpVersion ] = args;
+	const needsPHP = [ 'php-lint', 'php-isolated', 'phpstan' ].includes( type );
+	if ( args.length !== ( needsPHP ? 2 : 1 ) ) {
+		throw new Error(
+			'Usage: woo-extension-tooling local-ci-prepare <job type> [PHP version]'
+		);
+	}
 	const install = [
 		'install',
 		'--prefer-dist',
 		'--no-progress',
 		'--no-interaction',
 	];
-	if ( [ 'php-lint', 'php-isolated', 'phpstan' ].includes( type ) ) {
+	if ( needsPHP ) {
 		checkVersion(
 			'PHP',
 			output( 'php', [
@@ -194,39 +193,12 @@ function run( args ) {
 
 	switch ( type ) {
 		case 'php-lint':
-			if ( ! baseSHA ) {
-				throw new Error(
-					'PHP coding standards require a planned base SHA.'
-				);
-			}
-			verifyBase( baseSHA );
-			exec(
-				'composer',
-				'validate',
-				'--no-check-all',
-				'--no-check-publish'
-			);
-			exec(
-				'composer',
-				...install,
-				'--no-ansi',
-				'--optimize-autoloader'
-			);
-			env.PATH = `${ path.resolve( 'vendor/bin' ) }${ path.delimiter }${ env.PATH }`;
-			env.BASE_REF = baseSHA;
-			exec( 'composer', 'check:php' );
-			if ( fs.existsSync( 'bin/hooks/php-lint.sh' ) ) {
-				exec( 'bash', 'bin/hooks/php-lint.sh' );
-			}
-			break;
 		case 'php-isolated':
-			exec(
-				'composer',
+			execute( 'composer', [
 				...install,
 				'--no-ansi',
-				'--optimize-autoloader'
-			);
-			exec( 'composer', 'run', 'test:php:isolated' );
+				'--optimize-autoloader',
+			] );
 			break;
 		case 'phpstan': {
 			if ( ! usesPublicStubs() ) {
@@ -235,19 +207,13 @@ function run( args ) {
 				);
 			}
 			if ( fs.existsSync( `${ stubs }/composer.json` ) ) {
-				exec(
-					'composer',
+				execute( 'composer', [
 					...install,
 					'--no-scripts',
-					`--working-dir=${ stubs }`
-				);
+					`--working-dir=${ stubs }`,
+				] );
 			}
-			exec( 'composer', ...install );
-			const pins = `${ stubs }/vendor/woocommerce/php-stubs/check-pins.php`;
-			if ( fs.existsSync( pins ) ) {
-				exec( 'php', pins );
-			}
-			exec( 'composer', 'phpstan' );
+			execute( 'composer', install );
 			break;
 		}
 		case 'js': {
@@ -260,16 +226,11 @@ function run( args ) {
 			)?.[ 1 ];
 			checkVersion( 'Node.js', process.versions.node, node );
 			checkVersion( 'pnpm', output( 'pnpm', [ '--version' ] ), pnpm );
-			exec( 'pnpm', 'install', '--frozen-lockfile', '--ignore-scripts' );
-			if ( frontend ) {
-				exec( 'pnpm', 'run', 'check:js' );
-			}
-			if ( docs ) {
-				exec( 'pnpm', 'run', 'lint:md:docs' );
-			}
-			if ( jsTests ) {
-				exec( 'pnpm', 'run', 'test:js' );
-			}
+			execute( 'pnpm', [
+				'install',
+				'--frozen-lockfile',
+				'--ignore-scripts',
+			] );
 			break;
 		}
 		case 'spelling':
@@ -278,11 +239,70 @@ function run( args ) {
 				output( 'typos', [ '--version' ] ).split( /\s+/ )[ 1 ],
 				typosVersion
 			);
-			exec( 'typos', '.', '--config', './.github/typos.toml' );
 			break;
 		default:
 			throw new Error( `Unknown local CI job type: ${ type }` );
 	}
 }
 
-module.exports = { plan, run };
+function run( args ) {
+	if ( args.length !== 1 ) {
+		throw new Error(
+			'Usage: woo-extension-tooling local-ci-run <planned command>'
+		);
+	}
+	const { type, baseSHA, frontend, docs, jsTests } = JSON.parse( args[ 0 ] );
+	switch ( type ) {
+		case 'php-lint': {
+			if ( ! baseSHA ) {
+				throw new Error(
+					'PHP coding standards require a planned base SHA.'
+				);
+			}
+			verifyBase( baseSHA );
+			execute( 'composer', [
+				'validate',
+				'--no-check-all',
+				'--no-check-publish',
+			] );
+			const env = {
+				PATH: `${ path.resolve( 'vendor/bin' ) }${ path.delimiter }${ process.env.PATH }`,
+				BASE_REF: baseSHA,
+			};
+			execute( 'composer', [ 'check:php' ], env );
+			if ( fs.existsSync( 'bin/hooks/php-lint.sh' ) ) {
+				execute( 'bash', [ 'bin/hooks/php-lint.sh' ], env );
+			}
+			break;
+		}
+		case 'php-isolated':
+			execute( 'composer', [ 'run', 'test:php:isolated' ] );
+			break;
+		case 'phpstan': {
+			const pins = `${ stubs }/vendor/woocommerce/php-stubs/check-pins.php`;
+			if ( fs.existsSync( pins ) ) {
+				execute( 'php', [ pins ] );
+			}
+			execute( 'composer', [ 'phpstan' ] );
+			break;
+		}
+		case 'js':
+			if ( frontend ) {
+				execute( 'pnpm', [ 'run', 'check:js' ] );
+			}
+			if ( docs ) {
+				execute( 'pnpm', [ 'run', 'lint:md:docs' ] );
+			}
+			if ( jsTests ) {
+				execute( 'pnpm', [ 'run', 'test:js' ] );
+			}
+			break;
+		case 'spelling':
+			execute( 'typos', [ '.', '--config', './.github/typos.toml' ] );
+			break;
+		default:
+			throw new Error( `Unknown local CI job type: ${ type }` );
+	}
+}
+
+module.exports = { plan, prepare, run };

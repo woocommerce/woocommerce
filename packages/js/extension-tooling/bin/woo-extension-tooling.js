@@ -17,14 +17,17 @@ const commands = [
 	'phpcs-baseline',
 ];
 const [ command, ...args ] = process.argv.slice( 2 );
+const localCiCommands = [ 'local-ci-plan', 'local-ci-prepare', 'local-ci-run' ];
 
-if ( command === 'local-ci-plan' || command === 'local-ci-run' ) {
+if ( localCiCommands.includes( command ) ) {
 	const localCi = require( '../src/local-ci' );
 	try {
 		if ( command === 'local-ci-plan' ) {
 			process.stdout.write(
 				JSON.stringify( localCi.plan( args ) ) + '\n'
 			);
+		} else if ( command === 'local-ci-prepare' ) {
+			localCi.prepare( args );
 		} else {
 			localCi.run( args );
 		}
@@ -49,8 +52,7 @@ if ( command === 'local-ci-plan' || command === 'local-ci-run' ) {
 } else {
 	const output = `Usage: woo-extension-tooling <${ [
 		...commands,
-		'local-ci-plan',
-		'local-ci-run',
+		...localCiCommands,
 	].join( ' | ' ) }> [args]\n`;
 	if ( ! command || command === '--help' || command === '-h' ) {
 		process.stdout.write( output );

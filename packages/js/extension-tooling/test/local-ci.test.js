@@ -256,7 +256,7 @@ for ( const [ label, jsTests, jsCoverage, expected ] of [
 	} );
 }
 
-test( 'applies the planned JS steps in CI order without argument interpolation', ( context ) => {
+test( 'prepares JavaScript dependencies separately from the planned checks', ( context ) => {
 	const { directory, base } = plugin( context, {
 		capabilities: { jsTests: true },
 		jsCoverage: false,
@@ -272,13 +272,24 @@ test( 'applies the planned JS steps in CI order without argument interpolation',
 	);
 	fs.chmodSync( path.join( bin, 'pnpm' ), 0o755 );
 	const job = plan( directory, base ).find( ( item ) => item.name === js );
+	const env = { PATH: `${ bin }${ path.delimiter }${ process.env.PATH }` };
+	const prepared = command(
+		directory,
+		process.execPath,
+		[ cli, 'local-ci-prepare', job.type ],
+		env
+	);
+	assert.equal( prepared.status, 0, prepared.stderr );
+	assert.equal(
+		fs.readFileSync( path.join( directory, 'calls.log' ), 'utf8' ),
+		'true install --frozen-lockfile --ignore-scripts\n'
+	);
+
 	const result = command(
 		directory,
 		process.execPath,
 		[ cli, 'local-ci-run', job.command ],
-		{
-			PATH: `${ bin }${ path.delimiter }${ process.env.PATH }`,
-		}
+		env
 	);
 	assert.equal( result.status, 0, result.stderr );
 	assert.equal(
@@ -293,7 +304,7 @@ test( 'applies the planned JS steps in CI order without argument interpolation',
 	);
 } );
 
-test( 'runs the PHP gate against its planned base and rejects a different PHP version', ( context ) => {
+test( 'checks the PHP toolchain and installs before running the PHP gate', ( context ) => {
 	const { directory, base } = plugin( context );
 	write( directory, 'plugin.php', '<?php\n' );
 	write( directory, 'bin/hooks/php-lint.sh', 'echo hook >> calls.log\n' );
@@ -306,23 +317,38 @@ test( 'runs the PHP gate against its planned base and rejects a different PHP ve
 	write(
 		directory,
 		'test-bin/composer',
-		'#!/bin/sh\nprintf "%s %s\\n" "$BASE_REF" "$*" >> calls.log\n'
+		'#!/bin/sh\nprintf "%s %s\\n" "$BASE_REF" "$*" >> calls.log\nif [ "$1" = install ] && [ -n "$FAIL_INSTALL" ]; then exit 2; fi\n'
 	);
 	for ( const name of [ 'php', 'composer' ] ) {
 		fs.chmodSync( path.join( bin, name ), 0o755 );
 	}
-	const args = [ cli, 'local-ci-run', job.command ];
+	const prepare = [ cli, 'local-ci-prepare', job.type, job.phpVersion ];
+	const check = [ cli, 'local-ci-run', job.command ];
 	const env = {
 		PATH: `${ bin }${ path.delimiter }${ process.env.PATH }`,
 		BASE_REF: '',
 	};
-	let result = command( directory, process.execPath, args, {
+	let result = command( directory, process.execPath, prepare, {
 		...env,
 		FAKE_PHP: '8.3',
 	} );
 	assert.equal( result.status, 1 );
 	assert.match( result.stderr, /Expected PHP 8\.4, got 8\.3/ );
 	assert.ok( ! fs.existsSync( path.join( directory, 'calls.log' ) ) );
+
+	result = command( directory, process.execPath, prepare, {
+		...env,
+		FAKE_PHP: '8.4',
+		FAIL_INSTALL: 'yes',
+	} );
+	assert.equal( result.status, 1 );
+	assert.match( result.stderr, /composer exited with status 2/ );
+	const log = path.join( directory, 'calls.log' );
+	assert.equal(
+		fs.readFileSync( log, 'utf8' ),
+		' install --prefer-dist --no-progress --no-interaction --no-ansi --optimize-autoloader\n'
+	);
+	fs.unlinkSync( log );
 
 	const noBase = plan( directory ).find(
 		( item ) => item.type === 'php-lint'
@@ -337,9 +363,14 @@ test( 'runs the PHP gate against its planned base and rejects a different PHP ve
 	assert.match( result.stderr, /require a planned base SHA/ );
 	assert.ok( ! fs.existsSync( path.join( directory, 'calls.log' ) ) );
 
-	result = command( directory, process.execPath, args, {
+	result = command( directory, process.execPath, prepare, {
 		...env,
 		FAKE_PHP: '8.4',
+	} );
+	assert.equal( result.status, 0, result.stderr );
+	result = command( directory, process.execPath, check, {
+		...env,
+		FAKE_PHP: '8.3',
 	} );
 	assert.equal( result.status, 0, result.stderr );
 	assert.deepEqual(
@@ -348,8 +379,8 @@ test( 'runs the PHP gate against its planned base and rejects a different PHP ve
 			.trimEnd()
 			.split( '\n' ),
 		[
-			' validate --no-check-all --no-check-publish',
 			' install --prefer-dist --no-progress --no-interaction --no-ansi --optimize-autoloader',
+			' validate --no-check-all --no-check-publish',
 			`${ base } check:php`,
 			'hook',
 		]

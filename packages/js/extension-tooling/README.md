@@ -68,7 +68,11 @@ The shared PR workflows and `gh local-ci` use the same job names. From the exten
 
 Use a flat list of glob strings for each of the `php`, `frontend`, `docs`, and `workflows` path filter categories. A YAML alias can stand for a whole list. Nested lists and status-qualified patterns such as `added|modified` leave the checks to GitHub Actions.
 
-Use the JSON output format in `.github/local-ci.json`. Each job has `name`, `type`, `project`, `path`, and `command`, plus `phpVersion` for jobs that require PHP. Map `phpVersion` to `/phpVersion` in `plan.fields.attributes` and match it in the rules for each PHP runtime. Pass the planner's `{command}` as one argument to `woo-extension-tooling local-ci-run` using array-form commands. Put jobs that install Composer dependencies in the same `serial` group so they do not install to the same vendor directory concurrently.
+Use the JSON output format in `.github/local-ci.json`. Each job has `name`, `type`, `project`, `path`, and `command`, plus `phpVersion` for jobs that require PHP. Map `phpVersion` to `/phpVersion` in `plan.fields.attributes` and match it in the rules for each PHP runtime.
+
+Put `woo-extension-tooling local-ci-prepare <job-type> [PHP version]` in each rule's `prepare.steps`. For example, the coding standards rule for PHP 8.4 calls `local-ci-prepare php-lint 8.4`. Preparation checks the toolchain and installs dependencies. If it fails, `gh local-ci` lets GitHub Actions run the checks. Set each rule's `run` to an array that passes the planner's `{command}` as one argument to `woo-extension-tooling local-ci-run`.
+
+The planner emits `.` for the project path. For a standalone extension, this makes preparation run for every push so it checks the current toolchain and dependency files. Package managers can still reuse cached downloads. Composer rules sharing one checkout must use the same locked dependencies and compatible install hooks because every rule prepares before any job runs.
 
 Enable a rule only when its job environment has the required tools, using a pinned Docker image for PHP matrices with different versions. JavaScript uses the extension's Node and pnpm pins. Spelling requires typos 1.51.1. PHPStan jobs that use private stubs stay in Actions.
 
