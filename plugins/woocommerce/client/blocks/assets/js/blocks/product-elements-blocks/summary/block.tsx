@@ -55,7 +55,6 @@ const getSource = (
 
 const Block = ( props: BlockProps ): JSX.Element | null => {
 	const {
-		className,
 		showDescriptionIfEmpty: showDescriptionIfEmptyAttr,
 		summaryLength: summaryLengthAttr,
 		showLink: showLinkAttr,
@@ -95,16 +94,9 @@ const Block = ( props: BlockProps ): JSX.Element | null => {
 	const source = product ? getSource( product, showDescriptionIfEmpty ) : '';
 	const maxLength = summaryLength || Infinity;
 
-	// The editor and the store put the summary class and the block styles on
-	// the block wrapper. Only the legacy All Products block needs the class here.
-	const summaryClassName = isDescendantOfAllProducts
-		? 'wc-block-components-product-summary'
-		: undefined;
-	const ownClassName = isDescendantOfAllProducts ? className : undefined;
-
 	if ( isDescendentOfSingleProductTemplate ) {
 		return (
-			<div className={ summaryClassName }>
+			<div>
 				<p>
 					{ __(
 						'This block displays the product summary and all its customizations.',
@@ -118,7 +110,7 @@ const Block = ( props: BlockProps ): JSX.Element | null => {
 	if ( ! product ) {
 		return (
 			<div
-				className={ clsx( ownClassName, summaryClassName, {
+				className={ clsx( {
 					'wp-block-woocommerce-product-summary':
 						isDescendantOfAllProducts,
 					[ `${ parentClassName }__product-summary` ]:
@@ -130,7 +122,7 @@ const Block = ( props: BlockProps ): JSX.Element | null => {
 
 	if ( ! source ) {
 		return isDescendantOfAllProducts ? null : (
-			<div className={ summaryClassName }>
+			<div>
 				<p>{ __( 'No product summary to show.', 'woocommerce' ) }</p>
 			</div>
 		);
@@ -139,7 +131,7 @@ const Block = ( props: BlockProps ): JSX.Element | null => {
 	return (
 		<>
 			<Summary
-				className={ clsx( ownClassName, summaryClassName, {
+				className={ clsx( {
 					'wp-block-woocommerce-product-summary':
 						isDescendantOfAllProducts,
 					[ `${ parentClassName }__product-summary` ]:
