@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Stop pre-filling the store's state at checkout for customers whose billing country is not the store's country.
