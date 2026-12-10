@@ -151,6 +151,28 @@ class AccountCreatedConfirmationTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox The download notice explains how to set a password, only for an order whose new account is unverified.
+	 */
+	public function test_get_download_notice_only_for_unverified_account(): void {
+		wp_set_current_user( 0 );
+		$unverified_accounts = wc_get_container()->get( UnverifiedAccounts::class );
+		$customer_id         = $unverified_accounts->create_account( 'download-new@example.test' );
+		$new_order           = wc_create_order( array( 'customer_id' => $customer_id ) );
+		$unverified_accounts->link_order_to_account( $new_order, $customer_id );
+		$new_order->save();
+		$new_link = '<a href="' . esc_url( wc_lostpassword_url() ) . '">';
+
+		$this->assertSame(
+			'To download your files, set your password first. We emailed you a link when you created your account. Didn’t receive it? ' . $new_link . 'Get a new link</a>',
+			$this->sut->get_download_notice( $new_order )
+		);
+		$this->assertSame( '', $this->sut->get_download_notice( wc_create_order() ), 'A guest order has no new account.' );
+
+		$this->email->enabled = 'no';
+		$this->assertSame( 'To download your files, ' . $new_link . 'get a link to set your password</a>.', $this->sut->get_download_notice( $new_order ), 'No email is sent, so the shopper should not wait for one.' );
+	}
+
+	/**
 	 * Capture the confirmation output for the order received page.
 	 *
 	 * @param int $order_id Order ID.

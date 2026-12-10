@@ -1,6 +1,7 @@
 <?php
 
 use Automattic\WooCommerce\Enums\OrderStatus;
+use Automattic\WooCommerce\Internal\Customers\UnverifiedAccounts;
 use Automattic\WooCommerce\Internal\ProductDownloads\ApprovedDirectories\Register as Approved_Directories;
 
 /**
@@ -1008,6 +1009,55 @@ class WC_Download_Handler_Tests extends \WC_Unit_Test_Case {
 		$this->assertArrayHasKey( 'email', $query_args, 'The current email download URL should contain an email argument.' );
 		$this->assertArrayNotHasKey( 'uid', $query_args, 'The email download URL should exercise the email authorization path.' );
 		$this->assert_download_url_is_authorized( $download_url );
+	}
+
+	/**
+	 * @testdox When downloads require login, a download from an unverified account's order explains how to set a password.
+	 */
+	public function test_download_product_explains_how_to_set_password_for_unverified_account(): void {
+		update_option( 'woocommerce_downloads_require_login', 'yes' );
+		wp_set_current_user( 0 );
+		$unverified_accounts = wc_get_container()->get( UnverifiedAccounts::class );
+		$customer_id         = $unverified_accounts->create_account( 'download-handler-new@example.test' );
+		$product             = WC_Helper_Product::create_downloadable_product(
+			array(
+				array(
+					'name' => 'Protected download',
+					'file' => $this->woocommerce_upload_url( 'protected-download.pdf' ),
+				),
+			)
+		);
+		$order               = WC_Helper_Order::create_order( $customer_id, $product );
+		$unverified_accounts->link_order_to_account( $order, $customer_id );
+		$order->set_status( OrderStatus::COMPLETED );
+		$order->save();
+
+		$download_key = current( array_keys( $product->get_downloads() ) );
+		$download_url = current( $order->get_items() )->get_item_download_url( $download_key );
+		$redirect     = function ( $location ) {
+			throw new RuntimeException( $location );
+		};
+		add_filter( 'wp_redirect', $redirect );
+		wc_clear_notices();
+
+		try {
+			$query_args = array();
+			parse_str( wp_parse_url( $download_url, PHP_URL_QUERY ), $query_args );
+			$_GET = $query_args;
+
+			WC_Download_Handler::download_product();
+			$this->fail( 'The visitor should be sent to My Account.' );
+		} catch ( RuntimeException $e ) {
+			$this->assertSame( wc_get_page_permalink( 'myaccount' ), $e->getMessage(), 'The login error should not show for an account that has no password yet.' );
+		} finally {
+			remove_filter( 'wp_redirect', $redirect );
+			$_GET = array();
+			delete_option( 'woocommerce_downloads_require_login' );
+		}
+
+		$notices = wc_get_notices( 'notice' );
+		wc_clear_notices();
+		$this->assertStringStartsWith( 'To download your files, set your password first.', $notices[0]['notice'] ?? '' );
 	}
 
 	/**

@@ -10,6 +10,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
+use Automattic\WooCommerce\Internal\Customers\AccountCreatedConfirmation;
 use Automattic\WooCommerce\Internal\Utilities\ActionSchedulerUtil;
 use Automattic\WooCommerce\Internal\Utilities\FilesystemUtil;
 
@@ -192,6 +193,18 @@ class WC_Download_Handler {
 	}
 
 	/**
+	 * Get the set-password message for a download from an unverified account's order.
+	 *
+	 * @param WC_Customer_Download $download Download instance.
+	 * @return string Empty when the order has no unverified account.
+	 */
+	private static function get_unverified_account_notice( $download ): string {
+		$order = wc_get_order( $download->get_order_id() );
+
+		return $order instanceof WC_Order ? wc_get_container()->get( AccountCreatedConfirmation::class )->get_download_notice( $order ) : '';
+	}
+
+	/**
 	 * Check if there are downloads remaining.
 	 *
 	 * @param WC_Customer_Download $download Download instance.
@@ -221,9 +234,22 @@ class WC_Download_Handler {
 	private static function check_download_login_required( $download ) {
 		if ( $download->get_user_id() && 'yes' === get_option( 'woocommerce_downloads_require_login' ) ) {
 			if ( ! is_user_logged_in() ) {
+				$account_notice = self::get_unverified_account_notice( $download );
+
 				if ( wc_get_page_id( 'myaccount' ) ) {
+					if ( '' !== $account_notice && WC()->session instanceof WC_Session ) {
+						// The account has no password yet, so explain how to set one instead of asking for a login.
+						if ( WC()->session instanceof WC_Session_Handler && ! WC()->session->has_session() ) {
+							WC()->session->set_customer_session_cookie( true );
+						}
+						wc_add_notice( $account_notice, 'notice' );
+						wp_safe_redirect( wc_get_page_permalink( 'myaccount' ) );
+						exit;
+					}
 					wp_safe_redirect( add_query_arg( 'wc_error', rawurlencode( __( 'You must be logged in to download files.', 'woocommerce' ) ), wc_get_page_permalink( 'myaccount' ) ) );
 					exit;
+				} elseif ( '' !== $account_notice ) {
+					self::download_error( $account_notice, __( 'Log in to Download Files', 'woocommerce' ), 403 );
 				} else {
 					self::download_error( __( 'You must be logged in to download files.', 'woocommerce' ) . ' <a href="' . esc_url( wp_login_url( wc_get_page_permalink( 'myaccount' ) ) ) . '" class="wc-forward">' . __( 'Login', 'woocommerce' ) . '</a>', __( 'Log in to Download Files', 'woocommerce' ), 403 );
 				}
