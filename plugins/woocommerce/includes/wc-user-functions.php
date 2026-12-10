@@ -669,13 +669,6 @@ function wc_customer_has_capability( $allcaps, $caps, $args ) {
 
 				if ( $download && $user_id === $download->get_user_id() ) {
 					$allcaps['download_file'] = true;
-					break;
-				}
-
-				// Like a guest order, a logged out shopper can download from an unverified new account's order.
-				$order = 0 === $user_id && $download instanceof WC_Customer_Download ? wc_get_order( $download->get_order_id() ) : false;
-				if ( $order instanceof WC_Order && wc_get_container()->get( UnverifiedAccounts::class )->is_unverified_account_order( $order ) ) {
-					$allcaps['download_file'] = true;
 				}
 				break;
 		}
