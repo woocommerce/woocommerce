@@ -108,6 +108,25 @@ class Assets_Manager_Test extends \Email_Editor_Integration_Test_Case {
 	}
 
 	/**
+	 * Test the editor plugin preloads the templates list for the edited post only.
+	 */
+	public function testEditorPluginAssetsPreloadTheTemplatesListOfTheEditedPost(): void {
+		$assets_manager = $this->di_container->get( Assets_Manager::class );
+		$post           = $this->create_post();
+		$other_post     = $this->create_post();
+		wp_register_script( 'email-editor-plugin-test', 'https://example.com/plugin.js', array(), '1.0', true );
+		$core_paths = array( '/wp/v2/types?context=view' );
+
+		$assets_manager->load_editor_plugin_assets( $post, 'email-editor-plugin-test' );
+		$paths       = apply_filters( 'block_editor_rest_api_preload_paths', $core_paths, new \WP_Block_Editor_Context( array( 'post' => $post ) ) );
+		$other_paths = apply_filters( 'block_editor_rest_api_preload_paths', $core_paths, new \WP_Block_Editor_Context( array( 'post' => $other_post ) ) );
+
+		$this->assertContains( '/wp/v2/types?context=view', $paths );
+		$this->assertContains( '/wp/v2/templates?context=edit&per_page=-1', $paths );
+		$this->assertNotContains( '/wp/v2/templates?context=edit&per_page=-1', $other_paths, 'Other posts keep the post editor preloads' );
+	}
+
+	/**
 	 * Test the editor plugin page passes the settings for starting the post editor with the email editor settings.
 	 */
 	public function testEditorPluginPageAssetsPassThePostEditorSettings(): void {

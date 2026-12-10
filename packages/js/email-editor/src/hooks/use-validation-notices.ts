@@ -1,7 +1,7 @@
 /**
  * External dependencies
  */
-import { useCallback } from '@wordpress/element';
+import { useCallback, useMemo } from '@wordpress/element';
 import { dispatch, useSelect } from '@wordpress/data';
 import { store as noticesStore } from '@wordpress/notices';
 import type {
@@ -29,17 +29,31 @@ export type ValidationNoticesData = {
 	removeValidationNotice: ( noticeId: string ) => void;
 };
 
-export const useValidationNotices = (): ValidationNoticesData => {
-	const context = 'email-validation';
-	const storeNotices = useSelect(
+// Validation notices can share a context with other notices, for example core's
+// save notices in the post editor, so their IDs get a prefix to tell them apart.
+const NOTICE_ID_PREFIX = 'email-validation/';
+
+/**
+ * @param context The notices context. The post editor shows only the default context ('global').
+ */
+export const useValidationNotices = (
+	context = 'email-validation'
+): ValidationNoticesData => {
+	const contextNotices = useSelect(
 		( mapSelect ) => mapSelect( noticesStore ).getNotices( context ),
-		[]
+		[ context ]
 	);
 	// `WPNotice.status: string` and `WPNoticeAction.onClick: Function` are
 	// wider than `<NoticeList>`'s element shape. At runtime the notices store
 	// only ever emits values inside the narrower union; cast once here so
 	// downstream code stays fully typed.
-	const notices = storeNotices as unknown as Notice[];
+	const notices = useMemo(
+		() =>
+			contextNotices.filter( ( notice ) =>
+				notice.id.startsWith( NOTICE_ID_PREFIX )
+			) as unknown as Notice[],
+		[ contextNotices ]
+	);
 
 	return {
 		notices,
@@ -50,8 +64,9 @@ export const useValidationNotices = (): ValidationNoticesData => {
 				}
 
 				return (
-					notices.find( ( notice ) => notice.id === noticeId ) !==
-					undefined
+					notices.find(
+						( notice ) => notice.id === NOTICE_ID_PREFIX + noticeId
+					) !== undefined
 				);
 			},
 			[ notices ]
@@ -69,7 +84,7 @@ export const useValidationNotices = (): ValidationNoticesData => {
 				// shape.
 				const storeActions = actions as unknown as WPNoticeAction[];
 				void dispatch( noticesStore ).createNotice( 'error', message, {
-					id: noticeId,
+					id: NOTICE_ID_PREFIX + noticeId,
 					isDismissible: false,
 					actions: storeActions,
 					context,
@@ -79,7 +94,10 @@ export const useValidationNotices = (): ValidationNoticesData => {
 		),
 		removeValidationNotice: useCallback(
 			( noticeId: string ): void => {
-				void dispatch( noticesStore ).removeNotice( noticeId, context );
+				void dispatch( noticesStore ).removeNotice(
+					NOTICE_ID_PREFIX + noticeId,
+					context
+				);
 			},
 			[ context ]
 		),

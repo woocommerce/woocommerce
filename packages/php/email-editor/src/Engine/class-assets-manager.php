@@ -258,6 +258,21 @@ class Assets_Manager {
 			10,
 			2
 		);
+
+		add_filter(
+			'block_editor_rest_api_preload_paths',
+			function ( $paths, $context ) use ( $post ) {
+				if ( ! is_array( $paths ) || ! $context instanceof \WP_Block_Editor_Context || ! $context->post instanceof \WP_Post || $context->post->ID !== $post->ID ) {
+					return $paths;
+				}
+				// The post editor renders the default template until this list loads, then switches to the email's template.
+				// Keep per_page=-1: the preloaded response is matched before api-fetch splits the request into pages of 100.
+				$paths[] = '/wp/v2/templates?context=edit&per_page=-1';
+				return $paths;
+			},
+			10,
+			2
+		);
 	}
 
 	/**

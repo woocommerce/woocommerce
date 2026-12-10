@@ -59,9 +59,14 @@ export const validateEmailContent = (
 	return isValid;
 };
 
-export const useContentValidation = (): ContentValidationData => {
+/**
+ * @param noticesContext The notices context for the validation errors. See useValidationNotices().
+ */
+export const useContentValidation = (
+	noticesContext?: string
+): ContentValidationData => {
 	const { addValidationNotice, hasValidationNotice, removeValidationNotice } =
-		useValidationNotices();
+		useValidationNotices( noticesContext );
 
 	const { editedContent, editedTemplateContent } = useSelect(
 		( mapSelect ) => ( {

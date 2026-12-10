@@ -1,15 +1,18 @@
 /**
  * External dependencies
  */
-import { dispatch } from '@wordpress/data';
+import { store as coreStore } from '@wordpress/core-data';
+import { dispatch, resolveSelect } from '@wordpress/data';
 import domReady from '@wordpress/dom-ready';
 import { getPlugin, registerPlugin } from '@wordpress/plugins';
+import { store as preferencesStore } from '@wordpress/preferences';
 
 /**
  * Internal dependencies
  */
 import { initBlocks } from '../blocks';
 import { disableCollab } from '../disable-collab';
+import { initEntityActions } from '../entity-actions';
 import {
 	initDomTracking,
 	initEventCollector,
@@ -25,11 +28,32 @@ import { EmailEditorPlugin } from './email-editor-plugin';
 export const EDITOR_PLUGIN_NAME = 'woocommerce-email-editor';
 
 /**
+ * Hides the post editor's welcome guides on email screens. They are defaults,
+ * not saved preferences, so posts keep their guide, and a user who turns the
+ * guide on from the Options menu still sees it.
+ */
+function hideWelcomeGuides() {
+	// The preferences store types don't include its actions.
+	const { setDefaults } = dispatch( preferencesStore ) as unknown as {
+		setDefaults: (
+			scope: string,
+			defaults: Record< string, unknown >
+		) => void;
+	};
+	setDefaults( 'core/edit-post', {
+		welcomeGuide: false,
+		welcomeGuideTemplate: false,
+	} );
+}
+
+/**
  * Runs `initBlocks()` once the post editor has registered the core blocks.
  * `initBlocks()` changes registered blocks, so it can't run earlier; running it
- * later would change blocks the editor has already rendered.
+ * later would change blocks the editor has already rendered. The welcome guide
+ * defaults are set at the same time, because `wp.editPost.initializeEditor()`
+ * sets its own.
  */
-function initBlocksAfterEditorLoads() {
+function setUpAfterEditorLoads() {
 	domReady( () => {
 		// Set by core's edit-form-blocks.php. It resolves after wp.editPost.initializeEditor()
 		// registers the core blocks and before React renders the editor.
@@ -38,8 +62,27 @@ function initBlocksAfterEditorLoads() {
 			initBlocks();
 			return;
 		}
-		void editorLoaded.then( () => initBlocks() );
+		void editorLoaded.then( () => {
+			initBlocks();
+			hideWelcomeGuides();
+		} );
 	} );
+}
+
+/**
+ * Starts loading the templates list that `load_editor_plugin_assets()` preloads.
+ * The post editor shows the default template for posts until the list loads,
+ * and from WordPress 7.2 it drops preloaded data it hasn't asked for once it
+ * has loaded its own, so the request has to start before that.
+ */
+function loadTemplatesList() {
+	void resolveSelect( coreStore ).getEntityRecords(
+		'postType',
+		'wp_template',
+		{
+			per_page: -1,
+		}
+	);
 }
 
 /**
@@ -60,12 +103,16 @@ export function experimentalRegisterEmailEditorPlugin() {
 	initDomTracking();
 	createStore();
 	initContentValidationMiddleware();
+	initEntityActions();
 	initTextHooks();
 	initializeLayout();
-	initBlocksAfterEditorLoads();
+	setUpAfterEditorLoads();
 
 	const { current_post_id, current_post_type } =
 		window.WooCommerceEmailEditor;
+	if ( current_post_type !== 'wp_template' ) {
+		loadTemplatesList();
+	}
 	void dispatch( storeName ).setEditorConfig( getEditorConfigFromWindow() );
 	void dispatch( storeName ).setEmailPost(
 		current_post_id,
