@@ -293,7 +293,9 @@ class RequestHarness {
 	}
 
 	/**
-	 * Captures a cookie WooCommerce sets, instead of sending it. Hooked to woocommerce_set_cookie_enabled.
+	 * Captures a cookie WooCommerce sets. Hooked to woocommerce_set_cookie_enabled. Where no output was sent yet, as
+	 * in a process of its own, WooCommerce goes on to set it as in a request; elsewhere it stops there, since PHPUnit
+	 * has sent output.
 	 *
 	 * @param bool   $enabled Whether to set the cookie.
 	 * @param string $name    Cookie name.
@@ -303,18 +305,18 @@ class RequestHarness {
 	 */
 	public function capture_cookie( $enabled, $name, $value, $expire = 0 ) {
 		$this->cookies[ $name ] = ( '' === $value || ( $expire && $expire < time() ) ) ? null : $value;
-		return false;
+		return $enabled && ! headers_sent();
 	}
 
 	/**
 	 * Sets the cart cookies when an item is added, as WC_Cart_Session::maybe_set_cart_cookies() does while a real
-	 * response's headers are not sent yet. PHPUnit has sent output before any test runs, so that method returns early
-	 * here. Hooked to "all", so that no callback on the hook itself stands for WooCommerce's.
+	 * response's headers are not sent yet. Where PHPUnit has sent output, that method returns early. Hooked to "all",
+	 * so that no callback on the hook itself stands for WooCommerce's.
 	 *
 	 * @param string $hook Hook being fired.
 	 */
 	public function set_cart_cookies( $hook ): void {
-		if ( 'woocommerce_add_to_cart' !== $hook || ! WC()->cart instanceof \WC_Cart || WC()->cart->is_empty() || ! \WC_Cart_Session::are_updates_enabled_for_cart( WC()->cart ) ) {
+		if ( 'woocommerce_add_to_cart' !== $hook || ! headers_sent() || ! WC()->cart instanceof \WC_Cart || WC()->cart->is_empty() || ! \WC_Cart_Session::are_updates_enabled_for_cart( WC()->cart ) ) {
 			return;
 		}
 		$method = new \ReflectionMethod( \WC_Cart_Session::class, 'set_cart_cookies' );
