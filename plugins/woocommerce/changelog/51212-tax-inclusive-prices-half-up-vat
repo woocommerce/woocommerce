@@ -1,4 +1,4 @@
 Significance: minor
 Type: fix
 
-Round VAT and discounts half up and keep prices entered with tax, so cart, order, coupon and refund amounts add up.
+Round VAT half up and keep prices entered with tax, so cart, order, coupon and refund amounts add up.
