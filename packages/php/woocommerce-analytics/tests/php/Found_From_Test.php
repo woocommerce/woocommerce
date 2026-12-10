@@ -307,7 +307,7 @@ class Found_From_Test extends BaseTestCase {
 	public function test_add_on_a_product_page_reached_from_off_site_is_unknown(): void {
 		$this->set_cookie( array( $this->entry( '/product/boot/', 'product:12' ) ) );
 
-		$this->assertSame( '', $this->found_from_for_add( 12, '/product/boot/' ) );
+		$this->assertNull( $this->found_from_for_add( 12, '/product/boot/' ) );
 	}
 
 	/**
@@ -376,15 +376,15 @@ class Found_From_Test extends BaseTestCase {
 	public function test_add_from_a_page_without_an_entry_is_unknown(): void {
 		$this->set_cookie( array( $this->entry( '/shop/', 'shop' ) ) );
 
-		$this->assertSame( '', $this->found_from_for_add( 12 ) );
-		$this->assertSame( '', $this->found_from_for_add( 12, '/sale/' ) );
+		$this->assertNull( $this->found_from_for_add( 12 ) );
+		$this->assertNull( $this->found_from_for_add( 12, '/sale/' ) );
 
 		$_SERVER['HTTP_REFERER'] = 'https://mail.example/inbox';
-		$this->assertSame( '', $this->found_from_for_add( 12 ) );
+		$this->assertNull( $this->found_from_for_add( 12 ) );
 
 		unset( $_SERVER['HTTP_REFERER'] );
 		$_REQUEST['_wp_http_referer'] = home_url( '/shop/' );
-		$this->assertSame( '', $this->found_from_for_add( 12 ), 'A link cannot name the page through `_wp_http_referer`.' );
+		$this->assertNull( $this->found_from_for_add( 12 ), 'A link cannot name the page through `_wp_http_referer`.' );
 	}
 
 	/**
@@ -393,7 +393,7 @@ class Found_From_Test extends BaseTestCase {
 	public function test_ignores_pages_another_store_on_the_domain_remembered(): void {
 		$this->set_cookie( array( $this->entry( '/shop/', 'shop', '', 'https://example.org/de/' ) ) );
 
-		$this->assertSame( '', $this->found_from_for_add( 12, '/shop/' ) );
+		$this->assertNull( $this->found_from_for_add( 12, '/shop/' ) );
 	}
 
 	/**
@@ -425,8 +425,8 @@ class Found_From_Test extends BaseTestCase {
 			)
 		);
 
-		$this->assertSame( '', $this->found_from_for_add( 12, '/shop/' ) );
-		$this->assertSame( '', $this->found_from_for_add( 12, '/sale/' ) );
+		$this->assertNull( $this->found_from_for_add( 12, '/shop/' ) );
+		$this->assertNull( $this->found_from_for_add( 12, '/sale/' ) );
 	}
 
 	/**
@@ -514,7 +514,7 @@ class Found_From_Test extends BaseTestCase {
 	public function test_a_cookie_sent_as_an_array_is_unknown(): void {
 		$_COOKIE[ Found_From::RECENT_PAGES_COOKIE ] = array( $this->entry( '/shop/', 'shop' ) );
 
-		$this->assertSame( '', $this->found_from_for_add( 12, '/shop/' ) );
+		$this->assertNull( $this->found_from_for_add( 12, '/shop/' ) );
 	}
 
 	/**

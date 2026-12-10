@@ -67,7 +67,11 @@ class Found_From {
 			return $cart_item;
 		}
 
-		$cart_item[ self::CART_ITEM_KEY ] = self::for_add_to_cart( (int) ( $cart_item['product_id'] ?? 0 ) );
+		// An unknown page stores nothing, so the cart hash stays as it was before this package stored pages.
+		$name = self::for_add_to_cart( (int) ( $cart_item['product_id'] ?? 0 ) );
+		if ( '' !== $name ) {
+			$cart_item[ self::CART_ITEM_KEY ] = $name;
+		}
 
 		return $cart_item;
 	}
