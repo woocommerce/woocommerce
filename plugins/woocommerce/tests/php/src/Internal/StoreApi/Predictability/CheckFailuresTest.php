@@ -195,8 +195,8 @@ class CheckFailuresTest extends \WC_Unit_Test_Case {
 		$this->assertCount( 4, $messages );
 
 		$model = ( new Model() )->get();
-		$model['settings']['woocommerce_traced_{id}_setting'] = array();
-		$model['built_names'][]                               = array(
+		$model['settings']['woocommerce_traced_{field_type}_setting'] = array();
+		$model['built_names'][]                                       = array(
 			'function'   => BuiltNames::class . '::read',
 			'expression' => '$type',
 			'names'      => array( 'woocommerce_traced_unknown' ),
@@ -205,11 +205,11 @@ class CheckFailuresTest extends \WC_Unit_Test_Case {
 		$messages = $this->checks( $model )->source( $recorder, array() );
 
 		$this->assertStringContainsString( 'cart/update-item (update)', $this->message_about( $messages, 'Setting "woocommerce_traced_unknown"' ) );
-		$this->assertCount( 3, $messages, 'A family the model knows covers the setting built from literal parts, even one that can change every value.' );
+		$this->assertCount( 2, $messages, 'A family the model knows covers the setting built from literal parts, and the constant one it fits, even when it can change every value.' );
 
 		$model['settings']['woocommerce_traced_unknown'] = array( 'values' => array() );
 
-		$this->assertCount( 2, $this->checks( $model )->source( $recorder, array() ), 'A built-name entry whose names the model knows covers the call.' );
+		$this->assertCount( 1, $this->checks( $model )->source( $recorder, array() ), 'A built-name entry whose names the model knows covers the call.' );
 
 		$model = ( new Model() )->get();
 		$model['settings']['woocommerce_traced_red_setting'] = array( 'values' => array() );
