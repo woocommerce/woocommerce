@@ -194,11 +194,11 @@ class CheckFailuresTest extends \WC_Unit_Test_Case {
 		$this->assertCount( 3, $messages, 'The name with no literal part is not read.' );
 
 		$model = ( new Model() )->get();
-		$model['settings']['woocommerce_traced_{id}_setting'] = array( 'values' => array() );
+		$model['settings']['woocommerce_traced_{id}_setting'] = array();
 
 		$fitted = $this->checks( $model )->source( $recorder, array() );
 
-		$this->assertCount( 2, $fitted, 'A family the model knows fits the setting built from literal parts.' );
+		$this->assertCount( 2, $fitted, 'A family the model knows fits the setting built from literal parts, even one that can change every value.' );
 	}
 
 	/**

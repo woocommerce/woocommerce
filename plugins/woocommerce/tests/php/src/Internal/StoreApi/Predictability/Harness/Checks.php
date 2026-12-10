@@ -650,7 +650,14 @@ class Checks {
 				$entries[] = 'hooks' === $group ? $this->hook_entry( (string) $name ) : $this->reader->setting_entry( $this->model, (string) $name );
 			}
 		}
-		return array_filter( $entries );
+		return array_values(
+			array_filter(
+				$entries,
+				function ( $entry ) {
+					return null !== $entry;
+				}
+			)
+		);
 	}
 
 	/**
