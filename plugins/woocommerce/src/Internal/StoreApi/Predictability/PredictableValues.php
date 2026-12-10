@@ -16,6 +16,13 @@ namespace Automattic\WooCommerce\Internal\StoreApi\Predictability;
 class PredictableValues {
 
 	/**
+	 * Values a line whose product's class is not WooCommerce's own takes out of the answer for the other lines.
+	 *
+	 * @var string[]
+	 */
+	const CLASS_VALUES = array( 'items', 'items.*.quantity', 'items_count' );
+
+	/**
 	 * The model reader.
 	 *
 	 * @var Model
@@ -60,7 +67,16 @@ class PredictableValues {
 				$general[ $kind ] = array_values( array_diff( $values, $removed[ $kind ] ?? array() ) );
 			}
 
-			$listed    = $general;
+			$foreign = $this->foreign_lines( $model, $cart );
+			$listed  = $foreign ? $this->without( $general, self::CLASS_VALUES ) : $general;
+
+			$lines = array();
+			foreach ( $foreign as $key ) {
+				$per_kind           = $listed;
+				$per_kind['remove'] = count( $foreign ) > 1 ? $listed['remove'] : $general['remove'];
+				$lines[ $key ]      = $this->by_value( $per_kind );
+			}
+
 			$add_kinds     = array_keys( array_intersect( $model['kinds'], array( $model['kinds']['add_new'] ) ) );
 			$product_types = array();
 			foreach ( $model['product_classes'] as $type ) {
@@ -69,7 +85,7 @@ class PredictableValues {
 
 			return array(
 				'properties'   => $this->by_value( $listed ),
-				'lines'        => array(),
+				'lines'        => $lines,
 				'productTypes' => $product_types,
 			);
 		} catch ( \Throwable $error ) {
@@ -217,6 +233,39 @@ class PredictableValues {
 	 */
 	private function kinds( array $model ): array {
 		return array_map( 'strval', array_keys( $model['kinds'] ) );
+	}
+
+	/**
+	 * The keys of the lines whose product's class is not exactly one of WooCommerce's own product classes. It reads
+	 * the cart's lines as they are, without running the filters of the cart getters.
+	 *
+	 * @param array    $model The model.
+	 * @param \WC_Cart $cart  Cart.
+	 * @return string[]
+	 */
+	private function foreign_lines( array $model, \WC_Cart $cart ): array {
+		$keys = array();
+		foreach ( (array) $cart->cart_contents as $key => $item ) {
+			$product = $item['data'] ?? null;
+			if ( ! is_object( $product ) || ! isset( $model['product_classes'][ get_class( $product ) ] ) ) {
+				$keys[] = (string) $key;
+			}
+		}
+		return $keys;
+	}
+
+	/**
+	 * Takes some values out of every kind.
+	 *
+	 * @param array    $per_kind Kind => values.
+	 * @param string[] $values   Values to take out.
+	 * @return array Kind => values.
+	 */
+	private function without( array $per_kind, array $values ): array {
+		foreach ( $per_kind as $kind => $listed ) {
+			$per_kind[ $kind ] = array_values( array_diff( $listed, $values ) );
+		}
+		return $per_kind;
 	}
 
 	/**

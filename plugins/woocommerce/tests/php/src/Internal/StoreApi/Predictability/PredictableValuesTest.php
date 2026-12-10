@@ -284,6 +284,32 @@ class PredictableValuesTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox A line of a class that extends a WooCommerce class takes items and quantities out of every change except its own removal.
+	 */
+	public function test_a_line_of_another_class_lists_only_its_own_removal(): void {
+		CustomProduct::register();
+		$product = CustomProduct::create();
+		$this->harness->request(
+			'POST',
+			'/cart/add-item',
+			array(
+				'id'       => $product->get_id(),
+				'quantity' => 1,
+			)
+		);
+		$key = $this->store->key_of( $this->harness_cart(), $product->get_id() );
+
+		$answer = $this->answer();
+
+		$stripped = array( 'items', 'items.*.quantity', 'items_count' );
+		$this->assertSame( $this->formula_values( self::ALL_KINDS, $stripped, self::ALL_KINDS ), $this->normalize( $answer['properties'] ) );
+		$this->assertSame( $this->formula_values( self::ADD_KINDS, $stripped, self::ADD_KINDS ), $this->normalize( $answer['productTypes']['simple'] ) );
+		$this->assertSame( array( $key ), array_keys( $answer['lines'] ) );
+		$expected = $this->formula_values( self::ALL_KINDS, $stripped, array( 'add_new', 'add_existing', 'update' ) );
+		$this->assertSame( $expected, $this->normalize( $answer['lines'][ $key ] ) );
+	}
+
+	/**
 	 * @testdox The answer lists no value of the cart response other than the four line values.
 	 */
 	public function test_lists_only_the_line_values(): void {
