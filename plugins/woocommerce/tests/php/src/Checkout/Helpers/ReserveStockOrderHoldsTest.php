@@ -54,6 +54,7 @@ class ReserveStockOrderHoldsTest extends WC_Unit_Test_Case {
 
 		$reserve_stock = new ReserveStock();
 		$reserve_stock->reserve_stock_for_order( $order );
+		$first_expiry = $this->get_hold_expiry( $order );
 
 		// A second reservation in the same second writes identical values, which the database reports
 		// as zero affected rows. That must read as "the hold is already in place", not as missing stock.
@@ -63,6 +64,7 @@ class ReserveStockOrderHoldsTest extends WC_Unit_Test_Case {
 			$this->fail( 'Reserving again for an order that already holds the stock must not fail: ' . $e->getMessage() );
 		}
 
+		$this->assertSame( $first_expiry, $this->get_hold_expiry( $order ), 'Both reservations must land in the same second, or the second one is an ordinary update and this test proves nothing.' );
 		$this->assertSame( 1, wc_get_held_stock_quantity( $product ), 'The hold written by the first reservation must still be in place.' );
 	}
 
@@ -210,6 +212,18 @@ class ReserveStockOrderHoldsTest extends WC_Unit_Test_Case {
 		global $wpdb;
 
 		usleep( 1000000 - (int) $wpdb->get_var( 'SELECT MICROSECOND( NOW( 6 ) )' ) );
+	}
+
+	/**
+	 * The expiry time stored on the hold of an order with a single held product.
+	 *
+	 * @param WC_Order $order Order holding the stock.
+	 * @return string|null
+	 */
+	private function get_hold_expiry( WC_Order $order ): ?string {
+		global $wpdb;
+
+		return $wpdb->get_var( $wpdb->prepare( "SELECT `expires` FROM {$wpdb->wc_reserved_stock} WHERE `order_id` = %d", $order->get_id() ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 	}
 
 	/**
