@@ -345,21 +345,6 @@ class WC_Analytics_Tracking_Session_Cookie_Test extends BaseTestCase {
 	}
 
 	/**
-	 * A cookie-less server-side visitor is usually a crawler, so even with proxy tracking it gets no event and no session cookie.
-	 */
-	public function test_no_session_cookie_without_tk_ai_cookie(): void {
-		unset( $_COOKIE['tk_ai'] );
-		add_filter( 'woocommerce_analytics_experimental_proxy_tracking_enabled', '__return_true' );
-		$_SERVER['REMOTE_ADDR'] = '8.8.8.8';
-		$this->filter_session_id( self::COOKIE_SESSION );
-
-		$this->record_purchase();
-
-		$this->assertSame( array(), $this->queued_ch_pixels() );
-		$this->assertSame( array(), $this->sent_cookies() );
-	}
-
-	/**
 	 * Consent is checked before the cookie is written, so a shopper who denied it gets none.
 	 */
 	public function test_no_session_cookie_without_consent(): void {

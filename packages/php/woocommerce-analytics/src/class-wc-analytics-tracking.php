@@ -727,8 +727,8 @@ class WC_Analytics_Tracking {
 
 	/**
 	 * Whether a server-side event's session id should go into the session cookie, so the next page
-	 * continues that session. Only once per request, for a browser that ran the client (`tk_ai`, not
-	 * a crawler) and sent no valid session cookie, and when the browser will keep the cookie.
+	 * continues that session. Only once per request, when the browser sent no valid session cookie
+	 * and will keep the new one.
 	 *
 	 * @param bool $is_client_supplied Whether the properties came from an untrusted client.
 	 * @param bool $clickhouse_enabled Whether ClickHouse is on store-wide; the client tracks sessions only then.
@@ -738,7 +738,6 @@ class WC_Analytics_Tracking {
 		return ! $is_client_supplied
 			&& null === self::$written_session_id
 			&& $clickhouse_enabled
-			&& ! empty( $_COOKIE['tk_ai'] )
 			&& is_ssl() // The cookie is `secure`, like the client's.
 			&& ! headers_sent()
 			&& ! Consent_Manager::is_waiting_for_statistics_consent()
