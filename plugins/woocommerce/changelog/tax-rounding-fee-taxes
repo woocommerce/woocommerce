@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Round fee taxes per line in the cart, so an order's tax totals match its fee lines.
