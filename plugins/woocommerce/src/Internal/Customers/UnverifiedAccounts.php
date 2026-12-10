@@ -30,9 +30,6 @@ class UnverifiedAccounts {
 	public function __construct() {
 		add_action( 'set_auth_cookie', array( $this, 'verify_on_login' ), 10, 4 );
 		add_action( 'woocommerce_customer_email_verified', array( $this, 'verify_on_email_verified' ) );
-		add_filter( 'woocommerce_rest_prepare_shop_order_object', array( $this, 'remove_order_link_from_response' ) );
-		add_filter( 'woocommerce_rest_prepare_shop_subscription_object', array( $this, 'remove_order_link_from_response' ) );
-		add_filter( 'woocommerce_rest_api_v4_orders_item_response', array( $this, 'remove_order_link_from_response' ) );
 	}
 
 	/**
@@ -120,41 +117,6 @@ class UnverifiedAccounts {
 		$user = get_user_by( 'id', $account_id );
 
 		return $user instanceof \WP_User ? wp_hash( $user->user_pass . '|' . $order_key ) : '';
-	}
-
-	/**
-	 * Remove the order link from order and subscription REST responses and webhook payloads. Subscriptions copy order
-	 * meta, so they can hold a copy of it.
-	 *
-	 * @internal
-	 *
-	 * @param mixed $response Order response.
-	 * @return mixed
-	 */
-	public function remove_order_link_from_response( $response ) {
-		if ( ! $response instanceof \WP_REST_Response ) {
-			return $response;
-		}
-
-		$data = $response->get_data();
-
-		if ( ! isset( $data['meta_data'] ) || ! is_array( $data['meta_data'] ) ) {
-			return $response;
-		}
-
-		$data['meta_data'] = array_values(
-			array_filter(
-				$data['meta_data'],
-				static function ( $meta ): bool {
-					$key = $meta instanceof \WC_Meta_Data ? $meta->key : ( $meta['key'] ?? '' );
-
-					return self::ORDER_LINK_META_KEY !== $key;
-				}
-			)
-		);
-		$response->set_data( $data );
-
-		return $response;
 	}
 
 	/**
