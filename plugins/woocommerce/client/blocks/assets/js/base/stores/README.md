@@ -305,10 +305,26 @@ All four props are optional.
 
 | Prop          | Meaning                                                                                                                                                         |
 | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `productId`   | The product the scope is about. A scope without it is about the product of `state.template`.                                                                    |
+| `productId`   | The product the scope is about; for a variable product, the parent's id. A scope without it is about the product of `state.template`.                           |
 | `variation`   | The selected attributes, as `[ { attribute, value } ]`, where `value` is the term's slug.                                                                       |
 | `scopeName`   | The key of the scope's record in `state.productScopes`; `wc:` when omitted. Scopes with the same name share one record, so a scope must render the same name every time. |
 | `cartItemKey` | Pairs the scope with the cart line that has this key. The product still comes from `productId`, or from `state.template`, not from the line.                    |
+
+Scopes that declare no `scopeName` share the `wc:` record, and a record's product wins over the one the context declares. So scopes about different products, such as the tiles of a collection, each need their own `scopeName`.
+
+A context inherits what the contexts around it declare. A scope nested in another scope, such as a row of a grouped product, therefore takes the outer scope's `scopeName`, `variation` and `cartItemKey` unless it declares its own, and a product or a selection written through it lands in the outer scope's context. A context that declares `productId` declares the other three props too, with `null` for none:
+
+```html
+<div data-wp-context='{ "productId": 31, "scopeName": "logo-collection", "variation": null, "cartItemKey": null }'>
+	<div data-wp-context='{ "productId": 11, "scopeName": "logo-collection:11", "variation": null, "cartItemKey": null }'>
+		…
+	</div>
+</div>
+```
+
+A nested `variation` list does not always replace the outer one: on the server the two lists merge entry by entry, where the browser takes the nested one. `null`, or a list with as many entries as the outer one, reads the same on both; a shorter list renders on the server with the outer scope's remaining entries.
+
+After client-side navigation, the runtime keeps the context of an element it keeps, so the element can go on reading the previous page's `scopeName` or `productId`. Give a scope's element a `data-wp-key` that changes with what its context declares.
 
 #### State
 
@@ -332,7 +348,7 @@ All four props are optional.
 | `product`          | No       | `productVariation` when there is one, else `baseProduct`.                                                                                                     |
 | `cartItem`         | No       | The scope's line in `state.cart.items`: the line with `cartItemKey`, else the line of `productVariation`, else the line with `productId`.                     |
 
-`productId` and `variation` read from the record when it holds the field, then from the context, then, for a context without a `productId`, from `state.template`.
+`productId` and `variation` read from the record when it holds the field, then from the context, then, for a context without a `productId`, from `state.template`. A `null` selection is an emptied one, and the record holds it. A `null` product is no product: after `state.productScope.productId = null` the scope reads the product of `state.template`, if the page has one.
 
 A ref without a `scopeName` reads the one record whose `id` is the ref's `productId` (and whose `variation` is the ref's, when it gives one). When no record or more than one matches, its `draftCartItem` reads the ref's own identity with quantity 1; `cartItem` and the product data resolve either way.
 
@@ -362,7 +378,7 @@ state.productScope.draftCartItem.quantity = 2;
 state.productScope.draftCartItem[ 'wc-gift-demo/message' ] = 'Happy birthday!';
 ```
 
--   The first write to a scope creates its record, `{ draftCartItem: { id, … } }`, at `state.productScopes[ scopeName ]`, with the `id` of the product the scope reads.
+-   The first write to a scope creates its record, `{ draftCartItem: { id, … } }`, at `state.productScopes[ scopeName ]`, with the `id` of the product the scope reads, and without `id` when it reads none.
 -   Every element with the same `scopeName`, and `state.findProductScope( { scopeName } )`, reads the write at once.
 -   Writing another `productId` empties the selection and keeps the quantity and the extension props. An emptied selection is kept in the record as `variation: null`.
 -   The object `findProductScope` returns throws on a write.
@@ -411,7 +427,9 @@ if ( id !== null ) {
 }
 ```
 
-`addCartItem` always takes a payload: called without one, it does not read the scope's draft. The request carries those three props only: the draft's extension props, such as `'wc-gift-demo/message'`, are not posted. The call leaves the record as it was. A record's `draftCartItem` is a valid payload too, as in `actions.addCartItem( state.productScopes[ scopeName ].draftCartItem )`.
+`addCartItem` always takes a payload: called without one, it does not read the scope's draft. The request carries those three props only: the draft's extension props, such as `'wc-gift-demo/message'`, are not posted. The call leaves the record as it was.
+
+Read the draft from the scope, not from its record. A record holds only what was written or seeded: it lacks a selection that comes from the context or the template, so adding a variable product from it can fail.
 
 #### Resetting a scope
 
@@ -432,7 +450,7 @@ if ( seed ) {
 }
 ```
 
-Deleting the record alone does not reset the scope. A `productId` or `variation` written through the scope is also in the element's context, and the scope reads it from there once the record is gone. A form that lets the shopper change its product writes `productId` back the same way, before the selection.
+Deleting the record alone does not reset the scope. A `productId` or `variation` written through the scope is also in the element's context, and the scope reads it from there once the record is gone. A form that lets the shopper change its product writes `productId` back the same way, before the selection. A form whose first selection is declared in its context, not seeded, writes that selection back in step 1, where `null` would drop it.
 
 ### The `addCartItem` and `updateCartItem` outcome contract
 
