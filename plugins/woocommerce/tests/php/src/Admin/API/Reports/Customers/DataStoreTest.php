@@ -86,6 +86,13 @@ class DataStoreTest extends WC_Unit_Test_Case {
 		$wpdb->insert( CustomersDataStore::get_db_table_name(), array( 'email' => 'unsorted@example.test' ) );
 		$id = (int) $wpdb->insert_id;
 
+		$order_by = null;
+		$capture  = function ( $clauses ) use ( &$order_by ) {
+			$order_by = $clauses;
+			return $clauses;
+		};
+		add_filter( 'woocommerce_analytics_clauses_order_by_customers_subquery', $capture );
+
 		$data_store = new class() extends CustomersDataStore {
 			// phpcs:ignore Squiz.Commenting.FunctionComment.Missing
 			protected function add_order_by_sql_params( $query_args ) {
@@ -101,7 +108,9 @@ class DataStoreTest extends WC_Unit_Test_Case {
 				'force_cache_refresh' => true,
 			)
 		);
+		remove_filter( 'woocommerce_analytics_clauses_order_by_customers_subquery', $capture );
 
+		$this->assertSame( array(), $order_by );
 		$this->assertSame( array( $id ), array_map( 'intval', array_column( $data->data, 'id' ) ) );
 	}
 }
