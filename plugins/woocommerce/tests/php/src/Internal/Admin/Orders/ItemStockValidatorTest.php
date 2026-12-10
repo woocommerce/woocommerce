@@ -414,6 +414,118 @@ class ItemStockValidatorTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Extensions can clear stock errors without disabling stock reduction.
+	 */
+	public function test_stock_errors_can_be_cleared(): void {
+		$product = $this->create_product( 0 );
+		$order   = $this->create_order( $product );
+		add_filter( 'woocommerce_admin_order_item_stock_errors', '__return_empty_array' );
+
+		try {
+			$this->assertEmpty( $this->sut->get_item_stock_errors( $order ) );
+			$this->assertTrue( $this->sut->validate_status_change( $order, OrderStatus::COMPLETED ) );
+			$this->assertTrue( (bool) apply_filters( 'woocommerce_can_reduce_order_stock', true, $order ), 'Overriding validation must not disable stock reduction.' );
+		} finally {
+			remove_filter( 'woocommerce_admin_order_item_stock_errors', '__return_empty_array' );
+		}
+
+		$this->assertCount( 1, $this->sut->get_item_stock_errors( $order ), 'Default validation must resume after removing the filter.' );
+	}
+
+	/**
+	 * Fractional stock calculations supplied by an extension.
+	 *
+	 * @return array<string, array{int, float, bool}>
+	 */
+	public static function custom_stock_calculations(): array {
+		return array(
+			'extension allows unavailable core stock' => array( 0, 0.5, true ),
+			'extension rejects available core stock'  => array( 5, 0.2, false ),
+		);
+	}
+
+	/**
+	 * @testdox Extensions can replace core errors using their own fractional stock calculations.
+	 *
+	 * @dataProvider custom_stock_calculations
+	 * @param int   $core_stock      Core stock quantity.
+	 * @param float $extension_stock Fractional stock managed by the extension.
+	 * @param bool  $allowed         Whether the extension allows the transition.
+	 */
+	public function test_custom_stock_calculations( int $core_stock, float $extension_stock, bool $allowed ): void {
+		$product = $this->create_product( $core_stock );
+		$order   = $this->create_order( $product );
+		$item    = current( $order->get_items() );
+		$item->update_meta_data( '_extension_quantity', 0.3 );
+		$item->save();
+		$callback = function ( $errors, $filtered_order ) use ( $order, $extension_stock ) {
+			$this->assertSame( $order, $filtered_order, 'The extension must receive the order being validated.' );
+			$this->assertIsArray( $errors, 'The extension must receive the default stock errors.' );
+			$errors = array();
+			foreach ( $filtered_order->get_items() as $item_id => $item ) {
+				if ( (float) $item->get_meta( '_extension_quantity' ) > $extension_stock ) {
+					$errors[ $item_id ] = 'Insufficient fractional stock.';
+				}
+			}
+			return $errors;
+		};
+		add_filter( 'woocommerce_admin_order_item_stock_errors', $callback, 10, 2 );
+
+		try {
+			$errors = $this->sut->get_item_stock_errors( $order );
+			if ( $allowed ) {
+				$this->assertEmpty( $errors );
+			} else {
+				$this->assertArrayHasKey( $item->get_id(), $errors );
+				$this->assertSame( 'Insufficient fractional stock.', $errors[ $item->get_id() ] );
+			}
+			$this->assertSame( $allowed, $this->sut->validate_status_change( $order, OrderStatus::COMPLETED ) );
+			$this->assertEquals( $core_stock, wc_get_product( $product->get_id() )->get_stock_quantity(), 'Validation must not change stock.' );
+		} finally {
+			remove_filter( 'woocommerce_admin_order_item_stock_errors', $callback, 10 );
+		}
+	}
+
+	/**
+	 * Invalid extension stock error results.
+	 *
+	 * @return array<string, array{mixed}>
+	 */
+	public static function invalid_stock_errors(): array {
+		return array(
+			'null'            => array( null ),
+			'boolean'         => array( false ),
+			'string'          => array( 'Invalid result' ),
+			'invalid message' => array( array( 1 => new \stdClass() ) ),
+			'invalid item ID' => array( array( 'invalid' => 'Stock error' ) ),
+		);
+	}
+
+	/**
+	 * @testdox Invalid filter results fall back to core stock errors without allowing unavailable stock.
+	 *
+	 * @dataProvider invalid_stock_errors
+	 * @param mixed $result Invalid filter result.
+	 */
+	public function test_invalid_stock_errors( $result ): void {
+		$order    = $this->create_order( $this->create_product( 0 ) );
+		$item_id  = array_key_first( $order->get_items() );
+		$callback = function () use ( $result ) {
+			return $result;
+		};
+		add_filter( 'woocommerce_admin_order_item_stock_errors', $callback );
+
+		try {
+			$errors = $this->sut->get_item_stock_errors( $order );
+			$this->assertArrayHasKey( $item_id, $errors );
+			$this->assertStringContainsString( 'out of stock', $errors[ $item_id ] );
+			$this->assertFalse( $this->sut->validate_status_change( $order, OrderStatus::COMPLETED ) );
+		} finally {
+			remove_filter( 'woocommerce_admin_order_item_stock_errors', $callback );
+		}
+	}
+
+	/**
 	 * @testdox Stock sold after being released prevents the original order from deducting it again.
 	 *
 	 * @dataProvider stock_deducting_transitions
