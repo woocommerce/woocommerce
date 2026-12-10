@@ -1,15 +1,9 @@
-# Shared ability definitions
+# WooCommerce abilities API
 
-The classes in this folder, such as `ExtensibleAbilities` and `ActionableAbility`, work for every resource: Core's `product`, `order` or `coupon`, and the resources that extensions register. They are public API, so extensions build on them as well.
+This directory contains the public interfaces and classes that WooCommerce and extensions use to define and extend abilities. Core ability implementations live in [Internal/Abilities/Domain](../Internal/Abilities/Domain/). See the [internal abilities guide](../Internal/Abilities/AGENTS.md) when working on them.
 
-## Keep resource-specific logic out
+## Keep shared code independent of resource types
 
-Code in this folder must not know about any one resource. Do not add:
+Shared classes such as `ExtensibleAbilities` and `ActionableAbility` must work with resources registered by extensions. Keep resource-name checks and resource-specific methods out of these classes.
 
-- A check on a resource name, such as `'order' === $this->get_resource()`.
-- A reference to the class, function or data of one resource, such as `WC_Order`, `wc_get_product()`, stock, order statuses or emails.
-- A method or argument that only one resource uses.
-
-When a resource needs its own behavior, add an optional callback to one of the existing `register_` functions of `ExtensibleAbilities`, and call it from the shared code without knowing which resource it belongs to. Register Core's callbacks with Core's resources in `Internal\Abilities\AbilitiesLoader`. For example, `ActionableAbility` drops the caches of rolled back objects through the `clean_cache_callback` of `register_resource()`, and `AbilitiesLoader` passes a callback that cleans the product or order caches.
-
-When the behavior belongs to a single ability, put it in that ability's subclass in `Internal\Abilities\Domain`, or apply a filter there, not in the shared classes.
+Keep behavior used by one ability in its implementation. When a shared operation needs different behavior for each resource, consider an optional callback on an existing registration method. For example, `register_resource()` accepts `clean_cache_callback`.
