@@ -52,6 +52,7 @@ const updateBlockAttributes = jest.fn();
 const renderList = ( {
 	selectedBlockName = 'core/paragraph',
 	canInsertLink = false,
+	tagList = tags,
 } = {} ) => {
 	( useSelect as jest.Mock ).mockImplementation( ( selector ) =>
 		selector( () => ( {
@@ -61,7 +62,7 @@ const renderList = ( {
 	);
 	( useDispatch as jest.Mock ).mockReturnValue( { updateBlockAttributes } );
 	const props = {
-		tags,
+		tags: tagList,
 		onInsert: jest.fn(),
 		canInsertLink,
 		closeCallback: jest.fn(),
@@ -121,6 +122,34 @@ describe( 'PersonalizationTagsList', () => {
 			{ openedBy: 'block-controls' }
 		);
 		expect( recordEvent ).not.toHaveBeenCalled();
+	} );
+
+	it( 'finds a tag by its token when the inserted text has attributes', async () => {
+		renderList( {
+			tagList: [
+				...tags,
+				{
+					name: 'Order Date',
+					token: '[woocommerce/order-date]',
+					category: 'Order',
+					valueToInsert: '[woocommerce/order-date format="F j, Y"]',
+					attributes: [],
+					postTypes: [ 'woo_email' ],
+				},
+			],
+		} );
+
+		await userEvent.paste(
+			screen.getByRole( 'searchbox', { name: 'Search tags' } ),
+			'[woocommerce/order-date]'
+		);
+
+		await waitFor( () =>
+			expect(
+				screen.queryByText( 'Payment URL' )
+			).not.toBeInTheDocument()
+		);
+		expect( screen.getByText( 'Order Date' ) ).toBeInTheDocument();
 	} );
 
 	it( 'narrows the list by category and records the active category', async () => {
