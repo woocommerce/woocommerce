@@ -18,7 +18,8 @@ use Automattic\WooCommerce\Tests\Blocks\Helpers\FixtureData;
 class TracedCarts {
 
 	/**
-	 * Products by role: simple, simple_b, variable, managed, sold_individually, unpublished.
+	 * Products by role: simple, simple_b, variable, any_size (one variation for any size), managed, sold_individually,
+	 * unpublished.
 	 *
 	 * @var \WC_Product[]
 	 */
@@ -145,6 +146,15 @@ class TracedCarts {
 						array( 'regular_price' => 12 + $index )
 					);
 				}
+				$products['any_size'] = $fixtures->get_variable_product(
+					array( 'name' => 'Traced variable of any size' ),
+					array( $attribute )
+				);
+				$fixtures->get_variation_product(
+					$products['any_size']->get_id(),
+					array( $attribute['attribute_taxonomy'] => '' ),
+					array( 'regular_price' => 14 )
+				);
 				foreach ( $products as $product ) {
 					$image = $fixtures->create_image_attachment( $product->get_id() );
 					wp_update_attachment_metadata(
@@ -287,8 +297,8 @@ class TracedCarts {
 	 * when not the site's, and its requests.
 	 *
 	 * Each request is a list: label, method, path, body (an array, or a callable that receives the last cart and
-	 * returns the body), and options: "kind", "parts" (the kind of each batch part), or "between" (code run before the
-	 * request, outside it).
+	 * returns the body), and options: "kind", "parts" (the kind of each batch part), "between" (code run before the
+	 * request, outside it), or "fails" (the request is meant to fail; every other change of a kind must succeed).
 	 *
 	 * @return array
 	 */
@@ -298,6 +308,7 @@ class TracedCarts {
 		$managed  = $this->products['managed']->get_id();
 		$single   = $this->products['sold_individually']->get_id();
 		$variable = $this->products['variable']->get_id();
+		$any_size = $this->products['any_size']->get_id();
 		$dropped  = $this->products['unpublished']->get_id();
 		$key      = function ( int $product_id ) {
 			return function ( array $cart ) use ( $product_id ) {
@@ -389,6 +400,39 @@ class TracedCarts {
 						array( 'kind' => 'add_existing' ),
 					),
 					array(
+						'add a variation for any size, as small',
+						'POST',
+						'/cart/add-item',
+						array(
+							'id'        => $any_size,
+							'quantity'  => 1,
+							'variation' => $this->variations['small'],
+						),
+						array( 'kind' => 'add_new' ),
+					),
+					array(
+						'add the same variation as large, a second line',
+						'POST',
+						'/cart/add-item',
+						array(
+							'id'        => $any_size,
+							'quantity'  => 1,
+							'variation' => $this->variations['large'],
+						),
+						array( 'kind' => 'add_new' ),
+					),
+					array(
+						'add to the large line of that variation',
+						'POST',
+						'/cart/add-item',
+						array(
+							'id'        => $any_size,
+							'quantity'  => 1,
+							'variation' => $this->variations['large'],
+						),
+						array( 'kind' => 'add_existing' ),
+					),
+					array(
 						'add a new managed-stock line',
 						'POST',
 						'/cart/add-item',
@@ -416,7 +460,10 @@ class TracedCarts {
 							'id'       => $single,
 							'quantity' => 1,
 						),
-						array( 'kind' => 'add_existing' ),
+						array(
+							'kind'  => 'add_existing',
+							'fails' => true,
+						),
 					),
 					array(
 						'add more than the stock (fails)',
@@ -426,7 +473,10 @@ class TracedCarts {
 							'id'       => $managed,
 							'quantity' => 10,
 						),
-						array( 'kind' => 'add_existing' ),
+						array(
+							'kind'  => 'add_existing',
+							'fails' => true,
+						),
 					),
 					array(
 						'add a product that does not exist (fails)',
@@ -436,10 +486,31 @@ class TracedCarts {
 							'id'       => 999999,
 							'quantity' => 1,
 						),
-						array( 'kind' => 'add_new' ),
+						array(
+							'kind'  => 'add_new',
+							'fails' => true,
+						),
 					),
-					array( 'update the managed-stock line above the stock (fails)', 'POST', '/cart/update-item', $update( $managed, 9 ), array( 'kind' => 'update' ) ),
-					array( 'update a line to 0 (fails)', 'POST', '/cart/update-item', $update( $simple, 0 ), array( 'kind' => 'update' ) ),
+					array(
+						'update the managed-stock line above the stock (fails)',
+						'POST',
+						'/cart/update-item',
+						$update( $managed, 9 ),
+						array(
+							'kind'  => 'update',
+							'fails' => true,
+						),
+					),
+					array(
+						'update a line to 0 (fails)',
+						'POST',
+						'/cart/update-item',
+						$update( $simple, 0 ),
+						array(
+							'kind'  => 'update',
+							'fails' => true,
+						),
+					),
 					array(
 						'update a line the cart does not hold (fails)',
 						'POST',
@@ -448,9 +519,21 @@ class TracedCarts {
 							'key'      => 'nope',
 							'quantity' => 2,
 						),
-						array( 'kind' => 'update' ),
+						array(
+							'kind'  => 'update',
+							'fails' => true,
+						),
 					),
-					array( 'remove a line the cart does not hold (fails)', 'POST', '/cart/remove-item', array( 'key' => 'nope' ), array( 'kind' => 'remove' ) ),
+					array(
+						'remove a line the cart does not hold (fails)',
+						'POST',
+						'/cart/remove-item',
+						array( 'key' => 'nope' ),
+						array(
+							'kind'  => 'remove',
+							'fails' => true,
+						),
+					),
 					array( 'remove the simple line', 'POST', '/cart/remove-item', $remove( $simple ), array( 'kind' => 'remove' ) ),
 					array(
 						'batch: add a new line, then add to it',
@@ -768,7 +851,7 @@ class TracedCarts {
 	}
 
 	/**
-	 * The key of the line of a product in a cart, or "missing".
+	 * The key of the first line of a product, or of a variation of it, in a cart, or "missing".
 	 *
 	 * @param array $cart       Cart from a response.
 	 * @param int   $product_id Product or parent product ID.
@@ -776,7 +859,7 @@ class TracedCarts {
 	 */
 	public function key_of( array $cart, int $product_id ): string {
 		foreach ( $cart['items'] ?? array() as $item ) {
-			if ( (int) $item['id'] === $product_id || (int) ( $item['parent_id'] ?? 0 ) === $product_id ) {
+			if ( (int) $item['id'] === $product_id || wp_get_post_parent_id( (int) $item['id'] ) === $product_id ) {
 				return (string) $item['key'];
 			}
 		}
@@ -822,6 +905,7 @@ class TracedCarts {
 			'parts'    => $options['parts'] ?? array(),
 			'body'     => $body,
 			'between'  => isset( $options['between'] ),
+			'fails'    => ! empty( $options['fails'] ),
 			'before'   => $before,
 			'response' => $response,
 		);

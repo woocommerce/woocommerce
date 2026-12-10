@@ -249,6 +249,12 @@ class RequestHarness {
 			$GLOBALS['wp_rest_auth_cookie'] = true;
 			$_SERVER['HTTP_X_WP_NONCE']     = wp_create_nonce( 'wp_rest' );
 		}
+		if ( '/batch' === $path && '' !== $this->client['nonce'] ) {
+			// The store sends its nonce with every request of a batch, and the Store API checks each one.
+			foreach ( $body['requests'] ?? array() as $index => $part ) {
+				$body['requests'][ $index ]['headers']['Nonce'] = $this->client['nonce'];
+			}
+		}
 		$_COOKIE                       = $this->client['cookies'];
 		$GLOBALS['HTTP_RAW_POST_DATA'] = null === $body ? '' : wp_json_encode( $body ); // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- The REST server reads a request's raw body from it.
 		$this->set_rest_route( $route );

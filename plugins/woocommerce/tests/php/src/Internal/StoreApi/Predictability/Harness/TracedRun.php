@@ -46,9 +46,10 @@ class TracedRun {
 
 	/**
 	 * The data a client has of each product of the store, by product ID, as the Store API's product data gives it: its
-	 * add-to-cart limits, the product it belongs to, and for a variation, its attributes.
+	 * add-to-cart limits, the product it belongs to, for a variation its attributes ("" for any value), and for a
+	 * variable product the name of each attribute term by taxonomy and slug.
 	 *
-	 * @var array<int, array{add_to_cart: array{minimum: int|float, maximum: int|float, multiple_of: int|float}, parent: int, attributes: array<string, string>}>
+	 * @var array<int, array{add_to_cart: array{minimum: int|float, maximum: int|float, multiple_of: int|float}, parent: int, attributes: array<string, string>, terms: array<string, array<string, string>>}>
 	 */
 	public $products = array();
 
@@ -162,11 +163,18 @@ class TracedRun {
 		$data   = array();
 		foreach ( $products as $product ) {
 			foreach ( array_merge( array( $product->get_id() ), $product->get_children() ) as $id ) {
-				$item        = wc_get_product( $id );
+				$item  = wc_get_product( $id );
+				$terms = array();
+				foreach ( $item instanceof \WC_Product_Variation ? array() : $item->get_attributes() as $taxonomy => $attribute ) {
+					foreach ( $attribute instanceof \WC_Product_Attribute ? $attribute->get_terms() ?? array() : array() as $term ) {
+						$terms[ $taxonomy ][ $term->slug ] = $term->name;
+					}
+				}
 				$data[ $id ] = array(
 					'add_to_cart' => $limits->get_add_to_cart_limits( $item ),
 					'parent'      => $item->get_parent_id(),
 					'attributes'  => $item instanceof \WC_Product_Variation ? $item->get_variation_attributes( false ) : array(),
+					'terms'       => $terms,
 				);
 			}
 		}

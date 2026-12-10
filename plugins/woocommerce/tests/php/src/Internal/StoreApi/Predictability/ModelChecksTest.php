@@ -91,7 +91,7 @@ class ModelChecksTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Each change of each kind, alone and inside a batch, adds above a product's maximum included, returns the line values the model's formulas compute from the previous response, the posted change and the posted product's data, or fails.
+	 * @testdox Each change of each kind, alone and inside a batch, adds above a product's maximum and to a line of a variation for any size included, returns the line values the model's formulas compute from the previous response, the posted change and the posted product's data; only a change meant to fail fails, and it changes no line.
 	 * @depends test_serves_the_traced_carts
 	 *
 	 * @param array $traced The traced run.
@@ -118,6 +118,9 @@ class ModelChecksTest extends \WC_Unit_Test_Case {
 			foreach ( $changes as list( $kind, $request, $status, $body ) ) {
 				$after = isset( $body['items'] ) ? $body : ( $body['data']['cart'] ?? null );
 				if ( $status >= 400 ) {
+					if ( ! $exchange['fails'] ) {
+						$mismatches[] = sprintf( '%s / %s: the %s failed with %d, and only a request marked "fails" may fail.', $exchange['cart'], $exchange['label'], $kind, $status );
+					}
 					if ( $after && $this->lines( $after ) !== $this->lines( $before ) ) {
 						$mismatches[] = sprintf( '%s / %s: a failed %s changed the lines.', $exchange['cart'], $exchange['label'], $kind );
 					}
@@ -192,7 +195,7 @@ class ModelChecksTest extends \WC_Unit_Test_Case {
 				$lines['items_count'] += $this->within_limits( (int) $request['quantity'], $products[ $this->posted_product( $request, $products ) ]['add_to_cart'] );
 				break;
 			case 'add_existing':
-				$key                                 = $this->line_of( $before, $this->posted_product( $request, $products ) );
+				$key                                 = $this->line_of( $before, $request, $products );
 				$lines['items'][ $key ]['quantity'] += (int) $request['quantity'];
 				$lines['items_count']               += (int) $request['quantity'];
 				break;
@@ -253,15 +256,27 @@ class ModelChecksTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * The key of the line of a cart that holds a product.
+	 * The key of the line of a cart that an add grows: the line of the product it posts, or of the variation the
+	 * posted attributes select, whose attributes have the names of the posted terms. A variation for any value of an
+	 * attribute holds one line per value.
 	 *
-	 * @param array $cart       Cart from a response.
-	 * @param int   $product_id Product or variation ID.
+	 * @param array $cart     Cart from a response.
+	 * @param array $request  The posted add.
+	 * @param array $products The data a client has of each product, by ID.
 	 * @return string
 	 */
-	private function line_of( array $cart, int $product_id ): string {
+	private function line_of( array $cart, array $request, array $products ): string {
+		$product_id = $this->posted_product( $request, $products );
+		$terms      = $products[ (int) $request['id'] ]['terms'] ?? array();
+		$names      = array();
+		foreach ( $request['variation'] ?? array() as $attribute ) {
+			$names[ 'attribute_' . $attribute['attribute'] ] = $terms[ $attribute['attribute'] ][ $attribute['value'] ] ?? $attribute['value'];
+		}
+		ksort( $names );
 		foreach ( $cart['items'] ?? array() as $item ) {
-			if ( (int) $item['id'] === $product_id ) {
+			$attributes = array_column( $item['variation'] ?? array(), 'value', 'raw_attribute' );
+			ksort( $attributes );
+			if ( (int) $item['id'] === $product_id && $attributes === $names ) {
 				return (string) $item['key'];
 			}
 		}
