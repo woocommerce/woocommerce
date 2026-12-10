@@ -9,7 +9,8 @@ use Automattic\WooCommerce\Tests\Blocks\Helpers\FixtureData;
 /**
  * The store and the carts the checks trace: every Store API cart route, each kind of change alone and in batches,
  * over carts with simple and variable products, managed stock, products sold individually, taxes off and on, a
- * coupon, calculated shipping, and failing requests.
+ * coupon, calculated shipping, failing requests, a logged-in customer, and a line the server drops when the cart
+ * loads.
  */
 class TracedCarts {
 
@@ -295,7 +296,7 @@ class TracedCarts {
 		);
 
 		return array(
-			'guest, taxes off' => array(
+			'guest, taxes off'                           => array(
 				'client'   => 'cookie',
 				'user'     => false,
 				'taxes'    => false,
@@ -619,6 +620,82 @@ class TracedCarts {
 						array( 'parts' => array( 'add_new', 'add_existing', 'update', 'remove' ) ),
 					),
 					array( 'delete every item', 'DELETE', '/cart/items', null ),
+					array( 'read the cart', 'GET', '/cart', null ),
+				),
+			),
+			'logged-in customer'                         => array(
+				'client'   => 'cookie',
+				'user'     => true,
+				'taxes'    => false,
+				'requests' => array(
+					array( 'read the cart', 'GET', '/cart', null ),
+					array(
+						'add a new simple line',
+						'POST',
+						'/cart/add-item',
+						array(
+							'id'       => $simple,
+							'quantity' => 1,
+						),
+						array( 'kind' => 'add_new' ),
+					),
+					array(
+						'add to the simple line',
+						'POST',
+						'/cart/add-item',
+						array(
+							'id'       => $simple,
+							'quantity' => 1,
+						),
+						array( 'kind' => 'add_existing' ),
+					),
+					array( 'update the simple line', 'POST', '/cart/update-item', $update( $simple, 3 ), array( 'kind' => 'update' ) ),
+					array( 'remove the simple line', 'POST', '/cart/remove-item', $remove( $simple ), array( 'kind' => 'remove' ) ),
+				),
+			),
+			'guest, a line whose product is unpublished' => array(
+				'client'   => 'cookie',
+				'user'     => false,
+				'taxes'    => false,
+				'requests' => array(
+					array( 'read the empty cart', 'GET', '/cart', null ),
+					array(
+						'add a new simple line',
+						'POST',
+						'/cart/add-item',
+						array(
+							'id'       => $simple,
+							'quantity' => 1,
+						),
+						array( 'kind' => 'add_new' ),
+					),
+					array(
+						'add a new line of a product unpublished next',
+						'POST',
+						'/cart/add-item',
+						array(
+							'id'       => $dropped,
+							'quantity' => 1,
+						),
+						array( 'kind' => 'add_new' ),
+					),
+					array(
+						'update another line after the product is unpublished',
+						'POST',
+						'/cart/update-item',
+						$update( $simple, 2 ),
+						array(
+							'kind'    => 'update',
+							'between' => function () use ( $dropped ) {
+								wp_update_post(
+									array(
+										'ID'          => $dropped,
+										'post_status' => 'draft',
+									)
+								);
+							},
+						),
+					),
 					array( 'read the cart', 'GET', '/cart', null ),
 				),
 			),

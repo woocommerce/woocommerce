@@ -96,6 +96,19 @@ class CheckFailuresTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox The trace check fails on a hook that fires in only one of the traced carts, naming the hook and that cart.
+	 */
+	public function test_trace_check_names_a_hook_that_fires_in_one_cart(): void {
+		$model = ( new Model() )->get();
+		unset( $model['hooks']['woocommerce_remove_cart_item_from_session'] );
+
+		$message = $this->message_about( $this->checks( $model )->trace( TracedRun::get()->recorder ), 'Hook "woocommerce_remove_cart_item_from_session"' );
+
+		$this->assertStringContainsString( 'cart/update-item (update) for the cart "guest, a line whose product is unpublished"', $message );
+		$this->assertTellsHowToFix( $message, "'woocommerce_remove_cart_item_from_session' => array( 'in' => array( 'update' ) )" );
+	}
+
+	/**
 	 * @testdox The trace check fails when a traced request ran its route without loading the cart from storage.
 	 */
 	public function test_trace_check_fails_when_a_request_did_not_load_the_cart(): void {
