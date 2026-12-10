@@ -15,7 +15,7 @@ use Automattic\WooCommerce\Enums\ProductType;
 use Automattic\WooCommerce\Internal\Checkout\PaymentRecovery;
 use Automattic\WooCommerce\Internal\CostOfGoodsSold\CogsAwareTrait;
 use Automattic\WooCommerce\Internal\Customers\NewAccountSession;
-use Automattic\WooCommerce\Internal\Customers\UnverifiedAccounts;
+use Automattic\WooCommerce\Internal\Customers\NewAccounts;
 use Automattic\WooCommerce\Internal\ProductVariations\SelectedVariationName;
 use Automattic\WooCommerce\Internal\Tax\TaxRateDataStore;
 use Automattic\WooCommerce\StoreApi\Utilities\OrderController;
@@ -561,7 +561,7 @@ class WC_Checkout {
 			 */
 			$order->set_customer_id( apply_filters( 'woocommerce_checkout_customer_id', $this->get_checkout_customer_id() ) );
 			if ( $order instanceof WC_Order ) {
-				wc_get_container()->get( UnverifiedAccounts::class )->link_order_to_account( $order, $this->new_account_id );
+				wc_get_container()->get( NewAccounts::class )->link_order_to_account( $order, $this->new_account_id );
 			}
 			$order->set_currency( get_woocommerce_currency() );
 			$order->set_prices_include_tax( wc_prices_include_tax() );

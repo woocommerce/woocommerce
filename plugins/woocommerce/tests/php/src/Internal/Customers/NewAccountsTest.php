@@ -4,20 +4,20 @@ declare( strict_types = 1 );
 namespace Automattic\WooCommerce\Tests\Internal\Customers;
 
 use Automattic\WooCommerce\Internal\CustomerEmailVerification\EmailVerificationService;
-use Automattic\WooCommerce\Internal\Customers\UnverifiedAccounts;
+use Automattic\WooCommerce\Internal\Customers\NewAccounts;
 use Automattic\WooCommerce\Utilities\OrderUtil;
 use WC_Helper_Customer;
 use WC_Unit_Test_Case;
 
 /**
- * Tests for the UnverifiedAccounts class.
+ * Tests for the NewAccounts class.
  */
-class UnverifiedAccountsTest extends WC_Unit_Test_Case {
+class NewAccountsTest extends WC_Unit_Test_Case {
 
 	/**
 	 * The System Under Test.
 	 *
-	 * @var UnverifiedAccounts
+	 * @var NewAccounts
 	 */
 	private $sut;
 
@@ -29,37 +29,37 @@ class UnverifiedAccountsTest extends WC_Unit_Test_Case {
 
 		wp_set_current_user( 0 );
 
-		$this->sut = wc_get_container()->get( UnverifiedAccounts::class );
+		$this->sut = wc_get_container()->get( NewAccounts::class );
 	}
 
 	/**
-	 * @testdox An order that created an unverified account counts as one in any session, until the account is verified.
+	 * @testdox An order that created a new account counts as one in any session, until someone logs in to the account.
 	 */
-	public function test_is_unverified_account_order_in_any_session(): void {
+	public function test_is_new_account_order_in_any_session(): void {
 		$customer_id = $this->sut->create_account( 'logged-out-access@example.com' );
 		$order       = wc_create_order( array( 'customer_id' => $customer_id ) );
 		$this->sut->link_order_to_account( $order, $customer_id );
 		$order->save();
 		$order = wc_get_order( $order->get_id() );
 
-		$this->assertTrue( $this->sut->is_unverified_account_order( $order ), 'Another session should recognise the order.' );
+		$this->assertTrue( $this->sut->is_new_account_order( $order ), 'Another session should recognise the order.' );
 		$this->assertTrue( current_user_can( 'pay_for_order', $order->get_id() ), 'Another session should be able to pay like a guest.' );
 
 		wc_get_container()->get( EmailVerificationService::class )->mark_verified( $customer_id, 'logged-out-access@example.com' );
 
-		$this->assertFalse( $this->sut->is_unverified_account_order( $order ), 'A verified account has a password, so its orders need a login.' );
-		$this->assertFalse( current_user_can( 'pay_for_order', $order->get_id() ), 'Once verified, the shopper must log in to pay.' );
+		$this->assertFalse( $this->sut->is_new_account_order( $order ), 'Someone has logged in to the account, so its orders need a login.' );
+		$this->assertFalse( current_user_can( 'pay_for_order', $order->get_id() ), 'Once the account is no longer new, the shopper must log in to pay.' );
 
 		wc_get_container()->get( EmailVerificationService::class )->clear_verification( $customer_id );
 
-		$this->assertFalse( $this->sut->is_unverified_account_order( $order ), 'Clearing the verification later should not reopen the order.' );
+		$this->assertFalse( $this->sut->is_new_account_order( $order ), 'Clearing the verification later should not reopen the order.' );
 	}
 
 	/**
-	 * @testdox Guest orders and orders of other unverified accounts do not count, including an order moved to another customer.
+	 * @testdox Guest orders and orders of other new accounts do not count, including an order moved to another customer.
 	 */
-	public function test_is_unverified_account_order_only_for_linked_orders(): void {
-		$older_customer = WC_Helper_Customer::create_customer( 'older', 'password', 'older-unverified@example.com' );
+	public function test_is_new_account_order_only_for_linked_orders(): void {
+		$older_customer = WC_Helper_Customer::create_customer( 'older', 'password', 'older-new@example.com' );
 		$older_order    = wc_create_order( array( 'customer_id' => $older_customer->get_id() ) );
 
 		$customer_id = $this->sut->create_account( 'moved-order@example.com' );
@@ -68,9 +68,9 @@ class UnverifiedAccountsTest extends WC_Unit_Test_Case {
 		$moved_order->set_customer_id( $older_customer->get_id() );
 		$moved_order->save();
 
-		$this->assertFalse( $this->sut->is_unverified_account_order( wc_create_order() ), 'A guest order has no account.' );
-		$this->assertFalse( $this->sut->is_unverified_account_order( $older_order ), 'An order without the link needs a login.' );
-		$this->assertFalse( $this->sut->is_unverified_account_order( wc_get_order( $moved_order->get_id() ) ), 'The link only applies to the account the order created.' );
+		$this->assertFalse( $this->sut->is_new_account_order( wc_create_order() ), 'A guest order has no account.' );
+		$this->assertFalse( $this->sut->is_new_account_order( $older_order ), 'An order without the link needs a login.' );
+		$this->assertFalse( $this->sut->is_new_account_order( wc_get_order( $moved_order->get_id() ) ), 'The link only applies to the account the order created.' );
 	}
 
 	/**
@@ -84,11 +84,11 @@ class UnverifiedAccountsTest extends WC_Unit_Test_Case {
 		$order->save();
 
 		$renewal = wc_create_order( array( 'customer_id' => $customer_id ) );
-		$renewal->update_meta_data( '_wc_unverified_account_link', $order->get_meta( '_wc_unverified_account_link' ) );
+		$renewal->update_meta_data( '_wc_new_account_link', $order->get_meta( '_wc_new_account_link' ) );
 		$renewal->save();
 
-		$this->assertTrue( $this->sut->is_unverified_account_order( wc_get_order( $order->get_id() ) ), 'A new order linked before its first save should count.' );
-		$this->assertFalse( $this->sut->is_unverified_account_order( wc_get_order( $renewal->get_id() ) ), 'A copied link should not count.' );
+		$this->assertTrue( $this->sut->is_new_account_order( wc_get_order( $order->get_id() ) ), 'A new order linked before its first save should count.' );
+		$this->assertFalse( $this->sut->is_new_account_order( wc_get_order( $renewal->get_id() ) ), 'A copied link should not count.' );
 	}
 
 	/**
@@ -101,11 +101,11 @@ class UnverifiedAccountsTest extends WC_Unit_Test_Case {
 		$this->sut->link_order_to_account( $guest_order, $customer_id );
 		$this->sut->link_order_to_account( $guest_order, 0 );
 
-		$this->assertSame( '', $guest_order->get_meta( '_wc_unverified_account_link' ) );
+		$this->assertSame( '', $guest_order->get_meta( '_wc_new_account_link' ) );
 	}
 
 	/**
-	 * Capabilities a logged out shopper has for a guest order, and so for an unverified new account's order.
+	 * Capabilities a logged out shopper has for a guest order, and so for a new account's order.
 	 *
 	 * @return array<string, array{string}>
 	 */
@@ -117,12 +117,12 @@ class UnverifiedAccountsTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox A logged out shopper can $capability for the order that created an unverified account, but not for other customer orders.
+	 * @testdox A logged out shopper can $capability for the order that created a new account, but not for other customer orders.
 	 * @dataProvider provider_guest_order_capabilities
 	 *
 	 * @param string $capability Capability to check.
 	 */
-	public function test_guest_order_capability_for_unverified_account_order( string $capability ): void {
+	public function test_guest_order_capability_for_new_account_order( string $capability ): void {
 		$customer_id = $this->sut->create_account( "{$capability}@example.com" );
 		$other_id    = WC_Helper_Customer::create_customer( "{$capability}other", 'password', "{$capability}other@example.com" )->get_id();
 		$new_order   = wc_create_order( array( 'customer_id' => $customer_id ) );
@@ -138,24 +138,24 @@ class UnverifiedAccountsTest extends WC_Unit_Test_Case {
 
 		wp_set_current_user( 0 );
 		wc_get_container()->get( EmailVerificationService::class )->mark_verified( $customer_id, "{$capability}@example.com" );
-		$this->assertFalse( current_user_can( $capability, $new_order->get_id() ), 'Once verified, the shopper must log in.' );
+		$this->assertFalse( current_user_can( $capability, $new_order->get_id() ), 'Once the account is no longer new, the shopper must log in.' );
 	}
 
 	/**
 	 * @testdox A password change ends the order link, so the order needs a login even when the email is unverified.
 	 */
 	public function test_password_change_ends_the_order_link(): void {
-		$customer_id = $this->sut->create_account( 'verified-order@example.com' );
+		$customer_id = $this->sut->create_account( 'password-change-order@example.com' );
 		$order       = wc_create_order( array( 'customer_id' => $customer_id ) );
 		$this->sut->link_order_to_account( $order, $customer_id );
 		$order->save();
 		$order = wc_get_order( $order->get_id() );
 
-		$this->assertTrue( $this->sut->is_unverified_account_order( $order ), 'The linked order should be recognised before the change.' );
+		$this->assertTrue( $this->sut->is_new_account_order( $order ), 'The linked order should be recognised before the change.' );
 
 		wp_set_password( 'admin-chosen-Password-123', $customer_id );
 
-		$this->assertFalse( $this->sut->is_unverified_account_order( $order ), 'The link must not apply to an account that has a new password.' );
+		$this->assertFalse( $this->sut->is_new_account_order( $order ), 'The link must not apply to an account that has a new password.' );
 		$this->assertFalse( current_user_can( 'pay_for_order', $order->get_id() ), 'A logged out shopper must log in to pay.' );
 		$this->assertFalse( OrderUtil::guest_can_unlock_order( $order, $order->get_order_key() ), 'A logged out shopper must log in to open the order.' );
 	}

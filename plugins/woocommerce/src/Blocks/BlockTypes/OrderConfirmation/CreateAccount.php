@@ -5,7 +5,7 @@ namespace Automattic\WooCommerce\Blocks\BlockTypes\OrderConfirmation;
 
 use Automattic\WooCommerce\StoreApi\Utilities\OrderController;
 use Automattic\WooCommerce\Admin\Features\Features;
-use Automattic\WooCommerce\Internal\Customers\UnverifiedAccounts;
+use Automattic\WooCommerce\Internal\Customers\NewAccounts;
 
 /**
  * CreateAccount class.
@@ -150,8 +150,8 @@ class CreateAccount extends AbstractOrderConfirmationBlock {
 		}
 
 		// The new account email has a link to set the password. The order is paid, so the session does not keep the account.
-		$unverified_accounts = wc_get_container()->get( UnverifiedAccounts::class );
-		$customer_id         = $unverified_accounts->create_account(
+		$new_accounts = wc_get_container()->get( NewAccounts::class );
+		$customer_id  = $new_accounts->create_account(
 			$user_email,
 			[
 				'first_name' => $order->get_billing_first_name(),
@@ -166,7 +166,7 @@ class CreateAccount extends AbstractOrderConfirmationBlock {
 
 		// Associate customer with the order.
 		$order->set_customer_id( $customer_id );
-		$unverified_accounts->link_order_to_account( $order, $customer_id );
+		$new_accounts->link_order_to_account( $order, $customer_id );
 		$order->save();
 
 		// Associate addresses from the order with the customer.

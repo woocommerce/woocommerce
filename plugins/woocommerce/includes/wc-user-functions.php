@@ -9,7 +9,7 @@
  */
 
 use Automattic\WooCommerce\Enums\OrderInternalStatus;
-use Automattic\WooCommerce\Internal\Customers\UnverifiedAccounts;
+use Automattic\WooCommerce\Internal\Customers\NewAccounts;
 use Automattic\WooCommerce\Internal\DataStores\Orders\OrdersTableDataStore;
 use Automattic\WooCommerce\Internal\Utilities\Users;
 use Automattic\WooCommerce\Utilities\OrderUtil;
@@ -636,8 +636,8 @@ function wc_customer_has_capability( $allcaps, $caps, $args ) {
 					break;
 				}
 
-				// The shopper has no password for an unverified new account, so a logged out shopper can pay for its order like a guest order.
-				if ( 0 === $user_id && $order instanceof WC_Order && wc_get_container()->get( UnverifiedAccounts::class )->is_unverified_account_order( $order ) ) {
+				// The shopper has no password for a new account, so a logged out shopper can pay for its order like a guest order.
+				if ( 0 === $user_id && $order instanceof WC_Order && wc_get_container()->get( NewAccounts::class )->is_new_account_order( $order ) ) {
 					$allcaps['pay_for_order'] = true;
 				}
 				break;
@@ -658,8 +658,8 @@ function wc_customer_has_capability( $allcaps, $caps, $args ) {
 					break;
 				}
 
-				// Like paying, a logged out shopper can cancel an unverified new account's order the way they would a guest order.
-				if ( 0 === $user_id && $order instanceof WC_Order && wc_get_container()->get( UnverifiedAccounts::class )->is_unverified_account_order( $order ) ) {
+				// Like paying, a logged out shopper can cancel a new account's order the way they would a guest order.
+				if ( 0 === $user_id && $order instanceof WC_Order && wc_get_container()->get( NewAccounts::class )->is_new_account_order( $order ) ) {
 					$allcaps['cancel_order'] = true;
 				}
 				break;

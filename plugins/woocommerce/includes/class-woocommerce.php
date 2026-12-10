@@ -56,7 +56,7 @@ use Automattic\WooCommerce\Internal\Caches\OrdersVersionStringInvalidator;
 use Automattic\WooCommerce\Internal\Caches\TaxRateVersionStringInvalidator;
 use Automattic\WooCommerce\Internal\CustomerEmailVerification\CustomerEmailVerification;
 use Automattic\WooCommerce\Internal\Customers\NewAccountSession;
-use Automattic\WooCommerce\Internal\Customers\UnverifiedAccounts;
+use Automattic\WooCommerce\Internal\Customers\NewAccounts;
 use Automattic\WooCommerce\StoreApi\Utilities\Ucp\IdempotencyStore;
 use Automattic\WooCommerce\Internal\StructuredData\OpenGraph;
 use Automattic\WooCommerce\Internal\SearchEngineVisibility;
@@ -432,7 +432,7 @@ final class WooCommerce {
 		$container->get( TaxRateVersionStringInvalidator::class );
 		$container->get( OrderMilestoneEasterEgg::class );
 		$container->get( CustomerEmailVerification::class );
-		$container->get( UnverifiedAccounts::class );
+		$container->get( NewAccounts::class );
 		$container->get( NewAccountSession::class );
 		$container->get( OrderLogsCleanupHelper::class );
 		$container->get( ChequeSettings::class );

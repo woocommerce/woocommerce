@@ -4,7 +4,7 @@ declare( strict_types = 1 );
 namespace Automattic\WooCommerce\Tests\Internal\Orders;
 
 use Automattic\WooCommerce\Internal\CustomerEmailVerification\EmailVerificationService;
-use Automattic\WooCommerce\Internal\Customers\UnverifiedAccounts;
+use Automattic\WooCommerce\Internal\Customers\NewAccounts;
 use Automattic\WooCommerce\Internal\Orders\OrderReceivedAccess;
 use Automattic\WooCommerce\Utilities\OrderUtil;
 use WC_Helper_Customer;
@@ -231,14 +231,14 @@ class OrderReceivedAccessTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox A guest can unlock the order that created an unverified account, in any session, until the account is verified.
+	 * @testdox A guest can unlock the order that created a new account, in any session, until someone logs in to the account.
 	 */
-	public function test_unverified_new_account_order_can_be_unlocked(): void {
+	public function test_new_account_order_can_be_unlocked(): void {
 		update_option( 'woocommerce_enable_guest_checkout', 'no' );
-		$unverified_accounts = wc_get_container()->get( UnverifiedAccounts::class );
-		$customer_id         = $unverified_accounts->create_account( 'unlock-new-account@example.com' );
-		$order               = $this->create_old_order( $customer_id );
-		$unverified_accounts->link_order_to_account( $order, $customer_id );
+		$new_accounts = wc_get_container()->get( NewAccounts::class );
+		$customer_id  = $new_accounts->create_account( 'unlock-new-account@example.com' );
+		$order        = $this->create_old_order( $customer_id );
+		$new_accounts->link_order_to_account( $order, $customer_id );
 		$order->save();
 		$key = $order->get_order_key();
 
@@ -247,7 +247,7 @@ class OrderReceivedAccessTest extends WC_Unit_Test_Case {
 
 		wc_get_container()->get( EmailVerificationService::class )->mark_verified( $customer_id, 'unlock-new-account@example.com' );
 
-		$this->assertFalse( $this->sut->guest_can_unlock_order( $order, $key ), 'A verified account has a password, so its owner must log in.' );
+		$this->assertFalse( $this->sut->guest_can_unlock_order( $order, $key ), 'Someone has logged in to the account, so its owner must log in.' );
 	}
 
 	/**

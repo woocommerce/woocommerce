@@ -11,7 +11,7 @@ use Automattic\WooCommerce\StoreApi\Utilities\OrderController;
 use Automattic\WooCommerce\StoreApi\Utilities\SessionConcurrencyGuard;
 use Automattic\WooCommerce\Checkout\Helpers\ReserveStockException;
 use Automattic\WooCommerce\Internal\Customers\NewAccountSession;
-use Automattic\WooCommerce\Internal\Customers\UnverifiedAccounts;
+use Automattic\WooCommerce\Internal\Customers\NewAccounts;
 use Automattic\WooCommerce\StoreApi\Utilities\CheckoutTrait;
 use Automattic\WooCommerce\StoreApi\Schemas\V1\AbstractAddressSchema;
 use Automattic\WooCommerce\StoreApi\Schemas\V1\BillingAddressSchema;
@@ -1197,7 +1197,7 @@ class Checkout extends AbstractCartRoute {
 
 			// Associate customer with the order. The shopper stays logged out until they set a password.
 			$order->set_customer_id( $customer_id );
-			wc_get_container()->get( UnverifiedAccounts::class )->link_order_to_account( $order, $customer_id );
+			wc_get_container()->get( NewAccounts::class )->link_order_to_account( $order, $customer_id );
 			wc_log_order_step( '[Store API #6::process_customer] Created new customer', array( 'customer_id' => $customer_id ) );
 		} else {
 			// The order belongs to the current user, or to nobody for a guest. If the shopper unticks "Create an account"

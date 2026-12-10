@@ -4,7 +4,7 @@ declare( strict_types = 1 );
 namespace Automattic\WooCommerce\Tests\Blocks\BlockTypes\OrderConfirmation;
 
 use Automattic\WooCommerce\Blocks\BlockTypes\OrderConfirmation\AbstractOrderConfirmationBlock;
-use Automattic\WooCommerce\Internal\Customers\UnverifiedAccounts;
+use Automattic\WooCommerce\Internal\Customers\NewAccounts;
 use WC_Order;
 use WC_Unit_Test_Case;
 
@@ -149,16 +149,16 @@ final class AbstractOrderConfirmationBlockTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Email verification is offered for an unverified new account even when guest checkout is off.
+	 * @testdox Email verification is offered for a new account even when guest checkout is off.
 	 */
-	public function test_email_verification_permitted_for_unverified_account_without_guest_checkout(): void {
+	public function test_email_verification_permitted_for_new_account_without_guest_checkout(): void {
 		update_option( 'woocommerce_enable_guest_checkout', 'no' );
 		wp_set_current_user( 0 );
-		$unverified_accounts = wc_get_container()->get( UnverifiedAccounts::class );
-		$customer_id         = $unverified_accounts->create_account( 'confirmation-no-guest@example.com' );
-		$new_order           = wc_create_order( array( 'customer_id' => $customer_id ) );
+		$new_accounts = wc_get_container()->get( NewAccounts::class );
+		$customer_id  = $new_accounts->create_account( 'confirmation-no-guest@example.com' );
+		$new_order    = wc_create_order( array( 'customer_id' => $customer_id ) );
 		$new_order->set_billing_email( 'confirmation-no-guest@example.com' );
-		$unverified_accounts->link_order_to_account( $new_order, $customer_id );
+		$new_accounts->link_order_to_account( $new_order, $customer_id );
 		$new_order->save();
 		$guest_order = wc_create_order();
 		$guest_order->set_billing_email( 'guest-no-guest-checkout@example.com' );
