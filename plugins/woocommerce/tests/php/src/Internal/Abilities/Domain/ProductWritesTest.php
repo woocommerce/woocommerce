@@ -1479,7 +1479,9 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 				'post_author' => $user_id,
 			)
 		);
-		$variation = WC_Helper_Product::create_variation_product()->get_children()[0];
+		$variation = new \WC_Product_Variation();
+		$variation->set_regular_price( '10' );
+		$variation = $variation->save();
 		wp_update_post(
 			array(
 				'ID'          => $variation,
@@ -1498,7 +1500,7 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 
 		$this->assertWPError( $result );
 		$this->assertSame( 'woocommerce_ability_product_forbidden', $result->get_error_code() );
-		$this->assertNotSame( '12', wc_get_product( $variation )->get_regular_price(), 'The variation should not be changed.' );
+		$this->assertSame( '10', wc_get_product( $variation )->get_regular_price(), 'The variation should not be changed.' );
 	}
 
 	/**
