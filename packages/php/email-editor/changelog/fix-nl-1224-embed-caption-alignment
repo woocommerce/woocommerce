@@ -1,4 +1,0 @@
-Significance: patch
-Type: fix
-
-Align embed captions in emails like image captions, or as the caption itself sets, instead of always centering them.
