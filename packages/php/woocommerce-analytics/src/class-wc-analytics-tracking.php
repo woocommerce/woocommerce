@@ -59,7 +59,7 @@ class WC_Analytics_Tracking {
 	 *
 	 * @var string[]
 	 */
-	const RESERVED_IDENTITY_PROPERTIES = array( '_ui', '_ut', '_en', '_ts', 'browser_type' );
+	const RESERVED_IDENTITY_PROPERTIES = array( '_ui', '_ut', '_en', '_ts', 'browser_type', 'visitor_id_source' );
 
 	/**
 	 * Event property names only the server sets, such as the order reference on purchase events.
@@ -68,7 +68,7 @@ class WC_Analytics_Tracking {
 	 *
 	 * @var string[]
 	 */
-	const SERVER_EVENT_PROPERTIES = array( 'order_id' );
+	const SERVER_EVENT_PROPERTIES = array( 'order_id', Found_From::PROPERTY, 'cart_trigger' );
 
 	/**
 	 * Maximum number of events a single client request may record.
@@ -146,6 +146,13 @@ class WC_Analytics_Tracking {
 	const MAX_PIXEL_URL_LENGTH = 8192;
 
 	/**
+	 * Session cookie name, shared with the client's `COOKIE_NAME`.
+	 *
+	 * @var string
+	 */
+	private const SESSION_COOKIE = 'woocommerceanalytics_session';
+
+	/**
 	 * Event queue.
 	 *
 	 * @var array
@@ -179,6 +186,21 @@ class WC_Analytics_Tracking {
 	 * @var string|null
 	 */
 	private static $cached_visitor_id = null;
+
+	/**
+	 * Where the cached visitor ID came from: `tk_ai` or `ip_hash`.
+	 *
+	 * @var string|null
+	 */
+	private static $cached_visitor_id_source = null;
+
+	/**
+	 * Session id this request put in the session cookie. Later events in the request reuse it and
+	 * do not write the cookie again.
+	 *
+	 * @var string|null
+	 */
+	private static $written_session_id = null;
 
 	/**
 	 * Memoized reserved property names for the current request.
@@ -250,13 +272,19 @@ class WC_Analytics_Tracking {
 		}
 
 		// Record ClickHouse event, if applicable.
-		$ch_error = null;
-		if ( Features::is_clickhouse_enabled() || ( isset( $properties['ch'] ) && 1 === (int) $properties['ch'] ) ) {
+		$ch_error           = null;
+		$clickhouse_enabled = Features::is_clickhouse_enabled();
+		if ( $clickhouse_enabled || ( isset( $properties['ch'] ) && 1 === (int) $properties['ch'] ) ) {
 			$properties['ch'] = 1;
+			// Decided once, so the session id the event gets is the one the cookie carries.
+			$write_cookie = self::needs_session_cookie( $is_client_supplied, $clickhouse_enabled );
 			// Ingestion drops an event without a session id. Set after the event-props filter, so a
 			// callback's own valid id wins and the Tracks pixel stays as it was.
 			if ( self::needs_fallback_session_id( $properties, $is_client_supplied ) ) {
-				$properties['session_id'] = self::get_fallback_session_id( self::get_visitor_id() );
+				$properties['session_id'] = self::get_server_session_id( $write_cookie );
+			}
+			if ( $write_cookie ) {
+				self::write_session_cookie( $properties['session_id'] );
 			}
 			$ch_result = self::record_ch_event( $properties );
 			if ( is_wp_error( $ch_result ) ) {
@@ -509,9 +537,9 @@ class WC_Analytics_Tracking {
 	/**
 	 * Get the visitor's session properties from the session cookie.
 	 *
-	 * Request-derived, so these are for the server-fired path only. The cookie is
-	 * written and read by the client's own SessionManager, which supplies these
-	 * properties directly on events it sends.
+	 * Request-derived, so these are for the server-fired path only. The client's
+	 * SessionManager supplies these properties directly on events it sends. A cookie
+	 * from write_session_cookie() has only the session id.
 	 *
 	 * @since 0.16.7
 	 *
@@ -616,10 +644,11 @@ class WC_Analytics_Tracking {
 
 		$required_properties = $event_name
 			? array(
-				'_en' => $event_name,
-				'_ts' => Pixel_Builder::build_timestamp(),
-				'_ut' => 'anon',
-				'_ui' => self::get_visitor_id(),
+				'_en'               => $event_name,
+				'_ts'               => Pixel_Builder::build_timestamp(),
+				'_ut'               => 'anon',
+				'_ui'               => self::get_visitor_id(),
+				'visitor_id_source' => self::get_visitor_id_source(),
 			)
 			: array();
 
@@ -633,9 +662,9 @@ class WC_Analytics_Tracking {
 	}
 
 	/**
-	 * Session id for a server-side event whose request lost the session cookie, which expires
-	 * 30 minutes after the last page view. Same for a visitor all UTC day, so a visitor's late
-	 * events count as one session. Same shape as Woo Ads' `ServerPixel::fallback_session_id()`.
+	 * Session id for a server-side event without a session when it cannot go into the cookie (see
+	 * needs_session_cookie()). Same for a visitor all UTC day, so those late events count as one
+	 * session. Same shape as Woo Ads' `ServerPixel::fallback_session_id()`.
 	 *
 	 * @since 0.19.2
 	 *
@@ -657,6 +686,27 @@ class WC_Analytics_Tracking {
 	}
 
 	/**
+	 * Session id for a server-side event that lacks one. A new id for each visit when it can go into
+	 * the session cookie: the daily fallback would merge a visitor's separate visits that day.
+	 *
+	 * Later events in the same request reuse the id already written.
+	 *
+	 * @param bool $write_cookie Whether this event writes the session cookie.
+	 * @return string A UUID.
+	 */
+	private static function get_server_session_id( $write_cookie ) {
+		if ( null !== self::$written_session_id ) {
+			return self::$written_session_id;
+		}
+
+		if ( $write_cookie ) {
+			return wp_generate_uuid4();
+		}
+
+		return self::get_fallback_session_id( self::get_visitor_id() );
+	}
+
+	/**
 	 * Whether a server-side event lacks a valid session id. Only for a browser that ran the
 	 * client (`tk_ai`): an IP-hash visitor with no cookies is usually a crawler.
 	 *
@@ -666,6 +716,61 @@ class WC_Analytics_Tracking {
 	 */
 	private static function needs_fallback_session_id( $properties, $is_client_supplied ) {
 		return ! $is_client_supplied && ! empty( $_COOKIE['tk_ai'] ) && ! self::is_uuid( $properties['session_id'] ?? null );
+	}
+
+	/**
+	 * Whether a server-side event's session id should go into the session cookie, so the next page
+	 * continues that session. Only once per request, for a browser that ran the client (`tk_ai`, not
+	 * a crawler) and sent no valid session cookie, and when the browser will keep the cookie.
+	 *
+	 * @param bool $is_client_supplied Whether the properties came from an untrusted client.
+	 * @param bool $clickhouse_enabled Whether ClickHouse is on store-wide; the client tracks sessions only then.
+	 * @return bool
+	 */
+	private static function needs_session_cookie( $is_client_supplied, $clickhouse_enabled ) {
+		return ! $is_client_supplied
+			&& null === self::$written_session_id
+			&& $clickhouse_enabled
+			&& ! empty( $_COOKIE['tk_ai'] )
+			&& is_ssl() // The cookie is `secure`, like the client's.
+			&& ! headers_sent()
+			&& ! Consent_Manager::is_waiting_for_statistics_consent()
+			// A cross-site link does not send the `SameSite=Strict` cookie, so a live session can look expired.
+			// Write only when the header says the request is not cross-site; one without it may be.
+			&& in_array( sanitize_text_field( wp_unslash( $_SERVER['HTTP_SEC_FETCH_SITE'] ?? '' ) ), array( 'same-origin', 'same-site', 'none' ), true )
+			&& ! self::is_uuid( self::get_session_details()['session_id'] ?? null );
+	}
+
+	/**
+	 * Write a session cookie the client adopts on the next page. It has no landing page, which tells
+	 * the client to start the session there.
+	 *
+	 * @param string $session_id Session id.
+	 */
+	private static function write_session_cookie( $session_id ) {
+		self::$written_session_id = $session_id;
+
+		// Encoded the way the client's `setSessionCookie()` writes it, with the same attributes.
+		setrawcookie(
+			self::SESSION_COOKIE,
+			rawurlencode( (string) wp_json_encode( array( 'session_id' => $session_id ) ) ),
+			array(
+				'expires'  => self::get_session_cookie_expiry(),
+				'path'     => '/',
+				'secure'   => true,
+				'samesite' => 'Strict',
+			)
+		);
+	}
+
+	/**
+	 * When a session cookie expires: like the client's, 30 minutes from now.
+	 *
+	 * @param int|null $now Unix time; now by default.
+	 * @return int Unix time.
+	 */
+	private static function get_session_cookie_expiry( $now = null ) {
+		return ( $now ?? time() ) + 30 * MINUTE_IN_SECONDS;
 	}
 
 	/**
@@ -1018,10 +1123,11 @@ class WC_Analytics_Tracking {
 			'_dr'     => isset( $_SERVER['HTTP_REFERER'] ) && is_string( $_SERVER['HTTP_REFERER'] ) ? sanitize_url( sanitize_text_field( wp_unslash( $_SERVER['HTTP_REFERER'] ) ) ) : '', // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
 		);
 
-		// Build the document location URL.
+		// Build the document location URL. Some hosts never set REQUEST_SCHEME, so fall back to home_url(), which also covers TLS ended at a proxy.
 		$uri         = isset( $_SERVER['REQUEST_URI'] ) && is_string( $_SERVER['REQUEST_URI'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REQUEST_URI'] ) ) : ''; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
 		$host        = isset( $_SERVER['HTTP_HOST'] ) && is_string( $_SERVER['HTTP_HOST'] ) ? sanitize_text_field( wp_unslash( $_SERVER['HTTP_HOST'] ) ) : ''; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
-		$data['_dl'] = isset( $_SERVER['REQUEST_SCHEME'] ) && is_string( $_SERVER['REQUEST_SCHEME'] ) ? sanitize_url( sanitize_text_field( wp_unslash( $_SERVER['REQUEST_SCHEME'] ) ) . '://' . $host . $uri ) : ''; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+		$scheme      = isset( $_SERVER['REQUEST_SCHEME'] ) && is_string( $_SERVER['REQUEST_SCHEME'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REQUEST_SCHEME'] ) ) : wp_parse_url( home_url(), PHP_URL_SCHEME ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+		$data['_dl'] = '' !== $host ? sanitize_url( $scheme . '://' . $host . $uri ) : '';
 
 		// Add _via_ref (referrer) for backward compatibility.
 		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
@@ -1098,13 +1204,17 @@ class WC_Analytics_Tracking {
 	 */
 	private static function get_session_details() {
 		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- JSON is decoded and validated below. We don't need to sanitize the cookie value because we're not outputting it but decoding it as JSON. Sanitization might break the JSON.
-		$raw_cookie = isset( $_COOKIE['woocommerceanalytics_session'] ) ? wp_unslash( $_COOKIE['woocommerceanalytics_session'] ) : '';
+		$raw_cookie = isset( $_COOKIE[ self::SESSION_COOKIE ] ) ? wp_unslash( $_COOKIE[ self::SESSION_COOKIE ] ) : '';
 
 		if ( ! $raw_cookie ) {
 			return array();
 		}
 
-		$decoded = json_decode( rawurldecode( $raw_cookie ), true );
+		// PHP has already URL-decoded the cookie. Decoding it again breaks a landing page title such as "100%DEAL".
+		$decoded = json_decode( $raw_cookie, true );
+		if ( ! is_array( $decoded ) ) {
+			$decoded = json_decode( rawurldecode( $raw_cookie ), true );
+		}
 		return is_array( $decoded ) ? $decoded : array();
 	}
 
@@ -1126,7 +1236,8 @@ class WC_Analytics_Tracking {
 
 		// Prefer the tk_ai cookie if present.
 		if ( ! empty( $_COOKIE['tk_ai'] ) ) {
-			self::$cached_visitor_id = sanitize_text_field( wp_unslash( $_COOKIE['tk_ai'] ) );
+			self::$cached_visitor_id        = sanitize_text_field( wp_unslash( $_COOKIE['tk_ai'] ) );
+			self::$cached_visitor_id_source = 'tk_ai';
 			return self::$cached_visitor_id;
 		}
 
@@ -1139,12 +1250,24 @@ class WC_Analytics_Tracking {
 
 		// Proxy tracking provides a stable id from daily_salt + domain + ip + user_agent.
 		if ( Features::is_proxy_tracking_enabled() ) {
-			self::$cached_visitor_id = self::get_ip_based_visitor_id();
+			self::$cached_visitor_id        = self::get_ip_based_visitor_id();
+			self::$cached_visitor_id_source = 'ip_hash';
 			return self::$cached_visitor_id;
 		}
 
 		// No stable id arrived with the request. Do not mint one (see method doc).
 		return null;
+	}
+
+	/**
+	 * Where get_visitor_id() took the visitor id from: `tk_ai` (the cookie) or `ip_hash` (proxy tracking).
+	 *
+	 * @since 0.20.0
+	 *
+	 * @return string|null Null when there is no visitor id.
+	 */
+	private static function get_visitor_id_source() {
+		return empty( self::get_visitor_id() ) ? null : self::$cached_visitor_id_source;
 	}
 
 	/**

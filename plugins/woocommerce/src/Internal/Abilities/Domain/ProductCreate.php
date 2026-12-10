@@ -122,6 +122,10 @@ class ProductCreate extends ActionableAbility {
 					array( 'status' => 400 )
 				);
 			}
+			$error = self::recheck_product_permission( $parent, 'edit' );
+			if ( $error ) {
+				return $error;
+			}
 			$this->variation_parent = $parent;
 			return self::get_new_variation( $parent );
 		}

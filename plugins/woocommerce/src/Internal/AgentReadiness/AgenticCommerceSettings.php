@@ -24,6 +24,11 @@ class AgenticCommerceSettings implements RegisterHooksInterface {
 	public const SHOPPING_SECTION = 'shopping';
 
 	/**
+	 * The AI shopping health section of the tab, which View all checks on the landing page opens.
+	 */
+	public const HEALTH_SECTION = 'health';
+
+	/**
 	 * The admin-post action, and its nonce action, behind Connect to WordPress.com on the Overview.
 	 */
 	public const CONNECT_ACTION = 'woocommerce_ai_tools_connect';
@@ -242,15 +247,14 @@ class AgenticCommerceSettings implements RegisterHooksInterface {
 	}
 
 	/**
-	 * Whether this request is the AI tools tab or Sales readiness.
+	 * Whether this request is the AI tools tab, AI shopping health included.
 	 */
 	private static function is_own_screen(): bool {
 		// phpcs:disable WordPress.Security.NonceVerification.Recommended -- Only picks what the footer shows.
 		$page = isset( $_GET['page'] ) && is_string( $_GET['page'] ) ? sanitize_key( wp_unslash( $_GET['page'] ) ) : '';
 		$tab  = isset( $_GET['tab'] ) && is_string( $_GET['tab'] ) ? sanitize_key( wp_unslash( $_GET['tab'] ) ) : '';
-		$path = isset( $_GET['path'] ) && is_string( $_GET['path'] ) ? sanitize_text_field( wp_unslash( $_GET['path'] ) ) : '';
 		// phpcs:enable WordPress.Security.NonceVerification.Recommended
-		return ( 'wc-settings' === $page && self::TAB === $tab ) || ( 'wc-admin' === $page && ReadinessCheckPage::PATH === $path );
+		return 'wc-settings' === $page && self::TAB === $tab;
 	}
 
 	/**
