@@ -41,7 +41,7 @@ class ModelChecksTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Every WooCommerce callback on a hook the model knows, and every WordPress callback on one that can change a line value, is reviewed.
+	 * @testdox Every WooCommerce callback on a hook the model knows is in the model, and every WooCommerce or WordPress callback on one that can change a line value is reviewed.
 	 * @runInSeparateProcess
 	 * @preserveGlobalState disabled
 	 */
