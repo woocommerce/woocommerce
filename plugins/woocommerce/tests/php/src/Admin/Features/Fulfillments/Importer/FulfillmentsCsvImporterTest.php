@@ -2572,6 +2572,7 @@ class FulfillmentsCsvImporterTest extends \WC_Unit_Test_Case {
 		$options = array( 'update_existing' => $update_existing );
 		$inner   = $this->make_csv( "order_number,tracking_number,shipment_provider\n{$id},TRK-1,ups\n{$id},TRK-2,ups\n" );
 		$second  = null;
+		$started = false;
 		$inserts = 0;
 		add_filter(
 			'query',
@@ -2585,8 +2586,10 @@ class FulfillmentsCsvImporterTest extends \WC_Unit_Test_Case {
 		// Runs inside the first import's locked section, before its write.
 		add_filter(
 			'woocommerce_fulfillment_before_create',
-			function ( $fulfillment ) use ( $inner, $options, &$second, &$inserts ) {
-				if ( null === $second ) {
+			function ( $fulfillment ) use ( $inner, $options, &$second, &$started, &$inserts ) {
+				// Set before the inner import runs, so a broken lock fails this test instead of starting imports without end.
+				if ( ! $started ) {
+					$started = true;
 					$inserts = 0;
 					$second  = ( new FulfillmentsCsvImporter( $inner, $options ) )->import_chunk( 10, self::IMPORT_MAPPING );
 				}
