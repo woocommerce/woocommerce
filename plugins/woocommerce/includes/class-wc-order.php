@@ -149,53 +149,9 @@ class WC_Order extends WC_Abstract_Order {
 		}
 
 		try {
-			/**
-			 * Fires before the payment of an order is completed.
-			 *
-			 * @param int    $order_id       Order ID.
-			 * @param string $transaction_id Transaction ID passed to payment_complete().
-			 * @since 2.1.0
-			 */
-			do_action( 'woocommerce_pre_payment_complete', $this->get_id(), $transaction_id );
-
-			if ( WC()->session ) {
-				WC()->session->set( 'order_awaiting_payment', false );
-			}
-
-			/**
-			 * Filters the valid order statuses for payment complete.
-			 *
-			 * @param array    $valid_completed_statuses Array of valid order statuses for payment complete.
-			 * @param WC_Order $this                     Order object.
-			 * @since 2.7.0
-			 */
-			$valid_completed_statuses = apply_filters( 'woocommerce_valid_order_statuses_for_payment_complete', OrderStatus::PAYMENT_COMPLETE_STATUSES, $this );
-			if ( $this->has_status( $valid_completed_statuses ) ) {
-				if ( ! empty( $transaction_id ) ) {
-					$this->set_transaction_id( $transaction_id );
-				}
-				if ( ! $this->get_date_paid( 'edit' ) ) {
-					$this->set_date_paid( time() );
-				}
-
-				/**
-				 * Filters the order status to set after payment complete.
-				 *
-				 * @param string   $status        Order status.
-				 * @param int      $order_id      Order ID.
-				 * @param WC_Order $this          Order object.
-				 * @since 2.7.0
-				 */
-				$next_status = apply_filters( 'woocommerce_payment_complete_order_status', $this->needs_processing() ? OrderStatus::PROCESSING : OrderStatus::COMPLETED, $this->get_id(), $this );
-
-				$transaction_id = $this->get_transaction_id();
-				$payment_method = $this->get_payment_method_title();
-
-				// translators: %1$s is the payment method, %2$s is the transaction id.
-				$payment_complete_note = $payment_method && $transaction_id ? sprintf( __( 'Payment via %1$s (%2$s).', 'woocommerce' ), $payment_method, $transaction_id ) : __( 'Payment complete.', 'woocommerce' );
-
-				$this->set_status( $next_status, false );
-				$this->add_order_note( $payment_complete_note, false, false, array( 'note_group' => OrderNoteGroup::PAYMENT ) );
+			$paid = $this->prepare_payment_complete( $transaction_id );
+			if ( null !== $paid ) {
+				$this->add_order_note( $paid['note'], false, false, array( 'note_group' => OrderNoteGroup::PAYMENT ) );
 				$this->save();
 
 				/**
@@ -206,16 +162,7 @@ class WC_Order extends WC_Abstract_Order {
 				 * @since 1.2.2
 				 * @since 6.8.0 Passes $transaction_id.
 				 */
-				do_action( 'woocommerce_payment_complete', $this->get_id(), $transaction_id );
-			} else {
-				/**
-				 * Fires when payment completes for an order whose status payment cannot complete.
-				 *
-				 * @param int    $order_id       Order ID.
-				 * @param string $transaction_id Transaction ID passed to payment_complete().
-				 * @since 2.1.0
-				 */
-				do_action( 'woocommerce_payment_complete_order_status_' . $this->get_status(), $this->get_id(), $transaction_id );
+				do_action( 'woocommerce_payment_complete', $this->get_id(), $paid['transaction_id'] );
 			}
 		} catch ( Exception $e ) {
 			/**
@@ -236,6 +183,131 @@ class WC_Order extends WC_Abstract_Order {
 			return false;
 		}
 		return true;
+	}
+
+	/**
+	 * Complete the payment in memory, like payment_complete(), but do not save. The payment note and
+	 * woocommerce_payment_complete wait for the next save of the order.
+	 *
+	 * @since 11.5.0
+	 * @param string $transaction_id Optional transaction ID to store.
+	 * @return bool Whether the payment completes. False when the order is not saved yet, or when its status does not let the payment complete.
+	 */
+	public function stage_payment_complete( $transaction_id = '' ) {
+		$this->refuse_unstaged( 'payment_complete' );
+
+		if ( ! $this->get_id() ) {
+			return false;
+		}
+
+		$paid = $this->prepare_payment_complete( $transaction_id );
+		if ( null === $paid ) {
+			return false;
+		}
+
+		$this->defer_until_saved(
+			function () use ( $paid ) {
+				$this->add_order_note( $paid['note'], false, false, array( 'note_group' => OrderNoteGroup::PAYMENT ) );
+				/** This action is documented in payment_complete(). */
+				do_action( 'woocommerce_payment_complete', $this->get_id(), $paid['transaction_id'] ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingSinceComment
+			}
+		);
+		return true;
+	}
+
+	/**
+	 * The part of payment_complete() before the note and the save: fire the pre action, set the transaction ID, the
+	 * paid date and the status. When the status does not let the payment complete, fire the action for that status.
+	 *
+	 * @param string $transaction_id Transaction ID passed to payment_complete().
+	 * @return array{note: string, transaction_id: string}|null The payment note and the transaction ID, or null when the status does not let the payment complete.
+	 */
+	private function prepare_payment_complete( $transaction_id ) {
+		if ( $this->is_staged() ) {
+			/**
+			 * Fires before the payment of an order is completed, on an order staged in memory that is not saved yet. A listener changes the order in memory only. It does not save, write to the database, charge, send, or read the order from the database.
+			 *
+			 * @param WC_Order $order          Order, not saved yet.
+			 * @param string   $transaction_id Transaction ID passed to payment_complete().
+			 * @since 11.5.0
+			 */
+			do_action( 'woocommerce_staged_pre_payment_complete', $this, $transaction_id );
+		} else {
+			/**
+			 * Fires before the payment of an order is completed.
+			 *
+			 * @param int    $order_id       Order ID.
+			 * @param string $transaction_id Transaction ID passed to payment_complete().
+			 * @since 2.1.0
+			 */
+			do_action( 'woocommerce_pre_payment_complete', $this->get_id(), $transaction_id );
+		}
+
+		if ( WC()->session ) {
+			WC()->session->set( 'order_awaiting_payment', false );
+		}
+
+		/**
+		 * Filters the valid order statuses for payment complete.
+		 *
+		 * @param array    $valid_completed_statuses Array of valid order statuses for payment complete.
+		 * @param WC_Order $order                    Order object.
+		 * @since 2.7.0
+		 */
+		$valid_completed_statuses = apply_filters( 'woocommerce_valid_order_statuses_for_payment_complete', OrderStatus::PAYMENT_COMPLETE_STATUSES, $this );
+		if ( ! $this->has_status( $valid_completed_statuses ) ) {
+			$status = $this->get_status();
+			if ( $this->is_staged() ) {
+				/**
+				 * Fires when payment completes for an order whose status does not let the payment complete. The status is the last part of the name, on an order staged in memory that is not saved yet. A listener changes the order in memory only. It does not save, write to the database, charge, send, or read the order from the database.
+				 *
+				 * @param WC_Order $order          Order, not saved yet.
+				 * @param string   $transaction_id Transaction ID passed to payment_complete().
+				 * @since 11.5.0
+				 */
+				do_action( 'woocommerce_staged_payment_complete_order_status_' . $status, $this, $transaction_id );
+			} else {
+				/**
+				 * Fires when payment completes for an order whose status does not let the payment complete. The status is the last part of the name.
+				 *
+				 * @param int    $order_id       Order ID.
+				 * @param string $transaction_id Transaction ID passed to payment_complete().
+				 * @since 2.1.0
+				 */
+				do_action( 'woocommerce_payment_complete_order_status_' . $status, $this->get_id(), $transaction_id );
+			}
+			return null;
+		}
+
+		if ( ! empty( $transaction_id ) ) {
+			$this->set_transaction_id( $transaction_id );
+		}
+		if ( ! $this->get_date_paid( 'edit' ) ) {
+			$this->set_date_paid( time() );
+		}
+
+		/**
+		 * Filters the order status to set after payment complete.
+		 *
+		 * @param string   $status        Order status.
+		 * @param int      $order_id      Order ID.
+		 * @param WC_Order $order         Order object.
+		 * @since 2.7.0
+		 */
+		$next_status = apply_filters( 'woocommerce_payment_complete_order_status', $this->needs_processing() ? OrderStatus::PROCESSING : OrderStatus::COMPLETED, $this->get_id(), $this );
+
+		$transaction_id = $this->get_transaction_id();
+		$payment_method = $this->get_payment_method_title();
+
+		// translators: %1$s is the payment method, %2$s is the transaction id.
+		$payment_complete_note = $payment_method && $transaction_id ? sprintf( __( 'Payment via %1$s (%2$s).', 'woocommerce' ), $payment_method, $transaction_id ) : __( 'Payment complete.', 'woocommerce' );
+
+		$this->set_status( $next_status, false );
+
+		return array(
+			'note'           => $payment_complete_note,
+			'transaction_id' => $transaction_id,
+		);
 	}
 
 	/**
@@ -315,9 +387,17 @@ class WC_Order extends WC_Abstract_Order {
 		$this->maybe_clear_payment_mode();
 		parent::save();
 		$this->status_transition();
+		$this->run_after_save();
 
 		return $this->get_id();
 	}
+
+	/**
+	 * Leave the work of stage methods to save(), which runs it after the status transition.
+	 *
+	 * @since 11.5.0
+	 */
+	protected function finish_save(): void {}
 
 	/**
 	 * Clear the payment mode when a saved order moves to another gateway, so a mode from a failed attempt doesn't
@@ -377,14 +457,25 @@ class WC_Order extends WC_Abstract_Order {
 			);
 
 			if ( $manual_update ) {
-				/**
-				 * Fires for a manual status change of an order, before the change is written.
-				 *
-				 * @since 3.0.0
-				 * @param int    $order_id Order ID.
-				 * @param string $status   New status, without the wc- prefix.
-				 */
-				do_action( 'woocommerce_order_edit_status', $this->get_id(), $result['to'] );
+				if ( $this->is_staged() ) {
+					/**
+					 * Fires for a manual status change of an order, before the change is written, on an order staged in memory that is not saved yet. A listener changes the order in memory only. It does not save, write to the database, charge, send, or read the order from the database.
+					 *
+					 * @param WC_Order $order  Order, not saved yet.
+					 * @param string   $status New status, without the wc- prefix.
+					 * @since 11.5.0
+					 */
+					do_action( 'woocommerce_staged_order_edit_status', $this, $result['to'] );
+				} else {
+					/**
+					 * Fires for a manual status change of an order, before the change is written.
+					 *
+					 * @param int    $order_id Order ID.
+					 * @param string $status   New status, without the wc- prefix.
+					 * @since 3.0.0
+					 */
+					do_action( 'woocommerce_order_edit_status', $this->get_id(), $result['to'] );
+				}
 			}
 
 			$this->maybe_set_date_paid();
@@ -444,6 +535,21 @@ class WC_Order extends WC_Abstract_Order {
 		if ( $this->has_status( OrderStatus::COMPLETED ) ) {
 			$this->set_date_completed( time() );
 		}
+	}
+
+	/**
+	 * Change the status in memory, like update_status(), but do not save. The status hooks and the note run
+	 * when the order is saved.
+	 *
+	 * @since 11.5.0
+	 * @param string       $new_status    Status to change the order to. No internal wc- prefix is required.
+	 * @param string|false $note          Optional note to add. False will skip adding a note entirely.
+	 * @param bool         $manual_update Is this a manual order status change?.
+	 * @return array
+	 */
+	public function stage_status( $new_status, $note = '', $manual_update = false ) {
+		$this->refuse_unstaged( 'update_status' );
+		return $this->set_status( $new_status, $note, $manual_update );
 	}
 
 	/**
@@ -2125,6 +2231,20 @@ class WC_Order extends WC_Abstract_Order {
 	| Order notes.
 	|--------------------------------------------------------------------------
 	*/
+
+	/**
+	 * Add an order note after the next save of the order, like add_order_note(), which writes the note right away.
+	 *
+	 * @since 11.5.0
+	 * @param string $note             Note to add.
+	 * @param int    $is_customer_note Is this a note for the customer?.
+	 * @param bool   $added_by_user    Was the note added by a user?.
+	 * @param array  $meta_data        Optional meta data to attach to the note.
+	 */
+	public function stage_order_note( $note, $is_customer_note = 0, $added_by_user = false, $meta_data = array() ): void {
+		$this->refuse_unstaged( 'add_order_note' );
+		$this->defer_until_saved( fn() => $this->add_order_note( $note, $is_customer_note, $added_by_user, $meta_data ) );
+	}
 
 	/**
 	 * Adds a note (comment) to the order. Order must exist.

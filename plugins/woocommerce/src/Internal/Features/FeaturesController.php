@@ -341,6 +341,15 @@ class FeaturesController {
 				'disable_ui'                   => true,
 				'default_plugin_compatibility' => FeaturePluginCompatibility::COMPATIBLE,
 			),
+			// Compatibility only, with no setting. See StagedOrdersCompatibility.
+			'staged_orders'                        => array(
+				'name'                         => __( 'Staged orders', 'woocommerce' ),
+				'description'                  => __( 'Order changes by AI agents, which stage the order in memory and fire the staged order hooks.', 'woocommerce' ),
+				'is_experimental'              => false,
+				'disable_ui'                   => true,
+				'skip_compatibility_checks'    => true,
+				'default_plugin_compatibility' => FeaturePluginCompatibility::INCOMPATIBLE,
+			),
 			'rate_limit_checkout'                  => array(
 				'name'                         => __( 'Rate limit Checkout', 'woocommerce' ),
 				'description'                  => sprintf(

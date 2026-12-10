@@ -21,6 +21,7 @@ defined( 'ABSPATH' ) || exit;
  */
 class WC_Order_Item extends WC_Data implements ArrayAccess {
 	use CogsAwareTrait;
+	use WC_Order_Staged_Hooks;
 
 	/**
 	 * Legacy cart item values.
@@ -208,6 +209,18 @@ class WC_Order_Item extends WC_Data implements ArrayAccess {
 		return $order ?? wc_get_order( $this->get_order_id() );
 	}
 
+	/**
+	 * Whether the order that holds this item is marked as staged. An item with no link to its order instance is not.
+	 *
+	 * @internal Not a contract for extensions.
+	 * @since 11.5.0
+	 * @return bool
+	 */
+	public function is_staged(): bool {
+		$order = $this->order ? $this->order->get() : null;
+		return $order instanceof WC_Abstract_Order && $order->is_staged();
+	}
+
 	/*
 	|--------------------------------------------------------------------------
 	| Setters
@@ -303,7 +316,24 @@ class WC_Order_Item extends WC_Data implements ArrayAccess {
 			$this->set_taxes( false );
 		}
 
-		do_action( 'woocommerce_order_item_after_calculate_taxes', $this, $calculate_tax_for );
+		if ( $this->is_staged() ) {
+			/**
+			 * Fires after the taxes of an order item are calculated, on an order staged in memory that is not saved yet. A listener changes the order in memory only. It does not save, write to the database, charge, send, or read the order from the database.
+			 *
+			 * @param WC_Order_Item $item              Order item.
+			 * @param array         $calculate_tax_for Tax location.
+			 * @since 11.5.0
+			 */
+			do_action( 'woocommerce_staged_order_item_after_calculate_taxes', $this, $calculate_tax_for );
+		} else {
+			/**
+			 * Fires after the taxes of an order item are calculated.
+			 *
+			 * @param WC_Order_Item $item              Order item.
+			 * @param array         $calculate_tax_for Tax location.
+			 */
+			do_action( 'woocommerce_order_item_after_calculate_taxes', $this, $calculate_tax_for );
+		}
 
 		return true;
 	}
