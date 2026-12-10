@@ -1,4 +1,4 @@
 Significance: patch
-Type: dev
-Comment: Skip the client-side reset action for emails when WordPress 7.2 lacks the API; no visible change.
+Type: fix
 
+Fix the block email editor crash on WordPress 7.2 when editing an image from the media library.
