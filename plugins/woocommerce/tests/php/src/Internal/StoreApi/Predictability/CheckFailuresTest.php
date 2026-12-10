@@ -4,6 +4,7 @@ declare( strict_types=1 );
 namespace Automattic\WooCommerce\Tests\Internal\StoreApi\Predictability;
 
 use Automattic\WooCommerce\Internal\StoreApi\Predictability\Model;
+use Automattic\WooCommerce\Testing\Tools\CodeHacking\CodeHacker;
 use Automattic\WooCommerce\Tests\Internal\StoreApi\Predictability\Harness\BuiltNames;
 use Automattic\WooCommerce\Tests\Internal\StoreApi\Predictability\Harness\Checks;
 use Automattic\WooCommerce\Tests\Internal\StoreApi\Predictability\Harness\RequestHarness;
@@ -246,6 +247,24 @@ class CheckFailuresTest extends \WC_Unit_Test_Case {
 			$this->assertSame( $call, $scanner->call_line( $file, $line, 'apply_filters' ), "Line $line." );
 		}
 		$this->assertSame( $method->getStartLine(), $scanner->call_line( $file, $method->getStartLine(), 'apply_filters' ), 'A line outside every call stays as it is.' );
+	}
+
+	/**
+	 * @testdox The source scanner reads WooCommerce's files as written while the test suite's code hacker rewrites calls in them, and names a function that returns by reference alike on every PHP version.
+	 */
+	public function test_scanner_reads_source_as_written(): void {
+		$enabled = CodeHacker::is_enabled();
+		CodeHacker::enable();
+		$method   = new \ReflectionMethod( \WC_Legacy_Cart::class, '__get' );
+		$scanner  = new SourceScanner();
+		$function = $scanner->function_at( (string) $method->getFileName(), $method->getStartLine() + 1 );
+		$calls    = $scanner->references( $function )['calls'];
+		if ( ! $enabled ) {
+			CodeHacker::disable();
+		}
+
+		$this->assertArrayHasKey( 'wc_prices_include_tax', $calls );
+		$this->assertSame( 'WC_Legacy_Cart::__get()', $scanner->describe( $function )['name'] );
 	}
 
 	/**

@@ -3,6 +3,8 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Tests\Internal\StoreApi\Predictability\Harness;
 
+use Automattic\WooCommerce\Testing\Tools\CodeHacking\CodeHacker;
+
 /**
  * Reads WooCommerce's PHP files with the tokenizer.
  *
@@ -465,7 +467,8 @@ class SourceScanner {
 				continue;
 			}
 			$name_index = $this->next_code_index( $tokens, $i );
-			if ( T_FUNCTION === $token[0] && null !== $name_index && '&' === $tokens[ $name_index ] ) {
+			// A function that returns by reference: PHP 8.1 and later give its "&" as a token of its own kind.
+			if ( T_FUNCTION === $token[0] && null !== $name_index && '&' === ( is_array( $tokens[ $name_index ] ) ? $tokens[ $name_index ][1] : $tokens[ $name_index ] ) ) {
 				$name_index = $this->next_code_index( $tokens, $name_index );
 			}
 			$named    = T_FUNCTION === $token[0] && null !== $name_index && is_array( $tokens[ $name_index ] ) && T_STRING === $tokens[ $name_index ][0];
@@ -498,8 +501,17 @@ class SourceScanner {
 	 * @return array
 	 */
 	private function tokens( string $file ): array {
+		// The test suite's code hacker rewrites calls in WooCommerce's files as they are read; read them as written.
+		$hacked = class_exists( CodeHacker::class ) && CodeHacker::is_enabled();
+		if ( $hacked ) {
+			CodeHacker::disable();
+		}
 		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- Reads a local source file.
-		return token_get_all( is_readable( $file ) ? (string) file_get_contents( $file ) : '' );
+		$code = is_readable( $file ) ? (string) file_get_contents( $file ) : '';
+		if ( $hacked ) {
+			CodeHacker::enable();
+		}
+		return token_get_all( $code );
 	}
 
 	/**
