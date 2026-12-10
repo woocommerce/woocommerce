@@ -94,7 +94,32 @@
 					.components-button {
 						height: 32px;
 					}
+
+					// Required methods are locked on. The core disabled style greys out
+					// the whole toggle, which reads as "off", so keep the checked colours.
+					&.is-required {
+						align-items: center;
+
+						.components-form-toggle.is-checked.is-disabled {
+							.components-form-toggle__track {
+								background-color: var(--wp-components-color-accent, var(--wp-admin-theme-color, #3858e9));
+								border-color: var(--wp-components-color-accent, var(--wp-admin-theme-color, #3858e9));
+								opacity: 0.6;
+							}
+
+							.components-form-toggle__thumb {
+								background-color: $white;
+							}
+						}
+					}
 				}
+			}
+
+			&__item-required-label {
+				font-size: 13px;
+				line-height: 20px;
+				color: $gray-700;
+				white-space: nowrap;
 			}
 
 			&__item-before {
