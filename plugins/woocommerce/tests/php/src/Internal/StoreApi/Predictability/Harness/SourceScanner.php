@@ -27,6 +27,17 @@ class SourceScanner {
 	);
 
 	/**
+	 * Functions that run a deprecated hook name in place of the hook named by their fourth argument.
+	 *
+	 * @var string[]
+	 */
+	const DEPRECATED_FUNCTIONS = array(
+		'apply_filters_deprecated',
+		'do_action_deprecated',
+		'wc_do_deprecated_action',
+	);
+
+	/**
 	 * Functions that read a setting whose name is their first argument.
 	 *
 	 * @var string[]
@@ -152,8 +163,11 @@ class SourceScanner {
 	 * pattern of its literal parts, with "*" for each other part, such as "woocommerce_*_settings". A name with no
 	 * literal part is not listed.
 	 *
+	 * A call that runs a deprecated name in place of a hook is also listed under "deprecated", with the hook named as
+	 * its replacement when that is a literal.
+	 *
 	 * @param string $function_id Function id.
-	 * @return array{hooks: array<string, int[]>, settings: array<string, int[]>, hook_patterns: array<string, int[]>, setting_patterns: array<string, int[]>, calls: array<string, int[]>} Names and patterns, each with the lines that write it.
+	 * @return array{hooks: array<string, int[]>, settings: array<string, int[]>, hook_patterns: array<string, int[]>, setting_patterns: array<string, int[]>, deprecated: array<string, array{replacement: string|null, lines: int[]}>, calls: array<string, int[]>} Names and patterns, each with the lines that write it.
 	 */
 	public function references( string $function_id ): array {
 		list( $file ) = $this->split_id( $function_id );
@@ -170,6 +184,7 @@ class SourceScanner {
 			'settings'         => array(),
 			'hook_patterns'    => array(),
 			'setting_patterns' => array(),
+			'deprecated'       => array(),
 			'calls'            => array(),
 		);
 		if ( ! $range ) {
@@ -200,6 +215,12 @@ class SourceScanner {
 				$found[ rtrim( $group, 's' ) . '_patterns' ][ $pattern ][] = $line;
 			} else {
 				$found[ $group ][ implode( '', $parts ) ][] = $line;
+			}
+			if ( in_array( $name, self::DEPRECATED_FUNCTIONS, true ) && ! in_array( null, $parts, true ) ) {
+				$replacement                                       = $this->argument_parts( $tokens, $i, 3, $range['class'] );
+				$deprecated                                        = implode( '', $parts );
+				$found['deprecated'][ $deprecated ]['replacement'] = $replacement && ! in_array( null, $replacement, true ) ? implode( '', $replacement ) : null;
+				$found['deprecated'][ $deprecated ]['lines'][]     = $line;
 			}
 		}
 		return $found;

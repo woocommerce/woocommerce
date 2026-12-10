@@ -18,7 +18,8 @@
  *   with its arguments, the cart among them.
  * - settings: every option and transient the cart code reads, with "in" and "values" as for hooks. An entry covers
  *   every hook WordPress names after the setting.
- * - deprecated: deprecated hook names that WooCommerce runs in place of a known hook, each with that hook.
+ * - deprecated: deprecated hook names that WooCommerce runs in place of a known hook, each with that hook. A callback
+ *   on such a name takes out what a callback on that hook would, and what an entry of its own in "hooks" lists.
  * - callbacks: the callbacks WooCommerce registers on known hooks, and WordPress's on hooks that can change a value.
  *   A reviewed entry has a hook, a priority, an identity and the values the callback is reviewed as leaving
  *   unchanged ("unchanged"). Identity is a "function" (or "Class::method"), an "object" accessor with a "method", or a
@@ -281,7 +282,6 @@ return array(
 		'woocommerce_add_error'                            => array( 'values' => array() ),
 		'woocommerce_add_message'                          => array( 'values' => array() ),
 		'woocommerce_add_to_cart'                          => array( 'in' => array( 'add_new', 'cart/items' ) ),
-		'woocommerce_add_to_cart_hash'                     => array( 'values' => array() ),
 		'woocommerce_add_to_cart_quantity'                 => array(
 			'in'     => array( 'add_new', 'add_existing', 'cart/items' ),
 			'values' => array( 'items.*.quantity', 'items_count' ),
@@ -309,7 +309,6 @@ return array(
 		'woocommerce_before_cart_item_quantity_zero'       => array( 'in' => array( 'add_existing', 'update', 'cart/items', 'cart/items/{key}' ) ),
 		'woocommerce_before_customer_object_save'          => array( 'values' => array() ),
 		'woocommerce_before_get_rates_for_package'         => array( 'values' => array() ),
-		'woocommerce_blocks_cart_update_customer_from_request' => array( 'in' => array( 'cart/update-customer' ) ),
 		'woocommerce_calc_shipping_tax'                    => array( 'values' => array() ),
 		'woocommerce_calc_tax'                             => array( 'values' => array() ),
 		'woocommerce_calculate_item_totals_taxes'          => array( 'values' => array() ),
@@ -705,8 +704,6 @@ return array(
 		'woocommerce_variation_prices_regular_price'       => array( 'values' => array() ),
 		'woocommerce_variation_prices_sale_price'          => array( 'values' => array() ),
 		'woocommerce_vat_countries'                        => array( 'values' => array() ),
-		'wooocommerce_store_api_validate_add_to_cart'      => array( 'in' => array( 'add_new', 'add_existing', 'cart/items' ) ),
-		'wooocommerce_store_api_validate_cart_item'        => array( 'values' => array() ),
 		'wp_allow_query_attachment_by_filename'            => array( 'values' => array() ),
 		'wp_autoload_values_to_autoload'                   => array( 'values' => array() ),
 		'wp_cache_set_last_changed'                        => array( 'values' => array() ),
@@ -820,19 +817,24 @@ return array(
 		'wp_page_for_privacy_policy'                       => array( 'values' => array() ),
 	),
 	'deprecated'      => array(
-		'woocommerce_get_price'                      => 'woocommerce_product_get_price',
-		'woocommerce_get_product_attributes'         => 'woocommerce_product_get_attributes',
-		'woocommerce_get_regular_price'              => 'woocommerce_product_get_regular_price',
-		'woocommerce_get_sale_price'                 => 'woocommerce_product_get_sale_price',
-		'woocommerce_get_sku'                        => 'woocommerce_product_get_sku',
-		'woocommerce_get_stock_quantity'             => 'woocommerce_product_get_stock_quantity',
-		'woocommerce_product_gallery_attachment_ids' => 'woocommerce_product_get_gallery_image_ids',
-		'woocommerce_product_height'                 => 'woocommerce_product_get_height',
-		'woocommerce_product_length'                 => 'woocommerce_product_get_length',
-		'woocommerce_product_review_count'           => 'woocommerce_product_get_review_count',
-		'woocommerce_product_tax_class'              => 'woocommerce_product_get_tax_class',
-		'woocommerce_product_weight'                 => 'woocommerce_product_get_weight',
-		'woocommerce_product_width'                  => 'woocommerce_product_get_width',
+		'woocommerce_add_to_cart_hash'                => 'woocommerce_cart_hash',
+		'woocommerce_before_cart_item_quantity_zero'  => 'woocommerce_remove_cart_item',
+		'woocommerce_blocks_cart_update_customer_from_request' => 'woocommerce_store_api_cart_update_customer_from_request',
+		'woocommerce_get_price'                       => 'woocommerce_product_get_price',
+		'woocommerce_get_product_attributes'          => 'woocommerce_product_get_attributes',
+		'woocommerce_get_regular_price'               => 'woocommerce_product_get_regular_price',
+		'woocommerce_get_sale_price'                  => 'woocommerce_product_get_sale_price',
+		'woocommerce_get_sku'                         => 'woocommerce_product_get_sku',
+		'woocommerce_get_stock_quantity'              => 'woocommerce_product_get_stock_quantity',
+		'woocommerce_product_gallery_attachment_ids'  => 'woocommerce_product_get_gallery_image_ids',
+		'woocommerce_product_height'                  => 'woocommerce_product_get_height',
+		'woocommerce_product_length'                  => 'woocommerce_product_get_length',
+		'woocommerce_product_review_count'            => 'woocommerce_product_get_review_count',
+		'woocommerce_product_tax_class'               => 'woocommerce_product_get_tax_class',
+		'woocommerce_product_weight'                  => 'woocommerce_product_get_weight',
+		'woocommerce_product_width'                   => 'woocommerce_product_get_width',
+		'wooocommerce_store_api_validate_add_to_cart' => 'woocommerce_store_api_validate_add_to_cart',
+		'wooocommerce_store_api_validate_cart_item'   => 'woocommerce_store_api_validate_cart_item',
 	),
 	'callbacks'       => array(
 		array(

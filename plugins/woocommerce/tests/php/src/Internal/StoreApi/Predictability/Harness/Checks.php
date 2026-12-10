@@ -184,8 +184,9 @@ class Checks {
 	 * The static check: every hook and setting whose name the source gives, as a literal or a class constant, in a
 	 * WooCommerce function that the traced requests ran, at a call site no traced request reached, is known in every
 	 * route and kind in which the function ran. A name built at run time from literal and other parts must be fitted
-	 * there by a hook, setting or family the model knows. Every pluggable function WooCommerce defines that such a
-	 * function calls is known there too.
+	 * there by a hook, setting or family the model knows. A deprecated name such a function runs in place of a hook the
+	 * model knows is listed with that hook. Every pluggable function WooCommerce defines that such a function calls is
+	 * known there too.
 	 *
 	 * @param TraceRecorder $recorder  Recorder holding the trace.
 	 * @param array         $pluggable The pluggable functions WooCommerce defines: name => "file:line".
@@ -248,6 +249,15 @@ class Checks {
 					}
 				}
 			}
+			foreach ( $references['deprecated'] as $name => $call ) {
+				$replacement = $call['replacement'];
+				if ( null === $replacement || null === $this->reader->hook_entry( $this->model, $replacement ) || ( $this->model['deprecated'][ $name ] ?? null ) === $replacement ) {
+					continue;
+				}
+				$unknown[ 'deprecated|' . $name ][ $function ]['lines']       = $call['lines'];
+				$unknown[ 'deprecated|' . $name ][ $function ]['replacement'] = $replacement;
+				$unknown[ 'deprecated|' . $name ][ $function ]['contexts']    = array_values( $contexts );
+			}
 			foreach ( $references['calls'] as $name => $lines ) {
 				if ( ! isset( $pluggable[ $name ] ) ) {
 					continue;
@@ -287,6 +297,20 @@ class Checks {
 					$name,
 					substr( $pluggable[ $name ], 0, (int) strrpos( $pluggable[ $name ], ':' ) ),
 					$this->php_list( $where )
+				);
+				continue;
+			}
+			if ( 'deprecated' === $group ) {
+				$replacement = current( $functions )['replacement'];
+				$messages[]  = sprintf(
+					"WooCommerce runs the deprecated name \"%s\" in place of \"%s\", a hook the model knows, in %s, and the model does not list it with that hook.\n  Add it to \"deprecated\" in %s:\n    '%s' => '%s',\n  A callback on the deprecated name then takes out what a callback on \"%s\" would.",
+					$name,
+					$replacement,
+					implode( '; ', $seen ),
+					self::MODEL_FILE,
+					$name,
+					$replacement,
+					$replacement
 				);
 				continue;
 			}
@@ -661,15 +685,24 @@ class Checks {
 	}
 
 	/**
-	 * The entry for a hook name, through its own entry or, for a deprecated name, the hook it stands in for.
+	 * The entry for a hook name: its own, and for a deprecated name the entry of the hook it stands in for, united as
+	 * the answer unites them. The routes and kinds are those of either, and so are the values.
 	 *
 	 * @param string $hook Hook name.
 	 * @return array|null
 	 */
 	private function hook_entry( string $hook ): ?array {
-		$entry = $this->reader->hook_entry( $this->model, $hook );
-		if ( null === $entry && isset( $this->model['deprecated'][ $hook ] ) ) {
-			$entry = $this->reader->hook_entry( $this->model, $this->model['deprecated'][ $hook ] );
+		$entry       = $this->reader->hook_entry( $this->model, $hook );
+		$replacement = isset( $this->model['deprecated'][ $hook ] ) ? $this->reader->hook_entry( $this->model, $this->model['deprecated'][ $hook ] ) : null;
+		if ( null === $entry || null === $replacement ) {
+			return $entry ?? $replacement;
+		}
+		foreach ( array( 'values', 'in' ) as $field ) {
+			if ( ! array_key_exists( $field, $entry ) || ! array_key_exists( $field, $replacement ) ) {
+				unset( $entry[ $field ] );
+			} else {
+				$entry[ $field ] = array_values( array_unique( array_merge( $entry[ $field ], $replacement[ $field ] ) ) );
+			}
 		}
 		return $entry;
 	}

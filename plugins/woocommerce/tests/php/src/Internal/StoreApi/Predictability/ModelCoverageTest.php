@@ -66,21 +66,24 @@ class ModelCoverageTest extends \WC_Unit_Test_Case {
 		$mismatches = array();
 		$cases      = array();
 		foreach ( $this->model['hooks'] as $name => $entry ) {
-			$cases[ 'hook ' . $name ] = array( $this->sample( (string) $name ), $this->per_kind( $entry ) );
+			$cases[ 'hook ' . $name ] = array( $this->sample( (string) $name ), null );
 		}
 		foreach ( $this->model['settings'] as $name => $entry ) {
 			$cases[ 'setting ' . $name ] = array( 'option_' . $this->sample( (string) $name ), $this->per_kind( $entry ) );
 		}
 		foreach ( $this->model['deprecated'] as $old => $new ) {
-			$cases[ 'deprecated ' . $old ] = array( (string) $old, $this->per_kind( $this->model['hooks'][ $new ] ) );
+			$cases[ 'deprecated ' . $old ] = array( (string) $old, null );
 		}
 
 		foreach ( $cases as $case => list( $hook, $expected ) ) {
-			// A name matched by several entries takes their union, which the reader computes.
-			$entry = $reader->hook_entry( $this->model, $hook );
-			if ( null !== $entry && $this->per_kind( $entry ) !== $expected && 0 === strpos( $case, 'hook ' ) ) {
-				$expected = $this->per_kind( $entry );
-			}
+			// A hook name takes out what every entry that names it lists: its own and its families', which the reader
+			// unites, and for a deprecated name, its hook's.
+			$expected = $expected ?? $this->union(
+				array(
+					$reader->hook_entry( $this->model, $hook ),
+					$this->model['hooks'][ $this->model['deprecated'][ $hook ] ?? '' ] ?? null,
+				)
+			);
 			add_filter( $hook, '__return_null' );
 			$answer = $this->answer();
 			remove_filter( $hook, '__return_null' );
@@ -246,6 +249,22 @@ class ModelCoverageTest extends \WC_Unit_Test_Case {
 	 */
 	private function sample( string $name ): string {
 		return strtr( $name, self::SAMPLES );
+	}
+
+	/**
+	 * The values a set of entries takes out of each kind together.
+	 *
+	 * @param array<array|null> $entries Entries; null for a missing one.
+	 * @return array Kind => values.
+	 */
+	private function union( array $entries ): array {
+		$union = array();
+		foreach ( $entries as $entry ) {
+			foreach ( null === $entry ? array() : $this->per_kind( $entry ) as $kind => $values ) {
+				$union[ $kind ] = array_merge( $union[ $kind ] ?? array(), $values );
+			}
+		}
+		return $this->normalize( $union );
 	}
 
 	/**

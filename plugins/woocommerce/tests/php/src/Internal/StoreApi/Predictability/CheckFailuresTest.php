@@ -202,6 +202,34 @@ class CheckFailuresTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox The static check fails on a deprecated name WooCommerce runs in place of a known hook when the model does not list it with that hook, and once listed the name is known where its own entry or its hook is.
+	 */
+	public function test_static_check_names_a_deprecated_name_run_in_place_of_a_known_hook(): void {
+		$model = ( new Model() )->get();
+		unset( $model['deprecated']['wooocommerce_store_api_validate_add_to_cart'] );
+		$model['hooks']['wooocommerce_store_api_validate_add_to_cart'] = array( 'values' => array() );
+
+		$recorder = $this->trace( null, array( 'add' ) );
+
+		$message = $this->message_about( $this->checks( $model )->source( $recorder, $this->pluggable() ), 'deprecated name "wooocommerce_store_api_validate_add_to_cart"' );
+
+		$this->assertStringContainsString( 'in place of "woocommerce_store_api_validate_add_to_cart"', $message );
+		$this->assertStringContainsString( "'wooocommerce_store_api_validate_add_to_cart' => 'woocommerce_store_api_validate_add_to_cart',", $message );
+		$this->assertStringContainsString( 'cart/add-item (add_new)', $message );
+
+		$model['deprecated']['wooocommerce_store_api_validate_add_to_cart'] = 'woocommerce_store_api_validate_add_to_cart';
+		$model['hooks']['wooocommerce_store_api_validate_add_to_cart']      = array( 'in' => array( 'cart' ) );
+		$messages = array_filter(
+			$this->checks( $model )->source( $recorder, $this->pluggable() ),
+			function ( $message ) {
+				return false !== strpos( $message, 'wooocommerce_store_api_validate_add_to_cart' );
+			}
+		);
+
+		$this->assertSame( array(), $messages, 'Listed with its hook, the name is known where its own entry or its hook is.' );
+	}
+
+	/**
 	 * @testdox The static check fails on a pluggable function the model does not know, naming the function.
 	 */
 	public function test_static_check_names_a_pluggable_function(): void {
