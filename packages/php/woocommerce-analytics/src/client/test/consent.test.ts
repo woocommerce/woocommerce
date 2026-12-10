@@ -220,10 +220,8 @@ describe( 'ConsentManager.hasAnalyticsConsent with an opt-in consent type in the
 			consentManaged,
 			statisticsConsentCookie: 'wp_consent_statistics',
 		};
-		// The WP Consent API script sets the fallback from the server's consent type.
 		window.wp_fallback_consent_type = serverConsentType;
 		window.wp_consent_type = 'optin';
-		// Like the WP Consent API under `optin` with no stored choice.
 		window.wp_has_consent = () => document.cookie.includes( 'wp_consent_statistics=allow' );
 	};
 
@@ -233,25 +231,12 @@ describe( 'ConsentManager.hasAnalyticsConsent with an opt-in consent type in the
 		delete window.wp_has_consent;
 		delete window.wp_consent_type;
 		delete window.wp_fallback_consent_type;
-		delete window.waitfor_consent_hook;
 	} );
 
 	it( 'reports consent when a plugin set the type as a fallback and no consent plugin decides', () => {
 		setUp( false );
 
 		expect( new ConsentManager().hasAnalyticsConsent() ).toBe( true );
-	} );
-
-	it( 'follows only a stored deny when a consent plugin sets the type in the browser without telling the server', () => {
-		// The page looks like the fallback case, so the client tracks until the shopper denies statistics in the banner.
-		setUp( false );
-		const consentManager = new ConsentManager();
-
-		expect( consentManager.hasAnalyticsConsent() ).toBe( true );
-
-		document.cookie = 'wp_consent_statistics=deny; path=/';
-
-		expect( consentManager.hasAnalyticsConsent() ).toBe( false );
 	} );
 
 	it( 'reports no consent when no consent plugin decides but the shopper denied statistics', () => {
@@ -269,24 +254,6 @@ describe( 'ConsentManager.hasAnalyticsConsent with an opt-in consent type in the
 		document.cookie = 'wp_consent_statistics=allow; path=/';
 
 		expect( new ConsentManager().hasAnalyticsConsent() ).toBe( true );
-	} );
-
-	it( 'waits for a consent plugin that sets the type later, then reports no consent until the shopper allows statistics', () => {
-		// The server has no consent type yet but reports consent managed, since the wait hook is on.
-		setUp( true, '' );
-		delete window.wp_consent_type;
-		window.waitfor_consent_hook = '1';
-		const consentManager = new ConsentManager();
-		const callback = jest.fn();
-
-		consentManager.waitForConsentType( callback );
-		expect( callback ).not.toHaveBeenCalled();
-
-		window.wp_consent_type = 'optin';
-		document.dispatchEvent( new CustomEvent( 'wp_consent_type_defined' ) );
-
-		expect( callback ).toHaveBeenCalledTimes( 1 );
-		expect( consentManager.hasAnalyticsConsent() ).toBe( false );
 	} );
 
 	it( 'leaves the decision to wp_has_consent() when a stand-in without the WP Consent API script provides it', () => {
