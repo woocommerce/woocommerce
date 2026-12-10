@@ -238,8 +238,8 @@ class CallbackMatcher {
 	 * its accessor method. They are read without calling the accessor, which would create the instance when there is
 	 * none.
 	 *
-	 * @param string $class_name Class.
-	 * @param string $method     The singleton's accessor method.
+	 * @param class-string $class_name Class, which exists.
+	 * @param string       $method     The singleton's accessor method.
 	 * @return object[]
 	 */
 	private function held_by_singleton( string $class_name, string $method ): array {
