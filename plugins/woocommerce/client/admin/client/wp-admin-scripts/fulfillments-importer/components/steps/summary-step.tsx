@@ -5,7 +5,6 @@ import React, { useCallback, useEffect, useRef } from 'react';
 import { __ } from '@wordpress/i18n';
 import { Button, Notice } from '@wordpress/components';
 import { Card, Stack, Text } from '@wordpress/ui';
-import { recordEvent } from '@woocommerce/tracks';
 
 /**
  * Internal dependencies
@@ -14,6 +13,7 @@ import ImporterSummaryPanel from '../importer-summary';
 import { prepare } from '../../data/api';
 import { errorMessage } from '../../data/errors';
 import { buildFailedRowsCsv, downloadCsv } from '../../utils/csv';
+import { recordImporterEvent } from '../../utils/tracks';
 import type { StepComponentProps } from './types';
 
 function failedRowsFilename( original: string | undefined ): string {
@@ -77,7 +77,7 @@ const SummaryStep: React.FC< StepComponentProps > = ( {
 				failedRowsFilename( state.file.name ),
 				buildFailedRowsCsv( bytes, state.delimiter, failedRows )
 			);
-			recordEvent( 'fulfillment_import_failed_rows_downloaded', {
+			recordImporterEvent( 'fulfillment_import_failed_rows_downloaded', {
 				failed_rows: failedRows.length,
 			} );
 		} catch ( error ) {

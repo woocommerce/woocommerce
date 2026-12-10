@@ -4,12 +4,12 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { __ } from '@wordpress/i18n';
 import { createPortal, createRoot } from '@wordpress/element';
-import { recordEvent } from '@woocommerce/tracks';
 
 /**
  * Internal dependencies
  */
 import FulfillmentsImporterModal from './components/fulfillments-importer-modal';
+import { recordImporterEvent } from './utils/tracks';
 import './style.scss';
 
 interface Props {
@@ -61,9 +61,12 @@ const FulfillmentsImporter: React.FC< Props > = ( {
 							onClick={ () => {
 								closeFulfillmentDrawer();
 								setIsOpen( true );
-								recordEvent( 'fulfillment_import_opened', {
-									source: 'orders_list',
-								} );
+								recordImporterEvent(
+									'fulfillment_import_opened',
+									{
+										source: 'orders_list',
+									}
+								);
 							} }
 						>
 							{ __( 'Import fulfillments', 'woocommerce' ) }
@@ -100,7 +103,9 @@ if ( container ) {
 	// wizard open. wp_localize_script sends that flag as '1'.
 	const openOnLoad = window.wcFulfillmentsImporterSettings?.autoOpen === '1';
 	if ( openOnLoad ) {
-		recordEvent( 'fulfillment_import_opened', { source: 'tools_import' } );
+		recordImporterEvent( 'fulfillment_import_opened', {
+			source: 'tools_import',
+		} );
 	}
 
 	createRoot( container ).render(

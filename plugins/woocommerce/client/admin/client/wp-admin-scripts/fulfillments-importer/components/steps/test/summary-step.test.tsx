@@ -231,6 +231,26 @@ describe( 'SummaryStep', () => {
 		expect( mockedRecordEvent ).not.toHaveBeenCalled();
 	} );
 
+	it( 'shows no error after a download when recording the event throws', async () => {
+		mockedRecordEvent.mockImplementationOnce( () => {
+			throw new Error( 'A Tracks filter failed.' );
+		} );
+		const dispatched: ImporterAction[] = [];
+
+		renderStep( buildFailedState(), dispatched );
+		fireEvent.click(
+			screen.getByRole( 'button', { name: /download failed rows/i } )
+		);
+
+		await waitFor( () => {
+			expect( mockedRecordEvent ).toHaveBeenCalledTimes( 1 );
+		} );
+		expect( mockedDownloadCsv ).toHaveBeenCalledTimes( 1 );
+		expect(
+			dispatched.find( ( a ) => a.type === 'ERROR' )
+		).toBeUndefined();
+	} );
+
 	it( 'renders the summary panel and resets when "Import another file" is clicked', () => {
 		const state = createInitialState();
 		state.step = 'summary';

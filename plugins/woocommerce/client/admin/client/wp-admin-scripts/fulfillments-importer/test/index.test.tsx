@@ -117,6 +117,30 @@ describe( 'fulfillments importer script', () => {
 		expect( mockRecordEvent ).not.toHaveBeenCalled();
 	} );
 
+	it( 'still opens the wizard on load and on a click when recording the event throws', () => {
+		mockRecordEvent.mockImplementation( () => {
+			throw new Error( 'A Tracks filter failed.' );
+		} );
+		window.wcFulfillmentsImporterSettings = {
+			importRoute: '/wc/v3/fulfillments/import',
+			autoOpen: '1',
+		};
+		document.body.innerHTML = ORDERS_HEADING + MOUNT_POINT;
+
+		const act = loadScript();
+		const closeButton = screen.getByRole( 'button', {
+			name: 'Close wizard',
+		} );
+		act( () => closeButton.click() );
+		act( () => getImportButton().click() );
+
+		expect( mockRecordEvent ).toHaveBeenCalledTimes( 2 );
+		expect(
+			screen.getByRole( 'button', { name: 'Close wizard' } )
+		).toBeInTheDocument();
+		mockRecordEvent.mockReset();
+	} );
+
 	it( 'adds the import button right after the "Add order" link, with the wizard closed', () => {
 		document.body.innerHTML = ORDERS_HEADING + MOUNT_POINT;
 
