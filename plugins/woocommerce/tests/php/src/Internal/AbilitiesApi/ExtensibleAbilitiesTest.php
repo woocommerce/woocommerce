@@ -5475,15 +5475,25 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 				10,
 				2
 			);
-			$deleted = array();
-			$items   = array();
+			$deleted      = array();
+			$items        = array();
+			$item_parents = array();
 			$this->register_after_save(
 				'order',
 				'test-ext',
-				static function ( AfterSaveContext $context ) use ( &$deleted, &$items ) {
+				static function ( AfterSaveContext $context ) use ( &$deleted, &$items, &$item_parents ) {
 					foreach ( $context->deleted() as $deleted_order ) {
-						$deleted[]                         = $deleted_order->get_id();
-						$items[ $deleted_order->get_id() ] = self::get_item_ids( $deleted_order );
+						$id                  = $deleted_order->get_id();
+						$deleted[]           = $id;
+						$items[ $id ]        = self::get_item_ids( $deleted_order );
+						$item_parents[ $id ] = array_values(
+							array_unique(
+								array_map(
+									static fn( \WC_Order_Item $item ): int => $item->get_order_id(),
+									$deleted_order->get_items( array( 'line_item', 'tax', 'shipping', 'fee', 'coupon' ) )
+								)
+							)
+						);
 					}
 				}
 			);
@@ -5502,6 +5512,14 @@ class ExtensibleAbilitiesTest extends \WC_REST_Unit_Test_Case {
 			$this->assertFalse( wc_get_order( $other_id ) );
 			$this->assertSame( array( $order_id, $other_id ), $deleted );
 			$this->assertSame( $expected_items, $items );
+			$this->assertSame(
+				array(
+					$order_id => array( $order_id ),
+					$other_id => array( $other_id ),
+				),
+				$item_parents,
+				'Each copied item should still point to its order.'
+			);
 		} finally {
 			$this->toggle_cot_feature_and_usage( $original );
 			remove_filter( 'wc_allow_changing_orders_storage_while_sync_is_pending', '__return_true' );

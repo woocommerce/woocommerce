@@ -317,11 +317,14 @@ class OrderDelete extends ActionableAbility {
 	private static function copy_with_items( \WC_Abstract_Order $order ): \WC_Abstract_Order {
 		$id = $order->get_id();
 		$order->get_items( array( 'line_item', 'tax', 'shipping', 'fee', 'coupon' ) );
-		$copy = clone $order;
-		// An items filter can delete the order, which resets its ID.
-		$copy->set_id( $id );
-
-		return $copy;
+		// An items filter can delete the order, which resets its ID, and the clone passes the ID on to its items.
+		$id_after_items = $order->get_id();
+		$order->set_id( $id );
+		try {
+			return clone $order;
+		} finally {
+			$order->set_id( $id_after_items );
+		}
 	}
 
 	/**
