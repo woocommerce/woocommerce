@@ -121,29 +121,6 @@ class AgenticCommerceSettings implements RegisterHooksInterface {
 		// After WooCommerce's rating request (priority 1) and version (20).
 		add_filter( 'admin_footer_text', array( $this, 'handle_admin_footer' ), 99 );
 		add_filter( 'update_footer', array( $this, 'handle_admin_footer' ), 99 );
-		add_action( 'admin_init', array( $this, 'handle_old_health_url' ) );
-	}
-
-	/**
-	 * Send the 11.4 address of AI shopping health, a wc-admin page then, to its section of this tab.
-	 *
-	 * @internal
-	 */
-	public function handle_old_health_url(): void {
-		if ( self::is_old_health_url() && wp_safe_redirect( ReadinessCheckPage::url() ) ) {
-			exit;
-		}
-	}
-
-	/**
-	 * Whether this request is the 11.4 address of AI shopping health (`page=wc-admin&path=/sales-readiness`).
-	 */
-	public static function is_old_health_url(): bool {
-		// phpcs:disable WordPress.Security.NonceVerification.Recommended -- Only picks where to send a page view.
-		$page = isset( $_GET['page'] ) && is_string( $_GET['page'] ) ? sanitize_key( wp_unslash( $_GET['page'] ) ) : '';
-		$path = isset( $_GET['path'] ) && is_string( $_GET['path'] ) ? sanitize_text_field( wp_unslash( $_GET['path'] ) ) : '';
-		// phpcs:enable WordPress.Security.NonceVerification.Recommended
-		return 'wc-admin' === $page && '/sales-readiness' === $path;
 	}
 
 	/**

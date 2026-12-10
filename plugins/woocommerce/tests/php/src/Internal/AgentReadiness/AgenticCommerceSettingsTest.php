@@ -3159,42 +3159,6 @@ class AgenticCommerceSettingsTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox The 11.4 address of AI shopping health, a wc-admin page then, is sent to its AI tools section; other wc-admin pages are not.
-	 */
-	public function test_old_health_url_redirects_to_ai_tools(): void {
-		$get = $_GET; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
-		try {
-			$_GET = array(
-				'page' => 'wc-admin',
-				'path' => '/sales-readiness',
-			);
-			$this->assertTrue( AgenticCommerceSettings::is_old_health_url() );
-			foreach (
-				array(
-					array( 'page' => 'wc-admin' ),
-					array(
-						'page' => 'wc-admin',
-						'path' => '/analytics/overview',
-					),
-					array(
-						'page'    => 'wc-settings',
-						'tab'     => AgenticCommerceSettings::TAB,
-						'section' => AgenticCommerceSettings::HEALTH_SECTION,
-					),
-				) as $other
-			) {
-				$_GET = $other;
-				$this->assertFalse( AgenticCommerceSettings::is_old_health_url(), wp_json_encode( $other ) );
-			}
-		} finally {
-			$_GET = $get;
-		}
-
-		$this->sut->handle_init();
-		$this->assertNotFalse( has_action( 'admin_init', array( $this->sut, 'handle_old_health_url' ) ), 'The redirect is hooked in the admin' );
-	}
-
-	/**
 	 * @testdox The admin footer is empty on the AI tools tab, AI shopping health included, and left alone elsewhere, including the old wc-admin address.
 	 */
 	public function test_admin_footer_only_hidden_on_ai_tools(): void {
