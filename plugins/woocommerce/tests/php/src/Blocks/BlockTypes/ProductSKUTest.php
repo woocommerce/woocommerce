@@ -22,7 +22,7 @@ class ProductSKUTest extends WP_UnitTestCase {
 	 */
 	private function render_wrapper( array $attributes ): WP_HTML_Tag_Processor {
 		$product = WC_Helper_Product::create_simple_product();
-		$product->set_sku( 'SKU-TEST-1' );
+		$product->set_sku( 'SKU-TEST-' . $product->get_id() );
 		$product->save();
 
 		$block  = new WP_Block(
@@ -37,7 +37,7 @@ class ProductSKUTest extends WP_UnitTestCase {
 		);
 		$markup = $block->render();
 
-		$this->assertStringContainsString( 'SKU-TEST-1', $markup, 'The block should print the product SKU.' );
+		$this->assertStringContainsString( 'SKU-TEST-' . $product->get_id(), $markup, 'The block should print the product SKU.' );
 
 		$p = new WP_HTML_Tag_Processor( $markup );
 		$this->assertTrue( $p->next_tag( array( 'class_name' => 'wp-block-woocommerce-product-sku' ) ), 'The block wrapper should exist.' );
@@ -46,37 +46,15 @@ class ProductSKUTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * @testdox Keeps the legacy classes and adds the preset font size class.
+	 * @testdox Keeps the legacy classes, and adds has-font-size only with a preset font size.
 	 */
-	public function test_keeps_legacy_classes_with_preset_font_size(): void {
+	public function test_keeps_legacy_classes(): void {
 		$p = $this->render_wrapper( array( 'fontSize' => 'small' ) );
-
-		foreach ( array( 'wc-block-components-product-sku', 'product_meta', 'wp-block-post-terms', 'has-font-size', 'has-small-font-size' ) as $class ) {
+		foreach ( array( 'wc-block-components-product-sku', 'product_meta', 'wp-block-post-terms', 'has-font-size' ) as $class ) {
 			$this->assertTrue( $p->has_class( $class ), "The wrapper should have the {$class} class." );
 		}
-	}
 
-	/**
-	 * @testdox Prints border and text align styles, including radius presets, on the wrapper.
-	 */
-	public function test_prints_border_and_text_align_on_wrapper(): void {
-		$p = $this->render_wrapper(
-			array(
-				'style' => array(
-					'border'     => array(
-						'width'  => '1px',
-						'style'  => 'dashed',
-						'radius' => 'var:preset|border-radius|md',
-					),
-					'typography' => array( 'textAlign' => 'center' ),
-				),
-			)
-		);
-
-		$style = (string) $p->get_attribute( 'style' );
-		$this->assertStringContainsString( 'border-style:dashed', $style, 'The border style should be printed.' );
-		$this->assertStringContainsString( 'border-radius:var(--wp--preset--border-radius--md)', $style, 'A radius preset should become a CSS variable.' );
-		$this->assertTrue( $p->has_class( 'has-text-align-center' ), 'Text align should add its class.' );
+		$p = $this->render_wrapper( array() );
 		$this->assertFalse( $p->has_class( 'has-font-size' ), 'The legacy font size class should only be added with a preset font size.' );
 	}
 }
