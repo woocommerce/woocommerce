@@ -3379,4 +3379,26 @@ class WC_REST_Orders_Controller_Tests extends WC_REST_Unit_Test_Case {
 		$this->assertSame( 'Filtered note', $fields['order'][0]['value'], 'The value should show the filtered text.' );
 		$this->assertSame( $expected_raw_value, $fields['order'][0]['raw_value'], 'The raw_value should be the value saved on the order.' );
 	}
+
+	/**
+	 * @testdox The value decodes HTML entities saved by checkout, while raw_value keeps them.
+	 *
+	 * @testWith [true]
+	 *           [false]
+	 *
+	 * @param bool $hpos_enabled Whether HPOS is enabled.
+	 */
+	public function test_additional_checkout_fields_value_decodes_html_entities( bool $hpos_enabled ): void {
+		$this->toggle_cot_feature_and_usage( $hpos_enabled );
+		$this->register_additional_checkout_fields();
+		$order = OrderHelper::create_order( $this->user );
+		Package::container()->get( CheckoutFields::class )->persist_field_for_order( 'test/rest-notes', 'Tom &amp; Jerry&#039;s', $order, 'other', false );
+		$order->save();
+
+		$response = $this->server->dispatch( new WP_REST_Request( 'GET', '/wc/v3/orders/' . $order->get_id() ) );
+
+		$fields = $response->get_data()['additional_checkout_fields'];
+		$this->assertSame( "Tom & Jerry's", $fields['order'][0]['value'], 'The value should have HTML entities decoded.' );
+		$this->assertSame( 'Tom &amp; Jerry&#039;s', $fields['order'][0]['raw_value'], 'The raw_value should keep the value as saved.' );
+	}
 }

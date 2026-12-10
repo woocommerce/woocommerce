@@ -626,12 +626,14 @@ class WC_REST_Orders_Controller extends WC_REST_Orders_V2_Controller {
 				}
 
 				$display_value = $checkout_fields->format_additional_field_value( $field['value'], $field );
+				// Checkout saves text with HTML entities (& as &amp;), so decode it for apps that show plain text.
+				$display_value = is_scalar( $display_value ) ? html_entity_decode( (string) $display_value, ENT_QUOTES, 'UTF-8' ) : '';
 
 				$items[] = array(
 					'id'        => (string) $key,
 					'label'     => (string) ( $field['label'] ?? '' ),
 					'type'      => (string) ( $field['type'] ?? '' ),
-					'value'     => is_scalar( $display_value ) ? (string) $display_value : '',
+					'value'     => $display_value,
 					'raw_value' => $this->get_saved_additional_field_value( $order, $group, (string) $key, $field ),
 				);
 			}
