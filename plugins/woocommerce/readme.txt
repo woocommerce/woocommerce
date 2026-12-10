@@ -170,6 +170,13 @@ WooCommerce comes with some sample data you can use to see how products look; im
 
 == Changelog ==
 
-= 11.3.2 2026-XX-XX =
+= 11.3.2 2026-12-10 =
+
+**WooCommerce**
+
+* Fix - Avoid a PHP 8.5 deprecation when checking whether Store API session state changed during checkout. [#71442](https://github.com/woocommerce/woocommerce/pull/71442)
+* Fix - Stop the Checkout block from intermittently showing a "Your cart changed during checkout" error when the page loads. [#71861](https://github.com/woocommerce/woocommerce/pull/71861)
+* Fix - Strengthen iAPI checks. [#72113](https://github.com/woocommerce/woocommerce/pull/72113)
+
 
 [See changelog for all versions](https://raw.githubusercontent.com/woocommerce/woocommerce/trunk/changelog.txt).
