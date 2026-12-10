@@ -107,15 +107,18 @@ abstract class AbstractCheckoutRoute extends AbstractCartRoute {
 
 		$this->claim = $claim;
 
+		$held = true;
+
 		try {
 			// The session was loaded before the claim was held, and a route may write to it without opening the checkout.
-			return $this->refuse_changed_session() ?? parent::get_response_by_request_method( $request );
+			$response = $this->refuse_changed_session() ?? parent::get_response_by_request_method( $request );
 		} finally {
 			$session  = WC()->session;
 			$saveable = ! $session || method_exists( $session, 'save_data' );
+			$held     = $claim->is_held();
 
 			if ( $session && $saveable ) {
-				if ( $claim->is_held() ) {
+				if ( $held ) {
 					// Saved before the release, so the next request to take the claim loads what this one wrote.
 					$session->save_data();
 				} else {
@@ -132,6 +135,22 @@ abstract class AbstractCheckoutRoute extends AbstractCartRoute {
 			// The route instance outlives the request.
 			$this->claim = null;
 		}
+
+		// Nothing was saved, so the change the response reports was not made, and must not be stored for a replay either.
+		if ( ! $held && $response instanceof \WP_REST_Response && $response->get_status() < 400 ) {
+			return $this->taken_over_response();
+		}
+
+		return $response;
+	}
+
+	/**
+	 * Build the response refusing a request that lost its claim to another.
+	 *
+	 * @return \WP_REST_Response
+	 */
+	protected function taken_over_response(): \WP_REST_Response {
+		return $this->ucp_error( 'CONFLICT', __( 'This checkout session was taken over by another request. Please try again.', 'woocommerce' ), 'recoverable', 409, '$.status' );
 	}
 
 	/**

@@ -653,7 +653,7 @@ class UcpCheckout extends ControllerTestCase {
 	}
 
 	/**
-	 * @testdox A request that lost its claim saves nothing over what the claim's new owner saved.
+	 * @testdox A request that lost its claim is refused and saves nothing over what the claim's new owner saved.
 	 */
 	public function test_a_request_that_lost_its_claim_does_not_save_its_session(): void {
 		global $wpdb;
@@ -682,13 +682,14 @@ class UcpCheckout extends ControllerTestCase {
 		add_filter( 'woocommerce_cart_needs_payment', $other_request_takes_over );
 
 		try {
-			$this->request( 'POST', '/checkout-sessions/' . $created['id'] . '/cancel' );
+			$response = $this->request( 'POST', '/checkout-sessions/' . $created['id'] . '/cancel' );
 		} finally {
 			remove_filter( 'woocommerce_cart_needs_payment', $other_request_takes_over );
 			$wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->prefix}wc_ucp_idempotency_keys WHERE idempotency_key LIKE %s", 'ucp-checkout:%' ) );
 		}
 		// phpcs:enable WordPress.DB.DirectDatabaseQuery
 
+		$this->assertSame( 409, $response->get_status(), 'A cancellation that was not saved must not be reported as made.' );
 		$this->assertSame( $handed_off, $persisted()[ AbstractCheckoutRoute::CHECKOUT_SESSION_KEY ], 'The request must not save over the new owner\'s state.' );
 		$this->assertFalse( has_action( 'shutdown', array( WC()->session, 'save_data' ) ), 'Nor may it save at shutdown.' );
 	}

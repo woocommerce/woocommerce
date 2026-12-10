@@ -266,15 +266,6 @@ class CheckoutSessionsComplete extends AbstractCheckoutRoute {
 	}
 
 	/**
-	 * Build the response refusing a request that lost its claim to another.
-	 *
-	 * @return \WP_REST_Response
-	 */
-	private function taken_over_response(): \WP_REST_Response {
-		return $this->ucp_error( 'CONFLICT', __( 'This checkout session was taken over by another request. Please try again.', 'woocommerce' ), 'recoverable', 409, '$.status' );
-	}
-
-	/**
 	 * Record the order as started by an AI shopper, so its origin is not Unknown.
 	 *
 	 * The payment page records no attribution of its own.
