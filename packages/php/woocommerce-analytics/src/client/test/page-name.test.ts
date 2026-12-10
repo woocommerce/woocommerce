@@ -6,6 +6,8 @@
  * External dependencies
  */
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
+import { readFileSync } from 'fs';
+import { join } from 'path';
 
 /**
  * Internal dependencies
@@ -13,6 +15,7 @@ import { afterEach, describe, expect, it, jest } from '@jest/globals';
 import {
 	forgetRecentPages,
 	getPageBefore,
+	isPageName,
 	onUrlChange,
 	pathWithoutPageNumber,
 	RECENT_PAGES_COOKIE,
@@ -54,10 +57,37 @@ describe( 'page names', () => {
 		expect( getPageBefore( SITE ).page ).toBe( 'term:45' );
 	} );
 
-	it( 'stores each page with the page before it', () => {
+	it( 'stores each page with the page before it, for the server to read at add to cart', () => {
 		visit( '/product/boot/', 'product:12', 'term:45' );
 
 		expect( storedEntries() ).toEqual( [ expect.stringMatching( /^[0-9a-z]{1,7}~product:12~term:45$/ ) ] );
+	} );
+
+	it( 'writes exactly the cookie the server reads, from the fixture its PHP test also reads', () => {
+		const fixture = JSON.parse(
+			readFileSync( join( __dirname, '../../../tests/fixtures/recent-pages-cookie.json' ), 'utf8' )
+		);
+
+		for ( const { site, url, page, fromPage, cookie } of fixture.cases ) {
+			forgetRecentPages();
+			window.history.pushState( {}, '', url );
+			rememberPage( page, fromPage, site, '/' );
+
+			expect( getCookie( fixture.name ) ).toBe( cookie );
+		}
+	} );
+
+	it( 'keeps exactly the page names the server accepts, from the fixture its PHP test also reads', () => {
+		const { pageNames } = JSON.parse(
+			readFileSync( join( __dirname, '../../../tests/fixtures/recent-pages-cookie.json' ), 'utf8' )
+		);
+
+		for ( const name of pageNames.valid ) {
+			expect( [ name, isPageName( name ) ] ).toEqual( [ name, true ] );
+		}
+		for ( const name of pageNames.invalid ) {
+			expect( [ name, isPageName( name ) ] ).toEqual( [ name, false ] );
+		}
 	} );
 
 	it( 'returns the page before with the page that led to it', () => {

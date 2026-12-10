@@ -13,6 +13,7 @@ The email rendering system includes **Core Blocks Integration** that provides de
     -   [Content_Renderer](#content_renderer)
 -   [Render Lifecycle Actions](#render-lifecycle-actions)
 -   [Rendering Direction](#rendering-direction)
+-   [Previews](#previews)
 -   [Core Blocks Integration](#core-blocks-integration)
 -   [Table Wrapper Helper](#table-wrapper-helper)
 -   [Styles Helper](#styles-helper)
@@ -288,6 +289,58 @@ add_filter(
 When `is_rtl` is explicitly `true`, the rendered email uses RTL direction. When it is explicitly `false`, the rendered email uses LTR direction even if the `$language` argument is an RTL language. Non-boolean values are ignored.
 
 When `is_rtl` is absent, `Renderer::render()` falls back to the `$language` argument using a conservative RTL primary-language allow-list, then defaults to LTR when the language is empty or not recognized. Direct `Content_Renderer` callers do not have a language argument, so they use explicit filtered `is_rtl` when present and otherwise default to LTR.
+
+## Previews
+
+The preview pipeline sets `is_user_preview` to `true` in both the rendering context and the personalizer context.
+
+Block renderers and personalization tag callbacks should use sample data during previews and avoid delivery-related side effects.
+
+The personalizer context also contains `recipient_email`, which is the current user's email address or `null` when no user is logged in.
+
+The `woocommerce_email_editor_send_preview_email_personalizer_context` filter receives the context array and the email post (`WP_Post` or `null`). Existing callbacks accepting only the context array continue to work.
+
+### Preview hooks
+
+| Hook | Arguments | Purpose |
+| --- | --- | --- |
+| `woocommerce_email_editor_rendering_email_context` | `$email_context` (array), `$post` (WP_Post or null), `$template` (WP_Block_Template or null) | Provide context to block renderers. |
+| `woocommerce_email_editor_send_preview_email` | `$post_data` (array) | Process or override sending a preview email. |
+| `woocommerce_email_editor_send_preview_email_subject` | `$subject` (string), `$post` (WP_Post) | Customize the preview subject. |
+| `woocommerce_email_editor_preview_post_template_html` | `$post` (WP_Post) | Generate HTML for the preview template. |
+| `woocommerce_email_editor_send_preview_email_rendered_data` | `$rendered_data` (array), `$post` (WP_Post) | Modify rendered email data. |
+| `woocommerce_email_editor_send_preview_email_personalizer_context` | `$personalizer_context` (array), `$post` (WP_Post or null) | Supply personalization data. |
+| `woocommerce_email_editor_send_preview_email_before_wp_mail` | `$to`, `$subject`, `$body` (strings) | Run actions before sending. |
+| `woocommerce_email_editor_send_preview_email_after_wp_mail` | `$to`, `$subject`, `$body` (strings), `$result` (bool) | Run actions after sending. |
+
+### Adding custom preview data
+
+Consumers can extend the personalizer context with their own sample data:
+
+```php
+add_filter(
+    'woocommerce_email_editor_send_preview_email_personalizer_context',
+    function ( $context, $post = null ) {
+        if ( ! is_array( $context ) ) {
+            return $context;
+        }
+
+        $context['customer_first_name'] = 'Sample Customer';
+
+        if ( $post instanceof WP_Post ) {
+            $context['preview_post_id'] = $post->ID;
+        }
+
+        return $context;
+    },
+    10,
+    2
+);
+```
+
+The post argument is null when personalization is performed without a backing post.
+
+See [Personalization Tags](personalization-tags.md) for details on using context in tag callbacks.
 
 ## Core Blocks Integration
 

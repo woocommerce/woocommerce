@@ -54,12 +54,19 @@ trait Woo_Analytics_Trait {
 	protected $additional_blocks_on_checkout_page;
 
 	/**
-	 *  Locks Add to Cart Events Tracking in the current request avoiding duplications.
-	 *  i.e. If update_cart and add_to_cart actions happens in the same request.
+	 * Per cart item key, how many woocommerce_add_to_cart calls to skip, since WC_Cart::add_to_cart() fires
+	 * one after a quantity increase already recorded. Removing the item or emptying the cart clears it.
 	 *
-	 *  @var bool If true. Cart events are locked for the current request.
+	 * @var array<string, int>
 	 */
-	protected $lock_add_to_cart_events = false;
+	protected $pending_add_to_cart_skips = array();
+
+	/**
+	 * Skips taken from $pending_add_to_cart_skips by a woocommerce_add_to_cart call that is still firing.
+	 *
+	 * @var array<string, int>
+	 */
+	protected $claimed_add_to_cart_skips = array();
 
 	/**
 	 * Format Cart Items or Order Items to an array
