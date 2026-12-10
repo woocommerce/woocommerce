@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Stop System Status showing "update to version 0 is available" for a theme or parent theme whose latest version is unknown, and report that version as the string "0" in the REST API, as its schema says.

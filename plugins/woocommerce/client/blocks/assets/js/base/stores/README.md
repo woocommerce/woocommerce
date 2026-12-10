@@ -5,7 +5,7 @@ This folder contains the Interactivity API (iAPI) stores that WooCommerce blocks
 Stores in this folder:
 
 -   [`woocommerce/products`](#woocommerceproducts-store) — server-populated cache of product and variation data in Store API format.
--   [`woocommerce`](#woocommerce-store) — loaded from the `@woocommerce/stores/woocommerce` script module; the product and variation data of `woocommerce/products`, read-only, and cart state and actions (with mutation batching for performance). `addCartItem` resolves with a structured per-call outcome (`AddCartItemOutcome`) instead of `void`, and the store's cross-cutting side effects (sync event, legacy event, screen-reader announcement) fire exactly once per batch cycle, not once per request — see below.
+-   [`woocommerce`](#woocommerce-store) — loaded from the `@woocommerce/stores/woocommerce` script module; the product and variation data of `woocommerce/products`, read-only, and cart state and actions (with mutation batching for performance). `addCartItem` and `updateCartItem` resolve with a structured per-call outcome (`CartItemOutcome`), and the store's cross-cutting side effects (sync event, legacy event, screen-reader announcement) fire exactly once per batch cycle, not once per request — see below.
 
 ---
 
@@ -237,7 +237,7 @@ For variable products, `findProduct` returns `null` when no variation matches th
 
 ## `woocommerce` store
 
-The `woocommerce` Interactivity API store (`base/stores/woocommerce/`) is served as the script module `@woocommerce/stores/woocommerce`, and blocks load it from that id. It holds cart state and actions, with mutation batching for performance, and exposes the product data of `woocommerce/products`. This section covers that product data, the `addCartItem` outcome contract, and the once-per-cycle cross-cutting side effects below — it is not a write-up of the store's full state shape, its other actions, or the rest of the mutation batcher's internals.
+The `woocommerce` Interactivity API store (`base/stores/woocommerce/`) is served as the script module `@woocommerce/stores/woocommerce`, and blocks load it from that id. It holds cart state and actions, with mutation batching for performance, and exposes the product data of `woocommerce/products`. This section covers that product data, the `addCartItem` and `updateCartItem` outcome contract, and the once-per-cycle cross-cutting side effects below — it is not a write-up of the store's full state shape, its other actions, or the rest of the mutation batcher's internals.
 
 ### Product data
 
@@ -277,12 +277,12 @@ For now the `woocommerce` store reads this data from `woocommerce/products` inst
 -   On the server, `products` and `productVariations` aren't arrays, so read them by ID only. `is_array()` is false for them, `foreach` finds no entries, and array functions such as `array_key_exists()` don't accept them (a `TypeError` on PHP 8). They exist only once a loader has loaded data in the request.
 -   In the serialized interactivity data, `woocommerce` carries them as empty objects. The client reads the data once the `@woocommerce/stores/woocommerce` module loads, so a block that binds it must load that module.
 
-### The `addCartItem` outcome contract
+### The `addCartItem` and `updateCartItem` outcome contract
 
-`addCartItem` returns `Promise< AddCartItemOutcome >` — a structured per-call outcome — instead of `Promise< void >`:
+`addCartItem` and `updateCartItem` return `Promise< CartItemOutcome >`, a structured per-call outcome:
 
 ```ts
-export type AddCartItemError = {
+export type CartItemError = {
 	/** Server error code for a per-item rejection (e.g. `woocommerce_rest_product_out_of_stock`),
 	 *  or the batcher's `unknown_error` fallback. Absent on whole-batch/transport failures. */
 	code?: string;
@@ -290,26 +290,26 @@ export type AddCartItemError = {
 	message: string;
 };
 
-export type AddCartItemOutcome =
+export type CartItemOutcome =
 	| { success: true }
-	| { success: false; error: AddCartItemError };
+	| { success: false; error: CartItemError };
 ```
 
 Both types are exported from the `woocommerce` store's module, `@woocommerce/stores/woocommerce`, and reach consumers through a type-only import:
 
 ```ts
-import type { AddCartItemOutcome } from '@woocommerce/stores/woocommerce';
+import type { CartItemOutcome } from '@woocommerce/stores/woocommerce';
 ```
 
-**`addCartItem` stays fire-and-forget.** It never rejects because of a request or server failure — every request path, whether the Store API accepts or rejects it, resolves with an outcome instead of throwing. The action still throws synchronously for its two programmer-error guards (both `quantity` and `quantityToAdd` supplied together, or a keyless call — no `key` — that passes an absolute `quantity` instead of a `quantityToAdd` delta) — those are argument-validation bugs, unrelated to the request outcome below.
+**Both actions are fire-and-forget.** Neither rejects because of a request or server failure — every request path, whether the Store API accepts or rejects it, resolves with an outcome instead of throwing. `updateCartItem` rejects only when called without a `key`, before sending anything.
 
 Read the outcome from a consuming generator:
 
 ```ts
 const outcome = ( yield cartActions.addCartItem( {
 	id,
-	quantityToAdd,
-} ) ) as AddCartItemOutcome;
+	quantity,
+} ) ) as CartItemOutcome;
 
 if ( ! outcome.success ) {
 	// outcome.error.code   — may be absent (e.g. transport/whole-batch failures)
@@ -318,13 +318,15 @@ if ( ! outcome.success ) {
 }
 ```
 
-**`success: true` means the Store API accepted the request — nothing more needs checking.** That includes a brand-new standalone cart line (e.g. a bundle/booking/add-on "meta" line) as much as an incremented existing line, and a silently server-normalized quantity (capped to a maximum, bumped to a minimum/multiple, or forced to one for a sold-individually product) as much as an exact one. A caller never needs to inspect or diff cart lines to interpret the outcome.
+**`success: true` means the Store API accepted the request — nothing more needs checking.** That includes a brand-new standalone cart line (e.g. a bundle/booking/add-on "meta" line) as much as an incremented existing line, and a silently server-normalized quantity (capped to a maximum, bumped to a minimum/multiple, or forced to one for a sold-individually product) as much as an exact one. The same holds for an update the server applies at a different quantity than the one requested. A caller never needs to inspect or diff cart lines to interpret the outcome.
 
-**Attribution is per-call, never per-batch.** When several `addCartItem` calls are dispatched within the same tick and coalesced into one `wc/store/v1/batch` request, or issued one after another in a loop, each call's outcome reflects only that call's own product result — never a shared or last-write-wins value from a sibling call, even when calls in the same batch land different outcomes (one product accepted, another rejected).
+**Attribution is per-call, never per-batch.** When several `addCartItem` or `updateCartItem` calls are dispatched within the same tick and coalesced into one `wc/store/v1/batch` request, or issued one after another in a loop, each call's outcome reflects only that call's own request — never a shared or last-write-wins value from a sibling call, even when calls in the same batch land different outcomes (one accepted, another rejected).
 
-**Both call shapes share the same request path.** A keyless call (no `key`, posts to `add-item`) and a keyed call (`key` supplied, posts to `update-item`) both resolve through the same single request and outcome capture — there is no separate contract for either shape.
+**`addCartItem` only adds.** It takes an `AddCartItemPayload` — `{ id, quantity?, variation? }` — and always posts to `add-item`, where `quantity` is the amount to add (1 when omitted), never the line's new total. A numeric string such as `"2"` in `quantity` is added as the number it holds: the line shown rises by 2 and the request posts the number 2. `batchAddCartItems` takes the same payload for each item and reads its `quantity` the same way. To set a cart line's quantity, call `updateCartItem( { key, quantity }, options? )`, which posts to `update-item`.
 
-**`removeCartItem` and `batchAddCartItems` do not share this contract.** Both remain typed `Promise<void>` and swallow their own errors the way `addCartItem` used to. Don't assume parity when touching either of them — extending this contract to other cart actions is a separate decision, not something the store does today.
+**Both actions take `{ showCartUpdatesNotices }`**, which defaults to `true`. Set to `false`, an accepted request shows no notice for lines the server changed or removed and no notice for the response's `cart.errors`, and the notices already shown stay. A rejected request shows its error notice either way.
+
+**`removeCartItem` and `batchAddCartItems` do not share this contract.** Both are typed `Promise<void>` and swallow their own request errors: a failed request shows an error notice and the call still resolves. Don't assume parity when touching either of them.
 
 For a worked example, see `onClickMoveToCart` in `saved-for-later/frontend.ts` and `onClickAddToCart` in `wishlist/frontend.ts` — both read the outcome and gate a destructive list-removal on `outcome.success`.
 
@@ -338,7 +340,7 @@ The store emits three cart-wide side effects whenever a mutation succeeds:
 
 These fire **exactly once per mutation batch cycle, not once per request**. When the mutation batcher (`woocommerce/cart/mutation-batcher.ts`) coalesces several concurrent mutations — e.g. N concurrent `addCartItem` calls issued in the same tick — into one processing cycle and one `/wc/store/v1/batch` request, each of the three effects fires only once for that cycle, not once per coalesced request. Before this mechanism existed, each of the three effects was wired per request rather than per cycle, so N coalesced mutations produced N sync events (N redundant resync GETs), N legacy events, and N announcements; a single successful mutation still produces exactly one of each, unchanged.
 
-**Mechanism.** Every action that calls `sendCartRequest` attaches a per-request `meta: { quantityChanges, origin }` (type `CartMutationMeta`) describing that one mutation: `quantityChanges` is its contribution to the sync event's payload (`productsPendingAdd` / `cartItemsPendingQuantity` / `cartItemsPendingDelete`), and `origin` is `'add'` (set by `addCartItem` and `batchAddCartItems`, regardless of whether the mutation hit `add-item` or `update-item`) or `'remove'` (set by `removeCartItem`). The batcher carries `meta` through unchanged and, once a cycle settles — synchronously, after the cycle's server state is committed (or rolled back) and before the queue's `isProcessing` state clears — invokes the mutation queue's `onCycleSettled` config callback exactly once, with one `{ success, meta }` entry per request in the cycle. The `onCycleSettled` callback built into the queue passed to `createMutationQueue` inside `sendCartRequest` is the single place in `woocommerce/cart/actions.ts` that emits the three effects; no action emits them itself.
+**Mechanism.** Every action that calls `sendCartRequest` attaches a per-request `meta: { quantityChanges, origin }` (type `CartMutationMeta`) describing that one mutation: `quantityChanges` is its contribution to the sync event's payload (`productsPendingAdd` / `cartItemsPendingQuantity` / `cartItemsPendingDelete`), and `origin` is `'add'` (set by `addCartItem` and `batchAddCartItems`, which post to `add-item`, and by `updateCartItem`, which posts to `update-item`) or `'remove'` (set by `removeCartItem`). The batcher carries `meta` through unchanged and, once a cycle settles — synchronously, after the cycle's server state is committed (or rolled back) and before the queue's `isProcessing` state clears — invokes the mutation queue's `onCycleSettled` config callback exactly once, with one `{ success, meta }` entry per request in the cycle. The `onCycleSettled` callback built into the queue passed to `createMutationQueue` inside `sendCartRequest` is the single place in `woocommerce/cart/actions.ts` that emits the three effects; no action emits them itself.
 
 **Gates.** The callback applies three rules to the cycle's successful entries (`entry.success && entry.meta`):
 
@@ -350,4 +352,4 @@ Per-item error notices and each action's own info-notice update (including its `
 
 **`batchAddCartItems`.** A single `batchAddCartItems` call is just a cycle whose requests all originate from one call, so it goes through the exact same `onCycleSettled` mechanism as `addCartItem`/`removeCartItem`: each item submits its own `meta` (all `origin: 'add'`), and the call still produces one sync event, one legacy event, and one announcement when at least one item succeeds. Its merged sync `quantityChanges` is the union of only the *successful* items' entries — a failed item contributes nothing, since it made no server change.
 
-**Stays internal.** This is purely store-side wiring: no new option, export, or event was added for consumers to orchestrate or suppress these effects. `addCartItem` and `batchAddCartItems` still expose only their existing `showCartUpdatesNotices` option, which does not touch these three effects, and the `woocommerce` store remains private — see the note at the top of this file.
+**Stays internal.** This is purely store-side wiring: no new option, export, or event was added for consumers to orchestrate or suppress these effects. `addCartItem`, `updateCartItem` and `batchAddCartItems` expose only their `showCartUpdatesNotices` option, which does not touch these three effects, and the `woocommerce` store remains private — see the note at the top of this file.

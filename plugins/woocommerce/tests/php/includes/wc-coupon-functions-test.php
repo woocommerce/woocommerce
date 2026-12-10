@@ -64,4 +64,23 @@ class WC_Coupon_Functions_Test extends \WC_Unit_Test_Case {
 		wp_set_current_user( 0 );
 		$this->assertSame( $coupon_id, wc_get_coupon_id_by_code( wc_format_coupon_code( $shown_code ) ) );
 	}
+
+	/**
+	 * @testdox Should find a coupon whose stored code holds entity text by that code, without decoding the stored code again.
+	 */
+	public function test_coupon_with_entity_text_in_its_stored_code_is_found_by_that_code(): void {
+		global $wpdb;
+
+		$coupon_id = wp_insert_post(
+			array(
+				'post_title'  => 'placeholder',
+				'post_type'   => 'shop_coupon',
+				'post_status' => 'publish',
+			)
+		);
+		$wpdb->update( $wpdb->posts, array( 'post_title' => 'probe&eacute;' ), array( 'ID' => $coupon_id ) );
+		clean_post_cache( $coupon_id );
+
+		$this->assertSame( $coupon_id, wc_get_coupon_id_by_code( 'probe&amp;eacute;' ) );
+	}
 }

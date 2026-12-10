@@ -35,10 +35,10 @@ WooCommerce is a customizable, open-source eCommerce platform built on WordPress
 curl -fsSL https://wordpress.studio/install.sh | bash
 
 # In a new terminal and empty directory, start a Woo store.
-studio blueprint use woo-shop
+studio create --blueprint https://developer.woocommerce.com/blueprints/woo-shop.json
 ```
 
-Studio starts the local site and gives you its URL. For setup details, other local environments, and working with WooCommerce Core, read [Set up your development environment](/docs/getting-started/development-environment/).
+Studio installs WooCommerce and the Purple theme without sample products, then starts the local site and gives you its URL. For setup details, other local environments, and working with WooCommerce Core, read [Set up your development environment](/docs/getting-started/development-environment/).
 
 </TabItem>
 

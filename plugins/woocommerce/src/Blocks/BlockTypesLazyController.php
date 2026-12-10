@@ -88,6 +88,13 @@ final class BlockTypesLazyController {
 			$this->get_order_confirmation_blocks(),
 			$this->get_add_to_cart_with_options_blocks(),
 			$this->get_product_display_element_blocks(),
+			$this->get_product_grid_blocks(),
+			$this->get_product_listing_blocks(),
+			$this->get_product_reviews_blocks(),
+			$this->get_cart_and_checkout_blocks(),
+			$this->get_dedicated_pages_blocks(),
+			$this->get_filter_blocks(),
+			$this->get_misc_blocks(),
 		);
 		foreach ( $block_groups as $blocks_group ) {
 			foreach ( $blocks_group as $block_name => $block_class ) {
@@ -328,6 +335,174 @@ final class BlockTypesLazyController {
 			$list['product-image-gallery']   = \Automattic\WooCommerce\Blocks\BlockTypes\ProductImageGallery::class;
 			$list['product-image']           = \Automattic\WooCommerce\Blocks\BlockTypes\ProductImage::class;
 			$list['product-stock-indicator'] = \Automattic\WooCommerce\Blocks\BlockTypes\ProductStockIndicator::class;
+		}
+
+		return $list;
+	}
+
+	/**
+	 * Side effect free and stateless miscellaneous blocks.
+	 *
+	 * @return array<string,string>
+	 */
+	private function get_misc_blocks(): array {
+		// ProductSearch: excluded — no block.json directory, falls back to register_block_type() without metadata.
+		// FeaturedCategory: excluded — via FeaturedItem: render_block_context, render_block_core/post-title.
+		// FeaturedProduct: excluded — via FeaturedItem: render_block_context, render_block_core/post-title.
+		// CustomerAccount: excluded — hooked_block_types, hooked_block_* (Block Hooks API).
+		// SavedForLater: excluded — block_type_metadata_settings (before parent), hooked_block_*.
+		// Wishlist: excluded — conditional registration behind ShopperListsController feature flag.
+		// AddToWishlistButton: excluded — conditional registration behind ShopperListsController feature flag.
+		$list = array(
+			'breadcrumbs'        => \Automattic\WooCommerce\Blocks\BlockTypes\Breadcrumbs::class,
+			'cart-link'          => \Automattic\WooCommerce\Blocks\BlockTypes\CartLink::class,
+			'classic-shortcode'  => \Automattic\WooCommerce\Blocks\BlockTypes\ClassicShortcode::class,
+			'dropdown'           => \Automattic\WooCommerce\Blocks\BlockTypes\Dropdown::class,
+			'email-content'      => \Automattic\WooCommerce\Blocks\BlockTypes\EmailContent::class,
+			'product-categories' => \Automattic\WooCommerce\Blocks\BlockTypes\ProductCategories::class,
+			'store-notices'      => \Automattic\WooCommerce\Blocks\BlockTypes\StoreNotices::class,
+			'accordion-group'    => \Automattic\WooCommerce\Blocks\BlockTypes\Accordion\AccordionGroup::class,
+			'accordion-item'     => \Automattic\WooCommerce\Blocks\BlockTypes\Accordion\AccordionItem::class,
+			'accordion-panel'    => \Automattic\WooCommerce\Blocks\BlockTypes\Accordion\AccordionPanel::class,
+			'accordion-header'   => \Automattic\WooCommerce\Blocks\BlockTypes\Accordion\AccordionHeader::class,
+		);
+		if ( ! is_admin() ) {
+			// CouponCode overrides enqueue_data() with editor-visible coupon types, hence loads eagerly in admin.
+			$list['coupon-code'] = \Automattic\WooCommerce\Blocks\BlockTypes\CouponCode::class;
+		}
+
+		return $list;
+	}
+
+	/**
+	 * Side effect free and stateless product grid blocks.
+	 *
+	 * @return array<string,string>
+	 */
+	private function get_product_grid_blocks(): array {
+		if ( ! is_admin() ) {
+			// All inherit enqueue_data() from AbstractProductGrid with editor-visible theme support data.
+			return array(
+				'handpicked-products'   => \Automattic\WooCommerce\Blocks\BlockTypes\HandpickedProducts::class,
+				'product-best-sellers'  => \Automattic\WooCommerce\Blocks\BlockTypes\ProductBestSellers::class,
+				'product-new'           => \Automattic\WooCommerce\Blocks\BlockTypes\ProductNew::class,
+				'product-on-sale'       => \Automattic\WooCommerce\Blocks\BlockTypes\ProductOnSale::class,
+				'product-top-rated'     => \Automattic\WooCommerce\Blocks\BlockTypes\ProductTopRated::class,
+				'products-by-attribute' => \Automattic\WooCommerce\Blocks\BlockTypes\ProductsByAttribute::class,
+				'product-category'      => \Automattic\WooCommerce\Blocks\BlockTypes\ProductCategory::class,
+				'product-tag'           => \Automattic\WooCommerce\Blocks\BlockTypes\ProductTag::class,
+			);
+		}
+
+		return array();
+	}
+
+	/**
+	 * Side effect free and stateless product listing blocks (shop, category, tag pages).
+	 *
+	 * @return array<string,string>
+	 */
+	private function get_product_listing_blocks(): array {
+		// ProductCollection\Controller: excluded — query_loop_block_query_vars, pre_render_block, rest_api_init, render_block_data.
+		// ProductQuery: excluded — query_vars, pre_render_block, rest_product_query, render_block_core/*.
+		// ProductButton: excluded — hooks wp_enqueue_scripts in enqueue_assets() to dequeue legacy add-to-cart scripts.
+		// ProductTemplate: excluded — block_type_metadata_settings (before parent — must run during other blocks' registration).
+		// ProductResultsCount: excluded — custom get_block_type_style() with non-standard CSS path.
+		$list = array(
+			'catalog-sorting'               => \Automattic\WooCommerce\Blocks\BlockTypes\CatalogSorting::class,
+			'category-title'                => \Automattic\WooCommerce\Blocks\BlockTypes\CategoryTitle::class,
+			'category-description'          => \Automattic\WooCommerce\Blocks\BlockTypes\CategoryDescription::class,
+			'product-collection-no-results' => \Automattic\WooCommerce\Blocks\BlockTypes\ProductCollection\NoResults::class,
+		);
+		if ( ! is_admin() ) {
+			// AllProducts overrides enqueue_data() with editor-visible theme support data, hence loads eagerly in admin.
+			$list['all-products'] = \Automattic\WooCommerce\Blocks\BlockTypes\AllProducts::class;
+		}
+
+		return $list;
+	}
+
+	/**
+	 * Side effect free and stateless product review blocks.
+	 *
+	 * @return array<string,string>
+	 */
+	private function get_product_reviews_blocks(): array {
+		// AllReviews, ReviewsByCategory, ReviewsByProduct: excluded — override get_block_type_script() with a shared frontend handle.
+		return array(
+			'product-reviews'                     => \Automattic\WooCommerce\Blocks\BlockTypes\Reviews\ProductReviews::class,
+			'product-review-rating'               => \Automattic\WooCommerce\Blocks\BlockTypes\Reviews\ProductReviewRating::class,
+			'product-reviews-title'               => \Automattic\WooCommerce\Blocks\BlockTypes\Reviews\ProductReviewsTitle::class,
+			'product-review-form'                 => \Automattic\WooCommerce\Blocks\BlockTypes\Reviews\ProductReviewForm::class,
+			'product-review-date'                 => \Automattic\WooCommerce\Blocks\BlockTypes\Reviews\ProductReviewDate::class,
+			'product-review-content'              => \Automattic\WooCommerce\Blocks\BlockTypes\Reviews\ProductReviewContent::class,
+			'product-review-author-name'          => \Automattic\WooCommerce\Blocks\BlockTypes\Reviews\ProductReviewAuthorName::class,
+			'product-reviews-pagination'          => \Automattic\WooCommerce\Blocks\BlockTypes\Reviews\ProductReviewsPagination::class,
+			'product-reviews-pagination-next'     => \Automattic\WooCommerce\Blocks\BlockTypes\Reviews\ProductReviewsPaginationNext::class,
+			'product-reviews-pagination-previous' => \Automattic\WooCommerce\Blocks\BlockTypes\Reviews\ProductReviewsPaginationPrevious::class,
+			'product-reviews-pagination-numbers'  => \Automattic\WooCommerce\Blocks\BlockTypes\Reviews\ProductReviewsPaginationNumbers::class,
+			'product-review-template'             => \Automattic\WooCommerce\Blocks\BlockTypes\Reviews\ProductReviewTemplate::class,
+		);
+	}
+
+	/**
+	 * Side effect free and stateless cart and checkout blocks.
+	 *
+	 * @return array<string,string>
+	 */
+	private function get_cart_and_checkout_blocks(): array {
+		// CheckoutExpressPaymentBlock: excluded — save_post → express payment attr sync.
+		// MiniCart: excluded — wp_loaded → patterns, hooked_block_types, render_block_context.
+		$list = array(
+			'mini-cart-contents' => \Automattic\WooCommerce\Blocks\BlockTypes\MiniCartContents::class,
+		);
+		if ( ! is_admin() ) {
+			// PaymentMethodIcons overrides enqueue_data() with available payment methods, hence loads eagerly in admin.
+			$list['payment-method-icons'] = \Automattic\WooCommerce\Blocks\BlockTypes\PaymentMethodIcons::class;
+		}
+
+		return $list;
+	}
+
+	/**
+	 * Side effect free and stateless page-template blocks.
+	 *
+	 * @return array<string,string>
+	 */
+	private function get_dedicated_pages_blocks(): array {
+		// SingleProduct: excluded — render_block_context, render_block_core/post-excerpt, render_block_core/post-title.
+		// Cart: excluded — wp_loaded → patterns, wp → emoji disable.
+		// Checkout: excluded — rest_api_init, wp_loaded → patterns, save_post, cart redirect filter.
+		// ClassicTemplate: excluded — render_block filter, enqueue_block_assets.
+		// ComingSoon: excluded — enqueue_block_assets filter.
+		return array(
+			'page-content-wrapper' => \Automattic\WooCommerce\Blocks\BlockTypes\PageContentWrapper::class,
+		);
+	}
+
+	/**
+	 * Side effect free and stateless filter blocks.
+	 *
+	 * @return array<string,string>
+	 */
+	private function get_filter_blocks(): array {
+		// Legacy filter blocks (ActiveFilters, AttributeFilter, PriceFilter, RatingFilter, StockFilter, FilterWrapper): excluded — frontend scripts not declared in block.json.
+		// ProductFilterStatus: excluded — overrides initialize() with woocommerce_blocks_product_filters_selected_items filter.
+		// ProductFilterPrice: excluded — overrides initialize() with woocommerce_blocks_product_filters_selected_items filter.
+		// ProductFilterAttribute: excluded — overrides initialize() with selected_items filter, deleted_transient, wp_loaded → patterns.
+		// ProductFilterRating: excluded — overrides initialize() with woocommerce_blocks_product_filters_selected_items filter.
+		// ProductFilterTaxonomy: excluded — overrides initialize() with selected_items filter, REST field registration.
+		$list = array(
+			'product-filter-price-slider'    => \Automattic\WooCommerce\Blocks\BlockTypes\ProductFilterPriceSlider::class,
+			'product-filter-active'          => \Automattic\WooCommerce\Blocks\BlockTypes\ProductFilterActive::class,
+			'product-filter-removable-chips' => \Automattic\WooCommerce\Blocks\BlockTypes\ProductFilterRemovableChips::class,
+			'product-filter-clear-button'    => \Automattic\WooCommerce\Blocks\BlockTypes\ProductFilterClearButton::class,
+			'product-filter-checkbox-list'   => \Automattic\WooCommerce\Blocks\BlockTypes\ProductFilterCheckboxList::class,
+		);
+		if ( ! is_admin() ) {
+			// These blocks override enqueue_data() with editor-visible data, hence load eagerly in admin.
+			$list['product-filters']      = \Automattic\WooCommerce\Blocks\BlockTypes\ProductFilters::class;
+			$list['product-filter-chips'] = \Automattic\WooCommerce\Blocks\BlockTypes\ProductFilterChips::class;
 		}
 
 		return $list;

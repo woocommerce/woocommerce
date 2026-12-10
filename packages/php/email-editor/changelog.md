@@ -2,6 +2,36 @@
 
 This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.1.0](https://github.com/woocommerce/email-editor/releases/tag/3.1.0) - 2026-12-07 
+
+-   Minor - Offer background images only on Group, Columns, Column and Quote, and hide options that have no effect in emails. Other blocks can turn background images on with the `woocommerce_email_editor_theme_json` filter. [#71718]
+-   Patch - Show Group and Column background images at the size set in the editor (Contain, Tile or Cover) in emails. [#71886]
+
+## [3.0.0](https://github.com/woocommerce/email-editor/releases/tag/3.0.0) - 2026-12-03 
+
+-   Patch - Add space between paragraphs from the Classic editor, Custom HTML blocks, and shortcodes in emails. [#71386]
+-   Patch - Add space between the first and second paragraphs of Classic editor posts in emails. [#71675]
+-   Patch - Cap images resized wider than their column at the column width, so Columns blocks keep their split in emails. [#71676]
+-   Patch - Fit Columns blocks whose column widths add up to more than 100% within the email, instead of rendering too wide. [#71063]
+-   Patch - Fix emails using the first site's styles when several sites of a network render emails in one request. [#71500]
+-   Patch - Honor the Gallery block’s Crop images to fit setting for mixed-shape rows in emails. The `woocommerce_email_editor_gallery_cropped_image_url` filter now also runs for those rows, with a ratio taken from the row’s tallest image (such as `683/1024`). It skips rows where fewer than two image ratios can be read, or where the ratios differ by 1% or less. [#71511]
+-   Patch - In block email product collections, hide catalog-hidden products, apply exclusions to picked products, and use current sales. [#70856]
+-   Patch - Keep emails out of the /random/ link that WordPress 7.2 adds, so visitors are not sent to an email page. [#71496]
+-   Patch - Keep Media & Text images within their column so emails no longer render too wide or with tiny text in Gmail on Android. [#71054]
+-   Patch - Keep the text after a “<” in email preheaders. [#70817]
+-   Patch - Leave out email blocks that show nothing, such as Custom HTML holding only a style tag, so they add no blank gap. [#71285]
+-   Patch - Pass tag attribute values with quotes, ampersands or brackets correctly. HTML tags in HTML content still get them escaped for HTML. [#70904]
+-   Patch - Render emails containing a block whose style attribute is a string, such as a Calendly embed, instead of failing. [#71388]
+-   Patch - Show personalization tags that return HTML as plain text in plain-text emails, subjects and preheaders. Value interceptors receive the converted text. [#70817]
+-   Patch - Stop a PHP warning when block settings without a block name reach the email editor's block settings filter. [#70907]
+-   Patch - Use the email’s own colors when a site theme color is one email clients can’t show, such as Twenty Twenty-Five’s Accent 6. [#70869]
+-   Patch - Wrap long lines in code, verse and table blocks, and give table columns an equal share of the width, so an email no longer scrolls sideways. [#70892]
+-   Patch - Outline the template blocks around the email content in purple on hover and selection in the editor. [#71534]
+-   Minor - Add a filter that lets image CDNs serve cropped files for Image blocks in emails. [#71064]
+-   Minor - Add Personalizer::personalize_rich_text_as_plain_text() to personalize a rich-text subject or preheader as plain text. [#70817]
+-   Minor - Stop applying element styles from the legacy `woocommerce_email_theme` post meta, and deprecate `Email_Editor::extend_email_theme_styles()` and `Email_Editor::WOOCOMMERCE_EMAIL_META_THEME_TYPE`. [#71319]
+-   Major [ **BREAKING CHANGE** ] - Require WordPress 7.0 or newer: Dependency_Check::are_dependencies_met() now returns false on older versions. [#71322]
+
 ## [2.20.1](https://github.com/woocommerce/email-editor/releases/tag/2.20.1) - 2026-11-11 
 
 -   Patch - Keep an image's aspect ratio in Outlook when the email shrinks it to fit the content width. [#70867]

@@ -120,6 +120,8 @@ class StockNotifications implements RegisterHooksInterface {
 		$container->get( PrivacyEraser::class );
 		$container->get( DataRetentionController::class );
 		$container->get( Telemetry::class );
+		$container->get( StockNotificationsRestController::class )->register();
+		$container->get( StockReportColumns::class );
 
 		$container->get( NotificationManagementService::class );
 		$container->get( MyAccountEndpoint::class );

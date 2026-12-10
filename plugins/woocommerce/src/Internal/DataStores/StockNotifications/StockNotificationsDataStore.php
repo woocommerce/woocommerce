@@ -21,6 +21,58 @@ defined( 'ABSPATH' ) || exit;
 class StockNotificationsDataStore implements \WC_Object_Data_Store_Interface {
 
 	/**
+	 * Table column to Notification prop mapping for the wc_stock_notifications table.
+	 *
+	 * @var array<string, array{type: string, name: string}>
+	 */
+	protected $notification_column_mapping = array(
+		'product_id'            => array(
+			'type' => 'int',
+			'name' => 'product_id',
+		),
+		'user_id'               => array(
+			'type' => 'int',
+			'name' => 'user_id',
+		),
+		'user_email'            => array(
+			'type' => 'string',
+			'name' => 'user_email',
+		),
+		'status'                => array(
+			'type' => 'string',
+			'name' => 'status',
+		),
+		'date_created_gmt'      => array(
+			'type' => 'date',
+			'name' => 'date_created',
+		),
+		'date_modified_gmt'     => array(
+			'type' => 'date',
+			'name' => 'date_modified',
+		),
+		'date_confirmed_gmt'    => array(
+			'type' => 'date',
+			'name' => 'date_confirmed',
+		),
+		'date_last_attempt_gmt' => array(
+			'type' => 'date',
+			'name' => 'date_last_attempt',
+		),
+		'date_notified_gmt'     => array(
+			'type' => 'date',
+			'name' => 'date_notified',
+		),
+		'date_cancelled_gmt'    => array(
+			'type' => 'date',
+			'name' => 'date_cancelled',
+		),
+		'cancellation_source'   => array(
+			'type' => 'string',
+			'name' => 'cancellation_source',
+		),
+	);
+
+	/**
 	 * The database util object to use.
 	 *
 	 * @var DatabaseUtil
@@ -146,6 +198,36 @@ CREATE TABLE $meta_table_name (
 	}
 
 	/**
+	 * Get the table row for a notification's props.
+	 *
+	 * @param Notification $notification The notification.
+	 * @param bool         $only_changes Whether to consider only changes in the notification for generating the row.
+	 * @return array{data: array<string, mixed>, format: array<string, string>} The row keyed by column, and its `$wpdb` formats.
+	 */
+	protected function get_db_row_from_notification( Notification $notification, bool $only_changes = false ): array {
+		$changes = $only_changes ? $notification->get_changes() : array_merge( $notification->get_data(), $notification->get_changes() );
+
+		$row        = array();
+		$row_format = array();
+
+		foreach ( $this->notification_column_mapping as $column => $details ) {
+			if ( ! array_key_exists( $details['name'], $changes ) ) {
+				continue;
+			}
+
+			$value = $changes[ $details['name'] ];
+			// Keep NULL in nullable columns such as cancellation_source.
+			$row[ $column ]        = null === $value ? null : $this->database_util->format_object_value_for_db( $value, $details['type'] );
+			$row_format[ $column ] = $this->database_util->get_wpdb_format_for_type( $details['type'] );
+		}
+
+		return array(
+			'data'   => $row,
+			'format' => $row_format,
+		);
+	}
+
+	/**
 	 * Create a new stock notification.
 	 *
 	 * @param Notification $notification The data object to create.
@@ -162,35 +244,8 @@ CREATE TABLE $meta_table_name (
 			$notification->set_date_modified( time() );
 		}
 
-		$insert = $wpdb->insert(
-			$this->get_table_name(),
-			array(
-				'product_id'            => $notification->get_product_id( 'edit' ),
-				'user_id'               => $notification->get_user_id( 'edit' ),
-				'user_email'            => $notification->get_user_email( 'edit' ),
-				'status'                => $notification->get_status( 'edit' ),
-				'date_created_gmt'      => gmdate( 'Y-m-d H:i:s', $notification->get_date_created( 'edit' )->getTimestamp() ),
-				'date_modified_gmt'     => gmdate( 'Y-m-d H:i:s', $notification->get_date_modified( 'edit' )->getTimestamp() ),
-				'date_confirmed_gmt'    => $notification->get_date_confirmed( 'edit' ) ? gmdate( 'Y-m-d H:i:s', $notification->get_date_confirmed( 'edit' )->getTimestamp() ) : null,
-				'date_last_attempt_gmt' => $notification->get_date_last_attempt( 'edit' ) ? gmdate( 'Y-m-d H:i:s', $notification->get_date_last_attempt( 'edit' )->getTimestamp() ) : null,
-				'date_notified_gmt'     => $notification->get_date_notified( 'edit' ) ? gmdate( 'Y-m-d H:i:s', $notification->get_date_notified( 'edit' )->getTimestamp() ) : null,
-				'date_cancelled_gmt'    => $notification->get_date_cancelled( 'edit' ) ? gmdate( 'Y-m-d H:i:s', $notification->get_date_cancelled( 'edit' )->getTimestamp() ) : null,
-				'cancellation_source'   => $notification->get_cancellation_source( 'edit' ),
-			),
-			array(
-				'%d',
-				'%d',
-				'%s',
-				'%s',
-				'%s',
-				'%s',
-				'%s',
-				'%s',
-				'%s',
-				'%s',
-				'%s',
-			)
-		);
+		$row    = $this->get_db_row_from_notification( $notification );
+		$insert = $wpdb->insert( $this->get_table_name(), $row['data'], $row['format'] );
 
 		if ( false === $insert ) {
 			return new \WP_Error( 'db_insert_error', 'Could not insert stock notification into the database.' );
@@ -250,25 +305,51 @@ CREATE TABLE $meta_table_name (
 			throw new \Exception( 'Stock notification not found' );
 		}
 
-		$notification->set_props(
-			array(
-				'id'                  => $data->id,
-				'product_id'          => $data->product_id,
-				'user_id'             => $data->user_id,
-				'user_email'          => $data->user_email,
-				'status'              => $data->status,
-				'date_created'        => wc_string_to_timestamp( $data->date_created_gmt ),
-				'date_modified'       => wc_string_to_timestamp( $data->date_modified_gmt ),
-				'date_confirmed'      => wc_string_to_timestamp( $data->date_confirmed_gmt ),
-				'date_last_attempt'   => wc_string_to_timestamp( $data->date_last_attempt_gmt ),
-				'date_notified'       => wc_string_to_timestamp( $data->date_notified_gmt ),
-				'date_cancelled'      => wc_string_to_timestamp( $data->date_cancelled_gmt ),
-				'cancellation_source' => $data->cancellation_source,
-			)
-		);
+		$this->set_notification_props_from_data( $notification, (array) $data );
 
 		$notification->read_meta_data();
 		$notification->set_object_read( true );
+	}
+
+	/**
+	 * Initialize a notification object from a row of the notifications table and its meta, without reading it again.
+	 *
+	 * @param Notification $notification The data object to initialize.
+	 * @param array        $data         A row of notification data from the database.
+	 * @param array        $meta_data    The notification's raw meta data rows.
+	 * @return void
+	 */
+	private function init_notification_record( Notification $notification, array $data, array $meta_data ): void {
+		$notification->set_defaults();
+		$this->set_notification_props_from_data( $notification, $data );
+		$notification->init_meta_data( $this->filter_raw_meta_data( $notification, $meta_data ) );
+		$notification->set_object_read( true );
+	}
+
+	/**
+	 * Set a notification's props from a row of the notifications table.
+	 *
+	 * @param Notification $notification The data object to populate.
+	 * @param array        $data         A row of notification data from the database.
+	 * @return void
+	 */
+	private function set_notification_props_from_data( Notification $notification, array $data ): void {
+		$notification->set_props(
+			array(
+				'id'                  => $data['id'],
+				'product_id'          => $data['product_id'],
+				'user_id'             => $data['user_id'],
+				'user_email'          => $data['user_email'],
+				'status'              => $data['status'],
+				'date_created'        => wc_string_to_timestamp( $data['date_created_gmt'] ),
+				'date_modified'       => wc_string_to_timestamp( $data['date_modified_gmt'] ),
+				'date_confirmed'      => wc_string_to_timestamp( $data['date_confirmed_gmt'] ),
+				'date_last_attempt'   => wc_string_to_timestamp( $data['date_last_attempt_gmt'] ),
+				'date_notified'       => wc_string_to_timestamp( $data['date_notified_gmt'] ),
+				'date_cancelled'      => wc_string_to_timestamp( $data['date_cancelled_gmt'] ),
+				'cancellation_source' => $data['cancellation_source'],
+			)
+		);
 	}
 
 	/**
@@ -288,7 +369,7 @@ CREATE TABLE $meta_table_name (
 		$result      = 0;
 		$status_from = $notification->get_data()['status'];
 
-		$has_prop_changes = (bool) array_intersect( array( 'product_id', 'user_id', 'user_email', 'status', 'date_modified', 'date_confirmed', 'date_last_attempt', 'date_notified', 'date_cancelled', 'cancellation_source' ), array_keys( $changes ) );
+		$has_prop_changes = (bool) array_intersect( array_column( $this->notification_column_mapping, 'name' ), array_keys( $changes ) );
 
 		if ( $has_prop_changes || $notification->has_meta_changes() ) {
 
@@ -296,25 +377,8 @@ CREATE TABLE $meta_table_name (
 				$notification->set_date_modified( time() );
 			}
 
-			$result = $wpdb->update(
-				$this->get_table_name(),
-				array(
-					'product_id'            => $notification->get_product_id( 'edit' ),
-					'user_id'               => $notification->get_user_id( 'edit' ),
-					'user_email'            => $notification->get_user_email( 'edit' ),
-					'status'                => $notification->get_status( 'edit' ),
-					'date_created_gmt'      => $notification->get_date_created( 'edit' ) ? gmdate( 'Y-m-d H:i:s', $notification->get_date_created( 'edit' )->getTimestamp() ) : null,
-					'date_modified_gmt'     => gmdate( 'Y-m-d H:i:s', $notification->get_date_modified( 'edit' )->getTimestamp() ),
-					'date_confirmed_gmt'    => $notification->get_date_confirmed( 'edit' ) ? gmdate( 'Y-m-d H:i:s', $notification->get_date_confirmed( 'edit' )->getTimestamp() ) : null,
-					'date_last_attempt_gmt' => $notification->get_date_last_attempt( 'edit' ) ? gmdate( 'Y-m-d H:i:s', $notification->get_date_last_attempt( 'edit' )->getTimestamp() ) : null,
-					'date_notified_gmt'     => $notification->get_date_notified( 'edit' ) ? gmdate( 'Y-m-d H:i:s', $notification->get_date_notified( 'edit' )->getTimestamp() ) : null,
-					'date_cancelled_gmt'    => $notification->get_date_cancelled( 'edit' ) ? gmdate( 'Y-m-d H:i:s', $notification->get_date_cancelled( 'edit' )->getTimestamp() ) : null,
-					'cancellation_source'   => $notification->get_cancellation_source( 'edit' ),
-				),
-				array( 'id' => $notification->get_id() ),
-				array( '%d', '%d', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s' ),
-				array( '%d' )
-			);
+			$row    = $this->get_db_row_from_notification( $notification, true );
+			$result = $wpdb->update( $this->get_table_name(), $row['data'], array( 'id' => $notification->get_id() ), $row['format'], array( '%d' ) );
 
 			if ( false === $result ) {
 				return new \WP_Error( 'db_update_error', 'Could not update stock notification in the database.' );
@@ -444,6 +508,8 @@ CREATE TABLE $meta_table_name (
 	 *
 	 * @param array $args The arguments.
 	 * @return array<int>|array<Notification>|int An array of notifications or the number of notifications.
+	 *
+	 * @phpstan-return ($args is array{return: 'count'} ? int : array<int>|array<Notification>)
 	 */
 	public function query( array $args ) {
 		global $wpdb;
@@ -451,18 +517,20 @@ CREATE TABLE $meta_table_name (
 		$args = wp_parse_args(
 			$args,
 			array(
-				'status'             => '',
-				'product_id'         => array(),
-				'user_id'            => 0,
-				'user_email'         => '',
-				'customer'           => array(),
-				'last_attempt_limit' => 0,
-				'start_date'         => 0,
-				'end_date'           => 0,
-				'limit'              => -1,
-				'offset'             => 0,
-				'order_by'           => array( 'id' => 'ASC' ),
-				'return'             => 'ids', // i.e. 'count', 'ids', 'objects'.
+				'status'              => '',
+				'product_id'          => array(),
+				'user_id'             => 0,
+				'user_email'          => '',
+				'customer'            => array(),
+				'last_attempt_limit'  => 0,
+				'start_date'          => 0,
+				'end_date'            => 0,
+				'notified_start_date' => 0,
+				'notified_end_date'   => 0,
+				'limit'               => -1,
+				'offset'              => 0,
+				'order_by'            => array( 'id' => 'ASC' ),
+				'return'              => 'ids', // i.e. 'count', 'ids', 'objects'.
 			)
 		);
 
@@ -538,14 +606,17 @@ CREATE TABLE $meta_table_name (
 			$where_values[] = gmdate( 'Y-m-d H:i:s', $args['last_attempt_limit'] );
 		}
 
-		if ( $args['start_date'] ) {
-			$where[]        = 'date_created_gmt >= %s';
-			$where_values[] = esc_sql( $args['start_date'] );
-		}
-
-		if ( $args['end_date'] ) {
-			$where[]        = 'date_created_gmt < %s';
-			$where_values[] = esc_sql( $args['end_date'] );
+		$date_ranges = array(
+			'start_date'          => 'date_created_gmt >= %s',
+			'end_date'            => 'date_created_gmt < %s',
+			'notified_start_date' => 'date_notified_gmt >= %s',
+			'notified_end_date'   => 'date_notified_gmt < %s',
+		);
+		foreach ( $date_ranges as $arg => $clause ) {
+			if ( ! empty( $args[ $arg ] ) ) {
+				$where[]        = $clause;
+				$where_values[] = esc_sql( $args[ $arg ] );
+			}
 		}
 
 		// ORDER BY clauses.
@@ -581,10 +652,13 @@ CREATE TABLE $meta_table_name (
 		}
 
 		if ( 'objects' === $args['return'] ) {
+			$meta_data = $this->data_store_meta->get_meta_data_for_object_ids( array_column( $results, 'id' ) );
 
 			return array_map(
-				function ( $result ) {
-					return new Notification( $result );
+				function ( $result ) use ( $meta_data ) {
+					$notification = new Notification();
+					$this->init_notification_record( $notification, $result, $meta_data[ $result['id'] ] );
+					return $notification;
 				},
 				$results
 			);

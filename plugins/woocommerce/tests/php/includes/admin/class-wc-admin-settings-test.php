@@ -250,6 +250,50 @@ class WC_Admin_Settings_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should keep the saved price separators and render a standard settings error when the submitted separators match.
+	 *
+	 * @testWith [" ", " ", true]
+	 *           [".", ",", false]
+	 *
+	 * @param string $thousand_separator Submitted thousand separator.
+	 * @param string $decimal_separator  Submitted decimal separator.
+	 * @param bool   $expects_error      Whether the pair should be rejected.
+	 */
+	public function test_save_fields_validates_price_separator_pair( string $thousand_separator, string $decimal_separator, bool $expects_error ): void {
+		update_option( 'woocommerce_price_thousand_sep', ',' );
+		update_option( 'woocommerce_price_decimal_sep', '.' );
+		$settings = ( new WC_Settings_General() )->get_settings_for_section( '' );
+		$data     = array(
+			'woocommerce_price_thousand_sep' => $thousand_separator,
+			'woocommerce_price_decimal_sep'  => $decimal_separator,
+			'woocommerce_price_num_decimals' => '3',
+		);
+
+		$errors = new ReflectionProperty( WC_Admin_Settings::class, 'errors' );
+		$errors->setAccessible( true );
+		$previous_errors = $errors->getValue();
+		$errors->setValue( null, array() );
+		ob_start();
+		try {
+			WC_Admin_Settings::save_fields( $settings, $data );
+			WC_Admin_Settings::show_messages();
+			$notices = (string) ob_get_contents();
+		} finally {
+			ob_end_clean();
+			$errors->setValue( null, $previous_errors );
+		}
+
+		$this->assertSame( $expects_error ? ',' : $thousand_separator, get_option( 'woocommerce_price_thousand_sep' ), 'Unexpected saved thousand separator.' );
+		$this->assertSame( $expects_error ? '.' : $decimal_separator, get_option( 'woocommerce_price_decimal_sep' ), 'Unexpected saved decimal separator.' );
+		$this->assertSame( 3, wc_get_price_decimals(), 'Other currency settings should still be saved.' );
+		if ( $expects_error ) {
+			$this->assertStringContainsString( '<div id="message" class="error inline"><p><strong>Use different characters for the thousand and decimal separators. Your previous separators are still in use.</strong></p></div>', $notices );
+		} else {
+			$this->assertStringNotContainsString( 'class="error inline"', $notices, 'Valid separators should not render a settings error.' );
+		}
+	}
+
+	/**
 	 * @testdox Should redirect to the requested Settings UI destination after saving.
 	 */
 	public function test_save_redirects_to_settings_ui_destination(): void {

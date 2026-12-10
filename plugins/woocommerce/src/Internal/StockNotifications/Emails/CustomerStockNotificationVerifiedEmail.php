@@ -36,6 +36,8 @@ class CustomerStockNotificationVerifiedEmail extends WC_Email {
 
 		// Call parent constructor.
 		parent::__construct();
+
+		$this->template_block_content = 'emails/block/general-block-content-for-stock-notification-emails.php';
 	}
 
 	/**
@@ -114,6 +116,32 @@ class CustomerStockNotificationVerifiedEmail extends WC_Email {
 	}
 
 	/**
+	 * Get block editor email template content.
+	 *
+	 * @return string
+	 */
+	public function get_block_editor_email_template_content() {
+		$notification = $this->object;
+		if ( ! $notification instanceof Notification ) {
+			return '';
+		}
+
+		return wc_get_template_html(
+			$this->template_block_content,
+			array_merge(
+				$this->get_additional_template_args(),
+				array(
+					'notification'  => $notification,
+					'product'       => $notification->get_product(),
+					'intro_content' => $this->get_intro_content(),
+					'plain_text'    => false,
+					'email'         => $this,
+				),
+			),
+		);
+	}
+
+	/**
 	 * Get content plain.
 	 *
 	 * @return string
@@ -147,7 +175,9 @@ class CustomerStockNotificationVerifiedEmail extends WC_Email {
 		$user            = $notification instanceof Notification && $notification->get_user_id() ? get_user_by( 'id', $notification->get_user_id() ) : false;
 		$is_guest        = ! is_a( $user, 'WP_User' );
 		$account_link    = '';
-		if ( ! $is_guest && '' !== MyAccountEndpoint::get_endpoint_slug() ) {
+		// Guests can only manage sign-ups after creating an account, so skip the link when registration is off.
+		$can_reach_account = ! $is_guest || 'yes' === get_option( 'woocommerce_enable_myaccount_registration' );
+		if ( $can_reach_account && '' !== MyAccountEndpoint::get_endpoint_slug() ) {
 			$account_link = UtmHelper::add_email_utm_params( MyAccountEndpoint::get_endpoint_url() );
 		}
 

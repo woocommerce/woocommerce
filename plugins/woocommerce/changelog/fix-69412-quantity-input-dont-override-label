@@ -1,4 +1,0 @@
-Significance: patch
-Type: fix
-
-In the add-to-cart form, label each quantity input after its product, instead of "Product quantity"

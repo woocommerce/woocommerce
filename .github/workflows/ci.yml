@@ -1,6 +1,8 @@
 name: 'CI'
 on:
   pull_request:
+  merge_group:
+    types: [ checks_requested ]
   push:
     paths:
       - '**'
@@ -70,7 +72,7 @@ env:
 jobs:
   identify-jobs-to-run:
     name: 'Analyze changes'
-    if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+    if: ${{ !cancelled() && ( github.event_name == 'pull_request' || github.event_name == 'merge_group' ) }}
     runs-on: ${{ github.event.pull_request.user.login == 'woocommercebot' && fromJSON('{"group":"WooCommerce Release Checks"}') || 'ubuntu-latest' }}
     timeout-minutes: 5
     outputs:
@@ -79,7 +81,53 @@ jobs:
       needs-changelog-validation: ${{ steps.target-changes.outputs.needs-changelog-validation }}
       needs-markdown-validation:  ${{ steps.target-changes.outputs.needs-markdown-validation }}
       needs-syncpack-validation:  ${{ steps.target-changes.outputs.needs-syncpack-validation }}
+      # 'true' when every PR in a merge group was opened by woocommercebot. A merge group
+      # event carries no PR author, so later jobs read this to keep release PRs on the
+      # release runner group in the merge queue.
+      release-pr: ${{ steps.release-pr.outputs.release-pr }}
     steps:
+      # On pull requests paths-filter lists the changes through the API. On merge groups it
+      # diffs the group's base and head commits with git, so it needs a checkout.
+      - uses: 'actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0' # v7.0.0
+        name: 'Checkout'
+        if: ${{ github.event_name == 'merge_group' }}
+
+      # This step only picks a runner group. If it fails, release-pr stays empty and the
+      # group runs on the shared runners instead of leaving the queue.
+      - name: 'Identify release PRs in the merge group'
+        id: release-pr
+        if: ${{ github.event_name == 'merge_group' }}
+        continue-on-error: true
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
+        with:
+          script: |
+            // Each commit in a merge group is a squashed PR whose subject ends in "(#123)".
+            // Any commit without a PR number, or any PR from another author, means the
+            // group is not release-only and runs on the shared runners.
+            const { base_sha, head_sha } = context.payload.merge_group;
+            const { data: comparison } = await github.rest.repos.compareCommitsWithBasehead( {
+              ...context.repo,
+              basehead: `${ base_sha }...${ head_sha }`,
+            } );
+
+            const prNumbers = comparison.commits.map( ( commit ) => {
+              const subject = commit.commit.message.split( '\n' )[ 0 ];
+              const match = subject.match( /\(#(\d+)\)\s*$/ );
+              return match ? Number( match[ 1 ] ) : null;
+            } );
+
+            let releasePr = prNumbers.length > 0 && ! prNumbers.includes( null );
+            for ( const pull_number of releasePr ? prNumbers : [] ) {
+              const { data: pr } = await github.rest.pulls.get( { ...context.repo, pull_number } );
+              core.info( `#${ pull_number } was opened by ${ pr.user.login }.` );
+              if ( pr.user.login !== 'woocommercebot' ) {
+                releasePr = false;
+              }
+            }
+
+            core.info( `Release PRs only: ${ releasePr }` );
+            core.setOutput( 'release-pr', String( releasePr ) );
+
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         id: target-changes
         with:
@@ -111,7 +159,7 @@ jobs:
 
   phpstan:
     needs: 'identify-jobs-to-run'
-    if: ${{ !cancelled() && ( github.event_name != 'pull_request' || needs.identify-jobs-to-run.outputs.needs-phpstan-validation == 'true' ) }}
+    if: ${{ !cancelled() && ( ( github.event_name != 'pull_request' && github.event_name != 'merge_group' ) || needs.identify-jobs-to-run.outputs.needs-phpstan-validation == 'true' ) }}
     uses: ./.github/workflows/phpstan.yml
     with:
       refName: ${{ inputs.refName }}
@@ -124,14 +172,14 @@ jobs:
     name: 'Build Project Jobs'
     if: ${{ !cancelled() }}
     needs: 'identify-jobs-to-run'
-    runs-on: ${{ github.event.pull_request.user.login == 'woocommercebot' && fromJSON('{"group":"WooCommerce Release Checks"}') || 'ubuntu-latest' }}
+    runs-on: ${{ ( github.event.pull_request.user.login == 'woocommercebot' || needs.identify-jobs-to-run.outputs.release-pr == 'true' ) && fromJSON('{"group":"WooCommerce Release Checks"}') || 'ubuntu-latest' }}
     timeout-minutes: 5
     outputs:
       lint-jobs: ${{ steps.project-jobs.outputs.lint-jobs }}
-      test-jobs: ${{ steps.project-jobs.outputs.test-jobs }}
+      test-jobs: ${{ steps.merge-group-jobs.outputs.test-jobs || steps.project-jobs.outputs.test-jobs }}
       report-jobs: ${{ steps.project-jobs.outputs.report-jobs }}
-      shared-plugin-build-needed: ${{ steps.project-jobs.outputs.shared-plugin-build-needed }}
-      shared-plugin-build-has-required-consumers: ${{ steps.project-jobs.outputs.shared-plugin-build-has-required-consumers }}
+      shared-plugin-build-needed: ${{ steps.merge-group-jobs.outputs.shared-plugin-build-needed || steps.project-jobs.outputs.shared-plugin-build-needed }}
+      shared-plugin-build-has-required-consumers: ${{ steps.merge-group-jobs.outputs.shared-plugin-build-has-required-consumers || steps.project-jobs.outputs.shared-plugin-build-has-required-consumers }}
     steps:
       - uses: 'actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0' # v7.0.0
         name: 'Checkout'
@@ -146,16 +194,27 @@ jobs:
         with:
           node-version-file: '.nvmrc'
 
+      # A merge group's changes are the diff from its base commit, which a shallow
+      # checkout does not have.
+      - name: 'Fetch the merge group base commit'
+        if: ${{ github.event_name == 'merge_group' }}
+        env:
+          BASE_SHA: ${{ github.event.merge_group.base_sha }}
+        run: git fetch --no-tags --depth=1 origin "$BASE_SHA"
+
       - name: Setup - spawn linting and testing jobs
         uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
         id: 'project-jobs'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          MERGE_GROUP_BASE_SHA: ${{ github.event.merge_group.base_sha }}
         with:
           script: |
             // Intended behaviour of the jobs generation:
             // - PRs: run CI jobs aiming PRs and filter out jobs based on the content changes
+            // - Merge groups: run CI jobs aiming PRs or pushes and filter them on the changes
+            //   since the group's base commit. Local CI receipts never apply here.
             // - Pushes: run CI jobs aiming pushes without filtering based on the content changes
 
             // The base ref fills the `<baseRef>` placeholder in project commands, so a PR
@@ -176,6 +235,16 @@ jobs:
 
             let githubEvent = ${{ toJson( github.event_name ) }};
 
+            if ( githubEvent === 'merge_group' ) {
+              const baseSha = process.env.MERGE_GROUP_BASE_SHA;
+              if ( ! /^[0-9a-f]{40}$/.test( baseSha ) ) {
+                core.setFailed( `The merge group base commit is not a commit SHA: ${ baseSha }` );
+                return;
+              }
+              baseRefFilter = `--base-ref ${ baseSha }`;
+              githubEvent   = 'pull_request,push';
+            }
+
             let trigger = ${{ toJson( inputs.trigger ) }};
             if ( trigger ) {
               githubEvent = trigger;
@@ -189,6 +258,22 @@ jobs:
 
             const child_process = require( 'node:child_process' );
             child_process.execSync( `pnpm utils ci-jobs ${ prNumberFilter } ${ baseRefFilter } --event ${ githubEvent }` );
+
+      # Merge groups skip performance jobs. The metrics jobs only compare against a base on
+      # push and pull_request runs, and the PR run has already covered them.
+      - name: 'Leave performance jobs out of merge groups'
+        id: 'merge-group-jobs'
+        if: ${{ github.event_name == 'merge_group' }}
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
+        env:
+          TEST_JOBS: ${{ steps.project-jobs.outputs.test-jobs }}
+        with:
+          script: |
+            const jobs = JSON.parse( process.env.TEST_JOBS || '[]' ).filter( ( job ) => job.testType !== 'performance' );
+            core.info( `Running ${ jobs.length } test jobs.` );
+            core.setOutput( 'test-jobs', JSON.stringify( jobs ) );
+            core.setOutput( 'shared-plugin-build-needed', String( jobs.some( ( job ) => job.usesSharedPluginBuild ) ) );
+            core.setOutput( 'shared-plugin-build-has-required-consumers', String( jobs.some( ( job ) => job.usesSharedPluginBuild && ! job.optional ) ) );
 
   project-lint-jobs:
     name: "Lint - ${{ matrix.projectName }} ${{ ( matrix.optional && ' (optional)' ) || '' }}"
@@ -267,12 +352,12 @@ jobs:
 
   woocommerce-plugin-build-artifact:
     name: "Build WooCommerce plugin artifact${{ needs.project-jobs.outputs.shared-plugin-build-has-required-consumers != 'true' && ' (optional)' || '' }}"
-    runs-on: ${{ github.event.pull_request.user.login == 'woocommercebot' && fromJSON('{"group":"WooCommerce Release Checks"}') || 'ubuntu-latest' }}
+    runs-on: ${{ ( github.event.pull_request.user.login == 'woocommercebot' || needs.identify-jobs-to-run.outputs.release-pr == 'true' ) && fromJSON('{"group":"WooCommerce Release Checks"}') || 'ubuntu-latest' }}
     timeout-minutes: 10
     needs: [ 'identify-jobs-to-run', 'project-jobs' ]
     # The `needs-code-validation` clause mirrors `project-test-jobs`: without it this job builds a
     # plugin zip for consumers that are themselves gated off, which is pure waste on docs-only PRs.
-    if: ${{ !cancelled() && ( github.event_name != 'pull_request' || needs.identify-jobs-to-run.outputs.needs-code-validation == 'true' ) && needs.project-jobs.result == 'success' && inputs.artifactName == '' && needs.project-jobs.outputs.shared-plugin-build-needed == 'true' }}
+    if: ${{ !cancelled() && ( ( github.event_name != 'pull_request' && github.event_name != 'merge_group' ) || needs.identify-jobs-to-run.outputs.needs-code-validation == 'true' ) && needs.project-jobs.result == 'success' && inputs.artifactName == '' && needs.project-jobs.outputs.shared-plugin-build-needed == 'true' }}
     permissions:
       contents: read
     env:
@@ -314,10 +399,10 @@ jobs:
     name: '${{ matrix.name }}'
     # While the CI_QUEUE_OVERFLOW repository variable is '1', e2e jobs route to the
     # dedicated group. Fork PRs are excluded.
-    runs-on: ${{ github.event.pull_request.user.login == 'woocommercebot' && fromJSON('{"group":"WooCommerce Release Checks"}') || ( vars.CI_QUEUE_OVERFLOW == '1' && matrix.testType == 'e2e' && ( github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository ) ) && fromJSON('{"group":"Woo Core Dedicated CI"}') || 'ubuntu-latest' }}
+    runs-on: ${{ ( github.event.pull_request.user.login == 'woocommercebot' || needs.identify-jobs-to-run.outputs.release-pr == 'true' ) && fromJSON('{"group":"WooCommerce Release Checks"}') || ( vars.CI_QUEUE_OVERFLOW == '1' && matrix.testType == 'e2e' && ( github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository ) ) && fromJSON('{"group":"Woo Core Dedicated CI"}') || 'ubuntu-latest' }}
     timeout-minutes: 35
     needs: [ 'identify-jobs-to-run', 'project-jobs', 'woocommerce-plugin-build-artifact' ]
-    if: ${{ !cancelled() && ( github.event_name != 'pull_request' || needs.identify-jobs-to-run.outputs.needs-code-validation == 'true' ) && needs.project-jobs.outputs.test-jobs != '[]' && ( needs.woocommerce-plugin-build-artifact.result == 'success' || needs.woocommerce-plugin-build-artifact.result == 'skipped' || needs.project-jobs.outputs.shared-plugin-build-has-required-consumers != 'true' ) }}
+    if: ${{ !cancelled() && ( ( github.event_name != 'pull_request' && github.event_name != 'merge_group' ) || needs.identify-jobs-to-run.outputs.needs-code-validation == 'true' ) && needs.project-jobs.outputs.test-jobs != '[]' && ( needs.woocommerce-plugin-build-artifact.result == 'success' || needs.woocommerce-plugin-build-artifact.result == 'skipped' || needs.project-jobs.outputs.shared-plugin-build-has-required-consumers != 'true' ) }}
     env: ${{ matrix.testEnv.envVars }}
     strategy:
       fail-fast: false
@@ -411,6 +496,11 @@ jobs:
         # so a retry only re-runs whatever failed. Each retried attempt emits a
         # "::warning::wp-env-start-retry reason=<subsystem>" marker (grep-friendly) so the
         # underlying incident rate stays measurable even when the retry keeps the job green.
+        env:
+          # Node gives each address only 250 ms before trying the next. When downloads.wordpress.org
+          # is slow to accept, Node falls back to its IPv6 address, which runners can't reach,
+          # and the download fails with ETIMEDOUT.
+          NODE_OPTIONS: --network-family-autoselection-attempt-timeout=2000
         run: |
           set -o pipefail
           attempt=1
@@ -471,12 +561,12 @@ jobs:
       - name: 'Run tests (${{ matrix.testType }})'
         id: 'run-tests'
         if: ${{ steps.local-ci-receipt.outputs.substituted != 'true' }}
-        timeout-minutes: ${{ ( github.event_name == 'pull_request' && ( ( matrix.testType == 'e2e' && ( github.event.repository.private && 30 || 20 ) ) || ( matrix.testType == 'unit:php' && 25 ) ) ) || 360 }}
+        timeout-minutes: ${{ ( ( github.event_name == 'pull_request' || github.event_name == 'merge_group' ) && ( ( matrix.testType == 'e2e' && ( github.event.repository.private && 30 || 20 ) ) || ( matrix.testType == 'unit:php' && 25 ) ) ) || 360 }}
         env:
           E2E_ENV_KEY: ${{ secrets.E2E_ENV_KEY }}
           CODEVITALS_PROJECT_TOKEN: ${{ secrets.CODEVITALS_PROJECT_TOKEN }} # required by Metrics tests
           LAST_FAILED_RUN: ${{ vars.LAST_FAILED_RUN }}
-          GITHUB_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          GITHUB_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
           PLUGIN_SLUG: '' # required by test:plugincheck; nightly installs under the canonical 'woocommerce' folder
           PLAYWRIGHT_JUNIT_SUITE_NAME: 'WooCommerce Core'
           PLAYWRIGHT_JUNIT_SUITE_ID: 'woocommerce-core'
@@ -557,9 +647,9 @@ jobs:
     # using a job that runs after all the others and either passes or fails based
     # on the results of the other jobs in the workflow.
     name: 'Evaluate Project Job Statuses'
-    runs-on: ${{ github.event.pull_request.user.login == 'woocommercebot' && fromJSON('{"group":"WooCommerce Release Checks"}') || 'ubuntu-latest' }}
+    runs-on: ${{ ( github.event.pull_request.user.login == 'woocommercebot' || needs.identify-jobs-to-run.outputs.release-pr == 'true' ) && fromJSON('{"group":"WooCommerce Release Checks"}') || 'ubuntu-latest' }}
     timeout-minutes: 5
-    needs: [ 'project-jobs', 'woocommerce-plugin-build-artifact', 'project-lint-jobs', 'project-test-jobs', 'validate-changelog', 'validate-markdown', 'validate-syncpack', 'phpstan' ]
+    needs: [ 'identify-jobs-to-run', 'project-jobs', 'woocommerce-plugin-build-artifact', 'project-lint-jobs', 'project-test-jobs', 'validate-changelog', 'validate-markdown', 'validate-syncpack', 'phpstan' ]
     # This job must run for all trigger types (not just PRs) so that alert-on-failure can access its outputs
     if: ${{ !cancelled() }}
     outputs:
@@ -593,7 +683,8 @@ jobs:
     runs-on: ${{ github.event.pull_request.user.login == 'woocommercebot' && fromJSON('{"group":"WooCommerce Release Checks"}') || 'ubuntu-latest' }}
     timeout-minutes: 5
     needs: ['project-jobs', 'woocommerce-plugin-build-artifact', 'project-lint-jobs', 'project-test-jobs', 'evaluate-project-jobs']
-    if: ${{ !cancelled() && github.event_name != 'pull_request' && github.repository == 'woocommerce/woocommerce' }}
+    # Merge groups report failures on their PRs, so they do not post to Slack.
+    if: ${{ !cancelled() && github.event_name != 'pull_request' && github.event_name != 'merge_group' && github.repository == 'woocommerce/woocommerce' }}
     env:
       NON_SUCCESSFUL_JOBS: ${{ needs.evaluate-project-jobs.outputs.non_successful_jobs }}
     steps:
@@ -639,46 +730,35 @@ jobs:
           pnpm utils slack-test-report -c "${{ needs.project-test-jobs.result }}" -r "$CHECKS_TYPE tests" -m "$COMMIT_MESSAGE" --config ".github/workflows/slack-report-config.json" --jobs-list "Failed:###$FAILED_JOBS"
 
   test-reports:
-    name: 'Test reports - ${{ matrix.report }}'
+    name: 'Test reports'
     needs: ['identify-jobs-to-run', 'project-jobs', 'project-test-jobs', 'evaluate-project-jobs']
-    if: ${{ !cancelled() && github.repository == 'woocommerce/woocommerce' && ( github.event_name != 'pull_request' || ( needs.identify-jobs-to-run.outputs.needs-code-validation == 'true' && ! github.event.pull_request.head.repo.fork ) ) && needs.project-jobs.outputs.report-jobs != '[]' }}
-    strategy:
-      fail-fast: false
-      max-parallel: 1
-      matrix:
-        report: ${{ fromJSON( needs.project-jobs.outputs.report-jobs ) }}
+    # Skipped on merge groups: a failed upload must not remove a PR from the merge queue.
+    if: ${{ !cancelled() && github.repository == 'woocommerce/woocommerce' && github.event_name != 'merge_group' && ( github.event_name != 'pull_request' || ( needs.identify-jobs-to-run.outputs.needs-code-validation == 'true' && ! github.event.pull_request.head.repo.fork ) ) && needs.project-jobs.outputs.report-jobs != '[]' }}
     runs-on: ${{ github.event.pull_request.user.login == 'woocommercebot' && fromJSON('{"group":"WooCommerce Release Checks"}') || 'ubuntu-latest' }}
     timeout-minutes: 10
-    env:
-      ARTIFACT_NAME: ${{ matrix.report }}-attempt-${{ github.run_attempt }}
 
     steps:
-      - name: 'Merge artifacts'
-        id: merge-artifacts
-        uses: actions/upload-artifact/merge@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        continue-on-error: true
-        with:
-          name: ${{ env.ARTIFACT_NAME }}
-          pattern: ${{ matrix.report }}__*
-          delete-merged: true
-          retention-days: 14
-
-      - name: 'Download merged artifact'
-        if: ${{ !! steps.merge-artifacts.outputs.artifact-id }}
+      - name: 'Download report artifacts'
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
-          name: ${{ env.ARTIFACT_NAME }}
-          path: ${{ runner.temp }}/merged-artifact
+          # Only the suites with `report.publish` set.
+          pattern: "@(${{ join( fromJSON( needs.project-jobs.outputs.report-jobs || '[]' ), '|' ) }})__*"
+          merge-multiple: true
+          path: ${{ runner.temp }}/reports
 
-      - name: 'Upload CTRF report'
-        if: ${{ !! steps.merge-artifacts.outputs.artifact-id }}
+      - name: 'Upload CTRF reports'
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.ORG_A8C_TEST_REPORTS_S3_ACCESS_KEY }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.ORG_A8C_TEST_REPORTS_S3_SECRET_ACCESS_KEY }}
           AWS_DEFAULT_REGION: 'us-east-1'
           S3_ROOT: ${{ secrets.ORG_A8C_TEST_REPORTS_S3_ROOT }}
-          SOURCE_PATH: ${{ runner.temp }}/merged-artifact
+          SOURCE_PATH: ${{ runner.temp }}/reports
         run: |
+          if [[ ! -d "$SOURCE_PATH" ]]; then
+            echo 'No report artifacts found.'
+            exit 0
+          fi
+
           aws s3 cp "$SOURCE_PATH" "${S3_ROOT%/}/reports/ctrf/woocommerce/" \
             --recursive --exclude '*' --include 'ctrf-report-*.json' --no-progress
 

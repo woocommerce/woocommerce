@@ -44,7 +44,7 @@ Each hack below represents functionality that should ideally be supported throug
 
 - Unregisters the default `move-to-trash` action
 - Registers a custom trash action specific to email posts
-- Hooks into both `core.registerPostTypeSchema` (WP 6.8+) and `core.registerPostTypeActions` (WP 6.7+) for compatibility
+- Hooks into `core.registerPostTypeSchema`, which fires when the editor registers the post type's actions
 
 **Upstream solution needed:** A filter or configuration option to customize built-in entity actions without needing to unregister and re-register them.
 
@@ -66,5 +66,20 @@ Each hack below represents functionality that should ideally be supported throug
 **WordPress 7.2+:** Like the trash hack, this has no effect. Core's "Reset" action resets email templates correctly, and core no longer offers "Duplicate" for templates.
 
 **Solution needed:** We need to find out how to align the email editor with the Active Templates feature. We should aim to integrate with the Site editor to add support for email templates and that way we could support the template management and new actions introduced in the Active Templates feature.
+
+---
+
+### 5. Post Lock ([post-lock.tsx](post-lock.tsx))
+
+**Purpose:** Keeps the email's post lock while its template is edited, and sends "Exit editor" in the "already being edited" dialog to the email listing.
+
+**Missing Upstream API:** Core's editor refreshes the lock of whichever post is current (the template, after "Edit template"), and links "Exit editor" to the WordPress post list.
+
+**What it does:**
+
+- Puts the email's ID in the heartbeat's `wp-refresh-post-lock` data, so the email stays locked while its template is edited.
+- Points the post list link in `.editor-post-locked-modal` to `urls.listings` on `pointerdown` and `click`, so a middle-click and "Open link in new tab" go there too.
+
+**Upstream solution needed:** A setting for the post list URL of the lock dialog, and a way to keep refreshing the lock of the post the lock belongs to.
 
 ---

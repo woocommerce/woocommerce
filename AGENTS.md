@@ -143,15 +143,7 @@ Use more characters when they identify the affected behavior, an important condi
 
 ### Pull Request Template
 
-When creating PRs, **always use the template** from `.github/PULL_REQUEST_TEMPLATE.md`. Key sections:
-
-- **Submission Review Guidelines**: Checkboxes confirming adherence to contributing guidelines
-- **Changes proposed in this Pull Request**: Description of changes and link to bug-introducing PR if applicable
-- **Screenshots or screen recordings**: UI changes screenshots (can be removed if not applicable)
-- **How to test the changes in this Pull Request**: Step-by-step testing instructions
-- **Testing that has already taken place**: What testing you've done
-- **Milestone**: Check the box to auto-assign milestone, or manually set to the first available milestone that is not in the past (unless otherwise specified)
-- **Changelog entry**: Note if changelog was created manually or check box to auto-create
+When creating PRs, **always use the template** from `.github/PULL_REQUEST_TEMPLATE.md`.
 
 For bug fixes, always reference the PR that introduced the bug using: `Bug introduced in PR #XXXXX.`
 
@@ -302,19 +294,23 @@ See [the theme CLI README](tools/theme-cli/README.md) and the selected theme's R
 
 ## Block Development
 
+### Motion
+
+Before adding or changing motion (transitions, animations, layout changes) in blocks or the components they share, read the [Motion guide](plugins/woocommerce/client/blocks/docs/contributors/motion.md). It has the rules, tokens, helpers, techniques, and how to test motion.
+
 ### Block Styling
 
 Prefer Core Block Supports. For explicit style generation, use `wp_style_engine_get_styles()`. Avoid new `StyleAttributesUtils` usages; migrate existing ones when touched, preserving rendered styles.
 
-### `block.json` Attribute Defaults
+In `block.json`, declare styling options such as `fontSize`, `borderColor`, and `textColor` only under `supports`.
 
-Never include styling options such as `fontSize`, `borderColor`, `textColor`... as block attributes. They should only be listed under `supports`.
+### `block.json` Styling Attribute Defaults
 
-Do not add `default` values to block attributes in `block.json`.
+Keep `default` values for styling attributes out of `block.json`.
 
-- Default attribute values can be indistinguishable from missing attributes when parsed, especially when the default value is not serialized into saved block markup.
-- Defaults can create subtle conflicts with `theme.json`, block supports, editor controls, deprecations, and migrations.
-- During implementation or review, flag any newly inserted `default` in `block.json`.
+- WordPress can omit default-valued styling attributes from saved block markup, making an explicit style choice indistinguishable from an omitted value when the block is parsed.
+- Styling attribute defaults can conflict with `theme.json`, block supports, and editor controls. They can also affect block deprecations and migrations.
+- During implementation or review, flag new `default` values for styling attributes in `block.json`.
 
 ### `block.json` Field Types
 

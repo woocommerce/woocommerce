@@ -1,3 +1,0 @@
-Significance: patch
-Type: dev
-Comment: Turn hook-driven transactional emails off by default in PHPUnit tests, with a per-test opt-in; no production change.

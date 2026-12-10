@@ -31,6 +31,10 @@ $wc_get_order_calls = array();
 global $wc_is_order_received_page;
 $wc_is_order_received_page = false;
 
+if ( ! defined( 'WC_ROUNDING_PRECISION' ) ) {
+	define( 'WC_ROUNDING_PRECISION', 6 );
+}
+
 if ( ! function_exists( 'wc_get_order' ) ) {
 	/**
 	 * Mock wc_get_order function.
@@ -42,6 +46,76 @@ if ( ! function_exists( 'wc_get_order' ) ) {
 		global $wc_get_order_mock_return, $wc_get_order_calls;
 		$wc_get_order_calls[] = $the_order;
 		return $wc_get_order_mock_return;
+	}
+}
+
+/**
+ * Orders wc_get_orders() returns.
+ *
+ * @var array
+ */
+global $wc_get_orders_mock_return;
+$wc_get_orders_mock_return = array();
+
+/**
+ * Arguments of each wc_get_orders() call, under `args`.
+ *
+ * @var array
+ */
+global $wc_get_orders_calls;
+$wc_get_orders_calls = array();
+
+if ( ! function_exists( 'wc_get_orders' ) ) {
+	/**
+	 * Mock wc_get_orders function.
+	 *
+	 * @param array $args Query arguments.
+	 * @return array The mocked orders.
+	 */
+	function wc_get_orders( $args = array() ) {
+		global $wc_get_orders_mock_return, $wc_get_orders_calls;
+		$wc_get_orders_calls[] = array( 'args' => $args );
+		return $wc_get_orders_mock_return;
+	}
+}
+
+if ( ! function_exists( 'wc_get_order_statuses' ) ) {
+	/**
+	 * Mock wc_get_order_statuses function: WooCommerce's default statuses, without trash.
+	 *
+	 * @return array
+	 */
+	function wc_get_order_statuses() {
+		return array(
+			'wc-pending'    => 'Pending payment',
+			'wc-processing' => 'Processing',
+			'wc-on-hold'    => 'On hold',
+			'wc-completed'  => 'Completed',
+			'wc-cancelled'  => 'Cancelled',
+			'wc-refunded'   => 'Refunded',
+			'wc-failed'     => 'Failed',
+		);
+	}
+}
+
+/**
+ * Products wc_get_product() returns, by id.
+ *
+ * @var object[]
+ */
+global $wc_products_mock;
+$wc_products_mock = array();
+
+if ( ! function_exists( 'wc_get_product' ) ) {
+	/**
+	 * Mock wc_get_product function.
+	 *
+	 * @param mixed $the_product Product id or object.
+	 * @return object|null The product in the `$wc_products_mock` global, or none.
+	 */
+	function wc_get_product( $the_product = false ) {
+		global $wc_products_mock;
+		return is_numeric( $the_product ) ? ( $wc_products_mock[ (int) $the_product ] ?? null ) : null;
 	}
 }
 
@@ -120,5 +194,45 @@ if ( ! function_exists( 'is_account_page' ) ) {
 	 */
 	function is_account_page() {
 		return false;
+	}
+}
+
+/**
+ * Whether is_shop() reports the shop page.
+ *
+ * @var bool
+ */
+global $wc_is_shop;
+$wc_is_shop = false;
+
+if ( ! function_exists( 'is_shop' ) ) {
+	/**
+	 * Mock is_shop function.
+	 *
+	 * @return bool The `$wc_is_shop` global.
+	 */
+	function is_shop() {
+		global $wc_is_shop;
+		return (bool) $wc_is_shop;
+	}
+}
+
+/**
+ * Whether is_product() reports a single product page.
+ *
+ * @var bool
+ */
+global $wc_is_product;
+$wc_is_product = false;
+
+if ( ! function_exists( 'is_product' ) ) {
+	/**
+	 * Mock is_product function.
+	 *
+	 * @return bool The `$wc_is_product` global.
+	 */
+	function is_product() {
+		global $wc_is_product;
+		return (bool) $wc_is_product;
 	}
 }

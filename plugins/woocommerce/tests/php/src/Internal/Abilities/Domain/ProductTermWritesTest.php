@@ -8,6 +8,8 @@ declare( strict_types=1 );
 namespace Automattic\WooCommerce\Tests\Internal\Abilities\Domain;
 
 use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
+use Automattic\WooCommerce\Abilities\AfterSaveContext;
+use Automattic\WooCommerce\Abilities\ValidationContext;
 use Automattic\WooCommerce\Internal\Abilities\Ability;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ProductAttributeCreate;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ProductTermCreate;
@@ -672,13 +674,210 @@ class ProductTermWritesTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should write a sent extension field of a new and of an existing term in an after-save callback.
+	 */
+	public function test_writes_extension_fields(): void {
+		$id = self::factory()->term->create(
+			array(
+				'taxonomy' => 'product_tag',
+				'name'     => 'Existing',
+			)
+		);
+		$this->register_label_field();
+
+		$created = $this->create(
+			array(
+				'taxonomy'   => 'product_tag',
+				'name'       => 'Sale',
+				'extensions' => array( 'test-ext' => array( 'label' => 'new' ) ),
+			)
+		);
+		$updated = $this->update(
+			array(
+				'taxonomy'   => 'product_tag',
+				'id'         => $id,
+				'extensions' => array( 'test-ext' => array( 'label' => 'changed' ) ),
+			)
+		);
+
+		$this->assertSame( 'new', $created['term']['extensions']['test-ext']['label'] );
+		$this->assertSame( 'new', get_term_meta( $created['term']['id'], '_test_label', true ) );
+		$this->assertSame( 'changed', $updated['term']['extensions']['test-ext']['label'] );
+		$this->assertSame( 'Existing', $updated['term']['name'] );
+	}
+
+	/**
+	 * @testdox Should save nothing when a validator refuses the term.
+	 */
+	public function test_validator_refusal_saves_nothing(): void {
+		$id = self::factory()->term->create(
+			array(
+				'taxonomy' => 'product_tag',
+				'name'     => 'Existing',
+			)
+		);
+		$this->register_label_field();
+
+		$refused = $this->update(
+			array(
+				'taxonomy'   => 'product_tag',
+				'id'         => $id,
+				'name'       => 'Refused',
+				'extensions' => array( 'test-ext' => array( 'label' => 'lost' ) ),
+			)
+		);
+
+		$this->assertWPError( $refused );
+		$this->assertSame( 'test-ext:refused', $refused->get_error_code() );
+		$this->assertSame( 'Existing', get_term( $id, 'product_tag' )->name );
+		$this->assertSame( '', get_term_meta( $id, '_test_label', true ) );
+	}
+
+	/**
+	 * @testdox Should roll back the new term when an after-save callback fails.
+	 */
+	public function test_sync_failure_rolls_back_the_new_term(): void {
+		$this->register_label_field();
+
+		$rolled_back = $this->create(
+			array(
+				'taxonomy'   => 'product_tag',
+				'name'       => 'Rolled back',
+				'extensions' => array( 'test-ext' => array( 'label' => 'fail' ) ),
+			)
+		);
+
+		$this->assertWPError( $rolled_back );
+		$this->assertSame( 'sync_failed', $rolled_back->get_error_code() );
+		$this->assertFalse( get_term_by( 'name', 'Rolled back', 'product_tag' ) );
+	}
+
+	/**
+	 * @testdox Should refuse a field that does not apply to the taxonomy of the term.
+	 */
+	public function test_field_of_another_taxonomy_is_refused(): void {
+		$this->register_label_field();
+
+		$other_type = $this->create(
+			array(
+				'taxonomy'   => 'product_cat',
+				'name'       => 'Other taxonomy',
+				'extensions' => array( 'test-ext' => array( 'label' => 'new' ) ),
+			)
+		);
+
+		$this->assertWPError( $other_type );
+		$this->assertSame( 'test-ext:woocommerce_ability_field_object_type', $other_type->get_error_code() );
+		$this->assertFalse( get_term_by( 'name', 'Other taxonomy', 'product_cat' ) );
+	}
+
+	/**
+	 * @testdox Should drop the cache of a new term when a created_term hook caches it and then throws.
+	 * @testWith [false]
+	 *           [true]
+	 *
+	 * @param bool $nested_insert Whether a pre_insert_term hook first inserts another term of the same taxonomy.
+	 */
+	public function test_rolled_back_create_drops_the_term_cache( bool $nested_insert ): void {
+		if ( $nested_insert ) {
+			add_filter(
+				'pre_insert_term',
+				static function ( $term, $taxonomy ) {
+					if ( 'Cached' === $term ) {
+						wp_insert_term( 'Nested', $taxonomy );
+					}
+					return $term;
+				},
+				10,
+				2
+			);
+		}
+		$term_id = 0;
+		add_action(
+			'created_term',
+			static function ( $id ) use ( &$term_id ) {
+				if ( 'Cached' !== get_term( $id )->name ) {
+					return;
+				}
+				$term_id = (int) $id;
+				get_term( $term_id );
+				throw new \RuntimeException( 'The hook failed.' );
+			}
+		);
+
+		$result = $this->create(
+			array(
+				'taxonomy' => 'product_tag',
+				'name'     => 'Cached',
+			)
+		);
+
+		$this->assertWPError( $result );
+		$this->assertGreaterThan( 0, $term_id );
+		$this->assertFalse( get_term_by( 'name', 'Cached', 'product_tag' ) );
+		$this->assertFalse( wp_cache_get( $term_id, 'terms' ) );
+	}
+
+	/**
+	 * Register a `label` field of `product_tag` terms, a validator that refuses the name "Refused",
+	 * and an after-save callback that saves the label in term meta and fails for the label "fail".
+	 */
+	private function register_label_field(): void {
+		update_option( 'woocommerce_feature_extensible_abilities_enabled', 'yes' );
+		$this->enable_extensible_abilities(
+			static function () {
+				ExtensibleAbilities::register_field(
+					array(
+						'resource'      => 'product_term',
+						'namespace'     => 'test-ext',
+						'field'         => 'label',
+						'object_types'  => array( 'include' => array( 'product_tag' ) ),
+						'output_schema' => array( 'type' => 'string' ),
+						'input_schema'  => array( 'type' => 'string' ),
+						'get_callback'  => static function ( \WP_Term $term ) {
+							$label = get_term_meta( $term->term_id, '_test_label', true );
+							return '' === $label ? null : $label;
+						},
+					)
+				);
+				ExtensibleAbilities::register_validator(
+					array(
+						'resource'  => 'product_term',
+						'namespace' => 'test-ext',
+						'callback'  => static fn( ValidationContext $context ) => 'Refused' === $context->object()->name ? new \WP_Error( 'refused', 'This name is refused.' ) : null,
+					)
+				);
+				ExtensibleAbilities::register_after_save(
+					array(
+						'resource'  => 'product_term',
+						'namespace' => 'test-ext',
+						'callback'  => static function ( AfterSaveContext $context ) {
+							$saved = $context->saved();
+							foreach ( $saved as $term ) {
+								$label = $context->sent( $term )['label'] ?? null;
+								if ( 'fail' === $label ) {
+									return new \WP_Error( 'sync_failed', 'The after-save callback failed.' );
+								}
+								if ( null !== $label ) {
+									update_term_meta( $term->term_id, '_test_label', $label );
+								}
+							}
+							return null;
+						},
+					)
+				);
+			}
+		);
+	}
+
+	/**
 	 * Run the create ability.
 	 *
 	 * @param array $input Ability input.
 	 * @return mixed
 	 */
 	private function create( array $input ) {
-		return ( new Ability( ProductTermCreate::get_name(), ProductTermCreate::get_registration_args() ) )->execute( $input );
+		return ( new ProductTermCreate( ProductTermCreate::ABILITY_NAME, ProductTermCreate::get_registration_args() ) )->execute( $input );
 	}
 
 	/**
@@ -688,6 +887,6 @@ class ProductTermWritesTest extends WC_Unit_Test_Case {
 	 * @return mixed
 	 */
 	private function update( array $input ) {
-		return ( new Ability( ProductTermUpdate::get_name(), ProductTermUpdate::get_registration_args() ) )->execute( $input );
+		return ( new ProductTermUpdate( ProductTermUpdate::ABILITY_NAME, ProductTermUpdate::get_registration_args() ) )->execute( $input );
 	}
 }

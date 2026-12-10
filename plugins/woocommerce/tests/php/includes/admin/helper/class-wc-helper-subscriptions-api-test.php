@@ -2,7 +2,7 @@
 declare( strict_types = 1 );
 
 /**
- * Tests for WC_Helper_Subscriptions_API::activate().
+ * Tests for WC_Helper_Subscriptions_API.
  */
 class WC_Helper_Subscriptions_API_Test extends \WC_Unit_Test_Case {
 
@@ -267,5 +267,203 @@ class WC_Helper_Subscriptions_API_Test extends \WC_Unit_Test_Case {
 		$request->set_param( 'product_key', 'any' );
 
 		$this->assertSame( 403, rest_get_server()->dispatch( $request )->get_status() );
+	}
+
+	/**
+	 * Connect the store, cache one subscription and log in a shop manager, so review requests have something to point at.
+	 *
+	 * @param string $product_key Product key of the cached subscription.
+	 */
+	private function prepare_review_env( string $product_key = 'review-key' ): void {
+		WC_Helper_Options::update(
+			'auth',
+			array(
+				'access_token'        => 'token',
+				'access_token_secret' => 'secret',
+				'site_id'             => 12,
+			)
+		);
+		set_transient(
+			'_woocommerce_helper_subscriptions',
+			array(
+				array(
+					'product_id'  => 123,
+					'product_key' => $product_key,
+					'zip_slug'    => 'review-extension',
+					'connections' => array( 12 ),
+				),
+			),
+			HOUR_IN_SECONDS
+		);
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'shop_manager' ) ) );
+	}
+
+	/**
+	 * Answer every outgoing request with the given status and JSON body, or fail it when the status is 0, and record the requests.
+	 *
+	 * @param int   $code Response status, or 0 for a transport failure.
+	 * @param array $body Response body.
+	 * @return ArrayObject Receives each request's URL and args.
+	 */
+	private function mock_review_url_response( int $code, array $body ): ArrayObject {
+		$requests = new ArrayObject();
+		add_filter(
+			'pre_http_request',
+			function ( $preempt, $args, $url ) use ( $code, $body, $requests ) {
+				$requests[] = array(
+					'url'  => $url,
+					'args' => $args,
+				);
+				if ( 0 === $code ) {
+					return new WP_Error( 'http_request_failed', 'cURL error 28: Operation timed out' );
+				}
+				return array(
+					'response' => array( 'code' => $code ),
+					'body'     => wp_json_encode( $body ),
+				);
+			},
+			10,
+			3
+		);
+		return $requests;
+	}
+
+	/**
+	 * Dispatch a review-url request through the REST server.
+	 *
+	 * @param string $product_key Product key to send.
+	 * @return WP_REST_Response
+	 */
+	private function request_review_url( string $product_key = 'review-key' ): WP_REST_Response {
+		$request = new WP_REST_Request( 'POST', '/wc/v3/marketplace/subscriptions/review-url' );
+		$request->set_param( 'product_key', $product_key );
+		return rest_get_server()->dispatch( $request );
+	}
+
+	/**
+	 * @testdox Should return the WooCommerce.com review link from a signed request, following the woo_com_base_url filter.
+	 * @testWith ["", "https://woocommerce.com/store-review/abc/"]
+	 *           ["https://3.woocommerce.test/", "https://3.woocommerce.test/store-review/abc/"]
+	 *
+	 * @param string $base_url Filtered WooCommerce.com base URL, or empty for the default.
+	 * @param string $url      Review link WooCommerce.com returns.
+	 */
+	public function test_review_url_returns_the_woocommerce_com_link( string $base_url, string $url ): void {
+		$this->prepare_review_env();
+		if ( $base_url ) {
+			add_filter( 'woo_com_base_url', fn() => $base_url );
+		}
+		$requests = $this->mock_review_url_response( 200, array( 'url' => $url ) );
+
+		$response = $this->request_review_url();
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( array( 'url' => $url ), $response->get_data() );
+		$this->assertCount( 1, $requests, 'Only the review-url request should be made' );
+		$this->assertStringContainsString( '/helper/1.0/review-url', $requests[0]['url'] );
+		$this->assertSame( 'POST', $requests[0]['args']['method'] );
+		$this->assertSame( 'Bearer token', $requests[0]['args']['headers']['Authorization'] );
+		$this->assertNotEmpty( $requests[0]['args']['headers']['X-Woo-Signature'] );
+		$this->assertSame( array( 'product_key' => 'review-key' ), json_decode( $requests[0]['args']['body'], true ) );
+	}
+
+	/**
+	 * @testdox Should answer 502 instead of passing on a link it can't trust.
+	 * @testWith [0, {}]
+	 *           [500, {"url": "https://woocommerce.com/store-review/abc/"}]
+	 *           [200, {"message": "no url"}]
+	 *           [200, {"url": "https://evil.example/store-review/abc/"}]
+	 *           [200, {"url": "https://woocommerce.com.evil.example/"}]
+	 *           [200, {"url": "https://woocommerce.com:4443/"}]
+	 *           [200, {"url": "http://woocommerce.com/store-review/abc/"}]
+	 *           [200, {"url": "javascript:alert(1)"}]
+	 *           [200, {"url": "https://evil.example\\@woocommerce.com/"}]
+	 *           [200, {"url": "https://woocommerce.com/a\\b"}]
+	 *           [200, {"url": "https://evilwoocommerce.com/"}]
+	 *           [200, {"url": "https://sub.woocommerce.com/"}]
+	 *           [200, {"url": "https://user:pass@woocommerce.com/"}]
+	 *
+	 * @param int   $code Response status.
+	 * @param array $body Response body.
+	 */
+	public function test_review_url_rejects_unusable_responses( int $code, array $body ): void {
+		$this->prepare_review_env();
+		$this->mock_review_url_response( $code, $body );
+
+		$response = $this->request_review_url();
+
+		$this->assertSame( 502, $response->get_status() );
+		$this->assertSame( 'woocommerce_helper_review_url_failed', $response->get_data()['code'] );
+		$this->assertSame( $code, $response->get_data()['data']['upstream_status'] );
+	}
+
+	/**
+	 * @testdox Should pass on the reconnect advice when the store has no token or WooCommerce.com refuses it.
+	 * @testWith [0]
+	 *           [401]
+	 *           [403]
+	 *
+	 * @param int $upstream_status WooCommerce.com's answer, or 0 when the store has no token to sign with.
+	 */
+	public function test_review_url_passes_on_the_authentication_error( int $upstream_status ): void {
+		$this->prepare_review_env();
+		if ( 0 === $upstream_status ) {
+			WC_Helper_Options::update( 'auth', array() );
+		}
+		$requests = $this->mock_review_url_response( $upstream_status, array() );
+
+		$response = $this->request_review_url();
+
+		$this->assertSame( 502, $response->get_status() );
+		$this->assertStringContainsString( 'disconnect your store from WooCommerce.com and reconnect', $response->get_data()['message'] );
+		$this->assertSame( $upstream_status, $response->get_data()['data']['upstream_status'] );
+		$this->assertCount( $upstream_status ? 1 : 0, $requests );
+	}
+
+	/**
+	 * @testdox Should answer 400 without asking WooCommerce.com about a key this store doesn't have.
+	 * @testWith ["", "review-key"]
+	 *           ["unknown-key", "review-key"]
+	 *           ["1e3", "1000"]
+	 *
+	 * @param string $product_key Product key from the request.
+	 * @param string $stored_key  Product key of the cached subscription.
+	 */
+	public function test_review_url_rejects_unknown_keys( string $product_key, string $stored_key ): void {
+		$this->prepare_review_env( $stored_key );
+		$requests = $this->mock_review_url_response( 200, array( 'url' => 'https://woocommerce.com/' ) );
+
+		$response = $this->request_review_url( $product_key );
+
+		$this->assertSame( 400, $response->get_status() );
+		$this->assertSame( 'woocommerce_helper_review_unknown_subscription', $response->get_data()['code'] );
+		$this->assertCount( 0, $requests, 'No request should reach WooCommerce.com' );
+	}
+
+	/**
+	 * @testdox Should ask to try again, not report an unknown key, when the subscription list comes back empty.
+	 */
+	public function test_review_url_asks_to_try_again_without_subscriptions(): void {
+		$this->prepare_review_env();
+		set_transient( '_woocommerce_helper_subscriptions', array(), HOUR_IN_SECONDS );
+		$requests = $this->mock_review_url_response( 200, array( 'url' => 'https://woocommerce.com/' ) );
+
+		$response = $this->request_review_url();
+
+		$this->assertSame( 502, $response->get_status() );
+		$this->assertSame( 'woocommerce_helper_review_url_failed', $response->get_data()['code'] );
+		$this->assertCount( 0, $requests, 'No request should reach WooCommerce.com' );
+	}
+
+	/**
+	 * @testdox Should refuse review link requests from users who can't manage WooCommerce.
+	 */
+	public function test_review_url_requires_manage_woocommerce(): void {
+		$this->prepare_review_env();
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'editor' ) ) );
+		$requests = $this->mock_review_url_response( 200, array( 'url' => 'https://woocommerce.com/' ) );
+
+		$this->assertSame( 403, $this->request_review_url()->get_status() );
+		$this->assertCount( 0, $requests, 'No request should reach WooCommerce.com' );
 	}
 }

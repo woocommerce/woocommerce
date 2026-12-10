@@ -2813,7 +2813,16 @@ class WC_Cart_Test extends \WC_Unit_Test_Case {
 
 		add_action( 'internal_woocommerce_cart_item_removed_from_user_request', $callback, 10, 2 );
 
-		WC_Form_Handler::update_cart_action();
+		$intercept_redirect = static function () {
+			throw new RuntimeException( 'redirect' );
+		};
+		add_filter( 'wp_redirect', $intercept_redirect );
+		try {
+			WC_Form_Handler::update_cart_action();
+		} catch ( RuntimeException $e ) { // phpcs:ignore Generic.CodeAnalysis.EmptyStatement.DetectedCatch -- The handler redirects and exits after removing; the intercept stops it there.
+		} finally {
+			remove_filter( 'wp_redirect', $intercept_redirect );
+		}
 
 		$this->assertNotEmpty( $captured_args, 'The remove item action should have been fired' );
 		$this->assertSame( $cart_item_key, $captured_args['cart_item_key'] );
@@ -3333,5 +3342,35 @@ class WC_Cart_Test extends \WC_Unit_Test_Case {
 		$packages = $cart->get_shipping_packages();
 
 		$this->assertEquals( $cart->cart_contents[ $first_key ]['line_total'], $packages[0]['contents_cost'] );
+	}
+
+	/**
+	 * @testdox A coupon renamed to a spelling the database collation treats as equal should not be applied twice.
+	 */
+	public function test_renamed_coupon_is_not_applied_twice_under_old_and_new_spelling(): void {
+		$product = WC_Helper_Product::create_simple_product();
+		$product->set_regular_price( 10 );
+		$product->save();
+
+		$coupon = WC_Helper_Coupon::create_coupon( 'ete20' );
+		$coupon->set_discount_type( 'percent' );
+		$coupon->set_amount( 50 );
+		$coupon->save();
+
+		WC()->cart->add_to_cart( $product->get_id(), 1 );
+		$this->assertTrue( WC()->cart->apply_coupon( 'ete20' ), 'The coupon should apply under its original code' );
+
+		$coupon->set_code( 'été20' );
+		$coupon->save();
+
+		global $wpdb;
+		if ( ! $wpdb->get_var( $wpdb->prepare( "SELECT ID FROM {$wpdb->posts} WHERE ID = %d AND LOWER(post_title) = LOWER(%s)", $coupon->get_id(), 'ete20' ) ) ) {
+			$this->markTestSkipped( 'The database collation of this test environment treats ete20 and été20 as different, so the old spelling cannot find the renamed coupon.' );
+		}
+
+		WC()->cart->apply_coupon( 'été20' );
+		WC()->cart->calculate_totals();
+
+		$this->assertSame( 5.0, (float) WC()->cart->get_discount_total(), 'The 50% coupon should only take 5.00 off the 10.00 cart' );
 	}
 }

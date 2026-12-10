@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Answer an unknown coupon ID in the coupon update ability with a not-found error instead of "Permission denied".

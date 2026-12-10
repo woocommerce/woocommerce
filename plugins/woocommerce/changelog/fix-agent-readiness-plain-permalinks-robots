@@ -1,3 +1,0 @@
-Significance: patch
-Type: dev
-Comment: Agent readiness reads the sitemap and shop page with plain permalinks; behind a hidden flag.

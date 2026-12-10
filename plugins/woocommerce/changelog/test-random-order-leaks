@@ -1,3 +1,0 @@
-Significance: patch
-Type: dev
-Comment: Fix PHPUnit tests that leak state into later tests and fail in random order; no production change.

@@ -26,6 +26,8 @@ use Automattic\WooCommerce\Admin\ReportsSync;
 use Automattic\WooCommerce\Internal\Admin\CategoryLookup;
 use Automattic\WooCommerce\Internal\Admin\Events;
 use Automattic\WooCommerce\Internal\Admin\Onboarding\Onboarding;
+use Automattic\WooCommerce\Internal\Admin\Schedulers\OrdersScheduler;
+use Automattic\WooCommerce\Internal\Admin\Screens\AdminScreens;
 
 /**
  * Feature plugin main class.
@@ -108,6 +110,10 @@ class FeaturePlugin {
 	 */
 	public function on_plugins_loaded() {
 		$this->hooks();
+
+		// The screen loader needs the admin feature filter registered by hooks().
+		wc_get_container()->get( AdminScreens::class )->handle_init();
+
 		$this->includes();
 	}
 
@@ -183,6 +189,10 @@ class FeaturePlugin {
 		} else {
 			// Already generated exports still need serving and expiring.
 			ReportExporter::init_export_files();
+			// Nothing handles the order import batches now, so stop the recurring one.
+			add_action( 'action_scheduler_ensure_recurring_actions', array( OrdersScheduler::class, 'unschedule_recurring_batch_processor' ) );
+			// Queue it again right away when Analytics is turned back on, instead of waiting for the daily check.
+			add_action( 'update_option_' . Analytics::TOGGLE_OPTION_NAME, array( OrdersScheduler::class, 'handle_analytics_option_change' ), 10, 2 );
 		}
 
 		// Admin note providers.

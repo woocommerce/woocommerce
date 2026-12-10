@@ -1,3 +1,0 @@
-Significance: patch
-Type: dev
-Comment: Refuse nested lists of types in extension field schemas of the experimental extensible abilities; not stable yet.

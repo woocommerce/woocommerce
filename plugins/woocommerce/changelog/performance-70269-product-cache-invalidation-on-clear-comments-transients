@@ -1,4 +1,0 @@
-Significance: minor
-Type: performance
-
-Optimized actualizing product average rating to avoid unnecessary products cache invalidation cascades.

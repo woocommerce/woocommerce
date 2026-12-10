@@ -1,3 +1,0 @@
-Significance: patch
-Type: dev
-Comment: Avoid duplicate admin and blocks branch lint checks; CI tooling only, no production change.

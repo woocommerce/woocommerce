@@ -214,7 +214,7 @@ class SystemStatusGet extends AbstractDomainAbility implements AbilityDefinition
 			'name'                    => (string) $theme->get( 'Name' ),
 			'version'                 => (string) $theme->get( 'Version' ),
 			'is_block_theme'          => $theme->is_block_theme(),
-			'has_woocommerce_support' => current_theme_supports( 'woocommerce' ),
+			'has_woocommerce_support' => wc_current_theme_supports_woocommerce_or_fse(),
 			'has_outdated_templates'  => $controller->get_template_overrides()['has_outdated_templates'],
 		);
 

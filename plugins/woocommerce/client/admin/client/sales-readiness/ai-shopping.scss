@@ -47,6 +47,16 @@ body.woocommerce_page_wc-settings:has(.wc-ai-shopping) {
 		color: var(--wc-sr-muted);
 	}
 
+	// A required step that isn't done, under the switch's description.
+	&__requirement {
+		display: block;
+		margin-block-start: var(--wpds-dimension-gap-sm);
+
+		strong {
+			color: var(--wpds-color-foreground-content-warning);
+		}
+	}
+
 	// The switch: its label and help line up with the card text, in the design's colors.
 	.components-toggle-control {
 		.components-toggle-control__label,
@@ -120,6 +130,11 @@ body.woocommerce_page_wc-settings:has(.wc-ai-shopping) {
 
 	&__count {
 		color: var(--wpds-color-foreground-content-neutral);
+	}
+
+	// Links share the bottom row when only one column has a note.
+	&__link {
+		margin-block-start: auto;
 	}
 
 	&__info {

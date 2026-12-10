@@ -70,10 +70,11 @@ jobs:
 
       - name: 'Analyze Pull Request'
         id: analyze
-        uses: anthropics/claude-code-action@e90deca47693f9457b72f2b53c17d7c445a87342 # v1.0.171
+        uses: anthropics/claude-code-action/base-action@e90deca47693f9457b72f2b53c17d7c445a87342 # v1.0.171
+        env:
+          GH_TOKEN: ${{ github.token }}
         with:
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
-          github_token: ${{ secrets.GITHUB_TOKEN }}
           claude_args: >
             --allowedTools "Bash(gh pr diff *),Bash(gh pr view *)"
             --disallowedTools "Read,Glob,Grep,WebFetch,WebSearch,Edit,Write"

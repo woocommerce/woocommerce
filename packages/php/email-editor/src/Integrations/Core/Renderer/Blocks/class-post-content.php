@@ -92,12 +92,27 @@ class Post_Content {
 			$post_content .= wp_link_pages( array( 'echo' => 0 ) );
 		}
 
-		// Apply the_content filter to process blocks.
-		$post_content = apply_filters( 'the_content', str_replace( ']]>', ']]&gt;', $post_content ) );
+		// Content without blocks (Classic editor) is one freeform block, which the email renderer wraps
+		// in a table before wpautop runs, so wpautop would leave the first paragraph unwrapped.
+		// Run wpautop first instead, and skip it in the_content so it doesn't run twice.
+		$wpautop_priority = has_blocks( $post_content ) ? false : has_filter( 'the_content', 'wpautop' );
+		if ( false !== $wpautop_priority ) {
+			$post_content = wpautop( $post_content );
+			remove_filter( 'the_content', 'wpautop', $wpautop_priority );
+		}
 
-		// Restore global state.
-		$post     = $backup_post; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
-		$wp_query = $backup_query; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+		try {
+			// Apply the_content filter to process blocks.
+			$post_content = apply_filters( 'the_content', str_replace( ']]>', ']]&gt;', $post_content ) );
+		} finally {
+			if ( false !== $wpautop_priority ) {
+				add_filter( 'the_content', 'wpautop', $wpautop_priority );
+			}
+
+			// Restore global state.
+			$post     = $backup_post; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+			$wp_query = $backup_query; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+		}
 
 		if ( empty( $post_content ) ) {
 			return '';

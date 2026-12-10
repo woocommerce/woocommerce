@@ -30,13 +30,18 @@ export default class SessionManager {
 	};
 
 	/**
-	 * Load existing session or create new one
+	 * Load the existing session, or start a new one. A cookie with an id but no landing page was
+	 * written by the server, so that id starts a new session on this page.
 	 */
 	loadOrCreateSession() {
 		const cookie = this.getSessionCookie();
 
-		if ( cookie && cookie.session_id ) {
-			// Load existing session
+		if ( cookie && cookie.session_id && ! cookie.landing_page ) {
+			// The server wrote it for an event after the session expired: the session starts on this page.
+			this.createNewSession( cookie.session_id );
+		} else if ( cookie && cookie.session_id ) {
+			// A page view is activity: the session ends 30 minutes after the last one, not the first.
+			this.setSessionCookie( { ...cookie, expires: this.getSessionExpirationTime() } );
 			this.sessionId = cookie.session_id;
 			this.landingPage = cookie.landing_page || null;
 			this.isEngaged = cookie.is_engaged || false;
@@ -48,22 +53,29 @@ export default class SessionManager {
 
 	/**
 	 * Create a new session
+	 *
+	 * @param sessionId - Id for the session; random by default.
 	 */
-	createNewSession() {
+	createNewSession( sessionId: string = this.generateRandomUuid() ) {
 		this.isNewSession = true;
 
 		const sessionData = {
-			session_id: this.generateRandomUuid(),
+			session_id: sessionId,
 			landing_page: JSON.stringify( window.wcAnalytics?.breadcrumbs || [] ),
 			expires: this.getSessionExpirationTime(),
 		};
 
-		if ( this.setSessionCookie( sessionData ) ) {
-			// Only set session data if cookie was set successfully
-			this.sessionId = sessionData.session_id;
-			this.landingPage = sessionData.landing_page;
-			this.isEngaged = false;
+		// A long breadcrumb trail can push the cookie past the browser's size limit. Keep the session without it.
+		if ( ! this.setSessionCookie( sessionData ) ) {
+			sessionData.landing_page = '[]';
+			if ( ! this.setSessionCookie( sessionData ) ) {
+				return;
+			}
 		}
+
+		this.sessionId = sessionData.session_id;
+		this.landingPage = sessionData.landing_page;
+		this.isEngaged = false;
 	}
 
 	/**
@@ -102,19 +114,12 @@ export default class SessionManager {
 	}
 
 	/**
-	 * Generate session expiration time
-	 * 30 minutes from now or at midnight UTC, whichever comes first
+	 * Generate session expiration time, 30 minutes from now
 	 *
 	 * @return string
 	 */
 	getSessionExpirationTime(): string {
-		const thirtyMinutesFromNow = Date.now() + 30 * 60 * 1000;
-		const midnightUTC = new Date();
-		midnightUTC.setUTCDate( midnightUTC.getUTCDate() + 1 );
-		midnightUTC.setUTCHours( 0, 0, 0, 0 );
-
-		const expirationTime = Math.min( thirtyMinutesFromNow, midnightUTC.getTime() );
-		return new Date( expirationTime ).toUTCString();
+		return new Date( Date.now() + 30 * 60 * 1000 ).toUTCString();
 	}
 
 	/**
