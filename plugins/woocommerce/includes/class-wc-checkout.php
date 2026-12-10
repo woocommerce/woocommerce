@@ -18,6 +18,7 @@ use Automattic\WooCommerce\Internal\ProductVariations\SelectedVariationName;
 use Automattic\WooCommerce\Internal\Tax\InclusiveTaxSplit;
 use Automattic\WooCommerce\Internal\Tax\TaxRateDataStore;
 use Automattic\WooCommerce\StoreApi\Utilities\OrderController;
+use Automattic\WooCommerce\Utilities\NumberUtil;
 use Automattic\WooCommerce\Utilities\ShippingUtil;
 use Automattic\WooCommerce\StoreApi\Utilities\CartController;
 use Automattic\WooCommerce\StoreApi\Utilities\ValidationUtils;
@@ -922,9 +923,14 @@ class WC_Checkout {
 				)
 			);
 
-			// The cart splits a price that includes tax into whole amounts. Record that price, so the order can split it again.
+			// The cart splits a price that includes tax into whole amounts. Record that price, and the product's price it was
+			// worked out from, so the order can split it again at other rates.
 			if ( $order->get_prices_include_tax() ) {
-				InclusiveTaxSplit::record_line_split( $item, $product ? WC_Tax::get_rates( $product->get_tax_class(), $cart->get_customer() ) : null );
+				InclusiveTaxSplit::record_line_split(
+					$item,
+					$product ? WC_Tax::get_rates( $product->get_tax_class(), $cart->get_customer() ) : null,
+					$product && $product->is_taxable() ? array( NumberUtil::round_amount( (float) $product->get_price() * (float) $values['quantity'], wc_get_price_decimals() ), WC_Tax::get_base_tax_rates( $product->get_tax_class( 'unfiltered' ) ) ) : null
+				);
 			}
 
 			if ( $product ) {

@@ -530,7 +530,7 @@ class WC_Tax_Rounding_Matrix_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should charge the price before tax when an order line loses its tax, and add the tax to that when it comes back.
+	 * @testdox Should charge the price before tax when an order line loses its tax, and the entered price when the tax comes back.
 	 *
 	 * @testWith ["US"]
 	 *           ["exempt"]
@@ -553,7 +553,153 @@ class WC_Tax_Rounding_Matrix_Test extends WC_Unit_Test_Case {
 		$order->calculate_totals( true );
 
 		$this->assertSame( '8.32', $untaxed, 'Without tax: the price before tax' );
-		$this->assertSame( '9.98', $this->money( $order->get_total() ), 'Taxed again: £8.32 + £1.66' );
+		$this->assertSame( '9.99', $this->money( $order->get_total() ), 'Taxed again: the entered price' );
+	}
+
+	/**
+	 * @testdox Should charge the entered price again when an order moves to another country and back, with or without a coupon.
+	 *
+	 * @testWith ["NL", "", "10.07", "9.99"]
+	 *           ["DE", "", "9.90", "9.99"]
+	 *           ["JE", "", "8.32", "9.99"]
+	 *           ["NL", "50", "5.05", "5.00"]
+	 *
+	 * @param string $country Country the order moves to: NL 21%, DE 19%, JE 0%.
+	 * @param string $percent Percentage coupon applied before the move, or empty for none.
+	 * @param string $moved   Expected total in that country.
+	 * @param string $back    Expected total back in GB.
+	 */
+	public function test_order_moved_to_another_country_and_back( string $country, string $percent, string $moved, string $back ): void {
+		$order = $this->create_order( array( 'items' => array( array( '9.99', 1 ) ) ) );
+		if ( $percent ) {
+			$this->create_coupon( 'percent', $percent );
+			$order->apply_coupon( 'matrix-coupon' );
+		}
+
+		$order->set_billing_country( $country );
+		$order->calculate_totals( true );
+		$moved_total = $this->money( $order->get_total() );
+
+		$order->set_billing_country( 'GB' );
+		$order->calculate_totals( true );
+
+		$this->assertSame( $moved, $moved_total, 'Total in the other country' );
+		$this->assertSame( $back, $this->money( $order->get_total() ), 'Total back in GB' );
+	}
+
+	/**
+	 * @testdox Should charge the entered price when an order created for a customer at other rates moves to the store's rates.
+	 *
+	 * @testWith ["add_product", "NL", false]
+	 *           ["checkout", "NL", false]
+	 *           ["checkout", "GB", true]
+	 *
+	 * @param string $how     How the order is created: on the order screen with add_product(), or through checkout.
+	 * @param string $country Customer country: NL 21%, or GB (the store's 20%).
+	 * @param bool   $exempt  Whether the customer is exempt from VAT, and the order stops being exempt.
+	 */
+	public function test_order_created_at_other_rates_moved_to_the_store_rates( string $how, string $country, bool $exempt ): void {
+		if ( 'checkout' === $how ) {
+			$this->set_up_cart(
+				array(
+					'items'    => array( array( '9.99', 1 ) ),
+					'customer' => $country,
+					'exempt'   => $exempt,
+				)
+			);
+			$order = wc_get_order(
+				WC()->checkout()->create_order(
+					array(
+						'billing_country'  => $country,
+						'shipping_country' => $country,
+						'payment_method'   => '',
+					)
+				)
+			);
+		} else {
+			$this->set_up_store( array() );
+			$order = wc_create_order();
+			$order->set_billing_country( $country );
+			$order->add_product( WC_Helper_Product::create_simple_product( true, array( 'regular_price' => '9.99' ) ), 1, array( 'order' => $order ) );
+			$order->calculate_totals( true );
+		}
+		$created_total = $this->money( $order->get_total() );
+
+		$order->set_billing_country( 'GB' );
+		$order->update_meta_data( 'is_vat_exempt', 'no' );
+		$order->calculate_totals( true );
+
+		$this->assertSame( $exempt ? '8.32' : '10.07', $created_total, 'Total as created' );
+		$this->assertSame( '9.99', $this->money( $order->get_total() ), 'Total at the store\'s rate' );
+	}
+
+	/**
+	 * @testdox Should keep an order line's entered price when its quantity changes in another country, and charge it again back in GB.
+	 */
+	public function test_quantity_changed_in_another_country(): void {
+		$order = $this->create_order( array( 'items' => array( array( '9.99', 1 ) ) ) );
+		$order->set_billing_country( 'NL' );
+		$order->calculate_totals( true );
+		$order->save();
+		$item    = current( $order->get_items() );
+		$item_id = $item->get_id();
+		$rate_id = current( $order->get_taxes() )->get_rate_id();
+
+		// The order screen doubles the line: £8.32 + £1.75.
+		wc_save_order_items(
+			$order->get_id(),
+			array(
+				'order_item_id'        => array( $item_id ),
+				'order_item_name'      => array( $item_id => $item->get_name() ),
+				'order_item_qty'       => array( $item_id => '2' ),
+				'order_item_tax_class' => array( $item_id => '' ),
+				'line_total'           => array( $item_id => '16.64' ),
+				'line_subtotal'        => array( $item_id => '16.64' ),
+				'line_tax'             => array( $item_id => array( $rate_id => '3.50' ) ),
+				'line_subtotal_tax'    => array( $item_id => array( $rate_id => '3.50' ) ),
+			)
+		);
+		$order = wc_get_order( $order->get_id() );
+		$saved = $this->money( $order->get_total() );
+
+		$order->set_billing_country( 'GB' );
+		$order->calculate_totals( true );
+
+		$this->assertSame( '20.14', $saved, 'Total for two in NL' );
+		$this->assertSame( '19.98', $this->money( $order->get_total() ), 'Total for two back in GB: £9.99 each' );
+	}
+
+	/**
+	 * @testdox Should keep a price before tax typed into an order line in another country, and tax it back in GB.
+	 */
+	public function test_line_edited_in_another_country(): void {
+		$order = $this->create_order( array( 'items' => array( array( '9.99', 1 ) ) ) );
+		$order->set_billing_country( 'NL' );
+		$order->calculate_totals( true );
+		$order->save();
+		$item    = current( $order->get_items() );
+		$item_id = $item->get_id();
+		$rate_id = current( $order->get_taxes() )->get_rate_id();
+
+		wc_save_order_items(
+			$order->get_id(),
+			array(
+				'order_item_id'        => array( $item_id ),
+				'order_item_name'      => array( $item_id => $item->get_name() ),
+				'order_item_qty'       => array( $item_id => '1' ),
+				'order_item_tax_class' => array( $item_id => '' ),
+				'line_total'           => array( $item_id => '9.00' ),
+				'line_subtotal'        => array( $item_id => '9.00' ),
+				'line_tax'             => array( $item_id => array( $rate_id => '1.89' ) ),
+				'line_subtotal_tax'    => array( $item_id => array( $rate_id => '1.89' ) ),
+			)
+		);
+		$order = wc_get_order( $order->get_id() );
+
+		$order->set_billing_country( 'GB' );
+		$order->calculate_totals( true );
+
+		$this->assertSame( '10.80', $this->money( $order->get_total() ), 'Typed £9.00 plus 20% tax' );
 	}
 
 	/**

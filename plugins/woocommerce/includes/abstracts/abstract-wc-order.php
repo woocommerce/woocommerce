@@ -2162,7 +2162,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 				$item->set_taxes( $taxes );
 
 				$split = InclusiveTaxSplit::get_line_split( $item, 'subtotal' );
-				InclusiveTaxSplit::set_line_split( $item, array( 'total' => $split[0] ?? null ), $split[1] ?? array() );
+				InclusiveTaxSplit::set_line_split( $item, array( 'total' => $split[0] ?? null ), $split[1] ?? array(), $split ? array( 'total' => array( $split[2], $split[3] ) ) : array() );
 			}
 		}
 
@@ -2702,6 +2702,9 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			if ( ! $is_vat_exempt ) {
 				$item->calculate_taxes( $calculate_tax_for );
 			} else {
+				if ( $item instanceof WC_Order_Item_Product ) {
+					InclusiveTaxSplit::remove_line_taxes( $item );
+				}
 				$item->set_taxes( false );
 			}
 		}
