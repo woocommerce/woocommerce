@@ -562,6 +562,9 @@ class Checkout extends AbstractCartRoute {
 				$this->forget_draft_order_if_not_saved( $this->order );
 			}
 			throw $exception;
+		} finally {
+			// The response headers include a nonce, which must be for the logged out visitor.
+			wc_get_container()->get( NewAccountSession::class )->reset_current_user_before_payment();
 		}
 	}
 
@@ -765,6 +768,8 @@ class Checkout extends AbstractCartRoute {
 
 		// Callbacks on the action above, or on the needs_payment() filters, may have saved the order.
 		$this->validate_order_was_saved();
+
+		wc_get_container()->get( NewAccountSession::class )->reset_current_user_before_payment();
 
 		if ( $needs_payment ) {
 			$this->process_payment( $request, $payment_result );
@@ -1198,6 +1203,7 @@ class Checkout extends AbstractCartRoute {
 			// Associate customer with the order. The shopper stays logged out until they set a password.
 			$order->set_customer_id( $customer_id );
 			wc_get_container()->get( NewAccounts::class )->link_order_to_account( $order, $customer_id );
+			wc_get_container()->get( NewAccountSession::class )->set_current_user_for_order( $customer_id );
 			wc_log_order_step( '[Store API #6::process_customer] Created new customer', array( 'customer_id' => $customer_id ) );
 		} else {
 			// The order belongs to the current user, or to nobody for a guest. If the shopper unticks "Create an account"

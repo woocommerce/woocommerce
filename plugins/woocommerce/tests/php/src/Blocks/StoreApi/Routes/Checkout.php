@@ -2811,7 +2811,7 @@ class Checkout extends \WP_Test_REST_TestCase {
 	}
 
 	/**
-	 * @testdox Creating an account ignores the deprecated customer_password and does not log the customer in.
+	 * @testdox Creating an account ignores the deprecated customer_password and does not log the customer in. Order hooks see the account as the current user, and payment runs logged out.
 	 */
 	public function test_checkout_create_account_ignores_password_and_does_not_log_in(): void {
 		WC()->session->set_customer_session_cookie( true );
@@ -2820,13 +2820,35 @@ class Checkout extends \WP_Test_REST_TestCase {
 		$request->set_param( 'create_account', true );
 		$request->set_param( 'customer_password', 'ignored-password' );
 
-		$response = rest_get_server()->dispatch( $request );
+		$user_on_order_processed = null;
+		$user_on_payment         = null;
+		$record_order_processed  = function () use ( &$user_on_order_processed ) {
+			$user_on_order_processed = get_current_user_id();
+		};
+		$record_payment          = function () use ( &$user_on_payment ) {
+			$user_on_payment = get_current_user_id();
+		};
+		$auth_cookies            = did_action( 'set_auth_cookie' );
+		add_action( 'woocommerce_store_api_checkout_order_processed', $record_order_processed );
+		add_action( 'woocommerce_rest_checkout_process_payment_with_context', $record_payment, 1 );
+
+		try {
+			$response = rest_get_server()->dispatch( $request );
+		} finally {
+			remove_action( 'woocommerce_store_api_checkout_order_processed', $record_order_processed );
+			remove_action( 'woocommerce_rest_checkout_process_payment_with_context', $record_payment, 1 );
+		}
+
 		$data     = $response->get_data();
 		$customer = get_user_by( 'id', $data['customer_id'] );
 
 		$this->assertSame( 200, $response->get_status(), print_r( $data, true ) );
 		$this->assertInstanceOf( \WP_User::class, $customer );
+		$this->assertSame( $customer->ID, $user_on_order_processed, 'Order hooks should see the new account as the current user.' );
+		$this->assertSame( 0, $user_on_payment, 'Payment should run logged out, so gateway nonces work on logged out follow-up requests.' );
+		$this->assertSame( $auth_cookies, did_action( 'set_auth_cookie' ), 'Checkout should not set a login cookie.' );
 		$this->assertSame( 0, get_current_user_id(), 'Checkout should not log the new customer in.' );
+		$this->assertSame( '0', (string) $response->get_headers()['User-ID'], 'The response should be for a logged out visitor.' );
 		$this->assertFalse( wp_check_password( 'ignored-password', $customer->user_pass, $customer->ID ), 'The deprecated customer_password should be ignored.' );
 		$this->assertTrue( wc_get_container()->get( NewAccounts::class )->is_new_account_order( wc_get_order( $data['order_id'] ) ), 'The order should record that it created the account.' );
 	}

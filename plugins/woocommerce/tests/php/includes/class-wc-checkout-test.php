@@ -9,6 +9,7 @@ declare( strict_types = 1 );
 
 use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Internal\Checkout\PaymentRecovery;
+use Automattic\WooCommerce\Internal\Customers\NewAccountSession;
 use Automattic\WooCommerce\Internal\Customers\NewAccounts;
 use Automattic\WooCommerce\RestApi\UnitTests\LoggerSpyTrait;
 use Automattic\WooCommerce\StoreApi\Utilities\OrderController;
@@ -610,6 +611,8 @@ class WC_Checkout_Test extends \WC_Unit_Test_Case {
 			$this->sut->process_customer( $data );
 			$order_id = $this->sut->create_order( $data );
 		} finally {
+			// Checkout makes the visitor logged out again before payment, which is when the order is next checked.
+			wc_get_container()->get( NewAccountSession::class )->reset_current_user_before_payment();
 			WC()->cart->empty_cart();
 			// The session object is shared across tests and the base class does not reset its data.
 			WC()->session->set( 'new_account', null );
@@ -638,6 +641,8 @@ class WC_Checkout_Test extends \WC_Unit_Test_Case {
 				'account_username' => 'classic-username',
 			)
 		);
+		// The reloaded form is for a logged out visitor.
+		wc_get_container()->get( NewAccountSession::class )->reset_current_user_before_payment();
 		$this->sut->__set( 'checkout_fields', null );
 
 		try {
@@ -1678,7 +1683,7 @@ class WC_Checkout_Test extends \WC_Unit_Test_Case {
 			$this->sut->process_customer( $data );
 
 			$this->assertInstanceOf( WP_User::class, get_user_by( 'email', 'new-shopper@example.com' ), 'The checkout must create the account.' );
-			$this->assertFalse( is_user_logged_in(), 'The checkout must not log the new customer in.' );
+			$this->assertSame( get_user_by( 'email', 'new-shopper@example.com' )->ID, get_current_user_id(), 'The new account should be the current user while checkout creates the order.' );
 			$this->assertSame( array( $posted_rate ), WC()->session->get( 'chosen_shipping_methods' ), 'The posted rate must still be the chosen rate after the account is created.' );
 			$this->assertSame( $expected_shipping, (float) WC()->cart->get_shipping_total(), 'The cart must be charged the posted rate.' );
 			$this->assertSame( $expected_shipping_tax, (float) WC()->cart->get_shipping_tax(), 'The shipping tax must be the tax of the posted address.' );
@@ -4442,12 +4447,13 @@ class WC_Checkout_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Classic checkout never asks for a password. A new account gets a generated one, even if a password is posted, and the shopper stays logged out.
+	 * @testdox Classic checkout never asks for a password. A new account gets a generated one, even if a password is posted, and the shopper is not logged in.
 	 */
 	public function test_process_customer_creates_account_with_generated_password(): void {
 		wp_set_current_user( 0 );
 		WC()->session->set( 'new_account', null );
 		add_filter( 'pre_wp_mail', '__return_true' );
+		$auth_cookies = did_action( 'set_auth_cookie' );
 
 		$this->assertArrayNotHasKey( 'account_password', (array) $this->sut->get_checkout_fields( 'account' ), 'The form should not ask for a password.' );
 
@@ -4462,8 +4468,97 @@ class WC_Checkout_Test extends \WC_Unit_Test_Case {
 		$customer = get_user_by( 'email', 'classic-generated@example.com' );
 		$this->assertInstanceOf( WP_User::class, $customer, 'The account should be created.' );
 		$this->assertFalse( wp_check_password( 'chosen-Password-123', $customer->user_pass, $customer->ID ), 'A posted password should be ignored.' );
-		$this->assertSame( 0, get_current_user_id(), 'The shopper should stay logged out.' );
+		$this->assertSame( $auth_cookies, did_action( 'set_auth_cookie' ), 'Checkout should not set a login cookie.' );
+		$this->assertSame( $customer->ID, get_current_user_id(), 'The new account should be the current user while checkout creates the order.' );
 		$this->assertSame( $customer->ID, $this->sut->customer_id, 'The new account should be the default order customer.' );
 		$this->assertNull( WC()->session->get( 'reload_checkout' ), 'Checkout should not reload as the shopper is not logged in.' );
+	}
+
+	/**
+	 * @testdox process_checkout() lets order hooks see the new account as the current user, then runs payment logged out.
+	 */
+	public function test_process_checkout_resets_new_account_user_before_payment(): void {
+		wp_set_current_user( 0 );
+		$account_id = self::factory()->user->create( array( 'role' => 'customer' ) );
+		$product    = WC_Helper_Product::create_simple_product();
+		WC()->cart->add_to_cart( $product->get_id() );
+		$order = WC_Helper_Order::create_order( 0 );
+		$order->set_total( 10 );
+		$order->save();
+		$posted_data = array( 'payment_method' => 'test_gateway' );
+
+		$user_on_order_processed = null;
+		$user_on_payment         = null;
+		$record_order_processed  = function () use ( &$user_on_order_processed ) {
+			$user_on_order_processed = get_current_user_id();
+		};
+
+		$sut = $this->getMockBuilder( WC_Checkout::class )->onlyMethods(
+			array( 'get_posted_data', 'update_session', 'validate_checkout', 'process_customer', 'create_order', 'process_order_payment', 'send_ajax_failure_response' )
+		)->getMock();
+		$sut->method( 'get_posted_data' )->willReturn( $posted_data );
+		$sut->method( 'process_customer' )->willReturnCallback(
+			function () use ( $account_id ) {
+				wc_get_container()->get( NewAccountSession::class )->set_current_user_for_order( $account_id );
+			}
+		);
+		$sut->method( 'create_order' )->willReturn( $order->get_id() );
+		$sut->expects( $this->once() )->method( 'process_order_payment' )->willReturnCallback(
+			function () use ( &$user_on_payment ) {
+				$user_on_payment = get_current_user_id();
+			}
+		);
+
+		add_action( 'woocommerce_checkout_order_processed', $record_order_processed );
+		$original_request = $_REQUEST; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Preserve the test request.
+		$_REQUEST         = array( 'woocommerce-process-checkout-nonce' => wp_create_nonce( 'woocommerce-process_checkout' ) );
+		try {
+			$sut->process_checkout();
+		} finally {
+			$_REQUEST = $original_request;
+			remove_action( 'woocommerce_checkout_order_processed', $record_order_processed );
+		}
+
+		$this->assertSame( $account_id, $user_on_order_processed, 'Order hooks should see the new account as the current user.' );
+		$this->assertSame( 0, $user_on_payment, 'Payment should run logged out, so gateway nonces work on logged out follow-up requests.' );
+		$this->assertSame( 0, get_current_user_id(), 'The visitor should be logged out after checkout.' );
+	}
+
+	/**
+	 * @testdox process_checkout() makes the visitor logged out again before it sends a failure response.
+	 */
+	public function test_process_checkout_resets_new_account_user_on_failure(): void {
+		wp_set_current_user( 0 );
+		$account_id = self::factory()->user->create( array( 'role' => 'customer' ) );
+		$product    = WC_Helper_Product::create_simple_product();
+		WC()->cart->add_to_cart( $product->get_id() );
+		$user_on_failure = null;
+
+		$sut = $this->getMockBuilder( WC_Checkout::class )->onlyMethods(
+			array( 'get_posted_data', 'update_session', 'validate_checkout', 'process_customer', 'create_order', 'process_order_payment', 'send_ajax_failure_response' )
+		)->getMock();
+		$sut->method( 'get_posted_data' )->willReturn( array( 'payment_method' => 'test_gateway' ) );
+		$sut->method( 'process_customer' )->willReturnCallback(
+			function () use ( $account_id ) {
+				wc_get_container()->get( NewAccountSession::class )->set_current_user_for_order( $account_id );
+			}
+		);
+		$sut->method( 'create_order' )->willThrowException( new Exception( 'Order creation failed.' ) );
+		$sut->expects( $this->never() )->method( 'process_order_payment' );
+		$sut->expects( $this->once() )->method( 'send_ajax_failure_response' )->willReturnCallback(
+			function () use ( &$user_on_failure ) {
+				$user_on_failure = get_current_user_id();
+			}
+		);
+
+		$original_request = $_REQUEST; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Preserve the test request.
+		$_REQUEST         = array( 'woocommerce-process-checkout-nonce' => wp_create_nonce( 'woocommerce-process_checkout' ) );
+		try {
+			$sut->process_checkout();
+		} finally {
+			$_REQUEST = $original_request;
+		}
+
+		$this->assertSame( 0, $user_on_failure, 'The failure response should be for a logged out visitor.' );
 	}
 }

@@ -26,6 +26,13 @@ class NewAccountSession {
 	private NewAccounts $new_accounts;
 
 	/**
+	 * The new account that is the current user while checkout creates the order, or 0.
+	 *
+	 * @var int
+	 */
+	private int $current_user_account_id = 0;
+
+	/**
 	 * Register hooks.
 	 */
 	public function __construct() {
@@ -80,6 +87,35 @@ class NewAccountSession {
 	 */
 	public function has_new_account(): bool {
 		return $this->get_new_account_id() > 0;
+	}
+
+	/**
+	 * Make the new account the current user while checkout creates the order, so extensions that read the current
+	 * user on order hooks see the account. No login cookie is sent, so the next request is logged out again.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @param int $account_id New account ID.
+	 */
+	public function set_current_user_for_order( int $account_id ): void {
+		if ( $account_id > 0 && ! is_user_logged_in() ) {
+			wp_set_current_user( $account_id );
+			$this->current_user_account_id = $account_id;
+		}
+	}
+
+	/**
+	 * Make the visitor logged out again before payment. Gateways create nonces for follow-up requests, such as
+	 * 3D Secure, and those requests are logged out.
+	 *
+	 * @since 11.5.0
+	 */
+	public function reset_current_user_before_payment(): void {
+		if ( $this->current_user_account_id > 0 && get_current_user_id() === $this->current_user_account_id ) {
+			wp_set_current_user( 0 );
+		}
+
+		$this->current_user_account_id = 0;
 	}
 
 	/**
