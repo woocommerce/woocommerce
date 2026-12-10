@@ -16,6 +16,7 @@ use Automattic\WooCommerce\Internal\RestApi\Routes\V4\Orders\Schema\OrderSchema;
 use Automattic\WooCommerce\Enums\OrderItemType;
 use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Internal\CostOfGoodsSold\CogsAwareTrait;
+use Automattic\WooCommerce\Internal\Tax\EnteredLinePrice;
 use Automattic\WooCommerce\Utilities\ArrayUtil;
 use Automattic\WooCommerce\Utilities\MetaDataUtil;
 use Automattic\WooCommerce\Utilities\StringUtil;
@@ -359,6 +360,7 @@ class UpdateUtils {
 	protected function prepare_line_item_data( $request_data, $action = 'create', $item = null ) {
 		$item    = is_null( $item ) ? new WC_Order_Item_Product( ! empty( $request_data['id'] ) ? $request_data['id'] : '' ) : $item;
 		$product = wc_get_product( $this->get_product_id_from_line_item( $request_data, $action ) );
+		$priced  = false;
 
 		if ( $product && $product !== $item->get_product() ) {
 			$item->set_product( $product );
@@ -368,6 +370,7 @@ class UpdateUtils {
 				$total    = wc_get_price_excluding_tax( $product, array( 'qty' => $quantity ) );
 				$item->set_total( $total );
 				$item->set_subtotal( $total );
+				$priced = true;
 			}
 		}
 
@@ -375,6 +378,11 @@ class UpdateUtils {
 
 		$this->maybe_set_item_props( $item, array( 'name', 'quantity', 'total', 'subtotal', 'tax_class' ), $request_data );
 		$this->maybe_set_item_meta_data( $item, $request_data );
+
+		// A line priced from its product is split from that price when the order's taxes are calculated.
+		if ( $priced && $item instanceof WC_Order_Item_Product ) {
+			wc_get_container()->get( EnteredLinePrice::class )->record_priced_line( $item, $product, null, $request_data );
+		}
 
 		if ( ! $item->has_cogs() || ! $this->cogs_is_enabled() ) {
 			return $item;
@@ -496,7 +504,8 @@ class UpdateUtils {
 	protected function maybe_set_item_meta_data( $item, $request_data ) {
 		if ( ! empty( $request_data['meta_data'] ) && is_array( $request_data['meta_data'] ) ) {
 			foreach ( $request_data['meta_data'] as $meta ) {
-				if ( isset( $meta['key'] ) ) {
+				// The split snapshot is internal, so a request cannot set it.
+				if ( isset( $meta['key'] ) && EnteredLinePrice::META_KEY !== $meta['key'] ) {
 					$value = isset( $meta['value'] ) ? $meta['value'] : null;
 					$item->update_meta_data( $meta['key'], $value, isset( $meta['id'] ) ? $meta['id'] : '' );
 				}

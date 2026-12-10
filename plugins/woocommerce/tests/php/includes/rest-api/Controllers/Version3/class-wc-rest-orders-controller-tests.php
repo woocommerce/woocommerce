@@ -488,7 +488,8 @@ class WC_REST_Orders_Controller_Tests extends WC_REST_Unit_Test_Case {
 
 		$order = wc_get_order( $response->get_data()['id'] );
 		$item  = current( $order->get_items() );
-		$this->assertEqualsWithDelta( 24 / ( 1 + $expected_rate ), (float) $item->get_subtotal(), 0.0001, 'The line price should exclude the tax rate for the order location.' );
+		// The line is split into whole cents at the order location's rate: 24 less its rounded tax.
+		$this->assertEqualsWithDelta( 24 - round( 24 * $expected_rate / ( 1 + $expected_rate ), 2 ), (float) $item->get_subtotal(), 0.0001, 'The line price should exclude the tax rate for the order location.' );
 		$this->assertEquals( 24, (float) $order->get_total(), 'The order total should match the entered tax-inclusive price.' );
 	}
 

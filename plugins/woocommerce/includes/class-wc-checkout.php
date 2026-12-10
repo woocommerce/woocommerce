@@ -15,6 +15,7 @@ use Automattic\WooCommerce\Enums\ProductType;
 use Automattic\WooCommerce\Internal\Checkout\PaymentRecovery;
 use Automattic\WooCommerce\Internal\CostOfGoodsSold\CogsAwareTrait;
 use Automattic\WooCommerce\Internal\ProductVariations\SelectedVariationName;
+use Automattic\WooCommerce\Internal\Tax\EnteredLinePrice;
 use Automattic\WooCommerce\Internal\Tax\TaxRateDataStore;
 use Automattic\WooCommerce\StoreApi\Utilities\OrderController;
 use Automattic\WooCommerce\Utilities\ShippingUtil;
@@ -930,6 +931,11 @@ class WC_Checkout {
 						'variation_id' => $product->is_type( ProductType::VARIATION ) ? $product->get_id() : 0,
 					)
 				);
+			}
+
+			// Keep the cart's whole amounts and the price they were split from, so recalculating the order splits it again.
+			if ( $item instanceof WC_Order_Item_Product ) {
+				wc_get_container()->get( EnteredLinePrice::class )->record_cart_line( $item, $values, $product instanceof WC_Product ? $product : null );
 			}
 
 			$item->set_backorder_meta();

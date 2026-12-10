@@ -73,6 +73,9 @@ class WC_Tax_Invariants_Test extends WC_Unit_Test_Case {
 		'INV-DISCOUNT-GROSS',
 		'INV-IDEMPOTENT',
 		'INV-MOVE-BACK',
+		'INV-TOTALS',
+		'INV-WHOLE-NET',
+		'INV-PARTS',
 		'CORE-WARNING',
 		'HARNESS-ERROR',
 	);
@@ -83,7 +86,13 @@ class WC_Tax_Invariants_Test extends WC_Unit_Test_Case {
 	 * the order the cart applies them; orders apply coupons as added). Elsewhere they are reported only, until the
 	 * follow-up work for those stores. Move an invariant to ENFORCED once it holds everywhere.
 	 */
-	private const ENFORCED_FOR = array();
+	private const ENFORCED_FOR = array(
+		'INV-PAY'            => 'line',
+		'INV-NONNEG-TOTAL'   => 'line',
+		'INV-WHOLE-TAX'      => 'incl',
+		'INV-DISCOUNT-LINES' => 'incl',
+		'INV-DISCOUNT-SUM'   => 'incl-line',
+	);
 
 	/**
 	 * The store's base tax rates for the standard class: percentage and whether the rate is compound.
