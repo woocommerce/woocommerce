@@ -83,17 +83,17 @@ class NewAccountSession {
 	}
 
 	/**
-	 * Whether the order belongs to this session's new account. Only that session can keep the account on an order.
+	 * Forget this session's new account, for example when the shopper unticks "Create an account" on a retry. A card
+	 * saved later in the session then stays with the guest order.
 	 *
 	 * @since 11.5.0
-	 *
-	 * @param \WC_Order $order Order object.
-	 * @return bool
 	 */
-	public function is_new_account_order( \WC_Order $order ): bool {
-		$account_id = $order->get_customer_id();
+	public function forget_new_account(): void {
+		$session = WC()->session;
 
-		return $account_id > 0 && $account_id === $this->get_new_account_id();
+		if ( $session instanceof \WC_Session ) {
+			$session->set( self::SESSION_KEY, null );
+		}
 	}
 
 	/**

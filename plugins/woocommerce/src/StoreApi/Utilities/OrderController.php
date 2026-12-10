@@ -4,7 +4,6 @@ namespace Automattic\WooCommerce\StoreApi\Utilities;
 
 use Automattic\WooCommerce\Blocks\Domain\Services\CheckoutFields;
 use Automattic\WooCommerce\Blocks\Package;
-use Automattic\WooCommerce\Internal\Customers\NewAccountSession;
 use Automattic\WooCommerce\Internal\Customers\SearchService as CustomerSearchService;
 use Automattic\WooCommerce\StoreApi\Exceptions\RouteException;
 use Automattic\WooCommerce\Utilities\ArrayUtil;
@@ -137,8 +136,9 @@ class OrderController {
 		$this->update_addresses_from_cart( $order );
 		$order->set_currency( get_woocommerce_currency() );
 		$order->set_prices_include_tax( wc_prices_include_tax() );
-		// A shopper who created an account at checkout stays logged out, so keep that account on the order.
-		if ( ! wc_get_container()->get( NewAccountSession::class )->is_new_account_order( $order ) ) {
+		// A shopper who created an account at checkout stays logged out, so keep that account on the order, also after it
+		// is verified elsewhere. Checkout removes it if the shopper unticks "Create an account".
+		if ( is_user_logged_in() ) {
 			$order->set_customer_id( get_current_user_id() );
 		}
 		$order->set_customer_ip_address( \WC_Geolocation::get_ip_address() );

@@ -1200,9 +1200,10 @@ class Checkout extends AbstractCartRoute {
 			wc_get_container()->get( UnverifiedAccounts::class )->link_order_to_account( $order, $customer_id );
 			wc_log_order_step( '[Store API #6::process_customer] Created new customer', array( 'customer_id' => $customer_id ) );
 		} else {
-			// The order belongs to the current user, or to nobody for a guest. This also drops an account that an
-			// earlier attempt put on the order, if the shopper unticks "Create an account" on retry.
+			// The order belongs to the current user, or to nobody for a guest. If the shopper unticks "Create an account"
+			// on retry, this drops the account an earlier attempt created, so a card saved later does not go to it.
 			$order->set_customer_id( get_current_user_id() );
+			wc_get_container()->get( NewAccountSession::class )->forget_new_account();
 		}
 
 		// Persist customer address data to account.
