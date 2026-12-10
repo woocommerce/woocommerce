@@ -15,6 +15,7 @@ use Automattic\WooCommerce\Enums\ProductType;
 use Automattic\WooCommerce\Internal\Checkout\PaymentRecovery;
 use Automattic\WooCommerce\Internal\CostOfGoodsSold\CogsAwareTrait;
 use Automattic\WooCommerce\Internal\ProductVariations\SelectedVariationName;
+use Automattic\WooCommerce\Internal\Tax\InclusiveTaxSplit;
 use Automattic\WooCommerce\Internal\Tax\TaxRateDataStore;
 use Automattic\WooCommerce\StoreApi\Utilities\OrderController;
 use Automattic\WooCommerce\Utilities\ShippingUtil;
@@ -920,6 +921,11 @@ class WC_Checkout {
 					'order'        => $order,
 				)
 			);
+
+			// The cart splits a price that includes tax into whole amounts. Record that price, so the order can split it again.
+			if ( $order->get_prices_include_tax() ) {
+				InclusiveTaxSplit::record_line_split( $item, $product ? WC_Tax::get_rates( $product->get_tax_class(), $cart->get_customer() ) : null );
+			}
 
 			if ( $product ) {
 				$item->set_props(

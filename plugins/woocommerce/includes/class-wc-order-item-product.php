@@ -263,12 +263,27 @@ class WC_Order_Item_Product extends WC_Order_Item {
 			return parent::calculate_line_taxes( $field, $tax_rates );
 		}
 
-		list( $price_before_tax, $taxes ) = $amounts;
+		list( $price_before_tax, $taxes, $price ) = $amounts;
 
 		// Set the prop directly: set_total() would also raise the subtotal before the subtotal is split.
 		$this->set_prop( 'subtotal' === $field ? 'subtotal' : 'total', wc_format_decimal( $price_before_tax ) );
+		InclusiveTaxSplit::set_line_split( $this, array( $field => $price ), (array) $tax_rates );
 
 		return $taxes;
+	}
+
+	/**
+	 * Record the prices including tax the line was split from, from InclusiveTaxSplit::get_order_line_props().
+	 *
+	 * @internal
+	 * @since 11.5.0
+	 * @param array $split Meta value from InclusiveTaxSplit::get_split_meta().
+	 * @return void
+	 */
+	public function set_tax_split( $split ) {
+		if ( is_array( $split ) && $split ) {
+			$this->update_meta_data( InclusiveTaxSplit::SPLIT_META_KEY, $split );
+		}
 	}
 
 	/**

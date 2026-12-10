@@ -2160,6 +2160,9 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 				$taxes          = $item->get_taxes();
 				$taxes['total'] = $taxes['subtotal'];
 				$item->set_taxes( $taxes );
+
+				$split = InclusiveTaxSplit::get_line_split( $item, 'subtotal' );
+				InclusiveTaxSplit::set_line_split( $item, array( 'total' => $split[0] ?? null ), $split[1] ?? array() );
 			}
 		}
 
@@ -2276,6 +2279,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 						$taxes['total'] = $line_taxes;
 						$item->set_total( (string) $price_before_tax );
 						$item->set_taxes( $taxes );
+						InclusiveTaxSplit::set_line_split( $item, array( 'total' => $price ), $tax_rates );
 						continue;
 					}
 
@@ -2456,6 +2460,10 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 
 			if ( isset( $line['taxes'] ) ) {
 				$default_args['taxes'] = $line['taxes'];
+			}
+
+			if ( isset( $line['tax_split'] ) ) {
+				$default_args['tax_split'] = $line['tax_split'];
 			}
 		} else {
 			$default_args = array(
@@ -2753,7 +2761,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 
 		foreach ( $this->get_items( array( 'line_item', 'fee' ) ) as $item_id => $item ) {
 			if ( $item instanceof WC_Order_Item_Product ) {
-				InclusiveTaxSplit::split_unrounded_line( $item );
+				InclusiveTaxSplit::refresh_line( $item );
 			}
 
 			$taxes = $item->get_taxes();

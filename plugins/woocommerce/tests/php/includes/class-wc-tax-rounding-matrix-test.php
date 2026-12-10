@@ -751,6 +751,7 @@ class WC_Tax_Rounding_Matrix_Test extends WC_Unit_Test_Case {
 		$item->set_subtotal( $price_before_tax );
 		$item->set_total( $price_before_tax );
 		$item->set_taxes( $item_taxes );
+		$item->delete_meta_data( InclusiveTaxSplit::SPLIT_META_KEY );
 		$item->save();
 		$tax_item->set_tax_total( $tax_charged );
 		$tax_item->save();
