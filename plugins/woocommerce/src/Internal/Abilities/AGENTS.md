@@ -33,7 +33,9 @@ Do not use `destructive` for this. An ability with `destructive: false`, such as
 
 ## Suggested next steps in ability errors
 
-Describe the failure and, when known, what was saved. Append any suggested next steps as a separate translatable sentence or paragraph in the error message. Keep the guidance short and specific to the failure. Name an equivalent supported operation when one exists. If a partial write would change the result, ask for agreement before making it.
+Describe the failure and, when known, what was saved. Include suggested next steps only when an accompanying evaluation describes, or will describe, how the caller should respond to this error.
+
+Write the guidance for the caller, which is usually an agent acting on the merchant’s behalf. Append the suggested next steps as a separate translatable sentence or paragraph in the error message. Keep the guidance short and specific to the failure. Name an equivalent supported operation when one exists. If a partial write would change the result, ask for agreement before making it.
 
 Use a translator comment when the intended reader or the reason for the suggestion would otherwise be unclear. Clients identify the failure by its error code.
 
