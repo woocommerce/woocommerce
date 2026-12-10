@@ -283,7 +283,7 @@ class Checks {
 			foreach ( $hook->callbacks as $priority => $callbacks ) {
 				foreach ( $callbacks as $callback ) {
 					list( $origin, $description, $definition ) = $this->describe_callback( $callback['function'] );
-					if ( 'woocommerce' !== $origin && ( 'WordPress' !== $origin || ! $values ) ) {
+					if ( 'woocommerce' !== $origin && ( 'wp' !== $origin || ! $values ) ) {
 						continue;
 					}
 					$unchanged = $matcher->unchanged( $hook_name, $priority, $callback['function'] );
@@ -667,7 +667,7 @@ class Checks {
 	 * Who defines a callback, how to name it, and where it is defined.
 	 *
 	 * @param mixed $callback Callback.
-	 * @return string[] Origin ("woocommerce", "WordPress", "test" or "other"), description, definition.
+	 * @return string[] Origin ("woocommerce", "wp" for WordPress, "test" or "other"), description, definition.
 	 */
 	private function describe_callback( $callback ): array {
 		$reflection = null;
@@ -701,7 +701,7 @@ class Checks {
 			return array( 0 === strpos( $file, $root . 'tests/' ) ? 'test' : 'woocommerce', $description, $definition );
 		}
 		if ( 0 === strpos( $file, ABSPATH . WPINC ) || 0 === strpos( $file, ABSPATH . 'wp-admin' ) ) {
-			return array( 'wordpress', $description, $definition );
+			return array( 'wp', $description, $definition );
 		}
 		$tests = getenv( 'WP_TESTS_DIR' );
 		return array( $tests && 0 === strpos( $file, (string) $tests ) ? 'test' : 'other', $description, $definition );
