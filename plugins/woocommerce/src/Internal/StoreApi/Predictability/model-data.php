@@ -14,7 +14,8 @@
  * - hooks: every hook the cart routes fire, or that the code they run writes. "in" lists the routes and kinds where
  *   it takes part (absent: everywhere). "values" lists the values its callbacks can change (absent: all of them;
  *   an empty list: none). "every_setting" marks a hook that runs for every setting read, whose values are those of
- *   the settings known in each kind.
+ *   the settings known in each kind. "all" stands for WordPress's "all" hook, whose callbacks run inside every hook
+ *   with its arguments, the cart among them.
  * - settings: every option and transient the cart code reads, with "in" and "values" as for hooks. An entry covers
  *   every hook WordPress names after the setting.
  * - deprecated: deprecated hook names that WooCommerce runs in place of a known hook, each with that hook.
@@ -91,6 +92,7 @@ return array(
 		'added_option'                                     => array( 'values' => array() ),
 		'added_user_meta'                                  => array( 'values' => array() ),
 		'admin_url'                                        => array( 'values' => array() ),
+		'all'                                              => array(),
 		'alloptions'                                       => array( 'every_setting' => true ),
 		'allowed_http_origin'                              => array( 'values' => array() ),
 		'attribute_escape'                                 => array( 'values' => array() ),
