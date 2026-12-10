@@ -597,7 +597,7 @@ class WC_Checkout_Test extends \WC_Unit_Test_Case {
 		$this->assertInstanceOf( WP_User::class, $customer, 'The account should be created.' );
 		$order = wc_get_order( $order_id );
 		$this->assertSame( $customer->ID, $order->get_customer_id(), 'The order should belong to the new account.' );
-		$this->assertTrue( wc_get_container()->get( \Automattic\WooCommerce\Internal\Customers\UnverifiedAccounts::class )->is_unverified_account_order( $order ), 'The order should record that it created the account.' );
+		$this->assertTrue( wc_get_container()->get( \Automattic\WooCommerce\Internal\Customers\NewAccounts::class )->is_new_account_order( $order ), 'The order should record that it created the account.' );
 	}
 
 	/**

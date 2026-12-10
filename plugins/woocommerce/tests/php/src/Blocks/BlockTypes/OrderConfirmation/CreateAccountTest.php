@@ -5,7 +5,7 @@ namespace Automattic\WooCommerce\Tests\Blocks\BlockTypes\OrderConfirmation;
 
 use Automattic\WooCommerce\Blocks\BlockTypes\OrderConfirmation\CreateAccount;
 use Automattic\WooCommerce\Internal\Customers\NewAccountSession;
-use Automattic\WooCommerce\Internal\Customers\UnverifiedAccounts;
+use Automattic\WooCommerce\Internal\Customers\NewAccounts;
 use WC_Order;
 use WC_Unit_Test_Case;
 
@@ -45,9 +45,9 @@ final class CreateAccountTest extends WC_Unit_Test_Case {
 			$_POST = array();
 		}
 
-		$unverified_accounts = wc_get_container()->get( UnverifiedAccounts::class );
+		$new_accounts = wc_get_container()->get( NewAccounts::class );
 		$this->assertIsInt( $customer_id, 'The account should be created.' );
-		$this->assertTrue( $unverified_accounts->is_unverified_account_order( wc_get_order( $order->get_id() ) ), 'The shopper has no password yet, so the order should stay open to them.' );
+		$this->assertTrue( $new_accounts->is_new_account_order( wc_get_order( $order->get_id() ) ), 'The shopper has no password yet, so the order should stay open to them.' );
 		$this->assertFalse( wc_get_container()->get( NewAccountSession::class )->has_new_account(), 'A later checkout in this session must not reuse the account or give it a saved card.' );
 	}
 }

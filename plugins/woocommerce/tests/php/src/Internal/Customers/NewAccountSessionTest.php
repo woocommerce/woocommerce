@@ -5,7 +5,7 @@ namespace Automattic\WooCommerce\Tests\Internal\Customers;
 
 use Automattic\WooCommerce\Internal\CustomerEmailVerification\EmailVerificationService;
 use Automattic\WooCommerce\Internal\Customers\NewAccountSession;
-use Automattic\WooCommerce\Internal\Customers\UnverifiedAccounts;
+use Automattic\WooCommerce\Internal\Customers\NewAccounts;
 use WC_Helper_Customer;
 use WC_Unit_Test_Case;
 
@@ -22,11 +22,11 @@ class NewAccountSessionTest extends WC_Unit_Test_Case {
 	private $sut;
 
 	/**
-	 * Tracks unverified accounts.
+	 * Tracks new accounts.
 	 *
-	 * @var UnverifiedAccounts
+	 * @var NewAccounts
 	 */
-	private $unverified_accounts;
+	private $new_accounts;
 
 	/**
 	 * Set up test fixtures.
@@ -37,8 +37,8 @@ class NewAccountSessionTest extends WC_Unit_Test_Case {
 		wp_set_current_user( 0 );
 		WC()->session->set( 'new_account', null );
 
-		$this->sut                 = wc_get_container()->get( NewAccountSession::class );
-		$this->unverified_accounts = wc_get_container()->get( UnverifiedAccounts::class );
+		$this->sut          = wc_get_container()->get( NewAccountSession::class );
+		$this->new_accounts = wc_get_container()->get( NewAccounts::class );
 	}
 
 	/**
@@ -66,7 +66,7 @@ class NewAccountSessionTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should reuse the unverified account this session created when the email matches, ignoring case.
+	 * @testdox Should reuse the new account this session created when the email matches, ignoring case.
 	 */
 	public function test_create_or_reuse_account_reuses_the_new_account(): void {
 		$customer_id = $this->sut->create_or_reuse_account( 'retry@example.com' );
@@ -172,7 +172,7 @@ class NewAccountSessionTest extends WC_Unit_Test_Case {
 	public function test_login_ends_the_links(): void {
 		$customer_id = $this->sut->create_or_reuse_account( 'social-login@example.com' );
 		$order       = wc_create_order( array( 'customer_id' => $customer_id ) );
-		$this->unverified_accounts->link_order_to_account( $order, $customer_id );
+		$this->new_accounts->link_order_to_account( $order, $customer_id );
 		$order->save();
 
 		$this->assertTrue( $this->sut->has_new_account(), 'The session should have the account before the login.' );
@@ -180,14 +180,14 @@ class NewAccountSessionTest extends WC_Unit_Test_Case {
 		do_action( 'set_auth_cookie', '', 0, 0, $customer_id, 'auth', '' ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment
 
 		$this->assertFalse( $this->sut->has_new_account(), 'The session must not reuse an account someone has logged in to.' );
-		$this->assertFalse( $this->unverified_accounts->is_unverified_account_order( wc_get_order( $order->get_id() ) ), 'The link must not apply to an account someone has logged in to.' );
+		$this->assertFalse( $this->new_accounts->is_new_account_order( wc_get_order( $order->get_id() ) ), 'The link must not apply to an account someone has logged in to.' );
 		$this->assertWPError( $this->sut->create_or_reuse_account( 'social-login@example.com' ), 'A retry should find the existing account instead of reusing it.' );
 	}
 
 	/**
-	 * @testdox A plugin that logs the new customer in while the account is created verifies it.
+	 * @testdox A plugin that logs the new customer in while the account is created ends its new state.
 	 */
-	public function test_login_during_account_creation_verifies_account(): void {
+	public function test_login_during_account_creation_ends_new_state(): void {
 		$log_in = static function ( $user_id ) {
 			do_action( 'set_auth_cookie', '', 0, 0, $user_id, 'auth', '' ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment
 		};

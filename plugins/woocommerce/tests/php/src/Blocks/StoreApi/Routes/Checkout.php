@@ -22,7 +22,7 @@ use Automattic\WooCommerce\Blocks\Domain\Services\CheckoutFields;
 use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Enums\ProductStockStatus;
 use Automattic\WooCommerce\Internal\Customers\NewAccountSession;
-use Automattic\WooCommerce\Internal\Customers\UnverifiedAccounts;
+use Automattic\WooCommerce\Internal\Customers\NewAccounts;
 use Mockery\Adapter\Phpunit\MockeryPHPUnitIntegration;
 use WC_Gateway_BACS;
 use WC_Tax;
@@ -2828,7 +2828,7 @@ class Checkout extends \WP_Test_REST_TestCase {
 		$this->assertInstanceOf( \WP_User::class, $customer );
 		$this->assertSame( 0, get_current_user_id(), 'Checkout should not log the new customer in.' );
 		$this->assertFalse( wp_check_password( 'ignored-password', $customer->user_pass, $customer->ID ), 'The deprecated customer_password should be ignored.' );
-		$this->assertTrue( wc_get_container()->get( UnverifiedAccounts::class )->is_unverified_account_order( wc_get_order( $data['order_id'] ) ), 'The order should record that it created the account.' );
+		$this->assertTrue( wc_get_container()->get( NewAccounts::class )->is_new_account_order( wc_get_order( $data['order_id'] ) ), 'The order should record that it created the account.' );
 	}
 
 	/**

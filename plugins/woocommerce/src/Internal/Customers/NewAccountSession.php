@@ -19,11 +19,11 @@ class NewAccountSession {
 	private const SESSION_KEY = 'new_account';
 
 	/**
-	 * Tracks unverified accounts.
+	 * Tracks new accounts.
 	 *
-	 * @var UnverifiedAccounts
+	 * @var NewAccounts
 	 */
-	private UnverifiedAccounts $unverified_accounts;
+	private NewAccounts $new_accounts;
 
 	/**
 	 * Register hooks.
@@ -37,14 +37,14 @@ class NewAccountSession {
 	 *
 	 * @internal
 	 *
-	 * @param UnverifiedAccounts $unverified_accounts Tracks unverified accounts.
+	 * @param NewAccounts $new_accounts Tracks new accounts.
 	 */
-	final public function init( UnverifiedAccounts $unverified_accounts ): void {
-		$this->unverified_accounts = $unverified_accounts;
+	final public function init( NewAccounts $new_accounts ): void {
+		$this->new_accounts = $new_accounts;
 	}
 
 	/**
-	 * Create an unverified account, or reuse the new account this session already created for the same email address.
+	 * Create a new account, or reuse the new account this session already created for the same email address.
 	 *
 	 * A reused account keeps its username, because WordPress usernames cannot be changed.
 	 *
@@ -62,7 +62,7 @@ class NewAccountSession {
 			return $account_id;
 		}
 
-		$account_id = $this->unverified_accounts->create_account( $email, $args, $username );
+		$account_id = $this->new_accounts->create_account( $email, $args, $username );
 
 		if ( ! is_wp_error( $account_id ) ) {
 			$this->store_new_account( $account_id );
@@ -72,7 +72,7 @@ class NewAccountSession {
 	}
 
 	/**
-	 * Whether this session created a new account that is not verified yet.
+	 * Whether this session created an account that is still new.
 	 *
 	 * @since 11.5.0
 	 *
@@ -141,7 +141,7 @@ class NewAccountSession {
 	}
 
 	/**
-	 * Get this session's new account while it is unverified.
+	 * Get this session's account while it is still new.
 	 *
 	 * A logged in user never gets it: a guest session moves to whoever logs in on the same browser. A session cloned
 	 * from a shared checkout link gets a new session ID, so it does not get it either.
@@ -163,7 +163,7 @@ class NewAccountSession {
 
 		$account_id = absint( $stored['id'] ?? 0 );
 
-		return $account_id && $this->unverified_accounts->is_unverified( $account_id, (string) ( $stored['link'] ?? '' ) ) ? $account_id : 0;
+		return $account_id && $this->new_accounts->is_new( $account_id, (string) ( $stored['link'] ?? '' ) ) ? $account_id : 0;
 	}
 
 	/**
@@ -180,7 +180,7 @@ class NewAccountSession {
 				array(
 					'id'      => $account_id,
 					'session' => (string) $session->get_customer_id(),
-					'link'    => $this->unverified_accounts->get_account_link( $account_id ),
+					'link'    => $this->new_accounts->get_account_link( $account_id ),
 				)
 			);
 		}

@@ -532,10 +532,10 @@ class WC_Shortcode_Checkout_Test extends WC_Unit_Test_Case {
 		global $wp;
 
 		wp_set_current_user( 0 );
-		$unverified_accounts = wc_get_container()->get( \Automattic\WooCommerce\Internal\Customers\UnverifiedAccounts::class );
-		$customer_id         = $unverified_accounts->create_account( 'thankyou-other-session@example.com' );
-		$order               = WC_Helper_Order::create_order( $customer_id );
-		$unverified_accounts->link_order_to_account( $order, $customer_id );
+		$new_accounts = wc_get_container()->get( \Automattic\WooCommerce\Internal\Customers\NewAccounts::class );
+		$customer_id  = $new_accounts->create_account( 'thankyou-other-session@example.com' );
+		$order        = WC_Helper_Order::create_order( $customer_id );
+		$new_accounts->link_order_to_account( $order, $customer_id );
 		$order->save();
 
 		$wp->query_vars['order-received'] = $order->get_id();

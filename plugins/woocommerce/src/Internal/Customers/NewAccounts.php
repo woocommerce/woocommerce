@@ -4,36 +4,36 @@ declare( strict_types = 1 );
 namespace Automattic\WooCommerce\Internal\Customers;
 
 /**
- * Tracks new accounts that are not verified yet, and the orders that created them.
+ * Tracks new accounts, and the orders that created them.
  *
- * Creating an account does not log the shopper in, so they have no password until they set one from the new account
- * email. Until then, the order that created the account opens like a guest order. An account is verified once the
- * shopper verifies the email address, logs in, or changes the password.
+ * An account is new until someone logs in to it, sets its password, or verifies its email address. Creating an account
+ * does not log the shopper in, so they have no password until they set one from the new account email. Until then, the
+ * order that created the account opens like a guest order.
  *
  * @since 11.5.0
  */
-class UnverifiedAccounts {
+class NewAccounts {
 
 	/**
-	 * User meta set on new accounts. Verifying the email or logging in removes it.
+	 * User meta set on new accounts. Logging in or verifying the email removes it.
 	 */
-	private const UNVERIFIED_META_KEY = '_wc_unverified_account';
+	private const NEW_ACCOUNT_META_KEY = '_wc_new_account';
 
 	/**
-	 * Order meta that links the order to the unverified account it created.
+	 * Order meta that links the order to the new account it created.
 	 */
-	private const ORDER_LINK_META_KEY = '_wc_unverified_account_link';
+	private const ORDER_LINK_META_KEY = '_wc_new_account_link';
 
 	/**
 	 * Register hooks.
 	 */
 	public function __construct() {
-		add_action( 'set_auth_cookie', array( $this, 'verify_on_login' ), 10, 4 );
-		add_action( 'woocommerce_customer_email_verified', array( $this, 'verify_on_email_verified' ) );
+		add_action( 'set_auth_cookie', array( $this, 'end_on_login' ), 10, 4 );
+		add_action( 'woocommerce_customer_email_verified', array( $this, 'end_on_email_verified' ) );
 	}
 
 	/**
-	 * Create an unverified account with a generated password. The new account email sends the shopper a link to set it.
+	 * Create a new account with a generated password. The new account email sends the shopper a link to set it.
 	 *
 	 * @since 11.5.0
 	 *
@@ -43,15 +43,15 @@ class UnverifiedAccounts {
 	 * @return int|\WP_Error Account ID, or the error from wc_create_new_customer().
 	 */
 	public function create_account( string $email, array $args = array(), string $username = '' ) {
-		// WordPress saves meta_input before user_register fires, so a plugin that logs the new customer in then verifies it.
-		$args['meta_input']                              = (array) ( $args['meta_input'] ?? array() );
-		$args['meta_input'][ self::UNVERIFIED_META_KEY ] = '1';
+		// WordPress saves meta_input before user_register fires, so a plugin that logs the new customer in then ends its new state.
+		$args['meta_input']                               = (array) ( $args['meta_input'] ?? array() );
+		$args['meta_input'][ self::NEW_ACCOUNT_META_KEY ] = '1';
 
 		return wc_create_new_customer( $email, $username, '', $args );
 	}
 
 	/**
-	 * Link the order to the unverified account it created. The caller saves the order.
+	 * Link the order to the new account it created. The caller saves the order.
 	 *
 	 * @since 11.5.0
 	 *
@@ -70,7 +70,7 @@ class UnverifiedAccounts {
 	}
 
 	/**
-	 * Whether the order created its account, and that account is not verified yet.
+	 * Whether the order created its account, and that account is still new.
 	 *
 	 * A logged out visitor then gets the guest order rules for it, in any session. The link includes the order key, so
 	 * a copy of it on another order, such as a subscription renewal, does not count.
@@ -80,16 +80,16 @@ class UnverifiedAccounts {
 	 * @param \WC_Order $order Order object.
 	 * @return bool
 	 */
-	public function is_unverified_account_order( \WC_Order $order ): bool {
+	public function is_new_account_order( \WC_Order $order ): bool {
 		$account_id = $order->get_customer_id();
 
 		return ! is_user_logged_in()
 			&& $account_id > 0
-			&& $this->is_unverified( $account_id, (string) $order->get_meta( self::ORDER_LINK_META_KEY ), $order->get_order_key() );
+			&& $this->is_new( $account_id, (string) $order->get_meta( self::ORDER_LINK_META_KEY ), $order->get_order_key() );
 	}
 
 	/**
-	 * Whether the account is still unverified, and has the same password as when the link was made.
+	 * Whether the account is still new, and has the same password as when the link was made.
 	 *
 	 * @since 11.5.0
 	 *
@@ -98,10 +98,10 @@ class UnverifiedAccounts {
 	 * @param string $order_key  Order key the link was made for, or an empty string.
 	 * @return bool
 	 */
-	public function is_unverified( int $account_id, string $link, string $order_key = '' ): bool {
+	public function is_new( int $account_id, string $link, string $order_key = '' ): bool {
 		return '' !== $link
 			&& hash_equals( $this->get_account_link( $account_id, $order_key ), $link )
-			&& get_user_meta( $account_id, self::UNVERIFIED_META_KEY, true );
+			&& get_user_meta( $account_id, self::NEW_ACCOUNT_META_KEY, true );
 	}
 
 	/**
@@ -120,7 +120,7 @@ class UnverifiedAccounts {
 	}
 
 	/**
-	 * Verify a new account when someone logs in to it, for example with social login or single sign-on.
+	 * End the new state when someone logs in to the account, for example with social login or single sign-on.
 	 *
 	 * @internal
 	 *
@@ -129,30 +129,30 @@ class UnverifiedAccounts {
 	 * @param mixed $expiration  Cookie expiry.
 	 * @param mixed $user_id     User ID.
 	 */
-	public function verify_on_login( $auth_cookie, $expire, $expiration, $user_id ): void {
+	public function end_on_login( $auth_cookie, $expire, $expiration, $user_id ): void {
 		unset( $auth_cookie, $expire, $expiration );
-		$this->verify( absint( $user_id ) );
+		$this->end_new_state( absint( $user_id ) );
 	}
 
 	/**
-	 * Verify a new account when its email address is verified, so clearing the verification later does not reopen it.
+	 * End the new state when the account's email address is verified, so clearing the verification later does not reopen it.
 	 *
 	 * @internal
 	 *
 	 * @param mixed $user_id User ID.
 	 */
-	public function verify_on_email_verified( $user_id ): void {
-		$this->verify( absint( $user_id ) );
+	public function end_on_email_verified( $user_id ): void {
+		$this->end_new_state( absint( $user_id ) );
 	}
 
 	/**
-	 * Mark the account as verified, which ends its links.
+	 * End the account's new state, which ends its links.
 	 *
 	 * @param int $user_id User ID.
 	 */
-	private function verify( int $user_id ): void {
-		if ( $user_id && get_user_meta( $user_id, self::UNVERIFIED_META_KEY, true ) ) {
-			delete_user_meta( $user_id, self::UNVERIFIED_META_KEY );
+	private function end_new_state( int $user_id ): void {
+		if ( $user_id && get_user_meta( $user_id, self::NEW_ACCOUNT_META_KEY, true ) ) {
+			delete_user_meta( $user_id, self::NEW_ACCOUNT_META_KEY );
 		}
 	}
 }
