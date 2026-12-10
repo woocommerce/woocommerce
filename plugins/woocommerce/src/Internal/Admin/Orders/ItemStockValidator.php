@@ -135,6 +135,11 @@ class ItemStockValidator {
 			return true;
 		}
 
+		// Stock is not deducted when an extension disables reduction, so the stock gate does not apply.
+		if ( ! apply_filters( 'woocommerce_can_reduce_order_stock', true, $order ) ) {
+			return true;
+		}
+
 		$errors = $this->get_item_stock_errors( $order );
 		if ( empty( $errors ) ) {
 			return true;
