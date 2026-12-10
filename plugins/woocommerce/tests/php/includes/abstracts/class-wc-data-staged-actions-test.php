@@ -157,7 +157,7 @@ class WC_Data_Staged_Actions_Test extends WC_Unit_Test_Case {
 		$order = $this->create_order( 'existing' );
 		$fired = array();
 		$spy   = static function ( string $hook ) use ( &$fired ) {
-			if ( in_array( $hook, array( 'woocommerce_staged_pre_payment_complete', 'woocommerce_staged_valid_order_statuses_for_payment_complete', 'woocommerce_staged_payment_complete_order_status', 'woocommerce_valid_order_statuses_for_payment_complete', 'woocommerce_payment_complete_order_status', 'woocommerce_pre_payment_complete', 'woocommerce_payment_complete', 'woocommerce_order_status_processing' ), true ) ) {
+			if ( in_array( $hook, array( 'woocommerce_staged_pre_payment_complete', 'woocommerce_valid_order_statuses_for_payment_complete', 'woocommerce_payment_complete_order_status', 'woocommerce_pre_payment_complete', 'woocommerce_payment_complete', 'woocommerce_order_status_processing' ), true ) ) {
 				$fired[] = $hook;
 			}
 		};
@@ -172,7 +172,7 @@ class WC_Data_Staged_Actions_Test extends WC_Unit_Test_Case {
 		remove_action( 'all', $spy );
 
 		$this->assertTrue( $completes );
-		$this->assertSame( array( 'woocommerce_staged_pre_payment_complete', 'woocommerce_staged_valid_order_statuses_for_payment_complete', 'woocommerce_staged_payment_complete_order_status', 'save', 'woocommerce_order_status_processing', 'woocommerce_payment_complete' ), $fired );
+		$this->assertSame( array( 'woocommerce_staged_pre_payment_complete', 'woocommerce_valid_order_statuses_for_payment_complete', 'woocommerce_payment_complete_order_status', 'save', 'woocommerce_order_status_processing', 'woocommerce_payment_complete' ), $fired );
 		$stored = wc_get_order( $order->get_id() );
 		$this->assertSame( OrderStatus::PROCESSING, $stored->get_status() );
 		$this->assertSame( 'txn-1', $stored->get_transaction_id() );
