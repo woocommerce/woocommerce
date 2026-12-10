@@ -32,14 +32,20 @@ store(
 	'woocommerce/product-elements',
 	{
 		state: {
-			// Used by Stock Indicator's "Hide when in stock" setting. Low stock still shows.
-			get isStockIndicatorHidden(): boolean {
+			// Stock Indicator text with "Only show low or no stock" on: empty for
+			// plain in stock, so the block is hidden but screen readers still
+			// read the label of a low or out of stock variation once picked.
+			get stockIndicatorText(): string {
 				const product = productsState.productInContext;
 
-				return (
+				if (
 					product?.stock_availability.class === 'in-stock' &&
 					product.low_stock_remaining === null
-				);
+				) {
+					return '';
+				}
+
+				return product?.stock_availability.text ?? '';
 			},
 		},
 		callbacks: {

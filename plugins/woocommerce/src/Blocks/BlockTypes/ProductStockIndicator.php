@@ -155,20 +155,24 @@ class ProductStockIndicator extends AbstractBlock {
 			$wrapper_attributes['aria-live']           = 'polite';
 			$wrapper_attributes['aria-atomic']         = 'true';
 			if ( $hide_when_in_stock ) {
-				// Matches the JS getter, so the label is already hidden before the scripts load.
+				// Matches the JS getter, so the in-stock label is already empty before the scripts load.
 				wp_interactivity_state(
 					'woocommerce/product-elements',
 					array(
-						'isStockIndicatorHidden' => static function () {
+						'stockIndicatorText' => static function () {
 							$product = wp_interactivity_state( 'woocommerce/products' )['productInContext'] ?? null;
 							$product = $product instanceof \Closure ? $product() : $product;
 							$status  = (array) ( $product['stock_availability'] ?? array() );
 
-							return 'in-stock' === ( $status['class'] ?? null ) && null === ( $product['low_stock_remaining'] ?? null );
+							if ( 'in-stock' === ( $status['class'] ?? null ) && null === ( $product['low_stock_remaining'] ?? null ) ) {
+								return '';
+							}
+
+							return $status['text'] ?? '';
 						},
 					)
 				);
-				$wrapper_attributes['data-wp-bind--hidden'] = 'woocommerce/product-elements::state.isStockIndicatorHidden';
+				$wrapper_attributes['data-wp-text'] = 'woocommerce/product-elements::state.stockIndicatorText';
 			}
 		}
 
