@@ -1,0 +1,365 @@
+<?php
+declare( strict_types=1 );
+
+namespace Automattic\WooCommerce\Tests\Internal\StoreApi\Predictability;
+
+use Automattic\WooCommerce\Internal\StoreApi\Predictability\Model;
+use Automattic\WooCommerce\Internal\StoreApi\Predictability\PredictableValues;
+use Automattic\WooCommerce\StoreApi\Schemas\ExtendSchema;
+use Automattic\WooCommerce\StoreApi\Schemas\V1\CartItemSchema;
+use Automattic\WooCommerce\StoreApi\StoreApi;
+use Automattic\WooCommerce\Tests\Internal\StoreApi\Predictability\Harness\CustomProduct;
+use Automattic\WooCommerce\Tests\Internal\StoreApi\Predictability\Harness\RequestHarness;
+use Automattic\WooCommerce\Tests\Internal\StoreApi\Predictability\Harness\TracedCarts;
+
+/**
+ * The answer: which line values of a Store API cart response a client could compute exactly after each kind of change.
+ * Each answer is worked out at the end of a Store API cart request served in-process.
+ */
+class PredictableValuesTest extends \WC_Unit_Test_Case {
+
+	const ALL_KINDS = array( 'add_new', 'add_existing', 'update', 'remove' );
+
+	const ADD_KINDS = array( 'add_new', 'add_existing' );
+
+	/**
+	 * The store's products.
+	 *
+	 * @var TracedCarts
+	 */
+	private $store;
+
+	/**
+	 * The harness serving the requests.
+	 *
+	 * @var RequestHarness
+	 */
+	private $harness;
+
+	/**
+	 * Creates the store and a cart with a simple line, a variation line, a managed-stock line and a line of a product
+	 * sold individually.
+	 */
+	public function setUp(): void {
+		parent::setUp();
+		$this->store = new TracedCarts();
+		$this->store->create_store();
+		$this->harness = new RequestHarness();
+		$this->harness->begin();
+		$this->harness->new_client( 'cookie' );
+		$this->harness->request( 'GET', '/cart' );
+		$this->harness->request(
+			'POST',
+			'/cart/add-item',
+			array(
+				'id'       => $this->store->products['simple']->get_id(),
+				'quantity' => 2,
+			)
+		);
+		$this->harness->request(
+			'POST',
+			'/cart/add-item',
+			array(
+				'id'        => $this->store->products['variable']->get_id(),
+				'quantity'  => 1,
+				'variation' => $this->store->variations['small'],
+			)
+		);
+		$this->harness->request(
+			'POST',
+			'/cart/add-item',
+			array(
+				'id'       => $this->store->products['managed']->get_id(),
+				'quantity' => 2,
+			)
+		);
+		$this->harness->request(
+			'POST',
+			'/cart/add-item',
+			array(
+				'id'       => $this->store->products['sold_individually']->get_id(),
+				'quantity' => 1,
+			)
+		);
+	}
+
+	/**
+	 * Restores what the harness changed.
+	 */
+	public function tearDown(): void {
+		$this->harness->end();
+		parent::tearDown();
+	}
+
+	/**
+	 * @testdox With WordPress and WooCommerce alone, the answer lists exactly the values the client formulas compute, for every line and every WooCommerce product type.
+	 */
+	public function test_lists_the_formula_values_on_a_store_with_woocommerce_alone(): void {
+		$answer = $this->answer();
+
+		$this->assertCount( 4, $this->harness_cart()['items'], 'The cart holds the four lines.' );
+		$this->assertSame( $this->formula_values(), $this->normalize( $answer['properties'] ) );
+		$this->assertSame( array(), $answer['lines'] );
+		foreach ( array( 'simple', 'variable', 'variation', 'grouped', 'external' ) as $type ) {
+			$this->assertSame( $this->formula_values( self::ADD_KINDS ), $this->normalize( $answer['productTypes'][ $type ] ), "Adds of $type products." );
+		}
+	}
+
+	/**
+	 * Third-party callbacks on hooks of the model, with the values and kinds each takes out.
+	 *
+	 * @return array
+	 */
+	public function provide_third_party_callbacks(): array {
+		$all       = array( 'items', 'items.*.quantity', 'items_count', 'items.*.parent_item_key' );
+		$quantity  = array( 'items.*.quantity', 'items_count' );
+		$unchanged = function ( $value ) {
+			return $value;
+		};
+		return array(
+			'a count filter that returns its input'        => array( 'woocommerce_cart_contents_count', $unchanged, array( 'items_count' ), self::ALL_KINDS ),
+			'an action that records adds'                  => array( 'woocommerce_add_to_cart', $unchanged, $all, array( 'add_new' ) ),
+			'an action on quantity updates'                => array( 'woocommerce_after_cart_item_quantity_update', $unchanged, $all, array( 'add_existing', 'update' ) ),
+			'an action on removals'                        => array( 'woocommerce_cart_item_removed', $unchanged, $all, array( 'remove' ) ),
+			'a filter of the added quantity'               => array( 'woocommerce_add_to_cart_quantity', $unchanged, $quantity, self::ADD_KINDS ),
+			'an action before totals are calculated'       => array( 'woocommerce_before_calculate_totals', $unchanged, $all, self::ALL_KINDS ),
+			'a filter of the parent line'                  => array( 'woocommerce_store_api_cart_item_parent_item_key', $unchanged, array( 'items.*.parent_item_key' ), self::ALL_KINDS ),
+			'a price filter, as currency plugins add'      => array( 'woocommerce_product_get_price', $unchanged, array( 'items', 'items_count' ), self::ALL_KINDS ),
+			'a filter on the deprecated stock name'        => array( 'woocommerce_get_stock_quantity', $unchanged, $quantity, self::ALL_KINDS ),
+			'a filter of the manage-stock setting'         => array( 'option_woocommerce_manage_stock', $unchanged, $quantity, self::ALL_KINDS ),
+			'a filter of every setting read'               => array( 'pre_option', $unchanged, array( 'items', 'items.*.quantity', 'items_count' ), self::ALL_KINDS ),
+			'a response filter that acts on other routes'  => array( 'rest_post_dispatch', $unchanged, $all, self::ALL_KINDS ),
+			'floatval in place of intval on stock amounts' => array( 'woocommerce_stock_amount', 'floatval', $quantity, self::ALL_KINDS ),
+		);
+	}
+
+	/**
+	 * @testdox A third-party callback takes out of the answer the values its hook lets it change, in the kinds where the hook takes part, whether or not it changes anything: $hook.
+	 * @dataProvider provide_third_party_callbacks
+	 *
+	 * @param string   $hook     Hook.
+	 * @param callable $callback Callback.
+	 * @param string[] $values   Values it takes out.
+	 * @param string[] $kinds    Kinds it takes them out of.
+	 */
+	public function test_a_third_party_callback_takes_out_the_values_of_its_hook( string $hook, $callback, array $values, array $kinds ): void {
+		if ( isset( ( new Model() )->get()['deprecated'][ $hook ] ) ) {
+			$this->setExpectedDeprecated( $hook );
+		}
+		if ( 'woocommerce_stock_amount' === $hook ) {
+			$this->harness->add_site_code(
+				function () {
+					remove_filter( 'woocommerce_stock_amount', 'intval' );
+				}
+			);
+		}
+		$this->harness->add_site_code(
+			function () use ( $hook, $callback ) {
+				add_filter( $hook, $callback );
+			}
+		);
+
+		$answer = $this->answer();
+
+		$this->assertSame( $this->formula_values( self::ALL_KINDS, $values, $kinds ), $this->normalize( $answer['properties'] ) );
+	}
+
+	/**
+	 * @testdox A deprecated name with no callback takes nothing out of the answer.
+	 */
+	public function test_a_deprecated_name_without_callbacks_takes_nothing_out(): void {
+		$this->assertFalse( has_filter( 'woocommerce_get_stock_quantity' ) );
+
+		$this->assertSame( $this->formula_values(), $this->normalize( $this->answer()['properties'] ) );
+	}
+
+	/**
+	 * @testdox A callback that a plugin registers only when REST requests start counts in that request, and not in the next request once it is gone.
+	 */
+	public function test_reads_the_callbacks_of_each_request(): void {
+		$plugin = $this->harness->add_site_code(
+			function () {
+				add_action(
+					'rest_api_init',
+					function () {
+						add_filter(
+							'woocommerce_cart_contents_count',
+							function ( $count ) {
+								return $count;
+							}
+						);
+					}
+				);
+			}
+		);
+
+		$with_plugin = $this->answer();
+		$this->harness->remove_site_code( $plugin );
+		$without_plugin = $this->answer();
+
+		$this->assertSame( $this->formula_values( self::ALL_KINDS, array( 'items_count' ), self::ALL_KINDS ), $this->normalize( $with_plugin['properties'] ) );
+		$this->assertSame( $this->formula_values(), $this->normalize( $without_plugin['properties'] ) );
+	}
+
+	/**
+	 * @testdox A WordPress callback that is not on the reviewed list takes out what a third-party callback on its hook would.
+	 */
+	public function test_an_unreviewed_wordpress_callback_counts_as_third_party(): void {
+		$this->harness->add_site_code(
+			function () {
+				add_filter( 'sanitize_title', 'sanitize_title_with_dashes', 20, 3 );
+			}
+		);
+
+		$answer = $this->answer();
+
+		$this->assertSame( $this->formula_values( self::ALL_KINDS, array( 'items', 'items.*.quantity', 'items_count' ), self::ALL_KINDS ), $this->normalize( $answer['properties'] ) );
+	}
+
+	/**
+	 * @testdox A reviewed callback's method on another object of the same class counts as third-party.
+	 */
+	public function test_a_reviewed_method_on_another_object_counts_as_third_party(): void {
+		$this->harness->add_site_code(
+			function () {
+				$other_session = ( new \ReflectionClass( \WC_Cart_Session::class ) )->newInstanceWithoutConstructor();
+				add_action( 'woocommerce_add_to_cart', array( $other_session, 'persistent_cart_update' ) );
+			}
+		);
+
+		$answer = $this->answer();
+
+		$this->assertSame( $this->formula_values( self::ALL_KINDS, array( 'items', 'items.*.quantity', 'items_count', 'items.*.parent_item_key' ), array( 'add_new' ) ), $this->normalize( $answer['properties'] ) );
+	}
+
+	/**
+	 * @testdox Callbacks in the extension registry and a site's own pluggable functions take nothing out, as none feeds a line value.
+	 */
+	public function test_extension_registry_and_pluggable_functions_take_nothing_out(): void {
+		$extend = StoreApi::container()->get( ExtendSchema::class );
+		$extend->register_endpoint_data(
+			array(
+				'endpoint'        => CartItemSchema::IDENTIFIER,
+				'namespace'       => 'traced-extension',
+				'data_callback'   => function () {
+					return array( 'note' => 'x' );
+				},
+				'schema_callback' => function () {
+					return array();
+				},
+			)
+		);
+		$model   = new class() extends Model {
+			/**
+			 * The model, with WooCommerce's definition of wc_tax_enabled in another file, as on a site that defines its own.
+			 *
+			 * @return array
+			 */
+			public function get(): array {
+				$model                                        = parent::get();
+				$model['pluggable']['wc_tax_enabled']['file'] = 'woocommerce.php';
+				return $model;
+			}
+		};
+		$service = new PredictableValues();
+		$service->init( $model );
+
+		$answer = $this->answer( $service );
+
+		$this->assertSame( $this->formula_values(), $this->normalize( $answer['properties'] ) );
+	}
+
+	/**
+	 * @testdox An add of a product type whose class is not WooCommerce's own lists nothing, while adds of WooCommerce's types keep their values.
+	 */
+	public function test_adds_of_other_product_classes_list_nothing(): void {
+		CustomProduct::register();
+		CustomProduct::create();
+
+		$answer = $this->answer();
+
+		$this->assertArrayNotHasKey( CustomProduct::TYPE, $answer['productTypes'] );
+		$this->assertSame( $this->formula_values( self::ADD_KINDS ), $this->normalize( $answer['productTypes']['simple'] ) );
+		$this->assertSame( $this->formula_values(), $this->normalize( $answer['properties'] ) );
+	}
+
+	/**
+	 * @testdox The answer lists no value of the cart response other than the four line values.
+	 */
+	public function test_lists_only_the_line_values(): void {
+		$answer = $this->answer();
+
+		$values = array_keys( $answer['properties'] );
+		foreach ( $answer['productTypes'] as $type_values ) {
+			$values = array_merge( $values, array_keys( $type_values ) );
+		}
+		$this->assertSame( array(), array_diff( $values, array( 'items', 'items.*.quantity', 'items_count', 'items.*.parent_item_key' ) ) );
+	}
+
+	/**
+	 * Serves a cart read and works out the answer at its end.
+	 *
+	 * @param PredictableValues|null $service The answer service; the container's by default.
+	 * @return array
+	 */
+	private function answer( ?PredictableValues $service = null ): array {
+		$service = $service ?? wc_get_container()->get( PredictableValues::class );
+		$answer  = null;
+		$this->harness->request(
+			'GET',
+			'/cart',
+			null,
+			array(
+				'after' => function () use ( $service, &$answer ) {
+					$answer = $service->get_for_cart( WC()->cart );
+				},
+			)
+		);
+		return $answer;
+	}
+
+	/**
+	 * The cart of the last response.
+	 *
+	 * @return array
+	 */
+	private function harness_cart(): array {
+		return $this->harness->request( 'GET', '/cart' )['body'];
+	}
+
+	/**
+	 * The values the client formulas compute, as value => kinds, for some kinds, less some values in some kinds.
+	 *
+	 * @param string[] $kinds         Kinds.
+	 * @param string[] $without       Values to take out.
+	 * @param string[] $without_kinds Kinds to take them out of.
+	 * @return array
+	 */
+	private function formula_values( array $kinds = self::ALL_KINDS, array $without = array(), array $without_kinds = array() ): array {
+		$formulas = ( new Model() )->get()['formulas'];
+		$by_value = array();
+		foreach ( $kinds as $kind ) {
+			foreach ( $formulas[ $kind ] as $value ) {
+				if ( ! in_array( $kind, $without_kinds, true ) || ! in_array( $value, $without, true ) ) {
+					$by_value[ $value ][] = $kind;
+				}
+			}
+		}
+		return $this->normalize( $by_value );
+	}
+
+	/**
+	 * Sorts value => kinds so answers compare regardless of order.
+	 *
+	 * @param array $by_value Value => kinds.
+	 * @return array
+	 */
+	private function normalize( array $by_value ): array {
+		ksort( $by_value );
+		foreach ( $by_value as $value => $kinds ) {
+			sort( $kinds );
+			$by_value[ $value ] = $kinds;
+		}
+		return $by_value;
+	}
+}

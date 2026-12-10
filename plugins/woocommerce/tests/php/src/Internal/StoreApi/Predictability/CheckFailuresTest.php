@@ -1,0 +1,361 @@
+<?php
+declare( strict_types=1 );
+
+namespace Automattic\WooCommerce\Tests\Internal\StoreApi\Predictability;
+
+use Automattic\WooCommerce\Internal\StoreApi\Predictability\Model;
+use Automattic\WooCommerce\Tests\Internal\StoreApi\Predictability\Harness\Checks;
+use Automattic\WooCommerce\Tests\Internal\StoreApi\Predictability\Harness\RequestHarness;
+use Automattic\WooCommerce\Tests\Internal\StoreApi\Predictability\Harness\SourceScanner;
+use Automattic\WooCommerce\Tests\Internal\StoreApi\Predictability\Harness\TraceRecorder;
+use Automattic\WooCommerce\Tests\Internal\StoreApi\Predictability\Harness\TracedCarts;
+use Automattic\WooCommerce\Tests\Internal\StoreApi\Predictability\Harness\TracedRun;
+
+/**
+ * Each check fails on each kind of unknown it covers, and its message says what is unknown, where it was seen, and
+ * the change to the model that makes it pass.
+ */
+class CheckFailuresTest extends \WC_Unit_Test_Case {
+
+	/**
+	 * @testdox The trace check fails on a filter added to code an update runs, naming the filter, the route, the kind and the cart.
+	 */
+	public function test_trace_check_names_a_new_filter_in_an_update(): void {
+		$recorder = $this->trace(
+			function () {
+				add_action(
+					'woocommerce_cart_item_set_quantity',
+					function () {
+						apply_filters( 'woocommerce_traced_new_filter', 1 );
+					}
+				);
+			},
+			array( 'add', 'update' )
+		);
+
+		$message = $this->message_about( $this->checks()->trace( $recorder ), 'Hook "woocommerce_traced_new_filter"' );
+
+		$this->assertStringContainsString( 'cart/update-item (update) for the cart "probe"', $message );
+		$this->assertTellsHowToFix( $message, "'woocommerce_traced_new_filter' => array( 'in' => array( 'update' ) )" );
+	}
+
+	/**
+	 * @testdox The trace check fails on a setting an add comes to read, naming the setting, the route and the kind.
+	 */
+	public function test_trace_check_names_a_new_setting_read_in_an_add(): void {
+		$recorder = $this->trace(
+			function () {
+				add_action(
+					'woocommerce_add_to_cart',
+					function () {
+						get_option( 'woocommerce_traced_new_setting' );
+					}
+				);
+			},
+			array( 'add' )
+		);
+
+		$message = $this->message_about( $this->checks()->trace( $recorder ), 'Setting "woocommerce_traced_new_setting"' );
+
+		$this->assertStringContainsString( 'cart/add-item (add_new)', $message );
+		$this->assertTellsHowToFix( $message, "'woocommerce_traced_new_setting' => array( 'in' => array( 'add_new' ) )" );
+	}
+
+	/**
+	 * @testdox The trace check fails on a filter added to code only applying a coupon runs, naming the filter and the route.
+	 */
+	public function test_trace_check_names_a_new_filter_in_another_cart_route(): void {
+		$recorder = $this->trace(
+			function () {
+				add_action(
+					'woocommerce_applied_coupon',
+					function () {
+						apply_filters( 'woocommerce_traced_coupon_filter', 1 );
+					}
+				);
+			},
+			array( 'add', 'coupon' )
+		);
+
+		$message = $this->message_about( $this->checks()->trace( $recorder ), 'Hook "woocommerce_traced_coupon_filter"' );
+
+		$this->assertStringContainsString( 'fired in cart/apply-coupon for the cart "probe"', $message );
+		$this->assertTellsHowToFix( $message, "'woocommerce_traced_coupon_filter' => array( 'in' => array( 'cart/apply-coupon' ) )" );
+	}
+
+	/**
+	 * @testdox The trace check fails when a hook the model knows only in update also fires in add_new, naming the hook and add_new.
+	 */
+	public function test_trace_check_names_a_hook_that_fires_in_another_kind(): void {
+		$model = ( new Model() )->get();
+		$model['hooks']['woocommerce_add_cart_item']['in'] = array( 'update' );
+
+		$message = $this->message_about( $this->checks( $model )->trace( TracedRun::get()->recorder ), 'Hook "woocommerce_add_cart_item"' );
+
+		$this->assertStringContainsString( 'cart/add-item (add_new)', $message );
+	}
+
+	/**
+	 * @testdox The trace check fails when a traced request ran its route without loading the cart from storage.
+	 */
+	public function test_trace_check_fails_when_a_request_did_not_load_the_cart(): void {
+		$recorder           = new TraceRecorder( new SourceScanner() );
+		$recorder->requests = array(
+			array(
+				'cart'   => 'probe',
+				'label'  => 'read the cart',
+				'route'  => 'cart',
+				'parts'  => array(),
+				'ran'    => array( true ),
+				'loaded' => array(),
+			),
+		);
+
+		$message = $this->message_about( $this->checks()->trace( $recorder ), 'The request "read the cart"' );
+
+		$this->assertStringContainsString( 'without loading the cart from storage', $message );
+		$this->assertStringContainsString( 'RequestHarness.php', $message );
+	}
+
+	/**
+	 * @testdox The static check fails on a filter on a branch no traced cart takes, naming the filter, the function and where it ran.
+	 */
+	public function test_static_check_names_a_hook_on_a_branch_no_traced_cart_takes(): void {
+		$model = ( new Model() )->get();
+		unset( $model['hooks']['woocommerce_before_cart_item_quantity_zero'] );
+
+		$message = $this->message_about( $this->checks( $model )->source( TracedRun::get()->recorder, $this->pluggable() ), 'Hook "woocommerce_before_cart_item_quantity_zero"' );
+
+		$this->assertStringContainsString( 'WC_Cart::set_quantity() at includes/class-wc-cart.php:', $message );
+		$this->assertStringContainsString( 'cart/update-item (update)', $message );
+		$this->assertTellsHowToFix( $message, "'woocommerce_before_cart_item_quantity_zero' => array( 'in' => array(" );
+	}
+
+	/**
+	 * @testdox The static check fails on a pluggable function the model does not know, naming the function.
+	 */
+	public function test_static_check_names_a_pluggable_function(): void {
+		$model = ( new Model() )->get();
+		unset( $model['pluggable']['wc_tax_enabled'] );
+
+		$message = $this->message_about( $this->checks( $model )->source( TracedRun::get()->recorder, $this->pluggable() ), 'Pluggable function "wc_tax_enabled"' );
+
+		$this->assertStringContainsString( 'includes/wc-conditional-functions.php', $message );
+		$this->assertStringContainsString( "'wc_tax_enabled' => array( 'file' => 'includes/wc-conditional-functions.php', 'in' => array(", $message );
+		$this->assertStringContainsString( Checks::MODEL_FILE, $message );
+	}
+
+	/**
+	 * @testdox The callback check fails on a WooCommerce callback that is not reviewed, naming the callback, its hook and its priority.
+	 */
+	public function test_callback_check_names_an_unreviewed_woocommerce_callback(): void {
+		$model              = ( new Model() )->get();
+		$model['callbacks'] = array_values(
+			array_filter(
+				$model['callbacks'],
+				function ( $entry ) {
+					return 'woocommerce_stock_amount' !== $entry['hook'];
+				}
+			)
+		);
+		$messages           = array();
+		$this->trace(
+			null,
+			array( 'add' ),
+			function () use ( $model, &$messages ) {
+				$messages = $this->checks( $model )->callbacks( 'the request ended' );
+			}
+		);
+
+		$message = $this->message_about( $messages, 'callback intval' );
+
+		$this->assertStringContainsString( 'on "woocommerce_stock_amount" at priority 10 matches no reviewed callback', $message );
+		$this->assertStringContainsString( "array( 'hook' => 'woocommerce_stock_amount', 'priority' => 10, 'function' => 'intval', 'unchanged' => array( 'items.*.quantity', 'items_count' ) )", $message );
+		$this->assertStringContainsString( Checks::MODEL_FILE, $message );
+	}
+
+	/**
+	 * @testdox The registry check fails on a WooCommerce registration in the extension registry, naming the endpoint and namespace.
+	 */
+	public function test_registry_check_names_a_woocommerce_registration(): void {
+		$registrations = array(
+			'cart-item' => array(
+				'traced-woocommerce' => array(
+					'data_callback'   => 'wc_tax_enabled',
+					'schema_callback' => null,
+				),
+			),
+		);
+
+		$message = $this->message_about( $this->checks()->registry( $registrations ), '"traced-woocommerce"' );
+
+		$this->assertStringContainsString( 'the "cart-item" endpoint', $message );
+		$this->assertStringContainsString( "array( 'endpoint' => 'cart-item', 'namespace' => 'traced-woocommerce' )", $message );
+	}
+
+	/**
+	 * @testdox The deprecated-names check fails on a deprecated name WooCommerce runs in place of a known hook, naming both.
+	 */
+	public function test_deprecated_names_check_names_a_deprecated_name(): void {
+		$model = ( new Model() )->get();
+		unset( $model['deprecated']['woocommerce_get_stock_quantity'] );
+		$maps = array(
+			'WC_Deprecated_Filter_Hooks' => array( 'woocommerce_product_get_stock_quantity' => 'woocommerce_get_stock_quantity' ),
+		);
+
+		$message = $this->message_about( $this->checks( $model )->deprecated( $maps ), '"woocommerce_get_stock_quantity"' );
+
+		$this->assertStringContainsString( 'in place of "woocommerce_product_get_stock_quantity"', $message );
+		$this->assertStringContainsString( "'woocommerce_get_stock_quantity' => 'woocommerce_product_get_stock_quantity',", $message );
+	}
+
+	/**
+	 * @testdox The product-class check fails on a WooCommerce product class the model does not list, naming the class.
+	 */
+	public function test_product_class_check_names_a_product_class(): void {
+		$model = ( new Model() )->get();
+		unset( $model['product_classes']['WC_Product_Grouped'] );
+		$scanner = new SourceScanner();
+
+		$message = $this->message_about( $this->checks( $model )->product_classes( $scanner->class_parents( $scanner->php_files( array( 'includes', 'src' ) ) ) ), 'product class WC_Product_Grouped' );
+
+		$this->assertStringContainsString( "'WC_Product_Grouped' => 'grouped',", $message );
+	}
+
+	/**
+	 * @testdox The model check fails on entries that name a value, kind, route, placeholder or identity outside the vocabulary, and on deprecated names of unknown hooks.
+	 */
+	public function test_model_check_names_entries_it_cannot_read(): void {
+		$model                                       = ( new Model() )->get();
+		$model['hooks']['woocommerce_traced_value']  = array( 'values' => array( 'items_total' ) );
+		$model['hooks']['woocommerce_traced_route']  = array( 'in' => array( 'checkout' ) );
+		$model['hooks']['woocommerce_traced_{nope}'] = array();
+		$model['deprecated']['woocommerce_traced_old'] = 'woocommerce_traced_missing';
+		$model['callbacks'][]                          = array(
+			'hook'      => 'woocommerce_stock_amount',
+			'priority'  => 10,
+			'function'  => 'intval',
+			'object'    => 'WC()',
+			'method'    => 'intval',
+			'unchanged' => array(),
+		);
+		$model['callbacks'][]                          = array(
+			'hook'      => 'woocommerce_stock_amount',
+			'priority'  => 10,
+			'object'    => 'somewhere',
+			'method'    => 'intval',
+			'unchanged' => array(),
+		);
+
+		$messages = $this->checks( $model )->model();
+
+		$this->assertStringContainsString( 'names the value "items_total"', $this->message_about( $messages, '"woocommerce_traced_value"' ) );
+		$this->assertStringContainsString( 'names "checkout" in "in"', $this->message_about( $messages, '"woocommerce_traced_route"' ) );
+		$this->assertStringContainsString( 'uses the placeholder "{nope}"', $this->message_about( $messages, '"woocommerce_traced_{nope}"' ) );
+		$this->assertStringContainsString( 'stands in for "woocommerce_traced_missing"', $this->message_about( $messages, '"woocommerce_traced_old"' ) );
+		$this->assertStringContainsString( 'needs exactly one identity', implode( "\n", $messages ) );
+		$this->assertStringContainsString( 'names the accessor "somewhere"', implode( "\n", $messages ) );
+	}
+
+	/**
+	 * Serves a cart read, then some changes, through a traced harness.
+	 *
+	 * @param callable|null $site_code Code the site runs on every request.
+	 * @param string[]      $changes   Changes: "add", "update" or "coupon".
+	 * @param callable|null $after     Called at the end of the last request.
+	 * @return TraceRecorder
+	 */
+	private function trace( ?callable $site_code, array $changes, ?callable $after = null ): TraceRecorder {
+		$store = new TracedCarts();
+		$store->create_store();
+		$recorder = new TraceRecorder( new SourceScanner() );
+		$harness  = new RequestHarness( $recorder );
+		$harness->begin();
+		try {
+			if ( $site_code ) {
+				$harness->add_site_code( $site_code );
+			}
+			$harness->new_client( 'cookie', 0, 'probe' );
+			$cart = $harness->request( 'GET', '/cart' )['body'];
+			foreach ( $changes as $index => $change ) {
+				$options = array(
+					'after' => count( $changes ) - 1 === $index ? $after : null,
+				);
+				if ( 'add' === $change ) {
+					$cart = $harness->request(
+						'POST',
+						'/cart/add-item',
+						array(
+							'id'       => $store->products['simple']->get_id(),
+							'quantity' => 1,
+						),
+						$options + array( 'kind' => 'add_new' )
+					)['body'];
+				} elseif ( 'update' === $change ) {
+					$cart = $harness->request(
+						'POST',
+						'/cart/update-item',
+						array(
+							'key'      => $store->key_of( $cart, $store->products['simple']->get_id() ),
+							'quantity' => 3,
+						),
+						$options + array( 'kind' => 'update' )
+					)['body'];
+				} else {
+					$harness->request( 'POST', '/cart/apply-coupon', array( 'code' => $store->coupon ), $options );
+				}
+			}
+		} finally {
+			$harness->end();
+		}
+		return $recorder;
+	}
+
+	/**
+	 * The checks over a model.
+	 *
+	 * @param array|null $model The model; the model file by default.
+	 * @return Checks
+	 */
+	private function checks( ?array $model = null ): Checks {
+		return new Checks( ( new Model() )->compile( $model ?? ( new Model() )->get() ), new SourceScanner() );
+	}
+
+	/**
+	 * The pluggable functions WooCommerce defines.
+	 *
+	 * @return array
+	 */
+	private function pluggable(): array {
+		$scanner = new SourceScanner();
+		return $scanner->pluggable_functions( $scanner->php_files( array( 'includes', 'src' ) ) );
+	}
+
+	/**
+	 * The message that mentions something, failing when there is none.
+	 *
+	 * @param string[] $messages Messages.
+	 * @param string   $needle   What the message mentions.
+	 * @return string
+	 */
+	private function message_about( array $messages, string $needle ): string {
+		foreach ( $messages as $message ) {
+			if ( false !== strpos( $message, $needle ) ) {
+				return $message;
+			}
+		}
+		$this->fail( sprintf( "No message mentions %s. Messages:\n%s", $needle, implode( "\n\n", $messages ) ) );
+	}
+
+	/**
+	 * Asserts that a message proposes an entry for the model file and tells how to choose its values.
+	 *
+	 * @param string $message Message.
+	 * @param string $entry   The entry it proposes.
+	 */
+	private function assertTellsHowToFix( string $message, string $entry ): void {
+		$this->assertStringContainsString( Checks::MODEL_FILE, $message );
+		$this->assertStringContainsString( $entry, $message );
+		$this->assertStringContainsString( "say it changes none with 'values' => array()", $message );
+	}
+}

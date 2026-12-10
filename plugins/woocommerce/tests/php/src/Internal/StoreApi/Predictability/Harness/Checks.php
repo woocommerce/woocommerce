@@ -1,0 +1,682 @@
+<?php
+declare( strict_types=1 );
+
+namespace Automattic\WooCommerce\Tests\Internal\StoreApi\Predictability\Harness;
+
+use Automattic\WooCommerce\Internal\StoreApi\Predictability\CallbackMatcher;
+use Automattic\WooCommerce\Internal\StoreApi\Predictability\Model;
+
+/**
+ * The checks that keep the model complete. Each returns every unknown it finds as a message that says what the model
+ * does not know, where it was seen, and the change to the model that makes the check pass.
+ */
+class Checks {
+
+	/**
+	 * The model file, as messages name it.
+	 *
+	 * @var string
+	 */
+	const MODEL_FILE = 'plugins/woocommerce/src/Internal/StoreApi/Predictability/model-data.php';
+
+	/**
+	 * How to choose values, for messages.
+	 *
+	 * @var string
+	 */
+	const VALUES_HELP = 'Without "values", it can change every line value. Read its contract and list only the values its callbacks can change, as \'values\' => array( \'items_count\' ), or say it changes none with \'values\' => array(). A filter can change the value it returns and every line value worked out from it. A hook can change every line value when it hands its callbacks the cart object, fires inside a cart change so callbacks can act on the cart, or hands them the REST request or response. Objects a filter passes only as context for its value do not widen what it can change.';
+
+	/**
+	 * The model reader.
+	 *
+	 * @var Model
+	 */
+	private $reader;
+
+	/**
+	 * The model.
+	 *
+	 * @var array
+	 */
+	private $model;
+
+	/**
+	 * Source scanner.
+	 *
+	 * @var SourceScanner
+	 */
+	private $scanner;
+
+	/**
+	 * Constructor.
+	 *
+	 * @param array         $model   The model, as Model::get() or Model::compile() returns it.
+	 * @param SourceScanner $scanner Source scanner.
+	 */
+	public function __construct( array $model, SourceScanner $scanner ) {
+		$this->reader  = new Model();
+		$this->model   = isset( $model['families'] ) ? $model : $this->reader->compile( $model );
+		$this->scanner = $scanner;
+	}
+
+	/**
+	 * Joins a check's messages into one failure message.
+	 *
+	 * @param string   $check    The check's name.
+	 * @param string[] $messages Messages.
+	 * @return string
+	 */
+	public static function report( string $check, array $messages ): string {
+		return sprintf( "The %s found %d thing(s) the model does not know.\n\n%s", $check, count( $messages ), implode( "\n\n", $messages ) );
+	}
+
+	/**
+	 * The trace check: every hook a traced request fired, and every setting it read, is known for the request's route,
+	 * or for a change, its kind. A traced request whose route handler ran loaded the cart from storage, unless it is a
+	 * later part of a batch.
+	 *
+	 * @param TraceRecorder $recorder Recorder holding the trace.
+	 * @return string[]
+	 */
+	public function trace( TraceRecorder $recorder ): array {
+		$unknown = array();
+		foreach ( $recorder->hooks as $key => $hooks ) {
+			$context = $recorder->contexts[ $key ];
+			foreach ( array_keys( $hooks ) as $hook ) {
+				$setting = $this->reader->setting_of_hook( $hook );
+				if ( null !== $setting ) {
+					if ( ! $this->knows( $this->reader->setting_entry( $this->model, $setting ), $context ) ) {
+						$unknown[ 'setting|' . $setting ][] = array( $context, $hook );
+					}
+				} elseif ( ! $this->knows( $this->hook_entry( $hook ), $context ) ) {
+					$unknown[ 'hook|' . $hook ][] = array( $context, $hook );
+				}
+			}
+		}
+
+		$messages = array();
+		foreach ( $unknown as $id => $sightings ) {
+			list( $section, $name ) = explode( '|', $id, 2 );
+			$where                  = array();
+			$seen                   = array();
+			$hooks                  = array();
+			foreach ( $sightings as list( $context, $hook ) ) {
+				$where          = array_merge( $where, $this->places( $context ) );
+				$seen[]         = sprintf( '%s for the cart "%s"', $this->describe_context( $context ), $context['cart'] );
+				$hooks[ $hook ] = true;
+			}
+			$seen       = array_values( array_unique( $seen ) );
+			$what       = 'setting' === $section ? sprintf( 'Setting "%s" (read through %s)', $name, implode( ', ', array_keys( $hooks ) ) ) : sprintf( 'Hook "%s"', $name );
+			$messages[] = sprintf(
+				"%s fired in %s, and the model does not know it there.\n  Add it to \"%s\" in %s, or add these routes and kinds to its entry:\n    '%s' => array( 'in' => %s ),\n  %s",
+				$what,
+				implode( '; ', $seen ),
+				'setting' === $section ? 'settings' : 'hooks',
+				self::MODEL_FILE,
+				$name,
+				$this->php_list( array_values( array_unique( $where ) ) ),
+				self::VALUES_HELP
+			);
+		}
+
+		foreach ( $recorder->requests as $request ) {
+			if ( ! empty( $request['ran'][0] ) && empty( $request['loaded'][0] ) ) {
+				$messages[] = sprintf(
+					"The request \"%s\" (%s) for the cart \"%s\" ran its route handler without loading the cart from storage: woocommerce_load_cart_from_session did not fire.\n  The trace would miss the hooks of the cart load. Update tests/php/src/Internal/StoreApi/Predictability/Harness/RequestHarness.php to the way WooCommerce now loads the session and the cart.",
+					$request['label'],
+					$request['route'],
+					$request['cart']
+				);
+			}
+		}
+		return $messages;
+	}
+
+	/**
+	 * The static check: every hook and setting written with a literal name in a WooCommerce function that the traced
+	 * requests ran, at a call site no traced request reached, is known in every route and kind in which the function
+	 * ran; and every pluggable function WooCommerce defines that such a function calls is known there.
+	 *
+	 * @param TraceRecorder $recorder  Recorder holding the trace.
+	 * @param array         $pluggable The pluggable functions WooCommerce defines: name => "file:line".
+	 * @return string[]
+	 */
+	public function source( TraceRecorder $recorder, array $pluggable ): array {
+		$unknown = array();
+		foreach ( $recorder->functions as $function => $keys ) {
+			$contexts   = array_intersect_key( $recorder->contexts, $keys );
+			$references = $this->scanner->references( $function );
+			$file       = substr( $function, 0, strrpos( $function, ':' ) );
+			$groups     = array(
+				'hooks'    => $references['hooks'],
+				'settings' => $references['settings'],
+			);
+			foreach ( $groups as $group => $names ) {
+				foreach ( $names as $name => $lines ) {
+					$unreached = array_filter(
+						$lines,
+						function ( $line ) use ( $recorder, $file ) {
+							return ! isset( $recorder->reached[ $file . ':' . $line ] );
+						}
+					);
+					if ( ! $unreached ) {
+						continue;
+					}
+					$entry = 'hooks' === $group ? $this->hook_entry( (string) $name ) : $this->reader->setting_entry( $this->model, (string) $name );
+					foreach ( $contexts as $context ) {
+						if ( ! $this->knows( $entry, $context ) ) {
+							$unknown[ $group . '|' . $name ][ $function ]['lines']      = $unreached;
+							$unknown[ $group . '|' . $name ][ $function ]['contexts'][] = $context;
+						}
+					}
+				}
+			}
+			foreach ( $references['calls'] as $name => $lines ) {
+				if ( ! isset( $pluggable[ $name ] ) ) {
+					continue;
+				}
+				$entry = $this->model['pluggable'][ $name ] ?? null;
+				foreach ( $contexts as $context ) {
+					if ( ! $this->knows( $entry, $context ) ) {
+						$unknown[ 'pluggable|' . $name ][ $function ]['lines']      = $lines;
+						$unknown[ 'pluggable|' . $name ][ $function ]['contexts'][] = $context;
+					}
+				}
+			}
+		}
+
+		$messages = array();
+		foreach ( $unknown as $id => $functions ) {
+			list( $group, $name ) = explode( '|', $id, 2 );
+			$seen                 = array();
+			$where                = array();
+			foreach ( $functions as $function => $sighting ) {
+				$described = $this->scanner->describe( $function );
+				$ran       = array();
+				foreach ( $sighting['contexts'] as $context ) {
+					$where = array_merge( $where, $this->places( $context ) );
+					$ran[] = $this->describe_context( $context );
+				}
+				$seen[] = sprintf( '%s at %s:%s, which ran in %s', $described['name'], $described['file'], implode( ',', array_unique( $sighting['lines'] ) ), implode( ', ', array_unique( $ran ) ) );
+			}
+			$where = array_values( array_unique( $where ) );
+			if ( 'pluggable' === $group ) {
+				$messages[] = sprintf(
+					"Pluggable function \"%s\" (defined at %s) is called in %s, and the model does not know it there.\n  Add it to \"pluggable\" in %s, or add these routes and kinds to its entry:\n    '%s' => array( 'file' => '%s', 'in' => %s ),\n  Without \"values\", a site that defines its own version takes every line value out. List the values its result feeds, or none with 'values' => array().",
+					$name,
+					$pluggable[ $name ],
+					implode( '; ', $seen ),
+					self::MODEL_FILE,
+					$name,
+					substr( $pluggable[ $name ], 0, (int) strrpos( $pluggable[ $name ], ':' ) ),
+					$this->php_list( $where )
+				);
+				continue;
+			}
+			$messages[] = sprintf(
+				"%s \"%s\" is written in %s. No traced request reached it there, and the model does not know it in those routes and kinds.\n  Add it to \"%s\" in %s, or add these routes and kinds to its entry:\n    '%s' => array( 'in' => %s ),\n  %s",
+				'hooks' === $group ? 'Hook' : 'Setting',
+				$name,
+				implode( '; ', $seen ),
+				$group,
+				self::MODEL_FILE,
+				$name,
+				$this->php_list( $where ),
+				self::VALUES_HELP
+			);
+		}
+		return $messages;
+	}
+
+	/**
+	 * The callback check, on the callbacks registered now: every WooCommerce callback on a hook the model knows, and
+	 * every WordPress callback on a known hook that can change a line value, matches a reviewed callback reviewed
+	 * for every value that hook can change. Callbacks the test environment defines are left out.
+	 *
+	 * @param string $seen Where the callbacks are registered, for messages, such as the request just served.
+	 * @return array<string, string> Messages keyed by hook, priority and callback, so repeated checks can be merged.
+	 */
+	public function callbacks( string $seen ): array {
+		global $wp_filter;
+		$matcher  = new CallbackMatcher( $this->model );
+		$messages = array();
+		foreach ( $wp_filter as $hook_name => $hook ) {
+			$hook_name = (string) $hook_name;
+			$values    = $this->hook_values( $hook_name );
+			if ( null === $values ) {
+				continue;
+			}
+			foreach ( $hook->callbacks as $priority => $callbacks ) {
+				foreach ( $callbacks as $callback ) {
+					list( $origin, $description, $definition ) = $this->describe_callback( $callback['function'] );
+					if ( 'woocommerce' !== $origin && ( 'WordPress' !== $origin || ! $values ) ) {
+						continue;
+					}
+					$unchanged = $matcher->unchanged( $hook_name, $priority, $callback['function'] );
+					$missing   = array_values( array_diff( $values, $unchanged ?? array() ) );
+					if ( null !== $unchanged && ! $missing ) {
+						continue;
+					}
+					$messages[ $hook_name . '|' . $priority . '|' . $description ] = sprintf(
+						"%s callback %s (defined at %s) on \"%s\" at priority %d %s; it was registered when %s.\n  Review it, and add it to \"callbacks\" in %s with the values it leaves unchanged:\n    array( 'hook' => '%s', 'priority' => %d, %s, 'unchanged' => %s ),\n  A method of an object is named by an \"object\" accessor where WooCommerce holds the object, such as 'WC()->cart' or 'wc_get_container()->get(Class)', and its \"method\". A closure is named by the \"closure\" accessor of the object it is bound to and the \"class\" whose method creates it. Leave out of \"unchanged\" any value the callback can change: then the hook's values are taken out on every store, as for a third-party callback.",
+						'woocommerce' === $origin ? 'WooCommerce' : 'WordPress',
+						$description,
+						$definition,
+						$hook_name,
+						$priority,
+						null === $unchanged ? 'matches no reviewed callback' : 'is not reviewed for ' . implode( ', ', $missing ),
+						$seen,
+						self::MODEL_FILE,
+						$hook_name,
+						$priority,
+						$this->identity_form( $callback['function'] ),
+						$this->php_list( $values )
+					);
+				}
+			}
+		}
+		return $messages;
+	}
+
+	/**
+	 * The registry check: every cart or cart-item registration in the Store API's extension registry, other than the
+	 * test environment's, is in the model.
+	 *
+	 * @param array $registrations Endpoint => namespace => registration, as ExtendSchema holds them.
+	 * @return string[]
+	 */
+	public function registry( array $registrations ): array {
+		$messages = array();
+		foreach ( array_keys( $this->model['registry']['endpoints'] ) as $endpoint ) {
+			foreach ( $registrations[ $endpoint ] ?? array() as $namespace => $registration ) {
+				$callbacks = array_filter( array( $registration['data_callback'] ?? null, $registration['schema_callback'] ?? null ) );
+				$origins   = array_map(
+					function ( $callback ) {
+						return $this->describe_callback( $callback )[0];
+					},
+					$callbacks
+				);
+				if ( $callbacks && ! array_diff( $origins, array( 'test' ) ) ) {
+					continue;
+				}
+				foreach ( $this->model['registry']['registrations'] as $known ) {
+					if ( $known['endpoint'] === $endpoint && $known['namespace'] === $namespace ) {
+						continue 2;
+					}
+				}
+				$messages[] = sprintf(
+					"WooCommerce registers data for the \"%s\" endpoint of the Store API's extension registry under the namespace \"%s\", and the model does not list it.\n  Add it to \"registry\" \"registrations\" in %s:\n    array( 'endpoint' => '%s', 'namespace' => '%s' ),\n  Its callbacks feed only the \"extensions\" field. If they come to feed a line value, list that value in the endpoint's entry under \"endpoints\".",
+					$endpoint,
+					$namespace,
+					self::MODEL_FILE,
+					$endpoint,
+					$namespace
+				);
+			}
+		}
+		return $messages;
+	}
+
+	/**
+	 * The deprecated-names check: every name WooCommerce's deprecated-hook handlers run in place of a hook the model
+	 * knows is in the model with that hook.
+	 *
+	 * @param array $maps Handler name => array of new hook => old name or names, as the handlers hold them.
+	 * @return string[]
+	 */
+	public function deprecated( array $maps ): array {
+		$messages = array();
+		foreach ( $maps as $handler => $map ) {
+			foreach ( $map as $new => $old_names ) {
+				if ( null === $this->hook_entry( (string) $new ) ) {
+					continue;
+				}
+				foreach ( (array) $old_names as $old ) {
+					if ( ( $this->model['deprecated'][ $old ] ?? null ) === $new ) {
+						continue;
+					}
+					$messages[] = sprintf(
+						"WooCommerce's %s handler runs the deprecated name \"%s\" in place of \"%s\", a hook the model knows, and the model does not list it with that hook.\n  Add it to \"deprecated\" in %s:\n    '%s' => '%s',\n  A callback on the deprecated name then takes out what a callback on \"%s\" would.",
+						$handler,
+						$old,
+						$new,
+						self::MODEL_FILE,
+						$old,
+						$new,
+						$new
+					);
+				}
+			}
+		}
+		return $messages;
+	}
+
+	/**
+	 * The product-class check: the classes WooCommerce's files declare that extend WC_Product, directly or not, are
+	 * exactly the model's product classes, and each reports the type the model gives it.
+	 *
+	 * @param array $declared Class => array{parent: string, where: string}, as SourceScanner::class_parents() finds them.
+	 * @return string[]
+	 */
+	public function product_classes( array $declared ): array {
+		$products = array();
+		foreach ( array_keys( $declared ) as $class ) {
+			$ancestor = $class;
+			for ( $depth = 0; isset( $declared[ $ancestor ] ) && $depth < 20; $depth++ ) {
+				$ancestor = $declared[ $ancestor ]['parent'];
+				if ( 'WC_Product' === $ancestor ) {
+					$products[ $class ] = $declared[ $class ]['where'];
+					break;
+				}
+			}
+		}
+
+		$messages = array();
+		foreach ( $products as $class => $where ) {
+			if ( isset( $this->model['product_classes'][ $class ] ) ) {
+				continue;
+			}
+			$type       = class_exists( $class ) ? ( new $class() )->get_type() : '<type>';
+			$messages[] = sprintf(
+				"WooCommerce declares the product class %s (%s), and the model does not list it.\n  Add it to \"product_classes\" in %s:\n    '%s' => '%s',\n  Lines and adds of products of this class are then predicted as WooCommerce's own: check that the client formulas hold for them.",
+				$class,
+				$where,
+				self::MODEL_FILE,
+				$class,
+				$type
+			);
+		}
+		foreach ( $this->model['product_classes'] as $class => $type ) {
+			if ( ! isset( $products[ $class ] ) ) {
+				$messages[] = sprintf( "The model lists the product class %s, which WooCommerce no longer declares.\n  Remove it from \"product_classes\" in %s.", $class, self::MODEL_FILE );
+			} elseif ( class_exists( $class ) && ( new $class() )->get_type() !== $type ) {
+				$messages[] = sprintf( "The product class %s reports the type \"%s\", and the model gives it \"%s\".\n  Set its type in \"product_classes\" in %s.", $class, ( new $class() )->get_type(), $type, self::MODEL_FILE );
+			}
+		}
+		return $messages;
+	}
+
+	/**
+	 * The model check: every entry names only values, kinds, routes and placeholders of the vocabulary, every reviewed
+	 * callback uses one identity form, and every deprecated name points to a hook in the model.
+	 *
+	 * @return string[]
+	 */
+	public function model(): array {
+		$model        = $this->model;
+		$values       = $model['values'];
+		$where        = array_merge( $model['routes'], array_keys( $model['kinds'] ) );
+		$messages     = array();
+		$bad          = function ( string $section, string $name, string $problem ) use ( &$messages ) {
+			$messages[] = sprintf( "In %s, \"%s\" entry \"%s\" %s.\n  Fix the entry. The check rejects entries it cannot read rather than skip them, so a mistake never keeps a value listed.", self::MODEL_FILE, $section, $name, $problem );
+		};
+		$check_values = function ( string $section, string $name, $names ) use ( $values, $bad ) {
+			if ( ! is_array( $names ) ) {
+				$bad( $section, $name, 'has values that are not a list' );
+				return;
+			}
+			foreach ( array_diff( $names, $values ) as $value ) {
+				$bad( $section, $name, sprintf( 'names the value "%s", which is not one of %s', $value, implode( ', ', $values ) ) );
+			}
+		};
+
+		foreach ( $model['kinds'] as $kind => $route ) {
+			if ( ! in_array( $route, $model['routes'], true ) ) {
+				$bad( 'kinds', $kind, sprintf( 'belongs to the route "%s", which is not in "routes"', $route ) );
+			}
+		}
+		foreach ( $model['formulas'] as $kind => $names ) {
+			if ( ! isset( $model['kinds'][ $kind ] ) ) {
+				$bad( 'formulas', $kind, 'is not a kind' );
+			}
+			$check_values( 'formulas', $kind, $names );
+		}
+		foreach ( array( 'hooks', 'settings', 'pluggable' ) as $section ) {
+			foreach ( $model[ $section ] as $name => $entry ) {
+				$name    = (string) $name;
+				$allowed = 'pluggable' === $section ? array( 'in', 'values', 'file' ) : array( 'in', 'values', 'every_setting' );
+				foreach ( array_diff( array_keys( $entry ), $allowed ) as $key ) {
+					$bad( $section, $name, sprintf( 'has the field "%s", which entries of this section do not have', $key ) );
+				}
+				if ( array_key_exists( 'values', $entry ) ) {
+					$check_values( $section, $name, $entry['values'] );
+				}
+				if ( ! empty( $entry['every_setting'] ) && array_key_exists( 'values', $entry ) ) {
+					$bad( $section, $name, 'applies to every setting and also states values; its values are those of the settings known in each kind' );
+				}
+				foreach ( (array) ( $entry['in'] ?? array() ) as $place ) {
+					if ( ! in_array( $place, $where, true ) ) {
+						$bad( $section, $name, sprintf( 'names "%s" in "in", which is neither a route nor a kind', $place ) );
+					}
+				}
+				preg_match_all( '/\{[^}]*\}/', $name, $placeholders );
+				foreach ( $placeholders[0] as $placeholder ) {
+					if ( ! isset( $model['placeholders'][ $placeholder ] ) ) {
+						$bad( $section, $name, sprintf( 'uses the placeholder "%s", which is not one of %s', $placeholder, implode( ', ', array_keys( $model['placeholders'] ) ) ) );
+					}
+				}
+				if ( 'pluggable' === $section && ( ! isset( $entry['file'] ) || ! is_file( WC_ABSPATH . $entry['file'] ) ) ) {
+					$bad( $section, $name, 'does not name the file of WooCommerce\'s definition' );
+				}
+			}
+		}
+		foreach ( $model['deprecated'] as $old => $new ) {
+			if ( ! isset( $model['hooks'][ $new ] ) ) {
+				$bad( 'deprecated', (string) $old, sprintf( 'stands in for "%s", which is not in "hooks"', $new ) );
+			}
+		}
+		foreach ( $model['callbacks'] as $index => $entry ) {
+			$name  = sprintf( '#%d (%s at %s)', $index, $entry['hook'] ?? '?', $entry['priority'] ?? '?' );
+			$forms = array_filter(
+				array(
+					isset( $entry['function'] ),
+					isset( $entry['object'] ) || isset( $entry['method'] ),
+					isset( $entry['closure'] ) || isset( $entry['class'] ),
+				)
+			);
+			if ( isset( $entry['object'] ) !== isset( $entry['method'] ) || isset( $entry['closure'] ) !== isset( $entry['class'] ) ) {
+				$forms[] = true;
+			}
+			if ( ! isset( $entry['hook'], $entry['priority'], $entry['unchanged'] ) || ! is_int( $entry['priority'] ) ) {
+				$bad( 'callbacks', $name, 'needs a hook, an integer priority and the values it leaves unchanged' );
+				continue;
+			}
+			if ( 1 !== count( $forms ) ) {
+				$bad( 'callbacks', $name, 'needs exactly one identity: a "function"; an "object" accessor and a "method"; or a "closure" accessor and a "class"' );
+			}
+			$accessor = $entry['object'] ?? ( $entry['closure'] ?? null );
+			if ( null !== $accessor && ! CallbackMatcher::is_accessor( $accessor ) ) {
+				$bad( 'callbacks', $name, sprintf( 'names the accessor "%s", which is not one of CallbackMatcher\'s', $accessor ) );
+			}
+			$check_values( 'callbacks', $name, $entry['unchanged'] );
+			if ( null === $this->hook_values( $entry['hook'] ) ) {
+				$bad( 'callbacks', $name, 'is on a hook the model does not know' );
+			}
+		}
+		foreach ( $model['product_classes'] as $class => $type ) {
+			if ( ! is_string( $type ) || '' === $type ) {
+				$bad( 'product_classes', (string) $class, 'needs the product type it reports' );
+			}
+		}
+		foreach ( $model['registry']['endpoints'] as $endpoint => $names ) {
+			if ( ! in_array( $endpoint, array( 'cart', 'cart-item' ), true ) ) {
+				$bad( 'registry', (string) $endpoint, 'is not a cart endpoint of the extension registry' );
+			}
+			$check_values( 'registry', (string) $endpoint, $names );
+		}
+		foreach ( $model['registry']['registrations'] as $index => $registration ) {
+			if ( ! isset( $registration['endpoint'], $registration['namespace'], $model['registry']['endpoints'][ $registration['endpoint'] ] ) ) {
+				$bad( 'registry', 'registration #' . $index, 'needs an endpoint of "endpoints" and a namespace' );
+			}
+		}
+		return $messages;
+	}
+
+	/**
+	 * The entry for a hook name, through its own entry or, for a deprecated name, the hook it stands in for.
+	 *
+	 * @param string $hook Hook name.
+	 * @return array|null
+	 */
+	private function hook_entry( string $hook ): ?array {
+		$entry = $this->reader->hook_entry( $this->model, $hook );
+		if ( null === $entry && isset( $this->model['deprecated'][ $hook ] ) ) {
+			$entry = $this->reader->hook_entry( $this->model, $this->model['deprecated'][ $hook ] );
+		}
+		return $entry;
+	}
+
+	/**
+	 * The values the callbacks of a hook name can change, in any kind, or null when the model does not know it.
+	 *
+	 * @param string $hook Hook name.
+	 * @return string[]|null
+	 */
+	private function hook_values( string $hook ): ?array {
+		$values = null;
+		$entry  = $this->hook_entry( $hook );
+		if ( null !== $entry ) {
+			if ( ! empty( $entry['every_setting'] ) ) {
+				$values = array();
+				foreach ( $this->model['settings'] as $setting ) {
+					$values = array_merge( $values, $this->reader->values_of( $this->model, $setting ) );
+				}
+			} else {
+				$values = $this->reader->values_of( $this->model, $entry );
+			}
+		}
+		$setting = $this->reader->setting_of_hook( $hook );
+		if ( null !== $setting ) {
+			$setting_entry = $this->reader->setting_entry( $this->model, $setting );
+			if ( null !== $setting_entry ) {
+				$values = array_merge( $values ?? array(), $this->reader->values_of( $this->model, $setting_entry ) );
+			}
+		}
+		return null === $values ? null : array_values( array_intersect( $this->model['values'], $values ) );
+	}
+
+	/**
+	 * Whether an entry takes part where a traced context ran: its kind, its route, or for a batch envelope, the batch
+	 * route and every kind it carries.
+	 *
+	 * @param array|null $entry   Entry, or null.
+	 * @param array      $context Context.
+	 * @return bool
+	 */
+	private function knows( ?array $entry, array $context ): bool {
+		if ( null === $entry ) {
+			return false;
+		}
+		foreach ( $this->places( $context ) as $place ) {
+			if ( ! $this->reader->takes_part( $this->model, $entry, $place ) ) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	/**
+	 * The routes and kinds a context stands for.
+	 *
+	 * @param array $context Context.
+	 * @return string[]
+	 */
+	private function places( array $context ): array {
+		if ( null !== $context['kind'] ) {
+			return array( $context['kind'] );
+		}
+		return array_merge( array( $context['route'] ), $context['kinds'] );
+	}
+
+	/**
+	 * A context in words, such as "cart/update-item (update)".
+	 *
+	 * @param array $context Context.
+	 * @return string
+	 */
+	private function describe_context( array $context ): string {
+		if ( null !== $context['kind'] ) {
+			return sprintf( '%s (%s)', $context['route'], $context['kind'] );
+		}
+		return $context['kinds'] ? sprintf( '%s (carrying %s)', $context['route'], implode( ', ', $context['kinds'] ) ) : $context['route'];
+	}
+
+	/**
+	 * Who defines a callback, how to name it, and where it is defined.
+	 *
+	 * @param mixed $callback Callback.
+	 * @return string[] Origin ("woocommerce", "WordPress", "test" or "other"), description, definition.
+	 */
+	private function describe_callback( $callback ): array {
+		$reflection = null;
+		try {
+			if ( is_string( $callback ) ) {
+				$description = $callback;
+				$reflection  = false !== strpos( $callback, '::' ) ? new \ReflectionMethod( $callback ) : new \ReflectionFunction( $callback );
+			} elseif ( $callback instanceof \Closure ) {
+				$reflection  = new \ReflectionFunction( $callback );
+				$bound       = $reflection->getClosureThis();
+				$description = sprintf( 'closure bound to %s', $bound ? get_class( $bound ) : 'nothing' );
+			} elseif ( is_array( $callback ) && isset( $callback[0], $callback[1] ) ) {
+				$description = is_object( $callback[0] ) ? get_class( $callback[0] ) . '->' . $callback[1] : $callback[0] . '::' . $callback[1];
+				$reflection  = new \ReflectionMethod( $callback[0], $callback[1] );
+			} elseif ( is_object( $callback ) ) {
+				$description = get_class( $callback ) . '->__invoke';
+				$reflection  = new \ReflectionMethod( $callback, '__invoke' );
+			} else {
+				return array( 'other', 'unknown callback', 'unknown' );
+			}
+		} catch ( \ReflectionException $error ) {
+			return array( 'other', $description ?? 'unknown callback', 'unknown' );
+		}
+		$file = (string) $reflection->getFileName();
+		if ( '' === $file ) {
+			return array( 'woocommerce', $description, 'PHP' );
+		}
+		$definition = $this->scanner->relative( $file ) . ':' . $reflection->getStartLine();
+		$root       = trailingslashit( WC_ABSPATH );
+		if ( 0 === strpos( $file, $root ) ) {
+			return array( 0 === strpos( $file, $root . 'tests/' ) ? 'test' : 'woocommerce', $description, $definition );
+		}
+		if ( 0 === strpos( $file, ABSPATH . WPINC ) || 0 === strpos( $file, ABSPATH . 'wp-admin' ) ) {
+			return array( 'wordpress', $description, $definition );
+		}
+		$tests = getenv( 'WP_TESTS_DIR' );
+		return array( $tests && 0 === strpos( $file, (string) $tests ) ? 'test' : 'other', $description, $definition );
+	}
+
+	/**
+	 * The identity form a message proposes for a callback.
+	 *
+	 * @param mixed $callback Callback.
+	 * @return string
+	 */
+	private function identity_form( $callback ): string {
+		if ( is_string( $callback ) ) {
+			return sprintf( "'function' => '%s'", $callback );
+		}
+		if ( is_array( $callback ) && isset( $callback[0], $callback[1] ) && is_string( $callback[0] ) ) {
+			return sprintf( "'function' => '%s::%s'", $callback[0], $callback[1] );
+		}
+		if ( is_array( $callback ) && isset( $callback[0], $callback[1] ) ) {
+			return sprintf( "'object' => '<accessor of the %s object>', 'method' => '%s'", get_class( $callback[0] ), $callback[1] );
+		}
+		if ( $callback instanceof \Closure ) {
+			$reflection = new \ReflectionFunction( $callback );
+			$bound      = $reflection->getClosureThis();
+			$scope      = $reflection->getClosureScopeClass();
+			return sprintf( "'closure' => '<accessor of the %s object>', 'class' => '%s'", $bound ? get_class( $bound ) : 'bound', $scope ? $scope->getName() : '' );
+		}
+		return "'function' => '<name>'";
+	}
+
+	/**
+	 * A PHP array literal of strings.
+	 *
+	 * @param string[] $names Strings.
+	 * @return string
+	 */
+	private function php_list( array $names ): string {
+		return $names ? "array( '" . implode( "', '", $names ) . "' )" : 'array()';
+	}
+}
