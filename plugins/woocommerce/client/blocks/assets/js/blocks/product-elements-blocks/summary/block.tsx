@@ -11,6 +11,7 @@ import {
 	useInnerBlockLayoutContext,
 	useProductDataContext,
 } from '@woocommerce/shared-context';
+import { useStyleProps } from '@woocommerce/base-hooks';
 import { withProductDataContext } from '@woocommerce/shared-hocs';
 import { ProductEntityResponse } from '@woocommerce/entities';
 
@@ -55,6 +56,7 @@ const getSource = (
 
 const Block = ( props: BlockProps ): JSX.Element | null => {
 	const {
+		className,
 		showDescriptionIfEmpty: showDescriptionIfEmptyAttr,
 		summaryLength: summaryLengthAttr,
 		showLink: showLinkAttr,
@@ -69,6 +71,9 @@ const Block = ( props: BlockProps ): JSX.Element | null => {
 		product: productEntity,
 		isAdmin,
 	} );
+	// In the editor, the block wrapper is the styled summary element, as on
+	// the store, so the content inside it gets no classes or styles of its own.
+	const styleProps = useStyleProps( isAdmin ? {} : props );
 
 	// The attributes of this block have been updated. There's migration
 	// implemented with Deprecation API but it doesn't have an effect
@@ -94,9 +99,14 @@ const Block = ( props: BlockProps ): JSX.Element | null => {
 	const source = product ? getSource( product, showDescriptionIfEmpty ) : '';
 	const maxLength = summaryLength || Infinity;
 
+	const summaryClassName = isAdmin
+		? undefined
+		: 'wc-block-components-product-summary';
+	const ownClassName = isAdmin ? undefined : className;
+
 	if ( isDescendentOfSingleProductTemplate ) {
 		return (
-			<div>
+			<div className={ summaryClassName }>
 				<p>
 					{ __(
 						'This block displays the product summary and all its customizations.',
@@ -110,7 +120,7 @@ const Block = ( props: BlockProps ): JSX.Element | null => {
 	if ( ! product ) {
 		return (
 			<div
-				className={ clsx( {
+				className={ clsx( ownClassName, summaryClassName, {
 					'wp-block-woocommerce-product-summary':
 						isDescendantOfAllProducts,
 					[ `${ parentClassName }__product-summary` ]:
@@ -122,7 +132,7 @@ const Block = ( props: BlockProps ): JSX.Element | null => {
 
 	if ( ! source ) {
 		return isDescendantOfAllProducts ? null : (
-			<div>
+			<div className={ summaryClassName }>
 				<p>{ __( 'No product summary to show.', 'woocommerce' ) }</p>
 			</div>
 		);
@@ -131,15 +141,21 @@ const Block = ( props: BlockProps ): JSX.Element | null => {
 	return (
 		<>
 			<Summary
-				className={ clsx( {
-					'wp-block-woocommerce-product-summary':
-						isDescendantOfAllProducts,
-					[ `${ parentClassName }__product-summary` ]:
-						parentClassName,
-				} ) }
+				className={ clsx(
+					ownClassName,
+					styleProps.className,
+					summaryClassName,
+					{
+						'wp-block-woocommerce-product-summary':
+							isDescendantOfAllProducts,
+						[ `${ parentClassName }__product-summary` ]:
+							parentClassName,
+					}
+				) }
 				source={ source }
 				maxLength={ maxLength }
 				countType={ blocksConfig.wordCountType || 'words' }
+				style={ styleProps.style }
 			/>
 			{ isDescendantOfAllProducts &&
 			showLink &&
