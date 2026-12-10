@@ -127,7 +127,6 @@ class Html2Text {
 	public static function nbsp_codes(): array {
 		return array(
 			"\xc2\xa0",
-			"\u00a0",
 		);
 	}
 
@@ -139,7 +138,6 @@ class Html2Text {
 	public static function zwnj_codes(): array {
 		return array(
 			"\xe2\x80\x8c",
-			"\u200c",
 		);
 	}
 
@@ -150,6 +148,10 @@ class Html2Text {
 	 * @return string The fixed text.
 	 */
 	public static function process_whitespace_newlines( string $text ): string {
+
+		// Keep zero-width non-joiners only between two visible characters, where they join letters.
+		$result = preg_replace( '/(?<![^\s\x{200C}])\x{200C}|\x{200C}(?![^\s\x{200C}])/u', '', $text );
+		$text   = null !== $result ? $result : $text;
 
 		// Remove excess spaces around tabs.
 		$result = preg_replace( '/ *\t */im', "\t", $text );
@@ -292,20 +294,14 @@ class Html2Text {
 	/**
 	 * Replace any special characters with simple text versions
 	 *
-	 * This prevents output issues:
-	 * - Convert non-breaking spaces to regular spaces; and
-	 * - Convert zero-width non-joiners to '' (nothing).
-	 *
-	 * This is to match our goal of rendering documents as they would be rendered
-	 * by a browser.
+	 * Convert non-breaking spaces to regular spaces to prevent output issues.
+	 * Zero-width non-joiners are kept: some scripts, such as Persian, need them to spell words.
 	 *
 	 * @param string $text The text to process.
 	 * @return string The processed text.
 	 */
 	private static function render_text( string $text ): string {
-		$text = str_replace( self::nbsp_codes(), ' ', $text );
-		$text = str_replace( self::zwnj_codes(), '', $text );
-		return $text;
+		return str_replace( self::nbsp_codes(), ' ', $text );
 	}
 
 	/**
