@@ -1,7 +1,7 @@
 {
 	"name": "woocommerce/products-query",
 	"label": "Query products",
-	"description": "Find products by ID or common catalog filters.",
+	"description": "Find products by ID or catalog filters. When listing products, total and total_pages might include matches you cannot read. To list all readable products, request the next page while page < total_pages, even if the current page is empty.",
 	"input_schema": {
 		"type": "object",
 		"properties": {
@@ -504,9 +504,29 @@
 						"short_description": {
 							"type": "string"
 						},
+						"featured_image": {
+							"type": "object",
+							"properties": {
+								"id": {
+									"type": "integer"
+								},
+								"src": {
+									"type": "string",
+									"format": "uri"
+								},
+								"name": {
+									"type": "string"
+								},
+								"alt": {
+									"type": "string"
+								}
+							},
+							"additionalProperties": false,
+							"description": "Featured image. Omitted when none is set."
+						},
 						"images": {
 							"type": "array",
-							"description": "Featured image first, then the gallery.",
+							"description": "Gallery images in stored order.",
 							"items": {
 								"type": "object",
 								"properties": {

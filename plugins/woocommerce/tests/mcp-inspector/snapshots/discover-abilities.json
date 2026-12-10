@@ -27,7 +27,7 @@
 	{
 		"name": "woocommerce/order-create",
 		"label": "Create order",
-		"description": "Create an order, as the order screen does, for example for a phone order. Without customer_id, the order is a guest order. Without status, the order gets the default status of the store, which is pending payment unless an extension changes it. A processing, on-hold or completed status reduces the stock of the products and sends the order emails to the store and the customer, so confirm the status before you send it."
+		"description": "Create an order, as the order screen does, for example for a phone order. Without customer_id, the order is a guest order. payment_method records how the order was paid, for example by bank transfer, and charges nothing. Without status, the order gets the default status of the store, which is pending payment unless an extension changes it. A processing, on-hold or completed status reduces the stock of the products and sends the order emails to the store and the customer, so confirm the status before you send it."
 	},
 	{
 		"name": "woocommerce/order-notes-query",
@@ -47,7 +47,7 @@
 	{
 		"name": "woocommerce/order-send-email",
 		"label": "Send order email",
-		"description": "Send an order email to the customer again."
+		"description": "Send an order email again. A customer email goes to the billing email of the order, and a store email goes to the recipients set in the email settings."
 	},
 	{
 		"name": "woocommerce/order-delete",
@@ -57,7 +57,7 @@
 	{
 		"name": "woocommerce/order-update",
 		"label": "Update order",
-		"description": "Update the addresses, customer note, product lines and shipping lines of an order. Fields that are not sent keep their value. Changing lines recalculates the totals and needs an order status that allows editing. Use the woocommerce/order-update-status ability to change the status."
+		"description": "Update the addresses, customer note, payment method, product lines and shipping lines of an order. Setting the payment method charges nothing, and a later refund through the gateway goes to the new one. Fields that are not sent keep their value. Changing lines recalculates the totals and needs an order status that allows editing. Use the woocommerce/order-update-status ability to change the status."
 	},
 	{
 		"name": "woocommerce/order-update-status",
@@ -77,7 +77,7 @@
 	{
 		"name": "woocommerce/products-query",
 		"label": "Query products",
-		"description": "Find products by ID or common catalog filters."
+		"description": "Find products by ID or catalog filters. When listing products, total and total_pages might include matches you cannot read. To list all readable products, request the next page while page < total_pages, even if the current page is empty."
 	},
 	{
 		"name": "woocommerce/product-terms-query",
@@ -133,6 +133,16 @@
 		"name": "woocommerce/product-update",
 		"label": "Update product",
 		"description": "Update an existing product using supported catalog fields."
+	},
+	{
+		"name": "woocommerce/get-agent-readiness",
+		"label": "Get agent readiness",
+		"description": "Read the last agent readiness check: store settings and pages that keep AI shopping agents from finding or buying products, and product problems per channel (ChatGPT, Google, Copilot), each with why it matters and what to change. Store settings are read now; product results come from the last background check."
+	},
+	{
+		"name": "woocommerce/run-agent-readiness-check",
+		"label": "Run agent readiness check",
+		"description": "Check one product again now, after fixing it, and get its failing checks and status per channel. Without a product id, queue a check of the whole store in the background; read the result with woocommerce/get-agent-readiness once scan_pending is false. When scan_stalled is true, scheduled actions are not running on the store and the check waits for them."
 	},
 	{
 		"name": "woocommerce/shipping-zones-query",

@@ -41,7 +41,7 @@ describe( ABILITY, () => {
 		refused(
 			ABILITY,
 			{ id, email: 'completed' },
-			/only applies to an order with that status/
+			/The completed email only applies to an order with the status completed, and this order has the "processing" status/
 		) );
 
 	test( 'refuses an email type outside its list', () =>

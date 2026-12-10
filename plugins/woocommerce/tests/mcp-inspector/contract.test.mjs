@@ -28,8 +28,8 @@ const CONCURRENCY = Number( process.env.MCP_INSPECTOR_CONCURRENCY ?? 4 );
 const TOKEN_BUDGET = 3000;
 // Variations, terms and images take the product writes past the budget.
 const TOKEN_BUDGET_EXCEPTIONS = {
-	'woocommerce/product-create': 6000,
-	'woocommerce/product-update': 6000,
+	'woocommerce/product-create': 6500,
+	'woocommerce/product-update': 6500,
 };
 
 // Abilities still without a file in `abilities/`. The list only shrinks: an ability that gains one fails until it is removed here.

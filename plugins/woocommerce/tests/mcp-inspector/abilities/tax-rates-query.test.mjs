@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { before, describe, test } from 'node:test';
-import { execute } from '../lib/abilities.mjs';
+import { execute, refused } from '../lib/abilities.mjs';
 import { seed } from '../lib/fixtures.mjs';
 
 const ABILITY = 'woocommerce/tax-rates-query';
@@ -55,6 +55,13 @@ describe( ABILITY, () => {
 			[ rates.standard, rates.everywhere ].sort()
 		);
 	} );
+
+	test( 'refuses an unknown class', () =>
+		refused(
+			ABILITY,
+			{ class: 'mcp-unknown' },
+			/There is no tax class mcp-unknown\. Use one of: standard, /
+		) );
 
 	test( 'includes the rates for every country in a country filter', async () => {
 		assert.deepEqual(

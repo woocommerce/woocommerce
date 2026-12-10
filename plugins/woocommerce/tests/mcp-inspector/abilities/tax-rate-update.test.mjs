@@ -58,6 +58,9 @@ describe( ABILITY, () => {
 	test( 'refuses a state the country does not have', () =>
 		refused( ABILITY, { id, state: 'ZZ' }, /"ZZ" is not a state of US/ ) );
 
+	test( 'refuses a call without a change', () =>
+		refused( ABILITY, { id }, /No change was sent/ ) );
+
 	test( 'refuses an unknown rate', () =>
 		refused(
 			ABILITY,

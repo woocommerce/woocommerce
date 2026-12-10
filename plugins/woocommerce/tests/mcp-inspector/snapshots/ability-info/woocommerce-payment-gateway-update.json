@@ -68,7 +68,7 @@
 	"meta": {
 		"annotations": {
 			"readonly": false,
-			"destructive": false,
+			"destructive": true,
 			"idempotent": true
 		},
 		"show_in_rest": true,

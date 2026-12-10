@@ -76,7 +76,13 @@ describe( ABILITY, () => {
 			/future publication date/
 		) );
 
-	// The permission check reads the coupon, so an unknown ID reads as a permission error.
+	test( 'refuses a call without a change', () =>
+		refused( ABILITY, { id }, /No change was sent/ ) );
+
 	test( 'refuses an unknown coupon', () =>
-		refused( ABILITY, { id: 999999999, amount: '1' }, /permission/i ) );
+		refused(
+			ABILITY,
+			{ id: 999999999, amount: '1' },
+			/Coupon 999999999 does not exist/
+		) );
 } );

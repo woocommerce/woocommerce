@@ -1,7 +1,7 @@
 {
 	"name": "woocommerce/order-create",
 	"label": "Create order",
-	"description": "Create an order, as the order screen does, for example for a phone order. Without customer_id, the order is a guest order. Without status, the order gets the default status of the store, which is pending payment unless an extension changes it. A processing, on-hold or completed status reduces the stock of the products and sends the order emails to the store and the customer, so confirm the status before you send it.",
+	"description": "Create an order, as the order screen does, for example for a phone order. Without customer_id, the order is a guest order. payment_method records how the order was paid, for example by bank transfer, and charges nothing. Without status, the order gets the default status of the store, which is pending payment unless an extension changes it. A processing, on-hold or completed status reduces the stock of the products and sends the order emails to the store and the customer, so confirm the status before you send it.",
 	"input_schema": {
 		"type": "object",
 		"properties": {
@@ -103,6 +103,10 @@
 			},
 			"customer_note": {
 				"type": "string"
+			},
+			"payment_method": {
+				"type": "string",
+				"description": "ID of an enabled payment gateway, such as bacs or cheque, to record how the order was paid. Sets the payment method title from the gateway. Nothing is charged. Use the woocommerce/payment-gateways-query ability to list the gateways."
 			},
 			"line_items": {
 				"type": "array",

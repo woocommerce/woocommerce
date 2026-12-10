@@ -11,7 +11,7 @@
 			},
 			"type": {
 				"type": "string",
-				"description": "Product type, from the product types that WooCommerce and extensions register. Fields each type takes. simple: name, sku, global_unique_id, description, short_description, status, categories, tags, brands, images, catalog_visibility, featured, virtual, downloadable, weight, dimensions, shipping_class, regular_price, sale_price, date_on_sale_from, date_on_sale_to, tax_status, manage_stock, stock_quantity, stock_status, sold_individually; grouped: name, sku, global_unique_id, description, short_description, status, categories, tags, brands, images, catalog_visibility, featured, grouped_products; external: name, sku, global_unique_id, description, short_description, status, categories, tags, brands, images, catalog_visibility, featured, regular_price, sale_price, date_on_sale_from, date_on_sale_to, tax_status, external_url, button_text; variable: name, sku, global_unique_id, description, short_description, status, categories, tags, brands, images, catalog_visibility, featured, attributes, variations, tax_status, sold_individually, weight, dimensions, shipping_class, manage_stock, stock_quantity; variation: sku, global_unique_id, description, status, virtual, downloadable, regular_price, sale_price, manage_stock, stock_quantity, stock_status. Changing the type of a variable product deletes all its variations for good. Only a change between two variable types can keep them, when the extension that owns one of the types says so. A variation cannot change its type.",
+				"description": "Product type, from the product types that WooCommerce and extensions register. Fields each type takes. simple: name, sku, global_unique_id, description, short_description, status, categories, tags, brands, featured_image_id, images, catalog_visibility, featured, virtual, downloadable, weight, dimensions, shipping_class, regular_price, sale_price, date_on_sale_from, date_on_sale_to, tax_status, manage_stock, stock_quantity, stock_status, sold_individually; grouped: name, sku, global_unique_id, description, short_description, status, categories, tags, brands, featured_image_id, images, catalog_visibility, featured, grouped_products; external: name, sku, global_unique_id, description, short_description, status, categories, tags, brands, featured_image_id, images, catalog_visibility, featured, regular_price, sale_price, date_on_sale_from, date_on_sale_to, tax_status, external_url, button_text; variable: name, sku, global_unique_id, description, short_description, status, categories, tags, brands, featured_image_id, images, catalog_visibility, featured, attributes, variations, tax_status, sold_individually, weight, dimensions, shipping_class, manage_stock, stock_quantity; variation: sku, global_unique_id, description, status, virtual, downloadable, regular_price, sale_price, manage_stock, stock_quantity, stock_status. Changing the type of a variable product deletes all its variations for good. Only a change between two variable types can keep them, when the extension that owns one of the types says so. A variation cannot change its type.",
 				"enum": [
 					"simple",
 					"grouped",
@@ -282,9 +282,14 @@
 					"minimum": 1
 				}
 			},
+			"featured_image_id": {
+				"type": "integer",
+				"description": "Featured image attachment ID. Set to 0 to clear it. Omit to keep it. Applies to: simple, grouped, external, variable.",
+				"minimum": 0
+			},
 			"images": {
 				"type": "array",
-				"description": "Image attachment IDs, replacing the current ones. The first is the featured image. Applies to: simple, grouped, external, variable.",
+				"description": "Gallery image attachment IDs in display order. Replaces the gallery. Use an empty list to clear it. Applies to: simple, grouped, external, variable.",
 				"items": {
 					"type": "integer",
 					"minimum": 1
@@ -754,9 +759,29 @@
 					"short_description": {
 						"type": "string"
 					},
+					"featured_image": {
+						"type": "object",
+						"properties": {
+							"id": {
+								"type": "integer"
+							},
+							"src": {
+								"type": "string",
+								"format": "uri"
+							},
+							"name": {
+								"type": "string"
+							},
+							"alt": {
+								"type": "string"
+							}
+						},
+						"additionalProperties": false,
+						"description": "Featured image. Omitted when none is set."
+					},
 					"images": {
 						"type": "array",
-						"description": "Featured image first, then the gallery.",
+						"description": "Gallery images in stored order.",
 						"items": {
 							"type": "object",
 							"properties": {
@@ -1255,9 +1280,29 @@
 						"short_description": {
 							"type": "string"
 						},
+						"featured_image": {
+							"type": "object",
+							"properties": {
+								"id": {
+									"type": "integer"
+								},
+								"src": {
+									"type": "string",
+									"format": "uri"
+								},
+								"name": {
+									"type": "string"
+								},
+								"alt": {
+									"type": "string"
+								}
+							},
+							"additionalProperties": false,
+							"description": "Featured image. Omitted when none is set."
+						},
 						"images": {
 							"type": "array",
-							"description": "Featured image first, then the gallery.",
+							"description": "Gallery images in stored order.",
 							"items": {
 								"type": "object",
 								"properties": {

@@ -21,6 +21,7 @@
 			},
 			"class": {
 				"type": "string",
+				"minLength": 1,
 				"description": "Tax class slug; standard for the standard rates."
 			},
 			"page": {

@@ -1,7 +1,7 @@
 {
 	"name": "woocommerce/order-update",
 	"label": "Update order",
-	"description": "Update the addresses, customer note, product lines and shipping lines of an order. Fields that are not sent keep their value. Changing lines recalculates the totals and needs an order status that allows editing. Use the woocommerce/order-update-status ability to change the status.",
+	"description": "Update the addresses, customer note, payment method, product lines and shipping lines of an order. Setting the payment method charges nothing, and a later refund through the gateway goes to the new one. Fields that are not sent keep their value. Changing lines recalculates the totals and needs an order status that allows editing. Use the woocommerce/order-update-status ability to change the status.",
 	"input_schema": {
 		"type": "object",
 		"properties": {
@@ -90,6 +90,10 @@
 			},
 			"customer_note": {
 				"type": "string"
+			},
+			"payment_method": {
+				"type": "string",
+				"description": "ID of an enabled payment gateway, such as bacs or cheque, to record how the order was paid. Sets the payment method title from the gateway. Nothing is charged. Use the woocommerce/payment-gateways-query ability to list the gateways."
 			},
 			"line_items": {
 				"type": "array",

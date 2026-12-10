@@ -1,7 +1,7 @@
 {
 	"name": "woocommerce/order-send-email",
 	"label": "Send order email",
-	"description": "Send an order email to the customer again.",
+	"description": "Send an order email again. A customer email goes to the billing email of the order, and a store email goes to the recipients set in the email settings.",
 	"input_schema": {
 		"type": "object",
 		"properties": {
@@ -11,7 +11,7 @@
 			},
 			"email": {
 				"type": "string",
-				"description": "A status email needs the order to have that status.",
+				"description": "The email to send, from the emails of WooCommerce and extensions. An email is refused for an order without one of its statuses. invoice: The order details, with a payment link while the order is pending. Statuses: any. processing: Tells the customer that the order is being processed. Statuses: processing. completed: Tells the customer that the order is complete. Statuses: completed.",
 				"enum": [
 					"invoice",
 					"processing",

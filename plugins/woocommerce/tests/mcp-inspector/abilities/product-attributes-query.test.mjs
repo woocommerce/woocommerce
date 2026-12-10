@@ -49,6 +49,16 @@ describe( ABILITY, () => {
 		);
 	} );
 
+	test( 'searches the taxonomy name, but not for its pa_ prefix alone', async () => {
+		const idsFor = async ( search ) =>
+			( await execute( ABILITY, { search } ) ).attributes.map(
+				( attribute ) => attribute.id
+			);
+
+		assert.deepEqual( await idsFor( 'pa_mcp-fin' ), [ id ] );
+		assert.equal( ( await idsFor( 'pa_' ) ).includes( id ), false );
+	} );
+
 	test( 'limits the terms of each attribute', async () => {
 		const [ none ] = (
 			await execute( ABILITY, {
