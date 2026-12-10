@@ -531,6 +531,190 @@ class WC_Payment_Gateways_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should keep every gateway listed when several share the same saved order number.
+	 */
+	public function test_init_keeps_all_gateways_when_saved_order_numbers_collide(): void {
+		update_option(
+			'woocommerce_gateway_order',
+			array(
+				WC_Gateway_BACS::ID   => 0,
+				WC_Gateway_Cheque::ID => 0,
+				WC_Gateway_COD::ID    => 0,
+			)
+		);
+
+		$sut = new WC_Payment_Gateways();
+
+		$gateway_ids = array_map(
+			static function ( $gateway ) {
+				return $gateway->id;
+			},
+			array_values( $sut->payment_gateways )
+		);
+
+		$this->assertContains( WC_Gateway_BACS::ID, $gateway_ids, 'Direct bank transfer should not be overwritten.' );
+		$this->assertContains( WC_Gateway_Cheque::ID, $gateway_ids, 'Check payments should not be overwritten.' );
+		$this->assertContains( WC_Gateway_COD::ID, $gateway_ids, 'Cash on delivery should not be overwritten.' );
+		$this->assertSame(
+			array( WC_Gateway_BACS::ID, WC_Gateway_Cheque::ID, WC_Gateway_COD::ID ),
+			array_slice( $gateway_ids, 0, 3 ),
+			'Gateways with the same saved position should follow the option key order.'
+		);
+	}
+
+	/**
+	 * @testdox Should sort gateways by saved position, then by option key order for ties.
+	 */
+	public function test_init_sorts_by_saved_position_then_option_key_order(): void {
+		update_option(
+			'woocommerce_gateway_order',
+			array(
+				WC_Gateway_Cheque::ID => 0,
+				WC_Gateway_BACS::ID   => 0,
+				WC_Gateway_COD::ID    => 1,
+			)
+		);
+
+		$sut = new WC_Payment_Gateways();
+		$ids = wp_list_pluck( $sut->payment_gateways, 'id' );
+		$this->assertSame( array( WC_Gateway_Cheque::ID, WC_Gateway_BACS::ID, WC_Gateway_COD::ID ), array_slice( $ids, 0, 3 ), 'Tied gateways follow the option key order.' );
+
+		update_option(
+			'woocommerce_gateway_order',
+			array(
+				WC_Gateway_BACS::ID   => 2,
+				WC_Gateway_Cheque::ID => 0,
+				WC_Gateway_COD::ID    => 1,
+			)
+		);
+
+		$sut = new WC_Payment_Gateways();
+		$ids = wp_list_pluck( $sut->payment_gateways, 'id' );
+		$this->assertSame( array( WC_Gateway_Cheque::ID, WC_Gateway_COD::ID, WC_Gateway_BACS::ID ), array_slice( $ids, 0, 3 ), 'Distinct positions are respected.' );
+
+		update_option( 'woocommerce_gateway_order', array( WC_Gateway_COD::ID => 999 ) );
+
+		$sut = new WC_Payment_Gateways();
+		$ids = wp_list_pluck( $sut->payment_gateways, 'id' );
+		$this->assertSame( array( WC_Gateway_COD::ID, WC_Gateway_BACS::ID, WC_Gateway_Cheque::ID ), array_slice( $ids, 0, 3 ), 'A saved gateway sorts before an unsaved one at the same position.' );
+	}
+
+	/**
+	 * @testdox Should not duplicate gateways when init is called twice.
+	 */
+	public function test_init_called_twice_does_not_duplicate_gateways(): void {
+		update_option(
+			'woocommerce_gateway_order',
+			array(
+				WC_Gateway_BACS::ID   => 0,
+				WC_Gateway_Cheque::ID => 0,
+			)
+		);
+
+		$sut = new WC_Payment_Gateways();
+		$sut->init();
+		$first = wp_list_pluck( $sut->payment_gateways, 'id' );
+
+		update_option(
+			'woocommerce_gateway_order',
+			array(
+				WC_Gateway_Cheque::ID => 0,
+				WC_Gateway_COD::ID    => 1,
+				WC_Gateway_BACS::ID   => 2,
+			)
+		);
+		$sut->init();
+		$second = wp_list_pluck( $sut->payment_gateways, 'id' );
+
+		$this->assertSame( array( WC_Gateway_Cheque::ID, WC_Gateway_COD::ID, WC_Gateway_BACS::ID ), array_slice( $second, 0, 3 ), 'The second init should apply the new order.' );
+		$this->assertEqualsCanonicalizing( $first, $second, 'The second init should list the same gateways.' );
+		$this->assertSame( count( array_unique( $second ) ), count( $second ), 'No gateway should be listed twice.' );
+	}
+
+	/**
+	 * @testdox Should keep every gateway, in option key order, when several are saved at the maximum integer position.
+	 */
+	public function test_init_keeps_all_gateways_when_saved_at_max_int(): void {
+		update_option(
+			'woocommerce_gateway_order',
+			array(
+				WC_Gateway_BACS::ID   => PHP_INT_MAX,
+				WC_Gateway_Cheque::ID => PHP_INT_MAX,
+				WC_Gateway_COD::ID    => PHP_INT_MAX,
+			)
+		);
+
+		$sut = new WC_Payment_Gateways();
+
+		$gateway_ids = array_map(
+			static function ( $gateway ) {
+				return $gateway->id;
+			},
+			array_values( $sut->payment_gateways )
+		);
+
+		$this->assertContains( WC_Gateway_BACS::ID, $gateway_ids );
+		$this->assertContains( WC_Gateway_Cheque::ID, $gateway_ids );
+		$this->assertContains( WC_Gateway_COD::ID, $gateway_ids );
+		$this->assertSame(
+			array( WC_Gateway_BACS::ID, WC_Gateway_Cheque::ID, WC_Gateway_COD::ID ),
+			array_values( array_intersect( $gateway_ids, array( WC_Gateway_BACS::ID, WC_Gateway_Cheque::ID, WC_Gateway_COD::ID ) ) ),
+			'Gateways tied at the maximum position should follow the option key order.'
+		);
+	}
+
+	/**
+	 * @testdox Should keep a gateway without a saved order when an earlier gateway was saved at the end slot.
+	 */
+	public function test_init_keeps_unordered_gateway_when_end_slot_is_taken(): void {
+		// BACS is saved at 999, the position where unordered gateways start, so none of them may overwrite it.
+		update_option(
+			'woocommerce_gateway_order',
+			array(
+				WC_Gateway_BACS::ID => 999,
+			)
+		);
+
+		$sut = new WC_Payment_Gateways();
+
+		$gateway_ids = array_map(
+			static function ( $gateway ) {
+				return $gateway->id;
+			},
+			array_values( $sut->payment_gateways )
+		);
+
+		$this->assertSame(
+			array( WC_Gateway_BACS::ID, WC_Gateway_Cheque::ID, WC_Gateway_COD::ID ),
+			array_slice( $gateway_ids, 0, 3 ),
+			'All gateways should be kept, in load order.'
+		);
+		$this->assertSame( count( array_unique( $gateway_ids ) ), count( $gateway_ids ), 'No gateway should be listed twice.' );
+	}
+
+	/**
+	 * @testdox Should list a gateway registered twice only once, keeping the last loaded copy.
+	 */
+	public function test_init_keeps_last_copy_of_gateway_registered_twice(): void {
+		update_option( 'woocommerce_gateway_order', array( WC_Gateway_BACS::ID => 0 ) );
+
+		$first_copy = new WC_Gateway_BACS();
+		$last_copy  = new WC_Gateway_BACS();
+		$register   = static function () use ( $first_copy, $last_copy ) {
+			return array( $first_copy, $last_copy );
+		};
+		add_filter( 'woocommerce_payment_gateways', $register );
+
+		try {
+			$sut = new WC_Payment_Gateways();
+		} finally {
+			remove_filter( 'woocommerce_payment_gateways', $register );
+		}
+
+		$this->assertSame( array( $last_copy ), $sut->payment_gateways, 'Only the last loaded copy should be listed.' );
+	}
+
+	/**
 	 * Enable all payment gateways.
 	 */
 	private function enable_all_gateways() {

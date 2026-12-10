@@ -90,7 +90,7 @@ class CheckoutSessionsComplete extends AbstractCheckoutRoute {
 		// Taken before the hooks below run, so a cart one of them changes no longer matches the order.
 		$fingerprint = $this->hand_off_fingerprint();
 
-		// The cart or its addresses can change behind the checkout, through the Store API or a price edit, and
+		// The cart or its addresses can change behind the checkout, through code on the store or a price edit, and
 		// a new order is then made for it: the one already handed off must not stay payable too.
 		if ( ! empty( $state['order_id'] ) && ( ! $order || $order->get_id() !== (int) $state['order_id'] || ( $state['fingerprint'] ?? '' ) !== $fingerprint ) ) {
 			$state = $this->cancel_handed_off_order( $state, __( 'UCP checkout session cart changed after payment was handed off.', 'woocommerce' ) );

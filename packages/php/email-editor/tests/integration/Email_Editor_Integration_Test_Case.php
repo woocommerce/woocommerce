@@ -17,6 +17,7 @@ use Automattic\WooCommerce\EmailEditor\Engine\Logger\Email_Editor_Logger;
 use Automattic\WooCommerce\EmailEditor\Engine\Patterns\Patterns;
 use Automattic\WooCommerce\EmailEditor\Engine\PersonalizationTags\Personalization_Tags_Registry;
 use Automattic\WooCommerce\EmailEditor\Engine\Personalizer;
+use Automattic\WooCommerce\EmailEditor\Engine\Post_Lock;
 use Automattic\WooCommerce\EmailEditor\Engine\Renderer\ContentRenderer\Content_Renderer;
 use Automattic\WooCommerce\EmailEditor\Engine\Renderer\ContentRenderer\Postprocessors\Highlighting_Postprocessor;
 use Automattic\WooCommerce\EmailEditor\Engine\Renderer\ContentRenderer\Postprocessors\Variables_Postprocessor;
@@ -217,6 +218,12 @@ abstract class Email_Editor_Integration_Test_Case extends \WP_UnitTestCase {
 			Border_Style_Postprocessor::class,
 			function () {
 				return new Border_Style_Postprocessor();
+			}
+		);
+		$container->set(
+			Post_Lock::class,
+			function () {
+				return new Post_Lock();
 			}
 		);
 		$container->set(

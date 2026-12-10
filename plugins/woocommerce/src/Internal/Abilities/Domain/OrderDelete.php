@@ -20,7 +20,7 @@ defined( 'ABSPATH' ) || exit;
  * Registers the WooCommerce order delete ability.
  *
  * The delete runs on the write pipeline of ActionableAbility, so the
- * validators of the order resource can refuse it, the syncs see the deleted
+ * validators of the order resource can refuse it, the after-save callbacks see the deleted
  * or trashed order, and a failure rolls everything back. A forced delete
  * also deletes the orders that the order store deletes with it, such as
  * refunds and, with HPOS, subscriptions, so they go through the same checks.

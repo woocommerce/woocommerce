@@ -1,32 +1,47 @@
 /**
  * External dependencies
  */
-import { IncomingMessage, get } from 'node:http';
+import type { IncomingMessage } from 'node:http';
+import { get } from 'node:https';
 import { Stream } from 'node:stream';
 
 /**
  * Internal dependencies
  */
 import { parseTestEnvConfig } from '../test-environment';
+import { Logger } from '../../../core/logger';
 
-jest.mock( 'node:http' );
+jest.mock( 'node:https' );
 
 function mockWordPressAPI(
 	stableCheckResponse: any,
-	versionCheckResponse: any
+	versionCheckResponse: any,
+	{
+		statusCode = 200,
+		rawBody,
+	}: { statusCode?: number; rawBody?: string } = {}
 ) {
 	jest.mocked( get ).mockImplementation( ( url, callback: any ) => {
-		const getStream = new Stream();
-		callback( getStream as IncomingMessage );
+		const getStream = Object.assign( new Stream(), {
+			statusCode,
+			resume: jest.fn(),
+		} );
+		callback( getStream as unknown as IncomingMessage );
 
-		if ( url === 'http://api.wordpress.org/core/stable-check/1.0/' ) {
-			getStream.emit( 'data', JSON.stringify( stableCheckResponse ) );
+		if ( url === 'https://api.wordpress.org/core/stable-check/1.0/' ) {
+			getStream.emit(
+				'data',
+				rawBody ?? JSON.stringify( stableCheckResponse )
+			);
 		} else if (
 			url
 				.toString()
-				.includes( 'http://api.wordpress.org/core/version-check/1.7' )
+				.includes( 'https://api.wordpress.org/core/version-check/1.7' )
 		) {
-			getStream.emit( 'data', JSON.stringify( versionCheckResponse ) );
+			getStream.emit(
+				'data',
+				rawBody ?? JSON.stringify( versionCheckResponse )
+			);
 		} else {
 			throw new Error( 'Invalid URL' );
 		}
@@ -37,6 +52,10 @@ function mockWordPressAPI(
 }
 
 describe( 'Test Environment', () => {
+	afterEach( () => {
+		jest.restoreAllMocks();
+	} );
+
 	describe( 'parseTestEnvConfig', () => {
 		it( 'should parse empty configs', async () => {
 			const envVars = await parseTestEnvConfig( {} );
@@ -203,6 +222,106 @@ describe( 'Test Environment', () => {
 				} );
 
 				expect( envVars ).toEqual( {} );
+			} );
+
+			it( 'should accept a prerelease download from downloads.wordpress.org', async () => {
+				mockWordPressAPI(
+					{
+						'6.2': 'latest',
+					},
+					{
+						offers: [
+							{
+								response: 'development',
+								version: '6.3-beta1',
+								download:
+									'https://downloads.wordpress.org/release/wordpress-6.3-beta1.zip',
+							},
+						],
+					}
+				);
+
+				const envVars = await parseTestEnvConfig( {
+					wpVersion: 'prerelease',
+				} );
+
+				expect( envVars ).toEqual( {
+					WP_ENV_CORE:
+						'https://downloads.wordpress.org/release/wordpress-6.3-beta1.zip',
+					WP_VERSION: '6.3-beta1',
+				} );
+			} );
+
+			it.each( [
+				'https://example.com/wordpress-6.3-beta1.zip',
+				'https://wordpress.org.example.com/wordpress-6.3-beta1.zip',
+				'http://wordpress.org/wordpress-6.3-beta1.zip',
+			] )(
+				'should not create env vars if the prerelease download is %s',
+				async ( download ) => {
+					const warn = jest
+						.spyOn( Logger, 'warn' )
+						.mockImplementation( () => {} );
+					mockWordPressAPI(
+						{
+							'6.2': 'latest',
+						},
+						{
+							offers: [
+								{
+									response: 'development',
+									version: '6.3-beta1',
+									download,
+								},
+							],
+						}
+					);
+
+					const envVars = await parseTestEnvConfig( {
+						wpVersion: 'prerelease',
+					} );
+
+					expect( envVars ).toEqual( {} );
+					expect( warn ).toHaveBeenCalledWith(
+						expect.stringContaining( download )
+					);
+				}
+			);
+
+			it( 'should throw if the API responds with a non-200 status', async () => {
+				mockWordPressAPI( {}, {}, { statusCode: 503 } );
+
+				await expect(
+					parseTestEnvConfig( { wpVersion: 'latest-1' } )
+				).rejects.toThrow( /failed with status 503/ );
+			} );
+
+			it( 'should throw if the API responds with a body that is not JSON', async () => {
+				mockWordPressAPI(
+					{},
+					{},
+					{ rawBody: '<html>Service Unavailable</html>' }
+				);
+
+				await expect(
+					parseTestEnvConfig( { wpVersion: 'latest-1' } )
+				).rejects.toThrow( /returned invalid JSON/ );
+			} );
+
+			it( 'should not create env vars if the prerelease API request fails', async () => {
+				const warn = jest
+					.spyOn( Logger, 'warn' )
+					.mockImplementation( () => {} );
+				mockWordPressAPI( {}, {}, { statusCode: 500 } );
+
+				const envVars = await parseTestEnvConfig( {
+					wpVersion: 'prerelease',
+				} );
+
+				expect( envVars ).toEqual( {} );
+				expect( warn ).toHaveBeenCalledWith(
+					expect.stringContaining( 'failed with status 500' )
+				);
 			} );
 		} );
 	} );

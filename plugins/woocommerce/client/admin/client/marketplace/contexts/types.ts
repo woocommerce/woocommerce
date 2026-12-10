@@ -68,6 +68,7 @@ export type SubscriptionsContextType = {
 export enum NoticeStatus {
 	Success = 'success',
 	Error = 'error',
+	Info = 'info',
 }
 
 export interface Notice {

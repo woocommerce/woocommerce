@@ -86,6 +86,11 @@ class Blocks_Width_Preprocessor implements Preprocessor {
 			// A column shrunk to fit its row carries its shrunk width in email_attrs; the saved width would overflow.
 			$width_input = $this->normalize_width_input( $block['email_attrs']['column-width'] ?? $block['attrs']['width'] ?? '100%' );
 			$width       = $this->convert_width_to_pixels( $width_input, $layout_width );
+			// A pixel width wider than the space the block sits in, like a resized image in a narrow column, is capped to fit.
+			// Columns keep the width their row gives them; one that takes root padding would otherwise shrink below it.
+			if ( 'core/column' !== $block['blockName'] && strpos( $width_input, 'px' ) !== false && $layout_width > 0 ) {
+				$width = min( $width, $layout_width );
+			}
 
 			if ( 'core/columns' === $block['blockName'] ) {
 				// Calculate width of the columns based on the layout width and padding.
@@ -109,7 +114,7 @@ class Blocks_Width_Preprocessor implements Preprocessor {
 			$modified_styles['spacing']['padding']['left']  = $block_padding_left;
 			$modified_styles['spacing']['padding']['right'] = $block_padding_right;
 
-			// Includes the block's own padding and border. Media_Text::get_horizontal_box_width() relies on that.
+			// Includes the block's own padding and border. Styles_Helper::get_horizontal_box_width() subtracts them for Media_Text and Video.
 			$block['email_attrs']['width'] = "{$width}px";
 			$block['innerBlocks']          = $this->calculate_widths( $block['innerBlocks'], $modified_layout, $modified_styles, $variables_map );
 			$parsed_blocks[ $key ]         = $block;

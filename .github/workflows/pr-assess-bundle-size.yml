@@ -29,6 +29,7 @@ on:
             - '!docs/**'
             - '!bin/**'
             - '.github/workflows/pr-assess-bundle-size.yml'
+            - '.github/workflows/scripts/pr-comment-sections.js'
 
 concurrency:
     group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
@@ -45,7 +46,7 @@ jobs:
         timeout-minutes: 15
         permissions:
             contents: read
-            pull-requests: write
+            checks: write
 
         steps:
             - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
@@ -63,13 +64,59 @@ jobs:
               # `npm install -g corepack@latest` addresses https://github.com/nodejs/corepack/issues/612.
 
             - uses: preactjs/compressed-size-action@f322c295dde06a1cb7ccaef105732dd8a726d1d9 # v2.10.0
+              id: size
               env:
                   BROWSERSLIST_IGNORE_OLD_DATA: true
               with:
                   repo-token: '${{ secrets.GITHUB_TOKEN }}'
-                  pattern: './{packages/js/!(*e2e*|*internal*|*test*|*plugin*|*create*),plugins/woocommerce/client/blocks,plugins/woocommerce/client/admin,plugins/woocommerce/client/legacy}/{build,build-style}/**/*.{js,css}'
+                  # Admin, Blocks and the bundled packages build into assets/client, and the classic assets into assets/js and assets/css.
+                  pattern: './plugins/woocommerce/assets/{client,js,css}/**/*.{js,css}'
                   install-script: 'pnpm install --filter="@woocommerce/plugin-woocommerce..." --frozen-lockfile'
                   build-script: '--filter="@woocommerce/plugin-woocommerce" build'
                   clean-script: '--if-present clean:build'
                   minimum-change-threshold: 100
                   omit-unchanged: true
+                  # The full table goes to a check; the PR comment gets the summary below.
+                  # Not on a fork, whose token cannot create a check.
+                  use-check: ${{ ! github.event.pull_request.head.repo.fork }}
+
+    comment:
+        name: Update the PR comment
+        needs: build
+        if: ${{ needs.build.result == 'success' && ! github.event.pull_request.head.repo.fork }}
+        runs-on: ubuntu-latest
+        timeout-minutes: 5
+        permissions:
+            contents: read
+            checks: read
+            pull-requests: write
+        # Every writer of the PR comment shares this group. The default queue
+        # would cancel a waiting writer once a third arrives, dropping its section.
+        concurrency:
+            group: pr-comment-${{ github.event.pull_request.number }}
+            cancel-in-progress: false
+            queue: max
+        steps:
+            - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+              with:
+                  sparse-checkout: .github/workflows/scripts
+                  persist-credentials: false
+
+            - name: Write the "Bundle size" section
+              uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
+              with:
+                  # Read the report from the check: an environment variable fails above 128 KB.
+                  script: |
+                      const { writeSection, formatSizeSection } = require('./.github/workflows/scripts/pr-comment-sections');
+                      const { data: { check_runs: runs } } = await github.rest.checks.listForRef({
+                          ...context.repo,
+                          ref: context.payload.pull_request.head.sha,
+                          check_name: 'Compressed Size',
+                          status: 'completed',
+                      });
+                      const latest = runs.sort((a, b) => b.completed_at.localeCompare(a.completed_at))[0];
+                      if (!latest?.output?.summary) {
+                          core.setFailed('No "Compressed Size" check with a report for this commit.');
+                          return;
+                      }
+                      await writeSection({ github, context, id: 'size', body: formatSizeSection(latest.output.summary) });

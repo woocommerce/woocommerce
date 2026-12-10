@@ -366,6 +366,7 @@ describe( 'Sales readiness tracking', () => {
 		const first = {
 			...checkedView,
 			checked: false,
+			last_checked: 'The check didn’t start. Try again in a few minutes.',
 			fix_first: null,
 			run: {
 				label: 'Run checks',
@@ -393,7 +394,12 @@ describe( 'Sales readiness tracking', () => {
 			document.querySelector(
 				'.wc-sales-readiness--overview .components-notice'
 			)?.textContent
-		).toContain( 'The check didn’t start. Try again in a few minutes.' );
+		).toContain( 'Couldn’t run the check. Try again in a few minutes.' );
+		expect(
+			screen.getByText(
+				'The check didn’t start. Try again in a few minutes.'
+			)
+		).toBeInTheDocument();
 		expect( screen.getByText( 'AI shopping' ) ).toBeTruthy();
 		expect(
 			screen.getByRole( 'button', { name: 'Run checks' } )

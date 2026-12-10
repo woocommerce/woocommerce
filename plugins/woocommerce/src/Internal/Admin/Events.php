@@ -253,8 +253,14 @@ class Events {
 	 *   when their related transients are missing or expired:
 	 *   - PaymentGatewaySuggestionsDataSourcePoller
 	 *   - RemoteFreeExtensionsDataSourcePoller
+	 *
+	 *   Skipped when marketplace suggestions are turned off: the readers of these specs use local defaults then.
 	 */
 	protected function possibly_refresh_data_source_pollers() {
+		if ( 'no' === get_option( 'woocommerce_show_marketplace_suggestions', 'yes' ) ) {
+			return;
+		}
+
 		$completed_tasks = get_option( 'woocommerce_task_list_tracked_completed_tasks', array() );
 
 		if ( ! in_array( 'payments', $completed_tasks, true ) && ! in_array( 'woocommerce-payments', $completed_tasks, true ) ) {

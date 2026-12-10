@@ -209,9 +209,6 @@ test.describe( 'Add to Cart + Options Block', () => {
 		const addToCartBlock = page.locator(
 			'.wp-block-add-to-cart-with-options'
 		);
-		const logoNoOption = addToCartBlock
-			.getByRole( 'radiogroup', { name: 'Logo' } )
-			.getByRole( 'radio', { name: 'No', exact: true } );
 		const colorBlueOption = addToCartBlock
 			.getByRole( 'radiogroup', { name: 'Color' } )
 			.getByRole( 'radio', { name: 'Blue', exact: true } );
@@ -221,6 +218,15 @@ test.describe( 'Add to Cart + Options Block', () => {
 		const colorRedOption = addToCartBlock
 			.getByRole( 'radiogroup', { name: 'Color' } )
 			.getByRole( 'radio', { name: 'Red', exact: true } );
+		// Out-of-stock options add the stock status to their accessible name.
+		// "Hoodie - Blue, No" is out of stock, so once one of Blue and No is
+		// selected, the other is named "…, out of stock".
+		const logoNoOutOfStockOption = addToCartBlock
+			.getByRole( 'radiogroup', { name: 'Logo' } )
+			.getByRole( 'radio', { name: 'No, out of stock', exact: true } );
+		const colorBlueOutOfStockOption = addToCartBlock
+			.getByRole( 'radiogroup', { name: 'Color' } )
+			.getByRole( 'radio', { name: 'Blue, out of stock', exact: true } );
 		// We use the Add to Cart + Options class to make sure we don't select
 		// the Add to Cart button from the Related Products block.
 		const addToCartButton = page
@@ -278,7 +284,9 @@ test.describe( 'Add to Cart + Options Block', () => {
 		} );
 
 		await test.step( 'displays an error when attributes are not selected', async () => {
-			await addToCartButton.click();
+			// Playwright skips clicking an aria-disabled control unless forced.
+			// eslint-disable-next-line playwright/no-force-option
+			await addToCartButton.click( { force: true } );
 
 			const notice = addToCartBlock.getByRole( 'alert' );
 			await expect( notice ).toHaveText(
@@ -299,7 +307,8 @@ test.describe( 'Add to Cart + Options Block', () => {
 			await notice.evaluate( ( element ) =>
 				element.setAttribute( 'data-test-first-submit', '' )
 			);
-			await addToCartButton.click();
+			// eslint-disable-next-line playwright/no-force-option
+			await addToCartButton.click( { force: true } );
 			await expect(
 				addToCartBlock.locator(
 					'[role="alert"]:not([data-test-first-submit])'
@@ -332,8 +341,9 @@ test.describe( 'Add to Cart + Options Block', () => {
 			expect( visibleImage ).toBe( '34' );
 
 			await colorBlueOption.click();
-			await logoNoOption.click();
+			await logoNoOutOfStockOption.click();
 
+			await expect( colorBlueOutOfStockOption ).toBeChecked();
 			await expect( productPrice ).toHaveText( '$45.00' );
 			await expect( page.getByText( 'Out of stock' ) ).toBeVisible();
 			await expect( addToCartButton ).toBeHidden();
@@ -356,12 +366,16 @@ test.describe( 'Add to Cart + Options Block', () => {
 		} );
 
 		await test.step( 'resets blocks rendering variation data when attributes are deselected', async () => {
-			await colorBlueOption.click();
+			await colorBlueOutOfStockOption.click();
 
 			await expect( productPrice ).toHaveText( /\$42.00 – \$45.00.*/ );
 			await expect( page.getByText( '100 in stock' ) ).toBeVisible();
 			await expect( page.getByText( 'SKU: woo-hoodie' ) ).toBeVisible();
 			await expect( addToCartButton ).toHaveClass( /\bdisabled\b/ );
+			await expect( addToCartButton ).toHaveAttribute(
+				'aria-disabled',
+				'true'
+			);
 			await expect(
 				additionalInfoPanel.getByText( '1.5 lbs' )
 			).toBeVisible();
@@ -381,6 +395,10 @@ test.describe( 'Add to Cart + Options Block', () => {
 			// Instead, we check directly for the "disabled" class, which grays
 			// out the button.
 			await expect( addToCartButton ).not.toHaveClass( /\bdisabled\b/ );
+			await expect( addToCartButton ).not.toHaveAttribute(
+				'aria-disabled',
+				'true'
+			);
 
 			await addToCartButton.click();
 
@@ -602,7 +620,8 @@ test.describe( 'Add to Cart + Options Block', () => {
 			// There is the chance the button might be clicked before the iAPI
 			// stores have been loaded.
 			await expect( async () => {
-				await addToCartButton.click();
+				// eslint-disable-next-line playwright/no-force-option
+				await addToCartButton.click( { force: true } );
 				await expect( addToCartBlock.getByRole( 'alert' ) ).toHaveText(
 					'Please select some products to add to the cart.'
 				);
@@ -1395,7 +1414,8 @@ test.describe( 'Add to Cart + Options Block', () => {
 
 		await firstBlock
 			.getByRole( 'button', { name: 'Add to cart', exact: true } )
-			.click();
+			// eslint-disable-next-line playwright/no-force-option
+			.click( { force: true } );
 		await expect( firstBlock.getByRole( 'alert' ) ).toHaveText(
 			'Please select product attributes before adding to cart.'
 		);

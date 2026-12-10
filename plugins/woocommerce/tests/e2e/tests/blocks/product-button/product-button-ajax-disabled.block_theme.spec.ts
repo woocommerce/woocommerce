@@ -33,8 +33,9 @@ test.describe( `${ blockData.name } Block with AJAX add to cart disabled`, () =>
 
 		await block.click();
 
+		// Without AJAX, the button links to the product page, which adds the product.
 		await expect(
-			page.locator( `a[href*="cart=${ productId }"]` )
+			page.getByText( `“${ productName }” has been added to your cart.` )
 		).toBeVisible();
 
 		await frontendUtils.goToCheckout();

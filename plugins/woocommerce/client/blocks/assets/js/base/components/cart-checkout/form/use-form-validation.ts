@@ -257,7 +257,11 @@ export const useFormValidation = (
 			) {
 				return [
 					field.key,
-					__( 'Please enter a valid postcode', 'woocommerce' ),
+					sprintf(
+						/* translators: %s: field label, e.g. "city" or "CEP". The label can be any noun, so use a sentence that does not need to agree with its gender or number, e.g. "Please enter a valid value for %s". */
+						__( 'Please enter a valid %s', 'woocommerce' ),
+						getFieldLabel( field.label )
+					),
 				];
 			}
 

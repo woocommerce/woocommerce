@@ -41,8 +41,13 @@ class Image extends Abstract_Block_Renderer {
 		$anchor_data_link_href = $parsed_html['anchor_data_link_href'];
 
 		$parsed_block = $this->add_image_size_when_missing( $parsed_block, $image_url );
+		$saved_width  = $parsed_block['attrs']['width'];
+		$parsed_block = $this->cap_width_at_available_width( $parsed_block );
 		$image        = $this->add_image_dimensions( $image, $parsed_block );
-		$image        = $this->apply_server_crop( $image, $parsed_block );
+		if ( $parsed_block['attrs']['width'] !== $saved_width ) {
+			$image = $this->scale_style_size( $image, Styles_Helper::parse_value( $saved_width ), Styles_Helper::parse_value( $parsed_block['attrs']['width'] ) );
+		}
+		$image = $this->apply_server_crop( $image, $parsed_block );
 
 		$image_with_wrapper = str_replace(
 			array( '{image_content}', '{caption_content}' ),
@@ -153,6 +158,28 @@ class Image extends Abstract_Block_Renderer {
 		$width = isset( $image_size ) ? min( $image_size, $max_width ) : $max_width;
 
 		$parsed_block['attrs']['width'] = "{$width}px";
+		return $parsed_block;
+	}
+
+	/**
+	 * Cap a pixel width the author set on the block at the width available to the image.
+	 *
+	 * Outlook sizes an image from its width attribute and ignores `max-width`, so a resized image
+	 * wider than its column would push the column split apart. Other units are left unchanged.
+	 *
+	 * @param array $parsed_block Parsed block.
+	 */
+	private function cap_width_at_available_width( array $parsed_block ): array {
+		$block_width = is_scalar( $parsed_block['attrs']['width'] ?? null ) ? trim( (string) $parsed_block['attrs']['width'] ) : '';
+		if ( ! isset( $parsed_block['email_attrs']['width'] ) || ! preg_match( '/^\d+(?:\.\d+)?px$/', $block_width ) ) {
+			return $parsed_block;
+		}
+
+		$max_width = Styles_Helper::parse_value( $parsed_block['email_attrs']['width'] );
+		if ( $max_width >= 1 && Styles_Helper::parse_value( $block_width ) > $max_width ) {
+			// Whole pixels keep the img width attribute an integer.
+			$parsed_block['attrs']['width'] = floor( $max_width ) . 'px';
+		}
 		return $parsed_block;
 	}
 
@@ -362,6 +389,54 @@ class Image extends Abstract_Block_Renderer {
 	}
 
 	/**
+	 * Fit the size a resized image saves in its style to the capped width.
+	 *
+	 * Without a fixed height the image becomes fluid up to its saved width, so it fills a stacked column
+	 * on phones while the capped wrapper and width attribute size it on desktop and in Outlook.
+	 * A fixed pixel height is scaled with the width instead, so the image keeps its shape.
+	 *
+	 * @param string $block_content Image HTML.
+	 * @param float  $saved_width Width in pixels saved on the block, larger than the capped width.
+	 * @param float  $width Capped width in pixels.
+	 */
+	private function scale_style_size( string $block_content, float $saved_width, float $width ): string {
+		$html = new \WP_HTML_Tag_Processor( $block_content );
+		if ( ! $html->next_tag( array( 'tag_name' => 'img' ) ) ) {
+			return $block_content;
+		}
+
+		/** @var string $style */ // phpcs:ignore Generic.Commenting.DocComment.MissingShort -- used for phpstan
+		$style        = $html->get_attribute( 'style' ) ?? '';
+		$styles       = Styles_Helper::parse_styles_to_array( $style );
+		$style_height = $styles['height'] ?? '';
+		if ( ! is_string( $style_height ) || ! str_ends_with( trim( $style_height ), 'px' ) ) {
+			unset( $styles['width'], $styles['max-width'], $styles['height'] );
+			$styles['width']     = '100%';
+			$styles['max-width'] = $saved_width . 'px';
+			$styles['height']    = 'auto';
+			$fluid_style         = '';
+			foreach ( $styles as $property => $value ) {
+				$fluid_style .= $property . ':' . $value . ';';
+			}
+			$html->set_attribute( 'style', esc_attr( $fluid_style ) );
+			return $html->get_updated_html();
+		}
+
+		$height = max( 1, (int) round( Styles_Helper::parse_value( $style_height ) * $width / $saved_width ) );
+		$html->set_attribute( 'height', (string) $height );
+		$sizes       = array( 'height' => $height );
+		$style_width = $styles['width'] ?? '';
+		if ( is_string( $style_width ) && str_ends_with( trim( $style_width ), 'px' ) ) {
+			$sizes['width'] = (int) $width;
+		}
+		foreach ( $sizes as $property => $value ) {
+			$style = (string) preg_replace( '/(^|;)(\s*)' . $property . '\s*:[^;]*/i', '${1}${2}' . $property . ':' . $value . 'px', $style );
+		}
+		$html->set_attribute( 'style', esc_attr( $style ) );
+		return $html->get_updated_html();
+	}
+
+	/**
 	 * Swap a cropped image for a server-cropped file when an integration provides one.
 	 *
 	 * The block's crop is saved as `aspect-ratio` and `object-fit` CSS, which Gmail and Outlook ignore.
@@ -401,7 +476,7 @@ class Image extends Abstract_Block_Renderer {
 		 * Takes the same arguments as `woocommerce_email_editor_gallery_cropped_image_url`, so one
 		 * callback can serve both. Return the URL unchanged to keep the uncropped image.
 		 *
-		 * @since 2.21.0
+		 * @since 3.0.0
 		 *
 		 * @param string $image_url    The original image URL.
 		 * @param string $aspect_ratio The block's aspect ratio (e.g. "1", "4/3").

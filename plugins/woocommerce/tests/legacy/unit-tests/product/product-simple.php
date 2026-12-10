@@ -169,6 +169,27 @@ class WC_Tests_Product_Simple extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * Test add_to_cart_url() always returns product permalink based URL.
+	 */
+	public function test_add_to_cart_url_returns_product_permalink() {
+		// The test suite runs with plain permalinks.
+		$expected = home_url( '/?product=' . $this->product->get_slug() . '&add-to-cart=' . $this->product->get_id() );
+
+		$this->assertSame( $expected, $this->product->add_to_cart_url() );
+
+		$original_request_uri   = $_SERVER['REQUEST_URI'] ?? null; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput -- Saved only to restore it below.
+		$_SERVER['REQUEST_URI'] = '/shop/?utm_source=google&gclid=123';
+		$url                    = $this->product->add_to_cart_url();
+		if ( null === $original_request_uri ) {
+			unset( $_SERVER['REQUEST_URI'] );
+		} else {
+			$_SERVER['REQUEST_URI'] = $original_request_uri;
+		}
+
+		$this->assertSame( $expected, $url, 'The current request must not affect the URL.' );
+	}
+
+	/**
 	 * Test backorders_require_notification().
 	 *
 	 * @since 2.3

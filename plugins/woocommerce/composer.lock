@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "be14c341ed74b468579c064f6d4ffa2a",
+    "content-hash": "49d45f77e15c22cc51562aeaf537ebf4",
     "packages": [
         {
             "name": "automattic/block-delimiter",
@@ -1278,11 +1278,11 @@
         },
         {
             "name": "woocommerce/email-editor",
-            "version": "2.20.1",
+            "version": "3.1.0.1",
             "dist": {
                 "type": "path",
                 "url": "../../packages/php/email-editor",
-                "reference": "489a567f94beaee54eeb8832593a343293e5e33b"
+                "reference": "cdf010fa99fa8b6da048ba27cb6ee1cb4650e4f8"
             },
             "require": {
                 "php": ">=7.4"
@@ -1343,6 +1343,9 @@
                 ],
                 "test:integration": [
                     "wp-env run tests-cli --env-cwd=wp-content/plugins/email-editor ./vendor/bin/phpunit --configuration phpunit-integration.xml.dist"
+                ],
+                "test:integration:multisite": [
+                    "wp-env run tests-cli --env-cwd=wp-content/plugins/email-editor env WP_MULTISITE=1 ./vendor/bin/phpunit --configuration phpunit-integration.xml.dist --group ms-required"
                 ],
                 "phpcs": [
                     "phpcs -s -p"

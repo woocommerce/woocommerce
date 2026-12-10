@@ -12,6 +12,8 @@ import { __ } from '@wordpress/i18n';
 import './sales-readiness.scss';
 import { useReadinessView } from './use-readiness-view';
 import { CheckedCard } from './components/checked-card';
+import { CheckBanner } from './components/check-banner';
+import { CheckIntro } from './components/check-intro';
 import { ComingSoonNotice } from './components/coming-soon-notice';
 import { ErrorNotice } from './components/error-notice';
 import { FixFirstCard } from './components/fix-first';
@@ -75,6 +77,12 @@ export default function SalesReadiness() {
 								notice={ view.coming_soon }
 								surface="page"
 							/>
+						) }
+						{ ! view.checked && (
+							<>
+								<CheckBanner />
+								<CheckIntro />
+							</>
 						) }
 						{ view.fix_first && (
 							<FixFirstCard fixFirst={ view.fix_first } />

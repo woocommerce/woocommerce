@@ -1,7 +1,8 @@
 /**
  * External dependencies
  */
-import { Text, VisuallyHidden } from '@wordpress/ui';
+import { Text } from '@wordpress/ui';
+import { Spinner } from '@wordpress/components';
 
 /**
  * Internal dependencies
@@ -10,15 +11,25 @@ import type { ReadinessView } from '../types';
 import { RowLink } from './check-row';
 
 /**
- * The check's status under Run check: while it runs, a message for screen readers only (the
- * disabled button shows it's running), and the message itself when the check is stuck, with a
- * button to Scheduled Actions.
+ * The check's status before its results: a spinner beside the message and how long to wait while
+ * it runs, and the message itself when the check is stuck, with a button to Scheduled Actions.
  */
 export const RunStatus = ( { run }: { run: ReadinessView[ 'run' ] } ) => {
 	if ( run.pending && ! run.stalled ) {
 		return (
-			<div role="status">
-				<VisuallyHidden>{ run.message }</VisuallyHidden>
+			<div className="wc-sales-readiness-checked__running" role="status">
+				<Spinner />
+				<div className="wc-sales-readiness-checked__running-text">
+					<Text variant="body-md">{ run.message }</Text>
+					{ run.note && (
+						<Text
+							variant="body-sm"
+							className="wc-sales-readiness__muted"
+						>
+							{ run.note }
+						</Text>
+					) }
+				</div>
 			</div>
 		);
 	}

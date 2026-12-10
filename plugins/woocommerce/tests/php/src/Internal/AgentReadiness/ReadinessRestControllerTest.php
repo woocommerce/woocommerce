@@ -5,6 +5,7 @@ namespace Automattic\WooCommerce\Tests\Internal\AgentReadiness;
 
 use Automattic\WooCommerce\Internal\AgentReadiness\AgentReadiness;
 use Automattic\WooCommerce\Internal\AgentReadiness\ProductScan;
+use Automattic\WooCommerce\Internal\AgentReadiness\ReadinessRestController;
 use Automattic\WooCommerce\Internal\AgentReadiness\ScheduledScan;
 use Automattic\WooCommerce\Internal\AgentReadiness\UcpSwitch;
 use Automattic\WooCommerce\Internal\Ucp\UcpDiscovery;
@@ -24,13 +25,16 @@ class ReadinessRestControllerTest extends WC_REST_Unit_Test_Case {
 	protected static $reuse_rest_server = false;
 
 	/**
-	 * Keep the report tests offline, with no stored report or queued scan. Routes register on first dispatch.
+	 * Keep the report tests offline, with no stored report or queued scan.
 	 */
 	public function setUp(): void {
 		parent::setUp();
+		wc_get_container()->get( ReadinessRestController::class )->register_routes();
 		// Report tests stay offline: store output checks would load the test site's pages.
 		StoreOutputChecksTest::block_requests();
 		delete_option( AgentReadiness::REPORT_OPTION );
+		// Reading the view queues the first check on a store never checked; only the tests about that clear this.
+		update_option( ScheduledScan::FIRST_SCAN_OPTION, 'yes', false );
 		as_unschedule_all_actions( ScheduledScan::RUN_NOW_HOOK );
 		wp_set_current_user( self::factory()->user->create( array( 'role' => 'administrator' ) ) );
 	}
@@ -66,7 +70,7 @@ class ReadinessRestControllerTest extends WC_REST_Unit_Test_Case {
 		$response = $this->server->dispatch( new WP_REST_Request( 'GET', '/wc/v3/agent-readiness/view' ) );
 		$this->assertSame( 200, $response->get_status() );
 		$data = $response->get_data();
-		$this->assertSame( 'Not checked yet', $data['last_checked'] );
+		$this->assertSame( 'The check didn’t start. Try again in a few minutes.', $data['last_checked'] );
 		$this->assertSame( 'Check your store', $data['run']['label'] );
 		$this->assertNull( $data['fix_first'] );
 		$this->assertSame( array(), $data['sections'] );
@@ -534,9 +538,9 @@ class ReadinessRestControllerTest extends WC_REST_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox POST ucp answers 409 and leaves UCP off while a required setup check fails.
+	 * @testdox POST ucp turns UCP on while a required setup check fails, and answers needs_attention with the failing check.
 	 */
-	public function test_ucp_switch_blocked_by_failing_check(): void {
+	public function test_ucp_switch_turns_on_with_failing_check(): void {
 		StoreConditionsTest::make_store_ready();
 		update_option( 'woocommerce_coming_soon', 'yes' );
 		update_option( 'woocommerce_feature_ucp_enabled', 'no' );
@@ -544,10 +548,11 @@ class ReadinessRestControllerTest extends WC_REST_Unit_Test_Case {
 		$response = $this->dispatch_ucp( true );
 		$data     = $response->get_data();
 
-		$this->assertSame( 409, $response->get_status() );
-		$this->assertSame( 'woocommerce_ucp_required_checks_failing', $data['code'] );
-		$this->assertSame( array( 'launched' ), $data['data']['failing_checks'] );
-		$this->assertSame( 'no', get_option( 'woocommerce_feature_ucp_enabled' ) );
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertTrue( $data['enabled'] );
+		$this->assertSame( UcpSwitch::STATUS_NEEDS_ATTENTION, $data['status'] );
+		$this->assertSame( array( 'launched' ), $data['failing_checks'] );
+		$this->assertSame( 'yes', get_option( 'woocommerce_feature_ucp_enabled' ) );
 	}
 
 	/**
@@ -596,7 +601,7 @@ class ReadinessRestControllerTest extends WC_REST_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Turning UCP on with Plain permalinks writes the discovery file, so the address is served without a permalink change. Multisite refuses it.
+	 * @testdox Turning UCP on with Plain permalinks writes the discovery file, so the address is served without a permalink change. Multisite writes no file and answers needs attention.
 	 */
 	public function test_turning_ucp_on_writes_the_discovery_file_for_plain_permalinks(): void {
 		global $wp_rewrite;
@@ -609,8 +614,10 @@ class ReadinessRestControllerTest extends WC_REST_Unit_Test_Case {
 			$response = $this->dispatch_ucp( true );
 
 			if ( is_multisite() ) {
-				// Multisite never writes the file, so plain permalinks keep the switch off.
-				$this->assertSame( 409, $response->get_status() );
+				// Multisite never writes the file: the switch still turns on, and the open step is reported.
+				$this->assertSame( 200, $response->get_status() );
+				$this->assertTrue( $response->get_data()['enabled'] );
+				$this->assertSame( UcpSwitch::STATUS_NEEDS_ATTENTION, $response->get_data()['status'] );
 				$this->assertFileDoesNotExist( $path );
 				return;
 			}

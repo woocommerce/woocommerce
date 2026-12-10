@@ -145,6 +145,22 @@ class WC_Helper_Subscriptions_API {
 				),
 			)
 		);
+
+		register_rest_route(
+			'wc/v3',
+			'/marketplace/subscriptions/review-url',
+			array(
+				'methods'             => 'POST',
+				'callback'            => array( __CLASS__, 'review_url' ),
+				'permission_callback' => array( __CLASS__, 'get_permission' ),
+				'args'                => array(
+					'product_key' => array(
+						'required' => true,
+						'type'     => 'string',
+					),
+				),
+			)
+		);
 	}
 
 	/**
@@ -510,6 +526,20 @@ class WC_Helper_Subscriptions_API {
 				'url' => $install_url,
 			),
 		);
+	}
+
+	/**
+	 * Get the WooCommerce.com link where the store admin can review a subscribed product.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @param WP_REST_Request<array<string, mixed>> $request Request object.
+	 * @return array{url: string}|WP_Error
+	 */
+	public static function review_url( $request ) {
+		$url = WC_Helper::get_subscription_review_url( (string) $request->get_param( 'product_key' ) );
+
+		return is_wp_error( $url ) ? $url : array( 'url' => $url );
 	}
 }
 

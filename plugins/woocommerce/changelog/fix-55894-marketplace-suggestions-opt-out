@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Stop fetching marketplace promotions and suggestion lists from WooCommerce.com when "Display suggestions within WooCommerce" is off.

@@ -191,7 +191,6 @@
 		"react-refresh": "^0.14.0",
 		"readline-sync": "^1.4.10",
 		"replace": "^1.2.2",
-		"rimraf": "catalog:tooling",
 		"rtlcss": "4.3.x",
 		"sass": "catalog:tooling",
 		"sass-loader": "catalog:tooling",

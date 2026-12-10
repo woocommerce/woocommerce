@@ -15,8 +15,8 @@ export type { WooCommerceConfig, SelectedAttributes } from './types';
 export type { ProductDataState } from './products';
 export type {
 	OptimisticCartItem,
-	ClientCartItem,
-	AddCartItemError,
-	AddCartItemOutcome,
+	AddCartItemPayload,
+	CartItemError,
+	CartItemOutcome,
 	Store,
 } from './cart/types';

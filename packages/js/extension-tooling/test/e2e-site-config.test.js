@@ -50,8 +50,9 @@ test( 'runs the activation check on the generated browser test site', ( context 
 	const { root, pluginPath, defaults, input, output } = site( context );
 	const argument =
 		'"${WOO_EXTENSION_TOOLING_WP_ENV_CONFIG:-.wp-env.test.json}"';
+	const configVariable = 'WOO_EXTENSION_TOOLING_WP_ENV_CONFIG';
 	defaults.lifecycleScripts = {
-		afterStart: `echo ready && printf '%s' ${ argument }`,
+		afterStart: `echo ready && printf '%s\\n' ${ argument } && printenv ${ configVariable }`,
 		afterReset: `printf '%s' ${ argument }`,
 		afterClean: 'echo unchanged',
 	};
@@ -62,15 +63,17 @@ test( 'runs the activation check on the generated browser test site', ( context 
 	const { lifecycleScripts } = JSON.parse(
 		fs.readFileSync( output, 'utf8' )
 	);
-	const run = ( script ) =>
-		execFileSync( 'sh', [ '-c', script ], { encoding: 'utf8', env: {} } );
+	const run = ( script, env = {} ) =>
+		execFileSync( 'sh', [ '-c', script ], { encoding: 'utf8', env } );
 	assert.equal(
-		run( defaults.lifecycleScripts.afterStart ),
-		'ready\n.wp-env.test.json'
+		run( defaults.lifecycleScripts.afterReset ),
+		'.wp-env.test.json'
 	);
 	assert.equal(
-		run( lifecycleScripts.afterStart ),
-		'ready\n.wp-env.e2e.json'
+		run( lifecycleScripts.afterStart, {
+			[ configVariable ]: 'inherited.json',
+		} ),
+		'ready\n.wp-env.e2e.json\ninherited.json\n'
 	);
 	assert.equal( run( lifecycleScripts.afterReset ), '.wp-env.e2e.json' );
 	assert.equal( lifecycleScripts.afterClean, 'echo unchanged' );
@@ -81,6 +84,7 @@ test( 'leaves hooks that do not opt into browser config selection unchanged', ( 
 	defaults.lifecycleScripts = {
 		afterStart:
 			"echo 'Run woo-extension-tooling check-wp-env-plugins .wp-env.test.json separately'",
+		afterReset: "echo 'WOO_EXTENSION_TOOLING_WP_ENV_CONFIG'",
 	};
 	fs.writeFileSync( input, JSON.stringify( defaults ) );
 

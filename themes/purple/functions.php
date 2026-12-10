@@ -66,6 +66,7 @@ if ( ! function_exists( 'purple_setup' ) ) :
 	/**
 	 * Sets up theme defaults and registers support for various WordPress features.
 	 *
+	 * @internal
 	 * @since purple 1.0
 	 *
 	 * @return void
@@ -73,7 +74,7 @@ if ( ! function_exists( 'purple_setup' ) ) :
 	function purple_setup() {
 
 		// Enqueue editor styles.
-		add_editor_style( 'style.css' );
+		add_editor_style( 'assets/css/style.css' );
 
 		foreach ( purple_get_woocommerce_stylesheets() as $relative_path ) {
 			add_editor_style( $relative_path );
@@ -163,6 +164,7 @@ if ( ! function_exists( 'purple_styles' ) ) :
 	/**
 	 * Enqueue styles.
 	 *
+	 * @internal
 	 * @since purple 1.0
 	 *
 	 * @return void
@@ -174,7 +176,7 @@ if ( ! function_exists( 'purple_styles' ) ) :
 		// version so the file still resolves when a child theme is active.
 		wp_enqueue_style(
 			'purple-style',
-			get_template_directory_uri() . '/style.css',
+			get_template_directory_uri() . '/assets/css/style.css',
 			array(),
 			$theme_version
 		);

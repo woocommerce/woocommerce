@@ -97,6 +97,44 @@ class ControllerTest extends WC_REST_Unit_Test_Case {
 	}
 
 	/**
+	 * Products without a lookup row have NULL in every lookup column, so only the post ID can order them.
+	 *
+	 * @testdox Should order products without a lookup row by ID when sorting by $orderby.
+	 * @dataProvider provide_lookup_table_orderby
+	 *
+	 * @param string $orderby Sort column.
+	 */
+	public function test_products_without_lookup_row_are_ordered_by_id( string $orderby ): void {
+		global $wpdb;
+
+		$ids = array();
+		for ( $i = 0; $i < 3; $i++ ) {
+			$ids[] = $this->create_product( ProductStatus::PUBLISH )->get_id();
+		}
+
+		foreach ( $ids as $id ) {
+			$wpdb->delete( $wpdb->wc_product_meta_lookup, array( 'product_id' => $id ) );
+		}
+
+		rsort( $ids );
+
+		$this->assertSame( $ids, $this->get_sorted_ids( $ids, $orderby, 'desc' ) );
+	}
+
+	/**
+	 * Sort columns that read from the product lookup table.
+	 *
+	 * @return array
+	 */
+	public function provide_lookup_table_orderby(): array {
+		return array(
+			'stock_quantity' => array( 'stock_quantity' ),
+			'stock_status'   => array( 'stock_status' ),
+			'sku'            => array( 'sku' ),
+		);
+	}
+
+	/**
 	 * @testdox Should leave out the stock notification columns and sorts when the feature is disabled.
 	 */
 	public function test_notification_columns_absent_when_feature_disabled(): void {

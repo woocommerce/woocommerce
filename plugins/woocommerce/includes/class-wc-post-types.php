@@ -368,7 +368,9 @@ class WC_Post_Types {
 	}
 
 	/**
-	 * Register a saved attribute's taxonomy again in this request. Does nothing before init registers taxonomies.
+	 * Register a saved attribute's taxonomy again in this request. Does nothing before init.
+	 *
+	 * Runs from early init callbacks too, so the attribute can take terms before register_taxonomies() runs at priority 5.
 	 *
 	 * @internal
 	 *
@@ -377,7 +379,7 @@ class WC_Post_Types {
 	 * @return void
 	 */
 	public static function refresh_attribute_taxonomy( int $attribute_id ): void {
-		if ( ! did_action( 'woocommerce_after_register_taxonomy' ) ) {
+		if ( ! did_action( 'init' ) ) {
 			return;
 		}
 

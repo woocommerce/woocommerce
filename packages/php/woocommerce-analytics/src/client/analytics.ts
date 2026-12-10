@@ -9,9 +9,10 @@ import { sanitizeUrl } from '@automattic/tracks-shared-utils';
 import { ApiClient } from './api-client';
 import { consentManager } from './consent';
 import { EVENT_NAME_REGEX, EVENT_PREFIX } from './constants';
+import { getPageBefore, onUrlChange, pathWithoutPageNumber, rememberPage } from './page-name';
 import SessionManager from './session-manager';
 import { getCookie, generateRandomToken } from './utils';
-import type { AnalyticsConfig } from './types/shared';
+import type { AnalyticsConfig, PageContext } from './types/shared';
 
 const debug = debugFactory( 'wc-analytics:analytics' );
 
@@ -26,10 +27,13 @@ export class Analytics {
 	private commonProps: AnalyticsConfig[ 'commonProps' ];
 	private features: AnalyticsConfig[ 'features' ];
 	private pages: AnalyticsConfig[ 'pages' ];
+	private pageContext: AnalyticsConfig[ 'pageContext' ];
+	// Set once init tracks this page, so a consent change before then remembers nothing.
+	private trackedPage?: PageContext & { firstFromPage: string; path: string };
 
 	constructor(
 		sessionManager: SessionManager,
-		{ eventQueue = [], commonProps = {}, features = {}, pages = {} }: AnalyticsConfig
+		{ eventQueue = [], commonProps = {}, features = {}, pages = {}, pageContext }: AnalyticsConfig
 	) {
 		this.isInitialized = false;
 
@@ -39,6 +43,7 @@ export class Analytics {
 		this.commonProps = commonProps;
 		this.features = features;
 		this.pages = pages;
+		this.pageContext = pageContext;
 	}
 
 	/**
@@ -73,6 +78,24 @@ export class Analytics {
 					landing_page: landingPage,
 					is_engaged: isEngaged,
 				};
+			}
+
+			if ( this.pageContext ) {
+				const { page } = this.pageContext;
+				const before = getPageBefore( this.pageContext.site );
+				// A page reached from itself, as through classic pagination or a product form posting back to its permalink,
+				// keeps the page that first led to it, as block pagination does.
+				const firstFromPage = before.page === page ? before.fromPage : before.page;
+				this.trackedPage = {
+					...this.pageContext,
+					firstFromPage,
+					// The name belongs to the URL the page loaded at: by now a theme may have swapped in another page.
+					path: pathWithoutPageNumber( this.pageContext.url, this.pageContext.paginationBase ),
+				};
+				this.rememberThisPage();
+				onUrlChange( this.rememberThisPage );
+				// Every event on the page carries them, with proxy tracking too: the server can't tell the page from the request.
+				this.commonProps = { ...this.commonProps, page, from_page: firstFromPage };
 			}
 
 			if ( isNewSession ) {
@@ -133,6 +156,12 @@ export class Analytics {
 			...this.commonProps,
 			...properties,
 		};
+
+		// After the URL moved to another path in place, the page shown is one whose name only the server knows.
+		if ( this.trackedPage && ! this.isOnTrackedPath() ) {
+			delete eventProperties.page;
+			delete eventProperties.from_page;
+		}
 
 		if ( this.features.ch ) {
 			eventProperties.ch = 1;
@@ -261,6 +290,30 @@ export class Analytics {
 			// Consent granted - reinitialize session if needed
 			this.sessionManager.init();
 		}
+
+		// Consent granted again: the entry point removed the recent pages on withdrawal, so remember this one again.
+		this.rememberThisPage();
+	};
+
+	/**
+	 * Whether the URL is still on the tracked page's path, as through block pagination and filters.
+	 */
+	private isOnTrackedPath(): boolean {
+		return pathWithoutPageNumber( window.location.href, this.trackedPage?.paginationBase ) === this.trackedPage?.path;
+	}
+
+	/**
+	 * Remember this page under its current URL, only while statistics consent is granted, which can change after init.
+	 * A URL on another path shows another page, whose name only the server knows, so it is left out.
+	 *
+	 * @param replacedUrl - The URL a replaceState call replaced.
+	 */
+	private rememberThisPage = ( replacedUrl?: string ): void => {
+		if ( ! this.trackedPage || ! consentManager.hasAnalyticsConsent() || ! this.isOnTrackedPath() ) {
+			return;
+		}
+		const { page, firstFromPage, site, cookiePath } = this.trackedPage;
+		rememberPage( page, firstFromPage, site, cookiePath, replacedUrl );
 	};
 
 	/**

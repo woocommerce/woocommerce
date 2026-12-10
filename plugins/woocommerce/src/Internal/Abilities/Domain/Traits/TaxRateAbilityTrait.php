@@ -36,10 +36,18 @@ trait TaxRateAbilityTrait {
 	 * @return \WP_Error
 	 */
 	private static function get_tax_class_not_found_error( string $slug ): \WP_Error {
+		$classes = implode( ', ', array_merge( array( 'standard' ), \WC_Tax::get_tax_class_slugs() ) );
+		if ( preg_match( '/^\s*$/u', $slug ) ) {
+			/* translators: %s: comma-separated tax class slugs. */
+			$message = sprintf( __( 'Tax class cannot be blank. Use one of: %s.', 'woocommerce' ), $classes );
+		} else {
+			/* translators: 1: tax class slug, 2: comma-separated tax class slugs. */
+			$message = sprintf( __( 'There is no tax class %1$s. Use one of: %2$s.', 'woocommerce' ), $slug, $classes );
+		}
+
 		return new \WP_Error(
 			'woocommerce_ability_tax_rate_class_not_found',
-			/* translators: 1: tax class slug, 2: comma-separated tax class slugs. */
-			sprintf( __( 'There is no tax class %1$s. Use one of: %2$s.', 'woocommerce' ), $slug, implode( ', ', array_merge( array( 'standard' ), \WC_Tax::get_tax_class_slugs() ) ) ),
+			$message,
 			array( 'status' => 400 )
 		);
 	}

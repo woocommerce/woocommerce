@@ -519,6 +519,16 @@ class MiniCart extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should refresh the cart through the woocommerce store's refreshCart action on cart events.
+	 */
+	public function test_cart_events_call_the_refresh_cart_action(): void {
+		$output = $this->render_mini_cart_block();
+
+		$this->assertStringContainsString( 'data-wp-on-document--wc-blocks_added_to_cart="woocommerce::actions.refreshCart"', $output );
+		$this->assertStringContainsString( 'data-wp-on-document--wc-blocks_removed_from_cart="woocommerce::actions.refreshCart"', $output );
+	}
+
+	/**
 	 * @testdox Should keep the closed drawer out of the tab order and the accessibility tree.
 	 */
 	public function test_closed_drawer_is_inert_and_hidden(): void {

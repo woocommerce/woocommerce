@@ -82,6 +82,11 @@ class OrderRefundsQuery extends AbstractDomainAbility implements AbilityDefiniti
 			return $order;
 		}
 
+		$extension_args = ExtensibleAbilities::get_query_args( 'order_refund', $input );
+		if ( is_wp_error( $extension_args ) ) {
+			return $extension_args;
+		}
+
 		$refunds = $order->get_refunds();
 		usort(
 			$refunds,
@@ -96,6 +101,18 @@ class OrderRefundsQuery extends AbstractDomainAbility implements AbilityDefiniti
 			$refunds = array_filter(
 				$refunds,
 				static fn( \WC_Order_Refund $refund ): bool => in_array( $refund->get_id(), $input['include'], true )
+			);
+		}
+		if ( isset( $extension_args['include_ids'] ) ) {
+			$refunds = array_filter(
+				$refunds,
+				static fn( \WC_Order_Refund $refund ): bool => in_array( $refund->get_id(), $extension_args['include_ids'], true )
+			);
+		}
+		if ( isset( $extension_args['exclude_ids'] ) ) {
+			$refunds = array_filter(
+				$refunds,
+				static fn( \WC_Order_Refund $refund ): bool => ! in_array( $refund->get_id(), $extension_args['exclude_ids'], true )
 			);
 		}
 
@@ -123,7 +140,7 @@ class OrderRefundsQuery extends AbstractDomainAbility implements AbilityDefiniti
 	 * @return array
 	 */
 	private static function get_input_schema(): array {
-		return array(
+		$schema = array(
 			'type'                 => 'object',
 			'properties'           => array(
 				'id'      => array(
@@ -145,6 +162,8 @@ class OrderRefundsQuery extends AbstractDomainAbility implements AbilityDefiniti
 			'required'             => array( 'id' ),
 			'additionalProperties' => false,
 		);
+
+		return ExtensibleAbilities::add_query_filters_schema( $schema, 'order_refund' );
 	}
 
 	/**

@@ -13,6 +13,7 @@ use Automattic\WooCommerce\EmailEditor\Integrations\Core\Renderer\Blocks\Audio;
 use Automattic\WooCommerce\EmailEditor\Integrations\Core\Renderer\Blocks\Video;
 use Automattic\WooCommerce\EmailEditor\Integrations\Utils\Dom_Document_Helper;
 use Automattic\WooCommerce\EmailEditor\Integrations\Utils\Html_Processing_Helper;
+use Automattic\WooCommerce\EmailEditor\Integrations\Utils\Styles_Helper;
 use Automattic\WooCommerce\EmailEditor\Integrations\Utils\Table_Wrapper_Helper;
 
 /**
@@ -38,6 +39,19 @@ class Embed extends Abstract_Block_Renderer {
 	 * @var int
 	 */
 	private int $embed_fetch_count = 0;
+
+	/**
+	 * Maximum number of YouTube maxres thumbnail checks per email render.
+	 * Kept apart from MAX_EMBED_FETCHES, so a sharper YouTube thumbnail never costs another embed its poster.
+	 */
+	private const MAX_YOUTUBE_MAXRES_CHECKS = 5;
+
+	/**
+	 * Number of YouTube maxres thumbnail checks so far by this instance.
+	 *
+	 * @var int
+	 */
+	private int $youtube_maxres_check_count = 0;
 
 	/**
 	 * Check whether an embed HTTP fetch may be performed and count the attempt.
@@ -585,7 +599,8 @@ class Embed extends Abstract_Block_Renderer {
 		}
 
 		// Try to get video thumbnail URL.
-		$poster_url = $this->get_video_thumbnail_url( $url, $provider );
+		$thumbnail  = $this->get_video_thumbnail( $url, $provider, $rendering_context );
+		$poster_url = $thumbnail['url'];
 
 		// If no poster available, fall back to a simple link.
 		if ( empty( $poster_url ) ) {
@@ -602,6 +617,10 @@ class Embed extends Abstract_Block_Renderer {
 			),
 			'innerHTML' => '<figure class="wp-block-video wp-block-embed is-type-video is-provider-' . esc_attr( $provider ) . '"><div class="wp-block-embed__wrapper">' . esc_url( $url ) . '</div></figure>',
 		);
+
+		if ( $thumbnail['width'] > 0 && $thumbnail['height'] > 0 ) {
+			$mock_video_block['attrs']['aspectRatio'] = $thumbnail['width'] . '/' . $thumbnail['height'];
+		}
 
 		// Copy email attributes to the mock block.
 		if ( isset( $parsed_block['email_attrs'] ) ) {
@@ -622,18 +641,28 @@ class Embed extends Abstract_Block_Renderer {
 	}
 
 	/**
-	 * Get video thumbnail URL for supported providers.
+	 * Get the video thumbnail for supported providers, with the video's dimensions when known.
 	 *
-	 * @param string $url Video URL.
-	 * @param string $provider Provider name.
-	 * @return string Thumbnail URL or empty string.
+	 * @param string            $url Video URL.
+	 * @param string            $provider Provider name.
+	 * @param Rendering_Context $rendering_context Rendering context.
+	 * @return array{ url: string, width: int, height: int } Thumbnail URL ('' when unavailable), and the video's width and height
+	 *                                                       in px or as ratio terms such as 16 and 9 (0 when unknown).
 	 */
-	private function get_video_thumbnail_url( string $url, string $provider ): string {
-		// YouTube thumbnails follow a predictable URL pattern, so no HTTP request is needed.
+	private function get_video_thumbnail( string $url, string $provider, Rendering_Context $rendering_context ): array {
+		// YouTube thumbnails follow a predictable URL pattern, so no oEmbed request is needed.
 		if ( 'youtube' === $provider ) {
 			$thumbnail = $this->get_youtube_thumbnail( $url );
 			if ( '' !== $thumbnail ) {
-				return $thumbnail;
+				// Videos are 16:9, and Shorts are 9:16 (known only from /shorts/ URLs; others are taken as 16:9).
+				// YouTube thumbnails add bars to fit their own shape, and a box of the video's shape crops them off.
+				$path     = wp_parse_url( $url, PHP_URL_PATH );
+				$is_short = is_string( $path ) && 0 === strpos( strtolower( $path ), '/shorts/' );
+				return array(
+					'url'    => $thumbnail,
+					'width'  => $is_short ? 9 : 16,
+					'height' => $is_short ? 16 : 9,
+				);
 			}
 			// YouTube URLs without an extractable video ID (e.g. playlists)
 			// fall through to the oEmbed thumbnail lookup below.
@@ -641,12 +670,14 @@ class Embed extends Abstract_Block_Renderer {
 
 		// All other supported video providers (VideoPress, Vimeo, TikTok, Dailymotion)
 		// expose their thumbnails through the WordPress oEmbed API.
-		// Returns empty string on failure, which triggers the link fallback.
-		return $this->get_oembed_thumbnail( $url );
+		// An empty URL triggers the link fallback.
+		$max_width = 2 * (int) Styles_Helper::parse_value( $rendering_context->get_layout_width_without_padding() );
+		return $this->get_oembed_thumbnail( $url, $max_width );
 	}
 
 	/**
 	 * Extract YouTube video thumbnail URL.
+	 * Uses the 1280x720 maxresdefault.jpg when YouTube has one for the video, else the 480x360 hqdefault.jpg.
 	 *
 	 * @param string $url YouTube video URL.
 	 * @return string Thumbnail URL or empty string.
@@ -665,9 +696,49 @@ class Embed extends Abstract_Block_Renderer {
 			return '';
 		}
 
-		// Return YouTube thumbnail URL.
-		// Using 0.jpg format as shown in the example.
-		return 'https://img.youtube.com/vi/' . $video_id . '/0.jpg';
+		$base_url = 'https://img.youtube.com/vi/' . $video_id . '/';
+		return $base_url . ( $this->has_youtube_maxres_thumbnail( $base_url . 'maxresdefault.jpg' ) ? 'maxresdefault.jpg' : 'hqdefault.jpg' );
+	}
+
+	/**
+	 * Check whether YouTube serves a maxresdefault.jpg thumbnail for a video.
+	 * Not every video has one, and a missing one is a gray placeholder the email can't fall back from,
+	 * so it is checked once with a HEAD request and the answer is cached.
+	 *
+	 * @param string $maxres_url The video's maxresdefault.jpg URL.
+	 * @return bool True when the thumbnail exists.
+	 */
+	private function has_youtube_maxres_thumbnail( string $maxres_url ): bool {
+		$cache_key = 'wc_email_yt_maxres_' . md5( $maxres_url );
+		$cached    = get_transient( $cache_key );
+		if ( false !== $cached ) {
+			return '1' === $cached;
+		}
+
+		// Over the per-render cap, use the smaller thumbnail without caching, so a later render can still check.
+		if ( $this->youtube_maxres_check_count >= self::MAX_YOUTUBE_MAXRES_CHECKS ) {
+			return false;
+		}
+		++$this->youtube_maxres_check_count;
+
+		$response = wp_safe_remote_head(
+			$maxres_url,
+			array(
+				'timeout'     => 3,
+				'redirection' => 2,
+			)
+		);
+		$exists   = 200 === wp_remote_retrieve_response_code( $response );
+
+		// A video's maxres thumbnail rarely appears or disappears, so a found one is kept longer.
+		// A failed request says nothing about the thumbnail, so it is retried sooner.
+		if ( $exists ) {
+			$ttl = WEEK_IN_SECONDS;
+		} else {
+			$ttl = is_wp_error( $response ) ? HOUR_IN_SECONDS : DAY_IN_SECONDS;
+		}
+		set_transient( $cache_key, $exists ? '1' : '0', $ttl );
+		return $exists;
 	}
 
 	/**
@@ -679,31 +750,53 @@ class Embed extends Abstract_Block_Renderer {
 	 * via url_matches_provider() before this method is called.
 	 *
 	 * @param string $url Video URL (pre-validated by caller).
-	 * @return string Thumbnail URL or empty string.
+	 * @param int    $max_width Largest thumbnail width to ask the provider for, in px.
+	 * @return array{ url: string, width: int, height: int } Thumbnail URL ('' when unavailable) and video dimensions (0 when unknown).
 	 */
-	private function get_oembed_thumbnail( string $url ): string {
-		// Generate a cache key based on the URL.
-		// The legacy "vp" prefix is kept so existing VideoPress caches survive; the key is used for all oEmbed video thumbnails.
-		$cache_key = 'wc_email_vp_thumb_' . md5( $url );
+	private function get_oembed_thumbnail( string $url, int $max_width ): array {
+		$empty = array(
+			'url'    => '',
+			'width'  => 0,
+			'height' => 0,
+		);
 
-		// Check for cached thumbnail URL.
-		$cached_thumbnail = get_transient( $cache_key );
-		if ( false !== $cached_thumbnail ) {
-			// Return cached value (empty string means previous lookup failed).
-			return is_string( $cached_thumbnail ) ? $cached_thumbnail : '';
+		// The requested size is part of the key, since providers return a different thumbnail for each.
+		$cache_key = 'wc_email_video_thumb_' . md5( $max_width . '|' . $url );
+
+		// Check for cached thumbnail (an empty URL means a previous lookup failed).
+		$cached = get_transient( $cache_key );
+		if ( false !== $cached ) {
+			if ( is_array( $cached ) && isset( $cached['url'], $cached['width'], $cached['height'] )
+				&& is_string( $cached['url'] ) && is_int( $cached['width'] ) && is_int( $cached['height'] ) ) {
+				return array(
+					'url'    => $cached['url'],
+					'width'  => $cached['width'],
+					'height' => $cached['height'],
+				);
+			}
+			return $empty;
 		}
 
 		// Enforce the per-render fetch cap before making an HTTP request.
 		// The result is intentionally not cached here, so the thumbnail can still be fetched on a later render.
 		if ( ! $this->may_attempt_embed_fetch() ) {
-			return '';
+			return $empty;
 		}
 
 		// Use WP_oEmbed::get_data() to fetch thumbnail from oEmbed endpoint.
 		// URL is pre-validated by render_video_embed() via url_matches_provider(),
 		// ensuring only the matched provider's domains reach this point (SSRF mitigation).
+		// Without a width, core asks for $content_width or 500px, which is blurry on 2x screens.
+		// Core's default max height is 1000px, which would keep a portrait thumbnail below 2x, so it is raised too.
+		$oembed_args = array();
+		if ( $max_width > 0 ) {
+			$oembed_args = array(
+				'width'  => $max_width,
+				'height' => 2 * $max_width,
+			);
+		}
 		$oembed      = new \WP_oEmbed();
-		$oembed_data = $oembed->get_data( $url );
+		$oembed_data = $oembed->get_data( $url, $oembed_args );
 
 		/**
 		 * Filter the oEmbed cache time-to-live (TTL).
@@ -722,32 +815,48 @@ class Embed extends Abstract_Block_Renderer {
 		// Default TTL matches WordPress oEmbed cache (1 day).
 		$cache_ttl = (int) apply_filters( 'oembed_ttl', DAY_IN_SECONDS, $url, array(), '' );
 
-		// get_data() returns object|false, so check for false or non-object.
-		if ( false === $oembed_data || ! is_object( $oembed_data ) ) {
-			// Cache empty result to avoid repeated failed lookups.
-			set_transient( $cache_key, '', $cache_ttl );
-			return '';
+		// get_data() returns object|false.
+		$thumbnail_url = is_object( $oembed_data ) && isset( $oembed_data->thumbnail_url ) ? $oembed_data->thumbnail_url : '';
+
+		// Failed lookups and invalid URLs are cached too, to avoid repeating them.
+		if ( ! is_object( $oembed_data ) || ! is_string( $thumbnail_url ) || '' === $thumbnail_url || ! $this->is_valid_url( $thumbnail_url ) ) {
+			set_transient( $cache_key, $empty, $cache_ttl );
+			return $empty;
 		}
 
-		// Extract thumbnail_url from oEmbed response.
-		if ( ! isset( $oembed_data->thumbnail_url ) ) {
-			// Cache empty result.
-			set_transient( $cache_key, '', $cache_ttl );
-			return '';
+		$dimensions = $this->get_oembed_video_dimensions( $oembed_data );
+		$thumbnail  = array(
+			'url'    => $thumbnail_url,
+			'width'  => $dimensions['width'],
+			'height' => $dimensions['height'],
+		);
+		set_transient( $cache_key, $thumbnail, $cache_ttl );
+		return $thumbnail;
+	}
+
+	/**
+	 * The video's dimensions from an oEmbed response: the player size, else the thumbnail size.
+	 * The player size comes first because a thumbnail can be letterboxed to a different shape.
+	 *
+	 * @param object $oembed_data oEmbed response.
+	 * @return array{ width: int, height: int } Dimensions in px, 0 when unknown.
+	 */
+	private function get_oembed_video_dimensions( object $oembed_data ): array {
+		foreach ( array( array( 'width', 'height' ), array( 'thumbnail_width', 'thumbnail_height' ) ) as list( $width_key, $height_key ) ) {
+			$width  = $oembed_data->$width_key ?? null;
+			$height = $oembed_data->$height_key ?? null;
+			if ( is_numeric( $width ) && is_numeric( $height ) && (int) $width > 0 && (int) $height > 0 ) {
+				return array(
+					'width'  => (int) $width,
+					'height' => (int) $height,
+				);
+			}
 		}
 
-		$thumbnail_url = $oembed_data->thumbnail_url;
-
-		// Validate the thumbnail URL.
-		if ( is_string( $thumbnail_url ) && '' !== $thumbnail_url && $this->is_valid_url( $thumbnail_url ) ) {
-			// Cache the valid thumbnail URL.
-			set_transient( $cache_key, $thumbnail_url, $cache_ttl );
-			return $thumbnail_url;
-		}
-
-		// Cache empty result for invalid URLs.
-		set_transient( $cache_key, '', $cache_ttl );
-		return '';
+		return array(
+			'width'  => 0,
+			'height' => 0,
+		);
 	}
 
 	/**

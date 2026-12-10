@@ -31,7 +31,6 @@ const chunkResponse: RunChunkResponse = {
 	done: false,
 	counts: { created: 8, updated: 1, skipped: 1, failed: 0, notified: 0 },
 	rows: [],
-	errors: [],
 };
 
 const summary: ImporterSummary = {
@@ -266,20 +265,18 @@ describe( 'importerReducer', () => {
 		expect( state.mapping[ 2 ] ).toBe( 'skip' );
 	} );
 
-	it( 'SET_FILE clears the cached file text', () => {
+	it( 'SET_FILE clears the cached file bytes', () => {
+		const bytes = new Uint8Array( [ 0x61, 0x2c, 0xe4, 0x0a ] ).buffer;
 		let state = createInitialState();
-		state = importerReducer( state, {
-			type: 'SET_FILE_TEXT',
-			text: 'a,b\n1,2\n',
-		} );
-		expect( state.fileText ).toBe( 'a,b\n1,2\n' );
+		state = importerReducer( state, { type: 'SET_FILE_BYTES', bytes } );
+		expect( state.fileBytes ).toBe( bytes );
 
 		// A newly chosen file must never export rows from the old one.
 		state = importerReducer( state, {
 			type: 'SET_FILE',
 			file: new File( [ 'x,y' ], 'other.csv' ),
 		} );
-		expect( state.fileText ).toBeNull();
+		expect( state.fileBytes ).toBeNull();
 	} );
 
 	it( 'PREPARE_OK stores the delimiter the server parsed with', () => {
