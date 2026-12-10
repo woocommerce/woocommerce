@@ -32,6 +32,9 @@
  *   whose product's class is not one of product_classes, "unpublished" for a line whose product, or the product it
  *   belongs to, is not published.
  * - pluggable: the pluggable functions the cart code calls, each with the file of WooCommerce's definition.
+ * - built_names: hook calls and setting reads whose name has no literal part, at call sites no traced request reaches,
+ *   in functions the cart routes run. Each names its "function" (class and method, or function), its name "expression"
+ *   as written, and the hook or setting "names" and families it can build, which the hooks and settings sections hold.
  * - registry: WooCommerce's own registrations on the Store API extension registry's cart and cart-item endpoints.
  *   Callbacks there feed only the "extensions" field, which no list holds, so the answer does not read them.
  *
@@ -752,6 +755,7 @@ return array(
 		'wc_attribute_taxonomies'                          => array( 'values' => array( 'items', 'items.*.quantity', 'items_count' ) ),
 		'wc_installing'                                    => array( 'values' => array() ),
 		'wc_product_children_{id}'                         => array( 'values' => array() ),
+		'wc_session_handler_warning'                       => array( 'values' => array() ),
 		'wc_shipping_method_count'                         => array( 'values' => array() ),
 		'wc_term_counts'                                   => array( 'values' => array() ),
 		'wc_var_prices_{id}'                               => array( 'values' => array() ),
@@ -1852,6 +1856,13 @@ return array(
 		'wc_tax_enabled'                => array(
 			'file'   => 'includes/wc-conditional-functions.php',
 			'values' => array(),
+		),
+	),
+	'built_names'     => array(
+		array(
+			'function'   => 'WC_Session_Handler::set_session_expiration',
+			'expression' => '$transient_key',
+			'names'      => array( 'wc_session_handler_warning' ),
 		),
 	),
 	'registry'        => array(

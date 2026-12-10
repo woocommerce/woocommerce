@@ -184,8 +184,10 @@ class Checks {
 	 * The static check: every hook and setting whose name the source gives, as a literal or a class constant, in a
 	 * WooCommerce function that the traced requests ran, at a call site no traced request reached, is known in every
 	 * route and kind in which the function ran. A name built at run time from literal and other parts must be covered
-	 * there by a family the model knows. A deprecated name such a function runs in place of a hook the model knows is
-	 * listed with that hook. Every pluggable function WooCommerce defines that such a function calls is known there too.
+	 * there by a family the model knows. A name with no literal part needs a built-name entry, matched by the function
+	 * and the name expression, whose names and families are known there. A deprecated name such a function runs in
+	 * place of a hook the model knows is listed with that hook. Every pluggable function WooCommerce defines that such a
+	 * function calls is known there too.
 	 *
 	 * @param TraceRecorder $recorder  Recorder holding the trace.
 	 * @param array         $pluggable The pluggable functions WooCommerce defines: name => "file:line".
@@ -244,6 +246,34 @@ class Checks {
 						if ( ! $known ) {
 							$unknown[ $group . ' pattern|' . $pattern ][ $function ]['lines']      = $unreached;
 							$unknown[ $group . ' pattern|' . $pattern ][ $function ]['contexts'][] = $context;
+						}
+					}
+				}
+			}
+			foreach ( $references['built'] as $group => $expressions ) {
+				foreach ( $expressions as $expression => $lines ) {
+					$unreached = array_filter(
+						$lines,
+						function ( $line ) use ( $recorder, $file ) {
+							return ! isset( $recorder->reached[ $file . ':' . $line ] );
+						}
+					);
+					if ( ! $unreached ) {
+						continue;
+					}
+					$names = $this->built_names( $this->scanner->describe( $function )['key'], (string) $expression );
+					if ( null === $names ) {
+						$unknown[ 'built ' . $group . '|' . $expression ][ $function ]['lines']    = $unreached;
+						$unknown[ 'built ' . $group . '|' . $expression ][ $function ]['contexts'] = array_values( $contexts );
+						continue;
+					}
+					foreach ( $names as $name ) {
+						$entry = 'hooks' === $group ? $this->hook_entry( (string) $name ) : $this->reader->setting_entry( $this->model, (string) $name );
+						foreach ( $contexts as $context ) {
+							if ( ! $this->knows( $entry, $context ) ) {
+								$unknown[ $group . '|' . $name ][ $function ]['lines']      = $unreached;
+								$unknown[ $group . '|' . $name ][ $function ]['contexts'][] = $context;
+							}
 						}
 					}
 				}
@@ -310,6 +340,26 @@ class Checks {
 					$name,
 					$replacement,
 					$replacement
+				);
+				continue;
+			}
+			if ( 0 === strpos( $group, 'built ' ) ) {
+				$group   = substr( $group, 6 );
+				$entries = array();
+				foreach ( array_keys( $functions ) as $function ) {
+					$entries[] = sprintf( "    array( 'function' => '%s', 'expression' => '%s', 'names' => array( '<name or family>' ) ),", addcslashes( $this->scanner->describe( $function )['key'], "'\\" ), addcslashes( $name, "'\\" ) );
+				}
+				$messages[] = sprintf(
+					"%s named by the expression \"%s\", which has no literal part, is written in %s. No traced request reached it there, and the model has no built-name entry for it.\n  Add an entry to \"built_names\" in %s that lists every %s name or family the expression can build:\n%s\n  Each name or family must be in \"%s\" with these routes and kinds:\n    '<name or family>' => array( 'in' => %s ),\n  %s",
+					'hooks' === $group ? 'A hook' : 'A setting',
+					$name,
+					implode( '; ', $seen ),
+					self::MODEL_FILE,
+					'hooks' === $group ? 'hook' : 'setting',
+					implode( "\n", $entries ),
+					$group,
+					$this->php_list( $where ),
+					self::VALUES_HELP
 				);
 				continue;
 			}
@@ -532,7 +582,8 @@ class Checks {
 	/**
 	 * The model check: every entry names only values, kinds, routes and placeholders of the vocabulary, every reviewed
 	 * callback uses one identity form, every registration entry names one callback on a hook that changes no value,
-	 * every deprecated name points to a hook in the model, and the line rules are the two the answer applies.
+	 * every deprecated name points to a hook in the model, every built-name entry lists names or families the model
+	 * knows, and the line rules are the two the answer applies.
 	 *
 	 * @return string[]
 	 */
@@ -597,6 +648,24 @@ class Checks {
 		foreach ( $model['deprecated'] as $old => $new ) {
 			if ( ! isset( $model['hooks'][ $new ] ) ) {
 				$bad( 'deprecated', (string) $old, sprintf( 'stands in for "%s", which is not in "hooks"', $new ) );
+			}
+		}
+		foreach ( $model['built_names'] as $index => $entry ) {
+			$name   = sprintf( '#%d (%s in %s)', $index, $entry['expression'] ?? '?', $entry['function'] ?? '?' );
+			$fields = array_keys( $entry );
+			sort( $fields );
+			if ( array( 'expression', 'function', 'names' ) !== $fields ) {
+				$bad( 'built_names', $name, 'needs exactly a "function", an "expression" and "names"' );
+				continue;
+			}
+			if ( ! is_array( $entry['names'] ) || ! $entry['names'] ) {
+				$bad( 'built_names', $name, 'lists no names or families' );
+				continue;
+			}
+			foreach ( $entry['names'] as $built ) {
+				if ( null === $this->reader->hook_entry( $model, (string) $built ) && null === $this->reader->setting_entry( $model, (string) $built ) ) {
+					$bad( 'built_names', $name, sprintf( 'names "%s", which is neither in "hooks" nor in "settings"', $built ) );
+				}
 			}
 		}
 		foreach ( $model['callbacks'] as $index => $entry ) {
@@ -681,6 +750,23 @@ class Checks {
 				}
 			)
 		);
+	}
+
+	/**
+	 * The names and families a built-name entry says a call can build, or null when the model has no entry for the
+	 * call.
+	 *
+	 * @param string $holder     The function that holds the call, as the scanner keys it.
+	 * @param string $expression The name expression as written.
+	 * @return string[]|null
+	 */
+	private function built_names( string $holder, string $expression ): ?array {
+		foreach ( $this->model['built_names'] as $entry ) {
+			if ( $holder === $entry['function'] && $expression === $entry['expression'] ) {
+				return $entry['names'];
+			}
+		}
+		return null;
 	}
 
 	/**

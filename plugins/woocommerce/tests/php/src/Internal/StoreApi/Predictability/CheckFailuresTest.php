@@ -170,7 +170,7 @@ class CheckFailuresTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox The static check reads a name held in a class constant, and a name built from literal parts as a pattern that a family of the model must cover, which no single name does; a name with no literal part is not read.
+	 * @testdox The static check reads a name held in a class constant; a name built from literal parts as a pattern that a family of the model must cover, which no single name does; and a name with no literal part through a built-name entry for its function and expression, whose names the model must know.
 	 */
 	public function test_static_check_reads_names_built_at_run_time(): void {
 		$scanner  = new SourceScanner();
@@ -191,14 +191,25 @@ class CheckFailuresTest extends \WC_Unit_Test_Case {
 		$this->assertStringContainsString( 'cart/update-item (update)', $this->message_about( $messages, 'Setting "woocommerce_traced_constant_setting"' ) );
 		$this->assertStringContainsString( 'cart/update-item (update)', $this->message_about( $messages, 'A setting named like "woocommerce_traced_*_setting"' ) );
 		$this->assertStringContainsString( "'<name>' => array( 'in' => array( 'update' ) )", $this->message_about( $messages, 'A hook named like "woocommerce_traced_*_filter"' ) );
-		$this->assertCount( 3, $messages, 'The name with no literal part is not read.' );
+		$this->assertStringContainsString( "BuiltNames::read', 'expression' => '\$type', 'names' => array( '<name or family>' ) ),", $this->message_about( $messages, 'A setting named by the expression "$type"' ) );
+		$this->assertCount( 4, $messages );
 
 		$model = ( new Model() )->get();
 		$model['settings']['woocommerce_traced_{id}_setting'] = array();
+		$model['built_names'][]                               = array(
+			'function'   => BuiltNames::class . '::read',
+			'expression' => '$type',
+			'names'      => array( 'woocommerce_traced_unknown' ),
+		);
 
-		$fitted = $this->checks( $model )->source( $recorder, array() );
+		$messages = $this->checks( $model )->source( $recorder, array() );
 
-		$this->assertCount( 2, $fitted, 'A family the model knows covers the setting built from literal parts, even one that can change every value.' );
+		$this->assertStringContainsString( 'cart/update-item (update)', $this->message_about( $messages, 'Setting "woocommerce_traced_unknown"' ) );
+		$this->assertCount( 3, $messages, 'A family the model knows covers the setting built from literal parts, even one that can change every value.' );
+
+		$model['settings']['woocommerce_traced_unknown'] = array( 'values' => array() );
+
+		$this->assertCount( 2, $this->checks( $model )->source( $recorder, array() ), 'A built-name entry whose names the model knows covers the call.' );
 
 		$model = ( new Model() )->get();
 		$model['settings']['woocommerce_traced_red_setting'] = array( 'values' => array() );
@@ -368,7 +379,7 @@ class CheckFailuresTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox The model check fails on entries that name a value, kind, route, placeholder or identity outside the vocabulary, on registration entries on hooks that can change a value, and on deprecated names of unknown hooks.
+	 * @testdox The model check fails on entries that name a value, kind, route, placeholder or identity outside the vocabulary, on registration entries on hooks that can change a value, on deprecated names of unknown hooks, and on built-name entries that name what the model does not know.
 	 */
 	public function test_model_check_names_entries_it_cannot_read(): void {
 		$model                                       = ( new Model() )->get();
@@ -376,6 +387,11 @@ class CheckFailuresTest extends \WC_Unit_Test_Case {
 		$model['hooks']['woocommerce_traced_route']  = array( 'in' => array( 'checkout' ) );
 		$model['hooks']['woocommerce_traced_{nope}'] = array();
 		$model['deprecated']['woocommerce_traced_old'] = 'woocommerce_traced_missing';
+		$model['built_names'][]                        = array(
+			'function'   => 'WC_Traced::read',
+			'expression' => '$key',
+			'names'      => array( 'woocommerce_traced_unknown' ),
+		);
 		$model['callbacks'][]                          = array(
 			'hook'      => 'woocommerce_stock_amount',
 			'priority'  => 10,
@@ -403,6 +419,7 @@ class CheckFailuresTest extends \WC_Unit_Test_Case {
 		$this->assertStringContainsString( 'names "checkout" in "in"', $this->message_about( $messages, '"woocommerce_traced_route"' ) );
 		$this->assertStringContainsString( 'uses the placeholder "{nope}"', $this->message_about( $messages, '"woocommerce_traced_{nope}"' ) );
 		$this->assertStringContainsString( 'stands in for "woocommerce_traced_missing"', $this->message_about( $messages, '"woocommerce_traced_old"' ) );
+		$this->assertStringContainsString( 'names "woocommerce_traced_unknown", which is neither in "hooks" nor in "settings"', $this->message_about( $messages, '($key in WC_Traced::read)' ) );
 		$this->assertStringContainsString( 'needs exactly one identity', implode( "\n", $messages ) );
 		$this->assertStringContainsString( 'names the accessor "somewhere"', implode( "\n", $messages ) );
 		$this->assertStringContainsString( 'is a registration entry on a hook that can change items.*.quantity, items_count', implode( "\n", $messages ) );

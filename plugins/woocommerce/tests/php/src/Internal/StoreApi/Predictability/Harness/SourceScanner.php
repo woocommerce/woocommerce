@@ -134,10 +134,11 @@ class SourceScanner {
 	}
 
 	/**
-	 * Describes a function id for messages: its name, file and line.
+	 * Describes a function id: its name for messages, its key for the model (the fully qualified class and method, or
+	 * function name), its file and its line.
 	 *
 	 * @param string $function_id Function id.
-	 * @return array{name: string, file: string, line: int}
+	 * @return array{name: string, key: string, file: string, line: int}
 	 */
 	public function describe( string $function_id ): array {
 		list( $file, $range ) = $this->split_id( $function_id );
@@ -145,6 +146,7 @@ class SourceScanner {
 			if ( $candidate['id'] === $function_id ) {
 				return array(
 					'name' => $candidate['name'],
+					'key'  => $candidate['key'],
 					'file' => $this->relative( $file ),
 					'line' => $candidate['start'],
 				);
@@ -152,6 +154,7 @@ class SourceScanner {
 		}
 		return array(
 			'name' => $range,
+			'key'  => $range,
 			'file' => $this->relative( $file ),
 			'line' => (int) $range,
 		);
@@ -160,14 +163,14 @@ class SourceScanner {
 	/**
 	 * The hooks, setting reads and calls in a function's body. A hook or setting whose name is a literal or a class
 	 * constant is listed by name. One whose name is built at run time from literal and other parts is listed by the
-	 * pattern of its literal parts, with "*" for each other part, such as "woocommerce_*_settings". A name with no
-	 * literal part is not listed.
+	 * pattern of its literal parts, with "*" for each other part, such as "woocommerce_*_settings". One whose name has
+	 * no literal part is listed under "built", by its name expression as written, such as "$this->get_option_key()".
 	 *
 	 * A call that runs a deprecated name in place of a hook is also listed under "deprecated", with the hook named as
 	 * its replacement when that is a literal.
 	 *
 	 * @param string $function_id Function id.
-	 * @return array{hooks: array<string, int[]>, settings: array<string, int[]>, hook_patterns: array<string, int[]>, setting_patterns: array<string, int[]>, deprecated: array<string, array{replacement: string|null, lines: int[]}>, calls: array<string, int[]>} Names and patterns, each with the lines that write it.
+	 * @return array{hooks: array<string, int[]>, settings: array<string, int[]>, hook_patterns: array<string, int[]>, setting_patterns: array<string, int[]>, built: array{hooks: array<string, int[]>, settings: array<string, int[]>}, deprecated: array<string, array{replacement: string|null, lines: int[]}>, calls: array<string, int[]>} Names, patterns and expressions, each with the lines that write it.
 	 */
 	public function references( string $function_id ): array {
 		list( $file ) = $this->split_id( $function_id );
@@ -184,6 +187,10 @@ class SourceScanner {
 			'settings'         => array(),
 			'hook_patterns'    => array(),
 			'setting_patterns' => array(),
+			'built'            => array(
+				'hooks'    => array(),
+				'settings' => array(),
+			),
 			'deprecated'       => array(),
 			'calls'            => array(),
 		);
@@ -205,19 +212,23 @@ class SourceScanner {
 			if ( ! in_array( $name, self::HOOK_FUNCTIONS, true ) && ! in_array( $name, self::SETTING_FUNCTIONS, true ) ) {
 				continue;
 			}
-			$parts = $this->argument_parts( $tokens, $i, 'get_network_option' === $name ? 1 : 0, $range['class'] );
-			if ( null === $parts || ! array_filter( $parts, 'is_string' ) ) {
+			$argument = $this->argument_tokens( $tokens, $i, 'get_network_option' === $name ? 1 : 0 );
+			$parts    = null === $argument ? null : $this->argument_parts( $argument, $range['class'] );
+			if ( null === $parts ) {
 				continue;
 			}
 			$group = in_array( $name, self::HOOK_FUNCTIONS, true ) ? 'hooks' : 'settings';
-			if ( in_array( null, $parts, true ) ) {
+			if ( ! array_filter( $parts, 'is_string' ) ) {
+				$found['built'][ $group ][ $this->expression( $argument ) ][] = $line;
+			} elseif ( in_array( null, $parts, true ) ) {
 				$pattern = implode( '', array_map( fn( $part ) => $part ?? '*', $parts ) );
 				$found[ rtrim( $group, 's' ) . '_patterns' ][ $pattern ][] = $line;
 			} else {
 				$found[ $group ][ implode( '', $parts ) ][] = $line;
 			}
 			if ( in_array( $name, self::DEPRECATED_FUNCTIONS, true ) && ! in_array( null, $parts, true ) ) {
-				$replacement                                       = $this->argument_parts( $tokens, $i, 3, $range['class'] );
+				$replacement_argument                              = $this->argument_tokens( $tokens, $i, 3 );
+				$replacement                                       = null === $replacement_argument ? null : $this->argument_parts( $replacement_argument, $range['class'] );
 				$deprecated                                        = implode( '', $parts );
 				$found['deprecated'][ $deprecated ]['replacement'] = $replacement && ! in_array( null, $replacement, true ) ? implode( '', $replacement ) : null;
 				$found['deprecated'][ $deprecated ]['lines'][]     = $line;
@@ -244,7 +255,8 @@ class SourceScanner {
 					continue;
 				}
 				if ( T_STRING === $tokens[ $i ][0] && 'function_exists' === strtolower( $tokens[ $i ][1] ) && '!' === $this->previous_code( $tokens, $i ) ) {
-					$parts = $this->argument_parts( $tokens, $i, 0, '' );
+					$argument = $this->argument_tokens( $tokens, $i, 0 );
+					$parts    = null === $argument ? null : $this->argument_parts( $argument, '' );
 					if ( $parts && ! in_array( null, $parts, true ) ) {
 						$guarded[ strtolower( implode( '', $parts ) ) ] = true;
 					}
@@ -404,10 +416,12 @@ class SourceScanner {
 			$name     = $named ? ( '' !== $class ? $class . '::' : '' ) . $tokens[ $name_index ][1] . '()' : 'closure';
 			$start    = $token[2];
 			$last     = $this->line_of( $tokens, $end );
+			$owner    = '' !== $class ? ( '' !== $namespace ? $namespace . '\\' : '' ) . $class : '';
 			$ranges[] = array(
 				'id'    => $file . ':' . $start . '-' . $last,
 				'name'  => $name,
-				'class' => '' !== $class ? ( '' !== $namespace ? $namespace . '\\' : '' ) . $class : '',
+				'key'   => $named ? ( '' !== $owner ? $owner . '::' : ( '' !== $namespace ? $namespace . '\\' : '' ) ) . $tokens[ $name_index ][1] : 'closure',
+				'class' => $owner,
 				'start' => $start,
 				'end'   => $last,
 				'first' => $i,
@@ -504,25 +518,22 @@ class SourceScanner {
 	}
 
 	/**
-	 * The parts of a call's argument that names a hook or setting: a string for each literal part, and null for each
-	 * part only known at run time, in order. A quoted string or a class constant is one literal part. Parts joined
-	 * with "." and the pieces of an interpolated string are read one by one.
+	 * The tokens of a call's argument, whitespace and comments included.
 	 *
-	 * @param array  $tokens   Tokens.
-	 * @param int    $index    Index of the function name token.
-	 * @param int    $position Position of the argument, from 0.
-	 * @param string $owner    The class whose method holds the call, for self:: and static::.
-	 * @return array|null The parts, or null when there is no such argument.
+	 * @param array $tokens   Tokens.
+	 * @param int   $index    Index of the function name token.
+	 * @param int   $position Position of the argument, from 0.
+	 * @return array|null The argument's tokens, or null when there is no such argument.
 	 */
-	private function argument_parts( array $tokens, int $index, int $position, string $owner ): ?array {
-		$i     = $this->next_code_index( $tokens, $index );
-		$count = count( $tokens );
-		$parts = array( array() );
-		$depth = 0;
-		$found = 0;
+	private function argument_tokens( array $tokens, int $index, int $position ): ?array {
+		$i        = $this->next_code_index( $tokens, $index );
+		$count    = count( $tokens );
+		$argument = array();
+		$depth    = 0;
+		$found    = 0;
 		for ( ++$i; $i < $count; $i++ ) {
 			$token = $tokens[ $i ];
-			if ( in_array( $token, array( '(', '[', '{' ), true ) || ( is_array( $token ) && in_array( $token[0], array( T_CURLY_OPEN, T_DOLLAR_OPEN_CURLY_BRACES ), true ) ) ) {
+			if ( $this->opens( $token ) ) {
 				++$depth;
 			} elseif ( in_array( $token, array( ')', ']', '}' ), true ) ) {
 				if ( 0 === $depth ) {
@@ -536,16 +547,40 @@ class SourceScanner {
 				++$found;
 				continue;
 			}
-			if ( $found !== $position || ( is_array( $token ) && in_array( $token[0], array( T_WHITESPACE, T_COMMENT, T_DOC_COMMENT ), true ) ) ) {
+			if ( $found === $position ) {
+				$argument[] = $token;
+			}
+		}
+		return $found === $position ? $argument : null;
+	}
+
+	/**
+	 * The parts of an argument that names a hook or setting: a string for each literal part, and null for each part
+	 * only known at run time, in order. A quoted string or a class constant is one literal part. Parts joined with "."
+	 * and the pieces of an interpolated string are read one by one.
+	 *
+	 * @param array  $argument The argument's tokens.
+	 * @param string $owner    The class whose method holds the call, for self:: and static::.
+	 * @return array|null The parts, or null when the argument is empty.
+	 */
+	private function argument_parts( array $argument, string $owner ): ?array {
+		$parts = array( array() );
+		$depth = 0;
+		foreach ( $argument as $token ) {
+			if ( is_array( $token ) && in_array( $token[0], array( T_WHITESPACE, T_COMMENT, T_DOC_COMMENT ), true ) ) {
 				continue;
 			}
-			if ( '.' === $token && 0 === $depth ) {
+			if ( $this->opens( $token ) ) {
+				++$depth;
+			} elseif ( in_array( $token, array( ')', ']', '}' ), true ) ) {
+				--$depth;
+			} elseif ( '.' === $token && 0 === $depth ) {
 				$parts[] = array();
 				continue;
 			}
 			$parts[ count( $parts ) - 1 ][] = $token;
 		}
-		if ( $found !== $position || array( array() ) === $parts ) {
+		if ( array( array() ) === $parts ) {
 			return null;
 		}
 
@@ -559,6 +594,32 @@ class SourceScanner {
 			}
 		}
 		return $read;
+	}
+
+	/**
+	 * Whether a token opens a bracket, a brace or an interpolation.
+	 *
+	 * @param array|string $token Token.
+	 * @return bool
+	 */
+	private function opens( $token ): bool {
+		return in_array( $token, array( '(', '[', '{' ), true ) || ( is_array( $token ) && in_array( $token[0], array( T_CURLY_OPEN, T_DOLLAR_OPEN_CURLY_BRACES ), true ) );
+	}
+
+	/**
+	 * An argument as written, without comments, and with each run of whitespace read as one space.
+	 *
+	 * @param array $argument The argument's tokens.
+	 * @return string
+	 */
+	private function expression( array $argument ): string {
+		$text = '';
+		foreach ( $argument as $token ) {
+			if ( ! is_array( $token ) || ! in_array( $token[0], array( T_COMMENT, T_DOC_COMMENT ), true ) ) {
+				$text .= is_array( $token ) ? $token[1] : $token;
+			}
+		}
+		return trim( (string) preg_replace( '/\\s+/', ' ', $text ) );
 	}
 
 	/**
