@@ -4,6 +4,9 @@
 	"description": "Display a Mini-Cart widget.",
 	"category": "woocommerce",
 	"supports": {
+		"interactivity": {
+			"clientNavigation": true
+		},
 		"align": false,
 		"html": false,
 		"multiple": false,

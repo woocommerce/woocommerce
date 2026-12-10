@@ -5,6 +5,9 @@
 	"category": "woocommerce",
 	"keywords": [ "WooCommerce" ],
 	"supports": {
+		"interactivity": {
+			"clientNavigation": true
+		},
 		"multiple": false,
 		"align": [ "wide", "full" ],
 		"html": false,
