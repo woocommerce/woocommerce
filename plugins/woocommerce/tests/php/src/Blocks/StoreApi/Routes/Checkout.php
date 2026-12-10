@@ -3688,7 +3688,8 @@ class Checkout extends \WP_Test_REST_TestCase {
 
 		$response = $this->dispatch_pay_for_order_request( $order );
 
-		$this->assertTrue( $response->is_error(), 'A deleted order cannot be paid: ' . print_r( $response->get_data(), true ) );
+		$this->assertSame( 404, $response->get_status(), 'A deleted order cannot be paid: ' . print_r( $response->get_data(), true ) );
+		$this->assertSame( 'woocommerce_rest_invalid_order', $response->get_data()['code'] );
 		$this->assertSame( $payments_before, did_action( 'woocommerce_store_api_checkout_order_processed' ), 'A deleted order must not reach the payment step.' );
 	}
 
