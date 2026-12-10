@@ -9,6 +9,7 @@ declare( strict_types = 1 );
 
 use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Internal\Checkout\PaymentRecovery;
+use Automattic\WooCommerce\Internal\Customers\NewAccounts;
 use Automattic\WooCommerce\RestApi\UnitTests\LoggerSpyTrait;
 use Automattic\WooCommerce\StoreApi\Utilities\OrderController;
 use Automattic\WooCommerce\Testing\Tools\CodeHacking\Hacks\FunctionsMockerHack;
@@ -161,6 +162,28 @@ class WC_Checkout_Test extends \WC_Unit_Test_Case {
 
 		$this->assertWPError( $result );
 		$this->assertSame( 'Your order is still being processed by another request. Please try again.', $result->get_error_message() );
+	}
+
+	/**
+	 * @testdox Legacy checkout does not resume the order of a new account someone has logged in to, so a logged out retry leaves it with the account.
+	 */
+	public function test_create_order_does_not_resume_order_of_account_someone_logged_in_to(): void {
+		wp_set_current_user( 0 );
+		$new_accounts = wc_get_container()->get( NewAccounts::class );
+		$customer_id  = $new_accounts->create_account( 'classic-logged-in-elsewhere@example.com' );
+		$order        = WC_Helper_Order::create_order( $customer_id );
+		$order->set_status( OrderStatus::PENDING );
+		$order->set_cart_hash( WC()->cart->get_cart_hash() );
+		$new_accounts->link_order_to_account( $order, $customer_id );
+		$order->save();
+		WC()->session->set( 'order_awaiting_payment', $order->get_id() );
+		do_action( 'set_auth_cookie', '', 0, 0, $customer_id, 'auth', '' ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment
+
+		$result = $this->sut->create_order( array( 'payment_method' => WC_Gateway_BACS::ID ) );
+
+		$this->assertIsInt( $result );
+		$this->assertNotSame( $order->get_id(), $result, 'The retry should place a new order.' );
+		$this->assertSame( $customer_id, wc_get_order( $order->get_id() )->get_customer_id(), 'The account should keep its order.' );
 	}
 
 	/**
@@ -597,7 +620,7 @@ class WC_Checkout_Test extends \WC_Unit_Test_Case {
 		$this->assertInstanceOf( WP_User::class, $customer, 'The account should be created.' );
 		$order = wc_get_order( $order_id );
 		$this->assertSame( $customer->ID, $order->get_customer_id(), 'The order should belong to the new account.' );
-		$this->assertTrue( wc_get_container()->get( \Automattic\WooCommerce\Internal\Customers\NewAccounts::class )->is_new_account_order( $order ), 'The order should record that it created the account.' );
+		$this->assertTrue( wc_get_container()->get( NewAccounts::class )->is_new_account_order( $order ), 'The order should record that it created the account.' );
 	}
 
 	/**

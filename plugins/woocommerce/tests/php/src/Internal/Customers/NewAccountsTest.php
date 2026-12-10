@@ -47,12 +47,33 @@ class NewAccountsTest extends WC_Unit_Test_Case {
 
 		wc_get_container()->get( EmailVerificationService::class )->mark_verified( $customer_id, 'logged-out-access@example.com' );
 
-		$this->assertFalse( $this->sut->is_new_account_order( $order ), 'Someone has logged in to the account, so its orders need a login.' );
+		$this->assertFalse( $this->sut->is_new_account_order( $order ), 'The account is no longer new, so its orders need a login.' );
 		$this->assertFalse( current_user_can( 'pay_for_order', $order->get_id() ), 'Once the account is no longer new, the shopper must log in to pay.' );
 
 		wc_get_container()->get( EmailVerificationService::class )->clear_verification( $customer_id );
 
 		$this->assertFalse( $this->sut->is_new_account_order( $order ), 'Clearing the verification later should not reopen the order.' );
+	}
+
+	/**
+	 * @testdox A logged out shopper can resume a guest order or a new account's order, but not the order of an account someone has logged in to.
+	 */
+	public function test_can_resume_order(): void {
+		$customer_id = $this->sut->create_account( 'resume-order@example.com' );
+		$order       = wc_create_order( array( 'customer_id' => $customer_id ) );
+		$this->sut->link_order_to_account( $order, $customer_id );
+		$order->save();
+		$order = wc_get_order( $order->get_id() );
+
+		$this->assertTrue( $this->sut->can_resume_order( wc_create_order() ), 'A guest order can be resumed.' );
+		$this->assertTrue( $this->sut->can_resume_order( $order ), 'The new account\'s order can be resumed.' );
+
+		do_action( 'set_auth_cookie', '', 0, 0, $customer_id, 'auth', '' ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment
+
+		$this->assertFalse( $this->sut->can_resume_order( $order ), 'Someone has logged in to the account, so a logged out shopper must not take its order.' );
+
+		wp_set_current_user( $customer_id );
+		$this->assertTrue( $this->sut->can_resume_order( $order ), 'A logged in shopper can resume their own order.' );
 	}
 
 	/**

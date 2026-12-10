@@ -2840,6 +2840,7 @@ class Checkout extends \WP_Test_REST_TestCase {
 		$customer_id = wc_get_container()->get( NewAccountSession::class )->create_or_reuse_account( 'earlier-attempt@example.com' );
 		$order       = $this->create_session_order_from_cart( 'checkout-draft' );
 		$order->set_customer_id( $customer_id );
+		wc_get_container()->get( NewAccounts::class )->link_order_to_account( $order, $customer_id );
 		$order->save();
 
 		$response = rest_get_server()->dispatch( $this->build_checkout_post_request() );
@@ -2849,6 +2850,28 @@ class Checkout extends \WP_Test_REST_TestCase {
 		$this->assertSame( $order->get_id(), $data['order_id'], 'The retry should use the same order.' );
 		$this->assertSame( 0, $data['customer_id'], 'The order and its addresses should not go to the account from the earlier attempt.' );
 		$this->assertFalse( wc_get_container()->get( NewAccountSession::class )->has_new_account(), 'A card saved later should not go to the account from the earlier attempt.' );
+	}
+
+	/**
+	 * @testdox Once someone logs in to the new account elsewhere, a logged out retry places a new order and leaves the account's order alone.
+	 */
+	public function test_checkout_without_create_account_keeps_order_of_account_someone_logged_in_to(): void {
+		WC()->session->set_customer_session_cookie( true );
+		WC()->session->save_data();
+		$customer_id = wc_get_container()->get( NewAccountSession::class )->create_or_reuse_account( 'logged-in-elsewhere@example.com' );
+		$order       = $this->create_session_order_from_cart( 'checkout-draft' );
+		$order->set_customer_id( $customer_id );
+		wc_get_container()->get( NewAccounts::class )->link_order_to_account( $order, $customer_id );
+		$order->save();
+		do_action( 'set_auth_cookie', '', 0, 0, $customer_id, 'auth', '' ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment
+
+		$response = rest_get_server()->dispatch( $this->build_checkout_post_request() );
+		$data     = $response->get_data();
+
+		$this->assertSame( 200, $response->get_status(), print_r( $data, true ) );
+		$this->assertNotSame( $order->get_id(), $data['order_id'], 'The retry should not resume the account\'s order.' );
+		$this->assertSame( 0, $data['customer_id'], 'The retry should place a guest order.' );
+		$this->assertSame( $customer_id, wc_get_order( $order->get_id() )->get_customer_id(), 'The account should keep its order.' );
 	}
 
 	/**

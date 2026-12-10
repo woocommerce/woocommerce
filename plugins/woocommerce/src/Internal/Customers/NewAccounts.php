@@ -70,6 +70,19 @@ class NewAccounts {
 	}
 
 	/**
+	 * Whether checkout can resume the order. A logged out shopper cannot resume the order of an account someone has
+	 * logged in to since, so unticking "Create an account" does not take the order away from that account.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @param \WC_Order $order Order object.
+	 * @return bool
+	 */
+	public function can_resume_order( \WC_Order $order ): bool {
+		return is_user_logged_in() || ! $order->get_customer_id() || $this->is_new_account_order( $order );
+	}
+
+	/**
 	 * Whether the order created its account, and that account is still new.
 	 *
 	 * A logged out visitor then gets the guest order rules for it, in any session. The link includes the order key, so
