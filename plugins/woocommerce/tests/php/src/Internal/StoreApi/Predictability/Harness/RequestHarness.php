@@ -121,6 +121,7 @@ class RequestHarness {
 			define( 'REST_REQUEST', true );
 		}
 		$this->remove_request_objects_callbacks();
+		$this->restore_init_objects();
 		$this->remove_test_callbacks();
 		$this->restore_container_instances();
 		WC()->cart     = null;
@@ -157,6 +158,8 @@ class RequestHarness {
 		$_COOKIE       = $this->saved['cookie'];
 		$_GET          = $this->saved['get'];
 		$_POST         = $this->saved['post'];
+
+		list( WC()->integrations, WC()->structured_data, WC()->deprecated_hook_handlers ) = $this->saved['init_objects'];
 		wp_set_current_user( $this->saved['user'] );
 		$GLOBALS['wp_rest_server'] = $this->saved['rest_server'];
 		$this->set_rest_route( $this->saved['rest_route'] );
@@ -455,6 +458,42 @@ class RequestHarness {
 					}
 				}
 			}
+		}
+	}
+
+	/**
+	 * Makes WC() hold the hooked objects WooCommerce::init() creates, as in a request, and drops the callbacks of any
+	 * other object of their classes. A test that fires init again makes WooCommerce create them again; the hooks the
+	 * test framework restores afterwards keep the earlier ones hooked, while WC() holds the new ones.
+	 */
+	private function restore_init_objects(): void {
+		global $wp_filter;
+		$wc     = WC();
+		$hooked = array();
+		foreach ( $wp_filter as $hook ) {
+			foreach ( $hook->callbacks as $callbacks ) {
+				foreach ( $callbacks as $callback ) {
+					$function = $callback['function'];
+					if ( is_array( $function ) && isset( $function[0] ) && is_object( $function[0] ) ) {
+						$hooked[ get_class( $function[0] ) ][ spl_object_id( $function[0] ) ] = $function[0];
+					}
+				}
+			}
+		}
+		$pick = function ( $held ) use ( $hooked ) {
+			$instances = is_object( $held ) ? array_values( $hooked[ get_class( $held ) ] ?? array() ) : array();
+			if ( 1 === count( $instances ) ) {
+				return $instances[0];
+			}
+			$this->remove_callbacks_of( array_filter( $instances, fn( $instance ) => $instance !== $held ) );
+			return $held;
+		};
+
+		$this->saved['init_objects'] = array( $wc->integrations, $wc->structured_data, $wc->deprecated_hook_handlers );
+		$wc->integrations            = $pick( $wc->integrations );
+		$wc->structured_data         = $pick( $wc->structured_data );
+		foreach ( $wc->deprecated_hook_handlers as $type => $handler ) {
+			$wc->deprecated_hook_handlers[ $type ] = $pick( $handler );
 		}
 	}
 
