@@ -74,8 +74,8 @@
 				top = Math.max(Math.min(top, sourceHeight), 0);
 				left = Math.max(Math.min(left, sourceWidth), 0);
 
-				img.style.left = (left * -xRatio) + 'px';
-				img.style.top = (top * -yRatio) + 'px';
+				// Pan with a transform, as changing left/top counts towards Cumulative Layout Shift.
+				img.style.transform = 'translate(' + (left * -xRatio) + 'px, ' + (top * -yRatio) + 'px)';
 			}
 		};
 	};
