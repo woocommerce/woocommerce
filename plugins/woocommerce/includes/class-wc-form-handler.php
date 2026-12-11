@@ -10,6 +10,7 @@ use Automattic\WooCommerce\Blocks\Package;
 use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Enums\PaymentGatewayFeature;
 use Automattic\WooCommerce\Enums\ProductType;
+use Automattic\WooCommerce\Internal\Customers\AccountCreatedConfirmation;
 use Automattic\WooCommerce\Internal\Utilities\Users;
 
 defined( 'ABSPATH' ) || exit;
@@ -1690,11 +1691,14 @@ class WC_Form_Handler {
 			wc_add_wp_error_notices( $errors );
 
 			if ( 0 === wc_notice_count( 'error' ) ) {
+				// A generated password nobody has changed means a first password. A logged in customer is already in.
+				$first_password = ! is_user_logged_in() && (bool) get_user_option( 'default_password_nag', $user->ID );
+
 				WC_Shortcode_My_Account::reset_password( $user, $posted_fields['password_1'] );
 
 				do_action( 'woocommerce_customer_reset_password', $user );
 
-				wp_safe_redirect( add_query_arg( 'password-reset', 'true', wc_get_page_permalink( 'myaccount' ) ) );
+				wp_safe_redirect( add_query_arg( 'password-reset', $first_password ? 'new' : 'true', wc_get_page_permalink( 'myaccount' ) ) );
 				exit;
 			}
 		}
@@ -1774,16 +1778,17 @@ class WC_Form_Handler {
 
 				$customer       = get_userdata( $new_customer );
 				$customer_email = $customer ? $customer->user_email : '';
+				$confirmation   = wc_get_container()->get( AccountCreatedConfirmation::class );
 
-				wc_add_notice(
-					sprintf(
-						/* translators: %s: customer email address */
-						__( 'Your account has been created. Check %s for a link to set your password.', 'woocommerce' ),
-						'<strong>' . esc_html( $customer_email ) . '</strong>'
-					)
-				);
+				if ( $redirect === $form_page ) {
+					// Back on the registration page, the confirmation shows above the forms, the same as on the order received page.
+					$confirmation->show_after_registration( $customer_email );
+				} else {
+					// The confirmation box only shows on the registration page, so a notice carries the message to the next one.
+					wc_add_notice( $confirmation->get_notice( $customer_email ) );
+				}
 
-				// The customer is not logged in and may have no session yet, so start one to keep the notice for the next page.
+				// The customer is not logged in and may have no session yet, so start one to keep the message for the next page.
 				if ( WC()->session instanceof WC_Session_Handler && ! WC()->session->has_session() ) {
 					WC()->session->set_customer_session_cookie( true );
 				}
