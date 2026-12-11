@@ -1206,7 +1206,7 @@ class WC_REST_System_Status_V2_Controller extends WC_REST_Controller {
 	private function get_remote_check_result( string $transient, callable $request ) {
 		$result = get_transient( $transient );
 
-		if ( false === $result ) {
+		if ( false === $result || is_wp_error( $result ) ) {
 			$response = $request();
 			$result   = is_wp_error( $response ) ? $response->get_error_message() : wp_remote_retrieve_response_code( $response );
 			set_transient( $transient, $result, HOUR_IN_SECONDS );
