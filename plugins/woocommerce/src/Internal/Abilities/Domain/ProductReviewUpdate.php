@@ -217,7 +217,8 @@ class ProductReviewUpdate extends ActionableAbility {
 	}
 
 	/**
-	 * Move the review to its new status, then give the object its stored values, so the after-save callbacks get the stored state.
+	 * Write the columns that the call changed on the review, such as one a field's `stage_callback` set, then move the review
+	 * to its new status, and give the object its stored values, so the after-save callbacks get the stored state.
 	 * A review leaves the trash or spam through WordPress's untrash and unspam first, so the trash metadata is
 	 * cleared and spam filters such as Akismet learn from the correction.
 	 *
@@ -225,15 +226,23 @@ class ProductReviewUpdate extends ActionableAbility {
 	 * @return null|\WP_Error
 	 */
 	protected function save( $subject ) {
-		if ( $this->previous_status === $this->new_status ) {
+		$review_id = (int) $subject->comment_ID;
+		$columns   = array_diff_key( $this->get_changed_properties( $subject ), array_flip( array( 'comment_ID', 'comment_approved' ) ) );
+		if ( empty( $columns ) && $this->previous_status === $this->new_status ) {
 			return null;
 		}
 
-		$review_id = (int) $subject->comment_ID;
-		$status    = $this->new_status;
-		$ok        = true;
-		$current   = $this->previous_status;
-		if ( 'trash' === $current ) {
+		if ( ! empty( $columns ) ) {
+			$updated = wp_update_comment( wp_slash( array( 'comment_ID' => $review_id ) + $columns ), true );
+			if ( is_wp_error( $updated ) ) {
+				return new \WP_Error( 'woocommerce_ability_product_review_update_failed', $updated->get_error_message(), array( 'status' => 500 ) );
+			}
+		}
+
+		$status  = $this->new_status;
+		$ok      = true;
+		$current = $this->previous_status;
+		if ( $current !== $status && 'trash' === $current ) {
 			$ok      = wp_untrash_comment( $review_id );
 			$current = self::get_stored_status( $review_id, $current );
 		}

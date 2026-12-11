@@ -447,7 +447,7 @@ class ProductReviewUpdateTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should write a sent extension field after the save, also without a status, roll back the status and the cache when the field refuses or its write fails, and report a trash move like a delete.
+	 * @testdox Should write a sent extension field after the save and a staged one with the review, also without a status, roll back the status and the cache when the field refuses or its write fails, and report a trash move like a delete.
 	 */
 	public function test_writes_extension_fields(): void {
 		$id  = $this->review( 'approved' );
@@ -473,6 +473,17 @@ class ProductReviewUpdateTest extends \WC_Unit_Test_Case {
 								return new \WP_Error( 'write_failed', 'The write failed.' );
 							}
 							return null;
+						},
+					)
+				);
+				ExtensibleAbilities::register_field(
+					array(
+						'resource'       => 'product_review',
+						'namespace'      => 'test-ext',
+						'field'          => 'karma',
+						'input_schema'   => array( 'type' => 'integer' ),
+						'stage_callback' => static function ( \WP_Comment $comment, int $karma ) {
+							$comment->comment_karma = (string) $karma;
 						},
 					)
 				);
@@ -528,12 +539,18 @@ class ProductReviewUpdateTest extends \WC_Unit_Test_Case {
 		$only = $ability->execute(
 			array(
 				'id'         => $id,
-				'extensions' => array( 'test-ext' => array( 'label' => 'only' ) ),
+				'extensions' => array(
+					'test-ext' => array(
+						'label' => 'only',
+						'karma' => 3,
+					),
+				),
 			)
 		);
 		$this->assertTrue( $only['changed'] );
 		$this->assertSame( 'hold', $only['review']['status'], 'A call without a status keeps the status.' );
 		$this->assertSame( 'only', get_comment_meta( $id, '_test_label', true ) );
+		$this->assertSame( '3', get_comment( $id )->comment_karma, 'What a stage_callback sets on the review is saved.' );
 
 		$mixed   = $call( 'trash', 'kept' );
 		$trashed = $ability->execute(

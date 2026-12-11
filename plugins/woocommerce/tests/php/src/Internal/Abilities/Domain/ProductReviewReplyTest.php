@@ -244,12 +244,23 @@ class ProductReviewReplyTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should write a sent extension field of the reply after the save and return it, and save no reply when the field refuses or its write fails.
+	 * @testdox Should save a staged extension field with the reply, write another after the save and return it, and save no reply when the field refuses or its write fails.
 	 */
 	public function test_writes_extension_fields(): void {
 		$review = $this->review();
 		$this->enable_extensible_abilities(
 			static function () {
+				ExtensibleAbilities::register_field(
+					array(
+						'resource'       => 'product_review',
+						'namespace'      => 'test-ext',
+						'field'          => 'karma',
+						'input_schema'   => array( 'type' => 'integer' ),
+						'stage_callback' => static function ( \WP_Comment $comment, int $karma ) {
+							$comment->comment_karma = (string) $karma;
+						},
+					)
+				);
 				ExtensibleAbilities::register_field(
 					array(
 						'resource'            => 'product_review',
@@ -277,7 +288,12 @@ class ProductReviewReplyTest extends \WC_Unit_Test_Case {
 		$reply   = static fn( string $label ) => array(
 			'id'         => $review,
 			'content'    => 'Thanks ' . $label,
-			'extensions' => array( 'test-ext' => array( 'label' => $label ) ),
+			'extensions' => array(
+				'test-ext' => array(
+					'label' => $label,
+					'karma' => 2,
+				),
+			),
 		);
 
 		$saved   = $ability->execute( $reply( 'kept' ) );
@@ -286,6 +302,7 @@ class ProductReviewReplyTest extends \WC_Unit_Test_Case {
 
 		$this->assertSame( 'kept', get_comment_meta( $saved['id'], '_test_label', true ) );
 		$this->assertSame( 'kept', $saved['extensions']['test-ext']['label'], 'The reply returns its fields.' );
+		$this->assertSame( '2', get_comment( $saved['id'] )->comment_karma, 'What a stage_callback sets on the reply is saved with it.' );
 		$this->assertSame( 'test-ext:refused', $refused->get_error_code() );
 		$this->assertSame( 'write_failed', $failed->get_error_code() );
 		$this->assertCount( 1, get_comments( array( 'parent' => $review ) ), 'Only the first reply is stored.' );
