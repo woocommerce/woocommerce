@@ -211,14 +211,16 @@ class WC_Analytics_Tracking {
 
 	/**
 	 * Whether record_event() sends events for this request: the shopper consented, is not a bot, and has a stable visitor id.
+	 * Server-side events need the `tk_ai` cookie; the IP-hash id covers only events posted to the proxy.
 	 *
 	 * @internal Not for use outside this package; the contract may change.
 	 *
 	 * @since 0.20.0
 	 *
+	 * @param bool $is_client_supplied Whether the event was posted by the browser to the tracking proxy.
 	 * @return bool
 	 */
-	public static function can_record_events() {
+	public static function can_record_events( $is_client_supplied = false ) {
 		if ( ! Consent_Manager::has_analytics_consent() ) {
 			return false;
 		}
@@ -227,7 +229,12 @@ class WC_Analytics_Tracking {
 			return false;
 		}
 
-		// No stable visitor id (e.g. no tk_ai cookie); see get_visitor_id().
+		// Server-side events without `tk_ai` (e.g. a `?add-to-cart=` GET) are almost always crawlers.
+		if ( ! $is_client_supplied && ! self::has_visitor_cookie() ) {
+			return false;
+		}
+
+		// No stable visitor id; see get_visitor_id().
 		return ! empty( self::get_visitor_id() );
 	}
 
@@ -248,7 +255,7 @@ class WC_Analytics_Tracking {
 	 *                       event name, or if the pixel could not be built or fired.
 	 */
 	public static function record_event( $event_name, $event_properties = array(), $is_client_supplied = false ) {
-		if ( ! self::can_record_events() ) {
+		if ( ! self::can_record_events( $is_client_supplied ) ) {
 			return true; // Skip recording.
 		}
 
@@ -551,9 +558,23 @@ class WC_Analytics_Tracking {
 		// The client-writable cookie also affects first-party events.
 		return array(
 			'session_id'   => self::cap_property_value( $session_details['session_id'] ?? null ),
-			'landing_page' => self::cap_json_list_value( $session_details['landing_page'] ?? null ),
+			'landing_page' => self::get_landing_page( $session_details['landing_page'] ?? null ),
 			'is_engaged'   => self::cap_property_value( $session_details['is_engaged'] ?? null ),
 		);
+	}
+
+	/**
+	 * The session cookie's landing page as a page name, or `other` for anything else, such as page titles from an older version.
+	 *
+	 * @param mixed $landing_page The cookie's value, missing in a cookie the server wrote.
+	 * @return string|null
+	 */
+	private static function get_landing_page( $landing_page ) {
+		if ( null === $landing_page || '' === $landing_page ) {
+			return null;
+		}
+
+		return Page_Name::is_page_name( $landing_page ) ? $landing_page : 'other';
 	}
 
 	/**
@@ -707,21 +728,29 @@ class WC_Analytics_Tracking {
 	}
 
 	/**
-	 * Whether a server-side event lacks a valid session id. Only for a browser that ran the
-	 * client (`tk_ai`): an IP-hash visitor with no cookies is usually a crawler.
+	 * Whether a server-side event lacks a valid session id.
 	 *
 	 * @param array $properties         Event properties.
 	 * @param bool  $is_client_supplied Whether the properties came from an untrusted client.
 	 * @return bool
 	 */
 	private static function needs_fallback_session_id( $properties, $is_client_supplied ) {
-		return ! $is_client_supplied && ! empty( $_COOKIE['tk_ai'] ) && ! self::is_uuid( $properties['session_id'] ?? null );
+		return ! $is_client_supplied && ! self::is_uuid( $properties['session_id'] ?? null );
+	}
+
+	/**
+	 * Whether the request carries the `tk_ai` visitor cookie the client sets.
+	 *
+	 * @return bool
+	 */
+	private static function has_visitor_cookie() {
+		return ! empty( $_COOKIE['tk_ai'] );
 	}
 
 	/**
 	 * Whether a server-side event's session id should go into the session cookie, so the next page
-	 * continues that session. Only once per request, for a browser that ran the client (`tk_ai`, not
-	 * a crawler) and sent no valid session cookie, and when the browser will keep the cookie.
+	 * continues that session. Only once per request, when the browser sent no valid session cookie
+	 * and will keep the new one.
 	 *
 	 * @param bool $is_client_supplied Whether the properties came from an untrusted client.
 	 * @param bool $clickhouse_enabled Whether ClickHouse is on store-wide; the client tracks sessions only then.
@@ -731,7 +760,6 @@ class WC_Analytics_Tracking {
 		return ! $is_client_supplied
 			&& null === self::$written_session_id
 			&& $clickhouse_enabled
-			&& ! empty( $_COOKIE['tk_ai'] )
 			&& is_ssl() // The cookie is `secure`, like the client's.
 			&& ! headers_sent()
 			&& ! Consent_Manager::is_waiting_for_statistics_consent()
@@ -1000,39 +1028,6 @@ class WC_Analytics_Tracking {
 	}
 
 	/**
-	 * Bound a value that carries a JSON list, without invalidating the JSON.
-	 *
-	 * Preserve valid JSON by removing trailing list entries instead of cutting text.
-	 *
-	 * @since 0.18.0
-	 *
-	 * @param mixed $value Caller-influenced value.
-	 * @return mixed Bounded value, still valid JSON when it arrived as JSON.
-	 */
-	private static function cap_json_list_value( $value ) {
-		if ( ! is_string( $value ) || mb_strlen( $value ) <= self::MAX_CLIENT_PROPERTY_LENGTH ) {
-			return self::cap_property_value( $value );
-		}
-
-		$decoded = json_decode( $value, true );
-		if ( ! is_array( $decoded ) ) {
-			return self::cap_property_value( $value );
-		}
-
-		while ( ! empty( $decoded ) ) {
-			$encoded = wp_json_encode( $decoded );
-
-			if ( is_string( $encoded ) && mb_strlen( $encoded ) <= self::MAX_CLIENT_PROPERTY_LENGTH ) {
-				return $encoded;
-			}
-
-			array_pop( $decoded );
-		}
-
-		return '[]';
-	}
-
-	/**
 	 * Bound one value on its way to the pixel URL.
 	 *
 	 * Arrays and objects become empty strings to avoid warnings during flattening.
@@ -1210,7 +1205,7 @@ class WC_Analytics_Tracking {
 			return array();
 		}
 
-		// PHP has already URL-decoded the cookie. Decoding it again breaks a landing page title such as "100%DEAL".
+		// PHP has already URL-decoded the cookie. Decoding it again breaks a literal "%", such as a legacy landing page title like "100%DEAL".
 		$decoded = json_decode( $raw_cookie, true );
 		if ( ! is_array( $decoded ) ) {
 			$decoded = json_decode( rawurldecode( $raw_cookie ), true );

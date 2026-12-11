@@ -139,9 +139,13 @@ addFilter(
 	} )
 );
 
-// Up to WordPress 7.1 the action is registered on the client.
+// Up to WordPress 7.1 the action is registered on the client. WordPress 7.2 removed
+// the private registerEntityAction action, so it is undefined there.
 const registerResetNotificationEmailContentAction = ( postType: string ) => {
-	if ( postType !== 'woo_email' ) {
+	if (
+		postType !== 'woo_email' ||
+		typeof registerEntityAction !== 'function'
+	) {
 		return;
 	}
 	registerEntityAction(

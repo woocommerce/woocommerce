@@ -609,11 +609,46 @@ AND status NOT IN ( 'wc-auto-draft', 'trash', 'auto-draft' )
 		if ( null === $action_hook ) {
 			return;
 		}
-		if ( ActionSchedulerUtil::has_scheduled_action( $action_hook ) ) {
+		// Match empty args only: one-off batches (catch-up, continuation) share this hook and must not count as the recurring import.
+		if ( ActionSchedulerUtil::has_scheduled_action( $action_hook, array() ) ) {
 			return;
 		}
 
-		ActionSchedulerUtil::schedule_recurring( time(), self::get_import_interval(), $action_hook, array(), static::$group ?? '', true );
+		// A queued or running one-off batch already imports up to now. Starting the recurring import too would run two chains on one cursor and import orders twice.
+		$interval = self::get_import_interval();
+		$start    = self::has_active_one_off_batch() ? time() + $interval : time();
+
+		ActionSchedulerUtil::schedule_recurring( $start, $interval, $action_hook, array(), static::$group ?? '', true );
+	}
+
+	/**
+	 * Whether a one-off import batch (catch-up or continuation) is queued or running.
+	 *
+	 * @internal
+	 * @since 11.5.0
+	 * @return bool
+	 */
+	public static function has_active_one_off_batch(): bool {
+		$action_hook = self::get_action( self::PROCESS_PENDING_ORDERS_BATCH_ACTION );
+		if ( null === $action_hook ) {
+			return false;
+		}
+
+		$active_actions = WC()->queue()->search(
+			array(
+				'hook'     => $action_hook,
+				'status'   => array( \ActionScheduler_Store::STATUS_PENDING, \ActionScheduler_Store::STATUS_RUNNING ),
+				'group'    => (string) static::$group,
+				'per_page' => 10,
+			)
+		);
+		foreach ( $active_actions as $action ) {
+			if ( array() !== $action->get_args() ) {
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	/**

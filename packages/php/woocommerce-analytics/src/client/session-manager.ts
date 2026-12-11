@@ -2,6 +2,7 @@
  * Internal dependencies
  */
 import { COOKIE_NAME } from './constants';
+import { isPageName } from './page-name';
 import { getCookie } from './utils';
 import type { SessionCookieData } from './types/shared';
 
@@ -40,10 +41,16 @@ export default class SessionManager {
 			// The server wrote it for an event after the session expired: the session starts on this page.
 			this.createNewSession( cookie.session_id );
 		} else if ( cookie && cookie.session_id ) {
+			// Page titles from an older version, or an edited value, are rewritten so the cookie never carries text.
+			const landingPage = isPageName( cookie.landing_page ) ? cookie.landing_page : 'other';
 			// A page view is activity: the session ends 30 minutes after the last one, not the first.
-			this.setSessionCookie( { ...cookie, expires: this.getSessionExpirationTime() } );
+			this.setSessionCookie( {
+				...cookie,
+				landing_page: landingPage,
+				expires: this.getSessionExpirationTime(),
+			} );
 			this.sessionId = cookie.session_id;
-			this.landingPage = cookie.landing_page || null;
+			this.landingPage = landingPage;
 			this.isEngaged = cookie.is_engaged || false;
 			this.isNewSession = false;
 		} else {
@@ -59,18 +66,17 @@ export default class SessionManager {
 	createNewSession( sessionId: string = this.generateRandomUuid() ) {
 		this.isNewSession = true;
 
+		const page = window.wcAnalytics?.page;
 		const sessionData = {
 			session_id: sessionId,
-			landing_page: JSON.stringify( window.wcAnalytics?.breadcrumbs || [] ),
+			// A page name, not page titles: store text in this cookie trips firewall rules such as OWASP CRS 942550.
+			// Falls back to 'other': a cookie without a landing page is one the server wrote.
+			landing_page: isPageName( page ) ? page : 'other',
 			expires: this.getSessionExpirationTime(),
 		};
 
-		// A long breadcrumb trail can push the cookie past the browser's size limit. Keep the session without it.
 		if ( ! this.setSessionCookie( sessionData ) ) {
-			sessionData.landing_page = '[]';
-			if ( ! this.setSessionCookie( sessionData ) ) {
-				return;
-			}
+			return;
 		}
 
 		this.sessionId = sessionData.session_id;
