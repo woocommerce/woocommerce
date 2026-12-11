@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Keep address details a shopper has just typed in the checkout block when an extension updates the cart at the same time.

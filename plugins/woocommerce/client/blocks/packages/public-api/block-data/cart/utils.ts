@@ -2,7 +2,7 @@
  * External dependencies
  */
 import { select } from '@wordpress/data';
-import { camelCaseKeys, debounce } from '@woocommerce/base-utils';
+import { camelCaseKeys } from '@woocommerce/base-utils';
 import { isEmail } from '@wordpress/url';
 import {
 	CartBillingAddress,
@@ -122,29 +122,48 @@ export const validateDirtyProps = ( dirtyProps: {
 	return invalidProps.length === 0;
 };
 
+const CUSTOMER_DATA_DIRTY_KEY = 'WOOCOMMERCE_CHECKOUT_IS_CUSTOMER_DATA_DIRTY';
+
+// The flag value after a failed localStorage write (private-mode Safari, exceeded quota, disabled storage).
+let customerDataDirtyFallback: boolean | null = null;
+
 /**
  * Gets the localStorage flag to indicate whether the customer data is dirty.
  */
 export const getIsCustomerDataDirty = () => {
-	return (
-		window.localStorage.getItem(
-			'WOOCOMMERCE_CHECKOUT_IS_CUSTOMER_DATA_DIRTY'
-		) === 'true'
-	);
+	if ( customerDataDirtyFallback !== null ) {
+		return customerDataDirtyFallback;
+	}
+
+	try {
+		return (
+			window.localStorage.getItem( CUSTOMER_DATA_DIRTY_KEY ) === 'true'
+		);
+	} catch {
+		return false;
+	}
 };
 
 /**
  * Sets a flag in localStorage to indicate whether the customer data has been modified.
+ *
+ * Writes right away, so the flag is current when an extension cart update reads it, and only when the value changes.
+ * The reducer calls this on every address change, so a storage error must not throw; the value is then kept in memory.
  */
-export const setIsCustomerDataDirty = debounce(
-	( isCustomerDataDirty: boolean ) => {
-		window.localStorage.setItem(
-			'WOOCOMMERCE_CHECKOUT_IS_CUSTOMER_DATA_DIRTY',
-			isCustomerDataDirty ? 'true' : 'false'
-		);
-	},
-	300
-);
+export const setIsCustomerDataDirty = ( isCustomerDataDirty: boolean ) => {
+	const value = isCustomerDataDirty ? 'true' : 'false';
+
+	try {
+		if (
+			window.localStorage.getItem( CUSTOMER_DATA_DIRTY_KEY ) !== value
+		) {
+			window.localStorage.setItem( CUSTOMER_DATA_DIRTY_KEY, value );
+		}
+		customerDataDirtyFallback = null;
+	} catch {
+		customerDataDirtyFallback = isCustomerDataDirty;
+	}
+};
 
 /**
  * Sets whether it should trigger the event to sync with the Interactivity API

@@ -25,6 +25,7 @@ import {
 } from '@wordpress/data/build-types/types';
 import { __ } from '@wordpress/i18n';
 import { doAction } from '@wordpress/hooks';
+import isShallowEqual from '@wordpress/is-shallow-equal';
 import { cartStore } from '@woocommerce/block-data';
 
 /**
@@ -815,7 +816,7 @@ export const updateCustomerData =
 		editing = true,
 		haveAddressFieldsForShippingRatesChanged = false
 	) =>
-	async ( { dispatch }: CartThunkArgs ) => {
+	async ( { dispatch, select }: CartThunkArgs ) => {
 		try {
 			dispatch.updatingCustomerData( true );
 			// Signal that the fields needed for shipping rate calculations have changed
@@ -825,6 +826,8 @@ export const updateCustomerData =
 			) {
 				dispatch.updatingAddressFieldsForShippingRates( true );
 			}
+
+			const customerDataWhenSent = select.getCustomerData();
 
 			const { response } = await apiFetchWithHeaders< {
 				response: CartResponse;
@@ -839,7 +842,23 @@ export const updateCustomerData =
 			} else {
 				dispatch.receiveCart( response );
 			}
-			setIsCustomerDataDirty( false );
+
+			// While editing, the response leaves the addresses in the store alone, so anything the shopper
+			// changed while the request was running is not saved yet and the flag has to stay set.
+			const customerDataNow = select.getCustomerData();
+			if (
+				! editing ||
+				( isShallowEqual(
+					customerDataWhenSent.billingAddress,
+					customerDataNow.billingAddress
+				) &&
+					isShallowEqual(
+						customerDataWhenSent.shippingAddress,
+						customerDataNow.shippingAddress
+					) )
+			) {
+				setIsCustomerDataDirty( false );
+			}
 			return response;
 		} catch ( error ) {
 			dispatch.receiveError( isApiErrorResponse( error ) ? error : null );
