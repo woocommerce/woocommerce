@@ -23,9 +23,10 @@
 	&.has-text-align-right .woocommerce-ordering {
 		justify-content: flex-end;
 	}
+}
 
-	:where(select.orderby) {
-		field-sizing: content;
-		font-size: inherit;
-	}
+// Zero specificity so `styles.elements.select` from theme.json (`select {}`) wins.
+:where(.wc-block-catalog-sorting select.orderby) {
+	field-sizing: content;
+	font-size: inherit;
 }

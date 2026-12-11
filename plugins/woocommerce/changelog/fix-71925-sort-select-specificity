@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Let block font sizes and theme.json select styles apply to selects in block themes, such as the Catalog Sorting select.
