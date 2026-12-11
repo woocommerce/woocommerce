@@ -18,7 +18,7 @@ import { Page } from '@wordpress/admin-ui';
 import { DataForm } from '@wordpress/dataviews';
 import type { Field, Form, FormField } from '@wordpress/dataviews';
 /* eslint-disable @wordpress/use-recommended-components -- The design asks for these @wordpress/ui components; this chunk bundles the package. */
-import { Button, Link, Stack, Text } from '@wordpress/ui';
+import { Button, Link, Text } from '@wordpress/ui';
 /* eslint-enable @wordpress/use-recommended-components */
 
 /**
@@ -33,6 +33,7 @@ import { ShoppingChecklist } from './components/shopping-checklist';
 import { ProductVisibility } from './components/product-visibility';
 import { ConnectionUrl } from './components/connection-url';
 import { ComingSoonNotice } from './components/coming-soon-notice';
+import { SettingsBreadcrumbs } from './components/settings-breadcrumbs';
 
 type Values = Record< string, string | boolean >;
 
@@ -41,50 +42,6 @@ declare global {
 		woocommerce_settings_params?: { i18n_nav_warning?: string };
 	}
 }
-
-/**
- * The trail back to AI tools, as the admin-ui Breadcrumbs draws it. Breadcrumbs itself links
- * through the admin router, which settings pages don't have.
- */
-export const SettingsBreadcrumbs = ( {
-	parent,
-	title,
-}: {
-	parent: ShoppingView[ 'parent' ];
-	title: string;
-} ) => (
-	<nav aria-label={ __( 'Breadcrumbs', 'woocommerce' ) }>
-		<Stack
-			render={ <ul /> }
-			direction="row"
-			align="center"
-			className="wc-ai-shopping-breadcrumbs"
-		>
-			<li>
-				<Text
-					variant="body-lg"
-					render={
-						<Link tone="neutral" href={ safeHref( parent.href ) } />
-					}
-				>
-					{ parent.text }
-				</Text>
-				<Text
-					variant="body-lg"
-					aria-hidden="true"
-					className="wc-ai-shopping-breadcrumbs__separator"
-				>
-					/
-				</Text>
-			</li>
-			<li>
-				<Text variant="heading-lg" render={ <h1 /> }>
-					{ title }
-				</Text>
-			</li>
-		</Stack>
-	</nav>
-);
 
 const plain = { type: 'regular', labelPosition: 'none' } as const;
 const card = ( extra = {} ) =>
@@ -458,7 +415,10 @@ export default function AiShopping( { view }: { view: ShoppingView } ) {
 	}, [ view, ucp, policies ] );
 
 	return (
-		<div ref={ root } className="wc-sales-readiness wc-ai-shopping">
+		<div
+			ref={ root }
+			className="wc-sales-readiness wc-ai-shopping wc-settings-section-page"
+		>
 			<Page
 				breadcrumbs={
 					<SettingsBreadcrumbs

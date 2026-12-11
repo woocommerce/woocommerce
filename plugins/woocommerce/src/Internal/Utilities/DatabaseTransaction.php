@@ -79,8 +79,7 @@ final class DatabaseTransaction {
 	 * @throws \Throwable What the callback throws, after the rollback.
 	 */
 	public static function run( callable $callback ) {
-		wc_maybe_define_constant( 'WC_USE_TRANSACTIONS', true );
-		if ( ! Constants::is_true( 'WC_USE_TRANSACTIONS' ) ) {
+		if ( ! self::is_enabled() ) {
 			return $callback();
 		}
 
@@ -131,6 +130,16 @@ final class DatabaseTransaction {
 		}
 
 		return $result;
+	}
+
+	/**
+	 * Whether run() uses a transaction. With WC_USE_TRANSACTIONS false, it calls the callback without one.
+	 *
+	 * @return bool
+	 */
+	public static function is_enabled(): bool {
+		wc_maybe_define_constant( 'WC_USE_TRANSACTIONS', true );
+		return Constants::is_true( 'WC_USE_TRANSACTIONS' );
 	}
 
 	/**

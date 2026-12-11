@@ -393,7 +393,7 @@ class AnalyticsImports extends \WC_REST_Data_Controller {
 				),
 				'import_in_progress_or_due' => array(
 					'type'        => array( 'boolean', 'null' ),
-					'description' => __( 'Whether a batch import is currently running or scheduled to run within the next minute (null in immediate mode).', 'woocommerce' ),
+					'description' => __( 'Whether a batch import is running, a one-off batch is pending, or the recurring import runs within the next minute (null in immediate mode).', 'woocommerce' ),
 					'context'     => array( 'view' ),
 					'readonly'    => true,
 				),
@@ -447,7 +447,7 @@ class AnalyticsImports extends \WC_REST_Data_Controller {
 	/**
 	 * Check if a batch import is currently in progress or due to run soon.
 	 *
-	 * @return bool True if a batch import is in progress or scheduled to run within the next minute, false otherwise.
+	 * @return bool True if a batch import is in progress, a one-off batch is pending, or the recurring import runs within the next minute.
 	 */
 	private function is_import_in_progress_or_due() {
 		$hook = OrdersScheduler::get_action( OrdersScheduler::PROCESS_PENDING_ORDERS_BATCH_ACTION );
@@ -466,6 +466,11 @@ class AnalyticsImports extends \WC_REST_Data_Controller {
 		);
 
 		if ( ! empty( $in_progress_actions ) ) {
+			return true;
+		}
+
+		// A queued catch-up or continuation batch is an import already under way; triggering another would redo its work.
+		if ( OrdersScheduler::has_active_one_off_batch() ) {
 			return true;
 		}
 
