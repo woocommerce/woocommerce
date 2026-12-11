@@ -110,6 +110,8 @@ class ShippingZoneMethodCreate extends ActionableAbility {
 		$class      = get_class( $prototype );
 		$method     = new $class( 0 );
 		$method->init_instance_settings();
+		$method->enabled      = 'yes';
+		$method->method_order = \WC_Data_Store::load( 'shipping-zone' )->get_method_count( $zone->get_id() ) + 1;
 		$method->init_settings();
 		foreach ( array_keys( $method->get_instance_form_fields() ) as $key ) {
 			$method->settings[ $key ] = '';
@@ -169,7 +171,8 @@ class ShippingZoneMethodCreate extends ActionableAbility {
 	}
 
 	/**
-	 * Add the method to the zone and write it with its settings, then give the object its stored enabled state and order when the call did not set them, so after-save callbacks get them.
+	 * Add the method to the zone and write it with its settings, then give the object its stored enabled state and order when neither the input
+	 * nor a field's `stage_callback` set them, so after-save callbacks get them.
 	 *
 	 * @param \WC_Shipping_Method $subject Method with no instance yet.
 	 * @return null|\WP_Error
@@ -185,10 +188,11 @@ class ShippingZoneMethodCreate extends ActionableAbility {
 		}
 
 		$subject->instance_id = $instance_id;
-		if ( ! in_array( 'enabled', $this->sent_changes, true ) ) {
+		$staged               = $this->has_staged_fields( $subject );
+		if ( ! $staged && ! in_array( 'enabled', $this->sent_changes, true ) ) {
 			$subject->enabled = $stored->enabled;
 		}
-		if ( ! in_array( 'order', $this->sent_changes, true ) ) {
+		if ( ! $staged && ! in_array( 'order', $this->sent_changes, true ) ) {
 			$subject->method_order = $stored->method_order;
 		}
 		$error = $this->write_method( $subject, true );
