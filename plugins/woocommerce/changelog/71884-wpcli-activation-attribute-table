@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Stop the first WP-CLI activation of WooCommerce on a new Multisite subsite from emitting a database error for the not-yet-created attribute taxonomies table.

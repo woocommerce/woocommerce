@@ -66,6 +66,15 @@ function wc_get_attribute_taxonomies() {
 	if ( false === $raw_attribute_taxonomies ) {
 		global $wpdb;
 
+		// The table does not exist yet on a first activation (for example, when
+		// WP-CLI sandbox-loads the plugin before the activation hook creates the
+		// schema), so return an empty list instead of querying a missing table.
+		// Nothing is cached here: the next call re-checks once the table exists.
+		$table_name = $wpdb->prefix . 'woocommerce_attribute_taxonomies';
+		if ( $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table_name ) ) !== $table_name ) { // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery,WordPress.DB.DirectDatabaseQuery.NoCaching
+			return array();
+		}
+
 		$raw_attribute_taxonomies = $wpdb->get_results( "SELECT * FROM {$wpdb->prefix}woocommerce_attribute_taxonomies WHERE attribute_name != '' ORDER BY attribute_name ASC;" );
 
 		set_transient( 'wc_attribute_taxonomies', $raw_attribute_taxonomies );
