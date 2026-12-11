@@ -141,7 +141,8 @@ class StoreConditions {
 				'fix'     => sprintf(
 					/* translators: 1: number of decimals, 2: currency code. */
 					__( 'Set "Number of decimals" to %1$d for %2$s under WooCommerce > Settings > General.', 'woocommerce' ),
-					Utils::currency_minor_unit( get_woocommerce_currency() ) ?? wc_get_price_decimals(),
+					// Only a placeholder: a currency without an ISO 4217 minor unit (BTC, IRT, PRB) always passes, so its fix isn't shown.
+					Utils::currency_minor_unit( get_woocommerce_currency() ) ?? 0,
 					get_woocommerce_currency()
 				),
 				'fix_url' => $settings_url( 'general' ),
