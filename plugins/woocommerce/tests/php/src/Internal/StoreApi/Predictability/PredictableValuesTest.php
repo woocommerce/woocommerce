@@ -144,6 +144,7 @@ class PredictableValuesTest extends \WC_Unit_Test_Case {
 			'a filter of the manage-stock setting'         => array( 'option_woocommerce_manage_stock', $unchanged, $quantity, self::ALL_KINDS ),
 			'a filter of every setting read'               => array( 'pre_option', $unchanged, array( 'items', 'items.*.quantity', 'items_count' ), self::ALL_KINDS ),
 			'a response filter that acts on other routes'  => array( 'rest_post_dispatch', $unchanged, $all, self::ALL_KINDS ),
+			'a filter of which source of the posted parameters a route reads first' => array( 'rest_request_parameter_order', $unchanged, $all, self::ALL_KINDS ),
 			'floatval in place of intval on stock amounts' => array( 'woocommerce_stock_amount', 'floatval', $quantity, self::ALL_KINDS ),
 			'a capability filter, as membership plugins add' => array( 'map_meta_cap', $unchanged, array(), self::ALL_KINDS ),
 		);

@@ -241,7 +241,7 @@ return array(
 		'rest_request_after_callbacks'                     => array(),
 		'rest_request_before_callbacks'                    => array(),
 		'rest_request_from_url'                            => array(),
-		'rest_request_parameter_order'                     => array( 'values' => array() ),
+		'rest_request_parameter_order'                     => array(),
 		'rest_response_link_curies'                        => array( 'values' => array() ),
 		'rest_send_nocache_headers'                        => array( 'values' => array() ),
 		'rest_url'                                         => array( 'values' => array() ),
