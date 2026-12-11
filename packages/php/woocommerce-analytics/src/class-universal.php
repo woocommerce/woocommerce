@@ -389,6 +389,7 @@ class Universal {
 			}
 
 			$data['pq'] = $cart_item['quantity'];
+			$data       = array_merge( $data, $this->get_rendered_checkout_type() );
 			$this->enqueue_event( 'product_checkout', $this->get_cart_checkout_event_properties( $data ), $product->get_id() );
 		}
 	}
@@ -855,19 +856,12 @@ class Universal {
 			return;
 		}
 
-		$is_in_checkout_page                       = isset( $post->ID ) && $checkout_page_id === $post->ID ? 'Yes' : 'No';
-		$checkout_page_contains_checkout_block     = '0';
-		$checkout_page_contains_checkout_shortcode = '1';
+		$is_in_checkout_page = isset( $post->ID ) && $checkout_page_id === $post->ID ? 'Yes' : 'No';
 
 		$session = WC()->session;
 		if ( is_object( $session ) ) {
 			$session->set( 'checkout_page_used', true );
 			$session->save_data();
-			$draft_order_id = $session->get( 'store_api_draft_order', 0 );
-			if ( $draft_order_id ) {
-				$checkout_page_contains_checkout_block     = '1';
-				$checkout_page_contains_checkout_shortcode = '0';
-			}
 		}
 
 		// Order received page is also a checkout page, so we need to bail out if we are on that page.
@@ -880,13 +874,40 @@ class Universal {
 			$this->get_cart_checkout_event_properties(
 				array_merge(
 					$this->get_cart_checkout_shared_data(),
-					array(
-						'from_checkout' => $is_in_checkout_page,
-						'checkout_page_contains_checkout_block' => $checkout_page_contains_checkout_block,
-						'checkout_page_contains_checkout_shortcode' => $checkout_page_contains_checkout_shortcode,
-					)
+					array( 'from_checkout' => $is_in_checkout_page ),
+					$this->get_rendered_checkout_type()
 				)
 			)
+		);
+	}
+
+	/**
+	 * Gets the checkout type props for the checkout this request rendered.
+	 * The classic checkout checks its earlier hooks too, since it stops before its end hook on an empty cart, a cart error or a required login.
+	 * Order-pay always shows the classic pay form, even when the Checkout block fired its hook first.
+	 *
+	 * @return array The props, or an empty array to keep the checkout page content's values.
+	 */
+	private function get_rendered_checkout_type() {
+		if ( is_checkout_pay_page() ) {
+			return array(
+				'checkout_page_contains_checkout_block' => '0',
+				'checkout_page_contains_checkout_shortcode' => '1',
+			);
+		}
+
+		$block     = did_action( 'woocommerce_blocks_enqueue_checkout_block_scripts_after' ) > 0;
+		$shortcode = did_action( 'woocommerce_before_checkout_form_cart_notices' ) > 0
+			|| did_action( 'woocommerce_before_checkout_form' ) > 0
+			|| did_action( 'woocommerce_after_checkout_form' ) > 0;
+
+		if ( ! $block && ! $shortcode ) {
+			return array();
+		}
+
+		return array(
+			'checkout_page_contains_checkout_block'     => $block ? '1' : '0',
+			'checkout_page_contains_checkout_shortcode' => $shortcode ? '1' : '0',
 		);
 	}
 }
