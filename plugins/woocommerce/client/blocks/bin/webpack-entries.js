@@ -188,6 +188,9 @@ const blocks = {
 	'order-confirmation-additional-information': {
 		customDir: 'order-confirmation/additional-information',
 	},
+	'order-confirmation-regulatory-fields': {
+		customDir: 'order-confirmation/regulatory-fields',
+	},
 	'order-confirmation-additional-fields-wrapper': {
 		customDir: 'order-confirmation/additional-fields-wrapper',
 	},

@@ -1,0 +1,32 @@
+{
+	"name": "woocommerce/order-confirmation-regulatory-fields",
+	"title": "Identification Details",
+	"description": "Display the details a country's rules require with an order, such as the CPF/CNPJ in Brazil.",
+	"category": "woocommerce",
+	"keywords": [
+		"WooCommerce"
+	],
+	"supports": {
+		"multiple": false,
+		"align": [
+			"wide",
+			"full"
+		],
+		"html": false,
+		"spacing": {
+			"padding": true,
+			"margin": true,
+			"__experimentalDefaultControls": {
+				"margin": false,
+				"padding": false
+			}
+		}
+	},
+	"style": [
+		"wc-blocks-style",
+		"file:../order-confirmation-regulatory-fields.css"
+	],
+	"textdomain": "woocommerce",
+	"apiVersion": 3,
+	"$schema": "https://schemas.wp.org/trunk/block.json"
+}
