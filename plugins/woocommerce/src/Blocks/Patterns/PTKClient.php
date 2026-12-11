@@ -19,7 +19,8 @@ class PTKClient {
 	 * @param array $options Options for fetching patterns.
 	 * @return array
 	 */
-	public function fetch_patterns( array $options = array() ) {
+	public function fetch_patterns( array $options = array() ) { // phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter.Found -- deprecated stub
+
 		return array();
 	}
 
@@ -29,7 +30,8 @@ class PTKClient {
 	 * @param array $patterns The patterns to validate.
 	 * @return bool
 	 */
-	public function is_valid_schema( $patterns ) {
+	public function is_valid_schema( $patterns ) { // phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter.Found -- deprecated stub
+
 		return true;
 	}
 }
