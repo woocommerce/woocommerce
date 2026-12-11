@@ -23,6 +23,7 @@ import './xstate.js';
 import { renderCustomerEffortScoreTracks } from './shared';
 import { Layout } from './layout';
 import { getAdminSetting } from '~/utils/admin-settings';
+import { hydratePreloadedOptions } from '~/utils/hydrate-preloaded-options';
 import { deriveWpAdminBackgroundColours } from './utils/derive-wp-admin-background-colours';
 import { ErrorBoundary } from './error-boundary';
 
@@ -31,6 +32,8 @@ const appRoot = document.getElementById( 'root' );
 deriveWpAdminBackgroundColours();
 
 if ( appRoot ) {
+	hydratePreloadedOptions();
+
 	// Hydrate the page layout with the settings and current user so that the layout is ready to render immediately.
 	const settingsGroup = 'wc_admin';
 	let HydratedPageLayout = withSettingsHydration(

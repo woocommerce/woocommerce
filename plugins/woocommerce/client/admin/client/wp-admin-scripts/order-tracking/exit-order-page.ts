@@ -6,6 +6,7 @@ import { addCustomerEffortScoreExitPageListener } from '@woocommerce/customer-ef
 /**
  * Internal dependencies
  */
+import { hydratePreloadedOptions } from '~/utils/hydrate-preloaded-options';
 import { staticFormDataToObject } from '~/utils/static-form-helper';
 
 type FormElements = {
@@ -31,6 +32,8 @@ if ( forms?.post || forms?.order ) {
 	const formData = staticFormDataToObject(
 		( forms?.post || forms?.order ) as HTMLFormElement
 	);
+	// The listener reads woocommerce_allow_tracking straight away; use the preloaded value.
+	hydratePreloadedOptions();
 	addCustomerEffortScoreExitPageListener( 'shop_order_update', () => {
 		if ( triggeredSaveOrDeleteButton ) {
 			return false;
