@@ -60,6 +60,8 @@ class SubmissionHandlerInjectionTest extends WC_Unit_Test_Case {
 	public function setUp(): void {
 		parent::setUp();
 		update_option( 'woocommerce_feature_customer_review_request_enabled', 'yes' );
+		// These tests need published reviews; core's default holds a first-time reviewer.
+		update_option( 'comment_previously_approved', '0' );
 		update_option( 'comment_moderation', '0' );
 		update_option( 'comment_max_links', 0 );
 		update_option( 'moderation_keys', '' );
@@ -927,9 +929,9 @@ class SubmissionHandlerInjectionTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox A moderator confirming an auto-rejected review as spam blocks further resubmission.
+	 * @testdox After a moderator confirms an auto-rejection as spam, a new review is stored beside it.
 	 */
-	public function test_moderator_confirming_an_auto_rejected_review_blocks_resubmission(): void {
+	public function test_confirmed_spam_is_kept_and_a_new_review_is_accepted(): void {
 		update_option( 'disallowed_keys', 'casino-bonus' );
 		$built = $this->make_order();
 
@@ -947,7 +949,7 @@ class SubmissionHandlerInjectionTest extends WC_Unit_Test_Case {
 		$comment_id = (int) $response['data']['results'][0]['comment_id'];
 
 		// A moderator confirms the automatic rejection as spam; that transition
-		// clears the automatic tag, so the verdict becomes final.
+		// clears the automatic tag, so the row is no longer reused.
 		wp_spam_comment( $comment_id );
 		update_option( 'disallowed_keys', '' );
 
@@ -963,32 +965,8 @@ class SubmissionHandlerInjectionTest extends WC_Unit_Test_Case {
 			)
 		);
 
-		$this->assertSame( 'update_failed', $retry['data']['results'][0]['error'] ?? null );
-	}
-
-	/**
-	 * @testdox A moderator's trash verdict still blocks the customer from resubmitting.
-	 */
-	public function test_moderator_rejection_still_blocks_resubmission(): void {
-		$built  = $this->make_order();
-		$review = $this->submit_single_review( $built, 'A genuine review.' );
-
-		// A moderator trashes it; this is not an automatic pipeline verdict.
-		wp_trash_comment( (int) $review->comment_ID );
-
-		$response = $this->submit(
-			$built['order'],
-			array(
-				array(
-					'product_id'    => $built['product_id'],
-					'order_item_id' => $built['item_id'],
-					'rating'        => 5,
-					'text'          => 'Trying again.',
-				),
-			)
-		);
-
-		$this->assertSame( 'update_failed', $response['data']['results'][0]['error'] ?? null );
+		$this->assertGreaterThan( $comment_id, $this->first_comment_id( $retry ) );
+		$this->assertSame( 'spam', wp_get_comment_status( $comment_id ) );
 	}
 
 	/**

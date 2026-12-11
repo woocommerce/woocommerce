@@ -30,6 +30,8 @@ class SubmissionHandlerTest extends WC_Unit_Test_Case {
 		parent::setUp();
 		$this->comment_registration = get_option( 'comment_registration' );
 		update_option( 'woocommerce_feature_customer_review_request_enabled', 'yes' );
+		// These tests need published reviews; core's default holds a first-time reviewer.
+		update_option( 'comment_previously_approved', '0' );
 
 		// The container wires this in production via init(); the test dispatches the
 		// handler directly, so register the moderation-transition hooks here to exercise
@@ -520,125 +522,159 @@ class SubmissionHandlerTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * A second submission after a moderator's spam/trash verdict cannot auto-approve, whether the
-	 * spammed review has a normal VARIATION_META_KEY value or predates that meta key entirely.
+	 * @testdox A review removed by the store can be written again, and the store's settings moderate it.
+	 * @testWith ["trash"]
+	 *           ["spam"]
+	 *           ["delete"]
 	 *
-	 * @testWith [true]
-	 *           [false]
-	 *
-	 * @param bool $with_variation_meta False simulates a review written before 10.9.0, with no VARIATION_META_KEY row.
+	 * @param string $removal How the store removes the first review.
 	 */
-	public function test_resubmit_after_spam_verdict_cannot_autoapprove( bool $with_variation_meta ): void {
-		$built      = $this->make_order( 1 );
-		$order      = $built['order'];
-		$product_id = $built['product_ids'][0];
-		$item_id    = $built['item_ids'][0];
+	public function test_removed_review_can_be_written_again( string $removal ): void {
+		update_option( 'comment_previously_approved', '1' );
+		$built = $this->make_order( 1 );
+		$args  = array( $built['order'], $built['product_ids'][0], $built['item_ids'][0], 5 );
+		$first = $this->submit_review( ...array_merge( $args, array( 'First take.' ) ) );
 
-		$comment_id = wp_insert_comment(
-			array(
-				'comment_post_ID'      => $product_id,
-				'comment_author'       => 'Jane Doe',
-				'comment_author_email' => $order->get_billing_email(),
-				'comment_content'      => 'Original review text.',
-				'comment_type'         => 'review',
-				'comment_approved'     => 1,
-			)
-		);
-		add_comment_meta( $comment_id, ItemEligibility::ORDER_META_KEY, (int) $order->get_id(), true );
-		if ( $with_variation_meta ) {
-			add_comment_meta( $comment_id, ItemEligibility::VARIATION_META_KEY, '0', true );
+		if ( 'delete' === $removal ) {
+			wp_delete_comment( (int) $first['comment_id'], true );
+		} else {
+			wp_set_comment_status( (int) $first['comment_id'], $removal );
 		}
-		wp_spam_comment( $comment_id );
-		ItemEligibility::reset_cache();
 
-		// The customer resubmits the same row.
-		$_POST    = array(
-			'order_id' => $order->get_id(),
-			'key'      => $order->get_order_key(),
-			'_wcnonce' => wp_create_nonce( SubmissionHandler::ACTION ),
-			'reviews'  => array(
-				array(
-					'product_id'    => $product_id,
-					'order_item_id' => $item_id,
-					'rating'        => 5,
-					'text'          => 'Trying again with clean text.',
-				),
-			),
-		);
-		$response = $this->dispatch();
-		$row      = reset( $response['data']['results'] );
+		$second = $this->submit_review( ...array_merge( $args, array( 'Second take.' ) ) );
 
-		$this->assertSame( 'error', $row['status'] );
-		$this->assertSame( 'spam', wp_get_comment_status( $comment_id ), 'Moderator decision must stick; a second submission must not auto-approve.' );
+		$this->assertSame( 'pending_moderation', $second['status'] );
+		$this->assertNotSame( (int) $first['comment_id'], (int) $second['comment_id'] );
 	}
 
 	/**
-	 * A spam verdict recorded against one variation's explicit meta value is scoped to that variation and
-	 * doesn't block a sibling. A verdict on a review predating VARIATION_META_KEY (pre-10.9.0) has no
-	 * per-variation identity to scope to, so it blocks the whole product on that order instead.
-	 *
-	 * @testWith [true, "A", "error"]
-	 *           [true, "B", "ok"]
-	 *           [false, "A", "error"]
-	 *           [false, "B", "error"]
-	 *
-	 * @param bool   $with_variation_meta False simulates a review written before 10.9.0, with no VARIATION_META_KEY row.
-	 * @param string $resubmit Which variation, "A" or "B", resubmits a review.
-	 * @param string $expected_status Expected row status for that resubmission.
+	 * @testdox Editing the text of a held review does not publish it.
 	 */
-	public function test_resubmit_after_spam_verdict_is_scoped_to_its_variation( bool $with_variation_meta, string $resubmit, string $expected_status ): void {
-		$variable      = WC_Helper_Product::create_variation_product();
-		$variation_ids = $variable->get_children();
-		$variation_a   = wc_get_product( $variation_ids[0] );
-		$variation_b   = wc_get_product( $variation_ids[1] );
+	public function test_edit_does_not_publish_a_held_review(): void {
+		update_option( 'comment_previously_approved', '1' );
+		$built = $this->make_order( 1 );
+		$args  = array( $built['order'], $built['product_ids'][0], $built['item_ids'][0], 5 );
+		$this->submit_review( ...array_merge( $args, array( 'First take.' ) ) );
 
-		$order = $this->make_empty_order();
-		$order->add_product( $variation_a, 1 );
-		$order->add_product( $variation_b, 1 );
-		$order->save();
+		$edit = $this->submit_review( ...array_merge( $args, array( 'Second take.' ) ) );
 
-		$items  = array_values( $order->get_items() );
-		$item_a = $items[0];
-		$item_b = $items[1];
+		$this->assertSame( 'pending_moderation', $edit['status'] );
+	}
 
-		// A moderator marks variation A's review as spam.
-		$comment_id = wp_insert_comment(
+	/**
+	 * @testdox A review is stored as the product form would: typed, rated and verified.
+	 */
+	public function test_review_gets_the_product_form_meta(): void {
+		$built = $this->make_order( 1 );
+
+		$row = $this->submit_review( $built['order'], $built['product_ids'][0], $built['item_ids'][0], 4, 'Nice.' );
+		$id  = (int) $row['comment_id'];
+
+		$this->assertSame( 'review', get_comment( $id )->comment_type );
+		$this->assertSame( '4', get_comment_meta( $id, 'rating', true ) );
+		$this->assertSame( '1', get_comment_meta( $id, 'verified', true ) );
+	}
+
+	/**
+	 * @testdox A guest can rate without text on a store that only accepts verified owners.
+	 */
+	public function test_guest_can_rate_on_a_verified_owners_store(): void {
+		update_option( 'woocommerce_review_rating_verification_required', 'yes' );
+		$built = $this->make_order( 1 );
+
+		$row = $this->submit_review( $built['order'], $built['product_ids'][0], $built['item_ids'][0], 4, '' );
+
+		$this->assertSame( 'ok', $row['status'] );
+		$this->assertNotFalse(
+			has_action( 'pre_comment_on_post', array( \WC_Comments::class, 'validate_product_review_verified_owners' ) ),
+			'The owner check must be restored after the submission.'
+		);
+	}
+
+	/**
+	 * @testdox A signed in visitor holding a guest order link does not become the author.
+	 * @testWith ["customer"]
+	 *           ["administrator"]
+	 *
+	 * @param string $role Role of the signed in visitor.
+	 */
+	public function test_signed_in_visitor_does_not_take_over_a_guest_review( string $role ): void {
+		update_option( 'comment_previously_approved', '1' );
+		update_option( 'woocommerce_review_rating_verification_required', 'yes' );
+		$built = $this->make_order( 1 );
+		wp_set_current_user( self::factory()->user->create( array( 'role' => $role ) ) );
+
+		$row     = $this->submit_review( $built['order'], $built['product_ids'][0], $built['item_ids'][0], 4, 'Nice.' );
+		$comment = get_comment( (int) $row['comment_id'] );
+
+		$this->assertSame( 'pending_moderation', $row['status'] );
+		$this->assertSame( 0, (int) $comment->user_id );
+		$this->assertSame( trim( $built['order']->get_formatted_billing_full_name() ), $comment->comment_author );
+		$this->assertSame( $built['order']->get_billing_email(), $comment->comment_author_email );
+		$this->assertSame( '', $comment->comment_author_url );
+		$this->assertSame( '1', get_comment_meta( (int) $comment->comment_ID, 'verified', true ) );
+	}
+
+	/**
+	 * @testdox A signed in customer reviews under their account, so their approved reviews count.
+	 */
+	public function test_signed_in_customer_reviews_under_their_account(): void {
+		update_option( 'comment_previously_approved', '1' );
+		$user_id = self::factory()->user->create(
 			array(
-				'comment_post_ID'      => $variable->get_id(),
-				'comment_author'       => 'Jane Doe',
-				'comment_author_email' => $order->get_billing_email(),
-				'comment_content'      => 'Original review text.',
-				'comment_type'         => 'review',
-				'comment_approved'     => 1,
+				'role'         => 'customer',
+				'display_name' => 'Account Name',
+				'user_email'   => 'account@example.test',
 			)
 		);
-		add_comment_meta( $comment_id, ItemEligibility::ORDER_META_KEY, (int) $order->get_id(), true );
-		if ( $with_variation_meta ) {
-			add_comment_meta( $comment_id, ItemEligibility::VARIATION_META_KEY, (int) $variation_a->get_id(), true );
-		}
-		wp_spam_comment( $comment_id );
-		ItemEligibility::reset_cache();
-
-		$target = 'A' === $resubmit ? $variation_a : $variation_b;
-		$item   = 'A' === $resubmit ? $item_a : $item_b;
-
-		$_POST    = array(
-			'order_id' => $order->get_id(),
-			'key'      => $order->get_order_key(),
-			'_wcnonce' => wp_create_nonce( SubmissionHandler::ACTION ),
-			'reviews'  => array(
-				array(
-					'product_id'    => $target->get_id(),
-					'order_item_id' => $item->get_id(),
-					'rating'        => 5,
-					'text'          => 'Trying again.',
-				),
-			),
+		wp_insert_comment(
+			array(
+				'comment_post_ID'  => self::factory()->post->create(),
+				'comment_content'  => 'Approved earlier.',
+				'comment_approved' => 1,
+				'user_id'          => $user_id,
+			)
 		);
-		$response = $this->dispatch();
-		$row      = reset( $response['data']['results'] );
+		$built = $this->make_order( 1 );
+		$built['order']->set_customer_id( $user_id );
+		$built['order']->save();
+		wp_set_current_user( $user_id );
 
-		$this->assertSame( $expected_status, $row['status'] );
+		$row     = $this->submit_review( $built['order'], $built['product_ids'][0], $built['item_ids'][0], 4, 'Nice.' );
+		$comment = get_comment( (int) $row['comment_id'] );
+
+		$this->assertSame( 'ok', $row['status'] );
+		$this->assertSame( $user_id, (int) $comment->user_id );
+		$this->assertSame( 'Account Name', $comment->comment_author );
+		$this->assertSame( 'account@example.test', $comment->comment_author_email );
+	}
+
+	/**
+	 * @testdox Products that cannot take a new review are not offered.
+	 * @testWith [{"post_status": "draft"}]
+	 *           [{"post_status": "private"}]
+	 *           [{"post_password": "secret"}]
+	 *
+	 * @param array $change Product post fields to change.
+	 */
+	public function test_unavailable_product_is_skipped( array $change ): void {
+		$built = $this->make_order( 1 );
+		wp_update_post( array_merge( array( 'ID' => $built['product_ids'][0] ), $change ) );
+
+		$row = $this->submit_review( $built['order'], $built['product_ids'][0], $built['item_ids'][0], 4, 'Nice.' );
+
+		$this->assertSame( 'reviews_not_open', $row['error'] );
+	}
+
+	/**
+	 * @testdox Over long review text is refused, as on the product form.
+	 */
+	public function test_over_long_text_is_refused(): void {
+		$built = $this->make_order( 1 );
+
+		$row = $this->submit_review( $built['order'], $built['product_ids'][0], $built['item_ids'][0], 4, str_repeat( 'a', 70000 ) );
+
+		$this->assertSame( 'insert_failed', $row['error'] );
 	}
 
 	/**
@@ -1379,45 +1415,6 @@ class SubmissionHandlerTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox A moderator's trash verdict still blocks resubmission after the shopper has edited the review.
-	 * @testWith ["a+b@example.test"]
-	 *           ["a&b@example.test"]
-	 *           ["o'neil&b@example.test"]
-	 *
-	 * @param string $email Billing email to run the flow with.
-	 */
-	public function test_trash_verdict_survives_an_edit( string $email ): void {
-		$built   = $this->make_order_with_email( $email );
-		$order   = $built['order'];
-		$product = $built['product_ids'][0];
-		$item    = $built['item_ids'][0];
-
-		$first = $this->submit_review( $order, $product, $item, 4, 'First take.' );
-
-		// The edit is the step that used to re-encode the stored address.
-		$second = $this->submit_review( $order, $product, $item, 5, 'Second take.' );
-		$this->assertSame( (int) $first['comment_id'], (int) $second['comment_id'], 'The edit must reuse the row.' );
-
-		wp_trash_comment( (int) $first['comment_id'] );
-
-		$third = $this->submit_review( $order, $product, $item, 5, 'Third take.' );
-
-		$this->assertSame( 'error', $third['status'], 'A trashed review must block resubmission.' );
-		$this->assertSame( 'update_failed', $third['error'] );
-		$this->assertCount(
-			1,
-			get_comments(
-				array(
-					'post_id' => $product,
-					'type'    => 'review',
-					'status'  => 'any',
-				)
-			),
-			'The refusal must not leave a second review behind.'
-		);
-	}
-
-	/**
 	 * @testdox Editing a review leaves an ampersand in the stored author email unencoded.
 	 */
 	public function test_edit_does_not_encode_the_stored_author_email(): void {
@@ -1435,98 +1432,22 @@ class SubmissionHandlerTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox A trashed review is found whatever the stored author email says.
+	 * @testdox An order without a billing email cannot be reviewed.
 	 */
-	public function test_trash_verdict_is_found_whatever_the_stored_email(): void {
-		global $wpdb;
-
-		$stored = 'drifted-past-recognition@example.test';
-
-		$built   = $this->make_order_with_email( 'a&b@example.test' );
-		$order   = $built['order'];
-		$product = $built['product_ids'][0];
-		$item    = $built['item_ids'][0];
-
-		$first      = $this->submit_review( $order, $product, $item, 4, 'First take.' );
-		$comment_id = (int) $first['comment_id'];
-
-		// Stand in for a row another wp_update_comment() caller has drifted. Each write adds
-		// another step, so the lookups key on the order instead of chasing the address.
-		$wpdb->update(
-			$wpdb->comments,
-			array( 'comment_author_email' => $stored ),
-			array( 'comment_ID' => $comment_id )
-		);
-		clean_comment_cache( $comment_id );
-		$this->assertSame(
-			$stored,
-			get_comment( $comment_id )->comment_author_email,
-			'The simulated drifted row must actually be encoded, or this proves nothing.'
-		);
-
-		wp_trash_comment( $comment_id );
-
-		$second = $this->submit_review( $order, $product, $item, 5, 'Second take.' );
-
-		$this->assertSame( 'error', $second['status'], 'A drifted row must still be found.' );
-		$this->assertSame( 'update_failed', $second['error'] );
-		$this->assertCount(
-			1,
-			get_comments(
-				array(
-					'post_id' => $product,
-					'type'    => 'review',
-					'status'  => 'any',
-				)
-			),
-			'The refusal must not leave a second review behind.'
-		);
-	}
-
-	/**
-	 * @testdox A trashed review still blocks resubmission on an order with no billing email.
-	 */
-	public function test_trash_verdict_holds_for_an_order_without_a_billing_email(): void {
-		// Built without an address rather than by clearing one: WC_Order keeps the stored
-		// value when an existing billing email is set back to an empty string.
+	public function test_order_without_billing_email_is_not_found(): void {
 		$order = new WC_Order();
-		$order->set_billing_first_name( 'Phone' );
-		$order->set_billing_last_name( 'Order' );
 		$order->set_status( OrderStatus::COMPLETED );
 		$order->save();
 
-		$wc_product = WC_Helper_Product::create_simple_product();
-		$order->add_product( $wc_product, 1 );
-		$order->save();
-
-		$items   = array_values( $order->get_items() );
-		$product = $wc_product->get_id();
-		$item    = $items[0]->get_id();
-
-		$this->assertSame(
-			'',
-			wc_get_order( $order->get_id() )->get_billing_email(),
-			'The order must really have no billing email, or this proves nothing.'
+		$_POST    = array(
+			'order_id' => $order->get_id(),
+			'key'      => $order->get_order_key(),
+			'_wcnonce' => wp_create_nonce( SubmissionHandler::ACTION ),
 		);
+		$response = $this->dispatch_once();
 
-		$first = $this->submit_review( $order, $product, $item, 4, 'First take.' );
-		wp_trash_comment( (int) $first['comment_id'] );
-
-		$second = $this->submit_review( $order, $product, $item, 5, 'Second take.' );
-
-		$this->assertSame( 'error', $second['status'], 'The guard must not depend on a billing email.' );
-		$this->assertSame( 'update_failed', $second['error'] );
-		$this->assertCount(
-			1,
-			get_comments(
-				array(
-					'post_id' => $product,
-					'type'    => 'review',
-					'status'  => 'any',
-				)
-			),
-			'The refusal must not leave a second review behind.'
-		);
+		$this->assertFalse( $response['success'] );
+		$this->assertSame( 'Order not found.', $response['message'] );
 	}
 
 	/**
