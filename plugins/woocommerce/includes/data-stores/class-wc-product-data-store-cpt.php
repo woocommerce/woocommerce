@@ -353,42 +353,6 @@ class WC_Product_Data_Store_CPT extends WC_Data_Store_WP implements WC_Object_Da
 	}
 
 	/**
-	 * Read the slug and modified date stored for a product after a post write.
-	 *
-	 * While cache invalidation is suspended, clean_post_cache() does nothing and get_post() can return the row from
-	 * before the write, so the values are read from the database instead.
-	 *
-	 * @param int $product_id Product ID.
-	 * @return array{post_name: string, post_modified_gmt: string}|null Stored values, or null when the post does not exist.
-	 */
-	private function get_stored_slug_and_date_modified( int $product_id ): ?array {
-		global $wpdb, $_wp_suspend_cache_invalidation;
-
-		if ( empty( $_wp_suspend_cache_invalidation ) ) {
-			$post_object = get_post( $product_id );
-
-			return $post_object instanceof WP_Post
-				? array(
-					'post_name'         => $post_object->post_name,
-					'post_modified_gmt' => $post_object->post_modified_gmt,
-				)
-				: null;
-		}
-
-		$row = $wpdb->get_row(
-			$wpdb->prepare( "SELECT post_name, post_modified_gmt FROM {$wpdb->posts} WHERE ID = %d", $product_id ),
-			ARRAY_A
-		);
-
-		return is_array( $row )
-			? array(
-				'post_name'         => (string) $row['post_name'],
-				'post_modified_gmt' => (string) $row['post_modified_gmt'],
-			)
-			: null;
-	}
-
-	/**
 	 * Method to update a product in the database.
 	 *
 	 * @param WC_Product $product Product object.
@@ -441,11 +405,16 @@ class WC_Product_Data_Store_CPT extends WC_Data_Store_WP implements WC_Object_Da
 			} else {
 				wp_update_post( PostDataSlashing::slash( array_merge( array( 'ID' => $product->get_id() ), $post_data ) ) );
 
+				// While cache invalidation is suspended, clean_post_cache() does nothing, so drop the row cached before the write.
+				if ( ! empty( $GLOBALS['_wp_suspend_cache_invalidation'] ) ) {
+					wp_cache_delete( $product->get_id(), 'posts' );
+				}
+
 				// WordPress generates the slug on publish and makes it unique, so sync it back with the modified date.
-				$stored = $this->get_stored_slug_and_date_modified( $product->get_id() );
-				if ( null !== $stored ) {
-					$product->set_slug( $stored['post_name'] );
-					$this->sync_date_modified( $product, $stored['post_modified_gmt'] );
+				$post_object = get_post( $product->get_id() );
+				if ( $post_object instanceof WP_Post ) {
+					$product->set_slug( $post_object->post_name );
+					$this->sync_date_modified( $product, $post_object->post_modified_gmt );
 				}
 			}
 			$product->read_meta_data( true ); // Refresh internal meta data, in case things were hooked into `save_post` or another WP hook.

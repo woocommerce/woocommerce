@@ -1391,7 +1391,7 @@ class WC_Product_Data_Store_CPT_Test extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Saving a product while cache invalidation is suspended keeps the new slug on the object, so a later save does not revert the permalink.
+	 * @testdox Saving a product while cache invalidation is suspended keeps the new slug on the object and in the post cache, so a later save does not revert the permalink.
 	 */
 	public function test_product_update_keeps_new_slug_while_cache_invalidation_is_suspended(): void {
 		// Another product owns the requested slug, so WordPress stores a unique one that only the database knows.
@@ -1401,6 +1401,9 @@ class WC_Product_Data_Store_CPT_Test extends WC_Unit_Test_Case {
 		$product_id = WC_Helper_Product::create_simple_product()->get_id();
 		$product    = new WC_Product_Simple( $product_id );
 		$old_slug   = $product->get_slug( 'edit' );
+		$cached     = wp_cache_get( $product_id, 'posts' );
+
+		$this->assertSame( $old_slug, $cached ? $cached->post_name : null, 'The post cache should hold the row from before the save' );
 
 		$was_suspended = wp_suspend_cache_invalidation( true );
 		$product->set_slug( 'renamed-while-importing' );
@@ -1408,8 +1411,8 @@ class WC_Product_Data_Store_CPT_Test extends WC_Unit_Test_Case {
 		$cached_slug = get_post( $product_id )->post_name;
 		wp_suspend_cache_invalidation( $was_suspended );
 
-		$this->assertSame( $old_slug, $cached_slug, 'The post cache should still hold the row from before the save' );
 		$this->assertSame( 'renamed-while-importing-2', $product->get_slug( 'edit' ), 'The saved object should have the stored slug, not the cached or requested one' );
+		$this->assertSame( 'renamed-while-importing-2', $cached_slug, 'The post cache should hold the stored row after the save' );
 
 		$product->set_menu_order( 2 );
 		$product->save();
