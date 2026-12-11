@@ -25,6 +25,13 @@ class WPConsentAPI {
 	public static $consent_category = 'marketing';
 
 	/**
+	 * Whether the WP Consent API is active, so this integration decides tracking in the browser.
+	 *
+	 * @var bool
+	 */
+	private bool $active = false;
+
+	/**
 	 * Register the consent API.
 	 *
 	 * @return void
@@ -49,6 +56,7 @@ class WPConsentAPI {
 		if ( ! $this->is_wp_consent_api_active() ) {
 			return;
 		}
+		$this->active = true;
 
 		$plugin = plugin_basename( WC_PLUGIN_FILE );
 		add_filter( "wp_consent_api_registered_{$plugin}", '__return_true' );
@@ -58,19 +66,16 @@ class WPConsentAPI {
 				$this->enqueue_consent_api_scripts();
 			}
 		);
+	}
 
-		/**
-		 * Modify the "allowTracking" flag consent if the user has consented to marketing.
-		 *
-		 * Wp-consent-api will initialize the modules on "init" with priority 9,
-		 * So this code needs to be run after that.
-		 */
-		add_filter(
-			'wc_order_attribution_allow_tracking',
-			function() {
-				return function_exists( 'wp_has_consent' ) && wp_has_consent( self::$consent_category );
-			}
-		);
+	/**
+	 * Whether this integration decides tracking in the browser, once wp-consent-api-integration.js reads
+	 * the visitor's consent. Set on init.
+	 *
+	 * @return bool
+	 */
+	public function is_active(): bool {
+		return $this->active;
 	}
 
 	/**
@@ -97,17 +102,6 @@ class WPConsentAPI {
 			array( 'wp-consent-api', 'wc-order-attribution' ),
 			Constants::get_constant( 'WC_VERSION' ),
 			true
-		);
-
-		// Add data for the script above. `wp_enqueue_script` API does not allow data attributes,
-		// so we need a separate script tag and pollute the global scope.
-		wp_add_inline_script(
-			'wp-consent-api-integration',
-			sprintf(
-				'window.wc_order_attribution.params.consentCategory = %s;',
-				wp_json_encode( self::$consent_category, JSON_HEX_TAG | JSON_UNESCAPED_SLASHES )
-			),
-			'before'
 		);
 	}
 }
