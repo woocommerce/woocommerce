@@ -117,7 +117,7 @@ final class CheckoutSessionClaim {
 		// Restarts the stale countdown, so a claim proven held now cannot be taken over for STALE_CLAIM_SECONDS.
 		// Ownership is read separately: an update within the same second changes nothing and reports no rows.
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- A mutex: the write must reach the database.
-		$wpdb->update(
+		$renewed = $wpdb->update(
 			$wpdb->prefix . 'wc_ucp_idempotency_keys',
 			array( 'created_at' => gmdate( 'Y-m-d H:i:s' ) ),
 			array(
@@ -125,6 +125,11 @@ final class CheckoutSessionClaim {
 				'request_fingerprint' => $this->token,
 			)
 		);
+
+		// A renewal that failed leaves the countdown running, so the claim cannot be relied on.
+		if ( false === $renewed ) {
+			return false;
+		}
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Another request may have just taken the claim over; a cache would answer stale.
 		$owned = $wpdb->get_var(
