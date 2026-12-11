@@ -1,6 +1,6 @@
 {
 	"name": "@woocommerce/email-editor",
-	"version": "3.0.0",
+	"version": "3.0.2",
 	"description": "Gutenberg based email editor that is used in WooCommerce emails.",
 	"author": "Automattic",
 	"license": "GPL-2.0-or-later",
@@ -147,7 +147,6 @@
 		"prettier": "catalog:tooling",
 		"react": "18.3.x",
 		"react-dom": "18.3.x",
-		"rimraf": "catalog:tooling",
 		"stylelint": "catalog:tooling",
 		"ts-jest": "catalog:tooling",
 		"ts-loader": "9.5.x",

@@ -312,14 +312,14 @@ trait OrderAbilityTrait {
 	}
 
 	/**
-	 * Field filter for add_fields_schema() that keeps the order item fields whose `object_types` include an item type.
+	 * Field filter for add_fields_schema() that keeps the order item fields that apply to an item type.
 	 *
 	 * @param string $item_type Order item type, such as `line_item` or `fee`.
 	 * @return callable
 	 */
 	private static function order_item_field_filter( string $item_type ): callable {
 		return static function ( array $args ) use ( $item_type ): bool {
-			return empty( $args['object_types'] ) || in_array( $item_type, $args['object_types'], true );
+			return ExtensibleAbilities::field_applies_to_type( $args, $item_type );
 		};
 	}
 
@@ -437,7 +437,7 @@ trait OrderAbilityTrait {
 
 	/**
 	 * Format an order after a save, retaining the saved object if reloading fails.
-	 * The reload picks up what the syncs wrote to storage, which the saved object does not reflect.
+	 * The reload picks up what the after-save callbacks wrote to storage, which the saved object does not reflect.
 	 *
 	 * @param \WC_Order $order    Saved order object.
 	 * @param string[]  $includes Optional parts, as for format_order_for_response().

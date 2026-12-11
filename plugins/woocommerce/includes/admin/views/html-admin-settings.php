@@ -35,9 +35,9 @@ if ( ! $tab_exists ) {
 	exit;
 }
 
-// AI tools > AI shopping renders its header, with the breadcrumb back to AI tools, from settings-embed.
+// AI tools > AI shopping and AI shopping health render their header, with the breadcrumb back to AI tools, from settings-embed.
 $hide_nav = ( 'checkout' === $current_tab && in_array( $current_section, array( 'offline', 'bacs', 'cheque', 'cod' ), true ) )
-	|| ( 'ai-tools' === $current_tab && 'shopping' === $current_section );
+	|| ( 'ai-tools' === $current_tab && in_array( $current_section, array( 'shopping', 'health' ), true ) );
 
 // Move 'Advanced' to the last.
 if ( array_key_exists( 'advanced', $tabs ) ) {

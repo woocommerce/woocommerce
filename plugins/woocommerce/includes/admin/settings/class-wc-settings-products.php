@@ -415,9 +415,9 @@ class WC_Settings_Products extends WC_Settings_Page {
 					'title'     => __( 'Out of stock visibility', 'woocommerce' ),
 					'desc'      => __( 'Hide out of stock items from the catalog', 'woocommerce' ),
 					'id'        => 'woocommerce_hide_out_of_stock_items',
+					// Not writable: WooCommerce Multilingual only expects the term recount this triggers from the settings screen.
 					'abilities' => array(
-						'read'  => true,
-						'write' => true,
+						'read' => true,
 					),
 					'default'   => 'no',
 					'type'      => 'checkbox',

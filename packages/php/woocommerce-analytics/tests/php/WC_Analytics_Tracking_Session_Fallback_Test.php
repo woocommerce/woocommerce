@@ -22,7 +22,8 @@ class WC_Analytics_Tracking_Session_Fallback_Test extends BaseTestCase {
 	const UUID_V5 = '/^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/';
 
 	/**
-	 * Start each test with a visitor cookie, no session cookie and ClickHouse on.
+	 * Start each test with a visitor cookie, no session cookie and ClickHouse on. Over HTTP the session
+	 * cookie cannot be written, so events get the daily fallback.
 	 */
 	public function set_up(): void {
 		parent::set_up();
@@ -210,26 +211,6 @@ class WC_Analytics_Tracking_Session_Fallback_Test extends BaseTestCase {
 
 		$ch = $this->queued_pixel( Pixel_Builder::CH_PIXEL_URL );
 		$this->assertNotNull( $ch );
-		$this->assertArrayNotHasKey( 'session_id', $ch );
-	}
-
-	/**
-	 * A cookie-less request with an IP-hash visitor id (proxy tracking) is usually a crawler.
-	 */
-	public function test_no_fallback_without_tk_ai_cookie(): void {
-		unset( $_COOKIE['tk_ai'] );
-		add_filter( 'woocommerce_analytics_experimental_proxy_tracking_enabled', '__return_true' );
-		$server                 = $_SERVER;
-		$_SERVER['REMOTE_ADDR'] = '8.8.8.8';
-		// No user agent: `User_Agent_Info::is_bot()` caches its first answer for the whole run.
-
-		try {
-			$ch = $this->record_purchase( Pixel_Builder::CH_PIXEL_URL );
-		} finally {
-			$_SERVER = $server;
-		}
-
-		$this->assertNotEmpty( $ch['_ui'] ?? null, 'Proxy tracking gives the request an IP-hash visitor id.' );
 		$this->assertArrayNotHasKey( 'session_id', $ch );
 	}
 

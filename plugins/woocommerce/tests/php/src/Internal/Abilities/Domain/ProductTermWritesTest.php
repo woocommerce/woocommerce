@@ -8,6 +8,8 @@ declare( strict_types=1 );
 namespace Automattic\WooCommerce\Tests\Internal\Abilities\Domain;
 
 use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
+use Automattic\WooCommerce\Abilities\AfterSaveContext;
+use Automattic\WooCommerce\Abilities\ValidationContext;
 use Automattic\WooCommerce\Internal\Abilities\Ability;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ProductAttributeCreate;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ProductTermCreate;
@@ -672,7 +674,7 @@ class ProductTermWritesTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should write a sent extension field of a new and of an existing term in a sync.
+	 * @testdox Should write a sent extension field of a new and of an existing term in an after-save callback.
 	 */
 	public function test_writes_extension_fields(): void {
 		$id = self::factory()->term->create(
@@ -732,7 +734,7 @@ class ProductTermWritesTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should roll back the new term when a sync fails.
+	 * @testdox Should roll back the new term when an after-save callback fails.
 	 */
 	public function test_sync_failure_rolls_back_the_new_term(): void {
 		$this->register_label_field();
@@ -818,7 +820,7 @@ class ProductTermWritesTest extends WC_Unit_Test_Case {
 
 	/**
 	 * Register a `label` field of `product_tag` terms, a validator that refuses the name "Refused",
-	 * and a sync that saves the label in term meta and fails for the label "fail".
+	 * and an after-save callback that saves the label in term meta and fails for the label "fail".
 	 */
 	private function register_label_field(): void {
 		update_option( 'woocommerce_feature_extensible_abilities_enabled', 'yes' );
@@ -829,7 +831,7 @@ class ProductTermWritesTest extends WC_Unit_Test_Case {
 						'resource'      => 'product_term',
 						'namespace'     => 'test-ext',
 						'field'         => 'label',
-						'object_types'  => array( 'product_tag' ),
+						'object_types'  => array( 'include' => array( 'product_tag' ) ),
 						'output_schema' => array( 'type' => 'string' ),
 						'input_schema'  => array( 'type' => 'string' ),
 						'get_callback'  => static function ( \WP_Term $term ) {
@@ -842,18 +844,19 @@ class ProductTermWritesTest extends WC_Unit_Test_Case {
 					array(
 						'resource'  => 'product_term',
 						'namespace' => 'test-ext',
-						'callback'  => static fn( \WP_Term $term ) => 'Refused' === $term->name ? new \WP_Error( 'refused', 'This name is refused.' ) : null,
+						'callback'  => static fn( ValidationContext $context ) => 'Refused' === $context->object()->name ? new \WP_Error( 'refused', 'This name is refused.' ) : null,
 					)
 				);
-				ExtensibleAbilities::register_sync(
+				ExtensibleAbilities::register_after_save(
 					array(
 						'resource'  => 'product_term',
 						'namespace' => 'test-ext',
-						'callback'  => static function ( array $saved, array $context ) {
+						'callback'  => static function ( AfterSaveContext $context ) {
+							$saved = $context->saved();
 							foreach ( $saved as $term ) {
-								$label = $context['fields'][ $term ]['label'] ?? null;
+								$label = $context->sent( $term )['label'] ?? null;
 								if ( 'fail' === $label ) {
-									return new \WP_Error( 'sync_failed', 'The sync failed.' );
+									return new \WP_Error( 'sync_failed', 'The after-save callback failed.' );
 								}
 								if ( null !== $label ) {
 									update_term_meta( $term->term_id, '_test_label', $label );

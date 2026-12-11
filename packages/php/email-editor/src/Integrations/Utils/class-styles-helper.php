@@ -8,6 +8,7 @@
 declare( strict_types = 1 );
 namespace Automattic\WooCommerce\EmailEditor\Integrations\Utils;
 
+use Automattic\WooCommerce\EmailEditor\Engine\Renderer\ContentRenderer\Preset_Variable_Resolver;
 use Automattic\WooCommerce\EmailEditor\Engine\Renderer\ContentRenderer\Rendering_Context;
 use WP_Style_Engine;
 
@@ -497,5 +498,51 @@ class Styles_Helper {
 		}
 		// Default.
 		return $min_px ?? $max_px ?? $clamp_str;
+	}
+
+	/**
+	 * Get the block's own left and right padding plus border width, in pixels.
+	 *
+	 * The block's email width includes these, so its content gets what's left. Percentages resolve against the block's email width, as CSS padding does.
+	 *
+	 * @internal Only for this package's own block renderers; not a public API, so it can change without a deprecation.
+	 *
+	 * @param array             $block_attrs Block attributes.
+	 * @param float             $email_width Block's email width in pixels.
+	 * @param Rendering_Context $rendering_context Rendering context.
+	 * @return float
+	 */
+	public static function get_horizontal_box_width( array $block_attrs, float $email_width, Rendering_Context $rendering_context ): float {
+		$padding = $block_attrs['style']['spacing']['padding'] ?? array();
+		$border  = $block_attrs['style']['border'] ?? array();
+		$padding = is_array( $padding ) ? $padding : array();
+		$border  = is_array( $border ) ? $border : array();
+
+		$values = array( $padding['left'] ?? '0px', $padding['right'] ?? '0px' );
+		foreach ( array( 'left', 'right' ) as $side ) {
+			$side_border = is_array( $border[ $side ] ?? null ) ? $border[ $side ] : array();
+			$values[]    = $side_border['width'] ?? $border['width'] ?? '0px';
+		}
+
+		$variables_map = null;
+		$total         = 0.0;
+		foreach ( $values as $value ) {
+			if ( ! is_string( $value ) && ! is_numeric( $value ) ) {
+				continue;
+			}
+			$value = (string) $value;
+			if ( Preset_Variable_Resolver::is_preset_reference( $value ) ) {
+				$variables_map = $variables_map ?? Preset_Variable_Resolver::get_variables_map( $rendering_context->get_theme_json() );
+				$value         = Preset_Variable_Resolver::resolve( $value, $variables_map );
+			}
+			if ( '%' === substr( trim( $value ), -1 ) ) {
+				$total += $email_width * self::parse_value( $value ) / 100;
+				continue;
+			}
+			$px     = self::convert_to_px( $value, false );
+			$total += self::parse_value( $px ?? $value );
+		}
+
+		return $total;
 	}
 }

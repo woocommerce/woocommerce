@@ -228,7 +228,7 @@ class OrderUpdate extends ActionableAbility {
 	}
 
 	/**
-	 * The ability output for the stored order, so it shows what the syncs wrote.
+	 * The ability output for the stored order, so it shows what the after-save callbacks wrote.
 	 * It includes the lines, so the client gets the IDs of the lines it added.
 	 *
 	 * @param \WC_Order $subject Saved order.

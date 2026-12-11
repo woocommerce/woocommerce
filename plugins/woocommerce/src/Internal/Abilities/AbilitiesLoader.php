@@ -11,6 +11,7 @@ use Automattic\WooCommerce\Abilities\AbilityDefinition;
 use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
 use Automattic\WooCommerce\Abilities\ActionableAbility;
 use Automattic\WooCommerce\Caches\OrderCache;
+use Automattic\WooCommerce\Enums\ProductType;
 use Automattic\WooCommerce\Internal\Abilities\Domain\OrderAddNote;
 use Automattic\WooCommerce\Internal\Abilities\Domain\OrderCreate;
 use Automattic\WooCommerce\Internal\Abilities\Domain\OrderNotesQuery;
@@ -189,10 +190,11 @@ class AbilitiesLoader {
 		ExtensibleAbilities::register_resource(
 			'product',
 			array(
-				'object_id_callback'   => $data_id,
-				'object_type_callback' => $data_type,
-				'query_clauses'        => array( 'meta_query', 'tax_query', 'include_ids', 'exclude_ids' ),
-				'clean_cache_callback' => array( __CLASS__, 'clean_product_cache' ),
+				'object_id_callback'    => $data_id,
+				'object_type_callback'  => $data_type,
+				'parent_types_callback' => static fn( \WC_Product $product ): array => $product instanceof \WC_Product_Variation ? array( ProductType::VARIATION ) : array(),
+				'query_clauses'         => array( 'meta_query', 'tax_query', 'include_ids', 'exclude_ids' ),
+				'clean_cache_callback'  => array( __CLASS__, 'clean_product_cache' ),
 			)
 		);
 		ExtensibleAbilities::register_resource(
