@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Avoid repeated delays in System Status when connectivity checks fail on stores with a persistent object cache.
