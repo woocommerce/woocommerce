@@ -26,6 +26,8 @@ defined( 'ABSPATH' ) || exit;
  * differently, one with a redirect or JSON and the other with a PaymentResult, but they judge the
  * order and record the failure the same way, so that part lives here.
  *
+ * Pay-for-order also reads the order here after waiting on the order lock (get_uncached_order()).
+ *
  * @internal For WooCommerce core use only.
  */
 final class PaymentRecovery {

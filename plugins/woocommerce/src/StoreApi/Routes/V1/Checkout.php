@@ -799,9 +799,6 @@ class Checkout extends AbstractCartRoute {
 	/**
 	 * Answers a submit that repeats one the gateway already took, with that order's received page.
 	 *
-	 * Both redirect fields are set, as on the normal success path: gateway client code reads the
-	 * redirect from the payment details rather than from redirect_url.
-	 *
 	 * @param \WC_Order                              $order   The order the gateway moved past payment.
 	 * @param \WP_REST_Request<array<string, mixed>> $request Request object.
 	 * @return \WP_REST_Response
