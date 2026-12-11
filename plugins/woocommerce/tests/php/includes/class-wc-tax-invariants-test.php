@@ -662,7 +662,7 @@ class WC_Tax_Invariants_Test extends WC_Unit_Test_Case {
 				$want     = $per_line ? ( $expected[ $kind ][ $rate_id ] ?? 0 ) : $this->to_minor( $raw[ $kind ][ $rate_id ] ?? 0 );
 				$got      = $this->to_minor( $snapshot['rows'][ $rate_id ][ $kind ] ?? 0 );
 				$row_sum += $got;
-				$amounts += 0 !== $got ? 1 : 0;
+				$amounts += abs( $raw[ $kind ][ $rate_id ] ?? 0.0 ) > 0.000001 ? 1 : 0;
 
 				if ( $want !== $got ) {
 					$this->violation( 'INV-TAX-ROWS', $step, "rate $rate_id $kind lines " . $this->format_minor( $want ) . ' ≠ row ' . $this->format_minor( $got ) );
@@ -670,7 +670,8 @@ class WC_Tax_Invariants_Test extends WC_Unit_Test_Case {
 			}
 		}
 
-		// With subtotal rounding, each row amount rounds on its own, so rows can differ from the total tax unless there is only one.
+		// With subtotal rounding, each row amount rounds on its own, so rows can differ from the total tax unless the lines have
+		// tax for only one of them.
 		if ( ( $per_line || 1 === $amounts ) && $row_sum !== $this->to_minor( $snapshot['totals']['total_tax'] ) ) {
 			$this->violation( 'INV-TAX-ROWS', $step, 'rows ' . $this->format_minor( $row_sum ) . ' ≠ total tax ' . $this->raw( $snapshot['totals']['total_tax'] ) );
 		}
