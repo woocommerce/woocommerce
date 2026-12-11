@@ -26,13 +26,6 @@ class PredictableValuesTest extends \WC_Unit_Test_Case {
 	const LINE_KINDS = array( 'update', 'remove' );
 
 	/**
-	 * The store's products.
-	 *
-	 * @var TracedCarts
-	 */
-	private $store;
-
-	/**
 	 * The harness serving the requests.
 	 *
 	 * @var RequestHarness
@@ -40,50 +33,14 @@ class PredictableValuesTest extends \WC_Unit_Test_Case {
 	private $harness;
 
 	/**
-	 * Creates the store and a cart with a simple line, a variation line, a managed-stock line and a line of a product
-	 * sold individually.
+	 * Starts serving requests for a shopper with an empty cart. The tests whose answer depends on the lines add them.
 	 */
 	public function setUp(): void {
 		parent::setUp();
-		$this->store = new TracedCarts();
-		$this->store->create_store();
 		$this->harness = new RequestHarness();
 		$this->harness->begin();
 		$this->harness->new_client( 'cookie' );
 		$this->harness->request( 'GET', '/cart' );
-		$this->harness->request(
-			'POST',
-			'/cart/add-item',
-			array(
-				'id'       => $this->store->products['simple']->get_id(),
-				'quantity' => 2,
-			)
-		);
-		$this->harness->request(
-			'POST',
-			'/cart/add-item',
-			array(
-				'id'        => $this->store->products['variable']->get_id(),
-				'quantity'  => 1,
-				'variation' => $this->store->variations['small'],
-			)
-		);
-		$this->harness->request(
-			'POST',
-			'/cart/add-item',
-			array(
-				'id'       => $this->store->products['managed']->get_id(),
-				'quantity' => 2,
-			)
-		);
-		$this->harness->request(
-			'POST',
-			'/cart/add-item',
-			array(
-				'id'       => $this->store->products['sold_individually']->get_id(),
-				'quantity' => 1,
-			)
-		);
 	}
 
 	/**
@@ -104,6 +61,13 @@ class PredictableValuesTest extends \WC_Unit_Test_Case {
 	 * @testdox With WordPress and WooCommerce alone, the answer lists exactly the values the client formulas compute, for every line and every WooCommerce product type.
 	 */
 	public function test_lists_the_formula_values_on_a_store_with_woocommerce_alone(): void {
+		$store = new TracedCarts();
+		$store->create_store();
+		$this->add( $store->products['simple']->get_id(), 2 );
+		$this->add( $store->products['variable']->get_id(), 1, $store->variations['small'] );
+		$this->add( $store->products['managed']->get_id(), 2 );
+		$this->add( $store->products['sold_individually']->get_id(), 1 );
+
 		$answer = $this->answer();
 
 		$this->assertCount( 4, $this->harness_cart()['items'], 'The cart holds the four lines.' );
@@ -264,6 +228,7 @@ class PredictableValuesTest extends \WC_Unit_Test_Case {
 	 * @testdox Callbacks in the extension registry, even one that changes the cart while it returns its data, and a site's own pluggable functions take nothing out, as none feeds a line value.
 	 */
 	public function test_extension_registry_and_pluggable_functions_take_nothing_out(): void {
+		$this->add( \WC_Helper_Product::create_simple_product()->get_id(), 1 );
 		$changed = false;
 		$extend  = StoreApi::container()->get( ExtendSchema::class );
 		$extend->register_endpoint_data(
@@ -327,15 +292,8 @@ class PredictableValuesTest extends \WC_Unit_Test_Case {
 	public function test_a_line_of_another_class_lists_only_its_own_removal(): void {
 		CustomProduct::register();
 		$product = CustomProduct::create();
-		$this->harness->request(
-			'POST',
-			'/cart/add-item',
-			array(
-				'id'       => $product->get_id(),
-				'quantity' => 1,
-			)
-		);
-		$key = $this->store->key_of( $this->harness_cart(), $product->get_id() );
+		$this->add( $product->get_id(), 1 );
+		$key = ( new TracedCarts() )->key_of( $this->harness_cart(), $product->get_id() );
 
 		$answer = $this->answer();
 
@@ -365,29 +323,17 @@ class PredictableValuesTest extends \WC_Unit_Test_Case {
 	 * @param string|null $variation The variation of it the line holds, if any.
 	 */
 	public function test_a_line_of_an_unpublished_product_lists_only_its_own_removal( string $role, ?string $variation ): void {
-		$product = $this->store->products[ $role ];
+		$store = new TracedCarts();
+		$store->create_store();
+		$product = $store->products[ $role ];
 		$product->set_status( ProductStatus::DRAFT );
 		$product->save();
 		$this->harness->new_client( 'cookie', self::factory()->user->create( array( 'role' => 'shop_manager' ) ) );
 		$this->harness->request( 'GET', '/cart' );
-		$this->harness->request(
-			'POST',
-			'/cart/add-item',
-			array(
-				'id'       => $this->store->products['simple']->get_id(),
-				'quantity' => 1,
-			)
-		);
-		$this->harness->request(
-			'POST',
-			'/cart/add-item',
-			array(
-				'id'       => $product->get_id(),
-				'quantity' => 1,
-			) + ( $variation ? array( 'variation' => $this->store->variations[ $variation ] ) : array() )
-		);
+		$this->add( $store->products['simple']->get_id(), 1 );
+		$this->add( $product->get_id(), 1, $variation ? $store->variations[ $variation ] : null );
 		$cart = $this->harness_cart();
-		$key  = current( array_diff( array_column( $cart['items'], 'key' ), array( $this->store->key_of( $cart, $this->store->products['simple']->get_id() ) ) ) );
+		$key  = current( array_diff( array_column( $cart['items'], 'key' ), array( $store->key_of( $cart, $store->products['simple']->get_id() ) ) ) );
 
 		$answer = $this->answer();
 
@@ -409,6 +355,25 @@ class PredictableValuesTest extends \WC_Unit_Test_Case {
 			$values = array_merge( $values, array_keys( $type_values ) );
 		}
 		$this->assertSame( array(), array_diff( $values, array( 'items', 'items.*.quantity', 'items_count', 'items.*.parent_item_key' ) ) );
+	}
+
+	/**
+	 * Adds a product to the cart.
+	 *
+	 * @param int        $product_id Product ID.
+	 * @param int        $quantity   Quantity.
+	 * @param array|null $variation  The variation's attributes, as the Store API takes them, if any.
+	 */
+	private function add( int $product_id, int $quantity, ?array $variation = null ): void {
+		$response = $this->harness->request(
+			'POST',
+			'/cart/add-item',
+			array(
+				'id'       => $product_id,
+				'quantity' => $quantity,
+			) + ( $variation ? array( 'variation' => $variation ) : array() )
+		);
+		$this->assertSame( 201, $response['status'], wp_json_encode( $response['body'] ) );
 	}
 
 	/**
