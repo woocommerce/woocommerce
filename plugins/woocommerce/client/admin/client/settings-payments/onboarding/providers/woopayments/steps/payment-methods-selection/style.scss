@@ -101,6 +101,10 @@
 						align-items: center;
 
 						.components-form-toggle.is-checked.is-disabled {
+							// Older WordPress versions fade the whole disabled toggle instead,
+							// which would stack with the track opacity below.
+							opacity: 1;
+
 							.components-form-toggle__track {
 								background-color: var(--wp-components-color-accent, var(--wp-admin-theme-color, #3858e9));
 								border-color: var(--wp-components-color-accent, var(--wp-admin-theme-color, #3858e9));
