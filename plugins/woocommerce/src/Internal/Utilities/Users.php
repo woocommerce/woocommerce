@@ -115,14 +115,8 @@ class Users {
 		 */
 		$verification_grace_period = (int) apply_filters( 'woocommerce_order_email_verification_grace_period', 10 * MINUTE_IN_SECONDS, $order, $context );
 		$date_created              = $order->get_date_created();
-
-		// We do not need to verify the email address if we are within the grace period immediately following order creation.
-		if (
-			is_a( $date_created, \WC_DateTime::class, true )
-			&& time() - $date_created->getTimestamp() <= $verification_grace_period
-		) {
-			return false;
-		}
+		$within_grace_period       = is_a( $date_created, \WC_DateTime::class, true )
+			&& time() - $date_created->getTimestamp() <= $verification_grace_period;
 
 		$session       = wc()->session;
 		$session_email = '';
@@ -152,6 +146,14 @@ class Users {
 			}
 		}
 
+		// Carry the grace-period authorization forward to the separate payment submit.
+		if ( $within_grace_period ) {
+			if ( $session instanceof \WC_Session && '' !== $payment_email_hash ) {
+				self::remember_order_pay_email_verification( $session, $payment_email_hash );
+			}
+			return false;
+		}
+
 		$email_verification_required = ! $session_email_match && ! $supplied_email_match && ! $can_view_orders && ! $verified_payment;
 
 		/**
@@ -170,18 +172,28 @@ class Users {
 		 */
 		$email_verification_required = (bool) apply_filters( 'woocommerce_order_email_verification_required', $email_verification_required, $order, $context );
 
-		// The email challenge and payment form are separate requests. Remember only an explicitly verified guest email.
-		if ( ! $email_verification_required && $supplied_email_match && '' !== $payment_email_hash ) {
-			$session->set(
-				'order_pay_email_verification',
-				array(
-					'hash'    => $payment_email_hash,
-					'expires' => time() + HOUR_IN_SECONDS,
-				)
-			);
+		// The email challenge and payment form are separate requests. Remember an explicitly verified guest email.
+		if ( ! $email_verification_required && $supplied_email_match && $session instanceof \WC_Session && '' !== $payment_email_hash ) {
+			self::remember_order_pay_email_verification( $session, $payment_email_hash );
 		}
 
 		return $email_verification_required;
+	}
+
+	/**
+	 * Remember that this session is authorized to submit the order payment form.
+	 *
+	 * @param \WC_Session $session           Customer session.
+	 * @param string      $payment_email_hash Payment authorization hash.
+	 */
+	private static function remember_order_pay_email_verification( \WC_Session $session, string $payment_email_hash ): void {
+		$session->set(
+			'order_pay_email_verification',
+			array(
+				'hash'    => $payment_email_hash,
+				'expires' => time() + HOUR_IN_SECONDS,
+			)
+		);
 	}
 
 	/**

@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Let guests submit payment forms shown during the email verification grace period, and explain refused submissions.
