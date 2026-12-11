@@ -3148,6 +3148,26 @@
 * Fix - WooCommerce: Fix sync order products refund test [#60934](https://github.com/woocommerce/woocommerce/pull/60934)
 
 
+= 10.1.5 2026-12-10 =
+
+* Fix - Harden the handling of error messages passed to store notices through the query string.
+
+= 10.1.4 2026-02-24 =
+
+* Security - Fixed path validation in Store API batch endpoint
+
+= 10.1.3 2025-12-18 =
+
+* Security - Fixed an authorization bypass vulnerability in the Store API order endpoint
+
+= 10.1.2 2025-08-27 =
+
+**WooCommerce**
+
+* Fix - Prevent woocommerce_cancel_unpaid_orders being queued as unique so it recurs after the stock hold limit [#60626](https://github.com/woocommerce/woocommerce/pull/60626)
+* Fix - Revert to using usermeta to store persistent carts [#60605](https://github.com/woocommerce/woocommerce/pull/60605)
+
+
 = 10.1.2 2025-08-27 =
 
 **WooCommerce**
