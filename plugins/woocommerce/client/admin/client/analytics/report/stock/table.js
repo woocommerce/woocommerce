@@ -56,6 +56,7 @@ class StockReportTable extends Component {
 				label: __( 'Stock', 'woocommerce' ),
 				key: 'stock_quantity',
 				isSortable: true,
+				isNumeric: true,
 			},
 		];
 
