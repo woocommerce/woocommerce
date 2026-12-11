@@ -91,7 +91,7 @@ class ShippingZoneMethodDelete extends AbstractDomainAbility implements AbilityD
 	 * @since 11.5.0
 	 */
 	public static function execute( array $input ) {
-		$disabled = self::get_shipping_disabled_error();
+		$disabled = self::get_shipping_disabled_error( __( 'Shipping is turned off, so shipping methods cannot be removed.', 'woocommerce' ) );
 		if ( null !== $disabled ) {
 			return $disabled;
 		}
