@@ -2021,7 +2021,7 @@ class Checkout extends \WP_Test_REST_TestCase {
 		$request = new \WP_REST_Request( 'POST', '/wc/store/v1/checkout' );
 		$request->set_header( 'Nonce', wp_create_nonce( 'wc_store_api' ) );
 
-		WC()->cart->apply_coupon( 'test' );
+		WC()->cart->apply_coupon( self::TEST_COUPON_CODE );
 
 		$coupon = new \WC_Coupon( self::TEST_COUPON_CODE );
 
@@ -2057,11 +2057,12 @@ class Checkout extends \WP_Test_REST_TestCase {
 					'phone'      => '',
 				),
 				'payment_method'   => WC_Gateway_BACS::ID,
-				'expected_total'   => '3000',
+				'expected_total'   => '2800',
 			)
 		);
 		$response = rest_get_server()->dispatch( $request );
 		$this->assertEquals( 409, $response->get_status() );
+		$this->assertSame( 'woocommerce_rest_cart_coupon_error', $response->get_data()['code'] );
 	}
 
 	/**
@@ -7528,6 +7529,38 @@ class Checkout extends \WP_Test_REST_TestCase {
 			),
 			'The order note should name the gateway that returned no result.'
 		);
+	}
+
+	/**
+	 * @testdox An error notice queued before checkout does not stop the order being placed.
+	 */
+	public function test_error_notice_queued_before_checkout_does_not_block_the_order() {
+		wc_add_notice( 'You cannot add another "Test" to your cart.', 'error' );
+
+		$response = rest_get_server()->dispatch( $this->build_checkout_post_request() );
+		$data     = $response->get_data();
+
+		$this->assertSame( 200, $response->get_status(), 'An earlier notice must not fail checkout: ' . print_r( $data, true ) );
+		$this->assertSame( 'success', $data['payment_result']['payment_status'] );
+	}
+
+	/**
+	 * @testdox An error notice added during checkout still fails a legacy gateway payment.
+	 */
+	public function test_error_notice_added_during_checkout_fails_legacy_payment() {
+		add_action(
+			'woocommerce_store_api_checkout_order_processed',
+			function () {
+				wc_add_notice( 'Blocked by an extension.', 'error' );
+			}
+		);
+
+		$response = rest_get_server()->dispatch( $this->build_checkout_post_request() );
+		$data     = $response->get_data();
+
+		$this->assertSame( 400, $response->get_status(), 'Unexpected response: ' . print_r( $data, true ) );
+		$this->assertSame( 'woocommerce_rest_checkout_process_payment_error', $data['code'] );
+		$this->assertSame( 'Blocked by an extension.', $data['message'] );
 	}
 
 	/**

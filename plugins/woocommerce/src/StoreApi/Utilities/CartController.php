@@ -529,8 +529,9 @@ class CartController {
 		remove_action( 'woocommerce_check_cart_items', array( $cart, 'check_cart_items' ), 1 );
 		remove_action( 'woocommerce_check_cart_items', array( $cart, 'check_cart_coupons' ), 1 );
 
-		// Before running actions, store notices.
+		// Set aside notices queued before this check, so only errors added by the hook below fail validation.
 		$previous_notices = WC()->session->get( 'wc_notices' );
+		wc_clear_notices();
 
 		/**
 		 * Fires when cart items are being validated.

@@ -185,6 +185,37 @@ class CartControllerTests extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Cart errors exclude error notices queued before validation, and those notices stay queued.
+	 */
+	public function test_get_cart_errors_ignores_notices_queued_before_validation(): void {
+		$sut = new CartController();
+		wc_add_notice( 'You cannot add another "Test" to your cart.', 'error' );
+
+		$errors = $sut->get_cart_errors();
+
+		$this->assertFalse( $errors->has_errors(), 'An earlier notice should not be reported as a cart error.' );
+		$this->assertSame( 1, wc_notice_count( 'error' ), 'The earlier notice should stay queued for a page to show.' );
+	}
+
+	/**
+	 * @testdox Cart errors include error notices added by woocommerce_check_cart_items.
+	 */
+	public function test_get_cart_errors_reports_notices_added_by_check_cart_items(): void {
+		$sut = new CartController();
+		wc_add_notice( 'You cannot add another "Test" to your cart.', 'error' );
+		add_action(
+			'woocommerce_check_cart_items',
+			function () {
+				wc_add_notice( 'Blocked by an extension.', 'error' );
+			}
+		);
+
+		$errors = $sut->get_cart_errors();
+
+		$this->assertSame( array( 'Blocked by an extension.' ), $errors->get_error_messages( 'woocommerce_rest_cart_item_error' ) );
+	}
+
+	/**
 	 * Test that get_shipping_packages returns packages with package_id and package_name.
 	 */
 	public function test_get_shipping_packages_includes_package_id_and_package_name() {

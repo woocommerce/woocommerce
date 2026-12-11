@@ -583,6 +583,9 @@ class Checkout extends AbstractCartRoute {
 	private function process_order( \WP_REST_Request $request ) { // phpcs:ignore Squiz.Commenting.FunctionComment.IncorrectTypeHint
 		wc_log_order_step( '[Store API #1] Place Order flow initiated', null, false, true );
 
+		// Notices queued by earlier requests are not part of this checkout. Discard them so they are not reported as payment errors.
+		wc_clear_notices();
+
 		$validation_callback = $this->validate_callback( $request );
 
 		if ( is_wp_error( $validation_callback ) ) {
