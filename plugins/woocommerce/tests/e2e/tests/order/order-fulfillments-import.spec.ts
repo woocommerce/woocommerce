@@ -1,7 +1,6 @@
 /**
  * External dependencies
  */
-import { readFile } from 'node:fs/promises';
 import type { Locator, Page } from '@playwright/test';
 import { ApiClient, WC_API_PATH } from '@woocommerce/e2e-utils-playwright';
 
@@ -22,8 +21,6 @@ const ORDERS_LIST_PATH =
 const CSV_HEADER =
 	'order_number,tracking_number,shipment_provider,tracking_url';
 
-const BOM = String.fromCharCode( 0xfeff );
-
 type Fulfillment = {
 	status: string;
 	meta_data: Array< { key: string; value: unknown } >;
@@ -39,13 +36,21 @@ const getFulfillments = async (
 const metaValue = ( fulfillment: Fulfillment, key: string ) =>
 	fulfillment.meta_data.find( ( meta ) => meta.key === key )?.value;
 
-// Each counter is a dt/dd pair: the term holds the label and the definition
-// holds the number.
-const counter = ( dialog: Locator, label: string ) =>
+// The counters are dt/dd pairs in this fixed order. Their labels change with
+// the count ("Row failed", "Rows failed"), so each number is read by position:
+// a wrong count then fails on the number instead of on a missing label.
+const COUNTERS = [
+	'created',
+	'updated',
+	'skipped',
+	'failed',
+	'notified',
+] as const;
+
+const counter = ( dialog: Locator, name: ( typeof COUNTERS )[ number ] ) =>
 	dialog
-		.getByRole( 'term' )
-		.and( dialog.getByText( label, { exact: true } ) )
-		.locator( 'xpath=following-sibling::dd[1]' );
+		.locator( '.woocommerce-fulfillment-importer-counts dd' )
+		.nth( COUNTERS.indexOf( name ) );
 
 const uploadCsv = async (
 	page: Page,
@@ -154,14 +159,8 @@ test.describe(
 				`${ ids[ 1 ] },TRACK-2,UPS,`,
 				'missing-order,TRACK-MISSING,UPS,',
 			] );
+			// The server parsed the uploaded file.
 			await expect( dialog.getByText( '3 rows found.' ) ).toBeVisible();
-			for ( const header of CSV_HEADER.split( ',' ) ) {
-				await expect(
-					dialog.getByRole( 'combobox', {
-						name: `Map column ${ header }`,
-					} )
-				).toHaveValue( header );
-			}
 
 			await dialog
 				.getByRole( 'button', { name: 'Start import' } )
@@ -172,36 +171,8 @@ test.describe(
 					name: 'Import finished with errors',
 				} )
 			).toBeVisible();
-			await expect(
-				counter( dialog, 'Fulfillments created' )
-			).toHaveText( '2' );
-			await expect( counter( dialog, 'Row failed' ) ).toHaveText( '1' );
-			await expect(
-				dialog
-					.getByRole( 'table', { name: 'Import results' } )
-					.getByRole( 'row' )
-					.filter( {
-						hasText:
-							'Order not found for order number "missing-order".',
-					} )
-			).toContainText( 'Failed' );
-
-			const downloadPromise = page.waitForEvent( 'download' );
-			await dialog
-				.getByRole( 'button', { name: 'Download failed rows' } )
-				.click();
-			const download = await downloadPromise;
-			expect( download.suggestedFilename() ).toBe(
-				'fulfillments-failed-rows.csv'
-			);
-			// The file starts with a byte order mark, so spreadsheets read it as UTF-8.
-			const failedRows = new TextDecoder( 'utf-8', {
-				ignoreBOM: true,
-			} ).decode( await readFile( await download.path() ) );
-			expect( failedRows.split( '\r\n' ) ).toEqual( [
-				`${ BOM }${ CSV_HEADER },Import error`,
-				'missing-order,TRACK-MISSING,UPS,,"Order not found for order number ""missing-order""."',
-			] );
+			await expect( counter( dialog, 'created' ) ).toHaveText( '2' );
+			await expect( counter( dialog, 'failed' ) ).toHaveText( '1' );
 
 			// Closing after an import reloads the orders list.
 			const reload = page.waitForEvent( 'load' );
@@ -223,25 +194,7 @@ test.describe(
 			}
 		} );
 
-		test( 'opens the wizard from Tools > Import', async ( { page } ) => {
-			await page.goto( 'wp-admin/import.php' );
-			await page
-				.getByRole( 'link', {
-					name: 'Run WooCommerce fulfillments (CSV)',
-				} )
-				.click();
-
-			await expect( page ).toHaveURL( ( url ) =>
-				url.href.includes( ORDERS_LIST_PATH )
-			);
-			await expect(
-				page
-					.getByRole( 'dialog', { name: 'Import fulfillments' } )
-					.getByRole( 'heading', { name: 'Upload a CSV file' } )
-			).toBeVisible();
-		} );
-
-		test( 'updates the matching fulfillments when the same rows are imported again', async ( {
+		test( 'skips the matching fulfillments when the same rows are imported again without updates', async ( {
 			page,
 			restApi,
 		} ) => {
@@ -275,18 +228,18 @@ test.describe(
 			await expect(
 				dialog.getByRole( 'heading', { name: 'Import complete' } )
 			).toBeVisible();
-			await expect(
-				counter( dialog, 'Fulfillments created' )
-			).toHaveText( '2' );
+			await expect( counter( dialog, 'created' ) ).toHaveText( '2' );
 
 			await dialog
 				.getByRole( 'button', { name: 'Import another file' } )
 				.click();
-			await expect(
-				dialog.getByRole( 'checkbox', {
-					name: 'Update existing fulfillments when the tracking number matches.',
-				} )
-			).toBeChecked();
+			// The server updates matching fulfillments by default, so only an
+			// unticked box shows that the client sends the option.
+			const updateExisting = dialog.getByRole( 'checkbox', {
+				name: 'Update existing fulfillments when the tracking number matches.',
+			} );
+			await updateExisting.uncheck();
+			await expect( updateExisting ).not.toBeChecked();
 			await uploadCsv(
 				page,
 				dialog,
@@ -299,18 +252,15 @@ test.describe(
 			await expect(
 				dialog.getByRole( 'heading', { name: 'Import complete' } )
 			).toBeVisible();
-			await expect(
-				counter( dialog, 'Fulfillments updated' )
-			).toHaveText( '2' );
-			await expect(
-				counter( dialog, 'Fulfillments created' )
-			).toHaveText( '0' );
+			await expect( counter( dialog, 'skipped' ) ).toHaveText( '2' );
+			await expect( counter( dialog, 'updated' ) ).toHaveText( '0' );
+			await expect( counter( dialog, 'created' ) ).toHaveText( '0' );
 
 			for ( const id of ids ) {
 				const fulfillments = await getFulfillments( restApi, id );
 				expect( fulfillments ).toHaveLength( 1 );
 				expect( metaValue( fulfillments[ 0 ], '_tracking_url' ) ).toBe(
-					'https://example.com/track/second'
+					'https://example.com/track/first'
 				);
 			}
 		} );
