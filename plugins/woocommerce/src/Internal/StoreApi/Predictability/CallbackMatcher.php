@@ -20,27 +20,24 @@ use Automattic\WooCommerce\StoreApi\StoreApi;
 class CallbackMatcher {
 
 	/**
-	 * The accessors that name where an object is held.
+	 * The accessors that hold no class or variable name, each read as what it names and, for a WC() property or a
+	 * deprecated-hook handler, which one.
 	 *
-	 * - WC() and its cart, session, customer, countries and query, the cart's session, and the deprecated-hook handlers;
-	 * - WC()->shipping()->shipping_methods and WC()->integrations->integrations, for the objects of those lists;
-	 * - $name, for a global variable;
-	 * - wc_get_container()->get(Class), StoreApi::container()->get(Class) and Package::container()->get(Class);
-	 * - Class::instance(), Class::init() and Class::get_instance(), for the object a singleton keeps in its class;
-	 * - "Store API routes", for the route objects of the current REST server.
-	 *
-	 * @var string[]
+	 * @var array<string, string[]>
 	 */
-	const ACCESSORS = array(
-		'/^WC\(\)(->(cart|session|customer|countries|query))?$/',
-		'/^WC\(\)->cart->session$/',
-		'/^WC\(\)->deprecated_hook_handlers\[(actions|filters)\]$/',
-		'/^WC\(\)->shipping\(\)->shipping_methods$/',
-		'/^WC\(\)->integrations->integrations$/',
-		'/^\$\w+$/',
-		'/^(wc_get_container|StoreApi::container|Package::container)\(\)->get\([\w\\\\]+\)$/',
-		'/^[\w\\\\]+::(instance|init|get_instance)\(\)$/',
-		'/^Store API routes$/',
+	private const FIXED_ACCESSORS = array(
+		'WC()'                                    => array( 'wc' ),
+		'WC()->cart'                              => array( 'wc_property', 'cart' ),
+		'WC()->session'                           => array( 'wc_property', 'session' ),
+		'WC()->customer'                          => array( 'wc_property', 'customer' ),
+		'WC()->countries'                         => array( 'wc_property', 'countries' ),
+		'WC()->query'                             => array( 'wc_property', 'query' ),
+		'WC()->cart->session'                     => array( 'cart_session' ),
+		'WC()->deprecated_hook_handlers[actions]' => array( 'deprecated_hook_handler', 'actions' ),
+		'WC()->deprecated_hook_handlers[filters]' => array( 'deprecated_hook_handler', 'filters' ),
+		'WC()->shipping()->shipping_methods'      => array( 'shipping_methods' ),
+		'WC()->integrations->integrations'        => array( 'integrations' ),
+		'Store API routes'                        => array( 'store_api_routes' ),
 	);
 
 	/**
@@ -161,12 +158,35 @@ class CallbackMatcher {
 	 * @return bool
 	 */
 	public static function is_accessor( string $accessor ): bool {
-		foreach ( self::ACCESSORS as $pattern ) {
-			if ( preg_match( $pattern, $accessor ) ) {
-				return true;
-			}
+		return null !== self::parse( $accessor );
+	}
+
+	/**
+	 * Reads an accessor, which names where an object is held:
+	 * - WC() and its cart, session, customer, countries and query, the cart's session, and the deprecated-hook handlers;
+	 * - WC()->shipping()->shipping_methods and WC()->integrations->integrations, for the objects of those lists;
+	 * - $name, for a global variable;
+	 * - wc_get_container()->get(Class), StoreApi::container()->get(Class) and Package::container()->get(Class);
+	 * - Class::instance(), Class::init() and Class::get_instance(), for the object a singleton keeps in its class;
+	 * - "Store API routes", for the route objects of the current REST server.
+	 *
+	 * @param string $accessor Accessor.
+	 * @return string[]|null What it names, then its arguments, or null when it is not an accessor.
+	 */
+	private static function parse( string $accessor ): ?array {
+		if ( isset( self::FIXED_ACCESSORS[ $accessor ] ) ) {
+			return self::FIXED_ACCESSORS[ $accessor ];
 		}
-		return false;
+		if ( preg_match( '/^\$(\w+)$/', $accessor, $match ) ) {
+			return array( 'global', $match[1] );
+		}
+		if ( preg_match( '/^(wc_get_container|StoreApi::container|Package::container)\(\)->get\(([\w\\\\]+)\)$/', $accessor, $match ) ) {
+			return array( 'container', $match[1], $match[2] );
+		}
+		if ( preg_match( '/^([\w\\\\]+)::(instance|init|get_instance)\(\)$/', $accessor, $match ) ) {
+			return array( 'singleton', $match[1], $match[2] );
+		}
+		return null;
 	}
 
 	/**
@@ -177,58 +197,48 @@ class CallbackMatcher {
 	 * @return object[]|null The objects, or null when they cannot be found without creating one.
 	 */
 	private function resolve( string $accessor, $candidate ): ?array {
-		$wc = function_exists( 'WC' ) ? WC() : null;
-		if ( ! self::is_accessor( $accessor ) ) {
-			return array();
-		}
-		if ( 'WC()' === $accessor ) {
-			return $wc ? array( $wc ) : array();
-		}
-		if ( preg_match( '/^WC\(\)->(cart|session|customer|countries|query)$/', $accessor, $match ) ) {
-			return $wc && is_object( $wc->{$match[1]} ) ? array( $wc->{$match[1]} ) : array();
-		}
-		if ( 'WC()->cart->session' === $accessor ) {
-			if ( ! $wc || ! $wc->cart instanceof \WC_Cart ) {
-				return array();
-			}
-			$session = ( function () {
-				return $this->session;
-			} )->call( $wc->cart );
-			return is_object( $session ) ? array( $session ) : array();
-		}
-		if ( preg_match( '/^WC\(\)->deprecated_hook_handlers\[(actions|filters)\]$/', $accessor, $match ) ) {
-			return $wc && isset( $wc->deprecated_hook_handlers[ $match[1] ] ) ? array( $wc->deprecated_hook_handlers[ $match[1] ] ) : array();
-		}
-		if ( 'WC()->shipping()->shipping_methods' === $accessor ) {
-			if ( ! $wc || ! $candidate instanceof \WC_Shipping_Method ) {
-				return null;
-			}
-			return array_values( array_filter( (array) $wc->shipping()->shipping_methods, 'is_object' ) );
-		}
-		if ( 'WC()->integrations->integrations' === $accessor ) {
-			return $wc && $wc->integrations instanceof \WC_Integrations ? array_values( array_filter( $wc->integrations->integrations, 'is_object' ) ) : array();
-		}
-		if ( 'Store API routes' === $accessor ) {
-			return $this->store_api_routes();
-		}
-		if ( preg_match( '/^\$(\w+)$/', $accessor, $match ) ) {
-			return isset( $GLOBALS[ $match[1] ] ) && is_object( $GLOBALS[ $match[1] ] ) ? array( $GLOBALS[ $match[1] ] ) : array();
-		}
-		if ( preg_match( '/^(wc_get_container|StoreApi::container|Package::container)\(\)->get\(([\w\\\\]+)\)$/', $accessor, $match ) ) {
-			$class = $match[2];
-			if ( ! class_exists( $class ) || ! $candidate instanceof $class ) {
-				return null;
-			}
-			if ( 'wc_get_container' === $match[1] ) {
-				return array( wc_get_container()->get( $class ) );
-			}
-			return array( 'StoreApi::container' === $match[1] ? StoreApi::container()->get( $class ) : Package::container()->get( $class ) );
-		}
-		if ( preg_match( '/^([\w\\\\]+)::(instance|init|get_instance)\(\)$/', $accessor, $match ) ) {
-			if ( ! class_exists( $match[1] ) || ! $candidate instanceof $match[1] ) {
-				return null;
-			}
-			return $this->held_by_singleton( $match[1], $match[2] );
+		$wc     = function_exists( 'WC' ) ? WC() : null;
+		$parsed = self::parse( $accessor );
+		switch ( $parsed[0] ?? null ) {
+			case 'wc':
+				return $wc ? array( $wc ) : array();
+			case 'wc_property':
+				return $wc && is_object( $wc->{$parsed[1]} ) ? array( $wc->{$parsed[1]} ) : array();
+			case 'cart_session':
+				if ( ! $wc || ! $wc->cart instanceof \WC_Cart ) {
+					return array();
+				}
+				$session = ( function () {
+					return $this->session;
+				} )->call( $wc->cart );
+				return is_object( $session ) ? array( $session ) : array();
+			case 'deprecated_hook_handler':
+				return $wc && isset( $wc->deprecated_hook_handlers[ $parsed[1] ] ) ? array( $wc->deprecated_hook_handlers[ $parsed[1] ] ) : array();
+			case 'shipping_methods':
+				if ( ! $wc || ! $candidate instanceof \WC_Shipping_Method ) {
+					return null;
+				}
+				return array_values( array_filter( (array) $wc->shipping()->shipping_methods, 'is_object' ) );
+			case 'integrations':
+				return $wc && $wc->integrations instanceof \WC_Integrations ? array_values( array_filter( $wc->integrations->integrations, 'is_object' ) ) : array();
+			case 'store_api_routes':
+				return $this->store_api_routes();
+			case 'global':
+				return isset( $GLOBALS[ $parsed[1] ] ) && is_object( $GLOBALS[ $parsed[1] ] ) ? array( $GLOBALS[ $parsed[1] ] ) : array();
+			case 'container':
+				list( , $container, $class ) = $parsed;
+				if ( ! class_exists( $class ) || ! $candidate instanceof $class ) {
+					return null;
+				}
+				if ( 'wc_get_container' === $container ) {
+					return array( wc_get_container()->get( $class ) );
+				}
+				return array( 'StoreApi::container' === $container ? StoreApi::container()->get( $class ) : Package::container()->get( $class ) );
+			case 'singleton':
+				if ( ! class_exists( $parsed[1] ) || ! $candidate instanceof $parsed[1] ) {
+					return null;
+				}
+				return $this->held_by_singleton( $parsed[1], $parsed[2] );
 		}
 		return array();
 	}
