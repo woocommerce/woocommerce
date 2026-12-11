@@ -173,6 +173,59 @@ describe( 'Order refund amounts for a refund quantity', () => {
 		} );
 	} );
 
+	test( 'refunds what is left of the rounded amounts on a line stored unrounded', () => {
+		// £3.99 stored as £3.325 + £0.665, charged with tax rounded half down: £3.33 + £0.66.
+		storeSettings( { tax_rounding_mode: 2 } );
+		renderOrderItems( { total: '3.325', tax: '0.665', qty: 2 } );
+		const first = refund( 1 );
+
+		renderOrderItems( {
+			total: '3.325',
+			tax: '0.665',
+			qty: 2,
+			refundedQty: 1,
+			refundedTotal: first.total,
+			refundedTax: first.tax,
+		} );
+
+		expect( first ).toEqual( {
+			total: '1.67',
+			tax: '0.33',
+			amount: '2.00',
+		} );
+		expect( refund( 1 ) ).toEqual( {
+			total: '1.66',
+			tax: '0.33',
+			amount: '1.99',
+		} );
+	} );
+
+	test( 'refunds each unit of a line with a negative quantity as positive amounts', () => {
+		// -2 units sharing -£4.01 (-£3.34 + -£0.67).
+		renderOrderItems( { total: '-3.34', tax: '-0.67', qty: -2 } );
+		const first = refund( 1 );
+
+		renderOrderItems( {
+			total: '-3.34',
+			tax: '-0.67',
+			qty: -2,
+			refundedQty: 1,
+			refundedTotal: first.total,
+			refundedTax: first.tax,
+		} );
+
+		expect( first ).toEqual( {
+			total: '1.67',
+			tax: '0.34',
+			amount: '2.01',
+		} );
+		expect( refund( 1 ) ).toEqual( {
+			total: '1.67',
+			tax: '0.33',
+			amount: '2.00',
+		} );
+	} );
+
 	test( 'refunds the last unit as its share when an earlier refund only restocked', () => {
 		// 2 x £9.99 (£16.65 + £3.33). The first unit was refunded with no money.
 		renderOrderItems( {
