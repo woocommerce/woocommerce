@@ -1,0 +1,4 @@
+Significance: patch
+Type: update
+
+Update the DOMPurify library bundled through @woocommerce/sanitize to 3.5.1.

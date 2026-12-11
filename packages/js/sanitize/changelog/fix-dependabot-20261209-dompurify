@@ -1,0 +1,4 @@
+Significance: patch
+Type: update
+
+Update DOMPurify to 3.5.1 to fix a reported security issue.

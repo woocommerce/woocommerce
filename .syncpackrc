@@ -526,7 +526,7 @@
 			"packages": [
 				"**"
 			],
-			"pinVersion": "3.4.17"
+			"pinVersion": "3.5.1"
 		},
 		{
 			"dependencies": [
