@@ -3800,16 +3800,135 @@ CREATE TABLE $meta_table (
 	 * @return bool The number of rows updated, or false on error.
 	 */
 	public function update_meta( &$object, $meta ) { // phpcs:ignore Universal.NamingConventions.NoReservedKeywordParameterNames.objectFound
+		$can_backfill_post = $object instanceof WC_Abstract_Order && ! isset( self::$sync_on_read_order_ids[ $object->get_id() ] ) && $this->should_backfill_post_record();
+		$prev_serialized   = null;
+		if ( $can_backfill_post && isset( $meta->id ) ) {
+			// Read the previous value before updating so we can break ties if postmeta has multiple unmatched rows.
+			$db_meta = $this->data_store_meta->get_metadata_by_id( $meta->id );
+			if ( $db_meta instanceof \stdClass ) {
+				$prev_serialized = (string) maybe_serialize( $db_meta->meta_value );
+			}
+		}
+
 		$update_meta     = $this->data_store_meta->update_meta( $object, $meta );
 		$changes_applied = $this->after_meta_change( $object, $meta );
 
-		if ( ! $changes_applied && $object instanceof WC_Abstract_Order && ! isset( self::$sync_on_read_order_ids[ $object->get_id() ] ) && $this->should_backfill_post_record() ) {
+		if ( ! $changes_applied && $can_backfill_post ) {
 			self::$backfilling_order_ids[] = $object->get_id();
-			update_post_meta( $object->get_id(), $meta->key, $meta->value );
+			$this->sync_updated_meta_to_post( $object, $meta, (bool) $update_meta, $prev_serialized );
 			self::$backfilling_order_ids = array_diff( self::$backfilling_order_ids, array( $object->get_id() ) );
 		}
 
 		return $update_meta;
+	}
+
+	/**
+	 * Updates the single post meta row corresponding to an updated HPOS meta row.
+	 *
+	 * Matches every other HPOS value for the key 1-to-1 to a postmeta row so duplicate values
+	 * and empty-like previous values (`'0'`, `''`) only replace the remaining unmatched row.
+	 *
+	 * @param WC_Abstract_Order $order           Order object.
+	 * @param \stdClass         $meta            Updated metadata object (containing ->id, ->key, ->value).
+	 * @param bool              $was_updated     Whether the HPOS row update succeeded.
+	 * @param string|null       $prev_serialized Serialized previous HPOS value before the update, if available.
+	 */
+	private function sync_updated_meta_to_post( WC_Abstract_Order $order, $meta, bool $was_updated, ?string $prev_serialized = null ): void {
+		global $wpdb;
+
+		if ( empty( $meta->key ) ) {
+			return;
+		}
+
+		$post_meta_table = _get_meta_table( 'post' );
+		if ( ! $post_meta_table ) {
+			return;
+		}
+
+		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$post_rows = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT meta_id, meta_value FROM {$post_meta_table} WHERE post_id = %d AND meta_key = %s ORDER BY meta_id ASC",
+				$order->get_id(),
+				$meta->key
+			)
+		);
+		// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+
+		if ( empty( $post_rows ) ) {
+			if ( $was_updated ) {
+				add_post_meta( $order->get_id(), $meta->key, $meta->value, false );
+			}
+			return;
+		}
+
+		$updated_meta_id    = isset( $meta->id ) ? (int) $meta->id : 0;
+		$found_updated_hpos = false;
+		$hpos_rows          = $this->data_store_meta->get_metadata_by_key( $order, $meta->key );
+
+		// Reserve one postmeta row per other HPOS row; match earlier IDs forward and later IDs in reverse to keep duplicates aligned.
+		if ( is_array( $hpos_rows ) ) {
+			usort(
+				$hpos_rows,
+				static function ( $a, $b ) {
+					return (int) $a->id <=> (int) $b->id;
+				}
+			);
+
+			$before_updated = array();
+			$after_updated  = array();
+			foreach ( $hpos_rows as $hpos_row ) {
+				$hpos_id = (int) $hpos_row->id;
+				if ( $updated_meta_id && $hpos_id === $updated_meta_id ) {
+					$found_updated_hpos = true;
+					continue;
+				}
+				if ( $updated_meta_id && $hpos_id > $updated_meta_id ) {
+					$after_updated[] = $hpos_row;
+				} else {
+					$before_updated[] = $hpos_row;
+				}
+			}
+
+			foreach ( array( array( $before_updated, false ), array( array_reverse( $after_updated ), true ) ) as $match_pass ) {
+				list( $rows_to_match, $from_end ) = $match_pass;
+				foreach ( $rows_to_match as $hpos_row ) {
+					$hpos_serialized = (string) maybe_serialize( $hpos_row->meta_value );
+					$candidates      = $from_end ? array_reverse( $post_rows, true ) : $post_rows;
+					foreach ( $candidates as $index => $post_row ) {
+						if ( (string) $post_row->meta_value === $hpos_serialized ) {
+							unset( $post_rows[ $index ] );
+							break;
+						}
+					}
+				}
+			}
+		}
+
+		if ( ! $was_updated && ! $found_updated_hpos ) {
+			return;
+		}
+
+		if ( empty( $post_rows ) ) {
+			add_post_meta( $order->get_id(), $meta->key, $meta->value, false );
+			return;
+		}
+
+		$target_row = null;
+		if ( null !== $prev_serialized ) {
+			foreach ( $post_rows as $post_row ) {
+				if ( (string) $post_row->meta_value === $prev_serialized ) {
+					$target_row = $post_row;
+					break;
+				}
+			}
+		}
+
+		if ( null === $target_row ) {
+			$target_row = reset( $post_rows );
+		}
+
+		update_metadata_by_mid( 'post', (int) $target_row->meta_id, $meta->value, $meta->key );
 	}
 
 	/**

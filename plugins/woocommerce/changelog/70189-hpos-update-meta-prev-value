@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+With HPOS sync on, updating one value of a multi-value order meta key no longer changes every value of that key in the posts table.
