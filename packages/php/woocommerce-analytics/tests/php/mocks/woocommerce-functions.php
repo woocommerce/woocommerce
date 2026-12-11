@@ -195,6 +195,18 @@ if ( ! function_exists( 'is_order_received_page' ) ) {
 	}
 }
 
+if ( ! function_exists( 'is_checkout_pay_page' ) ) {
+	/**
+	 * Mock is_checkout_pay_page function.
+	 *
+	 * @return bool The `$wc_is_checkout_pay_page` global.
+	 */
+	function is_checkout_pay_page() {
+		global $wc_is_checkout_pay_page;
+		return (bool) $wc_is_checkout_pay_page;
+	}
+}
+
 if ( ! function_exists( 'wc_float_to_string' ) ) {
 	/**
 	 * Mock wc_float_to_string function, same as WooCommerce's.

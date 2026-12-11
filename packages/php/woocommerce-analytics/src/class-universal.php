@@ -883,14 +883,23 @@ class Universal {
 
 	/**
 	 * Gets the checkout type props for the checkout this request rendered.
-	 * Also checks the classic form's start hook, since the form returns before its end hook when the shopper must log in.
-	 * Order-pay follows the checkout page type: the Checkout block fires its hook before showing the classic pay form there.
+	 * The classic checkout checks its earlier hooks too, since it stops before its end hook on an empty cart, a cart error or a required login.
+	 * Order-pay always shows the classic pay form, even when the Checkout block fired its hook first.
 	 *
 	 * @return array The props, or an empty array to keep the checkout page content's values.
 	 */
 	private function get_rendered_checkout_type() {
+		if ( is_checkout_pay_page() ) {
+			return array(
+				'checkout_page_contains_checkout_block' => '0',
+				'checkout_page_contains_checkout_shortcode' => '1',
+			);
+		}
+
 		$block     = did_action( 'woocommerce_blocks_enqueue_checkout_block_scripts_after' ) > 0;
-		$shortcode = did_action( 'woocommerce_before_checkout_form' ) > 0 || did_action( 'woocommerce_after_checkout_form' ) > 0;
+		$shortcode = did_action( 'woocommerce_before_checkout_form_cart_notices' ) > 0
+			|| did_action( 'woocommerce_before_checkout_form' ) > 0
+			|| did_action( 'woocommerce_after_checkout_form' ) > 0;
 
 		if ( ! $block && ! $shortcode ) {
 			return array();
