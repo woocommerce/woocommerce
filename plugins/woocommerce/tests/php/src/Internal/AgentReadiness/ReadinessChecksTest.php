@@ -837,6 +837,7 @@ class ReadinessChecksTest extends WC_Unit_Test_Case {
 				'ucp_on'               => 'ucp',
 				'https'                => 'ucp',
 				'ucp_discovery'        => 'ucp',
+				'price_decimals'       => 'ucp',
 				'privacy_page'         => 'checkout',
 				'terms_page'           => 'checkout',
 				'refund_returns_page'  => 'checkout',

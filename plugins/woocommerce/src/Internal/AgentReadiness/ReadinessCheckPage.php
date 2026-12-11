@@ -26,7 +26,7 @@ class ReadinessCheckPage {
 	 * Setup steps by importance: what blocks AI shopping (live, HTTPS, readable permalinks), what
 	 * stops orders or is asked for by AI shopping channels, then the optional steps.
 	 */
-	private const SETUP_ORDER = array( 'launched', 'https', 'ucp_discovery', 'payment_method', 'privacy_page', 'terms_page', 'refund_returns_page', 'search_visible', 'order_emails', 'guest_checkout', 'shipping_policy_page' );
+	private const SETUP_ORDER = array( 'launched', 'https', 'ucp_discovery', 'price_decimals', 'payment_method', 'privacy_page', 'terms_page', 'refund_returns_page', 'search_visible', 'order_emails', 'guest_checkout', 'shipping_policy_page' );
 
 	/**
 	 * Product checks that Sales readiness leaves out: product image alt text repeats the images_have_alt store check.

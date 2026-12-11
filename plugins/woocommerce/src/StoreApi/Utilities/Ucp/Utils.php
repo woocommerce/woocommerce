@@ -46,6 +46,39 @@ class Utils {
 	const CAPABILITY_DISCOUNT = 'dev.ucp.shopping.discount';
 
 	/**
+	 * ISO 4217 minor units that aren't 2, by currency code. Null for codes WooCommerce lists that ISO 4217 has no minor unit for.
+	 */
+	const CURRENCY_MINOR_UNITS = array(
+		'BHD' => 3,
+		'BIF' => 0,
+		'BTC' => null,
+		'BYR' => 0,
+		'CLP' => 0,
+		'DJF' => 0,
+		'GNF' => 0,
+		'IQD' => 3,
+		'IRT' => null,
+		'ISK' => 0,
+		'JOD' => 3,
+		'JPY' => 0,
+		'KMF' => 0,
+		'KRW' => 0,
+		'KWD' => 3,
+		'LYD' => 3,
+		'OMR' => 3,
+		'PRB' => null,
+		'PYG' => 0,
+		'RWF' => 0,
+		'TND' => 3,
+		'UGX' => 0,
+		'VND' => 0,
+		'VUV' => 0,
+		'XAF' => 0,
+		'XOF' => 0,
+		'XPF' => 0,
+	);
+
+	/**
 	 * How long a cart or checkout id lasts from creation, in seconds.
 	 *
 	 * @return int
@@ -385,5 +418,63 @@ class Utils {
 			default:
 				return $fallback;
 		}
+	}
+
+	/**
+	 * Get a currency's ISO 4217 minor unit, the number of decimals UCP reads amounts in.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @param string $currency Currency code.
+	 * @return int|null Null when ISO 4217 has none for the code.
+	 */
+	public static function currency_minor_unit( string $currency ): ?int {
+		$currency = strtoupper( $currency );
+		return array_key_exists( $currency, self::CURRENCY_MINOR_UNITS ) ? self::CURRENCY_MINOR_UNITS[ $currency ] : 2;
+	}
+
+	/**
+	 * Get the store currency's minor unit when the store's number of decimals, which UCP amounts are given in, differs from it.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @return int|null Null when they match, or when the currency has no ISO 4217 minor unit.
+	 */
+	public static function mismatched_minor_unit(): ?int {
+		$minor_unit = self::currency_minor_unit( get_woocommerce_currency() );
+		return null !== $minor_unit && wc_get_price_decimals() !== $minor_unit ? $minor_unit : null;
+	}
+
+	/**
+	 * Add a warning to a UCP response while its amounts are not in the currency's minor unit.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @param \WP_REST_Response $response UCP response.
+	 * @return \WP_REST_Response
+	 */
+	public static function add_minor_unit_warning( \WP_REST_Response $response ): \WP_REST_Response {
+		$minor_unit = self::mismatched_minor_unit();
+		$data       = $response->get_data();
+		if ( null === $minor_unit || ! is_array( $data ) ) {
+			return $response;
+		}
+
+		$data['messages']   = is_array( $data['messages'] ?? null ) ? $data['messages'] : array();
+		$data['messages'][] = array(
+			'type'         => 'warning',
+			'code'         => 'amounts_not_in_minor_unit',
+			'content'      => sprintf(
+				/* translators: 1: number of decimals the amounts are given in, 2: currency code, 3: the currency's ISO 4217 minor unit. */
+				__( 'Amounts in this response are in %1$d decimals, but the minor unit of %2$s is %3$d decimals, so they may be misread.', 'woocommerce' ),
+				wc_get_price_decimals(),
+				get_woocommerce_currency(),
+				$minor_unit
+			),
+			'content_type' => 'plain',
+		);
+		$response->set_data( $data );
+
+		return $response;
 	}
 }

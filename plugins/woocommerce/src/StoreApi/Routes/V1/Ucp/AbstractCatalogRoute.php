@@ -72,9 +72,11 @@ abstract class AbstractCatalogRoute extends AbstractRoute {
 	 * @return \WP_REST_Response
 	 */
 	public function get_response( \WP_REST_Request $request ) {
-		return Utils::refuse_unsupported_version( $request, $this->get_capability() )
-			?? Utils::refuse_non_json_payload( $request, $this->get_capability() )
-			?? parent::get_response( $request );
+		return Utils::add_minor_unit_warning(
+			Utils::refuse_unsupported_version( $request, $this->get_capability() )
+				?? Utils::refuse_non_json_payload( $request, $this->get_capability() )
+				?? parent::get_response( $request )
+		);
 	}
 
 	/**

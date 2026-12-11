@@ -105,19 +105,20 @@ abstract class AbstractCartRoute extends StoreApiCartRoute {
 	public function get_response( \WP_REST_Request $request ) {
 		$refusal = Utils::refuse_unsupported_version( $request, $this->capability() ) ?? Utils::refuse_non_json_payload( $request, $this->capability() );
 		if ( null !== $refusal ) {
-			return $this->add_response_headers( $refusal );
+			return Utils::add_minor_unit_warning( $this->add_response_headers( $refusal ) );
 		}
 
 		$claim = IdempotencyClaim::for_request( $request, $this->capability() );
 
 		if ( $claim instanceof \WP_REST_Response ) {
 			// The gate answers without reaching the parent, so it stamps the cache directive itself.
-			return $this->add_response_headers( $claim );
+			return Utils::add_minor_unit_warning( $this->add_response_headers( $claim ) );
 		}
 
 		$response = $this->dispatch_ucp_request( $request );
 
-		return null === $claim ? $response : $claim->settle( $response );
+		// Added after settle(), so a replay carries the warning as the settings stand now.
+		return Utils::add_minor_unit_warning( null === $claim ? $response : $claim->settle( $response ) );
 	}
 
 	/**

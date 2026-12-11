@@ -190,6 +190,29 @@ class StoreConditionsTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox A number of decimals other than the currency's minor unit is required, and the fix names the number to set.
+	 * @testWith ["USD", 2, true, 2]
+	 *           ["USD", 0, false, 2]
+	 *           ["JPY", 2, false, 0]
+	 *
+	 * @param string $currency Store currency.
+	 * @param int    $decimals Store's number of decimals.
+	 * @param bool   $ok       Whether the check passes.
+	 * @param int    $fix      Number of decimals the fix asks for.
+	 */
+	public function test_price_decimals_match_the_currency( string $currency, int $decimals, bool $ok, int $fix ): void {
+		self::make_store_ready();
+		update_option( 'woocommerce_currency', $currency );
+		update_option( 'woocommerce_price_num_decimals', $decimals );
+
+		$check = array_column( $this->sut->all(), null, 'id' )['price_decimals'];
+
+		$this->assertSame( $ok ? array() : array( 'price_decimals' ), $this->sut->failing_required() );
+		$this->assertSame( "Set \"Number of decimals\" to {$fix} for {$currency} under WooCommerce > Settings > General.", $check['fix'] );
+		$this->assertSame( admin_url( 'admin.php?page=wc-settings&tab=general' ), $check['fix_url'] );
+	}
+
+	/**
 	 * @testdox Plain permalinks pass when WooCommerce can write the discovery file, and fail with both fixes when it can't. On multisite they always fail.
 	 */
 	public function test_plain_permalinks_depend_on_writing_the_discovery_file(): void {

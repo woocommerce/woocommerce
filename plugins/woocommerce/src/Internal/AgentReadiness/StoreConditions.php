@@ -129,6 +129,23 @@ class StoreConditions {
 				'fix_url' => wp_get_update_https_url(),
 			),
 			self::ucp_discovery( UcpDiscovery::serve_status() ),
+			array(
+				'id'      => 'price_decimals',
+				'ok'      => null === Utils::mismatched_minor_unit(),
+				'blocks'  => 'ucp',
+				'group'   => 'buy',
+				'level'   => self::LEVEL_REQUIRED,
+				'name'    => __( 'Prices use your currency’s number of decimals', 'woocommerce' ),
+				'label'   => __( 'Number of decimals doesn’t match your currency', 'woocommerce' ),
+				'why'     => __( 'AI assistants read prices in your currency’s standard number of decimals, so they show shoppers the wrong price.', 'woocommerce' ),
+				'fix'     => sprintf(
+					/* translators: 1: number of decimals, 2: currency code. */
+					__( 'Set "Number of decimals" to %1$d for %2$s under WooCommerce > Settings > General.', 'woocommerce' ),
+					Utils::currency_minor_unit( get_woocommerce_currency() ) ?? wc_get_price_decimals(),
+					get_woocommerce_currency()
+				),
+				'fix_url' => $settings_url( 'general' ),
+			),
 			$policy_page(
 				'privacy_page',
 				AgenticCommerceSettings::PRIVACY_PAGE_OPTION,
