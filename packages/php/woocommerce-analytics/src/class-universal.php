@@ -389,6 +389,7 @@ class Universal {
 			}
 
 			$data['pq'] = $cart_item['quantity'];
+			$data       = array_merge( $data, $this->get_rendered_checkout_type() );
 			$this->enqueue_event( 'product_checkout', $this->get_cart_checkout_event_properties( $data ), $product->get_id() );
 		}
 	}
@@ -873,9 +874,31 @@ class Universal {
 			$this->get_cart_checkout_event_properties(
 				array_merge(
 					$this->get_cart_checkout_shared_data(),
-					array( 'from_checkout' => $is_in_checkout_page )
+					array( 'from_checkout' => $is_in_checkout_page ),
+					$this->get_rendered_checkout_type()
 				)
 			)
+		);
+	}
+
+	/**
+	 * The checkout type props for the checkout this request rendered, or none when no checkout rendered,
+	 * so the props fall back to the checkout page content. Checks the start of the classic form too,
+	 * because it stops before its end hook when the shopper must log in.
+	 *
+	 * @return array
+	 */
+	private function get_rendered_checkout_type() {
+		$block     = did_action( 'woocommerce_blocks_enqueue_checkout_block_scripts_after' ) > 0;
+		$shortcode = did_action( 'woocommerce_before_checkout_form' ) > 0 || did_action( 'woocommerce_after_checkout_form' ) > 0;
+
+		if ( ! $block && ! $shortcode ) {
+			return array();
+		}
+
+		return array(
+			'checkout_page_contains_checkout_block'     => $block ? '1' : '0',
+			'checkout_page_contains_checkout_shortcode' => $shortcode ? '1' : '0',
 		);
 	}
 }

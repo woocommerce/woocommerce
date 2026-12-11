@@ -76,20 +76,32 @@ class Universal_Test extends BaseTestCase {
 	}
 
 	/**
-	 * @testdox checkout_view reports the checkout type from the checkout page content, without a Store API draft order.
+	 * @testdox checkout_view and product_checkout report the checkout that rendered, else the checkout page content.
 	 *
-	 * @param string $content   Checkout page content.
-	 * @param string $block     Expected checkout_page_contains_checkout_block.
-	 * @param string $shortcode Expected checkout_page_contains_checkout_shortcode.
+	 * @param string   $content   Checkout page content.
+	 * @param string[] $rendered  Checkout render hooks fired on the request.
+	 * @param string   $block     Expected checkout_page_contains_checkout_block.
+	 * @param string   $shortcode Expected checkout_page_contains_checkout_shortcode.
 	 *
-	 * @testWith ["<!-- wp:woocommerce/checkout /-->", "1", "0"]
-	 *           ["<!-- wp:shortcode -->[woocommerce_checkout]<!-- /wp:shortcode -->", "0", "1"]
-	 *           ["<!-- wp:woocommerce/classic-shortcode {\"shortcode\":\"checkout\"} /-->", "0", "1"]
+	 * @testWith ["<!-- wp:woocommerce/checkout /-->", [], "1", "0"]
+	 *           ["<!-- wp:shortcode -->[woocommerce_checkout]<!-- /wp:shortcode -->", [], "0", "1"]
+	 *           ["<!-- wp:woocommerce/classic-shortcode {\"shortcode\":\"checkout\"} /-->", [], "0", "1"]
+	 *           ["[woocommerce_checkout]", ["woocommerce_blocks_enqueue_checkout_block_scripts_after"], "1", "0"]
+	 *           ["<!-- wp:woocommerce/checkout /-->", ["woocommerce_before_checkout_form", "woocommerce_after_checkout_form"], "0", "1"]
+	 *           ["<!-- wp:woocommerce/checkout /-->", ["woocommerce_before_checkout_form"], "0", "1"]
 	 */
-	public function test_capture_checkout_view_reports_the_checkout_page_type( string $content, string $block, string $shortcode ): void {
-		global $post, $wc_cart_mock;
+	public function test_checkout_events_report_the_checkout_type( string $content, array $rendered, string $block, string $shortcode ): void {
+		global $post, $wc_cart_mock, $wc_products_mock, $wp_actions;
+		$render_hooks = array( 'woocommerce_blocks_enqueue_checkout_block_scripts_after', 'woocommerce_before_checkout_form', 'woocommerce_after_checkout_form' );
 		$post         = new \WP_Post( (object) array( 'ID' => 7 ) ); // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
 		$wc_cart_mock = $this->cart_mock();
+		$wc_cart_mock->cart_contents = array(
+			'key1' => array(
+				'data'     => new \WC_Product( 5 ),
+				'quantity' => 1,
+			),
+		);
+		$wc_products_mock = array( 5 => new \WC_Product( 5 ) );
 		add_filter( 'woocommerce_is_checkout', '__return_true' );
 
 		$sut = new class( $content ) extends Universal {
@@ -110,24 +122,41 @@ class Universal_Test extends BaseTestCase {
 			protected function get_cart_checkout_shared_data() {
 				return array();
 			}
+
+			/**
+			 * Skip the product lookups, which the product mock does not provide.
+			 *
+			 * @param \WC_Product $product Product.
+			 * @return array
+			 */
+			public function get_product_details( $product ) { // phpcs:ignore VariableAnalysis.CodeAnalysis.VariableAnalysis.UnusedVariable
+				return array();
+			}
 		};
 
 		try {
+			array_map( 'do_action', $rendered );
 			$sut->capture_checkout_view();
+			$sut->checkout_process();
 			$queue = WC_Analytics_Tracking::get_event_queue();
 		} finally {
-			$post         = null; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
-			$wc_cart_mock = null;
-			$reflection   = new \ReflectionClass( WC_Analytics_Tracking::class );
-			$property     = $reflection->getProperty( 'event_queue' );
+			foreach ( $render_hooks as $hook ) {
+				unset( $wp_actions[ $hook ] );
+			}
+			$post             = null; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+			$wc_cart_mock     = null;
+			$wc_products_mock = array();
+			$reflection       = new \ReflectionClass( WC_Analytics_Tracking::class );
+			$property         = $reflection->getProperty( 'event_queue' );
 			$property->setAccessible( true );
 			$property->setValue( null, array() );
 		}
 
-		$this->assertCount( 1, $queue );
-		$this->assertSame( 'checkout_view', $queue[0]['eventName'] );
-		$this->assertSame( $block, $queue[0]['props']['checkout_page_contains_checkout_block'] );
-		$this->assertSame( $shortcode, $queue[0]['props']['checkout_page_contains_checkout_shortcode'] );
+		$this->assertSame( array( 'checkout_view', 'product_checkout' ), array_column( $queue, 'eventName' ) );
+		foreach ( $queue as $event ) {
+			$this->assertSame( $block, $event['props']['checkout_page_contains_checkout_block'], $event['eventName'] );
+			$this->assertSame( $shortcode, $event['props']['checkout_page_contains_checkout_shortcode'], $event['eventName'] );
+		}
 	}
 
 	/**
