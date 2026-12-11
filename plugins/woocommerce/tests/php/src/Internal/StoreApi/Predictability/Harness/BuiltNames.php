@@ -19,6 +19,13 @@ class BuiltNames {
 	const SETTING = 'woocommerce_traced_constant_setting';
 
 	/**
+	 * A setting's name, held in a class constant that the code reads through its fully qualified class name.
+	 *
+	 * @var string
+	 */
+	const QUALIFIED_SETTING = 'woocommerce_traced_qualified_setting';
+
+	/**
 	 * Reads settings and fires a hook whose names the source gives in different ways.
 	 *
 	 * @param string $type Part of the names known only at run time.
@@ -29,7 +36,8 @@ class BuiltNames {
 			return get_option( self::SETTING );
 		}
 		if ( 'qualified' === $type ) {
-			return get_option( \Automattic\WooCommerce\Internal\DataStores\Orders\CustomOrdersTableController::CUSTOM_ORDERS_TABLE_USAGE_ENABLED_OPTION );
+			// phpcs:ignore Squiz.Classes.SelfMemberReference.NotUsed -- The static check's tests read a name written with a fully qualified class name.
+			return get_option( \Automattic\WooCommerce\Tests\Internal\StoreApi\Predictability\Harness\BuiltNames::QUALIFIED_SETTING );
 		}
 		if ( 'concatenated' === $type ) {
 			return get_option( 'woocommerce_traced_' . $type . '_setting' );
