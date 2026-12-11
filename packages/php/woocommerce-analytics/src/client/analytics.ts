@@ -6,12 +6,12 @@ import { sanitizeUrl } from '@automattic/tracks-shared-utils';
 /**
  * Internal dependencies
  */
+import { maybeSetAnonId } from './anon-id';
 import { ApiClient } from './api-client';
 import { consentManager } from './consent';
 import { EVENT_NAME_REGEX, EVENT_PREFIX } from './constants';
 import { getPageBefore, onUrlChange, pathWithoutPageNumber, rememberPage } from './page-name';
 import SessionManager from './session-manager';
-import { getCookie, generateRandomToken } from './utils';
 import type { AnalyticsConfig, PageContext } from './types/shared';
 
 const debug = debugFactory( 'wc-analytics:analytics' );
@@ -107,7 +107,7 @@ export class Analytics {
 			this.recordEvent( 'page_view' );
 		}
 
-		this.maybeSetAnonId();
+		maybeSetAnonId();
 		this.processEventQueue();
 		this.initListeners();
 
@@ -284,7 +284,7 @@ export class Analytics {
 		}
 
 		// Withdrawing consent expired `tk_ai`, and init does not run again on this page.
-		this.maybeSetAnonId();
+		maybeSetAnonId();
 
 		if ( this.features.sessionTracking && ! this.sessionManager.sessionId ) {
 			// Consent granted - reinitialize session if needed
@@ -315,19 +315,4 @@ export class Analytics {
 		const { page, firstFromPage, site, cookiePath } = this.trackedPage;
 		rememberPage( page, firstFromPage, site, cookiePath, replacedUrl );
 	};
-
-	/**
-	 * Set anonymous ID if not already set
-	 */
-	private maybeSetAnonId() {
-		const anonId = getCookie( 'tk_ai' );
-
-		if ( ! anonId ) {
-			// Set a first-party cookie (same domain only, 1 year)
-			const randomToken = generateRandomToken( 18 ); // 18 * 4/3 = 24 (base64 encoded chars)
-			const expires = new Date( Date.now() + 1 * 365 * 24 * 60 * 60 * 1000 ).toUTCString();
-			const secure = window.location.protocol === 'https:' ? ' secure;' : '';
-			document.cookie = `tk_ai=${ randomToken }; path=/;${ secure } samesite=strict; expires=${ expires }`;
-		}
-	}
 }

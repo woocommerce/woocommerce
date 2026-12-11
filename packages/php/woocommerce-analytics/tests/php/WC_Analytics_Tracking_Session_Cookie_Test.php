@@ -42,6 +42,26 @@ class WC_Analytics_Tracking_Session_Cookie_Test extends BaseTestCase {
 	}
 
 	/**
+	 * Clear the request headers the cross-site tests set.
+	 */
+	public function tear_down(): void {
+		unset( $_SERVER['HTTP_SEC_FETCH_DEST'], $_SERVER['REQUEST_METHOD'] );
+		parent::tear_down();
+	}
+
+	/**
+	 * Make the request come from another site, as a browser describes it.
+	 *
+	 * @param string $method HTTP method.
+	 * @param string $dest   `Sec-Fetch-Dest` header.
+	 */
+	private function come_from_another_site( string $method, string $dest ): void {
+		$_SERVER['HTTP_SEC_FETCH_SITE'] = 'cross-site';
+		$_SERVER['HTTP_SEC_FETCH_DEST'] = $dest;
+		$_SERVER['REQUEST_METHOD']      = $method;
+	}
+
+	/**
 	 * Set the session cookie as WordPress hands it over: URL-decoded by PHP, then slashed.
 	 *
 	 * @param array $data Cookie data, as the client writes it.
@@ -170,7 +190,7 @@ class WC_Analytics_Tracking_Session_Cookie_Test extends BaseTestCase {
 		$this->assertSame( array( 'session_id' => $purchase ), json_decode( rawurldecode( $cookie['value'] ), true ) );
 		$this->assertSame( '/', $cookie['options']['path'] );
 		$this->assertTrue( $cookie['options']['secure'] );
-		$this->assertSame( 'Strict', $cookie['options']['samesite'] );
+		$this->assertSame( 'Lax', $cookie['options']['samesite'] );
 		$this->assertGreaterThanOrEqual( $this->cookie_expiry( $sent_from ), $cookie['options']['expires'] );
 		$this->assertLessThanOrEqual( $this->cookie_expiry( time() ), $cookie['options']['expires'] );
 	}
@@ -291,10 +311,40 @@ class WC_Analytics_Tracking_Session_Cookie_Test extends BaseTestCase {
 	}
 
 	/**
-	 * A cross-site link leaves the `SameSite=Strict` session cookie behind, so the session may still be live.
+	 * A page loaded from a link on another site sends the `SameSite=Lax` cookie, so a missing one has expired.
 	 */
-	public function test_cross_site_request_keeps_the_daily_fallback(): void {
-		$_SERVER['HTTP_SEC_FETCH_SITE'] = 'cross-site';
+	public function test_page_load_from_another_site_starts_a_session_in_the_cookie(): void {
+		$this->come_from_another_site( 'GET', 'document' );
+
+		$purchase = $this->record_purchase();
+
+		$this->assertMatchesRegularExpression( self::UUID_V4, (string) $purchase );
+		$this->assertCount( 1, $this->sent_cookies() );
+	}
+
+	/**
+	 * A form post from another site, such as a payment page returning, leaves the cookie behind, so the session may still be live.
+	 */
+	public function test_form_post_from_another_site_keeps_the_daily_fallback(): void {
+		$this->come_from_another_site( 'POST', 'document' );
+
+		$this->assertPurchaseKeepsTheDailyFallback();
+	}
+
+	/**
+	 * A frame on another site leaves the cookie behind.
+	 */
+	public function test_frame_on_another_site_keeps_the_daily_fallback(): void {
+		$this->come_from_another_site( 'GET', 'iframe' );
+
+		$this->assertPurchaseKeepsTheDailyFallback();
+	}
+
+	/**
+	 * A request another site makes in the background leaves the cookie behind.
+	 */
+	public function test_background_request_from_another_site_keeps_the_daily_fallback(): void {
+		$this->come_from_another_site( 'GET', 'image' );
 
 		$this->assertPurchaseKeepsTheDailyFallback();
 	}
@@ -306,6 +356,44 @@ class WC_Analytics_Tracking_Session_Cookie_Test extends BaseTestCase {
 		unset( $_SERVER['HTTP_SEC_FETCH_SITE'] );
 
 		$this->assertPurchaseKeepsTheDailyFallback();
+	}
+
+	/**
+	 * Only a page load the browser marks as cross-site sends the cookie, not one with no site header.
+	 */
+	public function test_page_load_without_a_site_header_keeps_the_daily_fallback(): void {
+		$this->come_from_another_site( 'GET', 'document' );
+		unset( $_SERVER['HTTP_SEC_FETCH_SITE'] );
+
+		$this->assertPurchaseKeepsTheDailyFallback();
+	}
+
+	/**
+	 * A sibling subdomain, or an address typed or bookmarked, sends the cookie too.
+	 *
+	 * @dataProvider provide_same_site_requests
+	 *
+	 * @param string $site `Sec-Fetch-Site` header.
+	 */
+	public function test_same_site_request_starts_a_session_in_the_cookie( string $site ): void {
+		$_SERVER['HTTP_SEC_FETCH_SITE'] = $site;
+
+		$purchase = $this->record_purchase();
+
+		$this->assertMatchesRegularExpression( self::UUID_V4, (string) $purchase );
+		$this->assertCount( 1, $this->sent_cookies() );
+	}
+
+	/**
+	 * `Sec-Fetch-Site` values besides the `same-origin` every test starts with.
+	 *
+	 * @return array<string, array{string}>
+	 */
+	public static function provide_same_site_requests(): array {
+		return array(
+			'sibling subdomain' => array( 'same-site' ),
+			'typed or bookmarked' => array( 'none' ),
+		);
 	}
 
 	/**
