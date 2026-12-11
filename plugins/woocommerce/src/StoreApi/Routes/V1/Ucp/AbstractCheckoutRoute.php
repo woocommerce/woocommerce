@@ -134,12 +134,15 @@ abstract class AbstractCheckoutRoute extends AbstractCartRoute {
 
 			// The route instance outlives the request.
 			$this->claim = null;
+
+			// Here, so it also runs when the route threw after doing that work.
+			if ( ! $held ) {
+				$this->discard_unsaved_work();
+			}
 		}
 
 		// Nothing was saved, so the change the response reports was not made, and must not be stored for a replay either.
 		if ( ! $held && $response instanceof \WP_REST_Response && $response->get_status() < 400 ) {
-			$this->discard_unsaved_work();
-
 			return $this->taken_over_response();
 		}
 
@@ -147,7 +150,7 @@ abstract class AbstractCheckoutRoute extends AbstractCartRoute {
 	}
 
 	/**
-	 * Undo what a request refused for losing its claim did outside its session, which was not saved.
+	 * Undo what a request that lost its claim did outside its session, which was not saved.
 	 *
 	 * @return void
 	 */
