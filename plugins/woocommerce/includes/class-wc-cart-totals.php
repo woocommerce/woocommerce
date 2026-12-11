@@ -257,19 +257,54 @@ final class WC_Cart_Totals {
 		$costs                = array_fill_keys( $item_tax_classes + $shipping_tax_classes + $fee_tax_classes, 0 );
 		$costs['non-taxable'] = 0;
 
-		foreach ( $this->items + $this->fees + $this->shipping as $item ) {
+		foreach ( $this->items + $this->fees as $item ) {
 			if ( 0 > $item->total ) {
 				continue;
 			}
 			if ( ! $item->taxable ) {
 				$costs['non-taxable'] += $item->total;
-			} elseif ( 'inherit' === $item->tax_class ) {
-				$costs[ reset( $item_tax_classes ) ] += $item->total;
 			} else {
 				$costs[ $item->tax_class ] += $item->total;
 			}
 		}
+
+		foreach ( $this->shipping as $item ) {
+			if ( 0 > $item->total ) {
+				continue;
+			}
+			// Shipping is taxed before fees, so its own taxes show whether a fee should take tax off it.
+			if ( ! $item->taxable || ! $item->total_tax ) {
+				$tax_class = 'non-taxable';
+			} elseif ( 'inherit' === $item->tax_class ) {
+				$tax_class = $this->get_inherit_shipping_tax_class();
+			} else {
+				$tax_class = $item->tax_class;
+			}
+			$costs[ $tax_class ] = ( $costs[ $tax_class ] ?? 0 ) + $item->total;
+		}
 		return array_filter( $costs );
+	}
+
+	/**
+	 * Get the tax class inherit shipping is taxed with: standard first, then the order in the tax settings.
+	 *
+	 * Matches how WC_Tax::get_shipping_tax_rates() picks the class from the cart items, but reads the items already
+	 * loaded for this calculation instead of the filtered cart contents.
+	 *
+	 * @return string
+	 */
+	private function get_inherit_shipping_tax_class() {
+		$shipping_item_classes = array();
+
+		foreach ( $this->items as $item ) {
+			if ( $item->product instanceof WC_Product && $item->product->is_shipping_taxable() ) {
+				$shipping_item_classes[] = $item->tax_class;
+			}
+		}
+
+		$found_classes = array_intersect( array_merge( array( '' ), WC_Tax::get_tax_class_slugs() ), $shipping_item_classes );
+
+		return $found_classes ? (string) current( $found_classes ) : '';
 	}
 
 	/**

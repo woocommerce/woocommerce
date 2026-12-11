@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Stop negative fees from taking tax off untaxed shipping, and fix a PHP warning when no product in the order is taxable.
