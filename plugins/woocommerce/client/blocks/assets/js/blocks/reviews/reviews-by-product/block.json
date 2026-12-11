@@ -10,7 +10,7 @@
 	"supports": {
 		"html": false,
 		"interactivity": {
-			"clientNavigation": true
+			"clientNavigation": false
 		},
 		"color": {
 			"background": false

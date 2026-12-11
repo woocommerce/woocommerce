@@ -64,6 +64,9 @@ final class AssetsController {
 		foreach ( $asset_data as $handle => $data ) {
 			$handle_without_js = str_replace( '.js', '', $handle );
 			wp_register_script_module( $handle_without_js, $base_path . $this->api->get_block_asset_build_path( $handle_without_js ), $data['dependencies'], $data['version'] );
+			// Like core's block library, we register block modules from one asset map, so we mark them as safe
+			// to load on client-side navigation here. The Interactivity API router skips unmarked modules.
+			wp_interactivity()->add_client_navigation_support_to_script_module( $handle_without_js ); // @phpstan-ignore method.notFound (added in WordPress 6.9; the stubs are for 6.8)
 		}
 	}
 

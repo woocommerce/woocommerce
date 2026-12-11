@@ -13,6 +13,9 @@
 		}
 	},
 	"supports": {
+		"interactivity": {
+			"clientNavigation": true
+		},
 		"multiple": false,
 		"align": [
 			"wide",

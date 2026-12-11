@@ -32,6 +32,9 @@
 	},
 	"usesContext": [ "postId", "postType" ],
 	"supports": {
+		"interactivity": {
+			"clientNavigation": true
+		},
 		"html": false,
 		"align": [ "wide", "full" ],
 		"spacing": {

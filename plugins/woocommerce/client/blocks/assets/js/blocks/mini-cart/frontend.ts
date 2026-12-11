@@ -39,26 +39,14 @@ import type { ItemData, CartItemDataAttr } from './utils/item-data';
 const universalLock =
 	'I acknowledge that using a private store means my plugin will inevitably break on the next store release.';
 
-const {
-	currency,
-	placeholderImgSrc,
-	nonOptimisticProperties = [],
-} = getConfig( 'woocommerce' ) as WooCommerceConfig;
-const {
-	onCartClickBehaviour,
-	checkoutUrl,
-	displayCartPriceIncludingTax,
-	buttonAriaLabelTemplate,
-} = getConfig( 'woocommerce/mini-cart' );
-const {
-	reduceQuantityLabel,
-	increaseQuantityLabel,
-	quantityDescriptionLabel,
-	removeFromCartLabel,
-} = getConfig( 'woocommerce/mini-cart-products-table-block' );
-const { itemsInCartTextTemplate } = getConfig(
-	'woocommerce/mini-cart-title-items-counter-block'
-);
+// Read config when it is used, not when this module loads. The router can load this module during a
+// client-side navigation before it has loaded the new page's config.
+const wooConfig = () => getConfig( 'woocommerce' ) as WooCommerceConfig;
+const miniCartConfig = () => getConfig( 'woocommerce/mini-cart' );
+const productsTableConfig = () =>
+	getConfig( 'woocommerce/mini-cart-products-table-block' );
+const itemsCounterConfig = () =>
+	getConfig( 'woocommerce/mini-cart-title-items-counter-block' );
 
 type ScalePriceArgs = {
 	price: number;
@@ -194,7 +182,11 @@ store< MiniCart >(
 		state: {
 			isHydrated: false,
 			get totalItemsInCart() {
-				if ( nonOptimisticProperties.includes( 'cart.items_count' ) ) {
+				if (
+					( wooConfig().nonOptimisticProperties ?? [] ).includes(
+						'cart.items_count'
+					)
+				) {
 					return woocommerceState.cart.items_count as number;
 				}
 				return woocommerceState.cart.items.reduce< number >(
@@ -204,11 +196,12 @@ store< MiniCart >(
 			},
 
 			get formattedSubtotal(): string {
+				const { currency } = wooConfig();
 				if ( ! currency ) {
 					return '';
 				}
 
-				const subtotal = displayCartPriceIncludingTax
+				const subtotal = miniCartConfig().displayCartPriceIncludingTax
 					? parseInt( woocommerceState.cart.totals.total_items, 10 ) +
 						parseInt(
 							woocommerceState.cart.totals.total_items_tax,
@@ -254,8 +247,11 @@ store< MiniCart >(
 			},
 
 			get buttonAriaLabel(): string {
-				return buttonAriaLabelTemplate
-					.replace( '%d', state.totalItemsInCart )
+				return miniCartConfig()
+					.buttonAriaLabelTemplate.replace(
+						'%d',
+						state.totalItemsInCart
+					)
 					.replace( '%1$d', state.totalItemsInCart )
 					.replace( '%2$s', state.formattedSubtotal );
 			},
@@ -295,6 +291,7 @@ store< MiniCart >(
 
 		actions: {
 			openDrawer() {
+				const { onCartClickBehaviour, checkoutUrl } = miniCartConfig();
 				if ( onCartClickBehaviour === 'navigate_to_checkout' ) {
 					window.location.href = checkoutUrl;
 					return;
@@ -494,7 +491,7 @@ const { state: cartItemState } = store(
 			get currency(): Currency {
 				return normalizeCurrencyResponse(
 					woocommerceState.cart.totals,
-					currency as Currency
+					wooConfig().currency as Currency
 				);
 			},
 
@@ -564,28 +561,28 @@ const { state: cartItemState } = store(
 			},
 
 			get reduceQuantityLabel(): string {
-				return reduceQuantityLabel.replace(
+				return productsTableConfig().reduceQuantityLabel.replace(
 					'%s',
 					cartItemState.cartItemName
 				);
 			},
 
 			get increaseQuantityLabel(): string {
-				return increaseQuantityLabel.replace(
+				return productsTableConfig().increaseQuantityLabel.replace(
 					'%s',
 					cartItemState.cartItemName
 				);
 			},
 
 			get quantityDescriptionLabel(): string {
-				return quantityDescriptionLabel.replace(
+				return productsTableConfig().quantityDescriptionLabel.replace(
 					'%s',
 					cartItemState.cartItemName
 				);
 			},
 
 			get removeFromCartLabel(): string {
-				return removeFromCartLabel.replace(
+				return productsTableConfig().removeFromCartLabel.replace(
 					'%s',
 					cartItemState.cartItemName
 				);
@@ -620,7 +617,7 @@ const { state: cartItemState } = store(
 			get itemThumbnail(): string {
 				return (
 					cartItemState.cartItem.images[ 0 ]?.thumbnail ||
-					placeholderImgSrc ||
+					wooConfig().placeholderImgSrc ||
 					''
 				);
 			},
@@ -741,7 +738,8 @@ const { state: cartItemState } = store(
 				const { totals } = cartItemState.cartItem;
 				const itemCurrency = cartItemState.currency;
 
-				const totalLinePrice = displayCartPriceIncludingTax
+				const totalLinePrice = miniCartConfig()
+					.displayCartPriceIncludingTax
 					? parseInt( totals.line_subtotal, 10 ) +
 						parseInt( totals.line_subtotal_tax, 10 )
 					: parseInt( totals.line_subtotal, 10 );
@@ -1021,7 +1019,7 @@ store(
 			get itemsInCartText() {
 				const cartItemsCount = miniCartState.totalItemsInCart;
 
-				return itemsInCartTextTemplate.replace(
+				return itemsCounterConfig().itemsInCartTextTemplate.replace(
 					'%d',
 					cartItemsCount.toString()
 				);

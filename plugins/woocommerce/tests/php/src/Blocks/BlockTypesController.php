@@ -216,4 +216,50 @@ class BlockTypesController extends WC_Unit_Test_Case {
 			'registration form' => array( 'woocommerce_register_form_end' ),
 		);
 	}
+
+	/**
+	 * @testdox Full-page client-side navigation loads cart and checkout pages in full, and no other page.
+	 *
+	 * @dataProvider client_navigation_pages_provider
+	 *
+	 * @param string $page      Which page to render: cart, checkout or shop.
+	 * @param bool   $full_page Whether the full-page router is on the page.
+	 * @param bool   $expected  Whether the page should load in full.
+	 */
+	public function test_disable_cart_checkout_client_navigation( string $page, bool $full_page, bool $expected ): void {
+		if ( ! $expected && ( is_cart() || is_checkout() ) ) {
+			$this->markTestSkipped( 'An earlier test defined WOOCOMMERCE_CART or WOOCOMMERCE_CHECKOUT, so every page counts as a cart or checkout page.' );
+		}
+		wp_interactivity_config( 'core/router', array( 'clientNavigationDisabled' => false ) );
+		$filter = 'cart' === $page ? 'woocommerce_is_cart' : 'woocommerce_is_checkout';
+		if ( 'shop' !== $page ) {
+			add_filter( $filter, '__return_true' );
+		}
+		if ( $full_page ) {
+			wp_enqueue_script_module( '@wordpress/interactivity-router/full-page' );
+		}
+
+		try {
+			$this->block_types_controller->disable_cart_checkout_client_navigation();
+		} finally {
+			wp_dequeue_script_module( '@wordpress/interactivity-router/full-page' );
+			remove_filter( $filter, '__return_true' );
+		}
+
+		$this->assertSame( $expected, wp_interactivity_config( 'core/router' )['clientNavigationDisabled'] );
+	}
+
+	/**
+	 * Pages for the cart and checkout client-side navigation check.
+	 *
+	 * @return array<string, array{string, bool, bool}>
+	 */
+	public function client_navigation_pages_provider(): array {
+		return array(
+			'Cart page'                               => array( 'cart', true, true ),
+			'Checkout page, including order received' => array( 'checkout', true, true ),
+			'Shop page'                               => array( 'shop', true, false ),
+			'Cart page without the full-page router'  => array( 'cart', false, false ),
+		);
+	}
 }
