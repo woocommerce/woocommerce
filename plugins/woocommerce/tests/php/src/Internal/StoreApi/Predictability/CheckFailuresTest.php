@@ -134,24 +134,59 @@ class CheckFailuresTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox The route check fails on a cart route the Store API registers and no traced cart requests, naming the route, its methods and where to add a request.
+	 * @testdox The route check fails on a cart route the Store API registers and no traced cart requests up to its operation, naming the route, its methods and where to add a request; a request WordPress rejects before the route's handler, or the Store API for its nonce, does not count.
 	 */
 	public function test_route_check_names_a_route_no_traced_cart_requests(): void {
 		$registered = array(
-			'cart'            => array( array( 'GET' ) ),
-			'cart/new-action' => array( array( 'POST', 'PUT', 'PATCH' ) ),
+			'cart'                      => array( array( 'GET' ) ),
+			'cart/new-action'           => array( array( 'POST', 'PUT', 'PATCH' ) ),
+			'cart/select-shipping-rate' => array( array( 'POST' ) ),
 		);
 		$exchanges  = array(
 			array(
-				'method' => 'GET',
-				'path'   => '/cart',
-				'body'   => null,
+				'method'   => 'GET',
+				'path'     => '/cart',
+				'body'     => null,
+				'response' => array(
+					'dispatched' => array( true ),
+					'body'       => array( 'items' => array() ),
+				),
+			),
+			array(
+				'method'   => 'POST',
+				'path'     => '/cart/select-shipping-rate',
+				'body'     => array( 'package_id' => 'not a number' ),
+				'response' => array(
+					'dispatched' => array(),
+					'body'       => array( 'code' => 'rest_invalid_param' ),
+				),
+			),
+			array(
+				'method'   => 'POST',
+				'path'     => '/batch',
+				'body'     => array(
+					'requests' => array(
+						array(
+							'method' => 'POST',
+							'path'   => '/wc/store/v1/cart/select-shipping-rate',
+						),
+					),
+				),
+				'response' => array(
+					'dispatched' => array( true ),
+					'body'       => array(
+						'responses' => array(
+							array( 'body' => array( 'code' => 'woocommerce_rest_missing_nonce' ) ),
+						),
+					),
+				),
 			),
 		);
 
 		$messages = $this->checks()->routes( $registered, $exchanges );
 
-		$this->assertCount( 1, $messages );
+		$this->assertCount( 2, $messages );
+		$this->message_about( $messages, '"cart/select-shipping-rate" for POST' );
 		$message = $this->message_about( $messages, '"cart/new-action" for POST or PUT or PATCH' );
 		$this->assertStringContainsString( 'Harness/TracedCarts.php', $message );
 		$this->assertStringContainsString( 'Routes::PATTERNS', $message );

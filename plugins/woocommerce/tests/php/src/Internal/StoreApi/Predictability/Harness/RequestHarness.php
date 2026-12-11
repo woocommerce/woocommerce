@@ -240,7 +240,9 @@ class RequestHarness {
 	 * @param array|null $body    JSON body.
 	 * @param array      $options Optional: "label" and "kind" for the trace, "parts" with each batch part's kind, and
 	 *                            "after", called once the response is served and before the request ends.
-	 * @return array{status: int, headers: array, body: mixed}
+	 * @return array{status: int, headers: array, body: mixed, dispatched: array<int, bool>} When the requests are
+	 *         traced, "dispatched" holds true for the request, or each batch part by index, that WordPress handed to its
+	 *         route's handler; otherwise it is empty.
 	 */
 	public function request( string $method, string $path, ?array $body = null, array $options = array() ): array {
 		$route = '/wc/store/v1' . $path;
@@ -309,9 +311,10 @@ class RequestHarness {
 		$this->remember( $headers );
 
 		return array(
-			'status'  => (int) ( $server->status ?? 200 ),
-			'headers' => $headers,
-			'body'    => json_decode( $server->sent_body, true ),
+			'status'     => (int) ( $server->status ?? 200 ),
+			'headers'    => $headers,
+			'body'       => json_decode( $server->sent_body, true ),
+			'dispatched' => $this->recorder ? end( $this->recorder->requests )['ran'] : array(),
 		);
 	}
 

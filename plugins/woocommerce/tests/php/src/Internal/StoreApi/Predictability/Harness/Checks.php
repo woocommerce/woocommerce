@@ -149,7 +149,9 @@ class Checks {
 
 	/**
 	 * The route check: the traced carts request every cart route the Store API registers, and the batch route, with a
-	 * method of each of its handlers, so the trace check sees what each one runs.
+	 * method of each of its handlers, so the trace check sees what each one runs. A request counts once it reaches
+	 * the route's operation: a request WordPress does not hand to the route's handler, or whose nonce the Store API
+	 * rejects, does not. A request that fails inside the operation counts.
 	 *
 	 * @param array<string, string[][]> $registered Route identifier => methods of each handler.
 	 * @param array                     $exchanges  The traced requests, as TracedCarts records them.
@@ -158,9 +160,14 @@ class Checks {
 	public function routes( array $registered, array $exchanges ): array {
 		$traced = array();
 		foreach ( $exchanges as $exchange ) {
-			$traced[ Routes::identify( $exchange['path'] ) ][ strtoupper( $exchange['method'] ) ] = true;
-			foreach ( $exchange['body']['requests'] ?? array() as $part ) {
-				$traced[ Routes::identify( (string) ( $part['path'] ?? '' ) ) ][ strtoupper( $part['method'] ?? 'POST' ) ] = true;
+			$dispatched = $exchange['response']['dispatched'] ?? array();
+			if ( $this->reaches_operation( $dispatched[0] ?? false, $exchange['response']['body'] ?? null ) ) {
+				$traced[ Routes::identify( $exchange['path'] ) ][ strtoupper( $exchange['method'] ) ] = true;
+			}
+			foreach ( $exchange['body']['requests'] ?? array() as $index => $part ) {
+				if ( $this->reaches_operation( $dispatched[ $index ] ?? false, $exchange['response']['body']['responses'][ $index ]['body'] ?? null ) ) {
+					$traced[ Routes::identify( (string) ( $part['path'] ?? '' ) ) ][ strtoupper( $part['method'] ?? 'POST' ) ] = true;
+				}
 			}
 		}
 		$messages = array();
@@ -178,6 +185,19 @@ class Checks {
 			}
 		}
 		return $messages;
+	}
+
+	/**
+	 * Whether a traced request, or a batch part, reached its route's operation: WordPress handed it to the route's
+	 * handler, and the Store API did not reject its nonce, which it checks before the operation.
+	 *
+	 * @param bool  $dispatched Whether WordPress handed it to the route's handler.
+	 * @param mixed $body       Its response body.
+	 * @return bool
+	 */
+	private function reaches_operation( bool $dispatched, $body ): bool {
+		$code = is_array( $body ) ? ( $body['code'] ?? null ) : null;
+		return $dispatched && ! in_array( $code, array( 'woocommerce_rest_missing_nonce', 'woocommerce_rest_invalid_nonce' ), true );
 	}
 
 	/**
