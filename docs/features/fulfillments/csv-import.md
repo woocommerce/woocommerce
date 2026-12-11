@@ -49,7 +49,7 @@ The wizard detects each column from its header. Before matching, a header is cha
 | --- | --- | --- |
 | Order number | Yes | `order_number`, `order`, `order_id`, `order_no`, `order_num` |
 | Tracking number | Yes | `tracking_number`, `tracking`, `tracking_no`, `tracking_num` |
-| Carrier | Yes | `shipment_provider`, `provider`, `carrier`, `shipping_provider`, `shipping_carrier` |
+| Carrier / provider | Yes | `shipment_provider`, `provider`, `carrier`, `shipping_provider`, `shipping_carrier` |
 | Tracking URL | No | `tracking_url`, `url` |
 | Items | No | `items`, `line_items` |
 
@@ -58,7 +58,7 @@ To detect other header names, such as the ones a warehouse export uses, add them
 What each field accepts:
 
 - **Order number**: the order ID, digits only. `#1001` is not found. Trashed orders and checkout drafts are not found. For other order numbers, such as the ones a sequential order numbers plugin shows, use the `woocommerce_fulfillments_csv_importer_resolve_order` filter.
-- **Carrier**: the key or the name of a shipping provider, in any case, such as `ups` or `UPS`. Any other value is saved as a custom carrier with that name.
+- **Carrier / provider**: the key or the name of a shipping provider, in any case, such as `ups` or `UPS`. Any other value is saved as a custom carrier with that name.
 - **Tracking URL**: a full URL that starts with `http://` or `https://`.
 
 ## Items column
@@ -84,9 +84,9 @@ When the cell is blank, or the column is not mapped:
 
 Each row is imported on its own. A row that fails does not stop the other rows.
 
-1. The order number, tracking number, and carrier must not be blank. A tracking URL, when given, must be valid.
+1. The order number, tracking number, and carrier / provider must not be blank. A tracking URL, when given, must be valid.
 2. The importer finds the order.
-3. When an earlier row of the same file with the same order and tracking number created or updated a fulfillment, or was skipped as unchanged, the row is skipped as a duplicate. The comparison ignores case.
+3. When an earlier row of the same file has the same order and tracking number and did not fail, the row is skipped as a duplicate. The comparison ignores case.
 4. The importer looks for a fulfillment on the order with the same tracking number, ignoring case.
 5. An items cell that is not blank is checked. A bad items cell fails the row, even when the row would be skipped in step 7.
 6. If no fulfillment is found, the importer creates a fulfilled fulfillment.
@@ -129,7 +129,7 @@ Each failed row has a code. The REST API reference lists [every row failure code
 
 - **Chunk size**: each request imports 200 rows by default, and at most 25 while customers are notified, because each notified row can send an email. Change it with the [`woocommerce_fulfillments_csv_importer_chunk_size` filter](./hooks.md#csv-importer-filters).
 - **One import per user**: each user has one import at a time. Uploading a new file replaces the user's earlier import.
-- **Session lifetime**: an import that is not used for one hour expires. Each chunk extends the time. The uploaded file is deleted when the import finishes, when the user uploads a new file, or a few minutes after the import expires. A delete can fail and leave the file on the server. When it fails in the first two cases, a cleanup is scheduled to try again. When it fails after the import expires, it is not tried again.
+- **Session lifetime**: an import that is not used for one hour expires, and each chunk restarts that hour. The uploaded file is deleted when the import finishes, when the user uploads a new file, or by a cleanup that runs a few minutes after the import expires. If the delete fails when the import finishes or is replaced, one more attempt is scheduled, as long as Action Scheduler accepts it. A delete that fails in that cleanup is not tried again, and the file stays on the server.
 - **Multisite**: each site keeps its own imports and uploaded files.
 
 The [REST API reference](/docs/apis/rest-api/v3/order-fulfillments#run-a-fulfillments-import) explains the order lock, how to send a chunk again after a lost response, and what happens when a chunk stops part way.
