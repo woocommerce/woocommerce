@@ -546,14 +546,19 @@ class Checks {
 
 	/**
 	 * The product-class check: the classes WooCommerce's files declare that extend WC_Product, directly or not, are
-	 * exactly the model's product classes, and each reports the type the model gives it.
+	 * exactly the model's product classes, and each reports the type the model gives it. An abstract class is left out:
+	 * no product is an instance of it alone.
 	 *
-	 * @param array $declared Class => array{parent: string, where: string}, as SourceScanner::class_parents() finds them.
+	 * @param array $declared Class => array{parent: string, where: string, abstract: bool}, as
+	 *                        SourceScanner::class_parents() finds them.
 	 * @return string[]
 	 */
 	public function product_classes( array $declared ): array {
 		$products = array();
 		foreach ( array_keys( $declared ) as $class ) {
+			if ( ! empty( $declared[ $class ]['abstract'] ) ) {
+				continue;
+			}
 			$ancestor = $class;
 			for ( $depth = 0; isset( $declared[ $ancestor ] ) && $depth < 20; $depth++ ) {
 				$ancestor = $declared[ $ancestor ]['parent'];

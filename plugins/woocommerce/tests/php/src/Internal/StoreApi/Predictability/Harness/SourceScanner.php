@@ -373,10 +373,31 @@ class SourceScanner {
 	}
 
 	/**
-	 * The classes a set of files declares, with the class each extends.
+	 * Whether the class keyword at an index declares an abstract class.
+	 *
+	 * @param array $tokens Tokens.
+	 * @param int   $index  Index of the class keyword.
+	 * @return bool
+	 */
+	private function is_abstract( array $tokens, int $index ): bool {
+		for ( $i = $index - 1; $i >= 0; $i-- ) {
+			if ( is_array( $tokens[ $i ] ) && in_array( $tokens[ $i ][0], array( T_WHITESPACE, T_COMMENT, T_DOC_COMMENT, T_FINAL ), true ) ) {
+				continue;
+			}
+			if ( is_array( $tokens[ $i ] ) && 'readonly' === strtolower( $tokens[ $i ][1] ) ) {
+				continue;
+			}
+			return is_array( $tokens[ $i ] ) && T_ABSTRACT === $tokens[ $i ][0];
+		}
+		return false;
+	}
+
+	/**
+	 * The classes a set of files declares, with the class each extends and whether it is abstract.
 	 *
 	 * @param string[] $files Absolute paths.
-	 * @return array<string, array{parent: string, where: string}> Class name => its parent and where it is declared.
+	 * @return array<string, array{parent: string, where: string, abstract: bool}> Class name => its parent, where it is
+	 *                                                                             declared, and whether it is abstract.
 	 */
 	public function class_parents( array $files ): array {
 		$found = array();
@@ -417,8 +438,9 @@ class SourceScanner {
 					$parent = $namespace . $parent;
 				}
 				$found[ $namespace . $tokens[ $name_index ][1] ] = array(
-					'parent' => $parent,
-					'where'  => $this->relative( $file ) . ':' . $tokens[ $name_index ][2],
+					'parent'   => $parent,
+					'where'    => $this->relative( $file ) . ':' . $tokens[ $name_index ][2],
+					'abstract' => $this->is_abstract( $tokens, $i ),
 				);
 			}
 		}

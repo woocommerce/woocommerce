@@ -7,6 +7,7 @@ use Automattic\WooCommerce\Internal\StoreApi\Predictability\Model;
 use Automattic\WooCommerce\Testing\Tools\CodeHacking\CodeHacker;
 use Automattic\WooCommerce\Tests\Internal\StoreApi\Predictability\Harness\BuiltNames;
 use Automattic\WooCommerce\Tests\Internal\StoreApi\Predictability\Harness\Checks;
+use Automattic\WooCommerce\Tests\Internal\StoreApi\Predictability\Harness\Products\BaseProduct;
 use Automattic\WooCommerce\Tests\Internal\StoreApi\Predictability\Harness\RequestHarness;
 use Automattic\WooCommerce\Tests\Internal\StoreApi\Predictability\Harness\SourceScanner;
 use Automattic\WooCommerce\Tests\Internal\StoreApi\Predictability\Harness\TraceRecorder;
@@ -485,6 +486,18 @@ class CheckFailuresTest extends \WC_Unit_Test_Case {
 		$message = $this->message_about( $this->checks( $model )->product_classes( $scanner->class_parents( $scanner->php_files( array( 'includes', 'src' ) ) ) ), 'product class WC_Product_Grouped' );
 
 		$this->assertStringContainsString( "'WC_Product_Grouped' => 'grouped',", $message );
+	}
+
+	/**
+	 * @testdox The product-class check leaves out an abstract class, of which no product is an instance.
+	 */
+	public function test_product_class_check_leaves_out_abstract_classes(): void {
+		$scanner  = new SourceScanner();
+		$fixtures = array( ( new \ReflectionClass( BaseProduct::class ) )->getFileName() );
+
+		$messages = $this->checks()->product_classes( $scanner->class_parents( array_merge( $scanner->php_files( array( 'includes', 'src' ) ), $fixtures ) ) );
+
+		$this->assertSame( array(), $messages, implode( "\n", $messages ) );
 	}
 
 	/**
