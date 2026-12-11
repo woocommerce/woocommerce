@@ -712,15 +712,16 @@ class FeaturesController {
 				'disable_ui'                   => false,
 			),
 			StockNotifications::FEATURE_NAME       => array(
-				'name'                         => __( 'Back in Stock Notifications', 'woocommerce' ),
+				'name'                         => __( 'Back in stock notifications', 'woocommerce' ),
 				'description'                  => __(
 					'Allow customers to sign up to receive an email when an out-of-stock product is back in stock.',
 					'woocommerce'
 				),
 				'option_key'                   => StockNotifications::ENABLE_OPTION_NAME,
 				'enabled_by_default'           => false,
-				'is_experimental'              => true,
-				'disable_ui'                   => false,
+				'is_experimental'              => false,
+				// Toggled from Settings > Products > Inventory instead.
+				'disable_ui'                   => true,
 				'default_plugin_compatibility' => FeaturePluginCompatibility::COMPATIBLE,
 			),
 			BlockEditorUnifiedAssets::FEATURE_NAME => array(

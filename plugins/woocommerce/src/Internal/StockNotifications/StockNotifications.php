@@ -12,6 +12,7 @@ use Automattic\WooCommerce\Internal\StockNotifications\Emails\EmailActionControl
 use Automattic\WooCommerce\Internal\StockNotifications\StockSyncController;
 use Automattic\WooCommerce\Internal\StockNotifications\Privacy\PrivacyEraser;
 use Automattic\WooCommerce\Internal\StockNotifications\Emails\EmailManager;
+use Automattic\WooCommerce\Internal\StockNotifications\AsyncTasks\JobManager;
 use Automattic\WooCommerce\Internal\StockNotifications\AsyncTasks\NotificationsProcessor;
 use Automattic\WooCommerce\Internal\StockNotifications\Admin\AdminManager;
 use Automattic\WooCommerce\Internal\StockNotifications\Admin\SettingsController;
@@ -19,7 +20,6 @@ use Automattic\WooCommerce\Internal\StockNotifications\Frontend\MyAccountEndpoin
 use Automattic\WooCommerce\Internal\StockNotifications\Frontend\ProductPageIntegration;
 use Automattic\WooCommerce\Internal\StockNotifications\Frontend\FormHandlerService;
 use Automattic\WooCommerce\Internal\StockNotifications\Frontend\NotificationManagementService;
-use Automattic\WooCommerce\Utilities\FeaturesUtil;
 
 /**
  * The controller for the stock notifications.
@@ -52,13 +52,33 @@ class StockNotifications implements RegisterHooksInterface {
 		add_action( 'init', array( $this, 'maybe_init_services' ), 1 );
 		add_action( 'woocommerce_installed', array( $this, 'on_install_or_update' ) );
 		add_action( FeaturesController::FEATURE_ENABLED_CHANGED_ACTION, array( $this, 'on_feature_enabled_changed' ), 10, 2 );
+		add_filter( 'woocommerce_inventory_settings', array( $this, 'add_inventory_settings' ) );
+	}
+
+	/**
+	 * Add the back in stock notifications section to Products > Inventory, after the Inventory options.
+	 *
+	 * Hooked here rather than in the settings controller, since the enable checkbox must show
+	 * while the feature is off so it can be switched on.
+	 *
+	 * @internal
+	 *
+	 * @param mixed $settings The Inventory section settings.
+	 * @return mixed
+	 */
+	public function add_inventory_settings( $settings ) {
+		if ( ! is_array( $settings ) ) {
+			return $settings;
+		}
+
+		return array_merge( $settings, SettingsController::get_inventory_settings() );
 	}
 
 	/**
 	 * Set up the data retention tasks when WooCommerce is installed or updated.
 	 */
 	public function on_install_or_update() {
-		if ( ! self::is_enabled() ) {
+		if ( ! self::is_enabled_before_init() ) {
 			return;
 		}
 
@@ -68,8 +88,8 @@ class StockNotifications implements RegisterHooksInterface {
 	/**
 	 * Set up or tear down the feature's side effects when it is toggled.
 	 *
-	 * Toggling from the Features screen fires no install event, so the daily data
-	 * retention task and the rewrite rules have to be handled here.
+	 * Toggling the setting fires no install event, so the daily data retention task,
+	 * the rewrite rules and the queued notification jobs have to be handled here.
 	 *
 	 * Params are untyped and coerced in the body because any third-party code can
 	 * fire this action with fewer or differently-typed arguments.
@@ -95,6 +115,7 @@ class StockNotifications implements RegisterHooksInterface {
 			$data_retention_controller->on_woo_install_or_update();
 		} else {
 			$data_retention_controller->clear_daily_task();
+			WC()->queue()->cancel_all( '', array(), JobManager::AS_JOB_GROUP );
 		}
 	}
 
@@ -107,7 +128,7 @@ class StockNotifications implements RegisterHooksInterface {
 	 * @internal
 	 */
 	public function maybe_init_services(): void {
-		if ( ! self::is_enabled() ) {
+		if ( ! self::is_enabled_before_init() ) {
 			return;
 		}
 
@@ -191,18 +212,6 @@ class StockNotifications implements RegisterHooksInterface {
 	}
 
 	/**
-	 * Check whether the feature is enabled.
-	 *
-	 * Must not run before `init`: feature_is_enabled() builds the translated feature
-	 * definitions on first use. Every caller is hooked at `init` or later.
-	 *
-	 * @return bool
-	 */
-	private static function is_enabled(): bool {
-		return FeaturesUtil::feature_is_enabled( self::FEATURE_NAME ) || self::is_alpha_enabled();
-	}
-
-	/**
 	 * Check whether the feature is enabled, without going through the features controller.
 	 *
 	 * Reads the feature option directly, so it is safe in callbacks that can run before
@@ -223,8 +232,8 @@ class StockNotifications implements RegisterHooksInterface {
 	 *
 	 * Only bridges the gap until wc_update_1120_migrate_stock_notifications_alpha_constant()
 	 * has copied the constant into the feature option. The database version is bumped
-	 * after every 11.2.0 callback has run, so once it reaches 11.2.0 the Features screen
-	 * toggle is the only switch.
+	 * after every 11.2.0 callback has run, so once it reaches 11.2.0 the Inventory setting
+	 * is the only switch.
 	 *
 	 * @return bool
 	 */

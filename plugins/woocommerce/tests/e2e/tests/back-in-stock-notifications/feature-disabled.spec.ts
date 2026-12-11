@@ -37,24 +37,25 @@ test.describe(
 		test.describe( 'admin settings', () => {
 			test.use( { storageState: ADMIN_STATE_PATH } );
 
-			test( 'no Customer stock notifications settings section', async ( {
+			test( 'sub-options show only once the Inventory setting is checked', async ( {
 				page,
 			} ) => {
 				await page.goto(
-					'wp-admin/admin.php?page=wc-settings&tab=products'
+					'wp-admin/admin.php?page=wc-settings&tab=products&section=inventory'
 				);
 
-				// Prove the Products settings page rendered before asserting the
-				// section link is absent: "Inventory" lives in the same section nav.
-				await expect(
-					page.getByRole( 'link', { name: 'Inventory' } )
-				).toBeVisible();
+				const enable = page.getByRole( 'checkbox', {
+					name: 'Enable back in stock notifications',
+				} );
+				const allowSignups = page.getByRole( 'checkbox', {
+					name: 'Let customers sign up to be notified when products in your store are restocked.',
+				} );
 
-				await expect(
-					page.getByRole( 'link', {
-						name: 'Customer stock notifications',
-					} )
-				).toHaveCount( 0 );
+				await expect( enable ).not.toBeChecked();
+				await expect( allowSignups ).toBeHidden();
+
+				await enable.check();
+				await expect( allowSignups ).toBeVisible();
 			} );
 		} );
 	}

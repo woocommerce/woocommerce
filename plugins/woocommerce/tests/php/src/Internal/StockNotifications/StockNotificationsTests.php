@@ -5,11 +5,12 @@ namespace Automattic\WooCommerce\Tests\Internal\StockNotifications;
 
 use Automattic\Jetpack\Constants;
 use Automattic\WooCommerce\Internal\Features\FeaturesController;
+use Automattic\WooCommerce\Internal\StockNotifications\AsyncTasks\JobManager;
 use Automattic\WooCommerce\Internal\StockNotifications\DataRetentionController;
+use Automattic\WooCommerce\Internal\StockNotifications\Enums\NotificationStatus;
+use Automattic\WooCommerce\Internal\StockNotifications\Notification;
 use Automattic\WooCommerce\Internal\StockNotifications\NotificationQuery;
 use Automattic\WooCommerce\Internal\StockNotifications\StockNotifications;
-use WC_Admin_Settings;
-use WC_Settings_Products;
 
 /**
  * StockNotifications controller tests.
@@ -101,28 +102,77 @@ class StockNotificationsTests extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox The settings are registered outside admin, so the REST settings API can see them.
+	 * Create an active sign-up for a new in-stock product.
+	 *
+	 * @return array The batch job args for the product.
 	 */
-	public function test_settings_are_registered_outside_admin(): void {
-		$this->assertFalse( is_admin(), 'This test must run outside the admin context, as REST requests do.' );
-		$this->init_stock_notifications_services();
+	private function create_active_signup(): array {
+		$product = \WC_Helper_Product::create_simple_product();
 
-		$products_page = null;
-		foreach ( WC_Admin_Settings::get_settings_pages() as $page ) {
-			if ( $page instanceof WC_Settings_Products ) {
-				$products_page = $page;
-				break;
-			}
-		}
-		$this->assertNotNull( $products_page, 'The Products settings page should be registered.' );
+		$notification = new Notification();
+		$notification->set_product_id( $product->get_id() );
+		$notification->set_user_email( 'shopper@example.com' );
+		$notification->set_status( NotificationStatus::ACTIVE );
+		$notification->save();
 
-		$this->assertArrayHasKey( 'customer_stock_notifications', $products_page->get_sections() );
+		return array( 'product_id' => $product->get_id() );
+	}
 
-		$setting_ids = array_column( $products_page->get_settings_for_section( 'customer_stock_notifications' ), 'id' );
-		$this->assertContains( 'woocommerce_customer_stock_notifications_allow_signups', $setting_ids );
-		$this->assertContains( 'woocommerce_customer_stock_notifications_require_double_opt_in', $setting_ids );
-		$this->assertContains( 'woocommerce_customer_stock_notifications_require_account', $setting_ids );
-		$this->assertContains( 'woocommerce_customer_stock_notifications_unverified_deletions_days_threshold', $setting_ids );
+	/**
+	 * @testdox Disabling cancels queued batches, leaving sign-ups active; re-enabling queues nothing.
+	 */
+	public function test_disabling_cancels_batches_and_keeps_signups(): void {
+		$args            = $this->create_active_signup();
+		$notification_id = NotificationQuery::get_notifications( array( 'product_id' => $args['product_id'] ) )[0];
+		WC()->queue()->schedule_single( time() + HOUR_IN_SECONDS, JobManager::AS_JOB_SEND_STOCK_NOTIFICATIONS, $args, JobManager::AS_JOB_GROUP );
+
+		update_option( StockNotifications::ENABLE_OPTION_NAME, 'no' );
+		$this->assertNull( WC()->queue()->get_next( JobManager::AS_JOB_SEND_STOCK_NOTIFICATIONS, $args, JobManager::AS_JOB_GROUP ), 'Disabling should cancel the queued batch.' );
+
+		update_option( StockNotifications::ENABLE_OPTION_NAME, 'yes' );
+		$this->assertNull( WC()->queue()->get_next( JobManager::AS_JOB_SEND_STOCK_NOTIFICATIONS, $args, JobManager::AS_JOB_GROUP ), 'Re-enabling should not queue a batch.' );
+		$this->assertSame( NotificationStatus::ACTIVE, ( new Notification( (int) $notification_id ) )->get_status(), 'The sign-up should stay active.' );
+	}
+
+	/**
+	 * @testdox New installs turn the feature on, with sign-ups, double opt-in and login required, whatever the stock management setting.
+	 *
+	 * @testWith ["yes"]
+	 *           ["no"]
+	 *
+	 * @param string $manage_stock The stock management setting at install time.
+	 */
+	public function test_new_installs_enable_the_feature_and_signups( string $manage_stock ): void {
+		update_option( StockNotifications::ENABLE_OPTION_NAME, 'no' );
+		update_option( 'woocommerce_manage_stock', $manage_stock );
+		delete_option( 'woocommerce_customer_stock_notifications_allow_signups' );
+
+		\WC_Install::enable_customer_stock_notifications_signups();
+
+		$this->assertSame( 'yes', get_option( StockNotifications::ENABLE_OPTION_NAME ) );
+		$this->assertTrue( StockNotifications::is_enabled_before_init() );
+		$this->assertSame( 'yes', get_option( 'woocommerce_customer_stock_notifications_allow_signups' ) );
+		$this->assertSame( 'yes', get_option( 'woocommerce_customer_stock_notifications_require_double_opt_in' ) );
+		$this->assertSame( 'yes', get_option( 'woocommerce_customer_stock_notifications_require_account' ) );
+
+		delete_option( 'woocommerce_customer_stock_notifications_allow_signups' );
+		delete_option( 'woocommerce_customer_stock_notifications_require_double_opt_in' );
+		delete_option( 'woocommerce_customer_stock_notifications_require_account' );
+	}
+
+	/**
+	 * @testdox The Inventory settings filter appends the section and keeps the existing rows and keys.
+	 */
+	public function test_inventory_settings_are_appended_as_a_section(): void {
+		$settings = array( 'manage_stock' => array( 'id' => 'woocommerce_manage_stock' ) );
+
+		$result = ( new StockNotifications() )->add_inventory_settings( $settings );
+		$ids    = array_column( $result, 'id' );
+
+		$this->assertSame( $settings['manage_stock'], $result['manage_stock'], 'Existing rows and keys should be kept.' );
+		$this->assertSame( array( 'woocommerce_manage_stock', 'product_customer_stock_notifications_options', StockNotifications::ENABLE_OPTION_NAME ), array_slice( $ids, 0, 3 ) );
+		$this->assertSame( 'sectionend', end( $result )['type'] );
+		$this->assertSame( 'not an array', ( new StockNotifications() )->add_inventory_settings( 'not an array' ) );
 	}
 
 	/**

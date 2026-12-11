@@ -15,6 +15,7 @@ use Automattic\WooCommerce\Internal\TransientFiles\TransientFilesEngine;
 use Automattic\WooCommerce\Internal\DataStores\Orders\{ CustomOrdersTableController, DataSynchronizer, OrdersTableDataStore };
 use Automattic\WooCommerce\Internal\DataStores\StockNotifications\StockNotificationsDataStore;
 use Automattic\WooCommerce\Internal\Features\FeaturesController;
+use Automattic\WooCommerce\Internal\StockNotifications\StockNotifications;
 use Automattic\WooCommerce\Internal\ProductAttributesLookup\DataRegenerator;
 use Automattic\WooCommerce\Internal\Ucp\UcpDiscovery;
 use Automattic\WooCommerce\Internal\ProductDownloads\ApprovedDirectories\Synchronize as Download_Directories_Sync;
@@ -1367,14 +1368,17 @@ class WC_Install {
 	}
 
 	/**
-	 * Enable customer stock notifications signups by default for new shops.
+	 * Enable back in stock notifications for new shops, with sign-ups, double opt-in and login required.
 	 *
-	 * @since 0.0.0
+	 * @since 10.2.0
 	 *
 	 * @return void
 	 */
 	public static function enable_customer_stock_notifications_signups() {
 		update_option( 'woocommerce_customer_stock_notifications_allow_signups', 'yes' );
+		update_option( 'woocommerce_customer_stock_notifications_require_double_opt_in', 'yes' );
+		update_option( 'woocommerce_customer_stock_notifications_require_account', 'yes' );
+		update_option( StockNotifications::ENABLE_OPTION_NAME, 'yes' );
 	}
 
 	/**

@@ -33,9 +33,10 @@ export const BIS_OPTIONS = {
 } as const;
 
 /**
- * Option that gates the whole Back in Stock Notifications feature.
+ * Option behind the "Enable back in stock notifications" setting under
+ * Products > Inventory, which gates the whole feature.
  *
- * @see src/Internal/Features/FeaturesController.php
+ * @see src/Internal/StockNotifications/StockNotifications.php
  */
 export const BIS_FEATURE_OPTION =
 	'woocommerce_feature_customer_stock_notifications_enabled';

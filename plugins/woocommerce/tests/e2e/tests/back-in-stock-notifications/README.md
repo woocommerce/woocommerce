@@ -19,8 +19,9 @@ Covers the scenarios from the original plugin test plan that have a target in co
   emails, the back-in-stock email linking back to a fixed-value variation
   pre-selected, and the parent-level signup opt-out removing the form from the
   whole variable product page.
-- `feature-disabled.spec.ts` — with the feature flag off: no signup form on an
-  out-of-stock PDP, no "Customer stock notifications" settings section.
+- `feature-disabled.spec.ts` — with the setting off: no signup form on an
+  out-of-stock PDP, and the Inventory settings show the sub-options only once
+  the setting is checked.
 
 ## Variation notes
 
@@ -80,8 +81,8 @@ respective feature tickets:
 
 ## Prerequisites
 
-- BIS is gated by the `customer_stock_notifications` feature toggle (WooCommerce
-  → Settings → Advanced → Features → Experimental), off by default. Each spec
+- BIS is gated by the "Enable back in stock notifications" setting (WooCommerce
+  → Settings → Products → Inventory), off by default on existing stores. Each spec
   file sets it explicitly in a top-level `beforeAll` (`'yes'` for the enabled
   suites, `'no'` for `feature-disabled.spec.ts`), and the enabled suites reset
   it to `'no'` in `afterAll`, through `setOption()` (never `deleteOption()` —
