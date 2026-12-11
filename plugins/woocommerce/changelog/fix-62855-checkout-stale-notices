@@ -1,4 +1,4 @@
 Significance: patch
 Type: fix
 
-Stop error notices from earlier pages, such as a failed add to cart, from blocking checkout with the Checkout block.
+Show notices such as a failed add to cart on the Checkout block in classic themes, so they no longer block checkout.
