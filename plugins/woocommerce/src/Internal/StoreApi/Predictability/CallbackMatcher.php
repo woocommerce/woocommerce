@@ -132,8 +132,9 @@ class CallbackMatcher {
 	}
 
 	/**
-	 * The objects an accessor names. Accessors that would create an object resolve only when the candidate is an
-	 * instance of the class they hold, so a match never creates one.
+	 * The objects an accessor names. Accessors that could create an object resolve only when the candidate is an
+	 * instance of the class they hold. A container then creates one only when it has not yet created that service, as
+	 * when the hooked object did not come from it.
 	 *
 	 * @param string $accessor  Accessor, such as "WC()->cart" or "wc_get_container()->get(Class)".
 	 * @param object $candidate The object a callback is bound to.
