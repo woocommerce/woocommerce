@@ -208,6 +208,18 @@ class ShippingWritesTest extends \WC_Unit_Test_Case {
 
 		$zones = $this->run_ability( 'woocommerce/shipping-zones-query', array( 'include' => array( $zone_id ) ) );
 		$this->assertSame( array( 'flat_rate', 'free_shipping' ), array_column( $zones['zones'][0]['methods'], 'method_id' ) );
+
+		$pickup = $this->run_ability(
+			'woocommerce/shipping-zone-method-create',
+			array(
+				'zone_id'   => $zone_id,
+				'method_id' => 'local_pickup',
+				'enabled'   => false,
+				'order'     => 0,
+			)
+		);
+		$stored = \WC_Shipping_Zones::get_shipping_method( $pickup['method']['instance_id'] );
+		$this->assertSame( array( 'no', 0 ), array( $stored->enabled, (int) $stored->method_order ), 'An explicit enabled state and order should be stored on create.' );
 	}
 
 	/**
@@ -500,6 +512,21 @@ class ShippingWritesTest extends \WC_Unit_Test_Case {
 					array(
 						'resource'       => 'shipping_method',
 						'namespace'      => 'test-ext',
+						'field'          => 'parked_at',
+						'object_types'   => array( 'include' => array( 'test_carrier' ) ),
+						'output_schema'  => array( 'type' => 'integer' ),
+						'input_schema'   => array( 'type' => 'integer' ),
+						'get_callback'   => static fn( \WC_Shipping_Method $method ): int => (int) $method->method_order,
+						'stage_callback' => static function ( \WC_Shipping_Method $method, int $order ): void {
+							$method->enabled      = 'no';
+							$method->method_order = $order;
+						},
+					)
+				);
+				ExtensibleAbilities::register_field(
+					array(
+						'resource'       => 'shipping_method',
+						'namespace'      => 'test-ext',
 						'field'          => 'mode',
 						'object_types'   => array( 'include' => array( 'test_carrier' ) ),
 						'output_schema'  => array( 'type' => 'string' ),
@@ -643,6 +670,27 @@ class ShippingWritesTest extends \WC_Unit_Test_Case {
 		$this->assertNotWPError( $fee_only );
 		$this->assertSame( '6', get_option( 'test_fee_' . $fresh ) );
 		$this->assertSame( $settings_writes, did_action( "update_option_woocommerce_test_carrier_{$fresh}_settings" ), 'An update that sends only a field with an after-save callback should not write the settings.' );
+
+		$parked_create = $this->run_ability(
+			'woocommerce/shipping-zone-method-create',
+			array(
+				'zone_id'    => 0,
+				'method_id'  => 'test_carrier',
+				'extensions' => array( 'test-ext' => array( 'parked_at' => 42 ) ),
+			)
+		);
+		$parked_update = $this->run_ability(
+			'woocommerce/shipping-zone-method-update',
+			array(
+				'instance_id' => $fresh,
+				'extensions'  => array( 'test-ext' => array( 'parked_at' => 43 ) ),
+			)
+		);
+		$created_row   = \WC_Shipping_Zones::get_shipping_method( $parked_create['method']['instance_id'] );
+		$updated_row   = \WC_Shipping_Zones::get_shipping_method( $fresh );
+
+		$this->assertSame( array( 'no', 42 ), array( $created_row->enabled, (int) $created_row->method_order ), 'The enabled state and order a stage callback sets should be saved on create.' );
+		$this->assertSame( array( 'no', 43 ), array( $updated_row->enabled, (int) $updated_row->method_order ), 'The enabled state and order a stage callback sets should be saved on update.' );
 		$this->assertFalse( has_filter( 'woocommerce_shipping_free_shipping_option' ), 'The create should remove the filter it adds.' );
 	}
 
