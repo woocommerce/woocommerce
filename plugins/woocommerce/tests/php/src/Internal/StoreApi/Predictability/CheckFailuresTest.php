@@ -7,6 +7,7 @@ use Automattic\WooCommerce\Internal\StoreApi\Predictability\Model;
 use Automattic\WooCommerce\Testing\Tools\CodeHacking\CodeHacker;
 use Automattic\WooCommerce\Tests\Internal\StoreApi\Predictability\Harness\BuiltNames;
 use Automattic\WooCommerce\Tests\Internal\StoreApi\Predictability\Harness\Checks;
+use Automattic\WooCommerce\Tests\Internal\StoreApi\Predictability\Harness\ImportedProduct;
 use Automattic\WooCommerce\Tests\Internal\StoreApi\Predictability\Harness\Products\BaseProduct;
 use Automattic\WooCommerce\Tests\Internal\StoreApi\Predictability\Harness\RequestHarness;
 use Automattic\WooCommerce\Tests\Internal\StoreApi\Predictability\Harness\SourceScanner;
@@ -489,15 +490,16 @@ class CheckFailuresTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox The product-class check leaves out an abstract class, of which no product is an instance.
+	 * @testdox The product-class check names a class that extends a product class through an imported name, and leaves out an abstract class, of which no product is an instance.
 	 */
-	public function test_product_class_check_leaves_out_abstract_classes(): void {
+	public function test_product_class_check_reads_imported_parents_and_leaves_out_abstract_classes(): void {
 		$scanner  = new SourceScanner();
-		$fixtures = array( ( new \ReflectionClass( BaseProduct::class ) )->getFileName() );
+		$fixtures = array( ( new \ReflectionClass( BaseProduct::class ) )->getFileName(), ( new \ReflectionClass( ImportedProduct::class ) )->getFileName() );
 
 		$messages = $this->checks()->product_classes( $scanner->class_parents( array_merge( $scanner->php_files( array( 'includes', 'src' ) ), $fixtures ) ) );
 
-		$this->assertSame( array(), $messages, implode( "\n", $messages ) );
+		$this->assertStringContainsString( "'" . ImportedProduct::class . "' => 'traced_imported',", $this->message_about( $messages, 'product class ' . ImportedProduct::class ) );
+		$this->assertCount( 1, $messages, 'No message names the abstract class.' );
 	}
 
 	/**

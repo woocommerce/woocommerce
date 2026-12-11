@@ -373,6 +373,65 @@ class SourceScanner {
 	}
 
 	/**
+	 * The classes a use statement imports, by the name the file gives each, in lower case: its alias or the last part
+	 * of its name. A use statement of functions or constants imports no class.
+	 *
+	 * @param array $tokens Tokens.
+	 * @param int   $index  Index of the use keyword.
+	 * @return array<string, string> Name in the file => fully qualified class name.
+	 */
+	private function imports( array $tokens, int $index ): array {
+		$text  = '';
+		$count = count( $tokens );
+		for ( $i = $index + 1; $i < $count && ';' !== $tokens[ $i ]; $i++ ) {
+			if ( ! is_array( $tokens[ $i ] ) || ! in_array( $tokens[ $i ][0], array( T_COMMENT, T_DOC_COMMENT ), true ) ) {
+				$text .= is_array( $tokens[ $i ] ) ? $tokens[ $i ][1] : $tokens[ $i ];
+			}
+		}
+		$text = trim( (string) preg_replace( '/\s+/', ' ', $text ) );
+		if ( '' === $text || '(' === $text[0] || preg_match( '/^(function|const) /i', $text ) ) {
+			return array();
+		}
+		$prefix = '';
+		$group  = strpos( $text, '{' );
+		if ( false !== $group ) {
+			$prefix = substr( $text, 0, $group );
+			$text   = trim( substr( $text, $group + 1 ), ' }' );
+		}
+		$imports = array();
+		foreach ( explode( ',', $text ) as $clause ) {
+			$parts = (array) preg_split( '/ as /i', trim( $clause ) );
+			$name  = trim( $prefix . $parts[0], '\\ ' );
+			if ( '' !== $name ) {
+				$imports[ strtolower( trim( (string) ( $parts[1] ?? substr( (string) strrchr( '\\' . $name, '\\' ), 1 ) ) ) ) ] = $name;
+			}
+		}
+		return $imports;
+	}
+
+	/**
+	 * The fully qualified name of a class as a file writes it, as PHP resolves it: through the file's imports, or in
+	 * its namespace.
+	 *
+	 * @param string                $written The name as written.
+	 * @param string                $prefix  The file's namespace, with a trailing separator, or ''.
+	 * @param array<string, string> $imports The file's imports, as imports() reads them.
+	 * @return string
+	 */
+	private function resolve_class( string $written, string $prefix, array $imports ): string {
+		if ( '\\' === $written[0] ) {
+			return ltrim( $written, '\\' );
+		}
+		$parts = explode( '\\', $written );
+		$first = strtolower( $parts[0] );
+		if ( isset( $imports[ $first ] ) ) {
+			$parts[0] = $imports[ $first ];
+			return implode( '\\', $parts );
+		}
+		return $prefix . $written;
+	}
+
+	/**
 	 * Whether the class keyword at an index declares an abstract class.
 	 *
 	 * @param array $tokens Tokens.
@@ -404,8 +463,18 @@ class SourceScanner {
 		foreach ( $files as $file ) {
 			$tokens    = $this->tokens( $file );
 			$namespace = '';
+			$imports   = array();
+			$depth     = 0;
 			$count     = count( $tokens );
 			for ( $i = 0; $i < $count; $i++ ) {
+				if ( $this->opens( $tokens[ $i ] ) && '(' !== $tokens[ $i ] && '[' !== $tokens[ $i ] ) {
+					++$depth;
+					continue;
+				}
+				if ( '}' === $tokens[ $i ] ) {
+					--$depth;
+					continue;
+				}
 				if ( ! is_array( $tokens[ $i ] ) ) {
 					continue;
 				}
@@ -414,7 +483,12 @@ class SourceScanner {
 					$name = null === $next ? '' : $this->read_name( $tokens, $next );
 					if ( '' !== $name ) {
 						$namespace = trim( $name, '\\' ) . '\\';
+						$imports   = array();
 					}
+					continue;
+				}
+				if ( T_USE === $tokens[ $i ][0] && 0 === $depth ) {
+					$imports = array_merge( $imports, $this->imports( $tokens, $i ) );
 					continue;
 				}
 				if ( T_CLASS !== $tokens[ $i ][0] || in_array( $this->previous_code( $tokens, $i ), array( '::', 'new' ), true ) ) {
@@ -433,12 +507,8 @@ class SourceScanner {
 				if ( '' === $written ) {
 					continue;
 				}
-				$parent = ltrim( $written, '\\' );
-				if ( '' !== $namespace && '\\' !== $written[0] && false === strpos( $parent, '\\' ) && 0 !== strpos( $parent, 'WC_' ) ) {
-					$parent = $namespace . $parent;
-				}
 				$found[ $namespace . $tokens[ $name_index ][1] ] = array(
-					'parent'   => $parent,
+					'parent'   => $this->resolve_class( $written, $namespace, $imports ),
 					'where'    => $this->relative( $file ) . ':' . $tokens[ $name_index ][2],
 					'abstract' => $this->is_abstract( $tokens, $i ),
 				);
