@@ -129,7 +129,7 @@ Each failed row has a code. The REST API reference lists [every row failure code
 
 - **Chunk size**: each request imports 200 rows by default, and at most 25 while customers are notified, because each notified row can send an email. Change it with the [`woocommerce_fulfillments_csv_importer_chunk_size` filter](./hooks.md#csv-importer-filters).
 - **One import per user**: each user has one import at a time. Uploading a new file replaces the user's earlier import.
-- **Session lifetime**: an import that is not used for one hour expires. Each chunk extends the time. The uploaded file is deleted when the import finishes, when the user uploads a new file, or shortly after the import expires. If the delete fails in the first two cases, it is tried again later.
+- **Session lifetime**: an import that is not used for one hour expires. Each chunk extends the time. The uploaded file is deleted when the import finishes, when the user uploads a new file, or a few minutes after the import expires. A delete can fail and leave the file on the server. When it fails in the first two cases, a cleanup is scheduled to try again. When it fails after the import expires, it is not tried again.
 - **Multisite**: each site keeps its own imports and uploaded files.
 
 The [REST API reference](/docs/apis/rest-api/v3/order-fulfillments#run-a-fulfillments-import) explains the order lock, how to send a chunk again after a lost response, and what happens when a chunk stops part way.
