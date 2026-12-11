@@ -73,6 +73,27 @@ final class ProductFilterCheckboxList extends AbstractBlock {
 		}
 
 		$checkbox_svg = '<svg class="wc-block-product-filter-checkbox-list__mark" viewBox="0 0 10 8" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M9.25 1.19922L3.75 6.69922L1 3.94922" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+		$input_type   = 'checkbox';
+		$input_name   = '';
+
+		// Single select uses radio buttons, so shoppers can see that selecting an option clears the old one.
+		$is_single = 'single' === ( $block_context['selectionMode'] ?? 'multiple' );
+		if ( $is_single ) {
+			$input_type   = 'radio';
+			$input_name   = wp_unique_id( 'wc-block-product-filter-checkbox-list-' );
+			$checkbox_svg = '<svg class="wc-block-product-filter-checkbox-list__mark" viewBox="0 0 10 10" xmlns="http://www.w3.org/2000/svg"><circle cx="5" cy="5" r="3" fill="currentColor"/></svg>';
+			wp_interactivity_state(
+				'woocommerce/product-filter-checkbox-list',
+				array(
+					// The "All" option is selected while the filter has no selected option.
+					'hasNoSelection' => static function () {
+						$context = wp_interactivity_get_context();
+						$parent  = wp_interactivity_get_context( $context['storeNamespace'] ?? '' );
+						return ! in_array( true, array_column( $parent['items'] ?? array(), 'selected' ), true );
+					},
+				)
+			);
+		}
 
 		$star_path               = '<path d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/>';
 		$stars_svg               = sprintf(
@@ -97,6 +118,26 @@ final class ProductFilterCheckboxList extends AbstractBlock {
 					<legend class="screen-reader-text"><?php echo esc_html( $block_context['groupLabel'] ); ?></legend>
 				<?php endif; ?>
 				<div class="wc-block-product-filter-checkbox-list__items">
+					<?php if ( $is_single ) : ?>
+						<div class="wc-block-product-filter-checkbox-list__item">
+							<label class="wc-block-product-filter-checkbox-list__label">
+								<span class="wc-block-product-filter-checkbox-list__input-wrapper">
+									<input
+										class="wc-block-product-filter-checkbox-list__input"
+										type="radio"
+										name="<?php echo esc_attr( $input_name ); ?>"
+										value=""
+										data-wp-bind--checked="state.hasNoSelection"
+										data-wp-on--change="actions.clearSelection"
+									>
+									<?php echo $checkbox_svg; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
+								</span>
+								<span class="wc-block-product-filter-checkbox-list__text-wrapper">
+									<span class="wc-block-product-filter-checkbox-list__text"><?php esc_html_e( 'All', 'woocommerce' ); ?></span>
+								</span>
+							</label>
+						</div>
+					<?php endif; ?>
 					<?php
 					foreach ( $visible_items as $item ) :
 						?>
@@ -114,7 +155,10 @@ final class ProductFilterCheckboxList extends AbstractBlock {
 									<input
 										id="<?php echo esc_attr( $item['id'] ); ?>"
 										class="wc-block-product-filter-checkbox-list__input"
-										type="checkbox"
+										type="<?php echo esc_attr( $input_type ); ?>"
+										<?php if ( $is_single ) : ?>
+											name="<?php echo esc_attr( $input_name ); ?>"
+										<?php endif; ?>
 										<?php if ( ! empty( $item['ariaLabel'] ) ) : ?>
 											aria-label="<?php echo esc_attr( $item['ariaLabel'] ); ?>"
 										<?php endif; ?>
@@ -180,7 +224,10 @@ final class ProductFilterCheckboxList extends AbstractBlock {
 								<span class="wc-block-product-filter-checkbox-list__input-wrapper">
 									<input
 										class="wc-block-product-filter-checkbox-list__input"
-										type="checkbox"
+										type="<?php echo esc_attr( $input_type ); ?>"
+										<?php if ( $is_single ) : ?>
+											name="<?php echo esc_attr( $input_name ); ?>"
+										<?php endif; ?>
 										data-wp-bind--id="context.item.id"
 										data-wp-bind--aria-label="context.item.ariaLabel"
 										data-wp-bind--value="context.item.value"
