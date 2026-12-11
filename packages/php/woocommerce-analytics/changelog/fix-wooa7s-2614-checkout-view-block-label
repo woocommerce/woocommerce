@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+Report checkout page views on block checkouts as block checkouts instead of shortcode checkouts.
