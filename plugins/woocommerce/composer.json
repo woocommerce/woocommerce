@@ -48,7 +48,7 @@
 		"php": ">=7.4",
 		"automattic/block-delimiter": "0.3.4",
 		"automattic/jetpack-a8c-mc-stats": "^4.0.1",
-		"automattic/jetpack-autoloader": "5.0.0",
+		"automattic/jetpack-autoloader": "6.0.4",
 		"automattic/jetpack-config": "3.0.0",
 		"automattic/jetpack-connection": "^9.13.0",
 		"automattic/jetpack-constants": "^4.0.1",
