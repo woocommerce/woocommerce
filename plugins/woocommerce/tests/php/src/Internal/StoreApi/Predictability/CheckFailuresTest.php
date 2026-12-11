@@ -16,7 +16,8 @@ use Automattic\WooCommerce\Tests\Internal\StoreApi\Predictability\Harness\Traced
 
 /**
  * Each check fails on each kind of unknown it covers, and its message says what is unknown, where it was seen, and
- * the change to the model that makes it pass.
+ * the change to the model that makes it pass. Once the model holds the entry the message proposes, the check no
+ * longer names it.
  */
 class CheckFailuresTest extends \WC_Unit_Test_Case {
 
@@ -40,6 +41,7 @@ class CheckFailuresTest extends \WC_Unit_Test_Case {
 
 		$this->assertStringContainsString( 'cart/update-item (update) for the cart "probe"', $message );
 		$this->assertTellsHowToFix( $message, "'woocommerce_traced_new_filter' => array( 'in' => array( 'update' ) )" );
+		$this->assertPassesWithTheProposedEntry( 'hooks', 'woocommerce_traced_new_filter', $message, fn( $model ) => $this->checks( $model )->trace( $recorder ) );
 	}
 
 	/**
@@ -62,6 +64,7 @@ class CheckFailuresTest extends \WC_Unit_Test_Case {
 
 		$this->assertStringContainsString( 'cart/add-item (add_new)', $message );
 		$this->assertTellsHowToFix( $message, "'woocommerce_traced_new_setting' => array( 'in' => array( 'add_new' ) )" );
+		$this->assertPassesWithTheProposedEntry( 'settings', 'woocommerce_traced_new_setting', $message, fn( $model ) => $this->checks( $model )->trace( $recorder ) );
 	}
 
 	/**
@@ -84,6 +87,7 @@ class CheckFailuresTest extends \WC_Unit_Test_Case {
 
 		$this->assertStringContainsString( 'fired in cart/apply-coupon for the cart "probe"', $message );
 		$this->assertTellsHowToFix( $message, "'woocommerce_traced_coupon_filter' => array( 'in' => array( 'cart/apply-coupon' ) )" );
+		$this->assertPassesWithTheProposedEntry( 'hooks', 'woocommerce_traced_coupon_filter', $message, fn( $model ) => $this->checks( $model )->trace( $recorder ) );
 	}
 
 	/**
@@ -92,10 +96,12 @@ class CheckFailuresTest extends \WC_Unit_Test_Case {
 	public function test_trace_check_names_a_hook_that_fires_in_another_kind(): void {
 		$model = ( new Model() )->get();
 		$model['hooks']['woocommerce_add_cart_item']['in'] = array( 'update' );
+		$recorder = $this->trace( null, array( 'add' ) );
 
-		$message = $this->message_about( $this->checks( $model )->trace( $this->trace( null, array( 'add' ) ) ), 'Hook "woocommerce_add_cart_item"' );
+		$message = $this->message_about( $this->checks( $model )->trace( $recorder ), 'Hook "woocommerce_add_cart_item"' );
 
 		$this->assertStringContainsString( 'cart/add-item (add_new)', $message );
+		$this->assertPassesWithTheProposedEntry( 'hooks', 'woocommerce_add_cart_item', $message, fn( $proposed ) => $this->checks( $proposed )->trace( $recorder ), $model );
 	}
 
 	/**
@@ -104,11 +110,13 @@ class CheckFailuresTest extends \WC_Unit_Test_Case {
 	public function test_trace_check_names_a_hook_that_fires_in_one_cart(): void {
 		$model = ( new Model() )->get();
 		unset( $model['hooks']['woocommerce_remove_cart_item_from_session'] );
+		$recorder = $this->trace_carts( array( 'guest, taxes off', 'guest, a line whose product is unpublished' ) );
 
-		$message = $this->message_about( $this->checks( $model )->trace( $this->trace_carts( array( 'guest, taxes off', 'guest, a line whose product is unpublished' ) ) ), 'Hook "woocommerce_remove_cart_item_from_session"' );
+		$message = $this->message_about( $this->checks( $model )->trace( $recorder ), 'Hook "woocommerce_remove_cart_item_from_session"' );
 
 		$this->assertStringContainsString( 'cart/update-item (update) for the cart "guest, a line whose product is unpublished"', $message );
 		$this->assertTellsHowToFix( $message, "'woocommerce_remove_cart_item_from_session' => array( 'in' => array( 'update' ) )" );
+		$this->assertPassesWithTheProposedEntry( 'hooks', 'woocommerce_remove_cart_item_from_session', $message, fn( $proposed ) => $this->checks( $proposed )->trace( $recorder ), $model );
 	}
 
 	/**
@@ -199,12 +207,15 @@ class CheckFailuresTest extends \WC_Unit_Test_Case {
 	public function test_static_check_names_a_hook_on_a_branch_no_traced_cart_takes(): void {
 		$model = ( new Model() )->get();
 		unset( $model['hooks']['woocommerce_before_cart_item_quantity_zero'] );
+		$recorder  = $this->trace( null, array( 'add', 'update' ) );
+		$pluggable = $this->pluggable();
 
-		$message = $this->message_about( $this->checks( $model )->source( $this->trace( null, array( 'add', 'update' ) ), $this->pluggable() ), 'Hook "woocommerce_before_cart_item_quantity_zero"' );
+		$message = $this->message_about( $this->checks( $model )->source( $recorder, $pluggable ), 'Hook "woocommerce_before_cart_item_quantity_zero"' );
 
 		$this->assertStringContainsString( 'WC_Cart::set_quantity() at includes/class-wc-cart.php:', $message );
 		$this->assertStringContainsString( 'cart/update-item (update)', $message );
 		$this->assertTellsHowToFix( $message, "'woocommerce_before_cart_item_quantity_zero' => array( 'in' => array(" );
+		$this->assertPassesWithTheProposedEntry( 'hooks', 'woocommerce_before_cart_item_quantity_zero', $message, fn( $proposed ) => $this->checks( $proposed )->source( $recorder, $pluggable ), $model );
 	}
 
 	/**
@@ -389,6 +400,10 @@ class CheckFailuresTest extends \WC_Unit_Test_Case {
 
 		$this->assertStringContainsString( 'it misses items, items.*.quantity, items.*.parent_item_key', $message );
 		$this->assertStringContainsString( 'cart/add-item (add_new)', $message );
+
+		$model['hooks']['wooocommerce_store_api_validate_add_to_cart']['values'] = array( 'items', 'items.*.quantity', 'items_count', 'items.*.parent_item_key' );
+
+		$this->assertNoMessageAbout( $this->checks( $model )->source( $recorder, $this->pluggable() ), '"wooocommerce_store_api_validate_add_to_cart"' );
 	}
 
 	/**
@@ -397,20 +412,23 @@ class CheckFailuresTest extends \WC_Unit_Test_Case {
 	public function test_static_check_names_a_pluggable_function(): void {
 		$model = ( new Model() )->get();
 		unset( $model['pluggable']['wc_tax_enabled'] );
+		$recorder  = $this->trace( null, array( 'add' ) );
+		$pluggable = $this->pluggable();
 
-		$message = $this->message_about( $this->checks( $model )->source( $this->trace( null, array( 'add' ) ), $this->pluggable() ), 'Pluggable function "wc_tax_enabled"' );
+		$message = $this->message_about( $this->checks( $model )->source( $recorder, $pluggable ), 'Pluggable function "wc_tax_enabled"' );
 
 		$this->assertStringContainsString( 'includes/wc-conditional-functions.php', $message );
 		$this->assertStringContainsString( "'wc_tax_enabled' => array( 'file' => 'includes/wc-conditional-functions.php', 'in' => array(", $message );
 		$this->assertStringContainsString( Checks::MODEL_FILE, $message );
+		$this->assertPassesWithTheProposedEntry( 'pluggable', 'wc_tax_enabled', $message, fn( $proposed ) => $this->checks( $proposed )->source( $recorder, $pluggable ), $model );
 	}
 
 	/**
 	 * @testdox The callback check fails on a WooCommerce callback that is not reviewed, naming the callback, its hook and its priority.
 	 */
 	public function test_callback_check_names_an_unreviewed_woocommerce_callback(): void {
-		$model              = ( new Model() )->get();
-		$model['callbacks'] = array_values(
+		$model                   = ( new Model() )->get();
+		$model['callbacks']      = array_values(
 			array_filter(
 				$model['callbacks'],
 				function ( $entry ) {
@@ -418,12 +436,21 @@ class CheckFailuresTest extends \WC_Unit_Test_Case {
 				}
 			)
 		);
-		$messages           = array();
+		$proposed                = $model;
+		$proposed['callbacks'][] = array(
+			'hook'      => 'woocommerce_stock_amount',
+			'priority'  => 10,
+			'function'  => 'intval',
+			'unchanged' => array( 'items.*.quantity', 'items_count' ),
+		);
+		$messages                = array();
+		$with_entry              = array();
 		$this->trace(
 			null,
 			array( 'add' ),
-			function () use ( $model, &$messages ) {
-				$messages = $this->checks( $model )->callbacks( 'the request ended' );
+			function () use ( $model, $proposed, &$messages, &$with_entry ) {
+				$messages   = $this->checks( $model )->callbacks( 'the request ended' );
+				$with_entry = $this->checks( $proposed )->callbacks( 'the request ended' );
 			}
 		);
 
@@ -432,20 +459,30 @@ class CheckFailuresTest extends \WC_Unit_Test_Case {
 		$this->assertStringContainsString( 'on "woocommerce_stock_amount" at priority 10 matches no reviewed callback', $message );
 		$this->assertStringContainsString( "array( 'hook' => 'woocommerce_stock_amount', 'priority' => 10, 'function' => 'intval', 'unchanged' => array( 'items.*.quantity', 'items_count' ) )", $message );
 		$this->assertStringContainsString( Checks::MODEL_FILE, $message );
+		$this->assertNoMessageAbout( $with_entry, 'callback intval' );
 	}
 
 	/**
 	 * @testdox The callback check fails on a WordPress callback that is not reviewed on a hook that can change a line value, naming the callback, its hook and its priority.
 	 */
 	public function test_callback_check_names_an_unreviewed_wordpress_callback(): void {
-		$messages = array();
+		$proposed                = ( new Model() )->get();
+		$proposed['callbacks'][] = array(
+			'hook'      => 'rest_post_dispatch',
+			'priority'  => 20,
+			'function'  => 'rest_ensure_response',
+			'unchanged' => array( 'items', 'items.*.quantity', 'items_count', 'items.*.parent_item_key' ),
+		);
+		$messages                = array();
+		$with_entry              = array();
 		$this->trace(
 			function () {
 				add_filter( 'rest_post_dispatch', 'rest_ensure_response', 20 );
 			},
 			array( 'add' ),
-			function () use ( &$messages ) {
-				$messages = $this->checks()->callbacks( 'the request ended' );
+			function () use ( $proposed, &$messages, &$with_entry ) {
+				$messages   = $this->checks()->callbacks( 'the request ended' );
+				$with_entry = $this->checks( $proposed )->callbacks( 'the request ended' );
 			}
 		);
 
@@ -453,6 +490,7 @@ class CheckFailuresTest extends \WC_Unit_Test_Case {
 
 		$this->assertStringContainsString( 'on "rest_post_dispatch" at priority 20 matches no reviewed callback', $message );
 		$this->assertStringContainsString( "array( 'hook' => 'rest_post_dispatch', 'priority' => 20, 'function' => 'rest_ensure_response', 'unchanged' => array( 'items', 'items.*.quantity', 'items_count', 'items.*.parent_item_key' ) )", $message );
+		$this->assertNoMessageAbout( $with_entry, 'callback rest_ensure_response' );
 	}
 
 	/**
@@ -474,6 +512,15 @@ class CheckFailuresTest extends \WC_Unit_Test_Case {
 		$this->assertStringContainsString( 'on "woocommerce_coupon_is_valid" at priority 10 matches no entry', $message );
 		$this->assertStringContainsString( "array( 'hook' => 'woocommerce_coupon_is_valid', 'priority' => 10, 'class' => 'WC_Brands_Coupons', 'method' => 'is_coupon_valid' )", $message );
 		$this->assertStringContainsString( Checks::MODEL_FILE, $message );
+
+		$model['callbacks'][] = array(
+			'hook'     => 'woocommerce_coupon_is_valid',
+			'priority' => 10,
+			'class'    => 'WC_Brands_Coupons',
+			'method'   => 'is_coupon_valid',
+		);
+
+		$this->assertNoMessageAbout( $this->checks( $model )->callbacks( 'the test ran' ), 'callback WC_Brands_Coupons->is_coupon_valid' );
 	}
 
 	/**
@@ -493,6 +540,14 @@ class CheckFailuresTest extends \WC_Unit_Test_Case {
 
 		$this->assertStringContainsString( 'the "cart-item" endpoint', $message );
 		$this->assertStringContainsString( "array( 'endpoint' => 'cart-item', 'namespace' => 'traced-woocommerce' )", $message );
+
+		$model                                = ( new Model() )->get();
+		$model['registry']['registrations'][] = array(
+			'endpoint'  => 'cart-item',
+			'namespace' => 'traced-woocommerce',
+		);
+
+		$this->assertSame( array(), $this->checks( $model )->registry( $registrations ) );
 	}
 
 	/**
@@ -509,6 +564,10 @@ class CheckFailuresTest extends \WC_Unit_Test_Case {
 
 		$this->assertStringContainsString( 'in place of "woocommerce_product_get_stock_quantity"', $message );
 		$this->assertStringContainsString( "'woocommerce_get_stock_quantity' => 'woocommerce_product_get_stock_quantity',", $message );
+
+		$model['deprecated']['woocommerce_get_stock_quantity'] = 'woocommerce_product_get_stock_quantity';
+
+		$this->assertSame( array(), $this->checks( $model )->deprecated( $maps ) );
 	}
 
 	/**
@@ -517,11 +576,16 @@ class CheckFailuresTest extends \WC_Unit_Test_Case {
 	public function test_product_class_check_names_a_product_class(): void {
 		$model = ( new Model() )->get();
 		unset( $model['product_classes']['WC_Product_Grouped'] );
-		$scanner = new SourceScanner();
+		$scanner  = new SourceScanner();
+		$declared = $scanner->class_parents( $scanner->php_files( array( 'includes', 'src' ) ) );
 
-		$message = $this->message_about( $this->checks( $model )->product_classes( $scanner->class_parents( $scanner->php_files( array( 'includes', 'src' ) ) ) ), 'product class WC_Product_Grouped' );
+		$message = $this->message_about( $this->checks( $model )->product_classes( $declared ), 'product class WC_Product_Grouped' );
 
 		$this->assertStringContainsString( "'WC_Product_Grouped' => 'grouped',", $message );
+
+		$model['product_classes']['WC_Product_Grouped'] = 'grouped';
+
+		$this->assertSame( array(), $this->checks( $model )->product_classes( $declared ) );
 	}
 
 	/**
@@ -699,6 +763,43 @@ class CheckFailuresTest extends \WC_Unit_Test_Case {
 			}
 		}
 		$this->fail( sprintf( "No message mentions %s. Messages:\n%s", $needle, implode( "\n\n", $messages ) ) );
+	}
+
+	/**
+	 * Asserts that once the model holds the entry a message proposes for a hook, setting or pluggable function, adding
+	 * its routes and kinds to an existing entry, the check no longer names it.
+	 *
+	 * @param string     $section "hooks", "settings" or "pluggable".
+	 * @param string     $name    The name the message proposes an entry for.
+	 * @param string     $message The message.
+	 * @param callable   $check   Runs the check over a model and returns its messages.
+	 * @param array|null $model   The model the check failed with; the model file by default.
+	 */
+	private function assertPassesWithTheProposedEntry( string $section, string $name, string $message, callable $check, ?array $model = null ): void {
+		$found = preg_match( "/'" . preg_quote( $name, '/' ) . "' => array\\( (?:'file' => '([^']*)', )?'in' => array\\(([^)]*)\\) \\)/", $message, $proposal );
+		$this->assertSame( 1, $found, "The message proposes an entry for $name." );
+		preg_match_all( "/'([^']*)'/", $proposal[2], $places );
+		$model = $model ?? ( new Model() )->get();
+		$entry = $model[ $section ][ $name ] ?? array();
+		if ( '' !== $proposal[1] ) {
+			$entry['file'] = $proposal[1];
+		}
+		$entry['in']                = array_values( array_unique( array_merge( $entry['in'] ?? array(), $places[1] ) ) );
+		$model[ $section ][ $name ] = $entry;
+
+		$this->assertNoMessageAbout( $check( $model ), '"' . $name . '"' );
+	}
+
+	/**
+	 * Asserts that no message mentions something.
+	 *
+	 * @param string[] $messages Messages.
+	 * @param string   $needle   What no message may mention.
+	 */
+	private function assertNoMessageAbout( array $messages, string $needle ): void {
+		foreach ( $messages as $message ) {
+			$this->assertStringNotContainsString( $needle, $message );
+		}
 	}
 
 	/**
