@@ -608,10 +608,12 @@ class Checks {
 			);
 		}
 		foreach ( $this->model['product_classes'] as $class => $type ) {
-			$reported = $this->product_type( (string) $class );
 			if ( ! isset( $products[ $class ] ) ) {
 				$messages[] = sprintf( "The model lists the product class %s, which WooCommerce no longer declares.\n  Remove it from \"product_classes\" in %s.", $class, self::MODEL_FILE );
-			} elseif ( null !== $reported && $reported !== $type ) {
+				continue;
+			}
+			$reported = $this->product_type( (string) $class );
+			if ( null !== $reported && $reported !== $type ) {
 				$messages[] = sprintf( "The product class %s reports the type \"%s\", and the model gives it \"%s\".\n  Set its type in \"product_classes\" in %s.", $class, $reported, $type, self::MODEL_FILE );
 			}
 		}

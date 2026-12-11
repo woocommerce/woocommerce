@@ -701,6 +701,19 @@ class CheckFailuresTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox The product-class check fails on a listed class that is not a WooCommerce product class, without creating one.
+	 */
+	public function test_product_class_check_names_a_listed_class_that_is_not_a_product_class(): void {
+		$model = ( new Model() )->get();
+		$model['product_classes']['WC_Product_Attribute'] = 'simple';
+		$scanner = new SourceScanner();
+
+		$messages = $this->checks( $model )->product_classes( $scanner->class_parents( $scanner->php_files( array( 'includes', 'src' ) ) ) );
+
+		$this->assertStringContainsString( 'which WooCommerce no longer declares', $this->message_about( $messages, 'product class WC_Product_Attribute' ) );
+	}
+
+	/**
 	 * @testdox The product-class check names a product class whose constructor needs the product without creating one, proposing an entry whose type the contributor fills in, and accepts it once listed.
 	 */
 	public function test_product_class_check_names_a_class_it_cannot_create_without_a_product(): void {
