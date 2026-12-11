@@ -262,11 +262,15 @@ class WC_Product_Data_Store_CPT extends WC_Data_Store_WP implements WC_Object_Da
 				throw new Exception( esc_html( sprintf( __( 'The product with SKU (%1$s) you are trying to insert is already present in the lookup table', 'woocommerce' ), $sku ) ) );
 			}
 
-			// get the post object so that we can set the status
-			// to the correct value; it is possible that the status was
-			// changed by the woocommerce_new_product_data filter above.
-			$post_object = get_post( $product->get_id() );
-			$product->set_status( $post_object->post_status );
+			// Sync the values generated on insert (status, slug, modified date). Text fields stay as set: they come from
+			// view-context getters, so syncing them would apply the getter filters twice.
+			$post_object       = get_post( $product->get_id() );
+			$post_modified_gmt = null;
+			if ( $post_object instanceof WP_Post ) {
+				$product->set_status( $post_object->post_status );
+				$product->set_slug( $post_object->post_name );
+				$post_modified_gmt = $post_object->post_modified_gmt;
+			}
 
 			$this->update_post_meta( $product, true );
 			$this->update_terms( $product, true );
@@ -277,6 +281,10 @@ class WC_Product_Data_Store_CPT extends WC_Data_Store_WP implements WC_Object_Da
 			$this->clear_caches( $product );
 
 			$product->save_meta_data();
+			// Set after the steps above, so their hooks see the same changes as before the date was synced.
+			if ( null !== $post_modified_gmt ) {
+				$product->set_date_modified( $this->string_to_timestamp( $post_modified_gmt ) );
+			}
 			$product->apply_changes();
 
 			do_action( 'woocommerce_new_product', $id, $product );
@@ -341,7 +349,8 @@ class WC_Product_Data_Store_CPT extends WC_Data_Store_WP implements WC_Object_Da
 	 */
 	public function update( &$product ) {
 		$product->save_meta_data();
-		$changes = $product->get_changes();
+		$changes           = $product->get_changes();
+		$post_modified_gmt = null;
 
 		// Only update the post when the post data changes.
 		if ( array_intersect( array( 'description', 'short_description', 'name', 'parent_id', 'reviews_allowed', 'status', 'menu_order', 'date_created', 'date_modified', 'slug', 'post_password' ), array_keys( $changes ) ) ) {
@@ -378,25 +387,44 @@ class WC_Product_Data_Store_CPT extends WC_Data_Store_WP implements WC_Object_Da
 			 * or an update purely from CRUD.
 			 */
 			if ( doing_action( 'save_post' ) ) {
-				$GLOBALS['wpdb']->update( $GLOBALS['wpdb']->posts, $post_data, array( 'ID' => $product->get_id() ) );
+				$updated = $GLOBALS['wpdb']->update( $GLOBALS['wpdb']->posts, $post_data, array( 'ID' => $product->get_id() ) );
 				clean_post_cache( $product->get_id() );
+				if ( false !== $updated ) {
+					$post_modified_gmt = $post_data['post_modified_gmt'];
+				}
 			} else {
 				wp_update_post( PostDataSlashing::slash( array_merge( array( 'ID' => $product->get_id() ), $post_data ) ) );
+
+				// While cache invalidation is suspended, clean_post_cache() does nothing, so drop the row cached before the write.
+				if ( ! empty( $GLOBALS['_wp_suspend_cache_invalidation'] ) ) {
+					wp_cache_delete( $product->get_id(), 'posts' );
+				}
+
+				// WordPress generates the slug on publish and makes it unique, so sync it back with the modified date.
+				$post_object = get_post( $product->get_id() );
+				if ( $post_object instanceof WP_Post ) {
+					$product->set_slug( $post_object->post_name );
+					$post_modified_gmt = $post_object->post_modified_gmt;
+				}
 			}
 			$product->read_meta_data( true ); // Refresh internal meta data, in case things were hooked into `save_post` or another WP hook.
 
 		} else { // Only update post modified time to record this save event.
-			$GLOBALS['wpdb']->update(
+			$modified_gmt = current_time( 'mysql', 1 );
+			$updated      = $GLOBALS['wpdb']->update(
 				$GLOBALS['wpdb']->posts,
 				array(
 					'post_modified'     => current_time( 'mysql' ),
-					'post_modified_gmt' => current_time( 'mysql', 1 ),
+					'post_modified_gmt' => $modified_gmt,
 				),
 				array(
 					'ID' => $product->get_id(),
 				)
 			);
 			clean_post_cache( $product->get_id() );
+			if ( false !== $updated ) {
+				$post_modified_gmt = $modified_gmt;
+			}
 		}
 
 		$this->update_post_meta( $product );
@@ -411,6 +439,10 @@ class WC_Product_Data_Store_CPT extends WC_Data_Store_WP implements WC_Object_Da
 			->get( DownloadPermissionsAdjuster::class )
 			->maybe_schedule_adjust_download_permissions( $product );
 
+		// Set after the steps above, so their hooks see the same changes as before the date was synced.
+		if ( null !== $post_modified_gmt ) {
+			$product->set_date_modified( $this->string_to_timestamp( $post_modified_gmt ) );
+		}
 		$product->apply_changes();
 
 		// phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment
@@ -1067,8 +1099,14 @@ class WC_Product_Data_Store_CPT extends WC_Data_Store_WP implements WC_Object_Da
 		if ( $force || array_key_exists( 'category_ids', $changes ) ) {
 			$categories = $product->get_category_ids( 'edit' );
 
-			if ( empty( $categories ) && get_option( 'default_product_cat', 0 ) ) {
-				$categories = array( get_option( 'default_product_cat', 0 ) );
+			if ( empty( $categories ) ) {
+				$default_category_id = (int) get_option( 'default_product_cat', 0 );
+
+				// WordPress skips term IDs that no longer exist, so only a stored default goes on the object.
+				if ( $default_category_id && term_exists( $default_category_id, 'product_cat' ) ) {
+					$categories = array( $default_category_id );
+					$product->set_category_ids( $categories );
+				}
 			}
 
 			wp_set_post_terms( $product->get_id(), $categories, 'product_cat', false );
