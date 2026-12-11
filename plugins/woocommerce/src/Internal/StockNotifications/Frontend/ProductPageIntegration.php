@@ -29,11 +29,18 @@ class ProductPageIntegration {
 	private const SCRIPT_MODULE = 'woocommerce/back-in-stock-form';
 
 	/**
-	 * Runtime cache for preventing double rendering.
+	 * Products a classic add-to-cart form rendered the form for, so the Add to Cart + Options block adds no second one.
 	 *
 	 * @var array<int, bool>
 	 */
 	private array $rendered = array();
+
+	/**
+	 * IDs from the template that a form on the page already uses.
+	 *
+	 * @var array<string, bool>
+	 */
+	private array $printed_ids = array();
 
 	/**
 	 * The eligibility service instance.
@@ -85,6 +92,12 @@ class ProductPageIntegration {
 			return;
 		}
 
+		// Each classic add-to-cart form gets its own form. Inside the simple product hook, that hook renders it
+		// after the template, whether or not the template printed an add-to-cart form.
+		if ( 'woocommerce_simple_add_to_cart' !== current_action() && doing_action( 'woocommerce_simple_add_to_cart' ) ) {
+			return;
+		}
+
 		global $product;
 		if ( ! is_a( $product, 'WC_Product' ) || ! $this->should_render_form( $product ) ) {
 			return;
@@ -111,7 +124,7 @@ class ProductPageIntegration {
 
 		// Only the block for the product being viewed, not those in related products, upsells or other products' Single Product blocks.
 		$product = $product_id && get_queried_object_id() === $product_id ? wc_get_product( $product_id ) : null;
-		if ( '' === $block_content || ! $product || ! $this->should_render_form( $product ) ) {
+		if ( '' === $block_content || ! $product || isset( $this->rendered[ $product_id ] ) || ! $this->should_render_form( $product ) ) {
 			return $block_content;
 		}
 
@@ -208,7 +221,6 @@ class ProductPageIntegration {
 	private function should_render_form( WC_Product $product ): bool {
 		return Config::allows_signups()
 			&& is_product()
-			&& ! isset( $this->rendered[ $product->get_id() ] )
 			// A variable product is checked per variation, any other product must be out of stock.
 			&& ( $product->is_type( 'variable' ) || ! $this->eligibility_service->is_stock_status_eligible( $product->get_stock_status() ) )
 			&& $this->eligibility_service->is_product_eligible( $product )
@@ -419,13 +431,45 @@ class ProductPageIntegration {
 			'is_visible'       => $is_visible,
 		);
 
-		// Added to the rendered markup, so template overrides get it too.
+		// Changed in the rendered markup, so template overrides get it too.
 		$html = new \WP_HTML_Tag_Processor( wc_get_template_html( 'single-product/back-in-stock-form.php', $args ) );
-		if ( $signed_up_variation_ids && $html->next_tag( array( 'class_name' => 'wc_bis_form' ) ) ) {
-			$html->set_attribute( 'data-bis-signed-up-variations', (string) wp_json_encode( $signed_up_variation_ids ) );
+		$ids  = array();
+		while ( $html->next_tag() ) {
+			if ( $signed_up_variation_ids && $html->has_class( 'wc_bis_form' ) ) {
+				$html->set_attribute( 'data-bis-signed-up-variations', (string) wp_json_encode( $signed_up_variation_ids ) );
+			}
+
+			// A page can show a form per add-to-cart form, so an ID an earlier form used, and the references to it, get a suffix.
+			foreach ( array( 'id', 'for', 'aria-labelledby' ) as $attribute ) {
+				$value = $html->get_attribute( $attribute );
+				if ( ! is_string( $value ) || false === strpos( $value, 'wc_bis_' ) ) {
+					continue;
+				}
+
+				$tokens = preg_split( '/\s+/', trim( $value ) );
+				if ( ! is_array( $tokens ) ) {
+					continue;
+				}
+
+				$changed = false;
+				foreach ( $tokens as $index => $token ) {
+					if ( 0 === strpos( $token, 'wc_bis_' ) ) {
+						$ids[ $token ]    = $ids[ $token ] ?? ( isset( $this->printed_ids[ $token ] ) ? wp_unique_id( $token . '_' ) : $token );
+						$changed          = $changed || $ids[ $token ] !== $token;
+						$tokens[ $index ] = $ids[ $token ];
+					}
+				}
+
+				// Left as is unless an ID changed, so a page with one form gets the template's markup untouched.
+				if ( $changed ) {
+					$html->set_attribute( $attribute, implode( ' ', $tokens ) );
+				}
+			}
 		}
 
-		echo $html->get_updated_html(); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Template markup, the attribute is escaped by the tag processor.
+		$this->printed_ids += array_fill_keys( array_keys( $ids ), true );
+
+		echo $html->get_updated_html(); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Template markup, the attributes are escaped by the tag processor.
 	}
 
 	/**

@@ -211,6 +211,45 @@ class ProductPageIntegrationTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should render a form with unique IDs after each add-to-cart form of a variable product.
+	 */
+	public function test_form_is_rendered_after_each_variable_add_to_cart_form(): void {
+		wp_set_current_user( 0 ); // Guests get the email field and its label.
+		$product_id = $this->create_and_visit_variable_product();
+
+		ob_start();
+		woocommerce_template_single_add_to_cart();
+		woocommerce_template_single_add_to_cart();
+		$markup = ob_get_clean();
+
+		$this->assertSame( 2, substr_count( $markup, 'class="wc_bis_form"' ) );
+		$first_form = strpos( $markup, 'class="wc_bis_form"' );
+		$this->assertLessThan( $first_form, strpos( $markup, 'class="variations_form' ) );
+		$this->assertLessThan( strrpos( $markup, 'class="variations_form' ), $first_form );
+
+		preg_match_all( '/\sid="(wc_bis_(?:form_heading|email)_[^"]+)"/', $markup, $ids );
+		preg_match_all( '/\s(?:aria-labelledby|for)="(wc_bis_(?:form_heading|email)_[^"]+)"/', $markup, $references );
+		$this->assertSame( "wc_bis_form_heading_{$product_id}", $ids[1][0], 'The first form should keep the template IDs.' );
+		$this->assertCount( 4, array_unique( $ids[1] ) );
+		$this->assertSame( $ids[1], $references[1] );
+	}
+
+	/**
+	 * @testdox Should render one form per add-to-cart form of a simple product.
+	 */
+	public function test_form_is_rendered_once_per_simple_add_to_cart_form(): void {
+		$this->create_and_visit_out_of_stock_simple_product();
+		// Make the template print its add-to-cart form, which fires both render hooks.
+		add_filter( 'woocommerce_product_is_in_stock', '__return_true' );
+
+		ob_start();
+		woocommerce_template_single_add_to_cart();
+		woocommerce_template_single_add_to_cart();
+
+		$this->assertSame( 2, substr_count( ob_get_clean(), 'class="wc_bis_form"' ) );
+	}
+
+	/**
 	 * @testdox Should render a visible form for an out of stock simple product after the Add to Cart + Options block.
 	 */
 	public function test_form_is_rendered_for_simple_product_after_add_to_cart_with_options_block(): void {
