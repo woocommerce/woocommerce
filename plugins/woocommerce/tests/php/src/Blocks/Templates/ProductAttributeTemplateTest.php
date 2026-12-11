@@ -55,10 +55,10 @@ class ProductAttributeTemplateTest extends WC_Unit_Test_Case {
 	/**
 	 * @testdox Should use Product Catalog content when the editor reads the plugin attribute file.
 	 */
-	public function test_pre_get_block_file_template_uses_catalog_content(): void {
+	public function test_get_block_file_template_uses_catalog_content(): void {
 		$template = $this->plugin_attribute_template( 'Attribute file content' );
 
-		$result = $this->sut->handle_pre_get_block_file_template(
+		$result = $this->sut->handle_get_block_file_template(
 			$template,
 			get_stylesheet() . '//' . ProductAttributeTemplate::SLUG,
 			'wp_template'
@@ -87,7 +87,7 @@ class ProductAttributeTemplateTest extends WC_Unit_Test_Case {
 		$this->create_attribute_template( 'Saved attribute template' );
 		$template = $this->plugin_attribute_template( 'Attribute file content' );
 
-		$file  = $this->sut->handle_pre_get_block_file_template(
+		$file  = $this->sut->handle_get_block_file_template(
 			$template,
 			get_stylesheet() . '//' . ProductAttributeTemplate::SLUG,
 			'wp_template'
