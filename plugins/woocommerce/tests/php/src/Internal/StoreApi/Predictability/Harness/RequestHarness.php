@@ -201,7 +201,7 @@ class RequestHarness {
 	 */
 	public function add_site_code( callable $code ): int {
 		$this->site_code[] = $code;
-		return count( $this->site_code ) - 1;
+		return (int) array_key_last( $this->site_code );
 	}
 
 	/**
