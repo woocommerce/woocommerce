@@ -122,17 +122,25 @@ class ProductAttributeTemplate extends AbstractTemplateWithFallback {
 		}
 
 		$slug = explode( '//', $id, 2 )[1] ?? '';
-		if ( self::SLUG !== $slug ) {
+		if ( self::SLUG !== $slug || 'plugin' !== $template->source || $this->has_dedicated_template() ) {
 			return $template;
 		}
 
-		return $this->with_catalog_content( $template );
+		$catalog = $this->get_catalog_template();
+		if ( ! $catalog instanceof \WP_Block_Template || '' === $catalog->content ) {
+			return $template;
+		}
+
+		$resolved          = clone $template;
+		$resolved->content = $catalog->content;
+
+		return $resolved;
 	}
 
 	/**
 	 * Use Product Catalog content for the plugin attribute template in template queries.
 	 *
-	 * The Site Editor lists and resolves this template from the query, separate from the file read above.
+	 * The Site Editor lists this template with Product Catalog, so that catalog is reused instead of querying again.
 	 *
 	 * @internal
 	 *
@@ -148,36 +156,33 @@ class ProductAttributeTemplate extends AbstractTemplateWithFallback {
 		}
 
 		foreach ( $templates as $index => $template ) {
-			if ( $template instanceof \WP_Block_Template && self::SLUG === $template->slug ) {
-				$templates[ $index ] = $this->with_catalog_content( $template );
+			if (
+				$template instanceof \WP_Block_Template &&
+				self::SLUG === $template->slug &&
+				'plugin' === $template->source &&
+				! $this->has_dedicated_template()
+			) {
+				$catalog = null;
+				foreach ( $templates as $candidate ) {
+					if ( $candidate instanceof \WP_Block_Template && $this->fallback_template === $candidate->slug ) {
+						$catalog = $candidate;
+						break;
+					}
+				}
+				if ( ! $catalog instanceof \WP_Block_Template ) {
+					$catalog = $this->get_catalog_template();
+				}
+				if ( ! $catalog instanceof \WP_Block_Template || '' === $catalog->content ) {
+					continue;
+				}
+
+				$resolved            = clone $template;
+				$resolved->content   = $catalog->content;
+				$templates[ $index ] = $resolved;
 			}
 		}
 
 		return $templates;
-	}
-
-	/**
-	 * Copy the resolved Product Catalog content onto the plugin attribute template.
-	 *
-	 * The attribute id and title stay, so the Site Editor still opens Products by Attribute.
-	 *
-	 * @param \WP_Block_Template $template Attribute template.
-	 * @return \WP_Block_Template
-	 */
-	private function with_catalog_content( \WP_Block_Template $template ): \WP_Block_Template {
-		if ( 'plugin' !== $template->source || $this->has_dedicated_template() ) {
-			return $template;
-		}
-
-		$catalog = $this->get_catalog_template();
-		if ( ! $catalog instanceof \WP_Block_Template || '' === $catalog->content ) {
-			return $template;
-		}
-
-		$resolved          = clone $template;
-		$resolved->content = $catalog->content;
-
-		return $resolved;
 	}
 
 	/**
