@@ -77,11 +77,24 @@ class ProductAttributeTemplateTest extends WC_Unit_Test_Case {
 	public function test_get_block_template_uses_saved_catalog_content(): void {
 		$this->save_block_template( ProductCatalogTemplate::SLUG, self::CATALOG_MARKER );
 
-		$result = get_block_template( get_stylesheet() . '//' . ProductAttributeTemplate::SLUG, 'wp_template' );
+		$result  = get_block_template( get_stylesheet() . '//' . ProductAttributeTemplate::SLUG, 'wp_template' );
+		$catalog = get_block_template( get_stylesheet() . '//' . ProductCatalogTemplate::SLUG, 'wp_template' );
 
 		$this->assertInstanceOf( \WP_Block_Template::class, $result, 'Products by Attribute should resolve.' );
+		$this->assertInstanceOf( \WP_Block_Template::class, $catalog, 'Product Catalog should resolve.' );
 		$this->assertSame( ProductAttributeTemplate::SLUG, $result->slug, 'The attribute template should keep its slug.' );
 		$this->assertStringContainsString( self::CATALOG_MARKER, $result->content, 'Opening Products by Attribute should show the saved Product Catalog.' );
+		$this->assertSame( $catalog->source, $result->source, 'Products by Attribute should use the Product Catalog source.' );
+		$this->assertSame(
+			isset( $catalog->origin ) ? $catalog->origin : null,
+			isset( $result->origin ) ? $result->origin : null,
+			'Products by Attribute should use the Product Catalog origin.'
+		);
+		$this->assertSame(
+			! empty( $catalog->has_theme_file ),
+			! empty( $result->has_theme_file ),
+			'Products by Attribute should use the Product Catalog theme file flag.'
+		);
 	}
 
 	/**
@@ -99,6 +112,17 @@ class ProductAttributeTemplateTest extends WC_Unit_Test_Case {
 		$this->assertSame( ProductAttributeTemplate::SLUG, $attribute->slug, 'The attribute template should keep its slug.' );
 		$this->assertStringContainsString( self::CATALOG_MARKER, $catalog->content, 'The saved Product Catalog should be the one listed.' );
 		$this->assertSame( $catalog->content, $attribute->content, 'The template list should show the saved Product Catalog on Products by Attribute.' );
+		$this->assertSame( $catalog->source, $attribute->source, 'Products by Attribute should use the Product Catalog source.' );
+		$this->assertSame(
+			isset( $catalog->origin ) ? $catalog->origin : null,
+			isset( $attribute->origin ) ? $attribute->origin : null,
+			'Products by Attribute should use the Product Catalog origin.'
+		);
+		$this->assertSame(
+			! empty( $catalog->has_theme_file ),
+			! empty( $attribute->has_theme_file ),
+			'Products by Attribute should use the Product Catalog theme file flag.'
+		);
 	}
 
 	/**

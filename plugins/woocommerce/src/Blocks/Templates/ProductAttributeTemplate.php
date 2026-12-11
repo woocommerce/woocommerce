@@ -131,10 +131,7 @@ class ProductAttributeTemplate extends AbstractTemplateWithFallback {
 			return $template;
 		}
 
-		$resolved          = clone $template;
-		$resolved->content = $catalog->content;
-
-		return $resolved;
+		return $this->copy_catalog_into( $template, $catalog );
 	}
 
 	/**
@@ -176,13 +173,32 @@ class ProductAttributeTemplate extends AbstractTemplateWithFallback {
 					continue;
 				}
 
-				$resolved            = clone $template;
-				$resolved->content   = $catalog->content;
-				$templates[ $index ] = $resolved;
+				$templates[ $index ] = $this->copy_catalog_into( $template, $catalog );
 			}
 		}
 
 		return $templates;
+	}
+
+	/**
+	 * Copy Product Catalog content and the fields the editor uses to name its author.
+	 *
+	 * A theme catalog then shows the theme name instead of WooCommerce.
+	 *
+	 * @param \WP_Block_Template $template Attribute template.
+	 * @param \WP_Block_Template $catalog  Product Catalog template.
+	 * @return \WP_Block_Template
+	 */
+	private function copy_catalog_into( \WP_Block_Template $template, \WP_Block_Template $catalog ): \WP_Block_Template {
+		$catalog_vars             = get_object_vars( $catalog );
+		$origin                   = $catalog_vars['origin'] ?? null;
+		$resolved                 = clone $template;
+		$resolved->content        = $catalog->content;
+		$resolved->source         = $catalog->source;
+		$resolved->origin         = is_string( $origin ) ? $origin : null;
+		$resolved->has_theme_file = ! empty( $catalog_vars['has_theme_file'] );
+
+		return $resolved;
 	}
 
 	/**
