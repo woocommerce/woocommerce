@@ -28,6 +28,7 @@ class Patterns extends AbstractRoute {
 	 * @return string
 	 */
 	public function get_path() {
+		wc_deprecated_function( __METHOD__, '11.5.0' );
 		return self::get_path_regex();
 	}
 
@@ -37,6 +38,7 @@ class Patterns extends AbstractRoute {
 	 * @return string
 	 */
 	public static function get_path_regex() {
+		wc_deprecated_function( __METHOD__, '11.5.0' );
 		return '/patterns';
 	}
 
@@ -46,6 +48,7 @@ class Patterns extends AbstractRoute {
 	 * @return array An array of endpoints.
 	 */
 	public function get_args() {
+		wc_deprecated_function( __METHOD__, '11.5.0' );
 		return array(
 			array(
 				'methods'             => \WP_REST_Server::READABLE,
@@ -68,7 +71,8 @@ class Patterns extends AbstractRoute {
 	 *
 	 * @return \WP_REST_Response|\WP_Error
 	 */
-	protected function get_route_response( \WP_REST_Request $request ) {
+	protected function get_route_response( \WP_REST_Request $request ) { // phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter.Found -- deprecated stub
+		wc_deprecated_function( __METHOD__, '11.5.0' );
 		return rest_ensure_response(
 			array(
 				'success' => true,
@@ -83,7 +87,8 @@ class Patterns extends AbstractRoute {
 	 *
 	 * @return \WP_REST_Response|\WP_Error
 	 */
-	protected function get_route_post_response( \WP_REST_Request $request ) {
+	protected function get_route_post_response( \WP_REST_Request $request ) { // phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter.Found -- deprecated stub
+		wc_deprecated_function( __METHOD__, '11.5.0' );
 		return rest_ensure_response(
 			array(
 				'success' => true,

@@ -29,6 +29,7 @@ class PatternsSchema extends AbstractSchema {
 	 * @return array
 	 */
 	public function get_properties() {
+		wc_deprecated_function( __METHOD__, '11.5.0' );
 		return array();
 	}
 
@@ -39,7 +40,8 @@ class PatternsSchema extends AbstractSchema {
 	 *
 	 * @return array
 	 */
-	public function get_item_response( $item ) {
+	public function get_item_response( $item ) { // phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter.Found -- deprecated stub
+		wc_deprecated_function( __METHOD__, '11.5.0' );
 		return [
 			'success' => true,
 		];
