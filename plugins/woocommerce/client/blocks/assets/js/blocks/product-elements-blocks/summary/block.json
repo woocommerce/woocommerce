@@ -34,10 +34,18 @@
 		"interactivity": {
 			"clientNavigation": true
 		},
+		"__experimentalStyle": {
+			"spacing": {
+				"margin": {
+					"bottom": "12px"
+				}
+			}
+		},
 		"color": {
 			"text": true,
 			"background": true,
-			"link": true
+			"link": true,
+			"gradients": true
 		},
 		"spacing": {
 			"margin": true,
@@ -55,6 +63,18 @@
 			"__experimentalLetterSpacing": true,
 			"__experimentalDefaultControls": {
 				"fontSize": true
+			}
+		},
+		"__experimentalBorder": {
+			"color": true,
+			"radius": true,
+			"style": true,
+			"width": true,
+			"__experimentalDefaultControls": {
+				"color": true,
+				"radius": true,
+				"style": true,
+				"width": true
 			}
 		}
 	},

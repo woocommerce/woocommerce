@@ -71,7 +71,9 @@ const Block = ( props: BlockProps ): JSX.Element | null => {
 		product: productEntity,
 		isAdmin,
 	} );
-	const styleProps = useStyleProps( props );
+	// In the editor, the block wrapper is the styled summary element, as on
+	// the store, so the content inside it gets no classes or styles of its own.
+	const styleProps = useStyleProps( isAdmin ? {} : props );
 
 	// The attributes of this block have been updated. There's migration
 	// implemented with Deprecation API but it doesn't have an effect
@@ -97,7 +99,10 @@ const Block = ( props: BlockProps ): JSX.Element | null => {
 	const source = product ? getSource( product, showDescriptionIfEmpty ) : '';
 	const maxLength = summaryLength || Infinity;
 
-	const summaryClassName = 'wc-block-components-product-summary';
+	const summaryClassName = isAdmin
+		? undefined
+		: 'wc-block-components-product-summary';
+	const ownClassName = isAdmin ? undefined : className;
 
 	if ( isDescendentOfSingleProductTemplate ) {
 		return (
@@ -115,7 +120,7 @@ const Block = ( props: BlockProps ): JSX.Element | null => {
 	if ( ! product ) {
 		return (
 			<div
-				className={ clsx( className, summaryClassName, {
+				className={ clsx( ownClassName, summaryClassName, {
 					'wp-block-woocommerce-product-summary':
 						isDescendantOfAllProducts,
 					[ `${ parentClassName }__product-summary` ]:
@@ -137,7 +142,7 @@ const Block = ( props: BlockProps ): JSX.Element | null => {
 		<>
 			<Summary
 				className={ clsx(
-					className,
+					ownClassName,
 					styleProps.className,
 					summaryClassName,
 					{
