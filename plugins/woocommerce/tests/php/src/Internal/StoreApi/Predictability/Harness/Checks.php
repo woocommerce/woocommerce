@@ -87,8 +87,8 @@ class Checks {
 
 	/**
 	 * The trace check: every hook a traced request fired, and every setting it read, is known for the request's route,
-	 * or for a change, its kind. A traced request whose route handler ran loaded the cart from storage, unless it is a
-	 * later part of a batch.
+	 * or for a change, its kind. In each traced request, the first request or batch part whose route handler ran loaded the
+	 * cart from storage.
 	 *
 	 * @param TraceRecorder $recorder Recorder holding the trace.
 	 * @return string[]
@@ -135,7 +135,9 @@ class Checks {
 		}
 
 		foreach ( $recorder->requests as $request ) {
-			if ( ! empty( $request['ran'][0] ) && empty( $request['loaded'][0] ) ) {
+			// The first request or batch part whose handler runs loads the cart; later parts find it loaded.
+			$first = array_filter( array_keys( $request['ran'] ), fn( $index ) => $index >= 0 );
+			if ( $first && empty( $request['loaded'][ min( $first ) ] ) ) {
 				$messages[] = sprintf(
 					"The request \"%s\" (%s) for the cart \"%s\" ran its route handler without loading the cart from storage: woocommerce_load_cart_from_session did not fire.\n  The trace would miss the hooks of the cart load. Update tests/php/src/Internal/StoreApi/Predictability/Harness/RequestHarness.php to the way WooCommerce now loads the session and the cart.",
 					$request['label'],
@@ -161,8 +163,9 @@ class Checks {
 		$traced = array();
 		foreach ( $exchanges as $exchange ) {
 			$dispatched = $exchange['response']['dispatched'] ?? array();
-			if ( $this->reaches_operation( $dispatched[0] ?? false, $exchange['response']['body'] ?? null ) ) {
-				$traced[ Routes::identify( $exchange['path'] ) ][ strtoupper( $exchange['method'] ) ] = true;
+			$route      = Routes::identify( $exchange['path'] );
+			if ( $this->reaches_operation( $dispatched[ 'batch' === $route ? -1 : 0 ] ?? false, $exchange['response']['body'] ?? null ) ) {
+				$traced[ $route ][ strtoupper( $exchange['method'] ) ] = true;
 			}
 			foreach ( $exchange['body']['requests'] ?? array() as $index => $part ) {
 				if ( $this->reaches_operation( $dispatched[ $index ] ?? false, $exchange['response']['body']['responses'][ $index ]['body'] ?? null ) ) {

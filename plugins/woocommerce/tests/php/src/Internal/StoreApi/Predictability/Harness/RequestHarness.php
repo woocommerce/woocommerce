@@ -241,8 +241,8 @@ class RequestHarness {
 	 * @param array      $options Optional: "label" and "kind" for the trace, "parts" with each batch part's kind, and
 	 *                            "after", called once the response is served and before the request ends.
 	 * @return array{status: int, headers: array, body: mixed, dispatched: array<int, bool>} When the requests are
-	 *         traced, "dispatched" holds true for the request, or each batch part by index, that WordPress handed to its
-	 *         route's handler; otherwise it is empty.
+	 *         traced, "dispatched" holds true, by index, for what WordPress handed to its route's handler: 0 for the
+	 *         request, or for a batch -1 for the batch request and each part's index from 0; otherwise it is empty.
 	 */
 	public function request( string $method, string $path, ?array $body = null, array $options = array() ): array {
 		$route = '/wc/store/v1' . $path;

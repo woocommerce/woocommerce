@@ -202,6 +202,54 @@ class CheckFailuresTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox The route check counts a batch part only when WordPress hands it to its route's handler, not when it dispatches the batch: a first part WordPress rejects does not count, and a later part that fails in its operation does.
+	 */
+	public function test_route_check_counts_a_batch_part_only_when_its_handler_runs(): void {
+		$recorder = new TraceRecorder( new SourceScanner() );
+		$harness  = new RequestHarness( $recorder );
+		$harness->begin();
+		try {
+			$harness->new_client( 'cookie', 0, 'probe' );
+			$harness->request( 'GET', '/cart' );
+			$body     = array(
+				'requests' => array(
+					array(
+						'method' => 'POST',
+						'path'   => '/wc/store/v1/cart/select-shipping-rate',
+						'body'   => array( 'package_id' => 0 ),
+					),
+					array(
+						'method' => 'POST',
+						'path'   => '/wc/store/v1/cart/apply-coupon',
+						'body'   => array( 'code' => 'nope' ),
+					),
+				),
+			);
+			$response = $harness->request( 'POST', '/batch', $body, array( 'parts' => array( null, null ) ) );
+		} finally {
+			$harness->end();
+		}
+		$registered = array(
+			'batch'                     => array( array( 'POST' ) ),
+			'cart/apply-coupon'         => array( array( 'POST' ) ),
+			'cart/select-shipping-rate' => array( array( 'POST' ) ),
+		);
+		$exchange   = array(
+			'method'   => 'POST',
+			'path'     => '/batch',
+			'body'     => $body,
+			'response' => $response,
+		);
+
+		$messages = $this->checks()->routes( $registered, array( $exchange ) );
+
+		$this->assertSame( 'rest_missing_callback_param', $response['body']['responses'][0]['body']['code'] ?? null, 'WordPress rejects the first part before its handler.' );
+		$this->assertSame( 'woocommerce_rest_cart_coupon_error', $response['body']['responses'][1]['body']['code'] ?? null, 'The second part fails in its operation.' );
+		$this->assertCount( 1, $messages, implode( "\n", $messages ) );
+		$this->message_about( $messages, '"cart/select-shipping-rate" for POST' );
+	}
+
+	/**
 	 * @testdox The static check fails on a filter on a branch no traced cart takes, naming the filter, the function and where it ran.
 	 */
 	public function test_static_check_names_a_hook_on_a_branch_no_traced_cart_takes(): void {

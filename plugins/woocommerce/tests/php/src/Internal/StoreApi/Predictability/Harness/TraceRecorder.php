@@ -61,7 +61,9 @@ class TraceRecorder {
 	public $reached = array();
 
 	/**
-	 * Traced requests: each with its label, cart, route, whether a route handler ran and whether the cart loaded.
+	 * Traced requests: each with its label, cart, route, and in "ran" and "loaded", by index, where WordPress handed
+	 * the request to its route's handler and where the cart loaded. The index is 0 for a request; for a batch, -1 is
+	 * the batch request itself and each part has its own index from 0.
 	 *
 	 * @var array
 	 */
@@ -160,7 +162,7 @@ class TraceRecorder {
 			$this->follow_batch( $hook, $args );
 		}
 		$this->hooks[ $this->current ][ $hook ] = true;
-		$part                                   = max( 0, $this->part );
+		$part                                   = 'batch' === $this->request['route'] ? $this->part : 0;
 		if ( 'rest_dispatch_request' === $hook ) {
 			$this->request['ran'][ $part ] = true;
 		}
