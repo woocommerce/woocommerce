@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Keep the standard trash action for items that are not emails, such as media, while the email editor is open.
