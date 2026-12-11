@@ -356,7 +356,7 @@ class TracedCarts {
 	 *
 	 * Each request is a list: label, method, path, body (an array, or a callable that receives the last cart and
 	 * returns the body), and options: "kind", "parts" (the kind of each batch part), "between" (code run before the
-	 * request, outside it), "fails" (the request is meant to fail; every other change of a kind must succeed),
+	 * request, outside it), "fails" (the request is meant to fail; every other request must succeed),
 	 * "creates" (a name for the line the request adds) and "grows" (the name of the line an add grows, needed where the
 	 * cart holds several lines of the posted product).
 	 *
@@ -776,10 +776,9 @@ class TracedCarts {
 						'POST',
 						'/cart/select-shipping-rate',
 						function ( array $cart ) {
-							$rate = $cart['shipping_rates'][0]['shipping_rates'][0]['rate_id'] ?? 'flat_rate:1';
 							return array(
 								'package_id' => 0,
-								'rate_id'    => $rate,
+								'rate_id'    => $cart['shipping_rates'][0]['shipping_rates'][0]['rate_id'] ?? null,
 							);
 						},
 					),
@@ -805,7 +804,7 @@ class TracedCarts {
 					),
 					array( 'remove a line with a coupon and shipping', 'POST', '/cart/remove-item', $remove( $managed ), array( 'kind' => 'remove' ) ),
 					array( 'remove the coupon', 'POST', '/cart/remove-coupon', array( 'code' => $this->coupon ) ),
-					array( 'apply a coupon that does not exist (fails)', 'POST', '/cart/apply-coupon', array( 'code' => 'nope' ) ),
+					array( 'apply a coupon that does not exist (fails)', 'POST', '/cart/apply-coupon', array( 'code' => 'nope' ), array( 'fails' => true ) ),
 					array( 'list the coupons', 'GET', '/cart/coupons', null ),
 					array( 'add a coupon', 'POST', '/cart/coupons', array( 'code' => $this->coupon ) ),
 					array( 'read a coupon', 'GET', '/cart/coupons/' . $this->coupon, null ),
@@ -855,6 +854,7 @@ class TracedCarts {
 							'namespace' => 'nope',
 							'data'      => array(),
 						),
+						array( 'fails' => true ),
 					),
 					array( 'read the cart', 'GET', '/cart', null ),
 					array(

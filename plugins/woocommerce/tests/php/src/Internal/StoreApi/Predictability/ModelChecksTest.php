@@ -18,7 +18,7 @@ use Automattic\WooCommerce\Tests\Internal\StoreApi\Predictability\Harness\Traced
 class ModelChecksTest extends \WC_Unit_Test_Case {
 
 	/**
-	 * @testdox The traced carts are served in a process of their own, and no traced request ends in a server error.
+	 * @testdox The traced carts are served in a process of their own; no traced request ends in a server error, and only a request marked to fail fails.
 	 * @runInSeparateProcess
 	 * @preserveGlobalState disabled
 	 *
@@ -29,7 +29,7 @@ class ModelChecksTest extends \WC_Unit_Test_Case {
 		$errors = array();
 		foreach ( $run->exchanges as $exchange ) {
 			$statuses = array_merge( array( $exchange['response']['status'] ), array_column( $exchange['response']['body']['responses'] ?? array(), 'status' ) );
-			if ( max( $statuses ) >= 500 ) {
+			if ( max( $statuses ) >= 500 || ( max( $statuses ) >= 400 && ! $exchange['fails'] ) ) {
 				$errors[] = sprintf( '%s / %s: %s', $exchange['cart'], $exchange['label'], wp_json_encode( $exchange['response']['body'] ) );
 			}
 		}
@@ -91,7 +91,7 @@ class ModelChecksTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Each change of each kind, alone and inside a batch, adds above a product's maximum and adds of a variation for any size posted by the attribute label included, returns the line values the model's formulas compute from the previous response, the posted change and the posted product's data; only a change meant to fail fails, and it changes no line.
+	 * @testdox Each change of each kind, alone and inside a batch, adds above a product's maximum and adds of a variation for any size posted by the attribute label included, returns the line values the model's formulas compute from the previous response, the posted change and the posted product's data; a change that fails changes no line.
 	 * @depends test_serves_the_traced_carts
 	 *
 	 * @param array $traced The traced run.
@@ -118,9 +118,6 @@ class ModelChecksTest extends \WC_Unit_Test_Case {
 			foreach ( $changes as list( $kind, $request, $status, $body ) ) {
 				$after = isset( $body['items'] ) ? $body : ( $body['data']['cart'] ?? null );
 				if ( $status >= 400 ) {
-					if ( ! $exchange['fails'] ) {
-						$mismatches[] = sprintf( '%s / %s: the %s failed with %d, and only a request marked "fails" may fail.', $exchange['cart'], $exchange['label'], $kind, $status );
-					}
 					if ( $after && $this->lines( $after ) !== $this->lines( $before ) ) {
 						$mismatches[] = sprintf( '%s / %s: a failed %s changed the lines.', $exchange['cart'], $exchange['label'], $kind );
 					}
