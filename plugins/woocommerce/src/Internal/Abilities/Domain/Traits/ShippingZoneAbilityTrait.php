@@ -60,18 +60,19 @@ trait ShippingZoneAbilityTrait {
 	}
 
 	/**
-	 * Get the error for a write while shipping is turned off, when checkout would offer none of what it saves.
+	 * Get the error for a write while shipping is turned off, as the REST shipping endpoints refuse then too.
 	 *
+	 * @param string|null $message Message for a write whose purpose the default, which suggests turning shipping on, does not fit.
 	 * @return \WP_Error|null
 	 */
-	private static function get_shipping_disabled_error(): ?\WP_Error {
+	private static function get_shipping_disabled_error( ?string $message = null ): ?\WP_Error {
 		if ( wc_shipping_enabled() ) {
 			return null;
 		}
 
 		return new \WP_Error(
 			'woocommerce_ability_shipping_disabled',
-			__( 'Shipping is turned off, so checkout would offer no shipping method. Turn it on under WooCommerce > Settings > General > Shipping location(s) first.', 'woocommerce' ),
+			$message ?? __( 'Shipping is turned off, so checkout would offer no shipping method. Turn it on under WooCommerce > Settings > General > Shipping location(s) first.', 'woocommerce' ),
 			array( 'status' => 400 )
 		);
 	}

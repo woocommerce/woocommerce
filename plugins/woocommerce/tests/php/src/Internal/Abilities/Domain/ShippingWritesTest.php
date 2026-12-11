@@ -809,6 +809,7 @@ class ShippingWritesTest extends \WC_Unit_Test_Case {
 			$this->assertWPError( $result );
 			$this->assertSame( 'woocommerce_ability_shipping_disabled', $result->get_error_code() );
 		}
+		$this->assertStringNotContainsString( 'Turn it on', $results[3]->get_error_message(), 'A delete should not suggest turning shipping on for the whole store.' );
 		$this->assertCount( $zone_count, \WC_Shipping_Zones::get_zones(), 'No zone should be created.' );
 		$this->assertCount( 1, ( new \WC_Shipping_Zone( 0 ) )->get_shipping_methods(), 'No method should be added or removed.' );
 		$this->assertFalse( get_option( "woocommerce_flat_rate_{$instance_id}_settings" ), 'The flat rate settings should stay untouched.' );
