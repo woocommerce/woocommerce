@@ -3,7 +3,6 @@ declare( strict_types = 1 );
 
 namespace Automattic\WooCommerce\Tests\Blocks\Templates;
 
-use Automattic\WooCommerce\Blocks\BlockTemplatesRegistry;
 use Automattic\WooCommerce\Blocks\Templates\ProductAttributeTemplate;
 use Automattic\WooCommerce\Blocks\Templates\ProductCatalogTemplate;
 use WC_Unit_Test_Case;
@@ -38,7 +37,7 @@ class ProductAttributeTemplateTest extends WC_Unit_Test_Case {
 	private $original_theme;
 
 	/**
-	 * Set up a block theme so Product Catalog can resolve.
+	 * Set up a block theme and the Products by Attribute plugin template.
 	 */
 	public function setUp(): void {
 		parent::setUp();
@@ -46,29 +45,39 @@ class ProductAttributeTemplateTest extends WC_Unit_Test_Case {
 		$this->original_theme = get_stylesheet();
 		switch_theme( 'twentytwentytwo' );
 
-		$registry = wc_get_container()->get( BlockTemplatesRegistry::class );
-		if ( ! \WP_Block_Templates_Registry::get_instance()->is_registered( 'woocommerce//' . ProductCatalogTemplate::SLUG ) ) {
-			$registry->init();
-		}
+		$this->sut = new ProductAttributeTemplate();
+		$this->sut->init();
 
-		$this->sut = $registry->get_template( ProductAttributeTemplate::SLUG );
-
-		// WP_UnitTestCase restores the hook snapshot from parent::setUp() on tearDown.
-		// Filters this registry added after that snapshot are gone on the next test, so attach them again.
-		if ( false === has_filter( 'get_block_templates', array( $this->sut, 'handle_get_block_templates' ) ) ) {
-			$this->sut->init();
-		}
+		// Drop templates an earlier test registered, then register only this one.
+		$this->clear_registered_templates();
+		register_block_template(
+			'woocommerce//' . ProductAttributeTemplate::SLUG,
+			array(
+				'title'       => $this->sut->get_template_title(),
+				'description' => $this->sut->get_template_description(),
+			)
+		);
 	}
 
 	/**
-	 * Restore the theme. Template posts roll back with the test transaction.
+	 * Restore the theme and clear plugin templates. Template posts roll back with the test transaction.
 	 */
 	public function tearDown(): void {
 		try {
+			$this->clear_registered_templates();
 			switch_theme( $this->original_theme );
 		} finally {
 			parent::tearDown();
 		}
+	}
+
+	/**
+	 * Empty the plugin template registry.
+	 */
+	private function clear_registered_templates(): void {
+		$property = new \ReflectionProperty( \WP_Block_Templates_Registry::class, 'registered_templates' );
+		$property->setAccessible( true );
+		$property->setValue( \WP_Block_Templates_Registry::get_instance(), array() );
 	}
 
 	/**
