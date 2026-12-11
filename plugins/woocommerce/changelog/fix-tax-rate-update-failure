@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Return an error from the tax-rate-update ability when the rate can't be saved, instead of reporting success.

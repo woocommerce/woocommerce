@@ -43,6 +43,20 @@ describe( 'SessionManager', () => {
 		jest.useRealTimers();
 	} );
 
+	it( 'rewrites a live session cookie as Lax on the next page view, so a link from another site sends it', () => {
+		document.cookie = `woocommerceanalytics_session=${ encodeURIComponent(
+			JSON.stringify( { session_id: 'd58f2527-b6a6-47e3-a27e-95a574a616de', landing_page: 'shop' } )
+		) }; path=/; secure; samesite=strict`;
+		const setCookie = jest.spyOn( Document.prototype, 'cookie', 'set' );
+
+		startPageView();
+
+		expect( setCookie ).toHaveBeenLastCalledWith(
+			expect.stringMatching( /^woocommerceanalytics_session=[^;]+; expires=[^;]+; path=\/; secure; samesite=lax$/ )
+		);
+		expect( readCookie()?.session_id ).toBe( 'd58f2527-b6a6-47e3-a27e-95a574a616de' );
+	} );
+
 	it( 'keeps the session and moves its expiry 30 minutes past each page view', () => {
 		window.wcAnalytics = {
 			trackEndpoint: '',
@@ -51,7 +65,7 @@ describe( 'SessionManager', () => {
 			features: {},
 			pages: {},
 			assets_url: '',
-			breadcrumbs: [ 'Shop' ],
+			page: 'shop',
 		};
 		jest.setSystemTime( tomorrowAt( '10:00:00' ) );
 		const first = startPageView();
@@ -59,7 +73,7 @@ describe( 'SessionManager', () => {
 
 		jest.setSystemTime( tomorrowAt( '10:20:00' ) );
 		const setCookie = jest.spyOn( Document.prototype, 'cookie', 'set' );
-		window.wcAnalytics.breadcrumbs = [ 'Cart' ];
+		window.wcAnalytics.page = 'post:7';
 		const second = startPageView();
 
 		const expected = tomorrowAt( '10:50:00' ).toUTCString();
@@ -67,7 +81,7 @@ describe( 'SessionManager', () => {
 		expect( lastWrittenExpiry( setCookie ) ).toBe( expected );
 		expect( readCookie() ).toEqual( {
 			session_id: first.sessionId,
-			landing_page: '["Shop"]',
+			landing_page: 'shop',
 			is_engaged: true,
 			expires: expected,
 		} );

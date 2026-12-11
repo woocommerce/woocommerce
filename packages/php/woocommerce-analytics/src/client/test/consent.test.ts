@@ -207,3 +207,59 @@ describe( 'ConsentManager.hasAnalyticsConsent with a stored statistics choice', 
 		expect( listener ).toHaveBeenCalledWith( true );
 	} );
 } );
+
+describe( 'ConsentManager.hasAnalyticsConsent with an opt-in consent type in the browser', () => {
+	const setUp = ( consentManaged: boolean, serverConsentType = consentManaged ? 'optin' : '' ) => {
+		window.wcAnalytics = {
+			trackEndpoint: '',
+			eventQueue: [],
+			commonProps: {},
+			features: {},
+			pages: {},
+			assets_url: '',
+			consentManaged,
+			statisticsConsentCookie: 'wp_consent_statistics',
+		};
+		window.wp_fallback_consent_type = serverConsentType;
+		window.wp_consent_type = 'optin';
+		window.wp_has_consent = () => document.cookie.includes( 'wp_consent_statistics=allow' );
+	};
+
+	afterEach( () => {
+		document.cookie = 'wp_consent_statistics=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT';
+		delete window.wcAnalytics;
+		delete window.wp_has_consent;
+		delete window.wp_consent_type;
+		delete window.wp_fallback_consent_type;
+	} );
+
+	it( 'reports consent when a plugin set the type as a fallback and no consent plugin decides', () => {
+		setUp( false );
+
+		expect( new ConsentManager().hasAnalyticsConsent() ).toBe( true );
+	} );
+
+	it( 'reports no consent when no consent plugin decides but the shopper denied statistics', () => {
+		setUp( false );
+		document.cookie = 'wp_consent_statistics=deny; path=/';
+
+		expect( new ConsentManager().hasAnalyticsConsent() ).toBe( false );
+	} );
+
+	it( 'reports no consent until the shopper allows statistics when the server registered the consent type', () => {
+		setUp( true );
+
+		expect( new ConsentManager().hasAnalyticsConsent() ).toBe( false );
+
+		document.cookie = 'wp_consent_statistics=allow; path=/';
+
+		expect( new ConsentManager().hasAnalyticsConsent() ).toBe( true );
+	} );
+
+	it( 'leaves the decision to wp_has_consent() when a stand-in without the WP Consent API script provides it', () => {
+		setUp( false );
+		delete window.wp_fallback_consent_type;
+
+		expect( new ConsentManager().hasAnalyticsConsent() ).toBe( false );
+	} );
+} );

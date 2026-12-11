@@ -494,6 +494,30 @@ class Found_From_Test extends BaseTestCase {
 	}
 
 	/**
+	 * An add without `tk_ai` records no event even with proxy tracking's IP-based id, so nothing is stored either.
+	 */
+	public function test_remember_stores_nothing_without_tk_ai_under_proxy_tracking(): void {
+		$this->set_cookie( array( $this->entry( '/shop/', 'shop' ) ) );
+		$_SERVER['HTTP_REFERER'] = home_url( '/shop/' );
+		$remote_addr             = $_SERVER['REMOTE_ADDR'] ?? null;
+		$_SERVER['REMOTE_ADDR']  = '8.8.8.8';
+		$ip                      = ( new \ReflectionClass( WC_Analytics_Tracking::class ) )->getProperty( 'cached_ip' );
+		$ip->setAccessible( true );
+		$ip->setValue( null, null );
+		add_filter( 'woocommerce_analytics_experimental_proxy_tracking_enabled', '__return_true' );
+
+		try {
+			$item = Found_From::remember( array( 'product_id' => 12 ) );
+		} finally {
+			remove_all_filters( 'woocommerce_analytics_experimental_proxy_tracking_enabled' );
+			$ip->setValue( null, null );
+			$_SERVER['REMOTE_ADDR'] = $remote_addr;
+		}
+
+		$this->assertArrayNotHasKey( Found_From::CART_ITEM_KEY, $item );
+	}
+
+	/**
 	 * Without consent nothing is stored, even with a visitor id.
 	 *
 	 * @runInSeparateProcess

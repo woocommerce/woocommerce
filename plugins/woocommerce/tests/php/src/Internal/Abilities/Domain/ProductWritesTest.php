@@ -1530,6 +1530,236 @@ class ProductWritesTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should refuse to delete a product created at the ID after the permission check.
+	 * @testWith [false]
+	 *           [true]
+	 *
+	 * @param bool $force Whether to delete permanently.
+	 */
+	public function test_delete_refuses_product_created_after_permission_check( bool $force ): void {
+		$product_id = $this->create_product_on_permission_check();
+		wp_set_current_user( $this->create_user_with_caps( array( 'read_private_products', 'delete_products', 'delete_others_products' ) ) );
+
+		$result = wp_get_ability( 'woocommerce/product-delete' )->execute(
+			array(
+				'id'    => $product_id,
+				'force' => $force,
+			)
+		);
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'woocommerce_ability_product_forbidden', $result->get_error_code() );
+		$this->assertSame( 'publish', get_post_status( $product_id ), 'The product should be neither trashed nor deleted.' );
+	}
+
+	/**
+	 * @testdox Should refuse to update a product created at the ID after the permission check.
+	 */
+	public function test_update_refuses_product_created_after_permission_check(): void {
+		$product_id = $this->create_product_on_permission_check();
+		wp_set_current_user( $this->create_user_with_caps( array( 'read_private_products', 'edit_products', 'edit_others_products' ) ) );
+
+		$result = wp_get_ability( 'woocommerce/product-update' )->execute(
+			array(
+				'id'   => $product_id,
+				'name' => 'Changed',
+			)
+		);
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'woocommerce_ability_product_forbidden', $result->get_error_code() );
+		$this->assertSame( 'Raced', get_the_title( $product_id ), 'The product should not be changed.' );
+	}
+
+	/**
+	 * @testdox Should require the delete permission for a type change on a product created at the ID after the permission check.
+	 */
+	public function test_update_type_change_refuses_product_created_after_permission_check(): void {
+		$product_id = $this->create_product_on_permission_check( 'variable' );
+		wp_set_current_user( $this->create_user_with_caps( array( 'read_private_products', 'edit_products', 'edit_others_products', 'edit_published_products' ) ) );
+
+		$result = wp_get_ability( 'woocommerce/product-update' )->execute(
+			array(
+				'id'   => $product_id,
+				'type' => 'simple',
+			)
+		);
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'woocommerce_ability_product_forbidden', $result->get_error_code() );
+		$this->assertStringContainsString( 'delete', $result->get_error_message() );
+		$this->assertSame( 'variable', wc_get_product( $product_id )->get_type(), 'The product should keep its type.' );
+		$this->assertCount( 1, wc_get_product( $product_id )->get_children(), 'The variation should not be deleted.' );
+	}
+
+	/**
+	 * @testdox Should require the delete permission for variation deletes on a product created at the ID after the permission check.
+	 */
+	public function test_update_variation_delete_refuses_product_created_after_permission_check(): void {
+		$product_id = $this->create_product_on_permission_check( 'variable' );
+		wp_set_current_user( $this->create_user_with_caps( array( 'read_private_products', 'edit_products', 'edit_others_products', 'edit_published_products', 'delete_products', 'delete_others_products' ) ) );
+
+		$result = wp_get_ability( 'woocommerce/product-update' )->execute(
+			array(
+				'id'         => $product_id,
+				'variations' => array(
+					array(
+						'id'     => $product_id + 1,
+						'delete' => true,
+					),
+				),
+			)
+		);
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'woocommerce_ability_product_forbidden', $result->get_error_code() );
+		$this->assertStringContainsString( 'delete', $result->get_error_message() );
+		$this->assertCount( 1, wc_get_product( $product_id )->get_children(), 'The variation should not be deleted.' );
+	}
+
+	/**
+	 * @testdox Should refuse to add a variation to a parent created at the ID after the permission check.
+	 */
+	public function test_create_variation_refuses_parent_created_after_permission_check(): void {
+		$parent_id = $this->create_product_on_permission_check( 'variable' );
+		wp_set_current_user( $this->create_user_with_caps( array( 'read_private_products', 'edit_products', 'edit_others_products', 'publish_products' ) ) );
+
+		$result = wp_get_ability( 'woocommerce/product-create' )->execute(
+			array(
+				'type'      => 'variation',
+				'parent_id' => $parent_id,
+			)
+		);
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'woocommerce_ability_product_forbidden', $result->get_error_code() );
+		$this->assertCount( 1, wc_get_product( $parent_id )->get_children(), 'The parent should get no new variation.' );
+	}
+
+	/**
+	 * @testdox Should check a variation update against its parent after loading it.
+	 */
+	public function test_update_rechecks_a_variation_against_its_parent(): void {
+		$user_id   = $this->create_user_with_caps( array( 'read_private_products', 'edit_products', 'edit_published_products' ) );
+		$variable  = WC_Helper_Product::create_variation_product();
+		$variation = $variable->get_children()[0];
+		wp_update_post(
+			array(
+				'ID'          => $variable->get_id(),
+				'post_author' => $user_id,
+			)
+		);
+		wp_update_post(
+			array(
+				'ID'          => $variation,
+				'post_author' => self::$administrator_id,
+			)
+		);
+		wp_set_current_user( $user_id );
+
+		$this->execute(
+			'woocommerce/product-update',
+			array(
+				'id'            => $variation,
+				'regular_price' => '12',
+			)
+		);
+
+		$this->assertSame( '12', wc_get_product( $variation )->get_regular_price() );
+	}
+
+	/**
+	 * @testdox Should recheck a variation whose post parent is not a product against the variation itself.
+	 */
+	public function test_update_rechecks_a_variation_with_a_non_product_parent_against_itself(): void {
+		$user_id   = $this->create_user_with_caps( array( 'read_private_products', 'edit_products', 'edit_published_products', 'edit_pages', 'edit_published_pages' ) );
+		$page_id   = self::factory()->post->create(
+			array(
+				'post_type'   => 'page',
+				'post_status' => 'publish',
+				'post_author' => $user_id,
+			)
+		);
+		$variation = new \WC_Product_Variation();
+		$variation->set_regular_price( '10' );
+		$variation = $variation->save();
+		wp_update_post(
+			array(
+				'ID'          => $variation,
+				'post_parent' => $page_id,
+				'post_author' => self::$administrator_id,
+			)
+		);
+		wp_set_current_user( $user_id );
+
+		$result = wp_get_ability( 'woocommerce/product-update' )->execute(
+			array(
+				'id'            => $variation,
+				'regular_price' => '12',
+			)
+		);
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'woocommerce_ability_product_forbidden', $result->get_error_code() );
+		$this->assertSame( '10', wc_get_product( $variation )->get_regular_price(), 'The variation should not be changed.' );
+	}
+
+	/**
+	 * Reserve an ID that is no product yet, and create a published product of
+	 * another author there once the permission check has passed. A variable
+	 * product gets one variation, at the next ID.
+	 *
+	 * @param string $type Product type.
+	 * @return int The reserved ID.
+	 */
+	private function create_product_on_permission_check( string $type = 'simple' ): int {
+		$product_id = (int) self::factory()->post->create() + 1000;
+		add_action(
+			'wp_before_execute_ability',
+			static function () use ( $product_id, $type ) {
+				wp_insert_post(
+					array(
+						'import_id'   => $product_id,
+						'post_type'   => 'product',
+						'post_status' => 'publish',
+						'post_title'  => 'Raced',
+						'post_author' => self::$administrator_id,
+					)
+				);
+				wp_set_object_terms( $product_id, $type, 'product_type' );
+				if ( 'variable' === $type ) {
+					wp_insert_post(
+						array(
+							'import_id'   => $product_id + 1,
+							'post_type'   => 'product_variation',
+							'post_status' => 'publish',
+							'post_parent' => $product_id,
+							'post_author' => self::$administrator_id,
+						)
+					);
+				}
+			}
+		);
+
+		return $product_id;
+	}
+
+	/**
+	 * Create a user with only the given capabilities.
+	 *
+	 * @param string[] $capabilities Capabilities.
+	 * @return int
+	 */
+	private function create_user_with_caps( array $capabilities ): int {
+		$user = self::factory()->user->create_and_get( array( 'role' => 'subscriber' ) );
+		foreach ( $capabilities as $capability ) {
+			$user->add_cap( $capability );
+		}
+
+		return $user->ID;
+	}
+
+	/**
 	 * Execute an ability and check it succeeded.
 	 *
 	 * @param string $ability Ability name.

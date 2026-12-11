@@ -45,9 +45,8 @@ const TOKEN_INVALID_CODE = 'woocommerce_fulfillments_import_token_invalid';
 
 /**
  * Reads the chunk size from the localized settings as an integer the /run
- * endpoint accepts. Nothing sets it yet, so the default of 200 applies until
- * the PHP side passes the size /run uses. Accepts numeric strings because
- * wp_localize_script casts scalars to strings.
+ * endpoint accepts, or 200 without a usable value. Accepts numeric strings
+ * because wp_localize_script casts scalars to strings.
  */
 function resolvedChunkSize(): number {
 	const size = Number( window.wcFulfillmentsImporterSettings?.chunkSize );
