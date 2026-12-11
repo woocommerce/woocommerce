@@ -126,12 +126,14 @@ class PredictableValues {
 				foreach ( $callbacks as $callback ) {
 					$unchanged = $matcher->unchanged( $hook_name, $priority, $callback['function'] ?? null ) ?? array();
 					foreach ( $entries as $kind => $values ) {
-						$removed[ $kind ] = array_merge( $removed[ $kind ] ?? array(), array_diff( $values, $unchanged ) );
+						foreach ( array_diff( $values, $unchanged ) as $value ) {
+							$removed[ $kind ][ $value ] = true;
+						}
 					}
 				}
 			}
 		}
-		return $removed;
+		return array_map( 'array_keys', $removed );
 	}
 
 	/**
