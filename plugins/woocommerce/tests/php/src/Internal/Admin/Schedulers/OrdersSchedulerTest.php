@@ -752,6 +752,7 @@ class OrdersSchedulerTest extends WC_Unit_Test_Case {
 			foreach ( $order_ids as $order_id ) {
 				$this->assertSame( 1, $import_counts[ $order_id ] ?? 0, "Order {$order_id} should be imported exactly once" );
 			}
+			$this->assertTrue( as_has_scheduled_action( $action_hook, array(), OrdersScheduler::$group ), 'The recurring import should still be scheduled after switching back' );
 		} finally {
 			\ActionScheduler::store()->cancel_actions_by_hook( $action_hook );
 		}
