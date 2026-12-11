@@ -1,0 +1,4 @@
+Significance: minor
+Type: add
+
+When usage tracking is enabled, record how the fulfillments CSV importer is used, without order or file data.

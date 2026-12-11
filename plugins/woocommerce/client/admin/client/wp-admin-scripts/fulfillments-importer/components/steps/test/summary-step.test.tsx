@@ -9,6 +9,7 @@ import {
 	screen,
 	waitFor,
 } from '@testing-library/react';
+import { recordEvent } from '@woocommerce/tracks';
 
 jest.mock( '../../importer-summary', () => () => (
 	<div>SUMMARY_PANEL_STUB</div>
@@ -21,6 +22,10 @@ jest.mock( '../../../utils/csv', () => ( {
 
 jest.mock( '../../../data/api', () => ( {
 	prepare: jest.fn(),
+} ) );
+
+jest.mock( '@woocommerce/tracks', () => ( {
+	recordEvent: jest.fn(),
 } ) );
 
 /**
@@ -43,6 +48,9 @@ const mockedDownloadCsv = downloadCsv as jest.MockedFunction<
 >;
 const mockedBuildFailedRowsCsv = buildFailedRowsCsv as jest.MockedFunction<
 	typeof buildFailedRowsCsv
+>;
+const mockedRecordEvent = recordEvent as jest.MockedFunction<
+	typeof recordEvent
 >;
 
 const FAILED_ROWS: ImporterRowResult[] = [
@@ -166,6 +174,81 @@ describe( 'SummaryStep', () => {
 		mockedPrepare.mockReset();
 		mockedDownloadCsv.mockClear();
 		mockedBuildFailedRowsCsv.mockClear();
+		mockedRecordEvent.mockClear();
+	} );
+
+	it( 'records the download with the number of failed rows in the file', async () => {
+		const state = buildFailedState();
+		state.summary = {
+			...state.summary!,
+			created: 4,
+			failed: 3,
+			rows: [
+				...FAILED_ROWS,
+				{
+					row: 2,
+					status: 'created',
+					message: 'Fulfillment created.',
+					order_number: '10',
+					order_id: 10,
+				},
+			],
+		};
+
+		renderStep( state );
+		fireEvent.click(
+			screen.getByRole( 'button', { name: /download failed rows/i } )
+		);
+
+		await waitFor( () => {
+			expect( mockedDownloadCsv ).toHaveBeenCalledTimes( 1 );
+		} );
+		expect( mockedRecordEvent ).toHaveBeenCalledTimes( 1 );
+		expect( mockedRecordEvent ).toHaveBeenCalledWith(
+			'fulfillment_import_failed_rows_downloaded',
+			{ failed_rows: 2 }
+		);
+	} );
+
+	it( 'records no download when the file cannot be read', async () => {
+		const state = buildFailedState( { fileBytes: null } );
+		state.file = {
+			name: 'orders.csv',
+			arrayBuffer: () => Promise.reject( new Error( 'gone' ) ),
+		} as unknown as File;
+
+		const dispatched: ImporterAction[] = [];
+		renderStep( state, dispatched );
+		fireEvent.click(
+			screen.getByRole( 'button', { name: /download failed rows/i } )
+		);
+
+		await waitFor( () => {
+			expect(
+				dispatched.find( ( a ) => a.type === 'ERROR' )
+			).toBeTruthy();
+		} );
+		expect( mockedRecordEvent ).not.toHaveBeenCalled();
+	} );
+
+	it( 'shows no error after a download when recording the event throws', async () => {
+		mockedRecordEvent.mockImplementationOnce( () => {
+			throw new Error( 'A Tracks filter failed.' );
+		} );
+		const dispatched: ImporterAction[] = [];
+
+		renderStep( buildFailedState(), dispatched );
+		fireEvent.click(
+			screen.getByRole( 'button', { name: /download failed rows/i } )
+		);
+
+		await waitFor( () => {
+			expect( mockedRecordEvent ).toHaveBeenCalledTimes( 1 );
+		} );
+		expect( mockedDownloadCsv ).toHaveBeenCalledTimes( 1 );
+		expect(
+			dispatched.find( ( a ) => a.type === 'ERROR' )
+		).toBeUndefined();
 	} );
 
 	it( 'renders the summary panel and resets when "Import another file" is clicked', () => {

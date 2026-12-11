@@ -12,6 +12,142 @@ use WC_Unit_Test_Case;
 class FulfillmentsTrackerTest extends WC_Unit_Test_Case {
 
 	/**
+	 * Properties of each event recorded during the test, keyed by event name.
+	 *
+	 * @var array<string, array<string, mixed>>
+	 */
+	private array $recorded = array();
+
+	/**
+	 * Turn tracking on and collect the properties of every recorded event.
+	 */
+	public function setUp(): void {
+		parent::setUp();
+		update_option( 'woocommerce_allow_tracking', 'yes' );
+		// WC_Tracks skips events for the users of the test suite.
+		wp_set_current_user( 0 );
+
+		$this->clear_tracks_events();
+		$this->recorded = array();
+		// Runs first, so it sees the properties of the event before site-wide ones are added.
+		add_filter(
+			'woocommerce_tracks_event_properties',
+			function ( $properties, $event_name ) {
+				$this->recorded[ $event_name ] = $properties;
+				return $properties;
+			},
+			PHP_INT_MIN,
+			2
+		);
+	}
+
+	/**
+	 * Drop the events this test queued for the footer pixel, which outlives the test.
+	 */
+	public function tearDown(): void {
+		$this->clear_tracks_events();
+		parent::tearDown();
+	}
+
+	/**
+	 * Calls of the import tracker methods and the properties each one must send.
+	 *
+	 * @return array<string, array{string, array<int, mixed>, string, array<string, mixed>}>
+	 */
+	public function import_event_provider(): array {
+		return array(
+			'prepared'  => array(
+				'track_fulfillment_import_prepared',
+				array( 'import_wizard', 120, 5, false, true ),
+				'wcadmin_fulfillment_import_prepared',
+				array(
+					'source'                => 'import_wizard',
+					'total_rows'            => 120,
+					'column_count'          => 5,
+					'all_required_detected' => false,
+					'is_default_delimiter'  => true,
+				),
+			),
+			'completed' => array(
+				'track_fulfillment_import_completed',
+				array(
+					'api',
+					array(
+						'created'  => 7,
+						'updated'  => 3,
+						'skipped'  => 2,
+						'failed'   => 1,
+						'notified' => 6,
+					),
+					13,
+					true,
+					false,
+				),
+				'wcadmin_fulfillment_import_completed',
+				array(
+					'source'          => 'api',
+					'created'         => 7,
+					'updated'         => 3,
+					'skipped'         => 2,
+					'failed'          => 1,
+					'notified'        => 6,
+					'total_rows'      => 13,
+					'notify_customer' => true,
+					'update_existing' => false,
+				),
+			),
+			'failed'    => array(
+				'track_fulfillment_import_failed',
+				array( 'import_wizard', 'run', 'woocommerce_fulfillments_import_chunk_failed', 'unexpected_eof' ),
+				'wcadmin_fulfillment_import_failed',
+				array(
+					'source'     => 'import_wizard',
+					'step'       => 'run',
+					'error_code' => 'woocommerce_fulfillments_import_chunk_failed',
+					'reason'     => 'unexpected_eof',
+				),
+			),
+		);
+	}
+
+	/**
+	 * @testdox Each import tracker method records its event with exactly the expected properties.
+	 *
+	 * @dataProvider import_event_provider
+	 *
+	 * @param string               $method   Tracker method.
+	 * @param array<int, mixed>    $args     Arguments of the call.
+	 * @param string               $event    Recorded event name.
+	 * @param array<string, mixed> $expected Expected event properties.
+	 */
+	public function test_import_event_records_its_properties( string $method, array $args, string $event, array $expected ): void {
+		call_user_func_array( array( FulfillmentsTracker::class, $method ), $args );
+
+		$this->assertArrayHasKey( $event, $this->recorded, "{$method} should record {$event}" );
+		foreach ( $expected as $key => $value ) {
+			$this->assertArrayHasKey( $key, $this->recorded[ $event ], "{$event} should send {$key}" );
+			$this->assertSame( $value, $this->recorded[ $event ][ $key ], "{$event} should send the given {$key}" );
+		}
+		$this->assertEqualsCanonicalizing( array_keys( $expected ), array_keys( $this->recorded[ $event ] ), "{$event} should send no other property" );
+	}
+
+	/**
+	 * @testdox Each import tracker method records nothing while tracking is off.
+	 *
+	 * @dataProvider import_event_provider
+	 *
+	 * @param string            $method Tracker method.
+	 * @param array<int, mixed> $args   Arguments of the call.
+	 */
+	public function test_import_event_is_not_recorded_while_tracking_is_off( string $method, array $args ): void {
+		update_option( 'woocommerce_allow_tracking', 'no' );
+
+		call_user_func_array( array( FulfillmentsTracker::class, $method ), $args );
+
+		$this->assertSame( array(), $this->recorded, "{$method} should record nothing while tracking is off" );
+	}
+
+	/**
 	 * @testdox determine_tracking_entry_method returns api when source is api.
 	 */
 	public function test_determine_entry_method_returns_api_for_api_source(): void {

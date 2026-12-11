@@ -35,6 +35,13 @@ use WC_Tracks;
  * 5. Friction / Errors:
  *    - fulfillment_validation_error : A create/update/delete action fails validation.      (REST controller)
  *
+ * 6. CSV Import:
+ *    - fulfillment_import_opened                 : Merchant opens the import wizard.         (Frontend only)
+ *    - fulfillment_import_prepared               : A CSV is staged for the column mapping.    (Importer REST controller)
+ *    - fulfillment_import_completed              : An import processes its last row.          (Importer REST controller)
+ *    - fulfillment_import_failed                 : A prepare or run request returns an error. (Importer REST controller)
+ *    - fulfillment_import_failed_rows_downloaded : Merchant downloads the failed rows.        (Frontend only)
+ *
  * @since 10.7.0
  */
 class FulfillmentsTracker {
@@ -340,6 +347,102 @@ class FulfillmentsTracker {
 				'action_attempted' => $action_attempted,
 				'error_code'       => $error_code,
 				'source'           => $source,
+			)
+		);
+	}
+
+	// 6. CSV Import
+
+	/**
+	 * Track when a CSV is staged for a fulfillments import.
+	 *
+	 * Tracked from: FulfillmentsImporterRestController::prepare_import(), once the session is stored.
+	 * Measures: How large imported files are and how often the column auto-detection finds every
+	 *           required column. "Back to mapping" stages the same file again, so one file can be
+	 *           counted more than once.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @param string $source                Where the request came from ("import_wizard" or "api").
+	 * @param int    $total_rows            Number of data rows in the file.
+	 * @param int    $column_count          Number of columns in the header row.
+	 * @param bool   $all_required_detected Whether the auto-detection mapped every required column.
+	 * @param bool   $is_default_delimiter  Whether the file uses the default comma delimiter.
+	 *
+	 * @return void
+	 */
+	public static function track_fulfillment_import_prepared( string $source, int $total_rows, int $column_count, bool $all_required_detected, bool $is_default_delimiter ): void {
+		WC_Tracks::record_event(
+			'fulfillment_import_prepared',
+			array(
+				'source'                => $source,
+				'total_rows'            => $total_rows,
+				'column_count'          => $column_count,
+				'all_required_detected' => $all_required_detected,
+				'is_default_delimiter'  => $is_default_delimiter,
+			)
+		);
+	}
+
+	/**
+	 * Track when a fulfillments import processes its last row.
+	 *
+	 * Tracked from: FulfillmentsImporterRestController::complete_finished_import(), once per import,
+	 *               after the woocommerce_fulfillments_csv_import_completed action.
+	 * Measures: How many rows imports create, update, skip and fail, and which run options merchants use.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @param string $source          Where the last request came from ("import_wizard" or "api").
+	 * @param array  $counts          Rows per result, with the keys "created", "updated", "skipped",
+	 *                                "failed" and "notified".
+	 * @param int    $total_rows      Number of data rows in the file.
+	 * @param bool   $notify_customer Whether customers were notified about imported fulfillments.
+	 * @param bool   $update_existing Whether a fulfillment with the same tracking number was updated.
+	 *
+	 * @return void
+	 */
+	public static function track_fulfillment_import_completed( string $source, array $counts, int $total_rows, bool $notify_customer, bool $update_existing ): void {
+		WC_Tracks::record_event(
+			'fulfillment_import_completed',
+			array(
+				'source'          => $source,
+				'created'         => (int) ( $counts['created'] ?? 0 ),
+				'updated'         => (int) ( $counts['updated'] ?? 0 ),
+				'skipped'         => (int) ( $counts['skipped'] ?? 0 ),
+				'failed'          => (int) ( $counts['failed'] ?? 0 ),
+				'notified'        => (int) ( $counts['notified'] ?? 0 ),
+				'total_rows'      => $total_rows,
+				'notify_customer' => $notify_customer,
+				'update_existing' => $update_existing,
+			)
+		);
+	}
+
+	/**
+	 * Track when a fulfillments import request returns an error.
+	 *
+	 * Tracked from: FulfillmentsImporterRestController::handle_prepare() and handle_run().
+	 *               A run request refused because a chunk is in progress is not tracked.
+	 * Measures: Where imports fail and why, to find problems with files and with the importer.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @param string $source     Where the request came from ("import_wizard" or "api").
+	 * @param string $step       The request that failed ("prepare" or "run").
+	 * @param string $error_code The code of the REST error (e.g. "woocommerce_fulfillments_csv_parse_error").
+	 * @param string $reason     The importer's code in the error data (e.g. "utf16_encoding"), or empty when there is none.
+	 *
+	 * @return void
+	 */
+	public static function track_fulfillment_import_failed( string $source, string $step, string $error_code, string $reason ): void {
+		WC_Tracks::record_event(
+			'fulfillment_import_failed',
+			array(
+				'source'     => $source,
+				'step'       => $step,
+				'error_code' => $error_code,
+				'reason'     => $reason,
 			)
 		);
 	}

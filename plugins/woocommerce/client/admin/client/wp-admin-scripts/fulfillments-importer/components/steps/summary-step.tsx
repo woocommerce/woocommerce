@@ -13,6 +13,7 @@ import ImporterSummaryPanel from '../importer-summary';
 import { prepare } from '../../data/api';
 import { errorMessage } from '../../data/errors';
 import { buildFailedRowsCsv, downloadCsv } from '../../utils/csv';
+import { recordImporterEvent } from '../../utils/tracks';
 import type { StepComponentProps } from './types';
 
 function failedRowsFilename( original: string | undefined ): string {
@@ -76,6 +77,9 @@ const SummaryStep: React.FC< StepComponentProps > = ( {
 				failedRowsFilename( state.file.name ),
 				buildFailedRowsCsv( bytes, state.delimiter, failedRows )
 			);
+			recordImporterEvent( 'fulfillment_import_failed_rows_downloaded', {
+				failed_rows: failedRows.length,
+			} );
 		} catch ( error ) {
 			// The read can fail after the merchant started a new import. A
 			// running restage reports its own result, and ERROR would clear
