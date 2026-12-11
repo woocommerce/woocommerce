@@ -266,6 +266,33 @@ class WC_Product_Functions_Tests extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should show a price that includes tax as the cart splits it with `round_tax`, and keep the exact price by default.
+	 */
+	public function test_price_helpers_split_like_the_cart_with_round_tax(): void {
+		update_option( 'woocommerce_calc_taxes', 'yes' );
+		update_option( 'woocommerce_prices_include_tax', 'yes' );
+		update_option( 'woocommerce_tax_round_at_subtotal', 'no' );
+		update_option( 'woocommerce_tax_display_shop', 'excl' );
+		foreach ( array( 1, 2 ) as $priority ) {
+			WC_Tax::_insert_tax_rate(
+				array(
+					'tax_rate_country'  => '',
+					'tax_rate'          => '9.0000',
+					'tax_rate_name'     => "Tax $priority",
+					'tax_rate_priority' => (string) $priority,
+					'tax_rate_order'    => (string) $priority,
+				)
+			);
+		}
+		$product = WC_Helper_Product::create_simple_product( true, array( 'regular_price' => '0.99' ) );
+
+		// Each 9% tax on £0.99 is £0.0755, rounded to £0.08, so the cart line is £0.83 + £0.16.
+		$this->assertEqualsWithDelta( 0.99 / 1.18, (float) wc_get_price_excluding_tax( $product ), 0.000001, 'Exact by default' );
+		$this->assertEqualsWithDelta( 0.83, (float) wc_get_price_excluding_tax( $product, array( 'round_tax' => true ) ), 0.000001, 'Split as the cart splits it' );
+		$this->assertEqualsWithDelta( 0.83, (float) wc_get_price_to_display( $product ), 0.000001, 'Shown as the cart line' );
+	}
+
+	/**
 	 * @testDox Sales price is applied when scheduled sale starts.
 	 */
 	public function test_wc_scheduled_sales_sale_start() {

@@ -76,6 +76,7 @@ class WC_Tax_Invariants_Test extends WC_Unit_Test_Case {
 		'INV-TOTALS',
 		'INV-WHOLE-NET',
 		'INV-PARTS',
+		'INV-DISPLAY',
 		'CORE-WARNING',
 		'HARNESS-ERROR',
 	);
