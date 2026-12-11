@@ -138,11 +138,20 @@ abstract class AbstractCheckoutRoute extends AbstractCartRoute {
 
 		// Nothing was saved, so the change the response reports was not made, and must not be stored for a replay either.
 		if ( ! $held && $response instanceof \WP_REST_Response && $response->get_status() < 400 ) {
+			$this->discard_unsaved_work();
+
 			return $this->taken_over_response();
 		}
 
 		return $response;
 	}
+
+	/**
+	 * Undo what a request refused for losing its claim did outside its session, which was not saved.
+	 *
+	 * @return void
+	 */
+	protected function discard_unsaved_work(): void {}
 
 	/**
 	 * Build the response refusing a request that lost its claim to another.

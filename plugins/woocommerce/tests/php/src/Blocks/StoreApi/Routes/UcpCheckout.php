@@ -616,6 +616,42 @@ class UcpCheckout extends ControllerTestCase {
 	}
 
 	/**
+	 * @testdox A completion refused as it ends cancels its order, so a retry leaves one payable order, not two.
+	 */
+	public function test_complete_refused_as_it_ends_leaves_one_payable_order_after_a_retry(): void {
+		$created = $this->create_ready_checkout();
+		$path    = '/checkout-sessions/' . $created['id'] . '/complete';
+		$this->simulate_new_request();
+
+		// Fails the claim renewals made once the order is payable, the last of them as the request ends.
+		$fail_renewal  = static function ( $sql ) {
+			return 0 === strpos( $sql, 'UPDATE' ) && false !== strpos( $sql, 'wc_ucp_idempotency_keys' ) && false !== strpos( $sql, 'SET `created_at`' ) ? '' : $sql;
+		};
+		$order_id      = 0;
+		$renewals_fail = static function ( $order ) use ( &$order_id, $fail_renewal ): void {
+			$order_id = $order->get_id();
+			add_filter( 'query', $fail_renewal );
+		};
+		add_action( 'woocommerce_store_api_checkout_order_processed', $renewals_fail );
+
+		try {
+			$response = $this->request( 'POST', $path );
+		} finally {
+			remove_action( 'woocommerce_store_api_checkout_order_processed', $renewals_fail );
+			remove_filter( 'query', $fail_renewal );
+		}
+
+		$this->assertSame( 409, $response->get_status() );
+		$this->assertTrue( wc_get_order( $order_id )->has_status( OrderStatus::CANCELLED ), 'An order no session records must not stay payable.' );
+
+		$this->simulate_new_request( '', false );
+		$retry = $this->request( 'POST', $path )->get_data();
+
+		$this->assertNotEmpty( $retry['continue_url'] );
+		$this->assertCount( 1, wc_get_orders( array( 'status' => OrderStatus::PENDING ) ) );
+	}
+
+	/**
 	 * @testdox A completion whose order lock another request took while it ran leaves the order a draft.
 	 */
 	public function test_complete_leaves_a_draft_after_losing_its_order_lock(): void {

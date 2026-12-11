@@ -58,6 +58,25 @@ class CheckoutSessionsComplete extends AbstractCheckoutRoute {
 	}
 
 	/**
+	 * The hand-off of an order this request created, which only its session, once saved, records.
+	 *
+	 * @var array<string, mixed>|null
+	 */
+	private $unsaved_hand_off = null;
+
+	/**
+	 * Cancel the order this request created: a retry finds no record of it, and would make another beside it.
+	 *
+	 * @return void
+	 */
+	protected function discard_unsaved_work(): void {
+		if ( null !== $this->unsaved_hand_off ) {
+			$this->cancel_handed_off_order( $this->unsaved_hand_off, __( 'UCP checkout session could not be saved.', 'woocommerce' ) );
+			$this->unsaved_hand_off = null;
+		}
+	}
+
+	/**
 	 * Hand a ready checkout over to the buyer to pay in the browser.
 	 *
 	 * No payment is taken through the API, so `payment` is ignored. The cart becomes a pending
@@ -77,6 +96,9 @@ class CheckoutSessionsComplete extends AbstractCheckoutRoute {
 	 * @return \WP_REST_Response
 	 */
 	protected function get_route_post_response( \WP_REST_Request $request ) {
+		// The route instance outlives the request.
+		$this->unsaved_hand_off = null;
+
 		$state = $this->open_checkout( true );
 
 		if ( $state instanceof \WP_REST_Response ) {
@@ -250,14 +272,9 @@ class CheckoutSessionsComplete extends AbstractCheckoutRoute {
 			throw $error;
 		}
 
-		// The hook may have stalled this request past its claim, and its session, which alone records the order, is then not saved.
-		if ( ! $this->owns_checkout() ) {
-			// Only an order made here: the request that took over may have handed off a draft it reused.
-			if ( $created ) {
-				$this->cancel_handed_off_order( $state, __( 'UCP checkout session was taken over by another request.', 'woocommerce' ) );
-			}
-
-			return $this->taken_over_response();
+		// Only an order made here: a request that took over may have handed off a draft it reused.
+		if ( $created ) {
+			$this->unsaved_hand_off = $state;
 		}
 
 		$this->save_checkout_state( $state );
