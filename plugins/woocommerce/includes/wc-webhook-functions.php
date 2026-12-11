@@ -30,6 +30,28 @@ function wc_webhook_execute_queue() {
 		$original_arg = $data['original_arg'] ?? $data['arg'];
 
 		/**
+		 * Filters whether a queued webhook delivery is sent. Runs at the end of the request, once per queued
+		 * delivery, so a callback can decide with everything the request changed, unlike woocommerce_webhook_should_deliver.
+		 * Only an explicit false skips the delivery.
+		 *
+		 * @since 11.5.0
+		 * @param bool       $deliver Whether to send the delivery. Default true.
+		 * @param WC_Webhook $webhook The webhook being delivered.
+		 * @param mixed      $arg     The argument the webhook fired with, usually a resource ID.
+		 */
+		if ( false === apply_filters( 'woocommerce_webhook_deliver_queued', true, $data['webhook'], $original_arg ) ) {
+			/**
+			 * Fires when the woocommerce_webhook_deliver_queued filter skips a queued delivery.
+			 *
+			 * @since 11.5.0
+			 * @param WC_Webhook $webhook The webhook whose delivery was skipped.
+			 * @param mixed      $arg     The argument the webhook fired with, usually a resource ID.
+			 */
+			do_action( 'woocommerce_webhook_delivery_skipped', $data['webhook'], $original_arg );
+			continue;
+		}
+
+		/**
 		 * Filters whether a webhook is delivered in the background.
 		 *
 		 * Background delivery is the default so a slow or failed delivery does not delay the request that triggered it.
