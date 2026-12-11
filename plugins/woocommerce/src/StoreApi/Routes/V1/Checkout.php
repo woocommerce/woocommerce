@@ -6,6 +6,7 @@ use Automattic\WooCommerce\StoreApi\Utilities\UnexpectedErrorResponse;
 use Automattic\WooCommerce\StoreApi\Payments\PaymentResult;
 use Automattic\WooCommerce\StoreApi\Exceptions\InvalidCartException;
 use Automattic\WooCommerce\StoreApi\Exceptions\RouteException;
+use Automattic\WooCommerce\StoreApi\Utilities\CartController;
 use Automattic\WooCommerce\StoreApi\Utilities\DraftOrderTrait;
 use Automattic\WooCommerce\StoreApi\Utilities\OrderController;
 use Automattic\WooCommerce\StoreApi\Utilities\SessionConcurrencyGuard;
@@ -169,6 +170,26 @@ class Checkout extends AbstractCartRoute {
 	 * @return \WP_REST_Response
 	 */
 	public function get_response( \WP_REST_Request $request ) {
+		try {
+			return $this->get_checkout_response( $request );
+		} finally {
+			if ( $this->cart_controller instanceof CartController ) {
+				$this->cart_controller->restore_earlier_notices();
+			}
+		}
+	}
+
+	/**
+	 * Load the cart session and build the checkout response for the request.
+	 *
+	 * @param \WP_REST_Request $request Request object.
+	 *
+	 * @phpstan-param \WP_REST_Request<array<string, mixed>> $request
+	 *
+	 * @throws RouteException If the persisted session changed after this request loaded it.
+	 * @return \WP_REST_Response
+	 */
+	private function get_checkout_response( \WP_REST_Request $request ) {
 		$this->reset_request_state();
 
 		try {
@@ -582,9 +603,6 @@ class Checkout extends AbstractCartRoute {
 	 */
 	private function process_order( \WP_REST_Request $request ) { // phpcs:ignore Squiz.Commenting.FunctionComment.IncorrectTypeHint
 		wc_log_order_step( '[Store API #1] Place Order flow initiated', null, false, true );
-
-		// Notices queued by earlier requests are not part of this checkout. Discard them so they are not reported as payment errors.
-		wc_clear_notices();
 
 		$validation_callback = $this->validate_callback( $request );
 

@@ -7542,6 +7542,26 @@ class Checkout extends \WP_Test_REST_TestCase {
 
 		$this->assertSame( 200, $response->get_status(), 'An earlier notice must not fail checkout: ' . print_r( $data, true ) );
 		$this->assertSame( 'success', $data['payment_result']['payment_status'] );
+		$this->assertSame( 1, wc_notice_count( 'error' ), 'The earlier notice should be put back for a page to show.' );
+	}
+
+	/**
+	 * @testdox An error notice added during the checkout request before cart validation fails the order.
+	 */
+	public function test_error_notice_added_before_cart_validation_fails_the_order() {
+		add_action(
+			'woocommerce_store_api_checkout_update_customer_from_request',
+			function () {
+				wc_add_notice( 'Blocked by an extension.', 'error' );
+			}
+		);
+
+		$response = rest_get_server()->dispatch( $this->build_checkout_post_request() );
+		$data     = $response->get_data();
+
+		$this->assertSame( 409, $response->get_status(), 'Unexpected response: ' . print_r( $data, true ) );
+		$this->assertSame( 'woocommerce_rest_cart_item_error', $data['code'] );
+		$this->assertSame( 'Blocked by an extension.', $data['message'] );
 	}
 
 	/**

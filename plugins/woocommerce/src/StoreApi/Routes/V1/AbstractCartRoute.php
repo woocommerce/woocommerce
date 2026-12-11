@@ -131,6 +131,25 @@ abstract class AbstractCartRoute extends AbstractRoute {
 	 */
 	public function get_response( \WP_REST_Request $request ) {
 		try {
+			return $this->get_cart_response( $request );
+		} finally {
+			if ( $this->cart_controller instanceof CartController ) {
+				$this->cart_controller->restore_earlier_notices();
+			}
+		}
+	}
+
+	/**
+	 * Load the cart session and build the response for the request.
+	 *
+	 * @param \WP_REST_Request $request Request object.
+	 *
+	 * @phpstan-param \WP_REST_Request<array<string, mixed>> $request
+	 *
+	 * @return \WP_REST_Response
+	 */
+	private function get_cart_response( \WP_REST_Request $request ) {
+		try {
 			$this->load_cart_session( $request );
 		} catch ( \Throwable $error ) {
 			return $this->add_response_headers( $this->get_cart_session_error_response( $error ) );

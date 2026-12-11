@@ -185,34 +185,48 @@ class CartControllerTests extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Cart errors exclude error notices queued before validation, and those notices stay queued.
+	 * @testdox Loading the cart sets aside earlier error notices so cart errors do not include them.
 	 */
-	public function test_get_cart_errors_ignores_notices_queued_before_validation(): void {
+	public function test_load_cart_sets_aside_earlier_notices(): void {
 		$sut = new CartController();
 		wc_add_notice( 'You cannot add another "Test" to your cart.', 'error' );
 
+		$sut->load_cart();
 		$errors = $sut->get_cart_errors();
 
 		$this->assertFalse( $errors->has_errors(), 'An earlier notice should not be reported as a cart error.' );
-		$this->assertSame( 1, wc_notice_count( 'error' ), 'The earlier notice should stay queued for a page to show.' );
+		$this->assertSame( 0, wc_notice_count( 'error' ), 'The earlier notice should be out of the session while the request runs.' );
 	}
 
 	/**
-	 * @testdox Cart errors include error notices added by woocommerce_check_cart_items.
+	 * @testdox Restoring earlier notices puts them back ahead of notices added during the request.
 	 */
-	public function test_get_cart_errors_reports_notices_added_by_check_cart_items(): void {
+	public function test_restore_earlier_notices_keeps_notices_added_during_the_request(): void {
 		$sut = new CartController();
-		wc_add_notice( 'You cannot add another "Test" to your cart.', 'error' );
-		add_action(
-			'woocommerce_check_cart_items',
-			function () {
-				wc_add_notice( 'Blocked by an extension.', 'error' );
-			}
+		wc_add_notice( 'Earlier notice.', 'error' );
+		$sut->load_cart();
+		wc_add_notice( 'Notice from this request.', 'error' );
+
+		$sut->restore_earlier_notices();
+
+		$this->assertSame(
+			array( 'Earlier notice.', 'Notice from this request.' ),
+			wp_list_pluck( wc_get_notices( 'error' ), 'notice' )
 		);
+	}
+
+	/**
+	 * @testdox Cart errors include error notices added during the request before validation.
+	 */
+	public function test_get_cart_errors_reports_notices_added_during_the_request(): void {
+		$sut = new CartController();
+		wc_add_notice( 'Earlier notice.', 'error' );
+		$sut->load_cart();
+		wc_add_notice( 'Item removed while loading the cart.', 'error' );
 
 		$errors = $sut->get_cart_errors();
 
-		$this->assertSame( array( 'Blocked by an extension.' ), $errors->get_error_messages( 'woocommerce_rest_cart_item_error' ) );
+		$this->assertSame( array( 'Item removed while loading the cart.' ), $errors->get_error_messages( 'woocommerce_rest_cart_item_error' ) );
 	}
 
 	/**
