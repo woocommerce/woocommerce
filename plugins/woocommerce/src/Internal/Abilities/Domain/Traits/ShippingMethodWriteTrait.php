@@ -89,16 +89,17 @@ trait ShippingMethodWriteTrait {
 	}
 
 	/**
-	 * Write the whole instance settings of a method when the input sent settings or a field's `stage_callback` ran on it,
+	 * Write the whole instance settings of a method when it is new, the input sent settings or a field's `stage_callback` ran on it,
 	 * through the same filter and option as the settings screen. Write the enabled state and order that the input sent
 	 * through the zone method service. update_option() also returns false when the stored value is the same, so only
 	 * a stored value that differs counts as a failed write.
 	 *
 	 * @param \WC_Shipping_Method $method Method with its instance ID.
+	 * @param bool                $is_new Whether the call created the method, so its settings are always written.
 	 * @return null|\WP_Error
 	 */
-	private function write_method( \WC_Shipping_Method $method ): ?\WP_Error {
-		if ( in_array( 'settings', $this->sent_changes, true ) || $this->has_staged_fields( $method ) ) {
+	private function write_method( \WC_Shipping_Method $method, bool $is_new = false ): ?\WP_Error {
+		if ( $is_new || in_array( 'settings', $this->sent_changes, true ) || $this->has_staged_fields( $method ) ) {
 			$option = $method->get_instance_option_key();
 			/**
 			 * This filter is documented in src/Internal/RestApi/Routes/V4/ShippingZoneMethod/ShippingZoneMethodService.php
