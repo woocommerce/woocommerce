@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Show notices such as a failed add to cart on the Checkout block in classic themes, so they no longer block checkout.

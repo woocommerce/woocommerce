@@ -318,7 +318,26 @@ class Checkout extends AbstractBlock {
 			$content             = preg_replace( $payment_block_regex, $additional_information_inner_blocks, $content );
 		}
 
-		return $content;
+		return $this->render_notices_for_classic_themes() . $content;
+	}
+
+	/**
+	 * Print queued notices above the block when a classic theme is active.
+	 *
+	 * Block themes print them with the Store Notices block, and the classic checkout prints them itself. Without this,
+	 * notices queued before the page loads stay in the session and are reported as errors when the order is placed.
+	 *
+	 * @return string
+	 */
+	private function render_notices_for_classic_themes(): string {
+		if ( wp_is_block_theme() || ! function_exists( 'wc_print_notices' ) || 0 === wc_notice_count() ) {
+			return '';
+		}
+
+		ob_start();
+		woocommerce_output_all_notices();
+
+		return '<div class="woocommerce">' . ob_get_clean() . '</div>';
 	}
 
 	/**
