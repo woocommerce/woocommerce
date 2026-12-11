@@ -1267,10 +1267,31 @@ jQuery( function ( $ ) {
 
 					return ( Math.round( units * ( refunded_qty + refund_qty ) / qty ) - Math.round( units * refunded_qty / qty ) ) / power;
 				};
+				var refunded      = function( $field, key ) {
+					return accounting.unformat( $field.data( key ) || 0, woocommerce_admin.mon_decimal_point );
+				};
+				var refunded_tax  = $refund_taxes.map( function() {
+					return refunded( $( this ), 'refunded_tax' );
+				} ).get();
+				var refunded_net  = refunded( refund_line_total, 'refunded_total' );
+				// When this refund takes the last units and money was refunded on the line before, refund what is left of
+				// each amount, so a refund typed by hand earlier can't leave a penny behind.
+				var takes_rest    = refunded_qty + refund_qty >= qty && 0 < refunded_tax.reduce( function( sum, tax ) {
+					return sum + tax;
+				}, refunded_net );
+				var rest          = function( amount, already, power ) {
+					return Math.round( ( amount - already ) * power ) / power;
+				};
 				var refund_tax    = 0;
 
 				$refund_taxes.each( function( index ) {
-					var tax_share = 0 < line_taxes[ index ] ? share( line_taxes[ index ], tax_power, round_tax ) : 0;
+					var tax_share = 0;
+
+					if ( takes_rest ) {
+						tax_share = rest( line_taxes[ index ], refunded_tax[ index ], tax_power );
+					} else if ( 0 < line_taxes[ index ] ) {
+						tax_share = share( line_taxes[ index ], tax_power, round_tax );
+					}
 
 					refund_tax += tax_share;
 					set_amount( $( this ), tax_share );
@@ -1280,9 +1301,13 @@ jQuery( function ( $ ) {
 					return sum + tax;
 				}, line_amount );
 				var price_units = parseFloat( ( line_price * money_power ).toFixed( 4 ) );
-				var refund_net  = includes_tax && price_units === Math.round( price_units ) ?
-					share( line_price, money_power, Math.round ) - refund_tax :
-					share( line_amount, tax_power, Math.round );
+				var refund_net  = share( line_amount, tax_power, Math.round );
+
+				if ( takes_rest ) {
+					refund_net = rest( line_amount, refunded_net, Math.pow( 10, woocommerce_admin_meta_boxes.rounding_precision ) );
+				} else if ( includes_tax && price_units === Math.round( price_units ) ) {
+					refund_net = share( line_price, money_power, Math.round ) - refund_tax;
+				}
 
 				set_amount( refund_line_total, parseFloat( refund_net.toFixed( woocommerce_admin_meta_boxes.rounding_precision ) ) );
 

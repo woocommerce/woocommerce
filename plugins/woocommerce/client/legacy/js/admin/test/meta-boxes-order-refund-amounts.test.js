@@ -1,8 +1,15 @@
 describe( 'Order refund amounts for a refund quantity', () => {
 	let $;
 
-	// One line: its price before tax, its tax, its quantity and the quantity already refunded.
-	const renderOrderItems = ( { total, tax, qty, refundedQty = 0 } ) => {
+	// One line: its price before tax, its tax, its quantity, and the quantity and amounts already refunded.
+	const renderOrderItems = ( {
+		total,
+		tax,
+		qty,
+		refundedQty = 0,
+		refundedTotal = 0,
+		refundedTax = 0,
+	} ) => {
 		document.getElementById( 'woocommerce-order-items' ).innerHTML = `
 			<table class="woocommerce_order_items">
 				<tbody>
@@ -17,13 +24,13 @@ describe( 'Order refund amounts for a refund quantity', () => {
 						<td class="line_cost">
 							<input type="text" class="line_total" data-total="${ total }">
 							<div class="refund">
-								<input type="text" class="refund_line_total">
+								<input type="text" class="refund_line_total" data-refunded_total="${ refundedTotal }">
 							</div>
 						</td>
 						<td class="line_tax">
 							<input type="text" class="line_tax" data-total_tax="${ tax }" data-tax_id="1">
 							<div class="refund">
-								<input type="text" class="refund_line_tax" data-tax_id="1">
+								<input type="text" class="refund_line_tax" data-tax_id="1" data-refunded_tax="${ refundedTax }">
 							</div>
 						</td>
 					</tr>
@@ -129,6 +136,57 @@ describe( 'Order refund amounts for a refund quantity', () => {
 			3.34
 		);
 		expect( Number( first.tax ) + Number( rest.tax ) ).toBeCloseTo( 0.67 );
+	} );
+
+	test( 'refunds what is left when an earlier refund was typed by hand', () => {
+		// Two untaxed units sharing £4.01. The first refund was typed as £2.00, so £2.01 is left.
+		renderOrderItems( {
+			total: '4.01',
+			tax: '0',
+			qty: 2,
+			refundedQty: 1,
+			refundedTotal: '2.00',
+		} );
+
+		expect( refund( 1 ) ).toEqual( {
+			total: '2.01',
+			tax: '0',
+			amount: '2.01',
+		} );
+	} );
+
+	test( 'refunds what is left of each amount after a smaller refund', () => {
+		// 2 x £9.99 (£16.65 + £3.33). The first unit was refunded as £7.50 + £1.50.
+		renderOrderItems( {
+			total: '16.65',
+			tax: '3.33',
+			qty: 2,
+			refundedQty: 1,
+			refundedTotal: '7.50',
+			refundedTax: '1.50',
+		} );
+
+		expect( refund( 1 ) ).toEqual( {
+			total: '9.15',
+			tax: '1.83',
+			amount: '10.98',
+		} );
+	} );
+
+	test( 'refunds the last unit as its share when an earlier refund only restocked', () => {
+		// 2 x £9.99 (£16.65 + £3.33). The first unit was refunded with no money.
+		renderOrderItems( {
+			total: '16.65',
+			tax: '3.33',
+			qty: 2,
+			refundedQty: 1,
+		} );
+
+		expect( refund( 1 ) ).toEqual( {
+			total: '8.33',
+			tax: '1.66',
+			amount: '9.99',
+		} );
 	} );
 
 	test( 'refunds the rounded tax of a line whose tax is stored unrounded', () => {
