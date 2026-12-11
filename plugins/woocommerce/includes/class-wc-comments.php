@@ -399,6 +399,7 @@ class WC_Comments {
 	/**
 	 * Delete the cached count of product reviews pending moderation. The next read counts them again.
 	 *
+	 * @internal
 	 * @since 11.5.0
 	 */
 	public static function delete_products_reviews_pending_moderation_counter(): void {

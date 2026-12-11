@@ -262,7 +262,6 @@ class AbilitiesLoader {
 					clean_post_cache( (int) $comment->comment_post_ID );
 					wp_cache_delete( 'comments-' . (int) $comment->comment_post_ID, 'counts' );
 					\WC_Comments::delete_products_reviews_pending_moderation_counter();
-					\WC_Comments::delete_comments_count_cache();
 				},
 			)
 		);

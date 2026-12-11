@@ -129,7 +129,8 @@ class ExtensibleAbilities {
 	 *                                          which the `object_types` of a field are compared with. Core's `product`
 	 *                                          returns `get_type()`, its `product_term` the taxonomy, its `coupon` the
 	 *                                          discount type, its `customer` the user role and its `product_review`
-	 *                                          the comment type.
+	 *                                          the comment type. A reply to a review is a `product_review` too, with
+	 *                                          the type `comment`, like an older review that has a rating.
 	 *     @type callable $parent_types_callback Optional. Receives an object of the resource and returns the other
 	 *                                          types it counts as, so a field that lists one of them also applies to
 	 *                                          the object unless the field is `exact`. Core's `product` returns
