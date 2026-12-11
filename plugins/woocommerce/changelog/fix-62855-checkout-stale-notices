@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Stop error notices from earlier pages, such as a failed add to cart, from blocking checkout with the Checkout block.
