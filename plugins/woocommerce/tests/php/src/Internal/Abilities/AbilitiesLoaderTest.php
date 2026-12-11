@@ -37,6 +37,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 		'woocommerce/coupons-query',
 		'woocommerce/coupon-create',
 		'woocommerce/coupon-update',
+		'woocommerce/coupon-delete',
 		'woocommerce/store-settings-get',
 		'woocommerce/settings-groups-query',
 		'woocommerce/settings-query',
@@ -1101,6 +1102,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 					'amount' => '10',
 				),
 			),
+			'coupon-delete'               => array( 'woocommerce/coupon-delete', array( 'id' => 1 ) ),
 			'store-settings-get'          => array( 'woocommerce/store-settings-get', array() ),
 			'settings-groups-query'       => array( 'woocommerce/settings-groups-query', array() ),
 			'settings-query'              => array( 'woocommerce/settings-query', array( 'group' => 'general' ) ),
@@ -1377,6 +1379,7 @@ class AbilitiesLoaderTest extends \WC_Unit_Test_Case {
 			'orders-query by type'           => array( 'woocommerce/orders-query', array() ),
 			'orders-query by missing order'  => array( 'woocommerce/orders-query', $missing_id ),
 			'order-delete by missing order'  => array( 'woocommerce/order-delete', $missing_id ),
+			'coupon-delete missing coupon'   => array( 'woocommerce/coupon-delete', $missing_id ),
 			'payment-gateways-query'         => array( 'woocommerce/payment-gateways-query', array() ),
 			'payment-gateway-update'         => array(
 				'woocommerce/payment-gateway-update',

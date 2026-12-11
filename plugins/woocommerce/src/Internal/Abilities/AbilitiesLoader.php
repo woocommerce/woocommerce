@@ -27,6 +27,7 @@ use Automattic\WooCommerce\Internal\Abilities\Domain\OrdersQuery;
 use Automattic\WooCommerce\Internal\Abilities\Domain\CouponsQuery;
 use Automattic\WooCommerce\Internal\Abilities\Domain\CouponCreate;
 use Automattic\WooCommerce\Internal\Abilities\Domain\CouponUpdate;
+use Automattic\WooCommerce\Internal\Abilities\Domain\CouponDelete;
 use Automattic\WooCommerce\Internal\Abilities\Domain\PaymentGatewayUpdate;
 use Automattic\WooCommerce\Internal\Abilities\Domain\PaymentGatewaysQuery;
 use Automattic\WooCommerce\Internal\Abilities\Domain\ProductAttributeCreate;
@@ -84,6 +85,7 @@ class AbilitiesLoader {
 		CouponsQuery::class,
 		CouponCreate::class,
 		CouponUpdate::class,
+		CouponDelete::class,
 		OrderAddNote::class,
 		OrderCreate::class,
 		OrderNotesQuery::class,
