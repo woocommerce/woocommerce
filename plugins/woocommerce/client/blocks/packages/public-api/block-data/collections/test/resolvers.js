@@ -12,7 +12,17 @@ import { STORE_KEY as SCHEMA_STORE_KEY } from '../../schema/constants';
 import { STORE_KEY } from '../constants';
 import { apiFetchWithHeadersControl } from '../../shared-controls';
 
-jest.mock( '@wordpress/data' );
+jest.mock( '@wordpress/data', () => {
+	const data = jest.requireActual( '@wordpress/data' );
+	return {
+		...data,
+		controls: {
+			...data.controls,
+			dispatch: jest.fn(),
+			resolveSelect: jest.fn(),
+		},
+	};
+} );
 
 describe( 'getCollection', () => {
 	describe( 'yields with expected responses', () => {

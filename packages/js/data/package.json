@@ -103,6 +103,7 @@
 		"@woocommerce/eslint-config": "workspace:*",
 		"@woocommerce/internal-build": "workspace:*",
 		"@woocommerce/internal-js-tests": "workspace:*",
+		"@wordpress/core-data": "catalog:wp-min",
 		"eslint": "catalog:tooling",
 		"jest": "catalog:tooling",
 		"jest-environment-jsdom": "catalog:tooling",

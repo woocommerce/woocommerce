@@ -15,6 +15,9 @@ const transformModules = {
 	lib0: {
 		'.*\\.js$': 'babel-jest',
 	},
+	marked: {
+		'.*\\.js$': 'babel-jest',
+	},
 	'y-protocols': {
 		'.*\\.js$': 'babel-jest',
 	},
@@ -38,7 +41,6 @@ const transformModules = {
  */
 const mapWpModules = [
 	'@wordpress/private-apis',
-	'@wordpress/data',
 	'@wordpress/core-data',
 	'@wordpress/components',
 	'@wordpress/html-entities',
@@ -100,6 +102,8 @@ module.exports = {
 		'lib0/webcrypto': require.resolve( 'lib0/webcrypto' ), // use the CJS entry point so that it uses the node:crypto API as jsdom doesn't have a crypto API
 		uuid: require.resolve( 'uuid' ),
 		memize: require.resolve( 'memize' ),
+		// Use the catalog version alongside WordPress stores, even when a project has an older peer installed.
+		'^@wordpress/data$': require.resolve( '@wordpress/data' ),
 		...wpModulesMapper,
 	},
 	restoreMocks: true,

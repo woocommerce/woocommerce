@@ -47,19 +47,19 @@ exports[`SearchListControl should render a search box and list of hierarchical o
           class="woocommerce-search-list__search"
         >
           <div
-            class="components-base-control css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+            class="components-base-control css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
           >
             <div
-              class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+              class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
             >
               <label
-                class="components-base-control__label css-xyu4la-StyledLabel-baseLabelTypography-labelStyles ej5x27r2"
+                class="components-base-control__label css-1cd2vx8-StyledLabel-baseLabelTypography-labelStyles ej5x27r2"
                 for="inspector-text-control-11"
               >
                 Search for items
               </label>
               <input
-                class="components-text-control__input is-next-40px-default-size"
+                class="components-text-control__input"
                 id="inspector-text-control-11"
                 type="search"
                 value=""
@@ -77,15 +77,16 @@ exports[`SearchListControl should render a search box and list of hierarchical o
               tabindex="0"
             >
               <div
-                class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+                class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
               >
                 <div
-                  class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+                  class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
                 >
                   <div
-                    class="components-flex components-h-stack css-56qjkt-PolymorphicDiv-Flex-base-ItemsRow e19lxcc00"
+                    class="e518617e7c3a18e7__flex _3896336788892095__items-row cc39999a5fb580d4__expanded-row components-flex components-h-stack"
                     data-wp-c16t="true"
                     data-wp-component="HStack"
+                    style="--wp-components-flex-align: flex-start; --wp-components-flex-direction: row; --wp-components-flex-wrap: nowrap; --wp-components-flex-gap: 0; --wp-components-flex-justify: start;"
                   >
                     <span
                       class="components-checkbox-control__input-container"
@@ -113,15 +114,16 @@ exports[`SearchListControl should render a search box and list of hierarchical o
               class="woocommerce-search-list__item depth-0"
             >
               <div
-                class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+                class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
               >
                 <div
-                  class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+                  class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
                 >
                   <div
-                    class="components-flex components-h-stack css-56qjkt-PolymorphicDiv-Flex-base-ItemsRow e19lxcc00"
+                    class="e518617e7c3a18e7__flex _3896336788892095__items-row cc39999a5fb580d4__expanded-row components-flex components-h-stack"
                     data-wp-c16t="true"
                     data-wp-component="HStack"
+                    style="--wp-components-flex-align: flex-start; --wp-components-flex-direction: row; --wp-components-flex-wrap: nowrap; --wp-components-flex-gap: 0; --wp-components-flex-justify: start;"
                   >
                     <span
                       class="components-checkbox-control__input-container"
@@ -150,15 +152,16 @@ exports[`SearchListControl should render a search box and list of hierarchical o
               class="woocommerce-search-list__item depth-0"
             >
               <div
-                class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+                class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
               >
                 <div
-                  class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+                  class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
                 >
                   <div
-                    class="components-flex components-h-stack css-56qjkt-PolymorphicDiv-Flex-base-ItemsRow e19lxcc00"
+                    class="e518617e7c3a18e7__flex _3896336788892095__items-row cc39999a5fb580d4__expanded-row components-flex components-h-stack"
                     data-wp-c16t="true"
                     data-wp-component="HStack"
+                    style="--wp-components-flex-align: flex-start; --wp-components-flex-direction: row; --wp-components-flex-wrap: nowrap; --wp-components-flex-gap: 0; --wp-components-flex-justify: start;"
                   >
                     <span
                       class="components-checkbox-control__input-container"
@@ -205,19 +208,19 @@ exports[`SearchListControl should render a search box and list of hierarchical o
         class="woocommerce-search-list__search"
       >
         <div
-          class="components-base-control css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+          class="components-base-control css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
         >
           <div
-            class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+            class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
           >
             <label
-              class="components-base-control__label css-xyu4la-StyledLabel-baseLabelTypography-labelStyles ej5x27r2"
+              class="components-base-control__label css-1cd2vx8-StyledLabel-baseLabelTypography-labelStyles ej5x27r2"
               for="inspector-text-control-11"
             >
               Search for items
             </label>
             <input
-              class="components-text-control__input is-next-40px-default-size"
+              class="components-text-control__input"
               id="inspector-text-control-11"
               type="search"
               value=""
@@ -235,15 +238,16 @@ exports[`SearchListControl should render a search box and list of hierarchical o
             tabindex="0"
           >
             <div
-              class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+              class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
             >
               <div
-                class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+                class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
               >
                 <div
-                  class="components-flex components-h-stack css-56qjkt-PolymorphicDiv-Flex-base-ItemsRow e19lxcc00"
+                  class="e518617e7c3a18e7__flex _3896336788892095__items-row cc39999a5fb580d4__expanded-row components-flex components-h-stack"
                   data-wp-c16t="true"
                   data-wp-component="HStack"
+                  style="--wp-components-flex-align: flex-start; --wp-components-flex-direction: row; --wp-components-flex-wrap: nowrap; --wp-components-flex-gap: 0; --wp-components-flex-justify: start;"
                 >
                   <span
                     class="components-checkbox-control__input-container"
@@ -271,15 +275,16 @@ exports[`SearchListControl should render a search box and list of hierarchical o
             class="woocommerce-search-list__item depth-0"
           >
             <div
-              class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+              class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
             >
               <div
-                class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+                class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
               >
                 <div
-                  class="components-flex components-h-stack css-56qjkt-PolymorphicDiv-Flex-base-ItemsRow e19lxcc00"
+                  class="e518617e7c3a18e7__flex _3896336788892095__items-row cc39999a5fb580d4__expanded-row components-flex components-h-stack"
                   data-wp-c16t="true"
                   data-wp-component="HStack"
+                  style="--wp-components-flex-align: flex-start; --wp-components-flex-direction: row; --wp-components-flex-wrap: nowrap; --wp-components-flex-gap: 0; --wp-components-flex-justify: start;"
                 >
                   <span
                     class="components-checkbox-control__input-container"
@@ -308,15 +313,16 @@ exports[`SearchListControl should render a search box and list of hierarchical o
             class="woocommerce-search-list__item depth-0"
           >
             <div
-              class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+              class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
             >
               <div
-                class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+                class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
               >
                 <div
-                  class="components-flex components-h-stack css-56qjkt-PolymorphicDiv-Flex-base-ItemsRow e19lxcc00"
+                  class="e518617e7c3a18e7__flex _3896336788892095__items-row cc39999a5fb580d4__expanded-row components-flex components-h-stack"
                   data-wp-c16t="true"
                   data-wp-component="HStack"
+                  style="--wp-components-flex-align: flex-start; --wp-components-flex-direction: row; --wp-components-flex-wrap: nowrap; --wp-components-flex-gap: 0; --wp-components-flex-justify: start;"
                 >
                   <span
                     class="components-checkbox-control__input-container"
@@ -444,19 +450,19 @@ exports[`SearchListControl should render a search box and list of options 1`] = 
           class="woocommerce-search-list__search"
         >
           <div
-            class="components-base-control css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+            class="components-base-control css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
           >
             <div
-              class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+              class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
             >
               <label
-                class="components-base-control__label css-xyu4la-StyledLabel-baseLabelTypography-labelStyles ej5x27r2"
+                class="components-base-control__label css-1cd2vx8-StyledLabel-baseLabelTypography-labelStyles ej5x27r2"
                 for="inspector-text-control-0"
               >
                 Search for items
               </label>
               <input
-                class="components-text-control__input is-next-40px-default-size"
+                class="components-text-control__input"
                 id="inspector-text-control-0"
                 type="search"
                 value=""
@@ -472,15 +478,16 @@ exports[`SearchListControl should render a search box and list of options 1`] = 
               class="woocommerce-search-list__item depth-0"
             >
               <div
-                class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+                class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
               >
                 <div
-                  class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+                  class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
                 >
                   <div
-                    class="components-flex components-h-stack css-56qjkt-PolymorphicDiv-Flex-base-ItemsRow e19lxcc00"
+                    class="e518617e7c3a18e7__flex _3896336788892095__items-row cc39999a5fb580d4__expanded-row components-flex components-h-stack"
                     data-wp-c16t="true"
                     data-wp-component="HStack"
+                    style="--wp-components-flex-align: flex-start; --wp-components-flex-direction: row; --wp-components-flex-wrap: nowrap; --wp-components-flex-gap: 0; --wp-components-flex-justify: start;"
                   >
                     <span
                       class="components-checkbox-control__input-container"
@@ -509,15 +516,16 @@ exports[`SearchListControl should render a search box and list of options 1`] = 
               class="woocommerce-search-list__item depth-0"
             >
               <div
-                class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+                class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
               >
                 <div
-                  class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+                  class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
                 >
                   <div
-                    class="components-flex components-h-stack css-56qjkt-PolymorphicDiv-Flex-base-ItemsRow e19lxcc00"
+                    class="e518617e7c3a18e7__flex _3896336788892095__items-row cc39999a5fb580d4__expanded-row components-flex components-h-stack"
                     data-wp-c16t="true"
                     data-wp-component="HStack"
+                    style="--wp-components-flex-align: flex-start; --wp-components-flex-direction: row; --wp-components-flex-wrap: nowrap; --wp-components-flex-gap: 0; --wp-components-flex-justify: start;"
                   >
                     <span
                       class="components-checkbox-control__input-container"
@@ -546,15 +554,16 @@ exports[`SearchListControl should render a search box and list of options 1`] = 
               class="woocommerce-search-list__item depth-0"
             >
               <div
-                class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+                class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
               >
                 <div
-                  class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+                  class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
                 >
                   <div
-                    class="components-flex components-h-stack css-56qjkt-PolymorphicDiv-Flex-base-ItemsRow e19lxcc00"
+                    class="e518617e7c3a18e7__flex _3896336788892095__items-row cc39999a5fb580d4__expanded-row components-flex components-h-stack"
                     data-wp-c16t="true"
                     data-wp-component="HStack"
+                    style="--wp-components-flex-align: flex-start; --wp-components-flex-direction: row; --wp-components-flex-wrap: nowrap; --wp-components-flex-gap: 0; --wp-components-flex-justify: start;"
                   >
                     <span
                       class="components-checkbox-control__input-container"
@@ -583,15 +592,16 @@ exports[`SearchListControl should render a search box and list of options 1`] = 
               class="woocommerce-search-list__item depth-0"
             >
               <div
-                class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+                class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
               >
                 <div
-                  class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+                  class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
                 >
                   <div
-                    class="components-flex components-h-stack css-56qjkt-PolymorphicDiv-Flex-base-ItemsRow e19lxcc00"
+                    class="e518617e7c3a18e7__flex _3896336788892095__items-row cc39999a5fb580d4__expanded-row components-flex components-h-stack"
                     data-wp-c16t="true"
                     data-wp-component="HStack"
+                    style="--wp-components-flex-align: flex-start; --wp-components-flex-direction: row; --wp-components-flex-wrap: nowrap; --wp-components-flex-gap: 0; --wp-components-flex-justify: start;"
                   >
                     <span
                       class="components-checkbox-control__input-container"
@@ -620,15 +630,16 @@ exports[`SearchListControl should render a search box and list of options 1`] = 
               class="woocommerce-search-list__item depth-0"
             >
               <div
-                class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+                class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
               >
                 <div
-                  class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+                  class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
                 >
                   <div
-                    class="components-flex components-h-stack css-56qjkt-PolymorphicDiv-Flex-base-ItemsRow e19lxcc00"
+                    class="e518617e7c3a18e7__flex _3896336788892095__items-row cc39999a5fb580d4__expanded-row components-flex components-h-stack"
                     data-wp-c16t="true"
                     data-wp-component="HStack"
+                    style="--wp-components-flex-align: flex-start; --wp-components-flex-direction: row; --wp-components-flex-wrap: nowrap; --wp-components-flex-gap: 0; --wp-components-flex-justify: start;"
                   >
                     <span
                       class="components-checkbox-control__input-container"
@@ -657,15 +668,16 @@ exports[`SearchListControl should render a search box and list of options 1`] = 
               class="woocommerce-search-list__item depth-0"
             >
               <div
-                class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+                class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
               >
                 <div
-                  class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+                  class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
                 >
                   <div
-                    class="components-flex components-h-stack css-56qjkt-PolymorphicDiv-Flex-base-ItemsRow e19lxcc00"
+                    class="e518617e7c3a18e7__flex _3896336788892095__items-row cc39999a5fb580d4__expanded-row components-flex components-h-stack"
                     data-wp-c16t="true"
                     data-wp-component="HStack"
+                    style="--wp-components-flex-align: flex-start; --wp-components-flex-direction: row; --wp-components-flex-wrap: nowrap; --wp-components-flex-gap: 0; --wp-components-flex-justify: start;"
                   >
                     <span
                       class="components-checkbox-control__input-container"
@@ -712,19 +724,19 @@ exports[`SearchListControl should render a search box and list of options 1`] = 
         class="woocommerce-search-list__search"
       >
         <div
-          class="components-base-control css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+          class="components-base-control css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
         >
           <div
-            class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+            class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
           >
             <label
-              class="components-base-control__label css-xyu4la-StyledLabel-baseLabelTypography-labelStyles ej5x27r2"
+              class="components-base-control__label css-1cd2vx8-StyledLabel-baseLabelTypography-labelStyles ej5x27r2"
               for="inspector-text-control-0"
             >
               Search for items
             </label>
             <input
-              class="components-text-control__input is-next-40px-default-size"
+              class="components-text-control__input"
               id="inspector-text-control-0"
               type="search"
               value=""
@@ -740,15 +752,16 @@ exports[`SearchListControl should render a search box and list of options 1`] = 
             class="woocommerce-search-list__item depth-0"
           >
             <div
-              class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+              class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
             >
               <div
-                class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+                class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
               >
                 <div
-                  class="components-flex components-h-stack css-56qjkt-PolymorphicDiv-Flex-base-ItemsRow e19lxcc00"
+                  class="e518617e7c3a18e7__flex _3896336788892095__items-row cc39999a5fb580d4__expanded-row components-flex components-h-stack"
                   data-wp-c16t="true"
                   data-wp-component="HStack"
+                  style="--wp-components-flex-align: flex-start; --wp-components-flex-direction: row; --wp-components-flex-wrap: nowrap; --wp-components-flex-gap: 0; --wp-components-flex-justify: start;"
                 >
                   <span
                     class="components-checkbox-control__input-container"
@@ -777,15 +790,16 @@ exports[`SearchListControl should render a search box and list of options 1`] = 
             class="woocommerce-search-list__item depth-0"
           >
             <div
-              class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+              class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
             >
               <div
-                class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+                class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
               >
                 <div
-                  class="components-flex components-h-stack css-56qjkt-PolymorphicDiv-Flex-base-ItemsRow e19lxcc00"
+                  class="e518617e7c3a18e7__flex _3896336788892095__items-row cc39999a5fb580d4__expanded-row components-flex components-h-stack"
                   data-wp-c16t="true"
                   data-wp-component="HStack"
+                  style="--wp-components-flex-align: flex-start; --wp-components-flex-direction: row; --wp-components-flex-wrap: nowrap; --wp-components-flex-gap: 0; --wp-components-flex-justify: start;"
                 >
                   <span
                     class="components-checkbox-control__input-container"
@@ -814,15 +828,16 @@ exports[`SearchListControl should render a search box and list of options 1`] = 
             class="woocommerce-search-list__item depth-0"
           >
             <div
-              class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+              class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
             >
               <div
-                class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+                class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
               >
                 <div
-                  class="components-flex components-h-stack css-56qjkt-PolymorphicDiv-Flex-base-ItemsRow e19lxcc00"
+                  class="e518617e7c3a18e7__flex _3896336788892095__items-row cc39999a5fb580d4__expanded-row components-flex components-h-stack"
                   data-wp-c16t="true"
                   data-wp-component="HStack"
+                  style="--wp-components-flex-align: flex-start; --wp-components-flex-direction: row; --wp-components-flex-wrap: nowrap; --wp-components-flex-gap: 0; --wp-components-flex-justify: start;"
                 >
                   <span
                     class="components-checkbox-control__input-container"
@@ -851,15 +866,16 @@ exports[`SearchListControl should render a search box and list of options 1`] = 
             class="woocommerce-search-list__item depth-0"
           >
             <div
-              class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+              class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
             >
               <div
-                class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+                class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
               >
                 <div
-                  class="components-flex components-h-stack css-56qjkt-PolymorphicDiv-Flex-base-ItemsRow e19lxcc00"
+                  class="e518617e7c3a18e7__flex _3896336788892095__items-row cc39999a5fb580d4__expanded-row components-flex components-h-stack"
                   data-wp-c16t="true"
                   data-wp-component="HStack"
+                  style="--wp-components-flex-align: flex-start; --wp-components-flex-direction: row; --wp-components-flex-wrap: nowrap; --wp-components-flex-gap: 0; --wp-components-flex-justify: start;"
                 >
                   <span
                     class="components-checkbox-control__input-container"
@@ -888,15 +904,16 @@ exports[`SearchListControl should render a search box and list of options 1`] = 
             class="woocommerce-search-list__item depth-0"
           >
             <div
-              class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+              class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
             >
               <div
-                class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+                class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
               >
                 <div
-                  class="components-flex components-h-stack css-56qjkt-PolymorphicDiv-Flex-base-ItemsRow e19lxcc00"
+                  class="e518617e7c3a18e7__flex _3896336788892095__items-row cc39999a5fb580d4__expanded-row components-flex components-h-stack"
                   data-wp-c16t="true"
                   data-wp-component="HStack"
+                  style="--wp-components-flex-align: flex-start; --wp-components-flex-direction: row; --wp-components-flex-wrap: nowrap; --wp-components-flex-gap: 0; --wp-components-flex-justify: start;"
                 >
                   <span
                     class="components-checkbox-control__input-container"
@@ -925,15 +942,16 @@ exports[`SearchListControl should render a search box and list of options 1`] = 
             class="woocommerce-search-list__item depth-0"
           >
             <div
-              class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+              class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
             >
               <div
-                class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+                class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
               >
                 <div
-                  class="components-flex components-h-stack css-56qjkt-PolymorphicDiv-Flex-base-ItemsRow e19lxcc00"
+                  class="e518617e7c3a18e7__flex _3896336788892095__items-row cc39999a5fb580d4__expanded-row components-flex components-h-stack"
                   data-wp-c16t="true"
                   data-wp-component="HStack"
+                  style="--wp-components-flex-align: flex-start; --wp-components-flex-direction: row; --wp-components-flex-wrap: nowrap; --wp-components-flex-gap: 0; --wp-components-flex-justify: start;"
                 >
                   <span
                     class="components-checkbox-control__input-container"
@@ -1061,19 +1079,19 @@ exports[`SearchListControl should render a search box and list of options with a
           class="woocommerce-search-list__search"
         >
           <div
-            class="components-base-control css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+            class="components-base-control css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
           >
             <div
-              class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+              class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
             >
               <label
-                class="components-base-control__label css-xyu4la-StyledLabel-baseLabelTypography-labelStyles ej5x27r2"
+                class="components-base-control__label css-1cd2vx8-StyledLabel-baseLabelTypography-labelStyles ej5x27r2"
                 for="inspector-text-control-1"
               >
                 Search for items
               </label>
               <input
-                class="components-text-control__input is-next-40px-default-size"
+                class="components-text-control__input"
                 id="inspector-text-control-1"
                 type="search"
                 value=""
@@ -1089,15 +1107,16 @@ exports[`SearchListControl should render a search box and list of options with a
               class="woocommerce-search-list__item depth-0"
             >
               <div
-                class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+                class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
               >
                 <div
-                  class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+                  class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
                 >
                   <div
-                    class="components-flex components-h-stack css-56qjkt-PolymorphicDiv-Flex-base-ItemsRow e19lxcc00"
+                    class="e518617e7c3a18e7__flex _3896336788892095__items-row cc39999a5fb580d4__expanded-row components-flex components-h-stack"
                     data-wp-c16t="true"
                     data-wp-component="HStack"
+                    style="--wp-components-flex-align: flex-start; --wp-components-flex-direction: row; --wp-components-flex-wrap: nowrap; --wp-components-flex-gap: 0; --wp-components-flex-justify: start;"
                   >
                     <span
                       class="components-checkbox-control__input-container"
@@ -1126,15 +1145,16 @@ exports[`SearchListControl should render a search box and list of options with a
               class="woocommerce-search-list__item depth-0"
             >
               <div
-                class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+                class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
               >
                 <div
-                  class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+                  class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
                 >
                   <div
-                    class="components-flex components-h-stack css-56qjkt-PolymorphicDiv-Flex-base-ItemsRow e19lxcc00"
+                    class="e518617e7c3a18e7__flex _3896336788892095__items-row cc39999a5fb580d4__expanded-row components-flex components-h-stack"
                     data-wp-c16t="true"
                     data-wp-component="HStack"
+                    style="--wp-components-flex-align: flex-start; --wp-components-flex-direction: row; --wp-components-flex-wrap: nowrap; --wp-components-flex-gap: 0; --wp-components-flex-justify: start;"
                   >
                     <span
                       class="components-checkbox-control__input-container"
@@ -1163,15 +1183,16 @@ exports[`SearchListControl should render a search box and list of options with a
               class="woocommerce-search-list__item depth-0"
             >
               <div
-                class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+                class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
               >
                 <div
-                  class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+                  class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
                 >
                   <div
-                    class="components-flex components-h-stack css-56qjkt-PolymorphicDiv-Flex-base-ItemsRow e19lxcc00"
+                    class="e518617e7c3a18e7__flex _3896336788892095__items-row cc39999a5fb580d4__expanded-row components-flex components-h-stack"
                     data-wp-c16t="true"
                     data-wp-component="HStack"
+                    style="--wp-components-flex-align: flex-start; --wp-components-flex-direction: row; --wp-components-flex-wrap: nowrap; --wp-components-flex-gap: 0; --wp-components-flex-justify: start;"
                   >
                     <span
                       class="components-checkbox-control__input-container"
@@ -1200,15 +1221,16 @@ exports[`SearchListControl should render a search box and list of options with a
               class="woocommerce-search-list__item depth-0"
             >
               <div
-                class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+                class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
               >
                 <div
-                  class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+                  class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
                 >
                   <div
-                    class="components-flex components-h-stack css-56qjkt-PolymorphicDiv-Flex-base-ItemsRow e19lxcc00"
+                    class="e518617e7c3a18e7__flex _3896336788892095__items-row cc39999a5fb580d4__expanded-row components-flex components-h-stack"
                     data-wp-c16t="true"
                     data-wp-component="HStack"
+                    style="--wp-components-flex-align: flex-start; --wp-components-flex-direction: row; --wp-components-flex-wrap: nowrap; --wp-components-flex-gap: 0; --wp-components-flex-justify: start;"
                   >
                     <span
                       class="components-checkbox-control__input-container"
@@ -1237,15 +1259,16 @@ exports[`SearchListControl should render a search box and list of options with a
               class="woocommerce-search-list__item depth-0"
             >
               <div
-                class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+                class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
               >
                 <div
-                  class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+                  class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
                 >
                   <div
-                    class="components-flex components-h-stack css-56qjkt-PolymorphicDiv-Flex-base-ItemsRow e19lxcc00"
+                    class="e518617e7c3a18e7__flex _3896336788892095__items-row cc39999a5fb580d4__expanded-row components-flex components-h-stack"
                     data-wp-c16t="true"
                     data-wp-component="HStack"
+                    style="--wp-components-flex-align: flex-start; --wp-components-flex-direction: row; --wp-components-flex-wrap: nowrap; --wp-components-flex-gap: 0; --wp-components-flex-justify: start;"
                   >
                     <span
                       class="components-checkbox-control__input-container"
@@ -1274,15 +1297,16 @@ exports[`SearchListControl should render a search box and list of options with a
               class="woocommerce-search-list__item depth-0"
             >
               <div
-                class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+                class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
               >
                 <div
-                  class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+                  class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
                 >
                   <div
-                    class="components-flex components-h-stack css-56qjkt-PolymorphicDiv-Flex-base-ItemsRow e19lxcc00"
+                    class="e518617e7c3a18e7__flex _3896336788892095__items-row cc39999a5fb580d4__expanded-row components-flex components-h-stack"
                     data-wp-c16t="true"
                     data-wp-component="HStack"
+                    style="--wp-components-flex-align: flex-start; --wp-components-flex-direction: row; --wp-components-flex-wrap: nowrap; --wp-components-flex-gap: 0; --wp-components-flex-justify: start;"
                   >
                     <span
                       class="components-checkbox-control__input-container"
@@ -1329,19 +1353,19 @@ exports[`SearchListControl should render a search box and list of options with a
         class="woocommerce-search-list__search"
       >
         <div
-          class="components-base-control css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+          class="components-base-control css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
         >
           <div
-            class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+            class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
           >
             <label
-              class="components-base-control__label css-xyu4la-StyledLabel-baseLabelTypography-labelStyles ej5x27r2"
+              class="components-base-control__label css-1cd2vx8-StyledLabel-baseLabelTypography-labelStyles ej5x27r2"
               for="inspector-text-control-1"
             >
               Search for items
             </label>
             <input
-              class="components-text-control__input is-next-40px-default-size"
+              class="components-text-control__input"
               id="inspector-text-control-1"
               type="search"
               value=""
@@ -1357,15 +1381,16 @@ exports[`SearchListControl should render a search box and list of options with a
             class="woocommerce-search-list__item depth-0"
           >
             <div
-              class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+              class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
             >
               <div
-                class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+                class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
               >
                 <div
-                  class="components-flex components-h-stack css-56qjkt-PolymorphicDiv-Flex-base-ItemsRow e19lxcc00"
+                  class="e518617e7c3a18e7__flex _3896336788892095__items-row cc39999a5fb580d4__expanded-row components-flex components-h-stack"
                   data-wp-c16t="true"
                   data-wp-component="HStack"
+                  style="--wp-components-flex-align: flex-start; --wp-components-flex-direction: row; --wp-components-flex-wrap: nowrap; --wp-components-flex-gap: 0; --wp-components-flex-justify: start;"
                 >
                   <span
                     class="components-checkbox-control__input-container"
@@ -1394,15 +1419,16 @@ exports[`SearchListControl should render a search box and list of options with a
             class="woocommerce-search-list__item depth-0"
           >
             <div
-              class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+              class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
             >
               <div
-                class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+                class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
               >
                 <div
-                  class="components-flex components-h-stack css-56qjkt-PolymorphicDiv-Flex-base-ItemsRow e19lxcc00"
+                  class="e518617e7c3a18e7__flex _3896336788892095__items-row cc39999a5fb580d4__expanded-row components-flex components-h-stack"
                   data-wp-c16t="true"
                   data-wp-component="HStack"
+                  style="--wp-components-flex-align: flex-start; --wp-components-flex-direction: row; --wp-components-flex-wrap: nowrap; --wp-components-flex-gap: 0; --wp-components-flex-justify: start;"
                 >
                   <span
                     class="components-checkbox-control__input-container"
@@ -1431,15 +1457,16 @@ exports[`SearchListControl should render a search box and list of options with a
             class="woocommerce-search-list__item depth-0"
           >
             <div
-              class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+              class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
             >
               <div
-                class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+                class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
               >
                 <div
-                  class="components-flex components-h-stack css-56qjkt-PolymorphicDiv-Flex-base-ItemsRow e19lxcc00"
+                  class="e518617e7c3a18e7__flex _3896336788892095__items-row cc39999a5fb580d4__expanded-row components-flex components-h-stack"
                   data-wp-c16t="true"
                   data-wp-component="HStack"
+                  style="--wp-components-flex-align: flex-start; --wp-components-flex-direction: row; --wp-components-flex-wrap: nowrap; --wp-components-flex-gap: 0; --wp-components-flex-justify: start;"
                 >
                   <span
                     class="components-checkbox-control__input-container"
@@ -1468,15 +1495,16 @@ exports[`SearchListControl should render a search box and list of options with a
             class="woocommerce-search-list__item depth-0"
           >
             <div
-              class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+              class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
             >
               <div
-                class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+                class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
               >
                 <div
-                  class="components-flex components-h-stack css-56qjkt-PolymorphicDiv-Flex-base-ItemsRow e19lxcc00"
+                  class="e518617e7c3a18e7__flex _3896336788892095__items-row cc39999a5fb580d4__expanded-row components-flex components-h-stack"
                   data-wp-c16t="true"
                   data-wp-component="HStack"
+                  style="--wp-components-flex-align: flex-start; --wp-components-flex-direction: row; --wp-components-flex-wrap: nowrap; --wp-components-flex-gap: 0; --wp-components-flex-justify: start;"
                 >
                   <span
                     class="components-checkbox-control__input-container"
@@ -1505,15 +1533,16 @@ exports[`SearchListControl should render a search box and list of options with a
             class="woocommerce-search-list__item depth-0"
           >
             <div
-              class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+              class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
             >
               <div
-                class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+                class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
               >
                 <div
-                  class="components-flex components-h-stack css-56qjkt-PolymorphicDiv-Flex-base-ItemsRow e19lxcc00"
+                  class="e518617e7c3a18e7__flex _3896336788892095__items-row cc39999a5fb580d4__expanded-row components-flex components-h-stack"
                   data-wp-c16t="true"
                   data-wp-component="HStack"
+                  style="--wp-components-flex-align: flex-start; --wp-components-flex-direction: row; --wp-components-flex-wrap: nowrap; --wp-components-flex-gap: 0; --wp-components-flex-justify: start;"
                 >
                   <span
                     class="components-checkbox-control__input-container"
@@ -1542,15 +1571,16 @@ exports[`SearchListControl should render a search box and list of options with a
             class="woocommerce-search-list__item depth-0"
           >
             <div
-              class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+              class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
             >
               <div
-                class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+                class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
               >
                 <div
-                  class="components-flex components-h-stack css-56qjkt-PolymorphicDiv-Flex-base-ItemsRow e19lxcc00"
+                  class="e518617e7c3a18e7__flex _3896336788892095__items-row cc39999a5fb580d4__expanded-row components-flex components-h-stack"
                   data-wp-c16t="true"
                   data-wp-component="HStack"
+                  style="--wp-components-flex-align: flex-start; --wp-components-flex-direction: row; --wp-components-flex-wrap: nowrap; --wp-components-flex-gap: 0; --wp-components-flex-justify: start;"
                 >
                   <span
                     class="components-checkbox-control__input-container"
@@ -1678,19 +1708,19 @@ exports[`SearchListControl should render a search box and list of options, with 
           class="woocommerce-search-list__search"
         >
           <div
-            class="components-base-control css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+            class="components-base-control css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
           >
             <div
-              class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+              class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
             >
               <label
-                class="components-base-control__label css-xyu4la-StyledLabel-baseLabelTypography-labelStyles ej5x27r2"
+                class="components-base-control__label css-1cd2vx8-StyledLabel-baseLabelTypography-labelStyles ej5x27r2"
                 for="inspector-text-control-10"
               >
                 Search for items
               </label>
               <input
-                class="components-text-control__input is-next-40px-default-size"
+                class="components-text-control__input"
                 id="inspector-text-control-10"
                 type="search"
                 value=""
@@ -1760,19 +1790,19 @@ exports[`SearchListControl should render a search box and list of options, with 
         class="woocommerce-search-list__search"
       >
         <div
-          class="components-base-control css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+          class="components-base-control css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
         >
           <div
-            class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+            class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
           >
             <label
-              class="components-base-control__label css-xyu4la-StyledLabel-baseLabelTypography-labelStyles ej5x27r2"
+              class="components-base-control__label css-1cd2vx8-StyledLabel-baseLabelTypography-labelStyles ej5x27r2"
               for="inspector-text-control-10"
             >
               Search for items
             </label>
             <input
-              class="components-text-control__input is-next-40px-default-size"
+              class="components-text-control__input"
               id="inspector-text-control-10"
               type="search"
               value=""
@@ -1923,19 +1953,19 @@ exports[`SearchListControl should render a search box and list of options, with 
           class="woocommerce-search-list__search"
         >
           <div
-            class="components-base-control css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+            class="components-base-control css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
           >
             <div
-              class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+              class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
             >
               <label
-                class="components-base-control__label css-xyu4la-StyledLabel-baseLabelTypography-labelStyles ej5x27r2"
+                class="components-base-control__label css-1cd2vx8-StyledLabel-baseLabelTypography-labelStyles ej5x27r2"
                 for="inspector-text-control-9"
               >
                 Testing search label
               </label>
               <input
-                class="components-text-control__input is-next-40px-default-size"
+                class="components-text-control__input"
                 id="inspector-text-control-9"
                 type="search"
                 value=""
@@ -1951,15 +1981,16 @@ exports[`SearchListControl should render a search box and list of options, with 
               class="woocommerce-search-list__item depth-0"
             >
               <div
-                class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+                class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
               >
                 <div
-                  class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+                  class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
                 >
                   <div
-                    class="components-flex components-h-stack css-56qjkt-PolymorphicDiv-Flex-base-ItemsRow e19lxcc00"
+                    class="e518617e7c3a18e7__flex _3896336788892095__items-row cc39999a5fb580d4__expanded-row components-flex components-h-stack"
                     data-wp-c16t="true"
                     data-wp-component="HStack"
+                    style="--wp-components-flex-align: flex-start; --wp-components-flex-direction: row; --wp-components-flex-wrap: nowrap; --wp-components-flex-gap: 0; --wp-components-flex-justify: start;"
                   >
                     <span
                       class="components-checkbox-control__input-container"
@@ -1988,15 +2019,16 @@ exports[`SearchListControl should render a search box and list of options, with 
               class="woocommerce-search-list__item depth-0"
             >
               <div
-                class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+                class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
               >
                 <div
-                  class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+                  class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
                 >
                   <div
-                    class="components-flex components-h-stack css-56qjkt-PolymorphicDiv-Flex-base-ItemsRow e19lxcc00"
+                    class="e518617e7c3a18e7__flex _3896336788892095__items-row cc39999a5fb580d4__expanded-row components-flex components-h-stack"
                     data-wp-c16t="true"
                     data-wp-component="HStack"
+                    style="--wp-components-flex-align: flex-start; --wp-components-flex-direction: row; --wp-components-flex-wrap: nowrap; --wp-components-flex-gap: 0; --wp-components-flex-justify: start;"
                   >
                     <span
                       class="components-checkbox-control__input-container"
@@ -2025,15 +2057,16 @@ exports[`SearchListControl should render a search box and list of options, with 
               class="woocommerce-search-list__item depth-0"
             >
               <div
-                class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+                class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
               >
                 <div
-                  class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+                  class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
                 >
                   <div
-                    class="components-flex components-h-stack css-56qjkt-PolymorphicDiv-Flex-base-ItemsRow e19lxcc00"
+                    class="e518617e7c3a18e7__flex _3896336788892095__items-row cc39999a5fb580d4__expanded-row components-flex components-h-stack"
                     data-wp-c16t="true"
                     data-wp-component="HStack"
+                    style="--wp-components-flex-align: flex-start; --wp-components-flex-direction: row; --wp-components-flex-wrap: nowrap; --wp-components-flex-gap: 0; --wp-components-flex-justify: start;"
                   >
                     <span
                       class="components-checkbox-control__input-container"
@@ -2062,15 +2095,16 @@ exports[`SearchListControl should render a search box and list of options, with 
               class="woocommerce-search-list__item depth-0"
             >
               <div
-                class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+                class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
               >
                 <div
-                  class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+                  class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
                 >
                   <div
-                    class="components-flex components-h-stack css-56qjkt-PolymorphicDiv-Flex-base-ItemsRow e19lxcc00"
+                    class="e518617e7c3a18e7__flex _3896336788892095__items-row cc39999a5fb580d4__expanded-row components-flex components-h-stack"
                     data-wp-c16t="true"
                     data-wp-component="HStack"
+                    style="--wp-components-flex-align: flex-start; --wp-components-flex-direction: row; --wp-components-flex-wrap: nowrap; --wp-components-flex-gap: 0; --wp-components-flex-justify: start;"
                   >
                     <span
                       class="components-checkbox-control__input-container"
@@ -2099,15 +2133,16 @@ exports[`SearchListControl should render a search box and list of options, with 
               class="woocommerce-search-list__item depth-0"
             >
               <div
-                class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+                class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
               >
                 <div
-                  class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+                  class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
                 >
                   <div
-                    class="components-flex components-h-stack css-56qjkt-PolymorphicDiv-Flex-base-ItemsRow e19lxcc00"
+                    class="e518617e7c3a18e7__flex _3896336788892095__items-row cc39999a5fb580d4__expanded-row components-flex components-h-stack"
                     data-wp-c16t="true"
                     data-wp-component="HStack"
+                    style="--wp-components-flex-align: flex-start; --wp-components-flex-direction: row; --wp-components-flex-wrap: nowrap; --wp-components-flex-gap: 0; --wp-components-flex-justify: start;"
                   >
                     <span
                       class="components-checkbox-control__input-container"
@@ -2136,15 +2171,16 @@ exports[`SearchListControl should render a search box and list of options, with 
               class="woocommerce-search-list__item depth-0"
             >
               <div
-                class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+                class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
               >
                 <div
-                  class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+                  class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
                 >
                   <div
-                    class="components-flex components-h-stack css-56qjkt-PolymorphicDiv-Flex-base-ItemsRow e19lxcc00"
+                    class="e518617e7c3a18e7__flex _3896336788892095__items-row cc39999a5fb580d4__expanded-row components-flex components-h-stack"
                     data-wp-c16t="true"
                     data-wp-component="HStack"
+                    style="--wp-components-flex-align: flex-start; --wp-components-flex-direction: row; --wp-components-flex-wrap: nowrap; --wp-components-flex-gap: 0; --wp-components-flex-justify: start;"
                   >
                     <span
                       class="components-checkbox-control__input-container"
@@ -2191,19 +2227,19 @@ exports[`SearchListControl should render a search box and list of options, with 
         class="woocommerce-search-list__search"
       >
         <div
-          class="components-base-control css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+          class="components-base-control css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
         >
           <div
-            class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+            class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
           >
             <label
-              class="components-base-control__label css-xyu4la-StyledLabel-baseLabelTypography-labelStyles ej5x27r2"
+              class="components-base-control__label css-1cd2vx8-StyledLabel-baseLabelTypography-labelStyles ej5x27r2"
               for="inspector-text-control-9"
             >
               Testing search label
             </label>
             <input
-              class="components-text-control__input is-next-40px-default-size"
+              class="components-text-control__input"
               id="inspector-text-control-9"
               type="search"
               value=""
@@ -2219,15 +2255,16 @@ exports[`SearchListControl should render a search box and list of options, with 
             class="woocommerce-search-list__item depth-0"
           >
             <div
-              class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+              class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
             >
               <div
-                class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+                class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
               >
                 <div
-                  class="components-flex components-h-stack css-56qjkt-PolymorphicDiv-Flex-base-ItemsRow e19lxcc00"
+                  class="e518617e7c3a18e7__flex _3896336788892095__items-row cc39999a5fb580d4__expanded-row components-flex components-h-stack"
                   data-wp-c16t="true"
                   data-wp-component="HStack"
+                  style="--wp-components-flex-align: flex-start; --wp-components-flex-direction: row; --wp-components-flex-wrap: nowrap; --wp-components-flex-gap: 0; --wp-components-flex-justify: start;"
                 >
                   <span
                     class="components-checkbox-control__input-container"
@@ -2256,15 +2293,16 @@ exports[`SearchListControl should render a search box and list of options, with 
             class="woocommerce-search-list__item depth-0"
           >
             <div
-              class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+              class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
             >
               <div
-                class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+                class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
               >
                 <div
-                  class="components-flex components-h-stack css-56qjkt-PolymorphicDiv-Flex-base-ItemsRow e19lxcc00"
+                  class="e518617e7c3a18e7__flex _3896336788892095__items-row cc39999a5fb580d4__expanded-row components-flex components-h-stack"
                   data-wp-c16t="true"
                   data-wp-component="HStack"
+                  style="--wp-components-flex-align: flex-start; --wp-components-flex-direction: row; --wp-components-flex-wrap: nowrap; --wp-components-flex-gap: 0; --wp-components-flex-justify: start;"
                 >
                   <span
                     class="components-checkbox-control__input-container"
@@ -2293,15 +2331,16 @@ exports[`SearchListControl should render a search box and list of options, with 
             class="woocommerce-search-list__item depth-0"
           >
             <div
-              class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+              class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
             >
               <div
-                class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+                class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
               >
                 <div
-                  class="components-flex components-h-stack css-56qjkt-PolymorphicDiv-Flex-base-ItemsRow e19lxcc00"
+                  class="e518617e7c3a18e7__flex _3896336788892095__items-row cc39999a5fb580d4__expanded-row components-flex components-h-stack"
                   data-wp-c16t="true"
                   data-wp-component="HStack"
+                  style="--wp-components-flex-align: flex-start; --wp-components-flex-direction: row; --wp-components-flex-wrap: nowrap; --wp-components-flex-gap: 0; --wp-components-flex-justify: start;"
                 >
                   <span
                     class="components-checkbox-control__input-container"
@@ -2330,15 +2369,16 @@ exports[`SearchListControl should render a search box and list of options, with 
             class="woocommerce-search-list__item depth-0"
           >
             <div
-              class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+              class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
             >
               <div
-                class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+                class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
               >
                 <div
-                  class="components-flex components-h-stack css-56qjkt-PolymorphicDiv-Flex-base-ItemsRow e19lxcc00"
+                  class="e518617e7c3a18e7__flex _3896336788892095__items-row cc39999a5fb580d4__expanded-row components-flex components-h-stack"
                   data-wp-c16t="true"
                   data-wp-component="HStack"
+                  style="--wp-components-flex-align: flex-start; --wp-components-flex-direction: row; --wp-components-flex-wrap: nowrap; --wp-components-flex-gap: 0; --wp-components-flex-justify: start;"
                 >
                   <span
                     class="components-checkbox-control__input-container"
@@ -2367,15 +2407,16 @@ exports[`SearchListControl should render a search box and list of options, with 
             class="woocommerce-search-list__item depth-0"
           >
             <div
-              class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+              class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
             >
               <div
-                class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+                class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
               >
                 <div
-                  class="components-flex components-h-stack css-56qjkt-PolymorphicDiv-Flex-base-ItemsRow e19lxcc00"
+                  class="e518617e7c3a18e7__flex _3896336788892095__items-row cc39999a5fb580d4__expanded-row components-flex components-h-stack"
                   data-wp-c16t="true"
                   data-wp-component="HStack"
+                  style="--wp-components-flex-align: flex-start; --wp-components-flex-direction: row; --wp-components-flex-wrap: nowrap; --wp-components-flex-gap: 0; --wp-components-flex-justify: start;"
                 >
                   <span
                     class="components-checkbox-control__input-container"
@@ -2404,15 +2445,16 @@ exports[`SearchListControl should render a search box and list of options, with 
             class="woocommerce-search-list__item depth-0"
           >
             <div
-              class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+              class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
             >
               <div
-                class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+                class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
               >
                 <div
-                  class="components-flex components-h-stack css-56qjkt-PolymorphicDiv-Flex-base-ItemsRow e19lxcc00"
+                  class="e518617e7c3a18e7__flex _3896336788892095__items-row cc39999a5fb580d4__expanded-row components-flex components-h-stack"
                   data-wp-c16t="true"
                   data-wp-component="HStack"
+                  style="--wp-components-flex-align: flex-start; --wp-components-flex-direction: row; --wp-components-flex-wrap: nowrap; --wp-components-flex-gap: 0; --wp-components-flex-justify: start;"
                 >
                   <span
                     class="components-checkbox-control__input-container"
@@ -2540,19 +2582,19 @@ exports[`SearchListControl should render a search box and no options 1`] = `
           class="woocommerce-search-list__search"
         >
           <div
-            class="components-base-control css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+            class="components-base-control css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
           >
             <div
-              class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+              class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
             >
               <label
-                class="components-base-control__label css-xyu4la-StyledLabel-baseLabelTypography-labelStyles ej5x27r2"
+                class="components-base-control__label css-1cd2vx8-StyledLabel-baseLabelTypography-labelStyles ej5x27r2"
                 for="inspector-text-control-4"
               >
                 Search for items
               </label>
               <input
-                class="components-text-control__input is-next-40px-default-size"
+                class="components-text-control__input"
                 id="inspector-text-control-4"
                 type="search"
                 value=""
@@ -2610,19 +2652,19 @@ exports[`SearchListControl should render a search box and no options 1`] = `
         class="woocommerce-search-list__search"
       >
         <div
-          class="components-base-control css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+          class="components-base-control css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
         >
           <div
-            class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+            class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
           >
             <label
-              class="components-base-control__label css-xyu4la-StyledLabel-baseLabelTypography-labelStyles ej5x27r2"
+              class="components-base-control__label css-1cd2vx8-StyledLabel-baseLabelTypography-labelStyles ej5x27r2"
               for="inspector-text-control-4"
             >
               Search for items
             </label>
             <input
-              class="components-text-control__input is-next-40px-default-size"
+              class="components-text-control__input"
               id="inspector-text-control-4"
               type="search"
               value=""
@@ -2761,19 +2803,19 @@ exports[`SearchListControl should render a search box with a search term, and no
           class="woocommerce-search-list__search"
         >
           <div
-            class="components-base-control css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+            class="components-base-control css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
           >
             <div
-              class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+              class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
             >
               <label
-                class="components-base-control__label css-xyu4la-StyledLabel-baseLabelTypography-labelStyles ej5x27r2"
+                class="components-base-control__label css-1cd2vx8-StyledLabel-baseLabelTypography-labelStyles ej5x27r2"
                 for="inspector-text-control-8"
               >
                 Search for items
               </label>
               <input
-                class="components-text-control__input is-next-40px-default-size"
+                class="components-text-control__input"
                 id="inspector-text-control-8"
                 type="search"
                 value=""
@@ -2789,15 +2831,16 @@ exports[`SearchListControl should render a search box with a search term, and no
               class="woocommerce-search-list__item depth-0"
             >
               <div
-                class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+                class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
               >
                 <div
-                  class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+                  class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
                 >
                   <div
-                    class="components-flex components-h-stack css-56qjkt-PolymorphicDiv-Flex-base-ItemsRow e19lxcc00"
+                    class="e518617e7c3a18e7__flex _3896336788892095__items-row cc39999a5fb580d4__expanded-row components-flex components-h-stack"
                     data-wp-c16t="true"
                     data-wp-component="HStack"
+                    style="--wp-components-flex-align: flex-start; --wp-components-flex-direction: row; --wp-components-flex-wrap: nowrap; --wp-components-flex-gap: 0; --wp-components-flex-justify: start;"
                   >
                     <span
                       class="components-checkbox-control__input-container"
@@ -2826,15 +2869,16 @@ exports[`SearchListControl should render a search box with a search term, and no
               class="woocommerce-search-list__item depth-0"
             >
               <div
-                class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+                class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
               >
                 <div
-                  class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+                  class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
                 >
                   <div
-                    class="components-flex components-h-stack css-56qjkt-PolymorphicDiv-Flex-base-ItemsRow e19lxcc00"
+                    class="e518617e7c3a18e7__flex _3896336788892095__items-row cc39999a5fb580d4__expanded-row components-flex components-h-stack"
                     data-wp-c16t="true"
                     data-wp-component="HStack"
+                    style="--wp-components-flex-align: flex-start; --wp-components-flex-direction: row; --wp-components-flex-wrap: nowrap; --wp-components-flex-gap: 0; --wp-components-flex-justify: start;"
                   >
                     <span
                       class="components-checkbox-control__input-container"
@@ -2863,15 +2907,16 @@ exports[`SearchListControl should render a search box with a search term, and no
               class="woocommerce-search-list__item depth-0"
             >
               <div
-                class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+                class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
               >
                 <div
-                  class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+                  class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
                 >
                   <div
-                    class="components-flex components-h-stack css-56qjkt-PolymorphicDiv-Flex-base-ItemsRow e19lxcc00"
+                    class="e518617e7c3a18e7__flex _3896336788892095__items-row cc39999a5fb580d4__expanded-row components-flex components-h-stack"
                     data-wp-c16t="true"
                     data-wp-component="HStack"
+                    style="--wp-components-flex-align: flex-start; --wp-components-flex-direction: row; --wp-components-flex-wrap: nowrap; --wp-components-flex-gap: 0; --wp-components-flex-justify: start;"
                   >
                     <span
                       class="components-checkbox-control__input-container"
@@ -2900,15 +2945,16 @@ exports[`SearchListControl should render a search box with a search term, and no
               class="woocommerce-search-list__item depth-0"
             >
               <div
-                class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+                class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
               >
                 <div
-                  class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+                  class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
                 >
                   <div
-                    class="components-flex components-h-stack css-56qjkt-PolymorphicDiv-Flex-base-ItemsRow e19lxcc00"
+                    class="e518617e7c3a18e7__flex _3896336788892095__items-row cc39999a5fb580d4__expanded-row components-flex components-h-stack"
                     data-wp-c16t="true"
                     data-wp-component="HStack"
+                    style="--wp-components-flex-align: flex-start; --wp-components-flex-direction: row; --wp-components-flex-wrap: nowrap; --wp-components-flex-gap: 0; --wp-components-flex-justify: start;"
                   >
                     <span
                       class="components-checkbox-control__input-container"
@@ -2937,15 +2983,16 @@ exports[`SearchListControl should render a search box with a search term, and no
               class="woocommerce-search-list__item depth-0"
             >
               <div
-                class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+                class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
               >
                 <div
-                  class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+                  class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
                 >
                   <div
-                    class="components-flex components-h-stack css-56qjkt-PolymorphicDiv-Flex-base-ItemsRow e19lxcc00"
+                    class="e518617e7c3a18e7__flex _3896336788892095__items-row cc39999a5fb580d4__expanded-row components-flex components-h-stack"
                     data-wp-c16t="true"
                     data-wp-component="HStack"
+                    style="--wp-components-flex-align: flex-start; --wp-components-flex-direction: row; --wp-components-flex-wrap: nowrap; --wp-components-flex-gap: 0; --wp-components-flex-justify: start;"
                   >
                     <span
                       class="components-checkbox-control__input-container"
@@ -2974,15 +3021,16 @@ exports[`SearchListControl should render a search box with a search term, and no
               class="woocommerce-search-list__item depth-0"
             >
               <div
-                class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+                class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
               >
                 <div
-                  class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+                  class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
                 >
                   <div
-                    class="components-flex components-h-stack css-56qjkt-PolymorphicDiv-Flex-base-ItemsRow e19lxcc00"
+                    class="e518617e7c3a18e7__flex _3896336788892095__items-row cc39999a5fb580d4__expanded-row components-flex components-h-stack"
                     data-wp-c16t="true"
                     data-wp-component="HStack"
+                    style="--wp-components-flex-align: flex-start; --wp-components-flex-direction: row; --wp-components-flex-wrap: nowrap; --wp-components-flex-gap: 0; --wp-components-flex-justify: start;"
                   >
                     <span
                       class="components-checkbox-control__input-container"
@@ -3029,19 +3077,19 @@ exports[`SearchListControl should render a search box with a search term, and no
         class="woocommerce-search-list__search"
       >
         <div
-          class="components-base-control css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+          class="components-base-control css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
         >
           <div
-            class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+            class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
           >
             <label
-              class="components-base-control__label css-xyu4la-StyledLabel-baseLabelTypography-labelStyles ej5x27r2"
+              class="components-base-control__label css-1cd2vx8-StyledLabel-baseLabelTypography-labelStyles ej5x27r2"
               for="inspector-text-control-8"
             >
               Search for items
             </label>
             <input
-              class="components-text-control__input is-next-40px-default-size"
+              class="components-text-control__input"
               id="inspector-text-control-8"
               type="search"
               value=""
@@ -3057,15 +3105,16 @@ exports[`SearchListControl should render a search box with a search term, and no
             class="woocommerce-search-list__item depth-0"
           >
             <div
-              class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+              class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
             >
               <div
-                class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+                class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
               >
                 <div
-                  class="components-flex components-h-stack css-56qjkt-PolymorphicDiv-Flex-base-ItemsRow e19lxcc00"
+                  class="e518617e7c3a18e7__flex _3896336788892095__items-row cc39999a5fb580d4__expanded-row components-flex components-h-stack"
                   data-wp-c16t="true"
                   data-wp-component="HStack"
+                  style="--wp-components-flex-align: flex-start; --wp-components-flex-direction: row; --wp-components-flex-wrap: nowrap; --wp-components-flex-gap: 0; --wp-components-flex-justify: start;"
                 >
                   <span
                     class="components-checkbox-control__input-container"
@@ -3094,15 +3143,16 @@ exports[`SearchListControl should render a search box with a search term, and no
             class="woocommerce-search-list__item depth-0"
           >
             <div
-              class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+              class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
             >
               <div
-                class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+                class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
               >
                 <div
-                  class="components-flex components-h-stack css-56qjkt-PolymorphicDiv-Flex-base-ItemsRow e19lxcc00"
+                  class="e518617e7c3a18e7__flex _3896336788892095__items-row cc39999a5fb580d4__expanded-row components-flex components-h-stack"
                   data-wp-c16t="true"
                   data-wp-component="HStack"
+                  style="--wp-components-flex-align: flex-start; --wp-components-flex-direction: row; --wp-components-flex-wrap: nowrap; --wp-components-flex-gap: 0; --wp-components-flex-justify: start;"
                 >
                   <span
                     class="components-checkbox-control__input-container"
@@ -3131,15 +3181,16 @@ exports[`SearchListControl should render a search box with a search term, and no
             class="woocommerce-search-list__item depth-0"
           >
             <div
-              class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+              class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
             >
               <div
-                class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+                class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
               >
                 <div
-                  class="components-flex components-h-stack css-56qjkt-PolymorphicDiv-Flex-base-ItemsRow e19lxcc00"
+                  class="e518617e7c3a18e7__flex _3896336788892095__items-row cc39999a5fb580d4__expanded-row components-flex components-h-stack"
                   data-wp-c16t="true"
                   data-wp-component="HStack"
+                  style="--wp-components-flex-align: flex-start; --wp-components-flex-direction: row; --wp-components-flex-wrap: nowrap; --wp-components-flex-gap: 0; --wp-components-flex-justify: start;"
                 >
                   <span
                     class="components-checkbox-control__input-container"
@@ -3168,15 +3219,16 @@ exports[`SearchListControl should render a search box with a search term, and no
             class="woocommerce-search-list__item depth-0"
           >
             <div
-              class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+              class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
             >
               <div
-                class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+                class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
               >
                 <div
-                  class="components-flex components-h-stack css-56qjkt-PolymorphicDiv-Flex-base-ItemsRow e19lxcc00"
+                  class="e518617e7c3a18e7__flex _3896336788892095__items-row cc39999a5fb580d4__expanded-row components-flex components-h-stack"
                   data-wp-c16t="true"
                   data-wp-component="HStack"
+                  style="--wp-components-flex-align: flex-start; --wp-components-flex-direction: row; --wp-components-flex-wrap: nowrap; --wp-components-flex-gap: 0; --wp-components-flex-justify: start;"
                 >
                   <span
                     class="components-checkbox-control__input-container"
@@ -3205,15 +3257,16 @@ exports[`SearchListControl should render a search box with a search term, and no
             class="woocommerce-search-list__item depth-0"
           >
             <div
-              class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+              class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
             >
               <div
-                class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+                class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
               >
                 <div
-                  class="components-flex components-h-stack css-56qjkt-PolymorphicDiv-Flex-base-ItemsRow e19lxcc00"
+                  class="e518617e7c3a18e7__flex _3896336788892095__items-row cc39999a5fb580d4__expanded-row components-flex components-h-stack"
                   data-wp-c16t="true"
                   data-wp-component="HStack"
+                  style="--wp-components-flex-align: flex-start; --wp-components-flex-direction: row; --wp-components-flex-wrap: nowrap; --wp-components-flex-gap: 0; --wp-components-flex-justify: start;"
                 >
                   <span
                     class="components-checkbox-control__input-container"
@@ -3242,15 +3295,16 @@ exports[`SearchListControl should render a search box with a search term, and no
             class="woocommerce-search-list__item depth-0"
           >
             <div
-              class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+              class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
             >
               <div
-                class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+                class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
               >
                 <div
-                  class="components-flex components-h-stack css-56qjkt-PolymorphicDiv-Flex-base-ItemsRow e19lxcc00"
+                  class="e518617e7c3a18e7__flex _3896336788892095__items-row cc39999a5fb580d4__expanded-row components-flex components-h-stack"
                   data-wp-c16t="true"
                   data-wp-component="HStack"
+                  style="--wp-components-flex-align: flex-start; --wp-components-flex-direction: row; --wp-components-flex-wrap: nowrap; --wp-components-flex-gap: 0; --wp-components-flex-justify: start;"
                 >
                   <span
                     class="components-checkbox-control__input-container"
@@ -3378,19 +3432,19 @@ exports[`SearchListControl should render a search box with a search term, and on
           class="woocommerce-search-list__search"
         >
           <div
-            class="components-base-control css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+            class="components-base-control css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
           >
             <div
-              class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+              class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
             >
               <label
-                class="components-base-control__label css-xyu4la-StyledLabel-baseLabelTypography-labelStyles ej5x27r2"
+                class="components-base-control__label css-1cd2vx8-StyledLabel-baseLabelTypography-labelStyles ej5x27r2"
                 for="inspector-text-control-5"
               >
                 Search for items
               </label>
               <input
-                class="components-text-control__input is-next-40px-default-size"
+                class="components-text-control__input"
                 id="inspector-text-control-5"
                 type="search"
                 value=""
@@ -3406,15 +3460,16 @@ exports[`SearchListControl should render a search box with a search term, and on
               class="woocommerce-search-list__item depth-0"
             >
               <div
-                class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+                class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
               >
                 <div
-                  class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+                  class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
                 >
                   <div
-                    class="components-flex components-h-stack css-56qjkt-PolymorphicDiv-Flex-base-ItemsRow e19lxcc00"
+                    class="e518617e7c3a18e7__flex _3896336788892095__items-row cc39999a5fb580d4__expanded-row components-flex components-h-stack"
                     data-wp-c16t="true"
                     data-wp-component="HStack"
+                    style="--wp-components-flex-align: flex-start; --wp-components-flex-direction: row; --wp-components-flex-wrap: nowrap; --wp-components-flex-gap: 0; --wp-components-flex-justify: start;"
                   >
                     <span
                       class="components-checkbox-control__input-container"
@@ -3443,15 +3498,16 @@ exports[`SearchListControl should render a search box with a search term, and on
               class="woocommerce-search-list__item depth-0"
             >
               <div
-                class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+                class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
               >
                 <div
-                  class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+                  class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
                 >
                   <div
-                    class="components-flex components-h-stack css-56qjkt-PolymorphicDiv-Flex-base-ItemsRow e19lxcc00"
+                    class="e518617e7c3a18e7__flex _3896336788892095__items-row cc39999a5fb580d4__expanded-row components-flex components-h-stack"
                     data-wp-c16t="true"
                     data-wp-component="HStack"
+                    style="--wp-components-flex-align: flex-start; --wp-components-flex-direction: row; --wp-components-flex-wrap: nowrap; --wp-components-flex-gap: 0; --wp-components-flex-justify: start;"
                   >
                     <span
                       class="components-checkbox-control__input-container"
@@ -3480,15 +3536,16 @@ exports[`SearchListControl should render a search box with a search term, and on
               class="woocommerce-search-list__item depth-0"
             >
               <div
-                class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+                class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
               >
                 <div
-                  class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+                  class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
                 >
                   <div
-                    class="components-flex components-h-stack css-56qjkt-PolymorphicDiv-Flex-base-ItemsRow e19lxcc00"
+                    class="e518617e7c3a18e7__flex _3896336788892095__items-row cc39999a5fb580d4__expanded-row components-flex components-h-stack"
                     data-wp-c16t="true"
                     data-wp-component="HStack"
+                    style="--wp-components-flex-align: flex-start; --wp-components-flex-direction: row; --wp-components-flex-wrap: nowrap; --wp-components-flex-gap: 0; --wp-components-flex-justify: start;"
                   >
                     <span
                       class="components-checkbox-control__input-container"
@@ -3517,15 +3574,16 @@ exports[`SearchListControl should render a search box with a search term, and on
               class="woocommerce-search-list__item depth-0"
             >
               <div
-                class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+                class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
               >
                 <div
-                  class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+                  class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
                 >
                   <div
-                    class="components-flex components-h-stack css-56qjkt-PolymorphicDiv-Flex-base-ItemsRow e19lxcc00"
+                    class="e518617e7c3a18e7__flex _3896336788892095__items-row cc39999a5fb580d4__expanded-row components-flex components-h-stack"
                     data-wp-c16t="true"
                     data-wp-component="HStack"
+                    style="--wp-components-flex-align: flex-start; --wp-components-flex-direction: row; --wp-components-flex-wrap: nowrap; --wp-components-flex-gap: 0; --wp-components-flex-justify: start;"
                   >
                     <span
                       class="components-checkbox-control__input-container"
@@ -3554,15 +3612,16 @@ exports[`SearchListControl should render a search box with a search term, and on
               class="woocommerce-search-list__item depth-0"
             >
               <div
-                class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+                class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
               >
                 <div
-                  class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+                  class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
                 >
                   <div
-                    class="components-flex components-h-stack css-56qjkt-PolymorphicDiv-Flex-base-ItemsRow e19lxcc00"
+                    class="e518617e7c3a18e7__flex _3896336788892095__items-row cc39999a5fb580d4__expanded-row components-flex components-h-stack"
                     data-wp-c16t="true"
                     data-wp-component="HStack"
+                    style="--wp-components-flex-align: flex-start; --wp-components-flex-direction: row; --wp-components-flex-wrap: nowrap; --wp-components-flex-gap: 0; --wp-components-flex-justify: start;"
                   >
                     <span
                       class="components-checkbox-control__input-container"
@@ -3591,15 +3650,16 @@ exports[`SearchListControl should render a search box with a search term, and on
               class="woocommerce-search-list__item depth-0"
             >
               <div
-                class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+                class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
               >
                 <div
-                  class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+                  class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
                 >
                   <div
-                    class="components-flex components-h-stack css-56qjkt-PolymorphicDiv-Flex-base-ItemsRow e19lxcc00"
+                    class="e518617e7c3a18e7__flex _3896336788892095__items-row cc39999a5fb580d4__expanded-row components-flex components-h-stack"
                     data-wp-c16t="true"
                     data-wp-component="HStack"
+                    style="--wp-components-flex-align: flex-start; --wp-components-flex-direction: row; --wp-components-flex-wrap: nowrap; --wp-components-flex-gap: 0; --wp-components-flex-justify: start;"
                   >
                     <span
                       class="components-checkbox-control__input-container"
@@ -3646,19 +3706,19 @@ exports[`SearchListControl should render a search box with a search term, and on
         class="woocommerce-search-list__search"
       >
         <div
-          class="components-base-control css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+          class="components-base-control css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
         >
           <div
-            class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+            class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
           >
             <label
-              class="components-base-control__label css-xyu4la-StyledLabel-baseLabelTypography-labelStyles ej5x27r2"
+              class="components-base-control__label css-1cd2vx8-StyledLabel-baseLabelTypography-labelStyles ej5x27r2"
               for="inspector-text-control-5"
             >
               Search for items
             </label>
             <input
-              class="components-text-control__input is-next-40px-default-size"
+              class="components-text-control__input"
               id="inspector-text-control-5"
               type="search"
               value=""
@@ -3674,15 +3734,16 @@ exports[`SearchListControl should render a search box with a search term, and on
             class="woocommerce-search-list__item depth-0"
           >
             <div
-              class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+              class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
             >
               <div
-                class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+                class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
               >
                 <div
-                  class="components-flex components-h-stack css-56qjkt-PolymorphicDiv-Flex-base-ItemsRow e19lxcc00"
+                  class="e518617e7c3a18e7__flex _3896336788892095__items-row cc39999a5fb580d4__expanded-row components-flex components-h-stack"
                   data-wp-c16t="true"
                   data-wp-component="HStack"
+                  style="--wp-components-flex-align: flex-start; --wp-components-flex-direction: row; --wp-components-flex-wrap: nowrap; --wp-components-flex-gap: 0; --wp-components-flex-justify: start;"
                 >
                   <span
                     class="components-checkbox-control__input-container"
@@ -3711,15 +3772,16 @@ exports[`SearchListControl should render a search box with a search term, and on
             class="woocommerce-search-list__item depth-0"
           >
             <div
-              class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+              class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
             >
               <div
-                class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+                class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
               >
                 <div
-                  class="components-flex components-h-stack css-56qjkt-PolymorphicDiv-Flex-base-ItemsRow e19lxcc00"
+                  class="e518617e7c3a18e7__flex _3896336788892095__items-row cc39999a5fb580d4__expanded-row components-flex components-h-stack"
                   data-wp-c16t="true"
                   data-wp-component="HStack"
+                  style="--wp-components-flex-align: flex-start; --wp-components-flex-direction: row; --wp-components-flex-wrap: nowrap; --wp-components-flex-gap: 0; --wp-components-flex-justify: start;"
                 >
                   <span
                     class="components-checkbox-control__input-container"
@@ -3748,15 +3810,16 @@ exports[`SearchListControl should render a search box with a search term, and on
             class="woocommerce-search-list__item depth-0"
           >
             <div
-              class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+              class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
             >
               <div
-                class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+                class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
               >
                 <div
-                  class="components-flex components-h-stack css-56qjkt-PolymorphicDiv-Flex-base-ItemsRow e19lxcc00"
+                  class="e518617e7c3a18e7__flex _3896336788892095__items-row cc39999a5fb580d4__expanded-row components-flex components-h-stack"
                   data-wp-c16t="true"
                   data-wp-component="HStack"
+                  style="--wp-components-flex-align: flex-start; --wp-components-flex-direction: row; --wp-components-flex-wrap: nowrap; --wp-components-flex-gap: 0; --wp-components-flex-justify: start;"
                 >
                   <span
                     class="components-checkbox-control__input-container"
@@ -3785,15 +3848,16 @@ exports[`SearchListControl should render a search box with a search term, and on
             class="woocommerce-search-list__item depth-0"
           >
             <div
-              class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+              class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
             >
               <div
-                class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+                class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
               >
                 <div
-                  class="components-flex components-h-stack css-56qjkt-PolymorphicDiv-Flex-base-ItemsRow e19lxcc00"
+                  class="e518617e7c3a18e7__flex _3896336788892095__items-row cc39999a5fb580d4__expanded-row components-flex components-h-stack"
                   data-wp-c16t="true"
                   data-wp-component="HStack"
+                  style="--wp-components-flex-align: flex-start; --wp-components-flex-direction: row; --wp-components-flex-wrap: nowrap; --wp-components-flex-gap: 0; --wp-components-flex-justify: start;"
                 >
                   <span
                     class="components-checkbox-control__input-container"
@@ -3822,15 +3886,16 @@ exports[`SearchListControl should render a search box with a search term, and on
             class="woocommerce-search-list__item depth-0"
           >
             <div
-              class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+              class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
             >
               <div
-                class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+                class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
               >
                 <div
-                  class="components-flex components-h-stack css-56qjkt-PolymorphicDiv-Flex-base-ItemsRow e19lxcc00"
+                  class="e518617e7c3a18e7__flex _3896336788892095__items-row cc39999a5fb580d4__expanded-row components-flex components-h-stack"
                   data-wp-c16t="true"
                   data-wp-component="HStack"
+                  style="--wp-components-flex-align: flex-start; --wp-components-flex-direction: row; --wp-components-flex-wrap: nowrap; --wp-components-flex-gap: 0; --wp-components-flex-justify: start;"
                 >
                   <span
                     class="components-checkbox-control__input-container"
@@ -3859,15 +3924,16 @@ exports[`SearchListControl should render a search box with a search term, and on
             class="woocommerce-search-list__item depth-0"
           >
             <div
-              class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+              class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
             >
               <div
-                class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+                class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
               >
                 <div
-                  class="components-flex components-h-stack css-56qjkt-PolymorphicDiv-Flex-base-ItemsRow e19lxcc00"
+                  class="e518617e7c3a18e7__flex _3896336788892095__items-row cc39999a5fb580d4__expanded-row components-flex components-h-stack"
                   data-wp-c16t="true"
                   data-wp-component="HStack"
+                  style="--wp-components-flex-align: flex-start; --wp-components-flex-direction: row; --wp-components-flex-wrap: nowrap; --wp-components-flex-gap: 0; --wp-components-flex-justify: start;"
                 >
                   <span
                     class="components-checkbox-control__input-container"
@@ -3995,19 +4061,19 @@ exports[`SearchListControl should render a search box with a search term, and on
           class="woocommerce-search-list__search"
         >
           <div
-            class="components-base-control css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+            class="components-base-control css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
           >
             <div
-              class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+              class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
             >
               <label
-                class="components-base-control__label css-xyu4la-StyledLabel-baseLabelTypography-labelStyles ej5x27r2"
+                class="components-base-control__label css-1cd2vx8-StyledLabel-baseLabelTypography-labelStyles ej5x27r2"
                 for="inspector-text-control-6"
               >
                 Search for items
               </label>
               <input
-                class="components-text-control__input is-next-40px-default-size"
+                class="components-text-control__input"
                 id="inspector-text-control-6"
                 type="search"
                 value="BeRrY"
@@ -4023,15 +4089,16 @@ exports[`SearchListControl should render a search box with a search term, and on
               class="woocommerce-search-list__item depth-0"
             >
               <div
-                class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+                class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
               >
                 <div
-                  class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+                  class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
                 >
                   <div
-                    class="components-flex components-h-stack css-56qjkt-PolymorphicDiv-Flex-base-ItemsRow e19lxcc00"
+                    class="e518617e7c3a18e7__flex _3896336788892095__items-row cc39999a5fb580d4__expanded-row components-flex components-h-stack"
                     data-wp-c16t="true"
                     data-wp-component="HStack"
+                    style="--wp-components-flex-align: flex-start; --wp-components-flex-direction: row; --wp-components-flex-wrap: nowrap; --wp-components-flex-gap: 0; --wp-components-flex-justify: start;"
                   >
                     <span
                       class="components-checkbox-control__input-container"
@@ -4063,15 +4130,16 @@ exports[`SearchListControl should render a search box with a search term, and on
               class="woocommerce-search-list__item depth-0"
             >
               <div
-                class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+                class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
               >
                 <div
-                  class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+                  class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
                 >
                   <div
-                    class="components-flex components-h-stack css-56qjkt-PolymorphicDiv-Flex-base-ItemsRow e19lxcc00"
+                    class="e518617e7c3a18e7__flex _3896336788892095__items-row cc39999a5fb580d4__expanded-row components-flex components-h-stack"
                     data-wp-c16t="true"
                     data-wp-component="HStack"
+                    style="--wp-components-flex-align: flex-start; --wp-components-flex-direction: row; --wp-components-flex-wrap: nowrap; --wp-components-flex-gap: 0; --wp-components-flex-justify: start;"
                   >
                     <span
                       class="components-checkbox-control__input-container"
@@ -4121,19 +4189,19 @@ exports[`SearchListControl should render a search box with a search term, and on
         class="woocommerce-search-list__search"
       >
         <div
-          class="components-base-control css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+          class="components-base-control css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
         >
           <div
-            class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+            class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
           >
             <label
-              class="components-base-control__label css-xyu4la-StyledLabel-baseLabelTypography-labelStyles ej5x27r2"
+              class="components-base-control__label css-1cd2vx8-StyledLabel-baseLabelTypography-labelStyles ej5x27r2"
               for="inspector-text-control-6"
             >
               Search for items
             </label>
             <input
-              class="components-text-control__input is-next-40px-default-size"
+              class="components-text-control__input"
               id="inspector-text-control-6"
               type="search"
               value="BeRrY"
@@ -4149,15 +4217,16 @@ exports[`SearchListControl should render a search box with a search term, and on
             class="woocommerce-search-list__item depth-0"
           >
             <div
-              class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+              class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
             >
               <div
-                class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+                class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
               >
                 <div
-                  class="components-flex components-h-stack css-56qjkt-PolymorphicDiv-Flex-base-ItemsRow e19lxcc00"
+                  class="e518617e7c3a18e7__flex _3896336788892095__items-row cc39999a5fb580d4__expanded-row components-flex components-h-stack"
                   data-wp-c16t="true"
                   data-wp-component="HStack"
+                  style="--wp-components-flex-align: flex-start; --wp-components-flex-direction: row; --wp-components-flex-wrap: nowrap; --wp-components-flex-gap: 0; --wp-components-flex-justify: start;"
                 >
                   <span
                     class="components-checkbox-control__input-container"
@@ -4189,15 +4258,16 @@ exports[`SearchListControl should render a search box with a search term, and on
             class="woocommerce-search-list__item depth-0"
           >
             <div
-              class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+              class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
             >
               <div
-                class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+                class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
               >
                 <div
-                  class="components-flex components-h-stack css-56qjkt-PolymorphicDiv-Flex-base-ItemsRow e19lxcc00"
+                  class="e518617e7c3a18e7__flex _3896336788892095__items-row cc39999a5fb580d4__expanded-row components-flex components-h-stack"
                   data-wp-c16t="true"
                   data-wp-component="HStack"
+                  style="--wp-components-flex-align: flex-start; --wp-components-flex-direction: row; --wp-components-flex-wrap: nowrap; --wp-components-flex-gap: 0; --wp-components-flex-justify: start;"
                 >
                   <span
                     class="components-checkbox-control__input-container"
@@ -4379,19 +4449,19 @@ exports[`SearchListControl should render a search box, a list of options, and 1 
           class="woocommerce-search-list__search"
         >
           <div
-            class="components-base-control css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+            class="components-base-control css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
           >
             <div
-              class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+              class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
             >
               <label
-                class="components-base-control__label css-xyu4la-StyledLabel-baseLabelTypography-labelStyles ej5x27r2"
+                class="components-base-control__label css-1cd2vx8-StyledLabel-baseLabelTypography-labelStyles ej5x27r2"
                 for="inspector-text-control-2"
               >
                 Search for items
               </label>
               <input
-                class="components-text-control__input is-next-40px-default-size"
+                class="components-text-control__input"
                 id="inspector-text-control-2"
                 type="search"
                 value=""
@@ -4407,15 +4477,16 @@ exports[`SearchListControl should render a search box, a list of options, and 1 
               class="woocommerce-search-list__item depth-0"
             >
               <div
-                class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+                class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
               >
                 <div
-                  class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+                  class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
                 >
                   <div
-                    class="components-flex components-h-stack css-56qjkt-PolymorphicDiv-Flex-base-ItemsRow e19lxcc00"
+                    class="e518617e7c3a18e7__flex _3896336788892095__items-row cc39999a5fb580d4__expanded-row components-flex components-h-stack"
                     data-wp-c16t="true"
                     data-wp-component="HStack"
+                    style="--wp-components-flex-align: flex-start; --wp-components-flex-direction: row; --wp-components-flex-wrap: nowrap; --wp-components-flex-gap: 0; --wp-components-flex-justify: start;"
                   >
                     <span
                       class="components-checkbox-control__input-container"
@@ -4444,15 +4515,16 @@ exports[`SearchListControl should render a search box, a list of options, and 1 
               class="woocommerce-search-list__item depth-0"
             >
               <div
-                class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+                class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
               >
                 <div
-                  class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+                  class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
                 >
                   <div
-                    class="components-flex components-h-stack css-56qjkt-PolymorphicDiv-Flex-base-ItemsRow e19lxcc00"
+                    class="e518617e7c3a18e7__flex _3896336788892095__items-row cc39999a5fb580d4__expanded-row components-flex components-h-stack"
                     data-wp-c16t="true"
                     data-wp-component="HStack"
+                    style="--wp-components-flex-align: flex-start; --wp-components-flex-direction: row; --wp-components-flex-wrap: nowrap; --wp-components-flex-gap: 0; --wp-components-flex-justify: start;"
                   >
                     <span
                       class="components-checkbox-control__input-container"
@@ -4468,6 +4540,7 @@ exports[`SearchListControl should render a search box, a list of options, and 1 
                       <svg
                         aria-hidden="true"
                         class="components-checkbox-control__checked"
+                        fill="currentColor"
                         focusable="false"
                         height="24"
                         role="presentation"
@@ -4496,15 +4569,16 @@ exports[`SearchListControl should render a search box, a list of options, and 1 
               class="woocommerce-search-list__item depth-0"
             >
               <div
-                class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+                class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
               >
                 <div
-                  class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+                  class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
                 >
                   <div
-                    class="components-flex components-h-stack css-56qjkt-PolymorphicDiv-Flex-base-ItemsRow e19lxcc00"
+                    class="e518617e7c3a18e7__flex _3896336788892095__items-row cc39999a5fb580d4__expanded-row components-flex components-h-stack"
                     data-wp-c16t="true"
                     data-wp-component="HStack"
+                    style="--wp-components-flex-align: flex-start; --wp-components-flex-direction: row; --wp-components-flex-wrap: nowrap; --wp-components-flex-gap: 0; --wp-components-flex-justify: start;"
                   >
                     <span
                       class="components-checkbox-control__input-container"
@@ -4533,15 +4607,16 @@ exports[`SearchListControl should render a search box, a list of options, and 1 
               class="woocommerce-search-list__item depth-0"
             >
               <div
-                class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+                class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
               >
                 <div
-                  class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+                  class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
                 >
                   <div
-                    class="components-flex components-h-stack css-56qjkt-PolymorphicDiv-Flex-base-ItemsRow e19lxcc00"
+                    class="e518617e7c3a18e7__flex _3896336788892095__items-row cc39999a5fb580d4__expanded-row components-flex components-h-stack"
                     data-wp-c16t="true"
                     data-wp-component="HStack"
+                    style="--wp-components-flex-align: flex-start; --wp-components-flex-direction: row; --wp-components-flex-wrap: nowrap; --wp-components-flex-gap: 0; --wp-components-flex-justify: start;"
                   >
                     <span
                       class="components-checkbox-control__input-container"
@@ -4570,15 +4645,16 @@ exports[`SearchListControl should render a search box, a list of options, and 1 
               class="woocommerce-search-list__item depth-0"
             >
               <div
-                class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+                class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
               >
                 <div
-                  class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+                  class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
                 >
                   <div
-                    class="components-flex components-h-stack css-56qjkt-PolymorphicDiv-Flex-base-ItemsRow e19lxcc00"
+                    class="e518617e7c3a18e7__flex _3896336788892095__items-row cc39999a5fb580d4__expanded-row components-flex components-h-stack"
                     data-wp-c16t="true"
                     data-wp-component="HStack"
+                    style="--wp-components-flex-align: flex-start; --wp-components-flex-direction: row; --wp-components-flex-wrap: nowrap; --wp-components-flex-gap: 0; --wp-components-flex-justify: start;"
                   >
                     <span
                       class="components-checkbox-control__input-container"
@@ -4607,15 +4683,16 @@ exports[`SearchListControl should render a search box, a list of options, and 1 
               class="woocommerce-search-list__item depth-0"
             >
               <div
-                class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+                class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
               >
                 <div
-                  class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+                  class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
                 >
                   <div
-                    class="components-flex components-h-stack css-56qjkt-PolymorphicDiv-Flex-base-ItemsRow e19lxcc00"
+                    class="e518617e7c3a18e7__flex _3896336788892095__items-row cc39999a5fb580d4__expanded-row components-flex components-h-stack"
                     data-wp-c16t="true"
                     data-wp-component="HStack"
+                    style="--wp-components-flex-align: flex-start; --wp-components-flex-direction: row; --wp-components-flex-wrap: nowrap; --wp-components-flex-gap: 0; --wp-components-flex-justify: start;"
                   >
                     <span
                       class="components-checkbox-control__input-container"
@@ -4713,19 +4790,19 @@ exports[`SearchListControl should render a search box, a list of options, and 1 
         class="woocommerce-search-list__search"
       >
         <div
-          class="components-base-control css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+          class="components-base-control css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
         >
           <div
-            class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+            class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
           >
             <label
-              class="components-base-control__label css-xyu4la-StyledLabel-baseLabelTypography-labelStyles ej5x27r2"
+              class="components-base-control__label css-1cd2vx8-StyledLabel-baseLabelTypography-labelStyles ej5x27r2"
               for="inspector-text-control-2"
             >
               Search for items
             </label>
             <input
-              class="components-text-control__input is-next-40px-default-size"
+              class="components-text-control__input"
               id="inspector-text-control-2"
               type="search"
               value=""
@@ -4741,15 +4818,16 @@ exports[`SearchListControl should render a search box, a list of options, and 1 
             class="woocommerce-search-list__item depth-0"
           >
             <div
-              class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+              class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
             >
               <div
-                class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+                class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
               >
                 <div
-                  class="components-flex components-h-stack css-56qjkt-PolymorphicDiv-Flex-base-ItemsRow e19lxcc00"
+                  class="e518617e7c3a18e7__flex _3896336788892095__items-row cc39999a5fb580d4__expanded-row components-flex components-h-stack"
                   data-wp-c16t="true"
                   data-wp-component="HStack"
+                  style="--wp-components-flex-align: flex-start; --wp-components-flex-direction: row; --wp-components-flex-wrap: nowrap; --wp-components-flex-gap: 0; --wp-components-flex-justify: start;"
                 >
                   <span
                     class="components-checkbox-control__input-container"
@@ -4778,15 +4856,16 @@ exports[`SearchListControl should render a search box, a list of options, and 1 
             class="woocommerce-search-list__item depth-0"
           >
             <div
-              class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+              class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
             >
               <div
-                class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+                class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
               >
                 <div
-                  class="components-flex components-h-stack css-56qjkt-PolymorphicDiv-Flex-base-ItemsRow e19lxcc00"
+                  class="e518617e7c3a18e7__flex _3896336788892095__items-row cc39999a5fb580d4__expanded-row components-flex components-h-stack"
                   data-wp-c16t="true"
                   data-wp-component="HStack"
+                  style="--wp-components-flex-align: flex-start; --wp-components-flex-direction: row; --wp-components-flex-wrap: nowrap; --wp-components-flex-gap: 0; --wp-components-flex-justify: start;"
                 >
                   <span
                     class="components-checkbox-control__input-container"
@@ -4802,6 +4881,7 @@ exports[`SearchListControl should render a search box, a list of options, and 1 
                     <svg
                       aria-hidden="true"
                       class="components-checkbox-control__checked"
+                      fill="currentColor"
                       focusable="false"
                       height="24"
                       role="presentation"
@@ -4830,15 +4910,16 @@ exports[`SearchListControl should render a search box, a list of options, and 1 
             class="woocommerce-search-list__item depth-0"
           >
             <div
-              class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+              class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
             >
               <div
-                class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+                class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
               >
                 <div
-                  class="components-flex components-h-stack css-56qjkt-PolymorphicDiv-Flex-base-ItemsRow e19lxcc00"
+                  class="e518617e7c3a18e7__flex _3896336788892095__items-row cc39999a5fb580d4__expanded-row components-flex components-h-stack"
                   data-wp-c16t="true"
                   data-wp-component="HStack"
+                  style="--wp-components-flex-align: flex-start; --wp-components-flex-direction: row; --wp-components-flex-wrap: nowrap; --wp-components-flex-gap: 0; --wp-components-flex-justify: start;"
                 >
                   <span
                     class="components-checkbox-control__input-container"
@@ -4867,15 +4948,16 @@ exports[`SearchListControl should render a search box, a list of options, and 1 
             class="woocommerce-search-list__item depth-0"
           >
             <div
-              class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+              class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
             >
               <div
-                class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+                class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
               >
                 <div
-                  class="components-flex components-h-stack css-56qjkt-PolymorphicDiv-Flex-base-ItemsRow e19lxcc00"
+                  class="e518617e7c3a18e7__flex _3896336788892095__items-row cc39999a5fb580d4__expanded-row components-flex components-h-stack"
                   data-wp-c16t="true"
                   data-wp-component="HStack"
+                  style="--wp-components-flex-align: flex-start; --wp-components-flex-direction: row; --wp-components-flex-wrap: nowrap; --wp-components-flex-gap: 0; --wp-components-flex-justify: start;"
                 >
                   <span
                     class="components-checkbox-control__input-container"
@@ -4904,15 +4986,16 @@ exports[`SearchListControl should render a search box, a list of options, and 1 
             class="woocommerce-search-list__item depth-0"
           >
             <div
-              class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+              class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
             >
               <div
-                class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+                class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
               >
                 <div
-                  class="components-flex components-h-stack css-56qjkt-PolymorphicDiv-Flex-base-ItemsRow e19lxcc00"
+                  class="e518617e7c3a18e7__flex _3896336788892095__items-row cc39999a5fb580d4__expanded-row components-flex components-h-stack"
                   data-wp-c16t="true"
                   data-wp-component="HStack"
+                  style="--wp-components-flex-align: flex-start; --wp-components-flex-direction: row; --wp-components-flex-wrap: nowrap; --wp-components-flex-gap: 0; --wp-components-flex-justify: start;"
                 >
                   <span
                     class="components-checkbox-control__input-container"
@@ -4941,15 +5024,16 @@ exports[`SearchListControl should render a search box, a list of options, and 1 
             class="woocommerce-search-list__item depth-0"
           >
             <div
-              class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+              class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
             >
               <div
-                class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+                class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
               >
                 <div
-                  class="components-flex components-h-stack css-56qjkt-PolymorphicDiv-Flex-base-ItemsRow e19lxcc00"
+                  class="e518617e7c3a18e7__flex _3896336788892095__items-row cc39999a5fb580d4__expanded-row components-flex components-h-stack"
                   data-wp-c16t="true"
                   data-wp-component="HStack"
+                  style="--wp-components-flex-align: flex-start; --wp-components-flex-direction: row; --wp-components-flex-wrap: nowrap; --wp-components-flex-gap: 0; --wp-components-flex-justify: start;"
                 >
                   <span
                     class="components-checkbox-control__input-container"
@@ -5170,19 +5254,19 @@ exports[`SearchListControl should render a search box, a list of options, and 2 
           class="woocommerce-search-list__search"
         >
           <div
-            class="components-base-control css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+            class="components-base-control css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
           >
             <div
-              class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+              class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
             >
               <label
-                class="components-base-control__label css-xyu4la-StyledLabel-baseLabelTypography-labelStyles ej5x27r2"
+                class="components-base-control__label css-1cd2vx8-StyledLabel-baseLabelTypography-labelStyles ej5x27r2"
                 for="inspector-text-control-3"
               >
                 Search for items
               </label>
               <input
-                class="components-text-control__input is-next-40px-default-size"
+                class="components-text-control__input"
                 id="inspector-text-control-3"
                 type="search"
                 value=""
@@ -5198,15 +5282,16 @@ exports[`SearchListControl should render a search box, a list of options, and 2 
               class="woocommerce-search-list__item depth-0"
             >
               <div
-                class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+                class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
               >
                 <div
-                  class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+                  class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
                 >
                   <div
-                    class="components-flex components-h-stack css-56qjkt-PolymorphicDiv-Flex-base-ItemsRow e19lxcc00"
+                    class="e518617e7c3a18e7__flex _3896336788892095__items-row cc39999a5fb580d4__expanded-row components-flex components-h-stack"
                     data-wp-c16t="true"
                     data-wp-component="HStack"
+                    style="--wp-components-flex-align: flex-start; --wp-components-flex-direction: row; --wp-components-flex-wrap: nowrap; --wp-components-flex-gap: 0; --wp-components-flex-justify: start;"
                   >
                     <span
                       class="components-checkbox-control__input-container"
@@ -5235,15 +5320,16 @@ exports[`SearchListControl should render a search box, a list of options, and 2 
               class="woocommerce-search-list__item depth-0"
             >
               <div
-                class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+                class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
               >
                 <div
-                  class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+                  class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
                 >
                   <div
-                    class="components-flex components-h-stack css-56qjkt-PolymorphicDiv-Flex-base-ItemsRow e19lxcc00"
+                    class="e518617e7c3a18e7__flex _3896336788892095__items-row cc39999a5fb580d4__expanded-row components-flex components-h-stack"
                     data-wp-c16t="true"
                     data-wp-component="HStack"
+                    style="--wp-components-flex-align: flex-start; --wp-components-flex-direction: row; --wp-components-flex-wrap: nowrap; --wp-components-flex-gap: 0; --wp-components-flex-justify: start;"
                   >
                     <span
                       class="components-checkbox-control__input-container"
@@ -5259,6 +5345,7 @@ exports[`SearchListControl should render a search box, a list of options, and 2 
                       <svg
                         aria-hidden="true"
                         class="components-checkbox-control__checked"
+                        fill="currentColor"
                         focusable="false"
                         height="24"
                         role="presentation"
@@ -5287,15 +5374,16 @@ exports[`SearchListControl should render a search box, a list of options, and 2 
               class="woocommerce-search-list__item depth-0"
             >
               <div
-                class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+                class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
               >
                 <div
-                  class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+                  class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
                 >
                   <div
-                    class="components-flex components-h-stack css-56qjkt-PolymorphicDiv-Flex-base-ItemsRow e19lxcc00"
+                    class="e518617e7c3a18e7__flex _3896336788892095__items-row cc39999a5fb580d4__expanded-row components-flex components-h-stack"
                     data-wp-c16t="true"
                     data-wp-component="HStack"
+                    style="--wp-components-flex-align: flex-start; --wp-components-flex-direction: row; --wp-components-flex-wrap: nowrap; --wp-components-flex-gap: 0; --wp-components-flex-justify: start;"
                   >
                     <span
                       class="components-checkbox-control__input-container"
@@ -5324,15 +5412,16 @@ exports[`SearchListControl should render a search box, a list of options, and 2 
               class="woocommerce-search-list__item depth-0"
             >
               <div
-                class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+                class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
               >
                 <div
-                  class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+                  class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
                 >
                   <div
-                    class="components-flex components-h-stack css-56qjkt-PolymorphicDiv-Flex-base-ItemsRow e19lxcc00"
+                    class="e518617e7c3a18e7__flex _3896336788892095__items-row cc39999a5fb580d4__expanded-row components-flex components-h-stack"
                     data-wp-c16t="true"
                     data-wp-component="HStack"
+                    style="--wp-components-flex-align: flex-start; --wp-components-flex-direction: row; --wp-components-flex-wrap: nowrap; --wp-components-flex-gap: 0; --wp-components-flex-justify: start;"
                   >
                     <span
                       class="components-checkbox-control__input-container"
@@ -5348,6 +5437,7 @@ exports[`SearchListControl should render a search box, a list of options, and 2 
                       <svg
                         aria-hidden="true"
                         class="components-checkbox-control__checked"
+                        fill="currentColor"
                         focusable="false"
                         height="24"
                         role="presentation"
@@ -5376,15 +5466,16 @@ exports[`SearchListControl should render a search box, a list of options, and 2 
               class="woocommerce-search-list__item depth-0"
             >
               <div
-                class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+                class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
               >
                 <div
-                  class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+                  class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
                 >
                   <div
-                    class="components-flex components-h-stack css-56qjkt-PolymorphicDiv-Flex-base-ItemsRow e19lxcc00"
+                    class="e518617e7c3a18e7__flex _3896336788892095__items-row cc39999a5fb580d4__expanded-row components-flex components-h-stack"
                     data-wp-c16t="true"
                     data-wp-component="HStack"
+                    style="--wp-components-flex-align: flex-start; --wp-components-flex-direction: row; --wp-components-flex-wrap: nowrap; --wp-components-flex-gap: 0; --wp-components-flex-justify: start;"
                   >
                     <span
                       class="components-checkbox-control__input-container"
@@ -5413,15 +5504,16 @@ exports[`SearchListControl should render a search box, a list of options, and 2 
               class="woocommerce-search-list__item depth-0"
             >
               <div
-                class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+                class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
               >
                 <div
-                  class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+                  class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
                 >
                   <div
-                    class="components-flex components-h-stack css-56qjkt-PolymorphicDiv-Flex-base-ItemsRow e19lxcc00"
+                    class="e518617e7c3a18e7__flex _3896336788892095__items-row cc39999a5fb580d4__expanded-row components-flex components-h-stack"
                     data-wp-c16t="true"
                     data-wp-component="HStack"
+                    style="--wp-components-flex-align: flex-start; --wp-components-flex-direction: row; --wp-components-flex-wrap: nowrap; --wp-components-flex-gap: 0; --wp-components-flex-justify: start;"
                   >
                     <span
                       class="components-checkbox-control__input-container"
@@ -5561,19 +5653,19 @@ exports[`SearchListControl should render a search box, a list of options, and 2 
         class="woocommerce-search-list__search"
       >
         <div
-          class="components-base-control css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+          class="components-base-control css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
         >
           <div
-            class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+            class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
           >
             <label
-              class="components-base-control__label css-xyu4la-StyledLabel-baseLabelTypography-labelStyles ej5x27r2"
+              class="components-base-control__label css-1cd2vx8-StyledLabel-baseLabelTypography-labelStyles ej5x27r2"
               for="inspector-text-control-3"
             >
               Search for items
             </label>
             <input
-              class="components-text-control__input is-next-40px-default-size"
+              class="components-text-control__input"
               id="inspector-text-control-3"
               type="search"
               value=""
@@ -5589,15 +5681,16 @@ exports[`SearchListControl should render a search box, a list of options, and 2 
             class="woocommerce-search-list__item depth-0"
           >
             <div
-              class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+              class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
             >
               <div
-                class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+                class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
               >
                 <div
-                  class="components-flex components-h-stack css-56qjkt-PolymorphicDiv-Flex-base-ItemsRow e19lxcc00"
+                  class="e518617e7c3a18e7__flex _3896336788892095__items-row cc39999a5fb580d4__expanded-row components-flex components-h-stack"
                   data-wp-c16t="true"
                   data-wp-component="HStack"
+                  style="--wp-components-flex-align: flex-start; --wp-components-flex-direction: row; --wp-components-flex-wrap: nowrap; --wp-components-flex-gap: 0; --wp-components-flex-justify: start;"
                 >
                   <span
                     class="components-checkbox-control__input-container"
@@ -5626,15 +5719,16 @@ exports[`SearchListControl should render a search box, a list of options, and 2 
             class="woocommerce-search-list__item depth-0"
           >
             <div
-              class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+              class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
             >
               <div
-                class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+                class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
               >
                 <div
-                  class="components-flex components-h-stack css-56qjkt-PolymorphicDiv-Flex-base-ItemsRow e19lxcc00"
+                  class="e518617e7c3a18e7__flex _3896336788892095__items-row cc39999a5fb580d4__expanded-row components-flex components-h-stack"
                   data-wp-c16t="true"
                   data-wp-component="HStack"
+                  style="--wp-components-flex-align: flex-start; --wp-components-flex-direction: row; --wp-components-flex-wrap: nowrap; --wp-components-flex-gap: 0; --wp-components-flex-justify: start;"
                 >
                   <span
                     class="components-checkbox-control__input-container"
@@ -5650,6 +5744,7 @@ exports[`SearchListControl should render a search box, a list of options, and 2 
                     <svg
                       aria-hidden="true"
                       class="components-checkbox-control__checked"
+                      fill="currentColor"
                       focusable="false"
                       height="24"
                       role="presentation"
@@ -5678,15 +5773,16 @@ exports[`SearchListControl should render a search box, a list of options, and 2 
             class="woocommerce-search-list__item depth-0"
           >
             <div
-              class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+              class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
             >
               <div
-                class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+                class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
               >
                 <div
-                  class="components-flex components-h-stack css-56qjkt-PolymorphicDiv-Flex-base-ItemsRow e19lxcc00"
+                  class="e518617e7c3a18e7__flex _3896336788892095__items-row cc39999a5fb580d4__expanded-row components-flex components-h-stack"
                   data-wp-c16t="true"
                   data-wp-component="HStack"
+                  style="--wp-components-flex-align: flex-start; --wp-components-flex-direction: row; --wp-components-flex-wrap: nowrap; --wp-components-flex-gap: 0; --wp-components-flex-justify: start;"
                 >
                   <span
                     class="components-checkbox-control__input-container"
@@ -5715,15 +5811,16 @@ exports[`SearchListControl should render a search box, a list of options, and 2 
             class="woocommerce-search-list__item depth-0"
           >
             <div
-              class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+              class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
             >
               <div
-                class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+                class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
               >
                 <div
-                  class="components-flex components-h-stack css-56qjkt-PolymorphicDiv-Flex-base-ItemsRow e19lxcc00"
+                  class="e518617e7c3a18e7__flex _3896336788892095__items-row cc39999a5fb580d4__expanded-row components-flex components-h-stack"
                   data-wp-c16t="true"
                   data-wp-component="HStack"
+                  style="--wp-components-flex-align: flex-start; --wp-components-flex-direction: row; --wp-components-flex-wrap: nowrap; --wp-components-flex-gap: 0; --wp-components-flex-justify: start;"
                 >
                   <span
                     class="components-checkbox-control__input-container"
@@ -5739,6 +5836,7 @@ exports[`SearchListControl should render a search box, a list of options, and 2 
                     <svg
                       aria-hidden="true"
                       class="components-checkbox-control__checked"
+                      fill="currentColor"
                       focusable="false"
                       height="24"
                       role="presentation"
@@ -5767,15 +5865,16 @@ exports[`SearchListControl should render a search box, a list of options, and 2 
             class="woocommerce-search-list__item depth-0"
           >
             <div
-              class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+              class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
             >
               <div
-                class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+                class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
               >
                 <div
-                  class="components-flex components-h-stack css-56qjkt-PolymorphicDiv-Flex-base-ItemsRow e19lxcc00"
+                  class="e518617e7c3a18e7__flex _3896336788892095__items-row cc39999a5fb580d4__expanded-row components-flex components-h-stack"
                   data-wp-c16t="true"
                   data-wp-component="HStack"
+                  style="--wp-components-flex-align: flex-start; --wp-components-flex-direction: row; --wp-components-flex-wrap: nowrap; --wp-components-flex-gap: 0; --wp-components-flex-justify: start;"
                 >
                   <span
                     class="components-checkbox-control__input-container"
@@ -5804,15 +5903,16 @@ exports[`SearchListControl should render a search box, a list of options, and 2 
             class="woocommerce-search-list__item depth-0"
           >
             <div
-              class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-1ymh5rp-Wrapper-boxSizingReset ej5x27r4"
+              class="components-base-control components-checkbox-control woocommerce-search-list__item-input css-ld7tuu-Wrapper-boxSizingReset ej5x27r4"
             >
               <div
-                class="components-base-control__field css-sa9iwi-StyledField ej5x27r3"
+                class="components-base-control__field css-wvq7pa-StyledField ej5x27r3"
               >
                 <div
-                  class="components-flex components-h-stack css-56qjkt-PolymorphicDiv-Flex-base-ItemsRow e19lxcc00"
+                  class="e518617e7c3a18e7__flex _3896336788892095__items-row cc39999a5fb580d4__expanded-row components-flex components-h-stack"
                   data-wp-c16t="true"
                   data-wp-component="HStack"
+                  style="--wp-components-flex-align: flex-start; --wp-components-flex-direction: row; --wp-components-flex-wrap: nowrap; --wp-components-flex-gap: 0; --wp-components-flex-justify: start;"
                 >
                   <span
                     class="components-checkbox-control__input-container"

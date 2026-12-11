@@ -1,6 +1,11 @@
 const path = require( 'path' );
 
 const rootDir = path.resolve( __dirname, '../../' );
+// The Interactivity API package exports only an ESM entry point.
+const interactivityModule = path.resolve(
+	path.dirname( require.resolve( '@wordpress/interactivity/package.json' ) ),
+	'build-module/index.mjs'
+);
 
 /**
  * WordPress packages that must resolve to a single instance across the test
@@ -54,6 +59,7 @@ module.exports = {
 		// imports (e.g. @wordpress/data/build/foo) fall through to normal
 		// resolution so they pick up the same physical copy.
 		...wpSingletonMapper,
+		'^@wordpress/interactivity$': interactivityModule,
 		// core-data sub-path redirects (pre-existing)
 		'@wordpress/core-data/build/(.*)$':
 			'<rootDir>/node_modules/@wordpress/core-data/build/$1',
@@ -144,11 +150,12 @@ module.exports = {
 	],
 	resolver: '<rootDir>/tests/js/scripts/resolver.js',
 	transform: {
-		'^.+\\.(js|ts|tsx)$': '<rootDir>/tests/js/scripts/babel-transformer.js',
+		'^.+\\.(m?js|ts|tsx)$':
+			'<rootDir>/tests/js/scripts/babel-transformer.js',
 	},
 	transformIgnorePatterns: [
-		// temporal-polyfill and its deps are ESM-only, so they need transforming too.
-		'/node_modules/(?!\\.pnpm/dinero\\.js|dinero\\.js|\\.pnpm/temporal-|temporal-)',
+		// Transform dependencies that ship ESM in the WordPress packages used by the tests.
+		'/node_modules/(?!(?:\\.pnpm/)?(?:dinero\\.js|temporal-|marked|uuid|@wordpress[+/](?:interactivity|theme)))',
 	],
 	verbose: true,
 	cacheDirectory: '<rootDir>/../../node_modules/.cache/jest',
