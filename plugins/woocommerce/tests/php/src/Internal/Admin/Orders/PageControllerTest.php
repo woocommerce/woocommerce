@@ -307,6 +307,64 @@ namespace Automattic\WooCommerce\Tests\Internal\Admin\Orders {
 				'prices entered exclusive of tax' => array( 'no', false ),
 			);
 		}
+
+		/**
+		 * @testDox Setup returns HTTP 403 with an error message for users without order capabilities.
+		 */
+		public function test_setup_returns_403_for_user_without_order_capabilities(): void {
+			global $pagenow, $plugin_page;
+
+			$had_pagenow     = isset( $GLOBALS['pagenow'] );
+			$previous_pagenow = $had_pagenow ? $pagenow : null;
+			$had_plugin_page = isset( $GLOBALS['plugin_page'] );
+			$previous_page   = $had_plugin_page ? $plugin_page : null;
+
+			$this->toggle_cot_feature_and_usage( true );
+
+			$customer_id = $this->factory->user->create( array( 'role' => 'customer' ) );
+			wp_set_current_user( $customer_id );
+
+			$pagenow     = 'admin.php'; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+			$plugin_page = 'wc-orders'; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+
+			$captured_message = '';
+			$captured_args    = array();
+			$die_handler      = static function () use ( &$captured_message, &$captured_args ) {
+				return static function ( $message, $title = '', $args = array() ) use ( &$captured_message, &$captured_args ) {
+					$captured_message = $message;
+					$captured_args    = is_array( $args ) ? $args : array();
+					throw new \WPDieException( $message );
+				};
+			};
+			add_filter( 'wp_die_handler', $die_handler );
+
+			$caught = false;
+
+			try {
+				$controller = new PageController();
+				$controller->setup();
+			} catch ( \WPDieException $e ) {
+				$caught = true;
+			} finally {
+				remove_filter( 'wp_die_handler', $die_handler );
+				wp_set_current_user( $this->user_admin );
+
+				if ( $had_pagenow ) {
+					$pagenow = $previous_pagenow; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+				} else {
+					unset( $GLOBALS['pagenow'] );
+				}
+				if ( $had_plugin_page ) {
+					$plugin_page = $previous_page; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+				} else {
+					unset( $GLOBALS['plugin_page'] );
+				}
+			}
+
+			$this->assertTrue( $caught, 'Expected WPDieException was not thrown.' );
+			$this->assertSame( 403, $captured_args['response'] ?? null );
+			$this->assertStringContainsString( 'Sorry, you are not allowed to access this page.', $captured_message );
+		}
 	}
 }
 
