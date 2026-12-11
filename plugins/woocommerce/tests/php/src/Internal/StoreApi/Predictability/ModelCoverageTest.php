@@ -100,16 +100,21 @@ class ModelCoverageTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox A pluggable function the site replaces takes out exactly its entry's values.
+	 * @testdox A pluggable function the site replaces takes out exactly its entry's values, and WooCommerce's own definition, in the file its entry names, takes out none, even when the entry lists every value.
 	 */
 	public function test_replaced_pluggable_functions_take_out_their_values(): void {
 		foreach ( $this->model['pluggable'] as $name => $entry ) {
-			$model                               = $this->model;
-			$model['pluggable'][ $name ]['file'] = 'woocommerce.php';
+			foreach ( array( $entry, array( 'values' => $this->model['values'] ) + $entry ) as $tested ) {
+				$model                       = $this->model;
+				$model['pluggable'][ $name ] = $tested;
 
-			$removed = $this->removed( $this->answer( $model ) );
+				$kept                                = $this->removed( $this->answer( $model ) );
+				$model['pluggable'][ $name ]['file'] = 'woocommerce.php';
+				$replaced                            = $this->removed( $this->answer( $model ) );
 
-			$this->assertSame( $this->per_kind( $entry ), $removed, "Replacing $name." );
+				$this->assertSame( array(), $kept, "WooCommerce's own $name, with the values " . wp_json_encode( $tested['values'] ?? null ) . '.' );
+				$this->assertSame( $this->per_kind( $tested ), $replaced, "Replacing $name, with the values " . wp_json_encode( $tested['values'] ?? null ) . '.' );
+			}
 		}
 	}
 
