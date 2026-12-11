@@ -112,8 +112,9 @@ class BuiltNames {
 	}
 
 	/**
-	 * Reads settings named by quoted strings as PHP reads them: a backslash that single quotes keep, an escape in double
-	 * quotes, and two names that differ only in the spaces inside the quotes.
+	 * Reads settings named by quoted strings as PHP reads them: a backslash that single quotes keep, escapes in double
+	 * quotes, around a run-time part too, an escape the static check does not read, and two names that differ only in
+	 * the spaces inside the quotes.
 	 *
 	 * @param string $type Part of the names known only at run time.
 	 * @return array
@@ -122,6 +123,8 @@ class BuiltNames {
 		return array(
 			get_option( 'woocommerce_traced\kept_setting' ),
 			get_option( "woocommerce_traced\x5Fescaped_setting" ),
+			get_option( "woocommerce_traced\\limit_{$type}_enabled" ),
+			get_option( "woocommerce_traced\u{5F}unicode_setting" ),
 			get_option( 'woocommerce_traced  ' . $type ),
 			get_option( 'woocommerce_traced ' . $type ),
 		);

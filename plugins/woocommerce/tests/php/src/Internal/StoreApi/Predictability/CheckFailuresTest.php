@@ -333,7 +333,7 @@ class CheckFailuresTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox The static check reads quoted names as PHP does: single quotes keep a backslash, a name in double quotes with an escape needs a built-name entry, and names that differ only in the spaces inside quotes stay apart.
+	 * @testdox The static check reads quoted names as PHP does: single quotes keep a backslash, double quotes decode their escapes, around a run-time part too, so only a family that fits the decoded literal parts covers the call; a name with an escape the check does not read needs a built-name entry, and names that differ only in the spaces inside quotes stay apart.
 	 */
 	public function test_static_check_reads_quoted_names_as_php_does(): void {
 		$scanner  = new SourceScanner();
@@ -351,10 +351,34 @@ class CheckFailuresTest extends \WC_Unit_Test_Case {
 		$messages = $this->checks()->source( $recorder, array() );
 
 		$this->message_about( $messages, 'Setting "woocommerce_traced\kept_setting"' );
-		$this->message_about( $messages, 'A setting built by the expression ""woocommerce_traced\x5Fescaped_setting"", which has no literal part' );
+		$this->message_about( $messages, 'Setting "woocommerce_traced_escaped_setting"' );
+		$this->message_about( $messages, 'named like "woocommerce_traced\limit_*_enabled"' );
+		$this->message_about( $messages, 'A setting built by the expression ""woocommerce_traced\u{5F}unicode_setting"", which has no literal part' );
 		$this->message_about( $messages, 'named like "woocommerce_traced  *"' );
 		$this->message_about( $messages, 'named like "woocommerce_traced *"' );
-		$this->assertCount( 4, $messages, implode( "\n", $messages ) );
+		$this->assertCount( 6, $messages, implode( "\n", $messages ) );
+
+		foreach ( array(
+			'woocommerce_traced\limit_{field_type}_enabled' => true,
+			'{field_type}_enabled' => false,
+		) as $family => $fits ) {
+			$model                        = ( new Model() )->get();
+			$model['settings'][ $family ] = array( 'values' => array() );
+			$model['built_names'][]       = array(
+				'function'   => BuiltNames::class . '::quoted',
+				'expression' => '"woocommerce_traced\\\\limit_{$type}_enabled"',
+				'names'      => array( $family ),
+			);
+			$about_the_call               = 'woocommerce_traced\\\\limit_{$type}_enabled';
+
+			$messages = $this->checks( $model )->source( $recorder, array() );
+
+			if ( $fits ) {
+				$this->assertNoMessageAbout( $messages, $about_the_call );
+			} else {
+				$this->assertStringContainsString( 'which does not fit "woocommerce_traced\limit_*_enabled"', $this->message_about( $messages, 'lists "{field_type}_enabled"' ) );
+			}
+		}
 	}
 
 	/**

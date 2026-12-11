@@ -53,6 +53,23 @@ class SourceScanner {
 	);
 
 	/**
+	 * What PHP's escapes of one character in double quotes stand for, by the character after the backslash.
+	 *
+	 * @var array<string, string>
+	 */
+	const ESCAPES = array(
+		'n'  => "\n",
+		'r'  => "\r",
+		't'  => "\t",
+		'v'  => "\v",
+		'e'  => "\e",
+		'f'  => "\f",
+		'\\' => '\\',
+		'$'  => '$',
+		'"'  => '"',
+	);
+
+	/**
 	 * Parsed files: path => array{ranges: array, tokens: array}.
 	 *
 	 * @var array
@@ -782,7 +799,12 @@ class SourceScanner {
 
 		$read = array();
 		foreach ( $parts as $part ) {
-			foreach ( $this->read_part( $part, $owner ) as $piece ) {
+			$pieces = $this->read_part( $part, $owner );
+			if ( null === $pieces ) {
+				// A part the check cannot read makes the whole name known only at run time.
+				return array( null );
+			}
+			foreach ( $pieces as $piece ) {
 				if ( null === $piece && $read && null === end( $read ) ) {
 					continue;
 				}
@@ -832,11 +854,13 @@ class SourceScanner {
 	 *
 	 * @param array  $part  The part's tokens, without whitespace.
 	 * @param string $owner The class whose method holds the call.
-	 * @return array Strings for literal pieces, null for pieces known only at run time.
+	 * @return array|null Strings for literal pieces, null for pieces known only at run time; or null when the part
+	 *                    holds an escape the check does not read.
 	 */
-	private function read_part( array $part, string $owner ): array {
+	private function read_part( array $part, string $owner ): ?array {
 		if ( 1 === count( $part ) && is_array( $part[0] ) && T_CONSTANT_ENCAPSED_STRING === $part[0][0] ) {
-			return array( $this->literal( $part[0][1] ) );
+			$literal = $this->literal( $part[0][1] );
+			return null === $literal ? null : array( $literal );
 		}
 		$last = count( $part ) - 1;
 		if ( $last >= 2 && '::' === ( is_array( $part[ $last - 1 ] ) ? $part[ $last - 1 ][1] : $part[ $last - 1 ] ) && is_array( $part[ $last ] ) && T_STRING === $part[ $last ][0] ) {
@@ -858,8 +882,13 @@ class SourceScanner {
 		if ( $part && '"' === $part[0] ) {
 			$pieces = array();
 			foreach ( array_slice( $part, 1, -1 ) as $token ) {
-				// A piece with an escape is read as known only at run time, as in literal().
-				$piece = is_array( $token ) && T_ENCAPSED_AND_WHITESPACE === $token[0] && false === strpos( $token[1], '\\' ) ? $token[1] : null;
+				$piece = null;
+				if ( is_array( $token ) && T_ENCAPSED_AND_WHITESPACE === $token[0] ) {
+					$piece = $this->unescape( $token[1] );
+					if ( null === $piece ) {
+						return null;
+					}
+				}
 				if ( null !== $piece || ! $pieces || null !== end( $pieces ) ) {
 					$pieces[] = $piece;
 				}
@@ -870,11 +899,38 @@ class SourceScanner {
 	}
 
 	/**
-	 * The string a quoted literal holds, as PHP reads it. In single quotes, only \\ and \' are escapes. A literal in
-	 * double quotes with an escape is read as known only at run time, so a built-name entry names what it holds.
+	 * Text in double quotes with its escapes decoded as PHP decodes them: \n, \t, \r, \v, \e, \f, \\, \$, \", and
+	 * octal and hexadecimal codes; any other backslash stays. Text with a \u{...} escape, which the check does not
+	 * read, gives null.
+	 *
+	 * @param string $text Text as written between double quotes.
+	 * @return string|null
+	 */
+	private function unescape( string $text ): ?string {
+		if ( false !== strpos( $text, '\\u{' ) ) {
+			return null;
+		}
+		return (string) preg_replace_callback(
+			'/\\\\(?:([nrtvef\\\\$"])|([0-7]{1,3})|x([0-9A-Fa-f]{1,2}))/',
+			function ( array $escape ): string {
+				if ( isset( $escape[3] ) ) {
+					return chr( (int) hexdec( $escape[3] ) );
+				}
+				if ( isset( $escape[2] ) && '' !== $escape[2] ) {
+					return chr( (int) octdec( $escape[2] ) & 255 );
+				}
+				return self::ESCAPES[ $escape[1] ];
+			},
+			$text
+		);
+	}
+
+	/**
+	 * The string a quoted literal holds, as PHP reads it. In single quotes, only \\ and \' are escapes; in double
+	 * quotes, those unescape() decodes.
 	 *
 	 * @param string $written The literal as written, quotes included.
-	 * @return string|null The string, or null when it is read as known only at run time.
+	 * @return string|null The string, or null when it holds an escape the check does not read.
 	 */
 	private function literal( string $written ): ?string {
 		$inner = substr( $written, 1, -1 );
@@ -887,7 +943,7 @@ class SourceScanner {
 				)
 			);
 		}
-		return '"' === $written[0] && false === strpos( $inner, '\\' ) ? $inner : null;
+		return '"' === $written[0] ? $this->unescape( $inner ) : null;
 	}
 
 	/**
