@@ -14,6 +14,7 @@
  */
 
 use Automattic\WooCommerce\Enums\ProductTaxStatus;
+use Automattic\WooCommerce\Internal\Tax\LineTaxCalculator;
 use Automattic\WooCommerce\Utilities\NumberUtil;
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -92,6 +93,20 @@ final class WC_Cart_Totals {
 	protected $coupon_discount_tax_totals = array();
 
 	/**
+	 * Each coupon's discount, in cents, on lines split into whole amounts, keyed by item key and coupon code.
+	 *
+	 * @var array
+	 */
+	private $split_line_discounts = array();
+
+	/**
+	 * Each coupon's discount before tax, in cents, keyed by coupon code.
+	 *
+	 * @var array
+	 */
+	private $coupon_discount_amounts = array();
+
+	/**
 	 * Should taxes be calculated?
 	 *
 	 * @var boolean
@@ -161,7 +176,7 @@ final class WC_Cart_Totals {
 	 * Get default blank set of props used per item.
 	 *
 	 * @since  3.2.0
-	 * @return array
+	 * @return \stdClass
 	 */
 	protected function get_default_item_props() {
 		return (object) array(
@@ -177,6 +192,8 @@ final class WC_Cart_Totals {
 			'total'              => 0,
 			'total_tax'          => 0,
 			'taxes'              => array(),
+			'split'              => false,
+			'coupon_total'       => 0,
 		);
 	}
 
@@ -687,8 +704,9 @@ final class WC_Cart_Totals {
 		$this->calculate_discounts();
 
 		foreach ( $this->items as $item_key => $item ) {
-			$item->total     = $this->get_discounted_price_in_cents( $item_key );
-			$item->total_tax = 0;
+			$item->total        = $this->get_discounted_price_in_cents( $item_key );
+			$item->coupon_total = $item->total;
+			$item->total_tax    = 0;
 
 			if ( has_filter( 'woocommerce_get_discounted_price' ) ) {
 				$item->total = wc_add_number_precision(
@@ -705,7 +723,9 @@ final class WC_Cart_Totals {
 				);
 			}
 
-			if ( $this->calculate_tax && $item->product->is_taxable() ) {
+			if ( $item->split ) {
+				$this->split_item_total( $item );
+			} elseif ( $this->calculate_tax && $item->product->is_taxable() ) {
 				$total_taxes     = apply_filters( 'woocommerce_calculate_item_totals_taxes', WC_Tax::calc_tax( $item->total, $item->tax_rates, $item->price_includes_tax ), $item, $this );
 				$item->taxes     = $total_taxes;
 				$item->total_tax = array_sum( array_map( array( $this, 'round_line_tax' ), $item->taxes ) );
@@ -721,6 +741,8 @@ final class WC_Cart_Totals {
 			$this->cart->cart_contents[ $item_key ]['line_tax']               = wc_remove_number_precision( $item->total_tax );
 		}
 
+		$this->split_line_discount_taxes();
+
 		$items_total = $this->get_rounded_items_total( $this->get_values_for_total( 'total' ) );
 
 		$this->set_total( 'items_total', $items_total );
@@ -729,6 +751,86 @@ final class WC_Cart_Totals {
 		$this->cart->set_cart_contents_total( $this->get_total( 'items_total' ) );
 		$this->cart->set_cart_contents_tax( array_sum( $this->get_merged_taxes( false, 'items' ) ) );
 		$this->cart->set_cart_contents_taxes( $this->get_merged_taxes( false, 'items' ) );
+	}
+
+	/**
+	 * Whether a line is split into whole amounts: a taxable line with a price including tax, when tax is rounded per line.
+	 *
+	 * @param \stdClass $item Item to check.
+	 * @return bool
+	 */
+	private function splits_line( $item ) {
+		return $item->price_includes_tax && $item->taxable && $item->product->is_taxable() && ! self::round_at_subtotal();
+	}
+
+	/**
+	 * Split a line's price into a whole price before tax and whole taxes, for the customer's location and exemption.
+	 *
+	 * The item's price becomes what the customer pays, so discounts come off that price, as remove_item_base_taxes() and
+	 * adjust_non_base_location_price() set it for other lines.
+	 *
+	 * @param \stdClass $item      Item to split.
+	 * @param bool      $is_exempt Whether the customer is VAT exempt.
+	 * @param bool      $adjust    Whether prices change with the customer's location.
+	 */
+	private function split_item_subtotal( $item, $is_exempt, $adjust ): void {
+		$parts = wc_get_container()->get( LineTaxCalculator::class )->split_for_customer(
+			(int) round( $item->price ),
+			WC_Tax::get_base_tax_rates( $item->product->get_tax_class( 'unfiltered' ) ),
+			$item->tax_rates,
+			$is_exempt,
+			$adjust
+		);
+
+		$item->split              = true;
+		$item->subtotal           = $parts['net'];
+		$item->subtotal_taxes     = $parts['taxes'];
+		$item->subtotal_tax       = array_sum( $parts['taxes'] );
+		$item->price              = $item->subtotal + $item->subtotal_tax;
+		$item->price_includes_tax = ! $is_exempt;
+	}
+
+	/**
+	 * Split a line's discounted price into a whole price before tax and whole taxes.
+	 *
+	 * An undiscounted line keeps its subtotal parts, so they are not split a second time. A discounted line's price is
+	 * split at the customer's rates.
+	 *
+	 * @param \stdClass $item Item with its discounted price in `total`.
+	 */
+	private function split_item_total( $item ): void {
+		$price = (int) round( $item->total );
+
+		if ( ! $item->price_includes_tax ) {
+			$item->total     = $price;
+			$item->taxes     = array();
+			$item->total_tax = 0;
+			return;
+		}
+
+		$taxes = (int) round( $item->price ) === $price
+			? $item->subtotal_taxes
+			: wc_get_container()->get( LineTaxCalculator::class )->split_price( $price, $item->tax_rates )['taxes'];
+
+		/**
+		 * Filters the taxes of a cart line after discounts, in cents.
+		 *
+		 * For a line split into whole amounts, the taxes are whole cents. The price before tax is the line price less them.
+		 *
+		 * @since 3.2.0
+		 * @param array           $taxes Taxes keyed by rate ID.
+		 * @param object          $item  Cart line.
+		 * @param WC_Cart_Totals  $cart_totals This object.
+		 */
+		$taxes = apply_filters( 'woocommerce_calculate_item_totals_taxes', $taxes, $item, $this );
+		$taxes = array_map(
+			fn( $tax ) => (int) round( (float) wc_round_tax_total( (float) $tax, 0 ) ),
+			is_array( $taxes ) ? $taxes : array()
+		);
+
+		$item->taxes     = $taxes;
+		$item->total_tax = array_sum( $taxes );
+		$item->total     = $price - $item->total_tax;
 	}
 
 	/**
@@ -753,31 +855,35 @@ final class WC_Cart_Totals {
 		$is_customer_vat_exempt          = $customer && $customer->get_is_vat_exempt();
 
 		foreach ( $this->items as $item_key => $item ) {
-			if ( $item->price_includes_tax ) {
-				if ( $is_customer_vat_exempt ) {
-					$item = $this->remove_item_base_taxes( $item );
-				} elseif ( $adjust_non_base_location_prices ) {
-					$item = $this->adjust_non_base_location_price( $item );
+			if ( $this->splits_line( $item ) ) {
+				$this->split_item_subtotal( $item, $is_customer_vat_exempt, (bool) $adjust_non_base_location_prices );
+			} else {
+				if ( $item->price_includes_tax ) {
+					if ( $is_customer_vat_exempt ) {
+						$item = $this->remove_item_base_taxes( $item );
+					} elseif ( $adjust_non_base_location_prices ) {
+						$item = $this->adjust_non_base_location_price( $item );
+					}
+				}
+
+				$item->subtotal = $item->price;
+
+				if ( $this->calculate_tax && $item->product->is_taxable() ) {
+					$item->subtotal_taxes = WC_Tax::calc_tax( $item->subtotal, $item->tax_rates, $item->price_includes_tax );
+					$item->subtotal_tax   = array_sum( array_map( array( $this, 'round_line_tax' ), $item->subtotal_taxes ) );
+
+					if ( $item->price_includes_tax ) {
+						// Use unrounded taxes so we can re-calculate from the orders screen accurately later.
+						$item->subtotal = $item->subtotal - array_sum( $item->subtotal_taxes );
+					}
 				}
 			}
 
-			$item->subtotal = $item->price;
-
-			if ( $this->calculate_tax && $item->product->is_taxable() ) {
-				$item->subtotal_taxes = WC_Tax::calc_tax( $item->subtotal, $item->tax_rates, $item->price_includes_tax );
-				$item->subtotal_tax   = array_sum( array_map( array( $this, 'round_line_tax' ), $item->subtotal_taxes ) );
-
-				if ( $item->price_includes_tax ) {
-					// Use unrounded taxes so we can re-calculate from the orders screen accurately later.
-					$item->subtotal = $item->subtotal - array_sum( $item->subtotal_taxes );
+			foreach ( $item->subtotal_taxes as $rate_id => $rate ) {
+				if ( ! isset( $merged_subtotal_taxes[ $rate_id ] ) ) {
+					$merged_subtotal_taxes[ $rate_id ] = 0;
 				}
-
-				foreach ( $item->subtotal_taxes as $rate_id => $rate ) {
-					if ( ! isset( $merged_subtotal_taxes[ $rate_id ] ) ) {
-						$merged_subtotal_taxes[ $rate_id ] = 0;
-					}
-					$merged_subtotal_taxes[ $rate_id ] += $this->round_line_tax( $rate );
-				}
+				$merged_subtotal_taxes[ $rate_id ] += $this->round_line_tax( $rate );
 			}
 
 			$this->cart->cart_contents[ $item_key ]['line_tax_data']     = array( 'subtotal' => wc_remove_number_precision_deep( $item->subtotal_taxes ) );
@@ -815,6 +921,17 @@ final class WC_Cart_Totals {
 
 		$coupon_discount_amounts     = $discounts->get_discounts_by_coupon( true );
 		$coupon_discount_tax_amounts = array();
+		$this->split_line_discounts  = array();
+
+		// A split line's discounts are made whole, and its discounted tax shared, once its discounted price is split.
+		foreach ( $discounts->get_discounts( true ) as $coupon_code => $coupon_discounts ) {
+			foreach ( $coupon_discounts as $item_key => $coupon_discount ) {
+				// A coupon that gives the line no discount keeps out, so a line that coupons don't discount keeps its totals.
+				if ( $this->items[ $item_key ]->split && 0 < $coupon_discount ) {
+					$this->split_line_discounts[ $item_key ][ $coupon_code ] = $coupon_discount;
+				}
+			}
+		}
 
 		// See how much tax was 'discounted' per item and per coupon.
 		if ( $this->calculate_tax ) {
@@ -823,6 +940,10 @@ final class WC_Cart_Totals {
 
 				foreach ( $coupon_discounts as $item_key => $coupon_discount ) {
 					$item = $this->items[ $item_key ];
+
+					if ( $item->split ) {
+						continue;
+					}
 
 					if ( $item->product->is_taxable() ) {
 						// Item subtotals were sent, so set 3rd param.
@@ -842,7 +963,58 @@ final class WC_Cart_Totals {
 
 		$this->coupon_discount_totals     = (array) $discounts->get_discounts_by_item( true );
 		$this->coupon_discount_tax_totals = $coupon_discount_tax_amounts;
+		$this->coupon_discount_amounts    = $coupon_discount_amounts;
 
+		$this->set_discount_totals();
+	}
+
+	/**
+	 * Share each split line's whole discount and discounted tax between its coupons, in proportion to their discounts on
+	 * the line, so the coupons add up to the line. A coupon's discount before tax is its share of each, less the tax.
+	 */
+	private function split_line_discount_taxes(): void {
+		if ( ! $this->split_line_discounts ) {
+			return;
+		}
+
+		$calculator = wc_get_container()->get( LineTaxCalculator::class );
+
+		foreach ( $this->split_line_discounts as $item_key => $coupon_discounts ) {
+			$item         = $this->items[ $item_key ];
+			$coupon_total = (int) round( $item->coupon_total );
+			$coupon_tax   = $item->total_tax;
+
+			// When woocommerce_get_discounted_price changes the price, the coupons only get the discount and tax of the
+			// price they set.
+			if ( (int) round( $item->total + $item->total_tax ) !== $coupon_total ) {
+				if ( ! $item->price_includes_tax ) {
+					$coupon_tax = 0;
+				} elseif ( (int) round( $item->price ) === $coupon_total ) {
+					$coupon_tax = $item->subtotal_tax;
+				} else {
+					$coupon_tax = array_sum( $calculator->split_price( $coupon_total, $item->tax_rates )['taxes'] );
+				}
+			}
+
+			$discount = (int) round( $item->price ) - $coupon_total;
+			$amounts  = $calculator->share( $discount, $coupon_discounts );
+			$taxes    = $calculator->share( (int) round( $item->subtotal_tax - $coupon_tax ), $coupon_discounts );
+
+			foreach ( $coupon_discounts as $coupon_code => $coupon_discount ) {
+				$this->coupon_discount_tax_totals[ $coupon_code ] = ( $this->coupon_discount_tax_totals[ $coupon_code ] ?? 0 ) + $taxes[ $coupon_code ];
+				$this->coupon_discount_amounts[ $coupon_code ]    = ( $this->coupon_discount_amounts[ $coupon_code ] ?? 0 ) + $amounts[ $coupon_code ] - $coupon_discount - $taxes[ $coupon_code ];
+			}
+
+			$this->coupon_discount_totals[ $item_key ] = $discount;
+		}
+
+		$this->set_discount_totals();
+	}
+
+	/**
+	 * Set the cart's discount totals from the coupon discounts.
+	 */
+	private function set_discount_totals(): void {
 		if ( wc_prices_include_tax() ) {
 			$this->set_total( 'discounts_total', array_sum( $this->coupon_discount_totals ) - array_sum( $this->coupon_discount_tax_totals ) );
 			$this->set_total( 'discounts_tax_total', array_sum( $this->coupon_discount_tax_totals ) );
@@ -851,8 +1023,8 @@ final class WC_Cart_Totals {
 			$this->set_total( 'discounts_tax_total', array_sum( $this->coupon_discount_tax_totals ) );
 		}
 
-		$this->cart->set_coupon_discount_totals( wc_remove_number_precision_deep( $coupon_discount_amounts ) );
-		$this->cart->set_coupon_discount_tax_totals( wc_remove_number_precision_deep( $coupon_discount_tax_amounts ) );
+		$this->cart->set_coupon_discount_totals( wc_remove_number_precision_deep( $this->coupon_discount_amounts ) );
+		$this->cart->set_coupon_discount_tax_totals( wc_remove_number_precision_deep( $this->coupon_discount_tax_totals ) );
 
 		// Add totals to cart object. Note: Discount total for cart is excl tax.
 		$this->cart->set_discount_total( $this->get_total( 'discounts_total' ) );

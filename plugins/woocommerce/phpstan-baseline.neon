@@ -9523,57 +9523,21 @@ parameters:
 			path: includes/class-wc-cart-totals.php
 
 		-
-			message: '#^Cannot access property \$key on array\.$#'
-			identifier: property.nonObject
-			count: 1
-			path: includes/class-wc-cart-totals.php
-
-		-
 			message: '#^Cannot access property \$object on array\.$#'
 			identifier: property.nonObject
-			count: 9
-			path: includes/class-wc-cart-totals.php
-
-		-
-			message: '#^Cannot access property \$price on array\.$#'
-			identifier: property.nonObject
-			count: 1
-			path: includes/class-wc-cart-totals.php
-
-		-
-			message: '#^Cannot access property \$price_includes_tax on array\.$#'
-			identifier: property.nonObject
-			count: 1
-			path: includes/class-wc-cart-totals.php
-
-		-
-			message: '#^Cannot access property \$product on array\.$#'
-			identifier: property.nonObject
-			count: 1
-			path: includes/class-wc-cart-totals.php
-
-		-
-			message: '#^Cannot access property \$quantity on array\.$#'
-			identifier: property.nonObject
-			count: 1
+			count: 8
 			path: includes/class-wc-cart-totals.php
 
 		-
 			message: '#^Cannot access property \$tax_class on array\.$#'
 			identifier: property.nonObject
-			count: 3
-			path: includes/class-wc-cart-totals.php
-
-		-
-			message: '#^Cannot access property \$tax_rates on array\.$#'
-			identifier: property.nonObject
-			count: 1
+			count: 2
 			path: includes/class-wc-cart-totals.php
 
 		-
 			message: '#^Cannot access property \$taxable on array\.$#'
 			identifier: property.nonObject
-			count: 2
+			count: 1
 			path: includes/class-wc-cart-totals.php
 
 		-
@@ -9667,12 +9631,6 @@ parameters:
 			path: includes/class-wc-cart-totals.php
 
 		-
-			message: '#^Method WC_Cart_Totals\:\:get_default_item_props\(\) should return array but returns object\{object\: null, tax_class\: string, taxable\: bool, quantity\: int, product\: bool, price_includes_tax\: bool, subtotal\: int, subtotal_tax\: int, subtotal_taxes\: array, total\: int, total_tax\: int, taxes\: array\}&stdClass\.$#'
-			identifier: return.type
-			count: 1
-			path: includes/class-wc-cart-totals.php
-
-		-
 			message: '#^Method WC_Cart_Totals\:\:get_default_shipping_props\(\) should return array but returns object\{object\: null, tax_class\: string, taxable\: bool, total\: int, total_tax\: int, taxes\: array\}&stdClass\.$#'
 			identifier: return.type
 			count: 1
@@ -9717,12 +9675,6 @@ parameters:
 		-
 			message: '#^PHPDoc tag @return has invalid value \(array\.\)\: Unexpected token "\.", expected TOKEN_HORIZONTAL_WS at offset 189 on line 6$#'
 			identifier: phpDoc.parseError
-			count: 1
-			path: includes/class-wc-cart-totals.php
-
-		-
-			message: '#^Parameter \#1 \$item of method WC_Cart_Totals\:\:get_item_tax_rates\(\) expects object, array given\.$#'
-			identifier: argument.type
 			count: 1
 			path: includes/class-wc-cart-totals.php
 

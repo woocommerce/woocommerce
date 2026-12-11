@@ -19,6 +19,8 @@ use Automattic\WooCommerce\Enums\TaxDisplayMode;
 use Automattic\WooCommerce\Internal\CostOfGoodsSold\CogsAwareTrait;
 use Automattic\WooCommerce\Internal\Customers\SearchService as CustomersSearchService;
 use Automattic\WooCommerce\Internal\Orders\PaymentInfo;
+use Automattic\WooCommerce\Internal\Tax\EnteredLinePrice;
+use Automattic\WooCommerce\Internal\Tax\LineTaxCalculator;
 use Automattic\WooCommerce\Internal\Tax\TaxRateDataStore;
 use Automattic\WooCommerce\Proxies\LegacyProxy;
 use Automattic\WooCommerce\Utilities\ArrayUtil;
@@ -36,6 +38,14 @@ require_once WC_ABSPATH . 'includes/legacy/abstract-wc-legacy-order.php';
 abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	use WC_Item_Totals;
 	use CogsAwareTrait;
+
+	/**
+	 * Whether set_coupon_discount_amounts() shares split lines' discounted tax between the coupons. True only while
+	 * recalculate_coupons() runs it after the line discounts are set.
+	 *
+	 * @var bool
+	 */
+	private $shares_split_line_taxes = false;
 
 	/**
 	 * Clone mode. A clone of an order keeps the meta IDs, so a cached copy does not insert its meta again.
@@ -2154,6 +2164,17 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		foreach ( $this->get_items() as $item ) {
 			$item->set_total( $item->get_subtotal() );
 			$item->set_total_tax( $item->get_subtotal_tax() );
+
+			// A line split from its entered price also resets its taxes by rate, so a removed coupon leaves no discount.
+			if ( $item instanceof WC_Order_Item_Product && $item->meta_exists( EnteredLinePrice::META_KEY ) ) {
+				$taxes = $item->get_taxes();
+				$item->set_taxes(
+					array(
+						'subtotal' => $taxes['subtotal'],
+						'total'    => $taxes['subtotal'],
+					)
+				);
+			}
 		}
 
 		$discounts = new WC_Discounts( $this );
@@ -2198,8 +2219,15 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			}
 		}
 
-		$this->set_coupon_discount_amounts( $discounts );
+		// Line discounts first: a line split from its entered price gets its discounted tax there, which the coupons share.
 		$this->set_item_discount_amounts( $discounts );
+		$this->shares_split_line_taxes = true;
+
+		try {
+			$this->set_coupon_discount_amounts( $discounts );
+		} finally {
+			$this->shares_split_line_taxes = false;
+		}
 
 		// Recalculate totals and taxes.
 		$this->calculate_totals( true );
@@ -2248,9 +2276,16 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		$tax_location = $this->get_tax_location();
 		$tax_location = array( $tax_location['country'], $tax_location['state'], $tax_location['postcode'], $tax_location['city'] );
 
+		$entered = wc_get_container()->get( EnteredLinePrice::class );
+
 		if ( $item_discounts ) {
 			foreach ( $item_discounts as $item_id => $amount ) {
 				$item = $this->get_item( $item_id, false );
+
+				if ( $item instanceof WC_Order_Item_Product && $item->meta_exists( EnteredLinePrice::META_KEY )
+					&& $entered->apply_discount( $item, (float) $amount, $this->get_tax_rates( $item->get_tax_class(), $tax_location ), $is_vat_exempt ) ) {
+					continue;
+				}
 
 				// If the prices include tax, discounts should be taken off the tax inclusive prices like in the cart.
 				if ( ! $is_vat_exempt && $this->get_prices_include_tax() && wc_tax_enabled() && ProductTaxStatus::TAXABLE === $item->get_tax_status() ) {
@@ -2287,6 +2322,8 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 			$tax_location['city'],
 		);
 
+		$split_taxes = $this->get_split_line_discount_taxes( $all_discounts );
+
 		if ( $coupon_discounts ) {
 			foreach ( $coupon_discounts as $coupon_code => $amount ) {
 				// Reuse a coupon line that has no ID yet, so recalculating doesn't add a second line.
@@ -2320,9 +2357,13 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 						continue;
 					}
 
-					$taxes = array_sum( WC_Tax::calc_tax( $item_discount_amount, $this->get_tax_rates( $item->get_tax_class(), $tax_location ), $this->get_prices_include_tax() ) );
-					if ( 'yes' !== get_option( 'woocommerce_tax_round_at_subtotal' ) ) {
-						$taxes = wc_round_tax_total( $taxes );
+					if ( isset( $split_taxes[ $item_id ][ $coupon_code ] ) ) {
+						$taxes = $split_taxes[ $item_id ][ $coupon_code ];
+					} else {
+						$taxes = array_sum( WC_Tax::calc_tax( $item_discount_amount, $this->get_tax_rates( $item->get_tax_class(), $tax_location ), $this->get_prices_include_tax() ) );
+						if ( 'yes' !== get_option( 'woocommerce_tax_round_at_subtotal' ) ) {
+							$taxes = wc_round_tax_total( $taxes );
+						}
 					}
 
 					$discount_tax += $taxes;
@@ -2340,6 +2381,48 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 				}
 			}
 		}
+	}
+
+	/**
+	 * Share the discounted tax of each line split from its entered price between the coupons that discount it.
+	 *
+	 * A line's discounted tax is its subtotal tax less its total tax. Each coupon gets a share in proportion to its
+	 * discount on the line, so the coupon lines add up to the line.
+	 *
+	 * @param array $all_discounts Discounts keyed by coupon code, then item ID.
+	 * @return array Discounted tax keyed by item ID, then coupon code.
+	 */
+	private function get_split_line_discount_taxes( array $all_discounts ): array {
+		if ( ! $this->shares_split_line_taxes || ! $this->get_prices_include_tax() || self::round_at_subtotal() ) {
+			return array();
+		}
+
+		$entered    = wc_get_container()->get( EnteredLinePrice::class );
+		$calculator = wc_get_container()->get( LineTaxCalculator::class );
+		$by_item    = array();
+		$shares     = array();
+		$unit       = 10 ** wc_get_price_decimals();
+
+		foreach ( $all_discounts as $coupon_code => $item_discounts ) {
+			foreach ( $item_discounts as $item_id => $amount ) {
+				$by_item[ $item_id ][ $coupon_code ] = (float) $amount;
+			}
+		}
+
+		foreach ( $by_item as $item_id => $weights ) {
+			$item = $this->get_item( $item_id, false );
+
+			if ( ! $item instanceof WC_Order_Item_Product || ! $entered->is_split_line( $item ) ) {
+				continue;
+			}
+
+			$taxes = $item->get_taxes( 'edit' );
+			$tax   = (int) round( ( NumberUtil::array_sum( $taxes['subtotal'] ?? array() ) - NumberUtil::array_sum( $taxes['total'] ?? array() ) ) * $unit );
+
+			$shares[ $item_id ] = array_map( fn( $share ) => $share / $unit, $calculator->share( $tax, $weights ) );
+		}
+
+		return $shares;
 	}
 
 	/**
@@ -2368,6 +2451,8 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	 * @return int
 	 */
 	public function add_product( $product, $qty = 1, $args = array() ) {
+		$sets_amounts = isset( $args['subtotal'] ) || isset( $args['total'] ) || isset( $args['totals'] );
+
 		if ( $product ) {
 			$order = ArrayUtil::get_value_or_default( $args, 'order' );
 			$total = wc_get_price_excluding_tax(
@@ -2413,6 +2498,11 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		$item = wc_get_container()->get( LegacyProxy::class )->get_instance_of( WC_Order_Item_Product::class );
 		$item->set_props( $args );
 		$item->set_backorder_meta();
+
+		// A line priced from the product is split from that price when the order's taxes are calculated.
+		if ( $product instanceof WC_Product && ! $sets_amounts ) {
+			wc_get_container()->get( EnteredLinePrice::class )->record_product_line( $item, $product, $this );
+		}
 		$item->set_order_id( $this->get_id() );
 		$item->save();
 		$this->add_item( $item );
@@ -2636,12 +2726,17 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		}
 
 		$is_vat_exempt = $this->is_vat_exempt();
+		$entered       = wc_get_container()->get( EnteredLinePrice::class );
 
 		// Trigger tax recalculation for all items.
 		foreach ( $this->get_items( array( 'line_item', 'fee' ) ) as $item_id => $item ) {
 			if ( ! $is_vat_exempt ) {
 				$item->calculate_taxes( $calculate_tax_for );
-			} else {
+				continue;
+			}
+
+			// A line split from its entered price drops its taxes from that price, not from the price before tax.
+			if ( ! ( $item instanceof WC_Order_Item_Product && $entered->calculate_taxes( $item, $calculate_tax_for, true ) ) ) {
 				$item->set_taxes( false );
 			}
 		}
@@ -2807,22 +2902,29 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		$this->set_shipping_total( $shipping_total );
 
 		// Sum fee costs.
-		foreach ( $this->get_fees() as $item ) {
-			$fee_total = (float) $item->get_total();
+		$fee_totals = array();
 
-			if ( 0 > $fee_total ) {
-				$max_discount = NumberUtil::round( $cart_total + $fees_total + $shipping_total, $price_decimals ) * -1;
-
-				if ( $fee_total < $max_discount && 0 > $max_discount ) {
-					$item->set_total( $max_discount );
-				}
-			}
-			$fees_total += (float) $item->get_total();
+		foreach ( $this->get_fees() as $fee ) {
+			$fee_totals[ spl_object_id( $fee ) ] = (float) $fee->get_total();
 		}
+
+		list( $fees_total ) = $this->cap_negative_fees( $cart_total, $shipping_total );
 
 		// Calculate taxes for items, shipping, discounts. Note; this also triggers save().
 		if ( $and_taxes ) {
 			$this->calculate_taxes();
+
+			// Lines split from their entered price can get new amounts before tax, so read the item totals again and cap
+			// negative fees against them, from the fees' totals before the first cap. If a fee changes, its taxes need
+			// calculating again.
+			$cart_subtotal = $this->get_cart_subtotal_for_order();
+			$cart_total    = (float) $this->get_cart_total_for_order();
+
+			list( $fees_total, $capped ) = $this->cap_negative_fees( $cart_total, $shipping_total, $fee_totals );
+
+			if ( $capped ) {
+				$this->calculate_taxes();
+			}
 		}
 
 		// Sum taxes again so we can work out how much tax was discounted. This uses original values, not those possibly rounded to 2dp.
@@ -2858,6 +2960,42 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 		$this->save();
 
 		return $this->get_total();
+	}
+
+	/**
+	 * Cap negative fees so they don't take the order below zero, and add up the fees.
+	 *
+	 * @param float   $cart_total     Items total before tax.
+	 * @param float   $shipping_total Shipping total before tax.
+	 * @param float[] $fee_totals     Fee totals to cap from, keyed by spl_object_id(). Defaults to their current totals.
+	 * @return array The fees total, and whether a fee total changed.
+	 */
+	private function cap_negative_fees( float $cart_total, float $shipping_total, array $fee_totals = array() ): array {
+		$price_decimals = wc_get_price_decimals();
+		$fees_total     = 0;
+		$changed        = false;
+
+		foreach ( $this->get_fees() as $item ) {
+			$current   = (float) $item->get_total();
+			$fee_total = $fee_totals[ spl_object_id( $item ) ] ?? $current;
+
+			if ( 0 > $fee_total ) {
+				$max_discount = NumberUtil::round( $cart_total + $fees_total + $shipping_total, $price_decimals ) * -1;
+
+				if ( $fee_total < $max_discount && 0 > $max_discount ) {
+					$fee_total = $max_discount;
+				}
+			}
+
+			if ( $fee_total !== $current ) {
+				$item->set_total( $fee_total );
+				$changed = true;
+			}
+
+			$fees_total += (float) $item->get_total();
+		}
+
+		return array( $fees_total, $changed );
 	}
 
 	/**
@@ -3155,7 +3293,7 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	 * @return void
 	 */
 	protected function add_order_item_totals_discount_row( &$total_rows, $tax_display ) {
-		if ( $this->get_total_discount() > 0 ) {
+		if ( $this->get_total_discount( TaxDisplayMode::EXCLUSIVE === $tax_display ) > 0 ) {
 			$total_rows['discount'] = array(
 				'type'  => 'discount',
 				'label' => __( 'Discount:', 'woocommerce' ),
