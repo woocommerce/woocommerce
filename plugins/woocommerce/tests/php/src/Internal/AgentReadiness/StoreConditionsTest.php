@@ -7,6 +7,7 @@ use Automattic\WooCommerce\Internal\AgentReadiness\AgenticCommerceSettings;
 use Automattic\WooCommerce\Internal\AgentReadiness\StoreConditions;
 use Automattic\WooCommerce\Internal\AgentReadiness\StoreOutputChecks;
 use Automattic\WooCommerce\Internal\Ucp\UcpDiscovery;
+use Automattic\WooCommerce\StoreApi\Utilities\Ucp\Utils;
 use WC_Unit_Test_Case;
 
 /**
@@ -194,13 +195,14 @@ class StoreConditionsTest extends WC_Unit_Test_Case {
 	 * @testWith ["USD", 2, true, 2]
 	 *           ["USD", 0, false, 2]
 	 *           ["JPY", 2, false, 0]
+	 *           ["XYZ", 3, true, null]
 	 *
-	 * @param string $currency Store currency.
-	 * @param int    $decimals Store's number of decimals.
-	 * @param bool   $ok       Whether the check passes.
-	 * @param int    $fix      Number of decimals the fix asks for.
+	 * @param string   $currency Store currency.
+	 * @param int      $decimals Store's number of decimals.
+	 * @param bool     $ok       Whether the check passes.
+	 * @param int|null $fix      Number of decimals the fix asks for, or null for no fix when the minor unit is unknown.
 	 */
-	public function test_price_decimals_match_the_currency( string $currency, int $decimals, bool $ok, int $fix ): void {
+	public function test_price_decimals_match_the_currency( string $currency, int $decimals, bool $ok, ?int $fix ): void {
 		self::make_store_ready();
 		update_option( 'woocommerce_currency', $currency );
 		update_option( 'woocommerce_price_num_decimals', $decimals );
@@ -208,8 +210,17 @@ class StoreConditionsTest extends WC_Unit_Test_Case {
 		$check = array_column( $this->sut->all(), null, 'id' )['price_decimals'];
 
 		$this->assertSame( $ok ? array() : array( 'price_decimals' ), $this->sut->failing_required() );
-		$this->assertSame( "Set \"Number of decimals\" to {$fix} for {$currency} under WooCommerce > Settings > General.", $check['fix'] );
+		$this->assertSame( null === $fix ? '' : "Set \"Number of decimals\" to {$fix} for {$currency} under WooCommerce > Settings > General.", $check['fix'] );
 		$this->assertSame( admin_url( 'admin.php?page=wc-settings&tab=general' ), $check['fix_url'] );
+	}
+
+	/**
+	 * @testdox Every currency WooCommerce lists has its minor unit recorded, or is recorded as having none.
+	 */
+	public function test_every_listed_currency_has_a_recorded_minor_unit(): void {
+		$listed = array_keys( include WC()->plugin_path() . '/i18n/currencies.php' );
+
+		$this->assertSame( array(), array_values( array_diff( $listed, array_keys( Utils::CURRENCY_MINOR_UNITS ) ) ), 'Add these to Utils::CURRENCY_MINOR_UNITS, with their ISO 4217 minor unit or null' );
 	}
 
 	/**

@@ -65,6 +65,7 @@ class StoreConditions {
 	 */
 	public function all(): array {
 		$settings_url = static fn( string $tab ): string => admin_url( 'admin.php?page=wc-settings&tab=' . $tab );
+		$minor_unit   = Utils::currency_minor_unit( get_woocommerce_currency() );
 		$policy_page  = static fn( string $id, string $option, string $name, string $label, string $why ): array => array(
 			'id'      => $id,
 			'ok'      => self::is_policy_page( (int) get_option( $option ) ),
@@ -138,11 +139,11 @@ class StoreConditions {
 				'name'    => __( 'Prices use your currency’s number of decimals', 'woocommerce' ),
 				'label'   => __( 'Number of decimals doesn’t match your currency', 'woocommerce' ),
 				'why'     => __( 'AI assistants read prices in your currency’s standard number of decimals, so they show shoppers the wrong price.', 'woocommerce' ),
-				'fix'     => sprintf(
+				// A currency whose minor unit is unknown always passes, with nothing to set.
+				'fix'     => null === $minor_unit ? '' : sprintf(
 					/* translators: 1: number of decimals, 2: currency code. */
 					__( 'Set "Number of decimals" to %1$d for %2$s under WooCommerce > Settings > General.', 'woocommerce' ),
-					// Only a placeholder: a currency without an ISO 4217 minor unit (BTC, IRT, PRB) always passes, so its fix isn't shown.
-					Utils::currency_minor_unit( get_woocommerce_currency() ) ?? 0,
+					$minor_unit,
 					get_woocommerce_currency()
 				),
 				'fix_url' => $settings_url( 'general' ),

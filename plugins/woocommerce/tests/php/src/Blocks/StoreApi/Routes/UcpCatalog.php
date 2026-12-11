@@ -137,6 +137,7 @@ class UcpCatalog extends ControllerTestCase {
 	 * @testWith ["USD", 2, 1450, null]
 	 *           ["USD", 0, 15, "Amounts in this response are in 0 decimals, but the minor unit of USD is 2 decimals, so they may be misread."]
 	 *           ["JPY", 2, 1450, "Amounts in this response are in 2 decimals, but the minor unit of JPY is 0 decimals, so they may be misread."]
+	 *           ["XYZ", 3, 14500, null]
 	 *
 	 * @param string      $currency Store currency.
 	 * @param int         $decimals Store's number of decimals.
