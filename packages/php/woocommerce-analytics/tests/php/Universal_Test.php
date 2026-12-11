@@ -89,10 +89,10 @@ class Universal_Test extends BaseTestCase {
 	 *           ["[woocommerce_checkout]", ["woocommerce_blocks_enqueue_checkout_block_scripts_after"], "1", "0"]
 	 *           ["<!-- wp:woocommerce/checkout /-->", ["woocommerce_before_checkout_form", "woocommerce_after_checkout_form"], "0", "1"]
 	 *           ["<!-- wp:woocommerce/checkout /-->", ["woocommerce_before_checkout_form"], "0", "1"]
+	 *           ["<!-- wp:woocommerce/checkout /-->", ["woocommerce_after_checkout_form"], "0", "1"]
 	 */
 	public function test_checkout_events_report_the_checkout_type( string $content, array $rendered, string $block, string $shortcode ): void {
-		global $post, $wc_cart_mock, $wc_products_mock, $wp_actions;
-		$render_hooks = array( 'woocommerce_blocks_enqueue_checkout_block_scripts_after', 'woocommerce_before_checkout_form', 'woocommerce_after_checkout_form' );
+		global $post, $wc_cart_mock, $wc_products_mock;
 		$post         = new \WP_Post( (object) array( 'ID' => 7 ) ); // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
 		$wc_cart_mock = $this->cart_mock();
 		$wc_cart_mock->cart_contents = array(
@@ -140,9 +140,6 @@ class Universal_Test extends BaseTestCase {
 			$sut->checkout_process();
 			$queue = WC_Analytics_Tracking::get_event_queue();
 		} finally {
-			foreach ( $render_hooks as $hook ) {
-				unset( $wp_actions[ $hook ] );
-			}
 			$post             = null; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
 			$wc_cart_mock     = null;
 			$wc_products_mock = array();
