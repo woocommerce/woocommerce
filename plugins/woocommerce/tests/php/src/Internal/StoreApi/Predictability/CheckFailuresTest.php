@@ -352,11 +352,12 @@ class CheckFailuresTest extends \WC_Unit_Test_Case {
 
 		$this->message_about( $messages, 'Setting "woocommerce_traced\kept_setting"' );
 		$this->message_about( $messages, 'Setting "woocommerce_traced_escaped_setting"' );
+		$this->message_about( $messages, 'Setting "woocommerce_traced_upper_setting"' );
 		$this->message_about( $messages, 'named like "woocommerce_traced\limit_*_enabled"' );
 		$this->message_about( $messages, 'A setting built by the expression ""woocommerce_traced\u{5F}unicode_setting"", which has no literal part' );
 		$this->message_about( $messages, 'named like "woocommerce_traced  *"' );
 		$this->message_about( $messages, 'named like "woocommerce_traced *"' );
-		$this->assertCount( 6, $messages, implode( "\n", $messages ) );
+		$this->assertCount( 7, $messages, implode( "\n", $messages ) );
 
 		foreach ( array(
 			'woocommerce_traced\limit_{field_type}_enabled' => true,

@@ -123,6 +123,7 @@ class BuiltNames {
 		return array(
 			get_option( 'woocommerce_traced\kept_setting' ),
 			get_option( "woocommerce_traced\x5Fescaped_setting" ),
+			get_option( "woocommerce_traced\X5Fupper_setting" ), // phpcs:ignore Squiz.Strings.DoubleQuoteUsage.NotRequired -- PHP reads \X5F in double quotes as "_".
 			get_option( "woocommerce_traced\\limit_{$type}_enabled" ),
 			get_option( "woocommerce_traced\u{5F}unicode_setting" ),
 			get_option( 'woocommerce_traced  ' . $type ),

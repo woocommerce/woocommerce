@@ -899,9 +899,9 @@ class SourceScanner {
 	}
 
 	/**
-	 * Text in double quotes with its escapes decoded as PHP decodes them: \n, \t, \r, \v, \e, \f, \\, \$, \", and
-	 * octal and hexadecimal codes; any other backslash stays. Text with a \u{...} escape, which the check does not
-	 * read, gives null.
+	 * Text in double quotes with its escapes decoded as PHP decodes them: \n, \t, \r, \v, \e, \f, \\, \$, \", octal
+	 * codes, and hexadecimal codes after \x or \X; any other backslash stays. Text with a \u{...} escape, which the
+	 * check does not read, gives null.
 	 *
 	 * @param string $text Text as written between double quotes.
 	 * @return string|null
@@ -911,7 +911,7 @@ class SourceScanner {
 			return null;
 		}
 		return (string) preg_replace_callback(
-			'/\\\\(?:([nrtvef\\\\$"])|([0-7]{1,3})|x([0-9A-Fa-f]{1,2}))/',
+			'/\\\\(?:([nrtvef\\\\$"])|([0-7]{1,3})|[xX]([0-9A-Fa-f]{1,2}))/',
 			function ( array $escape ): string {
 				if ( isset( $escape[3] ) ) {
 					return chr( (int) hexdec( $escape[3] ) );
