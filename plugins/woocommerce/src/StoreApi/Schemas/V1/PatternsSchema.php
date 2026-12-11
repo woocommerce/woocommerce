@@ -4,7 +4,9 @@ declare( strict_types = 1 );
 namespace Automattic\WooCommerce\StoreApi\Schemas\V1;
 
 /**
- * OrderSchema class.
+ * PatternsSchema class.
+ *
+ * @deprecated since 11.5.
  */
 class PatternsSchema extends AbstractSchema {
 	/**
@@ -27,7 +29,7 @@ class PatternsSchema extends AbstractSchema {
 	 * @return array
 	 */
 	public function get_properties() {
-		return [];
+		return array();
 	}
 
 	/**

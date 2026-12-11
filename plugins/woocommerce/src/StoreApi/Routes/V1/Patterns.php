@@ -14,6 +14,8 @@ use WP_REST_Response;
 
 /**
  * Patterns class.
+ *
+ * @deprecated since 11.5.
  */
 class Patterns extends AbstractRoute {
 	/**
@@ -54,23 +56,19 @@ class Patterns extends AbstractRoute {
 	 * @return array An array of endpoints.
 	 */
 	public function get_args() {
-		return [
-			[
+		return array(
+			array(
 				'methods'             => \WP_REST_Server::READABLE,
-				'callback'            => [ $this, 'get_response' ],
-				'permission_callback' => function () {
-					return is_user_logged_in();
-				},
-			],
-			[
+				'callback'            => array( $this, 'get_response' ),
+				'permission_callback' => static fn() => is_user_logged_in(),
+			),
+			array(
 				'methods'             => \WP_REST_Server::CREATABLE,
-				'callback'            => [ $this, 'get_response' ],
-				'permission_callback' => function () {
-					return is_user_logged_in();
-				},
-			],
-			'schema' => [ $this->schema, 'get_public_item_schema' ],
-		];
+				'callback'            => array( $this, 'get_response' ),
+				'permission_callback' => static fn() => is_user_logged_in(),
+			),
+			'schema' => array( $this->schema, 'get_public_item_schema' ),
+		);
 	}
 
 	/**
@@ -78,25 +76,9 @@ class Patterns extends AbstractRoute {
 	 *
 	 * @param WP_REST_Request $request Request object.
 	 *
-	 * @return WP_Error|\WP_HTTP_Response|WP_REST_Response
-	 * @throws RouteException If the patterns cannot be fetched.
+	 * @return WP_REST_Response|WP_Error
 	 */
 	protected function get_route_response( WP_REST_Request $request ) {
-		$ptk_client = Package::container()->get( PTKClient::class );
-
-		$response = $ptk_client->fetch_patterns(
-			array(
-				'per_page' => 1,
-			)
-		);
-
-		if ( is_wp_error( $response ) ) {
-			throw new RouteException(
-				wp_kses( $response->get_error_message(), array() ),
-				wp_kses( $response->get_error_code(), array() )
-			);
-		}
-
 		return rest_ensure_response(
 			array(
 				'success' => true,
@@ -109,18 +91,9 @@ class Patterns extends AbstractRoute {
 	 *
 	 * @param WP_REST_Request $request Request object.
 	 *
-	 * @return WP_REST_Response
-	 * @throws Exception If the patterns cannot be fetched.
+	 * @return WP_REST_Response|WP_Error
 	 */
 	protected function get_route_post_response( WP_REST_Request $request ) {
-		$ptk_patterns_store = Package::container()->get( PTKPatternsStore::class );
-
-		$patterns = $ptk_patterns_store->fetch_patterns();
-
-		$block_patterns = Package::container()->get( BlockPatterns::class );
-
-		$block_patterns->register_ptk_patterns( $patterns );
-
 		return rest_ensure_response(
 			array(
 				'success' => true,
