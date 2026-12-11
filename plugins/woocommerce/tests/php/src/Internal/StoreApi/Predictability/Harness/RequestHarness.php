@@ -45,6 +45,13 @@ class RequestHarness {
 	private $saved = array();
 
 	/**
+	 * Singleton classes whose instance each request starts without, as a new PHP process does.
+	 *
+	 * @var string[]
+	 */
+	const SINGLETONS = array( \WC_Shipping::class, \WC_Payment_Gateways::class );
+
+	/**
 	 * Code the site runs on every request before serving it, as plugins do when they load.
 	 *
 	 * @var callable[]
@@ -115,7 +122,11 @@ class RequestHarness {
 			'rest_server' => $GLOBALS['wp_rest_server'] ?? null,
 			'rest_route'  => $GLOBALS['wp']->query_vars['rest_route'] ?? null,
 			'raw'         => $GLOBALS['HTTP_RAW_POST_DATA'] ?? null,
+			'singletons'  => array(),
 		);
+		foreach ( self::SINGLETONS as $singleton ) {
+			$this->saved['singletons'][ $singleton ] = $this->singleton_instance( $singleton )->getValue();
+		}
 
 		if ( $this->own_process && ! defined( 'REST_REQUEST' ) ) {
 			define( 'REST_REQUEST', true );
@@ -161,6 +172,10 @@ class RequestHarness {
 
 		foreach ( $this->saved['wc_objects'] as $property => $value ) {
 			WC()->$property = $value;
+		}
+		foreach ( $this->saved['singletons'] as $singleton => $instance ) {
+			// The instances the requests created hold the traced store's settings, which the test's rollback undoes.
+			$this->singleton_instance( $singleton )->setValue( null, $instance );
 		}
 		wp_set_current_user( $this->saved['user'] );
 		$GLOBALS['wp_rest_server'] = $this->saved['rest_server'];
@@ -346,12 +361,8 @@ class RequestHarness {
 		WC()->session   = null;
 		WC()->customer  = null;
 		WC()->countries = new \WC_Countries();
-		foreach ( array( \WC_Shipping::class, \WC_Payment_Gateways::class ) as $singleton ) {
-			$instance = new \ReflectionProperty( $singleton, '_instance' );
-			if ( PHP_VERSION_ID < 80100 ) {
-				$instance->setAccessible( true );
-			}
-			$instance->setValue( null, null );
+		foreach ( self::SINGLETONS as $singleton ) {
+			$this->singleton_instance( $singleton )->setValue( null, null );
 		}
 
 		foreach ( array_keys( $_SERVER ) as $key ) {
@@ -431,6 +442,20 @@ class RequestHarness {
 		} else {
 			$GLOBALS['wp']->query_vars['rest_route'] = $route;
 		}
+	}
+
+	/**
+	 * The static property a singleton class keeps its instance in.
+	 *
+	 * @param string $singleton Class.
+	 * @return \ReflectionProperty
+	 */
+	private function singleton_instance( string $singleton ): \ReflectionProperty {
+		$instance = new \ReflectionProperty( $singleton, '_instance' );
+		if ( PHP_VERSION_ID < 80100 ) {
+			$instance->setAccessible( true );
+		}
+		return $instance;
 	}
 
 	/**
