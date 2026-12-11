@@ -4,6 +4,7 @@ declare( strict_types=1 );
 
 namespace Automattic\WooCommerce\Internal\Admin\ImportExport\Product;
 
+use Automattic\WooCommerce\Internal\Brands;
 use InvalidArgumentException;
 
 /**
@@ -326,10 +327,16 @@ final class MappingResolver {
 
 	/**
 	 * Load the admin-only importer controller class, which is not included outside admin requests.
+	 *
+	 * Also loads the admin-only brands class, which registers the Brands column import hooks.
 	 */
 	private function load_importer(): void {
 		if ( ! class_exists( 'WC_Product_CSV_Importer_Controller' ) ) {
 			include_once WC_ABSPATH . 'includes/admin/importers/class-wc-product-csv-importer-controller.php';
+		}
+
+		if ( Brands::is_enabled() && ! class_exists( 'WC_Brands_Admin', false ) ) {
+			include_once WC_ABSPATH . 'includes/admin/class-wc-admin-brands.php';
 		}
 	}
 }
