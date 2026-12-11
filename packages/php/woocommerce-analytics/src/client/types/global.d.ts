@@ -25,6 +25,7 @@ declare global {
 		wp_has_consent?: ( type: string ) => boolean;
 		waitfor_consent_hook?: string;
 		wp_consent_type?: string;
+		wp_fallback_consent_type?: string;
 	}
 }
 

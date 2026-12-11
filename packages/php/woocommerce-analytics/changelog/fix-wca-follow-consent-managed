@@ -1,0 +1,4 @@
+Significance: patch
+Type: fixed
+
+Track shoppers on stores without a consent banner when another plugin sets a fallback opt-in consent type in the browser.
