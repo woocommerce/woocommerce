@@ -1019,9 +1019,19 @@ class WC_Product_Data_Store_CPT_Test extends WC_Unit_Test_Case {
 	 */
 	public function test_product_create_syncs_generated_post_fields(): void {
 		$product = new WC_Product_Simple();
+		$changes = null;
+		add_action(
+			'woocommerce_product_object_updated_props',
+			function ( $updated_product ) use ( $product, &$changes ) {
+				if ( $updated_product === $product ) {
+					$changes = $updated_product->get_changes();
+				}
+			}
+		);
 		$product->set_name( 'Hydration test product' );
 		$product->save();
 
+		$this->assertArrayNotHasKey( 'date_modified', $changes, 'Hooks that run during creation should not see the synced modified date as a pending change' );
 		$this->assertSame( 'hydration-test-product', $product->get_slug(), 'The generated slug should be on the saved object' );
 		$date_modified = $product->get_date_modified();
 		$this->assertSame( strtotime( get_post_field( 'post_modified_gmt', $product->get_id() ) ), $date_modified ? $date_modified->getTimestamp() : null, 'The modified date should be on the saved object' );
@@ -1269,6 +1279,47 @@ class WC_Product_Data_Store_CPT_Test extends WC_Unit_Test_Case {
 
 		$this->assertArrayHasKey( 'menu_order', $changes, 'The callback should see the menu order change' );
 		$this->assertArrayNotHasKey( 'date_created', $changes, 'An unchanged creation date should not be reported' );
+	}
+
+	/**
+	 * @testdox Hooks that run during a product update do not see the synced modified date as a pending change.
+	 * @testWith ["set_menu_order", 2, "menu_order"]
+	 *           ["set_regular_price", "12", "regular_price"]
+	 *
+	 * @param string     $setter      Product setter to call.
+	 * @param int|string $value       Value to set.
+	 * @param string     $changed_key Change key the setter adds.
+	 */
+	public function test_product_update_keeps_synced_date_modified_out_of_pending_changes( string $setter, $value, string $changed_key ): void {
+		global $wpdb;
+
+		$product_id = WC_Helper_Product::create_simple_product()->get_id();
+		$wpdb->update(
+			$wpdb->posts,
+			array(
+				'post_modified'     => '2020-01-01 00:00:00',
+				'post_modified_gmt' => '2020-01-01 00:00:00',
+			),
+			array( 'ID' => $product_id )
+		);
+		clean_post_cache( $product_id );
+		$product = new WC_Product_Simple( $product_id );
+		$changes = null;
+		add_action(
+			'woocommerce_product_object_updated_props',
+			function ( $updated_product ) use ( $product, &$changes ) {
+				if ( $updated_product === $product ) {
+					$changes = $updated_product->get_changes();
+				}
+			}
+		);
+
+		$product->$setter( $value );
+		$product->save();
+
+		$this->assertArrayHasKey( $changed_key, $changes, 'The callback should see the change the caller made' );
+		$this->assertArrayNotHasKey( 'date_modified', $changes, 'The modified date written by the save should not be reported as a pending change' );
+		$this->assertEqualsWithDelta( time(), $product->get_date_modified( 'edit' )->getTimestamp(), 60, 'The saved object should have the stored modified date' );
 	}
 
 	/**

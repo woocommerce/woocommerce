@@ -264,11 +264,12 @@ class WC_Product_Data_Store_CPT extends WC_Data_Store_WP implements WC_Object_Da
 
 			// Sync the values generated on insert (status, slug, modified date). Text fields stay as set: they come from
 			// view-context getters, so syncing them would apply the getter filters twice.
-			$post_object = get_post( $product->get_id() );
+			$post_object       = get_post( $product->get_id() );
+			$post_modified_gmt = null;
 			if ( $post_object instanceof WP_Post ) {
 				$product->set_status( $post_object->post_status );
 				$product->set_slug( $post_object->post_name );
-				$this->sync_date_modified( $product, $post_object->post_modified_gmt );
+				$post_modified_gmt = $post_object->post_modified_gmt;
 			}
 
 			$this->update_post_meta( $product, true );
@@ -280,6 +281,10 @@ class WC_Product_Data_Store_CPT extends WC_Data_Store_WP implements WC_Object_Da
 			$this->clear_caches( $product );
 
 			$product->save_meta_data();
+			// Set after the steps above, so their hooks see the same changes as before the date was synced.
+			if ( null !== $post_modified_gmt ) {
+				$product->set_date_modified( $this->string_to_timestamp( $post_modified_gmt ) );
+			}
 			$product->apply_changes();
 
 			do_action( 'woocommerce_new_product', $id, $product );
@@ -337,22 +342,6 @@ class WC_Product_Data_Store_CPT extends WC_Data_Store_WP implements WC_Object_Da
 	}
 
 	/**
-	 * Put the stored modified date on the product, only when it differs, so an unchanged date is not reported as a change.
-	 *
-	 * @param WC_Product $product           Product object.
-	 * @param string     $post_modified_gmt Stored modified date in GMT, in MySQL format.
-	 * @return void
-	 */
-	private function sync_date_modified( WC_Product $product, string $post_modified_gmt ): void {
-		$timestamp     = $this->string_to_timestamp( $post_modified_gmt );
-		$date_modified = $product->get_date_modified( 'edit' );
-
-		if ( ! $date_modified || $date_modified->getTimestamp() !== $timestamp ) {
-			$product->set_date_modified( $timestamp );
-		}
-	}
-
-	/**
 	 * Method to update a product in the database.
 	 *
 	 * @param WC_Product $product Product object.
@@ -360,7 +349,8 @@ class WC_Product_Data_Store_CPT extends WC_Data_Store_WP implements WC_Object_Da
 	 */
 	public function update( &$product ) {
 		$product->save_meta_data();
-		$changes = $product->get_changes();
+		$changes           = $product->get_changes();
+		$post_modified_gmt = null;
 
 		// Only update the post when the post data changes.
 		if ( array_intersect( array( 'description', 'short_description', 'name', 'parent_id', 'reviews_allowed', 'status', 'menu_order', 'date_created', 'date_modified', 'slug', 'post_password' ), array_keys( $changes ) ) ) {
@@ -400,7 +390,7 @@ class WC_Product_Data_Store_CPT extends WC_Data_Store_WP implements WC_Object_Da
 				$updated = $GLOBALS['wpdb']->update( $GLOBALS['wpdb']->posts, $post_data, array( 'ID' => $product->get_id() ) );
 				clean_post_cache( $product->get_id() );
 				if ( false !== $updated ) {
-					$this->sync_date_modified( $product, $post_data['post_modified_gmt'] );
+					$post_modified_gmt = $post_data['post_modified_gmt'];
 				}
 			} else {
 				wp_update_post( PostDataSlashing::slash( array_merge( array( 'ID' => $product->get_id() ), $post_data ) ) );
@@ -414,18 +404,18 @@ class WC_Product_Data_Store_CPT extends WC_Data_Store_WP implements WC_Object_Da
 				$post_object = get_post( $product->get_id() );
 				if ( $post_object instanceof WP_Post ) {
 					$product->set_slug( $post_object->post_name );
-					$this->sync_date_modified( $product, $post_object->post_modified_gmt );
+					$post_modified_gmt = $post_object->post_modified_gmt;
 				}
 			}
 			$product->read_meta_data( true ); // Refresh internal meta data, in case things were hooked into `save_post` or another WP hook.
 
 		} else { // Only update post modified time to record this save event.
-			$post_modified_gmt = current_time( 'mysql', 1 );
-			$updated           = $GLOBALS['wpdb']->update(
+			$modified_gmt = current_time( 'mysql', 1 );
+			$updated      = $GLOBALS['wpdb']->update(
 				$GLOBALS['wpdb']->posts,
 				array(
 					'post_modified'     => current_time( 'mysql' ),
-					'post_modified_gmt' => $post_modified_gmt,
+					'post_modified_gmt' => $modified_gmt,
 				),
 				array(
 					'ID' => $product->get_id(),
@@ -433,7 +423,7 @@ class WC_Product_Data_Store_CPT extends WC_Data_Store_WP implements WC_Object_Da
 			);
 			clean_post_cache( $product->get_id() );
 			if ( false !== $updated ) {
-				$this->sync_date_modified( $product, $post_modified_gmt );
+				$post_modified_gmt = $modified_gmt;
 			}
 		}
 
@@ -449,6 +439,10 @@ class WC_Product_Data_Store_CPT extends WC_Data_Store_WP implements WC_Object_Da
 			->get( DownloadPermissionsAdjuster::class )
 			->maybe_schedule_adjust_download_permissions( $product );
 
+		// Set after the steps above, so their hooks see the same changes as before the date was synced.
+		if ( null !== $post_modified_gmt ) {
+			$product->set_date_modified( $this->string_to_timestamp( $post_modified_gmt ) );
+		}
 		$product->apply_changes();
 
 		// phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment
