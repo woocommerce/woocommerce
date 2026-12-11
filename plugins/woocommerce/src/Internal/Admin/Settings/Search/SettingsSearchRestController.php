@@ -7,6 +7,7 @@ declare( strict_types = 1 );
 
 namespace Automattic\WooCommerce\Internal\Admin\Settings\Search;
 
+use Automattic\WooCommerce\Enums\SettingsSearchHighlights;
 use Automattic\WooCommerce\Enums\SettingsSearchResultKind;
 use Automattic\WooCommerce\Enums\SettingsSearchScope;
 use Automattic\WooCommerce\Internal\RestApiControllerBase;
@@ -42,7 +43,7 @@ class SettingsSearchRestController extends RestApiControllerBase {
 	/**
 	 * The keys of a search result that the public endpoint returns as they are.
 	 */
-	private const PUBLIC_RESULT_KEYS = array( 'id', 'kind', 'tab', 'section', 'title', 'description', 'tip', 'keywords', 'url', 'breadcrumb', 'source', 'source_name', 'matched', 'settings_group', 'setting_id' );
+	private const PUBLIC_RESULT_KEYS = array( 'id', 'kind', 'tab', 'section', 'title', 'description', 'tip', 'keywords', 'url', 'breadcrumb', 'source', 'source_name', 'matched', 'settings_group', 'setting_id', 'highlights' );
 
 	/**
 	 * The settings search service.
@@ -87,7 +88,7 @@ class SettingsSearchRestController extends RestApiControllerBase {
 					'methods'             => WP_REST_Server::READABLE,
 					'callback'            => fn( $request ) => $this->run( $request, 'search' ),
 					'permission_callback' => fn( $request ) => $this->check_permissions( $request ),
-					'args'                => $this->get_args_for_search(),
+					'args'                => array_merge( $this->get_args_for_search(), $this->get_highlights_arg() ),
 				),
 				'schema' => fn() => $this->get_result_schema(),
 			)
@@ -115,13 +116,17 @@ class SettingsSearchRestController extends RestApiControllerBase {
 	 * @return WP_REST_Response
 	 */
 	protected function search( WP_REST_Request $request ): WP_REST_Response {
-		$found  = $this->find( $request );
+		$found  = $this->find( $request, (string) $request->get_param( 'highlights' ) );
 		$server = rest_get_server();
 
 		$items = array();
 		foreach ( $found['results'] as $result ) {
 			$item          = array_intersect_key( $result, array_flip( self::PUBLIC_RESULT_KEYS ) );
 			$item['fuzzy'] = $found['fuzzy'];
+			if ( isset( $item['highlights'] ) ) {
+				// So that a result found only by the names of its ancestors has an empty object, not an empty list.
+				$item['highlights'] = (object) $item['highlights'];
+			}
 
 			$response = new WP_REST_Response( $item );
 			$group    = $result['settings_group'] ?? '';
@@ -145,7 +150,8 @@ class SettingsSearchRestController extends RestApiControllerBase {
 	 * @return WP_REST_Response
 	 */
 	protected function search_for_box( WP_REST_Request $request ): WP_REST_Response {
-		$found = $this->find( $request );
+		// The box marks the words in JavaScript strings, which are indexed in UTF-16 code units.
+		$found = $this->find( $request, SettingsSearchHighlights::UTF16_CODE_UNITS->value );
 
 		return $this->with_totals( new WP_REST_Response( $found ), $found );
 	}
@@ -153,20 +159,22 @@ class SettingsSearchRestController extends RestApiControllerBase {
 	/**
 	 * Run the search that a request asks for.
 	 *
-	 * @param WP_REST_Request $request The request.
+	 * @param WP_REST_Request $request    The request.
+	 * @param string          $highlights Value of SettingsSearchHighlights: whether to return the highlights, and their unit.
 	 * @phpstan-param WP_REST_Request<array<string, mixed>> $request
 	 * @return array What SettingsSearch::search() returns.
 	 */
-	private function find( WP_REST_Request $request ): array {
+	private function find( WP_REST_Request $request, string $highlights ): array {
 		return $this->settings_search->search(
 			(string) $request->get_param( 'search' ),
 			array(
-				'scope'    => $request->get_param( 'scope' ),
-				'tab'      => $request->get_param( 'tab' ),
-				'kind'     => $request->get_param( 'kind' ),
-				'page'     => $request->get_param( 'page' ),
-				'per_page' => $request->get_param( 'per_page' ),
-				'fuzzy'    => $request->get_param( 'fuzzy' ),
+				'scope'      => $request->get_param( 'scope' ),
+				'tab'        => $request->get_param( 'tab' ),
+				'kind'       => $request->get_param( 'kind' ),
+				'page'       => $request->get_param( 'page' ),
+				'per_page'   => $request->get_param( 'per_page' ),
+				'fuzzy'      => $request->get_param( 'fuzzy' ),
+				'highlights' => $highlights,
 			)
 		);
 	}
@@ -259,6 +267,22 @@ class SettingsSearchRestController extends RestApiControllerBase {
 	}
 
 	/**
+	 * Get the argument of the public endpoint that asks for the highlights.
+	 *
+	 * @return array
+	 */
+	private function get_highlights_arg(): array {
+		return array(
+			'highlights' => array(
+				'description' => __( 'Whether to return where the searched words were found in each result, and the unit of the offsets: UTF-16 code units (the ones of JavaScript strings) or characters (Unicode code points).', 'woocommerce' ),
+				'type'        => 'string',
+				'enum'        => array_column( SettingsSearchHighlights::cases(), 'value' ),
+				'default'     => SettingsSearchHighlights::NONE->value,
+			),
+		);
+	}
+
+	/**
 	 * Get the schema of a search result.
 	 *
 	 * @return array
@@ -327,6 +351,19 @@ class SettingsSearchRestController extends RestApiControllerBase {
 				),
 				'settings_group' => $text( __( 'Only for settings of settings pages: the id of the group of the setting in the REST settings API.', 'woocommerce' ) ),
 				'setting_id'     => $text( __( 'Only for settings of settings pages: the id of the setting in the REST settings API.', 'woocommerce' ) ),
+				'highlights'     => array(
+					'description'          => __( 'Only when asked for with the highlights argument: where the searched words were found, by field. Each place is a pair of start and length, in the unit asked for.', 'woocommerce' ),
+					'type'                 => 'object',
+					'additionalProperties' => array(
+						'type'  => 'array',
+						'items' => array(
+							'type'  => 'array',
+							'items' => array( 'type' => 'integer' ),
+						),
+					),
+					'context'              => array( 'view' ),
+					'readonly'             => true,
+				),
 			),
 		);
 	}

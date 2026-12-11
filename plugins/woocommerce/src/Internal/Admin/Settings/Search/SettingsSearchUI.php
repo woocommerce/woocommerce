@@ -8,6 +8,7 @@ declare( strict_types = 1 );
 namespace Automattic\WooCommerce\Internal\Admin\Settings\Search;
 
 use Automattic\WooCommerce\Enums\SettingsSearchScope;
+use Automattic\WooCommerce\Enums\SettingsSearchHighlights;
 use Automattic\WooCommerce\Enums\SettingsSearchFilterLinks;
 use Automattic\WooCommerce\Enums\SettingsSearchLayout;
 use Automattic\WooCommerce\Enums\SettingsSearchResultKind;
@@ -300,11 +301,12 @@ class SettingsSearchUI {
 		$found    = $this->settings_search->search(
 			$query,
 			array(
-				'scope'    => $scope,
-				'tab'      => self::TAB_ARG === $filter['arg'] ? $filter['value'] : '',
-				'kind'     => self::KIND_ARG === $filter['arg'] ? $filter['value'] : '',
-				'page'     => max( 1, absint( $this->get_query_arg( 'paged' ) ) ),
-				'per_page' => $this->options->get_per_page(),
+				'scope'      => $scope,
+				'tab'        => self::TAB_ARG === $filter['arg'] ? $filter['value'] : '',
+				'kind'       => self::KIND_ARG === $filter['arg'] ? $filter['value'] : '',
+				'page'       => max( 1, absint( $this->get_query_arg( 'paged' ) ) ),
+				'per_page'   => $this->options->get_per_page(),
+				'highlights' => $this->options->are_result_marks_enabled() ? SettingsSearchHighlights::UTF16_CODE_UNITS : SettingsSearchHighlights::NONE,
 			)
 		);
 

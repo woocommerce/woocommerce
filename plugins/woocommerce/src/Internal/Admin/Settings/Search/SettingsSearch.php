@@ -7,6 +7,7 @@ declare( strict_types = 1 );
 
 namespace Automattic\WooCommerce\Internal\Admin\Settings\Search;
 
+use Automattic\WooCommerce\Enums\SettingsSearchHighlights;
 use Automattic\WooCommerce\Enums\SettingsSearchScope;
 use Automattic\WooCommerce\Enums\SettingsSearchResultKind;
 use Automattic\WooCommerce\Utilities\FeaturesUtil;
@@ -147,6 +148,8 @@ class SettingsSearch {
 	 *     @type int    $page     Page of results to return. Default 1.
 	 *     @type int    $per_page Results per page. Default 10.
 	 *     @type bool   $fuzzy    Whether to look for words with a typo when nothing is found. Default true.
+	 *     @type SettingsSearchHighlights|string $highlights Whether to return where the words were found, and the unit of the offsets:
+	 *                            a value of the enum or its string. Not returned by default, and for unknown values.
 	 * }
 	 * @return array {
 	 *     @type array[] $results     The results of the requested page, see get_result().
@@ -166,6 +169,12 @@ class SettingsSearch {
 		$kind     = is_string( $args['kind'] ?? null ) ? $args['kind'] : '';
 		$per_page = max( 1, (int) ( $args['per_page'] ?? self::DEFAULT_PER_PAGE ) );
 		$page     = max( 1, (int) ( $args['page'] ?? 1 ) );
+		$unit     = $args['highlights'] ?? null;
+		$unit     = $unit instanceof SettingsSearchHighlights ? $unit : ( SettingsSearchHighlights::tryFrom( is_string( $unit ) ? $unit : '' ) ?? SettingsSearchHighlights::NONE );
+		$options  = array(
+			'scope'      => $scope,
+			'highlights' => $unit,
+		);
 
 		$entries = array_filter(
 			$this->get_entries(),
@@ -175,16 +184,9 @@ class SettingsSearch {
 		);
 
 		$is_fuzzy = false;
-		$hits     = SearchEngine::search( $entries, $query, array( 'scope' => $scope ) );
+		$hits     = SearchEngine::search( $entries, $query, $options );
 		if ( empty( $hits ) && ( $args['fuzzy'] ?? true ) ) {
-			$hits     = SearchEngine::search(
-				$entries,
-				$query,
-				array(
-					'scope' => $scope,
-					'fuzzy' => true,
-				)
-			);
+			$hits     = SearchEngine::search( $entries, $query, array_merge( $options, array( 'fuzzy' => true ) ) );
 			$is_fuzzy = ! empty( $hits );
 		}
 
@@ -203,7 +205,7 @@ class SettingsSearch {
 
 		return array(
 			// A page past the last one has nothing, and its offset could be too big for an integer.
-			'results'     => $page > $total_pages ? array() : array_map( array( $this, 'get_result' ), array_slice( array_values( $hits ), ( $page - 1 ) * $per_page, $per_page ) ),
+			'results'     => $page > $total_pages ? array() : array_map( fn( array $hit ): array => $this->get_result( $hit, SettingsSearchHighlights::NONE !== $unit ), array_slice( array_values( $hits ), ( $page - 1 ) * $per_page, $per_page ) ),
 			'total'       => $total,
 			'total_pages' => $total_pages,
 			'page'        => $page,
@@ -503,18 +505,21 @@ class SettingsSearch {
 	/**
 	 * Build the public result for a match of the search engine.
 	 *
-	 * @param array $hit A match as returned by SearchEngine::search().
-	 * @return array The entry without its internal keys, plus 'highlights' (ranges per field, as pairs of start
-	 *               and length in UTF-16 code units) and 'matched' (names of the fields where the terms were found).
+	 * @param array $hit             A match as returned by SearchEngine::search().
+	 * @param bool  $with_highlights Whether the highlights were asked for.
+	 * @return array The entry without its internal keys, plus 'matched' (names of the fields where the terms were found)
+	 *               and, when asked for, 'highlights' (ranges per field, as pairs of start and length).
 	 */
-	private function get_result( array $hit ): array {
+	private function get_result( array $hit, bool $with_highlights ): array {
 		$result = $hit['entry'];
 		unset( $result['capability'], $result['selector'] );
 
 		$result['source_name'] = SearchEntries::get_source_name( (string) $result['source'] );
 
-		$result['highlights'] = $hit['highlights'];
-		$result['matched']    = $hit['matched'];
+		$result['matched'] = $hit['matched'];
+		if ( $with_highlights ) {
+			$result['highlights'] = $hit['highlights'];
+		}
 
 		return $result;
 	}

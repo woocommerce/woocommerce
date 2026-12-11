@@ -3,6 +3,7 @@ declare( strict_types = 1 );
 
 namespace Automattic\WooCommerce\Tests\Internal\Admin\Settings\Search;
 
+use Automattic\WooCommerce\Enums\SettingsSearchHighlights;
 use Automattic\WooCommerce\Enums\SettingsSearchScope;
 use Automattic\WooCommerce\Internal\Admin\Settings\Search\SearchEngine;
 use Automattic\WooCommerce\Internal\Admin\Settings\Search\SearchEntries;
@@ -188,6 +189,32 @@ class SearchEngineTest extends WC_Unit_Test_Case {
 			'😀 [Dirección] de [envío]',
 			SearchEngine::format( $results[0]['entry']['title'], $results[0]['highlights']['title'], '[', ']' )
 		);
+	}
+
+	/**
+	 * @testdox Should return the highlight ranges in characters when asked to.
+	 */
+	public function test_highlights_in_characters(): void {
+		$entries = array( $this->entry( 'setting', '😀 Dirección de envío' ) );
+
+		$results = SearchEngine::search( $entries, 'direccion envio', array( 'highlights' => SettingsSearchHighlights::CHARACTERS ) );
+		$ranges  = $results[0]['highlights']['title'];
+
+		$this->assertSame( array( array( 2, 9 ), array( 15, 5 ) ), $ranges, 'The emoji counts as one character' );
+		$this->assertSame( 'Dirección', mb_substr( '😀 Dirección de envío', $ranges[0][0], $ranges[0][1] ) );
+		$this->assertSame( 'envío', mb_substr( '😀 Dirección de envío', $ranges[1][0], $ranges[1][1] ) );
+	}
+
+	/**
+	 * @testdox Should return no highlight ranges when asked not to, and still tell which fields matched.
+	 */
+	public function test_no_highlights(): void {
+		$entries = array( $this->entry( 'setting', 'Dirección de envío' ) );
+
+		$results = SearchEngine::search( $entries, 'direccion', array( 'highlights' => SettingsSearchHighlights::NONE ) );
+
+		$this->assertSame( array(), $results[0]['highlights'] );
+		$this->assertSame( array( 'title' ), $results[0]['matched'] );
 	}
 
 	/**

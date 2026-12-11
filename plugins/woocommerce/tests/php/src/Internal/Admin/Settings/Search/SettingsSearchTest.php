@@ -4,6 +4,7 @@ declare( strict_types = 1 );
 namespace Automattic\WooCommerce\Tests\Internal\Admin\Settings\Search;
 
 use Automattic\WooCommerce\Admin\Settings\Search\SearchProviderRegistry;
+use Automattic\WooCommerce\Enums\SettingsSearchHighlights;
 use Automattic\WooCommerce\Internal\Admin\Settings\Search\SearchCache;
 use Automattic\WooCommerce\Internal\Admin\Settings\Search\SearchOptions;
 use Automattic\WooCommerce\Internal\Admin\Settings\Search\SearchProviderEntries;
@@ -79,7 +80,7 @@ class SettingsSearchTest extends WC_Unit_Test_Case {
 	 * @testdox Should find a setting with its full path and a link that points to it.
 	 */
 	public function test_finds_a_setting_with_its_path(): void {
-		$found = $this->sut->search( 'lost password' );
+		$found = $this->sut->search( 'lost password', array( 'highlights' => SettingsSearchHighlights::UTF16_CODE_UNITS ) );
 
 		// Found by its path and not by position: other settings can come to mention the same words.
 		$paths = $this->get_paths( $found['results'] );
@@ -91,6 +92,24 @@ class SettingsSearchTest extends WC_Unit_Test_Case {
 		$this->assertSame( 'advanced', $result['settings_group'] );
 		$this->assertSame( 'woocommerce_myaccount_lost_password_endpoint', $result['setting_id'] );
 		$this->assertArrayNotHasKey( 'capability', $result );
+	}
+
+	/**
+	 * @testdox Should return the highlights only when asked for, as a value of the enum or as its string.
+	 */
+	public function test_highlights_are_optional(): void {
+		$find = function ( array $args ): array {
+			$found = $this->sut->search( 'lost password', $args );
+			$paths = $this->get_paths( $found['results'] );
+			return $found['results'][ array_search( 'Advanced > Page setup > Account endpoints > Lost password', $paths, true ) ];
+		};
+
+		$this->assertArrayNotHasKey( 'highlights', $find( array() ), 'Not returned by default' );
+		$this->assertArrayNotHasKey( 'highlights', $find( array( 'highlights' => SettingsSearchHighlights::NONE ) ) );
+		$this->assertArrayNotHasKey( 'highlights', $find( array( 'highlights' => 'nonsense' ) ), 'Unknown values are the default' );
+		$this->assertContains( 'title', $find( array() )['matched'], 'The matched fields are always returned' );
+		$this->assertSame( array( array( 0, 4 ), array( 5, 8 ) ), $find( array( 'highlights' => SettingsSearchHighlights::CHARACTERS ) )['highlights']['title'] );
+		$this->assertSame( array( array( 0, 4 ), array( 5, 8 ) ), $find( array( 'highlights' => 'utf16-code-units' ) )['highlights']['title'] );
 	}
 
 	/**

@@ -30,7 +30,8 @@ This is for WooCommerce developers working on the settings search. What plugin d
 4. `SearchEngine::search()` matches and ranks them. It works on plain arrays and knows nothing about WooCommerce:
     - every term must match at the start of a word;
     - weights by field, a bonus by kind, light stemming, and typo tolerance as a second pass;
-    - the scopes are the `SettingsSearchScope` enum.
+    - the scopes are the `SettingsSearchScope` enum;
+    - the matched ranges come in the unit of the `SettingsSearchHighlights` enum that the caller asks for. The public API and the public REST route return none by default; the results screen and the route of the search box ask for UTF-16 code units.
 5. The service counts the results by tab and by kind, applies the tab and kind filters, and pages. It adds `source_name` only for the results it returns.
 
 ## The cache

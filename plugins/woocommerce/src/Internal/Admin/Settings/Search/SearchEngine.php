@@ -7,6 +7,7 @@ declare( strict_types = 1 );
 
 namespace Automattic\WooCommerce\Internal\Admin\Settings\Search;
 
+use Automattic\WooCommerce\Enums\SettingsSearchHighlights;
 use Automattic\WooCommerce\Enums\SettingsSearchScope;
 use Automattic\WooCommerce\Enums\SettingsSearchResultKind;
 
@@ -16,7 +17,7 @@ defined( 'ABSPATH' ) || exit;
  * Matching, ranking and highlighting of settings search entries.
  *
  * It knows nothing about where the entries come from: it works on plain arrays.
- * Offsets in the returned highlights are UTF-16 code units, so that they can be used as they are in JavaScript.
+ * Offsets in the returned highlights are UTF-16 code units unless asked otherwise, so that they can be used as they are in JavaScript.
  */
 class SearchEngine {
 
@@ -178,12 +179,15 @@ class SearchEngine {
 	 *
 	 * @param array  $entries Entries as built by SearchEntries::create().
 	 * @param string $query   The search query. Only its first MAX_QUERY_LENGTH characters are used.
-	 * @param array  $options 'scope' (a SettingsSearchScope, everything by default) and 'fuzzy' (whether to accept words with a typo).
-	 * @return array[] Sorted by relevance. Each item has 'entry', 'score', 'highlights' (ranges per field) and 'matched' (field names).
+	 * @param array  $options 'scope' (a SettingsSearchScope, everything by default), 'fuzzy' (whether to accept words with a typo)
+	 *                        and 'highlights' (a SettingsSearchHighlights, UTF-16 code units by default).
+	 * @return array[] Sorted by relevance. Each item has 'entry', 'score', 'highlights' (ranges per field, empty when not asked for)
+	 *                 and 'matched' (field names).
 	 */
 	public static function search( array $entries, string $query, array $options = array() ): array {
 		$scope = self::get_scope_rules( ( $options['scope'] ?? null ) instanceof SettingsSearchScope ? $options['scope'] : SettingsSearchScope::ALL );
 		$fuzzy = (bool) ( $options['fuzzy'] ?? false );
+		$unit  = ( $options['highlights'] ?? null ) instanceof SettingsSearchHighlights ? $options['highlights'] : SettingsSearchHighlights::UTF16_CODE_UNITS;
 		$query = mb_substr( $query, 0, self::MAX_QUERY_LENGTH, 'UTF-8' );
 		$terms = self::parse_query( $query );
 		if ( empty( $terms ) ) {
@@ -201,7 +205,7 @@ class SearchEngine {
 				continue;
 			}
 
-			$result = self::match_entry( $entry, $terms, $scope, $fuzzy, $full_query );
+			$result = self::match_entry( $entry, $terms, $scope, $fuzzy, $full_query, $unit );
 			if ( is_null( $result ) ) {
 				continue;
 			}
@@ -270,14 +274,15 @@ class SearchEngine {
 	/**
 	 * Match one entry against all the terms.
 	 *
-	 * @param array  $entry      The entry.
-	 * @param array  $terms      Terms from parse_query().
-	 * @param array  $scope      Rules from get_scope_rules().
-	 * @param bool   $fuzzy      Whether to accept words with a typo.
-	 * @param string $full_query The whole normalized query, for the title bonuses.
+	 * @param array                    $entry      The entry.
+	 * @param array                    $terms      Terms from parse_query().
+	 * @param array                    $scope      Rules from get_scope_rules().
+	 * @param bool                     $fuzzy      Whether to accept words with a typo.
+	 * @param string                   $full_query The whole normalized query, for the title bonuses.
+	 * @param SettingsSearchHighlights $unit The unit of the offsets of the highlights.
 	 * @return array|null Null when the entry doesn't match.
 	 */
-	private static function match_entry( array $entry, array $terms, array $scope, bool $fuzzy, string $full_query ): ?array {
+	private static function match_entry( array $entry, array $terms, array $scope, bool $fuzzy, string $full_query, SettingsSearchHighlights $unit ): ?array {
 		$fields = array();
 		foreach ( $scope['fields'] as $name ) {
 			$text = 'keywords' === $name ? implode( ' , ', $entry['keywords'] ?? array() ) : (string) ( $entry[ $name ] ?? '' );
@@ -335,15 +340,19 @@ class SearchEngine {
 		}
 		$score *= self::get_kind_boost( (string) $entry['kind'] );
 
+		$matched = array_merge( array_keys( $highlights ), $used_crumb ? array( 'crumb' ) : array() );
+		if ( SettingsSearchHighlights::NONE === $unit ) {
+			$highlights = array();
+		}
 		foreach ( $highlights as $name => $ranges ) {
-			$highlights[ $name ] = self::to_utf16_ranges( $fields[ $name ], self::merge_ranges( $ranges ) );
+			$highlights[ $name ] = self::convert_ranges( $fields[ $name ], self::merge_ranges( $ranges ), $unit );
 		}
 
 		return array(
 			'entry'      => $entry,
 			'score'      => $score,
 			'highlights' => $highlights,
-			'matched'    => array_merge( array_keys( $highlights ), $used_crumb ? array( 'crumb' ) : array() ),
+			'matched'    => $matched,
 			'assisted'   => $used_crumb,
 		);
 	}
@@ -513,21 +522,23 @@ class SearchEngine {
 	}
 
 	/**
-	 * Convert byte ranges in a normalized text to UTF-16 code unit ranges.
+	 * Convert byte ranges in a normalized text to ranges in UTF-16 code units or in characters.
 	 *
 	 * The normalized text has the same characters count as the original, so the result is valid for the original too.
 	 *
-	 * @param array $field  Field from prepare_field().
-	 * @param array $ranges Pairs of byte offset and byte length.
+	 * @param array                    $field  Field from prepare_field().
+	 * @param array                    $ranges Pairs of byte offset and byte length.
+	 * @param SettingsSearchHighlights $unit   The unit to convert to.
 	 * @return array
 	 */
-	private static function to_utf16_ranges( array $field, array $ranges ): array {
+	private static function convert_ranges( array $field, array $ranges, SettingsSearchHighlights $unit ): array {
 		if ( $field['ascii'] ) {
 			return $ranges;
 		}
 
-		$units = function ( int $bytes ) use ( $field ): int {
-			return (int) ( strlen( (string) mb_convert_encoding( substr( $field['text'], 0, $bytes ), 'UTF-16LE', 'UTF-8' ) ) / 2 );
+		$units = function ( int $bytes ) use ( $field, $unit ): int {
+			$text = substr( $field['text'], 0, $bytes );
+			return SettingsSearchHighlights::CHARACTERS === $unit ? mb_strlen( $text, 'UTF-8' ) : (int) ( strlen( (string) mb_convert_encoding( $text, 'UTF-16LE', 'UTF-8' ) ) / 2 );
 		};
 
 		return array_map(

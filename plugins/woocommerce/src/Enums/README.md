@@ -24,6 +24,7 @@ The enum classes make it easier to reference string values and avoid typos. They
 - [SettingsSearchFilterLinks](./SettingsSearchFilterLinks.php) - Enumerates the possible values of the `woocommerce_settings_search_filter_links` option (a native PHP enum).
 - [SettingsSearchLayout](./SettingsSearchLayout.php) - Enumerates the possible values of the `woocommerce_settings_search_layout` option (a native PHP enum).
 - [SettingsSearchResultKind](./SettingsSearchResultKind.php) - Enumerates the kinds of things that the settings search finds (a native PHP enum).
+- [SettingsSearchHighlights](./SettingsSearchHighlights.php) - Enumerates how a settings search returns the places where the searched words were found (a native PHP enum).
 - [SettingsSearchScope](./SettingsSearchScope.php) - Enumerates the parts of the settings that a settings search can be limited to (a native PHP enum).
 - [StockDisplayFormat](./StockDisplayFormat.php) - Enumerates the possible values of the `woocommerce_stock_format` option.
 - [TaxBasedOn](./TaxBasedOn.php) - Enumerates the possible values of the `woocommerce_tax_based_on` option.

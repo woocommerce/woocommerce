@@ -92,6 +92,7 @@ class SettingsSearchRestControllerTest extends WC_REST_Unit_Test_Case {
 		$this->assertGreaterThan( 2, $data['total'] );
 		$this->assertSame( (string) $data['total'], $response->get_headers()['X-WP-Total'] );
 		$this->assertSame( (string) $data['total_pages'], $response->get_headers()['X-WP-TotalPages'] );
+		$this->assertArrayHasKey( 'highlights', $data['results'][0], 'The search box always gets the highlights' );
 	}
 
 	/**
@@ -214,7 +215,7 @@ class SettingsSearchRestControllerTest extends WC_REST_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should leave out what is only there for the search box and for the abilities.
+	 * @testdox Should leave out what is only there for the search box and for the abilities, and the highlights when not asked for.
 	 */
 	public function test_result_has_no_internal_keys(): void {
 		$result = $this->request_public( array( 'search' => 'manage stock' ) )->get_data()[0];
@@ -282,10 +283,32 @@ class SettingsSearchRestControllerTest extends WC_REST_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should reject requests without a search text or with an unknown scope.
+	 * @testdox Should return the highlights of each result, in the unit asked for, when asked to.
+	 *
+	 * @testWith ["characters"]
+	 *           ["utf16-code-units"]
+	 *
+	 * @param string $unit The unit asked for.
+	 */
+	public function test_public_highlights( string $unit ): void {
+		$results = $this->request_public(
+			array(
+				'search'     => 'manage stock',
+				'highlights' => $unit,
+			)
+		)->get_data();
+		$result  = current( array_filter( $results, fn( $result ) => 'Manage stock' === $result['title'] ) );
+
+		$this->assertIsObject( $result['highlights'] );
+		$this->assertSame( array( array( 0, 6 ), array( 7, 5 ) ), $result['highlights']->title );
+	}
+
+	/**
+	 * @testdox Should reject requests without a search text, or with an unknown scope or unit of highlights.
 	 *
 	 * @testWith [{}]
 	 *           [{"search": "tax", "scope": "nonsense"}]
+	 *           [{"search": "tax", "highlights": "nonsense"}]
 	 *
 	 * @param array $params The query parameters.
 	 */
@@ -311,7 +334,7 @@ class SettingsSearchRestControllerTest extends WC_REST_Unit_Test_Case {
 
 		$this->assertArrayHasKey( 'title', $properties );
 		$this->assertArrayHasKey( 'setting_id', $properties );
-		$this->assertArrayNotHasKey( 'highlights', $properties );
+		$this->assertArrayHasKey( 'highlights', $properties );
 	}
 
 	/**

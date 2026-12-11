@@ -47,6 +47,7 @@ The search runs for the current user: results that need a capability the user do
 | `kind` | Return only the results of this kind: `tab`, `section`, `group`, `setting` or `suggestion`. Provider items of no particular kind count as settings. |
 | `page`, `per_page` | Paging. Default page 1, 10 results per page. |
 | `fuzzy` | When nothing matches, look for words with a typo. Default `true`. |
+| `highlights` | Whether to return where the words were found in each result, and the unit of the offsets: `none` (default), `utf16-code-units` (the ones of JavaScript strings) or `characters` (Unicode code points, the ones of the `mb_*` functions). Accepts a `SettingsSearchHighlights` enum too. |
 
 ### Result
 
@@ -74,8 +75,8 @@ Each result:
 | `url` | Admin URL that opens the result. |
 | `breadcrumb` | List of `label` and `url`, from the tab down to the result itself. |
 | `source`, `source_name` | Where the result comes from: `core`, a plugin directory, `theme:{directory}` or `mu-plugin:{file}`, and its name (empty for WooCommerce). |
-| `highlights` | The matched ranges of each field, as pairs of start and length in UTF-16 code units, ready for JavaScript strings. |
 | `matched` | The fields where the terms were found. |
+| `highlights` | Only when asked for with the `highlights` argument: the matched ranges of each field, as pairs of start and length in the unit asked for. |
 | `settings_group`, `setting_id`, `abilities` | Only for settings of settings pages: the group and id that the REST settings API and the settings abilities use, and whether those abilities can read and change it (`read`, `write`). |
 
 ### Refreshing what the search collected
@@ -96,11 +97,11 @@ Search providers don't need this: they give a cache key when they register.
 GET /wp-json/wc/v3/settings-search/search?search=lost%20password&per_page=10
 ```
 
-The endpoint is only registered while the feature is enabled. It is authenticated like the rest of the WooCommerce REST API, needs the permission to read the settings (`manage_woocommerce`, or an API key with read access), and takes the same arguments as the PHP method: `search` (required), `scope`, `tab`, `kind`, `page`, `per_page` (up to 100) and `fuzzy`.
+The endpoint is only registered while the feature is enabled. It is authenticated like the rest of the WooCommerce REST API, needs the permission to read the settings (`manage_woocommerce`, or an API key with read access), and takes the same arguments as the PHP method: `search` (required), `scope`, `tab`, `kind`, `page`, `per_page` (up to 100), `fuzzy` and `highlights`. Unknown values of `scope` and `highlights` are rejected.
 
 The response body is the list of results of the requested page, and the totals are in the `X-WP-Total` and `X-WP-TotalPages` headers. Each result has the keys described above, with these differences:
 
-- There are no `highlights` and no `abilities`.
+- There are no `abilities`.
 - `fuzzy` says whether the result was found by words similar to the searched ones, because nothing matched them exactly.
 - The settings of settings pages whose ids the REST settings API accepts have a `setting` link in `_links`, to `/wc/v3/settings/{settings_group}/{setting_id}`: follow it to read or change the setting.
 

@@ -7,6 +7,7 @@ declare( strict_types = 1 );
 
 namespace Automattic\WooCommerce\Admin\Settings\Search;
 
+use Automattic\WooCommerce\Enums\SettingsSearchHighlights;
 use Automattic\WooCommerce\Enums\SettingsSearchScope;
 use Automattic\WooCommerce\Internal\Admin\Settings\Search\SearchCache;
 use Automattic\WooCommerce\Internal\Admin\Settings\Search\SettingsSearch as SettingsSearchService;
@@ -103,13 +104,15 @@ class SettingsSearch {
 	 *     @type int                        $page     Page of results to return. Default 1.
 	 *     @type int                        $per_page Results per page. Default 10.
 	 *     @type bool                       $fuzzy    Whether to look for words with a typo when nothing is found. Default true.
+	 *     @type SettingsSearchHighlights|string $highlights Whether to return where the words were found, and the unit
+	 *                                      of the offsets. Not returned by default, and for unknown values.
 	 * }
 	 * @return array {
 	 *     @type array[] $results     The results of the requested page. Each has 'kind', 'id', 'tab', 'section', 'title',
 	 *                                'description', 'tip', 'keywords', 'url', 'breadcrumb' (list of 'label' and 'url'),
 	 *                                'source' and 'source_name' (where the result comes from, empty name for WooCommerce),
-	 *                                'highlights' (matched ranges per field, as pairs of start and length in UTF-16 code
-	 *                                units) and 'matched' (the fields where the terms were found).
+	 *                                'matched' (the fields where the terms were found) and, when asked for, 'highlights'
+	 *                                (matched ranges per field, as pairs of start and length in the unit asked for).
 	 *     @type int     $total       Number of results, after applying the tab and kind filters.
 	 *     @type int     $total_pages Number of pages.
 	 *     @type int     $page        The returned page.
