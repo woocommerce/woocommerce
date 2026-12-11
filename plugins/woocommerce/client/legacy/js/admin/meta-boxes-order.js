@@ -1257,15 +1257,20 @@ jQuery( function ( $ ) {
 					money_power;
 				// A line tax stored unrounded was charged rounded half down if that is the tax rounding mode (2).
 				var round_tax     = 2 === parseInt( woocommerce_admin_meta_boxes.tax_rounding_mode, 10 ) ?
-					function( units ) {
-						return Math.ceil( units - 0.5 );
+					function( value ) {
+						return Math.ceil( value - 0.5 );
 					} :
 					Math.round;
+				// An amount in whole minor units, rounded as the line is. Like PHP, round off float noise first so it can't
+				// decide a half (1.005 * 100 is 100.49999999999999).
+				var units         = function( amount, power, round ) {
+					return round( parseFloat( ( amount * power ).toFixed( 4 ) ) );
+				};
+				var part          = function( amount, power, round, count ) {
+					return Math.round( units( amount, power, round ) * count / qty );
+				};
 				var share         = function( amount, power, round ) {
-					// Like PHP, round off float noise first so it can't decide a half (1.005 * 100 is 100.49999999999999).
-					var units = round( parseFloat( ( amount * power ).toFixed( 4 ) ) );
-
-					return ( Math.round( units * ( refunded_qty + refund_qty ) / qty ) - Math.round( units * refunded_qty / qty ) ) / power;
+					return ( part( amount, power, round, refunded_qty + refund_qty ) - part( amount, power, round, refunded_qty ) ) / power;
 				};
 				var refunded      = function( $field, key ) {
 					return accounting.unformat( $field.data( key ) || 0, woocommerce_admin.mon_decimal_point );
@@ -1275,22 +1280,23 @@ jQuery( function ( $ ) {
 				} ).get();
 				var refunded_net  = refunded( refund_line_total, 'refunded_total' );
 				// When this refund takes the last units and money was refunded on the line before, refund what is left of
-				// each amount, so a refund typed by hand earlier can't leave a penny behind.
-				var takes_rest    = refunded_qty + refund_qty >= qty && 0 < refunded_tax.reduce( function( sum, tax ) {
+				// each rounded amount, so a refund typed by hand earlier can't leave a penny behind.
+				var takes_rest    = 0 < qty && refunded_qty + refund_qty >= qty && 0 < refunded_tax.reduce( function( sum, tax ) {
 					return sum + tax;
 				}, refunded_net );
-				var rest          = function( amount, already, power ) {
-					return Math.round( ( amount - already ) * power ) / power;
-				};
 				var refund_tax    = 0;
+				var full_tax      = 0;
 
 				$refund_taxes.each( function( index ) {
 					var tax_share = 0;
 
-					if ( takes_rest ) {
-						tax_share = rest( line_taxes[ index ], refunded_tax[ index ], tax_power );
-					} else if ( 0 < line_taxes[ index ] ) {
-						tax_share = share( line_taxes[ index ], tax_power, round_tax );
+					if ( 0 !== line_taxes[ index ] ) {
+						var tax_units = units( line_taxes[ index ], tax_power, round_tax );
+
+						full_tax += tax_units / tax_power;
+						tax_share = takes_rest ?
+							( tax_units - Math.round( refunded_tax[ index ] * tax_power ) ) / tax_power :
+							share( line_taxes[ index ], tax_power, round_tax );
 					}
 
 					refund_tax += tax_share;
@@ -1301,11 +1307,17 @@ jQuery( function ( $ ) {
 					return sum + tax;
 				}, line_amount );
 				var price_units = parseFloat( ( line_price * money_power ).toFixed( 4 ) );
+				var whole_price = includes_tax && price_units === Math.round( price_units );
 				var refund_net  = share( line_amount, tax_power, Math.round );
 
 				if ( takes_rest ) {
-					refund_net = rest( line_amount, refunded_net, Math.pow( 10, woocommerce_admin_meta_boxes.rounding_precision ) );
-				} else if ( includes_tax && price_units === Math.round( price_units ) ) {
+					// The price before tax that the line rounds to: the line price less its rounded taxes, when prices include tax.
+					var full_net = whole_price ?
+						units( line_price, money_power, Math.round ) / money_power - full_tax :
+						units( line_amount, tax_power, Math.round ) / tax_power;
+
+					refund_net = Math.round( ( full_net - refunded_net ) * tax_power ) / tax_power;
+				} else if ( whole_price ) {
 					refund_net = share( line_price, money_power, Math.round ) - refund_tax;
 				}
 
