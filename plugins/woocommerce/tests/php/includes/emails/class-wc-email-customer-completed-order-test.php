@@ -120,6 +120,45 @@ class WC_Email_Customer_Completed_Order_Test extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should pass the dynamic default to woocommerce_email_get_option when the stored option is empty.
+	 */
+	public function test_email_get_option_filter_receives_dynamic_default_when_stored_option_is_empty(): void {
+		$virtual_product = \WC_Helper_Product::create_simple_product();
+		$virtual_product->set_virtual( true );
+		$virtual_product->save();
+
+		$order = wc_create_order();
+		$order->add_product( $virtual_product );
+		$order->save();
+
+		$this->sut->object = $order;
+
+		$captured = array();
+		$callback = static function ( $value, $email, $original_value, $key, $empty_value ) use ( &$captured ) {
+			if ( 'heading' === $key ) {
+				$captured = array(
+					'value'       => $value,
+					'empty_value' => $empty_value,
+				);
+				return '[Store] ' . $value;
+			}
+
+			return $value;
+		};
+
+		add_filter( 'woocommerce_email_get_option', $callback, 10, 5 );
+		try {
+			$heading = $this->sut->get_heading();
+		} finally {
+			remove_filter( 'woocommerce_email_get_option', $callback, 10 );
+		}
+
+		$this->assertSame( 'Your order is complete!', $captured['value'] );
+		$this->assertSame( 'Your order is complete!', $captured['empty_value'] );
+		$this->assertSame( '[Store] Your order is complete!', $heading );
+	}
+
+	/**
 	 * @testdox Should keep default shipping copy when no order object is set.
 	 */
 	public function test_no_order_keeps_default_copy(): void {
