@@ -55,8 +55,9 @@ class TracedRun {
 	public $products = array();
 
 	/**
-	 * The Store API's cart routes and the batch route, each with the methods of each of its handlers: route
-	 * identifier => list of methods per handler, such as array( array( 'GET' ), array( 'POST', 'PUT', 'PATCH' ) ).
+	 * The Store API's cart routes and the batch route that any traced request's REST server held, each with the methods
+	 * of each of its handlers: route identifier => list of methods per handler, such as
+	 * array( array( 'GET' ), array( 'POST', 'PUT', 'PATCH' ) ).
 	 *
 	 * @var array<string, string[][]>
 	 */
@@ -100,14 +101,18 @@ class TracedRun {
 				$harness,
 				function ( string $cart, string $label ) use ( $run, $checks ) {
 					$run->callback_findings += $checks->callbacks( sprintf( 'the request "%s" for the cart "%s" ended', $label, $cart ) );
-					if ( ! $run->routes ) {
-						$run->routes = $run->cart_routes( $GLOBALS['wp_rest_server'] );
+					// Each request registers the routes again, so a route that only some carts register is kept too.
+					foreach ( $run->cart_routes( $GLOBALS['wp_rest_server'] ) as $route => $handlers ) {
+						foreach ( $handlers as $methods ) {
+							$run->routes[ $route ][ implode( ' ', $methods ) ] = $methods;
+						}
 					}
 				}
 			);
 		} finally {
 			$harness->end();
 		}
+		$run->routes    = array_map( 'array_values', $run->routes );
 		$run->exchanges = $carts->exchanges;
 		return $run;
 	}
