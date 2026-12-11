@@ -61,8 +61,9 @@ class WC_CLI {
 	 * Sets up and hooks WP CLI to our CLI code.
 	 */
 	private function hooks() {
-		WP_CLI::add_hook( 'after_wp_load', 'WC_CLI_Runner::after_wp_load' );
-		WP_CLI::add_hook( 'after_wp_load', 'WC_CLI_Tool_Command::register_commands' );
+		// The REST-backed commands (`wp wc product`, `wp wc tool`, ...) are only built for commands
+		// that can use them; see WC_CLI_Runner::maybe_register_rest_commands().
+		WP_CLI::add_hook( 'after_wp_load', 'WC_CLI_Runner::maybe_register_rest_commands' );
 		WP_CLI::add_hook( 'after_wp_load', 'WC_CLI_Update_Command::register_commands' );
 		WP_CLI::add_hook( 'after_wp_load', 'WC_CLI_Tracker_Command::register_commands' );
 		WP_CLI::add_hook( 'after_wp_load', 'WC_CLI_COM_Command::register_commands' );

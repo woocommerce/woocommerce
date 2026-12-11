@@ -10281,7 +10281,7 @@ parameters:
 		-
 			message: '#^Call to static method add_hook\(\) on an unknown class WP_CLI\.$#'
 			identifier: class.notFound
-			count: 10
+			count: 9
 			path: includes/class-wc-cli.php
 
 		-
@@ -15654,24 +15654,6 @@ parameters:
 			identifier: property.onlyWritten
 			count: 1
 			path: includes/cli/class-wc-cli-rest-command.php
-
-		-
-			message: '#^Call to static method add_command\(\) on an unknown class WP_CLI\.$#'
-			identifier: class.notFound
-			count: 1
-			path: includes/cli/class-wc-cli-runner.php
-
-		-
-			message: '#^Call to static method debug\(\) on an unknown class WP_CLI\.$#'
-			identifier: class.notFound
-			count: 1
-			path: includes/cli/class-wc-cli-runner.php
-
-		-
-			message: '#^Call to static method get_config\(\) on an unknown class WP_CLI\.$#'
-			identifier: class.notFound
-			count: 1
-			path: includes/cli/class-wc-cli-runner.php
 
 		-
 			message: '#^Method WC_CLI_Runner\:\:after_wp_load\(\) has no return type specified\.$#'
