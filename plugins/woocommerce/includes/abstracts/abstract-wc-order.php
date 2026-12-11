@@ -370,6 +370,22 @@ abstract class WC_Abstract_Order extends WC_Abstract_Legacy_Order {
 	}
 
 	/**
+	 * Delete the order, set its ID to 0, and return result.
+	 *
+	 * @since 11.5.0 Returns false when the order has no ID, for example after a previous delete() call.
+	 *
+	 * @param  bool $force_delete Should the order be deleted permanently.
+	 * @return bool result
+	 */
+	public function delete( $force_delete = false ) {
+		if ( ! $this->get_id() ) {
+			return false;
+		}
+
+		return parent::delete( $force_delete );
+	}
+
+	/**
 	 * Log an error about this order is exception is encountered.
 	 *
 	 * @param Exception $e Exception object.
