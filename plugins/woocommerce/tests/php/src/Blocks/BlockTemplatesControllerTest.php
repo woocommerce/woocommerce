@@ -214,7 +214,6 @@ class BlockTemplatesControllerTest extends WC_Unit_Test_Case {
 		$id   = BlockTemplateUtils::PLUGIN_SLUG . '//' . $slug;
 
 		$this->assertFileExists( BlockTemplateUtils::get_templates_directory( 'wp_template_part' ) . '/' . $slug . '.html', 'The target outside the parts directory must exist.' );
-		$this->assertFalse( $this->sut->block_template_is_available( $slug, 'wp_template_part' ), 'Invalid slugs must be unavailable.' );
 		$this->assertNull( $this->sut->get_block_file_template( null, $id, 'wp_template_part' ), 'An invalid slug must not return a file template.' );
 		$this->assertNull( get_block_template( $id, 'wp_template_part' ), 'An invalid slug must not resolve through WordPress.' );
 	}

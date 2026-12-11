@@ -475,22 +475,6 @@ class BlockTemplatesController {
 	}
 
 	/**
-	 * Checks whether a block template with that name exists in Woo Blocks
-	 *
-	 * @param string $template_name Template to check.
-	 * @param string $template_type wp_template or wp_template_part.
-	 *
-	 * @return boolean
-	 */
-	public function block_template_is_available( $template_name, $template_type = 'wp_template' ) {
-		if ( ! $template_name ) {
-			return false;
-		}
-
-		return false !== $this->get_block_template_file_path( $template_name, $template_type ) || $this->get_block_templates( array( $template_name ), $template_type );
-	}
-
-	/**
 	 * Resolve a template file only when it is inside the templates directory.
 	 *
 	 * @param string $template_name Template slug.
