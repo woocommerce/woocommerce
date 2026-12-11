@@ -40,5 +40,5 @@ reviews:
         - Mock so much that they check the mock's return value instead of the code under test.
         Near-duplicate tests: when several tests differ only in input values or one setup step and share the same
         assertions, suggest one test with `@testWith` (literal inputs) or a data provider (inputs built with logic).
-        If a case reaches no new code path, suggest removing it. Expected values must be hardcoded, not recomputed with
-        the same logic as the code under test.
+        Suggest removing a case only when it checks the same behavior as another case. Do not compute expected values
+        with the same logic as the code under test; hardcode them instead.
