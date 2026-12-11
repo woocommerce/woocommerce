@@ -140,23 +140,28 @@ class ProductReviewReply extends ActionableAbility {
 	}
 
 	/**
-	 * Add the reply, then give the object its stored values, so the after-save callbacks get the reply ID.
+	 * Add the reply with the columns that the call set on it, Core's and those a field's `stage_callback` set, then give the
+	 * object its stored values, so the after-save callbacks get the reply ID.
 	 *
 	 * @param \WP_Comment $subject New reply.
 	 * @return null|\WP_Error
 	 */
 	protected function save( $subject ) {
+		$columns  = array_diff_key( $this->get_changed_properties( $subject ), array_flip( array( 'comment_ID', 'comment_approved' ) ) );
 		$reply_id = wp_new_comment(
 			wp_slash(
-				array(
-					'comment_post_ID'      => (int) $subject->comment_post_ID,
-					'comment_parent'       => (int) $subject->comment_parent,
-					'comment_type'         => 'comment',
-					'comment_content'      => $subject->comment_content,
-					'comment_author'       => $subject->comment_author,
-					'comment_author_email' => $subject->comment_author_email,
-					'comment_author_url'   => $subject->comment_author_url,
-					'user_id'              => (int) $subject->user_id,
+				array_merge(
+					array(
+						'comment_post_ID'      => (int) $subject->comment_post_ID,
+						'comment_parent'       => (int) $subject->comment_parent,
+						'comment_type'         => 'comment',
+						'comment_content'      => $subject->comment_content,
+						'comment_author'       => $subject->comment_author,
+						'comment_author_email' => $subject->comment_author_email,
+						'comment_author_url'   => $subject->comment_author_url,
+						'user_id'              => (int) $subject->user_id,
+					),
+					$columns
 				)
 			),
 			true
