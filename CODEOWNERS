@@ -163,3 +163,7 @@
 
 # Themes.
 /themes/ @woocommerce/kirigami
+
+# WordPress Design System agent skills (temporary copies until @wordpress/ui and @wordpress/theme ship them).
+/.ai/skills/wp-package-ui/ @simison
+/.ai/skills/wp-package-theme/ @simison
