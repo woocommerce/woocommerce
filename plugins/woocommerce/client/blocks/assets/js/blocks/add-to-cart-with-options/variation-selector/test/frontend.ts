@@ -128,9 +128,14 @@ describe( 'Add to Cart + Options variation selector store', () => {
 		mockProductsState.productVariations = {};
 		mockProductsState.findProduct.mockReturnValue( null );
 		mockGetConfig.mockReturnValue( {
+<<<<<<< HEAD
 			errorMessages: {
 				variableProductMissingAttributes: 'Choose options.',
 				variableProductOutOfStock: 'Variation unavailable.',
+=======
+			variationOptionLabels: {
+				outOfStock: '%s, out of stock',
+>>>>>>> 448c3f325b (Strengthen iAPI checks (#72143))
 			},
 		} );
 
@@ -345,7 +350,6 @@ describe( 'Add to Cart + Options variation selector store', () => {
 		expect( mockProductContext?.variationId ).toBe( 101 );
 		expect( mockAddError ).toHaveBeenCalledWith( {
 			code: 'variableProductOutOfStock',
-			message: 'Variation unavailable.',
 			group: 'variable-product',
 		} );
 
@@ -356,7 +360,6 @@ describe( 'Add to Cart + Options variation selector store', () => {
 		getRegisteredStore().callbacks.validateVariation();
 		expect( mockAddError ).toHaveBeenCalledWith( {
 			code: 'variableProductMissingAttributes',
-			message: 'Choose options.',
 			group: 'variable-product',
 		} );
 	} );
