@@ -536,6 +536,16 @@ class ProductReviewUpdateTest extends \WC_Unit_Test_Case {
 		$this->assertSame( get_comment_count( $this->product_id )['awaiting_moderation'], wp_count_comments( $this->product_id )->moderated, 'The rollback drops the comment counts that the field write cached.' );
 		$this->assertSame( 'kept', get_comment_meta( $id, '_test_label', true ) );
 
+		$edits     = did_action( 'edit_comment' );
+		$meta_only = $ability->execute(
+			array(
+				'id'         => $id,
+				'extensions' => array( 'test-ext' => array( 'label' => 'meta' ) ),
+			)
+		);
+		$this->assertSame( 'meta', $meta_only['review']['extensions']['test-ext']['label'] );
+		$this->assertSame( $edits, did_action( 'edit_comment' ), 'A field kept in comment meta does not rewrite the review.' );
+
 		$only = $ability->execute(
 			array(
 				'id'         => $id,

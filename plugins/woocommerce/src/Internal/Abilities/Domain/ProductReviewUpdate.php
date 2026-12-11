@@ -217,8 +217,8 @@ class ProductReviewUpdate extends ActionableAbility {
 	}
 
 	/**
-	 * Write the columns that the call changed on the review, such as one a field's `stage_callback` set, then move the review
-	 * to its new status, and give the object its stored values, so the after-save callbacks get the stored state.
+	 * Write the whole review when a field's `stage_callback` ran on it, then move the review to its new status, and give the
+	 * object its stored values, so the after-save callbacks get the stored state. Columns come first, as in the REST API.
 	 * A review leaves the trash or spam through WordPress's untrash and unspam first, so the trash metadata is
 	 * cleared and spam filters such as Akismet learn from the correction.
 	 *
@@ -227,13 +227,14 @@ class ProductReviewUpdate extends ActionableAbility {
 	 */
 	protected function save( $subject ) {
 		$review_id = (int) $subject->comment_ID;
-		$columns   = array_diff_key( $this->get_changed_properties( $subject ), array_flip( array( 'comment_ID', 'comment_approved' ) ) );
-		if ( empty( $columns ) && $this->previous_status === $this->new_status ) {
+		$staged    = $this->has_staged_fields( $subject );
+		if ( ! $staged && $this->previous_status === $this->new_status ) {
 			return null;
 		}
 
-		if ( ! empty( $columns ) ) {
-			$updated = wp_update_comment( wp_slash( array( 'comment_ID' => $review_id ) + $columns ), true );
+		if ( $staged ) {
+			$columns = array_diff_key( get_object_vars( $subject ), array( 'comment_approved' => true ) );
+			$updated = wp_update_comment( wp_slash( $columns ), true );
 			if ( is_wp_error( $updated ) ) {
 				return new \WP_Error( 'woocommerce_ability_product_review_update_failed', $updated->get_error_message(), array( 'status' => 500 ) );
 			}
