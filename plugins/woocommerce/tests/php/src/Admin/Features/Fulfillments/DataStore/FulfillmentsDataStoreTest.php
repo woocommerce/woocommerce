@@ -696,6 +696,45 @@ class FulfillmentsDataStoreTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Reading a saved fulfillment reports a failed query instead of a missing fulfillment.
+	 */
+	public function test_read_throws_when_the_query_fails(): void {
+		global $wpdb;
+		$fulfillment = new Fulfillment();
+		$fulfillment->set_entity_type( 'order-fulfillment' );
+		$fulfillment->set_entity_id( '123' );
+		$fulfillment->set_status( 'unfulfilled' );
+		$fulfillment->set_items(
+			array(
+				array(
+					'item_id' => 1,
+					'qty'     => 2,
+				),
+			)
+		);
+		$this->data_store->create( $fulfillment );
+
+		$break_query = function ( $query ) {
+			if ( 0 === strpos( $query, 'SELECT' ) ) {
+				return preg_replace( '/wc_order_fulfillments\b/', 'wc_order_fulfillments_missing', $query );
+			}
+			return $query;
+		};
+		add_filter( 'query', $break_query );
+		$suppress = $wpdb->suppress_errors( true );
+
+		try {
+			$this->expectException( \RuntimeException::class );
+			$this->expectExceptionMessage( 'Failed to read fulfillment data.' );
+
+			new Fulfillment( $fulfillment->get_id() );
+		} finally {
+			remove_filter( 'query', $break_query );
+			$wpdb->suppress_errors( $suppress );
+		}
+	}
+
+	/**
 	 * Tests that deleted fulfillments can be read by ID.
 	 */
 	public function test_read_deleted_fulfillment_by_id() {

@@ -134,7 +134,7 @@ class FulfillmentsDataStore extends \WC_Data_Store_WP implements \WC_Object_Data
 	 *
 	 * @return void
 	 *
-	 * @throws \Exception If the fulfillment data can't be read.
+	 * @throws \Exception If the fulfillment data can't be read or the database query fails.
 	 */
 	public function read( &$data ): void {
 		// Read the fulfillment from the database.
@@ -148,6 +148,8 @@ class FulfillmentsDataStore extends \WC_Data_Store_WP implements \WC_Object_Data
 			),
 			ARRAY_A
 		);
+
+		$this->throw_on_read_error();
 
 		if ( empty( $fulfillment_data ) ) {
 			throw new \Exception( esc_html__( 'Fulfillment not found.', 'woocommerce' ) );

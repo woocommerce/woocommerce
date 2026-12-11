@@ -1,4 +1,4 @@
 Significance: patch
 Type: fix
 
-Show an error when order fulfillments can't be loaded, instead of showing missing or incomplete details.
+Stop showing incomplete fulfillment details when they can't be fully loaded.
