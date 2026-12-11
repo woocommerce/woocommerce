@@ -133,7 +133,7 @@ class ProductCollectionData extends AbstractRoute {
 	 * @return mixed
 	 */
 	public function validate_query_request( $result, \WP_REST_Server $server, \WP_REST_Request $request ) { // phpcs:ignore Generic.CodeAnalysis.UnusedFunctionParameter.Found -- Required by the rest_pre_dispatch filter.
-		if ( null !== $result || self::QUERY_METHOD !== $request->get_method() || ! $this->is_request_to_route( $request ) ) {
+		if ( ! empty( $result ) || self::QUERY_METHOD !== $request->get_method() || ! $this->is_request_to_route( $request ) ) {
 			return $result;
 		}
 

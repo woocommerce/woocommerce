@@ -173,6 +173,27 @@ class ProductCollectionData extends ControllerTestCase {
 	}
 
 	/**
+	 * @testdox QUERY validation runs when an earlier pre-dispatch filter returns a falsy no-override value.
+	 */
+	public function test_query_validation_runs_after_falsy_pre_dispatch_result(): void {
+		$falsy_pre_dispatch = static function () {
+			return false;
+		};
+		add_filter( 'rest_pre_dispatch', $falsy_pre_dispatch, 5 );
+
+		$request = new \WP_REST_Request( 'QUERY', '/wc/store/v1/products/collection-data' );
+		$request->set_header( 'Content-Type', 'text/plain' );
+		$request->set_body( '{}' );
+
+		$response = rest_get_server()->dispatch( $request );
+
+		remove_filter( 'rest_pre_dispatch', $falsy_pre_dispatch, 5 );
+
+		$this->assertSame( 415, $response->get_status() );
+		$this->assertSame( 'woocommerce_rest_query_unsupported_content_type', $response->get_data()['code'] );
+	}
+
+	/**
 	 * @testdox OPTIONS advertises GET, HEAD, QUERY, and OPTIONS support.
 	 */
 	public function test_query_method_discovery(): void {
