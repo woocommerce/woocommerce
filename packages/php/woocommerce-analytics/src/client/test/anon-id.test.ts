@@ -73,15 +73,18 @@ describe( 'maybeSetAnonId', () => {
 		expect( anonIdCookies() ).toEqual( [ 'tk_ai=existing' ] );
 	} );
 
-	it( 'leaves the session visitor ID WooCommerce sets in the admin as is', () => {
-		document.cookie = 'tk_ai=woo%3Aabc; path=/';
-		setCookie.mockClear();
+	it.each( [ 'woo%3Aabc', 'woo%3aabc', 'woo:abc' ] )(
+		'leaves the session visitor ID WooCommerce sets in the admin as is (%s)',
+		( value ) => {
+			document.cookie = `tk_ai=${ value }; path=/`;
+			setCookie.mockClear();
 
-		maybeSetAnonId();
+			maybeSetAnonId();
 
-		expect( setCookie ).not.toHaveBeenCalled();
-		expect( anonIdCookies() ).toEqual( [ 'tk_ai=woo%3Aabc' ] );
-	} );
+			expect( setCookie ).not.toHaveBeenCalled();
+			expect( anonIdCookies() ).toEqual( [ `tk_ai=${ value }` ] );
+		}
+	);
 
 	it( 'leaves a visitor ID s.js wrote on the parent domain as the only one', () => {
 		document.cookie = 'tk_ai=from-s-js; domain=.example.com; path=/';

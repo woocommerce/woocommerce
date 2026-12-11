@@ -59,8 +59,10 @@ export function maybeSetAnonId(): void {
 	}
 
 	// WooCommerce's admin `tk_ai` (`woo:`) is a session cookie with no SameSite. Links already send it, and a rewrite would keep it a year.
+	const lowerId = anonId.toLowerCase();
 	if (
-		/^woo(:|%3A)/i.test( anonId ) ||
+		lowerId.startsWith( 'woo:' ) ||
+		lowerId.startsWith( 'woo%3a' ) ||
 		shouldSkipLaxRewrite() ||
 		! markRewrittenAsLax()
 	) {
