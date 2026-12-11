@@ -1,4 +1,5 @@
-.woocommerce.wc-block-breadcrumbs {
+// Zero specificity, so block styles and Global Styles set the size.
+:where(.woocommerce.wc-block-breadcrumbs) {
 	font-size: inherit;
 }
 .woocommerce.woocommerce-shop .wc-block-breadcrumbs {

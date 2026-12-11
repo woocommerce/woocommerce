@@ -182,7 +182,7 @@ Enable customers to keep track of their location within the store and navigate b
 - **Name:** woocommerce/breadcrumbs
 - **Category:** woocommerce
 - **Supports:** align (full, wide), color (link, text, ~~background~~), interactivity (clientNavigation), typography (fontSize, lineHeight), ~~html~~
-- **Attributes:** align, contentJustification, fontSize
+- **Attributes:** align, contentJustification
 
 ## Cart - woocommerce/cart
 
@@ -397,7 +397,7 @@ Enable customers to change the sorting order of the products.
 - **Name:** woocommerce/catalog-sorting
 - **Category:** woocommerce
 - **Supports:** color (background, gradients, text), interactivity, spacing (margin, padding), typography (fontSize, textAlign)
-- **Attributes:** fontSize, useLabel
+- **Attributes:** useLabel
 
 ## Product Category Description - woocommerce/category-description
 

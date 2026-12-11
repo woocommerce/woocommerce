@@ -13,16 +13,17 @@
 		"contentJustification": {
 			"type": "string"
 		},
-		"fontSize": {
-			"type": "string",
-			"default": "small"
-		},
 		"align": {
 			"type": "string",
 			"default": "wide"
 		}
 	},
 	"supports": {
+		"__experimentalStyle": {
+			"typography": {
+				"fontSize": "var:preset|font-size|small"
+			}
+		},
 		"interactivity": {
 			"clientNavigation": true
 		},
