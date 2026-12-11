@@ -82,6 +82,11 @@ class EnteredLinePrice {
 			return;
 		}
 
+		// A line object from woocommerce_checkout_create_order_line_item_object can change its total. Keep that line as before.
+		if ( abs( (float) $item->get_total() - (float) ( $values['line_total'] ?? 0 ) ) > 0.000001 ) {
+			return;
+		}
+
 		$taxes = isset( $values['line_tax_data'] ) && is_array( $values['line_tax_data'] ) ? $values['line_tax_data'] : array();
 
 		$item->set_split_amounts(

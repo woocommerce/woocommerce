@@ -399,6 +399,99 @@ class EnteredLinePriceTest extends WC_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should cap a negative fee against a line's new price before tax when splitting raises it.
+	 */
+	public function test_caps_a_negative_fee_against_the_split_price(): void {
+		add_filter( 'woocommerce_adjust_non_base_location_prices', '__return_false' );
+		WC_Tax::_insert_tax_rate(
+			array(
+				'tax_rate_country'  => 'FR',
+				'tax_rate'          => '10.0000',
+				'tax_rate_name'     => 'TVA',
+				'tax_rate_priority' => '1',
+				'tax_rate_compound' => '0',
+				'tax_rate_shipping' => '1',
+				'tax_rate_order'    => '1',
+				'tax_rate_class'    => '',
+			)
+		);
+		$product = WC_Helper_Product::create_simple_product( true, array( 'regular_price' => '12.00' ) );
+		$order   = wc_create_order();
+		$order->set_billing_country( 'GB' );
+		$order->save();
+		$order->add_product( $product, 1, array( 'order' => $order ) );
+		$order->calculate_totals( true );
+		$order->set_billing_country( 'FR' );
+
+		$fee = new \WC_Order_Item_Fee();
+		$fee->set_props(
+			array(
+				'name'       => 'Discount',
+				'tax_status' => 'none',
+				'total'      => '-12.00',
+			)
+		);
+		$order->add_item( $fee );
+		$order->calculate_totals( true );
+
+		$this->assertSame( '10.91', wc_format_decimal( $this->get_line( $order )->get_total(), 2 ), 'Entered price split at 10%' );
+		$this->assertSame( '-10.91', wc_format_decimal( current( $order->get_fees() )->get_total(), 2 ), 'Fee capped at the new price before tax' );
+	}
+
+	/**
+	 * @testdox Should give coupons only their own discount when woocommerce_get_discounted_price changes a line's price.
+	 */
+	public function test_keeps_a_discounted_price_filter_out_of_coupon_records(): void {
+		$coupon = WC_Helper_Coupon::create_coupon(
+			'one-off',
+			array(
+				'discount_type' => 'fixed_cart',
+				'coupon_amount' => '1',
+			)
+		);
+		WC()->customer->set_billing_country( 'GB' );
+		WC()->customer->set_shipping_country( 'GB' );
+		WC()->cart->empty_cart();
+		WC()->cart->add_to_cart( $this->product->get_id() );
+		WC()->cart->apply_coupon( $coupon->get_code() );
+		add_filter( 'woocommerce_get_discounted_price', fn( $price ) => $price - 0.5 );
+
+		WC()->cart->calculate_totals();
+		$coupon_discount = WC()->cart->get_coupon_discount_amount( $coupon->get_code(), false );
+		remove_all_filters( 'woocommerce_get_discounted_price' );
+		WC()->cart->empty_cart();
+		WC()->cart->remove_coupons();
+
+		$this->assertSame( '1.00', wc_format_decimal( $coupon_discount, 2 ), 'Coupon discount including tax' );
+	}
+
+	/**
+	 * @testdox Should not split a checkout line whose total a filtered line object changed.
+	 */
+	public function test_skips_a_checkout_line_whose_total_changed(): void {
+		$item = new WC_Order_Item_Product();
+		$item->set_props(
+			array(
+				'product' => $this->product,
+				'total'   => '5.00',
+			)
+		);
+
+		wc_get_container()->get( EnteredLinePrice::class )->record_cart_line(
+			$item,
+			array(
+				'line_subtotal' => 8.33,
+				'line_total'    => 8.33,
+				'line_tax_data' => array(),
+			),
+			$this->product
+		);
+
+		$this->assertSame( '5.00', wc_format_decimal( $item->get_total(), 2 ), 'Changed total kept' );
+		$this->assertSame( '', $item->get_meta( EnteredLinePrice::META_KEY ), 'No snapshot' );
+	}
+
+	/**
 	 * Ways other code changes a line, for test_calculates_a_changed_line_as_before().
 	 *
 	 * @return array
