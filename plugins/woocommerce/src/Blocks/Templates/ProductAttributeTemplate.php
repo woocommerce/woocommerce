@@ -36,8 +36,10 @@ class ProductAttributeTemplate extends AbstractTemplateWithFallback {
 
 	/**
 	 * Initialization method.
+	 *
+	 * @return void
 	 */
-	public function init(): void {
+	public function init() {
 		parent::init();
 
 		add_filter( 'get_block_file_template', array( $this, 'handle_get_block_file_template' ), 20, 3 );
