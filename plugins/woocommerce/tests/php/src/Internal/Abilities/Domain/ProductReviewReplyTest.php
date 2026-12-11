@@ -244,7 +244,7 @@ class ProductReviewReplyTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should write a sent extension field of the reply after the save, and save no reply when the field refuses or its write fails.
+	 * @testdox Should write a sent extension field of the reply after the save and return it, and save no reply when the field refuses or its write fails.
 	 */
 	public function test_writes_extension_fields(): void {
 		$review = $this->review();
@@ -255,7 +255,12 @@ class ProductReviewReplyTest extends \WC_Unit_Test_Case {
 						'resource'            => 'product_review',
 						'namespace'           => 'test-ext',
 						'field'               => 'label',
+						'output_schema'       => array( 'type' => 'string' ),
 						'input_schema'        => array( 'type' => 'string' ),
+						'get_callback'        => static function ( \WP_Comment $reply ) {
+							$label = get_comment_meta( $reply->comment_ID, '_test_label', true );
+							return '' === $label ? null : $label;
+						},
 						'validate_callback'   => static fn( \WP_Comment $reply, string $label ) => 'refused' === $label ? new \WP_Error( 'refused', 'Refused.' ) : null,
 						'after_save_callback' => static function ( \WP_Comment $reply, string $label ) {
 							if ( 'fail' === $label ) {
@@ -280,6 +285,7 @@ class ProductReviewReplyTest extends \WC_Unit_Test_Case {
 		$failed  = $ability->execute( $reply( 'fail' ) );
 
 		$this->assertSame( 'kept', get_comment_meta( $saved['id'], '_test_label', true ) );
+		$this->assertSame( 'kept', $saved['extensions']['test-ext']['label'], 'The reply returns its fields.' );
 		$this->assertSame( 'test-ext:refused', $refused->get_error_code() );
 		$this->assertSame( 'write_failed', $failed->get_error_code() );
 		$this->assertCount( 1, get_comments( array( 'parent' => $review ) ), 'Only the first reply is stored.' );
