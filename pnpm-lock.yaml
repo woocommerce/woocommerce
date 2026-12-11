@@ -253,6 +253,9 @@ catalogs:
     '@wordpress/stylelint-config':
       specifier: ^23.14.0
       version: 23.42.0
+    '@wordpress/theme-build-tools':
+      specifier: 1.1.0
+      version: 1.1.0
     axios:
       specifier: ^1.18.0
       version: 1.21.0
@@ -373,8 +376,8 @@ catalogs:
       specifier: 11.3.0
       version: 11.3.0
     '@wordpress/theme':
-      specifier: 0.17.0
-      version: 0.17.0
+      specifier: 5.1.0
+      version: 5.1.0
     '@wordpress/ui':
       specifier: 0.28.0
       version: 0.28.0
@@ -576,7 +579,10 @@ importers:
         version: 23.42.0(@types/react-dom@18.3.7(@types/react@18.3.28))(@types/react@18.3.28)(esbuild@0.27.7)(postcss@8.5.33)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(stylelint-scss@6.14.0(stylelint@16.26.1(supports-color@10.2.2)(typescript@5.7.3)))(stylelint@16.26.1(supports-color@10.2.2)(typescript@5.7.3))
       '@wordpress/theme':
         specifier: catalog:wp-bundled
-        version: 0.17.0(@types/react-dom@18.3.7(@types/react@18.3.28))(@types/react@18.3.28)(esbuild@0.27.7)(postcss@8.5.33)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(stylelint@16.26.1(supports-color@10.2.2)(typescript@5.7.3))
+        version: 5.1.0(@types/react-dom@18.3.7(@types/react@18.3.28))(@types/react@18.3.28)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      '@wordpress/theme-build-tools':
+        specifier: catalog:tooling
+        version: 1.1.0(@wordpress/theme@5.1.0(@types/react-dom@18.3.7(@types/react@18.3.28))(@types/react@18.3.28)(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(esbuild@0.27.7)(postcss@8.5.33)(stylelint@16.26.1(supports-color@10.2.2)(typescript@5.7.3))
       babel-loader:
         specifier: catalog:tooling
         version: 9.2.1(@babel/core@7.29.7(supports-color@10.2.2))(cssnano@6.1.2(postcss@8.5.33))(esbuild@0.27.7)(postcss@8.5.33)(webpack-cli@5.1.4)(webpack-dev-server@6.1.0)(webpack@5.112.2)
@@ -1845,7 +1851,10 @@ importers:
         version: 5.56.0(postcss@8.5.33)
       '@wordpress/theme':
         specifier: catalog:wp-bundled
-        version: 0.17.0(@types/react-dom@18.3.7(@types/react@18.3.28))(@types/react@18.3.28)(esbuild@0.28.2)(postcss@8.5.33)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(stylelint@16.26.1(supports-color@10.2.2)(typescript@5.7.3))
+        version: 5.1.0(@types/react-dom@18.3.7(@types/react@18.3.28))(@types/react@18.3.28)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      '@wordpress/theme-build-tools':
+        specifier: catalog:tooling
+        version: 1.1.0(@wordpress/theme@5.1.0(@types/react-dom@18.3.7(@types/react@18.3.28))(@types/react@18.3.28)(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(esbuild@0.28.2)(postcss@8.5.33)(stylelint@16.26.1(supports-color@10.2.2)(typescript@5.7.3))
       chokidar:
         specifier: ^3.6.0
         version: 3.6.0
@@ -2959,7 +2968,7 @@ importers:
         version: 4.51.1(@types/react@18.3.28)(react@18.3.1)
       '@wordpress/theme':
         specifier: catalog:wp-bundled
-        version: 0.17.0(@types/react-dom@18.3.7(@types/react@18.3.28))(@types/react@18.3.28)(esbuild@0.27.7)(postcss@8.5.26)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(stylelint@16.26.1(supports-color@10.2.2)(typescript@5.7.3))
+        version: 5.1.0(@types/react-dom@18.3.7(@types/react@18.3.28))(@types/react@18.3.28)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@wordpress/ui':
         specifier: catalog:wp-bundled
         version: 0.28.0(@date-fns/tz@1.5.0)(@types/react-dom@18.3.7(@types/react@18.3.28))(@types/react@18.3.28)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
@@ -3573,13 +3582,16 @@ importers:
         version: 7.51.1(@types/react@18.3.28)(react@18.3.1)
       '@wordpress/scripts':
         specifier: catalog:tooling
-        version: 37.2.0(d378de37921f7ae5df004909af38aaf0)
+        version: 37.2.0(0c614f7d833f1b9babf0335c02747a36)
       '@wordpress/stylelint-config':
         specifier: catalog:tooling
         version: 23.42.0(@types/react-dom@18.3.7(@types/react@18.3.28))(@types/react@18.3.28)(esbuild@0.27.7)(postcss@8.5.26)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(stylelint-scss@6.14.0(stylelint@16.26.1(supports-color@10.2.2)(typescript@5.7.3)))(stylelint@16.26.1(supports-color@10.2.2)(typescript@5.7.3))
       '@wordpress/theme':
         specifier: catalog:wp-bundled
-        version: 0.17.0(@types/react-dom@18.3.7(@types/react@18.3.28))(@types/react@18.3.28)(esbuild@0.27.7)(postcss@8.5.26)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(stylelint@16.26.1(supports-color@10.2.2)(typescript@5.7.3))
+        version: 5.1.0(@types/react-dom@18.3.7(@types/react@18.3.28))(@types/react@18.3.28)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      '@wordpress/theme-build-tools':
+        specifier: catalog:tooling
+        version: 1.1.0(@wordpress/theme@5.1.0(@types/react-dom@18.3.7(@types/react@18.3.28))(@types/react@18.3.28)(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(esbuild@0.27.7)(postcss@8.5.26)(stylelint@16.26.1(supports-color@10.2.2)(typescript@5.7.3))
       ajv-cli:
         specifier: 3.3.x
         version: 3.3.0
@@ -35438,6 +35450,115 @@ snapshots:
       '@types/react': 18.3.28
       '@types/react-dom': 18.3.7(@types/react@18.3.28)
 
+  '@wordpress/scripts@37.2.0(0c614f7d833f1b9babf0335c02747a36)':
+    dependencies:
+      '@babel/core': 7.29.7(supports-color@10.2.2)
+      '@pmmmwh/react-refresh-webpack-plugin': 0.6.3(cssnano@5.1.12(postcss@8.5.26))(esbuild@0.27.7)(postcss@8.5.26)(react-refresh@0.14.2)(type-fest@5.10.0)(webpack-cli@5.1.4)(webpack-dev-server@6.1.0)(webpack-hot-middleware@2.26.1)(webpack@5.112.2)
+      '@svgr/webpack': 8.1.0(supports-color@10.2.2)(typescript@5.7.3)
+      '@wordpress/babel-preset-default': 10.2.0(supports-color@10.2.2)
+      '@wordpress/browserslist-config': 7.2.0
+      '@wordpress/dependency-extraction-webpack-plugin': 7.2.0(cssnano@5.1.12(postcss@8.5.26))(esbuild@0.27.7)(postcss@8.5.26)(webpack-cli@5.1.4)(webpack-dev-server@6.1.0)(webpack@5.112.2)
+      '@wordpress/e2e-test-utils-playwright': 3.3.0(@playwright/test@1.63.0)(@types/node@24.12.2)(ajv@8.18.0)(cssnano@5.1.12(postcss@8.5.26))(esbuild@0.27.7)(postcss@8.5.26)(supports-color@10.2.2)(webpack-cli@5.1.4)(webpack-dev-server@6.1.0)(webpack@5.112.2)(yauzl@2.10.0)
+      '@wordpress/eslint-plugin': 28.2.0(8f290e1340576f14e0cdf1c6d3e0ad49)
+      '@wordpress/npm-package-json-lint-config': 6.2.0(npm-package-json-lint@6.4.0(supports-color@10.2.2)(typescript@5.7.3))
+      '@wordpress/postcss-plugins-preset': 6.2.0(postcss@8.5.33)
+      '@wordpress/prettier-config': 5.2.0(wp-prettier@3.9.6)
+      '@wordpress/stylelint-config': 27.2.0(@wordpress/theme@5.1.0(@types/react-dom@18.3.7(@types/react@18.3.28))(@types/react@18.3.28)(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(esbuild@0.27.7)(postcss@8.5.33)(stylelint-scss@7.4.0(stylelint@17.16.0(supports-color@10.2.2)(typescript@5.7.3)))(stylelint@17.16.0(supports-color@10.2.2)(typescript@5.7.3))
+      adm-zip: 0.6.1
+      babel-loader: 9.2.1(@babel/core@7.29.7(supports-color@10.2.2))(cssnano@5.1.12(postcss@8.5.26))(esbuild@0.27.7)(postcss@8.5.26)(webpack-cli@5.1.4)(webpack-dev-server@6.1.0)(webpack@5.112.2)
+      browserslist: 4.29.5
+      chalk: 4.1.2
+      check-node-version: 4.2.1
+      copy-webpack-plugin: 10.2.4(cssnano@5.1.12(postcss@8.5.26))(esbuild@0.27.7)(postcss@8.5.26)(webpack-cli@5.1.4)(webpack-dev-server@6.1.0)(webpack@5.112.2)
+      cross-spawn: 7.1.2
+      css-loader: 6.11.0(cssnano@5.1.12(postcss@8.5.26))(esbuild@0.27.7)(postcss@8.5.26)(webpack-cli@5.1.4)(webpack-dev-server@6.1.0)(webpack@5.112.2)
+      cssnano: 6.1.2(postcss@8.5.33)
+      dir-glob: 3.0.1
+      eslint: 10.7.0(jiti@2.6.1)(supports-color@10.2.2)
+      fast-glob: 3.3.3
+      json2php: 0.0.9
+      markdownlint-cli: 0.49.1(supports-color@10.2.2)
+      mini-css-extract-plugin: 2.9.4(cssnano@5.1.12(postcss@8.5.26))(esbuild@0.27.7)(postcss@8.5.26)(webpack-cli@5.1.4)(webpack-dev-server@6.1.0)(webpack@5.112.2)
+      minimist: 1.2.8
+      npm-package-json-lint: 6.4.0(supports-color@10.2.2)(typescript@5.7.3)
+      npm-packlist: 3.0.0
+      postcss: 8.5.33
+      postcss-loader: 6.2.1(cssnano@5.1.12(postcss@8.5.26))(esbuild@0.27.7)(postcss@8.5.33)(webpack-cli@5.1.4)(webpack-dev-server@6.1.0)(webpack@5.112.2)
+      prettier: wp-prettier@3.9.6
+      react: 18.3.1
+      react-dom: 18.3.1(react@18.3.1)
+      react-refresh: 0.14.2
+      read-pkg-up: 7.0.1
+      resolve-bin: 1.0.1
+      rtlcss: 4.3.0
+      sass: 1.69.5
+      sass-loader: 16.0.7(cssnano@5.1.12(postcss@8.5.26))(esbuild@0.27.7)(postcss@8.5.26)(sass-embedded@1.100.0)(sass@1.69.5)(webpack-cli@5.1.4)(webpack-dev-server@6.1.0)(webpack@5.112.2)
+      schema-utils: 4.8.1(cssnano@5.1.12(postcss@8.5.26))(esbuild@0.27.7)(postcss@8.5.26)(webpack-cli@5.1.4)(webpack-dev-server@6.1.0)(webpack@5.112.2)
+      source-map-loader: 3.0.2(cssnano@5.1.12(postcss@8.5.26))(esbuild@0.27.7)(postcss@8.5.26)(webpack-cli@5.1.4)(webpack-dev-server@6.1.0)(webpack@5.112.2)
+      stylelint: 17.16.0(supports-color@10.2.2)(typescript@5.7.3)
+      stylelint-scss: 7.4.0(stylelint@17.16.0(supports-color@10.2.2)(typescript@5.7.3))
+      terser-webpack-plugin: 5.4.0(@swc/core@1.15.24)(cssnano@5.1.12(postcss@8.5.26))(esbuild@0.27.7)(postcss@8.5.26)(uglify-js@3.19.3)(webpack-cli@5.1.4)(webpack-dev-server@6.1.0)(webpack@5.112.2)
+      url-loader: 4.1.1(cssnano@5.1.12(postcss@8.5.26))(esbuild@0.27.7)(file-loader@6.2.0(cssnano@5.1.12(postcss@8.5.26))(esbuild@0.27.7)(postcss@8.5.26)(webpack-cli@5.1.4)(webpack-dev-server@6.1.0)(webpack@5.112.2))(postcss@8.5.26)(webpack-cli@5.1.4)(webpack-dev-server@6.1.0)(webpack@5.112.2)
+      webpack: 5.112.2(@swc/core@1.15.24)(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.33))(csso@5.0.5)(esbuild@0.27.7)(html-minifier-terser@6.1.0)(postcss@8.5.33)(svgo@3.3.5)(uglify-js@3.19.3)(webpack-cli@5.1.4)(webpack-dev-server@6.1.0)
+      webpack-bundle-analyzer: 4.9.1
+      webpack-cli: 5.1.4(cssnano@5.1.12(postcss@8.5.26))(esbuild@0.27.7)(postcss@8.5.26)(webpack-bundle-analyzer@4.9.1)(webpack-dev-server@6.1.0)(webpack@5.112.2)
+      webpack-dev-server: 6.1.0(cssnano@5.1.12(postcss@8.5.26))(esbuild@0.27.7)(postcss@8.5.26)(supports-color@10.2.2)(webpack-cli@5.1.4)(webpack@5.112.2)
+    optionalDependencies:
+      '@playwright/test': 1.63.0
+      '@wordpress/env': 12.0.0(@types/node@24.12.2)(supports-color@10.2.2)
+      jest: 30.5.2(@types/node@24.12.2)(babel-plugin-macros@3.1.0)(node-notifier@8.0.2)(supports-color@10.2.2)(ts-node@10.9.2(@swc/core@1.15.24)(@types/node@24.12.2)(typescript@5.7.3))
+    transitivePeerDependencies:
+      - '@minify-html/node'
+      - '@napi-rs/image'
+      - '@rspack/core'
+      - '@swc/core'
+      - '@swc/css'
+      - '@swc/html'
+      - '@types/eslint'
+      - '@types/node'
+      - '@types/react'
+      - '@types/react-dom'
+      - '@types/webpack'
+      - '@typescript-eslint/eslint-plugin'
+      - '@typescript-eslint/parser'
+      - '@typescript/native'
+      - '@webpack-cli/generators'
+      - '@wordpress/theme'
+      - ajv
+      - bufferutil
+      - clean-css
+      - cssnano
+      - csso
+      - esbuild
+      - eslint-import-resolver-typescript
+      - eslint-import-resolver-webpack
+      - eslint-plugin-import
+      - eslint-plugin-import-x
+      - file-loader
+      - html-minifier-terser
+      - imagemin
+      - jiti
+      - lightningcss
+      - node-sass
+      - postcss
+      - proxy-agent
+      - rollup
+      - sass-embedded
+      - sharp
+      - sockjs-client
+      - supports-color
+      - svgo
+      - type-fest
+      - typescript
+      - uglify-js
+      - utf-8-validate
+      - webpack
+      - webpack-cli
+      - webpack-dev-server
+      - webpack-hot-middleware
+      - webpack-plugin-serve
+      - yauzl
+
   '@wordpress/scripts@37.2.0(22069f1c403dd64a4cce11620c956914)':
     dependencies:
       '@babel/core': 7.29.7(supports-color@10.2.2)
@@ -35744,115 +35865,6 @@ snapshots:
       - webpack-plugin-serve
       - yauzl
 
-  '@wordpress/scripts@37.2.0(d378de37921f7ae5df004909af38aaf0)':
-    dependencies:
-      '@babel/core': 7.29.7(supports-color@10.2.2)
-      '@pmmmwh/react-refresh-webpack-plugin': 0.6.3(cssnano@5.1.12(postcss@8.5.26))(esbuild@0.27.7)(postcss@8.5.26)(react-refresh@0.14.2)(type-fest@5.10.0)(webpack-cli@5.1.4)(webpack-dev-server@6.1.0)(webpack-hot-middleware@2.26.1)(webpack@5.112.2)
-      '@svgr/webpack': 8.1.0(supports-color@10.2.2)(typescript@5.7.3)
-      '@wordpress/babel-preset-default': 10.2.0(supports-color@10.2.2)
-      '@wordpress/browserslist-config': 7.2.0
-      '@wordpress/dependency-extraction-webpack-plugin': 7.2.0(cssnano@5.1.12(postcss@8.5.26))(esbuild@0.27.7)(postcss@8.5.26)(webpack-cli@5.1.4)(webpack-dev-server@6.1.0)(webpack@5.112.2)
-      '@wordpress/e2e-test-utils-playwright': 3.3.0(@playwright/test@1.63.0)(@types/node@24.12.2)(ajv@8.18.0)(cssnano@5.1.12(postcss@8.5.26))(esbuild@0.27.7)(postcss@8.5.26)(supports-color@10.2.2)(webpack-cli@5.1.4)(webpack-dev-server@6.1.0)(webpack@5.112.2)(yauzl@2.10.0)
-      '@wordpress/eslint-plugin': 28.2.0(8f290e1340576f14e0cdf1c6d3e0ad49)
-      '@wordpress/npm-package-json-lint-config': 6.2.0(npm-package-json-lint@6.4.0(supports-color@10.2.2)(typescript@5.7.3))
-      '@wordpress/postcss-plugins-preset': 6.2.0(postcss@8.5.33)
-      '@wordpress/prettier-config': 5.2.0(wp-prettier@3.9.6)
-      '@wordpress/stylelint-config': 27.2.0(@wordpress/theme@0.17.0(@types/react-dom@18.3.7(@types/react@18.3.28))(@types/react@18.3.28)(esbuild@0.27.7)(postcss@8.5.26)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(stylelint@16.26.1(supports-color@10.2.2)(typescript@5.7.3)))(esbuild@0.27.7)(postcss@8.5.33)(stylelint-scss@7.4.0(stylelint@17.16.0(supports-color@10.2.2)(typescript@5.7.3)))(stylelint@17.16.0(supports-color@10.2.2)(typescript@5.7.3))
-      adm-zip: 0.6.1
-      babel-loader: 9.2.1(@babel/core@7.29.7(supports-color@10.2.2))(cssnano@5.1.12(postcss@8.5.26))(esbuild@0.27.7)(postcss@8.5.26)(webpack-cli@5.1.4)(webpack-dev-server@6.1.0)(webpack@5.112.2)
-      browserslist: 4.29.5
-      chalk: 4.1.2
-      check-node-version: 4.2.1
-      copy-webpack-plugin: 10.2.4(cssnano@5.1.12(postcss@8.5.26))(esbuild@0.27.7)(postcss@8.5.26)(webpack-cli@5.1.4)(webpack-dev-server@6.1.0)(webpack@5.112.2)
-      cross-spawn: 7.1.2
-      css-loader: 6.11.0(cssnano@5.1.12(postcss@8.5.26))(esbuild@0.27.7)(postcss@8.5.26)(webpack-cli@5.1.4)(webpack-dev-server@6.1.0)(webpack@5.112.2)
-      cssnano: 6.1.2(postcss@8.5.33)
-      dir-glob: 3.0.1
-      eslint: 10.7.0(jiti@2.6.1)(supports-color@10.2.2)
-      fast-glob: 3.3.3
-      json2php: 0.0.9
-      markdownlint-cli: 0.49.1(supports-color@10.2.2)
-      mini-css-extract-plugin: 2.9.4(cssnano@5.1.12(postcss@8.5.26))(esbuild@0.27.7)(postcss@8.5.26)(webpack-cli@5.1.4)(webpack-dev-server@6.1.0)(webpack@5.112.2)
-      minimist: 1.2.8
-      npm-package-json-lint: 6.4.0(supports-color@10.2.2)(typescript@5.7.3)
-      npm-packlist: 3.0.0
-      postcss: 8.5.33
-      postcss-loader: 6.2.1(cssnano@5.1.12(postcss@8.5.26))(esbuild@0.27.7)(postcss@8.5.33)(webpack-cli@5.1.4)(webpack-dev-server@6.1.0)(webpack@5.112.2)
-      prettier: wp-prettier@3.9.6
-      react: 18.3.1
-      react-dom: 18.3.1(react@18.3.1)
-      react-refresh: 0.14.2
-      read-pkg-up: 7.0.1
-      resolve-bin: 1.0.1
-      rtlcss: 4.3.0
-      sass: 1.69.5
-      sass-loader: 16.0.7(cssnano@5.1.12(postcss@8.5.26))(esbuild@0.27.7)(postcss@8.5.26)(sass-embedded@1.100.0)(sass@1.69.5)(webpack-cli@5.1.4)(webpack-dev-server@6.1.0)(webpack@5.112.2)
-      schema-utils: 4.8.1(cssnano@5.1.12(postcss@8.5.26))(esbuild@0.27.7)(postcss@8.5.26)(webpack-cli@5.1.4)(webpack-dev-server@6.1.0)(webpack@5.112.2)
-      source-map-loader: 3.0.2(cssnano@5.1.12(postcss@8.5.26))(esbuild@0.27.7)(postcss@8.5.26)(webpack-cli@5.1.4)(webpack-dev-server@6.1.0)(webpack@5.112.2)
-      stylelint: 17.16.0(supports-color@10.2.2)(typescript@5.7.3)
-      stylelint-scss: 7.4.0(stylelint@17.16.0(supports-color@10.2.2)(typescript@5.7.3))
-      terser-webpack-plugin: 5.4.0(@swc/core@1.15.24)(cssnano@5.1.12(postcss@8.5.26))(esbuild@0.27.7)(postcss@8.5.26)(uglify-js@3.19.3)(webpack-cli@5.1.4)(webpack-dev-server@6.1.0)(webpack@5.112.2)
-      url-loader: 4.1.1(cssnano@5.1.12(postcss@8.5.26))(esbuild@0.27.7)(file-loader@6.2.0(cssnano@5.1.12(postcss@8.5.26))(esbuild@0.27.7)(postcss@8.5.26)(webpack-cli@5.1.4)(webpack-dev-server@6.1.0)(webpack@5.112.2))(postcss@8.5.26)(webpack-cli@5.1.4)(webpack-dev-server@6.1.0)(webpack@5.112.2)
-      webpack: 5.112.2(@swc/core@1.15.24)(clean-css@5.3.3)(cssnano@6.1.2(postcss@8.5.33))(csso@5.0.5)(esbuild@0.27.7)(html-minifier-terser@6.1.0)(postcss@8.5.33)(svgo@3.3.5)(uglify-js@3.19.3)(webpack-cli@5.1.4)(webpack-dev-server@6.1.0)
-      webpack-bundle-analyzer: 4.9.1
-      webpack-cli: 5.1.4(cssnano@5.1.12(postcss@8.5.26))(esbuild@0.27.7)(postcss@8.5.26)(webpack-bundle-analyzer@4.9.1)(webpack-dev-server@6.1.0)(webpack@5.112.2)
-      webpack-dev-server: 6.1.0(cssnano@5.1.12(postcss@8.5.26))(esbuild@0.27.7)(postcss@8.5.26)(supports-color@10.2.2)(webpack-cli@5.1.4)(webpack@5.112.2)
-    optionalDependencies:
-      '@playwright/test': 1.63.0
-      '@wordpress/env': 12.0.0(@types/node@24.12.2)(supports-color@10.2.2)
-      jest: 30.5.2(@types/node@24.12.2)(babel-plugin-macros@3.1.0)(node-notifier@8.0.2)(supports-color@10.2.2)(ts-node@10.9.2(@swc/core@1.15.24)(@types/node@24.12.2)(typescript@5.7.3))
-    transitivePeerDependencies:
-      - '@minify-html/node'
-      - '@napi-rs/image'
-      - '@rspack/core'
-      - '@swc/core'
-      - '@swc/css'
-      - '@swc/html'
-      - '@types/eslint'
-      - '@types/node'
-      - '@types/react'
-      - '@types/react-dom'
-      - '@types/webpack'
-      - '@typescript-eslint/eslint-plugin'
-      - '@typescript-eslint/parser'
-      - '@typescript/native'
-      - '@webpack-cli/generators'
-      - '@wordpress/theme'
-      - ajv
-      - bufferutil
-      - clean-css
-      - cssnano
-      - csso
-      - esbuild
-      - eslint-import-resolver-typescript
-      - eslint-import-resolver-webpack
-      - eslint-plugin-import
-      - eslint-plugin-import-x
-      - file-loader
-      - html-minifier-terser
-      - imagemin
-      - jiti
-      - lightningcss
-      - node-sass
-      - postcss
-      - proxy-agent
-      - rollup
-      - sass-embedded
-      - sharp
-      - sockjs-client
-      - supports-color
-      - svgo
-      - type-fest
-      - typescript
-      - uglify-js
-      - utf-8-validate
-      - webpack
-      - webpack-cli
-      - webpack-dev-server
-      - webpack-hot-middleware
-      - webpack-plugin-serve
-      - yauzl
-
   '@wordpress/server-side-render@4.35.0(@emotion/is-prop-valid@1.4.0)(@types/react@18.3.28)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(supports-color@10.2.2)':
     dependencies:
       '@babel/runtime': 7.29.10
@@ -36043,22 +36055,6 @@ snapshots:
       - react-dom
       - vite
 
-  '@wordpress/stylelint-config@27.2.0(@wordpress/theme@0.17.0(@types/react-dom@18.3.7(@types/react@18.3.28))(@types/react@18.3.28)(esbuild@0.27.7)(postcss@8.5.26)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(stylelint@16.26.1(supports-color@10.2.2)(typescript@5.7.3)))(esbuild@0.27.7)(postcss@8.5.33)(stylelint-scss@7.4.0(stylelint@17.16.0(supports-color@10.2.2)(typescript@5.7.3)))(stylelint@17.16.0(supports-color@10.2.2)(typescript@5.7.3))':
-    dependencies:
-      '@stylistic/stylelint-plugin': 5.3.1(stylelint@17.16.0(supports-color@10.2.2)(typescript@5.7.3))
-      '@wordpress/theme-build-tools': 1.1.0(@wordpress/theme@0.17.0(@types/react-dom@18.3.7(@types/react@18.3.28))(@types/react@18.3.28)(esbuild@0.27.7)(postcss@8.5.26)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(stylelint@16.26.1(supports-color@10.2.2)(typescript@5.7.3)))(esbuild@0.27.7)(postcss@8.5.33)(stylelint@17.16.0(supports-color@10.2.2)(typescript@5.7.3))
-      stylelint: 17.16.0(supports-color@10.2.2)(typescript@5.7.3)
-      stylelint-config-recommended: 18.0.0(stylelint@17.16.0(supports-color@10.2.2)(typescript@5.7.3))
-      stylelint-config-recommended-scss: 17.0.1(postcss@8.5.33)(stylelint@17.16.0(supports-color@10.2.2)(typescript@5.7.3))
-      stylelint-scss: 7.4.0(stylelint@17.16.0(supports-color@10.2.2)(typescript@5.7.3))
-    optionalDependencies:
-      '@wordpress/theme': 0.17.0(@types/react-dom@18.3.7(@types/react@18.3.28))(@types/react@18.3.28)(esbuild@0.27.7)(postcss@8.5.26)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(stylelint@16.26.1(supports-color@10.2.2)(typescript@5.7.3))
-    transitivePeerDependencies:
-      - esbuild
-      - lightningcss
-      - postcss
-      - vite
-
   '@wordpress/stylelint-config@27.2.0(@wordpress/theme@5.1.0(@types/react-dom@18.3.7(@types/react@18.3.28))(@types/react@18.3.28)(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(esbuild@0.27.7)(postcss@8.5.33)(stylelint-scss@7.4.0(stylelint@17.16.0(supports-color@10.2.2)(typescript@5.7.3)))(stylelint@17.16.0(supports-color@10.2.2)(typescript@5.7.3))':
     dependencies:
       '@stylistic/stylelint-plugin': 5.3.1(stylelint@17.16.0(supports-color@10.2.2)(typescript@5.7.3))
@@ -36168,7 +36164,7 @@ snapshots:
       y-protocols: 1.0.7(yjs@13.6.30)
       yjs: 13.6.30
 
-  '@wordpress/theme-build-tools@1.1.0(@wordpress/theme@0.17.0(@types/react-dom@18.3.7(@types/react@18.3.28))(@types/react@18.3.28)(esbuild@0.27.7)(postcss@8.5.26)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(stylelint@16.26.1(supports-color@10.2.2)(typescript@5.7.3)))(esbuild@0.27.7)(postcss@8.5.33)(stylelint@17.16.0(supports-color@10.2.2)(typescript@5.7.3))':
+  '@wordpress/theme-build-tools@1.1.0(@wordpress/theme@5.1.0(@types/react-dom@18.3.7(@types/react@18.3.28))(@types/react@18.3.28)(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(esbuild@0.27.7)(postcss@8.5.26)(stylelint@16.26.1(supports-color@10.2.2)(typescript@5.7.3))':
     dependencies:
       '@babel/parser': 7.29.8
       '@babel/types': 7.29.8
@@ -36177,10 +36173,24 @@ snapshots:
       magic-string: 0.30.21
       postcss-value-parser: 4.2.0
     optionalDependencies:
-      '@wordpress/theme': 0.17.0(@types/react-dom@18.3.7(@types/react@18.3.28))(@types/react@18.3.28)(esbuild@0.27.7)(postcss@8.5.26)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(stylelint@16.26.1(supports-color@10.2.2)(typescript@5.7.3))
+      '@wordpress/theme': 5.1.0(@types/react-dom@18.3.7(@types/react@18.3.28))(@types/react@18.3.28)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      esbuild: 0.27.7
+      postcss: 8.5.26
+      stylelint: 16.26.1(supports-color@10.2.2)(typescript@5.7.3)
+
+  '@wordpress/theme-build-tools@1.1.0(@wordpress/theme@5.1.0(@types/react-dom@18.3.7(@types/react@18.3.28))(@types/react@18.3.28)(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(esbuild@0.27.7)(postcss@8.5.33)(stylelint@16.26.1(supports-color@10.2.2)(typescript@5.7.3))':
+    dependencies:
+      '@babel/parser': 7.29.8
+      '@babel/types': 7.29.8
+      '@jridgewell/remapping': 2.3.5
+      '@jridgewell/trace-mapping': 0.3.31
+      magic-string: 0.30.21
+      postcss-value-parser: 4.2.0
+    optionalDependencies:
+      '@wordpress/theme': 5.1.0(@types/react-dom@18.3.7(@types/react@18.3.28))(@types/react@18.3.28)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       esbuild: 0.27.7
       postcss: 8.5.33
-      stylelint: 17.16.0(supports-color@10.2.2)(typescript@5.7.3)
+      stylelint: 16.26.1(supports-color@10.2.2)(typescript@5.7.3)
 
   '@wordpress/theme-build-tools@1.1.0(@wordpress/theme@5.1.0(@types/react-dom@18.3.7(@types/react@18.3.28))(@types/react@18.3.28)(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(esbuild@0.27.7)(postcss@8.5.33)(stylelint@17.16.0(supports-color@10.2.2)(typescript@5.7.3))':
     dependencies:
@@ -36195,6 +36205,20 @@ snapshots:
       esbuild: 0.27.7
       postcss: 8.5.33
       stylelint: 17.16.0(supports-color@10.2.2)(typescript@5.7.3)
+
+  '@wordpress/theme-build-tools@1.1.0(@wordpress/theme@5.1.0(@types/react-dom@18.3.7(@types/react@18.3.28))(@types/react@18.3.28)(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(esbuild@0.28.2)(postcss@8.5.33)(stylelint@16.26.1(supports-color@10.2.2)(typescript@5.7.3))':
+    dependencies:
+      '@babel/parser': 7.29.8
+      '@babel/types': 7.29.8
+      '@jridgewell/remapping': 2.3.5
+      '@jridgewell/trace-mapping': 0.3.31
+      magic-string: 0.30.21
+      postcss-value-parser: 4.2.0
+    optionalDependencies:
+      '@wordpress/theme': 5.1.0(@types/react-dom@18.3.7(@types/react@18.3.28))(@types/react@18.3.28)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      esbuild: 0.28.2
+      postcss: 8.5.33
+      stylelint: 16.26.1(supports-color@10.2.2)(typescript@5.7.3)
 
   '@wordpress/theme-build-tools@1.1.0(@wordpress/theme@5.1.0(@types/react-dom@18.3.7(@types/react@18.3.28))(@types/react@18.3.28)(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(esbuild@0.28.2)(postcss@8.5.33)(stylelint@17.16.0(supports-color@10.2.2)(typescript@5.7.3))':
     dependencies:

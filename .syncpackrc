@@ -153,6 +153,7 @@
 				"@wordpress/postcss-plugins-preset",
 				"@wordpress/prettier-config",
 				"@wordpress/scripts",
+				"@wordpress/theme-build-tools",
 				"axios",
 				"babel-jest",
 				"babel-loader",

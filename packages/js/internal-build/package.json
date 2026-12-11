@@ -60,6 +60,7 @@
 		"@wordpress/base-styles": "catalog:wp-bundled",
 		"@wordpress/postcss-plugins-preset": "catalog:tooling",
 		"@wordpress/theme": "catalog:wp-bundled",
+		"@wordpress/theme-build-tools": "catalog:tooling",
 		"chokidar": "^3.6.0",
 		"css-loader": "catalog:tooling",
 		"esbuild": "^0.28.1",

@@ -8,7 +8,7 @@ const postcssPlugins = require( '@wordpress/postcss-plugins-preset' );
 // ESM-only; Node's require( esm ) returns the module namespace.
 const {
 	default: dsTokenFallbacks,
-} = require( '@wordpress/theme/postcss-plugins/postcss-ds-token-fallbacks' );
+} = require( '@wordpress/theme-build-tools/postcss-plugins/postcss-ds-token-fallbacks' );
 const StyleAssetPlugin = require( './style-asset-plugin.cjs' );
 const WebpackRTLPlugin = require( './webpack-rtl-plugin.cjs' );
 
