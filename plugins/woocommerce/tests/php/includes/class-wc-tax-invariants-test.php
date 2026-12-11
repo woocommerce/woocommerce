@@ -55,6 +55,7 @@ class WC_Tax_Invariants_Test extends WC_Unit_Test_Case {
 		'INV-IDEMPOTENT'     => 'Recalculating an order a second time changes nothing.',
 		'INV-ADMIN'          => 'An order created on the order screen has the same amounts as the cart.',
 		'INV-REST'           => 'An order created through the REST API has the same amounts as the cart.',
+		'INV-REFUND'         => 'Refunding a line one unit at a time, as the order screen does, refunds the line price exactly.',
 		'INV-QTY'            => 'A quantity change on the order screen gives the same amounts as the cart at that quantity.',
 		'INV-MOVE'           => 'An address change on the order screen gives the same amounts as a cart for that address.',
 		'INV-MOVE-BACK'      => 'Moving an order to another country and back gives the amounts it had.',
@@ -102,6 +103,7 @@ class WC_Tax_Invariants_Test extends WC_Unit_Test_Case {
 		'INV-DISCOUNT-SUM'   => 'incl-line',
 		'INV-ADMIN'          => 'incl-line-cart-coupon-order',
 		'INV-REST'           => 'incl-line-cart-coupon-order',
+		'INV-REFUND'         => 'incl-line',
 	);
 
 	/**
@@ -357,6 +359,7 @@ class WC_Tax_Invariants_Test extends WC_Unit_Test_Case {
 		$qty_id      = $no_coupon ? $this->create_checkout_order( $country ) : 0;
 		$move_id     = $no_coupon ? $this->create_checkout_order( $country ) : 0;
 		$block_id    = ( new OrderController() )->create_order_from_cart()->get_id();
+		$refund_id   = $this->create_checkout_order( $country );
 
 		$checkout = $this->snapshot_order( $checkout_id );
 		$this->check_snapshot( 'checkout', $checkout, $scenario, $country );
@@ -391,9 +394,96 @@ class WC_Tax_Invariants_Test extends WC_Unit_Test_Case {
 		$this->check_snapshot( 'rest', $rest, $scenario, $country );
 		$this->compare( 'INV-REST', 'rest', $cart, $rest );
 
+		$this->run_unit_refunds( $refund_id );
+
 		if ( $no_coupon ) {
 			$this->run_quantity_change( $scenario, $qty_id );
 			$this->run_address_change( $scenario, $move_id );
+		}
+	}
+
+	/**
+	 * Refund each product line one unit at a time, with the amounts the order screen sends.
+	 *
+	 * The order screen (meta-boxes-order.js, refund_quantity_changed) refunds each part of a line as the share of all
+	 * units refunded so far less the share of those already refunded, in whole minor units. With prices including tax
+	 * and a whole line price, the price before tax is the share of the line price less the tax shares. The refund amount
+	 * is the sum of the fields, each rounded to the price decimals unless tax is rounded at subtotal level (input_changed).
+	 *
+	 * An order with a negative fee is skipped: the fee lowers the order total, so refunding every line in full asks for
+	 * more than the order has left, and WooCommerce rightly refuses.
+	 *
+	 * @param int $order_id Checkout order ID.
+	 */
+	private function run_unit_refunds( int $order_id ): void {
+		$order = wc_get_order( $order_id );
+
+		foreach ( $order->get_fees() as $fee ) {
+			if ( 0 > (float) $fee->get_total() ) {
+				return;
+			}
+		}
+
+		$decimals     = wc_get_price_decimals();
+		$precision    = wc_get_rounding_precision();
+		$per_line     = 'yes' !== get_option( 'woocommerce_tax_round_at_subtotal' );
+		$money_power  = 10 ** $decimals;
+		$tax_power    = $per_line ? $money_power : 10 ** $precision;
+		$includes_tax = $order->get_prices_include_tax();
+		$js_round     = fn( float $value ): float => floor( $value + 0.5 ); // JavaScript's Math.round().
+		$round_tax    = 2 === wc_get_tax_rounding_mode() ? fn( float $value ): float => ceil( $value - 0.5 ) : $js_round;
+
+		foreach ( $order->get_items() as $item_id => $item ) {
+			$quantity   = (int) $item->get_quantity();
+			$line_total = (float) $item->get_total();
+			$taxes      = (array) ( $item->get_taxes()['total'] ?? array() );
+			$refunded   = 0;
+
+			for ( $unit = 1; $unit <= $quantity; $unit++ ) {
+				$done  = $unit - 1;
+				$share = function ( float $amount, int $power, callable $round ) use ( $done, $quantity, $js_round ): float {
+					$units = $round( round( $amount * $power, 4 ) );
+
+					return ( $js_round( $units * ( $done + 1 ) / $quantity ) - $js_round( $units * $done / $quantity ) ) / $power;
+				};
+
+				$unit_taxes = array_map( fn( $tax ) => 0 < (float) $tax ? $share( (float) $tax, $tax_power, $round_tax ) : 0.0, $taxes );
+				$line_price = $line_total + NumberUtil::array_sum( $taxes );
+				$is_whole   = abs( round( $line_price * $money_power, 4 ) - round( $line_price * $money_power ) ) < 0.00001;
+				$net        = $includes_tax && $is_whole
+					? $share( $line_price, $money_power, $js_round ) - array_sum( $unit_taxes )
+					: $share( $line_total, $tax_power, $js_round );
+				$net        = round( $net, $precision );
+				$fields     = array_merge( array( $net ), array_values( $unit_taxes ) );
+				$amount     = round( array_sum( array_map( fn( $field ) => $per_line ? round( $field, $decimals ) : $field, $fields ) ), $decimals );
+
+				$refund = wc_create_refund(
+					array(
+						'order_id'   => $order_id,
+						'amount'     => wc_format_decimal( $amount, $decimals ),
+						'line_items' => array(
+							$item_id => array(
+								'qty'          => 1,
+								'refund_total' => $net,
+								'refund_tax'   => $unit_taxes,
+							),
+						),
+					)
+				);
+
+				if ( is_wp_error( $refund ) ) {
+					$this->violation( 'INV-REFUND', "refund line $item_id", "unit $unit of $quantity rejected: " . $refund->get_error_message() );
+					continue 2;
+				}
+
+				$refunded += $this->to_minor( $amount );
+			}
+
+			$price = $this->to_minor( $line_total + NumberUtil::array_sum( $taxes ) );
+
+			if ( $refunded !== $price ) {
+				$this->violation( 'INV-REFUND', "refund line $item_id", 'refunded ' . $this->format_minor( $refunded ) . ' ≠ line price ' . $this->format_minor( $price ) . " ($quantity units)" );
+			}
 		}
 	}
 
