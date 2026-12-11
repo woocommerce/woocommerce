@@ -64,7 +64,7 @@ class Patterns extends AbstractRoute {
 	/**
 	 * Fetch a single pattern from the PTK to ensure the API is available.
 	 *
-	 * @param \WP_REST_Request $request Request object.
+	 * @param \WP_REST_Request<array<string, mixed>> $request Request object.
 	 *
 	 * @return \WP_REST_Response|\WP_Error
 	 */
@@ -79,7 +79,7 @@ class Patterns extends AbstractRoute {
 	/**
 	 * Fetch the patterns from the PTK and update the transient.
 	 *
-	 * @param \WP_REST_Request $request Request object.
+	 * @param \WP_REST_Request<array<string, mixed>> $request Request object.
 	 *
 	 * @return \WP_REST_Response|\WP_Error
 	 */
