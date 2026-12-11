@@ -23,7 +23,8 @@ class PTKPatternsStore {
 	 *
 	 * @param PTKClient $ptk_client An instance of PatternsToolkit.
 	 */
-	public function __construct( PTKClient $ptk_client ) { // @phpstan-ignore constructor.unusedParameter (kept for backward compatibility)
+	public function __construct( PTKClient $ptk_client ) { // @phpstan-ignore constructor.unusedParameter
+		// Deprecated stub — parameter kept for backward compatibility.
 	}
 
 	/**

@@ -64617,6 +64617,18 @@ parameters:
 			path: src/StoreApi/Routes/V1/ProductAttributes.php
 
 		-
+			message: '#^Method Automattic\\WooCommerce\\StoreApi\\Routes\\V1\\Patterns\:\:get_route_post_response\(\) has parameter \$request with generic class WP_REST_Request but does not specify its types\: T$#'
+			identifier: missingType.generics
+			count: 1
+			path: src/StoreApi/Routes/V1/Patterns.php
+
+		-
+			message: '#^Method Automattic\\WooCommerce\\StoreApi\\Routes\\V1\\Patterns\:\:get_route_response\(\) has parameter \$request with generic class WP_REST_Request but does not specify its types\: T$#'
+			identifier: missingType.generics
+			count: 1
+			path: src/StoreApi/Routes/V1/Patterns.php
+
+		-
 			message: '#^Method Automattic\\WooCommerce\\StoreApi\\Routes\\V1\\ProductAttributesById\:\:get_route_response\(\) has parameter \$request with generic class WP_REST_Request but does not specify its types\: T$#'
 			identifier: missingType.generics
 			count: 1
