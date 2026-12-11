@@ -22,6 +22,7 @@ The fulfillment system is built with several key components working together to 
 - **FulfillmentUtils**: Static helpers for the provider registry, the status vocabularies, provider display labels, and tracking number validation.
 - **FulfillmentsSettings**: Handles WooCommerce settings integration including auto-fulfill options and the shipping providers admin page.
 - **OrderFulfillmentsRestController**: REST API endpoints for v3 order-scoped routes, allowing client access to fulfillments under the `/wp-json/wc/v3/orders/{order_id}/fulfillments` namespace. See the [order fulfillments REST API reference](/docs/apis/rest-api/v3/order-fulfillments) for endpoints, request bodies, and error responses.
+- **FulfillmentsCsvImporter**: Reads a CSV file of tracking data and creates or updates fulfillments row by row. The import wizard on the orders list and the `/wp-json/wc/v3/fulfillments/import` endpoints use it. See [CSV import](./csv-import.md).
 
 ### Frontend components
 
@@ -403,6 +404,10 @@ When working with the fulfillments feature, follow these guidelines to ensure ro
 ## Hooks
 
 Use the [hooks reference](./hooks.md) for lifecycle filters, notification actions, provider filters, and email template hooks.
+
+## CSV import
+
+Merchants can add tracking numbers to many orders at once by uploading a CSV file on the orders list. See [Order fulfillments CSV import](./csv-import.md) for the file format, the columns, and how each row is imported.
 
 ## Shipping providers and tracking lookups
 
