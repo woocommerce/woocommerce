@@ -336,6 +336,7 @@ final class OrderUtil {
 	 * `woocommerce_order_received_verify_known_shoppers` filter returns false, and for a guest order that is within the
 	 * grace period, is the session's checkout draft, has no billing email, is viewed by a user who can `read_private_shop_orders`,
 	 * or when `woocommerce_order_email_verification_required` returns false. It does not check an email address that a guest submitted.
+	 * A logged out visitor gets the guest order rules for the order that created a new account, until the shopper sets a password.
 	 *
 	 * @since 11.5.0
 	 *
@@ -351,9 +352,10 @@ final class OrderUtil {
 	 * Whether a guest can unlock the order details on the order received page by entering the billing email address.
 	 *
 	 * Pass the order key from the request, never the key stored on the order. With a matching key, this is true for a
-	 * guest order that has a billing email, while guest checkout is on. When this and
-	 * {@see self::current_user_can_view_order()} are both false, the order details stay hidden. For an order that
-	 * belongs to a customer, the visitor must log in. Use it when custom code sends logged out visitors to a login page.
+	 * guest order that has a billing email, while guest checkout is on. It is also true for the order that created a new
+	 * account, until the shopper sets a password, even when guest checkout is off. When this and
+	 * {@see self::current_user_can_view_order()} are both false, the order details stay hidden. For other orders that
+	 * belong to a customer, the visitor must log in. Use it when custom code sends logged out visitors to a login page.
 	 *
 	 * @since 11.5.0
 	 *
