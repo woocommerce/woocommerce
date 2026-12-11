@@ -5,6 +5,7 @@
 
 namespace Automattic\WooCommerce\Internal\Admin\Onboarding;
 
+use Automattic\Jetpack\Constants;
 use Automattic\WooCommerce\Admin\PageController;
 use Automattic\WooCommerce\Admin\WCAdminHelper;
 use Automattic\WooCommerce\Internal\Admin\Onboarding\OnboardingProfile;
@@ -171,7 +172,7 @@ class OnboardingSetupWizard {
 
 			// On these pages, or during these events, postpone the redirect.
 			// phpcs:ignore WordPress.WP.Capabilities.Unknown
-			if ( wp_doing_ajax() || is_network_admin() || ! current_user_can( 'manage_woocommerce' ) ) {
+			if ( wp_doing_ajax() || Constants::is_true( 'WP_CLI' ) || is_network_admin() || ! current_user_can( 'manage_woocommerce' ) ) {
 				$do_redirect = false;
 			}
 
@@ -188,8 +189,10 @@ class OnboardingSetupWizard {
 
 			if ( $do_redirect ) {
 				delete_transient( '_wc_activation_redirect' );
-				wp_safe_redirect( wc_admin_url() );
-				exit;
+				// The redirect can be cancelled through the `wp_redirect` filter, in which case the request should go on.
+				if ( wp_safe_redirect( wc_admin_url() ) ) {
+					exit;
+				}
 			}
 		}
 	}

@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Stop WP-CLI commands from ending without running when they follow the activation of WooCommerce on a new store.
