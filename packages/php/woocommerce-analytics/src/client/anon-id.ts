@@ -24,7 +24,7 @@ function writeAnonId( value: string ): void {
 /**
  * Whether the Lax rewrite already ran, or cannot be remembered and so should not run.
  */
-function isRewrittenAsLax(): boolean {
+function shouldSkipLaxRewrite(): boolean {
 	try {
 		return window.localStorage.getItem( LAX_MARKER_KEY ) !== null;
 	} catch {
@@ -58,7 +58,12 @@ export function maybeSetAnonId(): void {
 		return;
 	}
 
-	if ( isRewrittenAsLax() || ! markRewrittenAsLax() ) {
+	// WooCommerce's admin `tk_ai` (`woo:`) is a session cookie with no SameSite. Links already send it, and a rewrite would keep it a year.
+	if (
+		/^woo(:|%3A)/i.test( anonId ) ||
+		shouldSkipLaxRewrite() ||
+		! markRewrittenAsLax()
+	) {
 		return;
 	}
 

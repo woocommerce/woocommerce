@@ -20,6 +20,9 @@ import {
 import { LAX_MARKER_KEY, maybeSetAnonId } from '../anon-id';
 
 const EXPIRED = 'path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT';
+// Far ahead: jsdom expires cookies by the real clock, so a past date would drop them.
+const NOW = Date.parse( '2099-03-01T12:00:00Z' );
+const IN_ONE_YEAR = 'expires=Mon, 01 Mar 2100 12:00:00 GMT';
 
 const anonIdCookies = () =>
 	document.cookie
@@ -31,6 +34,7 @@ describe( 'maybeSetAnonId', () => {
 
 	beforeEach( () => {
 		setCookie = jest.spyOn( Document.prototype, 'cookie', 'set' );
+		jest.spyOn( Date, 'now' ).mockReturnValue( NOW );
 	} );
 
 	afterEach( () => {
@@ -47,7 +51,9 @@ describe( 'maybeSetAnonId', () => {
 		expect( anonIdCookies() ).toHaveLength( 1 );
 		expect( setCookie ).toHaveBeenCalledWith(
 			expect.stringMatching(
-				/^tk_ai=[^;]+; path=\/; secure; samesite=lax; expires=/
+				new RegExp(
+					`^tk_ai=[^;]+; path=/; secure; samesite=lax; ${ IN_ONE_YEAR }$`
+				)
 			)
 		);
 		expect( window.localStorage.getItem( LAX_MARKER_KEY ) ).not.toBeNull();
@@ -62,11 +68,19 @@ describe( 'maybeSetAnonId', () => {
 
 		expect( setCookie ).toHaveBeenCalledTimes( 1 );
 		expect( setCookie ).toHaveBeenCalledWith(
-			expect.stringMatching(
-				/^tk_ai=existing; path=\/; secure; samesite=lax; expires=/
-			)
+			`tk_ai=existing; path=/; secure; samesite=lax; ${ IN_ONE_YEAR }`
 		);
 		expect( anonIdCookies() ).toEqual( [ 'tk_ai=existing' ] );
+	} );
+
+	it( 'leaves the session visitor ID WooCommerce sets in the admin as is', () => {
+		document.cookie = 'tk_ai=woo%3Aabc; path=/';
+		setCookie.mockClear();
+
+		maybeSetAnonId();
+
+		expect( setCookie ).not.toHaveBeenCalled();
+		expect( anonIdCookies() ).toEqual( [ 'tk_ai=woo%3Aabc' ] );
 	} );
 
 	it( 'leaves a visitor ID s.js wrote on the parent domain as the only one', () => {
