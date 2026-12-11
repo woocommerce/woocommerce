@@ -108,6 +108,17 @@ class WC_REST_System_Status_V2_Controller_Test extends WC_REST_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should report the latest theme version as the string '0' when WordPress.org can't tell it.
+	 */
+	public function test_get_theme_info_reports_an_unknown_latest_theme_version_as_the_string_zero(): void {
+		add_filter( 'themes_api', fn() => new WP_Error( 'themes_api_failed', 'An unexpected error occurred.' ) );
+
+		$theme_info = $this->sut->get_theme_info();
+
+		$this->assertSame( '0', $theme_info['version_latest'], 'An unknown latest version keeps the "0" sentinel, as a string as the schema says' );
+	}
+
+	/**
 	 * @testdox Should return tax settings used for troubleshooting.
 	 */
 	public function test_get_settings_returns_tax_settings(): void {

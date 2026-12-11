@@ -1,8 +1,7 @@
 /**
  * External dependencies
  */
-import { render, screen, waitFor } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import {
 	createBlock,
 	getCategories,
@@ -31,6 +30,7 @@ import ProductCollectionContent from '../edit/product-collection-content';
 import DefaultQueryOrderByControl from '../edit/inspector-controls/order-by-control/default-query-order-by-control';
 import {
 	DEFAULT_ATTRIBUTES,
+	DEFAULT_CAROUSEL_COLUMNS,
 	DEFAULT_QUERY,
 	PRODUCT_COLLECTION_BLOCK_NAME,
 } from '../constants';
@@ -184,24 +184,69 @@ describe( 'Product Collection editor contracts', () => {
 		}
 	);
 
+	it( 'omits column settings from the saved Stack markup', () => {
+		const block = createBlock( PRODUCT_COLLECTION_BLOCK_NAME, {
+			displayLayout: sanitizeDisplayLayout( {
+				type: LayoutOptions.STACK,
+				columns: 4,
+				shrinkColumns: true,
+			} ),
+		} );
+		const serialized = serialize( block );
+
+		expect( serialized ).toContain(
+			`"displayLayout":${ JSON.stringify( {
+				type: LayoutOptions.STACK,
+			} ) }`
+		);
+	} );
+
 	it.each( [
 		{
-			layout: LayoutOptions.STACK,
-			saved: { type: LayoutOptions.STACK },
+			caseName: 'the default carousel column count',
+			input: {
+				type: LayoutOptions.CAROUSEL,
+				columns: 4,
+				shrinkColumns: true,
+			},
+			saved: {
+				type: LayoutOptions.CAROUSEL,
+				carouselColumns: DEFAULT_CAROUSEL_COLUMNS,
+				shrinkColumns: true,
+			},
 		},
 		{
-			layout: LayoutOptions.CAROUSEL,
-			saved: { type: LayoutOptions.CAROUSEL },
+			caseName: 'an explicit carousel column count',
+			input: {
+				type: LayoutOptions.CAROUSEL,
+				columns: 4,
+				carouselColumns: 3,
+				shrinkColumns: false,
+			},
+			saved: {
+				type: LayoutOptions.CAROUSEL,
+				carouselColumns: 3,
+				shrinkColumns: false,
+			},
+		},
+		{
+			caseName: 'a carousel column count above the maximum',
+			input: {
+				type: LayoutOptions.CAROUSEL,
+				carouselColumns: 8,
+				shrinkColumns: false,
+			},
+			saved: {
+				type: LayoutOptions.CAROUSEL,
+				carouselColumns: DEFAULT_CAROUSEL_COLUMNS,
+				shrinkColumns: false,
+			},
 		},
 	] )(
-		'omits column settings from the saved $layout markup',
-		( { layout, saved } ) => {
+		'saves $caseName and drops grid columns from the Carousel markup',
+		( { input, saved } ) => {
 			const block = createBlock( PRODUCT_COLLECTION_BLOCK_NAME, {
-				displayLayout: sanitizeDisplayLayout( {
-					type: layout,
-					columns: 4,
-					shrinkColumns: true,
-				} ),
+				displayLayout: sanitizeDisplayLayout( input ),
 			} );
 			const serialized = serialize( block );
 
@@ -418,8 +463,7 @@ describe( 'generic archive previews', () => {
 } );
 
 describe( 'default catalog order control', () => {
-	it( 'writes the selected default order to the site entity', async () => {
-		const user = userEvent.setup();
+	it( 'writes the selected default order to the site entity', () => {
 		const coreSelectors = select( coreStore );
 		const coreActions = dispatch( coreStore );
 		const getEditedEntityRecord = jest
@@ -438,11 +482,11 @@ describe( 'default catalog order control', () => {
 					trackInteraction={ trackInteraction }
 				/>
 			);
-			await user.selectOptions(
+			fireEvent.change(
 				screen.getByRole( 'combobox', {
 					name: 'Default sort by',
 				} ),
-				'price-desc'
+				{ target: { value: 'price-desc' } }
 			);
 
 			expect( editEntityRecord ).toHaveBeenCalledWith(

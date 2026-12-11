@@ -10,6 +10,7 @@ import { afterEach, describe, expect, it, jest } from '@jest/globals';
 /**
  * Internal dependencies
  */
+import { LAX_MARKER_KEY } from '../anon-id';
 import { clearTrackingCookies } from '../tracking-cookies';
 
 const TRACKING_COOKIE_NAMES = [ 'tk_or', 'tk_lr', 'tk_r3d', 'tk_ai', 'tk_aip', 'tk_qs' ];
@@ -54,6 +55,14 @@ describe( 'clearTrackingCookies', () => {
 
 		expect( setCookie ).toHaveBeenCalledWith( 'tk_ai=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT' );
 		setCookie.mockRestore();
+	} );
+
+	it( 'forgets the visitor ID rewrite, even with no cookie left to expire', () => {
+		window.localStorage.setItem( LAX_MARKER_KEY, '1' );
+
+		clearTrackingCookies();
+
+		expect( window.localStorage.getItem( LAX_MARKER_KEY ) ).toBeNull();
 	} );
 
 	it( 'leaves other cookies alone', () => {

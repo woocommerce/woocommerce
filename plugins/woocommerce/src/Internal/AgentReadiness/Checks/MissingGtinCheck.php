@@ -47,7 +47,7 @@ class MissingGtinCheck extends AbstractReadinessCheck {
 	 * What to do about it.
 	 */
 	public function fix(): string {
-		return __( 'Add the GTIN (UPC, EAN or ISBN) from the packaging or supplier to the product, or to each variation of a variable product; never make one up.', 'woocommerce' );
+		return __( 'Add the GTIN (UPC, EAN or ISBN) from the packaging or supplier to the product, or to each variation of a variable product; never make one up. Products the store makes itself don\'t need one; GS1 issues GTINs to stores that want them.', 'woocommerce' );
 	}
 
 	/**
@@ -93,7 +93,7 @@ class MissingGtinCheck extends AbstractReadinessCheck {
 	 * @param \WC_Product $item Product or variation.
 	 */
 	private static function lacks_gtin( \WC_Product $item ): bool {
-		return ProductFields::needs_identifiers( $item ) && '' === ProductFields::normalise_gtin( (string) $item->get_global_unique_id() );
+		return ProductFields::needs_identifiers( $item ) && '' === ProductFields::gtin( $item );
 	}
 
 	/**

@@ -122,6 +122,10 @@ class ProductCreate extends ActionableAbility {
 					array( 'status' => 400 )
 				);
 			}
+			$error = self::recheck_product_permission( $parent, 'edit' );
+			if ( $error ) {
+				return $error;
+			}
 			$this->variation_parent = $parent;
 			return self::get_new_variation( $parent );
 		}
@@ -230,9 +234,7 @@ class ProductCreate extends ActionableAbility {
 			return true;
 		}
 
-		$parent_id = $input['parent_id'] ?? 0;
-
-		return $parent_id > 0 && wc_rest_check_post_permissions( 'product', 'edit', $parent_id );
+		return self::check_product_permission( $input['parent_id'] ?? 0, 'edit' );
 	}
 
 	/**
