@@ -117,7 +117,7 @@ class ProductAttributeTemplate extends AbstractTemplateWithFallback {
 	 * @return \WP_Block_Template|null
 	 */
 	public function handle_get_block_file_template( $template, $id, $template_type ) {
-		if ( 'wp_template' !== $template_type || ! is_string( $id ) || ! $template instanceof \WP_Block_Template ) {
+		if ( $this->resolving_fallback || 'wp_template' !== $template_type || ! is_string( $id ) || ! $template instanceof \WP_Block_Template ) {
 			return $template;
 		}
 
