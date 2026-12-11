@@ -42,7 +42,7 @@ final class WooCommerce {
 	 *
 	 * @var string
 	 */
-	public $version = '9.8.5';
+	public $version = '9.8.6';
 
 	/**
 	 * WooCommerce Schema version.
