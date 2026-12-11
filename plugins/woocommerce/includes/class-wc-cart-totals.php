@@ -288,15 +288,21 @@ final class WC_Cart_Totals {
 	/**
 	 * Get the tax class inherit shipping is taxed with: standard first, then the order in the tax settings.
 	 *
-	 * Matches how WC_Tax::get_shipping_tax_rates() picks the class from the cart items.
+	 * Matches how WC_Tax::get_shipping_tax_rates() picks the class from the cart items, but reads the items already
+	 * loaded for this calculation instead of the filtered cart contents.
 	 *
 	 * @return string
 	 */
 	private function get_inherit_shipping_tax_class() {
-		$found_classes = array_intersect(
-			array_merge( array( '' ), WC_Tax::get_tax_class_slugs() ),
-			$this->cart->get_cart_item_tax_classes_for_shipping()
-		);
+		$shipping_item_classes = array();
+
+		foreach ( $this->items as $item ) {
+			if ( $item->product instanceof WC_Product && $item->product->is_shipping_taxable() ) {
+				$shipping_item_classes[] = $item->tax_class;
+			}
+		}
+
+		$found_classes = array_intersect( array_merge( array( '' ), WC_Tax::get_tax_class_slugs() ), $shipping_item_classes );
 
 		return $found_classes ? (string) current( $found_classes ) : '';
 	}
