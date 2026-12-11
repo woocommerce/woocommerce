@@ -85,56 +85,132 @@ class Html2Text_Test extends \Email_Editor_Unit_Test {
 	 */
 	public function html_conversion_provider(): array {
 		return array(
-			'horizontal_rule'             => array(
+			'horizontal_rule'                           => array(
 				'Before<hr>After',
 				"Before\n---------------------------------------------------------------\nAfter",
 			),
-			'same_url_link'               => array(
+			'same_url_link'                             => array(
 				'<a href="http://example.com">http://example.com</a>',
 				'http://example.com',
 			),
-			'mailto_link'                 => array(
+			'mailto_link'                               => array(
 				'<a href="mailto:test@example.com">test@example.com</a>',
 				'test@example.com',
 			),
-			'image_without_alt'           => array(
+			'image_without_alt'                         => array(
 				'<img src="image.jpg">',
 				'',
 			),
-			'drop_links_option'           => array(
+			'image_alt_before_inline_text'              => array(
+				'<p><img src="logo.png" alt="Logo"><strong>Welcome</strong></p>',
+				'[Logo] Welcome',
+			),
+			'image_title_before_text'                   => array(
+				'<p><img src="logo.png" alt="Alt" title="Title">Body</p>',
+				'[Title] Body',
+			),
+			'image_empty_alt_before_text'               => array(
+				'<p><img src="logo.png" alt="">Welcome</p>',
+				'Welcome',
+			),
+			'image_alt_at_end_of_line'                  => array(
+				'<p>See <img src="logo.png" alt="Logo"></p>',
+				'See [Logo]',
+			),
+			'image_alt_before_nbsp_spacer'              => array(
+				'<p><img src="logo.png" alt="Logo"><span style="display:block">&nbsp;</span><strong>Welcome</strong></p>',
+				'[Logo] Welcome',
+			),
+			'image_alt_before_space'                    => array(
+				'<p><img src="logo.png" alt="Logo"> Welcome</p>',
+				'[Logo] Welcome',
+			),
+			'image_alt_before_nbsp'                     => array(
+				'<p><img src="logo.png" alt="Logo">&nbsp;Welcome</p>',
+				'[Logo] Welcome',
+			),
+			'image_alt_comment_then_space'              => array(
+				'<p><img src="logo.png" alt="Logo"><!-- note --> Welcome</p>',
+				'[Logo] Welcome',
+			),
+			'image_alt_comment_then_text'               => array(
+				'<p><img src="logo.png" alt="Logo"><!-- note -->Welcome</p>',
+				'[Logo] Welcome',
+			),
+			'image_alt_before_spaced_element'           => array(
+				'<p><img src="logo.png" alt="Logo"><span> Welcome</span></p>',
+				'[Logo] Welcome',
+			),
+			'image_alt_before_nested_spaced_element'    => array(
+				'<p><img src="logo.png" alt="Logo"><strong><em> Welcome</em></strong></p>',
+				'[Logo] Welcome',
+			),
+			'image_alt_before_zwnj_then_space'          => array(
+				'<p><img src="logo.png" alt="Logo">&zwnj; Welcome</p>',
+				'[Logo] Welcome',
+			),
+			'image_alt_before_empty_element_then_space' => array(
+				'<p><img src="logo.png" alt="Logo"><span><!-- note --></span> Welcome</p>',
+				'[Logo] Welcome',
+			),
+			'image_alt_before_nbsp_spacer_then_space'   => array(
+				'<p><img src="logo.png" alt="Logo"><span style="display:block">&nbsp;</span> Welcome</p>',
+				'[Logo] Welcome',
+			),
+			'image_alt_inside_element_before_space'     => array(
+				'<p><span><img src="logo.png" alt="Logo"></span> Welcome</p>',
+				'[Logo] Welcome',
+			),
+			'image_alt_before_link_with_leading_space'  => array(
+				'<p><img src="logo.png" alt="Logo"><a href="https://example.com"> Welcome</a></p>',
+				'[Logo] [Welcome](https://example.com)',
+			),
+			'image_alt_before_script'                   => array(
+				'<p><img src="logo.png" alt="Logo"><script> hidden</script>Welcome</p>',
+				'[Logo] Welcome',
+			),
+			'consecutive_image_alts'                    => array(
+				'<p><img src="a.png" alt="A"><img src="b.png" alt="B"> Welcome</p>',
+				'[A] [B] Welcome',
+			),
+			'nul_in_input_is_dropped'                   => array(
+				"<p>Wel\0come</p>",
+				'Welcome',
+			),
+			'drop_links_option'                         => array(
 				'<a href="http://example.com">Click here</a>',
 				'Click here',
 				array( 'drop_links' => true ),
 			),
-			'bold_unmarked_by_default'    => array(
+			'bold_unmarked_by_default'                  => array(
 				'<p>A <strong>bold</strong> word</p>',
 				'A bold word',
 			),
-			'bold_marked'                 => array(
+			'bold_marked'                               => array(
 				'<p>A <strong>bold</strong> and <b> two words </b>, <strong> </strong>end</p>',
 				'A *bold* and  *two words* , end',
 				array( 'mark_bold' => true ),
 			),
-			'tag_link_target'             => array(
+			'tag_link_target'                           => array(
 				'<a href="#" data-link-href="[woocommerce/store-url]">Shop</a>',
 				'[Shop]([woocommerce/store-url])',
 				array( 'tag_link_targets' => true ),
 			),
-			'tag_link_without_text'       => array(
+			'tag_link_without_text'                     => array(
 				'<a href="#" data-link-href="[woocommerce/store-url]"><img src="logo.png"></a>',
 				'',
 				array( 'tag_link_targets' => true ),
 			),
-			'tag_link_with_title_label'   => array(
+			'tag_link_with_title_label'                 => array(
 				'<a title="Shop" data-link-href="[woocommerce/store-url]"><img src="logo.png"></a>',
 				'[Shop]([woocommerce/store-url])',
 				array( 'tag_link_targets' => true ),
 			),
-			'tag_link_ignored_by_default' => array(
+			'tag_link_ignored_by_default'               => array(
 				'<a href="#" data-link-href="[woocommerce/store-url]">Shop</a> and <a data-link-href="[other/x]">here</a>',
 				'[Shop](#) and here',
 			),
-			'nested_divs_complex'         => array(
+			'nested_divs_complex'                       => array(
 				'<div>Outer<div>Middle<div>Inner</div></div></div>',
 				"Outer\nMiddle\nInner",
 			),

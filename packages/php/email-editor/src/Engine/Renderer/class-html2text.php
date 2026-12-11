@@ -29,6 +29,16 @@ class Html2Text {
 	public const HR_ATTRIBUTE = 'data-email-separator';
 
 	/**
+	 * Marker written after an image's [title]/[alt] token.
+	 *
+	 * Once the document is rendered, it becomes a space when visible text follows
+	 * and is removed otherwise. A NUL byte is used because the text output never
+	 * contains one (convert() strips them from the input) and trim() removes it,
+	 * so it is dropped at the end of a link's text and of a line.
+	 */
+	private const IMAGE_PAD = "\0";
+
+	/**
 	 * Default options for HTML to text conversion
 	 *
 	 * @return array<string, bool|string> Default options array.
@@ -71,6 +81,9 @@ class Html2Text {
 			}
 		}
 
+		// Reserve NUL for IMAGE_PAD. Browsers ignore it in HTML anyway.
+		$html = str_replace( "\0", '', $html );
+
 		$is_office_document = self::is_office_document( $html );
 
 		if ( $is_office_document ) {
@@ -98,7 +111,23 @@ class Html2Text {
 		// Process output for whitespace/newlines.
 		$output = self::process_whitespace_newlines( $output );
 
-		return $output;
+		return self::resolve_image_pads( $output );
+	}
+
+	/**
+	 * Turn each IMAGE_PAD into a space when visible text follows it, and drop the rest.
+	 *
+	 * This is decided on the rendered text, so whitespace the text already has,
+	 * elements that render nothing and link labels that are trimmed are all
+	 * accounted for.
+	 *
+	 * @param string $text The rendered text.
+	 * @return string The text without markers.
+	 */
+	private static function resolve_image_pads( string $text ): string {
+		$result = preg_replace( '/' . preg_quote( self::IMAGE_PAD, '/' ) . '+(?=\S)/u', ' ', $text );
+		$text   = null !== $result ? $result : $text;
+		return str_replace( self::IMAGE_PAD, '', $text );
 	}
 
 	/**
@@ -610,10 +639,12 @@ class Html2Text {
 				break;
 
 			case 'img':
+				// The pad stops the token running into the text after it ("[Logo]Welcome").
+				// It is resolved once the whole document is rendered: see IMAGE_PAD.
 				if ( $node instanceof \DOMElement && $node->getAttribute( 'title' ) ) {
-					$output = '[' . $node->getAttribute( 'title' ) . ']';
+					$output = '[' . $node->getAttribute( 'title' ) . ']' . self::IMAGE_PAD;
 				} elseif ( $node instanceof \DOMElement && $node->getAttribute( 'alt' ) ) {
-					$output = '[' . $node->getAttribute( 'alt' ) . ']';
+					$output = '[' . $node->getAttribute( 'alt' ) . ']' . self::IMAGE_PAD;
 				} else {
 					$output = '';
 				}
