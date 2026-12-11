@@ -34,8 +34,8 @@ trait ProductTermAbilityTrait {
 	 * Check product term access, as the REST term endpoints do.
 	 *
 	 * @param string $taxonomy  Taxonomy name.
-	 * @param string $context   `read`, `create` or `edit`.
-	 * @param int    $object_id Term ID, for `edit`.
+	 * @param string $context   `read`, `create`, `edit` or `delete`.
+	 * @param int    $object_id Term ID, for `edit` and `delete`.
 	 * @return bool
 	 */
 	private static function can_manage_product_terms( string $taxonomy, string $context, int $object_id = 0 ): bool {
