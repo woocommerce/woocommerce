@@ -15,11 +15,11 @@ defined( 'ABSPATH' ) || exit;
 trait ProductTermWriteTrait {
 
 	/**
-	 * The term fields that change() checked and save() writes.
+	 * Whether the input changed a term field, so save() writes the term.
 	 *
-	 * @var array{name?: string, slug?: string, parent?: int, description?: string}
+	 * @var bool
 	 */
-	private array $term_args = array();
+	private bool $changed_by_input = false;
 
 	/**
 	 * Resource being changed.
@@ -31,20 +31,21 @@ trait ProductTermWriteTrait {
 	}
 
 	/**
-	 * Keep the checked term fields for save(), and set them on the term in memory, so validators see the change.
+	 * Set the checked term fields on the term in memory, so validators see the change and save() writes it.
 	 *
 	 * @param \WP_Term                                                                $term Term.
 	 * @param array{name?: string, slug?: string, parent?: int, description?: string} $args Checked term fields, as wp_insert_term() and wp_update_term() take them.
 	 */
 	private function stage_term_args( \WP_Term $term, array $args ): void {
-		$this->term_args = $args;
+		$this->changed_by_input = ! empty( $args );
 		foreach ( $args as $field => $value ) {
 			$term->$field = $value;
 		}
 	}
 
 	/**
-	 * Create or update the term, then give the object its stored values, so the after-save callbacks get the term ID and the final slug.
+	 * Create the term, or write the whole term when the input or a field's `stage_callback` changed it, then give the object
+	 * its stored values, so the after-save callbacks get the term ID and the final slug.
 	 * A new term gets its ID when WordPress inserts it, before other `create_term` hooks run, so a rollback cleans its cache.
 	 *
 	 * @param \WP_Term $subject Term.
@@ -52,9 +53,9 @@ trait ProductTermWriteTrait {
 	 */
 	protected function save( $subject ) {
 		$code = $subject->term_id > 0 ? 'woocommerce_ability_product_term_update_failed' : 'woocommerce_ability_product_term_create_failed';
-		$args = $this->term_args;
+		$args = get_object_vars( $subject );
 		if ( 0 === $subject->term_id ) {
-			$name = $args['name'] ?? '';
+			$name = (string) ( $args['name'] ?? '' );
 			unset( $args['name'] );
 			$marker                             = wp_generate_uuid4();
 			$args['woocommerce_ability_insert'] = $marker;
@@ -70,10 +71,10 @@ trait ProductTermWriteTrait {
 			} finally {
 				remove_action( 'create_term', $track, PHP_INT_MIN );
 			}
-		} elseif ( ! empty( $args ) ) {
+		} elseif ( $this->changed_by_input || $this->has_staged_fields( $subject ) ) {
 			$result = wp_update_term( $subject->term_id, $subject->taxonomy, wp_slash( $args ) );
 		} else {
-			// The call only sent extension fields, which the after-save callbacks write.
+			// Nothing changed the term, so only the after-save callbacks write.
 			$result = array( 'term_id' => $subject->term_id );
 		}
 		if ( is_wp_error( $result ) ) {

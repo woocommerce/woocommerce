@@ -34,9 +34,11 @@ defined( 'ABSPATH' ) || exit;
  * Each ability saves its own object in save(). The ID and the type of an object
  * come from the callbacks of its resource, so the resource must be registered
  * with ExtensibleAbilities::register_resource(). The default save() saves a
- * `WC_Data` object. An ability for a `WP_Term` sets the new values on the term
- * in memory in change(), so the validators see them, and writes them in its own
- * save().
+ * `WC_Data` object. An ability for another object, such as a `WP_Term`, sets its
+ * new values on the object in memory in change(), so the validators see them. Its
+ * own save() writes the whole object when the input changed it or when
+ * has_staged_fields() says a field's `stage_callback` ran on it, so what the
+ * callback set is saved in the same write as Core's values.
  *
  * The object that load() returns is the primary object. An ability that saves
  * more objects returns them from change(). These are the secondary objects. The field
@@ -67,6 +69,13 @@ defined( 'ABSPATH' ) || exit;
  * @since 11.3.0
  */
 abstract class ActionableAbility extends Ability {
+
+	/**
+	 * The objects that a field's `stage_callback` ran on in the current call.
+	 *
+	 * @var \SplObjectStorage<object, null>|null
+	 */
+	private ?\SplObjectStorage $staged = null;
 
 	/**
 	 * Resource that the ability changes, for example `product` or `order`. The fields of this resource are written.
@@ -123,7 +132,8 @@ abstract class ActionableAbility extends Ability {
 	 * WC_Abstract_Order::get_last_save_error(). When the save fails or leaves
 	 * the object without an ID, it logs the error and returns a WP_Error with a
 	 * fixed message, so the exception text stays out of the response. An ability
-	 * for another kind of object, such as a `WP_Term`, overrides this method.
+	 * for another kind of object, such as a `WP_Term`, overrides this method. It
+	 * writes the whole object when the input changed it or has_staged_fields() is true.
 	 *
 	 * @since 11.3.0
 	 *
@@ -152,6 +162,20 @@ abstract class ActionableAbility extends Ability {
 		}
 
 		return $subject->get_id() > 0 ? null : self::save_failed();
+	}
+
+	/**
+	 * Whether a field's `stage_callback` ran on the object in the current call. An ability whose
+	 * object is not `WC_Data` writes the whole object in save() when this is true, so what the
+	 * callback set is saved. A change made anywhere else than in a `stage_callback` is not saved.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @param object $subject An object of the call.
+	 * @return bool
+	 */
+	protected function has_staged_fields( $subject ): bool {
+		return null !== $this->staged && $this->staged->contains( $subject );
 	}
 
 	/**
@@ -240,6 +264,7 @@ abstract class ActionableAbility extends Ability {
 		if ( is_wp_error( $subject ) ) {
 			return $subject;
 		}
+		$this->staged = new \SplObjectStorage();
 
 		$enabled = ExtensibleAbilities::is_enabled() && $this->is_extensible();
 		$writes  = $enabled && $this->writes_extension_fields();
@@ -761,6 +786,9 @@ abstract class ActionableAbility extends Ability {
 			} else {
 				$fields             = self::get_sent_fields( $sent, $namespace );
 				$fields[ $subject ] = $fields[ $subject ] + array( $field => $value );
+				if ( isset( $args['stage_callback'] ) && null !== $this->staged ) {
+					$this->staged->attach( $subject );
+				}
 			}
 		}
 	}

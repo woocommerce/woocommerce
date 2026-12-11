@@ -674,7 +674,7 @@ class ProductTermWritesTest extends WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should write a sent extension field of a new and of an existing term in an after-save callback.
+	 * @testdox Should write a sent extension field of a new and of an existing term in an after-save callback, without rewriting the term.
 	 */
 	public function test_writes_extension_fields(): void {
 		$id = self::factory()->term->create(
@@ -692,6 +692,7 @@ class ProductTermWritesTest extends WC_Unit_Test_Case {
 				'extensions' => array( 'test-ext' => array( 'label' => 'new' ) ),
 			)
 		);
+		$edits   = did_action( 'edited_term' );
 		$updated = $this->update(
 			array(
 				'taxonomy'   => 'product_tag',
@@ -703,6 +704,55 @@ class ProductTermWritesTest extends WC_Unit_Test_Case {
 		$this->assertSame( 'new', $created['term']['extensions']['test-ext']['label'] );
 		$this->assertSame( 'new', get_term_meta( $created['term']['id'], '_test_label', true ) );
 		$this->assertSame( 'changed', $updated['term']['extensions']['test-ext']['label'] );
+		$this->assertSame( 'Existing', $updated['term']['name'] );
+		$this->assertSame( $edits, did_action( 'edited_term' ), 'A field kept in term meta does not rewrite the term.' );
+	}
+
+	/**
+	 * @testdox Should save what a field's stage_callback sets on a new and on an existing term, also when the call sends no term field.
+	 */
+	public function test_saves_what_a_stage_callback_sets(): void {
+		$id = self::factory()->term->create(
+			array(
+				'taxonomy' => 'product_tag',
+				'name'     => 'Existing',
+			)
+		);
+		update_option( 'woocommerce_feature_extensible_abilities_enabled', 'yes' );
+		$this->enable_extensible_abilities(
+			static function () {
+				ExtensibleAbilities::register_field(
+					array(
+						'resource'       => 'product_term',
+						'namespace'      => 'test-ext',
+						'field'          => 'note',
+						'input_schema'   => array( 'type' => 'string' ),
+						'stage_callback' => static function ( \WP_Term $term, string $note ) {
+							$term->description = $note;
+						},
+					)
+				);
+			}
+		);
+
+		$created = $this->create(
+			array(
+				'taxonomy'   => 'product_tag',
+				'name'       => 'Sale',
+				'extensions' => array( 'test-ext' => array( 'note' => 'new' ) ),
+			)
+		);
+		$updated = $this->update(
+			array(
+				'taxonomy'   => 'product_tag',
+				'id'         => $id,
+				'extensions' => array( 'test-ext' => array( 'note' => 'changed' ) ),
+			)
+		);
+
+		$this->assertSame( 'new', get_term( $created['term']['id'] )->description );
+		$this->assertSame( 'changed', get_term( $id )->description );
+		$this->assertSame( 'changed', $updated['term']['description'] );
 		$this->assertSame( 'Existing', $updated['term']['name'] );
 	}
 
