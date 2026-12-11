@@ -1,4 +1,0 @@
-Significance: minor
-Type: removed
-
-Require WooCommerce 7.5 or later for tracking, so stores on older versions no longer send analytics events.
