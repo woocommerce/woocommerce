@@ -40,7 +40,7 @@ class ProductAttributeTemplate extends AbstractTemplateWithFallback {
 	public function init(): void {
 		parent::init();
 
-		add_filter( 'pre_get_block_file_template', array( $this, 'handle_pre_get_block_file_template' ), 20, 3 );
+		add_filter( 'get_block_file_template', array( $this, 'handle_get_block_file_template' ), 20, 3 );
 		add_filter( 'get_block_templates', array( $this, 'handle_get_block_templates' ), 20, 3 );
 	}
 
@@ -105,14 +105,16 @@ class ProductAttributeTemplate extends AbstractTemplateWithFallback {
 	/**
 	 * Use Product Catalog content when the editor reads the plugin attribute file directly.
 	 *
+	 * Runs after WordPress resolves the file, so the plugin template object is already available.
+	 *
 	 * @internal
 	 *
-	 * @param \WP_Block_Template|null $template      Template object, or null to keep resolving.
+	 * @param \WP_Block_Template|null $template      Resolved template, or null when none was found.
 	 * @param string                  $id            Template id, such as "theme//slug".
 	 * @param string                  $template_type Template type.
 	 * @return \WP_Block_Template|null
 	 */
-	public function handle_pre_get_block_file_template( $template, $id, $template_type ) {
+	public function handle_get_block_file_template( $template, $id, $template_type ) {
 		if ( 'wp_template' !== $template_type || ! is_string( $id ) || ! $template instanceof \WP_Block_Template ) {
 			return $template;
 		}
