@@ -3624,6 +3624,140 @@ class Checkout extends \WP_Test_REST_TestCase {
 	}
 
 	/**
+	 * @testdox Existing order payment returns the order received page, without paying again, when another request paid the order while this one waited.
+	 */
+	public function test_checkout_order_returns_order_received_url_when_order_was_paid_while_waiting(): void {
+		$order = $this->create_pay_for_order_with_shipping_address();
+		wc_get_order( $order->get_id() );
+		\WC_Helper_Order::set_status_behind_cache( $order->get_id(), OrderStatus::PROCESSING );
+
+		$response = $this->dispatch_pay_for_order_request( $order );
+
+		$this->assertSame( 200, $response->get_status(), 'A request that finds the order paid should succeed: ' . print_r( $response->get_data(), true ) );
+		$this->assertSame( 'success', $response->get_data()['payment_result']['payment_status'] );
+		$this->assertSame( $order->get_checkout_order_received_url(), $response->get_data()['payment_result']['redirect_url'], 'The second request should be sent to the first payment\'s order received page.' );
+		$details = wp_list_pluck( $response->get_data()['payment_result']['payment_details'], 'value', 'key' );
+		$this->assertSame( $response->get_data()['payment_result']['redirect_url'], $details['redirect'] ?? null, 'Gateway client code reads the redirect from payment_details too.' );
+		$this->assertTrue( \Automattic\WooCommerce\Internal\Checkout\PaymentRecovery::get_uncached_order( $order->get_id() )->has_status( OrderStatus::PROCESSING ), 'Bank transfer would put the order on hold; the gateway must not run again.' );
+	}
+
+	/**
+	 * @testdox Existing order payment pays a failed order but refuses a cancelled one when the status changed while it waited.
+	 *
+	 * @testWith ["failed", true]
+	 *           ["cancelled", false]
+	 *
+	 * @param string $status      Status another request saved while this one waited.
+	 * @param bool   $expect_paid Whether the request should reach the payment step.
+	 */
+	public function test_checkout_order_acts_on_status_saved_while_waiting( string $status, bool $expect_paid ): void {
+		$order = $this->create_pay_for_order_with_shipping_address();
+		wc_get_order( $order->get_id() );
+		\WC_Helper_Order::set_status_behind_cache( $order->get_id(), $status );
+		$payments_before = did_action( 'woocommerce_store_api_checkout_order_processed' );
+		$paid_status     = null;
+		add_action(
+			'woocommerce_store_api_checkout_order_processed',
+			function ( $paid_order ) use ( &$paid_status ) {
+				$paid_status = $paid_order->get_status();
+			},
+			1
+		);
+
+		$response = $this->dispatch_pay_for_order_request( $order );
+
+		$this->assertSame( $expect_paid, did_action( 'woocommerce_store_api_checkout_order_processed' ) > $payments_before, 'Payment step reached: ' . print_r( $response->get_data(), true ) );
+		if ( $expect_paid ) {
+			$this->assertSame( $status, $paid_status, 'The payment step should get the order as read after the wait, not the stale copy.' );
+		} else {
+			$this->assertSame( 400, $response->get_status() );
+			$this->assertSame( 'invalid_order_update_status', $response->get_data()['code'] );
+		}
+	}
+
+	/**
+	 * @testdox Existing order payment takes no payment when the order was deleted while it waited.
+	 */
+	public function test_checkout_order_stops_when_order_was_deleted_while_waiting(): void {
+		global $wpdb;
+
+		$order = $this->create_pay_for_order_with_shipping_address();
+		wc_get_order( $order->get_id() );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$wpdb->delete( \Automattic\WooCommerce\Utilities\OrderUtil::get_table_for_orders(), array( \Automattic\WooCommerce\Utilities\OrderUtil::custom_orders_table_usage_is_enabled() ? 'id' : 'ID' => $order->get_id() ) );
+		$payments_before = did_action( 'woocommerce_store_api_checkout_order_processed' );
+
+		$response = $this->dispatch_pay_for_order_request( $order );
+
+		$this->assertSame( 404, $response->get_status(), 'A deleted order cannot be paid: ' . print_r( $response->get_data(), true ) );
+		$this->assertSame( 'woocommerce_rest_invalid_order', $response->get_data()['code'] );
+		$this->assertSame( $payments_before, did_action( 'woocommerce_store_api_checkout_order_processed' ), 'A deleted order must not reach the payment step.' );
+	}
+
+	/**
+	 * @testdox Existing order payment refuses a guest whose order was given to a registered customer while the request waited.
+	 */
+	public function test_checkout_order_refuses_guest_when_order_changed_owner_while_waiting(): void {
+		$order = $this->create_pay_for_order_with_shipping_address();
+		wc_get_order( $order->get_id() );
+		\WC_Helper_Order::set_customer_behind_cache( $order->get_id(), self::factory()->user->create( array( 'role' => 'customer' ) ) );
+		$payments_before = did_action( 'woocommerce_store_api_checkout_order_processed' );
+
+		$response = $this->dispatch_pay_for_order_request( $order );
+
+		$this->assertSame( 403, $response->get_status(), 'The request no longer owns the order: ' . print_r( $response->get_data(), true ) );
+		$this->assertSame( 'woocommerce_rest_invalid_user', $response->get_data()['code'] );
+		$this->assertSame( $payments_before, did_action( 'woocommerce_store_api_checkout_order_processed' ), 'The order must not reach the payment step.' );
+	}
+
+	/**
+	 * @testdox Existing order payment pays an order that an extension makes payable through woocommerce_order_needs_payment.
+	 */
+	public function test_checkout_order_pays_order_made_payable_by_needs_payment_filter(): void {
+		$order = $this->create_pay_for_order_with_shipping_address();
+		$order->set_status( OrderStatus::ON_HOLD );
+		$order->save();
+		$order_id = $order->get_id();
+		add_filter(
+			'woocommerce_order_needs_payment',
+			function ( $needs_payment, $filtered_order ) use ( $order_id ) {
+				return $filtered_order->get_id() === $order_id ? true : $needs_payment;
+			},
+			10,
+			2
+		);
+		$payments_before = did_action( 'woocommerce_store_api_checkout_order_processed' );
+
+		$response = $this->dispatch_pay_for_order_request( $order );
+
+		$this->assertGreaterThan( $payments_before, did_action( 'woocommerce_store_api_checkout_order_processed' ), 'The order should reach the payment step: ' . print_r( $response->get_data(), true ) );
+	}
+
+	/**
+	 * @testdox Existing order payment returns 409 and takes no payment while another request holds the order.
+	 */
+	public function test_checkout_order_refuses_order_locked_by_another_request(): void {
+		global $wpdb;
+
+		$order = $this->create_pay_for_order_with_shipping_address();
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$wpdb->insert(
+			$wpdb->options,
+			array(
+				'option_name'  => OrderController::ORDER_LOCK_OPTION_PREFIX . $order->get_id(),
+				'option_value' => number_format( microtime( true ) + 60, 6, '.', '' ),
+				'autoload'     => 'no',
+			)
+		);
+
+		$response = $this->dispatch_pay_for_order_request( $order );
+
+		$this->assertSame( 409, $response->get_status() );
+		$this->assertSame( 'woocommerce_rest_checkout_order_locked', $response->get_data()['code'] );
+		$this->assertTrue( wc_get_order( $order->get_id() )->has_status( OrderStatus::PENDING ), 'A locked order must not be paid.' );
+	}
+
+	/**
 	 * @testdox Existing order payment should reject a shipping address that moves the order to a different destination.
 	 */
 	public function test_checkout_order_rejects_shipping_location_change() {

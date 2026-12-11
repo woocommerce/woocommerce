@@ -799,9 +799,6 @@ class Checkout extends AbstractCartRoute {
 	/**
 	 * Answers a submit that repeats one the gateway already took, with that order's received page.
 	 *
-	 * Both redirect fields are set, as on the normal success path: gateway client code reads the
-	 * redirect from the payment details rather than from redirect_url.
-	 *
 	 * @param \WC_Order                              $order   The order the gateway moved past payment.
 	 * @param \WP_REST_Request<array<string, mixed>> $request Request object.
 	 * @return \WP_REST_Response
@@ -809,9 +806,7 @@ class Checkout extends AbstractCartRoute {
 	private function get_repeat_submit_response( \WC_Order $order, \WP_REST_Request $request ) { // phpcs:ignore Squiz.Commenting.FunctionComment.IncorrectTypeHint
 		PaymentRecovery::record_repeat_submit( $order );
 
-		$payment_result = new PaymentResult( 'success' );
-		$payment_result->set_redirect_url( $order->get_checkout_order_received_url() );
-		$payment_result->set_payment_details( array( 'redirect' => $payment_result->get_redirect_url() ) );
+		$payment_result = $this->get_order_received_payment_result( $order );
 
 		wc_log_order_step(
 			'[Store API #2A] Repeat submit for an order that moved past payment, sending to the order received page',
@@ -1319,26 +1314,6 @@ class Checkout extends AbstractCartRoute {
 	 */
 	private function has_persisted_session_changed(): bool {
 		return WC()->session && SessionConcurrencyGuard::has_changed( WC()->session );
-	}
-
-	/**
-	 * Give this request exclusive use of an order, or confirm that it still has it, and refuse the request otherwise.
-	 *
-	 * Checkout and other order writers must hold the same lock so an order cannot change between validation and placement.
-	 *
-	 * @see OrderController::lock_order()
-	 *
-	 * @throws RouteException If another request is using the order. Returns HTTP 409 with the cart so the client can refresh.
-	 * @param int $order_id Order ID.
-	 */
-	private function lock_order_or_throw( int $order_id ): void {
-		if ( ! OrderController::lock_order( $order_id ) ) {
-			throw new RouteException(
-				'woocommerce_rest_checkout_order_locked',
-				esc_html( OrderController::get_order_lock_error_message() ),
-				409
-			);
-		}
 	}
 
 	/**

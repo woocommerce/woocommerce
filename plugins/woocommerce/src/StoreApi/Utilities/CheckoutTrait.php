@@ -42,6 +42,43 @@ trait CheckoutTrait {
 	}
 
 	/**
+	 * A success result that sends the shopper to an order's received page, for an order already paid.
+	 *
+	 * Both redirect fields are set: gateway client code reads the redirect from the payment details rather than from
+	 * redirect_url (see recover_order_that_took_payment()).
+	 *
+	 * @param \WC_Order $order The paid order.
+	 * @return PaymentResult
+	 */
+	private function get_order_received_payment_result( \WC_Order $order ): PaymentResult {
+		$payment_result = new PaymentResult( 'success' );
+		$payment_result->set_redirect_url( $order->get_checkout_order_received_url() );
+		$payment_result->set_payment_details( array( 'redirect' => $payment_result->get_redirect_url() ) );
+
+		return $payment_result;
+	}
+
+	/**
+	 * Give this request exclusive use of an order, or confirm that it still has it, and refuse the request otherwise.
+	 *
+	 * Checkout and other order writers must hold the same lock so an order cannot change between validation and placement.
+	 *
+	 * @see OrderController::lock_order()
+	 *
+	 * @throws RouteException If another request is using the order. Returns HTTP 409 with the cart so the client can refresh.
+	 * @param int $order_id Order ID.
+	 */
+	private function lock_order_or_throw( int $order_id ): void {
+		if ( ! OrderController::lock_order( $order_id ) ) {
+			throw new RouteException(
+				'woocommerce_rest_checkout_order_locked',
+				esc_html( OrderController::get_order_lock_error_message() ),
+				409
+			);
+		}
+	}
+
+	/**
 	 * Returns the order being processed, throwing if it hasn't been materialised yet.
 	 *
 	 * Use the returned `WC_Order` (rather than `$this->order`) for type-safe access in

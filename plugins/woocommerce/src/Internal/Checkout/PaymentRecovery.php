@@ -7,9 +7,13 @@ declare( strict_types = 1 );
 
 namespace Automattic\WooCommerce\Internal\Checkout;
 
+use Automattic\WooCommerce\Caches\OrderCache;
 use Automattic\WooCommerce\Enums\OrderStatus;
+use Automattic\WooCommerce\Internal\DataStores\Orders\OrdersTableDataStore;
+use Automattic\WooCommerce\Utilities\OrderUtil;
 use Throwable;
 use WC_Cart;
+use WC_Data;
 use WC_Order;
 
 defined( 'ABSPATH' ) || exit;
@@ -21,6 +25,8 @@ defined( 'ABSPATH' ) || exit;
  * The shortcode checkout (WC_Checkout) and the Store API checkout answer such a failure
  * differently, one with a redirect or JSON and the other with a PaymentResult, but they judge the
  * order and record the failure the same way, so that part lives here.
+ *
+ * Pay-for-order also reads the order here after waiting on the order lock (get_uncached_order()).
  *
  * @internal For WooCommerce core use only.
  */
@@ -145,6 +151,8 @@ final class PaymentRecovery {
 	/**
 	 * Reads the order again, so a status the gateway set on its own instance is seen.
 	 *
+	 * Sees changes saved by this request only; get_uncached_order() also sees those saved by another request.
+	 *
 	 * @since 11.4.0
 	 *
 	 * @param WC_Order $order Order object, possibly stale.
@@ -154,6 +162,37 @@ final class PaymentRecovery {
 		$refreshed_order = wc_get_order( $order->get_id() );
 
 		return $refreshed_order instanceof WC_Order ? $refreshed_order : $order;
+	}
+
+	/**
+	 * Reads an order from the database again, skipping the copies this request cached.
+	 *
+	 * Call it after OrderController::lock_order() to see what another request saved while this one waited.
+	 * wc_get_order(), and so refresh_order(), return this request's cached copy of an order it already read.
+	 *
+	 * @since 11.5.0
+	 *
+	 * @param int $order_id Order ID.
+	 * @return WC_Order|null The order, or null if it no longer exists.
+	 */
+	public static function get_uncached_order( int $order_id ): ?WC_Order {
+		// Only this order's entries: clean_post_cache() would also reset every cached post query on the site.
+		wp_cache_delete( $order_id, 'posts' );
+		wp_cache_delete( $order_id, 'post_meta' );
+		wp_cache_delete( WC_Data::generate_meta_cache_key( $order_id, 'orders' ), 'orders' );
+		wp_cache_delete( 'order-items-' . $order_id, 'orders' );
+
+		if ( OrderUtil::orders_cache_usage_is_enabled() ) {
+			wc_get_container()->get( OrderCache::class )->remove( $order_id );
+		}
+
+		if ( OrderUtil::custom_orders_table_usage_is_enabled() ) {
+			wc_get_container()->get( OrdersTableDataStore::class )->clear_cached_data( array( $order_id ) );
+		}
+
+		$order = wc_get_order( $order_id );
+
+		return $order instanceof WC_Order ? $order : null;
 	}
 
 	/**

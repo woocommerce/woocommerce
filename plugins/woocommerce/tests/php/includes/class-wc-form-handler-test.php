@@ -10,6 +10,7 @@ declare( strict_types = 1 );
 use Automattic\WooCommerce\Blocks\Domain\Services\CheckoutFields;
 use Automattic\WooCommerce\Blocks\Package;
 use Automattic\WooCommerce\Enums\OrderStatus;
+use Automattic\WooCommerce\StoreApi\Utilities\OrderController;
 
 /**
  * WC_Form_Handler tests.
@@ -83,6 +84,7 @@ class WC_Form_Handler_Test extends WC_Unit_Test_Case {
 	 */
 	public function tearDown(): void {
 		$this->reset_cancel_order_handled_flag();
+		$this->release_order_locks();
 
 		$_GET     = $this->original_get;
 		$_POST    = $this->original_post;
@@ -210,6 +212,172 @@ class WC_Form_Handler_Test extends WC_Unit_Test_Case {
 		}
 
 		$this->assertSame( $expect_processed, $processed, 'pay_action() must take on a pending order and leave a draft alone.' );
+	}
+
+	/**
+	 * @testdox pay_action() sends the shopper to the order received page when another request paid the order while this one waited.
+	 *
+	 * @covers WC_Form_Handler::pay_action()
+	 */
+	public function test_pay_action_redirects_to_order_received_when_order_was_paid_while_waiting(): void {
+		$order = $this->create_customer_order_for_pay_action();
+		wc_get_order( $order->get_id() );
+		WC_Helper_Order::set_status_behind_cache( $order->get_id(), OrderStatus::PROCESSING );
+
+		$result = $this->run_pay_action( $order, $order->get_order_key() );
+
+		$this->assertSame( $order->get_checkout_order_received_url(), $result['redirect'], 'The second submission should land on the first payment\'s order received page.' );
+		$this->assertFalse( $result['processed'], 'The order must not reach the payment step again.' );
+	}
+
+	/**
+	 * Statuses another request may leave on the order while pay_action() waits, and whether the waiting request should go on to pay.
+	 *
+	 * @return array<string, array{0: string, 1: bool}>
+	 */
+	public function provider_statuses_left_while_waiting(): array {
+		return array(
+			'first payment failed, so this one pays' => array( OrderStatus::FAILED, true ),
+			'order cancelled, so nothing is paid'    => array( OrderStatus::CANCELLED, false ),
+		);
+	}
+
+	/**
+	 * @testdox pay_action() pays a failed order but not a cancelled one when the status changed while it waited.
+	 *
+	 * @dataProvider provider_statuses_left_while_waiting
+	 * @covers WC_Form_Handler::pay_action()
+	 *
+	 * @param string $status       Status another request saved while this one waited.
+	 * @param bool   $expect_paid  Whether pay_action() should reach the payment step.
+	 */
+	public function test_pay_action_acts_on_status_saved_while_waiting( string $status, bool $expect_paid ): void {
+		$order = $this->create_customer_order_for_pay_action();
+		wc_get_order( $order->get_id() );
+		WC_Helper_Order::set_status_behind_cache( $order->get_id(), $status );
+
+		$result = $this->run_pay_action( $order, $order->get_order_key() );
+
+		$this->assertNull( $result['redirect'], 'Only an order that moved past payment goes to the order received page.' );
+		$this->assertSame( $expect_paid, $result['processed'] );
+		if ( $expect_paid ) {
+			$this->assertSame( $status, $result['paid_status'], 'The payment step should get the order as read after the wait, not the stale copy.' );
+		}
+	}
+
+	/**
+	 * @testdox pay_action() takes no payment when the order was deleted while it waited.
+	 *
+	 * @covers WC_Form_Handler::pay_action()
+	 */
+	public function test_pay_action_stops_when_order_was_deleted_while_waiting(): void {
+		global $wpdb;
+
+		$order = $this->create_customer_order_for_pay_action();
+		wc_get_order( $order->get_id() );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$wpdb->delete( Automattic\WooCommerce\Utilities\OrderUtil::get_table_for_orders(), array( Automattic\WooCommerce\Utilities\OrderUtil::custom_orders_table_usage_is_enabled() ? 'id' : 'ID' => $order->get_id() ) );
+
+		$result = $this->run_pay_action( $order, $order->get_order_key() );
+
+		$this->assertNull( $result['redirect'] );
+		$this->assertFalse( $result['processed'], 'A deleted order must not reach the payment step.' );
+	}
+
+	/**
+	 * @testdox pay_action() takes no payment when the order was given to another customer while it waited.
+	 *
+	 * @covers WC_Form_Handler::pay_action()
+	 */
+	public function test_pay_action_stops_when_order_changed_owner_while_waiting(): void {
+		$order = $this->create_customer_order_for_pay_action();
+		wc_get_order( $order->get_id() );
+		WC_Helper_Order::set_customer_behind_cache( $order->get_id(), self::factory()->user->create( array( 'role' => 'customer' ) ) );
+
+		$result = $this->run_pay_action( $order, $order->get_order_key() );
+
+		$this->assertNull( $result['redirect'] );
+		$this->assertFalse( $result['processed'], 'A shopper who no longer owns the order must not pay it.' );
+	}
+
+	/**
+	 * @testdox pay_action() takes no order lock when the order belongs to another customer.
+	 *
+	 * @covers WC_Form_Handler::pay_action()
+	 */
+	public function test_pay_action_takes_no_lock_for_another_customers_order(): void {
+		$order = $this->create_customer_order_for_pay_action();
+		wp_set_current_user( self::factory()->user->create( array( 'role' => 'customer' ) ) );
+
+		$result = $this->run_pay_action( $order, $order->get_order_key() );
+
+		$this->assertFalse( $result['processed'] );
+		$this->assertFalse( get_option( OrderController::ORDER_LOCK_OPTION_PREFIX . $order->get_id() ), 'Another customer must not lock the order.' );
+	}
+
+	/**
+	 * @testdox pay_action() pays an order that an extension makes payable through woocommerce_order_needs_payment.
+	 *
+	 * @covers WC_Form_Handler::pay_action()
+	 */
+	public function test_pay_action_pays_order_made_payable_by_needs_payment_filter(): void {
+		$order = $this->create_customer_order_for_pay_action();
+		$order->set_status( OrderStatus::ON_HOLD );
+		$order->save();
+		$order_id = $order->get_id();
+		add_filter(
+			'woocommerce_order_needs_payment',
+			function ( $needs_payment, $filtered_order ) use ( $order_id ) {
+				return $filtered_order->get_id() === $order_id ? true : $needs_payment;
+			},
+			10,
+			2
+		);
+
+		$result = $this->run_pay_action( $order, $order->get_order_key() );
+
+		$this->assertNull( $result['redirect'], 'An order the filter makes payable has not moved past payment.' );
+		$this->assertTrue( $result['processed'], 'The order should reach the payment step.' );
+	}
+
+	/**
+	 * @testdox pay_action() shows the lock notice and takes no payment while another request holds the order.
+	 *
+	 * @covers WC_Form_Handler::pay_action()
+	 */
+	public function test_pay_action_refuses_order_locked_by_another_request(): void {
+		global $wpdb;
+
+		$order = $this->create_customer_order_for_pay_action();
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$wpdb->insert(
+			$wpdb->options,
+			array(
+				'option_name'  => OrderController::ORDER_LOCK_OPTION_PREFIX . $order->get_id(),
+				'option_value' => number_format( microtime( true ) + 60, 6, '.', '' ),
+				'autoload'     => 'no',
+			)
+		);
+
+		$result = $this->run_pay_action( $order, $order->get_order_key() );
+
+		$this->assertNull( $result['redirect'], 'A locked order should keep the shopper on the order-pay page.' );
+		$this->assertFalse( $result['processed'], 'A locked order must not reach the payment step.' );
+		$this->assertSame( array( OrderController::get_order_lock_error_message() ), wp_list_pluck( wc_get_notices( 'error' ), 'notice' ), 'The shopper should be told another request is processing the order.' );
+	}
+
+	/**
+	 * @testdox pay_action() takes no order lock when the order key is wrong.
+	 *
+	 * @covers WC_Form_Handler::pay_action()
+	 */
+	public function test_pay_action_takes_no_lock_for_wrong_order_key(): void {
+		$order = $this->create_customer_order_for_pay_action();
+
+		$result = $this->run_pay_action( $order, 'wc_order_wrong' );
+
+		$this->assertFalse( $result['processed'], 'A wrong key must not reach the payment step.' );
+		$this->assertFalse( get_option( OrderController::ORDER_LOCK_OPTION_PREFIX . $order->get_id() ), 'A wrong key must not lock the order.' );
 	}
 
 	/**
@@ -2022,6 +2190,86 @@ class WC_Form_Handler_Test extends WC_Unit_Test_Case {
 		}
 
 		$this->fail( 'Expected redirect_after_cancel_order() to redirect after cancel_order() handled the request.' );
+	}
+
+	/**
+	 * Creates a pending order for a logged-in customer, who may pay it without email verification.
+	 *
+	 * @return WC_Order
+	 */
+	private function create_customer_order_for_pay_action(): WC_Order {
+		$customer_id = self::factory()->user->create( array( 'role' => 'customer' ) );
+		wp_set_current_user( $customer_id );
+
+		return WC_Helper_Order::create_order( $customer_id );
+	}
+
+	/**
+	 * Posts the pay form for an order and runs pay_action().
+	 *
+	 * No payment method is posted, so an order that reaches the payment step stops at "Invalid payment method".
+	 *
+	 * @param WC_Order $order     Order to pay.
+	 * @param string   $order_key Order key to post.
+	 * @return array{redirect: string|null, processed: bool, paid_status: string|null} Where pay_action() redirected, whether it reached the payment step, and the status of the order it went on with.
+	 */
+	private function run_pay_action( WC_Order $order, string $order_key ): array {
+		global $wp;
+
+		$_GET['key']                       = $order_key;
+		$_POST['woocommerce_pay']          = '1';
+		$_REQUEST['woocommerce-pay-nonce'] = wp_create_nonce( 'woocommerce-pay' );
+		$wp->query_vars['order-pay']       = $order->get_id();
+
+		$processed   = false;
+		$paid_status = null;
+		$on_pay      = function ( $paid_order ) use ( &$processed, &$paid_status ) {
+			$processed   = true;
+			$paid_status = $paid_order->get_status();
+		};
+		add_action( 'woocommerce_before_pay_action', $on_pay );
+
+		$customer_billing = array(
+			'billing_country'  => WC()->customer->get_billing_country(),
+			'billing_state'    => WC()->customer->get_billing_state(),
+			'billing_postcode' => WC()->customer->get_billing_postcode(),
+			'billing_city'     => WC()->customer->get_billing_city(),
+		);
+		$ob_level         = ob_get_level();
+		$redirect         = null;
+
+		try {
+			WC_Form_Handler::pay_action();
+		} catch ( RuntimeException $e ) {
+			$redirect = $e->getMessage();
+		} finally {
+			remove_action( 'woocommerce_before_pay_action', $on_pay );
+			// pay_action() copies the order's billing location onto the shared customer and leaves its output buffer open.
+			WC()->customer->set_props( $customer_billing );
+			WC()->customer->save();
+			while ( ob_get_level() > $ob_level ) {
+				ob_end_clean();
+			}
+			unset( $wp->query_vars['order-pay'], $_GET['key'], $_POST['woocommerce_pay'], $_REQUEST['woocommerce-pay-nonce'] );
+		}
+
+		return array(
+			'redirect'    => $redirect,
+			'processed'   => $processed,
+			'paid_status' => $paid_status,
+		);
+	}
+
+	/**
+	 * Releases order locks this test took, which OrderController otherwise keeps in static state until shutdown.
+	 */
+	private function release_order_locks(): void {
+		$callback = new ReflectionProperty( OrderController::class, 'unlock_orders_on_shutdown' );
+		$callback->setAccessible( true );
+		$release = $callback->getValue();
+		if ( $release ) {
+			$release();
+		}
 	}
 
 	/**

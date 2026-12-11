@@ -3,9 +3,13 @@ declare( strict_types = 1 );
 
 namespace Automattic\WooCommerce\Tests\Internal\Checkout;
 
+use Automattic\WooCommerce\Caching\WPCacheEngine;
 use Automattic\WooCommerce\Enums\OrderStatus;
 use Automattic\WooCommerce\Internal\Checkout\PaymentRecovery;
+use Automattic\WooCommerce\Internal\DataStores\Orders\CustomOrdersTableController;
 use Automattic\WooCommerce\RestApi\UnitTests\LoggerSpyTrait;
+use Automattic\WooCommerce\Utilities\OrderUtil;
+use WC_Helper_Order;
 use WC_Helper_Product;
 use WC_Order;
 use WC_Unit_Test_Case;
@@ -14,7 +18,6 @@ use WC_Unit_Test_Case;
  * Tests for the PaymentRecovery class.
  */
 class PaymentRecoveryTest extends WC_Unit_Test_Case {
-
 	use LoggerSpyTrait;
 
 	/**
@@ -271,5 +274,70 @@ class PaymentRecoveryTest extends WC_Unit_Test_Case {
 		$order->save();
 
 		return $order;
+	}
+
+	/**
+	 * @testdox get_uncached_order() sees a status another request saved after this one cached the order.
+	 */
+	public function test_get_uncached_order_reads_status_saved_by_another_request(): void {
+		$order_id = WC_Helper_Order::create_order()->get_id();
+		wc_get_order( $order_id );
+
+		WC_Helper_Order::set_status_behind_cache( $order_id, OrderStatus::PROCESSING );
+
+		$this->assertTrue( wc_get_order( $order_id )->has_status( OrderStatus::PENDING ), 'Baseline: wc_get_order() returns the copy this request cached.' );
+		$this->assertTrue( PaymentRecovery::get_uncached_order( $order_id )->has_status( OrderStatus::PROCESSING ), 'The uncached read should see the saved status.' );
+	}
+
+	/**
+	 * @testdox get_uncached_order() sees meta another request saved after this one cached the order, such as a gateway's payment reference.
+	 */
+	public function test_get_uncached_order_reads_meta_saved_by_another_request(): void {
+		$order_id = WC_Helper_Order::create_order()->get_id();
+		wc_get_order( $order_id )->get_meta( '_proof_intent_id' );
+
+		WC_Helper_Order::add_meta_behind_cache( $order_id, '_proof_intent_id', 'pi_first_request' );
+
+		$this->assertSame( '', wc_get_order( $order_id )->get_meta( '_proof_intent_id' ), 'Baseline: wc_get_order() returns the meta this request cached.' );
+		$this->assertSame( 'pi_first_request', PaymentRecovery::get_uncached_order( $order_id )->get_meta( '_proof_intent_id' ), 'The uncached read should see the saved meta.' );
+	}
+
+	/**
+	 * @testdox get_uncached_order() returns null for an order another request deleted after this one cached it.
+	 */
+	public function test_get_uncached_order_returns_null_for_order_deleted_by_another_request(): void {
+		global $wpdb;
+
+		$order_id = WC_Helper_Order::create_order()->get_id();
+		wc_get_order( $order_id );
+
+		$uses_orders_table = OrderUtil::custom_orders_table_usage_is_enabled();
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		$wpdb->delete( OrderUtil::get_table_for_orders(), array( $uses_orders_table ? 'id' : 'ID' => $order_id ) );
+
+		$this->assertNull( PaymentRecovery::get_uncached_order( $order_id ) );
+	}
+
+	/**
+	 * @testdox get_uncached_order() sees meta written directly to the database when HPOS data caching is on and the order's data cache entry is already gone.
+	 */
+	public function test_get_uncached_order_reads_meta_with_hpos_data_caching_after_data_entry_was_evicted(): void {
+		if ( ! OrderUtil::custom_orders_table_usage_is_enabled() ) {
+			$this->markTestSkipped( 'HPOS data caching only exists with HPOS on.' );
+		}
+		update_option( CustomOrdersTableController::HPOS_DATASTORE_CACHING_ENABLED_OPTION, 'yes' );
+
+		try {
+			$order_id = WC_Helper_Order::create_order()->get_id();
+			wc_get_order( $order_id )->get_meta( '_proof_intent_id' );
+			// Code that wrote the order directly already cleared the data entry from a persistent cache, so deleting it here returns false.
+			wc_get_container()->get( WPCacheEngine::class )->delete_cached_object( (string) $order_id, 'orders_data' );
+
+			WC_Helper_Order::add_meta_behind_cache( $order_id, '_proof_intent_id', 'pi_first_request' );
+
+			$this->assertSame( 'pi_first_request', PaymentRecovery::get_uncached_order( $order_id )->get_meta( '_proof_intent_id' ), 'The meta cache must be cleared even when the data cache entry was already gone.' );
+		} finally {
+			delete_option( CustomOrdersTableController::HPOS_DATASTORE_CACHING_ENABLED_OPTION );
+		}
 	}
 }

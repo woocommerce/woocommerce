@@ -2,6 +2,7 @@
 namespace Automattic\WooCommerce\StoreApi\Routes\V1;
 
 use Automattic\WooCommerce\Enums\OrderStatus;
+use Automattic\WooCommerce\Internal\Checkout\PaymentRecovery;
 use Automattic\WooCommerce\StoreApi\Payments\PaymentResult;
 use Automattic\WooCommerce\StoreApi\Exceptions\InvalidStockLevelsInCartException;
 use Automattic\WooCommerce\StoreApi\Exceptions\RouteException;
@@ -152,12 +153,42 @@ class CheckoutOrder extends AbstractCartRoute {
 		$order    = wc_get_order( $order_id );
 
 		if ( ! $order instanceof \WC_Order || ! $order->needs_payment() || $order->has_status( OrderStatus::CHECKOUT_DRAFT ) ) {
-			return new \WP_Error(
-				'invalid_order_update_status',
-				__( 'This order cannot be paid for.', 'woocommerce' ),
-				array( 'status' => 400 )
-			);
+			return $this->get_unpayable_order_error();
 		}
+
+		// Another request may be paying this order: wait for it, then act on what it left.
+		$this->lock_order_or_throw( $order_id );
+
+		$order = PaymentRecovery::get_uncached_order( $order_id );
+
+		// Check access again: while this request waited, the order may have gone, or moved to a customer who registered at checkout.
+		$authorized = $this->is_authorized( $request );
+		if ( is_wp_error( $authorized ) ) {
+			return $authorized;
+		}
+
+		if ( ! $order ) {
+			return $this->get_unpayable_order_error();
+		}
+
+		if ( ! $order->needs_payment() ) {
+			// The request this one waited for paid the order: show that payment.
+			if ( PaymentRecovery::order_moved_past_payment( $order ) ) {
+				return $this->prepare_item_for_response(
+					(object) [
+						'order'          => $order,
+						'payment_result' => $this->get_order_received_payment_result( $order ),
+					],
+					$request
+				);
+			}
+			return $this->get_unpayable_order_error();
+		}
+
+		if ( $order->has_status( OrderStatus::CHECKOUT_DRAFT ) ) {
+			return $this->get_unpayable_order_error();
+		}
+
 		$this->order = $order;
 
 		/**
@@ -225,6 +256,19 @@ class CheckoutOrder extends AbstractCartRoute {
 				'payment_result' => $payment_result,
 			],
 			$request
+		);
+	}
+
+	/**
+	 * Error returned when the order cannot be paid for.
+	 *
+	 * @return \WP_Error
+	 */
+	private function get_unpayable_order_error(): \WP_Error {
+		return new \WP_Error(
+			'invalid_order_update_status',
+			__( 'This order cannot be paid for.', 'woocommerce' ),
+			array( 'status' => 400 )
 		);
 	}
 
