@@ -1,4 +1,4 @@
 Significance: minor
 Type: fix
 
-Let custom roles that can promote users and activate plugins, such as a copy of the administrator role, manage administrator accounts.
+Let custom roles that can promote users, such as a copy of the administrator role, manage administrator accounts.
