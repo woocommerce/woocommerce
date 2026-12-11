@@ -41,12 +41,17 @@ trait ShippingMethodWriteTrait {
 
 	/**
 	 * Keep the checked changes for save(), and set them on the method in memory, so validators see them.
+	 * Only Core methods take settings, since an extension keeps its own in fields.
 	 *
 	 * @param \WC_Shipping_Method $method Method.
 	 * @param array               $input  Ability input with optional `enabled`, `order` and `settings`.
 	 * @return null|\WP_Error
 	 */
 	private function stage_method_changes( \WC_Shipping_Method $method, array $input ): ?\WP_Error {
+		if ( isset( $input['settings'] ) && ! self::is_core_method( $method ) ) {
+			return self::get_unsupported_settings_error( $method->id );
+		}
+
 		$changes = self::prepare_method_changes( $method, $input );
 		if ( is_wp_error( $changes ) ) {
 			return $changes;

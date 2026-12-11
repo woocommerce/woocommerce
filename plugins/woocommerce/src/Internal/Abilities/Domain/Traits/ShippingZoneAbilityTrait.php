@@ -313,17 +313,30 @@ trait ShippingZoneAbilityTrait {
 	}
 
 	/**
-	 * Get the error for a method that the write abilities do not change.
+	 * Get the error for a method that cannot be added to a zone.
 	 *
-	 * @param string $method_id Shipping method ID.
+	 * @param string   $method_id Shipping method ID.
+	 * @param string[] $available IDs of the methods that can be added.
 	 * @return \WP_Error
 	 */
-	private static function get_unsupported_method_error( string $method_id ): \WP_Error {
+	private static function get_unsupported_method_error( string $method_id, array $available ): \WP_Error {
 		return new \WP_Error(
 			'woocommerce_ability_shipping_method_unsupported',
-			/* translators: %s: shipping method ID. */
-			sprintf( __( 'The %s method is not supported. Only the flat rate, free shipping and local pickup methods can be added or changed here.', 'woocommerce' ), $method_id ),
+			/* translators: 1: shipping method ID, 2: shipping method IDs. */
+			sprintf( __( 'There is no shipping method %1$s that can be added to a zone. The store has: %2$s.', 'woocommerce' ), $method_id, implode( ', ', $available ) ),
 			array( 'status' => 400 )
+		);
+	}
+
+	/**
+	 * Get the methods that can be added to a zone, keyed by method ID. A woocommerce_shipping_methods callback can add, remove or replace any of them.
+	 *
+	 * @return array<string, \WC_Shipping_Method>
+	 */
+	private static function get_zone_method_prototypes(): array {
+		return array_filter(
+			WC()->shipping()->get_shipping_methods(),
+			static fn( $method ): bool => $method instanceof \WC_Shipping_Method && $method->supports( 'shipping-zones' )
 		);
 	}
 

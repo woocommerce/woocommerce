@@ -412,7 +412,7 @@ class ShippingWritesTest extends \WC_Unit_Test_Case {
 	}
 
 	/**
-	 * @testdox Should refuse settings for a method from an extension, even one that extends a Core method.
+	 * @testdox Should refuse settings for a method from an extension on create and update, even one that extends a Core method.
 	 */
 	public function test_refuses_extension_methods(): void {
 		$carrier  = new class() extends \WC_Shipping_Flat_Rate {
@@ -444,6 +444,19 @@ class ShippingWritesTest extends \WC_Unit_Test_Case {
 		$this->assertWPError( $result );
 		$this->assertSame( 'woocommerce_ability_shipping_method_settings_unsupported', $result->get_error_code() );
 		$this->assertFalse( get_option( "woocommerce_test_carrier_{$instance_id}_settings" ), 'Nothing should be written for the extension method.' );
+
+		$result = $this->run_ability(
+			'woocommerce/shipping-zone-method-create',
+			array(
+				'zone_id'   => 0,
+				'method_id' => 'test_carrier',
+				'settings'  => array( 'cost' => '1' ),
+			)
+		);
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'woocommerce_ability_shipping_method_settings_unsupported', $result->get_error_code() );
+		$this->assertCount( 1, ( new \WC_Shipping_Zone( 0 ) )->get_shipping_methods(), 'No method should be added.' );
 	}
 
 	/**
@@ -489,7 +502,7 @@ class ShippingWritesTest extends \WC_Unit_Test_Case {
 						'namespace' => 'test-ext',
 						'callback'  => static function ( ValidationContext $context ) use ( &$validated ): void {
 							$method      = $context->object();
-							$validated[] = array( $method->enabled, (int) $method->method_order, $method->get_option( 'cost' ), $method->get_title() );
+							$validated[] = array( $method->enabled, (int) $method->method_order, $method->get_option( 'cost' ), $method->get_title(), $method->get_option( 'requires', 'none' ) );
 						},
 					)
 				);
@@ -561,6 +574,29 @@ class ShippingWritesTest extends \WC_Unit_Test_Case {
 		$methods = array_column( $query['zones'][0]['methods'], null, 'instance_id' );
 		$this->assertSame( '7', $methods[ $instance_id ]['extensions']['test-ext']['fee'] );
 		$this->assertArrayNotHasKey( 'extensions', $methods[ $flat_rate ], 'A method of another type gets no field.' );
+
+		$carrier_create = $this->run_ability(
+			'woocommerce/shipping-zone-method-create',
+			array(
+				'zone_id'    => 0,
+				'method_id'  => 'test_carrier',
+				'extensions' => array( 'test-ext' => array( 'fee' => '9' ) ),
+			)
+		);
+		$free_shipping  = $this->run_ability(
+			'woocommerce/shipping-zone-method-create',
+			array(
+				'zone_id'   => 0,
+				'method_id' => 'free_shipping',
+			)
+		);
+
+		$this->assertNotWPError( $carrier_create );
+		$this->assertNotWPError( $free_shipping );
+		$this->assertSame( '9', $carrier_create['method']['extensions']['test-ext']['fee'] );
+		$this->assertSame( '9', get_option( 'test_fee_' . $carrier_create['method']['instance_id'] ), 'The field of a new extension method should be written.' );
+		$this->assertSame( 'none', $validated[3][4], 'A new method should answer get_option() with the empty value the caller passes.' );
+		$this->assertFalse( has_filter( 'woocommerce_shipping_free_shipping_option' ), 'The create should remove the filter it adds.' );
 	}
 
 	/**
