@@ -8,7 +8,6 @@ declare( strict_types=1 );
 namespace Automattic\WooCommerce\Internal\Abilities\Domain\Traits;
 
 use Automattic\WooCommerce\Abilities\ExtensibleAbilities;
-use Automattic\WooCommerce\Internal\RestApi\Routes\V4\ShippingZoneMethod\ShippingZoneMethodService;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -152,78 +151,18 @@ trait ShippingZoneAbilityTrait {
 	}
 
 	/**
-	 * Check the changes of a method, convert its settings to the values its settings form posts,
-	 * and set the changes on the method in memory, so validators see them.
+	 * Load the instance settings of a method with the default of each missing setting, so a later read
+	 * does not add a default that save() would take for a change.
 	 *
 	 * @param \WC_Shipping_Method $method Method.
-	 * @param array               $input  Ability input with optional `enabled`, `order` and `settings`.
-	 * @return array|\WP_Error The changes for write_method_changes().
 	 */
-	private static function prepare_method_changes( \WC_Shipping_Method $method, array $input ) {
-		$data = array_intersect_key( $input, array_flip( array( 'enabled', 'order' ) ) );
-
-		if ( isset( $input['settings'] ) ) {
-			$settings = self::prepare_method_settings( $method, $input['settings'] );
-			if ( is_wp_error( $settings ) ) {
-				return $settings;
+	private static function load_instance_settings( \WC_Shipping_Method $method ): void {
+		$method->init_instance_settings();
+		foreach ( $method->get_instance_form_fields() as $key => $field ) {
+			if ( 'title' !== $method->get_field_type( $field ) ) {
+				$method->get_instance_option( $key );
 			}
-			// The setting validators unslash, as they expect the slashed form data of the settings screen.
-			$data['settings'] = wp_slash( $settings );
-
-			$method->init_instance_settings();
-			$fields    = $method->get_instance_form_fields();
-			$post_data = array();
-			foreach ( $data['settings'] as $key => $value ) {
-				$post_data[ $method->get_field_key( $key ) ] = $value;
-			}
-			foreach ( array_intersect_key( $data['settings'], $fields ) as $key => $value ) {
-				try {
-					$method->instance_settings[ $key ] = $method->get_field_value( $key, $fields[ $key ], $post_data );
-				} catch ( \Exception $e ) {
-					return new \WP_Error( 'woocommerce_ability_shipping_method_setting_invalid', $e->getMessage(), array( 'status' => 400 ) );
-				}
-			}
-			self::copy_settings_to_properties( $method );
 		}
-
-		if ( isset( $data['enabled'] ) ) {
-			$method->enabled = $data['enabled'] ? 'yes' : 'no';
-		}
-		if ( isset( $data['order'] ) ) {
-			$method->method_order = absint( $data['order'] );
-		}
-
-		return $data;
-	}
-
-	/**
-	 * Write the enabled state, order and settings of a method, the way the shipping settings screen saves them.
-	 *
-	 * @param \WC_Shipping_Method $method  Method of the zone.
-	 * @param \WC_Shipping_Zone   $zone    Zone of the method.
-	 * @param array               $changes Changes from prepare_method_changes().
-	 * @return null|\WP_Error
-	 */
-	private static function write_method_changes( \WC_Shipping_Method $method, \WC_Shipping_Zone $zone, array $changes ): ?\WP_Error {
-		if ( empty( $changes ) ) {
-			return null;
-		}
-
-		$result = wc_get_container()->get( ShippingZoneMethodService::class )->update_shipping_zone_method( $method, $method->get_instance_id(), $changes, $zone->get_id() );
-
-		// The service bumps the cache version only when the enabled state or order changes, and not when that fails after the settings were saved.
-		\WC_Cache_Helper::get_transient_version( 'shipping', true );
-
-		if ( is_wp_error( $result ) ) {
-			$code = 'woocommerce_rest_shipping_method_invalid_setting' === $result->get_error_code() ? 'woocommerce_ability_shipping_method_setting_invalid' : 'woocommerce_ability_shipping_method_update_failed';
-			return new \WP_Error( $code, $result->get_error_message(), array( 'status' => 'woocommerce_ability_shipping_method_setting_invalid' === $code ? 400 : 500 ) );
-		}
-
-		if ( isset( $changes['settings'] ) ) {
-			$method->init_instance_settings();
-			self::copy_settings_to_properties( $method );
-		}
-		return null;
 	}
 
 	/**
