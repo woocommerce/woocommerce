@@ -551,9 +551,23 @@ class WC_Analytics_Tracking {
 		// The client-writable cookie also affects first-party events.
 		return array(
 			'session_id'   => self::cap_property_value( $session_details['session_id'] ?? null ),
-			'landing_page' => self::cap_json_list_value( $session_details['landing_page'] ?? null ),
+			'landing_page' => self::get_landing_page( $session_details['landing_page'] ?? null ),
 			'is_engaged'   => self::cap_property_value( $session_details['is_engaged'] ?? null ),
 		);
+	}
+
+	/**
+	 * The session cookie's landing page as a page name, or `other` for anything else, such as page titles from an older version.
+	 *
+	 * @param mixed $landing_page The cookie's value, missing in a cookie the server wrote.
+	 * @return string|null
+	 */
+	private static function get_landing_page( $landing_page ) {
+		if ( null === $landing_page || '' === $landing_page ) {
+			return null;
+		}
+
+		return Page_Name::is_page_name( $landing_page ) ? $landing_page : 'other';
 	}
 
 	/**
@@ -1000,39 +1014,6 @@ class WC_Analytics_Tracking {
 	}
 
 	/**
-	 * Bound a value that carries a JSON list, without invalidating the JSON.
-	 *
-	 * Preserve valid JSON by removing trailing list entries instead of cutting text.
-	 *
-	 * @since 0.18.0
-	 *
-	 * @param mixed $value Caller-influenced value.
-	 * @return mixed Bounded value, still valid JSON when it arrived as JSON.
-	 */
-	private static function cap_json_list_value( $value ) {
-		if ( ! is_string( $value ) || mb_strlen( $value ) <= self::MAX_CLIENT_PROPERTY_LENGTH ) {
-			return self::cap_property_value( $value );
-		}
-
-		$decoded = json_decode( $value, true );
-		if ( ! is_array( $decoded ) ) {
-			return self::cap_property_value( $value );
-		}
-
-		while ( ! empty( $decoded ) ) {
-			$encoded = wp_json_encode( $decoded );
-
-			if ( is_string( $encoded ) && mb_strlen( $encoded ) <= self::MAX_CLIENT_PROPERTY_LENGTH ) {
-				return $encoded;
-			}
-
-			array_pop( $decoded );
-		}
-
-		return '[]';
-	}
-
-	/**
 	 * Bound one value on its way to the pixel URL.
 	 *
 	 * Arrays and objects become empty strings to avoid warnings during flattening.
@@ -1210,7 +1191,7 @@ class WC_Analytics_Tracking {
 			return array();
 		}
 
-		// PHP has already URL-decoded the cookie. Decoding it again breaks a landing page title such as "100%DEAL".
+		// PHP has already URL-decoded the cookie. Decoding it again breaks a literal "%", such as a legacy landing page title like "100%DEAL".
 		$decoded = json_decode( $raw_cookie, true );
 		if ( ! is_array( $decoded ) ) {
 			$decoded = json_decode( rawurldecode( $raw_cookie ), true );

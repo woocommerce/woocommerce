@@ -658,29 +658,21 @@ trait Woo_Analytics_Trait {
 	}
 
 	/**
-	 * Retrieves the breadcrumb trail as an array of page titles.
+	 * Kept for one release: a deploy that copies files one by one can pair this trait with the previous
+	 * class-universal.php, which still calls it. Remove in a later release.
 	 *
-	 * This function attempts to generate a hierarchical breadcrumb trail for the current page or post.
-	 * - For the front page, it returns "Home".
-	 * - For WooCommerce product, category, or tag pages, it uses the WooCommerce breadcrumb generator and prepends the shop page title if needed.
-	 * - For regular pages, it builds the breadcrumb from the page's ancestors, ordered from top-level to current.
-	 * - For all other cases, it returns the current page's title.
-	 *
-	 * Titles are capped before being returned; see `cap_page_string()`.
-	 *
-	 * @return array The breadcrumb trail as an array of titles.
+	 * @return array Always empty.
 	 */
 	private function get_breadcrumb_titles() {
-		return array_map( array( $this, 'cap_page_string' ), $this->build_breadcrumb_titles() );
+		return array();
 	}
 
 	/**
 	 * Limit the length of a caller-influenced string bound for the page output.
 	 *
-	 * Breadcrumb titles come from `post_title`, which core does not bound, so this
-	 * is their only limit. The search term is already blanked by
-	 * `WP_Query::parse_query()` above 1600 bytes; capping it further keeps the
-	 * search pixel URL, which carries the term twice, from being rejected outright.
+	 * The search term is already blanked by `WP_Query::parse_query()` above 1600 bytes;
+	 * capping it further keeps the search pixel URL, which carries the term twice, from
+	 * being rejected outright.
 	 *
 	 * Truncated values keep an ellipsis so they stay distinguishable downstream
 	 * from a value that genuinely ended at the limit.
@@ -700,69 +692,5 @@ trait Woo_Analytics_Trait {
 		}
 
 		return mb_substr( $value, 0, $max_length - 1 ) . '…';
-	}
-
-	/**
-	 * Build the uncapped breadcrumb trail. See `get_breadcrumb_titles()`.
-	 *
-	 * @return array The breadcrumb trail as an array of titles.
-	 */
-	private function build_breadcrumb_titles() {
-		if ( is_front_page() ) {
-			return array( __( 'Home', 'woocommerce-analytics' ) );
-		}
-
-		if ( class_exists( '\WC_Breadcrumb' ) ) {
-			$breadcrumb = new \WC_Breadcrumb();
-			$crumbs     = $breadcrumb->generate();
-			$titles     = wp_list_pluck( $crumbs, 0 );
-
-			if ( is_product() || is_product_category() || is_product_tag() ) {
-				$titles = $this->prepend_shop_page_title( $titles );
-			}
-
-			if ( ! empty( $titles ) ) {
-				return $titles;
-			}
-		}
-
-		// If it's a page, get the hierarchical title.
-		if ( is_page() ) {
-			$titles    = array();
-			$page_id   = get_queried_object_id();
-			$ancestors = get_post_ancestors( $page_id );
-			// Reverse the ancestors to get the top-level first.
-			$ancestors = array_reverse( $ancestors );
-
-			foreach ( $ancestors as $ancestor ) {
-				$titles[] = get_the_title( $ancestor );
-			}
-			$titles[] = get_the_title( $page_id );
-
-			return $titles;
-		}
-
-		return array( get_the_title() );
-	}
-
-	/**
-	 * Prepend the shop page title if it's not already present.
-	 *
-	 * @param array $titles The titles to prepend the shop page title to.
-	 * @return array The titles with the shop page title prepended.
-	 */
-	private function prepend_shop_page_title( array $titles ) {
-		$shop_page_id = wc_get_page_id( 'shop' );
-		if ( ! $shop_page_id ) {
-			return $titles;
-		}
-
-		$shop_page_title = get_the_title( $shop_page_id );
-
-		if ( ! $shop_page_title || ( ! empty( $titles ) && $titles[0] === $shop_page_title ) ) {
-			return $titles;
-		}
-
-		return array_merge( array( $shop_page_title ), $titles );
 	}
 }

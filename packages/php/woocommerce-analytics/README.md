@@ -225,7 +225,7 @@ Each event includes contextual data such as:
 -   **Cart Details**: Item quantities, totals, currency
 -   **User Data**: Customer ID (when available and permitted)
 -   **Session Information**: Session ID, engagement metrics
--   **Page Context**: URL, referrer, breadcrumbs
+-   **Page Context**: URL, referrer
 -   **Store Data**: Order number or ID (`oi`), payment method, shipping info
 -   **Visitor ID Source**: `visitor_id_source` on every event the server sends, `tk_ai` when the visitor ID came from the cookie or `ip_hash` when it came from proxy tracking
 -   **Cart Trigger**: `cart_trigger` on `add_to_cart` and `remove_from_cart` events the server sends, naming what changed the cart: `link` (a non-POST `?add-to-cart=` request, what crawlers follow; adds only), `form` (a POST), `ajax`, `store_api` or `other`. Shoppers also follow `link`s, for example when the store turns off AJAX add to cart buttons, so `link` alone does not mark a crawler
@@ -292,7 +292,7 @@ The package uses a hierarchical approach to identify users for analytics:
 
 -   Session cookies (`woocommerceanalytics_session`) expire after 30 minutes without a page view
 -   Used for tracking user journey within a session (separate from user identification)
--   Contains session ID, landing page, and engagement status, except a cookie the server writes, which has only the session ID
+-   Contains session ID, landing page, and engagement status, except a cookie the server writes, which has only the session ID. The landing page is the page name of the session's first page, never page titles, since store text in a cookie sent with every request can trip firewall rules such as the OWASP Core Rule Set
 -   When a server-side event (such as a purchase) fires after the cookie expired, the server writes a cookie with only the session ID, which also expires after 30 minutes. The next page adopts that ID as a new session: it sets the landing page, sends `session_started` and restarts the 30 minutes
 -   When a consent plugin sets the consent type in the browser, the server writes that cookie only after the shopper allowed statistics, since PHP cannot tell whether consent was given
 
