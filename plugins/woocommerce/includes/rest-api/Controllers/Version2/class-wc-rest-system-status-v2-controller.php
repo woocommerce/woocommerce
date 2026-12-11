@@ -1111,9 +1111,8 @@ class WC_REST_System_Status_V2_Controller extends WC_REST_Controller {
 						),
 					)
 				);
-				if ( ! is_wp_error( $response ) ) {
-					$post_response_code = $response['response']['code'];
-				}
+				// The HTTP helper returns an empty string on failure. WordPress reserves false for cache misses.
+				$post_response_code = wp_remote_retrieve_response_code( $response );
 				set_transient( 'woocommerce_test_remote_post', $post_response_code, HOUR_IN_SECONDS );
 			}
 
@@ -1133,9 +1132,8 @@ class WC_REST_System_Status_V2_Controller extends WC_REST_Controller {
 						'user-agent' => 'WooCommerce/' . WC()->version . '; ' . get_bloginfo( 'url' ),
 					)
 				);
-				if ( ! is_wp_error( $response ) ) {
-					$get_response_code = $response['response']['code'];
-				}
+
+				$get_response_code = wp_remote_retrieve_response_code( $response );
 				set_transient( 'woocommerce_test_remote_get', $get_response_code, HOUR_IN_SECONDS );
 			}
 

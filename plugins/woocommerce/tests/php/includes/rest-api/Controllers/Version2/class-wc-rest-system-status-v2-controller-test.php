@@ -248,6 +248,47 @@ class WC_REST_System_Status_V2_Controller_Test extends WC_REST_Unit_Test_Case {
 	}
 
 	/**
+	 * @testdox Should cache failures from both System Status connectivity checks when using an external object cache.
+	 */
+	public function test_system_status_caches_failed_connectivity_checks(): void {
+		$this->login_as_administrator();
+		$requests = array();
+
+		$this->http_responder = static function ( $request, $url ) use ( &$requests ) {
+			$host = wp_parse_url( $url, PHP_URL_HOST );
+			if ( in_array( $host, array( 'ipnpb.paypal.com', 'woocommerce.com' ), true ) ) {
+				$requests[] = $request['method'] . ' ' . $host;
+				return new WP_Error( 'http_request_failed', 'The request timed out.' );
+			}
+			return false;
+		};
+
+		$using_external_object_cache = wp_using_ext_object_cache();
+		wp_using_ext_object_cache( true );
+
+		try {
+			delete_transient( 'woocommerce_test_remote_post' );
+			delete_transient( 'woocommerce_test_remote_get' );
+
+			$fields = array( '_fields' => 'environment' );
+			$first  = $this->do_rest_get_request( 'system_status', $fields );
+			$this->assertEqualsCanonicalizing( array( 'POST ipnpb.paypal.com', 'GET woocommerce.com' ), $requests );
+
+			$second = $this->do_rest_get_request( 'system_status', $fields );
+			$this->assertCount( 2, $requests, 'The second report should reuse both failed checks.' );
+
+			foreach ( array( $first, $second ) as $response ) {
+				$this->assertSame( 200, $response->get_status() );
+				$environment = $response->get_data()['environment'];
+				$this->assertFalse( $environment['remote_post_successful'] );
+				$this->assertFalse( $environment['remote_get_successful'] );
+			}
+		} finally {
+			wp_using_ext_object_cache( $using_external_object_cache );
+		}
+	}
+
+	/**
 	 * @testdox Should report the PHP memory limit in bytes, using 32 GB when PHP has no limit.
 	 *
 	 * @testWith ["-1", 34359738368]
