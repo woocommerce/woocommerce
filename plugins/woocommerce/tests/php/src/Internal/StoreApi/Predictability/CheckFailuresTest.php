@@ -495,6 +495,7 @@ class CheckFailuresTest extends \WC_Unit_Test_Case {
 		$model['hooks']['woocommerce_traced_value']  = array( 'values' => array( 'items_total' ) );
 		$model['hooks']['woocommerce_traced_route']  = array( 'in' => array( 'checkout' ) );
 		$model['hooks']['woocommerce_traced_{nope}'] = array();
+		$model['hooks']['woocommerce_traced_scalar'] = array( 'in' => 'update' );
 		$model['deprecated']['woocommerce_traced_old']         = 'woocommerce_traced_missing';
 		$model['deprecated_calls']['woocommerce_traced_fired'] = 'woocommerce_traced_missing';
 		$model['built_names'][]                                = array(
@@ -528,6 +529,7 @@ class CheckFailuresTest extends \WC_Unit_Test_Case {
 		$this->assertStringContainsString( 'names the value "items_total"', $this->message_about( $messages, '"woocommerce_traced_value"' ) );
 		$this->assertStringContainsString( 'names "checkout" in "in"', $this->message_about( $messages, '"woocommerce_traced_route"' ) );
 		$this->assertStringContainsString( 'uses the placeholder "{nope}"', $this->message_about( $messages, '"woocommerce_traced_{nope}"' ) );
+		$this->assertStringContainsString( 'has an "in" that is not a list', $this->message_about( $messages, '"woocommerce_traced_scalar"' ) );
 		$this->assertStringContainsString( 'stands in for "woocommerce_traced_missing"', $this->message_about( $messages, '"woocommerce_traced_old"' ) );
 		$this->assertStringContainsString( 'stands in for "woocommerce_traced_missing"', $this->message_about( $messages, '"deprecated_calls" entry "woocommerce_traced_fired" stands' ) );
 		$this->message_about( $messages, '"deprecated_calls" entry "woocommerce_traced_fired" has no entry of its own' );

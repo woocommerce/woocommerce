@@ -640,7 +640,12 @@ class Checks {
 				if ( ! empty( $entry['every_setting'] ) && array_key_exists( 'values', $entry ) ) {
 					$bad( $section, $name, 'applies to every setting and also states values; its values are those of the settings known in each kind' );
 				}
-				foreach ( (array) ( $entry['in'] ?? array() ) as $place ) {
+				$in = $entry['in'] ?? array();
+				if ( ! is_array( $in ) ) {
+					$bad( $section, $name, 'has an "in" that is not a list' );
+					$in = array();
+				}
+				foreach ( $in as $place ) {
 					if ( ! in_array( $place, $where, true ) ) {
 						$bad( $section, $name, sprintf( 'names "%s" in "in", which is neither a route nor a kind', $place ) );
 					}
