@@ -14,6 +14,16 @@ use WC_Unit_Test_Case;
 class ProductAttributeTemplateTest extends WC_Unit_Test_Case {
 
 	/**
+	 * Content saved as the customized Product Catalog template.
+	 */
+	private const CATALOG_MARKER = 'custom-catalog-marker';
+
+	/**
+	 * Content saved as a customized Products by Attribute template.
+	 */
+	private const ATTRIBUTE_MARKER = 'saved-attribute-marker';
+
+	/**
 	 * The System Under Test.
 	 *
 	 * @var ProductAttributeTemplate
@@ -41,105 +51,77 @@ class ProductAttributeTemplateTest extends WC_Unit_Test_Case {
 			$registry->init();
 		}
 
-		$this->sut = new ProductAttributeTemplate();
+		$this->sut = $registry->get_template( ProductAttributeTemplate::SLUG );
+
+		// WP_UnitTestCase restores the hook snapshot from parent::setUp() on tearDown.
+		// Filters this registry added after that snapshot are gone on the next test, so attach them again.
+		if ( false === has_filter( 'get_block_templates', array( $this->sut, 'handle_get_block_templates' ) ) ) {
+			$this->sut->init();
+		}
 	}
 
 	/**
 	 * Restore the theme. Template posts roll back with the test transaction.
 	 */
 	public function tearDown(): void {
-		switch_theme( $this->original_theme );
-		parent::tearDown();
-	}
-
-	/**
-	 * @testdox Should use Product Catalog content when the editor reads the plugin attribute file.
-	 */
-	public function test_get_block_file_template_uses_catalog_content(): void {
-		$template = $this->plugin_attribute_template( 'Attribute file content' );
-
-		$result = $this->sut->handle_get_block_file_template(
-			$template,
-			get_stylesheet() . '//' . ProductAttributeTemplate::SLUG,
-			'wp_template'
-		);
-
-		$this->assertSame( ProductAttributeTemplate::SLUG, $result->slug, 'The attribute template should keep its slug.' );
-		$this->assertSame( $this->catalog_content(), $result->content, 'The file read should use Product Catalog content.' );
-	}
-
-	/**
-	 * @testdox Should use Product Catalog content when the editor queries the plugin attribute template.
-	 */
-	public function test_get_block_templates_uses_catalog_content(): void {
-		$template = $this->plugin_attribute_template( 'Attribute file content' );
-
-		$result = $this->sut->handle_get_block_templates( array( $template ), array(), 'wp_template' );
-
-		$this->assertSame( ProductAttributeTemplate::SLUG, $result[0]->slug, 'The attribute template should keep its slug.' );
-		$this->assertSame( $this->catalog_content(), $result[0]->content, 'The template query should use Product Catalog content.' );
-	}
-
-	/**
-	 * @testdox Should leave the plugin attribute template unchanged when one has been saved.
-	 */
-	public function test_hooks_skip_fallback_when_attribute_template_is_saved(): void {
-		$this->create_attribute_template( 'Saved attribute template' );
-		$template = $this->plugin_attribute_template( 'Attribute file content' );
-
-		$file  = $this->sut->handle_get_block_file_template(
-			$template,
-			get_stylesheet() . '//' . ProductAttributeTemplate::SLUG,
-			'wp_template'
-		);
-		$query = $this->sut->handle_get_block_templates( array( $template ), array(), 'wp_template' );
-
-		$this->assertSame( 'Attribute file content', $file->content, 'The file read should not replace a saved attribute template.' );
-		$this->assertSame( 'Attribute file content', $query[0]->content, 'The template query should not replace a saved attribute template.' );
-	}
-
-	/**
-	 * Build the plugin Products by Attribute template passed into the hooks.
-	 *
-	 * @param string $content Template content.
-	 * @return \WP_Block_Template
-	 */
-	private function plugin_attribute_template( string $content ): \WP_Block_Template {
-		$template          = new \WP_Block_Template();
-		$template->slug    = ProductAttributeTemplate::SLUG;
-		$template->source  = 'plugin';
-		$template->content = $content;
-		$template->type    = 'wp_template';
-
-		return $template;
-	}
-
-	/**
-	 * Content of the resolved Product Catalog template.
-	 *
-	 * @return string
-	 */
-	private function catalog_content(): string {
-		$templates = get_block_templates(
-			array( 'slug__in' => array( ProductCatalogTemplate::SLUG ) ),
-			'wp_template'
-		);
-
-		foreach ( $templates as $template ) {
-			if ( $template instanceof \WP_Block_Template && ProductCatalogTemplate::SLUG === $template->slug && '' !== $template->content ) {
-				return $template->content;
-			}
+		try {
+			switch_theme( $this->original_theme );
+		} finally {
+			parent::tearDown();
 		}
-
-		$this->fail( 'Product Catalog should resolve.' );
 	}
 
 	/**
-	 * Save a Products by Attribute template for the active theme.
+	 * @testdox Should use a saved Product Catalog when the editor opens Products by Attribute.
+	 */
+	public function test_get_block_template_uses_saved_catalog_content(): void {
+		$this->save_block_template( ProductCatalogTemplate::SLUG, self::CATALOG_MARKER );
+
+		$result = get_block_template( get_stylesheet() . '//' . ProductAttributeTemplate::SLUG, 'wp_template' );
+
+		$this->assertInstanceOf( \WP_Block_Template::class, $result, 'Products by Attribute should resolve.' );
+		$this->assertSame( ProductAttributeTemplate::SLUG, $result->slug, 'The attribute template should keep its slug.' );
+		$this->assertStringContainsString( self::CATALOG_MARKER, $result->content, 'Opening Products by Attribute should show the saved Product Catalog.' );
+	}
+
+	/**
+	 * @testdox Should use a saved Product Catalog when the editor lists Products by Attribute.
+	 */
+	public function test_get_block_templates_uses_saved_catalog_content(): void {
+		$this->save_block_template( ProductCatalogTemplate::SLUG, self::CATALOG_MARKER );
+
+		$templates = get_block_templates( array(), 'wp_template' );
+		$attribute = $this->find_block_template( $templates, ProductAttributeTemplate::SLUG );
+		$catalog   = $this->find_block_template( $templates, ProductCatalogTemplate::SLUG );
+
+		$this->assertInstanceOf( \WP_Block_Template::class, $attribute, 'Products by Attribute should be listed.' );
+		$this->assertInstanceOf( \WP_Block_Template::class, $catalog, 'Product Catalog should be listed.' );
+		$this->assertSame( ProductAttributeTemplate::SLUG, $attribute->slug, 'The attribute template should keep its slug.' );
+		$this->assertStringContainsString( self::CATALOG_MARKER, $catalog->content, 'The saved Product Catalog should be the one listed.' );
+		$this->assertSame( $catalog->content, $attribute->content, 'The template list should show the saved Product Catalog on Products by Attribute.' );
+	}
+
+	/**
+	 * @testdox Should leave a saved Products by Attribute template unchanged.
+	 */
+	public function test_saved_attribute_template_is_left_unchanged(): void {
+		$this->save_block_template( ProductCatalogTemplate::SLUG, self::CATALOG_MARKER );
+		$this->save_block_template( ProductAttributeTemplate::SLUG, self::ATTRIBUTE_MARKER );
+
+		$template = get_block_template( get_stylesheet() . '//' . ProductAttributeTemplate::SLUG, 'wp_template' );
+
+		$this->assertInstanceOf( \WP_Block_Template::class, $template, 'The saved attribute template should resolve.' );
+		$this->assertStringContainsString( self::ATTRIBUTE_MARKER, $template->content, 'The saved attribute template should keep its own content.' );
+		$this->assertStringNotContainsString( self::CATALOG_MARKER, $template->content, 'The saved attribute template should not be replaced with Product Catalog.' );
+	}
+
+	/**
+	 * Save a block template for the active theme.
 	 *
+	 * @param string $slug    Template slug.
 	 * @param string $content Template content.
 	 */
-	private function create_attribute_template( string $content ): void {
+	private function save_block_template( string $slug, string $content ): void {
 		$theme = get_stylesheet();
 		$term  = get_term_by( 'slug', $theme, 'wp_theme', ARRAY_A );
 		if ( ! $term ) {
@@ -148,14 +130,31 @@ class ProductAttributeTemplateTest extends WC_Unit_Test_Case {
 
 		$post_id = wp_insert_post(
 			array(
-				'post_name'    => ProductAttributeTemplate::SLUG,
+				'post_name'    => $slug,
 				'post_type'    => 'wp_template',
-				'post_title'   => ProductAttributeTemplate::SLUG,
+				'post_title'   => $slug,
 				'post_status'  => 'publish',
-				'post_content' => $content,
+				'post_content' => '<!-- wp:paragraph --><p>' . $content . '</p><!-- /wp:paragraph -->',
 			)
 		);
 		wp_set_post_terms( $post_id, array( (int) $term['term_id'] ), 'wp_theme' );
 		wp_cache_delete( 'wp_template-ids', 'woocommerce_blocks' );
+	}
+
+	/**
+	 * Find a template with the given slug.
+	 *
+	 * @param \WP_Block_Template[] $templates Templates to search.
+	 * @param string               $slug      Template slug.
+	 * @return \WP_Block_Template|null
+	 */
+	private function find_block_template( array $templates, string $slug ): ?\WP_Block_Template {
+		foreach ( $templates as $template ) {
+			if ( $template instanceof \WP_Block_Template && $slug === $template->slug ) {
+				return $template;
+			}
+		}
+
+		return null;
 	}
 }
