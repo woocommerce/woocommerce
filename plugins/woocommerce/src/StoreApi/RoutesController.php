@@ -72,10 +72,6 @@ class RoutesController {
 				Routes\V1\ProductsById::IDENTIFIER       => Routes\V1\ProductsById::class,
 				Routes\V1\ProductsBySlug::IDENTIFIER     => Routes\V1\ProductsBySlug::class,
 			],
-			'private'       => [
-				// This route should be moved outside of the Store API namespace.
-				Routes\V1\Patterns::IDENTIFIER => Routes\V1\Patterns::class,
-			],
 			'shopper_lists' => [
 				// Gated by ShopperListsController — registered only when at least one shopper-list feature is enabled.
 				Routes\V1\ShopperLists::IDENTIFIER       => Routes\V1\ShopperLists::class,
