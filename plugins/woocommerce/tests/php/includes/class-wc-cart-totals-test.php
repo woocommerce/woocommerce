@@ -657,7 +657,8 @@ class WC_Cart_Totals_Tests extends WC_Unit_Test_Case {
 
 		$this->assertNotEmpty( WC_Tax::get_base_tax_rates(), 'The base country should have a tax rate' );
 		$this->assertEmpty( WC_Tax::get_rates( '', WC()->customer ), 'The customer location should have no tax rate' );
-		$this->assertEquals( '8.33', wc_format_decimal( WC()->cart->get_discount_total(), 2 ), 'The discount should stop at the line price' );
+		// £9.99 less the 20% base tax: the £1.665 tax rounds half up, so the line price is £8.32.
+		$this->assertEquals( '8.32', wc_format_decimal( WC()->cart->get_discount_total(), 2 ), 'The discount should stop at the line price' );
 		$this->assertEqualsWithDelta( 0.0, WC()->cart->get_cart()[ $item_key ]['line_total'], 0.001, 'The line total should not go below zero' );
 		$this->assertEquals( '10.00', wc_format_decimal( WC()->cart->get_total( 'edit' ), 2 ), 'Only the fee should remain to pay' );
 	}
