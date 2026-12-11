@@ -1,0 +1,4 @@
+Significance: minor
+Type: add
+
+Add support for checkout fields that a country requires on orders, starting with Brazil's CPF/CNPJ.
