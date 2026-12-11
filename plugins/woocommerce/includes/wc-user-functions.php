@@ -690,20 +690,43 @@ add_filter( 'user_has_cap', 'wc_shop_manager_has_capability', 10, 4 );
 /**
  * Modify the list of editable roles to prevent non-admin adding admin users.
  *
+ * Shop managers, and users who neither have `promote_users` nor the administrator role, cannot assign the
+ * administrator role or any role that can promote users. Shop managers are also limited to the roles in
+ * `woocommerce_shop_manager_editable_roles`.
+ *
  * @param  array $roles Roles.
  * @return array
  */
 function wc_modify_editable_roles( $roles ) {
-	if ( is_multisite() && is_super_admin() ) {
+	if ( ! is_array( $roles ) || ( is_multisite() && is_super_admin() ) ) {
 		return $roles;
 	}
-	if ( ! wc_current_user_has_role( 'administrator' ) ) {
-		unset( $roles['administrator'] );
 
-		if ( wc_current_user_has_role( 'shop_manager' ) ) {
-			$shop_manager_editable_roles = apply_filters( 'woocommerce_shop_manager_editable_roles', array( 'customer' ) );
-			return array_intersect_key( $roles, array_flip( $shop_manager_editable_roles ) );
+	$is_administrator = wc_current_user_has_role( 'administrator' );
+	$is_shop_manager  = ! $is_administrator && wc_current_user_has_role( 'shop_manager' );
+
+	if ( ! $is_shop_manager && ( $is_administrator || current_user_can( 'promote_users' ) ) ) {
+		return $roles;
+	}
+
+	foreach ( $roles as $role => $details ) {
+		if ( 'administrator' === $role || ! empty( $details['capabilities']['promote_users'] ) ) {
+			unset( $roles[ $role ] );
 		}
+	}
+
+	if ( $is_shop_manager ) {
+		/**
+		 * Filter the roles shop managers can assign and whose users they can manage.
+		 *
+		 * Roles that can promote users are removed before this list applies.
+		 *
+		 * @since 3.5.0
+		 *
+		 * @param string[] $roles Role slugs. Default `array( 'customer' )`.
+		 */
+		$shop_manager_editable_roles = apply_filters( 'woocommerce_shop_manager_editable_roles', array( 'customer' ) );
+		return array_intersect_key( $roles, array_flip( $shop_manager_editable_roles ) );
 	}
 
 	return $roles;
@@ -713,7 +736,10 @@ add_filter( 'editable_roles', 'wc_modify_editable_roles' );
 /**
  * Modify capabilities to prevent non-admin users editing admin users.
  *
- * $args[0] will be the user being edited in this case.
+ * $args[0] will be the user being edited in this case, and $user_id the user the check is for, who is not always
+ * the logged-in user. Users who have `promote_users` or the administrator role can only be managed by users who
+ * also have one of them. Shop managers can only manage users whose roles are all in
+ * `woocommerce_shop_manager_editable_roles`, whatever other capabilities they were given.
  *
  * @param  array  $caps    Array of caps.
  * @param  string $cap     Name of the cap we are checking.
@@ -722,7 +748,7 @@ add_filter( 'editable_roles', 'wc_modify_editable_roles' );
  * @return array
  */
 function wc_modify_map_meta_cap( $caps, $cap, $user_id, $args ) {
-	if ( is_multisite() && is_super_admin() ) {
+	if ( is_multisite() && is_super_admin( $user_id ) ) {
 		return $caps;
 	}
 	switch ( $cap ) {
@@ -732,20 +758,27 @@ function wc_modify_map_meta_cap( $caps, $cap, $user_id, $args ) {
 		case 'delete_user':
 			if ( ! isset( $args[0] ) || $args[0] === $user_id ) {
 				break;
-			} elseif ( ! wc_current_user_has_role( 'administrator' ) ) {
-				if ( wc_user_has_role( $args[0], 'administrator' ) ) {
+			}
+
+			$is_administrator = wc_user_has_role( $user_id, 'administrator' );
+			$is_shop_manager  = ! $is_administrator && wc_user_has_role( $user_id, 'shop_manager' );
+
+			if ( ! $is_shop_manager && ( $is_administrator || user_can( $user_id, 'promote_users' ) ) ) {
+				break;
+			}
+
+			if ( wc_user_has_role( $args[0], 'administrator' ) || user_can( $args[0], 'promote_users' ) ) {
+				$caps[] = 'do_not_allow';
+			} elseif ( $is_shop_manager ) {
+				// Shop managers can only edit customer info.
+				$userdata = get_userdata( $args[0] );
+				if ( ! $userdata instanceof WP_User ) {
+					break;
+				}
+				$shop_manager_editable_roles = apply_filters( 'woocommerce_shop_manager_editable_roles', array( 'customer' ) ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment
+				$can_manage_user             = ! empty( $userdata->roles ) && empty( array_diff( $userdata->roles, array_unique( $shop_manager_editable_roles ) ) );
+				if ( ! $can_manage_user ) {
 					$caps[] = 'do_not_allow';
-				} elseif ( wc_current_user_has_role( 'shop_manager' ) ) {
-					// Shop managers can only edit customer info.
-					$userdata = get_userdata( $args[0] );
-					if ( ! $userdata instanceof WP_User ) {
-						break;
-					}
-					$shop_manager_editable_roles = apply_filters( 'woocommerce_shop_manager_editable_roles', array( 'customer' ) ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment
-					$can_manage_user             = ! empty( $userdata->roles ) && empty( array_diff( $userdata->roles, array_unique( $shop_manager_editable_roles ) ) );
-					if ( ! $can_manage_user ) {
-						$caps[] = 'do_not_allow';
-					}
 				}
 			}
 			break;
