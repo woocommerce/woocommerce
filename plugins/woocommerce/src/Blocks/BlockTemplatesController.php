@@ -242,10 +242,6 @@ class BlockTemplatesController {
 			return $template;
 		}
 
-		if ( ! $this->block_template_is_available( $template_slug, $template_type ) ) {
-			return $template;
-		}
-
 		$template_file_path = $this->get_block_template_file_path( $template_slug, $template_type );
 		if ( false === $template_file_path ) {
 			return $template;
