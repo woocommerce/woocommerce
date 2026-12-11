@@ -1,0 +1,3 @@
+Significance: patch
+Type: dev
+Comment: Remove an unused wc-admin modal header style left over from a fixed Gutenberg tooltip bug; no visible change.
