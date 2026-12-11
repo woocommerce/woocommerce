@@ -1,0 +1,4 @@
+Significance: patch
+Type: dev
+Comment: Remove or correct stale TODO comments in PHP, legacy JS and CI config; no production change.
+
