@@ -1,4 +1,4 @@
 Significance: patch
 Type: fix
 
-Prevent new orders from overwriting existing orders when the database reuses an order ID.
+Fix new orders overwriting existing orders when the order number counter falls behind, so existing orders keep their details.
