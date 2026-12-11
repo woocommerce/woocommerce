@@ -49887,6 +49887,12 @@ parameters:
 			path: src/Blocks/Patterns/PatternRegistry.php
 
 		-
+			message: '#^Constructor of class Automattic\\WooCommerce\\Blocks\\Patterns\\PTKPatternsStore has an unused parameter \$ptk_client\.$#'
+			identifier: constructor.unusedParameter
+			count: 1
+			path: src/Blocks/Patterns/PTKPatternsStore.php
+
+		-
 			message: '#^Access to an undefined property WooCommerce\:\:\$payment_gateways\.$#'
 			identifier: property.notFound
 			count: 1
