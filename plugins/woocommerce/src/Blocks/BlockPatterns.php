@@ -5,8 +5,6 @@ namespace Automattic\WooCommerce\Blocks;
 
 use Automattic\WooCommerce\Blocks\Domain\Package;
 use Automattic\WooCommerce\Blocks\Patterns\PatternRegistry;
-use Automattic\WooCommerce\Blocks\Patterns\PTKPatternsStore;
-use Automattic\WooCommerce\Internal\Utilities\ActionSchedulerUtil;
 
 /**
  * Registers patterns under the `./patterns/` directory and from the PTK API and updates their content.
@@ -51,30 +49,16 @@ class BlockPatterns {
 	private PatternRegistry $pattern_registry;
 
 	/**
-	 * PTKPatternsStore instance.
-	 *
-	 * @var PTKPatternsStore $ptk_patterns_store
-	 */
-	private PTKPatternsStore $ptk_patterns_store;
-
-	/**
 	 * Constructor for class
 	 *
-	 * @param Package          $package An instance of Package.
-	 * @param PatternRegistry  $pattern_registry An instance of PatternRegistry.
-	 * @param PTKPatternsStore $ptk_patterns_store An instance of PTKPatternsStore.
+	 * @param Package         $package          An instance of Package.
+	 * @param PatternRegistry $pattern_registry An instance of PatternRegistry.
 	 */
-	public function __construct(
-		Package $package,
-		PatternRegistry $pattern_registry,
-		PTKPatternsStore $ptk_patterns_store
-	) {
-		$this->patterns_path      = $package->get_path( 'patterns' );
-		$this->pattern_registry   = $pattern_registry;
-		$this->ptk_patterns_store = $ptk_patterns_store;
+	public function __construct( Package $package, PatternRegistry $pattern_registry ) {
+		$this->patterns_path    = $package->get_path( 'patterns' );
+		$this->pattern_registry = $pattern_registry;
 
 		add_action( 'init', array( $this, 'register_block_patterns' ) );
-		add_action( 'init', array( $this, 'register_ptk_patterns' ) );
 	}
 
 	/**
@@ -184,28 +168,12 @@ class BlockPatterns {
 	/**
 	 * Register patterns from the Patterns Toolkit.
 	 *
+	 * @internal
+	 * @deprecated since 11.5.
+	 *
 	 * @return void
 	 */
 	public function register_ptk_patterns() {
-		// Only if the user has allowed tracking, we register the patterns from the PTK.
-		$allow_tracking = 'yes' === get_option( 'woocommerce_allow_tracking' );
-		if ( ! $allow_tracking ) {
-			return;
-		}
-
-		$patterns = $this->ptk_patterns_store->get_patterns();
-		if ( empty( $patterns ) || ! is_array( $patterns ) ) {
-			return;
-		}
-
-		$patterns = $this->parse_categories( $patterns );
-
-		foreach ( $patterns as $pattern ) {
-			$pattern['slug']    = $pattern['name'];
-			$pattern['content'] = $pattern['html'];
-
-			$this->pattern_registry->register_block_pattern( $pattern['ID'], $pattern );
-		}
 	}
 
 	/**
