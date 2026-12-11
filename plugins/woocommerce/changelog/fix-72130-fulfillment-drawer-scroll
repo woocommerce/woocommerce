@@ -1,4 +1,4 @@
 Significance: patch
 Type: fix
 
-Prevent the order fulfillment drawer from remaining visible after it is closed quickly by focusing the drawer without scrolling it into view.
+Fix the order fulfillment drawer still showing after it is closed quickly.
