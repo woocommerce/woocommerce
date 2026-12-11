@@ -175,45 +175,4 @@ class BlockPatterns {
 	 */
 	public function register_ptk_patterns() {
 	}
-
-	/**
-	 * Parse prefixed categories from the PTK patterns into the actual WooCommerce categories.
-	 *
-	 * @param array $patterns The patterns to parse.
-	 * @return array The parsed patterns.
-	 */
-	private function parse_categories( array $patterns ) {
-		return array_map(
-			function ( $pattern ) {
-				if ( ! isset( $pattern['categories'] ) ) {
-					$pattern['categories'] = array();
-				}
-
-				$values = array_values( $pattern['categories'] );
-
-				foreach ( $values as $value ) {
-					if ( ! isset( $value['title'] ) || ! isset( $value['slug'] ) ) {
-						$pattern['categories'] = array();
-					}
-				}
-
-				$pattern['categories'] = array_map(
-					function ( $category ) {
-						foreach ( self::CATEGORIES_PREFIXES as $prefix ) {
-							if ( strpos( $category['title'], $prefix ) !== false ) {
-								$parsed_category   = str_replace( $prefix, '', $category['title'] );
-								$parsed_category   = str_replace( '_', ' ', $parsed_category );
-								$category['title'] = ucfirst( $parsed_category );
-							}
-						}
-
-						return $category;
-					},
-					$pattern['categories']
-				);
-				return $pattern;
-			},
-			$patterns
-		);
-	}
 }
