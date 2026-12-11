@@ -9523,42 +9523,6 @@ parameters:
 			path: includes/class-wc-cart-totals.php
 
 		-
-			message: '#^Cannot access property \$object on array\.$#'
-			identifier: property.nonObject
-			count: 8
-			path: includes/class-wc-cart-totals.php
-
-		-
-			message: '#^Cannot access property \$tax_class on array\.$#'
-			identifier: property.nonObject
-			count: 2
-			path: includes/class-wc-cart-totals.php
-
-		-
-			message: '#^Cannot access property \$taxable on array\.$#'
-			identifier: property.nonObject
-			count: 1
-			path: includes/class-wc-cart-totals.php
-
-		-
-			message: '#^Cannot access property \$taxes on array\.$#'
-			identifier: property.nonObject
-			count: 7
-			path: includes/class-wc-cart-totals.php
-
-		-
-			message: '#^Cannot access property \$total on array\.$#'
-			identifier: property.nonObject
-			count: 10
-			path: includes/class-wc-cart-totals.php
-
-		-
-			message: '#^Cannot access property \$total_tax on array\.$#'
-			identifier: property.nonObject
-			count: 2
-			path: includes/class-wc-cart-totals.php
-
-		-
 			message: '#^Cannot clone non\-object variable \$default_shipping_props of type array\.$#'
 			identifier: clone.nonObject
 			count: 1
@@ -9621,12 +9585,6 @@ parameters:
 		-
 			message: '#^Method WC_Cart_Totals\:\:get_coupons_from_cart\(\) has no return type specified\.$#'
 			identifier: missingType.return
-			count: 1
-			path: includes/class-wc-cart-totals.php
-
-		-
-			message: '#^Method WC_Cart_Totals\:\:get_default_fee_props\(\) should return array but returns object\{object\: null, tax_class\: string, taxable\: bool, total_tax\: int, taxes\: array\}&stdClass\.$#'
-			identifier: return.type
 			count: 1
 			path: includes/class-wc-cart-totals.php
 
